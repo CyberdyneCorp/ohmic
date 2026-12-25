@@ -106,6 +106,28 @@ fn sources_elements_and_temperature_are_stepped() {
 }
 
 #[test]
+fn stepped_currents_capacitors_and_inductors_have_their_values() {
+    let text = "tank\nI1 0 out dc 0 ac 1\nI2 0 dc 1m\nR2 dc 0 1k\nR1 out 0 100\nC1 out 0 1u\n\
+                L1 out 0 1m\n.op\n.ac lin 1 1k 1k\n.meas ac size find vm(out) at=1k\n\
+                .step i2 list 1m 3m\n.step c1 list 1u 10u\n.step l1 list 1m 5m\n";
+    let points = run_all(text);
+    assert_eq!(points.len(), 8);
+    let omega = std::f64::consts::TAU * 1e3;
+    for (index, point) in points.iter().enumerate() {
+        let current = [1e-3, 3e-3][index % 2];
+        let capacitance = [1e-6, 1e-5][index / 2 % 2];
+        let inductance = [1e-3, 5e-3][index / 4];
+        let table = &point.analyses[0].tables[0];
+        let column = table.info.variables.iter().position(|v| v.name == "v(dc)").unwrap();
+        let voltage = table.columns[column][0];
+        assert!((voltage - current * 1e3).abs() < 1e-6, "{index}: {voltage}");
+        let expected = 1.0 / 0.01_f64.hypot(omega * capacitance - 1.0 / (omega * inductance));
+        let size = *point.analyses[1].measurements[0].value.as_ref().unwrap();
+        assert!((size / expected - 1.0).abs() < 1e-6, "{index}: {size} {expected}");
+    }
+}
+
+#[test]
 fn harmonics_follow_a_transient() {
     // A square wave with fast edges: odd harmonics fall as 1/n.
     let text = "square\nV1 out 0 pulse(-1 1 0 1n 1n 0.5m 1m)\nR1 out 0 1\n.tran 1u 3m\n\
