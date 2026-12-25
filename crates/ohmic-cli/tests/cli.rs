@@ -353,3 +353,54 @@ fn netlists_in_the_guide_work() {
     }
     assert!(decks >= 3, "only {decks} netlists found");
 }
+
+/// Runs a deck and returns one of its measurements.
+fn measure(deck: &str, name: &str) -> f64 {
+    let ran = with_deck(&["run", "--json", "-"], deck);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    measured(&ran.stdout, name)
+}
+
+#[test]
+fn uic_starts_every_device_from_its_own_initial_condition() {
+    // The capacitor starts at 2 V and decays with a time constant of 1 ms.
+    let deck = "ic\nr1 a 0 1k\nc1 a 0 1u ic=2\n.options reltol=1e-6\n.tran 1u 1m uic\n\
+                .meas tran half find v(a) at=0.5m\n.end\n";
+    assert!((measure(deck, "half") - 2.0 * (-0.5f64).exp()).abs() < 1e-5);
+    // The junction capacitance of a diode holds its 0.4 V in the same way.
+    // ngspice reads this `ic` but starts from 0 V.
+    let deck = "ic\nd1 c 0 dm ic=0.4\nr2 c 0 1meg\n.model dm d(is=1e-14 cjo=1n)\n\
+                .tran 1u 100u uic\n.meas tran start find v(c) at=1u\n.end\n";
+    // In 1 us, 0.4 uA takes about 0.3 mV from it.
+    assert!((measure(deck, "start") - 0.3997).abs() < 1e-4);
+}
+
+#[test]
+fn a_resistor_may_have_another_value_in_ac_analysis() {
+    let deck = "ac\nv1 a 0 dc 1 ac 1\nr1 a b 1k\nr2 b 0 1k ac=3k\n.ac lin 1 1k 1k\n\
+                .meas ac gain find vm(b) at=1k\n.end\n";
+    assert!((measure(deck, "gain") - 0.75).abs() < 1e-12);
+    let deck = "dc\nv1 a 0 1\nr1 a b 1k\nr2 b 0 1k ac=3k\n.op\n.end\n";
+    let ran = with_deck(&["run", "-"], deck);
+    assert!(ran.stdout.contains("500 mV"), "{}", ran.stdout);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_interrupt_keeps_the_results_so_far() {
+    let output = scratch("interrupted.csv");
+    let deck = scratch("endless.cir");
+    std::fs::write(&deck, "endless\nv1 a 0 sin(0 1 1meg)\nr1 a 0 1k\n.tran 1n 10\n.end\n").unwrap();
+    let child = Command::new(env!("CARGO_BIN_EXE_ohmic"))
+        .args(["run", "-q", "-o", &output, &deck])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    let sent = Command::new("kill").args(["-INT", &child.id().to_string()]).status().unwrap();
+    assert!(sent.success());
+    let ran: Ran = child.wait_with_output().unwrap().into();
+    assert_eq!(ran.code, 130, "{}", ran.stderr);
+    assert!(std::fs::read_to_string(&output).unwrap().lines().count() > 10);
+}

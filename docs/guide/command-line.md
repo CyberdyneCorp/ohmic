@@ -86,5 +86,5 @@ empty. Each point has its `parameters`, `corner` and `error`, and for each analy
 | 130 | Interrupted |
 
 When one analysis or one point of a sweep fails, the others still run and the code is 1. Rows
-computed before a failure are kept in the output. Ctrl+C ends the program at once, so an output
-file may then be incomplete.
+computed before a failure are kept in the output. Ctrl+C stops the
+simulation and keeps the rows computed so far; a second Ctrl+C ends the program at once.

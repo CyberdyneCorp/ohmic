@@ -203,7 +203,10 @@ fn initial_conditions_are_held_and_then_released() {
     net.resistor("r1", ["a", "0"], 1e3).capacitor("c1", ["a", "0"], 1e-9).initial("a", 2.0);
     for spec in [tran(1e-7, 3e-6), tran_uic(1e-7, 3e-6)] {
         let table = net.table(&spec);
-        assert_close(column(&table, "v(a)")[0], 2.0, 1e-9);
+        let first = column(&table, "time")[0];
+        // With `uic` nothing is solved at time zero, so there is no such row.
+        assert_eq!(first > 0.0, matches!(spec, AnalysisSpec::Tran { uic: true, .. }));
+        assert_close(column(&table, "v(a)")[0], 2.0 * (-first / 1e-6).exp(), 1e-5);
         assert!(error(&table, "v(a)", |t| 2.0 * (-t / 1e-6).exp()) < 5e-3);
     }
 }
@@ -217,7 +220,8 @@ fn uic_charges_a_junction_to_the_given_voltage() {
     let mut net = Net::default();
     net.resistor("r1", ["a", "0"], resistance).diode(["a", "0"], transit, true).initial("a", start);
     let table = net.table(&tran_uic(1e-8, 1e-6));
-    assert_eq!(column(&table, "v(a)")[0], start);
+    assert!(column(&table, "time")[0] > 0.0);
+    assert_close(column(&table, "v(a)")[0], start, 1e-5);
     let charge = |v: f64| transit * 1e-14 * ((v / 0.025).exp() - 1.0);
     let end = *column(&table, "v(a)").last().unwrap();
     let expected = charge(start) * (-1.0f64).exp();

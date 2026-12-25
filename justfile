@@ -49,6 +49,27 @@ doc-check:
 test:
     cargo test --locked --workspace --all-features
 
+# Compare every example deck with ngspice, which must be on PATH or named by NGSPICE.
+[group('test')]
+compare-ngspice *args:
+    cargo build --locked --release -p ohmic-cli
+    python3 tools/compare_ngspice.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
+
+# Open a netlist in the terminal interface, e.g. `just tui examples/rectifier.cir`.
+[group('run')]
+tui deck:
+    cargo run --locked --release -p ohmic-cli -- tui {{ deck }}
+
+# Check whether the GPUs of this machine compute exactly; send the output back.
+[group('run')]
+gpu-probe:
+    cargo run --locked --release -p ohmic-gpu --example probe
+
+# Time one frame of the waveform view.
+[group('test')]
+bench:
+    cargo run --locked --release -p ohmic-tui --example frame_time
+
 # Everything CI runs, in the order that fails fastest.
 [group('quality')]
 ci: fmt-check lint test doc-check

@@ -19,6 +19,13 @@ pub struct EvalContext<'a> {
     /// Whether there is no previous iteration: use a junction starting guess
     /// in place of `x`, and do not read `state`.
     pub first_iteration: bool,
+    /// Whether a transient analysis with `uic` is collecting its starting
+    /// charges. A device with an `ic` parameter evaluates at that value, any
+    /// other at `x`, and neither limits nor corrects back to `x`.
+    pub from_initial_conditions: bool,
+    /// Whether the derivatives are for AC or noise analysis, where a resistor
+    /// may have a different value.
+    pub small_signal: bool,
     /// Conductance to place across every junction.
     pub gmin: f64,
     /// Factor on every independent source, below 1 while sources are ramped up.

@@ -1,13 +1,15 @@
 //! SPICE numeric literals with engineering suffixes.
 
 /// Suffixes and their powers of ten, longest first so `meg` wins over `m`.
-const SUFFIXES: [(&str, i32); 10] = [
+const SUFFIXES: [(&str, i32); 12] = [
     ("meg", 6),
     ("t", 12),
     ("g", 9),
     ("k", 3),
     ("m", -3),
     ("u", -6),
+    ("\u{b5}", -6),
+    ("\u{3bc}", -6),
     ("n", -9),
     ("p", -12),
     ("f", -15),
@@ -115,6 +117,9 @@ mod tests {
     fn units_are_ignored() {
         assert_eq!(parse_number("5V"), Some(5.0));
         assert_eq!(parse_number("10uF"), Some(10e-6));
+        // The micro sign and the Greek letter mu.
+        assert_eq!(parse_number("10\u{b5}F"), Some(10e-6));
+        assert_eq!(parse_number("10\u{3bc}F"), Some(10e-6));
         assert_eq!(parse_number("2Hz"), Some(2.0));
         // `e` without digits is a unit, not an exponent.
         assert_eq!(parse_number("1e"), Some(1.0));

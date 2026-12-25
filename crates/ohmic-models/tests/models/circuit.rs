@@ -108,6 +108,8 @@ impl Circuit {
             time: moment.time,
             transient: moment.transient,
             first_iteration: moment.first_iteration,
+            from_initial_conditions: false,
+            small_signal: false,
             gmin: self.options.gmin,
             source_scale: moment.source_scale,
         }

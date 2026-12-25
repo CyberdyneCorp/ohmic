@@ -88,6 +88,8 @@ fn read(net: &ohmic_device::Circuit, instance: &str, name: &str) -> f64 {
         time: 0.0,
         transient: false,
         first_iteration: false,
+        from_initial_conditions: false,
+        small_signal: false,
         gmin: 0.0,
         source_scale: 1.0,
     };

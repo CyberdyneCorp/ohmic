@@ -82,8 +82,11 @@ One backend, `ohmic-gpu`, uses `wgpu`: Vulkan on NVIDIA and AMD, Metal on Macs. 
 
 - 64-bit floats exist only on Vulkan. Metal has none.
 - On Macs we use pairs of 32-bit floats. These need strict arithmetic.
-- `wgpu` never turns off Metal's fast-math, so plain shaders may break those pairs. Its
-  pass-through shaders are the likely way round. **This must be proved on a real Mac first.**
+- Plain WGSL does not promise that anywhere. On two software Vulkan drivers it broke the pairs,
+  and on Metal `wgpu` leaves fast-math on.
+- Our shaders therefore guard every rounded result with a value the compiler cannot predict. This
+  is exact on both software drivers. **It still has to be proved on real GPUs**, with the probe
+  described in [gpu.md](gpu.md).
 
 Rules for the GPU path:
 
@@ -140,7 +143,7 @@ they stay out of distributions until their origin is confirmed.
 
 | Risk | Response |
 | --- | --- |
-| Metal reorders paired arithmetic | Prove it before building on it; otherwise single precision with CPU refinement |
+| A GPU compiler reorders paired arithmetic | Prove it before building on it; otherwise single precision with CPU refinement |
 | Vendor-dialect parity has no end | Publish a parity table; every row needs a deck |
 | Interfaces frozen too early | Prove them with a diode, a capacitor and MOS1 before fanning out |
 | BSIM with automatic derivatives is slow | Measure before committing; hand derivatives remain possible |

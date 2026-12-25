@@ -30,12 +30,20 @@ pub(crate) struct Conditions {
     pub(crate) gmin: f64,
     /// Factor on every independent source.
     pub(crate) source_scale: f64,
+    /// Whether the derivatives are for AC or noise analysis.
+    pub(crate) small_signal: bool,
 }
 
 impl Conditions {
     /// Full sources at time zero.
     pub(crate) const fn new(circuit: &Circuit, transient: bool) -> Self {
-        Self { time: 0.0, transient, gmin: circuit.options.gmin, source_scale: 1.0 }
+        Self {
+            time: 0.0,
+            transient,
+            gmin: circuit.options.gmin,
+            source_scale: 1.0,
+            small_signal: false,
+        }
     }
 
     /// What a device sees at `solution`.
@@ -46,6 +54,8 @@ impl Conditions {
             time: self.time,
             transient: self.transient,
             first_iteration,
+            from_initial_conditions: false,
+            small_signal: self.small_signal,
             gmin: self.gmin,
             source_scale: self.source_scale,
         }
@@ -126,18 +136,8 @@ impl Evaluation {
         conditions: &Conditions,
         solution: &mut Solution,
     ) -> SimResult<()> {
-        self.settle_batches(circuit, &circuit.batches, conditions, solution)
-    }
-
-    fn settle_batches(
-        &mut self,
-        circuit: &Circuit,
-        batches: &[Box<dyn DeviceBatch>],
-        conditions: &Conditions,
-        solution: &mut Solution,
-    ) -> SimResult<()> {
         for _ in 0..circuit.options.itl1 {
-            self.run(batches, &conditions.at(solution, false));
+            self.run(&circuit.batches, &conditions.at(solution, false));
             solution.state.copy_from_slice(&self.next_state);
             self.check_finite(&circuit.topology)?;
             if !self.limited {
@@ -153,30 +153,20 @@ impl Evaluation {
     /// Finds the charges when a transient analysis starts from given voltages
     /// instead of an operating point. Updates the state in `solution`.
     ///
-    /// A device with an initial condition of its own, such as a capacitor
-    /// with `ic=`, reports the charge that belongs to it in the first
-    /// iteration of a transient analysis; no operating point reads that
-    /// charge. A device that wants a junction guess in the first iteration
-    /// says so by limiting, and is evaluated at the given voltages instead.
+    /// The charge of a device with an `ic` parameter belongs to that value,
+    /// and need not agree with the node voltages.
     pub(crate) fn initial_charges(
         &mut self,
         circuit: &Circuit,
         conditions: &Conditions,
         solution: &mut Solution,
     ) -> SimResult<Vec<f64>> {
-        let mut charges = vec![0.0; self.q.len()];
-        for batch in circuit.batches.chunks(1) {
-            self.run(batch, &conditions.at(solution, true));
-            if self.limited {
-                self.settle_batches(circuit, batch, conditions, solution)?;
-            } else {
-                self.check_finite(&circuit.topology)?;
-                solution.state.copy_from_slice(&self.next_state);
-            }
-            for (sum, charge) in charges.iter_mut().zip(&self.q) {
-                *sum += charge;
-            }
-        }
+        let cx = EvalContext { from_initial_conditions: true, ..conditions.at(solution, true) };
+        self.run(&circuit.batches, &cx);
+        self.check_finite(&circuit.topology)?;
+        let charges = self.q.clone();
+        solution.state.copy_from_slice(&self.next_state);
+        self.settle(circuit, conditions, solution)?;
         Ok(charges)
     }
 

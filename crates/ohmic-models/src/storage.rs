@@ -189,7 +189,8 @@ impl DeviceModel for Capacitor {
     }
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
-        let voltage = cx.across(self.ends[0], self.ends[1]);
+        let given = self.trim.initial.filter(|_| cx.from_initial_conditions);
+        let voltage = given.unwrap_or_else(|| cx.across(self.ends[0], self.ends[1]));
         let charge = Dual { value: self.farads * voltage, slope: [self.farads] };
         self.flow.charge(out, 1.0, charge);
     }

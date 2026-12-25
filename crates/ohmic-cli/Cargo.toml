@@ -16,8 +16,7 @@ ohmic-results.workspace = true
 ohmic-session.workspace = true
 ohmic-tui.workspace = true
 clap.workspace = true
-
-[dev-dependencies]
+ctrlc.workspace = true
 
 [[bin]]
 name = "ohmic"

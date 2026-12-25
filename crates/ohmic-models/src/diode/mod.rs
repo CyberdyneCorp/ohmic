@@ -133,7 +133,13 @@ impl DeviceModel for Diode {
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         let start = if self.off { 0.0 } else { self.initial.unwrap_or(self.law.critical) };
-        let bias = self.controls.bias(cx, out, [start], |[new], [old]| [self.limit(new, old)]);
+        let bias = self.controls.bias(
+            cx,
+            out,
+            [start],
+            |[new]| [self.initial.unwrap_or(new)],
+            |[new], [old]| [self.limit(new, old)],
+        );
         let (current, charge) = self.at(bias.at[0], cx.gmin);
         self.flow.current(out, 1.0, current.linearised(&bias.offset));
         self.flow.charge(out, 1.0, charge.linearised(&bias.offset));

@@ -206,6 +206,15 @@ impl Bjt {
         }
     }
 
+    /// `vbe` and `vbc` from the `ic` parameters, or from the nodes without them.
+    fn given(&self, [node_vbe, node_vbc]: [f64; 2]) -> [f64; 2] {
+        let polarity = self.controls.polarity;
+        let vbe = self.initial[0].map_or(node_vbe, |vbe| polarity * vbe);
+        let vce = self.initial[1].map_or(node_vbe - node_vbc, |vce| polarity * vce);
+        // The nodes are used unchanged, free of rounding, when nothing is given.
+        if self.initial == [None, None] { [node_vbe, node_vbc] } else { [vbe, vbe - vce] }
+    }
+
     /// Adds the current through the base resistance.
     fn stamp_base(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>, core: &Core) {
         let Some(base) = &self.wiring.base else { return };
@@ -226,7 +235,7 @@ impl Bjt {
         let limit = |[new]: [f64; 1], [old]: [f64; 1]| {
             [limit::junction(new, old, self.law.thermal, self.law.substrate_critical)]
         };
-        let bias = self.substrate.bias(cx, out, [0.0], limit);
+        let bias = self.substrate.bias(cx, out, [0.0], |nodes| nodes, limit);
         let (current, charge) = self.law.substrate(bias.at[0], cx.gmin);
         let (flow, sign) = (&self.wiring.substrate, self.substrate.polarity);
         flow.current(out, sign, (current * self.multiplier).linearised(&bias.offset));
@@ -304,7 +313,7 @@ impl DeviceModel for Bjt {
                 limit::junction(new[index], old[index], self.law.thermal, self.law.critical)
             })
         };
-        let bias = self.controls.bias(cx, out, self.start(), limit);
+        let bias = self.controls.bias(cx, out, self.start(), |new| self.given(new), limit);
         let core = self.law.core(bias.at, cx.gmin);
         let polarity = self.controls.polarity;
         let present = |value: Dual<2>| (value * self.multiplier).linearised(&bias.offset);

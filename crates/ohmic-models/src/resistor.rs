@@ -127,6 +127,9 @@ pub(crate) struct Resistor {
     stamp: Stamp,
     /// Resistance at the device temperature, with multiplier.
     ohms: f64,
+    /// The `ac` parameter and the resistance it gives.
+    ac: Option<f64>,
+    ac_ohms: f64,
 }
 
 impl Resistor {
@@ -148,9 +151,6 @@ impl Resistor {
         };
         let silent = reader.number(&["noisy", "noise"])? == Some(0.0);
         let ac = reader.number(&["ac"])?;
-        if ac.is_some_and(|ac| Some(ac) != value) {
-            return Err(reader.error("an `ac` resistance other than `r` is not supported yet"));
-        }
         let size = |name: &'static str, value: Option<f64>| {
             value.map(|value| above_zero(&spec.name, name, value)).transpose()
         };
@@ -165,6 +165,10 @@ impl Resistor {
         let temperature = InstanceTemperature::read(&mut reader)?;
         reader.finish(&["bv_max"])?;
         let ohms = origin.ohms(&spec.name)?;
+        if ac.is_some_and(|ac| (ac == 0.0) != (ohms == 0.0)) {
+            let message = "`r` and `ac` must both be zero or both be nonzero";
+            return Err(device_error(&spec.name, message));
+        }
         let stamp = if ohms == 0.0 {
             let branch = VoltageBranch::new(layout, &spec.name, ends);
             let diagonal = layout.entry(branch.current, branch.current);
@@ -182,6 +186,8 @@ impl Resistor {
             temperature,
             stamp,
             ohms,
+            ac,
+            ac_ohms: ohms,
         })
     }
 
@@ -197,12 +203,14 @@ impl Resistor {
                 own.second.or(inherited.second).unwrap_or(0.0),
             ),
         };
-        let ohms = self.origin.ohms(&self.name)? * factor * self.scale / self.multiplier;
+        let factor = factor * self.scale / self.multiplier;
+        let ohms = self.origin.ohms(&self.name)? * factor;
         if !ohms.is_finite() || (ohms == 0.0 && matches!(self.stamp, Stamp::Conductance(_))) {
             let message = format!("the resistance cannot become {ohms} ohm");
             return Err(device_error(&self.name, message));
         }
         self.ohms = ohms;
+        self.ac_ohms = self.ac.map_or(ohms, |ac| ac * factor);
         Ok(())
     }
 
@@ -237,8 +245,9 @@ impl DeviceModel for Resistor {
     }
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        let ohms = if cx.small_signal { self.ac_ohms } else { self.ohms };
         match &self.stamp {
-            Stamp::Conductance(ends) => ends.stamp(cx, out, 1.0 / self.ohms),
+            Stamp::Conductance(ends) => ends.stamp(cx, out, 1.0 / ohms),
             Stamp::Wire { branch, diagonal } => {
                 branch.stamp(cx, out);
                 out.add_f(branch.current, -self.ohms * cx.at(branch.current));
@@ -268,6 +277,7 @@ impl DeviceModel for Resistor {
             "r" | "resistance" => next.origin.value = Some(finite(&self.name, name, value)?),
             "l" => next.origin.length = Some(above_zero(&self.name, name, value)?),
             "w" => next.origin.width = Some(above_zero(&self.name, name, value)?),
+            "ac" if value != 0.0 => next.ac = Some(finite(&self.name, name, value)?),
             "m" => next.multiplier = above_zero(&self.name, name, value)?,
             "scale" => next.scale = above_zero(&self.name, name, value)?,
             "tc1" => next.coefficients.first = Some(finite(&self.name, name, value)?),
@@ -286,6 +296,7 @@ impl DeviceModel for Resistor {
         match name {
             // The value as written, so that a sweep can restore it.
             "r" | "resistance" => self.origin.ohms(&self.name).ok(),
+            "ac" => self.ac,
             "i" => Some(current),
             "v" => Some(voltage),
             "p" => Some(voltage * current),

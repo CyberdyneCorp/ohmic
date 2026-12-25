@@ -144,7 +144,7 @@ impl DeviceModel for Capacitor {
     }
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         let voltage = match self.initial {
-            Some(initial) if cx.transient && cx.first_iteration => initial,
+            Some(initial) if cx.from_initial_conditions => initial,
             _ => self.pair.across(cx),
         };
         self.pair.charge(out, self.capacitance * voltage, self.capacitance);
@@ -284,7 +284,9 @@ impl DeviceModel for Diode {
         let voltage = self.pair.pair.across(cx);
         let critical = VT * (VT / (std::f64::consts::SQRT_2 * self.saturation)).ln();
         let mut at = voltage;
-        if self.limits {
+        if cx.from_initial_conditions {
+            out.save(self.pair.state, at);
+        } else if self.limits {
             if cx.first_iteration {
                 at = critical;
             } else {

@@ -132,6 +132,13 @@ impl Mosfet {
         }
     }
 
+    /// `vgs`, `vds` and `vbs` from the `ic` parameters, or from the nodes.
+    fn given(&self, [vgs, vds, vbs]: [f64; 3]) -> [f64; 3] {
+        let or = |given: Option<f64>, node| given.map_or(node, |v| self.controls.polarity * v);
+        let [given_vds, given_vgs, given_vbs] = self.initial;
+        [or(given_vgs, vgs), or(given_vds, vds), or(given_vbs, vbs)]
+    }
+
     /// Limits the gate and drain voltages, then the junction that conducts.
     ///
     /// A voltage is recomputed from another only when that one was limited;
@@ -215,7 +222,13 @@ impl DeviceModel for Mosfet {
     }
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
-        let bias = self.controls.bias(cx, out, self.start(), |new, old| self.limit(new, old));
+        let bias = self.controls.bias(
+            cx,
+            out,
+            self.start(),
+            |new| self.given(new),
+            |new, old| self.limit(new, old),
+        );
         let core = self.law.core(bias.at, cx.gmin * self.geometry.multiplier);
         let polarity = self.controls.polarity;
         self.channel.current(out, polarity, core.channel.linearised(&bias.offset));

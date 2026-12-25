@@ -187,26 +187,34 @@ impl<const N: usize> Controls<N> {
     }
 
     /// Chooses where to evaluate: `start` when there is no earlier iteration,
-    /// otherwise what `limit(new, old)` allows. Saves the choice for the next
+    /// otherwise what `limit(new, old)` allows. When a transient starts from
+    /// initial conditions it is `given(new)`, without a correction. Saves the choice for the next
     /// iteration and reports whether it differs from the solver's voltages.
     pub(crate) fn bias(
         &self,
         cx: &EvalContext<'_>,
         out: &mut Stamps<'_>,
         start: [f64; N],
+        given: impl FnOnce([f64; N]) -> [f64; N],
         limit: impl FnOnce([f64; N], [f64; N]) -> [f64; N],
     ) -> Bias<N> {
         let new = self.voltages(cx);
-        let at = if cx.first_iteration {
+        let at = if cx.from_initial_conditions {
+            given(new)
+        } else if cx.first_iteration {
             start
         } else {
             limit(new, self.state.map(|slot| cx.state[slot.index()]))
         };
-        out.limited |= at != new;
+        let exact = cx.from_initial_conditions;
+        out.limited |= !exact && at != new;
         for (slot, value) in self.state.iter().zip(at) {
             out.save(*slot, value);
         }
-        Bias { at, offset: std::array::from_fn(|index| new[index] - at[index]) }
+        Bias {
+            at,
+            offset: std::array::from_fn(|index| if exact { 0.0 } else { new[index] - at[index] }),
+        }
     }
 }
 

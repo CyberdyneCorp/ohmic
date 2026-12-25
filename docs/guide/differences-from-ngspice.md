@@ -31,6 +31,7 @@ These are errors that name the statement, unless noted.
 | Statements after `.end` | Read | Not read, with a warning |
 | Bipolar excess phase `ptf` | Differs between AC and transient | One filter in every analysis |
 | MOS level 1 gate charge | Capacitances integrated separately | Conserves charge. In an inverter with `w=1u l=0.18u tox=4n` and a 20 fF load the delays are 1.5 % to 1.8 % longer |
+| `ic=` on a diode with `uic` | Read, but the diode starts from its node voltages | Starts from the given voltage |
 | MOS bulk junctions in reverse | Constant current | Small slope, as in every other junction |
 
 Transient waveforms have points at slightly different times, so compare values by interpolation and

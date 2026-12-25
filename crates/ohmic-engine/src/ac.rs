@@ -37,8 +37,9 @@ impl<'a> Linearised<'a> {
         let mut newton = Newton::new(&circuit.topology)?;
         let search = Search::new(circuit, false, cancel);
         let mut solution = search.solve(&mut newton, observer)?;
-        let conditions = search.conditions;
-        newton.evaluation.settle(circuit, &conditions, &mut solution)?;
+        newton.evaluation.settle(circuit, &search.conditions, &mut solution)?;
+        let conditions = Conditions { small_signal: true, ..search.conditions };
+        newton.evaluation.run(&circuit.batches, &conditions.at(&solution, false));
         Ok(Self {
             circuit,
             solution,

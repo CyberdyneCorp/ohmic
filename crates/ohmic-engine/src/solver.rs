@@ -1,16 +1,12 @@
 //! The one place that chooses the linear solver.
 
-use ohmic_base::SimResult;
-use ohmic_linalg::{Pattern, Scalar, SparseLu};
-
-use crate::dense::DenseLu;
+use ohmic_base::{SimError, SimResult};
+use ohmic_linalg::{Lu, Pattern, Scalar, SparseLu};
 
 /// Prepares a solver for matrices of this pattern.
-///
-/// To adopt another implementation of [`SparseLu`], change the line below. It
-/// may fail, because a solver can check the pattern. All tests of this crate
-/// also pass with `ohmic_linalg::Lu`, whose pattern error then becomes a
-/// `SimError::Request`.
 pub(crate) fn prepare<T: Scalar>(pattern: &Pattern) -> SimResult<Box<dyn SparseLu<T>>> {
-    Ok(Box::new(DenseLu::new(pattern)))
+    match Lu::new(pattern) {
+        Ok(solver) => Ok(Box::new(solver)),
+        Err(error) => Err(SimError::Request(error.to_string())),
+    }
 }

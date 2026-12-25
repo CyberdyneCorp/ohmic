@@ -6,7 +6,6 @@
 mod ac;
 mod breakpoints;
 mod dc;
-mod dense;
 mod evaluate;
 mod frequency;
 mod integrate;

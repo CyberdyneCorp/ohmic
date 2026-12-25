@@ -97,6 +97,7 @@ fn simulate(
     // so that a mistyped name cannot empty the results of an earlier run.
     session.check_request(points, &analyses)?;
     let cancel = CancelToken::default();
+    stop_on_interrupt(&cancel)?;
     let progress = console.progress();
     let settings = BatchSettings {
         jobs: common.jobs,
@@ -172,4 +173,20 @@ fn interface<E: std::fmt::Display>(outcome: Result<(), E>) -> Result<u8, Failure
 
 fn unreadable(path: &Path, error: &std::io::Error) -> Failure {
     Failure::usage(format!("cannot read `{}`: {error}", path.display()))
+}
+
+/// Makes Ctrl+C stop the simulation and keep the results so far. A second
+/// Ctrl+C ends the program at once.
+fn stop_on_interrupt(cancel: &CancelToken) -> Result<(), Failure> {
+    let token = cancel.clone();
+    let handler = move || {
+        if token.check().is_err() {
+            std::process::exit(i32::from(crate::failure::INTERRUPTED));
+        }
+        token.cancel();
+    };
+    ctrlc::set_handler(handler).map_err(|error| Failure {
+        message: Some(format!("cannot watch for Ctrl+C: {error}")),
+        code: crate::failure::SIMULATION,
+    })
 }

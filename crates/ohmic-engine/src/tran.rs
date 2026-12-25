@@ -108,7 +108,9 @@ pub(crate) fn run(
         solution,
     };
     let mut writer = RowWriter::default();
-    if window.start <= 0.0 {
+    // Under `uic` the nodes do not agree with the device charges until the first
+    // step has been solved, so a row at time zero would show wrong voltages.
+    if window.start <= 0.0 && !uic {
         writer.real(run, Some(0.0), &march.solution.x)?;
     }
     while march.stepper.time() < window.stop {

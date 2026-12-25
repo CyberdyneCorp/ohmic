@@ -278,6 +278,15 @@ impl Jfet {
         }
     }
 
+    /// `vgs` and `vgd` from the `ic` parameters, or from the nodes without them.
+    fn given(&self, [node_vgs, node_vgd]: [f64; 2]) -> [f64; 2] {
+        let polarity = self.controls.polarity;
+        let vgs = self.initial[1].map_or(node_vgs, |vgs| polarity * vgs);
+        let vds = self.initial[0].map_or(node_vgs - node_vgd, |vds| polarity * vds);
+        // The nodes are used unchanged, free of rounding, when nothing is given.
+        if self.initial == [None, None] { [node_vgs, node_vgd] } else { [vgs, vgs - vds] }
+    }
+
     fn limit(&self, new: [f64; 2], old: [f64; 2]) -> [f64; 2] {
         std::array::from_fn(|index| {
             let law = &self.law;
@@ -298,7 +307,13 @@ impl DeviceModel for Jfet {
     }
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
-        let bias = self.controls.bias(cx, out, self.start(), |new, old| self.limit(new, old));
+        let bias = self.controls.bias(
+            cx,
+            out,
+            self.start(),
+            |new| self.given(new),
+            |new, old| self.limit(new, old),
+        );
         let voltages = Dual::variables(bias.at);
         let polarity = self.controls.polarity;
         let channel = self.law.channel(voltages[0], voltages[1]);

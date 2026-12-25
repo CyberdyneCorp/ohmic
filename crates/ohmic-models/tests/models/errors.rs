@@ -16,7 +16,7 @@ fn refusal(deck: Deck) -> String {
 const REFUSED: &[(&str, &str, &str)] = &[
     ("r1", "r1 a 0", "missing"),
     ("r1", "r1 a 0 1k foo=1", "foo"),
-    ("r1", "r1 a 0 1k ac=2k", "ac"),
+    ("r1", "r1 a 0 1k ac=0", "ac"),
     ("r1", "r1 a 0 1k m=0", "m"),
     ("r1", "r1 a 0 1k temp=10 dtemp=5", "dtemp"),
     ("r1", "r1 a 0 rm\n.model rm r tc1=1m", "resistance"),

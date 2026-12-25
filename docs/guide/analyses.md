@@ -13,7 +13,7 @@ A netlist may ask for several analyses. They run in the order written.
 - `points` counts per decade or octave, or in total for `lin`.
 - In `.tran`, the simulator chooses its own time steps, never longer than `max_step`. The default is the
   smaller of `step` and a fiftieth of the time shown. `start` only leaves out earlier results. `uic` starts from the `ic=`
-  values without finding an operating point.
+  values without finding an operating point; the first row is then the first step after time zero.
 - `.ac` and `.noise` linearise the circuit at its operating point. Sources take part with their `ac` value.
 - The noise columns are `onoise_spectrum` and `inoise_spectrum`, in volts (or amperes, at the input of a
   current source) per root hertz.
