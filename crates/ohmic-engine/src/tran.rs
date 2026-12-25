@@ -8,7 +8,7 @@ use crate::breakpoints::Breakpoints;
 use crate::evaluate::{Conditions, Solution};
 use crate::integrate::{Candidate, Formula, History, error_limit};
 use crate::mixed::{self, EventRows};
-use crate::newton::{ChargeTerm, Newton, Problem, Start, is_recoverable, name};
+use crate::newton::{ChargeTerm, Newton, Problem, Start, charge_name, is_recoverable};
 use crate::op::{self, Search};
 use crate::output::{self, RowWriter};
 use crate::stepper::{Proposal, StepLimits, Stepper};
@@ -163,7 +163,7 @@ fn initial_state(circuit: &Circuit, newton: &mut Newton) -> SimResult<(Solution,
 enum Verdict {
     /// Keep it, and go on with this step and order.
     Accept { step: f64, order: u32 },
-    /// The error is too large; try this step. `row` limits it.
+    /// The error is too large; try this step. The charge at `row` limits it.
     Reject { step: f64, row: usize },
 }
 
@@ -199,7 +199,7 @@ impl March<'_> {
                         if self.stepper.reject(step, proposal.order) {
                             continue;
                         }
-                        self.too_small(name(&self.circuit.topology, row))
+                        self.too_small(charge_name(&self.circuit.topology, row))
                     }
                 },
                 Err(error) if is_recoverable(&error) => {

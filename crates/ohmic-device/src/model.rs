@@ -3,7 +3,7 @@
 use num_complex::Complex64;
 use ohmic_base::{MatrixSlot, SimResult, StateSlot, Unknown};
 
-use crate::Options;
+use crate::{ChargeSlot, Options};
 
 /// Everything a device may read during an evaluation.
 #[derive(Clone, Copy, Debug)]
@@ -63,6 +63,10 @@ pub struct Stamps<'a> {
     pub g: &'a mut [f64],
     /// Derivatives of `q`, by matrix slot.
     pub c: &'a mut [f64],
+    /// Charges reported one by one, by [`ChargeSlot`].
+    pub charges: &'a mut [f64],
+    /// Their derivatives, in the order of the controls of each charge.
+    pub charge_slopes: &'a mut [f64],
     /// State for the next iteration.
     pub next_state: &'a mut [f64],
     /// Set when a device evaluated itself away from `x` to help convergence.
@@ -89,6 +93,13 @@ impl Stamps<'_> {
     /// Adds to a derivative of `q`.
     pub fn add_c(&mut self, slot: MatrixSlot, value: f64) {
         self.c[slot.index()] += value;
+    }
+
+    /// Reports a stored charge and its derivatives. This is in addition to the
+    /// contributions to `q` and `c`, not in place of them.
+    pub fn store<const N: usize>(&mut self, slot: ChargeSlot, value: f64, slopes: &[f64; N]) {
+        self.charges[slot.charge] = value;
+        self.charge_slopes[slot.slope..slot.slope + N].copy_from_slice(slopes);
     }
 
     /// Saves a state value for the next iteration.

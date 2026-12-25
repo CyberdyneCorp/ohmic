@@ -79,8 +79,11 @@ pub(crate) struct Evaluation {
     /// magnitudes that each batch adds to `f`. Devices of one batch may cancel
     /// each other, so this never overestimates.
     pub(crate) flow: Vec<f64>,
-    /// Charges and fluxes.
+    /// Charges and fluxes by unknown, followed by the charges that devices
+    /// report one by one.
     pub(crate) q: Vec<f64>,
+    /// Derivatives of the reported charges.
+    pub(crate) charge_slopes: Vec<f64>,
     /// Derivatives of `f` by matrix slot.
     pub(crate) g: Vec<f64>,
     /// Derivatives of `q` by matrix slot.
@@ -101,7 +104,8 @@ impl Evaluation {
             f: vec![0.0; unknowns],
             flow: vec![0.0; unknowns],
             part: vec![0.0; unknowns],
-            q: vec![0.0; unknowns],
+            q: vec![0.0; unknowns + topology.charges],
+            charge_slopes: vec![0.0; topology.charge_slopes.len()],
             g: vec![0.0; slots],
             c: vec![0.0; slots],
             next_state: vec![0.0; topology.states],
@@ -116,11 +120,14 @@ impl Evaluation {
         }
         self.next_state.copy_from_slice(cx.state);
         self.limited = false;
+        let (q, charges) = self.q.split_at_mut(self.part.len());
         for batch in batches {
             self.part.fill(0.0);
             let mut stamps = Stamps {
                 f: &mut self.part,
-                q: &mut self.q,
+                q,
+                charges,
+                charge_slopes: &mut self.charge_slopes,
                 g: &mut self.g,
                 c: &mut self.c,
                 next_state: &mut self.next_state,

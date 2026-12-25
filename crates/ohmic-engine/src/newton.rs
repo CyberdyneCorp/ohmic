@@ -340,6 +340,7 @@ impl Newton {
     /// above any tolerance. Iteration would go back and forth between two
     /// neighbouring numbers, and a shorter step would only make it worse.
     fn is_rounding(&mut self, term: &ChargeTerm<'_>, x: &[f64]) -> bool {
+        // Charges reported one by one come after the rows, and drop out here.
         let charges = self.evaluation.q.iter().zip(term.history);
         for (terms, (q, history)) in self.terms.iter_mut().zip(charges) {
             *terms = (term.rate * q).abs() + history.abs();
@@ -375,11 +376,16 @@ impl Newton {
     /// satisfy the linearised equations exactly, so that no charge is lost
     /// between time steps.
     fn advance_charges(&mut self, topology: &Topology) {
-        let Evaluation { q, c, .. } = &mut self.evaluation;
+        let Evaluation { q, c, charge_slopes, .. } = &mut self.evaluation;
         for (slot, &(row, column)) in topology.entries.iter().enumerate() {
             if !row.is_ground() && !column.is_ground() {
                 q[row.index()] += c[slot] * self.residual[column.index()];
             }
+        }
+        let first = topology.unknowns.len();
+        for (&(charge, [plus, minus]), slope) in topology.charge_slopes.iter().zip(charge_slopes) {
+            q[first + charge] +=
+                *slope * (self.residual[plus.index()] - self.residual[minus.index()]);
         }
     }
 }
@@ -395,6 +401,17 @@ pub(crate) fn solver_error(topology: &Topology, error: LinalgError) -> SimError 
         }
         other => SimError::Request(format!("the linear solver failed: {other}")),
     }
+}
+
+/// A name for an entry of the charges: that of the unknown whose equation it
+/// is in, or of one that a charge reported by itself depends on.
+pub(crate) fn charge_name(topology: &Topology, row: usize) -> String {
+    let Some(charge) = row.checked_sub(topology.unknowns.len()) else {
+        return name(topology, row);
+    };
+    let controls = topology.charge_slopes.iter().filter(|(owner, _)| *owner == charge);
+    let mut nodes = controls.flat_map(|(_, pair)| pair).filter(|node| !node.is_ground());
+    name(topology, nodes.next().map_or(0, |node| node.index()))
 }
 
 /// The name of an unknown.

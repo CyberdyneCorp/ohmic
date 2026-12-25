@@ -1,7 +1,7 @@
 //! Reserved equations and matrix entries, and how currents are added to them.
 
 use ohmic_base::{MatrixSlot, StateSlot, Unknown};
-use ohmic_device::{EvalContext, Layout, NoiseSource, Stamps};
+use ohmic_device::{ChargeSlot, EvalContext, Layout, NoiseSource, Stamps};
 
 use crate::dual::Dual;
 use crate::physics::CHARGE;
@@ -13,6 +13,8 @@ pub(crate) struct Flow<const N: usize> {
     to: Unknown,
     /// For each control: the entries of both nodes by the plus and minus side.
     slots: [[MatrixSlot; 4]; N],
+    /// Where the charge is reported, if this is one.
+    stored: Option<ChargeSlot>,
 }
 
 impl<const N: usize> Flow<N> {
@@ -26,7 +28,16 @@ impl<const N: usize> Flow<N> {
             [(from, plus), (from, minus), (to, plus), (to, minus)]
                 .map(|(row, column)| layout.entry(row, column))
         });
-        Self { from, to, slots }
+        Self { from, to, slots, stored: None }
+    }
+
+    /// Like [`Self::new`], for a charge that is stored between the nodes.
+    pub(crate) fn storing(
+        layout: &mut dyn Layout,
+        ends: [Unknown; 2],
+        controls: &[[Unknown; 2]; N],
+    ) -> Self {
+        Self { stored: Some(layout.charge(controls)), ..Self::new(layout, ends, controls) }
     }
 
     /// Adds a static current. `polarity` is -1 for the p-type twin of a device, whose
@@ -42,6 +53,9 @@ impl<const N: usize> Flow<N> {
         out.add_q(self.from, polarity * value.value);
         out.add_q(self.to, -polarity * value.value);
         self.slopes(&value.slope, |slot, slope| out.add_c(slot, slope));
+        if let Some(slot) = self.stored {
+            out.store(slot, polarity * value.value, &value.slope);
+        }
     }
 
     /// The two signs of a p-type device cancel in every derivative.
@@ -51,6 +65,18 @@ impl<const N: usize> Flow<N> {
                 add(*slot, sign * slope);
             }
         }
+    }
+}
+
+/// Reports charges one by one, each in the slot at the same position.
+pub(crate) fn report<const N: usize, const K: usize>(
+    out: &mut Stamps<'_>,
+    polarity: f64,
+    slots: &[ChargeSlot; K],
+    charges: &[Dual<N>; K],
+) {
+    for (slot, charge) in slots.iter().zip(charges) {
+        out.store(*slot, polarity * charge.value, &charge.slope);
     }
 }
 

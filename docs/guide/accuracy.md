@@ -26,6 +26,8 @@ The defaults are those of ngspice, which has no `moscharge`. Other ngspice optio
 - In a transient analysis the time step dominates. Measurements join the computed points with
   straight lines, so a coarse waveform gives coarse measurements. Set `max_step` to a hundredth of
   the fastest time constant to get about 0.1 %. In `examples/rc_step.cir` the error is below 0.01 %.
+- The error of a time step is judged for every stored charge by itself: each capacitor and each charge
+  inside a transistor. Points and errors are then much the same as in ngspice.
 - `gmin` leaks: 1 V across a junction adds 1 pA.
 
 ## Very tight tolerances

@@ -127,11 +127,15 @@ impl Circuit {
         let (mut f, mut q) = (vec![0.0; size], vec![0.0; size]);
         let (mut g, mut c) = (vec![0.0; entries], vec![0.0; entries]);
         let mut next_state = vec![0.0; self.topology.states];
+        let mut charges = vec![0.0; self.topology.charges];
+        let mut charge_slopes = vec![0.0; self.topology.charge_slopes.len()];
         let mut out = Stamps {
             f: &mut f,
             q: &mut q,
             g: &mut g,
             c: &mut c,
+            charges: &mut charges,
+            charge_slopes: &mut charge_slopes,
             next_state: &mut next_state,
             limited: false,
         };

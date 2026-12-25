@@ -5,7 +5,8 @@
 
 use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
-    DeviceModel, ElementSpec, EvalContext, Layout, ModelCard, NoiseSource, Options, Stamps, Tunable,
+    ChargeSlot, DeviceModel, ElementSpec, EvalContext, Layout, ModelCard, NoiseSource, Options,
+    Stamps, Tunable,
 };
 
 use crate::channel_noise::ChannelNoise;
@@ -16,7 +17,7 @@ use crate::params::{Reader, above_zero, check_kind};
 use crate::physics::{
     CELSIUS, InstanceTemperature, critical_voltage, require_potential, thermal_voltage,
 };
-use crate::stamp::{Controls, NoiseList, Series};
+use crate::stamp::{Controls, NoiseList, Series, report};
 use crate::star::{Star, Totals};
 use crate::tune::{Written, multiplier, same_nodes};
 
@@ -214,6 +215,8 @@ pub(crate) struct Jfet {
     controls: Controls<2>,
     /// The gate in the centre, with the points at [`SOURCE`] and [`DRAIN`].
     nodes: Star<2>,
+    /// The charges between gate and source, and gate and drain.
+    stored: [ChargeSlot; 2],
     law: JfetLaw,
 }
 
@@ -256,6 +259,7 @@ impl Jfet {
             source,
             channel_ends,
             controls: Controls::new(layout, pairs, card.polarity),
+            stored: std::array::from_fn(|_| layout.charge(&pairs)),
             nodes: Star::reversed(layout, gate, [inner_source, inner_drain]),
             law,
             card,
@@ -323,7 +327,9 @@ impl DeviceModel for Jfet {
         currents.add_between(DRAIN, SOURCE, channel);
         for (end, (v, layer)) in voltages.into_iter().zip(&self.law.layers).enumerate() {
             currents.add_from_centre(end, self.law.gate(v, cx.gmin * self.multiplier));
-            charges.add_from_centre(end, layer.charge(v));
+            let charge = layer.charge(v);
+            charges.add_from_centre(end, charge);
+            report(out, polarity, &[self.stored[end]], &[charge]);
         }
         self.nodes.currents(out, polarity, &currents);
         self.nodes.charges(out, polarity, &charges);

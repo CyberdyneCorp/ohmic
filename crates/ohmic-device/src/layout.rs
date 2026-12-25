@@ -24,6 +24,14 @@ pub struct UnknownInfo {
     pub kind: UnknownKind,
 }
 
+/// Where a device reports one charge that it stores.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChargeSlot {
+    pub(crate) charge: usize,
+    /// Position of the first derivative.
+    pub(crate) slope: usize,
+}
+
 /// The only way a device can create unknowns, matrix entries and state.
 pub trait Layout {
     /// Creates a node inside a device, named `instance#suffix`.
@@ -39,6 +47,14 @@ pub trait Layout {
 
     /// Creates one value of per-iteration state.
     fn state(&mut self) -> StateSlot;
+
+    /// Announces one charge that a device stores, and the voltages it depends
+    /// on, each from its second to its first unknown.
+    ///
+    /// Charges are part of the equations through [`Stamps::add_q`](crate::Stamps::add_q)
+    /// alone. Reported one by one as well, each is integrated with the accuracy
+    /// asked for, even where several of them cancel at a node.
+    fn charge(&mut self, controls: &[[Unknown; 2]]) -> ChargeSlot;
 
     /// Creates one value that the event side sets.
     fn drive(&mut self) -> DriveSlot;
@@ -56,6 +72,11 @@ pub struct Topology {
     pub entries: Vec<(Unknown, Unknown)>,
     /// Number of state values.
     pub states: usize,
+    /// Number of charges that devices report one by one.
+    pub charges: usize,
+    /// For each derivative of these charges: the charge, and the unknowns
+    /// whose difference it is by.
+    pub charge_slopes: Vec<(usize, [Unknown; 2])>,
     /// Number of values that the event side sets.
     pub drives: usize,
 }
@@ -85,6 +106,8 @@ impl CircuitLayout {
                 unknowns: vec![ground],
                 entries: vec![(Unknown::GROUND, Unknown::GROUND)],
                 states: 0,
+                charges: 0,
+                charge_slopes: Vec::new(),
                 drives: 0,
             },
             nodes: HashMap::from([("0".to_owned(), Unknown::GROUND)]),
@@ -150,6 +173,14 @@ impl Layout for CircuitLayout {
     fn state(&mut self) -> StateSlot {
         self.topology.states += 1;
         StateSlot(self.topology.states as u32 - 1)
+    }
+
+    fn charge(&mut self, controls: &[[Unknown; 2]]) -> ChargeSlot {
+        let topology = &mut self.topology;
+        let slot = ChargeSlot { charge: topology.charges, slope: topology.charge_slopes.len() };
+        topology.charges += 1;
+        topology.charge_slopes.extend(controls.iter().map(|&pair| (slot.charge, pair)));
+        slot
     }
 
     fn drive(&mut self) -> DriveSlot {

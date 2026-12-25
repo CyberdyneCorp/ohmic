@@ -162,3 +162,40 @@ fn measurements_know_the_noise_totals() {
     assert!((value(0) / (4.0 * boltzmann * 1e3).sqrt() - 1.0).abs() < 1e-6, "{measured:?}");
     assert!((value(1) / (boltzmann / 1e-9).sqrt() / 1e6 - 1.0).abs() < 1e-3, "{measured:?}");
 }
+
+/// Three inverters. In the charge of a node the small error of one transistor
+/// hides beside the large charge of another.
+fn inverters(options: &str) -> [Vec<f64>; 2] {
+    let mut text = String::from("chain\nVdd vdd 0 3.3\nV1 n0 0 pulse(0 3.3 1n 50p 50p 4n 10n)\n");
+    for stage in 0..3 {
+        let next = stage + 1;
+        text += &format!("Mp{stage} n{next} n{stage} vdd vdd p w=5u l=0.5u ad=5p as=5p\n");
+        text += &format!("Mn{stage} n{next} n{stage} 0 0 n w=2u l=0.5u ad=2p as=2p\n");
+    }
+    let shared = "level=1 lambda=0.05 tox=8n cgso=0.2n cgdo=0.2n cj=1m";
+    text += &format!(".model n nmos({shared} vto=0.5 kp=200u)\n");
+    text += &format!(".model p pmos({shared} vto=-0.5 kp=80u)\nC1 n3 0 20f\n");
+    text += &format!(".options {options}\n.tran 3n 30n\n.end\n");
+    let cancel = CancelToken::default();
+    let mut points = load(&text, &[]).run_all(&BatchSettings::new(&cancel)).unwrap();
+    let table = points.remove(0).analyses.remove(0).tables.remove(0);
+    ["time", "v(n3)"].map(|name| {
+        let column = table.info.variables.iter().position(|v| v.name == name).unwrap();
+        table.columns[column].clone()
+    })
+}
+
+#[test]
+fn the_charge_of_every_transistor_is_integrated_accurately() {
+    let exact = inverters("reltol=1e-6 vntol=1e-9 abstol=1e-14 chgtol=1e-18");
+    let found = inverters("reltol=1e-4");
+    let error = |(&time, &volts): (&f64, &f64)| {
+        let after = exact[0].partition_point(|&t| t < time).clamp(1, exact[0].len() - 1);
+        let ([t0, t1], [v0, v1]) =
+            ([exact[0][after - 1], exact[0][after]], [exact[1][after - 1], exact[1][after]]);
+        (volts - v0 - (v1 - v0) * (time - t0) / (t1 - t0)).abs()
+    };
+    let worst = found[0].iter().zip(&found[1]).map(error).fold(0.0, f64::max);
+    // It was 0.12 V while only the sums at the nodes were judged.
+    assert!(worst < 0.06, "{worst} V over {} points", found[0].len());
+}

@@ -16,7 +16,8 @@ mod law;
 
 use ohmic_base::{MatrixSlot, SimResult, Unknown};
 use ohmic_device::{
-    DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Stamps, Tunable,
+    ChargeSlot, DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Stamps,
+    Tunable,
 };
 
 pub(crate) use card::BjtCard;
@@ -26,7 +27,7 @@ use crate::dual::Dual;
 use crate::limit;
 use crate::params::{Reader, above_zero};
 use crate::physics::{CELSIUS, InstanceTemperature};
-use crate::stamp::{Controls, Flow, NoiseList, Series};
+use crate::stamp::{Controls, Flow, NoiseList, Series, report};
 use crate::star::{Star, Totals};
 use crate::tune::{Written, multiplier, same_nodes};
 
@@ -111,6 +112,8 @@ struct Wiring {
     /// The internal base in the centre, with the points at [`EMITTER`] and
     /// [`COLLECTOR`].
     inner: Star<2>,
+    /// The charges at the emitter and at the collector junction.
+    stored: [ChargeSlot; 2],
     external: Flow<1>,
     substrate: Flow<1>,
     phase: Option<ExcessPhase>,
@@ -286,8 +289,9 @@ fn wire(
         base: has_base
             .then(|| Flow::new(layout, [base, inner_base], &[[base, inner_base], vbe, vbc])),
         inner: Star::reversed(layout, inner_base, [inner_emitter, inner_collector]),
-        external: Flow::new(layout, external, &[external]),
-        substrate: Flow::new(layout, well, &[well]),
+        stored: std::array::from_fn(|_| layout.charge(&[vbe, vbc])),
+        external: Flow::storing(layout, external, &[external]),
+        substrate: Flow::storing(layout, well, &[well]),
         phase: delayed.then(|| ExcessPhase::new(layout, name, collected, &[vbe, vbc])),
     };
     let nodes = Nodes { base, inner_base, inner_collector, inner_emitter, substrate: well };
@@ -325,8 +329,10 @@ impl DeviceModel for Bjt {
         }
         currents.add_from_centre(EMITTER, core.base_emitter * m);
         currents.add_from_centre(COLLECTOR, core.base_collector * m);
-        charges.add_from_centre(EMITTER, core.charge_be * m);
-        charges.add_from_centre(COLLECTOR, core.charge_bc * m);
+        let stored = [core.charge_be * m, core.charge_bc * m];
+        charges.add_from_centre(EMITTER, stored[0]);
+        charges.add_from_centre(COLLECTOR, stored[1]);
+        report(out, polarity, &wiring.stored, &stored);
         wiring.inner.currents(out, polarity, &currents);
         wiring.inner.charges(out, polarity, &charges);
         self.stamp_base(cx, out, &core);

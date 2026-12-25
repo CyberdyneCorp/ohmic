@@ -183,6 +183,8 @@ mod tests {
                 q: &mut q,
                 g: &mut g,
                 c: &mut c,
+                charges: &mut [],
+                charge_slopes: &mut [],
                 next_state: &mut [],
                 limited: false,
             });

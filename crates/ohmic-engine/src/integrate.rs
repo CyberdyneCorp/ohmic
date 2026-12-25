@@ -154,12 +154,12 @@ fn error_factor(method: Integration, order: u32) -> f64 {
     1.0 / (f64::from(order + 1) * harmonic)
 }
 
-/// The step an error estimate allows, and the unknown that limits it.
+/// The step an error estimate allows, and the charge that limits it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ErrorLimit {
     /// The longest step, infinite when nothing changes.
     pub(crate) step: f64,
-    /// The unknown with the largest error.
+    /// The entry with the largest error.
     pub(crate) row: usize,
 }
 
@@ -177,6 +177,11 @@ pub(crate) struct Candidate<'a> {
 /// Finds the step for which the truncation error of a method of this order
 /// would just be acceptable, by the rule of SPICE: the error in each current
 /// may reach `trtol` times the larger of a current and a charge tolerance.
+///
+/// Every entry of `candidate.charge` is judged: the sum of the charges at each
+/// node, and each charge that a device reports by itself. In a sum, the error of
+/// a small charge would go unseen beside a large one, and opposite errors would
+/// cancel.
 pub(crate) fn error_limit(
     options: &Options,
     order: u32,

@@ -86,7 +86,7 @@ impl Diode {
             series,
             junction,
             controls: Controls::new(layout, [junction], 1.0),
-            flow: Flow::new(layout, junction, &[junction]),
+            flow: Flow::storing(layout, junction, &[junction]),
             law,
         })
     }

@@ -14,8 +14,8 @@ mod law;
 
 use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
-    DeviceModel, ElementSpec, EvalContext, GateChargeModel, Layout, NoiseSource, Options, Stamps,
-    Tunable,
+    ChargeSlot, DeviceModel, ElementSpec, EvalContext, GateChargeModel, Layout, NoiseSource,
+    Options, Stamps, Tunable,
 };
 
 use card::Geometry;
@@ -27,7 +27,7 @@ use crate::dual::Dual;
 use crate::limit;
 use crate::params::{Reader, above_zero, not_negative};
 use crate::physics::{CELSIUS, InstanceTemperature};
-use crate::stamp::{Controls, NoiseList, Series};
+use crate::stamp::{Controls, NoiseList, Series, report};
 use crate::star::{Star, Totals};
 use crate::tune::{Written, multiplier, same_nodes};
 
@@ -58,6 +58,8 @@ pub(crate) struct Mosfet {
     /// The source in the centre, with the points at [`GATE`], [`DRAIN`] and [`BULK`].
     nodes: Star<3>,
     gate: GateState,
+    /// Gate to source, drain and bulk, then bulk to source and drain.
+    stored: [ChargeSlot; 5],
     gate_model: GateChargeModel,
     law: MosLaw,
 }
@@ -116,6 +118,7 @@ impl Mosfet {
             controls: Controls::new(layout, pairs, card.polarity),
             nodes,
             gate: GateState::new(layout),
+            stored: std::array::from_fn(|_| layout.charge(&pairs)),
             gate_model: options.gate_charge,
             law,
             card,
@@ -286,15 +289,18 @@ impl DeviceModel for Mosfet {
         currents.add_to_centre(BULK, core.junctions[0]);
         currents.add_between(BULK, DRAIN, core.junctions[1]);
         let gate = self.gate_charges(cx, out, bias.at, &core);
+        let bulk = core.junction_charges;
         let mut charges = Totals::new(&bias.offset);
-        charges.add_to_centre(BULK, core.junction_charges[0]);
-        charges.add_between(BULK, DRAIN, core.junction_charges[1]);
+        charges.add_to_centre(BULK, bulk[0]);
+        charges.add_between(BULK, DRAIN, bulk[1]);
         charges.add_to_centre(GATE, gate[0]);
         charges.add_between(GATE, DRAIN, gate[1]);
         charges.add_between(GATE, BULK, gate[2]);
         let polarity = self.controls.polarity;
         self.nodes.currents(out, polarity, &currents);
         self.nodes.charges(out, polarity, &charges);
+        let stored = [gate[0], gate[1], gate[2], bulk[0], bulk[1]];
+        report(out, polarity, &self.stored, &stored);
         self.drain.stamp(cx, out, self.law.drain_conductance);
         self.source.stamp(cx, out, self.law.source_conductance);
     }

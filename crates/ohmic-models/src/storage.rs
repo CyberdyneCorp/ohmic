@@ -152,7 +152,7 @@ impl Capacitor {
             width: reader.number(&["w"])?,
             trim: Trim::read(&mut reader)?,
             ends,
-            flow: Flow::new(layout, ends, &[ends]),
+            flow: Flow::storing(layout, ends, &[ends]),
             farads: 0.0,
         };
         reader.finish(&[])?;
