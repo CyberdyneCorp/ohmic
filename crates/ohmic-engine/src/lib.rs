@@ -30,8 +30,14 @@ mod tf;
 mod tran;
 
 use ohmic_base::{SimError, SimResult};
-use ohmic_device::{AnalysisSpec, Circuit};
+use ohmic_device::{AnalysisSpec, Circuit, FrequencySweep};
 use ohmic_results::Run;
+
+/// Whether `.noise` over these frequencies has totals, which takes two of them.
+#[must_use]
+pub fn has_noise_totals(sweep: &FrequencySweep) -> bool {
+    noise::frequencies(sweep).is_ok_and(|frequencies| frequencies.len() > 1)
+}
 
 /// Runs one analysis and streams its rows to `run.sink`.
 ///

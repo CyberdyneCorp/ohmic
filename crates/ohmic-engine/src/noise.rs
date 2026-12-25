@@ -27,7 +27,7 @@ pub(crate) fn run(
     sweep: &FrequencySweep,
     run: &mut Run<'_>,
 ) -> SimResult<()> {
-    let frequencies = frequency::points(sweep, false)?;
+    let frequencies = frequencies(sweep)?;
     check_output(circuit, output)?;
     let input = input_pattern(circuit, source)?;
     let mut linearised = Linearised::new(circuit, run.observer, run.cancel)?;
@@ -84,6 +84,11 @@ pub(crate) fn run(
     })?;
     run.sink.row(&[totals.output.sqrt(), totals.input.sqrt()])?;
     run.sink.end()
+}
+
+/// The frequencies of `.noise`.
+pub(crate) fn frequencies(sweep: &FrequencySweep) -> SimResult<Vec<f64>> {
+    frequency::points(sweep, false)
 }
 
 /// What the generators contribute at one frequency.

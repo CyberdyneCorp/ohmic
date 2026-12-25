@@ -251,6 +251,9 @@ fn roots(netlist: &str, expected: &[(&str, f64, f64)], tolerance: f64) {
 fn poles_and_zeros_of_filters() {
     let low_pass = "V1 in 0 0 ac 1\nR1 in a 1k\nC1 a 0 1n\n";
     roots(&format!("{low_pass}.pz in 0 a 0 vol pz\n"), &[("pole(1)", -1e6, 0.0)], 1e-14);
+    // The size of the signal does not matter, as in ngspice.
+    let zero = low_pass.replace("ac 1", "ac 0");
+    roots(&format!("{zero}.pz in 0 a 0 vol pz\n"), &[("pole(1)", -1e6, 0.0)], 1e-14);
     // Driven by a current the input is open, and only the capacitor is left.
     let open = "R1 in a 1k\nC1 a 0 1n\nR2 a 0 1k\n.pz in 0 in 0 cur pz\n";
     roots(open, &[("pole(1)", -1e6, 0.0), ("zero(1)", -2e6, 0.0)], 1e-14);

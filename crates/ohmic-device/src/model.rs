@@ -211,6 +211,12 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
         None
     }
 
+    /// The branch current of a voltage source that has an `ac` value, even if
+    /// that is zero. `.pz` takes such sources out of the circuit.
+    fn signal_branch(&self) -> Option<Unknown> {
+        None
+    }
+
     /// Reads a parameter or operating-point value such as `gm` or `id`.
     fn query(&self, _name: &str, _cx: &EvalContext<'_>) -> Option<f64> {
         None
@@ -245,6 +251,10 @@ pub trait DeviceBatch: Send + Sync {
     fn distortion_excitation(&self, _tone: usize, _rhs: &mut [Complex64]) {}
     /// Every [`DeviceModel::port`] of the batch.
     fn ports(&self) -> Vec<Port> {
+        Vec::new()
+    }
+    /// Every [`DeviceModel::signal_branch`] of the batch.
+    fn signal_branches(&self) -> Vec<Unknown> {
         Vec::new()
     }
     /// See [`DeviceModel::query`].
@@ -307,6 +317,10 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
 
     fn ports(&self) -> Vec<Port> {
         self.0.iter().filter_map(DeviceModel::port).collect()
+    }
+
+    fn signal_branches(&self) -> Vec<Unknown> {
+        self.0.iter().filter_map(DeviceModel::signal_branch).collect()
     }
 
     fn query(&self, instance: &str, name: &str, cx: &EvalContext<'_>) -> Option<f64> {

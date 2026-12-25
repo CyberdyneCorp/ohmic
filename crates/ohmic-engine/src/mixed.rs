@@ -54,7 +54,7 @@ pub(crate) fn alternate(
         };
     }
     Err(SimError::Request(
-        "there is no operating point: the digital and the analog part keep changing each other. \
+        "no operating point was found: the digital and the analog part keep changing each other. \
          An oscillator can start from given voltages with `uic`"
             .to_owned(),
     ))

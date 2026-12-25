@@ -35,9 +35,11 @@ pub struct NetlistSimulator {
     shows_results: bool,
     /// Parameters that `.csparam` gives to scripts.
     shared: Vec<String>,
-    /// Values of parameters now, and after the next reset.
+    /// Parameters fixed from outside, which `.step` leaves alone.
     parameters: Vec<(String, f64)>,
-    next_parameters: Vec<(String, f64)>,
+    /// Parameters that `alterparam` changes at the next reset. They stand for
+    /// the values written in the netlist, so `.step` still varies them.
+    altered_parameters: Vec<(String, f64)>,
     options: Vec<String>,
     changes: Changes,
     settings: Vec<DeviceSetting>,
@@ -81,7 +83,7 @@ impl NetlistSimulator {
             shows_results: loaded.shows_results,
             shared: shared_parameters(loaded),
             parameters: parameters.to_vec(),
-            next_parameters: parameters.to_vec(),
+            altered_parameters: Vec::new(),
             options: Vec::new(),
             changes: Changes::default(),
             settings: Vec::new(),
@@ -338,8 +340,8 @@ impl Simulator for NetlistSimulator {
         if !session.deck().parameters.contains_key(name) {
             return Err(format!("the netlist has no parameter `{name}`"));
         }
-        self.next_parameters.retain(|(known, _)| known != name);
-        self.next_parameters.push((name.to_owned(), value));
+        self.altered_parameters.retain(|(known, _)| known != name);
+        self.altered_parameters.push((name.to_owned(), value));
         Ok(())
     }
 
@@ -361,8 +363,13 @@ impl Simulator for NetlistSimulator {
     }
 
     fn reset(&mut self) -> Result<(), String> {
-        self.parameters.clone_from(&self.next_parameters);
-        self.changes = Changes::default();
+        let mut altered = self.altered_parameters.clone();
+        for (name, value) in &mut self.parameters {
+            if let Some(at) = altered.iter().position(|(known, _)| known == name) {
+                *value = altered.swap_remove(at).1;
+            }
+        }
+        self.changes = Changes { parameters: altered, ..Changes::default() };
         self.settings.clear();
         self.options.clear();
         self.last = None;

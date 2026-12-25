@@ -52,7 +52,8 @@ pub trait EventSide: Send + Sync {
     /// Undoes what was not accepted, then runs events on trial up to `target`.
     ///
     /// Returns the time at which the step has to end as a corner, which is
-    /// `target` or earlier. Corners closer than `spacing` to either end of the
+    /// `target` or earlier. A step with very many events ends early, too, so
+    /// that the memory for undoing them stays small. Corners closer than `spacing` to either end of the
     /// step do not cut it.
     fn advance(&mut self, target: f64, spacing: f64) -> Option<f64>;
 

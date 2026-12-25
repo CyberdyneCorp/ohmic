@@ -98,8 +98,9 @@ pub struct PortSpec {
 pub struct SourceSpec {
     /// DC value. When absent, the value of the waveform at time zero is used.
     pub dc: Option<f64>,
-    /// AC magnitude.
-    pub ac_magnitude: f64,
+    /// AC magnitude, if one is given. Zero counts as given: `.pz` takes such a
+    /// voltage source out of the circuit, too.
+    pub ac_magnitude: Option<f64>,
     /// AC phase in degrees.
     pub ac_phase: f64,
     /// Time dependence, if any.

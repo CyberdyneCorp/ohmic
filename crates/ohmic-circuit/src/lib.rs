@@ -110,7 +110,10 @@ pub fn load_changed(
     if !changes.statements.is_empty() {
         sources.append(&changes.statements, &mut reports);
     }
-    let (deck, reports) = compile(&sources, overrides, changes, reports);
+    let is_free = |(name, _): &&(String, f64)| !overrides.iter().any(|(given, _)| given == name);
+    let changed = changes.parameters.iter().filter(is_free);
+    let overrides: Vec<_> = overrides.iter().chain(changed).cloned().collect();
+    let (deck, reports) = compile(&sources, &overrides, changes, reports);
     let source::Sources { files, script, .. } = sources;
     Loaded { deck, diagnostics: reports.finish(), sources: files, script, shows_results }
 }

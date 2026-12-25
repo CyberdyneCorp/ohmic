@@ -112,6 +112,8 @@ Analog time steps end where the output of a `dac_bridge` starts or stops to move
 passes a threshold is found inside the step, so it does not depend on the step size beyond the accuracy of the
 waveform itself. Digital events that reach no bridge cost no analog steps.
 
-The operating point alternates between both sides until nothing changes. A loop that oscillates has none, and
-the message says so; start it with `uic`, as `examples/mixed_oscillator.cir` does. A digital loop that has no
-state of rest becomes unknown.
+The operating point solves both sides in turn until neither changes the other. In a loop that oscillates through
+bridges they may never agree, even where a balance between the two levels exists. The analysis then stops with a
+message; start it with `uic`, as `examples/mixed_oscillator.cir` does. A loop of digital parts alone that finds no
+state of rest becomes unknown instead. It stays unknown in a transient analysis, as a ring of inverters does, until a
+gate, `set` or `reset` gives it a known level.

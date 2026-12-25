@@ -152,6 +152,10 @@ fn measurements_know_the_noise_totals() {
                 .noise v(out) V1 dec 50 1 1g\n.meas noise low find onoise_spectrum at=10\n\
                 .meas noise total param='onoise_total*1e6'\n";
     assert!(load(text, &[]).check_measures().is_empty());
+    // One frequency has no total, and that is known before the simulation.
+    let single = load(&text.replace("dec 50 1 1g", "lin 1 10 10"), &[]).check_measures();
+    assert_eq!(single.len(), 1, "{single:?}");
+    assert!(single[0].message.contains("onoise_total"), "{single:?}");
     let measured = &run_all(text)[0].analyses[0].measurements;
     let value = |index: usize| *measured[index].value.as_ref().unwrap();
     let boltzmann: f64 = 1.380_649e-23 * 300.15;

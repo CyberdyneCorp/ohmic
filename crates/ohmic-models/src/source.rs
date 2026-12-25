@@ -71,7 +71,8 @@ impl Source {
         output: Output,
     ) -> SimResult<Self> {
         let name = spec.name.clone();
-        for value in [source.dc.unwrap_or(0.0), source.ac_magnitude, source.ac_phase] {
+        for value in [source.dc.unwrap_or(0.0), source.ac_magnitude.unwrap_or(0.0), source.ac_phase]
+        {
             finite(&name, "a source value", value)?;
         }
         if let Some(waveform) = &source.waveform {
@@ -83,6 +84,10 @@ impl Source {
     /// The DC value, which defaults to the start of the waveform.
     fn dc(&self) -> f64 {
         self.spec.dc.unwrap_or_else(|| self.at(0.0))
+    }
+
+    fn ac_magnitude(&self) -> f64 {
+        self.spec.ac_magnitude.unwrap_or(0.0)
     }
 
     /// The value at `time` in a transient analysis.
@@ -139,7 +144,7 @@ impl DeviceModel for Source {
     }
 
     fn ac_excitation(&self, rhs: &mut [Complex64]) {
-        self.excite([self.spec.ac_magnitude, self.spec.ac_phase], rhs);
+        self.excite([self.ac_magnitude(), self.spec.ac_phase], rhs);
     }
 
     fn distortion_excitation(&self, tone: usize, rhs: &mut [Complex64]) {
@@ -160,7 +165,7 @@ impl DeviceModel for Source {
         }
         match name {
             "dc" => self.spec.dc = Some(value),
-            "acmag" => self.spec.ac_magnitude = value,
+            "acmag" => self.spec.ac_magnitude = Some(value),
             "acphase" => self.spec.ac_phase = value,
             "m" if matches!(self.output, Output::Current(_)) => {
                 self.multiplier = above_zero(&self.name, name, value)?;
@@ -173,8 +178,8 @@ impl DeviceModel for Source {
     fn tunables(&self) -> Vec<Tunable> {
         let mut list = vec![Tunable::new("dc", self.dc()).principal()];
         // The phase of a source without a magnitude is only its default.
-        if self.spec.ac_magnitude != 0.0 {
-            list.push(Tunable::new("acmag", self.spec.ac_magnitude).reactive());
+        if self.ac_magnitude() != 0.0 {
+            list.push(Tunable::new("acmag", self.ac_magnitude()).reactive());
             list.push(Tunable::new("acphase", self.spec.ac_phase).reactive());
         }
         match &self.output {
@@ -183,6 +188,14 @@ impl DeviceModel for Source {
             Output::Current(_) => list.extend(multiplier(self.multiplier)),
         }
         list
+    }
+
+    fn signal_branch(&self) -> Option<Unknown> {
+        self.spec.ac_magnitude?;
+        match &self.output {
+            Output::Voltage(branch) | Output::Port(branch, ..) => Some(branch.current),
+            Output::Current(_) => None,
+        }
     }
 
     fn port(&self) -> Option<Port> {
@@ -204,7 +217,7 @@ impl DeviceModel for Source {
         };
         match name {
             "dc" => Some(self.dc()),
-            "acmag" => Some(self.spec.ac_magnitude),
+            "acmag" => Some(self.ac_magnitude()),
             "acphase" => Some(self.spec.ac_phase),
             "v" => Some(voltage),
             "i" => Some(current),

@@ -96,7 +96,7 @@ impl Parser {
             b'v' | b'i' => {
                 let mut source = SourceSpec { dc: Some(last(3)), ..SourceSpec::default() };
                 if words.get(4) == Some(&"ac") {
-                    source.ac_magnitude = last(5);
+                    source.ac_magnitude = Some(last(5));
                 }
                 let voltage = words[0].starts_with('v');
                 let make =

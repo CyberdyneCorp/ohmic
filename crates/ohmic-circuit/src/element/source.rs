@@ -95,10 +95,10 @@ impl Elaborator {
     ) -> Option<()> {
         match (part.keyword.text.as_str(), &part.numbers[..]) {
             ("dc", [value]) if spec.dc.is_none() => spec.dc = Some(*value),
-            ("ac", []) => spec.ac_magnitude = 1.0,
-            ("ac", [magnitude]) => spec.ac_magnitude = *magnitude,
+            ("ac", []) => spec.ac_magnitude = Some(1.0),
+            ("ac", [magnitude]) => spec.ac_magnitude = Some(*magnitude),
             ("ac", [magnitude, phase]) => {
-                (spec.ac_magnitude, spec.ac_phase) = (*magnitude, *phase);
+                (spec.ac_magnitude, spec.ac_phase) = (Some(*magnitude), *phase);
             }
             ("dc" | "ac", _) => {
                 let message = "expected one DC value and an AC magnitude and phase";

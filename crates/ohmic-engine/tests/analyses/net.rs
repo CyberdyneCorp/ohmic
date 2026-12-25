@@ -5,7 +5,7 @@ use ohmic_device::{
     AnalysisSpec, Batch, Circuit, CircuitLayout, DeviceBatch, DeviceModel, FrequencySweep, Options,
     SweepScale,
 };
-use ohmic_results::{MemorySink, Observer, Progress, Run, Table};
+use ohmic_results::{MemorySink, Observer, Progress, Run, Table, Work};
 
 /// A circuit under construction.
 #[derive(Default)]
@@ -70,12 +70,14 @@ pub(crate) struct Outcome {
     pub(crate) integrated: Option<Table>,
     pub(crate) fallbacks: Vec<&'static str>,
     pub(crate) fractions: Vec<f64>,
+    pub(crate) work: Option<Work>,
 }
 
 #[derive(Default)]
 struct Recorder {
     fallbacks: Vec<&'static str>,
     fractions: Vec<f64>,
+    work: Option<Work>,
 }
 
 impl Observer for Recorder {
@@ -83,6 +85,7 @@ impl Observer for Recorder {
         match progress {
             Progress::Fraction(fraction) => self.fractions.push(*fraction),
             Progress::Fallback(name) => self.fallbacks.push(name),
+            Progress::Finished(work) => self.work = Some(*work),
             _ => {}
         }
     }
@@ -106,6 +109,7 @@ pub(crate) fn simulate(
         integrated,
         fallbacks: recorder.fallbacks,
         fractions: recorder.fractions,
+        work: recorder.work,
     }
 }
 

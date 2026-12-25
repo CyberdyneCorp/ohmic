@@ -5,6 +5,9 @@
 pub struct Changes {
     /// Whether to leave out the analyses of the netlist.
     pub replace_analyses: bool,
+    /// Values in place of those of top-level `.param` statements. An override
+    /// or a `.step` of the same parameter goes first.
+    pub parameters: Vec<(String, f64)>,
     /// Statements to add at the end, such as `.tran 1u 1m`.
     pub statements: Vec<String>,
     /// Model parameters: the full name of the model, the parameter, its value.

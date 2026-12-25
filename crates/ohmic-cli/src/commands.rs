@@ -5,6 +5,7 @@ use std::io::{BufReader, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 
 use ohmic_base::{CancelToken, Diagnostic, Severity};
+use ohmic_device::AnalysisSpec;
 use ohmic_results::read_raw;
 use ohmic_session::{BatchSettings, Loaded, Session, SourceFile, Variation};
 
@@ -14,7 +15,7 @@ use crate::failure::{Failure, INVALID, SIMULATION, SUCCESS};
 use crate::json::Json;
 use crate::report::Report;
 use crate::script::{After, ScriptRun};
-use crate::{points, script, summary};
+use crate::{output, points, script, summary};
 
 /// A netlist that compiled, with what was said about it.
 struct Netlist {
@@ -136,6 +137,10 @@ fn simulate(
     // Nothing is opened for writing until the request is known to make sense,
     // so that a mistyped name cannot empty the results of an earlier run.
     session.check_request(points, &analyses)?;
+    let is_selected = |name: &str| analyses.is_empty() || analyses.iter().any(|a| a == name);
+    let scattering = session.analyses().iter().map(AnalysisSpec::name);
+    let scattering = scattering.filter(|name| *name == "sp" && is_selected(name)).count();
+    output::check_touchstone(common, scattering * points.len())?;
     let progress = console.progress();
     let settings =
         BatchSettings { jobs: common.jobs, analyses: &analyses, cancel, observer: &progress };

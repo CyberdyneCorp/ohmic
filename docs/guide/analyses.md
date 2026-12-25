@@ -63,8 +63,8 @@ D1 out 0   dm
 the next two; with `cur` a current enters the first pair instead. The results `pole(1)`, `zero(1)` and so on are complex, in
 radians per second, from the smallest to the largest.
 
-- Voltage sources with an `ac` value other than zero are taken out of the circuit, because the request says where the signal
-  enters. The others hold their voltage. With `vol`, a source across the input therefore needs an `ac` value.
+- Voltage sources with an `ac` value, `ac 0` included, are taken out of the circuit, because the request says where the
+  signal enters. The others hold their voltage. With `vol`, a source across the input therefore needs an `ac` value.
 - A root that is both a pole and a zero is listed in both, for example that of a part the output does not feel.
 - The matrix is handled as a whole: a circuit may have up to 1500 nodes and branches. 300 take about half a second, and
   700 about five.

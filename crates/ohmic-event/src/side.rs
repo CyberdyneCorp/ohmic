@@ -72,6 +72,10 @@ impl Digital {
     }
 }
 
+/// Times with events that one step may pass. What they change is kept until the
+/// step is accepted, and the engine can only be cancelled between steps.
+const MOST_TIMES: usize = 10_000;
+
 impl EventSide for Digital {
     fn settle(&mut self, x: &[f64]) -> Result<bool, Restless> {
         let before = self.drives.clone();
@@ -114,6 +118,7 @@ impl EventSide for Digital {
         self.show_levels();
         let start = self.time + spacing;
         let mut corner = None;
+        let mut times = 0;
         loop {
             let ramp_end = self.next_ramp_end(start);
             let ends_early = ramp_end < target - spacing;
@@ -124,7 +129,12 @@ impl EventSide for Digital {
                 let near_end = ramp_end <= target + spacing;
                 return if ends_early { Some(end) } else { corner.or(near_end.then_some(target)) };
             };
-            if self.follow(time, target) {
+            times += 1;
+            let disturbed = self.follow(time, target);
+            if times >= MOST_TIMES && time > start && time < target - spacing {
+                return Some(time);
+            }
+            if disturbed {
                 if time > start && time < target - spacing {
                     return Some(time);
                 }
@@ -191,6 +201,11 @@ mod tests {
     /// Input, delay of 1, inverter with a delay of 2, output of 0 to 10 at a
     /// slope of 5.
     fn chain() -> Digital {
+        network(Function::Or, false)
+    }
+
+    /// The chain with another gate. With `feedback` its output is an input too.
+    fn network(function: Function, feedback: bool) -> Digital {
         let mut side = Digital::default();
         let nodes = [1, 2].map(|unknown| {
             let slot = DriveSlot(unknown - 1);
@@ -208,10 +223,11 @@ mod tests {
             level: Level::Zero,
         });
         let timing = Timing::same(2.0, false);
-        let gate = Model::Gate(Gate { function: Function::Or, inverted: true, timing });
+        let gate = Model::Gate(Gate { function, inverted: true, timing });
         let output = side.kernel.add_driver(nodes[1], false);
-        let input = Input { node: nodes[0], inverted: false };
-        side.kernel.add_instance(gate, vec![Some(input)], vec![Some(output)]);
+        let count = if feedback { 2 } else { 1 };
+        let inputs = nodes.iter().take(count).map(|&node| Some(Input { node, inverted: false }));
+        side.kernel.add_instance(gate, inputs.collect(), vec![Some(output)]);
         side.dacs.push(Dac {
             inputs: vec![(nodes[1], false)],
             slot: DriveSlot(2),
@@ -274,5 +290,25 @@ mod tests {
         assert_eq!(side.drives(9.0), [1.0, 0.0, 5.0]);
         assert_eq!(side.advance(20.0, 1e-3), Some(10.0));
         assert_eq!(side.drives(10.0)[2], 0.0);
+    }
+
+    #[test]
+    fn a_step_with_very_many_events_ends_early() {
+        // Once the input is high, the output changes every 2 seconds.
+        let mut side = network(Function::And, true);
+        side.dacs.clear();
+        side.settle(&[0.0; 4]).unwrap();
+        side.begin(&[0.0; 4]);
+        let high = [0.0, 0.0, 0.0, 1.0];
+        assert_eq!(side.advance(1.0, 1e-3), None);
+        side.accept(1.0, &high);
+        let end = side.advance(1e6, 1e-3).unwrap();
+        assert!((end / 2.0 - MOST_TIMES as f64).abs() < 5.0, "{end}");
+        assert_eq!(side.changes().len(), MOST_TIMES);
+        side.accept(end, &high);
+        // The next step goes on from there, and a shorter one is not cut.
+        let next = side.advance(1e6, 1e-3).unwrap();
+        assert!((next - 2.0 * end).abs() < 10.0, "{next}");
+        assert_eq!(side.advance(end + 100.0, 1e-3), None);
     }
 }

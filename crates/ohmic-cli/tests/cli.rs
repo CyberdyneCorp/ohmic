@@ -341,6 +341,16 @@ fn s_parameters_go_to_touchstone_files() {
         assert_ne!(ran.code, 0);
         assert!(ran.stderr.contains(reason), "{}", ran.stderr);
     }
+
+    // The results of an earlier run stay when there are too many for one file.
+    let deck = "t\nV1 a 0 portnum 1 z0 50\nR1 a 0 {r}\n.param r=1\n.step param r 1 3 1\n\
+                .sp lin 1 1k 1k\n.end\n";
+    let file = scratch("stepped.s1p");
+    std::fs::write(&file, "earlier").unwrap();
+    let ran = with_deck(&["run", "-", "-o", &file], deck);
+    assert_eq!(ran.code, 2, "{}", ran.stderr);
+    assert!(ran.stderr.contains("one `.sp` analysis at one point"), "{}", ran.stderr);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "earlier");
 }
 
 #[test]

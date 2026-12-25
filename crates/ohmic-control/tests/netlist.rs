@@ -5,7 +5,8 @@
 
 use ohmic_base::CancelToken;
 use ohmic_control::{
-    Console, Ending, Interpreter, NetlistSimulator, Permissions, Report, Script, script_lines,
+    Console, Ending, Interpreter, NetlistSimulator, Permissions, Report, Script, Simulator,
+    script_lines,
 };
 use ohmic_session::Session;
 
@@ -230,4 +231,22 @@ fn small_signal_analyses_agree_with_ngspice() {
                   noise v(out) v1 dec 10 1 1g\necho = $&onoise_total";
     let expected = [(0.75, 1e-9), (-4e6 / 3.0, 1e-9), (6.25e-5, 1e-6), (2.033_301_70e-6, 1e-3)];
     compare(FILTER, script, &expected);
+}
+
+#[test]
+fn altered_parameters_are_still_stepped() {
+    let text = format!("{DIODE}.step param rl list 1k 3k\n.op\n.end\n");
+    let points = |given: &[(String, f64)]| {
+        let cancel = CancelToken::default();
+        let (_, loaded) = Session::parse("t.cir".into(), text.clone(), given);
+        let mut simulator = NetlistSimulator::new(&loaded, given, &cancel);
+        simulator.alter_parameter("rl", 5e3).unwrap();
+        simulator.reset().unwrap();
+        let session = simulator.session().unwrap();
+        (session.deck().parameters["rl"], session.step_points().unwrap().len())
+    };
+    // `alterparam` stands for the value in the netlist, which `.step` replaces.
+    assert_eq!(points(&[]), (5e3, 2));
+    // A value fixed from outside is not stepped, and the script may change it.
+    assert_eq!(points(&[("rl".to_owned(), 1e3)]), (5e3, 1));
 }

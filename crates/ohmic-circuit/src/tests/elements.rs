@@ -63,17 +63,18 @@ fn source_values() {
         ..SourceSpec::default()
     };
     for (text, expected) in [
-        ("V1 a 0", plain(0.0, 0.0, 0.0)),
-        ("V1 a 0 5", plain(5.0, 0.0, 0.0)),
-        ("V1 a 0 dc {2+3} ac 1 90", plain(5.0, 1.0, 90.0)),
-        ("V1 a 0 dc=5 ac=2,45", plain(5.0, 2.0, 45.0)),
-        ("V1 a 0 ac", plain(0.0, 1.0, 0.0)),
-        ("V1 a 0 ac 1 dc 3", plain(3.0, 1.0, 0.0)),
+        ("V1 a 0", plain(0.0, None, 0.0)),
+        ("V1 a 0 5", plain(5.0, None, 0.0)),
+        ("V1 a 0 dc {2+3} ac 1 90", plain(5.0, Some(1.0), 90.0)),
+        ("V1 a 0 dc=5 ac=2,45", plain(5.0, Some(2.0), 45.0)),
+        ("V1 a 0 ac", plain(0.0, Some(1.0), 0.0)),
+        ("V1 a 0 ac 0", plain(0.0, Some(0.0), 0.0)),
+        ("V1 a 0 ac 1 dc 3", plain(3.0, Some(1.0), 0.0)),
     ] {
         assert_eq!(source(text), expected, "{text}");
     }
     let mixed = source("V1 a 0 5 sin(1 2 1k) ac 1");
-    assert_eq!((mixed.dc, mixed.ac_magnitude), (Some(5.0), 1.0));
+    assert_eq!((mixed.dc, mixed.ac_magnitude), (Some(5.0), Some(1.0)));
     assert!(matches!(mixed.waveform, Some(Waveform::Sin { .. })));
     assert_eq!(source("V1 a 0 sin 1 2 1k ac 1").dc, None);
 }

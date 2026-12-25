@@ -2,6 +2,7 @@
 
 use ohmic_base::Diagnostic;
 use ohmic_circuit::Deck;
+use ohmic_device::AnalysisSpec;
 use ohmic_measure::Measurement;
 use ohmic_results::raw::INTEGRATED_NOISE;
 use ohmic_results::{DISTORTION, Table, TableInfo};
@@ -85,7 +86,12 @@ pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
         };
         let table = Table { info, columns: Vec::new(), complete: true };
         let mut known = deck.parameters.clone();
-        if analysis == "noise" {
+        // A request without `.noise` has its own warning already.
+        let has_totals = |spec: &AnalysisSpec| match spec {
+            AnalysisSpec::Noise { sweep, .. } => ohmic_engine::has_noise_totals(sweep),
+            _ => false,
+        };
+        if analysis == "noise" && (!requested("noise") || deck.analyses.iter().any(has_totals)) {
             known.extend(TOTALS.map(|name| (name.to_owned(), 1.0)));
         }
         for diagnostic in ohmic_measure::evaluate(&deck.measures, &table, &known).1 {

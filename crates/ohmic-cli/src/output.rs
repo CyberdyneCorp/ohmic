@@ -53,6 +53,19 @@ pub(crate) fn open(common: &Common) -> Result<Box<dyn Write + Send>, Failure> {
     }
 }
 
+/// Refuses a Touchstone file for anything but one table of S-parameters, the
+/// only thing the format has room for. `tables` is their number.
+pub(crate) fn check_touchstone(common: &Common, tables: usize) -> Result<(), Failure> {
+    if format(common)? != Format::Touchstone || tables == 1 {
+        return Ok(());
+    }
+    Err(Failure::usage(if tables == 0 {
+        "the Touchstone file would be empty because there are no results of `.sp`"
+    } else {
+        "a Touchstone file holds only one `.sp` analysis at one point; use .csv or .raw"
+    }))
+}
+
 fn same_file(a: &Path, b: &Path) -> bool {
     matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }

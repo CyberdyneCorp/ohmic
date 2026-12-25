@@ -326,3 +326,22 @@ fn bad_time_ranges_are_rejected() {
         assert!(matches!(net.run(&spec).result, Err(SimError::Request(_))));
     }
 }
+
+#[test]
+fn the_work_is_counted() {
+    let mut net = Net::default();
+    net.voltage("v1", ["in", "0"], 0.0, Wave::Lines(vec![(0.0, 0.0), (1e-6, 0.0), (1.1e-6, 5.0)]))
+        .resistor("r1", ["in", "out"], 1e3)
+        .capacitor("c1", ["out", "0"], 1e-9);
+    let outcome = net.run(&tran(1e-7, 1e-5));
+    let (work, table) = (outcome.work.unwrap(), outcome.table.unwrap());
+    // The first row is the operating point.
+    assert_eq!(work.accepted_steps, table.columns[0].len() as u64 - 1);
+    assert_eq!(work.failed_steps, 0);
+    assert!(work.start_iterations > 0);
+    let steps = work.accepted_steps + work.rejected_steps;
+    // A linear step takes one iteration to get there and one to see that.
+    assert!((steps..=3 * steps).contains(&work.iterations), "{work:?}");
+    // The matrix depends only on the step, which often stays the same.
+    assert!((1..work.iterations).contains(&work.factorizations), "{work:?}");
+}

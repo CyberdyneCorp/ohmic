@@ -127,13 +127,15 @@ impl Equations {
     /// so they are taken out of the circuit. The others hold their voltage.
     fn new(circuit: &Circuit, linearised: &Linearised<'_>) -> Self {
         let topology = &circuit.topology;
-        let mut excitation = vec![Complex64::ZERO; topology.unknowns.len()];
-        circuit.batches.iter().for_each(|batch| batch.ac_excitation(&mut excitation));
+        let mut removed = vec![false; topology.unknowns.len()];
+        for branch in circuit.batches.iter().flat_map(|batch| batch.signal_branches()) {
+            removed[branch.index()] = true;
+        }
         let mut size = 0;
-        let places: Vec<Option<usize>> = std::iter::zip(&topology.unknowns, &excitation)
+        let places: Vec<Option<usize>> = removed
+            .iter()
             .enumerate()
-            .map(|(index, (info, excitation))| {
-                let removed = info.kind == UnknownKind::Current && *excitation != Complex64::ZERO;
+            .map(|(index, &removed)| {
                 if index == 0 || removed {
                     return None;
                 }
