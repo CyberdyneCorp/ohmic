@@ -4,9 +4,10 @@ Ohmic is a circuit simulator written in Rust. It reads SPICE netlists, runs from
 and shows waveforms in a graphical terminal interface built on
 [Termite](https://github.com/vanedaltro/termite).
 
-The project is young. Today it covers everyday SPICE: `.op`, `.dc`, `.tran`, `.ac` and `.noise`,
-with subcircuits, parameters, measurements, and diode, BJT, JFET and level 1 MOS models. Foundry
-models, RF, scripting and mixed-signal are on the [roadmap](docs/plan.md).
+The project is young. Today it covers everyday SPICE: `.op`, `.dc`, `.tran`, `.ac`, `.noise`, `.tf`,
+`.sens`, `.pz`, `.disto` and S-parameters, with subcircuits, parameters, measurements, `.control`
+scripts, digital parts, and diode, BJT, JFET and level 1 MOS models. The [roadmap](docs/plan.md)
+shows what comes next.
 
 ```sh
 cargo install --path crates/ohmic-cli

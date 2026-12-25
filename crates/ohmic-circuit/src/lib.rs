@@ -7,6 +7,7 @@
 
 mod args;
 mod bind;
+mod changes;
 pub mod code;
 mod command;
 mod declare;
@@ -29,6 +30,7 @@ use ohmic_device::{
 use ohmic_event::CodeInstance;
 use ohmic_syntax::{Tree, parse_blocks};
 
+pub use changes::Changes;
 use elaborate::Elaborator;
 use report::Reports;
 
@@ -75,6 +77,10 @@ pub struct Loaded {
     pub diagnostics: Vec<Diagnostic>,
     /// The texts that diagnostics refer to.
     pub sources: Vec<SourceFile>,
+    /// The lines of the `.control` blocks, which this crate does not run.
+    pub script: Vec<(String, Span)>,
+    /// Whether statements such as `.print` or `.meas` ask for results.
+    pub shows_results: bool,
 }
 
 /// Parses and compiles a netlist. `overrides` replace top-level `.param`
@@ -82,18 +88,38 @@ pub struct Loaded {
 /// starting from `path`, which need not exist when the text was typed in.
 #[must_use]
 pub fn load(path: PathBuf, text: String, overrides: &[(String, f64)]) -> Loaded {
+    load_changed(path, text, overrides, &Changes::default())
+}
+
+/// Like [`load`], with the changes that a script made to the netlist.
+#[must_use]
+pub fn load_changed(
+    path: PathBuf,
+    text: String,
+    overrides: &[(String, f64)],
+    changes: &Changes,
+) -> Loaded {
     let mut reports = Reports::default();
-    let sources = source::read(path, text, &mut reports);
-    let (deck, reports) = compile(&sources, overrides, reports);
-    Loaded { deck, diagnostics: reports.finish(), sources: sources.files }
+    let mut sources = source::read(path, text, &mut reports);
+    let shows_results = sources.shows_results();
+    if changes.replace_analyses {
+        sources.remove_analyses();
+    }
+    if !changes.statements.is_empty() {
+        sources.append(&changes.statements, &mut reports);
+    }
+    let (deck, reports) = compile(&sources, overrides, changes, reports);
+    let source::Sources { files, script, .. } = sources;
+    Loaded { deck, diagnostics: reports.finish(), sources: files, script, shows_results }
 }
 
 fn compile(
     sources: &source::Sources,
     overrides: &[(String, f64)],
+    changes: &Changes,
     reports: Reports,
 ) -> (Option<Deck>, Reports) {
-    match elaborate(sources, overrides, reports) {
+    match elaborate(sources, overrides, changes, reports) {
         Ok((mut elaborator, parameters)) => {
             let deck = build(&mut elaborator, sources, parameters);
             (deck, elaborator.scopes.reports)
@@ -106,6 +132,7 @@ fn compile(
 fn elaborate(
     sources: &source::Sources,
     overrides: &[(String, f64)],
+    changes: &Changes,
     mut reports: Reports,
 ) -> Result<(Elaborator, HashMap<String, f64>), Reports> {
     let Tree { nodes, diagnostics, lost_definition } = parse_blocks(sources.cards());
@@ -119,6 +146,7 @@ fn elaborate(
         return Err(reports);
     }
     let mut elaborator = Elaborator::new(reports, incomplete);
+    elaborator.scopes.changes = changes.clone();
     let parameters = elaborator.main(&nodes, overrides);
     Ok((elaborator, parameters))
 }

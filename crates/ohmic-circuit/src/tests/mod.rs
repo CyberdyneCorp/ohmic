@@ -1,6 +1,7 @@
 //! Tests of the compiler without device models, so that they show exactly what
 //! the models receive.
 
+mod changes;
 mod code_models;
 mod commands;
 mod diagnostics;
@@ -32,10 +33,11 @@ fn compile_with(body: &str, overrides: &[(&str, f64)]) -> Compiled {
     let sources = source::read(PathBuf::from("/nowhere/test.cir"), text.clone(), &mut reports);
     let overrides: Vec<_> =
         overrides.iter().map(|&(name, value)| (name.to_owned(), value)).collect();
-    let (mut elaborator, parameters) = match elaborate(&sources, &overrides, reports) {
-        Ok(done) => done,
-        Err(reports) => (Elaborator::new(reports, true), HashMap::new()),
-    };
+    let (mut elaborator, parameters) =
+        match elaborate(&sources, &overrides, &Changes::default(), reports) {
+            Ok(done) => done,
+            Err(reports) => (Elaborator::new(reports, true), HashMap::new()),
+        };
     let diagnostics = std::mem::take(&mut elaborator.scopes.reports).finish();
     Compiled { elaborator, parameters, diagnostics, text }
 }

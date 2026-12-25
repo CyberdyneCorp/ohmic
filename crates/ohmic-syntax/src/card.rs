@@ -65,6 +65,8 @@ pub struct Cards {
     pub title: String,
     /// The statements in order, up to `.end`.
     pub cards: Vec<Card>,
+    /// The lines inside `.control` blocks as written, without comment lines.
+    pub script: Vec<(String, Span)>,
     /// Problems found while splitting.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -107,7 +109,8 @@ impl Splitter {
         let title = line.trim();
         title.clone_into(&mut self.out.title);
         if title.starts_with('.') {
-            let span = self.span(offset, title.len());
+            let indent = line.len() - line.trim_start().len();
+            let span = self.span(offset + indent, title.len());
             let message = "the first line of a netlist is its title, so this statement is not read";
             self.out.diagnostics.push(
                 Diagnostic::warning(code::TITLE_IS_STATEMENT, message, span)
@@ -126,6 +129,9 @@ impl Splitter {
         if self.script.is_some() {
             if word.eq_ignore_ascii_case(".endc") {
                 self.script = None;
+            } else {
+                let span = self.span(offset + indent, body.len());
+                self.out.script.push((body.to_owned(), span));
             }
             return;
         }
@@ -137,7 +143,7 @@ impl Splitter {
         if word.eq_ignore_ascii_case(".control") {
             let span = self.span(start, word.len());
             self.script = Some(span);
-            let message = "the `.control` script is not run: scripts are not supported";
+            let message = "only `ohmic run` runs this `.control` script; it has no effect here";
             self.out.diagnostics.push(Diagnostic::warning(code::SCRIPT_SKIPPED, message, span));
         } else if let Some(rest) = content.strip_prefix('+') {
             self.continuation(rest, start);
@@ -277,10 +283,12 @@ mod tests {
     }
 
     #[test]
-    fn scripts_are_reported_and_skipped() {
+    fn scripts_are_reported_and_kept_apart() {
         let cards = split("t\n.control\nrun\nplot v(a)\n.ENDC\nR1 a 0 1\n");
         assert_eq!(texts(&cards), ["R1 a 0 1"]);
         assert_eq!(codes(&cards), ["W0101"]);
+        let lines: Vec<&str> = cards.script.iter().map(|(line, _)| line.as_str()).collect();
+        assert_eq!(lines, ["run", "plot v(a)"]);
         assert_eq!(codes(&split("t\n.control\nrun\n")), ["W0101", "E0102"]);
     }
 

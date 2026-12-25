@@ -1,0 +1,105 @@
+//! Commands that change the circuit: `alter`, `altermod`, `alterparam`, `reset`.
+
+use super::{Done, Interpreter};
+use crate::lexer::words;
+
+impl Interpreter<'_> {
+    pub(super) fn change_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
+        Some(match keyword {
+            "alter" => self.alter(text),
+            "altermod" => self.alter_model(text),
+            "alterparam" => self.alter_parameter(text),
+            "reset" => {
+                let done = self.simulator.reset();
+                let title = self.simulator.title();
+                if done.is_ok() {
+                    self.take_constants();
+                    self.print(&format!("Reset re-loads circuit {title}\n"));
+                }
+                done
+            }
+            _ => return None,
+        })
+    }
+
+    /// `alter device value`, `alter device parameter = value` or
+    /// `alter @device[parameter] = value`.
+    fn alter(&mut self, text: &str) -> Done {
+        let (device, parameter, value) = target(text)?;
+        let values = self.numbers(value)?;
+        self.simulator.alter(&device, parameter.as_deref(), &values)
+    }
+
+    /// Like `alter`, for one or more models: `altermod m1 m2 vto = 0.7`.
+    fn alter_model(&mut self, text: &str) -> Done {
+        let (left, value) = text.split_once('=').ok_or(MODEL_USAGE)?;
+        let value = self.number(value)?;
+        let mut names = Vec::new();
+        let parameter = if let Some((model, parameter)) = bracketed(left.trim()) {
+            names.push(model.to_owned());
+            parameter.to_owned()
+        } else {
+            names = words(left);
+            names.pop().ok_or(MODEL_USAGE)?
+        };
+        if names.is_empty() {
+            return Err(MODEL_USAGE.to_owned());
+        }
+        names.iter().try_for_each(|name| self.simulator.alter_model(name, &parameter, value))
+    }
+
+    fn alter_parameter(&mut self, text: &str) -> Done {
+        let (name, value) = text.split_once('=').ok_or("expected `alterparam name = value`")?;
+        let name = name.trim();
+        if name.contains(char::is_whitespace) {
+            return Err("parameters of subcircuits cannot be altered".to_owned());
+        }
+        let value = self.number(value)?;
+        self.simulator.alter_parameter(name, value)
+    }
+
+    /// One value, or several as in `[ 0 5 1u ]` or `(0 5 1u)`.
+    fn numbers(&mut self, text: &str) -> Result<Vec<f64>, String> {
+        let text = text.trim();
+        let list = text
+            .strip_prefix('[')
+            .and_then(|text| text.strip_suffix(']'))
+            .or_else(|| text.strip_prefix('(').and_then(|text| text.strip_suffix(')')));
+        match list {
+            Some(list) if list.trim().contains([' ', ',', '\t']) => {
+                words(list).iter().map(|word| self.number(word)).collect()
+            }
+            _ => Ok(vec![self.number(list.unwrap_or(text))?]),
+        }
+    }
+}
+
+const MODEL_USAGE: &str = "expected `altermod model parameter = value`";
+
+/// Splits `@device[parameter]`.
+fn bracketed(text: &str) -> Option<(&str, &str)> {
+    text.strip_prefix('@')?.strip_suffix(']')?.split_once('[')
+}
+
+/// The device, its parameter and the text of the new value.
+fn target(text: &str) -> Result<(String, Option<String>, &str), String> {
+    let usage = || "expected `alter device parameter = value`".to_owned();
+    let Some((left, value)) = text.split_once('=') else {
+        let (device, value) = text.split_once(char::is_whitespace).ok_or_else(usage)?;
+        // `alter r1 resistance 4k` works in ngspice too.
+        let value = value.trim();
+        let named = value.split_once(char::is_whitespace);
+        return Ok(match named.filter(|(name, _)| name.starts_with(char::is_alphabetic)) {
+            Some((name, value)) => (device.to_owned(), Some(name.to_owned()), value),
+            None => (device.to_owned(), None, value),
+        });
+    };
+    if let Some((device, parameter)) = bracketed(left.trim()) {
+        return Ok((device.to_owned(), Some(parameter.to_owned()), value));
+    }
+    match &words(left)[..] {
+        [device] => Ok((device.clone(), None, value)),
+        [device, parameter] => Ok((device.clone(), Some(parameter.clone()), value)),
+        _ => Err(usage()),
+    }
+}

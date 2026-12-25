@@ -1,0 +1,89 @@
+# Scripts
+
+A netlist can carry a script between `.control` and `.endc`, in the command language of ngspice.
+`ohmic run` runs it. `examples/script_load_sweep.cir` is a complete example.
+
+```spice deck
+Loop over two resistors
+V1 in  0   dc 1
+R1 in  out 1k
+R2 out 0   1k
+.control
+foreach value 1k 3k
+  alter r2 = $value
+  op
+  echo r2 = $value gives $&v(out) V
+end
+.endc
+.end
+```
+
+## What runs, and when
+
+The rules are those of `ngspice -b`:
+
+1. All `.control` blocks run first, one after the other.
+2. `quit` ends the program at once, and `quit 3` with exit code 3. The analyses of the netlist do not run.
+3. Otherwise the analyses of the netlist (`.tran` and so on) run if it asks for their results with
+   `.print`, `.plot`, `.meas` or `.op`, or if you pass `--analysis`, `--output`, `--json` or a data format.
+   They run on the circuit as the script left it, with every `alter`, at every `.step` point.
+4. If neither the script nor the netlist simulates anything, that is an error.
+
+`run` inside a script performs the analyses of the netlist once: `.step` does not repeat a script. A command that fails is reported with its
+line and the script goes on. The exit code is then 1, unless `quit` gives another; ngspice returns 0.
+
+| Option | Meaning |
+| --- | --- |
+| `--no-script` | Leave the script out |
+| `--allow-shell` | Let `shell` and `system` start other programs. Without it they are errors |
+
+`ohmic check` finds `if` and loops without `end`. `ohmic sweep` and `ohmic tui` do not run scripts and say so.
+When results go to standard output as data, the text of the script goes to standard error.
+
+## Commands
+
+| Subject | Commands |
+| --- | --- |
+| Analyses | `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens`, `pz`, `sp`, `disto` with the arguments of the dot statement; `run` |
+| Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `alterparam x = 2` (needs `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing`, `source file` |
+| Blocks | `if` `else` `end`, `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue` |
+| Variables | `set`, `unset`, `setseed`, `strcmp`, `echo` (`-n` stays on the line) |
+| Vectors | `let`, `unlet`, `print`, `print line`, `print col`, `display`, `compose`, `reshape`, `setscale`, `settype` |
+| Functions | `define f(a,b) a+b`, `undefine` |
+| Plots | `setplot`, `destroy`, `linearize`, `fft` |
+| Measurements | `meas` with the arguments of `.meas`, `fourier 1k v(out)` |
+| Files | `write`, `wrdata`, `load`, `cd`; `print` and `echo` take `> file` and `>> file` |
+| End | `quit`, `exit` |
+
+`plot`, `gnuplot`, `hardcopy` and similar commands draw nothing. They give a warning that points to
+`ohmic tui`. Other commands of ngspice, such as `show`, `stop`, `goto` and
+`alias`, are errors that name the command.
+
+File names are relative to the directory in which you start `ohmic`, or to the one chosen with `cd`.
+Existing files are replaced, but never the netlist or a file it includes.
+
+## Variables and vectors
+
+`$name` is the value of a variable made by `set`. `$name[2]` is one word of a list, `$#name` their
+number, and `$?name` is 1 if the variable exists. `$&name` is the value of a vector or an
+expression: `$&v(out)`, `$&vecmax(v(out))`. Of complex values it is the real part. `{$name}` separates a name from the text after it.
+Variables that ngspice reads work too, among them `numdgt`, `csnumprec`, `width`, `height`,
+`inputdir` (the folder of the netlist), `units=degrees`, `filetype=ascii`, `wr_singlescale`, `wr_vecnames`, `specwindow` and `nfreqs`.
+
+Every analysis makes a plot, named `tran1`, `ac2` and so on, with the vectors of its results. Names
+refer to the current plot, which is the newest one unless `setplot` chooses another.
+`tran1.v(out)` names a vector in any plot. The plot `const` keeps values such as `pi` across analyses:
+`let const.best = 3`. `.csparam name = value` in the netlist puts a value there.
+
+`@r1[resistance]` or `@m1[gm]` gives a quantity of a device at the last point of the last analysis.
+
+## Expressions
+
+- Operators, tightest first: `^`; unary `-` and `~`; `*` `/` `%`; `+` `-`; comparisons `=` `<>` `<` `<=` `>` `>=`;
+  `&`; `|`; `a ? b : c`. `(1,2)` is a complex number, `v[3]` one value and `v[2,5]` a range.
+- Functions of each value: `abs mag ph cph db re im conj j sqrt exp ln log log10 sin cos tan sinh cosh tanh atan atanh
+  floor ceil nint pos unwrap`. `log` is the natural logarithm.
+- Functions of the whole vector: `length mean stddev norm avg vecmin vecmax vecd m3avg sortorder deriv integ
+  interpolate group_delay fft ifft`. `ifft(fft(x))` gives `x` back as long as the plot of `x` is the current one.
+- New vectors: `vector(n) unitvec(n) cvector(n) rnd sunif sgauss exponential poisson`.
+- `vm(x) vp(x) vdb(x) vr(x) vi(x)` as in `.print`, also with two nodes, and `vg(x)` for the group delay.

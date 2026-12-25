@@ -1,0 +1,386 @@
+//! Runs scripts on a simulator that only notes what it is asked to do.
+
+#![allow(clippy::unwrap_used, reason = "a test fails by panicking")]
+
+use std::path::{Path, PathBuf};
+
+use ohmic_base::CancelToken;
+use ohmic_control::{
+    Console, Ending, Interpreter, Line, Outcome, Permissions, Place, Report, Script, Simulator,
+};
+use ohmic_results::{Quantity, Table, TableInfo, Variable};
+
+/// A simulator whose every analysis gives `v(out)` = 0, 1, 4, 9 at 0 to 3 s.
+#[derive(Default)]
+struct Notes {
+    asked: Vec<String>,
+    deck: PathBuf,
+}
+
+impl Notes {
+    fn result(&self) -> Outcome {
+        let variable = |name: &str, quantity| Variable { name: name.to_owned(), quantity };
+        let info = TableInfo {
+            analysis: "tran",
+            title: "Fake".to_owned(),
+            complex: false,
+            variables: vec![
+                variable("time", Quantity::Time),
+                variable("v(out)", Quantity::Voltage),
+            ],
+        };
+        let columns = vec![vec![0.0, 1.0, 2.0, 3.0], vec![0.0, 1.0, 4.0, 9.0]];
+        Outcome {
+            tables: vec![Table { info, columns, complete: true }],
+            error: None,
+            transient: Some([0.5, 0.0, 3.0]),
+        }
+    }
+}
+
+impl Simulator for Notes {
+    fn title(&self) -> String {
+        "Fake".to_owned()
+    }
+
+    fn files(&self) -> Vec<PathBuf> {
+        vec![self.deck.clone()]
+    }
+
+    fn listing(&self) -> Vec<String> {
+        vec!["Fake".to_owned(), ".end".to_owned()]
+    }
+
+    fn constants(&mut self) -> Vec<(String, f64)> {
+        vec![("shared".to_owned(), 42.0)]
+    }
+
+    fn run_netlist(&mut self) -> Outcome {
+        self.asked.push("run".to_owned());
+        self.result()
+    }
+
+    fn analyze(&mut self, statement: &str) -> Outcome {
+        self.asked.push(statement.to_owned());
+        if statement.contains("bad") { Outcome::failed("it is bad") } else { self.result() }
+    }
+
+    fn alter(
+        &mut self,
+        device: &str,
+        parameter: Option<&str>,
+        values: &[f64],
+    ) -> Result<(), String> {
+        self.asked.push(format!("alter {device} {parameter:?} {values:?}"));
+        Ok(())
+    }
+
+    fn alter_model(&mut self, model: &str, parameter: &str, value: f64) -> Result<(), String> {
+        self.asked.push(format!("altermod {model} {parameter} {value}"));
+        Ok(())
+    }
+
+    fn alter_parameter(&mut self, name: &str, value: f64) -> Result<(), String> {
+        self.asked.push(format!("alterparam {name} {value}"));
+        Ok(())
+    }
+
+    fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), String> {
+        self.asked.push(format!("option {name} {value:?}"));
+        Ok(())
+    }
+
+    fn reset(&mut self) -> Result<(), String> {
+        self.asked.push("reset".to_owned());
+        Ok(())
+    }
+
+    fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
+        if device == "r1" { Ok(vec![5.0]) } else { Err(format!("no {quantity} of {device}")) }
+    }
+
+    fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {
+        Err(format!("cannot load {}", path.display()))
+    }
+}
+
+/// What a script printed and reported.
+#[derive(Default)]
+struct Shown {
+    out: String,
+    errors: Vec<String>,
+    warnings: Vec<String>,
+}
+
+impl Console for Shown {
+    fn output(&mut self, text: &str) {
+        self.out.push_str(text);
+    }
+
+    fn error(&mut self, message: &str) {
+        self.errors.push(message.to_owned());
+    }
+
+    fn warning(&mut self, message: &str) {
+        self.warnings.push(message.to_owned());
+    }
+}
+
+fn lines(text: &str) -> Vec<Line> {
+    text.lines()
+        .enumerate()
+        .map(|(at, text)| Line {
+            text: text.to_owned(),
+            place: Place { file: "s".into(), line: at + 1 },
+        })
+        .collect()
+}
+
+fn run_on(notes: &mut Notes, text: &str, permissions: Permissions) -> (Report, Shown) {
+    let mut shown = Shown::default();
+    let cancel = CancelToken::default();
+    let report =
+        Interpreter::new(notes, &mut shown, &cancel, permissions).run(&Script::parse(&lines(text)));
+    (report, shown)
+}
+
+fn run(text: &str) -> (Report, Shown) {
+    run_on(&mut Notes::default(), text, Permissions::default())
+}
+
+/// The output of a script that must have no errors.
+fn output(text: &str) -> String {
+    let (_, shown) = run(text);
+    assert_eq!(shown.errors, [""; 0], "{text}");
+    shown.out
+}
+
+#[test]
+fn blocks_nest_and_loops_stop_where_they_are_told() {
+    let text = "let k = 0\nwhile k < 10\nlet k = k + 1\nif k = 2\ncontinue\nend\nif k > 4\nbreak\n\
+                else\necho k $&k\nend\nend\nrepeat 2\necho again\nend\ndowhile 0\necho once\nend\n\
+                foreach w a b,c (d)\necho -n $w\nend\necho";
+    assert_eq!(output(text), "k 1\nk 3\nk 4\nagain\nagain\nonce\nabcd\n");
+}
+
+#[test]
+fn break_and_continue_can_leave_several_loops() {
+    let text = "foreach a 1 2\nforeach b 1 2\nif $b = 2\ncontinue 2\nend\necho $a$b\nend\n\
+                echo never\nend\nforeach a 1 2\nwhile 1\nbreak 2\nend\nend\necho end";
+    assert_eq!(output(text), "11\n21\nend\n");
+}
+
+#[test]
+fn a_misplaced_break_is_an_error_and_the_script_goes_on() {
+    let (report, shown) =
+        run("break\necho a\nforeach i 1 2\necho $i\nbreak 3\nend\ncontinue\necho b");
+    assert_eq!(report.ending, Ending::Finished);
+    assert_eq!(shown.out, "a\n1\n2\nb\n");
+    assert_eq!(shown.errors.len(), 4, "{:?}", shown.errors);
+}
+
+#[test]
+fn foreach_keeps_the_parentheses_of_names() {
+    let text = "foreach n v(a) v(a,b),v(c)\necho -n <$n\nend\necho\n\
+                foreach n ( 1 2 )\necho -n $n\nend\nforeach n (3,4) \"5 6\"\necho -n _$n\nend\necho";
+    let text = text.replace('<', "=");
+    assert_eq!(output(&text), "=v(a)=v(a,b)=v(c)\n12_3 4_5 6\n");
+}
+
+#[test]
+fn odd_text_does_not_stop_the_program() {
+    let long = "+1".repeat(20_000);
+    let (_, shown) = run(&format!(
+        "echo $gr\u{f6}\u{df}e\nlet x = 1{long}\nlet y = 1{}\necho on",
+        "[0]".repeat(20_000)
+    ));
+    assert_eq!(shown.errors.len(), 3, "{:?}", shown.errors);
+    assert!(shown.out.ends_with("on\n"));
+    let nested = format!("define f(x) {}f(x){}\nprint f(1)", "abs(".repeat(50), ")".repeat(50));
+    assert_eq!(run(&nested).1.errors.len(), 1);
+    // Long sums that people write do work.
+    assert_eq!(output(&format!("echo $&(1{})", "+1".repeat(1900))), "1901\n");
+}
+
+#[test]
+fn variables_and_vectors_replace_their_names() {
+    let text = "set name = \"two words\"\nset list = ( a b c )\nset n = 5\nlet v = vector(3)*2\n\
+                echo $name $#list $list[2] $list[2-3] $?n $?none {$n}um\necho $&v $&v[1] $&shared";
+    assert_eq!(output(text), "two words 3 b b c 1 0 5um\n0 2 4 2 42\n");
+}
+
+#[test]
+fn a_seed_repeats_the_random_numbers() {
+    let text = "setseed 7\nlet a = sgauss(0)\nsetseed 7\nlet b = sgauss(0)\nlet c = sgauss(0)\n\
+                if a = b\necho same\nend\nif b <> c\necho different\nend";
+    assert_eq!(output(text), "same\ndifferent\n");
+}
+
+#[test]
+fn defined_functions_take_expressions() {
+    let text = "define square(x) x*x\ndefine hyp(a,b) sqrt(square(a)+square(b))\n\
+                echo $&hyp(3,4)\nundefine hyp";
+    assert_eq!(output(text), "5\n");
+    let (_, shown) = run("define again(x) again(x)\nprint again(1)");
+    assert!(shown.errors[0].contains("again"), "{:?}", shown.errors);
+}
+
+#[test]
+fn let_changes_parts_of_a_vector() {
+    let text = "let a = vector(5)\nlet a[1] = 10\nlet a[2:3] = vector(2)+7\nprint line a\nlet m = vector(6)\n\
+                reshape m [2][3]\nlet m[1][2] = 50\necho $&m[1] $&m[0]";
+    let shown = output(text);
+    assert_eq!(
+        shown,
+        "a = (  0.000000e+00\t1.000000e+01\t7.000000e+00\t8.000000e+00\t4.000000e+00\t\n\
+         \t)\n3 4 50 0 1 2\n"
+    );
+    for (wrong, about) in [
+        ("let a[1] = 1", "`a`"),
+        ("let a = 1\nlet a[3] = 2", "[3,3]"),
+        ("let a = 1\nlet a[0] = (1,2)", "complex"),
+        ("let a = vector(3)\nlet a[0:1] = 7", "1 values do not fit 2 places"),
+    ] {
+        let (_, shown) = run(wrong);
+        assert!(shown.errors[0].contains(about), "{wrong}: {:?}", shown.errors);
+    }
+}
+
+#[test]
+fn results_become_plots_and_print_shows_the_scale() {
+    let mut notes = Notes::default();
+    let text = "tran 1 3\nprint v(out)\nprint out[2] @r1[i]\nrun\necho $curplot $plots\n\
+                setplot tran1\necho $curplot $&tran2.out[3]";
+    let (report, shown) = run_on(&mut notes, text, Permissions::default());
+    assert_eq!(shown.errors, [""; 0]);
+    assert!(report.simulated);
+    assert_eq!(notes.asked, ["tran 1 3", "run"]);
+    let table = "Index   time            v(out)          ";
+    assert!(shown.out.contains(table), "{}", shown.out);
+    assert!(shown.out.contains("3\t3.000000e+00\t9.000000e+00\t\n"), "{}", shown.out);
+    let end = "out[2] = 4.000000e+00\n@r1[i] = 5.000000e+00\ntran2 const tran1 tran2\ntran1 9\n";
+    assert!(shown.out.ends_with(end), "{}", shown.out);
+}
+
+#[test]
+fn changes_reach_the_simulator() {
+    let mut notes = Notes::default();
+    let text = "let r = 2k\nalter R1 = r\nalter @r1[tc1] = 0.1\nalter v1 dc = 5\naltermod dm is = 1f\n\
+                alterparam x = 3\nalter @v1[pulse] = [ 0 1 2n ]\nreset";
+    let (_, shown) = run_on(&mut notes, text, Permissions::default());
+    assert_eq!(shown.errors, [""; 0]);
+    let asked = [
+        "alter r1 None [2000.0]",
+        "alter r1 Some(\"tc1\") [0.1]",
+        "alter v1 Some(\"dc\") [5.0]",
+        "altermod dm is 0.000000000000001",
+        "alterparam x 3",
+        "alter v1 Some(\"pulse\") [0.0, 1.0, 2e-9]",
+        "reset",
+    ];
+    assert_eq!(notes.asked, asked);
+}
+
+#[test]
+fn errors_name_the_line_and_the_script_goes_on() {
+    let (report, shown) = run("nosuch\nprint nothing\ntran bad\npss 1k\necho $nope on\n\
+                               quit 7\necho never");
+    let expected = [
+        "s:1: there is no command `nosuch`",
+        "s:2: there is no vector `nothing`",
+        "s:3: it is bad",
+        "s:4: the command `pss` of ngspice is not supported",
+        "s:5: there is no variable `nope`",
+    ];
+    assert_eq!(shown.errors, expected);
+    assert_eq!((report.ending, report.errors), (Ending::Quit(7), 5));
+    assert_eq!(shown.out, "on\n");
+}
+
+#[test]
+fn a_script_with_broken_blocks_says_where() {
+    let (_, shown) = run("if 1\necho no");
+    assert!(shown.errors[0].starts_with("s:1: this `if` has no `end`"), "{:?}", shown.errors);
+    let (_, shown) = run("end\necho yes");
+    assert!(shown.errors[0].starts_with("s:1: `end` belongs to no block"), "{:?}", shown.errors);
+    assert_eq!(shown.out, "yes\n");
+}
+
+#[test]
+fn drawing_commands_point_to_the_viewer() {
+    let (report, shown) = run("tran 1 3\nplot v(out)\ngnuplot x v(out)");
+    assert_eq!(report.errors, 0);
+    assert!(shown.warnings.iter().all(|warning| warning.contains("`ohmic tui`")));
+    assert_eq!(shown.warnings.len(), 2);
+}
+
+#[test]
+fn programs_start_only_with_permission() {
+    for command in ["shell echo hi", "!echo hi", "system echo hi"] {
+        let (_, shown) = run(command);
+        assert!(shown.errors[0].contains("--allow-shell"), "{command}: {:?}", shown.errors);
+        assert_eq!(shown.out, "");
+    }
+    let (_, shown) = run("echo `echo hi`");
+    assert!(shown.errors[0].contains("backquotes"), "{:?}", shown.errors);
+    let permissions = Permissions { programs: true, ..Permissions::default() };
+    let (_, shown) = run_on(&mut Notes::default(), "shell exit 3", permissions);
+    assert_eq!(shown.errors.len(), 1, "{:?}", shown.errors);
+}
+
+#[test]
+fn files_are_written_but_never_over_the_netlist() {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let deck = folder.join("deck.cir");
+    std::fs::write(&deck, "the deck").unwrap();
+    let mut notes = Notes { deck: deck.clone(), ..Notes::default() };
+    let at = |name: &str| folder.join(name).display().to_string();
+    let deck_name = at("deck.cir");
+    let text = format!(
+        "tran 1 3\necho hi > {deck_name}\nwrite {deck_name}\nwrdata {deck_name} v(out)\n\
+         echo first > {out}\necho second >> {out}\nwrdata {data} v(out) v(out)*2\n\
+         write {raw} v(out)\nload {raw}\nprint line v(out)",
+        out = at("out.txt"),
+        data = at("data.txt"),
+        raw = at("out.raw"),
+    );
+    let (_, shown) = run_on(&mut notes, &text, Permissions::default());
+    assert_eq!(shown.errors.len(), 3, "{:?}", shown.errors);
+    assert_eq!(std::fs::read_to_string(&deck).unwrap(), "the deck");
+    assert_eq!(std::fs::read_to_string(folder.join("out.txt")).unwrap(), "first\nsecond\n");
+    let data = std::fs::read_to_string(folder.join("data.txt")).unwrap();
+    let last = data.lines().last().unwrap();
+    assert_eq!(last, " 3.00000000e+00  9.00000000e+00  3.00000000e+00  1.80000000e+01 ");
+    assert!(shown.out.contains("4.000000e+00\t9.000000e+00"), "{}", shown.out);
+}
+
+#[test]
+fn vectors_of_two_plots_are_written_apart() {
+    let folder = std::env::temp_dir().join(format!("ohmic-plots-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let raw = folder.join("two.raw").display().to_string();
+    let text = format!(
+        "tran 1 2\nsetplot new\nlet s = vector(3)\nlet w = s*2\nwrite {raw} tran1.v(out) w\n\
+         destroy all\nload {raw}\necho $plots\nprint line length(w)"
+    );
+    let shown = output(&text);
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(shown.contains("const tran1 unknown1\n"), "{shown}");
+    assert!(shown.contains("length(w) = 3.0"), "{shown}");
+}
+
+#[test]
+fn an_endless_loop_can_be_interrupted() {
+    let (mut notes, mut shown) = (Notes::default(), Shown::default());
+    let cancel = CancelToken::default();
+    let other = cancel.clone();
+    let stopper = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        other.cancel();
+    });
+    let script = Script::parse(&lines("while 1\nend"));
+    let report =
+        Interpreter::new(&mut notes, &mut shown, &cancel, Permissions::default()).run(&script);
+    stopper.join().unwrap();
+    assert_eq!(report.ending, Ending::Interrupted);
+}

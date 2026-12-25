@@ -42,6 +42,13 @@ impl Elaborator {
             let numbers = self.numbers(parts.scope, &mut parts)?;
             self.source_part(&mut parts, &mut spec, Part { keyword, numbers })?;
         }
+        let of_this = |change: &mut (String, String, Vec<f64>)| change.0 == parts.name;
+        let changed: Vec<_> = self.scopes.changes.waveforms.extract_if(.., of_this).collect();
+        for (_, keyword, numbers) in changed {
+            spec.waveform = None;
+            let keyword = Word { text: keyword, span: element.name.span };
+            self.source_part(&mut parts, &mut spec, Part { keyword, numbers })?;
+        }
         for name in ["dc", "ac", "portnum", "z0"] {
             if let Some((key, values)) = self.take(&mut parts, &[name]) {
                 let numbers: Vec<_> =

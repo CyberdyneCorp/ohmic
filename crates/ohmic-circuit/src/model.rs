@@ -155,6 +155,10 @@ impl Scopes {
             }
         }
         let name = format!("{}{name}", self[scope].path);
+        let of_this = |change: &mut (String, String, f64)| change.0 == name;
+        for (_, parameter, value) in self.changes.models.extract_if(.., of_this) {
+            params.set(parameter, ParamValue::Number(value));
+        }
         complete.then(|| ModelCard { name, kind: known.to_owned(), params })
     }
 

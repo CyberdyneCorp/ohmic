@@ -545,3 +545,111 @@ fn oscillators_have_the_frequency_and_swing_of_ngspice() {
         close(deck, measure(&text, "swing"), swing, 1e-3);
     }
 }
+
+/// A divider with a script. ngspice 47 decides in the same way what runs.
+fn scripted(statements: &str, script: &str) -> String {
+    format!("{DIVIDER_ELEMENTS}{statements}\n.control\n{script}\n.endc\n.end\n")
+}
+
+const DIVIDER_ELEMENTS: &str = "Scripted\nV1 in 0 1\nR1 in out 1k\nR2 out 0 1k\n";
+
+#[test]
+fn a_script_runs_and_the_netlist_follows_when_it_asks_for_results() {
+    // Without `.print` or the like only the script runs.
+    let ran = with_deck(&["run", "-"], &scripted(".dc v1 0 1 1", "op\nprint out"));
+    assert_eq!((ran.code, ran.stdout.as_str()), (0, "out = 5.000000e-01\n"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("only the script ran"), "{}", ran.stderr);
+    // The analyses of the netlist run on the circuit as the script left it.
+    let deck = scripted(".op\n.print op v(out)", "alter r2 = 3k\necho changed");
+    let ran = with_deck(&["run", "-"], &deck);
+    assert_eq!(ran.stdout, "changed\nOperating point\n  v(out)  750 mV\n", "{}", ran.stderr);
+    let ran = with_deck(&["run", "-", "--no-script"], &deck);
+    assert_eq!(ran.stdout, "Operating point\n  v(out)  500 mV\n", "{}", ran.stderr);
+    // `--analysis` asks for results too.
+    let ran = with_deck(&["run", "-", "-a", "op"], &scripted("", "alter r2 = 3k"));
+    assert!(ran.stdout.contains("v(out)   750 mV"), "{}", ran.stdout);
+}
+
+#[test]
+fn steps_keep_the_changes_of_a_script() {
+    let deck = "t\n.param x=1\nV1 a 0 {x}\nR1 a b 1k\nR2 b 0 1k\nD1 0 b dm\n.model dm d is=1e-20\n\
+                R3 b 0 1k tc1=0.01\n.step param x 1 2 1\nSTATEMENT\n.control\nalter r1 = 2k\n\
+                altermod dm is = 1e-30\noption temp = 127\nop\n.endc\n.end\n";
+    let ran = with_deck(&["run", "-", "-f", "csv"], &deck.replace("STATEMENT", ".op"));
+    assert_eq!((ran.code, ran.stderr.as_str()), (0, ""), "nothing is wrong with the script");
+    // R2 beside R3, which is 2k at 127 degrees, below 2k: a quarter of the supply.
+    for (at, supply) in [1.0, 2.0].into_iter().enumerate() {
+        let line = ran.stdout.lines().nth(at + 1).unwrap();
+        let output: f64 = line.split(',').nth(3 + 1).unwrap().parse().unwrap();
+        assert!((output / supply - 0.25).abs() < 1e-6, "{}", ran.stdout);
+    }
+    // The script itself does not follow `.step`.
+    let ran = with_deck(&["run", "-"], &deck.replace("STATEMENT", ""));
+    assert!(ran.stderr.contains("`.step` has no effect here"), "{}", ran.stderr);
+}
+
+#[test]
+fn scripts_set_the_exit_code() {
+    let code = |statements, script| with_deck(&["run", "-"], &scripted(statements, script)).code;
+    assert_eq!(code("", "op"), 0);
+    assert_eq!(code(".op", "quit 5"), 5);
+    // No simulation at all is a failure, as in ngspice.
+    assert_eq!(code("", "echo hi"), 1);
+    // ngspice gives 0 here, which hides mistakes.
+    assert_eq!(code("", "op\nnosuch"), 1);
+}
+
+#[test]
+fn quit_skips_the_analyses_of_the_netlist() {
+    let ran = with_deck(&["run", "-"], &scripted(".op", "echo done\nquit"));
+    assert_eq!((ran.code, ran.stdout.as_str()), (0, "done\n"));
+}
+
+#[test]
+fn text_of_a_script_does_not_mix_with_data() {
+    let deck = scripted(".op", "echo hello");
+    for format in [&["--json"][..], &["-f", "csv"]] {
+        let ran = with_deck(&[&["run", "-"], format].concat(), &deck);
+        assert_eq!(ran.code, 0, "{}", ran.stderr);
+        assert!(!ran.stdout.contains("hello"), "{}", ran.stdout);
+        assert!(ran.stderr.contains("hello"), "{}", ran.stderr);
+    }
+}
+
+#[test]
+fn a_script_cannot_replace_its_netlist_or_start_programs() {
+    let deck = scratch("scripted.cir");
+    let text = scripted("", &format!("op\nwrite {deck}\necho x > {deck}\nshell echo started"));
+    std::fs::write(&deck, &text).unwrap();
+    let ran = ohmic(&["run", &deck]);
+    assert_eq!((ran.code, ran.stdout.as_str()), (1, ""), "{}", ran.stderr);
+    assert_eq!(ran.stderr.matches("would destroy the netlist").count(), 2, "{}", ran.stderr);
+    assert!(ran.stderr.contains("--allow-shell"), "{}", ran.stderr);
+    assert_eq!(std::fs::read_to_string(&deck).unwrap(), text);
+    let ran = ohmic(&["run", &deck, "--allow-shell"]);
+    assert!(ran.stdout.contains("started"), "{}", ran.stdout);
+}
+
+#[test]
+fn check_finds_mistakes_in_the_blocks_of_a_script() {
+    let ran = with_deck(&["check", "-"], &scripted("", "if 1\nop"));
+    assert_eq!(ran.code, 2);
+    assert!(ran.stderr.contains("this `if` has no `end`"), "{}", ran.stderr);
+    let ran = with_deck(&["check", "-", "--strict"], &scripted("", "op"));
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+}
+
+#[test]
+fn the_script_example_prints_what_it_states() {
+    let ran = ohmic(&["run", "examples/script_load_sweep.cir", "--strict"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    // ngspice 47 prints the same lines.
+    let expected = "bandwidth           =  1.59162e+05\n\
+                    load 1k gives 5 V and 159.162 kHz\n\
+                    bandwidth           =  1.06113e+05\n\
+                    load 3k gives 7.5 V and 106.113 kHz\n\
+                    bandwidth           =  8.84314e+04\n\
+                    load 9k gives 9 V and 88.4314 kHz\n\
+                    the best is 9 V\n";
+    assert_eq!(ran.stdout, expected);
+}

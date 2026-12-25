@@ -6,20 +6,33 @@ use std::path::{Path, PathBuf};
 
 use ohmic_base::{CancelToken, Diagnostic, Severity};
 use ohmic_results::read_raw;
-use ohmic_session::{BatchSettings, Session, SourceFile, Variation};
+use ohmic_session::{BatchSettings, Loaded, Session, SourceFile, Variation};
 
 use crate::args::{CheckArgs, Common, RunArgs, SweepArgs};
 use crate::console::Console;
 use crate::failure::{Failure, INVALID, SIMULATION, SUCCESS};
 use crate::json::Json;
 use crate::report::Report;
-use crate::{points, summary};
+use crate::script::{After, ScriptRun};
+use crate::{points, script, summary};
 
 /// A netlist that compiled, with what was said about it.
 struct Netlist {
     session: Session,
     sources: Vec<SourceFile>,
     diagnostics: Vec<Diagnostic>,
+}
+
+/// Compiles the netlist at `deck`, or the one on standard input for `-`.
+fn open(deck: &Path, overrides: &[(String, f64)]) -> Result<(Option<Session>, Loaded), Failure> {
+    let unreadable = |error: std::io::Error| unreadable(deck, &error);
+    if deck == Path::new("-") {
+        let mut text = String::new();
+        std::io::stdin().read_to_string(&mut text).map_err(unreadable)?;
+        Ok(Session::parse(PathBuf::from("<stdin>"), text, overrides))
+    } else {
+        Session::open(deck, overrides).map_err(unreadable)
+    }
 }
 
 /// Reads and compiles a netlist, and shows its diagnostics.
@@ -29,14 +42,17 @@ fn load(
     json: bool,
     console: &mut Console,
 ) -> Result<Netlist, Failure> {
-    let (session, loaded) = if deck == Path::new("-") {
-        let mut text = String::new();
-        std::io::stdin().read_to_string(&mut text).map_err(|error| unreadable(deck, &error))?;
-        Session::parse(PathBuf::from("<stdin>"), text, overrides)
-    } else {
-        Session::open(deck, overrides).map_err(|error| unreadable(deck, &error))?
-    };
-    let ohmic_session::Loaded { mut diagnostics, sources, .. } = loaded;
+    show(open(deck, overrides)?, deck, json, console)
+}
+
+/// Shows the diagnostics of a netlist and hands it on if it has no errors.
+fn show(
+    (session, loaded): (Option<Session>, Loaded),
+    deck: &Path,
+    json: bool,
+    console: &mut Console,
+) -> Result<Netlist, Failure> {
+    let Loaded { mut diagnostics, sources, .. } = loaded;
     if let Some(session) = &session {
         diagnostics.extend(session.check_measures());
     }
@@ -72,15 +88,37 @@ fn counted(count: usize, what: &str) -> String {
 }
 
 pub(crate) fn run(args: &RunArgs, console: &mut Console) -> Result<u8, Failure> {
-    let netlist = load(&args.common.deck, &args.param, args.common.json, console)?;
-    let points = netlist.session.step_points()?;
-    simulate(&args.common, &netlist, &points, false, console)
+    let common = &args.common;
+    let mut opened = open(&common.deck, &args.param)?;
+    let cancel = CancelToken::default();
+    stop_on_interrupt(&cancel)?;
+    let Some(script) = ScriptRun::prepare(&mut opened.1, args, &cancel) else {
+        let netlist = show(opened, &common.deck, common.json, console)?;
+        let points = netlist.session.step_points()?;
+        return simulate(common, &netlist, &points, false, &cancel, console);
+    };
+    // A script can do without a circuit, but not with a wrong one.
+    let netlist = if ohmic_control::is_empty(&opened.1) {
+        None
+    } else {
+        Some(show(opened, &common.deck, common.json, console)?)
+    };
+    match (script.run(args, &cancel, console)?, netlist) {
+        (After::Analyses(session, code), Some(netlist)) => {
+            let netlist = Netlist { session: *session, ..netlist };
+            let points = netlist.session.step_points()?;
+            Ok(simulate(common, &netlist, &points, false, &cancel, console)?.max(code))
+        }
+        (After::Analyses(_, code) | After::Stop(code), _) => Ok(code),
+    }
 }
 
 pub(crate) fn sweep(args: &SweepArgs, console: &mut Console) -> Result<u8, Failure> {
     let netlist = load(&args.common.deck, &[], args.common.json, console)?;
     let points = points::build(args, &netlist.session)?;
-    simulate(&args.common, &netlist, &points, args.monte_carlo.is_some(), console)
+    let cancel = CancelToken::default();
+    stop_on_interrupt(&cancel)?;
+    simulate(&args.common, &netlist, &points, args.monte_carlo.is_some(), &cancel, console)
 }
 
 fn simulate(
@@ -88,6 +126,7 @@ fn simulate(
     netlist: &Netlist,
     points: &[Variation],
     random: bool,
+    cancel: &CancelToken,
     console: &mut Console,
 ) -> Result<u8, Failure> {
     let session = &netlist.session;
@@ -96,15 +135,9 @@ fn simulate(
     // Nothing is opened for writing until the request is known to make sense,
     // so that a mistyped name cannot empty the results of an earlier run.
     session.check_request(points, &analyses)?;
-    let cancel = CancelToken::default();
-    stop_on_interrupt(&cancel)?;
     let progress = console.progress();
-    let settings = BatchSettings {
-        jobs: common.jobs,
-        analyses: &analyses,
-        cancel: &cancel,
-        observer: &progress,
-    };
+    let settings =
+        BatchSettings { jobs: common.jobs, analyses: &analyses, cancel, observer: &progress };
     let sweep = !matches!(points, [only] if only.is_nominal());
     let mut report = Report::new(
         common,
@@ -128,8 +161,14 @@ fn simulate(
 }
 
 pub(crate) fn check(args: &CheckArgs, console: &mut Console) -> Result<u8, Failure> {
-    let netlist = load(&args.deck, &args.param, false, console)?;
-    if netlist.session.analyses().is_empty() {
+    let mut opened = open(&args.deck, &args.param)?;
+    let script = script::take(&mut opened.1);
+    let mistakes = ohmic_control::Script::parse(&script).mistakes;
+    for (line, mistake) in &mistakes {
+        console.error(&format!("{}: {mistake}", line.place));
+    }
+    let netlist = show(opened, &args.deck, false, console)?;
+    if script.is_empty() && netlist.session.analyses().is_empty() {
         console.warning("the netlist asks for no analysis");
     }
     let warnings = netlist.diagnostics.iter().filter(|d| d.severity == Severity::Warning).count();

@@ -2,7 +2,7 @@
 
 | Command | What it does |
 | --- | --- |
-| `ohmic run <deck>` | Runs the analyses in the netlist, at every `.step` point |
+| `ohmic run <deck>` | Runs the [script](scripts.md) and the analyses in the netlist, at every `.step` point |
 | `ohmic check <deck>` | Reports errors and warnings without simulating |
 | `ohmic sweep <deck>` | Runs over parameter values, corners or random variations |
 | `ohmic tui <deck>` | Opens a netlist in the [terminal interface](terminal-interface.md) |
@@ -26,7 +26,8 @@ deck is `-`. Numbers take SPICE suffixes, such as `4.7k`.
 
 `run` and `check` also take `-p`, `--param NAME=VALUE`, which replaces a top-level `.param`. A
 `.step` over that parameter is then left out. The name `temper` stands for the circuit temperature in
-degrees Celsius, here and in the options of `sweep`.
+degrees Celsius, here and in the options of `sweep`. `run` also takes `--no-script` and `--allow-shell`, which
+[Scripts](scripts.md) explains.
 
 Threads speed up sweeps only. A single point runs on one thread. Results are the same for any
 number of threads.
@@ -82,9 +83,11 @@ empty. Each point has its `parameters` (with stepped elements), `corner` and `er
 | Code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | An analysis failed, results could not be written, or `--strict` met a warning while running |
+| 1 | An analysis or a command of a script failed, results could not be written, or `--strict` met a warning while running |
 | 2 | Wrong options, or errors in the netlist (with `--strict` also warnings) |
 | 130 | Interrupted |
+
+`quit` in a script can set any other code.
 
 When one analysis or one point of a sweep fails, the others still run and the code is 1. Rows
 computed before a failure are kept in the output. Ctrl+C stops the

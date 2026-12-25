@@ -97,6 +97,12 @@ pub(crate) struct RunArgs {
     /// Replace the value of a top-level `.param`.
     #[arg(short, long, value_name = "NAME=VALUE", value_parser = parse_override)]
     pub(crate) param: Vec<(String, f64)>,
+    /// Do not run the `.control` script of the netlist.
+    #[arg(long)]
+    pub(crate) no_script: bool,
+    /// Let the `.control` script start other programs, with `shell`.
+    #[arg(long, conflicts_with = "no_script")]
+    pub(crate) allow_shell: bool,
 }
 
 #[derive(Debug, Args)]

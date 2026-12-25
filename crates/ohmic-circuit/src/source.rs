@@ -25,6 +25,8 @@ const MAX_BYTES: u64 = 256 << 20;
 pub(crate) struct Sources {
     pub(crate) files: Vec<SourceFile>,
     pub(crate) title: String,
+    /// The lines of every `.control` block, in the order the files are read.
+    pub(crate) script: Vec<(String, Span)>,
     contents: Vec<Contents>,
     order: Vec<(usize, usize)>,
 }
@@ -40,6 +42,46 @@ impl Sources {
         let folder = self.files.first().and_then(|main| main.path.parent());
         let path = folder.unwrap_or(Path::new("")).join(name);
         std::fs::read_to_string(&path).map_err(|error| error.to_string())
+    }
+
+    /// Adds statements that a script gave, as if they ended the netlist.
+    pub(crate) fn append(&mut self, statements: &[String], reports: &mut Reports) {
+        let file = self.files.len();
+        let text = statements.join("\n");
+        let split = split_cards(SourceId(file as u32), &text, false);
+        split.diagnostics.into_iter().for_each(|diagnostic| reports.push(diagnostic));
+        self.order.extend((0..split.cards.len()).map(|card| (file, card)));
+        self.contents.push(Contents { cards: split.cards, sections: Vec::new() });
+        self.files.push(SourceFile { path: PathBuf::from("<script>"), text });
+    }
+
+    /// Drops the statements that ask for an analysis.
+    pub(crate) fn remove_analyses(&mut self) {
+        let contents = &self.contents;
+        self.order.retain(|&(file, card)| {
+            let keyword = contents[file].cards[card].keyword();
+            !matches!(
+                keyword.as_str(),
+                ".op"
+                    | ".dc"
+                    | ".tran"
+                    | ".ac"
+                    | ".noise"
+                    | ".tf"
+                    | ".sens"
+                    | ".pz"
+                    | ".sp"
+                    | ".disto"
+            )
+        });
+    }
+
+    /// Whether the netlist asks for results to be shown, which makes ngspice
+    /// run its analyses even after a script.
+    pub(crate) fn shows_results(&self) -> bool {
+        const SHOWING: [&str; 8] =
+            [".print", ".plot", ".meas", ".measure", ".four", ".fourier", ".op", ".tf"];
+        self.cards().any(|card| SHOWING.contains(&card.keyword().as_str()))
     }
 }
 
@@ -63,6 +105,7 @@ pub(crate) fn read(path: PathBuf, text: String, reports: &mut Reports) -> Source
         sources: Sources {
             files: Vec::new(),
             title: String::new(),
+            script: Vec::new(),
             contents: Vec::new(),
             order: Vec::new(),
         },
@@ -101,6 +144,7 @@ impl Reader<'_> {
         if is_main {
             self.sources.title = split.title;
         }
+        self.sources.script.extend(split.script);
         let sections = self.find_sections(&split.cards);
         self.sources.contents.push(Contents { cards: split.cards, sections });
         self.sources.files.push(SourceFile { path, text });

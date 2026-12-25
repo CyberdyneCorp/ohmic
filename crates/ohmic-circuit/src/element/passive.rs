@@ -60,10 +60,14 @@ impl Elaborator {
     pub(super) fn inductor_element(&mut self, mut parts: Parts<'_>) -> Option<()> {
         let Passive { ends, value, model, params } =
             self.passive(&mut parts, &["l", "inductance"], "l", &INDUCTOR)?;
-        let Some(value) = value else {
+        let Some(mut value) = value else {
             self.too_short(&parts);
             return None;
         };
+        let of_this = |change: &mut (String, f64)| change.0 == parts.name;
+        for (_, changed) in self.scopes.changes.inductances.extract_if(.., of_this) {
+            value = changed;
+        }
         self.finish(parts, ElementKind::Inductor { value }, &ends, model, params, Link::None)
     }
 

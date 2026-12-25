@@ -37,9 +37,8 @@ pub(crate) struct Requests {
 
 /// Statements of SPICE and its relatives that ask for something this program
 /// cannot do. Running the rest would leave the request unanswered.
-const UNSUPPORTED: [&str; 13] = [
-    "fourier", "fft", "pss", "hb", "csparam", "mc", "wcase", "data", "alter", "del", "lin", "ako",
-    "savebias",
+const UNSUPPORTED: [&str; 12] = [
+    "fourier", "fft", "pss", "hb", "mc", "wcase", "data", "alter", "del", "lin", "ako", "savebias",
 ];
 
 /// Statements that only affect how results are shown.
