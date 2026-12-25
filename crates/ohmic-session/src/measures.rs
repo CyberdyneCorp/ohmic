@@ -11,6 +11,9 @@ use crate::Session;
 /// The analysis names a `.meas` statement can start with.
 const ANALYSES: [&str; 5] = ["op", "dc", "tran", "ac", "noise"];
 
+/// The single values that `.noise` adds, which measurements know by name.
+const TOTALS: [&str; 2] = ["onoise_total", "inoise_total"];
+
 /// The code of the warning about a measurement without its analysis.
 const NO_ANALYSIS: &str = "W0901";
 
@@ -62,7 +65,11 @@ pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
             variables: Vec::new(),
         };
         let table = Table { info, columns: Vec::new(), complete: true };
-        for diagnostic in ohmic_measure::evaluate(&deck.measures, &table, &deck.parameters).1 {
+        let mut known = deck.parameters.clone();
+        if analysis == "noise" {
+            known.extend(TOTALS.map(|name| (name.to_owned(), 1.0)));
+        }
+        for diagnostic in ohmic_measure::evaluate(&deck.measures, &table, &known).1 {
             if !found.contains(&diagnostic) {
                 found.push(diagnostic);
             }

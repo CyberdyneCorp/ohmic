@@ -1,0 +1,20 @@
+Distortion of a transistor stage
+* The collector current grows exponentially with the base voltage, so even a
+* small sine at the base comes out distorted.
+*
+* Expected for an amplitude of 5 mV at 27 degrees Celsius, VT = 25.865 mV:
+*   second harmonic over fundamental, about V / (4 VT) = 4.8 %
+*   the modified Bessel functions give I2/I1 = 4.825 % and I3/I1 = 0.155 %
+*   the distortion of both together is 4.828 %
+*
+* Try: ohmic run examples/distortion.cir
+
+Vcc vcc 0 10
+Vbe b   0 sin(0.65 5m 1k)
+Rc  vcc c 1k
+Q1  c   b 0 ideal
+.model ideal npn (is=1e-14 bf=100)
+
+.tran 1u 2m 0 1u
+.four 1k v(c)
+.end

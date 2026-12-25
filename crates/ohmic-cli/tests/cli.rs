@@ -97,6 +97,14 @@ fn examples_give_the_results_they_state() {
 }
 
 #[test]
+fn the_distortion_example_gives_the_ratios_of_bessel_functions() {
+    let ran = ohmic(&["run", "examples/distortion.cir", "--json", "--strict"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    // sqrt(I2^2 + I3^2) / I1 of 5 mV over the thermal voltage.
+    close("thd", number_after(&ran.stdout, "\"thd_percent\":"), 4.8278, 1e-4);
+}
+
+#[test]
 fn the_divider_prints_its_operating_point_as_a_table() {
     let ran = ohmic(&["run", "examples/divider.cir"]);
     assert_eq!((ran.code, ran.stderr.as_str()), (0, ""));

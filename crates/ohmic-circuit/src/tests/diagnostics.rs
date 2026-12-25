@@ -294,3 +294,11 @@ fn ratings_and_data_sheet_entries_are_warnings_where_they_stand() {
     let codes: Vec<_> = loaded.diagnostics.iter().map(|d| d.code).collect();
     assert!(codes.contains(&"E0614") && codes.contains(&"W0601"), "{codes:?}");
 }
+
+#[test]
+fn steps_that_would_mislead_are_reported() {
+    let coupled = "L1 a 0 1u\nL2 b 0 1u\nK1 L1 L2 0.5\nR1 a b 1\n.step L1 1u 2u 1u";
+    assert_eq!(problems(coupled), [("E0610", "L1".to_owned())]);
+    let waveform = "V1 a 0 sin(0 1 1k)\nR1 a 0 1\n.step V1 1 2 1";
+    assert_eq!(problems(waveform), [("W0701", "V1".to_owned())]);
+}

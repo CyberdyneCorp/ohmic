@@ -1,5 +1,6 @@
 //! `.step`.
 
+use ohmic_device::ElementKind;
 use ohmic_syntax::{Arg, Command, Value, Word};
 
 use crate::CELSIUS;
@@ -112,6 +113,7 @@ impl Elaborator {
                     _ => None,
                 };
                 if let Some(parameter) = parameter {
+                    self.warn_about_waveform(name);
                     return Some(StepTarget::Device { instance: name.text.clone(), parameter });
                 }
                 format!("`{}` has no single value to step; step a parameter instead", name.text)
@@ -127,6 +129,23 @@ impl Elaborator {
         };
         self.scopes.error(code::BAD_REFERENCE, message, name.span);
         None
+    }
+}
+
+impl Elaborator {
+    /// A stepped source keeps its waveform, which can come as a surprise.
+    fn warn_about_waveform(&mut self, name: &Word) {
+        use ElementKind::{CurrentSource, VoltageSource};
+        let mut specs = self.drafts.iter().map(|draft| &draft.spec);
+        let Some(spec) = specs.find(|spec| spec.name == name.text) else { return };
+        if matches!(&spec.kind, VoltageSource(spec) | CurrentSource(spec) if spec.waveform.is_some())
+        {
+            let message = format!(
+                "`{}` has a waveform, so this steps its DC value only; `.tran` does not change",
+                name.text
+            );
+            self.scopes.warn(code::COMMAND_IGNORED, message, name.span);
+        }
     }
 }
 

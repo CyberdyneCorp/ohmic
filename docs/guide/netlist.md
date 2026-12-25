@@ -108,7 +108,8 @@ A source without a DC value uses its waveform at time zero.
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
 | `r`, `c`, `l` | Passive elements with geometry and temperature coefficients |
 
-Another level, or a parameter that the model does not have, is an error that names it.
+Another level, or a parameter that the model does not have, is an error that names it. Ratings (`..._max`),
+`rth0`, `cth0` and data sheet entries such as `mfg` or `vceo` have no effect and give a warning.
 
 ## Settings
 

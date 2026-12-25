@@ -25,7 +25,8 @@ deck is `-`. Numbers take SPICE suffixes, such as `4.7k`.
 | `--strict` | Treat warnings as failures, and show them even with `--quiet` |
 
 `run` and `check` also take `-p`, `--param NAME=VALUE`, which replaces a top-level `.param`. A
-`.step` over that parameter is then left out.
+`.step` over that parameter is then left out. The name `temper` stands for the circuit temperature in
+degrees Celsius, here and in the options of `sweep`.
 
 Threads speed up sweeps only. A single point runs on one thread. Results are the same for any
 number of threads.
@@ -52,8 +53,8 @@ ohmic sweep examples/monte_carlo_filter.cir --monte-carlo 500 --vary r=gauss:1% 
 - A Gaussian spread has no limits. A wide one can make a resistance negative.
 - A sweep has at most 1,000,000 points.
 
-The text report has one line for each point, with the operating point and the measurements, and
-for random runs a table of statistics.
+The text report has one line for each point, with the operating point, noise totals, measurements
+and the distortion from `.four`, and for random runs a table of statistics.
 
 ## Output
 
@@ -63,7 +64,7 @@ standard error is a terminal. Colour is used only there too, and not when `NO_CO
 - **Table**: operating points in full. Of other analyses the smallest, largest and last value of
   each column, as magnitudes for AC. Numbers are rounded to six digits.
 - **CSV**: every number in full. Complex values become two columns, `re(...)` and `im(...)`. A blank
-  line separates tables. In a sweep, columns for the point and its parameters come first, and points
+  line separates tables. In a sweep, columns for the point and the values it changes come first, and points
   with the same columns share one header; choose one analysis with `-a` to get a single table.
 - **Raw**: the format of ngspice. Each table is a plot. In a sweep its title names the point.
 
@@ -72,8 +73,8 @@ output file is replaced without asking, but never when it is the netlist itself.
 
 The JSON object has the members `deck`, `title`, `diagnostics`, `status` and `points`. `status` is
 `ok`, `failed`, `invalid` or `interrupted`. When the netlist is invalid, `title` is left out and `points` is
-empty. Each point has its `parameters`, `corner` and `error`, and for each analysis the `tables`, the
-`values` of single-point results and the `measurements`. A number that is infinite or undefined is
+empty. Each point has its `parameters` (with stepped elements), `corner` and `error`, and for each analysis the
+`tables`, the `values` of single-point results, the `measurements` and the `fourier` results of `.four`. A number that is infinite or undefined is
 `null`.
 
 ## Exit codes
