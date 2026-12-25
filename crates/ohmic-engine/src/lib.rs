@@ -5,6 +5,7 @@
 
 mod ac;
 mod breakpoints;
+mod curvature;
 mod dc;
 mod disto;
 mod eigen;

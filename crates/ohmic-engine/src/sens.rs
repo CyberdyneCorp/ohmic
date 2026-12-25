@@ -12,11 +12,12 @@
 
 use num_complex::Complex64;
 use ohmic_base::{SimError, SimResult};
-use ohmic_device::{Circuit, DeviceBatch, FrequencySweep, Probe, Tunable, UnknownKind};
+use ohmic_device::{Circuit, DeviceBatch, FrequencySweep, Probe, Tunable};
 use ohmic_linalg::SparseLu;
 use ohmic_results::{Quantity, Run, TableInfo, Variable};
 
 use crate::ac::Linearised;
+use crate::curvature::{Curvature, MatrixChange};
 use crate::evaluate::{Conditions, Evaluation, Solution};
 use crate::frequency;
 use crate::output::{self, RowWriter};
@@ -211,6 +212,8 @@ struct Prober<'a> {
     ac: Conditions,
     evaluations: [Evaluation; 2],
     excitations: [Vec<Complex64>; 2],
+    /// Found when it is first needed.
+    curvature: Option<Curvature>,
 }
 
 impl<'a> Prober<'a> {
@@ -224,6 +227,7 @@ impl<'a> Prober<'a> {
             ac: Conditions { small_signal: true, ..at_dc.conditions },
             evaluations: [Evaluation::new(topology), Evaluation::new(topology)],
             excitations: [excitation.clone(), excitation],
+            curvature: None,
         }
     }
 
@@ -281,34 +285,30 @@ impl<'a> Prober<'a> {
         if change.f.is_empty() {
             return;
         }
-        let unknowns = &self.circuit.topology.unknowns;
-        let mut shift = vec![Complex64::ZERO; unknowns.len()];
+        let circuit = self.circuit;
+        let mut shift = vec![Complex64::ZERO; circuit.topology.unknowns.len()];
         for &(row, value) in &change.f {
             shift[row] = Complex64::from(-value);
         }
         dc_solver.solve(&mut shift[1..]);
-        let largest = |kind: Option<UnknownKind>| {
-            let sizes = shift.iter().zip(unknowns).skip(1);
-            let sizes = sizes.filter(|(_, info)| kind.is_none_or(|kind| info.kind == kind));
-            sizes.map(|(shift, _)| shift.re.abs()).fold(0.0, f64::max)
-        };
-        let size = match largest(Some(UnknownKind::Voltage)) {
-            0.0 => largest(None),
-            volts => volts,
-        };
-        if size == 0.0 || !size.is_finite() {
-            return;
-        }
-        let step = VOLTAGE_STEP / size;
-        let center = self.solution.x.clone();
-        for (side, evaluation) in [-step, step].into_iter().zip(&mut self.evaluations) {
-            for ((x, center), shift) in self.solution.x.iter_mut().zip(&center).zip(&shift) {
-                *x = side.mul_add(shift.re, *center);
+        let mut shift: Vec<f64> = shift.iter().map(|shift| shift.re).collect();
+        shift[0] = 0.0;
+        let Self { solution, ac, evaluations: [evaluation, _], curvature, .. } = self;
+        let curvature = curvature.get_or_insert_with(|| Curvature::new(circuit, ac, solution));
+        let center = solution.x.clone();
+        let moved = curvature.along(circuit, &shift, VOLTAGE_STEP, |step, add| {
+            for side in [-1.0, 1.0] {
+                for ((x, center), shift) in solution.x.iter_mut().zip(&center).zip(&shift) {
+                    *x = (side * step).mul_add(*shift, *center);
+                }
+                evaluation.run(&circuit.batches, &ac.at(solution, false));
+                add(side * 0.5 / step, evaluation);
             }
-            evaluation.run(&self.circuit.batches, &self.ac.at(&self.solution, false));
+        });
+        solution.x = center;
+        if let Some(moved) = moved {
+            change.matrix.extend(self.matrix_entries(&moved, 1.0));
         }
-        self.solution.x = center;
-        change.matrix.extend(self.matrix_differences(0.5 / step));
     }
 
     fn evaluate(
@@ -332,13 +332,19 @@ impl<'a> Prober<'a> {
             .collect()
     }
 
-    /// Slots that belong to ground stay out: they reach no equation.
     fn matrix_differences(&self, scale: f64) -> Vec<(usize, f64, f64)> {
         let [low, high] = &self.evaluations;
+        let mut change = MatrixChange::new(self.circuit.topology.entries.len());
+        change.add(1.0, high, low);
+        self.matrix_entries(&change, scale)
+    }
+
+    /// Slots that belong to ground stay out: they reach no equation.
+    fn matrix_entries(&self, change: &MatrixChange, scale: f64) -> Vec<(usize, f64, f64)> {
         let entries = self.circuit.topology.entries.iter().enumerate();
         entries
             .filter(|(_, (row, column))| !row.is_ground() && !column.is_ground())
-            .map(|(slot, _)| (slot, high.g[slot] - low.g[slot], high.c[slot] - low.c[slot]))
+            .map(|(slot, _)| (slot, change.g[slot], change.c[slot]))
             .filter(|&(_, g, c)| g != 0.0 || c != 0.0)
             .map(|(slot, g, c)| (slot, g * scale, c * scale))
             .collect()

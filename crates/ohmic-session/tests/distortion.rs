@@ -107,6 +107,26 @@ fn a_mos_transistor_agrees_with_its_dc_curve() {
     check(&tables, "v(d)", &expected, 1e-5);
 }
 
+/// The output of an amplifier moves far, but the diode before it does not. If
+/// the amplifier itself bends, its input must move as little as it needs.
+#[test]
+fn an_amplifier_does_not_disturb_the_diode_before_it() {
+    let diode = "V1 in 0 0.6 distof1 10m\nR1 in a 1k\nD1 a 0 dm\n.model dm d(is=1e-14)\n";
+    let request = ".disto dec 1 1k 10k\n";
+    let alone = run(&format!("{diode}{request}")).unwrap();
+    let expected = [("disto2", value(&alone[0], "v(a)")), ("disto3", value(&alone[1], "v(a)"))];
+    for gain in ["1e4", "1e6", "1e10"] {
+        let amplified = run(&format!("{diode}E1 out 0 a 0 {gain}\n{request}")).unwrap();
+        check(&amplified, "v(a)", &expected, 1e-5);
+    }
+
+    // v(out) = tanh(k v) has the third harmonic -(k v)^3 / 12.
+    let limiter = "V1 a 0 0 distof1 1n\nB1 out 0 v=tanh(1e6*v(a))\n";
+    let tables = run(&format!("{limiter}{request}")).unwrap();
+    let third = value(&tables[1], "v(out)");
+    assert!((third + 1e-9 / 12.0).norm() < 1e-6 * 1e-9 / 12.0, "{third}");
+}
+
 #[test]
 fn a_missing_tone_is_named() {
     let one = "V1 a 0 distof1 1\nR1 a 0 1k\n.disto dec 1 1 10 0.5\n";

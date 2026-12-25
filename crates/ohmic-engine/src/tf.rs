@@ -42,7 +42,7 @@ pub(crate) fn run(
     let gain = observe(&weights, &from_input);
     // The pattern of a current source carries its multiplier, once in the
     // excitation and once here in the observation.
-    let strength = input.iter().map(|(_, value)| value.abs()).fold(1.0, f64::max);
+    let strength = input.first().map_or(1.0, |(_, value)| value.abs());
     let input_resistance =
         resistance(of_voltage, observe(&input, &from_input) / (strength * strength));
     let of_current = matches!(output, Probe::Current(_));

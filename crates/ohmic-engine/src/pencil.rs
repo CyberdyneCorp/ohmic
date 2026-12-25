@@ -19,6 +19,8 @@ const ENTRY_ERROR: f64 = 4.0 * f64::EPSILON;
 const SAFETY: f64 = 8.0;
 /// Passes of the row and column scaling.
 const SCALING_PASSES: usize = 3;
+/// Two neighbouring roots whose sizes have at least this ratio are told apart.
+const LEAST_GAP: f64 = 1.0001;
 
 /// `G + s C` is singular for every `s`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -307,15 +309,20 @@ fn combine(mut inverse: Vec<Complex64>, mut direct: Vec<Complex64>) -> Vec<Compl
     }
     let (Some(first), Some(last)) = (inverse.first(), direct.last()) else { return direct };
     let middle = (first.norm() * last.norm()).sqrt();
-    let mut cut = direct.partition_point(|root| root.norm() < middle);
-    // Neither list may be cut between the two roots of a pair.
-    let splits = |list: &[Complex64], cut: usize| {
-        list[..cut].iter().filter(|root| root.im > 0.0).count()
-            != list[..cut].iter().filter(|root| root.im < 0.0).count()
+    // Roots of the same size, such as all those of a Butterworth filter, may
+    // stand in another order in each list. A cut among them would take one
+    // twice and lose another, so both lists are cut at a gap.
+    let gap = |list: &[Complex64], cut: usize| {
+        cut == 0 || cut == list.len() || list[cut].norm() > LEAST_GAP * list[cut - 1].norm()
     };
-    while cut < direct.len() && (splits(&inverse, cut) || splits(&direct, cut)) {
-        cut += 1;
-    }
+    let distance = |cut: usize| {
+        let beside = [direct[cut.max(1) - 1], direct[cut.min(direct.len() - 1)]];
+        (0.5 * (beside[0].norm().ln() + beside[1].norm().ln()) - middle.ln()).abs()
+    };
+    let cut = (0..=direct.len())
+        .filter(|&cut| gap(&inverse, cut) && gap(&direct, cut))
+        .min_by(|&a, &b| distance(a).total_cmp(&distance(b)))
+        .unwrap_or(0);
     inverse.truncate(cut);
     inverse.extend(direct.drain(cut..));
     inverse
@@ -376,6 +383,20 @@ mod tests {
             .collect();
         let expected: Vec<_> = (0..13).map(|k| (-(10f64.powi(k)), 0.0)).collect();
         check(&roots(13, &entries), &expected, 1e-14);
+    }
+
+    #[test]
+    fn roots_of_one_size_are_all_found() {
+        // The same four roots of size one, in another order in each list.
+        let [a, b] = [Complex64::from_polar(1.0, 2.0), Complex64::from_polar(1.0, 2.8)];
+        let (larger, lesser) = (1.0 + 1e-15, 1.0 - 1e-15);
+        let inverse = vec![a * lesser, a.conj() * lesser, b * larger, b.conj() * larger];
+        let direct = vec![a * larger, a.conj() * larger, b * lesser, b.conj() * lesser];
+        let found = combine(inverse, direct);
+        assert_eq!(found.len(), 4);
+        for root in [a, a.conj(), b, b.conj()] {
+            assert!(found.iter().any(|found| (found - root).norm() < 1e-12), "{found:?}");
+        }
     }
 
     #[test]

@@ -37,8 +37,8 @@ A netlist may ask for several analyses. They run in the order written.
 - `d1:is` for a parameter of its model, changed for this element alone.
 
 The list has the values of the elements, sizes, temperature where it matters, and the parameters written in a
-model card. A model parameter left at its default, or given as zero, is not listed; write its value to see it. So are
-parameters that choose an equation, and expression sources, which have no parameters.
+model card. A model parameter left at its default, or given as zero, is not listed; write its value to see it.
+Parameters that choose an equation and expression sources are left out too.
 
 - Over frequency the result includes the shift of the operating point: a resistor that changes the bias of
   a transistor also changes its gain.
@@ -61,12 +61,13 @@ D1 out 0   dm
 the next two; with `cur` a current enters the first pair instead. The results `pole(1)`, `zero(1)` and so on are complex, in
 radians per second, from the smallest to the largest.
 
-- Voltage sources with an `ac` value are taken out of the circuit, because the request says where the signal
+- Voltage sources with an `ac` value other than zero are taken out of the circuit, because the request says where the signal
   enters. The others hold their voltage. With `vol`, a source across the input therefore needs an `ac` value.
 - A root that is both a pole and a zero is listed in both, for example that of a part the output does not feel.
 - The matrix is handled as a whole: a circuit may have up to 1500 nodes and branches. 300 take about half a second, and
   700 about five.
-- Single roots are right to about 10 digits, also when they lie many decades apart. A root of multiplicity `m` splits
+- Single roots are right to about 10 digits, also when they lie many decades apart. The exception is a root set by a
+  conductance that is lost beside a larger one at the same node, such as a leak of 1e12 ohms next to 1 ohm. A root of multiplicity `m` splits
   into a cluster with a relative width near 1e-15 to the power `1/m`: 1e-5 for three equal poles is not a mistake.
 - Lossless resonances may show a real part of 1e-12 of their frequency or less instead of zero.
 

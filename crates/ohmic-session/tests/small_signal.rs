@@ -77,6 +77,13 @@ fn transfer_function_of_a_divider() {
 }
 
 #[test]
+fn a_multiplier_below_one_does_not_change_the_input_resistance() {
+    let tf = table("I1 0 a 1m m=0.5\nR1 a 0 1k\n.tf v(a) i1\n");
+    close(value(&tf, "transfer_function"), [500.0, 0.0], 1e-14);
+    close(value(&tf, "i1#input_impedance"), [1e3, 0.0], 1e-14);
+}
+
+#[test]
 fn transfer_function_uses_dc_resistances() {
     let tf = table("V1 in 0 1\nR1 in a 1k ac=5k\nR2 a 0 1k\n.tf v(a) v1\n");
     close(value(&tf, "transfer_function"), [0.5, 0.0], 1e-14);
@@ -260,6 +267,48 @@ fn poles_and_zeros_of_filters() {
     found.sort_by(|a, b| a[1].total_cmp(&b[1]));
     for (found, exact) in found.iter().zip([[0.0, -1e4], [-1e4, 0.0], [0.0, 1e4]]) {
         close(*found, exact, 1e-12);
+    }
+}
+
+/// All poles of a Butterworth filter have the same size.
+#[test]
+fn every_pole_of_a_butterworth_filter_is_found() {
+    use std::f64::consts::PI;
+    for order in 2..=12_usize {
+        let angle = |k: usize| (2 * k - 1) as f64 * PI / (2 * order) as f64;
+        let mut node = 1;
+        let mut netlist = "V1 in 0 0 ac 1\nRs in n1 1\n".to_owned();
+        for k in 1..=order {
+            let size = 2.0 * angle(k).sin();
+            if k % 2 == 1 {
+                netlist += &format!("C{k} n{node} 0 {size:e}\n");
+            } else {
+                netlist += &format!("L{k} n{node} n{} {size:e}\n", node + 1);
+                node += 1;
+            }
+        }
+        let table = table(&format!("{netlist}Rl n{node} 0 1\n.pz in 0 n{node} 0 vol pol\n"));
+        let found: Vec<_> = names(&table).iter().map(|name| value(&table, name)).collect();
+        assert_eq!(found.len(), order);
+        for k in 1..=order {
+            let (re, im) = (-angle(k).sin(), angle(k).cos());
+            let nearest = found.iter().map(|root| (root[0] - re).hypot(root[1] - im));
+            assert!(nearest.fold(f64::INFINITY, f64::min) < 1e-11, "{order} {k}: {found:?}");
+        }
+    }
+}
+
+/// The output of an amplifier moves far, but the diode before it does not.
+#[test]
+fn an_amplifier_does_not_disturb_sensitivities() {
+    let diode = "V1 in 0 0.7 ac 1\nR1 in a 1k\nD1 a 0 dm\n.model dm d(is=1e-14)\n";
+    let sens = ".sens v(a) ac lin 1 1k 1k\n";
+    let alone = table(&format!("{diode}{sens}"));
+    for gain in ["1e6", "1e10"] {
+        let amplified = table(&format!("{diode}E1 out 0 a 0 {gain}\n{sens}"));
+        for name in ["r1", "d1:is"] {
+            close(value(&amplified, name), value(&alone, name), 1e-6);
+        }
     }
 }
 

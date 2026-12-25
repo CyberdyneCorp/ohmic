@@ -12,10 +12,11 @@
 
 use num_complex::Complex64;
 use ohmic_base::{SimError, SimResult};
-use ohmic_device::{Circuit, FrequencySweep, UnknownKind};
+use ohmic_device::{Circuit, FrequencySweep};
 use ohmic_results::{DISTORTION, Quantity, Run};
 
 use crate::ac::Linearised;
+use crate::curvature::{Curvature, MatrixChange};
 use crate::evaluate::{Conditions, Evaluation, Solution};
 use crate::frequency;
 use crate::output::{self, RowWriter};
@@ -25,9 +26,10 @@ use crate::output::{self, RowWriter};
 /// for a junction. A smaller step would lose more digits of weak third-order
 /// terms, whose rounding error grows with `1 / STEP^2`.
 const STEP: f64 = 1e-3;
-/// Weights of the points at -2 to 2 steps for a first and a second derivative.
-const FIRST: [f64; 5] = [1.0 / 12.0, -8.0 / 12.0, 0.0, 8.0 / 12.0, -1.0 / 12.0];
-const SECOND: [f64; 5] = [-1.0 / 12.0, 16.0 / 12.0, -30.0 / 12.0, 16.0 / 12.0, -1.0 / 12.0];
+/// Weights of the points at -2, -1, 1 and 2 steps for a first and a second
+/// derivative. The center has the rest, so that they add up to zero.
+const FIRST: [f64; 4] = [1.0 / 12.0, -8.0 / 12.0, 8.0 / 12.0, -1.0 / 12.0];
+const SECOND: [f64; 4] = [-1.0 / 12.0, 16.0 / 12.0, 16.0 / 12.0, -1.0 / 12.0];
 
 /// Runs `.disto`. With `ratio`, a second tone stays at that fraction of the
 /// first frequency.
@@ -116,12 +118,6 @@ impl Product {
     }
 }
 
-/// Changes of `G` and `C` by matrix slot.
-struct MatrixChange {
-    g: Vec<f64>,
-    c: Vec<f64>,
-}
-
 /// The circuit equations near the operating point.
 struct Expansion<'a> {
     linearised: Linearised<'a>,
@@ -129,6 +125,7 @@ struct Expansion<'a> {
     solution: Solution,
     conditions: Conditions,
     around: Evaluation,
+    curvature: Curvature,
 }
 
 impl<'a> Expansion<'a> {
@@ -139,6 +136,11 @@ impl<'a> Expansion<'a> {
             solution: linearised.solution.clone(),
             conditions: linearised.conditions,
             around: Evaluation::new(topology),
+            curvature: Curvature::new(
+                linearised.circuit,
+                &linearised.conditions,
+                &linearised.solution,
+            ),
             linearised,
         }
     }
@@ -233,40 +235,20 @@ impl<'a> Expansion<'a> {
     /// The first or second derivative of the matrix along a direction, or
     /// `None` if the direction is zero.
     fn derivative(&mut self, direction: &[f64], order: i32) -> Option<MatrixChange> {
-        let step = STEP / self.largest(direction)?;
+        let Self { linearised, center, solution, conditions, around, curvature } = self;
+        let circuit = linearised.circuit;
         let weights = if order == 1 { FIRST } else { SECOND };
-        let scale = step.powi(-order);
-        let slots = self.linearised.circuit.topology.entries.len();
-        let mut change = MatrixChange { g: vec![0.0; slots], c: vec![0.0; slots] };
-        for (weight, distance) in weights.into_iter().zip([-2.0, -1.0, 0.0, 1.0, 2.0]) {
-            if weight == 0.0 {
-                continue;
+        curvature.along(circuit, direction, STEP, |step, add| {
+            let scale = step.powi(-order);
+            for (weight, distance) in weights.into_iter().zip([-2.0, -1.0, 1.0, 2.0]) {
+                let points = center.iter().zip(direction);
+                for (x, (center, direction)) in solution.x.iter_mut().zip(points) {
+                    *x = (distance * step).mul_add(*direction, *center);
+                }
+                around.run(&circuit.batches, &conditions.at(solution, false));
+                add(weight * scale, around);
             }
-            let points = self.center.iter().zip(direction);
-            for (x, (center, direction)) in self.solution.x.iter_mut().zip(points) {
-                *x = (distance * step).mul_add(*direction, *center);
-            }
-            let cx = self.conditions.at(&self.solution, false);
-            self.around.run(&self.linearised.circuit.batches, &cx);
-            for (sum, values) in [(&mut change.g, &self.around.g), (&mut change.c, &self.around.c)]
-            {
-                sum.iter_mut().zip(values).for_each(|(sum, value)| *sum += weight * scale * value);
-            }
-        }
-        Some(change)
-    }
-
-    /// The largest voltage of a direction, or the largest current if there is
-    /// no voltage.
-    fn largest(&self, direction: &[f64]) -> Option<f64> {
-        let unknowns = &self.linearised.circuit.topology.unknowns;
-        let largest = |all: bool| {
-            let sizes = direction.iter().zip(unknowns).skip(1);
-            let sizes = sizes.filter(|(_, info)| all || info.kind == UnknownKind::Voltage);
-            sizes.map(|(value, _)| value.abs()).fold(0.0, f64::max)
-        };
-        let largest = if largest(false) > 0.0 { largest(false) } else { largest(true) };
-        (largest > 0.0 && largest.is_finite()).then_some(largest)
+        })
     }
 
     fn apply(
