@@ -7,6 +7,7 @@
 | `ohmic sweep <deck>` | Runs over parameter values, corners or random variations |
 | `ohmic tui <deck>` | Opens a netlist in the [terminal interface](terminal-interface.md) |
 | `ohmic plot <raw file>` | Opens a raw file of Ohmic or ngspice in the interface |
+| `ohmic serve` | Answers simulation requests over HTTP; see [Simulation server](server.md) |
 | `ohmic version` | Prints the version |
 
 `ohmic <command> --help` lists every option. `run`, `check` and `sweep` read standard input when the

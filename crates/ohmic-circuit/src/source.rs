@@ -9,17 +9,12 @@ use ohmic_syntax::{Card, split_cards};
 
 use crate::SourceFile;
 use crate::code;
+use crate::context::{LoadContext, MAX_BYTES};
 use crate::outside::Request;
 use crate::report::Reports;
 
 /// Longest chain of files that include each other.
 const MAX_DEPTH: usize = 64;
-/// Most include statements that are followed, repetitions counted.
-const MAX_INCLUDES: usize = 100_000;
-/// Most statements in total, repetitions counted.
-const MAX_CARDS: usize = 5_000_000;
-/// Largest file in bytes. This also keeps positions within 32 bits.
-const MAX_BYTES: u64 = 256 << 20;
 
 /// Every source that was read, and the statements in the order that includes
 /// put them.
@@ -32,6 +27,7 @@ pub(crate) struct Sources {
     pub(crate) libraries: Vec<Request>,
     contents: Vec<Contents>,
     order: Vec<(usize, usize)>,
+    pub(crate) context: LoadContext,
 }
 
 impl Sources {
@@ -44,7 +40,10 @@ impl Sources {
     pub(crate) fn read_beside(&self, name: &str) -> Result<String, String> {
         let folder = self.files.first().and_then(|main| main.path.parent());
         let path = folder.unwrap_or(Path::new("")).join(name);
-        std::fs::read_to_string(&path).map_err(|error| error.to_string())
+        let files = &self.context.files;
+        let bytes = files.locate(&path).and_then(|identity| files.read(&identity));
+        let text = bytes.map_err(|error| error.to_string())?;
+        String::from_utf8(text).map_err(|_| "it is not valid UTF-8 text".to_owned())
     }
 
     /// Adds statements that a script gave, as if they ended the netlist.
@@ -102,7 +101,12 @@ struct Section {
 }
 
 /// Reads `text`, which came from `path`, and everything it includes.
-pub(crate) fn read(path: PathBuf, text: String, reports: &mut Reports) -> Sources {
+pub(crate) fn read(
+    path: PathBuf,
+    text: String,
+    context: &LoadContext,
+    reports: &mut Reports,
+) -> Sources {
     let mut reader = Reader {
         reports,
         sources: Sources {
@@ -112,16 +116,18 @@ pub(crate) fn read(path: PathBuf, text: String, reports: &mut Reports) -> Source
             libraries: Vec::new(),
             contents: Vec::new(),
             order: Vec::new(),
+            context: context.clone(),
         },
         known: HashMap::new(),
         open: Vec::new(),
         includes: 0,
     };
     // Typed-in text may have no file, but a real one can include itself.
-    let identity = path.canonicalize().unwrap_or_else(|_| path.clone());
+    let identity = context.files.locate(&path).unwrap_or_else(|_| path.clone());
     if text.len() as u64 > MAX_BYTES {
         let span = Span::new(SourceId(0), 0, 0);
-        reader.reports.push(too_large(&path, span));
+        let message = format!("`{}` is larger than {} MiB", path.display(), MAX_BYTES >> 20);
+        reader.reports.push(Diagnostic::error(code::INCLUDE_LIMIT, message, span));
         reader.sources.files.push(SourceFile { path, text: String::new() });
         return reader.sources;
     }
@@ -206,15 +212,16 @@ impl Reader<'_> {
             None => self.outside_sections(file),
         };
         self.open.push((file, section));
+        let limit = self.sources.context.limits.statements;
         for index in ranges.into_iter().flatten() {
             let keyword = self.sources.contents[file].cards[index].keyword();
             match keyword.as_str() {
                 ".include" | ".inc" | ".incl" => self.include(file, index, false),
                 ".lib" => self.include(file, index, true),
                 ".osdi" | ".pre_osdi" => self.library(file, index),
-                _ if self.sources.order.len() == MAX_CARDS => {
+                _ if self.sources.order.len() == limit => {
                     let span = self.sources.contents[file].cards[index].whole();
-                    let message = format!("includes give more than {MAX_CARDS} statements");
+                    let message = format!("includes give more than {limit} statements");
                     self.error(code::INCLUDE_LIMIT, &message, span);
                     break;
                 }
@@ -259,7 +266,7 @@ impl Reader<'_> {
             }
         };
         self.includes += 1;
-        if self.open.len() == MAX_DEPTH || self.includes > MAX_INCLUDES {
+        if self.open.len() == MAX_DEPTH || self.includes > self.sources.context.limits.includes {
             let message = "includes nest too deeply or are too many";
             return self.error(code::INCLUDE_LIMIT, message, whole);
         }
@@ -318,21 +325,19 @@ impl Reader<'_> {
     /// Finds or reads the file that `argument` names inside `file`.
     fn open_file(&mut self, file: usize, argument: &Argument) -> Option<usize> {
         let path = self.folder(file).join(&argument.text);
-        match read_file(&path) {
-            Ok(File::Known(identity)) if self.known.contains_key(&identity) => {
-                self.known.get(&identity).copied()
-            }
-            Ok(File::Known(identity)) => match std::fs::read(&identity) {
-                Ok(bytes) => {
-                    // Old libraries use other encodings in their comments.
-                    let text = String::from_utf8_lossy(&bytes).into_owned();
-                    Some(self.add(path, identity, text, false))
-                }
-                Err(error) => self.unreadable(&path, &error.to_string(), argument.span),
-            },
-            Ok(File::TooLarge) => {
-                self.reports.push(too_large(&path, argument.span));
-                None
+        let files = self.sources.context.files.clone();
+        let identity = match files.locate(&path) {
+            Ok(identity) => identity,
+            Err(error) => return self.unreadable(&path, &error.to_string(), argument.span),
+        };
+        if let Some(&known) = self.known.get(&identity) {
+            return Some(known);
+        }
+        match files.read(&identity) {
+            Ok(bytes) => {
+                // Old libraries use other encodings in their comments.
+                let text = String::from_utf8_lossy(&bytes).into_owned();
+                Some(self.add(path, identity, text, false))
             }
             Err(error) => self.unreadable(&path, &error.to_string(), argument.span),
         }
@@ -347,27 +352,6 @@ impl Reader<'_> {
     fn error(&mut self, code: &'static str, message: &str, span: Span) {
         self.reports.push(Diagnostic::error(code, message, span));
     }
-}
-
-enum File {
-    /// An ordinary file, by canonical path.
-    Known(PathBuf),
-    TooLarge,
-}
-
-/// Checks a file before reading it: a device such as `/dev/zero` never ends.
-fn read_file(path: &Path) -> std::io::Result<File> {
-    let identity = path.canonicalize()?;
-    let data = identity.metadata()?;
-    if !data.is_file() {
-        return Err(std::io::Error::other("it is not an ordinary file"));
-    }
-    Ok(if data.len() > MAX_BYTES { File::TooLarge } else { File::Known(identity) })
-}
-
-fn too_large(path: &Path, span: Span) -> Diagnostic {
-    let message = format!("`{}` is larger than {} MiB", path.display(), MAX_BYTES >> 20);
-    Diagnostic::error(code::INCLUDE_LIMIT, message, span)
 }
 
 /// A file or section name.

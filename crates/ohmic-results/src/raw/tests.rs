@@ -131,6 +131,44 @@ fn a_table_that_never_ends_is_still_readable() {
     assert_eq!(read_raw(&out.into_inner()[..]).unwrap()[0].table.rows(), 9);
 }
 
+/// Keeps the bytes, and counts how often the writer went back.
+#[derive(Default)]
+struct OneWay {
+    out: Cursor<Vec<u8>>,
+    jumps: usize,
+}
+
+impl std::io::Write for OneWay {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.out.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl std::io::Seek for OneWay {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.jumps += usize::from(!matches!(to, std::io::SeekFrom::Current(0)));
+        self.out.seek(to)
+    }
+}
+
+#[test]
+fn an_announced_count_needs_no_going_back() {
+    let given = table("tran", false, &[Quantity::Time, Quantity::Voltage], 9);
+    for (announced, jumps) in [(9, 0), (8, 2)] {
+        let mut out = OneWay::default();
+        let mut writer = RawWriter::new(&mut out, RawEncoding::Binary).announcing(announced);
+        feed(&mut writer, &given);
+        writer.end().unwrap();
+        drop(writer);
+        assert_eq!(out.jumps, jumps);
+        assert!(out.out.into_inner() == write(std::slice::from_ref(&given), RawEncoding::Binary));
+    }
+}
+
 #[test]
 fn the_writer_refuses_what_the_format_cannot_hold() {
     let mut out = Cursor::new(Vec::new());

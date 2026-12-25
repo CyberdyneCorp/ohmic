@@ -1,5 +1,7 @@
 //! Evaluates `.meas` statements, and checks them before a simulation.
 
+use std::borrow::Borrow;
+
 use ohmic_base::Diagnostic;
 use ohmic_circuit::Deck;
 use ohmic_device::AnalysisSpec;
@@ -41,8 +43,8 @@ impl Session {
     /// The totals of `.noise` are single values, so they are known by name:
     /// `.meas noise snr param='1/onoise_total'`.
     #[must_use]
-    pub fn measure(&self, tables: &[Table]) -> (Vec<Measurement>, Vec<Diagnostic>) {
-        let complete = || tables.iter().filter(|table| table.complete);
+    pub fn measure<T: Borrow<Table>>(&self, tables: &[T]) -> (Vec<Measurement>, Vec<Diagnostic>) {
+        let complete = || tables.iter().map(Borrow::borrow).filter(|table: &&Table| table.complete);
         let is_total = |table: &&Table| table.info.analysis == INTEGRATED_NOISE;
         let mut known = self.deck.parameters.clone();
         for table in complete().filter(is_total) {

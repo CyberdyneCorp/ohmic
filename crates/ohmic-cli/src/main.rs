@@ -12,6 +12,8 @@ mod output;
 mod points;
 mod report;
 mod script;
+#[cfg(feature = "server")]
+mod serve;
 mod summary;
 mod text;
 
@@ -36,6 +38,8 @@ fn main() -> ExitCode {
         Command::Tui { .. } | Command::Plot { .. } | Command::Version => {
             Messages { quiet: false, strict: false }
         }
+        #[cfg(feature = "server")]
+        Command::Serve(_) => Messages { quiet: false, strict: false },
     };
     let mut console = Console::new(messages);
     let code = dispatch(&command, &mut console).unwrap_or_else(|failure| {
@@ -55,6 +59,8 @@ fn dispatch(command: &Command, console: &mut Console) -> Result<u8, Failure> {
         Command::Sweep(args) => commands::sweep(args, console),
         Command::Tui { deck } => commands::tui(deck),
         Command::Plot { raw } => commands::plot(raw),
+        #[cfg(feature = "server")]
+        Command::Serve(args) => serve::serve(args, console),
         Command::Version => {
             writeln!(std::io::stdout(), "ohmic {}", env!("CARGO_PKG_VERSION"))?;
             Ok(SUCCESS)

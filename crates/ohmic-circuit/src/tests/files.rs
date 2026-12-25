@@ -22,8 +22,12 @@ impl Folder {
 
     fn read(&self, main: &str) -> (Vec<String>, Vec<Diagnostic>, Vec<SourceFile>) {
         let mut reports = Reports::default();
-        let sources =
-            source::read(self.0.join("main.cir"), format!("title\n{main}\n"), &mut reports);
+        let sources = source::read(
+            self.0.join("main.cir"),
+            format!("title\n{main}\n"),
+            &LoadContext::default(),
+            &mut reports,
+        );
         let cards = sources.cards().map(|card| card.text().to_owned()).collect();
         (cards, reports.finish(), sources.files)
     }

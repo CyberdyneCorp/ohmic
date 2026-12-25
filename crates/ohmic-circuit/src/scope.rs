@@ -17,6 +17,7 @@ use ohmic_syntax::{
 
 use crate::changes::Changes;
 use crate::code;
+use crate::context::LoadContext;
 use crate::outside::OutsideModels;
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
@@ -101,6 +102,9 @@ pub(crate) struct Scopes {
     pub(crate) used_temperature: Option<Span>,
     /// The changes of a script that are still to be made.
     pub(crate) changes: Changes,
+    pub(crate) context: LoadContext,
+    /// Whether loading was cancelled and that was reported.
+    stopped: bool,
 }
 
 impl std::ops::Index<ScopeId> for Scopes {
@@ -126,7 +130,20 @@ impl Scopes {
             temperature: None,
             used_temperature: None,
             changes: Changes::default(),
+            context: LoadContext::default(),
+            stopped: false,
         }
+    }
+
+    /// Whether to give up because loading was cancelled. Expressions are the
+    /// one part of a netlist whose cost is not in proportion to its size.
+    pub(crate) fn is_stopped(&mut self) -> bool {
+        if !self.stopped && self.context.cancel.check().is_err() {
+            self.stopped = true;
+            let start = Span::new(ohmic_base::SourceId(0), 0, 0);
+            self.error(code::LOADING_STOPPED, "loading the netlist was stopped", start);
+        }
+        self.stopped
     }
 
     pub(crate) fn add(&mut self, scope: Scope) -> ScopeId {
@@ -343,6 +360,9 @@ impl Scopes {
     fn settle(&mut self, scope: ScopeId, name: &str) {
         let mut stack = vec![name.to_owned()];
         while let Some(name) = stack.last().cloned() {
+            if self.is_stopped() {
+                return;
+            }
             let Some(parameter) = self[scope].parameters.get_mut(&name) else {
                 stack.pop();
                 continue;

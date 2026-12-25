@@ -35,6 +35,9 @@ pub(crate) enum Command {
         /// Raw file written by `ohmic run` or ngspice.
         raw: PathBuf,
     },
+    /// Answer simulation requests over HTTP.
+    #[cfg(feature = "server")]
+    Serve(crate::serve::ServeArgs),
     /// Print the version.
     Version,
 }

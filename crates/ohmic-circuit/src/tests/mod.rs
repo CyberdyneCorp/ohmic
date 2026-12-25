@@ -4,6 +4,7 @@
 mod changes;
 mod code_models;
 mod commands;
+mod context;
 mod diagnostics;
 mod elements;
 mod files;
@@ -30,7 +31,12 @@ fn compile(body: &str) -> Compiled {
 fn compile_with(body: &str, overrides: &[(&str, f64)]) -> Compiled {
     let text = format!("title\n{body}\n");
     let mut reports = Reports::default();
-    let sources = source::read(PathBuf::from("/nowhere/test.cir"), text.clone(), &mut reports);
+    let sources = source::read(
+        PathBuf::from("/nowhere/test.cir"),
+        text.clone(),
+        &LoadContext::default(),
+        &mut reports,
+    );
     let overrides: Vec<_> =
         overrides.iter().map(|&(name, value)| (name.to_owned(), value)).collect();
     let (mut elaborator, parameters) =

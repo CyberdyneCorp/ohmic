@@ -40,6 +40,8 @@ pub struct RawWriter<W: Write + Seek> {
     encoding: RawEncoding,
     table: Option<OpenTable>,
     buffer: Vec<u8>,
+    /// The rows every table is said to have until its end.
+    announced: u64,
 }
 
 impl RawWriter<BufWriter<std::fs::File>> {
@@ -52,13 +54,23 @@ impl RawWriter<BufWriter<std::fs::File>> {
 impl<W: Write + Seek> RawWriter<W> {
     /// Creates a writer. Give it a buffered output: it writes row by row.
     pub const fn new(out: W, encoding: RawEncoding) -> Self {
-        Self { out, encoding, table: None, buffer: Vec::new() }
+        Self { out, encoding, table: None, buffer: Vec::new(), announced: 0 }
+    }
+
+    /// Announces how many rows the tables will have. When that turns out to be
+    /// right the writer never goes back, so the output can be sent on at once.
+    #[must_use]
+    pub const fn announcing(mut self, rows: u64) -> Self {
+        self.announced = rows;
+        self
     }
 
     /// Fills in the point count of a table that did not end and writes out
     /// everything that is still buffered.
     pub fn finish(&mut self) -> SimResult<()> {
-        if let Some(table) = self.table.take() {
+        if let Some(table) = self.table.take()
+            && table.rows != self.announced
+        {
             let end = self.out.stream_position()?;
             self.out.seek(SeekFrom::Start(table.count_at))?;
             write!(self.out, "{:<COUNT_WIDTH$}", table.rows)?;
@@ -95,7 +107,7 @@ impl<W: Write + Seek + Send> ResultSink for RawWriter<W> {
         let (before_count, after_count) = header(info, self.encoding)?;
         self.out.write_all(before_count.as_bytes())?;
         let count_at = self.out.stream_position()?;
-        write!(self.out, "{:<COUNT_WIDTH$}", 0)?;
+        write!(self.out, "{:<COUNT_WIDTH$}", self.announced)?;
         self.out.write_all(after_count.as_bytes())?;
         self.table = Some(OpenTable { info: info.clone(), count_at, rows: 0 });
         Ok(())

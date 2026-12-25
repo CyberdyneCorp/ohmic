@@ -11,6 +11,7 @@ Ohmic simulates electronic circuits described by SPICE netlists.
 7. [Terminal interface](terminal-interface.md)
 8. [Accuracy and tolerances](accuracy.md)
 9. [Compiled Verilog-A models](compiled-models.md)
-10. [Differences from ngspice](differences-from-ngspice.md)
+10. [Simulation server](server.md)
+11. [Differences from ngspice](differences-from-ngspice.md)
 
 The [examples](../../examples) are small netlists that state the result to expect and why.

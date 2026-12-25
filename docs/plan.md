@@ -50,7 +50,7 @@ Dependencies point down only.
 | 3 | `ohmic-osdi` | Compiled Verilog-A models, an optional feature |
 | 6 | `ohmic-session` | Load, run, sweep, alter: the public library API |
 | 6 | `ohmic-control` | `.control` scripts |
-| 7 | `ohmic-cli`, `ohmic-tui`, `ohmic-gpu` | Front ends and batched GPU runs |
+| 7 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
 | later | `ohmic-xspice`, `ohmic-rf`, `ohmic-capi`, `ohmic-py`, `ohmic-cider` | One milestone each |
 
 **Device contract.** A device returns its static current `f`, its charge `q`, and their
@@ -114,6 +114,11 @@ M0 and M1 are done. Of the later milestones, these parts exist: the shaders and 
 S-parameters and Touchstone files of M4, scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
 digital models of M6.
 
+**Server.** `ohmic-server` answers HTTP requests over the session API. A netlist from the network is
+not trusted: file access goes through one trait, `NetlistFiles`, and compiling as well as simulating
+has limits and can be stopped. Server-Sent Events carry live results, because news only flows to the
+client, plain HTTP passes proxies, and a client can continue after a break.
+
 ## Parallel work
 
 Interfaces come first, from one author. After that each stream owns its own crates, so streams do
@@ -127,6 +132,7 @@ not edit the same files.
 | Devices | `models` | M1 |
 | Results | `results`, `measure` | M1 |
 | Terminal | `tui` | M1 |
+| Server | `server` | after M1 |
 | Command line and docs | `session`, `cli`, `docs` | M1 |
 | GPU | `gpu` | M2 |
 | Mixed-signal, scripts, compiled models | `event`, `control`, `osdi` | M3 to M6 |

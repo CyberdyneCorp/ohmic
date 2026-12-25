@@ -36,6 +36,7 @@ use ohmic_results::{MemorySink, Observer, Progress, Run};
 
 pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
 pub use fourier::FourierOutcome;
+pub use ohmic_circuit::context::{self, LoadContext, LoadLimits, NetlistFiles};
 pub use ohmic_circuit::{Changes, Loaded, Save, SourceFile};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
 pub use random::Random;
@@ -55,6 +56,8 @@ pub struct Session {
     overrides: Vec<(String, f64)>,
     /// Changes of a script, made again whenever the netlist is compiled.
     changes: Changes,
+    /// What the netlist may read and use, every time it is compiled.
+    context: LoadContext,
     /// What [`alter`](Self::alter) changed since then.
     altered: Vec<DeviceSetting>,
 }
@@ -89,19 +92,40 @@ impl Session {
         overrides: &[(String, f64)],
         changes: &Changes,
     ) -> (Option<Self>, Loaded) {
-        Self::compile(Arc::new((path, text)), overrides.to_vec(), changes.clone())
+        let context = LoadContext::default();
+        Self::compile(Arc::new((path, text)), overrides.to_vec(), changes.clone(), context)
+    }
+
+    /// Like [`parse`](Self::parse), with limits on what the netlist may read
+    /// and use, for text from somebody else. They hold at every point of a
+    /// sweep too, where the netlist may be compiled again.
+    #[must_use]
+    pub fn parse_in(
+        path: PathBuf,
+        text: String,
+        overrides: &[(String, f64)],
+        context: LoadContext,
+    ) -> (Option<Self>, Loaded) {
+        Self::compile(Arc::new((path, text)), overrides.to_vec(), Changes::default(), context)
     }
 
     fn compile(
         source: Arc<(PathBuf, String)>,
         overrides: Vec<(String, f64)>,
         changes: Changes,
+        context: LoadContext,
     ) -> (Option<Self>, Loaded) {
         let (path, text) = (source.0.clone(), source.1.clone());
-        let mut loaded = ohmic_circuit::load_changed(path, text, &overrides, &changes);
+        let mut loaded = ohmic_circuit::load_in(path, text, &overrides, &changes, &context);
         let altered = Vec::new();
-        let session =
-            loaded.deck.take().map(|deck| Self { deck, source, overrides, changes, altered });
+        let session = loaded.deck.take().map(|deck| Self {
+            deck,
+            source,
+            overrides,
+            changes,
+            context,
+            altered,
+        });
         (session, loaded)
     }
 
@@ -185,8 +209,12 @@ impl Session {
             (self.clone(), None)
         } else {
             let overrides = variation::merged(&self.overrides, &variation.parameters);
-            let (session, loaded) =
-                Self::compile(Arc::clone(&self.source), overrides, self.changes.clone());
+            let (session, loaded) = Self::compile(
+                Arc::clone(&self.source),
+                overrides,
+                self.changes.clone(),
+                self.context.clone(),
+            );
             let Some(mut session) = session else {
                 let message = "the netlist has errors at this point".to_owned();
                 return (Err(SimError::Request(message)), Some(loaded));
@@ -254,7 +282,7 @@ impl Session {
     }
 
     /// The analyses with these names, in netlist order. No names means all.
-    fn selected(&self, names: &[String]) -> SimResult<Vec<AnalysisSpec>> {
+    pub fn selected(&self, names: &[String]) -> SimResult<Vec<AnalysisSpec>> {
         let written = &self.deck.analyses;
         if names.is_empty() {
             return if written.is_empty() {

@@ -66,7 +66,14 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
     };
     let overrides = overrides.iter().map(|(name, value)| ((*name).to_owned(), *value)).collect();
     let source = Arc::new((PathBuf::new(), String::new()));
-    Session { deck, source, overrides, changes: Changes::default(), altered: Vec::new() }
+    Session {
+        deck,
+        source,
+        overrides,
+        changes: Changes::default(),
+        context: LoadContext::default(),
+        altered: Vec::new(),
+    }
 }
 
 fn tran() -> AnalysisSpec {

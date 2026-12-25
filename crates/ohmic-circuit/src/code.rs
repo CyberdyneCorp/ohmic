@@ -61,6 +61,8 @@ pub const REJECTED_ELEMENT: &str = "E0614";
 pub const UNKNOWN_NODE: &str = "E0615";
 /// The netlist has no elements.
 pub const EMPTY_CIRCUIT: &str = "E0616";
+/// Loading was cancelled, for example because it took too long.
+pub const LOADING_STOPPED: &str = "E0617";
 /// A parameter that cannot change the result, such as a rating, was ignored.
 pub const INFORMATION_IGNORED: &str = "W0601";
 /// A source value was changed to a legal one, or its time points coincide.

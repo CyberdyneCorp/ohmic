@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 
 [features]
+default = ["server"]
+# The simulation server, `ohmic serve`.
+server = ["dep:ohmic-server"]
 # Loads compiled Verilog-A models, which are native code.
 osdi = ["dep:ohmic-osdi"]
 
@@ -19,6 +22,7 @@ ohmic-control.workspace = true
 ohmic-device.workspace = true
 ohmic-osdi = { workspace = true, optional = true }
 ohmic-results.workspace = true
+ohmic-server = { workspace = true, optional = true }
 ohmic-session.workspace = true
 ohmic-tui.workspace = true
 clap.workspace = true

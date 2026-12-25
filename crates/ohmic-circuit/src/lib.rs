@@ -10,6 +10,7 @@ mod bind;
 mod changes;
 pub mod code;
 mod command;
+pub mod context;
 mod declare;
 mod elaborate;
 mod element;
@@ -32,6 +33,7 @@ use ohmic_event::CodeInstance;
 use ohmic_syntax::{Tree, parse_blocks};
 
 pub use changes::Changes;
+pub use context::{LoadContext, LoadLimits, NetlistFiles};
 use elaborate::Elaborator;
 use outside::OutsideModels;
 use report::Reports;
@@ -101,8 +103,20 @@ pub fn load_changed(
     overrides: &[(String, f64)],
     changes: &Changes,
 ) -> Loaded {
+    load_in(path, text, overrides, changes, &LoadContext::default())
+}
+
+/// Like [`load_changed`], with limits on what the netlist may read and use.
+#[must_use]
+pub fn load_in(
+    path: PathBuf,
+    text: String,
+    overrides: &[(String, f64)],
+    changes: &Changes,
+    context: &LoadContext,
+) -> Loaded {
     let mut reports = Reports::default();
-    let mut sources = source::read(path, text, &mut reports);
+    let mut sources = source::read(path, text, context, &mut reports);
     let shows_results = sources.shows_results();
     if changes.replace_analyses {
         sources.remove_analyses();
@@ -150,10 +164,11 @@ fn elaborate(
     if misplaced {
         return Err(reports);
     }
-    let outside = OutsideModels::open(&sources.libraries, &mut reports);
+    let outside = OutsideModels::open(&sources.libraries, &sources.context, &mut reports);
     let mut elaborator = Elaborator::new(reports, incomplete);
     elaborator.scopes.changes = changes.clone();
     elaborator.scopes.outside = outside;
+    elaborator.scopes.context = sources.context.clone();
     let parameters = elaborator.main(&nodes, overrides);
     Ok((elaborator, parameters))
 }

@@ -60,6 +60,11 @@ compare-ngspice *args:
 tui deck:
     cargo run --locked --release -p ohmic-cli -- tui {{ deck }}
 
+# Serve simulations over HTTP on this computer, e.g. `just serve --port 9000`.
+[group('run')]
+serve *options:
+    cargo run --locked --release -p ohmic-cli -- serve {{ options }}
+
 # Check whether the GPUs of this machine compute exactly; send the output back.
 [group('run')]
 gpu-probe:
