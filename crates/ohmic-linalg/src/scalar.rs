@@ -15,14 +15,11 @@ pub(crate) fn magnitude<T: Scalar>(value: T) -> f64 {
     value.l1_norm()
 }
 
-/// The larger part. Unlike [`magnitude`] it is finite for every finite value.
-fn largest_part<T: Scalar>(value: T) -> f64 {
-    value.re().abs().max(value.im().abs())
-}
-
 /// Running maximum that keeps a NaN once it has seen one, unlike `f64::max`.
+/// More than one infinite candidate also gives a NaN.
 pub(crate) fn larger(best: f64, candidate: f64) -> f64 {
-    if candidate > best || candidate.is_nan() { candidate } else { best }
+    // The product is zero for every finite number, and needs no branch.
+    if candidate > best { candidate } else { best + candidate * 0.0 }
 }
 
 /// The reciprocal of the largest power of two not above `value`, or 1 for
@@ -51,12 +48,18 @@ pub(crate) fn row_peaks<T: Scalar>(
     entries: impl Iterator<Item = (usize, T)>,
 ) -> bool {
     peaks.fill(0.0);
-    let mut finite = true;
+    // Stays zero as long as every part is finite.
+    let mut check = 0.0;
     for (row, value) in entries {
-        finite &= value.is_finite();
-        peaks[row] = peaks[row].max(largest_part(value));
+        let peak = &mut peaks[row];
+        for part in [value.re().abs(), value.im().abs()] {
+            check += part * 0.0;
+            if part > *peak {
+                *peak = part;
+            }
+        }
     }
-    finite
+    check == 0.0
 }
 
 #[cfg(test)]
