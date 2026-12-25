@@ -1,0 +1,22 @@
+Armstrong oscillator (tickler coil), bipolar
+* The tank is at the base; the coil in the collector feeds back through K1.
+
+Vcc vcc 0 9
+Q1 c b e qn
+Lt vcc c 2u
+Lr t 0 20u
+K1 Lt Lr 0.4
+Cr t 0 470p
+Rr t 0 15k
+Cc t b 100p
+Rb vcc b 330k
+Re e 0 470
+Ce e 0 10n
+.model qn npn(is=1e-15 bf=200 vaf=80 ikf=0.1 cje=8p cjc=4p tf=0.4n tr=50n rb=20 re=0.2 rc=1)
+* A short pulse of current starts the oscillation at a known time.
+Ik 0 t pulse(0 1m 50n 5n 5n 50n 1)
+
+.options reltol=1e-5
+.tran 1.25e-08 0.0001 0 1.56e-09
+.save v(t)
+.end

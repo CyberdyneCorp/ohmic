@@ -26,4 +26,4 @@ pub use element::{
 };
 pub use layout::{CircuitLayout, Layout, Topology, UnknownInfo, UnknownKind};
 pub use model::{Batch, DeviceBatch, DeviceModel, EvalContext, NoiseSource, Stamps};
-pub use options::{Integration, Options};
+pub use options::{GateChargeModel, Integration, Options};

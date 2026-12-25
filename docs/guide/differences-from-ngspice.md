@@ -30,7 +30,7 @@ These are errors that name the statement, unless noted.
 | `.param` in a branch of `.if` that is not taken | Still applies | Has no effect |
 | Statements after `.end` | Read | Not read, with a warning |
 | Bipolar excess phase `ptf` | Differs between AC and transient | One filter in every analysis |
-| MOS level 1 gate charge | Meyer's capacitances | The same. Like in ngspice, a floating node may slowly gain or lose charge over many cycles |
+| MOS level 1 gate charge | Meyer's capacitances | The same. `.options moscharge=conserving` stops the [drift of floating nodes](accuracy.md#charge-on-floating-mos-gates) |
 | `ic=` on a diode with `uic` | Read, but the diode starts from its node voltages | Starts from the given voltage |
 | MOS bulk junctions in reverse | Constant current | Small slope, as in every other junction |
 

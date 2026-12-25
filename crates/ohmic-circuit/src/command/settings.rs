@@ -1,6 +1,6 @@
 //! `.options`, `.temp` and `.global`.
 
-use ohmic_device::Integration;
+use ohmic_device::{GateChargeModel, Integration};
 use ohmic_syntax::{Arg, Command, Statement, Value, Word};
 
 use crate::CELSIUS;
@@ -90,7 +90,7 @@ impl Elaborator {
     fn set_option(&mut self, scope: ScopeId, name: &Word, values: &[Value]) {
         let option = name.text.as_str();
         match option {
-            "method" => return self.set_method(name, values),
+            "method" | "moscharge" => return self.set_choice(name, values),
             "reltol" | "abstol" | "vntol" | "chgtol" | "trtol" | "gmin" | "itl1" | "itl2"
             | "itl4" | "maxord" | "temp" | "tnom" => {}
             _ if IGNORED.contains(&option) => {
@@ -138,22 +138,27 @@ impl Elaborator {
         }
     }
 
-    fn set_method(&mut self, name: &Word, values: &[Value]) {
-        let method = match values {
-            [Value::Word(word)] => match word.text.as_str() {
-                "trap" | "trapezoidal" => Some(Integration::Trapezoidal),
-                "gear" => Some(Integration::Gear),
-                _ => None,
-            },
-            _ => None,
+    /// Sets an option whose value is one of a few words.
+    fn set_choice(&mut self, name: &Word, values: &[Value]) {
+        let value = match values {
+            [Value::Word(word)] => word.text.as_str(),
+            _ => "",
         };
-        match method {
-            Some(method) => self.options.method = method,
-            None => {
-                let message = "the option `method` must be `trap` or `gear`";
-                self.scopes.error(code::BAD_VALUE, message, name.span);
+        let options = &mut self.options;
+        let expected = match (name.text.as_str(), value) {
+            ("method", "trap" | "trapezoidal") => {
+                return options.method = Integration::Trapezoidal;
             }
-        }
+            ("method", "gear") => return options.method = Integration::Gear,
+            ("moscharge", "meyer") => return options.gate_charge = GateChargeModel::Meyer,
+            ("moscharge", "conserving") => {
+                return options.gate_charge = GateChargeModel::Conserving;
+            }
+            ("method", _) => "`trap` or `gear`",
+            _ => "`meyer` or `conserving`",
+        };
+        let message = format!("the option `{}` must be {expected}", name.text);
+        self.scopes.error(code::BAD_VALUE, message, name.span);
     }
 
     fn set_temperature(&mut self, scope: ScopeId, command: &Command) {

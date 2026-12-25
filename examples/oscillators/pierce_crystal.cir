@@ -1,0 +1,23 @@
+Pierce crystal oscillator, CMOS inverter
+* Between the series resonance at 10 MHz and the parallel one, set by the load capacitors.
+
+Vdd vdd 0 3.3
+Mp o i vdd vdd mp w=60u l=1u ad=60p as=60p
+Mn o i 0 0 mn w=20u l=1u ad=20p as=20p
+Rf o i 1meg
+Ro o d 1k
+* Crystal: 10 MHz series resonance, Q of 32000. Its current starts near the final
+* value, because a real crystal needs many milliseconds to start.
+Lm i x1 10.132m ic=1m
+Cm x1 x2 25f
+Rm x2 d 20
+Co i d 6p
+C1 i 0 22p ic=1.65
+C2 d 0 22p ic=1.65
+.model mn nmos(level=1 vto=0.6 kp=170u gamma=0.4 phi=0.7 lambda=0.05 tox=8n cgso=0.3n cgdo=0.3n cj=0.5m cjsw=0.2n)
+.model mp pmos(level=1 vto=-0.7 kp=60u gamma=0.4 phi=0.7 lambda=0.07 tox=8n cgso=0.3n cgdo=0.3n cj=0.5m cjsw=0.2n)
+
+.options reltol=1e-5
+.tran 2n 300u 0 0.5n uic
+.save v(d)
+.end

@@ -1,0 +1,21 @@
+Differential pair with current mirror load
+
+Vcc vcc 0 12
+Vee vee 0 -12
+Vin in 0 sin(0 10m 10k) ac 1
+Q1 x in e qn
+Q2 out 0 e qn
+Q3 x x vcc qp
+Q4 out x vcc qp
+Q5 e r vee qn
+Q6 r r vee qn
+R1 0 r 11k
+Rl out 0 20k
+.model qn npn(is=1e-15 bf=200 vaf=80 ikf=0.1 cje=8p cjc=4p tf=0.4n tr=50n rb=20 re=0.2 rc=1)
+.model qp pnp(is=1e-15 bf=150 vaf=60 ikf=0.1 cje=10p cjc=6p tf=0.6n tr=60n rb=20 re=0.2 rc=1)
+
+.options reltol=1e-5
+.op
+.ac dec 20 10 1g
+.tran 2e-06 0.0005 0 2e-07
+.end

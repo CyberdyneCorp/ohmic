@@ -1,0 +1,18 @@
+Emitter follower
+
+Vcc vcc 0 12
+Vin in 0 sin(0 1 10k) ac 1
+C1 in b 1u
+R1 vcc b 47k
+R2 b 0 56k
+Q1 vcc b e qn
+Re e 0 1k
+C2 e out 10u
+Rl out 0 1k
+.model qn npn(is=1e-15 bf=200 vaf=80 ikf=0.1 cje=8p cjc=4p tf=0.4n tr=50n rb=20 re=0.2 rc=1)
+
+.options reltol=1e-5
+.op
+.ac dec 20 10 1g
+.tran 2e-06 0.0005 0 2e-07
+.end

@@ -1,4 +1,6 @@
-use ohmic_device::{AnalysisSpec, DcSweep, FrequencySweep, Integration, SweepScale};
+use ohmic_device::{
+    AnalysisSpec, DcSweep, FrequencySweep, GateChargeModel, Integration, SweepScale,
+};
 
 use super::*;
 
@@ -45,11 +47,12 @@ fn analyses_in_order() {
 fn options() {
     let deck = clean(&format!(
         "{CIRCUIT}.param tol=1e-4\n.options reltol={{tol}} abstol=1p method=GEAR maxord=3 itl1=500\n\
-         .option tnom=25 temp=40\n.temp 85"
+         .option tnom=25 temp=40 moscharge=conserving\n.temp 85"
     ));
     let options = deck.elaborator.options;
     assert_eq!((options.reltol, options.abstol, options.itl1), (1e-4, 1e-12, 500));
     assert_eq!((options.method, options.max_order), (Integration::Gear, 3));
+    assert_eq!(options.gate_charge, GateChargeModel::Conserving);
     assert!((options.temperature - 358.15).abs() < 1e-9);
     assert!((options.nominal_temperature - 298.15).abs() < 1e-9);
 }

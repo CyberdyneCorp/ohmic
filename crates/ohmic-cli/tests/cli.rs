@@ -425,3 +425,22 @@ fn a_ring_oscillator_has_the_period_of_ngspice() {
     // ngspice 47 with the same tolerances and steps of at most 1 ps.
     close("period", measure(&deck, "span") / 10.0, 338.23e-12, 1e-3);
 }
+
+#[test]
+fn oscillators_have_the_frequency_and_swing_of_ngspice() {
+    // Deck, signal, level and time to count from, and the results of ngspice 47.
+    for (deck, signal, level, from, frequency, swing) in [
+        ("hartley", "v(s)", 0.0, "45u", 2_855_439.0, 2.8288),
+        ("cross_coupled_lc", "v(a)", 1.8, "30n", 2.076_551e9, 3.7123),
+        ("wien_bridge", "v(o)", 0.0, "30m", 1577.97, 18.173),
+    ] {
+        let path = root().join(format!("examples/oscillators/{deck}.cir"));
+        let text = std::fs::read_to_string(path).unwrap().replace("\n.end\n", "\n");
+        let text = format!(
+            "{text}.meas tran span trig {signal} val={level} rise=1 td={from} targ {signal} val={level} rise=11 td={from}\n\
+             .meas tran swing pp {signal} from={from}\n.end\n"
+        );
+        close(deck, 10.0 / measure(&text, "span"), frequency, 1e-4);
+        close(deck, measure(&text, "swing"), swing, 1e-3);
+    }
+}

@@ -1,0 +1,21 @@
+Clapp oscillator, bipolar
+* A Colpitts with a small capacitor in series with the coil, which sets the frequency.
+
+Vcc vcc 0 12
+Q1 vcc b e qn
+R1 vcc b 47k
+R2 b 0 47k
+Re e 0 2.2k
+C1 b e 1n
+C2 e 0 1n
+C3 b t 200p
+L1 t s 5u
+Rs s 0 0.8
+.model qn npn(is=1e-15 bf=200 vaf=80 ikf=0.1 cje=8p cjc=4p tf=0.4n tr=50n rb=20 re=0.2 rc=1)
+* A short pulse of current starts the oscillation at a known time.
+Ik 0 e pulse(0 1m 50n 5n 5n 50n 1)
+
+.options reltol=1e-5
+.tran 3.33e-09 6e-05 0 4.17e-10
+.save v(e)
+.end

@@ -3,7 +3,7 @@
 use ohmic_base::SimResult;
 use ohmic_device::ModelCard;
 
-use super::charge::GateCapacitance;
+use super::charge::GateOxide;
 use super::law::MosLaw;
 use crate::channel_noise::ChannelNoise;
 use crate::junction::Depletion;
@@ -192,9 +192,10 @@ impl MosCard {
             saturation,
             critical: saturation.map(|saturation| critical_voltage(vt, saturation)),
             layers: self.layers(name, heating, geometry)?,
-            gate: GateCapacitance {
+            gate: GateOxide {
                 oxide: self.oxide.unwrap_or(0.0) * area,
                 surface_potential: surface,
+                threshold,
                 overlaps: [
                     self.overlaps[0] * geometry.width * geometry.multiplier,
                     self.overlaps[1] * geometry.width * geometry.multiplier,

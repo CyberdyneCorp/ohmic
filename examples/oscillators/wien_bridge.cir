@@ -1,0 +1,25 @@
+Wien bridge oscillator with diode limiting
+* Expected 1 / (2 pi R C) = 1.59 kHz.
+
+* Amplifier with one pole at 10 Hz and a gain of 100000
+Ga 0 x p n 1m
+Rx x 0 100meg
+Cx x 0 159p
+Eo o 0 x 0 1
+R1 o m 10k
+C1 m p 10n
+R2 p 0 10k
+C2 p 0 10n
+Rg n 0 10k
+Rf o y 18k
+Rl y n 4.7k
+D1 y n dl
+D2 n y dl
+.model dl d(is=2.5n n=1.75 cjo=4p)
+* A short pulse of current starts the oscillation at a known time.
+Ik 0 p pulse(0 10u 10u 1u 1u 50u 1)
+
+.options reltol=1e-5
+.tran 1.26e-05 0.04 0 1.57e-06
+.save v(o)
+.end

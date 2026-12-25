@@ -1,0 +1,23 @@
+Cascode
+
+Vcc vcc 0 12
+Vin in 0 sin(0 5m 1meg) ac 1
+C1 in b1 100n
+R1 vcc b2 33k
+R2 b2 b1 12k
+R3 b1 0 8.2k
+Cb b2 0 100n
+Q1 m b1 e qn
+Q2 c b2 m qn
+Re e 0 1k
+Ce e 0 100n
+Rc vcc c 2.2k
+C2 c out 100n
+Rl out 0 10k
+.model qn npn(is=1e-15 bf=200 vaf=80 ikf=0.1 cje=8p cjc=4p tf=0.4n tr=50n rb=20 re=0.2 rc=1)
+
+.options reltol=1e-5
+.op
+.ac dec 20 10 1g
+.tran 2e-08 5e-06 0 2e-09
+.end

@@ -1,0 +1,36 @@
+Three-stage bipolar amplifier, closed-loop gain of -10
+
+Vcc vcc 0 15
+Vee vee 0 -15
+Vin in 0 sin(0 0.5 10k) ac 1
+R1 in n 10k
+R2 n out 100k
+Q1 x n e qn
+Q2 y 0 e qn
+Q3 x x vcc qp
+Q4 y x vcc qp
+Q5 e r vee qn
+Q6 r r vee qn
+Rr 0 r 100k
+Q7 z y k qp
+Rk vcc k 100
+Q8 z r vee qn 10
+Cc y z 30p
+D1 b1 z dm
+D2 z b2 dm
+I1 vcc b1 1m
+I2 b2 vee 1m
+Q9 vcc b1 o1 qn
+Q10 vee b2 o2 qp
+R3 o1 out 22
+R4 out o2 22
+Rl out 0 2k
+.model dm d(is=1e-15 rs=1 cjo=2p tt=5n)
+.model qn npn(is=1e-15 bf=200 vaf=80 ikf=0.1 cje=8p cjc=4p tf=0.4n tr=50n rb=20 re=0.2 rc=1)
+.model qp pnp(is=1e-15 bf=150 vaf=60 ikf=0.1 cje=10p cjc=6p tf=0.6n tr=60n rb=20 re=0.2 rc=1)
+
+.options reltol=1e-5
+.op
+.ac dec 20 10 1g
+.tran 2e-06 0.0005 0 2e-07
+.end

@@ -1,0 +1,22 @@
+RC phase-shift oscillator, bipolar
+
+Vcc vcc 0 12
+Q1 c b e qn
+Rc vcc c 3.3k
+R1 vcc b 100k
+R2 b 0 18k
+Re e 0 1k
+Ce e 0 100u ic=1.1
+C1 c n1 10n
+R3 n1 0 5.6k
+C2 n1 n2 10n
+R4 n2 0 5.6k
+C3 n2 b 10n
+.model qn npn(is=1e-15 bf=200 vaf=80 ikf=0.1 cje=8p cjc=4p tf=0.4n tr=50n rb=20 re=0.2 rc=1)
+* A short pulse of current starts the oscillation at a known time.
+Ik 0 b pulse(0 10u 10u 1u 1u 50u 1)
+
+.options reltol=1e-5
+.tran 1.67e-05 0.04 0 2.08e-06
+.save v(c)
+.end

@@ -101,17 +101,21 @@ fn derivatives_match(circuit: &Circuit, x: &[f64]) -> Result<(), TestCaseError> 
     let state = circuit.settle(x, STATIC).expect("limiting never ends at a fixed bias");
     let here = circuit.load(x, &state, STATIC);
     prop_assert!(!here.limited);
+    // Meyer's capacitances have corners themselves. Within reach of one, a
+    // capacitance is off by its slope, about 1 / phi of itself per volt.
+    let capacitance = here.c.iter().flatten().fold(0.0, |most: f64, v| most.max(v.abs()));
+    let corner = 2.0 * STEP * capacitance;
     for column in 1..x.len() {
         let (by_f, by_q) = difference(circuit, x, &state, column, STEP);
         for row in 1..x.len() {
             let pairs = [
-                ("f", here.g[row][column], by_f[row], &here.g[row], here.f[row]),
-                ("q", here.c[row][column], by_q[row], &here.c[row], here.q[row]),
+                ("f", here.g[row][column], by_f[row], &here.g[row], here.f[row], 0.0),
+                ("q", here.c[row][column], by_q[row], &here.c[row], here.q[row], corner),
             ];
-            for (what, exact, estimate, line, value) in pairs {
+            for (what, exact, estimate, line, value, corner) in pairs {
                 let largest = line.iter().fold(0.0, |most: f64, v| most.max(v.abs()));
                 // Cancellation in the difference, plus corners within its reach.
-                let allowed = 1e-14 * value.abs() / STEP + 1e-5 * largest + 1e-28;
+                let allowed = 1e-14 * value.abs() / STEP + 1e-5 * largest + corner + 1e-28;
                 prop_assert!(
                     (exact - estimate).abs() <= allowed,
                     "d{what}[{}]/dx[{}] = {exact:e}, but differences give {estimate:e} at {x:?}",

@@ -13,9 +13,10 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `itl1`, `itl2`, `itl4` | 100 | Iterations for an operating point, a DC sweep point and a time step |
 | `method` | `trap` | Integration: `trap` or `gear` |
 | `maxord` | 2 | Highest order of integration, up to 6 with `gear` |
+| `moscharge` | `meyer` | Gate charge of level 1 MOS transistors: `meyer` as in ngspice, or `conserving` |
 | `temp`, `tnom` | 27 °C | Circuit temperature, and the temperature at which model parameters hold |
 
-The defaults are those of ngspice. Other ngspice options have no effect and give a warning.
+The defaults are those of ngspice, which has no `moscharge`. Other ngspice options have no effect and give a warning.
 
 ## What to expect
 
@@ -26,6 +27,15 @@ The defaults are those of ngspice. Other ngspice options have no effect and give
   straight lines, so a coarse waveform gives coarse measurements. Set `max_step` to a hundredth of
   the fastest time constant to get about 0.1 %. In `examples/rc_step.cir` the error is below 0.01 %.
 - `gmin` leaks: 1 V across a junction adds 1 pA.
+
+## Charge on floating MOS gates
+
+ngspice adds up Meyer's gate capacitances over time. That charge depends on the path of the
+voltages, so a node without a DC path, as in switched-capacitor circuits, charge pumps and memory
+cells, slowly drifts. Ohmic does the same by default, to give the same results.
+`.options moscharge=conserving` computes the charge from the present voltages instead, which removes
+this drift. Switching times then differ from ngspice: by 4 % to 6 % in a ring oscillator that is loaded
+mostly by its own gates.
 
 **To check a result, halve `max_step` or set `reltol=1e-4`, and compare.**
 

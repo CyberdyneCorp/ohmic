@@ -1,0 +1,22 @@
+Colpitts crystal oscillator, bipolar
+* The crystal works as the coil of a Colpitts oscillator.
+
+Vcc vcc 0 5
+Q1 vcc b e qn
+R1 vcc b 100k
+R2 b 0 100k
+Re e 0 2.2k
+C1 b e 100p ic=0.65
+C2 e 0 100p ic=1.6
+* Crystal: 10 MHz series resonance, Q of 32000. Its current starts near the final
+* value, because a real crystal needs many milliseconds to start.
+Lm b x1 10.132m ic=1m
+Cm x1 x2 25f
+Rm x2 0 20
+Co b 0 6p
+.model qn npn(is=1e-15 bf=200 vaf=80 ikf=0.1 cje=8p cjc=4p tf=0.4n tr=50n rb=20 re=0.2 rc=1)
+
+.options reltol=1e-5
+.tran 2n 300u 0 0.5n uic
+.save v(e)
+.end

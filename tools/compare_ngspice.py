@@ -4,9 +4,10 @@
 ngspice is a development tool only: name it with NGSPICE or have it on PATH.
 A deck that ngspice cannot run is reported as a skip, never as a pass.
 
-Transient signals are compared at equal times. Oscillators and very steep edges
-therefore show large errors from a small shift in time; compare their periods
-and switching times with `.meas` instead.
+Transient signals are compared at equal times. Very steep edges therefore show
+large errors from a small shift in time. Decks in a folder named `oscillators`
+are compared by frequency, swing and mean over the last quarter instead, and
+fail when they do not oscillate.
 """
 
 import argparse
@@ -75,6 +76,37 @@ def worst_error(kind, ours, theirs):
     return compared, worst
 
 
+def oscillation(times, values):
+    """Return frequency, swing and mean over the last quarter of a waveform."""
+    first = bisect.bisect_left(times, 0.75 * times[-1])
+    t, y = times[first:], values[first:]
+    swing, middle = max(y) - min(y), (max(y) + min(y)) / 2
+    rising = [
+        t[k - 1] + (middle - y[k - 1]) * (t[k] - t[k - 1]) / (y[k] - y[k - 1])
+        for k in range(1, len(t))
+        if y[k - 1] < middle <= y[k]
+    ]
+    if swing < 1e-3 or len(rising) < 3:
+        return None
+    area = sum((y[k] + y[k - 1]) / 2 * (t[k] - t[k - 1]) for k in range(1, len(t)))
+    return (len(rising) - 1) / (rising[-1] - rising[0]), swing, area / (t[-1] - t[0])
+
+
+def oscillator_error(signal, ours, theirs):
+    """Compare one signal; report the error of its frequency and of its swing."""
+    found = []
+    for names, columns in (ours, theirs):
+        found.append(oscillation(columns[0], columns[[canonical(n) for n in names].index(signal)]))
+    if None in found:
+        return [("no oscillation", 1, math.inf, signal)]
+    (f, swing, mean), (f0, swing0, mean0) = found
+    return [
+        (f"{f0:.4g} Hz", 1, abs(f / f0 - 1), "frequency"),
+        ("swing", 1, abs(swing / swing0 - 1), signal),
+        ("mean", 1, abs(mean - mean0) / swing0, signal),
+    ]
+
+
 def run_deck(source, ohmic, ngspice, folder):
     # Without output filters both programs report every signal.
     hidden = (".save", ".print", ".plot")
@@ -90,6 +122,9 @@ def run_deck(source, ohmic, ngspice, folder):
             return deck.name, None, f"{program} gave no results: {(done.stderr or done.stdout).strip()[-200:]}"
         outputs.append(read_raw(out))
     ours, theirs = outputs
+    if source.parent.name == "oscillators":
+        signal = next(line.split()[1] for line in lines if line.lower().startswith(".save"))
+        return source.name, oscillator_error(signal, ours["transient"], theirs["transient"]), ""
     results = []
     for kind in ours:
         if kind in theirs:
@@ -111,7 +146,7 @@ def main():
     if not ngspice:
         print("ngspice was not found; set NGSPICE", file=sys.stderr)
         return 2
-    decks = args.decks or sorted(Path("examples").glob("*.cir"))
+    decks = args.decks or sorted(Path("examples").rglob("*.cir"))
     failed = 0
     with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor() as pool:
         for name, results, reason in pool.map(lambda d: run_deck(d, args.ohmic, ngspice, folder), decks):

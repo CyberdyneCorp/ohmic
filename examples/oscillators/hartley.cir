@@ -1,0 +1,22 @@
+Hartley oscillator, JFET, tapped coil
+* Expected near 1 / (2 pi sqrt((L1 + L2 + 2 M) C)).
+
+Vdd vdd 0 12
+J1 vdd g s jn
+L1 t s 8u
+L2 s 0 2u
+K1 L1 L2 0.5
+Ct t 0 220p
+Rt t 0 30k
+Cg t g 47p
+Rg g 0 220k
+D1 g 0 dc
+.model dc d(is=1e-14 cjo=1p)
+.model jn njf(vto=-2 beta=1.5m lambda=0.01 cgs=4p cgd=2p is=1e-14)
+* A short pulse of current starts the oscillation at a known time.
+Ik 0 t pulse(0 1m 50n 5n 5n 50n 1)
+
+.options reltol=1e-5
+.tran 7.14e-09 6e-05 0 8.93e-10
+.save v(s)
+.end

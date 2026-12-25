@@ -1,8 +1,9 @@
 //! Behaviour of field-effect transistors beyond the comparison with ngspice.
 
-use ohmic_device::EvalContext;
+use ohmic_device::{EvalContext, GateChargeModel, Options};
 
 use crate::circuit::{Circuit, STATIC};
+use crate::deck::Deck;
 
 const EPS_OX: f64 = 3.9 * 8.854_187_812_8e-12;
 const MOS: &str = "vd d 0 5\nvg g 0 3\nvb b 0 0\nm1 d g 0 b mn w=10u l=1u\n.model mn nmos vto=0.7 kp=50u phi=0.6 tox=10n lambda=0";
@@ -62,6 +63,39 @@ fn gate_charge_adds_up_along_the_path() {
         };
         accepted = state;
         assert!((charge / expected - 1.0).abs() < 1e-9, "{charge:e} is not {expected:e}");
+    }
+}
+
+/// The conserving model gives the charge at a bias to the last bit, however
+/// the transistor got there, and the derivatives of exactly that charge.
+#[test]
+fn conserved_gate_charge_does_not_depend_on_the_path() {
+    let options = Options { gate_charge: GateChargeModel::Conserving, ..Options::default() };
+    let circuit = Circuit::from_deck(Deck::parse(MOS), options).unwrap();
+    let (gate, drain) = (circuit.index("g"), circuit.index("d"));
+    let load = |vg: f64, vd: f64, start: f64| {
+        let mut x = vec![0.0; circuit.size()];
+        (x[gate], x[drain]) = (vg, vd);
+        let mut state = circuit.settle(&vec![start; circuit.size()], STATIC).unwrap();
+        let accepted = state.clone();
+        loop {
+            let cx = circuit.context(&x, &state, STATIC);
+            let loads = circuit.evaluate(&EvalContext { accepted: Some(&accepted), ..cx });
+            state.clone_from(&loads.state);
+            if !loads.limited {
+                return loads;
+            }
+        }
+    };
+    for (vg, vd) in [(-1.0, 0.0), (0.5, 0.2), (1.4, 0.3), (1.4, -0.3), (3.0, 5.0)] {
+        assert_eq!(load(vg, vd, -4.0).q, load(vg, vd, 4.0).q);
+        let step = 1e-5;
+        let (low, high) = (load(vg, vd - step, 0.0), load(vg, vd + step, 0.0));
+        for row in [gate, drain] {
+            let estimate = (high.q[row] - low.q[row]) / (2.0 * step);
+            let exact = load(vg, vd, 0.0).c[row][drain];
+            assert!((exact - estimate).abs() < 1e-5 * oxide(), "{exact:e} is not {estimate:e}");
+        }
     }
 }
 

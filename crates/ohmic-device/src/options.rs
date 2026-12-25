@@ -10,6 +10,17 @@ pub enum Integration {
     Gear,
 }
 
+/// How level 1 MOS transistors compute the charge on their gate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GateChargeModel {
+    /// Meyer's capacitances, added up over time as in ngspice. A floating node
+    /// may slowly gain or lose charge.
+    #[default]
+    Meyer,
+    /// A charge that depends on the present voltages alone.
+    Conserving,
+}
+
 /// Values set by `.options` and `.temp`. Temperatures are in kelvin.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
@@ -35,6 +46,8 @@ pub struct Options {
     pub method: Integration,
     /// Highest integration order.
     pub max_order: u32,
+    /// Gate charge of level 1 MOS transistors.
+    pub gate_charge: GateChargeModel,
     /// Circuit temperature.
     pub temperature: f64,
     /// Temperature at which model parameters were measured.
@@ -55,6 +68,7 @@ impl Default for Options {
             itl4: 100,
             method: Integration::Trapezoidal,
             max_order: 2,
+            gate_charge: GateChargeModel::Meyer,
             temperature: 300.15,
             nominal_temperature: 300.15,
         }

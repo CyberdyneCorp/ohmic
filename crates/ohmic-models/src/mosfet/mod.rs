@@ -9,12 +9,15 @@
 
 mod card;
 mod charge;
+mod conserving;
 mod law;
 
 use std::sync::Arc;
 
 use ohmic_base::{SimResult, Unknown};
-use ohmic_device::{DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Stamps};
+use ohmic_device::{
+    DeviceModel, ElementSpec, EvalContext, GateChargeModel, Layout, NoiseSource, Options, Stamps,
+};
 
 use card::Geometry;
 pub(crate) use card::MosCard;
@@ -55,6 +58,7 @@ pub(crate) struct Mosfet {
     /// The source in the centre, with the points at [`GATE`], [`DRAIN`] and [`BULK`].
     nodes: Star<3>,
     gate: GateState,
+    gate_model: GateChargeModel,
     law: MosLaw,
 }
 
@@ -112,6 +116,7 @@ impl Mosfet {
             controls: Controls::new(layout, pairs, card.polarity),
             nodes,
             gate: GateState::new(layout),
+            gate_model: options.gate_charge,
             law,
             card,
         })
@@ -187,6 +192,44 @@ impl Mosfet {
         (voltages, self.law.core(voltages, cx.gmin * self.geometry.multiplier))
     }
 
+    /// Charges between the gate and source, drain and bulk.
+    fn gate_charges(
+        &self,
+        cx: &EvalContext<'_>,
+        out: &mut Stamps<'_>,
+        at: [f64; 3],
+        core: &Core,
+    ) -> [Dual<3>; 3] {
+        let (voltages, overlaps) = (gate_voltages(at), self.law.gate.overlaps);
+        match self.gate_model {
+            GateChargeModel::Meyer => {
+                let before = self.controls.accepted(cx).unwrap_or(at);
+                let before = gate_voltages(before).map(|voltage| voltage.value);
+                let channel = core.gate_capacitances;
+                self.gate.charges(cx, out, overlaps, channel, voltages, before)
+            }
+            GateChargeModel::Conserving => {
+                let channel = self.law.gate.conserved(core.drives, voltages[2]);
+                std::array::from_fn(|end| channel[end] + voltages[end] * overlaps[end])
+            }
+        }
+    }
+
+    /// Capacitances of the channel from the gate to source, drain and bulk.
+    fn gate_capacitances(&self, voltages: [f64; 3], core: &Core) -> [f64; 3] {
+        match self.gate_model {
+            GateChargeModel::Meyer => core.gate_capacitances.map(|farads| farads.value),
+            GateChargeModel::Conserving => {
+                let vgb = gate_voltages(voltages)[2];
+                let [source, drain, bulk] = self.law.gate.conserved(core.drives, vgb);
+                let channel = source + drain;
+                // The whole charge towards the channel by the voltage at one end,
+                // with the other held. `vds` is `vgs - vgd`.
+                [channel.slope[0] + channel.slope[1], -channel.slope[1], -bulk.slope[2]]
+            }
+        }
+    }
+
     /// Transconductance of the end that acts as the source.
     fn transconductance([_, vds, _]: [f64; 3], channel: Dual<3>) -> f64 {
         if vds >= 0.0 { channel.slope[0] } else { -channel.slope[0] }
@@ -212,6 +255,12 @@ impl Mosfet {
     }
 }
 
+/// Voltages from the gate to source, drain and bulk.
+fn gate_voltages(controls: [f64; 3]) -> [Dual<3>; 3] {
+    let [vgs, vds, vbs] = Dual::variables(controls);
+    [vgs, vgs - vds, vgs - vbs]
+}
+
 impl DeviceModel for Mosfet {
     fn name(&self) -> &str {
         &self.name
@@ -219,6 +268,7 @@ impl DeviceModel for Mosfet {
 
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
         self.temperature.update(&self.name, options)?;
+        self.gate_model = options.gate_charge;
         self.refresh()
     }
 
@@ -235,14 +285,7 @@ impl DeviceModel for Mosfet {
         currents.to_centre(DRAIN, core.channel);
         currents.to_centre(BULK, core.junctions[0]);
         currents.between(BULK, DRAIN, core.junctions[1]);
-        let ends = |[vgs, vds, vbs]: [f64; 3]| {
-            let [vgs, vds, vbs] = Dual::variables([vgs, vds, vbs]);
-            [vgs, vgs - vds, vgs - vbs]
-        };
-        let before = self.controls.accepted(cx).unwrap_or(bias.at);
-        let voltages = [ends(bias.at), ends(before)];
-        let overlaps = self.law.gate.overlaps;
-        let gate = self.gate.charges(cx, out, overlaps, core.gate_capacitances, voltages);
+        let gate = self.gate_charges(cx, out, bias.at, &core);
         let mut charges = Totals::new(&bias.offset);
         charges.to_centre(BULK, core.junction_charges[0]);
         charges.between(BULK, DRAIN, core.junction_charges[1]);
@@ -323,9 +366,9 @@ impl DeviceModel for Mosfet {
             "p" => Some(drain * vds + (ibs + ibd) * vbs),
             "gm" => Some(Self::transconductance(voltages, core.channel)),
             "gds" | "gmb" | "gmbs" | "gbs" | "gbd" => conductance(name, vds, &core),
-            "cgs" => Some(core.gate_capacitances[0]),
-            "cgd" => Some(core.gate_capacitances[1]),
-            "cgb" => Some(core.gate_capacitances[2]),
+            "cgs" => Some(self.gate_capacitances(voltages, &core)[0]),
+            "cgd" => Some(self.gate_capacitances(voltages, &core)[1]),
+            "cgb" => Some(self.gate_capacitances(voltages, &core)[2]),
             "cbs" => Some(core.junction_charges[0].slope[2]),
             "cbd" => Some(core.junction_charges[1].slope[2]),
             "rd" => Some(resistance(self.law.drain_conductance)),

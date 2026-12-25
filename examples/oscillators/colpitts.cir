@@ -1,0 +1,21 @@
+Colpitts oscillator, bipolar, common base
+* Expected near 1 / (2 pi sqrt(L C)), C = C1 in series with C2: 5.0 MHz.
+
+Vcc vcc 0 12
+L1 vcc c 2u
+Rp vcc c 4k
+Q1 c b e qn
+R1 vcc b 22k
+R2 b 0 10k
+Cb b 0 10n
+Re e 0 1.5k
+C1 c e 1n
+C2 e 0 1n
+.model qn npn(is=1e-15 bf=200 vaf=80 ikf=0.1 cje=8p cjc=4p tf=0.4n tr=50n rb=20 re=0.2 rc=1)
+* A short pulse of current starts the oscillation at a known time.
+Ik 0 e pulse(0 1m 50n 5n 5n 50n 1)
+
+.options reltol=1e-5
+.tran 3.98e-09 4e-05 0 4.97e-10
+.save v(c)
+.end

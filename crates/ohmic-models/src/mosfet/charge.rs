@@ -8,7 +8,7 @@
 //! which only later differences matter.
 //!
 //! A known weakness comes with this: a floating node may slowly gain or lose
-//! charge over many cycles.
+//! charge over many cycles. The `conserving` module is the way out.
 
 use ohmic_base::StateSlot;
 use ohmic_device::{EvalContext, Layout, Stamps};
@@ -19,35 +19,51 @@ use crate::dual::Dual;
 /// It is the value SPICE uses to keep the split finite at threshold.
 const LEAST_SATURATION: f64 = 0.025;
 
-/// The capacitances controlled by the gate, for a whole instance.
+/// The oxide under the gate and its overlaps, for a whole instance.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct GateCapacitance {
+pub(super) struct GateOxide {
     /// Capacitance of the oxide over the channel.
     pub(super) oxide: f64,
     pub(super) surface_potential: f64,
+    /// Threshold without substrate bias.
+    pub(super) threshold: f64,
     /// Overlap capacitance to source, drain and bulk.
     pub(super) overlaps: [f64; 3],
 }
 
-impl GateCapacitance {
+impl GateOxide {
     /// Capacitances of the channel from the gate to source, drain and bulk.
     ///
     /// `drive` is the gate voltage above threshold at the end of the channel
     /// that acts as the source.
-    pub(super) fn channel(&self, drive: f64, vds: f64) -> [f64; 3] {
+    pub(super) fn channel(&self, drive: Dual<3>, vds: Dual<3>) -> [Dual<3>; 3] {
         let phi = self.surface_potential;
-        let bulk = self.oxide * (-drive / phi).clamp(0.0, 1.0);
+        let bulk = share(drive * (-1.0 / phi)) * self.oxide;
         // The channel appears over half the surface potential below threshold.
-        let total = 2.0 / 3.0 * self.oxide * (1.0 + 2.0 * drive / phi).clamp(0.0, 1.0);
-        let saturation = drive.max(LEAST_SATURATION);
-        let (near, far) = if vds.abs() >= saturation {
-            (total, 0.0)
+        let total = share(drive * (2.0 / phi) + 1.0) * (2.0 / 3.0 * self.oxide);
+        let reversed = vds.value < 0.0;
+        let vds = if reversed { -vds } else { vds };
+        let saturation =
+            if drive.value > LEAST_SATURATION { drive } else { Dual::constant(LEAST_SATURATION) };
+        let (near, far) = if vds.value >= saturation.value {
+            (total, Dual::constant(0.0))
         } else {
-            let reach = 2.0 * saturation - vds.abs();
-            let (short, long) = ((saturation - vds.abs()) / reach, saturation / reach);
-            (total * (1.0 - short * short), total * (1.0 - long * long))
+            let (short, reach) = (saturation - vds, saturation * 2.0 - vds);
+            let (short, long) = (short / reach, saturation / reach);
+            (total * (-(short * short) + 1.0), total * (-(long * long) + 1.0))
         };
-        if vds >= 0.0 { [near, far, bulk] } else { [far, near, bulk] }
+        if reversed { [far, near, bulk] } else { [near, far, bulk] }
+    }
+}
+
+/// `value` where it lies between 0 and 1, and the nearer of these elsewhere.
+fn share(value: Dual<3>) -> Dual<3> {
+    if value.value <= 0.0 {
+        Dual::constant(0.0)
+    } else if value.value >= 1.0 {
+        Dual::constant(1.0)
+    } else {
+        value
     }
 }
 
@@ -66,27 +82,28 @@ impl GateState {
 
     /// Charges between the gate and source, drain and bulk.
     ///
-    /// `channel` holds the capacitances at `voltages`, and `before` the same
-    /// voltages at the last accepted time point.
+    /// `channel` holds the capacitances at `voltages`, and `before` the values
+    /// of the same voltages at the last accepted time point.
     pub(super) fn charges(
         &self,
         cx: &EvalContext<'_>,
         out: &mut Stamps<'_>,
         overlaps: [f64; 3],
-        channel: [f64; 3],
-        [voltages, before]: [[Dual<3>; 3]; 2],
+        channel: [Dual<3>; 3],
+        voltages: [Dual<3>; 3],
+        before: [f64; 3],
     ) -> [Dual<3>; 3] {
         std::array::from_fn(|end| {
             let (voltage, now) = (voltages[end], channel[end]);
             let charge = if let Some(accepted) = cx.accepted {
-                let mean = 0.5 * (now + accepted[self.capacitances[end].index()]);
-                let slope = mean + overlaps[end];
-                let step = voltage.value - before[end].value;
-                voltage.chain(accepted[self.charges[end].index()] + slope * step, slope)
+                let earlier = accepted[self.capacitances[end].index()];
+                let mean = (now + earlier) * 0.5 + overlaps[end];
+                mean * (voltage - before[end]) + accepted[self.charges[end].index()]
             } else {
-                voltage * (now + overlaps[end])
+                // Small-signal analysis needs the capacitance as the only slope.
+                voltage * (now.value + overlaps[end])
             };
-            out.save(self.capacitances[end], now);
+            out.save(self.capacitances[end], now.value);
             out.save(self.charges[end], charge.value);
             charge
         })

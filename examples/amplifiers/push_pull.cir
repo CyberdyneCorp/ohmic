@@ -1,0 +1,23 @@
+Class AB push-pull output stage
+
+Vcc vcc 0 15
+Vee vee 0 -15
+Vin in 0 sin(0 8 1k) ac 1
+R1 vcc b1 2.2k
+R2 b2 vee 2.2k
+D1 b1 in dm
+D2 in b2 dm
+Q1 vcc b1 e1 qn
+Q2 vee b2 e2 qp
+R3 e1 out 1
+R4 out e2 1
+Rl out 0 100
+.model dm d(is=1e-15 rs=1 cjo=2p tt=5n)
+.model qn npn(is=1e-15 bf=200 vaf=80 ikf=0.1 cje=8p cjc=4p tf=0.4n tr=50n rb=20 re=0.2 rc=1)
+.model qp pnp(is=1e-15 bf=150 vaf=60 ikf=0.1 cje=10p cjc=6p tf=0.6n tr=60n rb=20 re=0.2 rc=1)
+
+.options reltol=1e-5
+.op
+.ac dec 20 10 1g
+.tran 2e-05 0.005 0 2e-06
+.end

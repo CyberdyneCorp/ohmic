@@ -87,6 +87,7 @@ fn commands() {
         (".options acct", "W0703", "acct"),
         (".options reltol=-1", "E0605", "-1"),
         (".options method=euler", "E0605", "method"),
+        (".options moscharge=2", "E0605", "moscharge"),
         (".temp 1 2", "E0703", ".temp"),
         (".temp -300", "E0605", "-300"),
         (".ic v(zz)=1", "W0705", "zz"),

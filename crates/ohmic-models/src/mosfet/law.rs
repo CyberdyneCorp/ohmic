@@ -1,6 +1,6 @@
 //! The equations of one transistor at its temperature.
 
-use super::charge::GateCapacitance;
+use super::charge::GateOxide;
 use crate::dual::Dual;
 use crate::junction::{Depletion, diffusion};
 
@@ -22,7 +22,7 @@ pub(super) struct MosLaw {
     pub(super) critical: [f64; 2],
     /// Bottom and sidewall of the source and drain junctions.
     pub(super) layers: [[Depletion; 2]; 2],
-    pub(super) gate: GateCapacitance,
+    pub(super) gate: GateOxide,
     pub(super) drain_conductance: f64,
     pub(super) source_conductance: f64,
 }
@@ -37,7 +37,9 @@ pub(super) struct Core {
     /// Charge between bulk and source, and bulk and drain.
     pub(super) junction_charges: [Dual<3>; 2],
     /// Capacitance of the channel from the gate to source, drain and bulk.
-    pub(super) gate_capacitances: [f64; 3],
+    pub(super) gate_capacitances: [Dual<3>; 3],
+    /// Gate voltage above threshold at the source and the drain end.
+    pub(super) drives: [Dual<3>; 2],
 }
 
 impl MosLaw {
@@ -86,7 +88,7 @@ impl MosLaw {
             -self.forward(drives[1], -vds)
         };
         let bulk = [vbs, vbd];
-        let drive = drives[usize::from(vds.value < 0.0)].value;
+        let drive = drives[usize::from(vds.value < 0.0)];
         Core {
             channel,
             junctions: std::array::from_fn(|end| {
@@ -96,7 +98,8 @@ impl MosLaw {
                 let [bottom, side] = &self.layers[end];
                 bottom.charge(bulk[end]) + side.charge(bulk[end])
             }),
-            gate_capacitances: self.gate.channel(drive, vds.value),
+            gate_capacitances: self.gate.channel(drive, vds),
+            drives,
         }
     }
 }

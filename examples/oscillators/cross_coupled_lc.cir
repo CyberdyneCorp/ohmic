@@ -1,0 +1,20 @@
+Cross-coupled LC oscillator, NMOS
+
+Vdd vdd 0 1.8
+L1 vdd a 5n
+L2 vdd b 5n
+R1 vdd a 1k
+R2 vdd b 1k
+C1 a 0 1p
+C2 b 0 1p
+M1 a b s 0 mn w=40u l=0.35u ad=20p as=20p
+M2 b a s 0 mn w=40u l=0.35u ad=20p as=20p
+It s 0 3m
+.model mn nmos(level=1 vto=0.6 kp=170u gamma=0.4 phi=0.7 lambda=0.05 tox=8n cgso=0.3n cgdo=0.3n cj=0.5m cjsw=0.2n)
+* A short pulse of current starts the oscillation at a known time.
+Ik 0 a pulse(0 100u 0.1n 0.05n 0.05n 0.2n 1)
+
+.options reltol=1e-5
+.tran 1e-11 4e-08 0 1.25e-12
+.save v(a)
+.end

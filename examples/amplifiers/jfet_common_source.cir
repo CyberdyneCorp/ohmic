@@ -1,0 +1,19 @@
+JFET common source
+
+Vcc vcc 0 12
+Vin in 0 sin(0 50m 10k) ac 1
+C1 in g 100n
+Rg g 0 1meg
+J1 d g s jn
+Rd vcc d 2.2k
+Rs s 0 470
+Cs s 0 47u
+C2 d out 1u
+Rl out 0 47k
+.model jn njf(vto=-2 beta=1.5m lambda=0.01 cgs=4p cgd=2p is=1e-14)
+
+.options reltol=1e-5
+.op
+.ac dec 20 10 1g
+.tran 2e-06 0.0005 0 2e-07
+.end
