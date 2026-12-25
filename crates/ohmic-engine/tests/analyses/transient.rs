@@ -339,9 +339,27 @@ fn the_work_is_counted() {
     assert_eq!(work.accepted_steps, table.columns[0].len() as u64 - 1);
     assert_eq!(work.failed_steps, 0);
     assert!(work.start_iterations > 0);
-    let steps = work.accepted_steps + work.rejected_steps;
-    // A linear step takes one iteration to get there and one to see that.
-    assert!((steps..=3 * steps).contains(&work.iterations), "{work:?}");
+    // Every equation is linear, so one iteration solves a step.
+    assert_eq!(work.iterations, work.accepted_steps + work.rejected_steps);
     // The matrix depends only on the step, which often stays the same.
     assert!((1..work.iterations).contains(&work.factorizations), "{work:?}");
+}
+
+#[test]
+fn the_short_way_for_linear_circuits_gives_the_same_result() {
+    let mut net = resonator(20.0, |_| {});
+    let linear = net.run(&tran_uic(1e-7, 2e-5));
+    // A diode without a connection to the rest makes the engine iterate.
+    net.resistor("r9", ["elsewhere", "0"], 1e3).diode(["elsewhere", "0"], 0.0, false);
+    let checked = net.run(&tran_uic(1e-7, 2e-5));
+    let (few, many) = (linear.work.unwrap(), checked.work.unwrap());
+    assert_eq!(few.accepted_steps, many.accepted_steps);
+    assert!(few.iterations < many.iterations, "{few:?} {many:?}");
+    let (linear, checked) = (linear.table.unwrap(), checked.table.unwrap());
+    for (variable, expected) in linear.info.variables.iter().zip(&linear.columns) {
+        let largest = expected.iter().fold(0.0, |most: f64, value| most.max(value.abs()));
+        for (a, b) in expected.iter().zip(column(&checked, &variable.name)) {
+            assert!((a - b).abs() <= 1e-9 * largest, "{}: {a:e} and {b:e}", variable.name);
+        }
+    }
 }

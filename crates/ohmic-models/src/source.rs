@@ -124,6 +124,10 @@ impl DeviceModel for Source {
         &self.name
     }
 
+    fn is_linear(&self) -> bool {
+        true
+    }
+
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         let value = self.present(cx);
         match &self.output {

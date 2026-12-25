@@ -13,7 +13,7 @@ use crate::factors::{Columns, Factors, Input, subtract_column};
 use crate::noise::{Finished, is_suspicious};
 use crate::panels;
 use crate::pattern::{NONE, narrow};
-use crate::scalar::{larger, magnitude, reciprocal};
+use crate::scalar::{larger, magnitude, real};
 use crate::symbolic::Symbolic;
 
 /// Why no factors were produced.
@@ -102,10 +102,10 @@ impl<T: Scalar> Elimination<T> {
         // which also leaves a consistent state if this factorisation fails.
         let symbolic = input.symbolic;
         for (row, scale) in factors.scale.iter().enumerate() {
-            work[factors.rows[row] as usize] = *scale;
+            work[factors.rows[row] as usize] = real(*scale);
         }
         for (scale, &row) in factors.scale.iter_mut().zip(&symbolic.rows) {
-            *scale = std::mem::replace(&mut work[row as usize], T::zero());
+            *scale = std::mem::replace(&mut work[row as usize], T::zero()).re();
         }
         factors.rows.copy_from_slice(&symbolic.rows);
         factors.entry_rows.copy_from_slice(&symbolic.entry_rows);
@@ -136,7 +136,7 @@ impl<T: Scalar> Elimination<T> {
         let symbolic = input.symbolic;
         for entry in symbolic.entry_starts[column]..symbolic.inside_starts[column] {
             let row = symbolic.entry_rows[entry] as usize;
-            let value = input.values[symbolic.sources[entry] as usize] * factors.scale[row];
+            let value = input.values[symbolic.sources[entry] as usize].scaled(factors.scale[row]);
             factors.above.push(self.pivot_of[row], value);
         }
         factors.above.finish_column();
@@ -270,7 +270,7 @@ impl<T: Scalar> Elimination<T> {
 
         self.pivot_of[row as usize] = narrow(column);
         self.pivot_row[column] = row;
-        let inverse = reciprocal(std::mem::replace(&mut work[row as usize], T::zero()));
+        let inverse = std::mem::replace(&mut work[row as usize], T::zero()).inverse();
         factors.inverse_pivots.push(inverse);
         for &other in self.candidates.iter().filter(|&&other| other != row) {
             let value = std::mem::replace(&mut work[other as usize], T::zero());
@@ -326,10 +326,10 @@ impl<T: Scalar> Elimination<T> {
     fn renumber_rows(&self, symbolic: &Symbolic, factors: &mut Factors<T>, work: &mut [T]) {
         for (position, &row) in self.pivot_row.iter().enumerate() {
             factors.rows[position] = symbolic.rows[row as usize];
-            work[position] = factors.scale[row as usize];
+            work[position] = real(factors.scale[row as usize]);
         }
         for (scale, slot) in factors.scale.iter_mut().zip(work) {
-            *scale = std::mem::replace(slot, T::zero());
+            *scale = std::mem::replace(slot, T::zero()).re();
         }
         for (target, &row) in factors.entry_rows.iter_mut().zip(&symbolic.entry_rows) {
             *target = self.pivot_of[row as usize];

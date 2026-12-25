@@ -193,6 +193,10 @@ impl DeviceModel for Capacitor {
         &self.name
     }
 
+    fn is_linear(&self) -> bool {
+        true
+    }
+
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
         self.trim.temperature.update(&self.name, options)?;
         self.refresh()
@@ -323,6 +327,10 @@ impl DeviceModel for Inductor {
         &self.inductance.name
     }
 
+    fn is_linear(&self) -> bool {
+        true
+    }
+
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
         self.inductance.trim.temperature.update(&self.inductance.name, options)?;
         self.refresh()
@@ -441,6 +449,10 @@ fn winding(
 impl DeviceModel for Coupling {
     fn name(&self) -> &str {
         &self.name
+    }
+
+    fn is_linear(&self) -> bool {
+        true
     }
 
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {

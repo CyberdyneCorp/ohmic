@@ -122,6 +122,22 @@ fn special_values_survive_both_encodings() {
 }
 
 #[test]
+fn a_finished_table_is_written_as_if_row_by_row() {
+    // The long ones take several blocks.
+    let tables = [
+        table("tran", false, &[Quantity::Time, Quantity::Voltage, Quantity::Current], 30_000),
+        table("ac", true, &[Quantity::Frequency, Quantity::Voltage], 20_000),
+        table("op", false, &[Quantity::Voltage], 1),
+        table("dc", false, &[Quantity::Voltage], 0),
+    ];
+    for table in tables {
+        let mut out = Vec::new();
+        write_raw_table(&mut out, &table).unwrap();
+        assert!(out == write(&[table], RawEncoding::Binary));
+    }
+}
+
+#[test]
 fn a_table_that_never_ends_is_still_readable() {
     let partial = table("tran", false, &[Quantity::Time, Quantity::Voltage], 9);
     let mut out = Cursor::new(Vec::new());

@@ -22,7 +22,7 @@ pub use decimate::{AxisScale, Bucket, Decimator, Trace, View};
 pub use filter::{FilterSink, Missing};
 pub use format::{engineering, engineering_with_unit};
 pub use lookup::{interpolate, monotonic_runs, nearest};
-pub use raw::{RawEncoding, RawError, RawPlot, RawWriter, read_raw};
+pub use raw::{RawEncoding, RawError, RawPlot, RawWriter, read_raw, write_raw_table};
 pub use signal::{Part, Signal};
 pub use tee::TeeSink;
 pub use touchstone::write_touchstone;

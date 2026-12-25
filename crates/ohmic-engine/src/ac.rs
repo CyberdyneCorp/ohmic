@@ -24,6 +24,9 @@ pub(crate) struct Linearised<'a> {
     /// Holds the derivatives at the operating point.
     newton: Newton,
     solver: Box<dyn SparseLu<Complex64>>,
+    /// `G + j C`.
+    pairs: Vec<Complex64>,
+    /// `G + j omega C`.
     values: Vec<Complex64>,
 }
 
@@ -64,7 +67,8 @@ impl<'a> Linearised<'a> {
             solution,
             conditions,
             solver: solver::prepare(newton.map().pattern())?,
-            values: vec![Complex64::ZERO; newton.map().len()],
+            pairs: newton.map().assemble_pairs(&newton.evaluation.g, &newton.evaluation.c),
+            values: Vec::with_capacity(newton.map().len()),
             newton,
         })
     }
@@ -77,8 +81,8 @@ impl<'a> Linearised<'a> {
     /// Factors `G + j omega C` and returns the solver for it.
     pub(crate) fn factor(&mut self, frequency: f64) -> SimResult<&mut dyn SparseLu<Complex64>> {
         let omega = std::f64::consts::TAU * frequency;
-        let evaluation = &self.newton.evaluation;
-        self.newton.map().assemble_complex(&evaluation.g, &evaluation.c, omega, &mut self.values);
+        self.values.clear();
+        self.values.extend(self.pairs.iter().map(|pair| Complex64::new(pair.re, omega * pair.im)));
         self.solver
             .factor(&self.values)
             .map_err(|error| solver_error(&self.circuit.topology, error))?;

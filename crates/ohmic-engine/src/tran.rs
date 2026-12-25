@@ -113,6 +113,7 @@ pub(crate) fn run(
         circuit,
         newton,
         solution,
+        spare: None,
     };
     let mut writer = RowWriter::default();
     let mut rows = EventRows::new(&circuit.topology, &march.solution.x);
@@ -180,6 +181,8 @@ struct March<'a> {
     rates: Vec<f64>,
     /// The last accepted point.
     solution: Solution,
+    /// The point before it, whose storage the next one uses again.
+    spare: Option<Solution>,
 }
 
 impl March<'_> {
@@ -262,10 +265,16 @@ impl March<'_> {
                 &[],
             )
         };
-        let mut guess = self.solution.clone();
+        let mut guess = match self.spare.take() {
+            Some(mut spare) => {
+                spare.copy_from(&self.solution);
+                spare
+            }
+            None => self.solution.clone(),
+        };
         // A curve through a corner points in the wrong direction.
         self.history.extrapolate(proposal.time, self.stepper.smooth_points(), &mut guess.x);
-        let start = Start::Warm(&guess);
+        let start = Start::Moved(guess);
         let converged =
             self.newton.solve(self.circuit, &problem, start, options.itl4, run.cancel)?;
         self.formula.rates(&self.newton.evaluation.q, &mut self.rates);
@@ -313,7 +322,7 @@ impl March<'_> {
     }
 
     fn accept(&mut self, proposal: &Proposal, solution: Solution, step: f64, order: u32) {
-        self.solution = solution;
+        self.spare = Some(std::mem::replace(&mut self.solution, solution));
         if let Some(events) = &mut self.newton.events {
             events.accept(proposal.time, &self.solution.x);
         }

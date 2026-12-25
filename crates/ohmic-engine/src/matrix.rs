@@ -14,7 +14,7 @@ use ohmic_linalg::Pattern;
 pub(crate) struct MatrixMap {
     pattern: Pattern,
     /// Pairs of matrix slot and value position.
-    stamps: Vec<(usize, usize)>,
+    stamps: Vec<(u32, u32)>,
     /// Unknown and value position of the diagonal of each node.
     diagonals: Vec<(Unknown, usize)>,
 }
@@ -52,7 +52,9 @@ impl MatrixMap {
             places.binary_search(&(column.0 - 1, row.0 - 1)).unwrap_or_else(|insertion| insertion)
         };
         Self {
-            stamps: entries().map(|(slot, (row, column))| (slot, position(row, column))).collect(),
+            stamps: entries()
+                .map(|(slot, (row, column))| (slot as u32, position(row, column) as u32))
+                .collect(),
             diagonals: nodes().map(|node| (node, position(node, node))).collect(),
             pattern: Pattern {
                 size,
@@ -76,22 +78,20 @@ impl MatrixMap {
     pub(crate) fn assemble(&self, g: &[f64], c: &[f64], rate: f64, values: &mut [f64]) {
         values.fill(0.0);
         for &(slot, position) in &self.stamps {
-            values[position] += g[slot] + rate * c[slot];
+            let slot = slot as usize;
+            values[position as usize] += g[slot] + rate * c[slot];
         }
     }
 
-    /// Writes `G + j omega C`.
-    pub(crate) fn assemble_complex(
-        &self,
-        g: &[f64],
-        c: &[f64],
-        omega: f64,
-        values: &mut [Complex64],
-    ) {
-        values.fill(Complex64::ZERO);
+    /// Adds up the stamps of `G` and `C` that share a position, as real and
+    /// imaginary parts. `G + j omega C` then takes one step per position.
+    pub(crate) fn assemble_pairs(&self, g: &[f64], c: &[f64]) -> Vec<Complex64> {
+        let mut values = vec![Complex64::ZERO; self.len()];
         for &(slot, position) in &self.stamps {
-            values[position] += Complex64::new(g[slot], omega * c[slot]);
+            let slot = slot as usize;
+            values[position as usize] += Complex64::new(g[slot], c[slot]);
         }
+        values
     }
 
     /// Every node with the position of its diagonal entry.

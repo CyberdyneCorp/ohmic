@@ -94,6 +94,10 @@ impl DeviceModel for Controlled {
         &self.name
     }
 
+    fn is_linear(&self) -> bool {
+        true
+    }
+
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         if let Some(branch) = &self.branch {
             branch.stamp(cx, out);
