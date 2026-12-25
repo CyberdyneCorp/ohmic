@@ -30,6 +30,11 @@ const KINDS: [(&str, &str); 15] = [
     ("ind", "l"),
 ];
 
+/// Whether a built-in model has this type.
+pub(crate) fn is_built_in(kind: &str) -> bool {
+    KINDS.iter().any(|(name, _)| *name == kind) || ohmic_event::ports(kind).is_some()
+}
+
 /// The name that a `.model` statement defines.
 pub(crate) fn name(command: &Command) -> Option<Word> {
     match Flat::new(&command.args).positional.next() {
@@ -118,11 +123,11 @@ impl Scopes {
         };
         let is_code_model = ohmic_event::ports(&kind.text).is_some();
         let built_in = KINDS.iter().find(|(name, _)| *name == kind.text).map(|(_, known)| *known);
-        let Some(known) = built_in.or(is_code_model.then_some(kind.text.as_str())) else {
+        if built_in.is_none() && !is_code_model && !self.outside.has(&kind.text) {
             let message = format!("the model type `{}` is not supported", kind.text);
-            self.error(code::WRONG_MODEL, message, kind.span);
+            self.missing_model(message, kind.span);
             return None;
-        };
+        }
         let mut complete = true;
         for extra in flat.positional {
             complete = false;
@@ -136,7 +141,8 @@ impl Scopes {
                 complete = false;
                 let message = format!("`{name}(...)` is not a model parameter");
                 self.error(code::UNKNOWN_PARAMETER, message, key.name.span);
-            } else if ohmic_models::is_informational(name) {
+            } else if (built_in.is_some() || is_code_model) && ohmic_models::is_informational(name)
+            {
                 if is_code_model {
                     let message =
                         format!("`{name}` describes the part and does not affect the model");
@@ -159,7 +165,8 @@ impl Scopes {
         for (_, parameter, value) in self.changes.models.extract_if(.., of_this) {
             params.set(parameter, ParamValue::Number(value));
         }
-        complete.then(|| ModelCard { name, kind: known.to_owned(), params })
+        let kind = built_in.map_or(kind.text, str::to_owned);
+        complete.then_some(ModelCard { name, kind, params })
     }
 
     /// A word that is not a number, such as `true` or a file name. Code models

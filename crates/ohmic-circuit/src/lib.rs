@@ -15,6 +15,7 @@ mod elaborate;
 mod element;
 mod link;
 mod model;
+mod outside;
 mod report;
 mod request;
 mod scope;
@@ -32,6 +33,7 @@ use ohmic_syntax::{Tree, parse_blocks};
 
 pub use changes::Changes;
 use elaborate::Elaborator;
+use outside::OutsideModels;
 use report::Reports;
 
 pub use request::{FourierRequest, Save, Step, StepTarget, TEMPERATURE};
@@ -145,8 +147,10 @@ fn elaborate(
     if misplaced {
         return Err(reports);
     }
+    let outside = OutsideModels::open(&sources.libraries, &mut reports);
     let mut elaborator = Elaborator::new(reports, incomplete);
     elaborator.scopes.changes = changes.clone();
+    elaborator.scopes.outside = outside;
     let parameters = elaborator.main(&nodes, overrides);
     Ok((elaborator, parameters))
 }
@@ -169,7 +173,8 @@ fn build(
     let mut layout = elaborator.layout.clone();
     let options = elaborator.options.clone();
     let mut warnings = Vec::new();
-    let mut batches = match ohmic_models::build(&specs, &options, &mut layout, &mut warnings) {
+    let outside = elaborator.scopes.outside.clone();
+    let mut batches = match outside.build(&specs, &options, &mut layout, &mut warnings) {
         Ok(batches) => {
             warn(elaborator, &warnings);
             batches
@@ -257,11 +262,12 @@ fn warn(elaborator: &mut Elaborator, warnings: &[BuildWarning]) {
 /// model is reported only at the first element that uses it.
 fn reject(elaborator: &mut Elaborator, specs: &[ElementSpec], first: &SimError) {
     let mut layout = std::mem::take(&mut elaborator.layout);
+    let outside = elaborator.scopes.outside.clone();
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     for spec in specs {
         let one = std::slice::from_ref(spec);
-        let result = ohmic_models::build(one, &elaborator.options, &mut layout, &mut warnings);
+        let result = outside.build(one, &elaborator.options, &mut layout, &mut warnings);
         errors.extend(result.err());
     }
     report_devices(elaborator, errors, first);

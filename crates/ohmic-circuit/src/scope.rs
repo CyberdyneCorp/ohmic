@@ -17,6 +17,7 @@ use ohmic_syntax::{
 
 use crate::changes::Changes;
 use crate::code;
+use crate::outside::OutsideModels;
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
 
@@ -92,6 +93,8 @@ impl Scope {
 pub(crate) struct Scopes {
     list: Vec<Scope>,
     pub(crate) reports: Reports,
+    /// Models from files.
+    pub(crate) outside: OutsideModels,
     /// Circuit temperature in degrees Celsius, once it is known.
     pub(crate) temperature: Option<f64>,
     /// An expression that used the temperature as a constant.
@@ -119,6 +122,7 @@ impl Scopes {
         Self {
             list: Vec::new(),
             reports,
+            outside: OutsideModels::default(),
             temperature: None,
             used_temperature: None,
             changes: Changes::default(),
@@ -137,6 +141,14 @@ impl Scopes {
 
     pub(crate) fn error(&mut self, code: &'static str, message: impl Into<String>, span: Span) {
         self.reports.push(Diagnostic::error(code, message, span));
+    }
+
+    /// Reports a model type that nothing offers, unless a file that could not
+    /// be loaded may have it.
+    pub(crate) fn missing_model(&mut self, message: impl Into<String>, span: Span) {
+        if !self.reports.ignore_missing_names {
+            self.error(code::WRONG_MODEL, message, span);
+        }
     }
 
     pub(crate) fn warn(&mut self, code: &'static str, message: impl Into<String>, span: Span) {

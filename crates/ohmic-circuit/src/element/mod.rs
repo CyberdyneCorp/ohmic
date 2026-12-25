@@ -2,6 +2,7 @@
 
 mod code_model;
 mod controlled;
+mod outside;
 mod passive;
 mod semiconductor;
 mod source;
@@ -59,6 +60,7 @@ impl Elaborator {
             's' => "two nodes, two controlling nodes and a model",
             'w' => "two nodes, a voltage source and a model",
             'a' => "its ports and a model",
+            'n' => "nodes and a model from a compiled library",
             _ => {
                 self.unknown_element(element);
                 return None;
@@ -83,13 +85,14 @@ impl Elaborator {
             'b' => self.behavioral(parts),
             's' | 'w' => self.switch(parts),
             'a' => self.code_model(parts),
+            'n' => self.outside(parts),
             _ => self.semiconductor(parts),
         }
     }
 
     fn unknown_element(&mut self, element: &Element) {
         let what = match element.letter() {
-            'n' | 'u' => "this element type (`N`, `U`)",
+            'u' => "distributed RC lines (`U`)",
             'o' | 't' | 'y' | 'p' => "transmission lines (`O`, `T`, `Y`, `P`)",
             'z' => "MESFETs (`Z`)",
             letter => {

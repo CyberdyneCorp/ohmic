@@ -215,6 +215,7 @@ impl<'a> Report<'a> {
             }
             text.flush()?;
         }
+        self.console.model_messages();
         let code = self.exit_code();
         if let Some(points) = self.json {
             let mut members = head;

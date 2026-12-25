@@ -6,6 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+# Loads compiled Verilog-A models, which are native code.
+osdi = ["dep:ohmic-osdi"]
+
 [lints]
 workspace = true
 
@@ -13,6 +17,7 @@ workspace = true
 ohmic-base.workspace = true
 ohmic-control.workspace = true
 ohmic-device.workspace = true
+ohmic-osdi = { workspace = true, optional = true }
 ohmic-results.workspace = true
 ohmic-session.workspace = true
 ohmic-tui.workspace = true

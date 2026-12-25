@@ -10,7 +10,9 @@ These are errors that name the statement, unless noted.
 - `.pss`.
 - XSPICE code models other than those in [digital parts](mixed-signal.md), the noise of `gain`, and an
   `adc_bridge` with one input and several outputs.
-- Elements `N` and `U`, `O`, `T`, `Y`, `P` (transmission lines) and `Z` (MESFET).
+- Elements `U`, `O`, `T`, `Y`, `P` (transmission lines) and `Z` (MESFET).
+- `N` elements, unless Ohmic is built to load [compiled Verilog-A models](compiled-models.md). That
+  page also lists what differs from ngspice there.
 - MOSFET levels other than 1, and other levels of the diode, bipolar transistor and JFET.
 - Frequency-dependent sources: `laplace`, `freq` and `hertz`.
 - Device quantities such as `@m1[gm]`, and expressions, in `.save` and `.print`. These give a warning.

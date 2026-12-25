@@ -19,6 +19,7 @@ pub mod event;
 pub mod layout;
 pub mod model;
 pub mod options;
+pub mod outside;
 pub mod warning;
 
 pub use circuit::{AnalysisSpec, Circuit, DcSweep, Drive, FrequencySweep, Probe, SweepScale};

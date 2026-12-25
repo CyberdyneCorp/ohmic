@@ -1015,6 +1015,7 @@ dependencies = [
  "ohmic-base",
  "ohmic-control",
  "ohmic-device",
+ "ohmic-osdi",
  "ohmic-results",
  "ohmic-session",
  "ohmic-tui",
@@ -1098,6 +1099,19 @@ dependencies = [
  "ohmic-base",
  "ohmic-device",
  "proptest",
+]
+
+[[package]]
+name = "ohmic-osdi"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "num-complex",
+ "ohmic-base",
+ "ohmic-device",
+ "ohmic-models",
+ "ohmic-results",
+ "ohmic-session",
 ]
 
 [[package]]
