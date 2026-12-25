@@ -28,6 +28,8 @@ The defaults are those of ngspice, which has no `moscharge`. Other ngspice optio
   the fastest time constant to get about 0.1 %. In `examples/rc_step.cir` the error is below 0.01 %.
 - The error of a time step is judged for every stored charge by itself: each capacitor and each charge
   inside a transistor. Points and errors are then much the same as in ngspice.
+- The period of an oscillator depends on the time step more than on `reltol`. Half the `max_step` gives about a
+  quarter of the error. See [the measurements](../performance.md#the-period-of-oscillators).
 - `gmin` leaks: 1 V across a junction adds 1 pA.
 
 ## Very tight tolerances

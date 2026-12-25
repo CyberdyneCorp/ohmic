@@ -5,14 +5,16 @@ what is left to do. Repeat the study with `just bench-compare`; the programs tha
 
 ## In short
 
-- **Against ngspice:** Ohmic uses less CPU time than the better of its two solvers on 11 of 18
-  circuits, the same on 2 and more on 5. It wins most on large linear networks and long linear transients, and loses on small bipolar
-  circuits and on DC sweeps.
-- **Against RustSpice:** Ohmic uses less on 8 circuits and more on 10. RustSpice is about 2 to 3 times
-  faster on linear transients and 2 times faster on a DC sweep. Ohmic is about 2 times faster on MOS
-  circuits and 2 to 3 times faster on AC sweeps.
-- **At equal accuracy** the picture changes: see [Time to a given error](#time-to-a-given-error).
-- **Memory:** Ohmic keeps whole results in memory and needs up to 2.5 times as much as the others.
+- **Against ngspice:** Ohmic uses less CPU time than the better of its two solvers on 12 of 18
+  circuits, about the same on 1 and more on 5. It wins most on large linear networks and long linear
+  transients. It loses on op-amp AC (1.6 times the time), the adder, the op-amp transient and the
+  Colpitts oscillator (1.2 times each) and the inverter chain (1.17 times).
+- **Against RustSpice:** Ohmic uses less on 9 circuits, the same on 1 and more on 8. RustSpice is 1.1 to 1.7
+  times faster on linear circuits, the rectifier and the DC sweep. Ohmic is 1.7 to 2 times faster on MOS
+  circuits at default tolerances, and 2 to 3.5 times faster on AC sweeps.
+- **At equal accuracy** RustSpice is ahead on the inverter chain and the ring oscillator:
+  see [Time to a given error](#time-to-a-given-error).
+- **Memory:** Ohmic keeps whole results in memory and needs up to 2.6 times as much as the others.
 
 ## Method
 
@@ -30,7 +32,7 @@ what is left to do. Repeat the study with `just bench-compare`; the programs tha
   signal; for oscillators, the relative error of the period. The reference is ngspice with `reltol=1e-6`
   (1e-5 for the rectifier) and a tenth of the output step. Ohmic's own run with those settings agrees
   with it to 4e-5 or better.
-- **Machine:** 4 cores of a shared virtual machine, load average 0.9 to 2.4 during these runs. Compare
+- **Machine:** 4 cores of a shared virtual machine, load average 1.0 to 1.9 during these runs. Compare
   the numbers with each other, not with those of another machine.
 
 RustSpice writes only the points of the output step, the others every step they take. Between points
@@ -42,24 +44,24 @@ CPU time in milliseconds; the fastest is bold.
 
 | Circuit | Analysis | Ohmic | ngspice | ngspice, KLU | RustSpice |
 | --- | --- | ---: | ---: | ---: | ---: |
-| RC ladder, 1000 stages | transient | 133 | 169 | 187 | **41** |
-| RLC line, 200 stages | transient | 119 | 120 | 142 | **45** |
-| RC grid, 40 × 40 | transient | 150 | 2653 | 618 | **61** |
-| Resistor grid, 100 × 100 | operating point | 149 | 5917 | 223 | **112** |
-| Diode grid, 30 × 30 | transient | **364** | 1210 | 493 | 373 |
-| Inverter chain, 100 | transient | **192** | 228 | 236 | 466 |
-| Ring oscillator, 31 | transient | **159** | see below | 180 | 384 |
-| 8-bit adder, 224 transistors | transient | 335 | **311** | 312 | 633 |
-| Bipolar op-amp | transient | 58 | **44** | 50 | 53 |
-| Common emitter | transient, 50,000 points | 113 | 128 | 153 | **102** |
-| Bridge rectifier | transient, 50,000 points | 148 | 149 | 160 | **115** |
-| Colpitts oscillator | transient, 56,000 points | 256 | **206** | 235 | 268 |
-| RC low-pass | transient, 200,000 points | 111 | 280 | 312 | **58** |
-| RLC with pulses | transient, 100,000 points | 94 | 218 | 246 | **41** |
-| Bipolar op-amp | DC, 20,001 points | 232 | 153 | 177 | **116** |
+| RC ladder, 1000 stages | transient | 71 | 175 | 203 | **44** |
+| RLC line, 200 stages | transient | 73 | 122 | 146 | **48** |
+| RC grid, 40 × 40 | transient | 104 | 2883 | 625 | **62** |
+| Resistor grid, 100 × 100 | operating point | 147 | 4893 | 207 | **107** |
+| Diode grid, 30 × 30 | transient | **348** | 1203 | 483 | 373 |
+| Inverter chain, 100 | transient | 266 | **228** | 234 | 461 |
+| Ring oscillator, 31 | transient | 186 | see below | **179** | 384 |
+| 8-bit adder, 224 transistors | transient | 376 | **310** | 313 | 642 |
+| Bipolar op-amp | transient | 53 | **44** | 49 | 53 |
+| Common emitter | transient, 50,000 points | **95** | 131 | 150 | 102 |
+| Bridge rectifier | transient, 50,000 points | 134 | 142 | 162 | **116** |
+| Colpitts oscillator | transient, 56,000 points | 247 | **206** | 240 | 272 |
+| RC low-pass | transient, 200,000 points | 65 | 279 | 319 | **58** |
+| RLC with pulses | transient, 100,000 points | 47 | 219 | 249 | **40** |
+| Bipolar op-amp | DC, 20,001 points | 130 | 154 | 179 | **115** |
 | Bipolar op-amp | AC, 16,001 points | 86 | **56** | 84 | 175 |
-| RC grid, 20 × 20 | AC, 301 points | **42** | 68 | 46 | 141 |
-| Bipolar op-amp | noise, 4,001 points | **31** | 38 | 47 | 53 |
+| RC grid, 20 × 20 | AC, 301 points | **40** | 67 | 45 | 140 |
+| Bipolar op-amp | noise, 4,001 points | **30** | 38 | 46 | 53 |
 
 ngspice with Sparse needs 26 seconds for the ring oscillator: its gmin and source stepping fail before
 it finds an operating point.
@@ -69,48 +71,75 @@ except on the Colpitts oscillator (4.4e-3) and the rectifier (2.2e-6).
 
 | Circuit | Error: Ohmic | ngspice | RustSpice | MiB: Ohmic | ngspice | RustSpice |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| RC ladder | 1.8e-5 | 1.8e-5 | 1.9e-5 | 24 | 11 | 10 |
-| RLC line | 6.9e-3 | 6.9e-3 | 4.8e-3 | 18 | 10 | 9 |
-| RC grid | 4.3e-5 | 4.3e-5 | 1.6e-4 | 21 | 15 | 18 |
-| Resistor grid | 4e-13 | reference | 2e-12 | 53 | 49 | 32 |
-| Diode grid | 1.8e-4 | 5.6e-4 | 1.6e-4 | 21 | 17 | 12 |
-| Inverter chain | 4.2e-2 | 4.3e-2 | 3.7e-3 | 10 | 10 | 9 |
-| Ring oscillator | 5.6e-3 | 5.6e-3 | 4.3e-4 | 9 | 9 | 8 |
-| 8-bit adder | 5.0e-3 | 5.9e-3 | 2.0e-3 | 12 | 9 | 9 |
-| Op-amp, transient | 3.6e-5 | 3.6e-5 | 5.0e-6 | 9 | 9 | 8 |
-| Common emitter | 1.4e-5 | 4.3e-4 | 5.0e-6 | 12 | 9 | 8 |
-| Rectifier | 2.2e-6 | 3.3e-6 | 2.3e-6 | 11 | 9 | 8 |
-| Colpitts | 1.1e-3 | 4.3e-3 | 1.1e-3 | 12 | 9 | 8 |
-| RC low-pass | 1.3e-6 | 1.3e-6 | 6.1e-7 | 15 | 9 | 9 |
-| RLC with pulses | 5.8e-5 | 5.8e-5 | 6.4e-5 | 14 | 9 | 8 |
-| Op-amp, DC | 1e-9 | 1e-12 | 5e-9 | 17 | 9 | 16 |
-| Op-amp, AC | 1.3e-7 | 5e-9 | 1.5e-4 | 21 | 9 | 26 |
-| RC grid, AC | 1e-13 | reference | 8e-14 | 12 | 10 | 13 |
-| Op-amp, noise | 1.1e-7 | 3e-9 | 8.6e-5 | 7 | 9 | 8 |
+| RC ladder | 1.8e-5 | 1.8e-5 | 1.9e-5 | 20 | 11 | 10 |
+| RLC line | 6.9e-3 | 6.9e-3 | 4.8e-3 | 19 | 9 | 9 |
+| RC grid | 4.3e-5 | 4.3e-5 | 1.6e-4 | 23 | 14 | 18 |
+| Resistor grid | 4.0e-13 | reference | 2.3e-12 | 54 | 49 | 32 |
+| Diode grid | 1.8e-4 | 5.6e-4 | 1.6e-4 | 23 | 17 | 12 |
+| Inverter chain | 3.8e-2 | 4.3e-2 | 3.7e-3 | 10 | 10 | 9 |
+| Ring oscillator | 5.6e-3 | 5.6e-3 | 4.3e-4 | 10 | 9 | 8 |
+| 8-bit adder | 5.0e-3 | 5.9e-3 | 2.0e-3 | 12 | 10 | 9 |
+| Op-amp, transient | 3.6e-5 | 3.6e-5 | 5.0e-6 | 10 | 9 | 8 |
+| Common emitter | 1.4e-5 | 4.3e-4 | 5.0e-6 | 13 | 8 | 8 |
+| Bridge rectifier | 2.2e-6 | 3.3e-6 | 2.3e-6 | 12 | 9 | 8 |
+| Colpitts oscillator | 1.1e-3 | 4.3e-3 | 1.1e-3 | 13 | 9 | 8 |
+| RC low-pass | 1.3e-6 | 1.3e-6 | 6.1e-7 | 16 | 9 | 10 |
+| RLC with pulses | 5.8e-5 | 5.8e-5 | 6.4e-5 | 15 | 9 | 8 |
+| Op-amp, DC | 1.1e-9 | 1.3e-12 | 5.3e-9 | 18 | 9 | 16 |
+| Op-amp, AC | 1.3e-7 | 4.6e-9 | 1.5e-4 | 22 | 9 | 26 |
+| RC grid, AC | 1.3e-13 | reference | 8.2e-14 | 12 | 10 | 13 |
+| Op-amp, noise | 1.1e-7 | 2.6e-9 | 8.6e-5 | 8 | 9 | 8 |
 
-The spread was 7 % or less for Ohmic. The largest were 24 % (ngspice with Sparse on the resistor
-grid) and 15 % (ngspice with KLU on the op-amp transient).
+The spread was 12 % or less for Ohmic. The largest were 35 % (ngspice with Sparse on the resistor
+grid) and 13 % (ngspice with KLU on the RC ladder).
 
 ## Time to a given error
 
 With default tolerances RustSpice is more accurate on MOS circuits, because its step control is
 stricter. Here Ohmic and ngspice (KLU) run with smaller `reltol`, and RustSpice, which has no such
-setting, with a smaller step limit. Each cell is CPU time and error, the median of 3 runs.
+setting, with a smaller step limit; Ohmic with that limit is shown beside it. Each cell is
+CPU time and error, the median of 3 runs.
 
-| Circuit | Ohmic 1e-4 | ngspice 1e-4 | Ohmic 1e-5 | ngspice 1e-5 | RustSpice | RustSpice, step / 4 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Diode grid | 471 ms, 1.2e-4 | 613 ms, 2.3e-4 | 713 ms, 5.2e-5 | 842 ms, 1.0e-4 | 373 ms, 1.6e-4 | 985 ms, 1.3e-4 |
-| Inverter chain | 494 ms, 2.7e-3 | 467 ms, 6.0e-3 | 879 ms, 7.9e-4 | 787 ms, 1.3e-3 | 466 ms, 3.7e-3 | 583 ms, 3.8e-3 |
-| Ring oscillator | 338 ms, 2.6e-3 | 387 ms, 2.3e-3 | 622 ms, 5.5e-4 | 678 ms, 5.0e-4 | 384 ms, 4.3e-4 | 404 ms, 3.2e-4 |
-| 8-bit adder | 532 ms, 7.3e-4 | 418 ms, 2.0e-3 | 906 ms, 1.3e-4 | 699 ms, 4.1e-4 | 633 ms, 2.0e-3 | 1075 ms, 2.0e-3 |
-| Common emitter | 137 ms, 5.4e-6 | 152 ms, 5.2e-6 | 144 ms, 5.4e-6 | 151 ms, 5.2e-6 | 102 ms, 5.0e-6 | 363 ms, 5.0e-6 |
-| Colpitts | 446 ms, 1.1e-3 | 450 ms, 1.6e-3 | 715 ms, 9.8e-4 | 729 ms, 1.1e-3 | 268 ms, 1.1e-3 | 467 ms, 4.7e-5 |
+| Circuit | Ohmic 1e-4 | ngspice 1e-4 | Ohmic 1e-5 | ngspice 1e-5 | RustSpice | Ohmic, step / 4 | RustSpice, step / 4 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Diode grid | 449 ms, 1.2e-4 | 574 ms, 2.3e-4 | 661 ms, 5.2e-5 | 819 ms, 1.0e-4 | 373 ms, 1.6e-4 | 901 ms, 1.1e-5 | 981 ms, 1.3e-4 |
+| Inverter chain | 656 ms, 3.0e-3 | 466 ms, 6.0e-3 | 1116 ms, 6.5e-4 | 785 ms, 1.3e-3 | 461 ms, 3.7e-3 | 432 ms, 5.9e-3 | 582 ms, 3.8e-3 |
+| Ring oscillator | 462 ms, 1.7e-3 | 385 ms, 2.3e-3 | 765 ms, 3.8e-4 | 677 ms, 5.0e-4 | 384 ms, 4.3e-4 | 508 ms, 3.4e-4 | 404 ms, 3.2e-4 |
+| 8-bit adder | 656 ms, 7.3e-4 | 417 ms, 2.0e-3 | 1092 ms, 1.4e-4 | 702 ms, 4.1e-4 | 642 ms, 2.0e-3 | 1029 ms, 5.2e-4 | 1076 ms, 2.0e-3 |
+| Common emitter | 117 ms, 5.4e-6 | 152 ms, 5.2e-6 | 126 ms, 5.4e-6 | 151 ms, 5.2e-6 | 102 ms, 5.0e-6 | 343 ms, 1.4e-5 | 355 ms, 5.0e-6 |
+| Colpitts oscillator | 429 ms, 1.1e-3 | 448 ms, 1.6e-3 | 701 ms, 9.8e-4 | 728 ms, 1.1e-3 | 272 ms, 1.1e-3 | 590 ms, 5.8e-5 | 474 ms, 4.7e-5 |
 
-- **Oscillators are RustSpice's strength.** It reaches the same error on the ring oscillator in about
-  60 % of Ohmic's time, and on the Colpitts oscillator gets 20 times closer in less time. Smaller
-  tolerances hardly improve the period of Ohmic or ngspice on the Colpitts oscillator; a smaller step does.
-- **Logic is about even.** On the inverter chain Ohmic and RustSpice take the same time for similar
-  errors. On the adder Ohmic is ahead: 532 ms for 7e-4 against 633 ms for 2e-3.
+- **Logic:** on the inverter chain RustSpice needs 461 ms for an error Ohmic reaches in about 650 ms. On
+  the adder Ohmic gets a third of RustSpice's error in the same time. Beside ngspice, Ohmic takes more
+  steps for the same `reltol` and has about half the error or less, for 1.4 to 1.6 times the time.
+- **Ring oscillator:** RustSpice needs half of Ohmic's time for the same error.
+- **Colpitts oscillator:** Ohmic and RustSpice have the same error at the same step limit. RustSpice
+  spends less on each additional step.
+
+## The period of oscillators
+
+Smaller tolerances hardly improve the period of the Colpitts oscillator; a smaller step does. The output
+step decides, because it limits the time step. Relative error of the period and CPU time by step limit:
+
+| Step limit | Ring, Ohmic | Ring, RustSpice | Colpitts, Ohmic | Colpitts, RustSpice |
+| --- | --- | --- | --- | --- |
+| output step | 5.6e-3, 184 ms | 4.3e-4, 386 ms | 1.1e-3, 245 ms | 1.1e-3, 268 ms |
+| / 2 | 1.4e-3, 286 ms | 4.3e-4, 411 ms | 2.5e-4, 386 ms | 2.6e-4, 363 ms |
+| / 3 | 6.1e-4, 412 ms | 3.5e-4, 414 ms | 1.1e-4, 515 ms | 1.0e-4, 447 ms |
+| / 4 | 3.4e-4, 542 ms | 3.2e-4, 434 ms | 5.8e-5, 643 ms | 4.7e-5, 507 ms |
+
+Ohmic's error falls with the square of the step, as the trapezoidal rule predicts. On the Colpitts
+oscillator RustSpice behaves the same, so its integration is no better there. On the ring its time and error
+hardly depend on the limit, which suggests that its step control already takes smaller steps by itself.
+
+Doing the same by default would take more steps than ngspice and move results away from it, so the default
+stays. Two settings get a better period:
+
+- **A smaller `max_step`** is the reliable one. Half the step gives a quarter of the error.
+- **`.options method=gear maxord=4`** costs little: at the output step the error fell from 5.6e-3 to 8.8e-4
+  on the ring and from 1.1e-3 to 4.1e-4 on the Colpitts oscillator. It does not fall steadily: on the ring,
+  a step 1.2 times smaller gave 1.6e-3. Part of the gain at one step is therefore luck. Orders above 2 are
+  also not stable for every lightly damped circuit, so check such results with the trapezoidal rule.
 
 ## Parameter sweep
 
@@ -120,34 +149,58 @@ processes for the second column. RustSpice has no sweep on its command line and 
 
 | Program | 1 thread | 4 threads |
 | --- | ---: | ---: |
-| Ohmic | 2306 ms | 688 ms |
-| ngspice | 2480 ms | 645 ms |
-| RustSpice | 2458 ms | 652 ms |
+| Ohmic | 1889 ms | 558 ms |
+| ngspice | 2463 ms | 650 ms |
+| RustSpice | 2450 ms | 653 ms |
 
 Ohmic is 3.4 times faster on 4 threads than on 1. Separate processes of the other two scale slightly
 better, by 3.8 times.
 
 ## What the study changed
 
+There were two rounds. Between them the error of a time step came to be judged for every stored charge
+by itself, which is more accurate and takes more steps on transistor circuits.
+
+### Second round
+
 CPU time before and after, median of 5 runs taken in turn. Results stay the same within tolerance.
 
 | Circuit | Before | After | |
 | --- | ---: | ---: | ---: |
-| RLC line | 207 ms | 126 ms | −39 % |
-| RC ladder | 221 ms | 138 ms | −38 % |
-| RLC with pulses | 148 ms | 96 ms | −35 % |
-| Op-amp, AC | 139 ms | 91 ms | −35 % |
-| RC grid | 225 ms | 150 ms | −33 % |
-| RC low-pass | 145 ms | 115 ms | −21 % |
-| RC grid, AC | 54 ms | 43 ms | −20 % |
-| Op-amp, noise | 38 ms | 32 ms | −16 % |
-| Common emitter, rectifier | 128, 164 ms | 115, 148 ms | −10 % |
-| Op-amp DC, diode grid, Colpitts, op-amp transient | 258, 386, 276, 63 ms | 237, 359, 258, 59 ms | −6 to −8 % |
-| Adder, ring oscillator | 343, 166 ms | 331, 161 ms | −3 % |
-| Inverter chain, resistor grid | 188, 150 ms | 189, 148 ms | none |
+| RC ladder | 174 ms | 64 ms | −63 % |
+| RLC with pulses | 104 ms | 48 ms | −54 % |
+| RLC line | 137 ms | 69 ms | −50 % |
+| RC grid | 179 ms | 96 ms | −46 % |
+| RC low-pass | 122 ms | 66 ms | −46 % |
+| Op-amp, DC | 238 ms | 132 ms | −45 % |
+| Common emitter | 131 ms | 96 ms | −27 % |
+| Adder | 483 ms | 373 ms | −23 % |
+| Ring oscillator | 240 ms | 186 ms | −22 % |
+| Op-amp, transient | 67 ms | 53 ms | −21 % |
+| Inverter chain, rectifier | 321, 160 ms | 268, 133 ms | −17 % |
+| Diode grid | 404 ms | 346 ms | −14 % |
+| Colpitts | 278 ms | 248 ms | −11 % |
+| RC grid AC, op-amp noise | 44, 32 ms | 42, 31 ms | −3 to −5 % |
+| Resistor grid, op-amp AC | 146, 89 ms | 147, 89 ms | none |
+| Parameter sweep, 1 thread | 2630 ms | 1900 ms | −28 % |
 
-- **Linear circuits take one iteration per step.** One Newton iteration solves linear equations
-  exactly, so the second one, which only confirmed that, is gone.
+- **The error estimate of a step** uses weights worked out once per step and no divisions, and leaves
+  out orders that cannot matter.
+- **Linear circuits keep their matrices** through a transient, and their factors while the step stays
+  the same. Only sources are evaluated. Each step solves for the correction to a guess, because
+  solving for the voltages themselves loses digits beside very large conductances.
+- **DC sweeps start from a parabola** through the last three points when the curve is smooth. Bipolar and MOS
+  transistors skip charges that nobody reads.
+- **Result tables** are sorted into columns in blocks and grow by a quarter instead of doubling.
+
+Tried and dropped: another order of loops in the triangular solve. It measured no faster.
+
+### First round
+
+Relative to the version before it: linear transients −21 to −39 %, op-amp AC −35 %, RC grid AC −20 %, noise
+−16 %, other circuits up to −10 %.
+
+- **Linear circuits take one iteration per step**, because it solves linear equations exactly.
 - **AC adds up the stamps once** instead of at every frequency, scales rows with real factors, and
   inverts pivots without a square root.
 - **Raw files are written straight from the result**, without two copies in between.
@@ -157,14 +210,15 @@ Tried and dropped: inlining the MOS equations by force. It ran 4 % fewer instruc
 
 ## What remains
 
-1. **Error estimate of the step control** (`error_limit` in `integrate.rs`): about 15 to 30 % of the
-   instructions of a linear transient. It walks row by row through several arrays and works out two
-   orders even when the step limit decides. Another change to that file was under way, so it was left alone.
-2. **Linear transients** also evaluate every resistor and capacitor at every step, although their
-   matrix never changes. Keeping it would save most of that work.
-3. **DC sweeps** evaluate junction charges that nobody reads, an estimated 8 % of the instructions, and small
-   matrices spend much of their time on bookkeeping for each column.
-4. **Small bipolar circuits** have no single cause: equations, matrix and convergence tests each take
+1. **Op-amp AC**, 1.6 times ngspice's time. Two thirds of the instructions factor the matrix, most of
+   them bookkeeping around few numbers. Factoring several frequencies at once in vector lanes is the
+   likely remedy; it needs a second form of the factorisation and was not tried.
+2. **MOS circuits**, 1.2 times ngspice's time on the adder and the inverter chain. Evaluating the
+   transistors takes 57 % of the adder's instructions, factoring 13 %.
+3. **Small bipolar circuits** have no single cause: equations, matrix and convergence tests each take
    a share.
-5. **Memory:** results could go to the file while the simulation runs.
-6. **Step control of oscillators**, where RustSpice gets a better period for its time.
+4. **Linear transients**, 1.1 to 1.7 times RustSpice's time. The rest is spread over reading the netlist,
+   solving, storing results and the report.
+5. **Memory:** results could go to the file while the simulation runs, when no measurement or Fourier
+   analysis needs them. This was not done.
+6. **Step control of logic and ring oscillators**, where RustSpice reaches an error in less time.
