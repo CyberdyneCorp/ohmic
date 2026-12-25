@@ -3,6 +3,7 @@
 //! Each deck holds one element. The solution vector is random: these checks
 //! need no solution of the circuit.
 
+use ohmic_device::EvalContext;
 use proptest::prelude::*;
 
 use crate::circuit::{Circuit, Moment, STATIC, Solution};
@@ -77,7 +78,9 @@ fn difference(
     let at = |factor: f64| {
         let mut moved = x.to_vec();
         moved[column] += factor * step;
-        circuit.load(&moved, state, STATIC)
+        // One time step away from `x`: only so do all charges have a derivative.
+        let cx = EvalContext { accepted: Some(state), ..circuit.context(&moved, state, STATIC) };
+        circuit.evaluate(&cx)
     };
     let points = [at(-2.0), at(-1.0), at(1.0), at(2.0)];
     let slope = |pick: fn(&crate::circuit::Loads) -> &Vec<f64>| {

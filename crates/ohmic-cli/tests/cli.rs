@@ -404,3 +404,24 @@ fn an_interrupt_keeps_the_results_so_far() {
     assert_eq!(ran.code, 130, "{}", ran.stderr);
     assert!(std::fs::read_to_string(&output).unwrap().lines().count() > 10);
 }
+
+#[test]
+fn a_ring_oscillator_has_the_period_of_ngspice() {
+    // Gate, overlap and junction capacitance load the five stages. The current
+    // pulse starts the oscillation at a known time.
+    let mut deck = String::from(
+        "ring\nvdd vdd 0 pwl(0 0 1n 3.3)\nikick n0 0 pulse(0 50u 1.2n 10p 10p 0.1n 1)\n",
+    );
+    for (stage, next) in [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)] {
+        deck += &format!(
+            "mp{stage} n{next} n{stage} vdd vdd p w=5u l=0.5u ad=5p as=5p\n\
+             mn{stage} n{next} n{stage} 0 0 n w=2u l=0.5u ad=2p as=2p\nc{stage} n{stage} 0 10f\n"
+        );
+    }
+    deck += ".model n nmos(level=1 vto=0.5 kp=200u lambda=0.05 tox=8n cgso=0.2n cgdo=0.2n cj=1m)\n\
+             .model p pmos(level=1 vto=-0.5 kp=80u lambda=0.05 tox=8n cgso=0.2n cgdo=0.2n cj=1m)\n\
+             .ic v(n0)=0\n.options reltol=1e-4\n.tran 10p 8n 0 2p\n\
+             .meas tran span trig v(n0) val=1.65 rise=6 targ v(n0) val=1.65 rise=16\n.end\n";
+    // ngspice 47 with the same tolerances and steps of at most 1 ps.
+    close("period", measure(&deck, "span") / 10.0, 338.23e-12, 1e-3);
+}

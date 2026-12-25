@@ -51,6 +51,7 @@ impl Conditions {
         EvalContext {
             x: &solution.x,
             state: &solution.state,
+            accepted: None,
             time: self.time,
             transient: self.transient,
             first_iteration,
@@ -154,7 +155,8 @@ impl Evaluation {
     /// instead of an operating point. Updates the state in `solution`.
     ///
     /// The charge of a device with an `ic` parameter belongs to that value,
-    /// and need not agree with the node voltages.
+    /// and need not agree with the node voltages. So does its state, from which
+    /// the first step goes on.
     pub(crate) fn initial_charges(
         &mut self,
         circuit: &Circuit,
@@ -164,10 +166,8 @@ impl Evaluation {
         let cx = EvalContext { from_initial_conditions: true, ..conditions.at(solution, true) };
         self.run(&circuit.batches, &cx);
         self.check_finite(&circuit.topology)?;
-        let charges = self.q.clone();
         solution.state.copy_from_slice(&self.next_state);
-        self.settle(circuit, conditions, solution)?;
-        Ok(charges)
+        Ok(self.q.clone())
     }
 
     /// Fails with the name of the first equation that is not a number.

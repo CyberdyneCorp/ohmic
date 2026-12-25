@@ -30,7 +30,7 @@ These are errors that name the statement, unless noted.
 | `.param` in a branch of `.if` that is not taken | Still applies | Has no effect |
 | Statements after `.end` | Read | Not read, with a warning |
 | Bipolar excess phase `ptf` | Differs between AC and transient | One filter in every analysis |
-| MOS level 1 gate charge | Capacitances integrated separately | Conserves charge. Delays are longer: 1.5 % to 1.8 % for an inverter with a 20 fF load, and 4 % to 6 % for a ring oscillator that is loaded mostly by its own gates. Without `tox` the two agree within 0.03 % |
+| MOS level 1 gate charge | Meyer's capacitances | The same. Like in ngspice, a floating node may slowly gain or lose charge over many cycles |
 | `ic=` on a diode with `uic` | Read, but the diode starts from its node voltages | Starts from the given voltage |
 | MOS bulk junctions in reverse | Constant current | Small slope, as in every other junction |
 

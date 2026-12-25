@@ -217,7 +217,11 @@ impl March<'_> {
         let options = &self.circuit.options;
         self.formula.prepare(options.method, proposal.order, proposal.time, &self.history);
         let problem = Problem {
-            charge: Some(ChargeTerm { rate: self.formula.rate, history: &self.formula.history }),
+            charge: Some(ChargeTerm {
+                rate: self.formula.rate,
+                history: &self.formula.history,
+                accepted: &self.solution.state,
+            }),
             ..Problem::at_rest(
                 Conditions { time: proposal.time, ..Conditions::new(self.circuit, true) },
                 &[],

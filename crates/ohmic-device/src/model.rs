@@ -12,6 +12,9 @@ pub struct EvalContext<'a> {
     pub x: &'a [f64],
     /// Device state written in the previous iteration.
     pub state: &'a [f64],
+    /// Device state at the last accepted time point, while a transient
+    /// analysis solves for the next one. For charges that depend on the path.
+    pub accepted: Option<&'a [f64]>,
     /// Time in seconds; zero outside transient analysis.
     pub time: f64,
     /// Whether sources follow their waveform instead of their DC value.

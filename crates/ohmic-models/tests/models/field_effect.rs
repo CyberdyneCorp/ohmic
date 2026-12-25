@@ -1,5 +1,7 @@
 //! Behaviour of field-effect transistors beyond the comparison with ngspice.
 
+use ohmic_device::EvalContext;
+
 use crate::circuit::{Circuit, STATIC};
 
 const EPS_OX: f64 = 3.9 * 8.854_187_812_8e-12;
@@ -32,46 +34,35 @@ fn gate_capacitances_in_each_region() {
     close(capacitances(3.0, 0.0), [0.5, 0.5, 0.0], 1e-9);
 }
 
-/// The gate charge in the linear region is the integral over the channel,
-/// which holds whatever the split between source and drain.
+/// In a transient analysis every step adds the mean of the capacitances at its
+/// ends times the change of voltage.
 #[test]
-fn channel_charge_is_the_integral_over_the_channel() {
+fn gate_charge_adds_up_along_the_path() {
     let circuit = Circuit::new(MOS);
-    let node = |name| circuit.index(name);
-    let charge = |gate: f64, drain: f64| {
-        let mut x = vec![0.0; circuit.size()];
-        x[node("g")] = gate;
-        x[node("d")] = drain;
-        let state = circuit.settle(&x, STATIC).unwrap();
-        circuit.load(&x, &state, STATIC).q[node("g")] / oxide()
-    };
-    for (gate, drain) in [(3.0, 0.0), (3.0, 0.5), (3.0, 1.5), (2.0, 1.0), (4.0, -1.0)] {
-        // phi / 4 is the constant shift of the drive in inversion.
-        let (a, b) = (gate - 0.7 + 0.15, gate - drain - 0.7 + 0.15);
-        let expected = 2.0 / 3.0 * (a * a + a * b + b * b) / (a + b);
-        assert!((charge(gate, drain) - expected).abs() < 1e-12);
-    }
-}
-
-/// Driving a closed path of bias must return every charge to where it was, to
-/// the last bit: this is what the original Meyer model does not do.
-#[test]
-fn charge_does_not_depend_on_the_path() {
-    let circuit = Circuit::new(MOS);
-    let charges = |start: f64| {
-        let mut x = vec![0.0; circuit.size()];
-        let mut state = circuit.settle(&vec![start; circuit.size()], STATIC).unwrap();
-        x[circuit.index("g")] = 1.4;
-        x[circuit.index("d")] = 0.6;
-        loop {
-            let loads = circuit.load(&x, &state, STATIC);
+    let (gate, drain) = (circuit.index("g"), circuit.index("d"));
+    let path = [(0.0, 5.0), (0.5, 4.0), (1.5, 2.0), (3.0, 0.5), (3.0, -0.5)];
+    let mut x = vec![0.0; circuit.size()];
+    (x[gate], x[drain]) = path[0];
+    let mut accepted = circuit.settle(&x, STATIC).unwrap();
+    let mut expected = circuit.load(&x, &accepted, STATIC).q[gate];
+    for ends in path.windows(2) {
+        let [from, to] = [capacitances(ends[0].0, ends[0].1), capacitances(ends[1].0, ends[1].1)];
+        let (by_gate, by_drain) = (ends[1].0 - ends[0].0, ends[1].1 - ends[0].1);
+        let steps = [by_gate, by_gate - by_drain, by_gate];
+        expected += (0..3).map(|k| 0.5 * (from[k] + to[k]) * steps[k] * oxide()).sum::<f64>();
+        (x[gate], x[drain]) = ends[1];
+        let mut state = accepted.clone();
+        let charge = loop {
+            let cx = circuit.context(&x, &state, STATIC);
+            let loads = circuit.evaluate(&EvalContext { accepted: Some(&accepted), ..cx });
             state = loads.state;
             if !loads.limited {
-                return loads.q;
+                break loads.q[gate];
             }
-        }
-    };
-    assert_eq!(charges(-4.0), charges(4.0));
+        };
+        accepted = state;
+        assert!((charge / expected - 1.0).abs() < 1e-9, "{charge:e} is not {expected:e}");
+    }
 }
 
 /// Published derivation of threshold, body effect and surface potential from

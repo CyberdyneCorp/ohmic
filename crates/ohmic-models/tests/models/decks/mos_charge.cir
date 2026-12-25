@@ -1,4 +1,4 @@
-* MOS capacitances where the charge model and that of Meyer agree.
+* MOS capacitances in every region, in both directions and with bulk bias.
 vd d 0 5
 vg g 0 0 ac 1
 vb b 0 0
@@ -14,3 +14,15 @@ m1 d g 0 b mn w=20u l=2u ad=40p as=30p pd=20u ps=15u m=2
 *= -5.7425864e-07 7.5398224e-08 2.2542844e-07
 *? vg=3 vd=0 ac=1e6 : im(i(vg)) im(i(vd)) im(i(vb))
 *= -9.0900838e-07 4.6593959e-07 2.2619467e-09
+*? vg=0.6 vd=0.01 vb=0 ac=1e6 : im(i(vg)) im(i(vd)) im(i(vb))
+*= -7.8580188e-07 3.02051693e-07 1.13845193e-07
+*? vg=0.75 vd=0.01 vb=0 ac=1e6 : im(i(vg)) im(i(vd)) im(i(vb))
+*= -9.0579405e-07 4.35403431e-07 2.26194671e-09
+*? vg=3 vd=1 vb=0 ac=1e6 : im(i(vg)) im(i(vd)) im(i(vb))
+*= -8.8891880e-07 3.83572324e-07 2.26194671e-09
+*? vg=3 vd=-1 vb=0 ac=1e6 : im(i(vg)) im(i(vd)) im(i(vb))
+*= -9.0070605e-07 5.08281444e-07 2.26194671e-09
+*? vg=2 vd=5 vb=-1 ac=1e6 : im(i(vg)) im(i(vd)) im(i(vb))
+*= -6.4864747e-07 7.53982237e-08 2.26194671e-09
+*? vg=1.2 vd=0.3 vb=-2 ac=1e6 : im(i(vg)) im(i(vd)) im(i(vb))
+*= -8.6118699e-07 3.30445644e-07 2.26194671e-09

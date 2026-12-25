@@ -61,7 +61,7 @@ fn settle(
             *term = -rate * value;
         }
         let moving = Problem {
-            charge: Some(ChargeTerm { rate, history: &history }),
+            charge: Some(ChargeTerm { rate, history: &history, accepted: &solution.state }),
             shunt: Shunt { conductance: capacitance * rate, anchor: Some(&solution.x) },
             ..*problem
         };

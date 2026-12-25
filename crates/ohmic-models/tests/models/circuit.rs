@@ -108,6 +108,7 @@ impl Circuit {
             time: moment.time,
             transient: moment.transient,
             first_iteration: moment.first_iteration,
+            accepted: None,
             from_initial_conditions: false,
             small_signal: false,
             gmin: self.options.gmin,
@@ -116,11 +117,15 @@ impl Circuit {
     }
 
     pub(crate) fn load(&self, x: &[f64], state: &[f64], moment: Moment) -> Loads {
+        self.evaluate(&self.context(x, state, moment))
+    }
+
+    /// Evaluates every device once.
+    pub(crate) fn evaluate(&self, cx: &EvalContext<'_>) -> Loads {
         let (size, entries) = (self.size(), self.topology.entries.len());
         let (mut f, mut q) = (vec![0.0; size], vec![0.0; size]);
         let (mut g, mut c) = (vec![0.0; entries], vec![0.0; entries]);
         let mut next_state = vec![0.0; self.topology.states];
-        let cx = self.context(x, state, moment);
         let mut out = Stamps {
             f: &mut f,
             q: &mut q,
@@ -130,7 +135,7 @@ impl Circuit {
             limited: false,
         };
         for batch in &self.devices {
-            batch.eval(&cx, &mut out);
+            batch.eval(cx, &mut out);
         }
         let limited = out.limited;
         let dense = |values: &[f64]| {

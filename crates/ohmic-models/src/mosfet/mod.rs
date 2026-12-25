@@ -2,7 +2,6 @@
 //!
 //! Differences from ngspice:
 //!
-//! - The gate charge conserves charge; see the `charge` module.
 //! - The bulk junctions keep the small reverse slope that every other junction
 //!   has, where ngspice uses a constant current.
 //! - In forward body bias the derivative by the bulk voltage is exact.
@@ -19,6 +18,7 @@ use ohmic_device::{DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, O
 
 use card::Geometry;
 pub(crate) use card::MosCard;
+use charge::GateState;
 use law::{Core, MosLaw};
 
 use crate::dual::Dual;
@@ -54,6 +54,7 @@ pub(crate) struct Mosfet {
     controls: Controls<3>,
     /// The source in the centre, with the points at [`GATE`], [`DRAIN`] and [`BULK`].
     nodes: Star<3>,
+    gate: GateState,
     law: MosLaw,
 }
 
@@ -110,6 +111,7 @@ impl Mosfet {
             channel_ends,
             controls: Controls::new(layout, pairs, card.polarity),
             nodes,
+            gate: GateState::new(layout),
             law,
             card,
         })
@@ -233,12 +235,20 @@ impl DeviceModel for Mosfet {
         currents.to_centre(DRAIN, core.channel);
         currents.to_centre(BULK, core.junctions[0]);
         currents.between(BULK, DRAIN, core.junctions[1]);
+        let ends = |[vgs, vds, vbs]: [f64; 3]| {
+            let [vgs, vds, vbs] = Dual::variables([vgs, vds, vbs]);
+            [vgs, vgs - vds, vgs - vbs]
+        };
+        let before = self.controls.accepted(cx).unwrap_or(bias.at);
+        let voltages = [ends(bias.at), ends(before)];
+        let overlaps = self.law.gate.overlaps;
+        let gate = self.gate.charges(cx, out, overlaps, core.gate_capacitances, voltages);
         let mut charges = Totals::new(&bias.offset);
         charges.to_centre(BULK, core.junction_charges[0]);
         charges.between(BULK, DRAIN, core.junction_charges[1]);
-        charges.to_centre(GATE, core.gate_charges[0]);
-        charges.between(GATE, DRAIN, core.gate_charges[1]);
-        charges.between(GATE, BULK, core.gate_charges[2]);
+        charges.to_centre(GATE, gate[0]);
+        charges.between(GATE, DRAIN, gate[1]);
+        charges.between(GATE, BULK, gate[2]);
         let polarity = self.controls.polarity;
         self.nodes.currents(out, polarity, &currents);
         self.nodes.charges(out, polarity, &charges);
@@ -297,7 +307,6 @@ impl DeviceModel for Mosfet {
         let von = self.law.threshold_at(bulk).0;
         let [ibs, ibd] = core.junctions.map(|current| current.value);
         let drain = core.channel.value - ibd;
-        let channel_charge = core.gate_charges[0] + core.gate_charges[1];
         match name {
             "id" => Some(drain),
             "ig" => Some(0.0),
@@ -314,11 +323,9 @@ impl DeviceModel for Mosfet {
             "p" => Some(drain * vds + (ibs + ibd) * vbs),
             "gm" => Some(Self::transconductance(voltages, core.channel)),
             "gds" | "gmb" | "gmbs" | "gbs" | "gbd" => conductance(name, vds, &core),
-            // As Meyer defines them: the whole charge towards the channel by the
-            // voltage at one end, with the other held. `vds` is `vgs - vgd`.
-            "cgs" => Some(channel_charge.slope[0] + channel_charge.slope[1]),
-            "cgd" => Some(-channel_charge.slope[1]),
-            "cgb" => Some(-core.gate_charges[2].slope[2]),
+            "cgs" => Some(core.gate_capacitances[0]),
+            "cgd" => Some(core.gate_capacitances[1]),
+            "cgb" => Some(core.gate_capacitances[2]),
             "cbs" => Some(core.junction_charges[0].slope[2]),
             "cbd" => Some(core.junction_charges[1].slope[2]),
             "rd" => Some(resistance(self.law.drain_conductance)),

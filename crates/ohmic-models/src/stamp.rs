@@ -186,6 +186,11 @@ impl<const N: usize> Controls<N> {
         self.pairs.map(|[plus, minus]| self.polarity * cx.across(plus, minus))
     }
 
+    /// Voltages at the last accepted time point, if there is one.
+    pub(crate) fn accepted(&self, cx: &EvalContext<'_>) -> Option<[f64; N]> {
+        cx.accepted.map(|state| self.state.map(|slot| state[slot.index()]))
+    }
+
     /// Chooses where to evaluate: `start` when there is no earlier iteration,
     /// otherwise what `limit(new, old)` allows. When a transient starts from
     /// initial conditions it is `given(new)`, without a correction. Saves the choice for the next

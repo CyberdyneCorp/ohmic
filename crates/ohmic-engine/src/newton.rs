@@ -46,6 +46,8 @@ pub(crate) struct ChargeTerm<'a> {
     pub(crate) rate: f64,
     /// The part that depends on earlier points, by unknown.
     pub(crate) history: &'a [f64],
+    /// Device state at the last accepted point.
+    pub(crate) accepted: &'a [f64],
 }
 
 /// A conductance from every node to its voltage in `anchor`, or to ground.
@@ -212,7 +214,9 @@ impl Newton {
         solution: &Solution,
         first: bool,
     ) -> SimResult<()> {
-        self.evaluation.run(&circuit.batches, &problem.conditions.at(solution, first));
+        let mut cx = problem.conditions.at(solution, first);
+        cx.accepted = problem.charge.map(|charge| charge.accepted);
+        self.evaluation.run(&circuit.batches, &cx);
         self.evaluation.check_finite(&circuit.topology)?;
         let x = &solution.x;
         let rate = problem.charge.map_or(0.0, |term| term.rate);
