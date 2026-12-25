@@ -73,7 +73,7 @@ pub trait Device: 'static {
     const NODES: &'static Shared<&'static [Node]>;
     const ENTRIES: &'static [JacobianEntry];
     const COLLAPSIBLE: &'static [NodePair] = &[];
-    const NOISE: &'static Shared<&'static [NoiseSource]> = &Shared(&[]);
+    const NOISE: &'static Shared<&'static [NoiseSource]> = &Shared { table: &[] };
     const NOISE_TYPES: &'static [u32] = &[];
     /// Instance parameters, model parameters and results.
     const PARAMETERS: &'static Shared<&'static [ParamOpvar]>;
@@ -113,15 +113,16 @@ type Pnjlim = unsafe extern "C" fn(bool, *mut bool, f64, f64, f64, f64) -> f64;
 #[unsafe(no_mangle)]
 pub static OSDI_LIM_TABLE_LEN: u32 = 1;
 #[unsafe(no_mangle)]
-pub static OSDI_LIM_TABLE: Shared<UnsafeCell<[LimFunction; 1]>> =
-    Shared(UnsafeCell::new([LimFunction {
+pub static OSDI_LIM_TABLE: Shared<UnsafeCell<[LimFunction; 1]>> = Shared {
+    table: UnsafeCell::new([LimFunction {
         name: c"pnjlim".as_ptr(),
         num_args: 2,
         func_ptr: ptr::null_mut(),
-    }]));
+    }]),
+};
 #[unsafe(no_mangle)]
 #[allow(non_upper_case_globals, reason = "the interface gives this name")]
-pub static osdi_log: Shared<UnsafeCell<Option<LogFn>>> = Shared(UnsafeCell::new(None));
+pub static osdi_log: Shared<UnsafeCell<Option<LogFn>>> = Shared { table: UnsafeCell::new(None) };
 
 impl Evaluation {
     pub fn node(&self, instance: &Instance, index: usize) -> f64 {
@@ -156,7 +157,7 @@ impl Evaluation {
         if self.has(ENABLE_LIM) {
             // SAFETY: the simulator filled in the function and the state.
             unsafe {
-                let function = (*OSDI_LIM_TABLE.0.get())[0].func_ptr;
+                let function = (*OSDI_LIM_TABLE.table.get())[0].func_ptr;
                 let function: Pnjlim = std::mem::transmute(function);
                 let old = *self.info.prev_state.add(state);
                 value = function(self.has(INIT_LIM), &raw mut check, new, old, scale, critical);
@@ -170,7 +171,7 @@ impl Evaluation {
     /// `$display`.
     pub fn display(&self, text: &CStr, level: u32) {
         // SAFETY: the simulator set this before it created any instance.
-        if let Some(log) = unsafe { *osdi_log.0.get() } {
+        if let Some(log) = unsafe { *osdi_log.table.get() } {
             log(self.handle, text.as_ptr(), level);
         }
     }
@@ -217,7 +218,7 @@ pub const fn entry(row: u32, column: u32, index: usize) -> JacobianEntry {
 }
 
 pub const fn describe<D: Device>() -> Descriptor {
-    let nodes = D::NODES.0;
+    let nodes = D::NODES.table;
     let [instance, model, results] = D::COUNTS;
     Descriptor {
         name: D::NAME.as_ptr(),
@@ -229,12 +230,12 @@ pub const fn describe<D: Device>() -> Descriptor {
         num_collapsible: D::COLLAPSIBLE.len() as u32,
         collapsible: D::COLLAPSIBLE.as_ptr(),
         collapsed_offset: std::mem::offset_of!(Instance, collapsed) as u32,
-        noise_sources: D::NOISE.0.as_ptr(),
-        num_noise_src: D::NOISE.0.len() as u32,
+        noise_sources: D::NOISE.table.as_ptr(),
+        num_noise_src: D::NOISE.table.len() as u32,
         num_params: (instance + model) as u32,
         num_instance_params: instance as u32,
         num_opvars: results as u32,
-        param_opvar: D::PARAMETERS.0.as_ptr(),
+        param_opvar: D::PARAMETERS.table.as_ptr(),
         node_mapping_offset: std::mem::offset_of!(Instance, nodes) as u32,
         jacobian_ptr_resist_offset: std::mem::offset_of!(Instance, resist) as u32,
         num_states: D::STATES,
@@ -353,7 +354,7 @@ unsafe extern "C" fn eval<D: Device>(
 unsafe extern "C" fn load_noise<D: Device>(instance: Data, _: Data, frequency: f64, out: *mut f64) {
     let instance = unsafe { &*instance.cast::<Instance>() };
     for (index, [density, exponent]) in
-        instance.results.noise.iter().take(D::NOISE.0.len()).enumerate()
+        instance.results.noise.iter().take(D::NOISE.table.len()).enumerate()
     {
         unsafe { *out.add(index) = density / frequency.powf(*exponent) };
     }
@@ -362,7 +363,7 @@ unsafe extern "C" fn load_noise<D: Device>(instance: Data, _: Data, frequency: f
 /// Adds one value for each node of the module.
 unsafe fn add<D: Device>(instance: Data, out: *mut f64, value: impl Fn(&Results, usize) -> f64) {
     let instance = unsafe { &*instance.cast::<Instance>() };
-    for index in 0..D::NODES.0.len() {
+    for index in 0..D::NODES.table.len() {
         unsafe { *out.add(instance.nodes[index] as usize) += value(&instance.results, index) };
     }
 }

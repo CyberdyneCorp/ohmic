@@ -7,6 +7,7 @@
 
 mod common;
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -62,7 +63,9 @@ fn run_ngspice(program: &Path, minor: u32) -> Vec<Table> {
 #[test]
 fn ngspice_agrees() {
     let Some(program) = ngspice() else {
-        eprintln!("skipped: ngspice was not found; set NGSPICE to its path");
+        // Written directly, because the test harness hides `eprintln!`.
+        writeln!(std::io::stderr(), "skipped: ngspice was not found; set NGSPICE to its path")
+            .unwrap();
         return;
     };
     let dotted: String = ANALYSES.iter().map(|analysis| format!(".{analysis}\n")).collect();
@@ -83,7 +86,6 @@ fn ngspice_agrees() {
                     values = resample((time, &values), column(expected, "time"));
                 }
                 let error = distance(&values, reference);
-                println!("0.{minor} {name} {column_name}: {error:.1e}");
                 // Both choose their own time steps, so waveforms differ more.
                 let limit = if name == "tran" { 3e-3 } else { 1e-6 };
                 assert!(error < limit, "0.{minor} {name} {column_name}: {error:e}");

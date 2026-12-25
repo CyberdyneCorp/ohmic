@@ -30,10 +30,10 @@ fn branch(slope: f64) -> [f64; ENTRIES] {
 
 macro_rules! names {
     ($($name:literal: $flags:expr),* $(,)?) => {
-        &Shared(&[$(parameter({
-            static NAME: Shared<[*const std::ffi::c_char; 1]> = Shared([$name.as_ptr()]);
-            &NAME.0
-        }, $flags)),*])
+        &Shared { table: &[$(parameter({
+            static NAME: Shared<[*const std::ffi::c_char; 1]> = Shared { table: [$name.as_ptr()] };
+            &NAME.table
+        }, $flags)),*] }
     };
 }
 
@@ -45,12 +45,14 @@ impl Device for Resistor {
     const NAME: &'static std::ffi::CStr = c"va_Resistor";
     const TERMINALS: usize = 2;
     const NODES: &'static Shared<&'static [Node]> =
-        &Shared(&[node(c"p", false), node(c"n", false)]);
+        &Shared { table: &[node(c"p", false), node(c"n", false)] };
     const ENTRIES: &'static [JacobianEntry] = BRANCH;
-    const NOISE: &'static Shared<&'static [NoiseSource]> = &Shared(&[NoiseSource {
-        name: c"thermal".as_ptr(),
-        nodes: NodePair { first: 0, second: 1 },
-    }]);
+    const NOISE: &'static Shared<&'static [NoiseSource]> = &Shared {
+        table: &[NoiseSource {
+            name: c"thermal".as_ptr(),
+            nodes: NodePair { first: 0, second: 1 },
+        }],
+    };
     const NOISE_TYPES: &'static [u32] = &[0];
     const PARAMETERS: &'static Shared<&'static [ParamOpvar]> = names![
         c"R": ON_INSTANCE,
@@ -101,7 +103,7 @@ impl Device for Capacitor {
     const NAME: &'static std::ffi::CStr = c"va_capacitor";
     const TERMINALS: usize = 2;
     const NODES: &'static Shared<&'static [Node]> =
-        &Shared(&[with_charge(node(c"p", false), 0), with_charge(node(c"n", false), 1)]);
+        &Shared { table: &[with_charge(node(c"p", false), 0), with_charge(node(c"n", false), 1)] };
     const ENTRIES: &'static [JacobianEntry] = BRANCH;
     const PARAMETERS: &'static Shared<&'static [ParamOpvar]> =
         names![c"c": ON_INSTANCE, c"$mfactor": ON_INSTANCE];
@@ -121,8 +123,9 @@ struct Inductor;
 impl Device for Inductor {
     const NAME: &'static std::ffi::CStr = c"va_inductor";
     const TERMINALS: usize = 2;
-    const NODES: &'static Shared<&'static [Node]> =
-        &Shared(&[node(c"p", false), node(c"n", false), with_charge(node(c"flow(br)", true), 2)]);
+    const NODES: &'static Shared<&'static [Node]> = &Shared {
+        table: &[node(c"p", false), node(c"n", false), with_charge(node(c"flow(br)", true), 2)],
+    };
     const ENTRIES: &'static [JacobianEntry] =
         &[entry(0, 2, 0), entry(1, 2, 1), entry(2, 0, 2), entry(2, 1, 3), entry(2, 2, 4)];
     const PARAMETERS: &'static Shared<&'static [ParamOpvar]> =
@@ -158,11 +161,13 @@ const DIODE_NOISE: [NoiseSource; 3] = [
 impl Device for Diode {
     const NAME: &'static std::ffi::CStr = c"va_diode";
     const TERMINALS: usize = 2;
-    const NODES: &'static Shared<&'static [Node]> = &Shared(&[
-        node(c"A", false),
-        with_charge(node(c"C", false), 1),
-        with_charge(node(c"AI", false), 2),
-    ]);
+    const NODES: &'static Shared<&'static [Node]> = &Shared {
+        table: &[
+            node(c"A", false),
+            with_charge(node(c"C", false), 1),
+            with_charge(node(c"AI", false), 2),
+        ],
+    };
     const ENTRIES: &'static [JacobianEntry] = &[
         entry(0, 0, 0),
         entry(0, 2, 1),
@@ -173,7 +178,7 @@ impl Device for Diode {
         entry(1, 1, 6),
     ];
     const COLLAPSIBLE: &'static [NodePair] = &[NodePair { first: 2, second: 0 }];
-    const NOISE: &'static Shared<&'static [NoiseSource]> = &Shared(&DIODE_NOISE);
+    const NOISE: &'static Shared<&'static [NoiseSource]> = &Shared { table: &DIODE_NOISE };
     const NOISE_TYPES: &'static [u32] = &[0, 0, 1];
     const PARAMETERS: &'static Shared<&'static [ParamOpvar]> = names![
         c"$mfactor": ON_INSTANCE,

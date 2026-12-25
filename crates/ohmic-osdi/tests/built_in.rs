@@ -53,7 +53,6 @@ fn every_analysis_agrees_with_the_built_in_devices() {
                     continue;
                 }
                 let error = distance(column(actual, name), column(expected, name));
-                println!("0.{minor} {analysis} {name}: {error:.1e}");
                 assert!(error < 1e-9, "0.{minor} {analysis} {name}: {error:e}");
             }
         }

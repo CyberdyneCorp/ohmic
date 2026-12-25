@@ -127,7 +127,7 @@ fn results_of_the_model_can_be_read() {
     let body = ".model d va_diode is=1e-14 rs=0\nN1 a 0 d\n.op";
     let session = load(&deck(3, body)).unwrap();
     let circuit = &session.deck().circuit;
-    let states = vec![0.0; circuit.topology.states as usize];
+    let states = vec![0.0; circuit.topology.states];
     let x = [0.0, 0.6];
     let cx = EvalContext {
         x: &x,

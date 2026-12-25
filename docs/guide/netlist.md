@@ -38,6 +38,7 @@ An expression stands in braces or single quotes and works wherever a number does
 | `.if (cond)` ... `.elseif (cond)` ... `.else` ... `.endif` | Conditional lines. A branch not taken has no effect at all |
 | `.include file` | Inserts a file. Relative paths start at the file that contains the line |
 | `.lib file section` | Inserts the part of a file from `.lib section` to `.endl` |
+| `.osdi file ...` | Loads [compiled Verilog-A models](compiled-models.md), in a build that can |
 | `.global node ...` | Nodes that are the same inside every subcircuit |
 
 A node or element inside a subcircuit is named by its path: node `out` of `X1` is `x1.out`.
@@ -77,6 +78,7 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Bipolar transistor | `Q1 c b e [substrate] model [area]` |
 | JFET | `J1 d g s model [area]` |
 | MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]` |
+| Compiled Verilog-A model | `N1 nodes model [name=value ...]` |
 | Subcircuit | `X1 nodes name [parameter=value]` |
 
 `E` and `G` also take `value={expression}`, `poly(n)` and `table {expression} (x,y) ...`. Expressions of

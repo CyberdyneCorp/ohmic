@@ -22,7 +22,7 @@ pub fn example(name: &str) -> PathBuf {
     candidates
         .into_iter()
         .find(|path| path.exists())
-        .expect("build the test models: cargo build -p ohmic-osdi --examples")
+        .unwrap_or_else(|| panic!("run `cargo build -p ohmic-osdi --examples` first"))
 }
 
 /// A netlist that uses the test models: a title, `.osdi`, then `body`.

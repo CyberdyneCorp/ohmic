@@ -13,7 +13,9 @@ mod framework;
 
 /// A table that the simulator reads through pointers.
 #[repr(transparent)]
-pub struct Shared<T>(pub T);
+pub struct Shared<T> {
+    pub table: T,
+}
 
 // SAFETY: every table is constant, but for the limiting functions and the
 // message function, which the simulator writes once before it uses the library.
@@ -33,7 +35,8 @@ macro_rules! export {
         pub static OSDI_NUM_DESCRIPTORS: u32 = 4;
         /// The models.
         #[unsafe(no_mangle)]
-        pub static OSDI_DESCRIPTORS: models::Shared<[$descriptor; 4]> = models::Shared($describe());
+        pub static OSDI_DESCRIPTORS: models::Shared<[$descriptor; 4]> =
+            models::Shared { table: $describe() };
     };
 }
 pub(crate) use export;
