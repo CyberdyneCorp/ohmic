@@ -53,9 +53,19 @@ fn the_error_estimate_predicts_the_step_for_a_given_tolerance() {
 }
 
 #[test]
-fn extrapolation_follows_a_line() {
-    let history = history(&UNEVEN, |t| 3.0 * t - 1.0, |_| 3.0);
-    let mut x = [0.0; 2];
-    history.extrapolate(2.0, &mut x);
-    assert!((x[1] - 5.0).abs() < 1e-12);
+fn extrapolation_follows_a_line_and_then_a_parabola() {
+    let line = |t: f64| 3.0 * t - 1.0;
+    let parabola = |t: f64| 2.0 * t * t + line(t);
+    let guess = |charge: fn(f64) -> f64, smooth_points| {
+        let mut x = [0.0, 9.0];
+        history(&UNEVEN, charge, |_| 0.0).extrapolate(2.0, smooth_points, &mut x);
+        x[1]
+    };
+    // Before the second smooth point there is nothing to continue.
+    assert_eq!(guess(|t| 3.0 * t - 1.0, 1), 9.0);
+    assert!((guess(|t| 3.0 * t - 1.0, 2) - line(2.0)).abs() < 1e-12);
+    for smooth_points in [3, 7] {
+        let x = guess(|t| 2.0 * t * t + 3.0 * t - 1.0, smooth_points);
+        assert!((x - parabola(2.0)).abs() < 1e-12);
+    }
 }

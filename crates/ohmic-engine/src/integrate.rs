@@ -9,6 +9,9 @@ const HIGHEST_ORDER: usize = 6;
 /// Earlier points that the error estimate of the highest order needs.
 const DEPTH: usize = HIGHEST_ORDER + 1;
 
+/// Points through which the first guess of a step is continued.
+const PREDICTOR_POINTS: usize = 3;
+
 /// One accepted point.
 #[derive(Clone, Debug)]
 struct Point {
@@ -49,12 +52,20 @@ impl History {
         }
     }
 
-    /// Continues every unknown to `time` along a straight line.
-    pub(crate) fn extrapolate(&self, time: f64, x: &mut [f64]) {
-        let (latest, before) = (&self.points[0], &self.points[1]);
-        let share = (time - latest.time) / (latest.time - before.time);
-        for (value, (&now, &then)) in x.iter_mut().zip(latest.x.iter().zip(&before.x)) {
-            *value = now + share * (now - then);
+    /// Continues every unknown to `time` along a parabola or a straight line,
+    /// or not at all, as `smooth_points` since the last corner allow.
+    pub(crate) fn extrapolate(&self, time: f64, smooth_points: u32, x: &mut [f64]) {
+        let count = (smooth_points as usize).min(PREDICTOR_POINTS);
+        if count < 2 {
+            return;
+        }
+        let points = || self.points.iter().take(count);
+        x.fill(0.0);
+        for (j, point) in points().enumerate() {
+            let weight = lagrange(time, points().map(|p| p.time), j);
+            for (value, known) in x.iter_mut().zip(&point.x) {
+                *value += weight * known;
+            }
         }
     }
 }
@@ -116,6 +127,14 @@ impl Formula {
     }
 }
 
+/// The value at `time` of the polynomial that is 1 at point `j` and 0 at every
+/// other point.
+fn lagrange(time: f64, points: impl Iterator<Item = f64> + Clone, j: usize) -> f64 {
+    let at = points.clone().nth(j).unwrap_or(time);
+    let others = points.enumerate().filter(|&(k, _)| k != j);
+    others.fold(1.0, |value, (_, other)| value * (time - other) / (at - other))
+}
+
 /// The slope at `time` of the polynomial that is 1 at point `j`, and 0 at
 /// `time` and at every other point.
 fn lagrange_slope(time: f64, points: impl Iterator<Item = f64> + Clone, j: usize) -> f64 {
@@ -168,37 +187,40 @@ pub(crate) fn error_limit(
     let step = candidate.time - latest.time;
     let factor = error_factor(options.method, order);
     let depth = order as usize + 1;
-    let mut worst = ErrorLimit { step: f64::INFINITY, row: 1 };
+    let mut times = [candidate.time; DEPTH + 1];
+    let mut charges: [&[f64]; DEPTH + 1] = [candidate.charge; DEPTH + 1];
+    for (index, point) in history.points.iter().take(depth).enumerate() {
+        (times[index + 1], charges[index + 1]) = (point.time, &point.charge);
+    }
+    let (times, charges) = (&times[..=depth], &charges[..=depth]);
+    // The largest step is a power of this ratio, which is the same for all rows.
+    let (mut ratio, mut worst) = (f64::INFINITY, 1);
     let mut differences = [0.0; DEPTH + 1];
     for (row, &charge) in candidate.charge.iter().enumerate().skip(1) {
-        differences[0] = charge;
-        for (slot, point) in differences[1..=depth].iter_mut().zip(&history.points) {
-            *slot = point.charge[row];
+        for (slot, charges) in differences.iter_mut().zip(charges) {
+            *slot = charges[row];
         }
-        let difference = divided_difference(&mut differences[..=depth], candidate.time, history);
+        let difference = divided_difference(&mut differences[..=depth], times);
 
         let current = candidate.rate[row].abs().max(latest.rate[row].abs());
         let largest = charge.abs().max(latest.charge[row].abs()).max(options.chgtol);
         let tolerance =
             (options.abstol + options.reltol * current).max(options.reltol * largest / step);
         let error = (factor * difference.abs()).max(options.abstol);
-        let allowed = (options.trtol * tolerance / error).powf(1.0 / f64::from(order));
-        if allowed < worst.step {
-            worst = ErrorLimit { step: allowed, row };
+        let allowed = options.trtol * tolerance / error;
+        if allowed < ratio {
+            (ratio, worst) = (allowed, row);
         }
     }
-    worst
+    ErrorLimit { step: ratio.powf(1.0 / f64::from(order)), row: worst }
 }
 
-/// Newton's divided difference over a new value and the latest points.
-fn divided_difference(values: &mut [f64], time: f64, history: &History) -> f64 {
-    let at = |index: usize| match index {
-        0 => time,
-        _ => history.points[index - 1].time,
-    };
+/// Newton's divided difference over `values` at `times`.
+fn divided_difference(values: &mut [f64], times: &[f64]) -> f64 {
     for span in 1..values.len() {
         for index in 0..values.len() - span {
-            values[index] = (values[index] - values[index + 1]) / (at(index) - at(index + span));
+            values[index] =
+                (values[index] - values[index + 1]) / (times[index] - times[index + span]);
         }
     }
     values[0]
