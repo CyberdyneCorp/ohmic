@@ -84,21 +84,21 @@ impl<const N: usize> Totals<N> {
     }
 
     /// Adds a flow from a point to the centre.
-    pub(crate) fn to_centre(&mut self, from: usize, flow: Dual<N>) {
+    pub(crate) fn add_to_centre(&mut self, from: usize, flow: Dual<N>) {
         let row = self.row(flow);
         self.points[from].add(&row);
         self.centre.subtract(&row);
     }
 
     /// Adds a flow from the centre to a point.
-    pub(crate) fn from_centre(&mut self, to: usize, flow: Dual<N>) {
+    pub(crate) fn add_from_centre(&mut self, to: usize, flow: Dual<N>) {
         let row = self.row(flow);
         self.points[to].subtract(&row);
         self.centre.add(&row);
     }
 
     /// Adds a flow from one point to another.
-    pub(crate) fn between(&mut self, from: usize, to: usize, flow: Dual<N>) {
+    pub(crate) fn add_between(&mut self, from: usize, to: usize, flow: Dual<N>) {
         let row = self.row(flow);
         self.points[from].add(&row);
         self.points[to].subtract(&row);
@@ -195,11 +195,11 @@ mod tests {
         });
         let found = stamp(&|out| {
             let mut totals = Totals::new(&[0.0; 2]);
-            totals.to_centre(0, flows[0]);
-            totals.between(0, 1, flows[1]);
+            totals.add_to_centre(0, flows[0]);
+            totals.add_between(0, 1, flows[1]);
             star.currents(out, -1.0, &totals);
             let mut totals = Totals::new(&[0.0; 2]);
-            totals.from_centre(0, flows[1] * -1.0);
+            totals.add_from_centre(0, flows[1] * -1.0);
             star.charges(out, -1.0, &totals);
         });
         assert_eq!(found, expected);
