@@ -1,0 +1,54 @@
+# Ohmic development tasks. Run `just` to list them.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# Rust version the workspace promises to build with (`rust-version` in Cargo.toml).
+msrv := "1.88.0"
+
+# List every recipe.
+default:
+    @just --list --unsorted
+
+# Build the whole workspace (debug).
+[group('build')]
+build:
+    cargo build --locked --workspace
+
+# Build the whole workspace with optimizations.
+[group('build')]
+release:
+    cargo build --locked --workspace --release
+
+# Type-check on the minimum supported Rust version.
+[group('build')]
+msrv:
+    RUSTUP_TOOLCHAIN={{ msrv }} cargo check --locked --workspace --all-features --all-targets
+
+# Format all Rust code.
+[group('quality')]
+fmt:
+    cargo fmt --all
+
+# Fail if any Rust code is unformatted.
+[group('quality')]
+fmt-check:
+    cargo fmt --all -- --check
+
+# Run clippy on every crate, target and feature, failing on warnings.
+[group('quality')]
+lint:
+    cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+
+# Build the API documentation, failing on warnings and broken links.
+[group('quality')]
+doc-check:
+    RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps --all-features
+
+# Run every test, documentation examples included.
+[group('test')]
+test:
+    cargo test --locked --workspace --all-features
+
+# Everything CI runs, in the order that fails fastest.
+[group('quality')]
+ci: fmt-check lint test doc-check
