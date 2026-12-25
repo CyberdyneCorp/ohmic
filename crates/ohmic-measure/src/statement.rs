@@ -27,6 +27,8 @@ pub(crate) enum Kind {
     Delay { trigger: Point, target: Point },
     /// Where an event happens.
     When(Event),
+    /// The value of a signal in results that are a single point.
+    Value(String),
     /// The value of a signal at a point.
     Find { signal: String, at: Point },
     /// The slope of a signal at a point.
@@ -116,6 +118,9 @@ pub(crate) fn parse(
             Ok(Kind::When(event))
         }
         "find" => {
+            if let [_] = rest {
+                return Ok(Kind::Value(parser.signal("find")?));
+            }
             let (signal, at) = parser.signal_and_point()?;
             Ok(Kind::Find { signal, at })
         }

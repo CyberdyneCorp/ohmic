@@ -67,7 +67,7 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Capacitor | `C1 a b value [ic=]` |
 | Inductor | `L1 a b value [ic=]` |
 | Coupling | `K1 L1 L2 k`, with `k` from -1 to 1 |
-| Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform]` |
+| Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms]]`. With `portnum` it is a [port](analyses.md#s-parameters) |
 | Current source | `I1 from to ...`, with the current flowing through the source from the first node to the second |
 | Voltage-controlled voltage, current | `E1 + - c+ c- gain`, `G1 from to c+ c- gain` |
 | Current-controlled current, voltage | `F1 from to Vname gain`, `H1 + - Vname gain` |

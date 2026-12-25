@@ -15,6 +15,7 @@ pub mod lookup;
 pub mod raw;
 pub mod signal;
 pub mod tee;
+pub mod touchstone;
 
 pub use csv::CsvWriter;
 pub use decimate::{AxisScale, Bucket, Decimator, Trace, View};
@@ -24,6 +25,11 @@ pub use lookup::{interpolate, monotonic_runs, nearest};
 pub use raw::{RawEncoding, RawError, RawPlot, RawWriter, read_raw};
 pub use signal::{Part, Signal};
 pub use tee::TeeSink;
+pub use touchstone::write_touchstone;
+
+/// The analysis names of the tables of `.disto`: second and third harmonic of
+/// one tone, then the products of two at `f1+f2`, `f1-f2` and `2 f1-f2`.
+pub const DISTORTION: [&str; 5] = ["disto2", "disto3", "distosum", "distodiff", "distoim3"];
 
 /// What a column measures, which sets its unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -76,24 +82,28 @@ pub struct Variable {
 /// Describes the rows an analysis is about to produce.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TableInfo {
-    /// Short analysis name: `op`, `dc`, `tran`, `ac` or `noise`.
+    /// Short analysis name, as in the netlist: `op`, `dc`, `tran`, `ac` and so on.
     pub analysis: &'static str,
     /// The title line of the netlist.
     pub title: String,
     /// Whether every value is a real and imaginary pair, the scale included.
     pub complex: bool,
-    /// The columns. The first one is the scale, except for `op`, which has none.
+    /// The columns. The first one is the scale if [`TableInfo::has_scale`].
     pub variables: Vec<Variable>,
 }
 
 impl TableInfo {
     /// Whether the first column is the scale the others depend on. Operating
-    /// points and integrated noise are single points without one.
+    /// points, transfer functions, poles and zeros, integrated noise and
+    /// sensitivities at DC are single points without one.
     #[must_use]
     pub fn has_scale(&self) -> bool {
-        !self.variables.is_empty()
-            && self.analysis != "op"
-            && self.analysis != raw::INTEGRATED_NOISE
+        let Some(first) = self.variables.first() else { return false };
+        match self.analysis {
+            "op" | "tf" | "pz" | raw::INTEGRATED_NOISE => false,
+            "sens" => first.quantity == Quantity::Frequency,
+            _ => true,
+        }
     }
 
     /// How many numbers a row holds: one per variable, or two when complex.

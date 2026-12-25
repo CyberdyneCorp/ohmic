@@ -3,11 +3,9 @@
 //! This is the Shichman-Hodges model of SPICE2 with the doping-tail parameter
 //! `b` of the Sydney University model, which ngspice also has.
 
-use std::sync::Arc;
-
 use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
-    DeviceModel, ElementSpec, EvalContext, Layout, ModelCard, NoiseSource, Options, Stamps,
+    DeviceModel, ElementSpec, EvalContext, Layout, ModelCard, NoiseSource, Options, Stamps, Tunable,
 };
 
 use crate::channel_noise::ChannelNoise;
@@ -20,6 +18,7 @@ use crate::physics::{
 };
 use crate::stamp::{Controls, NoiseList, Series};
 use crate::star::{Star, Totals};
+use crate::tune::{Written, multiplier, same_nodes};
 
 /// How the transconductance parameter follows the temperature.
 #[derive(Clone, Copy, Debug)]
@@ -201,7 +200,7 @@ const DRAIN: usize = 1;
 #[derive(Clone, Debug)]
 pub(crate) struct Jfet {
     name: String,
-    card: Arc<JfetCard>,
+    card: Written<JfetCard>,
     area: f64,
     multiplier: f64,
     off: bool,
@@ -223,7 +222,7 @@ impl Jfet {
     pub(crate) fn new(
         spec: &ElementSpec,
         [drain, gate, source]: [Unknown; 3],
-        card: Arc<JfetCard>,
+        card: Written<JfetCard>,
         options: &Options,
         layout: &mut dyn Layout,
     ) -> SimResult<Self> {
@@ -361,11 +360,25 @@ impl DeviceModel for Jfet {
             "area" => next.area = above_zero(&self.name, name, value)?,
             "m" => next.multiplier = above_zero(&self.name, name, value)?,
             _ if next.temperature.set(name, value) => {}
+            _ if next.card.change(name, value, |card| JfetCard::read(&self.name, card))? => {
+                let series = |card: &JfetCard| {
+                    [card.drain_resistance, card.source_resistance].map(|ohms| ohms > 0.0)
+                };
+                same_nodes(&self.name, name, series(&self.card) == series(&next.card))?;
+            }
             _ => return Ok(false),
         }
         next.refresh()?;
         *self = next;
         Ok(true)
+    }
+
+    fn tunables(&self) -> Vec<Tunable> {
+        let mut list = vec![Tunable::new("area", self.area)];
+        list.extend(multiplier(self.multiplier));
+        list.push(Tunable::new("temp", self.temperature.kelvin() - CELSIUS));
+        list.extend(self.card.tunables());
+        list
     }
 
     /// Voltages and currents have the sign of an n-channel device, as in ngspice.

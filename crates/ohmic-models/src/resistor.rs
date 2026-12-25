@@ -1,15 +1,14 @@
 //! `R`: linear resistor with geometry, temperature coefficients and noise.
 
-use std::sync::Arc;
-
 use ohmic_base::{MatrixSlot, SimResult, Unknown};
 use ohmic_device::{
-    DeviceModel, ElementSpec, EvalContext, Layout, ModelCard, NoiseSource, Options, Stamps,
+    DeviceModel, ElementSpec, EvalContext, Layout, ModelCard, NoiseSource, Options, Stamps, Tunable,
 };
 
 use crate::params::{Reader, above_zero, device_error, finite};
 use crate::physics::{CELSIUS, InstanceTemperature};
 use crate::stamp::{Conductance, NoiseList, VoltageBranch};
+use crate::tune::{Written, multiplier};
 
 /// Temperature coefficients; on an instance they replace those of the model.
 #[derive(Clone, Copy, Debug, Default)]
@@ -89,7 +88,7 @@ struct Origin {
     value: Option<f64>,
     length: Option<f64>,
     width: Option<f64>,
-    model: Option<Arc<ResistorModel>>,
+    model: Option<Written<ResistorModel>>,
 }
 
 impl Origin {
@@ -138,7 +137,7 @@ impl Resistor {
         spec: &ElementSpec,
         ends: [Unknown; 2],
         value: Option<f64>,
-        model: Option<Arc<ResistorModel>>,
+        model: Option<Written<ResistorModel>>,
         layout: &mut dyn Layout,
     ) -> SimResult<Self> {
         let mut reader = Reader::instance(spec);
@@ -284,11 +283,36 @@ impl DeviceModel for Resistor {
             "tc2" => next.coefficients.second = Some(finite(&self.name, name, value)?),
             "tce" => next.coefficients.exponential = Some(finite(&self.name, name, value)?),
             _ if next.temperature.set(name, value) => {}
-            _ => return Ok(false),
+            _ => {
+                let Some(model) = &mut next.origin.model else { return Ok(false) };
+                if !model.change(name, value, |card| ResistorModel::read(&self.name, card))? {
+                    return Ok(false);
+                }
+            }
         }
         next.refresh()?;
         *self = next;
         Ok(true)
+    }
+
+    fn tunables(&self) -> Vec<Tunable> {
+        let ohms = self.origin.ohms(&self.name).ok().filter(|ohms| *ohms != 0.0);
+        let value = ohms.map(|ohms| Tunable::new("r", ohms).principal());
+        let mut list: Vec<_> = value.into_iter().chain(multiplier(self.multiplier)).collect();
+        let Coefficients { first, second, exponential } = self.coefficients;
+        let drifts = first.or(second).or(exponential).is_some() || self.origin.model.is_some();
+        let given = [
+            ("temp", drifts.then(|| self.temperature.kelvin() - CELSIUS)),
+            ("tc1", first),
+            ("tc2", second),
+            ("tce", exponential),
+            ("l", self.origin.length),
+            ("w", self.origin.width),
+        ];
+        list.extend(given.iter().filter_map(|&(name, value)| Some(Tunable::new(name, value?))));
+        list.extend(self.ac.map(|ac| Tunable::new("ac", ac).reactive()));
+        list.extend(self.origin.model.iter().flat_map(Written::tunables));
+        list
     }
 
     fn query(&self, name: &str, cx: &EvalContext<'_>) -> Option<f64> {

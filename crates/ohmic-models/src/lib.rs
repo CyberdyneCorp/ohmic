@@ -33,6 +33,7 @@ mod stamp;
 mod star;
 mod storage;
 mod switch;
+mod tune;
 mod waveform;
 
 pub use build::build;

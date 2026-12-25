@@ -14,10 +14,10 @@
 mod card;
 mod law;
 
-use std::sync::Arc;
-
 use ohmic_base::{MatrixSlot, SimResult, Unknown};
-use ohmic_device::{DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Stamps};
+use ohmic_device::{
+    DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Stamps, Tunable,
+};
 
 pub(crate) use card::BjtCard;
 use law::{Areas, BjtLaw, Core};
@@ -28,6 +28,7 @@ use crate::params::{Reader, above_zero};
 use crate::physics::{CELSIUS, InstanceTemperature};
 use crate::stamp::{Controls, Flow, NoiseList, Series};
 use crate::star::{Star, Totals};
+use crate::tune::{Written, multiplier, same_nodes};
 
 /// Siemens between the amperes of the filtered current and the volts of its
 /// unknown. It makes `vntol` on that unknown mean `abstol` amperes.
@@ -129,7 +130,7 @@ struct Nodes {
 #[derive(Clone, Debug)]
 pub(crate) struct Bjt {
     name: String,
-    card: Arc<BjtCard>,
+    card: Written<BjtCard>,
     areas: [Option<f64>; 3],
     multiplier: f64,
     off: bool,
@@ -148,7 +149,7 @@ impl Bjt {
     pub(crate) fn new(
         spec: &ElementSpec,
         terminals: [Unknown; 4],
-        card: Arc<BjtCard>,
+        card: Written<BjtCard>,
         options: &Options,
         layout: &mut dyn Layout,
     ) -> SimResult<Self> {
@@ -268,25 +269,17 @@ fn wire(
     layout: &mut dyn Layout,
 ) -> (Nodes, Wiring) {
     let name = &spec.name;
-    let resistive = |nominal: f64| nominal > 0.0;
-    let (collector_series, inner_collector) = Series::new(
-        layout,
-        name,
-        "collector",
-        collector,
-        resistive(card.collector_resistance.nominal),
-    );
-    let has_base =
-        resistive(card.base_resistance.nominal) && resistive(card.least_base_resistance.nominal);
+    let [has_collector, has_base, has_emitter, delayed] = card.nodes();
+    let (collector_series, inner_collector) =
+        Series::new(layout, name, "collector", collector, has_collector);
     let inner_base = if has_base { layout.internal_node(name, "base") } else { base };
     let (emitter_series, inner_emitter) =
-        Series::new(layout, name, "emitter", emitter, resistive(card.emitter_resistance.nominal));
+        Series::new(layout, name, "emitter", emitter, has_emitter);
     let vbe = [inner_base, inner_emitter];
     let vbc = [inner_base, inner_collector];
     let collected = [inner_collector, inner_emitter];
     let external = [base, inner_collector];
     let well = [substrate, if card.vertical { inner_collector } else { inner_base }];
-    let delayed = card.excess_phase > 0.0 && card.forward_transit.nominal > 0.0;
     let wiring = Wiring {
         collector: collector_series,
         emitter: emitter_series,
@@ -373,11 +366,24 @@ impl DeviceModel for Bjt {
             "areac" => next.areas[2] = Some(above_zero(&self.name, name, value)?),
             "m" => next.multiplier = above_zero(&self.name, name, value)?,
             _ if next.temperature.set(name, value) => {}
+            _ if next.card.change(name, value, |card| BjtCard::read(&self.name, card))? => {
+                same_nodes(&self.name, name, self.card.nodes() == next.card.nodes())?;
+            }
             _ => return Ok(false),
         }
         next.refresh()?;
         *self = next;
         Ok(true)
+    }
+
+    fn tunables(&self) -> Vec<Tunable> {
+        let mut list = vec![Tunable::new("area", effective(self.areas).emitter)];
+        list.extend(multiplier(self.multiplier));
+        let own = ["areab", "areac"].iter().zip(&self.areas[1..]);
+        list.extend(own.filter_map(|(&name, &area)| Some(Tunable::new(name, area?))));
+        list.push(Tunable::new("temp", self.temperature.kelvin() - CELSIUS));
+        list.extend(self.card.tunables());
+        list
     }
 
     /// Voltages have the sign of an npn transistor; currents flow into the

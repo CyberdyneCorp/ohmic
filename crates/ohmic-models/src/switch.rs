@@ -2,7 +2,7 @@
 
 use ohmic_base::{SimResult, StateSlot, Unknown};
 use ohmic_device::{
-    DeviceModel, ElementSpec, EvalContext, Layout, ModelCard, NoiseSource, Options, Stamps,
+    DeviceModel, ElementSpec, EvalContext, Layout, ModelCard, NoiseSource, Options, Stamps, Tunable,
 };
 
 use crate::controlled::Control;
@@ -149,8 +149,8 @@ impl DeviceModel for Switch {
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
         let by_current = matches!(self.control, Control::Current(_));
         match name {
-            "ron" => self.model.on = above_zero(&self.name, name, value)?,
-            "roff" => self.model.off = above_zero(&self.name, name, value)?,
+            "ron" | ":ron" => self.model.on = above_zero(&self.name, name, value)?,
+            "roff" | ":roff" => self.model.off = above_zero(&self.name, name, value)?,
             "vt" if !by_current => self.model.threshold = finite(&self.name, name, value)?,
             "it" if by_current => self.model.threshold = finite(&self.name, name, value)?,
             "vh" if !by_current => self.model.hysteresis = finite(&self.name, name, value)?,
@@ -158,6 +158,10 @@ impl DeviceModel for Switch {
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    fn tunables(&self) -> Vec<Tunable> {
+        vec![Tunable::new(":ron", self.model.on), Tunable::new(":roff", self.model.off)]
     }
 
     fn query(&self, name: &str, cx: &EvalContext<'_>) -> Option<f64> {

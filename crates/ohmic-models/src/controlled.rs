@@ -1,10 +1,11 @@
 //! `E`, `F`, `G` and `H`: linear controlled sources.
 
 use ohmic_base::{MatrixSlot, SimResult, Unknown};
-use ohmic_device::{DeviceModel, ElementSpec, EvalContext, Layout, Stamps};
+use ohmic_device::{DeviceModel, ElementSpec, EvalContext, Layout, Stamps, Tunable};
 
 use crate::params::{Reader, above_zero, finite};
 use crate::stamp::VoltageBranch;
+use crate::tune::multiplier;
 
 /// What the source follows: the difference of two node voltages, or one branch current.
 #[derive(Clone, Copy, Debug)]
@@ -116,6 +117,12 @@ impl DeviceModel for Controlled {
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    fn tunables(&self) -> Vec<Tunable> {
+        let mut list = vec![Tunable::new("gain", self.gain)];
+        list.extend(multiplier(self.multiplier));
+        list
     }
 
     fn query(&self, name: &str, cx: &EvalContext<'_>) -> Option<f64> {

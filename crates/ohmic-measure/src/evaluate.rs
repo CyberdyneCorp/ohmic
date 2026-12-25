@@ -13,7 +13,28 @@ use crate::wave::{Position, ROUNDING, Scale, Summary};
 use crate::{Measurement, code};
 
 /// The analyses a statement can name.
-const ANALYSES: [&str; 5] = ["op", "dc", "ac", "tran", "noise"];
+const ANALYSES: [&str; 14] = [
+    "op",
+    "dc",
+    "ac",
+    "tran",
+    "noise",
+    "tf",
+    "sens",
+    "pz",
+    "sp",
+    "disto2",
+    "disto3",
+    "distosum",
+    "distodiff",
+    "distoim3",
+];
+
+/// `find` needs a place on the scale, if there is one.
+const NO_PLACE: &str = "`at` or `when` is missing";
+
+/// Analyses with results that may be a single point.
+const POINTS: [&str; 4] = ["op", "tf", "sens", "pz"];
 
 pub(crate) fn evaluate(
     statements: &[(String, Span)],
@@ -66,7 +87,8 @@ impl<'a> Words<'a> {
         };
         let Some(analysis) = ANALYSES.into_iter().find(|name| first.is(name)) else {
             let message = format!("measurements on `{}` are not supported", first.text);
-            let help = "start with the analysis: tran, dc, ac, noise or op";
+            let help = "start with the analysis: tran, dc, ac, noise, op, tf, sens, pz, sp or a table of \
+                        disto such as disto2";
             let error = Diagnostic::error(code::UNSUPPORTED, message, place.token(first));
             return Err(error.with_help(help).into());
         };
@@ -95,9 +117,13 @@ impl Data<'_> {
         if let Kind::Parameter(value) = kind {
             return Ok(*value);
         }
+        if let Kind::Value(signal) = kind {
+            return self.only_value(signal, place);
+        }
         if self.scale.is_none() {
             let Some(x) = self.table.scale() else {
-                let message = "the results are a single point, so only `param` can be used";
+                let message = "the results are a single point, so only `param` and \
+                               `find` without `at` can be used";
                 return Err(Failure::Unmeasured(message.into()));
             };
             self.scale = Some(Scale::new(x));
@@ -109,6 +135,15 @@ impl Data<'_> {
             return Ok(value);
         }
         Err(Failure::Unmeasured(format!("the result is not a finite number ({value})")))
+    }
+
+    /// The value of a signal when there is only one.
+    fn only_value(&self, signal: &str, place: Place<'_>) -> Result<f64, Failure> {
+        if self.table.info.has_scale() || !POINTS.contains(&self.table.info.analysis) {
+            return Err(place.malformed(NO_PLACE));
+        }
+        let signal = Signal::resolve(&self.table.info, signal).map_err(Failure::Unmeasured)?;
+        signal.values(self.table).first().copied().ok_or_else(no_data)
     }
 }
 
@@ -132,6 +167,7 @@ impl Query<'_> {
     ) -> Result<f64, Failure> {
         match kind {
             Kind::Parameter(value) => Ok(*value),
+            Kind::Value(_) => Err(place.malformed(NO_PLACE)),
             Kind::Delay { trigger, target } => {
                 let start = self.scale_at(trigger, "the trigger", place, diagnostics)?;
                 Ok(self.scale_at(target, "the target", place, diagnostics)? - start)

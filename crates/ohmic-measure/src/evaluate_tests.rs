@@ -200,13 +200,15 @@ fn harmless_oddities_are_warned_about() {
 }
 
 #[test]
-fn an_operating_point_only_has_parameters() {
+fn an_operating_point_has_parameters_and_values() {
     let mut op = table("op");
     op.columns.iter_mut().for_each(|column| column.truncate(1));
-    let (results, diagnostics) = run_on(&op, &["op a param='vdd'", "op b max v(a)"]);
+    let statements = ["op a param='vdd'", "op b max v(a)", "op c find v(a)"];
+    let (results, diagnostics) = run_on(&op, &statements);
     assert!(diagnostics.is_empty());
     assert_eq!(results[0].value, Ok(2.0));
     assert!(results[1].value.as_ref().unwrap_err().contains("single point"));
+    assert_eq!(results[2].value, Ok(op.columns[1][0]));
 }
 
 #[test]

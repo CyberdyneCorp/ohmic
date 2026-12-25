@@ -6,7 +6,7 @@ use ohmic_device::{Circuit, FrequencySweep};
 use ohmic_linalg::SparseLu;
 use ohmic_results::{Observer, Quantity, Run};
 
-use crate::evaluate::{Conditions, Solution};
+use crate::evaluate::{Conditions, Evaluation, Solution};
 use crate::frequency;
 use crate::newton::{Newton, solver_error};
 use crate::op::Search;
@@ -28,9 +28,28 @@ pub(crate) struct Linearised<'a> {
 }
 
 impl<'a> Linearised<'a> {
-    /// Finds the operating point and the derivatives there.
+    /// Finds the operating point and the derivatives there for AC analysis.
     pub(crate) fn new(
         circuit: &'a Circuit,
+        observer: &mut dyn Observer,
+        cancel: &CancelToken,
+    ) -> SimResult<Self> {
+        Self::find(circuit, true, observer, cancel)
+    }
+
+    /// The same with the derivatives of the DC equations, which differ where a
+    /// device has separate values for AC.
+    pub(crate) fn at_dc(
+        circuit: &'a Circuit,
+        observer: &mut dyn Observer,
+        cancel: &CancelToken,
+    ) -> SimResult<Self> {
+        Self::find(circuit, false, observer, cancel)
+    }
+
+    fn find(
+        circuit: &'a Circuit,
+        small_signal: bool,
         observer: &mut dyn Observer,
         cancel: &CancelToken,
     ) -> SimResult<Self> {
@@ -38,7 +57,7 @@ impl<'a> Linearised<'a> {
         let search = Search::new(circuit, false, cancel);
         let mut solution = search.solve(&mut newton, observer)?;
         newton.evaluation.settle(circuit, &search.conditions, &mut solution)?;
-        let conditions = Conditions { small_signal: true, ..search.conditions };
+        let conditions = Conditions { small_signal, ..search.conditions };
         newton.evaluation.run(&circuit.batches, &conditions.at(&solution, false));
         Ok(Self {
             circuit,
@@ -48,6 +67,11 @@ impl<'a> Linearised<'a> {
             values: vec![Complex64::ZERO; newton.map().len()],
             newton,
         })
+    }
+
+    /// The equations and their derivatives at the operating point.
+    pub(crate) const fn evaluation(&self) -> &Evaluation {
+        &self.newton.evaluation
     }
 
     /// Factors `G + j omega C` and returns the solver for it.

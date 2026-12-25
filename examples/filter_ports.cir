@@ -1,0 +1,20 @@
+Butterworth low-pass filter between two 50 ohm ports
+* A third-order filter with a corner at 100 MHz. V1 and V2 are the ports of
+* `.sp`; their impedance z0 is in series with them in every analysis.
+*
+* Expected: S21 falls by 3.0103 dB at the corner and by about 18 dB per octave above.
+*
+* Try: ohmic run examples/filter_ports.cir
+*      ohmic run examples/filter_ports.cir -o filter.s2p
+
+.param fc=100meg r=50 wc={2*3.141592653589793*fc}
+V1 in  0   portnum 1 z0 {r}
+L1 in  mid {r/wc}
+C1 mid 0   {2/(r*wc)}
+L2 mid out {r/wc}
+V2 out 0   portnum 2 z0 {r}
+
+.sp dec 100 10meg 1g
+.meas sp corner  find db(s_2_1) at={fc}
+.meas sp octave  find db(s_2_1) at={2*fc}
+.end

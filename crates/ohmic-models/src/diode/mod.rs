@@ -13,10 +13,10 @@
 
 mod card;
 
-use std::sync::Arc;
-
 use ohmic_base::{SimResult, Unknown};
-use ohmic_device::{DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Stamps};
+use ohmic_device::{
+    DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Stamps, Tunable,
+};
 
 pub(crate) use card::DiodeCard;
 use card::DiodeLaw;
@@ -26,6 +26,7 @@ use crate::limit;
 use crate::params::{Reader, above_zero, not_negative};
 use crate::physics::{CELSIUS, InstanceTemperature};
 use crate::stamp::{Controls, Flow, NoiseList, Series};
+use crate::tune::{Written, multiplier, same_nodes};
 
 /// Size of an instance, in units of the diode the model describes.
 #[derive(Clone, Copy, Debug)]
@@ -39,7 +40,7 @@ struct Size {
 #[derive(Clone, Debug)]
 pub(crate) struct Diode {
     name: String,
-    card: Arc<DiodeCard>,
+    card: Written<DiodeCard>,
     size: Size,
     off: bool,
     initial: Option<f64>,
@@ -56,7 +57,7 @@ impl Diode {
     pub(crate) fn new(
         spec: &ElementSpec,
         [anode, cathode]: [Unknown; 2],
-        card: Arc<DiodeCard>,
+        card: Written<DiodeCard>,
         options: &Options,
         layout: &mut dyn Layout,
     ) -> SimResult<Self> {
@@ -167,11 +168,27 @@ impl DeviceModel for Diode {
             "pj" | "perim" => next.size.perimeter = not_negative(&self.name, name, value)?,
             "m" => next.size.multiplier = above_zero(&self.name, name, value)?,
             _ if next.temperature.set(name, value) => {}
+            _ if next.card.change(name, value, |card| DiodeCard::read(&self.name, card))? => {
+                let series = [&self.card, &next.card].map(|card| card.resistance > 0.0);
+                same_nodes(&self.name, name, series[0] == series[1])?;
+            }
             _ => return Ok(false),
         }
         next.refresh()?;
         *self = next;
         Ok(true)
+    }
+
+    fn tunables(&self) -> Vec<Tunable> {
+        let Size { area, perimeter, .. } = self.size;
+        let mut list = vec![Tunable::new("area", area)];
+        list.extend(multiplier(self.size.multiplier));
+        if perimeter != 0.0 {
+            list.push(Tunable::new("pj", perimeter));
+        }
+        list.push(Tunable::new("temp", self.temperature.kelvin() - CELSIUS));
+        list.extend(self.card.tunables());
+        list
     }
 
     fn query(&self, name: &str, cx: &EvalContext<'_>) -> Option<f64> {

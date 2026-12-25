@@ -152,7 +152,7 @@ impl Elaborator {
                 ports.push(Vec::new());
                 continue;
             }
-            ports.push(self.port(&mut reader, info, index)?);
+            ports.push(self.connections(&mut reader, info, index)?);
         }
         if let Some((_, span)) = reader.tokens.next() {
             let names: Vec<_> = infos.iter().map(|info| format!("`{}`", info.name)).collect();
@@ -179,7 +179,7 @@ impl Elaborator {
     }
 
     /// Reads one port.
-    fn port(
+    fn connections(
         &mut self,
         reader: &mut Reader,
         info: &PortInfo,

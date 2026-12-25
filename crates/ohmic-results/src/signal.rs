@@ -187,7 +187,9 @@ fn resolve_part(info: &TableInfo, name: &str) -> Option<Signal> {
     let (function, arguments) = split_call(name)?;
     let (part, inner) = match Part::from_function(function) {
         // `im(v1)` is the magnitude of a current; `im(i(v1))` is an imaginary part.
-        Some(part) if arguments.contains('(') => (part, resolve_native(info, arguments)?),
+        Some(part) if arguments.contains('(') || find_column(info, arguments).is_some() => {
+            (part, resolve_native(info, arguments)?)
+        }
         _ => {
             let kind = function.chars().next().filter(|c| matches!(c, 'v' | 'i'))?;
             let part = Part::from_suffix(&function[1..])?;

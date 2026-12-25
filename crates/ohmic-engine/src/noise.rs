@@ -107,7 +107,7 @@ fn output_density(
 /// The devices only offer the excitation of all sources together. But a
 /// source adds its value to `f` linearly, so the change of `f` with the DC
 /// value is the same pattern with the opposite sign.
-fn input_pattern(circuit: &Circuit, source: &str) -> SimResult<Vec<(usize, f64)>> {
+pub(crate) fn input_pattern(circuit: &Circuit, source: &str) -> SimResult<Vec<(usize, f64)>> {
     for batch in &circuit.batches {
         let mut changed = [batch.clone()];
         if !changed[0].set_parameter(source, "dc", 0.0)? {
@@ -127,6 +127,6 @@ fn input_pattern(circuit: &Circuit, source: &str) -> SimResult<Vec<(usize, f64)>
         return Ok(differences.filter(|&(_, value)| value != 0.0).collect());
     }
     Err(SimError::Request(format!(
-        "the noise input `{source}` is not a voltage or current source of this circuit"
+        "the input `{source}` is not a voltage or current source of this circuit"
     )))
 }

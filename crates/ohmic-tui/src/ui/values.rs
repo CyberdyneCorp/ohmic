@@ -36,11 +36,12 @@ pub(crate) fn draw_point(
     }
     let rows = rows(dataset, &app.filter);
     let longest = dataset.data.signals().map(|v| width(dataset.data.name(v))).max().unwrap_or(0);
-    let end = (area.x + longest as i32 + 22).min(area.right() - 2);
+    let end = (area.x + longest as i32 + if dataset.data.is_complex() { 38 } else { 22 })
+        .min(area.right() - 2);
     if app.filtering || !app.filter.is_empty() {
         draw_filter(app, area, buffer, theme);
     } else {
-        buffer.set_string(area.x + 1, area.y, "Operating point", CellStyle::new().bold());
+        buffer.set_string(area.x + 1, area.y, point_title(dataset), CellStyle::new().bold());
     }
     let body = Rect::new(area.x, area.y + 1, area.width, area.height - 1);
     if rows.is_empty() {
@@ -53,10 +54,7 @@ pub(crate) fn draw_point(
                 buffer.set_string(body.x + 1, y, text, theme.faint().bold());
             }
             Row::Signal(variable) => {
-                let value = dataset.data.table().columns.get(*variable).and_then(|c| c.first());
-                let unit = unit(dataset.data.quantity(*variable));
-                let text =
-                    value.map_or_else(|| "–".to_owned(), |value| with_unit(*value, DIGITS, unit));
+                let text = point_value(dataset, *variable);
                 let x = write_right(buffer, end, y, &text, CellStyle::new());
                 let room = (x - body.x - 4).max(0) as usize;
                 let name = truncate(dataset.data.name(*variable), room);
@@ -65,6 +63,30 @@ pub(crate) fn draw_point(
         }
     }
     draw_scrollbar(buffer, body, dataset.top, rows.len(), theme);
+}
+
+/// What a table without a scale holds.
+fn point_title(dataset: &Dataset) -> &'static str {
+    match dataset.data.table().info.analysis {
+        "op" => "Operating point",
+        "tf" => "Transfer function",
+        "sens" => "Sensitivity",
+        "pz" => "Poles and zeros",
+        _ => "Values",
+    }
+}
+
+fn point_value(dataset: &Dataset, variable: usize) -> String {
+    let unit = unit(dataset.data.quantity(variable));
+    let shown = |value: f64| with_unit(value, DIGITS, unit);
+    match dataset.data.table().columns.get(variable).map(Vec::as_slice) {
+        Some([re, im, ..]) if dataset.data.is_complex() && *im != 0.0 => {
+            let sign = if *im < 0.0 { '-' } else { '+' };
+            format!("{} {sign} {}j", shown(*re), shown(im.abs()))
+        }
+        Some([value, ..]) => shown(*value),
+        _ => "–".to_owned(),
+    }
 }
 
 /// Paints the samples of the scale and of every plotted signal.

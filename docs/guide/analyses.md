@@ -9,6 +9,11 @@ A netlist may ask for several analyses. They run in the order written.
 | `.tran step stop [start [max_step]] [uic]` | Waveforms over time |
 | `.ac dec\|oct\|lin points start stop` | Small-signal response over frequency |
 | `.noise v(out[,ref]) V1 dec\|oct\|lin points start stop` | Noise density at the output, and referred to source `V1` |
+| `.tf v(out[,ref])\|i(V2) V1` | Gain from source `V1` to the output at DC, with input and output resistance |
+| `.sens v(out[,ref])\|i(V1) [ac dec\|oct\|lin points start stop]` | Derivative of the output by every parameter, at DC or over frequency |
+| `.pz in in_ref out out_ref cur\|vol pol\|zer\|pz` | Poles, zeros or both |
+| `.sp dec\|oct\|lin points start stop [1]` | S, Y and Z parameters of the ports; a last `1` adds noise |
+| `.disto dec\|oct\|lin points start stop [f2/f1]` | Harmonics of one tone, or the products of two |
 
 - `points` counts per decade or octave, or in total for `lin`.
 - In `.tran`, the simulator chooses its own time steps, never longer than `max_step`. The default is the
@@ -18,6 +23,107 @@ A netlist may ask for several analyses. They run in the order written.
 - The noise columns are `onoise_spectrum` and `inoise_spectrum`, in volts (or amperes, at the input of a
   current source) per root hertz.
 
+## Transfer function
+
+`.tf v(out) V1` gives `transfer_function`, `v1#input_impedance` and `output_impedance_at_v(out)`, or
+`v2#output_impedance` for `i(V2)`. A value of 1e20 stands for an open circuit, as in ngspice.
+
+## Sensitivity
+
+`.sens` gives the change of the output per unit of each parameter, as if the change were small:
+
+- `r1`, `c1`, `l1`, `k1`, `v1`, `i1` for the value of the element; `v1_acmag` and `v1_acphase` (per degree) in AC;
+- `m1_w`, `q1_area` or `r1_tc1` for a parameter of the element;
+- `d1:is` for a parameter of its model, changed for this element alone.
+
+The list has the values of the elements, sizes, temperature where it matters, and the parameters written in a
+model card. A model parameter left at its default, or given as zero, is not listed; write its value to see it.
+Parameters that choose an equation and expression sources are left out too.
+
+- Over frequency the result includes the shift of the operating point: a resistor that changes the bias of
+  a transistor also changes its gain.
+- The derivative by an inductance keeps the mutual inductances of `K` elements. The one by `k1` changes them.
+
+```spice deck
+What sets the output of a divider with a diode
+V1 in  0   5
+R1 in  out 1k
+R2 out 0   2k
+D1 out 0   dm
+.model dm d(is=1e-14 n=1.05)
+.sens v(out)
+.end
+```
+
+## Poles and zeros
+
+`.pz in 0 out 0 vol pz` examines the transfer from the voltage between the first two nodes to that between
+the next two; with `cur` a current enters the first pair instead. The results `pole(1)`, `zero(1)` and so on are complex, in
+radians per second, from the smallest to the largest.
+
+- Voltage sources with an `ac` value other than zero are taken out of the circuit, because the request says where the signal
+  enters. The others hold their voltage. With `vol`, a source across the input therefore needs an `ac` value.
+- A root that is both a pole and a zero is listed in both, for example that of a part the output does not feel.
+- The matrix is handled as a whole: a circuit may have up to 1500 nodes and branches. 300 take about half a second, and
+  700 about five.
+- Single roots are right to about 10 digits, also when they lie many decades apart. The exception is a root set by a
+  conductance that is lost beside a larger one at the same node, such as a leak of 1e12 ohms next to 1 ohm. A root of multiplicity `m` splits
+  into a cluster with a relative width near 1e-15 to the power `1/m`: 1e-5 for three equal poles is not a mistake.
+- Lossless resonances may show a real part of 1e-12 of their frequency or less instead of zero.
+
+## S-parameters
+
+A voltage source with `portnum` is a port. Ports are numbered from 1 without gaps:
+
+```spice deck
+Attenuator between two ports
+V1 in  0   portnum 1 z0 50
+V2 out 0   portnum 2 z0 50
+R1 in  a   16.6
+R2 a   0   66.9
+R3 a   out 16.6
+.sp dec 10 1meg 1g
+.meas sp loss find db(s_2_1) at=100meg
+.end
+```
+
+- `z0` is the reference impedance, 50 ohms by default. It is in series with the source in **every** analysis, as in
+  ngspice, so the operating point sees it too.
+- The columns are `s_1_1`, `s_2_1` and so on, the same with `y` and `z`, and `rbase`, the impedance of port 1. `z0_2` appears
+  when port 2 has another one. A matrix that does not exist is `NaN`.
+- With noise, `cy_1_1` and so on are the correlations of the noise currents of the shorted ports in A²/Hz. Two ports also have the
+  noise figure `nf` and the lowest one `nfmin` in decibels, the best source reflection `sopt` and the
+  noise resistance `rn` in ohms.
+- `ohmic run deck.cir -o filter.s2p` writes a Touchstone 1.1 file. It has one reference impedance, so parameters of ports that
+  differ are converted to that of port 1.
+
+## Distortion
+
+`.disto` computes the weak distortion of small signals from the curvature of the circuit at its operating point.
+`distof1 magnitude phase` on a source is the first tone, `distof2` the second.
+
+| Request | Results | `.meas` name |
+| --- | --- | --- |
+| Without `f2/f1` | Second and third harmonic | `disto2`, `disto3` |
+| With `f2/f1`, between 0 and 1 | Products at `f1+f2`, `f1-f2`, `2 f1-f2` | `distosum`, `distodiff`, `distoim3` |
+
+```spice deck
+Harmonics of a diode with 10 mV of signal
+V1 in 0   0.6 distof1 10m
+R1 in out 1k
+D1 out 0  dm
+.model dm d(is=1e-14)
+.disto dec 1 1k 10k
+.meas disto2 second find vm(out) at=1k
+.meas disto3 third  find vm(out) at=1k
+.end
+```
+
+- Values are amplitudes, listed at the frequency of the first tone. The second tone stays at `f2/f1` times the start
+  frequency while the first one is swept, as in ngspice.
+- Doubling the signal multiplies second-order results by four and third-order results by eight. This holds only
+  while the signal is small beside the 26 mV of a junction; use `.tran` for larger ones.
+
 ## Choosing what to keep
 
 `.save v(out) i(V1)` keeps only these columns. `.print tran v(out)` and `.plot` do the same. The list holds
@@ -25,7 +131,8 @@ for every analysis; when an analysis has none of the columns, all of its columns
 
 A name is `v(node)`, `v(a,b)` for a difference, `i(source)`, or a part of a complex value: `vm` magnitude,
 `vdb` decibels, `vp` phase in radians, `vr` real and `vi` imaginary part, and the same with `i`. The noise
-columns cannot be named here; use `.meas noise` for them.
+columns cannot be named here; use `.meas noise` for them. After `.print tf`, `sens`, `pz` or `sp`, a name is a column
+of that analysis, such as `s_2_1`, or a part of it, such as `db(s_2_1)`.
 
 ## Sweeping a parameter
 
@@ -61,6 +168,7 @@ parallel. Corners and random variations are options of [`ohmic sweep`](command-l
 | `.meas tran t when v(out)=0.5 [rise=2]` | When something happens |
 | `.meas tran x find v(out) at=1m` | A value at a point, or `when v(in)=0.5` |
 | `.meas tran s deriv v(out) at=1m` | A slope |
+| `.meas pz p find mag(pole(1))` | A value, where there is only one: `op`, `tf`, `sens` at DC and `pz` |
 | `.meas ac g max vdb(out) [from= to=]` | `max min pp avg rms integ max_at min_at` over a range |
 | `.meas tran p param='x*2'` | An expression of earlier measurements and parameters |
 

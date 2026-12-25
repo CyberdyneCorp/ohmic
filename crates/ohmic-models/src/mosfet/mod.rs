@@ -12,11 +12,10 @@ mod charge;
 mod conserving;
 mod law;
 
-use std::sync::Arc;
-
 use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
     DeviceModel, ElementSpec, EvalContext, GateChargeModel, Layout, NoiseSource, Options, Stamps,
+    Tunable,
 };
 
 use card::Geometry;
@@ -30,6 +29,7 @@ use crate::params::{Reader, above_zero, not_negative};
 use crate::physics::{CELSIUS, InstanceTemperature};
 use crate::stamp::{Controls, NoiseList, Series};
 use crate::star::{Star, Totals};
+use crate::tune::{Written, multiplier, same_nodes};
 
 /// Channel width and length when the instance gives none, in metres.
 const DEFAULT_SIZE: f64 = 1e-4;
@@ -44,7 +44,7 @@ const BULK: usize = 2;
 #[derive(Clone, Debug)]
 pub(crate) struct Mosfet {
     name: String,
-    card: Arc<MosCard>,
+    card: Written<MosCard>,
     geometry: Geometry,
     off: bool,
     /// Initial `vds`, `vgs` and `vbs`.
@@ -81,7 +81,7 @@ impl Mosfet {
     pub(crate) fn new(
         spec: &ElementSpec,
         [drain, gate, source, bulk]: [Unknown; 4],
-        card: Arc<MosCard>,
+        card: Written<MosCard>,
         options: &Options,
         layout: &mut dyn Layout,
     ) -> SimResult<Self> {
@@ -323,6 +323,7 @@ impl DeviceModel for Mosfet {
 
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
         let mut next = self.clone();
+        let nominal = self.temperature.nominal;
         let geometry = &mut next.geometry;
         match name {
             "w" => geometry.width = above_zero(&self.name, name, value)?,
@@ -333,11 +334,36 @@ impl DeviceModel for Mosfet {
             "ps" => geometry.source_perimeter = not_negative(&self.name, name, value)?,
             "m" => geometry.multiplier = above_zero(&self.name, name, value)?,
             _ if next.temperature.set(name, value) => {}
+            _ if next
+                .card
+                .change(name, value, |card| MosCard::read(&self.name, card, nominal))? =>
+            {
+                let series =
+                    |card: &MosCard| card.series(&self.geometry).map(|ohms| ohms.is_some());
+                same_nodes(&self.name, name, series(&self.card) == series(&next.card))?;
+            }
             _ => return Ok(false),
         }
         next.refresh()?;
         *self = next;
         Ok(true)
+    }
+
+    fn tunables(&self) -> Vec<Tunable> {
+        let geometry = &self.geometry;
+        let mut list = vec![Tunable::new("w", geometry.width), Tunable::new("l", geometry.length)];
+        list.extend(multiplier(geometry.multiplier));
+        let junctions = [
+            ("ad", geometry.drain_area),
+            ("as", geometry.source_area),
+            ("pd", geometry.drain_perimeter),
+            ("ps", geometry.source_perimeter),
+        ];
+        let given = junctions.into_iter().filter(|&(_, size)| size != 0.0);
+        list.extend(given.map(|(name, size)| Tunable::new(name, size)));
+        list.push(Tunable::new("temp", self.temperature.kelvin() - CELSIUS));
+        list.extend(self.card.tunables());
+        list
     }
 
     /// Voltages and currents have the sign of an n-channel device, except

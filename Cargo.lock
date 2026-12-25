@@ -1090,7 +1090,9 @@ dependencies = [
 name = "ohmic-results"
 version = "0.1.0"
 dependencies = [
+ "num-complex",
  "ohmic-base",
+ "ohmic-linalg",
  "proptest",
 ]
 
@@ -1098,6 +1100,7 @@ dependencies = [
 name = "ohmic-session"
 version = "0.1.0"
 dependencies = [
+ "num-complex",
  "ohmic-base",
  "ohmic-circuit",
  "ohmic-device",

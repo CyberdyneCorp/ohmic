@@ -12,7 +12,7 @@ pub use error::RawError;
 pub use read::{RawPlot, RawVariable, read_raw};
 pub use write::{RawEncoding, RawWriter};
 
-use crate::Quantity;
+use crate::{DISTORTION, Quantity};
 
 /// The analysis name of a table of total noise, which is a single point.
 pub const INTEGRATED_NOISE: &str = "integrated noise";
@@ -21,13 +21,22 @@ pub const INTEGRATED_NOISE: &str = "integrated noise";
 pub const UNKNOWN_ANALYSIS: &str = "raw";
 
 /// Analysis names and what ngspice calls their plots.
-const PLOT_NAMES: [(&str, &str); 6] = [
+const PLOT_NAMES: [(&str, &str); 15] = [
     ("op", "Operating Point"),
     ("dc", "DC transfer characteristic"),
     ("tran", "Transient Analysis"),
     ("ac", "AC Analysis"),
     ("noise", "Noise Spectral Density Curves"),
     (INTEGRATED_NOISE, "Integrated Noise"),
+    ("tf", "Transfer Function"),
+    ("sens", "Sensitivity Analysis"),
+    ("pz", "Pole-Zero Analysis"),
+    ("sp", "SP Analysis"),
+    (DISTORTION[0], "DISTORTION - 2nd harmonic"),
+    (DISTORTION[1], "DISTORTION - 3rd harmonic"),
+    (DISTORTION[2], "DISTORTION - IM: f1+f2"),
+    (DISTORTION[3], "DISTORTION - IM: f1-f2"),
+    (DISTORTION[4], "DISTORTION - IM: 2f1-f2"),
 ];
 
 /// The plot name for an analysis; an unknown analysis keeps its own name.

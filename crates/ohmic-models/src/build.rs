@@ -19,6 +19,7 @@ use crate::resistor::{Resistor, ResistorModel};
 use crate::source::Source;
 use crate::storage::{Capacitor, CapacitorModel, Coupling, Inductor};
 use crate::switch::Switch;
+use crate::tune::Written;
 
 /// Builds every element, grouped by model, and sets its temperature.
 ///
@@ -52,14 +53,14 @@ impl<T> Shared<T> {
         &mut self,
         card: &Arc<ModelCard>,
         read: impl FnOnce(&ModelCard) -> SimResult<T>,
-    ) -> SimResult<Arc<T>> {
+    ) -> SimResult<Written<T>> {
         let key = Arc::as_ptr(card);
         if let Some(parsed) = self.0.get(&key) {
-            return Ok(Arc::clone(parsed));
+            return Ok(Written::new(Arc::clone(parsed), Arc::clone(card)));
         }
         let parsed = Arc::new(read(card)?);
         self.0.insert(key, Arc::clone(&parsed));
-        Ok(parsed)
+        Ok(Written::new(parsed, Arc::clone(card)))
     }
 }
 
