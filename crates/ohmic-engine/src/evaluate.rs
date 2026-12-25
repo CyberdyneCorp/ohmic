@@ -10,12 +10,18 @@ pub(crate) struct Solution {
     pub(crate) x: Vec<f64>,
     /// Device state of the last iteration.
     pub(crate) state: Vec<f64>,
+    /// The values that the event side has set.
+    pub(crate) drives: Vec<f64>,
 }
 
 impl Solution {
     /// The circuit at rest.
     pub(crate) fn zero(topology: &Topology) -> Self {
-        Self { x: vec![0.0; topology.unknowns.len()], state: vec![0.0; topology.states] }
+        Self {
+            x: vec![0.0; topology.unknowns.len()],
+            state: vec![0.0; topology.states],
+            drives: vec![0.0; topology.drives],
+        }
     }
 }
 
@@ -59,6 +65,7 @@ impl Conditions {
             small_signal: self.small_signal,
             gmin: self.gmin,
             source_scale: self.source_scale,
+            drives: &solution.drives,
         }
     }
 }

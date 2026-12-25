@@ -2,7 +2,7 @@
 
 use ohmic_base::Unknown;
 
-use crate::{DeviceBatch, Options, Topology};
+use crate::{DeviceBatch, EventSide, Options, Topology};
 
 /// A circuit the engine can solve.
 #[derive(Clone)]
@@ -19,6 +19,8 @@ pub struct Circuit {
     pub nodesets: Vec<(Unknown, f64)>,
     /// `.ic`: voltages held during the transient operating point.
     pub initial_conditions: Vec<(Unknown, f64)>,
+    /// The digital part, if there is one. Analyses work on copies of it.
+    pub events: Option<Box<dyn EventSide>>,
 }
 
 /// How the points of a frequency sweep are spread.

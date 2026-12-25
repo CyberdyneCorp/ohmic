@@ -22,7 +22,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use ohmic_base::{Diagnostic, SimError, SourceId, Span};
-use ohmic_device::{AnalysisSpec, Circuit, ElementSpec};
+use ohmic_device::{AnalysisSpec, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EventSide};
+use ohmic_event::CodeInstance;
 use ohmic_syntax::{Tree, parse_blocks};
 
 use elaborate::Elaborator;
@@ -86,7 +87,7 @@ fn compile(
 ) -> (Option<Deck>, Reports) {
     match elaborate(sources, overrides, reports) {
         Ok((mut elaborator, parameters)) => {
-            let deck = build(&mut elaborator, sources.title.clone(), parameters);
+            let deck = build(&mut elaborator, sources, parameters);
             (deck, elaborator.scopes.reports)
         }
         Err(reports) => (None, reports),
@@ -117,10 +118,10 @@ fn elaborate(
 /// Hands the elements to the device models, unless there were errors.
 fn build(
     elaborator: &mut Elaborator,
-    title: String,
+    sources: &source::Sources,
     parameters: HashMap<String, f64>,
 ) -> Option<Deck> {
-    if elaborator.drafts.is_empty() && !elaborator.scopes.reports.has_errors() {
+    if elaborator.elements.is_empty() && !elaborator.scopes.reports.has_errors() {
         let start = Span::new(SourceId(0), 0, 0);
         elaborator.scopes.error(code::EMPTY_CIRCUIT, "the netlist has no elements", start);
     }
@@ -131,21 +132,23 @@ fn build(
     let specs: Vec<ElementSpec> = drafts.into_iter().map(|draft| draft.spec).collect();
     let mut layout = elaborator.layout.clone();
     let options = elaborator.options.clone();
-    let batches = match ohmic_models::build(&specs, &options, &mut layout) {
+    let mut batches = match ohmic_models::build(&specs, &options, &mut layout) {
         Ok(batches) => batches,
         Err(error) => {
             reject(elaborator, &specs, &error);
             return None;
         }
     };
+    let events = build_code_models(elaborator, sources, &mut layout, &mut batches)?;
     let requests = std::mem::take(&mut elaborator.requests);
     let circuit = Circuit {
-        title: requests.title.unwrap_or(title),
+        title: requests.title.unwrap_or_else(|| sources.title.clone()),
         topology: layout.finish(),
         batches,
         options,
         nodesets: requests.nodesets,
         initial_conditions: requests.initial_conditions,
+        events,
     };
     Some(Deck {
         circuit,
@@ -157,16 +160,57 @@ fn build(
     })
 }
 
+/// Builds the `A` elements. The outer `None` means that an error was reported.
+#[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
+fn build_code_models(
+    elaborator: &mut Elaborator,
+    sources: &source::Sources,
+    layout: &mut CircuitLayout,
+    batches: &mut Vec<Box<dyn DeviceBatch>>,
+) -> Option<Option<Box<dyn EventSide>>> {
+    let drafts = std::mem::take(&mut elaborator.code_drafts);
+    let instances: Vec<CodeInstance> = drafts.into_iter().map(|draft| draft.instance).collect();
+    let read = |name: &str| sources.read_beside(name);
+    match ohmic_event::build(&instances, layout, &read) {
+        Ok(built) => {
+            batches.extend(built.batches);
+            for (instance, message) in built.warnings {
+                let span = elaborator.elements[&instance].span;
+                elaborator.scopes.warn(code::INFORMATION_IGNORED, message, span);
+            }
+            Some(built.events)
+        }
+        Err(first) => {
+            let mut errors = Vec::new();
+            for instance in &instances {
+                let mut layout = elaborator.layout.clone();
+                let one = std::slice::from_ref(instance);
+                errors.extend(ohmic_event::build(one, &mut layout, &read).err());
+            }
+            report_devices(elaborator, errors, &first);
+            None
+        }
+    }
+}
+
 /// Reports the errors of the device models at the elements they name. The
 /// models stop at the first one, so each element is tried alone. A mistake in a
 /// model is reported only at the first element that uses it.
 fn reject(elaborator: &mut Elaborator, specs: &[ElementSpec], first: &SimError) {
     let mut layout = std::mem::take(&mut elaborator.layout);
-    let mut seen = HashSet::new();
+    let mut errors = Vec::new();
     for spec in specs {
-        let result =
-            ohmic_models::build(std::slice::from_ref(spec), &elaborator.options, &mut layout);
-        let Err(error) = result else { continue };
+        let one = std::slice::from_ref(spec);
+        errors.extend(ohmic_models::build(one, &elaborator.options, &mut layout).err());
+    }
+    report_devices(elaborator, errors, first);
+}
+
+/// Reports errors at the elements they name, and equal ones only once. When
+/// none of them names an element, reports `first`.
+fn report_devices(elaborator: &mut Elaborator, errors: Vec<SimError>, first: &SimError) {
+    let mut seen = HashSet::new();
+    for error in errors {
         let SimError::Device { instance, message } = &error else { continue };
         if let Some(element) = elaborator.elements.get(instance)
             && seen.insert(message.clone())

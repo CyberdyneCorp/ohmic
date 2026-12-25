@@ -105,12 +105,21 @@ impl Stepper {
         self.time == 0.0
     }
 
-    /// Chooses the next point to try.
-    pub(crate) fn propose(&mut self, breakpoints: &Breakpoints<'_>) -> SimResult<Proposal> {
+    /// Chooses the next point to try. `disturbance` is a corner that is known
+    /// only for now: the time at which a digital part will disturb the analog
+    /// one, or infinity.
+    pub(crate) fn propose(
+        &mut self,
+        breakpoints: &Breakpoints<'_>,
+        disturbance: f64,
+    ) -> SimResult<Proposal> {
         if self.time >= self.corner {
             self.corner = breakpoints.after(self.time)?;
         }
-        let remaining = self.corner - self.time;
+        let spacing = breakpoints.spacing_at(self.corner);
+        // A corner just before a breakpoint counts as that breakpoint.
+        let corner = if disturbance < self.corner - spacing { disturbance } else { self.corner };
+        let remaining = corner - self.time;
         self.step = self.step.min(self.limits.longest);
         if matches!(self.state, State::Initial | State::Corner) {
             self.step = self.step.min(AFTER_CORNER * self.uncut.min(remaining));
@@ -119,7 +128,7 @@ impl Stepper {
             }
             self.step = self.step.max(2.0 * self.limits.shortest);
         }
-        let reaches = self.time + self.step >= self.corner - breakpoints.spacing_at(self.corner);
+        let reaches = self.time + self.step >= corner - spacing;
         // A rejected step has to become shorter, so it must not be stretched
         // to the corner again.
         let lands = reaches && self.state != State::Retry;
@@ -133,11 +142,20 @@ impl Stepper {
             self.step = remaining / 2.0;
         }
         Ok(Proposal {
-            time: if lands { self.corner } else { self.time + self.step },
+            time: if lands { corner } else { self.time + self.step },
             step: self.step,
             order: self.order,
             corner: lands,
         })
+    }
+
+    /// Ends `proposal` early at `corner`, which has just been found.
+    pub(crate) fn interrupt(&mut self, proposal: &Proposal, corner: f64) -> Proposal {
+        if !proposal.corner {
+            self.uncut = self.step;
+        }
+        self.step = corner - self.time;
+        Proposal { time: corner, step: self.step, order: proposal.order, corner: true }
     }
 
     /// Moves on to `proposal` and plans the next step.

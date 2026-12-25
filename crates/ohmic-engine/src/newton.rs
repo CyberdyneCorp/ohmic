@@ -1,12 +1,13 @@
 //! Newton iteration on the residual of the circuit equations.
 
 use ohmic_base::{CancelToken, SimError, SimResult, Unknown};
-use ohmic_device::{Circuit, Topology, UnknownKind};
+use ohmic_device::{Circuit, EventSide, Topology, UnknownKind};
 use ohmic_linalg::{LinalgError, SparseLu};
 use ohmic_results::Work;
 
 use crate::evaluate::{Conditions, Evaluation, Solution};
 use crate::matrix::MatrixMap;
+use crate::mixed;
 use crate::solver;
 
 /// Conductance that holds a node at a fixed voltage. It overrides ordinary
@@ -121,6 +122,8 @@ pub(crate) struct Newton {
     pub(crate) evaluation: Evaluation,
     /// What has been done so far.
     pub(crate) work: Work,
+    /// The digital part of a mixed circuit, which sets some values.
+    pub(crate) events: Option<Box<dyn EventSide>>,
     map: MatrixMap,
     solver: Box<dyn SparseLu<f64>>,
     values: Vec<f64>,
@@ -132,12 +135,14 @@ pub(crate) struct Newton {
 }
 
 impl Newton {
-    /// Prepares for circuits of this topology.
-    pub(crate) fn new(topology: &Topology) -> SimResult<Self> {
+    /// Prepares for this circuit and others that differ only in values.
+    pub(crate) fn new(circuit: &Circuit) -> SimResult<Self> {
+        let topology = &circuit.topology;
         let map = MatrixMap::new(topology);
         Ok(Self {
             evaluation: Evaluation::new(topology),
             work: Work::default(),
+            events: mixed::prepare(circuit)?,
             solver: solver::prepare(map.pattern())?,
             values: vec![0.0; map.len()],
             factored: Vec::with_capacity(map.len()),
@@ -168,6 +173,9 @@ impl Newton {
             Start::Cold => (Solution::zero(&circuit.topology), true),
             Start::Warm(solution) => (solution.clone(), false),
         };
+        if let Some(events) = &mut self.events {
+            solution.drives.copy_from_slice(events.drives(problem.conditions.time));
+        }
         let mut worst = Worst::default();
         let mut keep_factors = false;
         for iterations in 1..=limit {
@@ -186,6 +194,9 @@ impl Newton {
             let settled =
                 update.ratio <= 1.0 && (residual.ratio <= 1.0 || update.ratio <= NEGLIGIBLE_UPDATE);
             if settled && !first && !self.evaluation.limited {
+                if self.events.is_some() {
+                    mixed::round_levels(&circuit.topology, &mut solution.x);
+                }
                 self.advance_charges(&circuit.topology);
                 return Ok(Converged { solution, iterations });
             }
@@ -300,6 +311,8 @@ impl Newton {
             let floor = match info.kind {
                 UnknownKind::Voltage => options.abstol,
                 UnknownKind::Current => options.vntol,
+                // The level is given, so one iteration is exact.
+                UnknownKind::Digital => continue,
             };
             let tolerance = options.reltol * self.scale[row] + floor;
             worst.update(self.residual[row].abs() / tolerance, row);
@@ -314,6 +327,7 @@ impl Newton {
             let floor = match info.kind {
                 UnknownKind::Voltage => options.vntol,
                 UnknownKind::Current => options.abstol,
+                UnknownKind::Digital => continue,
             };
             let step = self.residual[row];
             let magnitude = x[row].abs().max((x[row] + step).abs());

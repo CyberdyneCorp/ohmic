@@ -9,5 +9,5 @@ pub mod number;
 
 pub use diagnostic::{Diagnostic, Severity, SourceId, Span};
 pub use error::{CancelToken, SimError, SimResult};
-pub use id::{MatrixSlot, StateSlot, Unknown};
+pub use id::{DriveSlot, MatrixSlot, StateSlot, Unknown};
 pub use number::parse_number;

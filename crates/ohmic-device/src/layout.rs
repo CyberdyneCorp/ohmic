@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use ohmic_base::{MatrixSlot, StateSlot, Unknown};
+use ohmic_base::{DriveSlot, MatrixSlot, StateSlot, Unknown};
 
 /// What an unknown measures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,6 +11,8 @@ pub enum UnknownKind {
     Voltage,
     /// A branch current in amperes.
     Current,
+    /// The level of a digital node, which the event side dictates.
+    Digital,
 }
 
 /// Name and kind of one unknown.
@@ -37,6 +39,12 @@ pub trait Layout {
 
     /// Creates one value of per-iteration state.
     fn state(&mut self) -> StateSlot;
+
+    /// Creates one value that the event side sets.
+    fn drive(&mut self) -> DriveSlot;
+
+    /// The name of an unknown, for messages.
+    fn name(&self, unknown: Unknown) -> &str;
 }
 
 /// The finished structure of the equations.
@@ -48,6 +56,8 @@ pub struct Topology {
     pub entries: Vec<(Unknown, Unknown)>,
     /// Number of state values.
     pub states: usize,
+    /// Number of values that the event side sets.
+    pub drives: usize,
 }
 
 /// The [`Layout`] used to build circuits.
@@ -75,6 +85,7 @@ impl CircuitLayout {
                 unknowns: vec![ground],
                 entries: vec![(Unknown::GROUND, Unknown::GROUND)],
                 states: 0,
+                drives: 0,
             },
             nodes: HashMap::from([("0".to_owned(), Unknown::GROUND)]),
             branches: HashMap::new(),
@@ -90,6 +101,11 @@ impl CircuitLayout {
         let node = self.push(name.to_owned(), UnknownKind::Voltage);
         self.nodes.insert(name.to_owned(), node);
         node
+    }
+
+    /// Turns a node into a digital one.
+    pub fn make_digital(&mut self, node: Unknown) {
+        self.topology.unknowns[node.index()].kind = UnknownKind::Digital;
     }
 
     /// The structure built so far.
@@ -134,6 +150,15 @@ impl Layout for CircuitLayout {
     fn state(&mut self) -> StateSlot {
         self.topology.states += 1;
         StateSlot(self.topology.states as u32 - 1)
+    }
+
+    fn drive(&mut self) -> DriveSlot {
+        self.topology.drives += 1;
+        DriveSlot(self.topology.drives as u32 - 1)
+    }
+
+    fn name(&self, unknown: Unknown) -> &str {
+        &self.topology.unknowns[unknown.index()].name
     }
 }
 

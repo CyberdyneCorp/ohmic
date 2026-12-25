@@ -33,6 +33,8 @@ pub struct EvalContext<'a> {
     pub gmin: f64,
     /// Factor on every independent source, below 1 while sources are ramped up.
     pub source_scale: f64,
+    /// Values that the event side sets, by [`DriveSlot`](ohmic_base::DriveSlot).
+    pub drives: &'a [f64],
 }
 
 impl EvalContext<'_> {

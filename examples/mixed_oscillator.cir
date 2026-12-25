@@ -1,0 +1,28 @@
+Relaxation oscillator with a digital part
+* A Schmitt trigger and an inverter charge and discharge C1 through R1, so the
+* capacitor moves between 1 V and 2 V. A flip-flop halves the frequency.
+*
+* With T = R1 C1 = 100 ns, the drive falling from 3 V to 0 V within 1 ns, and
+* 2 ns of gate delay, half a period is 73.0423 ns:
+*   period  146.085 ns
+*   halved  292.169 ns
+
+A1 [cap]   [level]  trigger
+A2 level   back     inverter
+A3 [back]  [drive]  output
+A4 nq level null null q nq  divider
+R1 drive cap 1k
+C1 cap 0 100p
+
+* in_low above in_high gives hysteresis.
+.model trigger  adc_bridge(in_low=2 in_high=1 rise_delay=1n fall_delay=1n)
+.model inverter d_inverter(rise_delay=1n fall_delay=1n)
+.model output   dac_bridge(out_low=0 out_high=3 t_rise=1n t_fall=1n)
+.model divider  d_dff(clk_delay=1n rise_delay=1n fall_delay=1n)
+
+* The loop has no operating point, so the analysis starts from given voltages.
+.ic v(cap)=0
+.tran 1n 2u uic
+.meas tran period trig v(level) val=0.5 rise=2 targ v(level) val=0.5 rise=3
+.meas tran halved trig v(q) val=0.5 rise=2 targ v(q) val=0.5 rise=3
+.end

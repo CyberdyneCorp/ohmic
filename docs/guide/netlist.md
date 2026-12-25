@@ -77,6 +77,7 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Bipolar transistor | `Q1 c b e [substrate] model [area]` |
 | JFET | `J1 d g s model [area]` |
 | MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]` |
+| Digital device, bridge or code model | `A1 ports model`; see [digital parts](mixed-signal.md) |
 | Subcircuit | `X1 nodes name [parameter=value]` |
 
 `E` and `G` also take `value={expression}`, `poly(n)` and `table {expression} (x,y) ...`. Expressions of
@@ -107,6 +108,7 @@ A source without a DC value uses its waveform at time zero.
 | `nmos`, `pmos` | Shichman-Hodges, level 1 |
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
 | `r`, `c`, `l` | Passive elements with geometry and temperature coefficients |
+| `d_inverter`, `adc_bridge`, `gain`, ... | Code models for `A` elements; see [digital parts](mixed-signal.md) |
 
 Another level, or a parameter that the model does not have, is an error that names it.
 

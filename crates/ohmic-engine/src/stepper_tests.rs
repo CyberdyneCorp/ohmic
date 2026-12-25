@@ -27,6 +27,7 @@ fn circuit(corners: &[f64]) -> Circuit {
         options: Options::default(),
         nodesets: Vec::new(),
         initial_conditions: Vec::new(),
+        events: None,
     }
 }
 
@@ -40,7 +41,7 @@ fn walk(circuit: &Circuit) -> Vec<Proposal> {
     let mut stepper = Stepper::new(LIMITS);
     let mut taken = Vec::new();
     while stepper.time() < 1.0 {
-        let proposal = stepper.propose(&breakpoints).unwrap();
+        let proposal = stepper.propose(&breakpoints, f64::INFINITY).unwrap();
         assert!(proposal.step > 0.0 && proposal.step <= LIMITS.longest * (1.0 + 1e-9));
         stepper.accept(&proposal, 2.0 * proposal.step, 2);
         taken.push(proposal);
@@ -75,7 +76,7 @@ fn rejected_steps_shrink_until_the_shortest_one_fails() {
     let mut last = f64::INFINITY;
     let mut attempts = 0;
     loop {
-        let proposal = stepper.propose(&breakpoints).unwrap();
+        let proposal = stepper.propose(&breakpoints, f64::INFINITY).unwrap();
         assert!(proposal.step < last && !proposal.corner);
         last = proposal.step;
         attempts += 1;
@@ -94,7 +95,7 @@ fn a_corner_is_not_lost_when_the_step_to_it_is_rejected() {
     let mut stepper = Stepper::new(LIMITS);
     let mut times = Vec::new();
     while stepper.time() < 0.01 {
-        let proposal = stepper.propose(&breakpoints).unwrap();
+        let proposal = stepper.propose(&breakpoints, f64::INFINITY).unwrap();
         // Reject the first attempt at every corner by a hair.
         if proposal.corner && proposal.step > 1e-6 {
             assert!(stepper.reject(proposal.step * (1.0 - 1e-15), 1));
@@ -123,4 +124,39 @@ fn a_device_that_repeats_a_breakpoint_is_reported() {
     circuit.batches.push(Box::new(Batch(vec![Stuck])));
     let breakpoints = Breakpoints::new(&circuit, 1.0, None, SPACING);
     assert!(breakpoints.after(0.0).unwrap_err().to_string().contains("breakpoint"));
+}
+
+#[test]
+fn a_disturbance_is_a_corner_for_one_step() {
+    let circuit = circuit(&[0.3]);
+    let breakpoints = Breakpoints::new(&circuit, 1.0, None, SPACING);
+    // Known before: the steps lead up to it.
+    let mut stepper = Stepper::new(LIMITS);
+    let mut proposal = stepper.propose(&breakpoints, 0.01).unwrap();
+    while !proposal.corner {
+        stepper.accept(&proposal, 2.0 * proposal.step, 2);
+        proposal = stepper.propose(&breakpoints, 0.01).unwrap();
+    }
+    assert_eq!(proposal.time, 0.01);
+    // Withdrawn: the next corner is the breakpoint, and one that misses it by
+    // rounding is the same.
+    let proposal = stepper.propose(&breakpoints, f64::INFINITY).unwrap();
+    assert!(!proposal.corner && proposal.time > stepper.time());
+    let mut late = stepper.clone();
+    loop {
+        let proposal = late.propose(&breakpoints, 0.3 - 1e-13).unwrap();
+        late.accept(&proposal, 2.0 * proposal.step, 2);
+        if proposal.corner {
+            assert_eq!(proposal.time, 0.3);
+            break;
+        }
+    }
+    // Found during the step: it ends there, and the next one starts small.
+    let cut = proposal.time - proposal.step / 4.0;
+    let proposal = stepper.interrupt(&proposal, cut);
+    assert_eq!((proposal.time, proposal.corner), (cut, true));
+    stepper.accept(&proposal, 1.0, 2);
+    assert_eq!(stepper.smooth_points(), 1);
+    let next = stepper.propose(&breakpoints, f64::INFINITY).unwrap();
+    assert!(next.step < proposal.step);
 }

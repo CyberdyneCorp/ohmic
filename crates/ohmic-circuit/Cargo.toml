@@ -13,4 +13,5 @@ workspace = true
 ohmic-base.workspace = true
 ohmic-syntax.workspace = true
 ohmic-device.workspace = true
+ohmic-event.workspace = true
 ohmic-models.workspace = true

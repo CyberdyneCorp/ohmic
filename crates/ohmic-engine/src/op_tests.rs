@@ -37,6 +37,7 @@ fn circuit() -> Circuit {
         options: Options::default(),
         nodesets: Vec::new(),
         initial_conditions: vec![(node, 0.25)],
+        events: None,
     }
 }
 
@@ -50,7 +51,7 @@ fn every_fallback_finds_the_same_point() {
     let circuit = circuit();
     let cancel = CancelToken::default();
     let search = Search::new(&circuit, false, &cancel);
-    let mut newton = Newton::new(&circuit.topology).unwrap();
+    let mut newton = Newton::new(&circuit).unwrap();
     let problem = Problem::at_rest(search.conditions, &[]);
     let plain = search.solve_cold(&mut newton, &problem, circuit.options.itl1);
     assert!(matches!(plain, Err(SimError::NoConvergence { .. })));
@@ -70,7 +71,7 @@ fn every_fallback_finds_the_same_point() {
 fn initial_conditions_are_held_only_for_a_transient_analysis() {
     let circuit = circuit();
     let cancel = CancelToken::default();
-    let mut newton = Newton::new(&circuit.topology).unwrap();
+    let mut newton = Newton::new(&circuit).unwrap();
     let mut solve = |transient| {
         let search = Search::new(&circuit, transient, &cancel);
         search.solve(&mut newton, &mut ohmic_results::Silent).unwrap().x[1]

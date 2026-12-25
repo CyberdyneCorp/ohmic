@@ -113,6 +113,7 @@ impl Circuit {
             small_signal: false,
             gmin: self.options.gmin,
             source_scale: moment.source_scale,
+            drives: &[],
         }
     }
 

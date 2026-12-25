@@ -1001,6 +1001,7 @@ version = "0.1.0"
 dependencies = [
  "ohmic-base",
  "ohmic-device",
+ "ohmic-event",
  "ohmic-models",
  "ohmic-syntax",
 ]
@@ -1036,6 +1037,15 @@ dependencies = [
  "ohmic-linalg",
  "ohmic-models",
  "ohmic-results",
+]
+
+[[package]]
+name = "ohmic-event"
+version = "0.1.0"
+dependencies = [
+ "ohmic-base",
+ "ohmic-device",
+ "proptest",
 ]
 
 [[package]]

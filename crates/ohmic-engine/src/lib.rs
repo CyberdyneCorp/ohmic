@@ -10,6 +10,7 @@ mod evaluate;
 mod frequency;
 mod integrate;
 mod matrix;
+mod mixed;
 mod newton;
 mod noise;
 mod op;
