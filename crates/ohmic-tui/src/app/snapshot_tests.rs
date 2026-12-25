@@ -60,9 +60,9 @@ fn overlays() {
 
 #[test]
 fn a_netlist_with_messages() {
-    let mut app = App::from_file("/work/rc.cir".into());
     let text = "RC low-pass\n* the filter\nR1 in out 1k\nC1 out 0 10n ; load\nX1 out 0 lost\n\
                 .tran 1u 5m\n.end\n";
+    let mut app = App::from_netlist(Some("/work/rc.cir".into()), Some(text.to_owned()));
     let at = |word: &str| {
         let start = text.find(word).unwrap() as u32;
         Span::new(SourceId(0), start, start + word.len() as u32)
@@ -83,7 +83,8 @@ fn a_netlist_with_messages() {
 
 #[test]
 fn a_run_in_progress() {
-    let mut app = App::from_file("/work/rc.cir".into());
+    let mut app = App::from_netlist(Some("/work/rc.cir".into()), Some("RC\n".to_owned()));
+    app.apply(command::Action::Rerun);
     let table = tran_table(100);
     app.receive(Event::Loaded {
         sources: vec![SourceFile { path: "/work/rc.cir".into(), text: "RC\n".to_owned() }],
@@ -95,5 +96,11 @@ fn a_run_in_progress() {
     let rows = (0..40).flat_map(|row| table.columns.iter().map(move |column| column[row]));
     app.receive(Event::Rows(rows.collect()));
     app.receive(Event::Progress(0.4));
-    check(app, (80, 20), "", "running-80x20");
+    check(app.clone(), (80, 20), "", "running-80x20");
+    app.receive(Event::Measured {
+        label: "tran".to_owned(),
+        results: vec![("rise".to_owned(), Ok(1.5e-6)), ("fall".to_owned(), Err("never".into()))],
+    });
+    app.receive(Event::Finished { elapsed: Duration::from_millis(1), cancelled: false });
+    check(app, (130, 30), "", "split-130x30");
 }

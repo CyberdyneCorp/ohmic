@@ -1,5 +1,7 @@
 //! Connects the model to the terminal and to the simulation thread.
 
+use std::fs::OpenOptions;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,9 +11,11 @@ use ohmic_results::Table;
 use termite::immediate::{ImmediateEvent, ImmediateTerminal};
 use termite::{ColorPolicy, Error, InputModes, NoColorPreference, SessionOptions, Theme};
 
-use crate::app::{App, Effect};
+use crate::app::command::Action;
+use crate::app::{App, Effect, SaveRequest, Written};
+use crate::event::Event;
 use crate::theme::Appearance;
-use crate::worker::{NetlistFile, Runner, Simulator, Wake, watched};
+use crate::worker::{Netlist, Runner, Simulator, Wake};
 
 /// How long to sleep without input or news. Anything that matters wakes the
 /// loop earlier, so this only bounds how late a missed resize is noticed.
@@ -21,14 +25,40 @@ const IDLE: Duration = Duration::from_millis(500);
 /// simulation cannot keep the keyboard waiting.
 const NEWS_PER_FRAME: usize = 64;
 
-/// Opens the interface on the netlist at `path` and returns when the user quits.
+/// A netlist to open in the interface.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Document {
+    path: Option<PathBuf>,
+    /// The text of the file, unless there is no file yet.
+    text: Option<String>,
+}
+
+impl Document {
+    /// Reads the file at `path`. A file that does not exist, or no path at
+    /// all, gives a new netlist. Nothing is written until the user saves.
+    pub fn open(path: Option<&Path>) -> std::io::Result<Self> {
+        let Some(path) = path else { return Ok(Self { path: None, text: None }) };
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => Some(text),
+            Err(error) if error.kind() == ErrorKind::NotFound && has_folder(path) => None,
+            Err(error) => return Err(error),
+        };
+        Ok(Self { path: Some(path.to_owned()), text })
+    }
+}
+
+/// Whether the folder exists in which a new file would be.
+fn has_folder(path: &Path) -> bool {
+    let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty());
+    folder.is_none_or(Path::is_dir)
+}
+
+/// Opens the interface on a netlist and returns when the user quits.
 ///
-/// The netlist is simulated on another thread. A file that cannot be read is
-/// reported inside the interface, where it can be corrected and run again.
-pub fn run(path: &Path) -> Result<(), termite::Error> {
+/// A netlist from a file is simulated at once, on another thread.
+pub fn run(document: Document) -> Result<(), termite::Error> {
     let mut terminal = open_terminal()?;
-    let simulator = Arc::new(NetlistFile(path.to_owned()));
-    let mut bench = Workbench::new(&mut terminal, path.to_owned(), simulator)?;
+    let mut bench = Workbench::new(&mut terminal, document, simulate_netlist)?;
     let outcome = bench.run(&mut terminal);
     let closed = terminal.close();
     outcome.and(closed)
@@ -39,7 +69,7 @@ pub fn run(path: &Path) -> Result<(), termite::Error> {
 pub fn open_tables(title: impl Into<String>, tables: Vec<Table>) -> Result<(), termite::Error> {
     let mut terminal = open_terminal()?;
     let app = App::from_tables(title, tables).with_appearance(terminal_appearance());
-    let outcome = Workbench { app, runner: None }.run(&mut terminal);
+    let outcome = Workbench { app, engine: None }.run(&mut terminal);
     let closed = terminal.close();
     outcome.and(closed)
 }
@@ -50,6 +80,7 @@ fn open_terminal() -> Result<ImmediateTerminal, Error> {
     let mut terminal = ImmediateTerminal::with_options(options, Theme::default())?;
     let policy = ColorPolicy::new().with_no_color(NoColorPreference::Environment);
     terminal.session_mut().set_color_policy(policy)?;
+    terminal.session_mut().set_clipboard_export(true)?;
     Ok(terminal)
 }
 
@@ -57,37 +88,67 @@ fn terminal_appearance() -> Appearance {
     Appearance::from_terminal(std::env::var("COLORFGBG").ok().as_deref())
 }
 
+/// Makes what simulates a text as the netlist of a file.
+type Prepare = fn(PathBuf, String) -> Arc<dyn Simulator>;
+
+fn simulate_netlist(path: PathBuf, text: String) -> Arc<dyn Simulator> {
+    Arc::new(Netlist { path, text })
+}
+
 /// The simulation side of a workbench that has a netlist.
 struct Engine {
-    file: PathBuf,
+    prepare: Prepare,
     runner: Runner,
+    /// Files that the last run included.
+    includes: Vec<PathBuf>,
     /// Stops the thread that watches the files.
     watch: CancelToken,
+}
+
+impl Engine {
+    /// Watches the netlist and its included files from now on.
+    fn watch(&mut self, app: &App) -> Result<(), Error> {
+        self.watch.cancel();
+        let Some(path) = app.buffer.as_ref().and_then(|buffer| buffer.path.clone()) else {
+            return Ok(());
+        };
+        let includes = self.includes.iter().filter(|file| **file != path).cloned();
+        let files = std::iter::once(path.clone()).chain(includes).collect();
+        self.watch = CancelToken::default();
+        self.runner.watch(files, self.watch.clone()).map_err(Error::Io)
+    }
 }
 
 /// The model with whatever feeds it.
 struct Workbench {
     app: App,
-    runner: Option<Engine>,
+    engine: Option<Engine>,
 }
 
 impl Workbench {
-    /// Opens a netlist and starts the first run.
+    /// Opens a netlist, and starts the first run if it is from a file.
     fn new(
         terminal: &mut ImmediateTerminal,
-        file: PathBuf,
-        simulator: Arc<dyn Simulator>,
+        document: Document,
+        prepare: Prepare,
     ) -> Result<Self, Error> {
         let waker = terminal.waker();
         // A closed session cannot be woken and no longer needs to be.
         let wake: Wake = Arc::new(move || {
             waker.wake();
         });
-        let mut runner = Runner::new(simulator, wake);
-        runner.start().map_err(Error::Io)?;
-        let app = App::from_file(file.clone()).with_appearance(terminal_appearance());
-        let engine = Engine { file, runner, watch: CancelToken::default() };
-        Ok(Self { app, runner: Some(engine) })
+        let exists = document.text.is_some();
+        let mut app =
+            App::from_netlist(document.path, document.text).with_appearance(terminal_appearance());
+        if exists {
+            app.apply(Action::Rerun);
+        }
+        let (includes, watch) = (Vec::new(), CancelToken::default());
+        let mut engine = Engine { prepare, runner: Runner::new(wake), includes, watch };
+        engine.watch(&app)?;
+        let mut bench = Self { app, engine: Some(engine) };
+        bench.carry_out(terminal)?;
+        Ok(bench)
     }
 
     fn run(&mut self, terminal: &mut ImmediateTerminal) -> Result<(), Error> {
@@ -109,13 +170,13 @@ impl Workbench {
             wait = Duration::ZERO;
             if let ImmediateEvent::Input(input) = event {
                 self.app.handle(&input);
-                if self.app.wants_to_quit() {
+                if self.carry_out(terminal)? {
                     return Ok(true);
                 }
             }
         }
         self.take_news()?;
-        self.carry_out()?;
+        self.carry_out(terminal)?;
         let app = &mut self.app;
         terminal.draw(|frame| app.draw(frame))?;
         Ok(false)
@@ -124,30 +185,81 @@ impl Workbench {
     /// Hands news from the simulation to the model. Returns whether there may
     /// be more.
     fn take_news(&mut self) -> Result<bool, Error> {
-        let Some(engine) = &mut self.runner else { return Ok(false) };
+        let Some(engine) = &mut self.engine else { return Ok(false) };
         for _ in 0..NEWS_PER_FRAME {
             let Some(event) = engine.runner.next_event() else { return Ok(false) };
-            if let Some(files) = watched(&engine.file, &event) {
-                engine.watch.cancel();
-                engine.watch = CancelToken::default();
-                engine.runner.watch(files, engine.watch.clone()).map_err(Error::Io)?;
-            }
+            let includes = match &event {
+                Event::Loaded { sources, .. } => {
+                    Some(sources.iter().skip(1).map(|source| source.path.clone()).collect())
+                }
+                _ => None,
+            };
             self.app.receive(event);
+            if let Some(includes) = includes.filter(|includes| *includes != engine.includes) {
+                engine.includes = includes;
+                engine.watch(&self.app)?;
+            }
         }
         Ok(true)
     }
 
-    fn carry_out(&mut self) -> Result<(), Error> {
-        for effect in self.app.take_effects() {
-            let Some(engine) = &mut self.runner else { continue };
-            match effect {
-                Effect::Run => engine.runner.start().map_err(Error::Io)?,
-                Effect::Stop => engine.runner.stop(),
-                // Leaving is decided right after the input that asks for it.
-                Effect::Quit => {}
+    /// Does what the model asks for. Returns whether the user leaves.
+    fn carry_out(&mut self, terminal: &mut ImmediateTerminal) -> Result<bool, Error> {
+        loop {
+            let effects = self.app.take_effects();
+            if effects.is_empty() {
+                return Ok(false);
+            }
+            for effect in effects {
+                match (effect, &mut self.engine) {
+                    (Effect::Quit, _) => return Ok(true),
+                    (Effect::Copy(text), _) => {
+                        // Terminals without a clipboard ignore it; pasting
+                        // inside the editor works either way.
+                        terminal.session_mut().copy_to_clipboard(text)?;
+                    }
+                    (Effect::Save(request), Some(engine)) => {
+                        let outcome = write(&request);
+                        let saved = outcome == Written::Saved;
+                        self.app.written(request, outcome);
+                        if saved {
+                            engine.watch(&self.app)?;
+                        }
+                    }
+                    (Effect::Run, Some(engine)) => {
+                        let Some(buffer) = &self.app.buffer else { continue };
+                        // A netlist without a name includes files from the
+                        // folder in which the program was started.
+                        let path = buffer.path.clone().unwrap_or_else(|| "untitled.cir".into());
+                        let simulator = (engine.prepare)(path, buffer.text().to_owned());
+                        engine.runner.start(simulator).map_err(Error::Io)?;
+                    }
+                    (Effect::Stop, Some(engine)) => engine.runner.stop(),
+                    (Effect::Save(_) | Effect::Run | Effect::Stop, None) => {}
+                }
             }
         }
-        Ok(())
+    }
+}
+
+/// Writes a file, unless it holds something that the user has not seen.
+fn write(request: &SaveRequest) -> Written {
+    let known = request.known.as_ref().map(String::as_bytes);
+    let outcome = match std::fs::read(&request.path) {
+        Ok(found) if !request.replace && Some(found.as_slice()) != known => {
+            return Written::Occupied;
+        }
+        Ok(_) => std::fs::write(&request.path, &request.text),
+        // Another program may create the file at the same moment.
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            let created = OpenOptions::new().write(true).create_new(true).open(&request.path);
+            created.and_then(|mut file| file.write_all(request.text.as_bytes()))
+        }
+        Err(error) => Err(error),
+    };
+    match outcome {
+        Ok(()) => Written::Saved,
+        Err(error) => Written::Failed(error.to_string()),
     }
 }
 

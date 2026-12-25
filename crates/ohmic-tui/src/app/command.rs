@@ -11,7 +11,7 @@ pub(crate) enum Action {
     Help,
     /// Opens the command palette.
     Palette,
-    /// Reads the netlist again and simulates it.
+    /// Simulates the netlist as it stands in the editor.
     Rerun,
     /// Stops the simulation.
     Stop,
@@ -25,6 +25,16 @@ pub(crate) enum Action {
     PreviousTab,
     /// Shows a tab by its position.
     Tab(usize),
+    /// Moves the keyboard between the netlist and the results.
+    Edit,
+    /// Shows the netlist beside the results, or one of them at a time.
+    Alone,
+    /// Saves the netlist.
+    Save,
+    /// Saves the netlist under another name.
+    SaveAs,
+    /// Shows what another program wrote to the file.
+    Reload,
     /// Moves the keyboard between the signal list and the plot.
     Focus,
     /// Shows or hides the signal list.
@@ -87,13 +97,24 @@ pub(crate) enum Action {
     NextSource,
 }
 
+/// A key that triggers a command.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Key {
+    /// A key that is text while the netlist is edited.
+    Plain(KeySymbol),
+    /// A letter with Ctrl, which works everywhere.
+    Control(char),
+    /// A function key, which works everywhere.
+    Function(u8),
+}
+
 /// An action as the help and the palette list it.
 #[derive(Debug)]
 pub(crate) struct Command {
     /// What it does.
     pub(crate) action: Action,
     /// The key that triggers it.
-    pub(crate) key: KeySymbol,
+    pub(crate) key: Key,
     /// The key as printed.
     pub(crate) label: &'static str,
     /// A short description.
@@ -109,10 +130,31 @@ const fn on(
     title: &'static str,
     action: Action,
 ) -> Command {
-    Command { action, key: KeySymbol::Character(character), label, title, group }
+    Command { action, key: Key::Plain(KeySymbol::Character(character)), label, title, group }
+}
+
+const fn control(
+    group: &'static str,
+    character: char,
+    label: &'static str,
+    title: &'static str,
+    action: Action,
+) -> Command {
+    Command { action, key: Key::Control(character), label, title, group }
+}
+
+const fn function(
+    group: &'static str,
+    number: u8,
+    label: &'static str,
+    title: &'static str,
+    action: Action,
+) -> Command {
+    Command { action, key: Key::Function(number), label, title, group }
 }
 
 const RUN: &str = "Simulation";
+const NETLIST: &str = "Netlist";
 const VIEW: &str = "Range";
 const SIGNALS: &str = "Signals";
 const CURSORS: &str = "Cursors";
@@ -120,21 +162,29 @@ const GENERAL: &str = "General";
 
 /// Every command, in the order of the help.
 pub(crate) const COMMANDS: &[Command] = &[
-    on(RUN, 'r', "r", "Run again", Action::Rerun),
+    function(RUN, 5, "F5", "Simulate the netlist", Action::Rerun),
     on(RUN, 'x', "x", "Stop the simulation", Action::Stop),
     on(RUN, 'w', "w", "Run on every file change", Action::AutoRerun),
+    control(NETLIST, 'e', "Ctrl+E", "Netlist or results", Action::Edit),
+    control(NETLIST, 's', "Ctrl+S", "Save", Action::Save),
+    function(NETLIST, 2, "F2", "Save as", Action::SaveAs),
+    control(NETLIST, 'l', "Ctrl+L", "Load what changed on disk", Action::Reload),
+    function(NETLIST, 8, "F8", "Next message", Action::NextMessage),
+    on(NETLIST, 'N', "N", "Previous message", Action::PreviousMessage),
+    on(NETLIST, 'i', "i", "Next included file", Action::NextSource),
+    on(NETLIST, 'h', "h", "Netlist beside the results", Action::Alone),
     on(VIEW, '+', "+", "Zoom in", Action::ZoomIn),
     on(VIEW, '-', "-", "Zoom out", Action::ZoomOut),
     Command {
         action: Action::PanLeft,
-        key: KeySymbol::Left,
+        key: Key::Plain(KeySymbol::Left),
         label: "←",
         title: "Move left",
         group: VIEW,
     },
     Command {
         action: Action::PanRight,
-        key: KeySymbol::Right,
+        key: Key::Plain(KeySymbol::Right),
         label: "→",
         title: "Move right",
         group: VIEW,
@@ -146,7 +196,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     on(VIEW, 'l', "l", "Logarithmic x axis", Action::LogX),
     Command {
         action: Action::Toggle,
-        key: KeySymbol::Character(' '),
+        key: Key::Plain(KeySymbol::Character(' ')),
         label: "Space",
         title: "Show or hide the signal",
         group: SIGNALS,
@@ -167,7 +217,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     on(CURSORS, 'c', "c", "Remove the cursors", Action::ClearCursors),
     Command {
         action: Action::Focus,
-        key: KeySymbol::Tab,
+        key: Key::Plain(KeySymbol::Tab),
         label: "Tab",
         title: "Signal list or plot",
         group: GENERAL,
@@ -175,27 +225,45 @@ pub(crate) const COMMANDS: &[Command] = &[
     on(GENERAL, ']', "]", "Next tab", Action::NextTab),
     on(GENERAL, '[', "[", "Previous tab", Action::PreviousTab),
     on(GENERAL, 'v', "v", "Plot or table of values", Action::Values),
-    on(GENERAL, 'n', "n", "Next netlist message", Action::NextMessage),
-    on(GENERAL, 'N', "N", "Previous netlist message", Action::PreviousMessage),
-    on(GENERAL, 'i', "i", "Next source file", Action::NextSource),
     on(GENERAL, 't', "t", "Dark or light theme", Action::Theme),
-    on(GENERAL, ':', ":", "Find a command or signal", Action::Palette),
-    on(GENERAL, '?', "?", "Help", Action::Help),
-    on(GENERAL, 'q', "q", "Quit", Action::Quit),
+    control(GENERAL, 'p', "Ctrl+P", "Find a command or signal", Action::Palette),
+    function(GENERAL, 1, "F1", "Help", Action::Help),
+    control(GENERAL, 'q', "Ctrl+Q", "Quit", Action::Quit),
 ];
 
-/// The action a key triggers, if any.
+/// The action a key triggers while something other than the netlist has the
+/// keyboard, if any.
 pub(crate) fn action_for(key: &KeySymbol) -> Option<Action> {
     match key {
         // The same key without Shift on common keyboards.
         KeySymbol::Character('=') => return Some(Action::ZoomIn),
-        KeySymbol::Function(1) => return Some(Action::Help),
+        // Short forms of keys that work everywhere.
+        KeySymbol::Character('r') => return Some(Action::Rerun),
+        KeySymbol::Character('e') => return Some(Action::Edit),
+        KeySymbol::Character('n') => return Some(Action::NextMessage),
+        KeySymbol::Character(':') => return Some(Action::Palette),
+        KeySymbol::Character('?') => return Some(Action::Help),
+        KeySymbol::Character('q') => return Some(Action::Quit),
         KeySymbol::Enter => return Some(Action::Toggle),
         KeySymbol::Character(digit @ '1'..='9') => {
             return Some(Action::Tab(*digit as usize - '1' as usize));
         }
         _ => {}
     }
+    find(&Key::Plain(key.clone()))
+}
+
+/// The action a key triggers everywhere, even while text is typed.
+pub(crate) fn action_everywhere(key: &KeySymbol, control: bool) -> Option<Action> {
+    match key {
+        KeySymbol::Character('r') if control => Some(Action::Rerun),
+        KeySymbol::Character(letter) if control => find(&Key::Control(letter.to_ascii_lowercase())),
+        KeySymbol::Function(number) if !control => find(&Key::Function(*number)),
+        _ => None,
+    }
+}
+
+fn find(key: &Key) -> Option<Action> {
     COMMANDS.iter().find(|command| command.key == *key).map(|command| command.action)
 }
 
@@ -233,7 +301,12 @@ mod tests {
                 assert_ne!(command.key, other.key, "{}", command.title);
                 assert_ne!(command.action, other.action, "{}", command.title);
             }
-            assert_eq!(action_for(&command.key), Some(command.action));
+            let found = match &command.key {
+                Key::Plain(key) => action_for(key),
+                Key::Control(letter) => action_everywhere(&KeySymbol::Character(*letter), true),
+                Key::Function(number) => action_everywhere(&KeySymbol::Function(*number), false),
+            };
+            assert_eq!(found, Some(command.action), "{}", command.title);
         }
     }
 

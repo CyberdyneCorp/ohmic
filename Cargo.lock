@@ -1324,6 +1324,7 @@ name = "ohmic-tui"
 version = "0.1.0"
 dependencies = [
  "ohmic-base",
+ "ohmic-control",
  "ohmic-device",
  "ohmic-results",
  "ohmic-session",

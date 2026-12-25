@@ -5,7 +5,7 @@ use termite::{
     InteractionInput, KeyPhase, KeySymbol, Modifiers, PointerButton, PointerKind, Rect, Size,
 };
 
-use super::command::{Action, COMMANDS, action_for, score};
+use super::command::{Action, COMMANDS, action_everywhere, action_for, score};
 use super::{App, Focus, Overlay, Tab};
 use crate::theme::Theme;
 use crate::ui;
@@ -72,6 +72,11 @@ impl App {
                 self.pointer = Some((*column, *row));
                 self.mouse((*column, *row), *pointer, *modifiers);
             }
+            InteractionInput::Paste { text } | InteractionInput::Text { text }
+                if self.overlay == Overlay::None && self.is_typing() =>
+            {
+                self.paste_in_editor(text);
+            }
             InteractionInput::Paste { text } | InteractionInput::Text { text } => {
                 for character in text.chars().filter(|character| !character.is_control()) {
                     self.type_character(character);
@@ -87,17 +92,30 @@ impl App {
 
     fn key(&mut self, key: &KeySymbol, modifiers: Modifiers) {
         self.notice = None;
-        if modifiers.control || modifiers.alt || modifiers.super_key || modifiers.meta {
-            match key {
-                KeySymbol::Character('c') if modifiers.control => self.apply(Action::Quit),
-                KeySymbol::Character('p') if modifiers.control => self.apply(Action::Palette),
-                _ => {}
+        let other = modifiers.alt || modifiers.super_key || modifiers.meta;
+        if self.overlay == Overlay::None {
+            let action = action_everywhere(key, modifiers.control).filter(|_| !other);
+            if let Some(action) = action {
+                self.apply(action);
+                return;
+            }
+            if self.is_typing() {
+                self.key_in_editor(key, modifiers);
+                return;
+            }
+        }
+        if modifiers.control || other {
+            if modifiers.control && *key == KeySymbol::Character('c') {
+                self.apply(Action::Quit);
             }
             return;
         }
         match self.overlay.clone() {
             Overlay::Help(top) => self.key_in_help(key, top),
             Overlay::Palette(query, selected) => self.key_in_palette(key, &query, selected),
+            Overlay::SaveAs(name) => self.key_in_save_as(key, name),
+            Overlay::Replace(request) => self.key_in_replace(key, request),
+            Overlay::Leave => self.key_in_leave(key),
             Overlay::None if self.filtering => self.key_in_filter(key),
             Overlay::None => self.key_in_view(key),
         }
@@ -106,7 +124,7 @@ impl App {
     /// Text goes to whatever is being typed in, and is ignored elsewhere, so
     /// that a paste cannot trigger commands.
     fn type_character(&mut self, character: char) {
-        if self.filtering || matches!(self.overlay, Overlay::Palette(..)) {
+        if self.filtering || matches!(self.overlay, Overlay::Palette(..) | Overlay::SaveAs(_)) {
             self.key(&KeySymbol::Character(character), Modifiers::NONE);
         }
     }
@@ -188,42 +206,38 @@ impl App {
             self.move_by(motion);
             return;
         }
-        match (key, self.tab) {
-            (KeySymbol::Escape, _) => {
-                self.filter.clear();
+        if *key == KeySymbol::Escape {
+            if self.editing {
+                // Back from an included file to the netlist.
+                self.source.current = 0;
             }
-            (KeySymbol::Left, Some(Tab::Netlist)) => {
-                self.source.left = self.source.left.saturating_sub(4);
-            }
-            (KeySymbol::Right, Some(Tab::Netlist)) => {
-                let longest = ui::netlist::longest_line(self);
-                self.source.left = (self.source.left + 4).min(longest.saturating_sub(1));
-            }
-            _ => {
-                if let Some(action) = action_for(key) {
-                    self.apply(action);
-                }
-            }
+            self.filter.clear();
+        } else if let Some(action) = action_for(key) {
+            self.apply(action);
         }
     }
 
     /// Moves through whatever has the keyboard.
     fn move_by(&mut self, motion: Motion) {
         let Some(areas) = Areas::new(self) else { return };
+        if self.editing {
+            let page = usize::from(ui::netlist::text_area(self, areas.netlist).height);
+            let last = (self.source.include_lines() + 1).saturating_sub(page);
+            self.source.include_top = motion.apply(self.source.include_top, last, page);
+            return;
+        }
         let page = usize::from(areas.main.height);
         match self.tab {
-            Some(Tab::Netlist) => {
-                let lines = self.source.lines();
-                let page = usize::from(ui::netlist::text_area(self, areas.main).height);
-                let last = (lines + 1).saturating_sub(page);
-                self.source.top = motion.apply(self.source.top, last, page);
-            }
             Some(Tab::Data(_)) => self.move_in_data(motion, page, &areas),
             Some(Tab::Measures) => {
                 let last = (ui::values::measure_rows(self) + 1).saturating_sub(page);
                 self.measures_top = motion.apply(self.measures_top, last, page);
             }
-            None => {}
+            Some(Tab::Script) => {
+                let last = (self.script.len() + 1).saturating_sub(page);
+                self.script_top = motion.apply(self.script_top, last, page);
+            }
+            Some(Tab::Netlist) | None => {}
         }
     }
 
@@ -286,9 +300,11 @@ impl App {
         let (x, y) = (i32::from(at.0), i32::from(at.1));
         // A drag belongs to the plot it began in, wherever the pointer goes.
         let dragging = self.dataset().is_some_and(|dataset| dataset.wave.drag.is_some());
-        if dragging || areas.main.contains(x, y) {
-            self.mouse_on_main(areas.main, (x, y), kind, modifiers);
-        } else if areas.tabs.contains(x, y) {
+        if self.selecting || !dragging && areas.netlist.contains(x, y) {
+            self.mouse_on_netlist(&areas, (x, y), kind);
+            return;
+        }
+        if areas.tabs.contains(x, y) {
             if kind == PointerKind::Down(PointerButton::Left) {
                 let spans = ui::chrome::tab_spans(self, areas.tabs);
                 let hit = spans.iter().find(|span| (span.from..span.to).contains(&x));
@@ -296,8 +312,21 @@ impl App {
                     self.open(tab);
                 }
             }
-        } else if areas.sidebar.contains(x, y) {
+            return;
+        }
+        let on_list = areas.sidebar.contains(x, y) && !dragging;
+        if !(on_list || dragging || areas.main.contains(x, y)) {
+            return;
+        }
+        // The wheel works without taking the keyboard from the netlist.
+        let editing = std::mem::replace(&mut self.editing, false);
+        if on_list {
             self.mouse_on_signals(&areas, y, kind);
+        } else {
+            self.mouse_on_main(areas.main, (x, y), kind, modifiers);
+        }
+        if !matches!(kind, PointerKind::Down(_)) {
+            self.editing = editing;
         }
     }
 

@@ -1,6 +1,6 @@
 //! Runs simulations on another thread and reports them as events.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant, SystemTime};
@@ -13,7 +13,8 @@ use ohmic_results::{
 };
 use ohmic_session::Session;
 
-use crate::event::{Event, Measured};
+use crate::event::{Event, FileChange, Measured};
+use crate::script;
 
 /// How often a running analysis reports, which bounds the redraws it causes.
 const REPORT_EVERY: Duration = Duration::from_millis(33);
@@ -49,7 +50,6 @@ pub(crate) trait Simulator: Send + Sync {
 
 /// Starts and stops runs, one at a time, and collects their events.
 pub(crate) struct Runner {
-    simulator: Arc<dyn Simulator>,
     wake: Wake,
     sender: Sender<(u64, Event)>,
     receiver: Receiver<(u64, Event)>,
@@ -59,9 +59,9 @@ pub(crate) struct Runner {
 
 impl Runner {
     /// A runner that calls `wake` whenever there are new events.
-    pub(crate) fn new(simulator: Arc<dyn Simulator>, wake: Wake) -> Self {
+    pub(crate) fn new(wake: Wake) -> Self {
         let (sender, receiver) = channel();
-        Self { simulator, wake, sender, receiver, run: 0, cancel: CancelToken::default() }
+        Self { wake, sender, receiver, run: 0, cancel: CancelToken::default() }
     }
 
     fn reporter(&self, run: u64) -> Reporter {
@@ -70,11 +70,11 @@ impl Runner {
 
     /// Starts a run in place of the current one, whose later events are
     /// dropped. It does not wait for the old thread to notice.
-    pub(crate) fn start(&mut self) -> std::io::Result<()> {
+    pub(crate) fn start(&mut self, simulator: Arc<dyn Simulator>) -> std::io::Result<()> {
         self.cancel.cancel();
         self.cancel = CancelToken::default();
         self.run += 1;
-        let (simulator, cancel) = (Arc::clone(&self.simulator), self.cancel.clone());
+        let cancel = self.cancel.clone();
         let mut finish =
             Finish { reporter: self.reporter(self.run), started: Instant::now(), cancelled: false };
         std::thread::Builder::new().name("ohmic-simulation".to_owned()).spawn(move || {
@@ -100,9 +100,10 @@ impl Runner {
         }
     }
 
-    /// Reports when one of `files` changes, until the next call or the end
-    /// of the runner. Checking happens on its own thread, because a file on a
-    /// network drive can take long to answer.
+    /// Reports when one of `files` changes, until `stop` or the end of the
+    /// runner. The first one is the netlist, whose new text is sent along.
+    /// Checking happens on its own thread, because a file on a network drive
+    /// can take long to answer.
     pub(crate) fn watch(&self, files: Vec<PathBuf>, stop: CancelToken) -> std::io::Result<()> {
         let reporter = self.reporter(0);
         std::thread::Builder::new().name("ohmic-watch".to_owned()).spawn(move || {
@@ -110,11 +111,16 @@ impl Runner {
             while stop.check().is_ok() {
                 std::thread::sleep(WATCH_EVERY);
                 let now = stamps(&files);
-                if now != known {
-                    known = now;
-                    if stop.check().is_err() || reporter.send(Event::FileChanged).is_err() {
-                        return;
-                    }
+                if now == known {
+                    continue;
+                }
+                let change = FileChange {
+                    netlist: files.first().filter(|_| now.first() != known.first()).and_then(read),
+                    includes: now.iter().skip(1).ne(known.iter().skip(1)),
+                };
+                known = now;
+                if stop.check().is_err() || reporter.send(Event::FileChanged(change)).is_err() {
+                    return;
                 }
             }
         })?;
@@ -138,6 +144,16 @@ fn stamps(files: &[PathBuf]) -> Vec<Option<(SystemTime, u64)>> {
             Some((data.modified().ok()?, data.len()))
         })
         .collect()
+}
+
+/// The text of a netlist that changed, `None` inside when it is gone, and
+/// nothing at all when it cannot be read, such as in the middle of a write.
+fn read(file: &PathBuf) -> Option<Option<String>> {
+    match std::fs::read_to_string(file) {
+        Ok(text) => Some(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(None),
+        Err(_) => None,
+    }
 }
 
 /// Reports the end of a run even when the simulation panics, so that the
@@ -246,73 +262,80 @@ impl Observer for ProgressReport<'_> {
     }
 }
 
-/// Simulates a netlist file.
-pub(crate) struct NetlistFile(pub(crate) PathBuf);
+/// Simulates a text as the netlist of a file, which need not exist.
+pub(crate) struct Netlist {
+    /// Where the file is or would be. Included files are found from there.
+    pub(crate) path: PathBuf,
+    /// The text.
+    pub(crate) text: String,
+}
 
-impl Simulator for NetlistFile {
+impl Simulator for Netlist {
     fn simulate(&self, reporter: &Reporter, cancel: &CancelToken) -> SimResult<()> {
-        let text = match std::fs::read_to_string(&self.0) {
-            Ok(text) => text,
-            Err(error) => {
-                nothing_loaded(reporter)?;
-                let text = format!("cannot read {}: {error}", self.0.display());
-                return reporter.send(Event::Trouble(text));
-            }
-        };
-        let (session, loaded) = Session::parse(self.0.clone(), text.clone(), &[]);
-        let silent = session.is_none() && loaded.diagnostics.is_empty();
+        let (session, mut loaded) = Session::parse(self.path.clone(), self.text.clone(), &[]);
+        let script = script::take(&mut loaded);
+        // A script can do without a circuit, but not with a wrong one.
+        let ready = session.is_some() || script.is_some() && ohmic_control::is_empty(&loaded);
+        let silent = !ready && loaded.diagnostics.is_empty();
         let saves = session.as_ref().map(|session| session.deck().saves.clone());
-        let mut diagnostics = loaded.diagnostics;
+        let mut diagnostics =
+            if session.is_none() && ready { Vec::new() } else { loaded.diagnostics.clone() };
         diagnostics.extend(session.iter().flat_map(Session::check_measures));
         reporter.send(Event::Loaded {
-            sources: loaded.sources,
+            sources: loaded.sources.clone(),
             diagnostics,
             saves: saves.unwrap_or_default(),
-            ready: session.is_some(),
+            ready,
         })?;
-        let Some(session) = session else {
+        if !ready {
             if silent {
                 let text = "the netlist could not be loaded, and no reason was given";
                 reporter.send(Event::Trouble(text.to_owned()))?;
             }
             return Ok(());
-        };
-        if session.analyses().is_empty() {
-            let text = "the netlist asks for no analysis; add a line such as .op or .tran";
-            return reporter.send(Event::Trouble(text.to_owned()));
         }
-        let points = match session.step_points() {
-            Ok(points) => points,
-            Err(error) => return reporter.send(Event::Trouble(error.to_string())),
+        let session = match script {
+            Some(script) => script::run(&script, &loaded, reporter, cancel)?,
+            None => session,
         };
-        for point in points {
-            cancel.check()?;
-            let suffix = if point.is_nominal() { String::new() } else { format!(" {point}") };
-            let (session, loaded) = session.at(&point);
-            match session {
-                Ok(session) => run_analyses(session, &suffix, reporter, cancel)?,
-                Err(error) => {
-                    let found = loaded.into_iter().flat_map(|loaded| loaded.diagnostics);
-                    let mut reasons: Vec<String> = found
-                        .filter(|found| found.severity == Severity::Error)
-                        .map(|found| found.message)
-                        .collect();
-                    if reasons.is_empty() {
-                        reasons.push(error.to_string());
-                    }
-                    for reason in reasons {
-                        reporter.send(Event::Trouble(format!("with{suffix}: {reason}")))?;
-                    }
-                }
-            }
-        }
-        Ok(())
+        session.map_or(Ok(()), |session| run_points(&session, reporter, cancel))
     }
 }
 
-fn nothing_loaded(reporter: &Reporter) -> SimResult<()> {
-    let (sources, diagnostics, saves) = (Vec::new(), Vec::new(), Vec::new());
-    reporter.send(Event::Loaded { sources, diagnostics, saves, ready: false })
+/// Runs the analyses of a netlist at every point of its `.step`.
+fn run_points(session: &Session, reporter: &Reporter, cancel: &CancelToken) -> SimResult<()> {
+    if session.analyses().is_empty() {
+        let text = "the netlist asks for no analysis; add a line such as .op or .tran";
+        return reporter.send(Event::Trouble(text.to_owned()));
+    }
+    let points = match session.step_points() {
+        Ok(points) => points,
+        Err(error) => return reporter.send(Event::Trouble(error.to_string())),
+    };
+    for point in points {
+        cancel.check()?;
+        let suffix = if point.is_nominal() { String::new() } else { format!(" {point}") };
+        let (session, loaded) = session.at(&point);
+        let error = match session {
+            Ok(session) => {
+                run_analyses(session, &suffix, reporter, cancel)?;
+                continue;
+            }
+            Err(error) => error,
+        };
+        let found = loaded.into_iter().flat_map(|loaded| loaded.diagnostics);
+        let mut reasons: Vec<String> = found
+            .filter(|found| found.severity == Severity::Error)
+            .map(|found| found.message)
+            .collect();
+        if reasons.is_empty() {
+            reasons.push(error.to_string());
+        }
+        for reason in reasons {
+            reporter.send(Event::Trouble(format!("with{suffix}: {reason}")))?;
+        }
+    }
+    Ok(())
 }
 
 /// Runs every analysis. One that fails is reported and does not stop the
@@ -385,18 +408,6 @@ fn analysis_name(analyses: &[AnalysisSpec], index: usize) -> String {
         0 => name.to_owned(),
         before => format!("{name} {}", before + 1),
     }
-}
-
-/// The files a run read, for watching. The main file is always among them.
-pub(crate) fn watched(main: &Path, event: &Event) -> Option<Vec<PathBuf>> {
-    let Event::Loaded { sources, .. } = event else { return None };
-    let mut files = vec![main.to_owned()];
-    for source in sources {
-        if !files.contains(&source.path) {
-            files.push(source.path.clone());
-        }
-    }
-    Some(files)
 }
 
 #[cfg(test)]

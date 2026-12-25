@@ -6,7 +6,7 @@ use super::command::Action;
 use super::dataset::Dataset;
 use super::{App, Effect, Focus, Overlay, RunState, Tab};
 use crate::event::Event;
-use crate::ui::layout::Areas;
+use crate::ui::layout::{Areas, SPLIT_WIDTH};
 use crate::wave::data::WaveData;
 use crate::wave::scene::Scene;
 use crate::wave::state::Cursor;
@@ -22,7 +22,12 @@ impl App {
     /// Carries out one action.
     pub(crate) fn apply(&mut self, action: Action) {
         match action {
-            Action::Quit => self.effects.push(Effect::Quit),
+            Action::Quit => self.quit(),
+            Action::Edit => self.switch_side(),
+            Action::Save => self.save(),
+            Action::SaveAs => self.ask_name(),
+            Action::Reload => self.reload(),
+            Action::Alone => self.toggle_alone(),
             Action::Help => self.overlay = Overlay::Help(0),
             Action::Palette => self.overlay = Overlay::Palette(String::new(), 0),
             Action::Theme => self.appearance = self.appearance.other(),
@@ -38,8 +43,16 @@ impl App {
                 }
             }
             Action::NextMessage | Action::PreviousMessage => {
-                self.open(Tab::Netlist);
-                self.source.advance(action == Action::NextMessage);
+                match self.source.neighbour(action == Action::NextMessage) {
+                    Some(message) => {
+                        self.open(Tab::Netlist);
+                        self.select_message(message);
+                    }
+                    None => self.notice = Some("There are no messages".to_owned()),
+                }
+            }
+            Action::NextSource if self.source.sources.len() < 2 => {
+                self.notice = Some("The last run read no other file".to_owned());
             }
             Action::NextSource => {
                 self.open(Tab::Netlist);
@@ -51,31 +64,40 @@ impl App {
 
     /// Opens a tab on behalf of the user, who then stays there.
     pub(crate) fn open(&mut self, tab: Tab) {
+        self.filtering = false;
+        self.editing = tab == Tab::Netlist && self.buffer.is_some();
+        if self.editing {
+            return;
+        }
         self.tab = Some(tab);
         self.follow = false;
         self.reopen = None;
-        self.filtering = false;
+    }
+
+    fn toggle_alone(&mut self) {
+        if self.buffer.is_none() {
+            self.notice = Some("These are saved results; there is no netlist".to_owned());
+        } else if self.screen.width < SPLIT_WIDTH {
+            self.notice = Some(format!("Both need a window {SPLIT_WIDTH} columns wide"));
+        } else {
+            self.alone = !self.alone;
+            // Without results there would be nothing to see.
+            self.editing |= self.alone && self.tab.is_none();
+        }
     }
 
     fn step_tab(&mut self, forward: bool) {
         let tabs = self.tabs();
-        let at = tabs.iter().position(|tab| Some(*tab) == self.tab).unwrap_or(0);
+        if tabs.is_empty() {
+            return;
+        }
+        let at = tabs.iter().position(|tab| Some(*tab) == self.open_tab()).unwrap_or(0);
         let step = if forward { 1 } else { tabs.len() - 1 };
         self.open(tabs[(at + step) % tabs.len()]);
     }
 
-    fn rerun(&mut self) {
-        if self.file.is_none() {
-            self.notice = Some("These are saved results; there is no netlist to run".to_owned());
-            return;
-        }
-        self.run = RunState::Loading;
-        self.changed = false;
-        self.effects.push(Effect::Run);
-    }
-
     fn toggle_auto_rerun(&mut self) {
-        if self.file.is_none() {
+        if self.buffer.is_none() {
             self.notice = Some("These are saved results; there is no netlist to run".to_owned());
             return;
         }
@@ -138,9 +160,16 @@ impl App {
         match event {
             Event::Loaded { sources, diagnostics, saves, ready } => {
                 self.source.load(sources, diagnostics);
+                self.select_first_error();
                 self.saves = saves;
                 self.stale = !self.datasets.is_empty();
                 self.previous.clear();
+                self.script.clear();
+                self.script_top = 0;
+                if self.tab == Some(Tab::Script) {
+                    self.tab = self.stale.then_some(Tab::Data(0));
+                    self.follow = true;
+                }
                 if !ready {
                     self.show_netlist();
                 }
@@ -171,24 +200,73 @@ impl App {
             Event::Measured { label, results } => self.measures.push((label, results)),
             Event::Finished { elapsed, cancelled } => {
                 self.run = if cancelled { RunState::Stopped } else { RunState::Done(elapsed) };
-                self.reopen = None;
-                if self.follow && self.source.count(Severity::Error) > 0 {
-                    self.show_netlist();
-                }
+                self.finish(cancelled);
             }
-            Event::FileChanged => {
-                self.changed = true;
-                if self.auto_rerun {
-                    self.rerun();
-                }
+            Event::Script => {
+                let label = "script".to_owned();
+                self.run = RunState::Running { label, fraction: None, fallback: None };
             }
+            Event::Output(lines) => self.script.extend(lines),
+            Event::FileChanged(change) => self.file_changed(change),
+        }
+    }
+
+    /// Settles what is on display once a run is over.
+    fn finish(&mut self, cancelled: bool) {
+        self.reopen = None;
+        let failed = self.source.count(Severity::Error) > 0;
+        if self.stale && !failed && !cancelled {
+            // The netlist asks for no tables any more.
+            self.datasets.clear();
+            self.measures.clear();
+            self.stale = false;
+            self.tab = None;
+            self.follow = true;
+        }
+        if failed && (self.follow || self.reveal) {
+            self.show_netlist();
+            return;
+        }
+        if self.tab.is_none() && !self.script.is_empty() {
+            self.tab = Some(Tab::Script);
+            self.reveal_results();
+        }
+        if !cancelled {
+            self.follow = self.tab.is_none();
+        }
+    }
+
+    /// Goes to the first error, unless the text was edited meanwhile: the
+    /// caret must not jump away from someone who is typing.
+    fn select_first_error(&mut self) {
+        let messages = &self.source.messages;
+        let Some(first) = messages.iter().position(|m| m.severity == Severity::Error) else {
+            return;
+        };
+        let ran = self.source.sources.first().map(|source| source.text.as_str());
+        if ran == self.buffer.as_ref().map(super::Buffer::text) {
+            self.select_message(first);
+        } else {
+            self.source.selected = Some(first);
+        }
+    }
+
+    /// Brings results to the front where the netlist hides them.
+    fn reveal_results(&mut self) {
+        if std::mem::take(&mut self.reveal) && !self.is_split() {
+            self.editing = false;
         }
     }
 
     /// Shows the netlist until the next results arrive.
     fn show_netlist(&mut self) {
-        self.tab = Some(Tab::Netlist);
-        self.follow = true;
+        if self.buffer.is_none() {
+            self.tab = Some(Tab::Netlist);
+            return;
+        }
+        self.editing = true;
+        self.follow |= self.tab.is_none();
+        self.reveal = true;
     }
 
     fn begin(&mut self, label: String, data: WaveData) {
@@ -202,7 +280,7 @@ impl App {
             self.measures_top = 0;
             self.stale = false;
             if self.tab == Some(Tab::Measures) {
-                self.tab = Some(Tab::Netlist);
+                self.tab = None;
                 self.follow = true;
             }
         }
@@ -216,13 +294,17 @@ impl App {
         }
         self.add(dataset);
         let index = self.datasets.len() - 1;
+        let point = self.datasets[index].data.is_point();
         if self.reopen.as_ref() == Some(&label) {
             self.tab = Some(Tab::Data(index));
             self.reopen = None;
-        } else if self.follow {
-            self.tab = Some(Tab::Data(index));
             self.follow = false;
+        } else if self.follow && self.reopen.is_none() && (self.tab.is_none() || !point) {
+            // Values come first only until there is something to plot.
+            self.tab = Some(Tab::Data(index));
+            self.follow = point;
         }
+        self.reveal_results();
         self.run = RunState::Running { label, fraction: None, fallback: None };
     }
 }

@@ -6,6 +6,7 @@ use termite::immediate::{Buffer, CellStyle};
 
 use super::layout::Areas;
 use super::{truncate, write_right};
+use crate::app::buffer::Buffer as Netlist;
 use crate::app::{App, Focus, RunState, Tab};
 use crate::format::with_unit;
 use crate::theme::Theme;
@@ -22,9 +23,14 @@ pub(crate) fn draw_title(app: &App, area: Rect, buffer: &mut Buffer, theme: &The
     let state = truncate(&state, usize::from(area.width) - 8);
     let end = write_right(buffer, area.right() - 1, area.y, &state, CellStyle::new().fg(color));
     let mut x = buffer.set_string(area.x, area.y, " Ohmic ", theme.active()) + 1;
-    let file = app.file.as_ref().and_then(|path| path.file_name()).unwrap_or_default();
-    let file = file.to_string_lossy();
-    for (part, style) in [(&*file, CellStyle::new().bold()), (app.title.trim(), theme.faint())] {
+    let file = app.buffer.as_ref().map(Netlist::name).unwrap_or_default();
+    let unsaved = app.buffer.as_ref().is_some_and(Netlist::is_modified);
+    let mark = if unsaved { "• not saved" } else { "" };
+    for (part, style) in [
+        (&*file, CellStyle::new().bold()),
+        (mark, CellStyle::new().fg(theme.warning)),
+        (app.title.trim(), theme.faint()),
+    ] {
         let room = (end - 1 - x).max(0) as usize;
         if part.is_empty() || room < 4 {
             continue;
@@ -61,6 +67,7 @@ fn state_text(app: &App, theme: &Theme, wide: bool) -> (String, termite::Color) 
             let text = format!("✓ done in {}", duration(elapsed.as_secs_f64()));
             (text, theme.good)
         }
+        RunState::Viewing if app.buffer.is_some() => ("not simulated".to_owned(), theme.muted),
         RunState::Viewing => ("saved results".to_owned(), theme.muted),
     }
 }
@@ -85,7 +92,8 @@ pub(crate) fn tab_name(app: &App, tab: Tab) -> String {
             name
         }
         Tab::Measures => "measures".to_owned(),
-        Tab::Netlist if app.file.is_none() => "messages".to_owned(),
+        Tab::Script => "script".to_owned(),
+        Tab::Netlist if app.buffer.is_none() => "messages".to_owned(),
         Tab::Netlist => match app.source.messages.len() {
             0 => "netlist".to_owned(),
             count => format!("netlist ({count})"),
@@ -110,12 +118,15 @@ pub(crate) struct TabSpan {
 /// not be visible.
 pub(crate) fn tab_spans(app: &App, area: Rect) -> Vec<TabSpan> {
     let tabs = app.tabs();
+    if tabs.is_empty() {
+        return Vec::new();
+    }
     let texts: Vec<String> = tabs
         .iter()
         .enumerate()
         .map(|(index, tab)| format!(" {} {} ", index + 1, tab_name(app, *tab)))
         .collect();
-    let open = tabs.iter().position(|tab| Some(*tab) == app.tab).unwrap_or(0);
+    let open = tabs.iter().position(|tab| Some(*tab) == app.open_tab()).unwrap_or(0);
     let room = usize::from(area.width);
     let mut first = open;
     let mut used = width(&texts[open]);
@@ -140,13 +151,35 @@ pub(crate) fn tab_spans(app: &App, area: Rect) -> Vec<TabSpan> {
 pub(crate) fn draw_tabs(app: &App, area: Rect, buffer: &mut Buffer, theme: &Theme) {
     buffer.fill(area, " ", theme.on_panel());
     for span in tab_spans(app, area) {
-        let style = if Some(span.tab) == app.tab {
-            CellStyle::new().fg(theme.text).bg(theme.surface).bold()
+        let style = if Some(span.tab) == app.open_tab() {
+            let ink = if app.is_split() && !app.editing { theme.accent } else { theme.text };
+            CellStyle::new().fg(ink).bg(theme.surface).bold()
         } else {
             theme.faint()
         };
         let text = truncate(&span.text, (span.to - span.from) as usize);
         buffer.set_string(span.from, area.y, &text, style);
+    }
+}
+
+/// Paints the line between the netlist and the results.
+pub(crate) fn draw_divider(netlist: Rect, buffer: &mut Buffer, theme: &Theme) {
+    for y in netlist.y..netlist.bottom() {
+        buffer.set_string(netlist.right(), y, "│", CellStyle::new().fg(theme.line));
+    }
+}
+
+/// Paints the place of the results before there are any.
+pub(crate) fn draw_nothing(app: &App, area: Rect, buffer: &mut Buffer, theme: &Theme) {
+    if area.height < 4 {
+        return;
+    }
+    let x = area.x + 2;
+    let title = if app.run.is_active() { "Simulating" } else { "No results yet" };
+    buffer.set_string(x, area.y + 1, title, CellStyle::new().bold());
+    if !app.run.is_active() {
+        let x = buffer.set_string(x, area.y + 3, "F5", theme.key()) + 1;
+        buffer.set_string(x, area.y + 3, "simulates the netlist", theme.faint());
     }
 }
 
@@ -157,6 +190,8 @@ pub(crate) fn draw_status(app: &App, areas: &Areas, buffer: &mut Buffer, theme: 
     buffer.fill(area, " ", theme.on_panel());
     let mut right = area.right() - 1;
     if let Some(text) = pointer_text(app, areas) {
+        right = write_right(buffer, right, area.y, &text, theme.faint()) - 2;
+    } else if let Some(text) = caret_text(app) {
         right = write_right(buffer, right, area.y, &text, theme.faint()) - 2;
     } else if app.auto_rerun {
         let style = CellStyle::new().fg(theme.good);
@@ -169,9 +204,9 @@ pub(crate) fn draw_status(app: &App, areas: &Areas, buffer: &mut Buffer, theme: 
         return;
     }
     let mut x = area.x + 1;
-    if app.changed && !app.auto_rerun {
+    if let Some(news) = file_news(app) {
         let style = CellStyle::new().fg(theme.warning);
-        x = buffer.set_string(x, area.y, &truncate("The file changed.", room), style) + 2;
+        x = buffer.set_string(x, area.y, &truncate(news, room), style) + 2;
     }
     for (key, title) in hints(app) {
         if x + (width(key) + width(title)) as i32 + 1 > right {
@@ -182,14 +217,55 @@ pub(crate) fn draw_status(app: &App, areas: &Areas, buffer: &mut Buffer, theme: 
     }
 }
 
+/// What another program did to the files.
+fn file_news(app: &App) -> Option<&'static str> {
+    let buffer = app.buffer.as_ref()?;
+    if buffer.disk.conflict.is_some() {
+        Some("Changed on disk too: Ctrl+L loads that, Ctrl+S asks.")
+    } else if buffer.is_gone() {
+        Some("The file is gone.")
+    } else if app.changed && !app.auto_rerun {
+        Some("The file changed.")
+    } else {
+        None
+    }
+}
+
+/// The line and the column of the caret.
+fn caret_text(app: &App) -> Option<String> {
+    let buffer = app.buffer.as_ref().filter(|_| app.is_typing())?;
+    let (line, start) = buffer.line_at(buffer.cursor());
+    let column = buffer.text()[start..buffer.cursor()].chars().count() + 1;
+    Some(format!("{line}:{column}"))
+}
+
+/// The keys worth knowing while the netlist has the keyboard.
+fn netlist_hints(app: &App) -> Vec<(&'static str, &'static str)> {
+    if app.source.shows_include() {
+        return vec![("Esc", "back to the netlist"), ("i", "next file"), ("F5", "run")];
+    }
+    let mut hints = vec![("F5", "run"), ("Ctrl+S", "save")];
+    if !app.source.messages.is_empty() {
+        hints.push(("F8", "next message"));
+    }
+    if app.is_split() || app.tab.is_some() {
+        hints.push(("Esc", "results"));
+    }
+    hints.extend([("F1", "help"), ("Ctrl+Q", "quit")]);
+    hints
+}
+
 /// The keys worth knowing now.
 fn hints(app: &App) -> Vec<(&'static str, &'static str)> {
+    if app.editing {
+        return netlist_hints(app);
+    }
     if app.filtering {
         return vec![("Enter", "keep filter"), ("Esc", "clear")];
     }
     let mut hints = Vec::new();
-    if app.changed || matches!(app.run, RunState::Done(_) | RunState::Stopped) {
-        hints.push(("r", "run"));
+    if app.buffer.is_some() {
+        hints.extend([("e", "edit"), ("F5", "run")]);
     }
     if app.run.is_active() {
         hints.push(("x", "stop"));

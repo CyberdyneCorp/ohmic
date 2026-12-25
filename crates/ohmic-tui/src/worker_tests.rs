@@ -17,13 +17,33 @@ impl<F: Fn(&Reporter, &CancelToken) -> SimResult<()> + Send + Sync> Simulator fo
 
 fn runner(
     script: impl Fn(&Reporter, &CancelToken) -> SimResult<()> + Send + Sync + 'static,
-) -> (Runner, Receiver<()>) {
+) -> (Scripted, Receiver<()>) {
     let (sender, woken) = channel();
     let wake: Wake = Arc::new(move || {
         // The test may have ended while the thread still reports.
         let _ = sender.send(());
     });
-    (Runner::new(Arc::new(Script(script)), wake), woken)
+    (Scripted { runner: Runner::new(wake), script: Arc::new(Script(script)) }, woken)
+}
+
+/// A runner that always runs the same thing.
+struct Scripted {
+    runner: Runner,
+    script: Arc<dyn Simulator>,
+}
+
+impl Scripted {
+    fn start(&mut self) -> std::io::Result<()> {
+        self.runner.start(Arc::clone(&self.script))
+    }
+}
+
+impl std::ops::Deref for Scripted {
+    type Target = Runner;
+
+    fn deref(&self) -> &Runner {
+        &self.runner
+    }
 }
 
 /// Collects events, sleeping until woken, up to the end of the run.
@@ -128,20 +148,6 @@ fn a_panic_is_reported_as_an_error() {
 }
 
 #[test]
-fn an_unreadable_file_is_named() {
-    let (sender, woken) = channel();
-    let wake: Wake = Arc::new(move || {
-        // The test may have ended while the thread still reports.
-        let _ = sender.send(());
-    });
-    let mut runner = Runner::new(Arc::new(NetlistFile("/no/such/file.cir".into())), wake);
-    runner.start().unwrap();
-    let events = until_finished(&runner, &woken);
-    assert!(matches!(&events[0], Event::Loaded { ready: false, .. }));
-    assert!(matches!(&events[1], Event::Trouble(text) if text.contains("/no/such/file.cir")));
-}
-
-#[test]
 fn a_changed_file_is_noticed() {
     let file = std::env::temp_dir().join(format!("ohmic-tui-watch-{}.cir", std::process::id()));
     std::fs::write(&file, "one").unwrap();
@@ -156,7 +162,9 @@ fn a_changed_file_is_noticed() {
         text.push_str("more\n");
         std::fs::write(&file, &text).unwrap();
     }
-    assert!(matches!(runner.next_event(), Some(Event::FileChanged)));
+    let Some(Event::FileChanged(change)) = runner.next_event() else { panic!("no change") };
+    assert!(change.netlist.is_some_and(|found| found.is_some_and(|text| text.contains("more"))));
+    assert!(!change.includes);
     stop.cancel();
     std::fs::remove_file(&file).unwrap();
 }
@@ -170,17 +178,15 @@ fn repeated_analyses_are_numbered() {
 
 /// Runs a netlist from a file and returns everything it reports.
 fn run_netlist(name: &str, text: &str) -> Vec<Event> {
-    let file = std::env::temp_dir().join(format!("ohmic-tui-{name}-{}.cir", std::process::id()));
-    std::fs::write(&file, text).unwrap();
+    // The file does not exist: the text alone is simulated.
+    let path = std::env::temp_dir().join(format!("ohmic-tui-{name}-{}.cir", std::process::id()));
     let (sender, woken) = channel();
     let wake: Wake = Arc::new(move || {
         let _ = sender.send(());
     });
-    let mut runner = Runner::new(Arc::new(NetlistFile(file.clone())), wake);
-    runner.start().unwrap();
-    let events = until_finished(&runner, &woken);
-    std::fs::remove_file(&file).unwrap();
-    events
+    let mut runner = Runner::new(wake);
+    runner.start(Arc::new(Netlist { path, text: text.to_owned() })).unwrap();
+    until_finished(&runner, &woken)
 }
 
 fn labels(events: &[Event]) -> Vec<&str> {
@@ -232,4 +238,60 @@ fn a_stepped_netlist_runs_through_the_session() {
     for (value, exact) in values.iter().zip(exact) {
         assert!((value - exact).abs() < 1e-3, "{value} is not {exact}");
     }
+}
+
+fn printed(events: &[Event]) -> Vec<&str> {
+    let lines = events.iter().filter_map(|event| match event {
+        Event::Output(lines) => Some(lines),
+        _ => None,
+    });
+    lines.flatten().map(String::as_str).collect()
+}
+
+fn troubles(events: &[Event]) -> Vec<&str> {
+    let texts = events.iter().filter_map(|event| match event {
+        Event::Trouble(text) => Some(text.as_str()),
+        _ => None,
+    });
+    texts.collect()
+}
+
+const DIVIDER: &str = "divider\nV1 in 0 dc 1 ac 1\nR1 in out 1k\nR2 out 0 1k\n";
+
+#[test]
+fn a_script_runs_and_its_results_are_shown() {
+    let script = ".control\nforeach value 1k 3k\n alter r2 = $value\n op\n echo out $&v(out)\nend\n\
+                  ac dec 1 1 100\n.endc\n.tran 1u 5u\n.end\n";
+    let events = run_netlist("script", &format!("{DIVIDER}{script}"));
+    let Event::Loaded { diagnostics, ready: true, .. } = &events[0] else { panic!("{events:?}") };
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(labels(&events), ["op", "op 2", "ac"]);
+    let printed = printed(&events);
+    assert_eq!(printed[..2], ["out 0.5", "out 0.75"]);
+    assert!(printed[2].contains("only the script ran"), "{printed:?}");
+    // Three complex columns at three frequencies.
+    let mut rows = events.iter().filter_map(|event| match event {
+        Event::Rows(rows) => Some(rows.len()),
+        _ => None,
+    });
+    let columns = events.iter().rev().find_map(|event| match event {
+        Event::Begin { info, .. } => Some(info.variables.len()),
+        _ => None,
+    });
+    assert_eq!(rows.next_back(), columns.map(|columns| columns * 2 * 3));
+}
+
+#[test]
+fn the_analyses_follow_a_script_when_their_results_are_asked_for() {
+    let script = ".control\nalter r2 = 3k\n.endc\n.op\n.print op v(out)\n.end\n";
+    let events = run_netlist("after", &format!("{DIVIDER}{script}"));
+    assert_eq!(labels(&events), ["op"]);
+    assert!(events.iter().any(|event| matches!(event, Event::Rows(rows) if rows.contains(&0.75))));
+}
+
+#[test]
+fn mistakes_in_a_script_are_errors_and_programs_do_not_start() {
+    let script = ".control\nop\nnonsense\nshell true\n.endc\n.end\n";
+    let events = run_netlist("mistakes", &format!("{DIVIDER}{script}"));
+    assert_eq!(troubles(&events).len(), 2, "{events:?}");
 }

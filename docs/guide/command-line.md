@@ -5,7 +5,7 @@
 | `ohmic run <deck>` | Runs the [script](scripts.md) and the analyses in the netlist, at every `.step` point |
 | `ohmic check <deck>` | Reports errors and warnings without simulating |
 | `ohmic sweep <deck>` | Runs over parameter values, corners or random variations |
-| `ohmic tui <deck>` | Opens a netlist in the [terminal interface](terminal-interface.md) |
+| `ohmic tui [deck]` | Writes and simulates a netlist in the [terminal interface](terminal-interface.md). Without a deck, or if there is no such file, it starts a new one |
 | `ohmic plot <raw file>` | Opens a raw file of Ohmic or ngspice in the interface |
 | `ohmic serve` | Answers simulation requests over HTTP; see [Simulation server](server.md) |
 | `ohmic version` | Prints the version |

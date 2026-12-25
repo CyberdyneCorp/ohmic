@@ -3,8 +3,10 @@
 //! Nothing here touches the terminal, threads, files or clocks, so every
 //! behaviour can be tested by sending input and reading the state.
 
+pub(crate) mod buffer;
 pub(crate) mod command;
 pub(crate) mod dataset;
+mod editing;
 mod input;
 pub(crate) mod source;
 mod update;
@@ -19,18 +21,47 @@ use termite::immediate::Frame;
 
 use crate::event::Measured;
 use crate::theme::Appearance;
+use buffer::Buffer;
 use dataset::Dataset;
 use source::SourceView;
 
 /// What the program around the model must do next.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Effect {
     /// Leave.
     Quit,
-    /// Read the netlist and simulate it, in place of any run in progress.
+    /// Simulate the text in the editor, in place of any run in progress.
     Run,
     /// Stop the run in progress.
     Stop,
+    /// Write the netlist to a file and report with [`App::written`].
+    Save(SaveRequest),
+    /// Offer text to the clipboard of the desktop.
+    Copy(String),
+}
+
+/// A file to write.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SaveRequest {
+    /// The file.
+    pub(crate) path: PathBuf,
+    /// Its new content.
+    pub(crate) text: String,
+    /// What the file is known to hold. Anything else belongs to someone else.
+    pub(crate) known: Option<String>,
+    /// Whether the user agreed to replace whatever is there.
+    pub(crate) replace: bool,
+}
+
+/// What came of a [`SaveRequest`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Written {
+    /// The file holds the text.
+    Saved,
+    /// Nothing was written, because the file holds something unknown.
+    Occupied,
+    /// Nothing or not everything was written.
+    Failed(String),
 }
 
 /// Which tab is open.
@@ -40,6 +71,8 @@ pub(crate) enum Tab {
     Data(usize),
     /// The outcomes of `.meas` statements.
     Measures,
+    /// What the script of the netlist printed.
+    Script,
     /// The netlist and its messages.
     Netlist,
 }
@@ -94,16 +127,26 @@ pub(crate) enum Overlay {
     Help(usize),
     /// The command palette: the text typed and the selected match.
     Palette(String, usize),
+    /// Asks for a file name; this much was typed.
+    SaveAs(String),
+    /// Asks whether to replace the content of a file.
+    Replace(SaveRequest),
+    /// Asks what to do with unsaved edits before leaving.
+    Leave,
 }
 
 /// The workbench: result tables, the netlist and everything the user set.
 ///
 /// It is a plain model. Give it input with [`App::handle`] and paint it with
 /// [`App::draw`]; it never blocks and does no input or output of its own.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct App {
     /// The netlist, when there is one to run.
-    pub(crate) file: Option<PathBuf>,
+    pub(crate) buffer: Option<Buffer>,
+    /// Whether the netlist has the keyboard, and not the results.
+    pub(crate) editing: bool,
+    /// Whether results take the whole screen, however wide it is.
+    pub(crate) alone: bool,
     /// The title of the circuit.
     pub(crate) title: String,
     /// The result tabs.
@@ -112,15 +155,19 @@ pub struct App {
     pub(crate) measures: Vec<(String, Vec<Measured>)>,
     /// The first visible row of the measurements.
     pub(crate) measures_top: usize,
-    /// The netlist tab.
+    /// What the script printed.
+    pub(crate) script: Vec<String>,
+    /// The first visible line of it.
+    pub(crate) script_top: usize,
+    /// The texts of the last run and their messages.
     pub(crate) source: SourceView,
-    /// The open tab.
+    /// The open tab. There is none before the first results.
     pub(crate) tab: Option<Tab>,
     /// The simulation.
     pub(crate) run: RunState,
     /// Whether the tables come from an earlier run than the netlist shown.
     pub(crate) stale: bool,
-    /// Whether the file changed since it was read.
+    /// Whether a file changed since it was read.
     pub(crate) changed: bool,
     /// Whether to run again on every change.
     pub(crate) auto_rerun: bool,
@@ -154,6 +201,14 @@ pub struct App {
     reopen: Option<String>,
     /// Whether to open the first result as soon as it arrives.
     follow: bool,
+    /// Whether results come to the front where the netlist hides them.
+    reveal: bool,
+    /// Whether to leave once the netlist is saved.
+    leaving: bool,
+    /// Whether the pointer is selecting text.
+    selecting: bool,
+    /// Whether the caret must be brought into view.
+    caret_moved: bool,
 }
 
 impl App {
@@ -173,15 +228,11 @@ impl App {
         app
     }
 
-    /// A workbench for a netlist that has yet to be read.
-    pub(crate) fn from_file(file: PathBuf) -> Self {
-        Self {
-            file: Some(file),
-            tab: Some(Tab::Netlist),
-            run: RunState::Loading,
-            follow: true,
-            ..Self::default()
-        }
+    /// A workbench for a netlist: the text of a file, or a new one when there
+    /// is no text yet.
+    pub(crate) fn from_netlist(path: Option<PathBuf>, text: Option<String>) -> Self {
+        let buffer = Some(Buffer::new(path, text));
+        Self { buffer, editing: true, follow: true, ..Self::default() }
     }
 
     /// Uses a dark or light look.
@@ -207,10 +258,11 @@ impl App {
     pub fn draw(&mut self, frame: &mut Frame<'_>) {
         let area = frame.area();
         self.screen = area;
-        if let Some(Tab::Data(index)) = self.tab
-            && let Some(dataset) = self.datasets.get_mut(index)
-        {
+        if let Some(dataset) = self.dataset_mut() {
             dataset.wave.prepare(&mut dataset.data);
+        }
+        if std::mem::take(&mut self.caret_moved) {
+            crate::ui::netlist::reveal_caret(self);
         }
         crate::ui::draw(self, frame);
     }
@@ -221,11 +273,40 @@ impl App {
         if !self.measures.is_empty() {
             tabs.push(Tab::Measures);
         }
-        // Given tables have no netlist, but their problems need a place.
-        if self.file.is_some() || !self.source.messages.is_empty() || tabs.is_empty() {
+        if !self.script.is_empty() {
+            tabs.push(Tab::Script);
+        }
+        // Beside the results the netlist needs no tab. Given tables have no
+        // netlist, but their problems need a place.
+        let wanted = if self.buffer.is_some() {
+            !self.is_split()
+        } else {
+            !self.source.messages.is_empty() || tabs.is_empty()
+        };
+        if wanted {
             tabs.push(Tab::Netlist);
         }
         tabs
+    }
+
+    /// Whether the netlist and the results share the screen.
+    pub(crate) const fn is_split(&self) -> bool {
+        self.buffer.is_some() && !self.alone && self.screen.width >= crate::ui::layout::SPLIT_WIDTH
+    }
+
+    /// The tab that is marked as open.
+    pub(crate) fn open_tab(&self) -> Option<Tab> {
+        if self.editing && !self.is_split() { Some(Tab::Netlist) } else { self.tab }
+    }
+
+    /// Whether keys are text for the netlist.
+    pub(crate) const fn is_typing(&self) -> bool {
+        self.buffer.is_some() && self.editing && !self.source.shows_include()
+    }
+
+    /// The measurements made on the table with this label.
+    pub(crate) fn measured_on<'a>(&'a self, label: &'a str) -> impl Iterator<Item = &'a Measured> {
+        self.measures.iter().filter(move |(of, _)| of == label).flat_map(|(_, results)| results)
     }
 
     /// The results on display.

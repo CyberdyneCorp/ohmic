@@ -57,7 +57,7 @@ fn dispatch(command: &Command, console: &mut Console) -> Result<u8, Failure> {
         Command::Run(args) => commands::run(args, console),
         Command::Check(args) => commands::check(args, console),
         Command::Sweep(args) => commands::sweep(args, console),
-        Command::Tui { deck } => commands::tui(deck),
+        Command::Tui { deck } => commands::tui(deck.as_deref()),
         Command::Plot { raw } => commands::plot(raw),
         #[cfg(feature = "server")]
         Command::Serve(args) => serve::serve(args, console),

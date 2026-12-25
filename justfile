@@ -55,9 +55,9 @@ compare-ngspice *args:
     cargo build --locked --release -p ohmic-cli
     python3 tools/compare_ngspice.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
-# Open a netlist in the terminal interface, e.g. `just tui examples/rectifier.cir`.
+# Write and simulate a netlist in the terminal interface, e.g. `just tui examples/rectifier.cir`.
 [group('run')]
-tui deck:
+tui *deck:
     cargo run --locked --release -p ohmic-cli -- tui {{ deck }}
 
 # Serve simulations over HTTP on this computer, e.g. `just serve --port 9000`.

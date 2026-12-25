@@ -32,10 +32,20 @@ pub(crate) fn draw(app: &App, frame: &mut Frame<'_>) {
     let buffer = frame.buffer_mut();
     chrome::draw_title(app, areas.title, buffer, theme);
     chrome::draw_tabs(app, areas.tabs, buffer, theme);
-    match app.tab {
-        Some(Tab::Data(_)) => draw_data(app, &areas, frame, theme),
-        Some(Tab::Measures) => values::draw_measures(app, areas.main, buffer, theme),
-        Some(Tab::Netlist) | None => netlist::draw(app, areas.main, buffer, theme),
+    if app.is_split() {
+        chrome::draw_divider(areas.netlist, buffer, theme);
+    }
+    if !areas.main.empty() || !areas.sidebar.empty() {
+        match app.tab {
+            Some(Tab::Data(_)) => draw_data(app, &areas, frame, theme),
+            Some(Tab::Measures) => values::draw_measures(app, areas.main, buffer, theme),
+            Some(Tab::Script) => values::draw_script(app, areas.main, buffer, theme),
+            Some(Tab::Netlist) => netlist::draw_saved(app, areas.main, buffer, theme),
+            None => chrome::draw_nothing(app, areas.main, buffer, theme),
+        }
+    }
+    if !areas.netlist.empty() {
+        netlist::draw(app, areas.netlist, frame, theme);
     }
     let buffer = frame.buffer_mut();
     chrome::draw_status(app, &areas, buffer, theme);
@@ -45,6 +55,9 @@ pub(crate) fn draw(app: &App, frame: &mut Frame<'_>) {
         Overlay::Palette(query, selected) => {
             overlay::draw_palette(app, query, *selected, buffer, theme);
         }
+        Overlay::SaveAs(name) => overlay::draw_save_as(app, name, buffer, theme),
+        Overlay::Replace(request) => overlay::draw_replace(app, request, buffer, theme),
+        Overlay::Leave => overlay::draw_leave(app, buffer, theme),
     }
 }
 
@@ -53,6 +66,7 @@ fn draw_data(app: &App, areas: &Areas, frame: &mut Frame<'_>, theme: &Theme) {
     let buffer = frame.buffer_mut();
     signals::draw(app, dataset, areas, buffer, theme);
     readout::draw(dataset, areas.readout, buffer, theme);
+    values::draw_beside(app, dataset, areas.measures, buffer, theme);
     if dataset.data.is_point() {
         values::draw_point(app, dataset, areas.main, buffer, theme);
     } else if dataset.listed {

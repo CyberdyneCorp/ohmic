@@ -1,0 +1,83 @@
+termite snapshot v1 130x30
+-- text
+| Ohmic  rc.cir  RLC step response                                                                                  ✓ done in 1 ms |
+| /work/rc.cir                                       │ 1 tran (partial)   2 measures                                               |
+|  1 RC                                              │ Voltages             V   ━ v(out)                                           |
+|  2                                                 │ [ ] v(in)             │             ┊             ┊            ┊            |
+|                                                    │▌[✓] v(out)            │           ⡤⠋⠉⠢⡀           ┊            ┊            |
+|                                                    │ Currents           1.5┤┈┈┈┈┈┈┈┈┈┈⡜┈┈┼┈⠱⡀┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈|
+|                                                    │ [ ] i(l1)             │         ⡰⠁  ┊  ⢱          ┊            ┊            |
+|                                                    │                       │        ⢀⠇   ┊   ⢣         ┊            ┊            |
+|                                                    │                       │        ⡜    ┊   ⠈⢆        ┊          ⢀⣀⣀⡀           |
+|                                                    │                       │       ⢰⠁    ┊    ⠘⡄       ┊        ⡠⠎⠁ ┊⠈⠒⢄⡀        |
+|                                                    │                       │       ⡜     ┊     ⢱       ┊      ⢠⠜    ┊   ⠈⠢⡀      |
+|                                                    │                    1.0┤┈┈┈┈┈┈⢠⠃┈┈┈┈┈┼┈┈┈┈┈┈⢇┈┈┈┈┈┈┼┈┈┈┈┈⢠⠃┈┈┈┈┈┼┈┈┈┈┈⠑⢄⡀┈┈┈┈|
+|                                                    │                       │      ⡸      ┊      ⠈⡆     ┊    ⡰⠃      ┊       ⠈⠢⢄  |
+|                                                    │                       │     ⢀⠇      ┊       ⠘⡄    ┊   ⡔⠁       ┊          ⠉⠉|
+|                                                    │                       │     ⢸       ┊        ⠘⡄   ┊ ⢀⠞         ┊            |
+|                                                    │                       │     ⡇       ┊         ⠈⢆⡀ ⢀⡰⠊          ┊            |
+|                                                    │                       │    ⢰⠁       ┊           ⠈⠉⠁            ┊            |
+|                                                    │                    0.5┤┈┈┈┈⡎┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈|
+|                                                    │                       │   ⢠⠃        ┊             ┊            ┊            |
+|                                                    │                       │   ⡜         ┊             ┊            ┊            |
+|                                                    │                       │  ⢠⠃         ┊             ┊            ┊            |
+|                                                    │                       │  ⡎          ┊             ┊            ┊            |
+|                                                    │                       │ ⡸⠁          ┊             ┊            ┊            |
+|                                                    │                    0.0┤⡰⠁┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈|
+|                                                    │                       │             ┊             ┊            ┊            |
+|                                                    │                       0.0          0.5           1.0        1.5 ms          |
+|                                                    │ Measurements                                                                |
+|                                                    │   rise  1.500000e-6                                                         |
+|                                                    │   fall  ✗ never                                                             |
+| e edit  F5 run  Space show  + - zoom  f fit  a b cursors  : commands  ? help  q quit                                             |
+-- styles
+|AAAAAAABCCCCCCBBDDDDDDDDDDDDDDDDDBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBEEEEEEEEEEEEEEB|
+|BDDDDDDDDDDDDBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBFGGGGGGGGGGGGGGGGGGBDDDDDDDDDDDDBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|HHIHJJHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBKKKKKKKKBBBBBBBBBHHHHIHGGLLJJJJJJHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH|
+|HHIHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBDDDBDDDDDBBBBBBBBHHHHHFHHHHHHHHHHHHHMHHHHHHHHHHHHHMHHHHHHHHHHHHMHHHHHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFNOOOPPPPPPPPPPPPPPHHHHHFHHHHHHHHHHHQQQQQHHHHHHHHHHHMHHHHHHHHHHHHMHHHHHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBKKKKKKKKBBBBBBBBBHHIIIFMMMMMMMMMMQMMMMQQMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBDDDBDDDDDBBBBBBBBHHHHHFHHHHHHHHHQQHHMHHQHHHHHHHHHHMHHHHHHHHHHHHMHHHHHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHFHHHHHHHHQQHHHMHHHQHHHHHHHHHMHHHHHHHHHHHHMHHHHHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHFHHHHHHHHQHHHHMHHHQQHHHHHHHHMHHHHHHHHHHQQQQHHHHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHFHHHHHHHQQHHHHMHHHHQQHHHHHHHMHHHHHHHHQQQHMQQQQHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHFHHHHHHHQHHHHHMHHHHHQHHHHHHHMHHHHHHQQHHHHMHHHQQQHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHIIIFMMMMMMQQMMMMMMMMMMMMQMMMMMMMMMMMMQQMMMMMMMMMMMQQQMMMM|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHFHHHHHHQHHHHHHMHHHHHHQQHHHHHMHHHHQQHHHHHHMHHHHHHHQQQHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHFHHHHHQQHHHHHHMHHHHHHHQQHHHHMHHHQQHHHHHHHMHHHHHHHHHHQQ|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHFHHHHHQHHHHHHHMHHHHHHHHQQHHHMHQQHHHHHHHHHMHHHHHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHFHHHHHQHHHHHHHMHHHHHHHHHQQQHQQQHHHHHHHHHHMHHHHHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHFHHHHQQHHHHHHHMHHHHHHHHHHHQQQHHHHHHHHHHHHMHHHHHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHIIIFMMMMQMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHFHHHQQHHHHHHHHMHHHHHHHHHHHHHMHHHHHHHHHHHHMHHHHHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHFHHHQHHHHHHHHHMHHHHHHHHHHHHHMHHHHHHHHHHHHMHHHHHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHFHHQQHHHHHHHHHMHHHHHHHHHHHHHMHHHHHHHHHHHHMHHHHHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHFHHQHHHHHHHHHHMHHHHHHHHHHHHHMHHHHHHHHHHHHMHHHHHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHFHQQHHHHHHHHHHMHHHHHHHHHHHHHMHHHHHHHHHHHHMHHHHHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHIIIFQQMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHFHHHHHHHHHHHHHMHHHHHHHHHHHHHMHHHHHHHHHHHHMHHHHHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBHHHHHIIIHHHHHHHHHHIIIHHHHHHHHHHHIIIHHHHHHHHIIIIIIHHHHHHHHHH|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBKKKKKKKKKKKKBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHFBBBBBBBBBRRRRRRRBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|BSBDDDDBBSSBDDDBBSSSSSBDDDDBBSSSBDDDDBBSBDDDBBSSSBDDDDDDDBBSBDDDDDDDDBBSBDDDDBBSBDDDDBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+-- legend
+A fg=#191919 bg=#6aabf1 bold
+B fg=#efefef bg=#242424
+C fg=#efefef bg=#242424 bold
+D fg=#9c9c9c bg=#242424
+E fg=#0aac23 bg=#242424
+F fg=#5a5a5a bg=#191919
+G fg=#6aabf1 bg=#191919 bold
+H fg=#efefef bg=#191919
+I fg=#9c9c9c bg=#191919
+J fg=#efefef bg=#191919 bold
+K fg=#9c9c9c bg=#242424 bold
+L fg=#338ced bg=#191919 bold
+M fg=#383838 bg=#191919
+N fg=#6aabf1 bg=#3a3a3a bold
+O fg=#338ced bg=#3a3a3a bold
+P fg=#efefef bg=#3a3a3a
+Q fg=#338ced bg=#191919
+R fg=#f06a6b bg=#242424
+S fg=#6aabf1 bg=#242424 bold

@@ -8,6 +8,7 @@ use super::signals::{Row, draw_filter, rows};
 use super::{draw_scrollbar, truncate, write_right};
 use crate::app::App;
 use crate::app::dataset::Dataset;
+use crate::event::Measured;
 use crate::format::with_unit;
 use crate::theme::Theme;
 use crate::wave::data::{Component, unit};
@@ -146,29 +147,82 @@ pub(crate) fn measure_rows(app: &App) -> usize {
 
 /// Paints the outcomes of the `.meas` statements, grouped by table.
 pub(crate) fn draw_measures(app: &App, area: Rect, buffer: &mut Buffer, theme: &Theme) {
-    let names = app.measures.iter().flat_map(|(_, results)| results);
-    let longest = names.map(|(name, _)| width(name)).max().unwrap_or(0);
-    let column = area.x + 5 + longest.min(usize::from(area.width) / 2) as i32;
     let rows = app.measures.iter().flat_map(|(label, results)| {
-        std::iter::once((label, None))
-            .chain(results.iter().map(|(name, value)| (name, Some(value))))
+        std::iter::once(Err(label.as_str())).chain(results.iter().map(Ok))
     });
+    let column = measure_column(app.measures.iter().flat_map(|(_, results)| results), area);
     let visible = rows.skip(app.measures_top).take(usize::from(area.height));
-    for (y, (name, value)) in (area.y..).zip(visible) {
-        let Some(value) = value else {
-            let room = usize::from(area.width) - 2;
-            buffer.set_string(area.x + 1, y, &truncate(name, room), theme.faint().bold());
-            continue;
-        };
-        let room = (column - area.x - 5).max(0) as usize;
-        buffer.set_string(area.x + 3, y, &truncate(name, room), CellStyle::new());
-        // Statements do not say what they measure, so there is no unit.
-        let (text, style) = match value {
-            Ok(value) => (format!("{value:.6e}"), CellStyle::new()),
-            Err(reason) => (format!("✗ {reason}"), CellStyle::new().fg(theme.error)),
-        };
-        let room = (area.right() - 1 - column).max(0) as usize;
-        buffer.set_string(column, y, &truncate(&text, room), style);
+    for (y, row) in (area.y..).zip(visible) {
+        match row {
+            Ok(measured) => draw_measure(measured, column, area, y, buffer, theme),
+            Err(label) => {
+                let room = usize::from(area.width).saturating_sub(2);
+                let style = theme.faint().bold();
+                buffer.set_string(area.x + 1, y, &truncate(label, room), style);
+            }
+        }
     }
     draw_scrollbar(buffer, area, app.measures_top, measure_rows(app), theme);
+}
+
+/// Paints the measurements made on the results above them.
+pub(crate) fn draw_beside(
+    app: &App,
+    dataset: &Dataset,
+    area: Rect,
+    buffer: &mut Buffer,
+    theme: &Theme,
+) {
+    if area.empty() {
+        return;
+    }
+    buffer.fill(area, " ", theme.on_panel());
+    let count = app.measured_on(&dataset.label).count();
+    let rows = usize::from(area.height) - 1;
+    let hidden = count.saturating_sub(rows);
+    buffer.set_string(area.x + 1, area.y, "Measurements", theme.faint().bold());
+    if hidden > 0 {
+        let text = format!("{hidden} more on their tab");
+        write_right(buffer, area.right() - 1, area.y, &text, theme.faint());
+    }
+    let column = measure_column(app.measured_on(&dataset.label), area);
+    for (y, measured) in (area.y + 1..area.bottom()).zip(app.measured_on(&dataset.label)) {
+        draw_measure(measured, column, area, y, buffer, theme);
+    }
+}
+
+/// Where the values start, so that they stand below each other.
+fn measure_column<'a>(measured: impl Iterator<Item = &'a Measured>, area: Rect) -> i32 {
+    let longest = measured.map(|(name, _)| width(name)).max().unwrap_or(0);
+    area.x + 5 + longest.min(usize::from(area.width) / 2) as i32
+}
+
+fn draw_measure(
+    (name, value): &Measured,
+    column: i32,
+    area: Rect,
+    y: i32,
+    buffer: &mut Buffer,
+    theme: &Theme,
+) {
+    let room = (column - area.x - 5).max(0) as usize;
+    buffer.set_string(area.x + 3, y, &truncate(name, room), CellStyle::new());
+    // Statements do not say what they measure, so there is no unit.
+    let (text, style) = match value {
+        Ok(value) => (format!("{value:.6e}"), CellStyle::new()),
+        Err(reason) => (format!("✗ {reason}"), CellStyle::new().fg(theme.error)),
+    };
+    let room = (area.right() - 1 - column).max(0) as usize;
+    buffer.set_string(column, y, &truncate(&text, room), style);
+}
+
+/// Paints what the script printed.
+pub(crate) fn draw_script(app: &App, area: Rect, buffer: &mut Buffer, theme: &Theme) {
+    let room = usize::from(area.width).saturating_sub(3);
+    let visible = app.script.iter().skip(app.script_top).take(usize::from(area.height));
+    for (y, line) in (area.y..).zip(visible) {
+        let line = line.replace('\t', "        ");
+        buffer.set_string(area.x + 1, y, &truncate(&line, room), CellStyle::new());
+    }
+    draw_scrollbar(buffer, area, app.script_top, app.script.len(), theme);
 }
