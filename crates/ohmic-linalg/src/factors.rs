@@ -2,7 +2,7 @@
 
 use crate::Scalar;
 use crate::noise::{Finished, Scratch, is_suspicious};
-use crate::scalar::{larger, magnitude, power_of_two_reciprocal, real, reciprocal, row_peaks};
+use crate::scalar::{larger, magnitude, power_of_two_reciprocal, row_peaks};
 use crate::symbolic::Symbolic;
 
 /// Smallest pivot accepted, relative to the largest candidate in its column.
@@ -38,13 +38,13 @@ impl<'a, T: Scalar> Input<'a, T> {
         self,
         column: usize,
         rows: &'a [u32],
-        scale: &'a [T],
+        scale: &'a [f64],
     ) -> impl Iterator<Item = (usize, T)> + 'a {
         let Self { symbolic, values } = self;
         let entries = symbolic.inside_starts[column]..symbolic.entry_starts[column + 1];
         entries.map(move |entry| {
             let row = rows[entry] as usize;
-            (row, values[symbolic.sources[entry] as usize] * scale[row])
+            (row, values[symbolic.sources[entry] as usize].scaled(scale[row]))
         })
     }
 }
@@ -106,7 +106,7 @@ pub(crate) struct Factors<T> {
     /// Pivot position of the row of each entry of [`Symbolic::sources`].
     pub(crate) entry_rows: Vec<u32>,
     /// Row scale factors by pivot position.
-    pub(crate) scale: Vec<T>,
+    pub(crate) scale: Vec<f64>,
     /// Largest part in each row, before scaling.
     row_peaks: Vec<f64>,
     pub(crate) scratch: Scratch<T>,
@@ -127,7 +127,7 @@ impl<T: Scalar> Factors<T> {
             panel_ends: Vec::with_capacity(size),
             rows: symbolic.rows.clone(),
             entry_rows: symbolic.entry_rows.clone(),
-            scale: vec![T::one(); size],
+            scale: vec![1.0; size],
             row_peaks: vec![0.0; size],
             scratch: Scratch::new(size),
             growth_limit: GROWTH_LIMIT,
@@ -137,19 +137,19 @@ impl<T: Scalar> Factors<T> {
     /// Computes row scale factors that bring the largest part of every row
     /// into `[1, 2)`. The error is a column position with a non-finite entry.
     pub(crate) fn rescale(&mut self, symbolic: &Symbolic, values: &[T]) -> Result<(), usize> {
-        for column in 0..symbolic.size() {
-            let entries = symbolic.entry_starts[column]..symbolic.entry_starts[column + 1];
-            if symbolic.sources[entries].iter().any(|&s| !values[s as usize].is_finite()) {
-                return Err(column);
-            }
-        }
         let entries = self.entry_rows.iter().zip(&symbolic.sources);
-        row_peaks(
+        let finite = row_peaks(
             &mut self.row_peaks,
             entries.map(|(&row, &source)| (row as usize, values[source as usize])),
         );
+        if !finite {
+            let bad = symbolic.sources.iter().position(|&s| !values[s as usize].is_finite());
+            // The last column that begins at or before the entry holds it.
+            let entry = bad.unwrap_or(0);
+            return Err(symbolic.entry_starts.partition_point(|&start| start <= entry) - 1);
+        }
         for (scale, &peak) in self.scale.iter_mut().zip(&self.row_peaks) {
-            *scale = real(power_of_two_reciprocal(peak));
+            *scale = power_of_two_reciprocal(peak);
         }
         Ok(())
     }
@@ -188,7 +188,7 @@ impl<T: Scalar> Factors<T> {
             let entries = symbolic.entry_starts[column]..symbolic.inside_starts[column];
             for (entry, slot) in entries.zip(&mut slots) {
                 let scale = self.scale[self.entry_rows[entry] as usize];
-                *slot = values[symbolic.sources[entry] as usize] * scale;
+                *slot = values[symbolic.sources[entry] as usize].scaled(scale);
             }
         }
     }
@@ -210,7 +210,7 @@ impl<T: Scalar> Factors<T> {
         if !accepted {
             return Pivot::Rejected;
         }
-        let inverse = reciprocal(pivot);
+        let inverse = pivot.inverse();
         self.inverse_pivots[column] = inverse;
         self.lower_peaks[column] = candidates / pivot_size;
         for (&row, value) in rows.iter().zip(&mut self.lower.values[below]) {
@@ -228,7 +228,7 @@ impl<T: Scalar> Factors<T> {
             row_of: |position| position,
         };
         // Inverting back is exact enough here.
-        let size = magnitude(reciprocal(self.inverse_pivots[column]));
+        let size = magnitude(self.inverse_pivots[column].inverse());
         let (rows, scale) = (&self.entry_rows, &self.scale);
         self.scratch
             .is_noise((column, column, size), &finished, |column| input.inside(column, rows, scale))

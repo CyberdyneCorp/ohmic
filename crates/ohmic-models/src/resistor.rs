@@ -238,6 +238,10 @@ impl DeviceModel for Resistor {
         &self.name
     }
 
+    fn is_linear(&self) -> bool {
+        true
+    }
+
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
         self.temperature.update(&self.name, options)?;
         self.refresh()

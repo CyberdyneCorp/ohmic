@@ -114,10 +114,36 @@ pub trait Scalar:
     + Sync
     + 'static
 {
+    /// `1 / self` for a value whose larger part is at least
+    /// `f64::MIN_POSITIVE`, without overflow on the way.
+    fn inverse(self) -> Self;
+
+    /// `self * factor`.
+    fn scaled(self, factor: f64) -> Self;
 }
 
-impl Scalar for f64 {}
-impl Scalar for Complex64 {}
+impl Scalar for f64 {
+    fn inverse(self) -> Self {
+        1.0 / self
+    }
+
+    fn scaled(self, factor: f64) -> Self {
+        self * factor
+    }
+}
+
+impl Scalar for Complex64 {
+    fn inverse(self) -> Self {
+        // The textbook formula squares the value, so bring it near one first.
+        let scale = scalar::power_of_two_reciprocal(self.re.abs().max(self.im.abs()));
+        let near_one = self * scale;
+        near_one.conj() * (scale / near_one.norm_sqr())
+    }
+
+    fn scaled(self, factor: f64) -> Self {
+        self * factor
+    }
+}
 
 /// A direct solver prepared for one [`Pattern`]. Values follow the order of
 /// [`Pattern::rows`].

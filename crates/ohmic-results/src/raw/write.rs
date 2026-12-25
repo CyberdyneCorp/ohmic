@@ -6,7 +6,7 @@ use std::path::Path;
 use ohmic_base::{SimError, SimResult};
 
 use super::{plot_name, type_name};
-use crate::{Quantity, ResultSink, TableInfo};
+use crate::{Quantity, ResultSink, Table, TableInfo};
 
 /// Width of the field that holds the point count until it is known. Every
 /// 64-bit count fits.
@@ -20,6 +20,35 @@ pub enum RawEncoding {
     Binary,
     /// Decimal text with 17 significant digits, which reads back exactly.
     Ascii,
+}
+
+/// Bytes that [`write_raw_table`] puts together before it writes them.
+const BLOCK: usize = 1 << 18;
+
+/// Writes a finished table in binary. Its length is known, so this needs no
+/// output that can go back, unlike [`RawWriter`], and it copies nothing twice.
+pub fn write_raw_table(out: &mut dyn Write, table: &Table) -> SimResult<()> {
+    let (before_count, after_count) = header(&table.info, RawEncoding::Binary)?;
+    write!(out, "{before_count}{:<COUNT_WIDTH$}{after_count}", table.rows())?;
+    let width = table.info.values_per_cell();
+    let row_size = table.columns.len() * width * size_of::<f64>();
+    let rows = (BLOCK / row_size).max(1);
+    let mut block = vec![0; rows * row_size];
+    for start in (0..table.rows()).step_by(rows) {
+        let count = rows.min(table.rows() - start);
+        for (index, column) in table.columns.iter().enumerate() {
+            // Column by column, because each one is a run of memory.
+            let cells = column[start * width..(start + count) * width].chunks_exact(width);
+            let at = index * width * size_of::<f64>();
+            for (row, cell) in block.chunks_exact_mut(row_size).zip(cells) {
+                for (bytes, value) in row[at..].as_chunks_mut().0.iter_mut().zip(cell) {
+                    *bytes = value.to_le_bytes();
+                }
+            }
+        }
+        out.write_all(&block[..count * row_size])?;
+    }
+    Ok(())
 }
 
 /// Where the open table keeps its point count.

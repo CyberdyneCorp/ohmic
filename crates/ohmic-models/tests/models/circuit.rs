@@ -73,6 +73,11 @@ impl Circuit {
         Ok(Self { devices, topology: layout.finish(), options })
     }
 
+    /// Whether every device says that its equations are linear.
+    pub(crate) fn is_linear(&self) -> bool {
+        self.devices.iter().all(|batch| batch.is_linear())
+    }
+
     pub(crate) fn size(&self) -> usize {
         self.topology.unknowns.len()
     }

@@ -7,7 +7,7 @@ use std::path::Path;
 use ohmic_base::{SimError, SimResult};
 use ohmic_results::{
     CsvWriter, Quantity, RawEncoding, RawWriter, ResultSink, Table, Variable, touchstone,
-    write_touchstone,
+    write_raw_table, write_touchstone,
 };
 use ohmic_session::{Variation, replay};
 
@@ -113,6 +113,9 @@ impl DataWriter {
             Self::Csv(csv) => csv.write(table),
             // This format needs every column; see `write_complete`.
             Self::Touchstone(_) => Ok(()),
+            Self::Raw { out, encoding: RawEncoding::Binary } if !sweep => {
+                write_raw_table(out, table)
+            }
             Self::Raw { out, encoding } => {
                 // The writer goes back to fill in the number of points, which
                 // a pipe cannot do, so each table is put together in memory.

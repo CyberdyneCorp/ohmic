@@ -89,9 +89,14 @@ impl<'a> Report<'a> {
                 if let Some(data) = &mut self.data {
                     data.write_complete(table)?;
                 }
-                let selection = select(table, self.saves)?;
-                *table = selection.table;
-                missing.push(selection.missing);
+                // Without a list every column stays, and the table is not copied.
+                if self.saves.is_empty() {
+                    missing.push(Vec::new());
+                } else {
+                    let selection = select(table, self.saves)?;
+                    *table = selection.table;
+                    missing.push(selection.missing);
+                }
                 tables.push(table.info.requested_as());
                 self.write(table, outcome.index, &outcome.variation)?;
             }

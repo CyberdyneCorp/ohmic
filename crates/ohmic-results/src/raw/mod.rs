@@ -10,7 +10,7 @@ mod write;
 
 pub use error::RawError;
 pub use read::{RawPlot, RawVariable, read_raw};
-pub use write::{RawEncoding, RawWriter};
+pub use write::{RawEncoding, RawWriter, write_raw_table};
 
 use crate::{DISTORTION, Quantity};
 

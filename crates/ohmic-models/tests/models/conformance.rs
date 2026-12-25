@@ -183,6 +183,35 @@ fn limiting_is_affine(circuit: &Circuit, x: &[f64], y: &[f64]) -> Result<(), Tes
     Ok(())
 }
 
+/// The matrix of a linear device is the same everywhere, and it needs no state.
+#[test]
+fn only_linear_devices_say_that_they_are() {
+    const LINEAR: [&str; 11] = [
+        "resistor",
+        "wire",
+        "capacitor",
+        "inductor",
+        "coupled inductors",
+        "voltage source",
+        "current source",
+        "vcvs",
+        "vccs",
+        "cccs",
+        "ccvs",
+    ];
+    for (name, _) in DECKS {
+        let circuit = Circuit::new(&text(name));
+        assert_eq!(circuit.is_linear(), LINEAR.contains(name), "{name}");
+        if circuit.is_linear() {
+            assert_eq!(circuit.topology.states, 0, "{name}");
+            let far = solution(&circuit, &[0.7, -40.0, 3.0]);
+            let [near, far] =
+                [vec![0.0; circuit.size()], far].map(|x| circuit.load(&x, &[], STATIC));
+            assert_eq!((near.g, near.c), (far.g, far.c), "{name}");
+        }
+    }
+}
+
 fn check(name: &str) {
     let circuit = Circuit::new(&text(name));
     // The base resistance multiplies an unlimited voltage; its product is not affine.

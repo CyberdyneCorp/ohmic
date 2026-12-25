@@ -8,7 +8,7 @@ impl<T: Scalar> Factors<T> {
     /// Solves `A x = b` in place. `work` is scratch space of the matrix size.
     pub(crate) fn solve(&self, symbolic: &Symbolic, rhs: &mut [T], work: &mut [T]) {
         for ((slot, &row), &scale) in work.iter_mut().zip(&self.rows).zip(&self.scale) {
-            *slot = rhs[row as usize] * scale;
+            *slot = rhs[row as usize].scaled(scale);
         }
         for range in symbolic.block_starts.windows(2).rev() {
             for column in range[0]..range[1] {
@@ -44,7 +44,7 @@ impl<T: Scalar> Factors<T> {
             }
         }
         for ((&row, &scale), &value) in self.rows.iter().zip(&self.scale).zip(&*work) {
-            rhs[row as usize] = value * scale;
+            rhs[row as usize] = value.scaled(scale);
         }
     }
 }

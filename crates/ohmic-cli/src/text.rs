@@ -63,6 +63,13 @@ fn heading(analysis: &str) -> &str {
     }
 }
 
+/// The smallest, the largest and the last number, or NaN if there is none.
+fn range(numbers: impl Iterator<Item = f64>) -> [f64; 3] {
+    numbers.fold([f64::NAN; 3], |[least, most, _], number| {
+        [least.min(number), most.max(number), number]
+    })
+}
+
 /// A table in full when it is a single point, otherwise the range of each column.
 pub(crate) fn table(table: &Table) -> String {
     let title = heading(table.info.analysis);
@@ -90,15 +97,11 @@ pub(crate) fn table(table: &Table) -> String {
     let what = if table.info.complex { "magnitude" } else { "value" };
     let mut rows = vec![vec![what.to_owned(), "minimum".into(), "maximum".into(), "last".into()]];
     for (variable, column) in table.info.variables.iter().zip(&table.columns).skip(1) {
-        let numbers: Vec<f64> = if table.info.complex {
-            let (real, imaginary) = (column.iter().step_by(2), column.iter().skip(1).step_by(2));
-            real.zip(imaginary).map(|(re, im)| re.hypot(*im)).collect()
+        let [minimum, maximum, last] = if table.info.complex {
+            range(column.as_chunks().0.iter().map(|[re, im]: &[f64; 2]| re.hypot(*im)))
         } else {
-            column.clone()
+            range(column.iter().copied())
         };
-        let minimum = numbers.iter().copied().fold(f64::NAN, f64::min);
-        let maximum = numbers.iter().copied().fold(f64::NAN, f64::max);
-        let last = numbers.last().copied().unwrap_or(f64::NAN);
         let mut row = vec![variable.name.clone()];
         row.extend([minimum, maximum, last].map(|number| value(number, variable.quantity)));
         rows.push(row);

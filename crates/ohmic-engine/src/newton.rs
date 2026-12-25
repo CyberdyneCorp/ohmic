@@ -73,12 +73,14 @@ pub(crate) struct Shunt<'a> {
 }
 
 /// The guess an iteration starts from.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub(crate) enum Start<'a> {
     /// Nothing is known: devices use their starting guess.
     Cold,
     /// A solution of a similar problem.
     Warm(&'a Solution),
+    /// The same, given away so that its storage can be used again.
+    Moved(Solution),
 }
 
 /// A converged solution.
@@ -116,9 +118,10 @@ impl Default for Worst {
 }
 
 impl Worst {
-    fn update(&mut self, ratio: f64, row: usize) {
-        if ratio > self.ratio {
-            *self = Self { ratio, row };
+    /// Takes in one more error. Division is slow, and few errors are the worst.
+    fn compare(&mut self, error: f64, tolerance: f64, row: usize) {
+        if error > self.ratio * tolerance {
+            *self = Self { ratio: error / tolerance, row };
         }
     }
 }
@@ -141,6 +144,8 @@ pub(crate) struct Newton {
     scale: Vec<f64>,
     /// Work space for the size of the terms of each row.
     terms: Vec<f64>,
+    /// Whether every equation is linear.
+    linear: bool,
 }
 
 impl Newton {
@@ -148,10 +153,12 @@ impl Newton {
     pub(crate) fn new(circuit: &Circuit) -> SimResult<Self> {
         let topology = &circuit.topology;
         let map = MatrixMap::new(topology);
+        let events = mixed::prepare(circuit)?;
         Ok(Self {
+            linear: events.is_none() && circuit.batches.iter().all(|batch| batch.is_linear()),
             evaluation: Evaluation::new(topology),
             work: Work::default(),
-            events: mixed::prepare(circuit)?,
+            events,
             solver: solver::prepare(map.pattern())?,
             values: vec![0.0; map.len()],
             factored: Vec::with_capacity(map.len()),
@@ -182,6 +189,7 @@ impl Newton {
         let (mut solution, mut first) = match start {
             Start::Cold => (Solution::zero(&circuit.topology), true),
             Start::Warm(solution) => (solution.clone(), false),
+            Start::Moved(solution) => (solution, false),
         };
         if let Some(events) = &mut self.events {
             solution.drives.copy_from_slice(events.drives(problem.conditions.time));
@@ -192,15 +200,20 @@ impl Newton {
             cancel.check()?;
             self.work.iterations += 1;
             self.linearise(circuit, problem, &solution, first)?;
+            // A cold start takes one more iteration, which refines the result.
+            if self.linear && !first {
+                self.compute_update(&circuit.topology, false)?;
+                add(&mut solution.x, &self.residual);
+                self.advance_charges(&circuit.topology);
+                return Ok(Converged { solution, iterations });
+            }
             let residual = self.worst_residual(circuit);
             let is_exact = iterations > USUAL_ITERATIONS
                 && problem.charge.is_some_and(|term| self.is_rounding(&term, &solution.x));
             self.compute_update(&circuit.topology, keep_factors)?;
             let update = self.worst_update(circuit, &solution.x);
 
-            for (value, step) in solution.x.iter_mut().zip(&self.residual) {
-                *value += step;
-            }
+            add(&mut solution.x, &self.residual);
             solution.state.copy_from_slice(&self.evaluation.next_state);
 
             let settled = is_exact
@@ -260,10 +273,12 @@ impl Newton {
         self.residual.copy_from_slice(&self.evaluation.f);
         self.scale.copy_from_slice(&self.evaluation.flow);
         if let Some(term) = problem.charge {
-            for (row, value) in self.residual.iter_mut().enumerate() {
-                let current = rate * self.evaluation.q[row] + term.history[row];
+            let sums = self.residual.iter_mut().zip(&mut self.scale);
+            let charges = self.evaluation.q.iter().zip(term.history);
+            for ((value, scale), (charge, history)) in sums.zip(charges) {
+                let current = rate * charge + history;
                 *value += current;
-                self.scale[row] += current.abs();
+                *scale += current.abs();
             }
         }
         self.add_conductances(problem, x);
@@ -327,8 +342,7 @@ impl Newton {
                 // The level is given, so one iteration is exact.
                 UnknownKind::Digital => continue,
             };
-            let tolerance = options.reltol * self.scale[row] + floor;
-            worst.update(self.residual[row].abs() / tolerance, row);
+            worst.compare(self.residual[row].abs(), options.reltol * self.scale[row] + floor, row);
         }
         worst
     }
@@ -367,7 +381,7 @@ impl Newton {
             };
             let step = self.residual[row];
             let magnitude = x[row].abs().max((x[row] + step).abs());
-            worst.update(step.abs() / (options.reltol * magnitude + floor), row);
+            worst.compare(step.abs(), options.reltol * magnitude + floor, row);
         }
         worst
     }
@@ -387,6 +401,12 @@ impl Newton {
             q[first + charge] +=
                 *slope * (self.residual[plus.index()] - self.residual[minus.index()]);
         }
+    }
+}
+
+fn add(x: &mut [f64], update: &[f64]) {
+    for (value, step) in x.iter_mut().zip(update) {
+        *value += step;
     }
 }
 

@@ -80,6 +80,14 @@ bench:
 bench-speed *args:
     cargo run --locked --release -p ohmic-session --example speed -- {{ args }}
 
+# Compare speed and accuracy with ngspice and RustSpice, named by NGSPICE and
+# RUSTSPICE or on PATH: `just bench-compare [CIRCUIT...]`, then a parameter sweep.
+[group('test')]
+bench-compare *args:
+    cargo build --locked --release -p ohmic-cli
+    python3 tools/bench_compare.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
+    python3 tools/bench_sweep.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic"
+
 # Everything CI runs, in the order that fails fastest.
 [group('quality')]
 ci: fmt-check lint test doc-check

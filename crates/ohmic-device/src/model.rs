@@ -192,6 +192,13 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
     /// `v*` and are expressed at `v`, and sets [`Stamps::limited`].
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>);
 
+    /// Whether `f` and `q` are linear in the unknowns for every context, and
+    /// need no state. One Newton iteration then solves a circuit of such
+    /// devices exactly.
+    fn is_linear(&self) -> bool {
+        false
+    }
+
     /// Adds small-signal excitation to the right-hand side of `A x = rhs`.
     fn ac_excitation(&self, _rhs: &mut [Complex64]) {}
 
@@ -240,6 +247,10 @@ pub trait DeviceBatch: Send + Sync {
     fn set_temperature(&mut self, options: &Options) -> SimResult<()>;
     /// See [`DeviceModel::eval`].
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>);
+    /// Whether every device is linear; see [`DeviceModel::is_linear`].
+    fn is_linear(&self) -> bool {
+        false
+    }
     /// See [`DeviceModel::ac_excitation`].
     fn ac_excitation(&self, rhs: &mut [Complex64]);
     /// See [`DeviceModel::noise`].
@@ -291,6 +302,10 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         self.0.iter().for_each(|device| device.eval(cx, out));
+    }
+
+    fn is_linear(&self) -> bool {
+        self.0.iter().all(DeviceModel::is_linear)
     }
 
     fn ac_excitation(&self, rhs: &mut [Complex64]) {

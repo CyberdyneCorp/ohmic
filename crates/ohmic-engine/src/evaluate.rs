@@ -15,6 +15,13 @@ pub(crate) struct Solution {
 }
 
 impl Solution {
+    /// Takes over another solution without giving up storage.
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        self.x.clone_from(&other.x);
+        self.state.clone_from(&other.state);
+        self.drives.clone_from(&other.drives);
+    }
+
     /// The circuit at rest.
     pub(crate) fn zero(topology: &Topology) -> Self {
         Self {
@@ -135,9 +142,9 @@ impl Evaluation {
             };
             batch.eval(cx, &mut stamps);
             self.limited = stamps.limited;
-            for (row, part) in self.part.iter().enumerate() {
-                self.f[row] += part;
-                self.flow[row] += part.abs();
+            for ((f, flow), part) in self.f.iter_mut().zip(&mut self.flow).zip(&self.part) {
+                *f += part;
+                *flow += part.abs();
             }
         }
     }

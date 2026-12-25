@@ -95,6 +95,9 @@ impl DeviceModel for Resistor {
     fn name(&self) -> &str {
         &self.name
     }
+    fn is_linear(&self) -> bool {
+        true
+    }
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
         self.temperature = options.temperature;
         Ok(())
@@ -142,6 +145,9 @@ impl DeviceModel for Capacitor {
     fn name(&self) -> &str {
         &self.name
     }
+    fn is_linear(&self) -> bool {
+        true
+    }
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         let voltage = match self.initial {
             Some(initial) if cx.from_initial_conditions => initial,
@@ -163,6 +169,9 @@ pub(crate) struct Inductor {
 impl DeviceModel for Inductor {
     fn name(&self) -> &str {
         &self.name
+    }
+    fn is_linear(&self) -> bool {
+        true
     }
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         self.branch.stamp(cx, out);
@@ -226,6 +235,9 @@ pub(crate) struct Source {
 impl DeviceModel for Source {
     fn name(&self) -> &str {
         &self.name
+    }
+    fn is_linear(&self) -> bool {
+        true
     }
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         let value = if cx.transient { self.wave.value(self.dc, cx.time) } else { self.dc };

@@ -29,26 +29,34 @@ pub(crate) fn larger(best: f64, candidate: f64) -> f64 {
 /// zero. Scaling by a power of two adds no rounding error.
 pub(crate) fn power_of_two_reciprocal(value: f64) -> f64 {
     const EXPONENT_BITS: u64 = 0x7ff0_0000_0000_0000;
+    /// The sum of the exponent bits of a power of two and of its reciprocal.
+    const RECIPROCAL_BITS: u64 = 0x7fe0_0000_0000_0000;
     if value == 0.0 {
         return 1.0;
     }
     // A subnormal has no exponent bits, and its reciprocal could overflow.
-    1.0 / f64::from_bits(value.max(f64::MIN_POSITIVE).to_bits() & EXPONENT_BITS)
-}
-
-/// Replaces `peaks` by the largest part in each row, visiting `(row, value)`.
-pub(crate) fn row_peaks<T: Scalar>(peaks: &mut [f64], entries: impl Iterator<Item = (usize, T)>) {
-    peaks.fill(0.0);
-    for (row, value) in entries {
-        peaks[row] = peaks[row].max(largest_part(value));
+    let bits = value.max(f64::MIN_POSITIVE).to_bits() & EXPONENT_BITS;
+    if bits < RECIPROCAL_BITS {
+        f64::from_bits(RECIPROCAL_BITS - bits)
+    } else {
+        // The reciprocal is subnormal, or zero for infinity.
+        1.0 / f64::from_bits(bits)
     }
 }
 
-/// `1 / value` for a value that is at least `f64::MIN_POSITIVE` in size,
-/// without the overflow of the textbook complex formula, which squares it.
-pub(crate) fn reciprocal<T: Scalar>(value: T) -> T {
-    let scale = real::<T>(power_of_two_reciprocal(largest_part(value)));
-    (value * scale).recip() * scale
+/// Replaces `peaks` by the largest part in each row, visiting `(row, value)`.
+/// Returns whether every value is finite.
+pub(crate) fn row_peaks<T: Scalar>(
+    peaks: &mut [f64],
+    entries: impl Iterator<Item = (usize, T)>,
+) -> bool {
+    peaks.fill(0.0);
+    let mut finite = true;
+    for (row, value) in entries {
+        finite &= value.is_finite();
+        peaks[row] = peaks[row].max(largest_part(value));
+    }
+    finite
 }
 
 #[cfg(test)]
@@ -73,7 +81,7 @@ mod tests {
     fn complex_reciprocal_survives_extreme_sizes() {
         for size in [1e-300, 1e-200, 1.0, 1e200, 1e300] {
             let value = Complex64::new(3.0 * size, -4.0 * size);
-            let one = reciprocal(value) * value;
+            let one = value.inverse() * value;
             assert!((one - 1.0).norm() < 1e-15, "{size}: {one}");
         }
     }
