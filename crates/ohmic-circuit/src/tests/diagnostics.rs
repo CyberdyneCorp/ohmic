@@ -1,0 +1,269 @@
+use super::*;
+
+/// The mistake is found in a circuit that is otherwise complete, and marked.
+#[track_caller]
+fn check(text: &str, code: &str, marked: &str) {
+    let found = problems(&format!(
+        "{text}\nV1 a 0 1\nR1 a 0 1\n.param p=1\n.model dm d\n.model nm nmos\n\
+         .subckt sub x y w=1\nRs x y {{w}}\n.ends"
+    ));
+    assert_eq!(found, [(code, marked.to_owned())], "{text}");
+}
+
+#[test]
+fn elements() {
+    for (text, code, marked) in [
+        ("Z1 a 0 0 mm", "E0601", "Z1"),
+        ("1a a 0 1", "E0601", "1a"),
+        ("R2 a", "E0602", "R2 a"),
+        ("R2 a 0", "E0602", "R2 a 0"),
+        ("L2 a 0", "E0602", "L2 a 0"),
+        ("K1 L1 0.5", "E0602", "K1 L1 0.5"),
+        ("B1 a 0", "E0602", "B1 a 0"),
+        ("B1 a 0 v=1 i=1", "E0602", "B1 a 0 v=1 i=1"),
+        ("R2 a 0 1 foo=2", "E0603", "foo"),
+        ("D1 a 0 dm w=1 vt=2", "E0603", "vt"),
+        ("V2 a 0 1 m=2", "E0603", "m"),
+        ("R2 a 0 1 2", "E0604", "2"),
+        ("V2 a 0 1 2", "E0604", "V2"),
+        ("E1 a 0 a 0 1 2", "E0604", "2"),
+        ("D1 a 0 dm on", "E0604", "on"),
+        ("R2 a 0 1k5", "E0202", "1k5"),
+        ("R2 a 0 zz", "E0606", "zz"),
+        ("D1 a 0 zz", "E0606", "zz"),
+        ("D1 a 0 nm", "E0607", "nm"),
+        ("M1 a 0 0 nm", "E0602", "M1 a 0 0 nm"),
+        ("X1 a 0 zz", "E0608", "zz"),
+        ("X1 a sub", "E0609", "X1 a sub"),
+        ("X1 a 0 sub q=1", "E0603", "q"),
+        ("X1 a 0 sub m=0", "E0605", "0"),
+        ("F1 a 0 V9 1", "E0610", "V9"),
+        ("F1 a 0 R1 1", "E0610", "R1"),
+        ("K1 V1 R1 0.5", "E0610", "V1"),
+        ("B1 a 0 i=i(r1)", "E0610", "i"),
+        ("B1 a 0 i=v(zz)", "E0615", "v"),
+        ("E1 a 0 zz 0 1", "E0615", "zz"),
+        ("R1 a 0 2", "E0611", "R1 a 0 1"),
+        ("E1 a 0 laplace {v(a)} {1}", "E0613", "E1 a 0 laplace {v(a)} {1}"),
+        ("V2 a 0 am(1 2)", "E0613", "am"),
+        ("V2 a 0 pulse(0 1 0 1 1 1 1 5)", "E0613", "pulse"),
+        ("V2 a 0 pulse(1)", "E0605", "pulse"),
+        ("V2 a 0 pwl(1 2 3)", "E0605", "pwl"),
+        ("V2 a 0 pwl(2 0 1 0)", "E0605", "pwl"),
+        ("V2 a 0 pwl(0 0 1 0) r=0.5", "E0605", "pwl"),
+        ("V2 a 0 pwl(0 0 0 1)", "W0602", "pwl"),
+        ("V2 a 0 sffm(0 1 1 5 1)", "W0602", "sffm"),
+        ("R2 a 0 {v(a)}", "E0208", "v"),
+        ("R2 a 0 {zz}", "E0203", "zz"),
+        ("R2 a 0 {1/0}", "E0206", "/"),
+        ("B1 a 0 i=ddt(v(a))", "E0209", "ddt"),
+        ("G1 a 0 poly(1) a 0", "E0602", "G1 a 0 poly(1) a 0"),
+        ("G1 a 0 poly(1.5) a 0 1", "E0605", "1.5"),
+    ] {
+        check(text, code, marked);
+    }
+}
+
+#[test]
+fn commands() {
+    for (text, code, marked) in [
+        (".foo 1", "E0701", ".foo"),
+        (".pz a 0 a 0 vol pz", "E0702", ".pz"),
+        (".width out=80", "W0701", ".width"),
+        (".op 5", "E0604", "5"),
+        (".tran 1n", "E0703", ".tran"),
+        (".tran 0 1", "E0605", "0 1"),
+        (".tran 1 5 6", "E0605", "1 5 6"),
+        (".dc v1 0 5", "E0703", ".dc"),
+        (".dc v1 0 5 -1", "E0605", "v1"),
+        (".dc v9 0 5 1", "E0610", "v9"),
+        (".ac foo 1 1 1", "E0703", ".ac"),
+        (".ac dec 10 0 1k", "E0605", "dec 10 0 1k"),
+        (".ac dec 10 1 1k 5", "E0604", "5"),
+        (".noise v(a) r1 dec 1 1 10", "E0610", "r1"),
+        (".noise v(zz) v1 dec 1 1 10", "E0615", "v(zz)"),
+        (".noise v(a) v1 dec 1 1 10 5", "W0701", "5"),
+        (".options foo=1", "W0702", "foo"),
+        (".options acct", "W0703", "acct"),
+        (".options reltol=-1", "E0605", "-1"),
+        (".options method=euler", "E0605", "method"),
+        (".temp 1 2", "E0703", ".temp"),
+        (".temp -300", "E0605", "-300"),
+        (".ic v(zz)=1", "W0705", "zz"),
+        (".ic a=1", "E0703", ".ic"),
+        (".save v(zz)", "W0704", "v(zz)"),
+        (".save i(r1)", "W0704", "i(r1)"),
+        (".save @m1[gm]", "W0704", "@m1[gm]"),
+        (".print v(a)", "E0703", ".print"),
+        (".print tran v(a)*2", "W0704", "*2"),
+        (".step v1 0 1 1", "E0613", ".step"),
+        (".step param zz 0 1 1", "E0203", "zz"),
+        (".step param p 0 1 -1", "E0605", "param p 0 1 -1"),
+        (".step param p 0 1", "E0703", ".step"),
+        (".step param p 0 1 1n", "E0605", "param p 0 1 1n"),
+        (".param time=1", "E0504", "time"),
+        (".model dm d", "E0502", "dm"),
+        (".func f(x) {x}\n.func f(x) {2*x}", "E0502", "f"),
+        (".subckt sub a\n.ends", "E0502", "sub"),
+        (".if zz\n.endif", "E0203", "zz"),
+    ] {
+        check(text, code, marked);
+    }
+}
+
+#[test]
+fn models_are_checked_when_used() {
+    check(".model x vdmos\nM1 a 0 0 0 x", "E0607", "vdmos");
+    // Unused models of other simulators do no harm.
+    clean(".model x vdmos\nR1 a 0 1");
+}
+
+#[test]
+fn all_mistakes_are_reported_at_once_and_in_order() {
+    let found = problems(
+        "R1 a 0 zz\n.foo\nD1 a 0 nomodel\nV1 a 0 1 bogus=1\nR2 a 0 {1+}\nX1 a nosub\n.tran 1",
+    );
+    let codes: Vec<_> = found.iter().map(|(code, _)| *code).collect();
+    assert_eq!(codes, ["E0606", "E0701", "E0606", "E0603", "E0201", "E0608", "E0703"]);
+}
+
+#[test]
+fn one_mistake_does_not_cause_others() {
+    // `v1`, `p` and the model are lost, so nothing that uses them is reported.
+    assert_eq!(problems("V1 a 0 {1+}\nR1 a 0 1\nF1 a 0 v1 1\nB1 a 0 i=i(v1)")[0].0, "E0201");
+    assert_eq!(problems("V1 a 0 {1+}\nR1 a 0 1\nF1 a 0 v1 1\n.dc v1 0 1 1").len(), 1);
+    assert_eq!(problems(".param p={1+}\nR1 a 0 {p}\nR2 a 0 p").len(), 1);
+    assert_eq!(problems(".param p={1/0} q={p}\nR1 a 0 {q}\nR2 a 0 {p}").len(), 1);
+    assert_eq!(problems(".include \"missing.lib\"\nD1 a 0 dm\nX1 a sub").len(), 1);
+}
+
+#[test]
+fn a_mistake_in_a_subcircuit_is_reported_once() {
+    let found = problems(".subckt s a\nR1 a 0 {zz}\n.ends\nX1 a s\nX2 a s\nX3 a s");
+    assert_eq!(found, [("E0203", "zz".to_owned())]);
+}
+
+#[test]
+fn only_initial_voltages_belong_in_subcircuits() {
+    let found = problems(".subckt s a\nR1 a 0 1\n.tran 1 2\n.ends\nX1 a s");
+    assert_eq!(found, [("E0703", ".tran".to_owned())]);
+}
+
+#[test]
+fn an_empty_netlist_is_an_error() {
+    for text in ["", "title", "title\n* nothing\n.end\n"] {
+        let loaded = load(PathBuf::from("x.cir"), text.to_owned(), &[]);
+        assert!(loaded.deck.is_none());
+        assert_eq!(loaded.diagnostics[0].code, "E0616");
+    }
+}
+
+/// Pieces of statements for the test below.
+const WORDS: [&str; 64] = [
+    "R1",
+    "C2",
+    "L1",
+    "L2",
+    "K1",
+    "V1",
+    "I1",
+    "E1",
+    "F1",
+    "G1",
+    "H1",
+    "B1",
+    "D1",
+    "Q1",
+    "J1",
+    "M1",
+    "S1",
+    "W1",
+    "X1",
+    "X2",
+    ".subckt",
+    ".ends",
+    ".param",
+    ".func",
+    ".model",
+    ".if",
+    ".else",
+    ".endif",
+    ".ic",
+    ".dc",
+    ".tran",
+    ".step",
+    ".save",
+    ".options",
+    ".noise",
+    "a",
+    "b",
+    "0",
+    "s",
+    "dm",
+    "d",
+    "npn",
+    "p",
+    "p=1",
+    "p={q+1}",
+    "q={p}",
+    "f(x)",
+    "{x*p}",
+    "poly(1)",
+    "poly",
+    "table",
+    "value",
+    "pulse(0 1)",
+    "pwl",
+    "m=2",
+    "param",
+    "list",
+    "v(a)",
+    "i(v1)",
+    "v={v(a,b)}",
+    "=",
+    "(",
+    "{1/0}",
+    "1k",
+];
+
+/// Random statements, some of which are meaningful, must never cause a panic,
+/// an endless loop or a diagnostic outside the text.
+#[test]
+fn nonsense_is_only_ever_an_error() {
+    let mut state = 1u32;
+    let mut random = |below: usize| {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 16) as usize % below
+    };
+    for _ in 0..3000 {
+        let mut text = "title\n".to_owned();
+        for _ in 0..1 + random(12) {
+            for _ in 0..1 + random(7) {
+                text.push_str(WORDS[random(WORDS.len())]);
+                text.push(' ');
+            }
+            text.push('\n');
+        }
+        let loaded = load(PathBuf::from("/nowhere/x.cir"), text.clone(), &[]);
+        let failed =
+            loaded.diagnostics.iter().any(|found| found.severity == ohmic_base::Severity::Error);
+        assert_eq!(loaded.deck.is_none(), failed, "{text}\n{:?}", loaded.diagnostics);
+        for found in &loaded.diagnostics {
+            assert!(text.get(found.span.start as usize..found.span.end as usize).is_some());
+        }
+    }
+}
+
+#[test]
+fn every_element_that_the_models_reject_is_reported() {
+    let text = "title\nV1 a 0 1\nM1 a a 0 0 mm\nM2 a a 0 0 mm\nR1 a 0 1\nD1 a 0 dd\n\
+                .model mm nmos bogus=1\n.model dd d bogus=2\n";
+    let loaded = load(PathBuf::from("x.cir"), text.to_owned(), &[]);
+    let marked: Vec<_> = loaded
+        .diagnostics
+        .iter()
+        .map(|found| (found.code, &text[found.span.start as usize..found.span.end as usize]))
+        .collect();
+    // `m2` has the same problem as `m1`.
+    assert_eq!(marked, [("E0614", "M1 a a 0 0 mm"), ("E0614", "D1 a 0 dd")]);
+}

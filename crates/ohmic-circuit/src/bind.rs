@@ -1,0 +1,134 @@
+//! Expressions whose voltages and currents are unknowns of the circuit.
+
+use std::sync::Arc;
+
+use ohmic_base::{Diagnostic, Span, Unknown};
+use ohmic_device::{BoundExpression, ExpressionInputs};
+use ohmic_syntax::{Environment, Expr, Function, Inputs, Program, Symbol};
+
+use crate::code;
+use crate::elaborate::Elaborator;
+use crate::scope::ScopeId;
+
+/// A [`Program`] and what its inputs are.
+#[derive(Clone, Debug)]
+struct Bound {
+    program: Program,
+    unknowns: Vec<Unknown>,
+    /// The factor on each unknown when that is not always 1.
+    scales: Option<Vec<f64>>,
+}
+
+impl BoundExpression for Bound {
+    fn unknowns(&self) -> &[Unknown] {
+        &self.unknowns
+    }
+
+    fn eval(&self, inputs: &ExpressionInputs<'_>, derivatives: &mut [f64]) -> f64 {
+        let ExpressionInputs { values, time, temperature } = *inputs;
+        let Some(scales) = &self.scales else {
+            let inputs = Inputs { values, time, temperature };
+            return self.program.eval_with_derivatives(&inputs, derivatives);
+        };
+        let scaled: Vec<f64> = values.iter().zip(scales).map(|(value, by)| value * by).collect();
+        let inputs = Inputs { values: &scaled, time, temperature };
+        let value = self.program.eval_with_derivatives(&inputs, derivatives);
+        for (derivative, by) in derivatives.iter_mut().zip(scales) {
+            *derivative *= by;
+        }
+        value
+    }
+}
+
+impl Elaborator {
+    /// Resolves the names in `expr`. Every element must be known. `None` means
+    /// that an error was reported or follows from one.
+    pub(crate) fn bind(&mut self, scope: ScopeId, expr: &Expr) -> Option<Arc<dyn BoundExpression>> {
+        self.scopes.prepare(scope, expr);
+        let mut circuit = Circuit {
+            elaborator: self,
+            scope,
+            unknowns: Vec::new(),
+            scales: Vec::new(),
+            failed: false,
+        };
+        let result = expr.compile(&mut circuit);
+        let Circuit { unknowns, scales, failed, .. } = circuit;
+        match result {
+            _ if failed => None,
+            Ok(program) => {
+                let scales = scales.iter().any(|scale| *scale != 1.0).then_some(scales);
+                Some(Arc::new(Bound { program, unknowns, scales }))
+            }
+            Err(error) => {
+                let is_reference = matches!(error.code, code::UNKNOWN_NODE | code::BAD_REFERENCE);
+                if !(self.incomplete && is_reference) {
+                    self.scopes.reports.push(error);
+                }
+                None
+            }
+        }
+    }
+}
+
+/// The environment of behavioural sources.
+struct Circuit<'a> {
+    elaborator: &'a Elaborator,
+    scope: ScopeId,
+    unknowns: Vec<Unknown>,
+    scales: Vec<f64>,
+    /// Whether a parameter without a value was used.
+    failed: bool,
+}
+
+impl Circuit<'_> {
+    fn input(&mut self, unknown: Unknown, scale: f64) -> Symbol {
+        let known = self.unknowns.iter().position(|known| *known == unknown);
+        Symbol::Input(known.unwrap_or_else(|| {
+            self.unknowns.push(unknown);
+            self.scales.push(scale);
+            self.unknowns.len() - 1
+        }))
+    }
+}
+
+impl Environment for Circuit<'_> {
+    fn name(&mut self, name: &str) -> Option<Symbol> {
+        match name {
+            "time" => return Some(Symbol::Time),
+            "temper" => return Some(Symbol::Temperature),
+            _ => {}
+        }
+        let scopes = &self.elaborator.scopes;
+        if !scopes.has_parameter(self.scope, name) {
+            return None;
+        }
+        let value = scopes.known(self.scope, name);
+        self.failed |= value.is_none();
+        Some(Symbol::Constant(value.unwrap_or(f64::NAN)))
+    }
+
+    fn function(&mut self, name: &str) -> Option<Arc<Function>> {
+        self.elaborator.scopes.function(self.scope, name)
+    }
+
+    fn voltage(&mut self, node: &str, span: Span) -> Result<Symbol, Diagnostic> {
+        match self.elaborator.locate(self.scope, node) {
+            Ok(Unknown::GROUND) => Ok(Symbol::Constant(0.0)),
+            Ok(unknown) if self.elaborator.connected.contains(&unknown) => {
+                Ok(self.input(unknown, 1.0))
+            }
+            _ => {
+                let message = format!("no element connects to the node `{node}`");
+                Err(Diagnostic::error(code::UNKNOWN_NODE, message, span))
+            }
+        }
+    }
+
+    fn current(&mut self, element: &str, span: Span) -> Result<Symbol, Diagnostic> {
+        let (branch, info) = self.elaborator.branch(self.scope, element, span)?;
+        // The branch carries the current of all parallel copies together, but
+        // the netlist means the current of one.
+        Ok(self.input(branch, 1.0 / info.copies))
+    }
+}

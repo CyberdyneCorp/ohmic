@@ -1,0 +1,21 @@
+* Linear controlled sources and switches away from their thresholds.
+v1 a 0 2
+r1 a 0 1k
+e1 b 0 a 0 3
+r2 b 0 1k
+g1 c 0 a b 1m m=2
+r3 c 0 1k
+f1 d 0 v1 5 m=2
+r4 d 0 100
+h1 e 0 v1 250
+r5 e 0 1k
+s1 a f a 0 sm
+r6 f 0 1k
+w1 a g v1 wm
+r7 g 0 1k
+.model sm sw vt=1 vh=0.1 ron=10 roff=1meg
+.model wm csw it=1m ih=0.1m ron=10 roff=1meg
+*? v1=2 : v(b) v(c) v(d) v(e) v(f) v(g) i(v1) i(e1) i(h1)
+*= 6 8 3.982196 -0.99554901 1.980198 0.001998002 -0.003982196 -0.006 0.00099554901
+*? v1=-2 : v(b) v(c) v(d) v(e) v(f) v(g)
+*= -6 -8 -3.982196 0.99554901 -0.001998002 -1.980198

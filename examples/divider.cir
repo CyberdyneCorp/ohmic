@@ -1,0 +1,19 @@
+Voltage divider
+* The simplest useful netlist: a source, two resistors and an operating point.
+*
+* Expected: v(out) = vin * r2 / (r1 + r2) = 12 * 1k / 3k = 4 V
+*           i(vin) = -12 V / 3 kohm = -4 mA
+* The current is negative because SPICE counts current into the + terminal,
+* and this source delivers current.
+*
+* Try: ohmic run examples/divider.cir
+*      ohmic sweep examples/divider.cir --param r2=1k:5k:1k
+
+.param r1=2k r2=1k
+
+Vin in  0   12
+R1  in  out {r1}
+R2  out 0   {r2}
+
+.op
+.end

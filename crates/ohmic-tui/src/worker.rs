@@ -1,0 +1,391 @@
+//! Runs simulations on another thread and reports them as events.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant, SystemTime};
+
+use ohmic_base::{CancelToken, Severity, SimError, SimResult};
+use ohmic_device::AnalysisSpec;
+use ohmic_results::{MemorySink, Observer, Progress, ResultSink, Run, Table, TableInfo};
+use ohmic_session::Session;
+
+use crate::event::Event;
+
+/// How often a running analysis reports, which bounds the redraws it causes.
+const REPORT_EVERY: Duration = Duration::from_millis(33);
+
+/// How often the files are checked for changes.
+const WATCH_EVERY: Duration = Duration::from_millis(500);
+
+/// Wakes the interface from any thread.
+pub(crate) type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// Sends events of one run to the interface.
+pub(crate) struct Reporter {
+    run: u64,
+    sender: Sender<(u64, Event)>,
+    wake: Wake,
+}
+
+impl Reporter {
+    /// Sends an event. It fails as cancelled when nobody listens any more.
+    pub(crate) fn send(&self, event: Event) -> SimResult<()> {
+        self.sender.send((self.run, event)).map_err(|_| SimError::Cancelled)?;
+        (self.wake)();
+        Ok(())
+    }
+}
+
+/// Something that can be simulated. The interface tests use their own.
+pub(crate) trait Simulator: Send + Sync {
+    /// Reads the netlist, runs every analysis and reports everything but the
+    /// final [`Event::Finished`]. It fails only when it was cancelled.
+    fn simulate(&self, reporter: &Reporter, cancel: &CancelToken) -> SimResult<()>;
+}
+
+/// Starts and stops runs, one at a time, and collects their events.
+pub(crate) struct Runner {
+    simulator: Arc<dyn Simulator>,
+    wake: Wake,
+    sender: Sender<(u64, Event)>,
+    receiver: Receiver<(u64, Event)>,
+    run: u64,
+    cancel: CancelToken,
+}
+
+impl Runner {
+    /// A runner that calls `wake` whenever there are new events.
+    pub(crate) fn new(simulator: Arc<dyn Simulator>, wake: Wake) -> Self {
+        let (sender, receiver) = channel();
+        Self { simulator, wake, sender, receiver, run: 0, cancel: CancelToken::default() }
+    }
+
+    fn reporter(&self, run: u64) -> Reporter {
+        Reporter { run, sender: self.sender.clone(), wake: Arc::clone(&self.wake) }
+    }
+
+    /// Starts a run in place of the current one, whose later events are
+    /// dropped. It does not wait for the old thread to notice.
+    pub(crate) fn start(&mut self) -> std::io::Result<()> {
+        self.cancel.cancel();
+        self.cancel = CancelToken::default();
+        self.run += 1;
+        let (simulator, cancel) = (Arc::clone(&self.simulator), self.cancel.clone());
+        let mut finish =
+            Finish { reporter: self.reporter(self.run), started: Instant::now(), cancelled: false };
+        std::thread::Builder::new().name("ohmic-simulation".to_owned()).spawn(move || {
+            let outcome = simulator.simulate(&finish.reporter, &cancel);
+            finish.record(&outcome);
+        })?;
+        Ok(())
+    }
+
+    /// Asks the current run to stop. It reports when it has.
+    pub(crate) fn stop(&self) {
+        self.cancel.cancel();
+    }
+
+    /// The next event of the current run, without waiting.
+    pub(crate) fn next_event(&self) -> Option<Event> {
+        loop {
+            let (run, event) = self.receiver.try_recv().ok()?;
+            // Run 0 marks news that does not belong to a run.
+            if run == self.run || run == 0 {
+                return Some(event);
+            }
+        }
+    }
+
+    /// Reports when one of `files` changes, until the next call or the end
+    /// of the runner. Checking happens on its own thread, because a file on a
+    /// network drive can take long to answer.
+    pub(crate) fn watch(&self, files: Vec<PathBuf>, stop: CancelToken) -> std::io::Result<()> {
+        let reporter = self.reporter(0);
+        std::thread::Builder::new().name("ohmic-watch".to_owned()).spawn(move || {
+            let mut known = stamps(&files);
+            while stop.check().is_ok() {
+                std::thread::sleep(WATCH_EVERY);
+                let now = stamps(&files);
+                if now != known {
+                    known = now;
+                    if stop.check().is_err() || reporter.send(Event::FileChanged).is_err() {
+                        return;
+                    }
+                }
+            }
+        })?;
+        Ok(())
+    }
+}
+
+impl Drop for Runner {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+
+/// When each file was last changed, and its size. A file that cannot be read
+/// counts as a state of its own.
+fn stamps(files: &[PathBuf]) -> Vec<Option<(SystemTime, u64)>> {
+    files
+        .iter()
+        .map(|file| {
+            let data = std::fs::metadata(file).ok()?;
+            Some((data.modified().ok()?, data.len()))
+        })
+        .collect()
+}
+
+/// Reports the end of a run even when the simulation panics, so that the
+/// interface never waits for a thread that is gone.
+struct Finish {
+    reporter: Reporter,
+    started: Instant,
+    cancelled: bool,
+}
+
+impl Finish {
+    /// Notes how the run ended. The only failure it can end in is cancelling.
+    const fn record(&mut self, outcome: &SimResult<()>) {
+        self.cancelled = outcome.is_err();
+    }
+}
+
+impl Drop for Finish {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let text = "the simulator stopped because of an internal error".to_owned();
+            // Nobody listens once the interface has closed, which is fine.
+            let _ = self.reporter.send(Event::Trouble(text));
+        }
+        let elapsed = self.started.elapsed();
+        let _ = self.reporter.send(Event::Finished { elapsed, cancelled: self.cancelled });
+    }
+}
+
+/// Collects rows and sends them in batches.
+pub(crate) struct BatchSink<'a> {
+    label: String,
+    reporter: &'a Reporter,
+    rows: Vec<f64>,
+    sent: Instant,
+    /// A copy for measurements, which need the whole table on this thread.
+    copy: Option<MemorySink>,
+}
+
+impl<'a> BatchSink<'a> {
+    /// A sink that labels its table. It keeps a copy only if asked to.
+    pub(crate) fn new(label: String, reporter: &'a Reporter, keep: bool) -> Self {
+        let copy = keep.then(MemorySink::default);
+        Self { label, reporter, rows: Vec::new(), sent: Instant::now(), copy }
+    }
+
+    fn flush(&mut self) -> SimResult<()> {
+        self.sent = Instant::now();
+        if self.rows.is_empty() {
+            return Ok(());
+        }
+        self.reporter.send(Event::Rows(std::mem::take(&mut self.rows)))
+    }
+}
+
+impl ResultSink for BatchSink<'_> {
+    fn begin(&mut self, info: &TableInfo) -> SimResult<()> {
+        if let Some(copy) = &mut self.copy {
+            copy.begin(info)?;
+        }
+        self.reporter.send(Event::Begin { label: self.label.clone(), info: info.clone() })
+    }
+
+    fn row(&mut self, row: &[f64]) -> SimResult<()> {
+        if let Some(copy) = &mut self.copy {
+            copy.row(row)?;
+        }
+        self.rows.extend_from_slice(row);
+        if self.sent.elapsed() >= REPORT_EVERY { self.flush() } else { Ok(()) }
+    }
+
+    fn end(&mut self) -> SimResult<()> {
+        if let Some(copy) = &mut self.copy {
+            copy.end()?;
+        }
+        self.flush()?;
+        self.reporter.send(Event::End)
+    }
+}
+
+/// Passes progress on, but not more often than the screen can use.
+struct ProgressReport<'a> {
+    reporter: &'a Reporter,
+    sent: Option<Instant>,
+}
+
+impl Observer for ProgressReport<'_> {
+    fn progress(&mut self, progress: &Progress) {
+        let event = match progress {
+            Progress::Fraction(share) => {
+                if self.sent.is_some_and(|sent| sent.elapsed() < REPORT_EVERY) {
+                    return;
+                }
+                self.sent = Some(Instant::now());
+                Event::Progress(*share)
+            }
+            Progress::Fallback(name) => Event::Fallback(name),
+            // Kinds of news added later do not concern the progress bar.
+            _ => return,
+        };
+        // A closed interface also cancels the run, which ends it.
+        let _ = self.reporter.send(event);
+    }
+}
+
+/// Simulates a netlist file.
+pub(crate) struct NetlistFile(pub(crate) PathBuf);
+
+impl Simulator for NetlistFile {
+    fn simulate(&self, reporter: &Reporter, cancel: &CancelToken) -> SimResult<()> {
+        let text = match std::fs::read_to_string(&self.0) {
+            Ok(text) => text,
+            Err(error) => {
+                nothing_loaded(reporter)?;
+                let text = format!("cannot read {}: {error}", self.0.display());
+                return reporter.send(Event::Trouble(text));
+            }
+        };
+        let (session, loaded) = Session::parse(self.0.clone(), text.clone(), &[]);
+        let silent = session.is_none() && loaded.diagnostics.is_empty();
+        let saves = session.as_ref().map(|session| session.deck().saves.clone());
+        let mut diagnostics = loaded.diagnostics;
+        diagnostics.extend(session.iter().flat_map(Session::check_measures));
+        reporter.send(Event::Loaded {
+            sources: loaded.sources,
+            diagnostics,
+            saves: saves.unwrap_or_default(),
+            ready: session.is_some(),
+        })?;
+        let Some(session) = session else {
+            if silent {
+                let text = "the netlist could not be loaded, and no reason was given";
+                reporter.send(Event::Trouble(text.to_owned()))?;
+            }
+            return Ok(());
+        };
+        if session.analyses().is_empty() {
+            let text = "the netlist asks for no analysis; add a line such as .op or .tran";
+            return reporter.send(Event::Trouble(text.to_owned()));
+        }
+        let steps = session.deck().steps.clone();
+        if steps.is_empty() {
+            return run_analyses(session, "", reporter, cancel);
+        }
+        for overrides in combinations(&steps) {
+            cancel.check()?;
+            let suffix: String =
+                overrides.iter().map(|(name, value)| format!(" {name}={value}")).collect();
+            let (session, loaded) = Session::parse(self.0.clone(), text.clone(), &overrides);
+            if let Some(session) = session {
+                run_analyses(session, &suffix, reporter, cancel)?;
+                continue;
+            }
+            for found in loaded.diagnostics.iter().filter(|found| found.severity == Severity::Error)
+            {
+                let text = format!("with{suffix}: {}", found.message);
+                reporter.send(Event::Trouble(text))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn nothing_loaded(reporter: &Reporter) -> SimResult<()> {
+    let (sources, diagnostics, saves) = (Vec::new(), Vec::new(), Vec::new());
+    reporter.send(Event::Loaded { sources, diagnostics, saves, ready: false })
+}
+
+/// Every combination of parameter values. The first parameter varies fastest,
+/// as in a nested `.dc` sweep.
+fn combinations(steps: &[(String, Vec<f64>)]) -> Vec<Vec<(String, f64)>> {
+    let mut all = vec![Vec::new()];
+    for (name, values) in steps {
+        all = values
+            .iter()
+            .flat_map(|value| {
+                all.iter().map(move |chosen: &Vec<(String, f64)>| {
+                    let mut chosen = chosen.clone();
+                    chosen.push((name.clone(), *value));
+                    chosen
+                })
+            })
+            .collect();
+    }
+    all
+}
+
+/// Runs every analysis. One that fails is reported and does not stop the
+/// others; only cancelling does.
+fn run_analyses(
+    mut session: Session,
+    suffix: &str,
+    reporter: &Reporter,
+    cancel: &CancelToken,
+) -> SimResult<()> {
+    let analyses = session.analyses().to_vec();
+    let measured = !session.deck().measures.is_empty();
+    for (index, analysis) in analyses.iter().enumerate() {
+        cancel.check()?;
+        let label = format!("{}{suffix}", analysis_name(&analyses, index));
+        let mut sink = BatchSink::new(label.clone(), reporter, measured);
+        let mut observer = ProgressReport { reporter, sent: None };
+        let mut run = Run { sink: &mut sink, observer: &mut observer, cancel };
+        let outcome = session.run(analysis, &mut run);
+        // Rows computed before a failure are worth seeing.
+        sink.flush()?;
+        match outcome {
+            Ok(()) => {}
+            Err(SimError::Cancelled) => return Err(SimError::Cancelled),
+            Err(error) => {
+                reporter.send(Event::Trouble(format!("{label}: {error}")))?;
+                continue;
+            }
+        }
+        for table in sink.copy.iter().flat_map(|copy| &copy.tables) {
+            measure(&session, table, &label, reporter)?;
+        }
+    }
+    Ok(())
+}
+
+fn measure(session: &Session, table: &Table, label: &str, reporter: &Reporter) -> SimResult<()> {
+    let results = session.measure(table);
+    if results.is_empty() {
+        return Ok(());
+    }
+    let results = results.into_iter().map(|found| (found.name, found.value)).collect();
+    reporter.send(Event::Measured { label: label.to_owned(), results })
+}
+
+/// The name of an analysis, numbered when there are several of its kind.
+fn analysis_name(analyses: &[AnalysisSpec], index: usize) -> String {
+    let name = analyses[index].name();
+    match analyses[..index].iter().filter(|other| other.name() == name).count() {
+        0 => name.to_owned(),
+        before => format!("{name} {}", before + 1),
+    }
+}
+
+/// The files a run read, for watching. The main file is always among them.
+pub(crate) fn watched(main: &Path, event: &Event) -> Option<Vec<PathBuf>> {
+    let Event::Loaded { sources, .. } = event else { return None };
+    let mut files = vec![main.to_owned()];
+    for source in sources {
+        if !files.contains(&source.path) {
+            files.push(source.path.clone());
+        }
+    }
+    Some(files)
+}
+
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod tests;

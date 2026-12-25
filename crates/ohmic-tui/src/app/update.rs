@@ -1,0 +1,274 @@
+//! Carries out actions and takes in news from the simulation.
+
+use ohmic_base::Severity;
+
+use super::command::Action;
+use super::dataset::Dataset;
+use super::{App, Effect, Focus, Overlay, RunState, Tab};
+use crate::event::Event;
+use crate::ui::layout::Areas;
+use crate::wave::data::WaveData;
+use crate::wave::scene::Scene;
+use crate::wave::state::Cursor;
+use crate::wave::view::dots_across;
+
+/// How much one key press shrinks or grows the visible range.
+const ZOOM: f64 = 0.7;
+
+/// How far one key press moves the view, as a share of it.
+const PAN: f64 = 0.1;
+
+impl App {
+    /// Carries out one action.
+    pub(crate) fn apply(&mut self, action: Action) {
+        match action {
+            Action::Quit => self.effects.push(Effect::Quit),
+            Action::Help => self.overlay = Overlay::Help(0),
+            Action::Palette => self.overlay = Overlay::Palette(String::new(), 0),
+            Action::Theme => self.appearance = self.appearance.other(),
+            Action::Rerun => self.rerun(),
+            Action::Stop if self.run.is_active() => self.effects.push(Effect::Stop),
+            Action::Stop => self.notice = Some("Nothing is running".to_owned()),
+            Action::AutoRerun => self.toggle_auto_rerun(),
+            Action::NextTab => self.step_tab(true),
+            Action::PreviousTab => self.step_tab(false),
+            Action::Tab(index) => {
+                if let Some(tab) = self.tabs().get(index) {
+                    self.open(*tab);
+                }
+            }
+            Action::NextMessage | Action::PreviousMessage => {
+                self.open(Tab::Netlist);
+                self.source.advance(action == Action::NextMessage);
+            }
+            Action::NextSource => {
+                self.open(Tab::Netlist);
+                self.source.next_source();
+            }
+            _ => self.apply_to_data(action),
+        }
+    }
+
+    /// Opens a tab on behalf of the user, who then stays there.
+    pub(crate) fn open(&mut self, tab: Tab) {
+        self.tab = Some(tab);
+        self.follow = false;
+        self.reopen = None;
+        self.filtering = false;
+    }
+
+    fn step_tab(&mut self, forward: bool) {
+        let tabs = self.tabs();
+        let at = tabs.iter().position(|tab| Some(*tab) == self.tab).unwrap_or(0);
+        let step = if forward { 1 } else { tabs.len() - 1 };
+        self.open(tabs[(at + step) % tabs.len()]);
+    }
+
+    fn rerun(&mut self) {
+        if self.file.is_none() {
+            self.notice = Some("These are saved results; there is no netlist to run".to_owned());
+            return;
+        }
+        self.run = RunState::Loading;
+        self.changed = false;
+        self.effects.push(Effect::Run);
+    }
+
+    fn toggle_auto_rerun(&mut self) {
+        if self.file.is_none() {
+            self.notice = Some("These are saved results; there is no netlist to run".to_owned());
+            return;
+        }
+        self.auto_rerun = !self.auto_rerun;
+        let state = if self.auto_rerun { "on" } else { "off" };
+        self.notice = Some(format!("Run on every file change: {state}"));
+        if self.auto_rerun && self.changed {
+            self.rerun();
+        }
+    }
+
+    /// Actions that need a result tab.
+    fn apply_to_data(&mut self, action: Action) {
+        let dots = self.plot_dots();
+        let sidebar_hidden = self.sidebar_hidden;
+        let Some(dataset) = self.dataset_mut() else {
+            self.notice = Some("Open a result tab first".to_owned());
+            return;
+        };
+        let point = dataset.data.is_point();
+        match action {
+            Action::Filter => {
+                self.filtering = true;
+                self.sidebar_hidden = false;
+                self.focus = Focus::Signals;
+            }
+            _ if point => {
+                self.notice = Some("An operating point has no plot".to_owned());
+            }
+            Action::Sidebar => self.sidebar_hidden = !sidebar_hidden,
+            Action::Focus => {
+                self.focus = match self.focus {
+                    Focus::Signals => Focus::Plot,
+                    Focus::Plot => Focus::Signals,
+                };
+                if self.focus == Focus::Signals {
+                    self.sidebar_hidden = false;
+                }
+            }
+            Action::Values => dataset.listed = !dataset.listed,
+            _ => {
+                if let Err(reason) = apply_to_plot(dataset, action, dots) {
+                    self.notice = Some(reason.to_owned());
+                }
+            }
+        }
+    }
+
+    /// Dots across the plot, for moving a cursor by one of them.
+    fn plot_dots(&self) -> f64 {
+        let scene = self.dataset().and_then(|dataset| {
+            let main = Areas::new(self)?.main;
+            Scene::new(main, &dataset.data, &dataset.wave)
+        });
+        scene.map_or(100.0, |scene| dots_across(scene.plot()).max(1.0))
+    }
+
+    /// Takes in one piece of news from the simulation.
+    pub(crate) fn receive(&mut self, event: Event) {
+        match event {
+            Event::Loaded { sources, diagnostics, saves, ready } => {
+                self.source.load(sources, diagnostics);
+                self.saves = saves;
+                self.stale = !self.datasets.is_empty();
+                self.previous.clear();
+                if !ready {
+                    self.show_netlist();
+                }
+            }
+            Event::Trouble(text) => self.source.trouble(text),
+            Event::Begin { label, info } => self.begin(label, WaveData::new(info)),
+            Event::Rows(rows) => {
+                if let Some(dataset) = self.datasets.last_mut() {
+                    dataset.data.push_rows(&rows);
+                }
+            }
+            Event::End => {
+                if let Some(dataset) = self.datasets.last_mut() {
+                    dataset.data.finish();
+                }
+            }
+            Event::Progress(share) => {
+                if let RunState::Running { fraction, fallback, .. } = &mut self.run {
+                    *fraction = Some(share.clamp(0.0, 1.0));
+                    *fallback = None;
+                }
+            }
+            Event::Fallback(name) => {
+                if let RunState::Running { fallback, .. } = &mut self.run {
+                    *fallback = Some(name);
+                }
+            }
+            Event::Measured { label, results } => self.measures.push((label, results)),
+            Event::Finished { elapsed, cancelled } => {
+                self.run = if cancelled { RunState::Stopped } else { RunState::Done(elapsed) };
+                self.reopen = None;
+                if self.follow && self.source.count(Severity::Error) > 0 {
+                    self.show_netlist();
+                }
+            }
+            Event::FileChanged => {
+                self.changed = true;
+                if self.auto_rerun {
+                    self.rerun();
+                }
+            }
+        }
+    }
+
+    /// Shows the netlist until the next results arrive.
+    fn show_netlist(&mut self) {
+        self.tab = Some(Tab::Netlist);
+        self.follow = true;
+    }
+
+    fn begin(&mut self, label: String, data: WaveData) {
+        if self.stale {
+            if let Some(Tab::Data(index)) = self.tab {
+                self.reopen = self.datasets.get(index).map(|dataset| dataset.label.clone());
+                self.tab = Some(Tab::Data(0));
+            }
+            self.previous = std::mem::take(&mut self.datasets);
+            self.measures.clear();
+            self.measures_top = 0;
+            self.stale = false;
+            if self.tab == Some(Tab::Measures) {
+                self.tab = Some(Tab::Netlist);
+                self.follow = true;
+            }
+        }
+        self.title.clone_from(&data.table().info.title);
+        let mut dataset = Dataset::new(label.clone(), data, &self.saves);
+        if let Some(old) = self.previous.iter().find(|old| old.label == label) {
+            dataset.inherit(old);
+        }
+        self.add(dataset);
+        let index = self.datasets.len() - 1;
+        if self.reopen.as_ref() == Some(&label) {
+            self.tab = Some(Tab::Data(index));
+            self.reopen = None;
+        } else if self.follow {
+            self.tab = Some(Tab::Data(index));
+            self.follow = false;
+        }
+        self.run = RunState::Running { label, fraction: None, fallback: None };
+    }
+}
+
+fn apply_to_plot(dataset: &mut Dataset, action: Action, dots: f64) -> Result<(), &'static str> {
+    let Dataset { data, wave, selected, .. } = dataset;
+    let chosen = selected.ok_or("There is no signal to act on");
+    match action {
+        Action::Toggle => wave.toggle(data, chosen?),
+        Action::ToggleSignal(variable) => {
+            wave.toggle(data, variable);
+            dataset.select(Some(variable));
+        }
+        Action::Solo => wave.solo(data, chosen?),
+        Action::MoveTrace => wave.move_trace(chosen?),
+        Action::NextPane if !wave.panes.is_empty() => {
+            wave.focus = (wave.focus + 1) % wave.panes.len();
+        }
+        Action::Component => wave.cycle_component(data),
+        Action::LogX => wave.toggle_scale(data)?,
+        Action::ZoomIn => wave.zoom_x(data, ZOOM, 0.5),
+        Action::ZoomOut => wave.zoom_x(data, 1.0 / ZOOM, 0.5),
+        Action::PanLeft => wave.pan_x(data, -PAN),
+        Action::PanRight => wave.pan_x(data, PAN),
+        Action::ZoomInY => grow_y(dataset, ZOOM),
+        Action::ZoomOutY => grow_y(dataset, 1.0 / ZOOM),
+        Action::Fit => wave.fit(),
+        Action::FitY => wave.fit_y(),
+        Action::CursorA => wave.activate(data, Cursor::A),
+        Action::CursorB => wave.activate(data, Cursor::B),
+        Action::CursorLeft | Action::CursorRight | Action::SampleLeft | Action::SampleRight
+            if wave.active.is_none() =>
+        {
+            return Err("Place a cursor with a or b first");
+        }
+        Action::CursorLeft => wave.nudge(data, -1.0 / dots),
+        Action::CursorRight => wave.nudge(data, 1.0 / dots),
+        Action::SampleLeft => wave.step(data, false),
+        Action::SampleRight => wave.step(data, true),
+        Action::ClearCursors => wave.clear_cursors(),
+        Action::ZoomToCursors => wave.zoom_to_cursors(data)?,
+        // The rest is handled before, or needs a pane when there is none.
+        _ => {}
+    }
+    Ok(())
+}
+
+fn grow_y(dataset: &mut Dataset, factor: f64) {
+    let half = factor / 2.0;
+    let pane = dataset.wave.focus;
+    dataset.wave.show_y(&dataset.data, pane, 0.5 - half, 0.5 + half);
+}

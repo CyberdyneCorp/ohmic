@@ -1,0 +1,283 @@
+//! Transient analysis.
+
+use ohmic_base::{SimError, SimResult};
+use ohmic_device::{Circuit, Integration, Options, UnknownKind};
+use ohmic_results::{Quantity, Run};
+
+use crate::breakpoints::Breakpoints;
+use crate::evaluate::{Conditions, Solution};
+use crate::integrate::{Candidate, Formula, History, error_limit};
+use crate::newton::{ChargeTerm, Newton, Problem, Start, is_recoverable, name};
+use crate::op::{self, Search};
+use crate::output::{self, RowWriter};
+use crate::stepper::{Proposal, StepLimits, Stepper};
+
+/// Points an analysis takes at least when no step limit is given.
+const LEAST_POINTS: f64 = 50.0;
+/// The shortest step as a share of the longest one.
+const SHORTEST_STEP: f64 = 1e-11;
+/// Corners closer than this many shortest steps are one.
+const CORNER_SPACING: f64 = 10.0;
+/// Reduction of the step when Newton iteration fails.
+const CUT_AFTER_FAILURE: f64 = 1.0 / 8.0;
+/// A step stands if the error allows at least this share of it.
+const ACCEPTED_SHARE: f64 = 0.9;
+/// A higher order must allow this much more than the present step.
+const WORTHWHILE_GAIN: f64 = 1.05;
+/// Longest step after a step of length 1, by integration order. Beyond order
+/// 2 these stay within the ratios for which variable-step backward
+/// differentiation is known to be stable.
+const GROWTH: [f64; 6] = [2.0, 2.0, 1.5, 1.2, 1.1, 1.0];
+
+/// The time range of a transient analysis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Window {
+    step: f64,
+    stop: f64,
+    start: f64,
+    longest: f64,
+}
+
+impl Window {
+    /// Checks the values of `.tran` and applies the default for the longest
+    /// step.
+    pub(crate) fn new(step: f64, stop: f64, start: f64, max_step: Option<f64>) -> SimResult<Self> {
+        let positive = |value: f64| value.is_finite() && value > 0.0;
+        let problem = if !positive(step) {
+            Some(format!("the step must be positive, not {step}"))
+        } else if !positive(stop) {
+            Some(format!("the stop time must be positive, not {stop}"))
+        } else if !(start >= 0.0 && start < stop) {
+            Some(format!("the start time must be from 0 to below {stop}, not {start}"))
+        } else {
+            max_step
+                .filter(|&longest| !positive(longest))
+                .map(|longest| format!("the largest step must be positive, not {longest}"))
+        };
+        if let Some(problem) = problem {
+            return Err(SimError::Request(format!("`.tran`: {problem}")));
+        }
+        let longest = max_step.unwrap_or_else(|| step.min((stop - start) / LEAST_POINTS));
+        Ok(Self { step, stop, start, longest })
+    }
+
+    fn limits(&self) -> StepLimits {
+        StepLimits {
+            longest: self.longest,
+            // Time could not advance by less than its own rounding error.
+            shortest: (SHORTEST_STEP * self.longest).max(4.0 * f64::EPSILON * self.stop),
+            initial: (self.stop / 100.0).min(self.step) / 10.0,
+            reference: self.stop / LEAST_POINTS,
+        }
+    }
+}
+
+/// Runs `.tran`.
+pub(crate) fn run(
+    circuit: &Circuit,
+    window: &Window,
+    uic: bool,
+    run: &mut Run<'_>,
+) -> SimResult<()> {
+    let mut newton = Newton::new(&circuit.topology)?;
+    let (solution, charge) = if uic {
+        initial_state(circuit, &mut newton)?
+    } else {
+        let search = Search::new(circuit, true, run.cancel);
+        let mut solution = search.solve(&mut newton, run.observer)?;
+        newton.evaluation.settle(circuit, &search.conditions, &mut solution)?;
+        (solution, newton.evaluation.q.clone())
+    };
+
+    let scale = output::scale("time", Quantity::Time);
+    run.sink.begin(&output::table(circuit, "tran", false, Some(scale)))?;
+    let limits = window.limits();
+    // Starting from given voltages, currents jump at first. ngspice places a
+    // corner at the first output step to damp the ringing this causes.
+    let extra = uic.then_some(window.step);
+    let spacing = CORNER_SPACING * limits.shortest;
+    let breakpoints = Breakpoints::new(circuit, window.stop, extra, spacing);
+    let mut march = March {
+        history: History::new(&solution.x, &charge, window.longest),
+        formula: Formula::new(charge.len()),
+        rates: Vec::with_capacity(charge.len()),
+        stepper: Stepper::new(limits),
+        longest: window.longest,
+        circuit,
+        newton,
+        solution,
+    };
+    let mut writer = RowWriter::default();
+    if window.start <= 0.0 {
+        writer.real(run, Some(0.0), &march.solution.x)?;
+    }
+    while march.stepper.time() < window.stop {
+        march.advance(&breakpoints, run)?;
+        let time = march.stepper.time();
+        if time >= window.start {
+            writer.real(run, Some(time), &march.solution.x)?;
+        }
+        writer.progress(run, time / window.stop);
+    }
+    run.sink.end()
+}
+
+/// The state at time zero under `uic`: node voltages from `.ic`, inductor
+/// currents from their `ic` parameter, and everything else zero.
+fn initial_state(circuit: &Circuit, newton: &mut Newton) -> SimResult<(Solution, Vec<f64>)> {
+    op::check_pins(circuit)?;
+    let conditions = Conditions::new(circuit, true);
+    let mut solution = Solution::zero(&circuit.topology);
+    for (index, info) in circuit.topology.unknowns.iter().enumerate() {
+        if info.kind == UnknownKind::Current {
+            let cx = conditions.at(&solution, true);
+            let current =
+                circuit.batches.iter().find_map(|batch| batch.query(&info.name, "ic", &cx));
+            solution.x[index] = current.unwrap_or(0.0);
+        }
+    }
+    for &(node, voltage) in &circuit.initial_conditions {
+        solution.x[node.index()] = voltage;
+    }
+    let charge = newton.evaluation.initial_charges(circuit, &conditions, &mut solution)?;
+    Ok((solution, charge))
+}
+
+/// What to do with a point that has been computed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Verdict {
+    /// Keep it, and go on with this step and order.
+    Accept { step: f64, order: u32 },
+    /// The error is too large; try this step. `row` limits it.
+    Reject { step: f64, row: usize },
+}
+
+/// A transient analysis under way.
+struct March<'a> {
+    circuit: &'a Circuit,
+    /// The longest step allowed.
+    longest: f64,
+    newton: Newton,
+    stepper: Stepper,
+    history: History,
+    formula: Formula,
+    /// Rates of change of the charges at the newest point.
+    rates: Vec<f64>,
+    /// The last accepted point.
+    solution: Solution,
+}
+
+impl March<'_> {
+    /// Takes one step, however many attempts that needs.
+    fn advance(&mut self, breakpoints: &Breakpoints<'_>, run: &Run<'_>) -> SimResult<()> {
+        loop {
+            let proposal = self.stepper.propose(breakpoints)?;
+            let failure = match self.attempt(&proposal, run) {
+                Ok(solution) => match self.judge(&proposal) {
+                    Verdict::Accept { step, order } => {
+                        self.accept(&proposal, solution, step, order);
+                        return Ok(());
+                    }
+                    Verdict::Reject { step, row } => {
+                        if self.stepper.reject(step, proposal.order) {
+                            continue;
+                        }
+                        self.too_small(name(&self.circuit.topology, row))
+                    }
+                },
+                Err(error) if is_recoverable(&error) => {
+                    if self.stepper.reject(proposal.step * CUT_AFTER_FAILURE, 1) {
+                        continue;
+                    }
+                    match error {
+                        SimError::NoConvergence { worst, .. } => self.too_small(worst),
+                        other => other,
+                    }
+                }
+                Err(error) => error,
+            };
+            return Err(failure);
+        }
+    }
+
+    fn too_small(&self, worst: String) -> SimError {
+        SimError::TimestepTooSmall { time: self.stepper.time(), worst }
+    }
+
+    /// Solves the equations at the proposed time.
+    fn attempt(&mut self, proposal: &Proposal, run: &Run<'_>) -> SimResult<Solution> {
+        let options = &self.circuit.options;
+        self.formula.prepare(options.method, proposal.order, proposal.time, &self.history);
+        let problem = Problem {
+            charge: Some(ChargeTerm { rate: self.formula.rate, history: &self.formula.history }),
+            ..Problem::at_rest(
+                Conditions { time: proposal.time, ..Conditions::new(self.circuit, true) },
+                &[],
+            )
+        };
+        let mut guess = self.solution.clone();
+        // A line through a corner points in the wrong direction.
+        if self.stepper.smooth_points() > 1 {
+            self.history.extrapolate(proposal.time, &mut guess.x);
+        }
+        let start = Start::Warm(&guess);
+        let converged =
+            self.newton.solve(self.circuit, &problem, start, options.itl4, run.cancel)?;
+        self.formula.rates(&self.newton.evaluation.q, &mut self.rates);
+        Ok(converged.solution)
+    }
+
+    /// Judges the newest point by its truncation error.
+    fn judge(&self, proposal: &Proposal) -> Verdict {
+        // Nothing is known about the past of the very first point.
+        if self.stepper.is_first() {
+            return Verdict::Accept { step: proposal.step, order: 1 };
+        }
+        let candidate =
+            Candidate { time: proposal.time, charge: &self.newton.evaluation.q, rate: &self.rates };
+        // The step an order allows, then the step its error alone allows: of
+        // two orders held back by other limits, the more accurate one wins.
+        let allowed = |order: u32| {
+            let limit = error_limit(&self.circuit.options, order, &candidate, &self.history);
+            let growth = GROWTH[order as usize - 1] * proposal.step;
+            let step = limit.step.min(growth);
+            ((step.min(self.longest.max(proposal.step)), limit.step), limit.row)
+        };
+        let order = proposal.order;
+        let (mut merit, row) = allowed(order);
+        if merit.0 <= ACCEPTED_SHARE * proposal.step {
+            return Verdict::Reject { step: merit.0, row };
+        }
+        let mut best = order;
+        // A formula of order k uses k earlier points, this one included.
+        if order < highest_order(&self.circuit.options) && order <= self.stepper.smooth_points() {
+            let (raised, _) = allowed(order + 1);
+            // Leaving order 1 is worth it as soon as the step may grow.
+            let gains = raised.1 > WORTHWHILE_GAIN * proposal.step;
+            if gains && (order == 1 || raised > merit) {
+                (merit, best) = (raised, order + 1);
+            }
+        }
+        if order > 2 {
+            let (lowered, _) = allowed(order - 1);
+            if lowered > merit {
+                (merit, best) = (lowered, order - 1);
+            }
+        }
+        Verdict::Accept { step: merit.0, order: best }
+    }
+
+    fn accept(&mut self, proposal: &Proposal, solution: Solution, step: f64, order: u32) {
+        self.solution = solution;
+        self.history.push(proposal.time, &self.solution.x, &self.newton.evaluation.q, &self.rates);
+        self.stepper.accept(proposal, step, order);
+    }
+}
+
+/// The highest order the chosen method may use.
+fn highest_order(options: &Options) -> u32 {
+    match options.method {
+        Integration::Trapezoidal => options.max_order.min(2),
+        Integration::Gear => options.max_order,
+    }
+}

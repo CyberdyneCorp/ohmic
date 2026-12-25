@@ -1,0 +1,150 @@
+//! Tables of numbers: operating points, samples and measurements.
+
+use termite::Rect;
+use termite::immediate::{Buffer, CellStyle};
+
+use super::signals::{Row, draw_filter, rows};
+use super::{draw_scrollbar, truncate, write_right};
+use crate::app::App;
+use crate::app::dataset::Dataset;
+use crate::format::with_unit;
+use crate::theme::Theme;
+use crate::wave::data::{Component, unit};
+use crate::wave::scene::width;
+
+/// Significant digits of every value.
+const DIGITS: usize = 6;
+
+/// The width of one column of samples.
+const COLUMN: i32 = 16;
+
+/// The number of rows of an operating point, headings included.
+pub(crate) fn point_rows(dataset: &Dataset, filter: &str) -> usize {
+    rows(dataset, filter).len()
+}
+
+/// Paints an operating point as names and values.
+pub(crate) fn draw_point(
+    app: &App,
+    dataset: &Dataset,
+    area: Rect,
+    buffer: &mut Buffer,
+    theme: &Theme,
+) {
+    if area.empty() {
+        return;
+    }
+    let rows = rows(dataset, &app.filter);
+    let longest = dataset.data.signals().map(|v| width(dataset.data.name(v))).max().unwrap_or(0);
+    let end = (area.x + longest as i32 + 22).min(area.right() - 2);
+    if app.filtering || !app.filter.is_empty() {
+        draw_filter(app, area, buffer, theme);
+    } else {
+        buffer.set_string(area.x + 1, area.y, "Operating point", CellStyle::new().bold());
+    }
+    let body = Rect::new(area.x, area.y + 1, area.width, area.height - 1);
+    if rows.is_empty() {
+        buffer.set_string(body.x + 1, body.y, "Nothing to list", theme.faint());
+    }
+    let visible = rows.iter().skip(dataset.top).take(usize::from(body.height));
+    for (y, row) in (body.y..).zip(visible) {
+        match row {
+            Row::Heading(text) => {
+                buffer.set_string(body.x + 1, y, text, theme.faint().bold());
+            }
+            Row::Signal(variable) => {
+                let value = dataset.data.table().columns.get(*variable).and_then(|c| c.first());
+                let unit = unit(dataset.data.quantity(*variable));
+                let text =
+                    value.map_or_else(|| "–".to_owned(), |value| with_unit(*value, DIGITS, unit));
+                let x = write_right(buffer, end, y, &text, CellStyle::new());
+                let room = (x - body.x - 4).max(0) as usize;
+                let name = truncate(dataset.data.name(*variable), room);
+                buffer.set_string(body.x + 3, y, &name, CellStyle::new());
+            }
+        }
+    }
+    draw_scrollbar(buffer, body, dataset.top, rows.len(), theme);
+}
+
+/// Paints the samples of the scale and of every plotted signal.
+pub(crate) fn draw_samples(dataset: &Dataset, area: Rect, buffer: &mut Buffer, theme: &Theme) {
+    if area.empty() {
+        return;
+    }
+    let data = &dataset.data;
+    let header = Rect::new(area.x, area.y, area.width, 1);
+    buffer.fill(header, " ", theme.on_panel());
+    let plotted = dataset.wave.panes.iter().flat_map(|pane| {
+        let component = pane.component;
+        pane.traces.iter().map(move |variable| (*variable, component))
+    });
+    let mut columns: Vec<(String, Option<(usize, Component)>)> =
+        vec![(data.name(0).to_owned(), None)];
+    for key in plotted {
+        let component = key.1.name(data.is_complex());
+        columns
+            .push((format!("{} {component}", data.name(key.0)).trim_end().to_owned(), Some(key)));
+    }
+    let fitting = usize::from(area.width.saturating_sub(2)) / COLUMN as usize;
+    let missing = columns.len().saturating_sub(fitting);
+    if missing > 0 {
+        columns.truncate(fitting);
+    }
+    let body = Rect::new(area.x, area.y + 1, area.width, area.height - 1);
+    for (place, (title, key)) in (0..).zip(&columns) {
+        let right = area.x + (place + 1) * COLUMN;
+        let title = truncate(title, COLUMN as usize - 1);
+        write_right(buffer, right, header.y, &title, CellStyle::new().bold());
+        let (values, unit) = match key {
+            None => (data.x(), data.unit(0, Component::Magnitude)),
+            Some(key) => match data.series(*key) {
+                Some((values, _)) => (values, data.unit(key.0, key.1)),
+                None => continue,
+            },
+        };
+        let visible = values.iter().skip(dataset.top).take(usize::from(body.height));
+        for (y, value) in (body.y..).zip(visible) {
+            write_right(buffer, right, y, &with_unit(*value, DIGITS, unit), CellStyle::new());
+        }
+    }
+    if missing > 0 {
+        let x = area.x + fitting as i32 * COLUMN + 2;
+        buffer.set_string(x, header.y, &format!("+{missing}"), theme.faint());
+    }
+    draw_scrollbar(buffer, body, dataset.top, data.len(), theme);
+}
+
+/// The number of rows the measurements take, headings included.
+pub(crate) fn measure_rows(app: &App) -> usize {
+    app.measures.iter().map(|(_, results)| results.len() + 1).sum()
+}
+
+/// Paints the outcomes of the `.meas` statements, grouped by table.
+pub(crate) fn draw_measures(app: &App, area: Rect, buffer: &mut Buffer, theme: &Theme) {
+    let names = app.measures.iter().flat_map(|(_, results)| results);
+    let longest = names.map(|(name, _)| width(name)).max().unwrap_or(0);
+    let column = area.x + 5 + longest.min(usize::from(area.width) / 2) as i32;
+    let rows = app.measures.iter().flat_map(|(label, results)| {
+        std::iter::once((label, None))
+            .chain(results.iter().map(|(name, value)| (name, Some(value))))
+    });
+    let visible = rows.skip(app.measures_top).take(usize::from(area.height));
+    for (y, (name, value)) in (area.y..).zip(visible) {
+        let Some(value) = value else {
+            let room = usize::from(area.width) - 2;
+            buffer.set_string(area.x + 1, y, &truncate(name, room), theme.faint().bold());
+            continue;
+        };
+        let room = (column - area.x - 5).max(0) as usize;
+        buffer.set_string(area.x + 3, y, &truncate(name, room), CellStyle::new());
+        // Statements do not say what they measure, so there is no unit.
+        let (text, style) = match value {
+            Ok(value) => (format!("{value:.6e}"), CellStyle::new()),
+            Err(reason) => (format!("✗ {reason}"), CellStyle::new().fg(theme.error)),
+        };
+        let room = (area.right() - 1 - column).max(0) as usize;
+        buffer.set_string(column, y, &truncate(&text, room), style);
+    }
+    draw_scrollbar(buffer, area, app.measures_top, measure_rows(app), theme);
+}

@@ -1,0 +1,355 @@
+//! Runs the finished program: exit codes, streams, formats, the examples and
+//! the netlists in the guide.
+
+#![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+/// The outcome of one run of `ohmic`.
+struct Ran {
+    code: i32,
+    stdout: String,
+    stderr: String,
+}
+
+impl From<Output> for Ran {
+    fn from(output: Output) -> Self {
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        Self {
+            code: output.status.code().unwrap(),
+            stdout: text(&output.stdout),
+            stderr: text(&output.stderr),
+        }
+    }
+}
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn ohmic(args: &[&str]) -> Ran {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ohmic"));
+    command.current_dir(root()).args(args).stdin(Stdio::null()).output().unwrap().into()
+}
+
+/// Runs `ohmic` with a netlist on standard input.
+fn with_deck(args: &[&str], deck: &str) -> Ran {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ohmic"))
+        .current_dir(root())
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(deck.as_bytes()).unwrap();
+    child.wait_with_output().unwrap().into()
+}
+
+/// A file in the scratch folder of the test run.
+fn scratch(name: &str) -> String {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(name).display().to_string()
+}
+
+/// The number that follows `"key":` in a JSON summary.
+fn number_after(json: &str, key: &str) -> f64 {
+    let start = json.find(key).unwrap_or_else(|| panic!("no {key} in {json}")) + key.len();
+    let end = json[start..].find([',', '}']).unwrap() + start;
+    json[start..end].parse().unwrap()
+}
+
+fn measured(json: &str, name: &str) -> f64 {
+    number_after(json, &format!("\"name\":\"{name}\",\"value\":"))
+}
+
+fn close(name: &str, value: f64, expected: f64, relative: f64) {
+    let error = (value / expected - 1.0).abs();
+    assert!(error <= relative, "{name}: {value:e} instead of {expected:e}, error {error:e}");
+}
+
+const DIVIDER: &str = "divider\n.param r=1k\nV1 in 0 10\nR1 in out {r}\nR2 out 0 1k\n.op\n.end\n";
+
+/// The values each example states in its comments.
+#[test]
+fn examples_give_the_results_they_state() {
+    for (deck, name, expected, relative) in [
+        ("rc_step", "vtau", 0.632_120_6, 1e-3),
+        ("rc_step", "thalf", 693.147e-6, 1e-3),
+        ("rc_step", "trise", 2.197_22e-3, 1e-3),
+        ("rlc_resonance", "peak", 31.6267, 1e-4),
+        // ngspice: 9.2246 V, 1.5011 V, 43.2005 dB and 25.42 ps for both delays.
+        ("rectifier", "vpeak", 9.2246, 2e-3),
+        ("rectifier", "ripple", 1.5011, 5e-3),
+        ("common_emitter", "gain_db", 43.2005, 1e-3),
+        ("cmos_inverter", "vm", 0.9, 1e-4),
+        ("cmos_inverter", "tphl", 25.4216e-12, 1e-3),
+        ("cmos_inverter", "tplh", 25.4216e-12, 1e-3),
+        ("monte_carlo_filter", "gain", std::f64::consts::FRAC_1_SQRT_2, 1e-6),
+        ("noise", "density", 4.0713e-9, 1e-4),
+        ("noise", "total", 2.0357e-6, 1e-3),
+    ] {
+        let ran = ohmic(&["run", &format!("examples/{deck}.cir"), "--json", "--strict"]);
+        assert_eq!(ran.code, 0, "{deck}: {}", ran.stderr);
+        close(name, measured(&ran.stdout, name), expected, relative);
+    }
+}
+
+#[test]
+fn the_divider_prints_its_operating_point_as_a_table() {
+    let ran = ohmic(&["run", "examples/divider.cir"]);
+    assert_eq!((ran.code, ran.stderr.as_str()), (0, ""));
+    assert_eq!(ran.stdout, "Operating point\n  v(in)    12 V\n  i(vin)  -4 mA\n  v(out)    4 V\n");
+}
+
+#[test]
+fn overrides_change_the_result_and_unknown_names_are_errors() {
+    let ran = with_deck(&["run", "-", "--json", "--param", "R=3k"], DIVIDER);
+    close("v(out)", number_after(&ran.stdout, "\"v(out)\":"), 2.5, 1e-9);
+    let ran = with_deck(&["run", "-", "--param", "rr=3k"], DIVIDER);
+    assert_eq!((ran.code, ran.stdout.as_str()), (2, ""));
+    assert!(ran.stderr.contains("rr"), "{}", ran.stderr);
+    let ran = with_deck(&["sweep", "-", "--param", "rr=1,2"], DIVIDER);
+    assert_eq!(ran.code, 2);
+    assert!(ran.stderr.contains("`rr`"), "{}", ran.stderr);
+}
+
+#[test]
+fn netlist_errors_point_at_the_source() {
+    let ran = with_deck(&["run", "-"], "title\nV1 a 0 1\nR1 a 0 1kk5\n.op\n.end\n");
+    assert_eq!((ran.code, ran.stdout.as_str()), (2, ""));
+    assert!(ran.stderr.starts_with("error[E"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("--> <stdin>:3:8\n"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("3 | R1 a 0 1kk5\n  |        ^^^^\n"), "{}", ran.stderr);
+    assert!(!ran.stderr.contains('\x1b'), "no colour outside a terminal");
+}
+
+#[test]
+fn json_reports_netlist_errors_too() {
+    let ran = with_deck(&["run", "-", "--json"], "title\nR1 a 0 1kk5\n.op\n.end\n");
+    assert_eq!(ran.code, 2);
+    assert!(ran.stdout.contains("\"severity\":\"error\""), "{}", ran.stdout);
+    assert!(ran.stdout.contains("\"line\":2,\"column\":8"), "{}", ran.stdout);
+    assert!(ran.stdout.contains("\"status\":\"invalid\""), "{}", ran.stdout);
+}
+
+#[test]
+fn a_failed_simulation_has_its_own_exit_code() {
+    // Two voltage sources that disagree have no solution.
+    let ran = with_deck(&["run", "-"], "clash\nV1 a 0 1\nV2 a 0 2\nR1 a 0 1\n.op\n.end\n");
+    assert_eq!((ran.code, ran.stdout.as_str()), (1, ""), "{}", ran.stderr);
+    assert!(ran.stderr.starts_with("error: op: "), "{}", ran.stderr);
+}
+
+#[test]
+fn usage_errors_do_not_simulate() {
+    let both = ["sweep", "examples/divider.cir", "--param", "r2=1k,2k", "--corner", "a:r2=1k"];
+    for args in [
+        &["run", "no/such/file.cir"][..],
+        &["run"],
+        &["run", "examples/divider.cir", "--analysis", "tran"],
+        &["run", "examples/divider.cir", "-o", "result.xyz"],
+        &["run", "examples/divider.cir", "--json", "--format", "csv"],
+        &["sweep", "examples/divider.cir"],
+        &["sweep", "examples/divider.cir", "--param", "r1=1:2"],
+        &["sweep", "examples/divider.cir", "--monte-carlo", "5"],
+        &both,
+        &["plot", "examples/divider.cir"],
+        &["tui", "examples/divider.cir"],
+    ] {
+        let ran = ohmic(args);
+        assert_eq!((ran.code, ran.stdout.as_str()), (2, ""), "{args:?}: {}", ran.stderr);
+        assert!(ran.stderr.starts_with("error: "), "{args:?}: {}", ran.stderr);
+    }
+}
+
+#[test]
+fn the_netlist_is_never_overwritten() {
+    let deck = scratch("precious.raw");
+    std::fs::write(&deck, DIVIDER).unwrap();
+    let ran = ohmic(&["run", &deck, "-o", &deck]);
+    assert_eq!(ran.code, 2);
+    assert_eq!(std::fs::read_to_string(&deck).unwrap(), DIVIDER);
+}
+
+#[test]
+fn warnings_fail_only_with_strict() {
+    let deck = DIVIDER.replace(".op", ".op\n.meas tran peak max v(out)");
+    let ran = with_deck(&["check", "-"], &deck);
+    assert_eq!(ran.code, 0);
+    assert!(ran.stderr.contains("warning[W0901]"), "{}", ran.stderr);
+    let ran = with_deck(&["check", "-", "--quiet"], &deck);
+    assert_eq!((ran.code, ran.stderr.as_str()), (0, ""));
+    let ran = with_deck(&["run", "-", "--strict", "--quiet"], &deck);
+    assert_eq!((ran.code, ran.stdout.as_str()), (2, ""));
+    assert!(ran.stderr.contains("W0901"), "a failure is always explained: {}", ran.stderr);
+}
+
+#[test]
+fn a_measurement_without_a_value_is_a_warning() {
+    let deck = "t\nV1 a 0 1\nR1 a 0 1\n.tran 1m 10m\n.meas tran late when v(a)=5\n.end\n";
+    let ran = with_deck(&["run", "-"], deck);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(ran.stderr.contains("warning: measurement `late`"), "{}", ran.stderr);
+    assert_eq!(with_deck(&["run", "-", "--strict"], deck).code, 1);
+}
+
+#[test]
+fn sweeps_do_not_depend_on_the_number_of_threads() {
+    let sweep = |jobs: &str| {
+        let ran = ohmic(&[
+            "sweep",
+            "examples/rc_step.cir",
+            "--param",
+            "r=1k:2k:100",
+            "--param",
+            "c=1u,2u",
+            "--format",
+            "csv",
+            "--jobs",
+            jobs,
+        ]);
+        assert_eq!(ran.code, 0, "{}", ran.stderr);
+        ran.stdout
+    };
+    let serial = sweep("1");
+    assert_eq!(serial.matches("point").count(), 1, "one header for the whole sweep");
+    assert!(serial.starts_with("point,r,c,time,"), "{}", &serial[..60]);
+    let last = serial.lines().last().unwrap();
+    assert!(last.starts_with("22.0,2000.0,2e-6,0.008,"), "{last}");
+    assert_eq!(serial, sweep("4"));
+}
+
+#[test]
+fn step_statements_run_every_point() {
+    let deck = DIVIDER.replace(".op", ".op\n.step param r 1k 3k 1k");
+    let ran = with_deck(&["run", "-"], &deck);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let lines: Vec<Vec<&str>> =
+        ran.stdout.lines().map(|line| line.split_whitespace().collect()).collect();
+    assert_eq!(lines[1], ["point", "r", "v(in)", "i(v1)", "v(out)"]);
+    assert_eq!(lines[4][..4], ["3", "3k", "10", "-2.5m"]);
+    assert_eq!(lines[4][4], "2.5");
+    assert_eq!(lines.len(), 5);
+}
+
+#[test]
+fn one_failed_point_does_not_stop_the_others() {
+    let deck = "t\n.param r=1\nV1 a 0 1\n.if (r == 2)\nV2 a 0 5\n.endif\nR1 a 0 {r}\n.op\n.end\n";
+    let ran = with_deck(&["sweep", "-", "--param", "r=1:3:1"], deck);
+    assert_eq!(ran.code, 1);
+    assert!(ran.stderr.starts_with("error: point 2 (r=2): op: "), "{}", ran.stderr);
+    let lines: Vec<Vec<&str>> =
+        ran.stdout.lines().map(|line| line.split_whitespace().collect()).collect();
+    assert_eq!(lines[2][..3], ["1", "1", "1"]);
+    assert_eq!(lines[3][..3], ["2", "2", "-"]);
+    assert_eq!(lines[4][..3], ["3", "3", "1"]);
+}
+
+#[test]
+fn corners_are_named() {
+    let ran = ohmic(&[
+        "sweep",
+        "examples/divider.cir",
+        "--json",
+        "--corner",
+        "slow:r1=3k",
+        "--corner",
+        "fast:r1=1k",
+    ]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let fast = &ran.stdout[ran.stdout.find("\"corner\":\"fast\"").unwrap()..];
+    close("v(out)", number_after(fast, "\"v(out)\":"), 6.0, 1e-9);
+    assert!(ran.stdout.find("\"corner\":\"slow\"") < ran.stdout.find("\"corner\":\"fast\""));
+}
+
+#[test]
+fn monte_carlo_spreads_as_the_linear_estimate_says() {
+    let args = [
+        "sweep",
+        "examples/monte_carlo_filter.cir",
+        "--monte-carlo",
+        "500",
+        "--vary",
+        "r=gauss:1%",
+        "--vary",
+        "c=gauss:2%",
+        "--seed",
+    ];
+    let run = |seed| ohmic(&[&args[..], &[seed]].concat());
+    let ran = run("1");
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let line: Vec<&str> = ran.stdout.lines().last().unwrap().split_whitespace().collect();
+    assert_eq!(line[..2], ["gain", "500"]);
+    let number = |text: &str| text.strip_suffix('m').unwrap().parse::<f64>().unwrap() * 1e-3;
+    // Three standard errors: 7.9 mV / sqrt(500) for the mean, and a relative
+    // 1 / sqrt(2 * 500) for the deviation.
+    assert!((number(line[2]) - std::f64::consts::FRAC_1_SQRT_2).abs() < 1.1e-3, "{line:?}");
+    close("deviation", number(line[3]), 7.906e-3, 0.1);
+    assert_eq!(ran.stdout, run("1").stdout);
+    assert_ne!(ran.stdout, run("2").stdout);
+}
+
+#[test]
+fn raw_files_read_back() {
+    for format in ["raw", "raw-ascii"] {
+        let path = scratch(&format!("rc-{format}.raw"));
+        let ran = ohmic(&["run", "examples/rc_step.cir", "-o", &path, "--format", format]);
+        assert_eq!(ran.code, 0, "{}", ran.stderr);
+        assert!(ran.stdout.contains("vtau"), "the text report still appears");
+        let bytes = std::fs::read(&path).unwrap();
+        let table = ohmic_results::read_raw(&bytes[..]).unwrap().remove(0).table;
+        assert_eq!(table.info.analysis, "tran");
+        let out = table.info.variables.iter().position(|v| v.name == "v(out)").unwrap();
+        close("last", *table.columns[out].last().unwrap(), 1.0 - (-8.0_f64).exp(), 1e-3);
+    }
+}
+
+#[test]
+fn a_reader_that_stops_early_is_not_an_error() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ohmic"))
+        .current_dir(root())
+        .args(["run", "examples/rc_step.cir", "--format", "csv"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let ran = Ran::from(child.wait_with_output().unwrap());
+    assert_eq!((ran.code, ran.stderr.as_str()), (0, ""));
+}
+
+#[test]
+fn version_goes_to_standard_output() {
+    let ran = ohmic(&["version"]);
+    assert_eq!(ran.stdout, format!("ohmic {}\n", env!("CARGO_PKG_VERSION")));
+}
+
+#[test]
+fn saved_names_are_checked_against_every_analysis() {
+    let deck = "t\nV1 a 0 dc 1 ac 1\nR1 a 0 1\n.op\n.ac lin 2 1 2\n.print ac vdb(a)\n.end\n";
+    let strict = ["run", "-", "--strict"];
+    assert_eq!(with_deck(&strict, deck).code, 0);
+    assert_eq!(with_deck(&[&strict[..], &["-a", "op"]].concat(), deck).code, 0);
+    let ran = with_deck(&strict, &deck.replace(".ac lin 2 1 2\n", ""));
+    assert_eq!(ran.code, 1);
+    assert!(ran.stderr.contains("`vdb(a)`"), "{}", ran.stderr);
+}
+
+/// Every block marked `spice deck` in the guide is a complete netlist.
+#[test]
+fn netlists_in_the_guide_work() {
+    let mut decks = 0;
+    for entry in std::fs::read_dir(root().join("docs/guide")).unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for block in text.split("```spice deck\n").skip(1) {
+            let deck = block.split("```").next().unwrap();
+            let ran = with_deck(&["run", "-", "--strict"], deck);
+            assert_eq!(ran.code, 0, "{}:\n{deck}\n{}", path.display(), ran.stderr);
+            decks += 1;
+        }
+    }
+    assert!(decks >= 3, "only {decks} netlists found");
+}

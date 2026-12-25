@@ -1,0 +1,405 @@
+//! Reads the arguments of a card.
+
+use std::sync::Arc;
+
+use ohmic_base::Diagnostic;
+
+use crate::card::Card;
+use crate::code;
+use crate::expr::{Expr, Function, Origin, parse_prefix};
+use crate::statement::{Arg, Definition, Group, Key, Value, Word};
+
+/// How deeply parentheses may nest outside expressions. No statement needs
+/// more than two levels.
+const MAX_GROUPS: usize = 8;
+
+/// A position in the text of a card. It always rests on something other than
+/// space.
+pub(crate) struct Scanner<'a> {
+    card: &'a Card,
+    at: usize,
+    depth: usize,
+}
+
+type Scanned<T> = Result<T, Diagnostic>;
+
+impl<'a> Scanner<'a> {
+    pub(crate) fn new(card: &'a Card, at: usize) -> Self {
+        let mut scanner = Self { card, at, depth: 0 };
+        scanner.skip_space();
+        scanner
+    }
+
+    /// All remaining arguments. Assignments to `expressions` take a whole
+    /// expression without quotes.
+    pub(crate) fn args(&mut self, expressions: &[&str]) -> Scanned<Vec<Arg>> {
+        let args = self.arg_list(expressions)?;
+        if self.peek().is_some() {
+            return Err(self.error(code::UNBALANCED, "this `)` has no matching `(`"));
+        }
+        Ok(args)
+    }
+
+    /// The present position, for [`rewind`](Self::rewind).
+    pub(crate) fn position(&self) -> usize {
+        self.at
+    }
+
+    /// Goes back to an earlier position.
+    pub(crate) fn rewind(&mut self, position: usize) {
+        self.at = position;
+    }
+
+    /// Fails unless nothing is left.
+    pub(crate) fn finish(&self) -> Scanned<()> {
+        if self.at_end() {
+            return Ok(());
+        }
+        Err(self.error(code::MALFORMED_STATEMENT, "this text is not expected here"))
+    }
+
+    /// Whether nothing is left.
+    pub(crate) fn at_end(&self) -> bool {
+        self.peek().is_none()
+    }
+
+    /// The next word, if one comes next.
+    pub(crate) fn word(&mut self) -> Option<Word> {
+        let mut length = word_length(self.rest());
+        if length == 0 {
+            return None;
+        }
+        // `params:` is a word of its own even when no space follows it.
+        const PARAMS: &str = "params:";
+        if self.rest().get(..PARAMS.len()).is_some_and(|start| start.eq_ignore_ascii_case(PARAMS)) {
+            length = PARAMS.len();
+        }
+        let text = self.rest()[..length].to_ascii_lowercase();
+        let span = self.card.span(self.at..self.at + length);
+        self.advance(length);
+        Some(Word { text, span })
+    }
+
+    /// `name=expression ...`, where commas may separate the definitions.
+    /// `name(arguments)=expression` defines a function.
+    pub(crate) fn definitions(&mut self) -> Scanned<Vec<Definition>> {
+        let mut found = Vec::new();
+        while !self.at_end() {
+            let start = self.at;
+            let Some(name) = self.word() else {
+                return Err(self.error(code::MALFORMED_STATEMENT, "expected a parameter name"));
+            };
+            if self.peek() == Some('(') {
+                self.at = start;
+                found.push(Definition::Function(Arc::new(self.function_definition()?)));
+            } else {
+                self.expect_equals(&name)?;
+                found.push(Definition::Parameter(name, Arc::new(self.expression()?)));
+            }
+            self.take(',');
+        }
+        if found.is_empty() {
+            return Err(self.error(code::MALFORMED_STATEMENT, "expected `name=value`"));
+        }
+        Ok(found)
+    }
+
+    /// `name(arguments) {expression}`, with an optional `=` before the body.
+    pub(crate) fn function_definition(&mut self) -> Scanned<Function> {
+        let malformed = "a function is defined as `name(x, y) {expression}`";
+        let Some(name) = self.word() else {
+            return Err(self.error(code::MALFORMED_STATEMENT, malformed));
+        };
+        if !self.take('(') {
+            return Err(self.error(code::MALFORMED_STATEMENT, malformed));
+        }
+        let mut arguments: Vec<String> = Vec::new();
+        while !self.take(')') {
+            match self.word() {
+                Some(word) if arguments.contains(&word.text) => {
+                    let message = format!("the argument `{}` appears twice", word.text);
+                    return Err(Diagnostic::error(code::MALFORMED_STATEMENT, message, word.span));
+                }
+                Some(word) => arguments.push(word.text),
+                None => return Err(self.error(code::MALFORMED_STATEMENT, malformed)),
+            }
+            self.take(',');
+        }
+        self.take('=');
+        let body = self.expression()?;
+        Ok(Function { name: name.text, arguments, body, span: name.span })
+    }
+
+    /// The longest expression from here on, with or without quotes.
+    pub(crate) fn expression(&mut self) -> Scanned<Expr> {
+        if self.at_end() {
+            return Err(self.error(code::BAD_ASSIGNMENT, "a value is missing here"));
+        }
+        let (expr, end) = parse_prefix(self.card.text(), self.at, &Origin::Card(self.card))?;
+        self.at = end;
+        Ok(expr)
+    }
+
+    pub(crate) fn error(&self, code: &'static str, message: &str) -> Diagnostic {
+        let length = self.peek().map_or(0, char::len_utf8);
+        // At the end there is nothing to point at, so point at the last character.
+        let start = if length == 0 { self.last_character() } else { self.at };
+        let end = if length == 0 { self.card.text().len() } else { self.at + length };
+        Diagnostic::error(code, message, self.card.span(start..end))
+    }
+
+    fn last_character(&self) -> usize {
+        self.card.text().char_indices().next_back().map_or(0, |(index, _)| index)
+    }
+
+    fn arg_list(&mut self, expressions: &[&str]) -> Scanned<Vec<Arg>> {
+        let mut args = Vec::new();
+        loop {
+            while self.take(',') {}
+            match self.peek() {
+                None | Some(')') => return Ok(args),
+                Some('=') => self.misplaced_equals(&args)?,
+                Some('(') => args.push(self.group(None, self.at)?),
+                Some('\'' | '"' | '{') => args.push(Arg::Value(self.quoted()?)),
+                Some('}') => {
+                    return Err(self.error(code::UNBALANCED, "this `}` has no matching `{`"));
+                }
+                Some(_) => args.push(self.word_arg(expressions)?),
+            }
+        }
+    }
+
+    /// `TABLE {expression} = (x, y) ...` is the only place where `=` follows
+    /// something other than a word, and there it separates nothing.
+    fn misplaced_equals(&mut self, args: &[Arg]) -> Scanned<()> {
+        if let [.., Arg::Value(Value::Word(table)), Arg::Value(Value::Expr(_))] = args
+            && table.text == "table"
+        {
+            self.take('=');
+            return Ok(());
+        }
+        Err(self.error(code::BAD_ASSIGNMENT, "there is no name before this `=`"))
+    }
+
+    fn word_arg(&mut self, expressions: &[&str]) -> Scanned<Arg> {
+        let start = self.at;
+        let Some(word) = self.word() else {
+            return Err(self.error(code::MALFORMED_STATEMENT, "unexpected character"));
+        };
+        let end = start + word_length(&self.card.text()[start..]);
+        let glued = self.at == end;
+        match self.peek() {
+            Some('(') if glued => {
+                let group = self.group(Some(word), start)?;
+                if self.peek() == Some('=')
+                    && let Arg::Group(group) = group
+                {
+                    return self.assignment(group_key(group)?, expressions);
+                }
+                Ok(group)
+            }
+            Some('{' | '\'' | '"') if glued => Err(self
+                .error(code::GLUED_EXPRESSION, "an expression cannot be part of a name")
+                .with_help("separate it from the word before it with a space")),
+            Some('=') => self.assignment(Key { name: word, arguments: Vec::new() }, expressions),
+            _ => Ok(Arg::Value(Value::Word(word))),
+        }
+    }
+
+    fn assignment(&mut self, key: Key, expressions: &[&str]) -> Scanned<Arg> {
+        self.expect_equals(&key.name)?;
+        if key.arguments.is_empty() && expressions.contains(&key.name.text.as_str()) {
+            let expr = self.expression()?;
+            return Ok(Arg::Assign(key, vec![Value::Expr(Arc::new(expr))]));
+        }
+        let mut values = Vec::new();
+        if self.take('(') {
+            while !self.take(')') {
+                values.push(self.assigned_value(&key)?);
+                self.take(',');
+            }
+            return Ok(Arg::Assign(key, values));
+        }
+        loop {
+            values.push(self.assigned_value(&key)?);
+            // In `ic=1,2` the comma continues the list; in `is=1, n=2` it ends it.
+            let comma = self.at;
+            if !self.take(',') || self.at_end() || self.assignment_follows() {
+                return Ok(Arg::Assign(key, values));
+            }
+            if matches!(self.peek(), Some('(' | ')' | ',')) {
+                self.at = comma;
+                return Ok(Arg::Assign(key, values));
+            }
+        }
+    }
+
+    fn assignment_follows(&self) -> bool {
+        let mut ahead = Self { card: self.card, at: self.at, depth: self.depth };
+        // `v(` starts a key such as `v(out)=1`.
+        ahead.word().is_some() && matches!(ahead.peek(), Some('=' | '('))
+    }
+
+    fn assigned_value(&mut self, key: &Key) -> Scanned<Value> {
+        match self.peek() {
+            Some('\'' | '"' | '{') => return self.quoted(),
+            None | Some('=' | ',' | ')') => {
+                let message = format!("`{}` needs a value after its `=`", key.name.text);
+                return Err(self.error(code::BAD_ASSIGNMENT, &message));
+            }
+            _ => {}
+        }
+        let start = self.at;
+        let length = word_length(self.rest());
+        let Some(word) = self.word() else {
+            return Err(self.error(code::BAD_ASSIGNMENT, "expected a value"));
+        };
+        let glued = self.at == start + length;
+        if glued && matches!(self.peek(), Some('(' | '{' | '\'' | '"')) {
+            return Err(self
+                .error(code::GLUED_EXPRESSION, "an expression needs braces here")
+                .with_help(format!("write `{}={{...}}`", key.name.text)));
+        }
+        Ok(self.unquoted_expression(start, length).unwrap_or(Value::Word(word)))
+    }
+
+    /// Reads `w=2*wn` as an expression, as ngspice does. Anything else stays a
+    /// word: numbers, names, and text that is not an expression.
+    fn unquoted_expression(&self, start: usize, length: usize) -> Option<Value> {
+        let text = &self.card.text()[start..start + length];
+        let operator = text.char_indices().any(|(at, c)| at > 0 && "*/+-<>".contains(c));
+        if !operator || crate::parse_number(text).is_some() {
+            return None;
+        }
+        let span = self.card.span(start..start + length);
+        let expr = Expr::parse(text, span).ok()?;
+        Some(Value::Expr(Arc::new(expr)))
+    }
+
+    fn group(&mut self, name: Option<Word>, start: usize) -> Scanned<Arg> {
+        let open = self.at;
+        if self.depth == MAX_GROUPS {
+            return Err(self.error(code::UNBALANCED, "parentheses nest too deeply"));
+        }
+        self.depth += 1;
+        self.take('(');
+        let args = self.arg_list(&[])?;
+        self.depth -= 1;
+        let end = self.at + 1;
+        if !self.take(')') {
+            let message = "this `(` has no matching `)`";
+            let span = self.card.span(open..open + 1);
+            return Err(Diagnostic::error(code::UNBALANCED, message, span));
+        }
+        Ok(Arg::Group(Group { name, args, span: self.card.span(start..end) }))
+    }
+
+    /// A value in braces, single quotes or double quotes.
+    fn quoted(&mut self) -> Scanned<Value> {
+        let open = self.at;
+        let rest = self.rest();
+        let length = match rest.as_bytes()[0] {
+            b'{' => matching_brace(rest),
+            quote => rest.bytes().skip(1).position(|byte| byte == quote).map(|at| at + 2),
+        };
+        let Some(length) = length else {
+            let message = format!("this `{}` is never closed", &rest[..1]);
+            let span = self.card.span(open..open + 1);
+            return Err(Diagnostic::error(code::UNCLOSED_QUOTE, message, span));
+        };
+        let end = open + length;
+        let value = if rest.starts_with('"') {
+            Value::Text(rest[1..length - 1].to_owned(), self.card.span(open..end))
+        } else {
+            // Limiting the text to the closing quote keeps an incomplete
+            // expression from reading on after it.
+            let inside = &self.card.text()[..end - 1];
+            let origin = Origin::Card(self.card);
+            let (expr, stop) = parse_prefix(inside, open + 1, &origin)?;
+            if stop < inside.len() {
+                self.at = stop;
+                return Err(self.error(code::EXPRESSION_SYNTAX, "expected an operator here"));
+            }
+            Value::Expr(Arc::new(expr))
+        };
+        self.at = end;
+        if !self.at_end() && !self.rest().starts_with(|c| ends_word(c) || c == ')') {
+            return Err(self.error(code::GLUED_EXPRESSION, "a space is missing here"));
+        }
+        self.skip_space();
+        Ok(value)
+    }
+
+    fn expect_equals(&mut self, name: &Word) -> Scanned<()> {
+        if self.take('=') {
+            return Ok(());
+        }
+        let message = format!("`{}` needs `=` and a value", name.text);
+        Err(Diagnostic::error(code::BAD_ASSIGNMENT, message, name.span))
+    }
+
+    pub(crate) fn take(&mut self, symbol: char) -> bool {
+        let found = self.peek() == Some(symbol);
+        if found {
+            self.advance(symbol.len_utf8());
+        }
+        found
+    }
+
+    pub(crate) fn peek(&self) -> Option<char> {
+        self.rest().chars().next()
+    }
+
+    fn rest(&self) -> &'a str {
+        &self.card.text()[self.at..]
+    }
+
+    fn advance(&mut self, length: usize) {
+        self.at += length;
+        self.skip_space();
+    }
+
+    fn skip_space(&mut self) {
+        self.at += self.rest().len() - self.rest().trim_start().len();
+    }
+}
+
+fn ends_word(c: char) -> bool {
+    c.is_whitespace() || matches!(c, ',' | '(' | ')' | '=' | '{' | '}' | '\'' | '"')
+}
+
+fn word_length(text: &str) -> usize {
+    text.find(ends_word).unwrap_or(text.len())
+}
+
+/// The length of the braces at the start of `text` with everything inside.
+fn matching_brace(text: &str) -> Option<usize> {
+    let mut open = 0_usize;
+    for (at, byte) in text.bytes().enumerate() {
+        match byte {
+            b'{' => open += 1,
+            b'}' => open -= 1,
+            _ => {}
+        }
+        if open == 0 {
+            return Some(at + 1);
+        }
+    }
+    None
+}
+
+/// Turns `v(out)` before an `=` into a key.
+fn group_key(group: Group) -> Scanned<Key> {
+    let span = group.span;
+    let words = group.args.into_iter().map(|arg| match arg {
+        Arg::Value(Value::Word(word)) => Some(word),
+        _ => None,
+    });
+    match (group.name, words.collect()) {
+        (Some(name), Some(arguments)) => Ok(Key { name, arguments }),
+        _ => {
+            let message = "only a name such as `v(out)` can stand before `=`";
+            Err(Diagnostic::error(code::BAD_ASSIGNMENT, message, span))
+        }
+    }
+}

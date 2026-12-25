@@ -1,0 +1,120 @@
+# Netlist reference
+
+A netlist is a text file. Case does not matter. Anything Ohmic does not support is reported, never
+skipped in silence: what would change the result is an error, and what has no effect is a warning.
+
+## Lines
+
+| Form | Meaning |
+| --- | --- |
+| First line | The title, always |
+| `* text` | Comment line |
+| `R1 a 0 1k ; text` | Comment at the end of a line; `//`, and `$` after a space, work too |
+| `+ ...` | Continues the statement above |
+| `.end` | End of the netlist. Later statements are not read, and a warning says so |
+
+## Numbers and expressions
+
+Suffixes scale a number: `t` 1e12, `g` 1e9, `meg` 1e6, `k` 1e3, `m` 1e-3, `mil` 25.4e-6, `u` 1e-6, `n` 1e-9,
+`p` 1e-12, `f` 1e-15, `a` 1e-18. **`m` and `M` are milli; mega is `meg`.** Letters after the suffix are units and
+have no effect: `10uF`, `5V`. A digit after the suffix, as in `4k7`, is an error.
+
+An expression stands in braces or single quotes and works wherever a number does: `{2*r}`, `'2*r'`.
+
+- Operators, tightest first: `^` and `**` (grouping from the left); unary `-` `+` `!`; `*` `/` `%`; `+` `-`; `<` `<=` `>` `>=`;
+  `==` `!=`; `&&`; `||`; `a ? b : c`.
+- Functions: `abs sqrt sqr exp ln log log10 sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh min max pow
+  pwr sgn u u2 uramp floor ceil nint int limit if table pwl`. `log` is the natural logarithm.
+- Constants: `pi` and `e`. `temper` is the circuit temperature in degrees Celsius.
+
+## Definitions
+
+| Statement | Meaning |
+| --- | --- |
+| `.param r=1k c={2*r}` | Parameters, in any order |
+| `.func f(x)={x*x}` | A function |
+| `.model name type (p=v ...)` | A device model |
+| `.subckt name ports [p=default]` ... `.ends` | A subcircuit, used as `X1 nodes name p=value` |
+| `.if (cond)` ... `.elseif (cond)` ... `.else` ... `.endif` | Conditional lines. A branch not taken has no effect at all |
+| `.include file` | Inserts a file. Relative paths start at the file that contains the line |
+| `.lib file section` | Inserts the part of a file from `.lib section` to `.endl` |
+| `.global node ...` | Nodes that are the same inside every subcircuit |
+
+A node or element inside a subcircuit is named by its path: node `out` of `X1` is `x1.out`.
+
+```spice deck
+Two dividers in a row
+.param top=1k
+.subckt half in out r=1k
+R1 in  out {r}
+R2 out 0   {r}
+.ends
+
+V1 a 0 8
+X1 a b half r={top}
+X2 b c half r={100*top}
+.op
+.end
+```
+
+## Elements
+
+The first letter of the name gives the type. Square brackets mark optional parts.
+
+| Element | Syntax |
+| --- | --- |
+| Resistor | `R1 a b value [tc1= tc2= temp= m=]` |
+| Capacitor | `C1 a b value [ic=]` |
+| Inductor | `L1 a b value [ic=]` |
+| Coupling | `K1 L1 L2 k`, with `k` from -1 to 1 |
+| Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform]` |
+| Current source | `I1 from to ...`, with the current flowing through the source from the first node to the second |
+| Voltage-controlled voltage, current | `E1 + - c+ c- gain`, `G1 from to c+ c- gain` |
+| Current-controlled current, voltage | `F1 from to Vname gain`, `H1 + - Vname gain` |
+| Expression source | `B1 + - v={expression}` or `i={expression}` |
+| Switch | `S1 a b c+ c- model`, `W1 a b Vname model` |
+| Diode | `D1 anode cathode model [area]` |
+| Bipolar transistor | `Q1 c b e [substrate] model [area]` |
+| JFET | `J1 d g s model [area]` |
+| MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]` |
+| Subcircuit | `X1 nodes name [parameter=value]` |
+
+`E` and `G` also take `value={expression}`, `poly(n)` and `table {expression} (x,y) ...`. Expressions of
+sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time` and `temper`.
+
+Branch currents are `i(name)` for voltage sources and inductors. They count current that enters the first
+node, so a supply that delivers current shows a negative one.
+
+## Waveforms
+
+| Waveform | Arguments |
+| --- | --- |
+| `pulse(v1 v2 td tr tf pw per)` | Pulses |
+| `sin(vo va freq td theta phase)` | Damped sine; phase in degrees |
+| `exp(v1 v2 td1 tau1 td2 tau2)` | Exponential edges |
+| `pwl(t1 v1 t2 v2 ...) [r=] [td=]` | Straight lines between points |
+| `sffm(vo va fc mdi fs)` | Frequency modulation |
+
+A source without a DC value uses its waveform at time zero.
+
+## Models
+
+| Type | Model |
+| --- | --- |
+| `d` | Junction diode, level 1 |
+| `npn`, `pnp` | Gummel-Poon, level 1 |
+| `njf`, `pjf` | Shichman-Hodges, level 1 |
+| `nmos`, `pmos` | Shichman-Hodges, level 1 |
+| `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
+| `r`, `c`, `l` | Passive elements with geometry and temperature coefficients |
+
+Another level, or a parameter that the model does not have, is an error that names it.
+
+## Settings
+
+| Statement | Meaning |
+| --- | --- |
+| `.options name=value ...` | See [accuracy](accuracy.md) |
+| `.temp 85` | Circuit temperature in degrees Celsius |
+| `.nodeset v(a)=1` | First guess for the operating point |
+| `.ic v(a)=1` | Voltage held while a transient finds its starting point |

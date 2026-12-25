@@ -1,0 +1,251 @@
+//! Nested sweeps of the operating point.
+
+use ohmic_base::{SimError, SimResult};
+use ohmic_device::{Circuit, DcSweep, UnknownKind};
+use ohmic_results::{Quantity, Run, Variable};
+
+use crate::evaluate::Solution;
+use crate::newton::{Newton, Problem, Start, is_recoverable};
+use crate::op::Search;
+use crate::output::{self, RowWriter};
+
+/// Zero degrees Celsius in kelvin.
+const CELSIUS: f64 = 273.15;
+/// A last point that misses the end by less than this share of a step is at
+/// the end.
+const ROUNDING: f64 = 1e-6;
+/// Longest sweep that is not taken for a typing error.
+const MOST_POINTS: f64 = 1e9;
+
+/// What a sweep changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Target {
+    /// The circuit temperature.
+    Temperature,
+    /// A parameter of one instance in one batch.
+    Parameter { batch: usize, instance: String, name: &'static str },
+}
+
+/// One sweep with its points counted.
+#[derive(Clone, Debug)]
+struct Axis {
+    target: Target,
+    start: f64,
+    stop: f64,
+    step: f64,
+    count: usize,
+}
+
+impl Axis {
+    fn new(circuit: &mut Circuit, sweep: &DcSweep) -> SimResult<Self> {
+        let count = count_points(sweep)?;
+        let target = find_target(circuit, sweep)?;
+        Ok(Self { target, start: sweep.start, stop: sweep.stop, step: sweep.step, count })
+    }
+
+    /// The value at one point, computed from its index so that rounding
+    /// errors do not add up.
+    fn value(&self, index: usize) -> f64 {
+        let value = (index as f64).mul_add(self.step, self.start);
+        let at_end =
+            index + 1 == self.count && (value - self.stop).abs() <= ROUNDING * self.step.abs();
+        if at_end { self.stop } else { value }
+    }
+
+    fn apply(&self, circuit: &mut Circuit, index: usize) -> SimResult<()> {
+        let value = self.value(index);
+        match &self.target {
+            Target::Temperature => {
+                if value <= -CELSIUS {
+                    return Err(SimError::Request(format!(
+                        "cannot sweep the temperature to {value} °C, below absolute zero"
+                    )));
+                }
+                circuit.options.temperature = value + CELSIUS;
+                let Circuit { batches, options, .. } = circuit;
+                batches.iter_mut().try_for_each(|batch| batch.set_temperature(options))
+            }
+            Target::Parameter { batch, instance, name } => {
+                circuit.batches[*batch].set_parameter(instance, name, value).map(|_| ())
+            }
+        }
+    }
+
+    /// The scale column, named as in ngspice.
+    fn scale(&self, circuit: &Circuit) -> Variable {
+        let (name, quantity) = match &self.target {
+            Target::Temperature => ("temp-sweep", Quantity::Temperature),
+            Target::Parameter { name: "r", .. } => ("res-sweep", Quantity::Other),
+            Target::Parameter { instance, .. } => {
+                // Only a voltage source has a branch current of its own.
+                let is_branch = circuit
+                    .topology
+                    .unknowns
+                    .iter()
+                    .any(|info| info.kind == UnknownKind::Current && info.name == *instance);
+                if is_branch {
+                    ("v-sweep", Quantity::Voltage)
+                } else {
+                    ("i-sweep", Quantity::Current)
+                }
+            }
+        };
+        output::scale(name, quantity)
+    }
+}
+
+/// Counts the points of a sweep, both ends included.
+fn count_points(sweep: &DcSweep) -> SimResult<usize> {
+    let DcSweep { target, start, stop, step } = sweep;
+    let reject =
+        |message: String| Err(SimError::Request(format!("the sweep of `{target}` {message}")));
+    if !(start.is_finite() && stop.is_finite() && step.is_finite()) {
+        return reject("has a limit or step that is not finite".to_owned());
+    }
+    if start == stop {
+        return Ok(1);
+    }
+    let steps = (stop - start) / step;
+    if !(steps.is_finite() && steps > 0.0) {
+        return reject(format!("cannot get from {start} to {stop} in steps of {step}"));
+    }
+    if steps >= MOST_POINTS {
+        return reject(format!("has {steps:e} points"));
+    }
+    Ok((steps + ROUNDING).floor() as usize + 1)
+}
+
+/// Finds what a sweep refers to. Setting the first value shows whether an
+/// instance has the parameter: `dc` for a source or `r` for a resistor.
+fn find_target(circuit: &mut Circuit, sweep: &DcSweep) -> SimResult<Target> {
+    for name in ["dc", "r"] {
+        for (batch, devices) in circuit.batches.iter_mut().enumerate() {
+            if devices.set_parameter(&sweep.target, name, sweep.start)? {
+                return Ok(Target::Parameter { batch, instance: sweep.target.clone(), name });
+            }
+        }
+    }
+    if sweep.target == "temp" {
+        return Ok(Target::Temperature);
+    }
+    Err(SimError::Request(format!(
+        "cannot sweep `{}`: it is not a source or resistor of this circuit, nor `temp`",
+        sweep.target
+    )))
+}
+
+/// Runs `.dc`. All changes are made to a copy of the circuit, so that the
+/// original keeps every value whatever happens.
+pub(crate) fn run(original: &Circuit, sweeps: &[DcSweep], run: &mut Run<'_>) -> SimResult<()> {
+    let mut circuit = original.clone();
+    let mut axes = Vec::with_capacity(sweeps.len());
+    for sweep in sweeps {
+        let axis = Axis::new(&mut circuit, sweep)?;
+        if axes.iter().any(|other: &Axis| other.target == axis.target) {
+            return Err(SimError::Request(format!("`{}` is swept twice", sweep.target)));
+        }
+        axes.push(axis);
+    }
+    let Some(inner) = axes.first() else {
+        return Err(SimError::Request("a DC sweep needs something to sweep".to_owned()));
+    };
+    let total = axes.iter().map(|axis| axis.count as f64).product::<f64>();
+
+    let mut newton = Newton::new(&circuit.topology)?;
+    let mut writer = RowWriter::default();
+    let mut indices = vec![0; axes.len()];
+    let mut near: Option<Solution> = None;
+    let mut done = 0.0;
+    for (axis, &index) in axes.iter().zip(&indices) {
+        axis.apply(&mut circuit, index)?;
+    }
+    loop {
+        let solution = solve_point(&circuit, &mut newton, near.as_ref(), run)?;
+        if done == 0.0 {
+            let scale = inner.scale(&circuit);
+            run.sink.begin(&output::table(&circuit, "dc", false, Some(scale)))?;
+        }
+        writer.real(run, Some(inner.value(indices[0])), &solution.x)?;
+        done += 1.0;
+        writer.progress(run, done / total);
+
+        let Some(changed) = advance(&mut indices, &axes) else { break };
+        for (axis, &index) in axes.iter().zip(&indices).take(changed + 1) {
+            axis.apply(&mut circuit, index)?;
+        }
+        // The far end of a sweep is a poor guess for its beginning, and could
+        // lead a circuit with several states to a different one.
+        near = (changed == 0).then_some(solution);
+    }
+    run.sink.end()
+}
+
+/// Moves to the next combination, the first axis fastest. Returns the last
+/// axis that changed, or `None` at the end.
+fn advance(indices: &mut [usize], axes: &[Axis]) -> Option<usize> {
+    for (position, (index, axis)) in indices.iter_mut().zip(axes).enumerate() {
+        *index += 1;
+        if *index < axis.count {
+            return Some(position);
+        }
+        *index = 0;
+    }
+    None
+}
+
+/// Solves one point, starting from the one before if there is one.
+fn solve_point(
+    circuit: &Circuit,
+    newton: &mut Newton,
+    near: Option<&Solution>,
+    run: &mut Run<'_>,
+) -> SimResult<Solution> {
+    let search = Search::new(circuit, false, run.cancel);
+    if let Some(near) = near {
+        let problem = Problem::at_rest(search.conditions, &[]);
+        let start = Start::Warm(near);
+        match newton.solve(circuit, &problem, start, circuit.options.itl2, run.cancel) {
+            Err(error) if is_recoverable(&error) => {}
+            other => return other.map(|converged| converged.solution),
+        }
+    }
+    search.solve(newton, run.observer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sweep(start: f64, stop: f64, step: f64) -> DcSweep {
+        DcSweep { target: "v1".to_owned(), start, stop, step }
+    }
+
+    fn values(start: f64, stop: f64, step: f64) -> Vec<f64> {
+        let count = count_points(&sweep(start, stop, step)).unwrap();
+        let axis = Axis { target: Target::Temperature, start, stop, step, count };
+        (0..count).map(|index| axis.value(index)).collect()
+    }
+
+    #[test]
+    fn ends_are_included_and_exact() {
+        let up = values(0.0, 1.0, 0.1);
+        assert_eq!((up.len(), up[10]), (11, 1.0));
+        assert!((up[7] - 0.7).abs() < 2e-16);
+        let down = values(1.0, -1.0, -0.25);
+        assert_eq!((down.len(), down[8]), (9, -1.0));
+        // The end is not on the grid.
+        assert_eq!(values(0.0, 1.0, 0.4), [0.0, 0.4, 0.8]);
+        assert_eq!(values(2.0, 2.0, 0.0), [2.0]);
+        assert_eq!(values(0.0, 1.0, 1e-5).len(), 100_001);
+    }
+
+    #[test]
+    fn endless_sweeps_are_rejected() {
+        for (start, stop, step) in
+            [(0.0, 1.0, 0.0), (0.0, 1.0, -0.1), (1.0, 0.0, 0.1), (0.0, 1.0, 1e-12)]
+        {
+            assert!(count_points(&sweep(start, stop, step)).is_err());
+        }
+        assert!(count_points(&sweep(0.0, f64::INFINITY, 1.0)).is_err());
+    }
+}

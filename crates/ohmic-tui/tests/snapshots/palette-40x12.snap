@@ -1,0 +1,34 @@
+termite snapshot v1 40x12
+-- text
+|╭ Commands ────────────────────────────╮|
+|│ › hide the sig▏                      │|
+|│▌Show or hide the signal        Space │|
+|│ Show or hide the signal list       s │|
+|│                                      │|
+|│                                      │|
+|│                                      │|
+|│                                      │|
+|│                                      │|
+|│                                      │|
+|│                                      │|
+|╰──────────────────────────────────────╯|
+-- styles
+|ABBBBBBBBBBAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|
+|ACDDCCCCCCCCCCCCDCCCCCCCCCCCCCCCCCCCCCCA|
+|AEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEEEEEFA|
+|ACCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCDCA|
+|ACCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA|
+|ACCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA|
+|ACCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA|
+|ACCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA|
+|ACCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA|
+|ACCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA|
+|ACCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA|
+|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|
+-- legend
+A fg=#5a5a5a bg=#242424
+B fg=#6aabf1 bg=default bold
+C fg=#efefef bg=#242424
+D fg=#6aabf1 bg=#242424 bold
+E fg=#6aabf1 bg=#3a3a3a bold
+F fg=#efefef bg=#3a3a3a

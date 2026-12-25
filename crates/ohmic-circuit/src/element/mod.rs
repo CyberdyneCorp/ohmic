@@ -1,0 +1,248 @@
+//! One function for each type of element.
+
+mod controlled;
+mod passive;
+mod semiconductor;
+mod source;
+mod waveform;
+
+use std::sync::Arc;
+
+use ohmic_base::{Span, Unknown};
+use ohmic_device::{ElementKind, ElementSpec, Layout, ModelCard, ParamSet, ParamValue};
+use ohmic_syntax::{Element, Key, Value, Word};
+
+use crate::args::Flat;
+use crate::code;
+use crate::elaborate::{Elaborator, ElementInfo};
+use crate::link::Link;
+use crate::scope::ScopeId;
+
+/// An element being read.
+struct Parts<'a> {
+    scope: ScopeId,
+    span: Span,
+    letter: char,
+    /// Name with its subcircuit path.
+    name: String,
+    args: Flat<'a>,
+    /// What the element looks like, for messages.
+    usage: &'static str,
+}
+
+/// What an element of a given type accepts as `name=value`.
+struct Accepted {
+    /// Names with one number.
+    numbers: &'static [&'static str],
+    /// Names with a list of numbers.
+    lists: &'static [&'static str],
+    /// Words without a value, such as `off`.
+    flags: &'static [&'static str],
+}
+
+impl Elaborator {
+    /// Reads an element other than `X`. `None` means that an error was reported.
+    pub(crate) fn element(&mut self, scope: ScopeId, element: &Element) -> Option<()> {
+        let letter = element.letter();
+        let usage = match letter {
+            'r' | 'c' | 'l' => "two nodes and a value",
+            'k' => "inductors and a coupling coefficient",
+            'v' | 'i' => "two nodes, a DC value, `ac` values and a waveform",
+            'e' | 'g' => "two nodes, two controlling nodes and a gain, or `value={expression}`",
+            'f' | 'h' => "two nodes, a voltage source and a gain",
+            'b' => "two nodes and `v=expression` or `i=expression`",
+            'd' => "two nodes and a model",
+            'q' => "three or four nodes and a model",
+            'j' => "three nodes and a model",
+            'm' => "four nodes and a model",
+            's' => "two nodes, two controlling nodes and a model",
+            'w' => "two nodes, a voltage source and a model",
+            _ => {
+                self.unknown_element(element);
+                return None;
+            }
+        };
+        let parts = Parts {
+            scope,
+            span: element.span,
+            letter,
+            name: format!("{}{}", self.scopes[scope].path, element.name.text),
+            args: Flat::new(&element.args),
+            usage,
+        };
+        match letter {
+            'r' => self.resistor(parts),
+            'c' => self.capacitor(parts),
+            'l' => self.inductor_element(parts),
+            'k' => self.coupling(parts),
+            'v' | 'i' => self.source(parts, element),
+            'e' | 'g' => self.voltage_controlled(parts),
+            'f' | 'h' => self.current_controlled(parts),
+            'b' => self.behavioral(parts),
+            's' | 'w' => self.switch(parts),
+            _ => self.semiconductor(parts),
+        }
+    }
+
+    fn unknown_element(&mut self, element: &Element) {
+        let what = match element.letter() {
+            'a' => "XSPICE code models (`A`)",
+            'n' | 'u' => "this element type (`N`, `U`)",
+            'o' | 't' | 'y' | 'p' => "transmission lines (`O`, `T`, `Y`, `P`)",
+            'z' => "MESFETs (`Z`)",
+            letter => {
+                let message = format!("there is no element type `{letter}`");
+                let span = element.name.span;
+                return self.scopes.error(code::UNKNOWN_ELEMENT, message, span);
+            }
+        };
+        let message = format!("{what} are not supported");
+        self.scopes.error(code::UNKNOWN_ELEMENT, message, element.name.span);
+    }
+
+    /// The next `N` nodes.
+    fn nodes<const N: usize>(&mut self, parts: &mut Parts<'_>) -> Option<[Unknown; N]> {
+        let mut nodes = [Unknown::GROUND; N];
+        for node in &mut nodes {
+            let value = self.next(parts)?;
+            *node = self.terminal(parts.scope, &value)?;
+        }
+        Some(nodes)
+    }
+
+    /// The next argument, which must exist.
+    fn next(&mut self, parts: &mut Parts<'_>) -> Option<Value> {
+        let value = parts.args.positional.next();
+        if value.is_none() {
+            self.too_short(parts);
+        }
+        value
+    }
+
+    fn too_short(&mut self, parts: &Parts<'_>) {
+        let message = format!("this element is not complete; it needs {}", parts.usage);
+        self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
+    }
+
+    /// The next argument, which must be a name.
+    fn next_word(&mut self, parts: &mut Parts<'_>) -> Option<Word> {
+        match self.next(parts)? {
+            Value::Word(word) => Some(word),
+            other => {
+                let message = "expected a name here";
+                self.scopes.error(code::INCOMPLETE_ELEMENT, message, other.span());
+                None
+            }
+        }
+    }
+
+    fn next_number(&mut self, parts: &mut Parts<'_>) -> Option<f64> {
+        let value = self.next(parts)?;
+        self.scopes.number(parts.scope, &value)
+    }
+
+    /// Takes the assignment to any of `names` out of the arguments.
+    fn take<'a>(
+        &mut self,
+        parts: &mut Parts<'a>,
+        names: &[&str],
+    ) -> Option<(&'a Key, &'a [Value])> {
+        let assigned = &mut parts.args.assigned;
+        let index = assigned.iter().position(|(key, _)| is_plain(key, names))?;
+        Some(assigned.remove(index))
+    }
+
+    /// Reads the remaining arguments as instance parameters.
+    fn params(&mut self, parts: &mut Parts<'_>, accepted: &Accepted) -> Option<ParamSet> {
+        let mut params = ParamSet::default();
+        let mut complete = true;
+        for (key, values) in std::mem::take(&mut parts.args.assigned) {
+            let name = &key.name.text;
+            if is_plain(key, accepted.lists) || is_plain(key, accepted.numbers) && values.len() == 1
+            {
+                match self.scopes.parameter_value(parts.scope, values) {
+                    Some(ParamValue::Text(_)) => {
+                        let message = format!("`{name}` needs a number");
+                        self.scopes.error(code::BAD_VALUE, message, key.name.span);
+                        complete = false;
+                    }
+                    Some(value) => params.set(name.clone(), value),
+                    None => complete = false,
+                }
+                continue;
+            }
+            complete = false;
+            if is_plain(key, accepted.numbers) {
+                let message = format!("`{name}` takes one value");
+                self.scopes.error(code::BAD_VALUE, message, key.name.span);
+            } else {
+                let message =
+                    format!("an element of type `{}` has no parameter `{name}`", parts.letter);
+                self.scopes.error(code::UNKNOWN_PARAMETER, message, key.name.span);
+            }
+        }
+        for value in parts.args.positional.by_ref() {
+            match &value {
+                Value::Word(word) if accepted.flags.contains(&word.text.as_str()) => {
+                    params.set(word.text.clone(), ParamValue::Number(1.0));
+                }
+                _ => {
+                    complete = false;
+                    let message =
+                        format!("this argument is not expected; the element needs {}", parts.usage);
+                    self.scopes.error(code::TRAILING_TEXT, message, value.span());
+                }
+            }
+        }
+        complete.then_some(params)
+    }
+
+    /// Multiplies the parameter `m` by the copies that the subcircuits around
+    /// the element stand for.
+    fn multiply(&mut self, parts: &Parts<'_>, params: &mut ParamSet) -> Option<()> {
+        let own = params.number("m");
+        if let Some(own) = own {
+            self.positive(own, "m", parts.span)?;
+        }
+        let copies = self.scopes[parts.scope].multiplier * own.unwrap_or(1.0);
+        if own.is_some() || copies != 1.0 {
+            params.set("m", ParamValue::Number(copies));
+        }
+        Some(())
+    }
+
+    /// Adds a finished element.
+    fn finish(
+        &mut self,
+        parts: Parts<'_>,
+        kind: ElementKind,
+        terminals: &[Unknown],
+        model: Option<Arc<ModelCard>>,
+        params: ParamSet,
+        link: Link,
+    ) -> Option<()> {
+        let has_branch = match kind {
+            ElementKind::VoltageSource(_)
+            | ElementKind::Inductor { .. }
+            | ElementKind::Vcvs { .. }
+            | ElementKind::Ccvs { .. } => true,
+            _ => matches!(link, Link::Expression { current: false, .. }),
+        };
+        let info = ElementInfo {
+            span: parts.span,
+            letter: parts.letter,
+            branch: has_branch.then(|| self.layout.branch(&parts.name)),
+            inductance: match kind {
+                ElementKind::Inductor { value } => Some(value),
+                _ => None,
+            },
+            copies: self.scopes[parts.scope].multiplier,
+        };
+        let terminals = terminals.to_vec();
+        self.add(info, ElementSpec { name: parts.name, kind, terminals, model, params }, link)
+    }
+}
+
+fn is_plain(key: &Key, names: &[&str]) -> bool {
+    key.arguments.is_empty() && names.contains(&key.name.text.as_str())
+}

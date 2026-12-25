@@ -1,0 +1,229 @@
+//! Reading whole decks into trees.
+
+#![allow(clippy::panic, reason = "the helpers of these tests fail by panicking")]
+
+use ohmic_base::{SourceId, Span};
+use ohmic_syntax::{
+    Arg, Definition, Element, Node, Statement, Tree, Value, parse_blocks, split_cards,
+};
+use proptest::prelude::*;
+
+fn read(text: &str) -> Tree {
+    let cards = split_cards(SourceId(0), text, false);
+    assert!(cards.diagnostics.is_empty(), "{:?}", cards.diagnostics);
+    parse_blocks(&cards.cards)
+}
+
+fn clean(text: &str) -> Vec<Node> {
+    let tree = read(text);
+    assert!(tree.diagnostics.is_empty(), "{:?}", tree.diagnostics);
+    tree.nodes
+}
+
+/// The only diagnostic for `text`, with the text it points at.
+fn problem(text: &str) -> (&'static str, &str) {
+    let tree = read(text);
+    let [diagnostic] = &tree.diagnostics[..] else { panic!("{text}: {:?}", tree.diagnostics) };
+    (diagnostic.code, at(text, diagnostic.span))
+}
+
+fn at(text: &str, span: Span) -> &str {
+    &text[span.start as usize..span.end as usize]
+}
+
+fn element(text: &str) -> Element {
+    match clean(text).pop() {
+        Some(Node::Statement(Statement::Element(element))) => element,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A compact picture of arguments, with expressions shown by value.
+fn show(args: &[Arg]) -> String {
+    let value = |value: &Value| match value {
+        Value::Word(word) => word.text.clone(),
+        Value::Text(text, _) => format!("{text:?}"),
+        Value::Expr(expr) => match expr.eval(|_| Some(2.0)) {
+            Ok(number) => format!("<{number}>"),
+            Err(_) => "<expr>".to_owned(),
+        },
+    };
+    let show_one = |arg: &Arg| match arg {
+        Arg::Value(one) => value(one),
+        Arg::Group(group) => {
+            let name = group.name.as_ref().map_or("", |word| &word.text);
+            format!("{name}[{}]", show(&group.args))
+        }
+        Arg::Assign(key, values) => {
+            let inside: Vec<_> = key.arguments.iter().map(|word| word.text.as_str()).collect();
+            let values: Vec<_> = values.iter().map(value).collect();
+            let inside =
+                if inside.is_empty() { String::new() } else { format!("[{}]", inside.join(" ")) };
+            format!("{}{inside}={}", key.name.text, values.join(","))
+        }
+    };
+    args.iter().map(show_one).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn element_arguments() {
+    for (text, expected) in [
+        ("R1 In OUT 1K", "in out 1k"),
+        ("r1 net-1 a+b 'x*3' tc = 1 , 2 m={x}", "net-1 a+b <6> tc=1,2 m=<2>"),
+        ("V1 a 0 DC 1 AC 1 90 PULSE(0 {x} 1n)", "a 0 dc 1 ac 1 90 pulse[0 <2> 1n]"),
+        ("V1 a 0 pulse (0, 5)", "a 0 pulse [0 5]"),
+        ("E1 a b (c,d) 5", "a b [c d] 5"),
+        ("E1 a 0 POLY(2) c 0 d 0 0 1 1", "a 0 poly[2] c 0 d 0 0 1 1"),
+        ("E1 a 0 VALUE = {x*2}", "a 0 value=<4>"),
+        ("G1 a 0 cur='x*2' m=3", "a 0 cur=<4> m=3"),
+        ("E1 a 0 TABLE {x} = (0, 1) (2, 3)", "a 0 table <2> [0 1] [2 3]"),
+        ("B1 a 0 V = 1 + x * 2 tc1=5", "a 0 v=<5> tc1=5"),
+        ("B1 a 0 i=v(a, 0) - {x}", "a 0 i=<expr>"),
+        ("M1 d g s b nch w=2*x l=1e-6", "d g s b nch w=<4> l=1e-6"),
+        ("X1 a b sub PARAMS:w=1 l=2", "a b sub params: w=1 l=2"),
+        ("Q1 (c b e) mod ic=(1,2)", "[c b e] mod ic=1,2"),
+        ("D1 a 0 d is=1, n=2", "a 0 d is=1 n=2"),
+        ("R1 a 0 file=\"My File\"", "a 0 file=\"My File\""),
+    ] {
+        assert_eq!(show(&element(text).args), expected, "{text}");
+    }
+}
+
+#[test]
+fn an_expression_can_span_lines() {
+    let text = "B1 a 0 v = 1 +\n* note\n+ 2 * nope(\n+ 3)";
+    let Element { args, .. } = element(text);
+    let Some(Arg::Assign(_, values)) = args.last() else { panic!("{args:?}") };
+    let Value::Expr(expr) = &values[0] else { panic!("{values:?}") };
+    let error = expr.eval(|_| None).unwrap_err();
+    assert_eq!(at(text, error.span), "nope");
+}
+
+#[test]
+fn commands_keep_their_text() {
+    let nodes = clean(
+        ".MEAS tran Rise trig v(a) val={x*2} rise=1\n.save v(Out) @m1[gm]\n.ic v(a)=1, v(b)=2",
+    );
+    let commands: Vec<_> = nodes
+        .iter()
+        .map(|node| match node {
+            Node::Statement(Statement::Command(command)) => {
+                (command.name.text.as_str(), command.text.as_str(), show(&command.args))
+            }
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(commands[0], ("meas", "tran Rise trig v(a) val={x*2} rise=1", String::new()));
+    assert_eq!(commands[1], ("save", "v(Out) @m1[gm]", "v[out] @m1[gm]".to_owned()));
+    assert_eq!(commands[2].2, "v[a]=1 v[b]=2");
+}
+
+#[test]
+fn definitions() {
+    let nodes = clean(".param a = 1 + 2 b='a*2', c={a} f(x)='x*x'\n.func g(x, y) {x*y}");
+    let names: Vec<_> = nodes
+        .iter()
+        .flat_map(|node| match node {
+            Node::Statement(Statement::Define(definitions)) => definitions,
+            other => panic!("{other:?}"),
+        })
+        .map(|definition| match definition {
+            Definition::Parameter(name, _) => name.text.clone(),
+            Definition::Function(function) => {
+                format!("{}/{}", function.name, function.arguments.join("/"))
+            }
+        })
+        .collect();
+    assert_eq!(names, ["a", "b", "c", "f/x", "g/x/y"]);
+}
+
+#[test]
+fn malformed_statements_point_at_the_mistake() {
+    for (text, expected) in [
+        ("R1 a 0 {1+2", ("E0103", "{")),
+        ("R1 a 0 '1+2", ("E0103", "'")),
+        ("V1 a 0 pulse(0 1", ("E0104", "(")),
+        ("V1 a 0 pulse 0 1)", ("E0104", ")")),
+        ("R1 a{i} 0 1", ("E0105", "{")),
+        ("R1 a 0 {i}k", ("E0105", "k")),
+        ("R1 a 0 r=max(1,2)", ("E0105", "(")),
+        ("R1 a {1} = 5", ("E0106", "=")),
+        ("R1 a 0 r=", ("E0106", "=")),
+        (".param a", ("E0106", "a")),
+        (".param", ("E0107", "m")),
+        (".param a={1+}", ("E0201", "}")),
+        (".param a={1 2}", ("E0201", "2")),
+        (".param a=1k5", ("E0202", "1k5")),
+        (".func f(x,x) {x}", ("E0107", "x")),
+        (".func f {x}", ("E0107", "{")),
+        ("(1)", ("E0107", "(")),
+    ] {
+        assert_eq!(problem(text), expected, "{text}");
+    }
+}
+
+#[test]
+fn blocks_nest() {
+    let nodes = clean(
+        ".SUBCKT Amp In (Out) params: gain=1 bw='2*3'\n.if (gain > 1)\nR1 in out 1\n\
+         .elseif gain\n.else\nR2 in out 2\n.endif\n.subckt inner a\n.ends inner\n.ends amp\n\
+         .subckt bare\n.eom",
+    );
+    let [Node::Subcircuit(amp), Node::Subcircuit(bare)] = &nodes[..] else { panic!("{nodes:?}") };
+    let ports: Vec<_> = amp.ports.iter().map(|port| port.text.as_str()).collect();
+    assert_eq!((amp.name.text.as_str(), ports), ("amp", vec!["in", "out"]));
+    assert_eq!(amp.params.iter().map(|(name, _)| &name.text).collect::<Vec<_>>(), ["gain", "bw"]);
+    let [Node::If(condition), Node::Subcircuit(_)] = &amp.body[..] else { panic!("{amp:?}") };
+    let shape: Vec<_> =
+        condition.branches.iter().map(|(test, body)| (test.is_some(), body.len())).collect();
+    assert_eq!(shape, [(true, 1), (true, 0), (false, 1)]);
+    assert!(bare.ports.is_empty());
+}
+
+#[test]
+fn unmatched_blocks() {
+    for (text, expected) in [
+        (".subckt a b\nR1 b 0 1", "E0301"),
+        (".if 1\nR1 b 0 1", "E0301"),
+        (".subckt a b\n.if 1\n.ends", "E0301"),
+        (".ends", "E0302"),
+        (".endif", "E0302"),
+        (".else", "E0302"),
+        (".if 1\n.else\n.else\n.endif", "E0302"),
+        (".subckt a b\n.ends c", "E0302"),
+        (".subckt a b b\n.ends", "E0107"),
+        (".if (1 2)\n.endif", "E0201"),
+        (".if 1\n.endif 5", "E0107"),
+    ] {
+        assert_eq!(problem(text).0, expected, "{text}");
+    }
+}
+
+#[test]
+fn runaway_nesting_is_one_error_per_block() {
+    let text = format!("{}{}", ".if 1\n".repeat(70), ".endif\n".repeat(70));
+    let tree = read(&text);
+    assert_eq!(tree.diagnostics.len(), 6);
+    assert!(tree.diagnostics.iter().all(|diagnostic| diagnostic.code == "E0303"));
+}
+
+#[test]
+fn every_mistake_is_reported() {
+    let tree = read("R1 a 0 {\nR2 a 0 1\n.param b\nR3 a 0 (");
+    assert_eq!((tree.diagnostics.len(), tree.nodes.len()), (3, 1));
+}
+
+proptest! {
+    #[test]
+    fn any_text_is_read_without_panic(
+        text in "(\\.subckt|\\.ends|\\.if|\\.endif|\\.param|\\.func|\\.control|\\.end|[-a-dvx0-9 =(){},'\"*+$;/.µ\r\n\t]){0,80}"
+    ) {
+        let cards = split_cards(SourceId(0), &text, true);
+        let tree = parse_blocks(&cards.cards);
+        for diagnostic in cards.diagnostics.iter().chain(&tree.diagnostics) {
+            prop_assert!(diagnostic.span.start <= diagnostic.span.end);
+            // Slicing panics if a span splits a character.
+            let _ = at(&text, diagnostic.span);
+        }
+    }
+}

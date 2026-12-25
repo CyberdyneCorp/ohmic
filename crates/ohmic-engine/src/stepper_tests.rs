@@ -1,0 +1,126 @@
+use ohmic_device::{Batch, Circuit, DeviceModel};
+use ohmic_device::{CircuitLayout, DeviceBatch, EvalContext, NoiseSource, Options, Stamps};
+
+use super::*;
+
+/// A device with corners at fixed times.
+#[derive(Clone)]
+struct Corners(Vec<f64>);
+
+impl DeviceModel for Corners {
+    fn name(&self) -> &str {
+        "corners"
+    }
+    fn eval(&self, _: &EvalContext<'_>, _: &mut Stamps<'_>) {}
+    fn noise(&self, _: &EvalContext<'_>, _: &mut Vec<NoiseSource>) {}
+    fn next_breakpoint(&self, time: f64) -> Option<f64> {
+        self.0.iter().copied().find(|&corner| corner > time)
+    }
+}
+
+fn circuit(corners: &[f64]) -> Circuit {
+    let batch: Box<dyn DeviceBatch> = Box::new(Batch(vec![Corners(corners.to_vec())]));
+    Circuit {
+        title: String::new(),
+        topology: CircuitLayout::new().finish(),
+        batches: vec![batch],
+        options: Options::default(),
+        nodesets: Vec::new(),
+        initial_conditions: Vec::new(),
+    }
+}
+
+const LIMITS: StepLimits =
+    StepLimits { longest: 0.1, shortest: 1e-12, initial: 1e-3, reference: 0.02 };
+const SPACING: f64 = 1e-11;
+
+/// Accepts every point and doubles every step.
+fn walk(circuit: &Circuit) -> Vec<Proposal> {
+    let breakpoints = Breakpoints::new(circuit, 1.0, None, SPACING);
+    let mut stepper = Stepper::new(LIMITS);
+    let mut taken = Vec::new();
+    while stepper.time() < 1.0 {
+        let proposal = stepper.propose(&breakpoints).unwrap();
+        assert!(proposal.step > 0.0 && proposal.step <= LIMITS.longest * (1.0 + 1e-9));
+        stepper.accept(&proposal, 2.0 * proposal.step, 2);
+        taken.push(proposal);
+        assert!(taken.len() < 1000);
+    }
+    taken
+}
+
+#[test]
+fn corners_and_the_end_are_hit_exactly() {
+    let corners = [0.1, 0.1 + 1e-13, 0.3, 0.7, 1.0 - 1e-12];
+    let points = walk(&circuit(&corners));
+    let hit: Vec<f64> = points.iter().filter(|p| p.corner).map(|p| p.time).collect();
+    // The second and the last corner are too close to their neighbours.
+    assert_eq!(hit, [0.1, 0.3, 0.7, 1.0]);
+    for (before, after) in points.iter().zip(&points[1..]) {
+        if before.corner {
+            assert_eq!(after.order, 1);
+            assert!(after.step <= 0.1 * 0.4, "{after:?}");
+        }
+    }
+    // The first step follows the rule of ngspice: a tenth of the least of
+    // the initial step, a tenth of the reference and of the first gap.
+    assert!((points[0].step - 1e-4).abs() < 1e-18, "{:?}", points[0]);
+}
+
+#[test]
+fn rejected_steps_shrink_until_the_shortest_one_fails() {
+    let circuit = circuit(&[0.5]);
+    let breakpoints = Breakpoints::new(&circuit, 1.0, None, SPACING);
+    let mut stepper = Stepper::new(LIMITS);
+    let mut last = f64::INFINITY;
+    let mut attempts = 0;
+    loop {
+        let proposal = stepper.propose(&breakpoints).unwrap();
+        assert!(proposal.step < last && !proposal.corner);
+        last = proposal.step;
+        attempts += 1;
+        if !stepper.reject(proposal.step * 0.9, 1) {
+            break;
+        }
+    }
+    assert_eq!(last, LIMITS.shortest);
+    assert!(attempts < 200);
+}
+
+#[test]
+fn a_corner_is_not_lost_when_the_step_to_it_is_rejected() {
+    let circuit = circuit(&[1e-3]);
+    let breakpoints = Breakpoints::new(&circuit, 1.0, None, SPACING);
+    let mut stepper = Stepper::new(LIMITS);
+    let mut times = Vec::new();
+    while stepper.time() < 0.01 {
+        let proposal = stepper.propose(&breakpoints).unwrap();
+        // Reject the first attempt at every corner by a hair.
+        if proposal.corner && proposal.step > 1e-6 {
+            assert!(stepper.reject(proposal.step * (1.0 - 1e-15), 1));
+            continue;
+        }
+        stepper.accept(&proposal, 2.0 * proposal.step, 2);
+        times.push(proposal.time);
+    }
+    assert!(times.contains(&1e-3), "{times:?}");
+}
+
+#[test]
+fn a_device_that_repeats_a_breakpoint_is_reported() {
+    #[derive(Clone)]
+    struct Stuck;
+    impl DeviceModel for Stuck {
+        fn name(&self) -> &str {
+            "stuck"
+        }
+        fn eval(&self, _: &EvalContext<'_>, _: &mut Stamps<'_>) {}
+        fn next_breakpoint(&self, _: f64) -> Option<f64> {
+            Some(0.0)
+        }
+    }
+    let mut circuit = circuit(&[]);
+    circuit.batches.push(Box::new(Batch(vec![Stuck])));
+    let breakpoints = Breakpoints::new(&circuit, 1.0, None, SPACING);
+    assert!(breakpoints.after(0.0).unwrap_err().to_string().contains("breakpoint"));
+}

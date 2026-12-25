@@ -1,0 +1,167 @@
+//! Changing and reading parameters of built devices.
+
+use crate::circuit::{Circuit, STATIC, Solution};
+
+const DEVICES: &[(&str, &str, &str)] = &[
+    ("r1", "r1 a b 2k tc1=1m", ""),
+    ("c1", "c1 a b 1n", ""),
+    ("l1", "l1 a b 1m", ""),
+    ("g1", "g1 a b c 0 1m", ""),
+    ("i1", "i1 a b 1m", ""),
+    ("d1", "d1 a b dm", ".model dm d is=1e-13 rs=10 bv=5 isr=1e-10 cjo=1p tt=1n ikf=1m kf=1e-15"),
+    (
+        "q1",
+        "q1 a b c d qm",
+        ".model qm npn rb=100 rbm=20 irb=10u rc=10 re=2 cje=1p cjc=1p cjs=1p iss=1e-15 tf=1n itf=1m xtf=2 ikf=1m vaf=20 ptf=20 kf=1e-15",
+    ),
+    ("j1", "j1 a b c jm", ".model jm njf rd=10 rs=5 cgs=1p cgd=1p lambda=0.01 kf=1e-15"),
+    (
+        "m1",
+        "m1 a b c d mm w=10u l=1u ad=10p as=10p ps=10u",
+        ".model mm nmos vto=0.5 rd=10 rs=5 tox=20n cj=1m cjsw=1n gamma=0.4 cgso=1n kf=1e-26",
+    ),
+];
+
+/// Sources with resistance at every node the devices use.
+const BIAS: &str = "va a1 0 2 ac 1\nra a1 a 50\nvb b1 0 0.9\nrb b1 b 1k\nvc c1 0 0.05\nrc c1 c 10\nvd d1 0 -1\nrd d1 d 10\n";
+
+fn build(line: &str, model: &str) -> (Circuit, Solution) {
+    let circuit = Circuit::new(&format!("{BIAS}{line}\n{model}"));
+    let at = circuit.try_solve(STATIC).unwrap_or_else(|| panic!("no solution for {line}"));
+    (circuit, at)
+}
+
+/// `m=3` must equal three devices side by side: static, small-signal and noise.
+#[test]
+fn multiplier_means_parallel_devices() {
+    // Parallel inductors have no unique operating point; the coupling test covers them.
+    for (name, line, model) in DEVICES.iter().filter(|(name, ..)| *name != "l1") {
+        let letter = &name[..1];
+        let copies: Vec<String> =
+            (1..=3).map(|copy| line.replacen(name, &format!("{letter}{copy}"), 1)).collect();
+        let (one, at_one) = build(&format!("{line} m=3"), model);
+        let (three, at_three) = build(&copies.join("\n"), model);
+        for node in ["a", "b", "c", "d"] {
+            let (x, y) = (at_one.x[one.index(node)], at_three.x[three.index(node)]);
+            assert!((x - y).abs() < 1e-9 * (1.0 + x.abs()), "{name} {node}: {x} {y}");
+            let (x, y) = (one.ac(&at_one, 1e7), three.ac(&at_three, 1e7));
+            let (x, y) = (x[one.index(node)], y[three.index(node)]);
+            assert!((x - y).norm() < 1e-9, "{name} {node}: {x} {y}");
+            for frequency in [1.0, 1e6] {
+                let x = one.noise(&at_one, frequency, one.index(node));
+                let y = three.noise(&at_three, frequency, three.index(node));
+                assert!((x - y).abs() <= 1e-7 * x, "{name} {node}: noise {x} {y}");
+            }
+        }
+    }
+}
+
+/// Setting a parameter must equal building with it.
+#[test]
+fn setting_equals_building() {
+    let changes: &[(&str, &[(&str, f64)])] = &[
+        ("r1", &[("r", 5e3), ("m", 2.0), ("tc1", 2e-3), ("temp", 80.0), ("scale", 2.0)]),
+        ("c1", &[("c", 2e-9), ("m", 2.0), ("tc2", 1e-4)]),
+        ("l1", &[("l", 2e-3), ("m", 2.0)]),
+        ("g1", &[("m", 2.0)]),
+        ("d1", &[("area", 2.0), ("m", 2.0), ("temp", 80.0), ("dtemp", 30.0), ("pj", 2.0)]),
+        ("q1", &[("area", 2.0), ("areab", 2.0), ("areac", 2.0), ("m", 2.0), ("temp", 80.0)]),
+        ("j1", &[("area", 2.0), ("m", 2.0), ("temp", 80.0)]),
+        (
+            "m1",
+            &[("w", 2e-5), ("l", 2e-6), ("ad", 2e-11), ("ps", 2e-5), ("m", 2.0), ("temp", 80.0)],
+        ),
+    ];
+    for (name, settings) in changes {
+        let (_, line, model) = DEVICES.iter().find(|(known, ..)| known == name).unwrap();
+        for (parameter, value) in *settings {
+            let (mut changed, _) = build(line, model);
+            assert!(changed.set(name, parameter, *value).unwrap(), "{name} {parameter}");
+            let kept: Vec<&str> = line
+                .split_whitespace()
+                .filter(|word| !word.starts_with(&format!("{parameter}=")))
+                .collect();
+            let written = match *parameter {
+                "r" | "c" | "l" if *name != "m1" => format!("{} {value}", kept[..3].join(" ")),
+                _ => format!("{} {parameter}={value}", kept.join(" ")),
+            };
+            // `r1` keeps its temperature coefficient when only the value is replaced.
+            let written = if *parameter == "r" { written + " tc1=1m" } else { written };
+            let (fresh, at_fresh) = build(&written, model);
+            let at = changed.solve();
+            let (x, y) = (changed.ac(&at, 1e7), fresh.ac(&at_fresh, 1e7));
+            for index in 1..x.len() {
+                assert!((at.x[index] - at_fresh.x[index]).abs() < 1e-9, "{name} {parameter}");
+                assert!((x[index] - y[index]).norm() < 1e-9, "{name} {parameter}");
+            }
+            let read = changed.query(&at, name, parameter);
+            assert!(*parameter == "dtemp" || read.is_none_or(|v| (v - value).abs() < 1e-9 * value));
+        }
+    }
+}
+
+#[test]
+fn values_the_engine_relies_on() {
+    let deck = "v1 a 0 3\ni1 a 0 2m\nr1 a 0 1k tc1=1m temp=127 m=2";
+    let mut circuit = Circuit::new(deck);
+    let at = circuit.solve();
+    let query = |name, what| circuit.query(&at, name, what).unwrap();
+    assert_eq!((query("v1", "dc"), query("i1", "dc")), (3.0, 2e-3));
+    // `r` reads back as written, so that a sweep can restore it.
+    assert_eq!(query("r1", "r"), 1e3);
+    assert!((query("r1", "i") - 3.0 / (1100.0 / 2.0)).abs() < 1e-12);
+    assert!((query("v1", "i") + 3.0 / 550.0 + 2e-3).abs() < 1e-12);
+    assert!((query("v1", "p") + query("r1", "p") + query("i1", "p")).abs() < 1e-12);
+    assert_eq!(circuit.query(&at, "r1", "nonsense"), None);
+    assert!(circuit.set("v1", "dc", -1.0).unwrap());
+    assert!((circuit.solve().x[circuit.index("a")] + 1.0).abs() < 1e-12);
+    assert!(!circuit.set("r1", "nonsense", 1.0).unwrap());
+    assert!(!circuit.set("nobody", "r", 1.0).unwrap());
+}
+
+/// A refused value leaves the device as it was.
+#[test]
+fn refused_values_change_nothing() {
+    for (name, parameter, value) in [
+        ("r1", "r", 0.0),
+        ("r1", "r", f64::NAN),
+        ("r1", "temp", -300.0),
+        ("c1", "m", 0.0),
+        ("d1", "area", -1.0),
+        ("d1", "temp", -300.0),
+        ("q1", "m", 0.0),
+        ("j1", "area", 0.0),
+        ("m1", "l", 0.0),
+        ("m1", "temp", 3000.0),
+    ] {
+        let (_, line, model) = DEVICES.iter().find(|(known, ..)| *known == name).unwrap();
+        let (mut circuit, before) = build(line, model);
+        let error = circuit.set(name, parameter, value).unwrap_err().to_string();
+        assert!(error.contains(name), "{error}");
+        let after = circuit.solve();
+        assert_eq!(before.x, after.x, "{name} {parameter}");
+    }
+}
+
+/// A new global temperature reaches every device that has none of its own.
+#[test]
+fn global_temperature() {
+    for (name, line, model) in DEVICES {
+        let deck = |extra: &str| format!("{BIAS}{line}{extra}\n{model}");
+        let mut changed = Circuit::new(&deck(""));
+        changed.options.temperature = 358.15;
+        for batch in &mut changed.devices {
+            batch.set_temperature(&changed.options).unwrap();
+        }
+        let (built, at) = (Circuit::at(&deck(""), 85.0), changed.solve());
+        assert_eq!(at.x, built.solve().x, "{name}");
+        if matches!(*name, "d1" | "q1" | "j1" | "m1" | "r1") {
+            let own = Circuit::at(&deck(" temp=85"), 10.0);
+            assert_eq!(at.x, own.solve().x, "{name}");
+            let offset = Circuit::at(&deck(" dtemp=75"), 10.0);
+            for (x, y) in at.x.iter().zip(offset.solve().x) {
+                assert!((x - y).abs() < 1e-9, "{name}: {x} {y}");
+            }
+        }
+    }
+}

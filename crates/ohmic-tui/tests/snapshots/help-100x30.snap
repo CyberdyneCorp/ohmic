@@ -1,0 +1,82 @@
+termite snapshot v1 100x30
+-- text
+| Ohmic  demo                                                                          saved results |
+| 1 tran   2 ac   3 op╭ Help · any other key closes ───────────────────────────╮                     |
+| Voltages            │ Simulation                                            ┃│                     |
+|▌[✓] v(in)           │  r            Run again                               ┃│     ┊               |
+| [✓] v(out)          │  x            Stop the simulation                     ┃│     ┊               |
+| Currents           1│  w            Run on every file change                ┃│┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈|
+| [ ] i(l1)           │                                                       ┃│     ┊               |
+|                     │ Range                                                 ┃│     ┊               |
+|                     │  +            Zoom in                                 ┃│     ┊               |
+|                     │  -            Zoom out                                ┃│     ┊               |
+|                     │  ←            Move left                               ┃│     ┊               |
+|                     │  →            Move right                              ┃│     ┊               |
+|                    1│  }            Zoom in vertically                      ││⣤⣄⣀⣀⣀⣀⣀⣀⣀⣀⣠⣤⣤⣤⣤⣤⣀⣀⣀⣀⣀|
+|                     │  {            Zoom out vertically                     ││   ⠈⠉⠉⠉⠁             |
+|                     │  f            Fit everything                          ││     ┊               |
+|                     │  y            Fit the y axis of the pane              ││     ┊               |
+|                     │  l            Logarithmic x axis                      ││     ┊               |
+|                     │                                                       ││     ┊               |
+|                     │ Signals                                               ││     ┊               |
+|                    0│  Space        Show or hide the signal                 ││┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈|
+|                     │  o            Show only this signal                   ││     ┊               |
+|                     │  m            Move the signal to another pane         ││     ┊               |
+|                     │  p            Next pane                               ││     ┊               |
+|                     │  d            Magnitude, dB, phase of the pane        ││     ┊               |
+|                     │  /            Filter the signals                      ││     ┊               |
+|                     │  s            Show or hide the signal list            ││     ┊               |
+|                    0│                                                       ││┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈|
+|                     │ Cursors                                               ││     ┊               |
+|                     ╰────────────────────────────────────────────────────────╯   4 ms              |
+| Space show  + - zoom  f fit  a b cursors  : commands  ? help  q quit                               |
+-- styles
+|AAAAAAABCCCCBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCCCCCCCCCCCCCB|
+|DDDDDDDDBCCCCCCBCCCCCEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEEEEEEEEEEEEEEEEEEEEEEEEEEEEBBBBBBBBBBBBBBBBBBBBB|
+|BGGGGGGGGBBBBBBBBBHHHEBGGGGGGGGGGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHHHHHHHHHHHHHHHHH|
+|IJJJKKKKKKKKKKKKKKHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
+|BNNNBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
+|BGGGGGGGGBBBBBBBBBHHOEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEMMMMMMMMMMMMMMMMMMMMM|
+|BCCCBCCCCCBBBBBBBBHHHEBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBGGGGGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHOEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEQQQQQQQQQQQQQQQQQQQQQ|
+|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHRRRRRHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBGGGGGGGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHOEBBLLLLLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEMMMMMMMMMMMMMMMMMMMMM|
+|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHOEBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEMMMMMMMMMMMMMMMMMMMMM|
+|BBBBBBBBBBBBBBBBBBHHHEBGGGGGGGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEHHHOOOOHHHHHHHHHHHHHH|
+|BLLLLLBCCCCBBLLLBCCCCBBLBCCCBBLLLBCCCCCCCBBLBCCCCCCCCBBLBCCCCBBLBCCCCBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+-- legend
+A fg=#191919 bg=#6aabf1 bold
+B fg=#efefef bg=#242424
+C fg=#9c9c9c bg=#242424
+D fg=#efefef bg=#191919 bold
+E fg=#5a5a5a bg=#242424
+F fg=#6aabf1 bg=default bold
+G fg=#9c9c9c bg=#242424 bold
+H fg=#efefef bg=#191919
+I fg=#6aabf1 bg=#3a3a3a bold
+J fg=#338ced bg=#3a3a3a bold
+K fg=#efefef bg=#3a3a3a
+L fg=#6aabf1 bg=#242424 bold
+M fg=#383838 bg=#191919
+N fg=#e76624 bg=#242424 bold
+O fg=#9c9c9c bg=#191919
+P fg=#383838 bg=#242424
+Q fg=#338ced bg=#191919
+R fg=#e76624 bg=#191919

@@ -1,0 +1,101 @@
+//! Moves finished tables to other sinks and picks the columns to keep.
+
+use ohmic_base::SimResult;
+use ohmic_results::{FilterSink, MemorySink, Missing, ResultSink, Signal, Table};
+
+/// The outcome of [`select`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Selection {
+    /// The scale and the requested columns, in the order requested.
+    pub table: Table,
+    /// Requests that this table cannot satisfy, as written.
+    pub missing: Vec<String>,
+}
+
+/// Sends every row of `table` to `sink`, as the analysis that made it did.
+///
+/// The end is announced for partial tables too, so that files stay readable.
+/// Check [`Table::complete`] to tell the user about them.
+pub fn replay(table: &Table, sink: &mut dyn ResultSink) -> SimResult<()> {
+    sink.begin(&table.info)?;
+    let width = table.info.values_per_cell();
+    let mut row = Vec::with_capacity(table.info.row_len());
+    for index in 0..table.rows() {
+        row.clear();
+        for column in &table.columns {
+            row.extend_from_slice(&column[index * width..(index + 1) * width]);
+        }
+        sink.row(&row)?;
+    }
+    sink.end()
+}
+
+/// Reduces `table` to the signals in `saves`, named as [`Signal::resolve`]
+/// accepts them or `all`.
+///
+/// One save list usually serves several analyses, so names that this table
+/// lacks are listed in [`Selection::missing`]. When it has none of the names,
+/// every column is kept: a simulation is never lost to a typing error.
+pub fn select(table: &Table, saves: &[String]) -> SimResult<Selection> {
+    let known = |save: &&String| {
+        save.trim().eq_ignore_ascii_case("all") || Signal::resolve(&table.info, save).is_ok()
+    };
+    let (found, missing): (Vec<String>, Vec<String>) =
+        saves.iter().cloned().partition(|save| known(&save));
+    let mut memory = MemorySink::default();
+    replay(table, &mut FilterSink::new(&mut memory, found, Missing::Fail))?;
+    let mut selected = memory.tables.pop().unwrap_or_else(|| table.clone());
+    selected.complete = table.complete;
+    Ok(Selection { table: selected, missing })
+}
+
+#[cfg(test)]
+mod tests {
+    use ohmic_results::{Quantity, TableInfo, Variable};
+
+    use super::*;
+
+    fn table(complex: bool) -> Table {
+        let variable = |name: &str, quantity| Variable { name: name.to_owned(), quantity };
+        Table {
+            info: TableInfo {
+                analysis: if complex { "ac" } else { "tran" },
+                title: "t".to_owned(),
+                complex,
+                variables: vec![
+                    variable("time", Quantity::Time),
+                    variable("v(a)", Quantity::Voltage),
+                    variable("v(b)", Quantity::Voltage),
+                ],
+            },
+            columns: vec![vec![0.0, 1.0], vec![3.0, 4.0], vec![5.0, 6.0]],
+            complete: false,
+        }
+    }
+
+    #[test]
+    fn replay_reproduces_real_and_complex_tables() {
+        for complex in [false, true] {
+            let table = table(complex);
+            let mut memory = MemorySink::default();
+            replay(&table, &mut memory).unwrap();
+            assert_eq!(memory.tables, [Table { complete: true, ..table }]);
+        }
+    }
+
+    #[test]
+    fn requested_columns_follow_the_scale() {
+        let saves = ["v(nope)", "v(b,a)", "b"].map(str::to_owned);
+        let Selection { table, missing } = select(&table(false), &saves).unwrap();
+        assert_eq!(table.columns, [[0.0, 1.0], [2.0, 2.0], [5.0, 6.0]]);
+        assert_eq!(missing, ["v(nope)"]);
+        assert!(!table.complete, "a partial table stays partial");
+    }
+
+    #[test]
+    fn everything_is_kept_when_nothing_matches() {
+        for saves in [vec![], vec!["v(nope)".to_owned()], vec!["ALL".to_owned()]] {
+            assert_eq!(select(&table(false), &saves).unwrap().table, table(false));
+        }
+    }
+}

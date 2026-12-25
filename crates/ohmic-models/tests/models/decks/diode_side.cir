@@ -1,0 +1,21 @@
+* Diode with sidewall, knees, tunnelling and the alternative temperature laws.
+v1 a 0 0 ac 1
+d1 a 0 dm area=2 pj=30 temp=70
+v2 b 0 0
+d2 b 0 dn area=3
+.model dm d is=1e-13 jsw=1e-14 ns=1.4 ikf=5m ikp=0.1m cjo=2p cjp=0.3p mjsw=0.3 php=0.7 fcs=0.4 tlev=2 tlevc=1 eg=1.16 cta=1m ctp=2m tpb=1m tphp=2m tm1=1m tt=1n ttt1=2m bv=9 tcv=1m
+.model dn d is=1e-13 ikf=1m ikr=1u jtun=1e-10 ntun=20 bv=5
+*? v1=0.5 v2=0.6 : i(v1) i(v2)
+*= -0.0015008459 -0.0017044477
+*? v1=0.8 v2=0.8 : i(v1) i(v2)
+*= -0.74095946 -0.15318054
+*? v1=-1 v2=-2 : i(v1) i(v2)
+*= 1.2603813e-10 1.3133096e-08
+*? v1=-8.55 v2=-5.1 : i(v1) i(v2)
+*= 0.00023754908 0.00065266582
+*? v1=0.4 ac=1e6 : re(i(v1)) im(i(v1))
+*= -0.0022425073 -0.00013064673
+*? v1=-3 ac=1e6 : im(i(v1))
+*= -4.858714e-05
+*? v1=0.7 v2=0.5 temp=90 : i(v1) i(v2)
+*= -0.12901457 -0.0030123417

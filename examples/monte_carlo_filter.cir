@@ -1,0 +1,24 @@
+RC low-pass filter with component tolerances
+* The nominal filter passes 1 / (2 pi r c) = 1.59155 kHz at -3.01 dB. Real
+* parts vary, and a Monte Carlo analysis shows by how much the response does.
+*
+* Expected at 1.59155 kHz:
+*   nominal: gain = 1 / sqrt(2) = 707.107 mV
+*   spread:  gain changes by -0.5 * 0.7071 per unit of r * c, so with standard
+*            deviations of 1 % for r and 2 % for c it varies by
+*            0.3536 * sqrt(0.01^2 + 0.02^2) = 7.9 mV
+*
+* Try: ohmic sweep examples/monte_carlo_filter.cir \
+*        --monte-carlo 500 --seed 1 --vary r=gauss:1% --vary c=gauss:2%
+* The same seed always gives the same runs, on any number of threads.
+
+.param r=1k c=100n
+
+Vin in  0   dc 0 ac 1
+R1  in  out {r}
+C1  out 0   {c}
+
+* Three points, so that the one in the middle is the nominal corner frequency.
+.ac lin 3 1491.5494 1691.5494
+.meas ac gain find vm(out) at=1591.5494
+.end

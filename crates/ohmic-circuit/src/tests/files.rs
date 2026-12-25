@@ -1,0 +1,144 @@
+use std::fs;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use super::*;
+
+/// A folder that is removed at the end of the test.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(files: &[(&str, &str)]) -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("ohmic-circuit-{}-{number}", std::process::id()));
+        for (name, text) in files {
+            let file = path.join(name);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        }
+        Self(path)
+    }
+
+    fn read(&self, main: &str) -> (Vec<String>, Vec<Diagnostic>, Vec<SourceFile>) {
+        let mut reports = Reports::default();
+        let sources =
+            source::read(self.0.join("main.cir"), format!("title\n{main}\n"), &mut reports);
+        let cards = sources.cards().map(|card| card.text().to_owned()).collect();
+        (cards, reports.finish(), sources.files)
+    }
+
+    /// The codes, and the file and text each diagnostic marks.
+    fn problems(&self, main: &str) -> Vec<(&'static str, String, String)> {
+        let (_, diagnostics, files) = self.read(main);
+        let show = |found: &Diagnostic| {
+            let file = &files[found.span.source.0 as usize];
+            let name = file.path.file_name().unwrap().to_string_lossy().into_owned();
+            let marked = &file.text[found.span.start as usize..found.span.end as usize];
+            (found.code, name, marked.to_owned())
+        };
+        diagnostics.iter().map(show).collect()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn includes_are_relative_to_their_file() {
+    let folder = Folder::new(&[
+        ("models/top.inc", "R1 a 0 1\n.include 'deep/With Space.inc'\nR3 a 0 1\n"),
+        ("models/deep/With Space.inc", "* not a title\nR2 a 0 1\n.end\n"),
+    ]);
+    let (cards, diagnostics, files) =
+        folder.read("R0 a 0 1\n.INCLUDE \"models/top.inc\" ; comment\nR4 a 0 1");
+    assert_eq!(cards, ["R0 a 0 1", "R1 a 0 1", "R2 a 0 1", "R3 a 0 1", "R4 a 0 1"]);
+    assert_eq!((diagnostics.len(), files.len()), (0, 3));
+}
+
+const LIBRARY: &str = "* corners\n.lib TT\n.param v=1\n.lib 'corners.lib' common\n.endl TT\n\
+                       .lib ff\n.param v=2\n.endl\n.lib common\n.param c=3\n.endl\n";
+
+#[test]
+fn library_sections() {
+    let folder = Folder::new(&[("corners.lib", LIBRARY)]);
+    let (cards, diagnostics, _) = folder.read(".lib corners.lib tt");
+    assert_eq!((cards.join("|"), diagnostics.len()), (".param v=1|.param c=3".to_owned(), 0));
+    assert_eq!(folder.read(".lib \"corners.lib\" FF").0, [".param v=2"]);
+    let unknown = ("E0403", "main.cir".to_owned(), "ss".to_owned());
+    assert_eq!(folder.problems(".lib corners.lib ss"), [unknown]);
+    // Reading the whole file would silently give none of its sections.
+    let skipped = ("W0401", "corners.lib".to_owned(), ".lib TT".to_owned());
+    assert_eq!(folder.problems(".include corners.lib"), [skipped]);
+}
+
+#[test]
+fn malformed_libraries() {
+    let folder = Folder::new(&[("open.lib", ".lib tt\n.param a=1\n"), ("stray.lib", ".endl\n")]);
+    let codes = |main: &str| -> Vec<_> {
+        folder.problems(main).into_iter().map(|(code, file, _)| (code, file)).collect()
+    };
+    assert_eq!(codes(".lib open.lib tt"), [("E0405", "open.lib".to_owned())]);
+    assert_eq!(codes(".include stray.lib"), [("E0405", "stray.lib".to_owned())]);
+    assert_eq!(codes(".include"), [("E0405", "main.cir".to_owned())]);
+    assert_eq!(codes(".include a b"), [("E0405", "main.cir".to_owned())]);
+}
+
+#[test]
+fn a_missing_file_is_reported_where_it_is_named() {
+    let folder = Folder::new(&[("one.inc", "R1 a 0 1\n.include two.inc\n")]);
+    let missing = ("E0401", "one.inc".to_owned(), "two.inc".to_owned());
+    assert_eq!(folder.problems(".include one.inc"), [missing]);
+    // A folder and an endless device are not netlists.
+    assert_eq!(folder.problems(".include .")[0].0, "E0401");
+    assert_eq!(folder.problems(".include /dev/zero")[0].0, "E0401");
+}
+
+#[test]
+fn circles_are_reported_where_they_close() {
+    let folder = Folder::new(&[
+        ("a.inc", ".include b.inc\n"),
+        ("b.inc", "R1 a 0 1\n.include ./a.inc\n"),
+        ("s.lib", ".lib x\n.lib s.lib y\n.endl\n.lib y\n.lib s.lib x\n.endl\n"),
+        ("main.cir", ""),
+    ]);
+    let circle = ("E0402", "b.inc".to_owned(), "./a.inc".to_owned());
+    assert_eq!(folder.problems(".include a.inc"), [circle]);
+    assert_eq!(folder.problems(".lib s.lib x")[0].0, "E0402");
+    assert_eq!(folder.problems(".include main.cir")[0].0, "E0402");
+}
+
+#[test]
+fn includes_cannot_explode() {
+    // Every file includes the next one ten times: 10^8 lines without a limit.
+    let files: Vec<(String, String)> = (0..8)
+        .map(|level| (format!("{level}.inc"), format!(".include {}.inc\n", level + 1).repeat(10)))
+        .chain([("8.inc".to_owned(), "R1 a 0 1\n".to_owned())])
+        .collect();
+    let files: Vec<_> = files.iter().map(|(name, text)| (name.as_str(), text.as_str())).collect();
+    let problems = Folder::new(&files).problems(".include 0.inc");
+    assert!(!problems.is_empty() && problems.iter().all(|(code, ..)| *code == "E0404"));
+}
+
+#[test]
+fn the_same_file_twice_is_harmless_for_definitions() {
+    let folder = Folder::new(&[(
+        "defs.inc",
+        ".param a=1\n.model dm d\n.func f(x) {x}\n.subckt s a\nR1 a 0 1\n.ends\n",
+    )]);
+    let text = "title\n.include defs.inc\n.include defs.inc\nX1 a s\nR1 a 0 {a}\n".to_owned();
+    let loaded = load(folder.0.join("main.cir"), text, &[]);
+    assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+    assert!(loaded.deck.is_some());
+}
+
+#[test]
+fn latin1_comments_do_not_matter() {
+    let folder = Folder::new(&[]);
+    fs::create_dir_all(&folder.0).unwrap();
+    fs::write(folder.0.join("old.lib"), b"* 5 \xb5m process\nR1 a 0 1\n").unwrap();
+    assert_eq!(folder.read(".include old.lib").0, ["R1 a 0 1"]);
+}

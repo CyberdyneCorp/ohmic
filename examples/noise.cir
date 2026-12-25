@@ -1,0 +1,22 @@
+Thermal noise of an RC filter
+* A resistor makes noise and the capacitor limits its bandwidth.
+*
+* Expected at 27 degrees Celsius, with T = 300.15 K:
+*   density at low frequency = sqrt(4 k T R) = 4.0713 nV per root hertz
+*   total over all frequencies = sqrt(k T / C) = 2.0357 uV, whatever the resistor
+* The sweep ends at 1 GHz, 6283 times the corner frequency, so it misses
+* about 0.01 % of the noise power.
+*
+* Try: ohmic run examples/noise.cir
+
+Vin in  0   dc 0 ac 1
+R1  in  out 1k
+C1  out 0   1n
+
+.noise v(out) Vin dec 100 10 1g
+
+.meas noise density find onoise_spectrum at=10
+* The total is the mean square density times the bandwidth, under a root.
+.meas noise mean    rms onoise_spectrum
+.meas noise total   param='mean*sqrt(1g)'
+.end

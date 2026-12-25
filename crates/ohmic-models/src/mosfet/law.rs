@@ -1,0 +1,93 @@
+//! The equations of one transistor at its temperature.
+
+use super::charge::{GateBias, GateCharge};
+use crate::dual::Dual;
+use crate::junction::{Depletion, diffusion};
+
+/// The equations of a whole instance, with the signs of an n-channel device.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct MosLaw {
+    pub(super) thermal: f64,
+    /// Threshold without the body-effect term.
+    pub(super) built_in: f64,
+    /// Threshold without substrate bias.
+    pub(super) threshold: f64,
+    pub(super) body_effect: f64,
+    pub(super) surface_potential: f64,
+    /// `kp W / L`.
+    pub(super) gain: f64,
+    pub(super) modulation: f64,
+    /// Saturation currents of the source and drain junctions.
+    pub(super) saturation: [f64; 2],
+    pub(super) critical: [f64; 2],
+    /// Bottom and sidewall of the source and drain junctions.
+    pub(super) layers: [[Depletion; 2]; 2],
+    pub(super) gate: GateCharge,
+    pub(super) drain_conductance: f64,
+    pub(super) source_conductance: f64,
+}
+
+/// Currents and charges at one bias, as functions of `vgs`, `vds` and `vbs`.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Core {
+    /// Channel current from drain to source.
+    pub(super) channel: Dual<3>,
+    /// Current from bulk to source and to drain.
+    pub(super) junctions: [Dual<3>; 2],
+    /// Charge between bulk and source, and bulk and drain.
+    pub(super) junction_charges: [Dual<3>; 2],
+    /// Charge between the gate and source, drain and bulk.
+    pub(super) gate_charges: [Dual<3>; 3],
+}
+
+impl MosLaw {
+    /// Threshold voltage at a bulk voltage relative to one end of the channel.
+    pub(super) fn threshold_at(&self, bulk: Dual<3>) -> Dual<3> {
+        let phi = self.surface_potential;
+        let root = if bulk.value <= 0.0 {
+            (-bulk + phi).sqrt()
+        } else {
+            // SPICE continues along the tangent in forward bias, down to zero.
+            let line = bulk * (-0.5 / phi.sqrt()) + phi.sqrt();
+            if line.value > 0.0 { line } else { Dual::constant(0.0) }
+        };
+        root * self.body_effect + self.built_in
+    }
+
+    /// Channel current for `vds >= 0`, given the gate voltage above threshold.
+    fn forward(&self, drive: Dual<3>, vds: Dual<3>) -> Dual<3> {
+        if drive.value <= 0.0 {
+            return Dual::constant(0.0);
+        }
+        let gain = (vds * self.modulation + 1.0) * self.gain;
+        if drive.value <= vds.value {
+            return gain * drive * drive * 0.5;
+        }
+        gain * vds * (drive - vds * 0.5)
+    }
+
+    /// Everything that depends on the internal voltages.
+    pub(super) fn core(&self, voltages: [f64; 3], gmin: f64) -> Core {
+        let [vgs, vds, vbs] = Dual::variables(voltages);
+        let (vgd, vbd) = (vgs - vds, vbs - vds);
+        let drives = [vgs - self.threshold_at(vbs), vgd - self.threshold_at(vbd)];
+        let channel = if vds.value >= 0.0 {
+            self.forward(drives[0], vds)
+        } else {
+            -self.forward(drives[1], -vds)
+        };
+        let bulk = [vbs, vbd];
+        let gate = GateBias { voltages: [vgs, vgd, vgs - vbs], drives };
+        Core {
+            channel,
+            junctions: std::array::from_fn(|end| {
+                diffusion(self.saturation[end], self.thermal, bulk[end]) + bulk[end] * gmin
+            }),
+            junction_charges: std::array::from_fn(|end| {
+                let [bottom, side] = &self.layers[end];
+                bottom.charge(bulk[end]) + side.charge(bulk[end])
+            }),
+            gate_charges: self.gate.charges(&gate),
+        }
+    }
+}

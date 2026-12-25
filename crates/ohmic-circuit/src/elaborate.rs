@@ -1,0 +1,309 @@
+//! Expands subcircuits and turns statements into resolved elements.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use ohmic_base::{Span, Unknown};
+use ohmic_device::{CircuitLayout, ElementSpec, Options};
+use ohmic_syntax::{Element, Node, Statement, Subcircuit, Value, Word};
+
+use crate::args::Flat;
+use crate::code;
+use crate::command::Requests;
+use crate::link::Link;
+use crate::report::Reports;
+use crate::scope::{Scope, ScopeId, Scopes};
+
+/// Deepest nesting of subcircuit instances.
+const MAX_DEPTH: usize = 100;
+/// Most elements in a circuit.
+const MAX_ELEMENTS: usize = 5_000_000;
+/// Most subcircuit instances. Each needs memory even when it is empty.
+const MAX_INSTANCES: usize = 2_000_000;
+
+/// What other statements may need to know about an element.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ElementInfo {
+    pub(crate) span: Span,
+    /// The first letter of its own name.
+    pub(crate) letter: char,
+    /// The unknown that holds its current, if it has one.
+    pub(crate) branch: Option<Unknown>,
+    /// Inductance in henries, for inductors.
+    pub(crate) inductance: Option<f64>,
+    /// How many parallel copies the subcircuits around it stand for.
+    pub(crate) copies: f64,
+}
+
+/// An element that is complete except for references to other elements.
+pub(crate) struct Draft {
+    pub(crate) spec: ElementSpec,
+    pub(crate) link: Link,
+}
+
+/// The state of the compilation.
+pub(crate) struct Elaborator {
+    pub(crate) scopes: Scopes,
+    pub(crate) layout: CircuitLayout,
+    /// Unknowns of nodes by full name. Ground is not among them.
+    pub(crate) nodes: HashMap<String, Unknown>,
+    /// Nodes that are a terminal of some element.
+    pub(crate) connected: HashSet<Unknown>,
+    pub(crate) globals: HashSet<String>,
+    pub(crate) elements: HashMap<String, ElementInfo>,
+    pub(crate) drafts: Vec<Draft>,
+    pub(crate) options: Options,
+    pub(crate) requests: Requests,
+    /// Step and stop time of `.tran`, which waveform defaults use.
+    pub(crate) transient: Option<(f64, f64)>,
+    /// Whether an element was left out because of an error. References to
+    /// missing elements and nodes are then not worth reporting.
+    pub(crate) incomplete: bool,
+    depth: usize,
+    instances: usize,
+    /// Set when a limit is reached; expansion stops.
+    aborted: bool,
+}
+
+impl Elaborator {
+    pub(crate) fn new(reports: Reports, incomplete: bool) -> Self {
+        Self {
+            scopes: Scopes::new(reports),
+            layout: CircuitLayout::new(),
+            nodes: HashMap::new(),
+            connected: HashSet::new(),
+            globals: HashSet::new(),
+            elements: HashMap::new(),
+            drafts: Vec::new(),
+            options: Options::default(),
+            requests: Requests::default(),
+            transient: None,
+            incomplete,
+            depth: 0,
+            instances: 0,
+            aborted: false,
+        }
+    }
+
+    /// Compiles the main circuit. Returns the values of its parameters.
+    pub(crate) fn main(
+        &mut self,
+        nodes: &[Node],
+        overrides: &[(String, f64)],
+    ) -> HashMap<String, f64> {
+        let top = self.scopes.add(Scope::main());
+        for (name, value) in overrides {
+            self.scopes.give(top, &name.to_ascii_lowercase(), *value);
+        }
+        let active = self.scopes.declare(top, nodes);
+        let start = Span::new(ohmic_base::SourceId(0), 0, 0);
+        for name in self.scopes.undefined(top) {
+            let message = format!("the netlist has no parameter `{name}` to override");
+            self.scopes.error(code::UNKNOWN_OVERRIDE, message, start);
+        }
+        // Options come first because expressions can depend on temperature.
+        self.settings(top, &active);
+        self.scopes.temperature = Some(self.options.temperature - crate::CELSIUS);
+        self.scopes.forget_values(top);
+        let parameters = self.scopes.evaluate_all(top);
+        self.transient = self.transient_times(top, &active);
+        self.statements(top, &active);
+        self.link_elements();
+        self.check_requests();
+        parameters
+    }
+
+    fn statements(&mut self, scope: ScopeId, statements: &[&Statement]) {
+        for statement in statements {
+            if self.aborted {
+                return;
+            }
+            match statement {
+                Statement::Element(element) if element.letter() == 'x' => {
+                    self.incomplete |= self.instance(scope, element).is_none();
+                }
+                Statement::Element(element) => {
+                    self.incomplete |= self.element(scope, element).is_none();
+                }
+                Statement::Command(command) => self.command(scope, command),
+                // Definitions were entered into the scope before.
+                Statement::Define(_) => {}
+            }
+        }
+    }
+
+    /// Expands `xname nodes subcircuit [params:] [name=value ...]`. `None`
+    /// means that an error was reported.
+    fn instance(&mut self, caller: ScopeId, element: &Element) -> Option<()> {
+        let mut flat = Flat::new(&element.args);
+        flat.positional.retain(|value| !matches!(value, Value::Word(w) if w.text == "params:"));
+        let Some(Value::Word(name)) = flat.positional.pop_last() else {
+            let message = "expected `xname nodes subcircuit name=value ...`";
+            self.scopes.error(code::INCOMPLETE_ELEMENT, message, element.span);
+            return None;
+        };
+        let Some((enclosing, definition)) = self.find_subcircuit(caller, &name.text) else {
+            let message = format!("the subcircuit `{}` is not defined", name.text);
+            self.scopes.error(code::UNKNOWN_SUBCIRCUIT, message, name.span);
+            return None;
+        };
+        let (expected, found) = (definition.ports.len(), flat.positional.len());
+        if expected != found {
+            let message =
+                format!("`{}` has {expected} ports, but {found} nodes are given", name.text);
+            self.scopes.error(code::WRONG_PORTS, message, element.span);
+            return None;
+        }
+        self.check_limits(element)?;
+        let mut ports = HashMap::new();
+        for (port, value) in definition.ports.iter().zip(flat.positional) {
+            let node = self.terminal(caller, &value)?;
+            ports.insert(port.text.clone(), node);
+        }
+        let path = format!("{}{}.", self.scopes[caller].path, element.name.text);
+        let (given, copies) = self.instance_values(caller, &definition, &flat.assigned)?;
+        let multiplier = self.scopes[caller].multiplier * copies;
+        let mut instance = Scope::instance(path, caller, enclosing);
+        (instance.ports, instance.multiplier) = (ports, multiplier);
+        let scope = self.scopes.add(instance);
+        for (name, value) in given {
+            self.scopes.give(scope, &name, value);
+        }
+        self.depth += 1;
+        self.expand(scope, &definition);
+        self.depth -= 1;
+        Some(())
+    }
+
+    fn expand(&mut self, scope: ScopeId, definition: &Subcircuit) {
+        for (name, default) in &definition.params {
+            self.scopes.define(scope, name, default);
+        }
+        let active = self.scopes.declare(scope, &definition.body);
+        self.scopes.evaluate_all(scope);
+        self.statements(scope, &active);
+    }
+
+    fn check_limits(&mut self, element: &Element) -> Option<()> {
+        self.instances += 1;
+        let message = if self.depth == MAX_DEPTH {
+            format!("subcircuits nest more than {MAX_DEPTH} levels deep; does one contain itself?")
+        } else if self.instances > MAX_INSTANCES {
+            format!("the netlist has more than {MAX_INSTANCES} subcircuit instances")
+        } else {
+            return Some(());
+        };
+        self.scopes.error(code::CIRCUIT_LIMIT, message, element.span);
+        self.aborted = true;
+        None
+    }
+
+    /// Evaluates the parameters given to an instance, and its multiplier. A
+    /// subcircuit that has a parameter `m` of its own handles `m` itself.
+    fn instance_values(
+        &mut self,
+        caller: ScopeId,
+        definition: &Subcircuit,
+        assigned: &[(&ohmic_syntax::Key, &[Value])],
+    ) -> Option<(Vec<(String, f64)>, f64)> {
+        let mut given = Vec::new();
+        let mut copies = Some(1.0);
+        let mut complete = true;
+        for (key, values) in assigned {
+            let name = &key.name.text;
+            let declared = definition.params.iter().any(|(param, _)| param.text == *name);
+            if !declared && name != "m" {
+                let message = format!("`{}` has no parameter `{name}`", definition.name.text);
+                self.scopes.error(code::UNKNOWN_PARAMETER, message, key.name.span);
+                complete = false;
+                continue;
+            }
+            let [value] = values else {
+                let message = format!("`{name}` takes one value");
+                self.scopes.error(code::BAD_VALUE, message, key.name.span);
+                complete = false;
+                continue;
+            };
+            match self.scopes.number(caller, value) {
+                Some(number) if declared => given.push((name.clone(), number)),
+                Some(number) => copies = self.positive(number, name, value.span()),
+                None => complete = false,
+            }
+        }
+        copies.filter(|_| complete).map(|copies| (given, copies))
+    }
+
+    fn find_subcircuit(&self, scope: ScopeId, name: &str) -> Option<(ScopeId, Arc<Subcircuit>)> {
+        self.scopes
+            .enclosing(scope)
+            .find_map(|id| self.scopes[id].subcircuits.get(name).map(|found| (id, found.clone())))
+    }
+
+    /// Adds a finished element. `None` means that its name was taken.
+    pub(crate) fn add(&mut self, info: ElementInfo, spec: ElementSpec, link: Link) -> Option<()> {
+        if self.elements.contains_key(&spec.name) {
+            let message = format!("there is already an element `{}`", spec.name);
+            self.scopes.error(code::DUPLICATE_ELEMENT, message, info.span);
+            return None;
+        }
+        if self.drafts.len() == MAX_ELEMENTS {
+            let message = format!("the netlist has more than {MAX_ELEMENTS} elements");
+            self.scopes.error(code::CIRCUIT_LIMIT, message, info.span);
+            self.aborted = true;
+            return None;
+        }
+        self.connected.extend(&spec.terminals);
+        self.elements.insert(spec.name.clone(), info);
+        self.drafts.push(Draft { spec, link });
+        Some(())
+    }
+
+    /// The node that `value` names, created on first use.
+    pub(crate) fn terminal(&mut self, scope: ScopeId, value: &Value) -> Option<Unknown> {
+        if let Value::Word(Word { text, .. }) = value {
+            return Some(self.node(scope, text));
+        }
+        let message = "expected the name of a node";
+        self.scopes.error(code::INCOMPLETE_ELEMENT, message, value.span());
+        None
+    }
+
+    fn node(&mut self, scope: ScopeId, name: &str) -> Unknown {
+        match self.locate(scope, name) {
+            Ok(node) => node,
+            Err(full) => {
+                let node = self.layout.node(&full);
+                self.nodes.insert(full, node);
+                node
+            }
+        }
+    }
+
+    /// Finds a node by the name it has in `scope`. When it does not exist the
+    /// error is its full name.
+    pub(crate) fn locate(&self, scope: ScopeId, name: &str) -> Result<Unknown, String> {
+        // A port may be called `gnd`; then it is whatever it is connected to.
+        if let Some(&node) = self.scopes[scope].ports.get(name) {
+            return Ok(node);
+        }
+        if matches!(name, "0" | "gnd") {
+            return Ok(Unknown::GROUND);
+        }
+        let full = if self.globals.contains(name) {
+            name.to_owned()
+        } else {
+            format!("{}{name}", self.scopes[scope].path)
+        };
+        self.nodes.get(&full).copied().ok_or(full)
+    }
+
+    /// Checks a size or multiplier.
+    pub(crate) fn positive(&mut self, value: f64, name: &str, span: Span) -> Option<f64> {
+        if value > 0.0 {
+            return Some(value);
+        }
+        let message = format!("`{name}` is {value}, but it must be greater than zero");
+        self.scopes.error(code::BAD_VALUE, message, span);
+        None
+    }
+}

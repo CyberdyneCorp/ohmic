@@ -1,0 +1,18 @@
+* Resistors: temperature coefficients, geometry, zero ohms, noise.
+v1 a 0 1 ac 1
+r1 a b 2k tc1=1m tc2=3u m=2
+r2 b c 1k tce=0.5
+r3 c d rm w=2u l=50u
+r4 d e rm l=200u dtemp=20
+r5 e 0 3k temp=80 tc1=2m
+.model rm r rsh=50 narrow=0.1u short=0.2u tc1=2m tc2=1u kf=1e-20 af=1.5 ef=1.1 defw=3u tnom=40
+*? temp=27 : v(b) v(c) v(d) v(e) i(v1)
+*= 0.90267212 0.80534425 0.6747119 0.32293389 -9.7327875e-05
+*? temp=125 : v(b) v(c) v(d) v(e) i(v1)
+*= 0.90646687 0.77130279 0.63666944 0.27541677 -8.3006862e-05
+*? temp=-40 : v(b) v(c) v(d) v(e) i(v1)
+*= 0.89819159 0.82111684 0.69567771 0.35690658 -0.00010756678
+*? noise=1 : v(c)
+*= 3.9806261e-06
+*? noise=1e5 temp=60 : v(c)
+*= 9.5452013e-09

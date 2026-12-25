@@ -1,0 +1,19 @@
+* Base crowding and the alternative temperature laws.
+vc c 0 3
+vb b 0 0.8 ac 1
+q1 c b 0 qm
+q2 c b 0 qn areab=2 areac=3
+.model qm npn is=1e-15 bf=80 rb=500 rbm=50 irb=20u ise=2e-14 isc=1e-14 tlev=1 xtb=2m tbf1=3m tikf1=1m ikf=5m trb1=2m trm1=1m trc1=3m rc=10 tvaf1=1m vaf=20 tirb1=1m
+.model qn npn is=1e-15 bf=80 tlev=3 tis1=-1m tis2=1u tise1=-0.5m ise=1e-14 cje=1p cjc=2p tlevc=1 cte=1m ctc=2m tvje=1m tvjc=2m tmje1=1m tnf1=0.1m
+*? vb=0.6 : i(vc) i(vb)
+*= -2.5074591e-05 -4.5188973e-07
+*? vb=0.8 : i(vc) i(vb)
+*= -0.03297441 -0.00049453214
+*? vb=0.95 : i(vc) i(vb)
+*= -8.9615509 -0.11345151
+*? vb=0.8 temp=100 : i(vc) i(vb)
+*= -0.016710192 -0.00059866555
+*? vb=0.8 temp=-20 : i(vc) i(vb)
+*= -1.8364803 -0.023157576
+*? vb=-1 ac=1e6 temp=100 : im(i(vb)) im(i(vc))
+*= -1.9624148e-05 1.4734385e-05

@@ -1,0 +1,35 @@
+Common-emitter amplifier
+* A bipolar transistor biased by a divider and an emitter resistor, which a
+* large capacitor shorts for signals.
+*
+* Expected, neglecting the base current:
+*   v(b) = 12 * 10k / (47k + 10k) = 2.11 V, v(e) = v(b) - 0.65 = about 1.4 V
+*   ic   = v(e) / 1k = about 1.4 mA, so v(c) = 12 - 3.9k * ic = about 6.6 V
+*   gm   = ic / 25.9 mV = about 53 mS
+*   gain = -gm * (3.9k || 10k || ro) = about 140, or 43 dB, in the middle of the band
+* The base current lowers v(b) a little, and the gain with it.
+*
+* Try: ohmic run examples/common_emitter.cir
+
+Vcc vcc 0 12
+Vin in  0 dc 0 ac 1
+
+Cin in  b   10u
+R1  vcc b   47k
+R2  b   0   10k
+Rc  vcc c   3.9k
+Re  e   0   1k
+Ce  e   0   1000u
+Q1  c   b   e   qsmall
+Co  c   out 10u
+Rl  out 0   10k
+
+.model qsmall npn(is=10f bf=200 vaf=100 cje=10p cjc=4p tf=400p)
+
+.op
+.ac dec 20 10 100meg
+
+.meas ac gain_db find vdb(out) at=10k
+.print ac v(out)
+.print op v(b) v(e) v(c)
+.end

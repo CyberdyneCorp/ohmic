@@ -1,0 +1,91 @@
+termite snapshot v1 100x30
+-- text
+| Ohmic  demo                                                                          saved results |
+| 1 tran   2 ac   3 op                                                                               |
+| Voltages             V ▸ ━ v(in)  ━ v(out)                                                         |
+| [✓] v(in)             │      ⡠⠤⣄      ┊         A    ┊              ┊    B         ┊               |
+| [✓] v(out)            │     ⡰⠁ ⠈⢦     ┊         │    ┊              ┊    │         ┊               |
+| Currents              │    ⢰⠃   ⠈⢆    ┊     ⣀⠤⣄⡀│    ┊              ┊    │         ┊               |
+|▌[✓] i(l1)            1┤⣀⣀⣀⣀⣎⣀⣀⣀⣀⣀⣈⣆⣀⣀⣀⣀⣀⣀⣀⣰⣋⣀⣀⣀⣉◆⣄⣀⣀⣀⣀⣀⣀⣀⣀⣤⣤⣒⣦⣤⣤⣀⣀⣀⣀⣀⣀⣀⣀⣀◆⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀|
+|                       │⡇  ⣸       ⠘⢄  ┊ ⢀⠞      │⠈⠑⠢⠤⠤⠤⠒⠉        ⠉⠉⠉⠉⠉⠉⠉ │       ⠉⠉⠉⠉⠉             |
+|                       │⡇ ⢀⠇        ⠈⠦⣀⣀⡴⠃       │    ┊              ┊    │         ┊               |
+|                       │⡇ ⡸            ┊         │    ┊              ┊    │         ┊               |
+|                       │⡇⢠⠇            ┊         │    ┊              ┊    │         ┊               |
+|                       │⡇⡎             ┊         │    ┊              ┊    │         ┊               |
+|                      0┤⠋┈┈┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈│┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈│┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈|
+|                     mA   ━ i(l1)                                                                   |
+|                      2┤⢄┈┈┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈A┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈B┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈|
+|                       │ ⢇             ┊         │    ┊              ┊    │         ┊               |
+|                       │ ⠘⡆            ┊         │    ┊              ┊    │         ┊               |
+|                       │  ⢱            ┊         │    ┊              ┊    │         ┊               |
+|                       │  ⠈⡆        ⢀⠖⠉⠉⠳⡄       │    ┊              ┊    │         ┊               |
+|                       │   ⢹       ⢠⠊  ┊ ⠈⢦      │⢀⡠⠔⠒⠒⠒⠤⣀        ⣀⣀⣀⣀⣀⣀⣀ │       ⣀⣀⣀⣀⣀             |
+|                      0┤┈┈┈┈⢇┈┈┈┈┈⢀⠎┈┈┈┼┈┈┈⠱⣄┈┈┈⣀◆⠋┈┈┈┼┈┈┈⠉⠓⠒⠤⠖⠒⠚⠉⠁┈┈┼┈┈⠈⠉◆⠉⠉⠉⠉⠉⠉⠉⠁┈┼┈⠈⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉|
+|                       │    ⠸⡄   ⢀⠎    ┊     ⠉⠒⠋⠁│    ┊              ┊    │         ┊               |
+|                       │     ⠱⡀ ⢀⠞     ┊         │    ┊              ┊    │         ┊               |
+|                       │      ⠑⠒⠋      ┊         │    ┊              ┊    │         ┊               |
+|                        0              1              2              3            4 ms              |
+|                                 A 1.6625 ms      B 3.3250 ms    B−A 1.6625 ms  1/Δ 601.50 Hz       |
+|                   ━ v(in)          1.0000 V         1.0000 V              0 V                      |
+|                   ━ v(out)         1.0991 V         1.0163 V       -82.768 mV                      |
+|                   ━ i(l1)        -198.20 µA       -32.662 µA        165.54 µA                      |
+| Space show  + - zoom  f fit  a b cursors  : commands  ? help  q quit                               |
+-- styles
+|AAAAAAABCCCCBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCCCCCCCCCCCCCB|
+|DDDDDDDDBCCCCCCBCCCCCCBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|BEEEEEEEEBBBBBBBBBFFFFGFHHIIFFFFFFFJJFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
+|BKKKBBBBBBBBBBBBBBFFFFFLFFFFFFMMMFFFFFFNFFFFFFFFFOFFFFNFFFFFFFFFFFFFFNFFFFAFFFFFFFFFNFFFFFFFFFFFFFFF|
+|BPPPBBBBBBBBBBBBBBFFFFFLFFFFFMMFMMFFFFFNFFFFFFFFFQFFFFNFFFFFFFFFFFFFFNFFFFQFFFFFFFFFNFFFFFFFFFFFFFFF|
+|BEEEEEEEEBBBBBBBBBFFFFFLFFFFMMFFFMMFFFFNFFFFFMMMMQFFFFNFFFFFFFFFFFFFFNFFFFQFFFFFFFFFNFFFFFFFFFFFFFFF|
+|RSSSTTTTTTTTTTTTTTFFFFGLUUUUMUUUUUMMUUUUUUUMMUUUMVMUUUUUUUMMMMMMMMMUUUUUMMVMMMMMMMMUUUMMMMMMMMMMMMMM|
+|BBBBBBBBBBBBBBBBBBFFFFFLUFFMFFFFFFFMMFFNFMMFFFFFFQMMMMMMMMFFFFFFFFMMMMMMMFQFFFFFFFMMMMMFFFFFFFFFFFFF|
+|BBBBBBBBBBBBBBBBBBFFFFFLUFMMFFFFFFFFMMMMMMFFFFFFFQFFFFNFFFFFFFFFFFFFFNFFFFQFFFFFFFFFNFFFFFFFFFFFFFFF|
+|BBBBBBBBBBBBBBBBBBFFFFFLUFMFFFFFFFFFFFFNFFFFFFFFFQFFFFNFFFFFFFFFFFFFFNFFFFQFFFFFFFFFNFFFFFFFFFFFFFFF|
+|BBBBBBBBBBBBBBBBBBFFFFFLUMMFFFFFFFFFFFFNFFFFFFFFFQFFFFNFFFFFFFFFFFFFFNFFFFQFFFFFFFFFNFFFFFFFFFFFFFFF|
+|BBBBBBBBBBBBBBBBBBFFFFFLUMFFFFFFFFFFFFFNFFFFFFFFFQFFFFNFFFFFFFFFFFFFFNFFFFQFFFFFFFFFNFFFFFFFFFFFFFFF|
+|BBBBBBBBBBBBBBBBBBFFFFGLMNNNNNNNNNNNNNNNNNNNNNNNNQNNNNNNNNNNNNNNNNNNNNNNNNQNNNNNNNNNNNNNNNNNNNNNNNNN|
+|BBBBBBBBBBBBBBBBBBFFFGGFHHWWDDDDDFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
+|BBBBBBBBBBBBBBBBBBFFFFGLXNNNNNNNNNNNNNNNNNNNNNNNNONNNNNNNNNNNNNNNNNNNNNNNNANNNNNNNNNNNNNNNNNNNNNNNNN|
+|BBBBBBBBBBBBBBBBBBFFFFFLFXFFFFFFFFFFFFFNFFFFFFFFFQFFFFNFFFFFFFFFFFFFFNFFFFQFFFFFFFFFNFFFFFFFFFFFFFFF|
+|BBBBBBBBBBBBBBBBBBFFFFFLFXXFFFFFFFFFFFFNFFFFFFFFFQFFFFNFFFFFFFFFFFFFFNFFFFQFFFFFFFFFNFFFFFFFFFFFFFFF|
+|BBBBBBBBBBBBBBBBBBFFFFFLFFXFFFFFFFFFFFFNFFFFFFFFFQFFFFNFFFFFFFFFFFFFFNFFFFQFFFFFFFFFNFFFFFFFFFFFFFFF|
+|BBBBBBBBBBBBBBBBBBFFFFFLFFXXFFFFFFFFXXXXXXFFFFFFFQFFFFNFFFFFFFFFFFFFFNFFFFQFFFFFFFFFNFFFFFFFFFFFFFFF|
+|BBBBBBBBBBBBBBBBBBFFFFFLFFFXFFFFFFFXXFFNFXXFFFFFFQXXXXXXXXFFFFFFFFXXXXXXXFQFFFFFFFXXXXXFFFFFFFFFFFFF|
+|BBBBBBBBBBBBBBBBBBFFFFGLNNNNXNNNNNXXNNNNNNNXXNNNXYXNNNNNNNXXXXXXXXXNNNNNXXYXXXXXXXXNNNXXXXXXXXXXXXXX|
+|BBBBBBBBBBBBBBBBBBFFFFFLFFFFXXFFFXXFFFFNFFFFFXXXXQFFFFNFFFFFFFFFFFFFFNFFFFQFFFFFFFFFNFFFFFFFFFFFFFFF|
+|BBBBBBBBBBBBBBBBBBFFFFFLFFFFFXXFXXFFFFFNFFFFFFFFFQFFFFNFFFFFFFFFFFFFFNFFFFQFFFFFFFFFNFFFFFFFFFFFFFFF|
+|BBBBBBBBBBBBBBBBBBFFFFFLFFFFFFXXXFFFFFFNFFFFFFFFFQFFFFNFFFFFFFFFFFFFFNFFFFQFFFFFFFFFNFFFFFFFFFFFFFFF|
+|BBBBBBBBBBBBBBBBBBFFFFFFGFFFFFFFFFFFFFFGFFFFFFFFFFFFFFGFFFFFFFFFFFFFFGFFFFFFFFFFFFGGGGFFFFFFFFFFFFFF|
+|BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBZBBBBBBBBBBBBBBBBZBBBBBBBBBBBBBBZZZBBBBBBBBBBBBCCCCCCCCCCCCCBBBBBBB|
+|BBBBBBBBBBBBBBBBBBBKKBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|BBBBBBBBBBBBBBBBBBBPPBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|BBBBBBBBBBBBBBBBBBBaaBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|BZZZZZBCCCCBBZZZBCCCCBBZBCCCBBZZZBCCCCCCCBBZBCCCCCCCCBBZBCCCCBBZBCCCCBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+-- legend
+A fg=#ffffff bg=#1b64be bold
+B fg=#191919 bg=#f0f0f0
+C fg=#606060 bg=#f0f0f0
+D fg=#191919 bg=#ffffff bold
+E fg=#606060 bg=#f0f0f0 bold
+F fg=#191919 bg=#ffffff
+G fg=#606060 bg=#ffffff
+H fg=#1b64be bg=#ffffff bold
+I fg=#257de0 bg=#ffffff bold
+J fg=#f47230 bg=#ffffff bold
+K fg=#257de0 bg=#f0f0f0 bold
+L fg=#9a9a9a bg=#ffffff
+M fg=#f47230 bg=#ffffff
+N fg=#dcdcdc bg=#ffffff
+O fg=#404040 bg=#ffffff reverse
+P fg=#f47230 bg=#f0f0f0 bold
+Q fg=#404040 bg=#ffffff
+R fg=#1b64be bg=#d8dee6 bold
+S fg=#00b894 bg=#d8dee6 bold
+T fg=#191919 bg=#d8dee6
+U fg=#257de0 bg=#ffffff
+V fg=#f47230 bg=#cce3fd
+W fg=#00b894 bg=#ffffff bold
+X fg=#00b894 bg=#ffffff
+Y fg=#00b894 bg=#cce3fd
+Z fg=#1b64be bg=#f0f0f0 bold
+a fg=#00b894 bg=#f0f0f0 bold

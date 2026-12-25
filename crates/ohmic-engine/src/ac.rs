@@ -1,0 +1,86 @@
+//! Small-signal analysis at an operating point.
+
+use num_complex::Complex64;
+use ohmic_base::{CancelToken, SimResult};
+use ohmic_device::{Circuit, FrequencySweep};
+use ohmic_linalg::SparseLu;
+use ohmic_results::{Observer, Quantity, Run};
+
+use crate::evaluate::{Conditions, Solution};
+use crate::frequency;
+use crate::newton::{Newton, solver_error};
+use crate::op::Search;
+use crate::output::{self, RowWriter};
+use crate::solver;
+
+/// A circuit linearised about its operating point.
+pub(crate) struct Linearised<'a> {
+    /// The circuit.
+    pub(crate) circuit: &'a Circuit,
+    /// The operating point.
+    pub(crate) solution: Solution,
+    /// The conditions of the operating point.
+    pub(crate) conditions: Conditions,
+    /// Holds the derivatives at the operating point.
+    newton: Newton,
+    solver: Box<dyn SparseLu<Complex64>>,
+    values: Vec<Complex64>,
+}
+
+impl<'a> Linearised<'a> {
+    /// Finds the operating point and the derivatives there.
+    pub(crate) fn new(
+        circuit: &'a Circuit,
+        observer: &mut dyn Observer,
+        cancel: &CancelToken,
+    ) -> SimResult<Self> {
+        let mut newton = Newton::new(&circuit.topology)?;
+        let search = Search::new(circuit, false, cancel);
+        let mut solution = search.solve(&mut newton, observer)?;
+        let conditions = search.conditions;
+        newton.evaluation.settle(circuit, &conditions, &mut solution)?;
+        Ok(Self {
+            circuit,
+            solution,
+            conditions,
+            solver: solver::prepare(newton.map().pattern())?,
+            values: vec![Complex64::ZERO; newton.map().len()],
+            newton,
+        })
+    }
+
+    /// Factors `G + j omega C` and returns the solver for it.
+    pub(crate) fn factor(&mut self, frequency: f64) -> SimResult<&mut dyn SparseLu<Complex64>> {
+        let omega = std::f64::consts::TAU * frequency;
+        let evaluation = &self.newton.evaluation;
+        self.newton.map().assemble_complex(&evaluation.g, &evaluation.c, omega, &mut self.values);
+        self.solver
+            .factor(&self.values)
+            .map_err(|error| solver_error(&self.circuit.topology, error))?;
+        Ok(self.solver.as_mut())
+    }
+}
+
+/// Runs `.ac`.
+pub(crate) fn run(circuit: &Circuit, sweep: &FrequencySweep, run: &mut Run<'_>) -> SimResult<()> {
+    let frequencies = frequency::points(sweep, true)?;
+    let mut linearised = Linearised::new(circuit, run.observer, run.cancel)?;
+    let mut excitation = vec![Complex64::ZERO; circuit.topology.unknowns.len()];
+    for batch in &circuit.batches {
+        batch.ac_excitation(&mut excitation);
+    }
+
+    let scale = output::scale("frequency", Quantity::Frequency);
+    run.sink.begin(&output::table(circuit, "ac", true, Some(scale)))?;
+    let mut writer = RowWriter::default();
+    let mut response = Vec::with_capacity(excitation.len());
+    for (index, &frequency) in frequencies.iter().enumerate() {
+        run.cancel.check()?;
+        response.clear();
+        response.extend_from_slice(&excitation[1..]);
+        linearised.factor(frequency)?.solve(&mut response);
+        writer.complex(run, frequency, &response)?;
+        writer.progress(run, (index + 1) as f64 / frequencies.len() as f64);
+    }
+    run.sink.end()
+}

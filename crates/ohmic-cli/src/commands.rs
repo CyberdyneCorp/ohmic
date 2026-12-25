@@ -1,0 +1,175 @@
+//! What each subcommand does.
+
+use std::fs::File;
+use std::io::{BufReader, IsTerminal, Read, Write};
+use std::path::{Path, PathBuf};
+
+use ohmic_base::{CancelToken, Diagnostic, Severity};
+use ohmic_results::read_raw;
+use ohmic_session::{BatchSettings, Session, SourceFile, Variation};
+
+use crate::args::{CheckArgs, Common, RunArgs, SweepArgs};
+use crate::console::Console;
+use crate::failure::{Failure, INVALID, SIMULATION, SUCCESS};
+use crate::json::Json;
+use crate::report::Report;
+use crate::{points, summary};
+
+/// A netlist that compiled, with what was said about it.
+struct Netlist {
+    session: Session,
+    sources: Vec<SourceFile>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+/// Reads and compiles a netlist, and shows its diagnostics.
+fn load(
+    deck: &Path,
+    overrides: &[(String, f64)],
+    json: bool,
+    console: &mut Console,
+) -> Result<Netlist, Failure> {
+    let (session, loaded) = if deck == Path::new("-") {
+        let mut text = String::new();
+        std::io::stdin().read_to_string(&mut text).map_err(|error| unreadable(deck, &error))?;
+        Session::parse(PathBuf::from("<stdin>"), text, overrides)
+    } else {
+        Session::open(deck, overrides).map_err(|error| unreadable(deck, &error))?
+    };
+    let ohmic_session::Loaded { mut diagnostics, sources, .. } = loaded;
+    if let Some(session) = &session {
+        diagnostics.extend(session.check_measures());
+    }
+    for diagnostic in &diagnostics {
+        console.diagnostic(diagnostic, &sources);
+    }
+    match session {
+        Some(session) if console.errors == 0 && !console.strict_failure() => {
+            Ok(Netlist { session, sources, diagnostics })
+        }
+        _ => {
+            let errors = counted(console.errors, "error");
+            let warnings = counted(console.warnings, "warning");
+            let deck = deck.display();
+            console.note(&format!("`{deck}` was not simulated: {errors}, {warnings}"));
+            if json {
+                let summary = Json::object([
+                    ("deck", Json::optional(Some(&deck))),
+                    ("diagnostics", summary::diagnostics(&diagnostics, &sources)),
+                    ("status", summary::status(INVALID).into()),
+                    ("points", Json::List(Vec::new())),
+                ]);
+                writeln!(std::io::stdout(), "{summary}")?;
+            }
+            Err(Failure::reported(INVALID))
+        }
+    }
+}
+
+/// `1 error`, `2 errors`.
+fn counted(count: usize, what: &str) -> String {
+    format!("{count} {what}{}", if count == 1 { "" } else { "s" })
+}
+
+pub(crate) fn run(args: &RunArgs, console: &mut Console) -> Result<u8, Failure> {
+    let netlist = load(&args.common.deck, &args.param, args.common.json, console)?;
+    let points = netlist.session.step_points()?;
+    simulate(&args.common, &netlist, &points, false, console)
+}
+
+pub(crate) fn sweep(args: &SweepArgs, console: &mut Console) -> Result<u8, Failure> {
+    let netlist = load(&args.common.deck, &[], args.common.json, console)?;
+    let points = points::build(args, &netlist.session)?;
+    simulate(&args.common, &netlist, &points, args.monte_carlo.is_some(), console)
+}
+
+fn simulate(
+    common: &Common,
+    netlist: &Netlist,
+    points: &[Variation],
+    random: bool,
+    console: &mut Console,
+) -> Result<u8, Failure> {
+    let session = &netlist.session;
+    let analyses: Vec<String> =
+        common.analysis.iter().map(|analysis| analysis.name().to_owned()).collect();
+    // Nothing is opened for writing until the request is known to make sense,
+    // so that a mistyped name cannot empty the results of an earlier run.
+    session.check_request(points, &analyses)?;
+    let cancel = CancelToken::default();
+    let progress = console.progress();
+    let settings = BatchSettings {
+        jobs: common.jobs,
+        analyses: &analyses,
+        cancel: &cancel,
+        observer: &progress,
+    };
+    let sweep = !matches!(points, [only] if only.is_nominal());
+    let mut report = Report::new(
+        common,
+        console,
+        &netlist.sources,
+        netlist.diagnostics.clone(),
+        &session.deck().saves,
+        sweep,
+    )?;
+    let finished = session.run_points(points, &settings, |outcome| {
+        progress.clear();
+        report.add(outcome)
+    });
+    progress.clear();
+    finished?;
+    let head = vec![
+        ("deck".to_owned(), Json::optional(Some(common.deck.display()))),
+        ("title".to_owned(), session.deck().circuit.title.as_str().into()),
+    ];
+    report.finish(head, random)
+}
+
+pub(crate) fn check(args: &CheckArgs, console: &mut Console) -> Result<u8, Failure> {
+    let netlist = load(&args.deck, &args.param, false, console)?;
+    if netlist.session.analyses().is_empty() {
+        console.warning("the netlist asks for no analysis");
+    }
+    let warnings = netlist.diagnostics.iter().filter(|d| d.severity == Severity::Warning).count();
+    let warnings = counted(warnings, "warning");
+    console.note(&format!("`{}` has no errors and {warnings}", args.deck.display()));
+    Ok(if console.strict_failure() { INVALID } else { SUCCESS })
+}
+
+/// The interface draws on the terminal, so a pipe or file cannot show it.
+fn require_terminal() -> Result<(), Failure> {
+    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        Ok(())
+    } else {
+        Err(Failure::usage("the terminal interface needs a terminal for input and output"))
+    }
+}
+
+pub(crate) fn tui(deck: &Path) -> Result<u8, Failure> {
+    // Opening the file first gives a plain message instead of an empty screen.
+    drop(File::open(deck).map_err(|error| unreadable(deck, &error))?);
+    require_terminal()?;
+    interface(ohmic_tui::run(deck))
+}
+
+pub(crate) fn plot(raw: &Path) -> Result<u8, Failure> {
+    let file = File::open(raw).map_err(|error| unreadable(raw, &error))?;
+    let plots = read_raw(BufReader::new(file)).map_err(|error| {
+        Failure::usage(format!("`{}` is not a readable raw file: {error}", raw.display()))
+    })?;
+    require_terminal()?;
+    let tables = plots.into_iter().map(|plot| plot.table).collect();
+    interface(ohmic_tui::open_tables(raw.display().to_string(), tables))
+}
+
+fn interface<E: std::fmt::Display>(outcome: Result<(), E>) -> Result<u8, Failure> {
+    outcome.map(|()| SUCCESS).map_err(|error| Failure {
+        code: SIMULATION,
+        message: Some(format!("the terminal interface failed: {error}")),
+    })
+}
+
+fn unreadable(path: &Path, error: &std::io::Error) -> Failure {
+    Failure::usage(format!("cannot read `{}`: {error}", path.display()))
+}

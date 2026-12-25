@@ -1,0 +1,29 @@
+* Gummel-Poon npn with every resistance, leakage, knee and charge.
+vc c 0 3
+vb b 0 0.7 ac 1
+ve e 0 0
+vs s 0 -1
+q1 c b e s qm area=2 m=2
+.model qm npn is=1e-15 bf=80 br=3 nf=1.02 nr=1.01 vaf=30 var=10 ikf=5m ikr=2m ise=1e-13 ne=1.6 isc=1e-13 nc=1.7 rb=200 rbm=30 rc=20 re=2 cje=1p vje=0.8 mje=0.35 cjc=2p vjc=0.6 mjc=0.4 cjs=3p vjs=0.7 mjs=0.4 xcjc=0.6 tf=0.3n xtf=3 vtf=2 itf=5m tr=10n iss=1e-15 xtb=1.2 eg=1.12 xti=3.2 fc=0.6
+*? vb=0.6 : i(vc) i(vb) i(ve) @q1[gm] @q1[go] @q1[gpi] @q1[gmu] @q1[vbe] @q1[vbc]
+*= -3.0602565e-05 -1.1659906e-06 3.1768547e-05 0.0011542338 1.0000791e-06 3.3335869e-05 2.0000041e-12 0.5999249 -2.3999062
+*? vb=0.8 : i(vc) i(vb) i(ve) @q1[ic] @q1[ib] @q1[ie]
+*= -0.01528811 -0.00040117003 0.01568928 0.01528811 0.00040117003 -0.01568928
+*? vb=1 : i(vc) i(vb) i(ve)
+*= -0.086698691 -0.0064939443 0.093192635
+*? vb=0.8 vc=0.1 : i(vc) i(vb) i(ve)
+*= -0.007054299 -0.00097075595 0.0080250549
+*? vb=0.7 vc=-1 : i(vc) i(vb) i(ve) i(vs)
+*= 0.058583664 -0.034500291 -0.024083373 5.8983294e-13
+*? vb=0 vc=0 vs=0.6 : i(vs) i(vc)
+*= -4.7057822e-05 4.7057822e-05
+*? vb=-1 vc=5 : i(vc) i(vb)
+*= -2.4405367e-11 1.4801348e-11
+*? vb=0.7 temp=125 : i(vc) i(vb) i(ve)
+*= -0.030642432 -0.00075734999 0.031399781
+*? vb=0.8 temp=-55 : i(vc) i(vb) i(ve)
+*= -0.00015602639 -7.0527265e-06 0.00016307911
+*? vb=-1 ac=1e6 : im(i(vb)) im(i(vc)) im(i(ve)) im(i(vs))
+*= -4.1177242e-05 2.225492e-05 1.8922317e-05 5.6707966e-12
+*? vb=-1 temp=100 ac=1e6 : im(i(vb)) im(i(vc)) im(i(ve)) im(i(vs))
+*= -4.1719249e-05 2.2260364e-05 1.9458879e-05 5.8146341e-12

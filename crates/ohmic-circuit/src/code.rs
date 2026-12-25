@@ -1,0 +1,82 @@
+//! Stable codes of the diagnostics this crate reports. Codes below 0400
+//! belong to [`ohmic_syntax::code`].
+
+/// An included file cannot be read.
+pub const UNREADABLE: &str = "E0401";
+/// Files include each other in a circle.
+pub const INCLUDE_CYCLE: &str = "E0402";
+/// A library has no section with this name.
+pub const UNKNOWN_SECTION: &str = "E0403";
+/// Includes nest too deeply or are too many.
+pub const INCLUDE_LIMIT: &str = "E0404";
+/// An `.include`, `.lib` or `.endl` is malformed or has no partner.
+pub const BAD_INCLUDE: &str = "E0405";
+/// Library sections that only `.lib file section` reads.
+pub const SECTIONS_SKIPPED: &str = "W0401";
+
+/// Parameters depend on each other in a circle.
+pub const PARAMETER_CYCLE: &str = "E0501";
+/// A model, subcircuit or function is defined twice.
+pub const DUPLICATE_DEFINITION: &str = "E0502";
+/// A value was given for a parameter the netlist does not define.
+pub const UNKNOWN_OVERRIDE: &str = "E0503";
+/// A parameter has the name of a simulation variable.
+pub const RESERVED_NAME: &str = "E0504";
+/// A later `.param` replaces an earlier one.
+pub const PARAMETER_REPLACED: &str = "W0501";
+
+/// An element type that does not exist or is not supported.
+pub const UNKNOWN_ELEMENT: &str = "E0601";
+/// An element lacks nodes, a value or a model.
+pub const INCOMPLETE_ELEMENT: &str = "E0602";
+/// An element, model or subcircuit has no such parameter.
+pub const UNKNOWN_PARAMETER: &str = "E0603";
+/// More arguments than the statement can use.
+pub const TRAILING_TEXT: &str = "E0604";
+/// A value is malformed or outside its range.
+pub const BAD_VALUE: &str = "E0605";
+/// A model is not defined.
+pub const UNKNOWN_MODEL: &str = "E0606";
+/// A model has a type that does not fit or is not supported.
+pub const WRONG_MODEL: &str = "E0607";
+/// A subcircuit is not defined.
+pub const UNKNOWN_SUBCIRCUIT: &str = "E0608";
+/// An instance connects the wrong number of nodes.
+pub const WRONG_PORTS: &str = "E0609";
+/// A statement refers to an element that does not exist or has no current.
+pub const BAD_REFERENCE: &str = "E0610";
+/// Two elements have the same name.
+pub const DUPLICATE_ELEMENT: &str = "E0611";
+/// Subcircuits nest too deeply or make too many elements.
+pub const CIRCUIT_LIMIT: &str = "E0612";
+/// Known SPICE syntax that is not supported.
+pub const UNSUPPORTED: &str = "E0613";
+/// The device models rejected an element.
+pub const REJECTED_ELEMENT: &str = "E0614";
+/// A voltage is read at a node that nothing connects to.
+pub const UNKNOWN_NODE: &str = "E0615";
+/// The netlist has no elements.
+pub const EMPTY_CIRCUIT: &str = "E0616";
+/// A model parameter that only informs the reader was ignored.
+pub const INFORMATION_IGNORED: &str = "W0601";
+/// A source value was changed to a legal one, or its time points coincide.
+pub const WAVEFORM_ADJUSTED: &str = "W0602";
+
+/// A statement with an unknown keyword.
+pub const UNKNOWN_COMMAND: &str = "E0701";
+/// A SPICE statement that is not supported.
+pub const UNSUPPORTED_COMMAND: &str = "E0702";
+/// The arguments of a statement are wrong.
+pub const BAD_COMMAND: &str = "E0703";
+/// A statement that has no effect here.
+pub const COMMAND_IGNORED: &str = "W0701";
+/// An option that is not known.
+pub const UNKNOWN_OPTION: &str = "W0702";
+/// A SPICE option that has no effect here.
+pub const OPTION_IGNORED: &str = "W0703";
+/// Something requested as output does not exist or is not supported.
+pub const UNKNOWN_OUTPUT: &str = "W0704";
+/// An initial voltage is given for a node that does not exist.
+pub const UNKNOWN_INITIAL_NODE: &str = "W0705";
+/// A value depends on temperature but does not follow a temperature sweep.
+pub const FIXED_TEMPERATURE: &str = "W0706";

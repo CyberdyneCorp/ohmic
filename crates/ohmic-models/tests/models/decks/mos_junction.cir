@@ -1,0 +1,14 @@
+* Bulk junction capacitances through the drain and the bulk.
+vd d 0 0 ac 1
+vg g 0 -5
+vb b 0 -1
+m1 d g 0 b mn w=20u l=2u ad=40p as=30p pd=20u ps=15u
+m2 d g 0 b mo w=20u l=2u ad=40p as=30p pd=20u ps=15u
+.model mn nmos vto=0.7 cj=0.2m cjsw=0.3n mj=0.4 mjsw=0.3 pb=0.75 fc=0.4
+.model mo nmos vto=0.7 cbd=0.1p cbs=0.2p cj=0.5m cjsw=0.1n
+*? vd=2 ac=1e6 : im(i(vd)) im(i(vb))
+*= -3.4372453e-07 3.4372453e-07
+*? vd=-1.4 ac=1e6 : re(i(vd)) im(i(vd)) im(i(vb))
+*= -4.0240881e-06 -1.020362e-06 1.020362e-06
+*? vd=2 temp=100 ac=1e6 : im(i(vd)) im(i(vb))
+*= -3.5056582e-07 3.5056582e-07

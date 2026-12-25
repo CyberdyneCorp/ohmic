@@ -1,0 +1,59 @@
+//! What the simulation thread tells the interface.
+
+use std::time::Duration;
+
+use ohmic_base::Diagnostic;
+use ohmic_results::TableInfo;
+use ohmic_session::SourceFile;
+
+/// The outcome of one `.meas` statement: its name, and its value or a reason.
+pub(crate) type Measured = (String, Result<f64, String>);
+
+/// One piece of news from the simulation thread, in the order it happened.
+#[derive(Clone, Debug)]
+pub(crate) enum Event {
+    /// The netlist was read. Simulation follows if `ready`.
+    Loaded {
+        /// The texts that were read.
+        sources: Vec<SourceFile>,
+        /// Errors and warnings.
+        diagnostics: Vec<Diagnostic>,
+        /// The signals the netlist asks to save.
+        saves: Vec<String>,
+        /// Whether there is something to simulate.
+        ready: bool,
+    },
+    /// Something went wrong that has no place in the text.
+    Trouble(String),
+    /// An analysis starts. The label tells it from others in the same run.
+    Begin {
+        /// A name such as `tran` or `ac rload=1k`.
+        label: String,
+        /// The columns.
+        info: TableInfo,
+    },
+    /// Complete rows of the current table, one after the other.
+    Rows(Vec<f64>),
+    /// The current table is complete.
+    End,
+    /// The share of the current analysis that is done.
+    Progress(f64),
+    /// The engine fell back to this method.
+    Fallback(&'static str),
+    /// Measurements on the table with this label.
+    Measured {
+        /// The label of the table.
+        label: String,
+        /// The outcomes in the order written.
+        results: Vec<Measured>,
+    },
+    /// The simulation is over.
+    Finished {
+        /// How long it took.
+        elapsed: Duration,
+        /// Whether the user stopped it.
+        cancelled: bool,
+    },
+    /// The netlist or an included file changed on disk.
+    FileChanged,
+}

@@ -1,0 +1,29 @@
+* Junction field-effect transistors of both polarities.
+vd d 0 5
+vg g 0 -0.5 ac 1
+j1 d g 0 jm area=2 m=2
+vx x 0 -5
+vy y 0 0.5 ac 1
+j2 x y 0 jp
+.model jm njf vto=-1.5 beta=1m lambda=0.02 b=0.6 pb=0.9 rd=20 rs=10 cgs=2p cgd=1p is=1e-13 n=1.1 bex=-1.5 tcv=2m xti=3 fc=0.6
+.model jp pjf vto=-1.8 beta=0.5m lambda=0.01 cgs=2p cgd=1p rs=30 betatce=-0.5 vtotc=-2m
+*? vg=-0.5 : i(vd) i(vg) i(vx) i(vy) @j1[gm] @j1[gds] @j1[vgs] @j1[id]
+*= -0.0033102675 1.2783354e-11 0.00085247677 -6.0455727e-12 0.0073967018 6.0213862e-05 -0.50827567 0.0033102675
+*? vg=0.65 vy=-0.6 : i(vd) i(vg) i(vx) i(vy)
+*= -0.018435625 -0.00062593426 0.0028125159 4.5238235e-06
+*? vd=0.3 vx=-0.3 : i(vd) i(vx) @j1[gm] @j1[gds]
+*= -0.0016087766 0.00033302495 0.0023769863 0.0044585997
+*? vd=-2 vx=2 : i(vd) i(vg) i(vx) i(vy)
+*= 0.149072 -0.1321929 -1.5356998e+11 1.5356998e+11
+*? vd=-0.2 vx=0.2 vg=0 vy=0 : i(vd) i(vx)
+*= 0.0023390012 -0.00036112255
+*? vg=-3 vy=3 : i(vd) i(vx)
+*= -1.6400215e-11 8.01e-12
+*? temp=100 : i(vd) i(vx) i(vg)
+*= -0.0032439745 0.00074000598 3.1838642e-09
+*? temp=-40 : i(vd) i(vx)
+*= -0.0035068015 0.00094789186
+*? ac=1e6 : im(i(vg)) im(i(vd)) im(i(vy)) im(i(vx)) re(i(vd))
+*= -4.9233719e-05 1.0498466e-05 -1.2246018e-05 2.844101e-06 -0.0072591878
+*? ac=1e6 temp=100 : im(i(vg)) im(i(vd))
+*= -5.1240907e-05 1.0552009e-05

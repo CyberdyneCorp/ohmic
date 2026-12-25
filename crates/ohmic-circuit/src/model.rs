@@ -1,0 +1,150 @@
+//! Finds `.model` statements and evaluates their parameters.
+
+use std::sync::Arc;
+
+use ohmic_device::{ModelCard, ParamSet, ParamValue};
+use ohmic_syntax::{Command, Value, Word};
+
+use crate::args::Flat;
+use crate::code;
+use crate::scope::{ScopeId, Scopes};
+
+/// Model types and the names they have in other simulators.
+const KINDS: [(&str, &str); 15] = [
+    ("d", "d"),
+    ("npn", "npn"),
+    ("pnp", "pnp"),
+    ("nmos", "nmos"),
+    ("pmos", "pmos"),
+    ("njf", "njf"),
+    ("pjf", "pjf"),
+    ("sw", "sw"),
+    ("csw", "csw"),
+    ("r", "r"),
+    ("res", "r"),
+    ("c", "c"),
+    ("cap", "c"),
+    ("l", "l"),
+    ("ind", "l"),
+];
+
+/// Data sheet entries that model libraries carry and no simulator uses.
+const INFORMATION: [&str; 5] = ["mfg", "icrating", "vceo", "vds", "vendor"];
+
+/// The name that a `.model` statement defines.
+pub(crate) fn name(command: &Command) -> Option<Word> {
+    match Flat::new(&command.args).positional.next() {
+        Some(Value::Word(word)) => Some(word),
+        _ => None,
+    }
+}
+
+impl Scopes {
+    /// Whether a model with this name is visible from `scope`.
+    pub(crate) fn has_model(&self, scope: ScopeId, name: &str) -> bool {
+        self.model_scope(scope, name).is_some()
+    }
+
+    /// The card that `word` names. `kinds` are the types that fit. `None`
+    /// means that the reason was reported.
+    pub(crate) fn model(
+        &mut self,
+        scope: ScopeId,
+        word: &Word,
+        kinds: &[&str],
+    ) -> Option<Arc<ModelCard>> {
+        let Some(id) = self.model_scope(scope, &word.text) else {
+            let message = format!("the model `{}` is not defined", word.text);
+            self.error(code::UNKNOWN_MODEL, message, word.span);
+            return None;
+        };
+        let model = self[id].models.get(&word.text)?.clone();
+        let card = match model.card {
+            Some(card) => card,
+            None => {
+                let card = self.evaluate_model(id, &word.text, &model.command).map(Arc::new);
+                if let Some(model) = self[id].models.get_mut(&word.text) {
+                    model.card = Some(card.clone());
+                }
+                card
+            }
+        }?;
+        if !kinds.contains(&card.kind.as_str()) {
+            let message = format!(
+                "the model `{}` has type `{}`, but this element needs `{}`",
+                word.text,
+                card.kind,
+                kinds.join("` or `")
+            );
+            self.error(code::WRONG_MODEL, message, word.span);
+            return None;
+        }
+        Some(card)
+    }
+
+    fn model_scope(&self, scope: ScopeId, name: &str) -> Option<ScopeId> {
+        self.enclosing(scope).find(|id| self[*id].models.contains_key(name))
+    }
+
+    fn evaluate_model(
+        &mut self,
+        scope: ScopeId,
+        name: &str,
+        command: &Command,
+    ) -> Option<ModelCard> {
+        let mut flat = Flat::new(&command.args);
+        // The first value is the name, which is known.
+        let Some(Value::Word(kind)) = flat.positional.nth(1) else {
+            let message = format!("the model `{name}` needs a type, such as `d` or `nmos`");
+            self.error(code::BAD_COMMAND, message, command.name.span);
+            return None;
+        };
+        let Some((_, known)) = KINDS.iter().find(|(name, _)| *name == kind.text) else {
+            let message = format!("the model type `{}` is not supported", kind.text);
+            self.error(code::WRONG_MODEL, message, kind.span);
+            return None;
+        };
+        let mut complete = true;
+        for extra in flat.positional {
+            complete = false;
+            let message = "a model parameter is written as `name=value`";
+            self.error(code::TRAILING_TEXT, message, extra.span());
+        }
+        let mut params = ParamSet::default();
+        for (key, values) in flat.assigned {
+            let name = &key.name.text;
+            if !key.arguments.is_empty() {
+                complete = false;
+                let message = format!("`{name}(...)` is not a model parameter");
+                self.error(code::UNKNOWN_PARAMETER, message, key.name.span);
+            } else if INFORMATION.contains(&name.as_str()) {
+                let message = format!("`{name}` describes the part and does not affect the model");
+                self.warn(code::INFORMATION_IGNORED, message, key.name.span);
+            } else if let Some(value) = self.parameter_value(scope, values) {
+                params.set(name.clone(), value);
+            } else {
+                complete = false;
+            }
+        }
+        let name = format!("{}{name}", self[scope].path);
+        complete.then(|| ModelCard { name, kind: (*known).to_owned(), params })
+    }
+
+    /// One number, a list of numbers, or text in double quotes.
+    pub(crate) fn parameter_value(
+        &mut self,
+        scope: ScopeId,
+        values: &[Value],
+    ) -> Option<ParamValue> {
+        match values {
+            [Value::Text(text, _)] => Some(ParamValue::Text(text.clone())),
+            [value] => self.number(scope, value).map(ParamValue::Number),
+            _ => {
+                // Evaluate all of them, so that every mistake is reported.
+                let numbers: Vec<_> =
+                    values.iter().map(|value| self.number(scope, value)).collect();
+                numbers.into_iter().collect::<Option<Vec<f64>>>().map(ParamValue::List)
+            }
+        }
+    }
+}

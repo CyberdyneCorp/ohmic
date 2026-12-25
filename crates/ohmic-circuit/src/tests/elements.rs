@@ -1,0 +1,223 @@
+use ohmic_device::{ElementKind, SourceSpec, Waveform};
+
+use super::*;
+
+#[test]
+fn passive_elements() {
+    let deck = clean(
+        ".param rv=2k cv='1u*2'\n.model rm r (rsh=50)\n.model lm l tc1=1\n\
+         R1 a 0 1K tc=0.1,0.2\nR2 (a,b) rv m=3\nR3 a gnd rm l=10u w=2*cv\nR4 a b rm 5\n\
+         R5 a b 7 rm\nR6 a b r='rv*2' temp=50\nC1 a 0 {cv} ic=1\nC2 a 0 c=1p\n\
+         L1 a 0 1m ic=2\nL2 b 0 lm 3m",
+    );
+    let resistor = |name: &str| {
+        let spec = deck.spec(name);
+        let ElementKind::Resistor { value } = spec.kind else { panic!("{spec:?}") };
+        (value, spec.model.as_ref().map(|card| card.name.clone()), show(&spec.params))
+    };
+    let model = Some("rm".to_owned());
+    assert_eq!(resistor("r1"), (Some(1000.0), None, "tc1=0.1 tc2=0.2".to_owned()));
+    assert_eq!(resistor("r2"), (Some(2000.0), None, "m=3".to_owned()));
+    assert_eq!(resistor("r3"), (None, model.clone(), "l=0.00001 w=0.000004".to_owned()));
+    assert_eq!(resistor("r4"), (Some(5.0), model.clone(), String::new()));
+    assert_eq!(resistor("r5"), (Some(7.0), model, String::new()));
+    assert_eq!(resistor("r6"), (Some(4000.0), None, "temp=50".to_owned()));
+    assert_eq!(deck.terminals("r2"), ["a", "b"]);
+    assert_eq!(deck.terminals("r3"), ["a", "0"]);
+    assert!(matches!(deck.spec("c1").kind, ElementKind::Capacitor { value: Some(v) } if v == 2e-6));
+    assert_eq!(show(&deck.spec("c1").params), "ic=1");
+    assert!(
+        matches!(deck.spec("c2").kind, ElementKind::Capacitor { value: Some(v) } if v == 1e-12)
+    );
+    assert!(matches!(deck.spec("l2").kind, ElementKind::Inductor { value } if value == 3e-3));
+}
+
+#[test]
+fn coupled_inductors() {
+    // The coupling comes first: order does not matter.
+    let deck = clean("K1 L1 L2 0.5\nL1 a 0 4m\nL2 b 0 1m\nL3 c 0 9m\nK2 l1 l2 l3 -1");
+    let coupling = |name: &str| {
+        let ElementKind::Coupling { branches, mutual } = deck.spec(name).kind else { panic!() };
+        (branches, mutual)
+    };
+    let (branches, mutual) = coupling("k1");
+    assert_eq!(branches, [deck.branch("l1"), deck.branch("l2")]);
+    assert!((mutual - 1e-3).abs() < 1e-18);
+    assert!((coupling("k2#l1#l3").1 + 6e-3).abs() < 1e-17);
+    assert!((coupling("k2#l2#l3").1 + 3e-3).abs() < 1e-17);
+}
+
+fn source(text: &str) -> SourceSpec {
+    match &clean(&format!("{text}\n.tran 1n 2u")).spec("v1").kind {
+        ElementKind::VoltageSource(spec) => spec.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn source_values() {
+    let plain = |dc, ac_magnitude, ac_phase| SourceSpec {
+        dc: Some(dc),
+        ac_magnitude,
+        ac_phase,
+        waveform: None,
+    };
+    for (text, expected) in [
+        ("V1 a 0", plain(0.0, 0.0, 0.0)),
+        ("V1 a 0 5", plain(5.0, 0.0, 0.0)),
+        ("V1 a 0 dc {2+3} ac 1 90", plain(5.0, 1.0, 90.0)),
+        ("V1 a 0 dc=5 ac=2,45", plain(5.0, 2.0, 45.0)),
+        ("V1 a 0 ac", plain(0.0, 1.0, 0.0)),
+        ("V1 a 0 ac 1 dc 3", plain(3.0, 1.0, 0.0)),
+    ] {
+        assert_eq!(source(text), expected, "{text}");
+    }
+    let mixed = source("V1 a 0 5 sin(1 2 1k) ac 1");
+    assert_eq!((mixed.dc, mixed.ac_magnitude), (Some(5.0), 1.0));
+    assert!(matches!(mixed.waveform, Some(Waveform::Sin { .. })));
+    assert_eq!(source("V1 a 0 sin 1 2 1k ac 1").dc, None);
+}
+
+#[test]
+fn waveform_defaults_are_those_of_ngspice() {
+    // The step is 1 ns and the stop time 2 us.
+    let (step, stop) = (1e-9, 2e-6);
+    let sin = |freq, phase| Waveform::Sin { vo: 0.0, va: 1.0, freq, td: 0.0, theta: 0.0, phase };
+    let pulse = |tr, tf, pw, per| Waveform::Pulse { v1: 0.0, v2: 5.0, td: 1e-6, tr, tf, pw, per };
+    for (text, expected) in [
+        ("sin(0 1)", sin(1.0 / stop, 0.0)),
+        ("sin(0 1 0)", sin(1.0 / stop, 0.0)),
+        ("sine 0 1 1k 0 0 90", sin(1e3, 90.0)),
+        ("pulse(0 5 1u)", pulse(step, step, stop, stop)),
+        ("pulse (0, 5, 1u, 0, 0, 0, 0)", pulse(step, step, 0.0, stop)),
+        ("PULSE 0 5 1u 2n 3n", pulse(2e-9, 3e-9, 0.0, stop)),
+        ("pulse(0 5 1u 2n 3n 4n 5n 0)", pulse(2e-9, 3e-9, 4e-9, 5e-9)),
+        ("exp(0 1)", exp(step, step, 2.0 * step, step)),
+        ("exp(0 1 1u 2u 3u 4u)", exp(1e-6, 2e-6, 3e-6, 4e-6)),
+        ("sffm(0 1 1meg 2 10k)", sffm(1e6, 2.0, 1e4)),
+        // 5/tstop and 500/tstop, with the index limited to their ratio.
+        ("sffm(0 1)", sffm(5.0 / stop, 0.01, 500.0 / stop)),
+    ] {
+        assert_eq!(source(&format!("V1 a 0 {text}")).waveform, Some(expected), "{text}");
+    }
+}
+
+fn exp(td1: f64, tau1: f64, td2: f64, tau2: f64) -> Waveform {
+    Waveform::Exp { v1: 0.0, v2: 1.0, td1, tau1, td2, tau2 }
+}
+
+fn sffm(fc: f64, mdi: f64, fs: f64) -> Waveform {
+    Waveform::Sffm { vo: 0.0, va: 1.0, fc, mdi, fs }
+}
+
+#[test]
+fn piecewise_linear_sources() {
+    let points = vec![(0.0, 0.0), (1.0, 2.0), (3.0, 1.0)];
+    for (text, repeat, delay) in [
+        ("pwl(0 0 1 2 3 1)", None, 0.0),
+        ("pwl(0 0, 1 2, 3 1) r=1 td=5", Some(1.0), 5.0),
+        ("pwl 0 0 1 2 3 1 r=-1", None, 0.0),
+    ] {
+        let expected = Waveform::Pwl { points: points.clone(), repeat, delay };
+        assert_eq!(source(&format!("V1 a 0 {text}")).waveform, Some(expected), "{text}");
+    }
+}
+
+#[test]
+fn linear_controlled_sources() {
+    let deck =
+        clean("V1 a 0 1\nE1 b 0 a 0 2\nG1 b 0 (a,b) 3 m=2\nF1 b 0 V1 4\nH1 c 0 v1 {5}\nR1 c b 1");
+    let (a, b) = (deck.node("a"), deck.node("b"));
+    let ground = Unknown::GROUND;
+    assert!(
+        matches!(deck.spec("e1").kind, ElementKind::Vcvs { control, gain } if control == [a, ground] && gain == 2.0)
+    );
+    assert!(
+        matches!(deck.spec("g1").kind, ElementKind::Vccs { control, gain } if control == [a, b] && gain == 3.0)
+    );
+    assert_eq!(show(&deck.spec("g1").params), "m=2");
+    let v1 = deck.branch("v1");
+    assert!(
+        matches!(deck.spec("f1").kind, ElementKind::Cccs { control, gain } if control == v1 && gain == 4.0)
+    );
+    assert!(
+        matches!(deck.spec("h1").kind, ElementKind::Ccvs { control, gain } if control == v1 && gain == 5.0)
+    );
+}
+
+#[test]
+fn behavioral_sources() {
+    let deck = clean(
+        ".param k=3\n.func sq(x) {x*x}\nV1 a 0 1\nR1 b 0 1\n\
+         B1 b 0 v = k*sq(v(a,b)) +\n+ time*temper\nB2 b 0 i=i(v1)*v(a) + v(0) tc1=0.1 m=2\n\
+         B3 c 0 v={i(b1)}\nE1 c d VALUE = {v(a)*2}\nG1 c 0 cur='v(a)' m=2\nR2 c d 1",
+    );
+    let (a, b, v1) = (deck.node("a"), deck.node("b"), deck.branch("v1"));
+    let (value, slopes) = deck.evaluate("b1", &[(a, 5.0), (b, 1.0)]);
+    assert_eq!((value, slopes), (3.0 * 16.0 + 13.5, vec![(a, 24.0), (b, -24.0)]));
+    let (value, slopes) = deck.evaluate("b2", &[(a, 5.0), (v1, 2.0)]);
+    assert_eq!((value, slopes), (10.0, vec![(v1, 5.0), (a, 2.0)]));
+    assert_eq!(show(&deck.spec("b2").params), "tc1=0.1 m=2");
+    assert_eq!(deck.evaluate("b3", &[(deck.branch("b1"), 7.0)]).0, 7.0);
+    assert_eq!(deck.evaluate("e1", &[(a, 7.0)]).0, 14.0);
+    assert!(matches!(deck.spec("g1").kind, ElementKind::BehavioralCurrent(_)));
+}
+
+#[test]
+fn polynomials_become_expressions() {
+    let deck = clean(
+        "V1 a 0 1\nV2 b 0 1\nR1 c 0 1\nE1 c 0 POLY(1) a 0 1 2 3\nE2 c 0 poly(1) a 0 4\n\
+         G1 c 0 poly(2) a 0 b 0 1 2 3 4 5 6\nF1 c 0 poly(2) v1 v2 0 0 0 0 1\n\
+         H1 d 0 POLY 1 v1 0 0 2\nR2 d 0 1\nE3 c d table {v(a)} = (0,0) (1,2) (2,2)",
+    );
+    let (a, b) = (deck.node("a"), deck.node("b"));
+    let (i1, i2) = (deck.branch("v1"), deck.branch("v2"));
+    assert_eq!(deck.evaluate("e1", &[(a, 2.0)]), (17.0, vec![(a, 14.0)]));
+    assert_eq!(deck.evaluate("e2", &[(a, 2.0)]), (8.0, vec![(a, 4.0)]));
+    // 1 + 2a + 3b + 4a² + 5ab + 6b²
+    let (value, slopes) = deck.evaluate("g1", &[(a, 2.0), (b, 3.0)]);
+    assert_eq!((value, slopes), (114.0, vec![(a, 33.0), (b, 49.0)]));
+    assert_eq!(deck.evaluate("f1", &[(i1, 2.0), (i2, 3.0)]).0, 6.0);
+    assert_eq!(deck.evaluate("h1", &[(i1, 3.0)]).0, 18.0);
+    assert_eq!(deck.evaluate("e3", &[(a, 0.25)]), (0.5, vec![(a, 2.0)]));
+}
+
+#[test]
+fn semiconductors_and_switches() {
+    let deck = clean(
+        ".model 1n4148 d(is=1n, n=1.5 mfg_code=\"X\")\n.model qn NPN bf=100\n.model jn njf\n\
+         .model nch nmos level = 1 vto = 0.7\n.model sm sw(vt=1 ron=1)\n.model wm csw it=1m\n\
+         D1 a 0 1N4148 2 off\nQ1 c b 0 qn\nQ2 c b 0 s qn 3 ic=0.6,5\nJ1 c b 0 jn area=2\n\
+         M1 c b 0 0 nch w=10u l=1u ic=(1,2,3)\nV1 a 0 1\nS1 a b c 0 sm on\nW1 a b v1 wm\nR1 s b 1",
+    );
+    let d1 = deck.spec("d1");
+    let card = d1.model.as_ref().unwrap();
+    assert_eq!((card.name.as_str(), card.kind.as_str()), ("1n4148", "d"));
+    assert_eq!(show(&card.params), "is=0.000000001 n=1.5 mfg_code=X");
+    assert_eq!(show(&d1.params), "off=1 area=2");
+    assert_eq!(deck.terminals("q1"), ["c", "b", "0"]);
+    assert_eq!(deck.terminals("q2"), ["c", "b", "0", "s"]);
+    assert_eq!(show(&deck.spec("q2").params), "ic=[0.6, 5.0] area=3");
+    assert_eq!(show(&deck.spec("m1").params), "w=0.00001 l=0.000001 ic=[1.0, 2.0, 3.0]");
+    assert_eq!(show(&deck.spec("s1").params), "on=1");
+    let (c, v1) = (deck.node("c"), deck.branch("v1"));
+    assert!(
+        matches!(deck.spec("s1").kind, ElementKind::VoltageSwitch { control } if control == [c, Unknown::GROUND])
+    );
+    assert!(
+        matches!(deck.spec("w1").kind, ElementKind::CurrentSwitch { control } if control == v1)
+    );
+}
+
+#[test]
+fn a_node_may_share_the_name_of_a_model() {
+    let deck = clean(".model sub d\n.model q npn\nQ1 c b 0 sub q\nR1 c b 1\nR2 sub b 1");
+    assert_eq!(deck.terminals("q1"), ["c", "b", "0", "sub"]);
+}
+
+#[test]
+fn elements_share_one_model_card() {
+    let deck = clean(".model dm d\nD1 a 0 dm\nD2 a 0 dm");
+    let card = |name: &str| deck.spec(name).model.clone().unwrap();
+    assert!(std::sync::Arc::ptr_eq(&card("d1"), &card("d2")));
+}

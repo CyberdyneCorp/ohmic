@@ -1,0 +1,61 @@
+measure fixtures
+v1 in 0 dc 0 ac 1 pulse(0 5 10u 2u 2u 40u 100u)
+r1 in out 1k
+c1 out 0 10n
+l1 out x 1m
+r2 x 0 2k
+.control
+set filetype=ascii
+set numdgt=16
+set measureprec=12
+tran 4u 220u
+write tran.raw time v(in) v(out) i(v1)
+meas tran delay trig v(in) val=2.5 rise=1 targ v(out) val=1.5 rise=1
+meas tran delay2 trig v(in) val=2.5 fall=1 targ v(out) val=1.5 rise=2
+meas tran delay3 trig at=20u targ v(out) val=1 cross=last
+meas tran dtd trig v(in) val=1 td=60u rise=1 targ v(out) val=1 td=60u fall=1
+meas tran w1 when v(out)=2
+meas tran w2 when v(out)=v(in)
+meas tran w3 when v(out)=2 fall=last
+meas tran w4 when v(out)=2 cross=3
+meas tran f1 find v(in) at=11u
+meas tran f2 find v(in) when v(out)=1 fall=1
+meas tran d1 deriv v(out) at=25.3u
+meas tran d2 deriv v(out) when v(out)=1 rise=1
+meas tran a1 avg v(out)
+meas tran a2 avg v(out) from=15u to=77u
+meas tran r1 rms v(out)
+meas tran r2 rms v(out) from=15u to=77u
+meas tran i1 integ v(out)
+meas tran i2 integ v(out) from=15u to=77u
+meas tran mn min v(out)
+meas tran mx max v(out)
+meas tran p1 pp v(out)
+meas tran mna min_at v(out)
+meas tran mxa max_at v(out)
+meas tran mx2 max v(out) from=60u to=90u
+meas tran atd avg v(out) td=15u to=77u
+fourier 10k v(out)
+ac dec 5 100 1meg
+write ac.raw
+meas ac ag find vdb(out) at=1k
+meas ac ap find vp(out) at=1k
+meas ac am max vm(out)
+meas ac ama max_at vm(out)
+meas ac af when vdb(out)=-10 rise=1
+meas ac af2 when vdb(out)=-10 fall=1
+meas ac ar find v(out) at=30k
+meas ac ai find vi(out) at=30k
+meas ac aa avg vm(out) from=1k to=100k
+dc v1 2 -1 -0.25
+write dc.raw
+meas dc c1 find v(out) at=0.6
+meas dc c2 when v(out)=0.5
+meas dc c3 avg v(out) from=0 to=1.1
+meas dc c4 integ v(out) from=0 to=1.1
+meas dc c5 rms v(out) from=0 to=1.1
+meas dc c6 when v(out)=0.5 fall=1
+meas dc c7 when v(out)=0.5 rise=1
+quit
+.endc
+.end

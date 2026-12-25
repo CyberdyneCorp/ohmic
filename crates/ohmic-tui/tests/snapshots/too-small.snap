@@ -1,0 +1,14 @@
+termite snapshot v1 19x4
+-- text
+|Window too small   |
+|                   |
+|                   |
+|                   |
+-- styles
+|AAAAAAAAAAAAAAAABBB|
+|BBBBBBBBBBBBBBBBBBB|
+|BBBBBBBBBBBBBBBBBBB|
+|BBBBBBBBBBBBBBBBBBB|
+-- legend
+A fg=#9c9c9c bg=#191919
+B fg=#efefef bg=#191919

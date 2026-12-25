@@ -1,0 +1,15 @@
+* Forward-biased charges without base resistance modulation.
+vc c 0 3
+vb b 0 0.7 ac 1
+q1 c b 0 qm
+.model qm npn is=1e-15 bf=80 vaf=30 ikf=5m rb=50 cje=1p cjc=2p tf=0.3n xtf=3 vtf=2 itf=5m tr=10n xcjc=0.7 nkf=0.6 ibe=2e-15 ibc=3e-15 kf=1e-14 af=1.1
+*? vb=0.7 : i(vc) i(vb)
+*= -0.00096577518 -1.3802624e-05
+*? vb=0.7 ac=1e7 : re(i(vb)) im(i(vb)) re(i(vc)) im(i(vc))
+*= -0.00055075959 -0.00080003094 -0.030211519 0.0012835242
+*? vb=0.85 ac=1e7 : re(i(vb)) im(i(vb)) re(i(vc)) im(i(vc))
+*= -0.012829947 -0.0014575009 -0.07723164 0.01548448
+*? vb=0.8 vc=0.2 ac=1e7 : re(i(vb)) im(i(vb)) re(i(vc)) im(i(vc))
+*= -0.009981679 -0.004317116 -0.068365642 0.029463486
+*? vb=0.7 temp=80 ac=1e7 : re(i(vb)) im(i(vb)) re(i(vc)) im(i(vc))
+*= -0.0051629795 -0.002794395 -0.0750261 0.014075845

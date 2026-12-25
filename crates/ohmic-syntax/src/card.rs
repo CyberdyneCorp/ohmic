@@ -1,0 +1,299 @@
+//! Splits source text into cards: statements with their continuation lines
+//! joined and comments removed.
+
+use std::ops::Range;
+
+use ohmic_base::{Diagnostic, SourceId, Span};
+
+use crate::code;
+
+/// One statement as text, which remembers where every byte came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Card {
+    text: String,
+    source: SourceId,
+    /// Start of each joined piece in `text` and in the source.
+    pieces: Vec<(usize, usize)>,
+}
+
+impl Card {
+    /// The statement without comments, on one line.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The place in the source of a byte range of [`text`](Self::text).
+    #[must_use]
+    pub fn span(&self, range: Range<usize>) -> Span {
+        let start = self.position(range.start);
+        // Mapping the last byte, not the end, keeps a range that stops at the
+        // end of a line from reaching into the next one.
+        let end = if range.end > range.start { self.position(range.end - 1) + 1 } else { start };
+        Span::new(self.source, start as u32, end as u32)
+    }
+
+    /// The place of the whole statement.
+    #[must_use]
+    pub fn whole(&self) -> Span {
+        self.span(0..self.text.len())
+    }
+
+    /// The first word in lower case, such as `.param` or `r1`.
+    #[must_use]
+    pub fn keyword(&self) -> String {
+        first_word(&self.text).to_ascii_lowercase()
+    }
+
+    fn position(&self, offset: usize) -> usize {
+        let index = self.pieces.partition_point(|piece| piece.0 <= offset).max(1) - 1;
+        let (joined, source) = self.pieces[index];
+        source + (offset - joined)
+    }
+
+    fn append(&mut self, content: &str, source: usize) {
+        self.text.push(' ');
+        self.pieces.push((self.text.len(), source));
+        self.text.push_str(content);
+    }
+}
+
+/// The cards of one source.
+#[derive(Clone, Debug, Default)]
+pub struct Cards {
+    /// The title line, when the source has one.
+    pub title: String,
+    /// The statements in order, up to `.end`.
+    pub cards: Vec<Card>,
+    /// Problems found while splitting.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Splits `text` into cards. The first line of the main netlist is its title;
+/// included files have none, so they pass `has_title` as false.
+///
+/// `text` must be shorter than 4 GiB, the reach of a [`Span`].
+#[must_use]
+pub fn split_cards(source: SourceId, text: &str, has_title: bool) -> Cards {
+    let mut splitter = Splitter { source, out: Cards::default(), script: None, end: None };
+    let mut offset = 0;
+    let mut lines = text.split_inclusive('\n');
+    if text.starts_with('\u{feff}') {
+        offset = '\u{feff}'.len_utf8();
+        lines = text[offset..].split_inclusive('\n');
+    }
+    if has_title && let Some(line) = lines.next() {
+        splitter.title(line, offset);
+        offset += line.len();
+    }
+    for line in lines {
+        splitter.line(line, offset);
+        offset += line.len();
+    }
+    splitter.finish()
+}
+
+struct Splitter {
+    source: SourceId,
+    out: Cards,
+    /// Where the open `.control` block started.
+    script: Option<Span>,
+    /// How many cards precede `.end`.
+    end: Option<usize>,
+}
+
+impl Splitter {
+    fn title(&mut self, line: &str, offset: usize) {
+        let title = line.trim();
+        title.clone_into(&mut self.out.title);
+        if title.starts_with('.') {
+            let span = self.span(offset, title.len());
+            let message = "the first line of a netlist is its title, so this statement is not read";
+            self.out.diagnostics.push(
+                Diagnostic::warning(code::TITLE_IS_STATEMENT, message, span)
+                    .with_help("put a title line above it"),
+            );
+        }
+    }
+
+    fn line(&mut self, line: &str, offset: usize) {
+        let indent = line.len() - line.trim_start().len();
+        let body = line.trim();
+        if body.is_empty() || body.starts_with(['*', '#']) {
+            return;
+        }
+        let word = first_word(body);
+        if self.script.is_some() {
+            if word.eq_ignore_ascii_case(".endc") {
+                self.script = None;
+            }
+            return;
+        }
+        let content = strip_comment(body);
+        if content.is_empty() {
+            return;
+        }
+        let start = offset + indent;
+        if word.eq_ignore_ascii_case(".control") {
+            let span = self.span(start, word.len());
+            self.script = Some(span);
+            let message = "the `.control` script is not run: scripts are not supported";
+            self.out.diagnostics.push(Diagnostic::warning(code::SCRIPT_SKIPPED, message, span));
+        } else if let Some(rest) = content.strip_prefix('+') {
+            self.continuation(rest, start);
+        } else if word.eq_ignore_ascii_case(".end") && self.end.is_none() {
+            self.end = Some(self.out.cards.len());
+        } else {
+            let pieces = vec![(0, start)];
+            self.out.cards.push(Card { text: content.to_owned(), source: self.source, pieces });
+        }
+    }
+
+    fn continuation(&mut self, rest: &str, start: usize) {
+        let content = rest.trim_start();
+        let skipped = 1 + rest.len() - content.len();
+        // A continuation right after `.end` belongs to `.end`, which has no arguments.
+        let after_end = self.end == Some(self.out.cards.len());
+        match self.out.cards.last_mut() {
+            Some(card) if !after_end => card.append(content, start + skipped),
+            _ => {
+                let message = "this line continues a statement, but there is none before it";
+                let span = self.span(start, 1);
+                self.out.diagnostics.push(Diagnostic::error(
+                    code::STRAY_CONTINUATION,
+                    message,
+                    span,
+                ));
+            }
+        }
+    }
+
+    fn finish(mut self) -> Cards {
+        if let Some(span) = self.script {
+            let message = "this `.control` block has no `.endc`";
+            self.out.diagnostics.push(Diagnostic::error(code::UNCLOSED_SCRIPT, message, span));
+        }
+        if let Some(end) = self.end
+            && let Some(card) = self.out.cards.get(end)
+        {
+            let message = "statements after `.end` are not read";
+            let warning = Diagnostic::warning(code::TEXT_AFTER_END, message, card.whole());
+            self.out.diagnostics.push(warning);
+            self.out.cards.truncate(end);
+        }
+        self.out
+    }
+
+    fn span(&self, start: usize, length: usize) -> Span {
+        Span::new(self.source, start as u32, (start + length) as u32)
+    }
+}
+
+fn first_word(text: &str) -> &str {
+    text.split_whitespace().next().unwrap_or_default()
+}
+
+/// Removes a trailing `$`, `;` or `//` comment that is not inside quotes.
+fn strip_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    // File names may contain `//`, so on these lines it needs a space before it.
+    let paths = [".include", ".inc", ".lib"];
+    let is_path = paths.iter().any(|word| first_word(line).eq_ignore_ascii_case(word));
+    let mut at = 0;
+    while at < bytes.len() {
+        let spaced = at == 0 || matches!(bytes[at - 1], b' ' | b'\t' | b',');
+        let comment = match bytes[at] {
+            b';' => true,
+            // `$` is legal inside names, so it only starts a comment after a space.
+            b'$' => spaced,
+            b'/' => bytes.get(at + 1) == Some(&b'/') && (spaced || !is_path),
+            quote @ (b'\'' | b'"') => {
+                // A quote that is not closed on this line is an ordinary character.
+                let rest = &bytes[at + 1..];
+                at += rest.iter().position(|&byte| byte == quote).map_or(0, |length| length + 1);
+                false
+            }
+            _ => false,
+        };
+        if comment {
+            return line[..at].trim_end();
+        }
+        at += 1;
+    }
+    line
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn split(text: &str) -> Cards {
+        split_cards(SourceId(0), text, true)
+    }
+
+    fn texts(cards: &Cards) -> Vec<&str> {
+        cards.cards.iter().map(Card::text).collect()
+    }
+
+    fn codes(cards: &Cards) -> Vec<&str> {
+        cards.diagnostics.iter().map(|diagnostic| diagnostic.code).collect()
+    }
+
+    #[test]
+    fn title_comments_and_continuations() {
+        let cards = split(
+            "* My title ; kept\n* note\nR1 a b\n\n* between\n  + 1k ; hey\n\
+             C1 a$x 0 1p $ gone\nV1 a 0 5//gone\n.end\n",
+        );
+        assert_eq!(cards.title, "* My title ; kept");
+        assert_eq!(texts(&cards), ["R1 a b 1k", "C1 a$x 0 1p", "V1 a 0 5"]);
+        assert!(cards.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn quotes_protect_comment_characters() {
+        assert_eq!(strip_comment(".include \"a;b//c.lib\" ; x"), ".include \"a;b//c.lib\"");
+        assert_eq!(strip_comment(".include a//b.lib // x"), ".include a//b.lib");
+        assert_eq!(strip_comment("R1 a 0 5 ; don't"), "R1 a 0 5");
+    }
+
+    #[test]
+    fn spans_point_into_the_right_physical_line() {
+        let text = "t\r\nR1 a\r\n+  bcd 1k\r\n";
+        let cards = split(text);
+        let card = &cards.cards[0];
+        assert_eq!(card.text(), "R1 a bcd 1k");
+        let span = card.span(5..8);
+        assert_eq!(&text[span.start as usize..span.end as usize], "bcd");
+        let first = card.span(3..4);
+        assert_eq!(&text[first.start as usize..first.end as usize], "a");
+        assert_eq!(card.whole().line_column(text), (2, 1));
+    }
+
+    #[test]
+    fn a_continuation_needs_a_statement() {
+        assert_eq!(codes(&split("t\n+ 1k\n")), ["E0101"]);
+        assert_eq!(codes(&split("t\nR1 a 0 1\n.end\n+ 1k\n")), ["E0101"]);
+    }
+
+    #[test]
+    fn scripts_are_reported_and_skipped() {
+        let cards = split("t\n.control\nrun\nplot v(a)\n.ENDC\nR1 a 0 1\n");
+        assert_eq!(texts(&cards), ["R1 a 0 1"]);
+        assert_eq!(codes(&cards), ["W0101"]);
+        assert_eq!(codes(&split("t\n.control\nrun\n")), ["W0101", "E0102"]);
+    }
+
+    #[test]
+    fn text_after_end_is_reported() {
+        let cards = split("t\nR1 a 0 1\n.END\n* fine\nR2 a 0 1\n");
+        assert_eq!((texts(&cards), codes(&cards)), (vec!["R1 a 0 1"], vec!["W0102"]));
+    }
+
+    #[test]
+    fn a_statement_in_the_title_line_is_suspicious() {
+        assert_eq!(codes(&split(".param a=1\nR1 a 0 1\n")), ["W0103"]);
+        assert!(split("").cards.is_empty());
+        assert_eq!(split("\u{feff}title\nR1").title, "title");
+    }
+}

@@ -1,0 +1,110 @@
+//! Input that a model does not support must be refused by name.
+
+use ohmic_device::{ElementKind, ParamValue, Waveform};
+
+use crate::circuit::Circuit;
+use crate::deck::Deck;
+
+fn refusal(deck: Deck) -> String {
+    match Circuit::from_deck(deck, Default::default()) {
+        Ok(_) => panic!("the circuit was accepted"),
+        Err(error) => error.to_string(),
+    }
+}
+
+/// Element, deck, and what the message must mention.
+const REFUSED: &[(&str, &str, &str)] = &[
+    ("r1", "r1 a 0", "missing"),
+    ("r1", "r1 a 0 1k foo=1", "foo"),
+    ("r1", "r1 a 0 1k ac=2k", "ac"),
+    ("r1", "r1 a 0 1k m=0", "m"),
+    ("r1", "r1 a 0 1k temp=10 dtemp=5", "dtemp"),
+    ("r1", "r1 a 0 rm\n.model rm r tc1=1m", "resistance"),
+    ("r1", "r1 a 0 rm l=1u\n.model rm r rsh=10 short=1u", "length"),
+    ("r1", "r1 a 0 1k rm\n.model rm r bar=1", "bar"),
+    ("r1", "r1 a 0 1k rm\n.model rm c", "`r`"),
+    ("c1", "c1 a 0 cm\n.model cm c cj=1", "`l`"),
+    ("c1", "c1 a 0 1n foo=1", "foo"),
+    ("l1", "l1 a 0 1n foo=1", "foo"),
+    ("e1", "e1 a 0 b 0 2 m=2", "m"),
+    ("s1", "s1 a 0 b 0", "model"),
+    ("s1", "s1 a 0 b 0 sm\n.model sm csw", "csw"),
+    ("s1", "s1 a 0 b 0 sm on off\n.model sm sw", "off"),
+    ("s1", "s1 a 0 b 0 sm\n.model sm sw ron=0", "ron"),
+    ("d1", "d1 a 0", "model"),
+    ("d1", "d1 a 0 dm\n.model dm d level=3", "level"),
+    ("d1", "d1 a 0 dm\n.model dm d foo=3", "foo"),
+    ("d1", "d1 a 0 dm\n.model dm d rth0=3", "rth0"),
+    ("d1", "d1 a 0 dm\n.model dm d m=1", "m"),
+    ("d1", "d1 a 0 dm\n.model dm d is=0", "is"),
+    ("d1", "d1 a 0 dm foo=3\n.model dm d", "foo"),
+    ("d1", "d1 a 0 dm temp=2000\n.model dm d", "potential"),
+    ("q1", "q1 a b 0 qm\n.model qm d", "npn"),
+    ("q1", "q1 a b 0 qm\n.model qm npn level=4", "level"),
+    ("q1", "q1 a b 0 qm\n.model qm npn quasimod=1", "quasimod"),
+    ("q1", "q1 a b 0 qm\n.model qm npn ibe=1e-15", "ibc"),
+    ("q1", "q1 a b 0 qm\n.model qm npn subs=2", "subs"),
+    ("q1", "q1 a b 0 qm\n.model qm npn xcjc=2", "xcjc"),
+    ("q1", "q1 a b 0 qm foo=1\n.model qm npn", "foo"),
+    ("j1", "j1 a b 0 jm\n.model jm njf level=2", "level"),
+    ("j1", "j1 a b 0 jm\n.model jm njf foo=2", "foo"),
+    ("j1", "j1 a b 0 jm foo=1\n.model jm njf", "foo"),
+    ("m1", "m1 a b 0 0 mm\n.model mm nmos level=8", "level"),
+    ("m1", "m1 a b 0 0 mm\n.model mm nmos theta=1", "theta"),
+    ("m1", "m1 a b 0 0 mm\n.model mm nmos tox=10n nsub=1e9", "nsub"),
+    ("m1", "m1 a b 0 0 mm l=1u\n.model mm nmos ld=0.5u", "length"),
+    ("m1", "m1 a b 0 0 mm foo=1\n.model mm nmos", "foo"),
+];
+
+#[test]
+fn unsupported_input_is_refused_by_name() {
+    for (element, deck, mention) in REFUSED {
+        let message = refusal(Deck::parse(deck));
+        assert!(message.contains(element) && message.contains(mention), "{deck}\n{message}");
+    }
+}
+
+#[test]
+fn wrong_number_of_terminals() {
+    for deck in [
+        "r1 a 0 1",
+        "d1 a 0 dm\n.model dm d",
+        "q1 a b 0 qm\n.model qm npn",
+        "m1 a b 0 0 mm\n.model mm nmos",
+    ] {
+        let mut deck = Deck::parse(deck);
+        deck.elements[0].terminals.pop();
+        assert!(refusal(deck).contains("terminals"));
+    }
+}
+
+#[test]
+fn sources_refuse_bad_waveforms_multipliers_and_models() {
+    let mut deck = Deck::parse("v1 a 0 1");
+    if let ElementKind::VoltageSource(source) = &mut deck.elements[0].kind {
+        source.waveform = Some(Waveform::Pwl { points: vec![], repeat: None, delay: 0.0 });
+    }
+    assert!(refusal(deck).contains("v1"));
+    let mut deck = Deck::parse("i1 a 0 1");
+    deck.elements[0].params.set("m", ParamValue::Number(-1.0));
+    assert!(refusal(deck).contains("`m`"));
+    let mut deck = Deck::parse("d1 a 0 dm\nv1 a 0 1\n.model dm d");
+    deck.elements[1].model = deck.elements[0].model.clone();
+    assert!(refusal(deck).contains("dm"));
+}
+
+#[test]
+fn text_where_a_number_belongs() {
+    let mut deck = Deck::parse("r1 a 0 1k");
+    deck.elements[0].params.set("m", ParamValue::Text("many".into()));
+    assert!(refusal(deck).contains("`m`"));
+}
+
+#[test]
+fn an_inductor_cannot_couple_to_itself() {
+    let mut deck = Deck::parse("l1 a 0 1u\nl2 b 0 1u\nk1 l1 l2 0.5");
+    if let ElementKind::Coupling { branches, .. } = &mut deck.elements[2].kind {
+        branches[1] = branches[0];
+    }
+    assert!(refusal(deck).contains("k1"));
+}

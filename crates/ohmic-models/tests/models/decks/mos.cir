@@ -1,0 +1,29 @@
+* MOS transistors of both polarities, static behaviour.
+vd d 0 3
+vg g 0 2
+vs s 0 0
+vb b 0 -1
+m1 d g s b mn w=20u l=2u ad=40p as=30p pd=20u ps=15u
+vx x 0 -3
+vy y 0 -2
+m2 x y 0 0 mp w=30u l=1.5u nrd=5 nrs=3 ad=10p as=10p
+m3 d y 0 0 mq
+.model mn nmos vto=0.7 kp=50u gamma=0.5 phi=0.7 lambda=0.03 rd=30 rs=20 js=1u ld=0.1u is=1e-15 cj=0.2m cjsw=0.3n pb=0.75 mj=0.4 mjsw=0.3
+.model mp pmos tox=20n nsub=2e16 uo=250 lambda=0.05 rsh=40 ld=0.05u nss=1e10 tpg=1
+.model mq nmos vto=-3 lambda=0.01
+*? vg=2 : i(vd) i(vg) i(vs) i(vb) i(vx) @m1[id] @m1[gm] @m1[gds] @m1[gmbs] @m1[von] @m1[vdsat]
+*= -0.00034927291 0 0.0003389729 4.9966803e-12 0.0013056156 0.0003389729 0.00064057969 9.3338833e-06 0.00012258137 0.93488884 1.0583317
+*? vd=0.4 vx=-0.4 : i(vd) i(vs) i(vx) @m1[gm] @m1[gds] @m1[gmbs]
+*= -0.00019663397 0.00019020837 0.00040231495 0.00021948002 0.00038300246 4.2036367e-05
+*? vd=-0.4 vb=-0.6 vx=0.4 : i(vd) i(vs) i(vb) i(vx)
+*= 0.00032078927 -0.00031109883 8.0318099e-13 -0.00047483493
+*? vg=0.5 vy=-0.3 : i(vd) i(vx)
+*= -7.5087007e-05 3.2803214e-06
+*? vb=0.4 : i(vd) i(vs)
+*= -0.00060667715 0.00059637724
+*? vb=0.7 : i(vd) i(vs) i(vb)
+*= -0.00068315704 0.00068288943 -1.0032395e-05
+*? temp=125 : i(vd) i(vs) i(vx)
+*= -0.00028412579 0.00027598758 0.0010759285
+*? temp=-55 : i(vd) i(vs) i(vx)
+*= -0.00046571061 0.00045162118 0.0016710201

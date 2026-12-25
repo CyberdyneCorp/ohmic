@@ -1,9 +1,28 @@
 //! Measurements and Fourier analysis over results.
+//!
+//! [`evaluate`] runs `.meas` statements on a table and [`fourier`] gives the
+//! harmonics that `.four` prints. Waveforms are straight lines between their
+//! samples; events, windows and averages are exact for those lines.
+//!
+//! Signals are named as [`ohmic_results::Signal::resolve`] describes. In AC
+//! tables a plain `v(out)` means its real part and `vp(out)` is in radians,
+//! both as in ngspice.
 
 use std::collections::HashMap;
 
 use ohmic_base::{Diagnostic, Span};
 use ohmic_results::Table;
+
+pub mod code;
+mod evaluate;
+mod fourier;
+mod options;
+mod scope;
+mod statement;
+mod token;
+mod wave;
+
+pub use fourier::{Fourier, FourierOptions, Harmonic, fourier};
 
 /// The value of one `.meas` statement, or why it has none.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,9 +39,12 @@ pub struct Measurement {
 /// happens gives an error value; a malformed statement gives a diagnostic.
 #[must_use]
 pub fn evaluate(
-    _statements: &[(String, Span)],
-    _table: &Table,
-    _parameters: &HashMap<String, f64>,
+    statements: &[(String, Span)],
+    table: &Table,
+    parameters: &HashMap<String, f64>,
 ) -> (Vec<Measurement>, Vec<Diagnostic>) {
-    (Vec::new(), Vec::new())
+    evaluate::evaluate(statements, table, parameters)
 }
+
+#[cfg(test)]
+mod ngspice_tests;

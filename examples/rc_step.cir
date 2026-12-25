@@ -1,0 +1,24 @@
+RC low-pass filter driven by a step
+* A 1 V step charges a capacitor through a resistor.
+*
+* Expected, with tau = r * c = 1 ms and v(out) = 1 - exp(-t / tau):
+*   vtau  = 1 - 1/e       = 632.121 mV   the output after one time constant
+*   thalf = tau * ln(2)   = 693.147 us   when it passes 0.5 V
+*   trise = tau * ln(9)   = 2.19722 ms   from 10 % to 90 %
+*
+* Try: ohmic run examples/rc_step.cir -o rc_step.csv
+
+.param r=1k c=1u
+
+* The step rises in 1 ns, a millionth of tau, so it counts as ideal.
+Vin in  0   pulse(0 1 0 1n 1n 1 2)
+R1  in  out {r}
+C1  out 0   {c}
+
+* The last value limits the time step, which keeps the error below 0.1 %.
+.tran 10u 8m 0 10u
+
+.meas tran vtau  find v(out) at=1m
+.meas tran thalf when v(out)=0.5
+.meas tran trise trig v(out) val=0.1 rise=1 targ v(out) val=0.9 rise=1
+.end

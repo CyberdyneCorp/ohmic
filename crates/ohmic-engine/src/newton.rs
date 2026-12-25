@@ -1,0 +1,332 @@
+//! Newton iteration on the residual of the circuit equations.
+
+use ohmic_base::{CancelToken, SimError, SimResult, Unknown};
+use ohmic_device::{Circuit, Topology, UnknownKind};
+use ohmic_linalg::{LinalgError, SparseLu};
+
+use crate::evaluate::{Conditions, Evaluation, Solution};
+use crate::matrix::MatrixMap;
+use crate::solver;
+
+/// Conductance that holds a node at a fixed voltage. It overrides ordinary
+/// devices but yields to a voltage source on the same node, as in ngspice.
+const PIN_CONDUCTANCE: f64 = 1e10;
+
+/// Below this share of its tolerance, an update shows on its own that the
+/// iteration has arrived. The residual test alone would never pass where large
+/// currents of one batch cancel, because their size is then not known, nor
+/// where rounding errors of large currents exceed `abstol`.
+const NEGLIGIBLE_UPDATE: f64 = 1e-2;
+
+/// The equations to solve: the devices plus the terms the engine adds.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Problem<'a> {
+    /// Time, sources and junction conductance.
+    pub(crate) conditions: Conditions,
+    /// The rate of change of the charges, unless they are at rest.
+    pub(crate) charge: Option<ChargeTerm<'a>>,
+    /// A conductance from every node, for continuation methods.
+    pub(crate) shunt: Shunt<'a>,
+    /// Voltages held by [`PIN_CONDUCTANCE`].
+    pub(crate) pins: &'a [(Unknown, f64)],
+}
+
+impl<'a> Problem<'a> {
+    /// The devices alone, with charges at rest.
+    pub(crate) const fn at_rest(conditions: Conditions, pins: &'a [(Unknown, f64)]) -> Self {
+        Self { conditions, charge: None, shunt: Shunt { conductance: 0.0, anchor: None }, pins }
+    }
+}
+
+/// `dq/dt = rate * q + history`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ChargeTerm<'a> {
+    /// Factor on the present charge.
+    pub(crate) rate: f64,
+    /// The part that depends on earlier points, by unknown.
+    pub(crate) history: &'a [f64],
+}
+
+/// A conductance from every node to its voltage in `anchor`, or to ground.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Shunt<'a> {
+    /// The conductance in siemens.
+    pub(crate) conductance: f64,
+    /// Voltages at which no current flows.
+    pub(crate) anchor: Option<&'a [f64]>,
+}
+
+/// The guess an iteration starts from.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Start<'a> {
+    /// Nothing is known: devices use their starting guess.
+    Cold,
+    /// A solution of a similar problem.
+    Warm(&'a Solution),
+}
+
+/// A converged solution.
+#[derive(Clone, Debug)]
+pub(crate) struct Converged {
+    /// Unknowns and state.
+    pub(crate) solution: Solution,
+    /// Iterations it took.
+    pub(crate) iterations: u32,
+}
+
+/// Whether another method or a smaller step may still succeed after `error`.
+pub(crate) const fn is_recoverable(error: &SimError) -> bool {
+    matches!(
+        error,
+        SimError::Singular { .. } | SimError::NonFinite { .. } | SimError::NoConvergence { .. }
+    )
+}
+
+/// The largest ratio of an error to its tolerance, and where it occurs.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Worst {
+    /// The error in units of its tolerance.
+    pub(crate) ratio: f64,
+    /// The equation or unknown.
+    pub(crate) row: usize,
+}
+
+impl Default for Worst {
+    /// No error at all. The row is that of the first unknown, as ground has
+    /// no equation to blame.
+    fn default() -> Self {
+        Self { ratio: 0.0, row: 1 }
+    }
+}
+
+impl Worst {
+    fn update(&mut self, ratio: f64, row: usize) {
+        if ratio > self.ratio {
+            *self = Self { ratio, row };
+        }
+    }
+}
+
+/// The work space of Newton iteration for one circuit.
+pub(crate) struct Newton {
+    /// The last device evaluation.
+    pub(crate) evaluation: Evaluation,
+    map: MatrixMap,
+    solver: Box<dyn SparseLu<f64>>,
+    values: Vec<f64>,
+    /// The values in the present factors, empty when there are none.
+    factored: Vec<f64>,
+    residual: Vec<f64>,
+    /// The size of the currents that meet in each row.
+    scale: Vec<f64>,
+}
+
+impl Newton {
+    /// Prepares for circuits of this topology.
+    pub(crate) fn new(topology: &Topology) -> SimResult<Self> {
+        let map = MatrixMap::new(topology);
+        Ok(Self {
+            evaluation: Evaluation::new(topology),
+            solver: solver::prepare(map.pattern())?,
+            values: vec![0.0; map.len()],
+            factored: Vec::with_capacity(map.len()),
+            residual: vec![0.0; topology.unknowns.len()],
+            scale: vec![0.0; topology.unknowns.len()],
+            map,
+        })
+    }
+
+    /// The mapping from device stamps to the matrix.
+    pub(crate) const fn map(&self) -> &MatrixMap {
+        &self.map
+    }
+
+    /// Iterates until the update, the residual and the devices all agree that
+    /// the solution has been reached.
+    ///
+    /// On success the charges in [`Newton::evaluation`] belong to the result.
+    pub(crate) fn solve(
+        &mut self,
+        circuit: &Circuit,
+        problem: &Problem<'_>,
+        start: Start<'_>,
+        limit: u32,
+        cancel: &CancelToken,
+    ) -> SimResult<Converged> {
+        let (mut solution, mut first) = match start {
+            Start::Cold => (Solution::zero(&circuit.topology), true),
+            Start::Warm(solution) => (solution.clone(), false),
+        };
+        let mut worst = Worst::default();
+        for iterations in 1..=limit {
+            cancel.check()?;
+            self.linearise(circuit, problem, &solution, first)?;
+            let residual = self.worst_residual(circuit);
+            self.compute_update(&circuit.topology)?;
+            let update = self.worst_update(circuit, &solution.x);
+
+            for (value, step) in solution.x.iter_mut().zip(&self.residual) {
+                *value += step;
+            }
+            solution.state.copy_from_slice(&self.evaluation.next_state);
+
+            let settled =
+                update.ratio <= 1.0 && (residual.ratio <= 1.0 || update.ratio <= NEGLIGIBLE_UPDATE);
+            if settled && !first && !self.evaluation.limited {
+                self.advance_charges(&circuit.topology);
+                return Ok(Converged { solution, iterations });
+            }
+            worst = if update.ratio >= residual.ratio { update } else { residual };
+            first = false;
+        }
+        Err(SimError::NoConvergence {
+            iterations: limit,
+            worst: name(&circuit.topology, worst.row),
+        })
+    }
+
+    /// The largest residual when `problem` is evaluated at `solution`. The
+    /// ratio is infinite while a device is limited there.
+    pub(crate) fn residual_at(
+        &mut self,
+        circuit: &Circuit,
+        problem: &Problem<'_>,
+        solution: &Solution,
+    ) -> SimResult<Worst> {
+        self.linearise(circuit, problem, solution, false)?;
+        let worst = self.worst_residual(circuit);
+        let ratio = if self.evaluation.limited { f64::INFINITY } else { worst.ratio };
+        Ok(Worst { ratio, ..worst })
+    }
+
+    /// Evaluates the devices and builds the residual, its scale and the matrix.
+    fn linearise(
+        &mut self,
+        circuit: &Circuit,
+        problem: &Problem<'_>,
+        solution: &Solution,
+        first: bool,
+    ) -> SimResult<()> {
+        self.evaluation.run(&circuit.batches, &problem.conditions.at(solution, first));
+        self.evaluation.check_finite(&circuit.topology)?;
+        let x = &solution.x;
+        let rate = problem.charge.map_or(0.0, |term| term.rate);
+        self.map.assemble(&self.evaluation.g, &self.evaluation.c, rate, &mut self.values);
+
+        self.residual.copy_from_slice(&self.evaluation.f);
+        self.scale.copy_from_slice(&self.evaluation.flow);
+        if let Some(term) = problem.charge {
+            for (row, value) in self.residual.iter_mut().enumerate() {
+                let current = rate * self.evaluation.q[row] + term.history[row];
+                *value += current;
+                self.scale[row] += current.abs();
+            }
+        }
+        self.add_conductances(problem, x);
+        // Ground takes whatever current is left; it has no equation.
+        self.residual[0] = 0.0;
+        self.scale[0] = 0.0;
+        Ok(())
+    }
+
+    /// Adds the shunt and the pinned voltages.
+    fn add_conductances(&mut self, problem: &Problem<'_>, x: &[f64]) {
+        let conductance = problem.shunt.conductance;
+        if conductance > 0.0 {
+            for &(node, position) in self.map.diagonals() {
+                let row = node.index();
+                let from = problem.shunt.anchor.map_or(0.0, |anchor| anchor[row]);
+                self.values[position] += conductance;
+                let current = conductance * (x[row] - from);
+                self.residual[row] += current;
+                self.scale[row] += current.abs();
+            }
+        }
+        for &(node, voltage) in problem.pins {
+            // Only nodes have a diagonal; a current cannot be held this way.
+            let Some(position) = self.map.diagonal(node) else { continue };
+            let row = node.index();
+            let target = voltage * problem.conditions.source_scale;
+            self.values[position] += PIN_CONDUCTANCE;
+            let current = PIN_CONDUCTANCE * (x[row] - target);
+            self.residual[row] += current;
+            self.scale[row] += current.abs();
+        }
+    }
+
+    /// Solves for the Newton step, which replaces the residual.
+    fn compute_update(&mut self, topology: &Topology) -> SimResult<()> {
+        // A linear circuit keeps its matrix, and factoring is the costly part.
+        if self.values != self.factored {
+            self.factored.clear();
+            self.solver.factor(&self.values).map_err(|error| solver_error(topology, error))?;
+            self.factored.extend_from_slice(&self.values);
+        }
+        self.residual.iter_mut().for_each(|value| *value = -*value);
+        self.solver.solve(&mut self.residual[1..]);
+        match self.residual.iter().position(|step| !step.is_finite()) {
+            Some(row) => Err(SimError::NonFinite { unknown: name(topology, row) }),
+            None => Ok(()),
+        }
+    }
+
+    fn worst_residual(&self, circuit: &Circuit) -> Worst {
+        let options = &circuit.options;
+        let mut worst = Worst::default();
+        for (row, info) in circuit.topology.unknowns.iter().enumerate().skip(1) {
+            // The equation of a node sums currents, that of a branch voltages.
+            let floor = match info.kind {
+                UnknownKind::Voltage => options.abstol,
+                UnknownKind::Current => options.vntol,
+            };
+            let tolerance = options.reltol * self.scale[row] + floor;
+            worst.update(self.residual[row].abs() / tolerance, row);
+        }
+        worst
+    }
+
+    fn worst_update(&self, circuit: &Circuit, x: &[f64]) -> Worst {
+        let options = &circuit.options;
+        let mut worst = Worst::default();
+        for (row, info) in circuit.topology.unknowns.iter().enumerate().skip(1) {
+            let floor = match info.kind {
+                UnknownKind::Voltage => options.vntol,
+                UnknownKind::Current => options.abstol,
+            };
+            let step = self.residual[row];
+            let magnitude = x[row].abs().max((x[row] + step).abs());
+            worst.update(step.abs() / (options.reltol * magnitude + floor), row);
+        }
+        worst
+    }
+
+    /// Carries the charges along the last update to first order. They then
+    /// satisfy the linearised equations exactly, so that no charge is lost
+    /// between time steps.
+    fn advance_charges(&mut self, topology: &Topology) {
+        let Evaluation { q, c, .. } = &mut self.evaluation;
+        for (slot, &(row, column)) in topology.entries.iter().enumerate() {
+            if !row.is_ground() && !column.is_ground() {
+                q[row.index()] += c[slot] * self.residual[column.index()];
+            }
+        }
+    }
+}
+
+/// Names the unknown a solver error is about.
+pub(crate) fn solver_error(topology: &Topology, error: LinalgError) -> SimError {
+    match error {
+        LinalgError::Singular { column } => {
+            SimError::Singular { unknown: name(topology, column + 1) }
+        }
+        LinalgError::NonFinite { column } => {
+            SimError::NonFinite { unknown: name(topology, column + 1) }
+        }
+        other => SimError::Request(format!("the linear solver failed: {other}")),
+    }
+}
+
+/// The name of an unknown.
+pub(crate) fn name(topology: &Topology, row: usize) -> String {
+    topology.unknowns[row].name.clone()
+}

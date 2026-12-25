@@ -1,0 +1,171 @@
+//! Chooses the times of a transient analysis.
+//!
+//! The controller proposes a point, and is told whether it was accepted or
+//! rejected. The rules for the first step, for steps around corners and for
+//! the smallest step are those of ngspice, so that waveforms have points in
+//! much the same places.
+
+use ohmic_base::SimResult;
+
+use crate::breakpoints::Breakpoints;
+
+/// Share of the previous step, or of the way to the next corner, that the
+/// first step after a corner may take.
+const AFTER_CORNER: f64 = 0.1;
+/// Further reduction of the very first step.
+const VERY_FIRST: f64 = 0.1;
+/// If fewer than this many steps are left before a corner, the way is split
+/// in two equal steps, so that the last one is not much shorter.
+const EQUALISE: f64 = 1.9;
+
+/// The limits on every step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct StepLimits {
+    /// The longest step.
+    pub(crate) longest: f64,
+    /// A step that fails at this length ends the analysis.
+    pub(crate) shortest: f64,
+    /// The step suggested by the first step rule.
+    pub(crate) initial: f64,
+    /// Stands in for the previous step at time zero.
+    pub(crate) reference: f64,
+}
+
+/// What happened last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    /// Nothing yet.
+    Initial,
+    /// The point just accepted is a corner.
+    Corner,
+    /// The point just accepted is smooth.
+    Smooth,
+    /// The last proposal was rejected.
+    Retry,
+}
+
+/// A point to try.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Proposal {
+    /// The new time. At a corner this is exactly the time of the corner.
+    pub(crate) time: f64,
+    /// The distance from the last accepted time.
+    pub(crate) step: f64,
+    /// Integration order.
+    pub(crate) order: u32,
+    /// Whether the point is a corner.
+    pub(crate) corner: bool,
+}
+
+/// The step controller.
+#[derive(Clone, Debug)]
+pub(crate) struct Stepper {
+    limits: StepLimits,
+    state: State,
+    time: f64,
+    /// The next corner. It is kept until it has been reached, however close
+    /// a point before it happens to be.
+    corner: f64,
+    step: f64,
+    /// The step that was wanted before a corner cut it short.
+    uncut: f64,
+    order: u32,
+    /// Accepted points since the last corner, which is included.
+    smooth_points: u32,
+}
+
+impl Stepper {
+    /// Starts at time zero, which counts as a corner.
+    pub(crate) const fn new(limits: StepLimits) -> Self {
+        Self {
+            limits,
+            state: State::Initial,
+            time: 0.0,
+            corner: 0.0,
+            step: limits.initial,
+            uncut: limits.reference,
+            order: 1,
+            smooth_points: 1,
+        }
+    }
+
+    /// The last accepted time.
+    pub(crate) const fn time(&self) -> f64 {
+        self.time
+    }
+
+    /// Accepted points since the last corner, which is included. A formula
+    /// must not reach further back than that.
+    pub(crate) const fn smooth_points(&self) -> u32 {
+        self.smooth_points
+    }
+
+    /// Whether no step has been accepted yet.
+    pub(crate) fn is_first(&self) -> bool {
+        self.time == 0.0
+    }
+
+    /// Chooses the next point to try.
+    pub(crate) fn propose(&mut self, breakpoints: &Breakpoints<'_>) -> SimResult<Proposal> {
+        if self.time >= self.corner {
+            self.corner = breakpoints.after(self.time)?;
+        }
+        let remaining = self.corner - self.time;
+        self.step = self.step.min(self.limits.longest);
+        if matches!(self.state, State::Initial | State::Corner) {
+            self.step = self.step.min(AFTER_CORNER * self.uncut.min(remaining));
+            if self.state == State::Initial {
+                self.step *= VERY_FIRST;
+            }
+            self.step = self.step.max(2.0 * self.limits.shortest);
+        }
+        let reaches = self.time + self.step >= self.corner - breakpoints.spacing_at(self.corner);
+        // A rejected step has to become shorter, so it must not be stretched
+        // to the corner again.
+        let lands = reaches && self.state != State::Retry;
+        if lands {
+            self.uncut = self.step;
+            self.step = remaining;
+        } else if reaches {
+            self.step = self.step.min(remaining / 2.0);
+        } else if self.state == State::Smooth && EQUALISE * self.step > remaining {
+            self.uncut = self.step;
+            self.step = remaining / 2.0;
+        }
+        Ok(Proposal {
+            time: if lands { self.corner } else { self.time + self.step },
+            step: self.step,
+            order: self.order,
+            corner: lands,
+        })
+    }
+
+    /// Moves on to `proposal` and plans the next step.
+    pub(crate) const fn accept(&mut self, proposal: &Proposal, next_step: f64, next_order: u32) {
+        self.time = proposal.time;
+        self.step = next_step;
+        if proposal.corner {
+            self.state = State::Corner;
+            self.order = 1;
+            self.smooth_points = 1;
+        } else {
+            self.state = State::Smooth;
+            self.order = next_order;
+            self.smooth_points = self.smooth_points.saturating_add(1);
+        }
+    }
+
+    /// Plans a shorter step from the same point. Returns false when the
+    /// rejected step was already the shortest one allowed.
+    pub(crate) fn reject(&mut self, next_step: f64, next_order: u32) -> bool {
+        let failed = self.step;
+        self.state = State::Retry;
+        self.order = next_order;
+        self.step = next_step.max(self.limits.shortest);
+        failed > self.limits.shortest
+    }
+}
+
+#[cfg(test)]
+#[path = "stepper_tests.rs"]
+mod tests;

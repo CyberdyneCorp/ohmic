@@ -1,6 +1,29 @@
 //! Result tables, streaming sinks, raw files and decimation.
+//!
+//! Analyses push rows into a [`ResultSink`]: [`MemorySink`] keeps them,
+//! [`RawWriter`] and [`CsvWriter`] store them, [`FilterSink`] selects columns
+//! and [`TeeSink`] sends them to several places. [`Signal`] turns a name such
+//! as `vdb(out)` into numbers, and [`Decimator`] thins a long column for display.
 
-use ohmic_base::{CancelToken, SimResult};
+use ohmic_base::{CancelToken, SimError, SimResult};
+
+pub mod csv;
+pub mod decimate;
+pub mod filter;
+pub mod format;
+pub mod lookup;
+pub mod raw;
+pub mod signal;
+pub mod tee;
+
+pub use csv::CsvWriter;
+pub use decimate::{AxisScale, Bucket, Decimator, Trace, View};
+pub use filter::{FilterSink, Missing};
+pub use format::{engineering, engineering_with_unit};
+pub use lookup::{interpolate, monotonic_runs, nearest};
+pub use raw::{RawEncoding, RawError, RawPlot, RawWriter, read_raw};
+pub use signal::{Part, Signal};
+pub use tee::TeeSink;
 
 /// What a column measures, which sets its unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -20,6 +43,23 @@ pub enum Quantity {
     NoiseDensity,
     /// Anything else.
     Other,
+}
+
+impl Quantity {
+    /// The unit symbol, or an empty string when there is none. A noise density
+    /// may be a voltage or a current, so only the shared part is given.
+    #[must_use]
+    pub const fn unit(self) -> &'static str {
+        match self {
+            Self::Time => "s",
+            Self::Frequency => "Hz",
+            Self::Voltage => "V",
+            Self::Current => "A",
+            Self::Temperature => "\u{b0}C",
+            Self::NoiseDensity => "/\u{221a}Hz",
+            Self::Other => "",
+        }
+    }
 }
 
 /// One column of a table.
@@ -44,6 +84,42 @@ pub struct TableInfo {
     pub variables: Vec<Variable>,
 }
 
+impl TableInfo {
+    /// Whether the first column is the scale the others depend on. Operating
+    /// points and integrated noise are single points without one.
+    #[must_use]
+    pub fn has_scale(&self) -> bool {
+        !self.variables.is_empty()
+            && self.analysis != "op"
+            && self.analysis != raw::INTEGRATED_NOISE
+    }
+
+    /// How many numbers a row holds: one per variable, or two when complex.
+    #[must_use]
+    pub fn row_len(&self) -> usize {
+        self.variables.len() * self.values_per_cell()
+    }
+
+    /// Two for complex tables, otherwise one.
+    #[must_use]
+    pub const fn values_per_cell(&self) -> usize {
+        if self.complex { 2 } else { 1 }
+    }
+
+    /// Fails when `row` does not have the length this table needs.
+    pub(crate) fn check_row(&self, row: &[f64]) -> SimResult<()> {
+        if row.len() == self.row_len() {
+            return Ok(());
+        }
+        Err(SimError::Request(format!(
+            "a row of the {} table has {} values instead of {}",
+            self.analysis,
+            row.len(),
+            self.row_len()
+        )))
+    }
+}
+
 /// Receives rows while an analysis runs.
 pub trait ResultSink: Send {
     /// Starts a table.
@@ -55,6 +131,20 @@ pub trait ResultSink: Send {
     /// Ends the table. It is not called when the analysis fails, so rows
     /// already received stay readable as a partial result.
     fn end(&mut self) -> SimResult<()>;
+}
+
+impl<S: ResultSink + ?Sized> ResultSink for &mut S {
+    fn begin(&mut self, info: &TableInfo) -> SimResult<()> {
+        (**self).begin(info)
+    }
+
+    fn row(&mut self, row: &[f64]) -> SimResult<()> {
+        (**self).row(row)
+    }
+
+    fn end(&mut self) -> SimResult<()> {
+        (**self).end()
+    }
 }
 
 /// News from a running analysis.
@@ -100,6 +190,25 @@ pub struct Table {
     pub complete: bool,
 }
 
+impl Table {
+    /// How many rows the table holds.
+    #[must_use]
+    pub fn rows(&self) -> usize {
+        self.columns.first().map_or(0, |column| column.len() / self.info.values_per_cell())
+    }
+
+    /// The scale as real numbers, or `None` for a table without one. The scale
+    /// of a complex table is stored as pairs with a zero imaginary part.
+    #[must_use]
+    pub fn scale(&self) -> Option<Vec<f64>> {
+        if !self.info.has_scale() {
+            return None;
+        }
+        let step = self.info.values_per_cell();
+        self.columns.first().map(|column| column.iter().step_by(step).copied().collect())
+    }
+}
+
 /// Collects tables in memory.
 #[derive(Clone, Debug, Default)]
 pub struct MemorySink {
@@ -115,11 +224,13 @@ impl ResultSink for MemorySink {
     }
 
     fn row(&mut self, row: &[f64]) -> SimResult<()> {
-        if let Some(table) = self.tables.last_mut() {
-            let width = if table.info.complex { 2 } else { 1 };
-            for (column, values) in table.columns.iter_mut().zip(row.chunks(width)) {
-                column.extend_from_slice(values);
-            }
+        let Some(table) = self.tables.last_mut() else {
+            return Err(SimError::Request("a row arrived before its table".into()));
+        };
+        table.info.check_row(row)?;
+        let width = table.info.values_per_cell();
+        for (column, values) in table.columns.iter_mut().zip(row.chunks(width)) {
+            column.extend_from_slice(values);
         }
         Ok(())
     }
@@ -129,5 +240,31 @@ impl ResultSink for MemorySink {
             table.complete = true;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_keeps_columns_and_refuses_misfits() {
+        let mut memory = MemorySink::default();
+        assert!(memory.row(&[1.0]).is_err());
+        let variable = Variable { name: "v(a)".into(), quantity: Quantity::Voltage };
+        let info = TableInfo {
+            analysis: "ac",
+            title: String::new(),
+            complex: true,
+            variables: vec![variable; 2],
+        };
+        memory.begin(&info).unwrap();
+        memory.row(&[1.0, 2.0, 3.0, 4.0]).unwrap();
+        assert!(memory.row(&[1.0, 2.0]).is_err());
+        let table = &memory.tables[0];
+        assert_eq!((table.rows(), table.complete), (1, false));
+        assert_eq!(table.columns, [[1.0, 2.0], [3.0, 4.0]]);
+        memory.end().unwrap();
+        assert!(memory.tables[0].complete);
     }
 }

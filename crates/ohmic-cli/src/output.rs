@@ -1,0 +1,243 @@
+//! Result files and data on standard output.
+
+use std::fs::File;
+use std::io::{BufWriter, Cursor, IsTerminal, Write};
+use std::path::Path;
+
+use ohmic_base::SimResult;
+use ohmic_results::{CsvWriter, Quantity, RawEncoding, RawWriter, ResultSink, Table, Variable};
+use ohmic_session::{Variation, replay};
+
+use crate::args::{Common, Format};
+use crate::failure::Failure;
+
+/// Decides the format: an explicit one, else the file extension, else text.
+pub(crate) fn format(common: &Common) -> Result<Format, Failure> {
+    if let Some(format) = common.format {
+        return Ok(format);
+    }
+    let Some(path) = &common.output else { return Ok(Format::Table) };
+    let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase());
+    match extension.as_deref() {
+        Some("csv") => Ok(Format::Csv),
+        Some("raw") => Ok(Format::Raw),
+        Some("txt") => Ok(Format::Table),
+        _ => Err(Failure::usage(format!(
+            "cannot tell the format of `{}` from its extension; add --format",
+            path.display()
+        ))),
+    }
+}
+
+/// Opens the output file, or standard output when none is named.
+pub(crate) fn open(common: &Common) -> Result<Box<dyn Write + Send>, Failure> {
+    let Some(path) = &common.output else {
+        return Ok(Box::new(BufWriter::new(std::io::stdout())));
+    };
+    if same_file(path, &common.deck) {
+        let message = format!("writing `{}` would destroy the netlist", path.display());
+        return Err(Failure::usage(message));
+    }
+    match File::create(path) {
+        Ok(file) => Ok(Box::new(BufWriter::new(file))),
+        Err(error) => Err(Failure::usage(format!("cannot write `{}`: {error}", path.display()))),
+    }
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Writes whole tables in one of the data formats.
+pub(crate) enum DataWriter {
+    Csv(CsvTables),
+    Raw { out: Box<dyn Write + Send>, encoding: RawEncoding },
+}
+
+impl DataWriter {
+    /// Creates the writer for `format`, or `None` when it is text.
+    pub(crate) fn create(common: &Common, format: Format) -> Result<Option<Self>, Failure> {
+        let encoding = match format {
+            Format::Table => return Ok(None),
+            Format::Csv => {
+                return Ok(Some(Self::Csv(CsvTables {
+                    writer: CsvWriter::new(open(common)?),
+                    columns: None,
+                })));
+            }
+            Format::Raw => RawEncoding::Binary,
+            Format::RawAscii => RawEncoding::Ascii,
+        };
+        if format == Format::Raw && common.output.is_none() && std::io::stdout().is_terminal() {
+            let message = "a raw file is binary; name a file with --output or use raw-ascii";
+            return Err(Failure::usage(message));
+        }
+        Ok(Some(Self::Raw { out: open(common)?, encoding }))
+    }
+
+    /// Writes one table. `index` and `variation` identify the point of a
+    /// sweep; a run without one passes the nominal variation.
+    pub(crate) fn write(
+        &mut self,
+        table: &Table,
+        index: usize,
+        variation: &Variation,
+        sweep: bool,
+    ) -> SimResult<()> {
+        match self {
+            Self::Csv(csv) if sweep => csv.write(&with_point(table, index, variation)),
+            Self::Csv(csv) => csv.write(table),
+            Self::Raw { out, encoding } => {
+                // The writer goes back to fill in the number of points, which
+                // a pipe cannot do, so each table is put together in memory.
+                let mut memory = Cursor::new(Vec::new());
+                let mut raw = RawWriter::new(&mut memory, *encoding);
+                if sweep {
+                    let mut table = table.clone();
+                    table.info.title += &format!(" [{variation}]");
+                    replay(&table, &mut raw)?;
+                } else {
+                    replay(table, &mut raw)?;
+                }
+                drop(raw);
+                Ok(out.write_all(memory.get_ref())?)
+            }
+        }
+    }
+
+    /// Writes what is still held back.
+    pub(crate) fn finish(&mut self) -> SimResult<()> {
+        match self {
+            Self::Csv(csv) => csv.finish(),
+            Self::Raw { out, .. } => Ok(out.flush()?),
+        }
+    }
+}
+
+/// Tables as CSV. Consecutive tables with the same columns share one header,
+/// so a sweep of one analysis is a single table that other programs can read.
+pub(crate) struct CsvTables {
+    writer: CsvWriter<Box<dyn Write + Send>>,
+    /// The columns of the table being written.
+    columns: Option<Vec<Variable>>,
+}
+
+impl CsvTables {
+    fn write(&mut self, table: &Table) -> SimResult<()> {
+        if self.columns.as_ref() != Some(&table.info.variables) {
+            self.finish()?;
+            self.writer.begin(&table.info)?;
+            self.columns = Some(table.info.variables.clone());
+        }
+        replay(table, &mut RowsOnly(&mut self.writer))
+    }
+
+    fn finish(&mut self) -> SimResult<()> {
+        if self.columns.take().is_some() { self.writer.end() } else { Ok(()) }
+    }
+}
+
+/// Forwards rows and hides where tables start and end.
+struct RowsOnly<'a>(&'a mut dyn ResultSink);
+
+impl ResultSink for RowsOnly<'_> {
+    fn begin(&mut self, _info: &ohmic_results::TableInfo) -> SimResult<()> {
+        Ok(())
+    }
+
+    fn row(&mut self, row: &[f64]) -> SimResult<()> {
+        self.0.row(row)
+    }
+
+    fn end(&mut self) -> SimResult<()> {
+        Ok(())
+    }
+}
+
+/// Puts the point number and the varied parameters in front of the columns.
+/// Complex columns are split first, because the added ones are real.
+fn with_point(table: &Table, index: usize, variation: &Variation) -> Table {
+    let constant = |name: &str, value: f64| {
+        let variable = Variable { name: name.to_owned(), quantity: Quantity::Other };
+        (variable, vec![value; table.rows()])
+    };
+    let mut columns = vec![constant("point", (index + 1) as f64)];
+    columns.extend(variation.parameters.iter().map(|(name, value)| constant(name, *value)));
+    for (position, (variable, values)) in
+        table.info.variables.iter().zip(&table.columns).enumerate()
+    {
+        if !table.info.complex {
+            columns.push((variable.clone(), values.clone()));
+            continue;
+        }
+        let half = |offset: usize| values.iter().skip(offset).step_by(2).copied().collect();
+        if position == 0 && table.info.has_scale() {
+            columns.push((variable.clone(), half(0)));
+            continue;
+        }
+        for (offset, part) in ["re", "im"].into_iter().enumerate() {
+            let name = format!("{part}({})", variable.name);
+            columns.push((Variable { name, quantity: variable.quantity }, half(offset)));
+        }
+    }
+    let (variables, columns) = columns.into_iter().unzip();
+    let info = ohmic_results::TableInfo { variables, complex: false, ..table.info.clone() };
+    Table { info, columns, complete: table.complete }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use ohmic_results::TableInfo;
+
+    use super::*;
+
+    #[derive(Clone, Default)]
+    struct Shared(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Shared {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().write(bytes)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn ac(value: f64) -> Table {
+        let variable = |name: &str| Variable { name: name.to_owned(), quantity: Quantity::Other };
+        Table {
+            info: TableInfo {
+                analysis: "ac",
+                title: "t".to_owned(),
+                complex: true,
+                variables: vec![variable("frequency"), variable("v(a)")],
+            },
+            columns: vec![vec![10.0, 0.0], vec![value, -1.0]],
+            complete: true,
+        }
+    }
+
+    #[test]
+    fn a_sweep_shares_one_header_in_csv() {
+        let shared = Shared::default();
+        let writer = CsvWriter::new(Box::new(shared.clone()) as Box<dyn Write + Send>);
+        let mut data = DataWriter::Csv(CsvTables { writer, columns: None });
+        for (index, r) in [1e3, 2e3].into_iter().enumerate() {
+            let variation = Variation::of_parameters(vec![("r".to_owned(), r)]);
+            data.write(&ac(0.5 * r), index, &variation, true).unwrap();
+        }
+        data.write(&ac(7.0), 0, &Variation::default(), false).unwrap();
+        data.finish().unwrap();
+        let text = String::from_utf8(shared.0.lock().unwrap().clone()).unwrap();
+        assert_eq!(
+            text,
+            "point,r,frequency,re(v(a)),im(v(a))\n\
+             1.0,1000.0,10.0,500.0,-1.0\n\
+             2.0,2000.0,10.0,1000.0,-1.0\n\
+             \nfrequency,re(v(a)),im(v(a))\n10.0,7.0,-1.0\n"
+        );
+    }
+}

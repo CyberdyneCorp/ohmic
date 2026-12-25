@@ -1,0 +1,32 @@
+CMOS inverter transfer curve and switching
+* The PMOS is 2.5 times wider than the NMOS to make up for its lower
+* transconductance, so the inverter is symmetrical.
+*
+* Expected: with equal strength (kp * w / l) and equal thresholds, both
+* transistors carry the same current when v(in) = v(out) = vdd / 2 = 0.9 V.
+* The propagation delays of rising and falling outputs are equal too, at about
+* 25 ps. The models give no oxide thickness, so there is no gate capacitance and
+* the load alone sets the delay.
+*
+* Try: ohmic run examples/cmos_inverter.cir
+
+.param supply=1.8 wn=1u
+
+Vdd vdd 0 {supply}
+Vin in  0 dc 0 pulse(0 {supply} 1n 50p 50p 4n 10n)
+Mp  out in vdd vdd pch w={2.5*wn} l=0.18u
+Mn  out in 0   0   nch w={wn}     l=0.18u
+Cl  out 0 20f
+
+.model nch nmos(level=1 vto=0.45  kp=250u lambda=0.1)
+.model pch pmos(level=1 vto=-0.45 kp=100u lambda=0.1)
+
+.dc vin 0 {supply} 10m
+* A largest step of 2 ps, a 25th of an input edge, resolves the switching.
+.tran 10p 10n 0 2p
+
+.meas dc   vm   when v(out)=v(in)
+.meas tran tphl trig v(in) val={supply/2} rise=1 targ v(out) val={supply/2} fall=1
+.meas tran tplh trig v(in) val={supply/2} fall=1 targ v(out) val={supply/2} rise=1
+.save v(in) v(out)
+.end

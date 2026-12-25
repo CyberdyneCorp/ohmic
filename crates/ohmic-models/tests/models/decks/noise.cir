@@ -1,0 +1,22 @@
+* Noise of the semiconductors, each with its own load.
+vdd p 0 5 ac 1
+r1 p a 10k noisy=0
+d1 a 0 dm m=2
+r2 p c 5k noisy=0
+r3 p b 400k noisy=0
+q1 c b 0 qm m=2
+r4 p e 1k noisy=0
+j1 e 0 0 jm area=2
+r5 p f 10k noisy=0
+vg g 0 1.5
+m1 f g 0 0 mm w=20u l=2u m=2
+.model dm d is=1e-14 rs=50 kf=1e-15 af=1.2
+.model qm npn bf=100 rb=300 rc=20 re=5 kf=1e-14 af=1.1 ikf=10m
+.model jm njf vto=-2 beta=0.5m rd=20 rs=30 kf=1e-16 lambda=0.02
+.model mm nmos vto=0.7 kp=50u rd=30 rs=50 tox=20n kf=1e-26 af=1.2 lambda=0.03
+*? noise=1e6 : v(a) v(c) v(e) v(f)
+*= 9.4330717e-10 7.8329809e-08 2.5572348e-09 2.7624174e-08
+*? noise=10 : v(a) v(c) v(e) v(f)
+*= 5.3637279e-09 2.3598194e-06 8.0597765e-08 5.0497654e-07
+*? noise=1e6 temp=100 : v(a) v(c) v(e) v(f)
+*= 1.1072663e-09 6.2433039e-08 2.8485324e-09 2.7863404e-08

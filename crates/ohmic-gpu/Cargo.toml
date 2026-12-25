@@ -17,3 +17,5 @@ bytemuck.workspace = true
 
 [dev-dependencies]
 naga.workspace = true
+# The no-op backend checks every wgpu call against the API rules without a GPU.
+wgpu = { workspace = true, features = ["noop"] }

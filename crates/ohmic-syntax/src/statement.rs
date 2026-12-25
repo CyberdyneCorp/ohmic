@@ -1,0 +1,192 @@
+//! The parts of a statement, and how a card becomes one.
+
+use std::sync::Arc;
+
+use ohmic_base::{Diagnostic, Span};
+
+use crate::card::Card;
+use crate::code;
+use crate::expr::{Expr, Function};
+use crate::scan::Scanner;
+
+/// A name, number or other word.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Word {
+    /// The text in lower case.
+    pub text: String,
+    /// Where it is.
+    pub span: Span,
+}
+
+/// A single value.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    /// A word, which may be a number, a node or any other name.
+    Word(Word),
+    /// Text in double quotes, as written.
+    Text(String, Span),
+    /// An expression in braces or single quotes.
+    Expr(Arc<Expr>),
+}
+
+impl Value {
+    /// Where the value is.
+    #[must_use]
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Word(word) => word.span,
+            Self::Text(_, span) => *span,
+            Self::Expr(expr) => expr.span(),
+        }
+    }
+}
+
+/// The left side of an assignment: `w` or `v(out)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Key {
+    /// The name.
+    pub name: Word,
+    /// Words in parentheses after the name.
+    pub arguments: Vec<Word>,
+}
+
+/// Arguments in parentheses.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    /// The word directly before the parenthesis, as in `pulse(0 1)`.
+    pub name: Option<Word>,
+    /// What is inside.
+    pub args: Vec<Arg>,
+    /// Where the group is, its name included.
+    pub span: Span,
+}
+
+/// One argument of a statement.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Arg {
+    /// A value on its own.
+    Value(Value),
+    /// Arguments in parentheses.
+    Group(Group),
+    /// `key=value` or `key=value,value`.
+    Assign(Key, Vec<Value>),
+}
+
+impl Arg {
+    /// Where the argument is.
+    #[must_use]
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Value(value) => value.span(),
+            Self::Group(group) => group.span,
+            Self::Assign(key, _) => key.name.span,
+        }
+    }
+}
+
+/// An element, such as `r1 in out 1k`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Element {
+    /// The name, whose first letter is the type.
+    pub name: Word,
+    /// Everything after the name.
+    pub args: Vec<Arg>,
+    /// The whole statement.
+    pub span: Span,
+}
+
+impl Element {
+    /// The letter that gives the type of the element.
+    #[must_use]
+    pub fn letter(&self) -> char {
+        self.name.text.chars().next().unwrap_or_default()
+    }
+}
+
+/// A statement that starts with a dot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Command {
+    /// The keyword without its dot.
+    pub name: Word,
+    /// The arguments. Empty for `.meas` and `.title`, whose text is free.
+    pub args: Vec<Arg>,
+    /// The text after the keyword, as written.
+    pub text: String,
+    /// Where [`text`](Self::text) is.
+    pub text_span: Span,
+}
+
+/// One definition of a `.param` or `.func` statement.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Definition {
+    /// `name=expression`.
+    Parameter(Word, Arc<Expr>),
+    /// `name(arguments)=expression`.
+    Function(Arc<Function>),
+}
+
+/// A statement other than a block.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Statement {
+    /// An element.
+    Element(Element),
+    /// `.param` or `.func`.
+    Define(Vec<Definition>),
+    /// Any other statement with a dot. Its meaning is not checked here.
+    Command(Command),
+}
+
+/// The keyword of `card` without its dot, and the position after it. `None`
+/// for elements.
+pub(crate) fn dot_keyword(card: &Card) -> Option<(Word, usize)> {
+    let text = card.text();
+    if !text.starts_with('.') {
+        return None;
+    }
+    let ends = |c: char| c.is_whitespace() || matches!(c, '(' | '=' | '{' | '\'' | '"' | ',');
+    let end = text.find(ends).unwrap_or(text.len());
+    let word = Word { text: text[1..end].to_ascii_lowercase(), span: card.span(0..end) };
+    Some((word, end))
+}
+
+/// Parses a card that is not part of a block structure.
+pub(crate) fn parse_statement(card: &Card) -> Result<Statement, Diagnostic> {
+    let Some((name, end)) = dot_keyword(card) else {
+        return element(card).map(Statement::Element);
+    };
+    let mut scanner = Scanner::new(card, end);
+    match name.text.as_str() {
+        "param" | "params" | "parameters" => scanner.definitions().map(Statement::Define),
+        "func" => {
+            let function = scanner.function_definition()?;
+            scanner.finish()?;
+            Ok(Statement::Define(vec![Definition::Function(Arc::new(function))]))
+        }
+        free => {
+            let rest = card.text()[end..].trim_start();
+            let start = card.text().len() - rest.len();
+            let has_args = !matches!(free, "meas" | "measure" | "title");
+            Ok(Statement::Command(Command {
+                name,
+                args: if has_args { scanner.args(&[])? } else { Vec::new() },
+                text: rest.to_owned(),
+                text_span: card.span(start..card.text().len()),
+            }))
+        }
+    }
+}
+
+fn element(card: &Card) -> Result<Element, Diagnostic> {
+    let mut scanner = Scanner::new(card, 0);
+    let Some(name) = scanner.word() else {
+        let message = "a statement starts with an element name or a dot";
+        return Err(Diagnostic::error(code::MALFORMED_STATEMENT, message, card.span(0..1)));
+    };
+    // The values of these run on without quotes, as in `v = v(in) * 2`.
+    let expressions: &[&str] = match name.text.as_bytes().first() {
+        Some(b'b') => &["v", "i"],
+        Some(b'e' | b'g') => &["value", "vol", "cur"],
+        _ => &[],
+    };
+    Ok(Element { name, args: scanner.args(expressions)?, span: card.whole() })
+}

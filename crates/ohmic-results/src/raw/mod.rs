@@ -1,0 +1,75 @@
+//! ngspice raw files, binary and ASCII.
+//!
+//! A file holds one or more plots. Each is a text header that names the
+//! columns, followed by the values: little-endian 64-bit floats after
+//! `Binary:`, or decimal text after `Values:`.
+
+mod error;
+mod read;
+mod write;
+
+pub use error::RawError;
+pub use read::{RawPlot, RawVariable, read_raw};
+pub use write::{RawEncoding, RawWriter};
+
+use crate::Quantity;
+
+/// The analysis name of a table of total noise, which is a single point.
+pub const INTEGRATED_NOISE: &str = "integrated noise";
+
+/// The analysis name of tables read from a plot of unknown kind.
+pub const UNKNOWN_ANALYSIS: &str = "raw";
+
+/// Analysis names and what ngspice calls their plots.
+const PLOT_NAMES: [(&str, &str); 6] = [
+    ("op", "Operating Point"),
+    ("dc", "DC transfer characteristic"),
+    ("tran", "Transient Analysis"),
+    ("ac", "AC Analysis"),
+    ("noise", "Noise Spectral Density Curves"),
+    (INTEGRATED_NOISE, "Integrated Noise"),
+];
+
+/// The plot name for an analysis; an unknown analysis keeps its own name.
+fn plot_name(analysis: &str) -> &str {
+    PLOT_NAMES.iter().find(|(name, _)| *name == analysis).map_or(analysis, |(_, plot)| plot)
+}
+
+/// The analysis that makes a plot with this name.
+fn analysis_name(plot: &str) -> &'static str {
+    PLOT_NAMES
+        .iter()
+        .find(|(_, name)| name.eq_ignore_ascii_case(plot))
+        .map_or(UNKNOWN_ANALYSIS, |(analysis, _)| analysis)
+}
+
+/// The type name ngspice gives a column.
+const fn type_name(quantity: Quantity, is_scale: bool) -> &'static str {
+    match quantity {
+        Quantity::Time => "time",
+        Quantity::Frequency => "frequency",
+        Quantity::Voltage => "voltage",
+        Quantity::Current => "current",
+        Quantity::Temperature if is_scale => "temp-sweep",
+        Quantity::Temperature => "temperature",
+        Quantity::NoiseDensity => "voltage-density",
+        Quantity::Other => "notype",
+    }
+}
+
+/// What a column with this type name measures.
+fn quantity(type_name: &str) -> Quantity {
+    match type_name.to_ascii_lowercase().as_str() {
+        "time" => Quantity::Time,
+        "frequency" => Quantity::Frequency,
+        "voltage" => Quantity::Voltage,
+        "current" => Quantity::Current,
+        "temp-sweep" | "temperature" => Quantity::Temperature,
+        "voltage-density" | "current-density" => Quantity::NoiseDensity,
+        _ => Quantity::Other,
+    }
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

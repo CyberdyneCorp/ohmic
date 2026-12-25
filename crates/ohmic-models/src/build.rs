@@ -1,0 +1,267 @@
+//! From element descriptions to batches of devices.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use ohmic_base::{SimResult, Unknown};
+use ohmic_device::{
+    Batch, DeviceBatch, DeviceModel, ElementKind, ElementSpec, Layout, ModelCard, Options,
+};
+
+use crate::behavioral::Behavioral;
+use crate::bjt::{Bjt, BjtCard};
+use crate::controlled::{Control, Controlled};
+use crate::diode::{Diode, DiodeCard};
+use crate::jfet::{Jfet, JfetCard};
+use crate::mosfet::{MosCard, Mosfet};
+use crate::params::{check_kind, device_error, forbid_card, required_card};
+use crate::resistor::{Resistor, ResistorModel};
+use crate::source::Source;
+use crate::storage::{Capacitor, CapacitorModel, Coupling, Inductor};
+use crate::switch::Switch;
+
+/// Builds every element, grouped by model, and sets its temperature.
+///
+/// The order of the elements within a group, and the order in which they
+/// reserve equations, is that of `elements`. Element parameters and model
+/// parameters that are unknown or not supported are errors that name the element.
+pub fn build(
+    elements: &[ElementSpec],
+    options: &Options,
+    layout: &mut dyn Layout,
+) -> SimResult<Vec<Box<dyn DeviceBatch>>> {
+    let mut builder = Builder { elements, options, layout, cards: Cards::default() };
+    let mut devices = Devices::default();
+    for spec in elements {
+        builder.add(spec, &mut devices)?;
+    }
+    devices.finish(options)
+}
+
+/// Parsed models, shared by the elements that name the same card.
+struct Shared<T>(HashMap<*const ModelCard, Arc<T>>);
+
+impl<T> Default for Shared<T> {
+    fn default() -> Self {
+        Self(HashMap::new())
+    }
+}
+
+impl<T> Shared<T> {
+    fn get(
+        &mut self,
+        card: &Arc<ModelCard>,
+        read: impl FnOnce(&ModelCard) -> SimResult<T>,
+    ) -> SimResult<Arc<T>> {
+        let key = Arc::as_ptr(card);
+        if let Some(parsed) = self.0.get(&key) {
+            return Ok(Arc::clone(parsed));
+        }
+        let parsed = Arc::new(read(card)?);
+        self.0.insert(key, Arc::clone(&parsed));
+        Ok(parsed)
+    }
+}
+
+#[derive(Default)]
+struct Cards {
+    resistors: Shared<ResistorModel>,
+    capacitors: Shared<CapacitorModel>,
+    diodes: Shared<DiodeCard>,
+    bjts: Shared<BjtCard>,
+    jfets: Shared<JfetCard>,
+    mosfets: Shared<MosCard>,
+}
+
+/// The devices built so far, by type.
+#[derive(Default)]
+struct Devices {
+    resistors: Vec<Resistor>,
+    capacitors: Vec<Capacitor>,
+    inductors: Vec<Inductor>,
+    couplings: Vec<Coupling>,
+    sources: Vec<Source>,
+    controlled: Vec<Controlled>,
+    behavioral: Vec<Behavioral>,
+    switches: Vec<Switch>,
+    diodes: Vec<Diode>,
+    bjts: Vec<Bjt>,
+    jfets: Vec<Jfet>,
+    mosfets: Vec<Mosfet>,
+}
+
+impl Devices {
+    fn finish(self, options: &Options) -> SimResult<Vec<Box<dyn DeviceBatch>>> {
+        let mut batches = Vec::new();
+        push(&mut batches, self.resistors, options)?;
+        push(&mut batches, self.capacitors, options)?;
+        push(&mut batches, self.inductors, options)?;
+        push(&mut batches, self.couplings, options)?;
+        push(&mut batches, self.sources, options)?;
+        push(&mut batches, self.controlled, options)?;
+        push(&mut batches, self.behavioral, options)?;
+        push(&mut batches, self.switches, options)?;
+        push(&mut batches, self.diodes, options)?;
+        push(&mut batches, self.bjts, options)?;
+        push(&mut batches, self.jfets, options)?;
+        push(&mut batches, self.mosfets, options)?;
+        Ok(batches)
+    }
+}
+
+/// Sets the temperature of `devices` and appends them, unless there are none.
+fn push<M: DeviceModel>(
+    batches: &mut Vec<Box<dyn DeviceBatch>>,
+    mut devices: Vec<M>,
+    options: &Options,
+) -> SimResult<()> {
+    for device in &mut devices {
+        device.set_temperature(options)?;
+    }
+    if !devices.is_empty() {
+        batches.push(Box::new(Batch(devices)));
+    }
+    Ok(())
+}
+
+/// The first `N` terminals of `spec`, which must have no others.
+fn terminals<const N: usize>(spec: &ElementSpec) -> SimResult<[Unknown; N]> {
+    <[Unknown; N]>::try_from(spec.terminals.as_slice()).map_err(|_| {
+        let message = format!("this element has {N} terminals, not {}", spec.terminals.len());
+        device_error(&spec.name, message)
+    })
+}
+
+struct Builder<'a> {
+    elements: &'a [ElementSpec],
+    options: &'a Options,
+    layout: &'a mut dyn Layout,
+    cards: Cards,
+}
+
+impl Builder<'_> {
+    fn add(&mut self, spec: &ElementSpec, devices: &mut Devices) -> SimResult<()> {
+        match &spec.kind {
+            ElementKind::Resistor { value } => devices.resistors.push(self.resistor(spec, *value)?),
+            ElementKind::Capacitor { value } => {
+                devices.capacitors.push(self.capacitor(spec, *value)?);
+            }
+            ElementKind::Inductor { value } => {
+                devices.inductors.push(Inductor::new(spec, terminals(spec)?, *value, self.layout)?);
+            }
+            ElementKind::Coupling { branches, mutual } => {
+                forbid_card(spec)?;
+                let coupling = Coupling::new(spec, *branches, *mutual, self.elements, self.layout)?;
+                devices.couplings.push(coupling);
+            }
+            ElementKind::VoltageSwitch { control } => {
+                devices.switches.push(self.switch(spec, Control::Voltage(*control))?);
+            }
+            ElementKind::CurrentSwitch { control } => {
+                devices.switches.push(self.switch(spec, Control::Current(*control))?);
+            }
+            ElementKind::Diode => devices.diodes.push(self.diode(spec)?),
+            ElementKind::Bjt => devices.bjts.push(self.bjt(spec)?),
+            ElementKind::Jfet => devices.jfets.push(self.jfet(spec)?),
+            ElementKind::Mosfet => devices.mosfets.push(self.mosfet(spec)?),
+            _ => self.source(spec, devices)?,
+        }
+        Ok(())
+    }
+
+    fn source(&mut self, spec: &ElementSpec, devices: &mut Devices) -> SimResult<()> {
+        forbid_card(spec)?;
+        let ends = terminals(spec)?;
+        let layout = &mut *self.layout;
+        let independent = &mut devices.sources;
+        let controlled = &mut devices.controlled;
+        match &spec.kind {
+            ElementKind::VoltageSource(source) => {
+                independent.push(Source::voltage(spec, ends, source, layout)?);
+            }
+            ElementKind::CurrentSource(source) => {
+                independent.push(Source::current(spec, ends, source)?);
+            }
+            ElementKind::Vcvs { control, gain } => {
+                let control = Control::Voltage(*control);
+                controlled.push(Controlled::voltage(spec, ends, control, *gain, layout)?);
+            }
+            ElementKind::Vccs { control, gain } => {
+                let control = Control::Voltage(*control);
+                controlled.push(Controlled::current(spec, ends, control, *gain, layout)?);
+            }
+            ElementKind::Cccs { control, gain } => {
+                let control = Control::Current(*control);
+                controlled.push(Controlled::current(spec, ends, control, *gain, layout)?);
+            }
+            ElementKind::Ccvs { control, gain } => {
+                let control = Control::Current(*control);
+                controlled.push(Controlled::voltage(spec, ends, control, *gain, layout)?);
+            }
+            ElementKind::BehavioralVoltage(expression) => {
+                devices.behavioral.push(Behavioral::new(spec, ends, expression, false, layout)?);
+            }
+            ElementKind::BehavioralCurrent(expression) => {
+                devices.behavioral.push(Behavioral::new(spec, ends, expression, true, layout)?);
+            }
+            other => {
+                let message = format!("no device model for {other:?}");
+                return Err(device_error(&spec.name, message));
+            }
+        }
+        Ok(())
+    }
+
+    fn resistor(&mut self, spec: &ElementSpec, value: Option<f64>) -> SimResult<Resistor> {
+        let cards = &mut self.cards.resistors;
+        let model = spec.model.as_ref().map(|card| {
+            check_kind(&spec.name, card, &["r"])?;
+            cards.get(card, |card| ResistorModel::read(&spec.name, card))
+        });
+        Resistor::new(spec, terminals(spec)?, value, model.transpose()?, self.layout)
+    }
+
+    fn capacitor(&mut self, spec: &ElementSpec, value: Option<f64>) -> SimResult<Capacitor> {
+        let cards = &mut self.cards.capacitors;
+        let model = spec.model.as_ref().map(|card| {
+            check_kind(&spec.name, card, &["c"])?;
+            cards.get(card, |card| CapacitorModel::read(&spec.name, card))
+        });
+        Capacitor::new(spec, terminals(spec)?, value, model.transpose()?, self.layout)
+    }
+
+    fn switch(&mut self, spec: &ElementSpec, control: Control) -> SimResult<Switch> {
+        Switch::new(spec, terminals(spec)?, control, self.layout)
+    }
+
+    fn diode(&mut self, spec: &ElementSpec) -> SimResult<Diode> {
+        let card = required_card(spec, &["d"])?;
+        let card = self.cards.diodes.get(card, |card| DiodeCard::read(&spec.name, card))?;
+        Diode::new(spec, terminals(spec)?, card, self.options, self.layout)
+    }
+
+    fn bjt(&mut self, spec: &ElementSpec) -> SimResult<Bjt> {
+        let card = required_card(spec, &["npn", "pnp"])?;
+        let card = self.cards.bjts.get(card, |card| BjtCard::read(&spec.name, card))?;
+        // Without a fourth terminal the substrate is grounded.
+        let terminals = match terminals::<3>(spec) {
+            Ok([collector, base, emitter]) => [collector, base, emitter, Unknown::GROUND],
+            Err(_) => terminals::<4>(spec)?,
+        };
+        Bjt::new(spec, terminals, card, self.options, self.layout)
+    }
+
+    fn jfet(&mut self, spec: &ElementSpec) -> SimResult<Jfet> {
+        let card = required_card(spec, &["njf", "pjf"])?;
+        let card = self.cards.jfets.get(card, |card| JfetCard::read(&spec.name, card))?;
+        Jfet::new(spec, terminals(spec)?, card, self.options, self.layout)
+    }
+
+    fn mosfet(&mut self, spec: &ElementSpec) -> SimResult<Mosfet> {
+        let card = required_card(spec, &["nmos", "pmos"])?;
+        let nominal = self.options.nominal_temperature;
+        let read = |card: &ModelCard| MosCard::read(&spec.name, card, nominal);
+        let card = self.cards.mosfets.get(card, read)?;
+        Mosfet::new(spec, terminals(spec)?, card, self.options, self.layout)
+    }
+}

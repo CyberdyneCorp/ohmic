@@ -1,0 +1,225 @@
+//! `.op`, `.dc`, `.tran`, `.ac` and `.noise`.
+
+use ohmic_base::Span;
+use ohmic_device::{AnalysisSpec, DcSweep, FrequencySweep, SweepScale};
+use ohmic_syntax::{Arg, Command, Value, Word};
+
+use crate::args::{Flat, Positional};
+use crate::code;
+use crate::elaborate::Elaborator;
+use crate::scope::ScopeId;
+
+/// Most points per decade, per octave or in total.
+const MAX_POINTS: f64 = 1e8;
+
+impl Elaborator {
+    pub(super) fn analysis(&mut self, scope: ScopeId, command: &Command) -> Option<()> {
+        let analysis = match command.name.text.as_str() {
+            "op" => {
+                self.no_more(&Flat::new(&command.args))?;
+                AnalysisSpec::Op
+            }
+            "dc" => self.dc(scope, command)?,
+            "tran" => self.transient(scope, command)?,
+            "ac" => {
+                let mut flat = Flat::new(&command.args);
+                let sweep = self.frequencies(scope, command, &mut flat.positional)?;
+                self.no_more(&flat)?;
+                AnalysisSpec::Ac(sweep)
+            }
+            _ => self.noise(scope, command)?,
+        };
+        self.requests.analyses.push(analysis);
+        Some(())
+    }
+
+    /// `.dc name start stop step [name start stop step ...]`.
+    fn dc(&mut self, scope: ScopeId, command: &Command) -> Option<AnalysisSpec> {
+        let mut flat = Flat::new(&command.args);
+        let mut sweeps = Vec::new();
+        while let Some(target) = flat.positional.next() {
+            let Value::Word(target) = target else {
+                self.bad_command(command, "source start stop step")?;
+                return None;
+            };
+            let mut limits = [0.0; 3];
+            for limit in &mut limits {
+                let Some(value) = flat.positional.next() else {
+                    self.bad_command(command, "source start stop step")?;
+                    return None;
+                };
+                *limit = self.scopes.number(scope, &value)?;
+            }
+            let [start, stop, step] = limits;
+            if start != stop && (step == 0.0 || (stop > start) != (step > 0.0)) {
+                let message = format!("steps of {step} do not lead from {start} to {stop}");
+                self.scopes.error(code::BAD_VALUE, message, target.span);
+                return None;
+            }
+            self.check_sweep_target(&target)?;
+            sweeps.push(DcSweep { target: target.text, start, stop, step });
+        }
+        self.no_more(&flat)?;
+        if sweeps.is_empty() {
+            self.bad_command(command, "source start stop step")?;
+        }
+        Some(AnalysisSpec::Dc(sweeps))
+    }
+
+    fn check_sweep_target(&mut self, target: &Word) -> Option<()> {
+        let message = match self.elements.get(&target.text) {
+            Some(element) if matches!(element.letter, 'v' | 'i' | 'r') => return Some(()),
+            None if target.text == "temp" => return Some(()),
+            None if self.incomplete => return Some(()),
+            Some(_) => {
+                format!("`{}` cannot be swept; use a source, a resistor or `temp`", target.text)
+            }
+            None => format!("there is no source or resistor `{}` to sweep", target.text),
+        };
+        self.scopes.error(code::BAD_REFERENCE, message, target.span);
+        None
+    }
+
+    /// `.tran step stop [start [largest step]] [uic]`.
+    pub(super) fn transient(&mut self, scope: ScopeId, command: &Command) -> Option<AnalysisSpec> {
+        let mut flat = Flat::new(&command.args);
+        let is_uic = |value: &Value| matches!(value, Value::Word(word) if word.text == "uic");
+        let uic = flat.positional.iter().any(is_uic);
+        flat.positional.retain(|value| !is_uic(value));
+        if !(2..=4).contains(&flat.positional.len()) {
+            self.bad_command(command, "step stop [start [max_step]] [uic]")?;
+        }
+        let mut times = Vec::new();
+        for value in flat.positional.by_ref() {
+            times.push(self.scopes.number(scope, &value));
+        }
+        self.no_more(&flat)?;
+        let times = times.into_iter().collect::<Option<Vec<f64>>>()?;
+        let (step, stop) = (times[0], times[1]);
+        let start = times.get(2).copied().unwrap_or(0.0);
+        // Zero stands for the default, as when it is only there to fill a gap.
+        let max_step = times.get(3).copied().filter(|step| *step != 0.0);
+        let problem = if step <= 0.0 {
+            "the step must be greater than zero"
+        } else if stop <= 0.0 {
+            "the stop time must be greater than zero"
+        } else if start < 0.0 || start >= stop {
+            "the start time must lie between zero and the stop time"
+        } else if max_step.is_some_and(|step| step < 0.0) {
+            "the largest step cannot be negative"
+        } else {
+            return Some(AnalysisSpec::Tran { step, stop, start, max_step, uic });
+        };
+        self.scopes.error(code::BAD_VALUE, problem, command.text_span);
+        None
+    }
+
+    /// `dec points start stop`, or the same with `oct` or `lin`.
+    fn frequencies(
+        &mut self,
+        scope: ScopeId,
+        command: &Command,
+        args: &mut Positional,
+    ) -> Option<FrequencySweep> {
+        let scale = match args.next() {
+            Some(Value::Word(word)) => match word.text.as_str() {
+                "dec" => Some(SweepScale::Decade),
+                "oct" => Some(SweepScale::Octave),
+                "lin" => Some(SweepScale::Linear),
+                _ => None,
+            },
+            _ => None,
+        };
+        let (Some(scale), true) = (scale, args.len() >= 3) else {
+            let before = if command.name.text == "noise" { "v(out) source " } else { "" };
+            self.bad_command(command, &format!("{before}dec|oct|lin points start stop"))?;
+            return None;
+        };
+        let mut numbers = [0.0; 3];
+        for (number, value) in numbers.iter_mut().zip(args) {
+            *number = self.scopes.number(scope, &value)?;
+        }
+        let [points, start, stop] = numbers;
+        let problem = if !(1.0..=MAX_POINTS).contains(&points) || points.fract() != 0.0 {
+            "the number of points must be a whole number from 1"
+        } else if start < 0.0 || (start == 0.0 && scale != SweepScale::Linear) {
+            "the first frequency must be greater than zero"
+        } else if stop < start {
+            "the last frequency is below the first"
+        } else {
+            return Some(FrequencySweep { scale, points: points as u32, start, stop });
+        };
+        self.scopes.error(code::BAD_VALUE, problem, command.text_span);
+        None
+    }
+
+    /// `.noise v(out[,reference]) source dec points start stop`.
+    fn noise(&mut self, scope: ScopeId, command: &Command) -> Option<AnalysisSpec> {
+        let usage = "v(out) source dec|oct|lin points start stop";
+        let Some((Arg::Group(output), rest)) = command.args.split_first() else {
+            self.bad_command(command, usage)?;
+            return None;
+        };
+        let names = Flat::new(&output.args).positional;
+        let is_voltage = output.name.as_ref().is_some_and(|name| name.text == "v");
+        let (Some(first), true) = (names.word(0), is_voltage && names.len() <= 2) else {
+            self.bad_command(command, usage)?;
+            return None;
+        };
+        let second = names.word(1).unwrap_or("0");
+        let mut nodes = [ohmic_base::Unknown::GROUND; 2];
+        for (node, name) in nodes.iter_mut().zip([first, second]) {
+            *node = self.output_node(scope, name, output.span)?;
+        }
+        let mut flat = Flat::new(rest);
+        let Some(Value::Word(source)) = flat.positional.next() else {
+            self.bad_command(command, usage)?;
+            return None;
+        };
+        let is_source = |letter: char| matches!(letter, 'v' | 'i');
+        let found = self.elements.get(&source.text);
+        if !found.is_some_and(|element| is_source(element.letter)) && !self.incomplete {
+            let message = format!("there is no independent source `{}`", source.text);
+            self.scopes.error(code::BAD_REFERENCE, message, source.span);
+            return None;
+        }
+        let sweep = self.frequencies(scope, command, &mut flat.positional)?;
+        // The points per summary only thin out a listing that is not made here.
+        if let Some(points) = flat.positional.next() {
+            self.scopes.number(scope, &points)?;
+            let message = "the number of points per summary has no effect";
+            self.scopes.warn(code::COMMAND_IGNORED, message, points.span());
+        }
+        self.no_more(&flat)?;
+        Some(AnalysisSpec::Noise { output: nodes, source: source.text, sweep })
+    }
+
+    fn output_node(
+        &mut self,
+        scope: ScopeId,
+        name: &str,
+        span: Span,
+    ) -> Option<ohmic_base::Unknown> {
+        match self.locate(scope, name) {
+            Ok(node) => Some(node),
+            Err(_) => {
+                let message = format!("there is no node `{name}`");
+                self.missing(ohmic_base::Diagnostic::error(code::UNKNOWN_NODE, message, span));
+                None
+            }
+        }
+    }
+
+    /// Constants that use `temper` keep their value in a temperature sweep.
+    pub(super) fn warn_about_temperature_sweep(&mut self) {
+        let sweeps_temperature = self.requests.analyses.iter().any(|analysis| {
+            matches!(analysis, AnalysisSpec::Dc(sweeps)
+                if sweeps.iter().any(|sweep| sweep.target == "temp"))
+        });
+        if let (true, Some(span)) = (sweeps_temperature, self.scopes.used_temperature) {
+            let message =
+                "this uses the circuit temperature and does not follow the `.dc temp` sweep";
+            self.scopes.warn(code::FIXED_TEMPERATURE, message, span);
+        }
+    }
+}

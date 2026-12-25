@@ -1,0 +1,153 @@
+//! `V` and `I`: independent sources.
+
+use num_complex::Complex64;
+use ohmic_base::{SimResult, Unknown};
+use ohmic_device::{DeviceModel, ElementSpec, EvalContext, Layout, SourceSpec, Stamps};
+
+use crate::params::{Reader, above_zero, device_error, finite};
+use crate::stamp::VoltageBranch;
+use crate::waveform;
+
+/// What a source drives.
+#[derive(Clone, Debug)]
+enum Output {
+    Voltage(VoltageBranch),
+    /// Current from the first node through the source to the second.
+    Current([Unknown; 2]),
+}
+
+/// An independent voltage or current source.
+#[derive(Clone, Debug)]
+pub(crate) struct Source {
+    name: String,
+    spec: SourceSpec,
+    multiplier: f64,
+    output: Output,
+}
+
+impl Source {
+    /// Builds a voltage source.
+    pub(crate) fn voltage(
+        spec: &ElementSpec,
+        ends: [Unknown; 2],
+        source: &SourceSpec,
+        layout: &mut dyn Layout,
+    ) -> SimResult<Self> {
+        Reader::instance(spec).finish(&[])?;
+        let output = Output::Voltage(VoltageBranch::new(layout, &spec.name, ends));
+        Self::new(spec, source, 1.0, output)
+    }
+
+    /// Builds a current source.
+    pub(crate) fn current(
+        spec: &ElementSpec,
+        ends: [Unknown; 2],
+        source: &SourceSpec,
+    ) -> SimResult<Self> {
+        let mut reader = Reader::instance(spec);
+        let multiplier = reader.positive(&["m"], 1.0)?;
+        reader.finish(&[])?;
+        Self::new(spec, source, multiplier, Output::Current(ends))
+    }
+
+    fn new(
+        spec: &ElementSpec,
+        source: &SourceSpec,
+        multiplier: f64,
+        output: Output,
+    ) -> SimResult<Self> {
+        let name = spec.name.clone();
+        for value in [source.dc.unwrap_or(0.0), source.ac_magnitude, source.ac_phase] {
+            finite(&name, "a source value", value)?;
+        }
+        if let Some(waveform) = &source.waveform {
+            waveform::check(waveform).map_err(|message| device_error(&name, message))?;
+        }
+        Ok(Self { name, spec: source.clone(), multiplier, output })
+    }
+
+    /// The DC value, which defaults to the start of the waveform.
+    fn dc(&self) -> f64 {
+        self.spec.dc.unwrap_or_else(|| self.at(0.0))
+    }
+
+    /// The value at `time` in a transient analysis.
+    fn at(&self, time: f64) -> f64 {
+        match &self.spec.waveform {
+            Some(waveform) => waveform::value(waveform, time),
+            None => self.spec.dc.unwrap_or(0.0),
+        }
+    }
+
+    /// The value that applies in `cx`, with source ramping and multiplier.
+    fn present(&self, cx: &EvalContext<'_>) -> f64 {
+        let value = if cx.transient { self.at(cx.time) } else { self.dc() };
+        value * cx.source_scale * self.multiplier
+    }
+}
+
+impl DeviceModel for Source {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        let value = self.present(cx);
+        match &self.output {
+            Output::Voltage(branch) => {
+                branch.stamp(cx, out);
+                out.add_f(branch.current, -value);
+            }
+            Output::Current([from, to]) => {
+                out.add_f(*from, value);
+                out.add_f(*to, -value);
+            }
+        }
+    }
+
+    fn ac_excitation(&self, rhs: &mut [Complex64]) {
+        let phase = self.spec.ac_phase.to_radians();
+        let phasor = Complex64::from_polar(self.spec.ac_magnitude * self.multiplier, phase);
+        match &self.output {
+            Output::Voltage(branch) => rhs[branch.current.index()] += phasor,
+            Output::Current([from, to]) => {
+                rhs[from.index()] -= phasor;
+                rhs[to.index()] += phasor;
+            }
+        }
+    }
+
+    fn next_breakpoint(&self, time: f64) -> Option<f64> {
+        waveform::next_corner(self.spec.waveform.as_ref()?, time)
+    }
+
+    fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
+        let value = finite(&self.name, name, value)?;
+        match name {
+            "dc" => self.spec.dc = Some(value),
+            "acmag" => self.spec.ac_magnitude = value,
+            "acphase" => self.spec.ac_phase = value,
+            "m" if matches!(self.output, Output::Current(_)) => {
+                self.multiplier = above_zero(&self.name, name, value)?;
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn query(&self, name: &str, cx: &EvalContext<'_>) -> Option<f64> {
+        let (voltage, current) = match &self.output {
+            Output::Voltage(branch) => (branch.voltage(cx), cx.at(branch.current)),
+            Output::Current([from, to]) => (cx.across(*from, *to), self.present(cx)),
+        };
+        match name {
+            "dc" => Some(self.dc()),
+            "acmag" => Some(self.spec.ac_magnitude),
+            "acphase" => Some(self.spec.ac_phase),
+            "v" => Some(voltage),
+            "i" => Some(current),
+            "p" => Some(voltage * current),
+            _ => None,
+        }
+    }
+}

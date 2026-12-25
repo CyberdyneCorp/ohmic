@@ -1,0 +1,436 @@
+//! Names and their values: parameters, functions, models and subcircuits.
+//!
+//! As in ngspice, a parameter that a subcircuit does not define itself is
+//! looked up in the circuit that uses the subcircuit. Definitions of
+//! functions, models and subcircuits are looked up in the text that encloses
+//! them.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use ohmic_base::{Diagnostic, Span, Unknown};
+use ohmic_device::ModelCard;
+use ohmic_syntax::code as syntax;
+use ohmic_syntax::{
+    Command, Environment, Expr, Function, Subcircuit, Symbol, Value, Word, parse_number,
+};
+
+use crate::code;
+use crate::report::Reports;
+
+/// Index of a scope.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ScopeId(usize);
+
+/// The value of a parameter.
+#[derive(Clone, Debug)]
+enum State {
+    /// Given from outside, by an override or an instance. It cannot be redefined.
+    Given(f64),
+    Pending,
+    /// Being evaluated: meeting it again means that there is a circle.
+    Active,
+    Known(f64),
+    /// Its error was already reported.
+    Failed,
+}
+
+#[derive(Clone, Debug)]
+struct Parameter {
+    state: State,
+    /// What defines it. Absent while only an override exists.
+    definition: Option<(Arc<Expr>, Span)>,
+}
+
+/// A `.model` statement and its evaluated card.
+#[derive(Clone)]
+pub(crate) struct Model {
+    pub(crate) command: Arc<Command>,
+    /// `Some(None)` after a failure that was reported.
+    pub(crate) card: Option<Option<Arc<ModelCard>>>,
+}
+
+/// The names of the main circuit or of one subcircuit instance.
+#[derive(Default)]
+pub(crate) struct Scope {
+    /// Put before local names: empty, or like `x1.x2.`.
+    pub(crate) path: String,
+    /// The circuit that contains this instance.
+    pub(crate) caller: Option<ScopeId>,
+    /// The scope that contains the definition of this subcircuit.
+    pub(crate) enclosing: Option<ScopeId>,
+    /// Outside nodes by port name.
+    pub(crate) ports: HashMap<String, Unknown>,
+    /// How many copies of the instance are connected in parallel.
+    pub(crate) multiplier: f64,
+    parameters: HashMap<String, Parameter>,
+    functions: HashMap<String, Arc<Function>>,
+    pub(crate) subcircuits: HashMap<String, Arc<Subcircuit>>,
+    pub(crate) models: HashMap<String, Model>,
+}
+
+impl Scope {
+    /// The scope of the main circuit.
+    pub(crate) fn main() -> Self {
+        Self { multiplier: 1.0, ..Self::default() }
+    }
+
+    /// The scope of a subcircuit instance.
+    pub(crate) fn instance(path: String, caller: ScopeId, enclosing: ScopeId) -> Self {
+        Self { path, caller: Some(caller), enclosing: Some(enclosing), ..Self::main() }
+    }
+}
+
+/// All scopes, and evaluation of expressions in them.
+pub(crate) struct Scopes {
+    list: Vec<Scope>,
+    pub(crate) reports: Reports,
+    /// Circuit temperature in degrees Celsius, once it is known.
+    pub(crate) temperature: Option<f64>,
+    /// An expression that used the temperature as a constant.
+    pub(crate) used_temperature: Option<Span>,
+}
+
+impl std::ops::Index<ScopeId> for Scopes {
+    type Output = Scope;
+
+    fn index(&self, id: ScopeId) -> &Scope {
+        &self.list[id.0]
+    }
+}
+
+impl std::ops::IndexMut<ScopeId> for Scopes {
+    fn index_mut(&mut self, id: ScopeId) -> &mut Scope {
+        &mut self.list[id.0]
+    }
+}
+
+impl Scopes {
+    pub(crate) fn new(reports: Reports) -> Self {
+        Self { list: Vec::new(), reports, temperature: None, used_temperature: None }
+    }
+
+    pub(crate) fn add(&mut self, scope: Scope) -> ScopeId {
+        self.list.push(scope);
+        ScopeId(self.list.len() - 1)
+    }
+
+    pub(crate) fn error(&mut self, code: &'static str, message: impl Into<String>, span: Span) {
+        self.reports.push(Diagnostic::error(code, message, span));
+    }
+
+    pub(crate) fn warn(&mut self, code: &'static str, message: impl Into<String>, span: Span) {
+        self.reports.push(Diagnostic::warning(code, message, span));
+    }
+
+    /// Fixes a parameter from outside.
+    pub(crate) fn give(&mut self, scope: ScopeId, name: &str, value: f64) {
+        let parameter = Parameter { state: State::Given(value), definition: None };
+        self[scope].parameters.insert(name.to_owned(), parameter);
+    }
+
+    /// Adds a `.param` definition, or the default of a subcircuit parameter.
+    pub(crate) fn define(&mut self, scope: ScopeId, name: &Word, expr: &Arc<Expr>) {
+        if matches!(name.text.as_str(), "time" | "temper" | "hertz") {
+            let message = format!("`{}` is a simulation variable, not a parameter", name.text);
+            return self.error(code::RESERVED_NAME, message, name.span);
+        }
+        let definition = Some((expr.clone(), name.span));
+        let Some(parameter) = self[scope].parameters.get_mut(&name.text) else {
+            let parameter = Parameter { state: State::Pending, definition };
+            self[scope].parameters.insert(name.text.clone(), parameter);
+            return;
+        };
+        let given = matches!(parameter.state, State::Given(_));
+        // Including the same file twice repeats its definitions; that is harmless.
+        let replaced = parameter.definition.as_ref().is_some_and(|(_, span)| *span != name.span);
+        parameter.definition = definition;
+        if !given {
+            parameter.state = State::Pending;
+        }
+        if replaced {
+            let message = if given {
+                format!("this definition of `{}` has no effect; its value is given", name.text)
+            } else {
+                format!("this replaces an earlier definition of `{}`", name.text)
+            };
+            self.warn(code::PARAMETER_REPLACED, message, name.span);
+        }
+    }
+
+    /// Adds a `.func` definition.
+    pub(crate) fn define_function(&mut self, scope: ScopeId, function: &Arc<Function>) {
+        let old = self[scope].functions.insert(function.name.clone(), function.clone());
+        self.check_duplicate(old.map(|old| old.span), "function", &function.name, function.span);
+    }
+
+    /// Reports a second definition, unless it is the same text included twice.
+    pub(crate) fn check_duplicate(
+        &mut self,
+        old: Option<Span>,
+        what: &str,
+        name: &str,
+        span: Span,
+    ) {
+        if old.is_some_and(|old| old != span) {
+            let message = format!("the {what} `{name}` is already defined");
+            self.error(code::DUPLICATE_DEFINITION, message, span);
+        }
+    }
+
+    /// Names that were given but never defined.
+    pub(crate) fn undefined(&self, scope: ScopeId) -> Vec<String> {
+        let parameters = self[scope].parameters.iter();
+        let mut names: Vec<String> = parameters
+            .filter(|(_, parameter)| parameter.definition.is_none())
+            .map(|(name, _)| name.clone())
+            .collect();
+        names.sort_unstable();
+        names
+    }
+
+    /// Whether `name` is a parameter in this scope or its callers.
+    pub(crate) fn has_parameter(&self, scope: ScopeId, name: &str) -> bool {
+        self.find_parameter(scope, name).is_some()
+    }
+
+    /// Whether `name` is a parameter defined in this very scope.
+    pub(crate) fn defines(&self, scope: ScopeId, name: &str) -> bool {
+        self[scope].parameters.contains_key(name)
+    }
+
+    /// Forgets evaluated parameters, after a definition or the temperature changed.
+    pub(crate) fn forget_values(&mut self, scope: ScopeId) {
+        for parameter in self[scope].parameters.values_mut() {
+            if !matches!(parameter.state, State::Given(_)) {
+                parameter.state = State::Pending;
+            }
+        }
+    }
+
+    /// Evaluates every parameter of the scope, so that mistakes in unused ones
+    /// are reported too, and returns the values.
+    pub(crate) fn evaluate_all(&mut self, scope: ScopeId) -> HashMap<String, f64> {
+        let mut names: Vec<_> = self[scope]
+            .parameters
+            .iter()
+            .map(|(name, parameter)| {
+                (parameter.definition.as_ref().map(|(_, span)| (span.source, span.start)), name)
+            })
+            .collect();
+        // Source order keeps chains short and messages stable.
+        names.sort_unstable();
+        let names: Vec<String> = names.into_iter().map(|(_, name)| name.clone()).collect();
+        let mut values = HashMap::new();
+        for name in names {
+            self.settle(scope, &name);
+            if let Some((_, State::Known(value) | State::Given(value))) =
+                self.find_parameter(scope, &name)
+            {
+                values.insert(name, *value);
+            }
+        }
+        values
+    }
+
+    /// Evaluates a constant expression. `None` means that the reason why it has
+    /// no value was reported.
+    pub(crate) fn eval(&mut self, scope: ScopeId, expr: &Expr) -> Option<f64> {
+        self.prepare(scope, expr);
+        self.eval_prepared(scope, expr)
+    }
+
+    /// Evaluates one value of a statement, which must be a number.
+    pub(crate) fn number(&mut self, scope: ScopeId, value: &Value) -> Option<f64> {
+        let (code, message) = match value {
+            Value::Expr(expr) => return self.eval(scope, expr),
+            Value::Word(word) => {
+                if let Some(number) = parse_number(&word.text) {
+                    return Some(number);
+                }
+                if self.has_parameter(scope, &word.text) {
+                    self.settle(scope, &word.text);
+                    return self.known(scope, &word.text);
+                }
+                let message = format!("`{}` is neither a number nor a parameter", word.text);
+                let is_name = word.text.starts_with(|c: char| c.is_alphabetic() || c == '_');
+                (if is_name { syntax::UNKNOWN_NAME } else { syntax::BAD_NUMBER }, message)
+            }
+            Value::Text(text, _) => {
+                (code::BAD_VALUE, format!("`{text}` is text, but a number is needed"))
+            }
+        };
+        self.error(code, message, value.span());
+        None
+    }
+
+    /// Whether `value` looks like a number rather than a name.
+    pub(crate) fn is_numeric(&self, scope: ScopeId, value: &Value) -> bool {
+        match value {
+            Value::Expr(_) => true,
+            Value::Word(word) => {
+                parse_number(&word.text).is_some() || self.has_parameter(scope, &word.text)
+            }
+            Value::Text(..) => false,
+        }
+    }
+
+    /// Evaluates the parameters that `expr` needs.
+    pub(crate) fn prepare(&mut self, scope: ScopeId, expr: &Expr) {
+        for name in self.dependencies(scope, expr) {
+            self.settle(scope, &name);
+        }
+    }
+
+    /// The value of a parameter that was settled.
+    pub(crate) fn known(&self, scope: ScopeId, name: &str) -> Option<f64> {
+        match self.find_parameter(scope, name)?.1 {
+            State::Known(value) | State::Given(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn function(&self, scope: ScopeId, name: &str) -> Option<Arc<Function>> {
+        self.enclosing(scope).find_map(|id| self[id].functions.get(name).cloned())
+    }
+
+    /// The scope and all that enclose it, innermost first.
+    pub(crate) fn enclosing(&self, scope: ScopeId) -> impl Iterator<Item = ScopeId> {
+        std::iter::successors(Some(scope), |id| self[*id].enclosing)
+    }
+
+    fn find_parameter(&self, scope: ScopeId, name: &str) -> Option<(ScopeId, &State)> {
+        std::iter::successors(Some(scope), |id| self[*id].caller)
+            .find_map(|id| self[id].parameters.get(name).map(|parameter| (id, &parameter.state)))
+    }
+
+    /// Gives a parameter its value or marks it as failed.
+    ///
+    /// The search keeps its own stack, so chains of any length are safe.
+    /// Parameters of callers were all evaluated before this scope was made.
+    fn settle(&mut self, scope: ScopeId, name: &str) {
+        let mut stack = vec![name.to_owned()];
+        while let Some(name) = stack.last().cloned() {
+            let Some(parameter) = self[scope].parameters.get_mut(&name) else {
+                stack.pop();
+                continue;
+            };
+            let Some((expr, _)) = parameter.definition.clone() else {
+                stack.pop();
+                continue;
+            };
+            match parameter.state {
+                State::Pending => {
+                    parameter.state = State::Active;
+                    for needed in self.dependencies(scope, &expr) {
+                        match self[scope].parameters.get(&needed).map(|found| &found.state) {
+                            Some(State::Pending) => stack.push(needed),
+                            Some(State::Active) => self.report_cycle(scope, &stack, &needed),
+                            _ => {}
+                        }
+                    }
+                }
+                State::Active => {
+                    // Everything it needs is settled by now.
+                    let state =
+                        self.eval_prepared(scope, &expr).map_or(State::Failed, State::Known);
+                    if let Some(parameter) = self[scope].parameters.get_mut(&name) {
+                        parameter.state = state;
+                    }
+                    stack.pop();
+                }
+                State::Given(_) | State::Known(_) | State::Failed => {
+                    stack.pop();
+                }
+            }
+        }
+    }
+
+    fn eval_prepared(&mut self, scope: ScopeId, expr: &Expr) -> Option<f64> {
+        let mut constants =
+            Constants { scopes: self, scope, failed: false, used_temperature: false };
+        let result = expr.eval_in(&mut constants);
+        let (failed, used_temperature) = (constants.failed, constants.used_temperature);
+        if used_temperature {
+            self.used_temperature.get_or_insert(expr.span());
+        }
+        match result {
+            _ if failed => None,
+            Ok(value) => Some(value),
+            Err(error) => {
+                self.reports.push(error);
+                None
+            }
+        }
+    }
+
+    /// Reports the circle that closes when `name` is needed again.
+    fn report_cycle(&mut self, scope: ScopeId, stack: &[String], name: &str) {
+        let is_active = |name: &&String| {
+            let parameter = self[scope].parameters.get(*name);
+            parameter.is_some_and(|parameter| matches!(parameter.state, State::Active))
+        };
+        let active: Vec<&String> = stack.iter().filter(is_active).collect();
+        let start = active.iter().position(|active| *active == name).unwrap_or(0);
+        let mut chain: Vec<&str> = active[start..].iter().map(|name| name.as_str()).collect();
+        chain.push(name);
+        let message = format!("parameters depend on each other: {}", chain.join(" -> "));
+        let Some(parameter) = self[scope].parameters.get_mut(name) else { return };
+        parameter.state = State::Failed;
+        let span = parameter.definition.as_ref().map(|(_, span)| *span);
+        if let Some(span) = span {
+            self.error(code::PARAMETER_CYCLE, message, span);
+        }
+    }
+
+    /// The names an expression reads, those in the functions it calls included.
+    fn dependencies(&self, scope: ScopeId, expr: &Expr) -> Vec<String> {
+        let mut names: Vec<String> = expr.names().map(str::to_owned).collect();
+        let mut waiting: Vec<String> = expr.calls().map(str::to_owned).collect();
+        let mut seen: Vec<String> = Vec::new();
+        while let Some(call) = waiting.pop() {
+            if seen.contains(&call) {
+                continue;
+            }
+            if let Some(function) = self.function(scope, &call) {
+                let is_argument = |name: &&str| function.arguments.iter().any(|arg| arg == name);
+                names.extend(
+                    function.body.names().filter(|name| !is_argument(name)).map(str::to_owned),
+                );
+                waiting.extend(function.body.calls().map(str::to_owned));
+            }
+            seen.push(call);
+        }
+        names
+    }
+}
+
+/// The environment of constant expressions.
+struct Constants<'a> {
+    scopes: &'a Scopes,
+    scope: ScopeId,
+    /// Whether a parameter without a value was used.
+    failed: bool,
+    used_temperature: bool,
+}
+
+impl Environment for Constants<'_> {
+    fn name(&mut self, name: &str) -> Option<Symbol> {
+        if name == "temper"
+            && let Some(temperature) = self.scopes.temperature
+        {
+            self.used_temperature = true;
+            return Some(Symbol::Constant(temperature));
+        }
+        if !self.scopes.has_parameter(self.scope, name) {
+            return None;
+        }
+        let value = self.scopes.known(self.scope, name);
+        self.failed |= value.is_none();
+        Some(Symbol::Constant(value.unwrap_or(f64::NAN)))
+    }
+
+    fn function(&mut self, name: &str) -> Option<Arc<Function>> {
+        self.scopes.function(self.scope, name)
+    }
+}

@@ -1,0 +1,195 @@
+//! `R`, `C`, `L` and `K`.
+
+use std::sync::Arc;
+
+use ohmic_base::Unknown;
+use ohmic_device::{ElementKind, ModelCard, ParamSet, ParamValue};
+use ohmic_syntax::{Value, Word};
+
+use super::{Accepted, Parts};
+use crate::code;
+use crate::elaborate::Elaborator;
+use crate::link::Link;
+
+const RESISTOR: Accepted = Accepted {
+    numbers: &[
+        "ac", "temp", "dtemp", "l", "w", "m", "tc1", "tc2", "tce", "scale", "noisy", "noise",
+        "bv_max",
+    ],
+    lists: &[],
+    flags: &[],
+};
+
+const CAPACITOR: Accepted = Accepted {
+    numbers: &["ic", "temp", "dtemp", "l", "w", "m", "tc1", "tc2", "scale", "bv_max"],
+    lists: &[],
+    flags: &[],
+};
+
+const INDUCTOR: Accepted = Accepted {
+    numbers: &["ic", "temp", "dtemp", "m", "tc1", "tc2", "scale", "nt"],
+    lists: &[],
+    flags: &[],
+};
+
+const NOTHING: Accepted = Accepted { numbers: &[], lists: &[], flags: &[] };
+
+/// The parts that `R`, `C` and `L` share.
+struct Passive {
+    ends: [Unknown; 2],
+    value: Option<f64>,
+    model: Option<Arc<ModelCard>>,
+    params: ParamSet,
+}
+
+impl Elaborator {
+    pub(super) fn resistor(&mut self, mut parts: Parts<'_>) -> Option<()> {
+        let Passive { ends, value, model, params } =
+            self.passive(&mut parts, &["r", "resistance"], "r", &RESISTOR)?;
+        let kind = ElementKind::Resistor { value };
+        self.finish(parts, kind, &ends, model, params, Link::None)
+    }
+
+    pub(super) fn capacitor(&mut self, mut parts: Parts<'_>) -> Option<()> {
+        let Passive { ends, value, model, params } =
+            self.passive(&mut parts, &["c", "cap", "capacitance"], "c", &CAPACITOR)?;
+        let kind = ElementKind::Capacitor { value };
+        self.finish(parts, kind, &ends, model, params, Link::None)
+    }
+
+    pub(super) fn inductor_element(&mut self, mut parts: Parts<'_>) -> Option<()> {
+        let Passive { ends, value, model, params } =
+            self.passive(&mut parts, &["l", "inductance"], "l", &INDUCTOR)?;
+        let Some(value) = value else {
+            self.too_short(&parts);
+            return None;
+        };
+        self.finish(parts, ElementKind::Inductor { value }, &ends, model, params, Link::None)
+    }
+
+    /// Reads nodes, value, model and parameters. The value and the model may
+    /// come in either order, and the value may be written as `r=1k`.
+    fn passive(
+        &mut self,
+        parts: &mut Parts<'_>,
+        value_names: &[&str],
+        kind: &str,
+        accepted: &Accepted,
+    ) -> Option<Passive> {
+        let ends = self.nodes(parts)?;
+        let mut value = None;
+        let mut model = None;
+        while let Some(next) = parts.args.positional.peek(0) {
+            // A model name wins over a number: `1n4148` is both.
+            let model_name = match next {
+                Value::Word(word) if self.scopes.has_model(parts.scope, &word.text) => {
+                    Some(word.clone())
+                }
+                _ => None,
+            };
+            if let Some(word) = model_name.filter(|_| model.is_none()) {
+                model = Some(self.scopes.model(parts.scope, &word, &[kind])?);
+            } else if value.is_none() {
+                let next = next.clone();
+                value = Some(self.value_or_model(parts, &next)?);
+            } else {
+                break;
+            }
+            parts.args.positional.next();
+        }
+        if let Some((key, values)) = self.take(parts, value_names) {
+            let [number] = values else {
+                let message = format!("`{}` takes one value", key.name.text);
+                self.scopes.error(code::BAD_VALUE, message, key.name.span);
+                return None;
+            };
+            if value.is_some() {
+                let message = "the value is given twice";
+                self.scopes.error(code::TRAILING_TEXT, message, key.name.span);
+                return None;
+            }
+            value = Some(self.scopes.number(parts.scope, number)?);
+        }
+        if value.is_none() && model.is_none() {
+            self.too_short(parts);
+            return None;
+        }
+        let coefficients = self.temperature_coefficients(parts)?;
+        let mut params = self.params(parts, accepted)?;
+        for (name, coefficient) in ["tc1", "tc2"].into_iter().zip(coefficients) {
+            params.set(name, ParamValue::Number(coefficient));
+        }
+        self.multiply(parts, &mut params)?;
+        Some(Passive { ends, value, model, params })
+    }
+
+    fn value_or_model(&mut self, parts: &Parts<'_>, value: &Value) -> Option<f64> {
+        if let Value::Word(Word { text, span }) = value
+            && text.starts_with(char::is_alphabetic)
+            && !self.scopes.is_numeric(parts.scope, value)
+        {
+            let message = format!("`{text}` is not a number, a parameter or a model");
+            self.scopes.error(code::UNKNOWN_MODEL, message, *span);
+            return None;
+        }
+        self.scopes.number(parts.scope, value)
+    }
+
+    /// Reads `tc=first,second`.
+    fn temperature_coefficients(&mut self, parts: &mut Parts<'_>) -> Option<Vec<f64>> {
+        let Some((key, values)) = self.take(parts, &["tc"]) else { return Some(Vec::new()) };
+        if values.len() > 2 {
+            let message = "`tc` takes one or two values";
+            self.scopes.error(code::BAD_VALUE, message, key.name.span);
+            return None;
+        }
+        values.iter().map(|value| self.scopes.number(parts.scope, value)).collect()
+    }
+
+    /// `kname l1 l2 ... coefficient`. More than two inductors are coupled in
+    /// pairs, all with the same coefficient.
+    pub(super) fn coupling(&mut self, mut parts: Parts<'_>) -> Option<()> {
+        let last = parts.args.positional.pop_last();
+        let coefficient = match last {
+            Some(value) => self.scopes.number(parts.scope, &value)?,
+            None => {
+                self.too_short(&parts);
+                return None;
+            }
+        };
+        if coefficient.abs() > 1.0 {
+            let message = format!("the coupling coefficient is {coefficient}, beyond 1");
+            self.scopes.error(code::BAD_VALUE, message, parts.span);
+            return None;
+        }
+        let mut inductors = Vec::new();
+        while parts.args.positional.len() > 0 {
+            inductors.push(self.next_word(&mut parts)?);
+        }
+        if inductors.len() < 2 {
+            self.too_short(&parts);
+            return None;
+        }
+        self.params(&mut parts, &NOTHING)?;
+        let is_pair = inductors.len() == 2;
+        for (index, second) in inductors.iter().enumerate() {
+            for first in &inductors[..index] {
+                let name = if is_pair {
+                    parts.name.clone()
+                } else {
+                    format!("{}#{}#{}", parts.name, first.text, second.text)
+                };
+                let pair = Parts { name, args: Default::default(), ..parts };
+                let link = Link::Inductors {
+                    scope: parts.scope,
+                    names: [first.clone(), second.clone()],
+                    coefficient,
+                };
+                // The branches are filled in once all inductors are known.
+                let unknown = ElementKind::Coupling { branches: [Unknown::GROUND; 2], mutual: 0.0 };
+                self.finish(pair, unknown, &[], None, ParamSet::default(), link)?;
+            }
+        }
+        Some(())
+    }
+}

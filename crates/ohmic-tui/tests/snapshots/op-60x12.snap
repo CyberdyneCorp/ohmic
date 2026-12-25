@@ -1,0 +1,35 @@
+termite snapshot v1 60x12
+-- text
+| Ohmic  demo                                  saved results |
+| 1 tran   2 ac   3 op                                       |
+| Operating point                                            |
+| Voltages                                                   |
+|   v(in)           5.00000 V                                |
+|   v(out)          2.50000 V                                |
+| Currents                                                   |
+|   i(v1)         -2.50000 mA                                |
+|                                                            |
+|                                                            |
+|                                                            |
+| / filter  : commands  ? help  q quit                       |
+-- styles
+|AAAAAAABCCCCBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCCCCCCCCCCCCCB|
+|CCCCCCCCBCCCCCCBDDDDDDBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|EDDDDDDDDDDDDDDDEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE|
+|EFFFFFFFFEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE|
+|EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE|
+|EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE|
+|EFFFFFFFFEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE|
+|EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE|
+|EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE|
+|EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE|
+|EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE|
+|BGBCCCCCCBBGBCCCCCCCCBBGBCCCCBBGBCCCCBBBBBBBBBBBBBBBBBBBBBBB|
+-- legend
+A fg=#191919 bg=#6aabf1 bold
+B fg=#efefef bg=#242424
+C fg=#9c9c9c bg=#242424
+D fg=#efefef bg=#191919 bold
+E fg=#efefef bg=#191919
+F fg=#9c9c9c bg=#191919 bold
+G fg=#6aabf1 bg=#242424 bold

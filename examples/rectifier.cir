@@ -1,0 +1,26 @@
+Half-wave rectifier with smoothing capacitor
+* A 50 Hz sine charges the capacitor through a diode once per period.
+*
+* Expected, to first order:
+*   peak   = 10 V - one diode drop                         = about 9.2 V
+*   ripple = v * T / (R C) = 9.2 * 20 ms / (1k * 100u)     = below 1.84 V
+* The estimate assumes the capacitor discharges for the whole period and at a
+* constant current. In truth both are less, and the ripple is about 1.5 V.
+*
+* Try: ohmic run examples/rectifier.cir -o rectifier.raw
+*      ohmic plot rectifier.raw
+
+Vac  in  0   sin(0 10 50)
+D1   in  out dmain
+Cs   out 0   100u
+Rl   out 0   1k
+
+.model dmain d(is=1n n=1.8 rs=50m)
+
+.tran 100u 100m 0 100u
+
+* Measured after the first two periods, when the waveform repeats.
+.meas tran vpeak  max v(out) from=40m to=100m
+.meas tran vlow   min v(out) from=40m to=100m
+.meas tran ripple param='vpeak-vlow'
+.end

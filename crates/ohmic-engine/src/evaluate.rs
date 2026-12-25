@@ -1,0 +1,191 @@
+//! Evaluation of all devices at one guess.
+
+use ohmic_base::{SimError, SimResult};
+use ohmic_device::{Circuit, DeviceBatch, EvalContext, Stamps, Topology};
+
+/// A solution with the device state that belongs to it.
+#[derive(Clone, Debug)]
+pub(crate) struct Solution {
+    /// Every unknown, ground included.
+    pub(crate) x: Vec<f64>,
+    /// Device state of the last iteration.
+    pub(crate) state: Vec<f64>,
+}
+
+impl Solution {
+    /// The circuit at rest.
+    pub(crate) fn zero(topology: &Topology) -> Self {
+        Self { x: vec![0.0; topology.unknowns.len()], state: vec![0.0; topology.states] }
+    }
+}
+
+/// The surroundings of an evaluation: everything but the guess itself.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Conditions {
+    /// Time in seconds.
+    pub(crate) time: f64,
+    /// Whether sources follow their waveform.
+    pub(crate) transient: bool,
+    /// Conductance across every junction.
+    pub(crate) gmin: f64,
+    /// Factor on every independent source.
+    pub(crate) source_scale: f64,
+}
+
+impl Conditions {
+    /// Full sources at time zero.
+    pub(crate) const fn new(circuit: &Circuit, transient: bool) -> Self {
+        Self { time: 0.0, transient, gmin: circuit.options.gmin, source_scale: 1.0 }
+    }
+
+    /// What a device sees at `solution`.
+    pub(crate) fn at<'a>(&self, solution: &'a Solution, first_iteration: bool) -> EvalContext<'a> {
+        EvalContext {
+            x: &solution.x,
+            state: &solution.state,
+            time: self.time,
+            transient: self.transient,
+            first_iteration,
+            gmin: self.gmin,
+            source_scale: self.source_scale,
+        }
+    }
+}
+
+/// What the devices returned.
+#[derive(Debug)]
+pub(crate) struct Evaluation {
+    /// Static currents and branch equations.
+    pub(crate) f: Vec<f64>,
+    /// The size of the currents that meet in each equation: the sum of the
+    /// magnitudes that each batch adds to `f`. Devices of one batch may cancel
+    /// each other, so this never overestimates.
+    pub(crate) flow: Vec<f64>,
+    /// Charges and fluxes.
+    pub(crate) q: Vec<f64>,
+    /// Derivatives of `f` by matrix slot.
+    pub(crate) g: Vec<f64>,
+    /// Derivatives of `q` by matrix slot.
+    pub(crate) c: Vec<f64>,
+    /// State for the next iteration.
+    pub(crate) next_state: Vec<f64>,
+    /// Whether a device evaluated itself away from the guess.
+    pub(crate) limited: bool,
+    /// The contribution of one batch to `f`.
+    part: Vec<f64>,
+}
+
+impl Evaluation {
+    /// Reserves storage for a circuit.
+    pub(crate) fn new(topology: &Topology) -> Self {
+        let (unknowns, slots) = (topology.unknowns.len(), topology.entries.len());
+        Self {
+            f: vec![0.0; unknowns],
+            flow: vec![0.0; unknowns],
+            part: vec![0.0; unknowns],
+            q: vec![0.0; unknowns],
+            g: vec![0.0; slots],
+            c: vec![0.0; slots],
+            next_state: vec![0.0; topology.states],
+            limited: false,
+        }
+    }
+
+    /// Evaluates every device of `batches` once.
+    pub(crate) fn run(&mut self, batches: &[Box<dyn DeviceBatch>], cx: &EvalContext<'_>) {
+        for array in [&mut self.f, &mut self.flow, &mut self.q, &mut self.g, &mut self.c] {
+            array.fill(0.0);
+        }
+        self.next_state.copy_from_slice(cx.state);
+        self.limited = false;
+        for batch in batches {
+            self.part.fill(0.0);
+            let mut stamps = Stamps {
+                f: &mut self.part,
+                q: &mut self.q,
+                g: &mut self.g,
+                c: &mut self.c,
+                next_state: &mut self.next_state,
+                limited: self.limited,
+            };
+            batch.eval(cx, &mut stamps);
+            self.limited = stamps.limited;
+            for (row, part) in self.part.iter().enumerate() {
+                self.f[row] += part;
+                self.flow[row] += part.abs();
+            }
+        }
+    }
+
+    /// Evaluates at a fixed solution until the state of every device has
+    /// caught up with it, so that charges and derivatives belong to exactly
+    /// that solution. Updates the state in `solution`.
+    pub(crate) fn settle(
+        &mut self,
+        circuit: &Circuit,
+        conditions: &Conditions,
+        solution: &mut Solution,
+    ) -> SimResult<()> {
+        self.settle_batches(circuit, &circuit.batches, conditions, solution)
+    }
+
+    fn settle_batches(
+        &mut self,
+        circuit: &Circuit,
+        batches: &[Box<dyn DeviceBatch>],
+        conditions: &Conditions,
+        solution: &mut Solution,
+    ) -> SimResult<()> {
+        for _ in 0..circuit.options.itl1 {
+            self.run(batches, &conditions.at(solution, false));
+            solution.state.copy_from_slice(&self.next_state);
+            self.check_finite(&circuit.topology)?;
+            if !self.limited {
+                return Ok(());
+            }
+        }
+        // No equation is to blame more than another; name the busiest one.
+        let busiest = (1..self.flow.len()).max_by(|&a, &b| self.flow[a].total_cmp(&self.flow[b]));
+        let worst = busiest.map_or("0", |row| circuit.topology.unknowns[row].name.as_str());
+        Err(SimError::NoConvergence { iterations: circuit.options.itl1, worst: worst.to_owned() })
+    }
+
+    /// Finds the charges when a transient analysis starts from given voltages
+    /// instead of an operating point. Updates the state in `solution`.
+    ///
+    /// A device with an initial condition of its own, such as a capacitor
+    /// with `ic=`, reports the charge that belongs to it in the first
+    /// iteration of a transient analysis; no operating point reads that
+    /// charge. A device that wants a junction guess in the first iteration
+    /// says so by limiting, and is evaluated at the given voltages instead.
+    pub(crate) fn initial_charges(
+        &mut self,
+        circuit: &Circuit,
+        conditions: &Conditions,
+        solution: &mut Solution,
+    ) -> SimResult<Vec<f64>> {
+        let mut charges = vec![0.0; self.q.len()];
+        for batch in circuit.batches.chunks(1) {
+            self.run(batch, &conditions.at(solution, true));
+            if self.limited {
+                self.settle_batches(circuit, batch, conditions, solution)?;
+            } else {
+                self.check_finite(&circuit.topology)?;
+                solution.state.copy_from_slice(&self.next_state);
+            }
+            for (sum, charge) in charges.iter_mut().zip(&self.q) {
+                *sum += charge;
+            }
+        }
+        Ok(charges)
+    }
+
+    /// Fails with the name of the first equation that is not a number.
+    pub(crate) fn check_finite(&self, topology: &Topology) -> SimResult<()> {
+        let bad = |row: &usize| !(self.f[*row].is_finite() && self.q[*row].is_finite());
+        match (1..self.f.len()).find(bad) {
+            Some(row) => Err(SimError::NonFinite { unknown: topology.unknowns[row].name.clone() }),
+            None => Ok(()),
+        }
+    }
+}

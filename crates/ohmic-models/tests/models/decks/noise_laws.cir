@@ -1,0 +1,19 @@
+* Channel noise by region and the other flicker laws.
+vdd p 0 1 ac 1
+r1 p a 1k noisy=0
+j1 a 0 0 j3
+vg g 0 2
+r2 p b 5k noisy=0
+m1 b g 0 0 m3 w=20u l=2u
+r3 p c 5k noisy=0
+m2 c g 0 0 m0 w=20u l=2u
+r4 p d 5k noisy=0
+m3 d g 0 0 m1 w=20u l=2u
+.model j3 njf vto=-2 beta=0.5m nlev=3 gdsnoi=1.3
+.model m3 nmos vto=0.7 kp=50u nlev=3 gdsnoi=1.4 kf=1e-26
+.model m0 nmos vto=0.7 kp=50u nlev=0 kf=1e-28 tox=30n ld=0.1u
+.model m1 nmos vto=0.7 kp=50u nlev=1 kf=1e-28
+*? noise=1e6 : v(a) v(b) v(c) v(d)
+*= 1.6776804e-09 5.1156573e-09 2.9705352e-09 2.1807803e-09
+*? noise=100 : v(a) v(b) v(c) v(d)
+*= 1.6776804e-09 1.5817375e-08 2.5583207e-07 1.4376063e-07

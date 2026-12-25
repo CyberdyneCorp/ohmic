@@ -1,0 +1,281 @@
+//! The command line as `clap` sees it, and the values it accepts.
+
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use ohmic_base::parse_number;
+use ohmic_session::linear_values;
+
+/// A circuit simulator for SPICE netlists.
+#[derive(Debug, Parser)]
+#[command(name = "ohmic", version, disable_help_subcommand = true, after_help = EXIT_CODES)]
+pub(crate) struct Cli {
+    #[command(subcommand)]
+    pub(crate) command: Command,
+}
+
+const EXIT_CODES: &str = "Exit codes: 0 success, 1 simulation failure, 2 usage or netlist error, \
+                          130 interrupted.";
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum Command {
+    /// Run the analyses of a netlist, at every `.step` point.
+    Run(RunArgs),
+    /// Report errors and warnings in a netlist without simulating it.
+    Check(CheckArgs),
+    /// Run a netlist over parameter values, corners or random variations.
+    Sweep(SweepArgs),
+    /// Open a netlist in the terminal interface.
+    Tui {
+        /// Netlist to open.
+        deck: PathBuf,
+    },
+    /// Open a raw result file in the terminal interface.
+    Plot {
+        /// Raw file written by `ohmic run` or ngspice.
+        raw: PathBuf,
+    },
+    /// Print the version.
+    Version,
+}
+
+/// How results are written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Format {
+    /// Readable text: operating points, measurements and a summary of the rest.
+    Table,
+    /// Comma-separated values.
+    Csv,
+    /// Raw file with binary numbers, as ngspice writes.
+    Raw,
+    /// Raw file with numbers as text.
+    RawAscii,
+}
+
+/// Options that `run` and `sweep` share.
+#[derive(Debug, Args)]
+pub(crate) struct Common {
+    /// Netlist to simulate, or `-` for standard input.
+    pub(crate) deck: PathBuf,
+    /// Run only these analyses. `op` works for any netlist.
+    #[arg(short, long, value_enum, value_delimiter = ',')]
+    pub(crate) analysis: Vec<Analysis>,
+    /// Write results to this file. The extension `.csv` or `.raw` sets the format.
+    #[arg(short, long, value_name = "FILE")]
+    pub(crate) output: Option<PathBuf>,
+    /// Format of the results [default: from the file extension, else table].
+    #[arg(short, long, value_enum)]
+    pub(crate) format: Option<Format>,
+    /// Number of threads for several points; 0 uses every core.
+    #[arg(short, long, default_value_t = 0, value_name = "N")]
+    pub(crate) jobs: usize,
+    /// Print a summary in JSON on standard output instead of text.
+    #[arg(long)]
+    pub(crate) json: bool,
+    #[command(flatten)]
+    pub(crate) messages: Messages,
+}
+
+/// Options about warnings.
+#[derive(Clone, Copy, Debug, Args)]
+pub(crate) struct Messages {
+    /// Hide warnings, notes and progress. Errors are still shown.
+    #[arg(short, long)]
+    pub(crate) quiet: bool,
+    /// Treat warnings as failures.
+    #[arg(long)]
+    pub(crate) strict: bool,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct RunArgs {
+    #[command(flatten)]
+    pub(crate) common: Common,
+    /// Replace the value of a top-level `.param`.
+    #[arg(short, long, value_name = "NAME=VALUE", value_parser = parse_override)]
+    pub(crate) param: Vec<(String, f64)>,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct CheckArgs {
+    /// Netlist to check, or `-` for standard input.
+    pub(crate) deck: PathBuf,
+    /// Replace the value of a top-level `.param`.
+    #[arg(short, long, value_name = "NAME=VALUE", value_parser = parse_override)]
+    pub(crate) param: Vec<(String, f64)>,
+    #[command(flatten)]
+    pub(crate) messages: Messages,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct SweepArgs {
+    #[command(flatten)]
+    pub(crate) common: Common,
+    /// Values of a parameter: `r=1k:10k:1k` (start:stop:step) or `r=1k,2k,5k`.
+    /// With several, the first varies fastest.
+    #[arg(short, long, value_name = "NAME=VALUES", value_parser = parse_axis)]
+    pub(crate) param: Vec<Axis>,
+    /// A named set of parameter values: `slow:r=1.1k,c=1.1n`. Repeat for each corner.
+    #[arg(long, value_name = "NAME:PARAMS", value_parser = parse_corner)]
+    pub(crate) corner: Vec<Corner>,
+    /// Number of random runs. Needs `--vary`.
+    #[arg(long, value_name = "RUNS", requires = "vary",
+          value_parser = clap::value_parser!(u32).range(1..))]
+    pub(crate) monte_carlo: Option<u32>,
+    /// Random spread of a parameter: `r=gauss:5%` (standard deviation) or
+    /// `r=uniform:50` (largest distance), in percent of the nominal value or absolute.
+    #[arg(long, value_name = "NAME=SHAPE:WIDTH", requires = "monte_carlo",
+          value_parser = parse_vary)]
+    pub(crate) vary: Vec<Vary>,
+    /// Seed of the random runs. The same seed gives the same values.
+    #[arg(long, default_value_t = 1)]
+    pub(crate) seed: u64,
+}
+
+/// The analyses that can be chosen by name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+#[value(rename_all = "lower")]
+pub(crate) enum Analysis {
+    /// Operating point.
+    Op,
+    /// DC sweep.
+    Dc,
+    /// Transient.
+    Tran,
+    /// Small-signal frequency response.
+    Ac,
+    /// Noise.
+    Noise,
+}
+
+impl Analysis {
+    /// The name used by `AnalysisSpec`.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Op => "op",
+            Self::Dc => "dc",
+            Self::Tran => "tran",
+            Self::Ac => "ac",
+            Self::Noise => "noise",
+        }
+    }
+}
+
+/// A parameter and the values it takes.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Axis {
+    pub(crate) name: String,
+    pub(crate) values: Vec<f64>,
+}
+
+/// A named set of parameter values.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Corner {
+    pub(crate) name: String,
+    pub(crate) parameters: Vec<(String, f64)>,
+}
+
+/// The random spread of a parameter.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Vary {
+    pub(crate) name: String,
+    pub(crate) gaussian: bool,
+    pub(crate) width: f64,
+    /// Whether `width` is a fraction of the nominal value.
+    pub(crate) relative: bool,
+}
+
+fn split_name(text: &str) -> Result<(String, &str), String> {
+    match text.split_once('=') {
+        Some((name, rest)) if !name.trim().is_empty() => Ok((name.trim().to_lowercase(), rest)),
+        _ => Err("expected NAME=VALUE".to_owned()),
+    }
+}
+
+fn number(text: &str) -> Result<f64, String> {
+    parse_number(text.trim()).ok_or_else(|| format!("`{text}` is not a number"))
+}
+
+fn parse_override(text: &str) -> Result<(String, f64), String> {
+    let (name, value) = split_name(text)?;
+    Ok((name, number(value)?))
+}
+
+fn parse_axis(text: &str) -> Result<Axis, String> {
+    let (name, values) = split_name(text)?;
+    let values = if values.contains(':') {
+        let limits = values.split(':').map(number).collect::<Result<Vec<f64>, _>>()?;
+        let [start, stop, step] = limits[..] else {
+            return Err("a range is written start:stop:step".to_owned());
+        };
+        linear_values(start, stop, step).map_err(|error| error.to_string())?
+    } else {
+        values.split(',').map(number).collect::<Result<_, _>>()?
+    };
+    Ok(Axis { name, values })
+}
+
+fn parse_corner(text: &str) -> Result<Corner, String> {
+    let Some((name, parameters)) = text.split_once(':').filter(|(name, _)| !name.is_empty()) else {
+        return Err("expected NAME:PARAM=VALUE,...".to_owned());
+    };
+    let parameters = parameters.split(',').map(parse_override).collect::<Result<_, _>>()?;
+    Ok(Corner { name: name.to_owned(), parameters })
+}
+
+fn parse_vary(text: &str) -> Result<Vary, String> {
+    let (name, spread) = split_name(text)?;
+    let (shape, width) = spread
+        .split_once(':')
+        .ok_or_else(|| "expected NAME=gauss:WIDTH or NAME=uniform:WIDTH".to_owned())?;
+    let gaussian = match shape {
+        "gauss" => true,
+        "uniform" => false,
+        _ => return Err(format!("`{shape}` is not a distribution; use gauss or uniform")),
+    };
+    let (width, relative) = match width.strip_suffix('%') {
+        Some(percent) => (number(percent)? / 100.0, true),
+        None => (number(width)?, false),
+    };
+    if width < 0.0 {
+        return Err("a width cannot be negative".to_owned());
+    }
+    Ok(Vary { name, gaussian, width, relative })
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    #[test]
+    fn the_command_line_is_consistent() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn overrides_and_axes_use_spice_numbers() {
+        assert_eq!(parse_override("Rload=4.7k"), Ok(("rload".to_owned(), 4700.0)));
+        assert_eq!(parse_axis("r=1k:2k:0.5k").unwrap().values, [1000.0, 1500.0, 2000.0]);
+        assert_eq!(parse_axis("r=1k, 2meg").unwrap().values, [1e3, 2e6]);
+        for bad in ["r", "=1", "r=", "r=1:2", "r=1:2:-1", "r=1,,2", "r=1:2:3:4"] {
+            assert!(parse_axis(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn corners_and_spreads() {
+        let corner = parse_corner("slow:r=1.1k,C=1n").unwrap();
+        assert_eq!(corner.name, "slow");
+        assert_eq!(corner.parameters, [("r".to_owned(), 1100.0), ("c".to_owned(), 1e-9)]);
+        assert!(parse_corner("r=1").is_err());
+        let vary = parse_vary("r=gauss:5%").unwrap();
+        assert!(vary.gaussian && vary.relative && vary.width == 0.05);
+        let vary = parse_vary("r=uniform:50").unwrap();
+        assert!(!vary.gaussian && !vary.relative && vary.width == 50.0);
+        for bad in ["r=5%", "r=cauchy:1", "r=gauss:-1", "r=gauss:x"] {
+            assert!(parse_vary(bad).is_err(), "{bad}");
+        }
+    }
+}

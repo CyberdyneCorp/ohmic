@@ -1,3 +1,59 @@
 //! The `ohmic` command line.
+//!
+//! Results go to standard output; messages and progress go to standard error.
 
-fn main() {}
+mod args;
+mod commands;
+mod console;
+mod diagnostics;
+mod failure;
+mod json;
+mod output;
+mod points;
+mod report;
+mod summary;
+mod text;
+
+use std::io::Write;
+use std::process::ExitCode;
+
+use clap::Parser;
+
+use crate::args::{Cli, Command, Messages};
+use crate::console::Console;
+use crate::failure::{Failure, SUCCESS};
+
+fn main() -> ExitCode {
+    // `clap` prints its own usage errors and exits with code 2.
+    let command = Cli::parse().command;
+    let messages = match &command {
+        Command::Run(args) => args.common.messages,
+        Command::Sweep(args) => args.common.messages,
+        Command::Check(args) => args.messages,
+        Command::Tui { .. } | Command::Plot { .. } | Command::Version => {
+            Messages { quiet: false, strict: false }
+        }
+    };
+    let mut console = Console::new(messages);
+    let code = dispatch(&command, &mut console).unwrap_or_else(|failure| {
+        if let Some(message) = &failure.message {
+            console.error(message);
+        }
+        failure.code
+    });
+    ExitCode::from(code)
+}
+
+fn dispatch(command: &Command, console: &mut Console) -> Result<u8, Failure> {
+    match command {
+        Command::Run(args) => commands::run(args, console),
+        Command::Check(args) => commands::check(args, console),
+        Command::Sweep(args) => commands::sweep(args, console),
+        Command::Tui { deck } => commands::tui(deck),
+        Command::Plot { raw } => commands::plot(raw),
+        Command::Version => {
+            writeln!(std::io::stdout(), "ohmic {}", env!("CARGO_PKG_VERSION"))?;
+            Ok(SUCCESS)
+        }
+    }
+}

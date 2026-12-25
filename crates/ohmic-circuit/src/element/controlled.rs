@@ -1,0 +1,283 @@
+//! `E`, `F`, `G`, `H` and `B`.
+
+use std::sync::Arc;
+
+use ohmic_base::{Span, Unknown};
+use ohmic_device::{ElementKind, ParamSet};
+use ohmic_syntax::expr::Combine;
+use ohmic_syntax::{Expr, Value, Word};
+
+use super::{Accepted, Parts};
+use crate::code;
+use crate::elaborate::Elaborator;
+use crate::link::Link;
+
+const VOLTAGE: Accepted = Accepted { numbers: &[], lists: &[], flags: &[] };
+const CURRENT: Accepted = Accepted { numbers: &["m"], lists: &[], flags: &[] };
+const BEHAVIORAL_VOLTAGE: Accepted =
+    Accepted { numbers: &["tc1", "tc2", "temp", "dtemp"], lists: &[], flags: &[] };
+const BEHAVIORAL_CURRENT: Accepted =
+    Accepted { numbers: &["tc1", "tc2", "temp", "dtemp", "m"], lists: &[], flags: &[] };
+
+/// Most controlling quantities of a polynomial. More is a typing error.
+const MAX_DIMENSIONS: f64 = 1000.0;
+
+impl Elaborator {
+    /// `E` and `G`.
+    pub(super) fn voltage_controlled(&mut self, mut parts: Parts<'_>) -> Option<()> {
+        let ends = self.nodes(&mut parts)?;
+        if let Some(expr) = self.expression_form(&mut parts)? {
+            return self.behavioral_source(parts, ends, expr);
+        }
+        let control: [Value; 2] = [self.next(&mut parts)?, self.next(&mut parts)?];
+        let mut nodes = [Unknown::GROUND; 2];
+        let mut reads = Vec::new();
+        for (node, value) in nodes.iter_mut().zip(control) {
+            *node = self.terminal(parts.scope, &value)?;
+            if let Value::Word(word) = value {
+                reads.push((*node, word));
+            }
+        }
+        let gain = self.gain(&mut parts)?;
+        let params = self.controlled_params(&mut parts)?;
+        let kind = if is_current(&parts) {
+            ElementKind::Vccs { control: nodes, gain }
+        } else {
+            ElementKind::Vcvs { control: nodes, gain }
+        };
+        self.finish(parts, kind, &ends, None, params, Link::Nodes(reads))
+    }
+
+    /// `F` and `H`.
+    pub(super) fn current_controlled(&mut self, mut parts: Parts<'_>) -> Option<()> {
+        let ends = self.nodes(&mut parts)?;
+        if parts.args.positional.word(0) == Some("poly") {
+            let expr = self.polynomial(&mut parts)?;
+            return self.behavioral_source(parts, ends, Arc::new(expr));
+        }
+        let control = self.next_word(&mut parts)?;
+        let gain = self.gain(&mut parts)?;
+        let params = self.controlled_params(&mut parts)?;
+        // The control is filled in once all elements are known.
+        let unknown = Unknown::GROUND;
+        let kind = if is_current(&parts) {
+            ElementKind::Cccs { control: unknown, gain }
+        } else {
+            ElementKind::Ccvs { control: unknown, gain }
+        };
+        let link = Link::Current(parts.scope, control);
+        self.finish(parts, kind, &ends, None, params, link)
+    }
+
+    /// `B`.
+    pub(super) fn behavioral(&mut self, mut parts: Parts<'_>) -> Option<()> {
+        let ends = self.nodes(&mut parts)?;
+        let voltage = self.take(&mut parts, &["v"]);
+        let current = self.take(&mut parts, &["i"]);
+        let ((Some((_, [Value::Expr(expr)])), None) | (None, Some((_, [Value::Expr(expr)])))) =
+            (voltage, current)
+        else {
+            let message = "expected either `v=expression` or `i=expression`";
+            self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
+            return None;
+        };
+        let current = current.is_some();
+        let accepted = if current { &BEHAVIORAL_CURRENT } else { &BEHAVIORAL_VOLTAGE };
+        let mut params = self.params(&mut parts, accepted)?;
+        if current {
+            self.multiply(&parts, &mut params)?;
+        }
+        self.add_expression(parts, ends, expr.clone(), current, params)
+    }
+
+    /// The forms of `E` and `G` that become a behavioural source: `value=`,
+    /// `poly` and `table`. The inner `None` stands for the linear form.
+    #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
+    fn expression_form(&mut self, parts: &mut Parts<'_>) -> Option<Option<Arc<Expr>>> {
+        let own_name = if is_current(parts) { "cur" } else { "vol" };
+        if let Some((_, [Value::Expr(expr)])) = self.take(parts, &["value", own_name]) {
+            return Some(Some(expr.clone()));
+        }
+        match parts.args.positional.word(0) {
+            Some("poly") => self.polynomial(parts).map(|expr| Some(Arc::new(expr))),
+            Some("value") => {
+                parts.args.positional.next();
+                match self.next(parts)? {
+                    Value::Expr(expr) => Some(Some(expr)),
+                    other => {
+                        let message = "`value` needs an expression in braces";
+                        self.scopes.error(code::BAD_VALUE, message, other.span());
+                        None
+                    }
+                }
+            }
+            Some("table") => self.table(parts).map(|expr| Some(Arc::new(expr))),
+            Some(form @ ("laplace" | "freq" | "and" | "nand" | "or" | "nor")) => {
+                let message = format!("the `{form}` form of this source is not supported");
+                self.scopes.error(code::UNSUPPORTED, message, parts.span);
+                None
+            }
+            _ => Some(None),
+        }
+    }
+
+    /// Reads the gain as a value or as `gain=value`.
+    fn gain(&mut self, parts: &mut Parts<'_>) -> Option<f64> {
+        if let Some((_, [value])) = self.take(parts, &["gain"]) {
+            return self.scopes.number(parts.scope, value);
+        }
+        self.next_number(parts)
+    }
+
+    fn controlled_params(&mut self, parts: &mut Parts<'_>) -> Option<ParamSet> {
+        if !is_current(parts) {
+            return self.params(parts, &VOLTAGE);
+        }
+        let mut params = self.params(parts, &CURRENT)?;
+        self.multiply(parts, &mut params)?;
+        Some(params)
+    }
+
+    fn behavioral_source(
+        &mut self,
+        mut parts: Parts<'_>,
+        ends: [Unknown; 2],
+        expr: Arc<Expr>,
+    ) -> Option<()> {
+        let params = self.controlled_params(&mut parts)?;
+        let current = is_current(&parts);
+        self.add_expression(parts, ends, expr, current, params)
+    }
+
+    fn add_expression(
+        &mut self,
+        parts: Parts<'_>,
+        ends: [Unknown; 2],
+        expr: Arc<Expr>,
+        current: bool,
+        params: ParamSet,
+    ) -> Option<()> {
+        let link = Link::Expression { scope: parts.scope, expr, current };
+        // The expression takes the place of this once all elements are known.
+        let placeholder = ElementKind::Resistor { value: None };
+        self.finish(parts, placeholder, &ends, None, params, link)
+    }
+
+    /// `table {expression} (x1, y1) (x2, y2) ...`.
+    fn table(&mut self, parts: &mut Parts<'_>) -> Option<Expr> {
+        parts.args.positional.next();
+        let Value::Expr(input) = self.next(parts)? else {
+            let message = "`table` needs an expression in braces";
+            self.scopes.error(code::BAD_VALUE, message, parts.span);
+            return None;
+        };
+        let numbers = self.remaining_numbers(parts)?;
+        let numbers = numbers.into_iter().map(|value| Expr::number(value, input.span()));
+        Some(Expr::call("table", std::iter::once((*input).clone()).chain(numbers), input.span()))
+    }
+
+    fn remaining_numbers(&mut self, parts: &mut Parts<'_>) -> Option<Vec<f64>> {
+        let values = std::mem::take(&mut parts.args.positional);
+        let numbers: Vec<_> = values.map(|value| self.scopes.number(parts.scope, &value)).collect();
+        numbers.into_iter().collect()
+    }
+
+    /// `poly(n) controls coefficients`, as an expression.
+    fn polynomial(&mut self, parts: &mut Parts<'_>) -> Option<Expr> {
+        parts.args.positional.next();
+        let size = self.next(parts)?;
+        let dimensions = self.scopes.number(parts.scope, &size)?;
+        if !(1.0..=MAX_DIMENSIONS).contains(&dimensions) || dimensions.fract() != 0.0 {
+            let message = format!("a polynomial cannot have {dimensions} dimensions");
+            self.scopes.error(code::BAD_VALUE, message, size.span());
+            return None;
+        }
+        let mut controls = Vec::new();
+        for _ in 0..dimensions as usize {
+            controls.push(self.control(parts)?);
+        }
+        let mut coefficients = self.remaining_numbers(parts)?;
+        match (&coefficients[..], controls.len()) {
+            ([], _) => {
+                let message = "this polynomial has no coefficients";
+                self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
+                return None;
+            }
+            // SPICE takes a single coefficient in one dimension as the gain.
+            ([gain], 1) => coefficients = vec![0.0, *gain],
+            _ => {}
+        }
+        Some(sum_of_terms(&controls, &coefficients, parts.span))
+    }
+
+    /// One controlling voltage or current of a polynomial.
+    fn control(&mut self, parts: &mut Parts<'_>) -> Option<Expr> {
+        let Word { text: first, span } = self.next_word(parts)?;
+        if matches!(parts.letter, 'f' | 'h') {
+            return Some(Expr::current(&first, span));
+        }
+        let Word { text: second, .. } = self.next_word(parts)?;
+        Some(Expr::voltage(&first, &second, span))
+    }
+}
+
+/// Whether the output of `E`, `F`, `G` or `H` is a current.
+fn is_current(parts: &Parts<'_>) -> bool {
+    matches!(parts.letter, 'f' | 'g')
+}
+
+/// Builds `p0 + p1 x1 + ... + pn xn + p(n+1) x1 x1 + p(n+2) x1 x2 + ...`, the
+/// order of SPICE2: by degree, and within a degree by the first factor.
+fn sum_of_terms(controls: &[Expr], coefficients: &[f64], span: Span) -> Expr {
+    let mut sum = Expr::number(coefficients[0], span);
+    // The factors of the present term, as indices that never decrease.
+    let mut factors: Vec<usize> = Vec::new();
+    for &coefficient in &coefficients[1..] {
+        next_term(&mut factors, controls.len());
+        if coefficient == 0.0 {
+            continue;
+        }
+        let mut term = Expr::number(coefficient, span);
+        for &factor in &factors {
+            term = term.combine(Combine::Multiply, &controls[factor]);
+        }
+        sum = sum.combine(Combine::Add, &term);
+    }
+    sum
+}
+
+/// Steps to the next combination of factors with repetition.
+fn next_term(factors: &mut Vec<usize>, count: usize) {
+    match factors.iter().rposition(|&factor| factor + 1 < count) {
+        Some(index) => {
+            let next = factors[index] + 1;
+            factors[index..].fill(next);
+        }
+        None => {
+            let degree = factors.len() + 1;
+            *factors = vec![0; degree];
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn polynomial_terms_follow_the_order_of_spice2() {
+        let mut factors = Vec::new();
+        let mut terms = Vec::new();
+        for _ in 0..19 {
+            next_term(&mut factors, 3);
+            terms.push(factors.iter().map(|factor| (factor + 1).to_string()).collect::<String>());
+        }
+        assert_eq!(
+            terms,
+            [
+                "1", "2", "3", "11", "12", "13", "22", "23", "33", "111", "112", "113", "122",
+                "123", "133", "222", "223", "233", "333"
+            ]
+        );
+    }
+}

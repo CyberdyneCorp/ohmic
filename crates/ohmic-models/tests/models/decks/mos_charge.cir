@@ -1,0 +1,16 @@
+* MOS capacitances where the charge model and that of Meyer agree.
+vd d 0 5
+vg g 0 0 ac 1
+vb b 0 0
+m1 d g 0 b mn w=20u l=2u ad=40p as=30p pd=20u ps=15u m=2
+.model mn nmos vto=0.7 kp=50u phi=0.7 lambda=0.03 tox=20n cgso=0.2n cgdo=0.3n cgbo=0.1n cj=0.2m cjsw=0.3n ld=0.1u mj=0.4 mjsw=0.3 pb=0.75
+*? vg=-3 ac=1e6 : im(i(vg)) im(i(vd)) im(i(vb))
+*= -9.0900838e-07 7.5398224e-08 7.8334467e-07
+*? vg=-0.5 ac=1e6 : im(i(vg)) im(i(vd)) im(i(vb))
+*= -9.0900838e-07 7.5398224e-08 7.8334467e-07
+*? vg=0.1 ac=1e6 : im(i(vg)) im(i(vd)) im(i(vb))
+*= -7.9742513e-07 7.5398224e-08 6.7176143e-07
+*? vg=0.5 ac=1e6 : im(i(vg)) im(i(vd)) im(i(vb))
+*= -5.7425864e-07 7.5398224e-08 2.2542844e-07
+*? vg=3 vd=0 ac=1e6 : im(i(vg)) im(i(vd)) im(i(vb))
+*= -9.0900838e-07 4.6593959e-07 2.2619467e-09

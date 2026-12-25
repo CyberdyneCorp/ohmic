@@ -1,0 +1,77 @@
+//! Behaviour of the bipolar transistor beyond the comparison with ngspice.
+
+use num_complex::Complex64;
+
+use crate::circuit::Circuit;
+
+const TRANSISTOR: &str = "vb b 0 0.7 ac 1\nvc c 0 2\nq1 c b 0 qm\n";
+
+/// The transconductance falls and turns as a second-order Bessel filter:
+/// `1 / (1 + s + s²/3)` with `s = jω ptf tf`.
+#[test]
+fn excess_phase_is_a_bessel_delay() {
+    let model = ".model qm npn is=1e-15 tf=1n";
+    let plain = Circuit::new(&format!("{TRANSISTOR}{model}"));
+    let late = Circuit::new(&format!("{TRANSISTOR}{model} ptf=60"));
+    let (at_plain, at_late) = (plain.solve(), late.solve());
+    let current = |circuit: &Circuit, at, f| circuit.ac(at, f)[circuit.index("vc")];
+    let direct = plain.solve().x[plain.index("vc")];
+    assert!((late.solve().x[late.index("vc")] / direct - 1.0).abs() < 1e-9);
+    for frequency in [1e6, 1e8, 5e8] {
+        let s = Complex64::i() * std::f64::consts::TAU * frequency * 60f64.to_radians() * 1e-9;
+        let filter = 1.0 / (1.0 + s + s * s / 3.0);
+        let ratio = current(&late, &at_late, frequency) / current(&plain, &at_plain, frequency);
+        assert!((ratio - filter).norm() < 1e-6, "{ratio} is not {filter} at {frequency}");
+    }
+    // At the frequency 1 / (2 π tf), the phase is ptf to within the Bessel error.
+    let ratio = current(&late, &at_late, 1.0 / (std::f64::consts::TAU * 1e-9))
+        / current(&plain, &at_plain, 1.0 / (std::f64::consts::TAU * 1e-9));
+    assert!((ratio.arg().to_degrees() + 60.0).abs() < 1.5, "{}", ratio.arg().to_degrees());
+}
+
+/// The base resistance changes with bias, and the matrix knows it. Compare the
+/// low-frequency base conductance with the slope of the static curve.
+#[test]
+fn small_signal_base_current_is_the_slope_of_the_static_one() {
+    for model in ["rb=500 rbm=50 irb=20u", "rb=500 rbm=50 ikf=1m"] {
+        let deck = format!("{TRANSISTOR}.model qm npn is=1e-15 bf=50 {model}");
+        let at = |volts: f64| {
+            let mut circuit = Circuit::new(&deck);
+            circuit.set("vb", "dc", volts).unwrap();
+            let solution = circuit.solve();
+            let small = circuit.ac(&solution, 0.0)[circuit.index("vb")].re;
+            (solution.x[circuit.index("vb")], small)
+        };
+        let step = 1e-4;
+        let slope = (at(0.85 + step).0 - at(0.85 - step).0) / (2.0 * step);
+        assert!((at(0.85).1 / slope - 1.0).abs() < 1e-5, "{} is not {slope}", at(0.85).1);
+    }
+}
+
+/// Terminal currents reported by `query` are those of the sources.
+#[test]
+fn reported_currents_are_terminal_currents() {
+    for (kind, sign, subs) in
+        [("npn", 1.0, 1), ("npn", 1.0, -1), ("pnp", -1.0, 1), ("pnp", -1.0, -1)]
+    {
+        // The substrate junction conducts, so its current must be counted.
+        let substrate = if subs == 1 { 1.0 } else { -1.0 } * sign;
+        let deck = format!(
+            "vc c 0 {}\nvb b 0 {}\nve e 0 0\nvs s 0 {}\nq1 c b e s qm m=2\n.model qm {kind} is=1e-15 iss=1e-15 subs={subs}",
+            0.1 * sign,
+            0.7 * sign,
+            (if subs == 1 { 0.1 } else { 0.7 }) * sign + 0.6 * substrate,
+        );
+        let circuit = Circuit::new(&deck);
+        let at = circuit.solve();
+        for (name, source) in [("ic", "vc"), ("ib", "vb"), ("ie", "ve"), ("isub", "vs")] {
+            let reported = circuit.query(&at, "q1", name).unwrap();
+            let actual = -at.x[circuit.index(source)];
+            assert!(actual.abs() > 1e-9, "{name} must be worth comparing");
+            assert!(
+                (reported / actual - 1.0).abs() < 1e-9,
+                "{kind} {subs} {name}: {reported} {actual}"
+            );
+        }
+    }
+}

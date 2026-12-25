@@ -1,0 +1,217 @@
+//! Collects the outcomes of a run and writes them as asked.
+
+use std::io::Write;
+
+use ohmic_base::{Diagnostic, SimError, SimResult};
+use ohmic_results::Table;
+use ohmic_session::{PointOutcome, SourceFile, Variation, select};
+
+use crate::args::Common;
+use crate::console::Console;
+use crate::failure::Failure;
+use crate::json::Json;
+use crate::output::{self, DataWriter};
+use crate::summary;
+use crate::text::{self, SweepRow};
+
+/// Where results go and what has been seen so far.
+pub(crate) struct Report<'a> {
+    pub(crate) console: &'a mut Console,
+    sources: &'a [SourceFile],
+    saves: &'a [String],
+    /// Raw or CSV output.
+    data: Option<DataWriter>,
+    /// Text output, unless data or JSON takes its place.
+    text: Option<Box<dyn Write + Send>>,
+    /// Finished points for `--json`.
+    json: Option<Vec<Json>>,
+    /// Whether points are identified in the output.
+    sweep: bool,
+    /// Whether `--analysis` leaves some analyses out.
+    selective: bool,
+    rows: Vec<SweepRow>,
+    /// Diagnostics shown so far: every point of a sweep repeats most of them.
+    shown: Vec<Diagnostic>,
+    unsaved: Vec<String>,
+    cancelled: bool,
+    invalid: bool,
+}
+
+impl<'a> Report<'a> {
+    /// Opens the outputs that `common` asks for.
+    pub(crate) fn new(
+        common: &Common,
+        console: &'a mut Console,
+        sources: &'a [SourceFile],
+        shown: Vec<Diagnostic>,
+        saves: &'a [String],
+        sweep: bool,
+    ) -> Result<Self, Failure> {
+        let format = output::format(common)?;
+        let data = DataWriter::create(common, format)?;
+        let occupied = data.is_some() && common.output.is_none();
+        if common.json && (occupied || (data.is_none() && common.output.is_some())) {
+            let message = "--json prints to standard output; name a .csv or .raw file for data";
+            return Err(Failure::usage(message));
+        }
+        let text: Option<Box<dyn Write + Send>> = if common.json || occupied {
+            None
+        } else if data.is_some() {
+            Some(Box::new(std::io::stdout()))
+        } else {
+            Some(output::open(common)?)
+        };
+        Ok(Self {
+            console,
+            sources,
+            saves,
+            data,
+            text,
+            json: common.json.then(Vec::new),
+            sweep,
+            selective: !common.analysis.is_empty(),
+            rows: Vec::new(),
+            shown,
+            unsaved: Vec::new(),
+            cancelled: false,
+            invalid: false,
+        })
+    }
+
+    /// Takes in one point.
+    pub(crate) fn add(&mut self, mut outcome: PointOutcome) -> SimResult<()> {
+        self.show_problems(&outcome);
+        let mut missing: Option<Vec<String>> = None;
+        for analysis in &mut outcome.analyses {
+            for table in &mut analysis.tables {
+                let selection = select(table, self.saves)?;
+                *table = selection.table;
+                // A name is lost only when no table has it.
+                let lacks = selection.missing;
+                missing = Some(match missing {
+                    Some(before) => before.into_iter().filter(|n| lacks.contains(n)).collect(),
+                    None => lacks,
+                });
+                self.write(table, outcome.index, &outcome.variation)?;
+            }
+            if self.sweep {
+                continue;
+            }
+            if let (Some(text), false) = (&mut self.text, analysis.measurements.is_empty()) {
+                let row = |(name, value)| vec![name, text::bare(value)];
+                let rows: Vec<_> =
+                    summary::measured(&analysis.measurements).into_iter().map(row).collect();
+                write!(text, "Measurements\n{}", text::align(&rows))?;
+            }
+        }
+        // A name may belong to an analysis that was left out or failed.
+        let conclusive = !self.selective && outcome.failure().is_none();
+        for name in missing.filter(|_| conclusive).unwrap_or_default() {
+            if !self.unsaved.contains(&name) {
+                self.console.warning(&format!("no analysis has the saved variable `{name}`"));
+                self.unsaved.push(name);
+            }
+        }
+        if let Some(points) = &mut self.json {
+            points.push(summary::point(&outcome));
+        }
+        if self.sweep {
+            self.rows.push(summary::row(&outcome));
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, table: &Table, index: usize, variation: &Variation) -> SimResult<()> {
+        if let Some(data) = &mut self.data {
+            data.write(table, index, variation, self.sweep)?;
+        }
+        if let (Some(text), false) = (&mut self.text, self.sweep) {
+            text.write_all(text::table(table).as_bytes())?;
+        }
+        Ok(())
+    }
+
+    /// Prints diagnostics, failures and measurements without a value.
+    fn show_problems(&mut self, outcome: &PointOutcome) {
+        let own = !outcome.sources.is_empty();
+        let sources = if own { &outcome.sources[..] } else { self.sources };
+        for diagnostic in &outcome.diagnostics {
+            self.invalid |= diagnostic.severity == ohmic_base::Severity::Error;
+            if !self.shown.contains(diagnostic) {
+                self.console.diagnostic(diagnostic, sources);
+                self.shown.push(diagnostic.clone());
+            }
+        }
+        let place = if outcome.variation.is_nominal() {
+            String::new()
+        } else {
+            format!("point {} ({}): ", outcome.index + 1, outcome.variation)
+        };
+        let failures = outcome.error.iter().map(|error| (String::new(), error));
+        let analyses = outcome.analyses.iter().filter_map(|analysis| {
+            analysis.error.as_ref().map(|error| (format!("{}: ", analysis.spec.name()), error))
+        });
+        for (analysis, error) in failures.chain(analyses) {
+            // One message about the interruption is enough for the whole batch.
+            if matches!(error, SimError::Cancelled) {
+                self.cancelled = true;
+            } else {
+                self.console.error(&format!("{place}{analysis}{error}"));
+            }
+        }
+        for measurement in outcome.analyses.iter().flat_map(|analysis| &analysis.measurements) {
+            if let Err(reason) = &measurement.value {
+                let name = &measurement.name;
+                self.console.warning(&format!("{place}measurement `{name}`: {reason}"));
+            }
+        }
+    }
+
+    /// Writes what needs every point, and returns the exit code.
+    pub(crate) fn finish(mut self, head: Vec<(String, Json)>, random: bool) -> Result<u8, Failure> {
+        if let Some(data) = &mut self.data {
+            data.finish()?;
+        }
+        if let Some(text) = &mut self.text {
+            if self.sweep {
+                if self.rows.iter().any(|row| !row.values.is_empty()) {
+                    text.write_all(text::sweep(&self.rows).as_bytes())?;
+                    if random && self.rows.len() > 1 {
+                        text.write_all(text::statistics(&self.rows).as_bytes())?;
+                    }
+                } else if self.data.is_none() {
+                    self.console.note(
+                        "the points have no operating point or measurement to list; \
+                         use --output to keep the waveforms",
+                    );
+                }
+            }
+            text.flush()?;
+        }
+        let code = self.exit_code();
+        if let Some(points) = self.json {
+            let mut members = head;
+            let diagnostics = summary::diagnostics(&self.shown, self.sources);
+            members.push(("diagnostics".to_owned(), diagnostics));
+            members.push(("status".to_owned(), summary::status(code).into()));
+            members.push(("points".to_owned(), Json::List(points)));
+            writeln!(std::io::stdout(), "{}", Json::Object(members))?;
+        }
+        if self.cancelled {
+            self.console.error("interrupted; the results are incomplete");
+        }
+        Ok(code)
+    }
+
+    const fn exit_code(&self) -> u8 {
+        if self.cancelled {
+            crate::failure::INTERRUPTED
+        } else if self.invalid {
+            crate::failure::INVALID
+        } else if self.console.errors > 0 || self.console.strict_failure() {
+            crate::failure::SIMULATION
+        } else {
+            crate::failure::SUCCESS
+        }
+    }
+}

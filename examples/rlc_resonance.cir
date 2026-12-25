@@ -1,0 +1,21 @@
+Series RLC resonance
+* The voltage across the capacitor of a series RLC circuit peaks near the
+* resonant frequency by about the quality factor.
+*
+* Expected: f0 = 1 / (2 pi sqrt(L C))    = 5.03292 kHz
+*           Q  = sqrt(L / C) / R         = 31.6228
+*           peak = Q / sqrt(1 - 1/(4 Q^2)) = 31.6267, at f0 sqrt(1 - 1/(2 Q^2)) = 5.03166 kHz
+*
+* Try: ohmic run examples/rlc_resonance.cir
+
+Vin in  0   dc 0 ac 1
+R1  in  a   10
+L1  a   out 10m
+C1  out 0   100n
+
+* One point per hertz: the peak is only 160 Hz wide.
+.ac lin 1001 4.5k 5.5k
+
+.meas ac peak  max vm(out)
+.print ac vm(out)
+.end

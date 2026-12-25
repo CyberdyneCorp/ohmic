@@ -1,0 +1,225 @@
+//! Runs many points on several threads and hands them back in order.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use ohmic_base::{CancelToken, Diagnostic, SimError, SimResult};
+use ohmic_circuit::SourceFile;
+use ohmic_device::AnalysisSpec;
+use ohmic_measure::Measurement;
+use ohmic_results::{Progress, Table};
+use rayon::prelude::*;
+
+use crate::Variation;
+
+/// Watches a batch. Calls come from several threads and must return quickly.
+pub trait BatchObserver: Sync {
+    /// An analysis of point `point` advanced.
+    fn progress(&self, _point: usize, _analysis: &'static str, _progress: &Progress) {}
+
+    /// `done` of `total` points have finished, in any order.
+    fn finished(&self, _done: usize, _total: usize) {}
+}
+
+/// Ignores everything.
+impl BatchObserver for () {}
+
+/// How a batch runs.
+#[derive(Clone, Copy)]
+pub struct BatchSettings<'a> {
+    /// Number of worker threads. Zero means one for each CPU core.
+    /// Results never depend on it.
+    pub jobs: usize,
+    /// Names of the analyses to run, such as `tran`. Empty means all in the
+    /// netlist. `op` can be asked for even when the netlist has no `.op`.
+    pub analyses: &'a [String],
+    /// Stops the batch when cancelled. Points not yet finished then have the
+    /// error [`SimError::Cancelled`].
+    pub cancel: &'a CancelToken,
+    /// Receives progress.
+    pub observer: &'a dyn BatchObserver,
+}
+
+impl<'a> BatchSettings<'a> {
+    /// Runs every analysis on every core and reports no progress.
+    #[must_use]
+    pub const fn new(cancel: &'a CancelToken) -> Self {
+        Self { jobs: 0, analyses: &[], cancel, observer: &() }
+    }
+}
+
+/// What one analysis produced.
+#[derive(Debug)]
+pub struct AnalysisOutcome {
+    /// The analysis.
+    pub spec: AnalysisSpec,
+    /// Its tables. The last one is partial when the analysis failed.
+    pub tables: Vec<Table>,
+    /// The `.meas` results that apply to it.
+    pub measurements: Vec<Measurement>,
+    /// Why it stopped early, if it did.
+    pub error: Option<SimError>,
+}
+
+/// What one point of a batch produced.
+#[derive(Debug)]
+pub struct PointOutcome {
+    /// Position in the batch, from zero.
+    pub index: usize,
+    /// What differed from the netlist.
+    pub variation: Variation,
+    /// Errors and warnings from compiling the netlist at this point and from
+    /// its `.meas` statements.
+    pub diagnostics: Vec<Diagnostic>,
+    /// The texts that `diagnostics` refer to. Empty when the netlist was not
+    /// compiled again, so the texts are those it was loaded from.
+    pub sources: Vec<SourceFile>,
+    /// One entry for each analysis that was started, in netlist order.
+    pub analyses: Vec<AnalysisOutcome>,
+    /// Why the point could not run at all, if so.
+    pub error: Option<SimError>,
+}
+
+impl PointOutcome {
+    /// An outcome without results yet.
+    pub(crate) const fn new(index: usize, variation: Variation) -> Self {
+        Self {
+            index,
+            variation,
+            diagnostics: Vec::new(),
+            sources: Vec::new(),
+            analyses: Vec::new(),
+            error: None,
+        }
+    }
+
+    /// The first failure of the point or one of its analyses.
+    #[must_use]
+    pub fn failure(&self) -> Option<&SimError> {
+        self.error.as_ref().or_else(|| self.analyses.iter().find_map(|run| run.error.as_ref()))
+    }
+}
+
+/// Points computed for each thread before results are delivered. More would
+/// hold more results in memory; fewer would leave threads waiting more often.
+const POINTS_PER_THREAD: usize = 8;
+
+/// Computes every point with `work` and passes the outcomes to `deliver` in
+/// order. Stops at the first error of `deliver`.
+pub(crate) fn execute(
+    points: &[Variation],
+    settings: &BatchSettings<'_>,
+    work: impl Fn(usize, &Variation) -> PointOutcome + Sync,
+    mut deliver: impl FnMut(PointOutcome) -> SimResult<()>,
+) -> SimResult<()> {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(settings.jobs)
+        .build()
+        .map_err(|error| SimError::Request(format!("cannot start worker threads: {error}")))?;
+    let done = AtomicUsize::new(0);
+    let compute = |(index, variation): (usize, &Variation)| {
+        if let Err(error) = settings.cancel.check() {
+            let outcome = PointOutcome::new(index, variation.clone());
+            return PointOutcome { error: Some(error), ..outcome };
+        }
+        let outcome = work(index, variation);
+        settings.observer.finished(done.fetch_add(1, Ordering::Relaxed) + 1, points.len());
+        outcome
+    };
+    let size = pool.current_num_threads() * POINTS_PER_THREAD;
+    for (number, chunk) in points.chunks(size).enumerate() {
+        let first = number * size;
+        let outcomes: Vec<PointOutcome> = pool.install(|| {
+            // One point per task: points take milliseconds or more.
+            let points = chunk.par_iter().enumerate().with_max_len(1);
+            points.map(|(offset, variation)| compute((first + offset, variation))).collect()
+        });
+        outcomes.into_iter().try_for_each(&mut deliver)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    use super::*;
+
+    fn points(count: usize) -> Vec<Variation> {
+        (0..count).map(|k| Variation::of_parameters(vec![("x".to_owned(), k as f64)])).collect()
+    }
+
+    /// Finishes early points last, which would expose ordering by completion.
+    fn slow_start(index: usize, variation: &Variation) -> PointOutcome {
+        std::thread::sleep(Duration::from_micros(if index.is_multiple_of(8) { 2000 } else { 10 }));
+        PointOutcome::new(index, variation.clone())
+    }
+
+    #[test]
+    fn order_does_not_depend_on_the_number_of_threads() {
+        let points = points(100);
+        let cancel = CancelToken::default();
+        for jobs in [1, 3, 16] {
+            let settings = BatchSettings { jobs, ..BatchSettings::new(&cancel) };
+            let mut received = Vec::new();
+            execute(&points, &settings, slow_start, |outcome| {
+                assert_eq!(outcome.index, received.len());
+                received.push(outcome.variation);
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(received, points, "{jobs} jobs");
+        }
+    }
+
+    #[test]
+    fn work_runs_on_the_requested_number_of_threads() {
+        let cancel = CancelToken::default();
+        let settings = BatchSettings { jobs: 3, ..BatchSettings::new(&cancel) };
+        let threads = Mutex::new(std::collections::HashSet::new());
+        let work = |index, variation: &Variation| {
+            threads.lock().unwrap().insert(std::thread::current().id());
+            slow_start(index, variation)
+        };
+        execute(&points(100), &settings, work, |_| Ok(())).unwrap();
+        assert!((2..=3).contains(&threads.lock().unwrap().len()));
+    }
+
+    #[test]
+    fn cancelling_keeps_finished_points_and_marks_the_rest() {
+        let cancel = CancelToken::default();
+        let settings = BatchSettings { jobs: 1, ..BatchSettings::new(&cancel) };
+        let mut finished = 0;
+        let mut cancelled = 0;
+        let work = |index, variation: &Variation| {
+            if index == 10 {
+                cancel.cancel();
+            }
+            PointOutcome::new(index, variation.clone())
+        };
+        execute(&points(50), &settings, work, |outcome| {
+            match outcome.failure() {
+                None => finished += 1,
+                Some(SimError::Cancelled) => cancelled += 1,
+                Some(other) => panic!("{other}"),
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!((finished, cancelled), (11, 39));
+    }
+
+    #[test]
+    fn a_failed_delivery_stops_the_batch() {
+        let cancel = CancelToken::default();
+        let settings = BatchSettings { jobs: 1, ..BatchSettings::new(&cancel) };
+        let computed = AtomicUsize::new(0);
+        let work = |index, variation: &Variation| {
+            computed.fetch_add(1, Ordering::Relaxed);
+            PointOutcome::new(index, variation.clone())
+        };
+        let full = |_| Err(SimError::Request("disk full".to_owned()));
+        assert!(execute(&points(1000), &settings, work, full).is_err());
+        assert_eq!(computed.into_inner(), POINTS_PER_THREAD);
+    }
+}

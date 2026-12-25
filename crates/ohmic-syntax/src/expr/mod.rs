@@ -1,0 +1,226 @@
+//! The one expression language of Ohmic.
+//!
+//! Text is parsed once into an [`Expr`]. An expression of constants gives a
+//! number with [`Expr::eval`]. An expression that depends on voltages, currents
+//! or time becomes a [`Program`], which also computes exact derivatives.
+//!
+//! From tightest to loosest, the operators are `^` and `**` (which group from
+//! the left, as in ngspice), unary `-`, `+` and `!`, then `*` `/` `%`, `+` `-`,
+//! `<` `<=` `>` `>=`, `==` `!=`, `&&`, `||` and `?:`. Truth is 1 and anything
+//! but zero is true.
+//!
+//! ```
+//! use ohmic_base::{SourceId, Span};
+//! use ohmic_syntax::Expr;
+//!
+//! let text = "gain * max(2, 1k)";
+//! let expr = Expr::parse(text, Span::new(SourceId(0), 0, text.len() as u32))?;
+//! let value = expr.eval(|name| (name == "gain").then_some(3.0))?;
+//! assert_eq!(value, 3000.0);
+//! # Ok::<(), ohmic_base::Diagnostic>(())
+//! ```
+
+mod compile;
+mod operator;
+mod parser;
+mod program;
+
+use std::sync::Arc;
+
+use ohmic_base::{Diagnostic, Span};
+
+pub use compile::{Environment, Symbol};
+pub(crate) use parser::{Origin, parse_prefix};
+pub use program::{Inputs, Program};
+
+/// A parsed expression.
+///
+/// The tree is stored as a list in which every operand comes before its
+/// operator. Expressions with thousands of terms therefore need no recursion.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Expr {
+    nodes: Vec<Node>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Node {
+    kind: NodeKind,
+    span: Span,
+}
+
+/// Index of an operand in [`Expr::nodes`].
+type NodeId = usize;
+
+#[derive(Clone, Debug, PartialEq)]
+enum NodeKind {
+    Number(f64),
+    Name(String),
+    /// `v(first)` or `v(first, second)`.
+    Voltage(String, Option<String>),
+    /// `i(element)`.
+    Current(String),
+    Unary(operator::Unary, NodeId),
+    Binary(operator::Binary, NodeId, NodeId),
+    Ternary(NodeId, NodeId, NodeId),
+    Call(String, Vec<NodeId>),
+}
+
+/// A user function from `.func`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Function {
+    /// Its name in lower case.
+    pub name: String,
+    /// The names of its arguments.
+    pub arguments: Vec<String>,
+    /// The expression it stands for.
+    pub body: Expr,
+    /// Where its name is written.
+    pub span: Span,
+}
+
+/// Operators that build an expression from parts, for polynomials.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Combine {
+    /// The sum of both.
+    Add,
+    /// The product of both.
+    Multiply,
+}
+
+impl Expr {
+    /// Parses all of `text`. `span` says where the text is; when it is as long
+    /// as the text, diagnostics point at the exact character.
+    pub fn parse(text: &str, span: Span) -> Result<Self, Diagnostic> {
+        parser::parse_all(text, &Origin::Flat(span, text.len()))
+    }
+
+    /// A constant.
+    #[must_use]
+    pub fn number(value: f64, span: Span) -> Self {
+        Self { nodes: vec![Node { kind: NodeKind::Number(value), span }] }
+    }
+
+    /// The voltage between two nodes.
+    #[must_use]
+    pub fn voltage(first: &str, second: &str, span: Span) -> Self {
+        let kind = NodeKind::Voltage(first.to_owned(), Some(second.to_owned()));
+        Self { nodes: vec![Node { kind, span }] }
+    }
+
+    /// The current through an element.
+    #[must_use]
+    pub fn current(element: &str, span: Span) -> Self {
+        Self { nodes: vec![Node { kind: NodeKind::Current(element.to_owned()), span }] }
+    }
+
+    /// Joins two expressions with an operator.
+    #[must_use]
+    pub fn combine(mut self, operator: Combine, other: &Self) -> Self {
+        let (left, offset) = (self.nodes.len() - 1, self.nodes.len());
+        let span = self.span();
+        self.nodes.extend(other.nodes.iter().map(|node| node.shifted(offset)));
+        let operator = match operator {
+            Combine::Add => operator::Binary::Add,
+            Combine::Multiply => operator::Binary::Multiply,
+        };
+        let kind = NodeKind::Binary(operator, left, self.nodes.len() - 1);
+        self.nodes.push(Node { kind, span });
+        self
+    }
+
+    /// A call of the function `name`.
+    #[must_use]
+    pub fn call(name: &str, arguments: impl IntoIterator<Item = Self>, span: Span) -> Self {
+        let mut nodes: Vec<Node> = Vec::new();
+        let mut roots = Vec::new();
+        for argument in arguments {
+            let offset = nodes.len();
+            nodes.extend(argument.nodes.iter().map(|node| node.shifted(offset)));
+            roots.push(nodes.len() - 1);
+        }
+        nodes.push(Node { kind: NodeKind::Call(name.to_owned(), roots), span });
+        Self { nodes }
+    }
+
+    /// Where the expression is.
+    #[must_use]
+    pub fn span(&self) -> Span {
+        // Every constructor adds at least one node, and the root is the last.
+        self.nodes[self.nodes.len() - 1].span
+    }
+
+    /// The names the expression reads, with repetitions. Names used by the
+    /// functions it calls are not included.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.nodes.iter().filter_map(|node| match &node.kind {
+            NodeKind::Name(name) => Some(name.as_str()),
+            _ => None,
+        })
+    }
+
+    /// The names of the functions the expression calls, with repetitions.
+    pub fn calls(&self) -> impl Iterator<Item = &str> {
+        self.nodes.iter().filter_map(|node| match &node.kind {
+            NodeKind::Call(name, _) => Some(name.as_str()),
+            _ => None,
+        })
+    }
+
+    /// Whether the expression reads a voltage or current itself.
+    #[must_use]
+    pub fn has_probes(&self) -> bool {
+        let is_probe = |kind: &_| matches!(kind, NodeKind::Voltage(..) | NodeKind::Current(_));
+        self.nodes.iter().any(|node| is_probe(&node.kind))
+    }
+
+    /// Evaluates an expression of constants and the names that `lookup` knows.
+    /// `pi` and `e` are known unless `lookup` redefines them.
+    pub fn eval(&self, lookup: impl Fn(&str) -> Option<f64>) -> Result<f64, Diagnostic> {
+        self.eval_in(&mut Lookup(lookup))
+    }
+
+    /// Evaluates an expression that is constant in `environment`.
+    pub fn eval_in(&self, environment: &mut dyn Environment) -> Result<f64, Diagnostic> {
+        let program = self.compile(environment)?;
+        program.constant().ok_or_else(|| {
+            let message = "this expression changes during the simulation; a constant is needed";
+            Diagnostic::error(crate::code::PROBE_NOT_ALLOWED, message, self.span())
+        })
+    }
+
+    /// Resolves names in `environment` and prepares repeated evaluation.
+    pub fn compile(&self, environment: &mut dyn Environment) -> Result<Program, Diagnostic> {
+        compile::compile(self, environment)
+    }
+}
+
+impl Node {
+    fn shifted(&self, offset: usize) -> Self {
+        let kind = match &self.kind {
+            NodeKind::Unary(operator, a) => NodeKind::Unary(*operator, a + offset),
+            NodeKind::Binary(operator, a, b) => NodeKind::Binary(*operator, a + offset, b + offset),
+            NodeKind::Ternary(a, b, c) => NodeKind::Ternary(a + offset, b + offset, c + offset),
+            NodeKind::Call(name, arguments) => {
+                NodeKind::Call(name.clone(), arguments.iter().map(|id| id + offset).collect())
+            }
+            leaf => leaf.clone(),
+        };
+        Self { kind, span: self.span }
+    }
+}
+
+/// The environment of [`Expr::eval`].
+struct Lookup<F>(F);
+
+impl<F: Fn(&str) -> Option<f64>> Environment for Lookup<F> {
+    fn name(&mut self, name: &str) -> Option<Symbol> {
+        (self.0)(name).map(Symbol::Constant)
+    }
+
+    fn function(&mut self, _name: &str) -> Option<Arc<Function>> {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests;

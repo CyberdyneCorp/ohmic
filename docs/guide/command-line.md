@@ -1,0 +1,90 @@
+# Command line
+
+| Command | What it does |
+| --- | --- |
+| `ohmic run <deck>` | Runs the analyses in the netlist, at every `.step` point |
+| `ohmic check <deck>` | Reports errors and warnings without simulating |
+| `ohmic sweep <deck>` | Runs over parameter values, corners or random variations |
+| `ohmic tui <deck>` | Opens a netlist in the [terminal interface](terminal-interface.md) |
+| `ohmic plot <raw file>` | Opens a raw file of Ohmic or ngspice in the interface |
+| `ohmic version` | Prints the version |
+
+`ohmic <command> --help` lists every option. `run`, `check` and `sweep` read standard input when the
+deck is `-`. Numbers take SPICE suffixes, such as `4.7k`.
+
+## Options of `run` and `sweep`
+
+| Option | Meaning |
+| --- | --- |
+| `-a`, `--analysis tran,ac` | Run only these analyses. `op` works for any netlist |
+| `-o`, `--output FILE` | Write results to a file |
+| `-f`, `--format FORMAT` | `table`, `csv`, `raw` or `raw-ascii`. The default follows the extension of the file: `.csv`, `.raw` or `.txt`; without a file it is `table` |
+| `-j`, `--jobs N` | Threads for several points. 0, the default, uses every core |
+| `--json` | Print a summary as JSON in place of the text report |
+| `-q`, `--quiet` | Hide warnings, notes and progress |
+| `--strict` | Treat warnings as failures, and show them even with `--quiet` |
+
+`run` and `check` also take `-p`, `--param NAME=VALUE`, which replaces a top-level `.param`. A
+`.step` over that parameter is then left out.
+
+Threads speed up sweeps only. A single point runs on one thread. Results are the same for any
+number of threads.
+
+## Sweeps
+
+```text
+ohmic sweep examples/divider.cir --param r2=1k:5k:1k
+ohmic sweep examples/divider.cir --param r2=1k,2k --param r1=1k,2k,3k
+ohmic sweep examples/divider.cir --corner slow:r1=2.2k,r2=900 --corner fast:r1=1.8k,r2=1.1k
+ohmic sweep examples/monte_carlo_filter.cir --monte-carlo 500 --vary r=gauss:1% --vary c=gauss:2%
+```
+
+- A range is `start:stop:step`. A list is separated by commas.
+- Different options multiply: every corner runs every combination of values. Random runs vary
+  fastest, then `--param` in the order given, then `.step`, then corners.
+- A `.step` in the netlist for a parameter that an option names is replaced by the option.
+- `--vary` takes `gauss:WIDTH`, where the width is the standard deviation, or `uniform:WIDTH`, where
+  it is the largest distance from the nominal value. A width in `%` is relative to the nominal value.
+- `--seed N` chooses the random values. The default is 1. Run number *k* depends only on the seed,
+  *k* and the `--vary` options, so more runs keep the earlier ones.
+- Every device that uses a parameter gets the same random value. Give devices that vary
+  independently a parameter each.
+- A Gaussian spread has no limits. A wide one can make a resistance negative.
+- A sweep has at most 1,000,000 points.
+
+The text report has one line for each point, with the operating point and the measurements, and
+for random runs a table of statistics.
+
+## Output
+
+Results go to standard output and messages to standard error. A progress line appears only when
+standard error is a terminal. Colour is used only there too, and not when `NO_COLOR` is set.
+
+- **Table**: operating points in full. Of other analyses the smallest, largest and last value of
+  each column, as magnitudes for AC. Numbers are rounded to six digits.
+- **CSV**: every number in full. Complex values become two columns, `re(...)` and `im(...)`. A blank
+  line separates tables. In a sweep, columns for the point and its parameters come first, and points
+  with the same columns share one header; choose one analysis with `-a` to get a single table.
+- **Raw**: the format of ngspice. Each table is a plot. In a sweep its title names the point.
+
+`.save`, `.print` and `.plot` choose the columns. With `-o` the text report is still printed. An
+output file is replaced without asking, but never when it is the netlist itself.
+
+The JSON object has the members `deck`, `title`, `diagnostics`, `status` and `points`. `status` is
+`ok`, `failed`, `invalid` or `interrupted`. When the netlist is invalid, `title` is left out and `points` is
+empty. Each point has its `parameters`, `corner` and `error`, and for each analysis the `tables`, the
+`values` of single-point results and the `measurements`. A number that is infinite or undefined is
+`null`.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | An analysis failed, results could not be written, or `--strict` met a warning while running |
+| 2 | Wrong options, or errors in the netlist (with `--strict` also warnings) |
+| 130 | Interrupted |
+
+When one analysis or one point of a sweep fails, the others still run and the code is 1. Rows
+computed before a failure are kept in the output. Ctrl+C ends the program at once, so an output
+file may then be incomplete.

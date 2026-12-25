@@ -1,0 +1,61 @@
+use super::*;
+
+/// A history of `charge(t)` at `times`, latest first, with exact rates.
+fn history(times: &[f64], charge: impl Fn(f64) -> f64, rate: impl Fn(f64) -> f64) -> History {
+    let mut history = History::new(&[0.0; 2], &[0.0; 2], 1.0);
+    for &time in times.iter().rev() {
+        let (q, i) = (charge(time), rate(time));
+        history.push(time, &[0.0, q], &[0.0, q], &[0.0, i]);
+    }
+    history
+}
+
+const UNEVEN: [f64; 7] = [1.0, 0.7, 0.55, 0.2, -0.1, -0.5, -0.6];
+
+#[test]
+fn constant_steps_give_the_textbook_coefficients() {
+    let history = history(&[0.0, -1.0, -2.0, -3.0], |t| if t == 0.0 { 1.0 } else { 0.0 }, |_| 0.0);
+    let mut formula = Formula::new(2);
+    for (order, rate, weight) in [(1, 1.0, -1.0), (2, 1.5, -2.0), (3, 11.0 / 6.0, -3.0)] {
+        formula.prepare(Integration::Gear, order, 1.0, &history);
+        assert!((formula.rate - rate).abs() < 1e-14);
+        assert!((formula.history[1] - weight).abs() < 1e-14);
+    }
+}
+
+#[test]
+fn a_formula_of_order_k_is_exact_for_degree_k_on_uneven_steps() {
+    let mut formula = Formula::new(2);
+    let mut rates = Vec::new();
+    for (method, highest) in [(Integration::Gear, 6), (Integration::Trapezoidal, 2)] {
+        for order in 1..=highest {
+            let power = |t: f64| (t - 0.3).powi(order as i32);
+            let slope = |t: f64| f64::from(order) * (t - 0.3).powi(order as i32 - 1);
+            let history = history(&UNEVEN, power, slope);
+            formula.prepare(method, order, 1.25, &history);
+            formula.rates(&[0.0, power(1.25)], &mut rates);
+            assert!((rates[1] - slope(1.25)).abs() < 1e-10, "{method:?} {order}: {rates:?}");
+        }
+    }
+}
+
+#[test]
+fn the_error_estimate_predicts_the_step_for_a_given_tolerance() {
+    // The third divided difference of a t^3 is a, everywhere.
+    let a = 5.0;
+    let history = history(&UNEVEN, |t| a * t.powi(3), |t| 3.0 * a * t * t);
+    let options = Options { abstol: 1e-3, reltol: 1e-30, ..Options::default() };
+    let candidate = Candidate { time: 1.25, charge: &[0.0, a * 1.25f64.powi(3)], rate: &[0.0; 2] };
+    let limit = error_limit(&options, 2, &candidate, &history);
+    let expected = (7.0 * 1e-3 / (a / 12.0)).sqrt();
+    assert!((limit.step / expected - 1.0).abs() < 1e-9, "{limit:?}");
+    assert_eq!(limit.row, 1);
+}
+
+#[test]
+fn extrapolation_follows_a_line() {
+    let history = history(&UNEVEN, |t| 3.0 * t - 1.0, |_| 3.0);
+    let mut x = [0.0; 2];
+    history.extrapolate(2.0, &mut x);
+    assert!((x[1] - 5.0).abs() < 1e-12);
+}

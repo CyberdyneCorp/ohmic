@@ -1,0 +1,20 @@
+* Lateral pnp with substrate, in all operating regions.
+vc c 0 -3
+vb b 0 -0.7 ac 1
+vs s 0 -1
+q1 c b 0 s qm m=2
+.model qm pnp is=2e-15 bf=40 br=2 vaf=30 ikf=2m rb=100 rc=30 re=3 cje=1p cjc=2p cjs=3p mjs=0.4 iss=1e-14 ns=1.1 xcjc=0.7 tf=1n tr=10n
+*? vb=-0.6 : i(vc) i(vb) @q1[ic] @q1[ib] @q1[vbe] @q1[vbc]
+*= 5.0427268e-05 1.1809449e-06 -5.0427268e-05 -1.1809465e-06 0.59986354 -2.3993026
+*? vb=-0.85 : i(vc) i(vb)
+*= 0.012063817 0.001080841
+*? vb=-0.8 vc=-0.1 : i(vc) i(vb)
+*= 0.0030789937 0.0010870624
+*? vb=0.6 vc=0.8 vs=1 : i(vc) i(vb) i(vs)
+*= -1.4024046e-11 2.5518728e-08 -2.5514968e-08
+*? vb=1.5 vc=0 vs=1 : i(vb) i(vs)
+*= -7.0220982e-12 1.019995e-12
+*? vb=-0.7 temp=100 : i(vc) i(vb)
+*= 0.0086653623 0.00060918326
+*? vb=1 ac=1e6 : im(i(vb)) im(i(vc)) im(i(vs))
+*= -4.5588198e-05 1.3667834e-05 2.2419227e-05

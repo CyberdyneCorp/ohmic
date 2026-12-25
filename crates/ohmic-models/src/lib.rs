@@ -1,15 +1,37 @@
 //! Built-in SPICE device models.
+//!
+//! [`build`] turns element descriptions into batches of devices, one batch per
+//! model type. Each model module states its equations and where it differs from
+//! ngspice. Rules that hold for all of them:
+//!
+//! - A parameter the model does not know, and one that SPICE knows but the
+//!   model does not support, are errors that name the element.
+//! - Semiconductor equations are written with dual numbers, so the
+//!   derivatives always belong to the currents and charges.
+//! - `gmin` lies across every pn junction. `m` parallel devices carry `m` times
+//!   the current of one, including that of `gmin`.
+//! - Limiting follows SPICE: a device evaluates at a voltage close to that of the
+//!   last iteration and returns the first-order estimate at the new one.
+//! - `query` and `noise` evaluate at the given solution, without limiting.
 
-use ohmic_base::SimResult;
-use ohmic_device::{DeviceBatch, ElementSpec, Layout, Options};
+mod behavioral;
+mod bjt;
+mod build;
+mod channel_noise;
+mod controlled;
+mod diode;
+mod dual;
+mod jfet;
+mod junction;
+mod limit;
+mod mosfet;
+mod params;
+mod physics;
+mod resistor;
+mod source;
+mod stamp;
+mod storage;
+mod switch;
+mod waveform;
 
-/// Builds every element, grouped by model, and sets its temperature.
-///
-/// Unknown model levels and parameters are errors that name the element.
-pub fn build(
-    _elements: &[ElementSpec],
-    _options: &Options,
-    _layout: &mut dyn Layout,
-) -> SimResult<Vec<Box<dyn DeviceBatch>>> {
-    Ok(Vec::new())
-}
+pub use build::build;

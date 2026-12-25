@@ -1,0 +1,161 @@
+//! Statements that start with a dot, other than definitions.
+
+mod analysis;
+mod output;
+mod settings;
+mod step;
+
+use std::sync::Arc;
+
+use ohmic_base::{Span, Unknown};
+use ohmic_device::AnalysisSpec;
+use ohmic_syntax::{Command, Statement, Value};
+
+use crate::args::Flat;
+use crate::code;
+use crate::elaborate::Elaborator;
+use crate::scope::ScopeId;
+
+/// What the netlist asks for besides its elements.
+#[derive(Default)]
+pub(crate) struct Requests {
+    pub(crate) title: Option<String>,
+    pub(crate) nodesets: Vec<(Unknown, f64)>,
+    pub(crate) initial_conditions: Vec<(Unknown, f64)>,
+    pub(crate) analyses: Vec<AnalysisSpec>,
+    pub(crate) measures: Vec<(String, Span)>,
+    pub(crate) saves: Vec<String>,
+    pub(crate) steps: Vec<(String, Vec<f64>)>,
+    /// Statements that wait until every node and element is known.
+    waiting: Vec<(ScopeId, Arc<Command>)>,
+}
+
+/// Statements of SPICE and its relatives that ask for something this program
+/// cannot do. Running the rest would leave the request unanswered.
+const UNSUPPORTED: [&str; 19] = [
+    "tf", "sens", "pz", "disto", "four", "fourier", "fft", "sp", "pss", "hb", "csparam", "mc",
+    "wcase", "data", "alter", "del", "lin", "ako", "savebias",
+];
+
+/// Statements that only affect how results are shown.
+const COSMETIC: [&str; 4] = ["width", "probe", "backanno", "wave"];
+
+impl Elaborator {
+    /// Takes note of a statement, or reports that it is not known.
+    pub(crate) fn command(&mut self, scope: ScopeId, command: &Command) {
+        let name = command.name.text.as_str();
+        let is_main = self.scopes[scope].caller.is_none();
+        match name {
+            "ic" | "nodeset" => {}
+            // These were read before the elements.
+            "options" | "option" | "opt" | "temp" | "global" if is_main => return,
+            "op" | "dc" | "tran" | "ac" | "noise" | "meas" | "measure" | "save" | "print"
+            | "plot" | "step" | "title" => {}
+            "options" | "option" | "opt" | "temp" | "global" => {}
+            _ if UNSUPPORTED.contains(&name) => {
+                let message = format!("`.{name}` is not supported");
+                return self.scopes.error(code::UNSUPPORTED_COMMAND, message, command.name.span);
+            }
+            _ if COSMETIC.contains(&name) => {
+                let message = format!("`.{name}` has no effect");
+                return self.scopes.warn(code::COMMAND_IGNORED, message, command.name.span);
+            }
+            _ => {
+                let message = format!("there is no statement `.{name}`");
+                return self.scopes.error(code::UNKNOWN_COMMAND, message, command.name.span);
+            }
+        }
+        if !is_main && !matches!(name, "ic" | "nodeset") {
+            let message = format!("`.{name}` belongs in the main circuit, not in a subcircuit");
+            return self.scopes.error(code::BAD_COMMAND, message, command.name.span);
+        }
+        self.requests.waiting.push((scope, Arc::new(command.clone())));
+    }
+
+    /// Carries out the statements that waited for the elements.
+    pub(crate) fn check_requests(&mut self) {
+        for (scope, command) in std::mem::take(&mut self.requests.waiting) {
+            // `None` means that an error was reported.
+            let _ = match command.name.text.as_str() {
+                "ic" | "nodeset" => self.initial_voltages(scope, &command),
+                "op" | "dc" | "tran" | "ac" | "noise" => self.analysis(scope, &command),
+                "step" => self.step(scope, &command),
+                "save" | "print" | "plot" => self.save(scope, &command),
+                "title" => {
+                    self.requests.title = Some(command.text.clone());
+                    Some(())
+                }
+                _ => {
+                    self.requests.measures.push((command.text.clone(), command.text_span));
+                    Some(())
+                }
+            };
+        }
+        self.warn_about_temperature_sweep();
+    }
+
+    /// `.ic v(a)=1 v(b)=2` and `.nodeset` with the same form.
+    fn initial_voltages(&mut self, scope: ScopeId, command: &Command) -> Option<()> {
+        let flat = Flat::new(&command.args);
+        if flat.assigned.is_empty() || flat.positional.len() > 0 {
+            return self.bad_command(command, "v(node)=value ...");
+        }
+        for (key, values) in flat.assigned {
+            let ("v", [node], [value]) = (key.name.text.as_str(), &key.arguments[..], values)
+            else {
+                return self.bad_command(command, "v(node)=value ...");
+            };
+            let Some(value) = self.scopes.number(scope, value) else { continue };
+            match self.locate(scope, &node.text) {
+                Ok(Unknown::GROUND) => {
+                    if value != 0.0 {
+                        let message = "ground is always at 0 V";
+                        self.scopes.error(code::BAD_VALUE, message, node.span);
+                    }
+                }
+                Ok(unknown) if command.name.text == "ic" => {
+                    self.requests.initial_conditions.push((unknown, value));
+                }
+                Ok(unknown) => self.requests.nodesets.push((unknown, value)),
+                Err(_) => {
+                    let message = format!("there is no node `{}`; this has no effect", node.text);
+                    self.scopes.warn(code::UNKNOWN_INITIAL_NODE, message, node.span);
+                }
+            }
+        }
+        Some(())
+    }
+
+    /// Step and stop time of the first `.tran`. Waveform defaults use them.
+    pub(crate) fn transient_times(
+        &mut self,
+        scope: ScopeId,
+        active: &[&Statement],
+    ) -> Option<(f64, f64)> {
+        let commands = active.iter().filter_map(|statement| match statement {
+            Statement::Command(command) if command.name.text == "tran" => Some(command),
+            _ => None,
+        });
+        commands.into_iter().find_map(|command| match self.transient(scope, command)? {
+            AnalysisSpec::Tran { step, stop, .. } => Some((step, stop)),
+            _ => None,
+        })
+    }
+
+    /// Reports a statement that does not have its expected form.
+    fn bad_command(&mut self, command: &Command, usage: &str) -> Option<()> {
+        let name = &command.name.text;
+        let message = format!("expected `.{name} {usage}`");
+        self.scopes.error(code::BAD_COMMAND, message, command.name.span);
+        None
+    }
+
+    /// Reports arguments that are left over.
+    fn no_more(&mut self, flat: &Flat<'_>) -> Option<()> {
+        let value = flat.positional.peek(0).map(Value::span);
+        let assigned = flat.assigned.first().map(|(key, _)| key.name.span);
+        let Some(span) = value.or(assigned) else { return Some(()) };
+        self.scopes.error(code::TRAILING_TEXT, "this argument is not expected", span);
+        None
+    }
+}

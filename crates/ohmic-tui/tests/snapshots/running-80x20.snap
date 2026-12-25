@@ -1,0 +1,62 @@
+termite snapshot v1 80x20
+-- text
+| Ohmic  rc.cir  RLC step response                 ▶ tran ██████░░░░░░░░░░  40 % |
+| 1 tran   2 netlist                                                             |
+| Voltages             V   ━ v(out)                                              |
+| [ ] v(in)             │            ⢀⣀⣀             ┊             ┊             |
+|▌[✓] v(out)         1.5┤┈┈┈┈┈┈┈┈┈┈⢀⡔⠁┈┼⠑⢢┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈|
+| Currents              │         ⢀⠇   ┊  ⠱⡀         ┊             ┊             |
+| [ ] i(l1)             │        ⢠⠎    ┊   ⠱⡄        ┊            ⢀⣀             |
+|                       │        ⡎     ┊    ⠘⡄       ┊        ⢀⡠⠒⠉⠁┊⠉⠑⠒⢄⡀        |
+|                    1.0┤┈┈┈┈┈┈┈⡸┈┈┈┈┈┈┼┈┈┈┈┈⠈⢆┈┈┈┈┈┈┼┈┈┈┈┈┈⢀⠔⠁┈┈┈┈┼┈┈┈┈⠈⠑⠤⡀┈┈┈┈┈|
+|                       │      ⢠⠃      ┊      ⠈⢆     ┊     ⡔⠁      ┊       ⠈⠓⠤⢄⣀⣀|
+|                       │     ⢀⠎       ┊        ⠓⡄   ┊   ⡰⠉        ┊             |
+|                       │     ⡜        ┊         ⠈⠢⢄⣀⣀⡠⠔⠊          ┊             |
+|                       │    ⢰⠁        ┊             ┊             ┊             |
+|                    0.5┤┈┈┈⢀⠎┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈|
+|                       │   ⡞          ┊             ┊             ┊             |
+|                       │  ⡜           ┊             ┊             ┊             |
+|                       │⢀⠜            ┊             ┊             ┊             |
+|                    0.0┤⠉┈┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈|
+|                       0.0           0.5           1.0         1.5 ms           |
+| x stop  Space show  + - zoom  f fit  a b cursors  : commands  ? help  q quit   |
+-- styles
+|AAAAAAABCCCCCCBBDDDDDDDDDDDDDDDDDBBBBBBBBBBBBBBBBBEEEEEEEEEEEEEEEEEEEEEEEEEEEEEB|
+|FFFFFFFFBDDDDDDDDDDDBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|BGGGGGGGGBBBBBBBBBHHHHIHJJKKFFFFFFHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH|
+|BDDDBDDDDDBBBBBBBBHHHHHLHHHHHHHHHHHHMMMHHHHHHHHHHHHHNHHHHHHHHHHHHHNHHHHHHHHHHHHH|
+|OPPPQQQQQQQQQQQQQQHHIIILNNNNNNNNNNMMMNNMMNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN|
+|BGGGGGGGGBBBBBBBBBHHHHHLHHHHHHHHHMMHHHNHHMMHHHHHHHHHNHHHHHHHHHHHHHNHHHHHHHHHHHHH|
+|BDDDBDDDDDBBBBBBBBHHHHHLHHHHHHHHMMHHHHNHHHMMHHHHHHHHNHHHHHHHHHHHHMMHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHHHLHHHHHHHHMHHHHHNHHHHMMHHHHHHHNHHHHHHHHMMMMMNMMMMMHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHIIILNNNNNNNMNNNNNNNNNNNNMMNNNNNNNNNNNNNMMMNNNNNNNNNMMMMNNNNN|
+|BBBBBBBBBBBBBBBBBBHHHHHLHHHHHHMMHHHHHHNHHHHHHMMHHHHHNHHHHHMMHHHHHHNHHHHHHHMMMMMM|
+|BBBBBBBBBBBBBBBBBBHHHHHLHHHHHMMHHHHHHHNHHHHHHHHMMHHHNHHHMMHHHHHHHHNHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHHHLHHHHHMHHHHHHHHNHHHHHHHHHMMMMMMMMHHHHHHHHHHNHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHHHLHHHHMMHHHHHHHHNHHHHHHHHHHHHHNHHHHHHHHHHHHHNHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHIIILNNNMMNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN|
+|BBBBBBBBBBBBBBBBBBHHHHHLHHHMHHHHHHHHHHNHHHHHHHHHHHHHNHHHHHHHHHHHHHNHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHHHLHHMHHHHHHHHHHHNHHHHHHHHHHHHHNHHHHHHHHHHHHHNHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHHHLMMHHHHHHHHHHHHNHHHHHHHHHHHHHNHHHHHHHHHHHHHNHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHIIILMNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN|
+|BBBBBBBBBBBBBBBBBBHHHHHIIIHHHHHHHHHHHIIIHHHHHHHHHHHIIIHHHHHHHHHIIIIIIHHHHHHHHHHH|
+|BRBDDDDBBRRRRRBDDDDBBRRRBDDDDBBRBDDDBBRRRBDDDDDDDBBRBDDDDDDDDBBRBDDDDBBRBDDDDBBB|
+-- legend
+A fg=#191919 bg=#6aabf1 bold
+B fg=#efefef bg=#242424
+C fg=#efefef bg=#242424 bold
+D fg=#9c9c9c bg=#242424
+E fg=#6aabf1 bg=#242424
+F fg=#efefef bg=#191919 bold
+G fg=#9c9c9c bg=#242424 bold
+H fg=#efefef bg=#191919
+I fg=#9c9c9c bg=#191919
+J fg=#6aabf1 bg=#191919 bold
+K fg=#338ced bg=#191919 bold
+L fg=#5a5a5a bg=#191919
+M fg=#338ced bg=#191919
+N fg=#383838 bg=#191919
+O fg=#6aabf1 bg=#3a3a3a bold
+P fg=#338ced bg=#3a3a3a bold
+Q fg=#efefef bg=#3a3a3a
+R fg=#6aabf1 bg=#242424 bold
