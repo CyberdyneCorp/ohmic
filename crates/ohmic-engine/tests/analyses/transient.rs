@@ -176,6 +176,33 @@ fn the_trapezoidal_rule_keeps_energy_and_the_others_lose_it() {
 }
 
 #[test]
+fn rounding_errors_of_charges_do_not_stop_tiny_steps() {
+    // Corners 1 fs apart force steps so short that the last digit of a charge
+    // is a current of a hundred times `abstol`.
+    let edges = (1..20).flat_map(|k| {
+        let (time, level) = (f64::from(k) * 1e-8, 1e-6 * f64::from(k % 2));
+        [(time, 1e-6 - level), (time + 1e-15, level)]
+    });
+    let lines = std::iter::once((0.0, 0.0)).chain(edges).collect();
+    let mut net = Net::default();
+    net.voltage("v1", ["a", "0"], 1.2, Wave::Constant)
+        .voltage("vk", ["k", "0"], 0.0, Wave::Lines(lines))
+        .capacitor("c1", ["a", "g"], 1e-14)
+        .capacitor("c2", ["g", "0"], 1e-14)
+        .capacitor("ck", ["k", "g"], 1e-18)
+        .resistor("r1", ["a", "g"], 1e9);
+    net.options.reltol = 1e-7;
+    net.options.vntol = 1e-9;
+    net.options.abstol = 1e-15;
+    net.options.chgtol = 1e-18;
+    let table = net.table(&tran(1e-9, 2e-7));
+    // The gate sits at 1.2 V and follows the edges by 1 / 20001 of 1 uV.
+    assert!(error(&table, "v(g)", |_| 1.2) < 1e-9);
+    let points = table.columns[0].len();
+    assert!(points < 3000, "{points} points");
+}
+
+#[test]
 fn every_corner_is_a_point_and_output_starts_on_time() {
     let corners = [1.3e-6, 1.31e-6, 2.7e-6, 2.700_1e-6, 7.7e-6];
     let mut lines: Vec<_> = corners.iter().enumerate().map(|(k, &t)| (t, (k % 2) as f64)).collect();

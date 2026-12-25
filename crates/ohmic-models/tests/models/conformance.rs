@@ -6,8 +6,11 @@
 use ohmic_device::EvalContext;
 use proptest::prelude::*;
 
-use crate::circuit::{Circuit, Moment, STATIC, Solution};
+use crate::circuit::{Circuit, Loads, Moment, STATIC, Solution};
 use crate::deck::Deck;
+
+/// Distance between the points of finite differences.
+const STEP: f64 = 2e-5;
 
 const DECKS: &[(&str, &str)] = &[
     ("resistor", "r1 a b 2k tc1=1m m=3"),
@@ -67,55 +70,58 @@ fn solution(circuit: &Circuit, bias: &[f64]) -> Vec<f64> {
     x
 }
 
-/// Fourth-order central difference of `f` and `q` by unknown `column`.
-fn difference(
-    circuit: &Circuit,
-    x: &[f64],
-    state: &[f64],
-    column: usize,
-    step: f64,
-) -> (Vec<f64>, Vec<f64>) {
+/// Finite differences by one unknown.
+struct Differences {
+    /// Fourth-order central differences of `f` and `q`, by row.
+    slopes: [Vec<f64>; 2],
+    /// How far they can be off because a derivative has a corner within their
+    /// reach, such as where an exponential goes on as a straight line. There
+    /// the entry of the matrix bends, and its second difference bounds the
+    /// error. Elsewhere this is below the tolerance.
+    bends: [Vec<f64>; 2],
+}
+
+fn difference(circuit: &Circuit, x: &[f64], state: &[f64], column: usize) -> Differences {
     let at = |factor: f64| {
         let mut moved = x.to_vec();
-        moved[column] += factor * step;
+        moved[column] += factor * STEP;
         // One time step away from `x`: only so do all charges have a derivative.
         let cx = EvalContext { accepted: Some(state), ..circuit.context(&moved, state, STATIC) };
         circuit.evaluate(&cx)
     };
-    let points = [at(-2.0), at(-1.0), at(1.0), at(2.0)];
-    let slope = |pick: fn(&crate::circuit::Loads) -> &Vec<f64>| {
-        (0..x.len())
-            .map(|row| {
-                let v = points.each_ref().map(|loads| pick(loads)[row]);
-                (v[0] - 8.0 * v[1] + 8.0 * v[2] - v[3]) / (12.0 * step)
-            })
-            .collect()
+    let points = [at(-2.0), at(-1.0), at(0.0), at(1.0), at(2.0)];
+    let by_row = |value: &dyn Fn([&Loads; 5], usize) -> f64| -> Vec<f64> {
+        (0..x.len()).map(|row| value(points.each_ref(), row)).collect()
     };
-    (slope(|loads| &loads.f), slope(|loads| &loads.q))
+    let slope = |v: [f64; 5]| (v[0] - 8.0 * v[1] + 8.0 * v[3] - v[4]) / (12.0 * STEP);
+    let bend = |v: [f64; 5]| (v[0] - 2.0 * v[2] + v[4]).abs();
+    Differences {
+        slopes: [
+            by_row(&|loads, row| slope(loads.map(|loads| loads.f[row]))),
+            by_row(&|loads, row| slope(loads.map(|loads| loads.q[row]))),
+        ],
+        bends: [
+            by_row(&|loads, row| bend(loads.map(|loads| loads.g[row][column]))),
+            by_row(&|loads, row| bend(loads.map(|loads| loads.c[row][column]))),
+        ],
+    }
 }
 
 /// Compares the matrices with finite differences, for every row and column:
 /// a derivative that has no matrix entry is caught as well.
 fn derivatives_match(circuit: &Circuit, x: &[f64]) -> Result<(), TestCaseError> {
-    const STEP: f64 = 2e-5;
     let state = circuit.settle(x, STATIC).expect("limiting never ends at a fixed bias");
     let here = circuit.load(x, &state, STATIC);
     prop_assert!(!here.limited);
-    // Meyer's capacitances have corners themselves. Within reach of one, a
-    // capacitance is off by its slope, about 1 / phi of itself per volt.
-    let capacitance = here.c.iter().flatten().fold(0.0, |most: f64, v| most.max(v.abs()));
-    let corner = 2.0 * STEP * capacitance;
     for column in 1..x.len() {
-        let (by_f, by_q) = difference(circuit, x, &state, column, STEP);
+        let Differences { slopes, bends } = difference(circuit, x, &state, column);
         for row in 1..x.len() {
-            let pairs = [
-                ("f", here.g[row][column], by_f[row], &here.g[row], here.f[row], 0.0),
-                ("q", here.c[row][column], by_q[row], &here.c[row], here.q[row], corner),
-            ];
-            for (what, exact, estimate, line, value, corner) in pairs {
+            let pairs = [("f", &here.g[row], here.f[row]), ("q", &here.c[row], here.q[row])];
+            for (at, (what, line, value)) in pairs.into_iter().enumerate() {
+                let (exact, estimate) = (line[column], slopes[at][row]);
                 let largest = line.iter().fold(0.0, |most: f64, v| most.max(v.abs()));
                 // Cancellation in the difference, plus corners within its reach.
-                let allowed = 1e-14 * value.abs() / STEP + 1e-5 * largest + corner + 1e-28;
+                let allowed = 1e-14 * value.abs() / STEP + 1e-5 * largest + bends[at][row] + 1e-28;
                 prop_assert!(
                     (exact - estimate).abs() <= allowed,
                     "d{what}[{}]/dx[{}] = {exact:e}, but differences give {estimate:e} at {x:?}",
@@ -126,6 +132,20 @@ fn derivatives_match(circuit: &Circuit, x: &[f64]) -> Result<(), TestCaseError> 
         }
     }
     Ok(())
+}
+
+/// Control voltages between c and d at which the switch of the decks moves.
+const SWITCHING: [f64; 2] = [0.2, 0.4];
+
+/// Moves the control of the switch out of reach of a jump of the current,
+/// where there is no derivative to compare with.
+fn avoid_jumps(circuit: &Circuit, x: &mut [f64]) {
+    let [c, d] = ["c", "d"].map(|name| circuit.index(name));
+    for level in SWITCHING {
+        if (x[c] - x[d] - level).abs() < 3.0 * STEP {
+            x[c] += 6.0 * STEP;
+        }
+    }
 }
 
 /// The currents, charges and matrix columns of a device sum to zero over the nodes.
@@ -169,13 +189,30 @@ fn check(name: &str) {
     let affine = !text(name).contains("rb=");
     let config = ProptestConfig { cases: 300, failure_persistence: None, ..Default::default() };
     proptest!(config, |(first in bias(), second in bias())| {
-        let (x, y) = (solution(&circuit, &first), solution(&circuit, &second));
+        let (mut x, y) = (solution(&circuit, &first), solution(&circuit, &second));
+        if name == "switch" {
+            avoid_jumps(&circuit, &mut x);
+        }
         derivatives_match(&circuit, &x)?;
         conserves(&circuit, &x, STATIC)?;
         if affine {
             limiting_is_affine(&circuit, &x, &y)?;
         }
     });
+}
+
+#[test]
+fn corners_within_reach_of_a_difference_are_no_mistakes() {
+    // At this bias the exponential of the inner junction starts its tangent.
+    let circuit = Circuit::new(&text("full diode"));
+    let x = [0.0, 0.0, -1.519_844_025_874_643_5, 4.078_324_756_014_592_5];
+    derivatives_match(&circuit, &x).unwrap();
+    let circuit = Circuit::new(&text("switch"));
+    for level in SWITCHING {
+        let mut x = [0.0, 1.0, 0.0, level + 0.5 * STEP, 0.0];
+        avoid_jumps(&circuit, &mut x);
+        derivatives_match(&circuit, &x).unwrap();
+    }
 }
 
 /// Values stay finite at any bias, from any earlier bias.

@@ -25,6 +25,13 @@ const NEGLIGIBLE_UPDATE: f64 = 1e-2;
 /// factorisation would alter only digits far below the tolerance.
 const SETTLED_UPDATE: f64 = 1.0;
 
+/// Rounding errors a row may contain, as a multiple of the largest one that a
+/// single number of its size has.
+const ROUNDING: f64 = 4.0 * f64::EPSILON;
+
+/// Iterations without rounding errors in mind. Hardly any time step needs more.
+const USUAL_ITERATIONS: u32 = 2;
+
 /// The equations to solve: the devices plus the terms the engine adds.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Problem<'a> {
@@ -132,6 +139,8 @@ pub(crate) struct Newton {
     residual: Vec<f64>,
     /// The size of the currents that meet in each row.
     scale: Vec<f64>,
+    /// Work space for the size of the terms of each row.
+    terms: Vec<f64>,
 }
 
 impl Newton {
@@ -148,6 +157,7 @@ impl Newton {
             factored: Vec::with_capacity(map.len()),
             residual: vec![0.0; topology.unknowns.len()],
             scale: vec![0.0; topology.unknowns.len()],
+            terms: vec![0.0; topology.unknowns.len()],
             map,
         })
     }
@@ -183,6 +193,8 @@ impl Newton {
             self.work.iterations += 1;
             self.linearise(circuit, problem, &solution, first)?;
             let residual = self.worst_residual(circuit);
+            let is_exact = iterations > USUAL_ITERATIONS
+                && problem.charge.is_some_and(|term| self.is_rounding(&term, &solution.x));
             self.compute_update(&circuit.topology, keep_factors)?;
             let update = self.worst_update(circuit, &solution.x);
 
@@ -191,8 +203,9 @@ impl Newton {
             }
             solution.state.copy_from_slice(&self.evaluation.next_state);
 
-            let settled =
-                update.ratio <= 1.0 && (residual.ratio <= 1.0 || update.ratio <= NEGLIGIBLE_UPDATE);
+            let settled = is_exact
+                || update.ratio <= 1.0
+                    && (residual.ratio <= 1.0 || update.ratio <= NEGLIGIBLE_UPDATE);
             if settled && !first && !self.evaluation.limited {
                 if self.events.is_some() {
                     mixed::round_levels(&circuit.topology, &mut solution.x);
@@ -318,6 +331,28 @@ impl Newton {
             worst.update(self.residual[row].abs() / tolerance, row);
         }
         worst
+    }
+
+    /// Whether the residual consists of rounding errors in every row. No other
+    /// solution then fits the equations better.
+    ///
+    /// Over a very short time step, the last digit of a charge is a current far
+    /// above any tolerance. Iteration would go back and forth between two
+    /// neighbouring numbers, and a shorter step would only make it worse.
+    fn is_rounding(&mut self, term: &ChargeTerm<'_>, x: &[f64]) -> bool {
+        let charges = self.evaluation.q.iter().zip(term.history);
+        for (terms, (q, history)) in self.terms.iter_mut().zip(charges) {
+            *terms = (term.rate * q).abs() + history.abs();
+        }
+        let pattern = self.map.pattern();
+        for (column, places) in pattern.column_starts.windows(2).enumerate() {
+            for place in places[0]..places[1] {
+                let row = pattern.rows[place] as usize + 1;
+                self.terms[row] += (self.values[place] * x[column + 1]).abs();
+            }
+        }
+        let rows = self.residual.iter().zip(&self.terms).skip(1);
+        rows.into_iter().all(|(residual, terms)| residual.abs() <= ROUNDING * terms)
     }
 
     fn worst_update(&self, circuit: &Circuit, x: &[f64]) -> Worst {
