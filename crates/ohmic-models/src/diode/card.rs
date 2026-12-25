@@ -179,7 +179,7 @@ impl DiodeCard {
             let message = format!("the grading coefficient is {grading} at the device temperature");
             return Err(crate::params::device_error(name, message));
         }
-        Ok(Depletion { capacitance: capacitance * size, potential, grading, knee: layer.knee })
+        Ok(Depletion::new(capacitance * size, potential, grading, layer.knee))
     }
 
     /// The equations of an instance.

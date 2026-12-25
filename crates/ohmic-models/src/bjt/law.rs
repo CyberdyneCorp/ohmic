@@ -145,13 +145,16 @@ impl BjtCard {
             least_base_resistance: self.least_base_resistance.at(heating) / areas.emitter,
             half_resistance_current: self.half_resistance_current.at(heating) * areas.emitter,
             layer_be: self.layer(name, heating, self.layer_be, areas.emitter)?,
-            layer_bc: scaled(layer_bc, self.internal_fraction),
-            layer_bx: scaled(layer_bc, outside),
-            // The substrate capacitance is linear from zero volts upwards.
-            layer_substrate: Depletion {
-                knee: 0.0,
-                ..self.layer(name, heating, self.layer_substrate, substrate_area)?
-            },
+            layer_bc: layer_bc.scaled(self.internal_fraction),
+            layer_bx: layer_bc.scaled(outside),
+            layer_substrate: self.layer_with_knee(
+                name,
+                heating,
+                self.layer_substrate,
+                substrate_area,
+                // The capacitance is linear from zero volts upwards.
+                0.0,
+            )?,
             forward_transit: self.forward_transit.at(heating),
             reverse_transit: self.reverse_transit.at(heating),
             transit_bias: self.transit_bias,
@@ -208,6 +211,17 @@ impl BjtCard {
     }
 
     fn layer(&self, name: &str, heating: Heating, layer: Layer, area: f64) -> SimResult<Depletion> {
+        self.layer_with_knee(name, heating, layer, area, self.knee)
+    }
+
+    fn layer_with_knee(
+        &self,
+        name: &str,
+        heating: Heating,
+        layer: Layer,
+        area: f64,
+        knee: f64,
+    ) -> SimResult<Depletion> {
         let grading = layer.grading.at(heating);
         if !(0.0..1.0).contains(&grading) {
             let message = format!("a grading coefficient is {grading} at the device temperature");
@@ -225,12 +239,8 @@ impl BjtCard {
             )
         };
         let potential = require_potential(name, "a junction potential", potential)?;
-        Ok(Depletion { capacitance: capacitance * area, potential, grading, knee: self.knee })
+        Ok(Depletion::new(capacitance * area, potential, grading, knee))
     }
-}
-
-fn scaled(layer: Depletion, factor: f64) -> Depletion {
-    Depletion { capacitance: layer.capacitance * factor, ..layer }
 }
 
 /// The reciprocal, or zero for an effect that is switched off by zero.

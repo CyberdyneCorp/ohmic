@@ -34,6 +34,13 @@ impl<const N: usize> Dual<N> {
         Self { value, slope: self.slope.map(|slope| slope * derivative) }
     }
 
+    /// A function with this value of two quantities, each given with the
+    /// derivative by it.
+    pub(crate) fn of_two(value: f64, (a, by_a): (Self, f64), (b, by_b): (Self, f64)) -> Self {
+        let slope = std::array::from_fn(|index| a.slope[index] * by_a + b.slope[index] * by_b);
+        Self { value, slope }
+    }
+
     /// Square root. The caller keeps the argument above zero.
     pub(crate) fn sqrt(self) -> Self {
         let root = self.value.sqrt();
@@ -84,10 +91,10 @@ impl<const N: usize> Mul for Dual<N> {
 impl<const N: usize> Div for Dual<N> {
     type Output = Self;
     fn div(self, other: Self) -> Self {
+        let inverse = 1.0 / other.value;
         let value = self.value / other.value;
-        let slope = std::array::from_fn(|index| {
-            (self.slope[index] - value * other.slope[index]) / other.value
-        });
+        let slope =
+            std::array::from_fn(|index| (self.slope[index] - value * other.slope[index]) * inverse);
         Self { value, slope }
     }
 }

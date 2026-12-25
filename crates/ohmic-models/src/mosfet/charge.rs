@@ -55,7 +55,7 @@ impl GateCharge {
         if self.oxide > 0.0 {
             let a = self.effective(bias.drives[0]);
             let b = self.effective(bias.drives[1]);
-            (source, drain) = (self.end(a, b), self.end(b, a));
+            (source, drain) = self.ends(a, b);
             bulk = self.bulk(bias.voltages[2]);
         }
         let [vgs, vgd, vgb] = bias.voltages;
@@ -63,14 +63,24 @@ impl GateCharge {
         [source + vgs * cgso, drain + vgd * cgdo, bulk + vgb * cgbo]
     }
 
-    /// The part of the channel charge at the end whose drive is `near`.
-    fn end(&self, near: Dual<3>, far: Dual<3>) -> Dual<3> {
-        if near.value == 0.0 {
-            return Dual::constant(0.0);
+    /// The parts of the channel charge at the source and the drain end.
+    fn ends(&self, a: Dual<3>, b: Dual<3>) -> (Dual<3>, Dual<3>) {
+        let total = a.value + b.value;
+        if total == 0.0 {
+            return (Dual::constant(0.0), Dual::constant(0.0));
         }
-        let share = near / (near + far);
-        // share² (near + 2 far) avoids the square of a sum that may underflow.
-        share * share * (near + far * 2.0) * (2.0 / 3.0 * self.oxide)
+        let scale = 2.0 / 3.0 * self.oxide;
+        // Shares avoid the square of a sum that may underflow. Written out by
+        // hand, both ends together need one division.
+        let inverse = 1.0 / total;
+        let (s, t) = (a.value * inverse, b.value * inverse);
+        let end = |near: Dual<3>, far: Dual<3>, s: f64, t: f64| {
+            let value = scale * s * s * (near.value + 2.0 * far.value);
+            let by_near = scale * s * (s * s + 3.0 * s * t + 4.0 * t * t);
+            let by_far = -2.0 * scale * s * s * t;
+            Dual::of_two(value, (near, by_near), (far, by_far))
+        };
+        (end(a, b, s, t), end(b, a, t, s))
     }
 
     /// Drive that rises from zero half the surface potential below threshold

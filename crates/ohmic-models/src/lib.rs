@@ -30,6 +30,7 @@ mod physics;
 mod resistor;
 mod source;
 mod stamp;
+mod star;
 mod storage;
 mod switch;
 mod waveform;

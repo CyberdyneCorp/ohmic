@@ -18,7 +18,8 @@ use crate::params::{Reader, above_zero, check_kind};
 use crate::physics::{
     CELSIUS, InstanceTemperature, critical_voltage, require_potential, thermal_voltage,
 };
-use crate::stamp::{Controls, Flow, NoiseList, Series};
+use crate::stamp::{Controls, NoiseList, Series};
+use crate::star::{Star, Totals};
 
 /// How the transconductance parameter follows the temperature.
 #[derive(Clone, Copy, Debug)]
@@ -108,11 +109,9 @@ impl JfetCard {
             heating.saturation_log(self.energy / self.emission, self.saturation_exponent).exp();
         let potential =
             require_potential(name, "the gate potential", heating.potential(self.potential))?;
-        let layer = |capacitance: f64| Depletion {
-            capacitance: heating.capacitance(capacitance, self.potential, GRADING) * size,
-            potential,
-            grading: GRADING,
-            knee: self.knee,
+        let layer = |capacitance: f64| {
+            let capacitance = heating.capacitance(capacitance, self.potential, GRADING) * size;
+            Depletion::new(capacitance, potential, GRADING, self.knee)
         };
         let conductance = |ohms: f64| if ohms > 0.0 { size / ohms } else { 0.0 };
         let saturation = self.saturation * growth;
@@ -193,6 +192,11 @@ impl JfetLaw {
     }
 }
 
+/// Positions of the nodes around the gate, in the order of the controls `vgs`
+/// and `vgd`.
+const SOURCE: usize = 0;
+const DRAIN: usize = 1;
+
 /// A junction field-effect transistor.
 #[derive(Clone, Debug)]
 pub(crate) struct Jfet {
@@ -209,8 +213,8 @@ pub(crate) struct Jfet {
     channel_ends: [Unknown; 2],
     /// `vgs` and `vgd`.
     controls: Controls<2>,
-    channel: Flow<2>,
-    gates: [Flow<2>; 2],
+    /// The gate in the centre, with the points at [`SOURCE`] and [`DRAIN`].
+    nodes: Star<2>,
     law: JfetLaw,
 }
 
@@ -253,8 +257,7 @@ impl Jfet {
             source,
             channel_ends,
             controls: Controls::new(layout, pairs, card.polarity),
-            channel: Flow::new(layout, channel_ends, &pairs),
-            gates: pairs.map(|ends| Flow::new(layout, ends, &pairs)),
+            nodes: Star::reversed(layout, gate, [inner_source, inner_drain]),
             law,
             card,
         })
@@ -317,12 +320,14 @@ impl DeviceModel for Jfet {
         let voltages = Dual::variables(bias.at);
         let polarity = self.controls.polarity;
         let channel = self.law.channel(voltages[0], voltages[1]);
-        self.channel.current(out, polarity, channel.linearised(&bias.offset));
-        for ((flow, v), layer) in self.gates.iter().zip(voltages).zip(&self.law.layers) {
-            let current = self.law.gate(v, cx.gmin * self.multiplier);
-            flow.current(out, polarity, current.linearised(&bias.offset));
-            flow.charge(out, polarity, layer.charge(v).linearised(&bias.offset));
+        let (mut currents, mut charges) = (Totals::new(&bias.offset), Totals::new(&bias.offset));
+        currents.between(DRAIN, SOURCE, channel);
+        for (end, (v, layer)) in voltages.into_iter().zip(&self.law.layers).enumerate() {
+            currents.from_centre(end, self.law.gate(v, cx.gmin * self.multiplier));
+            charges.from_centre(end, layer.charge(v));
         }
+        self.nodes.currents(out, polarity, &currents);
+        self.nodes.charges(out, polarity, &charges);
         self.drain.stamp(cx, out, self.law.drain_conductance);
         self.source.stamp(cx, out, self.law.source_conductance);
     }

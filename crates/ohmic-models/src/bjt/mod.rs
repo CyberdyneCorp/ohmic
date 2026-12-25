@@ -27,6 +27,7 @@ use crate::limit;
 use crate::params::{Reader, above_zero};
 use crate::physics::{CELSIUS, InstanceTemperature};
 use crate::stamp::{Controls, Flow, NoiseList, Series};
+use crate::star::{Star, Totals};
 
 /// Siemens between the amperes of the filtered current and the volts of its
 /// unknown. It makes `vntol` on that unknown mean `abstol` amperes.
@@ -94,6 +95,11 @@ impl ExcessPhase {
     }
 }
 
+/// Positions of the nodes around the internal base, in the order of the
+/// controls `vbe` and `vbc`.
+const EMITTER: usize = 0;
+const COLLECTOR: usize = 1;
+
 /// Where the currents and charges of the transistor flow.
 #[derive(Clone, Debug)]
 struct Wiring {
@@ -101,9 +107,9 @@ struct Wiring {
     emitter: Series,
     /// External base to internal base, controlled by its own voltage, `vbe` and `vbc`.
     base: Option<Flow<3>>,
-    transport: Flow<2>,
-    base_emitter: Flow<2>,
-    base_collector: Flow<2>,
+    /// The internal base in the centre, with the points at [`EMITTER`] and
+    /// [`COLLECTOR`].
+    inner: Star<2>,
     external: Flow<1>,
     substrate: Flow<1>,
     phase: Option<ExcessPhase>,
@@ -286,9 +292,7 @@ fn wire(
         emitter: emitter_series,
         base: has_base
             .then(|| Flow::new(layout, [base, inner_base], &[[base, inner_base], vbe, vbc])),
-        transport: Flow::new(layout, collected, &[vbe, vbc]),
-        base_emitter: Flow::new(layout, vbe, &[vbe, vbc]),
-        base_collector: Flow::new(layout, vbc, &[vbe, vbc]),
+        inner: Star::reversed(layout, inner_base, [inner_emitter, inner_collector]),
         external: Flow::new(layout, external, &[external]),
         substrate: Flow::new(layout, well, &[well]),
         phase: delayed.then(|| ExcessPhase::new(layout, name, collected, &[vbe, vbc])),
@@ -316,21 +320,22 @@ impl DeviceModel for Bjt {
         let bias = self.controls.bias(cx, out, self.start(), |new| self.given(new), limit);
         let core = self.law.core(bias.at, cx.gmin);
         let polarity = self.controls.polarity;
-        let present = |value: Dual<2>| (value * self.multiplier).linearised(&bias.offset);
-        let wiring = &self.wiring;
+        let (wiring, m) = (&self.wiring, self.multiplier);
+        let (mut currents, mut charges) = (Totals::new(&bias.offset), Totals::new(&bias.offset));
         match &wiring.phase {
-            None => {
-                wiring.transport.current(out, polarity, present(core.forward - core.reverse));
-            }
+            None => currents.between(COLLECTOR, EMITTER, (core.forward - core.reverse) * m),
             Some(phase) => {
-                phase.stamp(cx, out, polarity, present(core.forward), self.law.delay);
-                wiring.transport.current(out, polarity, present(-core.reverse));
+                let forward = (core.forward * m).linearised(&bias.offset);
+                phase.stamp(cx, out, polarity, forward, self.law.delay);
+                currents.between(EMITTER, COLLECTOR, core.reverse * m);
             }
         }
-        wiring.base_emitter.current(out, polarity, present(core.base_emitter));
-        wiring.base_emitter.charge(out, polarity, present(core.charge_be));
-        wiring.base_collector.current(out, polarity, present(core.base_collector));
-        wiring.base_collector.charge(out, polarity, present(core.charge_bc));
+        currents.from_centre(EMITTER, core.base_emitter * m);
+        currents.from_centre(COLLECTOR, core.base_collector * m);
+        charges.from_centre(EMITTER, core.charge_be * m);
+        charges.from_centre(COLLECTOR, core.charge_bc * m);
+        wiring.inner.currents(out, polarity, &currents);
+        wiring.inner.charges(out, polarity, &charges);
         self.stamp_base(cx, out, &core);
         self.stamp_outside(cx, out);
         wiring.collector.stamp(cx, out, self.multiplier * self.law.collector_conductance);

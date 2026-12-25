@@ -227,11 +227,9 @@ impl MosCard {
         let nominal = self.junction_potential;
         let potential =
             require_potential(name, "the junction potential", heating.potential(nominal))?;
-        let layer = |capacitance: f64, grading: f64| Depletion {
-            capacitance: heating.capacitance(capacitance, nominal, grading) * geometry.multiplier,
-            potential,
-            grading,
-            knee: self.knee,
+        let layer = |capacitance: f64, grading: f64| {
+            let capacitance = heating.capacitance(capacitance, nominal, grading);
+            Depletion::new(capacitance * geometry.multiplier, potential, grading, self.knee)
         };
         let junction = |total: Option<f64>, area: f64, perimeter: f64| {
             [

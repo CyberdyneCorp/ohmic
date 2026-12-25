@@ -41,17 +41,26 @@ pub(super) struct Core {
 }
 
 impl MosLaw {
-    /// Threshold voltage at a bulk voltage relative to one end of the channel.
-    pub(super) fn threshold_at(&self, bulk: Dual<3>) -> Dual<3> {
+    /// Threshold voltage at a bulk voltage relative to one end of the channel,
+    /// and its derivative.
+    pub(super) fn threshold_at(&self, bulk: f64) -> (f64, f64) {
         let phi = self.surface_potential;
-        let root = if bulk.value <= 0.0 {
-            (-bulk + phi).sqrt()
+        let (root, slope) = if bulk <= 0.0 {
+            let root = (phi - bulk).sqrt();
+            (root, -0.5 / root)
         } else {
             // SPICE continues along the tangent in forward bias, down to zero.
-            let line = bulk * (-0.5 / phi.sqrt()) + phi.sqrt();
-            if line.value > 0.0 { line } else { Dual::constant(0.0) }
+            let slope = -0.5 / phi.sqrt();
+            let line = bulk * slope + phi.sqrt();
+            if line > 0.0 { (line, slope) } else { (0.0, 0.0) }
         };
-        root * self.body_effect + self.built_in
+        (root * self.body_effect + self.built_in, slope * self.body_effect)
+    }
+
+    /// The gate voltage above threshold at one end of the channel.
+    fn drive(&self, gate: Dual<3>, bulk: Dual<3>) -> Dual<3> {
+        let (threshold, slope) = self.threshold_at(bulk.value);
+        gate - bulk.chain(threshold, slope)
     }
 
     /// Channel current for `vds >= 0`, given the gate voltage above threshold.
@@ -70,7 +79,7 @@ impl MosLaw {
     pub(super) fn core(&self, voltages: [f64; 3], gmin: f64) -> Core {
         let [vgs, vds, vbs] = Dual::variables(voltages);
         let (vgd, vbd) = (vgs - vds, vbs - vds);
-        let drives = [vgs - self.threshold_at(vbs), vgd - self.threshold_at(vbd)];
+        let drives = [self.drive(vgs, vbs), self.drive(vgd, vbd)];
         let channel = if vds.value >= 0.0 {
             self.forward(drives[0], vds)
         } else {
