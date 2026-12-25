@@ -131,17 +131,22 @@ impl Signal {
     /// resolved against; missing values are NaN.
     #[must_use]
     pub fn values(&self, table: &Table) -> Vec<f64> {
+        (0..table.rows()).map(|row| self.in_table(table, row)[0]).collect()
+    }
+
+    /// The value in row `row` of `table`, with the parts that [`at`](Self::at)
+    /// gives. `table` must have the layout this was resolved against; missing
+    /// values are NaN.
+    #[must_use]
+    pub fn in_table(&self, table: &Table, row: usize) -> [f64; 2] {
         let width = if self.complex { 2 } else { 1 };
         let cell = |column: usize, at: usize| {
             table.columns.get(column).and_then(|values| values.get(at)).copied().unwrap_or(f64::NAN)
         };
-        let value = |row: usize| {
-            self.combine(|column| {
-                let im = if self.complex { cell(column, row * 2 + 1) } else { 0.0 };
-                [cell(column, row * width), im]
-            })[0]
-        };
-        (0..table.rows()).map(value).collect()
+        self.combine(|column| {
+            let im = if self.complex { cell(column, row * 2 + 1) } else { 0.0 };
+            [cell(column, row * width), im]
+        })
     }
 
     /// Subtracts the operands and takes the wanted part.

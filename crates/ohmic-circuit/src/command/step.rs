@@ -81,7 +81,17 @@ impl Elaborator {
             _ => return self.bad_command(command, usage),
         };
         match values.and_then(|values| check(&target, values)) {
-            Ok(values) => self.requests.steps.push(Step { target, values }),
+            Ok(values) => {
+                let steps = self.requests.steps.iter();
+                let total = steps.map(|step| step.values.len()).sum::<usize>() + values.len();
+                let limit = self.scopes.context.limits.step_values;
+                if total > limit {
+                    let message = format!("the `.step` statements give more than {limit} values");
+                    self.scopes.error(code::BAD_VALUE, message, command.text_span);
+                    return None;
+                }
+                self.requests.steps.push(Step { target, values });
+            }
             Err(message) => self.scopes.error(code::BAD_VALUE, message, command.text_span),
         }
         Some(())

@@ -190,6 +190,20 @@ impl<S: ResultSink + ?Sized> ResultSink for &mut S {
     }
 }
 
+impl<S: ResultSink + ?Sized> ResultSink for Box<S> {
+    fn begin(&mut self, info: &TableInfo) -> SimResult<()> {
+        (**self).begin(info)
+    }
+
+    fn row(&mut self, row: &[f64]) -> SimResult<()> {
+        (**self).row(row)
+    }
+
+    fn end(&mut self) -> SimResult<()> {
+        (**self).end()
+    }
+}
+
 /// News from a running analysis.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]

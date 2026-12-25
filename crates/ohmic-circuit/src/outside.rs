@@ -8,6 +8,7 @@ use ohmic_device::outside::{self, ModelLibrary};
 use ohmic_device::{BuildWarning, DeviceBatch, ElementKind, ElementSpec, Layout, Options};
 
 use crate::code;
+use crate::context::LoadContext;
 use crate::model::is_built_in;
 use crate::report::Reports;
 
@@ -26,9 +27,15 @@ pub(crate) struct OutsideModels {
 
 impl OutsideModels {
     /// Opens every file once. Failures are reported at the statement.
-    pub(crate) fn open(requests: &[Request], reports: &mut Reports) -> Self {
+    pub(crate) fn open(requests: &[Request], context: &LoadContext, reports: &mut Reports) -> Self {
         let mut models = Self::default();
         let mut seen: Vec<PathBuf> = Vec::new();
+        if let (Some(first), false) = (requests.first(), context.files.allows_compiled_models()) {
+            let message = "compiled models are not allowed here";
+            reports.ignore_missing_names = true;
+            reports.push(Diagnostic::error(code::OUTSIDE_LIBRARY, message, first.span));
+            return models;
+        }
         for Request { path, span } in requests {
             let identity = path.canonicalize().unwrap_or_else(|_| path.clone());
             if seen.contains(&identity) {

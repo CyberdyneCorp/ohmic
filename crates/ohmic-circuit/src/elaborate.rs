@@ -18,10 +18,6 @@ use crate::scope::{Scope, ScopeId, Scopes};
 
 /// Deepest nesting of subcircuit instances.
 const MAX_DEPTH: usize = 100;
-/// Most elements in a circuit.
-const MAX_ELEMENTS: usize = 5_000_000;
-/// Most subcircuit instances. Each needs memory even when it is empty.
-const MAX_INSTANCES: usize = 2_000_000;
 
 /// What other statements may need to know about an element.
 #[derive(Clone, Copy, Debug)]
@@ -169,7 +165,7 @@ impl Elaborator {
 
     fn statements(&mut self, scope: ScopeId, statements: &[&Statement]) {
         for statement in statements {
-            if self.aborted {
+            if self.aborted || self.scopes.is_stopped() {
                 return;
             }
             match statement {
@@ -250,8 +246,9 @@ impl Elaborator {
         self.instances += 1;
         let message = if self.depth == MAX_DEPTH {
             format!("subcircuits nest more than {MAX_DEPTH} levels deep; does one contain itself?")
-        } else if self.instances > MAX_INSTANCES {
-            format!("the netlist has more than {MAX_INSTANCES} subcircuit instances")
+        } else if self.instances > self.scopes.context.limits.instances {
+            let limit = self.scopes.context.limits.instances;
+            format!("the netlist has more than {limit} subcircuit instances")
         } else {
             return Some(());
         };
@@ -325,8 +322,9 @@ impl Elaborator {
             self.scopes.error(code::DUPLICATE_ELEMENT, message, info.span);
             return None;
         }
-        if self.elements.len() == MAX_ELEMENTS {
-            let message = format!("the netlist has more than {MAX_ELEMENTS} elements");
+        let limit = self.scopes.context.limits.elements;
+        if self.elements.len() >= limit {
+            let message = format!("the netlist has more than {limit} elements");
             self.scopes.error(code::CIRCUIT_LIMIT, message, info.span);
             self.aborted = true;
             return None;
