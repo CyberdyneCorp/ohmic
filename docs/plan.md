@@ -46,9 +46,12 @@ Dependencies point down only.
 | 3 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
 | 4 | `ohmic-engine` | Newton, integration, analyses |
 | 5 | `ohmic-measure` | `.meas`, Fourier, vector maths |
+| 2 | `ohmic-event` | Digital parts and bridges |
+| 3 | `ohmic-osdi` | Compiled Verilog-A models, an optional feature |
 | 6 | `ohmic-session` | Load, run, sweep, alter: the public library API |
+| 6 | `ohmic-control` | `.control` scripts |
 | 7 | `ohmic-cli`, `ohmic-tui`, `ohmic-gpu` | Front ends and batched GPU runs |
-| later | `ohmic-osdi`, `ohmic-event`, `ohmic-xspice`, `ohmic-control`, `ohmic-rf`, `ohmic-capi`, `ohmic-py`, `ohmic-cider` | One milestone each |
+| later | `ohmic-xspice`, `ohmic-rf`, `ohmic-capi`, `ohmic-py`, `ohmic-cider` | One milestone each |
 
 **Device contract.** A device returns its static current `f`, its charge `q`, and their
 derivatives `G` and `C`. The engine alone integrates. One evaluation then serves operating point,
@@ -107,7 +110,9 @@ Rules for the GPU path:
 | **M6 Mixed-signal** | Event engine, digital and analog code models | XSPICE example decks match |
 | **M7 Full ngspice list** | C API, periodic noise and quasi-periodic RF, remaining models, CIDER | Parity table has no open row |
 
-M2, M3 and M6 can run side by side once M1 is stable.
+M0 and M1 are done. Of the later milestones, these parts exist: the shaders and probe of M2, the OSDI host of M3,
+S-parameters and Touchstone files of M4, scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
+digital models of M6.
 
 ## Parallel work
 
@@ -124,7 +129,8 @@ not edit the same files.
 | Terminal | `tui` | M1 |
 | Command line and docs | `session`, `cli`, `docs` | M1 |
 | GPU | `gpu` | M2 |
-| Later | `osdi`, `event` and `xspice`, `control`, `rf` | M3 to M7 |
+| Mixed-signal, scripts, compiled models | `event`, `control`, `osdi` | M3 to M6 |
+| Later | `xspice`, `rf` | M4 to M7 |
 
 ## Testing
 

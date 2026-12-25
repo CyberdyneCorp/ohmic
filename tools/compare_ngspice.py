@@ -7,13 +7,15 @@ A deck that ngspice cannot run is reported as a skip, never as a pass.
 Transient signals are compared at equal times. Very steep edges therefore show
 large errors from a small shift in time. Decks in a folder named `oscillators`
 are compared by frequency, swing and mean over the last quarter instead, and
-fail when they do not oscillate.
+fail when they do not oscillate. Decks whose analyses are all in a script are
+compared by what they print.
 """
 
 import argparse
 import bisect
 import math
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -107,10 +109,38 @@ def oscillator_error(signal, ours, theirs):
     ]
 
 
+NUMBER = re.compile(r"[-+]?\d+(?:\.\d*)?(?:e[-+]?\d+)?", re.I)
+
+
+def script_error(source, ohmic, ngspice):
+    """Look for every line that Ohmic prints in the output of ngspice."""
+    printed = []
+    for command in ([ohmic, "run", source], [ngspice, "-b", source]):
+        done = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        printed.append([" ".join(line.split()) for line in done.stdout.splitlines() if line.strip()])
+    ours, theirs = printed
+    if not ours:
+        return None, "ohmic printed nothing"
+    worst, place = 0.0, "nothing"
+    rest = iter(theirs)
+    for line in ours:
+        same = next((other for other in rest if NUMBER.sub("#", other) == NUMBER.sub("#", line)), None)
+        if same is None:
+            return [("script", len(ours), math.inf, f"`{line}`")], ""
+        for a, b in zip(map(float, NUMBER.findall(line)), map(float, NUMBER.findall(same))):
+            error = abs(a - b) / max(abs(b), 1e-300) if a != b else 0.0
+            if error > worst:
+                worst, place = error, f"`{line}`"
+    return [("script", len(ours), worst, place)], ""
+
+
 def run_deck(source, ohmic, ngspice, folder):
     # Without output filters both programs report every signal.
     hidden = (".save", ".print", ".plot")
     lines = source.read_text().splitlines()
+    requests = (".op", ".dc", ".ac", ".tran", ".noise", ".tf", ".sens", ".pz", ".sp", ".disto")
+    if ".control" in map(str.lower, lines) and not any(line.lower().startswith(requests) for line in lines):
+        return source.name, *script_error(source, ohmic, ngspice)
     deck = Path(folder) / source.name
     deck.write_text("\n".join(line for line in lines if not line.lower().startswith(hidden)) + "\n")
     outputs = []

@@ -28,6 +28,12 @@ The defaults are those of ngspice, which has no `moscharge`. Other ngspice optio
   the fastest time constant to get about 0.1 %. In `examples/rc_step.cir` the error is below 0.01 %.
 - `gmin` leaks: 1 V across a junction adds 1 pA.
 
+## Very tight tolerances
+
+Numbers have about 16 digits. Over a time step of a femtosecond, the last digit of a charge can be a larger
+current than `abstol` allows. Ohmic accepts such a step when the equations hold to within rounding errors, because
+no other solution fits them better. Tolerances such as `reltol=1e-7` therefore cost time, but do not stop an analysis.
+
 ## Charge on floating MOS gates
 
 ngspice adds up Meyer's gate capacitances over time. That charge depends on the path of the

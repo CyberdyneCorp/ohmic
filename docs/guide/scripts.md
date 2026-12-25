@@ -27,6 +27,7 @@ The rules are those of `ngspice -b`:
 3. Otherwise the analyses of the netlist (`.tran` and so on) run if it asks for their results with
    `.print`, `.plot`, `.meas` or `.op`, or if you pass `--analysis`, `--output`, `--json` or a data format.
    They run on the circuit as the script left it, with every `alter`, at every `.step` point.
+   A `.step` of a parameter replaces the value that `alterparam` gave it.
 4. If neither the script nor the netlist simulates anything, that is an error.
 
 `run` inside a script performs the analyses of the netlist once: `.step` does not repeat a script. A command that fails is reported with its
