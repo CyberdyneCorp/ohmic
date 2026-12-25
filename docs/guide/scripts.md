@@ -38,7 +38,8 @@ line and the script goes on. The exit code is then 1, unless `quit` gives anothe
 | `--no-script` | Leave the script out |
 | `--allow-shell` | Let `shell` and `system` start other programs. Without it they are errors |
 
-`ohmic check` finds `if` and loops without `end`. `ohmic sweep` and `ohmic tui` do not run scripts and say so.
+`ohmic check` finds `if` and loops without `end`. `ohmic sweep` does not run scripts and says so.
+The [terminal interface](terminal-interface.md#scripts) runs them, without other programs.
 When results go to standard output as data, the text of the script goes to standard error.
 
 ## Commands

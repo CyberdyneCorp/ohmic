@@ -3,40 +3,40 @@ termite snapshot v1 80x18
 | Ohmic  rc.cir                                                        ✗ 1 error |
 | 1 netlist (2)                                                                  |
 | /work/rc.cir                                                                   |
+|  1 RC low-pass                                                                 |
 |  2 * the filter                                                                |
 |! 3 R1 in out 1k                                                                |
 |  4 C1 out 0 10n ; load                                                         |
 |✗ 5 X1 out 0 lost                                                               |
 |  6 .tran 1u 5m                                                                 |
 |  7 .end                                                                        |
-|                                                                                |
-|                                                                                |
+|  8                                                                             |
 |                                                                                |
 |                                                                                |
 |────────────────────────────────────────────────────────────────────────────────|
 | ✗ 5:10  [E0104] unknown subcircuit `lost`                                      |
 |   help: define it with .subckt or add an .include                              |
 | ! 3:4  [W0002] node `in` has only one connection                               |
-| r run  n next message  : commands  ? help  q quit                              |
+| F5 run  Ctrl+S save  F8 next message  F1 help  Ctrl+Q quit                5:10 |
 -- styles
 |AAAAAAABCCCCCCBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBDDDDDDDDDB|
 |EEEEEEEEEEEEEEEBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
 |FGGGGGGGGGGGGFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
+|FFGFEEEEEEEEEEEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
 |FFGFHHHHHHHHHHHHFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
 |IFIFEEFJJFFFFFKKFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
 |FFGFEEFFFFFKFKKKFHHHHHHFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
 |LFLFEEFFFFFKFMMMMFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
 |FFGFNNNNNFKKFKKFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
 |FFGFNNNNFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
-|FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
-|FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
+|FFGFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
 |FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
 |FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
 |OOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO|
 |PQPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP|
 |PPPRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP|
 |FIFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
-|BSBTTTBBSBTTTTTTTTTTTTBBSBTTTTTTTTBBSBTTTTBBSBTTTTBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|BSSBTTTBBSSSSSSBTTTTBBSSBTTTTTTTTTTTTBBSSBTTTTBBSSSSSSBTTTTBBBBBBBBBBBBBBBBTTTTB|
 -- legend
 A fg=#191919 bg=#6aabf1 bold
 B fg=#efefef bg=#242424

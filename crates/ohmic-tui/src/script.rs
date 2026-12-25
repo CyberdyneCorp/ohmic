@@ -1,0 +1,209 @@
+//! Runs the `.control` script of a netlist and shows what it computes.
+
+use std::path::{Path, PathBuf};
+
+use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_control::{
+    Console, Ending, Interpreter, Line, NetlistSimulator, Outcome, Permissions, SCRIPT_SKIPPED,
+    Script, Simulator, script_lines,
+};
+use ohmic_results::Table;
+use ohmic_session::{Loaded, Session};
+
+use crate::event::Event;
+use crate::worker::Reporter;
+
+/// The most tables of one script that get a tab. A loop can make thousands.
+const MOST_TABLES: usize = 40;
+
+/// Takes the script out of a netlist, with the warning that nobody runs it.
+pub(crate) fn take(loaded: &mut Loaded) -> Option<Script> {
+    loaded.diagnostics.retain(|found| found.code != SCRIPT_SKIPPED);
+    let lines = script_lines(loaded);
+    (!lines.is_empty()).then(|| Script::parse(&lines))
+}
+
+/// Runs a script as `ohmic run` does. Returns the circuit as the script left
+/// it when the analyses of the netlist follow. It fails only when cancelled.
+pub(crate) fn run(
+    script: &Script,
+    loaded: &Loaded,
+    reporter: &Reporter,
+    cancel: &CancelToken,
+) -> SimResult<Option<Session>> {
+    reporter.send(Event::Script)?;
+    let netlist = NetlistSimulator::new(loaded, &[], cancel);
+    let mut simulator = Shown { netlist, reporter, names: Vec::new() };
+    let mut output = Output { reporter, line: String::new() };
+    let permissions = Permissions { programs: false, protected: Vec::new() };
+    let report = Interpreter::new(&mut simulator, &mut output, cancel, permissions).run(script);
+    output.flush();
+    let hidden = simulator.names.len().saturating_sub(MOST_TABLES);
+    if hidden > 0 {
+        let note = format!("(the results of {hidden} more analyses have no tab)");
+        reporter.send(Event::Output(vec![note]))?;
+    }
+    cancel.check()?;
+    match report.ending {
+        Ending::Interrupted => return Err(SimError::Cancelled),
+        Ending::Quit(_) => return Ok(None),
+        Ending::Finished => {}
+    }
+    let netlist = &simulator.netlist;
+    if netlist.shows_results() {
+        return match netlist.session() {
+            Ok(session) => Ok(Some(session)),
+            Err(error) => reporter.send(Event::Trouble(error)).map(|()| None),
+        };
+    }
+    if !report.simulated && report.errors == 0 {
+        let text = "the script ran no simulation, and the netlist has no `.print` or similar \
+                    statement that asks for one";
+        reporter.send(Event::Trouble(text.to_owned()))?;
+    } else if netlist.session().is_ok_and(|session| !session.analyses().is_empty()) {
+        let note = "(only the script ran, as in ngspice: the netlist asks for no results of its \
+                    own analyses with .print, .plot, .meas or .op)";
+        reporter.send(Event::Output(vec![note.to_owned()]))?;
+    }
+    Ok(None)
+}
+
+/// Sends every table that a script computes to the interface.
+struct Shown<'a> {
+    netlist: NetlistSimulator,
+    reporter: &'a Reporter,
+    /// The analyses so far.
+    names: Vec<&'static str>,
+}
+
+impl Shown<'_> {
+    fn show(&mut self, outcome: Outcome) -> Outcome {
+        for table in &outcome.tables {
+            // Nobody listens once the interface has closed, which also
+            // cancels the script.
+            let _ = self.send(table);
+        }
+        outcome
+    }
+
+    fn send(&mut self, table: &Table) -> SimResult<()> {
+        let name = table.info.analysis;
+        let before = self.names.iter().filter(|other| **other == name).count();
+        self.names.push(name);
+        if self.names.len() > MOST_TABLES {
+            return Ok(());
+        }
+        let label = if before == 0 { name.to_owned() } else { format!("{name} {}", before + 1) };
+        self.reporter.send(Event::Begin { label, info: table.info.clone() })?;
+        let rows = table.columns.iter().map(Vec::len).min().unwrap_or(0);
+        let width = if table.info.complex { 2 } else { 1 };
+        let row = |row: usize| {
+            table.columns.iter().flat_map(move |column| &column[row * width..(row + 1) * width])
+        };
+        self.reporter.send(Event::Rows((0..rows / width).flat_map(row).copied().collect()))?;
+        self.reporter.send(Event::End)
+    }
+}
+
+impl Simulator for Shown<'_> {
+    fn title(&self) -> String {
+        self.netlist.title()
+    }
+
+    fn files(&self) -> Vec<PathBuf> {
+        self.netlist.files()
+    }
+
+    fn listing(&self) -> Vec<String> {
+        self.netlist.listing()
+    }
+
+    fn constants(&mut self) -> Vec<(String, f64)> {
+        self.netlist.constants()
+    }
+
+    fn run_netlist(&mut self) -> Outcome {
+        let outcome = self.netlist.run_netlist();
+        self.show(outcome)
+    }
+
+    fn analyze(&mut self, statement: &str) -> Outcome {
+        let outcome = self.netlist.analyze(statement);
+        self.show(outcome)
+    }
+
+    fn alter(
+        &mut self,
+        device: &str,
+        parameter: Option<&str>,
+        values: &[f64],
+    ) -> Result<(), String> {
+        self.netlist.alter(device, parameter, values)
+    }
+
+    fn alter_model(&mut self, model: &str, parameter: &str, value: f64) -> Result<(), String> {
+        self.netlist.alter_model(model, parameter, value)
+    }
+
+    fn alter_parameter(&mut self, name: &str, value: f64) -> Result<(), String> {
+        self.netlist.alter_parameter(name, value)
+    }
+
+    fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), String> {
+        self.netlist.set_option(name, value)
+    }
+
+    fn reset(&mut self) -> Result<(), String> {
+        self.netlist.reset()
+    }
+
+    fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
+        self.netlist.device(device, quantity)
+    }
+
+    fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {
+        self.netlist.load(path)
+    }
+}
+
+/// Collects what a script prints into lines.
+struct Output<'a> {
+    reporter: &'a Reporter,
+    /// The line that is not complete yet.
+    line: String,
+}
+
+impl Output<'_> {
+    fn send(&self, event: Event) {
+        // Nobody listens once the interface has closed, which is fine.
+        let _ = self.reporter.send(event);
+    }
+
+    fn flush(&mut self) {
+        if !self.line.is_empty() {
+            let line = std::mem::take(&mut self.line);
+            self.send(Event::Output(vec![line]));
+        }
+    }
+}
+
+impl Console for Output<'_> {
+    fn output(&mut self, text: &str) {
+        self.line.push_str(text);
+        if let Some(end) = self.line.rfind('\n') {
+            let rest = self.line.split_off(end + 1);
+            let lines = self.line.lines().map(ToOwned::to_owned).collect();
+            self.line = rest;
+            self.send(Event::Output(lines));
+        }
+    }
+
+    fn error(&mut self, message: &str) {
+        self.send(Event::Trouble(message.to_owned()));
+    }
+
+    fn warning(&mut self, message: &str) {
+        self.flush();
+        self.send(Event::Output(vec![format!("warning: {message}")]));
+    }
+}

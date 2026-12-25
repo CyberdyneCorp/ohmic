@@ -19,7 +19,19 @@ const REST: &[(&str, &[(&str, &str)])] = &[
             ("Home End", "To the start or end"),
             ("1 to 9", "Open a tab"),
             ("Enter Esc", "Keep or clear the filter"),
-            ("Ctrl+C", "Quit from anywhere"),
+            ("r e n q : ?", "Same as F5 Ctrl+E F8 Ctrl+Q Ctrl+P F1"),
+        ],
+    ),
+    (
+        "While editing",
+        &[
+            ("Esc", "To the results"),
+            ("Ctrl+Z Ctrl+Y", "Undo, redo"),
+            ("Shift+arrows", "Select"),
+            ("Ctrl+A", "Select everything"),
+            ("Ctrl+C X V", "Copy, cut, paste"),
+            ("Ctrl+← →", "By a word"),
+            ("Ctrl+Home End", "To the start or end"),
         ],
     ),
     (

@@ -7,7 +7,7 @@ use termite::testing::Pilot;
 use termite::{InteractionInput, KeySymbol, Modifiers, PointerButton, PointerKind};
 
 use super::*;
-use crate::event::Event;
+use crate::event::{Event, FileChange};
 use crate::fixture::{ac_table, op_table, tran_table};
 use crate::wave::axis::Scale;
 
@@ -89,8 +89,18 @@ impl Bench {
     }
 }
 
+/// The netlist that [`loaded`] reports, as `ohmic tui rc.cir` opens it.
+fn opened() -> App {
+    let mut app = App::from_netlist(Some("rc.cir".into()), Some(DECK.to_owned()));
+    app.apply(crate::app::command::Action::Rerun);
+    assert_eq!(app.take_effects(), [Effect::Run]);
+    app
+}
+
+const DECK: &str = "RC\nR1 a 0 1k\n.op\n";
+
 fn loaded(diagnostics: Vec<Diagnostic>, ready: bool) -> Event {
-    let source = SourceFile { path: "rc.cir".into(), text: "RC\nR1 a 0 1k\n.op\n".to_owned() };
+    let source = SourceFile { path: "rc.cir".into(), text: DECK.to_owned() };
     Event::Loaded { sources: vec![source], diagnostics, saves: Vec::new(), ready }
 }
 
@@ -248,7 +258,7 @@ fn the_palette_finds_commands_and_signals() {
     bench.press(KeySymbol::Enter);
     assert_eq!(bench.app.overlay, Overlay::None);
     bench.keys(":");
-    bench.click("Zoom out");
+    bench.click("Zoom in");
     assert_eq!(bench.app.overlay, Overlay::None);
 }
 
@@ -256,7 +266,7 @@ fn the_palette_finds_commands_and_signals() {
 fn help_scrolls_and_closes() {
     let mut bench = Bench::new(App::from_tables("demo", vec![tran_table(9)]), 80, 14);
     bench.keys("?");
-    assert!(bench.draw().contains("Run again"));
+    assert!(bench.draw().contains("Simulate the netlist"));
     bench.press(KeySymbol::End);
     assert!(bench.draw().contains("Zoom to a range"));
     bench.keys("q");
@@ -279,8 +289,8 @@ fn values_replace_the_plot() {
 
 #[test]
 fn a_run_streams_into_its_tab_and_can_be_repeated() {
-    let mut bench = Bench::new(App::from_file("/tmp/rc.cir".into()), 100, 30);
-    assert_eq!(bench.app.tab, Some(Tab::Netlist));
+    let mut bench = Bench::new(opened(), 100, 30);
+    assert_eq!(bench.app.open_tab(), Some(Tab::Netlist));
     bench.app.receive(loaded(Vec::new(), true));
     for event in news("tran", &tran_table(50)) {
         bench.app.receive(event);
@@ -317,11 +327,12 @@ fn a_run_streams_into_its_tab_and_can_be_repeated() {
 
 #[test]
 fn an_edit_with_an_error_shows_it_and_keeps_the_old_results() {
-    let mut bench = Bench::new(App::from_file("/tmp/rc.cir".into()), 100, 30);
+    let mut bench = Bench::new(opened(), 100, 30);
     bench.app.receive(loaded(Vec::new(), true));
     news("tran", &tran_table(50)).into_iter().for_each(|event| bench.app.receive(event));
     bench.app.receive(finished());
-    bench.app.receive(Event::FileChanged);
+    let change = FileChange { netlist: None, includes: true };
+    bench.app.receive(Event::FileChanged(change));
     assert!(bench.draw().contains("The file changed."));
     assert!(bench.app.take_effects().is_empty());
     bench.keys("w");
@@ -331,7 +342,7 @@ fn an_edit_with_an_error_shows_it_and_keeps_the_old_results() {
     bench.app.receive(loaded(vec![error], false));
     bench.app.receive(finished());
     let screen = bench.draw();
-    assert_eq!(bench.app.tab, Some(Tab::Netlist));
+    assert_eq!(bench.app.open_tab(), Some(Tab::Netlist));
     for text in
         ["✗ 1 error", "2:1  [E0001] unknown element", "help: did you mean R1?", "tran (old)"]
     {
@@ -340,12 +351,12 @@ fn an_edit_with_an_error_shows_it_and_keeps_the_old_results() {
     // Once fixed, the results come back to the front by themselves.
     bench.app.receive(loaded(Vec::new(), true));
     news("tran", &tran_table(50)).into_iter().for_each(|event| bench.app.receive(event));
-    assert_eq!(bench.app.tab, Some(Tab::Data(0)));
+    assert_eq!(bench.app.open_tab(), Some(Tab::Data(0)));
 }
 
 #[test]
 fn a_failed_analysis_is_partial_and_explained() {
-    let mut bench = Bench::new(App::from_file("/tmp/rc.cir".into()), 100, 30);
+    let mut bench = Bench::new(opened(), 100, 30);
     bench.app.receive(loaded(Vec::new(), true));
     news("tran", &tran_table(50)).into_iter().take(2).for_each(|e| bench.app.receive(e));
     bench.app.receive(Event::Trouble("tran: time step too small".to_owned()));
@@ -405,36 +416,62 @@ fn random_input_never_panics() {
         KeySymbol::Enter,
         KeySymbol::Escape,
         KeySymbol::Backspace,
+        KeySymbol::Delete,
+        KeySymbol::Function(2),
+        KeySymbol::Function(5),
+        KeySymbol::Function(8),
     ];
     for (columns, rows) in [(100, 30), (59, 15), (24, 6), (20, 5), (12, 3), (1, 1), (200, 60)] {
         let mut nan = tran_table(30);
         nan.columns[2][3..9].fill(f64::NAN);
         nan.columns[0][20] = f64::INFINITY;
         let tables = vec![tran_table(300), nan, ac_table(40), op_table(), tran_table(1)];
-        let mut bench = Bench::new(App::from_tables("demo", tables), columns, rows);
-        for event in [loaded(Vec::new(), true), Event::Trouble("trouble".to_owned())] {
-            bench.app.receive(event);
-        }
-        for _ in 0..250 {
-            match random(10) {
-                0..=2 => bench.press(named[random(named.len() as u64) as usize].clone()),
-                3..=6 => {
-                    let key = char::from(b' ' + random(95) as u8);
-                    bench.press(KeySymbol::Character(key));
+        for netlist in [false, true] {
+            let tables = tables.clone();
+            let app = if netlist { opened() } else { App::from_tables("demo", tables.clone()) };
+            let mut bench = Bench::new(app, columns, rows);
+            let error = Diagnostic::error("E0001", "unknown element", Span::new(SourceId(0), 3, 5));
+            for event in [loaded(vec![error], true), Event::Trouble("trouble".to_owned())] {
+                bench.app.receive(event);
+            }
+            if netlist {
+                for (index, table) in tables.iter().enumerate() {
+                    news(&format!("t{index}"), table)
+                        .into_iter()
+                        .for_each(|e| bench.app.receive(e));
                 }
-                _ => {
-                    let button = [PointerButton::Left, PointerButton::Right][random(2) as usize];
-                    let kind = match random(5) {
-                        0 => PointerKind::Down(button),
-                        1 => PointerKind::Up(button),
-                        2 => PointerKind::Move,
-                        3 => PointerKind::Wheel { x: 0, y: random(5) as i8 - 2 },
-                        _ => PointerKind::Drag(button),
-                    };
-                    let at = (random(columns.into()) as u16, random(rows.into()) as u16);
-                    bench.pointer(at.0, at.1, kind);
+                bench.app.receive(Event::Output(vec!["r1 = 1".to_owned(); 9]));
+                bench.app.receive(finished());
+            }
+            for _ in 0..250 {
+                match random(11) {
+                    10 => {
+                        let key = KeySymbol::Character(char::from(b'a' + random(26) as u8));
+                        bench.send(InteractionInput::key_with(key, Modifiers::CONTROL));
+                    }
+                    0..=2 => bench.press(named[random(named.len() as u64) as usize].clone()),
+                    3..=6 => {
+                        let key = char::from(b' ' + random(95) as u8);
+                        bench.press(KeySymbol::Character(key));
+                    }
+                    _ => {
+                        let button =
+                            [PointerButton::Left, PointerButton::Right][random(2) as usize];
+                        let kind = match random(5) {
+                            0 => PointerKind::Down(button),
+                            1 => PointerKind::Up(button),
+                            2 => PointerKind::Move,
+                            3 => PointerKind::Wheel { x: 0, y: random(5) as i8 - 2 },
+                            _ => PointerKind::Drag(button),
+                        };
+                        let at = (random(columns.into()) as u16, random(rows.into()) as u16);
+                        bench.pointer(at.0, at.1, kind);
+                    }
                 }
             }
         }
     }
 }
+
+#[path = "editing_tests.rs"]
+mod editing;

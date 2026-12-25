@@ -192,11 +192,12 @@ fn require_terminal() -> Result<(), Failure> {
     }
 }
 
-pub(crate) fn tui(deck: &Path) -> Result<u8, Failure> {
-    // Opening the file first gives a plain message instead of an empty screen.
-    drop(File::open(deck).map_err(|error| unreadable(deck, &error))?);
+pub(crate) fn tui(deck: Option<&Path>) -> Result<u8, Failure> {
+    // Reading the file first gives a plain message instead of an empty screen.
+    let document = ohmic_tui::Document::open(deck)
+        .map_err(|error| unreadable(deck.unwrap_or(Path::new("")), &error))?;
     require_terminal()?;
-    interface(ohmic_tui::run(deck))
+    interface(ohmic_tui::run(document))
 }
 
 pub(crate) fn plot(raw: &Path) -> Result<u8, Failure> {

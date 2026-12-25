@@ -1,8 +1,8 @@
 # Ohmic
 
 Ohmic is a circuit simulator written in Rust. It reads SPICE netlists, runs from the command line,
-and shows waveforms in a graphical terminal interface built on
-[Termite](https://github.com/vanedaltro/termite).
+and has a terminal interface built on [Termite](https://github.com/vanedaltro/termite), where you
+write a netlist and see its waveforms and values beside it.
 
 The project is young. Today it covers everyday SPICE: `.op`, `.dc`, `.tran`, `.ac`, `.noise`, `.tf`,
 `.sens`, `.pz`, `.disto` and S-parameters, with subcircuits, parameters, measurements, `.control`
@@ -12,6 +12,7 @@ shows what comes next.
 ```sh
 cargo install --path crates/ohmic-cli
 ohmic run examples/rc_step.cir
+ohmic tui                                # write a circuit, F5 simulates it
 ohmic tui examples/rectifier.cir
 ohmic sweep examples/monte_carlo_filter.cir --monte-carlo 500 --vary r=gauss:1%
 ```

@@ -25,10 +25,11 @@ pub(crate) enum Command {
     Check(CheckArgs),
     /// Run a netlist over parameter values, corners or random variations.
     Sweep(SweepArgs),
-    /// Open a netlist in the terminal interface.
+    /// Write and simulate a netlist in the terminal interface.
     Tui {
-        /// Netlist to open.
-        deck: PathBuf,
+        /// Netlist to open. Without one, or if there is no such file, a new
+        /// netlist starts; nothing is written until you save.
+        deck: Option<PathBuf>,
     },
     /// Open a raw result file in the terminal interface.
     Plot {

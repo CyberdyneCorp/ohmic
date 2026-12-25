@@ -4,7 +4,7 @@ use termite::Rect;
 use termite::immediate::{Block, BorderType, Buffer, CellStyle, ImmediateWidget};
 
 use super::{truncate, write_right};
-use crate::app::{App, Overlay};
+use crate::app::{App, Overlay, SaveRequest};
 use crate::theme::Theme;
 
 /// The most rows of matches.
@@ -25,6 +25,8 @@ pub(crate) fn area(app: &App) -> Rect {
         Overlay::None => Rect::new(0, 0, 0, 0),
         Overlay::Help(_) => super::help::area(app),
         Overlay::Palette(..) => centred(app, 56, MOST_MATCHES + 3),
+        Overlay::SaveAs(_) => centred(app, 64, 5),
+        Overlay::Replace(_) | Overlay::Leave => centred(app, 64, 6),
     }
 }
 
@@ -89,4 +91,75 @@ pub(crate) fn draw_palette(
         let title = truncate(&entry.title, (end - line.x - 3).max(0) as usize);
         buffer.set_string(line.x + 1, line.y, &title, CellStyle::new());
     }
+}
+
+/// Paints one line of keys with what they do.
+fn draw_keys(keys: &[(&str, &str)], area: Rect, buffer: &mut Buffer, theme: &Theme) {
+    let mut x = area.x + 1;
+    for (key, title) in keys {
+        let room = (area.right() - x).max(0) as usize;
+        x = buffer.set_stringn(x, area.y, key, room, theme.key()) + 1;
+        let room = (area.right() - x).max(0) as usize;
+        x = buffer.set_stringn(x, area.y, title, room, CellStyle::new()) + 3;
+    }
+}
+
+/// Paints the question for a file name.
+pub(crate) fn draw_save_as(app: &App, name: &str, buffer: &mut Buffer, theme: &Theme) {
+    let inner = frame(area(app), "Save the netlist as", buffer, theme);
+    if inner.empty() {
+        return;
+    }
+    // The end of a long name is what is being typed.
+    let room = usize::from(inner.width).saturating_sub(4);
+    let extra = name.chars().count().saturating_sub(room);
+    let shown: String = name.chars().skip(extra).collect();
+    let x = buffer.set_string(inner.x + 1, inner.y, "› ", theme.key());
+    let x = buffer.set_string(x, inner.y, &shown, CellStyle::new());
+    buffer.set_string(x, inner.y, "▏", theme.key());
+    if name.is_empty() {
+        buffer.set_string(x + 1, inner.y, "filter.cir", theme.faint());
+    }
+    let keys = Rect::new(inner.x, inner.bottom() - 1, inner.width, 1);
+    draw_keys(&[("Enter", "save"), ("Esc", "cancel")], keys, buffer, theme);
+}
+
+/// Paints the question whether to replace what a file holds.
+pub(crate) fn draw_replace(app: &App, request: &SaveRequest, buffer: &mut Buffer, theme: &Theme) {
+    let own = app.buffer.as_ref().is_some_and(|buffer| buffer.path.as_ref() == Some(&request.path));
+    let text = if own && request.known.is_some() {
+        "Another program changed this file since it was read."
+    } else {
+        "This file exists already."
+    };
+    let name = request.path.display().to_string();
+    let keys = [("r", "replace it"), ("Esc", "keep it")];
+    draw_question(app, "Replace the file?", [&name, text], &keys, buffer, theme);
+}
+
+/// Paints the question what to do with unsaved edits.
+pub(crate) fn draw_leave(app: &App, buffer: &mut Buffer, theme: &Theme) {
+    let name = app.buffer.as_ref().map(crate::app::buffer::Buffer::name).unwrap_or_default();
+    let text = "The edits are not saved.";
+    let keys = [("s", "save and quit"), ("d", "discard and quit"), ("Esc", "stay")];
+    draw_question(app, "Quit?", [&name, text], &keys, buffer, theme);
+}
+
+fn draw_question(
+    app: &App,
+    title: &str,
+    [name, text]: [&str; 2],
+    keys: &[(&str, &str)],
+    buffer: &mut Buffer,
+    theme: &Theme,
+) {
+    let inner = frame(area(app), title, buffer, theme);
+    if inner.empty() {
+        return;
+    }
+    let room = usize::from(inner.width).saturating_sub(2);
+    buffer.set_string(inner.x + 1, inner.y, &truncate(name, room), CellStyle::new().bold());
+    buffer.set_string(inner.x + 1, inner.y + 1, &truncate(text, room), CellStyle::new());
+    let line = Rect::new(inner.x, inner.bottom() - 1, inner.width, 1);
+    draw_keys(keys, line, buffer, theme);
 }

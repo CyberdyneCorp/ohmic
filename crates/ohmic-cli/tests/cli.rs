@@ -170,6 +170,10 @@ fn usage_errors_do_not_simulate() {
         &both,
         &["plot", "examples/divider.cir"],
         &["tui", "examples/divider.cir"],
+        &["tui"],
+        &["tui", "examples/new.cir"],
+        &["tui", "examples/missing/new.cir"],
+        &["tui", "examples"],
     ] {
         let ran = ohmic(args);
         assert_eq!((ran.code, ran.stdout.as_str()), (2, ""), "{args:?}: {}", ran.stderr);

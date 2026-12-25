@@ -3,62 +3,62 @@ termite snapshot v1 100x30
 | Ohmic  demo                                                                          saved results |
 | 1 tran   2 ac   3 op╭ Help · any other key closes ───────────────────────────╮                     |
 | Voltages            │ Simulation                                            ┃│                     |
-|▌[✓] v(in)           │  r            Run again                               ┃│     ┊               |
+|▌[✓] v(in)           │  F5           Simulate the netlist                    ┃│     ┊               |
 | [✓] v(out)          │  x            Stop the simulation                     ┃│     ┊               |
 | Currents           1│  w            Run on every file change                ┃│┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈|
 | [ ] i(l1)           │                                                       ┃│     ┊               |
-|                     │ Range                                                 ┃│     ┊               |
-|                     │  +            Zoom in                                 ┃│     ┊               |
-|                     │  -            Zoom out                                ┃│     ┊               |
-|                     │  ←            Move left                               ┃│     ┊               |
-|                     │  →            Move right                              ┃│     ┊               |
-|                    1│  }            Zoom in vertically                      ││⣤⣄⣀⣀⣀⣀⣀⣀⣀⣀⣠⣤⣤⣤⣤⣤⣀⣀⣀⣀⣀|
-|                     │  {            Zoom out vertically                     ││   ⠈⠉⠉⠉⠁             |
+|                     │ Netlist                                               ┃│     ┊               |
+|                     │  Ctrl+E       Netlist or results                      ┃│     ┊               |
+|                     │  Ctrl+S       Save                                    ┃│     ┊               |
+|                     │  F2           Save as                                 ││     ┊               |
+|                     │  Ctrl+L       Load what changed on disk               ││     ┊               |
+|                    1│  F8           Next message                            ││⣤⣄⣀⣀⣀⣀⣀⣀⣀⣀⣠⣤⣤⣤⣤⣤⣀⣀⣀⣀⣀|
+|                     │  N            Previous message                        ││   ⠈⠉⠉⠉⠁             |
+|                     │  i            Next included file                      ││     ┊               |
+|                     │  h            Netlist beside the results              ││     ┊               |
+|                     │                                                       ││     ┊               |
+|                     │ Range                                                 ││     ┊               |
+|                     │  +            Zoom in                                 ││     ┊               |
+|                    0│  -            Zoom out                                ││┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈|
+|                     │  ←            Move left                               ││     ┊               |
+|                     │  →            Move right                              ││     ┊               |
+|                     │  }            Zoom in vertically                      ││     ┊               |
+|                     │  {            Zoom out vertically                     ││     ┊               |
 |                     │  f            Fit everything                          ││     ┊               |
 |                     │  y            Fit the y axis of the pane              ││     ┊               |
-|                     │  l            Logarithmic x axis                      ││     ┊               |
+|                    0│  l            Logarithmic x axis                      ││┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈|
 |                     │                                                       ││     ┊               |
-|                     │ Signals                                               ││     ┊               |
-|                    0│  Space        Show or hide the signal                 ││┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈|
-|                     │  o            Show only this signal                   ││     ┊               |
-|                     │  m            Move the signal to another pane         ││     ┊               |
-|                     │  p            Next pane                               ││     ┊               |
-|                     │  d            Magnitude, dB, phase of the pane        ││     ┊               |
-|                     │  /            Filter the signals                      ││     ┊               |
-|                     │  s            Show or hide the signal list            ││     ┊               |
-|                    0│                                                       ││┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈|
-|                     │ Cursors                                               ││     ┊               |
 |                     ╰────────────────────────────────────────────────────────╯   4 ms              |
 | Space show  + - zoom  f fit  a b cursors  : commands  ? help  q quit                               |
 -- styles
 |AAAAAAABCCCCBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCCCCCCCCCCCCCB|
 |DDDDDDDDBCCCCCCBCCCCCEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEEEEEEEEEEEEEEEEEEEEEEEEEEEEBBBBBBBBBBBBBBBBBBBBB|
 |BGGGGGGGGBBBBBBBBBHHHEBGGGGGGGGGGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHHHHHHHHHHHHHHHHH|
-|IJJJKKKKKKKKKKKKKKHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
+|IJJJKKKKKKKKKKKKKKHHHEBBLLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
 |BNNNBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
 |BGGGGGGGGBBBBBBBBBHHOEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEMMMMMMMMMMMMMMMMMMMMM|
 |BCCCBCCCCCBBBBBBBBHHHEBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
-|BBBBBBBBBBBBBBBBBBHHHEBGGGGGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
-|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
-|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
-|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
-|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
-|BBBBBBBBBBBBBBBBBBHHOEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEQQQQQQQQQQQQQQQQQQQQQ|
+|BBBBBBBBBBBBBBBBBBHHHEBGGGGGGGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLLLLLLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLLLLLLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLLLLLLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHOEBBLLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEQQQQQQQQQQQQQQQQQQQQQ|
 |BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHRRRRRHHHHHHHHHHHHH|
 |BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
 |BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
-|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
 |BBBBBBBBBBBBBBBBBBHHHEBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
-|BBBBBBBBBBBBBBBBBBHHHEBGGGGGGGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
-|BBBBBBBBBBBBBBBBBBHHOEBBLLLLLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEMMMMMMMMMMMMMMMMMMMMM|
+|BBBBBBBBBBBBBBBBBBHHHEBGGGGGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHOEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEMMMMMMMMMMMMMMMMMMMMM|
 |BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
 |BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
 |BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
 |BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
 |BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
 |BBBBBBBBBBBBBBBBBBHHHEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
-|BBBBBBBBBBBBBBBBBBHHOEBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEMMMMMMMMMMMMMMMMMMMMM|
-|BBBBBBBBBBBBBBBBBBHHHEBGGGGGGGBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
+|BBBBBBBBBBBBBBBBBBHHOEBBLBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEMMMMMMMMMMMMMMMMMMMMM|
+|BBBBBBBBBBBBBBBBBBHHHEBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBPEHHHHHMHHHHHHHHHHHHHHH|
 |BBBBBBBBBBBBBBBBBBHHHEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEHHHOOOOHHHHHHHHHHHHHH|
 |BLLLLLBCCCCBBLLLBCCCCBBLBCCCBBLLLBCCCCCCCBBLBCCCCCCCCBBLBCCCCBBLBCCCCBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
 -- legend

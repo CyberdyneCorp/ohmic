@@ -54,6 +54,20 @@ pub(crate) enum Event {
         /// Whether the user stopped it.
         cancelled: bool,
     },
+    /// The script of the netlist runs.
+    Script,
+    /// Lines that the script printed.
+    Output(Vec<String>),
     /// The netlist or an included file changed on disk.
-    FileChanged,
+    FileChanged(FileChange),
+}
+
+/// What changed on disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FileChange {
+    /// The new text of the netlist itself, if that is what changed. It is
+    /// `None` inside when the file is gone.
+    pub(crate) netlist: Option<Option<String>>,
+    /// Whether an included file changed.
+    pub(crate) includes: bool,
 }
