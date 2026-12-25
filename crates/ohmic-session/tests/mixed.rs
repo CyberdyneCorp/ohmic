@@ -167,6 +167,32 @@ V1 n0 0 3
     }
 }
 
+/// ngspice gives the same voltages.
+#[test]
+fn an_unknown_level_has_its_own_voltage() {
+    let deck = |model: &str| {
+        format!(
+            "unknown
+V1 a 0 0.5
+A1 [a] [d] ad
+.model ad adc_bridge
+A2 [d] [out] da
+R1 out 0 1k
+.model da dac_bridge({model})
+.op
+.end
+"
+        )
+    };
+    for (model, expected) in [
+        ("out_low=1 out_high=5 out_undef=2", 2.0),
+        ("out_low=1 out_high=5", 3.0),
+        ("out_high=5", 0.5),
+    ] {
+        assert_close(column(&run(&deck(model)), "v(out)")[0], expected, 1e-9);
+    }
+}
+
 #[test]
 fn a_sweep_remembers_the_digital_state() {
     for (sweep, expected) in [("0 3 0.25", 2.0), ("3 0 -0.25", 0.75)] {
