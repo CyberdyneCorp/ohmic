@@ -11,6 +11,7 @@ mod json;
 mod output;
 mod points;
 mod report;
+mod script;
 mod summary;
 mod text;
 

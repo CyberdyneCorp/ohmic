@@ -6,13 +6,13 @@ Most netlists for the supported elements and analyses run unchanged. This page l
 
 These are errors that name the statement, unless noted.
 
-- `.control` scripts. They are skipped, with a warning. Analyses must be written as dot statements.
-- `.tf`, `.sens`, `.pz`, `.disto`, `.four`, `.sp`, `.pss`, `.csparam`.
+- In [scripts](scripts.md): the analyses `tf`, `sens` and `pz`, drawing, text in backquotes, and less common commands.
+- `.tf`, `.sens`, `.pz`, `.disto`, `.four`, `.sp`, `.pss`.
 - Elements `A` (XSPICE), `N` and `U`, `O`, `T`, `Y`, `P` (transmission lines) and `Z` (MESFET).
 - MOSFET levels other than 1, and other levels of the diode, bipolar transistor and JFET.
 - Frequency-dependent sources: `laplace`, `freq` and `hertz`.
 - Device quantities such as `@m1[gm]`, and expressions, in `.save` and `.print`. These give a warning.
-- Total noise over the sweep (`onoise_total`). `examples/noise.cir` shows how to measure it.
+- Total noise over the sweep (`onoise_total`), except in scripts. `examples/noise.cir` shows how to measure it.
 
 ## Stricter
 
@@ -36,6 +36,26 @@ These are errors that name the statement, unless noted.
 
 Transient waveforms have points at slightly different times, so compare values by interpolation and
 not row by row.
+
+## Scripts
+
+| Subject | ngspice | Ohmic |
+| --- | --- | --- |
+| Exit code after a command failed | 0 | 1, unless `quit` gives another |
+| `shell` | Starts the program | Error without `--allow-shell` |
+| `write` over the netlist | Replaces it | Error |
+| `print a b` when `a` has no value | Prints nothing | Prints `b` |
+| `foreach x ( 1 2 )` | The parentheses are values too | They are left out |
+| `inoise_total` | Too large with few points per decade: 89 %, 7.6 % and 0.7 % with 3, 30 and 300 | Within 0.03 % with 3 |
+| `log10` of a complex number | The imaginary part is that of `ln` | Both parts divided by ln 10 |
+| `unwrap` with `units=degrees` | The first value stays in radians | Degrees |
+| `fft(x)` of complex values | Transforms them | Uses the real parts |
+| `unset numdgt` | Keeps the number of digits | Goes back to 6 |
+| `.save` in the netlist | Limits what scripts see | Scripts see everything |
+| `meas` | Prints also `at=`, `from=` and the like | Prints the value |
+| Titles | In lower case | As written |
+
+`==`, `!=`, `&&`, `||` and `**` also work in the expressions of scripts, where ngspice reports an error.
 
 ## Output
 

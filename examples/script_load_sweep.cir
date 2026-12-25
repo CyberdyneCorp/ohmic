@@ -1,0 +1,37 @@
+A script that tries several loads
+* The script changes the load of a divider, runs two analyses each time and
+* prints one line of results. ngspice prints the same.
+*
+* Expected, with R = r1 || r2:
+*   volts = 10 V * r2 / (r1 + r2)  = 5 V, 7.5 V and 9 V
+*   khz   = 1 / (2 * pi * R * c1)  = 159.155, 106.103 and 88.4194 kHz
+* The bandwidths printed are up to 0.02 % larger, from straight lines between points.
+*
+* Try: ohmic run examples/script_load_sweep.cir
+
+V1 in  0   dc 10 ac 1
+R1 in  out 1k
+R2 out 0   1k
+C1 out 0   2n
+
+.control
+let best = 0
+let volts = 0
+foreach load 1k 3k 9k
+  alter r2 = $load
+  op
+  * Every analysis makes a plot of its own; `const` is there all the time.
+  let const.volts = v(out)
+  if volts > best
+    let const.best = volts
+  end
+  ac dec 200 1k 10meg
+  let level = vm(out) / vm(out)[0]
+  * `meas` prints its result and also keeps it as a vector.
+  meas ac bandwidth when level=0.70710678 fall=1
+  let khz = bandwidth / 1000
+  echo load $load gives $&volts V and $&khz kHz
+end
+echo the best is $&best V
+.endc
+.end

@@ -11,6 +11,7 @@ skipped in silence: what would change the result is an error, and what has no ef
 | `* text` | Comment line |
 | `R1 a 0 1k ; text` | Comment at the end of a line; `//`, and `$` after a space, work too |
 | `+ ...` | Continues the statement above |
+| `.control` ... `.endc` | A [script](scripts.md), which `ohmic run` runs |
 | `.end` | End of the netlist. Later statements are not read, and a warning says so |
 
 ## Numbers and expressions
@@ -32,6 +33,7 @@ An expression stands in braces or single quotes and works wherever a number does
 | Statement | Meaning |
 | --- | --- |
 | `.param r=1k c={2*r}` | Parameters, in any order |
+| `.csparam x={r*2}` | A parameter that [scripts](scripts.md) see as the vector `x` |
 | `.func f(x)={x*x}` | A function |
 | `.model name type (p=v ...)` | A device model |
 | `.subckt name ports [p=default]` ... `.ends` | A subcircuit, used as `X1 nodes name p=value` |
