@@ -348,6 +348,10 @@ unsafe extern "C" fn eval<D: Device>(
     let instance = unsafe { &mut *instance.cast::<Instance>() };
     let point = Evaluation { handle, info: unsafe { *info } };
     instance.results = D::eval(instance, &point);
+    // Compiled models calculate noise only when they are asked to.
+    if point.info.flags & CALC_NOISE == 0 {
+        instance.results.noise = NOTHING.noise;
+    }
     instance.results.flags
 }
 
