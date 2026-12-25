@@ -39,6 +39,7 @@ mod factors;
 mod full;
 mod lu;
 mod noise;
+mod panels;
 mod pattern;
 mod residual;
 mod scalar;

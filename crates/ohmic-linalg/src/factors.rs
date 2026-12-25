@@ -99,6 +99,8 @@ pub(crate) struct Factors<T> {
     /// Largest entry of each column of `L`, its unit diagonal included.
     /// Times an entry of `U`, it bounds every term that entry contributes.
     pub(crate) lower_peaks: Vec<f64>,
+    /// Runs of columns of `lower` that can be applied together; see [`crate::panels`].
+    pub(crate) panel_ends: Vec<u32>,
     /// Caller's row at each pivot position.
     pub(crate) rows: Vec<u32>,
     /// Pivot position of the row of each entry of [`Symbolic::sources`].
@@ -122,6 +124,7 @@ impl<T: Scalar> Factors<T> {
             above: Columns::new(),
             inverse_pivots: Vec::with_capacity(size),
             lower_peaks: Vec::with_capacity(size),
+            panel_ends: Vec::with_capacity(size),
             rows: symbolic.rows.clone(),
             entry_rows: symbolic.entry_rows.clone(),
             scale: vec![T::one(); size],
@@ -192,15 +195,7 @@ impl<T: Scalar> Factors<T> {
 
     /// Eliminates one column held in `work` and stores it.
     fn eliminate(&mut self, column: usize, work: &mut [T], original: f64) -> Pivot {
-        let mut peak = 0.0;
-        for entry in self.upper.starts[column]..self.upper.starts[column + 1] {
-            // Rows are sorted, so every update of this one has been applied.
-            let source = self.upper.rows[entry] as usize;
-            let factor = std::mem::replace(&mut work[source], T::zero());
-            self.upper.values[entry] = factor;
-            peak = larger(peak, magnitude(factor) * self.lower_peaks[source]);
-            subtract_column(&self.lower, source, factor, work);
-        }
+        let mut peak = self.update_column(column, work);
         let pivot = std::mem::replace(&mut work[column], T::zero());
         let pivot_size = magnitude(pivot);
         let below = self.lower.starts[column]..self.lower.starts[column + 1];

@@ -11,6 +11,7 @@ use std::ops::Range;
 use crate::Scalar;
 use crate::factors::{Columns, Factors, Input, subtract_column};
 use crate::noise::{Finished, is_suspicious};
+use crate::panels;
 use crate::pattern::{NONE, narrow};
 use crate::scalar::{larger, magnitude, reciprocal};
 use crate::symbolic::Symbolic;
@@ -119,6 +120,7 @@ impl<T: Scalar> Elimination<T> {
             self.finish_block(block, factors);
         }
         self.renumber_rows(symbolic, factors, work);
+        panels::find(&factors.lower, &mut factors.panel_ends);
         Ok(growth)
     }
 
