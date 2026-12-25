@@ -1,0 +1,15 @@
+//! Changes that a script makes to a netlist while it is compiled.
+
+/// What to compile differently from the netlist as written.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Changes {
+    /// Whether to leave out the analyses of the netlist.
+    pub replace_analyses: bool,
+    /// Statements to add at the end, such as `.tran 1u 1m`.
+    pub statements: Vec<String>,
+    /// Model parameters: the full name of the model, the parameter, its value.
+    pub models: Vec<(String, String, f64)>,
+    /// Waveforms of sources: the full name of the source, the function, such
+    /// as `pulse`, and its numbers.
+    pub waveforms: Vec<(String, String, Vec<f64>)>,
+}

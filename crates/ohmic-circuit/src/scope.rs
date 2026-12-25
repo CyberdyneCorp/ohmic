@@ -15,6 +15,7 @@ use ohmic_syntax::{
     Command, Environment, Expr, Function, Subcircuit, Symbol, Value, Word, parse_number,
 };
 
+use crate::changes::Changes;
 use crate::code;
 use crate::report::Reports;
 
@@ -89,6 +90,8 @@ pub(crate) struct Scopes {
     pub(crate) temperature: Option<f64>,
     /// An expression that used the temperature as a constant.
     pub(crate) used_temperature: Option<Span>,
+    /// The changes of a script that are still to be made.
+    pub(crate) changes: Changes,
 }
 
 impl std::ops::Index<ScopeId> for Scopes {
@@ -107,7 +110,13 @@ impl std::ops::IndexMut<ScopeId> for Scopes {
 
 impl Scopes {
     pub(crate) fn new(reports: Reports) -> Self {
-        Self { list: Vec::new(), reports, temperature: None, used_temperature: None }
+        Self {
+            list: Vec::new(),
+            reports,
+            temperature: None,
+            used_temperature: None,
+            changes: Changes::default(),
+        }
     }
 
     pub(crate) fn add(&mut self, scope: Scope) -> ScopeId {

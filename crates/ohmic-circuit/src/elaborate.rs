@@ -110,7 +110,21 @@ impl Elaborator {
         self.statements(top, &active);
         self.link_elements();
         self.check_requests();
+        self.check_changes(start);
         parameters
+    }
+
+    /// Reports changes of a script that found nothing to change.
+    fn check_changes(&mut self, start: Span) {
+        let changes = std::mem::take(&mut self.scopes.changes);
+        for (model, ..) in changes.models {
+            let message = format!("no element uses a model `{model}`");
+            self.scopes.error(code::UNKNOWN_MODEL, message, start);
+        }
+        for (source, ..) in changes.waveforms {
+            let message = format!("there is no source `{source}`");
+            self.scopes.error(code::UNKNOWN_ELEMENT, message, start);
+        }
     }
 
     fn statements(&mut self, scope: ScopeId, statements: &[&Statement]) {

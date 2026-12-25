@@ -156,7 +156,9 @@ pub(crate) fn parse_statement(card: &Card) -> Result<Statement, Diagnostic> {
     };
     let mut scanner = Scanner::new(card, end);
     match name.text.as_str() {
-        "param" | "params" | "parameters" => scanner.definitions().map(Statement::Define),
+        "param" | "params" | "parameters" | "csparam" => {
+            scanner.definitions().map(Statement::Define)
+        }
         "func" => {
             let function = scanner.function_definition()?;
             scanner.finish()?;

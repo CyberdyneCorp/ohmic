@@ -34,7 +34,7 @@ use ohmic_device::AnalysisSpec;
 use ohmic_results::{MemorySink, Observer, Progress, Run, Table};
 
 pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
-pub use ohmic_circuit::{Loaded, SourceFile};
+pub use ohmic_circuit::{Changes, Loaded, SourceFile};
 pub use ohmic_measure::Measurement;
 pub use random::Random;
 pub use select::{Selection, replay, select};
@@ -72,6 +72,21 @@ impl Session {
         overrides: &[(String, f64)],
     ) -> (Option<Self>, Loaded) {
         Self::compile(Arc::new((path, text)), overrides.to_vec())
+    }
+
+    /// Like [`parse`](Self::parse), with the changes that a script made.
+    /// [`run_points`](Self::run_points) compiles without them.
+    #[must_use]
+    pub fn parse_changed(
+        path: PathBuf,
+        text: String,
+        overrides: &[(String, f64)],
+        changes: &Changes,
+    ) -> (Option<Self>, Loaded) {
+        let mut loaded =
+            ohmic_circuit::load_changed(path.clone(), text.clone(), overrides, changes);
+        let (source, overrides) = (Arc::new((path, text)), overrides.to_vec());
+        (loaded.deck.take().map(|deck| Self { deck, source, overrides }), loaded)
     }
 
     fn compile(
