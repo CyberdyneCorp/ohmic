@@ -14,6 +14,7 @@ mod elaborate;
 mod element;
 mod link;
 mod model;
+mod outside;
 mod report;
 mod scope;
 mod source;
@@ -26,6 +27,7 @@ use ohmic_device::{AnalysisSpec, Circuit, ElementSpec};
 use ohmic_syntax::{Tree, parse_blocks};
 
 use elaborate::Elaborator;
+use outside::OutsideModels;
 use report::Reports;
 
 /// Zero degrees Celsius in kelvin.
@@ -109,7 +111,9 @@ fn elaborate(
     if misplaced {
         return Err(reports);
     }
+    let outside = OutsideModels::open(&sources.libraries, &mut reports);
     let mut elaborator = Elaborator::new(reports, incomplete);
+    elaborator.scopes.outside = outside;
     let parameters = elaborator.main(&nodes, overrides);
     Ok((elaborator, parameters))
 }
@@ -131,7 +135,7 @@ fn build(
     let specs: Vec<ElementSpec> = drafts.into_iter().map(|draft| draft.spec).collect();
     let mut layout = elaborator.layout.clone();
     let options = elaborator.options.clone();
-    let batches = match ohmic_models::build(&specs, &options, &mut layout) {
+    let batches = match elaborator.scopes.outside.build(&specs, &options, &mut layout) {
         Ok(batches) => batches,
         Err(error) => {
             reject(elaborator, &specs, &error);
@@ -162,10 +166,10 @@ fn build(
 /// model is reported only at the first element that uses it.
 fn reject(elaborator: &mut Elaborator, specs: &[ElementSpec], first: &SimError) {
     let mut layout = std::mem::take(&mut elaborator.layout);
+    let outside = elaborator.scopes.outside.clone();
     let mut seen = HashSet::new();
     for spec in specs {
-        let result =
-            ohmic_models::build(std::slice::from_ref(spec), &elaborator.options, &mut layout);
+        let result = outside.build(std::slice::from_ref(spec), &elaborator.options, &mut layout);
         let Err(error) = result else { continue };
         let SimError::Device { instance, message } = &error else { continue };
         if let Some(element) = elaborator.elements.get(instance)

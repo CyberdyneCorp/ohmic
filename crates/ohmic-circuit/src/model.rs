@@ -31,6 +31,11 @@ const KINDS: [(&str, &str); 15] = [
 /// Data sheet entries that model libraries carry and no simulator uses.
 const INFORMATION: [&str; 5] = ["mfg", "icrating", "vceo", "vds", "vendor"];
 
+/// Whether a built-in model has this type.
+pub(crate) fn is_built_in(kind: &str) -> bool {
+    KINDS.iter().any(|(name, _)| *name == kind)
+}
+
 /// The name that a `.model` statement defines.
 pub(crate) fn name(command: &Command) -> Option<Word> {
     match Flat::new(&command.args).positional.next() {
@@ -99,11 +104,12 @@ impl Scopes {
             self.error(code::BAD_COMMAND, message, command.name.span);
             return None;
         };
-        let Some((_, known)) = KINDS.iter().find(|(name, _)| *name == kind.text) else {
+        let built_in = KINDS.iter().find(|(name, _)| *name == kind.text).map(|(_, known)| *known);
+        if built_in.is_none() && !self.outside.has(&kind.text) {
             let message = format!("the model type `{}` is not supported", kind.text);
-            self.error(code::WRONG_MODEL, message, kind.span);
+            self.missing_model(message, kind.span);
             return None;
-        };
+        }
         let mut complete = true;
         for extra in flat.positional {
             complete = false;
@@ -117,7 +123,7 @@ impl Scopes {
                 complete = false;
                 let message = format!("`{name}(...)` is not a model parameter");
                 self.error(code::UNKNOWN_PARAMETER, message, key.name.span);
-            } else if INFORMATION.contains(&name.as_str()) {
+            } else if built_in.is_some() && INFORMATION.contains(&name.as_str()) {
                 let message = format!("`{name}` describes the part and does not affect the model");
                 self.warn(code::INFORMATION_IGNORED, message, key.name.span);
             } else if let Some(value) = self.parameter_value(scope, values) {
@@ -127,7 +133,8 @@ impl Scopes {
             }
         }
         let name = format!("{}{name}", self[scope].path);
-        complete.then(|| ModelCard { name, kind: (*known).to_owned(), params })
+        let kind = built_in.map_or(kind.text, str::to_owned);
+        complete.then_some(ModelCard { name, kind, params })
     }
 
     /// One number, a list of numbers, or text in double quotes.

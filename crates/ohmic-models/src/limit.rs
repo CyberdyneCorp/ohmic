@@ -7,7 +7,7 @@
 /// Limits a junction voltage to a logarithmic step above the critical voltage,
 /// and to doubling steps in reverse. `scale` is the emission coefficient times
 /// the thermal voltage.
-pub(crate) fn junction(new: f64, old: f64, scale: f64, critical: f64) -> f64 {
+pub fn junction(new: f64, old: f64, scale: f64, critical: f64) -> f64 {
     // A large saturation current can put the critical voltage below zero.
     let critical = critical.max(scale);
     if new > critical && (new - old).abs() > 2.0 * scale {
@@ -22,7 +22,7 @@ pub(crate) fn junction(new: f64, old: f64, scale: f64, critical: f64) -> f64 {
 }
 
 /// Limits the gate voltage of a field-effect transistor around its threshold.
-pub(crate) fn gate(new: f64, old: f64, threshold: f64) -> f64 {
+pub fn gate(new: f64, old: f64, threshold: f64) -> f64 {
     let rising = new > old;
     let drive = (old - threshold).abs();
     let (short, long) = (drive + 1.0, 2.0 * drive + 2.0);
@@ -44,7 +44,7 @@ pub(crate) fn gate(new: f64, old: f64, threshold: f64) -> f64 {
 }
 
 /// Limits the drain-source voltage of a transistor in forward operation.
-pub(crate) fn drain(new: f64, old: f64) -> f64 {
+pub fn drain(new: f64, old: f64) -> f64 {
     match (old >= 3.5, new > old) {
         (true, true) => new.min(3.0 * old + 2.0),
         (true, false) => new.max(2.0),

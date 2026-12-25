@@ -9,6 +9,7 @@ use ohmic_syntax::{Card, split_cards};
 
 use crate::SourceFile;
 use crate::code;
+use crate::outside::Request;
 use crate::report::Reports;
 
 /// Longest chain of files that include each other.
@@ -25,6 +26,8 @@ const MAX_BYTES: u64 = 256 << 20;
 pub(crate) struct Sources {
     pub(crate) files: Vec<SourceFile>,
     pub(crate) title: String,
+    /// Files with compiled models, in the order of their statements.
+    pub(crate) libraries: Vec<Request>,
     contents: Vec<Contents>,
     order: Vec<(usize, usize)>,
 }
@@ -56,6 +59,7 @@ pub(crate) fn read(path: PathBuf, text: String, reports: &mut Reports) -> Source
         sources: Sources {
             files: Vec::new(),
             title: String::new(),
+            libraries: Vec::new(),
             contents: Vec::new(),
             order: Vec::new(),
         },
@@ -156,6 +160,7 @@ impl Reader<'_> {
             match keyword.as_str() {
                 ".include" | ".inc" | ".incl" => self.include(file, index, false),
                 ".lib" => self.include(file, index, true),
+                ".osdi" | ".pre_osdi" => self.library(file, index),
                 _ if self.sources.order.len() == MAX_CARDS => {
                     let span = self.sources.contents[file].cards[index].whole();
                     let message = format!("includes give more than {MAX_CARDS} statements");
@@ -240,10 +245,28 @@ impl Reader<'_> {
             .push(Diagnostic::error(code::UNKNOWN_SECTION, message, section.span).with_help(help));
     }
 
+    /// Takes note of `.osdi file ...`. Like an include, it does not depend on
+    /// the `.if` or `.subckt` around it.
+    fn library(&mut self, file: usize, index: usize) {
+        let card = &self.sources.contents[file].cards[index];
+        let (whole, names) = (card.whole(), arguments(card));
+        if names.is_empty() {
+            return self.error(code::BAD_INCLUDE, "expected `.osdi file`", whole);
+        }
+        for name in names {
+            let path = self.folder(file).join(&name.text);
+            self.sources.libraries.push(Request { path, span: name.span });
+        }
+    }
+
+    /// Where relative paths in `file` start.
+    fn folder(&self, file: usize) -> &Path {
+        self.sources.files[file].path.parent().unwrap_or(Path::new(""))
+    }
+
     /// Finds or reads the file that `argument` names inside `file`.
     fn open_file(&mut self, file: usize, argument: &Argument) -> Option<usize> {
-        let base = self.sources.files[file].path.parent().unwrap_or(Path::new(""));
-        let path = base.join(&argument.text);
+        let path = self.folder(file).join(&argument.text);
         match read_file(&path) {
             Ok(File::Known(identity)) if self.known.contains_key(&identity) => {
                 self.known.get(&identity).copied()

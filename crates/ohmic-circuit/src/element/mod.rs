@@ -1,6 +1,7 @@
 //! One function for each type of element.
 
 mod controlled;
+mod outside;
 mod passive;
 mod semiconductor;
 mod source;
@@ -57,6 +58,7 @@ impl Elaborator {
             'm' => "four nodes and a model",
             's' => "two nodes, two controlling nodes and a model",
             'w' => "two nodes, a voltage source and a model",
+            'n' => "nodes and a model from a compiled library",
             _ => {
                 self.unknown_element(element);
                 return None;
@@ -80,6 +82,7 @@ impl Elaborator {
             'f' | 'h' => self.current_controlled(parts),
             'b' => self.behavioral(parts),
             's' | 'w' => self.switch(parts),
+            'n' => self.outside(parts),
             _ => self.semiconductor(parts),
         }
     }
@@ -87,7 +90,7 @@ impl Elaborator {
     fn unknown_element(&mut self, element: &Element) {
         let what = match element.letter() {
             'a' => "XSPICE code models (`A`)",
-            'n' | 'u' => "this element type (`N`, `U`)",
+            'u' => "distributed RC lines (`U`)",
             'o' | 't' | 'y' | 'p' => "transmission lines (`O`, `T`, `Y`, `P`)",
             'z' => "MESFETs (`Z`)",
             letter => {

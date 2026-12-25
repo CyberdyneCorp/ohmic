@@ -26,6 +26,8 @@ use crate::failure::{Failure, SUCCESS};
 fn main() -> ExitCode {
     // `clap` prints its own usage errors and exits with code 2.
     let command = Cli::parse().command;
+    #[cfg(feature = "osdi")]
+    ohmic_osdi::install();
     let messages = match &command {
         Command::Run(args) => args.common.messages,
         Command::Sweep(args) => args.common.messages,
@@ -41,6 +43,7 @@ fn main() -> ExitCode {
         }
         failure.code
     });
+    console.model_messages();
     ExitCode::from(code)
 }
 

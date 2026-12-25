@@ -18,6 +18,7 @@ pub mod element;
 pub mod layout;
 pub mod model;
 pub mod options;
+pub mod outside;
 
 pub use circuit::{AnalysisSpec, Circuit, DcSweep, FrequencySweep, SweepScale};
 pub use element::{

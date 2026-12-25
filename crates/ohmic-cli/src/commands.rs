@@ -43,6 +43,7 @@ fn load(
     for diagnostic in &diagnostics {
         console.diagnostic(diagnostic, &sources);
     }
+    console.model_messages();
     match session {
         Some(session) if console.errors == 0 && !console.strict_failure() => {
             Ok(Netlist { session, sources, diagnostics })
