@@ -207,7 +207,12 @@ fn only_linear_devices_say_that_they_are() {
             let far = solution(&circuit, &[0.7, -40.0, 3.0]);
             let [near, far] =
                 [vec![0.0; circuit.size()], far].map(|x| circuit.load(&x, &[], STATIC));
-            assert_eq!((near.g, near.c), (far.g, far.c), "{name}");
+            assert_eq!((&near.g, &near.c), (&far.g, &far.c), "{name}");
+            // Without sources nothing may be left when all unknowns are zero.
+            if circuit.devices.iter().all(|batch| batch.is_proportional()) {
+                let is_zero = |sums: &[f64]| sums.iter().all(|&sum| sum == 0.0);
+                assert!(is_zero(&near.f) && is_zero(&near.q), "{name}");
+            }
         }
     }
 }

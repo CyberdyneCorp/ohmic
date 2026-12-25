@@ -5,7 +5,7 @@ fn history(times: &[f64], charge: impl Fn(f64) -> f64, rate: impl Fn(f64) -> f64
     let mut history = History::new(&[0.0; 2], &[0.0; 2], 1.0);
     for &time in times.iter().rev() {
         let (q, i) = (charge(time), rate(time));
-        history.push(time, &[0.0, q], &[0.0, q], &[0.0, i]);
+        history.push(time, &[0.0, q], &mut vec![0.0, q], &mut vec![0.0, i]);
     }
     history
 }
@@ -46,10 +46,25 @@ fn the_error_estimate_predicts_the_step_for_a_given_tolerance() {
     let history = history(&UNEVEN, |t| a * t.powi(3), |t| 3.0 * a * t * t);
     let options = Options { abstol: 1e-3, reltol: 1e-30, ..Options::default() };
     let candidate = Candidate { time: 1.25, charge: &[0.0, a * 1.25f64.powi(3)], rate: &[0.0; 2] };
-    let limit = error_limit(&options, 2, &candidate, &history);
+    let truncation = Truncation::new(&options, 2, candidate, &history);
+    let limit = truncation.limit();
     let expected = (7.0 * 1e-3 / (a / 12.0)).sqrt();
     assert!((limit.step / expected - 1.0).abs() < 1e-9, "{limit:?}");
     assert_eq!(limit.row, 1);
+    assert!(truncation.allows(0.999 * expected) && !truncation.allows(1.001 * expected));
+}
+
+#[test]
+fn both_ways_to_judge_an_error_agree_for_every_order() {
+    let history = history(&UNEVEN, |t| (3.0 * t).sin(), |t| 3.0 * (3.0 * t).cos());
+    let options = Options { method: Integration::Gear, ..Options::default() };
+    let candidate = Candidate { time: 1.25, charge: &[0.0, 3.75f64.sin()], rate: &[0.0, 2.0] };
+    for order in 1..=6 {
+        let truncation = Truncation::new(&options, order, candidate, &history);
+        let step = truncation.limit().step;
+        assert!(step.is_finite() && truncation.allows(0.9999 * step), "{order}: {step}");
+        assert!(!truncation.allows(1.0001 * step), "{order}: {step}");
+    }
 }
 
 #[test]

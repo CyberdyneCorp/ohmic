@@ -249,8 +249,9 @@ fn inverse(value: f64) -> f64 {
 }
 
 impl BjtLaw {
-    /// Everything that depends on the internal voltages.
-    pub(super) fn core(&self, [vbe, vbc]: [f64; 2], gmin: f64) -> Core {
+    /// Everything that depends on the internal voltages. The charges are zero
+    /// if they are not wanted.
+    pub(super) fn core(&self, [vbe, vbc]: [f64; 2], gmin: f64, with_charges: bool) -> Core {
         let [vbe, vbc] = Dual::variables([vbe, vbc]);
         let (ideal_be, ideal_bc) = (self.forward.current(vbe), self.reverse.current(vbc));
         let base_charge = self.base_charge(vbe, vbc, ideal_be, ideal_bc);
@@ -259,15 +260,23 @@ impl BjtLaw {
         let base_collector =
             ideal_bc * (1.0 / self.reverse_beta) + self.leakage_bc.current(vbc) + vbc * gmin;
         let forward = ideal_be / base_charge;
-        let stored = self.transit_time(ideal_be, vbc) * forward;
+        let [charge_be, charge_bc] = if with_charges {
+            let stored = self.transit_time(ideal_be, vbc) * forward;
+            [
+                stored + self.layer_be.charge(vbe),
+                ideal_bc * self.reverse_transit + self.layer_bc.charge(vbc),
+            ]
+        } else {
+            [Dual::constant(0.0); 2]
+        };
         Core {
             forward,
             reverse: ideal_bc / base_charge,
             base_emitter,
             base_collector,
             base_resistance: self.base_resistance_at(base_charge, base_emitter + base_collector),
-            charge_be: stored + self.layer_be.charge(vbe),
-            charge_bc: ideal_bc * self.reverse_transit + self.layer_bc.charge(vbc),
+            charge_be,
+            charge_bc,
         }
     }
 

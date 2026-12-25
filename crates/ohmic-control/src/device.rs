@@ -16,7 +16,7 @@ pub(crate) fn operating_point(
     let mut sink = MemorySink::default();
     let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel };
     session.run(&AnalysisSpec::Op, &mut run).map_err(|error| error.to_string())?;
-    sink.tables.pop().ok_or_else(|| "the operating point gave no results".to_owned())
+    sink.into_tables().pop().ok_or_else(|| "the operating point gave no results".to_owned())
 }
 
 /// The quantity at every row of `table`, whose columns after the sweep are
@@ -61,6 +61,7 @@ pub(crate) fn quantity(
             transient,
             first_iteration: false,
             from_initial_conditions: false,
+            at_rest: false,
             small_signal: false,
             gmin: circuit.options.gmin,
             source_scale: 1.0,

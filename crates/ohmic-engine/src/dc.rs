@@ -1,7 +1,9 @@
 //! Nested sweeps of the operating point.
 
+use std::collections::VecDeque;
+
 use ohmic_base::{SimError, SimResult};
-use ohmic_device::{Circuit, DcSweep};
+use ohmic_device::{Circuit, DcSweep, UnknownKind};
 use ohmic_results::{Quantity, Run, Variable, outer_sweep_name};
 
 use crate::evaluate::Solution;
@@ -20,6 +22,58 @@ const MOST_POINTS: f64 = 1e9;
 
 /// Compiles the circuit again for a temperature in degrees Celsius.
 pub type Recompile<'a> = dyn Fn(f64) -> SimResult<Circuit> + 'a;
+
+/// The bend of a curve over a step, as a share of the change, up to which it
+/// is safe to continue the curve. A transistor that is about to switch shows
+/// itself by a bend that grows from step to step.
+const SMOOTH_BEND: f64 = 0.1;
+
+/// The last points of the innermost sweep, latest first.
+#[derive(Debug, Default)]
+struct Trail {
+    points: VecDeque<Vec<f64>>,
+}
+
+impl Trail {
+    /// Points on a parabola.
+    const LENGTH: usize = 3;
+
+    fn add(&mut self, x: &[f64]) {
+        let mut point =
+            if self.points.len() < Self::LENGTH { None } else { self.points.pop_back() }
+                .unwrap_or_default();
+        point.clear();
+        point.extend_from_slice(x);
+        self.points.push_front(point);
+    }
+
+    /// Replaces the values of the last point by a guess for the next one: the
+    /// parabola through the last points, if every curve is smooth. Otherwise
+    /// they stay, because a guess beyond a sudden change could lead a circuit
+    /// with several states to a different one.
+    fn guess(&self, circuit: &Circuit, x: &mut [f64]) {
+        let mut points = self.points.iter();
+        let (Some(a), Some(b), Some(c)) = (points.next(), points.next(), points.next()) else {
+            return;
+        };
+        let options = &circuit.options;
+        let is_smooth = circuit.topology.unknowns.iter().enumerate().skip(1).all(|(row, info)| {
+            let floor = match info.kind {
+                UnknownKind::Voltage => options.vntol,
+                UnknownKind::Current => options.abstol,
+                UnknownKind::Digital => return false,
+            };
+            let (change, before) = (a[row] - b[row], b[row] - c[row]);
+            (change - before).abs()
+                <= SMOOTH_BEND * change.abs() + options.reltol * a[row].abs() + floor
+        });
+        if is_smooth {
+            for (value, ((a, b), c)) in x.iter_mut().zip(a.iter().zip(b).zip(c)) {
+                *value = 3.0 * (a - b) + c;
+            }
+        }
+    }
+}
 
 /// What a sweep changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,11 +220,12 @@ pub(crate) fn run(
     let mut writer = RowWriter::default();
     let mut indices = vec![0; axes.len()];
     let mut near: Option<Solution> = None;
+    let mut trail = Trail::default();
     let mut done = 0.0;
     let everything = axes.len();
     set(&mut circuit, &axes, &indices, everything, recompile)?;
     loop {
-        let solution = solve_point(&circuit, &mut newton, near.as_ref(), run)?;
+        let solution = solve_point(&circuit, &mut newton, near.as_ref(), &trail, run)?;
         if done == 0.0 {
             let outer = axes[1..].iter().map(|axis| axis.outer(&circuit));
             let leading = std::iter::once(inner.scale(&circuit)).chain(outer);
@@ -185,7 +240,13 @@ pub(crate) fn run(
         set(&mut circuit, &axes, &indices, changed + 1, recompile)?;
         // The far end of a sweep is a poor guess for its beginning, and could
         // lead a circuit with several states to a different one.
-        near = (changed == 0).then_some(solution);
+        near = if changed == 0 {
+            trail.add(&solution.x);
+            Some(solution)
+        } else {
+            trail = Trail::default();
+            None
+        };
     }
     run.sink.end()
 }
@@ -235,12 +296,15 @@ fn solve_point(
     circuit: &Circuit,
     newton: &mut Newton,
     near: Option<&Solution>,
+    trail: &Trail,
     run: &mut Run<'_>,
 ) -> SimResult<Solution> {
     let search = Search::new(circuit, false, run.cancel);
     if let Some(near) = near {
         let problem = Problem::at_rest(search.conditions, &[]);
-        let start = Start::Warm(near);
+        let mut guess = near.clone();
+        trail.guess(circuit, &mut guess.x);
+        let start = Start::Moved(guess);
         match newton.solve(circuit, &problem, start, circuit.options.itl2, run.cancel) {
             Err(error) if is_recoverable(&error) => {}
             other => return mixed::alternate(&search, newton, run.observer, other?.solution),

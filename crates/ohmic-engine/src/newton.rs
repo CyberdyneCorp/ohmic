@@ -6,6 +6,7 @@ use ohmic_linalg::{LinalgError, SparseLu};
 use ohmic_results::Work;
 
 use crate::evaluate::{Conditions, Evaluation, Solution};
+use crate::linear::LinearParts;
 use crate::matrix::MatrixMap;
 use crate::mixed;
 use crate::solver;
@@ -146,6 +147,8 @@ pub(crate) struct Newton {
     terms: Vec<f64>,
     /// Whether every equation is linear.
     linear: bool,
+    /// The constant parts of a linear circuit in transient analysis.
+    parts: Option<LinearParts>,
 }
 
 impl Newton {
@@ -165,8 +168,51 @@ impl Newton {
             residual: vec![0.0; topology.unknowns.len()],
             scale: vec![0.0; topology.unknowns.len()],
             terms: vec![0.0; topology.unknowns.len()],
+            parts: None,
             map,
         })
+    }
+
+    /// Prepares for the time steps of a transient analysis, during which no
+    /// device value may change.
+    pub(crate) fn begin_steps(&mut self, circuit: &Circuit, conditions: &Conditions) {
+        if self.linear {
+            self.parts = Some(LinearParts::new(circuit, conditions, &mut self.evaluation));
+        }
+    }
+
+    /// Solves a time step of a linear circuit in one go, starting from the
+    /// guess `x`. The charges are left in [`Newton::evaluation`], as after
+    /// [`Self::solve`].
+    ///
+    /// Without a guess the result would be the same but for rounding errors.
+    /// These are relative to what is solved for, so a small correction to a
+    /// good guess has much smaller ones.
+    fn solve_linear(
+        &mut self,
+        circuit: &Circuit,
+        conditions: &Conditions,
+        term: &ChargeTerm<'_>,
+        parts: &mut LinearParts,
+        x: &mut [f64],
+    ) -> SimResult<()> {
+        parts.evaluate(&circuit.batches, conditions, x, &mut self.evaluation);
+        self.evaluation.check_finite(&circuit.topology)?;
+        let Evaluation { f, q, .. } = &self.evaluation;
+        let rows = f.iter().zip(q).zip(term.history);
+        for (value, ((f, q), history)) in self.residual.iter_mut().zip(rows) {
+            *value = f + term.rate * q + history;
+        }
+        self.residual[0] = 0.0;
+        let keep_factors = parts.factored_rate.take() == Some(term.rate);
+        if !keep_factors {
+            self.map.assemble(&parts.g, &parts.c, term.rate, &mut self.values);
+        }
+        self.compute_update(&circuit.topology, keep_factors)?;
+        parts.factored_rate = Some(term.rate);
+        add(x, &self.residual);
+        parts.add_charges(&self.residual, &mut self.evaluation.q);
+        Ok(())
     }
 
     /// The mapping from device stamps to the matrix.
@@ -177,7 +223,8 @@ impl Newton {
     /// Iterates until the update, the residual and the devices all agree that
     /// the solution has been reached.
     ///
-    /// On success the charges in [`Newton::evaluation`] belong to the result.
+    /// On success the charges in [`Newton::evaluation`] belong to the result,
+    /// unless they are at rest. Nothing is known about them then.
     pub(crate) fn solve(
         &mut self,
         circuit: &Circuit,
@@ -191,6 +238,17 @@ impl Newton {
             Start::Warm(solution) => (solution.clone(), false),
             Start::Moved(solution) => (solution, false),
         };
+        if let Some(term) = &problem.charge
+            && let Some(mut parts) = self.parts.take()
+        {
+            cancel.check()?;
+            self.work.iterations += 1;
+            let x = &mut solution.x;
+            let result = self.solve_linear(circuit, &problem.conditions, term, &mut parts, x);
+            self.parts = Some(parts);
+            result?;
+            return Ok(Converged { solution, iterations: 1 });
+        }
         if let Some(events) = &mut self.events {
             solution.drives.copy_from_slice(events.drives(problem.conditions.time));
         }
@@ -204,7 +262,9 @@ impl Newton {
             if self.linear && !first {
                 self.compute_update(&circuit.topology, false)?;
                 add(&mut solution.x, &self.residual);
-                self.advance_charges(&circuit.topology);
+                if problem.charge.is_some() {
+                    self.advance_charges(&circuit.topology);
+                }
                 return Ok(Converged { solution, iterations });
             }
             let residual = self.worst_residual(circuit);
@@ -223,7 +283,9 @@ impl Newton {
                 if self.events.is_some() {
                     mixed::round_levels(&circuit.topology, &mut solution.x);
                 }
-                self.advance_charges(&circuit.topology);
+                if problem.charge.is_some() {
+                    self.advance_charges(&circuit.topology);
+                }
                 return Ok(Converged { solution, iterations });
             }
             worst = if update.ratio >= residual.ratio { update } else { residual };
@@ -264,6 +326,7 @@ impl Newton {
     ) -> SimResult<()> {
         let mut cx = problem.conditions.at(solution, first);
         cx.accepted = problem.charge.map(|charge| charge.accepted);
+        cx.at_rest = problem.charge.is_none();
         self.evaluation.run(&circuit.batches, &cx);
         self.evaluation.check_finite(&circuit.topology)?;
         let x = &solution.x;

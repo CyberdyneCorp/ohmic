@@ -173,7 +173,7 @@ fn device_settings_change_one_point_and_not_the_session() {
     let mut sink = MemorySink::default();
     let mut run = Run { sink: &mut sink, observer: &mut ohmic_results::Silent, cancel: &cancel };
     session.clone().run(&AnalysisSpec::Op, &mut run).unwrap();
-    assert!((sink.tables[0].columns[0][0] - 2.0).abs() < 1e-9);
+    assert!((sink.into_tables()[0].columns[0][0] - 2.0).abs() < 1e-9);
 }
 
 #[test]

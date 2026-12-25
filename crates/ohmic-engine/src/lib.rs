@@ -12,6 +12,7 @@ mod eigen;
 mod evaluate;
 mod frequency;
 mod integrate;
+mod linear;
 mod matrix;
 mod mixed;
 mod newton;

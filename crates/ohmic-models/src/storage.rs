@@ -197,6 +197,10 @@ impl DeviceModel for Capacitor {
         true
     }
 
+    fn is_proportional(&self) -> bool {
+        true
+    }
+
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
         self.trim.temperature.update(&self.name, options)?;
         self.refresh()
@@ -331,6 +335,10 @@ impl DeviceModel for Inductor {
         true
     }
 
+    fn is_proportional(&self) -> bool {
+        true
+    }
+
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
         self.inductance.trim.temperature.update(&self.inductance.name, options)?;
         self.refresh()
@@ -452,6 +460,10 @@ impl DeviceModel for Coupling {
     }
 
     fn is_linear(&self) -> bool {
+        true
+    }
+
+    fn is_proportional(&self) -> bool {
         true
     }
 

@@ -100,7 +100,7 @@ pub(crate) fn simulate(
     let mut recorder = Recorder::default();
     let mut run = Run { sink: &mut sink, observer: &mut recorder, cancel };
     let result = ohmic_engine::run(circuit, spec, &mut run);
-    let mut tables = sink.tables.into_iter();
+    let mut tables = sink.into_tables().into_iter();
     let (table, integrated) = (tables.next(), tables.next());
     assert!(tables.next().is_none(), "more than two tables");
     Outcome {

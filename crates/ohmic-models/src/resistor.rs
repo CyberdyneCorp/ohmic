@@ -242,6 +242,10 @@ impl DeviceModel for Resistor {
         true
     }
 
+    fn is_proportional(&self) -> bool {
+        true
+    }
+
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
         self.temperature.update(&self.name, options)?;
         self.refresh()

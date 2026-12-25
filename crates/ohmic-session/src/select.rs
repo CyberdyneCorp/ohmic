@@ -51,7 +51,7 @@ pub fn select(table: &Table, saves: &[Save]) -> SimResult<Selection> {
     }
     let mut memory = MemorySink::default();
     replay(table, &mut FilterSink::new(&mut memory, found, Missing::Fail))?;
-    let mut selected = memory.tables.pop().unwrap_or_else(|| table.clone());
+    let mut selected = memory.into_tables().pop().unwrap_or_else(|| table.clone());
     selected.complete = table.complete;
     Ok(Selection { table: selected, missing })
 }
@@ -103,7 +103,7 @@ mod tests {
             let table = table(complex);
             let mut memory = MemorySink::default();
             replay(&table, &mut memory).unwrap();
-            assert_eq!(memory.tables, [Table { complete: true, ..table }]);
+            assert_eq!(memory.into_tables(), [Table { complete: true, ..table }]);
         }
     }
 

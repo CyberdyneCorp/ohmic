@@ -6,7 +6,7 @@ use ohmic_results::{Progress, Quantity, Run};
 
 use crate::breakpoints::Breakpoints;
 use crate::evaluate::{Conditions, Solution};
-use crate::integrate::{Candidate, Formula, History, error_limit};
+use crate::integrate::{Candidate, Formula, History, Truncation};
 use crate::mixed::{self, EventRows};
 use crate::newton::{ChargeTerm, Newton, Problem, Start, charge_name, is_recoverable};
 use crate::op::{self, Search};
@@ -90,6 +90,7 @@ pub(crate) fn run(
         (solution, newton.evaluation.q.clone())
     };
 
+    newton.begin_steps(circuit, &Conditions::new(circuit, true));
     let work = &mut newton.work;
     work.start_iterations = std::mem::take(&mut work.iterations);
     if let Some(events) = &mut newton.events {
@@ -291,21 +292,30 @@ impl March<'_> {
             Candidate { time: proposal.time, charge: &self.newton.evaluation.q, rate: &self.rates };
         // The step an order allows, then the step its error alone allows: of
         // two orders held back by other limits, the more accurate one wins.
-        let allowed = |order: u32| {
-            let limit = error_limit(&self.circuit.options, order, &candidate, &self.history);
+        // Unless that matters, it is enough to know that the error is no limit.
+        let allowed = |order: u32, exact: bool| {
+            let truncation =
+                Truncation::new(&self.circuit.options, order, candidate, &self.history);
             let growth = GROWTH[order as usize - 1] * proposal.step;
-            let step = limit.step.min(growth);
-            ((step.min(self.longest.max(proposal.step)), limit.step), limit.row)
+            let others = growth.min(self.longest.max(proposal.step));
+            if !exact && truncation.allows(others.max(WORTHWHILE_GAIN * proposal.step)) {
+                return ((others, f64::INFINITY), 1);
+            }
+            let limit = truncation.limit();
+            ((limit.step.min(others), limit.step), limit.row)
         };
         let order = proposal.order;
-        let (mut merit, row) = allowed(order);
+        // A formula of order k uses k earlier points, this one included.
+        let may_rise =
+            order < highest_order(&self.circuit.options) && order <= self.stepper.smooth_points();
+        let exact = order > 2 || (order == 2 && may_rise);
+        let (mut merit, row) = allowed(order, exact);
         if merit.0 <= ACCEPTED_SHARE * proposal.step {
             return Verdict::Reject { step: merit.0, row };
         }
         let mut best = order;
-        // A formula of order k uses k earlier points, this one included.
-        if order < highest_order(&self.circuit.options) && order <= self.stepper.smooth_points() {
-            let (raised, _) = allowed(order + 1);
+        if may_rise {
+            let (raised, _) = allowed(order + 1, exact);
             // Leaving order 1 is worth it as soon as the step may grow.
             let gains = raised.1 > WORTHWHILE_GAIN * proposal.step;
             if gains && (order == 1 || raised > merit) {
@@ -313,7 +323,7 @@ impl March<'_> {
             }
         }
         if order > 2 {
-            let (lowered, _) = allowed(order - 1);
+            let (lowered, _) = allowed(order - 1, true);
             if lowered > merit {
                 (merit, best) = (lowered, order - 1);
             }
@@ -326,7 +336,8 @@ impl March<'_> {
         if let Some(events) = &mut self.newton.events {
             events.accept(proposal.time, &self.solution.x);
         }
-        self.history.push(proposal.time, &self.solution.x, &self.newton.evaluation.q, &self.rates);
+        let charge = &mut self.newton.evaluation.q;
+        self.history.push(proposal.time, &self.solution.x, charge, &mut self.rates);
         self.stepper.accept(proposal, step, order);
         self.newton.work.accepted_steps += 1;
     }

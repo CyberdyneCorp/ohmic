@@ -98,6 +98,10 @@ impl DeviceModel for Controlled {
         true
     }
 
+    fn is_proportional(&self) -> bool {
+        true
+    }
+
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         if let Some(branch) = &self.branch {
             branch.stamp(cx, out);

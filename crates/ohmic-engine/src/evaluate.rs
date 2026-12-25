@@ -69,6 +69,7 @@ impl Conditions {
             transient: self.transient,
             first_iteration,
             from_initial_conditions: false,
+            at_rest: false,
             small_signal: self.small_signal,
             gmin: self.gmin,
             source_scale: self.source_scale,

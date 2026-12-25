@@ -349,21 +349,16 @@ impl Session {
                 PointObserver { settings, point: outcome.index, analysis: spec.name() };
             let mut run = Run { sink: &mut sink, observer: &mut observer, cancel: settings.cancel };
             let error = self.run(&spec, &mut run).err();
-            let (measurements, diagnostics) = self.measure(&sink.tables);
+            let tables = sink.into_tables();
+            let (measurements, diagnostics) = self.measure(&tables);
             for diagnostic in diagnostics {
                 if !outcome.diagnostics.contains(&diagnostic) {
                     outcome.diagnostics.push(diagnostic);
                 }
             }
-            let complete = sink.tables.iter().filter(|table| table.complete);
+            let complete = tables.iter().filter(|table| table.complete);
             let fourier = complete.flat_map(|table| self.fourier(table)).collect();
-            outcome.analyses.push(AnalysisOutcome {
-                spec,
-                tables: sink.tables,
-                measurements,
-                fourier,
-                error,
-            });
+            outcome.analyses.push(AnalysisOutcome { spec, tables, measurements, fourier, error });
         }
         Ok(())
     }

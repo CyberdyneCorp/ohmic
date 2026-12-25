@@ -288,6 +288,13 @@ impl DeviceModel for Mosfet {
         currents.add_to_centre(DRAIN, core.channel);
         currents.add_to_centre(BULK, core.junctions[0]);
         currents.add_between(BULK, DRAIN, core.junctions[1]);
+        let polarity = self.controls.polarity;
+        self.nodes.currents(out, polarity, &currents);
+        self.drain.stamp(cx, out, self.law.drain_conductance);
+        self.source.stamp(cx, out, self.law.source_conductance);
+        if cx.at_rest {
+            return;
+        }
         let gate = self.gate_charges(cx, out, bias.at, &core);
         let bulk = core.junction_charges;
         let mut charges = Totals::new(&bias.offset);
@@ -296,13 +303,9 @@ impl DeviceModel for Mosfet {
         charges.add_to_centre(GATE, gate[0]);
         charges.add_between(GATE, DRAIN, gate[1]);
         charges.add_between(GATE, BULK, gate[2]);
-        let polarity = self.controls.polarity;
-        self.nodes.currents(out, polarity, &currents);
         self.nodes.charges(out, polarity, &charges);
         let stored = [gate[0], gate[1], gate[2], bulk[0], bulk[1]];
         report(out, polarity, &self.stored, &stored);
-        self.drain.stamp(cx, out, self.law.drain_conductance);
-        self.source.stamp(cx, out, self.law.source_conductance);
     }
 
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {

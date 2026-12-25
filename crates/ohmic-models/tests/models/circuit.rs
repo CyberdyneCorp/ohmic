@@ -115,6 +115,7 @@ impl Circuit {
             first_iteration: moment.first_iteration,
             accepted: None,
             from_initial_conditions: false,
+            at_rest: false,
             small_signal: false,
             gmin: self.options.gmin,
             source_scale: moment.source_scale,

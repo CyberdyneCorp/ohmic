@@ -150,6 +150,7 @@ fn results_of_the_model_can_be_read() {
         transient: false,
         first_iteration: false,
         from_initial_conditions: false,
+        at_rest: false,
         small_signal: false,
         gmin: 0.0,
         source_scale: 1.0,

@@ -53,7 +53,7 @@ mod tests {
         tee.row(&[1.5]).unwrap();
         assert!(tee.row(&[1.0, 2.0]).is_err());
         tee.end().unwrap();
-        assert!(memory.tables[0].complete);
+        assert!(memory.into_tables()[0].complete);
         assert_eq!(text, b"time\n1.5\n");
     }
 }

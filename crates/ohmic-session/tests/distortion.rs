@@ -21,7 +21,7 @@ fn run(netlist: &str) -> Result<Vec<Table>, String> {
     let cancel = CancelToken::default();
     let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
     session.run(&analysis, &mut run).map_err(|error| error.to_string())?;
-    Ok(sink.tables)
+    Ok(sink.into_tables())
 }
 
 /// A signal in the first row of a table.

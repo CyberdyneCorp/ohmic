@@ -366,7 +366,7 @@ fn run_analyses(
                 continue;
             }
         }
-        let tables = sink.copy.map(|copy| copy.tables).unwrap_or_default();
+        let tables = sink.copy.map(MemorySink::into_tables).unwrap_or_default();
         let results = evaluate(&session, &tables);
         if !results.is_empty() {
             reporter.send(Event::Measured { label, results })?;

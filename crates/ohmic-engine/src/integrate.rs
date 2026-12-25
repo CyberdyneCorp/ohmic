@@ -42,12 +42,19 @@ impl History {
     }
 
     /// Adds an accepted point and forgets the oldest one.
-    pub(crate) fn push(&mut self, time: f64, x: &[f64], charge: &[f64], rate: &[f64]) {
+    /// The charges and rates are swapped with old ones, which saves copies.
+    pub(crate) fn push(
+        &mut self,
+        time: f64,
+        x: &[f64],
+        charge: &mut Vec<f64>,
+        rate: &mut Vec<f64>,
+    ) {
         if let Some(mut point) = self.points.pop_back() {
             point.time = time;
             point.x.copy_from_slice(x);
-            point.charge.copy_from_slice(charge);
-            point.rate.copy_from_slice(rate);
+            std::mem::swap(&mut point.charge, charge);
+            std::mem::swap(&mut point.rate, rate);
             self.points.push_front(point);
         }
     }
@@ -60,12 +67,14 @@ impl History {
             return;
         }
         let points = || self.points.iter().take(count);
-        x.fill(0.0);
-        for (j, point) in points().enumerate() {
-            let weight = lagrange(time, points().map(|p| p.time), j);
-            for (value, known) in x.iter_mut().zip(&point.x) {
-                *value += weight * known;
-            }
+        let weight = |j: usize| lagrange(time, points().map(|p| p.time), j);
+        let [newest, middle, oldest] = std::array::from_fn(|j| &self.points[j].x);
+        // A line is a parabola without the oldest point.
+        let last = if count == PREDICTOR_POINTS { weight(2) } else { 0.0 };
+        let weights = [weight(0), weight(1), last];
+        let known = newest.iter().zip(middle).zip(oldest);
+        for (value, ((a, b), c)) in x.iter_mut().zip(known) {
+            *value = weights[0] * a + weights[1] * b + weights[2] * c;
         }
     }
 }
@@ -174,61 +183,116 @@ pub(crate) struct Candidate<'a> {
     pub(crate) rate: &'a [f64],
 }
 
-/// Finds the step for which the truncation error of a method of this order
-/// would just be acceptable, by the rule of SPICE: the error in each current
-/// may reach `trtol` times the larger of a current and a charge tolerance.
+/// The truncation error of a new point under a method of one order, by the rule
+/// of SPICE: the error in each current may reach `trtol` times the larger of a
+/// current and a charge tolerance.
 ///
 /// Every entry of `candidate.charge` is judged: the sum of the charges at each
 /// node, and each charge that a device reports by itself. In a sum, the error of
 /// a small charge would go unseen beside a large one, and opposite errors would
 /// cancel.
-pub(crate) fn error_limit(
-    options: &Options,
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Truncation<'a> {
+    options: &'a Options,
     order: u32,
-    candidate: &Candidate<'_>,
-    history: &History,
-) -> ErrorLimit {
-    let latest = &history.points[0];
-    let step = candidate.time - latest.time;
-    let factor = error_factor(options.method, order);
-    let depth = order as usize + 1;
-    let mut times = [candidate.time; DEPTH + 1];
-    let mut charges: [&[f64]; DEPTH + 1] = [candidate.charge; DEPTH + 1];
-    for (index, point) in history.points.iter().take(depth).enumerate() {
-        (times[index + 1], charges[index + 1]) = (point.time, &point.charge);
-    }
-    let (times, charges) = (&times[..=depth], &charges[..=depth]);
-    // The largest step is a power of this ratio, which is the same for all rows.
-    let (mut ratio, mut worst) = (f64::INFINITY, 1);
-    let mut differences = [0.0; DEPTH + 1];
-    for (row, &charge) in candidate.charge.iter().enumerate().skip(1) {
-        for (slot, charges) in differences.iter_mut().zip(charges) {
-            *slot = charges[row];
-        }
-        let difference = divided_difference(&mut differences[..=depth], times);
-
-        let current = candidate.rate[row].abs().max(latest.rate[row].abs());
-        let largest = charge.abs().max(latest.charge[row].abs()).max(options.chgtol);
-        let tolerance =
-            (options.abstol + options.reltol * current).max(options.reltol * largest / step);
-        let error = (factor * difference.abs()).max(options.abstol);
-        let allowed = options.trtol * tolerance / error;
-        if allowed < ratio {
-            (ratio, worst) = (allowed, row);
-        }
-    }
-    ErrorLimit { step: ratio.powf(1.0 / f64::from(order)), row: worst }
+    candidate: Candidate<'a>,
+    history: &'a History,
+    /// Length of the step that led to the candidate.
+    step: f64,
+    /// For each earlier point, the factor on the change of charge since then.
+    /// The products add up to the error of the current.
+    weights: [f64; DEPTH],
 }
 
-/// Newton's divided difference over `values` at `times`.
-fn divided_difference(values: &mut [f64], times: &[f64]) -> f64 {
-    for span in 1..values.len() {
-        for index in 0..values.len() - span {
-            values[index] =
-                (values[index] - values[index + 1]) / (times[index] - times[index + span]);
+impl<'a> Truncation<'a> {
+    pub(crate) fn new(
+        options: &'a Options,
+        order: u32,
+        candidate: Candidate<'a>,
+        history: &'a History,
+    ) -> Self {
+        let factor = error_factor(options.method, order);
+        let times = || history.points.iter().take(order as usize + 1).map(|point| point.time);
+        let mut weights = [0.0; DEPTH];
+        for (j, (weight, time)) in weights.iter_mut().zip(times()).enumerate() {
+            // The error is a divided difference of the charge, written as a
+            // sum over the points. Its weights, that of the new point
+            // included, add up to zero, so changes of the charge will do.
+            let others = times().enumerate().filter(|&(k, _)| k != j);
+            let spans = others.fold(time - candidate.time, |all, (_, other)| all * (time - other));
+            *weight = factor / spans;
+        }
+        let step = candidate.time - history.points[0].time;
+        Self { options, order, candidate, history, step, weights }
+    }
+
+    /// Whether the error allows a step of this length.
+    ///
+    /// Most steps are limited by something else, and this is much faster than
+    /// [`Self::limit`]: it divides nothing, and the loop suits vector registers.
+    pub(crate) fn allows(&self, step: f64) -> bool {
+        match self.order {
+            1 => self.excess::<2>(step),
+            2 => self.excess::<3>(step),
+            3 => self.excess::<4>(step),
+            4 => self.excess::<5>(step),
+            5 => self.excess::<6>(step),
+            _ => self.excess::<DEPTH>(step),
         }
     }
-    values[0]
+
+    /// [`Self::allows`] for a method that looks at `N` earlier points.
+    fn excess<const N: usize>(&self, step: f64) -> bool {
+        let Options { abstol, reltol, chgtol, trtol, .. } = *self.options;
+        let charge = self.candidate.charge;
+        let size = charge.len();
+        let rate = &self.candidate.rate[..size];
+        let latest_rate = &self.history.points[0].rate[..size];
+        let earlier: [&[f64]; N] =
+            std::array::from_fn(|index| &self.history.points[index].charge[..size]);
+        let weights: [f64; N] = std::array::from_fn(|index| self.weights[index]);
+        let growth = step.powi(self.order as i32);
+        let charge_factor = reltol / self.step;
+        let mut worst = 0.0;
+        for row in 1..size {
+            let new = charge[row];
+            let mut error = 0.0;
+            for (weight, old) in weights.iter().zip(&earlier) {
+                error += weight * (old[row] - new);
+            }
+            let current = larger(rate[row].abs(), latest_rate[row].abs());
+            let largest = larger(larger(new.abs(), earlier[0][row].abs()), chgtol);
+            let tolerance = larger(abstol + reltol * current, charge_factor * largest);
+            worst = larger(worst, growth * larger(error.abs(), abstol) - trtol * tolerance);
+        }
+        worst <= 0.0
+    }
+
+    /// Finds the step for which the error would just be acceptable.
+    pub(crate) fn limit(&self) -> ErrorLimit {
+        let Options { abstol, reltol, chgtol, trtol, .. } = *self.options;
+        let latest = &self.history.points[0];
+        // The largest step is a power of this ratio, which is the same for all rows.
+        let (mut ratio, mut worst) = (f64::INFINITY, 1);
+        for (row, &new) in self.candidate.charge.iter().enumerate().skip(1) {
+            let points = self.history.points.iter().take(self.order as usize + 1);
+            let terms = points.zip(&self.weights);
+            let error: f64 = terms.map(|(point, weight)| weight * (point.charge[row] - new)).sum();
+            let current = self.candidate.rate[row].abs().max(latest.rate[row].abs());
+            let largest = new.abs().max(latest.charge[row].abs()).max(chgtol);
+            let tolerance = (abstol + reltol * current).max(reltol * largest / self.step);
+            let allowed = trtol * tolerance / error.abs().max(abstol);
+            if allowed < ratio {
+                (ratio, worst) = (allowed, row);
+            }
+        }
+        ErrorLimit { step: ratio.powf(1.0 / f64::from(self.order)), row: worst }
+    }
+}
+
+/// The larger of two numbers. Unlike [`f64::max`] it is a single instruction.
+fn larger(a: f64, b: f64) -> f64 {
+    if a > b { a } else { b }
 }
 
 #[cfg(test)]

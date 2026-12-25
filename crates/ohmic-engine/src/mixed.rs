@@ -101,6 +101,26 @@ impl EventRows {
         (time, x): (f64, &[f64]),
         changes: &[LevelChange],
     ) -> SimResult<()> {
+        if !changes.is_empty() {
+            self.write_changes(run, writer, start, (time, x), changes)?;
+        }
+        if time >= start {
+            writer.real(run, Some(time), x)?;
+        }
+        self.time = time;
+        self.x.copy_from_slice(x);
+        Ok(())
+    }
+
+    /// Writes the rows inside the step.
+    fn write_changes(
+        &self,
+        run: &mut Run<'_>,
+        writer: &mut RowWriter,
+        start: f64,
+        (time, x): (f64, &[f64]),
+        changes: &[LevelChange],
+    ) -> SimResult<()> {
         let mut row = self.x.clone();
         for group in changes.chunk_by(|a, b| a.time == b.time) {
             let at = group[0].time;
@@ -122,11 +142,6 @@ impl EventRows {
                 writer.real(run, Some(at), &row)?;
             }
         }
-        if time >= start {
-            writer.real(run, Some(time), x)?;
-        }
-        self.time = time;
-        self.x.copy_from_slice(x);
         Ok(())
     }
 }

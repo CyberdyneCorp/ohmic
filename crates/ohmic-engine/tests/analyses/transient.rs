@@ -363,3 +363,16 @@ fn the_short_way_for_linear_circuits_gives_the_same_result() {
         }
     }
 }
+
+#[test]
+fn a_large_conductance_does_not_hide_a_small_one() {
+    // The leak is far below the last digit of the wire beside it.
+    let leak = 1e9;
+    let mut net = Net::default();
+    net.options.reltol = 1e-6;
+    net.capacitor_at("c1", ["a", "0"], 1e-9, Some(1.0))
+        .resistor("wire", ["a", "b"], 1e-6)
+        .resistor("leak", ["b", "0"], leak);
+    let table = net.table(&tran_uic(1e-2, 1.0));
+    assert!(error(&table, "v(a)", |t| (-t / (leak * 1e-9)).exp()) < 1e-4);
+}

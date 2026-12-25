@@ -286,33 +286,75 @@ impl Table {
     }
 }
 
+/// Values that [`MemorySink`] gathers before it sorts them into columns.
+const GATHERED_VALUES: usize = 1 << 15;
+/// A full column grows by its length divided by this.
+const GROWTH_SHARE: usize = 4;
+
 /// Collects tables in memory.
 #[derive(Clone, Debug, Default)]
 pub struct MemorySink {
-    /// The tables received so far, in order.
-    pub tables: Vec<Table>,
+    tables: Vec<Table>,
+    /// Rows of the last table that are not in its columns yet. A wide table has
+    /// its columns far apart in memory, so visiting them for each row is slow.
+    rows: Vec<f64>,
+}
+
+impl MemorySink {
+    /// The tables received, in order. The last one is partial if it did not end.
+    #[must_use]
+    pub fn into_tables(mut self) -> Vec<Table> {
+        self.sort_rows();
+        self.tables
+    }
+
+    /// Moves the gathered rows into the columns.
+    fn sort_rows(&mut self) {
+        let Some(table) = self.tables.last_mut() else { return };
+        if self.rows.is_empty() {
+            return;
+        }
+        let (size, width) = (table.info.row_len(), table.info.values_per_cell());
+        let count = self.rows.len() / size * width;
+        for (index, column) in table.columns.iter_mut().enumerate() {
+            if column.capacity() - column.len() < count {
+                // Doubling, as vectors do by themselves, could leave half of
+                // the memory of a large table unused.
+                column.reserve_exact(count.max(column.len() / GROWTH_SHARE));
+            }
+            let cells = self.rows[index * width..].chunks(size);
+            if width == 1 {
+                column.extend(cells.map(|cell| cell[0]));
+            } else {
+                column.extend(cells.flat_map(|cell| &cell[..width]));
+            }
+        }
+        self.rows.clear();
+    }
 }
 
 impl ResultSink for MemorySink {
     fn begin(&mut self, info: &TableInfo) -> SimResult<()> {
+        self.sort_rows();
         let columns = vec![Vec::new(); info.variables.len()];
         self.tables.push(Table { info: info.clone(), columns, complete: false });
         Ok(())
     }
 
     fn row(&mut self, row: &[f64]) -> SimResult<()> {
-        let Some(table) = self.tables.last_mut() else {
+        let Some(table) = self.tables.last() else {
             return Err(SimError::Request("a row arrived before its table".into()));
         };
         table.info.check_row(row)?;
-        let width = table.info.values_per_cell();
-        for (column, values) in table.columns.iter_mut().zip(row.chunks(width)) {
-            column.extend_from_slice(values);
+        self.rows.extend_from_slice(row);
+        if self.rows.len() >= GATHERED_VALUES {
+            self.sort_rows();
         }
         Ok(())
     }
 
     fn end(&mut self) -> SimResult<()> {
+        self.sort_rows();
         if let Some(table) = self.tables.last_mut() {
             table.complete = true;
         }
@@ -338,10 +380,39 @@ mod tests {
         memory.begin(&info).unwrap();
         memory.row(&[1.0, 2.0, 3.0, 4.0]).unwrap();
         assert!(memory.row(&[1.0, 2.0]).is_err());
-        let table = &memory.tables[0];
+        let table = &memory.clone().into_tables()[0];
         assert_eq!((table.rows(), table.complete), (1, false));
         assert_eq!(table.columns, [[1.0, 2.0], [3.0, 4.0]]);
         memory.end().unwrap();
-        assert!(memory.tables[0].complete);
+        assert!(memory.into_tables()[0].complete);
+    }
+
+    #[test]
+    fn long_tables_keep_every_row_in_order() {
+        let variable = Variable { name: "x".into(), quantity: Quantity::Other };
+        for (columns, complex) in [(1, false), (3, false), (2, true)] {
+            let info = TableInfo {
+                analysis: "dc",
+                title: String::new(),
+                complex,
+                variables: vec![variable.clone(); columns],
+            };
+            let (width, count) = (info.values_per_cell(), 40_000);
+            let mut memory = MemorySink::default();
+            memory.begin(&info).unwrap();
+            for row in 0..count {
+                let cells = (0..info.row_len()).map(|cell| (row * info.row_len() + cell) as f64);
+                memory.row(&cells.collect::<Vec<_>>()).unwrap();
+            }
+            let table = memory.into_tables().remove(0);
+            assert_eq!(table.rows(), count);
+            for (index, column) in table.columns.iter().enumerate() {
+                let right = column.iter().enumerate().all(|(at, &value)| {
+                    let (row, part) = (at / width, at % width);
+                    value == (row * info.row_len() + index * width + part) as f64
+                });
+                assert!(right, "column {index} of {columns}");
+            }
+        }
     }
 }

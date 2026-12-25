@@ -80,7 +80,7 @@ fn batches_carry_every_row_in_order() {
             sink.row(&row)?;
         }
         sink.end()?;
-        assert_eq!(sink.copy.unwrap().tables[0].columns, table.columns);
+        assert_eq!(sink.copy.unwrap().into_tables()[0].columns, table.columns);
         Ok(())
     });
     runner.start().unwrap();

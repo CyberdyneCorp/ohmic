@@ -29,6 +29,9 @@ pub struct EvalContext<'a> {
     /// Whether the derivatives are for AC or noise analysis, where a resistor
     /// may have a different value.
     pub small_signal: bool,
+    /// Whether nobody will read the charges and their derivatives, because
+    /// they do not change. A device may then leave them out.
+    pub at_rest: bool,
     /// Conductance to place across every junction.
     pub gmin: f64,
     /// Factor on every independent source, below 1 while sources are ramped up.
@@ -199,6 +202,13 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
         false
     }
 
+    /// Whether, besides being linear, `f` and `q` are zero when all unknowns
+    /// are, and never depend on time. This is so for anything but a source,
+    /// and lets a transient analysis evaluate the device only once.
+    fn is_proportional(&self) -> bool {
+        false
+    }
+
     /// Adds small-signal excitation to the right-hand side of `A x = rhs`.
     fn ac_excitation(&self, _rhs: &mut [Complex64]) {}
 
@@ -249,6 +259,10 @@ pub trait DeviceBatch: Send + Sync {
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>);
     /// Whether every device is linear; see [`DeviceModel::is_linear`].
     fn is_linear(&self) -> bool {
+        false
+    }
+    /// Whether this holds for every device; see [`DeviceModel::is_proportional`].
+    fn is_proportional(&self) -> bool {
         false
     }
     /// See [`DeviceModel::ac_excitation`].
@@ -306,6 +320,10 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
 
     fn is_linear(&self) -> bool {
         self.0.iter().all(DeviceModel::is_linear)
+    }
+
+    fn is_proportional(&self) -> bool {
+        self.0.iter().all(DeviceModel::is_proportional)
     }
 
     fn ac_excitation(&self, rhs: &mut [Complex64]) {

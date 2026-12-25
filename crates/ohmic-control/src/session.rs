@@ -177,7 +177,7 @@ impl NetlistSimulator {
                 AnalysisSpec::Dc(ref sweeps) => sweeps.clone(),
                 _ => Vec::new(),
             };
-            outcome.tables.append(&mut sink.tables);
+            outcome.tables.append(&mut sink.into_tables());
             if let Err(error) = result {
                 outcome.error = Some(format!("`{}` failed: {error}", analysis.name()));
                 break;

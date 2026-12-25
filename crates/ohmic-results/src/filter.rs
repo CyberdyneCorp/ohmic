@@ -139,7 +139,7 @@ mod tests {
         filter.row(row)?;
         filter.end()?;
         let missing = filter.missing().to_vec();
-        Ok((memory.tables.remove(0), missing))
+        Ok((memory.into_tables().remove(0), missing))
     }
 
     fn names(table: &Table) -> Vec<&str> {
@@ -176,8 +176,9 @@ mod tests {
         let mut filter = FilterSink::new(&mut memory, vec!["v(b)".into()], Missing::Fail);
         filter.begin(&info).unwrap();
         filter.row(&[1.0, 2.0, 3.0, 4.0]).unwrap();
-        assert_eq!(names(&memory.tables[0]), ["v-sweep", "sweep(v2)", "v(b)"]);
-        assert_eq!(memory.tables[0].columns, [[1.0], [2.0], [4.0]]);
+        let tables = memory.into_tables();
+        assert_eq!(names(&tables[0]), ["v-sweep", "sweep(v2)", "v(b)"]);
+        assert_eq!(tables[0].columns, [[1.0], [2.0], [4.0]]);
     }
 
     #[test]

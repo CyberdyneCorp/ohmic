@@ -239,9 +239,11 @@ impl Bjt {
     /// Adds the capacitance outside the base resistance and the substrate junction.
     fn stamp_outside(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         let polarity = self.controls.polarity;
-        let vbx = polarity * cx.across(self.nodes.base, self.nodes.inner_collector);
-        let charge = self.law.external_charge(vbx) * self.multiplier;
-        self.wiring.external.charge(out, polarity, charge);
+        if !cx.at_rest {
+            let vbx = polarity * cx.across(self.nodes.base, self.nodes.inner_collector);
+            let charge = self.law.external_charge(vbx) * self.multiplier;
+            self.wiring.external.charge(out, polarity, charge);
+        }
         let limit = |[new]: [f64; 1], [old]: [f64; 1]| {
             [limit::junction(new, old, self.law.thermal, self.law.substrate_critical)]
         };
@@ -249,12 +251,14 @@ impl Bjt {
         let (current, charge) = self.law.substrate(bias.at[0], cx.gmin);
         let (flow, sign) = (&self.wiring.substrate, self.substrate.polarity);
         flow.current(out, sign, (current * self.multiplier).linearised(&bias.offset));
-        flow.charge(out, sign, (charge * self.multiplier).linearised(&bias.offset));
+        if !cx.at_rest {
+            flow.charge(out, sign, (charge * self.multiplier).linearised(&bias.offset));
+        }
     }
 
     /// The core equations at the voltages of the solver.
     fn operating_point(&self, cx: &EvalContext<'_>) -> Core {
-        self.law.core(self.controls.voltages(cx), cx.gmin)
+        self.law.core(self.controls.voltages(cx), cx.gmin, true)
     }
 }
 
@@ -315,10 +319,10 @@ impl DeviceModel for Bjt {
             })
         };
         let bias = self.controls.bias(cx, out, self.start(), |new| self.given(new), limit);
-        let core = self.law.core(bias.at, cx.gmin);
+        let core = self.law.core(bias.at, cx.gmin, !cx.at_rest);
         let polarity = self.controls.polarity;
         let (wiring, m) = (&self.wiring, self.multiplier);
-        let (mut currents, mut charges) = (Totals::new(&bias.offset), Totals::new(&bias.offset));
+        let mut currents = Totals::new(&bias.offset);
         match &wiring.phase {
             None => currents.add_between(COLLECTOR, EMITTER, (core.forward - core.reverse) * m),
             Some(phase) => {
@@ -329,12 +333,15 @@ impl DeviceModel for Bjt {
         }
         currents.add_from_centre(EMITTER, core.base_emitter * m);
         currents.add_from_centre(COLLECTOR, core.base_collector * m);
-        let stored = [core.charge_be * m, core.charge_bc * m];
-        charges.add_from_centre(EMITTER, stored[0]);
-        charges.add_from_centre(COLLECTOR, stored[1]);
-        report(out, polarity, &wiring.stored, &stored);
         wiring.inner.currents(out, polarity, &currents);
-        wiring.inner.charges(out, polarity, &charges);
+        if !cx.at_rest {
+            let stored = [core.charge_be * m, core.charge_bc * m];
+            let mut charges = Totals::new(&bias.offset);
+            charges.add_from_centre(EMITTER, stored[0]);
+            charges.add_from_centre(COLLECTOR, stored[1]);
+            report(out, polarity, &wiring.stored, &stored);
+            wiring.inner.charges(out, polarity, &charges);
+        }
         self.stamp_base(cx, out, &core);
         self.stamp_outside(cx, out);
         wiring.collector.stamp(cx, out, self.multiplier * self.law.collector_conductance);
