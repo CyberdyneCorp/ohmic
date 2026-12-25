@@ -35,6 +35,7 @@ These are errors that name the statement, unless noted.
 | MOS level 1 gate charge | Capacitances integrated separately | Conserves charge. Delays are longer: 1.5 % to 1.8 % for an inverter with a 20 fF load, and 4 % to 6 % for a ring oscillator that is loaded mostly by its own gates. Without `tox` the two agree within 0.03 % |
 | `ic=` on a diode with `uic` | Read, but the diode starts from its node voltages | Starts from the given voltage |
 | `adc_bridge` | Reacts at the end of the analog step in which its input passes a threshold, and can skip the unknown level | Finds the time inside the step, and always passes the unknown level |
+| Pulse exactly as long as an inertial delay | Passes or disappears, depending on rounding | Passes |
 | `dac_bridge` with `out_low` above `out_high` | Jumps | Moves at the slope that `t_rise` and `t_fall` give |
 | `d_dff` and `d_dlatch` when set or reset becomes unknown while the other is active | Repeats its output without `rise_delay`, which can bring a change forward | Nothing changes |
 | MOS bulk junctions in reverse | Constant current | Small slope, as in every other junction |

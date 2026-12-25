@@ -67,7 +67,7 @@ The set, reset and output ports of `d_dff` and `d_dlatch` can be `null`.
 All delays are 1 ns unless given, and at least 1 ps. Gates have `rise_delay` and `fall_delay`, a tristate buffer
 has `delay`. Flip-flops and latches add these to `clk_delay`, `data_delay`, `enable_delay`, `set_delay` or
 `reset_delay`, depending on what caused the change. With `inertial_delay=true` a pulse shorter than the delay
-disappears; otherwise it passes.
+disappears, and one exactly as long as the delay passes; otherwise all pulses pass.
 
 A `d_source` file has one line per time, with a state for each output. The path is relative to the netlist.
 
