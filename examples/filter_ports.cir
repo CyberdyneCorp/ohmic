@@ -3,8 +3,6 @@ Butterworth low-pass filter between two 50 ohm ports
 * `.sp`; their impedance z0 is in series with them in every analysis.
 *
 * Expected: S21 falls by 3.0103 dB at the corner and by about 18 dB per octave above.
-*           The poles lie on a circle of radius wc = 2 pi 100 MHz = 628.319 Mrad/s,
-*           at -wc and at -wc/2 +- j 0.866025 wc.
 *
 * Try: ohmic run examples/filter_ports.cir
 *      ohmic run examples/filter_ports.cir -o filter.s2p
@@ -19,8 +17,4 @@ V2 out 0   portnum 2 z0 {r}
 .sp dec 100 10meg 1g
 .meas sp corner  find db(s_2_1) at={fc}
 .meas sp octave  find db(s_2_1) at={2*fc}
-
-* A current into the filter input leaves the ports in place.
-.pz in 0 out 0 cur pol
-.meas pz radius find mag(pole(3))
 .end

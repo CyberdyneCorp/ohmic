@@ -1,0 +1,19 @@
+Poles of a Butterworth low-pass filter
+* A third-order filter with a corner at 100 MHz between 50 ohm resistors.
+*
+* Expected: the poles lie on a circle of radius wc = 2 pi 100 MHz = 628.319 Mrad/s,
+*           at -wc and at -wc/2 +- j 0.866025 wc.
+*
+* Try: ohmic run examples/filter_poles.cir
+
+.param r=50 wc={2*3.141592653589793*100meg}
+R1 src in  {r}
+L1 in  mid {r/wc}
+C1 mid 0   {2/(r*wc)}
+L2 mid out {r/wc}
+R2 out 0   {r}
+
+* From the voltage at `src` to the voltage at `out`.
+.pz src 0 out 0 vol pol
+.meas pz radius find mag(pole(1))
+.end

@@ -89,7 +89,7 @@ fn examples_give_the_results_they_state() {
         ("monte_carlo_filter", "gain", std::f64::consts::FRAC_1_SQRT_2, 1e-6),
         ("filter_ports", "corner", -3.0103, 1e-5),
         ("filter_ports", "octave", -18.1286, 1e-5),
-        ("filter_ports", "radius", 628.319e6, 1e-5),
+        ("filter_poles", "radius", 628.319e6, 1e-5),
         ("noise", "density", 4.0713e-9, 1e-4),
         ("noise", "total", 2.0357e-6, 1e-3),
     ] {
