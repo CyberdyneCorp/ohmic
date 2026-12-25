@@ -6,7 +6,7 @@ use super::*;
 fn parameters_resolve_in_any_order() {
     let deck = clean(".param a={b*2} b='c+1'\n.param c = 3\nR1 x 0 {a}\nR2 x 0 a");
     assert_eq!((deck.ohms("r1"), deck.ohms("r2")), (8.0, 8.0));
-    let expected = [("a", 8.0), ("b", 4.0), ("c", 3.0)];
+    let expected = [("a", 8.0), ("b", 4.0), ("c", 3.0), ("temper", 27.0)];
     assert_eq!(deck.parameters, expected.map(|(name, value)| (name.to_owned(), value)).into());
 }
 

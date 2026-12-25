@@ -20,6 +20,7 @@
 //! ```
 
 mod batch;
+mod fourier;
 mod measures;
 mod random;
 mod select;
@@ -28,14 +29,16 @@ mod variation;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, SimError, SimResult, Span};
-use ohmic_circuit::Deck;
+use ohmic_base::{Diagnostic, SimError, SimResult};
+use ohmic_circuit::{Deck, StepTarget};
 use ohmic_device::AnalysisSpec;
-use ohmic_results::{MemorySink, Observer, Progress, Run, Table};
+use ohmic_results::{MemorySink, Observer, Progress, Run};
 
 pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
-pub use ohmic_circuit::{Loaded, SourceFile};
-pub use ohmic_measure::Measurement;
+pub use fourier::FourierOutcome;
+pub use ohmic_circuit::{Loaded, Save, SourceFile};
+
+pub use ohmic_measure::{Fourier, Harmonic, Measurement};
 pub use random::Random;
 pub use select::{Selection, replay, select};
 pub use variation::{
@@ -99,19 +102,6 @@ impl Session {
         ohmic_engine::run(&mut self.deck.circuit, analysis, run)
     }
 
-    /// Evaluates the `.meas` statements that apply to `table`.
-    #[must_use]
-    pub fn measure(&self, table: &Table) -> Vec<Measurement> {
-        self.measure_checked(table).0
-    }
-
-    /// Like [`measure`](Self::measure), and also reports malformed statements.
-    #[must_use]
-    pub fn measure_checked(&self, table: &Table) -> (Vec<Measurement>, Vec<Diagnostic>) {
-        let statements: &[(String, Span)] = &self.deck.measures;
-        ohmic_measure::evaluate(statements, table, &self.deck.parameters)
-    }
-
     /// Finds `.meas` statements that are malformed or that no analysis in the
     /// netlist can satisfy, without simulating.
     #[must_use]
@@ -138,10 +128,48 @@ impl Session {
     /// The points that the `.step` statements ask for: a single nominal point
     /// when there are none. A parameter fixed when loading is not stepped.
     pub fn step_points(&self) -> SimResult<Vec<Variation>> {
-        let fixed = |name: &String| self.overrides.iter().any(|(given, _)| given == name);
-        let axes: Vec<_> =
-            self.deck.steps.iter().filter(|(name, _)| !fixed(name)).cloned().collect();
-        grid(&axes)
+        self.step_points_except(|name| self.overrides.iter().any(|(given, _)| given == name))
+    }
+
+    /// Like [`step_points`](Self::step_points), without the parameters that are
+    /// `fixed`. The first statement varies fastest.
+    pub fn step_points_except(&self, fixed: impl Fn(&str) -> bool) -> SimResult<Vec<Variation>> {
+        let mut points = vec![Variation::default()];
+        for step in &self.deck.steps {
+            if matches!(&step.target, StepTarget::Parameter(name) if fixed(name)) {
+                continue;
+            }
+            let point = |value: &f64| match &step.target {
+                StepTarget::Parameter(name) => {
+                    Variation::of_parameters(vec![(name.clone(), *value)])
+                }
+                StepTarget::Device { instance, parameter } => Variation::of_device(DeviceSetting {
+                    instance: instance.clone(),
+                    parameter: (*parameter).to_owned(),
+                    value: *value,
+                }),
+            };
+            points = product(&points, &step.values.iter().map(point).collect::<Vec<_>>())?;
+        }
+        Ok(points)
+    }
+
+    /// The session at one point of a sweep. When there are parameters, the
+    /// netlist is compiled again and the second value holds what that found.
+    pub fn at(&self, variation: &Variation) -> (SimResult<Self>, Option<Loaded>) {
+        let (mut session, loaded) = if variation.parameters.is_empty() {
+            (self.clone(), None)
+        } else {
+            let overrides = variation::merged(&self.overrides, &variation.parameters);
+            let (session, loaded) = Self::compile(Arc::clone(&self.source), overrides);
+            let Some(session) = session else {
+                let message = "the netlist has errors at this point".to_owned();
+                return (Err(SimError::Request(message)), Some(loaded));
+            };
+            (session, Some(loaded))
+        };
+        let altered = variation.devices.iter().try_for_each(|setting| session.alter(setting));
+        (altered.map(|()| session), loaded)
     }
 
     /// Runs the selected analyses at every `.step` point and keeps all results.
@@ -182,10 +210,11 @@ impl Session {
 
     /// A parameter that the netlist does not define would change nothing.
     fn check_parameters(&self, points: &[Variation]) -> SimResult<()> {
-        let known = |name: &str| {
-            self.deck.parameters.contains_key(name)
-                || self.deck.steps.iter().any(|(stepped, _)| stepped == name)
+        let stepped = |name: &str| {
+            let mut targets = self.deck.steps.iter().map(|step| &step.target);
+            targets.any(|target| matches!(target, StepTarget::Parameter(step) if step == name))
         };
+        let known = |name: &str| self.deck.parameters.contains_key(name) || stepped(name);
         let mut names = points.iter().flat_map(|point| &point.parameters);
         match names.find(|(name, _)| !known(name)) {
             Some((name, _)) => {
@@ -227,21 +256,11 @@ impl Session {
         settings: &BatchSettings<'_>,
     ) -> PointOutcome {
         let mut outcome = PointOutcome::new(index, variation.clone());
-        let session = if variation.parameters.is_empty() {
-            self.clone()
-        } else {
-            let overrides = variation::merged(&self.overrides, &variation.parameters);
-            let (session, loaded) = Self::compile(Arc::clone(&self.source), overrides);
-            outcome.diagnostics = loaded.diagnostics;
-            outcome.sources = loaded.sources;
-            let Some(session) = session else {
-                let message = "the netlist has errors at this point".to_owned();
-                outcome.error = Some(SimError::Request(message));
-                return outcome;
-            };
-            session
-        };
-        if let Err(error) = session.run_selected(settings, &mut outcome) {
+        let (session, loaded) = self.at(variation);
+        if let Some(loaded) = loaded {
+            (outcome.diagnostics, outcome.sources) = (loaded.diagnostics, loaded.sources);
+        }
+        if let Err(error) = session.and_then(|s| s.run_selected(settings, &mut outcome)) {
             outcome.error = Some(error);
         }
         outcome
@@ -254,7 +273,6 @@ impl Session {
         settings: &BatchSettings<'_>,
         outcome: &mut PointOutcome,
     ) -> SimResult<()> {
-        outcome.variation.devices.iter().try_for_each(|setting| self.alter(setting))?;
         for spec in self.selected(settings.analyses)? {
             settings.cancel.check()?;
             let mut sink = MemorySink::default();
@@ -262,21 +280,19 @@ impl Session {
                 PointObserver { settings, point: outcome.index, analysis: spec.name() };
             let mut run = Run { sink: &mut sink, observer: &mut observer, cancel: settings.cancel };
             let error = self.run(&spec, &mut run).err();
-            let mut measurements = Vec::new();
-            // Events late in a waveform are missing from a partial table.
-            for table in sink.tables.iter().filter(|table| table.complete) {
-                let (values, diagnostics) = self.measure_checked(table);
-                measurements.extend(values);
-                for diagnostic in diagnostics {
-                    if !outcome.diagnostics.contains(&diagnostic) {
-                        outcome.diagnostics.push(diagnostic);
-                    }
+            let (measurements, diagnostics) = self.measure(&sink.tables);
+            for diagnostic in diagnostics {
+                if !outcome.diagnostics.contains(&diagnostic) {
+                    outcome.diagnostics.push(diagnostic);
                 }
             }
+            let complete = sink.tables.iter().filter(|table| table.complete);
+            let fourier = complete.flat_map(|table| self.fourier(table)).collect();
             outcome.analyses.push(AnalysisOutcome {
                 spec,
                 tables: sink.tables,
                 measurements,
+                fourier,
                 error,
             });
         }

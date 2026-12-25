@@ -154,7 +154,7 @@ impl ResultSink for RowsOnly<'_> {
     }
 }
 
-/// Puts the point number and the varied parameters in front of the columns.
+/// Puts the point number and the varied values in front of the columns.
 /// Complex columns are split first, because the added ones are real.
 fn with_point(table: &Table, index: usize, variation: &Variation) -> Table {
     let constant = |name: &str, value: f64| {
@@ -162,7 +162,7 @@ fn with_point(table: &Table, index: usize, variation: &Variation) -> Table {
         (variable, vec![value; table.rows()])
     };
     let mut columns = vec![constant("point", (index + 1) as f64)];
-    columns.extend(variation.parameters.iter().map(|(name, value)| constant(name, *value)));
+    columns.extend(variation.values().map(|(name, value)| constant(&name, value)));
     for (position, (variable, values)) in
         table.info.variables.iter().zip(&table.columns).enumerate()
     {

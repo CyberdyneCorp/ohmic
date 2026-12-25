@@ -148,7 +148,7 @@ impl WaveData {
 
     /// Whether the table lists single values without a scale.
     pub(crate) fn is_point(&self) -> bool {
-        self.table.info.analysis == "op"
+        !self.table.info.has_scale()
     }
 
     /// Whether values are complex.

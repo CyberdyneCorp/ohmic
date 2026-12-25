@@ -33,7 +33,31 @@ pub struct Variation {
     pub devices: Vec<DeviceSetting>,
 }
 
+impl DeviceSetting {
+    /// The name for labels and columns: `v1` for the value of the element
+    /// itself, and otherwise like `m1[w]`.
+    #[must_use]
+    pub fn label(&self) -> String {
+        let Self { instance, parameter, .. } = self;
+        let own = instance.rsplit('.').next().unwrap_or(instance);
+        let is_value = parameter == "dc" || (parameter.len() == 1 && own.starts_with(parameter));
+        if is_value { instance.clone() } else { format!("{instance}[{parameter}]") }
+    }
+}
+
 impl Variation {
+    /// A point that changes one device.
+    #[must_use]
+    pub fn of_device(setting: DeviceSetting) -> Self {
+        Self { devices: vec![setting], ..Self::default() }
+    }
+
+    /// The changed values with their names: parameters, then devices.
+    pub fn values(&self) -> impl Iterator<Item = (String, f64)> {
+        let devices = self.devices.iter().map(|setting| (setting.label(), setting.value));
+        self.parameters.iter().cloned().chain(devices)
+    }
+
     /// A point that changes these parameters.
     #[must_use]
     pub fn of_parameters(parameters: Vec<(String, f64)>) -> Self {
@@ -71,12 +95,8 @@ impl fmt::Display for Variation {
             f.write_str(name)?;
         }
         let mut separator = if self.name.is_some() { ": " } else { "" };
-        for (name, value) in &self.parameters {
-            write!(f, "{separator}{name}={}", Compact(*value))?;
-            separator = ", ";
-        }
-        for DeviceSetting { instance, parameter, value } in &self.devices {
-            write!(f, "{separator}{instance}[{parameter}]={}", Compact(*value))?;
+        for (name, value) in self.values() {
+            write!(f, "{separator}{name}={}", Compact(value))?;
             separator = ", ";
         }
         Ok(())

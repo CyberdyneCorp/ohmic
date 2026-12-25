@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use ohmic_base::Diagnostic;
 use ohmic_results::TableInfo;
-use ohmic_session::SourceFile;
+use ohmic_session::{Save, SourceFile};
 
-/// The outcome of one `.meas` statement: its name, and its value or a reason.
+/// The outcome of one `.meas` statement, or a value from `.four`: its name, and its value or a reason.
 pub(crate) type Measured = (String, Result<f64, String>);
 
 /// One piece of news from the simulation thread, in the order it happened.
@@ -19,7 +19,7 @@ pub(crate) enum Event {
         /// Errors and warnings.
         diagnostics: Vec<Diagnostic>,
         /// The signals the netlist asks to save.
-        saves: Vec<String>,
+        saves: Vec<Save>,
         /// Whether there is something to simulate.
         ready: bool,
     },

@@ -15,6 +15,7 @@ mod element;
 mod link;
 mod model;
 mod report;
+mod request;
 mod scope;
 mod source;
 
@@ -22,11 +23,13 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use ohmic_base::{Diagnostic, SimError, SourceId, Span};
-use ohmic_device::{AnalysisSpec, Circuit, ElementSpec};
+use ohmic_device::{AnalysisSpec, BuildWarning, Circuit, ElementSpec};
 use ohmic_syntax::{Tree, parse_blocks};
 
 use elaborate::Elaborator;
 use report::Reports;
+
+pub use request::{FourierRequest, Save, Step, StepTarget, TEMPERATURE};
 
 /// Zero degrees Celsius in kelvin.
 const CELSIUS: f64 = 273.15;
@@ -40,11 +43,14 @@ pub struct Deck {
     pub analyses: Vec<AnalysisSpec>,
     /// `.meas` statements: the text after the keyword, and where it is.
     pub measures: Vec<(String, Span)>,
-    /// `.save`, `.print` and `.plot` variables, such as `v(out)`. Empty means all.
-    pub saves: Vec<String>,
-    /// `.step` parameter sweeps: the parameter and its values.
-    pub steps: Vec<(String, Vec<f64>)>,
-    /// Top-level parameters after evaluation, for measurements.
+    /// `.save`, `.print` and `.plot` variables. Empty means all.
+    pub saves: Vec<Save>,
+    /// `.four` statements.
+    pub fourier: Vec<FourierRequest>,
+    /// `.step` statements. The first one varies fastest.
+    pub steps: Vec<Step>,
+    /// Top-level parameters after evaluation, for measurements, and the
+    /// circuit temperature as [`TEMPERATURE`].
     pub parameters: HashMap<String, f64>,
 }
 
@@ -69,7 +75,7 @@ pub struct Loaded {
 }
 
 /// Parses and compiles a netlist. `overrides` replace top-level `.param`
-/// values. Includes are resolved relative to the file that contains them,
+/// values, or the circuit temperature with the name [`TEMPERATURE`]. Includes are resolved relative to the file that contains them,
 /// starting from `path`, which need not exist when the text was typed in.
 #[must_use]
 pub fn load(path: PathBuf, text: String, overrides: &[(String, f64)]) -> Loaded {
@@ -131,8 +137,12 @@ fn build(
     let specs: Vec<ElementSpec> = drafts.into_iter().map(|draft| draft.spec).collect();
     let mut layout = elaborator.layout.clone();
     let options = elaborator.options.clone();
-    let batches = match ohmic_models::build(&specs, &options, &mut layout) {
-        Ok(batches) => batches,
+    let mut warnings = Vec::new();
+    let batches = match ohmic_models::build(&specs, &options, &mut layout, &mut warnings) {
+        Ok(batches) => {
+            warn(elaborator, &warnings);
+            batches
+        }
         Err(error) => {
             reject(elaborator, &specs, &error);
             return None;
@@ -152,9 +162,28 @@ fn build(
         analyses: requests.analyses,
         measures: requests.measures,
         saves: requests.saves,
+        fourier: requests.fourier,
         steps: requests.steps,
         parameters,
     })
+}
+
+/// Reports the warnings of the device models at the parameters they name.
+fn warn(elaborator: &mut Elaborator, warnings: &[BuildWarning]) {
+    if warnings.is_empty() {
+        return;
+    }
+    let models = model::in_use(&elaborator.scopes);
+    let place = |warning: &BuildWarning| {
+        let command = models.get(warning.model.as_deref()?)?;
+        model::parameter_span(command, &warning.parameter)
+    };
+    let places: Vec<Option<Span>> = warnings.iter().map(place).collect();
+    for (warning, place) in warnings.iter().zip(places) {
+        let element = || elaborator.elements.get(&warning.instance).map(|element| element.span);
+        let span = place.or_else(element).unwrap_or(Span::new(SourceId(0), 0, 0));
+        elaborator.scopes.warn(code::INFORMATION_IGNORED, warning.message.clone(), span);
+    }
 }
 
 /// Reports the errors of the device models at the elements they name. The
@@ -163,9 +192,10 @@ fn build(
 fn reject(elaborator: &mut Elaborator, specs: &[ElementSpec], first: &SimError) {
     let mut layout = std::mem::take(&mut elaborator.layout);
     let mut seen = HashSet::new();
+    let mut warnings = Vec::new();
     for spec in specs {
-        let result =
-            ohmic_models::build(std::slice::from_ref(spec), &elaborator.options, &mut layout);
+        let spec = std::slice::from_ref(spec);
+        let result = ohmic_models::build(spec, &elaborator.options, &mut layout, &mut warnings);
         let Err(error) = result else { continue };
         let SimError::Device { instance, message } = &error else { continue };
         if let Some(element) = elaborator.elements.get(instance)
@@ -175,6 +205,7 @@ fn reject(elaborator: &mut Elaborator, specs: &[ElementSpec], first: &SimError) 
             elaborator.scopes.error(code::REJECTED_ELEMENT, error.to_string(), span);
         }
     }
+    warn(elaborator, &warnings);
     if seen.is_empty() {
         let start = Span::new(SourceId(0), 0, 0);
         elaborator.scopes.error(code::REJECTED_ELEMENT, first.to_string(), start);

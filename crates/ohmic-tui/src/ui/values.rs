@@ -40,7 +40,9 @@ pub(crate) fn draw_point(
     if app.filtering || !app.filter.is_empty() {
         draw_filter(app, area, buffer, theme);
     } else {
-        buffer.set_string(area.x + 1, area.y, "Operating point", CellStyle::new().bold());
+        let info = &dataset.data.table().info;
+        let title = if info.analysis == "op" { "Operating point" } else { "Integrated noise" };
+        buffer.set_string(area.x + 1, area.y, title, CellStyle::new().bold());
     }
     let body = Rect::new(area.x, area.y + 1, area.width, area.height - 1);
     if rows.is_empty() {

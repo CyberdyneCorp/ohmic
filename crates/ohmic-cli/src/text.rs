@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use ohmic_results::{Quantity, Table, engineering, engineering_with_unit};
+use ohmic_session::Fourier;
 
 /// Significant digits shown. Files keep every digit.
 const DIGITS: usize = 6;
@@ -90,6 +91,30 @@ pub(crate) fn table(table: &Table) -> String {
         rows.push(row);
     }
     format!("{out}\n{}", align(&rows))
+}
+
+/// The harmonics of one `.four` variable, with the mean value as harmonic 0.
+pub(crate) fn fourier(signal: &str, fundamental: f64, found: &Fourier) -> String {
+    let heading = ["harmonic", "frequency", "magnitude", "phase", "normalized", "phase"];
+    let mut rows = vec![heading.map(str::to_owned).to_vec()];
+    rows.push(vec!["0".to_owned(), bare(0.0), bare(found.dc)]);
+    let normalized = found.normalized().unwrap_or_default();
+    for (index, harmonic) in found.harmonics.iter().enumerate() {
+        let mut row = vec![(index + 1).to_string()];
+        row.extend([harmonic.frequency, harmonic.magnitude, harmonic.phase].map(bare));
+        if let Some(share) = normalized.get(index) {
+            row.extend([share.magnitude, share.phase].map(bare));
+        }
+        rows.push(row);
+    }
+    let distortion = found
+        .total_harmonic_distortion()
+        .map_or_else(|| "none, as there is no fundamental".to_owned(), |thd| bare(thd) + " %");
+    let frequency = value(fundamental, Quantity::Frequency);
+    format!(
+        "Fourier analysis of {signal} at {frequency}: distortion {distortion}\n{}",
+        align(&rows)
+    )
 }
 
 /// The values of one point of a sweep, by name.

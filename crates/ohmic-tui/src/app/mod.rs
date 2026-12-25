@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use ohmic_results::Table;
+use ohmic_session::Save;
 use termite::Rect;
 use termite::immediate::Frame;
 
@@ -146,7 +147,7 @@ pub struct App {
     /// Requests to the program around the model.
     effects: Vec<Effect>,
     /// Signals the netlist asks to save, shown first.
-    saves: Vec<String>,
+    saves: Vec<Save>,
     /// Tables of the previous run, whose views new tables take over.
     previous: Vec<Dataset>,
     /// The label of the tab to open again once it exists.

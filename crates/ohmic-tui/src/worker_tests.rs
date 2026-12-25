@@ -162,28 +162,15 @@ fn a_changed_file_is_noticed() {
 }
 
 #[test]
-fn steps_combine_in_order() {
-    let steps = [("a".to_owned(), vec![1.0, 2.0]), ("b".to_owned(), vec![3.0, 4.0])];
-    let values: Vec<Vec<f64>> = combinations(&steps)
-        .iter()
-        .map(|chosen| chosen.iter().map(|(_, value)| *value).collect())
-        .collect();
-    assert_eq!(values, [[1.0, 3.0], [2.0, 3.0], [1.0, 4.0], [2.0, 4.0]]);
-}
-
-#[test]
 fn repeated_analyses_are_numbered() {
     let analyses = [AnalysisSpec::Op, AnalysisSpec::Dc(Vec::new()), AnalysisSpec::Op];
     let names: Vec<String> = (0..3).map(|index| analysis_name(&analyses, index)).collect();
     assert_eq!(names, ["op", "dc", "op 2"]);
 }
 
-#[test]
-fn a_stepped_netlist_runs_through_the_session() {
-    let text = "RC\n.param r=1k\nV1 in 0 pulse(0 1 0 1n 1n 1 2)\nR1 in out {r}\nC1 out 0 1u\n\
-                .tran 10u 5m\n.step param r list 1k 2k\n\
-                .meas tran v1 find v(out) at=1m\n.meas ac v2 find v(out) at=1k\n.end\n";
-    let file = std::env::temp_dir().join(format!("ohmic-tui-step-{}.cir", std::process::id()));
+/// Runs a netlist from a file and returns everything it reports.
+fn run_netlist(name: &str, text: &str) -> Vec<Event> {
+    let file = std::env::temp_dir().join(format!("ohmic-tui-{name}-{}.cir", std::process::id()));
     std::fs::write(&file, text).unwrap();
     let (sender, woken) = channel();
     let wake: Wake = Arc::new(move || {
@@ -193,17 +180,45 @@ fn a_stepped_netlist_runs_through_the_session() {
     runner.start().unwrap();
     let events = until_finished(&runner, &woken);
     std::fs::remove_file(&file).unwrap();
-    // The measurement that no analysis can satisfy is not dropped in silence.
-    let Event::Loaded { diagnostics, ready: true, .. } = &events[0] else { panic!("{events:?}") };
-    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
-    let labels: Vec<_> = events
+    events
+}
+
+fn labels(events: &[Event]) -> Vec<&str> {
+    events
         .iter()
         .filter_map(|event| match event {
             Event::Begin { label, .. } => Some(label.as_str()),
             _ => None,
         })
-        .collect();
-    assert_eq!(labels, ["tran r=1000", "tran r=2000"]);
+        .collect()
+}
+
+#[test]
+fn harmonics_and_noise_totals_are_reported() {
+    let text = "sine\nV1 a 0 ac 1 sin(1 2 1k)\nR1 a 0 1\n.tran 2u 2m\n.four 1k v(a)\n\
+                .noise v(a) V1 dec 2 1 100\n.end\n";
+    let events = run_netlist("four", text);
+    assert_eq!(labels(&events), ["tran", "noise", "noise totals"]);
+    let results = events.iter().find_map(|event| match event {
+        Event::Measured { results, .. } => Some(results),
+        _ => None,
+    });
+    let results = results.unwrap();
+    assert_eq!((results.len(), results[2].0.as_str()), (11, "v(a) at 1 kHz"));
+    let value = |index: usize| *results[index].1.as_ref().unwrap();
+    assert!((value(1) - 1.0).abs() < 1e-3 && (value(2) - 2.0).abs() < 1e-3, "{results:?}");
+}
+
+#[test]
+fn a_stepped_netlist_runs_through_the_session() {
+    let text = "RC\n.param r=1k\nV1 in 0 pulse(0 1 0 1n 1n 1 2)\nR1 in out {r}\nC1 out 0 1u\n\
+                .tran 10u 5m\n.step param r list 1k 2k\n\
+                .meas tran v1 find v(out) at=1m\n.meas ac v2 find v(out) at=1k\n.end\n";
+    let events = run_netlist("step", text);
+    // The measurement that no analysis can satisfy is not dropped in silence.
+    let Event::Loaded { diagnostics, ready: true, .. } = &events[0] else { panic!("{events:?}") };
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(labels(&events), ["tran r=1e3", "tran r=2e3"]);
     let values: Vec<f64> = events
         .iter()
         .filter_map(|event| match event {

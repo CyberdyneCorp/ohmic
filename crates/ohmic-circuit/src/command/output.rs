@@ -1,4 +1,4 @@
-//! `.save`, `.print` and `.plot`.
+//! `.save`, `.print`, `.plot` and `.four`.
 
 use ohmic_base::{Diagnostic, Span};
 use ohmic_syntax::{Arg, Command, Group, Value, Word};
@@ -6,21 +6,26 @@ use ohmic_syntax::{Arg, Command, Group, Value, Word};
 use crate::args::Flat;
 use crate::code;
 use crate::elaborate::Elaborator;
+use crate::request::{FourierRequest, Save};
 use crate::scope::ScopeId;
 
 /// The analysis that `.print` and `.plot` name first.
 const ANALYSES: [&str; 5] = ["op", "dc", "tran", "ac", "noise"];
 
+/// Results of `.noise`, which are neither a voltage nor a current.
+const NOISE: [&str; 4] = ["onoise_spectrum", "inoise_spectrum", "onoise_total", "inoise_total"];
+
 impl Elaborator {
-    /// Adds the variables of the statement to the save list. The list serves
-    /// every analysis, so the analysis that `.print` names is not kept.
+    /// Adds the variables of the statement to the save list.
     pub(super) fn save(&mut self, scope: ScopeId, command: &Command) -> Option<()> {
         let mut args = &command.args[..];
+        let mut analysis = None;
         if command.name.text != "save" {
             let Some((Arg::Value(Value::Word(word)), rest)) = args.split_first() else {
                 return self.bad_command(command, "analysis variable ...");
             };
-            if !ANALYSES.contains(&word.text.as_str()) {
+            analysis = ANALYSES.into_iter().find(|name| *name == word.text);
+            if analysis.is_none() {
                 return self.bad_command(command, "analysis variable ...");
             }
             args = rest;
@@ -28,6 +33,51 @@ impl Elaborator {
         if args.is_empty() {
             return self.bad_command(command, "variable ...");
         }
+        if let Some(analysis) = analysis {
+            self.requests.needs.push((analysis, command.name.span));
+        }
+        for signal in self.outputs(scope, args) {
+            let save = Save { analysis, signal };
+            if !self.requests.saves.contains(&save) {
+                self.requests.saves.push(save);
+            }
+        }
+        Some(())
+    }
+
+    /// `.four frequency variable ...`.
+    pub(super) fn fourier(&mut self, scope: ScopeId, command: &Command) -> Option<()> {
+        let Some((Arg::Value(first), rest @ [_, ..])) = command.args.split_first() else {
+            return self.bad_command(command, "frequency variable ...");
+        };
+        let frequency = self.scopes.number(scope, first)?;
+        if !(frequency.is_finite() && frequency > 0.0) {
+            let message = "the fundamental frequency must be greater than zero";
+            self.scopes.error(code::BAD_VALUE, message, first.span());
+            return None;
+        }
+        self.requests.needs.push(("tran", command.name.span));
+        let signals = self.outputs(scope, rest);
+        if !signals.is_empty() {
+            let span = command.name.span;
+            self.requests.fourier.push(FourierRequest { frequency, signals, span });
+        }
+        Some(())
+    }
+
+    /// Warns about `.print` and `.four` statements whose analysis is missing.
+    pub(super) fn check_needs(&mut self) {
+        for (analysis, span) in std::mem::take(&mut self.requests.needs) {
+            if !self.requests.analyses.iter().any(|spec| spec.name() == analysis) {
+                let message = format!("this needs a `.{analysis}` analysis, and there is none");
+                self.scopes.warn(code::UNKNOWN_OUTPUT, message, span);
+            }
+        }
+    }
+
+    /// The variables in `args`. Those that do not exist are warnings.
+    fn outputs(&mut self, scope: ScopeId, args: &[Arg]) -> Vec<String> {
+        let mut found = Vec::new();
         for arg in args {
             let name = match arg {
                 Arg::Value(Value::Word(word)) => self.plain_output(scope, word),
@@ -35,18 +85,17 @@ impl Elaborator {
                 other => Err(unsupported("expressions are", other.span())),
             };
             match name {
-                Ok(name) if self.requests.saves.contains(&name) => {}
-                Ok(name) => self.requests.saves.push(name),
+                Ok(name) => found.push(name),
                 Err(warning) => self.missing(warning),
             }
         }
-        Some(())
+        found
     }
 
-    /// A word on its own: `all`, `v1#branch` or a node.
+    /// A word on its own: `all`, `v1#branch`, a noise result or a node.
     fn plain_output(&self, scope: ScopeId, word: &Word) -> Result<String, Diagnostic> {
         let text = word.text.as_str();
-        if text == "all" {
+        if text == "all" || (NOISE.contains(&text) && self.locate(scope, text).is_err()) {
             return Ok(text.to_owned());
         }
         if text.starts_with('@') {
@@ -94,7 +143,7 @@ impl Elaborator {
     ) -> Result<String, Diagnostic> {
         for node in nodes {
             if self.locate(scope, node).is_err() {
-                let message = format!("there is no node `{node}`, so this is not saved");
+                let message = format!("there is no node `{node}`, so this is left out");
                 return Err(Diagnostic::warning(code::UNKNOWN_OUTPUT, message, span));
             }
         }
@@ -111,7 +160,7 @@ impl Elaborator {
         match self.branch(scope, element, span) {
             Ok(_) => Ok(format!("{function}({element})")),
             Err(Diagnostic { message, help, .. }) => {
-                let message = format!("{message}, so this is not saved");
+                let message = format!("{message}, so this is left out");
                 let warning = Diagnostic::warning(code::UNKNOWN_OUTPUT, message, span);
                 Err(Diagnostic { help, ..warning })
             }
@@ -120,6 +169,6 @@ impl Elaborator {
 }
 
 fn unsupported(what: &str, span: Span) -> Diagnostic {
-    let message = format!("{what} not supported in a save list, so this is not saved");
+    let message = format!("{what} not supported here, so this is left out");
     Diagnostic::warning(code::UNKNOWN_OUTPUT, message, span)
 }

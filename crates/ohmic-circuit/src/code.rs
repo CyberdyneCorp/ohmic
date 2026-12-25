@@ -57,7 +57,7 @@ pub const REJECTED_ELEMENT: &str = "E0614";
 pub const UNKNOWN_NODE: &str = "E0615";
 /// The netlist has no elements.
 pub const EMPTY_CIRCUIT: &str = "E0616";
-/// A model parameter that only informs the reader was ignored.
+/// A parameter that cannot change the result, such as a rating, was ignored.
 pub const INFORMATION_IGNORED: &str = "W0601";
 /// A source value was changed to a legal one, or its time points coincide.
 pub const WAVEFORM_ADJUSTED: &str = "W0602";
