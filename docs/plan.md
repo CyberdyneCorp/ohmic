@@ -1,0 +1,157 @@
+# Plan and roadmap
+
+Ohmic (working name) is a circuit simulator written in Rust, with a command line and a graphical
+terminal interface built on Termite. The goal is to do what RustSpice and ngspice do, with code
+that is easier to trust and change. The [source audits](research/README.md) hold the evidence.
+
+## Size of the goal
+
+| | RustSpice | ngspice | Consequence |
+| --- | --- | --- | --- |
+| Dot-commands | subset; refuses `.tf .sens .pz .disto` | 66 | Order by how often real decks need them |
+| Script commands | only `pre_osdi` | 150 (79 core) | Own milestone |
+| Device models | MOS1 near complete, others partial | 57 directories, about 463,000 lines | Native core set; the rest through OSDI |
+| Mixed-signal | none | 81 XSPICE code models | Own milestone |
+| RF | HB, PSS, S-parameters, load-pull | the same and more | After AC and transient are stable |
+| GPU | batched DC only (Metal, CUDA) | none | One WebGPU backend |
+
+Everyday SPICE is modest. Full ngspice parity is a long programme, and compatibility with vendor
+dialects is open ended. Each milestone below is useful on its own.
+
+## Better than RustSpice: measurable rules
+
+| RustSpice today | Our rule | Enforced by |
+| --- | --- | --- |
+| Functions up to 1,963 lines | 80 lines, with a written reason for numeric kernels | clippy |
+| 6,732-line parser that prints numbers back to text | Text is parsed once into a typed tree | review |
+| 148 of 241 `unsafe` blocks unexplained | `unsafe` denied, except in named boundary crates | lints |
+| About 150-field global device struct | One device trait, one batch per model | architecture |
+| Requested analysis or parameter sometimes dropped silently | Unsupported input is an error or a warning, never silent | tests |
+| "GPU" backends that run on the CPU | A backend reports missing hardware as an error | tests |
+| Benchmark harness is 91 % of the CLI crate | Tools live outside shipped crates | layout |
+| Skipped checks count as passed | A missing tool is reported as a skip | tests |
+
+## Architecture
+
+Dependencies point down only.
+
+| Layer | Crate | Owns |
+| --- | --- | --- |
+| 0 | `ohmic-base` | Identifiers, diagnostics, numbers, cancellation |
+| 1 | `ohmic-syntax` | Lexer, spanned tree, includes, expressions with derivatives |
+| 1 | `ohmic-linalg` | Sparse LU, real and complex |
+| 1 | `ohmic-results` | Tables, streaming sinks, raw files, CSV, decimation |
+| 1 | `ohmic-device` | The device trait, stamps, parameter descriptors, conformance tests |
+| 2 | `ohmic-models` | Built-in devices |
+| 3 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
+| 4 | `ohmic-engine` | Newton, integration, analyses |
+| 5 | `ohmic-measure` | `.meas`, Fourier, vector maths |
+| 6 | `ohmic-session` | Load, run, sweep, alter: the public library API |
+| 7 | `ohmic-cli`, `ohmic-tui`, `ohmic-gpu` | Front ends and batched GPU runs |
+| later | `ohmic-osdi`, `ohmic-event`, `ohmic-xspice`, `ohmic-control`, `ohmic-rf`, `ohmic-capi`, `ohmic-py`, `ohmic-cider` | One milestone each |
+
+**Device contract.** A device returns its static current `f`, its charge `q`, and their
+derivatives `G` and `C`. The engine alone integrates. One evaluation then serves operating point,
+DC, transient, AC, noise, pole-zero and harmonic balance. OSDI models use the same form.
+
+**Linear solver.** A KLU-style solver of our own, written from the published algorithms. Newton
+solves one pattern thousands of times, so reusing the pivot order matters most. In a rough probe
+on synthetic matrices this was 3 to 300 times faster than `faer` on circuit-like patterns, while
+`faer` won one large mesh. `faer` may be added for that case.
+
+**"Fully in Rust".** No C, C++ or Fortran is compiled or linked by our build. Compiled Verilog-A
+(`.osdi`) files are native code that a user may choose to load.
+
+**Terminal interface.** Layout, tables, editor, palette and themes come from Termite. Its chart
+redraws every sample and is not a waveform viewer, so we build `WaveView` on Termite's custom widget
+contract with our own decimation: 100,000 samples took about 2 ms a frame at best, against
+18 ms for the built-in chart. The simulator runs on a worker thread and never waits for the screen.
+
+## Multi-core and GPU
+
+| Work | Where | Why |
+| --- | --- | --- |
+| Sweeps, corners, Monte Carlo | One circuit per CPU core | Independent; scales best |
+| Device evaluation in one large circuit | CPU threads above a measured size | Serial stamping keeps results identical at any thread count |
+| Independent blocks in the sparse LU | CPU threads, later | Needs large circuits to pay off |
+| Tens of thousands of small, same-shape circuits | GPU | RustSpice measured 1.6 to 2.3 times a 12-core CPU here |
+| One circuit | CPU | Sparse LU has little parallelism, and GPUs lost on larger circuits |
+
+One backend, `ohmic-gpu`, uses `wgpu`: Vulkan on NVIDIA and AMD, Metal on Macs. Facts checked in
+`wgpu` 31.0.1:
+
+- 64-bit floats exist only on Vulkan. Metal has none.
+- On Macs we use pairs of 32-bit floats. These need strict arithmetic.
+- `wgpu` never turns off Metal's fast-math, so plain shaders may break those pairs. Its
+  pass-through shaders are the likely way round. **This must be proved on a real Mac first.**
+
+Rules for the GPU path:
+
+1. The CPU checks every GPU answer against the 64-bit residual, and solves again any point that fails.
+2. `--device auto` uses the GPU only where a benchmark shows a gain. `--device gpu` fails if there is none.
+3. Reports name the device that did the work.
+
+## Roadmap
+
+| Milestone | Contents | Done when |
+| --- | --- | --- |
+| **M0 Foundation** | Crates, frozen interfaces, `justfile`, CI, one slice from text to raw file | R, C, diode and sources run `.op`, `.dc`, `.tran`, `.ac` |
+| **M1 Everyday SPICE** | Subcircuits, parameters, includes, R C L K V I E F G H B D Q J M(1) S W, `.noise`, `.meas`, raw and CSV files, CLI, TUI, multi-core sweeps | Reference decks match ngspice within stated tolerance |
+| **M2 GPU sweeps** | Strict-arithmetic proof on Metal, Vulkan and Metal batches of operating points, cost model | Same answers as the CPU on an NVIDIA, an AMD and an Apple GPU |
+| **M3 Foundry models** | OSDI host, BSIM3 and BSIM4, HSPICE dialect, binning | Open PDK inverter and ring oscillator match ngspice |
+| **M4 RustSpice parity** | S-parameters, Touchstone, HB, PSS, load-pull, adjoints, Python | Every working RustSpice feature has a passing deck |
+| **M5 Scripts** | `.control`, 79 core commands, vector functions, `.tf .sens .pz .disto`, PSpice and LTspice dialects | ngspice regression decks run |
+| **M6 Mixed-signal** | Event engine, digital and analog code models | XSPICE example decks match |
+| **M7 Full ngspice list** | C API, periodic noise and quasi-periodic RF, remaining models, CIDER | Parity table has no open row |
+
+M2, M3 and M6 can run side by side once M1 is stable.
+
+## Parallel work
+
+Interfaces come first, from one author. After that each stream owns its own crates, so streams do
+not edit the same files.
+
+| Stream | Owns | First milestone |
+| --- | --- | --- |
+| Language | `syntax`, `circuit` | M1 |
+| Solver | `linalg` | M1 |
+| Engine | `engine` | M1 |
+| Devices | `models` | M1 |
+| Results | `results`, `measure` | M1 |
+| Terminal | `tui` | M1 |
+| Command line and docs | `session`, `cli`, `docs` | M1 |
+| GPU | `gpu` | M2 |
+| Later | `osdi`, `event` and `xspice`, `control`, `rf` | M3 to M7 |
+
+## Testing
+
+| Layer | Checks |
+| --- | --- |
+| Analytic | Dividers, RC and RLC responses, diode equation, order of convergence |
+| Conformance | For every device and random bias: derivatives match differences, currents sum to zero |
+| Golden | Raw vectors from pinned ngspice, compared by numeric tolerance |
+| Fuzz | Lexer, parser, expressions, raw files |
+| Terminal | Headless Termite snapshots |
+
+ngspice is a development tool only. RustSpice's 878 decks are not copied: its authors ask that
+they stay out of distributions until their origin is confirmed.
+
+## Risks
+
+| Risk | Response |
+| --- | --- |
+| Metal reorders paired arithmetic | Prove it before building on it; otherwise single precision with CPU refinement |
+| Vendor-dialect parity has no end | Publish a parity table; every row needs a deck |
+| Interfaces frozen too early | Prove them with a diode, a capacitor and MOS1 before fanning out |
+| BSIM with automatic derivatives is slow | Measure before committing; hand derivatives remain possible |
+| Model licences | Record source and terms for each model; never copy the GPL or LGPL parts of ngspice |
+
+## Decisions for the owner
+
+| Question | Default until decided |
+| --- | --- |
+| Name | `ohmic` |
+| Licence | MIT OR Apache-2.0, as in Termite |
+| Load compiled Verilog-A models | Yes, as an optional feature |
+| BSIM and HiSIM licence terms, which a direct translation may inherit | Verilog-A route until reviewed |
+| CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER last; the others left out |
