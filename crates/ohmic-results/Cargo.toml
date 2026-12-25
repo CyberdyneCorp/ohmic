@@ -10,7 +10,9 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+num-complex.workspace = true
 ohmic-base.workspace = true
+ohmic-linalg.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

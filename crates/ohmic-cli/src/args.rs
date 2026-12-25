@@ -50,6 +50,8 @@ pub(crate) enum Format {
     Raw,
     /// Raw file with numbers as text.
     RawAscii,
+    /// S-parameters of `.sp` as a Touchstone 1.1 file.
+    Touchstone,
 }
 
 /// Options that `run` and `sweep` share.
@@ -60,7 +62,8 @@ pub(crate) struct Common {
     /// Run only these analyses. `op` works for any netlist.
     #[arg(short, long, value_enum, value_delimiter = ',')]
     pub(crate) analysis: Vec<Analysis>,
-    /// Write results to this file. The extension `.csv` or `.raw` sets the format.
+    /// Write results to this file. The extension `.csv`, `.raw`
+    /// or `.s2p` (with the number of ports) sets the format.
     #[arg(short, long, value_name = "FILE")]
     pub(crate) output: Option<PathBuf>,
     /// Format of the results [default: from the file extension, else table].
@@ -146,6 +149,14 @@ pub(crate) enum Analysis {
     Ac,
     /// Noise.
     Noise,
+    /// Transfer function at DC.
+    Tf,
+    /// Sensitivity.
+    Sens,
+    /// Poles and zeros.
+    Pz,
+    /// S-parameters.
+    Sp,
 }
 
 impl Analysis {
@@ -157,6 +168,10 @@ impl Analysis {
             Self::Tran => "tran",
             Self::Ac => "ac",
             Self::Noise => "noise",
+            Self::Tf => "tf",
+            Self::Sens => "sens",
+            Self::Pz => "pz",
+            Self::Sp => "sp",
         }
     }
 }

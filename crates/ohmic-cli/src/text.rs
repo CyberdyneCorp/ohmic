@@ -48,6 +48,10 @@ fn heading(analysis: &str) -> &str {
         "tran" => "Transient",
         "ac" => "AC",
         "noise" => "Noise",
+        "tf" => "Transfer function",
+        "sens" => "Sensitivity",
+        "pz" => "Poles and zeros",
+        "sp" => "S-parameters",
         "integrated noise" => "Integrated noise",
         other => other,
     }
@@ -58,8 +62,12 @@ pub(crate) fn table(table: &Table) -> String {
     let title = heading(table.info.analysis);
     let Some(scale) = table.scale() else {
         let cell = |(variable, column): (&ohmic_results::Variable, &Vec<f64>)| {
-            let last = column.first().copied().unwrap_or(f64::NAN);
-            vec![variable.name.clone(), value(last, variable.quantity)]
+            let [re, im] = [0, 1].map(|index| column.get(index).copied().unwrap_or(f64::NAN));
+            let mut row = vec![variable.name.clone(), value(re, variable.quantity)];
+            if table.info.complex {
+                row.push(format!("{} j", value(im, variable.quantity)));
+            }
+            row
         };
         let rows: Vec<_> = table.info.variables.iter().zip(&table.columns).map(cell).collect();
         return format!("{title}\n{}", align(&rows));

@@ -61,6 +61,7 @@ fn source_values() {
         ac_magnitude,
         ac_phase,
         waveform: None,
+        port: None,
     };
     for (text, expected) in [
         ("V1 a 0", plain(0.0, 0.0, 0.0)),

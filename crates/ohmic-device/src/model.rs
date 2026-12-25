@@ -110,6 +110,54 @@ pub struct NoiseSource {
     pub exponent: f64,
 }
 
+/// A parameter that `.sens` can differentiate by.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tunable {
+    /// The name [`DeviceModel::set_parameter`] knows it by. A leading colon
+    /// marks a parameter of the model card, changed for this instance only.
+    pub name: String,
+    /// The present value.
+    pub value: f64,
+    /// Whether this is the value of the element, such as ohms for a resistor.
+    pub principal: bool,
+    /// Whether it can change nothing at DC.
+    pub reactive: bool,
+}
+
+impl Tunable {
+    /// An ordinary parameter.
+    #[must_use]
+    pub fn new(name: impl Into<String>, value: f64) -> Self {
+        Self { name: name.into(), value, principal: false, reactive: false }
+    }
+
+    /// Marks the value of the element.
+    #[must_use]
+    pub fn principal(self) -> Self {
+        Self { principal: true, ..self }
+    }
+
+    /// Marks a parameter without effect at DC.
+    #[must_use]
+    pub fn reactive(self) -> Self {
+        Self { reactive: true, ..self }
+    }
+}
+
+/// A port of the circuit for `.sp`: a voltage source with an impedance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Port {
+    /// The name of the source.
+    pub name: String,
+    /// Position among the ports, from 1.
+    pub number: u32,
+    /// Reference impedance in ohms.
+    pub impedance: f64,
+    /// The current of the source. Its equation is
+    /// `v(first) - v(second) - impedance * i - E = 0`.
+    pub branch: Unknown,
+}
+
 /// What the author of a device writes: one instance, statically dispatched.
 pub trait DeviceModel: Send + Sync + Clone + 'static {
     /// The element name, with its subcircuit path.
@@ -145,6 +193,16 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
         Ok(false)
     }
 
+    /// The parameters that `.sens` differentiates by, with their values.
+    fn tunables(&self) -> Vec<Tunable> {
+        Vec::new()
+    }
+
+    /// The port this device is, if it is one.
+    fn port(&self) -> Option<Port> {
+        None
+    }
+
     /// Reads a parameter or operating-point value such as `gm` or `id`.
     fn query(&self, _name: &str, _cx: &EvalContext<'_>) -> Option<f64> {
         None
@@ -166,6 +224,19 @@ pub trait DeviceBatch: Send + Sync {
     /// Sets a parameter of the named instance. Returns false when the batch
     /// has no such instance or parameter.
     fn set_parameter(&mut self, instance: &str, name: &str, value: f64) -> SimResult<bool>;
+    /// The name of every instance with [`DeviceModel::tunables`], and these.
+    fn tunables(&self) -> Vec<(String, Vec<Tunable>)> {
+        Vec::new()
+    }
+    /// A batch of one instance alone, so that its contribution can be told
+    /// from the others. A batch that lists tunables must support this.
+    fn isolate(&self, _instance: &str) -> Option<Box<dyn DeviceBatch>> {
+        None
+    }
+    /// Every [`DeviceModel::port`] of the batch.
+    fn ports(&self) -> Vec<Port> {
+        Vec::new()
+    }
     /// See [`DeviceModel::query`].
     fn query(&self, instance: &str, name: &str, cx: &EvalContext<'_>) -> Option<f64>;
     /// Copies the batch, so that sweeps can run on several threads.
@@ -208,6 +279,20 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
             Some(device) => device.set_parameter(name, value),
             None => Ok(false),
         }
+    }
+
+    fn tunables(&self) -> Vec<(String, Vec<Tunable>)> {
+        let listed = self.0.iter().map(|device| (device.name().to_owned(), device.tunables()));
+        listed.filter(|(_, tunables)| !tunables.is_empty()).collect()
+    }
+
+    fn isolate(&self, instance: &str) -> Option<Box<dyn DeviceBatch>> {
+        let device = self.0.iter().find(|device| device.name() == instance)?;
+        Some(Box::new(Self(vec![device.clone()])))
+    }
+
+    fn ports(&self) -> Vec<Port> {
+        self.0.iter().filter_map(DeviceModel::port).collect()
     }
 
     fn query(&self, instance: &str, name: &str, cx: &EvalContext<'_>) -> Option<f64> {

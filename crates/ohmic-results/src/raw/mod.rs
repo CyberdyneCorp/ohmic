@@ -21,13 +21,17 @@ pub const INTEGRATED_NOISE: &str = "integrated noise";
 pub const UNKNOWN_ANALYSIS: &str = "raw";
 
 /// Analysis names and what ngspice calls their plots.
-const PLOT_NAMES: [(&str, &str); 6] = [
+const PLOT_NAMES: [(&str, &str); 10] = [
     ("op", "Operating Point"),
     ("dc", "DC transfer characteristic"),
     ("tran", "Transient Analysis"),
     ("ac", "AC Analysis"),
     ("noise", "Noise Spectral Density Curves"),
     (INTEGRATED_NOISE, "Integrated Noise"),
+    ("tf", "Transfer Function"),
+    ("sens", "Sensitivity Analysis"),
+    ("pz", "Pole-Zero Analysis"),
+    ("sp", "SP Analysis"),
 ];
 
 /// The plot name for an analysis; an unknown analysis keeps its own name.

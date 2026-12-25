@@ -1,7 +1,7 @@
 //! `V` and `I`.
 
 use ohmic_base::Unknown;
-use ohmic_device::{ElementKind, SourceSpec};
+use ohmic_device::{ElementKind, PortSpec, SourceSpec};
 use ohmic_syntax::{Element, Value, Word};
 
 use super::{Accepted, Parts};
@@ -18,6 +18,9 @@ const KEYWORDS: [&str; 17] = [
     "dc", "ac", "pulse", "sin", "sine", "exp", "pwl", "sffm", "am", "trnoise", "trrandom",
     "external", "sound", "distof1", "distof2", "portnum", "z0",
 ];
+
+/// Reference impedance of a port that does not name one.
+const PORT_IMPEDANCE: f64 = 50.0;
 
 /// A part of a source: its keyword and the numbers that follow.
 pub(super) struct Part {
@@ -39,7 +42,7 @@ impl Elaborator {
             let numbers = self.numbers(parts.scope, &mut parts)?;
             self.source_part(&mut parts, &mut spec, Part { keyword, numbers })?;
         }
-        for name in ["dc", "ac"] {
+        for name in ["dc", "ac", "portnum", "z0"] {
             if let Some((key, values)) = self.take(&mut parts, &[name]) {
                 let numbers: Vec<_> =
                     values.iter().map(|value| self.scopes.number(parts.scope, value)).collect();
@@ -52,6 +55,11 @@ impl Elaborator {
             spec.dc = Some(0.0);
         }
         let is_voltage = parts.letter == 'v';
+        if spec.port.is_some_and(|port| port.number == 0) {
+            let message = "`z0` has no effect without `portnum`";
+            self.scopes.warn(code::COMMAND_IGNORED, message, element.name.span);
+            spec.port = None;
+        }
         let mut params = self.params(&mut parts, if is_voltage { &VOLTAGE } else { &CURRENT })?;
         let kind = if is_voltage {
             ElementKind::VoltageSource(spec)
@@ -90,6 +98,9 @@ impl Elaborator {
                 self.scopes.error(code::TRAILING_TEXT, message, part.keyword.span);
                 return None;
             }
+            ("portnum" | "z0", numbers) => {
+                spec.port = Some(self.port(parts, spec.port, &part.keyword, numbers)?);
+            }
             _ if spec.waveform.is_some() => {
                 let message = "a source can have only one waveform";
                 self.scopes.error(code::TRAILING_TEXT, message, part.keyword.span);
@@ -98,6 +109,34 @@ impl Elaborator {
             _ => spec.waveform = Some(self.waveform(parts, &part)?),
         }
         Some(())
+    }
+
+    /// Adds `portnum` or `z0` to a port. The number stays 0 until it is known.
+    fn port(
+        &mut self,
+        parts: &Parts<'_>,
+        port: Option<PortSpec>,
+        keyword: &Word,
+        numbers: &[f64],
+    ) -> Option<PortSpec> {
+        let mut port = port.unwrap_or(PortSpec { number: 0, impedance: PORT_IMPEDANCE });
+        let whole =
+            |number: f64| number.fract() == 0.0 && (1.0..=f64::from(u16::MAX)).contains(&number);
+        let problem = match (keyword.text.as_str(), numbers) {
+            _ if parts.letter != 'v' => "only a voltage source can be a port",
+            ("portnum", &[number]) if whole(number) => {
+                port.number = number as u32;
+                return Some(port);
+            }
+            ("z0", &[ohms]) if ohms > 0.0 && ohms.is_finite() => {
+                port.impedance = ohms;
+                return Some(port);
+            }
+            ("portnum", _) => "`portnum` needs a whole number from 1",
+            _ => "`z0` needs one value greater than zero",
+        };
+        self.scopes.error(code::BAD_VALUE, problem, keyword.span);
+        None
     }
 }
 

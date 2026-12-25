@@ -186,6 +186,18 @@ impl BjtCard {
         reader.finish(UNSUPPORTED)?;
         Ok(card)
     }
+
+    /// Which internal nodes the transistor has: collector, base, emitter and
+    /// the filter for excess phase.
+    pub(super) fn nodes(&self) -> [bool; 4] {
+        let given = |parameter: Drift| parameter.nominal > 0.0;
+        [
+            given(self.collector_resistance),
+            given(self.base_resistance) && given(self.least_base_resistance),
+            given(self.emitter_resistance),
+            self.excess_phase > 0.0 && given(self.forward_transit),
+        ]
+    }
 }
 
 /// How to read a nominal value: its names, its default and whether zero is allowed.

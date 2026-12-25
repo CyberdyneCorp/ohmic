@@ -19,11 +19,11 @@ pub mod layout;
 pub mod model;
 pub mod options;
 
-pub use circuit::{AnalysisSpec, Circuit, DcSweep, FrequencySweep, SweepScale};
+pub use circuit::{AnalysisSpec, Circuit, DcSweep, Drive, FrequencySweep, Probe, SweepScale};
 pub use element::{
     BoundExpression, ElementKind, ElementSpec, ExpressionInputs, ModelCard, ParamSet, ParamValue,
-    SourceSpec, Waveform,
+    PortSpec, SourceSpec, Waveform,
 };
 pub use layout::{CircuitLayout, Layout, Topology, UnknownInfo, UnknownKind};
-pub use model::{Batch, DeviceBatch, DeviceModel, EvalContext, NoiseSource, Stamps};
+pub use model::{Batch, DeviceBatch, DeviceModel, EvalContext, NoiseSource, Port, Stamps, Tunable};
 pub use options::{Integration, Options};

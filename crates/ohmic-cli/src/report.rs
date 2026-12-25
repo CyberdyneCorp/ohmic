@@ -51,7 +51,8 @@ impl<'a> Report<'a> {
         let data = DataWriter::create(common, format)?;
         let occupied = data.is_some() && common.output.is_none();
         if common.json && (occupied || (data.is_none() && common.output.is_some())) {
-            let message = "--json prints to standard output; name a .csv or .raw file for data";
+            let message =
+                "--json prints to standard output; name a .csv, .raw or .s2p file for data";
             return Err(Failure::usage(message));
         }
         let text: Option<Box<dyn Write + Send>> = if common.json || occupied {
@@ -84,6 +85,9 @@ impl<'a> Report<'a> {
         let mut missing: Option<Vec<String>> = None;
         for analysis in &mut outcome.analyses {
             for table in &mut analysis.tables {
+                if let Some(data) = &mut self.data {
+                    data.write_complete(table)?;
+                }
                 let selection = select(table, self.saves)?;
                 *table = selection.table;
                 // A name is lost only when no table has it.

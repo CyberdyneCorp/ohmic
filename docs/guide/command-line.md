@@ -18,7 +18,7 @@ deck is `-`. Numbers take SPICE suffixes, such as `4.7k`.
 | --- | --- |
 | `-a`, `--analysis tran,ac` | Run only these analyses. `op` works for any netlist |
 | `-o`, `--output FILE` | Write results to a file |
-| `-f`, `--format FORMAT` | `table`, `csv`, `raw` or `raw-ascii`. The default follows the extension of the file: `.csv`, `.raw` or `.txt`; without a file it is `table` |
+| `-f`, `--format FORMAT` | `table`, `csv`, `raw`, `raw-ascii` or `touchstone`. The default follows the extension of the file: `.csv`, `.raw`, `.txt`, or `.s2p` with the number of ports; without a file it is `table` |
 | `-j`, `--jobs N` | Threads for several points. 0, the default, uses every core |
 | `--json` | Print a summary as JSON in place of the text report |
 | `-q`, `--quiet` | Hide warnings, notes and progress |

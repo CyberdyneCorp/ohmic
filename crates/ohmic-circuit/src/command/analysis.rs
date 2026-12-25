@@ -115,7 +115,7 @@ impl Elaborator {
     }
 
     /// `dec points start stop`, or the same with `oct` or `lin`.
-    fn frequencies(
+    pub(super) fn frequencies(
         &mut self,
         scope: ScopeId,
         command: &Command,
@@ -131,7 +131,11 @@ impl Elaborator {
             _ => None,
         };
         let (Some(scale), true) = (scale, args.len() >= 3) else {
-            let before = if command.name.text == "noise" { "v(out) source " } else { "" };
+            let before = match command.name.text.as_str() {
+                "noise" => "v(out) source ",
+                "sens" => "v(out) ac ",
+                _ => "",
+            };
             self.bad_command(command, &format!("{before}dec|oct|lin points start stop"))?;
             return None;
         };
@@ -194,7 +198,7 @@ impl Elaborator {
         Some(AnalysisSpec::Noise { output: nodes, source: source.text, sweep })
     }
 
-    fn output_node(
+    pub(super) fn output_node(
         &mut self,
         scope: ScopeId,
         name: &str,

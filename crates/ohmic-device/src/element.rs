@@ -81,6 +81,16 @@ pub enum Waveform {
     Sffm { vo: f64, va: f64, fc: f64, mdi: f64, fs: f64 },
 }
 
+/// What makes a voltage source a port of `.sp`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PortSpec {
+    /// Position among the ports, from 1.
+    pub number: u32,
+    /// Reference impedance in ohms. It lies in series with the source in
+    /// every analysis.
+    pub impedance: f64,
+}
+
 /// The settings of an independent source.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SourceSpec {
@@ -92,6 +102,8 @@ pub struct SourceSpec {
     pub ac_phase: f64,
     /// Time dependence, if any.
     pub waveform: Option<Waveform>,
+    /// Port number and impedance, for a voltage source that is a port.
+    pub port: Option<PortSpec>,
 }
 
 /// Values of the quantities an expression reads.

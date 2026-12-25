@@ -11,6 +11,10 @@ use crate::scope::ScopeId;
 /// The analysis that `.print` and `.plot` name first.
 const ANALYSES: [&str; 5] = ["op", "dc", "tran", "ac", "noise"];
 
+/// Analyses whose results are not node voltages and branch currents. Only
+/// they know their names, such as `s_2_1`.
+const OWN_NAMES: [&str; 4] = ["tf", "sens", "pz", "sp"];
+
 impl Elaborator {
     /// Adds the variables of the statement to the save list. The list serves
     /// every analysis, so the analysis that `.print` names is not kept.
@@ -20,6 +24,9 @@ impl Elaborator {
             let Some((Arg::Value(Value::Word(word)), rest)) = args.split_first() else {
                 return self.bad_command(command, "analysis variable ...");
             };
+            if OWN_NAMES.contains(&word.text.as_str()) {
+                return self.save_results(command, rest);
+            }
             if !ANALYSES.contains(&word.text.as_str()) {
                 return self.bad_command(command, "analysis variable ...");
             }
@@ -38,6 +45,21 @@ impl Elaborator {
                 Ok(name) if self.requests.saves.contains(&name) => {}
                 Ok(name) => self.requests.saves.push(name),
                 Err(warning) => self.missing(warning),
+            }
+        }
+        Some(())
+    }
+
+    /// Adds names that are checked when the results exist.
+    fn save_results(&mut self, command: &Command, args: &[Arg]) -> Option<()> {
+        if args.is_empty() {
+            return self.bad_command(command, "analysis variable ...");
+        }
+        for arg in args {
+            match result_name(arg) {
+                Some(name) if self.requests.saves.contains(&name) => {}
+                Some(name) => self.requests.saves.push(name),
+                None => self.missing(unsupported("expressions are", arg.span())),
             }
         }
         Some(())
@@ -116,6 +138,18 @@ impl Elaborator {
                 Err(Diagnostic { help, ..warning })
             }
         }
+    }
+}
+
+/// The text of `name` or `function(argument,...)`.
+fn result_name(arg: &Arg) -> Option<String> {
+    match arg {
+        Arg::Value(Value::Word(word)) => Some(word.text.clone()),
+        Arg::Group(Group { name: Some(name), args, .. }) => {
+            let args: Option<Vec<String>> = args.iter().map(result_name).collect();
+            Some(format!("{}({})", name.text, args?.join(",")))
+        }
+        _ => None,
     }
 }
 

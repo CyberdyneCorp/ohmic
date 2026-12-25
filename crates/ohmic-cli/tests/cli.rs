@@ -87,6 +87,9 @@ fn examples_give_the_results_they_state() {
         ("cmos_inverter", "tphl", 25.4216e-12, 1e-3),
         ("cmos_inverter", "tplh", 25.4216e-12, 1e-3),
         ("monte_carlo_filter", "gain", std::f64::consts::FRAC_1_SQRT_2, 1e-6),
+        ("filter_ports", "corner", -3.0103, 1e-5),
+        ("filter_ports", "octave", -18.1286, 1e-5),
+        ("filter_ports", "radius", 628.319e6, 1e-5),
         ("noise", "density", 4.0713e-9, 1e-4),
         ("noise", "total", 2.0357e-6, 1e-3),
     ] {
@@ -304,6 +307,40 @@ fn raw_files_read_back() {
         let out = table.info.variables.iter().position(|v| v.name == "v(out)").unwrap();
         close("last", *table.columns[out].last().unwrap(), 1.0 - (-8.0_f64).exp(), 1e-3);
     }
+}
+
+#[test]
+fn s_parameters_go_to_touchstone_files() {
+    let file = scratch("filter.s2p");
+    let ran = ohmic(&["run", "examples/filter_ports.cir", "-o", &file]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let text = std::fs::read_to_string(&file).unwrap();
+    let mut lines = text.lines().filter(|line| !line.starts_with('!'));
+    assert_eq!(lines.next(), Some("# Hz S RI R 50"));
+    let row: Vec<f64> =
+        lines.nth(100).unwrap().split_whitespace().map(|word| word.parse().unwrap()).collect();
+    assert_eq!(row.len(), 9);
+    close("corner frequency", row[0], 1e8, 1e-12);
+    close("half of the power", row[3].hypot(row[4]), std::f64::consts::FRAC_1_SQRT_2, 1e-6);
+
+    for (deck, name, reason) in [
+        ("filter_ports", "filter.s3p", "stands for 3 ports"),
+        ("divider", "divider.s1p", "no results of `.sp`"),
+    ] {
+        let ran = ohmic(&["run", &format!("examples/{deck}.cir"), "-o", &scratch(name)]);
+        assert_ne!(ran.code, 0);
+        assert!(ran.stderr.contains(reason), "{}", ran.stderr);
+    }
+}
+
+#[test]
+fn poles_appear_with_both_parts() {
+    let deck = "t\nR1 a 0 1k\nC1 a 0 1n\nL1 a 0 1m\n.pz a 0 a 0 cur pol\n.end\n";
+    let ran = with_deck(&["run", "-"], deck);
+    // s = -5e5 +- j sqrt(1e12 - 2.5e11)
+    assert!(ran.stdout.contains("pole(1)  -500k   866.025k j"), "{}", ran.stdout);
+    let ran = with_deck(&["run", "-", "--json"], deck);
+    close("pole", number_after(&ran.stdout, "\"im(pole(1))\":"), 0.75f64.sqrt() * 1e6, 1e-12);
 }
 
 #[test]

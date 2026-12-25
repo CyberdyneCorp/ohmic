@@ -90,10 +90,63 @@ pub enum AnalysisSpec {
         /// Frequencies.
         sweep: FrequencySweep,
     },
+    /// `.tf`: small-signal gain, input and output resistance at DC.
+    TransferFunction {
+        /// What the gain is measured at.
+        output: Probe,
+        /// The independent source that drives the circuit.
+        source: String,
+    },
+    /// `.sens`: derivatives of an output by the parameters of the devices.
+    Sensitivity {
+        /// What is differentiated.
+        output: Probe,
+        /// Frequencies, or `None` for the operating point.
+        sweep: Option<FrequencySweep>,
+    },
+    /// `.pz`: the poles and zeros of a transfer function.
+    PoleZero {
+        /// The signal enters between these nodes.
+        input: [Unknown; 2],
+        /// The output voltage is measured from the first node to the second.
+        output: [Unknown; 2],
+        /// Whether a current or a voltage drives the input.
+        drive: Drive,
+        /// Whether to find the poles.
+        poles: bool,
+        /// Whether to find the zeros.
+        zeros: bool,
+    },
+    /// `.sp`: scattering, admittance and impedance parameters of the ports.
+    Scattering {
+        /// Frequencies.
+        sweep: FrequencySweep,
+        /// Whether to add the noise parameters.
+        noise: bool,
+    },
+}
+
+/// A quantity that an analysis observes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Probe {
+    /// The voltage from the first node to the second.
+    Voltage([Unknown; 2]),
+    /// A branch current.
+    Current(Unknown),
+}
+
+/// What drives the input of a pole-zero analysis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drive {
+    /// `cur`: a current source, which leaves the input open.
+    Current,
+    /// `vol`: a voltage source, which shorts the input for the poles.
+    Voltage,
 }
 
 impl AnalysisSpec {
-    /// The name used in result tables: `op`, `dc`, `tran`, `ac` or `noise`.
+    /// The name used in result tables and on the command line, which is that
+    /// of the statement: `op`, `dc`, `tran`, `ac` and so on.
     #[must_use]
     pub const fn name(&self) -> &'static str {
         match self {
@@ -102,6 +155,10 @@ impl AnalysisSpec {
             Self::Tran { .. } => "tran",
             Self::Ac(_) => "ac",
             Self::Noise { .. } => "noise",
+            Self::TransferFunction { .. } => "tf",
+            Self::Sensitivity { .. } => "sens",
+            Self::PoleZero { .. } => "pz",
+            Self::Scattering { .. } => "sp",
         }
     }
 }

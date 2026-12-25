@@ -108,7 +108,8 @@ pub(crate) struct InstanceTemperature {
     offset: f64,
     /// Circuit temperature in kelvin.
     pub(crate) ambient: f64,
-    nominal: f64,
+    /// Default of `tnom` in kelvin.
+    pub(crate) nominal: f64,
 }
 
 impl InstanceTemperature {

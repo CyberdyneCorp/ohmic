@@ -1,17 +1,23 @@
 //! `V` and `I`: independent sources.
 
 use num_complex::Complex64;
-use ohmic_base::{SimResult, Unknown};
-use ohmic_device::{DeviceModel, ElementSpec, EvalContext, Layout, SourceSpec, Stamps};
+use ohmic_base::{MatrixSlot, SimResult, Unknown};
+use ohmic_device::{
+    DeviceModel, ElementSpec, EvalContext, Layout, Port, PortSpec, SourceSpec, Stamps, Tunable,
+};
 
 use crate::params::{Reader, above_zero, device_error, finite};
 use crate::stamp::VoltageBranch;
+use crate::tune::multiplier;
 use crate::waveform;
 
 /// What a source drives.
 #[derive(Clone, Debug)]
 enum Output {
     Voltage(VoltageBranch),
+    /// A voltage behind the impedance of a port. The slot is the derivative of
+    /// the branch equation by the current.
+    Port(VoltageBranch, PortSpec, MatrixSlot),
     /// Current from the first node through the source to the second.
     Current([Unknown; 2]),
 }
@@ -34,7 +40,15 @@ impl Source {
         layout: &mut dyn Layout,
     ) -> SimResult<Self> {
         Reader::instance(spec).finish(&[])?;
-        let output = Output::Voltage(VoltageBranch::new(layout, &spec.name, ends));
+        let branch = VoltageBranch::new(layout, &spec.name, ends);
+        let output = match source.port {
+            None => Output::Voltage(branch),
+            Some(port) => {
+                above_zero(&spec.name, "z0", port.impedance)?;
+                let diagonal = layout.entry(branch.current, branch.current);
+                Output::Port(branch, port, diagonal)
+            }
+        };
         Self::new(spec, source, 1.0, output)
     }
 
@@ -98,6 +112,11 @@ impl DeviceModel for Source {
                 branch.stamp(cx, out);
                 out.add_f(branch.current, -value);
             }
+            Output::Port(branch, port, diagonal) => {
+                branch.stamp(cx, out);
+                out.add_f(branch.current, -value - port.impedance * cx.at(branch.current));
+                out.add_g(*diagonal, -port.impedance);
+            }
             Output::Current([from, to]) => {
                 out.add_f(*from, value);
                 out.add_f(*to, -value);
@@ -109,7 +128,9 @@ impl DeviceModel for Source {
         let phase = self.spec.ac_phase.to_radians();
         let phasor = Complex64::from_polar(self.spec.ac_magnitude * self.multiplier, phase);
         match &self.output {
-            Output::Voltage(branch) => rhs[branch.current.index()] += phasor,
+            Output::Voltage(branch) | Output::Port(branch, ..) => {
+                rhs[branch.current.index()] += phasor
+            }
             Output::Current([from, to]) => {
                 rhs[from.index()] -= phasor;
                 rhs[to.index()] += phasor;
@@ -123,6 +144,10 @@ impl DeviceModel for Source {
 
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
         let value = finite(&self.name, name, value)?;
+        if let (Output::Port(_, port, _), "z0") = (&mut self.output, name) {
+            port.impedance = above_zero(&self.name, name, value)?;
+            return Ok(true);
+        }
         match name {
             "dc" => self.spec.dc = Some(value),
             "acmag" => self.spec.ac_magnitude = value,
@@ -135,9 +160,36 @@ impl DeviceModel for Source {
         Ok(true)
     }
 
+    fn tunables(&self) -> Vec<Tunable> {
+        let mut list = vec![Tunable::new("dc", self.dc()).principal()];
+        // The phase of a source without a magnitude is only its default.
+        if self.spec.ac_magnitude != 0.0 {
+            list.push(Tunable::new("acmag", self.spec.ac_magnitude).reactive());
+            list.push(Tunable::new("acphase", self.spec.ac_phase).reactive());
+        }
+        match &self.output {
+            Output::Voltage(_) => {}
+            Output::Port(_, port, _) => list.push(Tunable::new("z0", port.impedance)),
+            Output::Current(_) => list.extend(multiplier(self.multiplier)),
+        }
+        list
+    }
+
+    fn port(&self) -> Option<Port> {
+        let Output::Port(branch, port, _) = &self.output else { return None };
+        Some(Port {
+            name: self.name.clone(),
+            number: port.number,
+            impedance: port.impedance,
+            branch: branch.current,
+        })
+    }
+
     fn query(&self, name: &str, cx: &EvalContext<'_>) -> Option<f64> {
         let (voltage, current) = match &self.output {
-            Output::Voltage(branch) => (branch.voltage(cx), cx.at(branch.current)),
+            Output::Voltage(branch) | Output::Port(branch, ..) => {
+                (branch.voltage(cx), cx.at(branch.current))
+            }
             Output::Current([from, to]) => (cx.across(*from, *to), self.present(cx)),
         };
         match name {
@@ -147,6 +199,8 @@ impl DeviceModel for Source {
             "v" => Some(voltage),
             "i" => Some(current),
             "p" => Some(voltage * current),
+            "portnum" => self.port().map(|port| f64::from(port.number)),
+            "z0" => self.port().map(|port| port.impedance),
             _ => None,
         }
     }

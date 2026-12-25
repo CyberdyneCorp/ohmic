@@ -1,4 +1,6 @@
-use ohmic_device::{AnalysisSpec, DcSweep, FrequencySweep, Integration, SweepScale};
+use ohmic_device::{
+    AnalysisSpec, DcSweep, Drive, FrequencySweep, Integration, PortSpec, Probe, SweepScale,
+};
 
 use super::*;
 
@@ -39,6 +41,64 @@ fn analyses_in_order() {
             },
         ]
     );
+}
+
+#[test]
+fn small_signal_analyses() {
+    let deck = clean(&format!(
+        "{CIRCUIT}V2 out 0 1 portnum 2 z0 75\nV3 x 0 z0=10 portnum=1\n.tf v(out,in) V1\n\
+         .tf i(v2) v1\n.sens i(V1)\n.sens v(out) ac oct 3 1 10\n.pz in 0 out in cur zer\n\
+         .pz in 0 out 0 VOL PZ\n.sp dec 5 1 100 1\n.sp lin 1 1 1\n\
+         .print sp S_2_1 db(S_2_1)\n.print pz pole(1)"
+    ));
+    let sweep = |scale, points, start, stop| FrequencySweep { scale, points, start, stop };
+    let [out, inside] = [deck.node("out"), deck.node("in")];
+    let ground = Unknown::GROUND;
+    let poles = |output, drive, poles| AnalysisSpec::PoleZero {
+        input: [inside, ground],
+        output,
+        drive,
+        poles,
+        zeros: true,
+    };
+    let source = || "v1".to_owned();
+    let requests = &deck.elaborator.requests;
+    assert_eq!(
+        requests.analyses,
+        [
+            AnalysisSpec::TransferFunction {
+                output: Probe::Voltage([out, inside]),
+                source: source()
+            },
+            AnalysisSpec::TransferFunction {
+                output: Probe::Current(deck.branch("v2")),
+                source: source()
+            },
+            AnalysisSpec::Sensitivity { output: Probe::Current(deck.branch("v1")), sweep: None },
+            AnalysisSpec::Sensitivity {
+                output: Probe::Voltage([out, ground]),
+                sweep: Some(sweep(SweepScale::Octave, 3, 1.0, 10.0)),
+            },
+            poles([out, inside], Drive::Current, false),
+            poles([out, ground], Drive::Voltage, true),
+            AnalysisSpec::Scattering {
+                sweep: sweep(SweepScale::Decade, 5, 1.0, 100.0),
+                noise: true
+            },
+            AnalysisSpec::Scattering {
+                sweep: sweep(SweepScale::Linear, 1, 1.0, 1.0),
+                noise: false
+            },
+        ]
+    );
+    assert_eq!(requests.saves, ["s_2_1", "db(s_2_1)", "pole(1)"]);
+    let port = |name: &str| match &deck.spec(name).kind {
+        ohmic_device::ElementKind::VoltageSource(source) => source.port,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(port("v1"), None);
+    assert_eq!(port("v2"), Some(PortSpec { number: 2, impedance: 75.0 }));
+    assert_eq!(port("v3"), Some(PortSpec { number: 1, impedance: 10.0 }));
 }
 
 #[test]

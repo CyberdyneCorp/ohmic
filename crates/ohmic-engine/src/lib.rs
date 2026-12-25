@@ -6,6 +6,7 @@
 mod ac;
 mod breakpoints;
 mod dc;
+mod eigen;
 mod evaluate;
 mod frequency;
 mod integrate;
@@ -15,9 +16,14 @@ mod noise;
 mod op;
 mod options;
 mod output;
+mod pencil;
 mod pseudo;
+mod pz;
+mod sens;
 mod solver;
+mod sp;
 mod stepper;
+mod tf;
 mod tran;
 
 use ohmic_base::{SimError, SimResult};
@@ -27,8 +33,8 @@ use ohmic_results::Run;
 /// Runs one analysis and streams its rows to `run.sink`.
 ///
 /// Columns after the scale are every node voltage as `v(name)` and every
-/// branch current as `i(name)`, in the order of the topology. A noise table
-/// instead holds `onoise_spectrum` and `inoise_spectrum`.
+/// branch current as `i(name)`, in the order of the topology. The tables of
+/// `.noise`, `.tf`, `.sens`, `.pz` and `.sp` instead hold their own results.
 ///
 /// A table is begun once the first operating point is known, so an analysis
 /// that fails before that leaves no table behind.
@@ -51,6 +57,15 @@ pub fn run(circuit: &mut Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> Sim
         AnalysisSpec::Noise { output, source, sweep } => {
             noise::run(circuit, *output, source, sweep, run)
         }
+        AnalysisSpec::TransferFunction { output, source } => tf::run(circuit, *output, source, run),
+        AnalysisSpec::Sensitivity { output, sweep } => {
+            sens::run(circuit, *output, sweep.as_ref(), run)
+        }
+        AnalysisSpec::PoleZero { input, output, drive, poles, zeros } => {
+            let transfer = pz::Transfer { input: *input, output: *output, drive: *drive };
+            pz::run(circuit, transfer, *poles, *zeros, run)
+        }
+        AnalysisSpec::Scattering { sweep, noise } => sp::run(circuit, sweep, *noise, run),
         // The enum may grow; an analysis added later must not pass unnoticed.
         other => Err(SimError::Request(format!("`.{}` is not supported", other.name()))),
     }

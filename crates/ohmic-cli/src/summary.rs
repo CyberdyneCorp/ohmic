@@ -17,13 +17,24 @@ pub(crate) const fn status(code: u8) -> &'static str {
     }
 }
 
-/// Values of the tables that hold a single point, such as `.op`.
+/// Values of the tables that hold a single point, such as `.op`. A complex
+/// value gives two: `re(name)` and `im(name)`.
 fn single_values(analysis: &AnalysisOutcome) -> Vec<(String, f64)> {
     let tables = analysis.tables.iter().filter(|table| !table.info.has_scale());
-    let columns = tables.flat_map(|table| table.info.variables.iter().zip(&table.columns));
-    columns
-        .filter_map(|(variable, column)| Some((variable.name.clone(), *column.first()?)))
-        .collect()
+    let mut values = Vec::new();
+    for table in tables {
+        for (variable, column) in table.info.variables.iter().zip(&table.columns) {
+            match column[..] {
+                [re, im, ..] if table.info.complex => values.extend([
+                    (format!("re({})", variable.name), re),
+                    (format!("im({})", variable.name), im),
+                ]),
+                [value, ..] => values.push((variable.name.clone(), value)),
+                [] => {}
+            }
+        }
+    }
+    values
 }
 
 /// Measurements that have a value.

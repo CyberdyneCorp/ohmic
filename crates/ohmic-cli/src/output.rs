@@ -4,8 +4,11 @@ use std::fs::File;
 use std::io::{BufWriter, Cursor, IsTerminal, Write};
 use std::path::Path;
 
-use ohmic_base::SimResult;
-use ohmic_results::{CsvWriter, Quantity, RawEncoding, RawWriter, ResultSink, Table, Variable};
+use ohmic_base::{SimError, SimResult};
+use ohmic_results::{
+    CsvWriter, Quantity, RawEncoding, RawWriter, ResultSink, Table, Variable, touchstone,
+    write_touchstone,
+};
 use ohmic_session::{Variation, replay};
 
 use crate::args::{Common, Format};
@@ -22,11 +25,17 @@ pub(crate) fn format(common: &Common) -> Result<Format, Failure> {
         Some("csv") => Ok(Format::Csv),
         Some("raw") => Ok(Format::Raw),
         Some("txt") => Ok(Format::Table),
+        Some(extension) if ports_in(extension).is_some() => Ok(Format::Touchstone),
         _ => Err(Failure::usage(format!(
             "cannot tell the format of `{}` from its extension; add --format",
             path.display()
         ))),
     }
+}
+
+/// The number of ports in an extension such as `s2p`.
+fn ports_in(extension: &str) -> Option<usize> {
+    extension.strip_prefix('s')?.strip_suffix('p')?.parse().ok()
 }
 
 /// Opens the output file, or standard output when none is named.
@@ -52,6 +61,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 pub(crate) enum DataWriter {
     Csv(CsvTables),
     Raw { out: Box<dyn Write + Send>, encoding: RawEncoding },
+    Touchstone(TouchstoneFile),
 }
 
 impl DataWriter {
@@ -67,6 +77,7 @@ impl DataWriter {
             }
             Format::Raw => RawEncoding::Binary,
             Format::RawAscii => RawEncoding::Ascii,
+            Format::Touchstone => return Ok(Some(Self::Touchstone(TouchstoneFile::new(common)?))),
         };
         if format == Format::Raw && common.output.is_none() && std::io::stdout().is_terminal() {
             let message = "a raw file is binary; name a file with --output or use raw-ascii";
@@ -87,6 +98,8 @@ impl DataWriter {
         match self {
             Self::Csv(csv) if sweep => csv.write(&with_point(table, index, variation)),
             Self::Csv(csv) => csv.write(table),
+            // This format needs every column; see `write_complete`.
+            Self::Touchstone(_) => Ok(()),
             Self::Raw { out, encoding } => {
                 // The writer goes back to fill in the number of points, which
                 // a pipe cannot do, so each table is put together in memory.
@@ -105,12 +118,62 @@ impl DataWriter {
         }
     }
 
+    /// Writes one table from which the save list has taken nothing away, for
+    /// the formats that need all of it.
+    pub(crate) fn write_complete(&mut self, table: &Table) -> SimResult<()> {
+        match self {
+            Self::Touchstone(file) if table.info.analysis == "sp" => file.write(table),
+            _ => Ok(()),
+        }
+    }
+
     /// Writes what is still held back.
     pub(crate) fn finish(&mut self) -> SimResult<()> {
         match self {
             Self::Csv(csv) => csv.finish(),
             Self::Raw { out, .. } => Ok(out.flush()?),
+            Self::Touchstone(file) => file.finish(),
         }
+    }
+}
+
+/// The S-parameters of one `.sp` analysis at one point; the format has no
+/// place for more.
+pub(crate) struct TouchstoneFile {
+    out: Box<dyn Write + Send>,
+    /// The number of ports the file name promises.
+    ports: Option<usize>,
+    written: bool,
+}
+
+impl TouchstoneFile {
+    fn new(common: &Common) -> Result<Self, Failure> {
+        let extension = common.output.as_ref().and_then(|path| path.extension());
+        let ports = extension.and_then(|e| ports_in(&e.to_string_lossy().to_lowercase()));
+        Ok(Self { out: open(common)?, ports, written: false })
+    }
+
+    fn write(&mut self, table: &Table) -> SimResult<()> {
+        let reject = |message: String| Err(SimError::Request(message));
+        if self.written {
+            return reject("a Touchstone file holds only one `.sp` analysis at one point".into());
+        }
+        let found = touchstone::port_count(table);
+        if let Some(ports) = self.ports.filter(|ports| *ports != found) {
+            return reject(format!(
+                "the extension `.s{ports}p` stands for {ports} ports, but the circuit has {found}"
+            ));
+        }
+        self.written = true;
+        write_touchstone(table, &mut self.out)
+    }
+
+    fn finish(&mut self) -> SimResult<()> {
+        if !self.written {
+            let message = "the Touchstone file is empty because there are no results of `.sp`";
+            return Err(SimError::Request(message.to_owned()));
+        }
+        Ok(self.out.flush()?)
     }
 }
 

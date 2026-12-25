@@ -1,16 +1,15 @@
 //! `C`, `L` and `K`: linear storage elements.
 
-use std::sync::Arc;
-
 use ohmic_base::{MatrixSlot, SimResult, Unknown};
 use ohmic_device::{
-    DeviceModel, ElementKind, ElementSpec, EvalContext, Layout, ModelCard, Options, Stamps,
+    DeviceModel, ElementKind, ElementSpec, EvalContext, Layout, ModelCard, Options, Stamps, Tunable,
 };
 
 use crate::dual::Dual;
 use crate::params::{Reader, above_zero, check_kind, device_error, finite};
 use crate::physics::{CELSIUS, InstanceTemperature, OXIDE_PERMITTIVITY, VACUUM_PERMITTIVITY};
 use crate::stamp::{Flow, VoltageBranch};
+use crate::tune::{Written, multiplier};
 
 /// Parameters of a `.model name c` card.
 #[derive(Debug)]
@@ -61,7 +60,7 @@ impl CapacitorModel {
 #[derive(Clone, Debug)]
 pub(crate) struct Capacitor {
     name: String,
-    model: Option<Arc<CapacitorModel>>,
+    model: Option<Written<CapacitorModel>>,
     value: Option<f64>,
     length: Option<f64>,
     width: Option<f64>,
@@ -114,6 +113,17 @@ impl Trim {
         Ok(true)
     }
 
+    fn tunables(&self) -> impl Iterator<Item = Tunable> {
+        let drifts = self.first.or(self.second).is_some();
+        let own = [
+            ("temp", drifts.then(|| self.temperature.kelvin() - CELSIUS)),
+            ("tc1", self.first),
+            ("tc2", self.second),
+        ];
+        let own = own.into_iter().filter_map(|(name, value)| Some(Tunable::new(name, value?)));
+        multiplier(self.multiplier).into_iter().chain(own)
+    }
+
     fn query(&self, name: &str) -> Option<f64> {
         match name {
             "m" => Some(self.multiplier),
@@ -130,7 +140,7 @@ impl Capacitor {
         spec: &ElementSpec,
         ends: [Unknown; 2],
         value: Option<f64>,
-        model: Option<Arc<CapacitorModel>>,
+        model: Option<Written<CapacitorModel>>,
         layout: &mut dyn Layout,
     ) -> SimResult<Self> {
         let mut reader = Reader::instance(spec);
@@ -202,11 +212,25 @@ impl DeviceModel for Capacitor {
             "l" => next.length = Some(above_zero(&self.name, name, value)?),
             "w" => next.width = Some(above_zero(&self.name, name, value)?),
             _ if next.trim.set(&self.name, name, value)? => {}
-            _ => return Ok(false),
+            _ => {
+                let Some(model) = &mut next.model else { return Ok(false) };
+                if !model.change(name, value, |card| CapacitorModel::read(&self.name, card))? {
+                    return Ok(false);
+                }
+            }
         }
         next.refresh()?;
         *self = next;
         Ok(true)
+    }
+
+    fn tunables(&self) -> Vec<Tunable> {
+        let value = self.nominal().ok().map(|farads| Tunable::new("c", farads).principal());
+        let size = [("l", self.length), ("w", self.width)];
+        let mut list: Vec<_> = value.into_iter().chain(self.trim.tunables()).collect();
+        list.extend(size.iter().filter_map(|&(name, value)| Some(Tunable::new(name, value?))));
+        list.extend(self.model.iter().flat_map(Written::tunables));
+        list.into_iter().map(Tunable::reactive).collect()
     }
 
     fn query(&self, name: &str, cx: &EvalContext<'_>) -> Option<f64> {
@@ -322,6 +346,12 @@ impl DeviceModel for Inductor {
         Ok(true)
     }
 
+    fn tunables(&self) -> Vec<Tunable> {
+        let value = Tunable::new("l", self.inductance.nominal).principal();
+        let trim = self.inductance.trim.tunables();
+        std::iter::once(value).chain(trim).map(Tunable::reactive).collect()
+    }
+
     fn query(&self, name: &str, cx: &EvalContext<'_>) -> Option<f64> {
         let current = cx.at(self.branch.current);
         match name {
@@ -379,6 +409,11 @@ impl Coupling {
         })
     }
 
+    /// The geometric mean of the two nominal inductances.
+    fn mean(&self) -> f64 {
+        (self.windings[0].nominal * self.windings[1].nominal).abs().sqrt()
+    }
+
     fn refresh(&mut self) -> SimResult<()> {
         let factor = self.windings[0].factor()? * self.windings[1].factor()?;
         self.henries = self.nominal * factor.abs().sqrt();
@@ -424,15 +459,25 @@ impl DeviceModel for Coupling {
     }
 
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
-        if name != "mutual" {
-            return Ok(false);
+        let value = finite(&self.name, name, value)?;
+        match name {
+            "mutual" => self.nominal = value,
+            "k" => self.nominal = value * self.mean(),
+            _ => return Ok(false),
         }
-        self.nominal = finite(&self.name, name, value)?;
         self.refresh()?;
         Ok(true)
     }
 
+    fn tunables(&self) -> Vec<Tunable> {
+        vec![Tunable::new("k", self.nominal / self.mean()).principal().reactive()]
+    }
+
     fn query(&self, name: &str, _cx: &EvalContext<'_>) -> Option<f64> {
-        (name == "mutual").then_some(self.nominal)
+        match name {
+            "mutual" => Some(self.nominal),
+            "k" => Some(self.nominal / self.mean()),
+            _ => None,
+        }
     }
 }

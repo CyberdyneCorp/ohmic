@@ -5,7 +5,7 @@ use ohmic_circuit::Deck;
 use ohmic_results::{Table, TableInfo};
 
 /// The analysis names a `.meas` statement can start with.
-const ANALYSES: [&str; 5] = ["op", "dc", "tran", "ac", "noise"];
+const ANALYSES: [&str; 9] = ["op", "dc", "tran", "ac", "noise", "tf", "sens", "pz", "sp"];
 
 /// The code of the warning about a measurement without its analysis.
 const NO_ANALYSIS: &str = "W0901";
@@ -28,7 +28,7 @@ pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
         let info = TableInfo {
             analysis,
             title: String::new(),
-            complex: analysis == "ac",
+            complex: matches!(analysis, "ac" | "pz" | "sp"),
             variables: Vec::new(),
         };
         let table = Table { info, columns: Vec::new(), complete: true };

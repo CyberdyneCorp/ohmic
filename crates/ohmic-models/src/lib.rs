@@ -32,6 +32,7 @@ mod source;
 mod stamp;
 mod storage;
 mod switch;
+mod tune;
 mod waveform;
 
 pub use build::build;
