@@ -23,7 +23,9 @@ use crate::bridge::Sense;
 pub(crate) struct Function {
     pub(crate) numerator: Vec<f64>,
     pub(crate) denominator: Vec<f64>,
-    /// The integrators at time zero, lowest derivative first.
+    /// The integrators at time zero, lowest derivative first. As in XSPICE they
+    /// are scaled so that the output is the sum of their products with the
+    /// numerator, before the denominator is divided by its highest coefficient.
     pub(crate) initial: Vec<f64>,
     pub(crate) in_offset: f64,
     pub(crate) gain: f64,
@@ -66,7 +68,8 @@ impl Function {
         // The highest derivative is replaced by what it depends on.
         let direct = b(order);
         let output = (0..order).map(|i| b(i) * scale(i) - direct * feedback[i]).collect();
-        let initial = |i: usize| self.initial.get(i).copied().unwrap_or(0.0) / scale(i);
+        // The chain is larger by the coefficient that `b` was divided by.
+        let initial = |i: usize| self.initial.get(i).map_or(0.0, |z| z * highest / scale(i));
         Scaled { rate, output, direct, feedback, initial: (0..order).map(initial).collect() }
     }
 }
@@ -215,8 +218,10 @@ mod tests {
             let expected = (2.0 + 3.0 * s + 4.0 * s * s) / (5e12 + 1e6 * s + 2.0 * s * s);
             assert!((found / expected - 1.0).abs() < 1e-9, "{found} {expected}");
         }
-        // Undoing the scale gives the initial values back.
-        let z = [0, 1].map(|i| scaled.initial[i] * scaled.rate.powi(i as i32 - 2));
-        assert!((z[0] - 1.0).abs() < 1e-12 && (z[1] - 2.0).abs() < 1e-12);
+        // The output starts at `2 * 1 + 3 * 2`, and at what the highest
+        // derivative, `-(5e12 * 1 + 1e6 * 2) / 2`, adds to it.
+        let start: f64 = scaled.output.iter().zip(&scaled.initial).map(|(b, w)| b * w).sum();
+        let expected = 2.0 + 6.0 - 4.0 * (5e12 + 2e6) / 2.0;
+        assert!((start / expected - 1.0).abs() < 1e-12, "{start} {expected}");
     }
 }

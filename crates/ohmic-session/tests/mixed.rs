@@ -286,6 +286,26 @@ fn a_transfer_function_answers_a_step() {
     }
 }
 
+/// Free ringing of `z'' / w^2 + z' / 2w + z = 0` from `z = 0.7` and `z' = 0.3 w`,
+/// times 6. ngspice starts at the same 4.2 V.
+#[test]
+fn a_transfer_function_starts_from_its_integrators() {
+    let table = run("ringing
+V1 in 0 0
+A1 in out f
+R1 out 0 1k
+.model f s_xfer(num_coeff=[6] den_coeff=[2 1 2] denormalized_freq=1meg int_ic=[0.3meg 0.7])
+.tran 50n 20u 0 5n
+.end
+");
+    let (decay, rate) = (0.25, (1.0_f64 - 0.0625).sqrt());
+    for (time, out) in column(&table, "time").iter().zip(column(&table, "v(out)")) {
+        let t = time * 1e6;
+        let ringing = 0.7 * (rate * t).cos() + (0.3 + decay * 0.7) / rate * (rate * t).sin();
+        assert_close(*out, 6.0 * (-decay * t).exp() * ringing, 1e-4);
+    }
+}
+
 #[test]
 fn a_transfer_function_answers_small_signals() {
     let table = run(&format!("{RESONATOR}.ac dec 5 1k 10meg\n.end\n"));
