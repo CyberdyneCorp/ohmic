@@ -97,28 +97,30 @@ impl Interpreter<'_> {
     }
 
     /// `write file expression ...`: a raw file with the vectors and their
-    /// scale. Without vectors it holds the whole plot.
+    /// scale. Without vectors it holds the whole plot. Vectors of different
+    /// plots stay apart, since they have different scales.
     fn write_raw(&mut self, text: &str) -> Done {
         let (name, rest) = split_name(text);
         let name = if name.is_empty() { "rawspice.raw" } else { name };
         let rest = rest.to_ascii_lowercase();
-        let mut vectors = self.vectors(if rest.is_empty() { "all" } else { &rest })?;
-        let plot = vectors[0].plot.and_then(|plot| self.plots.get(plot));
-        let plot = plot.unwrap_or_else(|| self.plots.current());
-        if let Some(scale) = plot.scale().filter(|_| plot.simulated || plot.vectors.len() > 1) {
-            // A shorter scale could not describe the values.
-            if vectors.iter().all(|vector| vector.len() == scale.len()) {
-                vectors.retain(|vector| stored_name(&vector.name) != scale.name);
-                vectors.insert(0, scale.clone());
+        let mut groups: Vec<(usize, Vec<Vector>)> = Vec::new();
+        for vector in self.vectors(if rest.is_empty() { "all" } else { &rest })? {
+            let plot = vector.plot.unwrap_or_else(|| self.plots.current_index());
+            match groups.iter_mut().find(|(known, _)| *known == plot) {
+                Some((_, group)) => group.push(vector),
+                None => groups.push((plot, vec![vector])),
             }
         }
-        let table = plot.table(&vectors);
         let ascii =
             matches!(self.variables.get("filetype"), Some(Setting::Text(kind)) if kind == "ascii");
         let encoding = if ascii { RawEncoding::Ascii } else { RawEncoding::Binary };
         let mut memory = std::io::Cursor::new(Vec::new());
         let mut writer = RawWriter::new(&mut memory, encoding);
-        replay(&table, &mut writer).map_err(|error| error.to_string())?;
+        for (plot, vectors) in groups {
+            let plot = self.plots.get(plot).unwrap_or_else(|| self.plots.current());
+            let table = plot.table(&with_scale(plot, vectors));
+            replay(&table, &mut writer).map_err(|error| error.to_string())?;
+        }
         drop(writer);
         let mut file = BufWriter::new(self.create(name, self.is_set("appendwrite"))?);
         file.write_all(memory.get_ref())
@@ -201,11 +203,30 @@ impl Interpreter<'_> {
             lines
         };
         self.sources += 1;
-        let flow = self.script(&Script::parse(&lines));
-        self.sources -= 1;
         // `break` in a file cannot leave a loop around it.
+        let loops = std::mem::take(&mut self.loops);
+        let flow = self.script(&Script::parse(&lines));
+        self.loops = loops;
+        self.sources -= 1;
         Ok(if matches!(flow, Flow::End(_)) { flow } else { Flow::Next })
     }
+}
+
+/// The vectors with the scale of their plot in front.
+fn with_scale(plot: &Plot, mut vectors: Vec<Vector>) -> Vec<Vector> {
+    if let Some(scale) = plot.scale().filter(|_| plot.simulated || plot.vectors.len() > 1) {
+        // A shorter scale could not describe the values.
+        if vectors.iter().all(|vector| vector.len() == scale.len()) {
+            let name = |vector: &Vector| {
+                let name = stored_name(&vector.name);
+                let own = name.strip_prefix(&format!("{}.", plot.id)).map(ToOwned::to_owned);
+                own.unwrap_or(name)
+            };
+            vectors.retain(|vector| name(vector) != scale.name);
+            vectors.insert(0, scale.clone());
+        }
+    }
+    vectors
 }
 
 /// The lines of a file, without the marks around a script.

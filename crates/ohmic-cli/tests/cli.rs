@@ -430,6 +430,24 @@ fn a_script_runs_and_the_netlist_follows_when_it_asks_for_results() {
 }
 
 #[test]
+fn steps_keep_the_changes_of_a_script() {
+    let deck = "t\n.param x=1\nV1 a 0 {x}\nR1 a b 1k\nR2 b 0 1k\nD1 0 b dm\n.model dm d is=1e-20\n\
+                R3 b 0 1k tc1=0.01\n.step param x 1 2 1\nSTATEMENT\n.control\nalter r1 = 2k\n\
+                altermod dm is = 1e-30\noption temp = 127\nop\n.endc\n.end\n";
+    let ran = with_deck(&["run", "-", "-f", "csv"], &deck.replace("STATEMENT", ".op"));
+    assert_eq!((ran.code, ran.stderr.as_str()), (0, ""), "nothing is wrong with the script");
+    // R2 beside R3, which is 2k at 127 degrees, below 2k: a quarter of the supply.
+    for (at, supply) in [1.0, 2.0].into_iter().enumerate() {
+        let line = ran.stdout.lines().nth(at + 1).unwrap();
+        let output: f64 = line.split(',').nth(3 + 1).unwrap().parse().unwrap();
+        assert!((output / supply - 0.25).abs() < 1e-6, "{}", ran.stdout);
+    }
+    // The script itself does not follow `.step`.
+    let ran = with_deck(&["run", "-"], &deck.replace("STATEMENT", ""));
+    assert!(ran.stderr.contains("`.step` has no effect here"), "{}", ran.stderr);
+}
+
+#[test]
 fn scripts_set_the_exit_code() {
     let code = |statements, script| with_deck(&["run", "-"], &scripted(statements, script)).code;
     assert_eq!(code("", "op"), 0);

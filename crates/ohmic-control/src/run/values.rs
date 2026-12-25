@@ -3,7 +3,7 @@
 use super::Interpreter;
 use crate::expr::{Context, Expr, Parsed, Window, parse, parse_all};
 use crate::number::echoed;
-use crate::value::{Data, Vector};
+use crate::value::Vector;
 use crate::variables::{Lookup, Setting};
 
 impl Interpreter<'_> {
@@ -30,6 +30,7 @@ impl Interpreter<'_> {
             window,
             warnings: Vec::new(),
             calls: 0,
+            depth: 0,
         };
         let result = work(&mut context);
         for warning in context.warnings {
@@ -116,12 +117,7 @@ impl Lookup for Interpreter<'_> {
         let expression = expression.to_ascii_lowercase();
         let vector = self.value(&expression)?;
         let text = |value: f64| echoed(value, digits);
-        let words: Vec<String> = match &vector.data {
-            Data::Real(values) => values.iter().map(|&value| text(value)).collect(),
-            Data::Complex(values) => {
-                values.iter().flat_map(|value| [text(value.re), text(value.im)]).collect()
-            }
-        };
+        let words: Vec<String> = vector.data.iter().map(|value| text(value.re)).collect();
         Ok(words.join(" "))
     }
 }

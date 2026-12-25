@@ -5,6 +5,10 @@ use ohmic_base::parse_number;
 /// Deepest nesting, which keeps recursion within the stack.
 const MAX_DEPTH: usize = 60;
 
+/// Most operators in one line. `a+b+c` nests to the left, so a very long sum
+/// would use up the stack as well.
+const MAX_OPERATORS: usize = 2000;
+
 /// An operator between two values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Operator {
@@ -63,7 +67,7 @@ pub(crate) fn parse(text: &str) -> Result<Expr, String> {
 /// Reads expressions separated by spaces, as `print` takes them. As in
 /// ngspice `a -b` is one expression, a difference.
 pub(crate) fn parse_all(text: &str) -> Result<Vec<Parsed>, String> {
-    let mut parser = Parser { text, at: 0, depth: 0 };
+    let mut parser = Parser { text, at: 0, depth: 0, operators: 0 };
     let mut found = Vec::new();
     loop {
         // Commas may separate the expressions too.
@@ -95,6 +99,7 @@ struct Parser<'a> {
     text: &'a str,
     at: usize,
     depth: usize,
+    operators: usize,
 }
 
 type Parse = Result<Expr, String>;
@@ -126,6 +131,15 @@ impl Parser<'_> {
             self.space();
         }
         found
+    }
+
+    /// Counts an operator.
+    fn count(&mut self) -> Result<(), String> {
+        self.operators += 1;
+        if self.operators > MAX_OPERATORS {
+            return Err(format!("the expression has more than {MAX_OPERATORS} operators"));
+        }
+        Ok(())
     }
 
     /// Takes one of the words or symbols if it comes next.
@@ -178,6 +192,7 @@ impl Parser<'_> {
     fn level(&mut self, known: &[(&str, Operator)], next: fn(&mut Self) -> Parse) -> Parse {
         let mut left = next(self)?;
         while let Some(operator) = self.operator(known) {
+            self.count()?;
             left = binary(operator, left, next(self)?);
         }
         Ok(left)
@@ -263,8 +278,13 @@ impl Parser<'_> {
 
     fn indexed(&mut self) -> Parse {
         let mut value = self.primary()?;
+        let mut indices = 0;
         // `a [1]` would be two expressions, so there is no space before `[`.
         while self.rest().starts_with('[') {
+            indices += 1;
+            if indices > MAX_DEPTH {
+                return Err(format!("more than {MAX_DEPTH} indices follow each other"));
+            }
             let double = self.rest().starts_with("[[");
             self.at += if double { 2 } else { 1 };
             let from = Box::new(self.expression()?);

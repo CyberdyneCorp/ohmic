@@ -12,4 +12,7 @@ pub struct Changes {
     /// Waveforms of sources: the full name of the source, the function, such
     /// as `pulse`, and its numbers.
     pub waveforms: Vec<(String, String, Vec<f64>)>,
+    /// Inductances: the full name of the inductor and its value. Couplings
+    /// follow, because their mutual inductance is worked out afterwards.
+    pub inductances: Vec<(String, f64)>,
 }

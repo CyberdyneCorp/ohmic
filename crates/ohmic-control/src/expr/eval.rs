@@ -13,6 +13,9 @@ use crate::value::Vector;
 /// Deepest nesting of calls of user functions, which may call themselves.
 const MAX_CALLS: usize = 30;
 
+/// Deepest nesting of expressions, with those inside the functions they call.
+const MAX_DEPTH: usize = 200;
+
 /// A function made by `define`.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Definition {
@@ -41,6 +44,7 @@ pub(crate) struct Context<'a> {
     /// Remarks about the evaluation.
     pub(crate) warnings: Vec<String>,
     pub(crate) calls: usize,
+    pub(crate) depth: usize,
 }
 
 impl Context<'_> {
@@ -85,16 +89,27 @@ impl Context<'_> {
         expr: &Expr,
         arguments: &BTreeMap<String, Vector>,
     ) -> Result<Vector, String> {
+        if self.depth == MAX_DEPTH {
+            return Err("the functions in this expression nest too deeply".to_owned());
+        }
+        self.depth += 1;
+        let result = self.node(expr, arguments);
+        self.depth -= 1;
+        result
+    }
+
+    fn node(
+        &mut self,
+        expr: &Expr,
+        arguments: &BTreeMap<String, Vector>,
+    ) -> Result<Vector, String> {
         match expr {
             Expr::Number(value) => Ok(Vector::number(*value)),
             Expr::Name(name) => self.name(name, arguments),
             Expr::Call(name, given) => self.call(name, given, arguments),
             Expr::Negate(inner) => Ok(operators::negate(&self.evaluate(inner, arguments)?)),
             Expr::Not(inner) => Ok(operators::not(&self.evaluate(inner, arguments)?)),
-            Expr::Binary(operator, a, b) => {
-                let (a, b) = (self.evaluate(a, arguments)?, self.evaluate(b, arguments)?);
-                operators::binary(*operator, &a, &b)
-            }
+            Expr::Binary(..) => self.chain(expr, arguments),
             Expr::Index(value, from, to) => {
                 let value = self.evaluate(value, arguments)?;
                 let from = self.evaluate(from, arguments)?;
@@ -122,6 +137,27 @@ impl Context<'_> {
                 self.evaluate(if condition.is_true() { yes } else { no }, arguments)
             }
         }
+    }
+
+    /// Operators group to the left, so a long sum is a deep tree. Going through
+    /// it in a loop keeps it off the stack.
+    fn chain(
+        &mut self,
+        expr: &Expr,
+        arguments: &BTreeMap<String, Vector>,
+    ) -> Result<Vector, String> {
+        let mut first = expr;
+        let mut rest = Vec::new();
+        while let Expr::Binary(operator, a, b) = first {
+            rest.push((*operator, b));
+            first = a;
+        }
+        let mut value = self.evaluate(first, arguments)?;
+        for (operator, b) in rest.into_iter().rev() {
+            let b = self.evaluate(b, arguments)?;
+            value = operators::binary(operator, &value, &b)?;
+        }
+        Ok(value)
     }
 
     fn name(&mut self, name: &str, arguments: &BTreeMap<String, Vector>) -> Result<Vector, String> {

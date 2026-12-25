@@ -34,7 +34,8 @@ pub(super) fn call(name: &str, x: &Vector, cx: &mut Context<'_>) -> Option<Outco
             let places = cx.scale(x).unwrap_or_else(|_| (0..x.len()).map(|at| at as f64).collect());
             spectrum::forward(x, &places, window)
         }),
-        "ifft" => Ok(spectrum::inverse(x)),
+        // The spectrum does not tell how many samples it came from.
+        "ifft" => Ok(spectrum::inverse(x, cx.plots.current().scale().map_or(0, Vector::len))),
         _ => return None,
     })
 }

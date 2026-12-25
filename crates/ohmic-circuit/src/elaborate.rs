@@ -121,6 +121,10 @@ impl Elaborator {
             let message = format!("no element uses a model `{model}`");
             self.scopes.error(code::UNKNOWN_MODEL, message, start);
         }
+        for (inductor, _) in changes.inductances {
+            let message = format!("there is no inductor `{inductor}`");
+            self.scopes.error(code::UNKNOWN_ELEMENT, message, start);
+        }
         for (source, ..) in changes.waveforms {
             let message = format!("there is no source `{source}`");
             self.scopes.error(code::UNKNOWN_ELEMENT, message, start);

@@ -177,3 +177,46 @@ fn a_change_to_nothing_is_an_error() {
         assert!(error.starts_with("test.cir:") && error.contains(name), "{error}");
     }
 }
+
+#[test]
+fn a_coupling_follows_an_altered_inductor() {
+    let circuit = "Coupled\nV1 a 0 dc 1 ac 1\nR1 a b 1k\nL1 b 0 1m\nL2 c 0 4m\nK1 L1 L2 0.5\n\
+                   R2 c 0 1k\n";
+    let script = "ac lin 1 100k 100k\necho = $&vm(c)\nalter l1 = 9m\nac lin 1 100k 100k\n\
+                  echo = $&vm(c)\necho = $&@l1[inductance]\nreset\nac lin 1 100k 100k\n\
+                  echo = $&vm(c)";
+    let expected = [(1.996565e-1, 1e-6), (1.490104e-1, 1e-6), (9e-3, 0.0), (1.996565e-1, 1e-6)];
+    compare(circuit, script, &expected);
+    let (_, shown) = run(circuit, "alter l9 = 1m\nalter l1 = 0/1-1m\nac lin 1 1k 1k");
+    assert_eq!(shown.errors.len(), 2, "{:?}", shown.errors);
+    assert!(shown.errors[0].contains("there is no inductor `l9`"), "{:?}", shown.errors);
+}
+
+#[test]
+fn reset_takes_back_options() {
+    let circuit = "Warm\nV1 a 0 1\nR1 a 0 1k tc1=0.01\n";
+    let script = "option temp = 100\nop\necho = $&i(v1)\nreset\nop\necho = $&i(v1)";
+    compare(circuit, script, &[(-5.78035e-4, 1e-6), (-1e-3, 1e-6)]);
+}
+
+#[test]
+fn complex_vectors_count_with_their_real_part_in_text() {
+    let circuit = "Filter\nV1 a 0 dc 1 ac 1\nR1 a b 1k\nC1 b 0 1u\n";
+    let script = "ac lin 1 159 159\necho = $&v(b)\nif $&v(b) > 0.4\necho = 1\nend\n\
+                  alter r1 = $&v(b)\necho = $&@r1[resistance]";
+    let real = 1.0 / (1.0 + (std::f64::consts::TAU * 0.159_f64).powi(2));
+    compare(circuit, script, &[(real, 1e-6), (1.0, 0.0), (real, 1e-6)]);
+}
+
+#[test]
+fn the_inverse_transform_restores_a_transient() {
+    // 41 points are padded to 64 for the transform.
+    let script = "tran 1u 40u\nlinearize v(out)\nlet back = ifft(fft(v(out)))\n\
+                  echo = $&length(back)\necho = $&vecmax(abs(back-v(out)))+1";
+    let (_, shown) = run(PULSE, script);
+    assert_eq!(shown.errors, [""; 0]);
+    assert!(shown.out.starts_with("= 41\n"), "{}", shown.out);
+    let off = shown.out.lines().nth(1).unwrap();
+    let off: f64 = off.trim_start_matches("= ").trim_end_matches("+1").parse().unwrap();
+    assert!(off < 1e-9, "{off}");
+}

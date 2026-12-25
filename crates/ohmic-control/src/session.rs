@@ -165,6 +165,23 @@ impl NetlistSimulator {
         outcome
     }
 
+    /// Changes an inductor before the netlist is compiled, so that the mutual
+    /// inductance of its couplings follows.
+    fn alter_inductance(&mut self, device: &str, value: f64) -> Result<(), String> {
+        if !value.is_finite() {
+            return Err(format!("the inductance of `{device}` cannot be {value}"));
+        }
+        let kept = self.changes.inductances.clone();
+        self.changes.inductances.retain(|(name, _)| name != device);
+        self.changes.inductances.push((device.to_owned(), value));
+        let result = self.build(None).map(|_| ());
+        if result.is_err() {
+            self.changes.inductances = kept;
+        }
+        self.changed();
+        result
+    }
+
     /// Forgets the compiled circuit, because it is no longer right.
     fn changed(&mut self) {
         self.compiled = None;
@@ -277,7 +294,11 @@ impl Simulator for NetlistSimulator {
         let &[value] = values else {
             return Err(format!("one value is needed, not {}", values.len()));
         };
-        if device.starts_with('k') {
+        let own = device.rsplit('.').next().unwrap_or(device);
+        if own.starts_with('l') && matches!(parameter, None | Some("l" | "inductance")) {
+            return self.alter_inductance(device, value);
+        }
+        if own.starts_with('k') {
             return Err(format!("the coupling `{device}` cannot be changed yet"));
         }
         let parameter = match parameter {
@@ -343,6 +364,7 @@ impl Simulator for NetlistSimulator {
         self.parameters.clone_from(&self.next_parameters);
         self.changes = Changes::default();
         self.settings.clear();
+        self.options.clear();
         self.last = None;
         self.changed();
         self.compile(None).map(|_| ())

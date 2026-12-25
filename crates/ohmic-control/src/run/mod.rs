@@ -15,11 +15,11 @@ use ohmic_base::CancelToken;
 use ohmic_session::Random;
 
 use crate::expr::Definitions;
-use crate::lexer::{Line, Redirect, redirect};
+use crate::lexer::{Line, Redirect, redirect, unquoted, words};
 use crate::plot::Plots;
 use crate::simulator::{Console, Simulator};
 use crate::tree::{Node, Script};
-use crate::variables::{Setting, Variables, substitute};
+use crate::variables::{Setting, Variables, enclosed, substitute};
 
 /// Deepest nesting of files that `source` each other.
 const MAX_SOURCES: usize = 20;
@@ -92,6 +92,8 @@ pub struct Interpreter<'a> {
     errors: usize,
     simulated: bool,
     sources: usize,
+    /// How many loops the present command is in.
+    loops: usize,
 }
 
 impl<'a> Interpreter<'a> {
@@ -119,6 +121,7 @@ impl<'a> Interpreter<'a> {
             errors: 0,
             simulated: false,
             sources: 0,
+            loops: 0,
         };
         interpreter.take_constants();
         interpreter
@@ -203,7 +206,14 @@ impl<'a> Interpreter<'a> {
     }
 
     /// Runs `body` as long as `more` says, with the number of the round.
-    fn repeat(&mut self, body: &[Node], mut more: impl FnMut(&mut Self, usize) -> bool) -> Flow {
+    fn repeat(&mut self, body: &[Node], more: impl FnMut(&mut Self, usize) -> bool) -> Flow {
+        self.loops += 1;
+        let flow = self.rounds(body, more);
+        self.loops -= 1;
+        flow
+    }
+
+    fn rounds(&mut self, body: &[Node], mut more: impl FnMut(&mut Self, usize) -> bool) -> Flow {
         let mut round = 0;
         while more(self, round) {
             round += 1;
@@ -238,20 +248,21 @@ impl<'a> Interpreter<'a> {
 
     fn foreach(&mut self, line: &Line, body: &[Node]) -> Flow {
         let Some(text) = self.substituted(line) else { return Flow::Next };
-        // Parentheses around the list are common and mean nothing.
-        let mut words = text
-            .split(|c: char| c.is_whitespace() || c == ',')
-            .map(|word| word.trim_matches(['(', ')', '"']))
-            .filter(|word| !word.is_empty())
-            .map(ToOwned::to_owned);
-        let Some(variable) = words.next() else {
+        let (variable, list) = text.split_once(char::is_whitespace).unwrap_or((&text, ""));
+        if variable.is_empty() {
             self.fail(line, "expected `foreach variable value ...`");
             return Flow::Next;
-        };
-        let words: Vec<String> = words.collect();
+        }
+        // Parentheses around the list are common and mean nothing, unlike
+        // those in `v(out)`.
+        let words: Vec<String> = words(without_parentheses(list))
+            .iter()
+            .map(|word| without_parentheses(unquoted(word)).to_owned())
+            .filter(|word| !word.is_empty())
+            .collect();
         self.repeat(body, |this, round| {
             let Some(word) = words.get(round) else { return false };
-            this.variables.insert(variable.clone(), Setting::Text(word.clone()));
+            this.variables.insert(variable.to_owned(), Setting::Text(word.clone()));
             true
         })
     }
@@ -261,10 +272,22 @@ impl<'a> Interpreter<'a> {
         let text = self.substituted(line)?;
         let levels = if text.is_empty() { Some(1) } else { text.parse().ok() };
         let levels = levels.filter(|levels| *levels > 0);
-        if levels.is_none() {
+        let Some(levels) = levels else {
             self.fail(line, &format!("`{text}` is not a number of loops"));
+            return None;
+        };
+        if levels > self.loops {
+            let keyword = line.keyword();
+            self.fail(
+                line,
+                &match self.loops {
+                    0 => format!("`{keyword}` is not in a loop"),
+                    open => format!("`{keyword} {levels}` is in {open} loops only"),
+                },
+            );
+            return None;
         }
-        levels
+        Some(levels)
     }
 
     /// Evaluates the condition of a block. `None` means that it has no value.
@@ -426,6 +449,15 @@ impl<'a> Interpreter<'a> {
 
     fn is_set(&self, name: &str) -> bool {
         self.variables.contains_key(name)
+    }
+}
+
+/// The text without the parentheses around the whole of it.
+fn without_parentheses(text: &str) -> &str {
+    let text = text.trim();
+    match enclosed(text, '(', ')') {
+        Some((inside, length)) if length == text.len() => inside.trim(),
+        _ => text,
     }
 }
 

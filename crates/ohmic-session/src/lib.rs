@@ -51,6 +51,10 @@ pub struct Session {
     source: Arc<(PathBuf, String)>,
     /// Parameters given when the netlist was loaded.
     overrides: Vec<(String, f64)>,
+    /// Changes of a script, made again whenever the netlist is compiled.
+    changes: Changes,
+    /// What [`alter`](Self::alter) changed since then.
+    altered: Vec<DeviceSetting>,
 }
 
 impl Session {
@@ -71,11 +75,11 @@ impl Session {
         text: String,
         overrides: &[(String, f64)],
     ) -> (Option<Self>, Loaded) {
-        Self::compile(Arc::new((path, text)), overrides.to_vec())
+        Self::parse_changed(path, text, overrides, &Changes::default())
     }
 
-    /// Like [`parse`](Self::parse), with the changes that a script made.
-    /// [`run_points`](Self::run_points) compiles without them.
+    /// Like [`parse`](Self::parse), with the changes that a script made. They
+    /// hold at every point of a sweep too.
     #[must_use]
     pub fn parse_changed(
         path: PathBuf,
@@ -83,18 +87,20 @@ impl Session {
         overrides: &[(String, f64)],
         changes: &Changes,
     ) -> (Option<Self>, Loaded) {
-        let mut loaded =
-            ohmic_circuit::load_changed(path.clone(), text.clone(), overrides, changes);
-        let (source, overrides) = (Arc::new((path, text)), overrides.to_vec());
-        (loaded.deck.take().map(|deck| Self { deck, source, overrides }), loaded)
+        Self::compile(Arc::new((path, text)), overrides.to_vec(), changes.clone())
     }
 
     fn compile(
         source: Arc<(PathBuf, String)>,
         overrides: Vec<(String, f64)>,
+        changes: Changes,
     ) -> (Option<Self>, Loaded) {
-        let mut loaded = ohmic_circuit::load(source.0.clone(), source.1.clone(), &overrides);
-        (loaded.deck.take().map(|deck| Self { deck, source, overrides }), loaded)
+        let (path, text) = (source.0.clone(), source.1.clone());
+        let mut loaded = ohmic_circuit::load_changed(path, text, &overrides, &changes);
+        let altered = Vec::new();
+        let session =
+            loaded.deck.take().map(|deck| Self { deck, source, overrides, changes, altered });
+        (session, loaded)
     }
 
     /// The analyses the netlist asks for.
@@ -137,14 +143,18 @@ impl Session {
     /// Changes a parameter of one device in the compiled circuit.
     ///
     /// Netlist expressions are not evaluated again: to change a `.param`, load
-    /// the netlist with an override or use [`Variation::parameters`].
+    /// the netlist with an override or use [`Variation::parameters`]. The
+    /// change also holds at the points of a sweep.
     pub fn alter(&mut self, setting: &DeviceSetting) -> SimResult<()> {
         let DeviceSetting { instance, parameter, value } = setting;
         let circuit = &mut self.deck.circuit;
         for batch in &mut circuit.batches {
             if batch.set_parameter(instance, parameter, *value)? {
                 // Values derived from temperature may depend on the parameter.
-                return batch.set_temperature(&circuit.options);
+                batch.set_temperature(&circuit.options)?;
+                self.altered.retain(|old| (&old.instance, &old.parameter) != (instance, parameter));
+                self.altered.push(setting.clone());
+                return Ok(());
             }
         }
         Err(SimError::Request(format!("there is no parameter `{parameter}` on `{instance}`")))
@@ -246,14 +256,20 @@ impl Session {
             self.clone()
         } else {
             let overrides = variation::merged(&self.overrides, &variation.parameters);
-            let (session, loaded) = Self::compile(Arc::clone(&self.source), overrides);
+            let (session, loaded) =
+                Self::compile(Arc::clone(&self.source), overrides, self.changes.clone());
             outcome.diagnostics = loaded.diagnostics;
             outcome.sources = loaded.sources;
-            let Some(session) = session else {
+            let Some(mut session) = session else {
                 let message = "the netlist has errors at this point".to_owned();
                 outcome.error = Some(SimError::Request(message));
                 return outcome;
             };
+            let again = self.altered.iter().try_for_each(|setting| session.alter(setting));
+            if let Err(error) = again {
+                outcome.error = Some(error);
+                return outcome;
+            }
             session
         };
         if let Err(error) = session.run_selected(settings, &mut outcome) {

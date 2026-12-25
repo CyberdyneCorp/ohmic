@@ -70,6 +70,18 @@ impl ScriptRun {
         if output.closed {
             return Ok(After::Stop(SUCCESS));
         }
+        let common = &args.common;
+        let asked = common.output.is_some()
+            || !common.analysis.is_empty()
+            || writes_data_to_stdout(common)?;
+        let follows =
+            report.ending == Ending::Finished && (asked || self.simulator.shows_results());
+        let has_steps = |session: Session| !session.deck().steps.is_empty();
+        if report.simulated && !follows && self.simulator.session().is_ok_and(has_steps) {
+            console.warning(
+                "`.step` has no effect here: the script ran once, with the values in the netlist",
+            );
+        }
         let failed = if report.errors > 0 {
             SIMULATION
         } else if console.strict_failure() {
@@ -85,11 +97,7 @@ impl ScriptRun {
             }
             Ending::Finished => {}
         }
-        let common = &args.common;
-        let asked = common.output.is_some()
-            || !common.analysis.is_empty()
-            || writes_data_to_stdout(common)?;
-        if asked || self.simulator.shows_results() {
+        if follows {
             let session = self.simulator.session().map_err(Failure::usage)?;
             return Ok(After::Analyses(Box::new(session), failed));
         }

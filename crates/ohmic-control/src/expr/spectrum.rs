@@ -70,21 +70,30 @@ pub(super) fn forward(x: &Vector, scale: &[f64], window: Window) -> Vector {
     x.with(Data::Complex(amplitudes(padded(weighted), x.len())))
 }
 
-/// `ifft(x)`: the signal whose amplitudes [`forward`] gives.
-pub(super) fn inverse(x: &Vector) -> Vector {
+/// `ifft(x)`: the signal whose amplitudes [`forward`] gives. `samples` is the
+/// length that the signal had if [`forward`] had to pad it. Any other number
+/// stands for a signal that was not padded.
+pub(super) fn inverse(x: &Vector, samples: usize) -> Vector {
     let half = (x.len().max(2) - 1).next_power_of_two();
     let count = 2 * half;
     let mut values = vec![Complex64::ZERO; count];
     for (at, value) in x.data.iter().enumerate() {
-        if at == 0 || at == half {
+        if at == 0 {
             values[at] = value;
+        } else if at == half {
+            // This one is its own partner, and `forward` doubles it too.
+            values[at] = value / 2.0;
         } else {
             values[at] = value / 2.0;
             values[count - at] = value.conj() / 2.0;
         }
     }
     butterflies(&mut values, 1.0);
-    x.with(Data::Real(values.into_iter().map(|value| value.re).collect()))
+    let fits = samples > 1 && samples.next_power_of_two() == count;
+    let samples = if fits { samples } else { count };
+    values.truncate(samples);
+    let share = samples as f64 / count as f64;
+    x.with(Data::Real(values.into_iter().map(|value| value.re * share).collect()))
 }
 
 /// A window, which makes signals that do not fit the time span spread less.
@@ -192,10 +201,15 @@ mod tests {
 
     #[test]
     fn the_inverse_restores_the_signal() {
-        let signal = wave(32);
-        let back = inverse(&plain(signal.clone())).data.reals();
-        for (a, b) in signal.iter().zip(back) {
-            assert!((a - b).abs() < 1e-13);
+        for count in [2, 32, 100, 501] {
+            // The slope has a part at the highest frequency.
+            let slope = |(at, value): (usize, f64)| value + 0.1 * at as f64;
+            let signal: Vec<f64> = wave(count).into_iter().enumerate().map(slope).collect();
+            let back = inverse(&plain(signal.clone()), count).data.reals();
+            assert_eq!(back.len(), count);
+            for (a, b) in signal.iter().zip(back) {
+                assert!((a - b).abs() < 1e-11, "{a} {b} of {count}");
+            }
         }
     }
 

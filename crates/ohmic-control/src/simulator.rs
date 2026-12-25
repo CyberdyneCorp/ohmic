@@ -66,7 +66,8 @@ pub trait Simulator {
     fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), String>;
 
     /// Builds the circuit again from the netlist, without the changes made by
-    /// [`alter`](Self::alter) and [`alter_model`](Self::alter_model).
+    /// [`alter`](Self::alter), [`alter_model`](Self::alter_model) and
+    /// [`set_option`](Self::set_option).
     fn reset(&mut self) -> Result<(), String>;
 
     /// A quantity of a device, such as `gm`, at every point of the last

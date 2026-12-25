@@ -171,6 +171,38 @@ fn break_and_continue_can_leave_several_loops() {
 }
 
 #[test]
+fn a_misplaced_break_is_an_error_and_the_script_goes_on() {
+    let (report, shown) =
+        run("break\necho a\nforeach i 1 2\necho $i\nbreak 3\nend\ncontinue\necho b");
+    assert_eq!(report.ending, Ending::Finished);
+    assert_eq!(shown.out, "a\n1\n2\nb\n");
+    assert_eq!(shown.errors.len(), 4, "{:?}", shown.errors);
+}
+
+#[test]
+fn foreach_keeps_the_parentheses_of_names() {
+    let text = "foreach n v(a) v(a,b),v(c)\necho -n <$n\nend\necho\n\
+                foreach n ( 1 2 )\necho -n $n\nend\nforeach n (3,4) \"5 6\"\necho -n _$n\nend\necho";
+    let text = text.replace('<', "=");
+    assert_eq!(output(&text), "=v(a)=v(a,b)=v(c)\n12_3 4_5 6\n");
+}
+
+#[test]
+fn odd_text_does_not_stop_the_program() {
+    let long = "+1".repeat(20_000);
+    let (_, shown) = run(&format!(
+        "echo $gr\u{f6}\u{df}e\nlet x = 1{long}\nlet y = 1{}\necho on",
+        "[0]".repeat(20_000)
+    ));
+    assert_eq!(shown.errors.len(), 3, "{:?}", shown.errors);
+    assert!(shown.out.ends_with("on\n"));
+    let nested = format!("define f(x) {}f(x){}\nprint f(1)", "abs(".repeat(50), ")".repeat(50));
+    assert_eq!(run(&nested).1.errors.len(), 1);
+    // Long sums that people write do work.
+    assert_eq!(output(&format!("echo $&(1{})", "+1".repeat(1900))), "1901\n");
+}
+
+#[test]
 fn variables_and_vectors_replace_their_names() {
     let text = "set name = \"two words\"\nset list = ( a b c )\nset n = 5\nlet v = vector(3)*2\n\
                 echo $name $#list $list[2] $list[2-3] $?n $?none {$n}um\necho $&v $&v[1] $&shared";
@@ -320,6 +352,21 @@ fn files_are_written_but_never_over_the_netlist() {
     let last = data.lines().last().unwrap();
     assert_eq!(last, " 3.00000000e+00  9.00000000e+00  3.00000000e+00  1.80000000e+01 ");
     assert!(shown.out.contains("4.000000e+00\t9.000000e+00"), "{}", shown.out);
+}
+
+#[test]
+fn vectors_of_two_plots_are_written_apart() {
+    let folder = std::env::temp_dir().join(format!("ohmic-plots-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let raw = folder.join("two.raw").display().to_string();
+    let text = format!(
+        "tran 1 2\nsetplot new\nlet s = vector(3)\nlet w = s*2\nwrite {raw} tran1.v(out) w\n\
+         destroy all\nload {raw}\necho $plots\nprint line length(w)"
+    );
+    let shown = output(&text);
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(shown.contains("const tran1 unknown1\n"), "{shown}");
+    assert!(shown.contains("length(w) = 3.0"), "{shown}");
 }
 
 #[test]

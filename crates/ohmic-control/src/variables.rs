@@ -59,7 +59,8 @@ pub(crate) trait Lookup {
     /// The words of a variable.
     fn variable(&self, name: &str) -> Option<Vec<String>>;
 
-    /// The values of `$&expression` as text.
+    /// The values of `$&expression` as text. As in ngspice only the real part
+    /// of complex values counts, so that they can take the place of numbers.
     fn vector(&mut self, expression: &str) -> Result<String, String>;
 }
 
@@ -109,7 +110,9 @@ fn reference(text: &str, lookup: &mut dyn Lookup) -> (usize, Result<String, Stri
     // In `$file.txt` and `$a-$b` the name is shorter than it looks.
     let found = (1..=full)
         .rev()
-        .filter(|&end| end == full || name[end..].starts_with(['.', '-']))
+        .filter(|&end| {
+            end == full || name.get(end..).is_some_and(|rest| rest.starts_with(['.', '-']))
+        })
         .find_map(|end| lookup.variable(name.get(..end)?).map(|words| (end, words)));
     if kind == '?' {
         let set = if found.is_some() { "1" } else { "0" };
@@ -167,7 +170,7 @@ fn vector_reference(text: &str, lookup: &mut dyn Lookup) -> (usize, Result<Strin
 
 /// The text between a bracket at the start and its partner, and the length
 /// with both.
-fn enclosed(text: &str, open: char, close: char) -> Option<(&str, usize)> {
+pub(crate) fn enclosed(text: &str, open: char, close: char) -> Option<(&str, usize)> {
     if !text.starts_with(open) {
         return None;
     }

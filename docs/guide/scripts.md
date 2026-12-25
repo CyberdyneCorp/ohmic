@@ -26,10 +26,10 @@ The rules are those of `ngspice -b`:
 2. `quit` ends the program at once, and `quit 3` with exit code 3. The analyses of the netlist do not run.
 3. Otherwise the analyses of the netlist (`.tran` and so on) run if it asks for their results with
    `.print`, `.plot`, `.meas` or `.op`, or if you pass `--analysis`, `--output`, `--json` or a data format.
-   They run on the circuit as the script left it, with every `alter`.
+   They run on the circuit as the script left it, with every `alter`, at every `.step` point.
 4. If neither the script nor the netlist simulates anything, that is an error.
 
-`run` inside a script performs the analyses of the netlist. A command that fails is reported with its
+`run` inside a script performs the analyses of the netlist once: `.step` does not repeat a script. A command that fails is reported with its
 line and the script goes on. The exit code is then 1, unless `quit` gives another; ngspice returns 0.
 
 | Option | Meaning |
@@ -45,7 +45,7 @@ When results go to standard output as data, the text of the script goes to stand
 | Subject | Commands |
 | --- | --- |
 | Analyses | `op`, `dc`, `ac`, `tran`, `noise` with the arguments of the dot statement; `run` |
-| Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `alterparam x = 2` (needs `reset`), `reset`, `option reltol = 1e-5`, `listing`, `source file` |
+| Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `alterparam x = 2` (needs `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing`, `source file` |
 | Blocks | `if` `else` `end`, `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue` |
 | Variables | `set`, `unset`, `setseed`, `strcmp`, `echo` (`-n` stays on the line) |
 | Vectors | `let`, `unlet`, `print`, `print line`, `print col`, `display`, `compose`, `reshape`, `setscale`, `settype` |
@@ -66,7 +66,7 @@ Existing files are replaced, but never the netlist or a file it includes.
 
 `$name` is the value of a variable made by `set`. `$name[2]` is one word of a list, `$#name` their
 number, and `$?name` is 1 if the variable exists. `$&name` is the value of a vector or an
-expression: `$&v(out)`, `$&vecmax(v(out))`. `{$name}` separates a name from the text after it.
+expression: `$&v(out)`, `$&vecmax(v(out))`. Of complex values it is the real part. `{$name}` separates a name from the text after it.
 Variables that ngspice reads work too, among them `numdgt`, `csnumprec`, `width`, `height`,
 `inputdir` (the folder of the netlist), `units=degrees`, `filetype=ascii`, `wr_singlescale`, `wr_vecnames`, `specwindow` and `nfreqs`.
 
@@ -84,6 +84,6 @@ refer to the current plot, which is the newest one unless `setplot` chooses anot
 - Functions of each value: `abs mag ph cph db re im conj j sqrt exp ln log log10 sin cos tan sinh cosh tanh atan atanh
   floor ceil nint pos unwrap`. `log` is the natural logarithm.
 - Functions of the whole vector: `length mean stddev norm avg vecmin vecmax vecd m3avg sortorder deriv integ
-  interpolate group_delay fft ifft`.
+  interpolate group_delay fft ifft`. `ifft(fft(x))` gives `x` back as long as the plot of `x` is the current one.
 - New vectors: `vector(n) unitvec(n) cvector(n) rnd sunif sgauss exponential poisson`.
 - `vm(x) vp(x) vdb(x) vr(x) vi(x)` as in `.print`, also with two nodes, and `vg(x)` for the group delay.

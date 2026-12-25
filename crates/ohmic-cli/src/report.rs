@@ -135,7 +135,9 @@ impl<'a> Report<'a> {
     fn show_problems(&mut self, outcome: &PointOutcome) {
         let own = !outcome.sources.is_empty();
         let sources = if own { &outcome.sources[..] } else { self.sources };
-        for diagnostic in &outcome.diagnostics {
+        // Every point compiles the netlist, but `run` has dealt with its script.
+        let is_new = |found: &&Diagnostic| found.code != ohmic_control::SCRIPT_SKIPPED;
+        for diagnostic in outcome.diagnostics.iter().filter(is_new) {
             self.invalid |= diagnostic.severity == ohmic_base::Severity::Error;
             if !self.shown.contains(diagnostic) {
                 self.console.diagnostic(diagnostic, sources);

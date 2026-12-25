@@ -49,6 +49,7 @@ not row by row.
 | `inoise_total` | Too large with few points per decade: 89 %, 7.6 % and 0.7 % with 3, 30 and 300 | Within 0.03 % with 3 |
 | `log10` of a complex number | The imaginary part is that of `ln` | Both parts divided by ln 10 |
 | `unwrap` with `units=degrees` | The first value stays in radians | Degrees |
+| `ifft(fft(x))` | Mixes in an imaginary part | `x`, as real numbers |
 | `fft(x)` of complex values | Transforms them | Uses the real parts |
 | `unset numdgt` | Keeps the number of digits | Goes back to 6 |
 | `.save` in the netlist | Limits what scripts see | Scripts see everything |
