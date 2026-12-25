@@ -2,7 +2,7 @@
 
 use ohmic_base::{SimError, SimResult};
 use ohmic_device::{Circuit, Integration, Options, UnknownKind};
-use ohmic_results::{Quantity, Run};
+use ohmic_results::{Progress, Quantity, Run};
 
 use crate::breakpoints::Breakpoints;
 use crate::evaluate::{Conditions, Solution};
@@ -89,6 +89,9 @@ pub(crate) fn run(
         (solution, newton.evaluation.q.clone())
     };
 
+    let work = &mut newton.work;
+    work.start_iterations = std::mem::take(&mut work.iterations);
+
     let scale = output::scale("time", Quantity::Time);
     run.sink.begin(&output::table(circuit, "tran", false, Some(scale)))?;
     let limits = window.limits();
@@ -121,6 +124,7 @@ pub(crate) fn run(
         }
         writer.progress(run, time / window.stop);
     }
+    run.observer.progress(&Progress::Finished(march.newton.work));
     run.sink.end()
 }
 
@@ -181,6 +185,7 @@ impl March<'_> {
                         return Ok(());
                     }
                     Verdict::Reject { step, row } => {
+                        self.newton.work.rejected_steps += 1;
                         if self.stepper.reject(step, proposal.order) {
                             continue;
                         }
@@ -188,6 +193,7 @@ impl March<'_> {
                     }
                 },
                 Err(error) if is_recoverable(&error) => {
+                    self.newton.work.failed_steps += 1;
                     if self.stepper.reject(proposal.step * CUT_AFTER_FAILURE, 1) {
                         continue;
                     }
@@ -273,6 +279,7 @@ impl March<'_> {
         self.solution = solution;
         self.history.push(proposal.time, &self.solution.x, &self.newton.evaluation.q, &self.rates);
         self.stepper.accept(proposal, step, order);
+        self.newton.work.accepted_steps += 1;
     }
 }
 

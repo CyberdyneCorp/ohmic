@@ -3,6 +3,7 @@
 use ohmic_base::{CancelToken, SimError, SimResult, Unknown};
 use ohmic_device::{Circuit, Topology, UnknownKind};
 use ohmic_linalg::{LinalgError, SparseLu};
+use ohmic_results::Work;
 
 use crate::evaluate::{Conditions, Evaluation, Solution};
 use crate::matrix::MatrixMap;
@@ -111,6 +112,8 @@ impl Worst {
 pub(crate) struct Newton {
     /// The last device evaluation.
     pub(crate) evaluation: Evaluation,
+    /// What has been done so far.
+    pub(crate) work: Work,
     map: MatrixMap,
     solver: Box<dyn SparseLu<f64>>,
     values: Vec<f64>,
@@ -127,6 +130,7 @@ impl Newton {
         let map = MatrixMap::new(topology);
         Ok(Self {
             evaluation: Evaluation::new(topology),
+            work: Work::default(),
             solver: solver::prepare(map.pattern())?,
             values: vec![0.0; map.len()],
             factored: Vec::with_capacity(map.len()),
@@ -160,6 +164,7 @@ impl Newton {
         let mut worst = Worst::default();
         for iterations in 1..=limit {
             cancel.check()?;
+            self.work.iterations += 1;
             self.linearise(circuit, problem, &solution, first)?;
             let residual = self.worst_residual(circuit);
             self.compute_update(&circuit.topology)?;
@@ -259,6 +264,7 @@ impl Newton {
         // A linear circuit keeps its matrix, and factoring is the costly part.
         if self.values != self.factored {
             self.factored.clear();
+            self.work.factorizations += 1;
             self.solver.factor(&self.values).map_err(|error| solver_error(topology, error))?;
             self.factored.extend_from_slice(&self.values);
         }

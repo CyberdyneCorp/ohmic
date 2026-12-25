@@ -155,6 +155,26 @@ pub enum Progress {
     Fraction(f64),
     /// Plain Newton iteration failed and this fallback is being tried.
     Fallback(&'static str),
+    /// A transient analysis has finished, with this much work.
+    Finished(Work),
+}
+
+/// How much work an analysis took, for judging the speed of the simulator.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Work {
+    /// Newton iterations of the operating point.
+    pub start_iterations: u64,
+    /// Newton iterations of all time steps, rejected ones included.
+    pub iterations: u64,
+    /// Matrices factored. A matrix that did not change is not factored again.
+    pub factorizations: u64,
+    /// Time steps kept.
+    pub accepted_steps: u64,
+    /// Time steps whose error was too large.
+    pub rejected_steps: u64,
+    /// Time steps for which Newton iteration failed.
+    pub failed_steps: u64,
 }
 
 /// Watches a running analysis. It must return quickly.
