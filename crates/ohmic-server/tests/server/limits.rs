@@ -179,7 +179,6 @@ fn odd_netlists_neither_crash_nor_hang() {
 }
 
 #[test]
-#[ignore = "`Breakpoints::after` in ohmic-engine walks through every corner and never ends"]
 fn a_waveform_with_countless_corners_can_be_stopped() {
     let server = Running::limited(|limits| limits.run_time = Duration::from_secs(1));
     let netlist = "t\nV1 a 0 pulse(0 1 0 0 0 0 1e-30)\nR1 a 0 1\n.tran 1n 1 0 1e-30\n";

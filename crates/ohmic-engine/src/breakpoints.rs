@@ -42,21 +42,17 @@ impl<'a> Breakpoints<'a> {
             next = next.min(extra);
         }
         for batch in &self.circuit.batches {
-            let mut from = time;
-            while let Some(corner) = batch.next_breakpoint(from) {
-                // A device that returns the same time for ever would hang us.
-                if corner.is_nan() || corner <= from {
-                    return Err(SimError::Request(format!(
-                        "a device reported a breakpoint at {corner:e} s when asked for one after \
-                         {from:e} s"
-                    )));
-                }
-                if corner > distinct {
-                    next = next.min(corner);
-                    break;
-                }
-                from = corner;
+            // Asking from `distinct` skips corners that count as this one, however
+            // many a very short period puts there.
+            let Some(corner) = batch.next_breakpoint(distinct) else { continue };
+            // A device that returns the same time for ever would hang us.
+            if corner.is_nan() || corner <= distinct {
+                return Err(SimError::Request(format!(
+                    "a device reported a breakpoint at {corner:e} s when asked for one after \
+                     {distinct:e} s"
+                )));
             }
+            next = next.min(corner);
         }
         // A corner next to the end would leave a step too short to take.
         Ok(if self.stop - next <= self.spacing_at(next) { self.stop } else { next })

@@ -208,8 +208,6 @@ room runs out, the oldest finished jobs are forgotten first.
 
 - A job notices that it should stop between steps of its work. One factorisation of a large matrix, or
   `.pz` and `.sens` on a large circuit, finishes first.
-- A source with an extremely short period, such as 1e-30 s, can keep a transient analysis busy for ever.
-  Neither the time limit nor cancelling frees its thread until the server restarts.
 - The limits for results count the numbers. The memory in use can be about twice that, and the
   circuits themselves come on top. Run the server in a container or service with a memory limit when strangers use it.
 - The sweep points of one job run one after another. Submit several jobs to use several cores.
