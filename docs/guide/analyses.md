@@ -5,7 +5,7 @@ A netlist may ask for several analyses. They run in the order written.
 | Statement | What it computes |
 | --- | --- |
 | `.op` | The operating point |
-| `.dc V1 start stop step [V2 start stop step]` | Operating points over the value of a source, a resistor or `temp`. The first sweep varies fastest |
+| `.dc V1 start stop step [V2 start stop step]` | Operating points over the value of a source, a resistor or `temp`, which expressions with `temper` follow. The first sweep varies fastest |
 | `.tran step stop [start [max_step]] [uic]` | Waveforms over time |
 | `.ac dec\|oct\|lin points start stop` | Small-signal response over frequency |
 | `.noise v(out[,ref]) V1 dec\|oct\|lin points start stop` | Noise density at the output, and referred to source `V1` |
@@ -91,6 +91,7 @@ R3 a   out 16.6
 
 - `z0` is the reference impedance, 50 ohms by default. It is in series with the source in **every** analysis, as in
   ngspice, so the operating point sees it too.
+- `pwr` and `freq` make the port send a cosine in `.tran`. Its amplitude behind `z0` is `2 sqrt(pwr z0)`, as in ngspice.
 - The columns are `s_1_1`, `s_2_1` and so on, the same with `y` and `z`, and `rbase`, the impedance of port 1. `z0_2` appears
   when port 2 has another one. A matrix that does not exist is `NaN`.
 - With noise, `cy_1_1` and so on are the correlations of the noise currents of the shorted ports in A²/Hz. Two ports also have the

@@ -82,5 +82,3 @@ pub const OPTION_IGNORED: &str = "W0703";
 pub const UNKNOWN_OUTPUT: &str = "W0704";
 /// An initial voltage is given for a node that does not exist.
 pub const UNKNOWN_INITIAL_NODE: &str = "W0705";
-/// A value depends on temperature but does not follow a temperature sweep.
-pub const FIXED_TEMPERATURE: &str = "W0706";

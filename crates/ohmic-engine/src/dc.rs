@@ -18,6 +18,9 @@ const ROUNDING: f64 = 1e-6;
 /// Longest sweep that is not taken for a typing error.
 const MOST_POINTS: f64 = 1e9;
 
+/// Compiles the circuit again for a temperature in degrees Celsius.
+pub type Recompile<'a> = dyn Fn(f64) -> SimResult<Circuit> + 'a;
+
 /// What a sweep changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Target {
@@ -137,8 +140,14 @@ fn find_target(circuit: &mut Circuit, sweep: &DcSweep) -> SimResult<Target> {
 }
 
 /// Runs `.dc`. All changes are made to a copy of the circuit, so that the
-/// original keeps every value whatever happens.
-pub(crate) fn run(original: &Circuit, sweeps: &[DcSweep], run: &mut Run<'_>) -> SimResult<()> {
+/// original keeps every value whatever happens. With `recompile`, a sweep of
+/// the temperature takes the circuit from there.
+pub(crate) fn run(
+    original: &Circuit,
+    sweeps: &[DcSweep],
+    recompile: Option<&Recompile<'_>>,
+    run: &mut Run<'_>,
+) -> SimResult<()> {
     let mut circuit = original.clone();
     let mut axes = Vec::with_capacity(sweeps.len());
     for sweep in sweeps {
@@ -158,9 +167,8 @@ pub(crate) fn run(original: &Circuit, sweeps: &[DcSweep], run: &mut Run<'_>) -> 
     let mut indices = vec![0; axes.len()];
     let mut near: Option<Solution> = None;
     let mut done = 0.0;
-    for (axis, &index) in axes.iter().zip(&indices) {
-        axis.apply(&mut circuit, index)?;
-    }
+    let everything = axes.len();
+    set(&mut circuit, &axes, &indices, everything, recompile)?;
     loop {
         let solution = solve_point(&circuit, &mut newton, near.as_ref(), run)?;
         if done == 0.0 {
@@ -174,14 +182,39 @@ pub(crate) fn run(original: &Circuit, sweeps: &[DcSweep], run: &mut Run<'_>) -> 
         writer.progress(run, done / total);
 
         let Some(changed) = advance(&mut indices, &axes) else { break };
-        for (axis, &index) in axes.iter().zip(&indices).take(changed + 1) {
-            axis.apply(&mut circuit, index)?;
-        }
+        set(&mut circuit, &axes, &indices, changed + 1, recompile)?;
         // The far end of a sweep is a poor guess for its beginning, and could
         // lead a circuit with several states to a different one.
         near = (changed == 0).then_some(solution);
     }
     run.sink.end()
+}
+
+/// Applies the first `changed` axes, whose indices are new.
+fn set(
+    circuit: &mut Circuit,
+    axes: &[Axis],
+    indices: &[usize],
+    mut changed: usize,
+    recompile: Option<&Recompile<'_>>,
+) -> SimResult<()> {
+    let mut points = axes.iter().zip(indices).take(changed);
+    let temperature = points.find(|(axis, _)| axis.target == Target::Temperature);
+    if let (Some((axis, &index)), Some(recompile)) = (temperature, recompile) {
+        let fresh = recompile(axis.value(index))?;
+        // The columns of the results cannot change during a sweep.
+        if fresh.topology.unknowns != circuit.topology.unknowns {
+            return Err(SimError::Request(
+                "the circuit has other nodes or branches at another temperature, which a sweep \
+                 cannot follow"
+                    .to_owned(),
+            ));
+        }
+        *circuit = fresh;
+        // The new circuit knows nothing of the other sweeps.
+        changed = axes.len();
+    }
+    axes.iter().zip(indices).take(changed).try_for_each(|(axis, &index)| axis.apply(circuit, index))
 }
 
 /// Moves to the next combination, the first axis fastest. Returns the last

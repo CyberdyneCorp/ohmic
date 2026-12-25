@@ -79,8 +79,13 @@ pub enum Waveform {
     Exp { v1: f64, v2: f64, td1: f64, tau1: f64, td2: f64, tau2: f64 },
     /// `pwl(t1 v1 ...) r=repeat td=delay`, as increasing times and their values.
     Pwl { points: Vec<(f64, f64)>, repeat: Option<f64>, delay: f64 },
-    /// `sffm(vo va fc mdi fs)`.
-    Sffm { vo: f64, va: f64, fc: f64, mdi: f64, fs: f64 },
+    /// `sffm(vo va fc mdi fs td phasem phasec)`.
+    Sffm { vo: f64, va: f64, fc: f64, mdi: f64, fs: f64, td: f64, phases: [f64; 2] },
+    /// `am(vo vmo vma fm fc td phasem phasec)`.
+    Am { vo: f64, vmo: f64, vma: f64, fm: f64, fc: f64, td: f64, phases: [f64; 2] },
+    /// `trnoise` and `trrandom`: random values that add to the DC value, as
+    /// times that never decrease and values with straight lines between them.
+    Random { points: Arc<[(f64, f64)]> },
 }
 
 /// What makes a voltage source a port of `.sp`.
@@ -91,6 +96,11 @@ pub struct PortSpec {
     /// Reference impedance in ohms. It lies in series with the source in
     /// every analysis.
     pub impedance: f64,
+    /// Peak power in watts that the port sends into a matched load in a
+    /// transient analysis.
+    pub power: f64,
+    /// Frequency of that power in hertz.
+    pub frequency: f64,
 }
 
 /// The settings of an independent source.

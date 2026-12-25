@@ -49,13 +49,14 @@ impl Interpreter<'_> {
     }
 
     fn alter_parameter(&mut self, text: &str) -> Done {
-        let (name, value) = text.split_once('=').ok_or("expected `alterparam name = value`")?;
-        let name = name.trim();
-        if name.contains(char::is_whitespace) {
-            return Err("parameters of subcircuits cannot be altered".to_owned());
-        }
+        let usage = "expected `alterparam name = value` or `alterparam subcircuit name = value`";
+        let (left, value) = text.split_once('=').ok_or(usage)?;
         let value = self.number(value)?;
-        self.simulator.alter_parameter(name, value)
+        match &words(left)[..] {
+            [name] => self.simulator.alter_parameter(name, value),
+            [subcircuit, name] => self.simulator.alter_subcircuit(subcircuit, name, value),
+            _ => Err(usage.to_owned()),
+        }
     }
 
     /// One value, or several as in `[ 0 5 1u ]` or `(0 5 1u)`.
@@ -88,6 +89,9 @@ fn target(text: &str) -> Result<(String, Option<String>, &str), String> {
         let (device, value) = text.split_once(char::is_whitespace).ok_or_else(usage)?;
         // `alter r1 resistance 4k` works in ngspice too.
         let value = value.trim();
+        if let Some((device, parameter)) = bracketed(device) {
+            return Ok((device.to_owned(), Some(parameter.to_owned()), value));
+        }
         let named = value.split_once(char::is_whitespace);
         return Ok(match named.filter(|(name, _)| name.starts_with(char::is_alphabetic)) {
             Some((name, value)) => (device.to_owned(), Some(name.to_owned()), value),

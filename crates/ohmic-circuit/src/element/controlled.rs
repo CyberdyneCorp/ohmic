@@ -149,7 +149,7 @@ impl Elaborator {
         self.add_expression(parts, ends, expr, current, params)
     }
 
-    fn add_expression(
+    pub(super) fn add_expression(
         &mut self,
         parts: Parts<'_>,
         ends: [Unknown; 2],

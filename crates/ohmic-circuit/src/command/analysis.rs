@@ -213,17 +213,4 @@ impl Elaborator {
             }
         }
     }
-
-    /// Constants that use `temper` keep their value in a temperature sweep.
-    pub(super) fn warn_about_temperature_sweep(&mut self) {
-        let sweeps_temperature = self.requests.analyses.iter().any(|analysis| {
-            matches!(analysis, AnalysisSpec::Dc(sweeps)
-                if sweeps.iter().any(|sweep| sweep.target == "temp"))
-        });
-        if let (true, Some(span)) = (sweeps_temperature, self.scopes.used_temperature) {
-            let message =
-                "this uses the circuit temperature and does not follow the `.dc temp` sweep";
-            self.scopes.warn(code::FIXED_TEMPERATURE, message, span);
-        }
-    }
 }

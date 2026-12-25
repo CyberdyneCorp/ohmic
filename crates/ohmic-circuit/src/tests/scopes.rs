@@ -199,8 +199,15 @@ fn runaway_subcircuits_stop() {
 fn temperature_is_known_to_expressions() {
     let deck = clean(".temp 50\n.param t={temper}\nR1 a 0 {t}\nR2 a 0 {temper+1}");
     assert_eq!((deck.ohms("r1"), deck.ohms("r2")), (50.0, 51.0));
-    let found = problems(".param t={temper}\nV1 a 0 1\nR1 a 0 {t}\n.dc temp 0 100 10");
-    assert_eq!(found, [("W0706", "temper".to_owned())]);
     // The temperature cannot depend on itself.
     assert_eq!(problems(".temp {temper+1}\nR1 a 0 1")[0].0, "E0203");
+}
+
+#[test]
+fn an_instance_can_give_a_parameter_of_the_body() {
+    let text = ".subckt s a r=1\n.param t=5 u={2*t}\nR1 a 0 {r}\nR2 a 0 {t}\nR3 a 0 {u}\n.ends\n\
+                X1 n s t=7\nX2 n s";
+    let deck = compile(text);
+    let ohms = |name: &str| ["r1", "r2", "r3"].map(|r| deck.ohms(&format!("{name}.{r}")));
+    assert_eq!((ohms("x1"), ohms("x2")), ([1.0, 7.0, 14.0], [1.0, 5.0, 10.0]));
 }

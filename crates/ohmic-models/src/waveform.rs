@@ -28,7 +28,13 @@ pub(crate) fn check(waveform: &Waveform) -> Result<(), String> {
             }
             (vec![*v1, *v2, *td1, *td2], vec![("tau1", *tau1), ("tau2", *tau2)])
         }
-        Waveform::Sffm { vo, va, fc, mdi, fs } => (vec![*vo, *va, *fc, *mdi, *fs], vec![]),
+        Waveform::Sffm { vo, va, fc, mdi, fs, td, phases: [a, b] } => {
+            (vec![*vo, *va, *fc, *mdi, *fs, *td, *a, *b], vec![])
+        }
+        Waveform::Am { vo, vmo, vma, fm, fc, td, phases: [a, b] } => {
+            (vec![*vo, *vmo, *vma, *fm, *fc, *td, *a, *b], vec![])
+        }
+        Waveform::Random { points } => return check_pwl(points, None, 0.0),
         Waveform::Pwl { points, repeat, delay } => return check_pwl(points, *repeat, *delay),
     };
     if finite.iter().any(|value| !value.is_finite()) {
@@ -85,9 +91,19 @@ pub(crate) fn value(waveform: &Waveform, time: f64) -> f64 {
             v1 + (v2 - v1) * (rise(*td1, *tau1) - rise(*td2, *tau2))
         }
         Waveform::Pwl { points, repeat, delay } => pwl(points, *repeat, time - delay),
-        Waveform::Sffm { vo, va, fc, mdi, fs } => {
-            vo + va * (TAU * fc * time + mdi * (TAU * fs * time).sin()).sin()
+        // As in ngspice, modulated sources are off until their delay is over.
+        Waveform::Sffm { td, .. } | Waveform::Am { td, .. } if time <= *td => 0.0,
+        Waveform::Sffm { vo, va, fc, mdi, fs, td, phases } => {
+            let t = TAU * (time - td);
+            let [signal, carrier] = phases.map(f64::to_radians);
+            vo + va * (fc * t + carrier + mdi * (fs * t + signal).sin()).sin()
         }
+        Waveform::Am { vo, vmo, vma, fm, fc, td, phases } => {
+            let t = TAU * (time - td);
+            let [signal, carrier] = phases.map(f64::to_radians);
+            vo + (vmo + vma * (fm * t + signal).sin()) * (fc * t + carrier).sin()
+        }
+        Waveform::Random { points } => pwl(points, None, time),
     }
 }
 
@@ -137,8 +153,8 @@ pub(crate) fn next_corner(waveform: &Waveform, time: f64) -> Option<f64> {
         Waveform::Sin { td, .. } => first_after(time, [*td]),
         Waveform::Exp { td1, td2, .. } => first_after(time, [*td1, *td2]),
         Waveform::Pwl { points, repeat, delay } => {
+            let Some(from) = repeat else { return next_point(points, time, *delay) };
             let given = points.iter().map(|point| point.0 + delay);
-            let Some(from) = repeat else { return first_after(time, given) };
             let end = points.last()?.0;
             let period = end - from;
             let cycle = ((time - delay - from) / period).floor().max(0.0);
@@ -151,8 +167,16 @@ pub(crate) fn next_corner(waveform: &Waveform, time: f64) -> Option<f64> {
             let joins = cycles.iter().map(|cycle| delay + end + cycle * period);
             first_after(time, given.chain(later).chain(joins))
         }
-        Waveform::Sffm { .. } => None,
+        Waveform::Sffm { td, .. } | Waveform::Am { td, .. } => first_after(time, [*td]),
+        Waveform::Random { points } => next_point(points, time, 0.0),
     }
+}
+
+/// The first point after `time`, of points in order.
+fn next_point(points: &[(f64, f64)], time: f64, delay: f64) -> Option<f64> {
+    let threshold = time + SAME_INSTANT * time.abs();
+    let next = points.partition_point(|point| point.0 + delay <= threshold);
+    points.get(next).map(|point| point.0 + delay)
 }
 
 fn first_after(time: f64, corners: impl IntoIterator<Item = f64>) -> Option<f64> {
@@ -265,9 +289,20 @@ mod tests {
 
     #[test]
     fn frequency_modulation() {
-        let fm = Waveform::Sffm { vo: 1.0, va: 2.0, fc: 10.0, mdi: 3.0, fs: 1.0 };
-        close(value(&fm, 0.25), 1.0 + 2.0 * (5.0 * std::f64::consts::PI + 3.0).sin());
-        assert_eq!(next_corner(&fm, 0.0), None);
+        let (td, phases) = (0.5, [30.0, 90.0]);
+        let fm = Waveform::Sffm { vo: 1.0, va: 2.0, fc: 10.0, mdi: 3.0, fs: 1.0, td, phases };
+        let index = 3.0 * (0.25 * TAU + TAU / 12.0).sin();
+        close(value(&fm, 0.75), 1.0 + 2.0 * (2.5 * TAU + TAU / 4.0 + index).sin());
+        assert_eq!((value(&fm, 0.5), next_corner(&fm, 0.0)), (0.0, Some(0.5)));
+        assert_eq!(next_corner(&fm, 0.5), None);
+    }
+
+    #[test]
+    fn amplitude_modulation() {
+        let (td, phases) = (0.5, [90.0, 30.0]);
+        let am = Waveform::Am { vo: 1.0, vmo: 2.0, vma: 0.5, fm: 1.0, fc: 10.0, td, phases };
+        close(value(&am, 1.0), 1.0 + (2.0 - 0.5) * 0.5);
+        assert_eq!((value(&am, 0.5), next_corner(&am, 0.0)), (0.0, Some(0.5)));
     }
 
     #[test]

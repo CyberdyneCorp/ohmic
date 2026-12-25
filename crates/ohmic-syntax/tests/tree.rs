@@ -142,8 +142,9 @@ fn malformed_statements_point_at_the_mistake() {
     for (text, expected) in [
         ("R1 a 0 {1+2", ("E0103", "{")),
         ("R1 a 0 '1+2", ("E0103", "'")),
-        ("V1 a 0 pulse(0 1", ("E0104", "(")),
-        ("V1 a 0 pulse 0 1)", ("E0104", ")")),
+        ("V1 a 0 pulse(0 1", ("W0104", "(")),
+        ("V1 a 0 pulse 0 1)", ("W0104", ")")),
+        ("V1 a 0 pulse 0 1) ac 1", ("E0104", ")")),
         ("R1 a{i} 0 1", ("E0105", "{")),
         ("R1 a 0 {i}k", ("E0105", "k")),
         ("R1 a 0 r=max(1,2)", ("E0105", "(")),
@@ -181,6 +182,24 @@ fn blocks_nest() {
 }
 
 #[test]
+fn a_single_equals_sign_compares_in_conditions_only() {
+    let same = |a: &str, b: &str| {
+        let test = |text: &str| {
+            let nodes = clean(&format!(".if {text}\n.endif"));
+            let [Node::If(block)] = &nodes[..] else { panic!("{nodes:?}") };
+            let condition = block.branches[0].0.clone().unwrap();
+            let values = |name: &str| (name == "a").then_some(2.0);
+            condition.eval(values).unwrap()
+        };
+        assert_eq!(test(a), test(b), "{a}");
+    };
+    same("(a = 2)", "(a == 2)");
+    same("a = 3", "a == 3");
+    same("a >= 2 && a = 2", "1");
+    assert_eq!(problem(".param b={a = 2}").0, "E0201");
+}
+
+#[test]
 fn unmatched_blocks() {
     for (text, expected) in [
         (".subckt a b\nR1 b 0 1", "E0301"),
@@ -190,7 +209,7 @@ fn unmatched_blocks() {
         (".endif", "E0302"),
         (".else", "E0302"),
         (".if 1\n.else\n.else\n.endif", "E0302"),
-        (".subckt a b\n.ends c", "E0302"),
+        (".subckt a b\n.ends c", "W0301"),
         (".subckt a b b\n.ends", "E0107"),
         (".if (1 2)\n.endif", "E0201"),
         (".if 1\n.endif 5", "E0107"),
@@ -210,7 +229,8 @@ fn runaway_nesting_is_one_error_per_block() {
 #[test]
 fn every_mistake_is_reported() {
     let tree = read("R1 a 0 {\nR2 a 0 1\n.param b\nR3 a 0 (");
-    assert_eq!((tree.diagnostics.len(), tree.nodes.len()), (3, 1));
+    // The parenthesis without an end is a warning, so its element is kept.
+    assert_eq!((tree.diagnostics.len(), tree.nodes.len()), (3, 2));
 }
 
 proptest! {

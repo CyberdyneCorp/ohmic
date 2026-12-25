@@ -250,3 +250,61 @@ fn altered_parameters_are_still_stepped() {
     // A value fixed from outside is not stepped, and the script may change it.
     assert_eq!(points(&[("rl".to_owned(), 1e3)]), (5e3, 1));
 }
+
+#[test]
+fn parameters_of_subcircuits_can_be_altered() {
+    let circuit = "Subcircuits\n.subckt subr in out rint1 = 6\n.param rint = 5\n.param rint2 = 8\n\
+                   R0 in out {rint}\nR1 in out {rint1}\nR2 in out {rint2}\n.ends\n\
+                   Xr 2 0 subr rint = 7 rint1 = 9\nv2 2 0 1\n";
+    let script = "op\necho = $&i(v2)\nalterparam subr rint = 13\nalterparam subr rint1 = 15\n\
+                  alterparam subr rint2 = 17\nop\necho = $&i(v2)\nreset\nop\necho = $&i(v2)";
+    // The change waits for `reset`, and also replaces what the instance gives.
+    let before = 1.0 / 7.0 + 1.0 / 9.0 + 1.0 / 8.0;
+    let after = 1.0 / 13.0 + 1.0 / 15.0 + 1.0 / 17.0;
+    compare(circuit, script, &[(-before, 1e-9), (-before, 1e-9), (-after, 1e-9)]);
+    let (_, shown) = run(circuit, "alterparam subr nosuch = 1");
+    assert_eq!(shown.errors.len(), 1, "{:?}", shown.errors);
+}
+
+#[test]
+fn altermod_finds_the_model_of_a_device() {
+    let circuit = "Model\nv1 1 0 1\nr1 1 2 1k\nr2 2 0 rm\n.model rm r r=1k\n";
+    let script = "altermod r2 r = 3k\nop\necho = $&v(2)";
+    compare(circuit, script, &[(0.75, 1e-9)]);
+}
+
+#[test]
+fn a_temperature_sweep_reaches_every_expression() {
+    let circuit = "Temper\n.param rt={1k+10*temper}\nv1 1 0 1\nr1 1 2 1k\nr2 2 0 {rt}\n";
+    let script = "dc temp 0 100 50\necho = $&v(2)[0]\necho = $&v(2)[1]\necho = $&v(2)[2]\n\
+                  save all @v1[dc]\ndc v1 1 2 1 temp 0 100 100\necho = $&v(2)[1]\necho = $&v(2)[2]\n\
+                  let given = @v1[dc]\necho = $&given[2]\necho = $&given[3]";
+    let at = |ohms: f64| ohms / (1e3 + ohms);
+    let expected = [at(1e3), at(1.5e3), at(2e3), 2.0 * at(1e3), at(2e3), 1.0, 2.0];
+    compare(circuit, script, &expected.map(|value| (value, 1e-7)));
+}
+
+#[test]
+fn transients_can_be_cut_out() {
+    let script = "tran 0.1u 20u\nlet cut-tstart = 5u\nlet cut-tstop = 10u\nlet all = length(time)\n\
+                  cutout\necho $curplotname\nif time[0] > 5u and time[length(time)-1] <= 10u\n\
+                  echo inside\nend\necho = $&vecmax(v(in))";
+    let (_, shown) = run(PULSE, script);
+    assert_eq!(shown.errors, [""; 0]);
+    assert!(shown.out.contains("(cut out)\ninside\n= 5"), "{}", shown.out);
+}
+
+#[test]
+fn every_analysis_draws_new_noise() {
+    let circuit = "Noise\nv1 1 0 dc 2 trnoise(1m 10n 0 0)\nr1 1 0 1\n";
+    let script = "tran 10n 20u\nlet a = v(1)\nlet da = stddev(a)\necho = $&mean(a)\necho = $&da\n\
+                  let const.first = a[50]\ntran 10n 20u\nif v(1)[50] = first\necho same\nend";
+    let (_, shown) = run(circuit, script);
+    assert_eq!(shown.errors, [""; 0]);
+    assert!(!shown.out.contains("same"), "{}", shown.out);
+    let values: Vec<f64> =
+        shown.out.lines().filter_map(|line| line.strip_prefix("= ")?.parse().ok()).collect();
+    assert!((values[0] - 2.0).abs() < 2e-4, "{values:?}");
+    // Straight lines between independent values have 2/3 of their variance.
+    assert!((0.7e-3..1.0e-3).contains(&values[1]), "{values:?}");
+}

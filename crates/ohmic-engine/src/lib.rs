@@ -30,8 +30,10 @@ mod tf;
 mod tran;
 
 use ohmic_base::{SimError, SimResult};
-use ohmic_device::{AnalysisSpec, Circuit, FrequencySweep};
+use ohmic_device::{AnalysisSpec, Circuit, DcSweep, FrequencySweep};
 use ohmic_results::Run;
+
+pub use dc::Recompile;
 
 /// Whether `.noise` over these frequencies has totals, which takes two of them.
 #[must_use]
@@ -55,13 +57,10 @@ pub fn has_noise_totals(sweep: &FrequencySweep) -> bool {
 /// A DC sweep works on a copy, so `circuit` is the same afterwards even when
 /// the sweep fails.
 pub fn run(circuit: &mut Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
-    if circuit.topology.unknowns.len() < 2 {
-        return Err(SimError::Request("the circuit has no nodes besides ground".to_owned()));
-    }
-    options::validate(&circuit.options)?;
+    validate(circuit)?;
     match spec {
         AnalysisSpec::Op => op::run(circuit, run),
-        AnalysisSpec::Dc(sweeps) => dc::run(circuit, sweeps, run),
+        AnalysisSpec::Dc(sweeps) => dc::run(circuit, sweeps, None, run),
         AnalysisSpec::Tran { step, stop, start, max_step, uic } => {
             let window = tran::Window::new(*step, *stop, *start, *max_step)?;
             tran::run(circuit, &window, *uic, run)
@@ -83,4 +82,24 @@ pub fn run(circuit: &mut Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> Sim
         // The enum may grow; an analysis added later must not pass unnoticed.
         other => Err(SimError::Request(format!("`.{}` is not supported", other.name()))),
     }
+}
+
+/// Runs a DC sweep of a circuit whose values depend on the temperature in ways
+/// that only its netlist knows. `recompile` gives the circuit for each
+/// temperature of the sweep.
+pub fn run_dc_with(
+    circuit: &Circuit,
+    sweeps: &[DcSweep],
+    recompile: &Recompile<'_>,
+    run: &mut Run<'_>,
+) -> SimResult<()> {
+    validate(circuit)?;
+    dc::run(circuit, sweeps, Some(recompile), run)
+}
+
+fn validate(circuit: &Circuit) -> SimResult<()> {
+    if circuit.topology.unknowns.len() < 2 {
+        return Err(SimError::Request("the circuit has no nodes besides ground".to_owned()));
+    }
+    options::validate(&circuit.options)
 }

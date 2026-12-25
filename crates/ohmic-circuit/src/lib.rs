@@ -59,6 +59,13 @@ pub struct Deck {
     /// Top-level parameters after evaluation, for measurements, and the
     /// circuit temperature as [`TEMPERATURE`].
     pub parameters: HashMap<String, f64>,
+    /// Whether a constant depends on the temperature through `temper`. Then
+    /// another temperature needs another compilation.
+    pub uses_temperature: bool,
+    /// Whether a source is random over time: `trnoise` or `trrandom`.
+    pub has_noise_sources: bool,
+    /// The full name of the model of every element that has one.
+    pub models: HashMap<String, String>,
 }
 
 /// One source text that was read, in [`ohmic_base::SourceId`] order.
@@ -173,6 +180,10 @@ fn build(
     }
     let drafts = std::mem::take(&mut elaborator.drafts);
     let specs: Vec<ElementSpec> = drafts.into_iter().map(|draft| draft.spec).collect();
+    let models = specs
+        .iter()
+        .filter_map(|spec| Some((spec.name.clone(), spec.model.as_ref()?.name.clone())))
+        .collect();
     let mut layout = elaborator.layout.clone();
     let options = elaborator.options.clone();
     let mut warnings = Vec::new();
@@ -206,6 +217,9 @@ fn build(
         fourier: requests.fourier,
         steps: requests.steps,
         parameters,
+        uses_temperature: elaborator.scopes.used_temperature,
+        has_noise_sources: elaborator.has_noise_sources,
+        models,
     })
 }
 

@@ -85,6 +85,11 @@ impl Simulator for Notes {
         Ok(())
     }
 
+    fn alter_subcircuit(&mut self, name: &str, parameter: &str, value: f64) -> Result<(), String> {
+        self.asked.push(format!("alterparam {name} {parameter} {value}"));
+        Ok(())
+    }
+
     fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), String> {
         self.asked.push(format!("option {name} {value:?}"));
         Ok(())
@@ -383,4 +388,50 @@ fn an_endless_loop_can_be_interrupted() {
         Interpreter::new(&mut notes, &mut shown, &cancel, Permissions::default()).run(&script);
     stopper.join().unwrap();
     assert_eq!(report.ending, Ending::Interrupted);
+}
+
+#[test]
+fn compose_spaces_values_like_ngspice() {
+    let shown = |command: &str| {
+        let (_, shown) = run(&format!("compose x {command}\nset numdgt=5\necho $&x"));
+        (shown.out, shown.errors.len())
+    };
+    for (command, expected) in [
+        ("start=-3 stop=4 lin=3", "-3 0.5 4\n"),
+        ("start = -3 stop = 4 lin = 3 step = 1", "-3 0.5 4\n"),
+        ("start=0 stop=1 step=0.25", "0 0.25 0.5 0.75 1\n"),
+        ("dec=1 start=0.1 stop=100", "0.1 1 10 100\n"),
+        ("oct=1 start=1 stop=8", "1 2 4 8\n"),
+        ("log=3 start=0.1 stop=10", "0.1 1 10\n"),
+        ("center=5 span=2 lin=3", "4 5 6\n"),
+    ] {
+        assert_eq!(shown(command), (expected.to_owned(), 0), "{command}");
+    }
+    assert_eq!(shown("start=-1 stop=10 dec=3").1, 2, "no logarithm, so no vector");
+    assert_eq!(shown("gauss=5").1, 2);
+    let (_, random) =
+        run("compose g gauss=20000 mean=3 sd=2\ncompose u unif=20000 mean=3 span=2\n\
+         echo $&mean(g) $&stddev(g) $&vecmin(u) $&vecmax(u)");
+    let values: Vec<f64> =
+        random.out.split_whitespace().map(|value| value.parse().unwrap()).collect();
+    for (value, expected) in values.iter().zip([3.0, 2.0, 2.0, 4.0]) {
+        assert!((value - expected).abs() < 0.05, "{values:?}");
+    }
+}
+
+#[test]
+fn transpose_swaps_rows_and_columns() {
+    let (_, shown) = run("let m = vector(6)\nreshape m [2][3]\ntranspose m\necho $&m\n\
+                          echo $&m[2][1]\nlet v = vector(3)\ntranspose v");
+    assert_eq!(shown.out, "0 3 1 4 2 5\n5\n");
+    assert_eq!(shown.errors.len(), 1, "{:?}", shown.errors);
+}
+
+#[test]
+fn alter_takes_a_waveform_with_or_without_an_equals_sign() {
+    let mut notes = Notes::default();
+    let text = "alter @v1[sin] = [ 0 3 1k ]\nalter @V1[sin] [ 0 3 1k ]";
+    let (_, shown) = run_on(&mut notes, text, Permissions::default());
+    assert_eq!(shown.errors, [""; 0]);
+    assert_eq!(notes.asked, ["alter v1 Some(\"sin\") [0.0, 3.0, 1000.0]"; 2]);
 }

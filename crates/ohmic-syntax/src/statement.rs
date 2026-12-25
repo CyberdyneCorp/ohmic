@@ -150,14 +150,24 @@ pub(crate) fn dot_keyword(card: &Card) -> Option<(Word, usize)> {
 }
 
 /// Parses a card that is not part of a block structure.
-pub(crate) fn parse_statement(card: &Card) -> Result<Statement, Diagnostic> {
+pub(crate) fn parse_statement(
+    card: &Card,
+    warnings: &mut Vec<Diagnostic>,
+) -> Result<Statement, Diagnostic> {
     let Some((name, end)) = dot_keyword(card) else {
-        return element(card).map(Statement::Element);
+        return element(card, warnings).map(Statement::Element);
     };
     let mut scanner = Scanner::new(card, end);
     match name.text.as_str() {
-        "param" | "params" | "parameters" | "csparam" => {
-            scanner.definitions().map(Statement::Define)
+        "param" | "params" | "parameters" => scanner.definitions().map(Statement::Define),
+        "csparam" => {
+            let mut definitions = scanner.definitions()?;
+            // `.csparam x={x}` gives scripts a parameter that is there already.
+            definitions.retain(|definition| match definition {
+                Definition::Parameter(name, value) => !value.is_name(&name.text),
+                Definition::Function(_) => true,
+            });
+            Ok(Statement::Define(definitions))
         }
         "func" => {
             let function = scanner.function_definition()?;
@@ -167,10 +177,13 @@ pub(crate) fn parse_statement(card: &Card) -> Result<Statement, Diagnostic> {
         free => {
             let rest = card.text()[end..].trim_start();
             let start = card.text().len() - rest.len();
-            let has_args = !matches!(free, "meas" | "measure" | "title");
+            // Nothing reads the arguments of `.probe`, which has a grammar of its own.
+            let has_args = !matches!(free, "meas" | "measure" | "title" | "probe");
+            let args = if has_args { scanner.args(&[])? } else { Vec::new() };
+            warnings.append(&mut scanner.take_warnings());
             Ok(Statement::Command(Command {
                 name,
-                args: if has_args { scanner.args(&[])? } else { Vec::new() },
+                args,
                 text: rest.to_owned(),
                 text_span: card.span(start..card.text().len()),
             }))
@@ -178,7 +191,7 @@ pub(crate) fn parse_statement(card: &Card) -> Result<Statement, Diagnostic> {
     }
 }
 
-fn element(card: &Card) -> Result<Element, Diagnostic> {
+fn element(card: &Card, warnings: &mut Vec<Diagnostic>) -> Result<Element, Diagnostic> {
     let mut scanner = Scanner::new(card, 0);
     let Some(name) = scanner.word() else {
         let message = "a statement starts with an element name or a dot";
@@ -190,5 +203,7 @@ fn element(card: &Card) -> Result<Element, Diagnostic> {
         Some(b'e' | b'g') => &["value", "vol", "cur"],
         _ => &[],
     };
-    Ok(Element { name, args: scanner.args(expressions)?, span: card.whole() })
+    let args = scanner.args(expressions)?;
+    warnings.append(&mut scanner.take_warnings());
+    Ok(Element { name, args, span: card.whole() })
 }

@@ -27,6 +27,9 @@ pub(crate) struct Behavioral {
     multiplier: f64,
     first: f64,
     second: f64,
+    /// Whether the temperature coefficients are those of a resistance, by which
+    /// the current is divided.
+    divides: bool,
     temperature: InstanceTemperature,
     /// Multiplier and temperature coefficients combined.
     factor: f64,
@@ -46,7 +49,9 @@ impl Behavioral {
         let first = reader.or(&["tc1"], 0.0)?;
         let second = reader.or(&["tc2"], 0.0)?;
         let temperature = InstanceTemperature::read(&mut reader)?;
-        reader.finish(&["reciproctc"])?;
+        // Set for a resistor given by an expression.
+        let divides = reader.or(&["reciproctc"], 0.0)? != 0.0;
+        reader.finish(&[])?;
         let branch = (!current).then(|| VoltageBranch::new(layout, &spec.name, ends));
         let equations = match &branch {
             Some(branch) => vec![(branch.current, -1.0)],
@@ -68,6 +73,7 @@ impl Behavioral {
             multiplier,
             first,
             second,
+            divides,
             temperature,
             factor: 1.0,
         })
@@ -107,7 +113,8 @@ impl DeviceModel for Behavioral {
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
         self.temperature.update(&self.name, options)?;
         let heating = self.temperature.heating(&self.name, None)?;
-        self.factor = self.multiplier * heating.polynomial(self.first, self.second);
+        let polynomial = heating.polynomial(self.first, self.second);
+        self.factor = self.multiplier * if self.divides { 1.0 / polynomial } else { polynomial };
         Ok(())
     }
 

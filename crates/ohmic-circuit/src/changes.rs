@@ -8,6 +8,11 @@ pub struct Changes {
     /// Values in place of those of top-level `.param` statements. An override
     /// or a `.step` of the same parameter goes first.
     pub parameters: Vec<(String, f64)>,
+    /// Parameters of subcircuits: the subcircuit, the parameter, its value in
+    /// every instance, those that an instance gives included.
+    pub subcircuits: Vec<(String, String, f64)>,
+    /// Which random values the noise sources `trnoise` and `trrandom` take.
+    pub noise_run: u64,
     /// Statements to add at the end, such as `.tran 1u 1m`.
     pub statements: Vec<String>,
     /// Model parameters: the full name of the model, the parameter, its value.

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use ohmic_base::{Diagnostic, Span, Unknown};
 use ohmic_device::{CircuitLayout, ElementSpec, Layout as _, Options};
 use ohmic_event::CodeInstance;
-use ohmic_syntax::{Element, Node, Statement, Subcircuit, Value, Word};
+use ohmic_syntax::{Definition, Element, Node, Statement, Subcircuit, Value, Word};
 
 use crate::args::Flat;
 use crate::code;
@@ -72,6 +72,7 @@ pub(crate) struct Elaborator {
     pub(crate) requests: Requests,
     /// Step and stop time of `.tran`, which waveform defaults use.
     pub(crate) transient: Option<(f64, f64)>,
+    pub(crate) has_noise_sources: bool,
     /// Whether an element was left out because of an error. References to
     /// missing elements and nodes are then not worth reporting.
     pub(crate) incomplete: bool,
@@ -97,6 +98,7 @@ impl Elaborator {
             options: Options::default(),
             requests: Requests::default(),
             transient: None,
+            has_noise_sources: false,
             incomplete,
             depth: 0,
             instances: 0,
@@ -228,10 +230,18 @@ impl Elaborator {
     }
 
     fn expand(&mut self, scope: ScopeId, definition: &Subcircuit) {
+        let of_this = |change: &&(String, String, f64)| change.0 == definition.name.text;
         for (name, default) in &definition.params {
             self.scopes.define(scope, name, default);
         }
         let active = self.scopes.declare(scope, &definition.body);
+        for (_, name, value) in self.scopes.changes.subcircuits.clone().iter().filter(of_this) {
+            if !self.scopes.defines(scope, name) {
+                let message = format!("`{}` has no parameter `{name}`", definition.name.text);
+                self.scopes.error(code::UNKNOWN_PARAMETER, message, definition.name.span);
+            }
+            self.scopes.give(scope, name, *value);
+        }
         self.scopes.evaluate_all(scope);
         self.statements(scope, &active);
     }
@@ -263,7 +273,9 @@ impl Elaborator {
         let mut complete = true;
         for (key, values) in assigned {
             let name = &key.name.text;
-            let declared = definition.params.iter().any(|(param, _)| param.text == *name);
+            // A `.param` of the subcircuit can be given, too.
+            let declared = definition.params.iter().any(|(param, _)| param.text == *name)
+                || definition.body.iter().any(|node| defines(node, name));
             if !declared && name != "m" {
                 let message = format!("`{}` has no parameter `{name}`", definition.name.text);
                 self.scopes.error(code::UNKNOWN_PARAMETER, message, key.name.span);
@@ -386,4 +398,12 @@ impl Elaborator {
         self.scopes.error(code::BAD_VALUE, message, span);
         None
     }
+}
+
+/// Whether a statement of a subcircuit is the `.param` of this name.
+fn defines(node: &Node, name: &str) -> bool {
+    let Node::Statement(Statement::Define(definitions)) = node else { return false };
+    definitions
+        .iter()
+        .any(|definition| matches!(definition, Definition::Parameter(word, _) if word.text == name))
 }

@@ -124,7 +124,7 @@ impl Builder {
                 let result = Scanner::new(card, end).finish();
                 self.close_if(card).and(result)
             }
-            _ => parse_statement(card).map(|statement| {
+            _ => parse_statement(card, &mut self.diagnostics).map(|statement| {
                 self.current.push(Node::Statement(statement));
             }),
         };
@@ -176,10 +176,11 @@ impl Builder {
         let Some(name) = header.name else { return Ok(()) };
         let mismatch = closed.filter(|word| word.text != name.text).map(|word| {
             let message = format!("this ends `{}`, but `{}` is open", word.text, name.text);
-            Diagnostic::error(code::UNMATCHED_CLOSE, message, word.span)
+            Diagnostic::warning(code::OTHER_NAME_AT_END, message, word.span)
         });
         let (ports, params) = (header.ports, header.params);
         self.current.push(Node::Subcircuit(Arc::new(Subcircuit { name, ports, params, body })));
+        // As in ngspice the name is only a remark.
         mismatch.map_or_else(|| scanner.finish(), Err)
     }
 
@@ -256,7 +257,7 @@ fn unmatched(card: &Card, open: &str) -> Diagnostic {
 
 fn condition(card: &Card, end: usize) -> Result<Arc<Expr>, Diagnostic> {
     let mut scanner = Scanner::new(card, end);
-    let expr = scanner.expression()?;
+    let expr = scanner.condition()?;
     scanner.finish()?;
     Ok(Arc::new(expr))
 }

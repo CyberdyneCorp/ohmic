@@ -15,6 +15,9 @@ These are errors that name the statement, unless noted.
   page also lists what differs from ngspice there.
 - MOSFET levels other than 1, and other levels of the diode, bipolar transistor and JFET.
 - Frequency-dependent sources: `laplace`, `freq` and `hertz`.
+- Capacitors and inductors whose value depends on voltages, currents or time, and `ddt()` in expressions.
+- Random functions such as `agauss()` in parameters; `ohmic sweep` varies elements at random.
+- Functions whose argument is the name of a node, as in `.func f(n) {v(n)}`.
 - Device quantities such as `@m1[gm]`, and expressions, in `.save` and `.print`. These give a warning.
 - The contribution of each device to the noise (the last number of `.noise`). This gives a warning.
 
@@ -24,6 +27,7 @@ These are errors that name the statement, unless noted.
 | --- | --- | --- |
 | `1k5` | Reads 1k | Error |
 | Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max`, `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
+| A parenthesis in the middle of a statement that closes nothing | Ignored | Error. At the end of a statement it is a warning, like one that is never closed |
 | `--param` or a sweep of a parameter that does not exist | | Error |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |
 
@@ -32,6 +36,10 @@ These are errors that name the statement, unless noted.
 | Subject | ngspice | Ohmic |
 | --- | --- | --- |
 | `.param` in a branch of `.if` that is not taken | Still applies | Has no effect |
+| `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
+| `dtemp` on a resistor whose value is an expression | Has no effect | Applied |
+| `pwr` of a port in a transient | The voltage can contain that of the source before it in the netlist | Only that of the port |
+| `trnoise`, `trrandom` | Other values in every run | The same values every time `ohmic` runs, other ones in every analysis of a script. At all `.step` points they are the same |
 | Statements after `.end` | Read | Not read, with a warning |
 | Bipolar excess phase `ptf` | Differs between AC and transient | One filter in every analysis |
 | MOS level 1 gate charge | Meyer's capacitances | The same. `.options moscharge=conserving` stops the [drift of floating nodes](accuracy.md#charge-on-floating-mos-gates) |
@@ -66,6 +74,7 @@ not row by row.
 | `unwrap` with `units=degrees` | The first value stays in radians | Degrees |
 | `ifft(fft(x))` | Mixes in an imaginary part | `x`, as real numbers |
 | `fft(x)` of complex values | Transforms them | Uses the real parts |
+| `cutout` | Leaves out the last row | Keeps every row up to `cut-tstop` |
 | `unset numdgt` | Keeps the number of digits | Goes back to 6 |
 | `.save` in the netlist | Limits what scripts see | Scripts see everything |
 | `meas` | Prints also `at=`, `from=` and the like | Prints the value |

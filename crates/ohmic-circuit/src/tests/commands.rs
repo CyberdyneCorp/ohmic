@@ -100,8 +100,14 @@ fn small_signal_analyses() {
         other => panic!("{other:?}"),
     };
     assert_eq!(port("v1"), None);
-    assert_eq!(port("v2"), Some(PortSpec { number: 2, impedance: 75.0 }));
-    assert_eq!(port("v3"), Some(PortSpec { number: 1, impedance: 10.0 }));
+    assert_eq!(
+        port("v2"),
+        Some(PortSpec { number: 2, impedance: 75.0, power: 0.0, frequency: 1e9 })
+    );
+    assert_eq!(
+        port("v3"),
+        Some(PortSpec { number: 1, impedance: 10.0, power: 0.0, frequency: 1e9 })
+    );
 }
 
 #[test]

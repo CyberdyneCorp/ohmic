@@ -4,6 +4,7 @@ mod code_model;
 mod controlled;
 mod outside;
 mod passive;
+mod random;
 mod semiconductor;
 mod source;
 mod waveform;

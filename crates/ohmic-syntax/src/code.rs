@@ -23,6 +23,8 @@ pub const SCRIPT_SKIPPED: &str = "W0101";
 pub const TEXT_AFTER_END: &str = "W0102";
 /// The title line looks like a statement.
 pub const TITLE_IS_STATEMENT: &str = "W0103";
+/// A parenthesis at the end of a statement is missing or left over.
+pub const LOOSE_PARENTHESIS: &str = "W0104";
 
 /// An expression has a syntax error.
 pub const EXPRESSION_SYNTAX: &str = "E0201";
@@ -49,3 +51,5 @@ pub const UNCLOSED_BLOCK: &str = "E0301";
 pub const UNMATCHED_CLOSE: &str = "E0302";
 /// Blocks are nested too deeply.
 pub const BLOCKS_TOO_DEEP: &str = "E0303";
+/// `.ends` names another subcircuit than the one it ends.
+pub const OTHER_NAME_AT_END: &str = "W0301";

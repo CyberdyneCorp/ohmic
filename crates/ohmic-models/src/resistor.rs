@@ -46,7 +46,7 @@ impl ResistorModel {
             short: reader.or(&["short", "dlr"], 0.0)?,
             width: reader.positive(&["defw", "w"], 10e-6)?,
             length: reader.positive(&["l"], 10e-6)?,
-            default: reader.number(&["r", "res"])?,
+            default: reader.number(&["r", "res", "resistance"])?,
             coefficients: Coefficients {
                 first: reader.number(&["tc1", "tc1r"])?,
                 second: reader.number(&["tc2", "tc2r"])?,

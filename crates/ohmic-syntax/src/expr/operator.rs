@@ -48,6 +48,12 @@ pub(crate) enum Unary {
     Nearest,
     /// `int(x)`: the integer part.
     Truncate,
+    /// 1 where `x` is not zero, or else 0. The next four are alike.
+    IsNotZero,
+    IsPositive,
+    IsNegative,
+    IsNotNegative,
+    IsNotPositive,
 }
 
 /// Operators and functions of two arguments.
@@ -125,6 +131,11 @@ impl Unary {
             Self::Ceil => x.ceil(),
             Self::Nearest => x.round_ties_even(),
             Self::Truncate => x.trunc(),
+            Self::IsNotZero => truth(x != 0.0),
+            Self::IsPositive => truth(x > 0.0),
+            Self::IsNegative => truth(x < 0.0),
+            Self::IsNotNegative => truth(x >= 0.0),
+            Self::IsNotPositive => truth(x <= 0.0),
         }
     }
 
@@ -168,7 +179,12 @@ impl Unary {
             | Self::Floor
             | Self::Ceil
             | Self::Nearest
-            | Self::Truncate => 0.0,
+            | Self::Truncate
+            | Self::IsNotZero
+            | Self::IsPositive
+            | Self::IsNegative
+            | Self::IsNotNegative
+            | Self::IsNotPositive => 0.0,
         }
     }
 
@@ -202,6 +218,12 @@ impl Unary {
             "ceil" => Self::Ceil,
             "nint" => Self::Nearest,
             "int" => Self::Truncate,
+            "eq0" => Self::Not,
+            "ne0" => Self::IsNotZero,
+            "gt0" => Self::IsPositive,
+            "lt0" => Self::IsNegative,
+            "ge0" => Self::IsNotNegative,
+            "le0" => Self::IsNotPositive,
             _ => return None,
         })
     }
@@ -330,6 +352,21 @@ pub(crate) fn is_known_but_unsupported(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comparisons_with_zero() {
+        for (name, expected) in [
+            ("eq0", [0.0, 1.0, 0.0]),
+            ("ne0", [1.0, 0.0, 1.0]),
+            ("gt0", [0.0, 0.0, 1.0]),
+            ("lt0", [1.0, 0.0, 0.0]),
+            ("ge0", [0.0, 1.0, 1.0]),
+            ("le0", [1.0, 1.0, 0.0]),
+        ] {
+            let function = Unary::from_name(name).unwrap();
+            assert_eq!([-2.0, 0.0, 0.5].map(|x| function.value(x)), expected, "{name}");
+        }
+    }
 
     #[test]
     fn exp_limit_is_the_logarithm_of_1e99() {

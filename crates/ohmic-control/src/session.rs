@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use ohmic_base::{CancelToken, Severity};
-use ohmic_device::AnalysisSpec;
+use ohmic_device::{AnalysisSpec, DcSweep};
 use ohmic_results::{MemorySink, Run, Silent, Table};
 use ohmic_session::{Changes, DeviceSetting, Loaded, Session};
 
@@ -16,7 +16,8 @@ use crate::simulator::{Outcome, Simulator};
 pub const SCRIPT_SKIPPED: &str = "W0101";
 
 /// Functions of time that sources have.
-const WAVEFORMS: [&str; 6] = ["pulse", "sin", "sine", "exp", "pwl", "sffm"];
+const WAVEFORMS: [&str; 9] =
+    ["pulse", "sin", "sine", "exp", "pwl", "sffm", "am", "trnoise", "trrandom"];
 
 /// The order in which ngspice runs the analyses of a netlist. The last one
 /// leaves the current plot.
@@ -40,13 +41,20 @@ pub struct NetlistSimulator {
     /// Parameters that `alterparam` changes at the next reset. They stand for
     /// the values written in the netlist, so `.step` still varies them.
     altered_parameters: Vec<(String, f64)>,
+    /// The same for parameters of subcircuits: subcircuit, parameter, value.
+    altered_subcircuits: Vec<(String, String, f64)>,
     options: Vec<String>,
+    /// How many analyses ran with noise sources. Each takes new random values.
+    noise_run: u64,
+    /// Whether the last analysis had noise sources.
+    was_random: bool,
     changes: Changes,
     settings: Vec<DeviceSetting>,
     /// The circuit for a statement, until something changes.
     compiled: Option<(Option<String>, Session)>,
-    /// The last results that devices can be evaluated at.
-    last: Option<Table>,
+    /// The last results that devices can be evaluated at, and the sweeps that
+    /// made them.
+    last: Option<(Table, Vec<DcSweep>)>,
     cancel: CancelToken,
 }
 
@@ -84,7 +92,10 @@ impl NetlistSimulator {
             shared: shared_parameters(loaded),
             parameters: parameters.to_vec(),
             altered_parameters: Vec::new(),
+            altered_subcircuits: Vec::new(),
             options: Vec::new(),
+            noise_run: 0,
+            was_random: false,
             changes: Changes::default(),
             settings: Vec::new(),
             compiled: None,
@@ -119,6 +130,7 @@ impl NetlistSimulator {
 
     fn build(&self, statement: Option<&str>) -> Result<Session, String> {
         let mut changes = self.changes.clone();
+        changes.noise_run = self.noise_run;
         changes.replace_analyses = statement.is_some();
         changes.statements.clone_from(&self.options);
         changes.statements.extend(statement.map(|statement| format!(".{statement}")));
@@ -134,11 +146,17 @@ impl NetlistSimulator {
     /// Runs the analyses that are part of the compiled netlist.
     fn run(&mut self, statement: Option<&str>) -> Outcome {
         self.last = None;
+        if self.was_random {
+            // The next analysis takes new random values.
+            self.noise_run += 1;
+            self.changed();
+        }
         let cancel = self.cancel.clone();
         let session = match self.compile(statement) {
             Ok(session) => session,
             Err(error) => return Outcome::failed(error),
         };
+        let is_random = session.deck().has_noise_sources;
         let mut analyses = session.analyses().to_vec();
         analyses.sort_by_key(|analysis| {
             ORDER.iter().position(|name| *name == analysis.name()).unwrap_or(ORDER.len())
@@ -147,6 +165,7 @@ impl NetlistSimulator {
             return Outcome::failed("the netlist asks for no analysis");
         }
         let mut outcome = Outcome::default();
+        let mut sweeps = Vec::new();
         for analysis in analyses {
             let mut sink = MemorySink::default();
             let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
@@ -154,16 +173,21 @@ impl NetlistSimulator {
             if let AnalysisSpec::Tran { step, start, stop, .. } = analysis {
                 outcome.transient = Some([step, start, stop]);
             }
+            sweeps = match analysis {
+                AnalysisSpec::Dc(ref sweeps) => sweeps.clone(),
+                _ => Vec::new(),
+            };
             outcome.tables.append(&mut sink.tables);
             if let Err(error) = result {
                 outcome.error = Some(format!("`{}` failed: {error}", analysis.name()));
                 break;
             }
         }
+        self.was_random = is_random;
         let usable = |table: &&Table| {
             matches!(table.info.analysis, "op" | "dc" | "tran") && table.rows() > 0
         };
-        self.last = outcome.tables.last().filter(usable).cloned();
+        self.last = outcome.tables.last().filter(usable).map(|table| (table.clone(), sweeps));
         outcome
     }
 
@@ -179,6 +203,19 @@ impl NetlistSimulator {
         let result = self.build(None).map(|_| ());
         if result.is_err() {
             self.changes.inductances = kept;
+        }
+        self.changed();
+        result
+    }
+
+    /// Changes a parameter of the model with this full name.
+    fn change_model(&mut self, model: String, parameter: &str, value: f64) -> Result<(), String> {
+        let kept = self.changes.models.clone();
+        self.changes.models.retain(|(name, known, _)| *name != model || known != parameter);
+        self.changes.models.push((model, parameter.to_owned(), value));
+        let result = self.build(None).map(|_| ());
+        if result.is_err() {
+            self.changes.models = kept;
         }
         self.changed();
         result
@@ -324,14 +361,15 @@ impl Simulator for NetlistSimulator {
     fn alter_model(&mut self, model: &str, parameter: &str, value: f64) -> Result<(), String> {
         // ngspice joins the path and the name of a model with a colon.
         let model = model.replace(':', ".");
-        let kept = self.changes.models.clone();
-        self.changes.models.retain(|(name, known, _)| *name != model || known != parameter);
-        self.changes.models.push((model, parameter.to_owned(), value));
-        let result = self.build(None).map(|_| ());
+        let result = self.change_model(model.clone(), parameter, value);
         if result.is_err() {
-            self.changes.models = kept;
+            // The name of a device stands for its model.
+            let session = self.compile(None)?;
+            let of_device = session.deck().models.get(device_name(&model)).cloned();
+            if let Some(model) = of_device {
+                return self.change_model(model, parameter, value);
+            }
         }
-        self.changed();
         result
     }
 
@@ -343,6 +381,24 @@ impl Simulator for NetlistSimulator {
         self.altered_parameters.retain(|(known, _)| known != name);
         self.altered_parameters.push((name.to_owned(), value));
         Ok(())
+    }
+
+    fn alter_subcircuit(&mut self, name: &str, parameter: &str, value: f64) -> Result<(), String> {
+        let is_this = |known: &(String, String, f64)| {
+            (known.0.as_str(), known.1.as_str()) == (name, parameter)
+        };
+        let mut wanted = self.altered_subcircuits.clone();
+        wanted.retain(|known| !is_this(known));
+        wanted.push((name.to_owned(), parameter.to_owned(), value));
+        // Tried now, so that a mistake is reported at the right command.
+        let used = self.changes.subcircuits.clone();
+        self.changes.subcircuits.clone_from(&wanted);
+        let result = self.build(None).map(|_| ());
+        self.changes.subcircuits = used;
+        if result.is_ok() {
+            self.altered_subcircuits = wanted;
+        }
+        result
     }
 
     fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), String> {
@@ -369,7 +425,8 @@ impl Simulator for NetlistSimulator {
                 *value = altered.swap_remove(at).1;
             }
         }
-        self.changes = Changes { parameters: altered, ..Changes::default() };
+        let subcircuits = self.altered_subcircuits.clone();
+        self.changes = Changes { parameters: altered, subcircuits, ..Changes::default() };
         self.settings.clear();
         self.options.clear();
         self.last = None;
@@ -383,12 +440,12 @@ impl Simulator for NetlistSimulator {
         let cancel = self.cancel.clone();
         let statement = self.compiled.as_ref().and_then(|(statement, _)| statement.clone());
         let session = self.compile(statement.as_deref())?;
-        let table = match last {
-            Some(table) => table,
-            None => device::operating_point(session, &cancel)?,
+        let (table, sweeps) = match last {
+            Some(last) => last,
+            None => (device::operating_point(session, &cancel)?, Vec::new()),
         };
-        let values = device::quantity(&session.deck().circuit, &device, quantity, &table);
-        self.last = Some(table);
+        let values = device::quantity(session, &sweeps, &device, quantity, &table);
+        self.last = Some((table, sweeps));
         values
     }
 

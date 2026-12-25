@@ -46,12 +46,12 @@ When results go to standard output as data, the text of the script goes to stand
 | Subject | Commands |
 | --- | --- |
 | Analyses | `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens`, `pz`, `sp`, `disto` with the arguments of the dot statement; `run` |
-| Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `alterparam x = 2` (needs `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing`, `source file` |
+| Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `altermod r2 r = 2k` (the model of a device), `alterparam x = 2` and `alterparam sub x = 2` for a parameter of a subcircuit (need `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing`, `source file` |
 | Blocks | `if` `else` `end`, `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue` |
 | Variables | `set`, `unset`, `setseed`, `strcmp`, `echo` (`-n` stays on the line) |
-| Vectors | `let`, `unlet`, `print`, `print line`, `print col`, `display`, `compose`, `reshape`, `setscale`, `settype` |
+| Vectors | `let`, `unlet`, `print`, `print line`, `print col`, `display`, `compose` (`start= stop=` with `step=`, `lin=`, `log=`, `dec=` or `oct=`; `gauss= mean= sd=`; `unif= mean= span=`), `reshape`, `transpose`, `setscale`, `settype` |
 | Functions | `define f(a,b) a+b`, `undefine` |
-| Plots | `setplot`, `destroy`, `linearize`, `fft` |
+| Plots | `setplot`, `destroy`, `linearize`, `fft`, `cutout` (the transient between the vectors `cut-tstart` and `cut-tstop`) |
 | Measurements | `meas` with the arguments of `.meas`, `fourier 1k v(out)` |
 | Files | `write`, `wrdata`, `load`, `cd`; `print` and `echo` take `> file` and `>> file` |
 | End | `quit`, `exit` |
@@ -77,6 +77,7 @@ refer to the current plot, which is the newest one unless `setplot` chooses anot
 `let const.best = 3`. `.csparam name = value` in the netlist puts a value there.
 
 `@r1[resistance]` or `@m1[gm]` gives a quantity of a device at the last point of the last analysis.
+After `save all @m1[gm]` it has a value at every point, also in sweeps of a source or the temperature.
 
 ## Expressions
 

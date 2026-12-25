@@ -1,9 +1,12 @@
 //! `V` and `I`: independent sources.
 
+use std::f64::consts::TAU;
+
 use num_complex::Complex64;
 use ohmic_base::{MatrixSlot, SimResult, Unknown};
 use ohmic_device::{
     DeviceModel, ElementSpec, EvalContext, Layout, Port, PortSpec, SourceSpec, Stamps, Tunable,
+    Waveform,
 };
 
 use crate::params::{Reader, above_zero, device_error, finite};
@@ -93,6 +96,9 @@ impl Source {
     /// The value at `time` in a transient analysis.
     fn at(&self, time: f64) -> f64 {
         match &self.spec.waveform {
+            Some(waveform @ Waveform::Random { .. }) => {
+                self.spec.dc.unwrap_or(0.0) + waveform::value(waveform, time)
+            }
             Some(waveform) => waveform::value(waveform, time),
             None => self.spec.dc.unwrap_or(0.0),
         }
@@ -100,7 +106,15 @@ impl Source {
 
     /// The value that applies in `cx`, with source ramping and multiplier.
     fn present(&self, cx: &EvalContext<'_>) -> f64 {
-        let value = if cx.transient { self.at(cx.time) } else { self.dc() };
+        let mut value = if cx.transient { self.at(cx.time) } else { self.dc() };
+        if let (true, Output::Port(_, port, _)) = (cx.transient, &self.output)
+            && port.power > 0.0
+        {
+            // As in ngspice, the voltage behind the impedance whose half has
+            // this power as its peak in a matched load.
+            let amplitude = (4.0 * port.power * port.impedance).sqrt();
+            value += amplitude * (TAU * port.frequency * cx.time).cos();
+        }
         value * cx.source_scale * self.multiplier
     }
 
@@ -220,7 +234,7 @@ impl DeviceModel for Source {
             "acmag" => Some(self.ac_magnitude()),
             "acphase" => Some(self.spec.ac_phase),
             "v" => Some(voltage),
-            "i" => Some(current),
+            "i" | "current" => Some(current),
             "p" => Some(voltage * current),
             "portnum" => self.port().map(|port| f64::from(port.number)),
             "z0" => self.port().map(|port| port.impedance),

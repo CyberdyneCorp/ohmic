@@ -22,15 +22,15 @@
 mod batch;
 mod fourier;
 mod measures;
-mod random;
 mod select;
 mod variation;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+pub use ohmic_base::Random;
 use ohmic_base::{Diagnostic, SimError, SimResult};
-use ohmic_circuit::{Deck, StepTarget};
+use ohmic_circuit::{Deck, StepTarget, TEMPERATURE};
 use ohmic_device::AnalysisSpec;
 use ohmic_results::{MemorySink, Observer, Progress, Run};
 
@@ -38,7 +38,6 @@ pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
 pub use fourier::FourierOutcome;
 pub use ohmic_circuit::{Changes, Loaded, Save, SourceFile};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
-pub use random::Random;
 pub use select::{Selection, replay, select};
 pub use variation::{
     DeviceSetting, MAX_POINTS, Spread, Tolerance, Variation, grid, linear_values, monte_carlo,
@@ -119,7 +118,20 @@ impl Session {
 
     /// Runs one analysis.
     pub fn run(&mut self, analysis: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
+        if let AnalysisSpec::Dc(sweeps) = analysis
+            && self.deck.uses_temperature
+            && sweeps.iter().any(|sweep| sweep.target == "temp")
+        {
+            let at = |celsius| self.at_temperature(celsius).map(|session| session.deck.circuit);
+            return ohmic_engine::run_dc_with(&self.deck.circuit, sweeps, &at, run);
+        }
         ohmic_engine::run(&mut self.deck.circuit, analysis, run)
+    }
+
+    /// The session at another temperature in degrees Celsius. Expressions with
+    /// `temper` are evaluated again.
+    pub fn at_temperature(&self, celsius: f64) -> SimResult<Self> {
+        self.at(&Variation::of_parameters(vec![(TEMPERATURE.to_owned(), celsius)])).0
     }
 
     /// Finds `.meas` statements that are malformed or that no analysis in the

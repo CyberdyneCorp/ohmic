@@ -6,7 +6,7 @@ use ohmic_base::Diagnostic;
 
 use crate::card::Card;
 use crate::code;
-use crate::expr::{Expr, Function, Origin, parse_prefix};
+use crate::expr::{Expr, Function, Origin, parse_condition, parse_prefix};
 use crate::statement::{Arg, Definition, Group, Key, Value, Word};
 
 /// How deeply parentheses may nest outside expressions. No statement needs
@@ -19,13 +19,14 @@ pub(crate) struct Scanner<'a> {
     card: &'a Card,
     at: usize,
     depth: usize,
+    warnings: Vec<Diagnostic>,
 }
 
 type Scanned<T> = Result<T, Diagnostic>;
 
 impl<'a> Scanner<'a> {
     pub(crate) fn new(card: &'a Card, at: usize) -> Self {
-        let mut scanner = Self { card, at, depth: 0 };
+        let mut scanner = Self { card, at, depth: 0, warnings: Vec::new() };
         scanner.skip_space();
         scanner
     }
@@ -35,9 +36,23 @@ impl<'a> Scanner<'a> {
     pub(crate) fn args(&mut self, expressions: &[&str]) -> Scanned<Vec<Arg>> {
         let args = self.arg_list(expressions)?;
         if self.peek().is_some() {
-            return Err(self.error(code::UNBALANCED, "this `)` has no matching `(`"));
+            let stray = self.error(code::UNBALANCED, "this `)` has no matching `(`");
+            while self.take(')') {}
+            if !self.at_end() {
+                return Err(stray);
+            }
+            self.warnings.push(Diagnostic::warning(
+                code::LOOSE_PARENTHESIS,
+                "this `)` has no matching `(` and is ignored",
+                stray.span,
+            ));
         }
         Ok(args)
+    }
+
+    /// What was odd in the text read so far, but clear enough.
+    pub(crate) fn take_warnings(&mut self) -> Vec<Diagnostic> {
+        std::mem::take(&mut self.warnings)
     }
 
     /// The present position, for [`rewind`](Self::rewind).
@@ -89,6 +104,10 @@ impl<'a> Scanner<'a> {
             let Some(name) = self.word() else {
                 return Err(self.error(code::MALFORMED_STATEMENT, "expected a parameter name"));
             };
+            // PSpice repeats it between the parameters.
+            if name.text == "params:" {
+                continue;
+            }
             if self.peek() == Some('(') {
                 self.at = start;
                 found.push(Definition::Function(Arc::new(self.function_definition()?)));
@@ -136,6 +155,16 @@ impl<'a> Scanner<'a> {
             return Err(self.error(code::BAD_ASSIGNMENT, "a value is missing here"));
         }
         let (expr, end) = parse_prefix(self.card.text(), self.at, &Origin::Card(self.card))?;
+        self.at = end;
+        Ok(expr)
+    }
+
+    /// The condition of an `.if`, in which `=` compares.
+    pub(crate) fn condition(&mut self) -> Scanned<Expr> {
+        if self.at_end() {
+            return Err(self.error(code::BAD_ASSIGNMENT, "a condition is missing here"));
+        }
+        let (expr, end) = parse_condition(self.card.text(), self.at, &Origin::Card(self.card))?;
         self.at = end;
         Ok(expr)
     }
@@ -242,7 +271,7 @@ impl<'a> Scanner<'a> {
     }
 
     fn assignment_follows(&self) -> bool {
-        let mut ahead = Self { card: self.card, at: self.at, depth: self.depth };
+        let mut ahead = Self::new(self.card, self.at);
         // `v(` starts a key such as `v(out)=1`.
         ahead.word().is_some() && matches!(ahead.peek(), Some('=' | '('))
     }
@@ -279,7 +308,9 @@ impl<'a> Scanner<'a> {
             return Err(self.error(code::BAD_ASSIGNMENT, "expected a value"));
         };
         let glued = self.at == start + length;
-        if glued && matches!(self.peek(), Some('(' | '{' | '\'' | '"')) {
+        // In `level=4(is=1f` the parenthesis starts a group of its own.
+        let grouped = self.peek() == Some('(') && crate::parse_number(&word.text).is_some();
+        if glued && !grouped && matches!(self.peek(), Some('(' | '{' | '\'' | '"')) {
             return Err(self
                 .error(code::GLUED_EXPRESSION, "an expression needs braces here")
                 .with_help(format!("write `{}={{...}}`", key.name.text)));
@@ -309,11 +340,12 @@ impl<'a> Scanner<'a> {
         self.take('(');
         let args = self.arg_list(&[])?;
         self.depth -= 1;
-        let end = self.at + 1;
+        let end = (self.at + 1).min(self.card.text().len());
         if !self.take(')') {
-            let message = "this `(` has no matching `)`";
+            // The list can only have ended with the statement.
+            let message = "this `(` has no matching `)`; the list ends with the statement";
             let span = self.card.span(open..open + 1);
-            return Err(Diagnostic::error(code::UNBALANCED, message, span));
+            self.warnings.push(Diagnostic::warning(code::LOOSE_PARENTHESIS, message, span));
         }
         Ok(Arg::Group(Group { name, args, span: self.card.span(start..end) }))
     }

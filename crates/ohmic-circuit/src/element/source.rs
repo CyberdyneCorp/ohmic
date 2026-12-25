@@ -14,9 +14,9 @@ const VOLTAGE: Accepted = Accepted { numbers: &[], lists: &[], flags: &[] };
 const CURRENT: Accepted = Accepted { numbers: &["m"], lists: &[], flags: &[] };
 
 /// Words that start a new part of a source.
-const KEYWORDS: [&str; 17] = [
+const KEYWORDS: [&str; 19] = [
     "dc", "ac", "pulse", "sin", "sine", "exp", "pwl", "sffm", "am", "trnoise", "trrandom",
-    "external", "sound", "distof1", "distof2", "portnum", "z0",
+    "external", "sound", "distof1", "distof2", "portnum", "z0", "pwr", "freq",
 ];
 
 /// Reference impedance of a port that does not name one.
@@ -49,7 +49,7 @@ impl Elaborator {
             let keyword = Word { text: keyword, span: element.name.span };
             self.source_part(&mut parts, &mut spec, Part { keyword, numbers })?;
         }
-        for name in ["dc", "ac", "portnum", "z0"] {
+        for name in ["dc", "ac", "portnum", "z0", "pwr", "freq"] {
             if let Some((key, values)) = self.take(&mut parts, &[name]) {
                 let numbers: Vec<_> =
                     values.iter().map(|value| self.scopes.number(parts.scope, value)).collect();
@@ -63,7 +63,7 @@ impl Elaborator {
         }
         let is_voltage = parts.letter == 'v';
         if spec.port.is_some_and(|port| port.number == 0) {
-            let message = "`z0` has no effect without `portnum`";
+            let message = "`z0`, `pwr` and `freq` have no effect without `portnum`";
             self.scopes.warn(code::COMMAND_IGNORED, message, element.name.span);
             spec.port = None;
         }
@@ -94,6 +94,7 @@ impl Elaborator {
         part: Part,
     ) -> Option<()> {
         match (part.keyword.text.as_str(), &part.numbers[..]) {
+            ("dc", []) if spec.dc.is_none() => spec.dc = Some(0.0),
             ("dc", [value]) if spec.dc.is_none() => spec.dc = Some(*value),
             ("ac", []) => spec.ac_magnitude = Some(1.0),
             ("ac", [magnitude]) => spec.ac_magnitude = Some(*magnitude),
@@ -116,7 +117,7 @@ impl Elaborator {
                 self.scopes.error(code::TRAILING_TEXT, message, part.keyword.span);
                 return None;
             }
-            ("portnum" | "z0", numbers) => {
+            ("portnum" | "z0" | "pwr" | "freq", numbers) => {
                 spec.port = Some(self.port(parts, spec.port, &part.keyword, numbers)?);
             }
             _ if spec.waveform.is_some() => {
@@ -129,7 +130,7 @@ impl Elaborator {
         Some(())
     }
 
-    /// Adds `portnum` or `z0` to a port. The number stays 0 until it is known.
+    /// Adds a setting such as `portnum` or `z0` to a port. The number stays 0 until it is known.
     fn port(
         &mut self,
         parts: &Parts<'_>,
@@ -137,7 +138,12 @@ impl Elaborator {
         keyword: &Word,
         numbers: &[f64],
     ) -> Option<PortSpec> {
-        let mut port = port.unwrap_or(PortSpec { number: 0, impedance: PORT_IMPEDANCE });
+        let mut port = port.unwrap_or(PortSpec {
+            number: 0,
+            impedance: PORT_IMPEDANCE,
+            power: 0.0,
+            frequency: 1e9,
+        });
         let whole =
             |number: f64| number.fract() == 0.0 && (1.0..=f64::from(u16::MAX)).contains(&number);
         let problem = match (keyword.text.as_str(), numbers) {
@@ -150,6 +156,11 @@ impl Elaborator {
                 port.impedance = ohms;
                 return Some(port);
             }
+            (name @ ("pwr" | "freq"), &[value]) if value >= 0.0 && value.is_finite() => {
+                *(if name == "pwr" { &mut port.power } else { &mut port.frequency }) = value;
+                return Some(port);
+            }
+            ("pwr" | "freq", _) => "`pwr` and `freq` need one value that is not negative",
             ("portnum", _) => "`portnum` needs a whole number from 1",
             _ => "`z0` needs one value greater than zero",
         };

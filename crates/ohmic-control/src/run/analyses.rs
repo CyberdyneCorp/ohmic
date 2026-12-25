@@ -25,6 +25,7 @@ impl Interpreter<'_> {
             }
             "save" => self.save(text),
             "linearize" => self.linearize(text),
+            "cutout" => self.cut_out(text),
             "fft" => self.spectrum(text),
             _ => return None,
         })
@@ -138,6 +139,40 @@ impl Interpreter<'_> {
         }
         plain.scale = Some(0);
         self.plots.add(plain);
+        Ok(())
+    }
+
+    /// `cutout [vector ...]`: the transient results after `cut-tstart` up to
+    /// `cut-tstop`, in a new plot.
+    fn cut_out(&mut self, text: &str) -> Done {
+        let plot = self.plots.current();
+        if !plot.kind.starts_with("Transient Analysis") {
+            return Err(format!("`cutout` needs transient results, not `{}`", plot.kind));
+        }
+        let limit = |name: &str| plot.position(name).map(|at| plot.vectors[at].data.extended(0).re);
+        let (start, stop) = (limit("cut-tstart"), limit("cut-tstop"));
+        let scale = plot.scale().ok_or("the plot has no scale")?.clone();
+        let times = scale.data.reals();
+        let within = |time: f64| {
+            start.is_none_or(|start| time > start) && stop.is_none_or(|stop| time <= stop)
+        };
+        let rows: Vec<usize> = (0..times.len()).filter(|&row| within(times[row])).collect();
+        if rows.is_empty() {
+            return Err("there are no results between `cut-tstart` and `cut-tstop`".to_owned());
+        }
+        let mut part = Plot::new(&plot.title, &format!("{} (cut out)", plot.kind));
+        let vectors = if text.is_empty() { plot.vectors.clone() } else { self.vectors(text)? };
+        let cut = |vector: &Vector| Vector {
+            name: stored_name(&vector.name),
+            data: vector.data.pick(rows.iter().copied()),
+            plot: None,
+            ..vector.clone()
+        };
+        part.vectors.push(cut(&scale));
+        let others = vectors.iter().filter(|vector| stored_name(&vector.name) != scale.name);
+        part.vectors.extend(others.filter(|vector| vector.len() == times.len()).map(cut));
+        part.scale = Some(0);
+        self.plots.add(part);
         Ok(())
     }
 

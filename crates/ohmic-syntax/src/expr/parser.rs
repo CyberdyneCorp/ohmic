@@ -42,7 +42,8 @@ impl Origin<'_> {
 pub(super) fn parse_all(text: &str, origin: &Origin<'_>) -> Result<Expr, Diagnostic> {
     let (expr, end) = parse_prefix(text, 0, origin)?;
     if end < text.len() {
-        let parser = Parser { text, at: end, origin, nodes: Vec::new(), nesting: 0 };
+        let parser =
+            Parser { text, at: end, origin, nodes: Vec::new(), nesting: 0, single_equals: false };
         return Err(parser.error("expected an operator"));
     }
     Ok(expr)
@@ -55,7 +56,26 @@ pub(crate) fn parse_prefix(
     start: usize,
     origin: &Origin<'_>,
 ) -> Result<(Expr, usize), Diagnostic> {
-    let mut parser = Parser { text, at: start, origin, nodes: Vec::new(), nesting: 0 };
+    parse(text, start, origin, false)
+}
+
+/// Like [`parse_prefix`] for the condition of an `.if`, where `=` compares.
+pub(crate) fn parse_condition(
+    text: &str,
+    start: usize,
+    origin: &Origin<'_>,
+) -> Result<(Expr, usize), Diagnostic> {
+    parse(text, start, origin, true)
+}
+
+fn parse(
+    text: &str,
+    start: usize,
+    origin: &Origin<'_>,
+    single_equals: bool,
+) -> Result<(Expr, usize), Diagnostic> {
+    let mut parser =
+        Parser { text, at: start, origin, nodes: Vec::new(), nesting: 0, single_equals };
     parser.skip_space();
     // The root is the node pushed last.
     parser.ternary()?;
@@ -68,6 +88,8 @@ struct Parser<'a> {
     origin: &'a Origin<'a>,
     nodes: Vec<Node>,
     nesting: usize,
+    /// Whether `=` compares, as `==` does.
+    single_equals: bool,
 }
 
 /// Binary operators with their precedence. Longer symbols come first.
@@ -123,7 +145,9 @@ impl Parser<'_> {
     }
 
     fn peek_operator(&self) -> Option<(&'static str, u8, Binary)> {
-        OPERATORS.into_iter().find(|(symbol, ..)| self.rest().starts_with(symbol))
+        let known = OPERATORS.into_iter().find(|(symbol, ..)| self.rest().starts_with(symbol));
+        let equals = self.single_equals && self.rest().starts_with('=');
+        known.or(equals.then_some(("=", 3, Binary::Equal)))
     }
 
     fn unary(&mut self) -> Parsed {

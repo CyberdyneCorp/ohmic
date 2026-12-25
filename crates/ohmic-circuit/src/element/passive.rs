@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use ohmic_base::Unknown;
 use ohmic_device::{ElementKind, ModelCard, ParamSet, ParamValue};
-use ohmic_syntax::{Value, Word};
+use ohmic_syntax::expr::Combine;
+use ohmic_syntax::{Expr, Value, Word};
 
 use super::{Accepted, Parts};
 use crate::code;
@@ -19,6 +20,10 @@ const RESISTOR: Accepted = Accepted {
     lists: &[],
     flags: &[],
 };
+
+/// What a resistor takes when its value is an expression.
+const VARYING_RESISTOR: Accepted =
+    Accepted { numbers: &["tc1", "tc2", "temp", "dtemp", "m"], lists: &[], flags: &[] };
 
 const CAPACITOR: Accepted = Accepted {
     numbers: &["ic", "temp", "dtemp", "l", "w", "m", "tc1", "tc2", "scale", "bv_max"],
@@ -44,10 +49,52 @@ struct Passive {
 
 impl Elaborator {
     pub(super) fn resistor(&mut self, mut parts: Parts<'_>) -> Option<()> {
+        if let Some(ohms) = self.varying_value(&parts, &["r", "resistance"]) {
+            return self.varying_resistor(parts, &ohms);
+        }
         let Passive { ends, value, model, params } =
             self.passive(&mut parts, &["r", "resistance"], "r", &RESISTOR)?;
         let kind = ElementKind::Resistor { value };
         self.finish(parts, kind, &ends, model, params, Link::None)
+    }
+
+    /// The value of a passive element, if it depends on voltages, currents or time.
+    fn varying_value(&self, parts: &Parts<'_>, names: &[&str]) -> Option<Arc<Expr>> {
+        let assigned = parts.args.assigned.iter().find(|(key, _)| super::is_plain(key, names));
+        let value = match assigned {
+            Some((_, [value])) => value,
+            _ => parts.args.positional.peek(2)?,
+        };
+        match value {
+            Value::Expr(expr) if self.scopes.varies(parts.scope, expr) => Some(expr.clone()),
+            _ => None,
+        }
+    }
+
+    /// A resistor whose value is an expression: the current is the voltage
+    /// over that value. As in ngspice, it has no noise.
+    fn varying_resistor(&mut self, mut parts: Parts<'_>, ohms: &Expr) -> Option<()> {
+        let (Some(first), Some(second)) =
+            (parts.args.positional.word(0), parts.args.positional.word(1))
+        else {
+            self.too_short(&parts);
+            return None;
+        };
+        let voltage = Expr::voltage(first, second, ohms.span());
+        let current = voltage.combine(Combine::Divide, ohms);
+        let ends = self.nodes(&mut parts)?;
+        if self.take(&mut parts, &["r", "resistance"]).is_none() {
+            parts.args.positional.next();
+        }
+        let coefficients = self.temperature_coefficients(&mut parts)?;
+        let mut params = self.params(&mut parts, &VARYING_RESISTOR)?;
+        for (name, coefficient) in ["tc1", "tc2"].into_iter().zip(coefficients) {
+            params.set(name, ParamValue::Number(coefficient));
+        }
+        self.multiply(&parts, &mut params)?;
+        // The temperature coefficients are those of the resistance.
+        params.set("reciproctc", ParamValue::Number(1.0));
+        self.add_expression(parts, ends, Arc::new(current), true, params)
     }
 
     pub(super) fn capacitor(&mut self, mut parts: Parts<'_>) -> Option<()> {

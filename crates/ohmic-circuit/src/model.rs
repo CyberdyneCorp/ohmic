@@ -152,6 +152,8 @@ impl Scopes {
                     // models warn about the name.
                     params.set(name.clone(), ParamValue::Text(String::new()));
                 }
+            } else if let Some(version) = release(name, values).filter(|_| built_in.is_some()) {
+                params.set(name.clone(), ParamValue::Number(version));
             } else if let Some(value) = self.word_value(scope, values).filter(|_| is_code_model) {
                 params.set(name.clone(), value);
             } else if let Some(value) = self.parameter_value(scope, values) {
@@ -197,4 +199,13 @@ impl Scopes {
             }
         }
     }
+}
+
+/// Reads `version=3.3.0`, which is not a number, as 3.3.
+fn release(name: &str, values: &[Value]) -> Option<f64> {
+    let [Value::Word(word)] = values else { return None };
+    let mut parts = word.text.split('.');
+    let mut next = || parts.next().filter(|part| part.bytes().all(|byte| byte.is_ascii_digit()));
+    let (major, minor, _patch) = (next()?, next()?, next()?);
+    (name == "version").then(|| format!("{major}.{minor}").parse().ok())?
 }

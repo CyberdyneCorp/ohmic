@@ -1,4 +1,5 @@
-//! Commands that make and arrange vectors: `compose`, `reshape`, `settype`.
+//! Commands that make and arrange vectors: `compose`, `reshape`,
+//! `transpose`, `settype`.
 
 use ohmic_results::Quantity;
 
@@ -9,11 +10,18 @@ use crate::lexer::words;
 /// Longest vector that `compose` makes.
 const MAX_LENGTH: f64 = 1e8;
 
+/// What `compose` can be told.
+const PARTS: [&str; 13] = [
+    "start", "stop", "step", "lin", "log", "dec", "oct", "center", "span", "gauss", "unif", "mean",
+    "sd",
+];
+
 impl Interpreter<'_> {
     pub(super) fn array_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
         Some(match keyword {
             "compose" => self.compose(text),
             "reshape" => self.reshape(text),
+            "transpose" => self.transpose(text),
             "settype" => self.set_type(text),
             "setscale" => self.set_scale(text),
             _ => return None,
@@ -34,32 +42,58 @@ impl Interpreter<'_> {
             }
             return self.store(name, real(values));
         }
-        let [mut start, mut stop, mut step, mut count] = [None; 4];
         let spaced = rest.replace(" =", "=").replace("= ", "=");
+        let mut given = Vec::new();
         for word in words(&spaced) {
             let (key, value) = word.split_once('=').ok_or(usage)?;
-            let value = Some(self.number(value)?);
-            match key {
-                "start" => start = value,
-                "stop" => stop = value,
-                "step" => step = value,
-                "lin" => count = value,
-                _ => return Err(format!("`compose` with `{key}=` is not supported")),
+            if !PARTS.contains(&key) {
+                return Err(format!("`compose` with `{key}=` is not supported"));
             }
+            given.push((key.to_owned(), self.number(value)?));
         }
-        let (start, stop) = (start.unwrap_or(0.0), stop.ok_or(usage)?);
-        let (step, count) = match (step, count) {
-            (Some(step), None) if step != 0.0 => {
-                (step, ((stop - start) / step + 1e-9).floor() + 1.0)
-            }
-            (None, Some(count)) if count >= 2.0 => ((stop - start) / (count - 1.0), count),
-            _ => return Err(usage.to_owned()),
+        let part = |name: &str| given.iter().find(|(key, _)| key == name).map(|(_, value)| *value);
+        if let Some(count) = part("gauss").or(part("unif")) {
+            let count = length(name, count)?;
+            let mean = part("mean").unwrap_or(0.0);
+            let values: Vec<f64> = if part("gauss").is_some() {
+                let deviation = part("sd").ok_or("`compose` with `gauss=` needs `sd=`")?;
+                (0..count).map(|_| deviation.mul_add(self.random.gaussian(), mean)).collect()
+            } else {
+                let span = part("span").ok_or("`compose` with `unif=` needs `span=`")?;
+                (0..count).map(|_| span.mul_add(self.random.uniform() - 0.5, mean)).collect()
+            };
+            return self.store(name, real(values));
+        }
+        let (start, stop) = match (part("center"), part("span")) {
+            (Some(center), Some(span)) => (center - span / 2.0, center + span / 2.0),
+            _ => (part("start").unwrap_or(0.0), part("stop").ok_or(usage)?),
         };
-        if !(1.0..=MAX_LENGTH).contains(&count) {
-            return Err(format!("`{name}` would have {count} values"));
+        if part("step").is_some() && part("lin").is_some() {
+            self.warn("`step=` has no effect beside `lin=`");
         }
-        let values = (0..count as usize).map(|at| start + step * at as f64).collect();
+        let values = spaced_values(name, start, stop, &part)?.ok_or(usage)?;
         self.store(name, real(values))
+    }
+
+    /// `transpose vector ...`: swaps the last two dimensions.
+    fn transpose(&mut self, text: &str) -> Done {
+        for name in words(text) {
+            let missing = || format!("there is no vector `{name}`");
+            let (plot, at) = self.plots.locate(&name).ok_or_else(missing)?;
+            let vector = &mut self.plots.get_mut(plot).ok_or_else(missing)?.vectors[at];
+            let &[.., rows, columns] = &vector.dims[..] else {
+                return Err(format!("`{name}` has only one dimension"));
+            };
+            let block = rows * columns;
+            let from = |to: usize| {
+                let (start, inside) = (to - to % block, to % block);
+                start + (inside % rows) * columns + inside / rows
+            };
+            vector.data = vector.data.pick((0..vector.len()).map(from));
+            let last = vector.dims.len() - 1;
+            vector.dims.swap(last - 1, last);
+        }
+        Ok(())
     }
 
     /// `reshape a b [2][3]` or `reshape a [2,3]`.
@@ -100,7 +134,9 @@ impl Interpreter<'_> {
             "voltage-density" | "current-density" => Quantity::NoiseDensity,
             // Units that only label the axis of a plot.
             "notype" | "charge" | "capacitance" | "inductance" | "impedance" | "admittance"
-            | "power" | "phase" | "decibel" | "res-sweep" => Quantity::Other,
+            | "power" | "phase" | "decibel" | "res-sweep" | "s-param" | "pole" | "zero" => {
+                Quantity::Other
+            }
             _ => return Err(format!("there is no type `{kind}` of vectors")),
         };
         for name in names {
@@ -125,4 +161,51 @@ impl Interpreter<'_> {
         plot.scale = Some(position.ok_or_else(|| format!("there is no vector `{text}` here"))?);
         Ok(())
     }
+}
+
+/// Checks how many values `compose` shall make.
+fn length(name: &str, count: f64) -> Result<usize, String> {
+    if (1.0..=MAX_LENGTH).contains(&count) {
+        Ok(count as usize)
+    } else {
+        Err(format!("`{name}` would have {count} values"))
+    }
+}
+
+/// Values from `start` to `stop`: by `step=`, `lin=` or `log=` of them, or
+/// `dec=` or `oct=` in every decade or octave. `None` when nothing says how many.
+fn spaced_values(
+    name: &str,
+    start: f64,
+    stop: f64,
+    part: &dyn Fn(&str) -> Option<f64>,
+) -> Result<Option<Vec<f64>>, String> {
+    let linear = |step: f64, count: f64| -> Result<Option<Vec<f64>>, String> {
+        let count = length(name, count)?;
+        Ok(Some((0..count).map(|at| start + step * at as f64).collect()))
+    };
+    if let Some(count) = part("lin").filter(|count| *count >= 2.0) {
+        return linear((stop - start) / (count.floor() - 1.0), count);
+    }
+    if let Some(step) = part("step").filter(|step| *step != 0.0) {
+        return linear(step, ((stop - start) / step + 1e-9).floor() + 1.0);
+    }
+    let ratio = stop / start;
+    let count = match (part("log"), part("dec"), part("oct")) {
+        (Some(count), ..) => count.floor(),
+        (_, Some(density), _) => (density * ratio.log10().abs() + 1e-9).floor() + 1.0,
+        (.., Some(density)) => (density * ratio.log2().abs() + 1e-9).floor() + 1.0,
+        _ => return Ok(None),
+    };
+    if !(start > 0.0 && stop > 0.0) {
+        return Err("a logarithmic scale needs `start` and `stop` above zero".to_owned());
+    }
+    let factor = match (part("dec"), part("oct")) {
+        _ if part("log").is_some() => ratio.powf(1.0 / (count - 1.0).max(1.0)),
+        (Some(density), _) => 10_f64.powf(ratio.log10().signum() / density),
+        (_, Some(density)) => 2_f64.powf(ratio.log2().signum() / density),
+        _ => return Ok(None),
+    };
+    let count = length(name, count)?;
+    Ok(Some((0..count).map(|at| start * factor.powf(at as f64)).collect()))
 }

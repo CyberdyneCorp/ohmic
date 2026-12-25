@@ -97,8 +97,8 @@ pub(crate) struct Scopes {
     pub(crate) outside: OutsideModels,
     /// Circuit temperature in degrees Celsius, once it is known.
     pub(crate) temperature: Option<f64>,
-    /// An expression that used the temperature as a constant.
-    pub(crate) used_temperature: Option<Span>,
+    /// Whether an expression used the temperature as a constant.
+    pub(crate) used_temperature: bool,
     /// The changes of a script that are still to be made.
     pub(crate) changes: Changes,
 }
@@ -124,7 +124,7 @@ impl Scopes {
             reports,
             outside: OutsideModels::default(),
             temperature: None,
-            used_temperature: None,
+            used_temperature: false,
             changes: Changes::default(),
         }
     }
@@ -272,6 +272,25 @@ impl Scopes {
         self.eval_prepared(scope, expr)
     }
 
+    /// Whether `expr` depends on voltages, currents or time, itself or through
+    /// the functions it calls.
+    pub(crate) fn varies(&self, scope: ScopeId, expr: &Expr) -> bool {
+        let direct = |expr: &Expr| expr.has_probes() || expr.names().any(|name| name == "time");
+        let mut waiting: Vec<String> = expr.calls().map(str::to_owned).collect();
+        let mut seen: Vec<String> = Vec::new();
+        let mut varies = direct(expr);
+        while let Some(call) = waiting.pop().filter(|_| !varies) {
+            if !seen.contains(&call)
+                && let Some(function) = self.function(scope, &call)
+            {
+                varies = direct(&function.body);
+                waiting.extend(function.body.calls().map(str::to_owned));
+            }
+            seen.push(call);
+        }
+        varies
+    }
+
     /// Evaluates one value of a statement, which must be a number.
     pub(crate) fn number(&mut self, scope: ScopeId, value: &Value) -> Option<f64> {
         let (code, message) = match value {
@@ -383,9 +402,7 @@ impl Scopes {
             Constants { scopes: self, scope, failed: false, used_temperature: false };
         let result = expr.eval_in(&mut constants);
         let (failed, used_temperature) = (constants.failed, constants.used_temperature);
-        if used_temperature {
-            self.used_temperature.get_or_insert(expr.span());
-        }
+        self.used_temperature |= used_temperature;
         match result {
             _ if failed => None,
             Ok(value) => Some(value),

@@ -17,7 +17,8 @@ impl Elaborator {
         let (most, unsupported) = match keyword {
             "pulse" => (7, 1),
             "sin" | "sine" | "exp" => (6, 0),
-            "sffm" => (5, 3),
+            "sffm" | "am" => (8, 0),
+            "trnoise" | "trrandom" => return self.random_waveform(parts, part),
             "pwl" => return self.piecewise(parts, part),
             _ => {
                 let message = format!("the source function `{keyword}` is not supported");
@@ -32,11 +33,7 @@ impl Elaborator {
             return None;
         }
         if numbers.iter().skip(most).any(|value| *value != 0.0) {
-            let message = if keyword == "pulse" {
-                "a limited number of pulses is not supported"
-            } else {
-                "a delay or phase for `sffm` is not supported"
-            };
+            let message = "a limited number of pulses is not supported";
             self.scopes.error(code::UNSUPPORTED, message, part.keyword.span);
             return None;
         }
@@ -45,6 +42,7 @@ impl Elaborator {
             "pulse" => Some(pulse(numbers, times)),
             "exp" => Some(exponential(numbers, times)),
             "sffm" => Some(self.frequency_modulated(part, times)),
+            "am" => Some(amplitude_modulated(numbers, times)),
             _ => Some(sine(numbers, times)),
         }
     }
@@ -60,7 +58,9 @@ impl Elaborator {
             let message = format!("the modulation index {mdi} is limited to {limited}");
             self.scopes.warn(code::WAVEFORM_ADJUSTED, message, part.keyword.span);
         }
-        Waveform::Sffm { vo: part.numbers[0], va: part.numbers[1], fc, mdi: limited, fs }
+        let [vo, va] = [part.numbers[0], part.numbers[1]];
+        let (td, phases) = delay_and_phases(&part.numbers);
+        Waveform::Sffm { vo, va, fc, mdi: limited, fs, td, phases }
     }
 
     /// `pwl(t1 v1 t2 v2 ...) r=start td=delay`.
@@ -107,6 +107,26 @@ impl Elaborator {
                 None
             }
         }
+    }
+}
+
+/// The last three values of `sffm` and `am`.
+fn delay_and_phases(numbers: &[f64]) -> (f64, [f64; 2]) {
+    let value = |index: usize| numbers.get(index).copied().unwrap_or(0.0);
+    (value(5), [value(6), value(7)])
+}
+
+fn amplitude_modulated(numbers: &[f64], (_, stop): (f64, f64)) -> Waveform {
+    let value = |index: usize| numbers.get(index).copied();
+    let (td, phases) = delay_and_phases(numbers);
+    Waveform::Am {
+        vo: numbers[0],
+        vmo: numbers[1],
+        vma: value(2).unwrap_or(1.0),
+        fm: value(3).unwrap_or(5.0 / stop),
+        fc: value(4).unwrap_or(500.0 / stop),
+        td,
+        phases,
     }
 }
 

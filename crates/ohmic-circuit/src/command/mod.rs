@@ -99,7 +99,6 @@ impl Elaborator {
             };
         }
         self.check_needs();
-        self.warn_about_temperature_sweep();
     }
 
     /// `.ic v(a)=1 v(b)=2` and `.nodeset` with the same form.

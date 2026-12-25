@@ -110,7 +110,7 @@ impl<'a> Interpreter<'a> {
             cancel,
             permissions,
             plots: Plots::default(),
-            variables: Variables::new(),
+            variables: Variables::from([("oscompiled".to_owned(), operating_system())]),
             definitions: Definitions::new(),
             random: Random::new(1),
             saves: Vec::new(),
@@ -391,7 +391,8 @@ impl<'a> Interpreter<'a> {
 
     /// Commands of ngspice that do nothing here, and say so.
     fn known_but_unsupported(&mut self, keyword: &str) -> Option<Done> {
-        const DRAWING: [&str; 6] = ["plot", "iplot", "gnuplot", "hardcopy", "asciiplot", "xgraph"];
+        const DRAWING: [&str; 7] =
+            ["plot", "iplot", "gnuplot", "pyplot", "hardcopy", "asciiplot", "xgraph"];
         const UNSUPPORTED: [&str; 33] = [
             "ac_analysis",
             "alias",
@@ -448,6 +449,19 @@ impl<'a> Interpreter<'a> {
     fn is_set(&self, name: &str) -> bool {
         self.variables.contains_key(name)
     }
+}
+
+/// The number that ngspice has for the system it was compiled for.
+fn operating_system() -> Setting {
+    Setting::Number(match std::env::consts::OS {
+        "freebsd" => 3.0,
+        "openbsd" => 4.0,
+        "solaris" => 5.0,
+        "linux" => 6.0,
+        "macos" => 7.0,
+        "windows" => 8.0,
+        _ => 0.0,
+    })
 }
 
 /// The text without the parentheses around the whole of it.

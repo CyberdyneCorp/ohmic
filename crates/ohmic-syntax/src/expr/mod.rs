@@ -30,7 +30,7 @@ use std::sync::Arc;
 use ohmic_base::{Diagnostic, Span};
 
 pub use compile::{Environment, Symbol};
-pub(crate) use parser::{Origin, parse_prefix};
+pub(crate) use parser::{Origin, parse_condition, parse_prefix};
 pub use program::{Inputs, Program};
 
 /// A parsed expression.
@@ -85,6 +85,8 @@ pub enum Combine {
     Add,
     /// The product of both.
     Multiply,
+    /// The first over the second.
+    Divide,
 }
 
 impl Expr {
@@ -98,6 +100,12 @@ impl Expr {
     #[must_use]
     pub fn number(value: f64, span: Span) -> Self {
         Self { nodes: vec![Node { kind: NodeKind::Number(value), span }] }
+    }
+
+    /// Whether the expression is nothing but this name.
+    #[must_use]
+    pub fn is_name(&self, name: &str) -> bool {
+        matches!(&self.nodes[..], [Node { kind: NodeKind::Name(only), .. }] if only == name)
     }
 
     /// The voltage between two nodes.
@@ -122,6 +130,7 @@ impl Expr {
         let operator = match operator {
             Combine::Add => operator::Binary::Add,
             Combine::Multiply => operator::Binary::Multiply,
+            Combine::Divide => operator::Binary::Divide,
         };
         let kind = NodeKind::Binary(operator, left, self.nodes.len() - 1);
         self.nodes.push(Node { kind, span });

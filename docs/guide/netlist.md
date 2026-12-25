@@ -25,7 +25,8 @@ An expression stands in braces or single quotes and works wherever a number does
 - Operators, tightest first: `^` and `**` (grouping from the left); unary `-` `+` `!`; `*` `/` `%`; `+` `-`; `<` `<=` `>` `>=`;
   `==` `!=`; `&&`; `||`; `a ? b : c`.
 - Functions: `abs sqrt sqr exp ln log log10 sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh min max pow
-  pwr sgn u u2 uramp floor ceil nint int limit if table pwl`. `log` is the natural logarithm.
+  pwr sgn u u2 uramp floor ceil nint int limit if table pwl`. `log` is the natural logarithm. `eq0 ne0 gt0 lt0 ge0 le0`
+  compare with zero and give 1 or 0.
 - Constants: `pi` and `e`. `temper` is the circuit temperature in degrees Celsius.
 
 ## Definitions
@@ -37,7 +38,7 @@ An expression stands in braces or single quotes and works wherever a number does
 | `.func f(x)={x*x}` | A function |
 | `.model name type (p=v ...)` | A device model |
 | `.subckt name ports [p=default]` ... `.ends` | A subcircuit, used as `X1 nodes name p=value` |
-| `.if (cond)` ... `.elseif (cond)` ... `.else` ... `.endif` | Conditional lines. A branch not taken has no effect at all |
+| `.if (cond)` ... `.elseif (cond)` ... `.else` ... `.endif` | Conditional lines. A branch not taken has no effect at all. In a condition `=` means `==` |
 | `.include file` | Inserts a file. Relative paths start at the file that contains the line |
 | `.lib file section` | Inserts the part of a file from `.lib section` to `.endl` |
 | `.osdi file ...` | Loads [compiled Verilog-A models](compiled-models.md), in a build that can |
@@ -66,11 +67,11 @@ The first letter of the name gives the type. Square brackets mark optional parts
 
 | Element | Syntax |
 | --- | --- |
-| Resistor | `R1 a b value [tc1= tc2= temp= m=]` |
+| Resistor | `R1 a b value [tc1= tc2= temp= m=]`. The value may be an expression of voltages, currents and `time`; then the resistor has no noise |
 | Capacitor | `C1 a b value [ic=]` |
 | Inductor | `L1 a b value [ic=]` |
 | Coupling | `K1 L1 L2 k`, with `k` from -1 to 1 |
-| Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms]]`. With `portnum` it is a [port](analyses.md#s-parameters) |
+| Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms] [pwr watts] [freq hertz]]`. With `portnum` it is a [port](analyses.md#s-parameters) |
 | Current source | `I1 from to ...`, with the current flowing through the source from the first node to the second |
 | Voltage-controlled voltage, current | `E1 + - c+ c- gain`, `G1 from to c+ c- gain` |
 | Current-controlled current, voltage | `F1 from to Vname gain`, `H1 + - Vname gain` |
@@ -98,9 +99,13 @@ node, so a supply that delivers current shows a negative one.
 | `sin(vo va freq td theta phase)` | Damped sine; phase in degrees |
 | `exp(v1 v2 td1 tau1 td2 tau2)` | Exponential edges |
 | `pwl(t1 v1 t2 v2 ...) [r=] [td=]` | Straight lines between points |
-| `sffm(vo va fc mdi fs)` | Frequency modulation |
+| `sffm(vo va fc mdi fs td phasem phasec)` | Frequency modulation: carrier `fc`, signal `fs`. Zero until `td` |
+| `am(vo vmo vma fm fc td phasem phasec)` | Amplitude modulation: `vo + (vmo + vma sin(fm)) sin(fc)`. Zero until `td` |
+| `trnoise(na ts nalpha namp rtsam rtscapt rtsemt)` | Noise with a new value every `ts`: white with deviation `na`, `1/f^nalpha` of size `namp`, and jumps of height `rtsam` with mean times `rtscapt` off and `rtsemt` on |
+| `trrandom(type ts td p1 p2)` | A value held for `ts`. Type 1 is even between `p2-p1` and `p2+p1`, 2 Gaussian with deviation `p1` and mean `p2`, 3 exponential with mean `p1`, 4 Poisson with mean `p1`; 3 and 4 add `p2` |
 
-A source without a DC value uses its waveform at time zero.
+A source without a DC value uses its waveform at time zero. `trnoise` and `trrandom` add to the DC value
+instead, and have an effect only in `.tran`. Their values belong to the name of the source, so results repeat.
 
 ## Models
 

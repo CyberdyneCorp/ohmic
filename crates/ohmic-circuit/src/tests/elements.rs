@@ -67,6 +67,7 @@ fn source_values() {
         ("V1 a 0 5", plain(5.0, None, 0.0)),
         ("V1 a 0 dc {2+3} ac 1 90", plain(5.0, Some(1.0), 90.0)),
         ("V1 a 0 dc=5 ac=2,45", plain(5.0, Some(2.0), 45.0)),
+        ("V1 a 0 dc", plain(0.0, None, 0.0)),
         ("V1 a 0 ac", plain(0.0, Some(1.0), 0.0)),
         ("V1 a 0 ac 0", plain(0.0, Some(0.0), 0.0)),
         ("V1 a 0 ac 1 dc 3", plain(3.0, Some(1.0), 0.0)),
@@ -108,7 +109,7 @@ fn exp(td1: f64, tau1: f64, td2: f64, tau2: f64) -> Waveform {
 }
 
 fn sffm(fc: f64, mdi: f64, fs: f64) -> Waveform {
-    Waveform::Sffm { vo: 0.0, va: 1.0, fc, mdi, fs }
+    Waveform::Sffm { vo: 0.0, va: 1.0, fc, mdi, fs, td: 0.0, phases: [0.0; 2] }
 }
 
 #[test]
@@ -221,4 +222,30 @@ fn elements_share_one_model_card() {
     let deck = clean(".model dm d\nD1 a 0 dm\nD2 a 0 dm");
     let card = |name: &str| deck.spec(name).model.clone().unwrap();
     assert!(std::sync::Arc::ptr_eq(&card("d1"), &card("d2")));
+}
+
+#[test]
+fn a_resistance_can_depend_on_the_circuit() {
+    let deck = clean(
+        ".func f(x) {1+v(x0)*x}\nV1 x0 0 2\nR1 x0 b {f(3)*1k} tc=0.1\nR2 b 0 r='1k*v(b)' m=2\n\
+         R3 b 0 {2k}",
+    );
+    let ElementKind::BehavioralCurrent(expr) = &deck.spec("r1").kind else { panic!() };
+    // 1 V over 7 kiloohms.
+    let (current, _) = run(&**expr, &[(deck.node("x0"), 2.0), (deck.node("b"), 1.0)]);
+    assert!((current * 7e3 - 1.0).abs() < 1e-12, "{current}");
+    assert_eq!(show(&deck.spec("r1").params), "tc1=0.1 reciproctc=1");
+    assert_eq!(show(&deck.spec("r2").params), "m=2 reciproctc=1");
+    assert!(matches!(deck.spec("r3").kind, ElementKind::Resistor { value: Some(2000.0) }));
+}
+
+#[test]
+fn every_noise_source_has_its_own_values() {
+    let deck = clean("V1 a 0 trnoise(1 1n 1 1)\nV2 b 0 trnoise(1 1n 1 1)\nR1 a b 1\n.tran 1n 1u");
+    let waveform = |name: &str| match &deck.spec(name).kind {
+        ElementKind::VoltageSource(spec) => spec.waveform.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert!(matches!(waveform("v1"), Some(Waveform::Random { .. })));
+    assert_ne!(waveform("v1"), waveform("v2"));
 }

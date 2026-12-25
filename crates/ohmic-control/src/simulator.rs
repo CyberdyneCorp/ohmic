@@ -62,6 +62,10 @@ pub trait Simulator {
     /// Changes a `.param`. It takes effect at the next [`reset`](Self::reset).
     fn alter_parameter(&mut self, name: &str, value: f64) -> Result<(), String>;
 
+    /// Changes a parameter in every instance of a subcircuit, at the next
+    /// [`reset`](Self::reset).
+    fn alter_subcircuit(&mut self, name: &str, parameter: &str, value: f64) -> Result<(), String>;
+
     /// Changes a simulator option such as `reltol`.
     fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), String>;
 
