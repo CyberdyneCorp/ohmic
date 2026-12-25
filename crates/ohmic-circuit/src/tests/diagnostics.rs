@@ -68,7 +68,9 @@ fn elements() {
 fn commands() {
     for (text, code, marked) in [
         (".foo 1", "E0701", ".foo"),
-        (".disto dec 1 1 10", "E0702", ".disto"),
+        (".four 1k v(a)", "E0702", ".four"),
+        (".disto dec 1 1 10 1", "E0605", "1"),
+        ("V2 a 0 distof1 1 2 3", "E0604", "distof1"),
         (".tf v(a) r1", "E0610", "r1"),
         (".tf a v1", "E0703", ".tf"),
         (".tf i(r1) v1", "E0610", "i(r1)"),

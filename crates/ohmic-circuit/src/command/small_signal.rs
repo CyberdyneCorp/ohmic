@@ -1,4 +1,4 @@
-//! `.tf`, `.sens`, `.pz` and `.sp`.
+//! `.tf`, `.sens`, `.pz`, `.sp` and `.disto`.
 
 use ohmic_base::Unknown;
 use ohmic_device::{AnalysisSpec, Drive, Probe};
@@ -19,6 +19,7 @@ impl Elaborator {
             "tf" => self.transfer_function(scope, command)?,
             "sens" => self.sensitivity(scope, command)?,
             "pz" => self.pole_zero(scope, command)?,
+            "disto" => self.distortion(scope, command)?,
             _ => self.scattering(scope, command)?,
         };
         self.requests.analyses.push(analysis);
@@ -134,6 +135,26 @@ impl Elaborator {
         };
         self.no_more(&flat)?;
         Some(AnalysisSpec::Scattering { sweep, noise })
+    }
+
+    /// `.disto dec points start stop [f2/f1]`.
+    fn distortion(&mut self, scope: ScopeId, command: &Command) -> Option<AnalysisSpec> {
+        let mut flat = Flat::new(&command.args);
+        let sweep = self.frequencies(scope, command, &mut flat.positional)?;
+        let ratio = match flat.positional.next() {
+            Some(value) => {
+                let ratio = self.scopes.number(scope, &value)?;
+                if !(ratio > 0.0 && ratio < 1.0) {
+                    let message = "the ratio of the frequencies must lie between 0 and 1";
+                    self.scopes.error(code::BAD_VALUE, message, value.span());
+                    return None;
+                }
+                Some(ratio)
+            }
+            None => None,
+        };
+        self.no_more(&flat)?;
+        Some(AnalysisSpec::Distortion { sweep, ratio })
     }
 
     /// Reads `v(a)`, `v(a,b)` or `i(source)` and returns what follows.

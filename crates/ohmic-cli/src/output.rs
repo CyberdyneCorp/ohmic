@@ -72,7 +72,7 @@ impl DataWriter {
             Format::Csv => {
                 return Ok(Some(Self::Csv(CsvTables {
                     writer: CsvWriter::new(open(common)?),
-                    columns: None,
+                    current: None,
                 })));
             }
             Format::Raw => RawEncoding::Binary,
@@ -177,26 +177,29 @@ impl TouchstoneFile {
     }
 }
 
-/// Tables as CSV. Consecutive tables with the same columns share one header,
+/// Tables as CSV. Consecutive tables of one kind with the same columns share one header,
 /// so a sweep of one analysis is a single table that other programs can read.
 pub(crate) struct CsvTables {
     writer: CsvWriter<Box<dyn Write + Send>>,
-    /// The columns of the table being written.
-    columns: Option<Vec<Variable>>,
+    /// The analysis and the columns of the table being written.
+    current: Option<(&'static str, Vec<Variable>)>,
 }
 
 impl CsvTables {
     fn write(&mut self, table: &Table) -> SimResult<()> {
-        if self.columns.as_ref() != Some(&table.info.variables) {
+        let same = |(analysis, columns): &(&str, Vec<Variable>)| {
+            *analysis == table.info.analysis && *columns == table.info.variables
+        };
+        if !self.current.as_ref().is_some_and(same) {
             self.finish()?;
             self.writer.begin(&table.info)?;
-            self.columns = Some(table.info.variables.clone());
+            self.current = Some((table.info.analysis, table.info.variables.clone()));
         }
         replay(table, &mut RowsOnly(&mut self.writer))
     }
 
     fn finish(&mut self) -> SimResult<()> {
-        if self.columns.take().is_some() { self.writer.end() } else { Ok(()) }
+        if self.current.take().is_some() { self.writer.end() } else { Ok(()) }
     }
 }
 
@@ -287,7 +290,7 @@ mod tests {
     fn a_sweep_shares_one_header_in_csv() {
         let shared = Shared::default();
         let writer = CsvWriter::new(Box::new(shared.clone()) as Box<dyn Write + Send>);
-        let mut data = DataWriter::Csv(CsvTables { writer, columns: None });
+        let mut data = DataWriter::Csv(CsvTables { writer, current: None });
         for (index, r) in [1e3, 2e3].into_iter().enumerate() {
             let variation = Variation::of_parameters(vec![("r".to_owned(), r)]);
             data.write(&ac(0.5 * r), index, &variation, true).unwrap();

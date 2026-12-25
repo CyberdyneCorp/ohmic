@@ -104,6 +104,8 @@ pub struct SourceSpec {
     pub waveform: Option<Waveform>,
     /// Port number and impedance, for a voltage source that is a port.
     pub port: Option<PortSpec>,
+    /// Magnitude and phase in degrees of the two tones of `.disto`.
+    pub distortion: [Option<[f64; 2]>; 2],
 }
 
 /// Values of the quantities an expression reads.

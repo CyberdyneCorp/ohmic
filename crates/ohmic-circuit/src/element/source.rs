@@ -98,6 +98,17 @@ impl Elaborator {
                 self.scopes.error(code::TRAILING_TEXT, message, part.keyword.span);
                 return None;
             }
+            ("distof1" | "distof2", [] | [_] | [_, _]) => {
+                let magnitude = part.numbers.first().copied().unwrap_or(1.0);
+                let phase = part.numbers.get(1).copied().unwrap_or(0.0);
+                let tone = usize::from(part.keyword.text == "distof2");
+                spec.distortion[tone] = Some([magnitude, phase]);
+            }
+            ("distof1" | "distof2", _) => {
+                let message = "expected a magnitude and a phase";
+                self.scopes.error(code::TRAILING_TEXT, message, part.keyword.span);
+                return None;
+            }
             ("portnum" | "z0", numbers) => {
                 spec.port = Some(self.port(parts, spec.port, &part.keyword, numbers)?);
             }

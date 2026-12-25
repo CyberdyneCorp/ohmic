@@ -52,6 +52,11 @@ fn heading(analysis: &str) -> &str {
         "sens" => "Sensitivity",
         "pz" => "Poles and zeros",
         "sp" => "S-parameters",
+        "disto2" => "Distortion, second harmonic",
+        "disto3" => "Distortion, third harmonic",
+        "distosum" => "Distortion at f1+f2",
+        "distodiff" => "Distortion at f1-f2",
+        "distoim3" => "Distortion at 2 f1-f2",
         "integrated noise" => "Integrated noise",
         other => other,
     }

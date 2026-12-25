@@ -6,6 +6,7 @@
 mod ac;
 mod breakpoints;
 mod dc;
+mod disto;
 mod eigen;
 mod evaluate;
 mod frequency;
@@ -66,6 +67,7 @@ pub fn run(circuit: &mut Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> Sim
             pz::run(circuit, transfer, *poles, *zeros, run)
         }
         AnalysisSpec::Scattering { sweep, noise } => sp::run(circuit, sweep, *noise, run),
+        AnalysisSpec::Distortion { sweep, ratio } => disto::run(circuit, sweep, *ratio, run),
         // The enum may grow; an analysis added later must not pass unnoticed.
         other => Err(SimError::Request(format!("`.{}` is not supported", other.name()))),
     }

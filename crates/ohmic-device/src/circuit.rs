@@ -124,6 +124,14 @@ pub enum AnalysisSpec {
         /// Whether to add the noise parameters.
         noise: bool,
     },
+    /// `.disto`: harmonics of one tone, or the products of two.
+    Distortion {
+        /// Frequencies of the first tone.
+        sweep: FrequencySweep,
+        /// The fixed frequency of the second tone as a fraction of the start
+        /// of the sweep, or `None` without a second tone.
+        ratio: Option<f64>,
+    },
 }
 
 /// A quantity that an analysis observes.
@@ -159,6 +167,7 @@ impl AnalysisSpec {
             Self::Sensitivity { .. } => "sens",
             Self::PoleZero { .. } => "pz",
             Self::Scattering { .. } => "sp",
+            Self::Distortion { .. } => "disto",
         }
     }
 }

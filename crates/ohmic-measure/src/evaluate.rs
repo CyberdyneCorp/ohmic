@@ -13,7 +13,22 @@ use crate::wave::{Position, ROUNDING, Scale, Summary};
 use crate::{Measurement, code};
 
 /// The analyses a statement can name.
-const ANALYSES: [&str; 9] = ["op", "dc", "ac", "tran", "noise", "tf", "sens", "pz", "sp"];
+const ANALYSES: [&str; 14] = [
+    "op",
+    "dc",
+    "ac",
+    "tran",
+    "noise",
+    "tf",
+    "sens",
+    "pz",
+    "sp",
+    "disto2",
+    "disto3",
+    "distosum",
+    "distodiff",
+    "distoim3",
+];
 
 /// `find` needs a place on the scale, if there is one.
 const NO_PLACE: &str = "`at` or `when` is missing";
@@ -72,7 +87,8 @@ impl<'a> Words<'a> {
         };
         let Some(analysis) = ANALYSES.into_iter().find(|name| first.is(name)) else {
             let message = format!("measurements on `{}` are not supported", first.text);
-            let help = "start with the analysis: tran, dc, ac, noise, op, tf, sens, pz or sp";
+            let help = "start with the analysis: tran, dc, ac, noise, op, tf, sens, pz, sp or a table of \
+                        disto such as disto2";
             let error = Diagnostic::error(code::UNSUPPORTED, message, place.token(first));
             return Err(error.with_help(help).into());
         };

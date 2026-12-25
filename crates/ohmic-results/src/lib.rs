@@ -27,6 +27,10 @@ pub use signal::{Part, Signal};
 pub use tee::TeeSink;
 pub use touchstone::write_touchstone;
 
+/// The analysis names of the tables of `.disto`: second and third harmonic of
+/// one tone, then the products of two at `f1+f2`, `f1-f2` and `2 f1-f2`.
+pub const DISTORTION: [&str; 5] = ["disto2", "disto3", "distosum", "distodiff", "distoim3"];
+
 /// What a column measures, which sets its unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]

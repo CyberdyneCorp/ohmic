@@ -179,6 +179,9 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
     /// Adds small-signal excitation to the right-hand side of `A x = rhs`.
     fn ac_excitation(&self, _rhs: &mut [Complex64]) {}
 
+    /// The same for one of the two tones of `.disto`, counted from 0.
+    fn distortion_excitation(&self, _tone: usize, _rhs: &mut [Complex64]) {}
+
     /// Lists noise generators at the operating point in `cx`.
     fn noise(&self, _cx: &EvalContext<'_>, _out: &mut Vec<NoiseSource>) {}
 
@@ -233,6 +236,8 @@ pub trait DeviceBatch: Send + Sync {
     fn isolate(&self, _instance: &str) -> Option<Box<dyn DeviceBatch>> {
         None
     }
+    /// See [`DeviceModel::distortion_excitation`].
+    fn distortion_excitation(&self, _tone: usize, _rhs: &mut [Complex64]) {}
     /// Every [`DeviceModel::port`] of the batch.
     fn ports(&self) -> Vec<Port> {
         Vec::new()
@@ -289,6 +294,10 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
     fn isolate(&self, instance: &str) -> Option<Box<dyn DeviceBatch>> {
         let device = self.0.iter().find(|device| device.name() == instance)?;
         Some(Box::new(Self(vec![device.clone()])))
+    }
+
+    fn distortion_excitation(&self, tone: usize, rhs: &mut [Complex64]) {
+        self.0.iter().for_each(|device| device.distortion_excitation(tone, rhs));
     }
 
     fn ports(&self) -> Vec<Port> {

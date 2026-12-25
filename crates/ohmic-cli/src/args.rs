@@ -157,6 +157,8 @@ pub(crate) enum Analysis {
     Pz,
     /// S-parameters.
     Sp,
+    /// Distortion.
+    Disto,
 }
 
 impl Analysis {
@@ -172,6 +174,7 @@ impl Analysis {
             Self::Sens => "sens",
             Self::Pz => "pz",
             Self::Sp => "sp",
+            Self::Disto => "disto",
         }
     }
 }

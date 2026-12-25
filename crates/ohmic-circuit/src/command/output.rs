@@ -9,7 +9,7 @@ use crate::elaborate::Elaborator;
 use crate::scope::ScopeId;
 
 /// The analysis that `.print` and `.plot` name first.
-const ANALYSES: [&str; 5] = ["op", "dc", "tran", "ac", "noise"];
+const ANALYSES: [&str; 6] = ["op", "dc", "tran", "ac", "noise", "disto"];
 
 /// Analyses whose results are not node voltages and branch currents. Only
 /// they know their names, such as `s_2_1`.

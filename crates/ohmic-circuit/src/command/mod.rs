@@ -33,9 +33,9 @@ pub(crate) struct Requests {
 
 /// Statements of SPICE and its relatives that ask for something this program
 /// cannot do. Running the rest would leave the request unanswered.
-const UNSUPPORTED: [&str; 15] = [
-    "disto", "four", "fourier", "fft", "pss", "hb", "csparam", "mc", "wcase", "data", "alter",
-    "del", "lin", "ako", "savebias",
+const UNSUPPORTED: [&str; 14] = [
+    "four", "fourier", "fft", "pss", "hb", "csparam", "mc", "wcase", "data", "alter", "del", "lin",
+    "ako", "savebias",
 ];
 
 /// Statements that only affect how results are shown.
@@ -52,7 +52,7 @@ impl Elaborator {
             "options" | "option" | "opt" | "temp" | "global" if is_main => return,
             "op" | "dc" | "tran" | "ac" | "noise" | "meas" | "measure" | "save" | "print"
             | "plot" | "step" | "title" => {}
-            "tf" | "sens" | "pz" | "sp" => {}
+            "tf" | "sens" | "pz" | "sp" | "disto" => {}
             "options" | "option" | "opt" | "temp" | "global" => {}
             _ if UNSUPPORTED.contains(&name) => {
                 let message = format!("`.{name}` is not supported");
@@ -81,7 +81,7 @@ impl Elaborator {
             let _ = match command.name.text.as_str() {
                 "ic" | "nodeset" => self.initial_voltages(scope, &command),
                 "op" | "dc" | "tran" | "ac" | "noise" => self.analysis(scope, &command),
-                "tf" | "sens" | "pz" | "sp" => self.small_signal(scope, &command),
+                "tf" | "sens" | "pz" | "sp" | "disto" => self.small_signal(scope, &command),
                 "step" => self.step(scope, &command),
                 "save" | "print" | "plot" => self.save(scope, &command),
                 "title" => {

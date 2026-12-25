@@ -60,8 +60,7 @@ fn source_values() {
         dc: Some(dc),
         ac_magnitude,
         ac_phase,
-        waveform: None,
-        port: None,
+        ..SourceSpec::default()
     };
     for (text, expected) in [
         ("V1 a 0", plain(0.0, 0.0, 0.0)),

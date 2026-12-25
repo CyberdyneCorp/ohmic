@@ -98,6 +98,20 @@ impl Source {
         let value = if cx.transient { self.at(cx.time) } else { self.dc() };
         value * cx.source_scale * self.multiplier
     }
+
+    /// Adds a sinusoidal signal, given as magnitude and phase in degrees.
+    fn excite(&self, [magnitude, phase]: [f64; 2], rhs: &mut [Complex64]) {
+        let phasor = Complex64::from_polar(magnitude * self.multiplier, phase.to_radians());
+        match &self.output {
+            Output::Voltage(branch) | Output::Port(branch, ..) => {
+                rhs[branch.current.index()] += phasor;
+            }
+            Output::Current([from, to]) => {
+                rhs[from.index()] -= phasor;
+                rhs[to.index()] += phasor;
+            }
+        }
+    }
 }
 
 impl DeviceModel for Source {
@@ -125,16 +139,12 @@ impl DeviceModel for Source {
     }
 
     fn ac_excitation(&self, rhs: &mut [Complex64]) {
-        let phase = self.spec.ac_phase.to_radians();
-        let phasor = Complex64::from_polar(self.spec.ac_magnitude * self.multiplier, phase);
-        match &self.output {
-            Output::Voltage(branch) | Output::Port(branch, ..) => {
-                rhs[branch.current.index()] += phasor
-            }
-            Output::Current([from, to]) => {
-                rhs[from.index()] -= phasor;
-                rhs[to.index()] += phasor;
-            }
+        self.excite([self.spec.ac_magnitude, self.spec.ac_phase], rhs);
+    }
+
+    fn distortion_excitation(&self, tone: usize, rhs: &mut [Complex64]) {
+        if let Some(signal) = self.spec.distortion.get(tone).copied().flatten() {
+            self.excite(signal, rhs);
         }
     }
 

@@ -13,6 +13,7 @@ A netlist may ask for several analyses. They run in the order written.
 | `.sens v(out[,ref])\|i(V1) [ac dec\|oct\|lin points start stop]` | Derivative of the output by every parameter, at DC or over frequency |
 | `.pz in in_ref out out_ref cur\|vol pol\|zer\|pz` | Poles, zeros or both |
 | `.sp dec\|oct\|lin points start stop [1]` | S, Y and Z parameters of the ports; a last `1` adds noise |
+| `.disto dec\|oct\|lin points start stop [f2/f1]` | Harmonics of one tone, or the products of two |
 
 - `points` counts per decade or octave, or in total for `lin`.
 - In `.tran`, the simulator chooses its own time steps, never longer than `max_step`. The default is the
@@ -94,6 +95,33 @@ R3 a   out 16.6
   noise resistance `rn` in ohms.
 - `ohmic run deck.cir -o filter.s2p` writes a Touchstone 1.1 file. It has one reference impedance, so parameters of ports that
   differ are converted to that of port 1.
+
+## Distortion
+
+`.disto` computes the weak distortion of small signals from the curvature of the circuit at its operating point.
+`distof1 magnitude phase` on a source is the first tone, `distof2` the second.
+
+| Request | Results | `.meas` name |
+| --- | --- | --- |
+| Without `f2/f1` | Second and third harmonic | `disto2`, `disto3` |
+| With `f2/f1`, between 0 and 1 | Products at `f1+f2`, `f1-f2`, `2 f1-f2` | `distosum`, `distodiff`, `distoim3` |
+
+```spice deck
+Harmonics of a diode with 10 mV of signal
+V1 in 0   0.6 distof1 10m
+R1 in out 1k
+D1 out 0  dm
+.model dm d(is=1e-14)
+.disto dec 1 1k 10k
+.meas disto2 second find vm(out) at=1k
+.meas disto3 third  find vm(out) at=1k
+.end
+```
+
+- Values are amplitudes, listed at the frequency of the first tone. The second tone stays at `f2/f1` times the start
+  frequency while the first one is swept, as in ngspice.
+- Doubling the signal multiplies second-order results by four and third-order results by eight. This holds only
+  while the signal is small beside the 26 mV of a junction; use `.tran` for larger ones.
 
 ## Choosing what to keep
 

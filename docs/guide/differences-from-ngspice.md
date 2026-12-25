@@ -7,7 +7,7 @@ Most netlists for the supported elements and analyses run unchanged. This page l
 These are errors that name the statement, unless noted.
 
 - `.control` scripts. They are skipped, with a warning. Analyses must be written as dot statements.
-- `.disto`, `.four`, `.pss`, `.csparam`, and `distof1` and `distof2` on sources.
+- `.four`, `.pss`, `.csparam`.
 - Elements `A` (XSPICE), `N` and `U`, `O`, `T`, `Y`, `P` (transmission lines) and `Z` (MESFET).
 - MOSFET levels other than 1, and other levels of the diode, bipolar transistor and JFET.
 - Frequency-dependent sources: `laplace`, `freq` and `hertz`.
@@ -38,6 +38,7 @@ These are errors that name the statement, unless noted.
 | `.sens` by the coupling `K` | Wrong scale | Per unit of the coupling factor |
 | Noise of `.sp` | Without flicker noise | With it, so that the noise figure agrees with `.noise` |
 | Columns of `.sp` | Also node voltages of the last port | Port parameters only |
+| `.disto` of level 1 MOS transistors | Wrong when `gamma` is set and the source moves: 3.5 % at one test point against its own `.dc` | Agrees with `.dc` |
 
 Transient waveforms have points at slightly different times, so compare values by interpolation and
 not row by row.
