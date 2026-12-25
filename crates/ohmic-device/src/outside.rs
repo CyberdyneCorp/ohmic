@@ -11,6 +11,11 @@ use ohmic_base::SimResult;
 
 use crate::{DeviceBatch, ElementSpec, Layout, Options};
 
+/// The parameter under which an element inside subcircuits with `m` gets the
+/// number of copies that they stand for. A netlist cannot write this name, as
+/// `$` begins a comment, so it never collides with an `m` of the model itself.
+pub const COPIES: &str = "$mfactor";
+
 /// Opens files that hold device models.
 pub trait ModelHost: Send + Sync {
     /// Opens the file at `path`, or says why that is not possible.
@@ -23,7 +28,7 @@ pub trait ModelLibrary: Send + Sync {
     fn kinds(&self) -> Vec<String>;
 
     /// Builds elements whose model cards have one of these types, and sets
-    /// their temperature. Everything the models do not accept is an error that
+    /// their temperature. Multiplies each by its [`COPIES`], if it has them. Everything the models do not accept is an error that
     /// names the element.
     fn build(
         &self,

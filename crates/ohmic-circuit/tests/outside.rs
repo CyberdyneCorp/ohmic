@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use ohmic_base::{SimError, SimResult};
 use ohmic_circuit::{Loaded, load};
-use ohmic_device::outside::{ModelHost, ModelLibrary, install};
+use ohmic_device::outside::{COPIES, ModelHost, ModelLibrary, install};
 use ohmic_device::{DeviceBatch, ElementSpec, Layout, Options, ParamValue};
 
 /// Offers the models that the name of a file lists, separated by `+`.
@@ -76,9 +76,11 @@ fn elements_reach_the_library_with_all_their_parameters() {
     let value = |spec: &ElementSpec, name: &str| {
         spec.params.iter().find(|(known, _)| *known == name).map(|(_, value)| value.clone())
     };
-    assert_eq!(value(inner, "m"), Some(ParamValue::Number(6.0)));
+    assert_eq!(value(inner, "m"), Some(ParamValue::Number(2.0)));
+    assert_eq!(value(inner, COPIES), Some(ParamValue::Number(3.0)));
     let first = element("nfirst");
     assert_eq!(first.terminals.len(), 4);
+    assert_eq!(value(first, COPIES), None);
     assert_eq!(value(first, "any"), Some(ParamValue::Number(2.0)));
     assert_eq!(value(first, "list"), Some(ParamValue::List(vec![1.0, 2.0])));
 }

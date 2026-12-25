@@ -32,10 +32,10 @@ macro_rules! export {
         pub static OSDI_VERSION_MINOR: u32 = $minor;
         /// Number of models.
         #[unsafe(no_mangle)]
-        pub static OSDI_NUM_DESCRIPTORS: u32 = 4;
+        pub static OSDI_NUM_DESCRIPTORS: u32 = 5;
         /// The models.
         #[unsafe(no_mangle)]
-        pub static OSDI_DESCRIPTORS: models::Shared<[$descriptor; 4]> =
+        pub static OSDI_DESCRIPTORS: models::Shared<[$descriptor; 5]> =
             models::Shared { table: $describe() };
     };
 }

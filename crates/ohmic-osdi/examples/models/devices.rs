@@ -1,15 +1,28 @@
-//! A resistor, a capacitor, an inductor and a diode.
+//! A resistor, a capacitor, an inductor, a diode, and a resistor with
+//! awkward names.
 
 use super::Shared;
 use super::abi::*;
 use super::framework::*;
 
-pub const fn version_03() -> [Descriptor; 4] {
-    [describe::<Resistor>(), describe::<Capacitor>(), describe::<Inductor>(), describe::<Diode>()]
+pub const fn version_03() -> [Descriptor; 5] {
+    [
+        describe::<Resistor>(),
+        describe::<Capacitor>(),
+        describe::<Inductor>(),
+        describe::<Diode>(),
+        describe::<Awkward>(),
+    ]
 }
 
-pub const fn version_04() -> [Descriptor04; 4] {
-    [extend::<Resistor>(), extend::<Capacitor>(), extend::<Inductor>(), extend::<Diode>()]
+pub const fn version_04() -> [Descriptor04; 5] {
+    [
+        extend::<Resistor>(),
+        extend::<Capacitor>(),
+        extend::<Inductor>(),
+        extend::<Diode>(),
+        extend::<Awkward>(),
+    ]
 }
 
 const BOLTZMANN: f64 = 1.380_649e-23;
@@ -93,6 +106,34 @@ impl Device for Resistor {
             flags,
             ..NOTHING
         }
+    }
+}
+
+/// `I(p,n) <+ V(p,n) / (r * m)`. Here `m` is not the multiplier, and the result
+/// `R` differs from the parameter `r` only in case.
+struct Awkward;
+
+impl Device for Awkward {
+    const NAME: &'static std::ffi::CStr = c"va_awkward";
+    const TERMINALS: usize = 2;
+    const NODES: &'static Shared<&'static [Node]> =
+        &Shared { table: &[node(c"p", false), node(c"n", false)] };
+    const ENTRIES: &'static [JacobianEntry] = BRANCH;
+    const PARAMETERS: &'static Shared<&'static [ParamOpvar]> = names![
+        c"$mfactor": ON_INSTANCE,
+        c"m": ON_INSTANCE,
+        c"r": ON_INSTANCE,
+        c"R": RESULT,
+    ];
+    const COUNTS: [usize; 3] = [3, 0, 1];
+    const DEFAULTS: &'static [f64] = &[1.0, 1.0, 1e3];
+
+    fn eval(instance: &mut Instance, point: &Evaluation) -> Results {
+        let [copies, m, r] = std::array::from_fn(|index| instance.slots[index].real());
+        let conductance = copies / (r * m);
+        let current = conductance * (point.node(instance, 0) - point.node(instance, 1));
+        instance.slots[3].set(1.0 / conductance);
+        Results { f: [current, -current, 0.0], g: branch(conductance), ..NOTHING }
     }
 }
 

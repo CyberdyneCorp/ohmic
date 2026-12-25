@@ -1,11 +1,12 @@
 //! One element: its data, nodes and matrix entries.
 
 use ohmic_base::{MatrixSlot, SimResult, Unknown};
+use ohmic_device::outside::COPIES;
 use ohmic_device::{ElementSpec, Layout, Options, ParamValue};
 
 use crate::messages;
-use crate::native::{Memory, Module, SimValues, Target};
-use crate::parameters::{convert, device_error, find};
+use crate::native::{Memory, Module, SimValues, Target, Value};
+use crate::parameters::{MULTIPLIER, convert, device_error, find};
 
 /// Zero degrees Celsius in kelvin.
 pub(crate) const CELSIUS: f64 = 273.15;
@@ -75,15 +76,36 @@ impl Instance {
             connected,
             temperature: OwnTemperature::default(),
         };
-        for (name, value) in spec.params.iter() {
+        for (name, value) in spec.params.iter().filter(|(name, _)| *name != COPIES) {
             if !instance.assign(module, name, value)? {
                 let message = format!("`{}` has no parameter `{name}`", module.name);
                 return Err(device_error(&spec.name, message));
             }
         }
+        if let Some(copies) = spec.params.number(COPIES) {
+            instance.multiply(module, spec, copies)?;
+        }
         instance.setup(module, model, options, simparams)?;
         instance.connect(module, &spec.terminals, layout);
         Ok(instance)
+    }
+
+    /// Multiplies the multiplier of the element, or else that of its model
+    /// card, by the copies that the subcircuits around it stand for.
+    fn multiply(&mut self, module: &Module, spec: &ElementSpec, copies: f64) -> SimResult<()> {
+        let error = |message: String| device_error(&spec.name, message);
+        let multiplier = find(module, MULTIPLIER).map_err(error)?;
+        // An `m` that means something else in this module stays as it is.
+        let is_multiplier = multiplier.is_some() && find(module, "m").map_err(error)? == multiplier;
+        let card = spec.model.as_ref().map(|card| &card.params);
+        let given = [Some(&spec.params), card].into_iter().flatten();
+        let own = given.filter(|_| is_multiplier).find_map(|params| params.number("m"));
+        let total = ParamValue::Number(copies * own.unwrap_or(1.0));
+        if self.assign(module, MULTIPLIER, &total)? {
+            return Ok(());
+        }
+        let name = &module.name;
+        Err(error(format!("`{name}` has no multiplier, but a subcircuit around it has `m`")))
     }
 
     /// Sets a parameter of the element. Returns false when it has none of
@@ -98,6 +120,10 @@ impl Instance {
         match find(module, name).map_err(error)? {
             Some(id) if id < module.instance_parameters => {
                 let value = convert(name, &module.parameters[id], value).map_err(error)?;
+                let is_multiplier = module.parameters[id].names.iter().any(|n| n == MULTIPLIER);
+                if is_multiplier && matches!(&value, Value::Real(m) if m[0] <= 0.0) {
+                    return Err(error(format!("`{name}` must be greater than zero")));
+                }
                 module
                     .set(Target::Instance(&mut self.memory), id, &value)
                     .map_err(|problem| device_error(&self.name, format!("`{name}`: {problem}")))?;

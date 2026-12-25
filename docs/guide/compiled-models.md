@@ -39,7 +39,8 @@ N1 in 0 fast r=2k
 - `N1 nodes model [name=value ...]` places one. Terminals left out at the end are not connected.
 - Names are not case-sensitive. A list is written `name=(1,2,3)`, a text in double quotes.
 - `m` is the multiplier, called `$mfactor` in Verilog-A. `temp` and `dtemp` set the temperature of one
-  element. A parameter of the module with one of these names goes first.
+  element. A parameter of the module with one of these names goes first. The `m` of a subcircuit always
+  multiplies the elements inside, whatever `m` means in the module.
 - A parameter of an element can also stand in `.model`, where it is the default.
 - Internal nodes are named `v(n1#node)`, and internal currents `i(n1#flow(branch))`.
 

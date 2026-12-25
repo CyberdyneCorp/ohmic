@@ -1,7 +1,8 @@
 //! `N`: elements whose model comes from a file.
 
 use ohmic_base::Unknown;
-use ohmic_device::{ElementKind, ParamSet};
+use ohmic_device::outside::COPIES;
+use ohmic_device::{ElementKind, ParamSet, ParamValue};
 use ohmic_syntax::Value;
 
 use super::Parts;
@@ -34,7 +35,11 @@ impl Elaborator {
             return None;
         }
         let mut params = self.any_params(&mut parts)?;
-        self.multiply(&parts, &mut params)?;
+        // Only the model knows whether its `m` is a multiplier.
+        let copies = self.scopes[parts.scope].multiplier;
+        if copies != 1.0 {
+            params.set(COPIES, ParamValue::Number(copies));
+        }
         self.finish(parts, ElementKind::Outside, &terminals, Some(model), params, Link::None)
     }
 

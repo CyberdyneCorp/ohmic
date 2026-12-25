@@ -12,8 +12,12 @@ pub(crate) fn device_error(instance: &str, message: impl Into<String>) -> SimErr
     SimError::Device { instance: instance.to_owned(), message: message.into() }
 }
 
-/// The number of the parameter called `name`, which is in lower case, among
-/// the first `count`, or among the outputs that follow those that can be set.
+/// The name of the multiplier in Verilog-A.
+pub(crate) const MULTIPLIER: &str = "$mfactor";
+
+/// The number of the parameter called `name`, which is in lower case. Outputs,
+/// which follow the parameters that can be set, count only if none of those has
+/// the name.
 ///
 /// Verilog-A tells `Rs` from `rs`, but netlists do not. The multiplier, which
 /// is `$mfactor` in Verilog-A, is `m` unless the module has an `m` of its own.
@@ -22,9 +26,12 @@ pub(crate) fn find(module: &Module, name: &str) -> Result<Option<usize>, String>
         let is_named = |parameter: &Parameter| {
             parameter.names.iter().any(|name| name.to_lowercase() == wanted)
         };
-        let mut found =
-            module.parameters.iter().enumerate().filter(|(_, p)| is_named(p)).map(|(id, _)| id);
+        let all = module.parameters.iter().enumerate();
+        let mut found = all.filter(|(_, p)| is_named(p)).map(|(id, _)| id);
         match (found.next(), found.next()) {
+            (Some(first), Some(second)) if first < module.settable && second >= module.settable => {
+                Ok(Some(first))
+            }
             (Some(first), Some(second)) => Err(format!(
                 "`{wanted}` can mean `{}` or `{}`, which differ only in case",
                 module.parameters[first].names[0], module.parameters[second].names[0]
@@ -33,7 +40,7 @@ pub(crate) fn find(module: &Module, name: &str) -> Result<Option<usize>, String>
         }
     };
     match by_name(name)? {
-        None if name == "m" => by_name("$mfactor"),
+        None if name == "m" => by_name(MULTIPLIER),
         found => Ok(found),
     }
 }

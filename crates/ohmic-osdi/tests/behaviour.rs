@@ -48,6 +48,7 @@ fn wrong_elements_name_the_element_and_the_reason() {
         (".model m va_resistor x=1\nN1 a 0 m", "model `m`: `va_Resistor` has no parameter `x`"),
         (".model m va_resistor\nN1 a 0 m tc1=1", "`tc1` belongs in the `.model` statement"),
         (".model m va_resistor\nN1 a 0 m i=1", "`i` is a result and cannot be set"),
+        (".model m va_resistor\nN1 a 0 m m=0", "n1: `m` must be greater than zero"),
         (".model m va_resistor r=-1\nN1 a 0 m", "n1: `R` is outside its range"),
         (".model m va_resistor talk=1.5\nN1 a 0 m", "it must be a whole number"),
         (".model m va_resistor label=5\nN1 a 0 m", "`label` needs a text in double quotes"),
@@ -97,6 +98,17 @@ fn parameters_reach_the_model() {
     close(".model m va_resistor tc1=1e-2\nN1 a 0 m dtemp=100", 2e3);
     close(".model m va_resistor tc1=1e-2\n.temp 77\nN1 a 0 m", 1.5e3);
     close(".subckt s x\nN1 x 0 m r=6k\n.ends\n.model m va_resistor\nX1 a s m=2", 3e3);
+    let copies = |model: &str, element: &str| {
+        format!(".subckt s x\nN1 x 0 m {element}\n.ends\n.model m {model}\nX1 a s m=2")
+    };
+    close(&copies("va_resistor r=6k", "m=3"), 1e3);
+    // The multiplier of the card counts too, unless the element has its own.
+    close(&copies("va_resistor r=6k m=3", ""), 1e3);
+    close(&copies("va_resistor r=6k m=3", "m=1"), 3e3);
+    // This `m` is no multiplier, and `r` is not the result `R`.
+    close(".model m va_awkward\nN1 a 0 m m=3 r=2k", 6e3);
+    close(&copies("va_awkward", "m=3 r=2k"), 3e3);
+    close(&copies("va_awkward r=2k", ""), 1e3);
 }
 
 #[test]
