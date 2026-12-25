@@ -321,10 +321,10 @@ impl DeviceModel for Jfet {
         let polarity = self.controls.polarity;
         let channel = self.law.channel(voltages[0], voltages[1]);
         let (mut currents, mut charges) = (Totals::new(&bias.offset), Totals::new(&bias.offset));
-        currents.between(DRAIN, SOURCE, channel);
+        currents.add_between(DRAIN, SOURCE, channel);
         for (end, (v, layer)) in voltages.into_iter().zip(&self.law.layers).enumerate() {
-            currents.from_centre(end, self.law.gate(v, cx.gmin * self.multiplier));
-            charges.from_centre(end, layer.charge(v));
+            currents.add_from_centre(end, self.law.gate(v, cx.gmin * self.multiplier));
+            charges.add_from_centre(end, layer.charge(v));
         }
         self.nodes.currents(out, polarity, &currents);
         self.nodes.charges(out, polarity, &charges);

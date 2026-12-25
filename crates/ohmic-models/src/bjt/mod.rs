@@ -323,17 +323,17 @@ impl DeviceModel for Bjt {
         let (wiring, m) = (&self.wiring, self.multiplier);
         let (mut currents, mut charges) = (Totals::new(&bias.offset), Totals::new(&bias.offset));
         match &wiring.phase {
-            None => currents.between(COLLECTOR, EMITTER, (core.forward - core.reverse) * m),
+            None => currents.add_between(COLLECTOR, EMITTER, (core.forward - core.reverse) * m),
             Some(phase) => {
                 let forward = (core.forward * m).linearised(&bias.offset);
                 phase.stamp(cx, out, polarity, forward, self.law.delay);
-                currents.between(EMITTER, COLLECTOR, core.reverse * m);
+                currents.add_between(EMITTER, COLLECTOR, core.reverse * m);
             }
         }
-        currents.from_centre(EMITTER, core.base_emitter * m);
-        currents.from_centre(COLLECTOR, core.base_collector * m);
-        charges.from_centre(EMITTER, core.charge_be * m);
-        charges.from_centre(COLLECTOR, core.charge_bc * m);
+        currents.add_from_centre(EMITTER, core.base_emitter * m);
+        currents.add_from_centre(COLLECTOR, core.base_collector * m);
+        charges.add_from_centre(EMITTER, core.charge_be * m);
+        charges.add_from_centre(COLLECTOR, core.charge_bc * m);
         wiring.inner.currents(out, polarity, &currents);
         wiring.inner.charges(out, polarity, &charges);
         self.stamp_base(cx, out, &core);

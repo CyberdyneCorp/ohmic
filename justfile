@@ -70,6 +70,11 @@ gpu-probe:
 bench:
     cargo run --locked --release -p ohmic-tui --example frame_time
 
+# Time transient analyses of built-in circuits: `just bench-speed [RUNS] [DECK...]`
+[group('test')]
+bench-speed *args:
+    cargo run --locked --release -p ohmic-session --example speed -- {{ args }}
+
 # Everything CI runs, in the order that fails fastest.
 [group('quality')]
 ci: fmt-check lint test doc-check

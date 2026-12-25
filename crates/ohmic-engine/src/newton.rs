@@ -19,6 +19,11 @@ const PIN_CONDUCTANCE: f64 = 1e10;
 /// where rounding errors of large currents exceed `abstol`.
 const NEGLIGIBLE_UPDATE: f64 = 1e-2;
 
+/// After an update within this share of its tolerance, the next one uses the
+/// same factors. The matrix has then changed by so little that a new
+/// factorisation would alter only digits far below the tolerance.
+const SETTLED_UPDATE: f64 = 1.0;
+
 /// The equations to solve: the devices plus the terms the engine adds.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Problem<'a> {
@@ -164,12 +169,13 @@ impl Newton {
             Start::Warm(solution) => (solution.clone(), false),
         };
         let mut worst = Worst::default();
+        let mut keep_factors = false;
         for iterations in 1..=limit {
             cancel.check()?;
             self.work.iterations += 1;
             self.linearise(circuit, problem, &solution, first)?;
             let residual = self.worst_residual(circuit);
-            self.compute_update(&circuit.topology)?;
+            self.compute_update(&circuit.topology, keep_factors)?;
             let update = self.worst_update(circuit, &solution.x);
 
             for (value, step) in solution.x.iter_mut().zip(&self.residual) {
@@ -184,6 +190,11 @@ impl Newton {
                 return Ok(Converged { solution, iterations });
             }
             worst = if update.ratio >= residual.ratio { update } else { residual };
+            // Only once, so that old factors can never hold up convergence.
+            keep_factors = !keep_factors
+                && !first
+                && !self.evaluation.limited
+                && update.ratio <= SETTLED_UPDATE;
             first = false;
         }
         Err(SimError::NoConvergence {
@@ -263,10 +274,11 @@ impl Newton {
         }
     }
 
-    /// Solves for the Newton step, which replaces the residual.
-    fn compute_update(&mut self, topology: &Topology) -> SimResult<()> {
+    /// Solves for the Newton step, which replaces the residual, with new
+    /// factors or those of the last iteration.
+    fn compute_update(&mut self, topology: &Topology, keep_factors: bool) -> SimResult<()> {
         // A linear circuit keeps its matrix, and factoring is the costly part.
-        if self.values != self.factored {
+        if !keep_factors && self.values != self.factored {
             self.factored.clear();
             self.work.factorizations += 1;
             self.solver.factor(&self.values).map_err(|error| solver_error(topology, error))?;

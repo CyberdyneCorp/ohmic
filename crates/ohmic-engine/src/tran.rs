@@ -228,10 +228,8 @@ impl March<'_> {
             )
         };
         let mut guess = self.solution.clone();
-        // A line through a corner points in the wrong direction.
-        if self.stepper.smooth_points() > 1 {
-            self.history.extrapolate(proposal.time, &mut guess.x);
-        }
+        // A curve through a corner points in the wrong direction.
+        self.history.extrapolate(proposal.time, self.stepper.smooth_points(), &mut guess.x);
         let start = Start::Warm(&guess);
         let converged =
             self.newton.solve(self.circuit, &problem, start, options.itl4, run.cancel)?;
