@@ -25,6 +25,10 @@ fn the_first_sweep_varies_fastest() {
     let table = divider().table(&spec);
     assert_eq!(table.info.variables[0].name, "v-sweep");
     assert_eq!(column(&table, "v-sweep"), [0.0, 0.5, 1.0].repeat(3));
+    assert_eq!(table.info.variables[1].name, "sweep(r1)");
+    assert_eq!(table.info.point_columns(), 2);
+    let outer = [1e3, 2e3, 3e3].map(|value| [value; 3]).concat();
+    assert_eq!(column(&table, "sweep(r1)"), outer);
     let output = column(&table, "v(out)");
     let expected = [0.0, 0.25, 0.5, 0.0, 0.5 / 3.0, 1.0 / 3.0, 0.0, 0.125, 0.25];
     for (actual, expected) in output.iter().zip(expected) {

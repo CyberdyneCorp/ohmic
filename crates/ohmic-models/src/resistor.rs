@@ -61,7 +61,7 @@ impl ResistorModel {
             flicker_frequency: reader.or(&["ef"], 1.0)?,
         };
         reader.choice(&["level"], &[1])?;
-        reader.finish(&["bv_max"])?;
+        reader.finish(&[])?;
         Ok(model)
     }
 
@@ -163,7 +163,7 @@ impl Resistor {
         let multiplier = reader.positive(&["m"], 1.0)?;
         let scale = reader.positive(&["scale"], 1.0)?;
         let temperature = InstanceTemperature::read(&mut reader)?;
-        reader.finish(&["bv_max"])?;
+        reader.finish(&[])?;
         let ohms = origin.ohms(&spec.name)?;
         if ac.is_some_and(|ac| (ac == 0.0) != (ohms == 0.0)) {
             let message = "`r` and `ac` must both be zero or both be nonzero";

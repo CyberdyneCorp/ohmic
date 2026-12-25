@@ -18,6 +18,7 @@ pub mod element;
 pub mod layout;
 pub mod model;
 pub mod options;
+pub mod warning;
 
 pub use circuit::{AnalysisSpec, Circuit, DcSweep, FrequencySweep, SweepScale};
 pub use element::{
@@ -27,3 +28,4 @@ pub use element::{
 pub use layout::{CircuitLayout, Layout, Topology, UnknownInfo, UnknownKind};
 pub use model::{Batch, DeviceBatch, DeviceModel, EvalContext, NoiseSource, Stamps};
 pub use options::{Integration, Options};
+pub use warning::BuildWarning;

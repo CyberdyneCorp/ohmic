@@ -125,9 +125,7 @@ impl MosCard {
                 coefficient: r.or(&["gdsnoi"], 1.0)?,
             },
         };
-        reader.finish(&[
-            "bv_max", "vgs_max", "vgd_max", "vgb_max", "vds_max", "vbs_max", "vbd_max",
-        ])?;
+        reader.finish(&[])?;
         Ok(card)
     }
 

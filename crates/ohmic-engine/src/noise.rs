@@ -6,6 +6,7 @@
 use num_complex::Complex64;
 use ohmic_base::{SimError, SimResult, Unknown};
 use ohmic_device::{Circuit, DeviceBatch, FrequencySweep, NoiseSource};
+use ohmic_results::raw::INTEGRATED_NOISE;
 use ohmic_results::{Quantity, Run, TableInfo};
 
 use crate::ac::Linearised;
@@ -17,7 +18,8 @@ use crate::output::{self, RowWriter};
 /// keeps the result finite where the input does not reach the output.
 const SMALLEST_GAIN: f64 = 1e-20;
 
-/// Runs `.noise`.
+/// Runs `.noise`. The first table holds the densities and the second, unless
+/// there is only one frequency, the totals over the sweep.
 pub(crate) fn run(
     circuit: &Circuit,
     output: [Unknown; 2],
@@ -47,6 +49,7 @@ pub(crate) fn run(
     })?;
     let mut writer = RowWriter::default();
     let mut adjoint = vec![Complex64::ZERO; circuit.topology.unknowns.len()];
+    let mut totals = Totals::default();
     for (index, &frequency) in frequencies.iter().enumerate() {
         run.cancel.check()?;
         adjoint.fill(Complex64::ZERO);
@@ -56,13 +59,77 @@ pub(crate) fn run(
         // The transfer from ground, which has no equation, is zero.
         adjoint[0] = Complex64::ZERO;
 
-        let density = output_density(&generators, &adjoint, frequency)?;
+        let parts = output_densities(&generators, &adjoint, frequency)?;
+        let density: f64 = parts.iter().sum();
         let gain: Complex64 = input.iter().map(|&(row, value)| adjoint[row] * value).sum();
-        let referred = density / gain.norm_sqr().max(SMALLEST_GAIN);
-        run.sink.row(&[frequency, density.sqrt(), referred.sqrt()])?;
+        let gain = gain.norm_sqr().max(SMALLEST_GAIN);
+        run.sink.row(&[frequency, density.sqrt(), (density / gain).sqrt()])?;
+        totals.advance(Densities { frequency, gain, parts });
         writer.progress(run, (index + 1) as f64 / frequencies.len() as f64);
     }
+    run.sink.end()?;
+    if frequencies.len() < 2 {
+        return Ok(());
+    }
+    let input =
+        if output::has_branch(circuit, source) { Quantity::Voltage } else { Quantity::Current };
+    run.sink.begin(&TableInfo {
+        analysis: INTEGRATED_NOISE,
+        title: circuit.title.clone(),
+        complex: false,
+        variables: vec![
+            output::scale("onoise_total", Quantity::Voltage),
+            output::scale("inoise_total", input),
+        ],
+    })?;
+    run.sink.row(&[totals.output.sqrt(), totals.input.sqrt()])?;
     run.sink.end()
+}
+
+/// What the generators contribute at one frequency.
+struct Densities {
+    frequency: f64,
+    /// Squared gain from the input to the output.
+    gain: f64,
+    /// Power densities at the output, white and flicker of each generator.
+    parts: Vec<f64>,
+}
+
+/// Noise power collected over a sweep.
+#[derive(Default)]
+struct Totals {
+    last: Option<Densities>,
+    output: f64,
+    input: f64,
+}
+
+impl Totals {
+    /// Adds the power between the last frequency and this one. Each part is
+    /// integrated by itself, since a sum of power laws is not one.
+    fn advance(&mut self, now: Densities) {
+        if let Some(last) = &self.last {
+            for (before, after) in last.parts.iter().zip(&now.parts) {
+                let area = |before: f64, after: f64| {
+                    power_law_area([last.frequency, before], [now.frequency, after])
+                };
+                self.output += area(*before, *after);
+                self.input += area(before / last.gain, after / now.gain);
+            }
+        }
+        self.last = Some(now);
+    }
+}
+
+/// The area under the power law `y = a x^b` through two points, which is a
+/// straight line on logarithmic axes. Where there is none it is a straight line.
+fn power_law_area([x0, y0]: [f64; 2], [x1, y1]: [f64; 2]) -> f64 {
+    if x0 <= 0.0 || y0 <= 0.0 || y1 <= 0.0 {
+        return (x1 - x0) * (y0 + y1) / 2.0;
+    }
+    // With t = ln(x / x0) the integrand is x0 y0 exp(u t / t1).
+    let exponent = ((x1 / x0) * (y1 / y0)).ln();
+    let mean = if exponent == 0.0 { 1.0 } else { exponent.exp_m1() / exponent };
+    x0 * y0 * (x1 / x0).ln() * mean
 }
 
 fn check_output(circuit: &Circuit, output: [Unknown; 2]) -> SimResult<()> {
@@ -77,29 +144,33 @@ fn check_output(circuit: &Circuit, output: [Unknown; 2]) -> SimResult<()> {
     Ok(())
 }
 
-/// The power density at the output in V²/Hz.
-fn output_density(
+/// The power densities at the output in V²/Hz: white and flicker noise of each
+/// generator.
+fn output_densities(
     generators: &[NoiseSource],
     adjoint: &[Complex64],
     frequency: f64,
-) -> SimResult<f64> {
-    let mut sum = 0.0;
+) -> SimResult<Vec<f64>> {
+    let mut parts = Vec::with_capacity(2 * generators.len());
     for generator in generators {
-        let mut density = generator.white;
-        if generator.flicker != 0.0 {
-            density += generator.flicker / frequency.powf(generator.exponent);
-        }
+        let flicker = if generator.flicker == 0.0 {
+            0.0
+        } else {
+            generator.flicker / frequency.powf(generator.exponent)
+        };
         let transfer = adjoint[generator.to.index()] - adjoint[generator.from.index()];
-        let contribution = transfer.norm_sqr() * density;
-        if !(contribution.is_finite() && contribution >= 0.0) {
-            return Err(SimError::Request(format!(
-                "the noise density of `{}` at {frequency} Hz is {density}",
-                generator.name
-            )));
+        for density in [generator.white, flicker] {
+            let contribution = transfer.norm_sqr() * density;
+            if !(contribution.is_finite() && contribution >= 0.0) {
+                return Err(SimError::Request(format!(
+                    "the noise density of `{}` at {frequency} Hz is {density}",
+                    generator.name
+                )));
+            }
+            parts.push(contribution);
         }
-        sum += contribution;
     }
-    Ok(sum)
+    Ok(parts)
 }
 
 /// The right-hand side that a unit signal of `source` alone produces.
@@ -129,4 +200,25 @@ fn input_pattern(circuit: &Circuit, source: &str) -> SimResult<Vec<(usize, f64)>
     Err(SimError::Request(format!(
         "the noise input `{source}` is not a voltage or current source of this circuit"
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn power_laws_are_integrated_exactly() {
+        for (exponent, expected) in
+            [(0.0, 9.0), (-1.0, 10f64.ln()), (-2.0, 0.9), (1.0, 49.5), (-1.0 + 1e-9, 10f64.ln())]
+        {
+            let area = power_law_area([1.0, 1.0], [10.0, 10f64.powf(exponent)]);
+            assert!((area / expected - 1.0).abs() < 1e-8, "{exponent}: {area}");
+        }
+    }
+
+    #[test]
+    fn a_missing_power_law_is_a_straight_line() {
+        assert_eq!(power_law_area([0.0, 2.0], [4.0, 2.0]), 8.0);
+        assert_eq!(power_law_area([1.0, 0.0], [3.0, 2.0]), 2.0);
+    }
 }

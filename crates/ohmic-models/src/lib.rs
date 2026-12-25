@@ -35,3 +35,4 @@ mod switch;
 mod waveform;
 
 pub use build::build;
+pub use params::is_informational;

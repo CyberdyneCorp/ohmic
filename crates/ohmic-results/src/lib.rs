@@ -71,6 +71,16 @@ pub struct Variable {
     pub quantity: Quantity,
 }
 
+/// How the name of the column for an outer sweep starts.
+const OUTER_SWEEP: &str = "sweep(";
+
+/// The name of the column that holds the value of an outer sweep of `.dc`,
+/// such as `sweep(v2)`.
+#[must_use]
+pub fn outer_sweep_name(target: &str) -> String {
+    format!("{OUTER_SWEEP}{target})")
+}
+
 /// Describes the rows an analysis is about to produce.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TableInfo {
@@ -92,6 +102,23 @@ impl TableInfo {
         !self.variables.is_empty()
             && self.analysis != "op"
             && self.analysis != raw::INTEGRATED_NOISE
+    }
+
+    /// The analysis that statements such as `.print` name for this table.
+    #[must_use]
+    pub fn requested_as(&self) -> &'static str {
+        if self.analysis == raw::INTEGRATED_NOISE { "noise" } else { self.analysis }
+    }
+
+    /// How many columns at the start say which point a row belongs to: the
+    /// scale, and in a nested `.dc` the values of the outer sweeps.
+    #[must_use]
+    pub fn point_columns(&self) -> usize {
+        if !self.has_scale() {
+            return 0;
+        }
+        let outer = self.variables[1..].iter().take_while(|v| v.name.starts_with(OUTER_SWEEP));
+        1 + outer.count()
     }
 
     /// How many numbers a row holds: one per variable, or two when complex.

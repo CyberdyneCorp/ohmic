@@ -69,7 +69,7 @@ impl Circuit {
         mut layout: ohmic_device::CircuitLayout,
         options: Options,
     ) -> SimResult<Self> {
-        let devices = build(elements, &options, &mut layout)?;
+        let devices = build(elements, &options, &mut layout, &mut Vec::new())?;
         Ok(Self { devices, topology: layout.finish(), options })
     }
 

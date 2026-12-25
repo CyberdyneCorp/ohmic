@@ -65,6 +65,8 @@ impl Net {
 pub(crate) struct Outcome {
     pub(crate) result: Result<(), SimError>,
     pub(crate) table: Option<Table>,
+    /// The totals that follow the densities of `.noise`.
+    pub(crate) integrated: Option<Table>,
     pub(crate) fallbacks: Vec<&'static str>,
     pub(crate) fractions: Vec<f64>,
 }
@@ -94,9 +96,16 @@ pub(crate) fn simulate(
     let mut recorder = Recorder::default();
     let mut run = Run { sink: &mut sink, observer: &mut recorder, cancel };
     let result = ohmic_engine::run(circuit, spec, &mut run);
-    let table = sink.tables.pop();
-    assert!(sink.tables.is_empty(), "more than one table");
-    Outcome { result, table, fallbacks: recorder.fallbacks, fractions: recorder.fractions }
+    let mut tables = sink.tables.into_iter();
+    let (table, integrated) = (tables.next(), tables.next());
+    assert!(tables.next().is_none(), "more than two tables");
+    Outcome {
+        result,
+        table,
+        integrated,
+        fallbacks: recorder.fallbacks,
+        fractions: recorder.fractions,
+    }
 }
 
 /// The column with this name.

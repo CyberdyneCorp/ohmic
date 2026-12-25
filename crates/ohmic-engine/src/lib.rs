@@ -28,7 +28,9 @@ use ohmic_results::Run;
 ///
 /// Columns after the scale are every node voltage as `v(name)` and every
 /// branch current as `i(name)`, in the order of the topology. A noise table
-/// instead holds `onoise_spectrum` and `inoise_spectrum`.
+/// instead holds `onoise_spectrum` and `inoise_spectrum`, and a second one with
+/// a single row holds `onoise_total` and `inoise_total`. The value of an outer
+/// DC sweep follows the scale, as [`ohmic_results::outer_sweep_name`] names it.
 ///
 /// A table is begun once the first operating point is known, so an analysis
 /// that fails before that leaves no table behind.
