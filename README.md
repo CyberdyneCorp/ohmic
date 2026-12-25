@@ -21,6 +21,7 @@ ohmic sweep examples/monte_carlo_filter.cir --monte-carlo 500 --vary r=gauss:1%
 | [User guide](docs/guide/README.md) | Netlists, analyses, command line, terminal interface |
 | [Differences from ngspice](docs/guide/differences-from-ngspice.md) | What to expect when moving a deck |
 | [Plan and roadmap](docs/plan.md) | Architecture and milestones |
+| [Performance](docs/performance.md) | Speed and accuracy beside ngspice and RustSpice |
 | [GPU](docs/gpu.md) | State of the WebGPU backend |
 
 Run `just` to list the development tasks, and `just ci` before sending a change.
