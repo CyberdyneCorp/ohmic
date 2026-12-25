@@ -1,6 +1,7 @@
 //! Moves finished tables to other sinks and picks the columns to keep.
 
 use ohmic_base::SimResult;
+use ohmic_circuit::Save;
 use ohmic_results::{FilterSink, MemorySink, Missing, ResultSink, Signal, Table};
 
 /// The outcome of [`select`].
@@ -8,8 +9,8 @@ use ohmic_results::{FilterSink, MemorySink, Missing, ResultSink, Signal, Table};
 pub struct Selection {
     /// The scale and the requested columns, in the order requested.
     pub table: Table,
-    /// Requests that this table cannot satisfy, as written.
-    pub missing: Vec<String>,
+    /// Requests for this analysis that the table cannot satisfy.
+    pub missing: Vec<Save>,
 }
 
 /// Sends every row of `table` to `sink`, as the analysis that made it did.
@@ -30,18 +31,24 @@ pub fn replay(table: &Table, sink: &mut dyn ResultSink) -> SimResult<()> {
     sink.end()
 }
 
-/// Reduces `table` to the signals in `saves`, named as [`Signal::resolve`]
-/// accepts them or `all`.
+/// Reduces `table` to the signals in `saves` that ask for its analysis, named
+/// as [`Signal::resolve`] accepts them or `all`.
 ///
 /// One save list usually serves several analyses, so names that this table
 /// lacks are listed in [`Selection::missing`]. When it has none of the names,
 /// every column is kept: a simulation is never lost to a typing error.
-pub fn select(table: &Table, saves: &[String]) -> SimResult<Selection> {
-    let known = |save: &&String| {
-        save.trim().eq_ignore_ascii_case("all") || Signal::resolve(&table.info, save).is_ok()
+pub fn select(table: &Table, saves: &[Save]) -> SimResult<Selection> {
+    let known = |signal: &str| {
+        signal.eq_ignore_ascii_case("all") || Signal::resolve(&table.info, signal).is_ok()
     };
-    let (found, missing): (Vec<String>, Vec<String>) =
-        saves.iter().cloned().partition(|save| known(&save));
+    let (mut found, mut missing) = (Vec::new(), Vec::new());
+    for save in saves.iter().filter(|save| save.applies_to(table.info.requested_as())) {
+        if !known(save.signal.trim()) {
+            missing.push(save.clone());
+        } else if !found.contains(&save.signal) {
+            found.push(save.signal.clone());
+        }
+    }
     let mut memory = MemorySink::default();
     replay(table, &mut FilterSink::new(&mut memory, found, Missing::Fail))?;
     let mut selected = memory.tables.pop().unwrap_or_else(|| table.clone());
@@ -73,6 +80,23 @@ mod tests {
         }
     }
 
+    fn save(analysis: Option<&'static str>, signal: &str) -> Save {
+        Save { analysis, signal: signal.to_owned() }
+    }
+
+    #[test]
+    fn requests_for_another_analysis_do_not_count() {
+        let saves = [save(Some("ac"), "v(a)"), save(Some("tran"), "v(b)"), save(None, "v(b)")];
+        let names = |complex| {
+            let Selection { table, missing } = select(&table(complex), &saves).unwrap();
+            assert!(missing.is_empty(), "{missing:?}");
+            table.info.variables.into_iter().map(|v| v.name).collect::<Vec<_>>()
+        };
+        assert_eq!(names(false), ["time", "v(b)"]);
+        assert_eq!(names(true), ["time", "v(a)", "v(b)"]);
+        assert_eq!(select(&table(false), &saves[..1]).unwrap().table, table(false));
+    }
+
     #[test]
     fn replay_reproduces_real_and_complex_tables() {
         for complex in [false, true] {
@@ -85,16 +109,16 @@ mod tests {
 
     #[test]
     fn requested_columns_follow_the_scale() {
-        let saves = ["v(nope)", "v(b,a)", "b"].map(str::to_owned);
+        let saves = ["v(nope)", "v(b,a)", "b"].map(|name| save(None, name));
         let Selection { table, missing } = select(&table(false), &saves).unwrap();
         assert_eq!(table.columns, [[0.0, 1.0], [2.0, 2.0], [5.0, 6.0]]);
-        assert_eq!(missing, ["v(nope)"]);
+        assert_eq!(missing, [save(None, "v(nope)")]);
         assert!(!table.complete, "a partial table stays partial");
     }
 
     #[test]
     fn everything_is_kept_when_nothing_matches() {
-        for saves in [vec![], vec!["v(nope)".to_owned()], vec!["ALL".to_owned()]] {
+        for saves in [vec![], vec![save(None, "v(nope)")], vec![save(None, "ALL")]] {
             assert_eq!(select(&table(false), &saves).unwrap().table, table(false));
         }
     }

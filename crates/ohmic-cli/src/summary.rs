@@ -1,7 +1,9 @@
 //! Reduces outcomes to a few values, for JSON and for the table of a sweep.
 
 use ohmic_base::{Diagnostic, Severity};
-use ohmic_session::{AnalysisOutcome, Measurement, PointOutcome, SourceFile};
+use ohmic_session::{
+    AnalysisOutcome, Fourier, FourierOutcome, Harmonic, Measurement, PointOutcome, SourceFile,
+};
 
 use crate::failure::{INTERRUPTED, INVALID, SUCCESS};
 use crate::json::Json;
@@ -43,15 +45,30 @@ pub(crate) fn measured(measurements: &[Measurement]) -> Vec<(String, f64)> {
     measurements.iter().filter_map(value).collect()
 }
 
+/// The total harmonic distortion of each `.four` variable, in percent.
+fn distortions(fourier: &[FourierOutcome]) -> Vec<(String, f64)> {
+    let value = |four: &FourierOutcome| {
+        let same = |other: &&FourierOutcome| other.signal == four.signal;
+        // The frequency is only worth reading when it tells two apart.
+        let name = if fourier.iter().filter(same).count() > 1 {
+            format!("thd({},{})", four.signal, text::bare(four.frequency))
+        } else {
+            format!("thd({})", four.signal)
+        };
+        Some((name, four.result.as_ref().ok()?.total_harmonic_distortion()?))
+    };
+    fourier.iter().filter_map(value).collect()
+}
+
 /// The line of a sweep table for one point.
 pub(crate) fn row(outcome: &PointOutcome) -> SweepRow {
     let mut labels: Vec<(String, String)> =
         outcome.variation.name.iter().map(|name| ("corner".to_owned(), name.clone())).collect();
-    let parameters = outcome.variation.parameters.iter();
-    labels.extend(parameters.map(|(name, value)| (name.clone(), text::bare(*value))));
+    labels.extend(outcome.variation.values().map(|(name, value)| (name, text::bare(value))));
     let values = |analysis: &AnalysisOutcome| {
         let mut values = single_values(analysis);
         values.extend(measured(&analysis.measurements));
+        values.extend(distortions(&analysis.fourier));
         values
     };
     SweepRow { labels, values: outcome.analyses.iter().flat_map(values).collect() }
@@ -66,7 +83,7 @@ pub(crate) fn point(outcome: &PointOutcome) -> Json {
     Json::object([
         ("index", (outcome.index + 1).into()),
         ("corner", Json::optional(outcome.variation.name.as_ref())),
-        ("parameters", numbers(outcome.variation.parameters.iter().cloned())),
+        ("parameters", numbers(outcome.variation.values())),
         ("error", Json::optional(outcome.error.as_ref())),
         ("analyses", Json::List(outcome.analyses.iter().map(analysis).collect())),
     ])
@@ -96,6 +113,28 @@ fn analysis(outcome: &AnalysisOutcome) -> Json {
         ("tables", Json::List(outcome.tables.iter().map(table).collect())),
         ("values", numbers(single_values(outcome))),
         ("measurements", Json::List(outcome.measurements.iter().map(measurement).collect())),
+        ("fourier", Json::List(outcome.fourier.iter().map(fourier).collect())),
+    ])
+}
+
+fn fourier(outcome: &FourierOutcome) -> Json {
+    let result = outcome.result.as_ref();
+    let harmonic = |harmonic: &Harmonic| {
+        Json::object([
+            ("frequency", Json::Number(harmonic.frequency)),
+            ("magnitude", Json::Number(harmonic.magnitude)),
+            ("phase", Json::Number(harmonic.phase)),
+        ])
+    };
+    let harmonics = result.map_or(&[][..], |found| &found.harmonics);
+    let distortion = result.ok().and_then(Fourier::total_harmonic_distortion);
+    Json::object([
+        ("signal", outcome.signal.as_str().into()),
+        ("fundamental", Json::Number(outcome.frequency)),
+        ("dc", result.map_or(Json::Null, |found| Json::Number(found.dc))),
+        ("thd_percent", distortion.map_or(Json::Null, Json::Number)),
+        ("harmonics", Json::List(harmonics.iter().map(harmonic).collect())),
+        ("error", Json::optional(result.err())),
     ])
 }
 

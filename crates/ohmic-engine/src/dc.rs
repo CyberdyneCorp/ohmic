@@ -1,8 +1,8 @@
 //! Nested sweeps of the operating point.
 
 use ohmic_base::{SimError, SimResult};
-use ohmic_device::{Circuit, DcSweep, UnknownKind};
-use ohmic_results::{Quantity, Run, Variable};
+use ohmic_device::{Circuit, DcSweep};
+use ohmic_results::{Quantity, Run, Variable, outer_sweep_name};
 
 use crate::evaluate::Solution;
 use crate::mixed;
@@ -77,21 +77,22 @@ impl Axis {
         let (name, quantity) = match &self.target {
             Target::Temperature => ("temp-sweep", Quantity::Temperature),
             Target::Parameter { name: "r", .. } => ("res-sweep", Quantity::Other),
-            Target::Parameter { instance, .. } => {
-                // Only a voltage source has a branch current of its own.
-                let is_branch = circuit
-                    .topology
-                    .unknowns
-                    .iter()
-                    .any(|info| info.kind == UnknownKind::Current && info.name == *instance);
-                if is_branch {
-                    ("v-sweep", Quantity::Voltage)
-                } else {
-                    ("i-sweep", Quantity::Current)
-                }
+            Target::Parameter { instance, .. } if output::has_branch(circuit, instance) => {
+                ("v-sweep", Quantity::Voltage)
             }
+            Target::Parameter { .. } => ("i-sweep", Quantity::Current),
         };
         output::scale(name, quantity)
+    }
+
+    /// The column that tells the rows of an outer sweep apart. ngspice leaves
+    /// it out.
+    fn outer(&self, circuit: &Circuit) -> Variable {
+        let target = match &self.target {
+            Target::Temperature => "temp",
+            Target::Parameter { instance, .. } => instance,
+        };
+        Variable { name: outer_sweep_name(target), ..self.scale(circuit) }
     }
 }
 
@@ -163,10 +164,12 @@ pub(crate) fn run(original: &Circuit, sweeps: &[DcSweep], run: &mut Run<'_>) -> 
     loop {
         let solution = solve_point(&circuit, &mut newton, near.as_ref(), run)?;
         if done == 0.0 {
-            let scale = inner.scale(&circuit);
-            run.sink.begin(&output::table(&circuit, "dc", false, Some(scale)))?;
+            let outer = axes[1..].iter().map(|axis| axis.outer(&circuit));
+            let leading = std::iter::once(inner.scale(&circuit)).chain(outer);
+            run.sink.begin(&output::table(&circuit, "dc", false, leading))?;
         }
-        writer.real(run, Some(inner.value(indices[0])), &solution.x)?;
+        let point = axes.iter().zip(&indices).map(|(axis, &index)| axis.value(index));
+        writer.real(run, point, &solution.x)?;
         done += 1.0;
         writer.progress(run, done / total);
 

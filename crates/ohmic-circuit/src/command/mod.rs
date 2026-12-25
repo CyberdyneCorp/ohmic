@@ -15,6 +15,7 @@ use ohmic_syntax::{Command, Statement, Value};
 use crate::args::Flat;
 use crate::code;
 use crate::elaborate::Elaborator;
+use crate::request::{FourierRequest, Save, Step};
 use crate::scope::ScopeId;
 
 /// What the netlist asks for besides its elements.
@@ -25,17 +26,20 @@ pub(crate) struct Requests {
     pub(crate) initial_conditions: Vec<(Unknown, f64)>,
     pub(crate) analyses: Vec<AnalysisSpec>,
     pub(crate) measures: Vec<(String, Span)>,
-    pub(crate) saves: Vec<String>,
-    pub(crate) steps: Vec<(String, Vec<f64>)>,
+    pub(crate) saves: Vec<Save>,
+    pub(crate) fourier: Vec<FourierRequest>,
+    pub(crate) steps: Vec<Step>,
+    /// Analyses that `.print` and `.four` rely on, and where they say so.
+    needs: Vec<(&'static str, Span)>,
     /// Statements that wait until every node and element is known.
     waiting: Vec<(ScopeId, Arc<Command>)>,
 }
 
 /// Statements of SPICE and its relatives that ask for something this program
 /// cannot do. Running the rest would leave the request unanswered.
-const UNSUPPORTED: [&str; 14] = [
-    "four", "fourier", "fft", "pss", "hb", "csparam", "mc", "wcase", "data", "alter", "del", "lin",
-    "ako", "savebias",
+const UNSUPPORTED: [&str; 13] = [
+    "fourier", "fft", "pss", "hb", "csparam", "mc", "wcase", "data", "alter", "del", "lin", "ako",
+    "savebias",
 ];
 
 /// Statements that only affect how results are shown.
@@ -51,7 +55,7 @@ impl Elaborator {
             // These were read before the elements.
             "options" | "option" | "opt" | "temp" | "global" if is_main => return,
             "op" | "dc" | "tran" | "ac" | "noise" | "meas" | "measure" | "save" | "print"
-            | "plot" | "step" | "title" => {}
+            | "plot" | "four" | "step" | "title" => {}
             "tf" | "sens" | "pz" | "sp" | "disto" => {}
             "options" | "option" | "opt" | "temp" | "global" => {}
             _ if UNSUPPORTED.contains(&name) => {
@@ -83,6 +87,7 @@ impl Elaborator {
                 "op" | "dc" | "tran" | "ac" | "noise" => self.analysis(scope, &command),
                 "tf" | "sens" | "pz" | "sp" | "disto" => self.small_signal(scope, &command),
                 "step" => self.step(scope, &command),
+                "four" => self.fourier(scope, &command),
                 "save" | "print" | "plot" => self.save(scope, &command),
                 "title" => {
                     self.requests.title = Some(command.text.clone());
@@ -94,6 +99,7 @@ impl Elaborator {
                 }
             };
         }
+        self.check_needs();
         self.warn_about_temperature_sweep();
     }
 

@@ -109,10 +109,7 @@ pub(crate) struct BjtCard {
 
 /// Parameters of ngspice that this model does not have: quasi-saturation,
 /// self-heating and limits on safe operation.
-const UNSUPPORTED: &[&str] = &[
-    "rco", "vo", "gamma", "qco", "quasimod", "vg", "cn", "d", "vbe_max", "vbc_max", "vce_max",
-    "pd_max", "ic_max", "ib_max", "te_max", "rth0",
-];
+const UNSUPPORTED: &[&str] = &["rco", "vo", "gamma", "qco", "quasimod", "vg", "cn", "d"];
 
 /// Ratio of transconductance times delay and `vtf` in the published transit-time formula.
 const TRANSIT_VOLTAGE_SCALE: f64 = 1.44;

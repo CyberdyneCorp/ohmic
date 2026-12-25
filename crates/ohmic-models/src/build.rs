@@ -1,11 +1,12 @@
 //! From element descriptions to batches of devices.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
-    Batch, DeviceBatch, DeviceModel, ElementKind, ElementSpec, Layout, ModelCard, Options,
+    Batch, BuildWarning, DeviceBatch, DeviceModel, ElementKind, ElementSpec, Layout, ModelCard,
+    Options, ParamSet,
 };
 
 use crate::behavioral::Behavioral;
@@ -14,7 +15,7 @@ use crate::controlled::{Control, Controlled};
 use crate::diode::{Diode, DiodeCard};
 use crate::jfet::{Jfet, JfetCard};
 use crate::mosfet::{MosCard, Mosfet};
-use crate::params::{check_kind, device_error, forbid_card, required_card};
+use crate::params::{check_kind, device_error, forbid_card, required_card, why_ignored};
 use crate::resistor::{Resistor, ResistorModel};
 use crate::source::Source;
 use crate::storage::{Capacitor, CapacitorModel, Coupling, Inductor};
@@ -26,17 +27,43 @@ use crate::tune::Written;
 /// The order of the elements within a group, and the order in which they
 /// reserve equations, is that of `elements`. Element parameters and model
 /// parameters that are unknown or not supported are errors that name the element.
+/// Those that cannot change the result, such as ratings, add to `warnings`, once
+/// for each model card.
 pub fn build(
     elements: &[ElementSpec],
     options: &Options,
     layout: &mut dyn Layout,
+    warnings: &mut Vec<BuildWarning>,
 ) -> SimResult<Vec<Box<dyn DeviceBatch>>> {
     let mut builder = Builder { elements, options, layout, cards: Cards::default() };
     let mut devices = Devices::default();
+    let mut seen: HashSet<*const ModelCard> = HashSet::new();
     for spec in elements {
         builder.add(spec, &mut devices)?;
+        note_ignored(spec, None, &spec.params, warnings);
+        if let Some(card) = spec.model.as_ref().filter(|card| seen.insert(Arc::as_ptr(card))) {
+            note_ignored(spec, Some(&card.name), &card.params, warnings);
+        }
     }
     devices.finish(options)
+}
+
+/// Warns about the parameters among `params` that have no effect.
+fn note_ignored(
+    spec: &ElementSpec,
+    model: Option<&String>,
+    params: &ParamSet,
+    warnings: &mut Vec<BuildWarning>,
+) {
+    for (name, _) in params.iter() {
+        let Some(reason) = why_ignored(name) else { continue };
+        warnings.push(BuildWarning {
+            instance: spec.name.clone(),
+            model: model.cloned(),
+            parameter: name.to_owned(),
+            message: format!("`{name}` has no effect: {reason}"),
+        });
+    }
 }
 
 /// Parsed models, shared by the elements that name the same card.

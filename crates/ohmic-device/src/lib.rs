@@ -19,6 +19,7 @@ pub mod event;
 pub mod layout;
 pub mod model;
 pub mod options;
+pub mod warning;
 
 pub use circuit::{AnalysisSpec, Circuit, DcSweep, Drive, FrequencySweep, Probe, SweepScale};
 pub use element::{
@@ -29,3 +30,4 @@ pub use event::{EventSide, LevelChange, Restless};
 pub use layout::{CircuitLayout, Layout, Topology, UnknownInfo, UnknownKind};
 pub use model::{Batch, DeviceBatch, DeviceModel, EvalContext, NoiseSource, Port, Stamps, Tunable};
 pub use options::{GateChargeModel, Integration, Options};
+pub use warning::BuildWarning;

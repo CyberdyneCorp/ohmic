@@ -442,7 +442,7 @@ fn measurements_know_the_new_names() {
     let cancel = CancelToken::default();
     let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
     session.run(&analysis, &mut run).unwrap();
-    let results = session.measure(&sink.tables[0]);
+    let (results, _) = session.measure(&sink.tables[..1]);
     // 2 z / (2 z + R) = 0.5 while the capacitor plays no part.
     let loss = results[0].value.as_ref().unwrap();
     assert!((loss - 20.0 * 0.5f64.log10()).abs() < 1e-3, "{loss}");

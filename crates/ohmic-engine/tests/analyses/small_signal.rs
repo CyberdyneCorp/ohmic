@@ -119,6 +119,49 @@ fn a_current_input_is_referred_with_unit_gain_whatever_its_ac_value() {
 }
 
 #[test]
+fn totals_are_the_integral_of_the_densities() {
+    // White noise alone behind a filter: kT/C at the output, and 4kTR times
+    // the bandwidth at the input, whatever the gain does in between.
+    let (r, c, bandwidth) = (1e3, 1e-9, 1e9);
+    let mut net = Net::default();
+    net.voltage("v1", ["in", "0"], 0.0, Wave::Constant).resistor("r1", ["in", "out"], r).capacitor(
+        "c1",
+        ["out", "0"],
+        c,
+    );
+    let output = net.nodes(["out", "0"]);
+    let spec = |sweep| AnalysisSpec::Noise { output, source: "v1".to_owned(), sweep };
+    let totals = net.run(&spec(decades(100, 1.0, bandwidth))).integrated.unwrap();
+    assert_eq!(totals.info.analysis, "integrated noise");
+    let kinds: Vec<_> = totals.info.variables.iter().map(|v| (&*v.name, v.quantity)).collect();
+    assert_eq!(kinds, [("onoise_total", Quantity::Voltage), ("inoise_total", Quantity::Voltage)]);
+    let corner = 1.0 / (TAU * r * c);
+    let missed = 1.0 - 2.0 / std::f64::consts::PI * (corner / bandwidth);
+    let power = BOLTZMANN * KELVIN / c * missed;
+    assert_close(totals.columns[0][0], power.sqrt(), 2e-5);
+    let at_input = 4.0 * BOLTZMANN * KELVIN * r * (bandwidth - 1.0);
+    assert_close(totals.columns[1][0], at_input.sqrt(), 1e-9);
+    // A single frequency covers no band.
+    assert!(net.run(&spec(decades(1, 1e3, 1e3))).integrated.is_none());
+}
+
+#[test]
+fn flicker_and_white_noise_add_up_exactly_on_a_coarse_grid() {
+    let mut net = Net::default();
+    let mut resistor = net.make_resistor("r1", ["a", "0"], 2e3);
+    resistor.flicker = 1e-20;
+    net.add(resistor).current("i1", ["0", "a"], 1e-3, 0.0);
+    let output = net.nodes(["a", "0"]);
+    let sweep = decades(1, 1.0, 1e5);
+    let spec = AnalysisSpec::Noise { output, source: "i1".to_owned(), sweep };
+    let totals = net.run(&spec).integrated.unwrap();
+    assert_eq!(totals.info.variables[1].quantity, Quantity::Current);
+    let power = 4.0 * BOLTZMANN * KELVIN / 2e3 * (1e5 - 1.0) + 1e-20 * 1e5f64.ln();
+    assert_close(totals.columns[1][0], power.sqrt(), 1e-12);
+    assert_close(totals.columns[0][0], 2e3 * power.sqrt(), 1e-12);
+}
+
+#[test]
 fn bad_noise_requests_are_rejected() {
     let mut net = Net::default();
     net.resistor("r1", ["a", "0"], 1e3).current("i1", ["0", "a"], 0.0, 1.0);

@@ -1,8 +1,12 @@
-//! Checks `.meas` statements before a simulation.
+//! Evaluates `.meas` statements, and checks them before a simulation.
 
 use ohmic_base::Diagnostic;
 use ohmic_circuit::Deck;
+use ohmic_measure::Measurement;
+use ohmic_results::raw::INTEGRATED_NOISE;
 use ohmic_results::{DISTORTION, Table, TableInfo};
+
+use crate::Session;
 
 /// The analysis names a `.meas` statement can start with.
 const ANALYSES: [&str; 14] = [
@@ -22,8 +26,37 @@ const ANALYSES: [&str; 14] = [
     "distoim3",
 ];
 
+/// The single values that `.noise` adds, which measurements know by name.
+const TOTALS: [&str; 2] = ["onoise_total", "inoise_total"];
+
 /// The code of the warning about a measurement without its analysis.
 const NO_ANALYSIS: &str = "W0901";
+
+impl Session {
+    /// Evaluates the `.meas` statements that apply to the tables of one
+    /// analysis, and reports malformed ones. Partial tables are left out,
+    /// because events late in a waveform are missing from them.
+    ///
+    /// The totals of `.noise` are single values, so they are known by name:
+    /// `.meas noise snr param='1/onoise_total'`.
+    #[must_use]
+    pub fn measure(&self, tables: &[Table]) -> (Vec<Measurement>, Vec<Diagnostic>) {
+        let complete = || tables.iter().filter(|table| table.complete);
+        let is_total = |table: &&Table| table.info.analysis == INTEGRATED_NOISE;
+        let mut known = self.deck.parameters.clone();
+        for table in complete().filter(is_total) {
+            let values = table.info.variables.iter().zip(&table.columns);
+            known.extend(values.filter_map(|(v, column)| Some((v.name.clone(), *column.first()?))));
+        }
+        let (mut measurements, mut diagnostics) = (Vec::new(), Vec::new());
+        for table in complete().filter(|table| !is_total(table)) {
+            let (values, found) = ohmic_measure::evaluate(&self.deck.measures, table, &known);
+            measurements.extend(values);
+            diagnostics.extend(found);
+        }
+        (measurements, diagnostics)
+    }
+}
 
 /// Reports malformed statements and statements for an analysis that the
 /// netlist does not request, which would otherwise vanish without a word.
@@ -51,7 +84,11 @@ pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
             variables: Vec::new(),
         };
         let table = Table { info, columns: Vec::new(), complete: true };
-        for diagnostic in ohmic_measure::evaluate(&deck.measures, &table, &deck.parameters).1 {
+        let mut known = deck.parameters.clone();
+        if analysis == "noise" {
+            known.extend(TOTALS.map(|name| (name.to_owned(), 1.0)));
+        }
+        for diagnostic in ohmic_measure::evaluate(&deck.measures, &table, &known).1 {
             if !found.contains(&diagnostic) {
                 found.push(diagnostic);
             }

@@ -17,10 +17,16 @@ use ohmic_syntax::{
 
 use crate::code;
 use crate::report::Reports;
+use crate::request::TEMPERATURE;
 
 /// Index of a scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ScopeId(usize);
+
+impl ScopeId {
+    /// The main circuit, whose scope is the first.
+    pub(crate) const MAIN: Self = Self(0);
+}
 
 /// The value of a parameter.
 #[derive(Clone, Debug)]
@@ -115,6 +121,11 @@ impl Scopes {
         ScopeId(self.list.len() - 1)
     }
 
+    /// Every scope made so far.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &Scope> {
+        self.list.iter()
+    }
+
     pub(crate) fn error(&mut self, code: &'static str, message: impl Into<String>, span: Span) {
         self.reports.push(Diagnostic::error(code, message, span));
     }
@@ -131,7 +142,7 @@ impl Scopes {
 
     /// Adds a `.param` definition, or the default of a subcircuit parameter.
     pub(crate) fn define(&mut self, scope: ScopeId, name: &Word, expr: &Arc<Expr>) {
-        if matches!(name.text.as_str(), "time" | "temper" | "hertz") {
+        if matches!(name.text.as_str(), "time" | TEMPERATURE | "hertz") {
             let message = format!("`{}` is a simulation variable, not a parameter", name.text);
             return self.error(code::RESERVED_NAME, message, name.span);
         }
@@ -416,7 +427,7 @@ struct Constants<'a> {
 
 impl Environment for Constants<'_> {
     fn name(&mut self, name: &str) -> Option<Symbol> {
-        if name == "temper"
+        if name == TEMPERATURE
             && let Some(temperature) = self.scopes.temperature
         {
             self.used_temperature = true;

@@ -34,7 +34,7 @@ const REFUSED: &[(&str, &str, &str)] = &[
     ("d1", "d1 a 0", "model"),
     ("d1", "d1 a 0 dm\n.model dm d level=3", "level"),
     ("d1", "d1 a 0 dm\n.model dm d foo=3", "foo"),
-    ("d1", "d1 a 0 dm\n.model dm d rth0=3", "rth0"),
+    ("d1", "d1 a 0 dm thermal=1\n.model dm d rth0=3", "thermal"),
     ("d1", "d1 a 0 dm\n.model dm d m=1", "m"),
     ("d1", "d1 a 0 dm\n.model dm d is=0", "is"),
     ("d1", "d1 a 0 dm foo=3\n.model dm d", "foo"),
@@ -107,4 +107,29 @@ fn an_inductor_cannot_couple_to_itself() {
         branches[1] = branches[0];
     }
     assert!(refusal(deck).contains("k1"));
+}
+
+#[test]
+fn parameters_without_an_effect_are_warnings_once_for_each_model() {
+    let mut deck = Deck::parse(
+        "d1 a 0 dm\nd2 a 0 dm\nc1 a 0 1n bv_max=50\nm1 a a 0 0 mm\n\
+         .model dm d is=1e-14 rth0=3 bv_max=60\n.model mm nmos vds_max=20 vto=1",
+    );
+    let mut warnings = Vec::new();
+    ohmic_models::build(&deck.elements, &Default::default(), &mut deck.layout, &mut warnings)
+        .unwrap();
+    let found: Vec<_> = warnings
+        .iter()
+        .map(|w| (w.instance.as_str(), w.model.as_deref(), w.parameter.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("d1", Some("dm"), "rth0"),
+            ("d1", Some("dm"), "bv_max"),
+            ("c1", None, "bv_max"),
+            ("m1", Some("mm"), "vds_max"),
+        ]
+    );
+    assert!(warnings[1].message.contains("ratings"), "{}", warnings[1].message);
 }

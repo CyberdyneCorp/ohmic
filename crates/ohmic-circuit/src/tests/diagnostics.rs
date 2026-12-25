@@ -68,7 +68,7 @@ fn elements() {
 fn commands() {
     for (text, code, marked) in [
         (".foo 1", "E0701", ".foo"),
-        (".four 1k v(a)", "E0702", ".four"),
+        (".pss 1k 1u v(a)", "E0702", ".pss"),
         (".disto dec 1 1 10 1", "E0605", "1"),
         ("V2 a 0 distof1 1 2 3", "E0604", "distof1"),
         (".tf v(a) r1", "E0610", "r1"),
@@ -115,8 +115,16 @@ fn commands() {
         (".save i(r1)", "W0704", "i(r1)"),
         (".save @m1[gm]", "W0704", "@m1[gm]"),
         (".print v(a)", "E0703", ".print"),
-        (".print tran v(a)*2", "W0704", "*2"),
-        (".step v1 0 1 1", "E0613", ".step"),
+        (".tran 1 2\n.print tran v(a)*2", "W0704", "*2"),
+        (".step v9 0 1 1", "E0610", "v9"),
+        (".step p 0 1 1", "E0610", "p"),
+        (".step b1 0 1 1", "E0610", "b1"),
+        (".step npn qx(vaf) 0 1 1", "E0613", "qx(vaf)"),
+        (".step temp -300 0 100", "E0605", "temp -300 0 100"),
+        (".print tran v(a)", "W0704", ".print"),
+        (".four 1k v(a)", "W0704", ".four"),
+        (".four 0 v(a)", "E0605", "0"),
+        (".four 1k", "E0703", ".four"),
         (".step param zz 0 1 1", "E0203", "zz"),
         (".step param p 0 1 -1", "E0605", "param p 0 1 -1"),
         (".step param p 0 1", "E0703", ".step"),
@@ -286,4 +294,31 @@ fn every_element_that_the_models_reject_is_reported() {
         .collect();
     // `m2` has the same problem as `m1`.
     assert_eq!(marked, [("E0614", "M1 a a 0 0 mm"), ("E0614", "D1 a 0 dd")]);
+}
+
+#[test]
+fn ratings_and_data_sheet_entries_are_warnings_where_they_stand() {
+    let text = "title\nV1 a 0 1\nX1 a sub\nX2 a sub\nC1 a 0 1n bv_max=16\n.subckt sub a\n\
+                D1 a 0 dx\n.model dx d(is=1e-14 mfg=OnSemi rth0=3 bv_max=60)\n.ends\n\
+                .model unused npn vce_max=40\n";
+    let load = |text: &str| load(PathBuf::from("/nowhere/test.cir"), text.to_owned(), &[]);
+    let loaded = load(text);
+    assert!(loaded.deck.is_some());
+    let marked = |d: &Diagnostic| &text[d.span.start as usize..d.span.end as usize];
+    let found: Vec<_> = loaded.diagnostics.iter().map(|d| (d.code, marked(d).trim())).collect();
+    let expected = ["C1 a 0 1n bv_max=16", "mfg", "rth0", "bv_max"].map(|text| ("W0601", text));
+    assert_eq!(found, expected);
+    // An unknown name stays an error, and the warnings stay beside it.
+    let loaded = load(&text.replace("is=1e-14", "bogus=1"));
+    assert!(loaded.deck.is_none());
+    let codes: Vec<_> = loaded.diagnostics.iter().map(|d| d.code).collect();
+    assert!(codes.contains(&"E0614") && codes.contains(&"W0601"), "{codes:?}");
+}
+
+#[test]
+fn steps_that_would_mislead_are_reported() {
+    let coupled = "L1 a 0 1u\nL2 b 0 1u\nK1 L1 L2 0.5\nR1 a b 1\n.step L1 1u 2u 1u";
+    assert_eq!(problems(coupled), [("E0610", "L1".to_owned())]);
+    let waveform = "V1 a 0 sin(0 1 1k)\nR1 a 0 1\n.step V1 1 2 1";
+    assert_eq!(problems(waveform), [("W0701", "V1".to_owned())]);
 }

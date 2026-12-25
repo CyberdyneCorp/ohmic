@@ -13,12 +13,19 @@ pub(crate) fn scale(name: &str, quantity: Quantity) -> Variable {
     Variable { name: name.to_owned(), quantity }
 }
 
-/// Describes a table with every unknown of the circuit.
+/// Whether an element has a branch current of its own. Among the independent
+/// sources only a voltage source has one.
+pub(crate) fn has_branch(circuit: &Circuit, instance: &str) -> bool {
+    let mut unknowns = circuit.topology.unknowns.iter();
+    unknowns.any(|info| info.kind == UnknownKind::Current && info.name == instance)
+}
+
+/// Describes a table with every unknown of the circuit after `leading` columns.
 pub(crate) fn table(
     circuit: &Circuit,
     analysis: &'static str,
     complex: bool,
-    scale: Option<Variable>,
+    leading: impl IntoIterator<Item = Variable>,
 ) -> TableInfo {
     let unknowns = circuit.topology.unknowns.iter().skip(1).map(|info| match info.kind {
         UnknownKind::Voltage => {
@@ -35,7 +42,7 @@ pub(crate) fn table(
         analysis,
         title: circuit.title.clone(),
         complex,
-        variables: scale.into_iter().chain(unknowns).collect(),
+        variables: leading.into_iter().chain(unknowns).collect(),
     }
 }
 
@@ -47,15 +54,15 @@ pub(crate) struct RowWriter {
 }
 
 impl RowWriter {
-    /// Sends the scale, if any, and every unknown except ground.
+    /// Sends the leading columns, such as the scale, and every unknown except ground.
     pub(crate) fn real(
         &mut self,
         run: &mut Run<'_>,
-        scale: Option<f64>,
+        leading: impl IntoIterator<Item = f64>,
         x: &[f64],
     ) -> SimResult<()> {
         self.row.clear();
-        self.row.extend(scale);
+        self.row.extend(leading);
         self.row.extend_from_slice(&x[1..]);
         run.sink.row(&self.row)
     }

@@ -103,7 +103,7 @@ impl App {
                 self.focus = Focus::Signals;
             }
             _ if point => {
-                self.notice = Some("An operating point has no plot".to_owned());
+                self.notice = Some("A single point has no plot".to_owned());
             }
             Action::Sidebar => self.sidebar_hidden = !sidebar_hidden,
             Action::Focus => {
@@ -207,7 +207,10 @@ impl App {
             }
         }
         self.title.clone_from(&data.table().info.title);
-        let mut dataset = Dataset::new(label.clone(), data, &self.saves);
+        let analysis = data.table().info.requested_as();
+        let wanted = self.saves.iter().filter(|save| save.applies_to(analysis));
+        let wanted: Vec<String> = wanted.map(|save| save.signal.clone()).collect();
+        let mut dataset = Dataset::new(label.clone(), data, &wanted);
         if let Some(old) = self.previous.iter().find(|old| old.label == label) {
             dataset.inherit(old);
         }

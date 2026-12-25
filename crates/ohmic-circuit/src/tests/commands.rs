@@ -92,7 +92,9 @@ fn small_signal_analyses() {
             },
         ]
     );
-    assert_eq!(requests.saves, ["s_2_1", "db(s_2_1)", "pole(1)"]);
+    let saves: Vec<_> = requests.saves.iter().map(|s| (s.analysis, s.signal.as_str())).collect();
+    let expected = [(Some("sp"), "s_2_1"), (Some("sp"), "db(s_2_1)"), (Some("pz"), "pole(1)")];
+    assert_eq!(saves, expected);
     let port = |name: &str| match &deck.spec(name).kind {
         ohmic_device::ElementKind::VoltageSource(source) => source.port,
         other => panic!("{other:?}"),
@@ -131,10 +133,35 @@ fn initial_voltages() {
 #[test]
 fn saved_variables() {
     let found = requests(
-        ".save V(out) i(V1)\n.print tran v(OUT) v(in,out) v1#branch in\n.plot ac vdb(out) mag(v(in))",
+        ".save V(out) i(V1)\n.print tran v(OUT) v(in,out) v1#branch in\n.plot ac vdb(out) mag(v(in))\n\
+         .tran 1 2\n.ac lin 1 1 1",
     );
-    assert_eq!(found.saves, ["v(out)", "i(v1)", "v(in,out)", "v(in)", "vdb(out)", "mag(v(in))"]);
-    assert_eq!(requests(".save all").saves, ["all"]);
+    let saves: Vec<_> = found.saves.iter().map(|s| (s.analysis, s.signal.as_str())).collect();
+    let expected = [
+        (None, "v(out)"),
+        (None, "i(v1)"),
+        (Some("tran"), "v(out)"),
+        (Some("tran"), "v(in,out)"),
+        (Some("tran"), "i(v1)"),
+        (Some("tran"), "v(in)"),
+        (Some("ac"), "vdb(out)"),
+        (Some("ac"), "mag(v(in))"),
+    ];
+    assert_eq!(saves, expected);
+    assert_eq!(requests(".save all").saves, [Save { analysis: None, signal: "all".to_owned() }]);
+    let noise =
+        requests(".noise v(out) v1 dec 1 1 10\n.print noise onoise_spectrum\n.save inoise_total");
+    assert_eq!(noise.saves[0].signal, "onoise_spectrum");
+    assert_eq!(noise.saves[1].signal, "inoise_total");
+}
+
+#[test]
+fn fourier_statements() {
+    let found = requests(".tran 1u 1m\n.param f=1k\n.four {2*f} v(out) i(v1)\n.FOUR 50 v(in,out)");
+    let requests: Vec<_> =
+        found.fourier.iter().map(|four| (four.frequency, four.signals.clone())).collect();
+    let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+    assert_eq!(requests, [(2e3, names(&["v(out)", "i(v1)"])), (50.0, names(&["v(in,out)"]))]);
 }
 
 #[test]
@@ -167,13 +194,44 @@ fn parameter_steps() {
         ("lin param r 1 3 1", vec![1.0, 2.0, 3.0]),
         ("param r list 4", vec![4.0]),
     ] {
-        assert_eq!(steps(text), [("r".to_owned(), expected)], "{text}");
+        let target = StepTarget::Parameter("r".to_owned());
+        assert_eq!(steps(text), [Step { target, values: expected }], "{text}");
     }
     let decades = steps("dec param r 1 100 2");
     let expected = [1.0, 10f64.sqrt(), 10.0, 1000f64.sqrt(), 100.0];
-    assert_eq!(decades[0].1.len(), 5);
-    for (value, expected) in decades[0].1.iter().zip(expected) {
+    assert_eq!(decades[0].values.len(), 5);
+    for (value, expected) in decades[0].values.iter().zip(expected) {
         assert!((value / expected - 1.0).abs() < 1e-14, "{value} {expected}");
     }
-    assert_eq!(steps("param r oct 1 8 1")[0].1.len(), 4);
+    assert_eq!(steps("param r oct 1 8 1")[0].values.len(), 4);
+}
+
+#[test]
+fn steps_of_elements_and_temperature() {
+    let body = "V1 in 0 1\nI1 0 a 1\nX1 in a sub\nC1 a 0 1n\nL1 a 0 1u\n.subckt sub a b\nR1 a b 1k\n.ends\n";
+    let device =
+        |instance: &str, parameter| StepTarget::Device { instance: instance.to_owned(), parameter };
+    for (text, target, count) in [
+        ("V1 0 5 1", device("v1", "dc"), 6),
+        ("i1 list 1m 2m", device("i1", "dc"), 2),
+        ("dec x1.R1 1 100 1", device("x1.r1", "r"), 3),
+        ("C1 1n 3n 1n", device("c1", "c"), 3),
+        ("oct L1 1u 8u 1", device("l1", "l"), 4),
+        ("temp -55 125 90", StepTarget::Parameter("temper".to_owned()), 3),
+    ] {
+        let steps = clean(&format!("{body}.step {text}")).elaborator.requests.steps;
+        assert_eq!((&steps[0].target, steps[0].values.len()), (&target, count), "{text}");
+    }
+}
+
+#[test]
+fn an_override_sets_the_temperature() {
+    let body = "R1 a 0 {temper}\n.temp 50\n.param t={2*temper}";
+    let deck = compile_with(body, &[("TEMPER", 85.0)]);
+    assert!(deck.diagnostics.is_empty(), "{:?}", deck.diagnostics);
+    assert_eq!((deck.ohms("r1"), deck.parameters["t"]), (85.0, 170.0));
+    assert_eq!(deck.elaborator.options.temperature, 85.0 + CELSIUS);
+    assert_eq!(deck.parameters["temper"], 85.0);
+    let cold = compile_with(body, &[("temper", -300.0)]);
+    assert_eq!(cold.diagnostics[0].code, "E0605");
 }

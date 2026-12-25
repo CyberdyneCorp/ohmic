@@ -3,6 +3,26 @@
 use ohmic_base::{SimError, SimResult};
 use ohmic_device::{ElementSpec, ModelCard, ParamSet, ParamValue};
 
+/// Why a parameter that model libraries carry has no effect on the result, or
+/// `None` when it is not such a parameter.
+pub(crate) fn why_ignored(name: &str) -> Option<&'static str> {
+    match name {
+        "mfg" | "vendor" | "type" | "icrating" | "vceo" | "vds" | "qg" | "iave" | "vpk" => {
+            Some("it describes the part and not the model")
+        }
+        "rth0" | "cth0" => Some("self-heating is not simulated"),
+        name if name.ends_with("_max") => Some("ratings are not checked"),
+        _ => None,
+    }
+}
+
+/// Whether a parameter only informs the reader of a model library. Its value
+/// may then be a word, such as the name of a manufacturer.
+#[must_use]
+pub fn is_informational(name: &str) -> bool {
+    why_ignored(name).is_some()
+}
+
 /// An error that names the element.
 pub(crate) fn device_error(instance: &str, message: impl Into<String>) -> SimError {
     SimError::Device { instance: instance.to_owned(), message: message.into() }
@@ -136,9 +156,14 @@ impl<'a> Reader<'a> {
     }
 
     /// Fails if any parameter was not asked for. Names in `unsupported` are
-    /// known to SPICE and get a message that says so.
+    /// known to SPICE and get a message that says so. Parameters without an
+    /// effect pass, because [`crate::build`] warns about them.
     pub(crate) fn finish(self, unsupported: &[&str]) -> SimResult<()> {
+        debug_assert!(!self.known.iter().any(|name| is_informational(name)), "this one is used");
         for (name, _) in self.params.iter() {
+            if is_informational(name) {
+                continue;
+            }
             if unsupported.contains(&name) {
                 return Err(self.error(format!("parameter `{name}` is not supported yet")));
             }

@@ -51,7 +51,7 @@ impl CapacitorModel {
             tnom: reader.number(&["tnom", "tref"])?.map(|celsius| celsius + CELSIUS),
         };
         reader.choice(&["level"], &[1])?;
-        reader.finish(&["bv_max"])?;
+        reader.finish(&[])?;
         Ok(model)
     }
 }
@@ -155,7 +155,7 @@ impl Capacitor {
             flow: Flow::new(layout, ends, &[ends]),
             farads: 0.0,
         };
-        reader.finish(&["bv_max"])?;
+        reader.finish(&[])?;
         Ok(capacitor)
     }
 

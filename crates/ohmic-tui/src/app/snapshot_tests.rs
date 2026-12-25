@@ -2,7 +2,7 @@
 //! Set `TERMITE_UPDATE_SNAPSHOTS=1` to accept a change.
 
 use ohmic_base::{Diagnostic, SourceId, Span};
-use ohmic_session::SourceFile;
+use ohmic_session::{Save, SourceFile};
 use termite::immediate::ImmediateTerminal;
 use termite::{InteractionInput, KeySymbol, Size, assert_snapshot};
 
@@ -88,7 +88,7 @@ fn a_run_in_progress() {
     app.receive(Event::Loaded {
         sources: vec![SourceFile { path: "/work/rc.cir".into(), text: "RC\n".to_owned() }],
         diagnostics: Vec::new(),
-        saves: vec!["v(out)".to_owned()],
+        saves: vec![Save { analysis: None, signal: "v(out)".to_owned() }],
         ready: true,
     });
     app.receive(Event::Begin { label: "tran".to_owned(), info: table.info.clone() });

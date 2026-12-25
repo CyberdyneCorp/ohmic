@@ -102,6 +102,14 @@ fn examples_give_the_results_they_state() {
 }
 
 #[test]
+fn the_distortion_example_gives_the_ratios_of_bessel_functions() {
+    let ran = ohmic(&["run", "examples/distortion.cir", "--json", "--strict"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    // sqrt(I2^2 + I3^2) / I1 of 5 mV over the thermal voltage.
+    close("thd", number_after(&ran.stdout, "\"thd_percent\":"), 4.8278, 1e-4);
+}
+
+#[test]
 fn the_divider_prints_its_operating_point_as_a_table() {
     let ran = ohmic(&["run", "examples/divider.cir"]);
     assert_eq!((ran.code, ran.stderr.as_str()), (0, ""));
@@ -367,13 +375,67 @@ fn version_goes_to_standard_output() {
 
 #[test]
 fn saved_names_are_checked_against_every_analysis() {
-    let deck = "t\nV1 a 0 dc 1 ac 1\nR1 a 0 1\n.op\n.ac lin 2 1 2\n.print ac vdb(a)\n.end\n";
+    let deck = "t\nV1 a 0 dc 1 ac 1\nR1 a 0 1\n.op\n.ac lin 2 1 2\n.save vdb(a)\n.end\n";
     let strict = ["run", "-", "--strict"];
     assert_eq!(with_deck(&strict, deck).code, 0);
     assert_eq!(with_deck(&[&strict[..], &["-a", "op"]].concat(), deck).code, 0);
     let ran = with_deck(&strict, &deck.replace(".ac lin 2 1 2\n", ""));
     assert_eq!(ran.code, 1);
     assert!(ran.stderr.contains("`vdb(a)`"), "{}", ran.stderr);
+    let printed = deck.replace(".ac lin 2 1 2\n", "").replace(".save", ".print ac");
+    let ran = with_deck(&strict, &printed);
+    assert_eq!(ran.code, 2);
+    assert!(ran.stderr.contains("needs a `.ac` analysis"), "{}", ran.stderr);
+}
+
+#[test]
+fn print_selects_columns_of_its_own_analysis_only() {
+    let deck = "t\nV1 a 0 dc 1 ac 1\nR1 a b 1\nR2 b 0 1\n.tran 1m 2m\n.ac lin 2 1 2\n\
+                .print tran v(b)\n.print ac v(a) i(v1)\n.end\n";
+    let columns = |analysis: &str| {
+        let ran = with_deck(&["run", "-", "-a", analysis, "--format", "csv"], deck);
+        ran.stdout.lines().next().unwrap().to_owned()
+    };
+    assert_eq!(columns("tran"), "time,v(b)");
+    assert_eq!(columns("ac"), "frequency,re(v(a)),im(v(a)),re(i(v1)),im(i(v1))");
+}
+
+#[test]
+fn harmonics_reach_the_report_and_json() {
+    let deck = "t\nV1 a 0 sin(1 2 1k)\nB1 b 0 v={v(a)+0.1*v(a)^2}\nR1 b 0 1\n\
+                .tran 1u 2m 0 1u\n.four 1k v(a) v(b)\n.end\n";
+    let ran = with_deck(&["run", "-", "--strict"], deck);
+    assert_eq!((ran.code, ran.stderr.as_str()), (0, ""));
+    assert!(ran.stdout.contains("Fourier analysis of v(b) at 1 kHz: distortion"), "{}", ran.stdout);
+    let json = with_deck(&["run", "-", "--json"], deck).stdout;
+    let second = &json[json.find("\"signal\":\"v(b)\"").unwrap()..];
+    // b = 1 + 2s + 0.1 (1 + 4s + 4s^2) with s^2 = (1 - cos 2wt) / 2.
+    close("dc", number_after(second, "\"dc\":"), 1.3, 1e-4);
+    close("thd", number_after(second, "\"thd_percent\":"), 100.0 * 0.2 / 2.4, 1e-3);
+    // Without a whole period there is nothing to analyse, and that is said.
+    let ran = with_deck(&["run", "-"], &deck.replace("1k v(a)", "100 v(a)"));
+    assert!(ran.stderr.contains(".four v(a)"), "{}", ran.stderr);
+}
+
+#[test]
+fn a_stepped_source_names_the_columns_and_rows() {
+    let deck = "t\nV1 a 0 1\nR1 a 0 2\n.op\n.step V1 2 4 2\n.step temp list 0 50\n.end\n";
+    let ran = with_deck(&["run", "-", "--strict"], deck);
+    assert!(ran.stdout.starts_with("Sweep\n  point  temper  v1  v(a)"), "{}", ran.stdout);
+    let csv = with_deck(&["run", "-", "--format", "csv"], deck).stdout;
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!((lines[0], lines.len()), ("point,temper,v1,v(a),i(v1)", 5));
+    assert!(lines[2].starts_with("2.0,0.0,4.0,4.0,"), "{csv}");
+}
+
+#[test]
+fn ratings_in_a_model_are_a_warning() {
+    let deck = "t\nV1 a 0 1\nD1 a 0 d\n.model d d(is=1f mfg=Acme rth0=5 bv_max=9)\n.op\n.end\n";
+    let ran = with_deck(&["run", "-"], deck);
+    assert_eq!(ran.code, 0);
+    assert_eq!(ran.stderr.matches("W0601").count(), 3, "{}", ran.stderr);
+    let ran = with_deck(&["run", "-"], &deck.replace("mfg", "mgf"));
+    assert_eq!(ran.code, 2, "a typing error is not a rating");
 }
 
 /// Every block marked `spice deck` in the guide is a complete netlist.

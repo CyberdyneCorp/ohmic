@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 
-use ohmic_base::{CancelToken, MatrixSlot, SourceId, Unknown};
+use ohmic_base::{CancelToken, MatrixSlot, SourceId, Span, Unknown};
+use ohmic_circuit::Step;
 use ohmic_device::{
     Batch, Circuit, CircuitLayout, DeviceModel, EvalContext, Layout, Options, Stamps,
 };
@@ -35,6 +36,10 @@ impl DeviceModel for Load {
     }
 }
 
+fn step(name: &str, values: &[f64]) -> Step {
+    Step { target: StepTarget::Parameter(name.to_owned()), values: values.to_vec() }
+}
+
 /// Solves to `v(a) = 1 / g`, with `g` initially 0.5.
 fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
     let mut layout = CircuitLayout::new();
@@ -55,7 +60,8 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         analyses,
         measures: Vec::new(),
         saves: Vec::new(),
-        steps: vec![("r".to_owned(), vec![1.0, 2.0]), ("c".to_owned(), vec![5.0])],
+        fourier: Vec::new(),
+        steps: vec![step("r", &[1.0, 2.0]), step("c", &[5.0])],
         parameters: HashMap::from([("r".to_owned(), 1.0), ("c".to_owned(), 5.0)]),
     };
     let overrides = overrides.iter().map(|(name, value)| ((*name).to_owned(), *value)).collect();

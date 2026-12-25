@@ -1,7 +1,9 @@
 //! Finds `.model` statements and evaluates their parameters.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
+use ohmic_base::Span;
 use ohmic_device::{ModelCard, ParamSet, ParamValue};
 use ohmic_syntax::{Command, Value, Word};
 
@@ -28,15 +30,30 @@ const KINDS: [(&str, &str); 15] = [
     ("ind", "l"),
 ];
 
-/// Data sheet entries that model libraries carry and no simulator uses.
-const INFORMATION: [&str; 5] = ["mfg", "icrating", "vceo", "vds", "vendor"];
-
 /// The name that a `.model` statement defines.
 pub(crate) fn name(command: &Command) -> Option<Word> {
     match Flat::new(&command.args).positional.next() {
         Some(Value::Word(word)) => Some(word),
         _ => None,
     }
+}
+
+/// The model statements in use, by the full name of their card.
+pub(crate) fn in_use(scopes: &Scopes) -> HashMap<&str, &Command> {
+    let models = scopes.iter().flat_map(|scope| scope.models.values());
+    models
+        .filter_map(|model| match &model.card {
+            Some(Some(card)) => Some((card.name.as_str(), &*model.command)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Where a `.model` statement gives this parameter.
+pub(crate) fn parameter_span(command: &Command, name: &str) -> Option<Span> {
+    let flat = Flat::new(&command.args);
+    let given = flat.assigned.iter().find(|(key, _)| key.name.text == name);
+    given.map(|(key, _)| key.name.span)
 }
 
 impl Scopes {
@@ -119,9 +136,16 @@ impl Scopes {
                 complete = false;
                 let message = format!("`{name}(...)` is not a model parameter");
                 self.error(code::UNKNOWN_PARAMETER, message, key.name.span);
-            } else if INFORMATION.contains(&name.as_str()) {
-                let message = format!("`{name}` describes the part and does not affect the model");
-                self.warn(code::INFORMATION_IGNORED, message, key.name.span);
+            } else if ohmic_models::is_informational(name) {
+                if is_code_model {
+                    let message =
+                        format!("`{name}` describes the part and does not affect the model");
+                    self.warn(code::INFORMATION_IGNORED, message, key.name.span);
+                } else {
+                    // The value can be a word, and nothing reads it. The device
+                    // models warn about the name.
+                    params.set(name.clone(), ParamValue::Text(String::new()));
+                }
             } else if let Some(value) = self.word_value(scope, values).filter(|_| is_code_model) {
                 params.set(name.clone(), value);
             } else if let Some(value) = self.parameter_value(scope, values) {

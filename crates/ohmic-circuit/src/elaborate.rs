@@ -13,6 +13,7 @@ use crate::code;
 use crate::command::Requests;
 use crate::link::Link;
 use crate::report::Reports;
+use crate::request::TEMPERATURE;
 use crate::scope::{Scope, ScopeId, Scopes};
 
 /// Deepest nesting of subcircuit instances.
@@ -65,6 +66,8 @@ pub(crate) struct Elaborator {
     pub(crate) elements: HashMap<String, ElementInfo>,
     pub(crate) drafts: Vec<Draft>,
     pub(crate) code_drafts: Vec<CodeDraft>,
+    /// Branches of the inductors that a `K` names.
+    pub(crate) coupled: HashSet<Option<Unknown>>,
     pub(crate) options: Options,
     pub(crate) requests: Requests,
     /// Step and stop time of `.tran`, which waveform defaults use.
@@ -90,6 +93,7 @@ impl Elaborator {
             elements: HashMap::new(),
             drafts: Vec::new(),
             code_drafts: Vec::new(),
+            coupled: HashSet::new(),
             options: Options::default(),
             requests: Requests::default(),
             transient: None,
@@ -100,15 +104,20 @@ impl Elaborator {
         }
     }
 
-    /// Compiles the main circuit. Returns the values of its parameters.
+    /// Compiles the main circuit. Returns the values of its parameters and the
+    /// temperature.
     pub(crate) fn main(
         &mut self,
         nodes: &[Node],
         overrides: &[(String, f64)],
     ) -> HashMap<String, f64> {
         let top = self.scopes.add(Scope::main());
+        let mut temperature = None;
         for (name, value) in overrides {
-            self.scopes.give(top, &name.to_ascii_lowercase(), *value);
+            match name.to_ascii_lowercase().as_str() {
+                TEMPERATURE => temperature = Some(*value),
+                name => self.scopes.give(top, name, *value),
+            }
         }
         let active = self.scopes.declare(top, nodes);
         let start = Span::new(ohmic_base::SourceId(0), 0, 0);
@@ -118,9 +127,18 @@ impl Elaborator {
         }
         // Options come first because expressions can depend on temperature.
         self.settings(top, &active);
+        match temperature {
+            Some(celsius) if celsius <= -crate::CELSIUS => {
+                let message = format!("{celsius} °C is not above absolute zero");
+                self.scopes.error(code::BAD_VALUE, message, start);
+            }
+            Some(celsius) => self.options.temperature = celsius + crate::CELSIUS,
+            None => {}
+        }
         self.scopes.temperature = Some(self.options.temperature - crate::CELSIUS);
         self.scopes.forget_values(top);
-        let parameters = self.scopes.evaluate_all(top);
+        let mut parameters = self.scopes.evaluate_all(top);
+        parameters.extend(self.scopes.temperature.map(|value| (TEMPERATURE.to_owned(), value)));
         self.transient = self.transient_times(top, &active);
         self.statements(top, &active);
         self.check_digital_nodes();

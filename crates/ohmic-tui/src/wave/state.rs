@@ -87,7 +87,9 @@ impl WaveState {
         };
         let mut first: Vec<usize> = data.signals().filter(named).collect();
         if first.is_empty() {
-            let voltage = |v: &usize| data.quantity(*v) == Quantity::Voltage;
+            // The value of an outer sweep says where a point is, like the scale.
+            let results = data.table().info.point_columns();
+            let voltage = |v: &usize| *v >= results && data.quantity(*v) == Quantity::Voltage;
             first = data.signals().filter(voltage).collect();
         }
         if first.is_empty() {

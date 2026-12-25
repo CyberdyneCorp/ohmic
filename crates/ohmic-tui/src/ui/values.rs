@@ -1,5 +1,6 @@
 //! Tables of numbers: operating points, samples and measurements.
 
+use ohmic_results::raw::INTEGRATED_NOISE;
 use termite::Rect;
 use termite::immediate::{Buffer, CellStyle};
 
@@ -69,6 +70,7 @@ pub(crate) fn draw_point(
 fn point_title(dataset: &Dataset) -> &'static str {
     match dataset.data.table().info.analysis {
         "op" => "Operating point",
+        INTEGRATED_NOISE => "Integrated noise",
         "tf" => "Transfer function",
         "sens" => "Sensitivity",
         "pz" => "Poles and zeros",

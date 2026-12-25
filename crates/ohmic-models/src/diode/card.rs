@@ -69,10 +69,8 @@ pub(crate) struct DiodeCard {
 }
 
 /// Parameters of ngspice that this model does not have.
-const UNSUPPORTED: &[&str] = &[
-    "rsw", "vp", "qpscale", "rth0", "cth0", "fv_max", "bv_max", "id_max", "tj_max", "te_max",
-    "pd_max", "lm", "lp", "wm", "wp", "xom", "xoi", "xm", "xp", "xw",
-];
+const UNSUPPORTED: &[&str] =
+    &["rsw", "vp", "qpscale", "lm", "lp", "wm", "wp", "xom", "xoi", "xm", "xp", "xw"];
 
 impl DiodeCard {
     /// Reads a model card for `instance`.

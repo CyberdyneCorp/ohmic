@@ -7,10 +7,13 @@ use std::time::{Duration, Instant, SystemTime};
 
 use ohmic_base::{CancelToken, Severity, SimError, SimResult};
 use ohmic_device::AnalysisSpec;
-use ohmic_results::{MemorySink, Observer, Progress, ResultSink, Run, Table, TableInfo};
+use ohmic_results::raw::INTEGRATED_NOISE;
+use ohmic_results::{
+    MemorySink, Observer, Progress, ResultSink, Run, Table, TableInfo, engineering_with_unit,
+};
 use ohmic_session::Session;
 
-use crate::event::Event;
+use crate::event::{Event, Measured};
 
 /// How often a running analysis reports, which bounds the redraws it causes.
 const REPORT_EVERY: Duration = Duration::from_millis(33);
@@ -195,7 +198,10 @@ impl ResultSink for BatchSink<'_> {
         if let Some(copy) = &mut self.copy {
             copy.begin(info)?;
         }
-        self.reporter.send(Event::Begin { label: self.label.clone(), info: info.clone() })
+        // Labels tell tables apart, and `.noise` makes two.
+        let extra = if info.analysis == INTEGRATED_NOISE { " totals" } else { "" };
+        let label = format!("{}{extra}", self.label);
+        self.reporter.send(Event::Begin { label, info: info.clone() })
     }
 
     fn row(&mut self, row: &[f64]) -> SimResult<()> {
@@ -275,23 +281,29 @@ impl Simulator for NetlistFile {
             let text = "the netlist asks for no analysis; add a line such as .op or .tran";
             return reporter.send(Event::Trouble(text.to_owned()));
         }
-        let steps = session.deck().steps.clone();
-        if steps.is_empty() {
-            return run_analyses(session, "", reporter, cancel);
-        }
-        for overrides in combinations(&steps) {
+        let points = match session.step_points() {
+            Ok(points) => points,
+            Err(error) => return reporter.send(Event::Trouble(error.to_string())),
+        };
+        for point in points {
             cancel.check()?;
-            let suffix: String =
-                overrides.iter().map(|(name, value)| format!(" {name}={value}")).collect();
-            let (session, loaded) = Session::parse(self.0.clone(), text.clone(), &overrides);
-            if let Some(session) = session {
-                run_analyses(session, &suffix, reporter, cancel)?;
-                continue;
-            }
-            for found in loaded.diagnostics.iter().filter(|found| found.severity == Severity::Error)
-            {
-                let text = format!("with{suffix}: {}", found.message);
-                reporter.send(Event::Trouble(text))?;
+            let suffix = if point.is_nominal() { String::new() } else { format!(" {point}") };
+            let (session, loaded) = session.at(&point);
+            match session {
+                Ok(session) => run_analyses(session, &suffix, reporter, cancel)?,
+                Err(error) => {
+                    let found = loaded.into_iter().flat_map(|loaded| loaded.diagnostics);
+                    let mut reasons: Vec<String> = found
+                        .filter(|found| found.severity == Severity::Error)
+                        .map(|found| found.message)
+                        .collect();
+                    if reasons.is_empty() {
+                        reasons.push(error.to_string());
+                    }
+                    for reason in reasons {
+                        reporter.send(Event::Trouble(format!("with{suffix}: {reason}")))?;
+                    }
+                }
             }
         }
         Ok(())
@@ -303,25 +315,6 @@ fn nothing_loaded(reporter: &Reporter) -> SimResult<()> {
     reporter.send(Event::Loaded { sources, diagnostics, saves, ready: false })
 }
 
-/// Every combination of parameter values. The first parameter varies fastest,
-/// as in a nested `.dc` sweep.
-fn combinations(steps: &[(String, Vec<f64>)]) -> Vec<Vec<(String, f64)>> {
-    let mut all = vec![Vec::new()];
-    for (name, values) in steps {
-        all = values
-            .iter()
-            .flat_map(|value| {
-                all.iter().map(move |chosen: &Vec<(String, f64)>| {
-                    let mut chosen = chosen.clone();
-                    chosen.push((name.clone(), *value));
-                    chosen
-                })
-            })
-            .collect();
-    }
-    all
-}
-
 /// Runs every analysis. One that fails is reported and does not stop the
 /// others; only cancelling does.
 fn run_analyses(
@@ -331,7 +324,8 @@ fn run_analyses(
     cancel: &CancelToken,
 ) -> SimResult<()> {
     let analyses = session.analyses().to_vec();
-    let measured = !session.deck().measures.is_empty();
+    let deck = session.deck();
+    let measured = !(deck.measures.is_empty() && deck.fourier.is_empty());
     for (index, analysis) in analyses.iter().enumerate() {
         cancel.check()?;
         let label = format!("{}{suffix}", analysis_name(&analyses, index));
@@ -349,20 +343,39 @@ fn run_analyses(
                 continue;
             }
         }
-        for table in sink.copy.iter().flat_map(|copy| &copy.tables) {
-            measure(&session, table, &label, reporter)?;
+        let tables = sink.copy.map(|copy| copy.tables).unwrap_or_default();
+        let results = evaluate(&session, &tables);
+        if !results.is_empty() {
+            reporter.send(Event::Measured { label, results })?;
         }
     }
     Ok(())
 }
 
-fn measure(session: &Session, table: &Table, label: &str, reporter: &Reporter) -> SimResult<()> {
-    let results = session.measure(table);
-    if results.is_empty() {
-        return Ok(());
+/// The values of `.meas` statements, then the harmonics of `.four`.
+fn evaluate(session: &Session, tables: &[Table]) -> Vec<Measured> {
+    let measurements = session.measure(tables).0;
+    let mut results: Vec<Measured> =
+        measurements.into_iter().map(|found| (found.name, found.value)).collect();
+    for four in tables.iter().flat_map(|table| session.fourier(table)) {
+        let signal = &four.signal;
+        let found = match four.result {
+            Ok(found) => found,
+            Err(reason) => {
+                results.push((format!(".four {signal}"), Err(reason)));
+                continue;
+            }
+        };
+        let distortion = found.total_harmonic_distortion();
+        let distortion = distortion.ok_or_else(|| "there is no fundamental".to_owned());
+        results.push((format!("{signal} distortion in %"), distortion));
+        results.push((format!("{signal} mean"), Ok(found.dc)));
+        results.extend(found.harmonics.iter().map(|harmonic| {
+            let frequency = engineering_with_unit(harmonic.frequency, 4, "Hz");
+            (format!("{signal} at {frequency}"), Ok(harmonic.magnitude))
+        }));
     }
-    let results = results.into_iter().map(|found| (found.name, found.value)).collect();
-    reporter.send(Event::Measured { label: label.to_owned(), results })
+    results
 }
 
 /// The name of an analysis, numbered when there are several of its kind.

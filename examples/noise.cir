@@ -7,6 +7,9 @@ Thermal noise of an RC filter
 * The sweep ends at 1 GHz, 6283 times the corner frequency, so it misses
 * about 0.01 % of the noise power.
 *
+* The table "Integrated noise" holds the total too, and measurements know it as
+* onoise_total.
+*
 * Try: ohmic run examples/noise.cir
 
 Vin in  0   dc 0 ac 1
@@ -16,7 +19,5 @@ C1  out 0   1n
 .noise v(out) Vin dec 100 10 1g
 
 .meas noise density find onoise_spectrum at=10
-* The total is the mean square density times the bandwidth, under a root.
-.meas noise mean    rms onoise_spectrum
-.meas noise total   param='mean*sqrt(1g)'
+.meas noise total   param='onoise_total'
 .end

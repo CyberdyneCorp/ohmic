@@ -7,21 +7,21 @@ Most netlists for the supported elements and analyses run unchanged. This page l
 These are errors that name the statement, unless noted.
 
 - `.control` scripts. They are skipped, with a warning. Analyses must be written as dot statements.
-- `.four`, `.pss`, `.csparam`.
+- `.pss`, `.csparam`.
 - XSPICE code models other than those in [digital parts](mixed-signal.md), the noise of `gain`, and an
   `adc_bridge` with one input and several outputs.
 - Elements `N` and `U`, `O`, `T`, `Y`, `P` (transmission lines) and `Z` (MESFET).
 - MOSFET levels other than 1, and other levels of the diode, bipolar transistor and JFET.
 - Frequency-dependent sources: `laplace`, `freq` and `hertz`.
 - Device quantities such as `@m1[gm]`, and expressions, in `.save` and `.print`. These give a warning.
-- Total noise over the sweep (`onoise_total`). `examples/noise.cir` shows how to measure it.
+- The contribution of each device to the noise (the last number of `.noise`). This gives a warning.
 
 ## Stricter
 
 | Input | ngspice | Ohmic |
 | --- | --- | --- |
 | `1k5` | Reads 1k | Error |
-| Unknown model or instance parameter | Often a warning | Error |
+| Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max`, `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
 | `--param` or a sweep of a parameter that does not exist | | Error |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |
 
@@ -33,6 +33,7 @@ These are errors that name the statement, unless noted.
 | Statements after `.end` | Read | Not read, with a warning |
 | Bipolar excess phase `ptf` | Differs between AC and transient | One filter in every analysis |
 | MOS level 1 gate charge | Meyer's capacitances | The same. `.options moscharge=conserving` stops the [drift of floating nodes](accuracy.md#charge-on-floating-mos-gates) |
+| `inoise_total` | Too large where the gain changes: 12 % at 10 points per decade behind a single pole, 1.2 % at 100 | The integral of `inoise_spectrum`. `onoise_total` agrees |
 | `ic=` on a diode with `uic` | Read, but the diode starts from its node voltages | Starts from the given voltage |
 | `adc_bridge` | Reacts at the end of the analog step in which its input passes a threshold, and can skip the unknown level | Finds the time inside the step, and always passes the unknown level |
 | Pulse exactly as long as an inertial delay | Passes or disappears, depending on rounding | Passes |
@@ -55,5 +56,7 @@ not row by row.
   reads those of the other.
 - Touchstone files from ports with different impedances are converted to the one the file names. ngspice writes
   the values unchanged.
+- A nested `.dc` has a column for the value of the outer source, which ngspice leaves out.
+- `.print` for an analysis chooses the columns of that analysis only.
 - In a sweep every point is its own plot in the raw file.
 - `.step` and `ohmic sweep` have no counterpart in ngspice, where a script does this.

@@ -4,7 +4,7 @@ use std::io::Write;
 
 use ohmic_base::{Diagnostic, SimError, SimResult};
 use ohmic_results::Table;
-use ohmic_session::{PointOutcome, SourceFile, Variation, select};
+use ohmic_session::{AnalysisOutcome, PointOutcome, Save, SourceFile, Variation, select};
 
 use crate::args::Common;
 use crate::console::Console;
@@ -18,7 +18,7 @@ use crate::text::{self, SweepRow};
 pub(crate) struct Report<'a> {
     pub(crate) console: &'a mut Console,
     sources: &'a [SourceFile],
-    saves: &'a [String],
+    saves: &'a [Save],
     /// Raw or CSV output.
     data: Option<DataWriter>,
     /// Text output, unless data or JSON takes its place.
@@ -44,7 +44,7 @@ impl<'a> Report<'a> {
         console: &'a mut Console,
         sources: &'a [SourceFile],
         shown: Vec<Diagnostic>,
-        saves: &'a [String],
+        saves: &'a [Save],
         sweep: bool,
     ) -> Result<Self, Failure> {
         let format = output::format(common)?;
@@ -82,7 +82,8 @@ impl<'a> Report<'a> {
     /// Takes in one point.
     pub(crate) fn add(&mut self, mut outcome: PointOutcome) -> SimResult<()> {
         self.show_problems(&outcome);
-        let mut missing: Option<Vec<String>> = None;
+        // A name is lost only when no table that it concerns has it.
+        let (mut missing, mut tables) = (Vec::new(), Vec::new());
         for analysis in &mut outcome.analyses {
             for table in &mut analysis.tables {
                 if let Some(data) = &mut self.data {
@@ -90,30 +91,27 @@ impl<'a> Report<'a> {
                 }
                 let selection = select(table, self.saves)?;
                 *table = selection.table;
-                // A name is lost only when no table has it.
-                let lacks = selection.missing;
-                missing = Some(match missing {
-                    Some(before) => before.into_iter().filter(|n| lacks.contains(n)).collect(),
-                    None => lacks,
-                });
+                missing.push(selection.missing);
+                tables.push(table.info.requested_as());
                 self.write(table, outcome.index, &outcome.variation)?;
             }
-            if self.sweep {
-                continue;
-            }
-            if let (Some(text), false) = (&mut self.text, analysis.measurements.is_empty()) {
-                let row = |(name, value)| vec![name, text::bare(value)];
-                let rows: Vec<_> =
-                    summary::measured(&analysis.measurements).into_iter().map(row).collect();
-                write!(text, "Measurements\n{}", text::align(&rows))?;
-            }
+            self.write_analysed(analysis)?;
         }
         // A name may belong to an analysis that was left out or failed.
-        let conclusive = !self.selective && outcome.failure().is_none();
-        for name in missing.filter(|_| conclusive).unwrap_or_default() {
-            if !self.unsaved.contains(&name) {
-                self.console.warning(&format!("no analysis has the saved variable `{name}`"));
-                self.unsaved.push(name);
+        if !self.selective && outcome.failure().is_none() {
+            for save in self.saves {
+                let mut lacking = tables
+                    .iter()
+                    .zip(&missing)
+                    .filter(|(analysis, _)| save.applies_to(analysis))
+                    .map(|(_, missing)| missing.contains(save))
+                    .peekable();
+                let is_lost = lacking.peek().is_some() && lacking.all(|lacks| lacks);
+                if is_lost && !self.unsaved.contains(&save.signal) {
+                    let name = &save.signal;
+                    self.console.warning(&format!("no analysis has the saved variable `{name}`"));
+                    self.unsaved.push(name.clone());
+                }
             }
         }
         if let Some(points) = &mut self.json {
@@ -121,6 +119,24 @@ impl<'a> Report<'a> {
         }
         if self.sweep {
             self.rows.push(summary::row(&outcome));
+        }
+        Ok(())
+    }
+
+    /// Writes what was worked out from the tables of one analysis. In a sweep it
+    /// belongs into the row of the point instead.
+    fn write_analysed(&mut self, analysis: &AnalysisOutcome) -> SimResult<()> {
+        let (Some(text), false) = (&mut self.text, self.sweep) else { return Ok(()) };
+        if !analysis.measurements.is_empty() {
+            let row = |(name, value)| vec![name, text::bare(value)];
+            let rows: Vec<_> =
+                summary::measured(&analysis.measurements).into_iter().map(row).collect();
+            write!(text, "Measurements\n{}", text::align(&rows))?;
+        }
+        for four in &analysis.fourier {
+            if let Ok(found) = &four.result {
+                text.write_all(text::fourier(&four.signal, four.frequency, found).as_bytes())?;
+            }
         }
         Ok(())
     }
@@ -167,6 +183,11 @@ impl<'a> Report<'a> {
             if let Err(reason) = &measurement.value {
                 let name = &measurement.name;
                 self.console.warning(&format!("{place}measurement `{name}`: {reason}"));
+            }
+        }
+        for four in outcome.analyses.iter().flat_map(|analysis| &analysis.fourier) {
+            if let Err(reason) = &four.result {
+                self.console.warning(&format!("{place}.four {}: {reason}", four.signal));
             }
         }
     }

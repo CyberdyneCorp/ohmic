@@ -8,22 +8,22 @@ use ohmic_session::{Session, Spread, Tolerance, Variation, grid, monte_carlo, pr
 use crate::args::{SweepArgs, Vary};
 
 /// Every combination of parameter values, corners and random runs, together
-/// with the `.step` statements for parameters that no option names. Random
+/// with the `.step` statements, except for parameters that an option names. Random
 /// runs vary fastest, then `--param` in the order given, then `.step`, then
 /// corners.
 pub(crate) fn build(args: &SweepArgs, session: &Session) -> SimResult<Vec<Variation>> {
     let named = named_parameters(args)?;
-    let mut axes: Vec<(String, Vec<f64>)> =
+    let axes: Vec<(String, Vec<f64>)> =
         args.param.iter().map(|axis| (axis.name.clone(), axis.values.clone())).collect();
-    let steps = &session.deck().steps;
-    axes.extend(steps.iter().filter(|(name, _)| !named.contains(name)).cloned());
-    if axes.is_empty() && args.corner.is_empty() && args.monte_carlo.is_none() {
+    let steps = session.step_points_except(|name| named.contains(name))?;
+    let no_steps = steps.iter().all(Variation::is_nominal);
+    if axes.is_empty() && no_steps && args.corner.is_empty() && args.monte_carlo.is_none() {
         return Err(SimError::Request(
             "nothing to sweep; use --param, --corner or --monte-carlo, or `.step` in the netlist"
                 .to_owned(),
         ));
     }
-    let mut points = grid(&axes)?;
+    let mut points = product(&grid(&axes)?, &steps)?;
     if let Some(runs) = args.monte_carlo {
         let tolerances = args.vary.iter().map(|vary| tolerance(vary, session));
         let tolerances = tolerances.collect::<SimResult<Vec<Tolerance>>>()?;

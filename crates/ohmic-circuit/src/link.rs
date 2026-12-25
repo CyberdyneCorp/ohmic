@@ -84,6 +84,7 @@ impl Elaborator {
                     self.scopes.error(code::BAD_VALUE, message, names[1].span);
                     return None;
                 }
+                self.coupled.extend([Some(first), Some(second)]);
                 draft.spec.kind = ElementKind::Coupling {
                     branches: [first, second],
                     mutual: coefficient * (a * b).sqrt(),

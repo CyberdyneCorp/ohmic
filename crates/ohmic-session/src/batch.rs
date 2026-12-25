@@ -9,7 +9,7 @@ use ohmic_measure::Measurement;
 use ohmic_results::{Progress, Table};
 use rayon::prelude::*;
 
-use crate::Variation;
+use crate::{FourierOutcome, Variation};
 
 /// Watches a batch. Calls come from several threads and must return quickly.
 pub trait BatchObserver: Sync {
@@ -56,6 +56,8 @@ pub struct AnalysisOutcome {
     pub tables: Vec<Table>,
     /// The `.meas` results that apply to it.
     pub measurements: Vec<Measurement>,
+    /// The `.four` results, for a transient analysis.
+    pub fourier: Vec<FourierOutcome>,
     /// Why it stopped early, if it did.
     pub error: Option<SimError>,
 }

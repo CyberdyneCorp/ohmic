@@ -15,7 +15,8 @@ pub enum Missing {
     Record,
 }
 
-/// Passes on only the signals in a save list, after the scale.
+/// Passes on only the signals in a save list, after the scale and the values of
+/// outer sweeps.
 ///
 /// The names follow [`Signal::resolve`], and `all` stands for every column.
 /// Parts such as `vdb(out)` have a zero imaginary part in complex tables. An
@@ -54,9 +55,7 @@ impl<S: ResultSink> FilterSink<S> {
         self.signals.clear();
         self.missing.clear();
         let all = || (0..info.variables.len()).filter_map(|index| Signal::column(info, index));
-        if info.has_scale() {
-            self.signals.extend(Signal::column(info, 0));
-        }
+        self.signals.extend(all().take(info.point_columns()));
         let scales = self.signals.len();
         for name in &self.saves {
             let found: Vec<Signal> = if name.trim().eq_ignore_ascii_case("all") {
@@ -166,6 +165,19 @@ mod tests {
         let saves = ["v(b)", "all", "v(b,a)"];
         let (table, _) = run("op", false, &[1.0, 3.0], &saves, Missing::Fail).unwrap();
         assert_eq!(names(&table), ["v(b)", "v(a)", "v(b,a)"]);
+    }
+
+    #[test]
+    fn the_values_of_outer_sweeps_stay() {
+        let variable = |name: &str| Variable { name: name.into(), quantity: Quantity::Voltage };
+        let variables = ["v-sweep", "sweep(v2)", "v(a)", "v(b)"].map(variable).to_vec();
+        let info = TableInfo { analysis: "dc", title: String::new(), complex: false, variables };
+        let mut memory = MemorySink::default();
+        let mut filter = FilterSink::new(&mut memory, vec!["v(b)".into()], Missing::Fail);
+        filter.begin(&info).unwrap();
+        filter.row(&[1.0, 2.0, 3.0, 4.0]).unwrap();
+        assert_eq!(names(&memory.tables[0]), ["v-sweep", "sweep(v2)", "v(b)"]);
+        assert_eq!(memory.tables[0].columns, [[1.0], [2.0], [4.0]]);
     }
 
     #[test]
