@@ -5,6 +5,7 @@ use ohmic_device::{Circuit, DcSweep, UnknownKind};
 use ohmic_results::{Quantity, Run, Variable};
 
 use crate::evaluate::Solution;
+use crate::mixed;
 use crate::newton::{Newton, Problem, Start, is_recoverable};
 use crate::op::Search;
 use crate::output::{self, RowWriter};
@@ -151,7 +152,7 @@ pub(crate) fn run(original: &Circuit, sweeps: &[DcSweep], run: &mut Run<'_>) -> 
     };
     let total = axes.iter().map(|axis| axis.count as f64).product::<f64>();
 
-    let mut newton = Newton::new(&circuit.topology)?;
+    let mut newton = Newton::new(&circuit)?;
     let mut writer = RowWriter::default();
     let mut indices = vec![0; axes.len()];
     let mut near: Option<Solution> = None;
@@ -206,7 +207,7 @@ fn solve_point(
         let start = Start::Warm(near);
         match newton.solve(circuit, &problem, start, circuit.options.itl2, run.cancel) {
             Err(error) if is_recoverable(&error) => {}
-            other => return other.map(|converged| converged.solution),
+            other => return mixed::alternate(&search, newton, run.observer, other?.solution),
         }
     }
     search.solve(newton, run.observer)

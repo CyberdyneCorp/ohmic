@@ -24,6 +24,7 @@ pub(crate) const fn heading(quantity: Quantity) -> &'static str {
     match quantity {
         Quantity::Voltage => "Voltages",
         Quantity::Current => "Currents",
+        Quantity::Logic => "Digital levels",
         Quantity::Temperature => "Temperatures",
         Quantity::NoiseDensity => "Noise densities",
         Quantity::Time => "Times",

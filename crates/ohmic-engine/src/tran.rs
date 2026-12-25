@@ -7,6 +7,7 @@ use ohmic_results::{Quantity, Run};
 use crate::breakpoints::Breakpoints;
 use crate::evaluate::{Conditions, Solution};
 use crate::integrate::{Candidate, Formula, History, error_limit};
+use crate::mixed::{self, EventRows};
 use crate::newton::{ChargeTerm, Newton, Problem, Start, is_recoverable, name};
 use crate::op::{self, Search};
 use crate::output::{self, RowWriter};
@@ -79,7 +80,7 @@ pub(crate) fn run(
     uic: bool,
     run: &mut Run<'_>,
 ) -> SimResult<()> {
-    let mut newton = Newton::new(&circuit.topology)?;
+    let mut newton = Newton::new(circuit)?;
     let (solution, charge) = if uic {
         initial_state(circuit, &mut newton)?
     } else {
@@ -88,6 +89,10 @@ pub(crate) fn run(
         newton.evaluation.settle(circuit, &search.conditions, &mut solution)?;
         (solution, newton.evaluation.q.clone())
     };
+
+    if let Some(events) = &mut newton.events {
+        events.begin(&solution.x);
+    }
 
     let scale = output::scale("time", Quantity::Time);
     run.sink.begin(&output::table(circuit, "tran", false, Some(scale)))?;
@@ -108,6 +113,7 @@ pub(crate) fn run(
         solution,
     };
     let mut writer = RowWriter::default();
+    let mut rows = EventRows::new(&circuit.topology, &march.solution.x);
     // Under `uic` the nodes do not agree with the device charges until the first
     // step has been solved, so a row at time zero would show wrong voltages.
     if window.start <= 0.0 && !uic {
@@ -116,9 +122,9 @@ pub(crate) fn run(
     while march.stepper.time() < window.stop {
         march.advance(&breakpoints, run)?;
         let time = march.stepper.time();
-        if time >= window.start {
-            writer.real(run, Some(time), &march.solution.x)?;
-        }
+        let changes = march.newton.events.as_ref().map_or(&[][..], |events| events.changes());
+        let point = (time, &march.solution.x[..]);
+        rows.write(run, &mut writer, window.start, point, changes)?;
         writer.progress(run, time / window.stop);
     }
     run.sink.end()
@@ -140,6 +146,10 @@ fn initial_state(circuit: &Circuit, newton: &mut Newton) -> SimResult<(Solution,
     }
     for &(node, voltage) in &circuit.initial_conditions {
         solution.x[node.index()] = voltage;
+    }
+    if let Some(events) = &mut newton.events {
+        events.settle(&solution.x).map_err(|node| mixed::restless(circuit, node))?;
+        solution.drives.copy_from_slice(events.drives(0.0));
     }
     let charge = newton.evaluation.initial_charges(circuit, &conditions, &mut solution)?;
     Ok((solution, charge))
@@ -173,9 +183,10 @@ impl March<'_> {
     /// Takes one step, however many attempts that needs.
     fn advance(&mut self, breakpoints: &Breakpoints<'_>, run: &Run<'_>) -> SimResult<()> {
         loop {
-            let proposal = self.stepper.propose(breakpoints)?;
+            let proposal = self.propose(breakpoints)?;
             let failure = match self.attempt(&proposal, run) {
                 Ok(solution) => match self.judge(&proposal) {
+                    Verdict::Accept { .. } if self.causes_event(&proposal, &solution) => continue,
                     Verdict::Accept { step, order } => {
                         self.accept(&proposal, solution, step, order);
                         return Ok(());
@@ -200,6 +211,31 @@ impl March<'_> {
             };
             return Err(failure);
         }
+    }
+
+    /// Chooses the next point and runs the digital part up to there. An event
+    /// that disturbs the analog part ends the step.
+    fn propose(&mut self, breakpoints: &Breakpoints<'_>) -> SimResult<Proposal> {
+        let Some(events) = &mut self.newton.events else {
+            return self.stepper.propose(breakpoints, f64::INFINITY);
+        };
+        let time = self.stepper.time();
+        let disturbance = events.next_corner(time + breakpoints.spacing_at(time));
+        let proposal = self.stepper.propose(breakpoints, disturbance)?;
+        let spacing = breakpoints.spacing_at(proposal.time);
+        Ok(match events.advance(proposal.time, spacing) {
+            Some(corner) => self.stepper.interrupt(&proposal, corner),
+            None => proposal,
+        })
+    }
+
+    /// Whether `solution` causes a digital event whose effect falls inside the
+    /// step. Then a shorter step is planned.
+    fn causes_event(&mut self, proposal: &Proposal, solution: &Solution) -> bool {
+        let events = self.newton.events.as_ref();
+        let end = events.and_then(|events| events.inspect(proposal.time, &solution.x));
+        // The shortest step stands in any case.
+        end.is_some_and(|end| self.stepper.reject(end - self.stepper.time(), proposal.order))
     }
 
     fn too_small(&self, worst: String) -> SimError {
@@ -271,6 +307,9 @@ impl March<'_> {
 
     fn accept(&mut self, proposal: &Proposal, solution: Solution, step: f64, order: u32) {
         self.solution = solution;
+        if let Some(events) = &mut self.newton.events {
+            events.accept(proposal.time, &self.solution.x);
+        }
         self.history.push(proposal.time, &self.solution.x, &self.newton.evaluation.q, &self.rates);
         self.stepper.accept(proposal, step, order);
     }

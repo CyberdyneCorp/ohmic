@@ -32,6 +32,10 @@ index! {
     /// A position in the per-iteration device state.
     StateSlot
 }
+index! {
+    /// A position among the values that the event side of a mixed circuit sets.
+    DriveSlot
+}
 
 impl Unknown {
     /// The reference node.

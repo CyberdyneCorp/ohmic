@@ -3,8 +3,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use ohmic_base::{Span, Unknown};
-use ohmic_device::{CircuitLayout, ElementSpec, Options};
+use ohmic_base::{Diagnostic, Span, Unknown};
+use ohmic_device::{CircuitLayout, ElementSpec, Layout as _, Options};
+use ohmic_event::CodeInstance;
 use ohmic_syntax::{Element, Node, Statement, Subcircuit, Value, Word};
 
 use crate::args::Flat;
@@ -41,6 +42,15 @@ pub(crate) struct Draft {
     pub(crate) link: Link,
 }
 
+/// An `A` element, complete except for references to other elements.
+pub(crate) struct CodeDraft {
+    pub(crate) instance: CodeInstance,
+    pub(crate) scope: ScopeId,
+    /// The port, the position in its list, and the voltage source whose
+    /// current goes there.
+    pub(crate) sources: Vec<(usize, usize, Word)>,
+}
+
 /// The state of the compilation.
 pub(crate) struct Elaborator {
     pub(crate) scopes: Scopes,
@@ -49,9 +59,12 @@ pub(crate) struct Elaborator {
     pub(crate) nodes: HashMap<String, Unknown>,
     /// Nodes that are a terminal of some element.
     pub(crate) connected: HashSet<Unknown>,
+    /// Digital nodes, and where each was first used as one.
+    pub(crate) digital: HashMap<Unknown, Span>,
     pub(crate) globals: HashSet<String>,
     pub(crate) elements: HashMap<String, ElementInfo>,
     pub(crate) drafts: Vec<Draft>,
+    pub(crate) code_drafts: Vec<CodeDraft>,
     pub(crate) options: Options,
     pub(crate) requests: Requests,
     /// Step and stop time of `.tran`, which waveform defaults use.
@@ -72,9 +85,11 @@ impl Elaborator {
             layout: CircuitLayout::new(),
             nodes: HashMap::new(),
             connected: HashSet::new(),
+            digital: HashMap::new(),
             globals: HashSet::new(),
             elements: HashMap::new(),
             drafts: Vec::new(),
+            code_drafts: Vec::new(),
             options: Options::default(),
             requests: Requests::default(),
             transient: None,
@@ -108,6 +123,7 @@ impl Elaborator {
         let parameters = self.scopes.evaluate_all(top);
         self.transient = self.transient_times(top, &active);
         self.statements(top, &active);
+        self.check_digital_nodes();
         self.link_elements();
         self.check_requests();
         parameters
@@ -241,21 +257,49 @@ impl Elaborator {
 
     /// Adds a finished element. `None` means that its name was taken.
     pub(crate) fn add(&mut self, info: ElementInfo, spec: ElementSpec, link: Link) -> Option<()> {
-        if self.elements.contains_key(&spec.name) {
-            let message = format!("there is already an element `{}`", spec.name);
+        self.register(info, &spec.name)?;
+        self.connected.extend(&spec.terminals);
+        self.drafts.push(Draft { spec, link });
+        Some(())
+    }
+
+    /// Adds a finished `A` element.
+    pub(crate) fn add_code_model(&mut self, info: ElementInfo, draft: CodeDraft) -> Option<()> {
+        self.register(info, &draft.instance.name)?;
+        self.code_drafts.push(draft);
+        Some(())
+    }
+
+    /// Notes the name of a new element, unless it was taken.
+    fn register(&mut self, info: ElementInfo, name: &str) -> Option<()> {
+        if self.elements.contains_key(name) {
+            let message = format!("there is already an element `{name}`");
             self.scopes.error(code::DUPLICATE_ELEMENT, message, info.span);
             return None;
         }
-        if self.drafts.len() == MAX_ELEMENTS {
+        if self.elements.len() == MAX_ELEMENTS {
             let message = format!("the netlist has more than {MAX_ELEMENTS} elements");
             self.scopes.error(code::CIRCUIT_LIMIT, message, info.span);
             self.aborted = true;
             return None;
         }
-        self.connected.extend(&spec.terminals);
-        self.elements.insert(spec.name.clone(), info);
-        self.drafts.push(Draft { spec, link });
+        self.elements.insert(name.to_owned(), info);
         Some(())
+    }
+
+    /// Marks the digital nodes. A node cannot be analog as well.
+    fn check_digital_nodes(&mut self) {
+        for (&node, &span) in &self.digital {
+            if self.connected.contains(&node) {
+                let name = self.layout.name(node).to_owned();
+                let message = format!("the node `{name}` is digital here but analog elsewhere");
+                self.scopes.reports.push(
+                    Diagnostic::error(code::WRONG_PORTS, message, span)
+                        .with_help("connect the two sides with an `adc_bridge` or `dac_bridge`"),
+                );
+            }
+            self.layout.make_digital(node);
+        }
     }
 
     /// The node that `value` names, created on first use.

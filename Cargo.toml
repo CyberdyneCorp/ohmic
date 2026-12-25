@@ -19,6 +19,7 @@ ohmic-circuit = { version = "0.1.0", path = "crates/ohmic-circuit" }
 ohmic-engine = { version = "0.1.0", path = "crates/ohmic-engine" }
 ohmic-measure = { version = "0.1.0", path = "crates/ohmic-measure" }
 ohmic-session = { version = "0.1.0", path = "crates/ohmic-session" }
+ohmic-event = { version = "0.1.0", path = "crates/ohmic-event" }
 ohmic-tui = { version = "0.1.0", path = "crates/ohmic-tui" }
 bytemuck = { version = "1", features = ["derive"] }
 clap = { version = "4.5", features = ["derive"] }

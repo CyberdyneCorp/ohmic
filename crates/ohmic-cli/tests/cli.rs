@@ -89,6 +89,8 @@ fn examples_give_the_results_they_state() {
         ("monte_carlo_filter", "gain", std::f64::consts::FRAC_1_SQRT_2, 1e-6),
         ("noise", "density", 4.0713e-9, 1e-4),
         ("noise", "total", 2.0357e-6, 1e-3),
+        ("mixed_oscillator", "period", 146.0846e-9, 2e-4),
+        ("mixed_oscillator", "halved", 292.1691e-9, 2e-4),
     ] {
         let ran = ohmic(&["run", &format!("examples/{deck}.cir"), "--json", "--strict"]);
         assert_eq!(ran.code, 0, "{deck}: {}", ran.stderr);

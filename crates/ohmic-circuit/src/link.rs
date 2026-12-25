@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Span, Unknown};
 use ohmic_device::{ElementKind, ParamValue};
+use ohmic_event::Connection;
 use ohmic_syntax::{Expr, Word};
 
 use crate::code;
-use crate::elaborate::{Draft, Elaborator, ElementInfo};
+use crate::elaborate::{CodeDraft, Draft, Elaborator, ElementInfo};
 use crate::scope::ScopeId;
 
 /// What an element still needs from others.
@@ -33,6 +34,27 @@ impl Elaborator {
             let _ = self.link(draft);
         }
         self.drafts = drafts;
+        let mut drafts = std::mem::take(&mut self.code_drafts);
+        for draft in &mut drafts {
+            self.link_code_model(draft);
+        }
+        self.code_drafts = drafts;
+    }
+
+    /// Finds the voltage sources whose current a code model reads.
+    fn link_code_model(&mut self, draft: &mut CodeDraft) {
+        for (port, position, word) in std::mem::take(&mut draft.sources) {
+            match self.branch(draft.scope, &word.text, word.span) {
+                Ok((_, info)) if info.copies != 1.0 => {
+                    let message = "a source inside a subcircuit with `m` cannot be read here";
+                    self.scopes.error(code::UNSUPPORTED, message, word.span);
+                }
+                Ok((branch, _)) => {
+                    draft.instance.ports[port][position] = Connection::Branch(branch);
+                }
+                Err(error) => self.missing(error),
+            }
+        }
     }
 
     fn link(&mut self, draft: &mut Draft) -> Option<()> {
@@ -40,7 +62,9 @@ impl Elaborator {
             Link::None => {}
             Link::Nodes(nodes) => {
                 for (node, word) in nodes {
-                    if !node.is_ground() && !self.connected.contains(&node) {
+                    if self.digital.contains_key(&node) {
+                        self.scopes.reports.push(digital_voltage(word.span));
+                    } else if !node.is_ground() && !self.connected.contains(&node) {
                         let message = format!("no element connects to the node `{}`", word.text);
                         self.missing(Diagnostic::error(code::UNKNOWN_NODE, message, word.span));
                     }
@@ -154,4 +178,10 @@ impl Elaborator {
             self.scopes.reports.push(diagnostic);
         }
     }
+}
+
+/// The error for the use of a digital node as a voltage.
+pub(crate) fn digital_voltage(span: Span) -> Diagnostic {
+    Diagnostic::error(code::WRONG_PORTS, "a digital node has no voltage", span)
+        .with_help("get one with a `dac_bridge`")
 }

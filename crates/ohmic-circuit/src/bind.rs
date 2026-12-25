@@ -8,6 +8,7 @@ use ohmic_syntax::{Environment, Expr, Function, Inputs, Program, Symbol};
 
 use crate::code;
 use crate::elaborate::Elaborator;
+use crate::link::digital_voltage;
 use crate::scope::ScopeId;
 
 /// A [`Program`] and what its inputs are.
@@ -117,6 +118,9 @@ impl Environment for Circuit<'_> {
             Ok(Unknown::GROUND) => Ok(Symbol::Constant(0.0)),
             Ok(unknown) if self.elaborator.connected.contains(&unknown) => {
                 Ok(self.input(unknown, 1.0))
+            }
+            Ok(unknown) if self.elaborator.digital.contains_key(&unknown) => {
+                Err(digital_voltage(span))
             }
             _ => {
                 let message = format!("no element connects to the node `{node}`");

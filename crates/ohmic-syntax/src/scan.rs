@@ -213,6 +213,13 @@ impl<'a> Scanner<'a> {
             return Ok(Arg::Assign(key, vec![Value::Expr(Arc::new(expr))]));
         }
         let mut values = Vec::new();
+        if self.take('[') {
+            while !self.take(']') {
+                values.push(self.bracketed_value()?);
+                self.take(',');
+            }
+            return Ok(Arg::Assign(key, values));
+        }
         if self.take('(') {
             while !self.take(')') {
                 values.push(self.assigned_value(&key)?);
@@ -238,6 +245,23 @@ impl<'a> Scanner<'a> {
         let mut ahead = Self { card: self.card, at: self.at, depth: self.depth };
         // `v(` starts a key such as `v(out)=1`.
         ahead.word().is_some() && matches!(ahead.peek(), Some('=' | '('))
+    }
+
+    /// One value of a list such as `in_gain=[1 2 {k}]`.
+    fn bracketed_value(&mut self) -> Scanned<Value> {
+        if let Some('\'' | '"' | '{') = self.peek() {
+            return self.quoted();
+        }
+        let start = self.at;
+        let length = word_length(self.rest());
+        let length = self.rest()[..length].find(']').unwrap_or(length);
+        if length == 0 {
+            return Err(self.error(code::UNBALANCED, "this list has no closing `]`"));
+        }
+        let text = self.rest()[..length].to_ascii_lowercase();
+        let span = self.card.span(start..start + length);
+        self.advance(length);
+        Ok(Value::Word(Word { text, span }))
     }
 
     fn assigned_value(&mut self, key: &Key) -> Scanned<Value> {
@@ -323,7 +347,7 @@ impl<'a> Scanner<'a> {
             Value::Expr(Arc::new(expr))
         };
         self.at = end;
-        if !self.at_end() && !self.rest().starts_with(|c| ends_word(c) || c == ')') {
+        if !self.at_end() && !self.rest().starts_with(|c| ends_word(c) || matches!(c, ')' | ']')) {
             return Err(self.error(code::GLUED_EXPRESSION, "a space is missing here"));
         }
         self.skip_space();

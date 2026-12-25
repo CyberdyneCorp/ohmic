@@ -48,6 +48,7 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         options: Options::default(),
         nodesets: Vec::new(),
         initial_conditions: Vec::new(),
+        events: None,
     };
     let deck = Deck {
         circuit,

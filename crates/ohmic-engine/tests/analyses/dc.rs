@@ -92,6 +92,7 @@ fn read(net: &ohmic_device::Circuit, instance: &str, name: &str) -> f64 {
         small_signal: false,
         gmin: 0.0,
         source_scale: 1.0,
+        drives: &[],
     };
     net.batches.iter().find_map(|batch| batch.query(instance, name, &cx)).unwrap()
 }

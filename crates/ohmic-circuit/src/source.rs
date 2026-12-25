@@ -34,6 +34,13 @@ impl Sources {
     pub(crate) fn cards(&self) -> impl Iterator<Item = &Card> {
         self.order.iter().map(|&(file, card)| &self.contents[file].cards[card])
     }
+
+    /// Reads a file that is named relative to the folder of the main netlist.
+    pub(crate) fn read_beside(&self, name: &str) -> Result<String, String> {
+        let folder = self.files.first().and_then(|main| main.path.parent());
+        let path = folder.unwrap_or(Path::new("")).join(name);
+        std::fs::read_to_string(&path).map_err(|error| error.to_string())
+    }
 }
 
 /// The statements of one file.

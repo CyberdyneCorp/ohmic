@@ -24,6 +24,9 @@ pub(crate) fn table(
         UnknownKind::Voltage => {
             Variable { name: format!("v({})", info.name), quantity: Quantity::Voltage }
         }
+        UnknownKind::Digital => {
+            Variable { name: format!("v({})", info.name), quantity: Quantity::Logic }
+        }
         UnknownKind::Current => {
             Variable { name: format!("i({})", info.name), quantity: Quantity::Current }
         }

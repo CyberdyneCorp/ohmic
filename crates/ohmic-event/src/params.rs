@@ -1,0 +1,165 @@
+//! Reads the parameters of code models.
+
+use ohmic_base::{SimError, SimResult};
+use ohmic_device::{ModelCard, ParamValue};
+
+use crate::logic::Level;
+use crate::timing::Timing;
+
+/// Shortest delay or ramp, in seconds. XSPICE raises shorter ones to it.
+const SHORTEST: f64 = 1e-12;
+/// Delay that applies when none is given.
+const USUAL_DELAY: f64 = 1e-9;
+
+pub(crate) fn device_error(instance: &str, message: impl Into<String>) -> SimError {
+    SimError::Device { instance: instance.to_owned(), message: message.into() }
+}
+
+/// Reads one model card for the instance that uses it.
+pub(crate) struct Reader<'a> {
+    instance: &'a str,
+    card: &'a ModelCard,
+    /// Names that the model has.
+    known: Vec<&'static str>,
+    /// Notes for the user, without a repetition for every instance.
+    warnings: Vec<String>,
+}
+
+impl<'a> Reader<'a> {
+    pub(crate) const fn new(instance: &'a str, card: &'a ModelCard) -> Self {
+        Self { instance, card, known: Vec::new(), warnings: Vec::new() }
+    }
+
+    fn error<T>(&self, message: impl std::fmt::Display) -> SimResult<T> {
+        Err(device_error(self.instance, format!("in the model `{}`: {message}", self.card.name)))
+    }
+
+    fn get(&mut self, name: &'static str) -> Option<&'a ParamValue> {
+        self.known.push(name);
+        self.card.params.get(name)
+    }
+
+    /// A number, if it is given.
+    pub(crate) fn optional(&mut self, name: &'static str) -> SimResult<Option<f64>> {
+        match self.get(name) {
+            None => Ok(None),
+            Some(ParamValue::Number(value)) if value.is_finite() => Ok(Some(*value)),
+            Some(_) => self.error(format!("`{name}` needs one finite number")),
+        }
+    }
+
+    pub(crate) fn number(&mut self, name: &'static str, default: f64) -> SimResult<f64> {
+        Ok(self.optional(name)?.unwrap_or(default))
+    }
+
+    pub(crate) fn required(&mut self, name: &'static str) -> SimResult<f64> {
+        match self.optional(name)? {
+            Some(value) => Ok(value),
+            None => self.error(format!("`{name}` is missing")),
+        }
+    }
+
+    /// A list of numbers, empty when it is not given.
+    pub(crate) fn list(&mut self, name: &'static str) -> SimResult<Vec<f64>> {
+        let values = match self.get(name) {
+            None => return Ok(Vec::new()),
+            Some(ParamValue::Number(value)) => vec![*value],
+            Some(ParamValue::List(values)) => values.clone(),
+            Some(ParamValue::Text(_)) => vec![f64::NAN],
+        };
+        if values.iter().all(|value| value.is_finite()) {
+            Ok(values)
+        } else {
+            self.error(format!("`{name}` needs finite numbers"))
+        }
+    }
+
+    /// One number for each of `count` inputs.
+    pub(crate) fn each(
+        &mut self,
+        name: &'static str,
+        count: usize,
+        default: f64,
+    ) -> SimResult<Vec<f64>> {
+        let values = self.list(name)?;
+        if values.is_empty() {
+            return Ok(vec![default; count]);
+        }
+        if values.len() == count {
+            return Ok(values);
+        }
+        self.error(format!("`{name}` has {} values for {count} inputs", values.len()))
+    }
+
+    /// `true` or `false`, or a number that is not or is zero.
+    pub(crate) fn flag(&mut self, name: &'static str) -> SimResult<bool> {
+        match self.get(name) {
+            None => Ok(false),
+            Some(ParamValue::Number(value)) => Ok(*value != 0.0),
+            Some(ParamValue::Text(text)) if matches!(text.as_str(), "true" | "t") => Ok(true),
+            Some(ParamValue::Text(text)) if matches!(text.as_str(), "false" | "f") => Ok(false),
+            Some(_) => self.error(format!("`{name}` is either `true` or `false`")),
+        }
+    }
+
+    pub(crate) fn text(&mut self, name: &'static str, default: &str) -> SimResult<String> {
+        match self.get(name) {
+            None => Ok(default.to_owned()),
+            Some(ParamValue::Text(text)) => Ok(text.clone()),
+            Some(_) => self.error(format!("`{name}` needs text in double quotes")),
+        }
+    }
+
+    /// A level given as 0, 1 or 2 for an unknown one.
+    pub(crate) fn level(&mut self, name: &'static str) -> SimResult<Level> {
+        let value = self.number(name, 0.0)?;
+        match [Level::Zero, Level::One, Level::Unknown].get(value as usize) {
+            Some(level) if value.fract() == 0.0 && value >= 0.0 => Ok(*level),
+            _ => self.error(format!("`{name}` is 0, 1 or 2 for unknown, not {value}")),
+        }
+    }
+
+    /// A delay in seconds.
+    pub(crate) fn delay(&mut self, name: &'static str) -> SimResult<f64> {
+        let value = self.number(name, USUAL_DELAY)?;
+        if value < 0.0 {
+            return self.error(format!("`{name}` is {value}, but time only goes forward"));
+        }
+        if value < SHORTEST {
+            let model = &self.card.name;
+            self.warnings.push(format!(
+                "`{name}` of the model `{model}` is {value}; the shortest time, {SHORTEST:e} s, is \
+                 used instead"
+            ));
+        }
+        Ok(value.max(SHORTEST))
+    }
+
+    /// `rise_delay` and `fall_delay`.
+    pub(crate) fn timing(&mut self, inertial: bool) -> SimResult<Timing> {
+        Ok(Timing { rise: self.delay("rise_delay")?, fall: self.delay("fall_delay")?, inertial })
+    }
+
+    /// Parameters that XSPICE accepts and that change no result, there or here.
+    pub(crate) fn ignore(&mut self, names: &[&'static str]) {
+        for name in names {
+            if self.get(name).is_some() {
+                let model = &self.card.name;
+                self.warnings.push(format!("`{name}` of the model `{model}` has no effect"));
+            }
+        }
+    }
+
+    /// Fails when a parameter was given that nothing has asked for. Returns
+    /// the notes for the user.
+    pub(crate) fn finish(self) -> SimResult<Vec<String>> {
+        match self.card.params.iter().find(|(name, _)| !self.known.contains(name)) {
+            Some((name, _)) => self.error(format!(
+                "`{}` has no parameter `{name}`; it has {}",
+                self.card.kind,
+                self.known.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
+            )),
+            None => Ok(self.warnings),
+        }
+    }
+}

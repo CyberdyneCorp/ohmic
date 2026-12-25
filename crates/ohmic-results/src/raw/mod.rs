@@ -48,7 +48,8 @@ const fn type_name(quantity: Quantity, is_scale: bool) -> &'static str {
     match quantity {
         Quantity::Time => "time",
         Quantity::Frequency => "frequency",
-        Quantity::Voltage => "voltage",
+        // ngspice also shows the level of a digital node as a voltage.
+        Quantity::Voltage | Quantity::Logic => "voltage",
         Quantity::Current => "current",
         Quantity::Temperature if is_scale => "temp-sweep",
         Quantity::Temperature => "temperature",

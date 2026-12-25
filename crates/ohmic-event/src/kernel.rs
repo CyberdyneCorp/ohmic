@@ -1,0 +1,480 @@
+//! The event queue, digital nodes and their drivers.
+//!
+//! Time moves from event to event. Everything that happens at one time is
+//! applied first; then each instance that reads a changed node runs once and
+//! schedules what follows. Every delay is positive, so the order in which
+//! instances run does not matter.
+//!
+//! Work beyond the last committed time is on trial. Each change is preceded by
+//! a note of the old value, and [`Kernel::rollback`] puts the old values back.
+
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+
+use crate::logic::{Level, State, Strength};
+use crate::model::{Context, Memory, Model, Post, When};
+use crate::timing::Timing;
+
+/// Events closer than this share of the time are simultaneous: sums of the
+/// same delays in a different order differ by rounding.
+const SIMULTANEOUS: f64 = 16.0 * f64::EPSILON;
+
+/// A change that has been scheduled. The inertial delay of a tristate buffer
+/// treats level and strength separately, so either may be left out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pending {
+    time: f64,
+    level: Option<Level>,
+    strength: Option<Strength>,
+}
+
+/// One output connected to a node.
+#[derive(Clone, Debug)]
+struct Driver {
+    node: usize,
+    inverted: bool,
+    state: State,
+    /// Changes to come, in the order of time.
+    pending: Vec<Pending>,
+}
+
+/// A digital node.
+#[derive(Clone, Debug)]
+struct Node {
+    state: State,
+    drivers: Vec<usize>,
+    /// Instances that react to it.
+    readers: Vec<usize>,
+}
+
+/// An input of an instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Input {
+    pub(crate) node: usize,
+    pub(crate) inverted: bool,
+}
+
+/// One digital device.
+#[derive(Clone, Debug)]
+struct Instance {
+    model: Model,
+    /// `None` is an input that was left open on purpose.
+    inputs: Vec<Option<Input>>,
+    /// The driver of each output, `None` when nothing is connected.
+    outputs: Vec<Option<usize>>,
+    memory: Memory,
+}
+
+/// Who has something to do at a certain time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Actor {
+    Driver(usize),
+    Instance(usize),
+}
+
+/// An entry of the queue. It only says where to look: it counts if the actor
+/// still has something to do at exactly that time.
+#[derive(Clone, Copy, Debug)]
+struct Entry {
+    time: f64,
+    actor: Actor,
+}
+
+impl PartialEq for Entry {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+impl Eq for Entry {}
+impl PartialOrd for Entry {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Entry {
+    /// The earliest entry is the greatest, as the heap returns that one first.
+    fn cmp(&self, other: &Self) -> Ordering {
+        other.time.total_cmp(&self.time).then_with(|| other.actor.cmp(&self.actor))
+    }
+}
+
+/// An old value.
+#[derive(Clone, Debug)]
+enum Undo {
+    Driver(usize, Driver),
+    Node(usize, State),
+    Memory(usize, Memory),
+}
+
+/// The digital network and its future.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Kernel {
+    nodes: Vec<Node>,
+    drivers: Vec<Driver>,
+    instances: Vec<Instance>,
+    queue: BinaryHeap<Entry>,
+    undo: Vec<Undo>,
+    /// Nodes that the last call of [`Kernel::step`] changed.
+    changed: Vec<usize>,
+    /// Storage reused by every instant.
+    posts: Vec<Post>,
+    levels: Vec<Level>,
+}
+
+impl Kernel {
+    /// Adds a node without connections.
+    pub(crate) fn add_node(&mut self) -> usize {
+        self.nodes.push(Node { state: State::INITIAL, drivers: Vec::new(), readers: Vec::new() });
+        self.nodes.len() - 1
+    }
+
+    /// Connects an output to `node`.
+    pub(crate) fn add_driver(&mut self, node: usize, inverted: bool) -> usize {
+        let index = self.drivers.len();
+        self.drivers.push(Driver { node, inverted, state: State::INITIAL, pending: Vec::new() });
+        self.nodes[node].drivers.push(index);
+        index
+    }
+
+    /// Adds a device.
+    pub(crate) fn add_instance(
+        &mut self,
+        model: Model,
+        inputs: Vec<Option<Input>>,
+        outputs: Vec<Option<usize>>,
+    ) {
+        let index = self.instances.len();
+        for input in inputs.iter().flatten() {
+            let readers = &mut self.nodes[input.node].readers;
+            if readers.last() != Some(&index) {
+                readers.push(index);
+            }
+        }
+        let memory = Memory::new();
+        self.instances.push(Instance { model, inputs, outputs, memory });
+    }
+
+    pub(crate) fn state(&self, node: usize) -> State {
+        self.nodes[node].state
+    }
+
+    /// Whether anything drives `node`.
+    pub(crate) fn is_driven(&self, node: usize) -> bool {
+        !self.nodes[node].drivers.is_empty()
+    }
+
+    /// Nodes that the last [`step`](Self::step) or [`settle`](Self::settle)
+    /// changed.
+    pub(crate) fn changed(&self) -> &[usize] {
+        &self.changed
+    }
+
+    /// Sets an output at rest.
+    pub(crate) fn force(&mut self, driver: usize, state: State) {
+        self.drivers[driver].state = self.drivers[driver].wanted(state);
+    }
+
+    /// Lets the network come to rest without delays, starting from its present
+    /// state. When it does not, it starts again with every node unknown: then
+    /// only what the inputs determine becomes known. Returns the name of a
+    /// restless node if even that does not end.
+    pub(crate) fn settle(&mut self) -> Result<(), usize> {
+        let before: Vec<State> = self.nodes.iter().map(|node| node.state).collect();
+        self.queue.clear();
+        self.undo.clear();
+        for driver in &mut self.drivers {
+            driver.pending.clear();
+        }
+        let settled = self.iterate().or_else(|_| {
+            for driver in &mut self.drivers {
+                driver.state = State::UNKNOWN;
+            }
+            self.iterate()
+        });
+        self.changed.clear();
+        let changes = self.nodes.iter().zip(before).enumerate();
+        self.changed.extend(changes.filter(|(_, (a, b))| a.state != *b).map(|(node, _)| node));
+        settled
+    }
+
+    /// Runs every instance until nothing changes.
+    ///
+    /// A node with one driver changes at once, and the next instance sees it;
+    /// others wait until all of their drivers have run. A loop with several
+    /// states of rest thus takes the one that XSPICE takes in simple cases.
+    fn iterate(&mut self) -> Result<(), usize> {
+        let mut restless = self.resolve_all();
+        // Even against the order of the instances, a change passes one of them
+        // per round. More rounds let loops find a state that holds itself.
+        for _ in 0..2 * self.instances.len() + 8 {
+            let mut changed = None;
+            for index in 0..self.instances.len() {
+                self.evaluate(index, None);
+                for post in self.posts.drain(..) {
+                    let Some(driver) = self.instances[index].outputs[post.output] else { continue };
+                    let state = self.drivers[driver].wanted(post.state);
+                    self.drivers[driver].state = state;
+                    let node = &mut self.nodes[self.drivers[driver].node];
+                    if node.drivers.len() == 1 && node.state != state {
+                        node.state = state;
+                        changed = Some(self.drivers[driver].node);
+                    }
+                }
+            }
+            restless = self.resolve_all().or(changed);
+            if restless.is_none() {
+                return Ok(());
+            }
+        }
+        restless.map_or(Ok(()), Err)
+    }
+
+    /// Resolves every node. Returns one that changed.
+    fn resolve_all(&mut self) -> Option<usize> {
+        let mut changed = None;
+        for node in 0..self.nodes.len() {
+            let state = self.resolved(node);
+            if self.nodes[node].state != state {
+                self.nodes[node].state = state;
+                changed = Some(node);
+            }
+        }
+        changed
+    }
+
+    /// What the drivers of a node produce together.
+    fn resolved(&self, node: usize) -> State {
+        let drivers = self.nodes[node].drivers.iter().map(|&driver| self.drivers[driver].state);
+        drivers.reduce(State::resolve).unwrap_or(State::INITIAL)
+    }
+
+    /// Starts to follow time at zero from the present state of rest.
+    pub(crate) fn begin(&mut self) {
+        for index in 0..self.instances.len() {
+            self.read_inputs(index);
+            let instance = &mut self.instances[index];
+            instance.memory.see(&self.levels);
+            if let Some(time) = instance.memory.wake {
+                self.queue.push(Entry { time, actor: Actor::Instance(index) });
+            }
+        }
+        self.commit();
+    }
+
+    /// Makes everything so far permanent.
+    pub(crate) fn commit(&mut self) {
+        self.undo.clear();
+    }
+
+    /// Returns to the last [`commit`](Self::commit).
+    pub(crate) fn rollback(&mut self) {
+        while let Some(undo) = self.undo.pop() {
+            match undo {
+                Undo::Node(index, state) => self.nodes[index].state = state,
+                Undo::Driver(index, driver) => {
+                    // The queue has forgotten those that were applied.
+                    for pending in &driver.pending {
+                        self.queue.push(Entry { time: pending.time, actor: Actor::Driver(index) });
+                    }
+                    self.drivers[index] = driver;
+                }
+                Undo::Memory(index, memory) => {
+                    if let Some(time) = memory.wake {
+                        self.queue.push(Entry { time, actor: Actor::Instance(index) });
+                    }
+                    self.instances[index].memory = memory;
+                }
+            }
+        }
+    }
+
+    /// The time of the next event.
+    pub(crate) fn next_time(&mut self) -> Option<f64> {
+        while let Some(entry) = self.queue.peek() {
+            let due = match entry.actor {
+                Actor::Driver(index) => self.drivers[index].pending.first().map(|next| next.time),
+                Actor::Instance(index) => self.instances[index].memory.wake,
+            };
+            if due == Some(entry.time) {
+                return due;
+            }
+            self.queue.pop();
+        }
+        None
+    }
+
+    /// The first change that is already scheduled at `node` after `time`.
+    pub(crate) fn next_change(&self, node: usize, time: f64) -> Option<f64> {
+        let drivers = self.nodes[node].drivers.iter();
+        let times = drivers.flat_map(|&driver| self.drivers[driver].pending.iter());
+        times.map(|pending| pending.time).filter(|&at| at > time).reduce(f64::min)
+    }
+
+    /// Handles the next event if it is not later than `limit`, together with
+    /// everything that happens at the same time. Returns that time.
+    pub(crate) fn step(&mut self, limit: f64) -> Option<f64> {
+        let time = self.next_time().filter(|&time| time <= limit)?;
+        let last = time + SIMULTANEOUS * time;
+        let mut runs = Vec::new();
+        let mut touched = Vec::new();
+        while let Some(next) = self.next_time().filter(|&next| next <= last) {
+            let Some(Entry { actor, .. }) = self.queue.pop() else { break };
+            match actor {
+                Actor::Driver(index) => {
+                    self.apply(index, next);
+                    touched.push(self.drivers[index].node);
+                }
+                Actor::Instance(index) => {
+                    // Cleared here so that the entry is not found again.
+                    self.remember(index);
+                    self.instances[index].memory.wake = None;
+                    runs.push(index);
+                }
+            }
+        }
+        self.changed.clear();
+        touched.sort_unstable();
+        touched.dedup();
+        for node in touched {
+            let state = self.resolved(node);
+            if state != self.nodes[node].state {
+                self.undo.push(Undo::Node(node, self.nodes[node].state));
+                self.nodes[node].state = state;
+                self.changed.push(node);
+                runs.extend_from_slice(&self.nodes[node].readers);
+            }
+        }
+        runs.sort_unstable();
+        runs.dedup();
+        for index in runs {
+            self.remember(index);
+            self.evaluate(index, Some(time));
+            let mut posts = std::mem::take(&mut self.posts);
+            for post in posts.drain(..) {
+                if let Some(driver) = self.instances[index].outputs[post.output] {
+                    self.post(driver, time, &post);
+                }
+            }
+            self.posts = posts;
+            if let Some(wake) = self.instances[index].memory.wake {
+                self.queue.push(Entry { time: wake, actor: Actor::Instance(index) });
+            }
+        }
+        Some(time)
+    }
+
+    fn remember(&mut self, index: usize) {
+        self.undo.push(Undo::Memory(index, self.instances[index].memory));
+    }
+
+    /// Lets every change of a driver up to `time` take effect.
+    fn apply(&mut self, index: usize, time: f64) {
+        self.undo.push(Undo::Driver(index, self.drivers[index].clone()));
+        let driver = &mut self.drivers[index];
+        let due = driver.pending.partition_point(|pending| pending.time <= time);
+        for pending in driver.pending.drain(..due) {
+            driver.state.level = pending.level.unwrap_or(driver.state.level);
+            driver.state.strength = pending.strength.unwrap_or(driver.state.strength);
+        }
+    }
+
+    fn read_inputs(&mut self, index: usize) {
+        self.levels.clear();
+        let nodes = &self.nodes;
+        self.levels.extend(self.instances[index].inputs.iter().map(|input| match input {
+            Some(Input { node, inverted: false }) => nodes[*node].state.level,
+            Some(Input { node, inverted: true }) => !nodes[*node].state.level,
+            // Only `set` and `reset` may be open, and then they are inactive.
+            None => Level::Zero,
+        }));
+    }
+
+    /// Runs one instance; its outputs are left in `posts`.
+    fn evaluate(&mut self, index: usize, time: Option<f64>) {
+        self.read_inputs(index);
+        let instance = &mut self.instances[index];
+        let context = Context { time, inputs: &self.levels };
+        instance.model.run(&context, &mut instance.memory, &mut self.posts);
+    }
+
+    /// Schedules a change that is caused at `now`, unless the driver is
+    /// already on its way to the same state.
+    pub(crate) fn post(&mut self, index: usize, now: f64, post: &Post) {
+        let driver = &self.drivers[index];
+        let wanted = driver.wanted(post.state);
+        // The delay belongs to the output itself, before a `~` inverts it.
+        let delay = |timing: Timing, extra: f64, from: Level| {
+            let from = if driver.inverted { !from } else { from };
+            // Time must advance, however small the delay is.
+            now + (extra + timing.delay(from, post.state.level)).max(2.0 * SIMULTANEOUS * now)
+        };
+        let last = driver.last();
+        let mut pending = driver.pending.clone();
+        match post.when {
+            When::At(time) if wanted != last => insert(&mut pending, time, wanted),
+            When::After { timing, extra } if !timing.inertial => {
+                if wanted != last {
+                    insert(&mut pending, delay(timing, extra, last.level), wanted);
+                }
+            }
+            When::After { timing, extra } => {
+                let time = delay(timing, extra, driver.state.level);
+                replace(&mut pending, time, wanted, driver);
+            }
+            When::At(_) => {}
+        }
+        if pending != driver.pending {
+            self.undo.push(Undo::Driver(index, driver.clone()));
+            for change in &pending {
+                if !driver.pending.contains(change) {
+                    self.queue.push(Entry { time: change.time, actor: Actor::Driver(index) });
+                }
+            }
+            self.drivers[index].pending = pending;
+        }
+    }
+}
+
+impl Driver {
+    /// The state of the node for a state of the output.
+    fn wanted(&self, output: State) -> State {
+        if self.inverted { output.inverted() } else { output }
+    }
+
+    /// The state once every scheduled change has happened.
+    fn last(&self) -> State {
+        self.pending.iter().fold(self.state, |state, pending| State {
+            level: pending.level.unwrap_or(state.level),
+            strength: pending.strength.unwrap_or(state.strength),
+        })
+    }
+}
+
+/// Transport delay: a change replaces those that would come later.
+fn insert(pending: &mut Vec<Pending>, time: f64, state: State) {
+    pending.retain(|earlier| earlier.time < time);
+    pending.push(Pending { time, level: Some(state.level), strength: Some(state.strength) });
+}
+
+/// Inertial delay: a change that has not happened yet is given up when the
+/// output wants something else. Level and strength are independent.
+fn replace(pending: &mut Vec<Pending>, time: f64, wanted: State, driver: &Driver) {
+    let last = driver.last();
+    let mut change = Pending { time, level: None, strength: None };
+    if wanted.level != last.level {
+        pending.iter_mut().for_each(|earlier| earlier.level = None);
+        change.level = Some(wanted.level).filter(|&level| level != driver.state.level);
+    }
+    if wanted.strength != last.strength {
+        pending.iter_mut().for_each(|earlier| earlier.strength = None);
+        change.strength =
+            Some(wanted.strength).filter(|&strength| strength != driver.state.strength);
+    }
+    pending.push(change);
+    pending.retain(|change| change.level.is_some() || change.strength.is_some());
+    pending.sort_by(|a, b| a.time.total_cmp(&b.time));
+}
+
+#[cfg(test)]
+#[path = "kernel_tests.rs"]
+mod tests;

@@ -99,7 +99,9 @@ impl Scopes {
             self.error(code::BAD_COMMAND, message, command.name.span);
             return None;
         };
-        let Some((_, known)) = KINDS.iter().find(|(name, _)| *name == kind.text) else {
+        let is_code_model = ohmic_event::ports(&kind.text).is_some();
+        let built_in = KINDS.iter().find(|(name, _)| *name == kind.text).map(|(_, known)| *known);
+        let Some(known) = built_in.or(is_code_model.then_some(kind.text.as_str())) else {
             let message = format!("the model type `{}` is not supported", kind.text);
             self.error(code::WRONG_MODEL, message, kind.span);
             return None;
@@ -120,6 +122,8 @@ impl Scopes {
             } else if INFORMATION.contains(&name.as_str()) {
                 let message = format!("`{name}` describes the part and does not affect the model");
                 self.warn(code::INFORMATION_IGNORED, message, key.name.span);
+            } else if let Some(value) = self.word_value(scope, values).filter(|_| is_code_model) {
+                params.set(name.clone(), value);
             } else if let Some(value) = self.parameter_value(scope, values) {
                 params.set(name.clone(), value);
             } else {
@@ -127,7 +131,18 @@ impl Scopes {
             }
         }
         let name = format!("{}{name}", self[scope].path);
-        complete.then(|| ModelCard { name, kind: (*known).to_owned(), params })
+        complete.then(|| ModelCard { name, kind: known.to_owned(), params })
+    }
+
+    /// A word that is not a number, such as `true` or a file name. Code models
+    /// accept these.
+    fn word_value(&self, scope: ScopeId, values: &[Value]) -> Option<ParamValue> {
+        match values {
+            [value @ Value::Word(word)] if !self.is_numeric(scope, value) => {
+                Some(ParamValue::Text(word.text.clone()))
+            }
+            _ => None,
+        }
     }
 
     /// One number, a list of numbers, or text in double quotes.
