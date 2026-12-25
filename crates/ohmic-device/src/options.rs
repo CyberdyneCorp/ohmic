@@ -1,0 +1,62 @@
+//! Simulation options, with the defaults of ngspice.
+
+/// How charges are integrated over time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Integration {
+    /// Trapezoidal rule, order 2.
+    #[default]
+    Trapezoidal,
+    /// Backward differentiation, up to the order in [`Options::max_order`].
+    Gear,
+}
+
+/// Values set by `.options` and `.temp`. Temperatures are in kelvin.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Options {
+    /// Relative tolerance.
+    pub reltol: f64,
+    /// Absolute current tolerance in amperes.
+    pub abstol: f64,
+    /// Absolute voltage tolerance in volts.
+    pub vntol: f64,
+    /// Absolute charge tolerance in coulombs.
+    pub chgtol: f64,
+    /// How far the truncation error estimate is relaxed.
+    pub trtol: f64,
+    /// Conductance across every junction, in siemens.
+    pub gmin: f64,
+    /// Iteration limit for the operating point.
+    pub itl1: u32,
+    /// Iteration limit for each point of a DC sweep.
+    pub itl2: u32,
+    /// Iteration limit for each time step.
+    pub itl4: u32,
+    /// Integration method.
+    pub method: Integration,
+    /// Highest integration order.
+    pub max_order: u32,
+    /// Circuit temperature.
+    pub temperature: f64,
+    /// Temperature at which model parameters were measured.
+    pub nominal_temperature: f64,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            reltol: 1e-3,
+            abstol: 1e-12,
+            vntol: 1e-6,
+            chgtol: 1e-14,
+            trtol: 7.0,
+            gmin: 1e-12,
+            itl1: 100,
+            itl2: 100,
+            itl4: 100,
+            method: Integration::Trapezoidal,
+            max_order: 2,
+            temperature: 300.15,
+            nominal_temperature: 300.15,
+        }
+    }
+}

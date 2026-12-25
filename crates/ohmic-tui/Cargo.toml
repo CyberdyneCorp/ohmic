@@ -1,0 +1,17 @@
+[package]
+name = "ohmic-tui"
+description = "Graphical terminal interface built on Termite"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+ohmic-device.workspace = true
+ohmic-results.workspace = true
+ohmic-session.workspace = true
+termite-tui.workspace = true

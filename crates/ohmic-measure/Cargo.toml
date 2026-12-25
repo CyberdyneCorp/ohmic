@@ -1,0 +1,15 @@
+[package]
+name = "ohmic-measure"
+description = "Measurements and Fourier analysis over results"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+ohmic-results.workspace = true
+ohmic-syntax.workspace = true

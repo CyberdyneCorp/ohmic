@@ -1,0 +1,213 @@
+//! What a device implements and what the engine stores.
+
+use num_complex::Complex64;
+use ohmic_base::{MatrixSlot, SimResult, StateSlot, Unknown};
+
+use crate::Options;
+
+/// Everything a device may read during an evaluation.
+#[derive(Clone, Copy, Debug)]
+pub struct EvalContext<'a> {
+    /// The present guess for every unknown, ground included.
+    pub x: &'a [f64],
+    /// Device state written in the previous iteration.
+    pub state: &'a [f64],
+    /// Time in seconds; zero outside transient analysis.
+    pub time: f64,
+    /// Whether sources follow their waveform instead of their DC value.
+    pub transient: bool,
+    /// Whether there is no previous iteration: use a junction starting guess
+    /// in place of `x`, and do not read `state`.
+    pub first_iteration: bool,
+    /// Conductance to place across every junction.
+    pub gmin: f64,
+    /// Factor on every independent source, below 1 while sources are ramped up.
+    pub source_scale: f64,
+}
+
+impl EvalContext<'_> {
+    /// The present value of `unknown`.
+    #[must_use]
+    pub fn at(&self, unknown: Unknown) -> f64 {
+        self.x[unknown.index()]
+    }
+
+    /// The voltage from `a` to `b`.
+    #[must_use]
+    pub fn across(&self, a: Unknown, b: Unknown) -> f64 {
+        self.at(a) - self.at(b)
+    }
+}
+
+/// Where a device adds its contribution. Every array starts at zero except
+/// `next_state`, which starts as a copy of [`EvalContext::state`].
+#[derive(Debug)]
+pub struct Stamps<'a> {
+    /// Static currents and branch equations, by unknown.
+    pub f: &'a mut [f64],
+    /// Charges and fluxes, by unknown.
+    pub q: &'a mut [f64],
+    /// Derivatives of `f`, by matrix slot.
+    pub g: &'a mut [f64],
+    /// Derivatives of `q`, by matrix slot.
+    pub c: &'a mut [f64],
+    /// State for the next iteration.
+    pub next_state: &'a mut [f64],
+    /// Set when a device evaluated itself away from `x` to help convergence.
+    /// Newton iteration may not stop while this is set.
+    pub limited: bool,
+}
+
+impl Stamps<'_> {
+    /// Adds to the static part of equation `row`.
+    pub fn add_f(&mut self, row: Unknown, value: f64) {
+        self.f[row.index()] += value;
+    }
+
+    /// Adds to the charge part of equation `row`.
+    pub fn add_q(&mut self, row: Unknown, value: f64) {
+        self.q[row.index()] += value;
+    }
+
+    /// Adds to a derivative of `f`.
+    pub fn add_g(&mut self, slot: MatrixSlot, value: f64) {
+        self.g[slot.index()] += value;
+    }
+
+    /// Adds to a derivative of `q`.
+    pub fn add_c(&mut self, slot: MatrixSlot, value: f64) {
+        self.c[slot.index()] += value;
+    }
+
+    /// Saves a state value for the next iteration.
+    pub fn save(&mut self, slot: StateSlot, value: f64) {
+        self.next_state[slot.index()] = value;
+    }
+}
+
+/// One physical noise generator: a current between two nodes with power
+/// density `white + flicker / frequency^exponent`, in A²/Hz.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NoiseSource {
+    /// The element and mechanism, such as `q1.shot_base`.
+    pub name: String,
+    /// The node the noise current leaves.
+    pub from: Unknown,
+    /// The node the noise current enters.
+    pub to: Unknown,
+    /// Density that does not depend on frequency.
+    pub white: f64,
+    /// Flicker density at 1 Hz.
+    pub flicker: f64,
+    /// Exponent of the flicker term.
+    pub exponent: f64,
+}
+
+/// What the author of a device writes: one instance, statically dispatched.
+pub trait DeviceModel: Send + Sync + Clone + 'static {
+    /// The element name, with its subcircuit path.
+    fn name(&self) -> &str;
+
+    /// Recomputes everything that depends on temperature. The circuit
+    /// compiler calls it before the first evaluation.
+    fn set_temperature(&mut self, _options: &Options) -> SimResult<()> {
+        Ok(())
+    }
+
+    /// Adds `f`, `q` and their derivatives.
+    ///
+    /// A device that evaluates at a limited voltage `v*` instead of `v` adds
+    /// the first-order correction, so that `f` and `q` stay linearised about
+    /// `v*` and are expressed at `v`, and sets [`Stamps::limited`].
+    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>);
+
+    /// Adds small-signal excitation to the right-hand side of `A x = rhs`.
+    fn ac_excitation(&self, _rhs: &mut [Complex64]) {}
+
+    /// Lists noise generators at the operating point in `cx`.
+    fn noise(&self, _cx: &EvalContext<'_>, _out: &mut Vec<NoiseSource>) {}
+
+    /// The first time strictly after `time` at which a waveform has a corner.
+    fn next_breakpoint(&self, _time: f64) -> Option<f64> {
+        None
+    }
+
+    /// Sets an instance parameter by lower-case name, for sweeps and `alter`.
+    /// Returns false when there is no such parameter.
+    fn set_parameter(&mut self, _name: &str, _value: f64) -> SimResult<bool> {
+        Ok(false)
+    }
+
+    /// Reads a parameter or operating-point value such as `gm` or `id`.
+    fn query(&self, _name: &str, _cx: &EvalContext<'_>) -> Option<f64> {
+        None
+    }
+}
+
+/// All instances of one model. The engine makes one virtual call per batch.
+pub trait DeviceBatch: Send + Sync {
+    /// See [`DeviceModel::set_temperature`].
+    fn set_temperature(&mut self, options: &Options) -> SimResult<()>;
+    /// See [`DeviceModel::eval`].
+    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>);
+    /// See [`DeviceModel::ac_excitation`].
+    fn ac_excitation(&self, rhs: &mut [Complex64]);
+    /// See [`DeviceModel::noise`].
+    fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>);
+    /// The earliest [`DeviceModel::next_breakpoint`] of the batch.
+    fn next_breakpoint(&self, time: f64) -> Option<f64>;
+    /// Sets a parameter of the named instance. Returns false when the batch
+    /// has no such instance or parameter.
+    fn set_parameter(&mut self, instance: &str, name: &str, value: f64) -> SimResult<bool>;
+    /// See [`DeviceModel::query`].
+    fn query(&self, instance: &str, name: &str, cx: &EvalContext<'_>) -> Option<f64>;
+    /// Copies the batch, so that sweeps can run on several threads.
+    fn clone_box(&self) -> Box<dyn DeviceBatch>;
+}
+
+impl Clone for Box<dyn DeviceBatch> {
+    fn clone(&self) -> Self {
+        self.as_ref().clone_box()
+    }
+}
+
+/// The [`DeviceBatch`] of any [`DeviceModel`].
+#[derive(Clone, Debug, Default)]
+pub struct Batch<M>(pub Vec<M>);
+
+impl<M: DeviceModel> DeviceBatch for Batch<M> {
+    fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
+        self.0.iter_mut().try_for_each(|device| device.set_temperature(options))
+    }
+
+    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        self.0.iter().for_each(|device| device.eval(cx, out));
+    }
+
+    fn ac_excitation(&self, rhs: &mut [Complex64]) {
+        self.0.iter().for_each(|device| device.ac_excitation(rhs));
+    }
+
+    fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {
+        self.0.iter().for_each(|device| device.noise(cx, out));
+    }
+
+    fn next_breakpoint(&self, time: f64) -> Option<f64> {
+        self.0.iter().filter_map(|device| device.next_breakpoint(time)).min_by(f64::total_cmp)
+    }
+
+    fn set_parameter(&mut self, instance: &str, name: &str, value: f64) -> SimResult<bool> {
+        match self.0.iter_mut().find(|device| device.name() == instance) {
+            Some(device) => device.set_parameter(name, value),
+            None => Ok(false),
+        }
+    }
+
+    fn query(&self, instance: &str, name: &str, cx: &EvalContext<'_>) -> Option<f64> {
+        self.0.iter().find(|device| device.name() == instance)?.query(name, cx)
+    }
+
+    fn clone_box(&self) -> Box<dyn DeviceBatch> {
+        Box::new(self.clone())
+    }
+}

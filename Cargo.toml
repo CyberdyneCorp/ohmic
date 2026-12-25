@@ -8,6 +8,29 @@ edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 
+[workspace.dependencies]
+ohmic-base = { version = "0.1.0", path = "crates/ohmic-base" }
+ohmic-linalg = { version = "0.1.0", path = "crates/ohmic-linalg" }
+ohmic-results = { version = "0.1.0", path = "crates/ohmic-results" }
+ohmic-device = { version = "0.1.0", path = "crates/ohmic-device" }
+ohmic-models = { version = "0.1.0", path = "crates/ohmic-models" }
+ohmic-syntax = { version = "0.1.0", path = "crates/ohmic-syntax" }
+ohmic-circuit = { version = "0.1.0", path = "crates/ohmic-circuit" }
+ohmic-engine = { version = "0.1.0", path = "crates/ohmic-engine" }
+ohmic-measure = { version = "0.1.0", path = "crates/ohmic-measure" }
+ohmic-session = { version = "0.1.0", path = "crates/ohmic-session" }
+ohmic-tui = { version = "0.1.0", path = "crates/ohmic-tui" }
+ohmic-gpu = { version = "0.1.0", path = "crates/ohmic-gpu" }
+bytemuck = { version = "1", features = ["derive"] }
+clap = { version = "4.5", features = ["derive"] }
+naga = { version = "31", features = ["wgsl-in", "msl-out", "spv-out"] }
+num-complex = "0.4"
+pollster = "0.4"
+proptest = "1"
+rayon = "1"
+termite-tui = "1.0"
+wgpu = "31"
+
 [workspace.lints.rust]
 unsafe_code = "deny"
 missing_docs = "warn"

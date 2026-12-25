@@ -1,0 +1,163 @@
+//! Allocation of unknowns, matrix entries and state.
+
+use std::collections::HashMap;
+
+use ohmic_base::{MatrixSlot, StateSlot, Unknown};
+
+/// What an unknown measures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnknownKind {
+    /// A node voltage in volts.
+    Voltage,
+    /// A branch current in amperes.
+    Current,
+}
+
+/// Name and kind of one unknown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnknownInfo {
+    /// A node name such as `x1.out`, or the name of the element that owns the branch.
+    pub name: String,
+    /// What the unknown measures.
+    pub kind: UnknownKind,
+}
+
+/// The only way a device can create unknowns, matrix entries and state.
+pub trait Layout {
+    /// Creates a node inside a device, named `instance#suffix`.
+    fn internal_node(&mut self, instance: &str, suffix: &str) -> Unknown;
+
+    /// The branch current of an element. Any element may ask for the branch of
+    /// another, before or after that element is set up.
+    fn branch(&mut self, instance: &str) -> Unknown;
+
+    /// The matrix entry for the derivative of equation `row` by unknown
+    /// `column`. Asking twice gives the same slot.
+    fn entry(&mut self, row: Unknown, column: Unknown) -> MatrixSlot;
+
+    /// Creates one value of per-iteration state.
+    fn state(&mut self) -> StateSlot;
+}
+
+/// The finished structure of the equations.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Topology {
+    /// Every unknown. The first is ground.
+    pub unknowns: Vec<UnknownInfo>,
+    /// Row and column of each matrix slot. The first is the discard slot.
+    pub entries: Vec<(Unknown, Unknown)>,
+    /// Number of state values.
+    pub states: usize,
+}
+
+/// The [`Layout`] used to build circuits.
+#[derive(Clone, Debug)]
+pub struct CircuitLayout {
+    topology: Topology,
+    nodes: HashMap<String, Unknown>,
+    branches: HashMap<String, Unknown>,
+    slots: HashMap<(Unknown, Unknown), MatrixSlot>,
+}
+
+impl Default for CircuitLayout {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CircuitLayout {
+    /// Creates a layout holding only ground, which is named `0`.
+    #[must_use]
+    pub fn new() -> Self {
+        let ground = UnknownInfo { name: "0".to_owned(), kind: UnknownKind::Voltage };
+        Self {
+            topology: Topology {
+                unknowns: vec![ground],
+                entries: vec![(Unknown::GROUND, Unknown::GROUND)],
+                states: 0,
+            },
+            nodes: HashMap::from([("0".to_owned(), Unknown::GROUND)]),
+            branches: HashMap::new(),
+            slots: HashMap::new(),
+        }
+    }
+
+    /// The node with this name, created on first use.
+    pub fn node(&mut self, name: &str) -> Unknown {
+        if let Some(&node) = self.nodes.get(name) {
+            return node;
+        }
+        let node = self.push(name.to_owned(), UnknownKind::Voltage);
+        self.nodes.insert(name.to_owned(), node);
+        node
+    }
+
+    /// The structure built so far.
+    #[must_use]
+    pub fn finish(self) -> Topology {
+        self.topology
+    }
+
+    fn push(&mut self, name: String, kind: UnknownKind) -> Unknown {
+        let unknown = Unknown(self.topology.unknowns.len() as u32);
+        self.topology.unknowns.push(UnknownInfo { name, kind });
+        unknown
+    }
+}
+
+impl Layout for CircuitLayout {
+    fn internal_node(&mut self, instance: &str, suffix: &str) -> Unknown {
+        self.node(&format!("{instance}#{suffix}"))
+    }
+
+    fn branch(&mut self, instance: &str) -> Unknown {
+        if let Some(&branch) = self.branches.get(instance) {
+            return branch;
+        }
+        let branch = self.push(instance.to_owned(), UnknownKind::Current);
+        self.branches.insert(instance.to_owned(), branch);
+        branch
+    }
+
+    fn entry(&mut self, row: Unknown, column: Unknown) -> MatrixSlot {
+        if row.is_ground() || column.is_ground() {
+            return MatrixSlot::DISCARD;
+        }
+        let next = MatrixSlot(self.topology.entries.len() as u32);
+        let slot = *self.slots.entry((row, column)).or_insert(next);
+        if slot == next {
+            self.topology.entries.push((row, column));
+        }
+        slot
+    }
+
+    fn state(&mut self) -> StateSlot {
+        self.topology.states += 1;
+        StateSlot(self.topology.states as u32 - 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ground_is_discarded_and_entries_are_unique() {
+        let mut layout = CircuitLayout::new();
+        let (a, b) = (layout.node("a"), layout.node("b"));
+        assert_eq!(layout.node("a"), a);
+        assert_eq!(layout.entry(a, Unknown::GROUND), MatrixSlot::DISCARD);
+        let slot = layout.entry(a, b);
+        assert_eq!(layout.entry(a, b), slot);
+        assert_ne!(layout.entry(b, a), slot);
+        assert_eq!(layout.finish().entries.len(), 3);
+    }
+
+    #[test]
+    fn a_node_and_a_branch_may_share_a_name() {
+        let mut layout = CircuitLayout::new();
+        let node = layout.node("v1");
+        assert_ne!(layout.branch("v1"), node);
+        assert_eq!(layout.branch("v1"), layout.branch("v1"));
+    }
+}

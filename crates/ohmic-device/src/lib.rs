@@ -1,0 +1,29 @@
+//! The contract between devices, the circuit compiler and the engine.
+//!
+//! Every device describes itself by a static part `f(x)` and a charge or flux
+//! part `q(x)`, with derivatives `G = df/dx` and `C = dq/dx`. The engine solves
+//! `f(x) + dq(x)/dt = 0` and is the only code that integrates, so one
+//! evaluation serves every analysis.
+//!
+//! # Signs
+//!
+//! `f` at a node is the sum of the currents that leave the node through
+//! devices. The current of a two-terminal device flows from its first terminal
+//! through the device to its second. A voltage source or inductor adds a branch
+//! unknown holding that current, and its branch equation is
+//! `v(first) - v(second) - E = 0`; an inductor uses `q = -L i` for `E`.
+
+pub mod circuit;
+pub mod element;
+pub mod layout;
+pub mod model;
+pub mod options;
+
+pub use circuit::{AnalysisSpec, Circuit, DcSweep, FrequencySweep, SweepScale};
+pub use element::{
+    BoundExpression, ElementKind, ElementSpec, ExpressionInputs, ModelCard, ParamSet, ParamValue,
+    SourceSpec, Waveform,
+};
+pub use layout::{CircuitLayout, Layout, Topology, UnknownInfo, UnknownKind};
+pub use model::{Batch, DeviceBatch, DeviceModel, EvalContext, NoiseSource, Stamps};
+pub use options::{Integration, Options};

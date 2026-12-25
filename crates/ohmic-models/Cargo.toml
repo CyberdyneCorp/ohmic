@@ -1,0 +1,18 @@
+[package]
+name = "ohmic-models"
+description = "Built-in SPICE device models"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+ohmic-device.workspace = true
+num-complex.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

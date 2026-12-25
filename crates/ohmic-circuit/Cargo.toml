@@ -1,0 +1,16 @@
+[package]
+name = "ohmic-circuit"
+description = "Elaborates a parsed netlist into a compiled circuit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+ohmic-syntax.workspace = true
+ohmic-device.workspace = true
+ohmic-models.workspace = true

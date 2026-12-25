@@ -24,7 +24,7 @@ const MIL: f64 = 25.4e-6;
 /// including a trailing digit or symbol, so that typing errors are reported.
 ///
 /// ```
-/// use ohmic_netlist::parse_number;
+/// use ohmic_base::parse_number;
 /// assert_eq!(parse_number("4.7k"), Some(4700.0));
 /// assert_eq!(parse_number("10MegOhm"), Some(10e6));
 /// assert_eq!(parse_number("1k5"), None);

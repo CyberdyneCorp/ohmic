@@ -1,0 +1,103 @@
+//! Failures while a simulation runs, and cancellation.
+
+use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The result of a simulation step.
+pub type SimResult<T> = Result<T, SimError>;
+
+/// Why a simulation stopped. Unknowns are given by name, ready to print.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum SimError {
+    /// The matrix has no unique solution.
+    Singular {
+        /// The node or branch whose equation is dependent.
+        unknown: String,
+    },
+    /// A device or the solver produced infinity or NaN.
+    NonFinite {
+        /// The node or branch affected.
+        unknown: String,
+    },
+    /// Newton iteration and every fallback failed.
+    NoConvergence {
+        /// Iterations spent in the last attempt.
+        iterations: u32,
+        /// The node or branch furthest from converging.
+        worst: String,
+    },
+    /// The time step shrank below the smallest allowed value.
+    TimestepTooSmall {
+        /// Simulation time in seconds.
+        time: f64,
+        /// The node or branch that forced the reduction.
+        worst: String,
+    },
+    /// A device rejected its parameters.
+    Device {
+        /// The element name as written, with its subcircuit path.
+        instance: String,
+        /// What is wrong.
+        message: String,
+    },
+    /// The request makes no sense for this circuit.
+    Request(String),
+    /// The caller asked to stop.
+    Cancelled,
+    /// Results could not be written.
+    Io(std::io::Error),
+}
+
+impl fmt::Display for SimError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Singular { unknown } => {
+                write!(f, "the circuit has no unique solution at `{unknown}`")
+            }
+            Self::NonFinite { unknown } => write!(f, "the value at `{unknown}` is not finite"),
+            Self::NoConvergence { iterations, worst } => {
+                write!(f, "no convergence after {iterations} iterations; worst at `{worst}`")
+            }
+            Self::TimestepTooSmall { time, worst } => {
+                write!(f, "time step too small at t = {time:e} s; worst at `{worst}`")
+            }
+            Self::Device { instance, message } => write!(f, "{instance}: {message}"),
+            Self::Request(message) => f.write_str(message),
+            Self::Cancelled => f.write_str("cancelled"),
+            Self::Io(error) => write!(f, "cannot write results: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for SimError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for SimError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+/// Asks a running simulation to stop. Clones share one flag.
+#[derive(Clone, Debug, Default)]
+pub struct CancelToken(Arc<AtomicBool>);
+
+impl CancelToken {
+    /// Asks every holder of this token to stop.
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    /// Fails with [`SimError::Cancelled`] once [`cancel`](Self::cancel) was called.
+    pub fn check(&self) -> SimResult<()> {
+        if self.0.load(Ordering::Relaxed) { Err(SimError::Cancelled) } else { Ok(()) }
+    }
+}

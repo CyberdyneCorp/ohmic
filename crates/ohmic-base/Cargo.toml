@@ -1,6 +1,6 @@
 [package]
-name = "ohmic-netlist"
-description = "SPICE netlist parsing with source-located diagnostics"
+name = "ohmic-base"
+description = "Identifiers, diagnostics, numbers and errors shared by every Ohmic crate"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,3 +8,5 @@ license.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]

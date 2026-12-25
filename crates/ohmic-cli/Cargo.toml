@@ -1,0 +1,24 @@
+[package]
+name = "ohmic-cli"
+description = "The ohmic command line"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+ohmic-device.workspace = true
+ohmic-results.workspace = true
+ohmic-session.workspace = true
+ohmic-tui.workspace = true
+clap.workspace = true
+
+[dev-dependencies]
+
+[[bin]]
+name = "ohmic"
+path = "src/main.rs"

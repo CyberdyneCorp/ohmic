@@ -1,0 +1,19 @@
+[package]
+name = "ohmic-gpu"
+description = "Batched circuit evaluation through WebGPU"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+wgpu.workspace = true
+pollster.workspace = true
+bytemuck.workspace = true
+
+[dev-dependencies]
+naga.workspace = true

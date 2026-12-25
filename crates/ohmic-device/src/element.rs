@@ -1,0 +1,172 @@
+//! Resolved elements: what the circuit compiler hands to the models.
+//!
+//! Names are lower case, parameters are evaluated and nodes are unknowns.
+
+use std::fmt;
+use std::sync::Arc;
+
+use ohmic_base::Unknown;
+
+/// The value of a parameter.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ParamValue {
+    /// A number.
+    Number(f64),
+    /// A list, such as `ic=0.6,5`.
+    List(Vec<f64>),
+    /// A word or quoted string.
+    Text(String),
+}
+
+/// Named parameters in the order written. A later value replaces an earlier one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ParamSet(Vec<(String, ParamValue)>);
+
+impl ParamSet {
+    /// Sets `name`, which must be lower case.
+    pub fn set(&mut self, name: impl Into<String>, value: ParamValue) {
+        let name = name.into();
+        match self.0.iter_mut().find(|(existing, _)| *existing == name) {
+            Some((_, slot)) => *slot = value,
+            None => self.0.push((name, value)),
+        }
+    }
+
+    /// The value of `name`, if given.
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<&ParamValue> {
+        self.0.iter().find(|(existing, _)| existing == name).map(|(_, value)| value)
+    }
+
+    /// The value of `name`, if given as a number.
+    #[must_use]
+    pub fn number(&self, name: &str) -> Option<f64> {
+        match self.get(name) {
+            Some(ParamValue::Number(value)) => Some(*value),
+            _ => None,
+        }
+    }
+
+    /// Every parameter in order.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &ParamValue)> {
+        self.0.iter().map(|(name, value)| (name.as_str(), value))
+    }
+}
+
+/// A `.model` card.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelCard {
+    /// Model name.
+    pub name: String,
+    /// Model type: `d`, `npn`, `pnp`, `nmos`, `pmos`, `njf`, `pjf`, `sw`, `csw`, `r`, `c` or `l`.
+    pub kind: String,
+    /// Parameters, `level` included.
+    pub params: ParamSet,
+}
+
+/// The time dependence of an independent source, with defaults filled in.
+/// Times are in seconds, frequencies in hertz and phases in degrees.
+#[derive(Clone, Debug, PartialEq)]
+#[allow(missing_docs, reason = "field names are those of the SPICE syntax")]
+pub enum Waveform {
+    /// `pulse(v1 v2 td tr tf pw per)`.
+    Pulse { v1: f64, v2: f64, td: f64, tr: f64, tf: f64, pw: f64, per: f64 },
+    /// `sin(vo va freq td theta phase)`.
+    Sin { vo: f64, va: f64, freq: f64, td: f64, theta: f64, phase: f64 },
+    /// `exp(v1 v2 td1 tau1 td2 tau2)`.
+    Exp { v1: f64, v2: f64, td1: f64, tau1: f64, td2: f64, tau2: f64 },
+    /// `pwl(t1 v1 ...) r=repeat td=delay`, as increasing times and their values.
+    Pwl { points: Vec<(f64, f64)>, repeat: Option<f64>, delay: f64 },
+    /// `sffm(vo va fc mdi fs)`.
+    Sffm { vo: f64, va: f64, fc: f64, mdi: f64, fs: f64 },
+}
+
+/// The settings of an independent source.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SourceSpec {
+    /// DC value. When absent, the value of the waveform at time zero is used.
+    pub dc: Option<f64>,
+    /// AC magnitude.
+    pub ac_magnitude: f64,
+    /// AC phase in degrees.
+    pub ac_phase: f64,
+    /// Time dependence, if any.
+    pub waveform: Option<Waveform>,
+}
+
+/// Values of the quantities an expression reads.
+#[derive(Clone, Copy, Debug)]
+pub struct ExpressionInputs<'a> {
+    /// One value per entry of [`BoundExpression::unknowns`].
+    pub values: &'a [f64],
+    /// Time in seconds.
+    pub time: f64,
+    /// Temperature in degrees Celsius, `temper` in SPICE.
+    pub temperature: f64,
+}
+
+/// An expression whose node voltages and branch currents have been resolved.
+pub trait BoundExpression: Send + Sync + fmt::Debug {
+    /// The distinct unknowns the expression reads. Ground never appears.
+    fn unknowns(&self) -> &[Unknown];
+
+    /// Evaluates the expression and writes its derivative by each unknown.
+    fn eval(&self, inputs: &ExpressionInputs<'_>, derivatives: &mut [f64]) -> f64;
+}
+
+/// The type of an element and the data only that type has.
+#[derive(Clone, Debug)]
+#[allow(missing_docs, reason = "field names repeat the variant documentation")]
+pub enum ElementKind {
+    /// `R`, in ohms. The value may come from the model and geometry instead.
+    Resistor { value: Option<f64> },
+    /// `C`, in farads. The value may come from the model and geometry instead.
+    Capacitor { value: Option<f64> },
+    /// `L`, in henries.
+    Inductor { value: f64 },
+    /// `K`: mutual inductance in henries between two inductor branches. No terminals.
+    Coupling { branches: [Unknown; 2], mutual: f64 },
+    /// `V`.
+    VoltageSource(SourceSpec),
+    /// `I`.
+    CurrentSource(SourceSpec),
+    /// `E`: voltage `gain * (v(control[0]) - v(control[1]))`.
+    Vcvs { control: [Unknown; 2], gain: f64 },
+    /// `G`: current `gain * (v(control[0]) - v(control[1]))`.
+    Vccs { control: [Unknown; 2], gain: f64 },
+    /// `F`: current `gain * i(control)`.
+    Cccs { control: Unknown, gain: f64 },
+    /// `H`: voltage `gain * i(control)`.
+    Ccvs { control: Unknown, gain: f64 },
+    /// `B` with `v=`.
+    BehavioralVoltage(Arc<dyn BoundExpression>),
+    /// `B` with `i=`.
+    BehavioralCurrent(Arc<dyn BoundExpression>),
+    /// `S`: switch controlled by `v(control[0]) - v(control[1])`.
+    VoltageSwitch { control: [Unknown; 2] },
+    /// `W`: switch controlled by a branch current.
+    CurrentSwitch { control: Unknown },
+    /// `D`: anode, cathode.
+    Diode,
+    /// `Q`: collector, base, emitter and optionally substrate.
+    Bjt,
+    /// `J`: drain, gate, source.
+    Jfet,
+    /// `M`: drain, gate, source, bulk.
+    Mosfet,
+}
+
+/// One element, ready for a model to build.
+#[derive(Clone, Debug)]
+pub struct ElementSpec {
+    /// Name with its subcircuit path, such as `x1.r3`.
+    pub name: String,
+    /// The type of element.
+    pub kind: ElementKind,
+    /// Terminals in SPICE order.
+    pub terminals: Vec<Unknown>,
+    /// The model card, for elements that name one.
+    pub model: Option<Arc<ModelCard>>,
+    /// Instance parameters such as `w`, `l`, `area`, `m`, `ic` or `temp`.
+    pub params: ParamSet,
+}
