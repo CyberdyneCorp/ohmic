@@ -3,6 +3,10 @@
 
 ngspice is a development tool only: name it with NGSPICE or have it on PATH.
 A deck that ngspice cannot run is reported as a skip, never as a pass.
+
+Transient signals are compared at equal times. Oscillators and very steep edges
+therefore show large errors from a small shift in time; compare their periods
+and switching times with `.meas` instead.
 """
 
 import argparse
