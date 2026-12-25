@@ -1,0 +1,435 @@
+//! Carries out scripts.
+
+mod analyses;
+mod arrays;
+mod changes;
+mod files;
+mod measures;
+mod settings;
+mod values;
+mod vectors;
+
+use std::path::PathBuf;
+
+use ohmic_base::CancelToken;
+use ohmic_session::Random;
+
+use crate::expr::Definitions;
+use crate::lexer::{Line, Redirect, redirect};
+use crate::plot::Plots;
+use crate::simulator::{Console, Simulator};
+use crate::tree::{Node, Script};
+use crate::variables::{Setting, Variables, substitute};
+
+/// Deepest nesting of files that `source` each other.
+const MAX_SOURCES: usize = 20;
+
+/// How a script may use the computer.
+#[derive(Clone, Debug, Default)]
+pub struct Permissions {
+    /// Whether `shell` and similar commands may start programs.
+    pub programs: bool,
+    /// Files that the script must not write, besides those of the circuit.
+    pub protected: Vec<PathBuf>,
+}
+
+/// How a script ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    /// After its last command.
+    Finished,
+    /// By `quit`, with an exit code.
+    Quit(u8),
+    /// The user stopped it.
+    Interrupted,
+}
+
+/// What a finished script did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Report {
+    /// How it ended.
+    pub ending: Ending,
+    /// How many commands failed.
+    pub errors: usize,
+    /// Whether any analysis ran.
+    pub simulated: bool,
+}
+
+/// What to do after a command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Flow {
+    Next,
+    /// Leave this many loops.
+    Break(usize),
+    /// Go on with the next round of the loop this many levels up.
+    Continue(usize),
+    End(Ending),
+}
+
+/// The result of a command. An error is a sentence for the user.
+type Done = Result<(), String>;
+
+/// The state of a script while it runs.
+pub struct Interpreter<'a> {
+    simulator: &'a mut dyn Simulator,
+    console: &'a mut dyn Console,
+    cancel: &'a CancelToken,
+    permissions: Permissions,
+    plots: Plots,
+    variables: Variables,
+    definitions: Definitions,
+    random: Random,
+    /// What `save` asked to keep. Empty means everything.
+    saves: Vec<String>,
+    /// The directory of file names; `cd` changes it.
+    directory: PathBuf,
+    /// Output on its way to a file.
+    captured: Option<String>,
+    /// Step, start and stop of the last `tran`, for `linearize`.
+    transient: Option<[f64; 3]>,
+    /// How often `fourier` ran, which names its results.
+    fourier_calls: usize,
+    errors: usize,
+    simulated: bool,
+    sources: usize,
+}
+
+impl<'a> Interpreter<'a> {
+    /// Prepares to run scripts on `simulator`.
+    pub fn new(
+        simulator: &'a mut dyn Simulator,
+        console: &'a mut dyn Console,
+        cancel: &'a CancelToken,
+        permissions: Permissions,
+    ) -> Self {
+        let mut interpreter = Self {
+            simulator,
+            console,
+            cancel,
+            permissions,
+            plots: Plots::default(),
+            variables: Variables::new(),
+            definitions: Definitions::new(),
+            random: Random::new(1),
+            saves: Vec::new(),
+            directory: PathBuf::new(),
+            captured: None,
+            transient: None,
+            fourier_calls: 0,
+            errors: 0,
+            simulated: false,
+            sources: 0,
+        };
+        interpreter.take_constants();
+        interpreter
+    }
+
+    /// Puts the values of `.csparam` among the constants.
+    fn take_constants(&mut self) {
+        for (name, value) in self.simulator.constants() {
+            self.plots.set_constant(&name, value);
+        }
+    }
+
+    /// Runs a script. As in ngspice it goes on after a command that fails.
+    pub fn run(&mut self, script: &Script) -> Report {
+        let ending = match self.script(script) {
+            Flow::End(ending) => ending,
+            _ => Ending::Finished,
+        };
+        Report { ending, errors: self.errors, simulated: self.simulated }
+    }
+
+    fn script(&mut self, script: &Script) -> Flow {
+        for (line, mistake) in &script.mistakes {
+            self.fail(line, mistake);
+        }
+        self.nodes(&script.nodes)
+    }
+
+    fn fail(&mut self, line: &Line, message: &str) {
+        self.errors += 1;
+        self.console.error(&format!("{}: {message}", line.place));
+    }
+
+    fn warn(&mut self, message: &str) {
+        self.console.warning(message);
+    }
+
+    fn print(&mut self, text: &str) {
+        match &mut self.captured {
+            Some(captured) => captured.push_str(text),
+            None => self.console.output(text),
+        }
+    }
+
+    fn nodes(&mut self, nodes: &[Node]) -> Flow {
+        for node in nodes {
+            if self.cancel.check().is_err() {
+                return Flow::End(Ending::Interrupted);
+            }
+            let flow = self.node(node);
+            if flow != Flow::Next {
+                return flow;
+            }
+        }
+        Flow::Next
+    }
+
+    fn node(&mut self, node: &Node) -> Flow {
+        match node {
+            Node::Command(line) => self.command(line),
+            Node::If(branches, otherwise) => {
+                for (line, body) in branches {
+                    match self.condition(line) {
+                        Some(true) => return self.nodes(body),
+                        Some(false) => {}
+                        None => return Flow::Next,
+                    }
+                }
+                self.nodes(otherwise)
+            }
+            Node::While(line, body) => {
+                self.repeat(body, |this, _| this.condition(line).unwrap_or(false))
+            }
+            Node::DoWhile(line, body) => {
+                self.repeat(body, |this, round| round == 0 || this.condition(line).unwrap_or(false))
+            }
+            Node::Repeat(line, body) => self.counted(line, body),
+            Node::Foreach(line, body) => self.foreach(line, body),
+            Node::Break(line) => self.levels(line).map_or(Flow::Next, Flow::Break),
+            Node::Continue(line) => self.levels(line).map_or(Flow::Next, Flow::Continue),
+        }
+    }
+
+    /// Runs `body` as long as `more` says, with the number of the round.
+    fn repeat(&mut self, body: &[Node], mut more: impl FnMut(&mut Self, usize) -> bool) -> Flow {
+        let mut round = 0;
+        while more(self, round) {
+            round += 1;
+            // An empty body would never look for a request to stop.
+            if self.cancel.check().is_err() {
+                return Flow::End(Ending::Interrupted);
+            }
+            match self.nodes(body) {
+                Flow::Next | Flow::Continue(1) => {}
+                Flow::Break(1) => break,
+                Flow::Break(levels) => return Flow::Break(levels - 1),
+                Flow::Continue(levels) => return Flow::Continue(levels - 1),
+                end @ Flow::End(_) => return end,
+            }
+        }
+        Flow::Next
+    }
+
+    /// `repeat 3`, or without end when there is no number.
+    fn counted(&mut self, line: &Line, body: &[Node]) -> Flow {
+        let Some(count) = self.substituted(line) else { return Flow::Next };
+        if count.is_empty() {
+            return self.repeat(body, |_, _| true);
+        }
+        let number = self.number(&count).ok().filter(|n| *n >= 0.0 && n.fract() == 0.0);
+        let Some(number) = number else {
+            self.fail(line, &format!("`repeat` needs a whole number, not `{count}`"));
+            return Flow::Next;
+        };
+        self.repeat(body, |_, round| (round as f64) < number)
+    }
+
+    fn foreach(&mut self, line: &Line, body: &[Node]) -> Flow {
+        let Some(text) = self.substituted(line) else { return Flow::Next };
+        // Parentheses around the list are common and mean nothing.
+        let mut words = text
+            .split(|c: char| c.is_whitespace() || c == ',')
+            .map(|word| word.trim_matches(['(', ')', '"']))
+            .filter(|word| !word.is_empty())
+            .map(ToOwned::to_owned);
+        let Some(variable) = words.next() else {
+            self.fail(line, "expected `foreach variable value ...`");
+            return Flow::Next;
+        };
+        let words: Vec<String> = words.collect();
+        self.repeat(body, |this, round| {
+            let Some(word) = words.get(round) else { return false };
+            this.variables.insert(variable.clone(), Setting::Text(word.clone()));
+            true
+        })
+    }
+
+    /// The number after `break` and `continue`: how many loops they concern.
+    fn levels(&mut self, line: &Line) -> Option<usize> {
+        let text = self.substituted(line)?;
+        let levels = if text.is_empty() { Some(1) } else { text.parse().ok() };
+        let levels = levels.filter(|levels| *levels > 0);
+        if levels.is_none() {
+            self.fail(line, &format!("`{text}` is not a number of loops"));
+        }
+        levels
+    }
+
+    /// Evaluates the condition of a block. `None` means that it has no value.
+    fn condition(&mut self, line: &Line) -> Option<bool> {
+        let text = self.substituted(line)?;
+        match self.truth(&text) {
+            Ok(value) => Some(value),
+            Err(error) => {
+                self.fail(line, &error);
+                None
+            }
+        }
+    }
+
+    /// The truth of a condition. Texts in quotes can be compared too, which
+    /// ngspice only does with `strcmp`.
+    fn truth(&mut self, text: &str) -> Result<bool, String> {
+        for (symbol, wanted) in [("<>", false), ("!=", false), ("==", true), ("=", true)] {
+            if let Some((a, b)) = text.split_once(symbol)
+                && let (Some(a), Some(b)) = (quoted(a), quoted(b))
+            {
+                return Ok((a == b) == wanted);
+            }
+        }
+        Ok(self.value(text)?.is_true())
+    }
+
+    /// The arguments of `line` with the values of variables.
+    fn substituted(&mut self, line: &Line) -> Option<String> {
+        let (text, errors) = self.fill(line.arguments());
+        for error in &errors {
+            self.fail(line, error);
+        }
+        errors.is_empty().then(|| text.trim().to_owned())
+    }
+
+    fn fill(&mut self, text: &str) -> (String, Vec<String>) {
+        if !text.contains('$') {
+            return (text.to_owned(), Vec::new());
+        }
+        substitute(text, self)
+    }
+
+    fn command(&mut self, line: &Line) -> Flow {
+        let keyword = line.keyword().to_owned();
+        let (text, errors) = self.fill(line.arguments());
+        for error in &errors {
+            self.fail(line, error);
+        }
+        // `echo` shows what remains; other commands would do something else.
+        if !errors.is_empty() && keyword != "echo" {
+            return Flow::Next;
+        }
+        let redirects = !matches!(keyword.as_str(), "let" | "define" | "set" | "shell" | "system");
+        let split = if redirects { redirect(&text) } else { Ok((text.as_str(), None)) };
+        let (text, target) = match split {
+            Ok(split) => split,
+            Err(error) => {
+                self.fail(line, &error);
+                return Flow::Next;
+            }
+        };
+        if target.is_some() {
+            self.captured = Some(String::new());
+        }
+        let result = self.dispatch(&keyword, text.trim());
+        let captured = self.captured.take();
+        let result = match (result, target, captured) {
+            (Ok(flow), Some(Redirect { path, append }), Some(captured)) => {
+                self.write_text(&path, &captured, append).map(|()| flow)
+            }
+            (result, ..) => result,
+        };
+        result.unwrap_or_else(|error| {
+            self.fail(line, &error);
+            Flow::Next
+        })
+    }
+
+    fn dispatch(&mut self, keyword: &str, text: &str) -> Result<Flow, String> {
+        if keyword == "quit" || keyword == "exit" {
+            let code = if text.is_empty() { Some(0) } else { text.parse().ok() };
+            let code = code.ok_or_else(|| format!("`{text}` is not an exit code (0 to 255)"))?;
+            return Ok(Flow::End(Ending::Quit(code)));
+        }
+        if keyword == "source" {
+            return self.source(text);
+        }
+        let done = self
+            .vector_command(keyword, text)
+            .or_else(|| self.array_command(keyword, text))
+            .or_else(|| self.analysis_command(keyword, text))
+            .or_else(|| self.change_command(keyword, text))
+            .or_else(|| self.measure_command(keyword, text))
+            .or_else(|| self.setting_command(keyword, text))
+            .or_else(|| self.file_command(keyword, text))
+            .or_else(|| self.known_but_unsupported(keyword));
+        done.unwrap_or_else(|| Err(format!("there is no command `{keyword}`")))?;
+        Ok(if self.cancel.check().is_err() { Flow::End(Ending::Interrupted) } else { Flow::Next })
+    }
+
+    /// Commands of ngspice that do nothing here, and say so.
+    fn known_but_unsupported(&mut self, keyword: &str) -> Option<Done> {
+        const DRAWING: [&str; 6] = ["plot", "iplot", "gnuplot", "hardcopy", "asciiplot", "xgraph"];
+        const UNSUPPORTED: [&str; 35] = [
+            "ac_analysis",
+            "alias",
+            "aspice",
+            "bug",
+            "check_ifparm",
+            "codemodel",
+            "delete",
+            "devhelp",
+            "disto",
+            "eprint",
+            "eprvcd",
+            "edisplay",
+            "getcwd",
+            "goto",
+            "history",
+            "inventory",
+            "iprint",
+            "label",
+            "mc_source",
+            "optran",
+            "osdi",
+            "pre_osdi",
+            "psd",
+            "pss",
+            "remcirc",
+            "resume",
+            "setcirc",
+            "show",
+            "showmod",
+            "sp",
+            "spec",
+            "status",
+            "step",
+            "stop",
+            "trace",
+        ];
+        if DRAWING.contains(&keyword) {
+            self.warn(&format!(
+                "`{keyword}` is not drawn here; `ohmic tui` shows the waveforms of a netlist"
+            ));
+            return Some(Ok(()));
+        }
+        let known = UNSUPPORTED.contains(&keyword);
+        known.then(|| Err(format!("the command `{keyword}` of ngspice is not supported")))
+    }
+
+    /// The whole number in a variable, such as `width`.
+    fn count(&self, name: &str) -> Option<usize> {
+        match self.variables.get(name) {
+            Some(Setting::Number(value)) if *value >= 0.0 => Some(*value as usize),
+            _ => None,
+        }
+    }
+
+    fn is_set(&self, name: &str) -> bool {
+        self.variables.contains_key(name)
+    }
+}
+
+/// The inside of a text in double quotes.
+fn quoted(text: &str) -> Option<&str> {
+    text.trim().strip_prefix('"')?.strip_suffix('"').filter(|inside| !inside.contains('"'))
+}

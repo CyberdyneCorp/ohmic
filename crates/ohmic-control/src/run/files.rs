@@ -1,0 +1,291 @@
+//! Commands that read and write files or start programs.
+
+use std::fmt::Write as _;
+use std::fs::{File, OpenOptions};
+use std::io::{BufReader, BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use ohmic_results::{RawEncoding, RawWriter, read_raw};
+use ohmic_session::replay;
+
+use super::{Done, Flow, Interpreter, MAX_SOURCES};
+use crate::lexer::{Line, Place, unquoted};
+use crate::number::scientific;
+use crate::plot::{Plot, stored_name};
+use crate::tree::Script;
+use crate::value::Vector;
+use crate::variables::Setting;
+
+/// First line of files that hold a script and no circuit.
+const SCRIPT_MARK: &str = "*ng_script";
+
+impl Interpreter<'_> {
+    pub(super) fn file_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
+        Some(match keyword {
+            "write" => self.write_raw(text),
+            "wrdata" => self.write_data(text),
+            "load" => self.load_raw(text),
+            "cd" => self.change_directory(text),
+            "listing" => {
+                let mut list = String::new();
+                for (at, line) in self.simulator.listing().iter().enumerate() {
+                    let _ = writeln!(list, "{:>6} : {line}", at + 1);
+                }
+                self.print(&list);
+                Ok(())
+            }
+            "rusage" => {
+                self.warn("`rusage` is not supported: times and memory are not measured");
+                Ok(())
+            }
+            "shell" | "system" => self.start(text),
+            _ => {
+                let first = keyword.strip_prefix('!')?;
+                self.start(format!("{first} {text}").trim())
+            }
+        })
+    }
+
+    /// Starts a program, if the user allowed it.
+    fn start(&mut self, text: &str) -> Done {
+        if !self.permissions.programs {
+            return Err(format!(
+                "`{text}` was not started: scripts may start programs only with `--allow-shell`"
+            ));
+        }
+        let mut command = std::process::Command::new("sh");
+        command.arg("-c").arg(text);
+        if !self.directory.as_os_str().is_empty() {
+            command.current_dir(&self.directory);
+        }
+        let output = command.output().map_err(|error| format!("cannot start `{text}`: {error}"))?;
+        self.print(&String::from_utf8_lossy(&output.stdout));
+        let errors = String::from_utf8_lossy(&output.stderr);
+        if !errors.trim().is_empty() {
+            self.warn(errors.trim());
+        }
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(format!("`{text}` ended with {}", output.status))
+        }
+    }
+
+    /// The place of a file, relative to the present directory.
+    fn path(&self, name: &str) -> PathBuf {
+        self.directory.join(name)
+    }
+
+    /// Opens a file for writing, unless it is one of the netlist.
+    fn create(&self, name: &str, append: bool) -> Result<File, String> {
+        let path = self.path(name);
+        let same = |other: &PathBuf| matches!((path.canonicalize(), other.canonicalize()), (Ok(a), Ok(b)) if a == b);
+        let mut protected = self.simulator.files();
+        protected.extend_from_slice(&self.permissions.protected);
+        if protected.iter().any(same) {
+            return Err(format!("writing `{name}` would destroy the netlist"));
+        }
+        let mut options = OpenOptions::new();
+        options.create(true).write(true).append(append).truncate(!append);
+        options.open(&path).map_err(|error| format!("cannot write `{name}`: {error}"))
+    }
+
+    pub(super) fn write_text(&self, name: &str, text: &str, append: bool) -> Done {
+        let mut file = self.create(name, append)?;
+        file.write_all(text.as_bytes()).map_err(|error| format!("cannot write `{name}`: {error}"))
+    }
+
+    /// `write file expression ...`: a raw file with the vectors and their
+    /// scale. Without vectors it holds the whole plot.
+    fn write_raw(&mut self, text: &str) -> Done {
+        let (name, rest) = split_name(text);
+        let name = if name.is_empty() { "rawspice.raw" } else { name };
+        let rest = rest.to_ascii_lowercase();
+        let mut vectors = self.vectors(if rest.is_empty() { "all" } else { &rest })?;
+        let plot = vectors[0].plot.and_then(|plot| self.plots.get(plot));
+        let plot = plot.unwrap_or_else(|| self.plots.current());
+        if let Some(scale) = plot.scale().filter(|_| plot.simulated || plot.vectors.len() > 1) {
+            // A shorter scale could not describe the values.
+            if vectors.iter().all(|vector| vector.len() == scale.len()) {
+                vectors.retain(|vector| stored_name(&vector.name) != scale.name);
+                vectors.insert(0, scale.clone());
+            }
+        }
+        let table = plot.table(&vectors);
+        let ascii =
+            matches!(self.variables.get("filetype"), Some(Setting::Text(kind)) if kind == "ascii");
+        let encoding = if ascii { RawEncoding::Ascii } else { RawEncoding::Binary };
+        let mut memory = std::io::Cursor::new(Vec::new());
+        let mut writer = RawWriter::new(&mut memory, encoding);
+        replay(&table, &mut writer).map_err(|error| error.to_string())?;
+        drop(writer);
+        let mut file = BufWriter::new(self.create(name, self.is_set("appendwrite"))?);
+        file.write_all(memory.get_ref())
+            .and_then(|()| file.flush())
+            .map_err(|error| format!("cannot write `{name}`: {error}"))?;
+        let kind = if ascii { "ASCII" } else { "binary" };
+        self.print(&format!("{kind} raw file \"{name}\"\n"));
+        Ok(())
+    }
+
+    /// `wrdata file expression ...`: columns of numbers, each vector with its
+    /// scale in front.
+    fn write_data(&mut self, text: &str) -> Done {
+        let (name, rest) = split_name(text);
+        if rest.is_empty() {
+            return Err("expected `wrdata file vector ...`".to_owned());
+        }
+        let vectors = self.vectors(&rest.to_ascii_lowercase())?;
+        let digits = self.count("numdgt").filter(|digits| *digits > 0).unwrap_or(8);
+        let layout = DataLayout {
+            digits,
+            one_scale: self.is_set("wr_singlescale"),
+            names: self.is_set("wr_vecnames"),
+        };
+        let mut columns = Vec::new();
+        for vector in vectors {
+            let plot = vector.plot.and_then(|plot| self.plots.get(plot));
+            let scale = plot.unwrap_or_else(|| self.plots.current()).scale();
+            let scale = scale.ok_or("the plot has no scale")?.clone();
+            columns.push((scale, vector));
+        }
+        let text = data_text(&columns, &layout)?;
+        self.write_text(name, &text, self.is_set("appendwrite"))
+    }
+
+    /// `load file`: the plots of a raw file.
+    fn load_raw(&mut self, text: &str) -> Done {
+        let (name, _) = split_name(text);
+        let file = File::open(self.path(name));
+        let file = file.map_err(|error| format!("cannot read `{name}`: {error}"))?;
+        let plots = read_raw(BufReader::new(file))
+            .map_err(|error| format!("`{name}` is not a readable raw file: {error}"))?;
+        for raw in plots {
+            let mut plot = Plot::from_table(raw.table);
+            if let Some(date) = raw.date {
+                plot.date = date;
+            }
+            self.plots.add(plot);
+        }
+        Ok(())
+    }
+
+    fn change_directory(&mut self, text: &str) -> Done {
+        let path = self.path(unquoted(text));
+        if !path.is_dir() {
+            return Err(format!("there is no directory `{}`", path.display()));
+        }
+        self.directory = path;
+        Ok(())
+    }
+
+    /// `source file`: a circuit with its script, or a script alone.
+    pub(super) fn source(&mut self, text: &str) -> Result<Flow, String> {
+        if self.sources == MAX_SOURCES {
+            return Err(format!("files source each other more than {MAX_SOURCES} levels deep"));
+        }
+        let (name, rest) = split_name(text);
+        if name.is_empty() || !rest.is_empty() {
+            return Err("expected `source file`".to_owned());
+        }
+        let path = self.path(name);
+        let content =
+            std::fs::read(&path).map_err(|error| format!("cannot read `{name}`: {error}"))?;
+        let content = String::from_utf8_lossy(&content);
+        let lines = if content.trim_start().starts_with(SCRIPT_MARK) {
+            numbered(&path, &content)
+        } else {
+            let lines = self.simulator.load(&path)?;
+            self.take_constants();
+            lines
+        };
+        self.sources += 1;
+        let flow = self.script(&Script::parse(&lines));
+        self.sources -= 1;
+        // `break` in a file cannot leave a loop around it.
+        Ok(if matches!(flow, Flow::End(_)) { flow } else { Flow::Next })
+    }
+}
+
+/// The lines of a file, without the marks around a script.
+fn numbered(path: &Path, content: &str) -> Vec<Line> {
+    let file: Rc<str> = path.display().to_string().into();
+    let line = |(at, text): (usize, &str)| Line {
+        text: text.to_owned(),
+        place: Place { file: Rc::clone(&file), line: at + 1 },
+    };
+    let is_mark = |line: &Line| {
+        line.keyword().eq_ignore_ascii_case(".control")
+            || line.keyword().eq_ignore_ascii_case(".endc")
+    };
+    content.lines().enumerate().map(line).filter(|line| !is_mark(line)).collect()
+}
+
+/// The file name at the start of `text`, which may be in quotes, and the rest.
+fn split_name(text: &str) -> (&str, &str) {
+    let text = text.trim();
+    for quote in ['"', '\''] {
+        if let Some((name, rest)) = text.strip_prefix(quote).and_then(|text| text.split_once(quote))
+        {
+            return (name, rest.trim());
+        }
+    }
+    let (name, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    (name, rest.trim())
+}
+
+/// How `wrdata` arranges its columns.
+struct DataLayout {
+    digits: usize,
+    /// Write the scale once instead of in front of every vector.
+    one_scale: bool,
+    /// Start with a line of names.
+    names: bool,
+}
+
+/// The text of a data file. Each vector comes with its scale.
+fn data_text(columns: &[(Vector, Vector)], layout: &DataLayout) -> Result<String, String> {
+    let DataLayout { digits, one_scale, names } = *layout;
+    let rows = columns.iter().map(|(scale, _)| scale.len()).max().unwrap_or(0);
+    if one_scale && columns.iter().any(|(scale, _)| scale.len() != rows) {
+        return Err("with `wr_singlescale` all vectors need scales of one length".to_owned());
+    }
+    let mut out = String::new();
+    let width = digits + 7;
+    if names {
+        for (at, (scale, vector)) in columns.iter().enumerate() {
+            if at == 0 || !one_scale {
+                let _ = write!(out, " {:<width$}", scale.name);
+            }
+            for _ in 0..=usize::from(vector.data.is_complex()) {
+                let _ = write!(out, " {:<width$}", vector.name);
+            }
+        }
+        out.push('\n');
+    }
+    let number = |value: f64| {
+        // The place of the sign stays empty for positive numbers.
+        let text = scientific(value, digits);
+        if text.starts_with('-') { format!("{text} ") } else { format!(" {text} ") }
+    };
+    for row in 0..rows {
+        for (at, (scale, vector)) in columns.iter().enumerate() {
+            let is_inside = row < scale.len();
+            let mut cells = Vec::new();
+            if at == 0 || !one_scale {
+                cells.push(scale.data.extended(row).re);
+            }
+            let value = vector.data.extended(row);
+            cells.push(value.re);
+            if vector.data.is_complex() {
+                cells.push(value.im);
+            }
+            for cell in cells {
+                out.push_str(&if is_inside { number(cell) } else { " ".repeat(digits + 8) });
+            }
+        }
+        out.push('\n');
+    }
+    Ok(out)
+}

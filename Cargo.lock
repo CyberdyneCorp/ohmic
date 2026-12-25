@@ -1012,10 +1012,24 @@ dependencies = [
  "clap",
  "ctrlc",
  "ohmic-base",
+ "ohmic-control",
  "ohmic-device",
  "ohmic-results",
  "ohmic-session",
  "ohmic-tui",
+]
+
+[[package]]
+name = "ohmic-control"
+version = "0.1.0"
+dependencies = [
+ "num-complex",
+ "ohmic-base",
+ "ohmic-circuit",
+ "ohmic-device",
+ "ohmic-measure",
+ "ohmic-results",
+ "ohmic-session",
 ]
 
 [[package]]

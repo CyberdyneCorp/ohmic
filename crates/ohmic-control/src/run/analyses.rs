@@ -1,0 +1,197 @@
+//! Commands that simulate, and those that compute new plots from results.
+
+use ohmic_results::raw::INTEGRATED_NOISE;
+
+use super::{Done, Interpreter};
+use crate::expr::{Window, interpolated, transform};
+use crate::lexer::words;
+use crate::noise::totals;
+use crate::plot::{Plot, stored_name};
+use crate::simulator::Outcome;
+use crate::value::{Data, Vector};
+use crate::variables::Setting;
+
+/// Longest result of `linearize`.
+const MAX_POINTS: f64 = 1e8;
+
+impl Interpreter<'_> {
+    pub(super) fn analysis_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
+        Some(match keyword {
+            "run" if text.is_empty() => {
+                let outcome = self.simulator.run_netlist();
+                self.keep(outcome)
+            }
+            "run" => Err("`run` with a file name is not supported; use `write`".to_owned()),
+            "op" | "dc" | "ac" | "tran" | "noise" => {
+                let outcome = self.simulator.analyze(format!("{keyword} {text}").trim_end());
+                self.keep(outcome)
+            }
+            "tf" | "sens" | "pz" => {
+                Err(format!("the analysis `{keyword}` is not available in scripts yet"))
+            }
+            "save" => self.save(text),
+            "linearize" => self.linearize(text),
+            "fft" => self.spectrum(text),
+            _ => return None,
+        })
+    }
+
+    /// Makes plots of results. Those of a failed analysis are kept, as far as
+    /// they go, and the error is reported.
+    fn keep(&mut self, outcome: Outcome) -> Done {
+        self.simulated = true;
+        if outcome.transient.is_some() {
+            self.transient = outcome.transient;
+        }
+        let mut tables = Vec::new();
+        for table in outcome.tables {
+            // Without totals from the simulator, they follow the spectrum.
+            let totals = (table.info.analysis == "noise").then(|| totals(&table));
+            if table.info.analysis == INTEGRATED_NOISE {
+                tables.pop();
+            }
+            tables.push(table);
+            tables.extend(totals);
+        }
+        for table in tables {
+            let mut plot = Plot::from_table(table);
+            self.reduce(&mut plot);
+            self.plots.add(plot);
+        }
+        outcome.error.map_or(Ok(()), Err)
+    }
+
+    /// `save v(out) @m1[gm]`: what to keep from the next analyses.
+    fn save(&mut self, text: &str) -> Done {
+        for name in words(text) {
+            if !self.saves.contains(&name) {
+                self.saves.push(name);
+            }
+        }
+        if self.saves.is_empty() { Err("name what to save".to_owned()) } else { Ok(()) }
+    }
+
+    /// Applies `save` to new results.
+    fn reduce(&mut self, plot: &mut Plot) {
+        let mut kept: Vec<usize> = Vec::new();
+        for name in self.saves.clone() {
+            let quantity = name
+                .strip_prefix('@')
+                .and_then(|name| name.strip_suffix(']'))
+                .and_then(|name| name.split_once('['));
+            if let Some((device, quantity)) = quantity {
+                match self.simulator.device(device, quantity) {
+                    Ok(values) if values.len() == plot.vectors.first().map_or(1, Vector::len) => {
+                        kept.push(plot.vectors.len());
+                        plot.vectors.push(Vector::new(name, Data::Real(values)));
+                    }
+                    Ok(_) => self.warn(&format!("`{name}` is not known in this analysis")),
+                    Err(error) => self.warn(&format!("`{name}` is not saved: {error}")),
+                }
+            } else if name == "all" {
+                kept.extend(0..plot.vectors.len());
+            } else if let Some(at) = plot.position(&name) {
+                kept.push(at);
+            }
+        }
+        // One list serves all analyses. Losing everything to it helps nobody.
+        if kept.is_empty() {
+            return;
+        }
+        if plot.simulated {
+            kept.push(0);
+        }
+        kept.sort_unstable();
+        kept.dedup();
+        let mut at = 0;
+        plot.vectors.retain(|_| {
+            at += 1;
+            kept.binary_search(&(at - 1)).is_ok()
+        });
+    }
+
+    /// Moves transient results to equal time steps, in a new plot.
+    fn linearize(&mut self, text: &str) -> Done {
+        let plot = self.plots.current();
+        if !plot.kind.starts_with("Transient Analysis") {
+            let kind = &plot.kind;
+            return Err(format!("`linearize` needs transient results, not `{kind}`"));
+        }
+        let scale = plot.scale().ok_or("the plot has no scale")?.clone();
+        let times = scale.data.reals();
+        let mut plain = Plot::new(&plot.title, &format!("{} (linearized)", plot.kind));
+        let [mut step, mut start, mut stop] =
+            self.transient.ok_or("`linearize` needs a transient analysis first")?;
+        for (name, value) in
+            [("lin-tstart", &mut start), ("lin-tstop", &mut stop), ("lin-tstep", &mut step)]
+        {
+            if let Some(given) = self.plots.find(name).and_then(|vector| vector.scalar()) {
+                *value = given;
+            }
+        }
+        let count = ((stop - start) / step + 1.5).floor();
+        if !(2.0..=MAX_POINTS).contains(&count) {
+            return Err(format!("steps of {step} from {start} to {stop} give no useful scale"));
+        }
+        let grid: Vec<f64> = (0..count as usize).map(|at| start + step * at as f64).collect();
+        let vectors = if text.is_empty() {
+            let all = self.plots.current().vectors.iter();
+            all.filter(|vector| vector.len() == times.len()).cloned().collect()
+        } else {
+            self.vectors(text)?
+        };
+        plain.vectors.push(Vector { data: Data::Real(grid.clone()), ..scale.clone() });
+        for vector in vectors {
+            let name = stored_name(&vector.name);
+            if name == scale.name {
+                continue;
+            }
+            if vector.len() != times.len() || vector.data.is_complex() {
+                return Err(format!("`{}` is not a real vector over time", vector.name));
+            }
+            let data = Data::Real(interpolated(&times, &vector.data.reals(), &grid));
+            plain.vectors.push(Vector { name, data, plot: None, ..vector });
+        }
+        plain.scale = Some(0);
+        self.plots.add(plain);
+        Ok(())
+    }
+
+    /// `fft vector ...`: amplitudes in a new plot.
+    fn spectrum(&mut self, text: &str) -> Done {
+        let plot = self.plots.current();
+        let title = plot.title.clone();
+        let scale = plot.scale().ok_or("the plot has no scale")?.data.reals();
+        let window = self.window(Window::Hanning)?;
+        let vectors = self.vectors(text)?;
+        for vector in &vectors {
+            if vector.len() != scale.len() || vector.data.is_complex() {
+                return Err(format!("`{}` is not a real vector over time", vector.name));
+            }
+        }
+        let signals: Vec<Vec<f64>> = vectors.iter().map(|vector| vector.data.reals()).collect();
+        let (frequencies, spectra) = transform(&scale, &signals, window)?;
+        let mut plot = Plot::new(&title, "Fft Spectrum");
+        let quantity = ohmic_results::Quantity::Frequency;
+        let frequencies = Vector::new("frequency", Data::Real(frequencies));
+        plot.vectors.push(Vector { quantity, ..frequencies });
+        for (vector, spectrum) in vectors.into_iter().zip(spectra) {
+            let result = Vector::new(vector.name, Data::Complex(spectrum));
+            plot.vectors.push(Vector { quantity: vector.quantity, ..result });
+        }
+        plot.scale = Some(0);
+        self.plots.add(plot);
+        Ok(())
+    }
+
+    /// The window that `set specwindow` chooses.
+    pub(super) fn window(&self, default: Window) -> Result<Window, String> {
+        match self.variables.get("specwindow") {
+            None => Ok(default),
+            Some(Setting::Text(name)) => {
+                Window::named(name).ok_or_else(|| format!("there is no window `{name}`"))
+            }
+            Some(_) => Err("`specwindow` must be the name of a window".to_owned()),
+        }
+    }
+}

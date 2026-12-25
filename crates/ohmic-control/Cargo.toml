@@ -1,0 +1,19 @@
+[package]
+name = "ohmic-control"
+description = "Runs ngspice control scripts on a simulator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+ohmic-circuit.workspace = true
+ohmic-device.workspace = true
+ohmic-measure.workspace = true
+ohmic-results.workspace = true
+ohmic-session.workspace = true
+num-complex.workspace = true
