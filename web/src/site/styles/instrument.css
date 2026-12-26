@@ -3,7 +3,7 @@
   --screw: radial-gradient(circle, var(--edge) 4.5px, transparent 5px);
   display: grid;
   grid-template-columns: minmax(0, min(64%, (100svh - 11rem) * 1.25)) minmax(19rem, 1fr);
-  grid-template-rows: auto 1fr;
+  grid-template-rows: 1fr auto;
   gap: var(--space-4) var(--space-6);
   padding: var(--space-5) var(--space-6);
   border: 1px solid var(--edge);
@@ -18,11 +18,18 @@
 }
 
 .instrument-screen {
+  display: grid;
   grid-area: 1 / 1;
+}
+
+/* In a window of medium width the controls are higher than the tube, which grows with them. */
+.instrument-screen .tube-glass {
+  flex: 1 0 auto;
 }
 
 /* Keeps its place until the tube is there. */
 .instrument-screen:empty {
+  align-self: start;
   aspect-ratio: 5 / 4;
   border: 12px solid var(--screen-edge);
   border-radius: 26px;

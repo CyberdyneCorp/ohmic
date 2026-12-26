@@ -60,6 +60,8 @@ export class Tube {
   readonly #grid = h("canvas", { "aria-hidden": true });
   readonly #afterglow = h("canvas", { "aria-hidden": true });
   readonly #traces = h("canvas", { "aria-hidden": true, class: "tube-traces" });
+  /** Above the traces, so that they do not run through the words. */
+  readonly #labels = h("canvas", { "aria-hidden": true });
   readonly #legend = h("ul", { class: "tube-legend", "aria-label": "Signals" });
   readonly #readings = h("table", { class: "tube-readings" });
   readonly #glass: HTMLElement;
@@ -68,7 +70,7 @@ export class Tube {
   #frame = 0;
 
   constructor(label: string) {
-    const canvases = [this.#grid, this.#afterglow, this.#traces];
+    const canvases = [this.#grid, this.#afterglow, this.#traces, this.#labels];
     const drawing = h("div", { class: "tube-drawing", role: "img", "aria-label": label }, ...canvases);
     this.#glass = h("div", { class: "tube-glass" }, drawing, this.#readings);
     this.element = h("div", { class: "tube screen" }, this.#glass, this.#legend);
@@ -112,10 +114,12 @@ export class Tube {
     const colour = (name: string) => colours.getPropertyValue(`--${name}`).trim();
     const grid = this.#pen(this.#grid);
     const traces = this.#pen(this.#traces);
-    if (!grid || !traces) return;
+    const words = this.#pen(this.#labels);
+    if (!grid || !traces || !words) return;
     if (!this.#picture) return drawGrid(grid, null, colour);
     if (this.#picture.smith) smithChart(grid, colour);
     else drawGrid(grid, this.#picture, colour);
+    if (!this.#picture.smith && !this.#picture.unlabelled) labels(words, this.#picture, colour);
     for (const trace of this.#picture.traces) drawTrace(traces, trace, this.#picture, colour);
     for (const span of this.#picture.spans ?? []) drawSpan(traces, span, this.#picture, colour);
   }
@@ -205,8 +209,6 @@ function drawGrid(pen: Pen, picture: Picture | null, colour: Colour): void {
     }
   });
   if (!picture?.x.log) stroke("graticule-axis", 1, () => ticks(pen, width, height));
-  if (!picture || picture.unlabelled) return;
-  labels(pen, picture, colour("screen-soft"));
 }
 
 /** Five short lines in every division of the two axes in the middle. */
@@ -224,11 +226,19 @@ function ticks(pen: Pen, width: number, height: number): void {
   }
 }
 
-function labels(pen: Pen, { x, y }: Picture, colour: string): void {
+/** The values at the divisions. Around each, the screen is dark: a trace passes behind it. */
+function labels(pen: Pen, { x, y }: Picture, colour: Colour): void {
   const { width, height } = size(pen);
   const text = (axis: Axis, value: number) =>
     axis.format ? axis.format(value) : engineering(Number(value.toPrecision(3)), axis.unit, 2);
-  pen.fillStyle = colour;
+  const write = (label: string, at: number, height: number) => {
+    pen.strokeText(label, at, height);
+    pen.fillText(label, at, height);
+  };
+  pen.fillStyle = colour("screen-soft");
+  pen.strokeStyle = colour("screen");
+  pen.lineWidth = 4;
+  pen.lineJoin = "round";
   pen.font = `${width < 420 ? 11 : 13}px ${getComputedStyle(pen.canvas).fontFamily}`;
   pen.textAlign = "center";
   pen.textBaseline = "bottom";
@@ -238,12 +248,12 @@ function labels(pen: Pen, { x, y }: Picture, colour: string): void {
     const half = pen.measureText(label).width / 2;
     const middle = at * width;
     if (!strong || middle - half < Math.max(end + 10, 4) || middle + half > width - 4) continue;
-    pen.fillText(label, middle, height - 4);
+    write(label, middle, height - 4);
     end = middle + half;
   }
   pen.textAlign = "left";
   for (const { at, value, strong } of lines(y, ROWS)) {
-    if (strong && at > 0.05 && at < 0.98) pen.fillText(text(y, value), 6, (1 - at) * height - 2);
+    if (strong && at > 0.05 && at < 0.98) write(text(y, value), 6, (1 - at) * height - 5);
   }
 }
 

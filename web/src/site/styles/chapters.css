@@ -299,6 +299,7 @@
 
   .analyses-choice .push-button span {
     padding: 0;
+    font-size: var(--text-small);
   }
 
   .analyses-choice legend {
