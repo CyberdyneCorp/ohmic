@@ -55,13 +55,18 @@ function findCurrentProbes({ components }: SchematicDocument): CurrentProbe[] {
       const here = pins.filter(({ at }) => keyOf(at) === keyOf(probe.at));
       // With two parts at one place it would be unclear which one is meant.
       const target = here.length === 1 ? (here[0] ?? null) : null;
-      return { probe, target, ...measuredBy(target) };
+      const { signal, source } = target
+        ? measuredBy(target.component, target.pin)
+        : { signal: "", source: null };
+      return { probe, target, signal, source };
     });
 }
 
-function measuredBy(target: PlacedPin | null): Pick<CurrentProbe, "signal" | "source"> {
-  if (!target) return { signal: "", source: null };
-  const { component, pin } = target;
+/** What gives the current into a pin. */
+export function measuredBy(
+  component: SchematicComponent,
+  pin: string,
+): Pick<CurrentProbe, "signal" | "source"> {
   const { kind } = component;
   const { pins } = shapeOf(component);
   const name = elementName(component).toLowerCase();

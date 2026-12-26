@@ -7,6 +7,7 @@
 
 import type { NetlistDocument } from "./netlist";
 import type { CheckReport, Diagnostic, OperatingValue, Place, SimulationResult } from "./results";
+import type { DrawNetlist } from "./outline";
 import type { GeneratedNetlist, SchematicDocument, SchematicProblem } from "./schematic";
 import type { Simulator } from "./simulator";
 
@@ -72,6 +73,11 @@ export interface SchematicEvents {
 export interface SchematicHandle extends PartHandle<SchematicEvents> {
   getDocument(): SchematicDocument;
   setDocument(document: SchematicDocument): void;
+  /**
+   * Changes the drawing in one step, which the user can undo. The change is
+   * told like one of the user. `isOther` shows all of it, as for a new drawing.
+   */
+  edit(document: SchematicDocument, options?: { isOther?: boolean }): void;
   getNetlist(): GeneratedNetlist;
   /** Shows voltages and currents in the drawing; an empty list hides them. */
   setOperatingPoint(values: OperatingValue[]): void;
@@ -115,6 +121,7 @@ export interface WorkbenchPanes {
 
 export interface WorkbenchOptions {
   simulator: Simulator;
+  drawNetlist: DrawNetlist;
   mountEditor: Mount<EditorOptions, EditorHandle>;
   mountSchematic: Mount<SchematicOptions, SchematicHandle>;
   mountScope: Mount<ScopeOptions, ScopeHandle>;

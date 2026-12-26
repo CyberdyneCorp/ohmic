@@ -3,7 +3,9 @@
  * `crates/ohmic-wasm/src/outline.rs`; `tests/wasm` checks that both agree.
  */
 
+import type { NetlistDocument } from "./netlist";
 import type { Diagnostic } from "./results";
+import type { SchematicDocument } from "./schematic";
 
 export interface NodeText {
   /** In lower case. */
@@ -47,3 +49,24 @@ export interface NetlistOutline {
   /** All other lines but `.end` as written, comments included. */
   rest: string[];
 }
+
+export interface DrawingRequest {
+  netlist: NetlistDocument;
+  /** The drawing so far. What it has in common with the netlist stays where it is. */
+  old: SchematicDocument;
+}
+
+/** What became of a netlist that should become a drawing. */
+export type NetlistDrawing =
+  | {
+      document: SchematicDocument;
+      /** Whether it is the old drawing with changes, and not a new one. */
+      isChange: boolean;
+      /** What is not in the drawing, or somewhere else than in the text. */
+      notes: string[];
+    }
+  /** With an error in the netlist there is no drawing. */
+  | { document: null; diagnostics: Diagnostic[] };
+
+/** Gives `null` for a request that a newer one replaced. `src/drafting` implements this with a worker. */
+export type DrawNetlist = (request: DrawingRequest) => Promise<NetlistDrawing | null>;

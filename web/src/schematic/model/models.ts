@@ -15,6 +15,10 @@ export function saturationCurrent(v: number, i: number, rs: number, n: number): 
 
 const LED_EMISSION = 2;
 
+/** The other way around: the voltage of an LED with this saturation current while `i` flows. */
+export const ledVoltage = (saturation: number, i: number, rs: number): number =>
+  LED_EMISSION * THERMAL_VOLTAGE * Math.log1p(i / saturation) + i * rs;
+
 function ledCard(read: Read): string {
   const [vf, current, rs] = [read("vf"), read("if"), read("rs")].map((text) => parseNumber(text));
   const known = vf && current && rs !== null && rs !== undefined;
