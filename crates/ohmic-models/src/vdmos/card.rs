@@ -26,6 +26,9 @@ pub(crate) fn why_ignored(card: &ModelCard, name: &str) -> Option<&'static str> 
         "derating" | "rth_ext" => Some("ratings are not checked"),
         "qpscale" => Some("the result does not depend on it"),
         "rq" if !given("vq") => Some("quasi-saturation needs `vq` as well"),
+        "vq" | "texp1" if !given("rq") => Some("there is no quasi-saturation without `rq`"),
+        "texp1" if !given("vq") => Some("quasi-saturation needs `vq` as well"),
+        "vp" if !given("tt") => Some("the body diode stores no charge without `tt`"),
         "trd1" | "trd2" if given("texp0") => Some("`texp0` replaces it"),
         _ => None,
     }

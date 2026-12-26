@@ -57,8 +57,10 @@ These are errors that name the statement, unless noted.
 | MOS bulk junctions in reverse | Constant current | Small slope, as in every other junction |
 | Small signals of a `vdmos` | The slope of `rq` is missing, that of `theta` acts below threshold, that of `lambda` is wrong in reverse operation, the body diode conducts too much when it blocks, and with `thermal` the heat has the wrong sign | The slopes of the static current |
 | Noise of a `vdmos` | Channel, `rd` and `rs` | Also `rg`, `rb`, `rds` and the shot noise of the body diode |
+| Flicker noise of a `vdmos` with `m` and `af` other than 1 | `kf` times the current of all `m` transistors to the power `af` | `m` times the noise of one transistor, as for transistors drawn one by one: 4.3 % more voltage noise at one test point |
 | Breakdown of the body diode of a `vdmos` | `ibv` is that of all `m` transistors, and is missed when the saturation current is not small | `ibv` flows at `bv` in each |
 | Reverse operation of a `vdmos` with `lambda` | The channel generates power beyond `-1/lambda` volts | Its current stops at zero |
+| `dtemp` of a `vdmos` with `thermal` | Has no effect | Raises the ambient behind `rthca`, as `temp` does in both programs |
 | Heat of a `vdmos` | Without that of `rds`; none at all if `rthjc` is not given | With it; `rthjc` is 1 by default |
 | `.sens ... ac` | Keeps the operating point, so parameters that act through it are wrong or zero | Includes the shift of the operating point |
 | `.sens` columns | Every parameter of every device; names of parameters to select some | Parameters that are given, sizes and temperatures; select with `.print sens` |

@@ -80,15 +80,37 @@ fn leads_and_shunt_are_noisy() {
 
 #[test]
 fn parameters_without_effect_give_a_warning() {
-    let deck = Deck::parse(
-        "m1 a b 0 mm\n.model mm vdmosn ron=1m qpscale=2 rq=1 texp0=1 trd1=1m vds=100 qg=1n",
+    let ignored = |card: &str| {
+        let deck = Deck::parse(&format!("m1 a b 0 mm\n.model mm vdmosn {card}"));
+        let mut warnings = Vec::new();
+        let mut layout = deck.layout;
+        build(&deck.elements, &Options::default(), &mut layout, &mut warnings).unwrap();
+        let mut names: Vec<_> = warnings.iter().map(|warning| warning.parameter.clone()).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(
+        ignored("ron=1m qpscale=2 rq=1 texp0=1 trd1=1m vds=100 qg=1n"),
+        ["qg", "qpscale", "ron", "rq", "trd1", "vds"]
     );
-    let mut warnings = Vec::new();
-    let mut layout = deck.layout;
-    build(&deck.elements, &Options::default(), &mut layout, &mut warnings).unwrap();
-    let mut names: Vec<_> = warnings.iter().map(|warning| warning.parameter.clone()).collect();
-    names.sort();
-    assert_eq!(names, ["qg", "qpscale", "ron", "rq", "trd1", "vds"]);
+    assert_eq!(ignored("vp=0.3 vq=3 texp1=0.2"), ["texp1", "vp", "vq"]);
+    assert_eq!(ignored("rd=1 rq=1 texp1=0.2"), ["rq", "texp1"]);
+    assert!(ignored("rd=1 rq=1 vq=3 texp1=0.2 tt=1n vp=0.3").is_empty());
+}
+
+/// ngspice 47 does so for `temp`, with the same values, and ignores `dtemp`.
+#[test]
+fn both_temperatures_of_an_instance_are_those_of_its_ambient() {
+    for given in ["temp=47", "dtemp=20"] {
+        let mut circuit = Circuit::new(&format!(
+            "vd d 0 0\nvg g 0 3.7\nm1 d g 0 tj tc mm thermal {given}\n\
+             .model mm vdmosn cthj=1m rthjc=1 rthca=20"
+        ));
+        for (volts, expected) in [(0.0, 47.0), (10.0, 373.0365)] {
+            let celsius = at_drain(&mut circuit, volts, "tj");
+            assert!((celsius - expected).abs() < 1e-3, "{celsius} with {given} at {volts} V");
+        }
+    }
 }
 
 #[test]
