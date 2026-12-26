@@ -353,9 +353,53 @@ fn expressions_of_pspice_read_gmin() {
 
 #[test]
 fn frequency_dependent_sources_are_named_in_the_error() {
-    for form in ["LAPLACE {V(a)} = {1/(1+s)}", "FREQ {V(a)} = (0,0,0) (1,1,1)"] {
-        let body = format!("R1 a 0 1\nR2 b 0 1\nE1 b 0 {form}");
-        assert_eq!(codes_as(Pspice, &body), ["E0613"], "{form}");
+    let body = "R1 a 0 1\nR2 b 0 1\nE1 b 0 FREQ {V(a)} = (0,0,0) (1,1,1)";
+    assert_eq!(codes_as(Pspice, body), ["E0613"]);
+}
+
+/// What a source with `laplace` accepts and refuses, and why.
+#[test]
+fn transfer_functions_are_checked() {
+    for (dialect, form, code, message) in [
+        (Pspice, "LAPLACE {V(a)} = {exp(-s)}", "E0210", "ratio of polynomials"),
+        (Pspice, "LAPLACE {V(a)} = {1/sqrt(s+1)}", "E0210", "ratio of polynomials"),
+        (Pspice, "LAPLACE {V(a)} = {1/(1+s**1.5)}", "E0210", "ratio of polynomials"),
+        (Pspice, "LAPLACE {V(a)} = {1/(1+s*time)}", "E0203", "time"),
+        (Pspice, "LAPLACE {V(a)} = {1/(1+s*V(a))}", "E0208", "voltage"),
+        (Pspice, "LAPLACE {V(a)} = {1/(s-s)}", "E0210", "divides by zero"),
+        (Pspice, "LAPLACE {V(a)} = {1/(1+s)**101}", "E0210", "above 100"),
+        (Pspice, "LAPLACE {V(a)} = {1u*s}", "E0605", "not proper"),
+        (Pspice, "LAPLACE {V(a)} = {(1+s)^3/(1+s*2)^2}", "E0605", "degree 3"),
+        (Pspice, "LAPLACE a 0 1 / 1 1", "E0605", "in braces"),
+        (Ltspice, "a 0 Laplace=s", "E0605", "not proper"),
+        (Ltspice, "a 0 Laplace=1/(1+s) nfft=1000", "W0601", "`nfft` has no effect"),
+        (Hspice, "LAPLACE a 0 0 1 / 1", "E0605", "not proper"),
+        (Hspice, "LAPLACE a 0 1 1", "E0602", "both sides"),
+        (Hspice, "LAPLACE a 0 1 / 1 / 1", "E0605", "only one"),
+        (Hspice, "LAPLACE a 0 1 / 0 0", "E0605", "divides by zero"),
+        (Hspice, "LAPLACE a 0 1 / 1 1 MAX=1", "E0613", "limits"),
+        (Hspice, "LAPLACE a 0 1 / 1 1 MAXF=1", "W0601", "`maxf` has no effect"),
+        (Hspice, "LAPLACE a 0 1 / 1 1 TC1=1", "E0603", "tc1"),
+        (Hspice, "POLE a 0 1 / 1 1", "E0602", "pairs"),
+    ] {
+        let compiled = compile_as(dialect, &format!("R1 a 0 1\nR2 b 0 1\nE1 b 0 {form}"));
+        let [found] = &compiled.diagnostics[..] else {
+            panic!("{form}: {:#?}", compiled.diagnostics)
+        };
+        assert_eq!(found.code, code, "{form}");
+        assert!(found.message.contains(message), "{form}: {}", found.message);
+    }
+}
+
+/// Outside a function of `s` the caret stays logical, and only HSPICE gives
+/// `pole` a meaning.
+#[test]
+fn forms_of_transfer_functions_do_not_change_others() {
+    let body = "V1 a 0 1\nR1 b 0 {2^0}\nE1 b 0 LAPLACE {V(a)^0} = {1/(1+s)^2}";
+    assert_eq!(clean_as(Pspice, body).ohms("r1"), 1.0);
+    let node = "V1 pole 0 1\nE1 b 0 pole 0 2\nR1 b 0 1";
+    for dialect in [Ngspice, Pspice, Hspice] {
+        clean_as(dialect, node);
     }
 }
 
@@ -385,7 +429,7 @@ fn what_is_not_supported_is_named() {
         (Ltspice, "B1 a 0 I=delay(V(a),1n)", "delay"),
         (Ltspice, "I1 a 0 PULSE(0 1 0 1n 1n 1u 2u 10)", "number of pulses"),
         (Ltspice, "I1 a 0 SINE(0 1 1k 0 0 0 10)", "sine"),
-        (Ltspice, "E1 b 0 a 0 laplace={1/(1+s)}", "laplace"),
+        (Hspice, "E1 b 0 FREQ a 0 1k 0 0 2k -3 0", "freq"),
         (Ltspice, ".tran 1 startup", "startup"),
         (Ltspice, ".tran 1 steady", "steady"),
     ] {

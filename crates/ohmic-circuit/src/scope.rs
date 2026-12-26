@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Random, Span, Unknown};
+use ohmic_base::{Diagnostic, Random, Rational, Span, Unknown};
 use ohmic_device::{ModelCard, Options, SizeBin};
 use ohmic_syntax::code as syntax;
 use ohmic_syntax::{
@@ -333,6 +333,13 @@ impl Scopes {
         self.eval_prepared(scope, expr)
     }
 
+    /// Evaluates an expression whose only variable is `s`. `None` means that the
+    /// reason why it is no transfer function was reported.
+    pub(crate) fn transfer_function(&mut self, scope: ScopeId, expr: &Expr) -> Option<Rational> {
+        self.prepare(scope, expr);
+        self.with_constants(scope, expr, |expr, constants| expr.transfer_function(constants))
+    }
+
     /// Whether `expr` depends on voltages, currents or time, itself or through
     /// the functions it calls.
     pub(crate) fn varies(&self, scope: ScopeId, expr: &Expr) -> bool {
@@ -493,6 +500,16 @@ impl Scopes {
     }
 
     fn eval_prepared(&mut self, scope: ScopeId, expr: &Expr) -> Option<f64> {
+        self.with_constants(scope, expr, |expr, constants| expr.eval_in(constants))
+    }
+
+    /// Evaluates `expr` with the parameters of `scope` and reports what is wrong.
+    fn with_constants<T>(
+        &mut self,
+        scope: ScopeId,
+        expr: &Expr,
+        evaluate: impl FnOnce(&Expr, &mut dyn Environment) -> Result<T, Diagnostic>,
+    ) -> Option<T> {
         let mut draws = self.draws(scope, expr.span());
         let mut constants = Constants {
             scopes: self,
@@ -501,7 +518,7 @@ impl Scopes {
             used_temperature: false,
             draws: &mut draws,
         };
-        let result = expr.eval_in(&mut constants);
+        let result = evaluate(expr, &mut constants);
         let (failed, used_temperature) = (constants.failed, constants.used_temperature);
         self.used_temperature |= used_temperature;
         draws.errors.into_iter().for_each(|error| self.reports.push(error));
