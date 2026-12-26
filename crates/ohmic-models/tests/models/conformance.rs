@@ -11,6 +11,8 @@ use crate::deck::Deck;
 
 /// Distance between the points of finite differences.
 const STEP: f64 = 2e-5;
+/// How much smaller the step is where the first one is too coarse.
+const FINER: f64 = 100.0;
 
 const DECKS: &[(&str, &str)] = &[
     ("resistor", "r1 a b 2k tc1=1m m=3"),
@@ -88,10 +90,16 @@ struct Differences {
     bends: [Vec<f64>; 2],
 }
 
-fn difference(circuit: &Circuit, x: &[f64], state: &[f64], column: usize) -> Differences {
+fn difference(
+    circuit: &Circuit,
+    x: &[f64],
+    state: &[f64],
+    column: usize,
+    step: f64,
+) -> Differences {
     let at = |factor: f64| {
         let mut moved = x.to_vec();
-        moved[column] += factor * STEP;
+        moved[column] += factor * step;
         // One time step away from `x`: only so do all charges have a derivative.
         let cx = EvalContext { accepted: Some(state), ..circuit.context(&moved, state, STATIC) };
         circuit.evaluate(&cx)
@@ -100,7 +108,7 @@ fn difference(circuit: &Circuit, x: &[f64], state: &[f64], column: usize) -> Dif
     let by_row = |value: &dyn Fn([&Loads; 5], usize) -> f64| -> Vec<f64> {
         (0..x.len()).map(|row| value(points.each_ref(), row)).collect()
     };
-    let slope = |v: [f64; 5]| (v[0] - 8.0 * v[1] + 8.0 * v[3] - v[4]) / (12.0 * STEP);
+    let slope = |v: [f64; 5]| (v[0] - 8.0 * v[1] + 8.0 * v[3] - v[4]) / (12.0 * step);
     let bend = |v: [f64; 5]| (v[0] - 2.0 * v[2] + v[4]).abs();
     Differences {
         slopes: [
@@ -121,21 +129,37 @@ fn derivatives_match(circuit: &Circuit, x: &[f64]) -> Result<(), TestCaseError> 
     let here = circuit.load(x, &state, STATIC);
     prop_assert!(!here.limited);
     for column in 1..x.len() {
-        let Differences { slopes, bends } = difference(circuit, x, &state, column);
-        for row in 1..x.len() {
-            let pairs = [("f", &here.g[row], here.f[row]), ("q", &here.c[row], here.q[row])];
-            for (at, (what, line, value)) in pairs.into_iter().enumerate() {
-                let (exact, estimate) = (line[column], slopes[at][row]);
-                let largest = line.iter().fold(0.0, |most: f64, v| most.max(v.abs()));
-                // Cancellation in the difference, plus corners within its reach.
-                let allowed = 1e-14 * value.abs() / STEP + 1e-5 * largest + bends[at][row] + 1e-28;
-                prop_assert!(
-                    (exact - estimate).abs() <= allowed,
-                    "d{what}[{}]/dx[{}] = {exact:e}, but differences give {estimate:e} at {x:?}",
-                    circuit.topology.unknowns[row].name,
-                    circuit.topology.unknowns[column].name,
-                );
-            }
+        // Far below its threshold a transistor saturates within microvolts,
+        // which only the finer step resolves. A wrong derivative fails both.
+        column_matches(circuit, x, &state, &here, column, STEP)
+            .or_else(|_| column_matches(circuit, x, &state, &here, column, STEP / FINER))?;
+    }
+    Ok(())
+}
+
+/// Compares one column of the matrices with finite differences over `step`.
+fn column_matches(
+    circuit: &Circuit,
+    x: &[f64],
+    state: &[f64],
+    here: &Loads,
+    column: usize,
+    step: f64,
+) -> Result<(), TestCaseError> {
+    let Differences { slopes, bends } = difference(circuit, x, state, column, step);
+    for row in 1..x.len() {
+        let pairs = [("f", &here.g[row], here.f[row]), ("q", &here.c[row], here.q[row])];
+        for (at, (what, line, value)) in pairs.into_iter().enumerate() {
+            let (exact, estimate) = (line[column], slopes[at][row]);
+            let largest = line.iter().fold(0.0, |most: f64, v| most.max(v.abs()));
+            // Cancellation in the difference, plus corners within its reach.
+            let allowed = 1e-14 * value.abs() / step + 1e-5 * largest + bends[at][row] + 1e-28;
+            prop_assert!(
+                (exact - estimate).abs() <= allowed,
+                "d{what}[{}]/dx[{}] = {exact:e}, but differences give {estimate:e} at {x:?}",
+                circuit.topology.unknowns[row].name,
+                circuit.topology.unknowns[column].name,
+            );
         }
     }
     Ok(())
@@ -248,6 +272,10 @@ fn corners_within_reach_of_a_difference_are_no_mistakes() {
     // At this bias the exponential of the inner junction starts its tangent.
     let circuit = Circuit::new(&text("full diode"));
     let x = [0.0, 0.0, -1.519_844_025_874_643_5, 4.078_324_756_014_592_5];
+    derivatives_match(&circuit, &x).unwrap();
+    // The channel saturates at 22 microvolts, and the bias is just inside.
+    let circuit = Circuit::new(&text("simple vdmos"));
+    let x = [0.0, 0.241_641_455_633_914_23, 0.0, 0.241_663_006_821_808_94];
     derivatives_match(&circuit, &x).unwrap();
     let circuit = Circuit::new(&text("switch"));
     for level in SWITCHING {
