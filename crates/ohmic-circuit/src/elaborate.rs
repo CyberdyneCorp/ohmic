@@ -11,8 +11,10 @@ use ohmic_syntax::{Definition, Element, Node, Statement, Subcircuit, Value, Word
 use crate::args::Flat;
 use crate::code;
 use crate::command::Requests;
+use crate::detach::Port;
 use crate::element::{Digital, is_supply};
 use crate::link::Link;
+use crate::outline::MainElement;
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
 use crate::scope::{Ports, Scope, ScopeId, Scopes};
@@ -38,6 +40,8 @@ pub(crate) struct ElementInfo {
 pub(crate) struct Draft {
     pub(crate) spec: ElementSpec,
     pub(crate) link: Link,
+    /// The port of the main circuit behind each terminal.
+    pub(crate) ports: Vec<Option<Port>>,
 }
 
 /// An `A` element, complete except for references to other elements.
@@ -61,6 +65,8 @@ pub(crate) struct Elaborator {
     pub(crate) digital: HashMap<Unknown, Span>,
     pub(crate) globals: HashSet<String>,
     pub(crate) elements: HashMap<String, ElementInfo>,
+    /// See [`Deck::main`](crate::Deck::main).
+    pub(crate) main: Vec<MainElement>,
     /// The degrees of all transfer functions together. Each needs as much memory
     /// as an element, so they share its limit.
     pub(crate) states: usize,
@@ -89,10 +95,15 @@ pub(crate) struct Elaborator {
     /// Whether an element was left out because of an error. References to
     /// missing elements and nodes are then not worth reporting.
     pub(crate) incomplete: bool,
+    /// The nodes that the present statement has named so far, with the port of
+    /// the main circuit behind each.
+    pub(crate) named: Vec<(Unknown, Option<Port>)>,
+    /// The instances in the main circuit, with the number of their ports.
+    pub(crate) main_instances: Vec<(String, usize)>,
     depth: usize,
     instances: usize,
     /// Set when a limit is reached; expansion stops.
-    aborted: bool,
+    pub(crate) aborted: bool,
 }
 
 /// What HSPICE simulates at by default, and takes as the temperature of models.
@@ -108,6 +119,7 @@ impl Elaborator {
             digital: HashMap::new(),
             globals: HashSet::new(),
             elements: HashMap::new(),
+            main: Vec::new(),
             states: 0,
             drafts: Vec::new(),
             code_drafts: Vec::new(),
@@ -123,6 +135,8 @@ impl Elaborator {
             has_global_parameters: false,
             written: HashMap::new(),
             incomplete,
+            named: Vec::new(),
+            main_instances: Vec::new(),
             depth: 0,
             instances: 0,
             aborted: false,
@@ -208,11 +222,18 @@ impl Elaborator {
             if self.aborted || self.scopes.is_stopped() {
                 return;
             }
+            if let Statement::Element(element) = statement
+                && self.is_main(scope)
+            {
+                self.main.push(MainElement::new(element));
+            }
             match statement {
                 Statement::Element(element) if element.letter() == 'x' => {
+                    self.named.clear();
                     self.incomplete |= self.instance(scope, element).is_none();
                 }
                 Statement::Element(element) => {
+                    self.named.clear();
                     self.incomplete |= self.element(scope, element).is_none();
                 }
                 Statement::Command(command) => self.command(scope, command),
@@ -247,14 +268,20 @@ impl Elaborator {
             return None;
         }
         self.check_limits(element.span)?;
+        let name = &element.name.text;
         let mut ports = Ports::default();
+        if caller == ScopeId::MAIN {
+            self.main_instances.push((name.clone(), flat.positional.len()));
+        }
         let names = definition.ports.iter().chain(definition.optional.iter().map(|(port, _)| port));
-        for (port, value) in names.zip(flat.positional) {
+        for (index, (port, value)) in names.zip(flat.positional).enumerate() {
+            let origin = self.origin(caller, (name, index), &value);
+            ports.origins.extend(origin.map(|origin| (port.text.clone(), origin)));
             self.connect_port(&mut ports, port, caller, &value)?;
+            self.name_ports(caller, &port.text);
         }
         let (given, copies) = self.instance_values(caller, &definition, &flat.assigned)?;
         let multiplier = self.scopes[caller].multiplier * copies;
-        let name = &element.name.text;
         self.place(caller, name, (enclosing, &definition), ports, given, multiplier);
         Some(())
     }
@@ -272,6 +299,7 @@ impl Elaborator {
             && is_supply(&full)
             && self.is_digital_global(&full)
         {
+            self.note_node(scope, word);
             ports.unused.insert(port.text.clone(), full);
             return Some(());
         }
@@ -305,6 +333,21 @@ impl Elaborator {
         self.depth += 1;
         self.expand(scope, definition);
         self.depth -= 1;
+        // What comes next is no part of the last statement in there.
+        self.named.clear();
+    }
+
+    /// The port of the main circuit behind a port of an instance, which `value`
+    /// connects. There is only one if somebody wants to know the currents there.
+    fn origin(&self, caller: ScopeId, (name, index): (&str, usize), value: &Value) -> Option<Port> {
+        if !self.scopes.context.terminal_currents {
+            return None;
+        }
+        if caller == ScopeId::MAIN {
+            return Some((name.to_owned(), index));
+        }
+        let Value::Word(word) = value else { return None };
+        self.scopes[caller].ports.origins.get(&word.text).cloned()
     }
 
     fn expand(&mut self, scope: ScopeId, definition: &Subcircuit) {
@@ -393,8 +436,20 @@ impl Elaborator {
     pub(crate) fn add(&mut self, info: ElementInfo, spec: ElementSpec, link: Link) -> Option<()> {
         self.register(info, &spec.name)?;
         self.connected.extend(&spec.terminals);
-        self.drafts.push(Draft { spec, link });
+        let ports = self.ports_behind(&spec.terminals);
+        self.drafts.push(Draft { spec, link, ports });
         Some(())
+    }
+
+    /// The port of the main circuit behind each terminal of the present element.
+    /// Where one node was named several times, the terminals have its names in turn.
+    fn ports_behind(&self, terminals: &[Unknown]) -> Vec<Option<Port>> {
+        let port = |(index, node): (usize, &Unknown)| {
+            let turn = terminals[..index].iter().filter(|before| *before == node).count();
+            let mut names = self.named.iter().filter(|(named, _)| named == node);
+            names.nth(turn).and_then(|(_, port)| port.clone())
+        };
+        terminals.iter().enumerate().map(port).collect()
     }
 
     /// Adds a finished `A` element.
@@ -458,12 +513,38 @@ impl Elaborator {
 
     /// The node that `value` names, created on first use.
     pub(crate) fn terminal(&mut self, scope: ScopeId, value: &Value) -> Option<Unknown> {
-        if let Value::Word(Word { text, .. }) = value {
-            return Some(self.node(scope, text));
+        if let Value::Word(word) = value {
+            self.note_node(scope, word);
+            let node = self.node(scope, &word.text);
+            self.named.push((node, self.scopes[scope].ports.origins.get(&word.text).cloned()));
+            return Some(node);
         }
         let message = "expected the name of a node";
         self.scopes.error(code::INCOMPLETE_ELEMENT, message, value.span());
         None
+    }
+
+    fn is_main(&self, scope: ScopeId) -> bool {
+        self.scopes[scope].path.is_empty()
+    }
+
+    /// Notes that an element of the main circuit names a node.
+    pub(crate) fn note_node(&mut self, scope: ScopeId, word: &Word) {
+        if self.is_main(scope)
+            && let Some(element) = self.main.last_mut()
+        {
+            element.nodes.push((word.clone(), None));
+        }
+    }
+
+    /// Notes which port the newest nodes of an element of the main circuit belong to.
+    pub(crate) fn name_ports(&mut self, scope: ScopeId, port: &str) {
+        if self.is_main(scope)
+            && let Some(element) = self.main.last_mut()
+        {
+            let new = element.nodes.iter_mut().rev().take_while(|(_, port)| port.is_none());
+            new.for_each(|(_, name)| *name = Some(port.to_owned()));
+        }
     }
 
     pub(crate) fn node(&mut self, scope: ScopeId, name: &str) -> Unknown {

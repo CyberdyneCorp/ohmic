@@ -38,6 +38,7 @@ fn circuit() -> Circuit {
         nodesets: Vec::new(),
         initial_conditions: vec![(node, 0.25)],
         events: None,
+        detached: None,
     }
 }
 

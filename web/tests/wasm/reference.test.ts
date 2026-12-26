@@ -3,7 +3,7 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { ANALYSIS_NAMES, COMMANDS, OPTIONS } from "../../src/editor/reference/commands";
 import { ELEMENTS, SOURCE_WORDS, WAVEFORMS } from "../../src/editor/reference/elements";
-import { CONSTANTS, FUNCTIONS } from "../../src/editor/reference/functions";
+import { CONSTANTS, FUNCTIONS, RANDOM_FUNCTIONS } from "../../src/editor/reference/functions";
 import { MODELS } from "../../src/editor/reference/models";
 import { loadWasm, simulate } from "./load";
 
@@ -171,6 +171,10 @@ test("functions and constants", () => {
     // `acosh` starts at 1.
     const first = name === "acosh" ? "2+v(a)" : "v(a)";
     const values = [first, "0", "1", "2", "3"].slice(0, count).join(",");
+    expect([name, said(`${name}(${values})`)]).toEqual([name, ""]);
+  }
+  for (const [name, syntax] of RANDOM_FUNCTIONS) {
+    const values = ["1", "0.1", "3"].slice(0, syntax.split(",").length).join(",");
     expect([name, said(`${name}(${values})`)]).toEqual([name, ""]);
   }
   for (const [name] of CONSTANTS) expect([name, said(name)]).toEqual([name, ""]);

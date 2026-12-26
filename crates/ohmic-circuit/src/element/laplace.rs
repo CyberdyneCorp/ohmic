@@ -9,27 +9,31 @@ use std::sync::Arc;
 
 use ohmic_base::rational::RationalError;
 use ohmic_base::{Dialect, Rational, Span};
-use ohmic_syntax::{Expr, Value, Word};
+use ohmic_syntax::{Expr, TransferFunction, Value, Word};
 
 use super::Parts;
 use crate::code;
 use crate::elaborate::Elaborator;
 
 /// What a source with a transfer function reads, and the function.
-pub(super) type Filter = (Arc<Expr>, Arc<Rational>);
+pub(super) type Filtered = (Arc<Expr>, Transfer);
+
+/// A function of `s`, and how much later the output comes.
+#[derive(Clone, Debug)]
+pub(super) struct Transfer {
+    pub(super) ratio: Arc<Rational>,
+    pub(super) delay: f64,
+}
 
 /// How finely `LTspice` samples the function, and what HSPICE says instead.
 /// Here the function is solved as differential equations.
-const SAMPLING: [&str; 6] = ["window", "nfft", "mtol", "delf", "delta", "maxf"];
+const SAMPLING: [&str; 7] = ["window", "nfft", "mtol", "delf", "delta", "maxf", "level"];
 
 impl Elaborator {
     /// The function given as `laplace=function` in `LTspice`. The outer `None`
     /// is an error that was reported.
     #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
-    pub(super) fn assigned_function(
-        &mut self,
-        parts: &mut Parts<'_>,
-    ) -> Option<Option<Arc<Rational>>> {
+    pub(super) fn assigned_function(&mut self, parts: &mut Parts<'_>) -> Option<Option<Transfer>> {
         if self.scopes.dialect != Dialect::Ltspice {
             return Some(None);
         }
@@ -46,7 +50,7 @@ impl Elaborator {
     /// `laplace {input} = {function}`, or a form of HSPICE. The inner `None`
     /// stands for a source of another kind.
     #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
-    pub(super) fn filter_form(&mut self, parts: &mut Parts<'_>) -> Option<Option<Filter>> {
+    pub(super) fn filter_form(&mut self, parts: &mut Parts<'_>) -> Option<Option<Filtered>> {
         let is_hspice = self.scopes.dialect == Dialect::Hspice;
         let form = parts.args.positional.word(0);
         let is_listed = form == Some("laplace") || form == Some("pole") && has_slash(parts);
@@ -66,7 +70,7 @@ impl Elaborator {
     }
 
     /// `laplace {input} = {function}`.
-    fn transform(&mut self, parts: &mut Parts<'_>) -> Option<Filter> {
+    fn transform(&mut self, parts: &mut Parts<'_>) -> Option<Filtered> {
         parts.args.positional.next();
         let input = self.next(parts)?;
         let function = self.next(parts)?;
@@ -78,9 +82,14 @@ impl Elaborator {
         Some((input, self.function_of_s(parts, function)?))
     }
 
-    fn function_of_s(&mut self, parts: &Parts<'_>, expr: &Expr) -> Option<Arc<Rational>> {
-        let function = self.scopes.transfer_function(parts.scope, expr)?;
-        self.proper(function, expr.span())
+    fn function_of_s(&mut self, parts: &Parts<'_>, expr: &Expr) -> Option<Transfer> {
+        let TransferFunction { ratio, delay } = self.scopes.transfer_function(parts.scope, expr)?;
+        if !(delay >= 0.0 && delay.is_finite()) {
+            let message = format!("the output would come {} s before the input", -delay);
+            self.scopes.error(code::BAD_VALUE, message, expr.span());
+            return None;
+        }
+        Some(Transfer { ratio: self.proper(ratio, expr.span())?, delay })
     }
 
     /// Refuses a function that grows without limit, as a derivative does.
@@ -100,7 +109,7 @@ impl Elaborator {
 
     /// `laplace in+ in- k0 k1 ... / d0 d1 ...` or
     /// `pole in+ in- a az1 fz1 ... / b ap1 fp1 ...`.
-    fn listed_function(&mut self, parts: &mut Parts<'_>) -> Option<Filter> {
+    fn listed_function(&mut self, parts: &mut Parts<'_>) -> Option<Filtered> {
         let by_poles = parts.args.positional.word(0) == Some("pole");
         parts.args.positional.next();
         let first = self.next_word(parts)?;
@@ -128,7 +137,10 @@ impl Elaborator {
             scale.multiply(&read(&numerator)?)?.multiply(&read(&denominator)?.invert()?)
         });
         match function {
-            Ok(function) => Some((Arc::new(input), self.proper(function, parts.span)?)),
+            Ok(function) => {
+                let ratio = self.proper(function, parts.span)?;
+                Some((Arc::new(input), Transfer { ratio, delay: 0.0 }))
+            }
             Err(error) => {
                 let message = format!("this transfer function cannot be used: {error}");
                 self.scopes.error(code::BAD_VALUE, message, parts.span);
@@ -165,12 +177,10 @@ impl Elaborator {
         Some(lists)
     }
 
-    fn ignore_sampling(&mut self, parts: &mut Parts<'_>) {
+    pub(super) fn ignore_sampling(&mut self, parts: &mut Parts<'_>) {
         while let Some((key, _)) = self.take(parts, &SAMPLING) {
             let name = &key.name.text;
-            let message = format!(
-                "`{name}` has no effect: the transfer function is solved exactly, not sampled"
-            );
+            let message = format!("`{name}` has no effect: the response is not sampled");
             self.scopes.warn(code::INFORMATION_IGNORED, message, key.name.span);
         }
     }

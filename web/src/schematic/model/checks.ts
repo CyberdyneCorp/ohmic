@@ -1,11 +1,14 @@
 /** What is wrong with a drawing. Values and topology that only need reading. */
 
+import { lowerName } from "./case";
 import type { SchematicComponent, SchematicProblem } from "../../contracts";
+import { prefixOf, shapeOf } from "./block";
 import { definitionOf, isElement } from "./catalogue";
+import { windingsOf } from "./elements";
 import { isGroundName, type Net } from "./connectivity";
-import { elementName, isNodeName, labelsOf } from "./names";
+import { elementName, isNodeName, isWord, labelsOf } from "./names";
 import type { Circuit } from "./netlist";
-import { cleaned, doubtAbout, mistakeIn, parametersInUse, parseNumber, valueOf } from "./values";
+import { cleaned, doubtAbout, mistakeOf, parametersInUse, parseNumber, valueOf } from "./values";
 
 type Severity = SchematicProblem["severity"];
 
@@ -43,7 +46,7 @@ const nodeAt = ({ nodes }: Circuit, { id }: SchematicComponent, pin: string): st
 
 /** Pins that are connected inside a part, so that a voltage has a reference. */
 function innerGroups(component: SchematicComponent): string[][] {
-  const pins = definitionOf(component.kind).pins.map(({ name }) => name);
+  const pins = shapeOf(component).pins.map(({ name }) => name);
   switch (component.kind) {
     case "transformer":
       return [
@@ -72,7 +75,9 @@ function missingGround(circuit: Circuit, elements: SchematicComponent[]): Schema
   const spread = () => {
     const before = reached.size;
     for (const { component, nodes } of groups) {
-      if (!nodes.some((node) => reached.has(node)) && component.kind !== "opamp") continue;
+      // Nobody knows what these connect inside.
+      const isOpaque = component.kind === "opamp" || component.kind === "block";
+      if (!nodes.some((node) => reached.has(node)) && !isOpaque) continue;
       for (const node of nodes) reached.add(node);
     }
     return reached.size > before;
@@ -90,23 +95,27 @@ function missingGround(circuit: Circuit, elements: SchematicComponent[]): Schema
 }
 
 function badName(component: SchematicComponent): SchematicProblem[] {
-  const { prefix, title } = definitionOf(component.kind);
+  const { title } = definitionOf(component.kind);
+  const prefix = prefixOf(component);
   const name = component.name.trim();
-  if (/^\w+$/.test(name) && name.toLowerCase().startsWith(prefix.toLowerCase())) return [];
+  const isRight = /^[a-z]/i.test(name) && name.toLowerCase().startsWith(prefix.toLowerCase());
+  if (isWord(name) && isRight) return [];
   const message = `${name || title}: the name must start with ${prefix}, then letters and digits`;
   return [problem("error", message, component)];
 }
 
 /** Names of all elements that a component becomes. */
 function elementNames(component: SchematicComponent): string[] {
-  const name = elementName(component).toLowerCase();
+  const name = lowerName(elementName(component));
   if (component.kind === "potentiometer") return [`${name}a`, `${name}b`];
-  if (component.kind === "transformer") return [name, `l${name}p`, `l${name}s`];
+  if (component.kind === "transformer") {
+    return [name, ...windingsOf(component).map(lowerName)];
+  }
   return [name];
 }
 
 function repeatedNames(circuit: Circuit, elements: SchematicComponent[]): SchematicProblem[] {
-  const used = new Set(circuit.probes.flatMap(({ source }) => source?.toLowerCase() ?? []));
+  const used = new Set(circuit.probes.flatMap(({ source }) => source ? lowerName(source) : []));
   return elements.flatMap((component) => {
     const names = elementNames(component);
     const taken = names.some((name) => used.has(name));
@@ -119,7 +128,7 @@ function badValues(component: SchematicComponent): SchematicProblem[] {
   return parametersInUse(component).flatMap((parameter) => {
     const text = valueOf(component, parameter);
     const about = `${component.name}: ${parameter.label.toLowerCase()}`;
-    const mistake = mistakeIn(parameter, text);
+    const mistake = mistakeOf(component, parameter, text);
     if (mistake) return [problem("error", `${about} ${mistake}`, component)];
     const doubt = doubtAbout(parameter, text);
     return doubt ? [problem("warning", `${about} is ${cleaned(text)}. ${doubt}`, component)] : [];
@@ -140,7 +149,7 @@ function badLimits(component: SchematicComponent): SchematicProblem[] {
 }
 
 function shorted(circuit: Circuit, component: SchematicComponent): SchematicProblem[] {
-  const { pins } = definitionOf(component.kind);
+  const { pins } = shapeOf(component);
   const [first, ...others] = pins.map(({ name }) => nodeAt(circuit, component, name));
   if (others.length === 0 || others.some((node) => node !== first)) return [];
   if (component.kind === "voltage-source") {
@@ -180,13 +189,13 @@ function badLabels(circuit: Circuit): SchematicProblem[] {
     const used = circuit.names.get(net) ?? "";
     const bad = labels.filter(({ name }) => !isNodeName(name));
     const ignored = labels.filter(({ name }) => {
-      const other = isGroundName(name) ? "0" : name.trim().toLowerCase();
+      const other = isGroundName(name) ? "0" : lowerName(name.trim());
       return isNodeName(name) && other !== used;
     });
     const lonely = net.pins.every(({ component }) => !isElement(component.kind));
     return [
       ...bad.map((label) =>
-        problem("error", `Label "${label.name}": use letters, digits and _ only`, label),
+        problem("error", `Label "${label.name}": spaces, commas, brackets and quotes cannot be in the name of a node`, label),
       ),
       ...ignored.map((label) =>
         problem("warning", `The node ${used} has a second name, ${label.name}`, label),

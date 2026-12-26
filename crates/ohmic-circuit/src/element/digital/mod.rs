@@ -159,9 +159,8 @@ impl Elaborator {
         }
         // The supply is not a node of the circuit before something needs it.
         let supply = [self.next_word(&mut parts)?, self.next_word(&mut parts)?];
-        let nodes: Option<Vec<Unknown>> =
-            (0..nodes).map(|_| self.digital_terminal(&mut parts)).collect();
-        let nodes = nodes?;
+        self.note_supply(scope, &supply);
+        let nodes = self.digital_terminals(&mut parts, &shape)?;
         let timing = match shape.timing() {
             Some(kind) => Some(self.digital_model(&mut parts, kind)?),
             None => None,
@@ -231,8 +230,30 @@ impl Elaborator {
         self.scopes.model(parts.scope, &word, &[kind])
     }
 
+    /// Names the supply in a drawing, unless it is the usual one.
+    fn note_supply(&mut self, scope: ScopeId, supply: &[Word; 2]) {
+        for (word, port) in supply.iter().zip(["vcc", "gnd"]) {
+            if !is_supply(&word.text) {
+                self.note_node(scope, word);
+                self.name_ports(scope, port);
+            }
+        }
+    }
+
+    fn digital_terminals(&mut self, parts: &mut Parts<'_>, shape: &Shape) -> Option<Vec<Unknown>> {
+        let mut nodes = Vec::with_capacity(shape.inputs() + shape.outputs());
+        for (count, port) in [(shape.inputs(), "in"), (shape.outputs(), "out")] {
+            for _ in 0..count {
+                nodes.push(self.digital_terminal(parts)?);
+            }
+            self.name_ports(parts.scope, port);
+        }
+        Some(nodes)
+    }
+
     fn digital_terminal(&mut self, parts: &mut Parts<'_>) -> Option<Unknown> {
         let word = self.next_word(parts)?;
+        self.note_node(parts.scope, &word);
         Some(self.node(parts.scope, &word.text))
     }
 
@@ -301,6 +322,7 @@ impl Elaborator {
     /// Completes the network once all statements are read. The supplies of
     /// digital parts get their usual voltages if nothing else drives them.
     pub(crate) fn finish_digital(&mut self) {
+        self.named.clear();
         self.connect_controls();
         self.warn_of_weak_supply();
         let is_complete = self.add_interfaces();

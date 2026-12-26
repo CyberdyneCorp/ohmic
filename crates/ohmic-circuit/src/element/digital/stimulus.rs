@@ -68,7 +68,9 @@ impl Elaborator {
             return None;
         }
         let supply = [self.next_word(&mut parts)?, self.next_word(&mut parts)?];
+        self.note_supply(scope, &supply);
         let nodes = (0..width).map(|_| self.digital_terminal(&mut parts)).collect::<Option<_>>()?;
+        self.name_ports(scope, "out");
         let io = self.digital_model(&mut parts, "uio")?;
         let mut reader = Reader {
             scope,

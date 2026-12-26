@@ -81,18 +81,36 @@ impl History {
 
 /// The rate of change of the charges at a new point:
 /// `rate * q + history`, with `history` made from earlier points.
+///
+/// The trapezoidal rule uses the last rate, so that an error in a rate alternates
+/// from step to step. A charge that decides a voltage does not notice. But in the
+/// equation of a derivative, `y + dq/dt = 0`, the rate is all there is, and
+/// after a corner in `q` the result would jump up and down forever. These equations
+/// have backward differentiation of the same order, which has no such memory:
+/// `y + r q + h = 0`. To keep one factor `rate` for all charges it is multiplied by
+/// `rate / r`.
 #[derive(Clone, Debug)]
 pub(crate) struct Formula {
     /// Factor on the new charge.
     pub(crate) rate: f64,
     /// The part from earlier points, by unknown.
     pub(crate) history: Vec<f64>,
+    /// The equations of derivatives.
+    derivatives: Vec<usize>,
+    /// The factor on them.
+    factor: f64,
 }
 
 impl Formula {
-    /// Reserves storage for `unknowns` charges.
-    pub(crate) fn new(unknowns: usize) -> Self {
-        Self { rate: 0.0, history: vec![0.0; unknowns] }
+    /// Reserves storage for `size` charges. The `derivatives` are the equations of
+    /// derivatives among them.
+    pub(crate) fn new(size: usize, derivatives: Vec<usize>) -> Self {
+        Self { rate: 0.0, history: vec![0.0; size], derivatives, factor: 1.0 }
+    }
+
+    /// What multiplies the `y` in the equation of a derivative, less 1.
+    pub(crate) fn excess(&self) -> f64 {
+        self.factor - 1.0
     }
 
     /// Prepares the step to `time`. Order 1 is backward Euler for both
@@ -112,8 +130,10 @@ impl Formula {
             {
                 *term = -self.rate * charge - rate;
             }
+            self.differentiate(time, history);
             return;
         }
+        self.factor = 1.0;
         let points = &history.points;
         let order = order as usize;
         self.history.fill(0.0);
@@ -129,10 +149,23 @@ impl Formula {
         }
     }
 
+    /// Replaces the trapezoidal rule in the equations of derivatives.
+    fn differentiate(&mut self, time: f64, history: &History) {
+        let [latest, before] = [&history.points[0], &history.points[1]];
+        let times = [latest.time, before.time];
+        let weights = [0, 1].map(|j| lagrange_slope(time, times.into_iter(), j));
+        self.factor = self.rate / -(weights[0] + weights[1]);
+        for &row in &self.derivatives {
+            let sum = weights[0] * latest.charge[row] + weights[1] * before.charge[row];
+            self.history[row] = self.factor * sum;
+        }
+    }
+
     /// The rate of change of each charge.
     pub(crate) fn rates(&self, charge: &[f64], rates: &mut Vec<f64>) {
         rates.clear();
         rates.extend(charge.iter().zip(&self.history).map(|(q, term)| self.rate * q + term));
+        self.derivatives.iter().for_each(|row| rates[*row] /= self.factor);
     }
 }
 

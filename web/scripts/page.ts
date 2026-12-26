@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import { histogram } from "./histogram.ts";
+import { escape } from "./html.ts";
 import { speedRows } from "./speed.ts";
 
 const web = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -22,10 +23,6 @@ const COMMANDS: Record<string, (text: string) => string> = {
   histogram,
   speed: speedRows,
 };
-
-export function escape(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
 
 function read(path: string): string {
   const file = [join(web, path), join(web, "..", path)].find(existsSync);

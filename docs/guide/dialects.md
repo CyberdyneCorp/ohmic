@@ -70,7 +70,9 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `agauss`, `gauss`, `aunif`, `unif`, `limit(nominal, variation)` | The nominal value | – | `gauss(x)` is random |
 | Other functions | `sign(x,y)`, `db` | `stp`, `m`, `r`, `p`, `img` | `fabs`, `u`, `buf`, `inv`, `round`, `cbrt`, `hypot`, `gauss`, `flat`, `mc` |
 | Names | – | `TEMP`, `VT`, `GMIN` | `temp` |
-| `ddt`, `sdt`, `idt`, `delay`, `absdelay` | Error | Error | Error |
+| `ddt(x)`; `sdt(x)`, `idt(x, start)` | `ddt` in ngspice; [all](netlist.md#elements) work in every dialect | `ddt`, `sdt` | Yes; a reset as the third argument is an error |
+| Of a complex value in `.print ac` | `db(x)` is in decibels without a sign | `m(x)`, `p(x)` in radians, `r(x)`, `img(x)` | As ngspice |
+| `idtmod`, `delay`, `absdelay` | Error | Error | Error |
 
 ### Elements
 
@@ -84,13 +86,20 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `Laplace=function of s` after the controls of `E` and `G`, or in `B` | – | – | Yes; `window`, `nfft` and `mtol` give a warning |
 | `LAPLACE in+ in- k0 k1 ... / d0 d1 ...` and `POLE in+ in- a az1 fz1 ... / b ap1 fp1 ...` | Yes, also `SCALE`; `MAXF` and `DELF` give a warning, `TC1`, `TC2`, `max` and `min` an error | – | – |
 | `^` in a function of `s` | Power | Power | Power |
-| `FREQ`, `CHEBYSHEV` | Error | Error | Error |
+| `FREQ {expression} = [MAG\|DB] [RAD\|DEG] [R_I] (f,m,p) ... [DELAY=t]`, a [table over frequency](netlist.md#sources-over-frequency) | – | Yes; an error in `.tran` | The same |
+| `FREQ in+ in- f1,a1,p1 ...` | Yes, with `SCALE`; an error in `.tran`. `DELF`, `MAXF`, `LEVEL` give a warning | – | – |
+| `HERTZ` in expressions | Yes | Yes | Yes |
+| `exp(-s*T)` as a factor in a function of `s` | – | Yes | Yes |
+| `CHEBYSHEV` | Error | Error | Error |
 | `Rser`, `Lser`, `RLshunt`, `Rpar`, `Cpar` of `C` | – | – | Yes |
 | `Rser`, `Rpar`, `Cpar` of `L`; `Rser`, `Cpar` of `V`; `Rpar` of a `B` current | – | – | Yes |
 | `V=`, `Irms=`, `mfg=`, `tol=` and other data of a part | – | – | Warning |
 | `R=expression` that varies, without braces | – | – | Yes |
-| `Q=` and `Flux=`, magnetic cores | – | – | Error |
+| `Q=` and `Flux=` with `x` as the voltage or current of the element | – | – | Yes |
+| Magnetic cores, `Hc= Bs= Br= ...` | – | – | Error |
+| `C1 a b POLY c0 c1 ...`, `L1 a b POLY l0 l1 ...`: the value is `c0 + c1 x + ...` of the voltage or current | Yes | – | – |
 | Value of an `R`, `C` or `L` model as a factor | – | Yes | – |
+| `VC1`, `VC2` of `C` models and `IL1`, `IL2` of `L` models | – | Yes; no coupling with `K` then | – |
 | `[name]` as the substrate of `Q` | – | Yes | – |
 | Fourth node of a power MOSFET, equal to its source | – | – | Yes |
 | `PWL` with relative times, `+1u` | – | Yes | Yes |
@@ -167,6 +176,7 @@ holds for level 1, too.
 | `.probe`, `.backanno`, `.wave` | Warning | Warning | Warning |
 | `.four frequency harmonics v(out)` | – | Yes | Yes; the number of periods may follow, but not -1 |
 | `.noise v(out) V1` with the frequencies of the first `.ac` | Yes | Yes | – |
+| Last number of `.noise`: [the noise of each element](analyses.md#noise-of-each-element) | At every frequency | At every frequency | At every so many, as in ngspice |
 | `.mc`, `.wcase`, `.savebias`, `.four` as `.fourier` | – | Error | – |
 
 ## Good to know

@@ -155,8 +155,19 @@ The PSpice A/D Reference Guide of version 16.5 forbids the use of its contents f
 [parity table](guide/dialects.md) lists what works; every such row has a test. The largest gap is lines with losses
 in the words of HSPICE and PSpice.
 Transfer functions become states with charges, scaled by the Newton polygon of the denominator, so that every
-analysis takes them as it takes a capacitor. Functions that are no ratio of polynomials, such as `exp(-s)`, would need
-a convolution and are errors.
+analysis takes them as it takes a capacitor. A factor `exp(-s*T)` is a line without losses between two sources. Other
+functions of `s`, and tables over frequency in `.tran`, would need a convolution with a response that nothing makes causal, and
+are errors. For small signals, tables and `hertz` add to the entries of `G + j omega C` through `DeviceModel::dispersion`.
+
+**Expressions with a memory.** `ddt` and `idt` in the expression of an element become unknowns with equations of their
+own, `y - dx/dt = 0` and `dy/dt - x = 0`, so that only the engine integrates. The trapezoidal rule has no damping for
+the first kind, whose result is the rate itself, so these rows alone have the backward differentiation of second
+order. Capacitors and inductors whose value is an expression rest on them; those with a charge or flux are charges
+themselves.
+
+**Outputs.** What `.save` and `.print` compute is a program with the unknowns and device quantities as inputs. Small signals
+use the same program with complex numbers. Whether every step has a complex value is decided once, when the netlist is read, so
+that a function of real numbers is refused and not applied to a real part.
 
 **Server.** `ohmic-server` answers HTTP requests over the session API. A netlist from the network is
 not trusted: file access goes through one trait, `NetlistFiles`, and compiling as well as simulating
@@ -166,7 +177,12 @@ client, plain HTTP passes proxies, and a client can continue after a break.
 **Web page.** `ohmic-wasm` compiles the session API to WebAssembly, and `web` puts a schematic editor, a netlist
 editor and an oscilloscope around it. GitHub Pages serves it as static files and cannot send the headers that shared
 memory needs, so there is one thread: a simulation runs in a worker, and stopping it ends the worker. The page has no
-scripts, sweeps on several cores or compiled models. Every example deck is compared with the native program.
+scripts, sweeps on several cores or compiled models. The editor also draws netlists: the compiler takes a netlist
+apart, and the page places and wires the parts; a second reading of the drawing checks that nothing changed.
+Every example deck is compared with the native program.
+The drawing can show its currents as moving charges. For this the engine reports the current into every terminal when
+`LoadContext::terminal_currents` asks for it: a second set of the devices, in which every terminal is a node of its own,
+is evaluated once more at each finished point. The results stay the same bit for bit, and no source of 0 V is added.
 `.github/workflows/pages.yml` tests the page for every pull request and publishes it from `main`.
 
 ### Coverage of the ngspice examples
@@ -190,7 +206,7 @@ About 30 decks moved to the third row because the first message was about someth
 | Digital libraries and nodes that are digital and analog. ngspice refuses 19 of them | 21 |
 | Models that are not defined under their own name, most of them binned BSIM models | 19 |
 | `shell`, which is off by default | 9 |
-| `ddt()` in expressions, and `agauss()`, which exists since then | 4 |
+| `ddt()` in expressions, and `agauss()`. Both exist since then | 4 |
 
 A deck can count in several rows. Both tables are from before BSIM3, BSIM4 and models in bins existed here, so
 the rows that name them are too high now. The survey has not been repeated.

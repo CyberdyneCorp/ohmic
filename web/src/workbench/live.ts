@@ -27,7 +27,12 @@ export class Live {
   }
 
   isDue(now: number): boolean {
+    return this.isOn && this.#hasRun && this.isQuick(now);
+  }
+
+  /** Whether another run takes so little time that nobody has to ask for it. */
+  isQuick(now: number): boolean {
     const taken = this.#start === null ? this.#duration : now - this.#start;
-    return this.isOn && this.#hasRun && taken <= SLOW;
+    return taken <= SLOW;
   }
 }

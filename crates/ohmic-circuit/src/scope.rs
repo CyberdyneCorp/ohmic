@@ -8,16 +8,18 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Random, Rational, Span, Unknown};
+use ohmic_base::{Diagnostic, Random, Span, Unknown};
 use ohmic_device::{ModelCard, Options, SizeBin};
 use ohmic_syntax::code as syntax;
 use ohmic_syntax::{
-    Command, Dialect, Environment, Expr, Function, Subcircuit, Symbol, Value, Word,
+    Command, Dialect, Environment, Expr, Function, Subcircuit, Symbol, TransferFunction, Value,
+    Word,
 };
 
 use crate::changes::Changes;
 use crate::code;
 use crate::context::LoadContext;
+use crate::detach::Port;
 use crate::draws::{Draws, Seed};
 use crate::outside::OutsideModels;
 use crate::report::Reports;
@@ -95,6 +97,9 @@ pub(crate) struct Ports {
     /// The full names of digital supplies of `PSpice` that nothing had used when
     /// the instance was made. They only become nodes when something does.
     pub(crate) unused: HashMap<String, String>,
+    /// The port of the main circuit behind each of these ports, if currents into
+    /// terminals are wanted.
+    pub(crate) origins: HashMap<String, Port>,
 }
 
 impl Scope {
@@ -349,7 +354,11 @@ impl Scopes {
 
     /// Evaluates an expression whose only variable is `s`. `None` means that the
     /// reason why it is no transfer function was reported.
-    pub(crate) fn transfer_function(&mut self, scope: ScopeId, expr: &Expr) -> Option<Rational> {
+    pub(crate) fn transfer_function(
+        &mut self,
+        scope: ScopeId,
+        expr: &Expr,
+    ) -> Option<TransferFunction> {
         self.prepare(scope, expr);
         self.with_constants(scope, expr, |expr, constants| expr.transfer_function(constants))
     }
@@ -357,7 +366,11 @@ impl Scopes {
     /// Whether `expr` depends on voltages, currents or time, itself or through
     /// the functions it calls.
     pub(crate) fn varies(&self, scope: ScopeId, expr: &Expr) -> bool {
-        let direct = |expr: &Expr| expr.has_probes() || expr.names().any(|name| name == "time");
+        let direct = |expr: &Expr| {
+            expr.has_probes()
+                || expr.names().any(|name| matches!(name, "time" | "hertz"))
+                || expr.calls().any(|name| matches!(name, "idt" | "sdt"))
+        };
         let mut waiting: Vec<String> = expr.calls().map(str::to_owned).collect();
         let mut seen: Vec<String> = Vec::new();
         let mut varies = direct(expr);

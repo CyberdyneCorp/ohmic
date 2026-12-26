@@ -35,6 +35,7 @@ export class Scope implements ScopeHandle, Desk {
   readonly #root: HTMLElement;
   readonly #canvas = h("canvas", { role: "img" });
   readonly #screen: HTMLElement;
+  readonly #now = h("div", { class: "scope-now", "aria-hidden": "true", hidden: true });
   readonly #empty = h("p", { class: "scope-empty" });
   readonly #bar = h("div", { class: "scope-bar" });
   readonly #controls = h("div", { class: "scope-controls" });
@@ -50,6 +51,8 @@ export class Scope implements ScopeHandle, Desk {
   #plot: Plot | null = null;
   #layout: Layout | null = null;
   #hover: number | null = null;
+  /** The time that the drawing of the circuit shows. */
+  #time: number | null = null;
   /** The controls on the page, and what they were made for. */
   #parts: Control[] = [];
   #shape = "";
@@ -64,6 +67,7 @@ export class Scope implements ScopeHandle, Desk {
       "div",
       { class: "scope-screen", tabindex: 0, role: "group", "aria-label": `Screen. ${HELP}` },
       this.#canvas,
+      this.#now,
       this.#empty,
     );
     this.#root = h(
@@ -110,6 +114,11 @@ export class Scope implements ScopeHandle, Desk {
     const current = this.#scene?.table;
     const next = having.find(({ key }) => key === current?.key) ?? having[0];
     if (next) this.change({ channels, table: next.key });
+  }
+
+  showTime(time: number | null): void {
+    this.#time = time;
+    this.#markTime();
   }
 
   destroy(): void {
@@ -259,6 +268,7 @@ export class Scope implements ScopeHandle, Desk {
     this.#canvas.hidden = !this.#plot;
     this.#empty.hidden = Boolean(this.#plot);
     if (!this.#plot) {
+      this.#now.hidden = true;
       this.#empty.textContent = emptyText(this.#result, scene);
       return;
     }
@@ -271,7 +281,22 @@ export class Scope implements ScopeHandle, Desk {
     if (this.#canvas.height !== high) this.#canvas.height = high;
     const painter = new Painter(context, themeOf(this.#root));
     this.#layout = painter.paint(this.#plot, { width, height, ratio }, this.#overlay());
+    this.#markTime();
     this.#canvas.setAttribute("aria-label", this.#description());
+  }
+
+  /** An element of its own, so that the traces are not drawn again in every frame. */
+  #markTime(): void {
+    const plot = this.#plot;
+    const area = this.#layout?.area;
+    const hasTime = this.#scene?.view === "time" && plot !== null && plot.kind !== "plane";
+    const share = hasTime && this.#time !== null ? shareAt(plot.axis, this.#time) : NaN;
+    const isInside = area !== undefined && share >= 0 && share <= 1;
+    this.#now.hidden = !isInside;
+    if (!isInside) return;
+    const { style } = this.#now;
+    style.transform = `translate(${(area.left + share * area.width).toFixed(1)}px, ${area.top}px)`;
+    style.height = `${area.height}px`;
   }
 
   #overlay(): Overlay {

@@ -50,7 +50,7 @@ const ROWS: Row[] = [
     "l",
     "Inductor",
     "L1 a b value [ic=]",
-    "The value is in henries. ic is the current at the start of .tran with uic.",
+    "The value is in henries, and may be an expression. flux={expression} gives the flux instead. ic is the current at the start of .tran with uic.",
     "L${1} ${a} ${b} ${1u}",
     2,
     "l",
@@ -90,7 +90,7 @@ const ROWS: Row[] = [
     "e",
     "Voltage-controlled voltage source",
     "E1 + - c+ c- gain  or  E1 + - value={expression}",
-    "Also takes poly(n), table {expression} (x,y) ... and laplace {expression} = {function of s}",
+    "Also takes poly(n), table {expression} (x,y) ... laplace {expression} = {function of s}, which may have a factor exp(-s*T), and freq {expression} = (f,dB,degrees) ... for .ac",
     "E${1} ${out} 0 ${in} 0 ${10}",
     4,
     "",
@@ -100,7 +100,7 @@ const ROWS: Row[] = [
     "g",
     "Voltage-controlled current source",
     "G1 from to c+ c- transconductance  or  G1 from to value={expression}",
-    "Also takes poly(n), table {expression} (x,y) ... and laplace {expression} = {function of s}",
+    "Also takes poly(n), table {expression} (x,y) ... laplace {expression} = {function of s}, which may have a factor exp(-s*T), and freq {expression} = (f,dB,degrees) ... for .ac",
     "G${1} ${from} ${to} ${in} 0 ${1m}",
     4,
     "",
@@ -129,8 +129,8 @@ const ROWS: Row[] = [
   [
     "b",
     "Expression source",
-    "B1 + - v={expression}  or  i={expression}",
-    "The expression can read v(a), v(a,b), i(Vname), time and temper.",
+    "B1 + - v={expression}  or  B1 from to i={expression}",
+    "The expression can read v(a), v(a,b), i(Vname), time and temper. With i=, m= puts equal sources in parallel.",
     "B${1} ${out} 0 v={${v(in)*2}}",
     2,
     "",
@@ -200,7 +200,7 @@ const ROWS: Row[] = [
     "m",
     "MOSFET",
     "M1 d g s b model w= l= [ad= as= pd= ps= m=]",
-    "Levels 1 to 3, BSIM3 or BSIM4, of type nmos or pmos.",
+    "Of type nmos or pmos: levels 1 to 3, or BSIM3 and BSIM4. A model of type vdmos has no node b.",
     "M${1} ${d} ${g} ${s} ${b} ${model} w=${10u} l=${1u}",
     4,
     "nmos pmos",
@@ -278,7 +278,19 @@ export const ELEMENTS: readonly ElementReference[] = ROWS.map(
   }),
 );
 
-const BY_LETTER = new Map(ELEMENTS.map((element) => [element.letter, element]));
+/** What Ohmic knows but this page cannot do. Completion does not offer it. */
+export const COMPILED_ELEMENT: ElementReference = {
+  letter: "n",
+  title: "Compiled Verilog-A model",
+  syntax: "N1 nodes model [name=value ...]",
+  summary: "A device from a file that .osdi loads. Only a build of the command line program with the feature osdi can.",
+  template: "",
+  nodes: null,
+  models: [],
+  parameters: [],
+};
+
+const BY_LETTER = new Map([...ELEMENTS, COMPILED_ELEMENT].map((element) => [element.letter, element]));
 
 /** Finds an element by its name, such as `R1`. */
 export function findElement(name: string): ElementReference | undefined {

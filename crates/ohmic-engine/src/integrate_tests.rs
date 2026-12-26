@@ -15,7 +15,7 @@ const UNEVEN: [f64; 7] = [1.0, 0.7, 0.55, 0.2, -0.1, -0.5, -0.6];
 #[test]
 fn constant_steps_give_the_textbook_coefficients() {
     let history = history(&[0.0, -1.0, -2.0, -3.0], |t| if t == 0.0 { 1.0 } else { 0.0 }, |_| 0.0);
-    let mut formula = Formula::new(2);
+    let mut formula = Formula::new(2, Vec::new());
     for (order, rate, weight) in [(1, 1.0, -1.0), (2, 1.5, -2.0), (3, 11.0 / 6.0, -3.0)] {
         formula.prepare(Integration::Gear, order, 1.0, &history);
         assert!((formula.rate - rate).abs() < 1e-14);
@@ -25,7 +25,7 @@ fn constant_steps_give_the_textbook_coefficients() {
 
 #[test]
 fn a_formula_of_order_k_is_exact_for_degree_k_on_uneven_steps() {
-    let mut formula = Formula::new(2);
+    let mut formula = Formula::new(2, Vec::new());
     let mut rates = Vec::new();
     for (method, highest) in [(Integration::Gear, 6), (Integration::Trapezoidal, 2)] {
         for order in 1..=highest {
@@ -36,6 +36,21 @@ fn a_formula_of_order_k_is_exact_for_degree_k_on_uneven_steps() {
             formula.rates(&[0.0, power(1.25)], &mut rates);
             assert!((rates[1] - slope(1.25)).abs() < 1e-10, "{method:?} {order}: {rates:?}");
         }
+    }
+}
+
+#[test]
+fn the_equation_of_a_derivative_forgets_an_error_of_the_last_rate() {
+    // A parabola, whose slopes so far are recorded with an error.
+    let power = |t: f64| (t - 0.3).powi(2);
+    let history = history(&UNEVEN, power, |t| 2.0 * (t - 0.3) + 5.0);
+    let mut rates = Vec::new();
+    for (derivatives, error) in [(vec![], 5.0), (vec![1], 0.0)] {
+        let mut formula = Formula::new(2, derivatives);
+        formula.prepare(Integration::Trapezoidal, 2, 1.25, &history);
+        formula.rates(&[0.0, power(1.25)], &mut rates);
+        assert!(((rates[1] - 1.9).abs() - error).abs() < 1e-10, "{rates:?}");
+        assert!(formula.excess() >= 0.0);
     }
 }
 

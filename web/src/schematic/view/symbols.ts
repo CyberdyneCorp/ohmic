@@ -84,8 +84,12 @@ const SYMBOLS: Record<ComponentKind, SymbolShape> = {
   pnp: { lines: BIPOLAR, filled: arrow(16, -5.7, -LEAD_X, LEAD_Y), body: BIPOLAR_BODY },
   nmos: { lines: `${MOSFET}M15 0H30V8`, filled: arrow(15.5, 0, -1, 0, 7) },
   pmos: { lines: `${MOSFET}M15 0H30V-8`, filled: arrow(27, 0, 1, 0, 7) },
+  "nmos-body": { lines: `${MOSFET}M15 0H40`, filled: arrow(15.5, 0, -1, 0, 7) },
+  "pmos-body": { lines: `${MOSFET}M15 0H40`, filled: arrow(27, 0, 1, 0, 7) },
   njf: { lines: JFET, filled: arrow(13, 0, 1, 0, 7) },
   pjf: { lines: JFET, filled: arrow(4, 0, -1, 0, 7) },
+  // Its size depends on its pins: see `block.ts`.
+  block: { lines: "" },
   opamp: {
     lines: "M0 0H10M0 20H10M42 10H50M10 -12V32L42 10ZM13 0H18M13 20H18M15.5 17.5V22.5",
     body: "M10 -12V32L42 10Z",

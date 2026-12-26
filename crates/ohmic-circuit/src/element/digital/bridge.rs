@@ -94,6 +94,7 @@ impl Elaborator {
     }
 
     fn digital_node(&mut self, parts: &Parts<'_>, word: &Word) -> Option<Unknown> {
+        self.note_node(parts.scope, word);
         let node = self.node(parts.scope, &word.text);
         if node.is_ground() {
             let message = "ground cannot be a digital node; `$D_LO` is always zero";

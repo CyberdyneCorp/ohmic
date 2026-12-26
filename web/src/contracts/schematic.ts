@@ -1,7 +1,7 @@
 /** Schematics and the components that they are made of. */
 
 /** Grows when saved schematics need a conversion. */
-export const SCHEMATIC_VERSION = 1;
+export const SCHEMATIC_VERSION = 2;
 
 /** Places are whole numbers of grid steps. x goes right, y goes down. */
 export interface GridPoint {
@@ -29,9 +29,12 @@ export type ComponentKind =
   | "pnp"
   | "nmos"
   | "pmos"
+  | "nmos-body"
+  | "pmos-body"
   | "njf"
   | "pjf"
   | "opamp"
+  | "block"
   | "voltage-probe"
   | "current-probe";
 
@@ -77,7 +80,7 @@ export function emptySchematic(): SchematicDocument {
   };
 }
 
-export type ComponentGroup = "wiring" | "passive" | "sources" | "semiconductors" | "amplifiers";
+export type ComponentGroup = "wiring" | "passive" | "sources" | "semiconductors" | "amplifiers" | "blocks";
 
 export interface ParameterDefinition {
   key: string;
@@ -103,7 +106,7 @@ export interface ComponentDefinition {
   title: string;
   /** The letter that names in the netlist start with, or an empty text. */
   prefix: string;
-  /** In the order of the netlist statement. */
+  /** In the order of the netlist statement. Those of a `block` depend on its values. */
   pins: PinDefinition[];
   parameters: ParameterDefinition[];
 }

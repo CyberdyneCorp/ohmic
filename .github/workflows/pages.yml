@@ -60,6 +60,7 @@ jobs:
       - name: Install Chromium and its system libraries
         working-directory: web
         run: npx playwright install --with-deps chromium
+      # Its last step adds the API documentation of the crates to web/dist.
       - run: just web-ci
       - name: Keep the traces of failed browser tests
         if: failure()

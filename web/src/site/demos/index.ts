@@ -12,6 +12,7 @@ import { CHECK_DECKS, CHECKS } from "./checks";
 import { CIRCUITS } from "./circuits";
 import { CURVES } from "./curves";
 import { Live, type LiveOptions, whenNear } from "./live";
+import { Loop } from "./loop";
 import {
   CENTRE,
   inverterDeck,
@@ -58,6 +59,14 @@ class Demo {
     return tube;
   }
 
+  /** Moving charges on a drawing, with a button below it. */
+  loop(drawing: string): Loop {
+    const loop = new Loop(this.element.querySelector(drawing)!);
+    this.slot("charges").replaceChildren(loop.button);
+    this.#context.onDestroy(() => loop.destroy());
+    return loop;
+  }
+
   /** `deck` gives the netlist that the link to the simulator opens. */
   live(show: LiveOptions["show"], deck: () => string): Live {
     const live = new Live({ key: this.element.dataset["demo"] ?? "", queue: this.#context.queue, show });
@@ -75,7 +84,11 @@ function mountInstrument(demo: Demo): void {
   const tube = demo.tube("Voltages of the circuit on the panel over time");
   let knobs: Knob[] = [];
   const deck = () => circuit?.deck(knobs[0]?.value ?? 0, knobs[1]?.value ?? 0) ?? "";
-  const live = demo.live((result) => circuit && tube.draw(circuit.picture(result)), deck);
+  const loop = demo.loop('[data-circuit="ringing"]');
+  const live = demo.live((result) => {
+    if (circuit) tube.draw(circuit.picture(result));
+    if (circuit?.id === "ringing") loop.show(result);
+  }, deck);
   const label = () => {
     const drawing = demo.element.querySelector(`[data-circuit="${circuit?.id}"]`);
     knobs.forEach((knob, index) => {

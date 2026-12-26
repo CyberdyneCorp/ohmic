@@ -107,6 +107,22 @@ export interface WaveformSet {
   complete: boolean;
 }
 
+/**
+ * The current into every terminal of every element, for the picture of moving
+ * charges. It is not one of the results of the user: tables, the oscilloscope
+ * and saved files leave it out.
+ */
+export interface TerminalCurrents {
+  /** The `WaveformSet.id` that it belongs to: an `op` or a `tran`. */
+  table: number;
+  /** Such as `r1` and 0 for its first terminal. Positive currents flow into the element. */
+  terminals: readonly { element: string; index: number }[];
+  /** In seconds, or a single zero. A long analysis has fewer times here than rows. */
+  times: Float64Array;
+  /** In amperes: all terminals at the first time, then all at the second and so on. */
+  values: Float32Array;
+}
+
 /** A `.meas` result. Either `value` or `error` is `null`. */
 export interface Measurement {
   name: string;
@@ -183,6 +199,8 @@ export interface SimulationResult {
   progress: SimulationProgress;
   points: PointResult[];
   sets: WaveformSet[];
+  /** At the first point of the sweep, and only if the request asked for it. */
+  currents: TerminalCurrents[];
 }
 
 /** One value of the operating point. */

@@ -41,6 +41,13 @@
 
   --focus: #0a5bbd;
 
+  /* The moving picture on the paper: wires by voltage, and the charges on them. */
+  --volt-below: #1450b8;
+  --volt-zero: #7d7a6d;
+  --volt-above: #c04a00;
+  --charge: #22251f;
+  --charge-edge: #f8f6ef;
+
   /* The channel colours on panels: rings of knobs, and names of signals. */
   --channel-1-panel: #724c00;
   --channel-2-panel: #0e6553;
@@ -119,6 +126,12 @@
     --good: #83d6a8;
 
     --focus: #8cc2ff;
+
+    --volt-below: #5fa8ff;
+    --volt-zero: #858272;
+    --volt-above: #ff9a45;
+    --charge: #f7f3e6;
+    --charge-edge: #20211d;
 
     --channel-1-panel: #f0c25a;
     --channel-2-panel: #72dcb8;

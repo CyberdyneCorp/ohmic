@@ -142,6 +142,8 @@ fn examples_give_the_results_they_state() {
         ("envelope_detector", "high", 0.960_59, 1e-3),
         ("envelope_detector", "low", 0.316_92, 1e-3),
         ("saturating_transformer", "vpeak", 2.5107, 2e-3),
+        ("saturating_choke", "current", 3.1148, 1e-4),
+        ("saturating_choke", "energy", 2.4625e-3, 1e-4),
     ] {
         let ran = ohmic(&["run", &format!("examples/{deck}.cir"), "--json", "--strict"]);
         assert_eq!(ran.code, 0, "{deck}: {}", ran.stderr);
@@ -209,6 +211,16 @@ fn the_divider_prints_its_operating_point_as_a_table() {
     let ran = ohmic(&["run", "examples/divider.cir"]);
     assert_eq!((ran.code, ran.stderr.as_str()), (0, ""));
     assert_eq!(ran.stdout, "Operating point\n  v(in)    12 V\n  i(vin)  -4 mA\n  v(out)    4 V\n");
+}
+
+#[test]
+fn decibels_and_angles_keep_their_sign_in_the_table() {
+    let deck =
+        "t\nV1 a 0 ac 1\nR1 a b 9k\nR2 b 0 1k\n.ac lin 1 1 1\n.print ac db(v(b)/v(a)) vdb(b)\n";
+    let ran = with_deck(&["run", "-"], deck);
+    assert_eq!((ran.code, ran.stderr.as_str()), (0, ""));
+    assert!(ran.stdout.contains("db(v(b)/v(a))      -20      -20   -20"), "{}", ran.stdout);
+    assert!(ran.stdout.contains("vdb(b)             -20      -20   -20"), "{}", ran.stdout);
 }
 
 #[test]
@@ -571,21 +583,58 @@ fn ratings_in_a_model_are_a_warning() {
     assert_eq!(ran.code, 2, "a typing error is not a rating");
 }
 
-/// Every block marked `spice deck` in the guide is a complete netlist.
+/// Runs a netlist of the documentation. `output` holds lines of what the program prints, with every
+/// error and warning, so that none goes unnoticed.
+fn check_documented(deck: &str, output: &str) -> Result<(), String> {
+    let ran = with_deck(&["run", "-"], deck);
+    let printed: Vec<&str> = ran.stdout.lines().chain(ran.stderr.lines()).map(str::trim).collect();
+    let shown: Vec<&str> = output.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    if let Some(line) = shown.iter().find(|line| !printed.contains(line)) {
+        return Err(format!(
+            "the program does not print `{line}`, but\n{}\n{}",
+            ran.stdout, ran.stderr
+        ));
+    }
+    let is_message = |line: &&&str| {
+        ["error:", "error[", "warning:", "warning["].iter().any(|start| line.starts_with(start))
+    };
+    if let Some(line) = printed.iter().filter(is_message).find(|line| !shown.contains(line)) {
+        return Err(format!("the text does not tell of `{line}`"));
+    }
+    let fails = shown.iter().any(|line| line.starts_with("error:") || line.starts_with("error["));
+    if fails == (ran.code == 0) {
+        return Err(format!("exit code {}", ran.code));
+    }
+    Ok(())
+}
+
+/// Every block marked `spice deck` in the documentation is a complete netlist. A block `text output`
+/// right below it, or below the text that follows, shows what the program prints.
 #[test]
-fn netlists_in_the_guide_work() {
+fn netlists_in_the_documentation_work() {
     let mut decks = 0;
-    for entry in std::fs::read_dir(root().join("docs/guide")).unwrap() {
-        let path = entry.unwrap().path();
-        let text = std::fs::read_to_string(&path).unwrap();
-        for block in text.split("```spice deck\n").skip(1) {
-            let deck = block.split("```").next().unwrap();
-            let ran = with_deck(&["run", "-", "--strict"], deck);
-            assert_eq!(ran.code, 0, "{}:\n{deck}\n{}", path.display(), ran.stderr);
-            decks += 1;
+    for folder in ["docs", "docs/guide", "docs/tutorial", "docs/library"] {
+        for entry in std::fs::read_dir(root().join(folder)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|extension| extension != "md") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for rest in text.split("```spice deck\n").skip(1) {
+                let (deck, below) = rest.split_once("```").unwrap();
+                let output: Vec<&str> = below
+                    .split("```text output\n")
+                    .skip(1)
+                    .filter_map(|block| block.split("```").next())
+                    .collect();
+                if let Err(problem) = check_documented(deck, &output.concat()) {
+                    panic!("{}:\n{deck}\n{problem}", path.display());
+                }
+                decks += 1;
+            }
         }
     }
-    assert!(decks >= 3, "only {decks} netlists found");
+    assert!(decks >= 18, "only {decks} netlists found");
 }
 
 /// Runs a deck and returns one of its measurements.
