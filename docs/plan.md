@@ -112,8 +112,8 @@ Rules for the GPU path:
 | **M7 Full ngspice list** | C API, periodic noise and quasi-periodic RF, remaining models, CIDER | Parity table has no open row |
 
 M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2, the OSDI host of M3,
-S-parameters and Touchstone files of M4, with the statements, interfaces and test circuits for its HB and PSS
-([design](../crates/ohmic-rf/DESIGN.md)) but neither method, scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
+S-parameters, Touchstone files and HB of M4, with the statements, interfaces and test circuits for its PSS
+([design](../crates/ohmic-rf/DESIGN.md)) but not that method, scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
 digital models of M6.
 
 **Server.** `ohmic-server` answers HTTP requests over the session API. A netlist from the network is

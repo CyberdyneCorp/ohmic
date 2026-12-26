@@ -309,13 +309,17 @@ fn every_analysis_draws_new_noise() {
     assert!((0.7e-3..1.0e-3).contains(&values[1]), "{values:?}");
 }
 
-/// The command reaches the analysis, which does not exist yet.
+/// `hb` makes plots; `pss` reaches the analysis, which does not exist yet.
 #[test]
 fn periodic_analyses_are_commands() {
-    let (report, shown) = run(PULSE, "pss 1k 1m out 64 6\nhb 1k 5\nhb 1k");
-    let expected = ["`.pss` is not supported yet", "`.hb` is not supported yet", "expected `.hb"];
-    assert_eq!((report.errors, shown.errors.len()), (3, 3), "{:?}", shown.errors);
+    let (report, shown) =
+        run(PULSE, "pss 1k 1m out 64 6\nhb 1k\nhb 100k 5\nsetplot hb2\nprint mag(v(in))[0]");
+    let expected = ["`.pss` is not supported yet", "expected `.hb"];
+    assert_eq!((report.errors, shown.errors.len()), (2, 2), "{:?}", shown.errors);
     for (found, expected) in shown.errors.iter().zip(expected) {
         assert!(found.contains(expected), "{found}");
     }
+    // The pulse of 5 V is up for half of the period, and for one of its edges.
+    let mean: f64 = shown.out.split('=').nth(1).unwrap().trim().parse().unwrap();
+    assert!((mean - 2.5).abs() < 0.05, "{}", shown.out);
 }

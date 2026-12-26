@@ -75,6 +75,7 @@ fn point_title(dataset: &Dataset) -> &'static str {
         "tf" => "Transfer function",
         "sens" => "Sensitivity",
         "pz" => "Poles and zeros",
+        "hberror" => "Estimated errors",
         _ => "Values",
     }
 }

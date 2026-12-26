@@ -62,6 +62,7 @@ fn heading(analysis: &str) -> &str {
         "pssfreq" => "Periodic steady state, harmonics",
         "hb" => "Harmonic balance",
         "hbtime" => "Harmonic balance, waveforms",
+        "hberror" => "Harmonic balance, estimated errors",
         "integrated noise" => "Integrated noise",
         other => other,
     }

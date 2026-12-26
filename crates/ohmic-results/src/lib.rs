@@ -36,8 +36,9 @@ pub const DISTORTION: [&str; 5] = ["disto2", "disto3", "distosum", "distodiff", 
 pub const SHOOTING: [&str; 2] = ["pss", "pssfreq"];
 
 /// The analysis names of the tables of `.hb`: the harmonics or the products of
-/// two tones, and with one tone the waveforms over one period.
-pub const BALANCE: [&str; 2] = ["hb", "hbtime"];
+/// two tones, with one tone the waveforms over one period, and the estimated
+/// errors, which are single values.
+pub const BALANCE: [&str; 3] = ["hb", "hbtime", "hberror"];
 
 /// What a column measures, which sets its unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -119,6 +120,7 @@ impl TableInfo {
         let Some(first) = self.variables.first() else { return false };
         match self.analysis {
             "op" | "tf" | "pz" | raw::INTEGRATED_NOISE => false,
+            name if name == BALANCE[2] => false,
             "sens" => first.quantity == Quantity::Frequency,
             _ => true,
         }

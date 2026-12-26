@@ -92,13 +92,12 @@ fn the_check_finds_a_wrong_amplitude() {
     case.check_table(&answer(&case, 1.01), 1e-3);
 }
 
-/// Goes away with the first method; the other one keeps its half.
+/// Goes away with the method.
 #[test]
 fn methods_that_do_not_exist_yet_say_so() {
     let case = case("rc_filter");
     let error = |spec| case.run(&spec).err().unwrap().to_string();
     assert!(error(case.shooting().unwrap()).contains("`.pss` is not supported yet"));
-    assert!(error(case.balance().unwrap()).contains("`.hb` is not supported yet"));
 }
 
 #[test]

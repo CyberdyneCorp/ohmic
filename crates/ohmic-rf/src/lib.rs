@@ -28,9 +28,10 @@ pub const fn handles(spec: &AnalysisSpec) -> bool {
 /// Runs `.pss` or `.hb` and writes its tables to `run.sink`.
 ///
 /// `.pss` makes `pss`, the waveforms over one period, and `pssfreq`, their
-/// harmonics. `.hb` makes `hb`, the harmonics or products, and for one tone
-/// `hbtime`, the waveforms. Nothing is written before the solution is known, so
-/// an analysis that fails leaves no table behind. The circuit is not changed.
+/// harmonics. `.hb` makes `hberror`, the estimated errors, `hb`, the harmonics or
+/// products, and for one tone `hbtime`, the waveforms. Nothing is written before
+/// the solution is known, so an analysis that fails leaves no table behind. The
+/// circuit is not changed.
 pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
     match spec {
         AnalysisSpec::PeriodicSteadyState(request) => {
@@ -43,10 +44,12 @@ pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResu
             tables::spectrum(circuit, "pssfreq", &spectrum, run)
         }
         AnalysisSpec::HarmonicBalance(request) => {
-            let balance::Balanced { mut spectrum, orbit } = balance::solve(circuit, request, run)?;
+            let balance::Balanced { mut spectrum, orbit, accuracy } =
+                balance::solve(circuit, request, run)?;
             if let Some(oscillation) = request.oscillator {
                 spectrum.align(oscillation);
             }
+            tables::errors(circuit, "hberror", accuracy.as_ref(), run)?;
             tables::spectrum(circuit, "hb", &spectrum, run)?;
             orbit.map_or(Ok(()), |orbit| tables::waveforms(circuit, "hbtime", &orbit, run))
         }

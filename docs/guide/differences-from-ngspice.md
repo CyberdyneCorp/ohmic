@@ -7,8 +7,8 @@ Most netlists for the supported elements and analyses run unchanged. This page l
 These are errors that name the statement, unless noted.
 
 - In [scripts](scripts.md): drawing, text in backquotes, and less common commands.
-- `.pss` and `.hb`. The [statements](analyses.md#periodic-steady-state) are read and checked, but the methods
-  are not written yet, so running one is an error.
+- `.pss`. The [statement](analyses.md#periodic-steady-state) is read and checked, but the method is not written yet, so
+  running it is an error. `.hb` works here, and does not in ngspice 47.
 - XSPICE code models other than those in [digital parts](mixed-signal.md), the noise of `gain`, and an
   `adc_bridge` with one input and several outputs.
 - Elements `U`, `O`, `T`, `Y`, `P` (transmission lines) and `Z` (MESFET).

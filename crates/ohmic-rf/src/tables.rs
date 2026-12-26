@@ -3,8 +3,9 @@
 use ohmic_base::SimResult;
 use ohmic_device::Circuit;
 use ohmic_engine::toolkit::unknown_table;
-use ohmic_results::{Quantity, Run, Variable};
+use ohmic_results::{Quantity, Run, TableInfo, Variable};
 
+use crate::balance::Accuracy;
 use crate::orbit::Orbit;
 use crate::spectrum::Spectrum;
 
@@ -51,6 +52,26 @@ pub(crate) fn spectrum(
         row.extend(amplitudes[1..].iter().flat_map(|value| [value.re, value.im]));
         run.sink.row(&row)?;
     }
+    run.sink.end()
+}
+
+/// Writes the estimated errors of harmonic balance, or NaN if there are none.
+pub(crate) fn errors(
+    circuit: &Circuit,
+    name: &'static str,
+    accuracy: Option<&Accuracy>,
+    run: &mut Run<'_>,
+) -> SimResult<()> {
+    let shares = accuracy.map(|found| [&found.truncation, &found.aliasing, &found.omitted]);
+    let row = shares.map_or([f64::NAN; 3], |shares| shares.map(|share| share.value));
+    let variable = |name: &str| Variable { name: name.to_owned(), quantity: Quantity::Other };
+    run.sink.begin(&TableInfo {
+        analysis: name,
+        title: circuit.title.clone(),
+        complex: false,
+        variables: ["truncation", "aliasing", "omitted"].map(variable).to_vec(),
+    })?;
+    run.sink.row(&row)?;
     run.sink.end()
 }
 

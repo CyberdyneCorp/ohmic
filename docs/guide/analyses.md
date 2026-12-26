@@ -129,8 +129,8 @@ D1 out 0  dm
 
 ## Periodic steady state
 
-The statements below are read and checked, but **neither method is written yet**: running one ends with
-"not supported yet". They are listed so that netlists can be prepared.
+Harmonic balance works. `.pss` is read and checked, but **not written yet**: running it ends with "not supported yet". It is
+listed so that netlists can be prepared.
 
 | Statement | Method |
 | --- | --- |
@@ -147,8 +147,43 @@ The statements below are read and checked, but **neither method is written yet**
 - `points` per period below twice the highest harmonic plus one are raised, with a warning.
 - MOS transistors of level 1 always use the [conserving gate charge](accuracy.md#charge-on-floating-mos-gates) here.
   A warning tells when that differs from `.tran`; `.options moscharge=conserving` makes both the same.
-- Results will be `pss` and `hbtime` (waveforms over one period) and `pssfreq` and `hb` (peak amplitudes by frequency, as complex
-  numbers). These are also the names for `.meas`. For `.print` they are `pss` and `hb`.
+- Results are `hb` (peak amplitudes by frequency, as complex numbers), `hbtime` (waveforms over one period, for one tone) and
+  `hberror` (below). Those of `.pss` will be `pss` and `pssfreq`. These are also the names for `.meas`. For
+  `.print` they are `hb` and `pss`.
+
+### Are there enough harmonics?
+
+`.hb` estimates its own error with twice the harmonics and points, and reports it in the table `hberror`. Each value is that of
+the worst node or branch, as a share of half its swing.
+
+| Column | Meaning | If it is too large |
+| --- | --- | --- |
+| `truncation` | Change of the amplitudes shown, if the harmonics left out were there | More `harmonics` |
+| `aliasing` | Change of the amplitudes shown, with more points in time | More `points` |
+| `omitted` | Largest amplitude that was left out, which the waveforms lack | More `harmonics` |
+
+These are estimates, not bounds. With few harmonics the true error has been up to three times as large. A value near or above 1
+means that the result is of no use. There is no warning besides the table, so look at it, or measure it with
+`.meas hberror lost find truncation`. The values are not numbers if the check would take more than 2 GiB.
+
+```spice deck
+Rectifier in its steady state
+V1 in 0 sin(0 5 10k)
+D1 in out dm
+C1 out 0 1u
+R1 out 0 1k
+.model dm d(is=1n n=1.8 rs=0.5)
+.hb 10k 60
+.meas hbtime ripple pp v(out)
+.meas hberror lost find truncation
+.end
+```
+
+### When harmonic balance is the right choice
+
+- Good: circuits that settle slowly, crystal oscillators, two tones without a common period, small distortion.
+- Poor: ideal switches and other sharp edges, which need hundreds of harmonics. Relaxation oscillators and very long chains of gates may not converge.
+- A solution is not checked for stability. A circuit with several steady states gives one of them.
 
 ## Choosing what to keep
 

@@ -5,9 +5,9 @@ This crate finds the steady state of circuits whose sources repeat, and of oscil
 | Method | Statement | Module | State |
 | --- | --- | --- | --- |
 | Shooting | `.pss` | `shooting` | Interface only: `solve` returns "not supported yet" |
-| Harmonic balance, one or two tones | `.hb` | `balance` | Interface only: `solve` returns "not supported yet" |
+| Harmonic balance, one or two tones | `.hb` | `balance` | Done |
 
-Everything around the two `solve` functions exists and is tested: statements, script commands, sources, evaluation at many
+Everything around the two methods exists and is tested: statements, script commands, sources, evaluation at many
 times, transforms, results and test circuits.
 
 ## Who changes what
@@ -20,7 +20,7 @@ The two methods can be written at the same time.
 | Harmonic balance | `src/balance.rs`, more files below `src/balance/`, `tests/balance.rs` |
 | Shared; keep changes small and additive | everything else |
 
-Each method also removes its half of `methods_that_do_not_exist_yet_say_so` (`tests/references.rs`) and of
+Shooting also removes `methods_that_do_not_exist_yet_say_so` (`tests/references.rs`), its part of
 `ohmic-session/tests/periodic.rs`, and the words "not written yet" for it in `docs/guide/analyses.md`,
 `scripts.md`, `differences-from-ngspice.md`, `docs/plan.md` and here.
 
@@ -97,7 +97,8 @@ each with devices of its own. Results are the same bits for any number of thread
 `Tolerances` turns `reltol`, `vntol` and `abstol` into an allowed error for an unknown or for an equation. The size of a
 signal is its largest value over the period, not its value at one time.
 
-- `.hb` uses these for the residual of every product and for the last change.
+- `.hb` uses a thousandth of these for the residual of every product and for the last change, so that small products are
+  right too. This costs Newton's method about one iteration.
 - `.pss` has a tolerance of its own, for the difference between the ends of the period relative to the size of each
   unknown, as in ngspice.
 - The steps within a period use `settings::tightened`, a thousandth of the tolerances. The outer iteration sees their error as
@@ -124,7 +125,7 @@ There the frequency is exact and `node` only has to exist.
 
 The release 47 of ngspice has no working `.hb`. The first four arguments follow the `hb` command of its later sources, and
 the others have names. An oscillator needs `osc`, since `.hb` could otherwise return the unstable rest state without notice.
-`osc` in a circuit that is driven, or an autonomous circuit without `osc`, is for `balance` to report.
+`osc` in a circuit that is driven, or an autonomous circuit without `osc`, is an error of `balance`.
 
 | Table | Content | Plot name in raw files |
 | --- | --- | --- |
@@ -132,6 +133,7 @@ the others have names. An oscillator needs `osc`, since `.hb` could otherwise re
 | `pssfreq` | Harmonics | `Frequency Domain Periodic Steady State Analysis`, as ngspice |
 | `hb` | Harmonics, or products of two tones | `Harmonic Balance Analysis` |
 | `hbtime` | Waveforms over one period, for one tone | `Time Domain Harmonic Balance Analysis` |
+| `hberror` | Estimated errors, one value each | `Harmonic Balance Error Estimate` |
 
 Amplitudes are complex, where ngspice has real magnitudes.
 
@@ -158,21 +160,85 @@ Find `x0` with `x(T; x0) = x0`, by Newton's method over the charges or the unkno
 - Kundert, White, Sangiovanni-Vincentelli, "Steady-State Methods for Simulating Analog and Microwave Circuits", 1990; Aprille
   and Trick, Proc. IEEE 60, 1972.
 
-## Advice for harmonic balance
+## Harmonic balance
 
 For each product, `F(f) + j 2 pi f Q(f) = 0`, where `F` and `Q` are the transforms of `f` and `q` at the points of the `Grid`.
+The unknowns are real: for each node and branch the constant part, then real and imaginary part of every product.
 
-- `Grid::synthesise` gives the values at each time, `evaluate` the samples, `Grid::analyse` the residual.
-  `tests/evaluation.rs` checks this equation with exact solutions.
-- The matrix couples product `k` with `l` through `G(k - l) + j 2 pi f_k C(k - l)` and the conjugate part through `k + l`.
-  `Grid::coefficient` gives these for any product, kept or not. Unknowns are real, so use the real and imaginary parts.
-- Factorise directly while the circuit is small. Otherwise use GMRES with the block of each product, taken from the mean `G`
-  and `C`, as preconditioner.
-- For an oscillator, the frequency replaces the imaginary part of the fundamental of the observed quantity as unknown.
-  `Grid::retune` moves the times along. Start from a settled transient, or force the oscillation with a probe source whose
-  current goes to zero, and never accept a fundamental of zero.
-- Default times per period are more than the least, so that harmonics beyond the last do not fold back.
-- Kundert and Sangiovanni-Vincentelli, IEEE Trans. CAD 5, 1986; Ngoya and others, Int. J. Microwave CAE 5, 1995 (probe).
+| File in `src/balance` | Content |
+| --- | --- |
+| `fourier.rs`, `transform.rs` | FFT for any length, in one or two dimensions |
+| `linear.rs` | Derivatives at every time, and the product of the whole matrix with a vector |
+| `direct.rs`, `krylov.rs`, `solver.rs` | The two ways to solve, and the choice |
+| `newton.rs` | Residual, iteration, and what an oscillator adds |
+| `settling.rs`, `oscillator.rs` | Transient analyses that give a first guess |
+| `accuracy.rs` | Estimates of the error |
+
+### Linear equations
+
+The matrix couples product `k` with `l` through `G(k - l) + j 2 pi f_k C(k - l)` and the conjugate part through `k + l`. It is
+the exact derivative of the residual, since both come from the same times; a test compares it with differences.
+
+- Up to 150 000 entries it is factorised directly.
+- Beyond, GMRES solves it with the block of each product, from the mean `G` and `C`, as preconditioner. The residual is
+  weighed by the tolerance of each unknown. The memory for its vectors is limited to 1 GiB.
+- If GMRES fails, or takes more than 100 iterations where the matrix has at most 3 million entries, the rest of the analysis uses
+  the direct way. That has a limit of 10 million entries, and is an error beyond.
+
+Never transform currents and charges in the same FFT. The rounding error of a current, multiplied by the angular frequency as if
+it were a charge, is 1e-7 of the current at 1 GHz.
+
+### Convergence
+
+1. One tone: a transient analysis of up to 16 periods, until one differs from the last by less than 5 %, then Newton's method. This
+   also selects the state that the circuit takes from rest, if there are several.
+2. Two tones, linear circuits, or if this fails: Newton's method from the operating point.
+3. Source stepping, reported as a fallback.
+
+An oscillator adds its frequency as unknown, and as equation that the fundamental of the observed quantity is a cosine.
+
+1. A transient analysis with a small disturbance shows amplitude and frequency. If it is steady, Newton's method follows.
+2. Otherwise a source holds the fundamental at a given amplitude (Ngoya and others, Int. J. Microwave CAE 5, 1995). The amplitude
+   grows from near zero until the source has nothing to add. This takes no longer for a crystal than for a circuit of low quality.
+3. A fundamental that vanished is rejected, as rest is a solution too.
+
+### Error estimate
+
+The solution is evaluated with twice the harmonics and times. The residual at the products left out gives their amplitudes to first
+order, and their effect on the products kept is `truncation`. The residual that appears at the products kept is `aliasing`.
+Each is relative to half the swing of the same unknown, and the worst unknown counts. `Accuracy::warning` words a
+warning above 1 %; it is not shown yet, for lack of a way to send warnings from an analysis.
+
+### Measurements
+
+Release build on a shared machine with 20 cores and a load of about 13; the best of five runs. Errors are relative to the largest
+amplitude, against the stored answers. "Settled transient" is one of Ohmic with 1000 steps per period.
+
+| Circuit | Harmonics | Time | Error | Settled transient: time | Error |
+| --- | --- | --- | --- | --- | --- |
+| `rc_filter` | 5 | 0.6 ms | 1.0e-15 | 4.2 ms | 4.5e-6 |
+| `rlc_filter` | 5 | 1.0 ms | 1.9e-15 | 10 ms | 3.8e-4 |
+| `square_rc` | 60 | 2.5 ms | 2.7e-5 | 2.5 ms | 4.3e-6 |
+| `van_der_pol` | 7 | 5.9 ms | 2.2e-7 | 152 ms | 3.2e-6 |
+| `rectifier` | 60 | 28 ms | 6.5e-6 | 134 ms | 5.6e-5 |
+| `clipper` | 40 | 18 ms | 1.0e-4 | 30 ms | 7.0e-6 |
+| `mos_amplifier` | 20 | 8.5 ms | 2.6e-5 | 15 ms | 3.5e-6 |
+| `bipolar_amplifier` | 20 | 12 ms | 1.9e-7 | 561 ms | 2.9e-6 |
+| `lc_oscillator` | 15 | 23 ms | 8.1e-4 | 423 ms | 9.3e-6 |
+| `ring_oscillator` | 20 | 24 ms | 2.9e-5 | 242 ms | 1.7e-5 |
+| `two_tone_filter` | 2, 2 | 3.0 ms | 7.2e-16 | | |
+| `multiplier` | 2, 2 | 3.9 ms | 1.1e-15 | | |
+| `diode_mixer` | 16, 3 | 153 ms | 2.1e-5 | | |
+
+The error against the number of harmonics falls exponentially, faster for smooth circuits. It ends at the error of the answer.
+
+| Circuit | 5 | 10 | 20 | 40 | 80 | Error of the answer |
+| --- | --- | --- | --- | --- | --- | --- |
+| `rectifier` | 3.7e-1 | 7.7e-2 | 1.4e-3 | 3.1e-5 | 6.0e-6 | 1.6e-5 |
+| `clipper` | 6.7e-2 | 1.8e-2 | 8.9e-4 | 1.0e-4 | 3.5e-6 | 2.2e-6 |
+| `mos_amplifier` | 9.2e-3 | 4.8e-4 | 2.6e-5 | 1.8e-6 | 3.7e-7 | 7.0e-7 |
+| `lc_oscillator` | 5.5e-2 | 4.4e-3 | 1.3e-4 | 4.6e-6 | 1.8e-6 | 4.9e-6 |
+| `ring_oscillator` | 1.8e-3 | 6.9e-4 | 2.9e-5 | 4.0e-6 | 2.1e-6 | 6.2e-6 |
 
 ## Test circuits
 
@@ -212,7 +278,12 @@ cargo test --release -p ohmic-rf --test references -- --ignored --nocapture
 
 ## Not done
 
-- Both methods.
+- Shooting.
+- Harmonic balance: circuits with sharp edges in many places. GMRES then needs a preconditioner that knows how the matrix changes
+  over time. A chain of 400 inverters and a bipolar astable multivibrator with 60 harmonics do not converge, and an ideal switch
+  gives an estimated error above 1.
+- Whether a steady state is stable.
+- Cancelling during a direct factorisation; it is noticed after it.
 - Two tones in oscillators, more than two tones, and shooting for two tones.
 - Small signals and noise around a periodic state.
 - Digital parts.

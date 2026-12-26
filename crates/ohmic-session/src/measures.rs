@@ -12,7 +12,7 @@ use ohmic_results::{BALANCE, DISTORTION, SHOOTING, Table, TableInfo};
 use crate::Session;
 
 /// The analysis names a `.meas` statement can start with.
-const ANALYSES: [&str; 18] = [
+const ANALYSES: [&str; 19] = [
     "op",
     "dc",
     "tran",
@@ -31,6 +31,7 @@ const ANALYSES: [&str; 18] = [
     "pssfreq",
     "hb",
     "hbtime",
+    "hberror",
 ];
 
 /// The single values that `.noise` adds, which measurements know by name.
