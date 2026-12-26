@@ -143,3 +143,23 @@ fn parameters_without_an_effect_are_warnings_once_for_each_model() {
     );
     assert!(warnings[1].message.contains("ratings"), "{}", warnings[1].message);
 }
+
+/// ngspice does not say that these sizes do nothing.
+#[test]
+fn sizes_of_a_diode_that_do_not_count_are_warnings() {
+    for (level, size, expected) in [
+        (1, "w=1u l=1u", &["w", "l"][..]),
+        (3, "w=1u", &["w"]),
+        (3, "l=1u", &["l"]),
+        (3, "w=1u l=1u", &[]),
+        (1, "area=2 pj=1", &[]),
+    ] {
+        let mut deck = Deck::parse(&format!("d1 a 0 dm {size}\n.model dm d level={level}"));
+        let mut warnings = Vec::new();
+        ohmic_models::build(&deck.elements, &Default::default(), &mut deck.layout, &mut warnings)
+            .unwrap();
+        let mut found: Vec<_> = warnings.iter().map(|warning| &*warning.parameter).collect();
+        found.sort_unstable_by_key(|name| expected.iter().position(|known| known == name));
+        assert_eq!(found, expected, "level {level}: {size}");
+    }
+}

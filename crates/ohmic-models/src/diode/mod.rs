@@ -15,7 +15,8 @@ mod card;
 
 use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
-    DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Stamps, Tunable,
+    DeviceModel, ElementSpec, EvalContext, Layout, ModelCard, NoiseSource, Options, ParamSet,
+    Stamps, Tunable,
 };
 
 pub(crate) use card::DiodeCard;
@@ -50,6 +51,18 @@ pub(crate) struct Diode {
     controls: Controls<1>,
     flow: Flow<1>,
     law: DiodeLaw,
+}
+
+/// Why `name` among the parameters of a diode has no effect with this card.
+pub(crate) fn why_ignored(card: &ModelCard, own: &ParamSet, name: &str) -> Option<&'static str> {
+    match name {
+        "w" | "l" if card.params.number("level") != Some(3.0) => {
+            Some("only a model of level 3 takes a size; give `area` and `pj`")
+        }
+        "w" if own.get("l").is_none() => Some("it counts only together with `l`"),
+        "l" if own.get("w").is_none() => Some("it counts only together with `w`"),
+        _ => None,
+    }
 }
 
 impl Diode {

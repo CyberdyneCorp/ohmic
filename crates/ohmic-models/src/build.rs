@@ -13,7 +13,7 @@ use ohmic_device::{
 use crate::behavioral::Behavioral;
 use crate::bjt::{Bjt, BjtCard};
 use crate::controlled::{Control, Controlled};
-use crate::diode::{Diode, DiodeCard};
+use crate::diode::{self, Diode, DiodeCard};
 use crate::jfet::{Jfet, JfetCard};
 use crate::mosfet::{MosCard, Mosfet};
 use crate::params::{check_kind, device_error, forbid_card, required_card, why_ignored};
@@ -85,8 +85,14 @@ pub fn note_ignored(
     warnings: &mut Vec<BuildWarning>,
 ) {
     for (name, _) in params.iter() {
-        let card = spec.model.as_ref().filter(|_| model.is_some() && is_vdmos(spec));
-        let by_card = || card.and_then(|card| vdmos::why_ignored(card, name));
+        let by_card = || {
+            let card = spec.model.as_ref()?;
+            match (&spec.kind, model) {
+                (ElementKind::Diode, None) => diode::why_ignored(card, params, name),
+                (_, Some(_)) if is_vdmos(spec) => vdmos::why_ignored(card, name),
+                _ => None,
+            }
+        };
         let Some(reason) = why_ignored(name).or_else(by_card) else { continue };
         warnings.push(BuildWarning {
             instance: spec.name.clone(),
