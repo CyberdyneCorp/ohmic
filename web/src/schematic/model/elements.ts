@@ -1,7 +1,8 @@
 /** The statements of each kind of component. */
 
 import type { SchematicComponent } from "../../contracts";
-import { definitionOf } from "./catalogue";
+import { shapeOf, statementOf } from "./block";
+import { definitionOf, isElement } from "./catalogue";
 import { CARDS, OPAMP } from "./models";
 import { elementName } from "./names";
 import { cleaned, isExpression, parseNumber, valueOf } from "./values";
@@ -15,7 +16,14 @@ export class Statements {
   readonly #owners: string[] = [];
   readonly #models = new Map<string, { name: string; line: string; owner: string }>();
   readonly #counts = new Map<string, number>();
+  readonly #taken: ReadonlySet<string>;
   #opamp = false;
+
+  /** `directives` may have models, whose names are not given again. */
+  constructor(directives = "") {
+    const cards = directives.matchAll(/^\s*\.model\s+([^\s(]+)/gim);
+    this.#taken = new Set([...cards].map(([, name = ""]) => name.toLowerCase()));
+  }
 
   add(line: string, component: string): void {
     this.#elements.push(line);
@@ -30,7 +38,8 @@ export class Statements {
     const card = CARDS[kind]?.((key) => read(component, key)) ?? "";
     const known = this.#models.get(`${kind} ${card}`);
     if (known) return known.name;
-    const count = (this.#counts.get(kind) ?? 0) + 1;
+    let count = (this.#counts.get(kind) ?? 0) + 1;
+    while (this.#taken.has(`${kind}_${count}`)) count++;
     this.#counts.set(kind, count);
     const name = `${kind}_${count}`;
     this.#models.set(`${kind} ${card}`, { name, line: `.model ${name} ${card}`, owner: component.id });
@@ -64,25 +73,23 @@ export function addStatements(
   node: (pin: string) => string,
 ): void {
   const { kind } = component;
-  const { prefix, pins } = definitionOf(kind);
-  if (prefix === "") return;
+  if (!isElement(kind)) return;
+  const { pins } = shapeOf(component);
   const name = elementName(component);
   const nodes = pins.map((pin) => node(pin.name)).join(" ");
   const value = (key: string) => read(component, key);
   const add = (line: string) => to.add(line.trimEnd(), component.id);
   switch (kind) {
     case "resistor":
-      return void add(`${name} ${nodes} ${value("value")}`);
+      return void add(`${name} ${nodes} ${words(value("value"), value("more"))}`);
     case "capacitor":
     case "inductor":
-      return void add(`${name} ${nodes} ${value("value")}${initial(value("ic"))}`);
+      return void add(`${name} ${nodes} ${words(value("value"), assigned("ic", value("ic")), value("more"))}`);
     case "potentiometer":
       for (const line of potentiometer(name, node, value)) add(line);
       return;
     case "transformer":
-      add(`L${name}p ${node("p1")} ${node("p2")} ${value("primary")}`);
-      add(`L${name}s ${node("s1")} ${node("s2")} ${value("secondary")}`);
-      return void add(`${name} L${name}p L${name}s ${value("coupling")}`);
+      return void windingLines(component, node, value).forEach(add);
     case "voltage-source":
     case "current-source":
       return void add(`${name} ${nodes} ${sourceValue(value)}`);
@@ -92,14 +99,43 @@ export function addStatements(
     case "nmos":
     case "pmos":
       // The body is connected to the source, as in single transistors.
-      add(`${name} ${nodes} ${node("s")} ${to.model(component)} w=${value("w")} l=${value("l")}`);
-      return;
+      return void add(`${name} ${nodes} ${node("s")} ${to.model(component)} ${channel(value)}`);
+    case "nmos-body":
+    case "pmos-body":
+      return void add(`${name} ${nodes} ${to.model(component)} ${channel(value)}`);
+    case "block":
+      return void add(`${name} ${statementOf(component, node)}`);
     default:
-      return void add(`${name} ${nodes} ${to.model(component)}`);
+      return void add(`${name} ${nodes} ${words(to.model(component), value("more"))}`);
   }
 }
 
-const initial = (value: string): string => (value === "" ? "" : ` ic=${value}`);
+const words = (...all: string[]): string => all.filter((word) => word !== "").join(" ");
+
+const assigned = (key: string, value: string): string => (value === "" ? "" : `${key}=${value}`);
+
+/** The size of a MOSFET. Without one, that of its own model counts. */
+const channel = (value: (key: string) => string): string =>
+  words(assigned("w", value("w")), assigned("l", value("l")), value("more"));
+
+/** The names of the two inductors of a transformer. */
+export function windingsOf(component: SchematicComponent): [string, string] {
+  const name = elementName(component);
+  return [read(component, "first") || `L${name}p`, read(component, "second") || `L${name}s`];
+}
+
+function windingLines(
+  component: SchematicComponent,
+  node: (pin: string) => string,
+  value: (key: string) => string,
+): string[] {
+  const [first, second] = windingsOf(component);
+  return [
+    `${first} ${node("p1")} ${node("p2")} ${value("primary")}`,
+    `${second} ${node("s1")} ${node("s2")} ${value("secondary")}`,
+    `${elementName(component)} ${first} ${second} ${value("coupling")}`,
+  ];
+}
 
 function potentiometer(
   name: string,

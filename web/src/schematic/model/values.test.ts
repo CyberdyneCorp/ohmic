@@ -56,7 +56,8 @@ test.each<[Rule, string, string | null]>([
   ["points", "0 0 1m", "every time"],
   ["points", "1m 0 0 5", "grow"],
   ["points", "0 x", "numbers"],
-  ["model", "2n2222", "one word"],
+  ["model", "my model", "one word"],
+  ["model", "2n2222", null],
   ["model", "q2n2222", null],
 ])("%s: %s", (rule, text, mistake) => {
   const found = mistakeIn(parameter(rule), text);

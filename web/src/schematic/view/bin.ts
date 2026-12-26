@@ -24,6 +24,7 @@ export const PART_KEYS: Partial<Record<ComponentKind, string>> = {
   nmos: "7",
   njf: "8",
   opamp: "9",
+  block: "0",
 };
 
 /** Pixels that a pointer moves before a press becomes a drag. */
@@ -43,6 +44,7 @@ const GROUPS = [
   ["sources", "Sources"],
   ["semiconductors", "Semiconductors"],
   ["amplifiers", "Amplifiers"],
+  ["blocks", "Other elements"],
 ] as const;
 
 export function createBin(actions: BinActions): HTMLElement {

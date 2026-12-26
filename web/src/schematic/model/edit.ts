@@ -7,6 +7,7 @@ import type {
   SchematicDocument,
   SchematicWire,
 } from "../../contracts";
+import { prefixOf } from "./block";
 import { definitionOf, initialValues } from "./catalogue";
 import {
   add,
@@ -51,8 +52,9 @@ export function newComponent(kind: ComponentKind): SchematicComponent {
 }
 
 /** The first free name, such as `R3`. Labels keep theirs: that connects them. */
-function freeName({ kind, name }: SchematicComponent, used: Set<string>): string {
-  const { prefix } = definitionOf(kind);
+function freeName(component: SchematicComponent, used: Set<string>): string {
+  const { name } = component;
+  const prefix = prefixOf(component);
   if (prefix === "") return name;
   let number = 1;
   while (used.has(`${prefix}${number}`.toLowerCase())) number++;
@@ -110,7 +112,10 @@ export function remove(document: SchematicDocument, ids: Ids): SchematicDocument
 /** The box around pins and wires, which lies on the grid. */
 function gridBox({ components, wires }: Fragment): Box {
   return boxAround([
-    ...components.flatMap(pinsOf).map(({ at }) => at),
+    ...components.flatMap((component) => [
+      component.at,
+      ...pinsOf(component).map(({ at }) => at),
+    ]),
     ...wires.flatMap(({ from, to }) => [from, to]),
   ]);
 }

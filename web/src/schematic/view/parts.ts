@@ -3,6 +3,7 @@
 import type { GridPoint, SchematicComponent, SchematicProblem, SchematicWire } from "../../contracts";
 import { svg } from "../../dom";
 import { type Box, bodyOf, pinsOf, toDrawing } from "../model/geometry";
+import { drawBlock } from "./block";
 import { LINE, placesForWords, type Words } from "./labels";
 import { symbolOf, UNIT } from "./symbols";
 
@@ -16,6 +17,7 @@ function placement({ at, rotation, mirrored }: SchematicComponent): string {
 }
 
 export function drawSymbol(component: SchematicComponent): SVGGElement {
+  if (component.kind === "block") return drawBlock(component);
   const { lines, filled, body } = symbolOf(component.kind);
   const group = svg("g", { transform: placement(component) });
   if (body) group.append(svg("path", { class: "sch-body", d: body }));

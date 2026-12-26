@@ -1,7 +1,7 @@
 /** Places on the grid, and where the pins of a turned component are. */
 
 import type { GridPoint, Rotation, SchematicComponent, SchematicWire } from "../../contracts";
-import { definitionOf } from "./catalogue";
+import { shapeOf } from "./block";
 
 export interface Box {
   left: number;
@@ -50,7 +50,7 @@ export function toDrawing(point: GridPoint, { at, rotation, mirrored }: Orientat
 }
 
 export function pinsOf(component: SchematicComponent): PlacedPin[] {
-  return definitionOf(component.kind).pins.map(({ name, at }) => ({
+  return shapeOf(component).pins.map(({ name, at }) => ({
     component,
     pin: name,
     at: toDrawing(at, component),
@@ -59,7 +59,8 @@ export function pinsOf(component: SchematicComponent): PlacedPin[] {
 
 /** The middle of the pins, about which a component turns. */
 export function centreOf(component: SchematicComponent): GridPoint {
-  const box = boxAround(definitionOf(component.kind).pins.map(({ at }) => at));
+  const { pins, body } = shapeOf(component);
+  const box = pins.length > 0 ? boxAround(pins.map(({ at }) => at)) : body;
   const middle = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
   return toDrawing(snap(middle), component);
 }
@@ -86,7 +87,7 @@ export function joinBoxes(boxes: Box[]): Box {
 
 /** The part of the drawing that the symbol covers. */
 export function bodyOf(component: SchematicComponent): Box {
-  const { left, top, right, bottom } = definitionOf(component.kind).body;
+  const { left, top, right, bottom } = shapeOf(component).body;
   return boxAround([
     toDrawing({ x: left, y: top }, component),
     toDrawing({ x: right, y: bottom }, component),

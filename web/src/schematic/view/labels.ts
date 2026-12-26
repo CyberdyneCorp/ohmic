@@ -1,6 +1,7 @@
 /** The words beside a symbol: which, and where they do not cover anything. */
 
 import type { SchematicComponent } from "../../contracts";
+import { shapeOf, summaryOfBlock } from "../model/block";
 import { definitionOf } from "../model/catalogue";
 import { type Box, bodyOf } from "../model/geometry";
 import { cleaned, valueOf } from "../model/values";
@@ -30,18 +31,20 @@ export function summaryOf(component: SchematicComponent): string {
     case "resistor":
     case "capacitor":
     case "inductor":
-      return shorten(read("value"));
+      return shorten(read("value") || read("more"));
     case "potentiometer":
       return `${read("value")}, ${read("position")}`;
     case "transformer":
       return `${read("primary")} : ${read("secondary")}`;
     case "zener":
-      return read("bv");
+      return shorten(read("model") || read("bv"));
+    case "block":
+      return shorten(summaryOfBlock(component));
     case "voltage-source":
     case "current-source":
       return shorten(sourceSummary(read));
     default:
-      return "";
+      return shorten(read("model"));
   }
 }
 
@@ -105,7 +108,8 @@ export function placesForWords(component: SchematicComponent): Words[][] {
 
 const SHIFTS = [-0.7, 0.7, -1.4, 1.4];
 
-function usualSide({ kind, rotation, mirrored }: SchematicComponent): Side {
+function usualSide(component: SchematicComponent): Side {
+  const { kind, rotation, mirrored } = component;
   const upright = rotation === 90 || rotation === 270;
   switch (kind) {
     case "opamp":
@@ -114,6 +118,8 @@ function usualSide({ kind, rotation, mirrored }: SchematicComponent): Side {
     case "pnp":
     case "nmos":
     case "pmos":
+    case "nmos-body":
+    case "pmos-body":
     case "njf":
     case "pjf":
       return !upright && mirrored === (rotation === 0) ? "left" : "right";
@@ -121,7 +127,7 @@ function usualSide({ kind, rotation, mirrored }: SchematicComponent): Side {
       if (upright) return (rotation === 90) !== mirrored ? "left" : "right";
       return rotation === 0 ? "below" : "above";
     default:
-      return upright && definitionOf(kind).pins.length === 2 ? "right" : "around";
+      return upright && shapeOf(component).pins.length === 2 ? "right" : "around";
   }
 }
 

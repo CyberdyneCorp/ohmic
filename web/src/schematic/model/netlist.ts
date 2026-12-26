@@ -6,7 +6,8 @@ import type {
   SchematicDocument,
   SchematicProblem,
 } from "../../contracts";
-import { definitionOf, isElement } from "./catalogue";
+import { shapeOf } from "./block";
+import { isElement } from "./catalogue";
 import { findProblems } from "./checks";
 import { findNets, type Net } from "./connectivity";
 import { addStatements, Statements } from "./elements";
@@ -62,13 +63,14 @@ function measuredBy(target: PlacedPin | null): Pick<CurrentProbe, "signal" | "so
   if (!target) return { signal: "", source: null };
   const { component, pin } = target;
   const { kind } = component;
+  const { pins } = shapeOf(component);
   const name = elementName(component).toLowerCase();
-  const isFirst = definitionOf(kind).pins[0]?.name === pin;
+  const isFirst = pins[0]?.name === pin;
   // The simulator knows these currents without help.
   if (isFirst && (kind === "voltage-source" || kind === "inductor")) {
     return { signal: `i(${name})`, source: null };
   }
-  const twoPins = definitionOf(kind).pins.length === 2;
+  const twoPins = pins.length === 2;
   const source = twoPins && isFirst ? `V_${name}` : `V_${name}_${pin}`;
   return { signal: `i(${source.toLowerCase()})`, source };
 }
@@ -92,7 +94,7 @@ export function generateNetlist(document: SchematicDocument): GeneratedNetlist {
 export function netlistOf(circuit: Circuit): GeneratedNetlist {
   const { document, nodes } = circuit;
   const problems: SchematicProblem[] = findProblems(circuit);
-  const statements = new Statements();
+  const statements = new Statements(document.directives);
   const measured = new Map<string, string>();
   const used = new Set(circuit.names.values());
   for (const { source, target } of circuit.probes) {

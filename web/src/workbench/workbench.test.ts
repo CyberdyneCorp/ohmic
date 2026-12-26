@@ -16,7 +16,7 @@ import { mountWorkbench } from "./index";
 import { mountPlainEditor } from "./plain-editor";
 
 const drawing: SchematicDocument = {
-  version: 1,
+  version: 2,
   title: "Load",
   components: [
     {

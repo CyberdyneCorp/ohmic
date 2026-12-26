@@ -42,6 +42,8 @@ export const CARDS: Partial<Record<ComponentKind, (read: Read) => string>> = {
   pnp: (read) => `pnp(${list(read, BIPOLAR_KEYS)})`,
   nmos: mosfet("nmos"),
   pmos: mosfet("pmos"),
+  "nmos-body": mosfet("nmos"),
+  "pmos-body": mosfet("pmos"),
   njf: (read) => `njf(${list(read, JFET_KEYS)})`,
   pjf: (read) => `pjf(${list(read, JFET_KEYS)})`,
 };

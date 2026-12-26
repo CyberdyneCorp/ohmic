@@ -11,13 +11,15 @@ import type { PlacedPin } from "./geometry";
 
 /** Pins that name a net, the most telling first. Then any other pin. */
 const TELLING = ["x_out", "v_plus", "v_minus", "q_c", "m_d", "j_d", "q_e", "m_s", "j_s"];
-const NODE_NAME = /^[a-z0-9_]+$/i;
 
-export const isNodeName = (name: string): boolean => NODE_NAME.test(name.trim());
+/** Whether the simulator reads it as one word, wherever it stands. */
+export const isWord = (name: string): boolean => /^(?!.*\/\/)[^\s,;()={}'"*]+$/.test(name);
+
+export const isNodeName = (name: string): boolean => isWord(name.trim());
 
 /** The element name as netlist and node names have it. */
 export const elementName = ({ name }: SchematicComponent): string =>
-  name.trim().replace(/[^\w]/g, "_") || "_";
+  name.trim().replace(/[\s,;()={}'"*/]/g, "_") || "_";
 
 function rank({ component, pin }: PlacedPin): number {
   const place = TELLING.indexOf(`${definitionOf(component.kind).prefix.toLowerCase()}_${pin}`);
