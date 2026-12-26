@@ -111,9 +111,12 @@ Rules for the GPU path:
 | **M6 Mixed-signal** | Event engine, digital and analog code models | XSPICE example decks match |
 | **M7 Full ngspice list** | C API, periodic noise and quasi-periodic RF, remaining models, CIDER | Parity table has no open row |
 
-M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2, the OSDI host of M3,
+M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2, the OSDI host, BSIM3, BSIM4 and binning of M3,
 S-parameters and Touchstone files of M4, scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
 digital models of M6.
+
+**BSIM.** Inverters and ring oscillators with cards of our own [match ngspice](guide/accuracy.md#bsim-transistors).
+The same with the cards of an open PDK, which M3 asks for, has not been tried. The HSPICE dialect is missing.
 
 **Server.** `ohmic-server` answers HTTP requests over the session API. A netlist from the network is
 not trusted: file access goes through one trait, `NetlistFiles`, and compiling as well as simulating
@@ -144,7 +147,8 @@ About 30 decks moved to the third row because the first message was about someth
 | `shell`, which is off by default | 9 |
 | `ddt()` and `agauss()` in expressions | 4 |
 
-A deck can count in several rows.
+A deck can count in several rows. Both tables are from before BSIM3, BSIM4 and models in bins existed here, so
+the rows that name them are too high now. The survey has not been repeated.
 
 ## Parallel work
 
@@ -186,7 +190,7 @@ they stay out of distributions until their origin is confirmed.
 | A GPU compiler reorders paired arithmetic | Prove it before building on it; otherwise single precision with CPU refinement |
 | Vendor-dialect parity has no end | Publish a parity table; every row needs a deck |
 | Interfaces frozen too early | Prove them with a diode, a capacitor and MOS1 before fanning out |
-| BSIM with automatic derivatives is slow | Measure before committing; hand derivatives remain possible |
+| BSIM with automatic derivatives is slow | [Measured](performance.md#bsim-transistors): as fast as ngspice on one thread, up to 2 times slower than its 8 threads |
 | Model licences | Record source and terms for each model; never copy the GPL or LGPL parts of ngspice |
 
 ## Decisions for the owner

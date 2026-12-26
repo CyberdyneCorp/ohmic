@@ -6,12 +6,14 @@ netlist and see its waveforms and values beside it, and can serve simulations ov
 
 The project is young. Today it covers everyday SPICE: `.op`, `.dc`, `.tran`, `.ac`, `.noise`, `.tf`,
 `.sens`, `.pz`, `.disto` and S-parameters, with subcircuits, parameters, measurements, `.control`
-scripts, digital parts, and diode, BJT, JFET and level 1 MOS models. The [roadmap](docs/plan.md)
-shows what comes next.
+scripts, digital parts, and diode, BJT, JFET and MOS models: level 1,
+[BSIM3 and BSIM4](docs/guide/netlist.md#bsim3-and-bsim4), the latter two also in bins. The
+[roadmap](docs/plan.md) shows what comes next.
 
 ```sh
 cargo install --path crates/ohmic-cli
 ohmic run examples/rc_step.cir
+ohmic run examples/bsim4_inverter.cir
 ohmic tui                                # write a circuit, F5 simulates it
 ohmic tui examples/rectifier.cir
 ohmic sweep examples/monte_carlo_filter.cir --monte-carlo 500 --vary r=gauss:1%

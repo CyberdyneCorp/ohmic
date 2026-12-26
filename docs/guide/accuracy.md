@@ -33,6 +33,32 @@ The defaults are those of ngspice, which has no `moscharge`. Other ngspice optio
   quarter of the error. See [the measurements](../performance.md#the-period-of-oscillators).
 - `gmin` leaks: 1 V across a junction adds 1 pA.
 
+## BSIM transistors
+
+The [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4) models were compared with ngspice 47 at the bias points of its own
+test suite, one transistor at a time. The suite uses the default versions, 3.3 and 4.8. The largest relative difference
+of a value at any terminal, with everything below 0.1 pA, 0.1 pS, 0.01 aF and 1e-30 A²/Hz counted as if it were that large:
+
+| | BSIM3, 28 tests | BSIM4, 66 tests |
+| --- | --- | --- |
+| Currents | 5.5e-4, at 1e-14 A | 2.3e-3, at 2e-16 A |
+| Conductances | 3e-4 | 1.1e-2, at 7e-12 S; otherwise 1e-3 |
+| Capacitances | 0.17, at 0.4 fF; otherwise 0.04 | 1.4e-7 |
+| Noise | 2e-5 | 4e-7 |
+
+- **BSIM3 with `acnqsmod=1`** is left out of the table: small-signal values are up to 7 times off, because ngspice
+  departs from Berkeley's equations there.
+- **The largest differences of conductances and capacitances** arise where those of ngspice are not exactly the
+  derivatives of its own currents and charges. [Differences](differences-from-ngspice.md#different-results) lists the cases.
+- **The reference values of the suite** differ from both programs by the same amounts: up to 3.2 % for BSIM3
+  currents, at 0.1 pA, and 1.1 % for BSIM4 currents, at 0.1 nA.
+- **Other versions and options** have no reference. They were compared with ngspice on a set of cards, not in every
+  combination. With 4.5 on the cards of the suite, conductances differ by up to 3 % and capacitances by up to 11 %.
+- **Whole circuits:** the example inverters agree with ngspice to 6e-4 of the signal range, and the periods of the
+  ring oscillators to 6e-6.
+
+`tools/compare_bsim.py` repeats the comparison.
+
 ## Very tight tolerances
 
 Numbers have about 16 digits. Over a time step of a femtosecond, the last digit of a charge can be a larger
