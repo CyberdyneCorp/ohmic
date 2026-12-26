@@ -358,8 +358,7 @@ R3 mid 0 125
     assert_close(at(&table, "v(high)", 10.0 * NS), 1.0, 1e-3, "150 and 50 ohms");
     assert_close(at(&table, "v(high)", 50.0 * NS), 0.002, 1e-4, "2 V behind 50 kohms");
     assert_close(at(&table, "v(low)", 10.0 * NS), 1.0, 1e-3, "300 and 100 ohms");
-    // 200 ohms to ground and 300 ohms to the supply.
-    assert_close(at(&table, "v(mid)", 10.0 * NS), 4.0 * 0.4 * 125.0 / 245.0, 1e-3, "unknown");
+    assert_close(at(&table, "v(mid)", 10.0 * NS), 2.0 * 125.0 / 225.0, 1e-3, "2 V, 100 ohms");
     // 10 pF and 125 ohms, after the switching.
     let deck = "\
 .model t ugate(tplhty=2n)
@@ -533,6 +532,31 @@ fn copies_are_parallel() {
     // 100 ohms with 4 pF of the gate and 9 pF of the others: 0.9 ns.
     assert_eq!((signal.as_str(), same.as_str()), ("0 259:1", "0 259:1"));
     assert_close(expected[2], 6.0 * 50.0 / (50.0 + 100.0 / 3.0), 1e-2, "divider");
+}
+
+/// An unknown level on an analog node does not become a known one behind the
+/// next input. That goes for two outputs that fight, but not if one is stronger,
+/// and not for a voltage that only passes the middle.
+#[test]
+fn an_unknown_level_stays_unknown_on_an_analog_node() {
+    let table = run(&format!(
+        ".options dialect=pspice\n.model t ugate(tplhty=2n tphlty=2n)\n\
+         .model oc uio(drvh=1meg drvl=50)\n.model weak uio(drvh=1k drvl=1k)\n\
+         .model plain uio(drvh=1k drvl=1k)\n\
+         U1 BUF {SUPPLY} $D_X open t oc\nR1 open $G_DPWR 1k\nU2 BUF {SUPPLY} open x t plain\n\
+         U3 BUF {SUPPLY} $D_HI both t weak\nU4 BUF {SUPPLY} $D_LO both t weak\n\
+         R2 both 0 1meg\nU5 BUF {SUPPLY} both y t plain\n\
+         U6 BUF {SUPPLY} $D_X won t weak\nU7 BUF {SUPPLY} $D_HI won t oc2\n\
+         .model oc2 uio(drvh=20 drvl=20)\nR3 won 0 1meg\nU8 BUF {SUPPLY} won z t plain\n\
+         V1 s 0 pwl(0 0 40n 5)\nU9 BUF {SUPPLY} s slow t plain\n\
+         U10 STIM(1,1) {SUPPLY} late plain 0 X 20n 1\nR4 late 0 1meg\n\
+         U11 BUF {SUPPLY} late w t plain\n.tran 1n 50n"
+    ));
+    assert_eq!(history(&table, "v(x)"), "X");
+    assert_eq!(history(&table, "v(y)"), "X");
+    assert_eq!(history(&table, "v(z)"), "1");
+    assert_eq!(history(&table, "v(slow)"), "0 220:1");
+    assert_eq!(history(&table, "v(w)"), "X 220:1");
 }
 
 const SUPPLY: &str = "$G_DPWR $G_DGND";

@@ -2,13 +2,15 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use ohmic_base::SimResult;
+use ohmic_base::{SimResult, Unknown};
 
 use super::Builder;
-use crate::bridge::{Adc, Curve, Dac, Probe, Ramp, Scale, Table, Thresholds};
+use crate::bridge::{Adc, Curve, Dac, Probe, Ramp, Scale, Sense, Supply, Table};
 use crate::logic::{Level, State};
 use crate::params::{Reader, SHORTEST, device_error};
-use crate::primitive::{DigitalInput, DigitalOutput, IoModel, Primitives, Reference, Resistance};
+use crate::primitive::{
+    DigitalInput, DigitalOptions, DigitalOutput, IoModel, Primitives, Reference, Resistance,
+};
 use crate::ranges::{Held, Ranges};
 use crate::timing::Timing;
 
@@ -20,10 +22,15 @@ impl Builder<'_> {
         loads: &mut HashMap<usize, f64>,
     ) -> SimResult<()> {
         let least = primitives.options.strongest;
+        // The digital nodes that drive an analog one through interfaces of our own.
+        let mut sources: HashMap<Unknown, Vec<usize>> = HashMap::new();
         for input in &primitives.inputs {
             let io = IoModel::read(&mut Reader::new(&input.name, &input.io), least)?;
             if input.model.is_some() {
                 *loads.entry(self.nodes[&input.net]).or_default() += io.input_load * input.copies;
+            }
+            if input.model.is_none() {
+                sources.entry(input.nodes[0]).or_default().push(self.nodes[&input.net]);
             }
             self.digital_input(input, &io)?;
         }
@@ -33,7 +40,8 @@ impl Builder<'_> {
                 *loads.entry(self.nodes[&output.net]).or_default() +=
                     io.output_load * output.copies;
             }
-            self.digital_output(output, &io, primitives)?;
+            let sources = sources.get(&output.node).cloned().unwrap_or_default();
+            self.digital_output(output, &io, (&primitives.options, sources))?;
         }
         Ok(())
     }
@@ -72,30 +80,36 @@ impl Builder<'_> {
         &mut self,
         output: &DigitalOutput,
         io: &IoModel,
-        primitives: &Primitives,
+        (options, sources): (&DigitalOptions, Vec<usize>),
     ) -> SimResult<()> {
-        let (minus, scale, held, delay) = match &output.reference {
-            Reference::Middle(rails) => {
-                let middle = Thresholds { low: 0.0, high: 0.0 };
-                (*rails, Scale::Thresholds(middle), Held::at(Level::Zero), SHORTEST)
+        let (input, scale, held, delay) = match &output.reference {
+            Reference::Supply(rails) => {
+                let supply = Supply { sources, is_doubtful: false };
+                let held = Held::at(Level::Zero);
+                (Probe::Share(output.node, *rails), Scale::Supply(supply), held, SHORTEST)
             }
             Reference::Model(model, node) => {
                 let mut reader = Reader::new(&output.name, model);
                 let (ranges, delay): (Ranges, f64) = DigitalOutput::ranges(&mut reader)?;
                 self.note(&output.name, reader.finish()?);
                 let held = ranges.start();
-                ([*node; 2], Scale::Ranges(ranges), held, delay)
+                (
+                    Sense { plus: output.node, minus: *node }.into(),
+                    Scale::Ranges(ranges),
+                    held,
+                    delay,
+                )
             }
         };
         let driver = self.digital.kernel.add_driver(self.nodes[&output.net], false);
         self.digital.adcs.push(Adc {
-            input: Probe { plus: output.node, minus },
+            input,
             driver,
             scale,
-            timing: Timing::same(delay, false),
-            drive: Some(io.drive(&primitives.options)),
-            value: 0.0,
             held,
+            timing: Timing::same(delay, false),
+            drive: Some(io.drive(options)),
+            value: 0.0,
         });
         Ok(())
     }

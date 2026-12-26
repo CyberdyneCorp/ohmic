@@ -174,7 +174,11 @@ impl Elaborator {
         match (name.text.as_str(), values) {
             ("label", [Value::Word(label)]) => {
                 let place = (reader.commands.len(), reader.loops.clone());
-                reader.labels.insert(label.text.clone(), place);
+                if reader.labels.insert(label.text.clone(), place).is_some() {
+                    let message = format!("there is another `LABEL={}` before this", label.text);
+                    self.scopes.error(code::BAD_VALUE, message, label.span);
+                    return None;
+                }
                 Some(())
             }
             ("io_level" | "timestep", _) => Some(()),

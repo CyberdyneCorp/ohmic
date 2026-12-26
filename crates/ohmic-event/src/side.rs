@@ -84,6 +84,7 @@ impl EventSide for Digital {
             self.kernel.force(adc.driver, adc.state(adc.held.level));
         }
         self.kernel.settle().map_err(|node| Restless(self.nodes[node].unknown))?;
+        self.adcs.iter_mut().for_each(|adc| adc.watch(&self.kernel));
         self.show_levels();
         for dac in &mut self.dacs {
             dac.rest(|node| self.kernel.state(node));
@@ -173,6 +174,7 @@ impl EventSide for Digital {
             }
             adc.held = adc.scale.classify(value, adc.held);
             adc.value = value;
+            adc.watch(&self.kernel);
         }
         self.kernel.commit();
         self.undo.clear();

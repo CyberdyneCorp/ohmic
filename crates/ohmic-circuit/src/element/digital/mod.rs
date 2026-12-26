@@ -15,7 +15,7 @@ mod stimulus;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use ohmic_base::{Dialect, SourceId, Span, Unknown};
+use ohmic_base::{Diagnostic, Dialect, SourceId, Span, Unknown};
 use ohmic_device::{
     ElementKind, ElementSpec, Layout as _, ModelCard, ParamSet, ParamValue, SourceSpec,
 };
@@ -302,6 +302,7 @@ impl Elaborator {
     /// digital parts get their usual voltages if nothing else drives them.
     pub(crate) fn finish_digital(&mut self) {
         self.connect_controls();
+        self.warn_of_weak_supply();
         let is_complete = self.add_interfaces();
         self.usual_supplies();
         for (name, level) in CONSTANTS {
@@ -321,6 +322,28 @@ impl Elaborator {
                 let span = self.connected_at(*node);
                 self.digital.entry(*node).or_insert(span);
             }
+        }
+    }
+
+    /// A resistor from another supply does not keep the usual source away, but
+    /// may have been meant to.
+    fn warn_of_weak_supply(&mut self) {
+        let (name, _) = SUPPLIES[0];
+        let Some(&supply) = self.nodes.get(name) else { return };
+        let fed = self.fed_nodes();
+        let is_other = |node: &Unknown| !node.is_ground() && fed.contains(node);
+        let is_weak = self.drafts.iter().any(|draft| {
+            let (kind, ends) = (&draft.spec.kind, &draft.spec.terminals);
+            matches!(kind, ElementKind::Resistor { .. } | ElementKind::Inductor { .. })
+                && ends.contains(&supply)
+                && ends.iter().any(is_other)
+        });
+        if is_weak && !fed.contains(&supply) {
+            let message = format!("`{name}` still gets its usual voltage source");
+            let help = "only a voltage source from the node to ground replaces it";
+            let warning =
+                Diagnostic::warning(code::OTHER_DEFAULT, message, self.connected_at(supply));
+            self.scopes.reports.push(warning.with_help(help));
         }
     }
 
@@ -344,9 +367,10 @@ impl Elaborator {
     }
 
     fn usual_supplies(&mut self) {
+        let fed = self.fed_nodes();
         for (name, volts) in SUPPLIES {
             if let Some(&node) = self.nodes.get(name)
-                && !self.connected.contains(&node)
+                && !fed.contains(&node)
             {
                 self.supply(&format!("v{name}"), node, volts);
             }

@@ -64,8 +64,8 @@ pub struct DigitalOutput {
 pub enum Reference {
     /// By the ranges of a model of type `doutput`, above this node.
     Model(Arc<ModelCard>, Unknown),
-    /// It is one above the middle of these two.
-    Middle([Unknown; 2]),
+    /// By its place between these two, a ground and a supply.
+    Supply([Unknown; 2]),
 }
 
 /// Declares the names of the parameters of all states.
@@ -171,9 +171,9 @@ fn input_states(reader: &mut Reader<'_>) -> SimResult<[Ohms; 6]> {
 }
 
 /// One resistor is off when the output is 0 or 1. An unknown level is in the
-/// middle, behind the same resistance.
+/// middle, behind the smaller of the two resistances.
 fn usual_states(io: &IoModel) -> [Ohms; 6] {
-    let middle = [2.0 * io.low, 2.0 * io.high];
+    let middle = [2.0 * io.low.min(io.high); 2];
     [[io.low, OFF], [OFF, io.high], middle, middle, middle, [2.0 * io.off; 2]]
         .map(|ohms| (ohms, SWITCHING))
 }

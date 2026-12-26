@@ -211,6 +211,11 @@ impl Kernel {
         self.nodes[node].state
     }
 
+    /// What these nodes would be if they were one.
+    pub(crate) fn contest(&self, nodes: &[usize]) -> State {
+        State::contest(nodes.iter().map(|&node| self.state(node)), self.overdrive)
+    }
+
     /// Whether anything drives `node`.
     pub(crate) fn is_driven(&self, node: usize) -> bool {
         !self.nodes[node].drivers.is_empty()

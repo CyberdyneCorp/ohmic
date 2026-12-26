@@ -113,12 +113,14 @@ The delays of an output with such a subcircuit are shorter by `TSWLHn` and `TSWH
 **Without these subcircuits** in the netlist Ohmic has simple ones of its own. If the I/O model names one that does not
 exist, a warning says so.
 
-- An input is 1 above half of the supply of its device and 0 below, with the capacitance `INLD`.
-- An output is a resistor to each supply node: `DRVL` to ground for 0, `DRVH` to power for 1, both twice as large for an
-  unknown level, and `DRVZ` to the middle when it is off, with the capacitance `OUTLD`. It switches in 0.1 ns.
+- An input is 1 above half of the supply of its device and 0 below, with the capacitance `INLD`. If the outputs on its
+  node have no known level together, the input is unknown until the voltage leaves the middle third of the supply.
+- An output is a resistor to each supply node: `DRVL` to ground for 0, `DRVH` to power for 1, twice the smaller of the two
+  to both for an unknown level, and `DRVZ` to the middle when it is off, with the capacitance `OUTLD`. It switches in
+  0.1 ns.
 - These resistors have no noise. In a subcircuit with a multiplier `m`, that many interfaces are in parallel.
-- `$G_DPWR` and `$G_DGND` are at 5 V and 0 V, through the sources `v$g_dpwr` and `v$g_dgnd`, unless the netlist drives
-  them. Any other supply node needs a voltage from the netlist.
+- `$G_DPWR` and `$G_DGND` are at 5 V and 0 V, through the sources `v$g_dpwr` and `v$g_dgnd`, unless voltage sources
+  of the netlist tie them to ground. A pull-up resistor to `$G_DPWR` is a load. Any other supply node needs a voltage from the netlist.
 
 The elements inside interfaces are `N` and `O`. An `N` without `DGTLNET=` can also be a device from a [compiled
 library](compiled-models.md) if one is loaded.

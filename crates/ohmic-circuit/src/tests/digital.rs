@@ -166,6 +166,7 @@ fn mistakes_are_reported() {
         ("U1 STIM(1, 1) p g a io 5n 0 3n 1", "E0605", "earlier than the time before"),
         ("U1 STIM(1, 1) p g a io 0 0 1n INCR 1", "E0602", "expected `BY`"),
         ("U1 STIM(1, 1) p g a io 0 0 1n INCR BY X", "E0605", "not a number"),
+        ("U1 STIM(1, 1) p g a io LABEL=L 1n 0 LABEL=L 2n 1", "E0605", "another `LABEL=l`"),
         ("U1 STIM(1, 1) p g a io 0 0 1n GOTO L 1 TIMES", "E0605", "no `LABEL=l`"),
         (
             "U1 STIM(1, 1) p g a io LABEL=L 1n 0 REPEAT 2 TIMES 5n GOTO L 1 TIMES ENDREPEAT",
@@ -234,6 +235,21 @@ fn interfaces_have_names() {
     let nodes = digital.inputs[0].nodes.map(|node| compiled.node_name(node));
     assert_eq!(nodes, ["y", "$g_dgnd", "$g_dpwr"]);
     assert!(digital.devices[0].leads[0].is_some() && digital.devices[1].leads[0].is_none());
+}
+
+/// Only a source of voltage keeps the usual one away from a supply node.
+#[test]
+fn loads_and_ammeters_do_not_replace_the_supply() {
+    let gate = "U1 INV $G_DPWR $G_DGND $D_LO y t io";
+    let sources = |body: &str| {
+        let compiled = compile_digital(&format!("{gate}\n{body}"));
+        let has_source = compiled.elaborator.elements.contains_key("v$g_dpwr");
+        (has_source, compiled.diagnostics.iter().map(|found| found.code).collect::<Vec<_>>())
+    };
+    assert_eq!(sources("R1 y $G_DPWR 1k"), (true, vec![]));
+    assert_eq!(sources("V1 $G_DPWR a 0\nR1 y a 1k"), (true, vec![]));
+    assert_eq!(sources("V1 $G_DPWR a 0\nV2 a 0 3\nR1 y a 1k"), (false, vec![]));
+    assert_eq!(sources("V1 a 0 3\nR1 $G_DPWR a 1\nR2 y 0 1k"), (true, vec!["W0603"]));
 }
 
 /// The netlist may use the name that a new node would get.

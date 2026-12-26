@@ -2,6 +2,7 @@
 
 use ohmic_base::{DriveSlot, Unknown};
 
+use crate::kernel::Kernel;
 use crate::logic::{Level, State};
 use crate::primitive::Drive;
 use crate::ranges::{Held, Ranges};
@@ -77,6 +78,28 @@ pub(crate) enum Scale {
     Thresholds(Thresholds),
     /// The states of an `O` device of `PSpice`.
     Ranges(Ranges),
+    /// An input of our own, which reads a share of its supply.
+    Supply(Supply),
+}
+
+/// Zero is below the middle of the supply, and one above. If an output that has
+/// no known level holds the node in the middle, neither is true until the
+/// voltage leaves it. One that only passes the middle has a known level.
+#[derive(Clone, Debug)]
+pub(crate) struct Supply {
+    /// The digital nodes of the outputs of our own that drive the same node.
+    pub(crate) sources: Vec<usize>,
+    pub(crate) is_doubtful: bool,
+}
+
+impl Supply {
+    fn thresholds(&self, held: Level) -> Thresholds {
+        if self.is_doubtful || !held.is_known() {
+            Thresholds { low: 1.0 / 3.0, high: 2.0 / 3.0 }
+        } else {
+            Thresholds { low: 0.5, high: 0.5 }
+        }
+    }
 }
 
 impl Scale {
@@ -85,42 +108,52 @@ impl Scale {
         match self {
             Self::Thresholds(thresholds) => Held::at(thresholds.classify(value, held.level)),
             Self::Ranges(ranges) => ranges.classify(value, held),
+            Self::Supply(supply) => {
+                Held::at(supply.thresholds(held.level).classify(value, held.level))
+            }
         }
     }
 
     /// The states passed on the way from `start`, where it is `held`, to
     /// `value`, each with the input at which it begins.
     fn passes(&self, start: f64, value: f64, held: Held) -> Vec<(f64, Held)> {
-        match self {
-            Self::Thresholds(thresholds) => thresholds
-                .passes(value, held.level)
-                .into_iter()
-                .flatten()
-                .map(|(threshold, level)| (threshold, Held::at(level)))
-                .collect(),
-            Self::Ranges(ranges) => ranges.passes(start, value, held),
-        }
+        let thresholds = match self {
+            Self::Thresholds(thresholds) => *thresholds,
+            Self::Ranges(ranges) => return ranges.passes(start, value, held),
+            Self::Supply(supply) => supply.thresholds(held.level),
+        };
+        let passes = thresholds.passes(value, held.level).into_iter().flatten();
+        passes.map(|(threshold, level)| (threshold, Held::at(level))).collect()
     }
 }
 
-/// The input of an analog-to-digital bridge: a voltage or current above the mean of
-/// two others, which are the same one except for the middle of a supply.
+/// The input of an analog-to-digital bridge.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Probe {
-    pub(crate) plus: Unknown,
-    pub(crate) minus: [Unknown; 2],
+pub(crate) enum Probe {
+    /// A voltage or current.
+    Value(Sense),
+    /// The place of a voltage between two others: 0 at the first, 1 at the
+    /// second one.
+    Share(Unknown, [Unknown; 2]),
 }
 
 impl Probe {
     pub(crate) fn read(&self, x: &[f64]) -> f64 {
-        let [a, b] = self.minus.map(|unknown| x[unknown.index()]);
-        x[self.plus.index()] - f64::midpoint(a, b)
+        match self {
+            Self::Value(sense) => sense.read(x),
+            Self::Share(node, rails) => {
+                let [low, high] = rails.map(|unknown| x[unknown.index()]);
+                // Without a supply every voltage is in the middle.
+                let share = (x[node.index()] - low) / (high - low);
+                if share.is_finite() { share } else { 0.5 }
+            }
+        }
     }
 }
 
 impl From<Sense> for Probe {
     fn from(sense: Sense) -> Self {
-        Self { plus: sense.plus, minus: [sense.minus; 2] }
+        Self::Value(sense)
     }
 }
 
@@ -154,6 +187,14 @@ impl Adc {
     /// The output for a level.
     pub(crate) fn state(&self, level: Level) -> State {
         self.drive.map_or(State::strong(level), |drive| drive.state(level))
+    }
+
+    /// Looks at the outputs that drive the input.
+    pub(crate) fn watch(&mut self, kernel: &Kernel) {
+        if let Scale::Supply(supply) = &mut self.scale {
+            let together = kernel.contest(&supply.sources);
+            supply.is_doubtful = together != State::FLOATING && !together.level.is_known();
+        }
     }
 
     /// What the output does when the input moves in a straight line from its

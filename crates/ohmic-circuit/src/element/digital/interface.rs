@@ -64,8 +64,11 @@ impl Elaborator {
             if self.is_aborted() || self.scopes.is_stopped() {
                 return false;
             }
-            let supplies: Vec<[Unknown; 2]> =
-                pins.iter().map(|pin| self.power(*pin, &mut powered, &mut reported)).collect();
+            let mut fed = self.fed_nodes();
+            let mut supplies = Vec::new();
+            for pin in &pins {
+                supplies.push(self.power(*pin, &mut fed, (&mut powered, &mut reported)));
+            }
             self.usual_supplies();
             if !self.is_powered(&pins, &supplies) {
                 return false;
@@ -101,17 +104,38 @@ impl Elaborator {
         pins
     }
 
+    /// The nodes that sources of voltage tie to ground. A resistor to a supply
+    /// node is a load, and an ammeter there is not a supply either.
+    pub(super) fn fed_nodes(&self) -> HashSet<Unknown> {
+        let mut ties: HashMap<Unknown, Vec<Unknown>> = HashMap::new();
+        for draft in &self.drafts {
+            if let [plus, minus, ..] = draft.spec.terminals[..]
+                && sets_a_voltage(&draft.spec.kind)
+            {
+                ties.entry(plus).or_default().push(minus);
+                ties.entry(minus).or_default().push(plus);
+            }
+        }
+        let mut fed = HashSet::from([Unknown::GROUND]);
+        let mut open = vec![Unknown::GROUND];
+        while let Some(node) = open.pop() {
+            let next = ties.get(&node).into_iter().flatten();
+            open.extend(next.filter(|&&next| fed.insert(next)));
+        }
+        fed
+    }
+
     /// The supply nodes of the device, with the subcircuit that feeds them.
     fn power(
         &mut self,
         pin: Pin,
-        powered: &mut HashSet<String>,
-        reported: &mut HashSet<String>,
+        fed: &mut HashSet<Unknown>,
+        (powered, reported): (&mut HashSet<String>, &mut HashSet<String>),
     ) -> [Unknown; 2] {
         let place = self.primitives.places[pin.device].clone();
         let io = Arc::clone(&self.primitives.devices[pin.device].io);
         let nodes = place.supply.each_ref().map(|word| self.node(place.scope, &word.text));
-        let is_fed = |node: &Unknown| node.is_ground() || self.connected.contains(node);
+        let is_fed = |node: &Unknown| node.is_ground() || fed.contains(node);
         if nodes.iter().all(is_fed) {
             return nodes;
         }
@@ -121,6 +145,7 @@ impl Elaborator {
         }
         if let Some(found) = self.interface_subcircuit(&place, &io, (&name, is_given), reported) {
             self.insert(&place, &format!("x${name}"), found, (&[Unknown::GROUND], &[]), 1.0);
+            *fed = self.fed_nodes();
         }
         powered.insert(name);
         nodes
@@ -209,12 +234,13 @@ impl Elaborator {
 
     /// The same from analog to digital.
     fn own_input(&mut self, new: Interface<'_>) {
+        let [power, ground] = new.supply;
         self.own_part(&new, 'o', "inld");
         let copies = self.copies(new.place);
         self.primitives.outputs.push(DigitalOutput {
             name: new.name,
             node: new.analog,
-            reference: Reference::Middle(new.supply),
+            reference: Reference::Supply([ground, power]),
             net: new.digital,
             io: Arc::clone(new.io),
             copies,
@@ -337,4 +363,16 @@ fn named(io: &ModelCard, parameter: &str, usual: &str) -> (String, bool) {
         }
         _ => (usual.to_owned(), false),
     }
+}
+
+const fn sets_a_voltage(kind: &ElementKind) -> bool {
+    use ElementKind::{BehavioralVoltage, Ccvs, Laplace, Vcvs, VoltageSource};
+    matches!(
+        kind,
+        VoltageSource(_)
+            | Vcvs { .. }
+            | Ccvs { .. }
+            | BehavioralVoltage(_)
+            | Laplace { current: false, .. }
+    )
 }
