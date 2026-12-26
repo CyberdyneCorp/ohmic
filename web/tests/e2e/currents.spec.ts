@@ -130,7 +130,8 @@ test("nothing moves over a part that is being dragged", async ({ page, isMobile 
   await page.mouse.down();
   await page.mouse.move(x, y + 60, { steps: 5 });
   await expect.poll(() => painted(page)).toBe(0);
-  await expect(sheet(page).locator(".sch-wire").first()).toBeVisible();
+  // A line without height never counts as visible.
+  await expect(sheet(page).locator(".sch-wire").first()).toHaveCSS("visibility", "visible");
   await page.mouse.up();
   await expect.poll(() => painted(page)).toBeGreaterThan(500);
 });
