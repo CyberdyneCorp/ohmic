@@ -726,6 +726,18 @@ fn the_breakdown_voltage_rises_with_tbv1() {
     assert_eq!(card(Ngspice), "bv=10 tbv1=0.001");
 }
 
+/// Otherwise the last one of them on the card would win.
+#[test]
+fn tbv1_replaces_the_coefficients_of_ngspice() {
+    for given in ["TLEV=0 TCV=5m TBV1=1m", "TBV1=1m TCV=5m TLEV=0"] {
+        let body = format!("D1 a 0 m\n.model m D(BV=10 {given})");
+        assert_eq!(codes_as(Ltspice, &body), ["W0601", "W0601"]);
+        let compiled = compile(&format!(".options dialect=ltspice\n{body}"));
+        let card = show(&compiled.spec("d1").model.clone().unwrap().params);
+        assert_eq!(card, "bv=10 tcv=-0.001 tlev=1");
+    }
+}
+
 #[test]
 fn other_defaults_of_a_dialect_give_a_warning() {
     let codes = |dialect, card: &str| {

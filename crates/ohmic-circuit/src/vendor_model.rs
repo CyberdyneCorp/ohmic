@@ -268,6 +268,25 @@ impl Scopes {
         Some((kind, base.map(|(card, _)| card)))
     }
 
+    /// Removes `tcv` and `tlev` of ngspice from the card of a diode that gives
+    /// `tbv1` of `PSpice` or `LTspice`, which sets both, with a warning.
+    pub(crate) fn drop_replaced(&mut self, kind: Option<&str>, flat: &mut Flat<'_>) {
+        let raises = matches!(self.dialect, Dialect::Pspice | Dialect::Ltspice);
+        let named = |name: &str| flat.assigned.iter().any(|(key, _)| key.name.text == name);
+        if !raises || kind != Some("d") || !named("tbv1") {
+            return;
+        }
+        flat.assigned.retain(|(key, _)| {
+            let name = &key.name.text;
+            let replaced = matches!(name.as_str(), "tcv" | "tlev");
+            if replaced {
+                let message = format!("`{name}` has no effect beside `tbv1`");
+                self.warn(code::INFORMATION_IGNORED, message, key.name.span);
+            }
+            !replaced
+        });
+    }
+
     /// Removes the tolerances `dev` and `lot` of `PSpice`, with a warning.
     pub(crate) fn drop_tolerances(&mut self, flat: &mut Flat<'_>) {
         if !self.dialect.reads_pspice_models() {

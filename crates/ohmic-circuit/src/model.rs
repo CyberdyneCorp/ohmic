@@ -172,6 +172,7 @@ impl Scopes {
         let (kind, base) = self.kind_and_base(scope, name, &mut flat.positional, command)?;
         let is_code_model = ohmic_event::ports(&kind.text).is_some();
         let built_in = built_in(&kind.text);
+        self.drop_replaced(built_in, &mut flat);
         if built_in.is_none() && !is_code_model && !self.outside.has(&kind.text) {
             let message = format!("the model type `{}` is not supported", kind.text);
             self.missing_model(message, kind.span);
