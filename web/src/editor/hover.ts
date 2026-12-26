@@ -122,7 +122,7 @@ function explainNumber(text: string): Explanation | null {
 
 function explainModelWord(text: string, statement: Statement): Explanation | null {
   const type = words(statement.text)[2]?.text ?? "";
-  const model = findModel(type);
+  const model = findModel(type, statement.text);
   if (!model) return null;
   const address = modelAddress(model);
   if (text === type) return { title: model.title, syntax: `.model name ${type}(...)`, text: "", address };
@@ -161,8 +161,9 @@ function explainName(
     }
   }
   if (keyword.startsWith(".")) return null;
-  const type = all.flatMap(({ scopes }) => scopes.map(({ models }) => models.get(text))).find(Boolean);
-  const model = type ? findModel(type) : undefined;
+  const scope = all.flatMap(({ scopes }) => scopes).find(({ models }) => models.has(text));
+  const type = scope?.models.get(text);
+  const model = type ? findModel(type, scope?.cards.get(text)) : undefined;
   if (!model) return null;
   return { title: model.title, syntax: `.model ${text} ${type}(...)`, text: "", address: modelAddress(model) };
 }

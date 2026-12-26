@@ -65,7 +65,7 @@ impl Elaborator {
             'f' | 'h' => "two nodes, a voltage source and a gain",
             'b' => "two nodes and `v=expression` or `i=expression`",
             'd' => "two nodes and a model",
-            'q' => "three or four nodes and a model",
+            'q' => "three to five nodes and a model",
             'j' => "three nodes and a model",
             'z' if !self.has_other(letter) => "three nodes and a model",
             'm' => "four nodes and a model, or three nodes and a `vdmos` model",

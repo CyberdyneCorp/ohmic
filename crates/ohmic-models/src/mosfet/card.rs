@@ -109,7 +109,7 @@ impl MosCard {
             [0.0; 3]
         };
         let width_offset = mask - 2.0 * r.or(&["wd"], 0.0)?;
-        let flicker_law = r.choice(&["nlev"], &[2, 0, 1, 3])?;
+        let flicker_law = r.choice(&["nlev"], physics.noise_laws())?;
         // The mobility is given in cm²/Vs.
         let mobility = r.positive(&["uo", "u0"], 600.0)? * 1e-4;
         let level = Level::read(r, physics, oxide)?;
@@ -118,7 +118,7 @@ impl MosCard {
             polarity,
             threshold: polarity * (process.threshold + shift),
             depletion: process.depletion,
-            transconductance: r.magnitude(&["kp"], oxide.map_or(2e-5, |c| mobility * c))?,
+            transconductance: physics.transconductance(r, oxide.map(|c| mobility * c))?,
             body_effect: process.body_effect,
             surface_potential: process.surface_potential,
             mobility,
@@ -158,10 +158,7 @@ impl MosCard {
             flicker: r.magnitude(&["kf"], 0.0)?,
             flicker_exponent: r.or(&["af"], 1.0)?,
             flicker_law,
-            noise: ChannelNoise {
-                by_region: flicker_law == 3,
-                coefficient: r.or(&["gdsnoi"], 1.0)?,
-            },
+            noise: physics.channel_noise(r, flicker_law)?,
         };
         if let (Some(name), false) = (reader.leftover().first(), has_level) {
             return Err(reader.error(Physics::missing_level(name)));

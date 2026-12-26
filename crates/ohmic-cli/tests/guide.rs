@@ -35,12 +35,17 @@ fn elements(name: &str) -> &'static [&'static str] {
         "Switch" => &["s1 a 0 a 0 m\n.model m sw", "w1 a 0 v9 m\n.model m csw"],
         "Diode" => &["d1 a 0 m @\n.model m d"],
         "Bipolar transistor" => &["q1 a a 0 m @\n.model m npn(rb=1)"],
-        "JFET" => &["j1 a a 0 m @\n.model m njf"],
+        "Bipolar transistor, VBIC" => &["q1 a a 0 m @\n.model m npn(level=4 rbi=1)"],
+        "JFET, levels 1 and 2" => {
+            &["j1 a a 0 m @\n.model m njf", "j1 a a 0 m @\n.model m njf(level=2)"]
+        }
         "MESFET" => &["z1 a a 0 m @\n.model m nmf"],
-        "MOSFET, levels 1 to 3" => &[
+        "MOSFET, levels 1 to 3, 6 and 9" => &[
             "m1 a a 0 0 m @\n.model m nmos",
             "m1 a a 0 0 m @\n.model m nmos(level=2)",
             "m1 a a 0 0 m @\n.model m nmos(level=3)",
+            "m1 a a 0 0 m @\n.model m nmos(level=6)",
+            "m1 a a 0 0 m @\n.model m nmos(level=9)",
         ],
         "Power MOSFET" => &["m1 a a 0 m\n.model m vdmos nchan"],
         other => panic!("the test has no element for {other}"),
@@ -66,7 +71,7 @@ fn run(element: &str, request: &str) -> Result<(), String> {
 #[test]
 fn elements_take_the_parameters_of_the_guide() {
     let rows = rows("Parameters of elements");
-    assert_eq!(rows.len(), 11);
+    assert_eq!(rows.len(), 12);
     for (element, names) in rows {
         for (statement, name) in
             elements(&element).iter().flat_map(|e| names.iter().map(move |n| (e, n)))
@@ -82,7 +87,7 @@ fn elements_take_the_parameters_of_the_guide() {
 #[test]
 fn devices_have_the_quantities_of_the_guide() {
     let rows = rows("Quantities of devices");
-    assert_eq!(rows.len(), 13);
+    assert_eq!(rows.len(), 14);
     for (element, names) in rows {
         // Those that have a value only when the element gives one.
         let given = ["ac", "ic"].iter().filter(|name| names.iter().any(|n| n == *name));

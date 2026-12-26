@@ -11,7 +11,7 @@ use ohmic_device::{
 };
 
 use crate::behavioral::{Behavioral, Gives};
-use crate::bjt::{Bjt, BjtCard};
+use crate::bjt::{self, Bjt, BjtCard};
 use crate::controlled::{Control, Controlled};
 use crate::diode::{self, Diode, DiodeCard};
 use crate::jfet::{Jfet, JfetCard};
@@ -20,6 +20,7 @@ use crate::memory::Memory;
 use crate::mesfet::{self, Mesfet, MesfetCard};
 use crate::mosfet::{self, MosCard, Mosfet};
 use crate::params::{check_kind, device_error, forbid_card, required_card, why_ignored};
+use crate::parker::{self, Parker, ParkerCard, is_parker};
 use crate::resistor::{Resistor, ResistorModel};
 use crate::response::Response;
 use crate::smooth_switch::{self, SmoothSwitch};
@@ -27,6 +28,7 @@ use crate::source::Source;
 use crate::storage::{Capacitor, CapacitorModel, Coupling, Inductor};
 use crate::switch::Switch;
 use crate::tune::Written;
+use crate::vbic::{self, Vbic, VbicCard, is_vbic};
 use crate::vdmos::{self, Terminals, Vdmos, VdmosCard};
 
 /// Builds every element, grouped by model, and sets its temperature.
@@ -93,6 +95,10 @@ pub fn note_ignored(
             let card = spec.model.as_ref()?;
             match (&spec.kind, model) {
                 (ElementKind::Diode, None) => diode::why_ignored(card, params, name),
+                (ElementKind::Diode, Some(_)) => diode::why_ignored_on_card(card, name),
+                (ElementKind::Bjt, Some(_)) if is_vbic(card) => vbic::why_ignored(spec, card, name),
+                (ElementKind::Bjt, Some(_)) => bjt::why_ignored(card, name),
+                (ElementKind::Jfet, Some(_)) if is_parker(card) => parker::why_ignored(name),
                 (ElementKind::Mosfet, Some(_)) if is_vdmos(spec) => vdmos::why_ignored(card, name),
                 (ElementKind::Mosfet, Some(_)) => mosfet::why_ignored(card, name),
                 (ElementKind::Mesfet, Some(_)) => mesfet::why_ignored(name),
@@ -181,7 +187,9 @@ struct Cards {
     capacitors: Shared<CapacitorModel>,
     diodes: Shared<DiodeCard>,
     bjts: Shared<BjtCard>,
+    vbics: Shared<VbicCard>,
     jfets: Shared<JfetCard>,
+    parkers: Shared<ParkerCard>,
     mesfets: Shared<MesfetCard>,
     mosfets: Shared<MosCard>,
     vdmos: Shared<VdmosCard>,
@@ -204,7 +212,9 @@ struct Devices {
     smooth_switches: Vec<SmoothSwitch>,
     diodes: Vec<Diode>,
     bjts: Vec<Bjt>,
+    vbics: Vec<Vbic>,
     jfets: Vec<Jfet>,
+    parkers: Vec<Parker>,
     mesfets: Vec<Mesfet>,
     mosfets: Vec<Mosfet>,
     vdmos: Vec<Vdmos>,
@@ -227,7 +237,9 @@ impl Devices {
         push(&mut batches, self.smooth_switches, options)?;
         push(&mut batches, self.diodes, options)?;
         push(&mut batches, self.bjts, options)?;
+        push(&mut batches, self.vbics, options)?;
         push(&mut batches, self.jfets, options)?;
+        push(&mut batches, self.parkers, options)?;
         push(&mut batches, self.mesfets, options)?;
         push(&mut batches, self.mosfets, options)?;
         push(&mut batches, self.vdmos, options)?;
@@ -296,7 +308,13 @@ impl Builder<'_> {
                 devices.memories.push(Memory::new(spec, result, input, initial, self.layout)?);
             }
             ElementKind::Diode => devices.diodes.push(self.diode(spec)?),
+            ElementKind::Bjt if spec.model.as_deref().is_some_and(is_vbic) => {
+                devices.vbics.push(self.vbic(spec)?);
+            }
             ElementKind::Bjt => devices.bjts.push(self.bjt(spec)?),
+            ElementKind::Jfet if spec.model.as_deref().is_some_and(is_parker) => {
+                devices.parkers.push(self.parker(spec)?);
+            }
             ElementKind::Jfet => devices.jfets.push(self.jfet(spec)?),
             ElementKind::Mesfet => devices.mesfets.push(self.mesfet(spec)?),
             ElementKind::Mosfet if is_vdmos(spec) => devices.vdmos.push(self.vdmos(spec)?),
@@ -424,10 +442,33 @@ impl Builder<'_> {
         Bjt::new(spec, terminals, card, self.options, self.layout)
     }
 
+    fn vbic(&mut self, spec: &ElementSpec) -> SimResult<Vbic> {
+        let card = required_card(spec, &["npn", "pnp"])?;
+        let card = self.cards.vbics.get(card, |card| VbicCard::read(&spec.name, card))?;
+        let ([collector, base, emitter], substrate, warmth) = match *spec.terminals.as_slice() {
+            [c, b, e] => ([c, b, e], Unknown::GROUND, None),
+            [c, b, e, substrate] => ([c, b, e], substrate, None),
+            [c, b, e, substrate, warmth] => ([c, b, e], substrate, Some(warmth)),
+            _ => {
+                let message = "a VBIC transistor has the nodes collector, base and emitter, \
+                               then the substrate and the temperature if wanted";
+                return Err(device_error(&spec.name, message));
+            }
+        };
+        let terminals = vbic::Terminals { collector, base, emitter, substrate, warmth };
+        Vbic::new(spec, terminals, card, self.options, self.layout)
+    }
+
     fn mesfet(&mut self, spec: &ElementSpec) -> SimResult<Mesfet> {
         let card = required_card(spec, &["nmf", "pmf"])?;
         let card = self.cards.mesfets.get(card, |card| MesfetCard::read(&spec.name, card))?;
         Mesfet::new(spec, terminals(spec)?, card, self.options, self.layout)
+    }
+
+    fn parker(&mut self, spec: &ElementSpec) -> SimResult<Parker> {
+        let card = required_card(spec, &["njf", "pjf"])?;
+        let card = self.cards.parkers.get(card, |card| ParkerCard::read(&spec.name, card))?;
+        Parker::new(spec, terminals(spec)?, card, self.options, self.layout)
     }
 
     fn jfet(&mut self, spec: &ElementSpec) -> SimResult<Jfet> {

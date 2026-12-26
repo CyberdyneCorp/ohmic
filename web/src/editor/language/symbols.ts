@@ -21,6 +21,8 @@ export interface Scope {
   elements: Set<string>;
   /** The type by the name of the model. */
   models: Map<string, string>;
+  /** The whole statement of each model by its name. */
+  cards: Map<string, string>;
   parameters: Set<string>;
 }
 
@@ -62,7 +64,7 @@ class Collector {
   #enter(subcircuit: Subcircuit | null, from: number, to: number): void {
     const scope: Scope = {
       ...{ subcircuit, from, to },
-      ...{ nodes: new Set(), elements: new Set(), models: new Map(), parameters: new Set() },
+      ...{ nodes: new Set(), elements: new Set(), models: new Map(), cards: new Map(), parameters: new Set() },
     };
     this.symbols.scopes.push(scope);
     this.#open.push(scope);
@@ -80,6 +82,7 @@ class Collector {
       for (const node of elementNodes(text, models)) scope.nodes.add(node.text);
     } else if (keyword === ".model" && first && second) {
       scope.models.set(first.text, second.text);
+      scope.cards.set(first.text, text);
     } else if (keyword === ".subckt" || keyword === ".macro") {
       const subcircuit = readHeader(text);
       this.symbols.subcircuits.set(subcircuit.name, subcircuit);

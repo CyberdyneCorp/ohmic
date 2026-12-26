@@ -181,6 +181,7 @@ impl Scopes {
         let (kind, base) = self.kind_and_base(scope, name, &mut flat.positional, command)?;
         let is_code_model = ohmic_event::ports(&kind.text).is_some();
         let built_in = built_in(&kind.text);
+        self.drop_replaced(built_in, &mut flat);
         if built_in.is_none() && !is_code_model && !self.outside.has(&kind.text) {
             let message = format!("the model type `{}` is not supported", kind.text);
             self.missing_model(message, kind.span);
@@ -245,10 +246,7 @@ impl Scopes {
             }
         }
         let name = full_name;
-        let of_this = |change: &mut (String, String, f64)| change.0 == name;
-        for (_, parameter, value) in self.changes.models.extract_if(.., of_this) {
-            params.set(parameter, ParamValue::Number(value));
-        }
+        self.apply_changes(built_in, &name, &mut params);
         if defaults != CardDefaults::default() {
             self.card_defaults.insert(name.clone(), defaults);
         }

@@ -68,7 +68,29 @@ impl ModelTemperature {
     }
 }
 
+/// Raises the breakdown voltage of a diode by a share per kelvin, as `tbv1` of
+/// `PSpice` and `LTspice` does. That of ngspice lowers it by volts, or by a share
+/// with `tlev=1`.
+fn raise_breakdown(params: &mut ParamSet, share: f64) {
+    params.set("tcv", ParamValue::Number(-share));
+    params.set("tlev", ParamValue::Number(1.0));
+}
+
 impl Scopes {
+    /// Sets the parameters of a model that a script changes, with their meaning
+    /// in this dialect.
+    pub(crate) fn apply_changes(&mut self, kind: Option<&str>, model: &str, params: &mut ParamSet) {
+        let raises = matches!(self.dialect, Dialect::Pspice | Dialect::Ltspice);
+        let of_this = |change: &mut (String, String, f64)| change.0 == model;
+        for (_, name, value) in self.changes.models.extract_if(.., of_this) {
+            if raises && kind == Some("d") && name == "tbv1" {
+                raise_breakdown(params, value);
+            } else {
+                params.set(name, ParamValue::Number(value));
+            }
+        }
+    }
+
     /// Reads a parameter that means something else than in ngspice. Returns
     /// `None` for any other, and whether it was free of errors.
     pub(crate) fn vendor_parameter(
@@ -101,9 +123,16 @@ impl Scopes {
                 defaults.inductance = self.single_number(scope, name, values);
                 Some(defaults.inductance.is_some())
             }
+            (Dialect::Pspice | Dialect::Ltspice, "d", "tbv1") => {
+                let share = self.single_number(scope, name, values);
+                raise_breakdown(params, share.unwrap_or(0.0));
+                Some(share.is_some())
+            }
             (Dialect::Ngspice, ..) => None,
-            (Dialect::Pspice | Dialect::Hspice, "nmos" | "pmos", "level") => {
-                self.check_level(scope, name, values)
+            (_, "nmos" | "pmos", "level") => self.check_level(scope, kind, name, values),
+            (Dialect::Pspice, "npn" | "pnp", "level")
+            | (Dialect::Hspice, "njf" | "pjf", "level") => {
+                self.check_level(scope, kind, name, values)
             }
             (_, "nmos" | "pmos", "l" | "w") => {
                 let size = self.single_number(scope, name, values);
@@ -116,18 +145,35 @@ impl Scopes {
 
     /// Reports the levels of transistors that are another model in this dialect
     /// than in ngspice. Leaves the others to the usual reading.
-    fn check_level(&mut self, scope: ScopeId, name: &Word, values: &[Value]) -> Option<bool> {
+    fn check_level(
+        &mut self,
+        scope: ScopeId,
+        kind: &str,
+        name: &Word,
+        values: &[Value],
+    ) -> Option<bool> {
         let level = self.single_number(scope, name, values);
-        let is_other = match self.dialect {
-            Dialect::Pspice => level == Some(8.0),
-            _ => level == Some(8.0) || level == Some(14.0),
+        // Level 4 and 9 are VBIC transistors in the others, and no level here.
+        let is_other = match (self.dialect, kind) {
+            (_, "njf" | "pjf") => level == Some(2.0),
+            (_, "npn" | "pnp") => level == Some(4.0) || level == Some(9.0),
+            // Level 6 is BSIM3 version 2 in PSpice and of Lattin, Jenkins and
+            // Grove in HSPICE. Level 9 is for silicon on insulator in LTspice.
+            (Dialect::Pspice, _) => matches!(level, Some(6.0 | 8.0 | 9.0)),
+            (Dialect::Hspice, _) => matches!(level, Some(6.0 | 8.0 | 9.0 | 14.0)),
+            _ => level == Some(9.0),
         };
         if !is_other {
             return level.is_none().then_some(false);
         }
+        let hint = match kind {
+            "npn" | "pnp" => "a VBIC card needs another dialect",
+            "njf" | "pjf" => "a Parker-Skellern card needs another dialect",
+            _ if matches!(level, Some(6.0 | 9.0)) => "a card of ngspice needs another dialect",
+            _ => "use 49 for BSIM3 or 54 for BSIM4",
+        };
         let message = format!(
-            "this `level` of {} is not the model that ngspice has there, and is not supported; \
-             use 49 for BSIM3 or 54 for BSIM4",
+            "this `level` of {} is not the model that ngspice has there, and is not supported; {hint}",
             self.dialect
         );
         self.error(code::UNSUPPORTED, message, name.span);
@@ -218,6 +264,25 @@ impl Scopes {
             }
         }
         Some((kind, base.map(|(card, _)| card)))
+    }
+
+    /// Removes `tcv` and `tlev` of ngspice from the card of a diode that gives
+    /// `tbv1` of `PSpice` or `LTspice`, which sets both, with a warning.
+    pub(crate) fn drop_replaced(&mut self, kind: Option<&str>, flat: &mut Flat<'_>) {
+        let raises = matches!(self.dialect, Dialect::Pspice | Dialect::Ltspice);
+        let named = |name: &str| flat.assigned.iter().any(|(key, _)| key.name.text == name);
+        if !raises || kind != Some("d") || !named("tbv1") {
+            return;
+        }
+        flat.assigned.retain(|(key, _)| {
+            let name = &key.name.text;
+            let replaced = matches!(name.as_str(), "tcv" | "tlev");
+            if replaced {
+                let message = format!("`{name}` has no effect beside `tbv1`");
+                self.warn(code::INFORMATION_IGNORED, message, key.name.span);
+            }
+            !replaced
+        });
     }
 
     /// Removes the tolerances `dev` and `lot` of `PSpice`, with a warning.

@@ -81,6 +81,8 @@ fn conserved_gate_charge_does_not_depend_on_the_path() {
     ] {
         charge_has_no_memory(&format!("{MOS} {level}"), oxide());
     }
+    let power = "level=6 nsub=1e16 kc=20u kv=1.2 nv=0.7 nc=1.3 gamma1=0.03 sigma=0.02";
+    charge_has_no_memory(&MOS.replace("kp=50u", power), oxide());
 }
 
 /// `scale` is a capacitance of the size of those of the device.
@@ -177,4 +179,20 @@ fn drain_and_source_are_interchangeable() {
     assert!((ratio - 1.0).abs() < 1e-9);
     assert!((current("j1 d g 0 jn") / current("j1 0 g d jn") - 1.0).abs() < 1e-9);
     assert!((current("z1 d g 0 zn") / current("z1 0 g d zn") - 1.0).abs() < 1e-9);
+}
+
+/// The channel of a transistor of Parker and Skellern does not know which of its
+/// ends is called the drain. In ngspice the fast feedback depends on it.
+#[test]
+fn a_parker_transistor_is_symmetrical() {
+    let circuit = Circuit::new(
+        "vd d 0 3 ac 1\nvg g 0 -0.6\nvx x 0 3 ac 1\nj1 d g 0 jm\nj2 0 g x jm\n\
+         .model jm njf level=2 vst=0.05 lfgam=0.02 hfgam=0.08 hfeta=0.05 hfe1=0.02 taug=1u taud=2u delta=9",
+    );
+    let at = circuit.solve();
+    for frequency in [1e3, 1.6e5, 1e9] {
+        let response = circuit.ac(&at, frequency);
+        let [forward, reverse] = ["vd", "vx"].map(|name| response[circuit.index(name)]);
+        assert!((forward - reverse).norm() < 1e-9 * forward.norm(), "{forward} {reverse}");
+    }
 }

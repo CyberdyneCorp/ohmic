@@ -7,11 +7,12 @@ use crate::circuit::Circuit;
 use crate::deck::Deck;
 
 /// Cards that use every correction, without and with a limited drift velocity.
-const CARDS: [&str; 4] = [
+const CARDS: [&str; 5] = [
     "level=2 vto=0.7 nsub=1e16 tox=30n ucrit=1e4 uexp=0.2 delta=1 xj=0.3u nfs=2e11",
     "level=2 vto=0.7 nsub=1e16 tox=30n ucrit=1e4 uexp=0.2 delta=1 xj=0.3u vmax=5e4",
     "level=3 vto=0.7 nsub=1e16 tox=30n theta=0.1 eta=0.05 kappa=0.5 delta=1 xj=0.3u nfs=2e11",
     "level=3 vto=0.7 nsub=1e16 tox=30n theta=0.1 eta=0.05 kappa=0.5 delta=1 xj=0.3u vmax=5e4",
+    "level=6 vto=0.7 nsub=1e16 tox=30n kv=1.2 nv=0.7 nc=1.3 gamma1=0.03 sigma=0.02 lambda=0.05",
 ];
 
 fn transistor(card: &str) -> Circuit {
@@ -138,7 +139,54 @@ fn parameters_of_other_levels_are_ignored_with_a_reason() {
         ignored("level=3 eta=1 lambda=1 ucrit=1 uexp=0 neff=1"),
         ["lambda", "neff", "ucrit", "uexp"]
     );
+    assert_eq!(ignored("level=9 lambda=1 ucrit=1 theta=0.1"), ["lambda", "ucrit"]);
+    assert_eq!(ignored("level=6 lambda=0.1 nvth=0.5 ps=0"), ["nvth", "ps"]);
     assert!(ignored("level=1 lambda=1").is_empty());
+}
+
+#[test]
+fn parameters_that_need_another_one_are_ignored_with_a_reason() {
+    let ignored = |element: &str, card: &str| {
+        let deck = Deck::parse(&format!("{element} x\n.model x {card}"));
+        let (mut warnings, mut layout) = (Vec::new(), deck.layout);
+        build(&deck.elements, &Options::default(), &mut layout, &mut warnings).unwrap();
+        warnings.iter().map(|warning| warning.parameter.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(ignored("q1 a b 0", "npn vo=1 cn=2"), ["vo", "cn"]);
+    assert_eq!(ignored("q1 a b 0", "npn rco=1 vo=1 cn=2"), ["cn"]);
+    assert!(ignored("q1 a b 0", "npn rco=1 qco=1p quasimod=1 cn=2").is_empty());
+    assert_eq!(ignored("d1 a 0", "d ibvl=1u tbv2=1u tikf=1m nbvl=2"), ["ibvl", "tbv2", "tikf"]);
+    assert_eq!(ignored("d1 a 0", "d bv=9 nbvl=2"), ["nbvl"]);
+    // At 127 °C this `tikf` would leave a knee below zero, if there were a knee.
+    assert_eq!(ignored("d1 a 0 x temp=127\nd2 a 0", "d tikf=-1"), ["tikf"]);
+    assert_eq!(ignored("q1 a b 0", "npn level=4 vbbe=3 ebbe=2e-5"), ["ebbe"]);
+    assert!(ignored("d1 a 0", "d bv=9 ibvl=1u nbvl=2 tbv2=1u ikf=1 tikf=1m").is_empty());
+}
+
+/// With these exponents the law of level 6 is that of level 1, apart from
+/// `lambda`, which both apply below saturation, too.
+#[test]
+fn level_6_contains_the_square_law() {
+    let common = "vto=0.7 gamma=0.5 phi=0.7 lambda=0.04 tox=30n";
+    let mut square = transistor(&format!("level=1 kp=50u {common}"));
+    let mut power = transistor(&format!("level=6 kc=25u nc=2 kv=1 nv=1 {common}"));
+    for bias in [[2.0, 3.0, -1.0], [2.0, 0.4, 0.0], [3.0, -0.8, -1.0], [0.5, 3.0, 0.0]] {
+        for name in ["id", "von", "vdsat", "gm", "gds", "gmbs", "cgs", "cgd", "cgb"] {
+            let [square, power] = [&mut square, &mut power].map(|circuit| at(circuit, bias, name));
+            assert!((square - power).abs() <= 1e-9 * square.abs(), "{name} at {bias:?}");
+        }
+    }
+}
+
+/// The equations of level 9 are those of level 3.
+#[test]
+fn level_9_is_level_3() {
+    let common = "vto=0.7 nsub=1e16 tox=30n theta=0.1 eta=0.05 kappa=0.5 delta=1 xj=0.3u vmax=5e4";
+    let mut third = transistor(&format!("level=3 {common}"));
+    let mut ninth = transistor(&format!("level=9 {common}"));
+    for bias in [[2.0, 3.0, -1.0], [2.0, 0.4, 0.0], [3.0, -0.8, -1.0]] {
+        assert_eq!(at(&mut third, bias, "id"), at(&mut ninth, bias, "id"));
+    }
 }
 
 /// The parameters that power transistors have in PSpice stand for parts that

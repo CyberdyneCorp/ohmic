@@ -1,0 +1,31 @@
+Self-heating of a bipolar transistor
+* A VBIC transistor (level 4) with its base at a constant voltage. The fifth node
+* of Q is its temperature rise: 1 V stands for 1 K. The rise grows with the power,
+* and so does the current, because a warm junction needs less voltage.
+*
+* Expected: at 5 V the transistor is 10.96 K warmer than its surroundings and
+* carries 4.375 mA. The same transistor without self-heating, Q2, stays at
+* 3.291 mA. Below 0.5 V both are in quasi-saturation: the epitaxial collector
+* RCI takes most of the voltage.
+*
+* Try: ohmic run examples/hot_bipolar.cir
+
+Vc c 0 5
+Vb b 0 0.83
+V1 c c1 0
+V2 c c2 0
+Q1 c1 b 0 0 rise hot
+Q2 c2 b 0 0 cold
+
+.model hot npn(level=4 is=1e-16 ibei=8e-19 iben=1e-15 ibci=2e-17 vef=60 ver=5
++ ikf=8m rcx=10 rci=80 vo=2 gamm=2e-12 rbx=20 rbi=60 re=3
++ eaie=1.09 rth=500 cth=1n)
+.model cold npn(level=4 is=1e-16 ibei=8e-19 iben=1e-15 ibci=2e-17 vef=60 ver=5
++ ikf=8m rcx=10 rci=80 vo=2 gamm=2e-12 rbx=20 rbi=60 re=3 eaie=1.09)
+
+.dc Vc 0 5 0.05
+.meas dc rise find v(rise) at=5
+.meas dc warm find i(V1) at=5
+.meas dc cold find i(V2) at=5
+.save i(V1) i(V2) v(rise)
+.end

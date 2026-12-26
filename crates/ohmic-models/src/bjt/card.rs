@@ -3,6 +3,7 @@
 use ohmic_base::SimResult;
 use ohmic_device::ModelCard;
 
+use super::epilayer::LayerCard;
 use crate::params::{Reader, check_kind};
 use crate::physics::{CELSIUS, Heating};
 
@@ -85,6 +86,8 @@ pub(crate) struct BjtCard {
     pub(super) half_resistance_current: Drift,
     pub(super) collector_resistance: Drift,
     pub(super) emitter_resistance: Drift,
+    /// Behind quasi-saturation.
+    pub(super) epilayer: Option<LayerCard>,
     pub(super) layer_be: Layer,
     pub(super) layer_bc: Layer,
     pub(super) layer_substrate: Layer,
@@ -107,10 +110,6 @@ pub(crate) struct BjtCard {
     pub(super) flicker_exponent: f64,
 }
 
-/// Parameters of ngspice that this model does not have: quasi-saturation,
-/// self-heating and limits on safe operation.
-const UNSUPPORTED: &[&str] = &["rco", "vo", "gamma", "qco", "quasimod", "vg", "cn", "d"];
-
 /// Ratio of transconductance times delay and `vtf` in the published transit-time formula.
 const TRANSIT_VOLTAGE_SCALE: f64 = 1.44;
 
@@ -121,7 +120,9 @@ impl BjtCard {
         let polarity = if card.kind == "npn" { 1.0 } else { -1.0 };
         let mut reader = Reader::model(instance, card);
         let r = &mut reader;
-        r.choice(&["level"], &[1])?;
+        // Levels 4 and 9 are VBIC, which `build` tells apart. They are only here
+        // to be named by the message about other levels.
+        r.choice(&["level"], &[1, 4, 9])?;
         let substrate_at = r.number(&["subs"])?;
         if substrate_at.is_some_and(|at| at != 1.0 && at != -1.0) {
             return Err(r.error("`subs` must be 1 (vertical) or -1 (lateral)"));
@@ -161,6 +162,7 @@ impl BjtCard {
             half_resistance_current: drift(r, r_magnitude(&["irb"]), &["tirb1"], "tirb2")?,
             collector_resistance: drift(r, r_magnitude(&["rc"]), &["trc1", "trc"], "trc2")?,
             emitter_resistance: drift(r, r_magnitude(&["re"]), &["tre1", "tre"], "tre2")?,
+            epilayer: LayerCard::read(r, polarity)?,
             layer_be: layer(r, &LAYER_BE)?,
             layer_bc: layer(r, &LAYER_BC)?,
             layer_substrate: layer(r, &LAYER_SUBSTRATE)?,
@@ -184,19 +186,20 @@ impl BjtCard {
         for gap in ["gap1", "gap2"] {
             reader.number(&[gap])?;
         }
-        reader.finish(UNSUPPORTED)?;
+        reader.finish(&[])?;
         Ok(card)
     }
 
-    /// Which internal nodes the transistor has: collector, base, emitter and
-    /// the filter for excess phase.
-    pub(super) fn nodes(&self) -> [bool; 4] {
+    /// Which internal nodes the transistor has: collector, base, emitter, the
+    /// filter for excess phase and the end of the epitaxial layer.
+    pub(super) fn nodes(&self) -> [bool; 5] {
         let given = |parameter: Drift| parameter.nominal > 0.0;
         [
             given(self.collector_resistance),
             given(self.base_resistance),
             given(self.emitter_resistance),
             self.excess_phase > 0.0 && given(self.forward_transit),
+            self.epilayer.is_some(),
         ]
     }
 }

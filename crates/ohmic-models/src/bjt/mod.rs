@@ -9,93 +9,33 @@
 //! - The derivatives include the change of the base resistance with bias, which
 //!   ngspice leaves out of its matrix. The solution is the same; small-signal
 //!   results differ slightly when `rb` depends on current.
+//! - Quasi-saturation (`rco`) follows the published equations also where ngspice
+//!   does not: with `area`, with `quasimod=1`, and for a current out of the collector.
 //! - Below `vbe = 0` the diffusion charge is still divided by the base charge.
 
 mod card;
+mod epilayer;
 mod law;
 
-use ohmic_base::{MatrixSlot, SimResult, Unknown};
+use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
     ChargeSlot, DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Stamps,
     Tunable,
 };
 
 pub(crate) use card::BjtCard;
+use epilayer::Epilayer;
+pub(crate) use epilayer::why_ignored;
 use law::{Areas, BjtLaw, Core};
 
 use crate::dual::Dual;
+use crate::excess_phase::ExcessPhase;
 use crate::limit;
 use crate::params::{Reader, above_zero};
 use crate::physics::{CELSIUS, InstanceTemperature};
 use crate::stamp::{Controls, Flow, NoiseList, Series, report};
 use crate::star::{Star, Totals};
 use crate::tune::{Written, multiplier, same_nodes};
-
-/// Siemens between the amperes of the filtered current and the volts of its
-/// unknown. It makes `vntol` on that unknown mean `abstol` amperes.
-const PHASE_SCALE: f64 = 1e-6;
-
-/// A filter that delays the forward transport current `i`.
-///
-/// Its two unknowns are `y`, the delayed current, and `z = τ dy/dt`, with
-/// `y + τ dy/dt + (τ/3) dz/dt = i`: a second-order Bessel response.
-#[derive(Clone, Debug)]
-struct ExcessPhase {
-    unknowns: [Unknown; 2],
-    slots: [[MatrixSlot; 2]; 2],
-    /// Entries of the first equation at both nodes of `vbe` and `vbc`. The
-    /// input is a quantity, not a current, so nothing flows back to ground.
-    input: [[MatrixSlot; 2]; 2],
-    output: Flow<1>,
-}
-
-impl ExcessPhase {
-    fn new(
-        layout: &mut dyn Layout,
-        name: &str,
-        ends: [Unknown; 2],
-        controls: &[[Unknown; 2]; 2],
-    ) -> Self {
-        let unknowns =
-            [layout.internal_node(name, "phase"), layout.internal_node(name, "phase_rate")];
-        let slots = unknowns.map(|row| unknowns.map(|column| layout.entry(row, column)));
-        Self {
-            unknowns,
-            slots,
-            input: controls.map(|pair| pair.map(|column| layout.entry(unknowns[0], column))),
-            output: Flow::new(layout, ends, &[[unknowns[0], Unknown::GROUND]]),
-        }
-    }
-
-    /// Adds the filter and its output. `input` already has the sign of the device.
-    fn stamp(
-        &self,
-        cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
-        polarity: f64,
-        input: Dual<2>,
-        delay: f64,
-    ) {
-        let [delayed, rate] = self.unknowns;
-        let conductance = PHASE_SCALE;
-        let third = conductance * delay / 3.0;
-        let (y, z) = (cx.at(delayed), cx.at(rate));
-        out.add_f(delayed, conductance * y - polarity * input.value);
-        for ([plus, minus], slope) in self.input.iter().zip(input.slope) {
-            out.add_g(*plus, -slope);
-            out.add_g(*minus, slope);
-        }
-        out.add_f(rate, conductance * z);
-        out.add_g(self.slots[0][0], conductance);
-        out.add_g(self.slots[1][1], conductance);
-        out.add_q(delayed, conductance * delay * y + third * z);
-        out.add_q(rate, -conductance * delay * y);
-        out.add_c(self.slots[0][0], conductance * delay);
-        out.add_c(self.slots[0][1], third);
-        out.add_c(self.slots[1][0], -conductance * delay);
-        self.output.current(out, 1.0, Dual { value: conductance * y, slope: [conductance] });
-    }
-}
 
 /// Positions of the nodes around the internal base, in the order of the
 /// controls `vbe` and `vbc`.
@@ -116,7 +56,8 @@ struct Wiring {
     stored: [ChargeSlot; 2],
     external: Flow<1>,
     substrate: Flow<1>,
-    phase: Option<ExcessPhase>,
+    phase: Option<ExcessPhase<2>>,
+    epilayer: Option<Epilayer>,
 }
 
 /// The nodes of a transistor.
@@ -276,10 +217,15 @@ fn wire(
     layout: &mut dyn Layout,
 ) -> (Nodes, Wiring) {
     let name = &spec.name;
-    let [has_collector, has_base, has_emitter, delayed] = card.nodes();
-    let (collector_series, inner_collector) =
+    let [has_collector, has_base, has_emitter, delayed, has_layer] = card.nodes();
+    let (collector_series, outer_collector) =
         Series::new(layout, name, "collector", collector, has_collector);
     let inner_base = if has_base { layout.node_behind(name, "base", base) } else { base };
+    let inner_collector = if has_layer {
+        layout.node_behind(name, "epilayer", outer_collector)
+    } else {
+        outer_collector
+    };
     let (emitter_series, inner_emitter) =
         Series::new(layout, name, "emitter", emitter, has_emitter);
     let vbe = [inner_base, inner_emitter];
@@ -296,6 +242,9 @@ fn wire(
         stored: std::array::from_fn(|_| layout.charge(&[vbe, vbc])),
         external: Flow::storing(layout, external, &[external]),
         substrate: Flow::storing(layout, well, &[well]),
+        epilayer: has_layer.then(|| {
+            Epilayer::new(layout, inner_base, inner_collector, outer_collector, card.polarity)
+        }),
         phase: delayed.then(|| ExcessPhase::new(layout, name, collected, &[vbe, vbc])),
     };
     let nodes = Nodes { base, inner_base, inner_collector, inner_emitter, substrate: well };
@@ -341,6 +290,9 @@ impl DeviceModel for Bjt {
             charges.add_from_centre(COLLECTOR, stored[1]);
             report(out, polarity, &wiring.stored, &stored);
             wiring.inner.charges(out, polarity, &charges);
+        }
+        if let (Some(layer), Some(law)) = (&wiring.epilayer, &self.law.epilayer) {
+            layer.stamp(cx, out, law, self.law.critical, m);
         }
         self.stamp_base(cx, out, &core);
         self.stamp_outside(cx, out);
@@ -437,7 +389,10 @@ impl DeviceModel for Bjt {
             "cmu" => small_signal(core.charge_bc.slope[1]),
             "cbx" => small_signal(self.law.external_charge(vbx).slope[0]),
             "csub" => small_signal(well_charge.slope[0]),
-            "p" => Some(polarity * (collector * (vbe - vbc) + base * vbe)),
+            "p" => {
+                let layer = self.wiring.epilayer.as_ref().map_or(0.0, |layer| layer.across(cx));
+                Some(polarity * (collector * (vbe - vbc + layer) + base * vbe))
+            }
             "area" => Some(effective(self.areas).emitter),
             "m" => Some(m),
             "icvbe" => self.initial[0],

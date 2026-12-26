@@ -159,7 +159,7 @@ fn models_are_checked_when_used() {
 
 #[test]
 fn the_nodes_of_a_transistor_must_fit_its_model() {
-    let cards = ".model p vdmos\n.model n nmos";
+    let cards = ".model p vdmos\n.model n nmos\n.model q npn";
     for element in [
         "M1 d g 0 0 p",
         "M1 d g 0 j c p",
@@ -167,6 +167,7 @@ fn the_nodes_of_a_transistor_must_fit_its_model() {
         "M1 d g 0 j p thermal",
         "M1 d g 0 n",
         "M1 d g 0 0 b n",
+        "Q1 d g 0 0 b q",
     ] {
         let found = problems(&format!("{cards}\n{element}"));
         assert_eq!(found, [("E0602", element.to_owned())], "{element}");

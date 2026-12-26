@@ -231,6 +231,40 @@ r2 r2p 0 1k
 e1 f 0 value={1u*ddt(v(out))}
 ";
 
+const FURTHER: &str = "further transistor models
+vcc vcc 0 5
+vin in 0 pulse(0 1 10n 5n 5n 100n 200n)
+v_q1_0 a q1c 0
+v_q1_1 in q1b 0
+v_q1_2 0 q1e 0
+v_q1_3 0 q1s 0
+v_q1_4 hot q1t 0
+q1 q1c q1b q1e q1s q1t vbic
+rh hot 0 1meg
+r1 vcc a 1k
+v_q2_0 b q2c 0
+v_q2_1 in q2b 0
+v_q2_2 0 q2e 0
+q2 q2c q2b q2e epi
+r2 vcc b 1k
+v_j1_0 c j1d 0
+v_j1_1 low j1g 0
+v_j1_2 0 j1s 0
+j1 j1d j1g j1s park
+e1 low 0 in 0 -1
+r3 vcc c 200
+v_m1_0 d m1d 0
+v_m1_1 in m1g 0
+v_m1_2 0 m1s 0
+v_m1_3 0 m1b 0
+m1 m1d m1g m1s m1b power6 w=20u l=1u
+r4 vcc d 10k
+.model vbic npn(level=4 is=1e-16 ibei=1e-18 ibci=1e-17 rbi=50 rci=60 rcx=8 re=2 cje=60f cjc=45f cjcp=90f tf=9p rth=900 cth=1p selft=1)
+.model epi npn(is=1e-15 bf=80 rco=50 vo=2 gamma=1e-9 qco=2p cjc=1p cje=1p tf=0.1n)
+.model park njf(level=2 vto=-1.7 beta=2m lambda=0.03 cgs=2p cgd=0.7p taug=1u taud=3u lfgam=0.05 hfgam=0.08)
+.model power6 nmos(level=6 vto=0.5 kv=1.1 nv=0.7 kc=40u nc=1.3 cgso=0.2n cgdo=0.3n)
+";
+
 const VENDOR: &str = "transistors of vendor libraries
 vdd vdd 0 5
 vin in 0 pulse(0 5 10n 5n 5n 100n 200n)
@@ -303,6 +337,7 @@ fn currents_agree_with_sources_in_series() {
         (FIELD_EFFECT, 13, [".op", ".tran 1n 400n", ".tran 1n 400n 100n"]),
         (FUNCTIONS, 8, [".op", ".tran 50n 20u", ".tran 50n 20u uic"]),
         (MEMORIES, 6, [".op", ".tran 5n 4u", ".tran 5n 4u uic"]),
+        (FURTHER, 15, [".op", ".tran 1n 400n", ".tran 1n 400n uic"]),
         (VENDOR, 13, [".op", ".tran 1n 400n", ".tran 1n 400n uic"]),
     ] {
         for analysis in analyses {
@@ -368,6 +403,7 @@ fn the_currents_into_a_node_cancel() {
         (AMPLIFIERS, ".tran 10u 30m"),
         (FUNCTIONS, ".tran 50n 100u"),
         (MEMORIES, ".tran 5n 20u"),
+        (FURTHER, ".tran 1n 1u"),
         (VENDOR, ".tran 1n 1u"),
     ] {
         let worst = worst_node(&format!("{deck}{analysis}\n.end\n"));

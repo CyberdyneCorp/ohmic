@@ -1,0 +1,30 @@
+Quasi-saturation of a bipolar transistor
+* A transistor for high voltages has a thick, lightly doped collector. When it
+* conducts, the voltage across this layer lets the junction inside go into forward
+* bias although the terminals say otherwise, and the curves bend early.
+* rco, vo and gamma describe the layer: its resistance, the voltage at which the
+* carriers reach their highest speed, and its doping.
+*
+* Expected: at 1 V and 1 mA of base current the transistor without the layer
+* carries 80 mA, and the one with it 16 mA. At 20 V they are 95 mA and 67 mA.
+*
+* Try: ohmic run examples/quasi_saturation.cir
+
+.model plain npn(is=1e-14 bf=80 br=2 vaf=100 rb=20 rc=0.5)
+.model epi   npn(is=1e-14 bf=80 br=2 vaf=100 rb=20 rc=0.5 rco=60 vo=5 gamma=1n)
+
+Vce c 0 1
+Vp  c c1 0
+Ve  c c2 0
+I1  0 b1 1m
+I2  0 b2 1m
+Q1  c1 b1 0 plain
+Q2  c2 b2 0 epi
+
+.dc vce 0.2 20 0.1
+.meas dc plain_low  find i(vp) at=1
+.meas dc epi_low    find i(ve) at=1
+.meas dc plain_high find i(vp) at=20
+.meas dc epi_high   find i(ve) at=20
+.save i(vp) i(ve)
+.end

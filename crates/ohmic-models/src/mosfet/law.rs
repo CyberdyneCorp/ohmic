@@ -3,6 +3,7 @@
 use super::charge::GateOxide;
 use super::depletion::DepletionLaw;
 use super::empirical::EmpiricalLaw;
+use super::power::PowerLaw;
 use super::square::SquareLaw;
 use crate::dual::Dual;
 use crate::junction::{Depletion, diffusion};
@@ -41,8 +42,10 @@ pub(super) enum Channel {
     Square(SquareLaw),
     /// Level 2.
     Depletion(DepletionLaw),
-    /// Level 3.
+    /// Levels 3 and 9.
     Empirical(EmpiricalLaw),
+    /// Level 6.
+    Power(PowerLaw),
 }
 
 impl Channel {
@@ -52,6 +55,7 @@ impl Channel {
             Self::Square(law) => law.conduct(bias),
             Self::Depletion(law) => law.conduct(bias),
             Self::Empirical(law) => law.conduct(bias),
+            Self::Power(law) => law.conduct(bias),
         }
     }
 
@@ -65,6 +69,7 @@ impl Channel {
             Self::Square(law) => law.threshold(bulk),
             Self::Depletion(law) => law.inversion(drain, bulk).on,
             Self::Empirical(law) => law.inversion(drain, bulk).on,
+            Self::Power(law) => law.threshold(drain, bulk),
         }
     }
 }

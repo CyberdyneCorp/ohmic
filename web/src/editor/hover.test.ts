@@ -11,7 +11,7 @@ const at = (word: string) => explainAt(document, null, text.indexOf(word) + 1);
 test.each([
   ["R1", "Resistor"],
   ["10M", "10.00 m"],
-  ["nch w", "MOSFET, levels 1 to 3"],
+  ["nch w", "MOSFET, levels 1 to 3 and 9"],
   ["kp", "kp"],
   ["reltol", "reltol"],
   ["pulse", "pulse"],
@@ -21,6 +21,11 @@ test.each([
 ])("%s is explained", (word, title) => {
   const found = at(word);
   expect(found?.title).toBe(title);
+});
+
+test("the level of its card tells which model a name stands for", () => {
+  const text = "t\nQ1 c b 0 fast\n.model fast npn(is=1f\n+ level=4)";
+  expect(explainAt({ text, files: {} }, null, text.indexOf("fast"))?.title).toBe("Bipolar transistor, VBIC");
 });
 
 test("the range is the word, and other words have no box", () => {

@@ -14,8 +14,9 @@ These are errors that name the statement, unless noted.
 - `alter` and `.sens` by the parameters of `T` and `O`. `alter` gives an error, and `.sens` has no column for them.
 - `N` elements, unless Ohmic is built to load [compiled Verilog-A models](compiled-models.md). That
   page also lists what differs from ngspice there.
-- MOSFET levels other than 1 to 3 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
-  [power MOSFETs](netlist.md#power-mosfets), and other levels of the bipolar transistor, JFET and MESFET.
+- MOSFET levels other than 1 to 3, 6 and 9 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
+  [power MOSFETs](netlist.md#power-mosfets), levels of the bipolar transistor other than 1 and [VBIC](netlist.md#vbic), and
+  levels of the JFET other than 1 and 2 and of the MESFET other than 1.
   Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
   be zero.
 - [Transfer functions](netlist.md#transfer-functions) other than ratios of polynomials with a delay.
@@ -75,7 +76,7 @@ These are errors that name the statement, unless noted.
 | `.ac` of bipolar transistors, seen with `nkf` | Conductances not exactly the derivatives of its currents: up to 4 % off for those of GF180MCU | The derivatives |
 | `pwr` of a port in a transient | The voltage can contain that of the source before it in the netlist | Only that of the port |
 | `temp` and `dtemp` of a BSIM transistor | BSIM4 reads `dtemp` and does not use it; the others are errors | Applied |
-| Element parameters such as `l`, `w`, `ad` or `nrd` on the card of a MOSFET | Defaults for the elements that do not give them. `m` has no effect | No effect, with a warning on a BSIM card; an error at levels 1 to 3 |
+| Element parameters such as `l`, `w`, `ad` or `nrd` on the card of a MOSFET | Defaults for the elements that do not give them. `m` has no effect | No effect, with a warning on a BSIM card; an error at levels 1 to 3, 6 and 9 |
 | BSIM3 capacitances and conductances | Not exactly the derivatives of its charges and currents. Mostly the capacitances by the bulk voltage with `capmod` 0 and 3: up to 17 % off for small ones in the test suite of ngspice, and by a factor of 3 on one of 80 random cards | The derivatives |
 | BSIM3 with `noimod` 2 or 3 where the flicker noise of the formula is negative | Too little noise, or not a number | No flicker noise |
 | BSIM3 with `acm=2` and a given `pd` or `ps` below the width | The capacitance of the edge at the gate follows `pbsw` and `mjsw` | It follows `pbswg` and `mjswg`, as for longer edges |
@@ -93,17 +94,24 @@ These are errors that name the statement, unless noted.
 | `X1 a s r=5k` where `s` has the default `r=agauss(1k,10,3)` | Ignores the `5k` and draws from the default | `r` is 5k in this instance |
 | Statements after `.end` | Read | Not read, with a warning |
 | Bipolar excess phase `ptf` | Differs between AC and transient | One filter in every analysis |
-| Gate charge of MOS levels 1 to 3, and shares of drain and source in that of a MESFET | Capacitances added up over time | The same. `.options moscharge=conserving` stops the [drift of floating nodes](accuracy.md#charge-on-floating-mos-gates) |
-| `rg`, `rb`, `rds`, `n`, `tt`, `jssw`, `pbsw` of MOS levels 1 to 3, and `wd` of levels 1 and 2 | No effect, with a warning | They act, as in PSpice and LTspice |
+| Gate charge of MOS levels 1 to 3, 6 and 9, and shares of drain and source in that of a MESFET | Capacitances added up over time | The same. `.options moscharge=conserving` stops the [drift of floating nodes](accuracy.md#charge-on-floating-mos-gates) |
+| `rg`, `rb`, `rds`, `n`, `tt`, `jssw`, `pbsw` of MOS levels 1 to 3, 6 and 9, and `wd` of levels 1, 2 and 6 | No effect, with a warning | They act, as in PSpice and LTspice |
 | `gm`, `gds` and `gmbs` of MOS levels 2 and 3, also in `.ac` and `.noise` | Not always the derivatives of the current: at 152 random points of level 3, 97 of `gm`, 32 of `gds` and 88 of `gmbs` were more than 1e-3 off | The derivatives |
 | MOS level 2 with `vmax` below threshold | On some cards a current with a negative `vdsat`, far above the one of weak inversion. On about 1 card in 20 no operating point | The current of weak inversion |
 | MOS level 2 with `vmax` and `gamma=0` | `vmax` has no effect | It limits the current |
 | MOS level 2 with `vmax`, where the equation for `vdsat` has no solution by its closed form | Saturates at pinch-off: up to 0.03 % off in most cases, and 19 % close to the threshold with a bulk in forward bias | The solution. If there is none, which needs a bulk in forward bias, no current |
 | MOS level 2 with a large `lambda`, where the channel gets shorter than the depletion layers | The current falls to a fraction: to a sixth with `lambda=0.2` and 2 um at 4.5 V | Goes on rising without a jump, by the published equation |
+| MOS level 6 in `.ac`, `.noise` and `.pz` | No small-signal model and no noise | The derivatives of its currents and charges, and the noise of level 1 |
+| `nrd` and `nrs` of MOS level 6 that are not given | 0, so that `rsh` has no effect | 1, as at the other levels |
+| `kv=0` of MOS level 6 | A current without a drain voltage | An error |
+| MOS level 9 with a channel shorter or narrower than 1 um after `ld`, `wd`, `xl` and `xw` | An error about a length or width below zero | Computed as level 3 |
+| Flicker noise of MOS level 9 | Divided by the oxide capacitance twice, with the drawn width, whatever `nlev` says | As at level 3 |
 | Flicker noise of MOS level 3 with `xl`, `xw` or `wd` | Without them in the size of the channel | With the size that carries the current |
 | Noise of MOS levels 2 and 3 with `nlev=3` between `vdsat` and `vgs-von` | More, and a jump at `vgs-von`: up to 6 % at level 3, and 37 % in power at one point of level 2 with `gamma=1` | Continuous, and constant above `vdsat` |
 | Flicker noise of MOS levels 2 and 3 in a transistor that is off | Follows the leakage of the drain junction, too | That of the channel |
-| Flicker noise of a MESFET whose junction from gate to drain conducts | Counts the current of the junction, too | That of the channel, as for a JFET |
+| Fast feedback (`hfgam`, `hfeta`, ...) of a JFET of level 2 whose drain is below its source | Depends on which end is called the drain: the output conductance of one transistor was 32 times larger with the ends exchanged | Does not |
+| Heat of a JFET of level 2 with `ibd` and `taud` in `.ac` | Follows the current of the gate breakdown, too, against its own `.dc` | That of the channel |
+| Flicker noise of a MESFET, or a JFET of level 2, whose junction from gate to drain conducts | Counts the current of the junction, too | That of the channel, as for a JFET |
 | Area of a MESFET as a bare number, `Z1 d g s model 2` | No effect; `area=2` works | The area |
 | `inoise_total` | Too large where the gain changes: 12 % at 10 points per decade behind a single pole, 1.2 % at 100 | The integral of `inoise_spectrum`. `onoise_total` agrees |
 | `uic` with voltages from `.ic` at a bipolar transistor with `cjs`, or at a `vdmos` | The substrate junction or the body diode starts without charge and pulls the given voltages away | Every charge belongs to the given voltages |
@@ -150,6 +158,21 @@ These are errors that name the statement, unless noted.
 | Reverse operation of a `vdmos` with `lambda` | The channel generates power beyond `-1/lambda` volts | Its current stops at zero |
 | `dtemp` of a `vdmos` with `thermal` | Has no effect | Raises the ambient behind `rthca`, as `temp` does in both programs |
 | Heat of a `vdmos` | Without that of `rds`; none at all if `rthjc` is not given | With it; `rthjc` is 1 by default |
+| `ibvl`, `nbvl`, `tikf` and `tbv2` of a diode | No effect, with a warning | They act, as in PSpice |
+| Quasi-saturation (`rco`) of a bipolar transistor with `area` | The layer does not get the size of the transistor | It does |
+| Quasi-saturation with a current out of the collector | `rco` is a plain resistor | The same equation in both directions |
+| Quasi-saturation with `quasimod=1` | `gamma` lacks the factor of the third power of the temperature, and `vo` grows with the exponent `d` | As published: with this factor, and with the exponent `cn - d` |
+| Quasi-saturation in `.ac` | Not always the derivative of its own `.dc`: 0.7 % off at one point in saturation | The derivative |
+| `qco` in `.tran` | Changes the state of rest: 0.60 V instead of the 1.009 V of its own `.op` in one switch | Does not |
+| Resistances of VBIC (`level=4`) that are not given or zero | `rci`, `rbi` and `rbp` are 0.1 ohm, and none is below 0.01 ohm | None |
+| Currents of VBIC | Uses the constants printed in its description, whose `k/q` is 1.9e-6 larger | The constants of 2019, as everywhere: up to 5e-5 less current |
+| `gmin` of VBIC, and of MOS levels 1, 3 and 9, with `m` | Once per element | Once per transistor |
+| VBIC of type `pnp` with a temperature node, or with `td` | Not the mirror image of the `npn` one: 617 K instead of 2.2 K at one point, and ten times the current with `td` | The mirror image |
+| Self-heating of VBIC in `.ac` and `.noise` | The heat has the wrong sign, against its own `.dc` | The slopes of the static current |
+| Self-heating of VBIC with `rs`, `tnf`, `tnbbe`, `tvbbe1` or `tvbbe2` | Leaves out the heat of `rs`, and counts the other four twice | The power of all terminals, and each coefficient once |
+| Noise of VBIC | The noise of `rs` and of the current into the substrate is listed but missing in the total, and that of `rbp` acts at the emitter | All parts count where they belong |
+| `@q1[gm]` and `@q1[go]` of VBIC | Slopes by `vbe` with a constant `vbc`, and by `vbc`, so that `go` is negative | With a constant collector-emitter and base-emitter voltage, as for level 1 |
+| Power such as `@q1[p]` of a bipolar transistor of level 1, a JFET, a MESFET, and MOS levels 1 to 3, 6 and 9 | With the series resistances | Without them, but with the layer of `rco`. That of VBIC has them |
 | A node held only by a leakage or a small capacitance, behind 1 mΩ or less | The voltage loses digits: 2 % off at 1 mΩ and `gmin` in one test, more below, and then a singular matrix | Correct |
 | `.sens ... ac` | Keeps the operating point, so parameters that act through it are wrong or zero | Includes the shift of the operating point |
 | `.sens` columns | Every parameter of every device; names of parameters to select some | Parameters that are given, sizes and temperatures; select with `.print sens` |

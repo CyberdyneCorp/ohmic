@@ -4,6 +4,7 @@ use ohmic_base::SimResult;
 use ohmic_device::ModelCard;
 
 use crate::dual::Dual;
+use crate::gate_layer::GateLayer;
 use crate::junction::diffusion;
 use crate::params::{Reader, check_kind};
 use crate::physics::{REFERENCE, critical_voltage, thermal_voltage};
@@ -83,7 +84,7 @@ impl MesfetCard {
             saturation: self.saturation * size,
             thermal,
             critical: critical_voltage(thermal, self.saturation),
-            gate: GateLayer {
+            gate: StatzLayer {
                 source: self.gate_source * size,
                 drain: self.gate_drain * size,
                 potential: self.potential,
@@ -107,7 +108,7 @@ pub(super) struct MesfetLaw {
     saturation: f64,
     pub(super) thermal: f64,
     pub(super) critical: f64,
-    pub(super) gate: GateLayer,
+    pub(super) gate: StatzLayer,
     pub(super) drain_conductance: f64,
     pub(super) source_conductance: f64,
 }
@@ -142,7 +143,7 @@ impl MesfetLaw {
 
 /// The depletion layer under the gate.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct GateLayer {
+pub(super) struct StatzLayer {
     /// `cgs` and `cgd`: the capacitances of a saturated channel.
     source: f64,
     drain: f64,
@@ -152,19 +153,7 @@ pub(super) struct GateLayer {
     knee: f64,
 }
 
-impl GateLayer {
-    /// The charge on the gate. It depends on the two voltages alone.
-    pub(super) fn charge(&self, [vgs, vgd]: [Dual<2>; 2]) -> Dual<2> {
-        let apart = ((vgs - vgd).square() + self.knee * self.knee).sqrt();
-        // Smooth forms of the larger and the smaller voltage, and of the
-        // larger one and the threshold.
-        let near = (vgs + vgd + apart) * 0.5;
-        let drive = near - self.threshold;
-        let width = (drive.square() + PINCH_WIDTH * PINCH_WIDTH).sqrt();
-        let open = (near + self.threshold + width) * 0.5;
-        self.depletion(open) * self.source + (near - apart) * self.drain
-    }
-
+impl StatzLayer {
     /// Charge of the layer for a capacitance of one at zero bias.
     fn depletion(&self, v: Dual<2>) -> Dual<2> {
         let root = |v: f64| (1.0 - v / self.potential).sqrt();
@@ -176,16 +165,19 @@ impl GateLayer {
         let root = root(LARGEST_GATE);
         v.chain(below(root) + (v.value - LARGEST_GATE) / root, 1.0 / root)
     }
+}
 
-    /// Changes of the charges towards source and drain between `from` and
-    /// `to`: each voltage moves alone, and the mean of both orders counts.
-    /// Together they are the change of the whole charge.
-    pub(super) fn split(&self, from: [f64; 2], to: [Dual<2>; 2]) -> [Dual<2>; 2] {
-        let from = from.map(Dual::constant);
-        let (first, last) = (self.charge(from), self.charge(to));
-        let by_source = self.charge([to[0], from[1]]);
-        let by_drain = self.charge([from[0], to[1]]);
-        [(last - by_drain + by_source - first) * 0.5, (last - by_source + by_drain - first) * 0.5]
+impl GateLayer for StatzLayer {
+    /// The charge on the gate. It depends on the two voltages alone.
+    fn charge(&self, [vgs, vgd]: [Dual<2>; 2]) -> Dual<2> {
+        let apart = ((vgs - vgd).square() + self.knee * self.knee).sqrt();
+        // Smooth forms of the larger and the smaller voltage, and of the
+        // larger one and the threshold.
+        let near = (vgs + vgd + apart) * 0.5;
+        let drive = near - self.threshold;
+        let width = (drive.square() + PINCH_WIDTH * PINCH_WIDTH).sqrt();
+        let open = (near + self.threshold + width) * 0.5;
+        self.depletion(open) * self.source + (near - apart) * self.drain
     }
 }
 
@@ -193,8 +185,8 @@ impl GateLayer {
 mod tests {
     use super::*;
 
-    const GATE: GateLayer =
-        GateLayer { source: 2e-12, drain: 0.5e-12, potential: 0.8, threshold: -1.5, knee: 0.5 };
+    const GATE: StatzLayer =
+        StatzLayer { source: 2e-12, drain: 0.5e-12, potential: 0.8, threshold: -1.5, knee: 0.5 };
 
     #[test]
     fn capacitances_reach_their_limits() {

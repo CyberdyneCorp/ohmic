@@ -694,8 +694,45 @@ fn levels_that_mean_another_model_are_errors() {
         |dialect, level| codes_as(dialect, &format!("M1 a a 0 0 m\n.model m NMOS(LEVEL={level})"));
     assert_eq!(codes(Pspice, "8"), ["E0613"]);
     assert_eq!((codes(Hspice, "8"), codes(Hspice, "14")), (vec!["E0613"], vec!["E0613"]));
+    for (dialect, level) in [(Pspice, "6"), (Pspice, "9"), (Hspice, "6"), (Ltspice, "9")] {
+        assert_eq!(codes(dialect, level), ["E0613"], "{dialect} {level}");
+    }
+    for (dialect, level) in [(Ltspice, "6"), (Ngspice, "6"), (Ngspice, "9")] {
+        assert!(codes(dialect, level).is_empty(), "{dialect} {level}");
+    }
     for (dialect, level) in [(Ltspice, "8"), (Hspice, "49"), (Pspice, "1"), (Ngspice, "8")] {
         assert!(codes(dialect, level).is_empty(), "{dialect} {level}");
+    }
+    let bipolar =
+        |dialect, level| codes_as(dialect, &format!("Q1 a a 0 q\n.model q NPN(LEVEL={level})"));
+    assert_eq!((bipolar(Pspice, "4"), bipolar(Pspice, "9")), (vec!["E0613"], vec!["E0613"]));
+    let jfet = |dialect| codes_as(dialect, "J1 a a 0 q\n.model q NJF(LEVEL=2)");
+    assert_eq!((jfet(Hspice), jfet(Ngspice)), (vec!["E0613"], vec![]));
+    for (dialect, level) in [(Ltspice, "9"), (Hspice, "4"), (Pspice, "1"), (Ngspice, "4")] {
+        assert!(bipolar(dialect, level).is_empty(), "{dialect} {level}");
+    }
+}
+
+/// `PSpice` documents `BV (1 + TBV1 dT)`, ngspice takes `BV - tcv dT`.
+#[test]
+fn the_breakdown_voltage_rises_with_tbv1() {
+    let body = "D1 a 0 m\n.model m D(BV=10 TBV1=1m)";
+    let card = |dialect| show(&clean_as(dialect, body).spec("d1").model.clone().unwrap().params);
+    for dialect in [Pspice, Ltspice] {
+        assert_eq!(card(dialect), "bv=10 tcv=-0.001 tlev=1");
+    }
+    assert_eq!(card(Ngspice), "bv=10 tbv1=0.001");
+}
+
+/// Otherwise the last one of them on the card would win.
+#[test]
+fn tbv1_replaces_the_coefficients_of_ngspice() {
+    for given in ["TLEV=0 TCV=5m TBV1=1m", "TBV1=1m TCV=5m TLEV=0"] {
+        let body = format!("D1 a 0 m\n.model m D(BV=10 {given})");
+        assert_eq!(codes_as(Ltspice, &body), ["W0601", "W0601"]);
+        let compiled = compile(&format!(".options dialect=ltspice\n{body}"));
+        let card = show(&compiled.spec("d1").model.clone().unwrap().params);
+        assert_eq!(card, "bv=10 tcv=-0.001 tlev=1");
     }
 }
 

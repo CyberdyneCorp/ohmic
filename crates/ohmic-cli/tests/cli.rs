@@ -145,10 +145,42 @@ fn examples_give_the_results_they_state() {
         ("saturating_choke", "current", 3.1148, 1e-4),
         ("saturating_choke", "energy", 2.4625e-3, 1e-4),
     ] {
-        let ran = ohmic(&["run", &format!("examples/{deck}.cir"), "--json", "--strict"]);
-        assert_eq!(ran.code, 0, "{deck}: {}", ran.stderr);
-        close(name, measured(&ran.stdout, name), expected, relative);
+        example_gives(deck, name, expected, relative);
     }
+}
+
+#[test]
+fn examples_of_transistor_models_give_the_results_they_state() {
+    for (deck, name, expected, relative) in [
+        // ngspice: 80.1532 mA, 16.4845 mA, 95.3471 mA and 66.8483 mA.
+        ("quasi_saturation", "plain_low", 80.1532e-3, 1e-5),
+        ("quasi_saturation", "epi_low", 16.4845e-3, 1e-5),
+        ("quasi_saturation", "plain_high", 95.3471e-3, 1e-5),
+        ("quasi_saturation", "epi_high", 66.8483e-3, 1e-5),
+        // 0.5^1.2, and ngspice: 609.731 ps and 620.338 ps.
+        ("power_law_inverter", "share", 0.435_275, 1e-5),
+        ("power_law_inverter", "tphl", 609.731e-12, 1e-4),
+        ("power_law_inverter", "tplh", 620.338e-12, 1e-4),
+        // ngspice with tight tolerances: 10.9628 K, 4.37528 mA and 3.29072 mA.
+        ("hot_bipolar", "rise", 10.9628, 1e-4),
+        ("hot_bipolar", "warm", 4.375_28e-3, 1e-4),
+        ("hot_bipolar", "cold", 3.290_72e-3, 1e-4),
+        // ngspice computes both curves within 3e-5 of these.
+        ("drain_lag", "before", -14.9726e-3, 1e-3),
+        ("drain_lag", "after", -15.8362e-3, 1e-3),
+        ("drain_lag", "later", -17.8887e-3, 1e-3),
+        ("drain_lag", "slow", -1.689_87e-3, 1e-3),
+        ("drain_lag", "fast", -0.753_672e-3, 1e-3),
+    ] {
+        example_gives(deck, name, expected, relative);
+    }
+}
+
+#[track_caller]
+fn example_gives(deck: &str, name: &str, expected: f64, relative: f64) {
+    let ran = ohmic(&["run", &format!("examples/{deck}.cir"), "--json", "--strict"]);
+    assert_eq!(ran.code, 0, "{deck}: {}", ran.stderr);
+    close(name, measured(&ran.stdout, name), expected, relative);
 }
 
 #[test]
