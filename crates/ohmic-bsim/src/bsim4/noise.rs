@@ -138,7 +138,8 @@ impl NoiseLaw {
         let charge =
             at.capacitance * self.area * (middle + bulk_charge * drop * vdseff / (12.0 * middle));
         let charge = at.mobility * charge.abs();
-        let resistance = at.resistance / self.fingers;
+        // Version 4.5 takes the resistance of one finger for that of all.
+        let resistance = at.resistance / if self.old { 1.0 } else { self.fingers };
         charge / (charge * resistance + self.length * self.length) * self.card.ntnoi
     }
 
