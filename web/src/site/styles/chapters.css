@@ -1,0 +1,341 @@
+/* The live examples below the instrument. Each has a layout of its own. */
+.chapter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  margin-top: clamp(4rem, 7.5vw, 6.5rem);
+  scroll-margin-top: var(--space-5);
+}
+
+.chapter h2 {
+  font-size: clamp(2rem, 1.3rem + 2.4vw, 3.25rem);
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1;
+}
+
+.chapter h3 {
+  font-size: var(--text-title);
+}
+
+.chapter-text {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 44rem;
+}
+
+.chapter figure {
+  margin: 0;
+}
+
+/* Analyses: a row of keys above the netlist and its result. */
+.analyses {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  border: 1px solid var(--edge);
+}
+
+.analyses-choice {
+  grid-column: 1 / -1;
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--edge);
+  background: var(--panel);
+}
+
+.analyses-choice .push-button span {
+  font-family: var(--font-code);
+}
+
+.analyses .deck {
+  border-right: 1px solid var(--edge);
+}
+
+.analyses-screen {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--panel);
+}
+
+.analyses .tube-glass {
+  aspect-ratio: 3 / 2;
+}
+
+.analyses-explanation {
+  min-height: 4.7em;
+}
+
+/* Devices: the curve tracer, and the alphabet of a netlist. */
+.tracer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-5) var(--space-7);
+  align-items: center;
+}
+
+.tracer-screen,
+.tracer-front {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.tracer-knob,
+.ports-knob {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.letters {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+
+.letters > p {
+  max-width: 44rem;
+}
+
+.letters dl {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: var(--space-5) var(--space-4);
+  margin: 0;
+  padding: var(--space-5) 0;
+  border-block: 2px solid var(--ink);
+}
+
+.letters dt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-lead);
+  font-weight: 800;
+}
+
+.letters dt svg {
+  width: 3.6rem;
+  height: 2.4rem;
+}
+
+.letters dd {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+
+/* Measurements: a wide tube with the statements like a printed report under it. */
+.measure {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-4) var(--space-6);
+  align-items: end;
+}
+
+.measure > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+
+.measure-screen .tube-glass {
+  aspect-ratio: 21 / 9;
+}
+
+.measure-list {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+}
+
+.measure-list th,
+.measure-list td {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--seam);
+  font-weight: 400;
+  text-align: left;
+}
+
+.measure-list td {
+  padding-left: var(--space-4);
+  font-size: var(--text-body);
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Sweeps: a tube, and a sheet of chart paper. */
+.sweeps {
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.sweeps figure,
+.sweeps figcaption {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.chance {
+  display: block;
+  width: 100%;
+}
+
+.chance text {
+  fill: var(--paper-soft);
+  font-family: var(--font-code);
+  font-size: 11px;
+}
+
+.chance-grid {
+  stroke: var(--paper-grid);
+}
+
+.chance-axis {
+  stroke: var(--paper-ink);
+  stroke-width: 1.5;
+}
+
+.chance-bars {
+  fill: var(--channel-2-panel);
+}
+
+.chance-curve {
+  fill: none;
+  stroke: var(--error);
+  stroke-width: 2;
+}
+
+/* Mixed signal: text beside a recorder with four pens. */
+.mixed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr);
+  gap: var(--space-5) var(--space-6);
+  align-items: end;
+}
+
+.mixed-screen {
+  position: relative;
+}
+
+.mixed-screen .tube-glass {
+  aspect-ratio: 2 / 1;
+}
+
+/* The names stand where `mixedPicture` puts the traces. */
+.mixed-names {
+  position: absolute;
+  z-index: 1;
+  inset: 12px auto 12px 1.5rem;
+  margin: 0;
+  padding: 0;
+  color: var(--screen-soft);
+  font-size: var(--text-small);
+  list-style: none;
+}
+
+.mixed-screen .tube-legend {
+  display: none;
+}
+
+.mixed-names li {
+  position: absolute;
+  white-space: nowrap;
+  top: 1%;
+}
+
+.mixed-names li:nth-child(2) {
+  top: 42%;
+}
+.mixed-names li:nth-child(3) {
+  top: 60.5%;
+}
+.mixed-names li:nth-child(4) {
+  top: 78%;
+}
+
+/* Ports: a round tube for the Smith chart between text and gain. */
+.ports {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 6fr) minmax(0, 6fr);
+  gap: var(--space-5);
+  align-items: center;
+}
+
+.ports-text {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.ports-gain .tube-glass {
+  aspect-ratio: 1;
+}
+
+@media (max-width: 56rem) {
+  .analyses,
+  .tracer,
+  .sweeps,
+  .mixed,
+  .ports {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .analyses {
+    border-inline: 0;
+  }
+
+  .analyses .deck {
+    order: 1;
+    border-right: 0;
+    border-top: 1px solid var(--edge);
+  }
+
+  .analyses-choice .push-buttons {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+  }
+
+  .analyses-choice .push-button span {
+    padding: 0;
+    font-size: var(--text-small);
+  }
+
+  .analyses-choice legend {
+    grid-column: 1 / -1;
+  }
+
+  .tracer-front {
+    order: -1;
+  }
+
+  .letters dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .measure {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .measure > * {
+    width: 100%;
+  }
+
+  .measure-knob {
+    width: auto;
+  }
+
+  .measure-screen .tube-glass {
+    aspect-ratio: 5 / 4;
+  }
+
+  .measure-list th {
+    overflow-wrap: anywhere;
+  }
+
+  .mixed-screen .tube-glass {
+    aspect-ratio: 1;
+  }
+}

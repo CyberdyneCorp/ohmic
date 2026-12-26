@@ -30,6 +30,9 @@ The rules are those of `ngspice -b`:
    A `.step` of a parameter replaces the value that `alterparam` gave it.
 4. If neither the script nor the netlist simulates anything, that is an error.
 
+The object of `--json` describes these analyses of the netlist, and not those of the script. With `--json` and no analysis in
+the netlist there is an error and no object; the warnings of the script are on standard error.
+
 `run` inside a script performs the analyses of the netlist once: `.step` does not repeat a script. A command that fails is reported with its
 line and the script goes on. The exit code is then 1, unless `quit` gives another; ngspice returns 0.
 
@@ -47,26 +50,64 @@ When results go to standard output as data, the text of the script goes to stand
 | Subject | Commands |
 | --- | --- |
 | Analyses | `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens`, `pz`, `sp`, `disto` with the arguments of the dot statement; `run` |
-| Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `altermod r2 r = 2k` (the model of a device), `alterparam x = 2` and `alterparam sub x = 2` for a parameter of a subcircuit (need `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing`, `source file` |
-| Blocks | `if` `else` `end`, `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue` |
+| Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `altermod r2 r = 2k` (the model of a device), `alterparam x = 2` and `alterparam sub x = 2` for a parameter of a subcircuit (need `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing` |
+| Several circuits | `source file` and `circbyline line` add one, `setcirc` lists them and `setcirc 2` chooses one, `remcirc` removes the current one, `mc_source` builds it once more |
+| Blocks | `if` `else` `end`, `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue`, `label name`, `goto name` |
 | Variables | `set`, `unset`, `setseed`, `strcmp`, `echo` (`-n` stays on the line) |
 | Vectors | `let`, `unlet`, `print`, `print line`, `print col`, `display`, `compose` (`start= stop=` with `step=`, `lin=`, `log=`, `dec=` or `oct=`; `gauss= mean= sd=`; `unif= mean= span=`), `reshape`, `transpose`, `setscale`, `settype` |
 | Functions | `define f(a,b) a+b`, `undefine` |
 | Plots | `setplot`, `destroy`, `linearize`, `fft`, `cutout` (the transient between the vectors `cut-tstart` and `cut-tstop`) |
 | Measurements | `meas` with the arguments of `.meas`, `fourier 1k v(out)` |
-| Files | `write`, `wrdata`, `load`, `cd`; `print` and `echo` take `> file` and `>> file` |
+| Digital nodes | `eprint a b`: their levels after every change; `edisplay`: how often each one changes; `eprvcd a b > file.vcd`: for waveform viewers, where analog nodes are possible too |
+| Files | `wrs2p file`: the vectors `s_1_1` to `s_2_2` as a Touchstone file; `write`, `wrdata`, `load`, `cd`, `getcwd`; `print` and `echo` take `> file` and `>> file` |
 | End | `quit`, `exit` |
 
 `plot`, `gnuplot`, `hardcopy` and similar commands draw nothing. They give a warning that points to
-`ohmic tui`. Other commands of ngspice, such as `show`, `stop`, `goto` and
+`ohmic tui`. `esave` and `optran` have no effect and say so. Other commands of ngspice, such as `show`, `stop` and
 `alias`, are errors that name the command.
 
 File names are relative to the directory in which you start `ohmic`, or to the one chosen with `cd`.
 Existing files are replaced, but never the netlist or a file it includes.
 
+`goto` finds labels in the block it is in and in the blocks around that, before or after it.
+
+`circbyline` takes a netlist line by line, with the values of variables in it. The first line is the title, and
+`.end` completes the circuit. The newest circuit has the number 1, as in the list of `setcirc`.
+
+## Random circuits
+
+`reset` and `mc_source` give the [random functions](netlist.md#random-values) of the netlist new values, and so does
+`source`. After `setseed 5` the values start again from that seed, at the next of these commands. With
+`.options seed=5` in the netlist they are always the same.
+
+```spice deck
+How far a divider is off
+V1 in  0   dc 1
+R1 in  out {agauss(1k, 50, 3)}
+R2 out 0   {agauss(1k, 50, 3)}
+.control
+let runs = 20
+let const.level = vector(runs)
+let const.run = 0
+repeat $&runs
+  op
+  let const.level[run] = v(out)
+  reset
+  let const.run = run + 1
+end
+echo between $&vecmin(level) and $&vecmax(level) V
+.endc
+.end
+```
+
+`mc_source` does the same as `reset`, but keeps the old circuit until `remcirc` removes it.
+
 ## Variables and vectors
 
-`$name` is the value of a variable made by `set`. `$name[2]` is one word of a list, `$#name` their
+A warning about results, such as [voltages that nothing decides](accuracy.md#parts-without-a-path-to-ground), is
+shown once in a script, however many analyses give it.
+
+`$sim_status` is 1 after an analysis that failed, and otherwise 0. `$name` is the value of a variable made by `set`. `$name[2]` is one word of a list, `$#name` their
 number, and `$?name` is 1 if the variable exists. `$&name` is the value of a vector or an
 expression: `$&v(out)`, `$&vecmax(v(out))`. Of complex values it is the real part. `{$name}` separates a name from the text after it.
 Variables that ngspice reads work too, among them `numdgt`, `csnumprec`, `width`, `height`,
@@ -79,6 +120,8 @@ refer to the current plot, which is the newest one unless `setplot` chooses anot
 
 `@r1[resistance]` or `@m1[gm]` gives a quantity of a device at the last point of the last analysis.
 After `save all @m1[gm]` it has a value at every point, also in sweeps of a source or the temperature.
+`.save @m1[gm]` in the netlist does the same. `@v1[pulse]` gives the numbers of a waveform, and `@nm[vto]` those that
+the netlist gives to a model.
 
 ## Expressions
 

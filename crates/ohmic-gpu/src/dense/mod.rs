@@ -8,6 +8,7 @@ mod batch;
 mod cpu;
 mod elimination;
 mod gpu;
+mod refine;
 mod scaling;
 mod split;
 

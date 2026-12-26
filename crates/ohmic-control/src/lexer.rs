@@ -4,8 +4,20 @@ use std::fmt;
 use std::rc::Rc;
 
 /// Commands whose arguments keep their capitals: file names and free text.
-const KEEPS_CASE: [&str; 11] = [
-    "echo", "write", "wrdata", "source", "shell", "system", "cd", "load", "setcs", "gnuplot",
+const KEEPS_CASE: [&str; 14] = [
+    "echo",
+    "write",
+    "wrdata",
+    "wrs2p",
+    "eprvcd",
+    "source",
+    "circbyline",
+    "shell",
+    "system",
+    "cd",
+    "load",
+    "setcs",
+    "gnuplot",
     "hardcopy",
 ];
 

@@ -1,0 +1,48 @@
+{
+  "name": "ohmic-web",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The web page of Ohmic with the simulator inside",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "wasm": "node scripts/build-wasm.mjs",
+    "licences": "node scripts/licences.mjs",
+    "dev": "vite",
+    "check": "tsc",
+    "build": "npm run wasm && npm run licences && npm run check && vite build",
+    "preview": "vite preview",
+    "test": "vitest run --project unit",
+    "test:watch": "vitest --project unit",
+    "test:wasm": "vitest run --project wasm",
+    "test:e2e": "playwright test",
+    "record": "node scripts/record-native.mjs",
+    "preview-image": "node scripts/preview-image.mjs",
+    "fixtures": "UPDATE_FIXTURES=1 vitest run --project wasm fixtures recordings"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/lint": "6.9.8",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.5",
+    "@fontsource-variable/national-park": "6.0.0",
+    "@fontsource/commit-mono": "6.0.0",
+    "@lezer/highlight": "1.2.5"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "22.20.8",
+    "binaryen": "134.0.0",
+    "happy-dom": "21.0.4",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

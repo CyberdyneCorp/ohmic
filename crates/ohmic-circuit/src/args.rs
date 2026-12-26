@@ -1,6 +1,7 @@
 //! Arguments of a statement without their grouping.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use ohmic_syntax::{Arg, Key, Value};
 
@@ -68,6 +69,9 @@ impl<'a> Flat<'a> {
                 Arg::Group(group) => {
                     self.positional.0.extend(group.name.clone().map(Value::Word));
                     self.extend(&group.args);
+                }
+                Arg::Output(expr, _) => {
+                    self.positional.0.push_back(Value::Expr(Arc::clone(expr)));
                 }
                 Arg::Assign(key, values) => self.assigned.push((key, values)),
             }

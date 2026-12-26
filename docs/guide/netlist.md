@@ -29,13 +29,33 @@ An expression stands in braces or single quotes and works wherever a number does
   compare with zero and give 1 or 0.
 - Constants: `pi` and `e`. `temper` is the circuit temperature in degrees Celsius.
 
+### Random values
+
+| Function | Value |
+| --- | --- |
+| `agauss(nominal, variation, sigma)` | Gaussian with a deviation of `variation/sigma` |
+| `gauss(nominal, variation, sigma)` | The same, with the variation relative to the nominal value |
+| `aunif(nominal, variation)` | Even between `nominal-variation` and `nominal+variation` |
+| `unif(nominal, variation)` | The same, with the variation relative to the nominal value |
+| `limit(nominal, variation)` | One of the two ends. With three arguments, `limit(x, low, high)` keeps `x` in a range |
+
+They work in every expression, and also without braces after an `=`: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
+
+- Every subcircuit instance has its own values. As in ngspice, so has every use of a parameter whose definition
+  calls one of these functions: after `.param r=agauss(1k,10,3)`, two resistors of `{r}` differ. After
+  `.param r2={r}` two resistors of `{r2}` are equal, and so are those that use a value given to their subcircuit
+  instance, as in `X1 a s rr={r}`.
+- The values depend on the seed, which is 1 unless `.options seed=N` or a script changes it, and on the place of
+  the expression in the netlist. The same netlist gives the same values every time, at all `.step` points and in
+  every analysis. A [script](scripts.md#random-circuits) can ask for new ones.
+
 ## Definitions
 
 | Statement | Meaning |
 | --- | --- |
 | `.param r=1k c={2*r}` | Parameters, in any order |
 | `.csparam x={r*2}` | A parameter that [scripts](scripts.md) see as the vector `x` |
-| `.func f(x)={x*x}` | A function |
+| `.func f(x)={x*x}` | A function. An argument can also name a node or element, as in `.func gain(a,b)={v(b)/v(a)}` |
 | `.model name type (p=v ...)` | A device model |
 | `.subckt name ports [p=default]` ... `.ends` | A subcircuit, used as `X1 nodes name p=value` |
 | `.if (cond)` ... `.elseif (cond)` ... `.else` ... `.endif` | Conditional lines. A branch not taken has no effect at all. In a condition `=` means `==` |

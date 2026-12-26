@@ -65,7 +65,12 @@ fn state_text(app: &App, theme: &Theme, wide: bool) -> (String, termite::Color) 
         RunState::Stopped => ("■ stopped".to_owned(), theme.warning),
         RunState::Done(elapsed) => {
             let text = format!("✓ done in {}", duration(elapsed.as_secs_f64()));
-            (text, theme.good)
+            // The list of messages is beside the netlist, which may be hidden.
+            match app.source.result_warnings() {
+                0 => (text, theme.good),
+                1 => (format!("{text} · 1 warning"), theme.warning),
+                count => (format!("{text} · {count} warnings"), theme.warning),
+            }
         }
         RunState::Viewing if app.buffer.is_some() => ("not simulated".to_owned(), theme.muted),
         RunState::Viewing => ("saved results".to_owned(), theme.muted),

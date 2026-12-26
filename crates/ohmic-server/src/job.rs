@@ -77,6 +77,15 @@ pub(crate) struct Failure {
     pub(crate) message: String,
 }
 
+/// A warning about results, with the first point and analysis that gave it.
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct Warning {
+    pub(crate) message: String,
+    /// Counted from 1.
+    pub(crate) point: usize,
+    pub(crate) analysis: &'static str,
+}
+
 /// How far the job is.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub(crate) struct Progress {
@@ -103,6 +112,8 @@ pub(crate) struct Record {
     pub(crate) tables: Vec<StoredTable>,
     /// What the netlist asks to keep, which is the default selection.
     pub(crate) saves: Vec<Save>,
+    /// What there is to know about the results, each only once.
+    pub(crate) warnings: Vec<Warning>,
 }
 
 /// A job. The parts that never change can be read without a lock.
@@ -140,6 +151,7 @@ impl Job {
             points: Vec::new(),
             tables: Vec::new(),
             saves: Vec::new(),
+            warnings: Vec::new(),
         };
         Self {
             id,
@@ -227,6 +239,7 @@ impl Job {
             run_seconds: started.map(|at| end.saturating_duration_since(at).as_secs_f64()),
             progress: record.progress.clone(),
             diagnostics: record.messages.clone(),
+            warnings: record.warnings.clone(),
             failures: record.points.iter().enumerate().filter_map(failure).collect(),
             tables: record.tables.len(),
         }
@@ -246,6 +259,7 @@ pub(crate) struct Status {
     run_seconds: Option<f64>,
     progress: Progress,
     diagnostics: Vec<Message>,
+    warnings: Vec<Warning>,
     failures: Vec<PointFailure>,
     tables: usize,
 }

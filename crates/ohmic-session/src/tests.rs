@@ -1,6 +1,7 @@
 //! Tests on a hand-made circuit, which do not depend on the netlist compiler.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ohmic_base::{CancelToken, MatrixSlot, SourceId, Span, Unknown};
 use ohmic_circuit::Step;
@@ -60,6 +61,8 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         analyses,
         measures: Vec::new(),
         saves: Vec::new(),
+        derived: Vec::new(),
+        written: HashMap::new(),
         fourier: Vec::new(),
         steps: vec![step("r", &[1.0, 2.0]), step("c", &[5.0])],
         parameters: HashMap::from([("r".to_owned(), 1.0), ("c".to_owned(), 5.0)]),
@@ -197,4 +200,59 @@ fn malformed_measurements_are_found_without_data() {
         vec![add("tran m avg v(a) from=0 to=5", 0), add("tran peak maximum v(a)", 1)];
     let found = session.check_measures();
     assert_eq!(found.iter().map(|d| d.span).collect::<Vec<_>>(), [place(1)], "{found:?}");
+}
+
+/// Solves systems of one equation, and cancels the run in the first batch that
+/// it gets after a delivery.
+struct Interrupted {
+    delivered: AtomicUsize,
+    cancel: CancelToken,
+}
+
+impl DenseSolver for Interrupted {
+    fn device(&self) -> &str {
+        "test device"
+    }
+
+    fn solve(
+        &self,
+        size: usize,
+        matrices: Vec<f64>,
+        right_sides: Vec<f64>,
+        cancel: &CancelToken,
+    ) -> SimResult<DenseAnswers> {
+        assert_eq!(size, 1);
+        if self.delivered.load(Ordering::Relaxed) > 0 {
+            self.cancel.cancel();
+        }
+        cancel.check()?;
+        let values: Vec<f64> = right_sides.iter().zip(&matrices).map(|(b, a)| b / a).collect();
+        Ok(DenseAnswers { solved: vec![true; values.len()], values })
+    }
+}
+
+/// The guide names the 4096 points that an interruption can lose.
+#[test]
+fn cancelling_loses_no_more_than_the_batch_in_progress() {
+    let session = session(vec![AnalysisSpec::Op], &[]);
+    let points: Vec<Variation> = (1..=10_000).map(|g| conductance(f64::from(g))).collect();
+    let cancel = CancelToken::default();
+    let solver = Interrupted { delivered: AtomicUsize::new(0), cancel: cancel.clone() };
+    let settings = BatchSettings { solver: Some(&solver), ..BatchSettings::new(&cancel) };
+    let mut finished = Vec::new();
+    session
+        .run_points(&points, &settings, |outcome| {
+            assert_eq!(outcome.index, solver.delivered.fetch_add(1, Ordering::Relaxed));
+            match outcome.failure() {
+                None => {
+                    assert_eq!(outcome.analyses[0].device.as_deref(), Some("test device"));
+                    finished.push(outcome.index);
+                }
+                Some(error) => assert!(matches!(error, SimError::Cancelled), "{error}"),
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert!(finished.into_iter().eq(0..4096), "the first batch is kept, the second is lost");
+    assert_eq!(solver.delivered.into_inner(), points.len(), "every point is accounted for");
 }

@@ -71,15 +71,46 @@ pub trait Simulator {
 
     /// Builds the circuit again from the netlist, without the changes made by
     /// [`alter`](Self::alter), [`alter_model`](Self::alter_model) and
-    /// [`set_option`](Self::set_option).
+    /// [`set_option`](Self::set_option). Random functions such as `agauss` take
+    /// new values.
     fn reset(&mut self) -> Result<(), String>;
+
+    /// Chooses the seed of the random functions. It counts from the next time
+    /// that a circuit is built from its netlist.
+    fn set_seed(&mut self, seed: u64);
+
+    /// Numbers that the netlist gives: those of the function of a source, such
+    /// as `pulse`, or the parameter of a model.
+    fn written(&mut self, name: &str, parameter: &str) -> Option<Vec<f64>>;
 
     /// A quantity of a device, such as `gm`, at every point of the last
     /// operating point, DC or transient results.
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String>;
 
-    /// Replaces the circuit by the one in a file. Returns its script.
+    /// Takes the warnings about results computed since the last call.
+    fn take_warnings(&mut self) -> Vec<String>;
+
+    /// Reads the circuit in a file, which becomes the current one. Returns its
+    /// script.
     fn load(&mut self, path: &Path) -> Result<Vec<Line>, String>;
+
+    /// The same for the text of a netlist. Files that it includes are looked
+    /// for beside `path`.
+    fn load_text(&mut self, path: &Path, text: String) -> Result<Vec<Line>, String>;
+
+    /// Builds a new circuit from the netlist of the current one, as
+    /// [`reset`](Self::reset) does.
+    fn copy_circuit(&mut self) -> Result<(), String>;
+
+    /// The titles of all circuits, the newest first, and the place of the
+    /// current one.
+    fn circuits(&self) -> (Vec<String>, usize);
+
+    /// Makes another circuit the current one, counted from 0 for the newest.
+    fn choose_circuit(&mut self, index: usize) -> Result<(), String>;
+
+    /// Removes the current circuit. The newest one of the others takes its place.
+    fn remove_circuit(&mut self) -> Result<(), String>;
 }
 
 /// Where the output of a script goes.

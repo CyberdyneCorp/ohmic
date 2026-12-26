@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Span, Unknown};
+use ohmic_base::{Diagnostic, Random, Span, Unknown};
 use ohmic_device::{ModelCard, SizeBin};
 use ohmic_syntax::code as syntax;
 use ohmic_syntax::{
@@ -18,6 +18,7 @@ use ohmic_syntax::{
 use crate::changes::Changes;
 use crate::code;
 use crate::context::LoadContext;
+use crate::draws::{Draws, Seed};
 use crate::outside::OutsideModels;
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
@@ -49,6 +50,9 @@ struct Parameter {
     state: State,
     /// What defines it. Absent while only an override exists.
     definition: Option<(Arc<Expr>, Span)>,
+    /// Whether the definition itself calls a function such as `agauss`. Then
+    /// every use of the parameter has a value of its own, as in ngspice.
+    is_random: bool,
 }
 
 /// A `.model` statement and its evaluated card.
@@ -109,6 +113,8 @@ pub(crate) struct Scopes {
     /// The changes of a script that are still to be made.
     pub(crate) changes: Changes,
     pub(crate) context: LoadContext,
+    /// What random functions start from.
+    pub(crate) seed: Seed,
     /// Whether loading was cancelled and that was reported.
     stopped: bool,
 }
@@ -137,6 +143,7 @@ impl Scopes {
             used_temperature: false,
             changes: Changes::default(),
             context: LoadContext::default(),
+            seed: Seed::default(),
             stopped: false,
         }
     }
@@ -180,7 +187,8 @@ impl Scopes {
 
     /// Fixes a parameter from outside.
     pub(crate) fn give(&mut self, scope: ScopeId, name: &str, value: f64) {
-        let parameter = Parameter { state: State::Given(value), definition: None };
+        let parameter =
+            Parameter { state: State::Given(value), definition: None, is_random: false };
         self[scope].parameters.insert(name.to_owned(), parameter);
     }
 
@@ -191,15 +199,16 @@ impl Scopes {
             return self.error(code::RESERVED_NAME, message, name.span);
         }
         let definition = Some((expr.clone(), name.span));
+        let is_random = expr.draws();
         let Some(parameter) = self[scope].parameters.get_mut(&name.text) else {
-            let parameter = Parameter { state: State::Pending, definition };
+            let parameter = Parameter { state: State::Pending, definition, is_random };
             self[scope].parameters.insert(name.text.clone(), parameter);
             return;
         };
         let given = matches!(parameter.state, State::Given(_));
         // Including the same file twice repeats its definitions; that is harmless.
         let replaced = parameter.definition.as_ref().is_some_and(|(_, span)| *span != name.span);
-        parameter.definition = definition;
+        (parameter.definition, parameter.is_random) = (definition, is_random);
         if !given {
             parameter.state = State::Pending;
         }
@@ -279,9 +288,8 @@ impl Scopes {
         let mut values = HashMap::new();
         for name in names {
             self.settle(scope, &name);
-            if let Some((_, State::Known(value) | State::Given(value))) =
-                self.find_parameter(scope, &name)
-            {
+            let state = self.find_parameter(scope, &name).map(|(_, parameter)| &parameter.state);
+            if let Some(State::Known(value) | State::Given(value)) = state {
                 values.insert(name, *value);
             }
         }
@@ -324,7 +332,10 @@ impl Scopes {
                 }
                 if self.has_parameter(scope, &word.text) {
                     self.settle(scope, &word.text);
-                    return self.known(scope, &word.text);
+                    let mut draws = self.draws(scope, word.span);
+                    let value = self.known(scope, &word.text, &mut draws);
+                    draws.errors.into_iter().for_each(|error| self.reports.push(error));
+                    return value;
                 }
                 let message = format!("`{}` is neither a number nor a parameter", word.text);
                 let is_name = word.text.starts_with(|c: char| c.is_alphabetic() || c == '_');
@@ -356,12 +367,39 @@ impl Scopes {
         }
     }
 
-    /// The value of a parameter that was settled.
-    pub(crate) fn known(&self, scope: ScopeId, name: &str) -> Option<f64> {
-        match self.find_parameter(scope, name)?.1 {
-            State::Known(value) | State::Given(value) => Some(*value),
+    /// The value of a parameter that was settled. One that is random gets a
+    /// new value, unless it was given from outside.
+    pub(crate) fn known(&self, scope: ScopeId, name: &str, draws: &mut Draws) -> Option<f64> {
+        let (home, parameter) = self.find_parameter(scope, name)?;
+        match (&parameter.state, &parameter.definition) {
+            (State::Known(_), Some((expr, _))) if parameter.is_random => {
+                draws.again(expr, |draws| self.drawn(home, expr, draws))
+            }
+            (State::Known(value) | State::Given(value), _) => Some(*value),
             _ => None,
         }
+    }
+
+    /// Evaluates the definition of a random parameter, whose first value has
+    /// been computed before.
+    fn drawn(&self, scope: ScopeId, expr: &Expr, draws: &mut Draws) -> Option<f64> {
+        let mut constants =
+            Constants { scopes: self, scope, failed: false, used_temperature: false, draws };
+        let result = expr.eval_in(&mut constants);
+        let failed = constants.failed;
+        match result {
+            _ if failed => None,
+            Ok(value) => Some(value),
+            Err(error) => {
+                draws.errors.push(error);
+                None
+            }
+        }
+    }
+
+    /// The random numbers for the expression at `span`.
+    pub(crate) fn draws(&self, scope: ScopeId, span: Span) -> Draws {
+        self.seed.draws(&self[scope].path, span)
     }
 
     pub(crate) fn function(&self, scope: ScopeId, name: &str) -> Option<Arc<Function>> {
@@ -373,9 +411,9 @@ impl Scopes {
         std::iter::successors(Some(scope), |id| self[*id].enclosing)
     }
 
-    fn find_parameter(&self, scope: ScopeId, name: &str) -> Option<(ScopeId, &State)> {
+    fn find_parameter(&self, scope: ScopeId, name: &str) -> Option<(ScopeId, &Parameter)> {
         std::iter::successors(Some(scope), |id| self[*id].caller)
-            .find_map(|id| self[id].parameters.get(name).map(|parameter| (id, &parameter.state)))
+            .find_map(|id| self[id].parameters.get(name).map(|parameter| (id, parameter)))
     }
 
     /// Gives a parameter its value or marks it as failed.
@@ -424,11 +462,18 @@ impl Scopes {
     }
 
     fn eval_prepared(&mut self, scope: ScopeId, expr: &Expr) -> Option<f64> {
-        let mut constants =
-            Constants { scopes: self, scope, failed: false, used_temperature: false };
+        let mut draws = self.draws(scope, expr.span());
+        let mut constants = Constants {
+            scopes: self,
+            scope,
+            failed: false,
+            used_temperature: false,
+            draws: &mut draws,
+        };
         let result = expr.eval_in(&mut constants);
         let (failed, used_temperature) = (constants.failed, constants.used_temperature);
         self.used_temperature |= used_temperature;
+        draws.errors.into_iter().for_each(|error| self.reports.push(error));
         match result {
             _ if failed => None,
             Ok(value) => Some(value),
@@ -487,6 +532,7 @@ struct Constants<'a> {
     /// Whether a parameter without a value was used.
     failed: bool,
     used_temperature: bool,
+    draws: &'a mut Draws,
 }
 
 impl Environment for Constants<'_> {
@@ -500,12 +546,16 @@ impl Environment for Constants<'_> {
         if !self.scopes.has_parameter(self.scope, name) {
             return None;
         }
-        let value = self.scopes.known(self.scope, name);
+        let value = self.scopes.known(self.scope, name, self.draws);
         self.failed |= value.is_none();
         Some(Symbol::Constant(value.unwrap_or(f64::NAN)))
     }
 
     fn function(&mut self, name: &str) -> Option<Arc<Function>> {
         self.scopes.function(self.scope, name)
+    }
+
+    fn random(&mut self) -> Option<&mut Random> {
+        Some(&mut self.draws.random)
     }
 }

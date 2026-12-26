@@ -16,6 +16,7 @@
 pub mod circuit;
 pub mod element;
 pub mod event;
+pub mod groups;
 pub mod layout;
 pub mod model;
 pub mod options;
@@ -28,9 +29,11 @@ pub use element::{
     PortSpec, SizeBin, SourceSpec, Waveform,
 };
 pub use event::{EventSide, LevelChange, Restless};
+pub use groups::Groups;
 pub use layout::{ChargeSlot, CircuitLayout, Layout, Topology, UnknownInfo, UnknownKind};
 pub use model::{
-    Batch, DeviceBatch, DeviceModel, EvalContext, InducedNoise, NoiseSource, Port, Stamps, Tunable,
+    Batch, DelayedSlope, DeviceBatch, DeviceModel, EvalContext, InducedNoise, NoiseSource, Port,
+    Stamps, Tunable,
 };
 pub use options::{GateChargeModel, Integration, Options};
 pub use warning::BuildWarning;

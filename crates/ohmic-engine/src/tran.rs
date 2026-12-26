@@ -6,6 +6,7 @@ use ohmic_results::{Progress, Quantity, Run};
 
 use crate::breakpoints::Breakpoints;
 use crate::evaluate::{Conditions, Solution};
+use crate::floating;
 use crate::integrate::{Candidate, Formula, History, Truncation};
 use crate::mixed::{self, EventRows};
 use crate::newton::{ChargeTerm, Newton, Problem, Start, charge_name, is_recoverable};
@@ -82,7 +83,13 @@ pub(crate) fn run(
 ) -> SimResult<()> {
     let mut newton = Newton::new(circuit)?;
     let (solution, charge) = if uic {
-        initial_state(circuit, &mut newton)?
+        let (solution, charge) = initial_state(circuit, &mut newton)?;
+        // The time steps leave open what an operating point would.
+        let conditions = Conditions::new(circuit, true);
+        if let Some(warning) = floating::find(circuit, &conditions, &solution) {
+            run.observer.warning(&warning);
+        }
+        (solution, charge)
     } else {
         let search = Search::new(circuit, true, run.cancel);
         let mut solution = search.solve(&mut newton, run.observer)?;
@@ -340,12 +347,12 @@ impl March<'_> {
 
     fn accept(&mut self, proposal: &Proposal, solution: Solution, step: f64, order: u32) {
         self.spare = Some(std::mem::replace(&mut self.solution, solution));
-        if let Some(events) = &mut self.newton.events {
-            events.accept(proposal.time, &self.solution.x);
-        }
+        let events = self.newton.events.as_mut();
+        let turns = events.is_some_and(|events| events.accept(proposal.time, &self.solution.x));
         let charge = &mut self.newton.evaluation.q;
         self.history.push(proposal.time, &self.solution.x, charge, &mut self.rates);
-        self.stepper.accept(proposal, step, order);
+        let proposal = Proposal { corner: proposal.corner || turns, ..*proposal };
+        self.stepper.accept(&proposal, step, order);
         self.newton.work.accepted_steps += 1;
     }
 }

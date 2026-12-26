@@ -13,6 +13,16 @@ use crate::statement::{Arg, Definition, Group, Key, Value, Word};
 /// more than two levels.
 const MAX_GROUPS: usize = 8;
 
+/// Functions that ngspice also reads as a value without braces, as in
+/// `vto=agauss(0.7, 0.1, 3)`.
+const DRAWS: [&str; 5] = ["agauss", "gauss", "aunif", "unif", "limit"];
+
+/// Functions around a node or element that name a signal.
+const SIGNALS: [&str; 19] = [
+    "v", "vm", "vdb", "vp", "vr", "vi", "i", "im", "idb", "ip", "ir", "ii", "mag", "db", "ph",
+    "re", "real", "imag", "vg",
+];
+
 /// A position in the text of a card. It always rests on something other than
 /// space.
 pub(crate) struct Scanner<'a> {
@@ -48,6 +58,82 @@ impl<'a> Scanner<'a> {
             ));
         }
         Ok(args)
+    }
+
+    /// The arguments of a statement such as `.print`, where expressions may
+    /// stand without quotes: `v(a)-v(b)`. With `has_subject`, the first
+    /// argument is not an output but an analysis or a frequency, and never part
+    /// of an expression: `dc -i(v1)`.
+    pub(crate) fn outputs(&mut self, has_subject: bool) -> Scanned<Vec<Arg>> {
+        let mut args = Vec::new();
+        while !self.at_end() {
+            if self.take(',') {
+                continue;
+            }
+            if !(has_subject && args.is_empty()) {
+                let (start, warnings) = (self.at, self.warnings.len());
+                if let Some(output) = self.output_expression() {
+                    args.push(output);
+                    continue;
+                }
+                self.at = start;
+                self.warnings.truncate(warnings);
+            }
+            match self.arg(&[])? {
+                Some(arg) => args.push(arg),
+                // A stray `)`, which has a message of its own.
+                None => args.append(&mut self.args(&[])?),
+            }
+        }
+        Ok(args)
+    }
+
+    /// An expression with a voltage or a current in it, unless it is nothing
+    /// but the name of a signal such as `vdb(out)`.
+    fn output_expression(&mut self) -> Option<Arg> {
+        let start = self.at;
+        if let Some(inside) = self.quoted_output() {
+            return Some(inside);
+        }
+        self.at = start;
+        let word = self.word();
+        if word.is_some() && self.card.text()[..self.at].ends_with(char::is_whitespace) {
+            // `all (v(a)+v(b))` is no call.
+            if self.peek() == Some('(') {
+                return None;
+            }
+        }
+        let is_name = word.is_some_and(|word| SIGNALS.contains(&word.text.as_str()))
+            && self.peek() == Some('(');
+        let name_end = is_name.then(|| self.group(None, start).map(|_| self.at));
+        self.at = start;
+        let expr = self.expression().ok()?;
+        let is_more = name_end.is_none_or(|end| end.is_ok_and(|end| self.at > end));
+        let text = self.card.text()[start..self.at].trim().to_ascii_lowercase();
+        (is_more && expr.has_probes()).then(|| Arg::Output(Arc::new(expr), text))
+    }
+
+    /// `{expression}`, `'expression'` or `par('expression')`.
+    fn quoted_output(&mut self) -> Option<Arg> {
+        let start = self.at;
+        let wrapped = self.word().is_some_and(|word| word.text == "par") && self.take('(');
+        if !wrapped {
+            self.at = start;
+        }
+        if !matches!(self.peek(), Some('\'' | '"' | '{')) {
+            return None;
+        }
+        let open = self.at;
+        let quoted = self.quoted().ok()?;
+        let text = self.card.text()[open..self.at].trim();
+        let text = text[1..text.len() - 1].trim().to_ascii_lowercase();
+        if wrapped && !self.take(')') {
+            return None;
+        }
+        match quoted {
+            Value::Expr(expr) if expr.has_probes() => Some(Arg::Output(expr, text)),
+            _ => None,
+        }
     }
 
     /// What was odd in the text read so far, but clear enough.
@@ -159,6 +245,16 @@ impl<'a> Scanner<'a> {
         Ok(expr)
     }
 
+    /// One function call, up to its closing parenthesis.
+    fn call(&mut self) -> Scanned<Expr> {
+        let end = self.at + matching(self.rest(), b'(', b')').unwrap_or(self.rest().len());
+        let text = &self.card.text()[..end];
+        let (expr, stop) = parse_prefix(text, self.at, &Origin::Card(self.card))?;
+        self.at = stop;
+        self.skip_space();
+        Ok(expr)
+    }
+
     /// The condition of an `.if`, in which `=` compares.
     pub(crate) fn condition(&mut self) -> Scanned<Expr> {
         if self.at_end() {
@@ -185,17 +281,28 @@ impl<'a> Scanner<'a> {
         let mut args = Vec::new();
         loop {
             while self.take(',') {}
-            match self.peek() {
-                None | Some(')') => return Ok(args),
-                Some('=') => self.misplaced_equals(&args)?,
-                Some('(') => args.push(self.group(None, self.at)?),
-                Some('\'' | '"' | '{') => args.push(Arg::Value(self.quoted()?)),
-                Some('}') => {
-                    return Err(self.error(code::UNBALANCED, "this `}` has no matching `{`"));
-                }
-                Some(_) => args.push(self.word_arg(expressions)?),
+            if self.peek() == Some('=') {
+                self.misplaced_equals(&args)?;
+                continue;
+            }
+            match self.arg(expressions)? {
+                Some(arg) => args.push(arg),
+                None => return Ok(args),
             }
         }
+    }
+
+    /// One argument, or `None` at the end of the list.
+    fn arg(&mut self, expressions: &[&str]) -> Scanned<Option<Arg>> {
+        Ok(Some(match self.peek() {
+            None | Some(')') => return Ok(None),
+            Some('(') => self.group(None, self.at)?,
+            Some('\'' | '"' | '{') => Arg::Value(self.quoted()?),
+            Some('}') => {
+                return Err(self.error(code::UNBALANCED, "this `}` has no matching `{`"));
+            }
+            Some(_) => self.word_arg(expressions)?,
+        }))
     }
 
     /// `TABLE {expression} = (x, y) ...` is the only place where `=` follows
@@ -310,6 +417,10 @@ impl<'a> Scanner<'a> {
         let glued = self.at == start + length;
         // In `level=4(is=1f` the parenthesis starts a group of its own.
         let grouped = self.peek() == Some('(') && crate::parse_number(&word.text).is_some();
+        if glued && self.peek() == Some('(') && DRAWS.contains(&word.text.as_str()) {
+            self.at = start;
+            return Ok(Value::Expr(Arc::new(self.call()?)));
+        }
         if glued && !grouped && matches!(self.peek(), Some('(' | '{' | '\'' | '"')) {
             return Err(self
                 .error(code::GLUED_EXPRESSION, "an expression needs braces here")
@@ -355,7 +466,7 @@ impl<'a> Scanner<'a> {
         let open = self.at;
         let rest = self.rest();
         let length = match rest.as_bytes()[0] {
-            b'{' => matching_brace(rest),
+            b'{' => matching(rest, b'{', b'}'),
             quote => rest.bytes().skip(1).position(|byte| byte == quote).map(|at| at + 2),
         };
         let Some(length) = length else {
@@ -428,17 +539,17 @@ fn word_length(text: &str) -> usize {
     text.find(ends_word).unwrap_or(text.len())
 }
 
-/// The length of the braces at the start of `text` with everything inside.
-fn matching_brace(text: &str) -> Option<usize> {
+/// The length of `text` up to the bracket that closes its first one.
+fn matching(text: &str, opening: u8, closing: u8) -> Option<usize> {
     let mut open = 0_usize;
     for (at, byte) in text.bytes().enumerate() {
-        match byte {
-            b'{' => open += 1,
-            b'}' => open -= 1,
-            _ => {}
-        }
-        if open == 0 {
-            return Some(at + 1);
+        if byte == opening {
+            open += 1;
+        } else if byte == closing {
+            open = open.saturating_sub(1);
+            if open == 0 {
+                return Some(at + 1);
+            }
         }
     }
     None

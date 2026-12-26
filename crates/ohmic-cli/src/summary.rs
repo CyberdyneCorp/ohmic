@@ -1,6 +1,6 @@
 //! Reduces outcomes to a few values, for JSON and for the table of a sweep.
 
-use ohmic_base::{Diagnostic, Severity};
+use ohmic_base::{Diagnostic, Severity, SimWarning};
 use ohmic_session::{
     AnalysisOutcome, Fourier, FourierOutcome, Harmonic, Measurement, PointOutcome, SourceFile,
 };
@@ -89,6 +89,11 @@ pub(crate) fn point(outcome: &PointOutcome) -> Json {
     ])
 }
 
+/// What solved the equations of an analysis.
+pub(crate) fn device(outcome: &AnalysisOutcome) -> &str {
+    outcome.device.as_deref().unwrap_or("CPU")
+}
+
 fn analysis(outcome: &AnalysisOutcome) -> Json {
     let table = |table: &ohmic_results::Table| {
         let names = table.info.variables.iter().map(|v| v.name.as_str().into());
@@ -109,6 +114,7 @@ fn analysis(outcome: &AnalysisOutcome) -> Json {
     };
     Json::object([
         ("name", outcome.spec.name().into()),
+        ("device", device(outcome).into()),
         ("error", Json::optional(outcome.error.as_ref())),
         ("tables", Json::List(outcome.tables.iter().map(table).collect())),
         ("values", numbers(single_values(outcome))),
@@ -135,6 +141,16 @@ fn fourier(outcome: &FourierOutcome) -> Json {
         ("thd_percent", distortion.map_or(Json::Null, Json::Number)),
         ("harmonics", Json::List(harmonics.iter().map(harmonic).collect())),
         ("error", Json::optional(result.err())),
+    ])
+}
+
+/// One entry of the `warnings` member, with the first analysis that gave the
+/// warning. `point` counts from 0, and the entry from 1 like the messages.
+pub(crate) fn warning(point: usize, analysis: &str, warning: &SimWarning) -> Json {
+    Json::object([
+        ("message", Json::optional(Some(warning))),
+        ("point", (point + 1).into()),
+        ("analysis", analysis.into()),
     ])
 }
 

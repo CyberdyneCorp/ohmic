@@ -52,11 +52,17 @@ Dependencies point down only.
 | 7 | `ohmic-session` | Load, run, sweep, alter: the public library API |
 | 7 | `ohmic-control` | `.control` scripts |
 | 8 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
+| 8 | `ohmic-wasm` | The simulator as a WebAssembly library, for the page in `web` |
 | later | `ohmic-xspice`, `ohmic-rf`, `ohmic-capi`, `ohmic-py`, `ohmic-cider` | One milestone each |
 
 **Device contract.** A device returns its static current `f`, its charge `q`, and their
 derivatives `G` and `C`. The engine alone integrates. One evaluation then serves operating point,
 DC, transient, AC, noise, pole-zero and harmonic balance. OSDI models use the same form.
+
+**Warnings about results.** What the user should know about a result that is there, such as a part of the circuit
+without a path to ground, is a `SimWarning`. An analysis gives it to `Observer::warning`, once however many points share
+it, and sessions list it with the outcome of the analysis. Every front end shows it once per run. A new kind of warning
+is a new variant; it holds names and no numbers, which would differ from point to point.
 
 **Linear solver.** A KLU-style solver of our own, written from the published algorithms. Newton
 solves one pattern thousands of times, so reusing the pivot order matters most. In a rough probe
@@ -89,8 +95,8 @@ One backend, `ohmic-gpu`, uses `wgpu`: Vulkan on NVIDIA and AMD, Metal on Macs. 
 - Plain WGSL does not promise that anywhere. On two software Vulkan drivers it broke the pairs,
   and on Metal `wgpu` leaves fast-math on.
 - Our shaders therefore guard every rounded result with a value the compiler cannot predict. This
-  is exact on both software drivers. **It still has to be proved on real GPUs**, with the probe
-  described in [gpu.md](gpu.md).
+  is exact on both software drivers, on an NVIDIA and on an Intel GPU. **It still has to be proved on
+  AMD and Apple GPUs**, with the probe described in [gpu.md](gpu.md).
 
 Rules for the GPU path:
 
@@ -111,9 +117,10 @@ Rules for the GPU path:
 | **M6 Mixed-signal** | Event engine, digital and analog code models | XSPICE example decks match |
 | **M7 Full ngspice list** | C API, periodic noise and quasi-periodic RF, remaining models, CIDER | Parity table has no open row |
 
-M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2, the OSDI host, BSIM3, BSIM4 and binning of M3,
+M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2 and
+batches of operating points whose linear systems a GPU solves, with `--device gpu`, the OSDI host, BSIM3, BSIM4 and binning of M3,
 S-parameters and Touchstone files of M4, scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
-digital models of M6.
+digital models and the continuous analog code models of M6.
 
 **BSIM.** Inverters and ring oscillators with cards of our own [match ngspice](guide/accuracy.md#bsim-transistors).
 The same with the cards of an open PDK, which M3 asks for, has not been tried. The HSPICE dialect is missing.
@@ -122,6 +129,12 @@ The same with the cards of an open PDK, which M3 asks for, has not been tried. T
 not trusted: file access goes through one trait, `NetlistFiles`, and compiling as well as simulating
 has limits and can be stopped. Server-Sent Events carry live results, because news only flows to the
 client, plain HTTP passes proxies, and a client can continue after a break.
+
+**Web page.** `ohmic-wasm` compiles the session API to WebAssembly, and `web` puts a schematic editor, a netlist
+editor and an oscilloscope around it. GitHub Pages serves it as static files and cannot send the headers that shared
+memory needs, so there is one thread: a simulation runs in a worker, and stopping it ends the worker. The page has no
+scripts, sweeps on several cores or compiled models. Every example deck is compared with the native program.
+`.github/workflows/pages.yml` tests the page for every pull request and publishes it from `main`.
 
 ### Coverage of the ngspice examples
 
@@ -140,15 +153,28 @@ About 30 decks moved to the third row because the first message was about someth
 | Reason | Decks |
 | --- | --- |
 | The script simulates nothing. ngspice reports an error for 25 of them, too | 28 |
-| Commands that Ohmic lacks: `osdi_bind`, `pss`, load-pull, `circbyline`, `label` and others | 27 |
+| Commands that Ohmic lacks: `osdi_bind`, `pss`, load-pull and others. `circbyline`, `label` and more exist since then | 27 |
 | Digital libraries and nodes that are digital and analog. ngspice refuses 19 of them | 21 |
 | Models that are not defined under their own name, most of them binned BSIM models | 19 |
 | MOSFETs with three nodes (`VDMOS`) | 17 |
 | `shell`, which is off by default | 9 |
-| `ddt()` and `agauss()` in expressions | 4 |
+| `ddt()` in expressions, and `agauss()`, which exists since then | 4 |
 
 A deck can count in several rows. Both tables are from before BSIM3, BSIM4 and models in bins existed here, so
 the rows that name them are too high now. The survey has not been repeated.
+
+A second survey counts all 602 files ending in `.cir`, `.sp`, `.net` or `.spice` or with a script, also those that are
+only parts of a netlist. Before and after the work on random functions, several circuits, `goto`, digital nodes in
+scripts and computed outputs:
+
+| Outcome | Before | After | ngspice 47, 60 s |
+| --- | --- | --- | --- |
+| Runs, of 420 with a script | 86 | 95 | 284 |
+| Runs, of 182 without | 23 | 24 | 69 |
+| Stopped after 12 s | 1 | 1 | 39 |
+
+Of what remains, `stop` and `resume`, `psd`, `show`, `mtimeavg` and `snload` are commands and functions of
+scripts. Most other decks need a model or a file.
 
 ## Parallel work
 
@@ -165,6 +191,7 @@ not edit the same files.
 | Results | `results`, `measure` | M1 |
 | Terminal | `tui` | M1 |
 | Server | `server` | after M1 |
+| Web page | `wasm`, `web` | after M1 |
 | Command line and docs | `session`, `cli`, `docs` | M1 |
 | GPU | `gpu` | M2 |
 | Mixed-signal, scripts, compiled models | `event`, `control`, `osdi` | M3 to M6 |
@@ -179,6 +206,7 @@ not edit the same files.
 | Golden | Raw vectors from pinned ngspice, compared by numeric tolerance |
 | Fuzz | Lexer, parser, expressions, raw files |
 | Terminal | Headless Termite snapshots |
+| Web page | WebAssembly against the native program on every example; journeys in Chromium |
 
 ngspice is a development tool only. RustSpice's 878 decks are not copied: its authors ask that
 they stay out of distributions until their origin is confirmed.

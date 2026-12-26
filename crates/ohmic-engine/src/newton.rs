@@ -271,15 +271,8 @@ impl Newton {
             let is_exact = iterations > USUAL_ITERATIONS
                 && problem.charge.is_some_and(|term| self.is_rounding(&term, &solution.x));
             self.compute_update(&circuit.topology, keep_factors)?;
-            let update = self.worst_update(circuit, &solution.x);
-
-            add(&mut solution.x, &self.residual);
-            solution.state.copy_from_slice(&self.evaluation.next_state);
-
-            let settled = is_exact
-                || update.ratio <= 1.0
-                    && (residual.ratio <= 1.0 || update.ratio <= NEGLIGIBLE_UPDATE);
-            if settled && !first && !self.evaluation.limited {
+            let (arrived, update) = self.take_update(circuit, &mut solution, residual, is_exact);
+            if arrived && !first {
                 if self.events.is_some() {
                     mixed::round_levels(&circuit.topology, &mut solution.x);
                 }
@@ -300,6 +293,62 @@ impl Newton {
             iterations: limit,
             worst: name(&circuit.topology, worst.row),
         })
+    }
+
+    /// Adds the update to the solution, whose residual was `residual`. Returns
+    /// whether both were small enough to stop, and the size of the update.
+    fn take_update(
+        &mut self,
+        circuit: &Circuit,
+        solution: &mut Solution,
+        residual: Worst,
+        is_exact: bool,
+    ) -> (bool, Worst) {
+        let update = self.worst_update(circuit, &solution.x);
+        add(&mut solution.x, &self.residual);
+        solution.state.copy_from_slice(&self.evaluation.next_state);
+        let settled = is_exact
+            || update.ratio <= 1.0 && (residual.ratio <= 1.0 || update.ratio <= NEGLIGIBLE_UPDATE);
+        (settled && !self.evaluation.limited, update)
+    }
+
+    /// The first half of an iteration whose linear system is solved elsewhere:
+    /// writes the matrix by rows and the right-hand side, without ground.
+    /// Returns the size of the residual. `matrix` must hold zeros.
+    pub(crate) fn begin_step(
+        &mut self,
+        circuit: &Circuit,
+        problem: &Problem<'_>,
+        solution: &Solution,
+        first: bool,
+        (matrix, right_side): (&mut [f64], &mut [f64]),
+    ) -> SimResult<Worst> {
+        self.linearise(circuit, problem, solution, first)?;
+        let pattern = self.map.pattern();
+        for (column, places) in pattern.column_starts.windows(2).enumerate() {
+            for place in places[0]..places[1] {
+                matrix[pattern.rows[place] as usize * pattern.size + column] = self.values[place];
+            }
+        }
+        for (value, residual) in right_side.iter_mut().zip(&self.residual[1..]) {
+            *value = -residual;
+        }
+        Ok(self.worst_residual(circuit))
+    }
+
+    /// The second half: takes the solution of that system and tells whether
+    /// the iteration has arrived, by the same rules as [`Self::solve`].
+    pub(crate) fn end_step(
+        &mut self,
+        circuit: &Circuit,
+        solution: &mut Solution,
+        first: bool,
+        residual: Worst,
+        step: &[f64],
+    ) -> bool {
+        self.residual[1..].copy_from_slice(step);
+        let (arrived, _) = self.take_update(circuit, solution, residual, self.linear);
+        arrived && !first
     }
 
     /// The largest residual when `problem` is evaluated at `solution`. The

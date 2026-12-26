@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
 use ohmic_base::{CancelToken, SimError};
-use ohmic_session::{BatchSettings, DeviceSetting, PointOutcome, Session, Variation};
+use ohmic_session::{BatchSettings, DeviceSetting, PointOutcome, Session, Variation, select};
 
 const DIVIDER: &str = "\
 divider
@@ -198,4 +198,95 @@ fn the_charge_of_every_transistor_is_integrated_accurately() {
     let worst = found[0].iter().zip(&found[1]).map(error).fold(0.0, f64::max);
     // It was 0.12 V while only the sums at the nodes were judged.
     assert!(worst < 0.06, "{worst} V over {} points", found[0].len());
+}
+
+const DERIVED: &str = "\
+Derived
+.param k=3
+v1 a 0 dc 1 ac 1 sin(1 0.5 1k)
+r1 a d 1k
+m1 d a 0 0 nm w=10u l=1u
+.model nm nmos vto=0.4 kp=100u lambda=0.02
+.subckt s p
+r1 p 0 2k
+d1 p 0 dd
+.ends
+.model dd d is=1e-14
+x1 d s
+.options reltol=1e-6 vntol=1e-9 abstol=1e-15
+.save v(d) @m1[gm] @m1[id] @d.x1.d1[id] @r.x1.r1[i] @r1[p] (v(a)-v(d))*k
+";
+
+/// The columns of the only table of a netlist after `.save`, with their names.
+fn saved(text: &str) -> (Vec<String>, Vec<Vec<f64>>) {
+    let cancel = CancelToken::default();
+    let session = load(text, &[]);
+    let points = session.run_all(&BatchSettings::new(&cancel)).unwrap();
+    let selection = select(&points[0].analyses[0].tables[0], &session.deck().saves).unwrap();
+    let names = selection.table.info.variables.into_iter().map(|variable| variable.name);
+    (names.collect(), selection.table.columns)
+}
+
+#[test]
+fn quantities_and_expressions_agree_with_ngspice() {
+    let (names, columns) = saved(&format!("{DERIVED}.dc v1 0.5 1 0.25\n.end\n"));
+    assert_eq!(
+        names[2..],
+        ["@m1[gm]", "@m1[id]", "@d.x1.d1[id]", "@r.x1.r1[i]", "@r1[p]", "(v(a)-v(d))*k"]
+    );
+    // ngspice 47, with `let e = (v(a)-v(d))*3` for the last one.
+    let expected = [
+        [1.006599514e-4, 3.532092181e-4, 5.449190812e-4],
+        [5.032997909e-6, 6.181161363e-5, 1.800667760e-4],
+        [3.472315425e-9, 4.988137669e-7, 1.127367300e-5],
+        [1.649878433e-4, 2.292298623e-4, 2.695531839e-4],
+        [2.890826718e-5, 8.499573220e-5, 2.124229403e-4],
+        [5.100729404e-1, 8.746208263e-1, 1.382680897],
+    ];
+    for ((name, column), expected) in names[2..].iter().zip(&columns[2..]).zip(expected) {
+        for (value, reference) in column.iter().zip(expected) {
+            assert!((value / reference - 1.0).abs() < 2e-5, "{name}: {value}, not {reference}");
+        }
+    }
+    let (_, point) = saved(&format!("{DERIVED}.op\n.end\n"));
+    // The operating point has no scale, and the same values as the sweep.
+    for (column, swept) in point[1..].iter().zip(&columns[2..]) {
+        assert!((column[0] / swept[2] - 1.0).abs() < 1e-6, "{column:?}, not {swept:?}");
+    }
+}
+
+#[test]
+fn quantities_follow_a_transient() {
+    let text = format!("{DERIVED}.tran 2u 1m 0 2u\n.meas tran g75 find @m1[gm] at=0.75m\n.end\n");
+    let cancel = CancelToken::default();
+    let points = load(&text, &[]).run_all(&BatchSettings::new(&cancel)).unwrap();
+    let measured = &points[0].analyses[0].measurements[0];
+    // ngspice 47 measures 1.00668e-04.
+    assert!((measured.value.as_ref().unwrap() / 1.00668e-4 - 1.0).abs() < 1e-5, "{measured:?}");
+}
+
+#[test]
+fn outputs_that_do_not_exist_are_left_out() {
+    let text = "t\nv1 a 0 1\nr1 a 0 1\n.save v(a) @r1[gm] @r9[i] v(a)*v(q) @r1[i]*2\n\
+                .print ac v(a)*2\n.op\n.ac lin 1 1 1\n.end\n";
+    let (session, loaded) = Session::parse("t.cir".into(), text.to_owned(), &[]);
+    let messages: Vec<_> = loaded.diagnostics.iter().map(|found| &found.message).collect();
+    assert_eq!(messages.len(), 5, "{messages:#?}");
+    let session = session.unwrap();
+    assert!(session.deck().derived.is_empty());
+    assert_eq!(session.deck().saves.len(), 1);
+}
+
+/// `.print dc -i(v1)` is the usual way to show the current out of a source.
+#[test]
+fn the_first_output_can_be_negative() {
+    let text = "t\nv1 a 0 dc 1 sin(0 1 1k)\nr1 a b 1k\nr2 b 0 1k\n";
+    let (names, columns) = saved(&format!("{text}.dc v1 0 1 0.5\n.print dc -i(v1) v(b)\n.end\n"));
+    assert_eq!(names[1..], ["-i(v1)", "v(b)"]);
+    // The values of ngspice 47.
+    for (value, reference) in columns[1].iter().zip([0.0, 2.5e-4, 5e-4]) {
+        assert!((value - reference).abs() < 1e-9, "{value}, not {reference}");
+    }
+    let session = load(&format!("{text}.tran 10u 1m\n.four 1k -v(b)\n.end\n"), &[]);
+    assert_eq!(session.deck().fourier[0].signals, ["-v(b)"]);
 }

@@ -17,7 +17,7 @@ pub mod statement;
 pub mod tree;
 
 pub use card::{Card, Cards, split_cards};
-pub use expr::{Environment, Expr, Function, Inputs, Program, Symbol};
+pub use expr::{Environment, Expr, Function, Inputs, Probe, Program, Symbol};
 pub use ohmic_base::parse_number;
 pub use statement::{Arg, Command, Definition, Element, Group, Key, Statement, Value, Word};
 pub use tree::{Conditional, Node, Subcircuit, Tree, parse_blocks};

@@ -1,5 +1,6 @@
 //! Everything written to standard error: messages and progress.
 
+use std::collections::HashSet;
 use std::io::{IsTerminal, Write};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -20,12 +21,21 @@ pub(crate) struct Console {
     pub(crate) errors: usize,
     /// Warnings so far, hidden ones included.
     pub(crate) warnings: usize,
+    /// The texts of all warnings that have no place in a source.
+    seen: HashSet<String>,
 }
 
 impl Console {
     pub(crate) fn new(messages: Messages) -> Self {
         let Messages { quiet, strict } = messages;
-        Self { color: diagnostics::use_color(), quiet, strict, errors: 0, warnings: 0 }
+        Self {
+            color: diagnostics::use_color(),
+            quiet,
+            strict,
+            errors: 0,
+            warnings: 0,
+            seen: HashSet::new(),
+        }
     }
 
     /// Counts a message and tells whether to show it. `--quiet` does not hide
@@ -49,8 +59,17 @@ impl Console {
     }
 
     pub(crate) fn warning(&mut self, message: &str) {
+        self.seen.insert(message.to_owned());
         if self.count(Severity::Warning) {
             write_stderr(&diagnostics::plain(Severity::Warning, message, self.color));
+        }
+    }
+
+    /// Warns of something that concerns more than the `place` where it was
+    /// noticed, unless the same message has appeared before.
+    pub(crate) fn warning_once(&mut self, place: &str, message: &str) {
+        if self.seen.insert(message.to_owned()) {
+            self.warning(&format!("{place}{message}"));
         }
     }
 

@@ -1,15 +1,18 @@
 //! Newton iteration, integration and circuit analyses.
 //!
 //! The engine solves `f(x) + dq(x)/dt = 0` for the devices of an
-//! [`ohmic_device::Circuit`]. [`run`] is the only entry point.
+//! [`ohmic_device::Circuit`]. [`run`] runs any analysis. For many small circuits,
+//! [`solve_operating_points`] solves the operating points together.
 
 mod ac;
+mod batch;
 mod breakpoints;
 mod curvature;
 mod dc;
 mod disto;
 mod eigen;
 mod evaluate;
+mod floating;
 mod frequency;
 mod integrate;
 mod linear;
@@ -30,10 +33,14 @@ mod stepper;
 mod tf;
 mod tran;
 
-use ohmic_base::{SimError, SimResult};
+use ohmic_base::{SimError, SimResult, SimWarning};
 use ohmic_device::{AnalysisSpec, Circuit, DcSweep, FrequencySweep};
-use ohmic_results::Run;
+use ohmic_results::{Observer, Progress, Run};
 
+pub use batch::{
+    DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS, OperatingPoint, check_batch,
+    solve_operating_points, write_operating_point,
+};
 pub use dc::Recompile;
 
 /// Whether `.noise` over these frequencies has totals, which takes two of them.
@@ -57,8 +64,12 @@ pub fn has_noise_totals(sweep: &FrequencySweep) -> bool {
 ///
 /// A DC sweep works on a copy, so `circuit` is the same afterwards even when
 /// the sweep fails.
+///
+/// `run.observer` gets each warning once, even if many points give it.
 pub fn run(circuit: &mut Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
     validate(circuit)?;
+    let mut observer = Once { observer: &mut *run.observer, seen: Vec::new() };
+    let run = &mut Run { sink: &mut *run.sink, observer: &mut observer, cancel: run.cancel };
     match spec {
         AnalysisSpec::Op => op::run(circuit, run),
         AnalysisSpec::Dc(sweeps) => dc::run(circuit, sweeps, None, run),
@@ -95,7 +106,28 @@ pub fn run_dc_with(
     run: &mut Run<'_>,
 ) -> SimResult<()> {
     validate(circuit)?;
-    dc::run(circuit, sweeps, Some(recompile), run)
+    let mut observer = Once { observer: &mut *run.observer, seen: Vec::new() };
+    let mut run = Run { sink: &mut *run.sink, observer: &mut observer, cancel: run.cancel };
+    dc::run(circuit, sweeps, Some(recompile), &mut run)
+}
+
+/// Passes everything on, but each warning only once.
+struct Once<'a> {
+    observer: &'a mut dyn Observer,
+    seen: Vec<SimWarning>,
+}
+
+impl Observer for Once<'_> {
+    fn progress(&mut self, progress: &Progress) {
+        self.observer.progress(progress);
+    }
+
+    fn warning(&mut self, warning: &SimWarning) {
+        if !self.seen.contains(warning) {
+            self.seen.push(warning.clone());
+            self.observer.warning(warning);
+        }
+    }
 }
 
 fn validate(circuit: &Circuit) -> SimResult<()> {

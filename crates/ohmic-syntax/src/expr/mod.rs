@@ -20,16 +20,18 @@
 //! # Ok::<(), ohmic_base::Diagnostic>(())
 //! ```
 
+mod argument;
 mod compile;
 mod operator;
 mod parser;
 mod program;
+mod random;
 
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Span};
 
-pub use compile::{Environment, Symbol};
+pub use compile::{Environment, Probe, Symbol};
 pub(crate) use parser::{Origin, parse_condition, parse_prefix};
 pub use program::{Inputs, Program};
 
@@ -53,7 +55,11 @@ type NodeId = usize;
 
 #[derive(Clone, Debug, PartialEq)]
 enum NodeKind {
-    Number(f64),
+    /// `is_plain` tells that it was written with nothing but digits.
+    Number {
+        value: f64,
+        is_plain: bool,
+    },
     Name(String),
     /// `v(first)` or `v(first, second)`.
     Voltage(String, Option<String>),
@@ -99,7 +105,7 @@ impl Expr {
     /// A constant.
     #[must_use]
     pub fn number(value: f64, span: Span) -> Self {
-        Self { nodes: vec![Node { kind: NodeKind::Number(value), span }] }
+        Self { nodes: vec![Node { kind: NodeKind::Number { value, is_plain: false }, span }] }
     }
 
     /// Whether the expression is nothing but this name.
@@ -172,6 +178,17 @@ impl Expr {
         self.nodes.iter().filter_map(|node| match &node.kind {
             NodeKind::Call(name, _) => Some(name.as_str()),
             _ => None,
+        })
+    }
+
+    /// Whether the expression itself draws a random number, as with `agauss`.
+    #[must_use]
+    pub fn draws(&self) -> bool {
+        self.nodes.iter().any(|node| match &node.kind {
+            NodeKind::Call(name, arguments) => {
+                random::Draw::from_name(name, arguments.len()).is_some()
+            }
+            _ => false,
         })
     }
 

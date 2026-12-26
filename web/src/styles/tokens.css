@@ -1,0 +1,136 @@
+/*
+ * The bench instrument. Colours are named after what they paint, never after
+ * how they look. `tokens.test.ts` checks the contrast of the pairs in use.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* The table under the instrument, and its enclosure of painted metal. */
+  --bench: #ebe7dc;
+  --panel: #d6d0c0;
+  --panel-raised: #e4dfd2;
+  --panel-recessed: #c5beac;
+  --seam: #a39b87;
+  --edge: #6f6a5c;
+
+  /* Lettering, filled with dark or light paint. */
+  --ink: #22251f;
+  --ink-soft: #4c4e44;
+
+  /* Text and drawings on paper: netlists and schematics. */
+  --paper: #f8f6ef;
+  --paper-ink: #22251f;
+  --paper-soft: #5c5e53;
+  --paper-grid: #dcd7c8;
+  --paper-select: #c9dcd8;
+
+  /* Coloured controls, and the lettering on them. */
+  --control: #efebe0;
+  --control-ink: #22251f;
+  --run: #1d6b45;
+  --run-ink: #ffffff;
+  --stop: #a92f1f;
+  --stop-ink: #ffffff;
+  --accent: #14606b;
+  --accent-ink: #ffffff;
+
+  /* Messages, on panels and on paper. */
+  --error: #9c2415;
+  --warning: #714800;
+  --good: #175c3a;
+
+  --focus: #0a5bbd;
+
+  /* The channel colours on panels: rings of knobs, and names of signals. */
+  --channel-1-panel: #724c00;
+  --channel-2-panel: #0e6553;
+  --channel-3-panel: #9a3b14;
+  --channel-4-panel: #1d578f;
+  --channel-5-panel: #8f2f63;
+  --channel-6-panel: #4f6010;
+
+  /* The tube is the same by day and by night. */
+  --screen: #0a3a3d;
+  --screen-edge: #052224;
+  --graticule: #2b6568;
+  --graticule-axis: #4f8d8d;
+  --screen-ink: #d5eee6;
+  --screen-soft: #9cc7c0;
+  --screen-focus: #ffe08a;
+  --cursor: #ffffff;
+  --channel-1: #ffce54;
+  --channel-2: #6af0c2;
+  --channel-3: #ff9d70;
+  --channel-4: #92ccff;
+  --channel-5: #ffa3cd;
+  --channel-6: #d3ea6b;
+
+  --font-panel: "National Park", "Segoe UI", system-ui, sans-serif;
+  --font-code: "Commit Mono", ui-monospace, "Cascadia Mono", Menlo, monospace;
+  --text-small: 0.875rem;
+  --text-body: 1.0625rem;
+  --text-lead: 1.25rem;
+  --text-title: 1.75rem;
+  --text-display: clamp(2.5rem, 1.6rem + 4.4vw, 5rem);
+  --leading: 1.5;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2.5rem;
+  --space-7: 4rem;
+
+  /* Metal is cut square; only the tube and the controls are rounded. */
+  --round-control: 4px;
+  --round-screen: 14px;
+  /* Large enough for a finger. */
+  --control-size: 2.5rem;
+  --motion: 140ms ease-out;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bench: #1b1c19;
+    --panel: #34342e;
+    --panel-raised: #403f38;
+    --panel-recessed: #282823;
+    --seam: #56544a;
+    --edge: #8a8677;
+
+    --ink: #f0ebdd;
+    --ink-soft: #c2bdad;
+
+    --paper: #20211d;
+    --paper-ink: #ece8db;
+    --paper-soft: #aeaa9b;
+    --paper-grid: #34342e;
+    --paper-select: #23484a;
+
+    --control: #4b4a42;
+    --control-ink: #f5f1e5;
+    --run: #2f7d55;
+    --stop: #b84130;
+    --accent: #2b7682;
+
+    --error: #ffa393;
+    --warning: #f3c263;
+    --good: #83d6a8;
+
+    --focus: #8cc2ff;
+
+    --channel-1-panel: #f0c25a;
+    --channel-2-panel: #72dcb8;
+    --channel-3-panel: #ffa47c;
+    --channel-4-panel: #9acbf7;
+    --channel-5-panel: #f5a5c9;
+    --channel-6-panel: #cadd74;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion: 0ms;
+  }
+}

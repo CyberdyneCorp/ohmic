@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use ohmic_base::{CancelToken, SimResult};
+use ohmic_base::{CancelToken, SimResult, SimWarning};
 use ohmic_device::AnalysisSpec;
 use ohmic_results::{Observer, Progress, ResultSink, Run, TableInfo, Work};
 use ohmic_session::Session;
@@ -29,6 +29,10 @@ impl Observer for Counter {
         if let Progress::Finished(work) = progress {
             self.0 = *work;
         }
+    }
+
+    fn warning(&mut self, warning: &SimWarning) {
+        eprintln!("warning: {warning}");
     }
 }
 

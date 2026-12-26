@@ -1,0 +1,79 @@
+/* What runs on the visitor's own computer: a terminal, scripts, the server. */
+.terminal {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.terminal-scroll > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.terminal figcaption,
+.scripts > div,
+.server > div,
+.verilog > div {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  max-width: 44rem;
+}
+
+.scripts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 0 var(--space-6);
+  margin-top: var(--space-6);
+}
+
+.scripts > div {
+  grid-row: 1 / 3;
+}
+
+.server {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: var(--space-6);
+  margin-top: var(--space-6);
+}
+
+.server .shell {
+  max-height: 34rem;
+  overflow-y: auto;
+}
+
+.verilog {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+  margin-top: var(--space-6);
+}
+
+@media (max-width: 56rem) {
+  .scripts,
+  .server,
+  .verilog {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  .scripts > div {
+    grid-row: auto;
+  }
+
+  .server > div {
+    order: -1;
+  }
+
+  /* Smaller than this, nobody could read it: it scrolls instead. */
+  .terminal-scroll {
+    overflow-x: auto;
+  }
+
+  .terminal-scroll > svg {
+    width: 56rem;
+  }
+}

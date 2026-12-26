@@ -37,5 +37,5 @@ mod switch;
 mod tune;
 mod waveform;
 
-pub use build::build;
+pub use build::{build, storage_size};
 pub use params::is_informational;

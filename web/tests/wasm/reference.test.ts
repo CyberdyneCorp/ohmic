@@ -1,0 +1,145 @@
+/** What the editor suggests and explains must exist in the simulator. */
+
+import { beforeAll, describe, expect, test } from "vitest";
+import { ANALYSIS_NAMES, COMMANDS, OPTIONS } from "../../src/editor/reference/commands";
+import { ELEMENTS, SOURCE_WORDS, WAVEFORMS } from "../../src/editor/reference/elements";
+import { CONSTANTS, FUNCTIONS } from "../../src/editor/reference/functions";
+import { MODELS } from "../../src/editor/reference/models";
+import { loadWasm, simulate } from "./load";
+
+beforeAll(async () => {
+  await loadWasm();
+});
+
+/** Everything that the simulator says about a netlist. */
+function messages(...lines: string[]): string {
+  const result = simulate(["t", ...lines, ""].join("\n"), { files: FILES });
+  const errors = result.points.flatMap(({ error, analyses }) => [error, ...analyses.map((a) => a.error)]);
+  return [...result.diagnostics.map(({ message }) => message), ...errors].filter(Boolean).join("\n");
+}
+
+const UNKNOWN =
+  /unknown parameter|no parameter|has no effect|not supported|there is no statement|no option|not a function|unknown function|no function|does not affect/;
+
+const BIAS = ["V1 a 0 1", "R1 a 0 1", ".op"];
+/** An element for each type of model, or for one parameter of it, so that the simulator reads the card. */
+const USERS: Record<string, string> = {
+  ...{ d: "D1 a 0 x", npn: "Q1 a a 0 x", pnp: "Q1 a a 0 x", njf: "J1 a 0 0 x", pjf: "J1 a 0 0 x" },
+  ...{ nmos: "M1 a a 0 0 x", pmos: "M1 a a 0 0 x", sw: "S1 a 0 a 0 x", csw: "W1 a 0 V1 x" },
+  ...{ r: "R2 a 0 x l=1u w=1u", res: "R2 a 0 x l=1u w=1u", c: "C2 a 0 x l=1u w=1u", cap: "C2 a 0 x l=1u w=1u" },
+  ...{ l: "L2 a b 1u x\nR9 b 0 1", ind: "L2 a b 1u x\nR9 b 0 1" },
+  ...{ d_buffer: "A1 i o x", d_inverter: "A1 i o x", d_tristate: "A1 i j o x", d_source: "A1 [o] x" },
+  ...{ d_dff: "A1 i j null null o null x", d_dlatch: "A1 i j null null o null x" },
+  ...{ adc_bridge: "A1 [a] [o] x", dac_bridge: "A1 [i] [o] x", summer: "A1 [a a] o x" },
+  ...{ gain: "A1 a o x", limit: "A1 a o x", s_xfer: "A1 a o x", mult: "A1 [a a] o x", divide: "A1 a a o x" },
+  ...{ climit: "A1 a a 0 o x", ilimit: "A1 a a 0 o x", pwl: "A1 a o x", hyst: "A1 a o x", slew: "A1 a o x" },
+  ...{ multi_input_pwl: "A1 [a 0 a 0] (o 0) x", int: "A1 a o x", d_dt: "A1 a o x", delay: "A1 a o a x" },
+  "delay delay": "A1 a o null x",
+  ...{ sine: "A1 a o x", triangle: "A1 a o x", square: "A1 a o x", oneshot: "A1 a null null o x" },
+  ...{ aswitch: "A1 a (a 0) x", pswitch: "A1 (a 0) (a 0) x", zener: "A1 (a 0) x", core: "A1 (a 0) x" },
+  ...{ lcouple: "A1 (a 0) (o 0) x\nR9 o 0 1", capacitoric: "A1 (a 0) x", capacitor: "A1 (a 0) x" },
+  ...{ inductoric: "A1 (b 0) x\nR9 a b 1", inductor: "A1 (b 0) x\nR9 a b 1", cmeter: "A1 a o x", lmeter: "A1 a o x" },
+};
+const VALUES: Record<string, string> = {
+  ...{ level: "1", inertial_delay: "true", fraction: "false", num_coeff: "[1]", den_coeff: "[1 1]" },
+  ...{ int_ic: "[0]", in_gain: "1", in_offset: "0", input_file: "x.txt", tnom: "27", tref: "27" },
+  ...{ mode: "1", model: '"or"', log: "true", limit: "true", has_delay_cnt: "true" },
+  ...{ pos_edge_trig: "true", retrig: "true", x: "[0 1]", y: "[0 1]" },
+  ...{ tpg: "1", nlev: "2", xcjc: "0.5", ic: "0", nsub: "1e15" },
+};
+
+/** What a card must have before the simulator looks at the rest. */
+const NEEDED: Record<string, string[]> = {
+  limit: ["out_lower_limit=0", "out_upper_limit=1"],
+  s_xfer: ["num_coeff=[1]", "den_coeff=[1 1]"],
+  d_source: ["input_file=x.txt"],
+  pwl: ["x_array=[0 1]", "y_array=[0 1]"],
+  multi_input_pwl: ["x=[0 1]", "y=[0 1]"],
+  zener: ["v_breakdown=5"],
+  core: ["h_array=[0 1]", "b_array=[0 1]", "area=1", "length=1"],
+  ...{ capacitoric: ["c=1"], capacitor: ["c=1"], inductoric: ["l=1"], inductor: ["l=1"] },
+};
+/** Parameters that count only together with another one. */
+const TOGETHER: Record<string, [names: string[], needed: string[]]> = {
+  core: [["in_low", "in_high", "hyst", "out_lower_limit", "out_upper_limit"], ["mode=2"]],
+  delay: [["delmin", "delmax"], ["has_delay_cnt=true"]],
+};
+const FILES = { "x.txt": "0 0s\n" };
+
+describe("model parameters", () => {
+  const cases = MODELS.flatMap(({ types, parameters }) =>
+    types.map((type) => [type, parameters.flatMap(({ name, aliases }) => [name, ...aliases])] as const),
+  );
+  test.each(cases)("%s", (type, names) => {
+    const said = (parameter: string) => {
+      const [name = ""] = parameter.split("=");
+      const user = USERS[`${type} ${name}`] ?? USERS[type] ?? "A1 [i j] o x";
+      const [names, others] = TOGETHER[type] ?? [[], []];
+      const all = names.includes(name) ? others : (NEEDED[type] ?? []);
+      const needed = all.filter((text) => !text.startsWith(`${name}=`));
+      return messages(...BIAS, user, `.model x ${type}(${[...needed, parameter].join(" ")})`);
+    };
+    expect(said("bogus=1")).toMatch(UNKNOWN);
+    const wrong = names.filter((name) => UNKNOWN.test(said(`${name}=${VALUES[name] ?? "0.4"}`)));
+    expect(wrong).toEqual([]);
+  });
+});
+
+test.each(ELEMENTS.filter(({ parameters }) => parameters.length > 0))(
+  "parameters of $title",
+  ({ letter, parameters }) => {
+    const cards: Record<string, string> = {
+      ...{ r: "R2 a 0 1", c: "C2 a 0 1", l: "L2 a b 1", i: "I2 a 0 1", e: "E2 b 0 a 0 1", g: "G2 b 0 a 0 1" },
+      ...{ f: "F2 b 0 V1 1", b: "B2 b 0 v=1", d: "D2 a 0 x", q: "Q2 a a 0 x", j: "J2 a 0 0 x" },
+      m: "M2 a a 0 0 x",
+    };
+    const type = { d: "d", q: "npn", j: "njf", m: "nmos" }[letter];
+    const model = type ? [`.model x ${type}`] : [];
+    const said = (text: string) => messages(...BIAS, "R3 b 0 1", `${cards[letter]} ${text}`, ...model);
+    expect(said("bogus=1")).toMatch(UNKNOWN);
+    // These give the value itself, so the card above cannot take them too.
+    const values = new Set(["value", "v", "i"]);
+    const others = parameters.filter((name) => !values.has(name));
+    expect(others.filter((name) => UNKNOWN.test(said(`${name}=1`)))).toEqual([]);
+  },
+);
+
+test("statements", () => {
+  const known = (name: string) => !/there is no statement|not supported/.test(messages(`.${name} x`, ".op"));
+  expect(known("bogus")).toBe(false);
+  // `.endl` alone ends nothing, and the simulator says just that.
+  const names = COMMANDS.flatMap(({ name, aliases }) => [name, ...aliases]).filter((n) => n !== "endl");
+  expect(names.filter((name) => !known(name))).toEqual([]);
+  expect(ANALYSIS_NAMES).toHaveLength(10);
+});
+
+test("options", () => {
+  const said = (text: string) => messages(...BIAS, `.options ${text}`);
+  expect(said("bogus=1")).toMatch(UNKNOWN);
+  expect(OPTIONS.filter(([name, initial]) => said(`${name}=${initial}`) !== "")).toEqual([]);
+});
+
+test("waveforms and words of sources", () => {
+  const values: Record<string, string> = { trnoise: "(1 1u)", trrandom: "(1 1u)", sffm: "(0 1 1meg 2 1k)" };
+  for (const [name] of WAVEFORMS) {
+    const wave = `${name}${values[name] ?? "(0 1 1 2)"}`;
+    expect([name, messages(`V1 a 0 ${wave}`, "R1 a 0 1", ".tran 1u 10u")]).toEqual([name, ""]);
+  }
+  for (const [name] of SOURCE_WORDS) {
+    const port = ["z0", "pwr", "freq"].includes(name) ? "portnum 1 " : "";
+    expect([name, messages(`V1 a 0 ${port}${name} 1`, "R1 a 0 1", ".op")]).toEqual([name, ""]);
+  }
+});
+
+test("functions and constants", () => {
+  const said = (text: string) => messages("V1 a 0 0.5", `B1 b 0 v={${text}}`, "R1 b 0 1", ".op");
+  expect(said("bogus(1)")).not.toBe("");
+  for (const [name, syntax] of FUNCTIONS) {
+    const count = syntax.split(",").filter((part) => !part.includes("...")).length;
+    // `acosh` starts at 1.
+    const first = name === "acosh" ? "2+v(a)" : "v(a)";
+    const values = [first, "0", "1", "2", "3"].slice(0, count).join(",");
+    expect([name, said(`${name}(${values})`)]).toEqual([name, ""]);
+  }
+  for (const [name] of CONSTANTS) expect([name, said(name)]).toEqual([name, ""]);
+});

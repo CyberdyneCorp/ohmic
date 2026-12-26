@@ -40,6 +40,35 @@ pub struct EvalContext<'a> {
     pub drives: &'a [f64],
 }
 
+impl<'a> EvalContext<'a> {
+    /// For reading quantities at a finished solution `x`, at `time` in a
+    /// transient analysis. Quantities depend on neither `state` nor `drives`,
+    /// which only need the right lengths.
+    #[must_use]
+    pub fn of_result(
+        x: &'a [f64],
+        state: &'a [f64],
+        drives: &'a [f64],
+        time: Option<f64>,
+        options: &Options,
+    ) -> Self {
+        Self {
+            x,
+            state,
+            accepted: None,
+            drives,
+            time: time.unwrap_or_default(),
+            transient: time.is_some(),
+            first_iteration: false,
+            from_initial_conditions: false,
+            at_rest: false,
+            small_signal: false,
+            gmin: options.gmin,
+            source_scale: 1.0,
+        }
+    }
+}
+
 impl EvalContext<'_> {
     /// The present value of `unknown`.
     #[must_use]
@@ -148,6 +177,19 @@ pub struct InducedNoise {
     pub delay: f64,
 }
 
+/// A derivative that takes effect some time later. For small signals of the
+/// angular frequency `omega`, `gain` at `slot` counts as
+/// `gain * exp(-j omega delay)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DelayedSlope {
+    /// An entry to which [`DeviceModel::eval`] has added `gain`.
+    pub slot: MatrixSlot,
+    /// The derivative of `f` at rest.
+    pub gain: f64,
+    /// The delay in seconds.
+    pub delay: f64,
+}
+
 /// A parameter that `.sens` can differentiate by.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tunable {
@@ -228,6 +270,14 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
         false
     }
 
+    /// Every matrix slot of the device, if equations may depend on unknowns
+    /// that it does not connect them with, as in a controlled source. Whether
+    /// such a device holds a voltage is found from its own derivatives. Others
+    /// return nothing. All instances of a type must agree.
+    fn controlled_slots(&self) -> Vec<MatrixSlot> {
+        Vec::new()
+    }
+
     /// Adds small-signal excitation to the right-hand side of `A x = rhs`.
     fn ac_excitation(&self, _rhs: &mut [Complex64]) {}
 
@@ -236,6 +286,9 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
 
     /// Lists noise generators at the operating point in `cx`.
     fn noise(&self, _cx: &EvalContext<'_>, _out: &mut Vec<NoiseSource>) {}
+
+    /// Lists the derivatives at the operating point in `cx` that act later.
+    fn delayed_slopes(&self, _cx: &EvalContext<'_>, _out: &mut Vec<DelayedSlope>) {}
 
     /// The first time strictly after `time` at which a waveform has a corner.
     fn next_breakpoint(&self, _time: f64) -> Option<f64> {
@@ -284,10 +337,23 @@ pub trait DeviceBatch: Send + Sync {
     fn is_proportional(&self) -> bool {
         false
     }
+    /// Evaluates devices with [`DeviceModel::controlled_slots`] one after the
+    /// other. After each one, `take` gets these slots and has to set them back
+    /// to zero. Returns false when the batch has no such devices.
+    fn eval_controlled(
+        &self,
+        _cx: &EvalContext<'_>,
+        _out: &mut Stamps<'_>,
+        _take: &mut dyn FnMut(Vec<MatrixSlot>, &mut Stamps<'_>),
+    ) -> bool {
+        false
+    }
     /// See [`DeviceModel::ac_excitation`].
     fn ac_excitation(&self, rhs: &mut [Complex64]);
     /// See [`DeviceModel::noise`].
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>);
+    /// See [`DeviceModel::delayed_slopes`].
+    fn delayed_slopes(&self, _cx: &EvalContext<'_>, _out: &mut Vec<DelayedSlope>) {}
     /// The earliest [`DeviceModel::next_breakpoint`] of the batch.
     fn next_breakpoint(&self, time: f64) -> Option<f64>;
     /// Sets a parameter of the named instance. Returns false when the batch
@@ -345,12 +411,33 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
         self.0.iter().all(DeviceModel::is_proportional)
     }
 
+    fn eval_controlled(
+        &self,
+        cx: &EvalContext<'_>,
+        out: &mut Stamps<'_>,
+        take: &mut dyn FnMut(Vec<MatrixSlot>, &mut Stamps<'_>),
+    ) -> bool {
+        for device in &self.0 {
+            let slots = device.controlled_slots();
+            if slots.is_empty() {
+                return false;
+            }
+            device.eval(cx, out);
+            take(slots, out);
+        }
+        true
+    }
+
     fn ac_excitation(&self, rhs: &mut [Complex64]) {
         self.0.iter().for_each(|device| device.ac_excitation(rhs));
     }
 
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {
         self.0.iter().for_each(|device| device.noise(cx, out));
+    }
+
+    fn delayed_slopes(&self, cx: &EvalContext<'_>, out: &mut Vec<DelayedSlope>) {
+        self.0.iter().for_each(|device| device.delayed_slopes(cx, out));
     }
 
     fn next_breakpoint(&self, time: f64) -> Option<f64> {

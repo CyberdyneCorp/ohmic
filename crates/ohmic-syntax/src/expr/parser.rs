@@ -222,8 +222,10 @@ impl Parser<'_> {
         let value = crate::parse_number(word).ok_or_else(|| {
             Diagnostic::error(code::BAD_NUMBER, format!("`{word}` is not a number"), span)
         })?;
+        let is_plain =
+            word.bytes().all(|b| b.is_ascii_digit()) && (word == "0" || !word.starts_with('0'));
         self.advance(length);
-        Ok(self.push(NodeKind::Number(value), span))
+        Ok(self.push(NodeKind::Number { value, is_plain }, span))
     }
 
     fn name(&mut self) -> Parsed {

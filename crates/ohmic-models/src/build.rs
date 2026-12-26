@@ -48,6 +48,32 @@ pub fn build(
     devices.finish(options)
 }
 
+/// The capacitance or inductance that an element has in the simulation: with its
+/// model, temperature, scale and multiplier. Other elements have none.
+///
+/// `scratch` must know the nodes of the element. It gets entries that nobody uses.
+pub fn storage_size(
+    element: &ElementSpec,
+    options: &Options,
+    scratch: &mut dyn Layout,
+) -> SimResult<Option<f64>> {
+    let elements = std::slice::from_ref(element);
+    let mut builder = Builder { elements, options, layout: scratch, cards: Cards::default() };
+    match element.kind {
+        ElementKind::Capacitor { value } => {
+            let mut capacitor = builder.capacitor(element, value)?;
+            capacitor.set_temperature(options)?;
+            Ok(Some(capacitor.farads()))
+        }
+        ElementKind::Inductor { value } => {
+            let mut inductor = Inductor::new(element, terminals(element)?, value, scratch)?;
+            inductor.set_temperature(options)?;
+            Ok(Some(inductor.henries()))
+        }
+        _ => Ok(None),
+    }
+}
+
 /// Warns about the parameters among `params` that have no effect.
 pub fn note_ignored(
     spec: &ElementSpec,
@@ -170,6 +196,7 @@ struct Builder<'a> {
 
 impl Builder<'_> {
     fn add(&mut self, spec: &ElementSpec, devices: &mut Devices) -> SimResult<()> {
+        self.layout.begin_device();
         match &spec.kind {
             ElementKind::Resistor { value } => devices.resistors.push(self.resistor(spec, *value)?),
             ElementKind::Capacitor { value } => {

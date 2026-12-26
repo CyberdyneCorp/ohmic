@@ -1,0 +1,128 @@
+/** The parts bin: every component, ready to be taken by a click or a drag. */
+
+import type { ComponentKind, SchematicComponent } from "../../contracts";
+import { h, svg } from "../../dom";
+import { CATALOGUE } from "../model/catalogue";
+import { newComponent } from "../model/edit";
+import { bodyOf, pinsOf } from "../model/geometry";
+import { drawComponent, drawSymbol } from "./parts";
+import { rove } from "./roving";
+import { UNIT } from "./symbols";
+
+/** Keys that take a part, by the kind of the part. */
+export const PART_KEYS: Partial<Record<ComponentKind, string>> = {
+  ground: "G",
+  label: "N",
+  "voltage-probe": "P",
+  "current-probe": "I",
+  resistor: "1",
+  capacitor: "2",
+  inductor: "3",
+  "voltage-source": "4",
+  diode: "5",
+  npn: "6",
+  nmos: "7",
+  njf: "8",
+  opamp: "9",
+};
+
+/** Pixels that a pointer moves before a press becomes a drag. */
+const STILL = 6;
+
+export interface BinActions {
+  take(kind: ComponentKind): void;
+  /** The pointer moves over the page with a part. */
+  carry(event: PointerEvent): void;
+  /** It was released there. */
+  release(event: PointerEvent): void;
+}
+
+const GROUPS = [
+  ["wiring", "Wiring"],
+  ["passive", "Passive"],
+  ["sources", "Sources"],
+  ["semiconductors", "Semiconductors"],
+  ["amplifiers", "Amplifiers"],
+] as const;
+
+export function createBin(actions: BinActions): HTMLElement {
+  const groups = GROUPS.map(([group, title]) => {
+    const parts = CATALOGUE.filter((definition) => definition.group === group);
+    const buttons = parts.map(({ kind, title }) => createPart(kind, title, actions));
+    return h("div", { class: "sch-bin-group", role: "group", "aria-label": title }, ...buttons);
+  });
+  const bin = h("div", { class: "sch-bin", role: "toolbar", "aria-label": "Parts" }, ...groups);
+  rove(bin);
+  return bin;
+}
+
+function createPart(kind: ComponentKind, title: string, actions: BinActions): HTMLElement {
+  const key = PART_KEYS[kind];
+  const button = h("button", {
+    class: "sch-part-button",
+    type: "button",
+    "aria-label": title,
+    title: key ? `${title} (${key})` : title,
+    "data-kind": kind,
+  });
+  button.append(picture(kind));
+  let start: PointerEvent | null = null;
+  let dragged = false;
+  button.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    start = event;
+    dragged = false;
+    button.setPointerCapture(event.pointerId);
+  });
+  button.addEventListener("pointermove", (event) => {
+    if (!start) return;
+    const { clientX, clientY } = start;
+    const far = Math.hypot(event.clientX - clientX, event.clientY - clientY) >= STILL;
+    if (!dragged && !far) return;
+    if (!dragged) actions.take(kind);
+    dragged = true;
+    actions.carry(event);
+  });
+  button.addEventListener("pointerup", (event) => {
+    if (dragged) actions.release(event);
+    start = null;
+  });
+  button.addEventListener("pointercancel", () => {
+    start = null;
+  });
+  button.addEventListener("click", () => {
+    // A drag ends with a click as well.
+    if (!dragged) actions.take(kind);
+    dragged = false;
+  });
+  return button;
+}
+
+/** What the picture of a part shows, where that is not its whole symbol. */
+const VIEWS: Partial<Record<ComponentKind, string>> = {
+  label: "-2 -11 26 22",
+  "current-probe": "-7 -16 23 23",
+  transformer: "2 2 36 36",
+  opamp: "5 -14 42 48",
+};
+
+/** Two long leads would make the symbol between them small. */
+const LEAD = 6;
+
+function viewOf(component: SchematicComponent): string {
+  const { left, top, right, bottom } = bodyOf(component);
+  const pins = pinsOf(component);
+  const lead = pins.length === 2 || component.kind === "potentiometer" ? LEAD : -2;
+  const isUpright = component.rotation === 90;
+  const [x, y] = isUpright ? [-2, lead] : [lead, -2];
+  const width = (right - left) * UNIT - 2 * x;
+  const height = (bottom - top) * UNIT - 2 * y;
+  return `${left * UNIT + x} ${top * UNIT + y} ${width} ${height}`;
+}
+
+function picture(kind: ComponentKind): SVGSVGElement {
+  const component: SchematicComponent = { ...newComponent(kind), name: "a" };
+  const drawn = kind === "label" ? drawComponent(component) : drawSymbol(component);
+  const viewBox = VIEWS[kind] ?? viewOf(component);
+  return svg("svg", { viewBox, class: `sch-picture ${kind}`, "aria-hidden": "true" }, drawn);
+}
