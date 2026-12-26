@@ -203,6 +203,8 @@ pub(crate) enum Analysis {
     Hb,
     /// Noise around a periodic steady state.
     Pnoise,
+    /// Load-pull and source-pull.
+    Loadpull,
 }
 
 impl Analysis {
@@ -222,6 +224,7 @@ impl Analysis {
             Self::Pss => "pss",
             Self::Hb => "hb",
             Self::Pnoise => "pnoise",
+            Self::Loadpull => "loadpull",
         }
     }
 }

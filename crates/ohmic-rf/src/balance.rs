@@ -15,6 +15,7 @@ mod krylov;
 mod linear;
 mod newton;
 mod oscillator;
+pub mod pull;
 mod settling;
 mod solver;
 mod transform;
@@ -81,44 +82,83 @@ pub fn solve(
     request: &BalanceRequest,
     run: &mut Run<'_>,
 ) -> SimResult<Balanced> {
-    let (circuit, has_lines) = prepare_balance(circuit)?;
-    if has_lines && request.oscillator.is_some() {
-        let message = "`.hb` finds no oscillation in circuits with transmission lines, as its \
-                       search needs a transient analysis; use `.tran`";
-        return Err(SimError::Request(message.to_owned()));
+    let mut prepared = Prepared::new(circuit, request, run)?;
+    let (state, accuracy) = prepared.solve(request, run)?;
+    finish(&prepared.grid, request.oscillator.is_some(), state, accuracy)
+}
+
+/// A circuit whose sources have been sorted by tones, with the times and products
+/// to solve it at.
+pub(crate) struct Prepared {
+    pub(crate) circuit: PeriodicCircuit,
+    pub(crate) grid: Grid,
+    /// The operating point.
+    rest: Point,
+}
+
+impl Prepared {
+    fn new(circuit: &Circuit, request: &BalanceRequest, run: &mut Run<'_>) -> SimResult<Self> {
+        let (circuit, has_lines) = prepare_balance(circuit)?;
+        if has_lines && request.oscillator.is_some() {
+            let message = "`.hb` finds no oscillation in circuits with transmission lines, as its \
+                           search needs a transient analysis; use `.tran`";
+            return Err(SimError::Request(message.to_owned()));
+        }
+        let grid = |start| Grid::new(&request.tones, request.order, request.points, start);
+        check_storage(&circuit, grid(0.0)?.len())?;
+        let rest = rest(&circuit, run)?;
+        let periods: Vec<f64> = request.tones.iter().map(|tone| 1.0 / tone.frequency).collect();
+        let circuit = PeriodicCircuit::new(circuit, &rest, &periods, Start::WhenPeriodic)?;
+        if let Some(warning) = circuit.warning() {
+            run.observer.warning(&warning);
+        }
+        check_kind(&circuit, request)?;
+        let grid = grid(circuit.start())?;
+        Ok(Self { circuit, grid, rest })
     }
-    let grid = |start| Grid::new(&request.tones, request.order, request.points, start);
-    check_storage(&circuit, grid(0.0)?.len())?;
-    let rest = rest(&circuit, run)?;
-    let periods: Vec<f64> = request.tones.iter().map(|tone| 1.0 / tone.frequency).collect();
-    let mut circuit = PeriodicCircuit::new(circuit, &rest, &periods, Start::WhenPeriodic)?;
-    if let Some(warning) = circuit.warning() {
-        run.observer.warning(&warning);
+
+    /// Finds the steady state. The grid of an oscillator takes over its frequency.
+    fn solve(
+        &mut self,
+        request: &BalanceRequest,
+        run: &mut Run<'_>,
+    ) -> SimResult<(State, Option<Accuracy>)> {
+        let (grid, rest) = (self.grid.clone(), self.rest.clone());
+        let observed = request.oscillator;
+        let transform = Transform::new(&grid);
+        let drives = Drives::new(&self.circuit, &grid, &transform, run.cancel)?;
+        let mut balance =
+            Balance::new(&mut self.circuit, grid, observed, request.iterations, run.cancel);
+        balance.drives = drives;
+        let mut stage = Stage::new(run.observer, 0.0, 0.9);
+        let state = if observed.is_some() {
+            oscillate(&mut balance, rest, request.tones[0], &mut stage)?
+        } else {
+            drive(&mut balance, rest, &mut stage)?
+        };
+        accuracy::check_digits(&mut balance, &state)?;
+        if let Some(lack) = confirm::confirm(&balance, &state)? {
+            stage.warning(&balance.doubt(lack));
+        }
+        stage.progress(&Progress::Fraction(1.0));
+        let accuracy = judge(&mut balance, &state, request)?;
+        warn(&balance, accuracy.as_ref(), &mut stage);
+        self.grid = balance.grid.clone();
+        Ok((state, accuracy))
     }
-    check_kind(&circuit, request)?;
-    let grid = grid(circuit.start())?;
-    let observed = request.oscillator;
-    let transform = Transform::new(&grid);
-    let drives = Drives::new(&circuit, &grid, &transform, run.cancel)?;
-    let mut balance = Balance::new(&mut circuit, grid, observed, request.iterations, run.cancel);
-    balance.drives = drives;
-    let mut stage = Stage::new(run.observer, 0.0, 0.9);
-    let state = if observed.is_some() {
-        oscillate(&mut balance, rest, request.tones[0], &mut stage)?
-    } else {
-        drive(&mut balance, rest, &mut stage)?
-    };
-    accuracy::check_digits(&mut balance, &state)?;
-    if let Some(lack) = confirm::confirm(&balance, &state)? {
-        stage.warning(&balance.doubt(lack));
-    }
-    stage.progress(&Progress::Fraction(1.0));
+}
+
+/// Estimates the errors of a solution, unless this would take too much memory.
+fn judge(
+    balance: &mut Balance<'_>,
+    state: &State,
+    request: &BalanceRequest,
+) -> SimResult<Option<Accuracy>> {
     let fine = balance.grid.doubled(&request.tones, request.order);
-    let is_affordable = check_storage(balance.circuit.circuit(), fine.len()).is_ok();
-    let accuracy =
-        if is_affordable { Some(accuracy::estimate(&mut balance, &state, &fine)?) } else { None };
-    warn(&balance, accuracy.as_ref(), &mut stage);
-    finish(&balance, state, accuracy)
+    if check_storage(balance.circuit.circuit(), fine.len()).is_err() {
+        return Ok(None);
+    }
+    accuracy::estimate(balance, state, &fine).map(Some)
 }
 
 /// Tells the user what makes the result poor.
@@ -154,7 +194,7 @@ fn check_kind(circuit: &PeriodicCircuit, request: &BalanceRequest) -> SimResult<
     let message = match (circuit.is_autonomous(), request.oscillator) {
         (true, None) => {
             "no source changes with time; to find an oscillation, name a node where it shows with \
-             `osc=`"
+             `osc=` of `.hb`"
         }
         (false, Some(_)) => {
             "`osc=` is for circuits that oscillate by themselves, but a source changes with time \
@@ -393,8 +433,12 @@ fn hold(balance: &mut Balance<'_>, near: &State, size: f64) -> SimResult<State> 
 
 /// Puts the solution into the form of results, with time zero that of the
 /// netlist.
-fn finish(balance: &Balance<'_>, state: State, accuracy: Option<Accuracy>) -> SimResult<Balanced> {
-    let grid = &balance.grid;
+fn finish(
+    grid: &Grid,
+    autonomous: bool,
+    state: State,
+    accuracy: Option<Accuracy>,
+) -> SimResult<Balanced> {
     let size = 2 * grid.products().len() - 1;
     let amplitudes = |(k, &product): (usize, &[i32; 2])| {
         let turn = grid.first_turn(product);
@@ -412,7 +456,6 @@ fn finish(balance: &Balance<'_>, state: State, accuracy: Option<Accuracy>) -> Si
     };
     let orbit = if grid.counts()[1] == 1 {
         let times = grid.instants().into_iter().map(|instant| instant[0]).collect();
-        let autonomous = balance.oscillator.is_some();
         Some(Orbit::new(state.frequency, autonomous, times, state.points)?)
     } else {
         None

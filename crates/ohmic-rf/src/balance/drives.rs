@@ -60,7 +60,21 @@ impl Drives {
                 drives.compare(from_ref(source), &tone, transform, &mut witness, cancel)?;
             }
         }
+        for tuner in circuit.tuners() {
+            let [_, re, im, ..] = drives.place(tuner.row, transform.components()) else { continue };
+            let lost = tuner.lost_source();
+            *re += lost.re;
+            *im += lost.im;
+        }
         Ok(drives)
+    }
+
+    /// The correction of an equation, counted without ground.
+    fn place(&mut self, row: usize, size: usize) -> &mut [f64] {
+        if self.correction.len() < (row + 1) * size {
+            self.correction.resize((row + 1) * size, 0.0);
+        }
+        &mut self.correction[row * size..(row + 1) * size]
     }
 
     fn compare(
@@ -91,11 +105,7 @@ impl Drives {
     }
 
     fn correct(&mut self, row: usize, tone: &Tone, exact: &[Complex64], sampled: &[f64]) {
-        let size = sampled.len();
-        if self.correction.len() < row * size {
-            self.correction.resize(row * size, 0.0);
-        }
-        let place = &mut self.correction[(row - 1) * size..row * size];
+        let place = self.place(row - 1, sampled.len());
         for (&(product, _), exact) in tone.harmonics.iter().zip(exact) {
             if product == 0 {
                 place[0] += exact.re - sampled[0];
