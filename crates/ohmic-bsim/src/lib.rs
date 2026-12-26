@@ -22,7 +22,6 @@
 
 #[allow(dead_code, reason = "until the equations use it")]
 mod bsim3;
-#[allow(dead_code, reason = "until the equations use it")]
 mod bsim4;
 #[allow(dead_code, unused_imports, unused_macros, reason = "until the equations use it")]
 mod common;

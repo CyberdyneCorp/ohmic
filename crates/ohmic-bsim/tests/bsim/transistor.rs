@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use ohmic_device::{Circuit, EvalContext, Stamps, UnknownKind};
+use ohmic_device::{Circuit, EvalContext, NoiseSource, Stamps, UnknownKind};
 
 /// Distance between the points of finite differences, in volts.
 const STEP: f64 = 2e-5;
@@ -49,6 +49,10 @@ impl Transistor {
 
     /// Evaluates at `x`, starting from the voltages that `state` remembers.
     fn step(&self, x: &[f64], state: Option<&[f64]>) -> Loads {
+        self.evaluate(x, state, false)
+    }
+
+    fn evaluate(&self, x: &[f64], state: Option<&[f64]>, small_signal: bool) -> Loads {
         let topology = &self.circuit.topology;
         let (size, slots) = (self.size(), topology.entries.len());
         let zeros = vec![0.0; topology.states];
@@ -61,7 +65,7 @@ impl Transistor {
             transient: false,
             first_iteration: state.is_none(),
             from_initial_conditions: false,
-            small_signal: false,
+            small_signal,
             at_rest: false,
             gmin: self.circuit.options.gmin,
             source_scale: 1.0,
@@ -128,6 +132,68 @@ impl Transistor {
             }
         }
         panic!("the internal nodes do not converge at {terminals:?}");
+    }
+
+    /// Real and imaginary part of the current into every terminal by the
+    /// voltage of terminal `driven` (1 to 4), at `omega` radians per second.
+    pub(crate) fn admittance(
+        &self,
+        terminals: [f64; 4],
+        driven: usize,
+        omega: f64,
+    ) -> [[f64; 2]; 4] {
+        let (x, at_rest) = self.solve(terminals);
+        let Loads { g, c, .. } = self.evaluate(&x, Some(&at_rest.state), true);
+        // Internal unknowns: the real parts, then the imaginary parts.
+        let inner = 5..self.size();
+        let row = |row: usize, signs: [f64; 2], first: &[Vec<f64>], second: &[Vec<f64>]| {
+            let real = inner.clone().map(|column| signs[0] * first[row][column]);
+            real.chain(inner.clone().map(|column| signs[1] * second[row][column])).collect()
+        };
+        let susceptance: Vec<Vec<f64>> =
+            c.iter().map(|row| row.iter().map(|farads| omega * farads).collect()).collect();
+        let real = |at| row(at, [1.0, -1.0], &g, &susceptance);
+        let imaginary = |at| row(at, [1.0, 1.0], &susceptance, &g);
+        let matrix: Vec<Vec<f64>> =
+            inner.clone().map(real).chain(inner.clone().map(imaginary)).collect();
+        let right: Vec<f64> = inner
+            .clone()
+            .map(|at| -g[at][driven])
+            .chain(inner.clone().map(|at| -susceptance[at][driven]))
+            .collect();
+        let inside = solve(&matrix, &right, 0);
+        let sum = |row: Vec<f64>| row.iter().zip(&inside).map(|(a, b)| a * b).sum::<f64>();
+        std::array::from_fn(|terminal| {
+            let at = terminal + 1;
+            [g[at][driven] + sum(real(at)), susceptance[at][driven] + sum(imaginary(at))]
+        })
+    }
+
+    /// The noise sources with these voltages at drain, gate, source and bulk.
+    pub(crate) fn noise(&self, terminals: [f64; 4]) -> Vec<NoiseSource> {
+        let (x, loads) = self.solve(terminals);
+        let mut sources = Vec::new();
+        let cx = EvalContext {
+            x: &x,
+            state: &loads.state,
+            accepted: Some(&loads.state),
+            time: 0.0,
+            transient: false,
+            first_iteration: false,
+            from_initial_conditions: false,
+            small_signal: true,
+            at_rest: false,
+            gmin: self.circuit.options.gmin,
+            source_scale: 1.0,
+            drives: &[],
+        };
+        self.circuit.batches.iter().for_each(|batch| batch.noise(&cx, &mut sources));
+        sources
+    }
+
+    /// Changes a parameter. Returns whether there is one with this name.
+    pub(crate) fn set(&mut self, name: &str, value: f64) -> bool {
+        self.circuit.batches.iter_mut().any(|batch| batch.set_parameter("m1", name, value).unwrap())
     }
 
     /// Checks at `count` random solutions that the matrices are the
