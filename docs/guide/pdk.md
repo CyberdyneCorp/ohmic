@@ -76,6 +76,14 @@ The largest differences between both, for the 1.8 V transistors of SKY130 and th
   drain limits conductances to about 3e-13 S, which only shows when a transistor is switched off.
 - **The noise at 1 GHz** differs most for the longest transistors, 45 µm. The cause is not known.
 
+Two things that this comparison does not contain make single transistors of SKY130 differ. In both, ngspice disagrees
+with itself:
+
+- **`nf` of 3, 6 or 7 with `sa`, `sb` and `sd`:** up to 1.2 % in current, because ngspice
+  [counts a finger too many](differences-from-ngspice.md#different-results).
+- **`m` on `special_nfet_01v8`:** ngspice 47 leaves it out unless a transistor of another type in the netlist has an `m`,
+  too. Ohmic always counts it.
+
 ngspice was started with `set ngbehavior=hsa`, as the PDKs advise. Statistical sections and mismatch were not compared,
 because the random numbers differ.
 

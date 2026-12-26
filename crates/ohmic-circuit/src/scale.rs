@@ -1,7 +1,9 @@
 //! `.option scale`: the unit of sizes on elements, for layouts in micrometres.
 //!
-//! The parameters are those that ngspice 47 multiplies. Model cards, the area
-//! of diodes, bipolar transistors and JFETs, and default sizes stay as they are.
+//! The parameters are those that ngspice 47 multiplies for BSIM4 4.5. From 4.6 on it
+//! leaves out `sa`, `sb`, `sd` and `sc`, which are lengths like the others. Model
+//! cards, the area of diodes, bipolar transistors and JFETs, and default sizes stay
+//! as they are.
 
 use ohmic_device::{ParamSet, ParamValue};
 

@@ -29,6 +29,8 @@ fn sizes_of_transistors_and_passives_are_scaled() {
         ("nrd", 8.0),
     ];
     near(scaled(transistor), &expected);
+    let stress = "M1 a b 0 0 n l=2 w=3 sa=4 sb=5 sd=6 sc=7\n.model n nmos level=54";
+    near(scaled(stress), &[("sa", 0.4), ("sb", 0.5), ("sd", 0.6), ("sc", 0.7)]);
     near(scaled("R1 a 0 r l=2 w=3\n.model r r rsh=1"), &[("l", 0.2), ("w", 0.3)]);
     near(scaled("C1 a 0 c l=2 w=3\n.model c c cj=1"), &[("l", 0.2), ("w", 0.3)]);
     near(scaled("D1 a 0 d area=2 pj=3\n.model d d"), &[("area", 2.0), ("pj", 3.0)]);
