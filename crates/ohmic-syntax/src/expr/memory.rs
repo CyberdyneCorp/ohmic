@@ -65,7 +65,13 @@ impl Compiler<'_> {
         };
         let argument = match &arguments[0] {
             Operand::Constant(value) => Program::of_constant(*value),
-            Operand::Step(step) => Program::ending_at(&self.steps, *step),
+            Operand::Step(step) => {
+                // Each call looks through all the steps before it.
+                if let Err(error) = self.count_work(*step, span) {
+                    return Some(Err(error));
+                }
+                Program::ending_at(&self.steps, *step)
+            }
             fault @ Operand::Fault(_) => return Some(Ok(fault.clone())),
         };
         let symbol = self.environment.remember(name, memory, argument, span);

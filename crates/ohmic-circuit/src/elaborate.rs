@@ -89,7 +89,7 @@ pub(crate) struct Elaborator {
     depth: usize,
     instances: usize,
     /// Set when a limit is reached; expansion stops.
-    aborted: bool,
+    pub(crate) aborted: bool,
 }
 
 /// What HSPICE simulates at by default, and takes as the temperature of models.

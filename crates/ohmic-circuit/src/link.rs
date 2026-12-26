@@ -48,6 +48,9 @@ impl Elaborator {
     pub(crate) fn link_elements(&mut self) {
         let mut drafts = std::mem::take(&mut self.drafts);
         for draft in &mut drafts {
+            if self.aborted || self.scopes.is_stopped() {
+                break;
+            }
             // Failures were reported, and errors prevent the use of the result.
             let _ = self.link(draft);
         }

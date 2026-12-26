@@ -146,13 +146,19 @@ pub(super) struct Compiler<'a> {
 pub(super) type Compiled = Result<Operand, Diagnostic>;
 
 impl Compiler<'_> {
-    /// Compiles `expr`, in which `arguments` stand for other expressions.
-    fn expression(&mut self, expr: &Expr, arguments: Arguments<'_>) -> Compiled {
-        self.work += expr.nodes.len();
+    /// Fails when the expression as a whole takes too much work.
+    pub(super) fn count_work(&mut self, work: usize, span: Span) -> Result<(), Diagnostic> {
+        self.work += work;
         if self.work > MAX_WORK {
             let message = "this expression is too large once its functions are inserted";
-            return Err(Diagnostic::error(code::TOO_COMPLEX, message, expr.span()));
+            return Err(Diagnostic::error(code::TOO_COMPLEX, message, span));
         }
+        Ok(())
+    }
+
+    /// Compiles `expr`, in which `arguments` stand for other expressions.
+    fn expression(&mut self, expr: &Expr, arguments: Arguments<'_>) -> Compiled {
+        self.count_work(expr.nodes.len(), expr.span())?;
         let mut done: Vec<Operand> = Vec::with_capacity(expr.nodes.len());
         // Names without a value. As the argument of a function they may name a node.
         let mut unresolved: Vec<(NodeId, Diagnostic)> = Vec::new();
