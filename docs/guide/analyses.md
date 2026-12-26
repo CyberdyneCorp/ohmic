@@ -129,7 +129,8 @@ D1 out 0  dm
 
 ## Periodic steady state
 
-These analyses find the state in which a circuit repeats itself, without waiting until it has settled.
+These analyses find the state in which a circuit repeats itself, without waiting until it has settled. The netlists in
+[`examples/periodic`](../../examples/periodic) and `examples/script_tuning.cir` show what they are good for, with results that agree with ngspice.
 
 | Statement | Method |
 | --- | --- |
@@ -238,6 +239,8 @@ Limits of harmonic balance:
 
 - Relaxation oscillators and very long chains of gates may not converge.
 - A solution is not checked for stability. A circuit with several steady states gives one of them.
+- An oscillator is first followed for some periods. If its bias takes hundreds of periods to settle, as with crystals, no
+  oscillation shows, and the frequency given has to be good: within 0.02 % for `examples/oscillators/pierce_crystal.cir`.
 
 ## Choosing what to keep
 

@@ -60,6 +60,10 @@ pub(super) struct Balance<'a> {
     rate: Vec<f64>,
 }
 
+/// The size of a first oscillation when nothing is known about it, in volts or
+/// amperes.
+const TRACE: f64 = 1e-3;
+
 /// An error in units of its tolerance.
 #[derive(Clone, Copy, Debug, Default)]
 struct Worst {
@@ -291,6 +295,15 @@ impl<'a> Balance<'a> {
         for components in state.components.chunks_exact_mut(size) {
             components[1..].iter_mut().for_each(|value| *value *= factor);
         }
+    }
+
+    /// The state of rest with a trace of the observed quantity's fundamental.
+    pub(super) fn trace(&self, rest: &Point, frequency: f64) -> State {
+        let mut state = self.state(vec![rest.clone(); self.grid.len()], frequency);
+        for (place, factor) in self.observed(COSINE) {
+            state.components[place] = factor * TRACE;
+        }
+        state
     }
 
     /// Replaces the constant parts by a point.

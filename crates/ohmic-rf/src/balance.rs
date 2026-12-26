@@ -249,6 +249,11 @@ fn oscillate(
     let start = (rest.clone(), balance.circuit.start());
     let circuit = balance.circuit.circuit();
     let seen = oscillator::follow(circuit, observed, start, tone.frequency, count, balance.cancel)?;
+    let Some(seen) = seen else {
+        stage.progress(&Progress::Fallback("amplitude search"));
+        let small = balance.trace(&rest, tone.frequency);
+        return find_amplitude(balance, small)?.ok_or_else(no_amplitude);
+    };
     let frequency = 1.0 / seen.period;
     let state = balance.state(seen.aligned(observed, count), frequency);
     let is_steady = seen.is_steady;

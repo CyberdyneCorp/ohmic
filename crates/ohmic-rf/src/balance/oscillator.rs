@@ -2,7 +2,7 @@
 
 use std::f64::consts::TAU;
 
-use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_base::{CancelToken, SimResult};
 use ohmic_device::{Circuit, Probe, UnknownKind};
 use ohmic_engine::toolkit::Point;
 
@@ -52,7 +52,8 @@ struct Look {
 }
 
 /// Follows `circuit` from the point `rest` until the observed quantity
-/// oscillates steadily.
+/// oscillates steadily. Returns nothing if no oscillation shows, for one because
+/// it hides behind a bias that still moves.
 pub(super) fn follow(
     circuit: &Circuit,
     observed: Probe,
@@ -60,7 +61,7 @@ pub(super) fn follow(
     frequency: f64,
     points: usize,
     cancel: &CancelToken,
-) -> SimResult<Oscillation> {
+) -> SimResult<Option<Oscillation>> {
     push(circuit, &mut rest);
     let steps = points.max(STEPS);
     let mut step = 1.0 / frequency / steps as f64;
@@ -92,11 +93,7 @@ pub(super) fn follow(
             None => step *= 2.0,
         }
     }
-    last.ok_or_else(|| {
-        let message = "the circuit comes to rest instead of oscillating; check the bias, the \
-                       frequency and the node after `osc=`";
-        SimError::Request(message.to_owned())
-    })
+    Ok(last)
 }
 
 /// Moves all node voltages away from the operating point, which is a solution
