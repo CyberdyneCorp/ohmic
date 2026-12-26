@@ -68,7 +68,7 @@ class Workbench implements WorkbenchHandle {
   readonly #panes: WorkbenchPanes;
   readonly #readings = new Readings((place) => this.#linksTo(place));
   readonly #drawingNote = h("div", { class: "workbench-note", role: "status", tabindex: "-1" });
-  readonly #netlistNote = h("div", { class: "workbench-note", role: "status" });
+  readonly #netlistNote = h("div", { class: "workbench-note", role: "status", tabindex: "-1" });
   readonly #schematic: SchematicHandle;
   readonly #editor: EditorHandle;
   readonly #scope: ScopeHandle;
@@ -229,12 +229,18 @@ class Workbench implements WorkbenchHandle {
   async #drawNetlist(): Promise<void> {
     const version = this.#version;
     const [netlist, old] = [this.#editor.getDocument(), this.#schematic.getDocument()];
+    // The buttons go away, and the focus must not go with them.
+    const note = this.#drawingNote.contains(document.activeElement) ? this.#drawingNote : this.#netlistNote;
     this.#noteBoth("Drawing the netlist");
+    this.#focusOn(note);
     const drawing = await this.#options.drawNetlist({ netlist, old });
     if (!drawing) return;
     // Somebody went on with one of the two.
     if (version !== this.#version || old !== this.#schematic.getDocument()) return this.#showNotes();
-    if (!drawing.document) return this.#refuse(drawing.diagnostics);
+    if (!drawing.document) {
+      this.#refuse(drawing.diagnostics);
+      return this.#focusOn(note);
+    }
     this.#source = { netlist, isEdited: this.#isEdited, before: old, after: drawing.document };
     this.#schematic.edit(drawing.document, { isOther: !drawing.isChange });
     this.#panes.show("schematic");
@@ -278,8 +284,14 @@ class Workbench implements WorkbenchHandle {
     const done = "Drawn from the netlist. Undo brings back the drawing and the text from before.";
     const list = notes.length > 0 ? [h("ul", {}, ...notes.map((note) => h("li", {}, note)))] : [];
     this.#drawingNote.replaceChildren(h("p", {}, done), ...list);
-    // The button that had the focus is gone.
-    this.#drawingNote.focus();
+    this.#focusOn(this.#drawingNote);
+  }
+
+  /** Moves the focus to a note, unless somebody took it to another part of the page. */
+  #focusOn(note: HTMLElement): void {
+    const active = document.activeElement;
+    const isFree = [this.#drawingNote, this.#netlistNote].some((one) => one.contains(active));
+    if (isFree || active === null || active === document.body) note.focus();
   }
 
   // The notes above the drawing and the netlist

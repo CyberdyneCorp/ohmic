@@ -375,6 +375,28 @@ test("a netlist with an error leaves the drawing as it is", async () => {
   expect(status).toEqual({ state: "error", text: "1 error" });
 });
 
+test("the focus stays at the notes when their buttons go away", async () => {
+  drawn = { document: null, diagnostics: [{ severity: "error", code: "E1190", message: "no", hint: null, place: null }] };
+  bench.open(divider);
+  const button = () => [...part("netlist").querySelectorAll("button")].find((one) => one.textContent === "Draw it");
+  button()?.focus();
+  button()?.click();
+  const note = part("netlist").querySelector(".workbench-note");
+  expect(document.activeElement).toBe(note);
+  await settle();
+  expect(document.activeElement).toBe(note);
+  drawn = { document: other, isChange: false, notes: [] };
+  button()?.click();
+  await settle();
+  expect(document.activeElement).toBe(part("schematic").querySelector(".workbench-note"));
+  // Whoever went on to something else stays there.
+  undo();
+  button()?.click();
+  text().focus();
+  await settle();
+  expect(document.activeElement).toBe(text());
+});
+
 test("a drawing of a netlist that changed meanwhile is not used", async () => {
   drawn = { document: other, isChange: false, notes: [] };
   bench.open(divider);
