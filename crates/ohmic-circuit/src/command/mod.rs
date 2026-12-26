@@ -54,7 +54,7 @@ const LISTING: [&str; 4] = ["protect", "prot", "unprotect", "unprot"];
 /// The analyses that a `.meas` can name.
 const MEASURED: [&str; 9] = ["op", "dc", "ac", "tran", "noise", "tf", "sens", "pz", "sp"];
 /// Those with several tables, whose names begin alike, such as `pssinfo`.
-const MEASURED_TABLES: [&str; 3] = ["disto", "pss", "hb"];
+const MEASURED_TABLES: [&str; 4] = ["disto", "pss", "hb", "pnoise"];
 
 impl Elaborator {
     /// Takes note of a statement, or reports that it is not known.
@@ -70,7 +70,7 @@ impl Elaborator {
             "options" | "option" | "opt" | "temp" | "global" if is_main => return,
             "op" | "dc" | "tran" | "ac" | "noise" | "meas" | "measure" | "save" | "print"
             | "plot" | "four" | "step" | "title" => {}
-            "tf" | "sens" | "pz" | "sp" | "disto" | "pss" | "hb" => {}
+            "tf" | "sens" | "pz" | "sp" | "disto" | "pss" | "hb" | "pnoise" => {}
             "options" | "option" | "opt" | "temp" | "global" => {}
             _ if UNSUPPORTED.contains(&name) => {
                 let message = format!("`.{name}` is not supported");
@@ -100,7 +100,7 @@ impl Elaborator {
                 "ic" | "nodeset" => self.initial_voltages(scope, &command),
                 "op" | "dc" | "tran" | "ac" | "noise" => self.analysis(scope, &command),
                 "tf" | "sens" | "pz" | "sp" | "disto" => self.small_signal(scope, &command),
-                "pss" | "hb" => self.periodic(scope, &command),
+                "pss" | "hb" | "pnoise" => self.periodic(scope, &command),
                 "step" => self.step(scope, &command),
                 "four" => self.fourier(scope, &command),
                 "save" | "print" | "plot" => self.save(scope, &command),
@@ -140,7 +140,7 @@ impl Elaborator {
     fn warn_of_initial_voltages(&mut self) {
         let holds = matches!(self.scopes.dialect, Dialect::Pspice | Dialect::Hspice);
         let is_other = |analysis: &&AnalysisSpec| {
-            !matches!(analysis.name(), "tran" | "dc" | "disto" | "pss")
+            !matches!(analysis.name(), "tran" | "dc" | "disto" | "pss" | "pnoise")
         };
         let analyses = &self.requests.analyses;
         // Without a statement the operating point is computed.

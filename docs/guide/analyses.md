@@ -14,6 +14,8 @@ A netlist may ask for several analyses. They run in the order written.
 | `.pz in in_ref out out_ref cur\|vol pol\|zer\|pz` | Poles, zeros or both |
 | `.sp dec\|oct\|lin points start stop [1]` | S, Y and Z parameters of the ports; a last `1` adds noise |
 | `.disto dec\|oct\|lin points start stop [f2/f1]` | Harmonics of one tone, or the products of two |
+| `.pss`, `.hb` | The [periodic steady state](#periodic-steady-state) |
+| `.pnoise v(out[,ref]) [V1] dec\|oct\|lin points start stop fund=...` | [Noise around a periodic steady state](#noise-around-a-steady-state), and phase noise |
 
 - `points` counts per decade or octave, or in total for `lin`.
 - In `.tran`, the simulator chooses its own time steps, never longer than `max_step`. The default is the
@@ -136,6 +138,8 @@ These analyses find the state in which a circuit repeats itself, without waiting
 | --- | --- |
 | `.pss frequency settling_time node points harmonics [iterations [tolerance]] [uic]` | Shooting |
 | `.hb f1 harmonics [points [iterations]] [f2=... [harmonics2=...] [order=...]] [osc=node]` | Harmonic balance |
+
+[`.pnoise`](#noise-around-a-steady-state) finds the noise around such a state.
 
 - `.pss` has the form of ngspice. As there, `harmonics` counts the constant part: 6 means up to the fifth. In `.hb`
   it is the highest harmonic. `iterations` is 50 unless given, and `tolerance` 1e-3.
@@ -267,6 +271,78 @@ Limits of harmonic balance:
 - A solution is not checked for stability. A circuit with several steady states gives one of them.
 - An oscillator is first followed for some periods. If its bias takes hundreds of periods to settle, as with crystals, no
   oscillation shows, and the frequency given has to be good: within 0.02 % for `examples/oscillators/pierce_crystal.cir`.
+
+### Noise around a steady state
+
+`.noise` holds for a circuit at rest. In a mixer, a switched filter or a chopper the noise of a device follows its bias over the
+period, and what appears at one frequency comes from all frequencies a whole number of fundamentals away. `.pnoise` finds the
+periodic steady state by shooting, as `.pss` does, and adds up all of this:
+
+```text
+.pnoise v(out[,ref]) [V1] dec|oct|lin points start stop fund=frequency
++       [settle=0] [points=200] [iterations=50] [tolerance=1e-3] [uic]
++       [harmonic=0] [input=...] [osc=node]
+```
+
+```spice deck
+Mixer from a sine and a multiplier
+V1 in 0 0
+R1 in a 1k
+C1 a 0 100p
+Vlo lo 0 sin(0 2 10meg)
+B1 out 0 v=v(a)*v(lo)
+R2 out 0 1k
+.pnoise v(out) V1 dec 10 1k 1meg fund=10meg input=1
+.meas pnoise low find onoise_spectrum at=10k
+.end
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `V1` | Optional: the source to which the noise is referred, as in `.noise` |
+| `points`, `start`, `stop` after `dec` | Offsets from the harmonic of the output, as in `.noise` |
+| `fund` | The frequency with which the sources repeat, or a first guess for an oscillator |
+| `settle`, `points=`, `iterations`, `tolerance`, `uic` | As in `.pss` |
+| `harmonic` | The output is at this many times the fundamental plus the offset. 0 unless given, 1 for an oscillator |
+| `input` | The input is at this many times the fundamental plus the offset; that of the output unless given. It may be negative: with `input=-1` a signal just below the fundamental counts |
+| `osc` | A node, or `element#branch`, where a circuit without changing sources oscillates. The result is its phase noise |
+
+The table `pnoise` has these columns:
+
+| Column | Meaning |
+| --- | --- |
+| `frequency` | The offset |
+| `onoise_spectrum` | Noise at the output in volts per root hertz |
+| `inoise_spectrum` | The same divided by the gain from `V1`, where one is given. The noise of all other frequencies that reach the output is in it, so this is a single-sideband value |
+| `phase_noise` | Only for an oscillator: L(f), the power in 1 Hz on one side relative to the carrier, in dBc/Hz |
+| `onoise_r1`, `onoise_q1`, ... | The part of every element. Their squares add up to that of `onoise_spectrum` |
+
+The table `pnoiseinfo` has single values, for `.meas pnoiseinfo j find jitter` and similar:
+
+| Name | Meaning |
+| --- | --- |
+| `frequency` | The fundamental |
+| `error` | The largest change of a noise power, as a share, when all time steps were halved |
+| `onoise_total`, `inoise_total` | Noise over all offsets, as in `.noise`; not for an oscillator |
+| `amplitude` | Peak of the oscillation at the harmonic |
+| `diffusion` | The mean square of the shift in time that white noise adds in each second, in seconds |
+| `linewidth` | Full width of the spectral line at half its height, from white noise |
+| `jitter` | Standard deviation of the length of one period, from white noise |
+
+- `.print pnoise` and `.meas pnoise` name these columns.
+- A circuit whose bias does not change gives exactly `.noise`. The density is the mean over the period: noise that is stronger at
+  some moments is not told apart from noise that is steady.
+- Steps are divided until the noise is within `reltol`, but not below 1e-4. If this takes more than 2 GiB or ten divisions, it
+  is an error.
+- Flicker noise of a current that changes its sign comes out too large at low offsets. The models give its power only, so that
+  its size counts as if it never changed its sign. Noise from closer to zero than a thousandth of the fundamental, or
+  than the smallest offset if this is less, counts as coming from there. The sum would have no limit at a harmonic otherwise.
+- For an oscillator only the phase counts, by the method of Demir, Mehrotra and Roychowdhury. This holds next to the harmonic,
+  not at offsets near the fundamental or beyond the width of the resonance, where noise of the amplitude and noise that is added
+  behind the oscillator are as large. White noise makes a line of finite height. Flicker noise is treated as in Demir's
+  extension to colored noise, which holds at offsets well above the width of the line.
+- What `.pss` refuses is refused here too.
+- Relaxation oscillators take many more steps than `.pss` does: how noise shifts an edge is decided while the circuit switches.
 
 ## Choosing what to keep
 

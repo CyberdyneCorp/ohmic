@@ -10,14 +10,16 @@ use crate::request::{Derived, DerivedValue, FourierRequest, Save, device_name};
 use crate::scope::ScopeId;
 
 /// The analysis that `.print` and `.plot` name first.
-const ANALYSES: [&str; 8] = ["op", "dc", "tran", "ac", "noise", "disto", "pss", "hb"];
+const ANALYSES: [&str; 9] = ["op", "dc", "tran", "ac", "noise", "disto", "pss", "hb", "pnoise"];
 
 /// Analyses whose results are not node voltages and branch currents. Only
 /// they know their names, such as `s_2_1`.
 const OWN_NAMES: [&str; 4] = ["tf", "sens", "pz", "sp"];
 
-/// Results of `.noise`, which are neither a voltage nor a current.
-const NOISE: [&str; 4] = ["onoise_spectrum", "inoise_spectrum", "onoise_total", "inoise_total"];
+/// Results of `.noise` and `.pnoise`, which are neither a voltage nor a current.
+/// `.pnoise` also has `onoise_r1` and so on, the part of an element.
+const NOISE: [&str; 5] =
+    ["onoise_spectrum", "inoise_spectrum", "onoise_total", "inoise_total", "phase_noise"];
 
 impl Elaborator {
     /// Adds the variables of the statement to the save list.
@@ -125,7 +127,10 @@ impl Elaborator {
     /// A word on its own: `all`, `v1#branch`, a noise result or a node.
     fn plain_output(&self, scope: ScopeId, word: &Word) -> Result<String, Diagnostic> {
         let text = word.text.as_str();
-        if text == "all" || (NOISE.contains(&text) && self.locate(scope, text).is_err()) {
+        let part = text.strip_prefix("onoise_");
+        let is_noise = NOISE.contains(&text)
+            || part.is_some_and(|element| self.elements.contains_key(element));
+        if text == "all" || (is_noise && self.locate(scope, text).is_err()) {
             return Ok(text.to_owned());
         }
         if let Some(element) = text.strip_suffix("#branch") {

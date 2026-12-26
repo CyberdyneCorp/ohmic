@@ -28,7 +28,7 @@ use super::bundle::Bundle;
 use super::mesh::Mesh;
 
 /// The share of a step on the diagonal of the formula.
-const DIAGONAL: f64 = 1.0 - FRAC_1_SQRT_2;
+pub(crate) const DIAGONAL: f64 = 1.0 - FRAC_1_SQRT_2;
 
 /// Where a period starts.
 #[derive(Clone, Debug)]
@@ -184,9 +184,9 @@ pub(super) struct Marcher<'a> {
 
 /// The time steps of one period.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Span {
-    pub(super) begin: f64,
-    pub(super) period: f64,
+pub(crate) struct Span {
+    pub(crate) begin: f64,
+    pub(crate) period: f64,
 }
 
 /// One step under way.

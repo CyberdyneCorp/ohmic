@@ -77,6 +77,7 @@ impl Sources {
                     | ".disto"
                     | ".pss"
                     | ".hb"
+                    | ".pnoise"
             )
         });
     }

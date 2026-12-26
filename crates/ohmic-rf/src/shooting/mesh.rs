@@ -13,10 +13,10 @@ const MARGIN: f64 = 1.5;
 
 /// One step.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Step {
+pub(crate) struct Step {
     /// Its length as a share of the period. Steps of the same stretch have
     /// exactly the same length, so that linear circuits keep their factors.
-    pub(super) width: f64,
+    pub(crate) width: f64,
     /// Whether it begins at a corner, across which nothing is smooth.
     pub(super) at_corner: bool,
 }
@@ -24,7 +24,7 @@ pub(super) struct Step {
 /// The steps of a period, as shares of it, so that they stretch with the
 /// unknown period of an oscillator.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Mesh {
+pub(crate) struct Mesh {
     steps: Vec<Step>,
 }
 
@@ -49,16 +49,16 @@ impl Mesh {
         mesh
     }
 
-    pub(super) fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.steps.len()
     }
 
-    pub(super) fn step(&self, index: usize) -> Step {
+    pub(crate) fn step(&self, index: usize) -> Step {
         self.steps[index]
     }
 
     /// Where each step begins.
-    pub(super) fn starts(&self) -> Vec<f64> {
+    pub(crate) fn starts(&self) -> Vec<f64> {
         let mut at = 0.0;
         let mut starts = Vec::with_capacity(self.steps.len());
         for step in &self.steps {
@@ -66,6 +66,20 @@ impl Mesh {
             at += step.width;
         }
         starts
+    }
+
+    /// The length of the shortest step.
+    pub(super) fn shortest(&self) -> f64 {
+        self.steps.iter().map(|step| step.width).fold(1.0, f64::min)
+    }
+
+    /// Divides every step in two, the first of which takes the share `first`.
+    pub(crate) fn divided(&self, first: f64) -> Self {
+        let divide = |&Step { width, at_corner }: &Step| {
+            let ahead = first * width;
+            [Step { width: ahead, at_corner }, Step { width: width - ahead, at_corner: false }]
+        };
+        Self { steps: self.steps.iter().flat_map(divide).collect() }
     }
 
     /// Halves a step. Returns false if it is too short for that.
@@ -84,7 +98,7 @@ impl Mesh {
     /// to the tolerance. `local` has the error that each step adds. This falls
     /// with the third power of the step, and the sum with the second. Each step
     /// becomes `fewest` pieces or more.
-    pub(super) fn refined(&self, local: &[f64], excess: f64, fewest: f64) -> Self {
+    pub(crate) fn refined(&self, local: &[f64], excess: f64, fewest: f64) -> Self {
         let largest = local.iter().copied().fold(f64::MIN_POSITIVE, f64::max);
         let pieces = |error: f64| {
             let wanted = MARGIN * excess.sqrt() * (error / largest).cbrt();

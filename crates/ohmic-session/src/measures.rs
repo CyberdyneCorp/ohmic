@@ -7,12 +7,12 @@ use ohmic_circuit::Deck;
 use ohmic_device::AnalysisSpec;
 use ohmic_measure::Measurement;
 use ohmic_results::raw::INTEGRATED_NOISE;
-use ohmic_results::{BALANCE, DISTORTION, SHOOTING, Table, TableInfo};
+use ohmic_results::{BALANCE, DISTORTION, PERIODIC_NOISE, SHOOTING, Table, TableInfo};
 
 use crate::Session;
 
 /// The analysis names a `.meas` statement can start with.
-const ANALYSES: [&str; 20] = [
+const ANALYSES: [&str; 22] = [
     "op",
     "dc",
     "tran",
@@ -33,6 +33,8 @@ const ANALYSES: [&str; 20] = [
     "hb",
     "hbtime",
     "hberror",
+    "pnoise",
+    "pnoiseinfo",
 ];
 
 /// The single values that `.noise` adds, which measurements know by name.
@@ -72,11 +74,12 @@ impl Session {
 /// netlist does not request, which would otherwise vanish without a word.
 pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
     let requested = |name: &str| {
-        // One `.disto`, `.pss` or `.hb` makes several tables.
+        // One `.disto`, `.pss`, `.hb` or `.pnoise` makes several tables.
         let name = match name {
             name if DISTORTION.contains(&name) => "disto",
             name if SHOOTING.contains(&name) => SHOOTING[0],
             name if BALANCE.contains(&name) => BALANCE[0],
+            name if PERIODIC_NOISE.contains(&name) => PERIODIC_NOISE[0],
             name => name,
         };
         deck.analyses.iter().any(|spec| spec.name() == name)

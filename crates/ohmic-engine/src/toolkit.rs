@@ -9,7 +9,7 @@
 
 use num_complex::Complex64;
 use ohmic_base::{CancelToken, SimError, SimResult};
-use ohmic_device::{Circuit, DeviceBatch, EvalContext, Topology};
+use ohmic_device::{Circuit, DeviceBatch, EvalContext, FrequencySweep, NoiseSource, Topology};
 use ohmic_linalg::{LinalgError, Pattern, Scalar, SparseLu};
 use ohmic_results::{Run, TableInfo, Variable};
 
@@ -18,7 +18,14 @@ use crate::evaluate::{Conditions, Evaluation, Solution};
 use crate::matrix::MatrixMap;
 use crate::newton::{ChargeTerm, Newton, Problem, Start};
 use crate::op::Search;
-use crate::{newton, output, solver, tran};
+use crate::{exact, newton, output, solver, tran};
+
+pub use crate::noise::{input_pattern, power_law_area};
+
+/// The frequencies of a sweep such as that of `.noise`, all above zero.
+pub fn frequencies(sweep: &FrequencySweep) -> SimResult<Vec<f64>> {
+    crate::noise::frequencies(sweep)
+}
 
 /// A solution of the circuit at one time.
 #[derive(Clone, Debug, PartialEq)]
@@ -92,6 +99,60 @@ impl Surroundings {
     pub const fn new(circuit: &Circuit, time: f64) -> Self {
         Self { time, gmin: circuit.options.gmin, source_scale: 1.0 }
     }
+
+    /// What the devices see during a transient analysis.
+    const fn at<'a>(&self, x: &'a [f64], state: &'a [f64]) -> EvalContext<'a> {
+        EvalContext {
+            x,
+            state,
+            accepted: None,
+            time: self.time,
+            transient: true,
+            first_iteration: false,
+            from_initial_conditions: false,
+            small_signal: false,
+            at_rest: false,
+            gmin: self.gmin,
+            source_scale: self.source_scale,
+            drives: &[],
+        }
+    }
+
+    /// The same for small signals around a solution.
+    const fn around<'a>(&self, point: &'a Point) -> EvalContext<'a> {
+        let cx = self.at(point.x.as_slice(), point.state.as_slice());
+        EvalContext { small_signal: true, ..cx }
+    }
+}
+
+/// The noise generators at one time, as strong as they are there.
+///
+/// Fails for a device whose noise follows no power law of the frequency, or whose
+/// response to small signals depends on it in another way than `G + j omega C`.
+pub fn noise_sources(
+    circuit: &Circuit,
+    surroundings: &Surroundings,
+    point: &Point,
+) -> SimResult<Vec<NoiseSource>> {
+    let cx = surroundings.around(point);
+    let (mut list, mut others) = (Vec::new(), Vec::new());
+    for batch in &circuit.batches {
+        batch.noise(&cx, &mut list);
+        batch.noise_at(&cx, 1.0, &mut others);
+        if let Some(name) = batch.dispersive(&cx) {
+            return Err(SimError::Request(format!(
+                "`{name}` delays small signals, which noise around a periodic state does not support"
+            )));
+        }
+    }
+    match others.first() {
+        Some(source) => Err(SimError::Request(format!(
+            "the noise `{}` depends on the frequency in a way that noise around a periodic state \
+             does not support",
+            source.name
+        ))),
+        None => Ok(list),
+    }
 }
 
 /// Evaluates devices at one guess after another, with storage of its own. For
@@ -124,21 +185,16 @@ impl Evaluator {
         (x, state): (&[f64], &[f64]),
         first_iteration: bool,
     ) {
-        let cx = EvalContext {
-            x,
-            state,
-            accepted: None,
-            time: surroundings.time,
-            transient: true,
-            first_iteration,
-            from_initial_conditions: false,
-            small_signal: false,
-            at_rest: false,
-            gmin: surroundings.gmin,
-            source_scale: surroundings.source_scale,
-            drives: &[],
-        };
+        let cx = EvalContext { first_iteration, ..surroundings.at(x, state) };
         self.0.add(batches, &cx);
+    }
+
+    /// Evaluates a circuit at a solution for small signals around it, where some
+    /// devices have values of their own, as in `.ac`.
+    pub fn linearise(&mut self, circuit: &Circuit, surroundings: &Surroundings, point: &Point) {
+        self.begin(&point.state);
+        let cx = surroundings.around(point);
+        self.0.add(&circuit.batches, &cx);
     }
 
     /// Fails with the name of the first equation that is not a number.
@@ -235,6 +291,17 @@ pub fn solver<T: Scalar>(pattern: &Pattern) -> SimResult<Box<dyn SparseLu<T>>> {
 #[must_use]
 pub fn solver_error(topology: &Topology, error: LinalgError) -> SimError {
     newton::solver_error(topology, error)
+}
+
+/// Whether the last digit of the entries `values` decides more of a voltage than
+/// the share `limit`. `solver` has to hold their factors.
+pub fn lacks_digits<T: Scalar>(
+    solver: &mut dyn SparseLu<T>,
+    matrix: &Matrix,
+    values: &[T],
+    limit: f64,
+) -> bool {
+    exact::lacks_digits(solver, &matrix.0, values, limit)
 }
 
 /// Whether another method or a smaller step may still succeed after `error`.

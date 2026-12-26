@@ -1,0 +1,21 @@
+Phase noise of an LC oscillator
+* Noise moves the phase of an oscillator, and nothing brings it back. The line of
+* its spectrum gets sides that fall by 20 dB for each decade.
+*
+* Expected: with the amplitude V = 2/sqrt(3) V, 1.1547 V, and 4 k T / R from the
+* resistor, L(f) = k T / (R C^2 V^2 (2 pi f)^2), which is -131.0 dBc/Hz at 1 kHz.
+* Each period is random by 24.9 fs. ngspice has no such analysis.
+*
+* Try: ohmic run examples/periodic/phase_noise.cir
+
+L1 a 0 1u
+C1 a 0 1n ic=1
+R1 a 0 1k
+* An amplifier that takes back more than the resistor loses, up to a limit.
+B1 a 0 i=-2m*v(a)+1m*v(a)^3
+
+.pnoise v(a) dec 5 100 1meg fund=5meg settle=20u osc=a uic
+.print pnoise phase_noise
+.meas pnoise l1k find phase_noise at=1k
+.meas pnoiseinfo jitter find jitter
+.end

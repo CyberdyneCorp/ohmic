@@ -118,6 +118,10 @@ fn examples_give_the_results_they_state() {
         ("periodic/tuned_oscillator", "swing_hb", 4.47294, 1e-3),
         ("periodic/compression", "fund", 3.95126, 1e-4),
         ("periodic/mixer", "if", 8.223e-3, 2e-3),
+        // Theory: k T / (R C^2 V^2 (2 pi f)^2), and k T / C held for half a period.
+        ("periodic/phase_noise", "l1k", -131.038, 1e-4),
+        ("periodic/sampled_noise", "low", 45.80e-9, 2e-3),
+        ("periodic/sampled_noise", "total", 62.06e-6, 5e-3),
         // The values that ngspice 47 prints.
         ("bsim3_inverter", "tphl", 136.362e-12, 1e-3),
         ("bsim3_inverter", "tplh", 109.114e-12, 1e-3),

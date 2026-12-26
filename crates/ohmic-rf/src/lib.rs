@@ -3,6 +3,7 @@
 pub mod balance;
 pub mod circuit;
 mod gmres;
+pub mod noise;
 pub mod orbit;
 pub mod progress;
 pub mod settings;
@@ -23,15 +24,21 @@ pub use spectrum::{Grid, Instant, Product, Spectrum};
 /// Whether [`run`] carries out this analysis.
 #[must_use]
 pub const fn handles(spec: &AnalysisSpec) -> bool {
-    matches!(spec, AnalysisSpec::PeriodicSteadyState(_) | AnalysisSpec::HarmonicBalance(_))
+    matches!(
+        spec,
+        AnalysisSpec::PeriodicSteadyState(_)
+            | AnalysisSpec::HarmonicBalance(_)
+            | AnalysisSpec::PeriodicNoise(_)
+    )
 }
 
-/// Runs `.pss` or `.hb` and writes its tables to `run.sink`.
+/// Runs `.pss`, `.hb` or `.pnoise` and writes its tables to `run.sink`.
 ///
 /// `.pss` makes `pss`, the waveforms over one period, `pssfreq`, their
 /// harmonics, and `pssinfo`, their accuracy and stability. `.hb` makes `hb`, the
 /// harmonics or products, for one tone `hbtime`, the waveforms, and `hberror`,
-/// the estimated errors. Nothing is written before the solution is known, so
+/// the estimated errors. `.pnoise` makes `pnoise`, the densities by frequency,
+/// and `pnoiseinfo`, single values. Nothing is written before the solution is known, so
 /// an analysis that fails leaves no table behind. The circuit is not changed.
 pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
     match spec {
@@ -60,6 +67,7 @@ pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResu
             }
             tables::errors(circuit, frequency, accuracy.as_ref(), run)
         }
+        AnalysisSpec::PeriodicNoise(request) => noise::run(circuit, request, run),
         other => {
             Err(SimError::Request(format!("`.{}` is not an analysis of a period", other.name())))
         }

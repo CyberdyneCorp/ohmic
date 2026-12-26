@@ -1,0 +1,237 @@
+//! Tests of `.pnoise` against theory and against `.noise`.
+
+#![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
+
+use std::f64::consts::{PI, TAU};
+
+use num_complex::Complex64;
+use ohmic_base::{CancelToken, SimResult};
+use ohmic_device::{AnalysisSpec, Circuit};
+use ohmic_results::{MemorySink, Run, Silent, Table};
+use ohmic_rf::noise::{PeriodicNoise, solve};
+
+const BOLTZMANN: f64 = 1.380_649e-23;
+const CHARGE: f64 = 1.602_176_634e-19;
+/// The temperature of `.options temp=27`.
+const KELVIN: f64 = 300.15;
+
+fn load(netlist: &str) -> (Circuit, Vec<AnalysisSpec>) {
+    let text = format!("test\n{netlist}\n.end\n");
+    let loaded = ohmic_circuit::load("test.cir".into(), text, &[]);
+    let Some(deck) = loaded.deck else { panic!("{:?}", loaded.diagnostics) };
+    (deck.circuit, deck.analyses)
+}
+
+fn found(netlist: &str) -> SimResult<PeriodicNoise> {
+    let (circuit, analyses) = load(netlist);
+    let AnalysisSpec::PeriodicNoise(request) = &analyses[0] else { panic!("not `.pnoise`") };
+    let cancel = CancelToken::default();
+    let mut sink = MemorySink::default();
+    let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
+    solve(&circuit, request, &mut run)
+}
+
+fn error(netlist: &str) -> String {
+    found(netlist).unwrap_err().to_string()
+}
+
+/// The tables of all analyses.
+fn tables(netlist: &str) -> Vec<Table> {
+    let (mut circuit, analyses) = load(netlist);
+    let cancel = CancelToken::default();
+    let mut sink = MemorySink::default();
+    let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
+    for spec in &analyses {
+        if ohmic_rf::handles(spec) {
+            ohmic_rf::run(&circuit, spec, &mut run).unwrap();
+        } else {
+            ohmic_engine::run(&mut circuit, spec, &mut run).unwrap();
+        }
+    }
+    sink.into_tables()
+}
+
+fn column<'a>(table: &'a Table, name: &str) -> &'a [f64] {
+    let at = table.info.variables.iter().position(|variable| variable.name == name).unwrap();
+    &table.columns[at]
+}
+
+#[track_caller]
+fn close(value: f64, expected: f64, relative: f64) {
+    let error = (value / expected - 1.0).abs();
+    assert!(error < relative, "{value:e} instead of {expected:e}, off by {error:e}");
+}
+
+/// Around a sine too small to move the bias, `.pnoise` is `.noise`: for flicker,
+/// shot and thermal noise, for noise that appears at two places of a transistor
+/// (`tnoimod=2`), near a harmonic and at frequencies far above the fundamental.
+#[test]
+fn a_circuit_that_does_not_change_has_the_noise_of_an_operating_point() {
+    let bipolar = "Vin in 0 dc 0.75 sin(0.75 1n 1k)\nVcc vcc 0 5\nR1 in b 1k\nQ1 c b e qn\n\
+         Rc vcc c 2k\nRe e 0 50\nC1 c 0 1n\n\
+         .model qn npn(is=1e-15 bf=100 kf=1e-14 af=1 tf=1n cje=1p cjc=1p rb=20)\n";
+    let field = "Vin in 0 dc 0.6 sin(0.6 1n 1k)\nVcc vcc 0 1.2\nR1 in b 1k\nM1 c b 0 0 mn w=10u l=1u\n\
+         Rc vcc c 2k\nC1 c 0 1p\n\
+         .model mn nmos level=14 version=4.8 tnoimod=2 fnoimod=1 toxe=2.2n vth0=0.3 ndep=1.8e18\n";
+    for (circuit, top) in [(bipolar, "1meg"), (field, "10g")] {
+        let tables = tables(&format!(
+            "{circuit}.noise v(c) Vin dec 1 10 {top}\n.pnoise v(c) Vin dec 1 10 {top} fund=1k"
+        ));
+        let names: Vec<&str> = tables.iter().map(|table| table.info.analysis).collect();
+        assert_eq!(names, ["noise", "integrated noise", "pnoise", "pnoiseinfo"]);
+        for name in ["frequency", "onoise_spectrum", "inoise_spectrum"] {
+            let pairs = column(&tables[2], name).iter().zip(column(&tables[0], name));
+            pairs.for_each(|(value, expected)| close(*value, *expected, 1e-6));
+        }
+        for name in ["onoise_total", "inoise_total"] {
+            let expected = column(&tables[1], name)[0];
+            // `.noise` integrates each generator with its white and flicker part
+            // together, and the points are far apart.
+            close(column(&tables[3], name)[0], expected, 0.05);
+        }
+    }
+    let near = |statement: &str| tables(&format!("{bipolar}{statement}")).remove(0);
+    let plain = near(".noise v(c) Vin lin 1 3010 3010");
+    let beside = near(".pnoise v(c) Vin lin 1 10 10 fund=1k harmonic=3");
+    close(column(&beside, "onoise_spectrum")[0], column(&plain, "onoise_spectrum")[0], 1e-6);
+    close(column(&beside, "inoise_spectrum")[0], column(&plain, "inoise_spectrum")[0], 1e-6);
+}
+
+/// The parts of the elements add up to the whole.
+#[test]
+fn elements_share_the_noise() {
+    let table = tables(
+        "Vin in 0 sin(0 1 1k)\nR1 in a 1k\nD1 a 0 dm\nC1 a 0 10n\nR2 a b 1k\nR3 b 0 1k\n\
+         .model dm d(is=1e-14 rs=10 kf=1e-15)\n.pnoise v(b) lin 3 100 900 fund=1k",
+    )
+    .remove(0);
+    let names: Vec<&str> =
+        table.info.variables.iter().map(|variable| variable.name.as_str()).collect();
+    assert_eq!(names[..2], ["frequency", "onoise_spectrum"]);
+    let mut elements = names[2..].to_vec();
+    elements.sort_unstable();
+    assert_eq!(elements, ["onoise_d1", "onoise_r1", "onoise_r2", "onoise_r3"]);
+    for row in 0..3 {
+        let sum: f64 = names[2..].iter().map(|name| column(&table, name)[row].powi(2)).sum();
+        close(sum.sqrt(), column(&table, "onoise_spectrum")[row], 1e-9);
+    }
+}
+
+/// The noise of a switched capacitor holds the value it had when the switch
+/// opened. Its density follows from the correlation `k T / C e^(-t / R C)`, where
+/// only the time counts during which the switch is closed.
+#[test]
+fn a_switched_capacitor_samples_the_noise_of_the_switch() {
+    let (period, held, corner) = (1e-3, 0.5e-3, 1e6);
+    let expected = |frequency: f64| {
+        let turn = Complex64::new(0.0, TAU * frequency);
+        let decay = (turn + corner).inv();
+        let hold = (-turn * held).exp();
+        let opened = (1.0 - hold) / turn + hold * decay;
+        let closed = decay * (period - held) + (opened - decay) * decay;
+        let open = held / turn + (decay - turn.inv()) * (1.0 - hold) / turn;
+        4.0 * BOLTZMANN * KELVIN / 1e-9 / period * (closed + open).re
+    };
+    let found = found(
+        "Vc clk 0 pulse(0 1 0 1n 1n 0.499999m 1m)\nVin in 0 0\nS1 in out clk 0 sw\nC1 out 0 1n\n\
+         .model sw sw(vt=0.5 vh=0 ron=1k roff=1e14)\n\
+         .pnoise v(out) lin 6 130 9130 fund=1k",
+    )
+    .unwrap();
+    for (&frequency, &density) in found.frequencies.iter().zip(&found.output) {
+        close(density, expected(frequency), 1e-3);
+    }
+}
+
+/// White noise through a filter, times a sine: `(A / 2)^2` of the density at both
+/// distances from the fundamental. A signal takes the same way.
+#[test]
+fn a_mixer_folds_both_sidebands() {
+    let found = found(
+        "V1 in 0 0\nR1 in a 1k\nC1 a 0 1n\nVlo lo 0 sin(0 3 1meg)\nB1 out 0 v=v(a)*v(lo)\n\
+         .pnoise v(out) V1 lin 4 10k 610k fund=1meg input=-1",
+    )
+    .unwrap();
+    let filter = |frequency: f64| 1.0 / (1.0 + (TAU * frequency * 1e-6).powi(2));
+    let gain = found.gain.unwrap();
+    for (at, &frequency) in found.frequencies.iter().enumerate() {
+        let sidebands = filter(frequency + 1e6) + filter(frequency - 1e6);
+        close(found.output[at], 2.25 * 4.0 * BOLTZMANN * KELVIN * 1e3 * sidebands, 1e-4);
+        close(gain[at], 2.25 * filter(frequency - 1e6), 1e-4);
+    }
+}
+
+/// Flicker noise times a square wave between 1 and -1, whose odd harmonics are
+/// `2 / (pi k)`: what a chopper amplifier does to it.
+#[test]
+fn a_chopper_moves_flicker_noise_to_the_odd_harmonics() {
+    let netlist = |out: &str| {
+        format!(
+            "I1 0 a 1m\nD1 a 0 dm\nVs s 0 pulse(-1 1 0 1n 1n 0.499999m 1m)\n\
+             B1 out 0 v=v(a)*v(s)\n.model dm d(is=1e-14 kf=1e-12)\n\
+             .pnoise v({out}) lin 3 50 950 fund=1k"
+        )
+    };
+    let chopped = found(&netlist("out")).unwrap();
+    // The voltage of the diode itself is steady.
+    let plain = found(&netlist("a")).unwrap();
+    let place = |frequency: f64| frequency.recip();
+    let [first, last] = [plain.output[0], plain.output[2]];
+    let flicker = (first - last) / (place(50.0) - place(950.0));
+    let white = first - flicker * place(50.0);
+    for (&frequency, &density) in chopped.frequencies.iter().zip(&chopped.output) {
+        let shares = (0..20_000).map(|n| f64::from(2 * n + 1)).map(|k| {
+            let around = place((frequency + k * 1e3).abs()) + place((frequency - k * 1e3).abs());
+            (2.0 / (PI * k)).powi(2) * around
+        });
+        close(density, white + flicker * shares.sum::<f64>(), 1e-3);
+    }
+}
+
+/// The shot noise of a diode follows its current. Behind a voltage source, its
+/// density is that of the mean of the current.
+#[test]
+fn shot_noise_follows_the_current() {
+    let diode = "V1 a 0 sin(0.6 0.1 1meg)\nD1 a b dm\nR1 b 0 1u\n.model dm d(is=1e-14)\n";
+    let table = tables(&format!("{diode}.pnoise v(b) lin 1 1k 1k fund=1meg")).remove(0);
+    let steady = tables(&format!("{diode}.pss 1meg 0 a 200 4"));
+    let mean = column(&steady[1], "v(b)")[0].abs() / 1e-6;
+    let expected = (2.0 * CHARGE * mean).sqrt() * 1e-6;
+    close(column(&table, "onoise_d1")[0], expected, 1e-3);
+}
+
+const TANK: &str = "L1 a 0 1u\nC1 a 0 1n ic=1\nR1 a 0 1k\nB1 a 0 i=-2m*v(a)+1m*v(a)^3\n";
+
+/// The phase of a nearly sinusoidal oscillator with the amplitude `V` moves so
+/// that `L = k T / (R C^2 V^2 (2 pi f)^2)`: half of the noise current is in step
+/// with the zero crossings.
+#[test]
+fn a_tuned_circuit_has_the_phase_noise_of_theory() {
+    let found =
+        found(&format!("{TANK}.pnoise v(a) dec 1 1 1meg fund=5meg settle=20u osc=a uic")).unwrap();
+    let phase = found.phase.unwrap();
+    close(phase.amplitude, 2.0 / 3.0_f64.sqrt(), 1e-3);
+    let swing = 1e-9 * phase.amplitude;
+    let white = BOLTZMANN * KELVIN / 1e3 / (swing * swing);
+    for (&offset, &value) in found.frequencies.iter().zip(&phase.relative) {
+        close(value, white / (TAU * offset).powi(2), 3e-3);
+    }
+    // Mean square of the shift in time, from that of the phase.
+    let carrier = TAU * found.fundamental;
+    close(phase.diffusion, white / (carrier * carrier), 3e-3);
+    close(phase.linewidth(found.fundamental), white / TAU, 3e-3);
+}
+
+#[test]
+fn what_does_not_fit_is_refused() {
+    let driven = "V1 a 0 sin(0 1 1k)\nR1 a b 1k\nC1 b 0 1u\n";
+    for (netlist, part) in [
+        (format!("{TANK}.pnoise v(a) dec 1 1 1k fund=5meg settle=20u uic"), "osc="),
+        (format!("{driven}.pnoise v(b) dec 1 1 1k fund=1k osc=b"), "a source changes"),
+        (format!("{driven}.pnoise v(b,b) dec 1 1 1k fund=1k"), "itself"),
+        ("I1 0 a sin(0 1m 1k)\nC1 a 0 1u\n.pnoise v(a) dec 1 1 1k fund=1k".to_owned(), ".pss"),
+    ] {
+        let message = error(&netlist);
+        assert!(message.contains(part), "{message}");
+    }
+}

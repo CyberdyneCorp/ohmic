@@ -14,11 +14,13 @@
 //! | Fewer columns for these derivatives | `bundle` |
 //! | The equations for a better start, and multipliers | `system` |
 //! | Factors of a full matrix | `dense` |
+//! | The steady state again, on other steps | `cycle` |
 
 mod bundle;
+mod cycle;
 mod dense;
-mod mesh;
-mod pass;
+pub(crate) mod mesh;
+pub(crate) mod pass;
 mod settle;
 mod system;
 
@@ -28,6 +30,7 @@ use ohmic_device::{Circuit, PeriodicRequest};
 use ohmic_engine::toolkit::{Evaluator, Point, Surroundings, is_recoverable};
 use ohmic_results::{Progress, Run};
 
+pub(crate) use self::cycle::Cycle;
 use self::mesh::Mesh;
 use self::pass::{Cargo, Column, Drift, Marcher, Origin, Sizes, Span, Trace};
 use self::settle::{Settled, Watch, probed};
@@ -120,6 +123,15 @@ impl Steady {
 /// [`PeriodicCircuit::is_autonomous`](crate::PeriodicCircuit::is_autonomous)
 /// tells. Reports progress to `run.observer` and writes nothing to `run.sink`.
 pub fn solve(circuit: &Circuit, request: &PeriodicRequest, run: &mut Run<'_>) -> SimResult<Steady> {
+    Ok(find(circuit, request, run)?.0)
+}
+
+/// The same, with what it takes to follow the steady state again.
+pub(crate) fn find(
+    circuit: &Circuit,
+    request: &PeriodicRequest,
+    run: &mut Run<'_>,
+) -> SimResult<(Steady, Cycle)> {
     let circuit = settings::prepare(circuit)?;
     settings::check_storage(&circuit, request.points as usize)?;
     let settled = settle::settle(&circuit, request, run)?;
@@ -136,7 +148,9 @@ pub fn solve(circuit: &Circuit, request: &PeriodicRequest, run: &mut Run<'_>) ->
             continue;
         }
         if found.excess <= 1.0 {
-            return shooter.finish(&found, run);
+            let steady = shooter.finish(&found, run)?;
+            let Shooter { span, origin, mesh, .. } = shooter;
+            return Ok((steady, Cycle::new(tight, span, origin, mesh)));
         }
         refinements += 1;
         shooter.refine(&found, refinements)?;

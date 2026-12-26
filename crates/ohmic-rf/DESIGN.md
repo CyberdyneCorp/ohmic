@@ -7,12 +7,14 @@ This crate finds the steady state of circuits whose sources repeat, and of oscil
 | Shooting | `.pss` | `shooting` | Done |
 | Harmonic balance, one or two tones | `.hb` | `balance` | Done |
 
+`.pnoise`, in `noise`, finds the noise around a state that shooting found.
+
 Everything around the two methods exists and is tested: statements, script commands, sources, evaluation at many
 times, transforms, results and test circuits.
 
 ## Layers
 
-`ohmic-rf` stands on `ohmic-engine` and below `ohmic-session`, which sends `.pss` and `.hb` to `run` and all else to
+`ohmic-rf` stands on `ohmic-engine` and below `ohmic-session`, which sends `.pss`, `.hb` and `.pnoise` to `run` and all else to
 the engine. The requests, `PeriodicRequest` and `BalanceRequest`, live in `ohmic-device` with the other analyses.
 
 Devices know nothing of these analyses. They return `f`, `q`, `G` and `C` at a time, as for `.tran`.
@@ -24,6 +26,8 @@ The engine opens a small part of itself in `ohmic_engine::toolkit`:
 | `operating_point`, `transient` | First guess, and settling. `transient` returns its last point |
 | `StageSolver` | Newton's method for `f(x, t) + rate q(x) + history = 0`, one stage of an integration formula, with the limiting and damping of `.tran`. `solve_linearised` uses its last factors again |
 | `eigenvalues` | Those of a dense real matrix |
+| `noise_sources`, `input_pattern`, `frequencies`, `power_law_area` | What `.noise` is made of |
+| `lacks_digits` | Whether rounding decides a solution |
 | `Evaluator` | One evaluation of devices without a solution |
 | `Matrix`, `solver`, `solver_error` | The sparse pattern of the circuit, and factorisations over it, real or complex |
 | `is_recoverable` | Whether a smaller step or another start may help after an error |
@@ -330,6 +334,59 @@ The `.pss` netlists of ngspice 47:
 
 There are no netlists for `.hb`.
 
+## Noise
+
+Noise is small, so the circuit is linear in it: `d(C y)/dt + G y = i`, with `G` and `C` along the steady state. An output at the
+frequency `w` is the mean of `y e^(-j w t)` over the period. Its derivative by a current at any time and place is the solution,
+with the period of the circuit, of
+
+```text
+-C^T dp/dt + (G + j w C)^T p = e        (e picks the output)
+```
+
+| Noise | Density at the output, with the path `p` from generator to output and its strength `a` |
+| --- | --- |
+| White | Mean over the period of `p^2 a^2`. By Parseval's theorem this has every harmonic in it; nothing is cut off |
+| Flicker | Sum over `k` of the squared Fourier coefficients of `p a`, each with the flicker noise at `f + k f0` |
+| At two places of a transistor (`tnoimod=2`) | White noise, and a sum over `k` of what both together differ from it |
+
+This differs from the usual sum over sidebands, which needs a harmonic for every frequency that folds: a switch with 1 ps of time
+constant and a clock of 1 us has a million. `p` varies slowly even if the output frequency is far above the
+fundamental, and is constant where the circuit is, which makes `.pnoise` equal to `.noise` for a circuit at rest.
+
+| Module | Contents |
+| --- | --- |
+| `samples.rs` | `G`, `C` and generators at each time. The steady state is followed again on the steps of the noise, by `shooting/cycle.rs` |
+| `adjoint.rs` | The equations for `p`, backwards in time with two L-stable stages of order two. GMRES closes the period |
+| `density.rs` | The table above, and what each step may get wrong |
+| `level.rs` | Two sets of steps, one with half the length, divided until both agree |
+| `report.rs` | Tables |
+
+**Steps.** Coarse and fine steps can agree and both be wrong: if a switch closes and `p` dies out within a small part of a step, no
+stage sees the noise in between. Thermodynamics tells how much is missing. The noise that resistors add while `p^T C p` falls
+is `2 k T` times the fall. So a step in which a large part of this is lost is divided.
+
+**Oscillators.** For `w = 0` and no output the equations have one periodic solution, the perturbation projection vector. Its
+product with `dq/dt` is 1 at all times, and the drift of this product shows which steps are too long. That matters: with it, 1200
+steps of an astable multivibrator leave an error of 0.05 %, and without it 42 000 steps one of 0.4 %. The variance of the
+time shift grows by `c`, the mean of `p^2 a^2` with densities counted on both sides of zero. The spectrum next to harmonic `h` is
+
+```text
+L(f) = (h f0)^2 c / ((pi (h f0)^2 c)^2 + f^2)
+```
+
+Flicker noise adds to `c` a part that depends on `f` (Demir, ICCAD 1998).
+
+`tests/noise.rs` compares with theory, `noise/tests.rs` the phase noise with the equations for driven circuits close to the harmonic.
+Comparisons with noise in transient analyses, by scripts outside the repository:
+
+| Circuit | Transient noise | Ratio of measured to computed power |
+| --- | --- | --- |
+| Diode mixer at 1 MHz, noise of the source resistance from 20 to 420 kHz | `trnoise`, 8000 periods, 10 frequencies | 1.009 +- 0.012 |
+| LC oscillator, variance of the zero crossings after 10 and 20 periods | `trnoise`, 40 000 periods | 0.969 +- 0.022, 0.971 +- 0.032 |
+
+`trnoise` draws straight lines between its values, which takes 1.6 % of the power at the frequency of the oscillator.
+
 ## Test circuits
 
 `tests/decks` holds netlists with the `.pss` and `.hb` statements a user would write, and `tests/common` their answers.
@@ -376,5 +433,9 @@ cargo test --release -p ohmic-rf --test references -- --ignored --nocapture
 - Whether a steady state found by harmonic balance is stable. Shooting tells.
 - Cancelling during a direct factorisation of harmonic balance; it is noticed after it.
 - Two tones in oscillators, more than two tones, and shooting for two tones.
-- Small signals and noise around a periodic state.
+- Small signals around a periodic state: transfer functions between harmonics (`.pac`, `.pxf`). The equations for noise have them all.
+- Noise around the states of harmonic balance, so with two tones.
+- Noise of oscillators far from the harmonic, where that of the amplitude counts. The equations for driven circuits have
+  it, but next to the harmonic they are singular.
+- The sign of the current in flicker noise. Devices give the power of their noise only.
 - Digital parts.

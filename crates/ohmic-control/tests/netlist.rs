@@ -509,7 +509,9 @@ fn circuits_that_type_themselves_come_to_an_end() {
 /// A command of the script runs its analysis alone, whatever the netlist asks for.
 #[test]
 fn periodic_analyses_of_the_netlist_do_not_run_with_a_command() {
-    for statement in [".pss 100k 50u out 50 3", ".hb 100k 3"] {
+    for statement in
+        [".pss 100k 50u out 50 3", ".hb 100k 3", ".pnoise v(out) lin 1 1k 1k fund=100k"]
+    {
         let circuit = format!("{PULSE}{statement}\n");
         let (_, shown) = run(&circuit, "op\necho $plots");
         assert_eq!((shown.out.trim(), shown.errors.len()), ("const op1", 0), "{statement}");

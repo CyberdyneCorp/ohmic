@@ -52,7 +52,10 @@ export type AnalysisName =
   | "sens"
   | "pz"
   | "sp"
-  | "disto";
+  | "disto"
+  | "pss"
+  | "hb"
+  | "pnoise";
 
 export type Quantity =
   | "time"

@@ -151,7 +151,8 @@ impl Totals {
 
 /// The area under the power law `y = a x^b` through two points, which is a
 /// straight line on logarithmic axes. Where there is none it is a straight line.
-fn power_law_area([x0, y0]: [f64; 2], [x1, y1]: [f64; 2]) -> f64 {
+#[must_use]
+pub fn power_law_area([x0, y0]: [f64; 2], [x1, y1]: [f64; 2]) -> f64 {
     if x0 <= 0.0 || y0 <= 0.0 || y1 <= 0.0 {
         return (x1 - x0) * (y0 + y1) / 2.0;
     }
@@ -222,10 +223,10 @@ pub(crate) fn induced_transfer(
 
 /// The right-hand side that a unit signal of `source` alone produces.
 ///
-/// The devices only offer the excitation of all sources together. But a
-/// source adds its value to `f` linearly, so the change of `f` with the DC
-/// value is the same pattern with the opposite sign.
-pub(crate) fn input_pattern(circuit: &Circuit, source: &str) -> SimResult<Vec<(usize, f64)>> {
+/// Each entry is an unknown and its value. The devices only offer the excitation
+/// of all sources together. But a source adds its value to `f` linearly, so the
+/// change of `f` with the DC value is the same pattern with the opposite sign.
+pub fn input_pattern(circuit: &Circuit, source: &str) -> SimResult<Vec<(usize, f64)>> {
     for batch in &circuit.batches {
         let mut changed = [batch.clone()];
         if !changed[0].set_parameter(source, "dc", 0.0)? {
