@@ -16,7 +16,6 @@ These are errors that name the statement, unless noted.
 - MOSFET levels other than 1 and [BSIM4](netlist.md#bsim3-and-bsim4), and other levels of the diode,
   bipolar transistor and JFET. The netlist of BSIM3 is read, but its equations are not finished: such a
   transistor is an error.
-- The induced gate noise of BSIM4 with `tnoimod=2`. This gives a warning.
 - Frequency-dependent sources: `laplace`, `freq` and `hertz`.
 - Capacitors and inductors whose value depends on voltages, currents or time, and `ddt()` in expressions.
 - Random functions such as `agauss()` in parameters; `ohmic sweep` varies elements at random.

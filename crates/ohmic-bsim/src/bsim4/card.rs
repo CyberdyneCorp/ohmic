@@ -293,6 +293,9 @@ pub(super) struct NoiseCard {
     pub(super) tnoib: f64,
     pub(super) rnoia: f64,
     pub(super) rnoib: f64,
+    /// Correlation between the noise of channel and gate, and its growth.
+    pub(super) rnoic: f64,
+    pub(super) tnoic: f64,
     /// Lowest ratio of drain current to effective voltage in A/V.
     pub(super) idovvds: f64,
 }
@@ -393,10 +396,6 @@ fn without_effect(spec: &ElementSpec, card: &ModelCard) -> Vec<BuildWarning> {
     let mut warnings = Vec::new();
     for name in IGNORED.into_iter().filter(|name| given(name)) {
         warnings.push(warning(name, format!("`{name}` has no effect, as in ngspice 47")));
-    }
-    if card.params.number("tnoimod") == Some(2.0) {
-        let message = "`tnoimod=2` leaves out the noise that the channel induces in the gate";
-        warnings.push(warning("tnoimod", message.to_owned()));
     }
     warnings
 }
@@ -728,10 +727,8 @@ impl NoiseCard {
             |name, default| -> SimResult<f64> { Ok(r.or(&[name], default)?.max(0.0)) };
         let (tnoia, tnoib) = (magnitude("tnoia", 1.5)?, magnitude("tnoib", 3.5)?);
         let (rnoia, rnoib) = (magnitude("rnoia", 0.577)?, magnitude("rnoib", 0.5164)?);
+        let (tnoic, rnoic) = (magnitude("tnoic", 0.0)?, magnitude("rnoic", 0.395)?);
         let ntnoi = magnitude("ntnoi", 1.0)?;
-        // Only for the noise that the channel induces in the gate.
-        r.number(&["tnoic"])?;
-        r.number(&["rnoic"])?;
         Ok(Self {
             noia: r.or(&["noia"], noia)?,
             noib: r.or(&["noib"], noib)?,
@@ -746,6 +743,8 @@ impl NoiseCard {
             tnoib,
             rnoia,
             rnoib,
+            rnoic,
+            tnoic,
             idovvds: r.or(&["idovvds"], 1e-9)?,
         })
     }

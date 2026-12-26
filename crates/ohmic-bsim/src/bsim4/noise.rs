@@ -52,6 +52,18 @@ pub(super) struct ThermalNoise {
     by_source: f64,
     /// Whether that is a divisor, as in 4.5, and not a factor.
     divides: bool,
+    /// The part of the noise that also appears in the gate: `tnoimod=2`.
+    pub(super) induced: Option<Induced>,
+}
+
+/// Noise that the channel induces in the gate.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Induced {
+    /// Share of the noise of the channel that causes it.
+    pub(super) share: f64,
+    /// Time constant in seconds. Far above its inverse, the noise in the gate
+    /// is as large as that of the channel.
+    pub(super) delay: f64,
 }
 
 impl ThermalNoise {
@@ -93,6 +105,7 @@ impl NoiseLaw {
         let per_volt = (at.per_volt.value).max(self.card.idovvds) * self.fingers;
         let field = at.drive.value / at.saturation;
         let field = field * field * self.length;
+        let mut induced = None;
         let (channel, by_source) = match self.thermal_law {
             0 => (self.by_charge(currents, vds), 0.0),
             1 => {
@@ -104,9 +117,13 @@ impl NoiseLaw {
                 let channel = beta * (gm + gmbs) + gds;
                 ((channel * channel - whole * whole) / per_volt, theta * theta / per_volt)
             }
-            _ => (self.holistic(currents, field), 0.0),
+            _ => {
+                let (channel, gate) = self.holistic(currents, field);
+                induced = Some(gate);
+                (channel, 0.0)
+            }
         };
-        ThermalNoise { channel, by_source, divides: self.old }
+        ThermalNoise { channel, by_source, divides: self.old, induced }
     }
 
     /// `tnoimod=0`: by the charge of the channel.
@@ -125,8 +142,8 @@ impl NoiseLaw {
         charge / (charge * resistance + self.length * self.length) * self.card.ntnoi
     }
 
-    /// `tnoimod=2`, without the noise that the channel induces in the gate.
-    fn holistic(&self, currents: &Currents, field: f64) -> f64 {
+    /// `tnoimod=2`: the noise of the channel, and what it induces in the gate.
+    fn holistic(&self, currents: &Currents, field: f64) -> (f64, Induced) {
         let at = &currents.flowing;
         let drive = at.drive.value;
         let vdseff = at.vdseff.value;
@@ -135,9 +152,37 @@ impl NoiseLaw {
         let wide = sum + 2.0 * at.noise_bulk_charge * self.thermal / drive;
         let part = 1.0 / (1.0 + vdseff / at.saturation);
         let gamma = part * (0.5 * sum + drop * drop / (6.0 * wide));
-        let beta = self.card.rnoia * (1.0 + field * self.card.tnoia);
-        let linear = at.gain.value * drive / (1.0 + at.conductance * at.resistance);
-        3.0 * gamma * beta * beta * linear * self.fingers
+        let card = &self.card;
+        let growing = |size: f64, growth: f64| size * (1.0 + field * growth);
+        let beta = growing(card.rnoia, card.tnoia);
+        let linear = at.gain.value * drive / (1.0 + at.conductance * at.resistance) * self.fingers;
+        let channel = 3.0 * gamma * beta * beta * linear;
+
+        // The same factor for the gate, and that between both.
+        let ratio = drop / wide;
+        let square = ratio * ratio;
+        let delta = (sum / (wide * wide) - (5.0 * sum + wide) * square / (15.0 * wide * wide)
+            + square * square / (9.0 * wide))
+            / (6.0 * part * part * part);
+        let between = (ratio - ratio * square / 3.0) / (6.0 * part);
+        let theta = growing(card.rnoib, card.tnoib);
+        let size = 3.75 * delta * theta * theta / (3.0 * gamma * beta * beta);
+        let both = gamma * delta;
+        let correlation = if both > 0.0 {
+            let factor = 2.5316 * growing(card.rnoic, card.tnoic);
+            (between / both.sqrt() * factor).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let induced = Induced {
+            share: correlation * correlation,
+            delay: if size > 0.0 && size.is_finite() {
+                at.capacitance * self.area / linear * size.sqrt()
+            } else {
+                0.0
+            },
+        };
+        (channel, induced)
     }
 
     /// Flicker noise at 1 Hz in A²/Hz, and the exponent of the frequency.

@@ -5,7 +5,8 @@
 
 use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
-    DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Stamps, Tunable,
+    DeviceModel, ElementSpec, EvalContext, InducedNoise, Layout, NoiseSource, Options, Stamps,
+    Tunable,
 };
 use ohmic_models::kit::{
     Bias, CELSIUS, Dual, NoiseList, Totals, Written, multiplier, report, same_nodes,
@@ -16,6 +17,7 @@ use super::card::Card;
 use super::instance::Instance;
 use super::laws::{Currents, Laws, from_bulk, from_drain};
 use super::nodes::{GateNodes, LateCharge, LateSignal, Nodes, Outer, Shape, with_first};
+use super::noise::ThermalNoise;
 use super::threshold::{BULK, DRAIN, GATE};
 use crate::common::Mode;
 use crate::version::Bsim4;
@@ -445,7 +447,7 @@ impl DeviceModel for Transistor {
         }
         let [gate, drain, bulk] = self.nodes.points;
         let source = self.nodes.source;
-        list.white("thermal_channel", [drain, source], heat * factor * thermal.channel);
+        self.channel_noise(&thermal, currents.mode, heat * factor, &mut list);
         let (density, exponent) = self.laws.noise.flicker(&currents, vds);
         let count = self.instance.channel.multiplier * self.instance.factors.flicker;
         list.flicker([drain, source], density * count, exponent);
@@ -495,6 +497,27 @@ impl DeviceModel for Transistor {
 }
 
 impl Transistor {
+    /// Thermal noise of the channel. `heat` is its density for 1 S.
+    fn channel_noise(
+        &self,
+        thermal: &ThermalNoise,
+        mode: Mode,
+        heat: f64,
+        list: &mut NoiseList<'_>,
+    ) {
+        let [gate, drain, _] = self.nodes.points;
+        let source = self.nodes.source;
+        let channel = heat * thermal.channel;
+        let Some(induced) = thermal.induced else {
+            return list.white("thermal_channel", [drain, source], channel);
+        };
+        let ends = if mode == Mode::Forward { [drain, source] } else { [source, drain] };
+        let into_gate =
+            InducedNoise { from: gate, to: ends[1], white: channel, delay: induced.delay };
+        list.white("thermal_channel", ends, channel * (1.0 - induced.share));
+        list.inducing("thermal_induced", ends, channel * induced.share, into_gate);
+    }
+
     fn gate_noise(&self, currents: &Currents, heat: f64, list: &mut NoiseList<'_>) {
         let electrode = self.laws.gate.electrode;
         match &self.nodes.gate {

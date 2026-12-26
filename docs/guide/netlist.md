@@ -151,7 +151,7 @@ A BSIM4 card selects its equations with these parameters. Any other value is an 
 | `geomod` | 0 (default) to 10 |
 | `rgeomod` | 0 (default), 1; from 4.8 up to 8 and only on the element |
 | `tempmod` | 0 (default), 1, 2; from 4.6 also 3 |
-| `fnoimod`, `tnoimod` | 0, 1; `tnoimod=2` from 4.7 leaves out the noise that the channel induces in the gate, with a warning |
+| `fnoimod`, `tnoimod` | 0, 1; `tnoimod=2` from 4.7 |
 | `trnqsmod`, `acnqsmod` | 0 (default), 1. The first acts in `.tran` only, the second in small-signal analyses only |
 | `mtrlmod`, `mtrlcompatmod`, `wpemod`, `permod` | 0, 1 |
 
