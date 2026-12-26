@@ -16,6 +16,7 @@ use ohmic_results::{Quantity, Run, TableInfo, Variable};
 
 use crate::ac::Linearised;
 use crate::frequency;
+use crate::noise::induced_transfer;
 use crate::output::{self, RowWriter};
 
 /// Boltzmann constant in joules per kelvin, exact by definition.
@@ -228,11 +229,17 @@ impl PortNoise {
             if generator.flicker != 0.0 {
                 density += generator.flicker / frequency.powf(generator.exponent);
             }
-            let loaded: Vec<Complex64> = self
-                .0
-                .iter()
-                .map(|adjoint| adjoint[generator.to.index()] - adjoint[generator.from.index()])
-                .collect();
+            // With an induced current the density is part of the transfer.
+            let root = density.sqrt();
+            let loaded = self.0.iter().map(|adjoint| {
+                let transfer = adjoint[generator.to.index()] - adjoint[generator.from.index()];
+                match induced_transfer(generator, adjoint, frequency) {
+                    Some(induced) => transfer * root + induced,
+                    None => transfer,
+                }
+            });
+            let loaded: Vec<Complex64> = loaded.collect();
+            let density = if generator.induced.is_some() { 1.0 } else { density };
             let shorted: Vec<Complex64> = (0..count)
                 .map(|a| {
                     let taken = (0..count).map(|b| {

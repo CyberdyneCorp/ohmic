@@ -136,7 +136,8 @@ pub(crate) fn run(
 }
 
 /// The state at time zero under `uic`: node voltages from `.ic`, inductor
-/// currents from their `ic` parameter, and everything else zero.
+/// currents from their `ic` parameter, and everything else zero. An internal
+/// node can follow the terminal it lies behind.
 fn initial_state(circuit: &Circuit, newton: &mut Newton) -> SimResult<(Solution, Vec<f64>)> {
     op::check_pins(circuit)?;
     let conditions = Conditions::new(circuit, true);
@@ -151,6 +152,12 @@ fn initial_state(circuit: &Circuit, newton: &mut Newton) -> SimResult<(Solution,
     }
     for &(node, voltage) in &circuit.initial_conditions {
         solution.x[node.index()] = voltage;
+    }
+    let is_given = |node| circuit.initial_conditions.iter().any(|(given, _)| *given == node);
+    for &(inner, outer) in &circuit.topology.start_like {
+        if !is_given(inner) {
+            solution.x[inner.index()] = solution.x[outer.index()];
+        }
     }
     if let Some(events) = &mut newton.events {
         events.settle(&solution.x).map_err(|node| mixed::restless(circuit, node))?;

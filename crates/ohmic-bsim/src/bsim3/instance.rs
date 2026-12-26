@@ -4,7 +4,7 @@ use ohmic_base::SimResult;
 use ohmic_device::ElementSpec;
 use ohmic_models::kit::{InstanceTemperature, Reader};
 
-use crate::common::{Channel, InitialVoltages, Junctions, switch};
+use crate::common::{Adjustable, Channel, Field, InitialVoltages, Junctions, switch};
 
 /// What an `M` element with a BSIM3 card gives.
 #[derive(Clone, Copy, Debug)]
@@ -36,5 +36,16 @@ impl Instance {
         };
         reader.finish(&[])?;
         Ok(instance)
+    }
+}
+
+impl Adjustable for Instance {
+    fn field(&mut self, name: &str) -> Option<Field<'_>> {
+        let Self { channel, junctions, initial, .. } = self;
+        channel.field(name).or(junctions.field(name)).or(initial.field(name))
+    }
+
+    fn temperature(&mut self) -> &mut InstanceTemperature {
+        &mut self.temperature
     }
 }

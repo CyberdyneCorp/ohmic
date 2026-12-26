@@ -48,11 +48,20 @@ impl Scaled {
         names: [&'static str; 4],
         default: f64,
     ) -> SimResult<Self> {
+        Self::read_any(reader, names.map(|name| [name]), default)
+    }
+
+    /// The same for a parameter with other names. The last one written counts.
+    pub(crate) fn read_any<const N: usize>(
+        reader: &mut Reader<'_>,
+        [base, by_length, by_width, by_area]: [[&'static str; N]; 4],
+        default: f64,
+    ) -> SimResult<Self> {
         Ok(Self {
-            base: reader.or(&[names[0]], default)?,
-            by_length: reader.or(&[names[1]], 0.0)?,
-            by_width: reader.or(&[names[2]], 0.0)?,
-            by_area: reader.or(&[names[3]], 0.0)?,
+            base: reader.or(&base, default)?,
+            by_length: reader.or(&by_length, 0.0)?,
+            by_width: reader.or(&by_width, 0.0)?,
+            by_area: reader.or(&by_area, 0.0)?,
         })
     }
 

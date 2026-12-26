@@ -2,9 +2,9 @@
 
 use ohmic_base::SimResult;
 use ohmic_device::ElementSpec;
-use ohmic_models::kit::{InstanceTemperature, Reader};
+use ohmic_models::kit::{InstanceTemperature, Reader, device_error};
 
-use crate::common::{Channel, InitialVoltages, Junctions, magnitude, switch};
+use crate::common::{Adjustable, Channel, Field, InitialVoltages, Junctions, magnitude, switch};
 use crate::version::Bsim4;
 
 /// What an `M` element with a BSIM4 card gives. `None` leaves the choice to
@@ -37,8 +37,8 @@ pub(crate) struct Instance {
 pub(crate) struct Surroundings {
     /// Distances from the gate to the edges of the active area in metres: `sa`, `sb`.
     pub(crate) edges: [f64; 2],
-    /// Distance between fingers in metres: `sd`.
-    pub(crate) finger_distance: f64,
+    /// Distance between fingers in metres: `sd`, twice `dmcg` when not given.
+    pub(crate) finger_distance: Option<f64>,
     /// Integrals of the well-proximity functions: `sca`, `scb`, `scc`.
     pub(crate) well: [Option<f64>; 3],
     /// Distance to one edge of the well in metres: `sc`.
@@ -57,6 +57,9 @@ pub(crate) struct BodyResistances {
     pub(crate) terminal_to_drain: Option<f64>,
     pub(crate) terminal_to_source: Option<f64>,
 }
+
+/// The largest number of fingers, far above that of any real transistor.
+const MOST_FINGERS: f64 = 1e5;
 
 /// Choices between equations, which override those of the card.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -101,18 +104,60 @@ impl Instance {
             temperature: InstanceTemperature::read(r)?,
             gate_contact_distance: r.number(&["xgw"])?,
             gate_contacts: switch(r, "ngcon", &[1, 2])?,
-            switches: Switches::read(r)?,
+            switches: Switches::read(r, release)?,
             factors: Factors::read(r, release)?,
         };
         if release >= Bsim4::V4_7 {
             // It only matters for the choice of a bin, which was made before.
             r.number(&["wnflag"])?;
         }
-        if instance.fingers < 1.0 {
-            return Err(reader.error(format!("`nf` = {} must be 1 or more", instance.fingers)));
-        }
+        instance.check_fingers(&spec.name)?;
         reader.finish(&[])?;
         Ok(instance)
+    }
+
+    /// The work for the stress grows with the number of fingers, so it has a limit.
+    pub(crate) fn check_fingers(&self, element: &str) -> SimResult<()> {
+        if (1.0..=MOST_FINGERS).contains(&self.fingers) {
+            return Ok(());
+        }
+        let message = format!("`nf` = {} must be from 1 to {MOST_FINGERS}", self.fingers);
+        Err(device_error(element, message))
+    }
+}
+
+impl Adjustable for Instance {
+    fn field(&mut self, name: &str) -> Option<Field<'_>> {
+        let Self { channel, junctions, initial, surroundings, factors, .. } = self;
+        let number = match name {
+            "delvt0" => &mut channel.threshold_shift,
+            "nf" => &mut self.fingers,
+            "sa" => &mut surroundings.edges[0],
+            "sb" => &mut surroundings.edges[1],
+            "sc" => &mut surroundings.well_distance,
+            "mult_i" => &mut factors.current,
+            "mult_q" => &mut factors.charge,
+            "mult_fn" => &mut factors.flicker,
+            _ => {
+                let open = match name {
+                    "sd" => &mut surroundings.finger_distance,
+                    "sca" => &mut surroundings.well[0],
+                    "scb" => &mut surroundings.well[1],
+                    "scc" => &mut surroundings.well[2],
+                    "xgw" => &mut self.gate_contact_distance,
+                    _ => {
+                        let common = channel.field(name).or(junctions.field(name));
+                        return common.or(initial.field(name));
+                    }
+                };
+                return Some(Field::Open(open));
+            }
+        };
+        Some(Field::Number(number))
+    }
+
+    fn temperature(&mut self) -> &mut InstanceTemperature {
+        &mut self.temperature
     }
 }
 
@@ -120,7 +165,7 @@ impl Surroundings {
     fn read(reader: &mut Reader<'_>) -> SimResult<Self> {
         Ok(Self {
             edges: [reader.or(&["sa"], 0.0)?, reader.or(&["sb"], 0.0)?],
-            finger_distance: reader.or(&["sd"], 0.0)?,
+            finger_distance: reader.number(&["sd"])?,
             well: [reader.number(&["sca"])?, reader.number(&["scb"])?, reader.number(&["scc"])?],
             well_distance: reader.or(&["sc"], 0.0)?,
         })
@@ -140,14 +185,16 @@ impl BodyResistances {
 }
 
 impl Switches {
-    fn read(reader: &mut Reader<'_>) -> SimResult<Self> {
+    fn read(reader: &mut Reader<'_>, release: Bsim4) -> SimResult<Self> {
+        let contacts: &[i32] =
+            if release < Bsim4::V4_8 { &[0, 1] } else { &[0, 1, 2, 3, 4, 5, 6, 7, 8] };
         Ok(Self {
             transient_nqs: switch(reader, "trnqsmod", &[0, 1])?,
             small_signal_nqs: switch(reader, "acnqsmod", &[0, 1])?,
             body: switch(reader, "rbodymod", &[0, 1, 2])?,
             gate: switch(reader, "rgatemod", &[0, 1, 2, 3])?,
             geometry: switch(reader, "geomod", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])?,
-            contacts: reader.choice(&["rgeomod"], &[0, 1, 2, 3, 4, 5, 6, 7, 8])?,
+            contacts: reader.choice(&["rgeomod"], contacts)?,
         })
     }
 }

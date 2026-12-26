@@ -1,12 +1,17 @@
 //! One transistor between four nodes, without the engine.
-#![allow(dead_code, reason = "until the models use it")]
 
 use std::path::PathBuf;
 
-use ohmic_device::{Circuit, EvalContext, Stamps, UnknownKind};
+use ohmic_device::{Circuit, EvalContext, NoiseSource, Stamps, UnknownKind};
 
 /// Distance between the points of finite differences, in volts.
 const STEP: f64 = 2e-5;
+
+/// Whether `value` is `expected` to `relative`, or to `floor` if that is more.
+pub(crate) fn assert_near(what: &str, value: f64, expected: f64, relative: f64, floor: f64) {
+    let allowed = (relative * expected.abs()).max(floor);
+    assert!((value - expected).abs() <= allowed, "{what}: {value:e}, not {expected:e}");
+}
 
 /// What a transistor adds at one solution. Matrices are by row and column,
 /// ground included.
@@ -42,6 +47,13 @@ impl Transistor {
         }
     }
 
+    /// The warnings of the same statements as in [`Self::load`].
+    pub(crate) fn warnings(instance: &str, card: &str) -> Vec<String> {
+        let text = format!("title\nM1 d g s b n {instance}\n.model n {card}\n");
+        let loaded = ohmic_circuit::load(PathBuf::from("/nowhere/test.cir"), text, &[]);
+        loaded.diagnostics.into_iter().map(|diagnostic| diagnostic.message).collect()
+    }
+
     /// Number of unknowns, ground included.
     pub(crate) fn size(&self) -> usize {
         self.circuit.topology.unknowns.len()
@@ -49,6 +61,10 @@ impl Transistor {
 
     /// Evaluates at `x`, starting from the voltages that `state` remembers.
     fn step(&self, x: &[f64], state: Option<&[f64]>) -> Loads {
+        self.evaluate(x, state, false)
+    }
+
+    fn evaluate(&self, x: &[f64], state: Option<&[f64]>, small_signal: bool) -> Loads {
         let topology = &self.circuit.topology;
         let (size, slots) = (self.size(), topology.entries.len());
         let zeros = vec![0.0; topology.states];
@@ -61,7 +77,7 @@ impl Transistor {
             transient: false,
             first_iteration: state.is_none(),
             from_initial_conditions: false,
-            small_signal: false,
+            small_signal,
             at_rest: false,
             gmin: self.circuit.options.gmin,
             source_scale: 1.0,
@@ -128,6 +144,89 @@ impl Transistor {
             }
         }
         panic!("the internal nodes do not converge at {terminals:?}");
+    }
+
+    /// Real and imaginary part of the current into every terminal by the
+    /// voltage of terminal `driven` (1 to 4), at `omega` radians per second.
+    pub(crate) fn admittance(
+        &self,
+        terminals: [f64; 4],
+        driven: usize,
+        omega: f64,
+    ) -> [[f64; 2]; 4] {
+        let (x, at_rest) = self.solve(terminals);
+        let Loads { g, c, .. } = self.evaluate(&x, Some(&at_rest.state), true);
+        // Internal unknowns: the real parts, then the imaginary parts.
+        let inner = 5..self.size();
+        let row = |row: usize, signs: [f64; 2], first: &[Vec<f64>], second: &[Vec<f64>]| {
+            let real = inner.clone().map(|column| signs[0] * first[row][column]);
+            real.chain(inner.clone().map(|column| signs[1] * second[row][column])).collect()
+        };
+        let susceptance: Vec<Vec<f64>> =
+            c.iter().map(|row| row.iter().map(|farads| omega * farads).collect()).collect();
+        let real = |at| row(at, [1.0, -1.0], &g, &susceptance);
+        let imaginary = |at| row(at, [1.0, 1.0], &susceptance, &g);
+        let matrix: Vec<Vec<f64>> =
+            inner.clone().map(real).chain(inner.clone().map(imaginary)).collect();
+        let right: Vec<f64> = inner
+            .clone()
+            .map(|at| -g[at][driven])
+            .chain(inner.clone().map(|at| -susceptance[at][driven]))
+            .collect();
+        let inside = solve(&matrix, &right, 0);
+        let sum = |row: Vec<f64>| row.iter().zip(&inside).map(|(a, b)| a * b).sum::<f64>();
+        std::array::from_fn(|terminal| {
+            let at = terminal + 1;
+            [g[at][driven] + sum(real(at)), susceptance[at][driven] + sum(imaginary(at))]
+        })
+    }
+
+    /// The noise sources with these voltages at drain, gate, source and bulk.
+    pub(crate) fn noise(&self, terminals: [f64; 4]) -> Vec<NoiseSource> {
+        let mut sources = Vec::new();
+        self.at_rest(terminals, |cx| {
+            self.circuit.batches.iter().for_each(|batch| batch.noise(cx, &mut sources));
+        });
+        sources
+    }
+
+    /// What `@m1[name]` is with these voltages at drain, gate, source and bulk.
+    pub(crate) fn query(&self, terminals: [f64; 4], name: &str) -> Option<f64> {
+        let mut value = None;
+        self.at_rest(terminals, |cx| {
+            value = self.circuit.batches.iter().find_map(|batch| batch.query("m1", name, cx));
+        });
+        value
+    }
+
+    /// Calls `ask` with the solution for these voltages.
+    fn at_rest(&self, terminals: [f64; 4], ask: impl FnOnce(&EvalContext<'_>)) {
+        let (x, loads) = self.solve(terminals);
+        ask(&EvalContext {
+            x: &x,
+            state: &loads.state,
+            accepted: Some(&loads.state),
+            time: 0.0,
+            transient: false,
+            first_iteration: false,
+            from_initial_conditions: false,
+            small_signal: true,
+            at_rest: false,
+            gmin: self.circuit.options.gmin,
+            source_scale: 1.0,
+            drives: &[],
+        });
+    }
+
+    /// Changes a parameter. Returns whether there is one with this name.
+    pub(crate) fn set(&mut self, name: &str, value: f64) -> bool {
+        self.circuit.batches.iter_mut().any(|batch| batch.set_parameter("m1", name, value).unwrap())
+    }
+
+    /// Whether a parameter can take this value.
+    pub(crate) fn can_set(&mut self, name: &str, value: f64) -> bool {
+        let batches = &mut self.circuit.batches;
+        batches.iter_mut().all(|batch| batch.set_parameter("m1", name, value).is_ok())
     }
 
     /// Checks at `count` random solutions that the matrices are the

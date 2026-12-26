@@ -2,7 +2,7 @@ use std::f64::consts::TAU;
 
 use num_complex::Complex64;
 use ohmic_base::SimError;
-use ohmic_device::{AnalysisSpec, FrequencySweep, SweepScale};
+use ohmic_device::{AnalysisSpec, FrequencySweep, InducedNoise, SweepScale};
 use ohmic_results::{Quantity, Table};
 
 use crate::devices::{BOLTZMANN, VT, Wave};
@@ -115,6 +115,34 @@ fn a_current_input_is_referred_with_unit_gain_whatever_its_ac_value() {
             assert_close(table.columns[1][k], 2e3 * density.sqrt(), 1e-12);
             assert_close(table.columns[2][k], density.sqrt(), 1e-12);
         }
+    }
+}
+
+#[test]
+fn an_induced_current_adds_to_the_output_with_its_phase() {
+    let (ra, rb, c, delay, white) = (1e3, 2e3, 1e-9, 3e-7, 5e-23);
+    let mut net = Net::default();
+    let [to, from] = net.nodes(["b", "0"]);
+    let mut resistor = net.make_resistor("ra", ["a", "0"], ra);
+    resistor.induced = Some(InducedNoise { from, to, white, delay });
+    net.add(resistor).resistor("rb", ["b", "0"], rb).capacitor("c1", ["b", "0"], c).current(
+        "i1",
+        ["0", "a"],
+        0.0,
+        1.0,
+    );
+    let thermal = |resistance: f64| 4.0 * BOLTZMANN * KELVIN / resistance;
+    let spec = noise(&mut net, "i1", ["a", "b"]);
+    let table = net.table(&spec);
+    for (hertz, density) in table.columns[0].iter().zip(&table.columns[1]) {
+        let omega = TAU * hertz;
+        let load = rb / Complex64::new(1.0, omega * rb * c);
+        let x = omega * delay;
+        let induced = Complex64::new(0.0, (white * x * x / (1.0 + x * x)).sqrt());
+        // The noise of a resistor flows from its first node to its second.
+        let first = -ra * thermal(ra).sqrt() - load * induced;
+        let expected = first.norm_sqr() + load.norm_sqr() * thermal(rb);
+        assert_close(*density, expected.sqrt(), 1e-12);
     }
 }
 

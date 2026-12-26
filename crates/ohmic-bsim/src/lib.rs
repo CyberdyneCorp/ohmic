@@ -20,11 +20,8 @@
 //! A parameter of a card that the model does not know adds a warning, because
 //! the cards of foundries often carry parameters of other simulators.
 
-#[allow(dead_code, reason = "until the equations use it")]
 mod bsim3;
-#[allow(dead_code, reason = "until the equations use it")]
 mod bsim4;
-#[allow(dead_code, unused_imports, unused_macros, reason = "until the equations use it")]
 mod common;
 mod names;
 mod version;
@@ -41,7 +38,8 @@ use version::Version;
 /// Builds elements whose card [`is_bsim`], and sets their temperature.
 ///
 /// Elements of the same model form one batch, in the order of `elements`.
-/// Parameters without an effect add to `warnings`, once for each model card.
+/// Parameters without an effect, and values that are replaced, add to
+/// `warnings`, once for each model card.
 pub fn build(
     elements: &[ElementSpec],
     options: &Options,

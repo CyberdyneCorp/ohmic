@@ -1,0 +1,41 @@
+CMOS inverter with BSIM4 transistors
+* The PMOS is 2.5 times wider than the NMOS, which makes up for its slower holes.
+*
+* Expected: v(out) crosses v(in) at 0.593 V, near half the supply of 1.2 V. The
+* load of 5 fF alone, driven by the 0.26 mA and 0.25 mA of the open transistors,
+* needs 5f * 0.6 / I = 11 ps and 12 ps for half the supply. The charges of the
+* transistors and the edges of the input of 20 ps bring that to 23 ps and 24 ps.
+*
+* Try: ohmic run examples/bsim4_inverter.cir
+
+.param supply=1.2 wn=0.5u wp={2.5*wn}
+
+Vdd vdd 0 {supply}
+Vin in  0 dc 0 pulse(0 {supply} 0.1n 20p 20p 0.4n 1n)
+Mp  out in vdd vdd pch w={wp} l=90n ad={wp*0.25u} as={wp*0.25u} pd={2*wp+2*0.25u} ps={2*wp+2*0.25u}
+Mn  out in 0   0   nch w={wn} l=90n ad={wn*0.25u} as={wn*0.25u} pd={2*wn+2*0.25u} ps={2*wn+2*0.25u}
+Cl  out 0 5f
+
+.dc vin 0 {supply} {supply/200}
+.tran 0.5p {0.1n+1n} 0 0.5p
+
+.meas dc   vm   when v(out)=v(in)
+.meas tran tphl trig v(in) val={supply/2} rise=1 targ v(out) val={supply/2} fall=1
+.meas tran tplh trig v(in) val={supply/2} fall=1 targ v(out) val={supply/2} rise=1
+.save v(in) v(out) i(vdd)
+
+* The cards were made up for this example, in the range of a 90 nm process. They
+* are not those of any foundry, and are free to use under the licence of Ohmic.
+.model nch nmos level=54 version=4.8 tnom=27 toxe=2.2n toxp=1.8n dtox=0.4n ndep=1.8e18
++ nsd=1e20 ngate=1.5e20 xj=60n lpe0=40n vth0=0.3 k1=0.42 k2=10m dvt0=1.2 dvt1=1.6 dsub=0.4
++ eta0=20m etab=-20m u0=32m ua=0.6n ub=1.6e-18 uc=20p vsat=110k a0=1.2 ags=0.2 keta=-30m
++ voff=-0.1 nfactor=1.4 pclm=0.8 pdiblc1=0.1 pdiblc2=2m drout=0.5 rdsw=140 lint=6n wint=5n
++ cgso=0.1n cgdo=0.1n cgsl=50p cgdl=50p cjs=1.1m mjs=0.35 pbs=0.8 cjsws=60p cjswgs=0.2n
++ jss=1u igcmod=1 igbmod=1 pigcd=1 rshg=8 rgatemod=1
+.model pch pmos level=54 version=4.8 tnom=27 toxe=2.3n toxp=1.8n dtox=0.5n ndep=1.4e18
++ nsd=1e20 ngate=1.2e20 xj=60n lpe0=40n vth0=-0.3 k1=0.4 k2=-10m dvt0=1 dvt1=1.4 dsub=0.5
++ eta0=30m etab=-20m u0=9m ua=1.2n ub=0.8e-18 uc=10p vsat=90k a0=1.1 ags=0.3 keta=-10m
++ voff=-0.11 nfactor=1.5 pclm=0.9 pdiblc1=0.1 pdiblc2=2m drout=0.5 rdsw=260 lint=6n wint=5n
++ cgso=0.1n cgdo=0.1n cgsl=50p cgdl=50p cjs=1.2m mjs=0.35 pbs=0.8 cjsws=70p cjswgs=0.2n
++ jss=1u igcmod=1 igbmod=1 pigcd=1 rshg=8 rgatemod=1
+.end

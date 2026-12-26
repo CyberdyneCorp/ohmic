@@ -1,0 +1,39 @@
+CMOS inverter with BSIM3 transistors
+* The PMOS is 2.5 times wider than the NMOS, which makes up for its slower holes.
+*
+* Expected: v(out) crosses v(in) at 1.68 V, near half the supply of 3.3 V. The
+* load of 50 fF alone, driven by the 0.98 mA and 1.29 mA of the open transistors,
+* needs 50f * 1.65 / I = 84 ps and 64 ps for half the supply. The charges of the
+* transistors and the edges of the input of 100 ps bring that to 136 ps and 109 ps.
+*
+* Try: ohmic run examples/bsim3_inverter.cir
+
+.param supply=3.3 wn=2u wp={2.5*wn}
+
+Vdd vdd 0 {supply}
+Vin in  0 dc 0 pulse(0 {supply} 1n 0.1n 0.1n 4n 10n)
+Mp  out in vdd vdd pch w={wp} l=0.35u ad={wp*0.8u} as={wp*0.8u} pd={2*wp+2*0.8u} ps={2*wp+2*0.8u}
+Mn  out in 0   0   nch w={wn} l=0.35u ad={wn*0.8u} as={wn*0.8u} pd={2*wn+2*0.8u} ps={2*wn+2*0.8u}
+Cl  out 0 50f
+
+.dc vin 0 {supply} {supply/200}
+.tran 5p {1n+10n} 0 5p
+
+.meas dc   vm   when v(out)=v(in)
+.meas tran tphl trig v(in) val={supply/2} rise=1 targ v(out) val={supply/2} fall=1
+.meas tran tplh trig v(in) val={supply/2} fall=1 targ v(out) val={supply/2} rise=1
+.save v(in) v(out) i(vdd)
+
+* The cards were made up for this example, in the range of a 0.35 um process. They
+* are not those of any foundry, and are free to use under the licence of Ohmic.
+.model nch nmos level=8 version=3.3.0 tnom=27 tox=7.6n nch=2.2e17 xj=0.12u vth0=0.55
++ k1=0.58 k2=-5m k3=5 dvt0=2 dvt1=0.5 nlx=0.15u u0=400 ua=1e-9 ub=1.5e-18 uc=30p vsat=95k
++ a0=1 ags=0.2 keta=-20m voff=-90m nfactor=1.1 eta0=50m etab=-40m pclm=1.2 pdiblc1=0.2
++ pdiblc2=2m rdsw=600 lint=20n wint=25n cgso=0.25n cgdo=0.25n cgbo=0.1n
++ cj=0.9m mj=0.36 pb=0.8 cjsw=0.28n mjsw=0.2 pbsw=0.8 js=10u
+.model pch pmos level=8 version=3.3.0 tnom=27 tox=7.6n nch=1.1e17 xj=0.15u vth0=-0.68
++ k1=0.52 k2=10m k3=8 dvt0=1.8 dvt1=0.45 nlx=0.1u u0=135 ua=0.4n ub=1.8e-18 uc=-40p vsat=110k
++ a0=1.1 ags=0.2 keta=-10m voff=-0.1 nfactor=1.2 eta0=70m etab=-50m pclm=2 pdiblc1=0.1
++ pdiblc2=2m rdsw=1.6k lint=15n wint=30n cgso=0.25n cgdo=0.25n cgbo=0.1n
++ cj=1.3m mj=0.5 pb=0.9 cjsw=0.32n mjsw=0.3 pbsw=0.9 js=10u
+.end

@@ -5,5 +5,6 @@
 
 mod bsim3;
 mod bsim4;
+mod parameters;
 mod selection;
 mod transistor;

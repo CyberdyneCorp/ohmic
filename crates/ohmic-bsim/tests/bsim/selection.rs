@@ -8,10 +8,9 @@ fn refusal(instance: &str, card: &str) -> String {
 
 #[test]
 fn the_level_picks_the_model() {
-    for (level, name) in [(8, "BSIM3"), (49, "BSIM3"), (14, "BSIM4"), (54, "BSIM4")] {
-        for kind in ["nmos", "pmos"] {
-            let message = refusal("w=1u l=1u", &format!("{kind} level={level}"));
-            assert!(message.contains(name) && message.contains("m1"), "{message}");
+    for kind in ["nmos", "pmos"] {
+        for level in [8, 49, 14, 54] {
+            Transistor::load("w=1u l=1u", &format!("{kind} level={level}")).unwrap();
         }
     }
 }
@@ -33,7 +32,7 @@ fn a_wrong_level_or_version_says_what_there_is() {
 #[test]
 fn a_bad_instance_parameter_is_named() {
     for (instance, card, expected) in [
-        ("nf=0.5", "nmos level=54", "`nf` = 0.5 must be 1 or more"),
+        ("nf=0.5", "nmos level=54", "`nf` = 0.5 must be from 1 to 100000"),
         ("rgatemod=7", "nmos level=54", "`rgatemod` = 7 is not supported"),
         ("nqsmod=2", "nmos level=8", "`nqsmod` = 2 is not supported"),
         ("ad=-1p", "pmos level=8", "`ad` = -0.000000000001 must be zero or more"),
