@@ -113,6 +113,8 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 - `views.ts` chooses pictures and scales for the results of any netlist. The tables below them are those of `workbench/readings.ts`.
 - `referenceAddress` of `editor/reference/address.ts` gives the address of an entry. The editor uses it for "Read more".
 - `scripts/docs/claims.ts` reads the numbers in the text that a test compares with the simulator.
+- `scripts/docs/programs.ts` reads the programs of `docs/library/web-pages.md`. `tests/wasm/library.test.ts` runs the one for Node, and
+  `tests/e2e/library.spec.ts` the web page.
 - `npm run api` adds what `cargo doc` makes of the crates under `/ohmic/api/`, and checks the links to it. It adds
   1,500 files with 27 MB and takes up to a minute, so `npm run build` leaves it out. These pages are made by Rust and
   have no content policy of ours.

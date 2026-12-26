@@ -7,7 +7,7 @@ follows the job while it runs, and fetches the results as JSON, CSV or a raw fil
 ohmic serve
 ```
 
-The server listens on `http://127.0.0.1:8088`, which only this computer can reach. Ctrl+C stops it:
+The server listens on `http://127.0.0.1:8088`, which only this computer can reach. `--port 9000` takes another port, and `--port 0` any free one, which the first message names. Ctrl+C stops it:
 running jobs are cancelled, and results are gone, because the server keeps them in memory only.
 
 ## A first job
