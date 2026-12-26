@@ -1,24 +1,654 @@
 .editor {
+  position: relative;
   display: grid;
   gap: var(--space-3);
 }
 
+.editor[data-drop] .editor-sheet {
+  outline: 3px dashed var(--focus);
+  outline-offset: 3px;
+}
+
 .editor-bar {
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
-.editor-text {
-  width: 100%;
-  min-height: 18rem;
+/* Commands about files stay apart from those that run. */
+.editor-bar > :nth-child(3) {
+  margin-left: auto;
+}
+
+.menu-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  display: grid;
+  width: max-content;
+  max-width: min(24rem, calc(100vw - 2 * var(--space-5)));
+  padding: var(--space-1);
+  border-color: var(--edge);
+  border-radius: var(--round-control);
+  background: var(--panel-raised);
+}
+
+.menu-list[hidden] {
+  display: none;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--control-size);
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.menu-item kbd {
+  flex: none;
+  font: 400 var(--text-small) var(--font-panel);
+}
+
+.editor-notice:empty,
+.editor-name:empty,
+.editor-messages:empty,
+.editor-summary:empty {
+  display: none;
+}
+
+.editor-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.editor-notice p {
+  flex: 1 1 14rem;
+}
+
+/* Tabs are cut from the same paper as the text. */
+.editor-sheet {
+  min-width: 0;
+}
+
+.editor-files {
+  display: flex;
+  align-items: end;
+  gap: 2px;
+}
+
+.editor-tabs {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  /* Room for the focus ring. */
+  padding: 5px 5px 0;
+  margin-left: -5px;
+  overflow-x: auto;
+}
+
+.editor-tab,
+.editor-add {
+  flex: none;
+  min-height: 2.25rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--seam);
+  border-bottom: 0;
+  border-radius: var(--round-control) var(--round-control) 0 0;
+  background: var(--panel-recessed);
+  color: var(--ink);
+  font-size: var(--text-small);
+  cursor: pointer;
+}
+
+.editor-tab[aria-selected="true"] {
+  background: var(--paper);
+  color: var(--paper-ink);
+  font-weight: 700;
+}
+
+.editor-tab-mark {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-left: var(--space-2);
+  border-radius: 50%;
+  background: var(--error);
+}
+
+.editor-add {
+  min-width: 2.25rem;
+  background: none;
+  border-color: transparent;
+  font-size: var(--text-lead);
+}
+
+.editor-add:hover,
+.editor-tab:hover {
+  background: var(--paper);
+  color: var(--paper-ink);
+}
+
+.editor-name form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
   padding: var(--space-3);
+  border: 1px solid var(--seam);
+  border-bottom: 0;
+  background: var(--panel-raised);
+}
+
+.editor-name label {
+  display: grid;
+  flex: 1 1 10rem;
+}
+
+.editor-name .field {
+  width: 100%;
+  font-family: var(--font-code);
+}
+
+.editor-name p {
+  flex-basis: 100%;
+}
+
+.editor-name p:empty {
+  display: none;
+}
+
+.editor-paper .cm-editor {
+  height: clamp(18rem, 58vh, 38rem);
+  color: var(--paper-ink);
+}
+
+.editor-paper .cm-editor.cm-focused {
+  outline: 3px solid var(--focus);
+  outline-offset: 0;
+}
+
+.editor-paper .cm-scroller {
   font: 400 var(--text-small) / 1.6 var(--font-code);
-  resize: vertical;
-  white-space: pre;
+}
+
+/* Phones zoom into smaller text when it gets the focus. */
+@media (pointer: coarse) {
+  .editor-paper .cm-scroller {
+    font-size: 1rem;
+  }
+}
+
+.editor-paper .cm-gutters {
+  border-right: 1px solid var(--paper-grid);
+  background: var(--paper);
+  color: var(--paper-soft);
+}
+
+.editor-paper .cm-lineNumbers .cm-gutterElement {
+  min-width: 2.2ch;
+  padding: 0 var(--space-1) 0 var(--space-2);
+}
+
+.editor-paper .cm-activeLine {
+  background: color-mix(in srgb, var(--paper-grid) 35%, transparent);
+}
+
+.editor-paper .cm-cursor {
+  border-left: 2px solid var(--paper-ink);
+}
+
+.editor-paper .cm-editor .cm-scroller .cm-selectionLayer .cm-selectionBackground {
+  background: var(--paper-select);
+}
+
+.editor-paper .cm-selectionMatch {
+  background: color-mix(in srgb, var(--paper-select) 60%, transparent);
+}
+
+.editor-paper .cm-editor .cm-matchingBracket {
+  outline: 1px solid var(--paper-soft);
+  background: none;
+}
+
+.editor-paper .cm-editor .cm-nonmatchingBracket {
+  background: none;
+}
+
+.netlist-fold {
+  display: block;
+  width: 1.1rem;
+  text-align: center;
+  cursor: pointer;
+}
+
+.netlist-fold::before {
+  content: "";
+  display: inline-block;
+  border: 0.28rem solid transparent;
+  border-top-color: currentcolor;
+  transform: translateY(0.1rem);
+}
+
+.netlist-fold[data-open="false"]::before {
+  border-color: transparent transparent transparent currentcolor;
+  transform: none;
+}
+
+.editor-paper .cm-foldPlaceholder {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--paper-soft);
+  background: none;
+  color: var(--paper-soft);
+}
+
+/* The inks of the netlist. */
+.netlist-title,
+.netlist-element,
+.netlist-command {
+  font-weight: 700;
+}
+
+.netlist-comment {
+  color: var(--paper-soft);
+}
+
+.netlist-command,
+.netlist-function {
+  color: var(--channel-4-panel);
+}
+
+.netlist-element {
+  color: var(--channel-2-panel);
+}
+
+.netlist-number,
+.netlist-constant {
+  color: var(--channel-3-panel);
+}
+
+.netlist-keyword {
+  color: var(--channel-5-panel);
+}
+
+.netlist-name {
+  color: var(--channel-1-panel);
+}
+
+.netlist-string {
+  color: var(--channel-6-panel);
+}
+
+.netlist-operator,
+.netlist-punctuation {
+  color: var(--paper-soft);
+}
+
+.netlist-invalid {
+  color: var(--error);
+}
+
+.editor-paper .cm-lintRange-error,
+.editor-paper .cm-lintRange-warning {
+  padding-bottom: 0;
+  background-image: none;
+  text-decoration: underline wavy var(--error) 1.5px;
+  text-underline-offset: 0.25em;
+}
+
+.editor-paper .cm-lintRange-warning {
+  text-decoration-color: var(--warning);
+}
+
+/* Boxes above the text: explanations, messages and suggestions. */
+.editor-paper .cm-tooltip {
+  max-width: min(28rem, calc(100vw - 2rem));
+  border: 1px solid var(--edge);
+  border-radius: var(--round-control);
+  background: var(--panel-raised);
+  color: var(--ink);
+  font-family: var(--font-panel);
+}
+
+.editor-explanation {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+}
+
+.editor-explanation code {
+  overflow-wrap: anywhere;
+}
+
+.editor-paper .cm-tooltip .cm-diagnostic {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 5px solid var(--error);
+  white-space: pre-line;
+}
+
+.editor-paper .cm-tooltip .cm-diagnostic-warning {
+  border-left-color: var(--warning);
+}
+
+.editor-paper .cm-tooltip.cm-tooltip-autocomplete > ul {
+  max-width: min(28rem, calc(100vw - 2rem));
+  max-height: 14rem;
+  font-family: var(--font-panel);
+}
+
+.editor-paper .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+}
+
+.editor-paper .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.editor-paper .cm-completionLabel {
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+}
+
+.editor-paper .cm-completionMatchedText {
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.editor-paper .cm-completionDetail {
+  margin-left: auto;
+  overflow: hidden;
+  font-size: var(--text-small);
+  font-style: normal;
+  text-overflow: ellipsis;
+}
+
+.editor-paper .cm-tooltip.cm-completionInfo {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-small);
+  white-space: pre-line;
+}
+
+.editor-paper .cm-snippetField {
+  background: color-mix(in srgb, var(--paper-select) 70%, transparent);
+}
+
+/* Find and replace. */
+.editor-paper .cm-panels {
+  border-bottom: 1px solid var(--seam);
+  background: var(--panel-raised);
+  color: var(--ink);
+}
+
+.editor-paper .cm-panel.cm-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--space-2);
+  padding: var(--space-2) 2.75rem var(--space-2) var(--space-2);
+  font-family: var(--font-panel);
+}
+
+/* Alt+Enter still selects all matches. */
+.editor-paper .cm-panel.cm-search :is(br, [name="select"]) {
+  display: none;
+}
+
+.editor-paper .cm-panel.cm-search :is(input, button, label) {
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.editor-paper .cm-panel.cm-search .cm-textfield {
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--edge);
+  border-radius: var(--round-control);
+  background: var(--paper);
+  color: var(--paper-ink);
+}
+
+.editor-paper .cm-panel.cm-search label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 2rem;
+}
+
+.editor-paper .cm-panel.cm-search .cm-button {
+  min-height: 2.25rem;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--edge);
+  border-radius: var(--round-control);
+  background: var(--control);
+  color: var(--control-ink);
+}
+
+.editor-paper .cm-panel.cm-search [name="close"] {
+  top: var(--space-2);
+  right: var(--space-2);
+  width: 2.25rem;
+  height: 2.25rem;
+  color: var(--ink);
+  font-size: var(--text-lead);
+  cursor: pointer;
+}
+
+.editor-paper .cm-searchMatch {
+  background: color-mix(in srgb, var(--channel-1) 40%, transparent);
+}
+
+.editor-paper .cm-searchMatch-selected {
+  outline: 2px solid var(--channel-3-panel);
+}
+
+/* Below the text. */
+.editor-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+  min-height: 1.5em;
+  margin-top: calc(-1 * var(--space-1));
+  font-size: var(--text-small);
+}
+
+.editor-guide {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.editor-guide code {
+  margin-left: var(--space-1);
+  color: var(--ink-soft);
+}
+
+.editor-saved {
+  color: var(--ink-soft);
+}
+
+.editor-summary {
+  font-weight: 700;
 }
 
 .editor-messages {
+  display: grid;
+  max-height: 14rem;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--seam);
+  list-style: none;
+}
+
+.editor-messages li {
+  border-bottom: 1px solid var(--seam);
+}
+
+.editor-messages li:not(:has(button)),
+.editor-messages button {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.editor-messages code {
+  font-weight: 700;
+}
+
+.editor-messages button {
+  cursor: pointer;
+}
+
+.editor-messages button:hover {
+  background: var(--panel-raised);
+}
+
+.editor-messages :focus-visible {
+  outline-offset: -3px;
+}
+
+.editor-messages button > :first-child {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.editor-hint {
+  display: block;
+  color: var(--ink);
+}
+
+/* The window with the examples. */
+.examples {
+  width: min(44rem, calc(100vw - 2 * var(--space-4)));
+  height: min(46rem, calc(100dvh - 2 * var(--space-4)));
+  padding: 0;
+  border: 1px solid var(--edge);
+}
+
+.examples[open] {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.examples::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.examples-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--seam);
+}
+
+.examples-bar h2 {
+  font-size: var(--text-body);
+}
+
+.examples-bar .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.examples-list {
+  padding: 0 var(--space-4) var(--space-4);
+  overflow-y: auto;
+}
+
+.examples-list h3 {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: var(--space-4) 0 var(--space-2);
+  background: var(--panel);
+}
+
+.examples-list ul {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.examples-item {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-2);
+  border: 0;
+  border-top: 1px solid var(--seam);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.examples-item:hover,
+.examples-item:focus-visible {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.examples-item:focus-visible {
+  outline-offset: -3px;
+}
+
+.examples-title {
+  font-weight: 600;
+}
+
+.examples-summary {
+  font-size: var(--text-small);
+}
+
+.examples-note {
+  padding-top: var(--space-4);
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+
+/* Last, so that it wins over the rules above. */
+@media (max-width: 30rem) {
+  .editor-bar .button {
+    padding: 0 var(--space-3);
+  }
+
+  .editor-paper .cm-panel.cm-search {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: var(--space-1);
+    padding-right: 2.25rem;
+  }
+
+  .editor-paper .cm-panel.cm-search [name="close"] {
+    right: 0;
+  }
 }

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { SchematicDocument, SimulationResult, Simulator, WorkbenchHandle } from "../contracts";
-import { mountEditor } from "../editor";
 import { loadFixture } from "../fixtures";
 import { mountSchematic } from "../schematic";
 import { mountScope } from "../scope";
 import { mountWorkbench } from "./index";
+import { mountPlainEditor } from "./plain-editor";
 
 const drawing: SchematicDocument = {
   version: 1,
@@ -56,7 +56,10 @@ beforeEach(async () => {
   answer = await loadFixture("failed");
   element = document.createElement("div");
   document.body.append(element);
-  bench = mountWorkbench(element, { simulator, mountEditor, mountSchematic, mountScope });
+  bench = mountWorkbench(element, {
+    ...{ simulator, mountSchematic, mountScope },
+    mountEditor: mountPlainEditor,
+  });
 });
 
 afterEach(() => {

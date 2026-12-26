@@ -1,9 +1,10 @@
-/** Everything about a simulation that is not a waveform. */
+/** Everything about a simulation that is not a waveform, and results as files. */
 
-import type { AnalysisResult, Place, PointResult, SimulationResult } from "../contracts";
-import { operatingPoint } from "../contracts";
+import type { Place, SimulationResult } from "../contracts";
 import { h } from "../dom";
-import { engineering } from "../units";
+import { messageText } from "../message";
+import { setName, tableCsv, waveformCsv } from "./readings/csv";
+import { type Reading, readings } from "./readings/tables";
 
 const STATUS: Record<SimulationResult["status"], string> = {
   running: "Running",
@@ -14,18 +15,34 @@ const STATUS: Record<SimulationResult["status"], string> = {
   crashed: "The simulator failed and was started again",
 };
 
+/** What can be saved, by the name in the list. */
+type Export = { name: string; text: () => string[] };
+
 export class Readings {
   readonly element: HTMLElement;
   readonly #status = h("p", { role: "status", class: "lettering" });
   readonly #meter = h("progress", { max: 1, value: 0, "aria-label": "Progress" });
-  readonly #messages = h("ul", { class: "readings-messages" });
+  readonly #messages = h("ul", { class: "readings-messages", "aria-label": "Notes of the simulation" });
   readonly #values = h("div", { class: "readings-values" });
+  readonly #choice = h("select", { class: "field", "aria-label": "Results to save" });
+  readonly #save = h("button", { class: "button", type: "button" }, "Save as CSV");
+  readonly #export = h("div", { class: "readings-export", hidden: true }, this.#choice, this.#save);
   readonly #reveal: (place: Place) => void;
+  #exports: Export[] = [];
 
   constructor(reveal: (place: Place) => void) {
     this.#reveal = reveal;
-    const parts = [this.#status, this.#meter, this.#messages, this.#values];
-    this.element = h("section", { class: "readings", "aria-label": "Readings" }, ...parts);
+    this.#save.addEventListener("click", () => {
+      const chosen = this.#exports[this.#choice.selectedIndex];
+      if (chosen) saveCsv(chosen.name, chosen.text());
+    });
+    this.element = h(
+      "section",
+      { class: "readings", "aria-label": "Readings" },
+      h("h2", { class: "visually-hidden" }, "Readings"),
+      h("div", { class: "readings-bar" }, this.#status, this.#export),
+      ...[this.#meter, this.#messages, this.#values],
+    );
     this.clear();
   }
 
@@ -34,6 +51,7 @@ export class Readings {
     this.#meter.hidden = true;
     this.#messages.replaceChildren();
     this.#values.replaceChildren();
+    this.#offer([]);
   }
 
   show(result: SimulationResult): void {
@@ -43,19 +61,27 @@ export class Readings {
     this.#meter.value = result.progress.fraction;
     if (result.status === "running") return;
     this.#messages.replaceChildren(...this.#diagnostics(result), ...failures(result));
-    this.#values.replaceChildren(...tables(result));
+    const tables = readings(result);
+    this.#values.replaceChildren(...tables.map(tableElement));
+    this.#offer(exportsOf(result, tables));
+  }
+
+  #offer(exports: Export[]): void {
+    const chosen = this.#choice.value;
+    this.#exports = exports;
+    this.#export.hidden = exports.length === 0;
+    this.#choice.replaceChildren(...exports.map(({ name }) => h("option", {}, name)));
+    if (exports.some(({ name }) => name === chosen)) this.#choice.value = chosen;
   }
 
   #diagnostics({ diagnostics }: SimulationResult): HTMLElement[] {
     return diagnostics.map(({ severity, message, hint, place }) => {
-      const item = h("li", { class: severity }, message, hint ? `: ${hint}` : "");
-      if (place && place.file === null) {
-        const show = h("button", { class: "button", type: "button" }, `Line ${place.line}`);
-        show.addEventListener("click", () => this.#reveal(place));
-        item.prepend(show, " ");
-      } else if (place) {
-        item.prepend(`${place.file}, line ${place.line}: `);
-      }
+      const item = h("li", { class: severity }, ...messageText(hint ? `${message}: ${hint}` : message));
+      if (!place) return item;
+      const where = `${place.file ? `${place.file}, line` : "Line"} ${place.line}`;
+      const show = h("button", { class: "button", type: "button" }, where);
+      show.addEventListener("click", () => this.#reveal(place));
+      item.prepend(show, " ");
       return item;
     });
   }
@@ -63,7 +89,7 @@ export class Readings {
 
 function failures({ points, analyses }: SimulationResult): HTMLElement[] {
   const line = (label: string, error: string | null) =>
-    error === null ? [] : [h("li", { class: "error" }, label ? `${label}: ${error}` : error)];
+    error === null ? [] : [h("li", { class: "error" }, ...messageText(label ? `${label}: ${error}` : error))];
   return points.flatMap((point) => [
     ...line(point.label, point.error),
     ...point.analyses.flatMap(({ error }, index) =>
@@ -72,34 +98,32 @@ function failures({ points, analyses }: SimulationResult): HTMLElement[] {
   ]);
 }
 
-function tables(result: SimulationResult): HTMLElement[] {
-  const operating = operatingPoint(result).map(({ name, value, unit }) => {
-    return [name, engineering(value, unit)];
-  });
-  const measured = result.points.flatMap((point) =>
-    point.analyses.flatMap((analysis) => measurements(point, analysis)),
+function tableElement({ title, head, shown }: Reading): HTMLElement {
+  const columns = head.map((name) => h("th", { scope: "col" }, name));
+  const rows = shown.map(([name = "", ...values]) =>
+    h("tr", {}, h("th", { scope: "row" }, name), ...values.map((value) => h("td", {}, value))),
   );
-  return [...table("Operating point", operating), ...table("Measurements", measured)];
+  const table = h("table", {}, h("thead", {}, h("tr", {}, ...columns)), h("tbody", {}, ...rows));
+  // Long tables scroll, so they must be reachable by keyboard.
+  const frame = { class: "readings-table", role: "region", tabindex: 0, "aria-label": title };
+  return h("div", { class: "readings-reading" }, h("h3", {}, title), h("div", frame, table));
 }
 
-function measurements({ label }: PointResult, analysis: AnalysisResult): string[][] {
-  const named = (name: string) => (label ? `${name} (${label})` : name);
+function exportsOf(result: SimulationResult, tables: Reading[]): Export[] {
   return [
-    ...analysis.measurements.map(({ name, value, error }) => [
-      named(name),
-      value === null ? (error ?? "") : engineering(value),
-    ]),
-    ...analysis.fourier.map(({ signal, distortion, error }) => [
-      named(`THD of ${signal}`),
-      error ?? (distortion === null ? "no fundamental" : `${distortion.toPrecision(4)} %`),
-    ]),
+    ...result.sets
+      .filter(({ length }) => length > 0)
+      .map((set) => ({ name: setName(result, set), text: () => waveformCsv(set) })),
+    ...tables
+      .filter(({ title }) => title !== "Operating point")
+      .map((table) => ({ name: table.title, text: () => [tableCsv(table)] })),
   ];
 }
 
-function table(title: string, rows: string[][]): HTMLElement[] {
-  if (rows.length === 0) return [];
-  const body = rows.map(([name = "", value = ""]) =>
-    h("tr", {}, h("th", { scope: "row" }, name), h("td", {}, value)),
-  );
-  return [h("table", {}, h("caption", {}, title), h("tbody", {}, ...body))];
+function saveCsv(name: string, text: string[]): void {
+  const address = URL.createObjectURL(new Blob(text, { type: "text/csv;charset=utf-8" }));
+  const file = name.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^-|-$/g, "");
+  h("a", { href: address, download: `${file || "results"}.csv` }).click();
+  // The browser needs the address until the download has started.
+  setTimeout(() => URL.revokeObjectURL(address), 10_000);
 }

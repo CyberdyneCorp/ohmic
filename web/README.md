@@ -8,6 +8,7 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 | `contracts` | Every type that parts share, and how each part is mounted. Start here |
 | `simulator` | `SimulatorClient`: workers, stopping, crashes, results put together from events |
 | `editor`, `schematic`, `scope` | The three parts of the bench |
+| `editor/language`, `editor/reference` | The tokenizer, and what the editor knows about statements, elements and models. `tests/wasm/reference.test.ts` checks it against the simulator |
 | `workbench` | Connects these parts, and shows measurements and messages |
 | `site` | The page: `page` has its text, `demos` the live examples, `controls` their tube and knobs, `simulator` the full window with panes, `records` recorded results |
 | `styles` | Fonts, colours, spacing, controls. Styles of a part live in its folder |
@@ -24,6 +25,14 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 - Places in a text count UTF-16 units, as strings and CodeMirror do.
 - `src/contracts/events.ts` repeats `crates/ohmic-wasm/src/event.rs`. Change both together.
 - Saved schematics have a `version`. A change that older ones do not fit needs a new number.
+
+## Editor
+
+- Highlighting, completion and hover help are functions of the text alone. What is an error is decided by
+  the simulator. When a statement, parameter or function is added in Rust, add it to `editor/reference`.
+- The examples come from `examples/` of the repository. A new deck needs its sentence in
+  `editor/examples/catalogue.ts`; a test fails without it.
+- The last 12 netlists stay in the local storage of the browser, under `ohmic.drafts`.
 
 ## Rules
 

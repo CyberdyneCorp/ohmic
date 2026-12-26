@@ -1,0 +1,228 @@
+/** The dot statements that Ohmic reads, from `docs/guide`. */
+
+export type CommandGroup = "Analyses" | "Results" | "Definitions" | "Files" | "Settings";
+
+export interface CommandReference {
+  /** Without the dot. */
+  name: string;
+  aliases: string[];
+  group: CommandGroup;
+  syntax: string;
+  summary: string;
+  /** What completion inserts, in the template language of CodeMirror. */
+  template: string;
+}
+
+type Row = [names: string, syntax: string, summary: string, template: string];
+
+const ANALYSES: Row[] = [
+  ["op", ".op", "Computes the operating point.", ".op"],
+  [
+    "dc",
+    ".dc V1 start stop step [V2 start stop step]",
+    "Operating points over the value of a source, a resistor or temp. The first sweep varies fastest.",
+    ".dc ${V1} ${0} ${5} ${0.1}",
+  ],
+  [
+    "tran",
+    ".tran step stop [start [max_step]] [uic]",
+    "Waveforms over time. The simulator chooses its time steps, never longer than max_step. With uic it starts from the ic= values.",
+    ".tran ${1u} ${1m}",
+  ],
+  [
+    "ac",
+    ".ac dec|oct|lin points start stop",
+    "Small-signal response over frequency. Sources take part with their ac value.",
+    ".ac dec ${20} ${10} ${1meg}",
+  ],
+  [
+    "noise",
+    ".noise v(out[,ref]) V1 dec|oct|lin points start stop",
+    "Noise density at the output, and referred to the source V1.",
+    ".noise v(${out}) ${V1} dec ${20} ${10} ${1meg}",
+  ],
+  [
+    "tf",
+    ".tf v(out[,ref])|i(V2) V1",
+    "Gain from the source V1 to the output at DC, with input and output resistance.",
+    ".tf v(${out}) ${V1}",
+  ],
+  [
+    "sens",
+    ".sens v(out[,ref])|i(V1) [ac dec|oct|lin points start stop]",
+    "Derivative of the output by every parameter, at DC or over frequency.",
+    ".sens v(${out})",
+  ],
+  [
+    "pz",
+    ".pz in in_ref out out_ref cur|vol pol|zer|pz",
+    "Poles, zeros or both, in radians per second.",
+    ".pz ${in} 0 ${out} 0 vol pz",
+  ],
+  [
+    "sp",
+    ".sp dec|oct|lin points start stop [1]",
+    "S, Y and Z parameters between the sources with portnum. A last 1 adds noise.",
+    ".sp dec ${20} ${1meg} ${1g}",
+  ],
+  [
+    "disto",
+    ".disto dec|oct|lin points start stop [f2/f1]",
+    "Harmonics of one small tone, or the products of two. The tones are distof1 and distof2 of a source.",
+    ".disto dec ${10} ${1k} ${1meg}",
+  ],
+  [
+    "step",
+    ".step [dec|oct] param name start stop increment|points  or  param name list values",
+    "Repeats all analyses for several values of a parameter, a source, R, C, L or temp.",
+    ".step param ${name} ${1k} ${5k} ${1k}",
+  ],
+];
+
+const RESULTS: Row[] = [
+  [
+    "meas measure",
+    ".meas analysis name max|min|pp|avg|rms|integ|find|when|deriv|trig|param ...",
+    "Takes a number from the results, such as a peak, a delay or a value at a point.",
+    ".meas ${tran} ${name} ${max} v(${out})",
+  ],
+  [
+    "four",
+    ".four frequency v(out) ...",
+    "Mean value, first nine harmonics and total harmonic distortion of the last period of .tran.",
+    ".four ${1k} v(${out})",
+  ],
+  ["save", ".save v(out) i(V1) ...", "Marks these signals as the wanted ones, in every analysis.", ".save v(${out})"],
+  [
+    "print",
+    ".print analysis v(out) ...",
+    "Marks signals of one analysis as the wanted ones. Also vm, vdb, vp, vr and vi of complex values.",
+    ".print ${tran} v(${out})",
+  ],
+  ["plot", ".plot analysis v(out) ...", "The same as .print.", ".plot ${tran} v(${out})"],
+];
+
+const DEFINITIONS: Row[] = [
+  [
+    "param params parameters",
+    ".param r=1k c={2*r}",
+    "Defines parameters, in any order. They work in braces or single quotes.",
+    ".param ${name}=${1k}",
+  ],
+  ["csparam", ".csparam x={r*2}", "A parameter that scripts see as a vector too.", ".csparam ${name}={${1}}"],
+  ["func", ".func f(x)={x*x}", "Defines a function for expressions.", ".func ${f}(${x})={${x*x}}"],
+  [
+    "model",
+    ".model name type (parameter=value ...)",
+    "Defines a device model. Its type fits the element: d, npn, nmos, njf, sw and so on.",
+    ".model ${name} ${type}(${})",
+  ],
+  [
+    "subckt macro",
+    ".subckt name ports [parameter=default] ... .ends",
+    "Starts a subcircuit, which X1 nodes name puts into the circuit.",
+    ".subckt ${name} ${in} ${out}\n${}\n.ends",
+  ],
+  ["ends eom", ".ends [name]", "Ends a subcircuit.", ".ends"],
+  ["if", ".if (condition) ... .elseif ... .else ... .endif", "Reads lines only if the condition holds.", ".if (${condition})\n${}\n.endif"],
+  ["elseif", ".elseif (condition)", "Another branch of .if.", ".elseif (${condition})"],
+  ["else", ".else", "The last branch of .if.", ".else"],
+  ["endif", ".endif", "Ends an .if.", ".endif"],
+];
+
+const FILES: Row[] = [
+  [
+    "include inc incl",
+    ".include file",
+    "Inserts a file. It must be one of the tabs, named by its path.",
+    ".include ${file}",
+  ],
+  [
+    "lib",
+    ".lib file section",
+    "Inserts the part of a file between .lib section and .endl.",
+    ".lib ${file} ${section}",
+  ],
+  ["endl", ".endl [section]", "Ends a library section.", ".endl"],
+  ["end", ".end", "Ends the netlist. Later statements are not read.", ".end"],
+];
+
+const SETTINGS: Row[] = [
+  [
+    "options option opt",
+    ".options name=value ...",
+    "Tolerances, iteration limits, integration method and temperatures.",
+    ".options ${reltol}=${1e-4}",
+  ],
+  ["temp", ".temp celsius", "The circuit temperature in degrees Celsius. It is 27 without this.", ".temp ${27}"],
+  ["ic", ".ic v(a)=1 ...", "Voltages held while a transient finds its starting point.", ".ic v(${a})=${0}"],
+  ["nodeset", ".nodeset v(a)=1 ...", "First guesses for the operating point.", ".nodeset v(${a})=${0}"],
+  ["global", ".global node ...", "Nodes that are the same inside every subcircuit.", ".global ${vdd}"],
+  ["title", ".title text", "Replaces the title from the first line.", ".title ${text}"],
+];
+
+const GROUPS: [CommandGroup, Row[]][] = [
+  ["Analyses", ANALYSES],
+  ["Results", RESULTS],
+  ["Definitions", DEFINITIONS],
+  ["Files", FILES],
+  ["Settings", SETTINGS],
+];
+
+export const COMMANDS: readonly CommandReference[] = GROUPS.flatMap(([group, rows]) =>
+  rows.map(([names, syntax, summary, template]) => {
+    const [name = "", ...aliases] = names.split(" ");
+    return { name, aliases, group, syntax, summary, template };
+  }),
+);
+
+/** What Ohmic knows but this page cannot do. Completion does not offer these. */
+const ELSEWHERE: readonly CommandReference[] = (
+  [
+    ["control", ".control ... .endc", "A script. Only the command line program runs scripts, not this page.", ""],
+    ["endc", ".endc", "Ends a .control script.", ""],
+    [
+      "osdi pre_osdi",
+      ".osdi file ...",
+      "Loads compiled Verilog-A models. This needs the command line program.",
+      "",
+    ],
+  ] satisfies Row[]
+).map(([names = "", syntax = "", summary = "", template = ""]) => {
+  const [name = "", ...aliases] = names.split(" ");
+  return { name, aliases, group: "Files", syntax, summary, template };
+});
+
+const BY_NAME = new Map(
+  [...COMMANDS, ...ELSEWHERE].flatMap((command) =>
+    [command.name, ...command.aliases].map((name) => [name, command] as const),
+  ),
+);
+
+/** Finds a statement by its name or another name for it, without the dot. */
+export function findCommand(name: string): CommandReference | undefined {
+  return BY_NAME.get(name.toLowerCase());
+}
+
+/** Statements that are read and only cause a warning. */
+export const WITHOUT_EFFECT = new Set(["width", "probe", "backanno", "wave"]);
+
+export const ANALYSIS_NAMES = ANALYSES.map(([name]) => name).filter((name) => name !== "step");
+
+/** The options with an effect: name, default, meaning. */
+export const OPTIONS: [name: string, initial: string, summary: string][] = [
+  ["reltol", "1e-3", "Relative tolerance of voltages and currents"],
+  ["vntol", "1u", "Absolute tolerance of voltages"],
+  ["abstol", "1p", "Absolute tolerance of currents"],
+  ["chgtol", "1e-14", "Absolute tolerance of charges"],
+  ["trtol", "7", "How far the error of a time step may exceed the tolerance"],
+  ["gmin", "1e-12", "Conductance across every junction"],
+  ["itl1", "100", "Iterations for an operating point"],
+  ["itl2", "100", "Iterations for a point of a DC sweep"],
+  ["itl4", "100", "Iterations for a time step"],
+  ["method", "trap", "Integration method: trap or gear"],
+  ["maxord", "2", "Highest order of integration, up to 6 with gear"],
+  ["moscharge", "meyer", "Gate charge of level 1 MOS transistors: meyer or conserving"],
+  ["temp", "27", "Circuit temperature in degrees Celsius"],
+  ["tnom", "27", "Temperature at which model parameters hold"],
+];

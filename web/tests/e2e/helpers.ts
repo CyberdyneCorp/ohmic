@@ -35,8 +35,9 @@ export const status = (page: Page) => readings(page).locator("[role=status]");
 
 /** Nothing sticks out sideways, and axe finds nothing. */
 export async function expectGoodPage(page: Page): Promise<void> {
-  const width = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  expect(width).toBeLessThanOrEqual(0);
+  // On a phone `innerWidth` grows with the page, so it cannot tell.
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations.map(({ id, nodes }) => [id, nodes.map(({ html }) => html)])).toEqual([]);
 }
