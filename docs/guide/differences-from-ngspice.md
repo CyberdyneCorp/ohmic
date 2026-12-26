@@ -59,6 +59,7 @@ These are errors that name the statement, unless noted.
 | `.ic` with `uic` at a capacitor given by an expression | The node starts at 0 V: the copy of its voltage that ngspice adds starts there | Starts from the given voltage |
 | Model beside an expression that varies, as in `R1 a b mod r={1k*(1+v(a))} w=1u` | Has no effect | The same, with a warning |
 | `w` and `l` on a diode of level 1, or only one of them at level 3 | Have no effect | The same, with a warning |
+| Breakdown of a diode | At level 1 `ibv` is the current at `bv` whatever the area is; at level 3 it counts per area. It is missed when `is` is not small: a tenth for `is=1e-4` and `ibv=1m` | `ibv` flows at `bv` per area, at both levels |
 | `m` on a level 3 diode with `w` and `l` | Counts twice | Counts once |
 | `.option scale` on `sa sb sd sc` of a BSIM4 transistor | Applies with version 4.5, but not with 4.6 to 4.8 | Applies with every version, as to the other lengths |
 | `nf` of 3, 6 or 7 from an expression, as in `nf={n}`, beside `sa`, `sb` and `sd` | Rounding makes it a little more than the whole number, and the stress counts one finger too many: 1.2 % of the current for a transistor of SKY130 | The number given |
