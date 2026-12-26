@@ -130,6 +130,22 @@ fn a_power_transistor_is_its_equivalent_circuit() {
     assert!((capacitance / (0.3e-6 * conductance) - 1.0).abs() < 1e-6);
 }
 
+/// `wd` takes its share from both sides of the channel at every level.
+#[test]
+fn lateral_diffusion_narrows_the_channel() {
+    for level in 1..=3 {
+        let current = |size: &str, extra: &str| {
+            let circuit = Circuit::new(&format!(
+                "vd d 0 2\nvg g 0 3\nm1 d g 0 0 mm l=2u {size}\n\
+                 .model mm nmos level={level} vto=1 tox=50n {extra}"
+            ));
+            circuit.query(&circuit.solve(), "m1", "id").unwrap()
+        };
+        let ratio = current("w=10u", "wd=1u") / current("w=8u", "");
+        assert!((ratio - 1.0).abs() < 1e-9, "level {level}: {ratio}");
+    }
+}
+
 /// `jssw` and `pbsw` count for the edges of the junctions.
 #[test]
 fn the_sidewall_has_its_own_junction() {

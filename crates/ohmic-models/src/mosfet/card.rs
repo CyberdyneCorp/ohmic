@@ -103,13 +103,12 @@ impl MosCard {
             thickness => Some(OXIDE_PERMITTIVITY / thickness),
         };
         let process = Process::read(r, physics, polarity, oxide, tnom.unwrap_or(nominal))?;
-        let [length_offset, width_offset, shift] = if physics == Physics::Empirical {
-            let mask = [r.or(&["xl"], 0.0)?, r.or(&["xw"], 0.0)?];
-            let diffusion = r.or(&["wd"], 0.0)?;
-            [mask[0], mask[1] - 2.0 * diffusion, r.or(&["delvto", "delvt0"], 0.0)?]
+        let [length_offset, mask, shift] = if physics == Physics::Empirical {
+            [r.or(&["xl"], 0.0)?, r.or(&["xw"], 0.0)?, r.or(&["delvto", "delvt0"], 0.0)?]
         } else {
             [0.0; 3]
         };
+        let width_offset = mask - 2.0 * r.or(&["wd"], 0.0)?;
         let flicker_law = r.choice(&["nlev"], &[2, 0, 1, 3])?;
         // The mobility is given in cm²/Vs.
         let mobility = r.positive(&["uo", "u0"], 600.0)? * 1e-4;

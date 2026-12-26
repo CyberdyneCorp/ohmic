@@ -11,7 +11,7 @@
 //!   has, where ngspice uses a constant current.
 //! - In forward body bias the derivative by the bulk voltage is exact.
 //! - `n`, `tt`, `jssw`, `pbsw`, `rg`, `rb` and `rds` act as PSpice and LTspice
-//!   document them; ngspice ignores them.
+//!   document them; ngspice ignores them. The same holds for `wd` at levels 1 and 2.
 //! - A channel length that lateral diffusion consumes is an error, not a warning.
 
 mod card;
