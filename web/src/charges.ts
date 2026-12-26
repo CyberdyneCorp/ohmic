@@ -1,7 +1,19 @@
-/** How fast charges move, and where they are on their tracks. */
+/** Charges that move along lines: how fast they are, and where. For the drawing and the page. */
 
-import type { GridPoint } from "../../contracts";
-import type { Track } from "./tracks";
+interface Point {
+  x: number;
+  y: number;
+}
+
+/** A line without branches, in grid steps. */
+export interface Line {
+  /** A closed one ends where it starts. */
+  path: readonly Point[];
+  length: number;
+  isClosed: boolean;
+  /** From and to where nothing is drawn, as distances from the start. */
+  gaps: readonly (readonly [number, number])[];
+}
 
 /** How the speed on the screen follows the current. The true one is in proportion. */
 export const SCALES = [
@@ -42,18 +54,18 @@ const EDGE = 0.45;
 
 export type Visit = (x: number, y: number, size: number) => void;
 
-/** The charges of one track. They move by what is added, so they never jump. */
+/** The charges of one line. They move by what is added, so they never jump. */
 export class Row {
-  readonly track: Track;
+  readonly line: Line;
   readonly spacing: number;
   readonly count: number;
   /** The distance of the first charge from the start, below `spacing`. */
   #offset: number;
 
-  constructor(track: Track, share = 0) {
-    this.track = track;
-    this.count = Math.max(1, Math.round(track.length / SPACING));
-    this.spacing = track.length / this.count;
+  constructor(line: Line, share = 0) {
+    this.line = line;
+    this.count = Math.max(1, Math.round(line.length / SPACING));
+    this.spacing = line.length / this.count;
     this.#offset = share * this.spacing;
   }
 
@@ -69,7 +81,7 @@ export class Row {
 
   /** Calls `visit` with the place and the size, up to 1, of each charge. */
   place(visit: Visit): void {
-    const { path, length } = this.track;
+    const { path, length } = this.line;
     let corner = 1;
     let passed = 0;
     for (let index = 0; index < this.count; index++) {
@@ -89,7 +101,7 @@ export class Row {
   }
 
   #sizeAt(along: number, length: number): number {
-    const { isClosed, gaps } = this.track;
+    const { isClosed, gaps } = this.line;
     // How far a charge is from where it must have vanished.
     let room = isClosed ? EDGE : Math.min(along, length - along);
     for (const [from, to] of gaps) room = Math.min(room, Math.max(from - along, along - to));
@@ -97,4 +109,10 @@ export class Row {
   }
 }
 
-const distance = (a: GridPoint, b: GridPoint): number => Math.hypot(a.x - b.x, a.y - b.y);
+const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
+
+export function lengthOf(path: readonly Point[]): number {
+  let sum = 0;
+  for (let at = 1; at < path.length; at++) sum += distance(path[at - 1]!, path[at]!);
+  return sum;
+}

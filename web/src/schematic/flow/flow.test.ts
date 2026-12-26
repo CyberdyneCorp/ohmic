@@ -192,12 +192,15 @@ describe("playing", () => {
 
 describe("what it shows", () => {
   test("says why there is nothing", () => {
-    expect(bar().textContent).toContain("Run the circuit to see its currents.");
+    expect(bar().hidden).toBe(true);
+    expect(toggle().title).toContain("Run the circuit to see its currents.");
     editor.showCurrents(result("ac"));
     expect(bar().textContent).toContain(".ac has no currents to show. Add .tran or .op.");
     expect(toggle().title).toContain(".ac has no currents");
     editor.showCurrents(null, "Because.");
     expect(bar().textContent).toContain("Because.");
+    editor.setDocument(loop);
+    expect(bar().hidden).toBe(true);
   });
 
   test("ends when a value changes, and goes on when parts only move", () => {

@@ -148,7 +148,7 @@ class SchematicEditor implements SchematicHandle {
     this.#saveNow();
     this.#draft = newDraftId();
     this.#forgetResults();
-    this.#flow.setResult(null);
+    this.#flow.forget();
     this.#session.open(completed(document));
     this.#read();
     this.#fit();

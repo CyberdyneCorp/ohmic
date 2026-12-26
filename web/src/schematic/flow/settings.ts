@@ -1,6 +1,6 @@
 /** What the browser remembers about the moving picture. */
 
-import { type ScaleName, SCALES } from "./motion";
+import { type ScaleName, SCALES } from "../../charges";
 
 const KEY = "ohmic.flow";
 

@@ -1,5 +1,6 @@
 /** Draws the moving picture on one canvas over the sheet. */
 
+import { Row, speedOf, strengthOf } from "../../charges";
 import type { GridPoint, SchematicWire } from "../../contracts";
 import { h } from "../../dom";
 import { findJunctions } from "../model/connectivity";
@@ -7,9 +8,8 @@ import { onWire } from "../model/geometry";
 import type { Circuit } from "../model/netlist";
 import type { Viewport } from "../view/viewport";
 import { coloursOf, type FlowColours, rampOf, voltColour } from "./colours";
-import { Row, speedOf, strengthOf } from "./motion";
 import type { Recording } from "./recording";
-import type { Plan } from "./tracks";
+import type { Plan, Track } from "./tracks";
 
 /** In grid steps. The wires of the sheet below are hidden meanwhile. */
 const WIRE = 0.2;
@@ -28,6 +28,7 @@ interface Bundle {
 export class Scene {
   readonly bundles: Bundle[];
   readonly rows: Row[];
+  readonly #tracks: Track[];
   readonly recording: Recording;
   /** Grid steps in a second on each track. */
   readonly speeds: Float64Array;
@@ -45,6 +46,7 @@ export class Scene {
     this.bundles.push({ node: -1, wires: others, junctions: [] });
     // The charges of tracks that are still there go on from where they were.
     const shares = new Map(before?.rows.map((row) => [keyOf(row), row.share]));
+    this.#tracks = plan.tracks;
     this.rows = plan.tracks.map((track) => {
       const row = new Row(track);
       return new Row(track, shares.get(keyOf(row)) ?? 0);
@@ -59,7 +61,7 @@ export class Scene {
     recording.read(time);
     this.rows.forEach((row, index) => {
       let current = 0;
-      for (const [pin, weight] of row.track.weights) current += weight * recording.currents[pin]!;
+      for (const [pin, weight] of this.#tracks[index]!.weights) current += weight * recording.currents[pin]!;
       const speed = speedOf(current, recording.reference, power);
       // The mean of the speeds at both ends of the frame, for even motion.
       row.move(((speed + speeds[index]!) / 2) * seconds);
@@ -68,7 +70,7 @@ export class Scene {
   }
 }
 
-const keyOf = ({ track: { path, length } }: Row): string => {
+const keyOf = ({ line: { path, length } }: Row): string => {
   const [first, second] = path;
   return [first?.x, first?.y, second?.x, second?.y, length.toFixed(3)].join(" ");
 };

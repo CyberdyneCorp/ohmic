@@ -4,12 +4,12 @@
  * playing and visible.
  */
 
+import { SCALES } from "../../charges";
 import type { OperatingValue, SimulationResult } from "../../contracts";
 import type { Circuit } from "../model/netlist";
 import type { Viewport } from "../view/viewport";
 import { Bar } from "./bar";
 import { Layer, Scene } from "./layer";
-import { SCALES } from "./motion";
 import { findCurrents, Recording } from "./recording";
 import { usualRate } from "./rates";
 import { loadSettings, saveSettings, type Settings } from "./settings";
@@ -43,6 +43,8 @@ export class Flow {
   #circuit: Circuit | null = null;
   #result: SimulationResult | null = null;
   #reason = NOT_RUN;
+  /** Whether this drawing has run. Until then the sheet has the room of the bar. */
+  #hasRun = false;
   #scene: Scene | null = null;
   /** Drawn while a part is dragged, when the wires are elsewhere. */
   #isMoved = false;
@@ -66,8 +68,7 @@ export class Flow {
       setRepeating: (isRepeating) => this.#set({ isRepeating }),
       setScale: (scale) => this.#set({ scale }),
     });
-    this.#bar.element.hidden = !this.isOn;
-    this.#bar.showReason(this.#reason);
+    this.#bar.element.hidden = true;
     this.#watcher =
       typeof IntersectionObserver === "undefined"
         ? null
@@ -111,7 +112,6 @@ export class Flow {
 
   toggle(): void {
     this.#set({ isOn: !this.isOn });
-    this.#bar.element.hidden = !this.isOn;
     this.#build();
     this.#events.turned(this.isOn);
   }
@@ -121,6 +121,15 @@ export class Flow {
     if (result === this.#result && reason === this.#reason) return;
     this.#result = result;
     this.#reason = reason;
+    this.#hasRun ||= result !== null || reason !== NOT_RUN;
+    this.#build();
+  }
+
+  /** Another drawing is opened. */
+  forget(): void {
+    this.#result = null;
+    this.#reason = NOT_RUN;
+    this.#hasRun = false;
     this.#build();
   }
 
@@ -177,6 +186,7 @@ export class Flow {
   #build(): void {
     const before = this.#scene;
     this.#scene = this.isOn ? this.#makeScene(before) : null;
+    this.#bar.element.hidden = !this.isOn || !this.#hasRun;
     const { recording } = this.#scene ?? {};
     if (this.#scene && recording) {
       this.#bar.showRamp(this.#layer.ramp(this.#scene));

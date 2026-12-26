@@ -1,10 +1,10 @@
 /** The controls of the moving picture: play, time, rate, repeat, scale and what the colours mean. */
 
+import { type ScaleName, SCALES } from "../../charges";
 import { h } from "../../dom";
 import { engineering } from "../../units";
 import { iconButton } from "../view/toolbar";
 import { icon } from "../view/icons";
-import { type ScaleName, SCALES } from "./motion";
 import { ratesAround } from "./rates";
 
 export interface BarActions {

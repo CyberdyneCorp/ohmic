@@ -1,5 +1,6 @@
 /** From a drawing to the tracks on which charges move, and what each one carries. */
 
+import { type Line, lengthOf } from "../../charges";
 import type { GridPoint } from "../../contracts";
 import { type PlacedPin, keyOf, onWire, pinsOf, toDrawing } from "../model/geometry";
 import { nameKeyOf } from "../model/connectivity";
@@ -11,14 +12,8 @@ import { type Edge, type Inflow, solveCurrents, type Weights } from "./solve";
 /** Units of a symbol for a grid step. */
 const UNIT = 10;
 
-/** A line without branches. The same current flows everywhere on it. */
-export interface Track {
-  /** In grid steps. A closed one ends where it starts. */
-  path: GridPoint[];
-  length: number;
-  isClosed: boolean;
-  /** From and to where nothing is drawn, as distances from the start. */
-  gaps: [number, number][];
+/** The same current flows everywhere on it. */
+export interface Track extends Line {
   /** By index in `Plan.pins`. Positive currents flow along the path. */
   weights: Weights;
 }
@@ -35,12 +30,6 @@ export interface Piece extends Edge {
 }
 
 const distance = (a: GridPoint, b: GridPoint): number => Math.hypot(a.x - b.x, a.y - b.y);
-
-export function lengthOf(path: readonly GridPoint[]): number {
-  let sum = 0;
-  for (let at = 1; at < path.length; at++) sum += distance(path[at - 1]!, path[at]!);
-  return sum;
-}
 
 const piece = (from: string, to: string, path: GridPoint[], gap?: Piece["gap"]): Piece => ({
   ...{ from, to, path, length: lengthOf(path) },
