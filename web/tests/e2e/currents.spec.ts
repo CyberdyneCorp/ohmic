@@ -124,7 +124,8 @@ test("nothing moves over a part that is being dragged", async ({ page, isMobile 
   test.skip(isMobile, "it has no mouse");
   await ready(page);
   await expect.poll(() => painted(page)).toBeGreaterThan(500);
-  const box = (await page.locator(".sch-part").nth(1).boundingBox())!;
+  // The symbol alone: the middle of a part with its words can be empty.
+  const box = (await page.locator(".sch-part").nth(1).locator("g").first().boundingBox())!;
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
   await page.mouse.move(x, y);
   await page.mouse.down();
