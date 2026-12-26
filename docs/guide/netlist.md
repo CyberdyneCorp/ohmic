@@ -92,7 +92,7 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Element | Syntax |
 | --- | --- |
 | Resistor | `R1 a b value [tc1= tc2= temp= m=]`. The value may be an expression of voltages, currents and `time`; then the resistor has no noise |
-| Capacitor | `C1 a b value [ic=]`. The value may be an expression of voltages, currents and `time`; then the current is that value times the slope of the voltage |
+| Capacitor | `C1 a b value [ic=]`. The value may be an expression of voltages, currents and `time`; then the current is that value times the slope of the voltage. `C1 a b q={expression}` gives the charge instead |
 | Inductor | `L1 a b value [ic=]` |
 | Coupling | `K1 L1 L2 k`, with `k` from -1 to 1 |
 | Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms] [pwr watts] [freq hertz]]`. With `portnum` it is a [port](analyses.md#s-parameters) |
@@ -285,6 +285,7 @@ The rules are those of ngspice. The part after the last point is a number. A car
 which belong to the bin and reach 1 nm further. Of several bins that fit, the last one in the netlist is
 taken. A model named `nch` itself goes first, and the innermost subcircuit that has either decides. The
 width is the whole `w`; with `.options wnflag=1` or `wnflag=1` on the element, a BSIM4 transistor uses `w/nf`.
+That is the default of the hspice [dialect](dialects.md).
 No bin for the size is an error. [Foundry models](pdk.md) shows how to use the libraries of open PDKs.
 
 ## Settings

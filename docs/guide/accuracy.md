@@ -14,7 +14,7 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `method` | `trap` | Integration: `trap` or `gear` |
 | `maxord` | 2 | Highest order of integration, up to 6 with `gear` |
 | `moscharge` | `meyer` | Gate charge of level 1 MOS transistors: `meyer` as in ngspice, or `conserving` |
-| `wnflag` | 0 | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
+| `wnflag` | 0, or 1 in the hspice dialect | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
 | `temp`, `tnom` | 27 °C | Circuit temperature, and the temperature at which model parameters hold |
 | `seed` | 1 | What [random values](netlist.md#random-values) start from: a whole number |
 

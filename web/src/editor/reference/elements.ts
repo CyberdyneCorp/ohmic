@@ -40,7 +40,7 @@ const ROWS: Row[] = [
     "c",
     "Capacitor",
     "C1 a b value [ic=]",
-    "The value is in farads. ic is the voltage at the start of .tran with uic.",
+    "The value is in farads, and may be an expression. q={expression} gives the charge instead. ic is the voltage at the start of .tran with uic.",
     "C${1} ${a} ${b} ${1n}",
     2,
     "c",

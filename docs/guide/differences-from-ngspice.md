@@ -16,9 +16,10 @@ These are errors that name the statement, unless noted.
   page also lists what differs from ngspice there.
 - MOSFET levels other than 1 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
   [power MOSFETs](netlist.md#power-mosfets), and other levels of the bipolar transistor and JFET.
-  Diodes have levels 1 and 3, the latter without `lm lp wm wp xm xp xom xoi xw`.
+  Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
+  be zero.
 - Frequency-dependent sources: `laplace`, `freq` and `hertz`.
-- Inductors whose value depends on voltages, currents or time, capacitors given by a charge `q=`, and `ddt()` in expressions.
+- Inductors whose value depends on voltages, currents or time, and `ddt()` in expressions.
 - Device quantities such as `@m1[gm]`, and expressions, in `.print ac` and the other small-signal results, and both
   together, as in `@m1[gm]*2`. These give a warning.
 - The contribution of each device to the noise (the last number of `.noise`). This gives a warning.
@@ -57,6 +58,9 @@ These are errors that name the statement, unless noted.
 | `m` on a capacitor whose value is an expression | Makes the current far too small | That of `m` capacitors |
 | Model beside an expression that varies, as in `R1 a b mod r={1k*(1+v(a))} w=1u` | Has no effect | The same, with a warning |
 | `m` on a level 3 diode with `w` and `l` | Counts twice | Counts once |
+| `cta ctp tpb tphp` of a diode with `tlevc=1` | Count from 27 °C, whatever `tnom` or `tref` is | Count from `tnom` |
+| `jsw` of a diode without `ns` | `n` in the exponential, but 1 in the temperature law. 3 % of that current for `tref=30` | `n` in both |
+| Slope of `pow(x, 3)` and other odd powers of a negative number, for `.ac` | The wrong sign | The derivative |
 | `.ac` of bipolar transistors, seen with `nkf` | Conductances not exactly the derivatives of its currents: up to 4 % off for those of GF180MCU | The derivatives |
 | `pwr` of a port in a transient | The voltage can contain that of the source before it in the netlist | Only that of the port |
 | `temp` and `dtemp` of a BSIM transistor | BSIM4 reads `dtemp` and does not use it; the others are errors | Applied |

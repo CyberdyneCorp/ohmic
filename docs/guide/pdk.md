@@ -35,6 +35,9 @@ Vg g 0 1
 - **Sizes** of SKY130 are in micrometres, because its library sets [`.option scale=1u`](netlist.md#settings). Those of
   GF180MCU are in metres and need their `u`.
 - **Dialect:** leave the default. The hspice [dialect](dialects.md) reads both libraries too, but starts at 25 °C.
+- **Fingers:** with `nf` above 1, add [`.option wnflag=1`](netlist.md#models-in-bins). The bin then follows from the width of
+  one finger, as in ngspice with `set ngbehavior=hsa`, which the PDKs advise. Without it, transistors with fingers get
+  another bin and wrong currents. The RF transistors of SKY130 have two to eight.
 - **Corners** are `tt ss ff sf fs` for SKY130 and `typical ss ff sf fs` for GF180MCU, which has resistors, capacitors,
   diodes and bipolar transistors in further sections, such as `res_typical`. `sky130A/libs.tech/combined` has a second
   library of SKY130, which loads twice as fast. Its models are other ones and give other currents.
@@ -75,6 +78,33 @@ The largest differences between both, for the 1.8 V transistors of SKY130 and th
 
 ngspice was started with `set ngbehavior=hsa`, as the PDKs advise. Statistical sections and mismatch were not compared,
 because the random numbers differ.
+
+### Other devices
+
+Each subcircuit of the libraries was also run once in both programs, for an operating point and `.ac` at 1 MHz:
+
+| | SKY130 | GF180MCU |
+| --- | --- | --- |
+| Subcircuits | 372 | 71 |
+| Run in both programs | 144 | 62 |
+| Fail in both: not in the section that was used, or no bin for the size | 226 | 9 |
+| Fail only in Ohmic | 2 | 0 |
+
+The currents of a device agree to 1e-3 of its largest one, or to 1e-13 A, except for these, all of which come from
+[differences](differences-from-ngspice.md#different-results) that Ohmic keeps:
+
+- **Diodes of SKY130, and what contains them,** such as `res_generic_pd` and the 20 V transistors: up to 0.8 % in
+  capacitance and 2 % in forward current. The cards have
+  `tref=30` with `tlevc=1`, and no `ns`.
+- **`res_high_po_*` of SKY130:** up to 0.3 % in `.ac`, from the slope of a cube of a negative number.
+- **Bipolar transistors of GF180MCU:** 0.6 to 4.4 % in `.ac`.
+
+These two of SKY130 do not run:
+
+- **`res_high_po`**, the resistor of any width. Its card has parameters such as `sw_et`, `p2` and `q2` of a nonlinear resistor.
+  ngspice leaves them out with a message and computes a linear one; Ohmic gives an error. The resistors of fixed
+  width, such as `res_high_po_0p35`, work.
+- **`diode_pw2nd` without a size.** Its default area is zero, which is an error. With `a=` it runs.
 
 ## Time
 

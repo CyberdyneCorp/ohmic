@@ -111,6 +111,7 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `DEV` and `LOT` tolerances | – | Warning; the nominal values are used | The same |
 | `T_MEASURED`, `T_ABS`, `T_REL_GLOBAL`, `T_REL_LOCAL` | – | Yes | Yes |
 | `L` and `W` on the card of a MOSFET | Yes | Yes | Yes |
+| Bin of a BSIM4 transistor by the width of one finger, `wnflag=1` | The default | – | – |
 | MOSFET levels beyond 1, BSIM3 and BSIM4 | Error; also 8 and 14 | Error; also 8 | Error |
 
 ### Statements
