@@ -129,9 +129,14 @@ web-test:
 web-e2e: web-build
     cd web && npx playwright install chromium && npm run test:e2e
 
+# Add the API documentation of the crates to web/dist, after `just web-build`.
+[group('web')]
+web-api:
+    npm --prefix web run api
+
 # Everything for the web page, as CI runs it.
 [group('web')]
-web-ci: web-lint web-test web-e2e
+web-ci: web-lint web-test web-e2e web-api
 
 # Everything CI runs, in the order that fails fastest.
 [group('quality')]
