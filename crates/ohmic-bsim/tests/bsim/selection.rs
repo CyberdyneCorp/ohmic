@@ -32,7 +32,7 @@ fn a_wrong_level_or_version_says_what_there_is() {
 #[test]
 fn a_bad_instance_parameter_is_named() {
     for (instance, card, expected) in [
-        ("nf=0.5", "nmos level=54", "`nf` = 0.5 must be 1 or more"),
+        ("nf=0.5", "nmos level=54", "`nf` = 0.5 must be from 1 to 100000"),
         ("rgatemod=7", "nmos level=54", "`rgatemod` = 7 is not supported"),
         ("nqsmod=2", "nmos level=8", "`nqsmod` = 2 is not supported"),
         ("ad=-1p", "pmos level=8", "`ad` = -0.000000000001 must be zero or more"),

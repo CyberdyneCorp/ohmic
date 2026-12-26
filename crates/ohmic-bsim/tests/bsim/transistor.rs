@@ -223,6 +223,12 @@ impl Transistor {
         self.circuit.batches.iter_mut().any(|batch| batch.set_parameter("m1", name, value).unwrap())
     }
 
+    /// Whether a parameter can take this value.
+    pub(crate) fn can_set(&mut self, name: &str, value: f64) -> bool {
+        let batches = &mut self.circuit.batches;
+        batches.iter_mut().all(|batch| batch.set_parameter("m1", name, value).is_ok())
+    }
+
     /// Checks at `count` random solutions that the matrices are the
     /// derivatives of the currents and charges, and that both add up to zero.
     pub(crate) fn check(&self, count: usize) {

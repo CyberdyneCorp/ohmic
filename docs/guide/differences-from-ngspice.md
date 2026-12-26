@@ -32,6 +32,7 @@ These are errors that name the statement, unless noted.
 | BSIM `version` 3.0 and 3.1 | Older equations | Error |
 | `acm=10` of BSIM3 | Junctions of undefined size | Error |
 | BSIM4 option that the version does not have, such as `mobmod=4` in 4.7 | The default value, with a message | Error |
+| BSIM4 `nf` above 100000 | Accepted. With `sa` and `sb` the time grows with `nf` | Error |
 | `alter` of `l` or `w` of a transistor with a [binned model](netlist.md#models-in-bins) | Changes to another bin, or goes on without a fitting one | Error when the size leaves the bin |
 | `--param` or a sweep of a parameter that does not exist | | Error |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |

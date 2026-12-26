@@ -452,6 +452,19 @@ fn only_parameters_without_an_effect_give_a_warning() {
     }
 }
 
+#[test]
+fn the_number_of_fingers_has_a_limit() {
+    // Each finger adds to the stress, so this one would never end.
+    let around = "w=1u l=0.1u sa=1u sb=1u sd=1u";
+    for count in ["1e16", "100001", "0.5"] {
+        let message = Transistor::load(&format!("{around} nf={count}"), &card("nmos ")).err();
+        assert!(message.is_some_and(|text| text.contains("must be from 1 to 100000")), "{count}");
+    }
+    let mut transistor = Transistor::load(&format!("{around} nf=2"), &card("nmos ")).unwrap();
+    assert!(!transistor.can_set("nf", 1e16));
+    assert!(transistor.can_set("nf", 4.0));
+}
+
 /// The parts of a current that a query has by name add up to that at the terminal.
 #[test]
 fn quantities_name_the_parts_of_a_current() {

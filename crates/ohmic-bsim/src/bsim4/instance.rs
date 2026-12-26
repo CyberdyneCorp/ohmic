@@ -58,6 +58,9 @@ pub(crate) struct BodyResistances {
     pub(crate) terminal_to_source: Option<f64>,
 }
 
+/// The largest number of fingers, far above that of any real transistor.
+const MOST_FINGERS: f64 = 1e5;
+
 /// Choices between equations, which override those of the card.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Switches {
@@ -113,11 +116,13 @@ impl Instance {
         Ok(instance)
     }
 
+    /// The work for the stress grows with the number of fingers, so it has a limit.
     pub(crate) fn check_fingers(&self, element: &str) -> SimResult<()> {
-        if self.fingers >= 1.0 {
+        if (1.0..=MOST_FINGERS).contains(&self.fingers) {
             return Ok(());
         }
-        Err(device_error(element, format!("`nf` = {} must be 1 or more", self.fingers)))
+        let message = format!("`nf` = {} must be from 1 to {MOST_FINGERS}", self.fingers);
+        Err(device_error(element, message))
     }
 }
 
