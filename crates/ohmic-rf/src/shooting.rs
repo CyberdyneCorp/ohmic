@@ -32,7 +32,7 @@ use ohmic_results::{Progress, Run};
 
 pub(crate) use self::cycle::Cycle;
 use self::mesh::Mesh;
-use self::pass::{Cargo, Column, Drift, Marcher, Origin, Sizes, Span, Trace};
+use self::pass::{Cargo, Column, Drift, Marcher, Origin, Rounding, Sizes, Span, Trace};
 use self::settle::{Settled, Watch, probed};
 use self::system::{Correction, States, System};
 use crate::orbit::Orbit;
@@ -599,12 +599,11 @@ impl<'a> Shooter<'a> {
             .zip(&sizes.unknowns)
             .map(|(info, &size)| self.accuracy.of_unknown(info.kind, size))
             .collect();
-        let mut start: Option<Column> = None;
+        let mut start: Option<[Column; 2]> = None;
         for _ in 0..LIGHT_PERIODS {
             self.origin.currents = trace.currents.last().cloned();
-            let column =
-                start.clone().unwrap_or_else(|| Column::new(vec![0.0; allowed.len()], 0.0));
-            let drift = Drift::new(&trace, column, allowed.clone());
+            let zero = || [(); 2].map(|()| Column::new(vec![0.0; allowed.len()], 0.0));
+            let drift = Drift::new(&trace, start.clone().unwrap_or_else(zero), allowed.clone());
             let mut cargo = Cargo { drift: Some(drift), ..Cargo::default() };
             let next = self.march(&mut cargo, run)?;
             let Some(Drift { column, mean, local, rounding, .. }) = cargo.drift else { break };
@@ -620,17 +619,21 @@ impl<'a> Shooter<'a> {
             }
             self.apply(&correction);
             if start.is_none() {
-                let error = system.correct(&column.charges);
-                start = Some(Column::new(error.charges, error.stretch));
+                start = Some([&column, &rounding.column].map(|column| {
+                    let error = system.correct(&column.charges);
+                    Column::new(error.charges, error.stretch)
+                }));
             }
         }
         self.origin.currents = None;
         Ok(None)
     }
 
-    /// Fails if rounding errors, whose squares by charge are given, decide the
-    /// start of the period.
-    fn check_digits(&self, system: &System, squares: &[f64], allowed: &[f64]) -> SimResult<()> {
+    /// Fails if rounding errors decide the solution at the start of the period or
+    /// on average over it.
+    fn check_digits(&self, system: &System, rounding: &Rounding, allowed: &[f64]) -> SimResult<()> {
+        let Rounding { squares, column, mean } = rounding;
+        self.check_effect(self.excess(column.stretch, mean, allowed))?;
         for sample in 0..ROUNDING_SAMPLES {
             let digit = |row: usize| rounding::digit(sample * squares.len() + row);
             let errors: Vec<f64> = squares
@@ -639,14 +642,18 @@ impl<'a> Shooter<'a> {
                 .map(|(row, square)| digit(row) * square.sqrt())
                 .collect();
             let Correction { stretch, end, .. } = system.correct(&errors);
-            let (effect, worst) = self.excess(stretch, &end, allowed);
-            if effect > rounding::LARGEST_EFFECT {
-                let name =
-                    if worst == 0 { "" } else { &self.circuit.topology.unknowns[worst].name };
-                return Err(rounding::refusal(".pss", name, effect));
-            }
+            self.check_effect(self.excess(stretch, &end, allowed))?;
         }
         Ok(())
+    }
+
+    /// Fails if the effect of rounding on an unknown is too large.
+    fn check_effect(&self, (effect, unknown): (f64, usize)) -> SimResult<()> {
+        if effect <= rounding::LARGEST_EFFECT {
+            return Ok(());
+        }
+        let name = if unknown == 0 { "" } else { &self.circuit.topology.unknowns[unknown].name };
+        Err(rounding::refusal(".pss", name, effect))
     }
 
     /// The largest error of the time steps in units of its tolerance, and the

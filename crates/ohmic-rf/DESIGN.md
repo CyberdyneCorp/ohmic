@@ -157,6 +157,9 @@ step of a period therefore begins with an implicit stage. `assess` takes the cur
 
 Where Newton's method fails within a step, the step is halved for good.
 
+The static currents are differences of charges over a step, so that a short step leaves them with large rounding errors. A step
+more than 1000 times as long as the one before, as after an edge, starts with an implicit stage, too.
+
 An oscillator has no corners, but it may have edges. Before the first correction, and wherever plain time steps go on, each period
 shows how far every unknown moves in each step. `Mesh::following` lays out the next steps so that none moves further than 2 %
 of its swing. Steps grow by a tenth of the distance from an edge, so that a correction that moves the edge a little does
@@ -198,11 +201,13 @@ times the true error of the amplitudes.
 
 ### Rounding
 
-`StageSolver` changes to twice the digits where a step needs them, and `solve_linearised` then uses the same factors. The charges
-at the ends of the steps still have ordinary digits. `add_rounding` sums the squares of the errors that rounding leaves in
-every charge: those of the parts that meet there, and of the currents unless these had more digits. The system for the start
-turns errors of this size and random signs into those of the solution. If one is above
-the tolerance, the analysis fails.
+`StageSolver` changes to twice the digits where a step needs them, and `solve_linearised` then uses the same factors. The
+charges at the ends of the steps still have ordinary digits. `add_rounding` sums the squares of the errors that rounding leaves
+in every charge: those of the parts that meet there, and of the currents unless these had more digits. The system for the start
+turns errors of this size and random signs into those of the solution at the ends of the period. A node may be held there and
+float in between, so the same errors are also carried along the period, and their mean magnitude counts. If one is above the
+tolerance, the analysis fails. Errors that cancel in the circuit do not cancel in the estimate, so that it may refuse a result
+that is right where a charge is more than 1e12 times that of the node it shows on.
 
 ### Limits
 

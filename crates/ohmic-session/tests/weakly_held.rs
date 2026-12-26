@@ -212,6 +212,40 @@ fn shooting_refuses_what_large_charges_hide() {
     assert!(outcome.error.is_none(), "{:?}", outcome.error);
 }
 
+/// Two nodes with a large capacitor between them. A switch holds them at both
+/// ends of the period, and two small capacitors in the middle of it, where they
+/// follow half of the sine.
+fn released(large: f64, small: f64, amperes: f64) -> AnalysisOutcome {
+    run(&format!(
+        "vc c 0 pulse(1 0 0.25m 1n 1n 0.498m 1m)\nvd d 0 sin(0 1 1k 0 0 90)\ns1 s 0 c 0 sw\n\
+         .model sw sw(vt=0.5 vh=0 ron=1 roff=1e20)\ni1 s b {amperes}\nrb b s 1k\n\
+         cb s b {large}\nc1 d s {small}\nc2 s 0 {small}\n.pss 1k 0 s 200 5"
+    ))
+}
+
+/// The ends of the period do not show the error, which is worth volts in between.
+#[test]
+fn shooting_sees_rounding_within_the_period() {
+    let error = released(1.0, 1e-15, 1e-3).error.unwrap().to_string();
+    assert!(error.contains("rounding errors decide"), "{error}");
+}
+
+/// The first long step after an edge of 1 ns takes no current from the steps
+/// within it: divided by their length, the last digit of a charge was worth 19 mV.
+#[test]
+fn a_long_step_after_an_edge_keeps_the_charge() {
+    let outcome =
+        released(0.008_031_293_760_684_564, 6.929_561_749_173_982e-14, 9.587_916_519_895_702e-5);
+    let times = column(&outcome, "pss", "time");
+    for (time, value) in times.iter().zip(column(&outcome, "pss", "v(s)")) {
+        let turn = time * 1e3 % 1.0;
+        if (0.26..0.74).contains(&turn) {
+            let expected = 0.5 * (std::f64::consts::TAU * turn).cos();
+            assert!((value - expected).abs() < 1e-3, "{value} instead of {expected} at {time}");
+        }
+    }
+}
+
 /// The sums happen to come out even, but the current of 50 A does not show the
 /// 0.2 pA that decide the voltage.
 #[test]
