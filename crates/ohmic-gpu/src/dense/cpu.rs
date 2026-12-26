@@ -8,12 +8,10 @@ use ohmic_base::CancelToken;
 use super::DEFAULT_BACKWARD_ERROR;
 use super::batch::{BatchSolution, BatchSolver, DenseBatch, MemberStatus, Processor};
 use super::elimination::{eliminate, tiny_pivot};
-use super::scaling::{Scaled, backward_error, residual};
+use super::refine::{Answer, MAX_REFINEMENTS};
+use super::scaling::{Scaled, residual};
 use crate::error::{GpuError, GpuResult};
 
-/// Corrections tried when the first answer misses the required accuracy. Each gains many digits
-/// unless the matrix is singular to working precision, so more would not help.
-const MAX_REFINEMENTS: usize = 3;
 /// Systems solved between two looks at the cancel token.
 const CANCEL_INTERVAL: usize = 256;
 
@@ -94,23 +92,19 @@ pub(super) fn solve_member(a: &[f64], b: &[f64], limit: f64) -> (MemberStatus, V
     if !a.iter().chain(b).all(|x| x.is_finite()) {
         return (MemberStatus::NonFinite, Vec::new());
     }
-    let mut x = match solve_once(a, b) {
-        Ok(x) => x,
+    let mut answer = match solve_once(a, b) {
+        Ok(x) => Answer::new(a, b, x),
         Err(unknown) => return (MemberStatus::Singular { unknown }, Vec::new()),
     };
-    let mut error = backward_error(a, b, &x);
     for _ in 0..MAX_REFINEMENTS {
-        if error <= limit {
+        if answer.error <= limit {
             break;
         }
-        let Ok(correction) = solve_once(a, &residual(a, b, &x)) else { break };
-        let candidate: Vec<f64> = x.iter().zip(&correction).map(|(v, d)| v + d).collect();
-        let candidate_error = backward_error(a, b, &candidate);
-        if candidate_error >= error {
-            break;
-        }
-        (x, error) = (candidate, candidate_error);
+        let Ok(correction) = solve_once(a, &residual(a, b, &answer.x)) else { break };
+        let Some(better) = answer.corrected(a, b, &correction, limit) else { break };
+        answer = better;
     }
+    let Answer { x, error } = answer;
     if error <= limit {
         (MemberStatus::Solved { by: Processor::Cpu, backward_error: error }, x)
     } else {

@@ -3,6 +3,7 @@
 use std::io::Write;
 use std::sync::Arc;
 
+use crate::amplifier::{AMPLIFIER_MATRIX, AMPLIFIER_SIDE};
 use ohmic_base::CancelToken;
 use ohmic_gpu::dense::{
     BatchSolution, BatchSolver, CpuSolver, DEFAULT_BACKWARD_ERROR, DenseBatch, GpuSolver,
@@ -18,8 +19,8 @@ fn gpus(test: &str) -> Vec<Arc<GpuContext>> {
     let mut adapters = list_adapters();
     adapters.retain(|gpu| !gpu.report.is_software());
     if adapters.is_empty() {
-        writeln!(std::io::stderr(), "skipped: {test}: no GPU found through Vulkan or Metal")
-            .unwrap();
+        let mut stderr = std::io::stderr();
+        writeln!(stderr, "skipped: {test}: no GPU found through Vulkan or Metal").unwrap();
     }
     adapters.iter().map(|gpu| Arc::new(GpuContext::open(gpu).unwrap())).collect()
 }
@@ -127,6 +128,23 @@ fn real_gpus_agree_with_the_cpu() {
                     );
                 }
             }
+        }
+    }
+}
+
+/// In a circuit that iterates, the nodes that sources hold do not move at all.
+#[test]
+fn real_gpus_correct_the_noise_of_unknowns_that_are_zero() {
+    let (matrix, side) = (AMPLIFIER_MATRIX, AMPLIFIER_SIDE);
+    let batch = DenseBatch::new(side.len(), matrix.repeat(100), side.repeat(100)).unwrap();
+    let cpu = CpuSolver::default().solve(&batch, &CancelToken::default()).unwrap();
+    assert_eq!(cpu.values(0).unwrap()[0], 0.0);
+    for gpu in gpus("noise") {
+        for precision in formats(&gpu) {
+            let options = GpuSolverOptions { precision: Some(precision), ..Default::default() };
+            let solution = solve(&gpu, options, &batch);
+            assert_eq!(solution.solved_by(Processor::Gpu), 100, "{precision:?}");
+            assert!((0..100).all(|member| solution.values(member).unwrap()[0] == 0.0));
         }
     }
 }
