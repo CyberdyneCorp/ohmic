@@ -137,6 +137,7 @@ impl Builder<'_> {
     }
 
     fn add(&mut self, instance: &CodeInstance) -> SimResult<()> {
+        self.layout.begin_device();
         let mut reader = Reader::new(&instance.name, &instance.model);
         match instance.model.kind.as_str() {
             "adc_bridge" => self.adc(instance, &mut reader)?,

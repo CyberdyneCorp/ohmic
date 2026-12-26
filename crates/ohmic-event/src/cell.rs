@@ -217,6 +217,16 @@ impl DeviceModel for Cell {
         &self.name
     }
 
+    fn controlled_slots(&self) -> Vec<MatrixSlot> {
+        let outputs = self.rows.iter().filter_map(|row| match row {
+            Row::Output(output) => Some(output.branch),
+            Row::Equation(_) => None,
+        });
+        let places = self.places.iter().flatten();
+        let columns = places.flat_map(|(_, _, slots)| slots.iter().copied());
+        outputs.flatten().chain(columns.flatten()).collect()
+    }
+
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         let (columns, rows) = (self.columns.len(), self.rows.len());
         let size = columns + 2 * rows * (1 + columns);
