@@ -142,6 +142,12 @@ pub(crate) fn find(
     let tight = settings::tightened(&circuit);
     let mut shooter = Shooter::new(&tight, request, &settled, accuracy)?;
     let mut refinements = 0;
+    if shooter.autonomous {
+        // Plain periods show where the edges are, for the first mesh. The
+        // settling may have measured a period too short to show one.
+        shooter.go_on(shooter.origin.clone(), request.frequency.recip(), run)?;
+        shooter.wait = 1;
+    }
     loop {
         let (system, trace) = shooter.converge(run)?;
         let Some(found) = shooter.assess(system, trace, run)? else { continue };
@@ -177,6 +183,8 @@ struct Shooter<'a> {
     states: States,
     span: Span,
     mesh: Mesh,
+    /// The fewest steps of a mesh.
+    points: usize,
     origin: Origin,
     /// The last start that no correction has touched, with its period, unless
     /// the circuit came to rest from there.
@@ -250,6 +258,7 @@ impl<'a> Shooter<'a> {
             states,
             span: Span { begin, period },
             mesh: Mesh::new(&corners, points),
+            points,
             trusted: Some((origin.clone(), period)),
             origin,
             last_excess: f64::INFINITY,
@@ -498,6 +507,9 @@ impl<'a> Shooter<'a> {
             if let Some(end) = trace.end() {
                 self.origin = end;
             }
+            if self.autonomous {
+                self.follow(&trace);
+            }
         }
         if self.autonomous {
             self.span.period = watch.measure(0.0, period).1;
@@ -511,6 +523,28 @@ impl<'a> Shooter<'a> {
         self.wait = (2 * self.wait).min(LONGEST_WAIT);
         self.origin.currents = None;
         Ok(())
+    }
+
+    /// Shortens the steps of an oscillator where a waveform has an edge.
+    fn follow(&mut self, trace: &Trace) {
+        let values = |unknown: usize| trace.points.iter().map(move |point| point.x[unknown]);
+        let mut moves = vec![0.0; trace.points.len()];
+        for (unknown, info) in self.circuit.topology.unknowns.iter().enumerate().skip(1) {
+            let least = values(unknown).fold(f64::INFINITY, f64::min);
+            let most = values(unknown).fold(f64::NEG_INFINITY, f64::max);
+            // A smaller swing is none.
+            let floor = self.accuracy.of_unknown(info.kind, least.abs().max(most.abs()));
+            let swing = (most - least).max(10.0 * floor);
+            let before = values(unknown).next_back().into_iter().chain(values(unknown));
+            for (moved, (value, before)) in moves.iter_mut().zip(values(unknown).zip(before)) {
+                *moved = f64::max(*moved, (value - before).abs() / swing);
+            }
+        }
+        let mesh = self.mesh.following(&moves, self.points);
+        let is_affordable = settings::check_storage(self.circuit, mesh.len()).is_ok();
+        if is_affordable && mesh.len() <= MOST_STEPS {
+            self.mesh = mesh;
+        }
     }
 
     /// Whether the circuit is back where it was only after two of the present

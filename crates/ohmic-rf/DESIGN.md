@@ -157,6 +157,18 @@ step of a period therefore begins with an implicit stage. `assess` takes the cur
 
 Where Newton's method fails within a step, the step is halved for good.
 
+An oscillator has no corners, but it may have edges. Before the first correction, and wherever plain time steps go on, each period
+shows how far every unknown moves in each step. `Mesh::following` lays out the next steps so that none moves further than 2 %
+of its swing. Steps grow by a tenth of the distance from an edge, so that a correction that moves the edge a little does
+not leave it among long ones. A smooth oscillation keeps its even steps. What this changed, in circuits with 200 to 8000 points:
+
+| Oscillators | Found with even steps | With steps that follow | Time for all |
+| --- | --- | --- | --- |
+| 42 Schmitt triggers, edges of 1 us, 100 ns and 10 ns in 220 us | 27 | 38 | 239 s, 78 s |
+| 84 multivibrators with bipolar and MOS transistors | 57 | 78 | 438 s, 126 s |
+
+With `reltol=1e-3`, the median error of the frequency of 29 of these multivibrators fell from 9e-5 to 2e-5.
+
 ### Derivatives
 
 Both stages have the matrix `C + d h G`, whose factors are there after each solution. A column of the derivative costs two
@@ -194,8 +206,8 @@ the tolerance, the analysis fails.
 
 ### Limits
 
-- Relaxation oscillators whose edges are far shorter than the steps make the end of a period a rough function of its start. The corrections
-  then stay above the tolerance, and the analysis fails.
+- Edges of 1e-4 of the period and less make the end of a period a rough function of its start, also with steps that follow
+  them. The corrections then may stay above the tolerance, and the analysis fails.
 - Memory and time grow with the square of the number of charges and more. GMRES without a dense matrix is not done.
 - Multipliers belong to the last iterate. Those of an oscillator exclude the phase: its direction is known, and is taken out
   of the end of the period. What the phase itself is multiplied by, 1 in theory, shows the error of the derivatives.
@@ -437,7 +449,6 @@ cargo test --release -p ohmic-rf --test references -- --ignored --nocapture
 - Harmonic balance: circuits with sharp edges in many places. GMRES then needs a preconditioner that knows how the matrix changes
   over time. A chain of 400 inverters and a bipolar astable multivibrator with 60 harmonics do not converge, and an ideal switch
   gives an estimated error above 1.
-- Shooting for relaxation oscillators with very short edges, with a mesh that follows them.
 - Whether a steady state found by harmonic balance is stable. Shooting tells.
 - Cancelling during a direct factorisation of harmonic balance; it is noticed after it.
 - Two tones in oscillators, more than two tones, and shooting for two tones.

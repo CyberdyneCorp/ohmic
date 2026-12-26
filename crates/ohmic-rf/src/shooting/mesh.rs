@@ -4,6 +4,12 @@
 const FEWEST_STEPS: usize = 4;
 /// Corners closer than this share of the period are one.
 const SPACING: f64 = 1e-10;
+/// How far an unknown may move in a step of a mesh that follows the waveforms,
+/// as a share of its swing.
+const LARGEST_MOVE: f64 = 0.02;
+/// How much longer steps of such a mesh get with the distance from a short one,
+/// as a share of this distance. An edge that moves a little then stays among short steps.
+const GROWTH: f64 = 0.1;
 /// The shortest step as a share of the period.
 const SHORTEST: f64 = 1e-13;
 /// Most pieces that one refinement makes of a step.
@@ -80,6 +86,49 @@ impl Mesh {
             [Step { width: ahead, at_corner }, Step { width: width - ahead, at_corner: false }]
         };
         Self { steps: self.steps.iter().flat_map(divide).collect() }
+    }
+
+    /// The mesh for a period without corners whose waveforms move by the shares
+    /// `moves` of their swing in the steps of this one. It has `points` steps
+    /// or more, which are even but for edges.
+    pub(super) fn following(&self, moves: &[f64], points: usize) -> Self {
+        let wanted = |(step, moved): (&Step, &f64)| {
+            let edge = step.width * LARGEST_MOVE / moved.max(f64::MIN_POSITIVE);
+            edge.clamp(2.0 * SHORTEST, (points as f64).recip())
+        };
+        let mut widths: Vec<f64> = self.steps.iter().zip(moves).map(wanted).collect();
+        // Twice around, as the period goes on from its end to its start.
+        let count = widths.len();
+        let mut limit = |at: usize, beside: usize| {
+            let most = widths[beside] + GROWTH * self.steps[beside].width;
+            widths[at] = widths[at].min(most);
+        };
+        (0..2 * count).for_each(|k| limit((k + 1) % count, k % count));
+        (0..2 * count).rev().for_each(|k| limit(k % count, (k + 1) % count));
+
+        let shares = || self.steps.iter().zip(&widths).map(|(step, width)| step.width / width);
+        let total: f64 = shares().sum();
+        // The small part keeps rounding errors from adding a step.
+        let pieces = (total - 1e-6).ceil();
+        let mut ends = Vec::with_capacity(pieces as usize);
+        let (mut start, mut done) = (0.0, 0.0);
+        for (step, share) in self.steps.iter().zip(shares()) {
+            loop {
+                let next = (ends.len() + 1) as f64 / pieces * total;
+                if next > done + share || ends.len() + 1 >= pieces as usize {
+                    break;
+                }
+                ends.push(start + step.width * (next - done) / share);
+            }
+            start += step.width;
+            done += share;
+        }
+        ends.push(1.0);
+        let starts = std::iter::once(0.0).chain(ends.iter().copied());
+        let widths = ends.iter().zip(starts).map(|(end, start)| end - start);
+        Self {
+            steps: widths.enumerate().map(|(k, width)| Step { width, at_corner: k == 0 }).collect(),
+        }
     }
 
     /// Halves a step. Returns false if it is too short for that.
@@ -188,6 +237,27 @@ mod tests {
         assert_eq!(fine.len(), 5 + 3 + 1 + 5 * 3);
         assert!(fine.step(0).at_corner && fine.step(12).at_corner && !fine.step(1).at_corner);
         assert_eq!(mesh.refined(&local, 9.0, 2.0).len(), 5 + 3 + 2 + 5 * 3);
+    }
+
+    #[test]
+    fn steps_follow_an_edge() {
+        // Half of the swing in the third step.
+        let even = Mesh::new(&[], 100);
+        assert_eq!(even.following(&[0.01; 100], 100).len(), 100);
+        let mut moves = [0.0; 100];
+        moves[2] = 0.5;
+        let mesh = even.following(&moves, 100);
+        let starts = mesh.starts();
+        let within = starts.iter().filter(|start| (0.02..0.03).contains(*start)).count();
+        assert!((25..=26).contains(&within), "{within}");
+        let widths: Vec<f64> = mesh.steps.iter().map(|step| step.width).collect();
+        let pairs = widths.iter().zip(widths.iter().cycle().skip(1));
+        assert!(widths.iter().all(|&width| width > 0.0 && width < 0.010_1));
+        // Those beside the edge are short, too, also across the end.
+        let growth = pairs.map(|(a, b)| f64::max(a / b, b / a)).fold(0.0, f64::max);
+        assert!(growth < 4.0 && widths[0] < 0.004, "{growth} {widths:?}");
+        assert!((ends(&mesh).last().unwrap() - 1.0).abs() < 1e-14);
+        assert_eq!(mesh.steps.iter().filter(|step| step.at_corner).count(), 1);
     }
 
     #[test]

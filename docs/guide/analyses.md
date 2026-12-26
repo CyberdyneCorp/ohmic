@@ -205,16 +205,16 @@ networks and resonators. One that settles in a few periods is as fast or faster 
 | `angle1`, ... | The angles of these multipliers in degrees. 180 means that the disturbance changes its sign every period, others that it turns |
 | `phase` | Only for an oscillator: the multiplier of its phase. The exact value is 1, and the distance from it tells how good the other multipliers are. A smaller `reltol` or more `points` improve it |
 
-- `points` is the least number of time steps in a period. Corners of waveforms get steps of their own, there are at least 8
+- `points` is the least number of time steps in a period. Corners of sources get steps of their own, there are at least 8
   steps per period of the highest harmonic, and steps are divided until `error` is within `reltol`.
 - `tolerance` limits the last correction of the state, relative to the largest value in the period.
 - A frequency guess that is too low by a whole factor still gives the true fundamental, if it is the true one within the
   first 24 harmonics.
 - A driven circuit that repeats only after two or more periods has no stable state with the period given, and `stable` is 0
   then. Ask for a half or a third of the frequency.
-- Relaxation oscillators need steps that resolve their edges. A Schmitt trigger of 4.6 kHz with edges of about 1 us converges
-  with 2000 `points` or more, and not always with 200 or 400. If its edges take 10 ns, most attempts fail, also with 8000.
-  This is an error, never a wrong result; use `.tran` then.
+- The steps of an oscillator follow its edges: none takes a signal further than about 2 % of its swing. So 200 `points` are
+  enough for a Schmitt trigger of 4.6 kHz with edges of 1 us or 100 ns. If its edges take 10 ns, about one attempt in three still
+  fails. This is an error, never a wrong result; try another guess of the frequency or number of `points`, or use `.tran`.
 - An ideal inductor across a voltage source keeps any direct current it once had, so there is no single steady state. This
   is an error; a small series resistance helps. So is an oscillation that dies out.
 - Oscillators with crystals take thousands of periods to settle, which `.pss` saves, but may need more than 50
