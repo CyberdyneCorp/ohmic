@@ -11,10 +11,13 @@ use ohmic_syntax::{Definition, Element, Node, Statement, Subcircuit, Value, Word
 use crate::args::Flat;
 use crate::code;
 use crate::command::Requests;
+use crate::detach::Port;
+use crate::element::{Digital, is_supply};
 use crate::link::Link;
+use crate::outline::MainElement;
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
-use crate::scope::{Scope, ScopeId, Scopes};
+use crate::scope::{Ports, Scope, ScopeId, Scopes};
 
 /// Deepest nesting of subcircuit instances.
 const MAX_DEPTH: usize = 100;
@@ -37,6 +40,8 @@ pub(crate) struct ElementInfo {
 pub(crate) struct Draft {
     pub(crate) spec: ElementSpec,
     pub(crate) link: Link,
+    /// The port of the main circuit behind each terminal.
+    pub(crate) ports: Vec<Option<Port>>,
 }
 
 /// An `A` element, complete except for references to other elements.
@@ -60,12 +65,16 @@ pub(crate) struct Elaborator {
     pub(crate) digital: HashMap<Unknown, Span>,
     pub(crate) globals: HashSet<String>,
     pub(crate) elements: HashMap<String, ElementInfo>,
+    /// See [`Deck::main`](crate::Deck::main).
+    pub(crate) main: Vec<MainElement>,
     /// The degrees of all transfer functions together. Each needs as much memory
     /// as an element, so they share its limit.
     pub(crate) states: usize,
     pub(crate) drafts: Vec<Draft>,
     pub(crate) code_drafts: Vec<CodeDraft>,
     pub(crate) lines: Vec<LineInstance>,
+    /// The digital devices of `PSpice`.
+    pub(crate) primitives: Digital,
     /// Branches of the inductors that a `K` names.
     pub(crate) coupled: HashSet<Option<Unknown>>,
     pub(crate) options: Options,
@@ -86,10 +95,15 @@ pub(crate) struct Elaborator {
     /// Whether an element was left out because of an error. References to
     /// missing elements and nodes are then not worth reporting.
     pub(crate) incomplete: bool,
+    /// The nodes that the present statement has named so far, with the port of
+    /// the main circuit behind each.
+    pub(crate) named: Vec<(Unknown, Option<Port>)>,
+    /// The instances in the main circuit, with the number of their ports.
+    pub(crate) main_instances: Vec<(String, usize)>,
     depth: usize,
     instances: usize,
     /// Set when a limit is reached; expansion stops.
-    aborted: bool,
+    pub(crate) aborted: bool,
 }
 
 /// What HSPICE simulates at by default, and takes as the temperature of models.
@@ -105,10 +119,12 @@ impl Elaborator {
             digital: HashMap::new(),
             globals: HashSet::new(),
             elements: HashMap::new(),
+            main: Vec::new(),
             states: 0,
             drafts: Vec::new(),
             code_drafts: Vec::new(),
             lines: Vec::new(),
+            primitives: Digital::default(),
             coupled: HashSet::new(),
             options: Options::default(),
             requests: Requests::default(),
@@ -119,6 +135,8 @@ impl Elaborator {
             has_global_parameters: false,
             written: HashMap::new(),
             incomplete,
+            named: Vec::new(),
+            main_instances: Vec::new(),
             depth: 0,
             instances: 0,
             aborted: false,
@@ -169,6 +187,7 @@ impl Elaborator {
         parameters.extend(self.scopes.temperature.map(|value| (TEMPERATURE.to_owned(), value)));
         self.transient = self.transient_times(top, &active);
         self.statements(top, &active);
+        self.finish_digital();
         self.check_digital_nodes();
         self.link_elements();
         self.check_requests();
@@ -193,16 +212,28 @@ impl Elaborator {
         }
     }
 
+    /// Whether a limit was reached.
+    pub(crate) const fn is_aborted(&self) -> bool {
+        self.aborted
+    }
+
     fn statements(&mut self, scope: ScopeId, statements: &[&Statement]) {
         for statement in statements {
             if self.aborted || self.scopes.is_stopped() {
                 return;
             }
+            if let Statement::Element(element) = statement
+                && self.is_main(scope)
+            {
+                self.main.push(MainElement::new(element));
+            }
             match statement {
                 Statement::Element(element) if element.letter() == 'x' => {
+                    self.named.clear();
                     self.incomplete |= self.instance(scope, element).is_none();
                 }
                 Statement::Element(element) => {
+                    self.named.clear();
                     self.incomplete |= self.element(scope, element).is_none();
                 }
                 Statement::Command(command) => self.command(scope, command),
@@ -228,21 +259,71 @@ impl Elaborator {
             return None;
         };
         let (expected, found) = (definition.ports.len(), flat.positional.len());
-        if expected != found {
+        let most = expected + definition.optional.len();
+        if !(expected..=most).contains(&found) {
+            let range = if most > expected { format!(" to {most}") } else { String::new() };
             let message =
-                format!("`{}` has {expected} ports, but {found} nodes are given", name.text);
+                format!("`{}` has {expected}{range} ports, but {found} nodes are given", name.text);
             self.scopes.error(code::WRONG_PORTS, message, element.span);
             return None;
         }
-        self.check_limits(element)?;
-        let mut ports = HashMap::new();
-        for (port, value) in definition.ports.iter().zip(flat.positional) {
-            let node = self.terminal(caller, &value)?;
-            ports.insert(port.text.clone(), node);
+        self.check_limits(element.span)?;
+        let name = &element.name.text;
+        let mut ports = Ports::default();
+        if caller == ScopeId::MAIN {
+            self.main_instances.push((name.clone(), flat.positional.len()));
         }
-        let path = format!("{}{}.", self.scopes[caller].path, element.name.text);
+        let names = definition.ports.iter().chain(definition.optional.iter().map(|(port, _)| port));
+        for (index, (port, value)) in names.zip(flat.positional).enumerate() {
+            let origin = self.origin(caller, (name, index), &value);
+            ports.origins.extend(origin.map(|origin| (port.text.clone(), origin)));
+            self.connect_port(&mut ports, port, caller, &value)?;
+            self.name_ports(caller, &port.text);
+        }
         let (given, copies) = self.instance_values(caller, &definition, &flat.assigned)?;
         let multiplier = self.scopes[caller].multiplier * copies;
+        self.place(caller, name, (enclosing, &definition), ports, given, multiplier);
+        Some(())
+    }
+
+    /// Connects a port with a node of `scope`.
+    fn connect_port(
+        &mut self,
+        ports: &mut Ports,
+        port: &Word,
+        scope: ScopeId,
+        value: &Value,
+    ) -> Option<()> {
+        if let Value::Word(word) = value
+            && let Err(full) = self.locate(scope, &word.text)
+            && is_supply(&full)
+            && self.is_digital_global(&full)
+        {
+            self.note_node(scope, word);
+            ports.unused.insert(port.text.clone(), full);
+            return Some(());
+        }
+        let node = self.terminal(scope, value)?;
+        ports.nodes.insert(port.text.clone(), node);
+        Some(())
+    }
+
+    /// Expands a subcircuit whose ports and parameters are known.
+    pub(crate) fn place(
+        &mut self,
+        caller: ScopeId,
+        name: &str,
+        (enclosing, definition): (ScopeId, &Subcircuit),
+        mut ports: Ports,
+        given: Vec<(String, f64)>,
+        multiplier: f64,
+    ) {
+        for (port, node) in &definition.optional {
+            if !ports.nodes.contains_key(&port.text) && !ports.unused.contains_key(&port.text) {
+                let _ = self.connect_port(&mut ports, port, enclosing, &Value::Word(node.clone()));
+            }
+        }
+        let path = format!("{}{name}.", self.scopes[caller].path);
         let mut instance = Scope::instance(path, caller, enclosing);
         (instance.ports, instance.multiplier) = (ports, multiplier);
         let scope = self.scopes.add(instance);
@@ -250,9 +331,23 @@ impl Elaborator {
             self.scopes.give(scope, &name, value);
         }
         self.depth += 1;
-        self.expand(scope, &definition);
+        self.expand(scope, definition);
         self.depth -= 1;
-        Some(())
+        // What comes next is no part of the last statement in there.
+        self.named.clear();
+    }
+
+    /// The port of the main circuit behind a port of an instance, which `value`
+    /// connects. There is only one if somebody wants to know the currents there.
+    fn origin(&self, caller: ScopeId, (name, index): (&str, usize), value: &Value) -> Option<Port> {
+        if !self.scopes.context.terminal_currents {
+            return None;
+        }
+        if caller == ScopeId::MAIN {
+            return Some((name.to_owned(), index));
+        }
+        let Value::Word(word) = value else { return None };
+        self.scopes[caller].ports.origins.get(&word.text).cloned()
     }
 
     fn expand(&mut self, scope: ScopeId, definition: &Subcircuit) {
@@ -275,7 +370,7 @@ impl Elaborator {
         self.statements(scope, &active);
     }
 
-    fn check_limits(&mut self, element: &Element) -> Option<()> {
+    pub(crate) fn check_limits(&mut self, span: Span) -> Option<()> {
         self.instances += 1;
         let message = if self.depth == MAX_DEPTH {
             format!("subcircuits nest more than {MAX_DEPTH} levels deep; does one contain itself?")
@@ -285,7 +380,7 @@ impl Elaborator {
         } else {
             return Some(());
         };
-        self.scopes.error(code::CIRCUIT_LIMIT, message, element.span);
+        self.scopes.error(code::CIRCUIT_LIMIT, message, span);
         self.aborted = true;
         None
     }
@@ -327,7 +422,11 @@ impl Elaborator {
         copies.filter(|_| complete).map(|copies| (given, copies))
     }
 
-    fn find_subcircuit(&self, scope: ScopeId, name: &str) -> Option<(ScopeId, Arc<Subcircuit>)> {
+    pub(crate) fn find_subcircuit(
+        &self,
+        scope: ScopeId,
+        name: &str,
+    ) -> Option<(ScopeId, Arc<Subcircuit>)> {
         self.scopes
             .enclosing(scope)
             .find_map(|id| self.scopes[id].subcircuits.get(name).map(|found| (id, found.clone())))
@@ -337,8 +436,20 @@ impl Elaborator {
     pub(crate) fn add(&mut self, info: ElementInfo, spec: ElementSpec, link: Link) -> Option<()> {
         self.register(info, &spec.name)?;
         self.connected.extend(&spec.terminals);
-        self.drafts.push(Draft { spec, link });
+        let ports = self.ports_behind(&spec.terminals);
+        self.drafts.push(Draft { spec, link, ports });
         Some(())
+    }
+
+    /// The port of the main circuit behind each terminal of the present element.
+    /// Where one node was named several times, the terminals have its names in turn.
+    fn ports_behind(&self, terminals: &[Unknown]) -> Vec<Option<Port>> {
+        let port = |(index, node): (usize, &Unknown)| {
+            let turn = terminals[..index].iter().filter(|before| *before == node).count();
+            let mut names = self.named.iter().filter(|(named, _)| named == node);
+            names.nth(turn).and_then(|(_, port)| port.clone())
+        };
+        terminals.iter().enumerate().map(port).collect()
     }
 
     /// Adds a finished `A` element.
@@ -368,7 +479,10 @@ impl Elaborator {
             let message = format!("the netlist has more than {limit} elements");
             let mut found = Diagnostic::error(code::CIRCUIT_LIMIT, message, info.span);
             if self.states > 0 {
-                found = found.with_help("a transfer function counts once more for each degree");
+                found = found.with_help(
+                    "a transfer function counts once more for each degree, and a digital device for \
+                     each eight nodes",
+                );
             }
             self.scopes.reports.push(found);
             self.aborted = true;
@@ -380,14 +494,18 @@ impl Elaborator {
 
     /// Marks the digital nodes. A node cannot be analog as well.
     fn check_digital_nodes(&mut self) {
+        let help = if self.scopes.dialect == Dialect::Pspice {
+            "connect the two sides with an `N` or `O` device, or with a `U` such as `BUF`"
+        } else {
+            "connect the two sides with an `adc_bridge` or `dac_bridge`"
+        };
         for (&node, &span) in &self.digital {
             if self.connected.contains(&node) {
                 let name = self.layout.name(node).to_owned();
                 let message = format!("the node `{name}` is digital here but analog elsewhere");
-                self.scopes.reports.push(
-                    Diagnostic::error(code::WRONG_PORTS, message, span)
-                        .with_help("connect the two sides with an `adc_bridge` or `dac_bridge`"),
-                );
+                self.scopes
+                    .reports
+                    .push(Diagnostic::error(code::WRONG_PORTS, message, span).with_help(help));
             }
             self.layout.make_digital(node);
         }
@@ -395,15 +513,41 @@ impl Elaborator {
 
     /// The node that `value` names, created on first use.
     pub(crate) fn terminal(&mut self, scope: ScopeId, value: &Value) -> Option<Unknown> {
-        if let Value::Word(Word { text, .. }) = value {
-            return Some(self.node(scope, text));
+        if let Value::Word(word) = value {
+            self.note_node(scope, word);
+            let node = self.node(scope, &word.text);
+            self.named.push((node, self.scopes[scope].ports.origins.get(&word.text).cloned()));
+            return Some(node);
         }
         let message = "expected the name of a node";
         self.scopes.error(code::INCOMPLETE_ELEMENT, message, value.span());
         None
     }
 
-    fn node(&mut self, scope: ScopeId, name: &str) -> Unknown {
+    fn is_main(&self, scope: ScopeId) -> bool {
+        self.scopes[scope].path.is_empty()
+    }
+
+    /// Notes that an element of the main circuit names a node.
+    pub(crate) fn note_node(&mut self, scope: ScopeId, word: &Word) {
+        if self.is_main(scope)
+            && let Some(element) = self.main.last_mut()
+        {
+            element.nodes.push((word.clone(), None));
+        }
+    }
+
+    /// Notes which port the newest nodes of an element of the main circuit belong to.
+    pub(crate) fn name_ports(&mut self, scope: ScopeId, port: &str) {
+        if self.is_main(scope)
+            && let Some(element) = self.main.last_mut()
+        {
+            let new = element.nodes.iter_mut().rev().take_while(|(_, port)| port.is_none());
+            new.for_each(|(_, name)| *name = Some(port.to_owned()));
+        }
+    }
+
+    pub(crate) fn node(&mut self, scope: ScopeId, name: &str) -> Unknown {
         match self.locate(scope, name) {
             Ok(node) => node,
             Err(full) => {
@@ -418,13 +562,17 @@ impl Elaborator {
     /// error is its full name.
     pub(crate) fn locate(&self, scope: ScopeId, name: &str) -> Result<Unknown, String> {
         // A port may be called `gnd`; then it is whatever it is connected to.
-        if let Some(&node) = self.scopes[scope].ports.get(name) {
+        let ports = &self.scopes[scope].ports;
+        if let Some(&node) = ports.nodes.get(name) {
             return Ok(node);
+        }
+        if let Some(full) = ports.unused.get(name) {
+            return self.nodes.get(full).copied().ok_or_else(|| full.clone());
         }
         if matches!(name, "0" | "gnd") {
             return Ok(Unknown::GROUND);
         }
-        let full = if self.globals.contains(name) {
+        let full = if self.globals.contains(name) || self.is_digital_global(name) {
             name.to_owned()
         } else {
             format!("{}{name}", self.scopes[scope].path)

@@ -19,12 +19,9 @@ These are errors that name the statement, unless noted.
   levels of the JFET other than 1 and 2 and of the MESFET other than 1.
   Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
   be zero.
-- Sources with a table over frequency, `freq`, and the variable `hertz`. [Transfer functions](netlist.md#transfer-functions)
-  must be ratios of polynomials.
-- Inductors whose value depends on voltages, currents or time, and `ddt()` in expressions.
-- Device quantities such as `@m1[gm]`, and expressions, in `.print ac` and the other small-signal results, and both
-  together, as in `@m1[gm]*2`. These give a warning.
-- The contribution of each device to the noise (the last number of `.noise`). This gives a warning.
+- [Transfer functions](netlist.md#transfer-functions) other than ratios of polynomials with a delay.
+- Device quantities such as `@m1[gm]`, and expressions, in the results of `.tf`, `.sens`, `.pz`, `.sp`, `.pss`, `.hb` and
+  `.pnoise`, and expressions of noise results, as in `onoise_spectrum*2`. These give a warning.
 
 ## Stricter
 
@@ -57,9 +54,16 @@ These are errors that name the statement, unless noted.
 | `.pnoise` | Not in release 47 | [Noise around a periodic steady state](analyses.md#noise-around-a-steady-state), and phase noise of oscillators. The form of the statement is that of `.noise` with further settings by name, and not that of another simulator |
 | `.param` in a branch of `.if` that is not taken | Still applies | Has no effect |
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
-| `dtemp`, `tc1` and `tc2` on a resistor or capacitor whose value is an expression | Have no effect | Applied |
+| `dtemp`, `tc1` and `tc2` on a resistor, capacitor or inductor whose value is an expression | Have no effect | Applied |
 | `m` on a capacitor whose value is an expression | Makes the current far too small | That of `m` capacitors |
 | `.ic` with `uic` at a capacitor given by an expression | The node starts at 0 V: the copy of its voltage that ngspice adds starts there | Starts from the given voltage |
+| `ddt(x)` in an expression | A difference that lags by about a step: that of a 1 V sine at 1 kHz was 59 V/s at the crest | The derivative at the time shown |
+| `ddt(x)` in `.ac` and the other small-signal analyses | 0 | `s x` |
+| `hertz` in `.tran`, `.disto`, `.pz` and `.sens ... ac` | 0 or the last frequency used, without a message | [Error](netlist.md#sources-over-frequency) |
+| `hertz` in an `.op` after an `.ac` | The last frequency of the `.ac` | 0 |
+| `sqrt(x)` and `log10(x)` of a complex vector | The square root may be the other of the two, and the angle of the logarithm is not divided by `ln(10)` | The principal value of both in `.print ac` |
+| `idt` and `sdt` in expressions, `flux=` of an inductor | Not known | [Work](netlist.md#elements) |
+| `vc1 vc2` on the card of a capacitor, `il1 il2` on that of an inductor | Ignored, with a message | The coefficients of PSpice |
 | Model beside an expression that varies, as in `R1 a b mod r={1k*(1+v(a))} w=1u` | Has no effect | The same, with a warning |
 | `w` and `l` on a diode of level 1, or only one of them at level 3 | Have no effect | The same, with a warning |
 | Breakdown of a diode | At level 1 `ibv` is the current at `bv` whatever the area is; at level 3 it counts per area. It is missed when `is` is not small: a tenth for `is=1e-4` and `ibv=1m` | `ibv` flows at `bv` per area, at both levels |
@@ -221,5 +225,9 @@ not row by row.
 - `.print` and `.save` take expressions such as `v(a)-v(b)` as they stand. ngspice needs `par('v(a)-v(b)')`, which works
   too. An operator after a variable always goes on with the expression: `v(a) -v(b)` is one output.
 - `.print` for an analysis chooses the columns of that analysis only.
+- With a last number, `.noise` has the columns of ngspice for each element and mechanism, except those that are always zero
+  because the element has no such noise. BSIM transistors have names like the others, `onoise_m1_id` instead of
+  `onoise.m1.id`. An element in a subcircuit is `onoise_x1.r1` instead of `onoise_r.x1.r1`.
+- `sqrt(v(a))` of a small signal is the principal root. ngspice often shows the other one, but the principal one for `v(a)^0.5`.
 - In a sweep every point is its own plot in the raw file.
 - `.step`, `sweep` after an analysis and `ohmic sweep` have no counterpart in ngspice, where a script does this.

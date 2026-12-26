@@ -68,6 +68,10 @@ impl Compiler<'_> {
             }),
             "log" => self.signed_log(name, Unary::Ln, 1.0, arguments, span),
             "log10" => self.signed_log(name, Unary::Log10, 1.0, arguments, span),
+            // Of a small signal it is the same as in every other dialect.
+            "db" if self.environment.is_output() => {
+                self.single(name, Unary::SignedDecibel, arguments, span)
+            }
             "db" => self.signed_log(name, Unary::Log10, 20.0, arguments, span),
             "pow" => self.two(name, arguments, span, |it, x, y| {
                 let whole = it.unary(Unary::Truncate, y, span);
@@ -87,7 +91,14 @@ impl Compiler<'_> {
             "pwrs" => self.pair(name, Binary::SignedPower, arguments, span),
             "limit" => self.median(name, arguments, span),
             "stp" => self.single(name, Unary::IsPositive, arguments, span),
-            // The parts of a number that is always real here.
+            // The parts of a small signal, or of a number that is always real.
+            "p" if self.environment.is_output() => self.single(name, Unary::Phase, arguments, span),
+            "r" if self.environment.is_output() => {
+                self.single(name, Unary::RealPart, arguments, span)
+            }
+            "img" if self.environment.is_output() => {
+                self.single(name, Unary::ImaginaryPart, arguments, span)
+            }
             "m" => self.single(name, Unary::Abs, arguments, span),
             "r" => self.one(name, arguments, span, |_, x| x),
             "p" | "img" => self.one(name, arguments, span, |_, _| Operand::Constant(0.0)),

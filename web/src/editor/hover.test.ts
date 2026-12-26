@@ -23,6 +23,11 @@ test.each([
   expect(found?.title).toBe(title);
 });
 
+test("the level of its card tells which model a name stands for", () => {
+  const text = "t\nQ1 c b 0 fast\n.model fast npn(is=1f\n+ level=4)";
+  expect(explainAt({ text, files: {} }, null, text.indexOf("fast"))?.title).toBe("Bipolar transistor, VBIC");
+});
+
 test("the range is the word, and other words have no box", () => {
   const { from = 0, to = 0 } = at("tanh") ?? {};
   expect(text.slice(from, to)).toBe("tanh");

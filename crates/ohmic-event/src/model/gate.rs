@@ -33,8 +33,7 @@ impl Gate {
     fn level(&self, inputs: &[Level]) -> Level {
         let inputs = inputs.iter().copied();
         let level = match self.function {
-            // All are true when none is false.
-            Function::And => !Level::any(inputs.map(|input| !input)),
+            Function::And => Level::all(inputs),
             Function::Or => Level::any(inputs),
             Function::Xor => Level::odd(inputs),
         };

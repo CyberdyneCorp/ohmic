@@ -20,6 +20,9 @@ const LONGEST_NAME: usize = 512;
 /// Finds and reads every file that a netlist names: includes, library
 /// sections and the tables of digital sources. The errors are shown to
 /// whoever wrote the netlist.
+///
+/// The [guide to the library](https://cyberdynecorp.github.io/ohmic/docs/library/loading/#files-from-memory)
+/// has a complete example with files in memory.
 pub trait NetlistFiles: Debug + Send + Sync {
     /// Finds the file that a statement means by `path`, which was joined to the
     /// folder of the file that names it. The result identifies the file: two
@@ -136,7 +139,17 @@ impl Default for LoadLimits {
     }
 }
 
-/// The surroundings in which a netlist is loaded.
+/// The surroundings in which a netlist is loaded. The default is right for a netlist
+/// of the person who runs the program. For one from somebody else, set `files`,
+/// `limits` and `cancel`:
+///
+/// ```
+/// use ohmic_circuit::{LoadContext, LoadLimits};
+///
+/// let limits = LoadLimits { elements: 1_000, ..LoadLimits::default() };
+/// let context = LoadContext { limits, ..LoadContext::default() };
+/// # assert_eq!(context.limits.elements, 1_000);
+/// ```
 #[derive(Clone, Debug)]
 pub struct LoadContext {
     /// Where files come from.
@@ -148,13 +161,22 @@ pub struct LoadContext {
     /// The program that the netlist was written for. Without one, the netlist
     /// decides with `.options dialect=...`, or else it is that of ngspice.
     pub dialect: Option<Dialect>,
+    /// Whether to prepare for reporting the current into every terminal. This
+    /// takes one more evaluation of the devices for every time point.
+    pub terminal_currents: bool,
 }
 
 /// Reads any file, for netlists of the person who runs the program.
 impl Default for LoadContext {
     fn default() -> Self {
         let cancel = CancelToken::default();
-        Self { files: Arc::new(AnyFile), limits: LoadLimits::default(), cancel, dialect: None }
+        Self {
+            files: Arc::new(AnyFile),
+            limits: LoadLimits::default(),
+            cancel,
+            dialect: None,
+            terminal_currents: false,
+        }
     }
 }
 

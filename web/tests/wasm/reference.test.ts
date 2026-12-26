@@ -3,7 +3,7 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { ANALYSIS_NAMES, COMMANDS, OPTIONS } from "../../src/editor/reference/commands";
 import { ELEMENTS, SOURCE_WORDS, WAVEFORMS } from "../../src/editor/reference/elements";
-import { CONSTANTS, FUNCTIONS } from "../../src/editor/reference/functions";
+import { CONSTANTS, FUNCTIONS, RANDOM_FUNCTIONS } from "../../src/editor/reference/functions";
 import { MODELS } from "../../src/editor/reference/models";
 import { loadWasm, simulate } from "./load";
 
@@ -44,6 +44,20 @@ const USERS: Record<string, string> = {
   ...{ lcouple: "A1 (a 0) (o 0) x\nR9 o 0 1", capacitoric: "A1 (a 0) x", capacitor: "A1 (a 0) x" },
   ...{ inductoric: "A1 (b 0) x\nR9 a b 1", inductor: "A1 (b 0) x\nR9 a b 1", cmeter: "A1 a o x", lmeter: "A1 a o x" },
 };
+const PSPICE = ".options dialect=pspice";
+const digital = (device: string) => `${PSPICE}\n.model t ugate\n.model i uio\nU1 ${device}`;
+const states = (values: string) =>
+  ["0", "1", "x", "r", "f", "z"].map((name, at) => `s${at}name=${name} ${values.replaceAll("s-", `s${at}`)}`);
+Object.assign(USERS, {
+  ugate: digital("BUF p g $D_HI y x i"),
+  utgate: digital("BUF3 p g $D_HI $D_HI y x i"),
+  ueff: digital("DFF(1) p g $D_HI $D_HI $D_HI $D_HI q $D_NC x i"),
+  ugff: digital("DLTCH(1) p g $D_HI $D_HI $D_HI $D_HI q $D_NC x i"),
+  udly: digital("DLYLINE p g $D_HI y x i"),
+  uio: digital("BUF p g $D_HI y t x"),
+  dinput: digital("BUF p g $D_HI y t i\nN1 a 0 b x dgtlnet=y i\nR9 b 0 1"),
+  doutput: digital("BUF p g y z t i\nO1 a 0 x dgtlnet=y i"),
+});
 const VALUES: Record<string, string> = {
   ...{ level: "1", inertial_delay: "true", quasimod: "1", fraction: "false", num_coeff: "[1]", den_coeff: "[1 1]" },
   ...{ int_ic: "[0]", in_gain: "1", in_offset: "0", input_file: "x.txt", tnom: "27", tref: "27" },
@@ -54,6 +68,8 @@ const VALUES: Record<string, string> = {
 
 /** What a card must have before the simulator looks at the rest. */
 const NEEDED: Record<string, string[]> = {
+  dinput: states("s-rlo=1 s-rhi=1"),
+  doutput: states("s-vlo=0 s-vhi=1"),
   limit: ["out_lower_limit=0", "out_upper_limit=1"],
   s_xfer: ["num_coeff=[1]", "den_coeff=[1 1]"],
   d_source: ["input_file=x.txt"],
@@ -163,6 +179,10 @@ test("functions and constants", () => {
     // `acosh` starts at 1.
     const first = name === "acosh" ? "2+v(a)" : "v(a)";
     const values = [first, "0", "1", "2", "3"].slice(0, count).join(",");
+    expect([name, said(`${name}(${values})`)]).toEqual([name, ""]);
+  }
+  for (const [name, syntax] of RANDOM_FUNCTIONS) {
+    const values = ["1", "0.1", "3"].slice(0, syntax.split(",").length).join(",");
     expect([name, said(`${name}(${values})`)]).toEqual([name, ""]);
   }
   for (const [name] of CONSTANTS) expect([name, said(name)]).toEqual([name, ""]);

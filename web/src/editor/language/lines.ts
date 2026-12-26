@@ -25,6 +25,8 @@ export interface SourceLines {
 }
 
 const SPACE = /\s/;
+/** The global nodes of digital devices in PSpice, which begin with a `$`. */
+const PSPICE_NODE = /^\$(?:g_\w|d_(?:hi|lo|x|nc)\b)/i;
 const PATHS = new Set([".include", ".inc", ".lib"]);
 
 export function firstWord(text: string): string {
@@ -43,7 +45,7 @@ export function commentStart(line: string): number {
     const character = line[at];
     const spaced = at === 0 || /[ \t,]/.test(line[at - 1] ?? "");
     if (character === ";") return at;
-    if (character === "$" && spaced) return at;
+    if (character === "$" && spaced && !PSPICE_NODE.test(line.slice(at))) return at;
     if (character === "/" && line[at + 1] === "/" && (spaced || !isPath)) return at;
     if (character === "'" || character === '"') {
       // A quote that is not closed on this line is an ordinary character.

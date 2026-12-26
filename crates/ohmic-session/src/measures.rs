@@ -70,6 +70,17 @@ impl Session {
     }
 }
 
+/// The names in a statement, in lower case.
+fn words(text: &str) -> impl Iterator<Item = String> {
+    let is_end = |c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.'));
+    text.split(is_end).map(str::to_lowercase)
+}
+
+/// Whether `name` is the part of an element in one of [`TOTALS`].
+fn is_part(name: &str) -> bool {
+    TOTALS.iter().any(|total| name.strip_prefix(total).is_some_and(|rest| rest.starts_with('_')))
+}
+
 /// Reports malformed statements and statements for an analysis that the
 /// netlist does not request, which would otherwise vanish without a word.
 pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
@@ -111,6 +122,9 @@ pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
         };
         if analysis == "noise" && (!requested("noise") || deck.analyses.iter().any(has_totals)) {
             known.extend(TOTALS.map(|name| (name.to_owned(), 1.0)));
+            // The parts of the elements get their names when the analysis runs.
+            let words = deck.measures.iter().flat_map(|(text, _)| words(text));
+            known.extend(words.filter(|word| is_part(word)).map(|word| (word, 1.0)));
         }
         for diagnostic in ohmic_measure::evaluate(&deck.measures, &table, &known, deck.dialect).1 {
             if !found.contains(&diagnostic) {

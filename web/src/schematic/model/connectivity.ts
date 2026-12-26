@@ -3,6 +3,7 @@
  * wires that only cross, without an end of one on the other, stay apart.
  */
 
+import { lowerName } from "./case";
 import type { GridPoint, SchematicDocument, SchematicWire } from "../../contracts";
 import { endsAt, keyOf, onWire, type PlacedPin, pinsOf } from "./geometry";
 
@@ -37,10 +38,10 @@ const isGround = ({ component: { kind, name } }: PlacedPin): boolean =>
 export const isGroundName = (name: string): boolean => /^(0|gnd)$/i.test(name.trim());
 
 /** Pins far apart that share a name: every ground, and labels of one name. */
-function nameKey(pin: PlacedPin): string | null {
+export function nameKeyOf(pin: PlacedPin): string | null {
   if (isGround(pin)) return "name:0";
   const { kind, name } = pin.component;
-  return kind === "label" && name.trim() !== "" ? `name:${name.trim().toLowerCase()}` : null;
+  return kind === "label" && name.trim() !== "" ? `name:${lowerName(name.trim())}` : null;
 }
 
 /** The nets that have pins, in the order of the components. */
@@ -56,7 +57,7 @@ export function findNets({ components, wires }: SchematicDocument): Net[] {
     }
   }
   for (const pin of pins) {
-    const name = nameKey(pin);
+    const name = nameKeyOf(pin);
     if (name) groups.join(keyOf(pin.at), name);
   }
   const nets = new Map<string, Net>();

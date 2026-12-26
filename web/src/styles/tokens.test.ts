@@ -45,6 +45,9 @@ const drawings: [string, string][] = [
   ["focus", "paper"],
   ["screen-focus", "screen"],
   ["edge", "panel"],
+  ...["volt-below", "volt-zero", "volt-above", "charge"].map((name): [string, string] => [name, "paper"]),
+  // The rim keeps a charge apart from every wire.
+  ...["volt-below", "volt-zero", "volt-above", "charge"].map((name): [string, string] => [name, "charge-edge"]),
 ];
 
 describe.each([

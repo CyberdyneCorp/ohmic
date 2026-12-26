@@ -16,8 +16,9 @@ use ohmic_syntax::{Command, Statement, Value};
 
 use crate::args::Flat;
 use crate::code;
+use crate::derived::Derived;
 use crate::elaborate::Elaborator;
-use crate::request::{Derived, FourierRequest, Save, Step, Sweep};
+use crate::request::{FourierRequest, Save, Step, Sweep};
 use crate::scope::ScopeId;
 
 /// What the netlist asks for besides its elements.

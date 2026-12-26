@@ -88,6 +88,7 @@ impl Request {
             limits: sizes,
             cancel: cancel.clone(),
             dialect: self.dialect,
+            terminal_currents: false,
         };
         let (session, loaded) =
             Session::parse_in(PathBuf::from(NAME), self.text, &self.parameters, context);

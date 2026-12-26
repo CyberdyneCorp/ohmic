@@ -37,8 +37,8 @@ const ANALYSES: Row[] = [
   ],
   [
     "noise",
-    ".noise v(out[,ref]) V1 dec|oct|lin points start stop",
-    "Noise density at the output, and referred to the source V1.",
+    ".noise v(out[,ref]) V1 dec|oct|lin points start stop [every]",
+    "Noise density at the output, and referred to the source V1. A last 1 adds the part of each element.",
     ".noise v(${out}) ${V1} dec ${20} ${10} ${1meg}",
   ],
   [
@@ -114,7 +114,7 @@ const RESULTS: Row[] = [
   [
     "print",
     ".print analysis v(out) ...",
-    "Marks signals of one analysis as the wanted ones. Also vm, vdb, vp, vr and vi of complex values.",
+    "Marks signals of one analysis as the wanted ones. Also vm, vdb, vp, vr and vi of complex values, and expressions such as db(v(a)/v(b)) or @m1[gm]*2.",
     ".print ${tran} v(${out})",
   ],
   ["plot", ".plot analysis v(out) ...", "The same as .print.", ".plot ${tran} v(${out})"],
@@ -152,7 +152,7 @@ const FILES: Row[] = [
   [
     "include inc incl",
     ".include file",
-    "Inserts a file. It must be one of the tabs, named by its path.",
+    "Inserts a file. In the simulator of the page it must be one of the tabs, named by its path.",
     ".include ${file}",
   ],
   [
@@ -195,7 +195,7 @@ export const COMMANDS: readonly CommandReference[] = GROUPS.flatMap(([group, row
 );
 
 /** What only netlists of HSPICE have, or this page cannot do. Completion does not offer these. */
-const UNUSUAL: readonly CommandReference[] = (
+export const ELSEWHERE: readonly CommandReference[] = (
   [
     [
       "data",
@@ -221,7 +221,7 @@ const UNUSUAL: readonly CommandReference[] = (
 });
 
 const BY_NAME = new Map(
-  [...COMMANDS, ...UNUSUAL].flatMap((command) =>
+  [...COMMANDS, ...ELSEWHERE].flatMap((command) =>
     [command.name, ...command.aliases].map((name) => [name, command] as const),
   ),
 );
@@ -253,4 +253,7 @@ export const OPTIONS: [name: string, initial: string, summary: string][] = [
   ["scale", "1", "Factor on the sizes of transistors, resistors, capacitors and diodes"],
   ["temp", "27", "Circuit temperature in degrees Celsius"],
   ["tnom", "27", "Temperature at which model parameters hold"],
+  ["wnflag", "0", "With 1, the bin of a BSIM4 transistor follows from w/nf"],
+  ["seed", "1", "What random values start from: a whole number"],
+  ["dialect", "ngspice", "The language of the netlist: ngspice, hspice, pspice or ltspice"],
 ];

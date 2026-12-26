@@ -305,7 +305,9 @@ describe("problems", () => {
   test("labels are checked", () => {
     const withLabels = (...labels: ReturnType<typeof label>[]) =>
       messages(drawing([...complete, ...labels], loop));
-    expect(withLabels(label("a b", 0, 0))).toEqual(['Label "a b": use letters, digits and _ only']);
+    expect(withLabels(label("a b", 0, 0))).toEqual([
+      'Label "a b": spaces, commas, brackets and quotes cannot be in the name of a node',
+    ]);
     expect(withLabels(label("x", 0, 0), label("y", -5, 0))).toEqual([
       "The node x has a second name, y",
     ]);

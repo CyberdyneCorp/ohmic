@@ -1,15 +1,16 @@
 //! Transient analysis.
 
-use ohmic_base::{SimError, SimResult};
+use ohmic_base::{SimError, SimResult, Unknown};
 use ohmic_device::{Circuit, Integration, Options, UnknownKind};
 use ohmic_results::{Progress, Quantity, Run};
 
 use crate::breakpoints::Breakpoints;
+use crate::currents::Currents;
 use crate::evaluate::{Conditions, Solution};
 use crate::floating;
 use crate::integrate::{Candidate, Formula, History, Truncation};
 use crate::mixed::{self, EventRows};
-use crate::newton::{ChargeTerm, Newton, Problem, Start, charge_name, is_recoverable};
+use crate::newton::{ChargeTerm, Held, Newton, Problem, Start, charge_name, is_recoverable};
 use crate::op::{self, Search};
 use crate::output::{self, RowWriter};
 use crate::stepper::{Proposal, StepLimits, Stepper};
@@ -91,20 +92,29 @@ pub(crate) fn run_to_end(
     uic: bool,
     run: &mut Run<'_>,
 ) -> SimResult<Solution> {
+    crate::toolkit::forbid_frequency(circuit, "an analysis in time")?;
     let mut newton = Newton::new(circuit)?;
-    let (solution, charge) = if uic {
+    let (solution, charge, currents) = if uic {
         let (solution, charge) = initial_state(circuit, &mut newton)?;
         // The time steps leave open what an operating point would.
         let conditions = Conditions::new(circuit, true);
         if let Some(warning) = floating::find(circuit, &conditions, &solution) {
             run.observer.warning(&warning);
         }
-        (solution, charge)
+        let currents = Currents::new(circuit).and_then(|mut currents| {
+            currents.begin_from(&conditions, &solution, window.longest).ok().map(|()| currents)
+        });
+        (solution, charge, currents)
     } else {
         let search = Search::new(circuit, true, run.cancel);
         let mut solution = search.solve(&mut newton, run.observer)?;
         newton.evaluation.settle(circuit, &search.conditions, &mut solution)?;
-        (solution, newton.evaluation.q.clone())
+        let currents = Currents::new(circuit).and_then(|mut currents| {
+            currents.at_rest(&search.conditions, &solution).ok()?;
+            currents.begin(window.longest);
+            Some(currents)
+        });
+        (solution, newton.evaluation.q.clone(), currents)
     };
 
     newton.begin_steps(circuit, &Conditions::new(circuit, true));
@@ -122,9 +132,19 @@ pub(crate) fn run_to_end(
     let extra = uic.then_some(window.step);
     let spacing = CORNER_SPACING * limits.shortest;
     let breakpoints = Breakpoints::new(circuit, window.stop, extra, spacing);
+    let derivatives = &circuit.topology.derivatives;
+    let derivatives: Vec<_> = derivatives
+        .iter()
+        .filter(|(_, is_damped)| *is_damped)
+        .map(|(row, _)| (*row, 0.0))
+        .collect();
     let mut march = March {
         history: History::new(&solution.x, &charge, window.longest),
-        formula: Formula::new(charge.len()),
+        formula: Formula::new(
+            charge.len(),
+            derivatives.iter().map(|(row, _)| row.index()).collect(),
+        ),
+        derivatives,
         rates: Vec::with_capacity(charge.len()),
         stepper: Stepper::new(limits),
         longest: window.longest,
@@ -132,6 +152,7 @@ pub(crate) fn run_to_end(
         newton,
         solution,
         spare: None,
+        currents,
     };
     let mut writer = RowWriter::default();
     let mut rows = EventRows::new(&circuit.topology, &march.solution.x);
@@ -139,6 +160,7 @@ pub(crate) fn run_to_end(
     // step has been solved, so a row at time zero would show wrong voltages.
     if window.start <= 0.0 && !uic {
         writer.real(run, Some(0.0), &march.solution.x)?;
+        march.write_currents(run)?;
     }
     while march.stepper.time() < window.stop {
         march.advance(&breakpoints, run)?;
@@ -146,6 +168,9 @@ pub(crate) fn run_to_end(
         let changes = march.newton.events.as_ref().map_or(&[][..], |events| events.changes());
         let point = (time, &march.solution.x[..]);
         rows.write(run, &mut writer, window.start, point, changes)?;
+        if time >= window.start {
+            march.write_currents(run)?;
+        }
         writer.progress(run, time / window.stop);
     }
     run.observer.progress(&Progress::Finished(march.newton.work));
@@ -154,18 +179,18 @@ pub(crate) fn run_to_end(
 }
 
 /// The state at time zero under `uic`: node voltages from `.ic`, inductor
-/// currents from their `ic` parameter, and everything else zero. An internal
+/// currents and integrals from their `ic` parameter, and everything else zero. An internal
 /// node can follow the terminal it lies behind.
 fn initial_state(circuit: &Circuit, newton: &mut Newton) -> SimResult<(Solution, Vec<f64>)> {
     op::check_pins(circuit)?;
     let conditions = Conditions::new(circuit, true);
     let mut solution = Solution::zero(&circuit.topology);
     for (index, info) in circuit.topology.unknowns.iter().enumerate() {
-        if info.kind == UnknownKind::Current {
+        // An integral in an expression is an internal node with an `ic`.
+        if info.kind == UnknownKind::Current || info.name.contains('#') {
             let cx = conditions.at(&solution, true);
-            let current =
-                circuit.batches.iter().find_map(|batch| batch.query(&info.name, "ic", &cx));
-            solution.x[index] = current.unwrap_or(0.0);
+            let given = circuit.batches.iter().find_map(|batch| batch.query(&info.name, "ic", &cx));
+            solution.x[index] = given.unwrap_or(0.0);
         }
     }
     for &(node, voltage) in &circuit.initial_conditions {
@@ -203,12 +228,17 @@ struct March<'a> {
     stepper: Stepper,
     history: History,
     formula: Formula,
+    /// The unknowns with an equation of a derivative, and the 0 from which the
+    /// formula counts them.
+    derivatives: Vec<(Unknown, f64)>,
     /// Rates of change of the charges at the newest point.
     rates: Vec<f64>,
     /// The last accepted point.
     solution: Solution,
     /// The point before it, whose storage the next one uses again.
     spare: Option<Solution>,
+    /// The currents into the terminals at that point, if somebody wants them.
+    currents: Option<Currents<'a>>,
 }
 
 impl March<'_> {
@@ -286,6 +316,7 @@ impl March<'_> {
                 history: &self.formula.history,
                 accepted: &self.solution.state,
             }),
+            derivatives: Held { conductance: self.formula.excess(), nodes: &self.derivatives },
             ..Problem::at_rest(
                 Conditions { time: proposal.time, ..Conditions::new(self.circuit, true) },
                 &[],
@@ -356,7 +387,17 @@ impl March<'_> {
         Verdict::Accept { step: merit.0, order: best }
     }
 
+    fn write_currents(&self, run: &mut Run<'_>) -> SimResult<()> {
+        self.currents.as_ref().map_or(Ok(()), |one| one.write(run, self.stepper.time()))
+    }
+
     fn accept(&mut self, proposal: &Proposal, solution: Solution, step: f64, order: u32) {
+        self.currents = self.currents.take().and_then(|mut currents| {
+            let conditions =
+                Conditions { time: proposal.time, ..Conditions::new(self.circuit, true) };
+            let accepted = &self.solution.state;
+            currents.step(proposal, &conditions, &solution, accepted).ok().map(|()| currents)
+        });
         self.spare = Some(std::mem::replace(&mut self.solution, solution));
         let (mut turns, mut step) = (false, step);
         if let Some(events) = &mut self.newton.events {

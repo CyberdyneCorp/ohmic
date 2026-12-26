@@ -16,7 +16,7 @@ import {
 } from "./language/symbols";
 import { ANALYSIS_NAMES, COMMANDS, OPTIONS } from "./reference/commands";
 import { ELEMENTS, findElement, SOURCE_WORDS, WAVEFORMS } from "./reference/elements";
-import { CONSTANTS, FUNCTIONS } from "./reference/functions";
+import { CONSTANTS, FUNCTIONS, RANDOM_FUNCTIONS } from "./reference/functions";
 import { findModel, MODELS } from "./reference/models";
 
 export interface Suggestions {
@@ -133,7 +133,7 @@ function expressionWords(known: Known): Completion[] {
   return [
     ...known.parameters(),
     ...[...known.functions()].map((name) => call(name, `${name}(...)`, "Defined by .func")),
-    ...FUNCTIONS.map(([name, syntax, summary]) => call(name, syntax, summary)),
+    ...[...FUNCTIONS, ...RANDOM_FUNCTIONS].map(([name, syntax, summary]) => call(name, syntax, summary)),
     ...CONSTANTS.map(([name, detail]) => ({ label: name, type: "constant", detail })),
     call("v", "v(node)", "Voltage of a node"),
     call("i", "i(source)", "Current of a source or inductor"),

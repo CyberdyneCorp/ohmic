@@ -106,7 +106,11 @@ pub(crate) fn table(table: &Table) -> String {
     let mut rows = vec![vec![what.to_owned(), "minimum".into(), "maximum".into(), "last".into()]];
     for (variable, column) in table.info.variables.iter().zip(&table.columns).skip(1) {
         let [minimum, maximum, last] = if table.info.complex {
-            range(column.as_chunks().0.iter().map(|[re, im]: &[f64; 2]| re.hypot(*im)))
+            let pairs: &[[f64; 2]] = column.as_chunks().0;
+            // Decibels, angles and other plain numbers keep their sign.
+            let is_real =
+                variable.quantity == Quantity::Other && pairs.iter().all(|[_, im]| *im == 0.0);
+            range(pairs.iter().map(|[re, im]| if is_real { *re } else { re.hypot(*im) }))
         } else {
             range(column.iter().copied())
         };

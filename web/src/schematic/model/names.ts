@@ -4,6 +4,7 @@
  * after its most telling pin, such as `x1_out`, `q1_c` or `r1_b`.
  */
 
+import { lowerName } from "./case";
 import type { SchematicComponent } from "../../contracts";
 import { definitionOf, isElement } from "./catalogue";
 import { isGroundName, type Net } from "./connectivity";
@@ -11,13 +12,15 @@ import type { PlacedPin } from "./geometry";
 
 /** Pins that name a net, the most telling first. Then any other pin. */
 const TELLING = ["x_out", "v_plus", "v_minus", "q_c", "m_d", "j_d", "q_e", "m_s", "j_s"];
-const NODE_NAME = /^[a-z0-9_]+$/i;
 
-export const isNodeName = (name: string): boolean => NODE_NAME.test(name.trim());
+/** Whether the simulator reads it as one word, wherever it stands. */
+export const isWord = (name: string): boolean => /^(?!.*\/\/)[^\s,;()={}'"*]+$/.test(name);
+
+export const isNodeName = (name: string): boolean => isWord(name.trim());
 
 /** The element name as netlist and node names have it. */
 export const elementName = ({ name }: SchematicComponent): string =>
-  name.trim().replace(/[^\w]/g, "_") || "_";
+  name.trim().replace(/[\s,;()={}'"*]|\/(?=\/)/g, "_") || "_";
 
 function rank({ component, pin }: PlacedPin): number {
   const place = TELLING.indexOf(`${definitionOf(component.kind).prefix.toLowerCase()}_${pin}`);
@@ -32,10 +35,10 @@ function ownName(net: Net): string {
   const grounded = net.pins.some(({ component }) => component.kind === "ground");
   if (grounded || labels.some(isGroundName)) return "0";
   const label = labels.find(isNodeName);
-  if (label) return label.toLowerCase();
+  if (label) return lowerName(label);
   const pins = net.pins.filter(({ component }) => isElement(component.kind));
   const [best] = pins.sort((a, b) => rank(a) - rank(b));
-  return best ? `${elementName(best.component)}_${best.pin}`.toLowerCase() : "";
+  return best ? lowerName(`${elementName(best.component)}_${best.pin}`) : "";
 }
 
 /** `wanted`, or that with a number when it is in `used`, where the name is added. */

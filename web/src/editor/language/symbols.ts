@@ -21,6 +21,8 @@ export interface Scope {
   elements: Set<string>;
   /** The type by the name of the model. */
   models: Map<string, string>;
+  /** The whole statement of each model by its name. */
+  cards: Map<string, string>;
   parameters: Set<string>;
 }
 
@@ -62,7 +64,7 @@ class Collector {
   #enter(subcircuit: Subcircuit | null, from: number, to: number): void {
     const scope: Scope = {
       ...{ subcircuit, from, to },
-      ...{ nodes: new Set(), elements: new Set(), models: new Map(), parameters: new Set() },
+      ...{ nodes: new Set(), elements: new Set(), models: new Map(), cards: new Map(), parameters: new Set() },
     };
     this.symbols.scopes.push(scope);
     this.#open.push(scope);
@@ -80,6 +82,7 @@ class Collector {
       for (const node of elementNodes(text, models)) scope.nodes.add(node.text);
     } else if (keyword === ".model" && first && second) {
       scope.models.set(first.text, second.text);
+      scope.cards.set(first.text, text);
     } else if (keyword === ".subckt" || keyword === ".macro") {
       const subcircuit = readHeader(text);
       this.symbols.subcircuits.set(subcircuit.name, subcircuit);
@@ -104,7 +107,7 @@ function readHeader(text: string): Subcircuit {
   const parts = words(text).slice(1);
   const [name] = parts;
   const names = parts.slice(1);
-  const stop = names.findIndex(({ text }, at) => text === "params:" || names[at + 1]?.text === "=");
+  const stop = names.findIndex(({ text }, at) => /^(params|optional):$/.test(text) || names[at + 1]?.text === "=");
   const ports = (stop < 0 ? names : names.slice(0, stop)).filter(({ kind }) => kind === "word");
   return {
     name: name?.text ?? "",
@@ -130,6 +133,7 @@ export function positionalWords(text: string): Word[] {
 /** The words of an element that name nodes. */
 export function elementNodes(text: string, models: ReadonlySet<string>): Word[] {
   const element = findElement(text);
+  if (element?.letter === "u" && DIGITAL.test(text)) return digitalNodes(text);
   const positional = positionalWords(text);
   if (!element) return [];
   const count = nodeCount(element.letter, element.nodes, positional, models);
@@ -137,6 +141,24 @@ export function elementNodes(text: string, models: ReadonlySet<string>): Word[] 
     .slice(0, count)
     .map((word) => ({ ...word, text: word.text.replace(/^~/, "") }))
     .filter(({ kind, text }) => kind === "word" && text !== "null" && !text.startsWith("%"));
+}
+
+/** The digital devices of PSpice, by the type after the name. */
+const DIGITAL =
+  /^\S+\s+((buf|inv|n?and|n?or|n?xor)3?a?|(ao|oa)i?|(jk|d)ff(de)?|srff|dltch|stim|pullup|pulldn|dlyline)\b/i;
+
+/** The nodes between the ground node and the models. */
+function digitalNodes(text: string): Word[] {
+  // Blanks in place of the parameters keep the position of every word.
+  const plain = text.replace(/\([^)]*\)/, (parameters) => " ".repeat(parameters.length));
+  const positional = positionalWords(plain);
+  if (positional[0]?.text === "stim") {
+    // The nodes are as many as the first parameter says; commands follow.
+    const width = Number(/\(\s*(\d+)/.exec(text)?.[1] ?? 0);
+    return positional.slice(3, 3 + width);
+  }
+  const models = positional[0]?.text.startsWith("pull") ? 1 : 2;
+  return positional.slice(3, -models);
 }
 
 const FORMS = new Set(["value", "poly", "table", "laplace", "vol", "cur"]);
@@ -151,6 +173,8 @@ function nodeCount(
   if (nodes === null) return positional.length - 1;
   if (letter === "q" && models.has(positional[4]?.text ?? "") && positional.length > 4) return 4;
   const third = positional[2];
+  // The digital output of PSpice: `O1 node reference model dgtlnet=...`.
+  if (letter === "o" && positional.length === 3) return 2;
   // `E1 a b value={...}` has no controlling nodes.
   if ("eg".includes(letter) && (third?.kind !== "word" || FORMS.has(third.text))) return 2;
   return nodes;

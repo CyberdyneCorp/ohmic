@@ -58,6 +58,14 @@ pub(crate) enum Unary {
     IsNotPositive,
     /// 1 where `x` is above 0.5: a logical value of `LTspice`.
     IsAboveHalf,
+    /// Twenty times the logarithm of the magnitude.
+    Decibel,
+    /// The same with the sign of a real `x`, as HSPICE has it.
+    SignedDecibel,
+    /// The angle in radians.
+    Phase,
+    RealPart,
+    ImaginaryPart,
 }
 
 /// Operators and functions of two arguments.
@@ -149,6 +157,12 @@ impl Unary {
             Self::IsNotNegative => truth(x >= 0.0),
             Self::IsNotPositive => truth(x <= 0.0),
             Self::IsAboveHalf => truth(x > 0.5),
+            Self::Decibel => 20.0 * x.abs().log10(),
+            Self::SignedDecibel if x == 0.0 => 0.0,
+            Self::SignedDecibel => Self::Sign.exact(x) * x.abs().log10() * 20.0,
+            Self::Phase => 0f64.atan2(x),
+            Self::RealPart => x,
+            Self::ImaginaryPart => 0.0,
         }
     }
 
@@ -166,6 +180,9 @@ impl Unary {
     pub(crate) fn derivative(self, x: f64, y: f64) -> f64 {
         match self {
             Self::Negate => -1.0,
+            Self::RealPart => 1.0,
+            Self::Decibel => 20.0 / (LN_10 * away_from_zero(x)),
+            Self::SignedDecibel => 20.0 / (LN_10 * away_from_zero(x.abs())),
             Self::Abs => Self::Sign.exact(x),
             Self::Sqrt => 0.5 / away_from_zero(y),
             Self::Square => 2.0 * x,
@@ -199,7 +216,9 @@ impl Unary {
             | Self::IsNegative
             | Self::IsNotNegative
             | Self::IsNotPositive
-            | Self::IsAboveHalf => 0.0,
+            | Self::IsAboveHalf
+            | Self::Phase
+            | Self::ImaginaryPart => 0.0,
         }
     }
 
@@ -239,6 +258,31 @@ impl Unary {
             "lt0" => Self::IsNegative,
             "ge0" => Self::IsNotNegative,
             "le0" => Self::IsNotPositive,
+            _ => return None,
+        })
+    }
+
+    /// The part of a complex number called `name`, which outputs know in
+    /// addition to the functions of [`from_name`](Self::from_name).
+    pub(crate) fn part(name: &str) -> Option<Self> {
+        Some(match name {
+            "mag" => Self::Abs,
+            "db" => Self::Decibel,
+            "ph" => Self::Phase,
+            "re" | "real" => Self::RealPart,
+            "im" | "imag" => Self::ImaginaryPart,
+            _ => return None,
+        })
+    }
+
+    /// The part that the letters after `v` or `i` stand for, as in `vdb(out)`.
+    pub(crate) fn part_of_probe(letters: &str) -> Option<Self> {
+        Some(match letters {
+            "m" => Self::Abs,
+            "db" => Self::Decibel,
+            "p" => Self::Phase,
+            "r" => Self::RealPart,
+            "i" => Self::ImaginaryPart,
             _ => return None,
         })
     }
@@ -370,10 +414,7 @@ fn power_slope(a: f64, b: f64) -> f64 {
 pub(crate) fn is_known_but_unsupported(name: &str) -> bool {
     matches!(
         name,
-        "ddt"
-            | "idt"
-            | "sdt"
-            | "idtmod"
+        "idtmod"
             | "delay"
             | "absdelay"
             | "rand"

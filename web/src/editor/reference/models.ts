@@ -30,6 +30,46 @@ function read(text: string): ParameterReference[] {
   });
 }
 
+/** Lines of `name meaning` for the times of a digital device, each with a
+ * minimum, a typical and a largest value. */
+function times(text: string): ParameterReference[] {
+  const values = [["mn", "at least"], ["ty", "typical"], ["mx", "at most"]];
+  return text
+    .trim()
+    .split("\n")
+    .flatMap((line) => {
+      const [name = "", ...summary] = line.trim().split(/\s+/);
+      return values.map(([ending, value]) => ({
+        name: `${name}${ending}`,
+        aliases: [],
+        initial: "",
+        summary: `${summary.join(" ")}, ${value}`,
+      }));
+    });
+}
+
+/** The states of a `dinput` or `doutput` model that are listed. There can be 20. */
+const STATES = 6;
+
+/** The lines once for each number, which replaces the `-` in a name or follows it. */
+function numbered(count: number, text: string, first = 0): string {
+  const lines = text.trim().split("\n");
+  const numbers = Array.from({ length: count }, (_, at) => at + first);
+  return numbers
+    .flatMap((number) => lines.map((line) => line.trim().replace(/^([a-z]+)-?([a-z]*)/, `$1${number}$2`)))
+    .join("\n");
+}
+
+const GATE_TIMES = `
+  tplh Delay from low to high
+  tphl Delay from high to low
+`;
+const PRESET_TIMES = `
+  tppcqlh Delay from preset or clear to an output that goes high
+  tppcqhl Delay from preset or clear to an output that goes low
+  twpcl Shortest preset or clear pulse, which is not checked
+`;
+
 const DIODE = read(`
   is,js 1e-14 Saturation current in amperes
   n 1 Emission coefficient
@@ -491,7 +531,8 @@ const STORAGE = `
   fall_delay 1n Further delay to 0
 `;
 
-export const MODELS: readonly ModelReference[] = [
+/** Models of elements with a letter of their own. */
+export const DEVICE_MODELS: readonly ModelReference[] = [
   { types: ["d"], title: "Junction diode", parameters: DIODE },
   { types: ["npn", "pnp"], title: "Bipolar transistor, Gummel-Poon", parameters: BIPOLAR },
   { types: ["npn", "pnp"], levels: ["4", "9"], title: "Bipolar transistor, VBIC", parameters: VBIC },
@@ -564,6 +605,99 @@ export const MODELS: readonly ModelReference[] = [
       rsperl 0 Series resistance of the diodes per metre
     `),
   },
+  { types: ["ugate"], title: "Delays of digital gates of PSpice", parameters: times(GATE_TIMES) },
+  {
+    types: ["utgate"],
+    title: "Delays of tristate gates of PSpice",
+    parameters: times(`${GATE_TIMES.trimEnd()}
+      tphz Delay from high to off
+      tplz Delay from low to off
+      tpzh Delay from off to high
+      tpzl Delay from off to low
+    `),
+  },
+  {
+    types: ["ueff"],
+    title: "Delays of flip-flops of PSpice",
+    parameters: times(`
+      tpclkqlh Delay from the clock to an output that goes high
+      tpclkqhl Delay from the clock to an output that goes low
+      ${PRESET_TIMES.trim()}
+      tsudclk Setup time of the data, which is not checked
+      thdclk Hold time of the data, which is not checked
+      tsupcclkh Setup time of preset and clear, which is not checked
+      twclkl Shortest low clock, which is not checked
+      twclkh Shortest high clock, which is not checked
+      tsuceclk Setup time of the clock enable, which is not checked
+      thceclk Hold time of the clock enable, which is not checked
+    `),
+  },
+  {
+    types: ["ugff"],
+    title: "Delays of latches of PSpice",
+    parameters: times(`
+      tpdqlh Delay from the data to an output that goes high
+      tpdqhl Delay from the data to an output that goes low
+      tpgqlh Delay from the gate to an output that goes high
+      tpgqhl Delay from the gate to an output that goes low
+      ${PRESET_TIMES.trim()}
+      tsudg Setup time of the data, which is not checked
+      thdg Hold time of the data, which is not checked
+      tsupcgh Setup time of preset and clear, which is not checked
+      twgh Shortest high gate, which is not checked
+    `),
+  },
+  { types: ["udly"], title: "Delay of a digital delay line of PSpice", parameters: times("dly Delay") },
+  {
+    types: ["uio"],
+    title: "Inputs and outputs of digital devices of PSpice",
+    parameters: read(`
+      drvh 50 Output resistance when high; a lower one wins on a shared node
+      drvl 50 Output resistance when low
+      drvz 250k Output resistance when off, on an analog node
+      inld 0 Capacitance of an input
+      outld 0 Capacitance of an output
+      tpwrt - Shortest pulse that makes an output unknown; as the delay by default
+      ${numbered(4, `
+        atod atoddefault Subcircuit at an input on an analog node, for this interface level
+        dtoa dtoadefault Subcircuit at an output on an analog node, for this interface level
+        tswlh 0 Time that a rising output needs in the subcircuit; its delay is as much shorter
+        tswhl 0 The same for a falling output
+      `, 1)}
+      digpower digifpwr Subcircuit of the supply
+      inr 30k Resistance of an input, for nodes that store charge
+      tstoremn 1m Storage time from which on a node stores charge, which is not simulated
+    `),
+  },
+  {
+    types: ["dinput"],
+    title: "Digital input of PSpice: from a digital to an analog node",
+    parameters: read(`
+      clo 0 Capacitance to the low node
+      chi 0 Capacitance to the high node
+      ${numbered(STATES, `
+        s-name - Name of the state: 0, 1, X, R, F or Z
+        s-tsw 0 Time to reach the resistances of the state
+        s-rlo - Resistance to the low node
+        s-rhi - Resistance to the high node
+      `)}
+    `),
+  },
+  {
+    types: ["doutput"],
+    title: "Digital output of PSpice: from an analog to a digital node",
+    parameters: read(`
+      rload - Resistance between the nodes; 1/gmin by default
+      cload 0 Capacitance between the nodes
+      timestep 1n Accuracy of the times at which the state changes
+      sxname - State outside of all ranges; the nearest one by default
+      ${numbered(STATES, `
+        s-name - Name of the state: 0, 1, X, R, F or Z
+        s-vlo - Lowest voltage of the state
+        s-vhi - Highest voltage of the state
+      `)}
+    `),
+  },
   {
     types: ["r", "res"],
     title: "Resistor",
@@ -609,6 +743,10 @@ export const MODELS: readonly ModelReference[] = [
       tnom,tref - Temperature at which the parameters hold
     `),
   },
+];
+
+/** Models of `A` elements. */
+export const CODE_MODELS: readonly ModelReference[] = [
   {
     types: ["d_buffer", "d_inverter", "d_and", "d_nand", "d_or", "d_nor", "d_xor", "d_xnor"],
     title: "Digital gate",
@@ -973,6 +1111,8 @@ export const MODELS: readonly ModelReference[] = [
     `),
   },
 ];
+
+export const MODELS: readonly ModelReference[] = [...DEVICE_MODELS, ...CODE_MODELS];
 
 /** By the type, followed by the level where that matters. */
 const BY_TYPE = new Map(

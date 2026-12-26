@@ -1,0 +1,434 @@
+/* The documentation: text between a list of all pages and one of this page. */
+@import "../site/site.css";
+@import "../site/controls/deck.css";
+@import "./circuit.css";
+@import "./search.css";
+
+.docs {
+  max-width: 96rem;
+}
+
+/* The bar of the main page hides its links on a phone; here there are few. */
+.docs .bar {
+  gap: var(--space-2) var(--space-4);
+}
+
+.docs .docs-home {
+  margin-right: auto;
+}
+
+.docs-search[hidden] {
+  display: none;
+}
+
+.docs-search kbd {
+  padding: 0 0.4em;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  font-family: var(--font-code);
+  font-size: 0.8em;
+}
+
+@media (max-width: 40rem) {
+  .docs-search kbd {
+    display: none;
+  }
+}
+
+.docs-frame {
+  display: grid;
+  grid-template: "menu text contents" 1fr / 14rem minmax(0, 1fr) 15rem;
+  gap: 0 var(--space-6);
+  align-items: start;
+  padding-top: var(--space-4);
+  border-top: 2px solid var(--ink);
+}
+
+.docs-frame > main {
+  grid-area: text;
+  min-width: 0;
+}
+
+.docs-menu {
+  grid-area: menu;
+}
+
+.docs-contents {
+  grid-area: contents;
+}
+
+.docs-menu,
+.docs-contents {
+  position: sticky;
+  top: 0;
+  max-height: 100dvh;
+  padding: var(--space-3) var(--space-1) var(--space-5);
+  overflow-y: auto;
+  font-size: var(--text-small);
+}
+
+.docs-frame > details summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.docs-menu > summary {
+  display: none;
+}
+
+.docs-frame > details ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docs-frame > details li a {
+  display: block;
+  padding: 0.3rem var(--space-3);
+  border-left: 2px solid var(--seam);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.docs-frame > details li a:hover {
+  border-color: var(--ink);
+  text-decoration: underline;
+}
+
+.docs-frame > details li a[aria-current] {
+  border-left: 5px solid var(--accent);
+  padding-left: calc(var(--space-3) - 3px);
+  background: var(--panel);
+  font-weight: 700;
+}
+
+.docs-menu details + details {
+  margin-top: var(--space-3);
+}
+
+.docs-menu details summary {
+  padding: var(--space-1) 0;
+  font-size: var(--text-body);
+}
+
+.docs-contents > summary {
+  padding: var(--space-1) 0 var(--space-2);
+  list-style: none;
+}
+
+.docs-contents .depth-3 a {
+  padding-left: var(--space-5);
+}
+
+@media (max-width: 80rem) {
+  .docs-frame {
+    grid-template: "menu contents" auto "menu text" 1fr / 14rem minmax(0, 1fr);
+  }
+
+  .docs-contents {
+    position: static;
+    max-height: none;
+    margin-bottom: var(--space-4);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--seam);
+  }
+
+  .docs-contents > summary {
+    padding: 0;
+    list-style: revert;
+  }
+
+  .docs-contents[open] > summary {
+    padding-bottom: var(--space-2);
+  }
+}
+
+@media (max-width: 60rem) {
+  .docs-frame {
+    grid-template: "menu" auto "contents" auto "text" 1fr / minmax(0, 1fr);
+  }
+
+  .docs-menu {
+    position: static;
+    max-height: none;
+    margin-bottom: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--seam);
+  }
+
+  .docs-menu > summary {
+    display: revert;
+  }
+
+  .docs-menu[open] > summary {
+    padding-bottom: var(--space-2);
+  }
+
+  /* Large enough for a finger. */
+  .docs-frame > details summary,
+  .docs-frame > details li a {
+    padding-block: var(--space-2);
+  }
+}
+
+/* The text. */
+.docs article {
+  max-width: 50rem;
+}
+
+.docs article > :is(p, ul, ol, pre, figure, .table-scroll, .drawing) {
+  margin: 0 0 var(--space-4);
+}
+
+.docs article > :is(p, ul, ol) {
+  max-width: 44rem;
+}
+
+.docs h1 {
+  margin: var(--space-2) 0 var(--space-5);
+  font-size: clamp(2.25rem, 1.5rem + 2.4vw, 3.25rem);
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+
+.docs article > :is(h2, h3, h4) {
+  scroll-margin-top: var(--space-4);
+}
+
+.docs article > h2 {
+  margin: var(--space-6) 0 var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--seam);
+  font-size: var(--text-title);
+}
+
+.docs article > h3 {
+  margin: var(--space-5) 0 var(--space-3);
+  font-size: var(--text-lead);
+}
+
+.docs article > h4 {
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.docs article > :is(ul, ol) li + li {
+  margin-top: var(--space-1);
+}
+
+.docs article :is(p, li, td, th, h1, h2, h3) > code {
+  overflow-wrap: anywhere;
+}
+
+.docs article > :is(p, ul, ol) code {
+  padding: 0.08em 0.3em;
+  border-radius: 3px;
+  background: var(--panel-raised);
+}
+
+.docs article :is(.deck, .code) {
+  border: 1px solid var(--seam);
+}
+
+.docs .code {
+  padding: var(--space-4);
+  overflow-x: auto;
+  background: var(--paper);
+  color: var(--paper-ink);
+  font-size: var(--text-small);
+  line-height: 1.55;
+}
+
+.docs .code code {
+  font-size: inherit;
+}
+
+.code-comment {
+  color: var(--paper-soft);
+}
+
+.code-keyword {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.code-string {
+  color: var(--good);
+}
+
+.code-number {
+  color: var(--channel-3-panel);
+}
+
+.shell-comment {
+  color: var(--screen-soft);
+}
+
+@media (prefers-color-scheme: dark) {
+  .code-keyword {
+    color: var(--channel-2-panel);
+  }
+}
+
+.docs .table-scroll table {
+  border-collapse: collapse;
+}
+
+.docs .table-scroll :is(th, td) {
+  padding: var(--space-2) var(--space-4) var(--space-2) 0;
+  border-bottom: 1px solid var(--seam);
+  font-size: 0.95rem;
+  line-height: 1.4;
+  text-align: left;
+  vertical-align: top;
+}
+
+.docs .table-scroll thead th {
+  border-bottom: 2px solid var(--edge);
+}
+
+.docs .table-scroll tbody th {
+  min-width: 7rem;
+  font-weight: 400;
+}
+
+.docs .table-scroll .right {
+  text-align: right;
+}
+
+.docs .table-scroll .center {
+  text-align: center;
+}
+
+/* The circuits have the colours of the schematic editor. */
+.drawing {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  color: var(--ink);
+}
+
+.drawing text {
+  font-family: var(--font-panel);
+}
+
+.drawing .sch-wire,
+.drawing .sch-flag {
+  stroke: var(--channel-2-panel);
+}
+
+.drawing :is(.sch-junction, .sch-flag-text) {
+  fill: var(--channel-2-panel);
+}
+
+.docs .output {
+  white-space: pre-wrap;
+}
+
+/* An answer that waits to be opened. */
+.docs .fold {
+  max-width: 44rem;
+  margin: 0 0 var(--space-4);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--edge);
+  background: var(--panel);
+}
+
+.docs .fold summary {
+  margin: 0 calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-4);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.docs .fold > :is(p, ul, pre) {
+  margin: var(--space-1) 0 var(--space-3);
+}
+
+.docs .fold code {
+  overflow-wrap: anywhere;
+}
+
+.docs-origin {
+  margin-top: var(--space-6);
+  font-size: var(--text-small);
+}
+
+.docs-turn {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+  max-width: 50rem;
+  margin-top: var(--space-4);
+}
+
+.docs-turn a {
+  display: grid;
+  flex: 1 1 14rem;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--edge);
+  background: var(--panel-raised);
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.docs-turn a:hover {
+  background: var(--panel);
+}
+
+.docs-turn a[rel="next"] {
+  text-align: right;
+}
+
+.docs-turn span {
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+  font-weight: 400;
+}
+
+@media print {
+  .docs :is(.bar, .docs-menu, .docs-contents, .docs-turn, .docs-origin, .foot, .circuit-bar) {
+    display: none;
+  }
+
+  .docs-frame {
+    display: block;
+    border: 0;
+  }
+
+  .docs article,
+  .docs article > * {
+    max-width: none !important;
+  }
+
+  .docs article :is(pre, .circuit) {
+    background: none;
+    color: inherit;
+    border: 1px solid var(--edge);
+    white-space: pre-wrap;
+    break-inside: avoid;
+  }
+
+  .docs .deck code {
+    width: auto;
+  }
+
+  .docs article :is(h1, h2, h3) {
+    break-after: avoid;
+  }
+
+  .docs .table-scroll {
+    overflow: visible;
+  }
+
+  .docs tr {
+    break-inside: avoid;
+  }
+
+  /* On paper nobody can open an answer. */
+  .docs .fold::details-content {
+    content-visibility: visible;
+    height: auto;
+  }
+}

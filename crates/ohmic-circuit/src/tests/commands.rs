@@ -1,10 +1,12 @@
+use std::num::NonZeroU32;
+
 use ohmic_device::{
     AnalysisSpec, BalanceRequest, DcSweep, Drive, FrequencySweep, GateChargeModel, Integration,
     PeriodicNoiseRequest, PeriodicRequest, PortSpec, Probe, SweepScale, Tone,
 };
 
 use super::*;
-use crate::DerivedValue;
+use crate::DeviceQuantity;
 
 const CIRCUIT: &str = "V1 in 0 1\nR1 in out 1\nC1 out 0 1\n";
 
@@ -16,7 +18,7 @@ fn requests(text: &str) -> command::Requests {
 fn analyses_in_order() {
     let deck = clean(&format!(
         "{CIRCUIT}.param f=1k\n.op\n.dc V1 0 5 0.5 temp 100 -40 -20\n.tran 1n 1u\n\
-         .tran 1n 1u 0.5u 2n UIC\n.ac dec 10 1 {{f*1k}}\n.ac lin 1 0 0\n.noise v(out,in) v1 oct 3 1 10"
+         .tran 1n 1u 0.5u 2n UIC\n.ac dec 10 1 {{f*1k}}\n.ac lin 1 0 0\n.noise v(out,in) v1 oct 3 1 10 2"
     ));
     let sweep =
         |target: &str, start, stop, step| DcSweep { target: target.to_owned(), start, stop, step };
@@ -40,6 +42,7 @@ fn analyses_in_order() {
                 output: [deck.node("out"), deck.node("in")],
                 source: "v1".to_owned(),
                 sweep: frequencies(SweepScale::Octave, 3, 1.0, 10.0),
+                summary: NonZeroU32::new(2),
             },
         ]
     );
@@ -173,7 +176,9 @@ fn outputs_that_must_be_computed() {
     let saves: Vec<_> = found.saves.iter().map(|save| save.signal.as_str()).collect();
     assert_eq!(saves, ["@r1[i]", "@r.x1.r2[p]", "all", "v(in)-v(out)", "@r1[i]"]);
     assert_eq!(found.fourier[0].signals, ["2*v(in)"]);
-    let DerivedValue::Quantity { device, quantity } = &found.derived[1].value else { panic!() };
+    let [DeviceQuantity { device, quantity }] = found.derived[1].value.quantities() else {
+        panic!()
+    };
     assert_eq!((device.as_str(), quantity.as_str()), ("x1.r2", "p"));
 }
 

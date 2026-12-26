@@ -42,6 +42,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["rc_line.cir", "A long wire on a chip, as an exact line and as sections of resistors and capacitors."],
       ["mixed_oscillator.cir", "A digital trigger, an inverter and a flip-flop around an analog RC."],
       ["envelope_detector.cir", "Code models make, modulate and rectify a carrier, and find its envelope."],
+      ["saturating_choke.cir", "An inductor whose value falls with its current, and the energy in it by idt()."],
       ["saturating_transformer.cir", "Two windings on an iron core that saturates, from magnetic code models."],
     ],
   ],
@@ -110,6 +111,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["dialects/hspice_amplifier.cir", "A netlist for HSPICE: a controlled source that clips."],
       ["dialects/hspice_corners.cir", "A netlist for HSPICE: a table of corners with .data, and changes with .alter."],
       ["dialects/pspice_loop.cir", "A netlist for PSpice: a control loop made of transfer functions."],
+      ["dialects/pspice_counter.cir", "Digital devices of PSpice: a stimulus, two flip-flops and a gate that drives a filter."],
     ],
   ],
 ];

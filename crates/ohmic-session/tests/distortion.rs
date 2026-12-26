@@ -148,6 +148,27 @@ fn an_amplifier_does_not_disturb_the_diode_before_it() {
 }
 
 #[test]
+fn a_varying_capacitor_distorts_like_its_charge() {
+    // The slope of a voltage is large at high frequencies, but it is no voltage.
+    let circuit = "V1 a 0 dc 0.5 distof1 0.2\nR1 a b 100\nR2 b 0 5k\nD1 b 0 dm\n\
+                   .model dm d(is=1e-14)\n";
+    for request in ["1e5 1e5", "1e7 1e7"] {
+        let of =
+            |element: &str| run(&format!("{circuit}{element}\n.disto lin 1 {request}\n")).unwrap();
+        let charge = of("C1 b 0 q={1n*(v(b)+v(b)^2/2+v(b)^3/3)}");
+        let expected =
+            [("disto2", value(&charge[0], "v(b)")), ("disto3", value(&charge[1], "v(b)"))];
+        for element in [
+            "C1 b 0 c={1n*(1+v(b)+v(b)^2)}",
+            "B1 b 0 i=1n*(1+v(b)+v(b)^2)*ddt(v(b))",
+            "B1 b 0 i=ddt(1n*(v(b)+v(b)^2/2+v(b)^3/3))",
+        ] {
+            check(&of(element), "v(b)", &expected, 1e-4);
+        }
+    }
+}
+
+#[test]
 fn a_missing_tone_is_named() {
     let one = "V1 a 0 distof1 1\nR1 a 0 1k\n.disto dec 1 1 10 0.5\n";
     assert!(run(one).unwrap_err().contains("`distof2`"));

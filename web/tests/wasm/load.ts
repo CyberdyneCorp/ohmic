@@ -20,7 +20,7 @@ export async function loadWasm(): Promise<typeof simulator> {
 }
 
 export function request(netlist: string, more: Partial<WasmRequest> = {}): WasmRequest {
-  return { netlist, files: {}, parameters: {}, analyses: [], limits: {}, ...more };
+  return { netlist, files: {}, parameters: {}, analyses: [], limits: {}, currents: false, ...more };
 }
 
 export function collect(events: Iterable<SimulationEvent>): SimulationResult {

@@ -26,6 +26,7 @@ import { normalized, readFile, saveFile } from "./files/transfer";
 import { explainLine } from "./hover";
 import { Menu, type MenuItem } from "./menu";
 import { Problems } from "./problems";
+import { readMore } from "./setup";
 import { type FileName, Workspace } from "./workspace";
 
 /** Milliseconds without typing after which the netlist is stored. */
@@ -323,8 +324,9 @@ class NetlistEditor implements EditorHandle {
     const { active, cursor, document } = this.#workspace;
     const text = active === null ? document.text : (document.files[active] ?? "");
     const found = explainLine(text, cursor, active === null);
-    const parts = found ? [h("strong", {}, found.title), " ", h("code", {}, found.syntax)] : [];
-    this.#guide.replaceChildren(...parts);
+    if (!found) return this.#guide.replaceChildren();
+    const more = found.address ? [" ", readMore(found.address)] : [];
+    this.#guide.replaceChildren(h("strong", {}, found.title), " ", h("code", {}, found.syntax), ...more);
   }
 }
 

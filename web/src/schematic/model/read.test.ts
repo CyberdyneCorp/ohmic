@@ -25,7 +25,7 @@ test("every example survives saving", () => {
 test.each([
   ["no JSON", "not a saved drawing", "{"],
   ["a list", "damaged", []],
-  ["another version", "version 2", { ...base, version: 2 }],
+  ["another version", "version 3", { ...base, version: 3 }],
   ["no components", "no components", { ...base, components: undefined }],
   [
     "an unknown kind",
@@ -53,11 +53,19 @@ test.each([
     "not straight",
     { ...base, wires: [{ from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }] },
   ],
-  ["too many wires", "more than", { ...base, wires: Array(5001).fill({}) }],
+  ["too many wires", "more than", { ...base, wires: Array(40_001).fill({}) }],
 ])("%s is refused", (_name, message, data) => {
   const read = () => (typeof data === "string" ? parseSchematic(data) : readSchematic(data));
   expect(read).toThrow(ReadError);
   expect(read).toThrow(message);
+});
+
+test("a drawing of version 1 opens, and is saved as version 2", () => {
+  const nets = { from: { x: 0, y: 0 }, to: { x: 4, y: 0 } };
+  const document = readSchematic({ ...base, version: 1, components: [resistor], wires: [nets] });
+  expect(document.version).toBe(2);
+  expect(document.components).toEqual([resistor]);
+  expect(readSchematic(JSON.parse(JSON.stringify(document)))).toEqual(document);
 });
 
 test("equal ids are made different", () => {

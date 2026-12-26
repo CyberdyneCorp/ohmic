@@ -99,6 +99,18 @@ fn problems_with_files_are_reported_at_the_statement() {
     assert_eq!(nameless.len(), 1, "{nameless:?}");
 }
 
+/// `N` is a digital input in PSpice, but with a library it can be both.
+#[test]
+fn compiled_models_work_in_the_dialect_of_pspice() {
+    let body = ".options dialect=pspice\n.osdi delta\n.model m delta\n.model io uio()\n\
+                .model in dinput(s0name=0 s0rlo=1 s0rhi=1 s1name=1 s1rlo=1 s1rhi=1 \
+                s2name=X s2rlo=1 s2rhi=1 s3name=R s3rlo=1 s3rhi=1 s4name=F s4rlo=1 s4rhi=1 \
+                s5name=Z s5rlo=1 s5rhi=1)\n\
+                Nboth a 0 m\nN2 a 0 a in dgtlnet=$D_HI io\nR1 a 0 1\n.op";
+    assert_eq!(problems(body), [""; 0]);
+    assert!(BUILT.lock().unwrap().iter().any(|spec| spec.name == "nboth"));
+}
+
 #[test]
 fn wrong_elements_are_reported() {
     let of =

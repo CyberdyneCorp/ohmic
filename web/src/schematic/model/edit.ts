@@ -1,5 +1,6 @@
 /** Changes of a drawing. Each gives a new document and leaves the old one. */
 
+import { lowerName } from "./case";
 import type {
   ComponentKind,
   GridPoint,
@@ -7,6 +8,7 @@ import type {
   SchematicDocument,
   SchematicWire,
 } from "../../contracts";
+import { prefixOf } from "./block";
 import { definitionOf, initialValues } from "./catalogue";
 import {
   add,
@@ -51,13 +53,14 @@ export function newComponent(kind: ComponentKind): SchematicComponent {
 }
 
 /** The first free name, such as `R3`. Labels keep theirs: that connects them. */
-function freeName({ kind, name }: SchematicComponent, used: Set<string>): string {
-  const { prefix } = definitionOf(kind);
+function freeName(component: SchematicComponent, used: Set<string>): string {
+  const { name } = component;
+  const prefix = prefixOf(component);
   if (prefix === "") return name;
   let number = 1;
-  while (used.has(`${prefix}${number}`.toLowerCase())) number++;
-  const free = name !== prefix && !used.has(name.toLowerCase()) ? name : `${prefix}${number}`;
-  used.add(free.toLowerCase());
+  while (used.has(lowerName(`${prefix}${number}`))) number++;
+  const free = name !== prefix && !used.has(lowerName(name)) ? name : `${prefix}${number}`;
+  used.add(lowerName(free));
   return free;
 }
 
@@ -67,7 +70,7 @@ export function insert(
   fragment: Fragment,
   by: GridPoint,
 ): { document: SchematicDocument; ids: Set<string> } {
-  const used = new Set(document.components.map(({ name }) => name.toLowerCase()));
+  const used = new Set(document.components.map(({ name }) => lowerName(name)));
   const ids = freshIds("c", fragment.components.length, document.components);
   const components = fragment.components.map((component, index) => ({
     ...component,
@@ -110,7 +113,10 @@ export function remove(document: SchematicDocument, ids: Ids): SchematicDocument
 /** The box around pins and wires, which lies on the grid. */
 function gridBox({ components, wires }: Fragment): Box {
   return boxAround([
-    ...components.flatMap(pinsOf).map(({ at }) => at),
+    ...components.flatMap((component) => [
+      component.at,
+      ...pinsOf(component).map(({ at }) => at),
+    ]),
     ...wires.flatMap(({ from, to }) => [from, to]),
   ]);
 }

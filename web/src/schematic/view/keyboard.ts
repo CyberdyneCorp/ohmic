@@ -7,6 +7,8 @@ import { PART_KEYS } from "./bin";
 export interface KeyActions {
   run(): void;
   help(): void;
+  /** Shows or hides the moving charges. */
+  toggleCurrents(): void;
   fit(): void;
   zoom(factor: number): void;
   editValues(): void;
@@ -37,6 +39,7 @@ export function listenToKeys(element: HTMLElement, session: Session, actions: Ke
     r: () => session.turn(),
     m: () => session.mirror(),
     f: actions.fit,
+    c: actions.toggleCurrents,
     "+": () => actions.zoom(1.25),
     "=": () => actions.zoom(1.25),
     "-": () => actions.zoom(0.8),

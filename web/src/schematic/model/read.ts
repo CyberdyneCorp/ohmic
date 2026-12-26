@@ -13,18 +13,27 @@ import type { Fragment } from "./edit";
 import { isExpression, parseNumber } from "./values";
 import { freshIds, tidyWires } from "./wires";
 
-const LIMITS = { components: 1000, wires: 5000, text: 20_000, name: 60, place: 10_000 };
+/** Version 2 added kinds and values, so what version 1 has did not change. */
+const READABLE: readonly unknown[] = [1, SCHEMATIC_VERSION];
+const LIMITS = {
+  components: 20_000,
+  wires: 40_000,
+  /** Netlists have long waveforms, and models and subcircuits stand among the directives. */
+  text: 1_000_000,
+  name: 200,
+  place: 10_000,
+};
 
 export class ReadError extends Error {}
 
 export function readSchematic(data: unknown): SchematicDocument {
   const { version, title, directives, ...rest } = record(data, "The file");
-  if (version !== SCHEMATIC_VERSION) {
+  if (!READABLE.includes(version)) {
     throw new ReadError(`This drawing has version ${String(version)}, which is not known here`);
   }
   return {
     version: SCHEMATIC_VERSION,
-    title: text(title ?? "", "The title", 200),
+    title: text(title ?? "", "The title", LIMITS.text),
     ...readFragment(rest),
     directives: text(directives ?? "", "The analysis text", LIMITS.text),
   };

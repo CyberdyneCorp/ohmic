@@ -199,8 +199,7 @@ fn parts_of_ltspice_have_parasitics() {
         ("C1 a 0 1u Rser=-1", "E0605"),
         ("L1 a 0 1u Rpar=0", "E0605"),
         ("L1 a 0 1u Lser=1n", "E0603"),
-        ("C1 a 0 Q=x*x", "E0613"),
-        ("L1 a 0 Flux=tanh(x)", "E0613"),
+        ("L1 a 0 Hc=16 Bs=0.44 Br=0.1 A=1u Lm=1m Lg=0 N=10", "E0613"),
     ] {
         assert_eq!(codes_as(Ltspice, body), [code], "{body}");
     }
@@ -364,11 +363,11 @@ fn noise_takes_the_frequencies_of_ac() {
             let deck = clean_as(dialect, &format!("{body}\n{text}")).elaborator;
             assert_eq!(deck.requests.analyses.last().cloned(), expected, "{text}");
         }
-        // The analysis may stand first, and the last number is for a listing.
+        // The analysis may stand first. The last number thins out a listing, but
+        // no results.
         let text = format!("{body}\n.NOISE V(b) V1 10\n.AC DEC 10 1 1k");
-        let compiled = compile_as(dialect, &text);
-        assert_eq!(compiled.problems(), [("W0701", "10".to_owned())]);
-        assert_eq!(compiled.elaborator.requests.analyses.first().cloned(), expected);
+        let deck = clean_as(dialect, &text).elaborator;
+        assert_eq!(deck.requests.analyses.first().cloned(), own(".noise v(b) v1 dec 10 1 1k 1"));
         assert_eq!(codes_as(dialect, &format!("{body}\n.NOISE V(b) V1 10")), ["E0703"]);
     }
     assert_eq!(codes_as(Ngspice, &format!("{body}\n.ac dec 1 1 10\n.noise v(b) v1")), ["E0703"]);
@@ -467,17 +466,17 @@ fn expressions_of_pspice_read_gmin() {
     assert!(!codes_as(Ngspice, body).is_empty());
 }
 
-#[test]
-fn frequency_dependent_sources_are_named_in_the_error() {
-    let body = "R1 a 0 1\nR2 b 0 1\nE1 b 0 FREQ {V(a)} = (0,0,0) (1,1,1)";
-    assert_eq!(codes_as(Pspice, body), ["E0613"]);
-}
-
 /// What a source with `laplace` accepts and refuses, and why.
 #[test]
 fn transfer_functions_are_checked() {
     for (dialect, form, code, message) in [
-        (Pspice, "LAPLACE {V(a)} = {exp(-s)}", "E0210", "ratio of polynomials"),
+        (Pspice, "LAPLACE {V(a)} = {exp(s)}", "E0605", "before the input"),
+        (Pspice, "LAPLACE {V(a)} = {exp(-s*s)}", "E0210", "ratio of polynomials"),
+        (Pspice, "LAPLACE {V(a)} = {1-exp(-s)}", "E0210", "different delays"),
+        (Pspice, "FREQ {V(a)} = (1k,0,0) (2k,0)", "E0602", "three numbers"),
+        (Pspice, "FREQ {V(a)} = (2k,0,0) (1k,0,0)", "E0605", "must rise"),
+        (Pspice, "FREQ {V(a)} = MAG (2k,-1,0)", "E0605", "not possible"),
+        (Hspice, "FREQ a 0 1k 0 0 LEVEL=1", "W0601", "`level` has no effect"),
         (Pspice, "LAPLACE {V(a)} = {1/sqrt(s+1)}", "E0210", "ratio of polynomials"),
         (Pspice, "LAPLACE {V(a)} = {1/(1+s**1.5)}", "E0210", "ratio of polynomials"),
         (Pspice, "LAPLACE {V(a)} = {1/(1+s*time)}", "E0203", "time"),
@@ -525,31 +524,30 @@ fn forms_of_transfer_functions_do_not_change_others() {
 fn what_is_not_supported_is_named() {
     for (dialect, statement, name) in [
         (Hspice, "G1 a 0 VCCAP a 0 1p 2", "vccap"),
-        (Hspice, "B1 a 0 I='ddt(v(a))'", "ddt"),
+        (Hspice, "B1 a 0 I='idtmod(v(a))'", "idtmod"),
         (Hspice, ".data set MER file=x\n.enddata", ".data"),
         (Hspice, ".tran 1n 2n sweep monte=5", "monte"),
         (Hspice, ".tran data=set", "data"),
         (Pspice, ".data set x", ".data"),
         (Pspice, ".alter", ".alter"),
         (Hspice, ".lib part.lib", ".lib"),
-        (Pspice, "U1 INV(1) a b c d e f", "digital devices `U`"),
+        (Pspice, "U1 RAM(2,4) p g a b c d e f", "ram"),
         (Pspice, "T1 a 0 b 0 LEN=1 R=1 L=1u C=1n", "len"),
         (Hspice, "T1 a 0 b 0 Z0=50 TD=1n L=2", "l"),
         (Hspice, "U1 a 0 b 0 m L=1", "lines `U` of HSPICE"),
         (Pspice, "Z1 a b 0 m", "IGBTs `Z` of PSpice"),
         (Hspice, "Z1 a b 0 m", "element type `z`"),
-        (Pspice, "G1 a 0 VALUE={SDT(V(a))}", "sdt"),
+        (Pspice, "G1 a 0 VALUE={SDT(V(a),V(a))}", "sdt"),
         (Pspice, "E1 b 0 CHEBYSHEV {V(a)} = LP (1 2) 1 50", "chebyshev"),
         (Pspice, ".MC 5 TRAN V(a) YMAX", ".mc"),
         (Pspice, ".WCASE TRAN V(a) YMAX", ".wcase"),
         (Pspice, ".SAVEBIAS file OP", ".savebias"),
         (Pspice, ".STEP D m(IS) 1 2 1", "model"),
         (Ltspice, "A1 a 0 0 0 0 b 0 0 BUF", "buf"),
-        (Ltspice, "B1 a 0 I=idt(V(a))", "idt"),
+        (Ltspice, "B1 a 0 I=idt(V(a),0,V(a))", "idt"),
         (Ltspice, "B1 a 0 I=delay(V(a),1n)", "delay"),
         (Ltspice, "I1 a 0 PULSE(0 1 0 1n 1n 1u 2u 10)", "number of pulses"),
         (Ltspice, "I1 a 0 SINE(0 1 1k 0 0 0 10)", "sine"),
-        (Hspice, "E1 b 0 FREQ a 0 1k 0 0 2k -3 0", "freq"),
         (Ltspice, ".tran 1 startup", "startup"),
         (Ltspice, ".tran 1 steady", "steady"),
     ] {
