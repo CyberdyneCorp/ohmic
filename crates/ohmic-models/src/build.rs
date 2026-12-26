@@ -102,14 +102,17 @@ fn is_vdmos(spec: &ElementSpec) -> bool {
     spec.model.as_ref().is_some_and(|card| vdmos::KINDS.contains(&card.kind.as_str()))
 }
 
+/// A card and its parsed form.
+type Parsed<T> = (Arc<ModelCard>, Arc<T>);
+
 /// Parsed models, shared by the elements whose cards are equal but for the name.
 ///
 /// In a foundry library every transistor is a subcircuit with cards of its own.
 /// Reading one takes much longer than telling that it is the same again.
 pub struct Shared<T> {
     by_card: HashMap<*const ModelCard, Arc<T>>,
-    /// Cards with their parsed form, by a hash of what they hold.
-    by_content: HashMap<u64, Vec<(Arc<ModelCard>, Arc<T>)>>,
+    /// Cards by a hash of what they hold.
+    by_content: HashMap<u64, Vec<Parsed<T>>>,
 }
 
 impl<T> Default for Shared<T> {
