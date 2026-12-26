@@ -621,7 +621,7 @@ fn results_do_not_show_the_sections() {
     let circuit =
         leaky("98k 1k 9k", "2.9 -0.5 0.6").replace("\n.model", "\nP2 a b 0 c d 0 m\n.model");
     let (_, messages) = load(&format!("{circuit}.op")).unwrap();
-    let about_modes = messages.iter().filter(|text| text.contains("mix the modes"));
+    let about_modes = messages.iter().filter(|text| text.contains("between badly matched ends"));
     assert_eq!(about_modes.count(), 1, "{messages:?}");
     for analysis in [".op", ".ac lin 1 1k 1k", ".dc V1 0 1 1", ".tran 1n 2n"] {
         let table = run(&format!("{circuit}R5 d e 1k\n{analysis}"));

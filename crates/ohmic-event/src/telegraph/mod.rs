@@ -191,7 +191,8 @@ fn several(
     if let Some(error) = plan.large_error() {
         notes.push(format!(
             "the losses of these coupled lines mix the modes strongly. {} sections stand for them \
-             in `.op`, `.dc` and `.tran`, where voltages can be off by about {:.1} % of the signal",
+             in `.op`, `.dc` and `.tran`, where voltages can be off by about {:.1} % of the \
+             signal, and by a few times as much between badly matched ends",
             plan.sections,
             100.0 * error
         ));
