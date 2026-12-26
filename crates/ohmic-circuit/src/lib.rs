@@ -32,7 +32,7 @@ use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
     EventSide, ParamValue,
 };
-use ohmic_event::CodeInstance;
+use ohmic_event::{CodeInstance, Surroundings};
 use ohmic_syntax::{Tree, parse_blocks};
 
 pub use changes::Changes;
@@ -228,7 +228,7 @@ fn build(
             return None;
         }
     };
-    let events = build_code_models(elaborator, sources, &mut layout, &mut batches)?;
+    let events = build_code_models(elaborator, sources, &specs, &mut layout, &mut batches)?;
     let requests = std::mem::take(&mut elaborator.requests);
     let circuit = Circuit {
         title: requests.title.unwrap_or_else(|| sources.title.clone()),
@@ -305,13 +305,20 @@ fn known(elaborator: &mut Elaborator, circuit: &Circuit, derived: Vec<Derived>) 
 fn build_code_models(
     elaborator: &mut Elaborator,
     sources: &source::Sources,
+    specs: &[ElementSpec],
     layout: &mut CircuitLayout,
     batches: &mut Vec<Box<dyn DeviceBatch>>,
 ) -> Option<Option<Box<dyn EventSide>>> {
     let drafts = std::mem::take(&mut elaborator.code_drafts);
     let instances: Vec<CodeInstance> = drafts.into_iter().map(|draft| draft.instance).collect();
     let read = |name: &str| sources.read_beside(name);
-    match ohmic_event::build(&instances, layout, &read) {
+    let stop_time = elaborator.requests.analyses.iter().filter_map(|analysis| match analysis {
+        AnalysisSpec::Tran { stop, .. } => Some(*stop),
+        _ => None,
+    });
+    let surroundings =
+        Surroundings { elements: specs, stop_time: stop_time.reduce(f64::max), read_file: &read };
+    match ohmic_event::build(&instances, layout, surroundings) {
         Ok(built) => {
             batches.extend(built.batches);
             for (instance, message) in built.warnings {
@@ -325,7 +332,7 @@ fn build_code_models(
             for instance in &instances {
                 let mut layout = elaborator.layout.clone();
                 let one = std::slice::from_ref(instance);
-                errors.extend(ohmic_event::build(one, &mut layout, &read).err());
+                errors.extend(ohmic_event::build(one, &mut layout, surroundings).err());
             }
             report_devices(elaborator, errors, &first);
             None

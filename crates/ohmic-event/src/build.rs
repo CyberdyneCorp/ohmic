@@ -3,19 +3,24 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use ohmic_base::{SimResult, Unknown};
-use ohmic_device::{Batch, DeviceBatch, EventSide, Layout, ModelCard};
+use ohmic_base::{DriveSlot, SimResult, Unknown};
+use ohmic_device::{Batch, DeviceBatch, DeviceModel, ElementSpec, EventSide, Layout, ModelCard};
 
 use crate::analog::{Block, Law, Shown, Terminal};
 use crate::bridge::{Adc, Dac, Ramp, Sense, Thresholds};
 use crate::catalogue::Connection;
+use crate::cell::Cell;
 use crate::kernel::Input;
 use crate::logic::Level;
 use crate::model::{Function, Gate, Model, Pattern, Storage, Trigger};
+use crate::noise::Noise;
 use crate::params::{Reader, device_error};
 use crate::side::{self, Digital};
+use crate::timer::{Timed, Timer};
 use crate::timing::Timing;
-use crate::transfer::{self, Transfer};
+use crate::transfer::Transfer;
+
+mod analog;
 
 /// An `A` element. The connections fit [`ports`](crate::ports): the compiler
 /// of the netlist has checked their number and whether they are digital.
@@ -33,6 +38,17 @@ pub struct CodeInstance {
 /// Reads a file that a model names. The error is a reason ready to print.
 pub type ReadFile<'a> = &'a dyn Fn(&str) -> Result<String, String>;
 
+/// What the models may ask about the rest of the netlist.
+#[derive(Clone, Copy)]
+pub struct Surroundings<'a> {
+    /// All other elements, for the models that measure them.
+    pub elements: &'a [ElementSpec],
+    /// The end of the longest transient analysis, if there is one.
+    pub stop_time: Option<f64>,
+    /// How to read files.
+    pub read_file: ReadFile<'a>,
+}
+
 /// What the `A` elements of a circuit become.
 pub struct Built {
     /// The analog devices.
@@ -48,15 +64,18 @@ pub struct Built {
 pub fn build(
     instances: &[CodeInstance],
     layout: &mut dyn Layout,
-    read_file: ReadFile<'_>,
+    surroundings: Surroundings<'_>,
 ) -> SimResult<Built> {
     let mut builder = Builder {
         layout,
-        read_file,
+        surroundings,
         digital: Digital::default(),
         nodes: HashMap::new(),
+        timers: Vec::new(),
         blocks: Vec::new(),
+        cells: Vec::new(),
         transfers: Vec::new(),
+        noises: Vec::new(),
         names: Vec::new(),
         warnings: Vec::new(),
     };
@@ -77,27 +96,36 @@ pub fn build(
 
 struct Builder<'a> {
     layout: &'a mut dyn Layout,
-    read_file: ReadFile<'a>,
+    surroundings: Surroundings<'a>,
     digital: Digital,
     /// Digital nodes by their unknown.
     nodes: HashMap<Unknown, usize>,
+    timers: Vec<Timer>,
     blocks: Vec<Block>,
+    cells: Vec<Cell>,
     transfers: Vec<Transfer>,
+    noises: Vec<Noise>,
     names: Vec<Shown>,
     warnings: Vec<(String, String)>,
 }
 
 impl Builder<'_> {
+    /// Creates a value that the event side sets and that starts at `initial`.
+    fn drive(&mut self, initial: f64) -> DriveSlot {
+        // The slots of a circuit count from zero, and nobody else takes any.
+        self.digital.drives.push(initial);
+        self.layout.drive()
+    }
+
     fn digital_node(&mut self, node: Unknown) {
         if self.nodes.contains_key(&node) {
             return;
         }
-        let slot = self.layout.drive();
+        let slot = self.drive(0.0);
         let entry = self.layout.entry(node, node);
         self.names.push(Shown { node, slot, entry });
         self.nodes.insert(node, self.digital.kernel.add_node());
         self.digital.nodes.push(side::Shown { unknown: node, slot });
-        self.digital.drives.push(0.0);
     }
 
     fn add(&mut self, instance: &CodeInstance) -> SimResult<()> {
@@ -105,12 +133,11 @@ impl Builder<'_> {
         match instance.model.kind.as_str() {
             "adc_bridge" => self.adc(instance, &mut reader)?,
             "dac_bridge" => self.dac(instance, &mut reader)?,
-            "gain" | "limit" | "summer" => self.block(instance, &mut reader)?,
-            "s_xfer" => self.transfer(instance, &mut reader)?,
-            _ => {
+            kind if kind.starts_with("d_") && kind != "d_dt" => {
                 let model = self.model(instance, &mut reader)?;
                 self.network(instance, model)?;
             }
+            _ => self.analog(instance, &mut reader)?,
         }
         for warning in reader.finish()? {
             // Instances share models, and one note about each is enough.
@@ -154,7 +181,7 @@ impl Builder<'_> {
                 let file = reader.text("input_file", "source.txt")?;
                 reader.ignore(&["input_load"]);
                 let outputs = instance.ports[0].len();
-                let pattern = (self.read_file)(&file)
+                let pattern = (self.surroundings.read_file)(&file)
                     .and_then(|text| Pattern::parse(&text, outputs))
                     .map_err(|error| {
                         device_error(&instance.name, format!("the file `{file}`: {error}"))
@@ -212,9 +239,11 @@ impl Builder<'_> {
     /// Reads a quantity. A current needs a branch without resistance.
     fn sense(&mut self, instance: &str, label: &str, connection: &Connection) -> SimResult<Sense> {
         match *connection {
-            Connection::Voltage([plus, minus]) => Ok(Sense { plus, minus }),
+            Connection::Voltage([plus, minus]) | Connection::Conductance([plus, minus]) => {
+                Ok(Sense { plus, minus })
+            }
             Connection::Branch(branch) => Ok(Sense { plus: branch, minus: Unknown::GROUND }),
-            Connection::Current(ends) => {
+            Connection::Current(ends) | Connection::Resistance(ends) => {
                 let branch = self.layout.branch(&format!("{instance}#{label}"));
                 let terminal = Terminal { ends, branch: Some(branch) };
                 let law = Law::Sum { terms: Vec::new(), out_gain: 0.0, out_offset: 0.0 };
@@ -236,10 +265,12 @@ impl Builder<'_> {
     /// Prepares an analog output called `name`.
     fn terminal(&mut self, name: &str, connection: &Connection) -> SimResult<Terminal> {
         match *connection {
-            Connection::Voltage(ends) => {
+            Connection::Voltage(ends) | Connection::Resistance(ends) => {
                 Ok(Terminal { ends, branch: Some(self.layout.branch(name)) })
             }
-            Connection::Current(ends) => Ok(Terminal { ends, branch: None }),
+            Connection::Current(ends) | Connection::Conductance(ends) => {
+                Ok(Terminal { ends, branch: None })
+            }
             Connection::Branch(_) | Connection::Digital { .. } => {
                 Err(device_error(name, "an analog output needs `%v`, `%vd`, `%i` or `%id`"))
             }
@@ -297,8 +328,7 @@ impl Builder<'_> {
                 let input = self.input(&instance.name, input)?;
                 nodes.push((input.node, input.inverted));
             }
-            let slot = self.layout.drive();
-            self.digital.drives.push(low);
+            let slot = self.drive(low);
             self.digital.dacs.push(Dac {
                 inputs: nodes,
                 slot,
@@ -320,57 +350,6 @@ impl Builder<'_> {
         Ok(())
     }
 
-    /// `gain`, `limit` and `summer`.
-    fn block(&mut self, instance: &CodeInstance, reader: &mut Reader<'_>) -> SimResult<()> {
-        let count = instance.ports[0].len();
-        let law = match instance.model.kind.as_str() {
-            "gain" => {
-                for name in ["noise_voltage", "noise_current"] {
-                    if reader.number(name, 0.0)? != 0.0 {
-                        let message = format!("the noise of `gain` (`{name}`) is not supported");
-                        return Err(device_error(&instance.name, message));
-                    }
-                }
-                reader.ignore(&["noise_corner", "noise_exponent"]);
-                let terms = vec![(reader.number("in_offset", 0.0)?, 1.0)];
-                let out_gain = reader.number("gain", 1.0)?;
-                Law::Sum { terms, out_gain, out_offset: reader.number("out_offset", 0.0)? }
-            }
-            "summer" => {
-                if count < 2 {
-                    let message = "`summer` needs at least two inputs";
-                    return Err(device_error(&instance.name, message));
-                }
-                let offsets = reader.each("in_offset", count, 0.0)?;
-                let gains = reader.each("in_gain", count, 1.0)?;
-                let terms = offsets.into_iter().zip(gains).collect();
-                let out_gain = reader.number("out_gain", 1.0)?;
-                Law::Sum { terms, out_gain, out_offset: reader.number("out_offset", 0.0)? }
-            }
-            _ => limit(&instance.name, reader)?,
-        };
-        let mut inputs = Vec::with_capacity(count);
-        for (index, input) in instance.ports[0].iter().enumerate() {
-            inputs.push(self.sense(&instance.name, &format!("in{index}"), input)?);
-        }
-        let [output] = instance.ports[1][..] else { return Ok(()) };
-        let terminal = self.terminal(&instance.name, &output)?;
-        self.blocks.push(Block::new(self.layout, instance.name.clone(), law, inputs, terminal));
-        Ok(())
-    }
-
-    fn transfer(&mut self, instance: &CodeInstance, reader: &mut Reader<'_>) -> SimResult<()> {
-        let function = transfer_function(&instance.name, reader)?;
-        let ([input], [output]) = (&instance.ports[0][..], &instance.ports[1][..]) else {
-            return Ok(());
-        };
-        let input = self.sense(&instance.name, "in", input)?;
-        let terminal = self.terminal(&instance.name, output)?;
-        let name = instance.name.clone();
-        self.transfers.push(Transfer::new(self.layout, name, &function, input, terminal));
-        Ok(())
-    }
-
     /// Notes digital nodes that are read although nothing drives them.
     fn warn_undriven(&mut self, instances: &[CodeInstance]) {
         let mut known = BTreeSet::new();
@@ -389,18 +368,24 @@ impl Builder<'_> {
     }
 
     fn finish(self) -> Built {
-        let mut batches: Vec<Box<dyn DeviceBatch>> = Vec::new();
-        if !self.names.is_empty() {
-            batches.push(Box::new(Batch(self.names)));
+        fn add<M: DeviceModel>(batches: &mut Vec<Box<dyn DeviceBatch>>, devices: Vec<M>) {
+            if !devices.is_empty() {
+                batches.push(Box::new(Batch(devices)));
+            }
         }
-        if !self.blocks.is_empty() {
-            batches.push(Box::new(Batch(self.blocks)));
-        }
-        if !self.transfers.is_empty() {
-            batches.push(Box::new(Batch(self.transfers)));
-        }
-        let events: Option<Box<dyn EventSide>> =
-            (!self.nodes.is_empty()).then(|| Box::new(self.digital) as _);
+        let mut batches = Vec::new();
+        add(&mut batches, self.names);
+        add(&mut batches, self.blocks);
+        add(&mut batches, self.cells);
+        add(&mut batches, self.transfers);
+        add(&mut batches, self.noises);
+        let drives = self.digital.drives.len();
+        let digital = (!self.nodes.is_empty()).then_some(self.digital);
+        let events: Option<Box<dyn EventSide>> = if self.timers.is_empty() {
+            digital.map(|digital| Box::new(digital) as _)
+        } else {
+            Some(Box::new(Timed::new(digital, self.timers, drives)))
+        };
         Built { batches, events, warnings: self.warnings }
     }
 }
@@ -422,63 +407,4 @@ fn storage(trigger: Trigger, reader: &mut Reader<'_>) -> SimResult<Model> {
     let control_load = if trigger == Trigger::Edge { "clk_load" } else { "enable_load" };
     reader.ignore(&["data_load", control_load, "set_load", "reset_load"]);
     Ok(Model::Storage(storage))
-}
-
-fn limit(instance: &str, reader: &mut Reader<'_>) -> SimResult<Law> {
-    let offset = reader.number("in_offset", 0.0)?;
-    let gain = reader.number("gain", 1.0)?;
-    let lower = reader.required("out_lower_limit")?;
-    let upper = reader.required("out_upper_limit")?;
-    let range = reader.number("limit_range", 1e-6)?;
-    let is_share = reader.flag("fraction")?;
-    let range = if is_share { range * (upper - lower) } else { range };
-    if !(range > 0.0 && lower + 2.0 * range <= upper) {
-        let message = format!(
-            "the limits {lower} and {upper} must be at least twice the range {range} apart, and \
-             the range must be positive"
-        );
-        return Err(device_error(instance, message));
-    }
-    Ok(Law::Limit { offset, gain, lower, upper, range })
-}
-
-fn transfer_function(instance: &str, reader: &mut Reader<'_>) -> SimResult<transfer::Function> {
-    let mut numerator = reader.list("num_coeff")?;
-    let mut denominator = reader.list("den_coeff")?;
-    let mut initial = reader.list("int_ic")?;
-    let frequency = reader.number("denormalized_freq", 1.0)?;
-    let order = denominator.len().saturating_sub(1);
-    let problem = if numerator.is_empty() || denominator.is_empty() {
-        "`s_xfer` needs `num_coeff` and `den_coeff`"
-    } else if denominator[0] == 0.0 {
-        "the first of `den_coeff`, that of the highest power, must not be zero"
-    } else if numerator.len() > denominator.len() {
-        "`num_coeff` must not be longer than `den_coeff`"
-    } else if !initial.is_empty() && initial.len() != order {
-        "`int_ic` needs one value less than `den_coeff`"
-    } else if frequency <= 0.0 {
-        "`denormalized_freq` must be positive"
-    } else {
-        ""
-    };
-    if !problem.is_empty() {
-        return Err(device_error(instance, problem));
-    }
-    // The netlist starts with the highest power.
-    for values in [&mut numerator, &mut denominator, &mut initial] {
-        values.reverse();
-    }
-    for values in [&mut numerator, &mut denominator] {
-        for (power, value) in values.iter_mut().enumerate() {
-            *value /= frequency.powi(power as i32);
-        }
-    }
-    let in_offset = reader.number("in_offset", 0.0)?;
-    Ok(transfer::Function {
-        numerator,
-        denominator,
-        initial,
-        in_offset,
-        gain: reader.number("gain", 1.0)?,
-    })
 }

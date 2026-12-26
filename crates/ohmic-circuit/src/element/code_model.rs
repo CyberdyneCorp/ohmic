@@ -1,43 +1,17 @@
 //! `A`: code models. `aname ports model`, where a port is a node, a list of
 //! nodes in brackets, or `null`.
 //!
-//! `~` inverts a digital node. `%d`, `%v`, `%vd`, `%i`, `%id` and `%vnam` say
-//! what the following nodes mean, up to the end of the port.
+//! `~` inverts a digital node. A specifier such as `%vd` says what the following
+//! nodes mean, up to the end of the port. [`PortKind`] lists them.
 
 use ohmic_base::{Span, Unknown};
-use ohmic_event::{CodeInstance, Connection, PortInfo};
+use ohmic_event::{CodeInstance, Connection, PortInfo, PortKind};
 use ohmic_syntax::{Value, Word};
 
 use super::Parts;
 use crate::code;
 use crate::elaborate::{CodeDraft, Elaborator, ElementInfo};
 use crate::scope::ScopeId;
-
-/// The meaning of the nodes of a port.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Digital,
-    Voltage,
-    VoltageDifference,
-    Current,
-    CurrentDifference,
-    SourceCurrent,
-}
-
-impl Kind {
-    /// The kind called `name`, without its `%`.
-    fn named(name: &str) -> Option<Self> {
-        Some(match name {
-            "d" => Self::Digital,
-            "v" => Self::Voltage,
-            "vd" => Self::VoltageDifference,
-            "i" => Self::Current,
-            "id" => Self::CurrentDifference,
-            "vnam" => Self::SourceCurrent,
-            _ => return None,
-        })
-    }
-}
 
 /// A piece of the text between the name and the model.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,7 +20,7 @@ enum Token {
     Close,
     Invert,
     Null,
-    Kind(Kind),
+    Kind(PortKind),
     Name(Word),
 }
 
@@ -65,7 +39,7 @@ fn tokens(word: &Word) -> Result<Vec<(Token, Span)>, Span> {
             '%' => {
                 // `%vd[a b]` needs no space before the bracket.
                 let length = text[1..].find(['[', ']', '~', '%']).map_or(text.len(), |end| end + 1);
-                let kind = Kind::named(&text[1..length]).ok_or(span(at, length))?;
+                let kind = PortKind::named(&text[1..length]).ok_or(span(at, length))?;
                 found.push((Token::Kind(kind), span(at, length)));
                 (text, at) = (&text[length..], at + length as u32);
                 continue;
@@ -136,7 +110,7 @@ impl Elaborator {
                 Ok(more) => tokens.extend(more),
                 Err(span) => {
                     let message = "expected a node, `null`, `[`, `]`, `~`, or one of `%d`, `%v`, \
-                                   `%vd`, `%i`, `%id` and `%vnam`";
+                                   `%vd`, `%i`, `%id`, `%vnam`, `%g`, `%gd`, `%h` and `%hd`";
                     self.scopes.error(code::INCOMPLETE_ELEMENT, message, span);
                     return None;
                 }
@@ -167,7 +141,10 @@ impl Elaborator {
             inductance: None,
             copies: self.scopes[parts.scope].multiplier,
         };
-        let is_current = |connection: &Connection| matches!(connection, Connection::Current(_));
+        let is_current = |connection: &Connection| {
+            use Connection::{Conductance, Current, Resistance};
+            matches!(connection, Current(_) | Conductance(_) | Resistance(_))
+        };
         if info.copies != 1.0 && ports.iter().flatten().any(is_current) {
             let message = "a code model with a current port cannot be inside a subcircuit with `m`";
             self.scopes.error(code::UNSUPPORTED, message, parts.span);
@@ -186,6 +163,8 @@ impl Elaborator {
         index: usize,
     ) -> Option<Vec<Connection>> {
         let place = reader.place();
+        let mut kind = info.kinds[0];
+        self.take_kind(reader, info, &mut kind)?;
         if reader.take(&Token::Null) {
             if info.optional {
                 return Some(Vec::new());
@@ -194,8 +173,6 @@ impl Elaborator {
             self.scopes.error(code::WRONG_PORTS, message, place);
             return None;
         }
-        let mut kind = if info.digital { Kind::Digital } else { Kind::Voltage };
-        self.take_kind(reader, info, &mut kind)?;
         let mut connections = Vec::new();
         let has_bracket = reader.take(&Token::Open);
         if !has_bracket && !info.list {
@@ -225,17 +202,18 @@ impl Elaborator {
     }
 
     /// Takes a `%` specifier, which must suit the port.
-    fn take_kind(&mut self, reader: &mut Reader, info: &PortInfo, kind: &mut Kind) -> Option<()> {
+    fn take_kind(
+        &mut self,
+        reader: &mut Reader,
+        info: &PortInfo,
+        kind: &mut PortKind,
+    ) -> Option<()> {
         let place = reader.place();
         while let Some((Token::Kind(found), _)) =
             reader.tokens.next_if(|(token, _)| matches!(token, Token::Kind(_)))
         {
-            // Only inputs can follow the current of a source.
-            let is_output = info.name == "out";
-            let fits = (found == Kind::Digital) == info.digital
-                && !(is_output && found == Kind::SourceCurrent);
-            if !fits {
-                let message = if info.digital {
+            if !info.kinds.contains(&found) {
+                let message = if info.is_digital() {
                     format!("the port `{}` is digital; use an `adc_bridge` before it", info.name)
                 } else {
                     format!("the port `{}` cannot be of this type", info.name)
@@ -253,7 +231,7 @@ impl Elaborator {
         &mut self,
         reader: &mut Reader,
         info: &PortInfo,
-        kind: Kind,
+        kind: PortKind,
         at: (usize, usize),
     ) -> Option<Connection> {
         let place = reader.place();
@@ -261,14 +239,14 @@ impl Elaborator {
         while reader.take(&Token::Invert) {
             inverted = !inverted;
         }
-        if inverted && kind != Kind::Digital {
+        if inverted && kind != PortKind::Digital {
             let message = "`~` inverts digital nodes only";
             self.scopes.error(code::WRONG_PORTS, message, place);
             return None;
         }
         let first = self.port_name(reader, info)?;
         Some(match kind {
-            Kind::Digital => {
+            PortKind::Digital => {
                 let node = self.terminal(reader.scope, &Value::Word(first.clone()))?;
                 if node.is_ground() {
                     let message = "ground cannot be a digital node";
@@ -278,24 +256,27 @@ impl Elaborator {
                 self.digital.entry(node).or_insert(first.span);
                 Connection::Digital { node, inverted }
             }
-            Kind::SourceCurrent => {
+            PortKind::SourceCurrent => {
                 reader.sources.push((at.0, at.1, first));
                 // Replaced once all elements are known.
                 Connection::Branch(Unknown::GROUND)
             }
             _ => {
+                use PortKind::{Conductance, Current, Resistance, Voltage};
                 let plus = self.terminal(reader.scope, &Value::Word(first))?;
-                let minus = if matches!(kind, Kind::Voltage | Kind::Current) {
+                let minus = if matches!(kind, Voltage | Current | Conductance | Resistance) {
                     Unknown::GROUND
                 } else {
                     let second = self.port_name(reader, info)?;
                     self.terminal(reader.scope, &Value::Word(second))?
                 };
-                self.connected.extend([plus, minus]);
-                if matches!(kind, Kind::Voltage | Kind::VoltageDifference) {
-                    Connection::Voltage([plus, minus])
-                } else {
-                    Connection::Current([plus, minus])
+                let ends = [plus, minus];
+                self.connected.extend(ends);
+                match kind {
+                    Voltage | PortKind::VoltageDifference => Connection::Voltage(ends),
+                    Current | PortKind::CurrentDifference => Connection::Current(ends),
+                    Conductance | PortKind::ConductanceDifference => Connection::Conductance(ends),
+                    _ => Connection::Resistance(ends),
                 }
             }
         })
