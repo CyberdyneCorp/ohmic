@@ -9,7 +9,7 @@ import type { Circuit } from "../model/netlist";
 import type { Viewport } from "../view/viewport";
 import { coloursOf, type FlowColours, rampOf, voltColour } from "./colours";
 import type { Recording } from "./recording";
-import type { Plan, Track } from "./tracks";
+import type { Track } from "./tracks";
 
 /** In grid steps. The wires of the sheet below are hidden meanwhile. */
 const WIRE = 0.2;
@@ -33,7 +33,13 @@ export class Scene {
   /** Grid steps in a second on each track. */
   readonly speeds: Float64Array;
 
-  constructor(circuit: Circuit, plan: Plan, recording: Recording, nodes: readonly string[], before: Scene | null) {
+  constructor(
+    circuit: Circuit,
+    tracks: Track[],
+    recording: Recording,
+    nodes: readonly string[],
+    before: Scene | null,
+  ) {
     const junctions = findJunctions(circuit.document);
     this.bundles = circuit.nets.map((net) => ({
       node: nodes.indexOf(circuit.names.get(net) ?? ""),
@@ -46,8 +52,8 @@ export class Scene {
     this.bundles.push({ node: -1, wires: others, junctions: [] });
     // The charges of tracks that are still there go on from where they were.
     const shares = new Map(before?.rows.map((row) => [keyOf(row), row.share]));
-    this.#tracks = plan.tracks;
-    this.rows = plan.tracks.map((track) => {
+    this.#tracks = tracks;
+    this.rows = tracks.map((track) => {
       const row = new Row(track);
       return new Row(track, shares.get(keyOf(row)) ?? 0);
     });

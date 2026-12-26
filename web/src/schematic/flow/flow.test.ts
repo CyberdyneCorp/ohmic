@@ -203,6 +203,17 @@ describe("what it shows", () => {
     expect(bar().hidden).toBe(true);
   });
 
+  test("says at which nodes it does not know the currents", () => {
+    const whole = result("tran");
+    editor.showCurrents(whole);
+    expect(find(".sch-flow-warning").textContent).toBe("");
+    // At the node between the resistors, half of the current goes somewhere else.
+    const [currents] = whole.currents;
+    const values = currents!.values.map((value, at) => (at % 6 === 4 ? value / 2 : value));
+    editor.showCurrents({ ...whole, currents: [{ ...currents!, values }] });
+    expect(find(".sch-flow-warning").textContent).toContain("No charges at r1_b: your statements add parts there.");
+  });
+
   test("ends when a value changes, and goes on when parts only move", () => {
     editor.showCurrents(result("tran"));
     pass(20);

@@ -3,7 +3,7 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import type { SchematicDocument, SimulationResult, TerminalCurrents } from "../../src/contracts";
 import { SCHEMATIC_EXAMPLES } from "../../src/schematic/examples";
-import { readPieces } from "../../src/schematic/flow/tracks";
+import { livePins, readPieces } from "../../src/schematic/flow/tracks";
 import { terminalsOf } from "../../src/schematic/flow/pins";
 import { CATALOGUE } from "../../src/schematic/model/catalogue";
 import { newComponent } from "../../src/schematic/model/edit";
@@ -67,12 +67,12 @@ describe.each(SCHEMATIC_EXAMPLES)("$id", ({ id, document }) => {
   });
 
   test("the currents cancel at every point of the drawing", () => {
-    const { pins, pieces } = readPieces(circuit);
+    const [pins, pieces] = [livePins(circuit), readPieces(circuit)];
     for (const currents of runs.get(id)!.currents) {
       const read = reader(currents);
       const rows = currents.times.length;
       for (let row = 0; row < rows; row += Math.max(1, Math.floor(rows / 40))) {
-        const into = pins.map((terminals) => read(terminals, row));
+        const into = pins.map(({ terminals }) => read(terminals, row));
         const most = into.reduce((a, b) => Math.max(a, Math.abs(b)), 0);
         const sums = new Map<string, number>();
         const add = (at: string, by: number) => sums.set(at, (sums.get(at) ?? 0) + by);

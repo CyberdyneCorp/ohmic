@@ -84,12 +84,14 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
   `recording.ts` reads currents and voltages at any time; `layer.ts` draws on a canvas between the drawing and its values.
 - A tree of wires has one answer. In a loop of wires every piece has the same resistance for its length. Grounds, and
   labels of one name, are one point where current leaves the sheet and comes back.
+- Statements may connect parts that the drawing does not have. Where the currents of the pins of a net do not cancel, the
+  rest leaves at its label or ground. Without one the wires of the net show no charges, and the bar says so.
 - A new kind of part needs the lines through its symbol in `flow/skeleton.ts`. `tests/wasm/currents.test.ts` compares every
   pin of every kind with a source of 0 V, and checks the sum at every point of all examples.
 - Charges move by what `charges.ts` adds in each frame, never to a computed place, so they do not jump when the
   current changes. The page uses the same file for its first circuit.
 - A frame is asked for only while the picture is on, playing and visible. The workbench passes its time on to the scope.
-- The picture ends when the text of the netlist changes, and stays when parts only move.
+- The picture ends when the text of the netlist changes, and stays when parts only move. It is hidden while they are dragged.
 
 ## The oscilloscope
 

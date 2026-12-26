@@ -24,6 +24,8 @@ export interface Reel {
   volts: readonly [low: number, high: number];
   /** Such as the first point of a sweep. */
   note: string;
+  /** What the picture leaves out, or an empty text. */
+  warning: string;
 }
 
 const STEPS = 1000;
@@ -40,6 +42,7 @@ function choice(label: string, className: string): HTMLSelectElement {
 export class Bar {
   readonly element = h("div", { class: "sch-flow-bar", role: "group", "aria-label": "Moving charges" });
   readonly #reason = h("p", { class: "sch-flow-reason" });
+  readonly #warning = h("p", { class: "sch-flow-warning" });
   readonly #play = iconButton("pause", "Pause");
   readonly #slider = h("input", {
     ...{ type: "range", min: 0, max: STEPS, step: 1, value: 0 },
@@ -69,6 +72,7 @@ export class Bar {
     this.#scale.addEventListener("change", () => actions.setScale(this.#scale.value as ScaleName));
     this.element.append(
       this.#reason,
+      this.#warning,
       h("div", { class: "sch-flow-run" }, this.#play, this.#slider, this.#time),
       h("div", { class: "sch-flow-settings" }, this.#rate, this.#repeat, this.#scale),
     );
@@ -82,11 +86,12 @@ export class Bar {
     this.legend.hidden = true;
   }
 
-  showReel({ isSteady, usualRate, rate, volts: [low, high], note }: Reel): void {
+  showReel({ isSteady, usualRate, rate, volts: [low, high], note, warning }: Reel): void {
     this.#isSteady = isSteady;
     this.legend.hidden = false;
     this.element.dataset["state"] = isSteady ? "steady" : "moving";
     this.#note.textContent = note;
+    this.#warning.textContent = warning;
     this.#low.textContent = engineering(low, "V", 3);
     this.#high.textContent = engineering(high, "V", 3);
     if (isSteady) return;

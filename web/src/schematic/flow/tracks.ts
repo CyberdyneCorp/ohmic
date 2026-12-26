@@ -1,9 +1,9 @@
 /** From a drawing to the tracks on which charges move, and what each one carries. */
 
 import { type Line, lengthOf } from "../../charges";
-import type { GridPoint } from "../../contracts";
+import type { GridPoint, SchematicWire } from "../../contracts";
 import { type PlacedPin, keyOf, onWire, pinsOf, toDrawing } from "../model/geometry";
-import { nameKeyOf } from "../model/connectivity";
+import { type Net, nameKeyOf } from "../model/connectivity";
 import type { Circuit } from "../model/netlist";
 import { type Terminal, terminalsOf } from "./pins";
 import { skeletonOf } from "./skeleton";
@@ -14,14 +14,15 @@ const UNIT = 10;
 
 /** The same current flows everywhere on it. */
 export interface Track extends Line {
-  /** By index in `Plan.pins`. Positive currents flow along the path. */
+  /** By index in `livePins`. Positive currents flow along the path. */
   weights: Weights;
 }
 
-export interface Plan {
-  /** The terminals of each pin that carries current. */
-  pins: Terminal[][];
-  tracks: Track[];
+/** A pin that carries current. */
+export interface LivePin {
+  at: string;
+  pin: PlacedPin;
+  terminals: Terminal[];
 }
 
 export interface Piece extends Edge {
@@ -36,17 +37,18 @@ const piece = (from: string, to: string, path: GridPoint[], gap?: Piece["gap"]):
   ...(gap ? { gap } : {}),
 });
 
-/** Every wire, cut where something touches it. */
-function wirePieces({ document: { wires } }: Circuit, pins: readonly PlacedPin[]): Piece[] {
+/** Every wire, cut where something touches it. Wires on top of each other are one. */
+function wirePieces(wires: readonly SchematicWire[], pins: readonly PlacedPin[]): Piece[] {
   const points = new Map<string, GridPoint>();
   for (const { at } of pins) points.set(keyOf(at), at);
   for (const { from, to } of wires) points.set(keyOf(from), from).set(keyOf(to), to);
-  return wires.flatMap((wire) => {
+  const pieces = wires.flatMap((wire) => {
     const on = [...points.values()]
       .filter((point) => onWire(wire, point))
       .sort((a, b) => distance(wire.from, a) - distance(wire.from, b));
     return on.slice(1).map((to, at) => piece(keyOf(on[at]!), keyOf(to), [on[at]!, to]));
   });
+  return [...new Map(pieces.map((one) => [[one.from, one.to].sort().join(" "), one])).values()];
 }
 
 /** Grounds, and labels of one name, are one point where current leaves the sheet and comes back. */
@@ -72,23 +74,45 @@ function partPieces({ document: { components } }: Circuit): Piece[][] {
   });
 }
 
-const GROUND = "name:0";
 /** Where the pieces of an op-amp end, inside of it. */
 const isInside = (point: string): boolean => point.includes(" *");
 
-/** Every piece that carries current, with its weights. */
-export function readPieces(circuit: Circuit): { pins: Terminal[][]; pieces: Map<Piece, Weights> } {
-  const { components } = circuit.document;
-  const placed = components.flatMap(pinsOf);
-  const live = placed
+const placedPins = ({ document }: Circuit): PlacedPin[] => document.components.flatMap(pinsOf);
+
+/** The pins that carry current, in the order that weights refer to. */
+export function livePins(circuit: Circuit): LivePin[] {
+  return placedPins(circuit)
     .map((pin) => ({ at: keyOf(pin.at), pin, terminals: terminalsOf(pin.component, pin.pin) }))
     .filter(({ terminals }) => terminals.length > 0);
+}
+
+/** The places in `live` of the pins of a net. */
+export function pinsOfNet({ pins }: Net, live: readonly LivePin[]): number[] {
+  const own = new Set(pins.map(({ component, pin }) => `${component.id} ${pin}`));
+  return live.flatMap(({ pin: { component, pin } }, at) => (own.has(`${component.id} ${pin}`) ? [at] : []));
+}
+
+/** Whether a net has a label or a ground, where something that is not drawn can be connected. */
+export const hasName = ({ pins }: Net): boolean => pins.some((pin) => nameKeyOf(pin) !== null);
+
+/**
+ * Every piece that carries current, with its weights. `open` are the nets to which something
+ * is connected that the drawing does not show. Its current leaves the sheet at the name of the
+ * net. Without a name nobody can tell where it leaves, so the wires of such a net have no pieces.
+ */
+export function readPieces(circuit: Circuit, open: ReadonlySet<Net> = new Set()): Map<Piece, Weights> {
+  const { components } = circuit.document;
+  const placed = placedPins(circuit);
+  const live = livePins(circuit);
   // What enters a part leaves the wires.
   const leaving = live.map(({ at }, pin): Inflow => ({ at, pin, sign: -1 }));
-  // Only the op-amp has connections with ground that are not drawn.
-  const hasHidden = components.some(({ kind }) => kind === "opamp");
-  const wires = [...wirePieces(circuit, placed), ...namePieces(placed)];
-  const solved = solveCurrents<Piece>(wires, leaving, (point) => hasHidden && point === GROUND);
+  const exits = new Set([...open].flatMap(({ pins }) => pins.map(nameKeyOf)));
+  // The op-amp has a connection with ground that is not drawn.
+  if (components.some(({ kind }) => kind === "opamp")) exits.add("name:0");
+  const unknown = new Set([...open].filter((net) => !hasName(net)).flatMap(({ wires }) => wires));
+  const drawn = circuit.document.wires.filter((wire) => !unknown.has(wire));
+  const wires = [...wirePieces(drawn, placed), ...namePieces(placed)];
+  const solved = solveCurrents<Piece>(wires, leaving, (point) => exits.has(point));
   const entering = new Map<string, Inflow[]>(components.map(({ id }) => [id, []]));
   live.forEach(({ at, pin }, index) => {
     entering.get(pin.component.id)?.push({ at, pin: index, sign: 1 });
@@ -100,13 +124,11 @@ export function readPieces(circuit: Circuit): { pins: Terminal[][]; pieces: Map<
     for (const [one, weights] of inside) solved.set(one, weights);
   });
   for (const [one, weights] of solved) if (weights.size === 0) solved.delete(one);
-  return { pins: live.map(({ terminals }) => terminals), pieces: solved };
+  return solved;
 }
 
-export function planOf(circuit: Circuit): Plan {
-  const { pins, pieces } = readPieces(circuit);
-  return { pins, tracks: joinPieces(pieces) };
-}
+export const tracksOf = (circuit: Circuit, open?: ReadonlySet<Net>): Track[] =>
+  joinPieces(readPieces(circuit, open));
 
 /** One piece of a track, and whether the track runs against it. */
 interface Step {

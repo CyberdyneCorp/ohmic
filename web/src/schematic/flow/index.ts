@@ -13,7 +13,7 @@ import { Layer, Scene } from "./layer";
 import { findCurrents, Recording } from "./recording";
 import { usualRate } from "./rates";
 import { loadSettings, saveSettings, type Settings } from "./settings";
-import { planOf } from "./tracks";
+import { hasName, livePins, pinsOfNet, tracksOf } from "./tracks";
 import "./flow.css";
 
 /** Real seconds that a frame may count for. After a pause of the page, nothing jumps. */
@@ -46,6 +46,8 @@ export class Flow {
   /** Whether this drawing has run. Until then the sheet has the room of the bar. */
   #hasRun = false;
   #scene: Scene | null = null;
+  /** The nodes whose wires show no charges, because nobody can tell where their current goes. */
+  #unknown: string[] = [];
   /** Drawn while a part is dragged, when the wires are elsewhere. */
   #isMoved = false;
   #isInView = true;
@@ -142,8 +144,9 @@ export class Flow {
   setMoved(isMoved: boolean): void {
     if (isMoved === this.#isMoved) return;
     this.#isMoved = isMoved;
-    this.refreshView();
     this.#wake();
+    // Not in the next frame: there may be none, and the wires are elsewhere already.
+    this.#draw();
   }
 
   /** The sheet was moved, zoomed or changed its size. */
@@ -210,10 +213,15 @@ export class Flow {
       this.#reason = found.reason;
       return null;
     }
-    const plan = planOf(this.#circuit);
-    const nodes = [...new Set(this.#circuit.names.values())];
-    const recording = new Recording(found.from, found.set, { pins: plan.pins, nodes });
-    return new Scene(this.#circuit, plan, recording, nodes, before);
+    const { nets, names } = this.#circuit;
+    const live = livePins(this.#circuit);
+    const nodes = [...new Set(names.values())];
+    const pins = live.map(({ terminals }) => terminals);
+    const recording = new Recording(found.from, found.set, { pins, nodes });
+    // Statements may connect parts that the drawing does not have.
+    const open = new Set(nets.filter((net) => !recording.isBalanced(pinsOfNet(net, live))));
+    this.#unknown = [...open].filter((net) => !hasName(net)).map((net) => names.get(net) ?? "");
+    return new Scene(this.#circuit, tracksOf(this.#circuit, open), recording, nodes, before);
   }
 
   get #usualRate(): number {
@@ -237,7 +245,9 @@ export class Flow {
       ...(steps > 1 ? [`${label}, first of ${steps} steps`] : []),
     ];
     const note = parts.join(". ");
-    this.#bar.showReel({ isSteady, volts, note, rate: this.#rate, usualRate: this.#usualRate });
+    const at = this.#unknown.join(", ");
+    const warning = at && `No charges at ${at}: your statements add parts there. A label gives their current a way out.`;
+    this.#bar.showReel({ isSteady, volts, note, warning, rate: this.#rate, usualRate: this.#usualRate });
     this.#showSettings();
   }
 

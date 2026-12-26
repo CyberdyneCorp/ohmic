@@ -120,6 +120,21 @@ test("the picture stays on the wires while the sheet moves", async ({ page, isMo
   expect(wrong).toBe(0);
 });
 
+test("nothing moves over a part that is being dragged", async ({ page, isMobile }) => {
+  test.skip(isMobile, "it has no mouse");
+  await ready(page);
+  await expect.poll(() => painted(page)).toBeGreaterThan(500);
+  const box = (await page.locator(".sch-part").nth(1).boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 60, { steps: 5 });
+  await expect.poll(() => painted(page)).toBe(0);
+  await expect(sheet(page).locator(".sch-wire").first()).toBeVisible();
+  await page.mouse.up();
+  await expect.poll(() => painted(page)).toBeGreaterThan(500);
+});
+
 test("the oscilloscope marks the time", async ({ page, isMobile }) => {
   test.skip(isMobile, "a phone shows one part at a time");
   await ready(page);

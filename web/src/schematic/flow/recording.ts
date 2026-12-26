@@ -1,6 +1,7 @@
 /** Currents and voltages at any time, from the steps of a simulation. */
 
 import type { OperatingValue, SimulationResult, TerminalCurrents, WaveformSet } from "../../contracts";
+import { LEAST } from "../../charges";
 import type { Terminal } from "./pins";
 
 /** The place in `times` of the last one that is not after `time`. */
@@ -25,6 +26,10 @@ function placeOf(times: ArrayLike<number>, time: number): [before: number, after
 
 /** Volts or amperes that are only rounding errors. */
 const NOISE = 1e-13;
+/** The share of the largest current of a net that may be missing in the sum: rounding, and tolerances. */
+const IMBALANCE = 1e-3;
+/** Below this share of the voltages, one end of their range is as good as ground. */
+const LITTLE = 1e-3;
 /** Times at which the range of a voltage is looked for, and the share of short peaks to leave out. */
 const LOOKS = 400;
 const PEAKS = 0.01;
@@ -75,6 +80,16 @@ export class Recording {
     this.reference = strengths.reduce((a, b) => Math.max(a, b), 0);
     this.cycles = this.#swings(this.#columns[strengths.indexOf(this.reference)] ?? []);
     this.volts = this.#range();
+  }
+
+  /**
+   * Whether the currents into these pins add up to nothing. If not, there is something
+   * at their net that the drawing does not show.
+   */
+  isBalanced(pins: readonly number[]): boolean {
+    const own = pins.map((pin) => this.#columns[pin] ?? []);
+    const most = own.reduce((so, columns) => Math.max(so, this.#strength(columns)), 0);
+    return this.#strength(own.flat()) <= Math.max(IMBALANCE * most, LEAST * this.reference);
   }
 
   get isSteady(): boolean {
@@ -159,7 +174,8 @@ export class Recording {
       low = Math.min(low, values[LOOKS * PEAKS]!);
       high = Math.max(high, values[LOOKS * (1 - PEAKS) - 1]!);
     }
-    return [low, high];
+    const least = LITTLE * (high - low);
+    return [low > -least ? 0 : low, high < least ? 0 : high];
   }
 }
 
@@ -181,7 +197,7 @@ export function findCurrents(result: SimulationResult): Found {
     }
   }
   if (result.status !== "done") return { reason: "This run gave no currents." };
-  if (hasMoving(result)) return { reason: "Waiting for the currents." };
+  if (hasMoving(result)) return { reason: "The last run did not ask for currents. Run the circuit to see them." };
   const names = [...new Set(result.analyses.map(({ name }) => `.${name}`))].join(" and ");
   return { reason: `${names || "This run"} has no currents to show. Add .tran or .op.` };
 }

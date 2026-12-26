@@ -32,7 +32,8 @@
 .sch-flow-bar[data-state="empty"] > :not(.sch-flow-reason),
 .sch-flow-bar:not([data-state="empty"]) > .sch-flow-reason,
 .sch-flow-bar[data-state="steady"] :is(.sch-flow-slider, .sch-flow-time, .sch-flow-rate, [aria-label="Repeat"]),
-.sch-flow-note:empty {
+.sch-flow-note:empty,
+.sch-flow-warning:empty {
   display: none;
 }
 
@@ -40,8 +41,15 @@
   padding-left: var(--space-2);
 }
 
-.sch-flow-reason {
+.sch-flow-reason,
+.sch-flow-warning {
   padding-left: var(--space-1);
+}
+
+/* A line of its own, because on the sheet it would cover the drawing. */
+.sch-flow-warning {
+  flex: 1 0 100%;
+  margin: var(--space-1) 0;
 }
 
 .sch-flow-run,

@@ -4,17 +4,18 @@ import { SCHEMATIC_EXAMPLES } from "../examples";
 import { DOWN, ground, label, part, UP, voltage } from "../examples/draw";
 import { CATALOGUE } from "../model/catalogue";
 import { newComponent } from "../model/edit";
-import { pinsOf } from "../model/geometry";
+import { keyOf, pinsOf } from "../model/geometry";
 import { readCircuit } from "../model/netlist";
 import { drawing } from "../model/testing";
 import { skeletonOf } from "./skeleton";
 import { type Edge, solveCurrents } from "./solve";
-import { type Piece, planOf, readPieces } from "./tracks";
+import { livePins, type Piece, readPieces, tracksOf } from "./tracks";
 
 /** The current in each piece, with the current into pins such as `r1 0`. */
 function flows(document: SchematicDocument, currents: Record<string, number>) {
-  const { pins, pieces } = readPieces(readCircuit(document));
-  const into = pins.map((terminals) =>
+  const circuit = readCircuit(document);
+  const pieces = readPieces(circuit);
+  const into = livePins(circuit).map(({ terminals }) =>
     terminals.reduce((sum, [element, index]) => sum + (currents[`${element} ${index}`] ?? 0), 0),
   );
   const at = (piece: Piece) =>
@@ -46,7 +47,7 @@ const loop = drawing(
 
 describe("wires", () => {
   test("a loop without branches is one closed track", () => {
-    const { tracks } = planOf(readCircuit(loop));
+    const tracks = tracksOf(readCircuit(loop));
     expect(tracks).toHaveLength(1);
     expect(tracks[0]?.isClosed).toBe(true);
     // Four wires and three parts of four steps; the zigzags are longer.
@@ -101,13 +102,50 @@ describe("wires", () => {
     expect(between(found, "0,0", "name:a")).toBeCloseTo(2);
     expect(between(found, "10,0", "name:a")).toBeCloseTo(-2);
     expect(between(found, "10,4", "name:0")).toBeCloseTo(2);
-    const { tracks } = planOf(readCircuit(apart));
+    const tracks = tracksOf(readCircuit(apart));
     expect(tracks.map(({ isClosed }) => isClosed)).toEqual([false, false]);
+  });
+
+  test("wires on top of each other are one wire", () => {
+    const twice = { ...loop, wires: loop.wires.flatMap((wire) => [wire, { ...wire, id: `${wire.id} again` }]) };
+    expect(tracksOf(readCircuit(twice))).toEqual(tracksOf(readCircuit(loop)));
+  });
+
+  test("what the drawing does not show is connected at a name, or nobody knows where", () => {
+    const parts = [
+      part("voltage-source", "V1", 0, 0, {}, DOWN),
+      part("resistor", "R1", 6, 0),
+      part("resistor", "R2", 16, 0, {}, DOWN),
+      ground(0, 4),
+    ];
+    const wires = [
+      [0, 0, 6, 0],
+      [10, 0, 16, 0],
+      [0, 4, 16, 4],
+    ];
+    const pieces = (document: SchematicDocument, at: string) => {
+      const circuit = readCircuit(document);
+      const open = new Set(circuit.nets.filter(({ wires: [wire] }) => keyOf(wire!.from) === at));
+      expect(open.size).toBe(1);
+      const live = livePins(circuit);
+      const currents: Record<string, number> = { "R1 b": -5, "R2 a": 1 };
+      const into = live.map(({ pin }) => currents[`${pin.component.name} ${pin.pin}`] ?? 0);
+      const found = readPieces(circuit, open);
+      return (from: string, to: string) => {
+        const one = [...found].find(([piece]) => piece.from === from && piece.to === to);
+        return one && [...one[1]].reduce((sum, [pin, weight]) => sum + weight * into[pin]!, 0);
+      };
+    };
+    const named = pieces(drawing([...parts, label("out", 13, 0)], wires), "10,0");
+    expect(named("10,0", "13,0")).toBeCloseTo(5);
+    expect(named("13,0", "16,0")).toBeCloseTo(1);
+    expect(named("13,0", "name:out")).toBeCloseTo(4);
+    expect(pieces(drawing(parts, wires), "10,0")("10,0", "16,0")).toBeUndefined();
   });
 
   test("a label alone and a probe carry nothing", () => {
     const named = { ...loop, components: [...loop.components, ...drawing([label("x", 3, 0), voltage(12, 0)]).components.map((one) => ({ ...one, id: `more ${one.id}` }))] };
-    expect(planOf(readCircuit(named)).tracks).toHaveLength(1);
+    expect(tracksOf(readCircuit(named))).toHaveLength(1);
   });
 
   test("wires that only cross stay apart", () => {
@@ -139,7 +177,7 @@ test("the supply current of an op-amp comes from ground", () => {
   );
   const found = flows(follower, { "x1 2": -1e-3, "r1 0": 1e-3, "r1 1": -1e-3 });
   expect(between(found, "10,5", "name:0")).toBeCloseTo(1e-3, 9);
-  const { tracks } = planOf(readCircuit(follower));
+  const tracks = tracksOf(readCircuit(follower));
   expect(tracks.some(({ path }) => path.some(({ x, y }) => x === 2.8 && y === 1))).toBe(true);
 });
 
@@ -204,7 +242,8 @@ test("the current at every point cancels, in any network", () => {
 
 test("every example has tracks", () => {
   for (const { document } of SCHEMATIC_EXAMPLES) {
-    const { pins, tracks } = planOf(readCircuit(document));
+    const circuit = readCircuit(document);
+    const [pins, tracks] = [livePins(circuit), tracksOf(circuit)];
     expect(tracks.length).toBeGreaterThan(0);
     for (const { weights } of tracks) for (const pin of weights.keys()) expect(pins[pin]).toBeDefined();
   }

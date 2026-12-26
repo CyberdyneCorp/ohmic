@@ -45,6 +45,18 @@ describe("a recording", () => {
   };
   const recording = new Recording(from, set, { pins: [[["r1", 0]], [["r1", 0], ["r1", 1]], [["x", 0]]], nodes: ["0", "a"] });
 
+  test("knows whether the currents into some pins cancel", () => {
+    expect(recording.isBalanced([1])).toBe(true);
+    expect(recording.isBalanced([])).toBe(true);
+    expect(recording.isBalanced([0])).toBe(false);
+  });
+
+  test("takes voltages near ground for ground", () => {
+    const waves = [wave("v(a)", "V", [0, 5, 5, 5]), wave("v(b)", "V", [-7e-8, 0, 0, 0])];
+    const { volts } = new Recording(from, { ...set, waves }, { pins: [], nodes: ["a", "b"] });
+    expect(volts).toEqual([0, 5]);
+  });
+
   test("follows straight lines between steps of any length", () => {
     recording.read(0.5);
     expect([...recording.currents]).toEqual([1, 0, 0]);

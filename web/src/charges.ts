@@ -29,7 +29,7 @@ const PACE = 3.6;
 /** Times the pace. Faster charges would seem to run backwards. */
 const FASTEST = 2.5;
 /** Below this share of the reference, a current is a rounding error or a leak. */
-const LEAST = 1e-7;
+export const LEAST = 1e-7;
 
 /**
  * Grid steps in a second, with the sign of the current. With the power 0.2,

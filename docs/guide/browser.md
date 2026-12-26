@@ -41,7 +41,8 @@ currents by eye. Charges that hardly move are faint.
 
 The button **Show currents**, or the key C on the sheet, turns this off and on, and the browser remembers it. It
 starts off if your system asks for less motion. Wires that form a loop share the current by their length. The op-amp has no
-supply pins, so its output current comes from inside of it.
+supply pins, so its output current comes from inside of it. If you add parts as statements instead of drawing them, their
+current leaves the sheet at the label of the net; a net without a label then shows no charges, and a note says so.
 
 ## Oscilloscope
 
