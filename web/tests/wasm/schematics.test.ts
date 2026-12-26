@@ -108,8 +108,13 @@ describe("examples", () => {
     // A slow blink, and no ringing between two flashes.
     expect(changes).toBeGreaterThan(12);
     expect(changes).toBeLessThan(20);
-    const together = a.reduce((sum, _, row) => sum + Number(isOn(a, row) && isOn(b, row)), 0);
-    expect(together / a.length).toBeLessThan(0.1);
+    // By time and not by row: steps are short where the LEDs change.
+    const time = set.scale?.real ?? new Float64Array();
+    let together = 0;
+    for (let row = 1; row < a.length; row++) {
+      if (isOn(a, row) && isOn(b, row)) together += (time[row] ?? 0) - (time[row - 1] ?? 0);
+    }
+    expect(together / (time.at(-1) ?? 0)).toBeLessThan(0.1);
   });
 
   test("the bipolar output distorts and the JFET one does not", () => {

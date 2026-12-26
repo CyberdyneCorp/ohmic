@@ -22,7 +22,7 @@ than two seconds. The switch **Run after changes** turns this off.
 
 The drawing writes the netlist. You can edit the netlist, too, but **edits of the text do not change the
 drawing**. From then on the text is what runs, and both panes say so. Changes of the drawing leave your text
-alone until you press **Use the drawing**, which asks before it replaces your text.
+alone until you press **Use the drawing**. Even then your text is kept, under **File**, **Restore**.
 
 An error leads to its place: a button in the results shows the component, another the line.
 
@@ -40,8 +40,8 @@ Pictures are saved as PNG and data as CSV.
 
 ## Links and storage
 
-**Copy link** packs the whole circuit into the address, up to 8,000 characters; larger circuits must be saved
-as a file. Whoever opens the link gets the circuit, so do not share one that is secret. A small circuit from a link runs by
+**Copy link** packs the whole circuit into the address, up to 8,000 characters. If a drawing
+with its netlist is longer, the link carries the netlist alone; if that is too long, save a file instead. Whoever opens the link gets the circuit, so do not share one that is secret. A small circuit from a link runs by
 itself for at most 10 seconds; a large one waits for **Run**. The browser remembers your last drawings and netlists.
 
 ## What only the program does

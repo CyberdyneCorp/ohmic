@@ -30,7 +30,7 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 ## The workbench
 
 - The drawing makes the netlist. A netlist edited by hand no longer follows the drawing: it runs, both panes
-  say so, and only "Use the drawing" replaces it, after a question.
+  say so, and only the button "Use the drawing" replaces it. The replaced text stays under File, Restore.
 - `origins` of a generated netlist names the component of every line. Messages use it to lead to the part.
 - `live.ts` decides whether a change simulates again: only after a first run, with the switch on, and if the last
   run took at most two seconds.
