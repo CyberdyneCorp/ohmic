@@ -102,6 +102,9 @@ impl Elaborator {
             }
             "reltol" | "abstol" | "vntol" | "chgtol" | "trtol" | "gmin" | "itl1" | "itl2"
             | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" | "scale" => {}
+            _ if self.scopes.dialect == Dialect::Pspice && option.starts_with("dig") => {
+                return self.set_digital_option(scope, name, values);
+            }
             _ if IGNORED.contains(&option) => {
                 let message = format!("the option `{option}` has no effect here");
                 return self.scopes.warn(code::OPTION_IGNORED, message, name.span);

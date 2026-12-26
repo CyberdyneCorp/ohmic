@@ -250,15 +250,15 @@ function stepArguments({ parts }: Before, known: Known): Completion[] {
   return [word("list", "Values one by one")];
 }
 
-function modelArguments({ parts }: Before, known: Known): Completion[] {
+function modelArguments({ text, parts }: Before, known: Known): Completion[] {
   if (parts.length === 1) return [];
   if (parts.length === 2) {
-    return MODELS.flatMap(({ types, title }) =>
+    return MODELS.filter(({ levels }) => !levels).flatMap(({ types, title }) =>
       types.map((type) => ({ label: type, type: "type", detail: title, apply: `${type}(` })),
     );
   }
   if (parts.at(-1)?.text === "=") return known.parameters();
-  const model = findModel(parts[2]?.text ?? "");
+  const model = findModel(parts[2]?.text ?? "", text);
   const given = givenNames(parts);
   const free = model?.parameters.filter((p) => ![p.name, ...p.aliases].some((name) => given.has(name)));
   return (free ?? []).map(({ name, initial, summary }) =>

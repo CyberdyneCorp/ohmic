@@ -36,6 +36,7 @@ pub(crate) fn run(
 ) -> SimResult<()> {
     let reject = |message: String| Err(SimError::Request(message));
     check(circuit, transfer)?;
+    crate::toolkit::forbid_frequency(circuit, "`.pz`")?;
     let mut linearised = Linearised::new(circuit, run.observer, run.cancel)?;
     if let Some(device) = linearised.dispersive() {
         return reject(format!(

@@ -77,6 +77,24 @@ fn ports_have_the_names_of_the_subcircuit_or_code_model() {
 }
 
 #[test]
+fn digital_devices_of_pspice_have_pins() {
+    let netlist = "title\n.options dialect=pspice\nU1 NAND(2) $G_DPWR low a b y T IO\n\
+        U2 STIM(1,1) $G_DPWR $G_DGND a IO 0s 0\nN1 z 0 v5 din DGTLNET=y IO\nV1 v5 0 5\nV2 b 0 5\n\
+        V3 low 0 0\nX1 $G_DPWR z part\n.subckt part p a\nR1 a 0 1k\n.ends\n.model T ugate\n\
+        .model IO uio\n.model din dinput(s0name=0 s0tsw=1n s0rlo=1 s0rhi=1k \
+        s1name=1 s1tsw=1n s1rlo=1k s1rhi=1 s2name=X s2tsw=1n s2rlo=1 s2rhi=1)";
+    assert_eq!(
+        shown(netlist)[..3],
+        [
+            "U1 NAND(2) $G_DPWR <low=gnd> <a=in> <b=in> <y=out> T IO",
+            "U2 STIM(1,1) $G_DPWR $G_DGND <a=out> IO 0s 0",
+            "N1 <z> <0> <v5> din DGTLNET=<y> IO",
+        ]
+    );
+    assert_eq!(shown(netlist)[6], "X1 <$g_dpwr=p> <z=a> part");
+}
+
+#[test]
 fn models_come_with_their_type() {
     let netlist = "title\nV1 a 0 1\nQ1 a a 0 QP\nR1 a 0 1\nA1 a b g\nR2 b 0 1\n\
         .model qp pnp\n.model g gain";

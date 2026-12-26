@@ -158,3 +158,61 @@ fn a_nodeset_selects_the_state_after_runaway() {
     let hot = transistor(3.6, ".nodeset v(tj)=800");
     assert!((hot - 473.618).abs() < 1e-2, "{hot}");
 }
+
+const HOT_BIPOLAR: &str = "is=1e-16 ibei=8e-19 vef=60 rci=80 vo=2 gamm=2e-12 rbi=60 re=3 cth=1n";
+
+/// All that is lost between the terminals warms the transistor, whose fifth
+/// node is the temperature rise.
+#[test]
+fn the_power_of_a_bipolar_transistor_warms_it() {
+    for (kind, sign) in [("npn", 1.0), ("pnp", -1.0)] {
+        let deck = format!(
+            "power\nvc c 0 {}\nvb b 0 {}\nvs s 0 {}\nq1 c b 0 s t qv\n\
+             .model qv {kind}(level=4 {HOT_BIPOLAR} rs=50 rbp=40 isp=1e-16 rth=500)\n.op\n.end\n",
+            5.0 * sign,
+            0.83 * sign,
+            -sign
+        );
+        let [rise, ic, ib, is] = start(deck, ["v(t)", "i(vc)", "i(vb)", "i(vs)"]);
+        let power = -sign * (5.0 * ic + 0.83 * ib - is);
+        assert!(rise > 1.0 && (rise - 500.0 * power).abs() < 1e-6 * rise, "{kind}: {rise} {power}");
+    }
+}
+
+/// Without enough cooling the state that begins at room temperature ends.
+#[test]
+fn a_bipolar_transistor_can_run_away() {
+    let deck = |ohms: f64| {
+        format!(
+            "runaway\nvc c 0 20\nvb b 0 0.83\nq1 c b 0 0 t1 qv\nq2 c b 0 0 t2 qv\n\
+             .model qv npn(level=4 {HOT_BIPOLAR} rth={ohms})\n.op\n.end\n"
+        )
+    };
+    let (rise, warned) = end(deck(100.0));
+    assert!(!warned && (1.0..80.0).contains(&rise), "{rise}");
+    let (rise, warned) = end(deck(300.0));
+    assert!(warned && rise > 200.0, "{rise}");
+}
+
+/// Heat that has nowhere to go must not be lost without a word.
+#[test]
+fn self_heating_without_its_node_gives_a_warning() {
+    for (element, card, message) in [
+        ("q1 c b 0 0 qv", "rth=500", Some("needs a fifth node")),
+        ("q1 c b 0 0 qv", "rth=500 selft=0", Some("`selft=0` turns off")),
+        ("q1 c b 0 0 qv", "cth=1n", Some("needs the resistance `rth`")),
+        ("q1 c b 0 0 qv", "vers=1.3", Some("version 1.2")),
+        ("q1 c b 0 0 t qv", "rth=500 vers=1.2", None),
+    ] {
+        let deck = format!(
+            "warning\nvc c 0 5\nvb b 0 0.7\n{element}\n.model qv npn(level=4 {card})\n.op\n.end\n"
+        );
+        let (session, loaded) = Session::parse("deck.cir".into(), deck, &[]);
+        assert!(session.is_some());
+        let said: Vec<_> = loaded.diagnostics.iter().map(|d| d.message.as_str()).collect();
+        match message {
+            Some(text) => assert!(said.len() == 1 && said[0].contains(text), "{said:?}"),
+            None => assert!(said.is_empty(), "{said:?}"),
+        }
+    }
+}

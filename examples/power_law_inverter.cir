@@ -1,0 +1,45 @@
+Chain of three inverters with level 6 MOS transistors
+* The power law of Sakurai and Newton has five numbers that a designer can read
+* from a data sheet: the current grows with (vgs - vto)^nc, and it saturates at
+* kv (vgs - vto)^nv. In a short channel, drift at its highest speed takes nc from
+* 2, the square law, towards 1.
+*
+* Expected: with nc = 1.2 the current at half the drive is 0.5^1.2 = 0.435 of the
+* full one instead of the 0.25 of a square law. The output of the last inverter
+* falls 0.61 ns after the input rises, and rises 0.62 ns after the input falls.
+*
+* Try: ohmic run examples/power_law_inverter.cir
+
+.param supply=5
+Vdd vdd 0 {supply}
+Vin in  0 dc 0 pulse(0 {supply} 1n 0.2n 0.2n 5n 12n)
+
+.subckt inverter in out vdd
+Mp  out in vdd vdd pch w=12u l=1u ad=36p as=36p pd=30u ps=30u
+Mn  out in 0   0   nch w=5u  l=1u ad=15p as=15p pd=16u ps=16u
+Cl  out 0 30f
+.ends
+X1 in a   vdd inverter
+X2 a  b   vdd inverter
+X3 b  out vdd inverter
+
+.model nch nmos(level=6 vto=0.8 kc=50u nc=1.2 kv=0.9 nv=0.6 gamma=0.4 phi=0.7 lambda=0.03
++ tox=20n cgso=0.2n cgdo=0.2n cj=0.3m cjsw=0.3n mj=0.5 mjsw=0.33 pb=0.9)
+.model pch pmos(level=6 vto=-0.9 kc=14u nc=1.4 kv=1.2 nv=0.7 gamma=0.5 phi=0.7 lambda=0.05
++ tox=20n cgso=0.2n cgdo=0.2n cj=0.4m cjsw=0.3n mj=0.5 mjsw=0.33 pb=0.9)
+
+* The transistor alone, with its drain at the supply.
+Vg  g 0 {supply}
+Vd  d 0 {supply}
+Mt  d g 0 0 nch w=5u l=1u
+
+.dc vg 0 {supply} 20m
+.tran 20p 12n 0 10p
+
+.meas dc   full find i(vd) at={supply}
+.meas dc   half find i(vd) at={0.8 + (supply - 0.8)/2}
+.meas dc   share param='half/full'
+.meas tran tphl trig v(in) val={supply/2} rise=1 targ v(out) val={supply/2} fall=1
+.meas tran tplh trig v(in) val={supply/2} fall=1 targ v(out) val={supply/2} rise=1
+.save v(in) v(a) v(b) v(out) i(vdd) i(vd)
+.end

@@ -64,14 +64,19 @@ fn check_against_sources(netlist: &str, tolerance: f64) -> usize {
     let mut session = load(netlist, true);
     let (table, currents) = run(&mut session);
     let terminals = &session.deck().circuit.detached.as_ref().unwrap().terminals;
-    assert_eq!(table.rows(), currents.len());
+    // A digital signal that changes has two rows at the same time.
+    let time = &table.columns[0];
+    let is_twice =
+        |row: usize| table.info.analysis == "tran" && time.get(row + 1) == Some(&time[row]);
+    let rows: Vec<usize> = (0..table.rows()).filter(|&row| !is_twice(row)).collect();
+    assert_eq!(rows.len(), currents.len());
     let mut checked = 0;
     for (at, terminal) in terminals.iter().enumerate() {
         let source = format!("i(v_{}_{})", terminal.element, terminal.index);
         let Some(column) = table.info.variables.iter().position(|v| v.name == source) else {
             continue;
         };
-        let measured = (0..table.rows()).map(|row| table.columns[column][row]);
+        let measured = rows.iter().map(|&row| table.columns[column][row]);
         let (error, size) = compare(currents.iter().map(|(_, all)| all[at]).zip(measured));
         assert!(error <= tolerance * size + 1e-11, "{source}: {error:e} of {size:e}");
         checked += 1;
@@ -207,6 +212,59 @@ v_b1_0 g b1p 0
 b1 b1p 0 i={1m*v(out)^2}
 ";
 
+/// Integrals and derivatives, whose own devices are no elements of the netlist.
+const MEMORIES: &str = "expressions that remember
+v1 in 0 pulse(0 1 100n 50n 50n 1u 2u)
+v_r1_0 in r1p 0
+r1 r1p b 100
+v_l1_0 b l1p 0
+l1 l1p c {1u*(1+0.2*i(l1)^2)}
+v_l2_0 c l2p 0
+l2 l2p out flux={2u*i(l2)-0.1u*i(l2)^3}
+v_c1_0 out c1p 0
+c1 c1p 0 {1n*(1+0.1*v(out))}
+v_b1_0 out b1p 0
+b1 b1p 0 i={0.2n*ddt(v(out)) + 1k*idt(v(out)*1u)}
+r3 out 0 1k
+v_r2_0 f r2p 0
+r2 r2p 0 1k
+e1 f 0 value={1u*ddt(v(out))}
+";
+
+const FURTHER: &str = "further transistor models
+vcc vcc 0 5
+vin in 0 pulse(0 1 10n 5n 5n 100n 200n)
+v_q1_0 a q1c 0
+v_q1_1 in q1b 0
+v_q1_2 0 q1e 0
+v_q1_3 0 q1s 0
+v_q1_4 hot q1t 0
+q1 q1c q1b q1e q1s q1t vbic
+rh hot 0 1meg
+r1 vcc a 1k
+v_q2_0 b q2c 0
+v_q2_1 in q2b 0
+v_q2_2 0 q2e 0
+q2 q2c q2b q2e epi
+r2 vcc b 1k
+v_j1_0 c j1d 0
+v_j1_1 low j1g 0
+v_j1_2 0 j1s 0
+j1 j1d j1g j1s park
+e1 low 0 in 0 -1
+r3 vcc c 200
+v_m1_0 d m1d 0
+v_m1_1 in m1g 0
+v_m1_2 0 m1s 0
+v_m1_3 0 m1b 0
+m1 m1d m1g m1s m1b power6 w=20u l=1u
+r4 vcc d 10k
+.model vbic npn(level=4 is=1e-16 ibei=1e-18 ibci=1e-17 rbi=50 rci=60 rcx=8 re=2 cje=60f cjc=45f cjcp=90f tf=9p rth=900 cth=1p selft=1)
+.model epi npn(is=1e-15 bf=80 rco=50 vo=2 gamma=1e-9 qco=2p cjc=1p cje=1p tf=0.1n)
+.model park njf(level=2 vto=-1.7 beta=2m lambda=0.03 cgs=2p cgd=0.7p taug=1u taud=3u lfgam=0.05 hfgam=0.08)
+.model power6 nmos(level=6 vto=0.5 kv=1.1 nv=0.7 kc=40u nc=1.3 cgso=0.2n cgdo=0.3n)
+";
+
 const VENDOR: &str = "transistors of vendor libraries
 vdd vdd 0 5
 vin in 0 pulse(0 5 10n 5n 5n 100n 200n)
@@ -278,6 +336,8 @@ fn currents_agree_with_sources_in_series() {
         (TRANSISTORS, 9, [".op", ".tran 100n 30u", ".tran 100n 30u uic"]),
         (FIELD_EFFECT, 13, [".op", ".tran 1n 400n", ".tran 1n 400n 100n"]),
         (FUNCTIONS, 8, [".op", ".tran 50n 20u", ".tran 50n 20u uic"]),
+        (MEMORIES, 6, [".op", ".tran 5n 4u", ".tran 5n 4u uic"]),
+        (FURTHER, 15, [".op", ".tran 1n 400n", ".tran 1n 400n uic"]),
         (VENDOR, 13, [".op", ".tran 1n 400n", ".tran 1n 400n uic"]),
     ] {
         for analysis in analyses {
@@ -287,6 +347,43 @@ fn currents_agree_with_sources_in_series() {
             }
         }
     }
+}
+
+#[test]
+fn only_elements_of_the_netlist_have_terminals() {
+    let session = load(&format!("{MEMORIES}.op\n.end\n"), true);
+    let terminals = &session.deck().circuit.detached.as_ref().unwrap().terminals;
+    let helper = terminals.iter().find(|terminal| terminal.element.contains('#'));
+    assert!(helper.is_none(), "{helper:?}");
+}
+
+/// Nothing uses the supply at the first port of the parts, so it is no node.
+#[test]
+fn digital_parts_leave_the_terminals_of_others_alone() {
+    let deck = "gates and an analog load
+.options dialect=pspice
+u1 stim(1,1) $g_dpwr $g_dgnd a io 0s 0 100ns 1
+r1 a out 1k
+v_x1_1 out x1b 0
+x1 $g_dpwr x1b 0 outer
+.subckt outer p a b
+x2 p a b inner
+.ends
+.subckt inner p a b
+r1 a b 1k
+c1 a b 10p
+.ends
+.model io uio(drvh=50 drvl=50 outld=1p)
+.tran 1n 300n
+.end
+";
+    assert_eq!(check_against_sources(deck, 1e-4), 1);
+    let session = load(deck, true);
+    let terminals = &session.deck().circuit.detached.as_ref().unwrap().terminals;
+    let names: Vec<_> = terminals.iter().map(|t| (t.element.as_str(), t.index)).collect();
+    let expected =
+        [("r1", 0), ("r1", 1), ("v_x1_1", 0), ("v_x1_1", 1), ("x1", 0), ("x1", 1), ("x1", 2)];
+    assert_eq!(names, expected);
 }
 
 #[test]
@@ -305,6 +402,8 @@ fn the_currents_into_a_node_cancel() {
         (FIELD_EFFECT, ".tran 1n 4u"),
         (AMPLIFIERS, ".tran 10u 30m"),
         (FUNCTIONS, ".tran 50n 100u"),
+        (MEMORIES, ".tran 5n 20u"),
+        (FURTHER, ".tran 1n 1u"),
         (VENDOR, ".tran 1n 1u"),
     ] {
         let worst = worst_node(&format!("{deck}{analysis}\n.end\n"));

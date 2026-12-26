@@ -34,6 +34,9 @@ pub(crate) struct Moment {
 pub(crate) const STATIC: Moment =
     Moment { time: 0.0, transient: false, first_iteration: false, source_scale: 1.0 };
 
+/// Names of internal unknowns that are no voltages of the circuit.
+const DELAYED: [&str; 3] = ["#phase", "_average", "#loss"];
+
 /// A built circuit.
 pub(crate) struct Circuit {
     pub(crate) devices: Vec<Box<dyn DeviceBatch>>,
@@ -89,13 +92,13 @@ impl Circuit {
     }
 
     /// Nodes where the currents must sum to zero: all but branches and the
-    /// internal quantities of the excess-phase filter.
+    /// quantities that follow others with a delay.
     pub(crate) fn conserving(&self) -> Vec<usize> {
         let unknowns = self.topology.unknowns.iter().enumerate();
         unknowns
             .filter(|(at, unknown)| {
                 let is_node = *at == 0 || matches!(unknown.kind, UnknownKind::Voltage);
-                is_node && !unknown.name.contains("#phase")
+                is_node && !DELAYED.iter().any(|suffix| unknown.name.contains(suffix))
             })
             .map(|(at, _)| at)
             .collect()

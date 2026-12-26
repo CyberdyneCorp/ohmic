@@ -13,12 +13,6 @@ use crate::statement::{Arg, Definition, Group, Key, Value, Word};
 /// more than two levels.
 const MAX_GROUPS: usize = 8;
 
-/// Functions around a node or element that name a signal.
-const SIGNALS: [&str; 19] = [
-    "v", "vm", "vdb", "vp", "vr", "vi", "i", "im", "idb", "ip", "ir", "ii", "mag", "db", "ph",
-    "re", "real", "imag", "vg",
-];
-
 /// The word before a function of the Laplace variable.
 const LAPLACE: &str = "laplace";
 
@@ -74,7 +68,10 @@ impl<'a> Scanner<'a> {
             }
             if !(has_subject && args.is_empty()) {
                 let (start, warnings) = (self.at, self.warnings.len());
-                if let Some(output) = self.output_expression() {
+                self.purpose = Purpose::Output;
+                let output = self.output_expression();
+                self.purpose = Purpose::Value;
+                if let Some(output) = output {
                     args.push(output);
                     continue;
                 }
@@ -105,14 +102,12 @@ impl<'a> Scanner<'a> {
                 return None;
             }
         }
-        let is_name = word.is_some_and(|word| SIGNALS.contains(&word.text.as_str()))
-            && self.peek() == Some('(');
-        let name_end = is_name.then(|| self.group(None, start).map(|_| self.at));
         self.at = start;
         let expr = self.expression().ok()?;
-        let is_more = name_end.is_none_or(|end| end.is_ok_and(|end| self.at > end));
         let text = self.card.text()[start..self.at].trim().to_ascii_lowercase();
-        (is_more && expr.has_probes()).then(|| Arg::Output(Arc::new(expr), text))
+        // `+v(a)` and `(v(a))` do not name a signal.
+        let is_signal = expr.is_signal() && !text.starts_with(['+', '(']);
+        (expr.has_probes() && !is_signal).then(|| Arg::Output(Arc::new(expr), text))
     }
 
     /// `{expression}`, `'expression'` or `par('expression')`.
@@ -326,7 +321,8 @@ impl<'a> Scanner<'a> {
             return Err(self.error(code::MALFORMED_STATEMENT, "unexpected character"));
         };
         let end = start + word_length(&self.card.text()[start..]);
-        let glued = self.at == end;
+        // `+{delay}` is a relative time of a stimulus of PSpice.
+        let glued = self.at == end && word.text != "+";
         match self.peek() {
             Some('(') if glued => {
                 let group = self.group(Some(word), start)?;

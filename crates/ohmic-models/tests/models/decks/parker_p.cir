@@ -1,0 +1,22 @@
+* The p-channel twin, with a hard threshold and noise.
+vd d 0 -3
+vg g 0 0.4 ac 1
+j1 d g 0 jm m=2
+hx x 0 vd 1
+.model jm pjf level=2 rs=9 vto=-1.7 beta=2m lambda=0.03 lfgam=0.04 hfeta=0.05 hfe2=0.02 taug=1u cgs=2p cgd=0.7p kf=2e-14 af=1.2
+*? vg=0.4 vd=-3 : i(vd) i(vg)
+*= 8.4824800e-03 -7.7163400e-12
+*? vg=0.4 vd=-3 ac=1e6 : re(i(vd)) im(i(vd)) re(i(vg)) im(i(vg))
+*= -1.0529100e-02 8.0228600e-05 4.8633500e-09 -2.9842000e-05
+*? vg=-0.3 vd=-0.4 : i(vd) i(vg)
+*= 5.4019500e-03 8.5169600e-10
+*? vg=-0.3 vd=-0.4 ac=1e6 : re(i(vd)) im(i(vd)) re(i(vg)) im(i(vg))
+*= -2.5862100e-03 4.8770300e-05 -3.3335700e-08 -5.4263500e-05
+*? vg=2.5 vd=-3 : i(vd) i(vg)
+*= 1.1020000e-11 -1.6040000e-11
+*? vg=2.5 vd=-3 ac=1e6 : re(i(vd)) im(i(vd)) re(i(vg)) im(i(vg))
+*= 2.0000000e-12 8.4244200e-06 -6.2426700e-12 -9.1303800e-06
+*? vg=0.4 vd=-3 noise=1e3 : v(x)
+*= 2.2626000e-10
+*? vg=0.4 vd=-3 noise=1e8 : v(x)
+*= 1.1190800e-11

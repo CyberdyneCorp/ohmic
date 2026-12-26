@@ -7,7 +7,8 @@ mod storage;
 use std::sync::Arc;
 
 use crate::logic::{Level, State, Strength};
-use crate::timing::Timing;
+use crate::primitive::{Drive, Flop, Logic, Player, Stimulus};
+use crate::timing::{Switching, Timing};
 
 pub(crate) use gate::{Function, Gate};
 pub(crate) use source::Pattern;
@@ -26,21 +27,26 @@ pub(crate) struct Context<'a> {
 }
 
 /// What a device remembers.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Memory {
     /// The first inputs as they were when the device last ran.
     pub(crate) seen: [Level; WATCHED],
     /// The stored level of a flip-flop, or its initial one.
     pub(crate) held: Level,
+    /// What a flip-flop holds after the change of the clock that is going on.
+    pub(crate) coming: Option<Level>,
     /// The next row of a pattern.
     pub(crate) row: usize,
+    /// Where a stimulus is in its program.
+    pub(crate) player: Option<Arc<Player>>,
     /// When to run again even if no input changes.
     pub(crate) wake: Option<f64>,
 }
 
 impl Memory {
     pub(crate) const fn new() -> Self {
-        Self { seen: [Level::Unknown; WATCHED], held: Level::Unknown, row: 0, wake: None }
+        let seen = [Level::Unknown; WATCHED];
+        Self { seen, held: Level::Unknown, coming: None, row: 0, player: None, wake: None }
     }
 
     /// Notes the inputs for the next run.
@@ -56,6 +62,8 @@ impl Memory {
 pub(crate) enum When {
     /// The delay `extra` and that of `timing` from now.
     After { timing: Timing, extra: f64 },
+    /// With the delays of `PSpice`.
+    Switch(Switching),
     /// At a given time.
     At(f64),
 }
@@ -79,6 +87,12 @@ pub(crate) enum Model {
     Storage(Storage),
     /// Plays a table of states.
     Pattern(Arc<Pattern>),
+    /// Gates of `PSpice`.
+    Logic(Arc<Logic>),
+    /// A flip-flop or latch of `PSpice`.
+    Flop(Arc<Flop>),
+    /// A stimulus of `PSpice` and the strengths of its outputs.
+    Stimulus(Arc<Stimulus>, Drive),
 }
 
 impl Model {
@@ -89,6 +103,9 @@ impl Model {
             Self::Tristate(timing) => posts.push(tristate(*timing, context.inputs)),
             Self::Storage(storage) => storage.run(context, memory, posts),
             Self::Pattern(pattern) => pattern.run(context, memory, posts),
+            Self::Logic(logic) => logic.run(context.inputs, posts),
+            Self::Flop(flop) => flop.run(context, memory, posts),
+            Self::Stimulus(stimulus, drive) => stimulus.run(*drive, context, memory, posts),
         }
         memory.see(context.inputs);
     }
@@ -99,7 +116,7 @@ fn tristate(timing: Timing, inputs: &[Level]) -> Post {
     let strength = match inputs[1] {
         Level::One => Strength::Strong,
         Level::Zero => Strength::HighImpedance,
-        Level::Unknown => Strength::Undetermined,
+        _ => Strength::Undetermined,
     };
     let state = State { level: inputs[0], strength };
     Post { output: 0, state, when: When::After { timing, extra: 0.0 } }

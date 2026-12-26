@@ -26,7 +26,7 @@ export function blockSides(letter: string, pins: NamedPin[]): Sides {
   const sideOf = ({ name, port }: NamedPin): number => {
     if (fixed) return fixed[name] ?? RIGHT;
     if (OUTPUT.test(port)) return RIGHT;
-    if (letter === "x" && SUPPLY.test(port)) return TOP;
+    if ((letter === "x" || letter === "u") && SUPPLY.test(port)) return TOP;
     if ((letter === "x" || letter === "u") && RETURN.test(port)) return BOTTOM;
     return LEFT;
   };

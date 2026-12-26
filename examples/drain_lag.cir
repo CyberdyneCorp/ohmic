@@ -1,0 +1,26 @@
+Drain lag of a MESFET
+* The model of Parker and Skellern (JFET level 2). Traps let the drain act back on
+* the gate only after TAUG: a fast step of the drain voltage first raises the
+* current less than the output curve says, and then it creeps up.
+*
+* Expected: 14.97 mA before the step from 2 V to 4 V, 15.84 mA right after it and
+* 17.89 mA at the end. The output conductance is 1.69 mS at 10 Hz and 0.75 mS at
+* 1 GHz.
+*
+* Try: ohmic run examples/drain_lag.cir --plot "-i(vd)"
+
+Vd d 0 2 ac 1 pulse(2 4 20u 10n 10n 1 2)
+Vg g 0 -0.5
+J1 d g 0 fet
+
+.model fet njf(level=2 vto=-1.8 beta=8m lambda=5m vst=0.06 mvst=0.05 vbi=0.8 xi=2.5 z=0.6
++ lfgam=0.06 hfgam=0.01 taug=20u rd=3 rs=3)
+
+.tran 0.1u 150u
+.ac dec 5 10 1g
+.meas tran before find i(Vd) at=19u
+.meas tran after find i(Vd) at=20.1u
+.meas tran later find i(Vd) at=150u
+.meas ac slow find ir(Vd) at=10
+.meas ac fast find ir(Vd) at=1g
+.end

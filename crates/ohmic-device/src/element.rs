@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 use ohmic_base::{Rational, Unknown};
 
+use crate::response::FrequencyTable;
+
 /// The value of a parameter.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ParamValue {
@@ -45,6 +47,11 @@ impl ParamSet {
             Some(ParamValue::Number(value)) => Some(*value),
             _ => None,
         }
+    }
+
+    /// Takes out a parameter, if it is there.
+    pub fn remove(&mut self, name: &str) {
+        self.0.retain(|(known, _)| known != name);
     }
 
     /// Every parameter in order.
@@ -157,12 +164,20 @@ pub struct ExpressionInputs<'a> {
     pub time: f64,
     /// Temperature in degrees Celsius, `temper` in SPICE.
     pub temperature: f64,
+    /// The frequency of small signals in hertz, `hertz` in SPICE. It is 0 at an
+    /// operating point.
+    pub frequency: f64,
 }
 
 /// An expression whose node voltages and branch currents have been resolved.
 pub trait BoundExpression: Send + Sync + fmt::Debug {
     /// The distinct unknowns the expression reads. Ground never appears.
     fn unknowns(&self) -> &[Unknown];
+
+    /// Whether the expression depends on the frequency.
+    fn has_frequency(&self) -> bool {
+        false
+    }
 
     /// Evaluates the expression and writes its derivative by each unknown.
     fn eval(&self, inputs: &ExpressionInputs<'_>, derivatives: &mut [f64]) -> f64;
@@ -198,6 +213,16 @@ pub enum ElementKind {
     BehavioralCurrent(Arc<dyn BoundExpression>),
     /// `C` with `q=`: the charge on the first terminal, with its opposite on the second.
     BehavioralCharge(Arc<dyn BoundExpression>),
+    /// `L` with an expression as its flux, by its current and other quantities.
+    BehavioralFlux(Arc<dyn BoundExpression>),
+    /// `ddt(...)` in an expression. The only terminal is the unknown that has this
+    /// value, and that nothing else decides.
+    Derivative(Arc<dyn BoundExpression>),
+    /// `idt(...)` in an expression, with the value at an operating point. The
+    /// terminal is that of a derivative.
+    Integral { input: Arc<dyn BoundExpression>, initial: f64 },
+    /// `E` or `G` with `freq`: a table of the response over frequency.
+    Response { input: Arc<dyn BoundExpression>, table: Arc<FrequencyTable>, current: bool },
     /// `E`, `G` or `B` with `laplace`: a voltage, or else a current, that is a
     /// function of `s` times an expression.
     Laplace { input: Arc<dyn BoundExpression>, function: Arc<Rational>, current: bool },

@@ -267,8 +267,8 @@ fn quantities_follow_a_transient() {
 
 #[test]
 fn outputs_that_do_not_exist_are_left_out() {
-    let text = "t\nv1 a 0 1\nr1 a 0 1\n.save v(a) @r1[gm] @r9[i] v(a)*v(q) @r1[i]*2\n\
-                .print ac v(a)*2\n.op\n.ac lin 1 1 1\n.end\n";
+    let text = "t\nv1 a 0 1\nr1 a 0 1\n.save v(a) @r1[gm] @r9[i] v(a)*v(q) @r9[i]*2\n\
+                .print ac max(v(a),2)\n.op\n.ac lin 1 1 1\n.end\n";
     let (session, loaded) = Session::parse("t.cir".into(), text.to_owned(), &[]);
     let messages: Vec<_> = loaded.diagnostics.iter().map(|found| &found.message).collect();
     assert_eq!(messages.len(), 5, "{messages:#?}");

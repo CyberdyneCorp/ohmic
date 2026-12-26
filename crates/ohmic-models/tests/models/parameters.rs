@@ -1,6 +1,9 @@
 //! Changing and reading parameters of built devices.
 
+use ohmic_device::Options;
+
 use crate::circuit::{Circuit, STATIC, Solution};
+use crate::deck::Deck;
 
 const DEVICES: &[(&str, &str, &str)] = &[
     ("r1", "r1 a b 2k tc1=1m", ""),
@@ -8,11 +11,25 @@ const DEVICES: &[(&str, &str, &str)] = &[
     ("l1", "l1 a b 1m", ""),
     ("g1", "g1 a b c 0 1m", ""),
     ("i1", "i1 a b 1m", ""),
-    ("d1", "d1 a b dm", ".model dm d is=1e-13 rs=10 bv=5 isr=1e-10 cjo=1p tt=1n ikf=1m kf=1e-15"),
+    (
+        "d1",
+        "d1 a b dm",
+        ".model dm d is=1e-13 rs=10 bv=5 isr=1e-10 cjo=1p tt=1n ikf=1m kf=1e-15 ibvl=1u nbvl=4",
+    ),
     (
         "q1",
         "q1 a b c d qm",
-        ".model qm npn rb=100 rbm=20 irb=10u rc=10 re=2 cje=1p cjc=1p cjs=1p iss=1e-15 tf=1n itf=1m xtf=2 ikf=1m vaf=20 ptf=20 kf=1e-15",
+        ".model qm npn rb=100 rbm=20 irb=10u rc=10 re=2 cje=1p cjc=1p cjs=1p iss=1e-15 tf=1n itf=1m xtf=2 ikf=1m rco=20 qco=1p vaf=20 ptf=20 kf=1e-15",
+    ),
+    (
+        "q2",
+        "q2 a b c d qv",
+        ".model qv npn level=4 rcx=10 rci=30 vo=2 gamm=1e-12 rbx=20 rbi=50 re=2 rs=30 rbp=40 isp=1e-16 ibeip=1e-17 cje=1p cjc=1p cjep=1p cjcp=1p qco=0.1p tf=1n td=0.1n ikf=1m vef=20 kfn=1e-15 afn=1.2",
+    ),
+    (
+        "j2",
+        "j2 a b c jp",
+        ".model jp njf level=2 rd=10 rs=5 cgs=1p cgd=1p cds=1p vst=0.05 lfgam=0.05 hfeta=0.02 taug=1u taud=1u delta=1 kf=1e-15",
     ),
     ("j1", "j1 a b c jm", ".model jm njf rd=10 rs=5 cgs=1p cgd=1p lambda=0.01 kf=1e-15"),
     (
@@ -71,7 +88,9 @@ fn setting_equals_building() {
         ("g1", &[("m", 2.0)]),
         ("d1", &[("area", 2.0), ("m", 2.0), ("temp", 80.0), ("dtemp", 30.0), ("pj", 2.0)]),
         ("q1", &[("area", 2.0), ("areab", 2.0), ("areac", 2.0), ("m", 2.0), ("temp", 80.0)]),
+        ("q2", &[("area", 2.0), ("m", 2.0), ("temp", 80.0), ("dtemp", 30.0)]),
         ("j1", &[("area", 2.0), ("m", 2.0), ("temp", 80.0)]),
+        ("j2", &[("area", 2.0), ("m", 2.0), ("temp", 80.0)]),
         (
             "m1",
             &[("w", 2e-5), ("l", 2e-6), ("ad", 2e-11), ("ps", 2e-5), ("m", 2.0), ("temp", 80.0)],
@@ -185,6 +204,33 @@ fn parameters_that_do_nothing_at_these_values_are_taken() {
     same("d1 a 0 xm", "d level=3", "lm=0 lp=0 wm=0 wp=0 xm=0 xp=0 xw=0 xom=10k xoi=10k scalm=1u");
     same("q1 a a 0 xm", "npn is=1e-15", "ibc=0 gap1=0 gap2=0 dcap=2");
     same("q1 a a 0 xm", "npn is=1e-15", "ibe=0");
+}
+
+/// The parameters of a diode that PSpice has and ngspice ignores.
+#[test]
+fn breakdown_and_knee_follow_their_published_equations() {
+    const VT: f64 = 8.617_333_262e-5 * 400.15;
+    let current = |volts: f64, model: &str| {
+        let deck = format!(
+            "v1 a 0 {volts}\nd1 a 0 xm area=2\n.model xm d is=1e-30 xti=0 eg=1e-9 tnom=27 {model}"
+        );
+        let options = Options { gmin: 0.0, temperature: 400.15, ..Options::default() };
+        let circuit = Circuit::from_deck(Deck::parse(&deck), options).unwrap();
+        -circuit.try_solve(STATIC).unwrap().x[circuit.index("v1")]
+    };
+    let close = |found: f64, wanted: f64| {
+        assert!((found / wanted - 1.0).abs() < 1e-5, "{found} is not {wanted}");
+    };
+    // The slow exponential before the breakdown, and the breakdown itself.
+    let slow = "bv=10 ibv=1m ibvl=1u nbvl=5";
+    let before = |volts: f64| -2.0 * 1e-6 * (-(volts + 10.0) / (5.0 * VT)).exp();
+    close(current(-9.0, slow), before(-9.0));
+    close(current(-10.05, slow), before(-10.05) - 2e-3 * (0.05 / VT).exp());
+    // With `tbv2` the voltage is 10 (1 + 1e-6 100²) = 10.1.
+    close(current(-10.1, "bv=10 ibv=1m tbv2=1u"), -2e-3);
+    // Far above a knee the current is the root of it, which `tikf` doubles.
+    let ratio = current(3.0, "ikf=1p tikf=10m") / current(3.0, "ikf=1p");
+    close(ratio, 2f64.sqrt());
 }
 
 /// The current of a reverse diode at 1 V, and its susceptance at 1 rad/s.

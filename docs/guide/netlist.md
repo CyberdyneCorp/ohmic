@@ -109,7 +109,7 @@ lists the parameters of each.
 | --- | --- |
 | Resistor | `R1 a b value [tc1= tc2= temp= m=]`. The value may be an expression of voltages, currents and `time`; then the resistor has no noise |
 | Capacitor | `C1 a b value [ic=]`. The value may be an expression of voltages, currents and `time`; then the current is that value times the slope of the voltage. `C1 a b q={expression}` gives the charge instead |
-| Inductor | `L1 a b value [ic=]` |
+| Inductor | `L1 a b value [ic=]`. The value may be an expression, too; then the voltage is that value times the slope of the current. `L1 a b flux={expression}` gives the flux instead. With `m=`, `i(L1)` in the expression of `L1` is the current of one of the copies. An inductor with an expression cannot be coupled |
 | Coupling | `K1 L1 L2 k`, with `k` from -1 to 1 |
 | Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms] [pwr watts] [freq hertz]]`. With `portnum` it is a [port](analyses.md#s-parameters). `distof1` and `distof2`, each with a magnitude and a phase, are the tones of [`.disto`](analyses.md#distortion) |
 | Current source | `I1 from to ...`, with the current flowing through the source from the first node to the second |
@@ -118,10 +118,10 @@ lists the parameters of each.
 | Expression source | `B1 + - v={expression}` or `i={expression}` |
 | Switch | `S1 a b c+ c- model [on\|off]`, `W1 a b Vname model [on\|off]`. The last word is the state it starts from, which counts between the two thresholds |
 | Diode | `D1 anode cathode model [area] [pj=]`; at level 3 also `w= l=`, which together give area and perimeter |
-| Bipolar transistor | `Q1 c b e [substrate] model [area]` |
+| Bipolar transistor | `Q1 c b e [substrate [temperature]] model [area]` |
 | JFET | `J1 d g s model [area]` |
 | MESFET | `Z1 d g s model [area] [m= off ic=vds,vgs]` |
-| MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]`; with [levels 1 to 3](#mos-levels-1-to-3), and more for [BSIM](#bsim3-and-bsim4) |
+| MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]`; with [levels 1 to 3 and 9](#mos-levels-1-to-3-and-9), [level 6](#mos-level-6), and more for [BSIM](#bsim3-and-bsim4) |
 | Power MOSFET | `M1 d g s model [m= temp= dtemp= off ic=vds,vgs]`, or `M1 d g s tj tc model thermal`; see [VDMOS](#power-mosfets) |
 | Lossless transmission line | `T1 a b c d z0= td=`, or `z0= f= [nl=]`, `[ic=v1,i1,v2,i2]`; see [lines](#transmission-lines) |
 | Lossy transmission line | `O1 a b c d model [ic=v1,i1,v2,i2]` |
@@ -130,7 +130,24 @@ lists the parameters of each.
 | Compiled Verilog-A model | `N1 nodes model [name=value ...]` |
 | Subcircuit | `X1 nodes name [parameter=value]` |
 
-Expressions of sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time` and `temper`.
+Expressions of sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time`, `temper` and [`hertz`](#sources-over-frequency).
+
+They can also remember the past:
+
+| Function | Value | At an operating point |
+| --- | --- | --- |
+| `ddt(x)` | The derivative of `x` by time | 0 |
+| `idt(x[, start])`, `sdt(x[, start])` | The integral of `x` over time | `start`, a constant, or 0 |
+
+- Each becomes an unknown of the circuit with a name such as `v(b1#ddt1)`, which the time step control watches and every
+  analysis sees: in `.ac`, `ddt(x)` is `s x` and `idt(x)` is `x/s`.
+- They work wherever an expression belongs to an element: sources, and the values of `R`, `C` and `L`. In `.param`,
+  `.print` and `.meas` they are an error, and so are a third argument, the reset of LTspice, and `idtmod`.
+- `ddt` of a step is as high as the step is steep, and its first value after a corner of the waveform is a mean over one
+  step. In `.tran`, `ddt` always uses Gear's method, also under `method=trap`: the trapezoidal rule would oscillate around
+  the derivative after every corner. So a resonator made of `ddt` slowly loses amplitude, as with
+  [`method=gear`](accuracy.md). A `C` or `L` with an expression for its value, `q=` or `flux=` does not.
+- Under `uic`, `idt` starts from `start`, while a source that shows it reads 0 at time zero, as every node without `.ic`.
 
 Branch currents are `i(name)` for voltage sources and inductors. They count current that enters the first
 node, so a supply that delivers current shows a negative one.
@@ -144,6 +161,7 @@ node, so a supply that delivers current shows a negative one.
 | `E1 + - value={expression}` | The expression. `vol=` for `E` and `cur=` for `G` mean the same |
 | `E1 + - table {expression} (x1,y1) (x2,y2) ...` | Straight lines between the points, and the last value beyond them |
 | `E1 + - laplace {expression} = {function}` | A [transfer function](#transfer-functions) times the expression |
+| `E1 + - freq {expression} = (f,dB,degrees) ...` | A [table over frequency](#sources-over-frequency) times the expression |
 | `E1 + - poly(n) a1 b1 ... p0 p1 p2 ...` | A polynomial of `n` voltages, each between two nodes |
 
 `F` and `H` take `poly(n) V1 V2 ... p0 p1 ...` with currents of voltage sources. The coefficients of a polynomial of `x` and `y` belong to
@@ -179,9 +197,10 @@ Besides what the table of elements shows, these can follow as `name=value`:
 | `I`, `F`, `G` | `m` |
 | Diode | `area pj m temp dtemp ic` |
 | Bipolar transistor | `area areab areac m temp dtemp icvbe icvce` |
-| JFET | `area m temp dtemp` |
+| Bipolar transistor, VBIC | `area m temp dtemp icvbe icvce` |
+| JFET, levels 1 and 2 | `area m temp dtemp` |
 | MESFET | `area m icvds icvgs` |
-| MOSFET, levels 1 to 3 | `w l ad as pd ps nrd nrs m temp dtemp icvds icvgs icvbs` |
+| MOSFET, levels 1 to 3, 6 and 9 | `w l ad as pd ps nrd nrs m temp dtemp icvds icvgs icvbs` |
 
 - **`m`** is the number of equal elements in parallel. **`scale`** multiplies the value of a passive element.
 - **`temp`** is the temperature of this element in degrees Celsius, and **`dtemp`** its distance from that of the circuit.
@@ -191,7 +210,7 @@ Besides what the table of elements shows, these can follow as `name=value`:
 - **`l`** and **`w`** of resistors and capacitors need a [model](#passive-elements-by-size).
 - **`area`** scales a junction, and **`pj`** is its perimeter. `areab` and `areac` are the areas of base and collector.
 - **`ad as pd ps`** are the areas and perimeters of drain and source, and **`nrd nrs`** their lengths in squares, for `rsh` of the model.
-  Levels 1 to 3 have `w` and `l` of 100 um when the element does not give them, as in ngspice.
+  Levels 1 to 3, 6 and 9 have `w` and `l` of 100 um when the element does not give them, as in ngspice.
 - **`ic`** is the state at time zero of a `.tran` with `uic`. Transistors take a list: `ic=vbe,vce`, `ic=vds,vgs` or `ic=vds,vgs,vbs`. The word
   **`off`** on a diode or transistor starts the search for the operating point with it switched off.
 
@@ -222,9 +241,10 @@ R2 a 0 1k tc1=4m m=2
 | Switch | `v i p g ron roff` |
 | Diode | `vd id gd cd q p area pj m temp` |
 | Bipolar transistor | `ic ib ie isub vbe vbc vce gm go gpi gmu gx cpi cmu cbx csub p area m temp` |
-| JFET | `vgs vgd vds id ig is igs igd gm gds ggs ggd cgs cgd p area m temp` |
+| Bipolar transistor, VBIC | `ic ib ie is vbe vbc vce gm go gpi gmu gx cbe cbex cbc cbcx cbep cbcp p area m temp` |
+| JFET, levels 1 and 2 | `vgs vgd vds id ig is igs igd gm gds ggs ggd cgs cgd p area m temp` |
 | MESFET | `vgs vgd vds id ig is igs igd gm gds ggs ggd cgs cgd p area m` |
-| MOSFET, levels 1 to 3 | `id ig ib is ibs ibd vgs vds vbs vbd vth vdsat gm gds gmbs gbs gbd cgs cgd cgb cbs cbd rd rs p w l ad as pd ps nrd nrs m temp` |
+| MOSFET, levels 1 to 3, 6 and 9 | `id ig ib is ibs ibd vgs vds vbs vbd vth vdsat gm gds gmbs gbs gbd cgs cgd cgb cbs cbd rd rs p w l ad as pd ps nrd nrs m temp` |
 | Power MOSFET | `id ig is idio vgs vds vth gm gds cgs cgd cds qgs qgd qdio rd rs p m temp` |
 
 `p` is the power that the device takes up, in watts. `r` of a resistor, `c` of a capacitor and `l` of an inductor are the values
@@ -261,7 +281,7 @@ R1 out 0 1k
 ```
 
 - The function is a ratio of polynomials: `+`, `-`, `*`, `/` and whole powers of `s`, up to degree 100, with parameters
-  and functions of `.func`. `^` is a power here in every dialect. Anything else, such as `exp(-s)`, is an error, and so
+  and functions of `.func`. `^` is a power here in every dialect. A factor `exp(-s*T)` is a delay by `T`, see below. Anything else is an error, and so
   is a numerator of higher degree than the denominator.
 - It becomes differential equations that the simulator solves with the circuit, in every analysis. Nothing is sampled
   and there is no window to choose. Its states are listed as voltages such as `v(e1#s0_0)`.
@@ -271,6 +291,29 @@ R1 out 0 1k
 - At the operating point the source has the value of the function at `s=0`. With a pole there, as in `1/s`, the output
   is only determined inside a feedback loop. Otherwise the circuit has no unique solution, which is an error. Use
   `.tran ... uic`, or a pole near zero such as `1/(s+1m)`.
+
+A delay `exp(-s*T)` is that of a [line without losses](#transmission-lines) behind the ratio, so it works in `.tran` as well as in
+the analyses over frequency, but not in `.pz`, `.pnoise`, `.pss` and `.hb`. It has to be a factor of the whole function: a sum of
+terms with different delays, such as `(1-exp(-s*T))/(s*T)`, is an error. One source for each term does the same where the terms
+have no pole at `s = 0`.
+
+## Sources over frequency
+
+`E1 + - freq {expression} = (f1,dB,degrees) (f2,dB,degrees) ...` multiplies small signals by a table. `G` does the same with a
+current.
+
+- Between two rows the decibels follow a straight line over the logarithm of the frequency, and the phase one over the frequency.
+  From a row at 0 Hz, or next to a magnitude of zero, the magnitude itself follows a straight line over the frequency.
+- Outside the table the output is zero, as in PSpice. An operating point takes the gain at 0 Hz, so give a row there.
+- The words `mag`, `rad` and `r_i` before the rows stand for plain magnitudes, radians, and real and imaginary parts.
+  `delay=t` adds a delay.
+
+In expressions of elements, also of `R`, `C` and `L`, `hertz` is the frequency of the small signals: `R1 a b {1k*sqrt(1+hertz/1meg)}`
+is a wire with a skin effect. It is 0 at an operating point.
+
+Both work in `.ac`, `.noise`, `.sp` and at operating points. In `.tran`, `.pss`, `.hb`, `.disto`, `.pz` and `.sens ... ac` they are an
+error. A table says nothing about the frequencies between and beyond its rows, and most tables and most uses of `hertz` have no
+response in time that begins after its cause. Use `laplace` with a function of `s` there.
 
 ## Waveforms
 
@@ -293,10 +336,10 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | Type | Model |
 | --- | --- |
 | `d` | Junction diode, level 1 or 3. Level 3 has no metal and polysilicon capacitances |
-| `npn`, `pnp` | Gummel-Poon, level 1 |
-| `njf`, `pjf` | Shichman-Hodges, level 1 |
+| `npn`, `pnp` | Gummel-Poon, level 1, with [quasi-saturation](#quasi-saturation), and [VBIC](#vbic), level 4 or 9 |
+| `njf`, `pjf` | Shichman-Hodges, level 1, and [Parker-Skellern](#jfets-of-level-2), level 2 |
 | `nmf`, `pmf` | [MESFET](#mesfets) of Statz, level 1 |
-| `nmos`, `pmos` | [Levels 1 to 3](#mos-levels-1-to-3), of which 1 is the default, and [BSIM3 and BSIM4](#bsim3-and-bsim4) |
+| `nmos`, `pmos` | [Levels 1 to 3 and 9](#mos-levels-1-to-3-and-9), of which 1 is the default, [level 6](#mos-level-6), and [BSIM3 and BSIM4](#bsim3-and-bsim4) |
 | `vdmos`, `vdmosn`, `vdmosp` | [Vertical power MOSFET](#power-mosfets) with its body diode |
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
 | `vswitch`, `iswitch` | Switches of PSpice for `S` and `W`, whose resistance moves smoothly from `roff` (1e6) at `voff` (0) to `ron` (1) at `von` (1). `ioff` (0) and `ion` (1m) for `W` |
@@ -310,6 +353,25 @@ circuit, or `t_rel_local` as that from the `ako` model. `t_measured` is another 
 
 The [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/models/) lists the parameters of each type with their defaults, except those of BSIM. Another level, or a parameter that the model does not have, is an error that names it. Ratings (`..._max`),
 `rth0`, `cth0` and data sheet entries such as `mfg` or `vceo` have no effect and give a warning.
+
+Of the diode parameters, `ibvl` and `nbvl` (1) add a second exponential to the breakdown, `ibvl` at `bv`, by which the
+current rises early. `tikf` changes `ikf` with the temperature, and `tbv2` changes `bv` with its square. All follow the PSpice
+Reference Guide. `tbv1` is `tcv` of ngspice, unless the netlist is written for [PSpice or LTspice](dialects.md#models).
+
+### Quasi-saturation
+
+With `rco`, an `npn` or `pnp` transistor of level 1 has an epitaxial layer between its collector and its base, after Kull and others
+(IEEE Transactions on Electron Devices 32, 1985), with the equations of the PSpice Reference Guide.
+
+| Parameter (default) | Meaning |
+| --- | --- |
+| `rco` | Resistance of the layer; zero means no layer. The other parameters then have no effect and give a warning |
+| `vo` (10) | Voltage at which the carriers reach their highest speed |
+| `gamma` (1e-11) | Doping of the layer. Charge from the junction lowers the resistance |
+| `qco` | Charge of the layer |
+| `quasimod` (0) | 1 lets `rco`, `vo` and `gamma` change with the temperature, by `vg` (1.206), `cn` and `d` |
+
+The example `examples/quasi_saturation.cir` compares a transistor with and without it.
 
 ### Passive elements by size
 
@@ -365,7 +427,45 @@ without `ic` starts from its node voltages. A step ends where an edge arrives, a
 accurate lines are is a matter of `reltol`; see [accuracy](accuracy.md#transmission-lines). `.pz` cannot handle
 `T`, and `O` only with `r` and `g` alone; use `U` there. `Y` and `P` are not supported.
 
-### MOS levels 1 to 3
+### VBIC
+
+```spice
+Q1 c b e s dt npnx area=2
+.model npnx npn(level=4 is=1e-16 ibei=8e-19 iben=1e-15 ibci=2e-17 vef=60 ver=5 ikf=8m
++ rcx=10 rci=80 vo=2 gamm=2p rbx=20 rbi=60 re=3 cje=30f cjc=18f tf=4p rth=500 cth=1n)
+```
+
+The vertical bipolar inter-company model of McAndrew and others, version 1.2, which is public domain. Levels 4 and 9 mean
+the same. The nodes are collector, base, emitter, and if wanted the substrate (ground) and the temperature.
+
+| Parameters (default) | Meaning |
+| --- | --- |
+| `is` (1e-16), `nf`, `nr`, `isrr` (1) | Transport current. `isrr` is the ratio of the reverse to the forward one |
+| `ibei` (1e-18), `nei`, `iben`, `nen` (2), `wbe` (1) | Base-emitter current, ideal and not; `wbe` is its share at the inner base |
+| `ibci` (1e-16), `nci`, `ibcn`, `ncn` (2) | Base-collector current |
+| `vef`, `ver`, `ikf`, `ikr`, `nkf` (0.5), `qbm` | Early effect and high injection. `qbm=1` takes the base charge of Gummel and Poon |
+| `rcx`, `rci`, `vo`, `gamm`, `hrcf` (1), `qco` | Collector: outer and epitaxial resistance, drift voltage, doping, high voltages, charge. These give quasi-saturation |
+| `rbx`, `rbi`, `re`, `rs`, `rbp` | Resistances of base, emitter, substrate and parasitic base. Zero leaves them out |
+| `isp`, `wsp` (1), `nfp`, `ibeip`, `ibenp`, `ibcip`, `ncip`, `ibcnp`, `ncnp` (2), `ikp` | Parasitic transistor to the substrate |
+| `avc1`, `avc2`; `vbbe`, `nbbe`, `ibbe` (1u) | Weak avalanche at the collector; breakdown of the base-emitter junction |
+| `cje pe me aje`, `cjc pc mc ajc`, `cjep`, `cjcp ps ms ajs`, `fc` (0.9), `cbeo`, `cbco`, `ccso` | Capacitances. With `aj.` above zero the capacitance bends smoothly at `fc`; by default (-0.5) it goes on as a line |
+| `tf`, `qtf`, `xtf`, `vtf`, `itf`, `tr`, `td` | Transit times and excess phase |
+| `rth`, `cth`, `selft` (1) | Self-heating, in K/W and J/K; `selft=0` turns it off |
+| `tnom`, `dtemp`, `ea...`, `xis`, `xii`, `xin`, `xr...`, `xvo`, `xikf`, `tnf`, `tavc`, ... | Temperature |
+| `kfn`, `afn`, `bfn` | Flicker noise |
+
+The voltage of the fifth node is the **rise** of the temperature in kelvin above that of the element, and a current into it is
+a power in watts. Without this node there is no self-heating, which gives a warning when the card has `rth`. The
+[thermal runaway](accuracy.md#thermal-runaway) of a power MOSFET can happen here, too. The example `examples/hot_bipolar.cir`
+compares a transistor with and without self-heating.
+
+Give `avc2` together with `avc1`. Without it the avalanche has a gain of about `avc1` times the reverse voltage of the junction;
+above a gain of one a circuit can have several solutions, of which one is reported.
+
+`vrt`, the depletion of the whole collector, is an error unless it is zero. `ebbe`, which follows from `vbbe` and `nbbe`, `vers`,
+`vref` and ratings such as `bvce` have no effect and give a warning; `vers=1.2` does not.
+
+### MOS levels 1 to 3 and 9
 
 ```spice
 M1 d g s b nch w=3u l=1u ad=9p as=9p pd=12u ps=12u
@@ -378,6 +478,7 @@ M1 d g s b nch w=3u l=1u ad=9p as=9p pd=12u ps=12u
 | 1 | Square law of Shichman and Hodges |
 | 2 | Bulk charge along the channel, after Vladimirescu and Liu |
 | 3 | Semi-empirical, for short channels, after the same authors. The level of most vendor libraries |
+| 9 | The same as level 3 |
 
 | Parameters (default) | Level | Meaning |
 | --- | --- | --- |
@@ -397,7 +498,63 @@ M1 d g s b nch w=3u l=1u ad=9p as=9p pd=12u ps=12u
 | `kf`, `af`, `nlev` (2), `gdsnoi` | all | Noise |
 
 A parameter of another of these levels, and `utra`, has no effect and gives a warning. The gate charge depends on the
-analysis; see [accuracy](accuracy.md#gate-charge). The example `examples/level3_inverter.cir` uses level 3.
+analysis; see [accuracy](accuracy.md#gate-charge). The example `examples/level3_inverter.cir` uses level 3. Level 9 of ngspice is
+called a modified level 3, but its currents and capacitances are those of level 3, so there is one model for both. The
+column for level 3 holds for level 9, too.
+
+### MOS level 6
+
+```spice
+.model nch nmos(level=6 vto=0.8 kc=50u nc=1.2 kv=0.9 nv=0.6 gamma=0.4 phi=0.7 lambda=0.03 tox=20n)
+```
+
+The power law of T. Sakurai and A. R. Newton (IEEE Transactions on Electron Devices 38, 1991) for short channels, with few
+parameters that can be read from measured curves. With `vov` = `vgs - von`:
+
+- `von = vto + gamma (sqrt(phi - vbs) - sqrt(phi)) - gamma1 vbs - sigma vds`
+- `vdsat = kv vov^nv`
+- `id = kc (w/l) vov^nc (1 + (lambda - lambda1 vbs) vds)`, below `vdsat` times `(2 - vds/vdsat) vds/vdsat`
+
+| Parameter (default) | Meaning |
+| --- | --- |
+| `kc` (50u), `nc` (1) | Factor and exponent of the current. With `tox`, `kc` is half of `uo` times the oxide capacitance |
+| `kv` (2), `nv` (0.5) | Factor and exponent of the saturation voltage |
+| `lambda` or `lambda0`, `lambda1` | Channel-length modulation, and what a bulk voltage adds to it. `lambda0` counts before `lambda` |
+| `gamma1`, `sigma` | Threshold by the bulk and by the drain voltage, linear |
+| `vto`, `gamma`, `phi`, `tox`, `uo`, `nsub`, `nss`, `tpg`, `ld`, `wd` | As at level 1 |
+| `kf`, `af`, `nlev` (2) | Noise as at level 1, without `nlev=3` |
+
+Resistances, junctions and overlaps are those of the other levels. There is no current below the threshold. `nvth` and `ps`
+have no effect in ngspice, nor here, and give a warning. The example `examples/power_law_inverter.cir` uses this level.
+
+### JFETs of level 2
+
+```spice
+J1 d g s fet
+.model fet njf(level=2 vto=-1.8 beta=8m vst=0.06 xi=2.5 z=0.6 vbi=0.8 lfgam=0.06 hfgam=0.01 taug=20u)
+```
+
+The model of Parker and Skellern (1997), made for MESFETs and also good for JFETs. Its current is smooth from below threshold to
+saturation, and it knows two slow effects: traps, through which the drain and the gate act differently on fast and on slow
+signals, and heat, which lowers the current.
+
+| Parameters (default) | Meaning |
+| --- | --- |
+| `vto` (-2), `beta` (1e-4), `lambda` | Threshold, transconductance, channel-length modulation |
+| `q` (2), `p` (2) | Power laws of the saturated current, at least 1, and of the resistive region |
+| `vst`, `mvst` | Width of the exponential region below threshold, and its growth with `vds`. Without `vst` the current ends at `vto` |
+| `xi` (1000), `mxi`, `z` (1) | Where the current saturates, and how gradually |
+| `lfgam`, `lfg1`, `lfg2` | Feedback of the drain when it changes slowly, and how the voltages change it |
+| `hfgam` (`lfgam`), `hfg1`, `hfg2`, `hfeta`, `hfe1`, `hfe2` | Feedback of drain and gate for changes faster than `taug` |
+| `taug` | Relaxation time of the feedback. At zero only the slow one acts |
+| `delta`, `taud` | Loss of current by the power, in 1/W, and its relaxation time |
+| `cgs`, `cgd`, `cds`, `acgam`, `xc`, `fc` (0.5), `vbi` (1) | Capacitances, how `vds` moves them, the share left after pinch-off, junction potential |
+| `is` (1e-14), `n` (1), `ibd`, `vbd` (1) | Gate junctions and their breakdown |
+| `rd`, `rs`, `kf`, `af` (1), `tnom` | Series resistances, noise, temperature |
+
+Only the gate junctions depend on the temperature. `ver` has no effect and gives a warning. The example `examples/drain_lag.cir`
+shows the slow feedback. The averages are unknowns such as `j1#drain_average`, and `@j1[gm]` and `@j1[gds]` are the slopes for
+slow changes.
 
 ### MESFETs
 

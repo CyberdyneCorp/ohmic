@@ -9,6 +9,7 @@ mod commands;
 mod context;
 mod diagnostics;
 mod dialects;
+mod digital;
 mod draws;
 mod elements;
 mod files;
@@ -119,7 +120,7 @@ fn run(expr: &dyn BoundExpression, known: &[(Unknown, f64)]) -> (f64, Vec<(Unkno
     let value = |unknown: &Unknown| known.iter().find(|(name, _)| name == unknown).unwrap().1;
     let values: Vec<f64> = expr.unknowns().iter().map(value).collect();
     let mut slopes = vec![0.0; values.len()];
-    let inputs = ExpressionInputs { values: &values, time: 0.5, temperature: 27.0 };
+    let inputs = ExpressionInputs { values: &values, time: 0.5, temperature: 27.0, frequency: 0.0 };
     let result = expr.eval(&inputs, &mut slopes);
     (result, expr.unknowns().iter().copied().zip(slopes).collect())
 }

@@ -4,17 +4,12 @@
 //! *GaAs FET Device and Circuit Simulation in SPICE*, IEEE Transactions on
 //! Electron Devices 34, 1987.
 //!
-//! The whole charge on the gate follows from the voltages. How it divides
-//! between source and drain does not: by default it adds up from one time point
-//! to the next, as in SPICE. With `.options moscharge=conserving` the parts
-//! follow from the voltages as well.
-//!
 //! As in ngspice, nothing but the noise depends on the temperature. Unlike there,
 //! the current of a conducting gate junction adds no flicker noise.
 
 mod law;
 
-use ohmic_base::{SimResult, StateSlot, Unknown};
+use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
     ChargeSlot, DeviceModel, ElementSpec, EvalContext, GateChargeModel, Layout, NoiseSource,
     Options, Stamps, Tunable,
@@ -24,6 +19,7 @@ use law::MesfetLaw;
 pub(crate) use law::{MesfetCard, why_ignored};
 
 use crate::dual::Dual;
+use crate::gate_layer::{GateCharges, GateLayer};
 use crate::limit;
 use crate::params::{Reader, above_zero};
 use crate::physics::BOLTZMANN;
@@ -57,8 +53,7 @@ pub(crate) struct Mesfet {
     nodes: Star<2>,
     /// The charges between gate and source, and gate and drain.
     stored: [ChargeSlot; 2],
-    /// The same charges at the last time point.
-    charges: [StateSlot; 2],
+    charges: GateCharges,
     gate_model: GateChargeModel,
     law: MesfetLaw,
 }
@@ -99,7 +94,7 @@ impl Mesfet {
             channel_ends: [inner_drain, inner_source],
             controls: Controls::new(layout, pairs, card.polarity),
             stored: std::array::from_fn(|_| layout.charge(&pairs)),
-            charges: std::array::from_fn(|_| layout.state()),
+            charges: GateCharges::new(layout),
             nodes: Star::reversed(layout, gate, [inner_source, inner_drain]),
             gate_model: options.gate_charge,
             law: card.at(area * multiplier),
@@ -137,35 +132,6 @@ impl Mesfet {
             limit::gate(junction, old[end], law.threshold)
         })
     }
-
-    /// Charges between the gate and source and drain.
-    fn gate_charges(
-        &self,
-        cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
-        at: [f64; 2],
-    ) -> [Dual<2>; 2] {
-        let gate = &self.law.gate;
-        let voltages = Dual::variables(at);
-        if self.gate_model == GateChargeModel::Conserving {
-            return gate.split([0.0; 2], voltages);
-        }
-        let charges = match (cx.accepted, self.controls.accepted(cx)) {
-            (Some(accepted), Some(before)) => {
-                let change = gate.split(before, voltages);
-                std::array::from_fn(|end| change[end] + accepted[self.charges[end].index()])
-            }
-            // Small-signal analysis needs the capacitance as the only slope.
-            _ => {
-                let capacitances = gate.charge(voltages).slope;
-                std::array::from_fn(|end| voltages[end] * capacitances[end])
-            }
-        };
-        for (slot, charge) in self.charges.iter().zip(&charges) {
-            out.save(*slot, charge.value);
-        }
-        charges
-    }
 }
 
 impl DeviceModel for Mesfet {
@@ -197,7 +163,8 @@ impl DeviceModel for Mesfet {
         self.nodes.currents(out, polarity, &currents);
         self.drain.stamp(cx, out, self.law.drain_conductance);
         self.source.stamp(cx, out, self.law.source_conductance);
-        let gate = self.gate_charges(cx, out, bias.at);
+        let before = self.controls.accepted(cx);
+        let gate = self.charges.at(cx, out, &self.law.gate, self.gate_model, before, bias.at);
         let mut charges = Totals::new(&bias.offset);
         for (end, charge) in gate.into_iter().enumerate() {
             charges.add_from_centre(end, charge);

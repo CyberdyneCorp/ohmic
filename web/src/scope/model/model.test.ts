@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { loadFixture } from "../../fixtures";
 import { resultOf, sceneFrom, seconds, wave } from "../testing";
 import { limited, moved, shareAt, valueAtShare, zoomed } from "./axis";
-import { added, type Channel, gainFor, turned } from "./channels";
+import { added, type Channel, firstChannels, gainFor, turned, withAutomaticGains } from "./channels";
 import { tablesOf } from "./curves";
 import { linearScale, logScale, phaseScale } from "./fit";
 
@@ -113,4 +113,28 @@ test("vertical scales have round ends", () => {
   expect(phaseScale([-170, -3]).ticks).toHaveLength(5);
   const log = logScale([3e-12, 4e-9]);
   expect([log.low, log.high].map((v) => Math.log10(v).toFixed(6))).toEqual(["-12.000000", "-8.000000"]);
+});
+
+test("digital signals lie below each other", () => {
+  const level = { quantity: "logic", unit: "" } as const;
+  for (const count of [1, 2, 3, 4, 6]) {
+    const waves = Array.from({ length: count }, (_, index) => wave(`v(d${index})`, [0, 1], { ...level, requested: true }));
+    const table = tablesOf(resultOf("tran", seconds([0, 1]), waves))[0]!;
+    const lanes = withAutomaticGains(firstChannels(table), table).map(({ gain }) => gain);
+    expect(lanes).toHaveLength(count);
+    let ceiling = 4;
+    for (const { perDivision, position } of lanes) {
+      expect(position + 1 / perDivision).toBeLessThan(ceiling);
+      ceiling = position;
+    }
+    expect(ceiling).toBeGreaterThan(-4);
+  }
+});
+
+test("voltages and digital levels both come up", () => {
+  const level = { quantity: "logic", unit: "" } as const;
+  const waves = [wave("v(q)", [0, 1], level), wave("v(out)", [0, 5]), wave("v(x)", [1, 1], level)];
+  const table = tablesOf(resultOf("tran", seconds([0, 1]), waves))[0]!;
+  const names = firstChannels(table).map(({ source }) => source.kind === "signal" && source.name);
+  expect(names).toEqual(["v(out)", "v(q)"]);
 });

@@ -2,7 +2,10 @@
 
 use num_complex::Complex64;
 
+use ohmic_device::Options;
+
 use crate::circuit::Circuit;
+use crate::deck::Deck;
 
 const TRANSISTOR: &str = "vb b 0 0.7 ac 1\nvc c 0 2\nq1 c b 0 qm\n";
 
@@ -46,6 +49,66 @@ fn small_signal_base_current_is_the_slope_of_the_static_one() {
         let slope = (at(0.85 + step).0 - at(0.85 - step).0) / (2.0 * step);
         assert!((at(0.85).1 / slope - 1.0).abs() < 1e-5, "{} is not {slope}", at(0.85).1);
     }
+}
+
+/// Collector current at `[vc, vb]` of a transistor with quasi-saturation.
+fn saturated(instance: &str, model: &str, [vc, vb]: [f64; 2], celsius: f64) -> f64 {
+    let deck = format!(
+        "vb b 0 {vb}\nvc c 0 {vc}\nq1 c b 0 qm {instance}\n\
+         .model qm npn is=1e-15 xti=0 eg=1e-9 rco=50 {model}"
+    );
+    let options = Options { temperature: celsius + 273.15, ..Options::default() };
+    let circuit = Circuit::from_deck(Deck::parse(&deck), options).unwrap();
+    circuit.solve().x[circuit.index("vc")]
+}
+
+/// The epitaxial layer grows with the area, like the rest, and only slows the
+/// collector where the junction is close to forward bias.
+#[test]
+fn quasi_saturation_scales_with_the_area() {
+    for bias in [[0.1, 0.78], [0.0, 0.7], [3.0, 0.85]] {
+        let large = saturated("area=3", "", bias, 27.0);
+        let several = saturated("m=3", "", bias, 27.0);
+        assert!((large / several - 1.0).abs() < 1e-6, "{large} is not {several} at {bias:?}");
+    }
+    let [slow, fast] = ["", "rco=1u"].map(|model| saturated("", model, [0.2, 0.8], 27.0));
+    assert!(slow.abs() < 0.5 * fast.abs(), "{slow} and {fast}");
+}
+
+/// The reported power is all that enters where there are no series resistances.
+#[test]
+fn the_epitaxial_layer_counts_in_the_power() {
+    for (kind, sign) in [("npn", 1.0), ("pnp", -1.0)] {
+        let circuit = Circuit::new(&format!(
+            "vb b 0 {}\nvc c 0 {}\nq1 c b 0 qm m=2\n.model qm {kind} is=1e-15 rco=50 gamma=1n",
+            0.8 * sign,
+            2.0 * sign
+        ));
+        let at = circuit.solve();
+        let given = |source: &str, volts: f64| -at.x[circuit.index(source)] * volts * sign;
+        let power = circuit.query(&at, "q1", "p").unwrap();
+        assert!((power / (given("vb", 0.8) + given("vc", 2.0)) - 1.0).abs() < 1e-6, "{power}");
+    }
+}
+
+/// With `quasimod=1` the parameters move with the temperature as published.
+#[test]
+fn quasi_saturation_follows_the_temperature() {
+    let (hot, cold) = (400.15f64, 300.15f64);
+    let ratio = hot / cold;
+    let growth = 1.206 / 8.617_333_262e-5 * (1.0 / cold - 1.0 / hot);
+    let written = format!(
+        "rco={:e} vo={:e} gamma={:e}",
+        50.0 * ratio.powf(2.42),
+        2.0 * ratio.powf(2.42 - 0.87),
+        1e-12 * ratio.powi(3) * growth.exp(),
+    );
+    let bias = [0.1, 0.9];
+    let moved = saturated("", "vo=2 gamma=1e-12 quasimod=1", bias, 127.0);
+    let expected = saturated("", &written, bias, 127.0);
+    assert!((moved / expected - 1.0).abs() < 1e-6, "{moved} is not {expected}");
+    let fixed = saturated("", "vo=2 gamma=1e-12", bias, 127.0);
+    assert!((fixed / expected - 1.0).abs() > 1e-2, "{fixed} is {expected}");
 }
 
 /// `rbm=0` lets the base resistance fall to nothing at high currents. At low
@@ -95,6 +158,27 @@ fn reported_currents_are_terminal_currents() {
                 (reported / actual - 1.0).abs() < 1e-9,
                 "{kind} {subs} {name}: {reported} {actual}"
             );
+        }
+    }
+}
+
+/// VBIC in saturation, where its parasitic transistor feeds the substrate.
+#[test]
+fn reported_currents_of_vbic_are_terminal_currents() {
+    for (kind, sign) in [("npn", 1.0), ("pnp", -1.0)] {
+        let circuit = Circuit::new(&format!(
+            "vc c 0 {}\nvb b 0 {}\nve e 0 0\nvs s 0 {}\nq1 c b e s qm m=2\n\
+             .model qm {kind} level=4 is=1e-16 rci=50 rbi=80 rbp=40 rs=20 isp=1e-15 ibcip=1e-17",
+            0.05 * sign,
+            0.8 * sign,
+            -sign
+        ));
+        let at = circuit.solve();
+        for (name, source) in [("ic", "vc"), ("ib", "vb"), ("ie", "ve"), ("is", "vs")] {
+            let reported = circuit.query(&at, "q1", name).unwrap();
+            let actual = -at.x[circuit.index(source)];
+            assert!(actual.abs() > 1e-9, "{name} must be worth comparing");
+            assert!((reported / actual - 1.0).abs() < 1e-9, "{kind} {name}: {reported} {actual}");
         }
     }
 }

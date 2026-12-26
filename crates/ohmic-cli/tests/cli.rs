@@ -110,6 +110,8 @@ fn examples_give_the_results_they_state() {
         ("noise", "total", 2.0357e-6, 1e-3),
         ("mixed_oscillator", "period", 146.0846e-9, 2e-4),
         ("mixed_oscillator", "halved", 292.1691e-9, 2e-4),
+        ("dialects/pspice_counter", "width", 104e-9, 5e-4),
+        ("dialects/pspice_counter", "mean", 1.3, 5e-4),
         // Transient analyses of ngspice 47 until the circuits have settled:
         // 10.5390 V, 1.32377 V, 11.2095 MHz, 4.47294 V and 3.95126 V.
         ("periodic/slow_bias", "swing", 10.539, 1e-4),
@@ -140,11 +142,45 @@ fn examples_give_the_results_they_state() {
         ("envelope_detector", "high", 0.960_59, 1e-3),
         ("envelope_detector", "low", 0.316_92, 1e-3),
         ("saturating_transformer", "vpeak", 2.5107, 2e-3),
+        ("saturating_choke", "current", 3.1148, 1e-4),
+        ("saturating_choke", "energy", 2.4625e-3, 1e-4),
     ] {
-        let ran = ohmic(&["run", &format!("examples/{deck}.cir"), "--json", "--strict"]);
-        assert_eq!(ran.code, 0, "{deck}: {}", ran.stderr);
-        close(name, measured(&ran.stdout, name), expected, relative);
+        example_gives(deck, name, expected, relative);
     }
+}
+
+#[test]
+fn examples_of_transistor_models_give_the_results_they_state() {
+    for (deck, name, expected, relative) in [
+        // ngspice: 80.1532 mA, 16.4845 mA, 95.3471 mA and 66.8483 mA.
+        ("quasi_saturation", "plain_low", 80.1532e-3, 1e-5),
+        ("quasi_saturation", "epi_low", 16.4845e-3, 1e-5),
+        ("quasi_saturation", "plain_high", 95.3471e-3, 1e-5),
+        ("quasi_saturation", "epi_high", 66.8483e-3, 1e-5),
+        // 0.5^1.2, and ngspice: 609.731 ps and 620.338 ps.
+        ("power_law_inverter", "share", 0.435_275, 1e-5),
+        ("power_law_inverter", "tphl", 609.731e-12, 1e-4),
+        ("power_law_inverter", "tplh", 620.338e-12, 1e-4),
+        // ngspice with tight tolerances: 10.9628 K, 4.37528 mA and 3.29072 mA.
+        ("hot_bipolar", "rise", 10.9628, 1e-4),
+        ("hot_bipolar", "warm", 4.375_28e-3, 1e-4),
+        ("hot_bipolar", "cold", 3.290_72e-3, 1e-4),
+        // ngspice computes both curves within 3e-5 of these.
+        ("drain_lag", "before", -14.9726e-3, 1e-3),
+        ("drain_lag", "after", -15.8362e-3, 1e-3),
+        ("drain_lag", "later", -17.8887e-3, 1e-3),
+        ("drain_lag", "slow", -1.689_87e-3, 1e-3),
+        ("drain_lag", "fast", -0.753_672e-3, 1e-3),
+    ] {
+        example_gives(deck, name, expected, relative);
+    }
+}
+
+#[track_caller]
+fn example_gives(deck: &str, name: &str, expected: f64, relative: f64) {
+    let ran = ohmic(&["run", &format!("examples/{deck}.cir"), "--json", "--strict"]);
+    assert_eq!(ran.code, 0, "{deck}: {}", ran.stderr);
+    close(name, measured(&ran.stdout, name), expected, relative);
 }
 
 #[test]
@@ -207,6 +243,16 @@ fn the_divider_prints_its_operating_point_as_a_table() {
     let ran = ohmic(&["run", "examples/divider.cir"]);
     assert_eq!((ran.code, ran.stderr.as_str()), (0, ""));
     assert_eq!(ran.stdout, "Operating point\n  v(in)    12 V\n  i(vin)  -4 mA\n  v(out)    4 V\n");
+}
+
+#[test]
+fn decibels_and_angles_keep_their_sign_in_the_table() {
+    let deck =
+        "t\nV1 a 0 ac 1\nR1 a b 9k\nR2 b 0 1k\n.ac lin 1 1 1\n.print ac db(v(b)/v(a)) vdb(b)\n";
+    let ran = with_deck(&["run", "-"], deck);
+    assert_eq!((ran.code, ran.stderr.as_str()), (0, ""));
+    assert!(ran.stdout.contains("db(v(b)/v(a))      -20      -20   -20"), "{}", ran.stdout);
+    assert!(ran.stdout.contains("vdb(b)             -20      -20   -20"), "{}", ran.stdout);
 }
 
 #[test]

@@ -3,12 +3,14 @@
 //!
 //! The names, ports, parameters and rules of the models are those of XSPICE.
 //!
-//! - `logic` has the twelve states of a digital node and what several drivers
+//! - `logic` has the states of a digital node and what several drivers
 //!   make of them.
 //! - `kernel` has the event queue. It can undo everything after the last
 //!   accepted time, because the engine may reject the step that led there.
 //! - `model` has the digital devices, `bridge` the way from and to the analog
 //!   part.
+//! - `primitive` has the digital devices `U` of `PSpice`, which use the same
+//!   kernel.
 //! - `analog` and `transfer` have the simplest analog models. `cell` evaluates
 //!   all others from the formulas in `law`, with the curves in `smooth`.
 //! - `timer` has the analog models that need to know when something happens, and
@@ -30,6 +32,8 @@ mod meter;
 mod model;
 mod noise;
 mod params;
+mod primitive;
+mod ranges;
 mod side;
 mod smooth;
 mod telegraph;
@@ -40,4 +44,9 @@ mod transfer;
 pub use build::{Built, CodeInstance, ReadFile, SizeOf, Surroundings, build};
 pub use catalogue::{Connection, PortInfo, PortKind, models, ports};
 pub use logic::{Level, State, Strength};
+pub use primitive::{Action, Command, Comparison, Fault, Rounds, Signal, Stimulus, Time};
+pub use primitive::{
+    DelayChoice, DigitalInput, DigitalOptions, DigitalOutput, HALF_WAY, Primitive, Primitives,
+    Reference, Shape,
+};
 pub use telegraph::{LineInstance, LineLaw};

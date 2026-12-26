@@ -5,8 +5,9 @@ use ohmic_syntax::{Arg, Command, Expr, Group, Value, Word};
 
 use crate::args::Flat;
 use crate::code;
+use crate::derived::{Derived, DerivedValue};
 use crate::elaborate::Elaborator;
-use crate::request::{Derived, DerivedValue, FourierRequest, Save, device_name};
+use crate::request::{FourierRequest, Save, device_name};
 use crate::scope::ScopeId;
 
 /// The analysis that `.print` and `.plot` name first.
@@ -17,9 +18,13 @@ const ANALYSES: [&str; 9] = ["op", "dc", "tran", "ac", "noise", "disto", "pss", 
 const OWN_NAMES: [&str; 4] = ["tf", "sens", "pz", "sp"];
 
 /// Results of `.noise` and `.pnoise`, which are neither a voltage nor a current.
-/// `.pnoise` also has `onoise_r1` and so on, the part of an element.
+/// They also have [`NOISE_SHARES`].
 const NOISE: [&str; 5] =
     ["onoise_spectrum", "inoise_spectrum", "onoise_total", "inoise_total", "phase_noise"];
+
+/// What stands before the name of an element in the noise that is its own, as in
+/// `onoise_r1` and `onoise_total_q1_ib`. The first that fits counts.
+const NOISE_SHARES: [&str; 3] = ["onoise_total_", "inoise_total_", "onoise_"];
 
 /// Most harmonics of a `.four`. The work grows with their square.
 const MAX_HARMONICS: usize = 1000;
@@ -136,7 +141,7 @@ impl Elaborator {
             let name = match arg {
                 Arg::Output(expr, text) => self.expression_output(scope, expr, text, analysis),
                 Arg::Value(Value::Word(word)) if word.text.starts_with('@') => {
-                    self.quantity_output(word, analysis)
+                    self.quantity_output(scope, word, analysis)
                 }
                 Arg::Value(Value::Word(word)) => self.plain_output(scope, word),
                 Arg::Group(group) => self.output(scope, group),
@@ -165,11 +170,13 @@ impl Elaborator {
     /// A word on its own: `all`, `v1#branch`, a noise result or a node.
     fn plain_output(&self, scope: ScopeId, word: &Word) -> Result<String, Diagnostic> {
         let text = word.text.as_str();
-        let part = text.strip_prefix("onoise_");
-        let is_noise = NOISE.contains(&text)
-            || part.is_some_and(|element| self.elements.contains_key(element));
-        if text == "all" || (is_noise && self.locate(scope, text).is_err()) {
+        if text == "all" {
             return Ok(text.to_owned());
+        }
+        if let Some(name) = self.noise_result(text)
+            && self.locate(scope, text).is_err()
+        {
+            return Ok(name);
         }
         if let Some(element) = text.strip_suffix("#branch") {
             return self.current(scope, "i", element, word.span);
@@ -180,7 +187,22 @@ impl Elaborator {
         self.voltage(scope, "v", &[text], word.span)
     }
 
+    /// The name of a noise result, if `text` can be one: `onoise_spectrum`,
+    /// `onoise_total_r1` or `onoise_q1_ib`.
+    fn noise_result(&self, text: &str) -> Option<String> {
+        if NOISE.contains(&text) {
+            return Some(text.to_owned());
+        }
+        let prefix = NOISE_SHARES.into_iter().find(|prefix| text.starts_with(prefix))?;
+        let share = device_name(&text[prefix.len()..]);
+        // Which mechanisms an element has shows when the analysis runs.
+        let mut elements = share.match_indices('_').map(|(end, _)| &share[..end]).chain([share]);
+        let is_known = elements.any(|element| self.elements.contains_key(element));
+        is_known.then(|| format!("{prefix}{share}"))
+    }
+
     /// `v(a)`, `v(a,b)`, `vdb(a)`, `i(v1)` or a function around one of them.
+    /// `d(a)` of `PSpice` is the level of a digital node, which `v(a)` is here.
     fn output(&self, scope: ScopeId, group: &Group) -> Result<String, Diagnostic> {
         let Some(name) = &group.name else {
             return Err(unsupported("plot limits are", group.span));
@@ -197,6 +219,15 @@ impl Elaborator {
             ("v" | "vm" | "vdb" | "vp" | "vr" | "vi", [_] | [_, _]) => {
                 self.voltage(scope, &name.text, &names, group.span)
             }
+            ("d", [node]) if self.scopes.dialect == Dialect::Pspice => {
+                let name = self.voltage(scope, "v", &names, group.span)?;
+                if self.locate(scope, node).is_ok_and(|node| self.connected.contains(&node)) {
+                    let message = format!("the node `{node}` is analog, so this is left out");
+                    return Err(Diagnostic::warning(code::UNKNOWN_OUTPUT, message, group.span)
+                        .with_help(format!("write `{name}`")));
+                }
+                Ok(name)
+            }
             ("i" | "im" | "idb" | "ip" | "ir" | "ii", [element]) => {
                 self.current(scope, &name.text, element, group.span)
             }
@@ -207,16 +238,16 @@ impl Elaborator {
     /// `@m1[gm]`. Whether the device has it is known once it is built.
     fn quantity_output(
         &mut self,
+        scope: ScopeId,
         word: &Word,
         analysis: Option<&'static str>,
     ) -> Result<String, Diagnostic> {
         let parts = word.text[1..].strip_suffix(']').and_then(|text| text.split_once('['));
         let Some((device, quantity)) = parts else {
-            return Err(unsupported("expressions with device quantities are", word.span));
+            return Err(unsupported("this kind of variable is", word.span));
         };
-        let (device, quantity) = (device_name(device).to_owned(), quantity.to_owned());
-        let value = DerivedValue::Quantity { device, quantity };
-        self.derive(&word.text, value, word.span, analysis)
+        let expr = Expr::quantity(device, quantity, word.span);
+        self.expression_output(scope, &expr, &word.text, analysis)
     }
 
     /// `v(a)-v(b)` and the like.
@@ -227,10 +258,8 @@ impl Elaborator {
         text: &str,
         analysis: Option<&'static str>,
     ) -> Result<String, Diagnostic> {
-        match self.compile(scope, expr) {
-            Ok(Some(bound)) => {
-                self.derive(text, DerivedValue::Expression(bound), expr.span(), analysis)
-            }
+        match self.derived_value(scope, expr) {
+            Ok(Some(value)) => self.derive(text, value, expr.span(), analysis),
             // The error is reported already.
             Ok(None) => Err(unsupported("expressions without a value are", expr.span())),
             Err(error) => {
@@ -248,9 +277,20 @@ impl Elaborator {
         span: Span,
         analysis: Option<&'static str>,
     ) -> Result<String, Diagnostic> {
-        if analysis.is_some_and(|name| !matches!(name, "op" | "dc" | "tran")) {
-            let what = "expressions and device quantities in small-signal results are";
-            return Err(unsupported(what, span));
+        let problem = match analysis {
+            None | Some("op" | "dc" | "tran") => None,
+            Some("ac" | "disto") => {
+                value.obstacle().map(|what| format!("{what} has no meaning for small signals"))
+            }
+            Some("noise") => (!value.unknowns().is_empty())
+                .then(|| "`.noise` has no voltages and currents, only their noise".to_owned()),
+            Some(other) => {
+                Some(format!("the results of `.{other}` have no expressions and device quantities"))
+            }
+        };
+        if let Some(problem) = problem {
+            let message = format!("{problem}, so this is left out");
+            return Err(Diagnostic::warning(code::UNKNOWN_OUTPUT, message, span));
         }
         let name: String = text.chars().filter(|letter| !letter.is_whitespace()).collect();
         if !self.requests.derived.iter().any(|known| known.name == name) {

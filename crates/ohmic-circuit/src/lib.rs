@@ -14,11 +14,13 @@ pub mod code;
 mod command;
 pub mod context;
 mod declare;
+mod derived;
 mod detach;
 mod draws;
 mod elaborate;
 mod element;
 mod link;
+mod memory;
 mod model;
 pub mod outline;
 mod outside;
@@ -39,7 +41,7 @@ use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
     EventSide, ModelCard,
 };
-use ohmic_event::{CodeInstance, LineInstance, LineLaw, Surroundings};
+use ohmic_event::{CodeInstance, LineInstance, LineLaw, Primitives, Surroundings};
 use ohmic_syntax::{Tree, parse_blocks};
 
 pub use changes::Changes;
@@ -50,11 +52,10 @@ pub use outline::{MainElement, Outline, outline};
 use outside::OutsideModels;
 use report::Reports;
 
+pub use derived::{Derived, DerivedValue, DeviceQuantity};
 pub use source::decode;
 
-pub use request::{
-    Derived, DerivedValue, FourierRequest, Save, Step, StepTarget, Sweep, TEMPERATURE, device_name,
-};
+pub use request::{FourierRequest, Save, Step, StepTarget, Sweep, TEMPERATURE, device_name};
 
 /// Zero degrees Celsius in kelvin.
 const CELSIUS: f64 = 273.15;
@@ -65,7 +66,8 @@ pub struct Deck {
     /// The compiled circuit.
     pub circuit: Circuit,
     /// How many elements it has, those within subcircuits included. A transfer
-    /// function counts once more for each degree.
+    /// function counts once more for each degree, and a digital device for each
+    /// eight nodes.
     pub elements: usize,
     /// The analyses in the order written.
     pub analyses: Vec<AnalysisSpec>,
@@ -285,6 +287,7 @@ fn build(
     let topology = layout.finish();
     let detached = detach::Source {
         specs: &specs,
+        main: &main,
         ports: &ports,
         instances: &elaborator.main_instances,
         layout: &elaborator.layout,
@@ -304,11 +307,9 @@ fn build(
         events,
         detached: detached.map(Box::new),
     };
-    let derived = known(elaborator, &circuit, requests.derived);
+    let (derived, missing) = known(elaborator, &circuit, requests.derived);
     let mut saves = requests.saves;
-    saves.retain(|save| {
-        !save.signal.starts_with('@') || derived.iter().any(|output| output.name == save.signal)
-    });
+    saves.retain(|save| !missing.contains(&save.signal));
     Some(Deck {
         circuit,
         main,
@@ -374,26 +375,35 @@ fn models_with_types(
     specs.iter().filter_map(of_spec).chain(of_code).chain(of_lines).collect()
 }
 
-/// The outputs that exist. The others get a warning.
-fn known(elaborator: &mut Elaborator, circuit: &Circuit, derived: Vec<Derived>) -> Vec<Derived> {
+/// The outputs that exist, and the names of the others, which get a warning.
+fn known(
+    elaborator: &mut Elaborator,
+    circuit: &Circuit,
+    derived: Vec<Derived>,
+) -> (Vec<Derived>, Vec<String>) {
     let zeros = |count: usize| vec![0.0; count];
     let topology = &circuit.topology;
     let (x, state, drives) =
         (zeros(topology.unknowns.len()), zeros(topology.states), zeros(topology.drives));
     let cx = EvalContext::of_result(&x, &state, &drives, None, &circuit.options);
-    let mut found = Vec::new();
+    let (mut found, mut missing) = (Vec::new(), Vec::new());
     for output in derived {
-        if let DerivedValue::Quantity { device, quantity } = &output.value
-            && !circuit.batches.iter().any(|batch| batch.query(device, quantity, &cx).is_some())
+        let is_missing = |wanted: &&DeviceQuantity| {
+            let DeviceQuantity { device, quantity } = wanted;
+            !circuit.batches.iter().any(|batch| batch.query(device, quantity, &cx).is_some())
+        };
+        if let Some(DeviceQuantity { device, quantity }) =
+            output.value.quantities().iter().find(is_missing)
         {
             let message =
                 format!("there is no `{quantity}` of a device `{device}`, so this is left out");
             elaborator.scopes.warn(code::UNKNOWN_OUTPUT, message, output.span);
-            continue;
+            missing.push(output.name);
+        } else {
+            found.push(output);
         }
-        found.push(output);
     }
-    found
+    (found, missing)
 }
 
 /// Builds the `A` elements and the lines. The outer `None` means that an error was reported.
@@ -408,6 +418,8 @@ fn build_code_models(
     let drafts = std::mem::take(&mut elaborator.code_drafts);
     let instances: Vec<CodeInstance> = drafts.into_iter().map(|draft| draft.instance).collect();
     let lines = std::mem::take(&mut elaborator.lines);
+    let primitives = elaborator.primitives.take();
+    let no_primitives = Primitives::default();
     let read = |name: &str| sources.read_beside(name);
     let is_meter = |instance: &CodeInstance| matches!(&*instance.model.kind, "cmeter" | "lmeter");
     // What these find may depend on the temperature.
@@ -429,6 +441,7 @@ fn build_code_models(
         always_at_rest: analyses.iter().all(is_at_rest),
         options: &options,
         read_file: &read,
+        primitives: &primitives,
     };
     match ohmic_event::build(&instances, &lines, layout, surroundings) {
         Ok(built) => {
@@ -440,13 +453,31 @@ fn build_code_models(
             Some(built.events)
         }
         Err(first) => {
-            let alone = |instances: &[CodeInstance], lines: &[LineInstance]| {
-                let mut layout = elaborator.layout.clone();
-                ohmic_event::build(instances, lines, &mut layout, surroundings).err()
+            let alone =
+                |instances: &[CodeInstance], lines: &[LineInstance], primitives: &Primitives| {
+                    let mut layout = elaborator.layout.clone();
+                    let surroundings = Surroundings { primitives, ..surroundings };
+                    ohmic_event::build(instances, lines, &mut layout, surroundings).err()
+                };
+            let shared = || Primitives {
+                constants: primitives.constants.clone(),
+                open: primitives.open.clone(),
+                options: primitives.options,
+                ..Primitives::default()
             };
-            let of_models = instances.chunks(1).filter_map(|one| alone(one, &[]));
-            let errors = of_models.chain(lines.chunks(1).filter_map(|one| alone(&[], one)));
-            let errors = errors.collect();
+            let of_models = instances.chunks(1).filter_map(|one| alone(one, &[], &no_primitives));
+            let of_lines = lines.chunks(1).filter_map(|one| alone(&[], one, &no_primitives));
+            let of_primitives = primitives.devices.iter().filter_map(|device| {
+                alone(&[], &[], &Primitives { devices: vec![device.clone()], ..shared() })
+            });
+            let of_inputs = primitives.inputs.iter().filter_map(|input| {
+                alone(&[], &[], &Primitives { inputs: vec![input.clone()], ..shared() })
+            });
+            let of_outputs = primitives.outputs.iter().filter_map(|output| {
+                alone(&[], &[], &Primitives { outputs: vec![output.clone()], ..shared() })
+            });
+            let errors = of_models.chain(of_lines).chain(of_primitives);
+            let errors = errors.chain(of_inputs).chain(of_outputs).collect();
             report_devices(elaborator, errors, &first);
             None
         }

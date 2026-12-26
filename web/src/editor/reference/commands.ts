@@ -37,8 +37,8 @@ const ANALYSES: Row[] = [
   ],
   [
     "noise",
-    ".noise v(out[,ref]) V1 dec|oct|lin points start stop",
-    "Noise density at the output, and referred to the source V1.",
+    ".noise v(out[,ref]) V1 dec|oct|lin points start stop [every]",
+    "Noise density at the output, and referred to the source V1. A last 1 adds the part of each element.",
     ".noise v(${out}) ${V1} dec ${20} ${10} ${1meg}",
   ],
   [
@@ -114,7 +114,7 @@ const RESULTS: Row[] = [
   [
     "print",
     ".print analysis v(out) ...",
-    "Marks signals of one analysis as the wanted ones. Also vm, vdb, vp, vr and vi of complex values.",
+    "Marks signals of one analysis as the wanted ones. Also vm, vdb, vp, vr and vi of complex values, and expressions such as db(v(a)/v(b)) or @m1[gm]*2.",
     ".print ${tran} v(${out})",
   ],
   ["plot", ".plot analysis v(out) ...", "The same as .print.", ".plot ${tran} v(${out})"],
@@ -249,7 +249,7 @@ export const OPTIONS: [name: string, initial: string, summary: string][] = [
   ["itl4", "100", "Iterations for a time step"],
   ["method", "trap", "Integration method: trap or gear"],
   ["maxord", "2", "Highest order of integration, up to 6 with gear"],
-  ["moscharge", "meyer", "Gate charge of MESFETs and MOS levels 1 to 3: meyer or conserving"],
+  ["moscharge", "meyer", "Gate charge of MESFETs and MOS levels 1 to 3, 6 and 9: meyer or conserving"],
   ["scale", "1", "Factor on the sizes of transistors, resistors, capacitors and diodes"],
   ["temp", "27", "Circuit temperature in degrees Celsius"],
   ["tnom", "27", "Temperature at which model parameters hold"],

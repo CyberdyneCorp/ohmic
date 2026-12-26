@@ -85,8 +85,8 @@ pub fn run(circuit: &mut Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> Sim
             tran::run(circuit, &window, *uic, run)
         }
         AnalysisSpec::Ac(sweep) => ac::run(circuit, sweep, run),
-        AnalysisSpec::Noise { output, source, sweep } => {
-            noise::run(circuit, *output, source, sweep, run)
+        AnalysisSpec::Noise { output, source, sweep, summary } => {
+            noise::run(circuit, *output, source, sweep, *summary, run)
         }
         AnalysisSpec::TransferFunction { output, source } => tf::run(circuit, *output, source, run),
         AnalysisSpec::Sensitivity { output, sweep } => {

@@ -44,9 +44,14 @@ const DECKS: &[(&str, &str)] = &[
     ("npn without least base resistance", "q1 a b c qm\n.model qm npn is=1e-15 rb=200 rbm=0 irb=10u ikf=1m"),
     ("npn with crowding", "q1 a b c qm\n.model qm npn is=1e-15 rb=200 rbm=30 irb=10u nkf=0.6 ikf=1m vaf=20 ibe=2e-15 ibc=3e-15"),
     ("npn with excess phase", "q1 a b c qm\n.model qm npn is=1e-15 tf=1n ptf=40 cje=1p re=3 xtf=2 itf=1m"),
+    ("npn with quasi-saturation", "q1 a b c d qm m=2 area=3 temp=60\n.model qm npn is=1e-15 bf=50 rc=20 rb=30 rco=300 vo=2 gamma=1e-7 qco=1p quasimod=1 cjc=1p xcjc=0.5 cjs=1p tf=1n"),
+    ("pnp with quasi-saturation", "q1 a b c qm\n.model qm pnp is=1e-15 rco=50 qco=1p"),
     ("full pnp", "q1 a b c d qm m=2\n.model qm pnp is=1e-15 bf=40 vaf=30 ikf=5m rb=200 rbm=30 rc=20 re=2 cje=1p cjc=2p cjs=3p mjs=0.4 iss=1e-14 xcjc=0.7 tf=1n tr=10n"),
     ("simple njf", "j1 a b c jm\n.model jm njf"),
     ("full njf", "j1 a b c jm area=2 m=2 temp=70\n.model jm njf vto=-1.5 beta=1m lambda=0.02 b=0.6 rd=20 rs=10 cgs=2p cgd=1p is=1e-13 n=1.1 bex=-1.5 tcv=2m xti=3"),
+    ("simple parker", "j1 a b c jm\n.model jm njf level=2"),
+    ("full parker", "j1 a b c jm area=2 m=2 temp=70\n.model jm njf level=2 vto=-1.5 beta=1m lambda=0.02 vst=0.06 mvst=0.1 mxi=0.2 xi=5 p=2.2 q=1.9 delta=2 lfgam=0.05 lfg1=0.01 lfg2=0.01 hfgam=0.03 hfeta=0.02 hfe1=0.01 taug=1u taud=1u ibd=1n rd=20 rs=10 cgs=2p cgd=1p cds=0.1p acgam=0.05 xc=0.2 is=1e-13 n=1.1"),
+    ("full parker pjf", "j1 a b c jm\n.model jm pjf level=2 vto=-1.5 beta=1m lambda=0.02 vst=0.06 mvst=0.1 mxi=0.2 xi=5 p=2.2 q=1.9 delta=2 lfgam=0.05 lfg1=0.01 lfg2=0.01 hfgam=0.03 hfeta=0.02 hfe1=0.01 taug=1u taud=1u ibd=1n rd=20 rs=10 cgs=2p cgd=1p cds=0.1p acgam=0.05 xc=0.2 is=1e-13 n=1.1"),
     ("full pjf", "j1 a b c jm\n.model jm pjf vto=-1.5 beta=1m lambda=0.02 b=1.3 cgs=2p cgd=1p rs=10"),
     ("power nmos", "m1 a b c d mm w=0.1 l=2u\n.model mm nmos level=3 vto=2 kp=20u tox=100n uo=600 rd=1m rs=2m rg=14 rb=0.1 rds=400k n=1.2 tt=0.3u cbd=3n cgso=9n cgdo=2n is=1e-12"),
     ("simple nmf", "z1 a b c zm\n.model zm nmf"),
@@ -61,12 +66,21 @@ const DECKS: &[(&str, &str)] = &[
     ("simple level 3", "m1 a b c d mm\n.model mm nmos level=3 vto=0.6"),
     ("doped level 3", "m1 a b c d mm w=20u l=2u ad=40p as=30p m=2 temp=80\n.model mm nmos level=3 vto=0.7 nsub=1e16 tox=30n theta=0.1 eta=0.05 kappa=0.5 delta=1 xj=0.3u nfs=2e11 rd=30 rs=20 cgso=0.2n cgdo=0.3n cgbo=0.1n cj=0.2m cjsw=0.3n"),
     ("fast level 3", "m1 a b c d mm w=20u l=2u\n.model mm pmos level=3 vto=-0.5 nsub=1e16 tox=30n theta=0.05 vmax=5e4 eta=0.02 xj=0.3u nfs=1e11 rsh=10"),
+    ("simple level 6", "m1 a b c d mm\n.model mm nmos level=6 vto=0.6"),
+    ("doped level 6", "m1 a b c d mm w=20u l=2u ad=40p as=30p m=2 temp=80\n.model mm nmos level=6 nsub=1e16 tox=30n kv=1.2 nv=0.7 nc=1.3 gamma1=0.05 sigma=0.02 lambda0=0.05 lambda1=0.01 rd=30 rs=20 cgso=0.2n cgdo=0.3n cgbo=0.1n cj=0.2m cjsw=0.3n"),
+    ("full level 6 pmos", "m1 a b c d mm w=20u l=2u\n.model mm pmos level=6 vto=-0.5 gamma=0.4 kc=30u nc=1.8 nv=1 kv=0.6 lambda=0.03 tox=20n rsh=10"),
     ("simple vdmos", "m1 a b c mm\n.model mm vdmosn vto=0.6"),
     ("sharp vdmos", "m1 a b c mm\n.model mm vdmosn vto=0.6 ksubthres=0 lambda=0.3 a=0"),
     ("full vdmos", "m1 a b c mm m=2 temp=70\n.model mm vdmosn vto=0.6 kp=2 lambda=0.02 theta=0.1 mtriode=0.7 subshift=0.1 ksubthres=0.2 rd=0.2 rs=0.1 rg=3 rb=0.3 rds=1k rq=1 vq=2 cgs=1n cgdmax=2n cgdmin=0.1n a=0.4 cjo=1n vj=0.7 m=0.4 is=1p n=1.2 bv=3 ibv=1m nbv=2 tt=10n tcvth=-2m texp0=1.2 trs1=2m trg1=1m trb1=3m tksubthres1=1m"),
     ("full p-channel vdmos", "m1 a b c mm m=2 temp=70\n.model mm vdmosp vto=-0.6 kp=2 lambda=0.02 theta=0.1 mtriode=1.5 rd=0.2 rs=0.1 rg=3 rb=0.3 rq=1 vq=2 a=0.4 cjo=1n vj=0.7 is=1p bv=3 ibv=1m tt=10n vp=0.2 tcvth=2m"),
     ("hot vdmos", "m1 a b c d e mm thermal\n.model mm vdmosn vto=0.6 kp=2 rthjc=2 cthj=1m"),
     ("hot p-channel vdmos", "m1 a b c d e mm thermal m=2\n.model mm vdmosp vto=-0.6 kp=2 lambda=0.02 theta=0.1 ksubthres=0.2 rd=0.2 rs=0.1 rg=3 rb=0.3 rds=10 rq=1 vq=2 tt=10n vp=0.2 bv=3 ibv=1m nbv=2 tcvth=2m trs1=2m trd1=3m trg2=1u trb1=3m tksubthres1=1m rthjc=2 cthj=1m rthca=10"),
+    ("simple vbic", "q1 a b c qm\n.model qm npn level=4"),
+    ("full vbic", "q1 a b c d qm area=2 m=2 temp=50\n.model qm npn level=4 is=1e-15 nf=1.02 nr=1.01 isrr=1.3 ibei=1e-17 iben=1e-14 wbe=0.7 ibci=1e-16 ibcn=1e-14 isp=1e-15 wsp=0.6 ibeip=1e-17 ibenp=1e-15 ibcip=1e-17 ibcnp=1e-15 vef=20 ver=5 ikf=1m ikr=2m ikp=0.5m rcx=5 rci=50 vo=2 gamm=1e-11 hrcf=1.5 rbx=20 rbi=80 re=2 rs=30 rbp=60 cje=1p cjc=2p cjep=1p cjcp=2p cbeo=0.1p cbco=0.2p ccso=0.1p qco=0.1p tf=0.1n qtf=0.5 xtf=3 vtf=2 itf=5m tr=1n avc1=1 avc2=15 vbbe=4 ajc=0.2"),
+    ("full pnp vbic", "q1 a b c d qm\n.model qm pnp level=9 is=1e-15 nf=1.02 nr=1.01 isrr=1.3 ibei=1e-17 iben=1e-14 wbe=0.7 ibci=1e-16 ibcn=1e-14 isp=1e-15 wsp=0.6 ibeip=1e-17 ibenp=1e-15 ibcip=1e-17 ibcnp=1e-15 vef=20 ver=5 ikf=1m ikr=2m ikp=0.5m rcx=5 rci=50 vo=2 gamm=1e-11 hrcf=0 rbx=20 rbi=80 re=2 rs=30 rbp=60 cje=1p cjc=2p cjep=1p cjcp=2p cbeo=0.1p cbco=0.2p ccso=0.1p qco=0.1p tf=0.1n qtf=0.5 xtf=3 vtf=2 itf=5m tr=1n avc1=1 avc2=15 vbbe=4 aje=0.1 qbm=1 nkf=0.4 td=0.1n"),
+    ("simple hot vbic", "q1 a b c d e qm\n.model qm npn level=4 is=1e-15 rth=100 cth=1n"),
+    ("hot vbic", "q1 a b c d e qm area=2\n.model qm npn level=4 is=1e-15 nf=1.02 nr=1.01 isrr=1.3 ibei=1e-17 iben=1e-14 wbe=0.7 ibci=1e-16 ibcn=1e-14 isp=1e-15 wsp=0.6 ibeip=1e-17 ibenp=1e-15 ibcip=1e-17 ibcnp=1e-15 vef=20 ver=5 ikf=1m ikr=2m ikp=0.5m rcx=5 rci=50 vo=2 gamm=1e-11 hrcf=1.5 rbx=20 rbi=80 re=2 rs=30 rbp=60 cje=1p cjc=2p cjep=1p cjcp=2p cbeo=0.1p cbco=0.2p ccso=0.1p qco=0.1p tf=0.1n qtf=0.5 xtf=3 vtf=2 itf=5m tr=1n avc1=1 avc2=15 vbbe=4 ajc=0.2 td=0.1n rth=100 cth=1n xre=1 xrbi=1 xrci=1 xrs=1 xrcx=1 xrbx=1 xrbp=1 xvo=1 tnf=1e-4 tavc=1m xikf=1 xisr=1 dear=0.1 tvbbe1=1m tnbbe=1m"),
+    ("hot pnp vbic", "q1 a b c d e qm\n.model qm pnp level=4 is=1e-15 nf=1.02 nr=1.01 isrr=1.3 ibei=1e-17 iben=1e-14 wbe=0.7 ibci=1e-16 ibcn=1e-14 isp=1e-15 wsp=0.6 ibeip=1e-17 ibenp=1e-15 ibcip=1e-17 ibcnp=1e-15 vef=20 ver=5 ikf=1m ikr=2m ikp=0.5m rcx=5 rci=50 vo=2 gamm=1e-11 hrcf=1.5 rbx=20 rbi=80 re=2 rs=30 rbp=60 cje=1p cjc=2p cjep=1p cjcp=2p cbeo=0.1p cbco=0.2p ccso=0.1p qco=0.1p tf=0.1n qtf=0.5 xtf=3 vtf=2 itf=5m tr=1n avc1=1 avc2=15 vbbe=4 ajc=0.2 rth=100 cth=1n xre=1 xrbi=1 xrci=1"),
 ];
 
 fn text(name: &str) -> String {
@@ -266,9 +280,10 @@ fn check(name: &str) {
     let circuit = Circuit::new(&text(name));
     // The resistance of the base, of a drain in quasi-saturation and of a hot
     // lead multiplies an unlimited voltage, and so does a smooth switch; their
-    // products are not affine.
+    // products are not affine. A temperature rise is not held only when it is
+    // the first guess, zero, which the bias points often have.
     let affine = name != "smooth switch"
-        && !["rb=", "rq="].iter().any(|parameter| text(name).contains(parameter));
+        && !["rb=", "rbi=", "rq=", "rth="].iter().any(|parameter| text(name).contains(parameter));
     let config = ProptestConfig { cases: 300, failure_persistence: None, ..Default::default() };
     proptest!(config, |(first in bias(), second in bias())| {
         let (mut x, y) = (solution(&circuit, &first), solution(&circuit, &second));
@@ -375,10 +390,15 @@ conformance! {
     full_npn: "full npn",
     npn_without_least_base_resistance: "npn without least base resistance",
     npn_with_crowding: "npn with crowding",
+    npn_with_quasi_saturation: "npn with quasi-saturation",
+    pnp_with_quasi_saturation: "pnp with quasi-saturation",
     npn_with_excess_phase: "npn with excess phase",
     full_pnp: "full pnp",
     simple_njf: "simple njf",
     full_njf: "full njf",
+    simple_parker: "simple parker",
+    full_parker: "full parker",
+    full_parker_pjf: "full parker pjf",
     full_pjf: "full pjf",
     power_nmos: "power nmos",
     simple_nmf: "simple nmf",
@@ -393,10 +413,19 @@ conformance! {
     simple_level_3: "simple level 3",
     doped_level_3: "doped level 3",
     fast_level_3: "fast level 3",
+    simple_level_6: "simple level 6",
+    doped_level_6: "doped level 6",
+    full_level_6_pmos: "full level 6 pmos",
     simple_vdmos: "simple vdmos",
     sharp_vdmos: "sharp vdmos",
     full_vdmos: "full vdmos",
     full_p_channel_vdmos: "full p-channel vdmos",
     hot_vdmos: "hot vdmos",
     hot_p_channel_vdmos: "hot p-channel vdmos",
+    simple_vbic: "simple vbic",
+    full_vbic: "full vbic",
+    full_pnp_vbic: "full pnp vbic",
+    simple_hot_vbic: "simple hot vbic",
+    hot_vbic: "hot vbic",
+    hot_pnp_vbic: "hot pnp vbic",
 }

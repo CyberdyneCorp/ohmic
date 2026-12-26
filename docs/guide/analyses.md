@@ -9,7 +9,7 @@ has an example of each to run.
 | `.dc V1 start stop step [V2 start stop step]` | Operating points over the value of a source, a resistor or `temp`, which expressions with `temper` follow. The first sweep varies fastest |
 | `.tran step stop [start [max_step]] [uic]` | Waveforms over time |
 | `.ac dec\|oct\|lin points start stop` | Small-signal response over frequency |
-| `.noise v(out[,ref]) V1 dec\|oct\|lin points start stop` | Noise density at the output, and referred to source `V1` |
+| `.noise v(out[,ref]) V1 dec\|oct\|lin points start stop [every]` | Noise density at the output, and referred to source `V1`; with `every` also the part of each element |
 | `.tf v(out[,ref])\|i(V2) V1` | Gain from source `V1` to the output at DC, with input and output resistance |
 | `.sens v(out[,ref])\|i(V1) [ac dec\|oct\|lin points start stop]` | Derivative of the output by every parameter, at DC or over frequency |
 | `.pz in in_ref out out_ref cur\|vol pol\|zer\|pz` | Poles, zeros or both |
@@ -27,6 +27,26 @@ has an example of each to run.
 - The noise columns are `onoise_spectrum` and `inoise_spectrum`, in volts (or amperes, at the input of a
   current source) per root hertz. A second table with one row has the totals over the sweep,
   `onoise_total` and `inoise_total`, unless there is only one frequency.
+- A last number after the frequencies of `.noise` asks for [the noise of each element](#noise-of-each-element).
+
+## Noise of each element
+
+With one more number, as in `.noise v(out) V1 dec 10 1k 1meg 1`, the tables also show where the noise comes from:
+
+| Column | Meaning |
+| --- | --- |
+| `onoise_q1` | The density at the output from `q1`. The squares of all elements add up to that of `onoise_spectrum` |
+| `onoise_q1_ib` | The part of it from one mechanism |
+| `onoise_total_q1`, `onoise_total_q1_ib` | The same over the whole sweep, in the second table |
+| `inoise_total_q1`, `inoise_total_q1_ib` | The same referred to the input |
+
+The mechanisms have the names of ngspice: `thermal` of a resistor, `id` of a channel or a junction, `ib` and `ic` of a
+bipolar transistor, `1overf` for flicker noise, and `rd`, `rs`, `rb` and so on for the resistance of a terminal. An element in
+a subcircuit is `onoise_x1.r1`; `onoise_r.x1.r1` in `.print` and `.save` means the same.
+
+As in ngspice, the number is also an interval: with 5 the first table only has every fifth frequency, but the totals count all
+of them. In the PSpice and HSPICE dialects, where it thins out a printed list, the table keeps every frequency. `.print noise
+onoise_q1` chooses a column, and `.meas noise share param='onoise_total_q1/onoise_total'` calculates with the totals.
 
 ## Transfer function
 
@@ -353,9 +373,19 @@ The table `pnoiseinfo` has single values, for `.meas pnoiseinfo j find jitter` a
 
 ## Choosing what to keep
 
-`.save v(out) i(V1)` keeps only these columns, in every analysis. In the results of `.op`, `.dc` and `.tran`, expressions
-such as `v(a)-v(b)` or `{v(out)*gain}` and [quantities of devices](netlist.md#quantities-of-devices) such as `@m1[gm]` or `@r1[p]` are possible
-too. `.print tran v(out)` and `.plot` do the same for the analysis they name. When nothing in the lists fits an analysis, all of its columns are kept.
+`.save v(out) i(V1)` keeps only these columns, in every analysis. In the results of `.op`, `.dc`, `.tran`, `.ac` and `.disto`, expressions
+such as `v(a)-v(b)` or `{v(out)*gain}`, [quantities of devices](netlist.md#quantities-of-devices) such as `@m1[gm]` or `@r1[p]`, and both together, as in
+`@m1[gm]*2`, are possible too. `.print tran v(out)` and `.plot` do the same for the analysis they name. When nothing in the lists fits an analysis, all of its columns are kept.
+
+For `.ac` and `.disto` an expression has complex values, as in `.print ac v(out)/v(in) db(v(out)/v(in)) @m1[gm]*v(g)`:
+
+- `mag`, `db`, `ph` (radians), `re` and `im` take a part of what stands in them, and `vdb(a)-vdb(b)` works too. `abs` is the
+  magnitude. Roots, powers, logarithms and the like give the principal value.
+- The quantities of devices are those at the operating point, whatever the frequency.
+- Functions of real numbers, such as `max`, `floor`, `table` or a comparison, take only real values, as in `max(vm(a),vm(b))`.
+  With a complex value they are a warning after `.print ac`, and so is `time`. After `.save` the column is only missing there.
+
+`.noise` has the quantities of devices and expressions of nothing else. The other results have no expressions.
 
 A name is `v(node)`, `v(a,b)` for a difference, `i(source)`, or a part of a complex value: `vm` magnitude,
 `vdb` decibels, `vp` phase in radians, `vr` real and `vi` imaginary part, and the same with `i`. The

@@ -1165,6 +1165,7 @@ dependencies = [
 name = "ohmic-circuit"
 version = "0.1.0"
 dependencies = [
+ "num-complex",
  "ohmic-base",
  "ohmic-bsim",
  "ohmic-device",
@@ -1344,6 +1345,7 @@ dependencies = [
 name = "ohmic-syntax"
 version = "0.1.0"
 dependencies = [
+ "num-complex",
  "ohmic-base",
  "proptest",
 ]

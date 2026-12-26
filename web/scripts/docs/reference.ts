@@ -18,7 +18,7 @@ import {
   WAVEFORMS,
 } from "../../src/editor/reference/elements.ts";
 import { CONSTANTS, FUNCTIONS, RANDOM_FUNCTIONS } from "../../src/editor/reference/functions.ts";
-import { CODE_MODELS, DEVICE_MODELS, findModel, type ModelReference } from "../../src/editor/reference/models.ts";
+import { CODE_MODELS, DEVICE_MODELS, MODELS, type ModelReference } from "../../src/editor/reference/models.ts";
 import { slug } from "../../src/docs/slug.ts";
 import { ANALYSES, stage } from "../../src/site/demos/analyses.ts";
 import { encodeCircuit } from "../../src/site/simulator/link.ts";
@@ -78,7 +78,10 @@ const GUIDE: Record<string, string> = {
   m: "netlist.md#bsim3-and-bsim4",
   a: "mixed-signal.md",
   n: "compiled-models.md",
-  nmos: "netlist.md#bsim3-and-bsim4",
+  nmos: "netlist.md#mos-levels-1-to-3-and-9",
+  "nmos 6": "netlist.md#mos-level-6",
+  "npn 4": "netlist.md#vbic",
+  "njf 2": "netlist.md#jfets-of-level-2",
   vdmos: "netlist.md#power-mosfets",
   ltra: "netlist.md#transmission-lines",
   urc: "netlist.md#transmission-lines",
@@ -140,8 +143,8 @@ const RARE_MODELS: Record<string, string[]> = { m: ["vdmos"], s: ["vswitch"], w:
 /** Links to the models that an element of this letter can name. */
 function modelLinks({ letter, models }: ElementReference): string {
   const types = [...models, ...(RARE_MODELS[letter] ?? [])];
-  const titles = [...new Set(types.flatMap((type) => findModel(type)?.title ?? []))];
-  return titles.map((title) => `[${prose(title)}](models.md#${slug(title)})`).join(", ");
+  const fitting = MODELS.filter((model) => model.types.some((type) => types.includes(type)));
+  return fitting.map(({ title }) => `[${prose(title)}](models.md#${slug(title)})`).join(", ");
 }
 
 function elementSection(element: ElementReference): string {
@@ -182,7 +185,14 @@ const sources = () =>
     "The sources themselves are described under [elements](elements.md#voltage-source).",
   );
 
-function modelSection({ types, title, parameters }: ModelReference): string {
+/** The types of a model, and the level that selects it if it is not the usual one. */
+function typesOf({ types, levels = [] }: ModelReference): string {
+  const level = levels.map((one) => code(`level=${one}`)).join(" or ");
+  return types.map(code).join(" or ") + (level && ` with ${level}`);
+}
+
+function modelSection(model: ModelReference): string {
+  const { types, levels: [level] = [], title, parameters } = model;
   const rows = parameters.map(({ name, aliases, initial, summary }) => [
     [name, ...aliases].map(code).join(", "),
     code(initial),
@@ -190,7 +200,7 @@ function modelSection({ types, title, parameters }: ModelReference): string {
   ]);
   return page(
     `## ${title}`,
-    `Type ${types.map(code).join(" or ")}. ${types.map(more).find(Boolean) ?? ""}`.trim(),
+    `Type ${typesOf(model)}. ${types.map((type) => more(level ? `${type} ${level}` : type)).find(Boolean) ?? ""}`.trim(),
     table(["Parameter", "Default", "Meaning"], rows),
   );
 }
@@ -198,7 +208,7 @@ function modelSection({ types, title, parameters }: ModelReference): string {
 const typeTable = (models: readonly ModelReference[]) =>
   table(
     ["Type", "Model"],
-    models.map(({ types, title }) => [types.map(code).join(", "), `[${prose(title)}](#${slug(title)})`]),
+    models.map((model) => [typesOf(model), `[${prose(model.title)}](#${slug(model.title)})`]),
   );
 
 const models = () =>

@@ -155,10 +155,16 @@ pub(crate) fn dot_keyword(card: &Card) -> Option<(Word, usize)> {
 }
 
 /// Turns `.TRAN/OP` of `PSpice`, which also lists the operating point of every
-/// device, into `.TRAN`.
+/// device, into `.TRAN`. `.PRINT/DGTLCHG` has a row for each change of a digital
+/// node, but here every table has one. `.PROBE/CSDF` only chooses a file format.
 fn without_details(name: Word, card: &Card, warnings: &mut Vec<Diagnostic>) -> Word {
-    let plain = name.text.strip_suffix("/op").filter(|_| card.dialect() == Dialect::Pspice);
-    let Some(plain) = plain.map(str::to_owned) else { return name };
+    if card.dialect() != Dialect::Pspice {
+        return name;
+    }
+    if let "print/dgtlchg" | "probe/csdf" = name.text.as_str() {
+        return Word { text: name.text[..5].to_owned(), span: name.span };
+    }
+    let Some(plain) = name.text.strip_suffix("/op").map(str::to_owned) else { return name };
     let message = "`/OP` has no effect: there is no listing of operating points";
     warnings.push(Diagnostic::warning(code::DETAILS_IGNORED, message, name.span));
     Word { text: plain, span: name.span }

@@ -1,0 +1,148 @@
+//! The digital devices `U` of `PSpice`.
+//!
+//! Types, nodes, parameters and rules follow the *PSpice Reference Guide*,
+//! second online edition, and the *PSpice User's Guide*, second edition, both
+//! of 31 May 2000. Where they leave something open, the guide of this project
+//! says what happens here.
+//!
+//! - `shape` knows the types and their nodes.
+//! - `card` reads the timing and I/O models.
+//! - `gate` and `flop` are the devices themselves.
+//! - `stimulus` plays signals.
+//! - `interface` connects them with analog nodes.
+
+mod card;
+mod flop;
+mod gate;
+mod interface;
+mod shape;
+mod stimulus;
+
+use std::sync::Arc;
+
+use ohmic_base::Unknown;
+use ohmic_device::ModelCard;
+
+use crate::logic::{Level, State, Strength};
+
+pub(crate) use card::{IoModel, Load, Rules, flop_delays, gate_delays, line_delay};
+pub(crate) use flop::{Data, Flop, FlopOutput, Trigger};
+pub(crate) use gate::{Logic, LogicOutput, Step, Wire};
+pub(crate) use interface::Resistance;
+pub use interface::{DigitalInput, DigitalOutput, HALF_WAY, Reference};
+pub use shape::Shape;
+pub(crate) use shape::{Gates, Part};
+pub(crate) use stimulus::Player;
+pub use stimulus::{Action, Command, Comparison, Fault, Rounds, Signal, Stimulus, Time};
+
+/// Which of the three values of a delay counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DelayChoice {
+    /// The names that end with `MN`.
+    Minimum,
+    /// Those with `TY`.
+    Typical,
+    /// Those with `MX`.
+    Maximum,
+}
+
+/// One `U` device.
+#[derive(Clone, Debug)]
+pub struct Primitive {
+    /// The element name, with its subcircuit path.
+    pub name: String,
+    /// Its type.
+    pub shape: Shape,
+    /// Its inputs, then its outputs.
+    pub nodes: Vec<Unknown>,
+    /// The timing model, if the type has one.
+    pub timing: Option<Arc<ModelCard>>,
+    /// The I/O model, of type `uio`.
+    pub io: Arc<ModelCard>,
+    /// The delays to use.
+    pub choice: DelayChoice,
+    /// How many of it are connected in parallel.
+    pub copies: f64,
+    /// The signals of a stimulus.
+    pub stimulus: Option<Arc<Stimulus>>,
+    /// For each output that drives an analog node, how long the voltage takes
+    /// to follow a rising and a falling edge. The delays are as much shorter.
+    pub leads: Vec<Option<[f64; 2]>>,
+}
+
+/// What `.options` say about digital devices.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DigitalOptions {
+    /// Share of a typical delay that the minimum is when it is not given:
+    /// `DIGMNTYSCALE`.
+    pub minimum_scale: f64,
+    /// The same for the maximum: `DIGTYMXSCALE`.
+    pub maximum_scale: f64,
+    /// How flip-flops and latches start: `DIGINITSTATE`.
+    pub initial: Level,
+    /// The resistance of the greatest strength: `DIGDRVF`.
+    pub strongest: f64,
+    /// The resistance of the strength zero: `DIGDRVZ`.
+    pub weakest: f64,
+    /// How much stronger the winner on a node must be: `DIGOVRDRV`.
+    pub overdrive: u8,
+}
+
+impl Default for DigitalOptions {
+    fn default() -> Self {
+        Self {
+            minimum_scale: 0.4,
+            maximum_scale: 1.6,
+            initial: Level::Unknown,
+            strongest: 2.0,
+            weakest: 20e3,
+            overdrive: 3,
+        }
+    }
+}
+
+impl DigitalOptions {
+    /// The strength of an output with this resistance, on a logarithmic scale.
+    pub(crate) fn rank(&self, ohms: f64) -> u8 {
+        if self.strongest >= self.weakest {
+            return if ohms <= self.strongest { 63 } else { 0 };
+        }
+        let share = (self.weakest / ohms).ln() / (self.weakest / self.strongest).ln();
+        (63.0 * share.clamp(0.0, 1.0)).round() as u8
+    }
+}
+
+/// All `U` devices of a circuit.
+#[derive(Clone, Debug, Default)]
+pub struct Primitives {
+    /// The devices.
+    pub devices: Vec<Primitive>,
+    /// The `N` devices, from digital to analog.
+    pub inputs: Vec<DigitalInput>,
+    /// The `O` devices, from analog to digital.
+    pub outputs: Vec<DigitalOutput>,
+    /// Nodes with a level that never changes, such as `$D_HI`.
+    pub constants: Vec<(Unknown, Level)>,
+    /// Nodes that connect nothing: `$D_NC`.
+    pub open: Vec<Unknown>,
+    /// The options that they share.
+    pub options: DigitalOptions,
+}
+
+/// How firmly an output drives its node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Drive {
+    pub(crate) high: u8,
+    pub(crate) low: u8,
+}
+
+impl Drive {
+    pub(crate) fn state(self, level: Level) -> State {
+        let rank = match level {
+            Level::One => self.high,
+            Level::Zero => self.low,
+            _ => self.high.max(self.low),
+        };
+        State { level, strength: Strength::Drive(rank) }
+    }
+}

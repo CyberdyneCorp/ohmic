@@ -1,0 +1,32 @@
+* Noise. The card leaves out what ngspice misplaces or leaves out: the noise of
+* rbp, rs and the parasitic transistor.
+vc c 0 2
+vb b 0 0.8 ac 1
+q1 c b 0 qm area=2 m=1.5
+hc x 0 vc 1
+hb y 0 vb 1
+.model qm npn level=4 is=1.2e-16 ibei=8e-19 iben=5e-16 ibci=3e-17 ibeip=2e-17 ibenp=6e-16 vef=25 ikf=3m rcx=8 rci=60 vo=1.8 gamm=4e-12 rbx=30 rbi=90 rbp=0.01 kfn=2e-14 afn=1.2 bfn=1.1
+*? vc=2 vb=0.8 noise=1e3 : v(x)
+*= 1.1961300e-10
+*? vc=2 vb=0.8 noise=1e3 : v(y)
+*= 9.4858700e-12
+*? vc=2 vb=0.8 noise=1e6 : v(x)
+*= 1.1322600e-10
+*? vc=2 vb=0.8 noise=1e6 : v(y)
+*= 4.4105400e-12
+*? vc=0.15 vb=0.85 noise=1e3 : v(x)
+*= 6.4437700e-11
+*? vc=0.15 vb=0.85 noise=1e3 : v(y)
+*= 1.9556200e-11
+*? vc=0.15 vb=0.85 noise=1e6 : v(x)
+*= 5.5913100e-11
+*? vc=0.15 vb=0.85 noise=1e6 : v(y)
+*= 1.7623900e-11
+*? vc=-0.8 vb=0 noise=1e3 : v(x)
+*= 4.0439300e-11
+*? vc=-0.8 vb=0 noise=1e3 : v(y)
+*= 3.2514400e-11
+*? vc=-0.8 vb=0 noise=1e6 : v(x)
+*= 3.6885000e-11
+*? vc=-0.8 vb=0 noise=1e6 : v(y)
+*= 1.6007100e-11

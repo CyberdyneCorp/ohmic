@@ -44,16 +44,32 @@ const USERS: Record<string, string> = {
   ...{ lcouple: "A1 (a 0) (o 0) x\nR9 o 0 1", capacitoric: "A1 (a 0) x", capacitor: "A1 (a 0) x" },
   ...{ inductoric: "A1 (b 0) x\nR9 a b 1", inductor: "A1 (b 0) x\nR9 a b 1", cmeter: "A1 a o x", lmeter: "A1 a o x" },
 };
+const PSPICE = ".options dialect=pspice";
+const digital = (device: string) => `${PSPICE}\n.model t ugate\n.model i uio\nU1 ${device}`;
+const states = (values: string) =>
+  ["0", "1", "x", "r", "f", "z"].map((name, at) => `s${at}name=${name} ${values.replaceAll("s-", `s${at}`)}`);
+Object.assign(USERS, {
+  ugate: digital("BUF p g $D_HI y x i"),
+  utgate: digital("BUF3 p g $D_HI $D_HI y x i"),
+  ueff: digital("DFF(1) p g $D_HI $D_HI $D_HI $D_HI q $D_NC x i"),
+  ugff: digital("DLTCH(1) p g $D_HI $D_HI $D_HI $D_HI q $D_NC x i"),
+  udly: digital("DLYLINE p g $D_HI y x i"),
+  uio: digital("BUF p g $D_HI y t x"),
+  dinput: digital("BUF p g $D_HI y t i\nN1 a 0 b x dgtlnet=y i\nR9 b 0 1"),
+  doutput: digital("BUF p g y z t i\nO1 a 0 x dgtlnet=y i"),
+});
 const VALUES: Record<string, string> = {
-  ...{ level: "1", inertial_delay: "true", fraction: "false", num_coeff: "[1]", den_coeff: "[1 1]" },
+  ...{ level: "1", inertial_delay: "true", quasimod: "1", fraction: "false", num_coeff: "[1]", den_coeff: "[1 1]" },
   ...{ int_ic: "[0]", in_gain: "1", in_offset: "0", input_file: "x.txt", tnom: "27", tref: "27" },
   ...{ mode: "1", model: '"or"', log: "true", limit: "true", has_delay_cnt: "true" },
   ...{ pos_edge_trig: "true", retrig: "true", x: "[0 1]", y: "[0 1]" },
-  ...{ pb: "0.8", ld: "1u", wd: "1u", xl: "1u", xw: "1u", tpg: "1", nlev: "2", xcjc: "0.5", ic: "0", nsub: "1e15", version: "3.3" },
+  ...{ pb: "0.8", ld: "1u", wd: "1u", xl: "1u", xw: "1u", tpg: "1", nlev: "2", qbm: "1", xcjc: "0.5", ic: "0", nsub: "1e15", version: "3.3" },
 };
 
 /** What a card must have before the simulator looks at the rest. */
 const NEEDED: Record<string, string[]> = {
+  dinput: states("s-rlo=1 s-rhi=1"),
+  doutput: states("s-vlo=0 s-vhi=1"),
   limit: ["out_lower_limit=0", "out_upper_limit=1"],
   s_xfer: ["num_coeff=[1]", "den_coeff=[1 1]"],
   d_source: ["input_file=x.txt"],
@@ -72,29 +88,37 @@ const MOSFET: Together[] = [
   [["ucrit", "uexp", "neff"], ["level=2"]],
   [["delta", "xj", "nfs", "vmax", "theta", "eta", "kappa", "xl", "xw", "delvto", "delvt0"], ["level=3"]],
 ];
+const DIODE: Together[] = [[["tbv2", "tikf", "ibvl", "nbvl"], ["bv=9", "ikf=1", "ibvl=1u"]]];
+const BIPOLAR: Together[] = [[["vo", "gamma", "qco", "quasimod", "vg", "cn", "d"], ["rco=1", "quasimod=1"]]];
+/** Those of a VBIC transistor count at its level only, and some with its temperature node. */
+const VBIC_HEAT = ["rth", "cth", "selft"];
 const TOGETHER: Record<string, Together[]> = {
   core: [[["in_low", "in_high", "hyst", "out_lower_limit", "out_upper_limit"], ["mode=2"]]],
   delay: [[["delmin", "delmax"], ["has_delay_cnt=true"]]],
   ...{ vdmos: POWER_MOSFET, vdmosn: POWER_MOSFET, vdmosp: POWER_MOSFET },
-  ...{ nmos: MOSFET, pmos: MOSFET },
+  ...{ nmos: MOSFET, pmos: MOSFET, d: DIODE, npn: BIPOLAR, pnp: BIPOLAR },
 };
 const FILES = { "x.txt": "0 0s\n" };
 
 describe("model parameters", () => {
-  const cases = MODELS.flatMap(({ types, parameters }) =>
-    types.map((type) => [type, parameters.flatMap(({ name, aliases }) => [name, ...aliases])] as const),
-  );
-  test.each(cases)("%s", (type, names) => {
+  const cases = MODELS.flatMap(({ types, levels = [""], parameters }) => {
+    const names = parameters.flatMap(({ name, aliases }) => [name, ...aliases]);
+    return types.flatMap((type) => levels.map((level) => [type, level, names] as const));
+  });
+  test.each(cases)("%s %s", (type, level, names) => {
     const said = (parameter: string) => {
       const [name = ""] = parameter.split("=");
-      const user = USERS[`${type} ${name}`] ?? USERS[type] ?? "A1 [i j] o x";
-      const together = TOGETHER[type]?.find(([names]) => names.includes(name));
+      const isHeated = level !== "" && VBIC_HEAT.includes(name);
+      const user = isHeated ? "Q1 a a 0 0 t x" : (USERS[`${type} ${name}`] ?? USERS[type] ?? "A1 [i j] o x");
+      const together = (level === "" ? TOGETHER[type] : [])?.find(([names]) => names.includes(name));
       const all = together?.[1] ?? NEEDED[type] ?? [];
-      const needed = all.filter((text) => !text.startsWith(`${name}=`));
+      const own = level === "" ? [] : [`level=${level}`, ...(isHeated ? ["rth=1"] : [])];
+      const needed = [...own, ...all].filter((text) => !text.startsWith(`${name}=`));
       return messages(...BIAS, user, `.model x ${type}(${[...needed, parameter].join(" ")})`);
     };
     expect(said("bogus=1")).toMatch(UNKNOWN);
-    const wrong = names.filter((name) => UNKNOWN.test(said(`${name}=${VALUES[name] ?? "0.4"}`)));
+    const value = (name: string) => (name === "level" && level) || VALUES[name] || "0.4";
+    const wrong = names.filter((name) => UNKNOWN.test(said(`${name}=${value(name)}`)));
     expect(wrong).toEqual([]);
   });
 });

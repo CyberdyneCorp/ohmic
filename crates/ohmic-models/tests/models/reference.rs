@@ -13,6 +13,9 @@ use crate::circuit::{Circuit, Solution};
 /// Physical constants differ in the seventh digit between the simulators, and
 /// an exponential of forty thermal voltages makes 2e-5 of that.
 const TOLERANCE: f64 = 3e-5;
+/// ngspice uses the constants that the VBIC documents print, whose `k/q` is
+/// 1.9e-6 larger. An exponential of forty thermal voltages makes 8e-5 of that.
+const VBIC_TOLERANCE: f64 = 9e-5;
 /// Differences below these are noise of the reference: amperes, volts and siemens.
 const FLOOR: f64 = 2e-14;
 
@@ -115,9 +118,12 @@ references! {
     diode_side: TOLERANCE,
     npn: TOLERANCE,
     npn_charge: TOLERANCE,
+    npn_quasi: TOLERANCE,
     npn_laws: TOLERANCE,
     pnp: TOLERANCE,
     jfet: TOLERANCE,
+    parker: TOLERANCE,
+    parker_p: TOLERANCE,
     mesfet: TOLERANCE,
     mesfet_noise: TOLERANCE,
     mos: TOLERANCE,
@@ -126,11 +132,18 @@ references! {
     mos_level2: TOLERANCE,
     mos_level2_forward: TOLERANCE,
     mos_level3: TOLERANCE,
+    mos_level6: TOLERANCE,
+    mos_level9: TOLERANCE,
     mos_level_noise: TOLERANCE,
     vdmos: TOLERANCE,
     vdmos_charge: TOLERANCE,
     vdmos_heat: TOLERANCE,
     vdmos_noise: TOLERANCE,
+    vbic: VBIC_TOLERANCE,
+    vbic_pnp: VBIC_TOLERANCE,
+    vbic_phase: VBIC_TOLERANCE,
+    vbic_noise: VBIC_TOLERANCE,
+    vbic_heat: VBIC_TOLERANCE,
     noise: TOLERANCE,
     noise_laws: TOLERANCE,
 }

@@ -65,6 +65,21 @@ pub(crate) fn why_ignored(card: &ModelCard, own: &ParamSet, name: &str) -> Optio
     }
 }
 
+/// Why a parameter of a diode card has no effect without the others.
+pub(crate) fn why_ignored_on_card(card: &ModelCard, name: &str) -> Option<&'static str> {
+    let is_given = |names: &[&str]| {
+        names.iter().any(|name| card.params.number(name).is_some_and(|value| value != 0.0))
+    };
+    match name {
+        "ibvl" | "tbv2" if !is_given(&card::BREAKDOWN) => {
+            Some("there is no breakdown without `bv`")
+        }
+        "nbvl" if !is_given(&["ibvl"]) => Some("it counts only together with `ibvl`"),
+        "tikf" if !is_given(&["ikf", "ik"]) => Some("it counts only together with `ikf`"),
+        _ => None,
+    }
+}
+
 impl Diode {
     /// Builds a diode from anode to cathode.
     pub(crate) fn new(
