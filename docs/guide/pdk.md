@@ -74,7 +74,9 @@ The largest differences between both, for the 1.8 V transistors of SKY130 and th
   [not take the exact derivatives](differences-from-ngspice.md#different-results). The program shows these, too.
 - **SKY130** asks for `tnoimod=1`. The 1 mΩ that this [adds](differences-from-ngspice.md#different-results) at source and
   drain limits conductances to about 3e-13 S, which only shows when a transistor is switched off.
-- **The noise at 1 GHz** differs most for the longest transistors, 45 µm. The cause is not known.
+- **The noise at 1 GHz** differs most for the longest transistors, 45 µm. The substrate resistances of `rbodymod=1` make
+  noise that reaches the drain through its capacitance by the bulk voltage, one of those that ngspice does not take
+  exactly. Without `rbodymod`, a card of our own agrees to 4e-5 at this length.
 
 Two things that this comparison does not contain make single transistors of SKY130 differ. In both, ngspice disagrees
 with itself:
