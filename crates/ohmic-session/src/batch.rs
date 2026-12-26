@@ -26,7 +26,19 @@ pub trait BatchObserver: Sync {
 /// Ignores everything.
 impl BatchObserver for () {}
 
-/// How a batch runs.
+/// How a batch runs. [`new`](Self::new) has the usual settings, and the others
+/// follow from those:
+///
+/// ```
+/// use ohmic_base::CancelToken;
+/// use ohmic_session::BatchSettings;
+///
+/// let cancel = CancelToken::default();
+/// let only_waveforms = ["tran".to_owned()];
+/// let settings =
+///     BatchSettings { jobs: 2, analyses: &only_waveforms, ..BatchSettings::new(&cancel) };
+/// # assert_eq!(settings.jobs, 2);
+/// ```
 #[derive(Clone, Copy)]
 pub struct BatchSettings<'a> {
     /// Number of worker threads. Zero means one for each CPU core.
@@ -57,7 +69,8 @@ impl<'a> BatchSettings<'a> {
     }
 }
 
-/// What one analysis produced.
+/// What one analysis produced. It has tables and an error at the same time when
+/// the analysis stopped early.
 #[derive(Debug)]
 pub struct AnalysisOutcome {
     /// The analysis.
@@ -67,7 +80,8 @@ pub struct AnalysisOutcome {
     pub device: Option<String>,
     /// Its tables. The last one is partial when the analysis failed.
     pub tables: Vec<Table>,
-    /// The `.meas` results that apply to it.
+    /// The `.meas` results that apply to it. Each is a value, or a sentence that
+    /// says why there is none.
     pub measurements: Vec<Measurement>,
     /// The `.four` results, for a transient analysis.
     pub fourier: Vec<FourierOutcome>,

@@ -98,10 +98,23 @@ pub struct SourceFile {
     pub text: String,
 }
 
-/// The outcome of loading a netlist.
+/// The outcome of loading a netlist: messages, and the texts that they are about.
+///
+/// The place of a message is a range in one of the texts:
+///
+/// ```
+/// let netlist = "Mistake\nV1 a 0 5\nR1 a 0 1k5\n.op\n.end\n".to_owned();
+/// let loaded = ohmic_circuit::load("mistake.cir".into(), netlist, &[]);
+///
+/// let mistake = &loaded.diagnostics[0];
+/// let source = &loaded.sources[mistake.span.source.0 as usize];
+/// assert_eq!(mistake.span.line_column(&source.text), (3, 8));
+/// assert_eq!(mistake.to_string(), "error[E0202]: `1k5` is neither a number nor a parameter");
+/// ```
 #[derive(Clone)]
 pub struct Loaded {
-    /// The deck, unless there were errors.
+    /// The deck, unless there were errors. In what `ohmic_session` returns it is
+    /// always `None`, because the session has it.
     pub deck: Option<Deck>,
     /// Errors and warnings in source order.
     pub diagnostics: Vec<Diagnostic>,
