@@ -104,6 +104,44 @@ pub struct Stamps<'a> {
     /// Set when a device evaluated itself away from `x` to help convergence.
     /// Newton iteration may not stop while this is set.
     pub limited: bool,
+    /// Where `g` and `c` are also added up with more digits, if anyone asks.
+    pub details: Option<Details<'a>>,
+}
+
+/// The sums of matrix entries with all their digits, by matrix slot.
+///
+/// A resistor of 1 milliohm beside a leakage of 1 pS leaves one digit of the
+/// leakage in their sum, but only the leakage decides the voltage.
+#[derive(Debug)]
+pub struct Details<'a> {
+    /// The derivatives of `f`.
+    pub g: &'a mut [Detail],
+    /// The derivatives of `q`.
+    pub c: &'a mut [Detail],
+}
+
+/// The sum of one matrix entry with all its digits.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Detail {
+    /// The rounded sum.
+    pub sum: f64,
+    /// What rounding took from it.
+    pub lost: f64,
+    /// The sum of the magnitudes of the terms.
+    pub size: f64,
+}
+
+impl Detail {
+    /// Adds a term.
+    #[cold]
+    pub fn add(&mut self, value: f64) {
+        // Exact for any two numbers: D. E. Knuth, TAOCP 2, 4.2.2.
+        let sum = self.sum + value;
+        let added = sum - self.sum;
+        self.lost += (self.sum - (sum - added)) + (value - added);
+        self.sum = sum;
+        self.size += value.abs();
+    }
 }
 
 impl Stamps<'_> {
@@ -120,11 +158,17 @@ impl Stamps<'_> {
     /// Adds to a derivative of `f`.
     pub fn add_g(&mut self, slot: MatrixSlot, value: f64) {
         self.g[slot.index()] += value;
+        if let Some(details) = &mut self.details {
+            details.g[slot.index()].add(value);
+        }
     }
 
     /// Adds to a derivative of `q`.
     pub fn add_c(&mut self, slot: MatrixSlot, value: f64) {
         self.c[slot.index()] += value;
+        if let Some(details) = &mut self.details {
+            details.c[slot.index()].add(value);
+        }
     }
 
     /// Reports a stored charge and its derivatives. This is in addition to the

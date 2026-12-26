@@ -3,10 +3,11 @@
 use num_complex::Complex64;
 use ohmic_base::{CancelToken, SimResult};
 use ohmic_device::{Circuit, FrequencySweep};
-use ohmic_linalg::SparseLu;
+use ohmic_linalg::{ExtendedComplex, LinalgError, SparseLu};
 use ohmic_results::{Observer, Quantity, Run};
 
 use crate::evaluate::{Conditions, Evaluation, Solution};
+use crate::exact::{Derivatives, ExactSolver};
 use crate::frequency;
 use crate::newton::{Newton, solver_error};
 use crate::op::Search;
@@ -24,6 +25,8 @@ pub(crate) struct Linearised<'a> {
     /// Holds the derivatives at the operating point.
     newton: Newton,
     solver: Box<dyn SparseLu<Complex64>>,
+    /// Takes over a matrix that the solver refuses, once there has been one.
+    exact: Option<ExactSolver<Complex64, ExtendedComplex>>,
     /// `G + j C`.
     pairs: Vec<Complex64>,
     /// Entries that act later: position, value of `G` and delay.
@@ -77,6 +80,7 @@ impl<'a> Linearised<'a> {
             solution,
             conditions,
             solver: solver::prepare(newton.map().pattern())?,
+            exact: None,
             pairs: newton.map().assemble_pairs(&newton.evaluation.g, &newton.evaluation.c),
             values: Vec::with_capacity(newton.map().len()),
             newton,
@@ -100,15 +104,49 @@ impl<'a> Linearised<'a> {
         let omega = std::f64::consts::TAU * frequency;
         self.values.clear();
         self.values.extend(self.pairs.iter().map(|pair| Complex64::new(pair.re, omega * pair.im)));
-        for &(position, gain, delay) in &self.delayed {
-            // `G` has the entry without its delay.
-            self.values[position] += gain * (Complex64::cis(-omega * delay) - 1.0);
+        for (position, change) in delays(&self.delayed, omega) {
+            self.values[position] += change;
         }
-        self.solver
-            .factor(&self.values)
-            .map_err(|error| solver_error(&self.circuit.topology, error))?;
-        Ok(self.solver.as_mut())
+        let mut result = self.solver.factor(&self.values);
+        let mut is_exact = false;
+        if let Err(LinalgError::Singular { .. }) = result
+            && let Some(second) = self.factor_exactly(omega)
+        {
+            (result, is_exact) = (second, true);
+        }
+        result.map_err(|error| solver_error(&self.circuit.topology, error))?;
+        match &mut self.exact {
+            Some(exact) if is_exact => Ok(exact),
+            _ => Ok(self.solver.as_mut()),
+        }
     }
+
+    /// Factors the same matrix with more digits. Returns nothing for a circuit
+    /// where that is of no use.
+    fn factor_exactly(&mut self, omega: f64) -> Option<Result<(), LinalgError>> {
+        let (topology, map) = (&self.circuit.topology, self.newton.map());
+        if self.exact.is_none() {
+            self.exact = ExactSolver::new(topology, map);
+        }
+        let cx = self.conditions.at(&self.solution, false);
+        let derivatives = Derivatives { circuit: self.circuit, map, cx };
+        let join = |g, c| ExtendedComplex { re: g, im: c * omega.into() };
+        let mut entries = derivatives.entries(omega, join);
+        for (position, change) in delays(&self.delayed, omega) {
+            entries.add(position, change.into());
+        }
+        Some(self.exact.as_mut()?.factor_entries(topology, map, &entries))
+    }
+}
+
+/// What the delays change in `G`: positions and differences.
+fn delays(
+    delayed: &[(usize, f64, f64)],
+    omega: f64,
+) -> impl Iterator<Item = (usize, Complex64)> + '_ {
+    // `G` has each entry without its delay.
+    let change = move |gain, delay| (Complex64::cis(-omega * delay) - 1.0) * gain;
+    delayed.iter().map(move |&(position, gain, delay)| (position, change(gain, delay)))
 }
 
 /// Runs `.ac`.

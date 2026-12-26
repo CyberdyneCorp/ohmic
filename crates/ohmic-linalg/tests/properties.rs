@@ -1,7 +1,7 @@
 //! Random matrices, checked against the residual and the dense solver.
 #![allow(clippy::unwrap_used, reason = "clippy exempts test functions, but not their helpers")]
 
-use num_complex::Complex64;
+use num_complex::{Complex64, ComplexFloat};
 use ohmic_linalg::dense::DenseLu;
 use ohmic_linalg::{LinalgError, Lu, Pattern, Scalar, SparseLu, backward_error};
 use proptest::prelude::*;
@@ -11,12 +11,18 @@ use proptest::sample::Index;
 /// with a factor of 4 for the number of terms.
 const TOLERANCE: f64 = 1e-11;
 
+/// The kinds of numbers under test.
+trait Number: Scalar + ComplexFloat<Real = f64> + std::fmt::Debug {}
+
+impl Number for f64 {}
+impl Number for Complex64 {}
+
 struct Matrix<T> {
     pattern: Pattern,
     values: Vec<T>,
 }
 
-impl<T: Scalar> Matrix<T> {
+impl<T: Number> Matrix<T> {
     fn new(size: usize, entries: &[(usize, usize, T)]) -> Self {
         let pairs: Vec<_> = entries.iter().map(|&(row, column, _)| (row, column)).collect();
         let (pattern, slots) = Pattern::from_pairs(size, &pairs).unwrap();
@@ -63,13 +69,13 @@ fn is_singular(error: LinalgError) -> bool {
     matches!(error, LinalgError::Singular { .. })
 }
 
-fn right_hand_side<T: Scalar>(size: usize) -> Vec<T> {
+fn right_hand_side<T: Number>(size: usize) -> Vec<T> {
     (0..size).map(|k| T::from(((k * 37 + 11) % 17) as f64 - 7.5).unwrap()).collect()
 }
 
 /// Largest possible error of each unknown when the equations hold to within
 /// [`TOLERANCE`]: `|A⁻¹|` times the allowed residual.
-fn error_bounds<T: Scalar>(dense: &DenseLu<T>, matrix: &Matrix<T>, x: &[T], b: &[T]) -> Vec<f64> {
+fn error_bounds<T: Number>(dense: &DenseLu<T>, matrix: &Matrix<T>, x: &[T], b: &[T]) -> Vec<f64> {
     let n = matrix.pattern.size;
     let peak = x.iter().map(|x| x.abs()).fold(0.0, f64::max);
     let mut allowed: Vec<f64> = b.iter().map(|b| b.abs()).collect();
@@ -89,10 +95,7 @@ fn error_bounds<T: Scalar>(dense: &DenseLu<T>, matrix: &Matrix<T>, x: &[T], b: &
 
 /// Checks both solves of a factored solver, and the solution itself against
 /// the dense solver as closely as the condition of the matrix permits.
-fn check_solves<T: Scalar + std::fmt::Debug>(
-    lu: &mut Lu<T>,
-    matrix: &Matrix<T>,
-) -> Result<(), TestCaseError> {
+fn check_solves<T: Number>(lu: &mut Lu<T>, matrix: &Matrix<T>) -> Result<(), TestCaseError> {
     let b = right_hand_side::<T>(matrix.pattern.size);
     let mut x = b.clone();
     lu.solve(&mut x);
@@ -113,7 +116,7 @@ fn check_solves<T: Scalar + std::fmt::Debug>(
 }
 
 /// Factors, solves, changes the values and does both again.
-fn check<T: Scalar + std::fmt::Debug>(matrix: &Matrix<T>) -> Result<(), TestCaseError> {
+fn check<T: Number>(matrix: &Matrix<T>) -> Result<(), TestCaseError> {
     let mut lu = Lu::new(&matrix.pattern).unwrap();
     for round in 0..4 {
         // Later rounds move single entries by up to a factor of 1000.

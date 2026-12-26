@@ -2,7 +2,6 @@
 
 use crate::factors::{Factors, GROWTH_LIMIT, Input, PIVOT_THRESHOLD};
 use crate::full::{Elimination, Failure};
-use crate::scalar::real;
 use crate::symbolic::Symbolic;
 use crate::{LinalgError, Pattern, PatternError, Scalar, SparseLu};
 
@@ -91,7 +90,7 @@ impl<T: Scalar> Lu<T> {
             size: pattern.size,
             entries: pattern.entry_count(),
             state,
-            work: vec![T::zero(); pattern.size],
+            work: vec![T::ZERO; pattern.size],
             full_factorizations: 0,
             refactorizations: 0,
         })
@@ -167,7 +166,7 @@ impl<T: Scalar> Solver<T> {
         let (elimination, factors) = (&mut self.elimination, &mut self.factors);
         let mut result = elimination.factor(input, PIVOT_THRESHOLD, factors, work);
         if !matches!(result, Ok(growth) if growth <= GROWTH_LIMIT) {
-            work.fill(T::zero());
+            work.fill(T::ZERO);
             result = elimination.factor(input, 1.0, factors, work);
         }
         match result {
@@ -177,7 +176,7 @@ impl<T: Scalar> Solver<T> {
                 Ok(())
             }
             Err(failure) => {
-                work.fill(T::zero());
+                work.fill(T::ZERO);
                 Err(match failure {
                     Failure::Singular(column) => {
                         LinalgError::Singular { column: self.symbolic.columns[column] as usize }
@@ -230,9 +229,9 @@ impl<T: Scalar> SparseLu<T> for Lu<T> {
         match self.solver_for(rhs.len()) {
             Some((solver, work)) => {
                 solver.factors.solve(&solver.symbolic, rhs, work);
-                work.fill(T::zero());
+                work.fill(T::ZERO);
             }
-            None => rhs.fill(real(f64::NAN)),
+            None => rhs.fill(T::from_real(f64::NAN)),
         }
     }
 
@@ -241,9 +240,9 @@ impl<T: Scalar> SparseLu<T> for Lu<T> {
         match self.solver_for(rhs.len()) {
             Some((solver, work)) => {
                 solver.factors.solve_transpose(&solver.symbolic, rhs, work);
-                work.fill(T::zero());
+                work.fill(T::ZERO);
             }
-            None => rhs.fill(real(f64::NAN)),
+            None => rhs.fill(T::from_real(f64::NAN)),
         }
     }
 }

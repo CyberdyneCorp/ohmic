@@ -62,10 +62,10 @@ impl<T: Scalar> Factors<T> {
         subtract: impl Fn(&[u32], [&[T]; W], [T; W], &mut [T]),
     ) -> f64 {
         let Columns { starts, rows, values } = &self.lower;
-        let mut factors = [T::zero(); W];
+        let mut factors = [T::ZERO; W];
         let mut peak = 0.0;
         for j in 0..W {
-            let mut factor = std::mem::replace(&mut work[source + j], T::zero());
+            let mut factor = std::mem::replace(&mut work[source + j], T::ZERO);
             for (i, &earlier) in factors[..j].iter().enumerate() {
                 factor -= values[starts[source + i] + j - i - 1] * earlier;
             }

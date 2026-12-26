@@ -12,7 +12,7 @@
 
 use crate::Scalar;
 use crate::factors::Columns;
-use crate::scalar::{magnitude, real};
+use crate::scalar::magnitude;
 
 /// A pivot this far below the rest of its column is worth the test.
 const SUSPICIOUS_PIVOT: f64 = 1e-10;
@@ -36,9 +36,10 @@ const NOISE_ROUNDINGS: f64 = 4.0;
 
 /// Whether a pivot is so small beside the terms of its column that it may be
 /// what cancellation left of them.
-pub(crate) fn is_suspicious(pivot: f64, column_peak: f64, is_last: bool) -> bool {
+pub(crate) fn is_suspicious<T: Scalar>(pivot: f64, column_peak: f64, is_last: bool) -> bool {
     let limit = if is_last { SUSPICIOUS_LAST_PIVOT } else { SUSPICIOUS_PIVOT };
-    pivot < limit * column_peak
+    // The limits are for ordinary numbers. Errors shrink with their last digit.
+    pivot < limit * (T::EPSILON / f64::EPSILON) * column_peak
 }
 
 /// The finished columns of the diagonal block that holds the pivot.
@@ -65,8 +66,8 @@ pub(crate) struct Scratch<T> {
 impl<T: Scalar> Scratch<T> {
     pub(crate) fn new(size: usize) -> Self {
         Self {
-            left: vec![T::zero(); size],
-            right: vec![T::zero(); size],
+            left: vec![T::ZERO; size],
+            right: vec![T::ZERO; size],
             upper_squares: vec![0.0; size],
         }
     }
@@ -84,9 +85,9 @@ impl<T: Scalar> Scratch<T> {
         let Self { left, right, upper_squares } = self;
         let square = |value: T| magnitude(value) * magnitude(value);
         // Everything is relative to the pivot, so that no square underflows.
-        right[column] = real(1.0 / pivot);
+        right[column] = T::from_real(1.0 / pivot);
         for source in (start..=column).rev() {
-            if right[source] == T::zero() {
+            if right[source] == T::ZERO {
                 continue;
             }
             if source < column {
@@ -100,9 +101,9 @@ impl<T: Scalar> Scratch<T> {
             }
         }
         let mut squares = 0.0;
-        left[row] = T::one();
+        left[row] = T::ONE;
         for source in (start..column).rev() {
-            let (mut sum, mut lower_squares) = (T::zero(), 0.0);
+            let (mut sum, mut lower_squares) = (T::ZERO, 0.0);
             for (row, value) in lower.column(source) {
                 sum -= value * left[row];
                 lower_squares += square(value * left[row]);
@@ -111,7 +112,7 @@ impl<T: Scalar> Scratch<T> {
             squares += (lower_squares + square(sum)) * upper_squares[source];
         }
         for (source, &factor) in right.iter().enumerate().take(column + 1).skip(start) {
-            if factor == T::zero() {
+            if factor == T::ZERO {
                 continue;
             }
             for (row, value) in entries(source) {
@@ -119,16 +120,16 @@ impl<T: Scalar> Scratch<T> {
             }
         }
         for source in start..=column {
-            right[source] = T::zero();
+            right[source] = T::ZERO;
             upper_squares[source] = 0.0;
             if source < column {
-                left[row_of(source)] = T::zero();
+                left[row_of(source)] = T::ZERO;
             }
         }
-        left[row] = T::zero();
+        left[row] = T::ZERO;
         // Rounding errors have random signs, so they add up like a random
         // walk. The plain sum would reject far too much in large circuits.
-        NOISE_ROUNDINGS * f64::EPSILON * squares.sqrt() >= 1.0
+        NOISE_ROUNDINGS * T::EPSILON * squares.sqrt() >= 1.0
     }
 }
 
@@ -140,8 +141,8 @@ mod tests {
     fn only_the_last_pivot_of_a_block_has_the_wide_limit() {
         // An AC analysis of a 256-bit MOS adder took 80 % longer when every
         // pivot of this size was tested.
-        assert!(is_suspicious(1e-8, 1.0, true));
-        assert!(!is_suspicious(1e-8, 1.0, false));
-        assert!(is_suspicious(1e-12, 1.0, false));
+        assert!(is_suspicious::<f64>(1e-8, 1.0, true));
+        assert!(!is_suspicious::<f64>(1e-8, 1.0, false));
+        assert!(is_suspicious::<f64>(1e-12, 1.0, false));
     }
 }

@@ -35,6 +35,7 @@
 mod amd;
 mod blocks;
 pub mod dense;
+mod extended;
 mod factors;
 mod full;
 mod lu;
@@ -48,9 +49,9 @@ mod symbolic;
 mod transversal;
 
 use std::fmt;
+use std::ops::{Add, AddAssign, Mul, Neg, Sub, SubAssign};
 
-use num_complex::Complex64;
-
+pub use extended::{Extended, ExtendedComplex};
 pub use lu::{Lu, LuStats};
 pub use pattern::PatternError;
 pub use residual::{backward_error, residual};
@@ -107,42 +108,47 @@ impl std::error::Error for LinalgError {}
 
 /// A number the solver works with.
 pub trait Scalar:
-    num_complex::ComplexFloat<Real = f64>
-    + std::ops::AddAssign
-    + std::ops::SubAssign
+    Copy
+    + PartialEq
+    + Add<Output = Self>
+    + Sub<Output = Self>
+    + Mul<Output = Self>
+    + Neg<Output = Self>
+    + AddAssign
+    + SubAssign
     + Send
     + Sync
     + 'static
 {
+    /// The number 0.
+    const ZERO: Self;
+
+    /// The number 1.
+    const ONE: Self;
+
+    /// The distance from 1 to the next larger number of this kind.
+    const EPSILON: f64;
+
+    /// The number with this value.
+    fn from_real(value: f64) -> Self;
+
+    /// The real part, rounded.
+    fn real_part(self) -> f64;
+
+    /// The size used to compare pivots. For complex numbers this is
+    /// `|re| + |im|`, which is within a factor of 1.42 of the modulus and
+    /// avoids a square root.
+    fn magnitude(self) -> f64;
+
+    /// The larger of `|re|` and `|im|`, or NaN if one of them is.
+    fn largest_part(self) -> f64;
+
     /// `1 / self` for a value whose larger part is at least
     /// `f64::MIN_POSITIVE`, without overflow on the way.
     fn inverse(self) -> Self;
 
     /// `self * factor`.
     fn scaled(self, factor: f64) -> Self;
-}
-
-impl Scalar for f64 {
-    fn inverse(self) -> Self {
-        1.0 / self
-    }
-
-    fn scaled(self, factor: f64) -> Self {
-        self * factor
-    }
-}
-
-impl Scalar for Complex64 {
-    fn inverse(self) -> Self {
-        // The textbook formula squares the value, so bring it near one first.
-        let scale = scalar::power_of_two_reciprocal(self.re.abs().max(self.im.abs()));
-        let near_one = self * scale;
-        near_one.conj() * (scale / near_one.norm_sqr())
-    }
-
-    fn scaled(self, factor: f64) -> Self {
-        self * factor
-    }
 }
 
 /// A direct solver prepared for one [`Pattern`]. Values follow the order of

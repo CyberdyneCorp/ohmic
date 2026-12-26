@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, reason = "clippy exempts test functions, but not their helpers")]
 
 use num_complex::Complex64;
-use ohmic_linalg::{LinalgError, Lu, Pattern, PatternError, SparseLu, backward_error};
+use ohmic_linalg::{Extended, LinalgError, Lu, Pattern, PatternError, SparseLu, backward_error};
 
 fn dense_pattern(size: usize) -> Pattern {
     let pairs: Vec<_> = (0..size * size).map(|k| (k / size, k % size)).collect();
@@ -159,6 +159,46 @@ fn floating_resistors_are_singular_with_reused_pivots() {
         (12, 7, 1.0422920423552332e-6),
     ];
     check_floating(13, &resistors, 1e-11);
+}
+
+#[test]
+fn more_digits_find_a_leakage_that_the_usual_ones_lose() {
+    // A node with 1 pS to ground behind 1000 S, twice in a row.
+    let entries = |leakage: f64| {
+        let large = Extended::from(1e3);
+        let entries = [
+            (0, 0, large),
+            (0, 1, -large),
+            (1, 0, -large),
+            (1, 1, large + large),
+            (1, 2, -large),
+            (2, 1, -large),
+            (2, 2, large + leakage.into()),
+        ];
+        let pairs: Vec<_> = entries.iter().map(|&(row, column, _)| (row, column)).collect();
+        let (pattern, slots) = Pattern::from_pairs(3, &pairs).unwrap();
+        let mut values = vec![Extended::from(0.0); pattern.entry_count()];
+        for (slot, (_, _, value)) in slots.into_iter().zip(entries) {
+            values[slot] += value;
+        }
+        (pattern, values)
+    };
+    let (pattern, leaking) = entries(1e-12);
+    let rounded: Vec<f64> = leaking.iter().map(|&value| value.into()).collect();
+    assert!(Lu::new(&pattern).unwrap().factor(&rounded).is_err());
+    let mut lu = Lu::new(&pattern).unwrap();
+    // With new pivots and with reused ones.
+    for _ in 0..2 {
+        lu.factor(&leaking).unwrap();
+        let mut x = [Extended::from(1e-12), Extended::from(0.0), Extended::from(0.0)];
+        lu.solve(&mut x);
+        for x in x.map(f64::from) {
+            assert!((x - 1.0).abs() < 1e-14, "{x}");
+        }
+        let floating = entries(0.0).1;
+        assert!(matches!(lu.factor(&floating), Err(LinalgError::Singular { .. })));
+        lu.factor(&leaking).unwrap();
+    }
 }
 
 #[test]

@@ -144,6 +144,7 @@ impl Circuit {
             charge_slopes: &mut charge_slopes,
             next_state: &mut next_state,
             limited: false,
+            details: None,
         };
         for batch in &self.devices {
             batch.eval(cx, &mut out);

@@ -5,7 +5,7 @@
 //! them up by node first touches each entry once.
 
 use ohmic_base::{MatrixSlot, Unknown};
-use ohmic_device::{Layout, Stamps};
+use ohmic_device::{Detail, Layout, Stamps};
 
 use crate::dual::Dual;
 
@@ -129,11 +129,17 @@ impl<const N: usize> Star<N> {
     /// Adds static currents. `polarity` is -1 for the p-type twin of a device.
     pub fn currents(&self, out: &mut Stamps<'_>, polarity: f64, totals: &Totals<N>) {
         self.add(out.f, out.g, polarity, totals);
+        if let Some(details) = &mut out.details {
+            self.describe(details.g, totals);
+        }
     }
 
     /// Adds charges in the same way.
     pub fn charges(&self, out: &mut Stamps<'_>, polarity: f64, totals: &Totals<N>) {
         self.add(out.q, out.c, polarity, totals);
+        if let Some(details) = &mut out.details {
+            self.describe(details.c, totals);
+        }
     }
 
     /// The two signs of a p-type device cancel in every derivative.
@@ -149,6 +155,21 @@ impl<const N: usize> Star<N> {
             stamp(self.points[at], row, &self.slots[at], self.by_centre[at].index());
         }
         stamp(self.centre, &totals.centre, &self.of_centre, self.corner.index());
+    }
+
+    /// Notes every slope by itself, so that each row adds up to exactly zero.
+    #[cold]
+    fn describe(&self, details: &mut [Detail], totals: &Totals<N>) {
+        let mut note = |row: &Row<N>, slots: &[MatrixSlot; N], by_centre: MatrixSlot| {
+            for (slot, slope) in slots.iter().zip(row.flow.slope) {
+                details[slot.index()].add(self.sense * slope);
+                details[by_centre.index()].add(-self.sense * slope);
+            }
+        };
+        for (at, row) in totals.points.iter().enumerate() {
+            note(row, &self.slots[at], self.by_centre[at]);
+        }
+        note(&totals.centre, &self.of_centre, self.corner);
     }
 }
 
@@ -187,6 +208,7 @@ mod tests {
                 charge_slopes: &mut [],
                 next_state: &mut [],
                 limited: false,
+                details: None,
             });
             (f, q, g, c)
         };

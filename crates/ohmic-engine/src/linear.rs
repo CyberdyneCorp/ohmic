@@ -127,8 +127,17 @@ impl LinearParts {
         q.fill(0.0);
         let (sums, charges) = q.split_at_mut(f.len());
         let cx = conditions.at(&self.zero, false);
-        let mut stamps =
-            Stamps { f, q: sums, charges, charge_slopes, g, c, next_state, limited: false };
+        let mut stamps = Stamps {
+            f,
+            q: sums,
+            charges,
+            charge_slopes,
+            g,
+            c,
+            next_state,
+            limited: false,
+            details: None,
+        };
         for &source in &self.sources {
             batches[source].eval(&cx, &mut stamps);
         }

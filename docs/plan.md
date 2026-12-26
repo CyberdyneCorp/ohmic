@@ -67,7 +67,9 @@ is a new variant; it holds names and no numbers, which would differ from point t
 **Linear solver.** A KLU-style solver of our own, written from the published algorithms. Newton
 solves one pattern thousands of times, so reusing the pivot order matters most. In a rough probe
 on synthetic matrices this was 3 to 300 times faster than `faer` on circuit-like patterns, while
-`faer` won one large mesh. `faer` may be added for that case.
+`faer` won one large mesh. `faer` may be added for that case. A matrix that the solver calls singular although every
+node has a path to ground is added up and factored again with numbers of twice the digits. An answer that changes with
+the last digit of the device values is refused even then.
 
 **"Fully in Rust".** No C, C++ or Fortran is compiled or linked by our build. Compiled Verilog-A
 (`.osdi`) files are native code that a user may choose to load.

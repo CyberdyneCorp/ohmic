@@ -1,0 +1,89 @@
+//! Nodes that only a leakage or a small capacitance holds, behind a resistance
+//! so small that their sum hardly shows them.
+
+#![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
+
+use ohmic_base::{CancelToken, SimError};
+use ohmic_session::{AnalysisOutcome, BatchSettings, Session};
+
+fn run(elements: &str) -> AnalysisOutcome {
+    let text = format!("title\n{elements}\n.end\n");
+    let (session, loaded) = Session::parse("deck.cir".into(), text, &[]);
+    let session = session.unwrap_or_else(|| panic!("{elements}: {:?}", loaded.diagnostics));
+    let cancel = CancelToken::default();
+    let mut points = session.run_all(&BatchSettings::new(&cancel)).unwrap();
+    points.remove(0).analyses.remove(0)
+}
+
+/// Asserts the last value of `v(s)`, or of its real part.
+fn assert_last(elements: &str, expected: f64) {
+    let outcome = run(elements);
+    assert!(outcome.error.is_none(), "{elements}: {:?}", outcome.error);
+    let table = &outcome.tables[0];
+    let at = table.info.variables.iter().position(|variable| variable.name == "v(s)").unwrap();
+    let column = &table.columns[at];
+    // The imaginary part comes last.
+    let found = column[column.len() - table.info.values_per_cell()];
+    let is_near = (found - expected).abs() < 1e-3 * expected.abs() + 1e-9;
+    assert!(is_near, "{elements}\n{found:e} instead of {expected:e}");
+}
+
+/// A cut-off transistor whose source gets 1 pA.
+fn transistor(ohms: f64, rest: &str) -> String {
+    format!(
+        "vd d 0 5\nvg g 0 0\ni1 0 s dc 1p ac 1p\nm1 d g s 0 mm w=10u l=1u\n\
+         .model mm nmos vto=1 kp=1e-4 rd={ohms} rs={ohms}\n{rest}"
+    )
+}
+
+/// 1 pA through `gmin` and the saturation current of 1e-14 A of the junction.
+const LEAKING: f64 = 0.99;
+
+#[test]
+fn a_leakage_behind_a_tiny_resistance_decides_the_voltage() {
+    for ohms in [1.0, 1e-3, 1e-5, 1e-7, 1e-9] {
+        assert_last(&transistor(ohms, ".op"), LEAKING);
+        // One time step after another, each with another matrix.
+        let slow = transistor(ohms, "c1 s 0 1p\n.tran 0.1 20 uic");
+        assert_last(&slow, LEAKING);
+        // At 0 V the junction adds 1e-14 A over the thermal voltage.
+        let conductance: f64 = 1e-12 + 1e-14 / 0.025_864_9;
+        let susceptance = std::f64::consts::TAU * 0.1e-12;
+        let real = 1e-12 * conductance / conductance.hypot(susceptance).powi(2);
+        let grounded = transistor(ohms, "c1 s 0 1p\n.ac lin 1 0.1 0.1").replace("dc 1p", "dc 0");
+        assert_last(&grounded, real);
+    }
+}
+
+#[test]
+fn a_resistance_outside_the_transistor_is_no_different() {
+    let outside = "vd d 0 5\nvg g 0 0\ni1 0 s 1p\nr1 s t 1m\nr2 d e 1m\nm1 e g t 0 mm w=10u l=1u\n\
+        .model mm nmos vto=1 kp=1e-4\n.op";
+    assert_last(outside, LEAKING);
+    // A linear circuit has its own way to take time steps.
+    let linear = "i1 0 s 1p\nr1 s t 1u\nr2 t 0 1t\nc1 t 0 1p\n.tran 0.1 20 uic";
+    assert_last(linear, 1.0);
+}
+
+/// The value is that of ngspice 47.
+#[test]
+fn a_cut_off_bsim4_transistor_with_noise_nodes_has_an_operating_point() {
+    let deck = "vd d 0 1\nvg g 0 -0.5\nm1 d g s 0 mm w=1u l=0.1u\n\
+        .model mm nmos level=54 version=4.8 tnoimod=1\n.op";
+    assert_last(deck, 4.302e-6);
+}
+
+#[test]
+fn what_only_rounding_decides_is_still_refused() {
+    for elements in [
+        // The gains are 3 and 1/3.
+        "i1 0 c 1m\ne1 s 0 b 0 3\nr1 s c 2k\nr2 c 0 1k\ne2 b 0 c 0 1\n.op",
+        // A negative resistance of just the size of the others.
+        "i1 0 s 1m\nr1 s 0 3\nr2 s b 7\nr3 b 0 11\ng1 s 0 s 0 -0.3888888888888889\n.op",
+        // A floating network, some of whose sums are not exact.
+        "i1 s y 1m\nr1 s y 3\nr2 y z 7m\nr3 z s 11k\nr4 0 w 1\n.op",
+    ] {
+        let error = run(elements).error;
+        assert!(matches!(error, Some(SimError::Singular { .. })), "{elements}: {error:?}");
+    }
+}
