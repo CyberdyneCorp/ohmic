@@ -204,7 +204,7 @@ impl Buffer {
             Complex64::new(lanes.re[lane], lanes.im[lane])
         };
         let (plus, minus) = (value(plus), value(minus).conj());
-        if signal % 2 == 0 {
+        if signal.is_multiple_of(2) {
             0.5 * (plus + minus)
         } else {
             let twice = plus - minus;
