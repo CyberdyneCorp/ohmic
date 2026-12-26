@@ -29,6 +29,7 @@ async function select(page: Page, name: string): Promise<void> {
   await sheet(page).focus();
   for (let step = 0; step < 12; step++) {
     await page.keyboard.press(".");
+    await nextFrame(page);
     const input = field(page, "Name");
     if ((await input.isVisible()) && (await input.inputValue()) === name) return;
   }
