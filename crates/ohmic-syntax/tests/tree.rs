@@ -218,6 +218,13 @@ fn unmatched_blocks() {
     }
 }
 
+/// Definitions are lost with an error, but not with a remark.
+#[test]
+fn a_warning_loses_no_definition() {
+    assert!(!read(".subckt a b\n.ends c").lost_definition);
+    assert!(read(".param b").lost_definition);
+}
+
 #[test]
 fn runaway_nesting_is_one_error_per_block() {
     let text = format!("{}{}", ".if 1\n".repeat(70), ".endif\n".repeat(70));

@@ -25,7 +25,7 @@ mod source;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use ohmic_base::{Diagnostic, SimError, SourceId, Span};
+use ohmic_base::{Diagnostic, Severity, SimError, SourceId, Span};
 use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EventSide,
 };
@@ -166,7 +166,7 @@ fn elaborate(
     reports.ignore_missing_names = lost_definition || reports.has_errors();
     // With a block left open, the rest of the netlist is in the wrong place.
     let misplaced = diagnostics.iter().any(|diagnostic| diagnostic.code.starts_with("E03"));
-    let incomplete = !diagnostics.is_empty();
+    let incomplete = diagnostics.iter().any(|diagnostic| diagnostic.severity == Severity::Error);
     diagnostics.into_iter().for_each(|diagnostic| reports.push(diagnostic));
     if misplaced {
         return Err(reports);

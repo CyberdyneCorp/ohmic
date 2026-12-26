@@ -170,6 +170,26 @@ fn one_mistake_does_not_cause_others() {
     assert_eq!(problems(".include \"missing.lib\"\nD1 a 0 dm\nX1 a sub").len(), 1);
 }
 
+/// A warning about a statement leaves nothing out, so what is missing is a
+/// mistake of its own.
+#[test]
+fn a_warning_does_not_hide_missing_names() {
+    let other_end = ".subckt sub x\nRs x 0 1\n.ends other\nV1 a 0 1\nX1 a sub";
+    let loose = "V1 a 0 1)\nR1 a 0 1";
+    for (warning, circuit) in [("W0301", other_end), ("W0104", loose)] {
+        for (line, code) in [
+            ("D1 a 0 zz", "E0606"),
+            ("X2 a zz", "E0608"),
+            ("R2 a 0 {zz}", "E0203"),
+            ("F1 a 0 V9 1", "E0610"),
+        ] {
+            let found = problems(&format!("{circuit}\n{line}"));
+            let codes: Vec<&str> = found.iter().map(|(code, _)| *code).collect();
+            assert_eq!(codes, [warning, code], "{line}");
+        }
+    }
+}
+
 #[test]
 fn a_mistake_in_a_subcircuit_is_reported_once() {
     let found = problems(".subckt s a\nR1 a 0 {zz}\n.ends\nX1 a s\nX2 a s\nX3 a s");

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Span};
+use ohmic_base::{Diagnostic, Severity, Span};
 
 use crate::card::Card;
 use crate::code;
@@ -52,7 +52,7 @@ pub struct Tree {
     pub nodes: Vec<Node>,
     /// Statements that could not be understood, and unmatched blocks.
     pub diagnostics: Vec<Diagnostic>,
-    /// Whether one of them is a statement with a dot. Names that seem to be
+    /// Whether one of them is an error in a statement with a dot. Names that seem to be
     /// missing may then have been defined there.
     pub lost_definition: bool,
 }
@@ -128,8 +128,11 @@ impl Builder {
                 self.current.push(Node::Statement(statement));
             }),
         };
-        self.lost_definition |= keyword.is_some() && result.is_err();
-        self.diagnostics.extend(result.err());
+        let problem = result.err();
+        // A warning leaves nothing out.
+        let lost = problem.as_ref().is_some_and(|problem| problem.severity == Severity::Error);
+        self.lost_definition |= keyword.is_some() && lost;
+        self.diagnostics.extend(problem);
     }
 
     /// Opens a block even when its header is wrong, so that its end matches.
