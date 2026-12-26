@@ -9,7 +9,7 @@ waveforms and spectrum. The page has the simulator inside, compiled to WebAssemb
 
 The project is young. Today it covers everyday SPICE: `.op`, `.dc`, `.tran`, `.ac`, `.noise`, `.tf`,
 `.sens`, `.pz`, `.disto`, S-parameters and periodic steady states (`.pss`, `.hb`), with subcircuits, parameters, measurements, `.control`
-scripts, digital parts, and models of diodes, BJTs, JFETs, power MOSFETs and MOSFETs: level 1,
+scripts, digital parts, and models of diodes, BJTs, JFETs, MESFETs, power MOSFETs and MOSFETs: levels 1 to 3,
 [BSIM3 and BSIM4](docs/guide/netlist.md#bsim3-and-bsim4), the latter two also in bins, as the open PDKs
 [SKY130 and GF180MCU](docs/guide/pdk.md) have them. The
 [roadmap](docs/plan.md) shows what comes next.

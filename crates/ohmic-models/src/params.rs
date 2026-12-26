@@ -129,6 +129,11 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// Accepts numbers that this model does not use. The caller warns about them.
+    pub fn ignore(&mut self, names: &[&'static str]) -> SimResult<()> {
+        names.iter().try_for_each(|name| self.number(&[*name]).map(|_| ()))
+    }
+
     /// Up to `most` numbers, for parameters such as `ic=0.6,5`.
     pub fn list(&mut self, name: &'static str, most: usize) -> SimResult<Vec<f64>> {
         let values = match self.find(&[name]) {

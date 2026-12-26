@@ -13,7 +13,7 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `itl1`, `itl2`, `itl4` | 100 | Iterations for an operating point, a DC sweep point and a time step |
 | `method` | `trap` | Integration: `trap` or `gear` |
 | `maxord` | 2 | Highest order of integration, up to 6 with `gear` |
-| `moscharge` | `meyer` | Gate charge of level 1 MOS transistors: `meyer` as in ngspice, or `conserving` |
+| `moscharge` | `meyer` | [Gate charge](#gate-charge) of MESFETs and of MOS levels 1 to 3: `meyer` as in ngspice, or `conserving` |
 | `wnflag` | 0, or 1 in the hspice dialect | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
 | `temp`, `tnom` | 27 °C | Circuit temperature, and the temperature at which model parameters hold |
 | `seed` | 1 | What [random values](netlist.md#random-values) start from: a whole number |
@@ -37,8 +37,8 @@ The defaults are those of ngspice, which has no `moscharge`. Other ngspice optio
   1 mΩ it vanishes in the rounding errors of ordinary numbers. Ohmic then solves the equations with twice the digits, so
   that the voltage is right however small the resistance is, and however large the currents around it are. This takes
   longer, but only in circuits that need it. Analyses check whether they need them.
-  `.pz` cannot use them, and gives a warning instead. `.pss` and `.hb` have no such check: they use them for the operating
-  point only, and usually refuse such a circuit with an error.
+  `.pz` cannot use them, and gives a warning instead. `.hb` uses them for
+  the operating point only, and usually refuses such a circuit with an error.
 
 ## Transmission lines
 
@@ -95,6 +95,39 @@ Numbers have about 16 digits. Over a time step of a femtosecond, the last digit 
 current than `abstol` allows. Ohmic accepts such a step when the equations hold to within rounding errors, because
 no other solution fits them better. Tolerances such as `reltol=1e-7` therefore cost time, but do not stop an analysis.
 
+## Classic transistors
+
+MOS levels 2 and 3 and the MESFET were compared with ngspice 47 on random parameter cards and bias points, forward and
+reverse, with the bulk junctions on and off, and above and below threshold:
+
+| | Level 2 | Level 3 | MESFET |
+| --- | --- | --- | --- |
+| Cards | 320 per temperature, and 710 with `vmax` | 320 to 370 per temperature | 150, five points each |
+| Currents above 1 nA, -40 to 125 °C, without `vmax` at level 2 | 1e-4 | 6e-5 | 2e-5 |
+| Capacitances at 27 °C | 6e-6 | 3e-6 | 2e-5 |
+
+- **Leakage** differs more, up to 5 % for bulk junctions at 150 °C within some 0.1 V of zero, because the reverse current of a
+  junction has a slope here.
+- **Bulk in forward bias:** level 2 agrees there, too. As in ngspice, its channel then turns on somewhat below `von`.
+- **Level 2 with `vmax`** differs on about 50 of 710 cards: below threshold and with `gamma=0`, where ngspice leaves the
+  published equations. [Differences](differences-from-ngspice.md#different-results) lists the cases.
+- **Conductances** follow the currents. Those of ngspice do not always, so `.ac` and `.noise` of levels 2 and 3 can differ.
+- **Whole circuits:** ring oscillators, inverters, pass gates and followers agree within 9e-4 of the signal range in `.tran`, a
+  MESFET switch within 4e-3 on fast edges, and the periods of the ring oscillators within 3e-5.
+- **Vendor cards:** a power transistor with `rg`, `rds`, `n` and `tt` agrees within 6e-4 with ngspice on a circuit where
+  these parts are drawn.
+
+## Gate charge
+
+| Analysis | MOS levels 1 to 3 | MESFET |
+| --- | --- | --- |
+| `.ac`, `.noise`, `.pz`, `.sp`, `.disto` | Meyer's capacitances at the operating point | The derivatives of the gate charge |
+| `.tran` | Meyer's capacitances, added up over time | The gate charge; its shares at drain and source are added up over time |
+| `.pss`, `.hb` | The conserving charge, with a warning | The conserving charge, with a warning |
+| All of them with `.options moscharge=conserving` | The conserving charge | The conserving charge |
+
+BSIM3, BSIM4 and power MOSFETs always have a charge that follows from the present voltages.
+
 ## Charge on floating MOS gates
 
 ngspice adds up Meyer's gate capacitances over time. That charge depends on the path of the
@@ -102,7 +135,7 @@ voltages, so a node without a DC path, as in switched-capacitor circuits, charge
 cells, slowly drifts. Ohmic does the same by default, to give the same results.
 `.options moscharge=conserving` computes the charge from the present voltages instead, which removes
 this drift. Switching times then differ from ngspice: by 4 % to 6 % in a ring oscillator that is loaded
-mostly by its own gates.
+mostly by its own gates. PSpice and LTspice conserve the charge, too, by their documentation, with other equations.
 
 **To check a result, halve `max_step` or set `reltol=1e-4`, and compare.**
 

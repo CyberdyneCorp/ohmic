@@ -35,16 +35,25 @@ impl GateOxide {
     /// Capacitances of the channel from the gate to source, drain and bulk.
     ///
     /// `drive` is the gate voltage above threshold at the end of the channel
-    /// that acts as the source.
-    pub(super) fn channel(&self, drive: Dual<3>, vds: Dual<3>) -> [Dual<3>; 3] {
+    /// that acts as the source, and `saturation` the drain voltage at which the
+    /// current saturates.
+    pub(super) fn channel(
+        &self,
+        drive: Dual<3>,
+        saturation: Dual<3>,
+        vds: Dual<3>,
+    ) -> [Dual<3>; 3] {
         let phi = self.surface_potential;
         let bulk = share(drive * (-1.0 / phi)) * self.oxide;
         // The channel appears over half the surface potential below threshold.
         let total = share(drive * (2.0 / phi) + 1.0) * (2.0 / 3.0 * self.oxide);
         let reversed = vds.value < 0.0;
         let vds = if reversed { -vds } else { vds };
-        let saturation =
-            if drive.value > LEAST_SATURATION { drive } else { Dual::constant(LEAST_SATURATION) };
+        let saturation = if saturation.value > LEAST_SATURATION {
+            saturation
+        } else {
+            Dual::constant(LEAST_SATURATION)
+        };
         let (near, far) = if vds.value >= saturation.value {
             (total, Dual::constant(0.0))
         } else {

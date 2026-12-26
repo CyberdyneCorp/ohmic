@@ -1,4 +1,4 @@
-//! `D`, `Q`, `J`, `M`, `S` and `W`.
+//! `D`, `Q`, `J`, `Z`, `M`, `S` and `W`.
 
 use std::sync::Arc;
 
@@ -24,7 +24,7 @@ struct Shape {
     has_area: bool,
 }
 
-/// The letter is `d`, `q`, `j` or `m`.
+/// The letter is `d`, `q`, `j`, `z` or `m`.
 fn shape(letter: char) -> Shape {
     match letter {
         'd' => Shape {
@@ -55,6 +55,17 @@ fn shape(letter: char) -> Shape {
             models: &["njf", "pjf"],
             accepted: Accepted {
                 numbers: &["area", "m", "icvds", "icvgs", "temp", "dtemp"],
+                lists: &["ic"],
+                flags: &["off"],
+            },
+            has_area: true,
+        },
+        'z' => Shape {
+            kind: ElementKind::Mesfet,
+            nodes: (3, 3),
+            models: &["nmf", "pmf"],
+            accepted: Accepted {
+                numbers: &["area", "m", "icvds", "icvgs"],
                 lists: &["ic"],
                 flags: &["off"],
             },
@@ -95,7 +106,7 @@ const SUBSTRATE: usize = 3;
 const SWITCH: Accepted = Accepted { numbers: &[], lists: &[], flags: &["on", "off"] };
 
 impl Elaborator {
-    /// `D`, `Q`, `J` and `M`.
+    /// `D`, `Q`, `J`, `Z` and `M`.
     pub(super) fn semiconductor(&mut self, mut parts: Parts<'_>) -> Option<()> {
         let Shape { kind, nodes, models, accepted, has_area } = shape(parts.letter);
         if parts.letter == 'q' && self.scopes.dialect == Dialect::Pspice {
@@ -139,6 +150,10 @@ impl Elaborator {
         };
         let mut params = self.params(&mut parts, &accepted)?;
         to_metres(parts.letter, &mut params, self.scale);
+        if parts.letter == 'm' && !is_power(&model) && ohmic_bsim::instance_names(&model).is_none()
+        {
+            self.scopes.set_squares(&mut params);
+        }
         if let Some(area) = area {
             if params.get("area").is_some() {
                 let message = "the area is given twice";

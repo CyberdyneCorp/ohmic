@@ -68,6 +68,7 @@ radians per second, from the smallest to the largest.
 - A root that is both a pole and a zero is listed in both, for example that of a part the output does not feel.
 - The matrix is handled as a whole: a circuit may have up to 1500 nodes and branches. 300 take about half a second, and
   700 about five.
+- Stages that do not act back on one another, such as the factors of a `laplace` source, are solved one by one.
 - Single roots are right to about 10 digits, also when they lie many decades apart. The exception is a root set by a
   conductance that is lost beside a larger one at the same node, such as a leak of 1e12 ohms next to 1 ohm. A root of multiplicity `m` splits
   into a cluster with a relative width near 1e-15 to the power `1/m`: 1e-5 for three equal poles is not a mistake.
@@ -152,7 +153,7 @@ These analyses find the state in which a circuit repeats itself, without waiting
 - `f2` adds a second tone, which need not have a common period with the first. Products `a f1 + b f2` are kept up
   to `harmonics` of the first tone, `harmonics2` of the second, and `order` for the sum of both numbers.
 - `points` per period below twice the highest harmonic plus one are raised, with a warning.
-- MOS transistors of level 1 always use the [conserving gate charge](accuracy.md#charge-on-floating-mos-gates) here.
+- MESFETs and MOS transistors of level 1 to 3 always use the [conserving gate charge](accuracy.md#gate-charge) here.
   A warning tells when that differs from `.tran`; `.options moscharge=conserving` makes both the same.
 - Results are `pss` and `hbtime` (waveforms over one period), `pssfreq` and `hb` (peak amplitudes by frequency, as complex
   numbers), `pssinfo` and `hberror` (quality, below). These are also the names for `.meas`. For `.print` they are
@@ -313,11 +314,83 @@ For a model parameter or a coupled inductor, write the value as `{x}` and step t
 With several `.step` statements, every combination runs and the first varies fastest. Points run in
 parallel. Corners and random variations are options of [`ohmic sweep`](command-line.md#sweeps).
 
+### Tables and sweeps of HSPICE
+
+In the [dialect of HSPICE](dialects.md) an analysis can have a sweep of its own, and `.data` gives several parameters
+at once:
+
+```spice deck
+Corners of a divider
+.options dialect=hspice
+.param vin=10 load=1k
+V1 in  0   vin
+R1 in  out 1k
+R2 out 0   load
+C1 out 0   1n
+.op
+.tran 10n 5u sweep data=corners
+.data corners
+  vin  load
+  9    800
+  11   1.5k
+.enddata
+.end
+```
+
+The points are those of `.op`, which runs once, and then one for each row with `.tran` alone. Analyses with the same
+sweep share its points.
+
+| Form | Points |
+| --- | --- |
+| `sweep data=name` | The rows of a table |
+| `sweep r 1k 5k 1k` | From, to and increment, also as `start=1k stop=5k step=1k` |
+| `sweep r lin 5 1k 5k`, or `dec` and `oct` | The number of points, in total or for each factor, from and to |
+| `sweep r poi 3 1k 2k 5k` | The number of values, and the values |
+| `.dc data=name` | An operating point for each row, as `op` in the results. A `sweep` may follow |
+
+`r` is a parameter, an element as in `.step`, or `temp`. A table has the names of its parameters, which a `.param` must
+define, or `temp`, and then the values row by row; lines may end anywhere and need no `+`. `.step` and `.temp` with
+several values apply to every analysis, those with a sweep included. Tables from other files with `MER` and `LAM`,
+`sweep monte=`, `sweep optimize=`, and `data=` in place of the times of `.tran` or the frequencies of `.ac` are errors.
+
+### Changes to the netlist with `.alter`
+
+A netlist of HSPICE can end with `.alter` blocks. The analyses run on the netlist above the first one, and then again
+after each block, with its changes:
+
+```spice deck
+Divider with another load
+.options dialect=hspice
+.param load=1k
+V1 in  0   10
+R1 in  out 1k
+R2 out 0   load
+.op
+.alter light load
+.param load=10k
+.alter with a filter
+C1 out 0   1n
+.ac dec 10 1k 1meg
+.end
+```
+
+- An element, `.model`, `.subckt`, `.data` or `.meas` replaces the one of the same name, and `.param`, `.option`, `.ic`
+  and `.nodeset` the single values. An analysis, `.temp`, `.step` or `.four` replaces all others of its kind. The rest is added.
+- A block starts from the netlist as the block before left it.
+- `.del lib 'file' section` takes back a `.lib` of the netlist, so that another one can follow.
+- `.print`, `.plot` and `.save` are errors in a block, because the outputs are the same for every run.
+- An error in any block is found before the first run.
+
+Every run is a point, or several with a sweep. `alter` is 0 for the netlist itself and then the number of the block; the
+title of the block stands before it, or in the column `corner` of the text report and `corner` with `--json`. Scripts
+work with the netlist above the first block.
+
 ## Harmonics
 
 `.four 1k v(out) i(V1)` takes the last period of 1 kHz from the waveforms of `.tran`. It gives the mean value,
-the first nine harmonics with their phase in degrees, and the total harmonic distortion in percent. The
-waveform is read at 200 evenly spaced times, so let `max_step` be a two-hundredth of the period or less.
+the first nine harmonics with their phase in degrees, and the total harmonic distortion in percent. In the dialects of
+PSpice and LTspice the number of harmonics can follow the frequency, up to 1000. The waveform is read at 200 evenly
+spaced times, or 8 for each harmonic if that is more, so let `max_step` be a two-hundredth of the period or less.
 
 ```spice deck
 Harmonics of a soft limiter

@@ -1,6 +1,7 @@
 //! Tests of the compiler without device models, so that they show exactly what
 //! the models receive.
 
+mod alter;
 mod bins;
 mod changes;
 mod code_models;

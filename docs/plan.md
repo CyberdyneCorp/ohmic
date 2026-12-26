@@ -126,7 +126,8 @@ M0 and M1 are done. The terminal interface also edits netlists beside their resu
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the OSDI host, BSIM3, BSIM4 and binning of M3,
 S-parameters, Touchstone files, and PSS and HB of M4 ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
 digital models and the continuous analog code models of M6.
-Of the remaining devices of M7, the transmission lines `T`, `O` and `U` are done; `Y`, `P` and `Z` are open.
+Of the remaining devices of M7, MOS levels 2 and 3, the MESFET `Z` of Statz and the transmission lines `T`, `O` and `U` are
+done; `Y`, `P`, MOS levels 6 and 9, and the other levels of `J` and `Z` are open.
 
 **Transmission lines.** A line is two linear equations between its voltages and currents. At rest and for small signals their
 factors follow from the telegraph equations at one frequency, through `DeviceModel::dispersion`. In a transient,
@@ -135,14 +136,21 @@ still does not integrate, and the engine knows nothing about lines. The model co
 for the telegraph equations and from recursive convolution with joined pieces of the past, not from the source of ngspice.
 Coupled lines could use the same parts, with one mode for each conductor.
 
+**Classic transistors.** The levels 1 to 3 differ in the equations of the channel alone, one module each, and share junctions, series
+resistances, gate charge and noise. They were written from the published descriptions and from measurements of the ngspice program. A
+further level needs a new variant of `Channel`. The same gate charge could serve the MOS levels 6 and 9.
+
 **BSIM.** Inverters and ring oscillators with cards of our own [match ngspice](guide/accuracy.md#bsim-transistors).
 The unchanged libraries of SKY130 and GF180MCU load as well. All bins of their 1.8 V and 3.3 V transistors, an inverter and a
 ring oscillator [match ngspice](guide/pdk.md#agreement-with-ngspice), which M3 asks for. IHP SG13G2 needs its PSP models as
 compiled Verilog-A and has not been tried.
 
 **Dialects.** Netlists for HSPICE, PSpice and LTspice are read as far as the devices exist. A
-[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gaps are Laplace
-sources, transmission lines, digital `U` devices, and `.alter` and `.data`.
+[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gaps are digital
+`U` devices and lines with losses in the words of HSPICE and PSpice.
+Transfer functions become states with charges, scaled by the Newton polygon of the denominator, so that every
+analysis takes them as it takes a capacitor. Functions that are no ratio of polynomials, such as `exp(-s)`, would need
+a convolution and are errors.
 
 **Server.** `ohmic-server` answers HTTP requests over the session API. A netlist from the network is
 not trusted: file access goes through one trait, `NetlistFiles`, and compiling as well as simulating

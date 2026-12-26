@@ -5,6 +5,7 @@
 //! find in one pass, each with a code from [`code`] or
 //! [`ohmic_syntax::code`].
 
+mod alter;
 mod args;
 mod bind;
 mod bins;
@@ -49,7 +50,7 @@ use report::Reports;
 pub use source::decode;
 
 pub use request::{
-    Derived, DerivedValue, FourierRequest, Save, Step, StepTarget, TEMPERATURE, device_name,
+    Derived, DerivedValue, FourierRequest, Save, Step, StepTarget, Sweep, TEMPERATURE, device_name,
 };
 
 /// Zero degrees Celsius in kelvin.
@@ -60,6 +61,9 @@ const CELSIUS: f64 = 273.15;
 pub struct Deck {
     /// The compiled circuit.
     pub circuit: Circuit,
+    /// How many elements it has, those within subcircuits included. A transfer
+    /// function counts once more for each degree.
+    pub elements: usize,
     /// The analyses in the order written.
     pub analyses: Vec<AnalysisSpec>,
     /// `.meas` statements: the text after the keyword, and where it is.
@@ -72,6 +76,12 @@ pub struct Deck {
     pub fourier: Vec<FourierRequest>,
     /// `.step` statements. The first one varies fastest.
     pub steps: Vec<Step>,
+    /// Sweeps of single analyses. The others run once at every point of
+    /// `steps`.
+    pub sweeps: Vec<Sweep>,
+    /// The titles of the `.alter` blocks of HSPICE, see
+    /// [`Changes::alteration`].
+    pub alterations: Vec<String>,
     /// Top-level parameters after evaluation, for measurements, and the
     /// circuit temperature as [`TEMPERATURE`].
     pub parameters: HashMap<String, f64>,
@@ -160,6 +170,7 @@ pub fn load_in(
     let mut reports = Reports::default();
     let mut sources = source::read(path, text, context, &mut reports);
     let shows_results = sources.shows_results();
+    sources.alter(changes.alteration);
     if changes.replace_analyses {
         sources.remove_analyses();
     }
@@ -275,12 +286,15 @@ fn build(
     });
     Some(Deck {
         circuit,
+        elements: elaborator.elements.len() + elaborator.states,
         derived,
         analyses: requests.analyses,
         measures: requests.measures,
         saves,
         fourier: requests.fourier,
         steps: requests.steps,
+        sweeps: requests.sweeps,
+        alterations: sources.alterations(),
         parameters,
         dialect: sources.dialect,
         uses_temperature: elaborator.scopes.used_temperature,

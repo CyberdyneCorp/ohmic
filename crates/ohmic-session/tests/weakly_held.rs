@@ -142,8 +142,9 @@ fn poles_that_rounding_decides_give_a_warning() {
     assert!(!deck("1m", "").warnings.contains(&SimWarning::ImprecisePoles));
 }
 
-/// `.pss` and `.hb` have ordinary numbers only. They may refuse the circuit, but
-/// must not give another voltage.
+/// The steps of `.pss` use more digits, also to tell how the end of a period
+/// moves with its start. `.hb` has ordinary numbers only: it may refuse the
+/// circuit, but must not give another voltage.
 #[test]
 fn periodic_analyses_are_right_or_refuse() {
     for ohms in [1.0, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7] {
@@ -155,7 +156,8 @@ fn periodic_analyses_are_right_or_refuse() {
                 7.0 * ohms
             ));
             if outcome.error.is_some() {
-                assert!(ohms < 1e-2, "{request} with {ohms}: {:?}", outcome.error);
+                let may_refuse = waveform == "hbtime" && ohms < 1e-2;
+                assert!(may_refuse, "{request} with {ohms}: {:?}", outcome.error);
                 continue;
             }
             let table =

@@ -29,6 +29,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
     [
       ["common_emitter.cir", "Bias point and frequency response of a transistor stage."],
       ["cmos_inverter.cir", "Transfer curve, switching point and delays of two MOSFETs."],
+      ["level3_inverter.cir", "An inverter with transistors of level 3, as in most vendor libraries."],
       ["bsim3_inverter.cir", "Delays of an inverter with BSIM3 transistors."],
       ["bsim4_inverter.cir", "The same with BSIM4, for a shorter channel."],
       ["binned_transistor.cir", "The size of a transistor selects its card among several bins."],
@@ -64,6 +65,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["amplifiers/differential_pair.cir", "Amplifies the difference of two inputs, with a mirror as load."],
       ["amplifiers/push_pull.cir", "A class AB output stage that drives 100 ohms."],
       ["amplifiers/jfet_common_source.cir", "A JFET stage with a very high input resistance."],
+      ["amplifiers/mesfet_common_source.cir", "A GaAs transistor that amplifies up to some gigahertz."],
       ["amplifiers/bipolar_opamp.cir", "Three stages from ten transistors, closed to a gain of -10."],
       ["amplifiers/cmos_two_stage_opamp.cir", "Eight MOSFETs with Miller compensation, as a follower."],
     ],
@@ -100,6 +102,8 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
     [
       ["dialects/ltspice_rectifier.cir", "A netlist for LTspice: ideal diodes and a capacitor with parasitics."],
       ["dialects/hspice_amplifier.cir", "A netlist for HSPICE: a controlled source that clips."],
+      ["dialects/hspice_corners.cir", "A netlist for HSPICE: a table of corners with .data, and changes with .alter."],
+      ["dialects/pspice_loop.cir", "A netlist for PSpice: a control loop made of transfer functions."],
     ],
   ],
 ];

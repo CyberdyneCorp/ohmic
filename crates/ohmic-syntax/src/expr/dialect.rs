@@ -11,7 +11,7 @@ const KELVIN: f64 = 1.380_649e-23 / 1.602_176_634e-19;
 const ZERO_CELSIUS: f64 = 273.15;
 
 /// Binary operators with their precedence. Longer symbols come first.
-type Operators = &'static [(&'static str, u8, Binary)];
+pub(super) type Operators = &'static [(&'static str, u8, Binary)];
 
 /// `&`, `|` and `^` are logical in `PSpice`, with `&` before the others.
 const PSPICE: Operators = &[("|", 1, Binary::Or), ("^", 1, Binary::Xor), ("&", 2, Binary::And)];

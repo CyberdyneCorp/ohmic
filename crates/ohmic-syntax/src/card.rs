@@ -85,7 +85,8 @@ pub struct Cards {
 #[must_use]
 pub fn split_cards(source: SourceId, text: &str, has_title: bool, dialect: Dialect) -> Cards {
     let out = Cards::default();
-    let mut splitter = Splitter { source, dialect, out, script: None, end: None, joins: false };
+    let mut splitter =
+        Splitter { source, dialect, out, script: None, end: None, joins: false, table: None };
     let mut offset = 0;
     let mut lines = text.split_inclusive('\n');
     if text.starts_with('\u{feff}') {
@@ -113,6 +114,8 @@ struct Splitter {
     end: Option<usize>,
     /// Whether a backslash at the end of the last line continues it, as in HSPICE.
     joins: bool,
+    /// Where the open `.data` block of HSPICE started.
+    table: Option<Span>,
 }
 
 impl Splitter {
@@ -156,6 +159,20 @@ impl Splitter {
             self.joins = true;
         }
         let start = offset + indent;
+        if self.table.is_some() && !ends_table(content) {
+            // The rows of a table need no `+`.
+            let rest = content.trim_start_matches('+');
+            return self.continuation(rest, start + content.len() - rest.len());
+        }
+        if let Some(open) = self.table.take() {
+            if word.eq_ignore_ascii_case(".enddata") {
+                return;
+            }
+            self.unclosed_table(open);
+        }
+        if self.dialect == Dialect::Hspice && word.eq_ignore_ascii_case(".data") {
+            self.table = Some(self.span(start, word.len()));
+        }
         if word.eq_ignore_ascii_case(".control") {
             let span = self.span(start, word.len());
             self.script = Some(span);
@@ -198,6 +215,9 @@ impl Splitter {
             let message = "this `.control` block has no `.endc`";
             self.out.diagnostics.push(Diagnostic::error(code::UNCLOSED_SCRIPT, message, span));
         }
+        if let Some(open) = self.table.take() {
+            self.unclosed_table(open);
+        }
         if let Some(end) = self.end
             && let Some(card) = self.out.cards.get(end)
         {
@@ -209,6 +229,11 @@ impl Splitter {
         self.out
     }
 
+    fn unclosed_table(&mut self, span: Span) {
+        let message = "this `.data` block has no `.enddata`";
+        self.out.diagnostics.push(Diagnostic::error(code::UNCLOSED_TABLE, message, span));
+    }
+
     fn span(&self, start: usize, length: usize) -> Span {
         Span::new(self.source, start as u32, (start + length) as u32)
     }
@@ -216,6 +241,12 @@ impl Splitter {
 
 fn first_word(text: &str) -> &str {
     text.split_whitespace().next().unwrap_or_default()
+}
+
+/// Whether a line inside `.data` is the next statement, and not a row that
+/// starts with a number such as `.5`.
+fn ends_table(line: &str) -> bool {
+    line.strip_prefix('.').is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic()))
 }
 
 /// Removes a trailing `$`, `;` or `//` comment that is not inside quotes.
@@ -301,6 +332,18 @@ mod tests {
         }
         let joined = "t\n.param x='1 + \\\\\n* note\n 2' y=3 \\ $ note\n+ z=4\nR1 a 0 1\n";
         assert_eq!(texts(joined, Dialect::Hspice), [".param x='1 + 2' y=3 z=4", "R1 a 0 1"]);
+    }
+
+    #[test]
+    fn the_rows_of_a_table_belong_to_one_statement() {
+        let split = |text: &str| split_cards(SourceId(0), text, true, Dialect::Hspice);
+        let cards = split("t\n.DATA d\n a b $ names\n .5 -1\n* note\n+ 2 3\n.EndData\nR1 a 0 1\n");
+        assert_eq!(texts(&cards), [".DATA d a b .5 -1 2 3", "R1 a 0 1"]);
+        assert!(cards.diagnostics.is_empty());
+        for text in ["t\n.data d a\n1\n", "t\n.data d a\n1\n.op\n", "t\n.data d a\n.end\n"] {
+            assert_eq!(codes(&split(text)), ["E0108"], "{text}");
+        }
+        assert_eq!(split("t\n.data d a\n1\n.op\n").cards.len(), 2);
     }
 
     #[test]

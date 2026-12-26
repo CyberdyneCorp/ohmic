@@ -151,6 +151,11 @@ impl Circuit {
     }
 
     fn build(&self, statement: Option<&str>) -> Result<Session, String> {
+        self.load(statement).map(|(session, _)| session)
+    }
+
+    /// The circuit, and what there is to say about its netlist.
+    fn load(&self, statement: Option<&str>) -> Result<(Session, Loaded), String> {
         let mut changes = self.changes.clone();
         changes.noise_run = self.noise_run;
         (changes.seed, changes.random_run) = (self.draw.seed, self.draw.run);
@@ -165,7 +170,7 @@ impl Circuit {
         for setting in &self.settings {
             session.alter(setting).map_err(|error| error.to_string())?;
         }
-        Ok(session)
+        Ok((session, loaded))
     }
 
     /// Runs the analyses that are part of the compiled netlist.
@@ -237,10 +242,13 @@ impl Circuit {
 
     /// Changes a parameter of the model with this full name.
     fn change_model(&mut self, model: String, parameter: &str, value: f64) -> Result<(), String> {
+        if parameter == "level" {
+            return Err(format!("the `level` of `{model}` cannot be changed"));
+        }
         let kept = self.changes.models.clone();
         self.changes.models.retain(|(name, known, _)| *name != model || known != parameter);
         self.changes.models.push((model, parameter.to_owned(), value));
-        let result = self.build(None).map(|_| ());
+        let result = self.load(None).and_then(|(_, loaded)| has_effect(&loaded, parameter));
         if result.is_err() {
             self.changes.models = kept;
         }
@@ -252,6 +260,15 @@ impl Circuit {
     fn changed(&mut self) {
         self.compiled = None;
     }
+}
+
+/// Fails when a model of the netlist leaves this parameter out.
+fn has_effect(loaded: &Loaded, parameter: &str) -> Result<(), String> {
+    let start = format!("`{parameter}` has no effect");
+    let ignored = loaded.diagnostics.iter().find(|found| {
+        found.code == ohmic_circuit::code::INFORMATION_IGNORED && found.message.starts_with(&start)
+    });
+    ignored.map_or(Ok(()), |found| Err(found.message.clone()))
 }
 
 /// The names that `.csparam name = value` defines.

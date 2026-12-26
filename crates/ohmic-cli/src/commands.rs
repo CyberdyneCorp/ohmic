@@ -5,7 +5,6 @@ use std::io::{BufReader, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 
 use ohmic_base::{CancelToken, Diagnostic, Severity};
-use ohmic_device::AnalysisSpec;
 use ohmic_results::read_raw;
 use ohmic_session::{BatchSettings, LoadContext, Loaded, Session, SourceFile, Variation, decode};
 
@@ -104,7 +103,7 @@ pub(crate) fn run(args: &RunArgs, console: &mut Console) -> Result<u8, Failure> 
     let Some(script) = ScriptRun::prepare(&mut opened.1, args, &cancel) else {
         let netlist = show(opened, &common.deck, common.json, console)?;
         let points = netlist.session.step_points()?;
-        return simulate(common, &netlist, &points, false, &cancel, console);
+        return simulate(common, &netlist, points, false, &cancel, console);
     };
     if common.device == Some(Device::Gpu) {
         return Err(Failure::usage(
@@ -121,7 +120,7 @@ pub(crate) fn run(args: &RunArgs, console: &mut Console) -> Result<u8, Failure> 
         (After::Analyses(session, code), Some(netlist)) => {
             let netlist = Netlist { session: *session, ..netlist };
             let points = netlist.session.step_points()?;
-            Ok(simulate(common, &netlist, &points, false, &cancel, console)?.max(code))
+            Ok(simulate(common, &netlist, points, false, &cancel, console)?.max(code))
         }
         (After::Analyses(_, code) | After::Stop(code), _) => Ok(code),
     }
@@ -132,13 +131,13 @@ pub(crate) fn sweep(args: &SweepArgs, console: &mut Console) -> Result<u8, Failu
     let points = points::build(args, &netlist.session)?;
     let cancel = CancelToken::default();
     stop_on_interrupt(&cancel)?;
-    simulate(&args.common, &netlist, &points, args.monte_carlo.is_some(), &cancel, console)
+    simulate(&args.common, &netlist, points, args.monte_carlo.is_some(), &cancel, console)
 }
 
 fn simulate(
     common: &Common,
     netlist: &Netlist,
-    points: &[Variation],
+    mut points: Vec<Variation>,
     random: bool,
     cancel: &CancelToken,
     console: &mut Console,
@@ -148,11 +147,15 @@ fn simulate(
         common.analysis.iter().map(|analysis| analysis.name().to_owned()).collect();
     // Nothing is opened for writing until the request is known to make sense,
     // so that a mistyped name cannot empty the results of an earlier run.
-    session.check_request(points, &analyses)?;
-    let is_selected = |name: &str| analyses.is_empty() || analyses.iter().any(|a| a == name);
-    let scattering = session.analyses().iter().map(AnalysisSpec::name);
-    let scattering = scattering.filter(|name| *name == "sp" && is_selected(name)).count();
-    output::check_touchstone(common, scattering * points.len())?;
+    session.check_request(&points, &analyses)?;
+    session.retain_needed(&mut points, &analyses)?;
+    let chosen = session.chosen(&analyses)?;
+    let runs = |point: &Variation| {
+        let here = chosen.get(point.alteration.unwrap_or(0)).into_iter().flatten();
+        here.filter(|(place, spec)| spec.name() == "sp" && point.runs(*place)).count()
+    };
+    let scattering = points.iter().map(runs).sum();
+    output::check_touchstone(common, scattering)?;
     if common.device == Some(Device::Gpu) {
         session.check_solver(&analyses)?;
     }
@@ -165,7 +168,7 @@ fn simulate(
         observer: &progress,
         solver: solver.as_deref(),
     };
-    let sweep = !matches!(points, [only] if only.is_nominal());
+    let sweep = !matches!(&points[..], [only] if only.is_nominal());
     let mut report = Report::new(
         common,
         console,
@@ -174,7 +177,7 @@ fn simulate(
         &session.deck().saves,
         sweep,
     )?;
-    let finished = session.run_points(points, &settings, |outcome| {
+    let finished = session.run_points(&points, &settings, |outcome| {
         progress.clear();
         report.add(outcome)
     });
@@ -195,7 +198,7 @@ pub(crate) fn check(args: &CheckArgs, console: &mut Console) -> Result<u8, Failu
         console.error(&format!("{}: {mistake}", line.place));
     }
     let netlist = show(opened, &args.deck, false, console)?;
-    if script.is_empty() && netlist.session.analyses().is_empty() {
+    if script.is_empty() && netlist.session.selected(&[]).is_err() {
         console.warning("the netlist asks for no analysis");
     }
     let warnings = netlist.diagnostics.iter().filter(|d| d.severity == Severity::Warning).count();

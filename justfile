@@ -44,10 +44,10 @@ lint:
 doc-check:
     RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps --all-features
 
-# Run every test, documentation examples included.
+# Run every test, documentation examples included, also after a failure.
 [group('test')]
 test:
-    cargo test --locked --workspace --all-features
+    cargo test --locked --workspace --all-features --no-fail-fast
 
 # Compare every example deck with ngspice, which must be on PATH or named by NGSPICE.
 [group('test')]

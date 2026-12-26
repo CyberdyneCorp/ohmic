@@ -188,9 +188,18 @@ export const COMMANDS: readonly CommandReference[] = GROUPS.flatMap(([group, row
   }),
 );
 
-/** What Ohmic knows but this page cannot do. Completion does not offer these. */
-const ELSEWHERE: readonly CommandReference[] = (
+/** What only netlists of HSPICE have, or this page cannot do. Completion does not offer these. */
+const UNUSUAL: readonly CommandReference[] = (
   [
+    [
+      "data",
+      ".data table parameter ... value ... .enddata",
+      "HSPICE: rows of parameter values, for .tran 1n 1u sweep data=table.",
+      "",
+    ],
+    ["enddata", ".enddata", "Ends a .data table.", ""],
+    ["alter", ".alter [title]", "HSPICE: runs the netlist again with the statements that follow in its place.", ""],
+    ["del", ".del lib file section", "HSPICE: takes back a .lib of the netlist, inside .alter.", ""],
     ["control", ".control ... .endc", "A script. Only the command line program runs scripts, not this page.", ""],
     ["endc", ".endc", "Ends a .control script.", ""],
     [
@@ -206,7 +215,7 @@ const ELSEWHERE: readonly CommandReference[] = (
 });
 
 const BY_NAME = new Map(
-  [...COMMANDS, ...ELSEWHERE].flatMap((command) =>
+  [...COMMANDS, ...UNUSUAL].flatMap((command) =>
     [command.name, ...command.aliases].map((name) => [name, command] as const),
   ),
 );
@@ -234,7 +243,7 @@ export const OPTIONS: [name: string, initial: string, summary: string][] = [
   ["itl4", "100", "Iterations for a time step"],
   ["method", "trap", "Integration method: trap or gear"],
   ["maxord", "2", "Highest order of integration, up to 6 with gear"],
-  ["moscharge", "meyer", "Gate charge of level 1 MOS transistors: meyer or conserving"],
+  ["moscharge", "meyer", "Gate charge of MESFETs and MOS levels 1 to 3: meyer or conserving"],
   ["scale", "1", "Factor on the sizes of transistors, resistors, capacitors and diodes"],
   ["temp", "27", "Circuit temperature in degrees Celsius"],
   ["tnom", "27", "Temperature at which model parameters hold"],

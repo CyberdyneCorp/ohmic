@@ -45,11 +45,22 @@ impl Origin<'_> {
     }
 }
 
+/// What an expression is for, where that gives operators another meaning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    /// A value.
+    Value,
+    /// The condition of an `.if`, where `=` compares, as `==` does.
+    Condition,
+    /// A function of the Laplace variable, where `^` is a power in every dialect.
+    Transfer,
+}
+
 /// Parses all of `text`.
 pub(super) fn parse_all(text: &str, origin: &Origin<'_>) -> Result<Expr, Diagnostic> {
-    let (expr, end) = parse_prefix(text, 0, origin)?;
+    let (expr, end) = parse_prefix(text, 0, origin, Purpose::Value)?;
     if end < text.len() {
-        let parser = Parser::new(text, end, origin, false);
+        let parser = Parser::new(text, end, origin, Purpose::Value);
         return Err(parser.error("expected an operator"));
     }
     Ok(expr)
@@ -61,8 +72,9 @@ pub(crate) fn parse_prefix(
     text: &str,
     start: usize,
     origin: &Origin<'_>,
+    purpose: Purpose,
 ) -> Result<(Expr, usize), Diagnostic> {
-    parse(Parser::new(text, start, origin, false))
+    parse(Parser::new(text, start, origin, purpose))
 }
 
 /// Like [`parse_prefix`] for text that stands in braces, where ngspice ignores
@@ -71,19 +83,11 @@ pub(crate) fn parse_braced(
     text: &str,
     start: usize,
     origin: &Origin<'_>,
+    purpose: Purpose,
 ) -> Result<(Expr, usize), Diagnostic> {
-    let mut parser = Parser::new(text, start, origin, false);
+    let mut parser = Parser::new(text, start, origin, purpose);
     parser.in_braces = true;
     parse(parser)
-}
-
-/// Like [`parse_prefix`] for the condition of an `.if`, where `=` compares.
-pub(crate) fn parse_condition(
-    text: &str,
-    start: usize,
-    origin: &Origin<'_>,
-) -> Result<(Expr, usize), Diagnostic> {
-    parse(Parser::new(text, start, origin, true))
 }
 
 fn parse(mut parser: Parser<'_>) -> Result<(Expr, usize), Diagnostic> {
@@ -100,8 +104,7 @@ struct Parser<'a> {
     origin: &'a Origin<'a>,
     nodes: Vec<Node>,
     nesting: usize,
-    /// Whether `=` compares, as `==` does.
-    single_equals: bool,
+    purpose: Purpose,
     /// Whether braces enclose the present position.
     in_braces: bool,
 }
@@ -128,10 +131,10 @@ const OPERATORS: [(&str, u8, Binary); 15] = [
 type Parsed = Result<NodeId, Diagnostic>;
 
 impl<'a> Parser<'a> {
-    fn new(text: &'a str, at: usize, origin: &'a Origin<'a>, single_equals: bool) -> Self {
+    fn new(text: &'a str, at: usize, origin: &'a Origin<'a>, purpose: Purpose) -> Self {
         let dialect = origin.dialect();
         let nodes = Vec::new();
-        Self { dialect, text, at, origin, nodes, nesting: 0, single_equals, in_braces: false }
+        Self { dialect, text, at, origin, nodes, nesting: 0, purpose, in_braces: false }
     }
 
     fn ternary(&mut self) -> Parsed {
@@ -175,11 +178,19 @@ impl<'a> Parser<'a> {
     }
 
     fn peek_operator(&self) -> Option<(&'static str, u8, Binary)> {
-        let own = dialect::operators(self.dialect).iter().copied();
+        let own = self.own_operators().iter().copied();
         let mut all = OPERATORS.into_iter().chain(own);
         let known = all.find(|(symbol, ..)| self.rest().starts_with(symbol));
-        let equals = self.single_equals && self.rest().starts_with('=');
+        let equals = self.purpose == Purpose::Condition && self.rest().starts_with('=');
         known.or(equals.then_some(("=", 3, Binary::Equal)))
+    }
+
+    /// The operators that the dialect has in addition to the common ones.
+    fn own_operators(&self) -> dialect::Operators {
+        match self.purpose {
+            Purpose::Transfer => &[],
+            Purpose::Value | Purpose::Condition => dialect::operators(self.dialect),
+        }
     }
 
     fn unary(&mut self) -> Parsed {
@@ -209,7 +220,7 @@ impl<'a> Parser<'a> {
         loop {
             let start = self.at;
             // `^` is logical in some dialects.
-            let has_caret = dialect::operators(self.dialect).is_empty();
+            let has_caret = self.own_operators().is_empty();
             if !(self.take("**") || has_caret && self.take("^")) {
                 return Ok(base);
             }

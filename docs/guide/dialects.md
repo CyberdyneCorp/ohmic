@@ -80,7 +80,11 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `OPAMP`, `DELAY`, `VCR`, `VCCAP`, `PWL`, ... in `E` and `G` | Error | – | – |
 | `VALUE={...}`, `TABLE {...} = (x,y) ...` | – | Yes | Yes |
 | `table=(x,y, ...)` after the controls of `E` and `G` | – | – | Yes |
-| `LAPLACE`, `FREQ`, `CHEBYSHEV` | – | Error | Error |
+| `LAPLACE {expression} = {function of s}`, for [ratios of polynomials](netlist.md#transfer-functions) | – | Yes | Yes |
+| `Laplace=function of s` after the controls of `E` and `G`, or in `B` | – | – | Yes; `window`, `nfft` and `mtol` give a warning |
+| `LAPLACE in+ in- k0 k1 ... / d0 d1 ...` and `POLE in+ in- a az1 fz1 ... / b ap1 fp1 ...` | Yes, also `SCALE`; `MAXF` and `DELF` give a warning, `TC1`, `TC2`, `max` and `min` an error | – | – |
+| `^` in a function of `s` | Power | Power | Power |
+| `FREQ`, `CHEBYSHEV` | Error | Error | Error |
 | `Rser`, `Lser`, `RLshunt`, `Rpar`, `Cpar` of `C` | – | – | Yes |
 | `Rser`, `Rpar`, `Cpar` of `L`; `Rser`, `Cpar` of `V`; `Rpar` of a `B` current | – | – | Yes |
 | `V=`, `Irms=`, `mfg=`, `tol=` and other data of a part | – | – | Warning |
@@ -96,7 +100,8 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `T` lines with a length (`L`, `LEN`) or losses | Error | Error | – |
 | `O` and `U` lines with `ltra` and `urc` models | – | – | Yes |
 | `U` lines of HSPICE, `U` digital devices of PSpice | Error | Error | – |
-| `Z` transistors, `A` devices of LTspice | – | Error | Error |
+| `Z`: a MESFET in LTspice, an IGBT in PSpice | – | Error | MESFETs. A warning without `beta`, which is 0.1m there and 2.5m here |
+| `B` transistors (GaAs) of PSpice, `NIGBT` models and `A` devices of LTspice | – | Error | Error |
 
 ### Models
 
@@ -112,7 +117,23 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `T_MEASURED`, `T_ABS`, `T_REL_GLOBAL`, `T_REL_LOCAL` | – | Yes | Yes |
 | `L` and `W` on the card of a MOSFET | Yes | Yes | Yes |
 | Bin of a BSIM4 transistor by the width of one finger, `wnflag=1` | The default | – | – |
-| MOSFET levels beyond 1, BSIM3 and BSIM4 | Error; also 8 and 14 | Error; also 8 | Error |
+| MOSFET levels 2 and 3 | Yes, [with other equations in places](#mosfet-levels-2-and-3) | Yes | Yes |
+| `RG`, `RB`, `RDS`, `N`, `TT`, `JSSW`, `PBSW`, `WD` of MOSFET levels 1 to 3 | – | Yes | Yes |
+| Other MOSFET levels, except BSIM3 and BSIM4 | Error; also 8 and 14 | Error; also 8 | Error |
+
+### MOSFET levels 2 and 3
+
+What the manuals say about the same card in the other programs. None of them was run.
+
+| Program | Same | Different |
+| --- | --- | --- |
+| PSpice | The manual names the report of Vladimirescu and Liu for both levels, and does not use `UTRA` either | The gate charge conserves; choose `.options moscharge=conserving`. `XQC` is an error here |
+| LTspice | The help names the same report | The gate charge is that of Yang and Chatterjee. `UTRA` is listed for level 2 and has no effect here. `XD` is an error here |
+| HSPICE | The names of the parameters, and the structure of the equations | Without `LD` it takes 0.75 `XJ`, without `NSUB` it finds that from `GAMMA`, which turns `KAPPA` on, and without both it takes `NSUB` = 1e15. Each gives a warning here. The factor for short channels is at most 1, the constant of `ETA` is 8.14 instead of 8.15, level 2 uses `UTRA`, and `CAPOP` selects the gate charge |
+
+Without `NRD` and `NRS`, `RSH` counts for no squares in the PSpice and HSPICE dialects and for one in the others, and without
+`NLEV` the flicker noise follows `NLEV=0` in the LTspice dialect and `NLEV=2` in the others, as the manuals say. This
+holds for level 1, too.
 
 ### Statements
 
@@ -126,7 +147,10 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `.tran` with `startup`, `steady` | – | – | Error |
 | `LIN` in `.dc` | `source LIN points start stop` | Yes | Yes |
 | `LIST`, `DEC`, `PARAM` in `.dc` | Error; use `.step` | Error; use `.step` | Error; use `.step` |
-| `sweep` after an analysis, `.data`, `.alter` | Error | – | – |
+| `.data` with rows, `sweep` after `.dc`, `.tran` and `.ac`, `.dc data=name` | [Yes](analyses.md#tables-and-sweeps-of-hspice) | – | – |
+| `.data` with `MER` or `LAM`, `sweep monte=`, `.tran data=`, `.ac data=` | Error | – | – |
+| `.alter`, `.del lib` | [Yes](analyses.md#changes-to-the-netlist-with-alter) | – | – |
+| `.alter` in an included file, `.print` in `.alter`, `.del lib` with a number | Error | – | – |
 | `.step param` without a `.param` | – | – | Yes |
 | `.step` over a parameter of a model | – | Error | Error |
 | `.meas` with `from 1m to 2m` and `trig v(a)=1` | – | – | Yes |
@@ -138,6 +162,8 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `.option scalm` other than 1 | Error | – | – |
 | `.protect`, `.unprotect` | Yes | – | – |
 | `.probe`, `.backanno`, `.wave` | Warning | Warning | Warning |
+| `.four frequency harmonics v(out)` | – | Yes | Yes; the number of periods may follow, but not -1 |
+| `.noise v(out) V1` with the frequencies of the first `.ac` | Yes | Yes | – |
 | `.mc`, `.wcase`, `.savebias`, `.four` as `.fourier` | – | Error | – |
 
 ## Good to know
@@ -155,12 +181,16 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
   Monte Carlo analysis of HSPICE, which Ohmic does not have, so they give the nominal value; use
   `ohmic sweep --monte-carlo` to vary parameters.
 
+- **`.alter`.** The manual does not say whether a second block starts from the netlist as written or as the first block
+  left it, nor whether a second `.tran` replaces the first. Ohmic takes the changes as adding up, and lets an analysis
+  replace those of its kind.
+
 ## How this was chosen
 
 The rows come from the PSpice and LTspice style decks and libraries that ngspice is distributed with, and from the
 manuals of the three programs, for HSPICE that of 1998. The programs themselves were not run. Of the 23 decks in the
-folders `p-to-n-examples`, `optran` and `probe` of ngspice 47, 19 compile in the PSpice dialect and 12 in that of ngspice.
-Two of the other four need MOSFETs of level 3, and two a file that is not distributed.
+folders `p-to-n-examples`, `optran` and `probe` of ngspice 47, 21 compile in the PSpice dialect and 12 in that of ngspice.
+The other two need a file that is not distributed.
 
 | Deck | Beside ngspice 47 with `ngbehavior=psa` |
 | --- | --- |
@@ -169,4 +199,5 @@ Two of the other four need MOSFETs of level 3, and two a file that is not distri
 | `switch-oscillators_inc` | The period is 4.782 ns in both, 1e-4 apart |
 | `op-test` | Every signal within 5 %; the largest differences are internal nodes below a microvolt |
 | `OP_MCP6041` | The supply current at the start is 13 % lower, because the output stage is at the corners of two tables, which ngspice rounds |
+| `555-timer-2` | The timer `TLC555`, with MOSFETs of level 3, has a period of 3.867 ms in both, 1e-4 apart, with steps of at most 1 us |
 | `Dual-NMOS-amp` | Runs to the end; ngspice stops at 26 ms |

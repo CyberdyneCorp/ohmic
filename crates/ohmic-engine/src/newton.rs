@@ -84,8 +84,11 @@ const LARGEST_LOSS: f64 = 1e-2;
 /// How far rounding may move a voltage, relative to it, before the circuit is
 /// solved with more digits.
 const LARGEST_ROUNDING: f64 = 1e-9;
-/// The same in units of `vntol`, for voltages near zero.
-const LARGEST_ROUNDING_AT_ZERO: f64 = 1e-3;
+/// The same in volts, for voltages near zero.
+const LARGEST_ROUNDING_AT_ZERO: f64 = 1e-9;
+/// The same in units of `vntol`, if that is more. A tight `vntol` does not count,
+/// because the usual rounding in a circuit of several volts would exceed it.
+const LARGEST_ROUNDING_IN_VNTOL: f64 = 1e-3;
 
 /// `dq/dt = rate * q + history`.
 #[derive(Clone, Copy, Debug)]
@@ -377,7 +380,15 @@ impl Newton {
     /// Solves the equations of the last iteration, linearised, for another right
     /// side. `values` has an entry for ground, which is left alone.
     pub(crate) fn solve_linearised(&mut self, values: &mut [f64]) {
-        self.solver.solve(&mut values[1..]);
+        self.active_solver().solve(&mut values[1..]);
+    }
+
+    /// The solver that holds the present factors.
+    fn active_solver(&mut self) -> &mut dyn SparseLu<f64> {
+        match &mut self.exact {
+            Some(exact) if self.is_exact => exact.as_mut(),
+            _ => self.solver.as_mut(),
+        }
     }
 
     /// Adds the update to the solution, whose residual was `residual`. Returns
@@ -547,10 +558,9 @@ impl Newton {
             self.factored.extend_from_slice(&self.values);
         }
         self.residual.iter_mut().for_each(|value| *value = -*value);
-        match &mut self.exact {
-            Some(exact) if self.is_exact => exact.solve(&mut self.residual[1..]),
-            _ => self.solver.solve(&mut self.residual[1..]),
-        }
+        let mut residual = std::mem::take(&mut self.residual);
+        self.active_solver().solve(&mut residual[1..]);
+        self.residual = residual;
         match self.residual.iter().position(|step| !step.is_finite()) {
             Some(row) => Err(SimError::NonFinite { unknown: name(topology, row) }),
             None => Ok(()),
@@ -601,7 +611,7 @@ impl Newton {
         let is_node = |unknown: usize| topology.unknowns[unknown].kind == UnknownKind::Voltage;
         self.sample_rounding(x, is_node);
         self.solver.solve(&mut self.terms[1..]);
-        let floor = LARGEST_ROUNDING_AT_ZERO * circuit.options.vntol;
+        let floor = LARGEST_ROUNDING_AT_ZERO.max(LARGEST_ROUNDING_IN_VNTOL * circuit.options.vntol);
         let mut errors = x.iter().zip(&self.terms).enumerate().skip(1);
         errors
             .any(|(at, (x, error))| is_node(at) && error.abs() > LARGEST_ROUNDING * x.abs() + floor)

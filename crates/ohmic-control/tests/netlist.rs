@@ -273,6 +273,29 @@ fn altermod_finds_the_model_of_a_device() {
     compare(circuit, script, &[(0.75, 1e-9)]);
 }
 
+/// ngspice has no such parameter then. Saying nothing would look like a result.
+#[test]
+fn altermod_refuses_what_has_no_effect() {
+    let circuit = "Levels\nvd d 0 2\nvg g 0 3\nm1 d g 0 0 mm w=10u l=2u\nz1 d 0 0 mz\n\
+                   .model mm nmos level=3 vto=1 tox=20n\n.model mz nmf\n";
+    for (change, reason) in [
+        ("mm lambda = 0.1", "`lambda` has no effect"),
+        ("mm ucrit = 1k", "`ucrit`"),
+        ("mm level = 2", "`level`"),
+        ("mz fc = 0.3", "`fc`"),
+    ] {
+        let (_, shown) = run(circuit, &format!("altermod {change}\nop"));
+        assert_eq!(shown.errors.len(), 1, "{change}: {:?}", shown.errors);
+        assert!(shown.errors[0].contains(reason), "{change}: {:?}", shown.errors);
+    }
+    let (_, shown) = run(circuit, "altermod mm theta = 0.1\naltermod mz beta = 1m\nop");
+    assert!(shown.errors.is_empty(), "{:?}", shown.errors);
+    // The reason why `lambda` is left out names `kappa`, which works.
+    let both = circuit.replace("vto=1", "vto=1 lambda=0.1");
+    let (_, shown) = run(&both, "altermod mm kappa = 0.4\nop");
+    assert!(shown.errors.is_empty(), "{:?}", shown.errors);
+}
+
 #[test]
 fn a_temperature_sweep_reaches_every_expression() {
     let circuit = "Temper\n.param rt={1k+10*temper}\nv1 1 0 1\nr1 1 2 1k\nr2 2 0 {rt}\n";
