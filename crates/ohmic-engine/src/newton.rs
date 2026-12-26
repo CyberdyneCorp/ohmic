@@ -77,6 +77,10 @@ impl<'a> Problem<'a> {
     }
 }
 
+/// How much of a voltage the last digit of the matrix entries may decide before
+/// the circuit is solved with more digits. The next iteration corrects an error
+/// of this size, as the residual has all its digits.
+const LARGEST_LOSS: f64 = 1e-2;
 /// How far rounding may move a voltage, relative to it, before the circuit is
 /// solved with more digits.
 const LARGEST_ROUNDING: f64 = 1e-9;
@@ -581,7 +585,7 @@ impl Newton {
     fn matrix_lacks_digits(&mut self) -> bool {
         if self.lacks_digits.is_none() {
             let solver = self.solver.as_mut();
-            self.lacks_digits = Some(lacks_digits(solver, &self.map, &self.factored));
+            self.lacks_digits = Some(lacks_digits(solver, &self.map, &self.factored, LARGEST_LOSS));
         }
         self.lacks_digits == Some(true)
     }

@@ -24,9 +24,6 @@ use crate::matrix::MatrixMap;
 /// How much a solution may change, relative to its size, when the last digit
 /// of every device value does.
 const LARGEST_CHANGE: f64 = 1e-2;
-/// How much the last digit of the matrix entries may change a voltage, relative
-/// to it, before the matrix is factored with more digits.
-const LARGEST_LOSS: f64 = 1e-5;
 
 /// How many matrices one check of the digits is good for.
 const MATRICES_PER_CHECK: u32 = 16;
@@ -186,12 +183,13 @@ impl Derivatives<'_> {
 }
 
 /// Whether the last digit of the matrix `values` decides more of a voltage than
-/// it may, for a right-hand side without any pattern. `solver` has factored them
+/// the share `limit`, for a right-hand side without any pattern. `solver` has factored them
 /// without complaint.
 pub(crate) fn lacks_digits<N: Scalar>(
     solver: &mut dyn SparseLu<N>,
     map: &MatrixMap,
     values: &[N],
+    limit: f64,
 ) -> bool {
     let pattern = map.pattern();
     let mut digits = Digits::default();
@@ -207,7 +205,7 @@ pub(crate) fn lacks_digits<N: Scalar>(
     solver.solve(&mut change);
     map.diagonals().iter().any(|&(node, _)| {
         let at = node.index() - 1;
-        change[at].magnitude() > LARGEST_LOSS * sample[at].magnitude()
+        change[at].magnitude() > limit * sample[at].magnitude()
     })
 }
 

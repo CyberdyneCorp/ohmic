@@ -14,6 +14,10 @@ use crate::op::Search;
 use crate::output::{self, RowWriter};
 use crate::solver;
 
+/// How much of a voltage the last digit of the matrix entries may decide before
+/// the matrix is factored with more digits. Nothing corrects the solution here.
+const LARGEST_LOSS: f64 = 1e-5;
+
 /// A circuit linearised about its operating point.
 pub(crate) struct Linearised<'a> {
     /// The circuit.
@@ -136,8 +140,9 @@ impl<'a> Linearised<'a> {
         {
             return answer;
         }
-        let answer = lacks_digits(self.solver.as_mut(), self.newton.map(), &self.values)
-            && self.prepare_exact();
+        let answer =
+            lacks_digits(self.solver.as_mut(), self.newton.map(), &self.values, LARGEST_LOSS)
+                && self.prepare_exact();
         self.checked = Some((omega, answer));
         answer
     }
