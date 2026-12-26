@@ -67,7 +67,7 @@
   font-size: var(--text-small);
 }
 
-.docs-frame summary {
+.docs-frame > details summary {
   font-weight: 700;
   cursor: pointer;
 }
@@ -76,13 +76,13 @@
   display: none;
 }
 
-.docs-frame details ul {
+.docs-frame > details ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.docs-frame details li a {
+.docs-frame > details li a {
   display: block;
   padding: 0.3rem var(--space-3);
   border-left: 2px solid var(--seam);
@@ -90,12 +90,12 @@
   text-decoration: none;
 }
 
-.docs-frame details li a:hover {
+.docs-frame > details li a:hover {
   border-color: var(--ink);
   text-decoration: underline;
 }
 
-.docs-frame details li a[aria-current] {
+.docs-frame > details li a[aria-current] {
   border-left: 5px solid var(--accent);
   padding-left: calc(var(--space-3) - 3px);
   background: var(--panel);
@@ -165,8 +165,8 @@
   }
 
   /* Large enough for a finger. */
-  .docs-frame summary,
-  .docs-frame details li a {
+  .docs-frame > details summary,
+  .docs-frame > details li a {
     padding-block: var(--space-2);
   }
 }
@@ -299,10 +299,53 @@
   text-align: center;
 }
 
+/* The circuits have the colours of the schematic editor. */
 .drawing {
   display: block;
   max-width: 100%;
   height: auto;
+  color: var(--ink);
+}
+
+.drawing text {
+  font-family: var(--font-panel);
+}
+
+.drawing .sch-wire,
+.drawing .sch-flag {
+  stroke: var(--channel-2-panel);
+}
+
+.drawing :is(.sch-junction, .sch-flag-text) {
+  fill: var(--channel-2-panel);
+}
+
+.docs .output {
+  white-space: pre-wrap;
+}
+
+/* An answer that waits to be opened. */
+.docs .fold {
+  max-width: 44rem;
+  margin: 0 0 var(--space-4);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--edge);
+  background: var(--panel);
+}
+
+.docs .fold summary {
+  margin: 0 calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-4);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.docs .fold > :is(p, ul, pre) {
+  margin: var(--space-1) 0 var(--space-3);
+}
+
+.docs .fold code {
+  overflow-wrap: anywhere;
 }
 
 .docs-origin {
@@ -381,5 +424,11 @@
 
   .docs tr {
     break-inside: avoid;
+  }
+
+  /* On paper nobody can open an answer. */
+  .docs .fold::details-content {
+    content-visibility: visible;
+    height: auto;
   }
 }

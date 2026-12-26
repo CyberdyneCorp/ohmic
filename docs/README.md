@@ -41,7 +41,8 @@ it, change it, and open it in the simulator. Name the signals worth seeing with 
 netlist with a `.control` script has no buttons, as only the program runs scripts.
 
 Two tests run every such block: `just test` with the program, where a warning is a failure too, and `just web-test` with the
-simulator of the page. Use ` ```spice ` for lines that are not a whole netlist.
+simulator of the page. A block that starts with ` ```text output ` below the netlist shows lines of what the program prints for it. Every line must be there, and
+every error and warning of the run must be among them. So a netlist may fail when the text says how. Use ` ```spice ` for lines that are not a whole netlist.
 
 ## Numbers
 
@@ -61,6 +62,15 @@ After 1 ms the voltage is 3.16 V<!-- = after -->.
 | `<!-- = thd v(out) -->` | The distortion that `.four` finds, as in `4.8 %` |
 | `<!-- = after point 2 -->` | Any of these at another point of a `.step` sweep. The first is point 0 |
 
+The text often asks the reader to change something. The comment can do the same:
+
+| Comment | The number comes from |
+| --- | --- |
+| `<!-- = after with R1 in out 2k -->` | The netlist with this line in place of the one that starts with the same word. ` ; ` separates several lines |
+| `<!-- = after without C2 -->` | The netlist without this line |
+| `<!-- = tenth adding .meas ac tenth when vdb(out)=-20 -->` | The netlist with one more line |
+| `<!-- = circuit 1: after -->` | The first netlist of the page, in place of the one above |
+
 Units can have a prefix from `f` to `G`, as in `693 us` or `-2.0 mA`. For anything else, write a `.meas` statement.
 
 ## Programs
@@ -79,7 +89,22 @@ are not tested: run them yourself.
 
 `![A divider: two resistors in series](divider.svg)` shows an SVG file beside the page. The text in brackets describes it
 for those who cannot see it. The drawing becomes part of the page, so draw with `currentColor`, which follows the theme. Scripts, styles and
-links are not allowed in it, and neither are other kinds of pictures. HTML in Markdown is not allowed either, except comments.
+links are not allowed in it, and neither are other kinds of pictures.
+
+The circuits of the tutorial are drawn with the symbols of the schematic editor. Describe a new one in
+`web/scripts/docs/drawings/circuits.ts` and run `npm run drawings`, which writes the SVG files. A test compares every drawing with the netlist
+that follows it in the text: parts, values and connections.
+
+HTML in Markdown is not allowed, except comments and an answer that opens on demand:
+
+```text
+<details>
+<summary>Answer</summary>
+
+Markdown, with empty lines around it.
+
+</details>
+```
 
 ## Style
 

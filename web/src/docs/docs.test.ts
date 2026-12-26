@@ -113,10 +113,21 @@ describe("Markdown", () => {
 
   test("comments vanish, and other HTML is refused", async () => {
     const { html, sections } = await render("# T\n\nIt is 3 V<!-- = op v(a) -->.\n\n<!-- note -->\n", nowhere);
-    expect(html).toContain("It is 3 V.");
+    expect(html).toContain("It is 3\u00a0V.");
     expect(html).not.toContain("<!--");
     expect(sections[0]?.text).toBe("It is 3 V.");
     await expect(render("# T\n\na <b>c</b>\n", nowhere)).rejects.toThrow("not supported");
+  });
+
+  test("an answer opens on demand", async () => {
+    const answer = "<details>\n<summary>Answer</summary>\n\nIt is `1`.\n\n</details>\n";
+    const { html, sections } = await render(`# T\n\n${answer}\nText\n`, nowhere);
+    document.body.innerHTML = html;
+    expect(document.querySelector("details summary")?.textContent).toBe("Answer");
+    expect(document.querySelector("details p code")?.textContent).toBe("1");
+    expect(document.querySelectorAll("body > p")).toHaveLength(1);
+    expect(sections[0]?.text).toContain("It is 1.");
+    await expect(render(`# T\n\n${answer.replace("</details>", "")}`, nowhere)).rejects.toThrow("not closed");
   });
 
   test("drawings are described and have no scripts", async () => {
@@ -151,6 +162,40 @@ describe("numbers in the text", () => {
     const [claim] = claims(`It is ${text}<!-- = x -->.`);
     expect(claim?.value).toBeCloseTo(value, 12);
     expect((claim?.tolerance ?? 0) / tolerance).toBeCloseTo(1, 4);
+  });
+
+  describe("from a changed netlist", () => {
+    const deck = "t\nR1 a 0 1k\n.meas tran x max v(a)\n.meas tran y min v(a)\n.end\n";
+    const netlist = (query: string) =>
+      readDecks(`\`\`\`spice deck\n${deck}\`\`\`\n1 V<!-- = ${query} -->`)[0]?.claims[0]?.netlist;
+
+    test.each([
+      ["x", deck],
+      ["x with r1 a 0 $&", deck.replace("R1 a 0 1k", () => "r1 a 0 $&")],
+      ["x with .meas tran y pp v(a)", deck.replace("min", "pp")],
+      ["x with R1 a 0 2 ; .meas tran x min v(a)", deck.replace("1k", "2").replace("max", "min")],
+      ["x without R1", deck.replace("R1 a 0 1k\n", "")],
+      ["x adding .op", deck.replace(".end", ".op\n.end")],
+    ])("%s", (query, expected) => {
+      expect(netlist(query)).toBe(expected);
+    });
+
+    test("a line that is not there, or not alone", () => {
+      expect(() => netlist("x with R2 a 0 1")).toThrow("no single line");
+      expect(() => netlist("x without .meas tran")).toThrow("no single line");
+    });
+
+    test("another netlist of the page", () => {
+      const both = `\`\`\`spice deck\nfirst\n\`\`\`\n\`\`\`spice deck\nsecond\n\`\`\`\n`;
+      const [, second] = readDecks(`${both}1 V<!-- = circuit 1: x --> and 2 V<!-- = x -->`);
+      expect(second?.claims.map(({ netlist }) => netlist)).toEqual(["first\n", "second\n"]);
+      expect(() => readDecks(`${both}1 V<!-- = circuit 3: x -->`)).toThrow("no circuit 3");
+    });
+  });
+
+  test("the output below a netlist belongs to it", () => {
+    const [deck] = readDecks("```spice deck\nt\n```\n\n```text output\nerror: a\n\n1 V\n```\n");
+    expect(deck?.output).toEqual(["error: a", "1 V"]);
   });
 
   test("mistakes are told", () => {

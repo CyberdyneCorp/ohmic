@@ -40,6 +40,8 @@ export interface Surroundings {
 
 /** Marks a whole netlist that runs. GitHub only looks at the first word. */
 export const DECK = "spice deck";
+/** Marks what the program prints for the netlist above. */
+export const OUTPUT = "text output";
 
 /** Whether the page can run a netlist: scripts and compiled models need the program. */
 export const runsHere = (netlist: string): boolean => !/^\s*\.(control|osdi|pre_osdi)\b/im.test(netlist);
@@ -93,6 +95,9 @@ function codeBlock(text: string, language: string): string {
   if (language === "spice") {
     return `<pre class="deck" tabindex="0" aria-label="Lines of a netlist"><code>${netlistHtml(text, false)}</code></pre>`;
   }
+  if (language === OUTPUT) {
+    return `<pre class="shell output" tabindex="0" aria-label="Output of the program"><code>${escape(text)}</code></pre>`;
+  }
   const [name, label] = isShell(language) ? ["shell", "Terminal"] : ["code", "Code"];
   return `<pre class="${name}" tabindex="0" aria-label="${label}"><code>${codeHtml(text, language)}</code></pre>`;
 }
@@ -106,6 +111,24 @@ function drawing(svg: string, description: string): string {
   return svg.slice(svg.indexOf("<svg")).trim().replace("<svg", `<svg class="drawing" ${label}`);
 }
 
+/** Comments vanish. A part that opens on demand, such as an answer, is the only HTML that a text may have. */
+function htmlOf(text: string): string {
+  const [, summary] = /^<details>\s*<summary>([^<>]+)<\/summary>\s*$/.exec(text) ?? [];
+  if (summary !== undefined) return `<details class="fold"><summary>${summary}</summary>\n`;
+  if (/^<\/details>\s*$/.test(text)) return "</details>\n";
+  if (/^\s*(<!--[\s\S]*?-->\s*)+$/.test(text)) return "";
+  throw new Error(`HTML in Markdown is not supported: ${text.trim()}`);
+}
+
+function checkFolds(html: string): void {
+  const count = (tag: string) => html.split(tag).length;
+  if (count("<details") !== count("</details>")) throw new Error("a <details> is not closed");
+}
+
+/** No line ends between a number and its unit. */
+const keepUnits = (text: string): string =>
+  text.replace(/(\d) (?=(?:[fpnuµmkMG]?(?:V|A|Ω|s|Hz|F|H|W)|dB|%)(?!\p{L}))/gu, "$1\u00a0");
+
 export async function render(markdown: string, surroundings: Surroundings): Promise<Content> {
   const anchor = slugger();
   const headings: Heading[] = [];
@@ -115,6 +138,7 @@ export async function render(markdown: string, surroundings: Surroundings): Prom
   const tokens = parser.lexer(markdown);
   await Promise.all(
     parser.walkTokens(tokens, async (token) => {
+      if (token.type === "text" && !token["tokens"]) token["text"] = keepUnits(token["text"]);
       if (token.type === "code" && token["lang"] === DECK) circuits.set(token["text"], await circuitHtml(token["text"]));
     }),
   );
@@ -153,12 +177,12 @@ export async function render(markdown: string, surroundings: Surroundings): Prom
         return drawing(surroundings.picture(href), text);
       },
       html({ text }) {
-        if (/^\s*(<!--[\s\S]*?-->\s*)+$/.test(text)) return "";
-        throw new Error(`HTML in Markdown is not supported: ${text.trim()}`);
+        return htmlOf(text);
       },
     },
   });
   const html = parser.parser(tokens);
+  checkFolds(html);
   const first = tokens.find(({ type }) => type === "paragraph");
   return {
     title: headings[0]?.text ?? "",

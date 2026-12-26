@@ -537,7 +537,33 @@ fn ratings_in_a_model_are_a_warning() {
     assert_eq!(ran.code, 2, "a typing error is not a rating");
 }
 
-/// Every block marked `spice deck` in the documentation is a complete netlist.
+/// Runs a netlist of the documentation. `output` holds lines of what the program prints, with every
+/// error and warning, so that none goes unnoticed.
+fn check_documented(deck: &str, output: &str) -> Result<(), String> {
+    let ran = with_deck(&["run", "-"], deck);
+    let printed: Vec<&str> = ran.stdout.lines().chain(ran.stderr.lines()).map(str::trim).collect();
+    let shown: Vec<&str> = output.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    if let Some(line) = shown.iter().find(|line| !printed.contains(line)) {
+        return Err(format!(
+            "the program does not print `{line}`, but\n{}\n{}",
+            ran.stdout, ran.stderr
+        ));
+    }
+    let is_message = |line: &&&str| {
+        ["error:", "error[", "warning:", "warning["].iter().any(|start| line.starts_with(start))
+    };
+    if let Some(line) = printed.iter().filter(is_message).find(|line| !shown.contains(line)) {
+        return Err(format!("the text does not tell of `{line}`"));
+    }
+    let fails = shown.iter().any(|line| line.starts_with("error:") || line.starts_with("error["));
+    if fails == (ran.code == 0) {
+        return Err(format!("exit code {}", ran.code));
+    }
+    Ok(())
+}
+
+/// Every block marked `spice deck` in the documentation is a complete netlist. A block `text output`
+/// right below it, or below the text that follows, shows what the program prints.
 #[test]
 fn netlists_in_the_documentation_work() {
     let mut decks = 0;
@@ -548,10 +574,16 @@ fn netlists_in_the_documentation_work() {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();
-            for block in text.split("```spice deck\n").skip(1) {
-                let deck = block.split("```").next().unwrap();
-                let ran = with_deck(&["run", "-", "--strict"], deck);
-                assert_eq!(ran.code, 0, "{}:\n{deck}\n{}", path.display(), ran.stderr);
+            for rest in text.split("```spice deck\n").skip(1) {
+                let (deck, below) = rest.split_once("```").unwrap();
+                let output: Vec<&str> = below
+                    .split("```text output\n")
+                    .skip(1)
+                    .filter_map(|block| block.split("```").next())
+                    .collect();
+                if let Err(problem) = check_documented(deck, &output.concat()) {
+                    panic!("{}:\n{deck}\n{problem}", path.display());
+                }
                 decks += 1;
             }
         }

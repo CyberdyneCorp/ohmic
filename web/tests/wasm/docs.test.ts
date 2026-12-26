@@ -3,8 +3,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
-import { evaluate, readDecks } from "../../scripts/docs/claims";
+import { type Claim, evaluate, readDecks } from "../../scripts/docs/claims";
 import { runsHere } from "../../scripts/docs/markdown";
+import type { SimulationResult } from "../../src/contracts";
 import { loadWasm, root, simulate } from "./load";
 
 beforeAll(async () => {
@@ -25,16 +26,35 @@ test("the netlists are found", () => {
   expect(decks.length).toBeGreaterThanOrEqual(18);
 });
 
+/** Every error and warning, in the words of the program without what it puts before them. */
+function messages(result: SimulationResult): string[] {
+  const told = result.diagnostics.map(({ message, hint }) => (hint ? `${message}; ${hint}` : message));
+  const points = result.points.flatMap(({ error, analyses }) => [
+    error,
+    ...analyses.flatMap(({ error, measurements }) => [error, ...measurements.map(({ error }) => error)]),
+  ]);
+  return [...told, ...points.filter((error) => error !== null)];
+}
+
+const withoutPrefix = (line: string) => line.replace(/^(error|warning)(\[\w+\])?: (point \d+ \(.*?\): )?([a-z]+: )?/, "");
+
+function check({ line, written, value, tolerance, query, netlist }: Claim, result: SimulationResult): void {
+  const found = evaluate(result, query);
+  const difference = Math.abs(found - value);
+  expect(difference, `line ${line}: ${written}, but it is ${found} in\n${netlist}`).toBeLessThanOrEqual(tolerance);
+}
+
 describe("netlists that the page can run", () => {
-  test.each(decks.filter(({ netlist }) => runsHere(netlist)))("$file, line $line", ({ netlist, claims }) => {
+  test.each(decks.filter(({ netlist }) => runsHere(netlist)))("$file, line $line", ({ netlist, output, claims }) => {
     const result = simulate(netlist);
-    expect(result.diagnostics).toEqual([]);
-    expect(result.status).toBe("done");
-    const failed = result.points.flatMap(({ analyses }) => analyses.flatMap(({ measurements }) => measurements));
-    expect(failed.filter(({ error }) => error !== null)).toEqual([]);
-    for (const { line, written, value, tolerance, query } of claims) {
-      const found = evaluate(result, query);
-      expect(Math.abs(found - value), `line ${line}: ${written}, but it is ${found}`).toBeLessThanOrEqual(tolerance);
+    const shown = output.filter((line) => /^(error|warning)/.test(line));
+    expect(messages(result).sort()).toEqual(shown.map(withoutPrefix).sort());
+    if (!shown.some((line) => line.startsWith("error"))) expect(result.status).toBe("done");
+    const changed = new Map([[netlist, result]]);
+    for (const claim of claims) {
+      const own = changed.get(claim.netlist) ?? simulate(claim.netlist);
+      changed.set(claim.netlist, own);
+      check(claim, own);
     }
   });
 });
