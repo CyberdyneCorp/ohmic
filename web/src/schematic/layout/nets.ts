@@ -109,31 +109,37 @@ function findHeights(parts: Part[], fixed: Map<string, number>): Map<string, num
   return heights;
 }
 
-/** The length of the shortest way of the signal from the sources to every node. */
-function findLevels(parts: Part[], isRail: (node: string) => boolean, supplies: Set<Part>): Map<string, number> {
+/** The nodes of the parts where the signal starts. */
+function firstNodes(parts: Part[], supplies: Set<Part>): string[] {
   const sources = parts.filter((part) => isSource(part) && !supplies.has(part));
   const isSignal = ({ values }: Part) => values["wave"] !== "DC" || (values["ac"] ?? "") !== "";
   const first = sources.some(isSignal) ? sources.filter(isSignal) : sources;
   const start = first.length > 0 ? first : parts.slice(0, 1);
-  const levels = new Map<string, number>();
-  let edge = start.flatMap(({ nodes }) => Object.values(nodes)).filter((node) => !isRail(node));
-  for (const node of edge) levels.set(node, 0);
-  const byNode = new Map<string, Part[]>();
+  return start.flatMap(({ nodes }) => Object.values(nodes));
+}
+
+/** For each node, those that parts drive from there. */
+function drivenNodes(parts: Part[]): Map<string, string[]> {
+  const driven = new Map<string, string[]>();
   for (const part of parts) {
-    for (const node of new Set(Object.values(part.nodes))) byNode.set(node, [...(byNode.get(node) ?? []), part]);
-  }
-  for (let level = 1; edge.length > 0; level++) {
-    const next: string[] = [];
-    for (const node of edge) {
-      for (const part of byNode.get(node) ?? []) {
-        for (const [pin, other] of Object.entries(part.nodes)) {
-          if (levels.has(other) || isRail(other) || inputsOf(part).includes(pin)) continue;
-          levels.set(other, level);
-          next.push(other);
-        }
-      }
+    const inputs = inputsOf(part);
+    const outputs = Object.entries(part.nodes).flatMap(([pin, node]) => (inputs.includes(pin) ? [] : [node]));
+    for (const node of new Set(Object.values(part.nodes))) {
+      driven.set(node, [...(driven.get(node) ?? []), ...outputs]);
     }
-    edge = next;
+  }
+  return driven;
+}
+
+/** The length of the shortest way of the signal from the sources to every node. */
+function findLevels(parts: Part[], isRail: (node: string) => boolean, supplies: Set<Part>): Map<string, number> {
+  const levels = new Map<string, number>();
+  const driven = drivenNodes(parts);
+  let edge = firstNodes(parts, supplies);
+  for (let level = 0; edge.length > 0; level++) {
+    const reached = new Set(edge.filter((node) => !levels.has(node) && !isRail(node)));
+    for (const node of reached) levels.set(node, level);
+    edge = [...reached].flatMap((node) => driven.get(node) ?? []);
   }
   return levels;
 }

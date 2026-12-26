@@ -41,6 +41,25 @@ export interface Drawn {
   parted: number[][];
 }
 
+/** Groups of a net that wires connect. */
+interface Island {
+  members: number[];
+  pieces: Piece[];
+}
+
+/** Adds the groups that a tree of wires touches to it, and those that these touch in turn. */
+function takeTouched(tree: Set<number>, groups: number[], cells: number[][]): number[] {
+  const taken: number[] = [];
+  const isTouched = (index: number) =>
+    !taken.includes(index) && cells[index]?.some((cell) => tree.has(cell));
+  for (;;) {
+    const next = groups.find(isTouched);
+    if (next === undefined) return taken;
+    taken.push(next);
+    for (const cell of cells[next] ?? []) tree.add(cell);
+  }
+}
+
 export class Router {
   readonly #left: number;
   readonly #top: number;
@@ -115,33 +134,33 @@ export class Router {
   join(node: number, groups: GridPoint[][]): Drawn {
     const cells = groups.map((places) => places.map(({ x, y }) => this.#index(x, y)));
     const pieces: Piece[] = [];
-    const parted: number[][] = [];
+    const islands: Island[] = [];
     let left = groups.map((_, index) => index);
     while (left.length > 0) {
       // Usually once: all groups but the first are reached from there.
-      const [start = 0, ...others] = left;
-      const tree = new Set(cells[start]);
-      const island = [start];
-      left = others;
-      for (;;) {
-        // One that is reached may lie on another one, which then belongs to it as well.
-        for (let count = -1; count !== island.length; ) {
-          count = island.length;
-          for (const index of left) {
-            if (!cells[index]?.some((cell) => tree.has(cell))) continue;
-            island.push(index);
-            for (const cell of cells[index] ?? []) tree.add(cell);
-          }
-          left = left.filter((index) => !island.includes(index));
-        }
-        const goals = left.flatMap((index) => cells[index] ?? []);
-        const path = goals.length > 0 ? this.#search(tree, goals, node) : null;
-        if (!path) break;
-        pieces.push(...this.#lay(path, node, tree));
-      }
-      if (parted.length > 0 || left.length > 0) parted.push(island);
+      const island = this.#grow(left, cells, node);
+      pieces.push(...island.pieces);
+      islands.push(island);
+      left = left.filter((index) => !island.members.includes(index));
     }
-    return { pieces, parted };
+    return { pieces, parted: islands.length > 1 ? islands.map(({ members }) => members) : [] };
+  }
+
+  /** Draws wires from the first of these groups to every other one that it can reach. */
+  #grow([start = 0, ...others]: number[], cells: number[][], node: number): Island {
+    const tree = new Set(cells[start]);
+    const members = [start];
+    const pieces: Piece[] = [];
+    let left = others;
+    for (;;) {
+      const touched = takeTouched(tree, left, cells);
+      members.push(...touched);
+      left = left.filter((index) => !touched.includes(index));
+      const goals = left.flatMap((index) => cells[index] ?? []);
+      const path = goals.length > 0 ? this.#search(tree, goals, node) : null;
+      if (!path) return { members, pieces };
+      pieces.push(...this.#lay(path, node, tree));
+    }
   }
 
   /** Takes wires that are there already. */

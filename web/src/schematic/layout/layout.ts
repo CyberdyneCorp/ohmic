@@ -33,7 +33,9 @@ function effortFor(parts: number): Effort {
 }
 
 /** Nets with more pins than this get labels. The first that leaves no tangle is taken. */
-const MOST_PINS = [9, 5, 3, 2];
+const MOST_PINS = [9, 5, 3];
+/** If all of them do. */
+const FEWEST = 2;
 
 const SKETCH: Effort = { attempts: 1, passes: 2, retries: 0, isLarge: true, isSketch: true };
 /** Up to here there is nothing to entangle. */
@@ -48,23 +50,38 @@ export function drawPlan(plan: Plan): SchematicDocument {
 
 /** Gives labels to more and more nets, until few wires cross and nothing covers anything. */
 function drawWired(plan: Plan): SchematicDocument {
-  const count = plan.parts.length;
-  const effort = effortFor(count);
-  // Of a large circuit there is only one attempt, which is no more work than a sketch.
-  const first = effort.isLarge ? effort : SKETCH;
-  let best: { drawn: SchematicDocument; overlap: number } | null = null;
+  const effort = effortFor(plan.parts.length);
+  return effort.isLarge ? drawOfLarge(plan, effort) : drawOfSmall(plan, effort);
+}
+
+const isEntangled = (drawn: SchematicDocument, { parts }: Plan): boolean =>
+  measure(drawn).crossings > 4 + parts.length / 4;
+
+/** There is only one attempt, which is no more work than a sketch. */
+function drawOfLarge(plan: Plan, effort: Effort): SchematicDocument {
+  for (const most of MOST_PINS) {
+    const drawn = drawWith(plan, netsOfParts(plan.parts, most), effort);
+    if (!isEntangled(drawn, plan)) return drawn;
+  }
+  return drawWith(plan, netsOfParts(plan.parts, FEWEST), effort);
+}
+
+/** The best drawing with some choice of labels, where a sketch tells which are not worth it. */
+function drawOfSmall(plan: Plan, effort: Effort): SchematicDocument {
+  const isPromising = (nets: Nets) =>
+    plan.parts.length <= SIMPLE || !isEntangled(drawWith(plan, nets, SKETCH), plan);
+  let best: SchematicDocument | null = null;
+  let least = Number.POSITIVE_INFINITY;
   for (const most of MOST_PINS) {
     const nets = netsOfParts(plan.parts, most);
-    const isLast = most === MOST_PINS.at(-1);
-    const sketch = count > SIMPLE && !isLast ? drawWith(plan, nets, first) : null;
-    if (sketch && measure(sketch).crossings > 4 + count / 4) continue;
-    if (sketch && effort.isLarge) return sketch;
+    if (!isPromising(nets)) continue;
     const drawn = drawWith(plan, nets, effort);
     const { overlap } = measure(drawn);
-    if (best === null || overlap < best.overlap) best = { drawn, overlap };
-    if (overlap === 0 || effort.isLarge) break;
+    if (overlap === 0) return drawn;
+    if (overlap < least) [best, least] = [drawn, overlap];
   }
-  return best?.drawn ?? drawWith(plan, netsOfParts(plan.parts, 2), effort);
+  const last = drawWith(plan, netsOfParts(plan.parts, FEWEST), effort);
+  return best && least <= measure(last).overlap ? best : last;
 }
 
 /** Whether every pin has the node that it should have, and every current probe one pin. */
@@ -130,30 +147,51 @@ function clustersOf(items: Item[], nets: Nets): Item[][] {
 }
 
 function bestCluster(items: Item[], nets: Nets, wishes: Wishes, effort: Effort): Cluster {
-  const { attempts, retries, passes, isLarge } = effort;
-  let best = { cluster: null as Cluster | null, cost: Number.POSITIVE_INFINITY, overlap: 0 };
+  const { attempts, retries, isLarge } = effort;
+  let best: Judged | null = null;
   const attempt = (seed: number, isRoomy: boolean) => {
-    const placement = startPlacement(items, nets, passes, seed, { isLarge, isRoomy });
-    const rounds = isRoomy && !effort.isSketch ? REPAIRS : 0;
-    let [last, stuck] = [Number.POSITIVE_INFINITY, 0];
-    for (let round = 0; round <= rounds; round++) {
-      const cluster = wireUp(items, placement.spots, nets, wishes);
-      const { cost, overlap, collisions } = judge(cluster);
-      if (cost < best.cost) best = { cluster, cost, overlap };
-      stuck = overlap < last ? 0 : stuck + 1;
-      last = overlap;
-      if (overlap === 0 || stuck === 2) return;
-      if (round < rounds) placement.repair(collisions.map(({ box }) => box));
+    for (const drawing of drawingsFrom(seed, isRoomy, items, nets, wishes, effort)) {
+      if (!best || drawing.cost < best.cost) best = drawing;
     }
+    return best;
   };
-  for (let seed = 0; seed < (items.length === 1 ? 1 : attempts); seed++) attempt(seed, isLarge);
-  for (let seed = 0; seed < retries && best.overlap > 0; seed++) attempt(seed, true);
-  if (!best.cluster) throw new Error("a cluster needs an attempt");
-  return best.cluster;
+  let found = attempt(0, isLarge);
+  for (let seed = 1; seed < (items.length === 1 ? 1 : attempts); seed++) found = attempt(seed, isLarge);
+  for (let seed = 0; seed < retries && found && found.overlap > 0; seed++) found = attempt(seed, true);
+  if (!found) throw new Error("a cluster needs an attempt");
+  return found.cluster;
+}
+
+/** One start, and what comes of it when parts that something covers move away. */
+function* drawingsFrom(
+  seed: number,
+  isRoomy: boolean,
+  items: Item[],
+  nets: Nets,
+  wishes: Wishes,
+  effort: Effort,
+): Generator<Judged> {
+  const { passes, isLarge, isSketch } = effort;
+  const placement = startPlacement(items, nets, passes, seed, { isLarge, isRoomy });
+  const rounds = isRoomy && !isSketch ? REPAIRS : 0;
+  let [last, stuck] = [Number.POSITIVE_INFINITY, 0];
+  for (let round = 0; ; round++) {
+    const drawing = judge(wireUp(items, placement.spots, nets, wishes));
+    yield drawing;
+    stuck = drawing.overlap < last ? 0 : stuck + 1;
+    last = drawing.overlap;
+    if (last === 0 || stuck === 2 || round === rounds) return;
+    placement.repair(drawing.collisions.map(({ box }) => box));
+  }
+}
+
+interface Judged extends Pick<Quality, "overlap" | "collisions"> {
+  cluster: Cluster;
+  cost: number;
 }
 
 /** What a drawing is worth, the less the better. */
-function judge(cluster: Cluster): Pick<Quality, "overlap" | "collisions"> & { cost: number } {
+function judge(cluster: Cluster): Judged {
   const parts = cluster.items.map(({ part }) => part);
   const probes = cluster.tags.flatMap(({ probe }) => probe ?? []);
   const plan = { ...{ title: "", directives: "", notes: [] }, parts, probes };
@@ -163,5 +201,5 @@ function judge(cluster: Cluster): Pick<Quality, "overlap" | "collisions"> & { co
   const shape = Math.max(0, height * 1.1 - width) + Math.max(0, width - height * 3.5);
   const wires = length + 3 * bends + 12 * crossings + 60 * cluster.broken;
   const cost = wires + 60 * overlap + 15 * collisions.length + 1.2 * poses + 0.5 * shape + 0.02 * width * height;
-  return { cost, overlap, collisions };
+  return { cluster, cost, overlap, collisions };
 }

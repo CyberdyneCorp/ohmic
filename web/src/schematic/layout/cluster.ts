@@ -65,15 +65,7 @@ export function wireUp(items: Item[], spots: Spot[], nets: Nets, wishes: Wishes)
   const at = (spot: Spot, points: NodePoint[]) =>
     points.map(({ x, y, node }) => ({ x: x + spot.x, y: y + spot.y, node }));
   const points = spots.flatMap((spot) => at(spot, spot.pose.points));
-  const pins = new Map<number, Terminal[]>();
-  for (const { pose, x, y } of spots) {
-    for (const pin of pose.pins) {
-      if (pin.net < 0) continue;
-      const own = pins.get(pin.net) ?? [];
-      own.push({ ...pin, x: x + pin.x, y: y + pin.y });
-      pins.set(pin.net, own);
-    }
-  }
+  const pins = terminalsOf(spots);
   const numbers = [...pins.keys()];
   const terminals = numbers.map((number) => pins.get(number) ?? []);
   const router = new Router({ hard, soft, points }, terminals.flat());
@@ -92,26 +84,32 @@ export function wireUp(items: Item[], spots: Spot[], nets: Nets, wishes: Wishes)
     else if (wishes.labelled.has(name)) strandsToLabel.push(strand);
   });
   const tagger = new Tagger(hard, soft, points, strands);
-  const tags: Tag[] = [];
-  for (const probe of wishes.probes) {
-    if (!("node" in probe)) tags.push(...currentTag(tagger, items, spots, probe));
-  }
-  for (const strand of strandsToLabel) {
-    tags.push(...asList(tagger.addLabel(strand, sideOf(strand.name, nets))));
-  }
-  for (const probe of wishes.probes) {
-    if (!("node" in probe)) continue;
-    const { node: name } = probe;
-    const node = nets.idOf(name);
-    const own = strands.find((strand) => strand.name === name);
-    // On a rail there are only the pins and their marks.
-    const pins = points.filter((point) => point.node === node);
-    tags.push(...asList(tagger.addVoltageProbe(own ?? { node, name, pins, pieces: [] }, probe)));
-  }
+  const tags = [
+    ...wishes.probes.flatMap((probe) => ("node" in probe ? [] : currentTag(tagger, items, spots, probe))),
+    ...strandsToLabel.flatMap((strand) => tagger.addLabel(strand, sideOf(strand.name, nets)) ?? []),
+    ...wishes.probes.flatMap((probe) => {
+      if (!("node" in probe)) return [];
+      const node = nets.idOf(probe.node);
+      const own = strands.find(({ name }) => name === probe.node);
+      // On a rail there are only the pins and their marks.
+      const bare = { node, name: probe.node, pins: points.filter((point) => point.node === node), pieces: [] };
+      return tagger.addVoltageProbe(own ?? bare, probe) ?? [];
+    }),
+  ];
   return { items, spots, tags, broken, pieces: drawn.flatMap(({ pieces }) => pieces) };
 }
 
-const asList = (tag: Tag | null): Tag[] => (tag ? [tag] : []);
+/** The pins of each net that has wires. */
+function terminalsOf(spots: Spot[]): Map<number, Terminal[]> {
+  const pins = new Map<number, Terminal[]>();
+  for (const { pose, x, y } of spots) {
+    for (const pin of pose.pins) {
+      if (pin.net < 0) continue;
+      pins.set(pin.net, [...(pins.get(pin.net) ?? []), { ...pin, x: x + pin.x, y: y + pin.y }]);
+    }
+  }
+  return pins;
+}
 
 function currentTag(
   tagger: Tagger,
