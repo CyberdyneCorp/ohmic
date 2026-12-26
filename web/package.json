@@ -21,6 +21,7 @@
     "test:wasm": "vitest run --project wasm",
     "test:e2e": "playwright test",
     "record": "node scripts/record-native.mjs",
+    "drawings": "UPDATE_DRAWINGS=1 vitest run --project unit drawings",
     "preview-image": "node scripts/preview-image.mjs",
     "fixtures": "UPDATE_FIXTURES=1 vitest run --project wasm fixtures recordings"
   },

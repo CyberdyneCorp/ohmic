@@ -1,63 +1,47 @@
 # Learn SPICE
 
-This tutorial starts from nothing. You need to know what voltage, current and resistance are, and no more. Every circuit
-on these pages runs: press **Run** below a netlist, look at the result, change a value and run it again.
+This course starts from nothing and ends with you simulating your own circuits. It has 16 short lessons, and every circuit in them runs
+on the page. You need to know what voltage, current and resistance are, and no more.
 
-## Your first netlist
+## How a lesson works
 
-A **netlist** is a list of parts. Each line names one part, says where its ends are connected, and gives its value.
+Each lesson has a goal, a circuit, something to look at, something to change, and a question at the end with its answer folded away.
 
-```spice deck
-A resistor across a battery
-V1 a 0 10
-R1 a 0 5k
-.op
-.end
-```
+- **Run** below a netlist simulates it and shows the result there. The simulator runs in your browser, and nothing is sent
+  anywhere.
+- **Change** turns the netlist into a text field. Edit it, then press **Run** again, or Ctrl+Enter. **Undo changes** brings the original back.
+- **Open in the simulator** takes the circuit to the full window, with an oscilloscope that has cursors, a trigger and spectra.
 
-- The first line is the title. It can say anything.
-- `V1 a 0 10` is a voltage source of 10 V between the points `a` and `0`. The letter `V` makes it a voltage source.
-- `R1 a 0 5k` is a resistor of 5 kΩ between the same two points. `k` means a thousand.
-- `.op` asks for the **operating point**: the voltages and currents once nothing changes any more.
-- `.end` ends the netlist.
+You cannot break anything. A circuit that makes no sense gives a message, and
+[lesson 13](trouble.md) explains what such messages mean.
 
-A point where parts meet is called a **node**. You choose its name. Only `0` is special: it is **ground**, the node from which
-all voltages are measured, and every circuit needs it.
+The lessons compare each result with a calculation by hand. Do these too: a simulator answers the question that
+you asked, and only an estimate tells you whether it was the right one.
 
-The result has two values. `v(a)` is the voltage of node `a`, which is 10 V<!-- = op v(a) -->. `i(v1)` is the current of
-the source, −2 mA<!-- = op i(v1) -->. Ohm's law gives the same 2 mA: 10 V divided by 5 kΩ.
+## First steps
 
-The minus sign is a rule of SPICE. A current counts as positive when it flows *into* the first node of a part and
-through it to the second. A battery that delivers current sends it *out* of its first node, so its current is
-negative.
+1. [A first circuit](first-circuit.md): what a simulator does, and a voltage divider
+2. [Writing a netlist](netlists.md): nodes, ground, names, units, and the trap of the letter M
+3. [Sources and time](time.md): pulses and sines with `.tran`, and time steps
+4. [Capacitors and coils](rc-and-rlc.md): time constants and ringing
+5. [Frequency](frequency.md): `.ac`, decibels, phase and resonance
 
-**Try it:** press **Change**, write `10k` in place of `5k`, and run the circuit again. The current halves.
+## Semiconductors
 
-## Something that moves
+6. [Diodes](diodes.md): `.dc`, `.model`, and a curve that spans decades
+7. [Rectifiers](rectifiers.md): from a sine to a direct voltage, with ripple
+8. [A transistor amplifier](transistors.md): bias, operating point and gain
+9. [MOSFETs](mosfets.md): an inverter, its transfer curve and its delay
+10. [Op-amps and feedback](opamps.md): subcircuits, and gain traded for bandwidth
 
-A capacitor stores charge, so its voltage takes time to change. `.tran` computes **waveforms**: values over time.
+## Working with a simulator
 
-```spice deck
-A capacitor charges through a resistor
-V1 in  0   5
-R1 in  out 1k
-C1 out 0   1u ic=0
-.tran 10u 5m uic
-.meas tran after find v(out) at=1m
-.print tran v(in) v(out)
-.end
-```
+11. [Parameters and sweeps](sweeps.md): `.param`, `.step` and `.meas`
+12. [Noise and distortion](noise-and-distortion.md): `.noise` and `.four`
+13. [When a simulation fails or lies](trouble.md): messages, their causes, and wrong results without a message
+14. [Netlists from elsewhere](other-netlists.md): dialects and the models of vendors
+15. [Scripts](scripts.md): loops and decisions with `.control`
+16. [Where to go next](next-steps.md): steady states, cables, digital parts
 
-- `C1 out 0 1u ic=0` is a capacitor of 1 µF. `ic=0` says that it starts empty, and `uic` in the next line asks to
-  use this start.
-- `.tran 10u 5m uic` computes the first 5 ms, in steps of at most 10 µs.
-- `.meas` takes one number from the waveform, here the voltage at 1 ms.
-- `.print` names the signals that you want to see.
-
-The product of resistance and capacitance, here 1 ms, is the **time constant**. After this time the voltage has made 63 % of
-its way: `after` is 3.16 V<!-- = after -->.
-
-## Where to go on
-
-The [guide](../guide/README.md) describes everything that a netlist can hold, and the
-[reference](https://cyberdynecorp.github.io/ohmic/docs/reference/) has every statement and element in short.
+When you look for one fact and not for a lesson, use the [guide](../guide/README.md) or the
+[reference](https://cyberdynecorp.github.io/ohmic/docs/reference/).

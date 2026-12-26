@@ -21,10 +21,10 @@ test("a circuit in the text runs, also after a change", async ({ page }) => {
 });
 
 test("waveforms are drawn and described", async ({ page }) => {
-  const check = await open(page, "docs/tutorial/");
-  await button(page, "Run", 1).click();
-  await expect(circuit(page, 1).getByRole("img", { name: /^tran, 0 s|^tran, .*v\(out\) from/ })).toBeVisible();
-  await expect(circuit(page, 1).getByRole("row", { name: /after/ })).toContainText("3.161");
+  const check = await open(page, "docs/tutorial/rc-and-rlc/");
+  await button(page, "Run").click();
+  await expect(circuit(page).getByRole("img", { name: /^tran, 0 s|^tran, .*v\(out\) from/ })).toBeVisible();
+  await expect(circuit(page).getByRole("row", { name: /one/ })).toContainText("3.160");
   await expectGoodPage(page);
   check();
 });
@@ -50,7 +50,7 @@ test("a long simulation can be stopped", async ({ page }) => {
 test("the simulator loads only when a circuit runs", async ({ page }) => {
   const files: string[] = [];
   page.on("request", (request) => files.push(request.url()));
-  await open(page, "docs/tutorial/");
+  await open(page, "docs/tutorial/first-circuit/");
   await expect(button(page, "Run")).toBeVisible();
   expect(files.filter((file) => /\.wasm|worker|bench/.test(file))).toEqual([]);
 });
@@ -69,6 +69,27 @@ test("a circuit opens in the simulator, as written and as changed", async ({ pag
   await expect(status(page)).toHaveText("Finished");
   await show(page, "Netlist");
   expect(await netlist(page)).toContain("R1 a 0 7k");
+});
+
+test("every circuit of the tutorial runs, and those made to fail say why", async ({ page, isMobile }) => {
+  test.skip(isMobile, "the same scripts as on a large screen");
+  test.setTimeout(240_000);
+  const check = await open(page, "docs/tutorial/");
+  const links = page.locator("article ol a");
+  const lessons = await links.evaluateAll((all) => all.map((link) => (link as HTMLAnchorElement).href));
+  expect(lessons.length).toBe(16);
+  const failed: string[] = [];
+  for (const address of lessons) {
+    await page.goto(address);
+    for (const [index, figure] of (await page.locator("[data-circuit]").all()).entries()) {
+      await button(page, "Run", index).click();
+      await expect(button(page, "Run", index)).toBeVisible({ timeout: 30_000 });
+      const status = await figure.locator(".readings [role=status]").textContent();
+      if (status !== "Finished") failed.push(address.split("/").at(-2) ?? "");
+    }
+  }
+  expect(failed).toEqual(["trouble", "trouble", "trouble", "trouble", "other-netlists"]);
+  check();
 });
 
 test("the search finds a heading by keyboard alone", async ({ page }) => {
@@ -98,8 +119,11 @@ test("lists fold up where there is no room", async ({ page, isMobile }) => {
 test("without scripts the text, the lists and the links are there", async ({ browser, baseURL }) => {
   const context = await browser.newContext({ javaScriptEnabled: false, ...(baseURL ? { baseURL } : {}) });
   const page = await context.newPage();
-  await page.goto("docs/tutorial/");
-  await expect(page.getByRole("heading", { name: "Your first netlist" })).toBeVisible();
+  await page.goto("docs/tutorial/first-circuit/");
+  await expect(page.getByRole("heading", { name: "Line by line" })).toBeVisible();
+  await expect(page.getByRole("img", { name: /^A 9 V source/ })).toBeVisible();
+  await page.getByText("Answer", { exact: true }).click();
+  await expect(page.getByText("It falls to 2.25 V.")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Documentation" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open in the simulator" }).first()).toBeVisible();
   await expect(page.getByRole("button")).toHaveCount(0);
