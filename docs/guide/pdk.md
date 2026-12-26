@@ -87,23 +87,22 @@ Each subcircuit of the libraries was also run once in both programs, for an oper
 | --- | --- | --- |
 | Subcircuits | 372 | 71 |
 | Run in both programs | 144 | 62 |
-| Fail in both: not in the section that was used, or no bin for the size | 226 | 9 |
+| Fail in both: not in the section that was used, or not with the size that was tried | 226 | 9 |
 | Fail only in Ohmic | 2 | 0 |
 
 The currents of a device agree to 1e-3 of its largest one, or to 1e-13 A, except for these, all of which come from
 [differences](differences-from-ngspice.md#different-results) that Ohmic keeps:
 
 - **Diodes of SKY130, and what contains them,** such as `res_generic_pd` and the 20 V transistors: up to 0.8 % in
-  capacitance and 2 % in forward current. The cards have
-  `tref=30` with `tlevc=1`, and no `ns`.
+  capacitance and 2 % in forward current. The cards have `tref=30` with `tlevc=1`, and no `ns`.
 - **`res_high_po_*` of SKY130:** up to 0.3 % in `.ac`, from the slope of a cube of a negative number.
 - **Bipolar transistors of GF180MCU:** 0.6 to 4.4 % in `.ac`.
 
 These two of SKY130 do not run:
 
-- **`res_high_po`**, the resistor of any width. Its card has parameters such as `sw_et`, `p2` and `q2` of a nonlinear resistor.
-  ngspice leaves them out with a message and computes a linear one; Ohmic gives an error. The resistors of fixed
-  width, such as `res_high_po_0p35`, work.
+- **`res_high_po`**, the resistor of any width. Its card has parameters of a nonlinear resistor, such as `sw_et`, `p2` and
+  `q2`. ngspice leaves them out with a message and computes a linear one; Ohmic gives an error. The resistors of
+  fixed width, such as `res_high_po_0p35`, work.
 - **`diode_pw2nd` without a size.** Its default area is zero, which is an error. With `a=` it runs.
 
 ## Time
