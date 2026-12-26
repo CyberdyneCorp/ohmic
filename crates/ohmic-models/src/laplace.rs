@@ -83,8 +83,18 @@ impl Chain {
         let poles = (-function.power()).max(0);
         let rise =
             if poles > 0 { exponent(function.gain()).max(0.0) / f64::from(poles) } else { 0.0 };
-        let sections = fractions.iter().map(|fraction| Section::new(fraction, rise.round()));
-        Some(Self { sections: sections.collect::<Option<_>>()?, gain: function.gain() })
+        let rise = rise.round();
+        let sections = fractions.iter().map(|fraction| Section::new(fraction, rise));
+        let mut chain = Self { sections: sections.collect::<Option<_>>()?, gain: function.gain() };
+        // That gain belongs before the sections that follow, or their unknowns
+        // would be as small as it is large.
+        let lift = power_of_two(rise * f64::from(poles));
+        let integrates = |fraction: &Fraction| fraction.denominator[0] == 0.0;
+        if let Some(at) = fractions.iter().position(integrates).filter(|_| lift.is_finite()) {
+            chain.sections[at].outputs.iter_mut().for_each(|factor| *factor *= lift);
+            chain.gain /= lift;
+        }
+        Some(chain)
     }
 }
 
@@ -389,6 +399,19 @@ mod tests {
         for s in [1e-3, 1.0, 1e3, 1e6, 1e8] {
             let expected = (2.0 + 3.0 * s + 4.0 * s * s) / (5e12 + 1e6 * s + 2.0 * s * s) / s;
             close(chain.at(s), expected);
+        }
+    }
+
+    #[test]
+    fn the_gain_of_an_integral_goes_before_what_follows() {
+        // 1e12 / s^2 / (1 + s/1e6): the second section sees the whole integral.
+        let below = polynomial(&[0.0, 0.0, 1.0]).multiply(&polynomial(&[1.0, 1e-6])).unwrap();
+        let chain = Chain::new(&over(&polynomial(&[1e12]), &below).unwrap()).unwrap();
+        assert_eq!(chain.sections.len(), 2);
+        assert_eq!(chain.sections[0].outputs, [1.0]);
+        assert!((0.25..=4.0).contains(&chain.gain), "{}", chain.gain);
+        for s in [1.0, 1e6, 1e9] {
+            close(chain.at(s), 1e12 / (s * s) / (1.0 + s / 1e6));
         }
     }
 
