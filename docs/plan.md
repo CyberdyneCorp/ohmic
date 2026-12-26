@@ -126,15 +126,18 @@ M0 and M1 are done. The terminal interface also edits netlists beside their resu
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the OSDI host, BSIM3, BSIM4 and binning of M3,
 S-parameters, Touchstone files, PSS and HB of M4 and the periodic noise of M7 ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
 digital models and the continuous analog code models of M6.
-Of the remaining devices of M7, MOS levels 2 and 3, the MESFET `Z` of Statz and the transmission lines `T`, `O` and `U` are
-done; `Y`, `P`, MOS levels 6 and 9, and the other levels of `J` and `Z` are open.
+Of the remaining devices of M7, MOS levels 2 and 3, the MESFET `Z` of Statz and the transmission lines `T`, `O`, `Y`, `P` and `U` are
+done; MOS levels 6 and 9, and the other levels of `J` and `Z` are open.
 
 **Transmission lines.** A line is two linear equations between its voltages and currents. At rest and for small signals their
 factors follow from the telegraph equations at one frequency, through `DeviceModel::dispersion`. In a transient,
 `ohmic-event` keeps the waveforms and sets the factors as drives, like the output of a digital bridge: the device
 still does not integrate, and the engine knows nothing about lines. The model comes from the tables of Laplace transforms
 for the telegraph equations and from recursive convolution with joined pieces of the past, not from the source of ngspice.
-Coupled lines could use the same parts, with one mode for each conductor.
+Coupled lines use the same parts, with one mode for each conductor. Where losses mix the modes, there are equal sections with lumps
+between them (Strang splitting), as many as a comparison with the exact scattering matrix asks for; all sections share the values
+of one kernel. Small signals use that exact matrix, which doubling a very short piece gives, and their noise follows from
+the theorem of Bosma.
 
 **Classic transistors.** The levels 1 to 3 differ in the equations of the channel alone, one module each, and share junctions, series
 resistances, gate charge and noise. They were written from the published descriptions and from measurements of the ngspice program. A

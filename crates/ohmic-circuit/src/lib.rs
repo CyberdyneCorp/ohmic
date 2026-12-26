@@ -18,6 +18,7 @@ mod draws;
 mod elaborate;
 mod element;
 mod link;
+mod matrices;
 mod model;
 mod outside;
 mod report;
@@ -37,7 +38,7 @@ use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
     EventSide, ModelCard,
 };
-use ohmic_event::{CodeInstance, LineInstance, LineLaw, Surroundings};
+use ohmic_event::{CodeInstance, LineInstance, Surroundings};
 use ohmic_syntax::{Tree, parse_blocks};
 
 pub use changes::Changes;
@@ -243,10 +244,7 @@ fn build(
     }
     let drafts = std::mem::take(&mut elaborator.drafts);
     let specs: Vec<ElementSpec> = drafts.into_iter().map(|draft| draft.spec).collect();
-    let of_line = |line: &LineInstance| match &line.law {
-        LineLaw::Lossy(card) => Some((line.name.clone(), card.name.clone())),
-        LineLaw::Lossless { .. } => None,
-    };
+    let of_line = |line: &LineInstance| Some((line.name.clone(), line.law.card()?.name.clone()));
     let models = specs
         .iter()
         .filter_map(|spec| Some((spec.name.clone(), spec.model.as_ref()?.name.clone())))

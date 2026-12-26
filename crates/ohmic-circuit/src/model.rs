@@ -4,16 +4,17 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ohmic_base::Span;
-use ohmic_device::{ModelCard, ParamValue};
+use ohmic_device::{ModelCard, ParamSet, ParamValue};
 use ohmic_syntax::{Arg, Command, Group, Value, Word};
 
 use crate::args::{Flat, Positional};
 use crate::code;
+use crate::matrices;
 use crate::scope::{ScopeId, Scopes};
 use crate::vendor_model::CardDefaults;
 
 /// Model types and the names they have in other simulators.
-const KINDS: [(&str, &str); 24] = [
+const KINDS: [(&str, &str); 26] = [
     ("d", "d"),
     ("npn", "npn"),
     ("pnp", "pnp"),
@@ -39,6 +40,8 @@ const KINDS: [(&str, &str); 24] = [
     ("ind", "l"),
     ("ltra", "ltra"),
     ("urc", "urc"),
+    ("txl", "txl"),
+    ("cpl", "cpl"),
 ];
 
 /// The usual name of a built-in type.
@@ -178,20 +181,10 @@ impl Scopes {
             return None;
         }
         let built_in = built_in.map(|known| channel(&kind.text, known, &mut flat.positional));
-        let mut complete = true;
+        let lists = matrices::lists(built_in, &command.args);
+        matrices::replace(&mut flat, &lists);
         let mut params = base.as_ref().map(|base| base.params.clone()).unwrap_or_default();
-        for extra in flat.positional {
-            // Words such as `nocontrol`. The model says what it makes of them.
-            if let Value::Word(word) = &extra
-                && built_in == Some("ltra")
-            {
-                params.set(word.text.clone(), ParamValue::Number(1.0));
-                continue;
-            }
-            complete = false;
-            let message = "a model parameter is written as `name=value`";
-            self.error(code::TRAILING_TEXT, message, extra.span());
-        }
+        let mut complete = self.bare_words(built_in, flat.positional, &mut params);
         let full_name = format!("{}{name}", self[scope].path);
         let base = base.and_then(|base| self.card_defaults.get(&base.name).copied());
         let mut defaults = base.unwrap_or_default();
@@ -248,6 +241,24 @@ impl Scopes {
         self.set_defaults(&kind, &mut params);
         self.note_defaults(&kind, &params, command.name.span);
         Some(ModelCard { name, kind, params, bin: None })
+    }
+
+    /// Reads what no name stands before. Returns whether the model may have it.
+    fn bare_words(&mut self, kind: Option<&str>, words: Positional, params: &mut ParamSet) -> bool {
+        let mut complete = true;
+        for extra in words {
+            // Words such as `nocontrol`. The model says what it makes of them.
+            if let Value::Word(word) = &extra
+                && kind == Some("ltra")
+            {
+                params.set(word.text.clone(), ParamValue::Number(1.0));
+                continue;
+            }
+            complete = false;
+            let message = "a model parameter is written as `name=value`";
+            self.error(code::TRAILING_TEXT, message, extra.span());
+        }
+        complete
     }
 
     /// A word that is not a number, such as `true` or a file name. Code models

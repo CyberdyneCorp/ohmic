@@ -176,14 +176,14 @@ impl Builder<'_> {
     fn line(&mut self, instance: &LineInstance) -> SimResult<()> {
         self.layout.begin_device();
         let initial = &mut self.digital.drives;
-        let (mut line, memory, notes) =
+        let (mut line, memories, notes) =
             telegraph::build(instance, self.layout, self.surroundings.options, |layout| {
                 initial.push(0.0);
                 layout.drive()
             })?;
         line.set_temperature(self.surroundings.options)?;
         self.lines.push(line);
-        self.timers.extend(memory.map(|memory| Timer::Memory(Box::new(memory))));
+        self.timers.extend(memories.into_iter().map(|memory| Timer::Memory(Box::new(memory))));
         self.note(&instance.name, notes);
         Ok(())
     }

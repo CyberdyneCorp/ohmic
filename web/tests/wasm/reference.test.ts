@@ -32,6 +32,7 @@ const USERS: Record<string, string> = {
   ...{ r: "R2 a 0 x l=1u w=1u", res: "R2 a 0 x l=1u w=1u", c: "C2 a 0 x l=1u w=1u", cap: "C2 a 0 x l=1u w=1u" },
   ...{ l: "L2 a b 1u x\nR9 b 0 1", ind: "L2 a b 1u x\nR9 b 0 1" },
   ...{ ltra: "O1 a 0 b 0 x\nR9 b 0 1", urc: "U1 a b 0 x l=1\nR9 b 0 1" },
+  ...{ txl: "Y1 a 0 b 0 x\nR9 b 0 1", cpl: "P1 a b 0 c d 0 x\nR9 b 0 1" },
   ...{ d_buffer: "A1 i o x", d_inverter: "A1 i o x", d_tristate: "A1 i j o x", d_source: "A1 [o] x" },
   ...{ d_dff: "A1 i j null null o null x", d_dlatch: "A1 i j null null o null x" },
   ...{ adc_bridge: "A1 [a] [o] x", dac_bridge: "A1 [i] [o] x", summer: "A1 [a a] o x" },
@@ -61,6 +62,8 @@ const NEEDED: Record<string, string[]> = {
   multi_input_pwl: ["x=[0 1]", "y=[0 1]"],
   zener: ["v_breakdown=5"],
   ltra: ["r=1", "c=1p", "len=1"],
+  txl: ["r=1", "c=1p", "length=1"],
+  cpl: ["r=1 0 1", "c=1p 0 1p", "length=1"],
   core: ["h_array=[0 1]", "b_array=[0 1]", "area=1", "length=1"],
   ...{ capacitoric: ["c=1"], capacitor: ["c=1"], inductoric: ["l=1"], inductor: ["l=1"] },
 };
@@ -108,8 +111,12 @@ test.each(ELEMENTS.filter(({ parameters }) => parameters.length > 0))(
       z: "Z2 a 0 0 x",
       m: "M2 a a 0 0 x",
       ...{ t: "T2 a 0 b 0 z0=50 td=1n", o: "O2 a 0 b 0 x", u: "U2 a b 0 x l=1" },
+      ...{ y: "Y2 a 0 b 0 x", p: "P2 a b 0 c d 0 x" },
     };
-    const type = { d: "d", q: "npn", j: "njf", z: "nmf", m: "nmos", o: "ltra(r=1 c=1p len=1)", u: "urc" }[letter];
+    const type = {
+      ...{ d: "d", q: "npn", j: "njf", z: "nmf", m: "nmos", o: "ltra(r=1 c=1p len=1)", u: "urc" },
+      ...{ y: "txl(r=1 c=1p length=1)", p: "cpl(r=1 0 1 c=1p 0 1p length=1)" },
+    }[letter];
     const model = type ? [`.model x ${type}`] : [];
     const said = (text: string) => messages(...BIAS, "R3 b 0 1", `${cards[letter]} ${text}`, ...model);
     expect(said("bogus=1")).toMatch(UNKNOWN);

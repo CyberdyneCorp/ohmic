@@ -97,6 +97,8 @@ fn examples_give_the_results_they_state() {
         ("line_reflections", "peak", 5.0 / 3.0, 1e-4),
         ("line_reflections", "dip", 5.0 / 9.0, 2e-4),
         ("line_reflections", "delay", 1e-9, 1e-5),
+        ("crosstalk", "near_end", 25.126e-3, 1e-3),
+        ("crosstalk", "far_end", -112.753e-3, 1e-3),
         // The first terms of the series for an open line, and 1 / cosh.
         ("rc_line", "t50", 378.748e-12, 5e-4),
         ("rc_line", "t90", 1.031_105e-9, 5e-4),

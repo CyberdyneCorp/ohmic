@@ -348,7 +348,7 @@ impl Elaborator {
         Some(())
     }
 
-    /// Adds a finished `T` or `O` element.
+    /// Adds a finished `T`, `O`, `Y` or `P` element.
     pub(crate) fn add_line(&mut self, info: ElementInfo, line: LineInstance) -> Option<()> {
         self.register(info, &line.name)?;
         self.connected.extend(&line.nodes);

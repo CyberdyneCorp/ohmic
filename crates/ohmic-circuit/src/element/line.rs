@@ -1,4 +1,4 @@
-//! `T`, `O` and `U`: transmission lines.
+//! `T`, `O`, `Y`, `P` and `U`: transmission lines.
 //!
 //! A `U` becomes resistors with capacitors or diodes, so that every analysis
 //! can handle it.
@@ -18,6 +18,9 @@ use crate::link::Link;
 const FEWEST_LUMPS: f64 = 3.0;
 /// Length of a `T` in wavelengths at the frequency `f`.
 const USUAL_LENGTH: f64 = 0.25;
+
+/// What `Y` and `P` accept beside their model.
+const LENGTH: Accepted = Accepted { numbers: &["len"], lists: &[], flags: &[] };
 
 /// The parameters of a `urc` model, with the defaults of ngspice.
 struct DiffusiveModel {
@@ -127,13 +130,27 @@ impl Elaborator {
         self.finish_line(parts, nodes, LineLaw::Lossless { impedance, delay }, &params)
     }
 
-    /// `oname a b c d model`.
-    pub(super) fn lossy_line(&mut self, mut parts: Parts<'_>) -> Option<()> {
+    /// `oname a b c d model [ic=...]`.
+    pub(super) fn lossy_line(&mut self, parts: Parts<'_>) -> Option<()> {
         const NAMES: Accepted = Accepted { numbers: &[], lists: &["ic"], flags: &[] };
+        self.modelled_line(parts, "ltra", &NAMES)
+    }
+
+    /// `yname a b c d model [len=...]`.
+    pub(super) fn simple_lossy_line(&mut self, parts: Parts<'_>) -> Option<()> {
+        self.modelled_line(parts, "txl", &LENGTH)
+    }
+
+    fn modelled_line(
+        &mut self,
+        mut parts: Parts<'_>,
+        kind: &str,
+        accepted: &Accepted,
+    ) -> Option<()> {
         let nodes = self.nodes(&mut parts)?;
         let model = self.next_word(&mut parts)?;
-        let model = self.scopes.model(parts.scope, &model, &["ltra"])?;
-        let params = self.params(&mut parts, &NAMES)?;
+        let model = self.scopes.model(parts.scope, &model, &[kind])?;
+        let params = self.params(&mut parts, accepted)?;
         self.finish_line(parts, nodes, LineLaw::Lossy(model), &params)
     }
 
@@ -157,10 +174,42 @@ impl Elaborator {
         };
         let start = given.map(|values| std::array::from_fn(|k| *values.get(k).unwrap_or(&0.0)));
         let info = self.line_info(&parts);
-        self.add_line(
-            info,
-            LineInstance { name: parts.name, nodes, law, start, copies: info.copies },
-        )
+        let line = LineInstance {
+            name: parts.name,
+            nodes: nodes.to_vec(),
+            law,
+            length: params.number("len"),
+            start,
+            copies: info.copies,
+        };
+        self.add_line(info, line)
+    }
+
+    /// `pname a1 a2 ... ra b1 b2 ... rb model [len=...]`.
+    pub(super) fn coupled_line(&mut self, mut parts: Parts<'_>) -> Option<()> {
+        let count = parts.args.positional.len();
+        if count < 5 || count % 2 == 0 {
+            self.too_short(&parts);
+            return None;
+        }
+        let mut nodes = Vec::with_capacity(count - 1);
+        for _ in 1..count {
+            let value = self.next(&mut parts)?;
+            nodes.push(self.terminal(parts.scope, &value)?);
+        }
+        let model = self.next_word(&mut parts)?;
+        let model = self.scopes.model(parts.scope, &model, &["cpl"])?;
+        let params = self.params(&mut parts, &LENGTH)?;
+        let info = self.line_info(&parts);
+        let line = LineInstance {
+            name: parts.name,
+            nodes,
+            law: LineLaw::Coupled(model),
+            length: params.number("len"),
+            start: None,
+            copies: info.copies,
+        };
+        self.add_line(info, line)
     }
 
     /// `uname a b common model l=... n=...`.

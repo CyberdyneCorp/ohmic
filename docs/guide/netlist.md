@@ -109,6 +109,8 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Power MOSFET | `M1 d g s model [m= temp= dtemp= off ic=vds,vgs]`, or `M1 d g s tj tc model thermal`; see [VDMOS](#power-mosfets) |
 | Lossless transmission line | `T1 a b c d z0= td=`, or `z0= f= [nl=]`, `[ic=v1,i1,v2,i2]`; see [lines](#transmission-lines) |
 | Lossy transmission line | `O1 a b c d model [ic=v1,i1,v2,i2]` |
+| Coupled transmission lines | `P1 a1 a2 ... ra b1 b2 ... rb model [len=]` |
+| Lossy transmission line, simple form | `Y1 a b c d model [len=]` |
 | RC line in sections | `U1 a b common model l= [n=]` |
 | Digital device, bridge or code model | `A1 ports model`; see [digital parts](mixed-signal.md) |
 | Compiled Verilog-A model | `N1 nodes model [name=value ...]` |
@@ -179,7 +181,7 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
 | `vswitch`, `iswitch` | Switches of PSpice for `S` and `W`, whose resistance moves smoothly from `roff` (1e6) at `voff` (0) to `ron` (1) at `von` (1). `ioff` (0) and `ion` (1m) for `W` |
 | `r`, `c`, `l` | Passive elements with geometry and temperature coefficients |
-| `ltra`, `urc` | [Lines](#transmission-lines): lossy, and RC in sections |
+| `ltra`, `txl`, `cpl`, `urc` | [Lines](#transmission-lines): lossy, coupled, and RC in sections |
 | `d_inverter`, `adc_bridge`, `gain`, ... | Code models for `A` elements; see [digital parts](mixed-signal.md) |
 
 `.model q2 ako:q1 npn (bf=50)` makes a copy of the model `q1` with some values changed. A card can also set the
@@ -197,9 +199,11 @@ O1 a 0 b 0 cable
 U1 a b 0 wire l=1m
 .model cable ltra(r=0.2 l=9.13n c=3.65p len=24)
 .model wire urc(rperl=200k cperl=200p)
+P1 a1 a2 0 b1 b2 0 pair len=0.15
+.model pair cpl r=5 0 5 l=300n 45n 300n g=0 0 0 c=120p -6p 120p length=1
 ```
 
-`T` and `O` join the pair of nodes `a b` with the pair `c d`. Only the voltage inside each pair counts, so each end
+`T`, `O` and `Y` join the pair of nodes `a b` with the pair `c d`. Only the voltage inside each pair counts, so each end
 needs its own path to ground. Their currents are `i(t1#i1)` and `i(t1#i2)`, into the first node of each pair.
 At an operating point a line without `r` is a wire. Lines in a ring or side by side then share the current like
 inductors of `z0 td`.
@@ -208,6 +212,14 @@ inductors of `z0 td`.
 - **`O`** takes `r`, `l`, `g` and `c` per length and the length `len` from a model `ltra`, in any unit of length. It
   needs `c` with `l`, `r` or both, or `r` and `g` alone; `g` can join any of these. It is the exact solution for
   constant losses, without sections. Losses that grow with the frequency are not modelled. Its losses have thermal noise.
+- **`Y`** is the same line as `O` with other names: a model `txl` with `r`, `l`, `g`, `c` and `length`, which `len` on the
+  element replaces.
+- **`P`** has any number of conductors, first those at one end and the node through which their currents return,
+  then the same at the other end. The model `cpl` holds symmetric matrices, each from its diagonal to the right, row by row:
+  `r11 r12 ... r22 ...`, so three numbers for two conductors and six for three. In `c` and `g` the numbers between two conductors are
+  negative, and those of the diagonal are sums: `c11` is the capacitance of the first conductor to everything
+  else. `r12` is the resistance of a common return. Without `r`, `l` or `g` these are zero; `c` is needed, with `l`, `r` or
+  both. The currents are `i(p1#i1_2)`, into the second conductor at the first end, and `i(p1#i2_2)` at the other one.
 - **`U`** becomes resistors from `a` to `b` with capacitors to the third node. `rperl` (1000) and `cperl` (1p) are per
   metre, and `l` is the length. The sections grow by the factor `k` (1.5) towards the middle. `n` is their number on each
   side; without it, `fmax` (1g) sets it. With `isperl`, a saturation current per metre, there are diodes instead of
@@ -216,7 +228,12 @@ inductors of `z0 td`.
 In `.tran`, `ic` counts with `uic` and gives voltage and current at both ends, as if they had always been so. A line
 without `ic` starts from its node voltages. A step ends where an edge arrives, and may be longer than the delay. How
 accurate lines are is a matter of `reltol`; see [accuracy](accuracy.md#transmission-lines). `.pz` cannot handle
-`T`, and `O` only with `r` and `g` alone; use `U` there. `Y` and `P` are not supported.
+`T`, `Y` and `P`, and `O` only with `r` and `g` alone; use `U` there.
+
+The conductors of a `P` are taken apart into modes that do not feel each other. This is exact for conductors that are alike in
+pairs, without losses, for equal wires in one material, and for `r` and `c` alone. In all other lines the losses mix the modes, and `.tran`
+and `.op` use up to 64 equal sections, as many as `reltol` asks for, with voltages and currents of modes between them such as `v(p1#v1_2)`.
+A warning tells when 64 are too few. `.ac`, `.noise` and `.sp` are exact for every line.
 
 ### MOS levels 1 to 3
 

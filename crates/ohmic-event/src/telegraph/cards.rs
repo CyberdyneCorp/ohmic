@@ -1,0 +1,124 @@
+//! Reads the models of transmission lines.
+
+use ohmic_base::SimResult;
+use ohmic_device::ModelCard;
+
+use super::LineInstance;
+use super::law::Telegraph;
+use super::matrix::Matrix;
+use super::modes::Totals;
+use crate::params::Reader;
+
+/// Parameters of `ltra` that steer the algorithms of ngspice.
+const STEERING: [&str; 15] = [
+    "rel",
+    "abs",
+    "steplimit",
+    "nosteplimit",
+    "nocontrol",
+    "control",
+    "lininterp",
+    "quadinterp",
+    "mixedinterp",
+    "truncnr",
+    "truncdontcut",
+    "compactrel",
+    "compactabs",
+    "ltra",
+    "level",
+];
+
+/// The length of a line: that of the element, or that of its model.
+fn length(reader: &mut Reader<'_>, name: &'static str, own: Option<f64>) -> SimResult<f64> {
+    let (length, name) = match own {
+        Some(length) => {
+            // The model may have one, too.
+            reader.optional(name)?;
+            (length, "len")
+        }
+        None => (reader.required(name)?, name),
+    };
+    if length > 0.0 && length.is_finite() {
+        return Ok(length);
+    }
+    reader.error(format!("`{name}` is {length}, but it must be greater than zero"))
+}
+
+/// Reads an `ltra` or `txl` card.
+pub(super) fn single(
+    instance: &LineInstance,
+    card: &ModelCard,
+) -> SimResult<(Telegraph, Vec<String>)> {
+    let mut reader = Reader::new(&instance.name, card);
+    let is_ltra = card.kind == "ltra";
+    let length = length(&mut reader, if is_ltra { "len" } else { "length" }, instance.length)?;
+    let mut total = |name| match reader.number(name, 0.0)? {
+        value if value >= 0.0 => Ok(value * length),
+        value => reader.error(format!("`{name}` is {value}, but it must not be negative")),
+    };
+    let law = Telegraph {
+        resistance: total("r")?,
+        inductance: total("l")?,
+        conductance: total("g")?,
+        capacitance: total("c")?,
+    };
+    if !law.is_supported() {
+        return reader.error(
+            "a line needs `c` with `l`, `r` or both, or `r` and `g` alone. `g` can join any of \
+             these",
+        );
+    }
+    if is_ltra {
+        reader.ignore(&STEERING);
+    }
+    Ok((law, reader.finish()?))
+}
+
+/// Reads a `cpl` card.
+pub(super) fn coupled(
+    instance: &LineInstance,
+    card: &ModelCard,
+) -> SimResult<(Totals, Vec<String>)> {
+    let mut reader = Reader::new(&instance.name, card);
+    let size = instance.nodes.len() / 2 - 1;
+    let length = length(&mut reader, "length", instance.length)?;
+    let mut total = |name| triangle(&mut reader, name, size).map(|matrix| matrix.scaled(length));
+    let totals = Totals {
+        resistance: total("r")?,
+        inductance: total("l")?,
+        conductance: total("g")?,
+        capacitance: total("c")?,
+    };
+    let is_wrong = |&(i, j): &(usize, usize)| i < j && totals.capacitance.at(i, j) > 0.0;
+    let pairs = (0..size * size).map(|index| (index / size, index % size));
+    if let Some((i, j)) = pairs.into_iter().find(is_wrong) {
+        reader.warn(&format!(
+            "`c` is positive between the conductors {} and {}, but in this matrix the capacitance \
+             between two conductors counts as negative",
+            i + 1,
+            j + 1
+        ));
+    }
+    Ok((totals, reader.finish()?))
+}
+
+/// Reads a symmetric matrix from its upper triangle, row by row. It is zero if it
+/// is not given.
+fn triangle(reader: &mut Reader<'_>, name: &'static str, size: usize) -> SimResult<Matrix<f64>> {
+    let values = reader.list(name)?;
+    let expected = size * (size + 1) / 2;
+    if values.is_empty() {
+        return Ok(Matrix::new(size, |_, _| 0.0));
+    }
+    if values.len() != expected {
+        return reader.error(format!(
+            "`{name}` has {} values, but {size} conductors need {expected}: the matrix from its \
+             diagonal to the right, row by row",
+            values.len()
+        ));
+    }
+    Ok(Matrix::new(size, |i, j| {
+        let (row, column) = (i.min(j), i.max(j));
+        values[row * size - row * (row + 1) / 2 + column]
+    }))
+}

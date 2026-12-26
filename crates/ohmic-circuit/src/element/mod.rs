@@ -69,7 +69,11 @@ impl Elaborator {
             'a' => "its ports and a model",
             'n' => "nodes and a model from a compiled library",
             't' => "four nodes, `z0`, and `td` or `f`",
-            'o' => "four nodes and a model",
+            'o' | 'y' => "four nodes and a model",
+            'p' => {
+                "the conductors and the return node of one end, the same of the other end, and a \
+                 model"
+            }
             'u' if !self.has_other(letter) => "three nodes, a model and the length `l`",
             _ => {
                 self.unknown_element(element);
@@ -98,6 +102,8 @@ impl Elaborator {
             'n' => self.outside(parts),
             't' => self.lossless_line(parts),
             'o' => self.lossy_line(parts),
+            'y' => self.simple_lossy_line(parts),
+            'p' => self.coupled_line(parts),
             'u' => self.diffusive_line(parts),
             _ => self.semiconductor(parts),
         }
@@ -112,7 +118,6 @@ impl Elaborator {
 
     fn unknown_element(&mut self, element: &Element) {
         let what = match element.letter() {
-            'y' | 'p' => "the transmission lines `Y` and `P`",
             'z' if self.scopes.dialect == Dialect::Pspice => "the IGBTs `Z` of PSpice",
             'u' if self.scopes.dialect == Dialect::Pspice => "the digital devices `U` of PSpice",
             'u' => "the transmission lines `U` of HSPICE",
@@ -124,10 +129,7 @@ impl Elaborator {
         };
         let message = format!("{what} are not supported");
         let error = Diagnostic::error(code::UNKNOWN_ELEMENT, message, element.name.span);
-        self.scopes.reports.push(match element.letter() {
-            'y' => error.with_help("`O` with a model of type `ltra` is a line with losses, too"),
-            _ => error,
-        });
+        self.scopes.reports.push(error);
     }
 
     /// The next `N` nodes.

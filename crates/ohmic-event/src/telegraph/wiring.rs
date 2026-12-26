@@ -1,0 +1,230 @@
+//! How the modes of a line hang on the unknowns of the circuit.
+//!
+//! The currents into the conductors at both ends are unknowns. Between two
+//! sections there are the voltages of the modes, and their currents to both
+//! sides.
+
+use ohmic_base::{MatrixSlot, Unknown};
+use ohmic_device::Layout;
+
+use super::modes::{Modes, Plan};
+
+/// A weighted sum of unknowns.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Probe(pub(super) Vec<(Unknown, f64)>);
+
+impl Probe {
+    pub(super) fn read(&self, x: &[f64]) -> f64 {
+        self.0.iter().map(|&(unknown, weight)| weight * x[unknown.index()]).sum()
+    }
+
+    fn add(&mut self, factor: f64, other: &Self) {
+        self.0.extend(other.0.iter().map(|&(unknown, weight)| (unknown, factor * weight)));
+        self.0.retain(|&(_, weight)| weight != 0.0);
+    }
+}
+
+/// A current that is proportional to an unknown.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Stamp {
+    pub(super) row: Unknown,
+    pub(super) column: Unknown,
+    pub(super) slot: MatrixSlot,
+    pub(super) factor: f64,
+}
+
+/// One mode of one section.
+#[derive(Clone, Debug)]
+pub(super) struct Strand {
+    /// The equations of the line go here.
+    pub(super) rows: [Unknown; 2],
+    /// Both voltages, then both currents.
+    pub(super) probes: [Probe; 4],
+}
+
+/// Everything between the terminals.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Wiring {
+    /// The currents of the conductors in the equations of the terminals.
+    pub(super) terminals: Vec<Stamp>,
+    /// The conductances that modes share, and the sums of currents between
+    /// sections.
+    pub(super) lumps: Vec<Stamp>,
+    /// First all modes of the first section, then those of the next.
+    pub(super) strands: Vec<Strand>,
+    /// The unknowns between sections.
+    pub(super) inner: Vec<Unknown>,
+    /// For each end, the voltages and the currents of all modes there.
+    pub(super) ends: [[Vec<Probe>; 2]; 2],
+    /// The currents of the conductors at both ends.
+    pub(super) currents: [Vec<Unknown>; 2],
+}
+
+/// The voltages and currents of all modes on one side of a section.
+type Side = [Vec<Probe>; 2];
+
+/// Puts a line with one conductor between two pairs of nodes.
+pub(super) fn single(
+    layout: &mut dyn Layout,
+    name: &str,
+    nodes: &[Unknown],
+    copies: f64,
+) -> Wiring {
+    let mut wiring = Wiring::default();
+    let sides = [("i1", &nodes[..2]), ("i2", &nodes[2..])].map(|(label, pair)| {
+        let branch = layout.branch(&format!("{name}#{label}"));
+        wiring.lead(layout, branch, [pair[0], pair[1]], copies);
+        (branch, Probe(vec![(pair[0], 1.0), (pair[1], -1.0)]))
+    });
+    let rows = [sides[0].0, sides[1].0];
+    let [i1, i2] = rows.map(|branch| Probe(vec![(branch, 1.0)]));
+    let [v1, v2] = sides.map(|(_, voltage)| voltage);
+    wiring.strands.push(Strand { rows, probes: [v1, v2, i1, i2] });
+    wiring
+}
+
+/// Puts a line with several conductors between its terminals: at each end the
+/// conductors, then the node that they share.
+pub(super) fn several(
+    layout: &mut dyn Layout,
+    name: &str,
+    nodes: &[Unknown],
+    copies: f64,
+    plan: &Plan,
+) -> Wiring {
+    let count = plan.modes.laws.len();
+    let mut wiring = Wiring::default();
+    for (end, nodes) in nodes.chunks(count + 1).enumerate().take(2) {
+        for (k, &node) in nodes[..count].iter().enumerate() {
+            let branch = layout.branch(&format!("{name}#i{}_{}", end + 1, k + 1));
+            wiring.lead(layout, branch, [node, nodes[count]], copies);
+            wiring.currents[end].push(branch);
+        }
+        wiring.ends[end] = wiring.modes_at(&plan.modes, nodes, end);
+        wiring.leak(layout, &plan.modes, nodes, copies / (2.0 * plan.sections as f64));
+    }
+    let mut left = (wiring.currents[0].clone(), wiring.ends[0].clone());
+    for section in 1..plan.sections {
+        let share = 1.0 / plan.sections as f64;
+        let [right, next] = wiring.boundary(layout, name, section, &plan.modes, share);
+        wiring.section(plan, &left, &right);
+        left = next;
+    }
+    let right = (wiring.currents[1].clone(), wiring.ends[1].clone());
+    wiring.section(plan, &left, &right);
+    wiring
+}
+
+impl Wiring {
+    /// The current `branch` flows from the first node to the second.
+    fn lead(&mut self, layout: &mut dyn Layout, branch: Unknown, nodes: [Unknown; 2], copies: f64) {
+        for (row, factor) in nodes.into_iter().zip([copies, -copies]) {
+            let slot = layout.entry(row, branch);
+            self.terminals.push(Stamp { row, column: branch, slot, factor });
+        }
+    }
+
+    /// The voltages and currents of the modes at one end.
+    fn modes_at(&self, modes: &Modes, nodes: &[Unknown], end: usize) -> Side {
+        let (count, common) = (nodes.len() - 1, nodes[nodes.len() - 1]);
+        let voltage = |mode: usize| {
+            let row = modes.voltages.row(mode);
+            let mut sum: Vec<_> = nodes[..count].iter().copied().zip(row.iter().copied()).collect();
+            sum.push((common, -row.iter().sum::<f64>()));
+            Probe(sum)
+        };
+        let current = |mode: usize| {
+            let row = modes.currents.row(mode);
+            Probe(self.currents[end].iter().copied().zip(row.iter().copied()).collect())
+        };
+        [(0..count).map(voltage).collect(), (0..count).map(current).collect()]
+    }
+
+    /// A share of the common conductances at the terminals of one end.
+    fn leak(&mut self, layout: &mut dyn Layout, modes: &Modes, nodes: &[Unknown], share: f64) {
+        if modes.shunt.is_zero() {
+            return;
+        }
+        // `i = V^-1 b` and `V^-1 = W^T`.
+        let leak = modes.voltages.transposed().around(&modes.shunt);
+        let common = nodes[nodes.len() - 1];
+        for (i, &from) in nodes[..nodes.len() - 1].iter().enumerate() {
+            for (j, &by) in nodes[..nodes.len() - 1].iter().enumerate() {
+                let conductance = share * leak.at(i, j);
+                for (row, column, factor) in [
+                    (from, by, conductance),
+                    (from, common, -conductance),
+                    (common, by, -conductance),
+                    (common, common, conductance),
+                ] {
+                    let slot = layout.entry(row, column);
+                    self.lumps.push(Stamp { row, column, slot, factor });
+                }
+            }
+        }
+    }
+
+    /// The unknowns between two sections, as the side on which one ends and
+    /// that on which the next begins. Each has a `share` of the common losses.
+    fn boundary(
+        &mut self,
+        layout: &mut dyn Layout,
+        name: &str,
+        section: usize,
+        modes: &Modes,
+        share: f64,
+    ) -> [(Vec<Unknown>, Side); 2] {
+        let count = modes.laws.len();
+        let voltages: Vec<_> = (0..count)
+            .map(|k| layout.internal_node(name, &format!("v{section}_{}", k + 1)))
+            .collect();
+        let sides = ["a", "b"].map(|side| {
+            let label = |k| format!("{name}#{side}{section}_{}", k + 1);
+            let currents: Vec<_> = (0..count).map(|k| layout.branch(&label(k))).collect();
+            currents
+        });
+        for (i, &row) in voltages.iter().enumerate() {
+            for (j, &column) in voltages.iter().enumerate() {
+                let slot = layout.entry(row, column);
+                self.lumps.push(Stamp { row, column, slot, factor: share * modes.shunt.at(i, j) });
+            }
+            for side in &sides {
+                let slot = layout.entry(row, side[i]);
+                self.lumps.push(Stamp { row, column: side[i], slot, factor: 1.0 });
+            }
+        }
+        self.inner.extend(voltages.iter().chain(sides.iter().flatten()));
+        let alone = |unknowns: &[Unknown]| -> Vec<_> {
+            unknowns.iter().map(|&unknown| Probe(vec![(unknown, 1.0)])).collect()
+        };
+        sides.map(|currents| {
+            let probes = [alone(&voltages), alone(&currents)];
+            (currents, probes)
+        })
+    }
+
+    /// The modes of one section, behind half of the common resistances of the
+    /// section at both ends.
+    fn section(&mut self, plan: &Plan, left: &(Vec<Unknown>, Side), right: &(Vec<Unknown>, Side)) {
+        let half = 0.5 / plan.sections as f64;
+        let behind = |mode: usize, [voltages, currents]: &Side| {
+            let mut probe = voltages[mode].clone();
+            for (current, &resistance) in currents.iter().zip(plan.modes.series.row(mode)) {
+                probe.add(-half * resistance, current);
+            }
+            probe
+        };
+        for mode in 0..plan.modes.laws.len() {
+            let ((rows1, side1), (rows2, side2)) = (left, right);
+            self.strands.push(Strand {
+                rows: [rows1[mode], rows2[mode]],
+                probes: [
+                    behind(mode, side1),
+                    behind(mode, side2),
+                    side1[1][mode].clone(),
+                    side2[1][mode].clone(),
+                ],
+            });
+        }
+    }
+}
