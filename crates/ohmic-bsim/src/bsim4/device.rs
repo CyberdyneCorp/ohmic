@@ -429,7 +429,7 @@ impl DeviceModel for Transistor {
         self.channel_noise(&thermal, currents.mode, heat * factor, &mut list);
         let (density, exponent) = self.laws.noise.flicker(&currents, vds);
         let count = self.instance.channel.multiplier * self.instance.factors.flicker;
-        list.flicker([drain, source], density * count, exponent);
+        list.flicker([drain, source], at[1], density * count, exponent);
         let names = ["shot_igs", "shot_igd", "shot_igb"];
         for ((name, node), current) in
             names.into_iter().zip([source, drain, bulk]).zip(currents.gate)

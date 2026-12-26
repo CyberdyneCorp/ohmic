@@ -235,3 +235,43 @@ fn what_does_not_fit_is_refused() {
         assert!(message.contains(part), "{message}");
     }
 }
+
+/// Flicker noise is a slow change of a resistance. An alternating current turns
+/// it into noise beside the harmonic, with a quarter of the density that a direct
+/// current of the same peak gives, and into none at low frequencies.
+#[test]
+fn flicker_noise_turns_with_the_current() {
+    let resistor = "I1 0 a sin(0 1m 1meg)\nR1 a 0 rm 1k\n.model rm r(kf=1e-10 af=2)\n";
+    let thermal = 4.0 * BOLTZMANN * KELVIN * 1e3;
+    let flicker = 1e-10 * 1e-6 * 1e6;
+    let low = found(&format!("{resistor}.pnoise v(a) lin 1 10 10 fund=1meg")).unwrap();
+    close(low.output[0], thermal + 2.0 * flicker / 4.0 / 1e6, 1e-3);
+    let beside = found(&format!("{resistor}.pnoise v(a) lin 1 10 10 fund=1meg harmonic=1"));
+    close(beside.unwrap().output[0], thermal + flicker / 4.0 / 10.0, 1e-3);
+}
+
+/// The same for the channels of transistors, whose drain and source change roles.
+#[test]
+fn flicker_noise_of_a_channel_turns_with_the_current() {
+    for device in [
+        "M1 a g 0 b nm w=10u l=1u\n.model nm nmos(vto=0.7 kp=100u kf=1e-22 tox=20n)",
+        "M1 a g 0 b nm w=10u l=1u\n.model nm nmos(level=8 version=3.3 noimod=2)",
+        "M1 a g 0 b nm w=10u l=1u\n.model nm nmos(level=14 version=4.8 fnoimod=1)",
+        "J1 a 0 0 nj\n.model nj njf(vto=-2 beta=1m kf=1e-13)",
+    ] {
+        let found = found(&format!(
+            "I1 0 a sin(0 5u 1meg)\nVg g 0 3\nVb b 0 -1\nRg g 0 1k\nRb b 0 1k\n{device}\n\
+             .pnoise v(a) lin 2 10 10010 fund=1meg"
+        ))
+        .unwrap();
+        let steady = tables(&format!(
+            "I1 0 a 5u\nVg g 0 3\nVb b 0 -1\nRg g 0 1k\nRb b 0 1k\nVn n 0 0\n{device}\n\
+             .noise v(a) Vn lin 2 10 10010"
+        ));
+        let steady = column(&steady[0], "onoise_spectrum");
+        // With a direct current, there is flicker noise.
+        assert!(steady[0] > 1.5 * steady[1], "{device}: {steady:?}");
+        // The channel is not quite the same in both directions.
+        close(found.output[0], found.output[1], 0.06);
+    }
+}

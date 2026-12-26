@@ -334,8 +334,9 @@ The table `pnoiseinfo` has single values, for `.meas pnoiseinfo j find jitter` a
   some moments is not told apart from noise that is steady.
 - Steps are divided until the noise is within `reltol`, but not below 1e-4. If this takes more than 2 GiB or ten divisions, it
   is an error.
-- Flicker noise of a current that changes its sign comes out too large at low offsets. The models give its power only, so that
-  its size counts as if it never changed its sign. Noise from closer to zero than a thousandth of the fundamental, or
+- Flicker noise is a slow change of a conductance, so that it turns with the current: an alternating current without a constant
+  part has it beside the harmonic, not at low offsets. A compiled model does not tell the direction of this current; that of the
+  voltage between the two nodes of the noise counts then. Noise from closer to zero than a thousandth of the fundamental, or
   than the smallest offset if this is less, counts as coming from there. The sum would have no limit at a harmonic otherwise.
 - For an oscillator only the phase counts, by the method of Demir, Mehrotra and Roychowdhury. This holds next to the harmonic,
   not at offsets near the fundamental or beyond the width of the resonance, where noise of the amplitude and noise that is added

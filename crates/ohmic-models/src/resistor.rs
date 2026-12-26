@@ -273,8 +273,9 @@ impl DeviceModel for Resistor {
         let density = self.temperature.thermal_noise() / self.ohms;
         list.white("thermal", stamp.ends(), density);
         if let Some(model) = &self.origin.model {
-            let density = self.flicker(model, self.operating_point(cx).1);
-            list.flicker(stamp.ends(), density, model.flicker_frequency);
+            let current = self.operating_point(cx).1;
+            let density = self.flicker(model, current);
+            list.flicker(stamp.ends(), current, density, model.flicker_frequency);
         }
     }
 

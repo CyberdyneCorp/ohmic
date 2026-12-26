@@ -456,5 +456,4 @@ cargo test --release -p ohmic-rf --test references -- --ignored --nocapture
 - Noise around the states of harmonic balance, so with two tones.
 - Noise of oscillators far from the harmonic, where that of the amplitude counts. The equations for driven circuits have
   it, but next to the harmonic they are singular.
-- The sign of the current in flicker noise. Devices give the power of their noise only.
 - Digital parts.
