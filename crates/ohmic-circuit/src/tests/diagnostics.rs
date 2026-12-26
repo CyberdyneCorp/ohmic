@@ -361,6 +361,9 @@ fn periodic_statements() {
         (".hb 1k", code::BAD_COMMAND, ".hb"),
         (".hb 1k 2.5", code::BAD_VALUE, "2.5"),
         (".hb 1k 5 f3=2k", code::BAD_COMMAND, ".hb"),
+        (".hb 1k 5 f2=3.3k F2=4.4k", code::BAD_COMMAND, "F2"),
+        ("V9 a 0 trnoise(1 1u 0 0)\n.pss 1k 1m a 64 6", code::UNSUPPORTED_COMMAND, ".pss"),
+        ("V9 a 0 trrandom(1 1u)\n.tran 1u 1m\n.hb 1k 5", code::UNSUPPORTED_COMMAND, ".hb"),
         (".hb 1k 5 order=3", code::BAD_VALUE, "1k 5 order=3"),
         (".hb 1k 5 f2=2.1k osc=a", code::UNSUPPORTED_COMMAND, "1k 5 f2=2.1k osc=a"),
     ] {

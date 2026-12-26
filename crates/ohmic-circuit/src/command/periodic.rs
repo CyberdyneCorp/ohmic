@@ -25,6 +25,14 @@ const MOST: f64 = 1e6;
 
 impl Elaborator {
     pub(super) fn periodic(&mut self, scope: ScopeId, command: &Command) -> Option<()> {
+        if self.has_noise_sources {
+            let name = &command.name.text;
+            let message = format!(
+                "`.{name}` needs sources that repeat, which `trnoise` and `trrandom` do not"
+            );
+            self.scopes.error(code::UNSUPPORTED_COMMAND, message, command.name.span);
+            return None;
+        }
         let analysis = match command.name.text.as_str() {
             "pss" => AnalysisSpec::PeriodicSteadyState(self.shooting(scope, command)?),
             _ => AnalysisSpec::HarmonicBalance(self.balance(scope, command)?),
@@ -101,9 +109,15 @@ impl Elaborator {
             None => ITERATIONS,
         };
         let (mut second, mut harmonics2, mut order, mut oscillator) = (None, None, None, None);
-        for (key, values) in &flat.assigned {
+        for (at, (key, values)) in flat.assigned.iter().enumerate() {
+            let name = &key.name.text;
+            if flat.assigned[..at].iter().any(|(earlier, _)| earlier.name.text == *name) {
+                let message = format!("`{name}` is given twice");
+                self.scopes.error(code::BAD_COMMAND, message, key.name.span);
+                return None;
+            }
             let [value] = values else { return self.bad_balance(command) };
-            match key.name.text.as_str() {
+            match name.as_str() {
                 "f2" => second = Some(self.above_zero(scope, value, "the frequency")?),
                 "harmonics2" => {
                     harmonics2 = Some(self.count(scope, value, "the number of harmonics", 1)?);
