@@ -35,6 +35,9 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 - `live.ts` decides whether a change simulates again: only after a first run, with the switch on, and if the last
   run took at most two seconds.
 - Every run has a number, and the end of a run that a newer one replaced is ignored.
+- An empty sheet that the netlist follows is no mistake: the lamp says "Empty drawing". A circuit without an
+  analysis says "No analysis yet".
+- What changed last is stored after a short pause, and at once when the page is left (`pagehide`).
 - Undo belongs to the part with the focus. Ctrl+Enter and Ctrl+. work everywhere. New windows use `src/dialog.ts`,
   and new keys belong in `site/simulator/keys.ts`.
 
@@ -57,11 +60,24 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 - Probes are components without an element. They become `.save`. The simulator knows currents only of voltage
   sources and inductors, so a current probe elsewhere puts a source of 0 V, `v_r1`, into the netlist.
 - The op-amp is the subcircuit in `model/models.ts`. It has gain, bandwidth, slew rate, output limits and output
-  resistance; it has no offset, noise or supply current.
+  resistance; it has no offset, noise or supply current. Its inner capacitor grows with the ratio of gain to
+  bandwidth, so that the resistor beside it stays far below the leakage `gmin` of the simulator.
+- `view/arrange.ts` finds a place for the words of each part and for the voltages, away from parts, wires and
+  other words. A voltage without a free place is left out. Selecting a part does not move them.
+- `model/analyses.ts` writes the statements of the buttons for analyses, with nets and sources of the drawing,
+  or says what the drawing still needs.
+- A tool bar is one stop of the Tab key; arrows move inside it (`view/roving.ts`).
 - `examples` has drawings that use every kind of part. `tests/wasm/schematics.test.ts` runs them all.
 - To add a part: its kind in `contracts/schematic.ts`, its data in `model/catalogue.ts`, its statement in
   `model/elements.ts`, its symbol in `view/symbols.ts`, and an example.
 - The last eight drawings that somebody changed are kept in `localStorage`; `lastDrawing()` gives the newest.
+
+## The oscilloscope
+
+- `op` has no axis, so the scope leaves it to the results. Other tables without an axis are shown as numbers.
+- The controls of the trigger appear when it is on. At 1366 by 640 and above, all knobs of two channels are visible
+  without scrolling: in a window lower than 800 pixels the results start folded (`site/simulator/layout.ts`),
+  and a run without waveforms opens them. `tests/e2e/layout.spec.ts` checks this.
 
 ## Rules
 
@@ -103,3 +119,6 @@ version of `Cargo.lock`, on `PATH` or named by `WASM_BINDGEN`. `just web-setup` 
 
 The site serves `licences.txt` with the licences of everything in it. `npm run licences` writes it, and
 fails when a package has none.
+
+In browser tests, `write` of `tests/e2e/helpers.ts` replaces a netlist. `fill` of Playwright changes the
+selection behind the back of CodeMirror and sometimes leaves old lines.

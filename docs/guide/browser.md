@@ -6,7 +6,8 @@ your own computer: the page sends nothing to a server and loads nothing from oth
 ## From a drawing to a waveform
 
 1. Take a part from the bar above the sheet and click to place it. Drag from a pin to draw a wire.
-2. Give the circuit a ground, and an analysis such as `.tran 10u 5m` in the box below the sheet.
+2. Give the circuit a ground, and an analysis such as `.tran 10u 5m` in the box below the sheet. The buttons
+   under the box write one that fits the drawing; a grey one says what is missing.
 3. Put a voltage probe on a wire, or a current probe on a pin. Probes choose the channels of the oscilloscope.
 4. Press **Run**, or Ctrl+Enter. **Stop**, or Ctrl+., ends a long simulation.
 
@@ -36,7 +37,7 @@ An error leads to its place: a button in the results shows the component, anothe
 | XY | One channel over another |
 | Bode, Nyquist | Results of `.ac` |
 
-Pictures are saved as PNG and data as CSV.
+The values of `.op` are under **Results**. Pictures are saved as PNG and data as CSV.
 
 ## Links and storage
 
