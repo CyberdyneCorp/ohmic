@@ -47,6 +47,11 @@ impl ParamSet {
         }
     }
 
+    /// Takes out a parameter, if it is there.
+    pub fn remove(&mut self, name: &str) {
+        self.0.retain(|(known, _)| known != name);
+    }
+
     /// Every parameter in order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &ParamValue)> {
         self.0.iter().map(|(name, value)| (name.as_str(), value))
@@ -198,6 +203,14 @@ pub enum ElementKind {
     BehavioralCurrent(Arc<dyn BoundExpression>),
     /// `C` with `q=`: the charge on the first terminal, with its opposite on the second.
     BehavioralCharge(Arc<dyn BoundExpression>),
+    /// `L` with an expression as its flux, by its current and other quantities.
+    BehavioralFlux(Arc<dyn BoundExpression>),
+    /// `ddt(...)` in an expression. The only terminal is the unknown that has this
+    /// value, and that nothing else decides.
+    Derivative(Arc<dyn BoundExpression>),
+    /// `idt(...)` in an expression, with the value at an operating point. The
+    /// terminal is that of a derivative.
+    Integral { input: Arc<dyn BoundExpression>, initial: f64 },
     /// `E`, `G` or `B` with `laplace`: a voltage, or else a current, that is a
     /// function of `s` times an expression.
     Laplace { input: Arc<dyn BoundExpression>, function: Arc<Rational>, current: bool },

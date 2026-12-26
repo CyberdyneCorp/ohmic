@@ -140,6 +140,8 @@ fn examples_give_the_results_they_state() {
         ("envelope_detector", "high", 0.960_59, 1e-3),
         ("envelope_detector", "low", 0.316_92, 1e-3),
         ("saturating_transformer", "vpeak", 2.5107, 2e-3),
+        ("saturating_choke", "current", 3.1148, 1e-4),
+        ("saturating_choke", "energy", 2.4625e-3, 1e-4),
     ] {
         let ran = ohmic(&["run", &format!("examples/{deck}.cir"), "--json", "--strict"]);
         assert_eq!(ran.code, 0, "{deck}: {}", ran.stderr);

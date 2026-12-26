@@ -20,7 +20,6 @@ These are errors that name the statement, unless noted.
   be zero.
 - Sources with a table over frequency, `freq`, and the variable `hertz`. [Transfer functions](netlist.md#transfer-functions)
   must be ratios of polynomials.
-- Inductors whose value depends on voltages, currents or time, and `ddt()` in expressions.
 - Device quantities such as `@m1[gm]`, and expressions, in `.print ac` and the other small-signal results, and both
   together, as in `@m1[gm]*2`. These give a warning.
 - The contribution of each device to the noise (the last number of `.noise`). This gives a warning.
@@ -56,9 +55,13 @@ These are errors that name the statement, unless noted.
 | `.pnoise` | Not in release 47 | [Noise around a periodic steady state](analyses.md#noise-around-a-steady-state), and phase noise of oscillators. The form of the statement is that of `.noise` with further settings by name, and not that of another simulator |
 | `.param` in a branch of `.if` that is not taken | Still applies | Has no effect |
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
-| `dtemp`, `tc1` and `tc2` on a resistor or capacitor whose value is an expression | Have no effect | Applied |
+| `dtemp`, `tc1` and `tc2` on a resistor, capacitor or inductor whose value is an expression | Have no effect | Applied |
 | `m` on a capacitor whose value is an expression | Makes the current far too small | That of `m` capacitors |
 | `.ic` with `uic` at a capacitor given by an expression | The node starts at 0 V: the copy of its voltage that ngspice adds starts there | Starts from the given voltage |
+| `ddt(x)` in an expression | A difference that lags by about a step: that of a 1 V sine at 1 kHz was 59 V/s at the crest | The derivative at the time shown |
+| `ddt(x)` in `.ac` and the other small-signal analyses | 0 | `s x` |
+| `idt` and `sdt` in expressions, `flux=` of an inductor | Not known | [Work](netlist.md#elements) |
+| `vc1 vc2` on the card of a capacitor, `il1 il2` on that of an inductor | Ignored, with a message | The coefficients of PSpice |
 | Model beside an expression that varies, as in `R1 a b mod r={1k*(1+v(a))} w=1u` | Has no effect | The same, with a warning |
 | `w` and `l` on a diode of level 1, or only one of them at level 3 | Have no effect | The same, with a warning |
 | Breakdown of a diode | At level 1 `ibv` is the current at `bv` whatever the area is; at level 3 it counts per area. It is missed when `is` is not small: a tenth for `is=1e-4` and `ibv=1m` | `ibv` flows at `bv` per area, at both levels |

@@ -26,6 +26,7 @@ mod junction;
 pub mod kit;
 mod laplace;
 pub mod limit;
+mod memory;
 mod mesfet;
 mod mosfet;
 mod params;

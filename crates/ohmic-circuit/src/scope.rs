@@ -349,7 +349,11 @@ impl Scopes {
     /// Whether `expr` depends on voltages, currents or time, itself or through
     /// the functions it calls.
     pub(crate) fn varies(&self, scope: ScopeId, expr: &Expr) -> bool {
-        let direct = |expr: &Expr| expr.has_probes() || expr.names().any(|name| name == "time");
+        let direct = |expr: &Expr| {
+            expr.has_probes()
+                || expr.names().any(|name| name == "time")
+                || expr.calls().any(|name| matches!(name, "idt" | "sdt"))
+        };
         let mut waiting: Vec<String> = expr.calls().map(str::to_owned).collect();
         let mut seen: Vec<String> = Vec::new();
         let mut varies = direct(expr);

@@ -19,6 +19,29 @@ pub(super) enum Step {
     Table(Box<Table>, StepId),
 }
 
+impl Step {
+    /// The steps that this one reads.
+    fn operands(&self) -> [Option<StepId>; 3] {
+        match *self {
+            Self::Constant(_) | Self::Input(_) | Self::Time | Self::Temperature => [None; 3],
+            Self::Unary(_, a) | Self::Table(_, a) => [Some(a), None, None],
+            Self::Binary(_, a, b) => [Some(a), Some(b), None],
+            Self::Select(a, b, c) => [Some(a), Some(b), Some(c)],
+        }
+    }
+
+    /// The same step with other places for the steps that it reads.
+    fn with_operands(&self, place: impl Fn(StepId) -> StepId) -> Self {
+        match self {
+            Self::Unary(function, a) => Self::Unary(*function, place(*a)),
+            Self::Binary(operator, a, b) => Self::Binary(*operator, place(*a), place(*b)),
+            Self::Select(a, b, c) => Self::Select(place(*a), place(*b), place(*c)),
+            Self::Table(table, a) => Self::Table(table.clone(), place(*a)),
+            leaf => leaf.clone(),
+        }
+    }
+}
+
 /// Straight lines between points with increasing abscissas.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Table {
@@ -47,6 +70,46 @@ pub struct Program {
 }
 
 impl Program {
+    /// A program that is a constant.
+    pub(super) fn of_constant(value: f64) -> Self {
+        Self { steps: vec![Step::Constant(value)] }
+    }
+
+    /// The part of `steps` that the result of the step `last` needs.
+    pub(super) fn ending_at(steps: &[Step], last: StepId) -> Self {
+        let mut needed = vec![false; last + 1];
+        needed[last] = true;
+        for (id, step) in steps[..=last].iter().enumerate().rev() {
+            if needed[id] {
+                step.operands().into_iter().flatten().for_each(|operand| needed[operand] = true);
+            }
+        }
+        let mut places = vec![0; last + 1];
+        let mut kept = Vec::new();
+        for id in (0..=last).filter(|id| needed[*id]) {
+            places[id] = kept.len();
+            kept.push(steps[id].with_operands(|operand| places[operand]));
+        }
+        Self { steps: kept }
+    }
+
+    /// Whether the value depends on the input `index`.
+    #[must_use]
+    pub fn uses_input(&self, index: usize) -> bool {
+        self.steps.contains(&Step::Input(index))
+    }
+
+    /// The same with other places for the inputs.
+    #[must_use]
+    pub fn with_inputs(mut self, place: impl Fn(usize) -> usize) -> Self {
+        for step in &mut self.steps {
+            if let Step::Input(index) = step {
+                *index = place(*index);
+            }
+        }
+        self
+    }
+
     /// The value, if it is the same for all inputs.
     #[must_use]
     pub fn constant(&self) -> Option<f64> {

@@ -154,18 +154,18 @@ pub(crate) fn run_to_end(
 }
 
 /// The state at time zero under `uic`: node voltages from `.ic`, inductor
-/// currents from their `ic` parameter, and everything else zero. An internal
+/// currents and integrals from their `ic` parameter, and everything else zero. An internal
 /// node can follow the terminal it lies behind.
 fn initial_state(circuit: &Circuit, newton: &mut Newton) -> SimResult<(Solution, Vec<f64>)> {
     op::check_pins(circuit)?;
     let conditions = Conditions::new(circuit, true);
     let mut solution = Solution::zero(&circuit.topology);
     for (index, info) in circuit.topology.unknowns.iter().enumerate() {
-        if info.kind == UnknownKind::Current {
+        // An integral in an expression is an internal node with an `ic`.
+        if info.kind == UnknownKind::Current || info.name.contains('#') {
             let cx = conditions.at(&solution, true);
-            let current =
-                circuit.batches.iter().find_map(|batch| batch.query(&info.name, "ic", &cx));
-            solution.x[index] = current.unwrap_or(0.0);
+            let given = circuit.batches.iter().find_map(|batch| batch.query(&info.name, "ic", &cx));
+            solution.x[index] = given.unwrap_or(0.0);
         }
     }
     for &(node, voltage) in &circuit.initial_conditions {

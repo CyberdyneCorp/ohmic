@@ -32,6 +32,7 @@ pub(crate) enum Gives {
     Voltage,
     Current,
     Charge,
+    Flux,
 }
 
 impl Elaborator {
@@ -41,6 +42,8 @@ impl Elaborator {
             // Failures were reported, and errors prevent the use of the result.
             let _ = self.link(draft);
         }
+        // Those that expressions with a memory have added.
+        drafts.append(&mut self.drafts);
         self.drafts = drafts;
         let mut drafts = std::mem::take(&mut self.code_drafts);
         for draft in &mut drafts {
@@ -99,7 +102,7 @@ impl Elaborator {
                 };
             }
             Link::Expression { scope, expr, gives, function } => {
-                let input = self.bind(scope, &expr)?;
+                let input = self.bind(scope, &expr, &draft.spec)?;
                 draft.spec.kind = match (function, gives) {
                     (Some(function), _) => {
                         ElementKind::Laplace { input, function, current: gives == Gives::Current }
@@ -107,6 +110,7 @@ impl Elaborator {
                     (None, Gives::Voltage) => ElementKind::BehavioralVoltage(input),
                     (None, Gives::Current) => ElementKind::BehavioralCurrent(input),
                     (None, Gives::Charge) => ElementKind::BehavioralCharge(input),
+                    (None, Gives::Flux) => ElementKind::BehavioralFlux(input),
                 };
             }
         }
@@ -151,8 +155,10 @@ impl Elaborator {
             Some(ElementInfo { branch: Some(branch), inductance: Some(value), .. }) => {
                 return Some((*branch, *value));
             }
-            Some(_) => {
-                let message = format!("`{}` is not an inductor", word.text);
+            Some(info) => {
+                let what =
+                    if info.letter == 'l' { "not a linear inductor" } else { "not an inductor" };
+                let message = format!("`{}` is {what}", word.text);
                 self.scopes.error(code::BAD_REFERENCE, message, word.span);
             }
             None => {

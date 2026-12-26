@@ -69,6 +69,8 @@ pub(crate) struct Elaborator {
     /// Branches of the inductors that a `K` names.
     pub(crate) coupled: HashSet<Option<Unknown>>,
     pub(crate) options: Options,
+    /// Where an expression first has the derivative of a derivative by time.
+    pub(crate) second_derivative: Option<Span>,
     pub(crate) requests: Requests,
     /// Step and stop time of `.tran`, which waveform defaults use.
     pub(crate) transient: Option<(f64, f64)>,
@@ -111,6 +113,7 @@ impl Elaborator {
             lines: Vec::new(),
             coupled: HashSet::new(),
             options: Options::default(),
+            second_derivative: None,
             requests: Requests::default(),
             transient: None,
             has_noise_sources: false,

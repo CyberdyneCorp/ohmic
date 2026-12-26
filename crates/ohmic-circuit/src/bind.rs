@@ -3,22 +3,34 @@
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Random, Span, Unknown};
-use ohmic_device::{BoundExpression, ExpressionInputs};
-use ohmic_syntax::{Environment, Expr, Function, Inputs, Probe, Program, Symbol};
+use ohmic_device::{BoundExpression, ElementSpec, ExpressionInputs};
+use ohmic_syntax::{Environment, Expr, Function, Inputs, Memory, Probe, Program, Symbol};
 
 use crate::code;
 use crate::draws::Draws;
 use crate::elaborate::Elaborator;
 use crate::link::digital_voltage;
+use crate::memory::Remembered;
 use crate::scope::ScopeId;
 
 /// A [`Program`] and what its inputs are.
 #[derive(Clone, Debug)]
-struct Bound {
+pub(crate) struct Bound {
     program: Program,
     unknowns: Vec<Unknown>,
     /// The factor on each unknown when that is not always 1.
     scales: Option<Vec<f64>>,
+}
+
+impl Bound {
+    pub(crate) fn shared(
+        program: Program,
+        unknowns: Vec<Unknown>,
+        scales: Vec<f64>,
+    ) -> Arc<dyn BoundExpression> {
+        let scales = scales.iter().any(|scale| *scale != 1.0).then_some(scales);
+        Arc::new(Self { program, unknowns, scales })
+    }
 }
 
 impl BoundExpression for Bound {
@@ -45,8 +57,13 @@ impl BoundExpression for Bound {
 impl Elaborator {
     /// Resolves the names in `expr`. Every element must be known. `None` means
     /// that an error was reported or follows from one.
-    pub(crate) fn bind(&mut self, scope: ScopeId, expr: &Expr) -> Option<Arc<dyn BoundExpression>> {
-        self.compile(scope, expr).unwrap_or_else(|error| {
+    pub(crate) fn bind(
+        &mut self,
+        scope: ScopeId,
+        expr: &Expr,
+        owner: &ElementSpec,
+    ) -> Option<Arc<dyn BoundExpression>> {
+        self.compile(scope, expr, Some(owner)).unwrap_or_else(|error| {
             let is_reference = matches!(error.code, code::UNKNOWN_NODE | code::BAD_REFERENCE);
             if !(self.incomplete && is_reference) {
                 self.scopes.reports.push(error);
@@ -55,11 +72,13 @@ impl Elaborator {
         })
     }
 
-    /// Like [`bind`](Self::bind), but hands on the error in `expr` itself.
+    /// Like [`bind`](Self::bind), but hands on the error in `expr` itself. Only
+    /// the expression of an element, its `owner`, can have a memory.
     pub(crate) fn compile(
         &mut self,
         scope: ScopeId,
         expr: &Expr,
+        owner: Option<&ElementSpec>,
     ) -> Result<Option<Arc<dyn BoundExpression>>, Diagnostic> {
         self.scopes.prepare(scope, expr);
         let draws = self.scopes.draws(scope, expr.span());
@@ -70,15 +89,19 @@ impl Elaborator {
             scales: Vec::new(),
             failed: false,
             draws,
+            owner,
+            memories: Vec::new(),
         };
         let result = expr.compile(&mut circuit);
-        let Circuit { unknowns, scales, failed, draws, .. } = circuit;
+        let Circuit { unknowns, scales, failed, draws, memories, .. } = circuit;
         draws.errors.into_iter().for_each(|error| self.scopes.reports.push(error));
         match result {
             _ if failed => Ok(None),
             Ok(program) => {
-                let scales = scales.iter().any(|scale| *scale != 1.0).then_some(scales);
-                Ok(Some(Arc::new(Bound { program, unknowns, scales })))
+                if let Some(owner) = owner {
+                    self.add_memories(owner, expr.span(), memories);
+                }
+                Ok(Some(Bound::shared(program, unknowns, scales)))
             }
             Err(error) => Err(error),
         }
@@ -86,18 +109,21 @@ impl Elaborator {
 }
 
 /// The environment of behavioural sources.
-struct Circuit<'a> {
-    elaborator: &'a Elaborator,
+pub(crate) struct Circuit<'a> {
+    pub(crate) elaborator: &'a mut Elaborator,
     scope: ScopeId,
-    unknowns: Vec<Unknown>,
-    scales: Vec<f64>,
+    pub(crate) unknowns: Vec<Unknown>,
+    pub(crate) scales: Vec<f64>,
     /// Whether a parameter without a value was used.
     failed: bool,
     draws: Draws,
+    /// The element whose expression this is.
+    pub(crate) owner: Option<&'a ElementSpec>,
+    pub(crate) memories: Vec<Remembered>,
 }
 
 impl Circuit<'_> {
-    fn input(&mut self, unknown: Unknown, scale: f64) -> Symbol {
+    pub(crate) fn input(&mut self, unknown: Unknown, scale: f64) -> Symbol {
         let known = self.unknowns.iter().position(|known| *known == unknown);
         Symbol::Input(known.unwrap_or_else(|| {
             self.unknowns.push(unknown);
@@ -150,8 +176,18 @@ impl Environment for Circuit<'_> {
         Ok(self.input(branch, 1.0 / info.copies))
     }
 
+    fn remember(
+        &mut self,
+        name: &str,
+        memory: Memory,
+        argument: Program,
+        span: Span,
+    ) -> Result<Symbol, Diagnostic> {
+        self.remembered(name, memory, argument, span)
+    }
+
     fn has_probe(&self, probe: Probe, name: &str) -> bool {
-        let elaborator = self.elaborator;
+        let elaborator = &*self.elaborator;
         match probe {
             Probe::Voltage => elaborator.locate(self.scope, name).is_ok_and(|node| {
                 node == Unknown::GROUND

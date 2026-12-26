@@ -23,6 +23,7 @@
 mod argument;
 mod compile;
 mod dialect;
+mod memory;
 mod operator;
 mod parser;
 mod program;
@@ -34,6 +35,7 @@ use std::sync::Arc;
 use ohmic_base::{Diagnostic, Dialect, Span};
 
 pub use compile::{Environment, Probe, Symbol};
+pub use memory::{Memory, no_memory};
 pub(crate) use parser::{Origin, Purpose, parse_braced, parse_prefix};
 pub use program::{Inputs, Program};
 
@@ -157,6 +159,23 @@ impl Expr {
         self
     }
 
+    /// The expression with `other` in the place of the variable `name`.
+    #[must_use]
+    pub fn replaced(&self, name: &str, other: &Self) -> Self {
+        let mut nodes: Vec<Node> = Vec::with_capacity(self.nodes.len());
+        let mut places: Vec<NodeId> = Vec::with_capacity(self.nodes.len());
+        for node in &self.nodes {
+            if matches!(&node.kind, NodeKind::Name(found) if found == name) {
+                let offset = nodes.len();
+                nodes.extend(other.nodes.iter().map(|node| node.shifted(offset)));
+            } else {
+                nodes.push(node.moved(|id| places[id]));
+            }
+            places.push(nodes.len() - 1);
+        }
+        Self { nodes, dialect: self.dialect }
+    }
+
     /// A call of the function `name`.
     #[must_use]
     pub fn call(name: &str, arguments: impl IntoIterator<Item = Self>, span: Span) -> Self {
@@ -251,12 +270,17 @@ fn common(parts: [Dialect; 2]) -> Dialect {
 
 impl Node {
     fn shifted(&self, offset: usize) -> Self {
+        self.moved(|id| id + offset)
+    }
+
+    /// The same node with other places for its operands.
+    fn moved(&self, place: impl Fn(NodeId) -> NodeId) -> Self {
         let kind = match &self.kind {
-            NodeKind::Unary(operator, a) => NodeKind::Unary(*operator, a + offset),
-            NodeKind::Binary(operator, a, b) => NodeKind::Binary(*operator, a + offset, b + offset),
-            NodeKind::Ternary(a, b, c) => NodeKind::Ternary(a + offset, b + offset, c + offset),
+            NodeKind::Unary(operator, a) => NodeKind::Unary(*operator, place(*a)),
+            NodeKind::Binary(operator, a, b) => NodeKind::Binary(*operator, place(*a), place(*b)),
+            NodeKind::Ternary(a, b, c) => NodeKind::Ternary(place(*a), place(*b), place(*c)),
             NodeKind::Call(name, arguments) => {
-                NodeKind::Call(name.clone(), arguments.iter().map(|id| id + offset).collect())
+                NodeKind::Call(name.clone(), arguments.iter().map(|id| place(*id)).collect())
             }
             leaf => leaf.clone(),
         };

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use ohmic_base::{Diagnostic, Dialect, Random, Span};
 
 use super::argument::{Actual, Arguments};
+use super::memory::{Memory, no_memory};
 use super::operator::{self, Binary, Unary};
 use super::program::{Program, Step, StepId, Table};
 use super::random::Draw;
@@ -65,6 +66,19 @@ pub trait Environment {
         false
     }
 
+    /// A quantity that remembers `argument`, for the function `name`. By
+    /// default this is an error. The inputs of `argument` are those that the
+    /// environment has given so far.
+    fn remember(
+        &mut self,
+        name: &str,
+        _memory: Memory,
+        _argument: Program,
+        span: Span,
+    ) -> Result<Symbol, Diagnostic> {
+        Err(no_memory(name, span))
+    }
+
     /// Where random functions such as `agauss` take their numbers from. By
     /// default there are none.
     fn random(&mut self) -> Option<&mut Random> {
@@ -105,7 +119,7 @@ pub(super) enum Operand {
 
 pub(super) struct Compiler<'a> {
     pub(super) environment: &'a mut dyn Environment,
-    steps: Vec<Step>,
+    pub(super) steps: Vec<Step>,
     work: usize,
     calls: usize,
 }
@@ -268,6 +282,9 @@ impl Compiler<'_> {
     fn call(&mut self, name: &str, arguments: Vec<Operand>, span: Span) -> Compiled {
         if let Some(draw) = Draw::from_name(name, arguments.len()) {
             return self.draw(draw, name, &arguments, span);
+        }
+        if let Some(result) = self.memory_call(name, &arguments, span) {
+            return result;
         }
         if let Some(function) = Unary::from_name(name) {
             let [a] = exactly(name, arguments, span)?;

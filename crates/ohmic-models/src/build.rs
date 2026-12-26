@@ -16,6 +16,7 @@ use crate::controlled::{Control, Controlled};
 use crate::diode::{self, Diode, DiodeCard};
 use crate::jfet::{Jfet, JfetCard};
 use crate::laplace::Laplace;
+use crate::memory::Memory;
 use crate::mesfet::{self, Mesfet, MesfetCard};
 use crate::mosfet::{self, MosCard, Mosfet};
 use crate::params::{check_kind, device_error, forbid_card, required_card, why_ignored};
@@ -196,6 +197,7 @@ struct Devices {
     controlled: Vec<Controlled>,
     behavioral: Vec<Behavioral>,
     laplace: Vec<Laplace>,
+    memories: Vec<Memory>,
     switches: Vec<Switch>,
     smooth_switches: Vec<SmoothSwitch>,
     diodes: Vec<Diode>,
@@ -217,6 +219,7 @@ impl Devices {
         push(&mut batches, self.controlled, options)?;
         push(&mut batches, self.behavioral, options)?;
         push(&mut batches, self.laplace, options)?;
+        push(&mut batches, self.memories, options)?;
         push(&mut batches, self.switches, options)?;
         push(&mut batches, self.smooth_switches, options)?;
         push(&mut batches, self.diodes, options)?;
@@ -281,6 +284,14 @@ impl Builder<'_> {
             ElementKind::CurrentSwitch { control } => {
                 self.switch(spec, Control::Current(*control), devices)?;
             }
+            ElementKind::Derivative(input) => {
+                let [result] = terminals(spec)?;
+                devices.memories.push(Memory::new(spec, result, input, None, self.layout)?);
+            }
+            ElementKind::Integral { input, initial } => {
+                let ([result], initial) = (terminals(spec)?, Some(*initial));
+                devices.memories.push(Memory::new(spec, result, input, initial, self.layout)?);
+            }
             ElementKind::Diode => devices.diodes.push(self.diode(spec)?),
             ElementKind::Bjt => devices.bjts.push(self.bjt(spec)?),
             ElementKind::Jfet => devices.jfets.push(self.jfet(spec)?),
@@ -321,32 +332,29 @@ impl Builder<'_> {
                 let control = Control::Current(*control);
                 controlled.push(Controlled::voltage(spec, ends, control, *gain, layout)?);
             }
-            ElementKind::BehavioralVoltage(expression) => {
+            ElementKind::BehavioralVoltage(input) => {
                 devices.behavioral.push(Behavioral::new(
                     spec,
                     ends,
-                    expression,
+                    input,
                     Gives::Voltage,
                     layout,
                 )?);
             }
-            ElementKind::BehavioralCurrent(expression) => {
+            ElementKind::BehavioralCurrent(input) => {
                 devices.behavioral.push(Behavioral::new(
                     spec,
                     ends,
-                    expression,
+                    input,
                     Gives::Current,
                     layout,
                 )?);
             }
-            ElementKind::BehavioralCharge(expression) => {
-                devices.behavioral.push(Behavioral::new(
-                    spec,
-                    ends,
-                    expression,
-                    Gives::Charge,
-                    layout,
-                )?);
+            ElementKind::BehavioralCharge(input) => {
+                devices.behavioral.push(Behavioral::new(spec, ends, input, Gives::Charge, layout)?);
+            }
+            ElementKind::BehavioralFlux(input) => {
+                devices.behavioral.push(Behavioral::new(spec, ends, input, Gives::Flux, layout)?);
             }
             ElementKind::Laplace { input, function, current } => {
                 devices.laplace.push(Laplace::new(spec, ends, input, function, *current, layout)?);

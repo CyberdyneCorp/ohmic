@@ -3,14 +3,13 @@
 use std::sync::Arc;
 
 use ohmic_base::{Dialect, Unknown};
-use ohmic_device::{ElementKind, Layout as _, ModelCard, ParamSet, ParamValue};
-use ohmic_syntax::expr::Combine;
-use ohmic_syntax::{Expr, Value, Word};
+use ohmic_device::{ElementKind, ModelCard, ParamSet, ParamValue};
+use ohmic_syntax::{Value, Word};
 
 use super::{Accepted, Parts};
 use crate::code;
 use crate::elaborate::Elaborator;
-use crate::link::{Gives, Link};
+use crate::link::Link;
 use crate::scale::to_metres;
 
 const RESISTOR: Accepted = Accepted {
@@ -22,10 +21,6 @@ const RESISTOR: Accepted = Accepted {
     flags: &[],
 };
 
-/// What an element takes when its value is an expression.
-const VARYING: Accepted =
-    Accepted { numbers: &["tc1", "tc2", "temp", "dtemp", "m"], lists: &[], flags: &[] };
-
 const CAPACITOR: Accepted = Accepted {
     numbers: &["ic", "temp", "dtemp", "l", "w", "m", "tc1", "tc2", "scale", "bv_max"],
     lists: &[],
@@ -35,9 +30,6 @@ const CAPACITOR: Accepted = Accepted {
 /// Names of the value of a capacitor.
 const CAPACITANCE: [&str; 3] = ["c", "cap", "capacitance"];
 
-/// Name of the charge that may stand in its place.
-const CHARGE: &str = "q";
-
 const INDUCTOR: Accepted = Accepted {
     numbers: &["ic", "temp", "dtemp", "m", "tc1", "tc2", "scale", "nt"],
     lists: &[],
@@ -45,12 +37,6 @@ const INDUCTOR: Accepted = Accepted {
 };
 
 const NOTHING: Accepted = Accepted { numbers: &[], lists: &[], flags: &[] };
-
-/// A capacitor that depends on voltages, currents or time.
-enum Varying {
-    Capacitance(Arc<Expr>),
-    Charge(Arc<Expr>),
-}
 
 /// The parts that `R`, `C` and `L` share.
 struct Passive {
@@ -71,118 +57,14 @@ impl Elaborator {
         self.finish(parts, kind, &ends, model, params, Link::None)
     }
 
-    /// The value of a passive element, if it depends on voltages, currents or time.
-    fn varying_value(&self, parts: &Parts<'_>, names: &[&str]) -> Option<Arc<Expr>> {
-        let assigned = parts.args.assigned.iter().find(|(key, _)| super::is_plain(key, names));
-        let value = match assigned {
-            Some((_, [value])) => value,
-            _ => parts.args.positional.peek(2)?,
+    pub(super) fn capacitor(&mut self, parts: Parts<'_>) -> Option<()> {
+        let mut parts = match self.polynomial_storage(parts)? {
+            Ok(()) => return Some(()),
+            Err(parts) => match self.varying_capacitor(parts)? {
+                Ok(()) => return Some(()),
+                Err(parts) => parts,
+            },
         };
-        match value {
-            Value::Expr(expr) if self.scopes.varies(parts.scope, expr) => Some(expr.clone()),
-            _ => None,
-        }
-    }
-
-    /// A resistor whose value is an expression: the current is the voltage
-    /// over that value. As in ngspice, it has no noise.
-    fn varying_resistor(&mut self, mut parts: Parts<'_>, ohms: &Expr) -> Option<()> {
-        let (Some(first), Some(second)) =
-            (parts.args.positional.word(0), parts.args.positional.word(1))
-        else {
-            self.too_short(&parts);
-            return None;
-        };
-        let voltage = Expr::voltage(first, second, ohms.span());
-        let current = voltage.combine(Combine::Divide, ohms);
-        let ends = self.nodes(&mut parts)?;
-        let mut params = self.varying_params(&mut parts, &["r", "resistance"])?;
-        // The temperature coefficients are those of the resistance.
-        params.set("reciproctc", ParamValue::Number(1.0));
-        self.add_expression(parts, ends, Arc::new(current), Gives::Current, params)
-    }
-
-    /// A capacitor whose value is an expression. The current is that value
-    /// times the slope of the voltage, or the slope of the charge.
-    fn varying_capacitor(&mut self, mut parts: Parts<'_>, value: &Varying) -> Option<()> {
-        let (Some(first), Some(second)) =
-            (parts.args.positional.word(0), parts.args.positional.word(1))
-        else {
-            self.too_short(&parts);
-            return None;
-        };
-        let across = Expr::voltage(first, second, parts.span);
-        let ends = self.nodes(&mut parts)?;
-        let mut names = CAPACITANCE.to_vec();
-        names.push(CHARGE);
-        let params = self.varying_params(&mut parts, &names)?;
-        let (expr, gives) = match value {
-            Varying::Capacitance(farads) => {
-                let current = self.slope(&parts, across)?.combine(Combine::Multiply, farads);
-                (Arc::new(current), Gives::Current)
-            }
-            Varying::Charge(charge) => (Arc::clone(charge), Gives::Charge),
-        };
-        self.add_expression(parts, ends, expr, gives, params)
-    }
-
-    /// The slope of `volts` over time: the current that charges 1 F to this
-    /// voltage, as a source of 0 V beside it measures.
-    fn slope(&mut self, parts: &Parts<'_>, volts: Expr) -> Option<Expr> {
-        let span = volts.span();
-        let node = self.layout.internal_node(&parts.name, "slope");
-        // A source carries the current of all copies of its subcircuit.
-        let mut copies = ParamSet::default();
-        copies.set("m", ParamValue::Number(self.scopes[parts.scope].multiplier));
-        let mut part = |suffix: &str, ends, expr, gives, params| {
-            let name = format!("{}#{suffix}", parts.name);
-            let part = Parts { name, letter: 'b', args: Default::default(), ..*parts };
-            self.add_expression(part, ends, Arc::new(expr), gives, params)
-        };
-        let (none, zero) = (ParamSet::default(), Expr::number(0.0, span));
-        part("slope", [node, Unknown::GROUND], zero, Gives::Voltage, none)?;
-        part("charge", [Unknown::GROUND, node], volts, Gives::Charge, copies)?;
-        let own_name = &parts.name[self.scopes[parts.scope].path.len()..];
-        Some(Expr::current(&format!("{own_name}#slope"), span))
-    }
-
-    /// Reads what follows the nodes of an element with an expression as its
-    /// value. As in ngspice, a model and a size have no effect on it.
-    fn varying_params(&mut self, parts: &mut Parts<'_>, value_names: &[&str]) -> Option<ParamSet> {
-        if self.take(parts, value_names).is_none() {
-            parts.args.positional.next();
-        }
-        if let Some(Value::Word(word)) = parts.args.positional.peek(0)
-            && self.scopes.has_model(parts.scope, &word.text)
-        {
-            let message = format!(
-                "the value is an expression, so the model `{}` and a size have no effect",
-                word.text
-            );
-            self.scopes.warn(code::INFORMATION_IGNORED, message, word.span);
-            parts.args.positional.next();
-            parts.args.assigned.retain(|(key, _)| !super::is_plain(key, &["l", "w"]));
-        }
-        let coefficients = self.temperature_coefficients(parts)?;
-        let mut params = self.params(parts, &VARYING)?;
-        for (name, coefficient) in ["tc1", "tc2"].into_iter().zip(coefficients) {
-            params.set(name, ParamValue::Number(coefficient));
-        }
-        self.multiply(parts, &mut params)?;
-        Some(params)
-    }
-
-    pub(super) fn capacitor(&mut self, mut parts: Parts<'_>) -> Option<()> {
-        self.forbid_nonlinear(&parts, &["q"])?;
-        let charge = parts.args.assigned.iter().any(|(key, _)| super::is_plain(key, &[CHARGE]));
-        let varying = if charge {
-            self.varying_value(&parts, &[CHARGE]).map(Varying::Charge)
-        } else {
-            self.varying_value(&parts, &CAPACITANCE).map(Varying::Capacitance)
-        };
-        if let Some(value) = varying {
-            return self.varying_capacitor(parts, &value);
-        }
         let around = ["rser", "lser", "rlshunt", "rpar", "cpar"];
         let around = self.parasitics(&mut parts, &around)?;
         let Passive { ends, value, model, params } =
@@ -192,8 +74,15 @@ impl Elaborator {
         self.finish(parts, kind, &ends, model, params, Link::None)
     }
 
-    pub(super) fn inductor_element(&mut self, mut parts: Parts<'_>) -> Option<()> {
-        self.forbid_nonlinear(&parts, &["flux", "hc", "bs", "br"])?;
+    pub(super) fn inductor_element(&mut self, parts: Parts<'_>) -> Option<()> {
+        self.forbid_core(&parts)?;
+        let mut parts = match self.polynomial_storage(parts)? {
+            Ok(()) => return Some(()),
+            Err(parts) => match self.varying_inductor(parts)? {
+                Ok(()) => return Some(()),
+                Err(parts) => parts,
+            },
+        };
         let around = self.parasitics(&mut parts, &["rser", "rpar", "cpar"])?;
         let Passive { ends, value, model, params } =
             self.passive(&mut parts, &["l", "inductance"], "l", &INDUCTOR)?;
@@ -209,15 +98,19 @@ impl Elaborator {
         self.finish(parts, ElementKind::Inductor { value }, &ends, model, params, Link::None)
     }
 
-    /// Reports the charge, flux or core that `LTspice` lets a part have.
-    fn forbid_nonlinear(&mut self, parts: &Parts<'_>, names: &[&str]) -> Option<()> {
+    /// Reports the magnetic core that `LTspice` lets an inductor have.
+    fn forbid_core(&mut self, parts: &Parts<'_>) -> Option<()> {
         let mut keys = parts.args.assigned.iter().map(|(key, _)| key);
-        let Some(key) = keys.find(|key| super::is_plain(key, names)) else { return Some(()) };
+        let Some(key) = keys.find(|key| super::is_plain(key, &["hc", "bs", "br"])) else {
+            return Some(());
+        };
         if self.scopes.dialect != Dialect::Ltspice {
             return Some(());
         }
-        let message =
-            format!("a nonlinear `{}` given by `{}` is not supported", parts.letter, key.name.text);
+        let message = format!(
+            "a magnetic core with hysteresis, given by `{}`, is not supported",
+            key.name.text
+        );
         self.scopes.error(code::UNSUPPORTED, message, key.name.span);
         None
     }
@@ -301,7 +194,7 @@ impl Elaborator {
     }
 
     /// Reads `tc=first,second`.
-    fn temperature_coefficients(&mut self, parts: &mut Parts<'_>) -> Option<Vec<f64>> {
+    pub(super) fn temperature_coefficients(&mut self, parts: &mut Parts<'_>) -> Option<Vec<f64>> {
         let Some((key, values)) = self.take(parts, &["tc"]) else { return Some(Vec::new()) };
         if values.len() > 2 {
             let message = "`tc` takes one or two values";

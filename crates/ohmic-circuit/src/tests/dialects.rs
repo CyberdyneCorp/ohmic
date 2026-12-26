@@ -199,8 +199,7 @@ fn parts_of_ltspice_have_parasitics() {
         ("C1 a 0 1u Rser=-1", "E0605"),
         ("L1 a 0 1u Rpar=0", "E0605"),
         ("L1 a 0 1u Lser=1n", "E0603"),
-        ("C1 a 0 Q=x*x", "E0613"),
-        ("L1 a 0 Flux=tanh(x)", "E0613"),
+        ("L1 a 0 Hc=16 Bs=0.44 Br=0.1 A=1u Lm=1m Lg=0 N=10", "E0613"),
     ] {
         assert_eq!(codes_as(Ltspice, body), [code], "{body}");
     }
@@ -525,7 +524,7 @@ fn forms_of_transfer_functions_do_not_change_others() {
 fn what_is_not_supported_is_named() {
     for (dialect, statement, name) in [
         (Hspice, "G1 a 0 VCCAP a 0 1p 2", "vccap"),
-        (Hspice, "B1 a 0 I='ddt(v(a))'", "ddt"),
+        (Hspice, "B1 a 0 I='idtmod(v(a))'", "idtmod"),
         (Hspice, ".data set MER file=x\n.enddata", ".data"),
         (Hspice, ".tran 1n 2n sweep monte=5", "monte"),
         (Hspice, ".tran data=set", "data"),
@@ -538,14 +537,14 @@ fn what_is_not_supported_is_named() {
         (Hspice, "U1 a 0 b 0 m L=1", "lines `U` of HSPICE"),
         (Pspice, "Z1 a b 0 m", "IGBTs `Z` of PSpice"),
         (Hspice, "Z1 a b 0 m", "element type `z`"),
-        (Pspice, "G1 a 0 VALUE={SDT(V(a))}", "sdt"),
+        (Pspice, "G1 a 0 VALUE={SDT(V(a),V(a))}", "sdt"),
         (Pspice, "E1 b 0 CHEBYSHEV {V(a)} = LP (1 2) 1 50", "chebyshev"),
         (Pspice, ".MC 5 TRAN V(a) YMAX", ".mc"),
         (Pspice, ".WCASE TRAN V(a) YMAX", ".wcase"),
         (Pspice, ".SAVEBIAS file OP", ".savebias"),
         (Pspice, ".STEP D m(IS) 1 2 1", "model"),
         (Ltspice, "A1 a 0 0 0 0 b 0 0 BUF", "buf"),
-        (Ltspice, "B1 a 0 I=idt(V(a))", "idt"),
+        (Ltspice, "B1 a 0 I=idt(V(a),0,V(a))", "idt"),
         (Ltspice, "B1 a 0 I=delay(V(a),1n)", "delay"),
         (Ltspice, "I1 a 0 PULSE(0 1 0 1n 1n 1u 2u 10)", "number of pulses"),
         (Ltspice, "I1 a 0 SINE(0 1 1k 0 0 0 10)", "sine"),

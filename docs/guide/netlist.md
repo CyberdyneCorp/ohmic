@@ -93,7 +93,7 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | --- | --- |
 | Resistor | `R1 a b value [tc1= tc2= temp= m=]`. The value may be an expression of voltages, currents and `time`; then the resistor has no noise |
 | Capacitor | `C1 a b value [ic=]`. The value may be an expression of voltages, currents and `time`; then the current is that value times the slope of the voltage. `C1 a b q={expression}` gives the charge instead |
-| Inductor | `L1 a b value [ic=]` |
+| Inductor | `L1 a b value [ic=]`. The value may be an expression, too; then the voltage is that value times the slope of the current. `L1 a b flux={expression}` gives the flux instead. An inductor with an expression cannot be coupled |
 | Coupling | `K1 L1 L2 k`, with `k` from -1 to 1 |
 | Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms] [pwr watts] [freq hertz]]`. With `portnum` it is a [port](analyses.md#s-parameters) |
 | Current source | `I1 from to ...`, with the current flowing through the source from the first node to the second |
@@ -117,6 +117,22 @@ The first letter of the name gives the type. Square brackets mark optional parts
 `E` and `G` also take `value={expression}`, `poly(n)`, `table {expression} (x,y) ...` and
 `laplace {expression} = {function}`, a [transfer function](#transfer-functions). Expressions of
 sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time` and `temper`.
+
+They can also remember the past:
+
+| Function | Value | At an operating point |
+| --- | --- | --- |
+| `ddt(x)` | The derivative of `x` by time | 0 |
+| `idt(x[, start])`, `sdt(x[, start])` | The integral of `x` over time | `start`, a constant, or 0 |
+
+- Each becomes an unknown of the circuit with a name such as `v(b1#ddt1)`, which the time step control watches and every
+  analysis sees: in `.ac`, `ddt(x)` is `s x` and `idt(x)` is `x/s`.
+- They work wherever an expression belongs to an element: sources, and the values of `R`, `C` and `L`. In `.param`,
+  `.print` and `.meas` they are an error, and so are a third argument, the reset of LTspice, and `idtmod`.
+- `ddt` of a step is as high as the step is steep, and its first value after a corner of the waveform is a mean over one
+  step. For `ddt` inside `ddt`, `.tran` uses [`method=gear`](accuracy.md) with a warning, because the trapezoidal rule would
+  oscillate. It cannot tell when the second derivative goes by way of a node: set `method=gear` yourself then.
+- Under `uic`, `idt` starts from `start`, while a source that shows it reads 0 at time zero, as every node without `.ic`.
 
 Branch currents are `i(name)` for voltage sources and inductors. They count current that enters the first
 node, so a supply that delivers current shows a negative one.

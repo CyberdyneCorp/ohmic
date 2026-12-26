@@ -18,6 +18,7 @@ mod draws;
 mod elaborate;
 mod element;
 mod link;
+mod memory;
 mod model;
 mod outside;
 mod report;
@@ -255,7 +256,7 @@ fn build(
     let cards = specs.iter().filter_map(|spec| spec.model.as_ref());
     let cards = cards.map(|card| (card.name.clone(), Arc::clone(card))).collect();
     let mut layout = elaborator.layout.clone();
-    let options = elaborator.options.clone();
+    let options = elaborator.damped_options();
     let mut warnings = Vec::new();
     let outside = elaborator.scopes.outside.clone();
     let mut batches = match outside.build(&specs, &options, &mut layout, &mut warnings) {

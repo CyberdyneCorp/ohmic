@@ -265,7 +265,7 @@ impl Elaborator {
         Some(Some(Arc::new(table)))
     }
 
-    fn remaining_numbers(&mut self, parts: &mut Parts<'_>) -> Option<Vec<f64>> {
+    pub(super) fn remaining_numbers(&mut self, parts: &mut Parts<'_>) -> Option<Vec<f64>> {
         let values = std::mem::take(&mut parts.args.positional);
         let numbers: Vec<_> = values.map(|value| self.scopes.number(parts.scope, &value)).collect();
         numbers.into_iter().collect()
@@ -317,7 +317,7 @@ fn is_current(parts: &Parts<'_>) -> bool {
 
 /// Builds `p0 + p1 x1 + ... + pn xn + p(n+1) x1 x1 + p(n+2) x1 x2 + ...`, the
 /// order of SPICE2: by degree, and within a degree by the first factor.
-fn sum_of_terms(controls: &[Expr], coefficients: &[f64], span: Span) -> Expr {
+pub(super) fn sum_of_terms(controls: &[Expr], coefficients: &[f64], span: Span) -> Expr {
     let mut sum = Expr::number(coefficients[0], span);
     // The factors of the present term, as indices that never decrease.
     let mut factors: Vec<usize> = Vec::new();

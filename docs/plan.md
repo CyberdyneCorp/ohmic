@@ -152,6 +152,10 @@ Transfer functions become states with charges, scaled by the Newton polygon of t
 analysis takes them as it takes a capacitor. Functions that are no ratio of polynomials, such as `exp(-s)`, would need
 a convolution and are errors.
 
+**Expressions with a memory.** `ddt` and `idt` in the expression of an element become unknowns with equations of their
+own, `y - dx/dt = 0` and `dy/dt - x = 0`, so that only the engine integrates. Capacitors and inductors whose value is an
+expression rest on them; those with a charge or flux are charges themselves.
+
 **Server.** `ohmic-server` answers HTTP requests over the session API. A netlist from the network is
 not trusted: file access goes through one trait, `NetlistFiles`, and compiling as well as simulating
 has limits and can be stopped. Server-Sent Events carry live results, because news only flows to the
@@ -184,7 +188,7 @@ About 30 decks moved to the third row because the first message was about someth
 | Digital libraries and nodes that are digital and analog. ngspice refuses 19 of them | 21 |
 | Models that are not defined under their own name, most of them binned BSIM models | 19 |
 | `shell`, which is off by default | 9 |
-| `ddt()` in expressions, and `agauss()`, which exists since then | 4 |
+| `ddt()` in expressions, and `agauss()`. Both exist since then | 4 |
 
 A deck can count in several rows. Both tables are from before BSIM3, BSIM4 and models in bins existed here, so
 the rows that name them are too high now. The survey has not been repeated.

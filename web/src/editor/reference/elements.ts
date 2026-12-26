@@ -50,7 +50,7 @@ const ROWS: Row[] = [
     "l",
     "Inductor",
     "L1 a b value [ic=]",
-    "The value is in henries. ic is the current at the start of .tran with uic.",
+    "The value is in henries, and may be an expression. flux={expression} gives the flux instead. ic is the current at the start of .tran with uic.",
     "L${1} ${a} ${b} ${1u}",
     2,
     "l",

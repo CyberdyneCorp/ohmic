@@ -1,4 +1,5 @@
-//! `B`: sources defined by an expression, and capacitors with such a charge.
+//! `B`: sources defined by an expression, and capacitors and inductors with such
+//! a charge or flux.
 
 use std::sync::Arc;
 
@@ -21,6 +22,7 @@ pub(crate) enum Gives {
     Voltage,
     Current,
     Charge,
+    Flux,
 }
 
 /// An expression, and the equations it is part of.
@@ -104,19 +106,22 @@ impl Reading {
         });
     }
 
-    /// Adds `scale` times the expression to its equations as a stored charge.
-    fn store(
+    /// Adds `scale` times the expression to its equations as a stored charge,
+    /// and reports it at `slot`.
+    pub(crate) fn store(
         &self,
         cx: &EvalContext<'_>,
         out: &mut Stamps<'_>,
         kelvin: f64,
         scale: f64,
-        slot: ChargeSlot,
+        slot: Option<ChargeSlot>,
     ) {
         self.evaluate(cx, kelvin, |value, derivatives| {
             let charge = value * scale;
             derivatives.iter_mut().for_each(|derivative| *derivative *= scale);
-            out.store(slot, charge, derivatives);
+            if let Some(slot) = slot {
+                out.store(slot, charge, derivatives);
+            }
             for (row, factor, slots) in &self.rows {
                 out.add_q(*row, factor * charge);
                 for (slot, derivative) in slots.iter().zip(derivatives.iter()) {
@@ -127,15 +132,19 @@ impl Reading {
     }
 }
 
-/// A voltage, a current or a charge given by an expression.
+/// A voltage, a current, a charge or a flux given by an expression.
 #[derive(Clone, Debug)]
 pub(crate) struct Behavioral {
     name: String,
     ends: [Unknown; 2],
     branch: Option<VoltageBranch>,
     reading: Reading,
+    gives: Gives,
     /// Where the charge is reported, if the expression gives one.
     stored: Option<ChargeSlot>,
+    /// The voltage of a capacitor, or the current of an inductor, that a transient
+    /// analysis with `uic` starts from.
+    initial: Option<f64>,
     multiplier: f64,
     first: f64,
     second: f64,
@@ -148,7 +157,7 @@ pub(crate) struct Behavioral {
 }
 
 impl Behavioral {
-    /// Builds a voltage source, a current source or a capacitor.
+    /// Builds a voltage source, a current source, a capacitor or an inductor.
     pub(crate) fn new(
         spec: &ElementSpec,
         ends: [Unknown; 2],
@@ -157,15 +166,16 @@ impl Behavioral {
         layout: &mut dyn Layout,
     ) -> SimResult<Self> {
         let mut reader = Reader::instance(spec);
-        let multiplier = if gives != Gives::Voltage { reader.positive(&["m"], 1.0)? } else { 1.0 };
+        let has_branch = matches!(gives, Gives::Voltage | Gives::Flux);
+        let multiplier = if has_branch { 1.0 } else { reader.positive(&["m"], 1.0)? };
+        let initial = reader.number(&["ic"])?;
         let first = reader.or(&["tc1"], 0.0)?;
         let second = reader.or(&["tc2"], 0.0)?;
         let temperature = InstanceTemperature::read(&mut reader)?;
         // Set for a resistor given by an expression.
         let divides = reader.or(&["reciproctc"], 0.0)? != 0.0;
         reader.finish(&[])?;
-        let branch =
-            (gives == Gives::Voltage).then(|| VoltageBranch::new(layout, &spec.name, ends));
+        let branch = has_branch.then(|| VoltageBranch::new(layout, &spec.name, ends));
         let equations = match &branch {
             Some(branch) => vec![(branch.current, -1.0)],
             None => vec![(ends[0], 1.0), (ends[1], -1.0)],
@@ -179,7 +189,9 @@ impl Behavioral {
             ends,
             branch,
             reading: Reading::new(layout, expression, equations),
+            gives,
             stored,
+            initial,
             multiplier,
             first,
             second,
@@ -187,6 +199,20 @@ impl Behavioral {
             temperature,
             factor: 1.0,
         })
+    }
+}
+
+impl Behavioral {
+    /// The unknowns with `voltage` between the ends.
+    fn charged_to(&self, voltage: f64, cx: &EvalContext<'_>) -> Vec<f64> {
+        let mut x = cx.x.to_vec();
+        let [first, second] = self.ends;
+        if first.is_ground() {
+            x[second.index()] = -voltage;
+        } else {
+            x[first.index()] = cx.at(second) + voltage;
+        }
+        x
     }
 }
 
@@ -213,9 +239,18 @@ impl DeviceModel for Behavioral {
             branch.stamp(cx, out);
         }
         let kelvin = self.temperature.ambient;
-        match self.stored {
-            Some(slot) => self.reading.store(cx, out, kelvin, self.factor, slot),
-            None => self.reading.stamp(cx, out, kelvin, self.factor),
+        match (self.gives, self.initial) {
+            (Gives::Voltage | Gives::Current, _) => {
+                self.reading.stamp(cx, out, kelvin, self.factor);
+            }
+            (Gives::Charge, Some(voltage)) if cx.from_initial_conditions => {
+                let x = self.charged_to(voltage, cx);
+                let cx = EvalContext { x: &x, ..*cx };
+                self.reading.store(&cx, out, kelvin, self.factor, self.stored);
+            }
+            (Gives::Charge | Gives::Flux, _) => {
+                self.reading.store(cx, out, kelvin, self.factor, self.stored);
+            }
         }
     }
 
@@ -225,8 +260,13 @@ impl DeviceModel for Behavioral {
             return Some(voltage);
         }
         let value = || self.factor * self.reading.first(cx, self.temperature.ambient);
-        if self.stored.is_some() {
-            return (name == "q").then(value);
+        match (self.gives, name) {
+            (_, "ic") => return self.initial,
+            (Gives::Charge, "q") => return Some(value()),
+            // The equation of the branch subtracts it.
+            (Gives::Flux, "flux") => return Some(-value()),
+            (Gives::Charge, _) => return None,
+            _ => {}
         }
         let current = self.branch.as_ref().map_or_else(value, |branch| cx.at(branch.current));
         match name {

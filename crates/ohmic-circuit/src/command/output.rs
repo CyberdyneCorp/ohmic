@@ -227,7 +227,7 @@ impl Elaborator {
         text: &str,
         analysis: Option<&'static str>,
     ) -> Result<String, Diagnostic> {
-        match self.compile(scope, expr) {
+        match self.compile(scope, expr, None) {
             Ok(Some(bound)) => {
                 self.derive(text, DerivedValue::Expression(bound), expr.span(), analysis)
             }

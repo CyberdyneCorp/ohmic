@@ -370,10 +370,7 @@ fn power_slope(a: f64, b: f64) -> f64 {
 pub(crate) fn is_known_but_unsupported(name: &str) -> bool {
     matches!(
         name,
-        "ddt"
-            | "idt"
-            | "sdt"
-            | "idtmod"
+        "idtmod"
             | "delay"
             | "absdelay"
             | "rand"

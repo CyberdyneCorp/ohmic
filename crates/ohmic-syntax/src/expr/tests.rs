@@ -182,7 +182,8 @@ fn errors_have_codes_and_places() {
         ("exp(1000)", "E0206"),
         ("(-8)^0.5", "E0206"),
         ("v(a)", "E0208"),
-        ("ddt(1)", "E0209"),
+        ("idt(1)", "E0209"),
+        ("ddt(1, 2)", "E0205"),
     ] {
         assert_eq!(code(text), expected, "{text}");
     }
