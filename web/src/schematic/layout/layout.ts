@@ -32,6 +32,15 @@ function effortFor(parts: number): Effort {
   return { attempts: 1, passes: parts <= 120 ? 4 : 2, retries: parts <= 120 ? 2 : 1, isLarge };
 }
 
+/**
+ * After this much work on a drawing there is no further attempt, whatever `Effort` allows. Counted are
+ * grid points that were looked at, so that the same netlist gives the same drawing on every computer.
+ * A million of them take about 60 ms.
+ */
+const WORK = { small: 8e6, large: 24e6 };
+/** Looking at a place for a wire takes as long as looking at this many grid points for a part. */
+const LOOK = 10;
+
 /** Nets with more pins than this get labels. The first that leaves no tangle is taken. */
 const MOST_PINS = [9, 5, 3];
 /** If all of them do. */
@@ -108,7 +117,8 @@ function drawWith(plan: Plan, nets: Nets, effort: Effort): SchematicDocument {
   const owners = probes.map((probe) => ownerOf(probe, groups));
   const clusters = groups.map((members) => {
     const own = probes.filter((_, index) => owners[index] === members);
-    return bestCluster(members, nets, { labelled, probes: own }, effort);
+    const work = (effort.isLarge ? WORK.large : WORK.small) * (members.length / items.length);
+    return bestCluster(members, nets, { labelled, probes: own }, { ...effort, work });
   });
   return compose(plan, packed(clusters, nets));
 }
@@ -146,7 +156,12 @@ function clustersOf(items: Item[], nets: Nets): Item[][] {
   return [...clusters.values()];
 }
 
-function bestCluster(items: Item[], nets: Nets, wishes: Wishes, effort: Effort): Cluster {
+interface Limited extends Effort {
+  /** What is left of the work on a cluster. */
+  work: number;
+}
+
+function bestCluster(items: Item[], nets: Nets, wishes: Wishes, effort: Limited): Cluster {
   const { attempts, retries, isLarge } = effort;
   let best: Judged | null = null;
   const attempt = (seed: number, isRoomy: boolean) => {
@@ -156,8 +171,9 @@ function bestCluster(items: Item[], nets: Nets, wishes: Wishes, effort: Effort):
     return best;
   };
   let found = attempt(0, isLarge);
-  for (let seed = 1; seed < (items.length === 1 ? 1 : attempts); seed++) found = attempt(seed, isLarge);
-  for (let seed = 0; seed < retries && found && found.overlap > 0; seed++) found = attempt(seed, true);
+  for (let seed = 1; seed < (items.length === 1 ? 1 : attempts) && effort.work > 0; seed++) found = attempt(seed, isLarge);
+  const isPoor = () => found !== null && found.overlap > 0 && effort.work > 0;
+  for (let seed = 0; seed < retries && isPoor(); seed++) found = attempt(seed, true);
   if (!found) throw new Error("a cluster needs an attempt");
   return found.cluster;
 }
@@ -169,18 +185,20 @@ function* drawingsFrom(
   items: Item[],
   nets: Nets,
   wishes: Wishes,
-  effort: Effort,
+  effort: Limited,
 ): Generator<Judged> {
   const { passes, isLarge, isSketch } = effort;
   const placement = startPlacement(items, nets, passes, seed, { isLarge, isRoomy });
   const rounds = isRoomy && !isSketch ? REPAIRS : 0;
   let [last, stuck] = [Number.POSITIVE_INFINITY, 0];
   for (let round = 0; ; round++) {
-    const drawing = judge(wireUp(items, placement.spots, nets, wishes));
+    const cluster = wireUp(items, placement.spots, nets, wishes);
+    effort.work -= placement.takeWork() + LOOK * cluster.work;
+    const drawing = judge(cluster);
     yield drawing;
     stuck = drawing.overlap < last ? 0 : stuck + 1;
     last = drawing.overlap;
-    if (last === 0 || stuck === 2 || round === rounds) return;
+    if (last === 0 || stuck === 2 || round === rounds || effort.work <= 0) return;
     placement.repair(drawing.collisions.map(({ box }) => box));
   }
 }
@@ -198,7 +216,7 @@ function judge(cluster: Cluster): Judged {
   const { crossings, bends, length, overlap, collisions, size } = measure(compose(plan, [cluster]));
   const poses = cluster.spots.reduce((sum, { pose }) => sum + pose.cost, 0);
   const [width, height] = size;
-  const shape = Math.max(0, height * 1.1 - width) + Math.max(0, width - height * 3.5);
+  const shape = Math.max(0, height * 1.1 - width) + Math.max(0, width - height * 6);
   const wires = length + 3 * bends + 12 * crossings + 60 * cluster.broken;
   const cost = wires + 60 * overlap + 15 * collisions.length + 1.2 * poses + 0.5 * shape + 0.02 * width * height;
   return { cluster, cost, overlap, collisions };

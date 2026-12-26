@@ -91,11 +91,14 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 3. **Places.** Ground, supplies and nets with many pins get a symbol or label at every pin. Parts with common nets are
    added one by one along the signal, each at the cheapest of many places in line with its neighbours, then taken out
    and put back a few times (`place.ts`). The cost counts the length, bends and crossings of simple wires, overlaps, a
-   signal from right to left, and unusual turns. Small circuits are drawn several times, and the best is kept.
+   signal from right to left, wires that leave a flat pin up or down, and unusual turns. Small circuits are drawn
+   several times, and the best is kept. `WORK` in `layout.ts` limits the attempts by counted steps and not by a clock,
+   so that a netlist gives the same drawing everywhere.
 4. **Wires.** `route.ts` finds each with A* on the grid. A wire that finds no way becomes labels. `tags.ts` puts labels
    and probes where they cover least.
 5. **Check.** `isFaithful` reads the drawing again and compares the node at every pin. A drawing that failed would be
-   replaced by one with labels alone. A tangle gets more labels, and so does a small
+   replaced by one with labels alone. If that is wrong, too, or if `model/read.ts` could not open the drawing again,
+   there is none, and the page says why. A tangle gets more labels, and so does a small
    drawing where something covers something else. More than 400 parts get nothing else.
 
 If more than half of the parts are in the old drawing, `change.ts` keeps their places, values and wires, puts new parts

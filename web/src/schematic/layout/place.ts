@@ -49,7 +49,7 @@ function offsets(steps: number[], aside: number[]): [number, number][] {
 }
 
 const MANY = offsets([1, 2, 3, 4, 5, 6, 7, 8, 10, 12], [-7, -4, -2, 2, 4, 7]);
-const FEW = offsets([2, 3, 4, 6, 8, 11], [-4, 4]);
+const FEW = offsets([2, 3, 4, 5, 6, 8, 11], [-4, 4]);
 const NEAR = [-2, -1, 0, 1, 2].flatMap((x) => [-2, -1, 0, 1, 2].map((y): [number, number] => [x, y]));
 /** Pins of a net that are tried as neighbours. */
 const MOST_NEIGHBOURS = 4;
@@ -65,10 +65,23 @@ export interface Style {
 
 const MORE = 0.8;
 
+/** Every other drawing may climb, for circuits that find no room in line. The better one is kept. */
+function climbFor(seed: number, isLarge: boolean): number {
+  if (isLarge) return COST.climbOfLarge;
+  return seed % 2 === 0 ? COST.climb : COST.aside;
+}
+
 function roomy({ hard, soft, points }: Pose): Room {
   const all = [...hard, ...soft];
   return { hard: all, soft: all.map(wider), points };
 }
+
+/** Mostly the grid points in the boxes, which all are looked at. */
+const sizeOf = ({ hard, soft, points }: Room): number =>
+  [...hard, ...soft].reduce(
+    (sum, { left, right, top, bottom }) => sum + (right - left + 1) * (bottom - top + 1),
+    points.length * points.length,
+  );
 
 const wider = ({ left, top, right, bottom }: Box): Box => ({
   ...{ left: left - MORE, right: right + MORE },
@@ -86,17 +99,22 @@ export class Placement {
   /** How far a cost may be off, so that other drawings are tried as well. */
   #noise = 0;
   readonly #rooms = new Map<Pose, Room>();
+  /** What a look at a place costs, by the room that it needs. */
+  readonly #sizes = new Map<Pose, number>();
+  #work = 0;
   /** Then fewer places are tried, and rows and columns stay. */
   readonly #isLarge: boolean;
 
   constructor(items: Item[], nets: number, seed: number, { isLarge, isRoomy }: Style) {
     this.#items = items;
-    this.#board = new Board(items.length);
+    this.#board = new Board(items.length, climbFor(seed, isLarge));
     this.#spots = items.map(() => null);
     this.#random = randomNumbers(seed);
     this.#isLarge = isLarge;
     for (const pose of items.flatMap(({ poses }) => poses)) {
-      this.#rooms.set(pose, isRoomy ? roomy(pose) : pose);
+      const room = isRoomy ? roomy(pose) : pose;
+      this.#rooms.set(pose, room);
+      this.#sizes.set(pose, sizeOf(room));
     }
     this.#members = Array.from({ length: nets }, () => []);
     this.#paths = Array.from({ length: nets }, () => []);
@@ -136,6 +154,13 @@ export class Placement {
       if (!pose) throw new Error("a part has no pose");
       return spot ?? { pose, x: 0, y: 0 };
     });
+  }
+
+  /** The grid points looked at since the last time that somebody asked. */
+  takeWork(): number {
+    const work = this.#work;
+    this.#work = 0;
+    return work;
   }
 
   get cost(): number {
@@ -310,6 +335,7 @@ export class Placement {
     limit: number,
   ): number {
     let cost = pose.cost;
+    this.#work += this.#sizes.get(pose) ?? 1;
     cost += this.#board.overlap(this.#roomOf(pose), x, y, limit - cost);
     const { pins } = pose;
     for (let index = 0; index < pins.length && cost < limit; index++) {

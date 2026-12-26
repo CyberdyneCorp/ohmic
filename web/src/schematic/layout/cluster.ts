@@ -20,6 +20,8 @@ export interface Cluster {
   tags: Tag[];
   /** Nodes whose wires found no way, so that labels connect them. */
   broken: number;
+  /** Places that the search for wires looked at. */
+  work: number;
 }
 
 /** What the tags of a drawing are for. */
@@ -96,7 +98,7 @@ export function wireUp(items: Item[], spots: Spot[], nets: Nets, wishes: Wishes)
       return tagger.addVoltageProbe(own ?? bare, probe) ?? [];
     }),
   ];
-  return { items, spots, tags, broken, pieces: drawn.flatMap(({ pieces }) => pieces) };
+  return { items, spots, tags, broken, work: router.work, pieces: drawn.flatMap(({ pieces }) => pieces) };
 }
 
 /** The pins of each net that has wires. */

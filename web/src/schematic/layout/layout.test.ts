@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { SchematicDocument } from "../../contracts";
 import { isHorizontal } from "../model/geometry";
 import { generateNetlist } from "../model/netlist";
@@ -70,6 +70,48 @@ describe("a new drawing", () => {
     expect(drawing.components.filter(({ kind }) => kind === "label").length).toBeGreaterThan(400);
   }, 60_000);
 
+  test.each([6, 25])("has the %i sections of a ladder in line, and not on a staircase", (count) => {
+    const node = (index: number) => (index === 0 ? "in" : `n${index}`);
+    const capacitor = (index: number): Part => ({
+      ...{ kind: "capacitor", name: `C${index}`, values: { value: "1n", ic: "", more: "" } },
+      nodes: { a: node(index), b: "0" },
+    });
+    const sections = Array.from({ length: count }, (_, index) => [
+      resistor(`R${index + 1}`, node(index), node(index + 1)),
+      capacitor(index + 1),
+    ]);
+    const drawing = drawPlan(planWith([source, ...sections.flat()]));
+    const heights = drawing.components.filter(({ kind }) => kind === "resistor").map(({ at }) => at.y);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(12);
+    expect(findCollisions(drawing)).toEqual([]);
+  }, 60_000);
+
+  test("of large blocks with many wires between them ends after a limited number of attempts", () => {
+    const names = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => `${prefix}${index}`);
+    const block = (name: string, left: string[], right: string[]): Part => ({
+      ...{ kind: "block", name },
+      values: { statement: "block", pins: `${left.map((_, at) => `i${at}`).join(" ")} | ${right.map((_, at) => `o${at}`).join(" ")}` },
+      nodes: Object.fromEntries([...left.map((node, at) => [`i${at}`, node]), ...right.map((node, at) => [`o${at}`, node])]),
+    });
+    const inputs = names("a", 8);
+    const drivers = inputs.map((plus, at): Part => ({
+      ...{ kind: "voltage-source", name: `V${at}`, values: { wave: "custom", custom: "pulse(0 3 0 0.5n 0.5n 20n 50n)" } },
+      nodes: { plus, minus: "0" },
+    }));
+    const plan = planWith([
+      ...drivers,
+      block("X1", inputs, names("d", 8)),
+      block("X2", names("d", 7), ["d7", ...names("s", 4), "c0", "c3"]),
+      resistor("R1", "c0", "0"),
+    ]);
+    const drawings = vi.spyOn(Router.prototype, "run");
+    const drawing = drawPlan(plan);
+    const attempts = drawings.mock.calls.length;
+    drawings.mockRestore();
+    expect(attempts).toBeLessThan(80);
+    expect(isFaithful(drawing, plan)).toBe(true);
+  }, 60_000);
+
   test("of nothing is an empty sheet", () => {
     expect(drawPlan(planWith([]))).toMatchObject({ components: [], wires: [], directives: ".op" });
   });
@@ -126,6 +168,14 @@ describe("wires", () => {
     const inside = ({ x, y }: { x: number; y: number }) => x > 2 && x < 6 && y > -2 && y < 2;
     expect(pieces.length).toBeGreaterThan(2);
     expect(pieces.some(({ from, to }) => inside(from) || inside(to))).toBe(false);
+  });
+
+  test("give up on a pin that is walled in, without a look at the whole sheet", () => {
+    const pins = [pin(0, 0, 1), pin(400, 200, 1)];
+    const wall = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([x = 0, y = 0]) => pin(400 + x, 200 + y, 2));
+    const router = new Router({ hard: [], soft: [], points: [...pins, ...wall] }, pins);
+    expect(router.join(1, pins.map((one) => [one])).parted).toHaveLength(2);
+    expect(router.work).toBeLessThan(50_000);
   });
 
   test("never touch the pin of another node", () => {

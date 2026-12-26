@@ -14,6 +14,11 @@ import { Heap } from "./heap";
 
 const PRICE = { step: 10, bend: 32, crossing: 45, edge: 45, word: 28, exit: 18, beside: 6, label: 60 };
 const MARGIN = 10;
+/**
+ * Places that a search looks at before it gives up, and labels stand for the wire. Nearly all ways are
+ * found after a hundredth of this. Without an end, a pin that is walled in costs a look at the whole sheet.
+ */
+const MOST_LOOKS = 20_000;
 const EPSILON = 1e-6;
 
 const [FLAT, UPRIGHT] = [0, 1];
@@ -78,6 +83,8 @@ export class Router {
   readonly #from: Int32Array;
   readonly #stamp: Int32Array;
   #round = 0;
+  /** The places looked at so far, for `WORK` in `layout.ts`. */
+  work = 0;
 
   constructor({ hard, soft, points }: Sheet, terminals: Terminal[]) {
     const edges = [...hard, ...points.map(({ x, y }) => ({ left: x, right: x, top: y, bottom: y }))];
@@ -218,11 +225,14 @@ export class Router {
     const ys = targets.map((cell) => Math.floor(cell / width));
     const [minX, maxX] = [Math.min(...xs), Math.max(...xs)];
     const [minY, maxY] = [Math.min(...ys), Math.max(...ys)];
-    const guess = (cell: number) => {
-      const x = cell % this.#width;
-      const y = Math.floor(cell / this.#width);
-      const [dx, dy] = [Math.max(minX - x, x - maxX, 0), Math.max(minY - y, y - maxY, 0)];
-      return PRICE.step * (dx + dy);
+    /** The least that is still to pay from here: the steps, and the bends that no way can avoid. */
+    const guess = (state: number) => {
+      const cell = state >> 2;
+      const x = cell % width;
+      const y = Math.floor(cell / width);
+      const dx = x < minX ? minX - x : x > maxX ? maxX - x : 0;
+      const dy = y < minY ? minY - y : y > maxY ? maxY - y : 0;
+      return PRICE.step * (Math.abs(dx) + Math.abs(dy)) + PRICE.bend * fewestBends(state & 3, dx, dy);
     };
     this.#round++;
     const heap = new Heap();
@@ -231,18 +241,19 @@ export class Router {
       this.#stamp[state] = this.#round;
       this.#cost[state] = cost;
       this.#from[state] = from;
-      heap.push(cost + guess(state >> 2), state);
+      heap.push(cost + guess(state), state);
     };
     for (const cell of tree) {
       if (this.#isCrossing(cell, node)) continue;
       for (let way = 0; way < 4; way++) reach(cell * 4 + way, 0, -1);
     }
-    while (heap.size > 0) {
+    for (const end = this.work + MOST_LOOKS; heap.size > 0 && this.work < end; ) {
       const key = heap.least;
       const state = heap.pop();
+      this.work++;
       const cell = state >> 2;
       const cost = this.#cost[state] ?? 0;
-      if (key > cost + guess(cell) + EPSILON) continue;
+      if (key > cost + guess(state) + EPSILON) continue;
       if (goals.has(cell)) return this.#trace(state);
       this.#expand(state, cost, node, reach);
     }
@@ -327,6 +338,13 @@ export class Router {
       for (const cell of [low, high]) this.#point[cell] = this.#fixed[cell] ?? 0;
     }
   }
+}
+
+/** Bends that a wire needs which goes in this direction and has to get `dx` and `dy` further. */
+function fewestBends(way: number, dx: number, dy: number): number {
+  const [along, aside] = way % 2 === FLAT ? [dx * (DX[way] ?? 0), dy] : [dy * (DY[way] ?? 0), dx];
+  if (along < 0) return 2;
+  return aside === 0 ? 0 : 1;
 }
 
 const roomBefore = ({ x, y, outX, outY }: Terminal): Box =>

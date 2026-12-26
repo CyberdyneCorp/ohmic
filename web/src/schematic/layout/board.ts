@@ -12,6 +12,10 @@ export const COST = {
   bend: 3,
   /** Leaving a pin sideways, or back through its part. */
   aside: 1.5,
+  /** Leaving a flat pin up or down. More than `aside`, it keeps a chain in line instead of on a staircase. */
+  climb: 3,
+  /** The same where parts need more room, so that it takes more to keep them in line. */
+  climbOfLarge: 4,
   back: 9,
   /** For every grid point on a symbol, and on a wire of another net. */
   symbol: 7,
@@ -53,7 +57,11 @@ export class Board {
   /** By grid points: symbols, with their edges. */
   readonly #edges: Int16Array;
 
-  constructor(parts: number) {
+  readonly #climb: number;
+
+  /** `climb` is the cost of leaving a flat pin up or down. */
+  constructor(parts: number, climb: number) {
+    this.#climb = climb;
     this.#size = 256 + 32 * Math.ceil(Math.sqrt(parts) * 2);
     this.#middle = this.#size >> 1;
     const cells = this.#size * this.#size;
@@ -196,8 +204,8 @@ export class Board {
     const last = corners.length - 2;
     const at = (index: number) => corners[index] ?? 0;
     let cost = COST.bend * (last / 2 - 1);
-    cost += exitCost(a, at(2) - at(0), at(3) - at(1));
-    cost += exitCost(b, at(last - 2) - at(last), at(last - 1) - at(last + 1));
+    cost += this.#exitCost(a, at(2) - at(0), at(3) - at(1));
+    cost += this.#exitCost(b, at(last - 2) - at(last), at(last - 1) - at(last + 1));
     for (let index = 0; index < last; index += 2) {
       cost += Math.abs(at(index + 2) - at(index)) + Math.abs(at(index + 3) - at(index + 1));
     }
@@ -218,6 +226,12 @@ export class Board {
       }
     }
     return cost;
+  }
+
+  #exitCost({ outX, outY }: PlacedPin, dx: number, dy: number): number {
+    const along = Math.sign(dx) * outX + Math.sign(dy) * outY;
+    if (along !== 0) return along > 0 ? 0 : COST.back;
+    return outX === 0 ? COST.aside : this.#climb;
   }
 
   #index(x: number, y: number): number {
@@ -252,9 +266,4 @@ export class Board {
       for (let column = fromX; column < toX; column++) visit(at++);
     }
   }
-}
-
-function exitCost({ outX, outY }: PlacedPin, dx: number, dy: number): number {
-  const along = Math.sign(dx) * outX + Math.sign(dy) * outY;
-  return along > 0 ? 0 : along === 0 ? COST.aside : COST.back;
 }
