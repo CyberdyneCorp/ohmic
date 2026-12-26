@@ -16,6 +16,21 @@ const DEFAULT_SATURATION: f64 = 1e-14;
 /// so that no bias overflows.
 const LARGEST: f64 = 150.0;
 
+/// Exponent below which `exp(x) - 1` is -1 to the last bit.
+const BLOCKED: f64 = -40.0;
+
+/// `exp(x) - 1`, at once for the junction without voltage and the blocked one,
+/// where most junctions of a logic circuit are.
+fn growth(x: f64) -> f64 {
+    if x < BLOCKED {
+        -1.0
+    } else if x == 0.0 {
+        0.0
+    } else {
+        x.exp_m1()
+    }
+}
+
 /// One junction at its temperature.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Junction {
@@ -69,7 +84,7 @@ impl Junction {
         if self.saturation <= 0.0 {
             return leak;
         }
-        let growth = (v.value.min(self.knee) / self.scale).exp_m1();
+        let growth = growth(v.value.min(self.knee) / self.scale);
         let slope = self.saturation * (growth + 1.0) / self.scale;
         let past = (v.value - self.knee).max(0.0);
         leak + v.chain(self.saturation * growth + slope * past, slope)
@@ -79,5 +94,17 @@ impl Junction {
     pub(super) fn charge(&self, v: Dual<1>) -> Dual<1> {
         let [bottom, edge, gate_edge] = &self.layers;
         bottom.charge(v) + edge.charge(v) + gate_edge.charge(v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_short_ways_give_the_same_bits() {
+        for x in [-1e300, -1e3, -40.1, -40.0, -39.9, -1.0, 0.0, 1.0, 40.0] {
+            assert_eq!(growth(x).to_bits(), x.exp_m1().to_bits(), "{x}");
+        }
     }
 }
