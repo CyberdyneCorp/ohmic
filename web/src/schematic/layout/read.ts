@@ -1,12 +1,21 @@
 /** From a netlist that the simulator took apart to the parts of a drawing. */
 
 import type { ElementText, HiddenElement, NetlistOutline } from "../../contracts";
+import { isGroundName } from "../model/connectivity";
 import { type OwnCard, findOpamp, opampValues, readCard, withoutOpamp } from "./cards";
 import { type Meter, mergePotentiometers, mergeTransformers, readSave } from "./merge";
-import type { Part, Plan, Probe } from "./plan";
+import { GROUND, type Part, type Plan, type Probe } from "./plan";
 import { recognise } from "./recognise";
 
-export function planOf({ title, elements, hidden, rest }: NetlistOutline): Plan {
+/** With one name for ground, as the drawing knows only one. */
+const withGround = (element: ElementText): ElementText => ({
+  ...element,
+  nodes: element.nodes.map((node) => (isGroundName(node.name) ? { ...node, name: GROUND } : node)),
+});
+
+export function planOf(outline: NetlistOutline): Plan {
+  const { title, hidden, rest } = outline;
+  const elements = outline.elements.map(withGround);
   const cards = new Map<string, OwnCard>();
   for (const line of rest) {
     const card = readCard(line);

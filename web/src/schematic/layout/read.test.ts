@@ -103,6 +103,18 @@ test("tells what is not in the drawing, and what moved", () => {
   expect(directives).toBe("* R1: the load");
 });
 
+test("gnd is ground, and gets a symbol instead of labels everywhere", () => {
+  const outline = (ground: string): NetlistOutline => ({
+    ...{ diagnostics: [], title: "Divider", hidden: [], rest: [".op"] },
+    elements: [
+      element(`V1 a ${ground} 1`, 2),
+      element("R1 a b 1k", 2),
+      element(`R2 b ${ground} 1k`, 2),
+    ],
+  });
+  expect(drawOutline(outline("gnd")).document).toEqual(drawOutline(outline("0")).document);
+});
+
 test("a drawing that could not be opened again is refused with the reason", () => {
   const outline = (tail: string): NetlistOutline => ({
     ...{ diagnostics: [], title: "x".repeat(500), hidden: [], rest: [".op"] },
