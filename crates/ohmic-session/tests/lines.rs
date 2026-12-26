@@ -444,6 +444,27 @@ Rc c 0 25
     assert_close(at(&table, "v(c)", 0.5e-9), (2.0 + 0.5) / 3.0, 1e-5);
 }
 
+/// A switch makes the voltage jump. Its steps get as short as they may, and
+/// again when the jump arrives.
+#[test]
+fn a_jump_arrives_unharmed() {
+    let table = run("V1 a 0 1
+R1 a b 100
+T1 b 0 c 0 z0=50 td=2n
+R2 c 0 1meg
+S1 c 0 k 0 sw
+Vk k 0 pulse(0 1 5n 0.1n 0.1n 20n 50n)
+.model sw sw(vt=0.5 vh=0.1 ron=1 roff=1meg)
+.options reltol=1e-5
+.tran 5p 20n 0 5p");
+    // The switch takes the far end from 1 V to 1/51 V of the arriving wave of
+    // 2 V, and the source reflects a third.
+    let (before, after) = (0.9998, 0.0196059);
+    assert_close(at(&table, "v(c)", 5.1e-9), after, 1e-6);
+    assert_close(at(&table, "v(b)", 7e-9), before, 1e-6);
+    assert_close(at(&table, "v(b)", 7.1e-9), before + (after - before) * 4.0 / 3.0, 1e-6);
+}
+
 /// A line that starts from its operating point has nothing to do.
 #[test]
 fn rest_stays_rest() {

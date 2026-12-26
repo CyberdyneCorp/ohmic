@@ -160,3 +160,27 @@ fn a_disturbance_is_a_corner_for_one_step() {
     let next = stepper.propose(&breakpoints, f64::INFINITY).unwrap();
     assert!(next.step < proposal.step);
 }
+
+/// Whatever step is asked for, time goes on, also just before a corner.
+#[test]
+fn time_never_stands_still() {
+    let circuit = circuit(&[0.5]);
+    let breakpoints = Breakpoints::new(&circuit, 1.0, None, SPACING);
+    let mut stepper = Stepper::new(LIMITS);
+    let mut count = 0;
+    while stepper.time() < 0.5 {
+        let before = stepper.time();
+        let near = before > 0.5 - 20.0 * LIMITS.shortest;
+        let mut proposal = stepper.propose(&breakpoints, f64::INFINITY).unwrap();
+        // The solution jumps somewhere before the corner.
+        while proposal.time > 0.5 - 10.0 * LIMITS.shortest && stepper.reject(0.1 * proposal.step, 1)
+        {
+            proposal = stepper.propose(&breakpoints, f64::INFINITY).unwrap();
+        }
+        assert!(proposal.time > before && proposal.time <= 0.5, "{before} {proposal:?}");
+        stepper.accept(&proposal, if near { 0.0 } else { 0.1 }, 1);
+        count += 1;
+        assert!(count < 1000);
+    }
+    assert_eq!(stepper.time(), 0.5);
+}
