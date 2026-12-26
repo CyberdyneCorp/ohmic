@@ -42,6 +42,13 @@ impl Transistor {
         }
     }
 
+    /// The warnings of the same statements as in [`Self::load`].
+    pub(crate) fn warnings(instance: &str, card: &str) -> Vec<String> {
+        let text = format!("title\nM1 d g s b n {instance}\n.model n {card}\n");
+        let loaded = ohmic_circuit::load(PathBuf::from("/nowhere/test.cir"), text, &[]);
+        loaded.diagnostics.into_iter().map(|diagnostic| diagnostic.message).collect()
+    }
+
     /// Number of unknowns, ground included.
     pub(crate) fn size(&self) -> usize {
         self.circuit.topology.unknowns.len()

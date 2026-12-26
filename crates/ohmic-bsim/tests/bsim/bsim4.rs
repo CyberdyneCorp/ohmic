@@ -381,3 +381,21 @@ fn what_cannot_work_is_an_error() {
         );
     }
 }
+
+#[test]
+fn only_parameters_without_an_effect_give_a_warning() {
+    let warnings = |more: &str| Transistor::warnings("w=1u l=0.1u", &card(more));
+    let common = "nmos version=4.8.1 paramchk=1 binunit=1 tnom=27 lmin=0.05u lmax=1u wmin=0.1u \
+        wmax=9u aigsd=0.012 vfb=-0.6 cf=0.1n tnoic=3";
+    assert_eq!(warnings(common), Vec::<String>::new());
+    for (more, expected) in [
+        ("nmos zz=1", "`zz` has no effect"),
+        ("nmos version=4.7 mult_i=1 ketac=0.1", "`ketac` has no effect"),
+        ("nmos version=4.7 tvoffcv=0.1", "`tvoffcv` has no effect"),
+        ("nmos ku0we=0.1", "`ku0we` has no effect"),
+        ("nmos tnoimod=2", "leaves out the noise"),
+    ] {
+        let found = warnings(more);
+        assert!(found.iter().any(|text| text.contains(expected)), "{more}: {found:?}");
+    }
+}

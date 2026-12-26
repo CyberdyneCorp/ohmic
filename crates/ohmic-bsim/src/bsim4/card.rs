@@ -329,6 +329,8 @@ impl Card {
         let r = &mut reader;
         // They were used before: to choose the model, and for source and drain.
         r.number(&["level"])?;
+        // `version` can be a text such as 4.8.1, which is no mistake here.
+        let _ = r.number(&["version"]);
         for name in USED_BEFORE.iter().chain(&IGNORED) {
             r.number(&[*name])?;
         }
