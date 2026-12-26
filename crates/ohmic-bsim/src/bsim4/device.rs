@@ -249,8 +249,11 @@ impl Transistor {
         };
         let polarity = self.card.polarity;
         let [_, drain, bulk] = self.nodes.points;
-        let volts =
-            [self.nodes.source, drain, bulk].map(|node| polarity * cx.across(*middle, node));
+        let volts = if cx.from_initial_conditions {
+            [vgs, vgs - vds, vgs - vbs]
+        } else {
+            [self.nodes.source, drain, bulk].map(|node| polarity * cx.across(*middle, node))
+        };
         let [_, factor] = self.factors();
         for (flow, charge) in overlaps.iter().zip(over(volts)) {
             flow.charge(out, polarity, charge * factor);
@@ -361,7 +364,9 @@ impl DeviceModel for Transistor {
         let laws = &self.laws.junctions;
         if let Some(body) = &self.nodes.body {
             let [scale, critical] = JUNCTION_STEP;
-            let biases = body.bias(cx, out, |new, old| limit::junction(new, old, scale, critical));
+            let biases = body.bias(cx, out, bulk_voltages(bias.at), |new, old| {
+                limit::junction(new, old, scale, critical)
+            });
             for (end, bias) in biases.iter().enumerate() {
                 let current = laws[end].current(bias.at[0], gmin) * by_current;
                 let flow = &body.junctions[end];

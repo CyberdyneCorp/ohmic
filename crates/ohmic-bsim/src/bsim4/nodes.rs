@@ -140,8 +140,13 @@ impl Nodes {
         shape: Shape,
         polarity: f64,
     ) -> Self {
-        let inner = |layout: &mut dyn Layout, wanted, suffix, outer| {
-            if wanted { layout.internal_node(name, suffix) } else { outer }
+        let inner = |layout: &mut dyn Layout, wanted: bool, suffix, outer| {
+            if !wanted {
+                return outer;
+            }
+            let node = layout.internal_node(name, suffix);
+            layout.start_like(node, outer);
+            node
         };
         let inner_drain = inner(layout, shape.series[1], "drain", drain);
         let inner_source = inner(layout, shape.series[0], "source", source);
@@ -240,6 +245,9 @@ impl BodyNodes {
     ) -> Self {
         let below_source = layout.internal_node(name, "body_source");
         let below_drain = layout.internal_node(name, "body_drain");
+        for node in [below_source, below_drain] {
+            layout.start_like(node, terminal);
+        }
         let ends = [[below_source, source], [below_drain, drain]];
         let resistances = [
             [middle, terminal],
@@ -255,15 +263,18 @@ impl BodyNodes {
         }
     }
 
-    /// Where the junctions are evaluated.
+    /// Where the junctions are evaluated. `initial` are their voltages when a
+    /// transient starts from initial conditions.
     pub(super) fn bias(
         &self,
         cx: &EvalContext<'_>,
         out: &mut Stamps<'_>,
+        initial: [f64; 2],
         limit: impl Fn(f64, f64) -> f64,
     ) -> [Bias<1>; 2] {
-        self.controls.each_ref().map(|controls| {
-            controls.bias(cx, out, [0.0], |new| new, |[new], [old]| [limit(new, old)])
+        std::array::from_fn(|end| {
+            let given = |_| [initial[end]];
+            self.controls[end].bias(cx, out, [0.0], given, |[new], [old]| [limit(new, old)])
         })
     }
 }

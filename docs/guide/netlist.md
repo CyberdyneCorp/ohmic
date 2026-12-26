@@ -191,4 +191,4 @@ No bin for the size is an error.
 | `.options name=value ...` | See [accuracy](accuracy.md) |
 | `.temp 85` | Circuit temperature in degrees Celsius |
 | `.nodeset v(a)=1` | First guess for the operating point |
-| `.ic v(a)=1` | Voltage held while a transient finds its starting point |
+| `.ic v(a)=1` | Voltage held while a transient finds its starting point, or with `uic` the voltage at time zero |
