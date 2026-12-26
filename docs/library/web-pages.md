@@ -1,7 +1,7 @@
 # Your own web page
 
-The [simulator of this site](https://cyberdynecorp.github.io/ohmic/#/simulator) is the crate `ohmic-wasm`, compiled to WebAssembly: code that a browser runs almost as fast as a
-program. You can put the same module into a page of your own. The circuits are then simulated on the computer of the visitor, and you need no
+The [simulator of this site](https://cyberdynecorp.github.io/ohmic/#/simulator) is the crate `ohmic-wasm`, compiled to WebAssembly, a kind of machine code
+for browsers. You can put the same module into a page of your own. The circuits are then simulated on the computer of the visitor, and you need no
 server besides one for plain files.
 
 There is **no npm package**. The module is made for the page of Ohmic, so you build it yourself, and its functions and events may change with every version.
@@ -194,7 +194,7 @@ load=2e3
 level 4.500
 ```
 
-On a computer of your own, the [program](other-languages.md) is faster and has no limits like the following.
+On a computer of your own, the [program](other-languages.md) is the better choice: it uses all cores for a sweep and has none of the following limits.
 
 ## Limits
 
