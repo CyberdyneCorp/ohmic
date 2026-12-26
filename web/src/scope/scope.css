@@ -1,0 +1,54 @@
+.scope svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.scope-graticule {
+  fill: none;
+  stroke: var(--graticule);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.scope-trace {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.scope-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  list-style: none;
+  font: 400 var(--text-small) / 1.5 var(--font-code);
+}
+
+.scope [data-channel="1"] {
+  color: var(--channel-1);
+}
+
+.scope [data-channel="2"] {
+  color: var(--channel-2);
+}
+
+.scope [data-channel="3"] {
+  color: var(--channel-3);
+}
+
+.scope [data-channel="4"] {
+  color: var(--channel-4);
+}
+
+.scope [data-channel="5"] {
+  color: var(--channel-5);
+}
+
+.scope [data-channel="6"] {
+  color: var(--channel-6);
+}

@@ -1,0 +1,13 @@
+.site {
+  max-width: 90rem;
+  margin: 0 auto;
+  padding: var(--space-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.site-title {
+  font-size: var(--text-display);
+  font-weight: 800;
+}

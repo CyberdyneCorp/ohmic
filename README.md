@@ -26,6 +26,7 @@ ohmic serve
 | [Plan and roadmap](docs/plan.md) | Architecture and milestones |
 | [Performance](docs/performance.md) | Speed and accuracy beside ngspice and RustSpice |
 | [GPU](docs/gpu.md) | State of the WebGPU backend |
+| [Web page](web/README.md) | The simulator in the browser, compiled to WebAssembly |
 
 Run `just` to list the development tasks, and `just ci` before sending a change.
 

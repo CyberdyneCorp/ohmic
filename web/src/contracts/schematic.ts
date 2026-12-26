@@ -1,0 +1,124 @@
+/** Schematics and the components that they are made of. */
+
+/** Grows when saved schematics need a conversion. */
+export const SCHEMATIC_VERSION = 1;
+
+/** Places are whole numbers of grid steps. x goes right, y goes down. */
+export interface GridPoint {
+  x: number;
+  y: number;
+}
+
+export type Rotation = 0 | 90 | 180 | 270;
+
+export type ComponentKind =
+  | "ground"
+  | "label"
+  | "resistor"
+  | "potentiometer"
+  | "capacitor"
+  | "inductor"
+  | "transformer"
+  | "voltage-source"
+  | "current-source"
+  | "switch"
+  | "diode"
+  | "zener"
+  | "npn"
+  | "pnp"
+  | "nmos"
+  | "pmos"
+  | "njf"
+  | "pjf"
+  | "opamp";
+
+export interface SchematicComponent {
+  /** Unique within the document, and stable while it is edited. */
+  id: string;
+  kind: ComponentKind;
+  /** The name in the netlist, such as `R1`; the node name of a label. */
+  name: string;
+  at: GridPoint;
+  /** Clockwise, after mirroring. */
+  rotation: Rotation;
+  /** Left and right exchanged. */
+  mirrored: boolean;
+  /** Text as typed, such as `4.7k`, by `ParameterDefinition.key`. */
+  values: Record<string, string>;
+}
+
+/** A straight, horizontal or vertical piece of wire. */
+export interface SchematicWire {
+  id: string;
+  from: GridPoint;
+  to: GridPoint;
+}
+
+/** What is saved and shared. It holds plain data only. */
+export interface SchematicDocument {
+  version: typeof SCHEMATIC_VERSION;
+  title: string;
+  components: SchematicComponent[];
+  wires: SchematicWire[];
+  /** Statements that follow the elements, such as `.tran 1u 1m`. */
+  directives: string;
+}
+
+export function emptySchematic(): SchematicDocument {
+  return {
+    version: SCHEMATIC_VERSION,
+    title: "Untitled circuit",
+    components: [],
+    wires: [],
+    directives: "",
+  };
+}
+
+export type ComponentGroup = "wiring" | "passive" | "sources" | "semiconductors" | "amplifiers";
+
+export interface ParameterDefinition {
+  key: string;
+  label: string;
+  unit: string;
+  initial: string;
+  /** Given when the value is one of a few. */
+  choices?: string[];
+}
+
+export interface PinDefinition {
+  /** Such as `anode`; unique within the component. */
+  name: string;
+  /** From the place of the component, before it is mirrored and turned. */
+  at: GridPoint;
+}
+
+/** One kind of component. The catalogue lists every `ComponentKind` once. */
+export interface ComponentDefinition {
+  kind: ComponentKind;
+  group: ComponentGroup;
+  /** Such as `Resistor`. */
+  title: string;
+  /** The letter that names in the netlist start with, or an empty text. */
+  prefix: string;
+  /** In the order of the netlist statement. */
+  pins: PinDefinition[];
+  parameters: ParameterDefinition[];
+}
+
+export type ComponentCatalogue = readonly ComponentDefinition[];
+
+/** A netlist that a schematic became. */
+export interface GeneratedNetlist {
+  text: string;
+  /** The node name at every pin, by `SchematicComponent.id` and pin name. */
+  nodes: Record<string, Record<string, string>>;
+  /** What is wrong with the drawing, such as an open pin. */
+  problems: SchematicProblem[];
+}
+
+export interface SchematicProblem {
+  severity: "error" | "warning";
+  message: string;
+  /** What to mark in the drawing. */
+  component: string | null;
+}
