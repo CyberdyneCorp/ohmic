@@ -69,12 +69,12 @@
 <section class="chapter" id="roadmap" aria-labelledby="roadmap-title">
   <div class="chapter-text">
     <h2 id="roadmap-title">State of the project</h2>
-    <p>Ohmic is young. It covers everyday SPICE today; foundry models such as BSIM, more RF analyses and GPU batches are not in it yet.</p>
+    <p>Ohmic is young. It covers everyday SPICE today; foundry models such as BSIM and more RF analyses are not in it yet.</p>
   </div>
   <ol class="roadmap">
     <li data-state="done"><b>Foundation</b><span class="state">Done</span><p>One path from text to raw file, for R, C, diode and sources.</p></li>
     <li data-state="done"><b>Everyday SPICE</b><span class="state">Done</span><p>Subcircuits, parameters, transistors, noise, measurements, command line, terminal interface, multi-core sweeps.</p></li>
-    <li data-state="part"><b>GPU sweeps</b><span class="state">Groundwork</span><p>Shaders and a probe exist. No simulation uses them, and no part has run on a real GPU.</p></li>
+    <li data-state="part"><b>GPU sweeps</b><span class="state">In part</span><p>The command line can solve batches of operating points on a GPU. Other analyses run on the CPU, and AMD and Apple GPUs have not been tested.</p></li>
     <li data-state="part"><b>Foundry models</b><span class="state">In part</span><p>Compiled Verilog-A models load. BSIM3, BSIM4 and the HSPICE dialect are missing.</p></li>
     <li data-state="part"><b>RF</b><span class="state">In part</span><p>S-parameters and Touchstone files. Harmonic balance, periodic steady state and load-pull are missing.</p></li>
     <li data-state="part"><b>Scripts</b><span class="state">In part</span><p>The command language of ngspice with <code>.tf .sens .pz .disto</code>. The PSpice and LTspice dialects are missing.</p></li>
