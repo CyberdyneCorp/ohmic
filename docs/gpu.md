@@ -138,7 +138,8 @@ command line joins the two. The feature `gpu` of `ohmic-cli`, on by default, inc
 | `gpu` | An error if there is no GPU, if an analysis other than `.op` is selected, if the netlist has a script, or if the circuit has digital parts, `.nodeset` or more than 64 equations |
 | `auto`, the default | The CPU, until a benchmark shows where a GPU is faster. No GPU is searched for |
 
-With `--device` a note counts the finished analyses by the device that solved them. The JSON summary
+With `--device` a note counts the finished analyses by the device that solved them. A script always
+runs its analyses on the CPU, and another note says so. The JSON summary
 names the device of every analysis, with or without the option. A point that went back
 counts for the CPU.
 

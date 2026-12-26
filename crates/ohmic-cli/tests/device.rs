@@ -140,3 +140,24 @@ fn a_build_without_gpu_support_says_so() {
     assert_eq!(run.status.code(), Some(2));
     assert!(text(&run.stderr).contains("without the feature `gpu`"));
 }
+
+#[test]
+fn a_script_names_the_device_that_ran_it() {
+    const NOTE: &str = "the script ran its analyses on the CPU";
+    let messages = |script: &str, options: &[&str]| {
+        let deck = AMPLIFIER.replace(".op\n.end", &format!(".control\n{script}\n.endc\n.end"));
+        let run = ohmic(&[&["run", "-"], options].concat(), &deck, &[]);
+        assert!(run.status.success(), "{}", text(&run.stderr));
+        text(&run.stderr)
+    };
+    for device in ["cpu", "auto"] {
+        let shown = messages("op", &["--device", device]);
+        assert!(shown.contains(NOTE), "{device}: {shown}");
+    }
+    assert!(!messages("op", &[]).contains(NOTE), "nobody asked");
+    // Analyses that follow the script are counted as without one.
+    let shown = messages("op", &["--device", "cpu", "-a", "op"]);
+    assert!(shown.contains(NOTE) && shown.contains("solved by CPU: 1"), "{shown}");
+    let shown = messages("echo nothing", &["--device", "cpu", "-a", "op"]);
+    assert!(!shown.contains(NOTE) && shown.contains("solved by CPU: 1"), "{shown}");
+}

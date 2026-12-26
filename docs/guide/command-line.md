@@ -67,7 +67,8 @@ ohmic sweep amplifier.cir --monte-carlo 10000 --vary r=gauss:1% --analysis op --
 
 `--device gpu` solves the linear systems of many operating points at once on a GPU, through Vulkan or
 Metal. The CPU evaluates the circuit elements and checks every result, and solves again the points that fail.
-A note tells how many each device has solved.
+A note tells how many each device has solved. A script runs on the CPU; with `--device cpu` or `auto`
+a note says so.
 
 - It is an error, with exit code 2, if there is no GPU, if an analysis other than `op` is selected, if the
   netlist has a script (use `--no-script`), or if the circuit has digital parts, `.nodeset` or more
