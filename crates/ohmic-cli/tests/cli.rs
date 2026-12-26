@@ -89,6 +89,11 @@ fn examples_give_the_results_they_state() {
         // ngspice: 197.687 ps and 228.678 ps, and 3.88565 dB.
         ("level3_inverter", "tphl", 197.687e-12, 1e-4),
         ("level3_inverter", "tplh", 228.678e-12, 1e-4),
+        // ngspice: 80.1532 mA, 16.4845 mA, 95.3471 mA and 66.8483 mA.
+        ("quasi_saturation", "plain_low", 80.1532e-3, 1e-5),
+        ("quasi_saturation", "epi_low", 16.4845e-3, 1e-5),
+        ("quasi_saturation", "plain_high", 95.3471e-3, 1e-5),
+        ("quasi_saturation", "epi_high", 66.8483e-3, 1e-5),
         // 0.5^1.2, and ngspice: 609.731 ps and 620.338 ps.
         ("power_law_inverter", "share", 0.435_275, 1e-5),
         ("power_law_inverter", "tphl", 609.731e-12, 1e-4),

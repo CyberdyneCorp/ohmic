@@ -144,6 +144,22 @@ fn parameters_of_other_levels_are_ignored_with_a_reason() {
     assert!(ignored("level=1 lambda=1").is_empty());
 }
 
+#[test]
+fn parameters_that_need_another_one_are_ignored_with_a_reason() {
+    let ignored = |element: &str, card: &str| {
+        let deck = Deck::parse(&format!("{element} x\n.model x {card}"));
+        let (mut warnings, mut layout) = (Vec::new(), deck.layout);
+        build(&deck.elements, &Options::default(), &mut layout, &mut warnings).unwrap();
+        warnings.iter().map(|warning| warning.parameter.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(ignored("q1 a b 0", "npn vo=1 cn=2"), ["vo", "cn"]);
+    assert_eq!(ignored("q1 a b 0", "npn rco=1 vo=1 cn=2"), ["cn"]);
+    assert!(ignored("q1 a b 0", "npn rco=1 qco=1p quasimod=1 cn=2").is_empty());
+    assert_eq!(ignored("d1 a 0", "d ibvl=1u tbv2=1u tikf=1m nbvl=2"), ["ibvl", "tbv2", "tikf"]);
+    assert_eq!(ignored("d1 a 0", "d bv=9 nbvl=2"), ["nbvl"]);
+    assert!(ignored("d1 a 0", "d bv=9 ibvl=1u nbvl=2 tbv2=1u ikf=1 tikf=1m").is_empty());
+}
+
 /// With these exponents the law of level 6 is that of level 1, apart from
 /// `lambda`, which both apply below saturation, too.
 #[test]

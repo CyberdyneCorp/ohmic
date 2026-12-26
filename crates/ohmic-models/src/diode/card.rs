@@ -52,10 +52,15 @@ pub(crate) struct DiodeCard {
     tunnel_side: Saturation,
     /// Forward and reverse knee of the bottom, forward knee of the sidewall.
     knees: [Option<f64>; 3],
+    /// Linear temperature coefficient of the forward knee.
+    knee_drift: f64,
     breakdown: Option<f64>,
     breakdown_current: f64,
     breakdown_emission: f64,
-    breakdown_drift: f64,
+    breakdown_drift: [f64; 2],
+    /// Current at the breakdown voltage and emission coefficient of the slow
+    /// rise before it.
+    early_breakdown: [f64; 2],
     bottom_layer: Layer,
     side_layer: Layer,
     transit: f64,
@@ -72,6 +77,9 @@ pub(crate) struct DiodeCard {
 
 /// Parameters of ngspice that this model does not have.
 const UNSUPPORTED: &[&str] = &["rsw", "vp", "qpscale"];
+
+/// The names of the breakdown voltage.
+pub(super) const BREAKDOWN: [&str; 4] = ["bv", "vb", "vrb", "var"];
 
 /// Sizes of metal and polysilicon over the junction, which add a capacitance.
 const OVERLAPS: &[&str] = &["lm", "lp", "wm", "wp", "xm", "xp", "xw"];
@@ -127,10 +135,12 @@ impl DiodeCard {
             tunnel,
             tunnel_side,
             knees: [knee(r, &["ikf", "ik"])?, knee(r, &["ikr"])?, knee(r, &["ikp"])?],
+            knee_drift: r.or(&["tikf"], 0.0)?,
             breakdown: breakdown(r)?,
             breakdown_current: r.positive(&["ibv", "ib"], 1e-3)?,
             breakdown_emission: r.positive(&["nbv", "nz"], emission)?,
-            breakdown_drift: r.or(&["tcv", "tbv1"], 0.0)?,
+            breakdown_drift: [r.or(&["tcv", "tbv1"], 0.0)?, r.or(&["tbv2"], 0.0)?],
+            early_breakdown: [r.magnitude(&["ibvl"], 0.0)?, r.positive(&["nbvl"], 1.0)?],
             bottom_layer,
             side_layer,
             transit: r.magnitude(&["tt"], 0.0)?,
@@ -190,6 +200,14 @@ impl DiodeCard {
         Ok(Depletion::new(capacitance * size, potential, grading, layer.knee))
     }
 
+    /// The breakdown voltage at the device temperature.
+    fn breakdown_at(&self, heating: Heating, voltage: f64) -> f64 {
+        let [first, second] = self.breakdown_drift;
+        // `tcv` lowers the voltage, by volts or by a share of it.
+        let fall = if self.law == 0 { first } else { first * voltage };
+        voltage * heating.polynomial(0.0, second) - fall * heating.rise()
+    }
+
     /// The equations of an instance.
     pub(super) fn at(
         &self,
@@ -207,13 +225,22 @@ impl DiodeCard {
         };
         let (bottom, side) = (element(self.bottom, area), element(self.side, edge));
         let total = bottom.saturation + side.saturation;
-        let breakdown = self.breakdown.map(|voltage| {
-            let hot = match self.law {
-                0 => voltage - self.breakdown_drift * heating.rise(),
-                _ => voltage * (1.0 - self.breakdown_drift * heating.rise()),
-            };
-            Breakdown::new(hot, self.breakdown_current * area, total, self.breakdown_emission * vt)
+        let voltage = self.breakdown.map(|voltage| self.breakdown_at(heating, voltage));
+        let breakdown = voltage.map(|voltage| {
+            let scale = self.breakdown_emission * vt;
+            Breakdown::new(voltage, self.breakdown_current * area, total, scale)
         });
+        let [current, emission] = self.early_breakdown;
+        let early_breakdown = voltage.filter(|_| current > 0.0).map(|voltage| EarlyBreakdown {
+            voltage,
+            current: current * area,
+            scale: emission * vt,
+        });
+        let knee = heating.polynomial(self.knee_drift, 0.0);
+        if knee <= 0.0 {
+            let message = "`tikf` leaves no knee current at the device temperature";
+            return Err(crate::params::device_error(name, message));
+        }
         let [first, second] = self.transit_drift;
         let [rs1, rs2] = self.resistance_drift;
         let series = area / (self.resistance * heating.polynomial(rs1, rs2));
@@ -225,11 +252,12 @@ impl DiodeCard {
             recombination: element(self.recombination, area),
             tunnel: [element(self.tunnel, area), element(self.tunnel_side, edge)],
             knees: [
-                self.knees[0].map(|knee| knee * area),
+                self.knees[0].map(|current| current * knee * area),
                 self.knees[1].map(|knee| knee * area),
                 self.knees[2].map(|knee| knee * edge),
             ],
             breakdown,
+            early_breakdown,
             layers: [
                 self.layer(name, heating, self.bottom_layer, area)?,
                 self.layer(name, heating, self.side_layer, edge)?,
@@ -248,7 +276,7 @@ fn knee(reader: &mut Reader<'_>, names: &[&'static str]) -> SimResult<Option<f64
 
 /// The breakdown voltage. Some cards write it as a negative number.
 fn breakdown(reader: &mut Reader<'_>) -> SimResult<Option<f64>> {
-    let voltage = reader.number(&["bv", "vb", "vrb", "var"])?;
+    let voltage = reader.number(&BREAKDOWN)?;
     Ok(voltage.map(f64::abs).filter(|&voltage| voltage > 0.0))
 }
 
@@ -259,6 +287,23 @@ struct Element {
     scale: f64,
 }
 
+/// A second exponential, by which the current rises before the breakdown.
+#[derive(Clone, Copy, Debug)]
+struct EarlyBreakdown {
+    voltage: f64,
+    /// Current at that voltage.
+    current: f64,
+    scale: f64,
+}
+
+impl EarlyBreakdown {
+    /// The current from anode to cathode, which is zero at rest.
+    fn current(self, v: Dual<1>) -> Dual<1> {
+        let growth = |v: Dual<1>| exponential((v + self.voltage) * (-1.0 / self.scale));
+        (growth(Dual::constant(0.0)) - growth(v)) * self.current
+    }
+}
+
 /// The diode at its temperature and size.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct DiodeLaw {
@@ -267,6 +312,7 @@ pub(super) struct DiodeLaw {
     /// Critical voltage for limiting.
     pub(super) critical: f64,
     pub(super) breakdown: Option<Breakdown>,
+    early_breakdown: Option<EarlyBreakdown>,
     /// Series conductance.
     pub(super) series: f64,
     bottom: Element,
@@ -289,8 +335,12 @@ impl DiodeLaw {
         let tunnel = |element: Element| -diffusion(element.saturation, element.scale, -v);
         let bottom = junction(self.bottom) + self.recombination(v) + tunnel(self.tunnel[0]);
         let side = junction(self.side) + tunnel(self.tunnel[1]);
-        high_injection(bottom, self.knees[0], self.knees[1])
-            + high_injection(side, self.knees[2], None)
+        let current = high_injection(bottom, self.knees[0], self.knees[1])
+            + high_injection(side, self.knees[2], None);
+        match self.early_breakdown {
+            Some(early) => current + early.current(v),
+            None => current,
+        }
     }
 
     /// Recombination in the depletion layer, which narrows in forward bias.

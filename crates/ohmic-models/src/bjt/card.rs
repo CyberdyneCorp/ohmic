@@ -3,6 +3,7 @@
 use ohmic_base::SimResult;
 use ohmic_device::ModelCard;
 
+use super::epilayer::LayerCard;
 use crate::params::{Reader, check_kind};
 use crate::physics::{CELSIUS, Heating};
 
@@ -85,6 +86,8 @@ pub(crate) struct BjtCard {
     pub(super) half_resistance_current: Drift,
     pub(super) collector_resistance: Drift,
     pub(super) emitter_resistance: Drift,
+    /// Behind quasi-saturation.
+    pub(super) epilayer: Option<LayerCard>,
     pub(super) layer_be: Layer,
     pub(super) layer_bc: Layer,
     pub(super) layer_substrate: Layer,
@@ -106,10 +109,6 @@ pub(crate) struct BjtCard {
     pub(super) flicker: f64,
     pub(super) flicker_exponent: f64,
 }
-
-/// Parameters of ngspice that this model does not have: quasi-saturation,
-/// self-heating and limits on safe operation.
-const UNSUPPORTED: &[&str] = &["rco", "vo", "gamma", "qco", "quasimod", "vg", "cn", "d"];
 
 /// Ratio of transconductance times delay and `vtf` in the published transit-time formula.
 const TRANSIT_VOLTAGE_SCALE: f64 = 1.44;
@@ -163,6 +162,7 @@ impl BjtCard {
             half_resistance_current: drift(r, r_magnitude(&["irb"]), &["tirb1"], "tirb2")?,
             collector_resistance: drift(r, r_magnitude(&["rc"]), &["trc1", "trc"], "trc2")?,
             emitter_resistance: drift(r, r_magnitude(&["re"]), &["tre1", "tre"], "tre2")?,
+            epilayer: LayerCard::read(r, polarity)?,
             layer_be: layer(r, &LAYER_BE)?,
             layer_bc: layer(r, &LAYER_BC)?,
             layer_substrate: layer(r, &LAYER_SUBSTRATE)?,
@@ -186,19 +186,20 @@ impl BjtCard {
         for gap in ["gap1", "gap2"] {
             reader.number(&[gap])?;
         }
-        reader.finish(UNSUPPORTED)?;
+        reader.finish(&[])?;
         Ok(card)
     }
 
-    /// Which internal nodes the transistor has: collector, base, emitter and
-    /// the filter for excess phase.
-    pub(super) fn nodes(&self) -> [bool; 4] {
+    /// Which internal nodes the transistor has: collector, base, emitter, the
+    /// filter for excess phase and the end of the epitaxial layer.
+    pub(super) fn nodes(&self) -> [bool; 5] {
         let given = |parameter: Drift| parameter.nominal > 0.0;
         [
             given(self.collector_resistance),
             given(self.base_resistance),
             given(self.emitter_resistance),
             self.excess_phase > 0.0 && given(self.forward_transit),
+            self.epilayer.is_some(),
         ]
     }
 }

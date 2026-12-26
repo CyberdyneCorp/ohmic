@@ -30,6 +30,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["common_emitter.cir", "Bias point and frequency response of a transistor stage."],
       ["cmos_inverter.cir", "Transfer curve, switching point and delays of two MOSFETs."],
       ["level3_inverter.cir", "An inverter with transistors of level 3, as in most vendor libraries."],
+      ["quasi_saturation.cir", "A bipolar transistor for high voltages, whose curves bend early."],
       ["power_law_inverter.cir", "Three inverters with transistors of level 6, the power law of Sakurai and Newton."],
       ["bsim3_inverter.cir", "Delays of an inverter with BSIM3 transistors."],
       ["bsim4_inverter.cir", "The same with BSIM4, for a shorter channel."],

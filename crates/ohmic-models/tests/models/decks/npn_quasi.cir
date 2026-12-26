@@ -1,0 +1,21 @@
+* Quasi-saturation of level 1, with small voltages between collector and emitter.
+vc c 0 0.3
+vb b 0 0.78 ac 1
+q1 c b 0 qa m=2
+vd d 0 -0.3
+ve e 0 -0.78
+q2 d e 0 qb
+.model qa npn is=1e-15 bf=80 br=2 vaf=40 rc=5 rco=50 vo=2 gamma=1e-9 qco=2p cjc=1p xcjc=0.6 tf=0.1n tr=5n
+.model qb pnp is=1e-15 bf=60 rco=200 re=1 ikf=20m
+*? vc=0.3 : i(vc) i(vb) i(vd) i(ve)
+*= -2.3165000e-02 -7.8418600e-04 1.7468000e-03 3.4668100e-03
+*? vc=0.12 vd=-0.1 : i(vc) i(vb) i(vd) i(ve)
+*= -1.8611700e-02 -2.3131200e-03 7.9570800e-04 4.0698100e-03
+*? vc=5 vb=0.82 vd=-5 : i(vc) i(vb) i(vd) i(ve)
+*= -8.5461700e-02 -1.1473900e-02 7.0132900e-03 1.5787700e-04
+*? vb=0.6 : i(vc) i(vb)
+*= -2.3565100e-05 -2.9691300e-07
+*? temp=100 : i(vc) i(vb) i(vd)
+*= -1.2197800e-02 -1.9618500e-01 1.0987000e-03
+*? vb=0.4 vc=0.5 ac=1e6 : im(i(vb)) im(i(vc))
+*= -1.2058300e-05 1.2058000e-05

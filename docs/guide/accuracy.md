@@ -134,6 +134,11 @@ round, from -40 to 100 °C and from 100 Hz to 10 GHz. The second group had no re
 the points and 4e-4 at worst, and noise within 2e-6 at 95 %. Small-signal currents agree within 5e-5 at 95 %. The few that differ more
 belong to transistors that are off, with gate breakdown and heat. A switch agrees within 4e-3 of the signal range in `.tran`.
 
+**Quasi-saturation** of level 1 was compared on 1000 random cards without `area`, `rb` and `quasimod`, from -40 to 100 °C. Collector
+and base currents agree within 4e-4 at 95 % of the points (median 9e-6, worst 9 %, for currents out of the collector among others, where
+the [equations differ](differences-from-ngspice.md#different-results)). Small-signal currents, 1 kHz to 1 GHz, agree within 4 % at 95 % of the points only, because
+the ones of ngspice do not follow its own `.dc`; with a `gamma` too small to matter, 300 cards agree within 3e-4 at 95 %.
+
 **VBIC** (`npn` and `pnp` of level 4 and 9) was compared with ngspice 47 on random cards, each with about half of the
 parameters and one bias in any region, up to 0.95 V forward and 5 V reverse:
 

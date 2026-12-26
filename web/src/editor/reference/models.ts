@@ -60,6 +60,10 @@ const DIODE = read(`
   trs,trs1 0 Temperature coefficient of rs
   trs2 0 Quadratic temperature coefficient of rs
   tcv,tbv1 0 Temperature coefficient of bv
+  tbv2 0 Quadratic temperature coefficient of bv
+  tikf 0 Temperature coefficient of ikf
+  ibvl 0 Current at bv of a slower rise before the breakdown
+  nbvl 1 Emission coefficient of that rise
   jtun 0 Tunnelling current
   ntun 30 Emission coefficient of tunnelling
   tnom,tref - Temperature at which the parameters hold
@@ -85,6 +89,14 @@ const BIPOLAR = read(`
   irb 0 Current at which the base resistance is halfway
   re 0 Emitter resistance
   rc 0 Collector resistance
+  rco 0 Resistance of the epitaxial collector, for quasi-saturation; 0 means none
+  vo 10 Voltage at which the current through rco saturates
+  gamma 1e-11 Doping of the epitaxial collector
+  qco 0 Charge of the epitaxial collector
+  quasimod 0 1 lets rco, vo and gamma follow the temperature
+  vg 1.206 Band gap for gamma with quasimod=1
+  cn 2.42 Temperature exponent of rco with quasimod=1; 2.2 for pnp
+  d 0.87 Temperature exponent of the drift velocity with quasimod=1; 0.52 for pnp
   cje 0 Base-emitter capacitance
   vje,pe 0.75 Base-emitter potential
   mje,me 0.33 Base-emitter grading coefficient

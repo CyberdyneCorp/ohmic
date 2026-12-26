@@ -154,6 +154,12 @@ These are errors that name the statement, unless noted.
 | Reverse operation of a `vdmos` with `lambda` | The channel generates power beyond `-1/lambda` volts | Its current stops at zero |
 | `dtemp` of a `vdmos` with `thermal` | Has no effect | Raises the ambient behind `rthca`, as `temp` does in both programs |
 | Heat of a `vdmos` | Without that of `rds`; none at all if `rthjc` is not given | With it; `rthjc` is 1 by default |
+| `ibvl`, `nbvl`, `tikf` and `tbv2` of a diode | No effect, with a warning | They act, as in PSpice |
+| Quasi-saturation (`rco`) of a bipolar transistor with `area` | The layer does not get the size of the transistor | It does |
+| Quasi-saturation with a current out of the collector | `rco` is a plain resistor | The same equation in both directions |
+| Quasi-saturation with `quasimod=1` | `gamma` lacks the factor of the third power of the temperature, and `vo` grows with the exponent `d` | As published: with this factor, and with the exponent `cn - d` |
+| Quasi-saturation in `.ac` | Not always the derivative of its own `.dc`: 0.7 % off at one point in saturation | The derivative |
+| `qco` in `.tran` | Changes the state of rest: 0.60 V instead of the 1.009 V of its own `.op` in one switch | Does not |
 | Resistances of VBIC (`level=4`) that are not given or zero | `rci`, `rbi` and `rbp` are 0.1 ohm, and none is below 0.01 ohm | None |
 | Currents of VBIC | Uses the constants printed in its description, whose `k/q` is 1.9e-6 larger | The constants of 2019, as everywhere: up to 5e-5 less current |
 | `gmin` of VBIC, and of MOS levels 1, 3 and 9, with `m` | Once per element | Once per transistor |

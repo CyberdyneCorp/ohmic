@@ -9,9 +9,12 @@
 //! - The derivatives include the change of the base resistance with bias, which
 //!   ngspice leaves out of its matrix. The solution is the same; small-signal
 //!   results differ slightly when `rb` depends on current.
+//! - Quasi-saturation (`rco`) follows the published equations also where ngspice
+//!   does not: with `area`, with `quasimod=1`, and for a current out of the collector.
 //! - Below `vbe = 0` the diffusion charge is still divided by the base charge.
 
 mod card;
+mod epilayer;
 mod law;
 
 use ohmic_base::{SimResult, Unknown};
@@ -21,6 +24,8 @@ use ohmic_device::{
 };
 
 pub(crate) use card::BjtCard;
+use epilayer::Epilayer;
+pub(crate) use epilayer::why_ignored;
 use law::{Areas, BjtLaw, Core};
 
 use crate::dual::Dual;
@@ -52,6 +57,7 @@ struct Wiring {
     external: Flow<1>,
     substrate: Flow<1>,
     phase: Option<ExcessPhase<2>>,
+    epilayer: Option<Epilayer>,
 }
 
 /// The nodes of a transistor.
@@ -211,10 +217,15 @@ fn wire(
     layout: &mut dyn Layout,
 ) -> (Nodes, Wiring) {
     let name = &spec.name;
-    let [has_collector, has_base, has_emitter, delayed] = card.nodes();
-    let (collector_series, inner_collector) =
+    let [has_collector, has_base, has_emitter, delayed, has_layer] = card.nodes();
+    let (collector_series, outer_collector) =
         Series::new(layout, name, "collector", collector, has_collector);
     let inner_base = if has_base { layout.node_behind(name, "base", base) } else { base };
+    let inner_collector = if has_layer {
+        layout.node_behind(name, "epilayer", outer_collector)
+    } else {
+        outer_collector
+    };
     let (emitter_series, inner_emitter) =
         Series::new(layout, name, "emitter", emitter, has_emitter);
     let vbe = [inner_base, inner_emitter];
@@ -231,6 +242,9 @@ fn wire(
         stored: std::array::from_fn(|_| layout.charge(&[vbe, vbc])),
         external: Flow::storing(layout, external, &[external]),
         substrate: Flow::storing(layout, well, &[well]),
+        epilayer: has_layer.then(|| {
+            Epilayer::new(layout, inner_base, inner_collector, outer_collector, card.polarity)
+        }),
         phase: delayed.then(|| ExcessPhase::new(layout, name, collected, &[vbe, vbc])),
     };
     let nodes = Nodes { base, inner_base, inner_collector, inner_emitter, substrate: well };
@@ -276,6 +290,9 @@ impl DeviceModel for Bjt {
             charges.add_from_centre(COLLECTOR, stored[1]);
             report(out, polarity, &wiring.stored, &stored);
             wiring.inner.charges(out, polarity, &charges);
+        }
+        if let (Some(layer), Some(law)) = (&wiring.epilayer, &self.law.epilayer) {
+            layer.stamp(cx, out, law, self.law.critical, m);
         }
         self.stamp_base(cx, out, &core);
         self.stamp_outside(cx, out);

@@ -146,6 +146,11 @@ public domain, and from measurements of the ngspice program. Seven controls, six
 derivatives; each branch keeps the few that it depends on. The derivation of the reach-through parameter `vrt` was not found outside
 published code, so it is an error.
 
+**Vendor cards.** A survey of 52,473 diode and 21,883 bipolar cards in a public collection counted the parameter names that Ohmic did
+not know. The frequent ones with a published meaning now act: quasi-saturation (`rco`, 252 cards), `ibvl`, `nbvl`, `tikf` and `tbv2`. Still
+errors are the breakdown of LTspice transistors (`bvcbo`, `bvbe` and others, 21 cards), whose equations are not published in its help, and
+`xcjc2` and `xcjs`.
+
 **Parker and Skellern.** The JFET of level 2 follows the equations in the PSpice manual. The averages behind drain lag and heat are
 unknowns of the circuit with `x + τ dx/dt = target`, so `.ac`, `.noise`, `.tran` and the steady-state analyses need no code for
 them. ngspice settled what the manual leaves open or states otherwise: three signs and two defaults.

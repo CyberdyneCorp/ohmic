@@ -2,7 +2,10 @@
 
 use num_complex::Complex64;
 
+use ohmic_device::Options;
+
 use crate::circuit::Circuit;
+use crate::deck::Deck;
 
 const TRANSISTOR: &str = "vb b 0 0.7 ac 1\nvc c 0 2\nq1 c b 0 qm\n";
 
@@ -46,6 +49,50 @@ fn small_signal_base_current_is_the_slope_of_the_static_one() {
         let slope = (at(0.85 + step).0 - at(0.85 - step).0) / (2.0 * step);
         assert!((at(0.85).1 / slope - 1.0).abs() < 1e-5, "{} is not {slope}", at(0.85).1);
     }
+}
+
+/// Collector current at `[vc, vb]` of a transistor with quasi-saturation.
+fn saturated(instance: &str, model: &str, [vc, vb]: [f64; 2], celsius: f64) -> f64 {
+    let deck = format!(
+        "vb b 0 {vb}\nvc c 0 {vc}\nq1 c b 0 qm {instance}\n\
+         .model qm npn is=1e-15 xti=0 eg=1e-9 rco=50 {model}"
+    );
+    let options = Options { temperature: celsius + 273.15, ..Options::default() };
+    let circuit = Circuit::from_deck(Deck::parse(&deck), options).unwrap();
+    circuit.solve().x[circuit.index("vc")]
+}
+
+/// The epitaxial layer grows with the area, like the rest, and only slows the
+/// collector where the junction is close to forward bias.
+#[test]
+fn quasi_saturation_scales_with_the_area() {
+    for bias in [[0.1, 0.78], [0.0, 0.7], [3.0, 0.85]] {
+        let large = saturated("area=3", "", bias, 27.0);
+        let several = saturated("m=3", "", bias, 27.0);
+        assert!((large / several - 1.0).abs() < 1e-6, "{large} is not {several} at {bias:?}");
+    }
+    let [slow, fast] = ["", "rco=1u"].map(|model| saturated("", model, [0.2, 0.8], 27.0));
+    assert!(slow.abs() < 0.5 * fast.abs(), "{slow} and {fast}");
+}
+
+/// With `quasimod=1` the parameters move with the temperature as published.
+#[test]
+fn quasi_saturation_follows_the_temperature() {
+    let (hot, cold) = (400.15f64, 300.15f64);
+    let ratio = hot / cold;
+    let growth = 1.206 / 8.617_333_262e-5 * (1.0 / cold - 1.0 / hot);
+    let written = format!(
+        "rco={:e} vo={:e} gamma={:e}",
+        50.0 * ratio.powf(2.42),
+        2.0 * ratio.powf(2.42 - 0.87),
+        1e-12 * ratio.powi(3) * growth.exp(),
+    );
+    let bias = [0.1, 0.9];
+    let moved = saturated("", "vo=2 gamma=1e-12 quasimod=1", bias, 127.0);
+    let expected = saturated("", &written, bias, 127.0);
+    assert!((moved / expected - 1.0).abs() < 1e-6, "{moved} is not {expected}");
+    let fixed = saturated("", "vo=2 gamma=1e-12", bias, 127.0);
+    assert!((fixed / expected - 1.0).abs() > 1e-2, "{fixed} is {expected}");
 }
 
 /// `rbm=0` lets the base resistance fall to nothing at high currents. At low

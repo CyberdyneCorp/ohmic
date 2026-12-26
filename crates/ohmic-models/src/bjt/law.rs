@@ -3,6 +3,7 @@
 use ohmic_base::SimResult;
 
 use super::card::{BjtCard, Drift, Junction, Layer};
+use super::epilayer::LayerLaw;
 use crate::dual::Dual;
 use crate::junction::{Depletion, diffusion, exponential};
 use crate::params::device_error;
@@ -67,6 +68,7 @@ pub(super) struct BjtLaw {
     pub(super) substrate_critical: f64,
     pub(super) collector_conductance: f64,
     pub(super) emitter_conductance: f64,
+    pub(super) epilayer: Option<LayerLaw>,
     /// Delay behind the excess phase, in seconds.
     pub(super) delay: f64,
     forward: Element,
@@ -135,6 +137,7 @@ impl BjtCard {
             },
             collector_conductance: conductance(self.collector_resistance),
             emitter_conductance: conductance(self.emitter_resistance),
+            epilayer: self.epilayer.map(|layer| layer.at(heating, areas.emitter)),
             delay: self.excess_phase.to_radians() * self.forward_transit.nominal,
             forward,
             reverse,

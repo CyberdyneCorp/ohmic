@@ -101,6 +101,14 @@ impl Scopes {
                 defaults.inductance = self.single_number(scope, name, values);
                 Some(defaults.inductance.is_some())
             }
+            (Dialect::Pspice | Dialect::Ltspice, "d", "tbv1") => {
+                // A positive one raises the voltage by a share, where that of
+                // ngspice lowers it by volts, or by a share with `tlev=1`.
+                let share = self.single_number(scope, name, values);
+                params.set("tcv", ParamValue::Number(-share.unwrap_or(0.0)));
+                params.set("tlev", ParamValue::Number(1.0));
+                Some(share.is_some())
+            }
             (Dialect::Ngspice, ..) => None,
             (_, "nmos" | "pmos", "level") => self.check_level(scope, kind, name, values),
             (Dialect::Pspice, "npn" | "pnp", "level")

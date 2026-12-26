@@ -715,6 +715,17 @@ fn levels_that_mean_another_model_are_errors() {
     }
 }
 
+/// `PSpice` documents `BV (1 + TBV1 dT)`, ngspice takes `BV - tcv dT`.
+#[test]
+fn the_breakdown_voltage_rises_with_tbv1() {
+    let body = "D1 a 0 m\n.model m D(BV=10 TBV1=1m)";
+    let card = |dialect| show(&clean_as(dialect, body).spec("d1").model.clone().unwrap().params);
+    for dialect in [Pspice, Ltspice] {
+        assert_eq!(card(dialect), "bv=10 tcv=-0.001 tlev=1");
+    }
+    assert_eq!(card(Ngspice), "bv=10 tbv1=0.001");
+}
+
 #[test]
 fn other_defaults_of_a_dialect_give_a_warning() {
     let codes = |dialect, card: &str| {

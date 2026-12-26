@@ -118,6 +118,7 @@ references! {
     diode_side: TOLERANCE,
     npn: TOLERANCE,
     npn_charge: TOLERANCE,
+    npn_quasi: TOLERANCE,
     npn_laws: TOLERANCE,
     pnp: TOLERANCE,
     jfet: TOLERANCE,

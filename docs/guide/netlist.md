@@ -171,7 +171,7 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | Type | Model |
 | --- | --- |
 | `d` | Junction diode, level 1 or 3. Level 3 has no metal and polysilicon capacitances |
-| `npn`, `pnp` | Gummel-Poon, level 1, and [VBIC](#vbic), level 4 or 9 |
+| `npn`, `pnp` | Gummel-Poon, level 1, with [quasi-saturation](#quasi-saturation), and [VBIC](#vbic), level 4 or 9 |
 | `njf`, `pjf` | Shichman-Hodges, level 1, and [Parker-Skellern](#jfets-of-level-2), level 2 |
 | `nmf`, `pmf` | [MESFET](#mesfets) of Statz, level 1 |
 | `nmos`, `pmos` | [Levels 1 to 3 and 9](#mos-levels-1-to-3-and-9), of which 1 is the default, [level 6](#mos-level-6), and [BSIM3 and BSIM4](#bsim3-and-bsim4) |
@@ -188,6 +188,25 @@ circuit, or `t_rel_local` as that from the `ako` model. `t_measured` is another 
 
 Another level, or a parameter that the model does not have, is an error that names it. Ratings (`..._max`),
 `rth0`, `cth0` and data sheet entries such as `mfg` or `vceo` have no effect and give a warning.
+
+Of the diode parameters, `ibvl` and `nbvl` (1) add a second exponential to the breakdown, `ibvl` at `bv`, by which the
+current rises early. `tikf` changes `ikf` with the temperature, and `tbv2` changes `bv` with its square. All follow the PSpice
+Reference Guide. `tbv1` is `tcv` of ngspice, unless the netlist is written for [PSpice or LTspice](dialects.md#models).
+
+### Quasi-saturation
+
+With `rco`, an `npn` or `pnp` transistor of level 1 has an epitaxial layer between its collector and its base, after Kull and others
+(IEEE Transactions on Electron Devices 32, 1985), with the equations of the PSpice Reference Guide.
+
+| Parameter (default) | Meaning |
+| --- | --- |
+| `rco` | Resistance of the layer; zero means no layer. The other parameters then have no effect and give a warning |
+| `vo` (10) | Voltage at which the carriers reach their highest speed |
+| `gamma` (1e-11) | Doping of the layer. Charge from the junction lowers the resistance |
+| `qco` | Charge of the layer |
+| `quasimod` (0) | 1 lets `rco`, `vo` and `gamma` change with the temperature, by `vg` (1.206), `cn` and `d` |
+
+The example `examples/quasi_saturation.cir` compares a transistor with and without it.
 
 ### Transmission lines
 

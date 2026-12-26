@@ -11,7 +11,7 @@ use ohmic_device::{
 };
 
 use crate::behavioral::{Behavioral, Gives};
-use crate::bjt::{Bjt, BjtCard};
+use crate::bjt::{self, Bjt, BjtCard};
 use crate::controlled::{Control, Controlled};
 use crate::diode::{self, Diode, DiodeCard};
 use crate::jfet::{Jfet, JfetCard};
@@ -93,7 +93,9 @@ pub fn note_ignored(
             let card = spec.model.as_ref()?;
             match (&spec.kind, model) {
                 (ElementKind::Diode, None) => diode::why_ignored(card, params, name),
+                (ElementKind::Diode, Some(_)) => diode::why_ignored_on_card(card, name),
                 (ElementKind::Bjt, Some(_)) if is_vbic(card) => vbic::why_ignored(spec, card, name),
+                (ElementKind::Bjt, Some(_)) => bjt::why_ignored(card, name),
                 (ElementKind::Jfet, Some(_)) if is_parker(card) => parker::why_ignored(name),
                 (ElementKind::Mosfet, Some(_)) if is_vdmos(spec) => vdmos::why_ignored(card, name),
                 (ElementKind::Mosfet, Some(_)) => mosfet::why_ignored(card, name),

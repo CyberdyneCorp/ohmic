@@ -45,7 +45,7 @@ const USERS: Record<string, string> = {
   ...{ inductoric: "A1 (b 0) x\nR9 a b 1", inductor: "A1 (b 0) x\nR9 a b 1", cmeter: "A1 a o x", lmeter: "A1 a o x" },
 };
 const VALUES: Record<string, string> = {
-  ...{ level: "1", inertial_delay: "true", fraction: "false", num_coeff: "[1]", den_coeff: "[1 1]" },
+  ...{ level: "1", inertial_delay: "true", quasimod: "1", fraction: "false", num_coeff: "[1]", den_coeff: "[1 1]" },
   ...{ int_ic: "[0]", in_gain: "1", in_offset: "0", input_file: "x.txt", tnom: "27", tref: "27" },
   ...{ mode: "1", model: '"or"', log: "true", limit: "true", has_delay_cnt: "true" },
   ...{ pos_edge_trig: "true", retrig: "true", x: "[0 1]", y: "[0 1]" },
@@ -72,13 +72,15 @@ const MOSFET: Together[] = [
   [["ucrit", "uexp", "neff"], ["level=2"]],
   [["delta", "xj", "nfs", "vmax", "theta", "eta", "kappa", "xl", "xw", "delvto", "delvt0"], ["level=3"]],
 ];
+const DIODE: Together[] = [[["tbv2", "tikf", "ibvl", "nbvl"], ["bv=9", "ikf=1", "ibvl=1u"]]];
+const BIPOLAR: Together[] = [[["vo", "gamma", "qco", "quasimod", "vg", "cn", "d"], ["rco=1", "quasimod=1"]]];
 /** Those of a VBIC transistor count at its level only, and some with its temperature node. */
 const VBIC_HEAT = ["rth", "cth", "selft"];
 const TOGETHER: Record<string, Together[]> = {
   core: [[["in_low", "in_high", "hyst", "out_lower_limit", "out_upper_limit"], ["mode=2"]]],
   delay: [[["delmin", "delmax"], ["has_delay_cnt=true"]]],
   ...{ vdmos: POWER_MOSFET, vdmosn: POWER_MOSFET, vdmosp: POWER_MOSFET },
-  ...{ nmos: MOSFET, pmos: MOSFET },
+  ...{ nmos: MOSFET, pmos: MOSFET, d: DIODE, npn: BIPOLAR, pnp: BIPOLAR },
 };
 const FILES = { "x.txt": "0 0s\n" };
 
@@ -92,7 +94,7 @@ describe("model parameters", () => {
       const [name = ""] = parameter.split("=");
       const isHeated = level !== "" && VBIC_HEAT.includes(name);
       const user = isHeated ? "Q1 a a 0 0 t x" : (USERS[`${type} ${name}`] ?? USERS[type] ?? "A1 [i j] o x");
-      const together = TOGETHER[type]?.find(([names]) => names.includes(name));
+      const together = (level === "" ? TOGETHER[type] : [])?.find(([names]) => names.includes(name));
       const all = together?.[1] ?? NEEDED[type] ?? [];
       const own = level === "" ? [] : [`level=${level}`, ...(isHeated ? ["rth=1"] : [])];
       const needed = [...own, ...all].filter((text) => !text.startsWith(`${name}=`));
