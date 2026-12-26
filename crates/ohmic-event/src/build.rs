@@ -12,6 +12,7 @@ use crate::analog::{Block, Law, Shown, Terminal};
 use crate::bridge::{Adc, Curve, Dac, Ramp, Scale, Sense, Slope, Thresholds};
 use crate::catalogue::Connection;
 use crate::cell::Cell;
+use crate::law::grid::Grid;
 use crate::logic::{Level, State};
 use crate::noise::Noise;
 use crate::params::{Reader, device_error};
@@ -19,15 +20,18 @@ use crate::primitive::{Primitives, Resistance};
 use crate::quantizer::{Bit, MOST_BITS};
 use crate::ranges::Held;
 use crate::side::{self, Digital};
+use crate::spectrum::Filter;
 use crate::telegraph::{self, Line, LineInstance};
 use crate::timer::{Timed, Timer};
 use crate::transfer::Transfer;
+use crate::wave::Waves;
 
 mod analog;
 mod digital;
 mod interface;
 mod primitive;
 mod real;
+mod table;
 
 /// An `A` element. The connections fit [`ports`](crate::ports): the compiler
 /// of the netlist has checked their number and whether they are digital.
@@ -103,6 +107,9 @@ pub fn build(
         cells: Vec::new(),
         transfers: Vec::new(),
         noises: Vec::new(),
+        waves: Vec::new(),
+        filters: Vec::new(),
+        grids: HashMap::new(),
         lines: Vec::new(),
         names: Vec::new(),
         warnings: Vec::new(),
@@ -158,6 +165,10 @@ struct Builder<'a> {
     cells: Vec<Cell>,
     transfers: Vec<Transfer>,
     noises: Vec<Noise>,
+    waves: Vec<Waves>,
+    filters: Vec<Filter>,
+    /// Tables by their file and the number of axes.
+    grids: HashMap<(String, usize), Arc<Grid>>,
     lines: Vec<Line>,
     names: Vec<Shown>,
     warnings: Vec<(String, String)>,
@@ -420,6 +431,8 @@ impl Builder<'_> {
         add(&mut batches, self.cells);
         add(&mut batches, self.transfers);
         add(&mut batches, self.noises);
+        add(&mut batches, self.waves);
+        add(&mut batches, self.filters);
         add(&mut batches, self.lines);
         let drives = self.digital.drives.len();
         let digital =

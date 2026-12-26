@@ -128,6 +128,12 @@ const fn output(name: &'static str) -> PortInfo {
     port(name, &[Voltage, VoltageDifference, Current, CurrentDifference])
 }
 
+/// The same where a node alone means a current.
+const fn current(name: &'static str) -> PortInfo {
+    use PortKind::{Current, CurrentDifference, Voltage, VoltageDifference};
+    port(name, &[Current, CurrentDifference, Voltage, VoltageDifference])
+}
+
 /// Two nodes with a current that depends on their voltage.
 const fn conductance(name: &'static str) -> PortInfo {
     port(name, &[PortKind::ConductanceDifference])
@@ -266,6 +272,23 @@ const MODELS: &[(&str, &[PortInfo])] = &[
         "oneshot",
         &[input("clk"), optional(input("cntl_in")), optional(input("clear")), output("out")],
     ),
+    ("astate", FUNCTION),
+    ("xfer", FUNCTION),
+    ("pwlts", &[output("out")]),
+    ("filesource", &[list(output("out"))]),
+    ("table2d", &[input("inx"), input("iny"), current("out")]),
+    ("table3d", &[input("inx"), input("iny"), input("inz"), current("out")]),
+    ("ota", &[conductance("inp"), supply("out")]),
+    (
+        "potentiometer",
+        &[
+            port("r0", &[PortKind::Conductance]),
+            port("wiper", &[PortKind::Conductance]),
+            port("r1", &[PortKind::Conductance]),
+        ],
+    ),
+    ("memristor", &[conductance("memris")]),
+    ("sidiode", &[conductance("ds")]),
     ("aswitch", &[input("cntl_in"), conductance("out")]),
     ("pswitch", &[either_conductance("cntl_in"), conductance("out")]),
     ("zener", &[conductance("z")]),

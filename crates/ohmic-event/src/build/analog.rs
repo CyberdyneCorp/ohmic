@@ -11,18 +11,20 @@ use crate::catalogue::Connection;
 use crate::cell::{Cell, Law, Row};
 use crate::clock::{self, Duty};
 use crate::law::arithmetic::{Between, Product, Quotient, Selected, Table};
+use crate::law::diode::SimpleDiode;
 use crate::law::dynamic::{
     DelayTime, Differentiator, Integrator, Oscillator, Shape, Store, Tap, Tuning, Winding,
 };
-use crate::law::memory::{Hysteresis, Slew};
-use crate::law::supply::LimitedAmplifier;
+use crate::law::memory::{Earlier, Hysteresis, Slew};
+use crate::law::supply::{LimitedAmplifier, Transconductor};
 use crate::law::switch::Switch;
+use crate::law::variable::{Memristor, Potentiometer};
 use crate::law::zener::Zener;
 use crate::meter;
 use crate::noise::Noise;
 use crate::params::{Reader, device_error};
 use crate::smooth::{Corners, Curve};
-use crate::timer::{Clock, Line, Margin, Phase, Pulse, PulseShape, Square, Timer};
+use crate::timer::{Clock, Line, Margin, Phase, Pulse, PulseShape, Square, Steps, Timer};
 use crate::transfer::{self, Transfer};
 
 const NOWHERE: Sense = Sense { plus: Unknown::GROUND, minus: Unknown::GROUND };
@@ -68,6 +70,21 @@ impl Builder<'_> {
                 let law = Arc::new(Winding { turns: reader.number("num_turns", 1.0)? });
                 self.function(instance, law, 0..2, 0..2)
             }
+            "ota" => self.transconductor(instance, reader),
+            "potentiometer" => {
+                let law = Arc::new(Potentiometer::read(reader)?);
+                self.function(instance, law, 0..3, 0..3)
+            }
+            "sidiode" => {
+                let law = Arc::new(SimpleDiode::read(reader)?);
+                self.function(instance, law, 0..1, 0..1)
+            }
+            "memristor" => self.memristor(instance, reader),
+            "astate" => self.earlier(instance, reader),
+            "pwlts" | "filesource" => self.waves(instance, reader),
+            "table2d" => self.grid(instance, reader, 2),
+            "table3d" => self.grid(instance, reader, 3),
+            "xfer" => self.filter(instance, reader),
             _ => {
                 let law = law(instance, reader)?;
                 let output = instance.ports.len() - 1;
@@ -78,7 +95,7 @@ impl Builder<'_> {
 
     /// Adds a law whose columns are the ports `inputs` and whose rows are the
     /// ports `outputs`.
-    fn function(
+    pub(super) fn function(
         &mut self,
         instance: &CodeInstance,
         law: Arc<dyn Law>,
@@ -134,12 +151,16 @@ impl Builder<'_> {
     }
 
     /// The same for a port that is never open.
-    fn input_of(&mut self, instance: &CodeInstance, port: usize) -> SimResult<Sense> {
+    pub(super) fn input_of(&mut self, instance: &CodeInstance, port: usize) -> SimResult<Sense> {
         Ok(self.input_at(instance, port)?.unwrap_or(NOWHERE))
     }
 
     /// The output at a port that has one connection.
-    fn output_at(&mut self, instance: &CodeInstance, port: usize) -> SimResult<Terminal> {
+    pub(super) fn output_at(
+        &mut self,
+        instance: &CodeInstance,
+        port: usize,
+    ) -> SimResult<Terminal> {
         match instance.ports[port].first() {
             Some(connection) => self.terminal(&instance.name, connection),
             None => Ok(Terminal { ends: [Unknown::GROUND; 2], branch: None }),
@@ -210,6 +231,56 @@ impl Builder<'_> {
     fn output_row(&mut self, instance: &CodeInstance, port: usize) -> SimResult<Row> {
         let terminal = self.output_at(instance, port)?;
         Ok(Row::Output(Output::new(self.layout, terminal)))
+    }
+
+    /// `ota` with its noise.
+    fn transconductor(
+        &mut self,
+        instance: &CodeInstance,
+        reader: &mut Reader<'_>,
+    ) -> SimResult<()> {
+        let law = Transconductor::read(reader)?;
+        let (Some(&Connection::Conductance(input)), Some(&Connection::Conductance(output))) =
+            (instance.ports[0].first(), instance.ports[1].first())
+        else {
+            return Ok(());
+        };
+        let name = &instance.name;
+        let noise = Noise::read_transconductor(reader, name, input, output, law.gain)?;
+        self.noises.extend(noise);
+        self.function(instance, Arc::new(law), 0..2, 0..2)
+    }
+
+    /// `memristor`, which has an unknown of its own.
+    fn memristor(&mut self, instance: &CodeInstance, reader: &mut Reader<'_>) -> SimResult<()> {
+        let law = Arc::new(Memristor::read(reader)?);
+        let voltage = self.input_of(instance, 0)?;
+        let place = self.layout.internal_node(&instance.name, "place");
+        self.timers.push(Timer::Margin(Margin::new(place, Memristor::ENDS)));
+        let rows = vec![self.output_row(instance, 0)?, Row::Equation(place)];
+        self.cell(instance, law, vec![voltage, alone(place)], rows, Vec::new());
+        Ok(())
+    }
+
+    /// `astate`.
+    fn earlier(&mut self, instance: &CodeInstance, reader: &mut Reader<'_>) -> SimResult<()> {
+        let steps = reader.number("astate_no", 1.0)?;
+        if ![0.0, 1.0, 2.0, 3.0].contains(&steps) {
+            return reader.error(format!("`astate_no` is 0, 1, 2 or 3, not {steps}"));
+        }
+        let input = self.input_of(instance, 0)?;
+        if steps == 0.0 {
+            let law = analog::Law::Sum { terms: vec![(0.0, 1.0)], out_gain: 1.0, out_offset: 0.0 };
+            let terminal = self.output_at(instance, 1)?;
+            let name = instance.name.clone();
+            self.blocks.push(Block::new(self.layout, name, law, vec![input], terminal));
+            return Ok(());
+        }
+        let slot = self.drive(0.0);
+        self.timers.push(Timer::Steps(Steps::new(input, steps as usize, slot)));
+        let rows = vec![self.output_row(instance, 1)?];
+        self.cell(instance, Arc::new(Earlier), vec![input], rows, vec![slot]);
+        Ok(())
     }
 
     /// `ilimit`, whose supplies may be open.

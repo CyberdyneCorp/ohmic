@@ -64,7 +64,8 @@ pub fn prepare(circuit: &Circuit) -> SimResult<Circuit> {
             "`.pss` and `.pnoise` do not support transmission lines; `.hb` does"
         } else {
             "`.pss`, `.pnoise` and `.hb` do not support digital parts, bridges and code models \
-             with a memory such as `delay`"
+             that remember the past: `astate`, `delay`, `int` with limits, `memristor`, `oneshot`, \
+             `square` and `triangle`"
         };
         return Err(SimError::Request(message.to_owned()));
     }

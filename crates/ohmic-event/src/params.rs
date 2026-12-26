@@ -41,6 +41,10 @@ impl<'a> Reader<'a> {
         self.card.params.get(name)
     }
 
+    pub(crate) fn is_given(&mut self, name: &'static str) -> bool {
+        self.get(name).is_some()
+    }
+
     /// Any value, if it is given.
     pub(crate) fn peek(&mut self, name: &'static str) -> Option<&'a ParamValue> {
         // The names of all others do not help in a message.

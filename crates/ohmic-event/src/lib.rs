@@ -13,8 +13,10 @@
 //! - `reals` has the nodes with real numbers instead of levels.
 //! - `primitive` has the digital devices `U` of `PSpice`, which use the same
 //!   kernel.
-//! - `analog` and `transfer` have the simplest analog models. `cell` evaluates
-//!   all others from the formulas in `law`, with the curves in `smooth`.
+//! - `analog` and `transfer` have the simplest analog models, `wave` those that
+//!   play a waveform, and `spectrum` the one that is a table over frequency.
+//!   `cell` evaluates all others from the formulas in `law`, with the curves in
+//!   `smooth`.
 //! - `timer` has the analog models that need to know when something happens, and
 //!   joins them with the digital part.
 //! - `telegraph` has the transmission lines, which are not code models but need
@@ -41,10 +43,12 @@ mod ranges;
 mod reals;
 mod side;
 mod smooth;
+mod spectrum;
 mod telegraph;
 mod timer;
 mod timing;
 mod transfer;
+mod wave;
 
 pub use build::{Built, CodeInstance, ReadFile, SizeOf, Surroundings, build};
 pub use catalogue::{Connection, PortInfo, PortKind, models, ports};
