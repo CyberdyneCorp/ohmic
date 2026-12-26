@@ -144,7 +144,7 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `.protect`, `.unprotect` | Yes | – | – |
 | `.probe`, `.backanno`, `.wave` | Warning | Warning | Warning |
 | `.four frequency harmonics v(out)` | – | Yes | Yes; the number of periods may follow, but not -1 |
-| `.noise v(out) V1` with the frequencies of `.ac` | Yes | Yes | – |
+| `.noise v(out) V1` with the frequencies of the first `.ac` | Yes | Yes | – |
 | `.mc`, `.wcase`, `.savebias`, `.four` as `.fourier` | – | Error | – |
 
 ## Good to know
