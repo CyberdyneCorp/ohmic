@@ -37,6 +37,9 @@ pub struct Request {
     pub analyses: Vec<String>,
     /// What the netlist may use up.
     pub limits: Limits,
+    /// Whether to report the current into every terminal at the first point of
+    /// the sweep, for `op` and `tran`.
+    pub currents: bool,
 }
 
 /// What one simulation may use up.
@@ -96,7 +99,9 @@ pub(crate) fn compile(request: &Request) -> Compiled {
         instances: elements,
         step_values: sweep_points.saturating_mul(4),
     };
-    let context = LoadContext { files: Arc::new(files), limits, ..LoadContext::default() };
+    let terminal_currents = request.currents;
+    let context =
+        LoadContext { files: Arc::new(files), limits, terminal_currents, ..LoadContext::default() };
     let given = request.parameters.iter();
     let overrides: Vec<(String, f64)> =
         given.map(|(name, value)| (name.trim().to_lowercase(), *value)).collect();

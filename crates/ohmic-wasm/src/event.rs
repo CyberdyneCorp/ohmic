@@ -68,6 +68,20 @@ pub enum Event {
         /// The new values of every column.
         columns: Vec<Column>,
     },
+    /// The current into every terminal, for the table that ends next. It comes
+    /// only if the [request](crate::Request) asks for it.
+    Currents {
+        /// The number of the table.
+        table: usize,
+        /// Whose currents these are.
+        terminals: Vec<TerminalInfo>,
+        /// Seconds, or a single zero for an operating point. A long analysis has
+        /// fewer times here than rows.
+        times: Vec<f64>,
+        /// Amperes: the currents of all terminals at the first time, then those
+        /// at the second and so on.
+        values: Vec<f32>,
+    },
     /// A table ended. An analysis that fails leaves an incomplete one.
     TableEnd {
         /// The number of the table.
@@ -95,6 +109,15 @@ pub enum Event {
         /// Requests that no table could satisfy.
         diagnostics: Vec<Message>,
     },
+}
+
+/// A terminal of an element or subcircuit instance of the main circuit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TerminalInfo {
+    /// Such as `r1` or `x1`.
+    pub element: String,
+    /// Its position among the nodes in the netlist, from zero.
+    pub index: usize,
 }
 
 /// New values of one column.

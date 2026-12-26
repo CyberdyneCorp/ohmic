@@ -15,6 +15,7 @@
 #[cfg(target_family = "wasm")]
 mod browser;
 mod compile;
+mod currents;
 mod event;
 mod files;
 mod plan;
@@ -24,7 +25,7 @@ mod sink;
 pub use compile::{Limits, Request};
 pub use event::{
     AnalysisInfo, CheckReport, Column, Event, FourierReport, HarmonicReport, MeasurementReport,
-    Message, Place, VariableInfo,
+    Message, Place, TerminalInfo, VariableInfo,
 };
 pub use run::{Host, simulate};
 

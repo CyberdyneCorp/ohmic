@@ -14,6 +14,7 @@ const ready = start();
 
 /** The memory of columns moves to the page instead of being copied. */
 function buffers(event: SimulationEvent): Transferable[] {
+  if (event.type === "currents") return [event.times.buffer, event.values.buffer];
   if (event.type !== "rows") return [];
   return event.columns.flatMap(({ real, imaginary }) =>
     imaginary ? [real.buffer, imaginary.buffer] : [real.buffer],

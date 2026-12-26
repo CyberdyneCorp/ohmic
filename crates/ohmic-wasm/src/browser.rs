@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use js_sys::{Array, Float64Array, Function, Object, Reflect};
+use js_sys::{Array, Float32Array, Float64Array, Function, Object, Reflect};
 use ohmic_base::{SimError, SimResult};
 use serde::Serialize;
 use serde_wasm_bindgen::Serializer;
@@ -68,6 +68,10 @@ impl Host for Page {
         let refuse = |why: String| SimError::Request(format!("the page took no event: {why}"));
         let value = match event {
             Event::Rows { table, count, columns } => rows(table, count, &columns),
+            Event::Currents { table, terminals, times, values } => {
+                let terminals = plain(&terminals).map_err(|error| refuse(error.to_string()))?;
+                currents(table, terminals, &times, &values)
+            }
             event => plain(&event).map_err(|error| refuse(error.to_string()))?,
         };
         let listener = LISTENER.with_borrow(Clone::clone);
@@ -94,6 +98,17 @@ fn rows(table: usize, count: usize, columns: &[Column]) -> JsValue {
         ("table", (table as f64).into()),
         ("count", (count as f64).into()),
         ("columns", columns.iter().map(column).collect::<Array>().into()),
+    ])
+}
+
+/// The currents into terminals, as arrays that JavaScript owns.
+fn currents(table: usize, terminals: JsValue, times: &[f64], values: &[f32]) -> JsValue {
+    object([
+        ("type", "currents".into()),
+        ("table", (table as f64).into()),
+        ("terminals", terminals),
+        ("times", Float64Array::from(times).into()),
+        ("values", Float32Array::from(values).into()),
     ])
 }
 

@@ -9,6 +9,7 @@ export interface WasmRequest {
   parameters: Record<string, number>;
   analyses: string[];
   limits: Partial<SimulationLimits>;
+  currents: boolean;
 }
 
 export type ToWorker =

@@ -344,3 +344,25 @@ fn a_host_that_refuses_ends_the_simulation() {
     let result = simulate(&request("t\nR1 a 0 1\n.op\n"), &Closed);
     assert!(matches!(result, Err(SimError::Cancelled)), "{result:?}");
 }
+
+#[test]
+fn currents_come_only_when_asked_for_and_at_the_first_point() {
+    let netlist = "divider\nv1 a 0 10\nr1 a b {r}\nr2 b 0 1k\nc1 b 0 1u\n.param r=1k\n\
+                   .step param r list 1k 2k\n.op\n.tran 1u 1m\n.end\n";
+    let is_current = |event: &Event| matches!(event, Event::Currents { .. });
+    let plain = run(netlist);
+    assert!(!plain.iter().any(is_current));
+    let asked = run_with(&Request { currents: true, ..request(netlist) }, 1.0);
+    let found: Vec<&Event> = asked.iter().filter(|event| is_current(event)).collect();
+    // Two analyses at one of two points, and nothing else is different.
+    assert_eq!(found.len(), 2);
+    assert_eq!(asked.iter().filter(|e| !is_current(e)).count(), plain.len());
+    let [Event::Currents { table: 0, terminals, times, values }, Event::Currents { table: 1, .. }] =
+        found[..]
+    else {
+        panic!("{found:?}")
+    };
+    assert_eq!(times, &[0.0]);
+    let r2 = terminals.iter().position(|one| one.element == "r2" && one.index == 0).unwrap();
+    assert!((values[r2] - 5e-3).abs() < 1e-8);
+}

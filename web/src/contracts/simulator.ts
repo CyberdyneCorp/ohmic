@@ -10,6 +10,8 @@ export interface SimulationRequest {
   /** Run only these. Everything that the netlist asks for when absent. */
   analyses?: AnalysisName[];
   limits?: Partial<SimulationLimits>;
+  /** Whether to give the currents into terminals as well. This takes some time and memory. */
+  currents?: boolean;
 }
 
 /** Beyond these, the simulator reports an error. */

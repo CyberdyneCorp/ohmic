@@ -13,7 +13,7 @@ type StoredSet = Omit<WaveformSet, "scale" | "outer" | "waves"> & {
   waves: StoredWaveform[];
 };
 
-export type StoredResult = Omit<SimulationResult, "sets"> & { sets: StoredSet[] };
+export type StoredResult = Omit<SimulationResult, "sets" | "currents"> & { sets: StoredSet[] };
 
 const column = (values: (number | null)[]) => Float64Array.from(values, (value) => value ?? NaN);
 
@@ -29,5 +29,5 @@ export function restore(stored: StoredResult): SimulationResult {
     outer: set.outer.map(waveform),
     waves: set.waves.map(waveform),
   }));
-  return { ...stored, sets };
+  return { ...stored, sets, currents: [] };
 }
