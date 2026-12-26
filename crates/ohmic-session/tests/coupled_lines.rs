@@ -586,11 +586,39 @@ fn leaky(r: &str, g: &str) -> String {
     )
 }
 
-/// The unknowns between sections are no part of the circuit.
+#[test]
+fn an_operating_point_is_exact_or_has_a_warning() {
+    let mut warned = 0;
+    for (r, g) in [
+        ("66k 7.9k 58.9k", "4.68 -0.387 5.85"),
+        ("14k 1k 9k", "3.9 -0.5 1"),
+        ("90 9 300", "4m -1m 7m"),
+        ("800k 90k 200k", "0.2 -0.01 3"),
+        ("98k 1k 9k", "2.9 -0.5 0.6"),
+    ] {
+        let circuit = leaky(r, g);
+        let (_, messages) = load(&format!("{circuit}.op")).unwrap();
+        let rest = run(&format!("{circuit}.op"));
+        let slow = run(&format!("{circuit}.ac lin 1 1u 1u"));
+        let has_warning = messages.iter().any(|text| text.contains("in `.op`, `.dc` and `.tran`"));
+        warned += usize::from(has_warning);
+        for name in ["v(a)", "v(b)", "v(c)", "v(d)"] {
+            let error = (column(&rest, name)[0] - phasor(&slow, name).re).abs();
+            assert!(has_warning || error < 1e-3, "{name} is off by {error} for {r}: {messages:?}");
+        }
+    }
+    assert!((1..5).contains(&warned), "{warned} warnings");
+}
+
+/// The unknowns between sections are no part of the circuit, and equal lines
+/// need one warning.
 #[test]
 fn results_do_not_show_the_sections() {
     let circuit =
         leaky("98k 1k 9k", "2.9 -0.5 0.6").replace("\n.model", "\nP2 a b 0 c d 0 m\n.model");
+    let (_, messages) = load(&format!("{circuit}.op")).unwrap();
+    let about_modes = messages.iter().filter(|text| text.contains("mix the modes"));
+    assert_eq!(about_modes.count(), 1, "{messages:?}");
     for analysis in [".op", ".ac lin 1 1k 1k", ".dc V1 0 1 1", ".tran 1n 2n"] {
         let table = run(&format!("{circuit}R5 d e 1k\n{analysis}"));
         let names: Vec<&str> =

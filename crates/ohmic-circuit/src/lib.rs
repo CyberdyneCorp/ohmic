@@ -391,6 +391,7 @@ fn build_code_models(
         always_at_rest: analyses.iter().all(is_at_rest),
         options: &options,
         read_file: &read,
+        cancel: &elaborator.scopes.context.cancel.clone(),
     };
     match ohmic_event::build(&instances, &lines, layout, surroundings) {
         Ok(built) => {
@@ -401,6 +402,7 @@ fn build_code_models(
             }
             Some(built.events)
         }
+        Err(SimError::Cancelled) if elaborator.scopes.is_stopped() => None,
         Err(first) => {
             let alone = |instances: &[CodeInstance], lines: &[LineInstance]| {
                 let mut layout = elaborator.layout.clone();

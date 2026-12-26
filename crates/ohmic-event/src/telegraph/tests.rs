@@ -15,7 +15,9 @@ fn lossy(values: &[(&str, f64)], start: Option<[f64; 4]>) -> SimResult<Built> {
         start,
         copies: 1.0,
     };
-    build(&instance, &mut layout, &Options::default(), |layout| layout.drive())
+    build(&instance, &mut layout, (&Options::default(), &CancelToken::default()), |layout| {
+        layout.drive()
+    })
 }
 
 #[test]

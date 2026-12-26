@@ -31,7 +31,7 @@ mod wiring;
 
 use std::sync::Arc;
 
-use ohmic_base::{DriveSlot, SimResult, Unknown};
+use ohmic_base::{CancelToken, DriveSlot, SimResult, Unknown};
 use ohmic_device::{Layout, ModelCard, Options};
 
 pub(crate) use device::Line;
@@ -39,7 +39,7 @@ use device::Thread;
 use exact::Exact;
 use law::Telegraph;
 pub(crate) use memory::Memory;
-use modes::Totals;
+use modes::{Plan, Totals};
 use tuning::Tuning;
 use wiring::Strand;
 
@@ -119,7 +119,7 @@ pub(crate) fn create_currents(instance: &LineInstance, layout: &mut dyn Layout) 
 pub(crate) fn build(
     instance: &LineInstance,
     layout: &mut dyn Layout,
-    options: &Options,
+    (options, cancel): (&Options, &CancelToken),
     drive: impl FnMut(&mut dyn Layout) -> DriveSlot,
 ) -> SimResult<Built> {
     match &instance.law {
@@ -142,7 +142,8 @@ pub(crate) fn build(
         }
         LineLaw::Coupled(card) => {
             let (totals, length, notes) = cards::coupled(instance, card)?;
-            several((&totals, length, notes), instance, layout, options, drive)
+            let plan = modes::plan(&instance.name, &totals, options.reltol, cancel)?;
+            Ok(several((&totals, length, notes), &plan, instance, layout, options, drive))
         }
     }
 }
@@ -172,23 +173,22 @@ fn single(
 /// Builds a line with several conductors.
 fn several(
     (totals, length, mut notes): (&Totals, f64, Vec<String>),
+    plan: &Plan,
     instance: &LineInstance,
     layout: &mut dyn Layout,
     options: &Options,
     mut drive: impl FnMut(&mut dyn Layout) -> DriveSlot,
-) -> SimResult<Built> {
+) -> Built {
     let name = instance.name.as_str();
-    let plan =
-        modes::plan(totals, options.reltol).map_err(|message| device_error(name, message))?;
     if let Some(error) = plan.large_error() {
         notes.push(format!(
-            "the losses of `{name}` mix its modes strongly; in `.tran` it consists of {} sections, \
-             and the answer to a sharp edge can be off by about {:.1} %",
+            "the losses of these coupled lines mix the modes strongly. {} sections stand for them \
+             in `.op`, `.dc` and `.tran`, where voltages can be off by about {:.1} % of the signal",
             plan.sections,
             100.0 * error
         ));
     }
-    let wiring = wiring::several(layout, name, &instance.nodes, instance.copies, &plan);
+    let wiring = wiring::several(layout, name, &instance.nodes, instance.copies, plan);
     let (mut threads, mut memories) = (Vec::new(), Vec::new());
     for (mode, law) in plan.modes.laws.iter().enumerate() {
         let law = law.shortened(plan.sections as f64);
@@ -200,7 +200,7 @@ fn several(
     let exact = plan.error.map(|_| totals.seen_by(&plan.modes));
     let exact = exact.map(|totals| Exact::new(layout, totals, &wiring));
     let tuning = Tuning::new(instance, None, length);
-    Ok((Line::new((name, instance.copies), wiring, threads, exact, tuning), memories, notes))
+    (Line::new((name, instance.copies), wiring, threads, exact, tuning), memories, notes)
 }
 
 /// Makes threads that all follow `law`, and the memory that they share.

@@ -16,9 +16,12 @@
 //! passive, so the whole is. [`scatter`](super::scatter) tells how many sections
 //! are enough.
 
+use ohmic_base::{CancelToken, SimResult};
+
 use super::law::Telegraph;
 use super::matrix::Matrix;
 use super::scatter;
+use crate::params::device_error;
 
 /// Shares of the delay below which two modes count as equally fast. Their
 /// directions then may turn to suit the losses. The first one is rounding.
@@ -59,6 +62,10 @@ impl Totals {
         }
     }
 
+    fn has_waves(&self) -> bool {
+        !self.inductance.is_zero()
+    }
+
     /// The line at `factor` times its length.
     pub(super) fn scaled(&self, factor: f64) -> Self {
         let Self { resistance, inductance, conductance, capacitance } = self;
@@ -75,6 +82,14 @@ impl Totals {
             return (series * capacitance).sqrt();
         }
         self.resistance.trace() * capacitance
+    }
+
+    /// The longest time that anything on the line takes: a wave, or the change
+    /// of a charge through all resistances or of a flux by all conductances.
+    pub(super) fn slowest(&self) -> f64 {
+        let charge = self.resistance.trace() * self.capacitance.trace();
+        let flux = self.conductance.trace() * self.inductance.trace();
+        self.duration().max(charge).max(flux)
     }
 }
 
@@ -118,15 +133,27 @@ impl Plan {
 
 /// Takes a line apart, with errors that suit `reltol`. The error of this
 /// function says which matrix is impossible.
-pub(super) fn plan(totals: &Totals, reltol: f64) -> Result<Plan, &'static str> {
+pub(super) fn plan(
+    name: &str,
+    totals: &Totals,
+    reltol: f64,
+    cancel: &CancelToken,
+) -> SimResult<Plan> {
+    let refusal = |message| device_error(name, message);
     let small = (SMALL_ERROR * reltol).min(LARGEST_SMALL_ERROR);
+    let basis = Basis::new(totals).map_err(refusal)?;
     let mut best: Option<Plan> = None;
+    let mut tried = Vec::new();
     for tolerance in TOLERANCES {
-        let modes = split(totals, tolerance)?;
-        if tolerance == TOLERANCES[0] && modes.series.is_zero() && modes.shunt.is_zero() {
+        let groups = basis.groups(tolerance);
+        if groups == tried {
+            continue;
+        }
+        let modes = basis.modes(totals, &groups).map_err(refusal)?;
+        if best.is_none() && modes.series.is_zero() && modes.shunt.is_zero() {
             return Ok(Plan { modes, sections: 1, error: None });
         }
-        let errors = scatter::errors(totals, &modes, MOST_DOUBLINGS);
+        let errors = scatter::errors(totals, &modes, MOST_DOUBLINGS, cancel)?;
         let enough = errors.iter().position(|&error| error <= small);
         let doublings = enough.unwrap_or(errors.len() - 1);
         let (sections, error) = (1 << doublings, errors[doublings]);
@@ -141,54 +168,74 @@ pub(super) fn plan(totals: &Totals, reltol: f64) -> Result<Plan, &'static str> {
         if is_better {
             best = Some(Plan { modes, sections, error: Some(error) });
         }
+        tried = groups;
     }
-    best.ok_or("its matrices have no modes")
+    best.filter(|best| best.error.is_some_and(f64::is_finite))
+        .ok_or_else(|| refusal("the numbers in its matrices are too far apart"))
 }
 
-/// The modes of `L` and `C`, or of `R` and `C`.
-fn split(totals: &Totals, tolerance: f64) -> Result<Modes, &'static str> {
-    let has_waves = !totals.inductance.is_zero();
-    let (series, message) = if has_waves {
-        (&totals.inductance, "`l` must be positive definite, or zero")
-    } else {
-        (&totals.resistance, "without `l`, `r` must be positive definite")
-    };
-    let [root, inverse] = series.root().ok_or(message)?;
-    let (squares, turn) = root.transposed().around(&totals.capacitance).eigen();
-    if !squares.iter().all(|&square| square > 0.0) || totals.capacitance.root().is_none() {
-        return Err("`c` must be positive definite");
-    }
-    // Now the inductance of each mode is 1, and its capacitance a square.
-    let mut modes = Modes {
-        voltages: turn.times(&inverse),
-        currents: turn.times(&root.transposed()),
-        laws: Vec::new(),
-        series: Matrix::new(squares.len(), |_, _| 0.0),
-        shunt: Matrix::new(squares.len(), |_, _| 0.0),
-    };
-    align(&mut modes, totals, &squares, tolerance);
-    let seen = totals.seen_by(&modes);
-    let scales: Vec<f64> = (0..squares.len())
-        .map(|k| if has_waves { seen.capacitance.at(k, k).powf(0.25) } else { 1.0 })
-        .collect();
-    let by = |factor: fn(f64) -> f64| {
-        Matrix::diagonal(&scales.iter().map(|&scale| factor(scale)).collect::<Vec<_>>())
-    };
-    modes.voltages = by(|scale| scale).times(&modes.voltages);
-    modes.currents = by(f64::recip).times(&modes.currents);
-    let seen = totals.seen_by(&modes);
-    share_losses(&mut modes, &seen)?;
-    Ok(modes)
+/// Modes that make `L` and `C` diagonal, or `R` and `C` without inductance.
+struct Basis {
+    /// See [`Modes`], but each inductance is 1 here.
+    voltages: Matrix<f64>,
+    currents: Matrix<f64>,
+    /// The capacitances of the modes, in rising order.
+    squares: Vec<f64>,
 }
 
-/// Turns modes that are equally fast so that their losses are their own.
-fn align(modes: &mut Modes, totals: &Totals, squares: &[f64], tolerance: f64) {
+impl Basis {
+    fn new(totals: &Totals) -> Result<Self, &'static str> {
+        let (series, message) = if totals.has_waves() {
+            (&totals.inductance, "`l` must be positive definite, or zero")
+        } else {
+            (&totals.resistance, "without `l`, `r` must be positive definite")
+        };
+        let [root, inverse] = series.root().ok_or(message)?;
+        let (squares, turn) = root.transposed().around(&totals.capacitance).eigen();
+        if !squares.iter().all(|&square| square > 0.0) || totals.capacitance.root().is_none() {
+            return Err("`c` must be positive definite");
+        }
+        let (voltages, currents) = (turn.times(&inverse), turn.times(&root.transposed()));
+        Ok(Self { voltages, currents, squares })
+    }
+
+    /// The sizes of the groups of modes that are equally fast.
+    fn groups(&self, tolerance: f64) -> Vec<usize> {
+        // The squares of delays differ twice as much as the delays.
+        let are_near = |a: &f64, b: &f64| *b <= a * (1.0 + 2.0 * tolerance);
+        self.squares.chunk_by(are_near).map(<[f64]>::len).collect()
+    }
+
+    fn modes(&self, totals: &Totals, groups: &[usize]) -> Result<Modes, &'static str> {
+        let nothing = Matrix::new(self.squares.len(), |_, _| 0.0);
+        let mut modes = Modes {
+            voltages: self.voltages.clone(),
+            currents: self.currents.clone(),
+            laws: Vec::new(),
+            series: nothing.clone(),
+            shunt: nothing,
+        };
+        align(&mut modes, totals, &self.squares, groups);
+        let seen = totals.seen_by(&modes);
+        let scale = |k| if totals.has_waves() { seen.capacitance.at(k, k).powf(0.25) } else { 1.0 };
+        let scales: Vec<f64> = (0..self.squares.len()).map(scale).collect();
+        let by = |factor: fn(f64) -> f64| {
+            Matrix::diagonal(&scales.iter().map(|&scale| factor(scale)).collect::<Vec<_>>())
+        };
+        modes.voltages = by(|scale| scale).times(&modes.voltages);
+        modes.currents = by(f64::recip).times(&modes.currents);
+        let seen = totals.seen_by(&modes);
+        share_losses(&mut modes, &seen)?;
+        Ok(modes)
+    }
+}
+
+/// Turns the modes of each group so that their losses are their own.
+fn align(modes: &mut Modes, totals: &Totals, squares: &[f64], groups: &[usize]) {
     let seen = totals.seen_by(modes);
     let mut first = 0;
-    while first < squares.len() {
-        // The squares of delays differ twice as much as the delays.
-        let is_near = |k: &usize| squares[*k] <= squares[*k - 1] * (1.0 + 2.0 * tolerance);
-        let end = first + 1 + (first + 1..squares.len()).take_while(is_near).count();
+    for size in groups {
+        let end = first + size;
         let losses = Matrix::new(end - first, |i, j| {
             let (i, j) = (first + i, first + j);
             let leak = seen.conductance.at(i, j) / (squares[i] * squares[j]).sqrt();
@@ -267,6 +314,10 @@ mod tests {
         Matrix::new(N, |i, j| cells[i][j])
     }
 
+    fn plan(totals: &Totals) -> Plan {
+        super::plan("p1", totals, 1e-3, &CancelToken::default()).unwrap()
+    }
+
     /// Three different wires above a plane, with a common return.
     fn uneven(resistance: f64) -> Totals {
         Totals {
@@ -285,7 +336,7 @@ mod tests {
     #[test]
     fn modes_describe_the_same_line() {
         let totals = uneven(3.0);
-        let modes = split(&totals, 1e-9).unwrap();
+        let modes = Basis::new(&totals).unwrap().modes(&totals, &[1, 1, 1]).unwrap();
         let one = modes.voltages.times(&modes.currents.transposed());
         assert!(one.plus(-1.0, &Matrix::identity(3)).largest_beside() < 1e-13, "{one:?}");
         let seen = totals.seen_by(&modes);
@@ -318,17 +369,23 @@ mod tests {
         };
         let diffusive = Totals { inductance: zero.clone(), conductance: zero, ..uneven };
         for totals in [lossless, equal_wires, diffusive] {
-            let plan = plan(&totals, 1e-3).unwrap();
+            let plan = plan(&totals);
             assert_eq!((plan.sections, plan.error), (1, None), "{totals:?}");
         }
     }
 
     #[test]
+    fn a_plan_can_be_stopped() {
+        let cancel = CancelToken::default();
+        cancel.cancel();
+        let stopped = super::plan("p1", &uneven(30.0), 1e-3, &cancel);
+        assert!(matches!(stopped, Err(ohmic_base::SimError::Cancelled)));
+    }
+
+    #[test]
     fn sections_grow_with_the_losses() {
-        let sections = [0.1, 3.0, 30.0, 1000.0].map(|resistance| {
-            let plan = plan(&uneven(resistance), 1e-3).unwrap();
-            plan.sections
-        });
+        let sections =
+            [0.1, 3.0, 30.0, 1000.0].map(|resistance| plan(&uneven(resistance)).sections);
         assert!(sections.is_sorted() && sections[0] < sections[3], "{sections:?}");
     }
 }

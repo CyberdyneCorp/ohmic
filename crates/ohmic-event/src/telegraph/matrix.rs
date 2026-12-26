@@ -22,6 +22,11 @@ pub(super) trait Number:
 impl Number for f64 {}
 impl Number for Complex64 {}
 
+/// The larger number, or the one that is none.
+pub(super) fn larger(a: f64, b: f64) -> f64 {
+    if a > b || a.is_nan() { a } else { b }
+}
+
 /// A square matrix, stored by row.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Matrix<T> {
@@ -211,10 +216,12 @@ impl Matrix<Complex64> {
         Self::new(size, |i, j| right.at(i, j) / left.at(i, i))
     }
 
-    /// The largest size of a difference between two cells.
+    /// The largest size of a difference between two cells. It is not finite if
+    /// one of the cells is not.
     pub(super) fn distance(&self, other: &Self) -> f64 {
         let cells = self.cells.iter().zip(&other.cells);
-        cells.map(|(a, b)| (a - b).norm()).fold(0.0, f64::max)
+        let sizes = cells.map(|(a, b)| (a - b).norm());
+        sizes.fold(0.0, larger)
     }
 }
 
@@ -263,8 +270,12 @@ mod tests {
         );
         assert!(matrix.plus(-9.0, &Matrix::identity(5)).root().is_none());
         let zero_first =
-            Matrix::new(3, |i, j| Complex64::new((i + j) as f64, (i * j) as f64 / 7.0));
+            Matrix::new(3, |i, j| Complex64::new(i.abs_diff(j) as f64, (i * j) as f64 / 7.0));
         let solved = zero_first.solve(&zero_first);
         assert!(solved.distance(&Matrix::identity(3)) < 1e-13, "{solved:?}");
+        // The rows of a singular matrix must not look like a good answer.
+        let singular = Matrix::new(3, |_, _| Complex64::ONE);
+        let solved = singular.solve(&singular);
+        assert!(!solved.distance(&Matrix::identity(3)).is_finite(), "{solved:?}");
     }
 }

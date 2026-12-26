@@ -1,7 +1,7 @@
 //! The exact equations for small signals of a line that is simulated in
 //! sections over time.
 //!
-//! With the reflections `S` of [`Scattering`], opposite voltages and currents of
+//! With the reflections `S` of [`Scattering`] at 1 ohm, opposite voltages and currents of
 //! the modes obey `(1 - S) (u1 - u2) = (1 + S) (b1 - b2)`, and equal ones the
 //! same with a plus. A passive part whose waves are reflected by `S` sends noise
 //! with the correlation `k T (1 - S S^H)` (Bosma, "On the theory of linear noisy
@@ -67,7 +67,7 @@ impl Exact {
     }
 
     fn equations(&self, omega: f64) -> [Equations; 2] {
-        let Scattering { odd, even } = Scattering::of_line(&self.totals, omega);
+        let Scattering { odd, even } = Scattering::of_line(&self.totals, omega, 1.0);
         [odd, even].map(|reflected| {
             let one = Complex::identity(reflected.size());
             let (combine, noise) = independent(&reflected);

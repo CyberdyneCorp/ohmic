@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use ohmic_base::{DriveSlot, SimResult, Unknown};
+use ohmic_base::{CancelToken, DriveSlot, SimResult, Unknown};
 use ohmic_device::{
     Batch, DeviceBatch, DeviceModel, ElementSpec, EventSide, Layout, ModelCard, Options,
 };
@@ -60,6 +60,8 @@ pub struct Surroundings<'a> {
     pub options: &'a Options,
     /// How to read files.
     pub read_file: ReadFile<'a>,
+    /// Stops the work on coupled lines, which can take long.
+    pub cancel: &'a CancelToken,
 }
 
 /// What the `A` elements and the lines of a circuit become.
@@ -182,11 +184,11 @@ impl Builder<'_> {
     fn line(&mut self, instance: &LineInstance) -> SimResult<()> {
         self.layout.begin_device();
         let initial = &mut self.digital.drives;
-        let (mut line, memories, notes) =
-            telegraph::build(instance, self.layout, self.surroundings.options, |layout| {
-                initial.push(0.0);
-                layout.drive()
-            })?;
+        let how = (self.surroundings.options, self.surroundings.cancel);
+        let (mut line, memories, notes) = telegraph::build(instance, self.layout, how, |layout| {
+            initial.push(0.0);
+            layout.drive()
+        })?;
         line.set_temperature(self.surroundings.options)?;
         self.lines.push(line);
         self.timers.extend(memories.into_iter().map(|memory| Timer::Memory(Box::new(memory))));
