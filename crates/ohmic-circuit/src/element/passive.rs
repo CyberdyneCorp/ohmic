@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use ohmic_base::{Dialect, Unknown};
-use ohmic_device::{ElementKind, ModelCard, ParamSet, ParamValue};
+use ohmic_device::{ElementKind, Layout as _, ModelCard, ParamSet, ParamValue};
 use ohmic_syntax::expr::Combine;
 use ohmic_syntax::{Expr, Value, Word};
 
@@ -22,8 +22,8 @@ const RESISTOR: Accepted = Accepted {
     flags: &[],
 };
 
-/// What a resistor takes when its value is an expression.
-const VARYING_RESISTOR: Accepted =
+/// What an element takes when its value is an expression.
+const VARYING: Accepted =
     Accepted { numbers: &["tc1", "tc2", "temp", "dtemp", "m"], lists: &[], flags: &[] };
 
 const CAPACITOR: Accepted = Accepted {
@@ -31,6 +31,9 @@ const CAPACITOR: Accepted = Accepted {
     lists: &[],
     flags: &[],
 };
+
+/// Names of the value of a capacitor.
+const CAPACITANCE: [&str; 3] = ["c", "cap", "capacitance"];
 
 const INDUCTOR: Accepted = Accepted {
     numbers: &["ic", "temp", "dtemp", "m", "tc1", "tc2", "scale", "nt"],
@@ -84,26 +87,69 @@ impl Elaborator {
         let voltage = Expr::voltage(first, second, ohms.span());
         let current = voltage.combine(Combine::Divide, ohms);
         let ends = self.nodes(&mut parts)?;
-        if self.take(&mut parts, &["r", "resistance"]).is_none() {
-            parts.args.positional.next();
-        }
-        let coefficients = self.temperature_coefficients(&mut parts)?;
-        let mut params = self.params(&mut parts, &VARYING_RESISTOR)?;
-        for (name, coefficient) in ["tc1", "tc2"].into_iter().zip(coefficients) {
-            params.set(name, ParamValue::Number(coefficient));
-        }
-        self.multiply(&parts, &mut params)?;
+        let mut params = self.varying_params(&mut parts, &["r", "resistance"])?;
         // The temperature coefficients are those of the resistance.
         params.set("reciproctc", ParamValue::Number(1.0));
         self.add_expression(parts, ends, Arc::new(current), true, params)
     }
 
+    /// A capacitor whose value is an expression: the current is that value
+    /// times the slope of the voltage. A farad behind a copy of the voltage
+    /// measures the slope.
+    fn varying_capacitor(&mut self, mut parts: Parts<'_>, farads: &Expr) -> Option<()> {
+        let ends = self.nodes(&mut parts)?;
+        let params = self.varying_params(&mut parts, &CAPACITANCE)?;
+        let copy = self.layout.internal_node(&parts.name, "copy");
+        let across = [copy, Unknown::GROUND];
+        let copies = Some(self.scopes[parts.scope].multiplier);
+        let follower = ElementKind::Vcvs { control: ends, gain: 1.0 };
+        self.add_part(&parts, 'e', "copy", follower, across, None)?;
+        let farad = ElementKind::Capacitor { value: Some(1.0) };
+        self.add_part(&parts, 'c', "slope", farad, across, copies)?;
+        let path = &self.scopes[parts.scope].path;
+        let name = parts.name.strip_prefix(path.as_str()).unwrap_or(&parts.name);
+        // The current of a source counts from its first node through the source.
+        let slope = Expr::current(&format!("{name}#copy"), farads.span());
+        let slope = slope.combine(Combine::Multiply, &Expr::number(-1.0, farads.span()));
+        let current = slope.combine(Combine::Multiply, farads);
+        self.add_expression(parts, ends, Arc::new(current), true, params)
+    }
+
+    /// Reads what follows the nodes of an element with an expression as its
+    /// value. As in ngspice, a model and a size have no effect on it.
+    fn varying_params(&mut self, parts: &mut Parts<'_>, value_names: &[&str]) -> Option<ParamSet> {
+        if self.take(parts, value_names).is_none() {
+            parts.args.positional.next();
+        }
+        if let Some(Value::Word(word)) = parts.args.positional.peek(0)
+            && self.scopes.has_model(parts.scope, &word.text)
+        {
+            let message = format!(
+                "the value is an expression, so the model `{}` and a size have no effect",
+                word.text
+            );
+            self.scopes.warn(code::INFORMATION_IGNORED, message, word.span);
+            parts.args.positional.next();
+            parts.args.assigned.retain(|(key, _)| !super::is_plain(key, &["l", "w"]));
+        }
+        let coefficients = self.temperature_coefficients(parts)?;
+        let mut params = self.params(parts, &VARYING)?;
+        for (name, coefficient) in ["tc1", "tc2"].into_iter().zip(coefficients) {
+            params.set(name, ParamValue::Number(coefficient));
+        }
+        self.multiply(parts, &mut params)?;
+        Some(params)
+    }
+
     pub(super) fn capacitor(&mut self, mut parts: Parts<'_>) -> Option<()> {
         self.forbid_nonlinear(&parts, &["q"])?;
+        if let Some(farads) = self.varying_value(&parts, &CAPACITANCE) {
+            return self.varying_capacitor(parts, &farads);
+        }
         let around = ["rser", "lser", "rlshunt", "rpar", "cpar"];
         let around = self.parasitics(&mut parts, &around)?;
         let Passive { ends, value, model, params } =
-            self.passive(&mut parts, &["c", "cap", "capacitance"], "c", &CAPACITOR)?;
+            self.passive(&mut parts, &CAPACITANCE, "c", &CAPACITOR)?;
         let ends = self.add_parasitics(&parts, ends, &around, params.number("m"))?;
         let kind = ElementKind::Capacitor { value };
         self.finish(parts, kind, &ends, model, params, Link::None)

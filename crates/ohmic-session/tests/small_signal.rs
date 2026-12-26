@@ -451,3 +451,31 @@ fn measurements_know_the_new_names() {
     assert!((loss - 20.0 * 0.5f64.log10()).abs() < 1e-3, "{loss}");
     assert!(results[1].value.as_ref().unwrap().abs() > 0.0);
 }
+
+/// The current is the value times the slope of the voltage, as in ngspice.
+#[test]
+fn a_capacitance_can_depend_on_a_voltage() {
+    let source = "V1 a 0 dc 1 ac 1 sin(1 0.5 1meg)\n";
+    let expression = "1n*(1+v(a)*v(a))";
+    for (element, farads) in [
+        (format!("C1 a 0 c='{expression}'"), 2e-9),
+        (format!("C1 a 0 {{{expression}}} m=2"), 4e-9),
+        (format!("X1 a s m=3\n.subckt s a\nC1 a 0 c='{expression}' m=2\n.ends"), 12e-9),
+        ("V2 x 0 2\nC1 a 0 c={1n*(1+v(x))}".to_owned(), 3e-9),
+    ] {
+        let radian = 0.5 / std::f64::consts::PI;
+        let ac = table(&format!("{source}{element}\n.ac lin 1 {radian} {radian}\n"));
+        close(value(&ac, "i(v1)"), [0.0, -farads], 1e-9);
+    }
+    let wave = table(&format!("{source}C1 a 0 c='{expression}'\n.tran 1n 1u 0 1n\n"));
+    let column = |name: &str| {
+        let index = wave.info.variables.iter().position(|variable| variable.name == name).unwrap();
+        &wave.columns[index]
+    };
+    for (&time, &current) in column("time").iter().zip(column("i(v1)")).skip(20) {
+        let phase = 2e6 * std::f64::consts::PI * time;
+        let volts = 1.0 + 0.5 * phase.sin();
+        let expected = -1e-9 * (1.0 + volts * volts) * 1e6 * std::f64::consts::PI * phase.cos();
+        assert!((current - expected).abs() < 2e-5, "{time}: {current} is not {expected}");
+    }
+}

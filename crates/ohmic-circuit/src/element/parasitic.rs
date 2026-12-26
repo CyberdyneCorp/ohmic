@@ -104,23 +104,23 @@ impl Elaborator {
         let mut inner = ends;
         if let Some(ohms) = rser {
             inner[0] = self.inner_node(parts, "rser", ends[0]);
-            self.parasitic(parts, 'r', "rser", resistor(ohms), [ends[0], inner[0]], copies)?;
+            self.add_part(parts, 'r', "rser", resistor(ohms), [ends[0], inner[0]], copies)?;
         }
         if let Some(henries) = lser {
             inner[1] = self.inner_node(parts, "lser", ends[1]);
             let across = [inner[1], ends[1]];
             let kind = ElementKind::Inductor { value: henries };
-            self.parasitic(parts, 'l', "lser", kind, across, copies)?;
+            self.add_part(parts, 'l', "lser", kind, across, copies)?;
             if let Some(ohms) = rlshunt {
-                self.parasitic(parts, 'r', "rlshunt", resistor(ohms), across, copies)?;
+                self.add_part(parts, 'r', "rlshunt", resistor(ohms), across, copies)?;
             }
         }
         if let Some(ohms) = rpar {
-            self.parasitic(parts, 'r', "rpar", resistor(ohms), ends, copies)?;
+            self.add_part(parts, 'r', "rpar", resistor(ohms), ends, copies)?;
         }
         if let Some(farads) = cpar {
             let kind = ElementKind::Capacitor { value: Some(farads) };
-            self.parasitic(parts, 'c', "cpar", kind, ends, copies)?;
+            self.add_part(parts, 'c', "cpar", kind, ends, copies)?;
         }
         Some(inner)
     }
@@ -131,8 +131,8 @@ impl Elaborator {
         inner
     }
 
-    /// Adds the element `letter` under the name `element#name`.
-    fn parasitic(
+    /// Adds an element that is a part of another one, under the name `element#name`.
+    pub(super) fn add_part(
         &mut self,
         parts: &Parts<'_>,
         letter: char,

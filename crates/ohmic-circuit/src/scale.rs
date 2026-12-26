@@ -16,7 +16,7 @@ fn factor(letter: char, parameter: &str, scale: f64) -> f64 {
     match letter {
         'm' if LENGTHS.contains(&parameter) => scale,
         'm' if AREAS.contains(&parameter) => scale * scale,
-        'r' | 'c' if matches!(parameter, "l" | "w") => scale,
+        'r' | 'c' | 'd' if matches!(parameter, "l" | "w") => scale,
         _ => 1.0,
     }
 }

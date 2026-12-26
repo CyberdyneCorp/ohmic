@@ -277,3 +277,13 @@ fn numbers_are_found_as_the_netlist_gives_them() {
     assert_eq!(deck.written("v1", "pulse"), Some(vec![0.0, 1.0, 2e-9]));
     assert_eq!(deck.written("v2", "pulse"), None);
 }
+
+#[test]
+fn a_model_has_no_effect_beside_an_expression() {
+    for element in ["R1 a 0 m r={1k*(1+v(a))}", "R1 a 0 {1k*(1+v(a))} m"] {
+        let netlist = format!("V1 a 0 1\n{element} w=1u l=2u\n.model m r rsh=5 tc1=1");
+        let compiled = compile(&netlist);
+        assert_eq!(compiled.problems(), [("W0601", "m".to_owned())], "{element}");
+        assert_eq!(compiled.evaluate("r1", &[(compiled.node("a"), 1.0)]).0, 5e-4);
+    }
+}
