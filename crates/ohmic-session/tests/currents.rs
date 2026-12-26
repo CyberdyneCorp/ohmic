@@ -1,7 +1,7 @@
 //! The current into every terminal: that it is the one a source of 0 V in
 //! series measures, that the currents into a node cancel, and that asking for
 //! them changes no result.
-#![allow(clippy::unwrap_used, reason = "a test fails by panicking")]
+#![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
 use std::path::PathBuf;
 
@@ -73,7 +73,6 @@ fn check_against_sources(netlist: &str, tolerance: f64) -> usize {
         };
         let measured = (0..table.rows()).map(|row| table.columns[column][row]);
         let (error, size) = compare(currents.iter().map(|(_, all)| all[at]).zip(measured));
-        println!("{source}: {error:.1e} of {size:.1e}");
         assert!(error <= tolerance * size + 1e-11, "{source}: {error:e} of {size:e}");
         checked += 1;
     }
@@ -88,7 +87,8 @@ fn worst_node(netlist: &str) -> f64 {
     let circuit = &session.deck().circuit;
     let detached = circuit.detached.as_ref().unwrap();
     let mut worst: f64 = 0.0;
-    for node in 1..circuit.topology.unknowns.len() {
+    let unknowns = circuit.topology.unknowns.iter().enumerate();
+    for (node, _) in unknowns.skip(1) {
         let here: Vec<usize> = (0..detached.terminals.len())
             .filter(|&at| {
                 let parts = &detached.terminals[at].parts;
@@ -99,7 +99,6 @@ fn worst_node(netlist: &str) -> f64 {
         let largest = |all: &Vec<f64>| here.iter().map(|&at| all[at].abs()).fold(0.0, f64::max);
         let error = currents.iter().map(|(_, all)| sum(all)).fold(0.0, f64::max);
         let size = currents.iter().map(|(_, all)| largest(all)).fold(1e-9, f64::max);
-        println!("{}: {error:.1e} of {size:.1e}", circuit.topology.unknowns[node].name);
         worst = worst.max(error / size);
     }
     worst
@@ -228,7 +227,6 @@ fn currents_agree_with_sources_in_series() {
     ] {
         for analysis in analyses {
             for method in ["trap", "gear"] {
-                println!("{} {method}", &analysis);
                 let netlist = format!("{deck}{analysis}\n.options method={method}\n.end\n");
                 assert_eq!(check_against_sources(&netlist, 1e-4), count, "{analysis}");
             }
@@ -253,7 +251,6 @@ fn the_currents_into_a_node_cancel() {
         (AMPLIFIERS, ".tran 10u 30m"),
     ] {
         let worst = worst_node(&format!("{deck}{analysis}\n.end\n"));
-        println!("{}: {worst:.1e}", deck.lines().next().unwrap());
         assert!(worst < 1e-4, "{worst:e}");
     }
 }

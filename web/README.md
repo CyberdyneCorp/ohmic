@@ -72,6 +72,25 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
   `model/elements.ts`, its symbol in `view/symbols.ts`, and an example.
 - The last eight drawings that somebody changed are kept in `localStorage`; `lastDrawing()` gives the newest.
 
+## Moving charges
+
+- `SimulationRequest.currents` asks for the current into every terminal, at every time step of `.op` and `.tran` and at
+  the first point of a sweep. `ohmic-engine` evaluates the devices once more with every terminal apart, so
+  the currents of a node cancel, and charging currents are included. They come as
+  `SimulationResult.currents`, never as a waveform: tables, scope and files do not have them. At most four million
+  numbers are kept; a longer analysis is thinned out.
+- `schematic/flow` is the picture. `pins.ts` maps pins to terminals and must follow `model/elements.ts`; `solve.ts` finds
+  the current in each piece of wire once, as weights of the pin currents; `tracks.ts` joins pieces of equal current;
+  `recording.ts` reads currents and voltages at any time; `layer.ts` draws on a canvas between the drawing and its values.
+- A tree of wires has one answer. In a loop of wires every piece has the same resistance for its length. Grounds, and
+  labels of one name, are one point where current leaves the sheet and comes back.
+- A new kind of part needs the lines through its symbol in `flow/skeleton.ts`. `tests/wasm/currents.test.ts` compares every
+  pin of every kind with a source of 0 V, and checks the sum at every point of all examples.
+- Charges move by what `charges.ts` adds in each frame, never to a computed place, so they do not jump when the
+  current changes. The page uses the same file for its first circuit.
+- A frame is asked for only while the picture is on, playing and visible. The workbench passes its time on to the scope.
+- The picture ends when the text of the netlist changes, and stays when parts only move.
+
 ## The oscilloscope
 
 - `op` has no axis, so the scope leaves it to the results. Other tables without an axis are shown as numbers.
