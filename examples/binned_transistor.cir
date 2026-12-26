@@ -1,0 +1,39 @@
+Transistors that take their card from bins of length
+* The card `nch` exists in two parts, for lengths of 0.35 to 1 um and of 1 to
+* 10 um. Each transistor gets the part that its size fits. A parameter such as
+* vth0 counts as vth0 + lvth0 / L, with L in micrometres (binunit=1).
+*
+* Expected: both parts give the same values at 1 um, u0 = 400 cm2/Vs and
+* vth0 = 0.55 V, so M2 and M3 on both sides of that length carry nearly the same
+* current. They are 1.7 % apart, for lengths that are 2 % apart. M1 is 2.8 times
+* shorter than M2, but its current is only 2.2 times larger, because its carriers
+* come closer to their highest velocity.
+*
+* Try: ohmic run examples/binned_transistor.cir
+
+Vg g 0 2
+V1 d1 0 2
+V2 d2 0 2
+V3 d3 0 2
+V4 d4 0 2
+M1 d1 g 0 0 nch w=10u l=0.35u
+M2 d2 g 0 0 nch w=10u l=0.99u
+M3 d3 g 0 0 nch w=10u l=1.01u
+M4 d4 g 0 0 nch w=10u l=5u
+
+.dc vg 0 3.3 0.05
+.meas dc id1 find i(v1) at=2
+.meas dc id2 find i(v2) at=2
+.meas dc id3 find i(v3) at=2
+.meas dc id4 find i(v4) at=2
+.save i(v1) i(v2) i(v3) i(v4)
+
+* The card was made up for this example, in the range of a 0.35 um process. It is
+* not that of any foundry, and is free to use under the licence of Ohmic.
+.model nch.1 nmos level=8 version=3.3.0 lmin=0.35u lmax=1u wmin=1u wmax=100u
++ tnom=27 binunit=1 tox=7.6n nch=2.2e17 xj=0.12u k1=0.58 k2=-5m
++ vth0=0.53 lvth0=0.02 u0=420 lu0=-20 vsat=94k lvsat=-4k
+.model nch.2 nmos level=8 version=3.3.0 lmin=1u lmax=10u wmin=1u wmax=100u
++ tnom=27 binunit=1 tox=7.6n nch=2.2e17 xj=0.12u k1=0.58 k2=-5m
++ vth0=0.545 lvth0=5m u0=405 lu0=-5 vsat=90k
+.end

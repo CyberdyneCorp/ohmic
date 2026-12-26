@@ -94,6 +94,16 @@ fn examples_give_the_results_they_state() {
         ("noise", "total", 2.0357e-6, 1e-3),
         ("mixed_oscillator", "period", 146.0846e-9, 2e-4),
         ("mixed_oscillator", "halved", 292.1691e-9, 2e-4),
+        // The values that ngspice 47 prints.
+        ("bsim3_inverter", "tphl", 136.362e-12, 1e-3),
+        ("bsim3_inverter", "tplh", 109.114e-12, 1e-3),
+        ("bsim4_inverter", "tphl", 23.3649e-12, 1e-3),
+        ("bsim4_inverter", "tplh", 24.0849e-12, 1e-3),
+        ("binned_transistor", "id1", -1.519_73e-3, 1e-5),
+        ("binned_transistor", "id2", -694.698e-6, 1e-5),
+        ("binned_transistor", "id3", -683.154e-6, 1e-5),
+        ("oscillators/bsim3_ring", "period", 666.967e-12, 1e-4),
+        ("oscillators/bsim4_ring", "period", 188.004e-12, 1e-4),
     ] {
         let ran = ohmic(&["run", &format!("examples/{deck}.cir"), "--json", "--strict"]);
         assert_eq!(ran.code, 0, "{deck}: {}", ran.stderr);
