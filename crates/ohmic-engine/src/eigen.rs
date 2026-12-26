@@ -11,6 +11,9 @@ const MOST_SWEEPS: u32 = 60;
 /// Sweeps after which an entry only has to be small beside the whole block.
 /// Next to small eigenvalues, rounding can keep it above the finer limit.
 const PATIENCE: u32 = 15;
+/// An entry this small divides a block, whatever is around it: the shifts are
+/// made of products of two entries, which would be rounded to zero.
+const TINY: f64 = 1e-150;
 /// Every so many sweeps without success the shift is changed.
 const SHIFT_CHANGE: u32 = 10;
 
@@ -135,7 +138,7 @@ impl Square {
             let neighbours = self.at(row - 1, row - 1).abs() + self.at(row, row).abs();
             let entry = self.at(row, row - 1).abs();
             let around = if coarse || neighbours == 0.0 { largest } else { neighbours };
-            if entry <= f64::EPSILON * around {
+            if entry <= f64::max(f64::EPSILON * around, TINY) {
                 self.set(row, row - 1, 0.0);
                 return row;
             }
@@ -259,6 +262,23 @@ mod tests {
         let mut found = eigenvalues(&shift);
         found.iter_mut().for_each(|value| *value = value.powi(4));
         assert!(found.iter().all(|value| (value - 1.0).norm() < 1e-14), "{found:?}");
+    }
+
+    /// Two eigenvalues of ordinary size beside a block whose products underflow.
+    #[test]
+    fn a_vanishing_block_is_taken_apart() {
+        let tiny = 1e-310;
+        let rows: [&[f64]; 5] = [
+            &[2.0, 1.0, tiny, 0.0, tiny],
+            &[1.0, 2.0, 0.0, tiny, 0.0],
+            &[0.0, tiny, 0.0, 3.0 * tiny, -tiny],
+            &[tiny, 0.0, -6.0 * tiny, 9.0 * tiny, 2.0 * tiny],
+            &[0.0, 0.0, 5.0 * tiny, -4.0 * tiny, 4.0 * tiny],
+        ];
+        let mut found = eigenvalues(&rows);
+        found.sort_by(|a, b| b.norm().total_cmp(&a.norm()));
+        assert!((found[0] - 3.0).norm() < 1e-14 && (found[1] - 1.0).norm() < 1e-14, "{found:?}");
+        assert!(found[2..].iter().all(|value| value.norm() < TINY), "{found:?}");
     }
 
     #[test]
