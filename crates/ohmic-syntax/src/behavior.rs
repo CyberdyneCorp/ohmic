@@ -139,7 +139,7 @@ pub(crate) fn split(card: &Card) -> Option<(Card, usize)> {
 fn section_length(text: &str) -> Option<usize> {
     let length = text.find(|c: char| !(c.is_ascii_alphabetic() || c == '_'))?;
     let is_section = SECTIONS.iter().any(|name| text[..length].eq_ignore_ascii_case(name));
-    (is_section && text[length..].starts_with(':')).then_some(length)
+    (is_section && text[length..].trim_start().starts_with(':')).then_some(length)
 }
 
 /// Reads the sections of `card` from `start` on.
@@ -614,9 +614,16 @@ U1 PINDLY (2,1,1) p g a b oe clk y z ; pins
 
     #[test]
     fn other_devices_have_no_sections() {
-        for text in ["U1 INV p g a y t io", "U1 LOGICEXP(1,1) p g a y t io", "X1 a width: 3"] {
+        for text in ["U1 INV p g a y t io", "U1 LOGICEXP(1,1) p g a width y io", "X1 a width: 3"] {
             assert!(split(&card(text)).is_none(), "{text}");
         }
+    }
+
+    #[test]
+    fn a_space_may_stand_before_the_colon() {
+        let sections =
+            read("LOGICEXP(1,1) p g a y t io LOGIC : y = {a} LOGIC\n+ : z = {a}").unwrap();
+        assert_eq!(sections.len(), 2);
     }
 
     #[test]
