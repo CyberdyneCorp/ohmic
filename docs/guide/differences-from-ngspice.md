@@ -80,7 +80,8 @@ These are errors that name the statement, unless noted.
 | MOS level 2 with `vmax`, where the equation for `vdsat` has no solution by its closed form | Saturates at pinch-off: up to 0.03 % off in most cases, and 19 % close to the threshold with a bulk in forward bias | The solution. If there is none, which needs a bulk in forward bias, no current |
 | MOS level 2 with a large `lambda`, where the channel gets shorter than the depletion layers | The current falls to a fraction: to a sixth with `lambda=0.2` and 2 um at 4.5 V | Goes on rising without a jump, by the published equation |
 | Flicker noise of MOS level 3 with `xl`, `xw` or `wd` | Without them in the size of the channel | With the size that carries the current |
-| Noise of MOS level 3 with `nlev=3` between `vdsat` and `vgs-von` | Up to 6 % more | Continuous at `vdsat` |
+| Noise of MOS levels 2 and 3 with `nlev=3` between `vdsat` and `vgs-von` | More, and a jump at `vgs-von`: up to 6 % at level 3, and 37 % in power at one point of level 2 with `gamma=1` | Continuous, and constant above `vdsat` |
+| Flicker noise of MOS levels 2 and 3 in a transistor that is off | Follows the leakage of the drain junction, too | That of the channel |
 | Flicker noise of a MESFET whose junction from gate to drain conducts | Counts the current of the junction, too | That of the channel, as for a JFET |
 | Area of a MESFET as a bare number, `Z1 d g s model 2` | No effect; `area=2` works | The area |
 | `inoise_total` | Too large where the gain changes: 12 % at 10 points per decade behind a single pole, 1.2 % at 100 | The integral of `inoise_spectrum`. `onoise_total` agrees |
