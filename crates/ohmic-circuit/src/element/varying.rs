@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Dialect, Unknown};
 use ohmic_device::{ParamSet, ParamValue};
-use ohmic_syntax::expr::Combine;
+use ohmic_syntax::expr::{Combine, SLOPE};
 use ohmic_syntax::{Expr, Value};
 
 use super::controlled::sum_of_terms;
@@ -81,7 +81,7 @@ impl Elaborator {
         let ends = self.nodes(&mut parts)?;
         let (expr, gives, accepted) = match value {
             Varying::Size(farads) => {
-                let slope = Expr::call("ddt", [voltage], parts.span);
+                let slope = Expr::call(SLOPE, [voltage], parts.span);
                 (Arc::new(slope.combine(Combine::Multiply, &farads)), Gives::Current, &VARYING)
             }
             Varying::Content(charge) => {
@@ -113,12 +113,18 @@ impl Elaborator {
         let own_name = &parts.name[self.scopes[parts.scope].path.len()..];
         let current = Expr::current(own_name, parts.span);
         let current = current.combine(Combine::Divide, &Expr::number(copies, parts.span));
+        // In an expression of its own, the current of the inductor is that of one, too.
+        let of_one = |expr: &Expr| match copies {
+            1.0 => expr.clone(),
+            _ => expr.replaced_current(own_name, &current),
+        };
         let (expr, gives) = match value {
             Varying::Size(henries) => {
-                let slope = Expr::call("ddt", [current], parts.span);
+                let henries = of_one(&henries);
+                let slope = Expr::call(SLOPE, [current.clone()], parts.span);
                 (slope.combine(Combine::Multiply, &henries), Gives::Voltage)
             }
-            Varying::Content(flux) => (self.of_itself(&flux, &current), Gives::Flux),
+            Varying::Content(flux) => (self.of_itself(&of_one(&flux), &current), Gives::Flux),
         };
         // Those around it also count the copies of the subcircuit.
         let all = self.scopes[parts.scope].multiplier * copies;

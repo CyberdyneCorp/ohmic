@@ -97,6 +97,14 @@ fn a_derivative_does_not_ring_after_a_corner() {
 }
 
 #[test]
+fn a_function_of_the_netlist_does_not_change_what_a_capacitor_is() {
+    let body = ".func ddt(x)={7*x}\nI1 0 a ac 1\nR1 a 0 1meg\nC1 a 0 c={1u*(1+v(a))}\n\
+                .ac lin 1 1k 1k";
+    let expected = 1.0 / (Complex64::new(0.0, W * 1e-6) + 1e-6);
+    close(phasor(&run("ngspice", body), "v(a)"), expected);
+}
+
+#[test]
 fn small_signals_see_s_and_its_inverse() {
     let s = Complex64::new(0.0, W);
     let body = "B1 b 0 v=ddt(v(a)*v(a)*3)\nB2 c 0 v=idt(v(a)*2)\nR2 c 0 1k\n\
@@ -144,6 +152,9 @@ fn storage_has_the_differential_value_at_its_bias() {
         ("ngspice", "L1 a 0 l='1m*(1+i(l1)*i(l1))'", 1.25e-3),
         ("ltspice", "L1 a 0 Flux=1m*(x+x*x*x/3)", 1.25e-3),
         ("ltspice", "L1 a 0 Flux=1m*(x+x*x*x) m=2", 1.1875e-3 / 2.0),
+        // Each of the two has half of the current, by whatever name.
+        ("ngspice", "L1 a 0 flux={1m*(i(L1)+i(L1)^3)} m=2", 1.1875e-3 / 2.0),
+        ("ngspice", "L1 a 0 l={1m*(1+3*i(L1)^2)} m=2", 1.1875e-3 / 2.0),
         ("hspice", "L1 a 0 POLY 1m 0 1m", 1.25e-3),
         ("pspice", "L1 a 0 lm 1m\n.model lm IND(L=2 IL1=1 IL2=2)", 4e-3),
     ] {

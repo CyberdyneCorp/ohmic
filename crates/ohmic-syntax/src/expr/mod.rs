@@ -173,10 +173,21 @@ impl Expr {
     /// The expression with `other` in the place of the variable `name`.
     #[must_use]
     pub fn replaced(&self, name: &str, other: &Self) -> Self {
+        self.with_other(other, |kind| matches!(kind, NodeKind::Name(found) if found == name))
+    }
+
+    /// The expression with `other` in the place of the current of `element`.
+    #[must_use]
+    pub fn replaced_current(&self, element: &str, other: &Self) -> Self {
+        self.with_other(other, |kind| matches!(kind, NodeKind::Current(found) if found == element))
+    }
+
+    /// The expression with `other` in the place of the leaves that `is_replaced` names.
+    fn with_other(&self, other: &Self, is_replaced: impl Fn(&NodeKind) -> bool) -> Self {
         let mut nodes: Vec<Node> = Vec::with_capacity(self.nodes.len());
         let mut places: Vec<NodeId> = Vec::with_capacity(self.nodes.len());
         for node in &self.nodes {
-            if matches!(&node.kind, NodeKind::Name(found) if found == name) {
+            if is_replaced(&node.kind) {
                 let offset = nodes.len();
                 nodes.extend(other.nodes.iter().map(|node| node.shifted(offset)));
             } else {
