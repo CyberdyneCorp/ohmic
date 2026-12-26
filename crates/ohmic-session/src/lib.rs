@@ -222,6 +222,9 @@ impl Session {
                 }
                 loaded.diagnostics.push(diagnostic);
             }
+            if version.is_none() && self.context.cancel.check().is_err() {
+                return None;
+            }
             is_complete &= version.is_some();
             elements += version.as_ref().map_or(0, |version| version.deck.elements);
             if elements > limit {

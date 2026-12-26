@@ -52,14 +52,25 @@ fn slow_to_compile() -> String {
     netlist + ".op\n.end\n"
 }
 
+/// Many versions of a netlist with few elements but many statements.
+fn slow_to_alter() -> String {
+    let mut netlist = "t\n.options dialect=hspice\nR1 a 0 1\n".to_owned();
+    for k in 0..5_000 {
+        netlist += &format!(".param p{k}=1\n");
+    }
+    netlist + ".op\n" + &".alter\n.param p0=2\n".repeat(900) + ".end\n"
+}
+
 #[test]
 fn compiling_can_be_stopped_too() {
     let server = Running::limited(|limits| limits.run_time = Duration::from_millis(500));
-    let start = Instant::now();
-    let status = server.finish(&server.submit(&json!({ "netlist": slow_to_compile() })));
-    assert_eq!(status["state"], "failed", "{status}");
-    assert!(status["error"].as_str().unwrap().contains("longer"), "{status}");
-    assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+    for netlist in [slow_to_compile(), slow_to_alter()] {
+        let start = Instant::now();
+        let status = server.finish(&server.submit(&json!({ "netlist": netlist })));
+        assert_eq!(status["state"], "failed", "{status}");
+        assert!(status["error"].as_str().unwrap().contains("longer"), "{status}");
+        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+    }
 }
 
 #[test]

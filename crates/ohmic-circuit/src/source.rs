@@ -50,6 +50,10 @@ impl Sources {
     /// Applies the first `count` blocks of `.alter`, one after the other.
     pub(crate) fn alter(&mut self, count: usize) {
         for block in self.blocks.iter().take(count) {
+            if self.context.cancel.check().is_err() {
+                // The first expression reports it.
+                return;
+            }
             block.apply(&mut self.order, |place| card(&self.contents, place));
         }
     }
