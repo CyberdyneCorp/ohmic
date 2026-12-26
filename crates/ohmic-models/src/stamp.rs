@@ -1,7 +1,7 @@
 //! Reserved equations and matrix entries, and how currents are added to them.
 
 use ohmic_base::{MatrixSlot, StateSlot, Unknown};
-use ohmic_device::{ChargeSlot, EvalContext, Layout, NoiseSource, Stamps};
+use ohmic_device::{ChargeSlot, EvalContext, InducedNoise, Layout, NoiseSource, Stamps};
 
 use crate::dual::Dual;
 use crate::physics::CHARGE;
@@ -280,6 +280,22 @@ impl<'a> NoiseList<'a> {
         }
     }
 
+    /// Adds white noise that also induces a current elsewhere.
+    pub fn inducing(
+        &mut self,
+        mechanism: &str,
+        ends: [Unknown; 2],
+        density: f64,
+        induced: InducedNoise,
+    ) {
+        if density > 0.0 || induced.white > 0.0 {
+            self.push(mechanism, ends, density, 0.0, 1.0);
+            if let Some(source) = self.out.last_mut() {
+                source.induced = Some(induced);
+            }
+        }
+    }
+
     fn push(
         &mut self,
         mechanism: &str,
@@ -289,6 +305,6 @@ impl<'a> NoiseList<'a> {
         exponent: f64,
     ) {
         let name = format!("{}.{mechanism}", self.element);
-        self.out.push(NoiseSource { name, from, to, white, flicker, exponent });
+        self.out.push(NoiseSource { name, from, to, white, flicker, exponent, induced: None });
     }
 }

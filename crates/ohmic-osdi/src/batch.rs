@@ -216,7 +216,7 @@ impl Core {
                     // The engine refuses such a density and shows the name.
                     _ => (format!("{name} (not white or flicker noise)"), (f64::NAN, 0.0, 1.0)),
                 };
-                out.push(NoiseSource { name, from, to, white, flicker, exponent });
+                out.push(NoiseSource { name, from, to, white, flicker, exponent, induced: None });
             }
         }
     }
