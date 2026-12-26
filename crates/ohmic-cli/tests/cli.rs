@@ -106,6 +106,18 @@ fn examples_give_the_results_they_state() {
         ("noise", "total", 2.0357e-6, 1e-3),
         ("mixed_oscillator", "period", 146.0846e-9, 2e-4),
         ("mixed_oscillator", "halved", 292.1691e-9, 2e-4),
+        // Transient analyses of ngspice 47 until the circuits have settled:
+        // 10.5390 V, 1.32377 V, 11.2095 MHz, 4.47294 V and 3.95126 V.
+        ("periodic/slow_bias", "swing", 10.539, 1e-4),
+        ("periodic/slow_bias", "swing_hb", 10.539, 1e-4),
+        ("periodic/slow_bias", "emitter", 1.32377, 1e-5),
+        ("periodic/slow_bias", "steady", 1.0, 0.0),
+        ("periodic/tuned_oscillator", "f", 11.2095e6, 2e-5),
+        ("periodic/tuned_oscillator", "f_hb", 11.2095e6, 2e-5),
+        ("periodic/tuned_oscillator", "swing", 4.47294, 1e-3),
+        ("periodic/tuned_oscillator", "swing_hb", 4.47294, 1e-3),
+        ("periodic/compression", "fund", 3.95126, 1e-4),
+        ("periodic/mixer", "if", 8.223e-3, 2e-3),
         // The values that ngspice 47 prints.
         ("bsim3_inverter", "tphl", 136.362e-12, 1e-3),
         ("bsim3_inverter", "tplh", 109.114e-12, 1e-3),
@@ -133,6 +145,53 @@ fn the_distortion_example_gives_the_ratios_of_bessel_functions() {
     assert_eq!(ran.code, 0, "{}", ran.stderr);
     // sqrt(I2^2 + I3^2) / I1 of 5 mV over the thermal voltage.
     close("thd", number_after(&ran.stdout, "\"thd_percent\":"), 4.8278, 1e-4);
+}
+
+#[test]
+fn a_script_follows_an_oscillator_with_shooting() {
+    let ran = ohmic(&["run", "examples/script_tuning.cir", "--strict"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    // Lines such as `C = 100p gives 1.12095E+07 Hz and 2.23681 V`.
+    let word = |line: &str| line.split(' ').nth(4).unwrap().parse().unwrap();
+    let found: Vec<f64> = ran.stdout.lines().map(word).collect();
+    assert_eq!(found.len(), 4, "{}", ran.stdout);
+    for (found, expected) in found.iter().zip([11.2095e6, 9.1646e6, 7.9421e6, 6.4890e6]) {
+        close("frequency", *found, expected, 2e-5);
+    }
+}
+
+/// Every table of both methods, by the name of its analysis, with what the
+/// netlist prints.
+#[test]
+fn periodic_steady_states_go_to_raw_files() {
+    let path = scratch("periodic.raw");
+    let ran = ohmic(&["run", "examples/periodic/slow_bias.cir", "-o", &path]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let plots = ohmic_results::read_raw(&std::fs::read(&path).unwrap()[..]).unwrap();
+    let names: Vec<&str> = plots.iter().map(|plot| plot.table.info.analysis).collect();
+    assert_eq!(names, ["pss", "pssfreq", "pssinfo", "hb", "hbtime", "hberror"]);
+    for plot in &plots {
+        let table = &plot.table;
+        let has_scale = table.info.has_scale();
+        assert_eq!(table.rows() == 1, !has_scale, "{}", table.info.analysis);
+        assert_eq!(table.info.variables.len() == 3, has_scale, "{}", table.info.analysis);
+    }
+    let ran = ohmic(&["run", "examples/periodic/slow_bias.cir", "-a", "hb", "-f", "csv"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(ran.stdout.starts_with("frequency,re(v(c)),im(v(c)),"), "{}", &ran.stdout[..80]);
+}
+
+/// Ten harmonics cannot show a pulse of half a percent of the period.
+#[test]
+fn a_poor_harmonic_balance_has_a_warning() {
+    let deck = "t\nV1 a 0 pulse(0 5 0 10n 10n 0.5u 100u)\nR1 a 0 1k\n.hb 10k 10\n.end\n";
+    let ran = with_deck(&["run", "-"], deck);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(
+        ran.stderr.contains("warning: hb: the harmonics asked for hold less"),
+        "{}",
+        ran.stderr
+    );
 }
 
 #[test]

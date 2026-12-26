@@ -1,5 +1,7 @@
 //! Commands that simulate, and those that compute new plots from results.
 
+use ohmic_results::{BALANCE, SHOOTING};
+
 use super::{Done, Interpreter};
 use crate::expr::{Window, interpolated, transform};
 use crate::lexer::words;
@@ -10,6 +12,9 @@ use crate::variables::Setting;
 
 /// Longest result of `linearize`.
 const MAX_POINTS: f64 = 1e8;
+/// Tables that follow the harmonics of a periodic steady state. Those stay the
+/// current plot, as after `pss` in ngspice.
+const COMPANIONS: [&str; 3] = [SHOOTING[2], BALANCE[1], BALANCE[2]];
 
 impl Interpreter<'_> {
     pub(super) fn analysis_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
@@ -19,7 +24,8 @@ impl Interpreter<'_> {
                 self.keep(outcome)
             }
             "run" => Err("`run` with a file name is not supported; use `write`".to_owned()),
-            "op" | "dc" | "ac" | "tran" | "noise" | "tf" | "sens" | "pz" | "sp" | "disto" => {
+            "op" | "dc" | "ac" | "tran" | "noise" | "tf" | "sens" | "pz" | "sp" | "disto"
+            | "pss" | "hb" => {
                 let outcome = self.simulator.analyze(format!("{keyword} {text}").trim_end());
                 self.keep(outcome)
             }
@@ -42,9 +48,14 @@ impl Interpreter<'_> {
             self.transient = outcome.transient;
         }
         for table in outcome.tables {
+            let is_companion = COMPANIONS.contains(&table.info.analysis);
             let mut plot = Plot::from_table(table);
             self.reduce(&mut plot);
+            let before = self.plots.current_index();
             self.plots.add(plot);
+            if is_companion {
+                self.plots.select(before);
+            }
         }
         self.warn_of_results();
         outcome.error.map_or(Ok(()), Err)

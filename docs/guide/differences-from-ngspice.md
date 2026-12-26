@@ -7,7 +7,6 @@ Most netlists for the supported elements and analyses run unchanged. This page l
 These are errors that name the statement, unless noted.
 
 - In [scripts](scripts.md): drawing, text in backquotes, and less common commands.
-- `.pss`.
 - XSPICE code models other than those in [digital parts](mixed-signal.md), such as `astate`, `file_source`, `memristor`,
   `ota`, `potentiometer`, `pwlts`, `sidiode`, `xfer`, the tables, and all that work with real numbers instead of
   levels; and an `adc_bridge` with one input and several outputs.
@@ -47,6 +46,8 @@ These are errors that name the statement, unless noted.
 
 | Subject | ngspice | Ohmic |
 | --- | --- | --- |
+| `.pss` | Only in builds with `--enable-pss`, and only for oscillators. Goes on with a transient until the ends of the period nearly meet, and may then report a wrong frequency | Newton's method, also for driven circuits, with an error estimate and [stability](analyses.md#shooting). Amplitudes are complex, not magnitudes. An unknown node is an error |
+| `.hb` | Not in release 47 | [Harmonic balance](analyses.md#periodic-steady-state) for one or two tones and for oscillators |
 | `.param` in a branch of `.if` that is not taken | Still applies | Has no effect |
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
 | `dtemp` on a resistor whose value is an expression | Has no effect | Applied |

@@ -313,6 +313,12 @@ impl Newton {
         })
     }
 
+    /// Solves the equations of the last iteration, linearised, for another right
+    /// side. `values` has an entry for ground, which is left alone.
+    pub(crate) fn solve_linearised(&mut self, values: &mut [f64]) {
+        self.solver.solve(&mut values[1..]);
+    }
+
     /// Adds the update to the solution, whose residual was `residual`. Returns
     /// whether both were small enough to stop, and the size of the update.
     fn take_update(

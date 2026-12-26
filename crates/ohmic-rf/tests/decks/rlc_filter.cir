@@ -1,0 +1,11 @@
+Series RLC driven at two harmonics of 1 MHz
+* Resonance near 3 MHz with Q = 6.3, which settles slowly beside the period.
+* H(jw) = 1 / (1 + jw R C - w^2 L C) for each source.
+V1 a 0 sin(0 1 1meg)
+V2 in a sin(0 0.2 3meg 0 0 30)
+R1 in b 30
+L1 b out 10u
+C1 out 0 281.4p
+.pss 1meg 10u out 512 6
+.hb 1meg 5
+.end

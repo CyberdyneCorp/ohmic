@@ -1296,6 +1296,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ohmic-rf"
+version = "0.1.0"
+dependencies = [
+ "num-complex",
+ "ohmic-base",
+ "ohmic-circuit",
+ "ohmic-device",
+ "ohmic-engine",
+ "ohmic-linalg",
+ "ohmic-results",
+ "rayon",
+]
+
+[[package]]
 name = "ohmic-server"
 version = "0.1.0"
 dependencies = [
@@ -1322,6 +1336,7 @@ dependencies = [
  "ohmic-engine",
  "ohmic-measure",
  "ohmic-results",
+ "ohmic-rf",
  "rayon",
 ]
 
