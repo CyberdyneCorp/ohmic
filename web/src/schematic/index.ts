@@ -140,6 +140,12 @@ class SchematicEditor implements SchematicHandle {
     this.#fit();
   }
 
+  edit(document: SchematicDocument, { isOther = false } = {}): void {
+    this.#session.edit(document);
+    this.#session.select([]);
+    if (isOther) this.#fit();
+  }
+
   getNetlist(): GeneratedNetlist {
     return this.#netlist;
   }

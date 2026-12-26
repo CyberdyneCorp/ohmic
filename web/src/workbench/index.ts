@@ -4,7 +4,8 @@
  *
  * The netlist is what runs. It follows the drawing while its text is the one
  * that the drawing gives. Once somebody edits it, changes of the drawing no
- * longer replace it: a note offers that instead, so no text is ever lost.
+ * longer replace it. Notes offer the two ways back: to draw the text, or to use
+ * the text of the drawing again.
  */
 
 import type {
@@ -17,6 +18,7 @@ import type {
   NetlistDocument,
   Place,
   RunOptions,
+  SchematicDocument,
   SchematicEvents,
   SchematicHandle,
   SchematicProblem,
@@ -40,6 +42,23 @@ const CHECK_DELAY = 300;
 /** Milliseconds for which a simulation that started by itself leaves the old results. */
 const QUIET = 300;
 
+/** What the notes say, above the drawing and above the netlist. */
+type Notes = [drawing: string, netlist: string];
+const FOLLOWS: Notes = ["", "This text comes from the drawing. After an edit here, the drawing can follow the text."];
+const APART: Notes = [
+  "The netlist was edited by hand, and it runs instead of this drawing.",
+  "Edited by hand. This text runs, and the drawing does not show the edits.",
+];
+const ALONE: Notes = ["This circuit is a netlist without a drawing.", "This netlist has no drawing yet."];
+
+/** A netlist that became a drawing. */
+interface Source {
+  netlist: NetlistDocument;
+  isEdited: boolean;
+  before: SchematicDocument;
+  after: SchematicDocument;
+}
+
 /** Unlike the other parts, it fills several places: the panes in its options. */
 export const mountWorkbench = (options: WorkbenchOptions): WorkbenchHandle => new Workbench(options);
 
@@ -48,7 +67,7 @@ class Workbench implements WorkbenchHandle {
   readonly #options: WorkbenchOptions;
   readonly #panes: WorkbenchPanes;
   readonly #readings = new Readings((place) => this.#linksTo(place));
-  readonly #drawingNote = h("div", { class: "workbench-note", role: "status" });
+  readonly #drawingNote = h("div", { class: "workbench-note", role: "status", tabindex: "-1" });
   readonly #netlistNote = h("div", { class: "workbench-note", role: "status" });
   readonly #schematic: SchematicHandle;
   readonly #editor: EditorHandle;
@@ -59,6 +78,8 @@ class Workbench implements WorkbenchHandle {
   #follows = false;
   /** Whether somebody changed the netlist by hand. */
   #isEdited = false;
+  /** The text that was drawn last, for those who undo that. */
+  #source: Source | null = null;
   /** Counts the changes of the netlist and its files. */
   #version = 0;
   /** The version that ran last, and its simulation. */
@@ -109,6 +130,7 @@ class Workbench implements WorkbenchHandle {
 
   open(circuit: Circuit, { run = false, ...options }: { run?: boolean } & RunOptions = {}): void {
     this.#clear();
+    this.#source = null;
     this.#schematic.setDocument(circuit.schematic ?? emptySchematic());
     if (circuit.kind === "schematic") {
       this.#follow(this.#schematic.getNetlist(), circuit.files ?? {});
@@ -172,7 +194,8 @@ class Workbench implements WorkbenchHandle {
     this.#changed();
   }
 
-  #drawn({ netlist, isOther }: SchematicEvents["change"]): void {
+  #drawn({ document, netlist, isOther }: SchematicEvents["change"]): void {
+    if (this.#comesBack(document)) return;
     if (this.#follows || (isOther && !this.#isEdited)) {
       if (isOther) this.#clear();
       this.#follow(netlist, isOther ? {} : this.#editor.getDocument().files);
@@ -200,29 +223,96 @@ class Workbench implements WorkbenchHandle {
     this.#checkSoon();
   }
 
-  /** Says which of the two counts, and offers to go back to the drawing. */
-  #showNotes(): void {
-    const isApart = !this.#follows && this.#hasDrawing;
-    this.#drawingNote.replaceChildren(
-      ...(isApart ? this.#offer("The netlist was edited by hand, and it runs instead of this drawing.") : []),
-    );
-    const following = "This text comes from the drawing. Edits here do not change the drawing.";
-    const apart = "Edited by hand. This text runs, and the drawing does not show the edits.";
-    this.#netlistNote.replaceChildren(
-      ...(this.#follows ? [h("p", {}, following)] : isApart ? this.#offer(apart) : []),
-    );
+  // From the netlist to the drawing
+
+  /** Makes the drawing show the netlist. */
+  async #drawNetlist(): Promise<void> {
+    const version = this.#version;
+    const [netlist, old] = [this.#editor.getDocument(), this.#schematic.getDocument()];
+    this.#noteBoth("Drawing the netlist");
+    const drawing = await this.#options.drawNetlist({ netlist, old });
+    if (!drawing) return;
+    // Somebody went on with one of the two.
+    if (version !== this.#version || old !== this.#schematic.getDocument()) return this.#showNotes();
+    if (!drawing.document) return this.#refuse(drawing.diagnostics);
+    this.#source = { netlist, isEdited: this.#isEdited, before: old, after: drawing.document };
+    this.#schematic.edit(drawing.document, { isOther: !drawing.isChange });
+    this.#panes.show("schematic");
+    this.#tellDrawn(drawing.notes);
   }
 
-  #offer(text: string): HTMLElement[] {
-    const button = h("button", { class: "button", type: "button" }, "Use the drawing");
-    button.addEventListener("click", () => {
+  /** An error in the netlist is told like one from a check, and the drawing stays. */
+  #refuse(diagnostics: Diagnostic[]): void {
+    this.#editor.setDiagnostics(diagnostics);
+    this.#readings.showMessages(diagnostics);
+    const count = diagnostics.filter(({ severity }) => severity === "error").length;
+    this.#say({ state: "error", text: count === 1 ? "1 error" : `${count} errors` });
+    this.#showNotes();
+    const [first] = diagnostics.filter(({ severity }) => severity === "error");
+    const where = first?.place ? ` in line ${first.place.line}` : "";
+    const why = `Not drawn, because of an error${where}: ${first?.message ?? ""}. The drawing is as before.`;
+    for (const note of [this.#drawingNote, this.#netlistNote]) note.prepend(h("p", { class: "error" }, why));
+  }
+
+  /** Notices that a drawing of the netlist was made, undone or done again. */
+  #comesBack(document: SchematicDocument): boolean {
+    const source = this.#source;
+    if (!source) return false;
+    const { netlist, isEdited, before, after } = source;
+    const isSource = this.#editor.getDocument().text === netlist.text;
+    if (document === after && !this.#follows && isSource) {
+      this.#follow(this.#schematic.getNetlist(), netlist.files);
+    } else if (document === before && this.#follows) {
+      this.#follows = false;
+      this.#isEdited = isEdited;
+      this.#setNetlist(netlist);
+    } else {
+      return false;
+    }
+    this.#showNotes();
+    this.#events.emit("change", this.getCircuit());
+    return true;
+  }
+
+  #tellDrawn(notes: string[]): void {
+    const undo = "Drawn from the netlist, and the two follow each other again. Undo brings back the drawing and the text from before.";
+    const list = notes.length > 0 ? [h("ul", {}, ...notes.map((note) => h("li", {}, note)))] : [];
+    this.#drawingNote.replaceChildren(h("p", {}, undo), ...list);
+    // The button that had the focus is gone.
+    this.#drawingNote.focus();
+  }
+
+  // The notes above the drawing and the netlist
+
+  #noteBoth(text: string): void {
+    for (const note of [this.#drawingNote, this.#netlistNote]) note.replaceChildren(h("p", {}, text));
+  }
+
+  /** Says which of the two counts, and offers what brings them together. */
+  #showNotes(): void {
+    const [drawing, netlist] = this.#follows ? FOLLOWS : this.#hasDrawing ? APART : ALONE;
+    const isEmpty = !this.#follows && this.#editor.getDocument().text.trim() === "";
+    const buttons = () => (this.#follows || isEmpty ? [] : this.#offers());
+    const words = (text: string) => (text === "" || isEmpty ? [] : [h("p", {}, text)]);
+    this.#drawingNote.replaceChildren(...words(drawing), ...(drawing === "" ? [] : buttons()));
+    this.#netlistNote.replaceChildren(...words(netlist), ...buttons());
+  }
+
+  #offers(): HTMLElement[] {
+    const draw = h("button", { class: "button", type: "button" }, "Draw it");
+    draw.title = "Makes a drawing of the netlist";
+    draw.addEventListener("click", () => void this.#drawNetlist());
+    if (!this.#hasDrawing) return [draw];
+    const use = h("button", { class: "button", type: "button" }, "Use the drawing");
+    use.title = "Replaces the netlist by that of the drawing";
+    use.addEventListener("click", () => {
       this.#follow(this.#schematic.getNetlist(), this.#editor.getDocument().files);
       this.#showNotes();
       this.#events.emit("change", this.getCircuit());
       const kept = h("p", {}, "The drawing gives the netlist again. Your text is kept: see File, Restore.");
       this.#netlistNote.replaceChildren(kept);
     });
-    return [h("p", {}, text), button];
+    return [draw, use];
   }
 
   // Checking and running

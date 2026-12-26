@@ -3,6 +3,8 @@ import type {
   BenchStatus,
   CheckReport,
   Diagnostic,
+  DrawingRequest,
+  NetlistDrawing,
   SchematicDocument,
   SimulationResult,
   Simulator,
@@ -31,6 +33,10 @@ const divider = { kind: "netlist", netlist: { text: "Mine\nR1 a 0 5\n.op\n", fil
 const fine: CheckReport = {
   ...{ title: "", diagnostics: [], runnable: true, analyses: [], points: 1, signals: [], requested: [] },
 };
+
+/** What a drawing of the netlist gives. */
+let drawn: NetlistDrawing | null;
+const drawNetlist = vi.fn(async (_request: DrawingRequest) => drawn);
 
 let element: HTMLElement;
 let bench: WorkbenchHandle;
@@ -104,7 +110,7 @@ beforeEach(async () => {
     return place;
   };
   bench = mountWorkbench({
-    ...{ simulator, mountSchematic, mountScope, mountEditor: mountPlainEditor },
+    ...{ simulator, drawNetlist, mountSchematic, mountScope, mountEditor: mountPlainEditor },
     panes: {
       ...{ schematic: pane("schematic"), netlist: pane("netlist"), scope: pane("scope-pane") },
       readings: pane("readings-pane"),
@@ -125,7 +131,7 @@ afterEach(() => {
 
 test("the netlist follows the drawing until somebody edits it", () => {
   bench.open({ kind: "schematic", schematic: drawing });
-  expect(part("netlist").textContent).toContain("Edits here do not change the drawing");
+  expect(part("netlist").textContent).toContain("This text comes from the drawing");
   draw("2k");
   expect(text().value).toContain("R1 r1_a r1_b 2k");
   expect(bench.getCircuit().kind).toBe("schematic");
@@ -320,4 +326,61 @@ test("messages about a drawing lead to the component and mark it", () => {
   expect(shown.at(-1)).toBe("schematic");
   expect(element.querySelector(".sch-part.selected")).not.toBeNull();
   expect(part("schematic").textContent).toContain("is wrong");
+});
+
+const [resistor] = drawing.components;
+const other = { ...drawing, title: "Mine", components: [{ ...resistor, values: { value: "5" } }] } as SchematicDocument;
+/** Lets promises that are done go on. */
+const settle = () => vi.advanceTimersByTimeAsync(0);
+const undo = (key = "z") =>
+  element.querySelector(".sch-canvas")?.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true }));
+
+test("a netlist becomes a drawing, and one undo brings everything back", async () => {
+  drawn = { document: other, isChange: false, notes: ["`Rx` stays in the text."] };
+  bench.open(divider);
+  expect(part("netlist").textContent).toContain("no drawing yet");
+  press("Draw it", part("netlist"));
+  await settle();
+  expect(drawNetlist.mock.lastCall?.[0].netlist.text).toBe(divider.netlist.text);
+  expect(text().value).toContain("R1 r1_a r1_b 5");
+  expect(bench.getCircuit()).toMatchObject({ kind: "schematic", schematic: { title: "Mine" } });
+  expect(shown.at(-1)).toBe("schematic");
+  expect(part("schematic").textContent).toContain("`Rx` stays in the text.");
+  // They follow each other again.
+  draw("6");
+  expect(text().value).toContain("R1 r1_a r1_b 6");
+
+  undo();
+  expect(text().value).toContain("R1 r1_a r1_b 5");
+  undo();
+  expect(text().value).toBe(divider.netlist.text);
+  expect(bench.getCircuit()).toEqual(divider);
+  undo("y");
+  expect(text().value).toContain("R1 r1_a r1_b 5");
+  expect(bench.getCircuit().kind).toBe("schematic");
+});
+
+test("a netlist with an error leaves the drawing as it is", async () => {
+  const place = { file: null, from: 0, to: 1, line: 3, column: 1 };
+  const wrong: Diagnostic = { severity: "error", code: "E0601", message: "no such model", hint: null, place };
+  drawn = { document: null, diagnostics: [wrong] };
+  bench.open({ kind: "schematic", schematic: drawing });
+  type("Mine\nR1 a 0 5\nD1 a 0 none\n.op\n");
+  press("Draw it", part("schematic"));
+  await settle();
+  expect(bench.getCircuit().schematic).toEqual(drawing);
+  expect(text().value).toContain("D1 a 0 none");
+  expect(part("netlist").textContent).toContain("Not drawn, because of an error in line 3: no such model");
+  expect(part("readings-pane").textContent).toContain("no such model");
+  expect(status).toEqual({ state: "error", text: "1 error" });
+});
+
+test("a drawing of a netlist that changed meanwhile is not used", async () => {
+  drawn = { document: other, isChange: false, notes: [] };
+  bench.open(divider);
+  press("Draw it", part("netlist"));
+  type("Newer");
+  await settle();
+  expect(text().value).toBe("Newer");
+  expect(bench.getCircuit().schematic).toBeUndefined();
 });
