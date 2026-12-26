@@ -1,13 +1,18 @@
 //! The solver object that ties analysis, factorisation and solves together.
 
 use crate::factors::{Factors, GROWTH_LIMIT, Input, PIVOT_THRESHOLD};
-use crate::full::{Elimination, Failure};
+use crate::full::{Elimination, Failure, Limits};
 use crate::symbolic::Symbolic;
 use crate::{LinalgError, Pattern, PatternError, Scalar, SparseLu};
 
 /// Where even the best pivots grow beyond [`GROWTH_LIMIT`], a refactorisation may
 /// grow this much more. Otherwise such a matrix would never reuse its pivots.
 const GROWTH_SLACK: f64 = 10.0;
+
+/// How many times the entries that the first order promises the factors may have
+/// before the solver turns to an order that does not depend on the pivots. The
+/// second order needs up to 3 times the entries where the first keeps its promise.
+const FILL_LIMIT: usize = 2;
 
 /// Counters that show how the solver is doing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -28,10 +33,15 @@ pub struct LuStats {
 
 /// A sparse LU solver for one pattern.
 ///
-/// Orderings are computed once by [`Lu::new`]. The first
+/// An ordering is computed by [`Lu::new`]. The first
 /// [`factor`](SparseLu::factor) chooses pivots, and later ones reuse them until
 /// a pivot becomes too small or the factors grow too much. Neither a
 /// factorisation with reused pivots nor a solve allocates memory.
+///
+/// The ordering expects pivots on the diagonal. Values can rule these out in
+/// many places, for example where every inductor is a short circuit. If the
+/// factors then become much larger than expected, the solver computes a second
+/// ordering, which suits any pivots, and keeps it for the next such matrix.
 ///
 /// A pivot counts as zero, and the matrix as singular, when it is not larger
 /// than the rounding error of the terms that formed it. Rows are scaled first,
@@ -59,13 +69,36 @@ enum State<T> {
 
 #[derive(Clone, Debug)]
 struct Solver<T> {
-    symbolic: Symbolic,
+    orders: Orders,
     factors: Factors<T>,
     elimination: Elimination<T>,
     /// Whether the stored pivots and factor patterns are complete.
     has_pivots: bool,
     /// Whether the factors belong to the last matrix given.
     is_factored: bool,
+}
+
+/// The two analyses of a pattern.
+#[derive(Clone, Debug)]
+struct Orders {
+    /// Best if pivots are on the diagonal.
+    diagonal: Symbolic,
+    /// Good for any pivots. Computed when first needed.
+    any: Option<Symbolic>,
+    /// Whether the factors follow `any`.
+    uses_any: bool,
+}
+
+impl Orders {
+    /// The analysis that the factors follow.
+    fn current(&self) -> &Symbolic {
+        self.any.as_ref().filter(|_| self.uses_any).unwrap_or(&self.diagonal)
+    }
+
+    fn switch_to_any(&mut self) {
+        self.any.get_or_insert_with(|| self.diagonal.for_any_pivots());
+        self.uses_any = true;
+    }
 }
 
 impl<T: Scalar> Lu<T> {
@@ -80,7 +113,7 @@ impl<T: Scalar> Lu<T> {
             Ok(symbolic) => State::Ready(Box::new(Solver {
                 factors: Factors::new(&symbolic),
                 elimination: Elimination::new(pattern.size),
-                symbolic,
+                orders: Orders { diagonal: symbolic, any: None, uses_any: false },
                 has_pivots: false,
                 is_factored: false,
             })),
@@ -133,7 +166,7 @@ impl<T: Scalar> Lu<T> {
             ..LuStats::default()
         };
         if let State::Ready(solver) = &self.state {
-            let starts = &solver.symbolic.block_starts;
+            let starts = &solver.orders.diagonal.block_starts;
             stats.blocks = starts.len() - 1;
             stats.largest_block = starts.windows(2).map(|r| r[1] - r[0]).max().unwrap_or(0);
             let Factors { lower, upper, above, .. } = &solver.factors;
@@ -158,39 +191,56 @@ impl<T: Scalar> Lu<T> {
 }
 
 impl<T: Scalar> Solver<T> {
-    /// Chooses new pivots. If preferring the diagonal makes the factors grow
-    /// too much, sparsity is given up and the largest pivots are taken.
+    /// Chooses new pivots.
     fn factor_fully(&mut self, values: &[T], work: &mut [T]) -> Result<(), LinalgError> {
         self.has_pivots = false;
-        let input = Input { symbolic: &self.symbolic, values };
-        let (elimination, factors) = (&mut self.elimination, &mut self.factors);
-        let mut result = elimination.factor(input, PIVOT_THRESHOLD, factors, work);
-        if !matches!(result, Ok(growth) if growth <= GROWTH_LIMIT) {
-            work.fill(T::ZERO);
-            result = elimination.factor(input, 1.0, factors, work);
-        }
-        match result {
+        match self.choose_pivots(values, work) {
             Ok(growth) => {
                 let is_unavoidable = growth > GROWTH_LIMIT;
-                factors.growth_limit =
+                self.factors.growth_limit =
                     if is_unavoidable { GROWTH_SLACK * growth } else { GROWTH_LIMIT };
                 self.has_pivots = true;
                 Ok(())
             }
             Err(failure) => {
-                work.fill(T::ZERO);
+                let columns = &self.orders.current().columns;
                 Err(match failure {
-                    Failure::Singular(column) => {
-                        LinalgError::Singular { column: self.symbolic.columns[column] as usize }
+                    Failure::Singular(position) | Failure::TooFull(position) => {
+                        LinalgError::Singular { column: columns[position] as usize }
                     }
-                    Failure::Overflow(column) => self.non_finite(column),
+                    Failure::Overflow(position) => {
+                        LinalgError::NonFinite { column: columns[position] as usize }
+                    }
                 })
             }
         }
     }
 
-    fn non_finite(&self, position: usize) -> LinalgError {
-        LinalgError::NonFinite { column: self.symbolic.columns[position] as usize }
+    /// Factors in the order for diagonal pivots, or in the other one if that
+    /// becomes too full. If preferring the diagonal makes the factors grow too
+    /// much, the largest pivots are taken. Leaves `work` zero.
+    fn choose_pivots(&mut self, values: &[T], work: &mut [T]) -> Result<f64, Failure> {
+        self.orders.uses_any = false;
+        let mut limits = Limits {
+            threshold: PIVOT_THRESHOLD,
+            entries: FILL_LIMIT * self.orders.diagonal.expected_entries,
+        };
+        loop {
+            let input = Input { symbolic: self.orders.current(), values };
+            let result = self.elimination.factor(input, limits, &mut self.factors, work);
+            if result.is_err() {
+                work.fill(T::ZERO);
+            }
+            match result {
+                Ok(growth) if growth <= GROWTH_LIMIT => return result,
+                Err(Failure::TooFull(_)) if !self.orders.uses_any => {
+                    self.orders.switch_to_any();
+                    limits.entries = usize::MAX;
+                }
+                _ if limits.threshold < 1.0 => limits.threshold = 1.0,
+                _ => return result,
+            }
+        }
     }
 }
 
@@ -209,11 +259,11 @@ impl<T: Scalar> SparseLu<T> for Lu<T> {
             State::Singular { column } => return Err(LinalgError::Singular { column: *column }),
             State::Ready(solver) => solver,
         };
-        if let Err(column) = solver.factors.rescale(&solver.symbolic, values) {
-            return Err(solver.non_finite(column));
+        let symbolic = solver.orders.current();
+        if let Err(position) = solver.factors.rescale(symbolic, values) {
+            return Err(LinalgError::NonFinite { column: symbolic.columns[position] as usize });
         }
-        let reused =
-            solver.has_pivots && solver.factors.refactor(&solver.symbolic, values, &mut self.work);
+        let reused = solver.has_pivots && solver.factors.refactor(symbolic, values, &mut self.work);
         if reused {
             self.refactorizations += 1;
         } else {
@@ -230,7 +280,7 @@ impl<T: Scalar> SparseLu<T> for Lu<T> {
     fn solve(&mut self, rhs: &mut [T]) {
         match self.solver_for(rhs.len()) {
             Some((solver, work)) => {
-                solver.factors.solve(&solver.symbolic, rhs, work);
+                solver.factors.solve(solver.orders.current(), rhs, work);
                 work.fill(T::ZERO);
             }
             None => rhs.fill(T::from_real(f64::NAN)),
@@ -241,7 +291,7 @@ impl<T: Scalar> SparseLu<T> for Lu<T> {
     fn solve_transpose(&mut self, rhs: &mut [T]) {
         match self.solver_for(rhs.len()) {
             Some((solver, work)) => {
-                solver.factors.solve_transpose(&solver.symbolic, rhs, work);
+                solver.factors.solve_transpose(solver.orders.current(), rhs, work);
                 work.fill(T::ZERO);
             }
             None => rhs.fill(T::from_real(f64::NAN)),
