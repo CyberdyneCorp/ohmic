@@ -91,7 +91,7 @@ impl Thread {
     /// The factors in both equations, and what is left on the other side.
     fn rows(&self, cx: &EvalContext<'_>) -> (Rows<f64>, [f64; 2]) {
         match self.drives {
-            Some(slots) if cx.transient && cx.time > 0.0 => {
+            Some(slots) if cx.transient && cx.time > 0.0 && !cx.drives.is_empty() => {
                 let [first, second, own, wave, drop] = slots.map(|slot| cx.drives[slot.index()]);
                 let rows = [[1.0, -wave, -own, -drop], [-wave, 1.0, -drop, -own]];
                 (rows, [first, second])

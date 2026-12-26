@@ -6,7 +6,7 @@ use ohmic_engine::toolkit;
 use ohmic_linalg::{LinalgError, SparseLu};
 use rayon::prelude::*;
 
-use super::linear::{Border, Linearised};
+use super::linear::{Border, Linearised, Place};
 use crate::gmres::subtract;
 
 /// The circuit with its mean derivatives, which couple no two products: a
@@ -34,15 +34,23 @@ impl Preconditioner {
         while self.factors.len() < omegas.len() {
             self.factors.push(toolkit::solver(&linearised.pattern)?);
         }
-        let factor = |(solver, omega): (&mut Box<dyn SparseLu<Complex64>>, &f64)| {
+        type Task<'a> =
+            ((&'a mut Box<dyn SparseLu<Complex64>>, &'a f64), &'a Vec<(Place, Complex64)>);
+        let factor = |((solver, omega), dispersion): Task<'_>| {
             let means = linearised.means.iter();
-            let values: Vec<Complex64> = means
+            let mut values: Vec<Complex64> = means
                 .map(|[conductance, capacitance]| Complex64::new(*conductance, omega * capacitance))
                 .collect();
+            dispersion.iter().for_each(|(place, value)| values[place.entry] += value);
             solver.factor(&values)
         };
-        let results: Vec<Result<(), LinalgError>> =
-            self.factors.par_iter_mut().zip(omegas).map(factor).collect();
+        let results: Vec<Result<(), LinalgError>> = self
+            .factors
+            .par_iter_mut()
+            .zip(omegas)
+            .zip(&linearised.dispersion)
+            .map(factor)
+            .collect();
         if let Some(error) = results.into_iter().find_map(Result::err) {
             return Ok(Err(error));
         }

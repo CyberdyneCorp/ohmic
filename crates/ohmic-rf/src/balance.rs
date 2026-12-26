@@ -28,7 +28,7 @@ use ohmic_results::{Observer, Progress, Run};
 use crate::circuit::{Continuation, PeriodicCircuit, Start};
 use crate::orbit::Orbit;
 use crate::progress::Stage;
-use crate::settings::{check_storage, prepare};
+use crate::settings::{check_storage, prepare_balance};
 use crate::spectrum::{Grid, Spectrum};
 
 pub use accuracy::{Accuracy, Share};
@@ -81,7 +81,12 @@ pub fn solve(
     request: &BalanceRequest,
     run: &mut Run<'_>,
 ) -> SimResult<Balanced> {
-    let circuit = prepare(circuit)?;
+    let (circuit, has_lines) = prepare_balance(circuit)?;
+    if has_lines && request.oscillator.is_some() {
+        let message = "`.hb` finds no oscillation in circuits with transmission lines, as its \
+                       search needs a transient analysis; use `.tran`";
+        return Err(SimError::Request(message.to_owned()));
+    }
     let grid = |start| Grid::new(&request.tones, request.order, request.points, start);
     check_storage(&circuit, grid(0.0)?.len())?;
     let rest = rest(&circuit, run)?;
@@ -162,13 +167,13 @@ fn check_kind(circuit: &PeriodicCircuit, request: &BalanceRequest) -> SimResult<
 
 /// Finds the steady state of a driven circuit.
 ///
-/// With one tone, a short transient analysis comes close, and it leads to the
+/// With one tone and no transmission lines, a short transient analysis comes close, and it leads to the
 /// solution that the circuit takes when there are several. With two, or if that
 /// fails, the operating point has to do, and then sources that grow from zero.
 fn drive(balance: &mut Balance<'_>, rest: Point, stage: &mut Stage<'_>) -> SimResult<State> {
     let circuit = balance.circuit.circuit();
     let is_linear = circuit.batches.iter().all(|batch| batch.is_linear());
-    if balance.grid.counts()[1] == 1 && !is_linear {
+    if balance.grid.counts()[1] == 1 && !is_linear && !balance.linearised.has_dispersion() {
         match settle(balance, rest.clone()) {
             Err(error) if is_recoverable(&error) => {}
             result => return result,

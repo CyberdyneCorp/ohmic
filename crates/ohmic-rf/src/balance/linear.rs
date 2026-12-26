@@ -1,10 +1,11 @@
 //! The circuit linearised around a periodic solution, product by product.
 
+use num_complex::Complex64;
 use ohmic_linalg::Pattern;
 use rayon::prelude::*;
 
 use super::transform::Transform;
-use crate::circuit::Sample;
+use crate::circuit::{PeriodicCircuit, Sample};
 use crate::spectrum::Grid;
 
 /// A change of a derivative over time that counts, as a share of its size. An
@@ -86,17 +87,28 @@ pub(super) struct Linearised {
     pub(super) conductances: Vec<f64>,
     /// Those of the charge.
     pub(super) capacitances: Vec<f64>,
+    /// What transmission lines add to entries, for each product.
+    pub(super) dispersion: Vec<Vec<(Place, Complex64)>>,
 }
 
 impl Linearised {
-    pub(super) fn new(pattern: &Pattern, harmonics: Harmonics) -> Self {
+    pub(super) fn new(circuit: &PeriodicCircuit, harmonics: Harmonics) -> Self {
+        let pattern = circuit.matrix().pattern();
         let mut rows = vec![Vec::new(); pattern.size];
         for column in 0..pattern.size {
             for entry in pattern.column_starts[column]..pattern.column_starts[column + 1] {
                 rows[pattern.rows[entry] as usize].push(Place { entry, column });
             }
         }
+        let of_product = |&omega: &f64| {
+            let place = |(entry, value)| {
+                let column = pattern.column_starts.partition_point(|&start| start <= entry) - 1;
+                (Place { entry, column }, value)
+            };
+            circuit.dispersion(omega).into_iter().map(place).collect()
+        };
         Self {
+            dispersion: harmonics.omegas.iter().map(of_product).collect(),
             harmonics,
             rows,
             varying: vec![None; pattern.entry_count()],
@@ -104,6 +116,28 @@ impl Linearised {
             conductances: Vec::new(),
             capacitances: Vec::new(),
             pattern: pattern.clone(),
+        }
+    }
+
+    /// Whether there are transmission lines.
+    pub(super) fn has_dispersion(&self) -> bool {
+        self.dispersion.iter().any(|entries| !entries.is_empty())
+    }
+
+    /// Adds what transmission lines do beyond their equations at rest to the
+    /// currents of `components`.
+    pub(super) fn add_dispersion(&self, currents: &mut [f64], components: &[f64]) {
+        let size = self.harmonics.transform.components();
+        // Nothing is added to the constant part.
+        for (product, entries) in self.dispersion.iter().enumerate().skip(1) {
+            let at = 2 * product - 1;
+            for &(Place { entry, column }, factor) in entries {
+                let signal = &components[column * size + at..];
+                let current = factor * Complex64::new(signal[0], signal[1]);
+                let place = self.pattern.rows[entry] as usize * size + at;
+                currents[place] += current.re;
+                currents[place + 1] += current.im;
+            }
         }
     }
 
@@ -181,6 +215,7 @@ impl Linearised {
         };
         let mut result = analyse(&currents);
         self.harmonics.add_rate(&mut result, &analyse(&charges));
+        self.add_dispersion(&mut result, components);
         result
     }
 

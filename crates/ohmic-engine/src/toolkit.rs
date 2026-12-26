@@ -269,6 +269,18 @@ impl Matrix {
     pub fn assemble(&self, g: &[f64], c: &[f64], rate: f64, values: &mut [f64]) {
         self.0.assemble(g, c, rate, values);
     }
+
+    /// What transmission lines add to the matrix at an angular frequency, each
+    /// with its place in the order of the pattern.
+    #[must_use]
+    pub fn dispersion(&self, circuit: &Circuit, x: &[f64], omega: f64) -> Vec<(usize, Complex64)> {
+        let state = vec![0.0; circuit.topology.states];
+        let cx = Surroundings::new(circuit, 0.0).at(x, &state);
+        let mut added = Vec::new();
+        circuit.batches.iter().for_each(|batch| batch.dispersion(&cx, omega, &mut added));
+        let place = |(slot, value)| Some((self.0.position(slot)?, value));
+        added.into_iter().filter_map(place).collect()
+    }
 }
 
 /// Every eigenvalue of a square matrix stored by row, in no special order.

@@ -137,7 +137,8 @@ for the telegraph equations and from recursive convolution with joined pieces of
 Coupled lines use the same parts, with one mode for each conductor. Where losses mix the modes, there are equal sections with lumps
 between them (Strang splitting), as many as a comparison with the exact scattering matrix asks for; all sections share the values
 of one kernel. Small signals use that exact matrix, which doubling a very short piece gives, and their noise follows from
-the theorem of Bosma. The lines of PSpice and HSPICE become these; the skin effect and the losses of the dielectric are
+the theorem of Bosma. `.hb` takes the same terms at every product; `.pss` and `.pnoise` refuse lines, as the past of a line is no state
+of finite size. A changed parameter compiles the netlist again, since the memory depends on it. The lines of PSpice and HSPICE become these; the skin effect and the losses of the dielectric are
 missing, as they need a kernel of their own.
 
 **Classic transistors.** The levels 1 to 3 differ in the equations of the channel alone, one module each, and share junctions, series

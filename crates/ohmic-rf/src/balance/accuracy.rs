@@ -78,9 +78,10 @@ pub(super) fn estimate(
     let harmonics = Harmonics::new(fine);
     let kept = Kept::new(balance, fine);
     let samples = sample(balance, state, fine, &harmonics, &kept)?;
-    let mut linearised = Linearised::new(balance.circuit.matrix().pattern(), harmonics);
+    let mut linearised = Linearised::new(balance.circuit, harmonics);
     linearised.load(&samples);
     let (mut residual, _) = residual(&linearised.harmonics, &samples);
+    linearised.add_dispersion(&mut residual, &kept.embed(&state.components));
     let transform = &linearised.harmonics.transform;
     Drives::new(balance.circuit, fine, transform, balance.cancel)?.add(&mut residual, 1.0);
     drop(samples);

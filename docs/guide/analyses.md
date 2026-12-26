@@ -154,8 +154,9 @@ These analyses find the state in which a circuit repeats itself, without waiting
   was active before and changes again later, such as a supply that is switched off. The next kick of an oscillator needs none.
   Only the corners of `pulse`, `pwl`, `exp` and the delay of `sin` tell; a step made by an expression in `time` can escape.
 - `trnoise` and `trrandom` never repeat, so they are an error with these analyses.
-- Digital parts, bridges, code models with a memory such as `delay`, and the transmission lines `T` and `O` are an error too.
-  The line `U` consists of resistors and capacitors and works.
+- Digital parts, bridges and code models with a memory such as `delay` are an error too.
+- `.hb` takes transmission lines as `.ac` does, without any error of time steps, but finds no oscillation with them. In `.pss` and `.pnoise`
+  they are an error. The line `U` consists of resistors and capacitors and works everywhere.
 - `f2` adds a second tone, which need not have a common period with the first. Products `a f1 + b f2` are kept up
   to `harmonics` of the first tone, `harmonics2` of the second, and `order` for the sum of both numbers.
 - `points` per period below twice the highest harmonic plus one are raised, with a warning.
