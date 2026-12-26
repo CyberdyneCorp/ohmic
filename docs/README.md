@@ -66,8 +66,14 @@ Units can have a prefix from `f` to `G`, as in `693 us` or `-2.0 mA`. For anythi
 ## Programs
 
 Code in Rust stands in ` ```rust ` blocks, each a whole program with `main`. The tests of `ohmic-session` run them: add new files of
-`docs/library` to the module `documentation` in `crates/ohmic-session/src/lib.rs`. A test fails when one is missing. Colours exist for `rust`,
-`sh`, `text`, `json`, `toml`, `python`, `js`, `ts`, `html` and `nginx`. Commands and programs in other languages are not tested: run them yourself.
+`docs/library` to the module `documentation` in `crates/ohmic-session/src/lib.rs`. A test fails when one is missing.
+
+Programs in Python stand in ` ```python ` blocks, in `library/other-languages.md` and `guide/server.md`. A test of `ohmic-cli` runs them and compares
+what they print with the text behind the block: either `It prints:` and a ` ```text ` block, or `` It prints `...`. `` The web page and the
+program for Node in `library/web-pages.md` have tests of their own, `library` in `web/tests`.
+
+Colours exist for `rust`, `sh`, `text`, `json`, `toml`, `python`, `js`, `ts`, `html` and `nginx`. Commands, and programs in any other place or language,
+are not tested: run them yourself.
 
 ## Pictures
 
