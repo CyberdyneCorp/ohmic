@@ -1,4 +1,9 @@
-//! `M`: MOS transistor, level 1 (Shichman-Hodges).
+//! `M`: MOS transistor, levels 1 (Shichman-Hodges), 2 (geometry-based) and 3
+//! (semi-empirical).
+//!
+//! The levels differ in the current of the channel, in the modules `square`,
+//! `depletion` and `empirical`. They share the junctions, series resistances,
+//! gate charge and noise.
 //!
 //! Differences from ngspice:
 //!
@@ -10,7 +15,12 @@
 mod card;
 mod charge;
 mod conserving;
+mod depletion;
+mod empirical;
+mod inversion;
 mod law;
+mod level;
+mod square;
 
 use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
@@ -22,6 +32,7 @@ use card::Geometry;
 pub(crate) use card::MosCard;
 use charge::GateState;
 use law::{Core, MosLaw};
+pub(crate) use level::why_ignored;
 
 use crate::dual::Dual;
 use crate::limit;
@@ -136,7 +147,7 @@ impl Mosfet {
         match self.initial {
             [None, None, None] if self.off => [0.0; 3],
             // Just conducting, with both junctions off.
-            [None, None, None] => [self.law.threshold, 0.0, -1.0],
+            [None, None, None] => [self.law.channel.on_at(0.0, 0.0), 0.0, -1.0],
             [vds, vgs, vbs] => [vgs, vds, vbs].map(|volts| polarity * volts.unwrap_or(0.0)),
         }
     }
@@ -152,7 +163,7 @@ impl Mosfet {
     fn limit(&self, new: [f64; 3], old: [f64; 3]) -> [f64; 3] {
         let [_, old_vds, old_vbs] = old;
         let bulk = if old_vds >= 0.0 { old_vbs } else { old_vbs - old_vds };
-        let threshold = self.law.threshold_at(bulk).0;
+        let threshold = self.law.channel.on_at(old_vds.abs(), bulk);
         limit::transistor(new, old, threshold, self.law.thermal, self.law.critical)
     }
 
@@ -179,25 +190,26 @@ impl Mosfet {
                 self.gate.charges(cx, out, overlaps, channel, voltages, before)
             }
             GateChargeModel::Conserving => {
-                let channel = self.law.gate.conserved(core.drives, voltages[2]);
+                let channel = self.law.gate.conserved(self.law.drives(at), voltages[2]);
                 std::array::from_fn(|end| channel[end] + voltages[end] * overlaps[end])
             }
         }
     }
 
-    /// Capacitances of the channel from the gate to source, drain and bulk.
+    /// Capacitances from the gate to source, drain and bulk, with the overlaps.
     fn gate_capacitances(&self, voltages: [f64; 3], core: &Core) -> [f64; 3] {
-        match self.gate_model {
+        let channel = match self.gate_model {
             GateChargeModel::Meyer => core.gate_capacitances.map(|farads| farads.value),
             GateChargeModel::Conserving => {
                 let vgb = gate_voltages(voltages)[2];
-                let [source, drain, bulk] = self.law.gate.conserved(core.drives, vgb);
+                let [source, drain, bulk] = self.law.gate.conserved(self.law.drives(voltages), vgb);
                 let channel = source + drain;
                 // The whole charge towards the channel by the voltage at one end,
                 // with the other held. `vds` is `vgs - vgd`.
                 [channel.slope[0] + channel.slope[1], -channel.slope[1], -bulk.slope[2]]
             }
-        }
+        };
+        std::array::from_fn(|end| channel[end] + self.law.gate.overlaps[end])
     }
 
     /// Transconductance of the end that acts as the source.
@@ -209,8 +221,9 @@ impl Mosfet {
     fn flicker(&self, core: &Core, gm: f64) -> (f64, f64) {
         let Geometry { width, length, multiplier: m, .. } = self.geometry;
         let card = &self.card;
-        // The length was checked when the instance was built.
-        let length = card.effective_length(&self.name, &self.geometry).unwrap_or(length);
+        // The size was checked when the instance was built.
+        let [width, length] =
+            card.channel_size(&self.name, &self.geometry).unwrap_or([width, length]);
         let oxide = card.noise_oxide();
         let by_current =
             m * card.flicker * (core.channel.value / m).abs().powf(card.flicker_exponent);
@@ -277,7 +290,7 @@ impl DeviceModel for Mosfet {
 
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {
         let (voltages, core) = self.operating_point(cx);
-        let [vgs, vds, vbs] = voltages;
+        let [vgs, vds, _] = voltages;
         let thermal = self.temperature.thermal_noise();
         let mut list = NoiseList::new(&self.name, out);
         if let Some(ends) = self.drain.ends() {
@@ -288,10 +301,10 @@ impl DeviceModel for Mosfet {
         }
         let gm = Self::transconductance(voltages, core.channel);
         // Seen from the end that acts as the source.
-        let (gate, bulk) = if vds >= 0.0 { (vgs, vbs) } else { (vgs - vds, vbs - vds) };
-        let drive = gate - self.law.threshold_at(bulk).0;
+        let drive = vgs.max(vgs - vds) - core.conduction.on.value;
         let beta = self.law.gain * (1.0 + self.law.modulation * vds.abs());
-        let conductance = self.card.noise.conductance(gm, beta, drive, vds.abs());
+        let pinched = vds.abs() / core.conduction.saturation.value;
+        let conductance = self.card.noise.conductance(gm, beta, drive, pinched);
         list.white("thermal_channel", self.channel_ends, thermal * conductance);
         let (density, exponent) = self.flicker(&core, gm);
         list.flicker(self.channel_ends, density, exponent);
@@ -348,8 +361,6 @@ impl DeviceModel for Mosfet {
         let (voltages, core) = self.operating_point(cx);
         let [vgs, vds, vbs] = voltages;
         let polarity = self.controls.polarity;
-        let bulk = if vds >= 0.0 { vbs } else { vbs - vds };
-        let von = self.law.threshold_at(bulk).0;
         let [ibs, ibd] = core.junctions.map(|current| current.value);
         let drain = core.channel.value - ibd;
         match name {
@@ -363,8 +374,8 @@ impl DeviceModel for Mosfet {
             "vds" => Some(vds),
             "vbs" => Some(vbs),
             "vbd" => Some(vbs - vds),
-            "von" | "vth" => Some(polarity * von),
-            "vdsat" => Some(polarity * (vgs.max(vgs - vds) - von).max(0.0)),
+            "von" | "vth" => Some(polarity * core.conduction.on.value),
+            "vdsat" => Some(polarity * core.conduction.saturation.value),
             "p" => Some(drain * vds + (ibs + ibd) * vbs),
             "gm" => Some(Self::transconductance(voltages, core.channel)),
             "gds" | "gmb" | "gmbs" | "gbs" | "gbd" => conductance(name, vds, &core),

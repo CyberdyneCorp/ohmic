@@ -14,7 +14,7 @@ use crate::bjt::{Bjt, BjtCard};
 use crate::controlled::{Control, Controlled};
 use crate::diode::{Diode, DiodeCard};
 use crate::jfet::{Jfet, JfetCard};
-use crate::mosfet::{MosCard, Mosfet};
+use crate::mosfet::{self, MosCard, Mosfet};
 use crate::params::{check_kind, device_error, forbid_card, required_card, why_ignored};
 use crate::resistor::{Resistor, ResistorModel};
 use crate::smooth_switch::{self, SmoothSwitch};
@@ -84,8 +84,14 @@ pub fn note_ignored(
     warnings: &mut Vec<BuildWarning>,
 ) {
     for (name, _) in params.iter() {
-        let card = spec.model.as_ref().filter(|_| model.is_some() && is_vdmos(spec));
-        let by_card = || card.and_then(|card| vdmos::why_ignored(card, name));
+        let card = spec.model.as_ref().filter(|_| model.is_some());
+        let by_card = || {
+            card.and_then(|card| match spec.kind {
+                ElementKind::Mosfet if is_vdmos(spec) => vdmos::why_ignored(card, name),
+                ElementKind::Mosfet => mosfet::why_ignored(card, name),
+                _ => None,
+            })
+        };
         let Some(reason) = why_ignored(name).or_else(by_card) else { continue };
         warnings.push(BuildWarning {
             instance: spec.name.clone(),

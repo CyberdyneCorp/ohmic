@@ -6,7 +6,7 @@ use crate::circuit::{Circuit, STATIC};
 use crate::deck::Deck;
 
 const EPS_OX: f64 = 3.9 * 8.854_187_812_8e-12;
-const MOS: &str = "vd d 0 5\nvg g 0 3\nvb b 0 0\nm1 d g 0 b mn w=10u l=1u\n.model mn nmos vto=0.7 kp=50u phi=0.6 tox=10n lambda=0";
+const MOS: &str = "vd d 0 5\nvg g 0 3\nvb b 0 0\nm1 d g 0 b mn w=10u l=1u\n.model mn nmos vto=0.7 kp=50u phi=0.6 tox=10n";
 
 /// Oxide capacitance of the transistor above.
 fn oxide() -> f64 {
@@ -70,8 +70,18 @@ fn gate_charge_adds_up_along_the_path() {
 /// the transistor got there, and the derivatives of exactly that charge.
 #[test]
 fn conserved_gate_charge_does_not_depend_on_the_path() {
+    charge_has_no_memory(MOS);
+    for level in [
+        "level=2 nsub=1e16 xj=0.2u delta=1 nfs=1e11 ucrit=1e4 uexp=0.2",
+        "level=3 nsub=1e16 xj=0.2u delta=1 nfs=1e11 theta=0.1 eta=0.02 vmax=1e5",
+    ] {
+        charge_has_no_memory(&format!("{MOS} {level}"));
+    }
+}
+
+fn charge_has_no_memory(deck: &str) {
     let options = Options { gate_charge: GateChargeModel::Conserving, ..Options::default() };
-    let circuit = Circuit::from_deck(Deck::parse(MOS), options).unwrap();
+    let circuit = Circuit::from_deck(Deck::parse(deck), options).unwrap();
     let (gate, drain) = (circuit.index("g"), circuit.index("d"));
     let load = |vg: f64, vd: f64, start: f64| {
         let mut x = vec![0.0; circuit.size()];
