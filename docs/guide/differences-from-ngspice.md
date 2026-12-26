@@ -12,7 +12,7 @@ These are errors that name the statement, unless noted.
   `ota`, `potentiometer`, `pwlts`, `sidiode`, `xfer`, the tables, and all that work with real numbers instead of
   levels; and an `adc_bridge` with one input and several outputs.
 - Elements `Y`, `P` ([transmission lines](netlist.md#transmission-lines), of which `T`, `O` and `U` work) and `Z` (MESFET).
-- `.sens` by the parameters of `T` and `O`. They have no column.
+- `alter` and `.sens` by the parameters of `T` and `O`. `alter` gives an error, and `.sens` has no column for them.
 - `N` elements, unless Ohmic is built to load [compiled Verilog-A models](compiled-models.md). That
   page also lists what differs from ngspice there.
 - MOSFET levels other than 1 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from

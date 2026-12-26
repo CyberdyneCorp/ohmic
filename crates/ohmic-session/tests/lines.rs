@@ -500,6 +500,28 @@ Rl c 0 80
     }
 }
 
+/// Products of a diode travel along the line at their own frequency.
+#[test]
+fn distortion_passes_a_line_like_its_sections() {
+    let circuit = |line: &str| {
+        phasor(
+            &run(&format!(
+                "V1 a 0 0.6 distof1 0.01
+Rs a b 50
+{line}
+D1 c 0 diode
+Rl c 0 1k
+.model diode d(is=1e-14 cjo=1p)
+.disto lin 1 100meg 100meg"
+            )),
+            "v(c)",
+        )
+    };
+    let exact = circuit("O1 b 0 c 0 o\n.model o ltra(r=100 c=5p len=2)");
+    let sections = circuit("U1 b c 0 u l=2 n=40\n.model u urc(k=1.1 rperl=100 cperl=5p)");
+    assert!(exact.norm() > 1e-9 && (exact / sections - 1.0).norm() < 1e-2, "{exact} {sections}");
+}
+
 /// An edge from digital parts goes through a line and back into them.
 #[test]
 fn lines_work_beside_digital_parts() {
