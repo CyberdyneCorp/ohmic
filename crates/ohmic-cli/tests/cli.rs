@@ -89,6 +89,10 @@ fn examples_give_the_results_they_state() {
         // ngspice: 197.687 ps and 228.678 ps, and 3.88565 dB.
         ("level3_inverter", "tphl", 197.687e-12, 1e-4),
         ("level3_inverter", "tplh", 228.678e-12, 1e-4),
+        // 0.5^1.2, and ngspice: 609.731 ps and 620.338 ps.
+        ("power_law_inverter", "share", 0.435_275, 1e-5),
+        ("power_law_inverter", "tphl", 609.731e-12, 1e-4),
+        ("power_law_inverter", "tplh", 620.338e-12, 1e-4),
         ("amplifiers/mesfet_common_source", "gain", 3.885_65, 1e-5),
         // ngspice: 0.287587 V, 32.32 ns and 32.0119 degrees.
         ("power_switch", "von", 0.287_587, 1e-4),

@@ -357,8 +357,58 @@ const MOSFET = read(`
   af 1 Flicker noise exponent
   nlev 2 Which noise equations hold, 0 to 3
   tnom - Temperature at which the parameters hold
-  level 1 Shichman-Hodges, 2 geometry-based, 3 semi-empirical; 8 or 49 is BSIM3, 14 or 54 is BSIM4; their other parameters are not listed here
+  level 1 Shichman-Hodges, 2 geometry-based, 3 or 9 semi-empirical, 6 Sakurai-Newton; 8 or 49 is BSIM3, 14 or 54 is BSIM4; their other parameters are not listed here
   version - Version of the BSIM equations, such as 3.3 or 4.8
+`);
+
+const POWER_LAW = read(`
+  level 1 6 for this model
+  vto,vt0 - Threshold voltage
+  kc 5e-5 Saturation current of a square channel at 1 V above the threshold; from uo and tox if there is a tox
+  nc 1 Exponent of the saturation current
+  kv 2 Saturation voltage at 1 V above the threshold
+  nv 0.5 Exponent of the saturation voltage
+  gamma - Body effect in square root of V
+  phi - Surface potential in volts
+  gamma1 0 Threshold per volt between source and bulk
+  sigma 0 Loss of threshold per volt of the drain
+  lambda 0 Slope of the current with the drain voltage in 1/V
+  lambda0 - The same; it counts before lambda
+  lambda1 0 Added to that slope per volt between source and bulk
+  tox - Oxide thickness in metres; gates have no capacitance without it
+  uo,u0 600 Mobility in cm²/Vs
+  nsub - Substrate doping per cm³
+  nss 0 Surface states per cm²
+  tpg 1 Gate material: 1, 0 or -1
+  ld 0 Lateral diffusion in metres
+  wd 0 Lateral diffusion at each side of the width
+  rd - Drain resistance
+  rs - Source resistance
+  rsh - Sheet resistance of drain and source
+  rg 0 Gate resistance
+  rb 0 Bulk resistance
+  rds 0 Resistance beside the channel; 0 means none
+  is 1e-14 Bulk junction saturation current
+  js 0 Bulk junction current per m²
+  jssw 0 Sidewall junction current per metre
+  n 1 Emission coefficient of the bulk junctions
+  tt 0 Transit time of the bulk junctions
+  cbd - Bulk-drain capacitance
+  cbs - Bulk-source capacitance
+  cj 0 Bulk junction capacitance per m²
+  mj 0.5 Grading coefficient of cj
+  cjsw 0 Sidewall capacitance per metre
+  mjsw 0.5 Grading coefficient of cjsw
+  pb 0.8 Bulk junction potential
+  pbsw - Potential of the sidewall; pb by default
+  cgso 0 Gate-source overlap capacitance per metre
+  cgdo 0 Gate-drain overlap capacitance per metre
+  cgbo 0 Gate-bulk overlap capacitance per metre
+  fc 0.5 Where the forward capacitance becomes a line
+  kf 0 Flicker noise coefficient
+  af 1 Flicker noise exponent
+  nlev 2 Which flicker noise equation holds, 0 to 2
+  tnom - Temperature at which the parameters hold
 `);
 
 const POWER_MOSFET = read(`
@@ -436,7 +486,8 @@ export const MODELS: readonly ModelReference[] = [
   { types: ["njf", "pjf"], title: "JFET, Shichman-Hodges", parameters: JFET },
   { types: ["njf", "pjf"], levels: ["2"], title: "JFET, Parker-Skellern", parameters: PARKER },
   { types: ["nmf", "pmf"], title: "MESFET, Statz", parameters: MESFET },
-  { types: ["nmos", "pmos"], title: "MOSFET, levels 1 to 3", parameters: MOSFET },
+  { types: ["nmos", "pmos"], title: "MOSFET, levels 1 to 3 and 9", parameters: MOSFET },
+  { types: ["nmos", "pmos"], levels: ["6"], title: "MOSFET, Sakurai-Newton", parameters: POWER_LAW },
   { types: ["vdmos", "vdmosn", "vdmosp"], title: "Vertical power MOSFET", parameters: POWER_MOSFET },
   {
     types: ["sw"],

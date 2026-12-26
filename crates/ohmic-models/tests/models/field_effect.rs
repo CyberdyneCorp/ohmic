@@ -81,6 +81,8 @@ fn conserved_gate_charge_does_not_depend_on_the_path() {
     ] {
         charge_has_no_memory(&format!("{MOS} {level}"), oxide());
     }
+    let power = "level=6 nsub=1e16 kc=20u kv=1.2 nv=0.7 nc=1.3 gamma1=0.03 sigma=0.02";
+    charge_has_no_memory(&MOS.replace("kp=50u", power), oxide());
 }
 
 /// `scale` is a capacitance of the size of those of the device.

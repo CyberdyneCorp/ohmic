@@ -1,8 +1,8 @@
-//! `M`: MOS transistor, levels 1 (Shichman-Hodges), 2 (geometry-based) and 3
-//! (semi-empirical).
+//! `M`: MOS transistor, levels 1 (Shichman-Hodges), 2 (geometry-based), 3 and 9
+//! (semi-empirical) and 6 (Sakurai-Newton).
 //!
 //! The levels differ in the current of the channel, in the modules `square`,
-//! `depletion` and `empirical`. They share the junctions, series resistances,
+//! `depletion`, `empirical` and `power`. They share the junctions, series resistances,
 //! gate charge and noise.
 //!
 //! Differences from ngspice:
@@ -12,6 +12,9 @@
 //! - In forward body bias the derivative by the bulk voltage is exact.
 //! - `n`, `tt`, `jssw`, `pbsw`, `rg`, `rb` and `rds` act as PSpice and LTspice
 //!   document them; ngspice ignores them. The same holds for `wd` at levels 1 and 2.
+//! - Level 6 has a small-signal model and noise, which ngspice lacks.
+//! - Level 9 is level 3, as the results of ngspice are the same, but ngspice
+//!   refuses its channels of less than 1 um.
 //! - A channel length that lateral diffusion consumes is an error, not a warning.
 
 mod card;
@@ -22,6 +25,7 @@ mod empirical;
 mod inversion;
 mod law;
 mod level;
+mod power;
 mod square;
 
 use ohmic_base::{SimResult, Unknown};

@@ -13,7 +13,7 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `itl1`, `itl2`, `itl4` | 100 | Iterations for an operating point, a DC sweep point and a time step |
 | `method` | `trap` | Integration: `trap` or `gear` |
 | `maxord` | 2 | Highest order of integration, up to 6 with `gear` |
-| `moscharge` | `meyer` | [Gate charge](#gate-charge) of MESFETs and of MOS levels 1 to 3: `meyer` as in ngspice, or `conserving` |
+| `moscharge` | `meyer` | [Gate charge](#gate-charge) of MESFETs and of MOS levels 1 to 3, 6 and 9: `meyer` as in ngspice, or `conserving` |
 | `wnflag` | 0, or 1 in the hspice dialect | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
 | `temp`, `tnom` | 27 °C | Circuit temperature, and the temperature at which model parameters hold |
 | `seed` | 1 | What [random values](netlist.md#random-values) start from: a whole number |
@@ -123,6 +123,11 @@ reverse, with the bulk junctions on and off, and above and below threshold:
 - **Vendor cards:** a power transistor with `rg`, `rds`, `n` and `tt` agrees within 6e-4 with ngspice on a circuit where
   these parts are drawn.
 
+**MOS levels 6 and 9** were compared on 1500 random cards each, one bias per card with the drain on either side, from -40 to
+100 °C. Terminal currents agree within 5e-6 (level 6) and 2e-4 (level 9) at 95 % of the points, and within 1e-3 and 3e-4 at worst.
+Level 9 has the small-signal differences of level 3. Level 6 has no `.ac` and `.noise` in ngspice, so that only `gm`, `gds` and
+`gmbs` at two points and the edges of a chain of inverters could be compared: the delays agree within 3e-5.
+
 The **JFET of level 2** (Parker and Skellern) was compared on 1500 random cards with the drain above the source and 1000 the other way
 round, from -40 to 100 °C and from 100 Hz to 10 GHz. The second group had no relaxation times; with them ngspice
 [depends on the names of the ends](differences-from-ngspice.md#different-results). Terminal currents agree within 6e-6 at 95 % of
@@ -149,7 +154,7 @@ One of the 5 has a solution in ngspice. An emitter-coupled pair agrees within 3.
 
 ## Gate charge
 
-| Analysis | MOS levels 1 to 3 | MESFET |
+| Analysis | MOS levels 1 to 3, 6 and 9 | MESFET |
 | --- | --- | --- |
 | `.ac`, `.noise`, `.pz`, `.sp`, `.disto` | Meyer's capacitances at the operating point | The derivatives of the gate charge |
 | `.tran` | Meyer's capacitances, added up over time | The gate charge; its shares at drain and source are added up over time |

@@ -1,0 +1,21 @@
+* MOS level 9, which has the equations of level 3.
+vd d 0 3
+vg g 0 2 ac 1
+vb b 0 -1
+m1 d g 0 b ma w=20u l=2u ad=40p as=30p pd=20u ps=15u
+vc c 0 3
+m2 c g 0 b mc w=20u l=1.5u
+.model ma nmos level=9 vto=0.7 kp=50u gamma=0.5 phi=0.7 js=1u ld=0.1u is=1e-15 cj=0.2m cjsw=0.3n tox=30n cgso=0.2n cgdo=0.3n cgbo=0.1n nfs=2e11 theta=0.1 delta=1.5 xw=0.1u wd=0.05u
+.model mc nmos level=9 vto=0.6 nsub=2e16 tox=20n uo=600 vmax=1e5 xj=0.2u eta=0.05 kappa=0.5 xl=0.05u delvto=0.1
+*? vg=2 : i(vd) @m1[von] @m1[vdsat] i(vc) @m2[von] @m2[vdsat]
+*= -2.4974600e-04 9.8977700e-01 9.4750100e-01 -7.0604900e-04 8.1267500e-01 8.7685500e-01
+*? vd=0.4 vc=0.4 : i(vd) i(vc)
+*= -1.6635700e-04 -4.4233600e-04
+*? vd=-0.8 vc=-0.8 : i(vd) i(vc)
+*= 5.8258700e-04 1.3555400e-03
+*? vg=0.9 : i(vd)
+*= -3.4651300e-08
+*? temp=125 : i(vd) i(vc)
+*= -2.0061600e-04 -5.6866500e-04
+*? vg=3 vd=1 ac=1e6 : im(i(vg)) im(i(vd)) im(i(vb))
+*= -5.3664100e-07 1.2982500e-07 1.1309700e-09

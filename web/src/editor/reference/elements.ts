@@ -200,7 +200,7 @@ const ROWS: Row[] = [
     "m",
     "MOSFET",
     "M1 d g s b model w= l= [ad= as= pd= ps= m=]",
-    "Levels 1 to 3, BSIM3 or BSIM4, of type nmos or pmos.",
+    "Levels 1, 2, 3, 6 and 9, BSIM3 or BSIM4, of type nmos or pmos.",
     "M${1} ${d} ${g} ${s} ${b} ${model} w=${10u} l=${1u}",
     4,
     "nmos pmos",

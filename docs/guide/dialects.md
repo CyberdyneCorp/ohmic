@@ -118,9 +118,11 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `L` and `W` on the card of a MOSFET | Yes | Yes | Yes |
 | Bin of a BSIM4 transistor by the width of one finger, `wnflag=1` | The default | – | – |
 | MOSFET levels 2 and 3 | Yes, [with other equations in places](#mosfet-levels-2-and-3) | Yes | Yes |
-| `RG`, `RB`, `RDS`, `N`, `TT`, `JSSW`, `PBSW`, `WD` of MOSFET levels 1 to 3 | – | Yes | Yes |
+| `RG`, `RB`, `RDS`, `N`, `TT`, `JSSW`, `PBSW`, `WD` of MOSFET levels 1 to 3, 6 and 9 | – | Yes | Yes |
 | `NPN` and `PNP` of level 4 and 9: [VBIC](netlist.md#vbic) | Yes | Error | Yes |
 | `NJF` and `PJF` of level 2: [Parker and Skellern](netlist.md#jfets-of-level-2) | Error | Yes | Yes |
+| MOSFET level [6](netlist.md#mos-level-6), by Sakurai and Newton | Error | Error | Yes |
+| MOSFET level 9, the same as 3 | Error | Error | Error |
 | Other MOSFET levels, except BSIM3 and BSIM4 | Error; also 8 and 14 | Error; also 8 | Error |
 
 ### MOSFET levels 2 and 3

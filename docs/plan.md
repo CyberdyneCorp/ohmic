@@ -126,9 +126,9 @@ M0 and M1 are done. The terminal interface also edits netlists beside their resu
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the OSDI host, BSIM3, BSIM4 and binning of M3,
 S-parameters, Touchstone files, PSS and HB of M4 and the periodic noise of M7 ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
 digital models and the continuous analog code models of M6.
-Of the remaining devices of M7, MOS levels 2 and 3, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
-Parker and Skellern and the transmission lines `T`, `O` and `U` are done; `Y`, `P`, MOS levels 6 and 9, and the other levels of `Z`
-are open.
+Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
+Parker and Skellern and the transmission lines `T`, `O` and `U` are done; `Y`, `P` and the other levels of `Z`
+are open. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
 
 **Transmission lines.** A line is two linear equations between its voltages and currents. At rest and for small signals their
 factors follow from the telegraph equations at one frequency, through `DeviceModel::dispersion`. In a transient,
@@ -137,9 +137,9 @@ still does not integrate, and the engine knows nothing about lines. The model co
 for the telegraph equations and from recursive convolution with joined pieces of the past, not from the source of ngspice.
 Coupled lines could use the same parts, with one mode for each conductor.
 
-**Classic transistors.** The levels 1 to 3 differ in the equations of the channel alone, one module each, and share junctions, series
+**Classic transistors.** The levels 1 to 3 and 6 differ in the equations of the channel alone, one module each, and share junctions, series
 resistances, gate charge and noise. They were written from the published descriptions and from measurements of the ngspice program. A
-further level needs a new variant of `Channel`. The same gate charge could serve the MOS levels 6 and 9.
+further level needs a new variant of `Channel`. Level 9 has no equations of its own: ngspice gives the results of level 3.
 
 **VBIC.** The bipolar transistor of level 4 and 9 was written from the published descriptions by McAndrew and others, who call the model
 public domain, and from measurements of the ngspice program. Seven controls, six voltages and the temperature, carry the

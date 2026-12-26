@@ -102,9 +102,7 @@ impl Scopes {
                 Some(defaults.inductance.is_some())
             }
             (Dialect::Ngspice, ..) => None,
-            (Dialect::Pspice | Dialect::Hspice, "nmos" | "pmos", "level") => {
-                self.check_level(scope, kind, name, values)
-            }
+            (_, "nmos" | "pmos", "level") => self.check_level(scope, kind, name, values),
             (Dialect::Pspice, "npn" | "pnp", "level")
             | (Dialect::Hspice, "njf" | "pjf", "level") => {
                 self.check_level(scope, kind, name, values)
@@ -132,8 +130,11 @@ impl Scopes {
         let is_other = match (self.dialect, kind) {
             (_, "njf" | "pjf") => level == Some(2.0),
             (_, "npn" | "pnp") => level == Some(4.0) || level == Some(9.0),
-            (Dialect::Pspice, _) => level == Some(8.0),
-            _ => level == Some(8.0) || level == Some(14.0),
+            // Level 6 is BSIM3 version 2 in PSpice and of Lattin, Jenkins and
+            // Grove in HSPICE. Level 9 is for silicon on insulator in LTspice.
+            (Dialect::Pspice, _) => matches!(level, Some(6.0 | 8.0 | 9.0)),
+            (Dialect::Hspice, _) => matches!(level, Some(6.0 | 8.0 | 9.0 | 14.0)),
+            _ => level == Some(9.0),
         };
         if !is_other {
             return level.is_none().then_some(false);
@@ -141,6 +142,7 @@ impl Scopes {
         let hint = match kind {
             "npn" | "pnp" => "a VBIC card needs another dialect",
             "njf" | "pjf" => "a Parker-Skellern card needs another dialect",
+            _ if matches!(level, Some(6.0 | 9.0)) => "a card of ngspice needs another dialect",
             _ => "use 49 for BSIM3 or 54 for BSIM4",
         };
         let message = format!(

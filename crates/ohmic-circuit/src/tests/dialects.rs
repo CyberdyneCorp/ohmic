@@ -696,6 +696,12 @@ fn levels_that_mean_another_model_are_errors() {
         |dialect, level| codes_as(dialect, &format!("M1 a a 0 0 m\n.model m NMOS(LEVEL={level})"));
     assert_eq!(codes(Pspice, "8"), ["E0613"]);
     assert_eq!((codes(Hspice, "8"), codes(Hspice, "14")), (vec!["E0613"], vec!["E0613"]));
+    for (dialect, level) in [(Pspice, "6"), (Pspice, "9"), (Hspice, "6"), (Ltspice, "9")] {
+        assert_eq!(codes(dialect, level), ["E0613"], "{dialect} {level}");
+    }
+    for (dialect, level) in [(Ltspice, "6"), (Ngspice, "6"), (Ngspice, "9")] {
+        assert!(codes(dialect, level).is_empty(), "{dialect} {level}");
+    }
     for (dialect, level) in [(Ltspice, "8"), (Hspice, "49"), (Pspice, "1"), (Ngspice, "8")] {
         assert!(codes(dialect, level).is_empty(), "{dialect} {level}");
     }

@@ -105,7 +105,7 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Bipolar transistor | `Q1 c b e [substrate [temperature]] model [area]` |
 | JFET | `J1 d g s model [area]` |
 | MESFET | `Z1 d g s model [area] [m= off ic=vds,vgs]` |
-| MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]`; with [levels 1 to 3](#mos-levels-1-to-3), and more for [BSIM](#bsim3-and-bsim4) |
+| MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]`; with [levels 1 to 3 and 9](#mos-levels-1-to-3-and-9), [level 6](#mos-level-6), and more for [BSIM](#bsim3-and-bsim4) |
 | Power MOSFET | `M1 d g s model [m= temp= dtemp= off ic=vds,vgs]`, or `M1 d g s tj tc model thermal`; see [VDMOS](#power-mosfets) |
 | Lossless transmission line | `T1 a b c d z0= td=`, or `z0= f= [nl=]`, `[ic=v1,i1,v2,i2]`; see [lines](#transmission-lines) |
 | Lossy transmission line | `O1 a b c d model [ic=v1,i1,v2,i2]` |
@@ -174,7 +174,7 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | `npn`, `pnp` | Gummel-Poon, level 1, and [VBIC](#vbic), level 4 or 9 |
 | `njf`, `pjf` | Shichman-Hodges, level 1, and [Parker-Skellern](#jfets-of-level-2), level 2 |
 | `nmf`, `pmf` | [MESFET](#mesfets) of Statz, level 1 |
-| `nmos`, `pmos` | [Levels 1 to 3](#mos-levels-1-to-3), of which 1 is the default, and [BSIM3 and BSIM4](#bsim3-and-bsim4) |
+| `nmos`, `pmos` | [Levels 1 to 3 and 9](#mos-levels-1-to-3-and-9), of which 1 is the default, [level 6](#mos-level-6), and [BSIM3 and BSIM4](#bsim3-and-bsim4) |
 | `vdmos`, `vdmosn`, `vdmosp` | [Vertical power MOSFET](#power-mosfets) with its body diode |
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
 | `vswitch`, `iswitch` | Switches of PSpice for `S` and `W`, whose resistance moves smoothly from `roff` (1e6) at `voff` (0) to `ron` (1) at `von` (1). `ioff` (0) and `ion` (1m) for `W` |
@@ -253,7 +253,7 @@ compares a transistor with and without self-heating.
 `vrt`, the depletion of the whole collector, and `ebbe` are errors unless they are zero. `vers`, `vref` and ratings such as
 `bvce` have no effect and give a warning; `vers=1.2` does not.
 
-### MOS levels 1 to 3
+### MOS levels 1 to 3 and 9
 
 ```spice
 M1 d g s b nch w=3u l=1u ad=9p as=9p pd=12u ps=12u
@@ -266,6 +266,7 @@ M1 d g s b nch w=3u l=1u ad=9p as=9p pd=12u ps=12u
 | 1 | Square law of Shichman and Hodges |
 | 2 | Bulk charge along the channel, after Vladimirescu and Liu |
 | 3 | Semi-empirical, for short channels, after the same authors. The level of most vendor libraries |
+| 9 | The same as level 3 |
 
 | Parameters (default) | Level | Meaning |
 | --- | --- | --- |
@@ -285,7 +286,34 @@ M1 d g s b nch w=3u l=1u ad=9p as=9p pd=12u ps=12u
 | `kf`, `af`, `nlev` (2), `gdsnoi` | all | Noise |
 
 A parameter of another of these levels, and `utra`, has no effect and gives a warning. The gate charge depends on the
-analysis; see [accuracy](accuracy.md#gate-charge). The example `examples/level3_inverter.cir` uses level 3.
+analysis; see [accuracy](accuracy.md#gate-charge). The example `examples/level3_inverter.cir` uses level 3. Level 9 of ngspice is
+called a modified level 3, but its currents and capacitances are those of level 3, so there is one model for both. The
+column for level 3 holds for level 9, too.
+
+### MOS level 6
+
+```spice
+.model nch nmos(level=6 vto=0.8 kc=50u nc=1.2 kv=0.9 nv=0.6 gamma=0.4 phi=0.7 lambda=0.03 tox=20n)
+```
+
+The power law of T. Sakurai and A. R. Newton (IEEE Transactions on Electron Devices 38, 1991) for short channels, with few
+parameters that can be read from measured curves. With `vov` = `vgs - von`:
+
+- `von = vto + gamma (sqrt(phi - vbs) - sqrt(phi)) - gamma1 vbs - sigma vds`
+- `vdsat = kv vov^nv`
+- `id = kc (w/l) vov^nc (1 + (lambda - lambda1 vbs) vds)`, below `vdsat` times `(2 - vds/vdsat) vds/vdsat`
+
+| Parameter (default) | Meaning |
+| --- | --- |
+| `kc` (50u), `nc` (1) | Factor and exponent of the current. With `tox`, `kc` is half of `uo` times the oxide capacitance |
+| `kv` (2), `nv` (0.5) | Factor and exponent of the saturation voltage |
+| `lambda` or `lambda0`, `lambda1` | Channel-length modulation, and what a bulk voltage adds to it. `lambda0` counts before `lambda` |
+| `gamma1`, `sigma` | Threshold by the bulk and by the drain voltage, linear |
+| `vto`, `gamma`, `phi`, `tox`, `uo`, `nsub`, `nss`, `tpg`, `ld`, `wd` | As at level 1 |
+| `kf`, `af`, `nlev` (2) | Noise as at level 1, without `nlev=3` |
+
+Resistances, junctions and overlaps are those of the other levels. There is no current below the threshold. `nvth` and `ps`
+have no effect in ngspice, nor here, and give a warning. The example `examples/power_law_inverter.cir` uses this level.
 
 ### JFETs of level 2
 

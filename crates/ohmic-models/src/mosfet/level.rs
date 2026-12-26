@@ -1,4 +1,4 @@
-//! The parameters in which levels 1, 2 and 3 differ.
+//! The parameters in which the levels differ.
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
@@ -9,7 +9,9 @@ use super::card::SILICON;
 use super::depletion::DepletionLaw;
 use super::empirical::EmpiricalLaw;
 use super::law::Channel;
+use super::power::{PowerCard, PowerLaw};
 use super::square::SquareLaw;
+use crate::channel_noise::ChannelNoise;
 use crate::params::Reader;
 use crate::physics::{CHARGE, VACUUM_PERMITTIVITY, band_gap, thermal_voltage};
 
@@ -25,7 +27,9 @@ const FEEDBACK: f64 = 8.15e-22;
 pub(super) enum Physics {
     Square,
     Depletion,
+    /// Level 3, and level 9, whose results in ngspice are those of level 3.
     Empirical,
+    Power,
 }
 
 impl Physics {
@@ -36,18 +40,25 @@ impl Physics {
             Ok(Self::Square)
         } else if level == 2.0 {
             Ok(Self::Depletion)
-        } else if level == 3.0 {
+        } else if level == 3.0 || level == 9.0 {
             Ok(Self::Empirical)
+        } else if level == 6.0 {
+            Ok(Self::Power)
         } else {
             let message =
-                format!("`level` = {level} is not supported; use 1, 2, 3, {OTHER_LEVELS}");
+                format!("`level` = {level} is not supported; use 1, 2, 3, 6, 9, {OTHER_LEVELS}");
             Err(reader.error(message))
         }
     }
 
-    /// Default of `tox`. Level 1 does without an oxide.
+    /// Whether the card may be without an oxide, as at levels 1 and 6.
+    fn is_plain(self) -> bool {
+        matches!(self, Self::Square | Self::Power)
+    }
+
+    /// Default of `tox`.
     pub(super) fn oxide_thickness(self) -> f64 {
-        if self == Self::Square { 0.0 } else { 1e-7 }
+        if self.is_plain() { 0.0 } else { 1e-7 }
     }
 
     /// Intrinsic carrier density at the temperature of the parameters. Only
@@ -64,13 +75,39 @@ impl Physics {
 
     /// Default of `mjsw`.
     pub(super) fn side_grading(self) -> f64 {
-        if self == Self::Square { 0.5 } else { 0.33 }
+        if self.is_plain() { 0.5 } else { 0.33 }
+    }
+
+    /// Reads the factor of the current: `kp`, or `kc` of level 6, which is half
+    /// as large for the same mobility. `ideal` is the mobility times the oxide.
+    pub(super) fn transconductance(
+        self,
+        reader: &mut Reader<'_>,
+        ideal: Option<f64>,
+    ) -> SimResult<f64> {
+        if self == Self::Power {
+            reader.magnitude(&["kc"], ideal.map_or(5e-5, |ideal| 0.5 * ideal))
+        } else {
+            reader.magnitude(&["kp"], ideal.unwrap_or(2e-5))
+        }
+    }
+
+    /// The values of `nlev`, the default first. The thermal noise of `nlev=3`
+    /// is that of a square law.
+    pub(super) fn noise_laws(self) -> &'static [i32] {
+        if self == Self::Power { &[2, 0, 1] } else { &[2, 0, 1, 3] }
+    }
+
+    /// The thermal noise of the channel for one value of `nlev`.
+    pub(super) fn channel_noise(self, r: &mut Reader<'_>, law: i32) -> SimResult<ChannelNoise> {
+        let coefficient = if self == Self::Power { 1.0 } else { r.or(&["gdsnoi"], 1.0)? };
+        Ok(ChannelNoise { by_region: law == 3, coefficient })
     }
 
     /// The error for a parameter that a card without `level` does not have.
     pub(super) fn missing_level(name: &str) -> String {
         format!(
-            "unknown parameter `{name}`; a card without `level` is level 1, use 2, 3, {OTHER_LEVELS}"
+            "unknown parameter `{name}`; a card without `level` is level 1, use 2, 3, 6, 9, {OTHER_LEVELS}"
         )
     }
 }
@@ -81,14 +118,17 @@ pub(crate) fn why_ignored(card: &ModelCard, name: &str) -> Option<&'static str> 
         return None;
     }
     let level = card.params.number("level")?;
+    let is_empirical = level == 3.0 || level == 9.0;
     if level == 2.0 && ONLY_EMPIRICAL.contains(&name) {
         Some("only level 3 uses it")
-    } else if level == 3.0 && name == "lambda" {
-        Some("only levels 1 and 2 use it; `kappa` is the parameter of level 3")
-    } else if level == 3.0 && ONLY_DEPLETION.contains(&name) {
+    } else if is_empirical && name == "lambda" {
+        Some("only levels 1, 2 and 6 use it; `kappa` is the parameter of level 3")
+    } else if is_empirical && ONLY_DEPLETION.contains(&name) {
         Some("only level 2 uses it")
-    } else if (level == 2.0 || level == 3.0) && name == TRANSVERSE {
+    } else if (level == 2.0 || is_empirical) && name == TRANSVERSE {
         Some("SPICE3, ngspice and PSpice do not use it")
+    } else if level == 6.0 && UNUSED_POWER.contains(&name) {
+        Some("ngspice reads it, but its level 6 does not use it")
     } else {
         None
     }
@@ -97,6 +137,7 @@ pub(crate) fn why_ignored(card: &ModelCard, name: &str) -> Option<&'static str> 
 const ONLY_EMPIRICAL: [&str; 3] = ["eta", "theta", "kappa"];
 const ONLY_DEPLETION: [&str; 3] = ["ucrit", "uexp", "neff"];
 const TRANSVERSE: &str = "utra";
+const UNUSED_POWER: [&str; 2] = ["nvth", "ps"];
 
 /// Parameters of levels 2 and 3 alone.
 #[derive(Clone, Copy, Debug)]
@@ -151,6 +192,7 @@ pub(super) enum Level {
         degradation: f64,
         field_factor: f64,
     },
+    Power(PowerCard),
 }
 
 /// What every level needs to know about a transistor at its temperature.
@@ -184,6 +226,9 @@ impl Level {
         if physics == Physics::Square {
             return Ok(Self::Square { modulation: r.magnitude(&["lambda"], 0.0)? });
         }
+        if physics == Physics::Power {
+            return Self::read_power(r);
+        }
         let Some(oxide) = oxide else {
             return Err(r.error("`tox` must be greater than zero"));
         };
@@ -212,11 +257,23 @@ impl Level {
         })
     }
 
+    fn read_power(r: &mut Reader<'_>) -> SimResult<Self> {
+        r.ignore(&UNUSED_POWER)?;
+        let modulation = r.magnitude(&["lambda"], 0.0)?;
+        Ok(Self::Power(PowerCard {
+            voltage: [r.positive(&["kv"], 2.0)?, r.magnitude(&["nv"], 0.5)?],
+            exponent: r.positive(&["nc"], 1.0)?,
+            linear_body: r.or(&["gamma1"], 0.0)?,
+            feedback: r.or(&["sigma"], 0.0)?,
+            modulation: [r.magnitude(&["lambda0"], modulation)?, r.or(&["lambda1"], 0.0)?],
+        }))
+    }
+
     /// `lambda`, where the noise of the channel follows it.
     pub(super) fn modulation(&self) -> f64 {
         match *self {
             Self::Square { modulation } => modulation,
-            Self::Depletion { .. } | Self::Empirical { .. } => 0.0,
+            Self::Depletion { .. } | Self::Empirical { .. } | Self::Power(_) => 0.0,
         }
     }
 
@@ -224,14 +281,11 @@ impl Level {
     pub(super) fn channel(&self, common: &Common) -> Channel {
         let &Common { built_in, body_effect, surface_potential, thermal, gain, .. } = common;
         let &Common { width, length, mobility, oxide, depletion, .. } = common;
+        let square =
+            |modulation| SquareLaw { built_in, body_effect, surface_potential, gain, modulation };
         match *self {
-            Self::Square { modulation } => Channel::Square(SquareLaw {
-                built_in,
-                body_effect,
-                surface_potential,
-                gain,
-                modulation,
-            }),
+            Self::Square { modulation } => Channel::Square(square(modulation)),
+            Self::Power(card) => Channel::Power(PowerLaw { card, square: square(0.0) }),
             Self::Depletion {
                 short,
                 modulation,
