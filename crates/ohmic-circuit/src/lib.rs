@@ -13,6 +13,7 @@ pub mod code;
 mod command;
 pub mod context;
 mod declare;
+mod detach;
 mod draws;
 mod elaborate;
 mod element;
@@ -217,7 +218,8 @@ fn build(
         return None;
     }
     let drafts = std::mem::take(&mut elaborator.drafts);
-    let specs: Vec<ElementSpec> = drafts.into_iter().map(|draft| draft.spec).collect();
+    let (specs, ports): (Vec<ElementSpec>, Vec<_>) =
+        drafts.into_iter().map(|draft| (draft.spec, draft.ports)).unzip();
     let of_line = |line: &LineInstance| match &line.law {
         LineLaw::Lossy(card) => Some((line.name.clone(), card.name.clone())),
         LineLaw::Lossless { .. } => None,
@@ -245,14 +247,28 @@ fn build(
     };
     let events = build_code_models(elaborator, sources, &specs, &mut layout, &mut batches)?;
     let requests = std::mem::take(&mut elaborator.requests);
+    let topology = layout.finish();
+    let wants_currents = elaborator.scopes.context.terminal_currents;
+    let detached = wants_currents.then(|| {
+        detach::detach(&detach::Source {
+            specs: &specs,
+            ports: &ports,
+            instances: &elaborator.main_instances,
+            layout: &elaborator.layout,
+            options: &options,
+            outside: &outside,
+            topology: &topology,
+        })
+    });
     let circuit = Circuit {
         title: requests.title.unwrap_or_else(|| sources.title.clone()),
-        topology: layout.finish(),
+        topology,
         batches,
         options,
         nodesets: requests.nodesets,
         initial_conditions: requests.initial_conditions,
         events,
+        detached: detached.flatten().map(Box::new),
     };
     let derived = known(elaborator, &circuit, requests.derived);
     let mut saves = requests.saves;

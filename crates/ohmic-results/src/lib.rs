@@ -183,6 +183,14 @@ pub trait ResultSink: Send {
     /// Adds a row: one value per variable, or two when the table is complex.
     fn row(&mut self, row: &[f64]) -> SimResult<()>;
 
+    /// Takes the currents into the terminals that a circuit reports, in their
+    /// order, for the row before. Only operating points and transient analyses
+    /// send them, and only for a circuit that was compiled for it. `at` is the
+    /// time, or zero. Most sinks have no use for them.
+    fn terminal_currents(&mut self, _at: f64, _currents: &[f64]) -> SimResult<()> {
+        Ok(())
+    }
+
     /// Ends the table. It is not called when the analysis fails, so rows
     /// already received stay readable as a partial result.
     fn end(&mut self) -> SimResult<()>;
@@ -197,6 +205,10 @@ impl<S: ResultSink + ?Sized> ResultSink for &mut S {
         (**self).row(row)
     }
 
+    fn terminal_currents(&mut self, at: f64, currents: &[f64]) -> SimResult<()> {
+        (**self).terminal_currents(at, currents)
+    }
+
     fn end(&mut self) -> SimResult<()> {
         (**self).end()
     }
@@ -209,6 +221,10 @@ impl<S: ResultSink + ?Sized> ResultSink for Box<S> {
 
     fn row(&mut self, row: &[f64]) -> SimResult<()> {
         (**self).row(row)
+    }
+
+    fn terminal_currents(&mut self, at: f64, currents: &[f64]) -> SimResult<()> {
+        (**self).terminal_currents(at, currents)
     }
 
     fn end(&mut self) -> SimResult<()> {

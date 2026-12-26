@@ -245,6 +245,9 @@ impl Session {
             if batch.set_parameter(instance, parameter, *value)? {
                 // Values derived from temperature may depend on the parameter.
                 batch.set_temperature(&circuit.options)?;
+                if let Some(detached) = &mut circuit.detached {
+                    detached.alter(instance, parameter, *value)?;
+                }
                 self.altered.retain(|old| (&old.instance, &old.parameter) != (instance, parameter));
                 self.altered.push(setting.clone());
                 return Ok(());

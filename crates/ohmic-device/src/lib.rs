@@ -14,6 +14,7 @@
 //! `v(first) - v(second) - E = 0`; an inductor uses `q = -L i` for `E`.
 
 pub mod circuit;
+pub mod detached;
 pub mod element;
 pub mod event;
 pub mod groups;
@@ -27,6 +28,7 @@ pub use circuit::{
     AnalysisSpec, BalanceRequest, Circuit, DcSweep, Drive, FrequencySweep, PeriodicRequest, Probe,
     SweepScale, Tone,
 };
+pub use detached::{Detached, Terminal};
 pub use element::{
     BoundExpression, ElementKind, ElementSpec, ExpressionInputs, ModelCard, ParamSet, ParamValue,
     PortSpec, SizeBin, SourceSpec, Waveform,
