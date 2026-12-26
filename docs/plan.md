@@ -137,14 +137,27 @@ About 30 decks moved to the third row because the first message was about someth
 | Reason | Decks |
 | --- | --- |
 | The script simulates nothing. ngspice reports an error for 25 of them, too | 28 |
-| Commands that Ohmic lacks: `osdi_bind`, `pss`, load-pull, `circbyline`, `label` and others | 27 |
+| Commands that Ohmic lacks: `osdi_bind`, `pss`, load-pull and others. `circbyline`, `label` and more exist since then | 27 |
 | Digital libraries and nodes that are digital and analog. ngspice refuses 19 of them | 21 |
 | Models that are not defined under their own name, most of them binned BSIM models | 19 |
 | MOSFETs with three nodes (`VDMOS`) | 17 |
 | `shell`, which is off by default | 9 |
-| `ddt()` and `agauss()` in expressions | 4 |
+| `ddt()` in expressions, and `agauss()`, which exists since then | 4 |
 
 A deck can count in several rows.
+
+A second survey counts all 602 files ending in `.cir`, `.sp`, `.net` or `.spice` or with a script, also those that are
+only parts of a netlist. Before and after the work on random functions, several circuits, `goto`, digital nodes in
+scripts and computed outputs:
+
+| Outcome | Before | After | ngspice 47, 60 s |
+| --- | --- | --- | --- |
+| Runs, of 420 with a script | 86 | 95 | 284 |
+| Runs, of 182 without | 23 | 24 | 69 |
+| Stopped after 12 s | 1 | 1 | 39 |
+
+Of what remains, `stop` and `resume`, `psd`, `show`, `mtimeavg` and `snload` are commands and functions of
+scripts. Most other decks need a model or a file.
 
 ## Parallel work
 
