@@ -5,7 +5,6 @@ use ohmic_device::{EventSide, LevelChange, Restless};
 
 use crate::bridge::{Adc, Dac, Ramp};
 use crate::kernel::Kernel;
-use crate::logic::State;
 use crate::model::{Post, When};
 
 /// How a digital node shows in the analog equations.
@@ -51,7 +50,7 @@ impl Digital {
             let is_affected =
                 dac.inputs.iter().any(|(node, _)| self.kernel.changed().contains(node));
             let old = dac.ramp;
-            if is_affected && dac.aim(time, dac.target(|node| self.kernel.state(node))) {
+            if is_affected && dac.follow(time, |node| self.kernel.state(node)) {
                 self.undo.push((index, old));
                 disturbed = true;
             }
@@ -81,13 +80,13 @@ impl EventSide for Digital {
         let before = self.drives.clone();
         for adc in &mut self.adcs {
             adc.value = adc.input.read(x);
-            adc.level = adc.thresholds.classify(adc.value, adc.level);
-            self.kernel.force(adc.driver, State::strong(adc.level));
+            adc.held = adc.scale.classify(adc.value, adc.held);
+            self.kernel.force(adc.driver, adc.state(adc.held.level));
         }
         self.kernel.settle().map_err(|node| Restless(self.nodes[node].unknown))?;
         self.show_levels();
         for dac in &mut self.dacs {
-            dac.ramp = Ramp::constant(dac.target(|node| self.kernel.state(node)));
+            dac.rest(|node| self.kernel.state(node));
             self.drives[dac.slot.index()] = dac.ramp.value(0.0);
         }
         self.undo.clear();
@@ -172,7 +171,7 @@ impl EventSide for Digital {
                 let post = Post { output: 0, state: crossing.state, when: When::At(at) };
                 self.kernel.post(adc.driver, time, &post);
             }
-            adc.level = adc.thresholds.classify(value, adc.level);
+            adc.held = adc.scale.classify(value, adc.held);
             adc.value = value;
         }
         self.kernel.commit();
@@ -193,11 +192,12 @@ impl EventSide for Digital {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bridge::Sense;
-    use crate::logic::Level;
+    use crate::bridge::{Curve, Scale, Sense, Slope, Thresholds};
+    use crate::kernel::Input;
+    use crate::logic::{Level, State};
     use crate::model::{Function, Gate, Model};
+    use crate::ranges::Held;
     use crate::timing::Timing;
-    use crate::{bridge::Thresholds, kernel::Input};
 
     /// Input, delay of 1, inverter with a delay of 2, output of 0 to 10 at a
     /// slope of 5.
@@ -216,12 +216,13 @@ mod tests {
         side.drives = vec![0.0; 3];
         let driver = side.kernel.add_driver(nodes[0], false);
         side.adcs.push(Adc {
-            input: Sense { plus: Unknown(3), minus: Unknown::GROUND },
+            input: Sense { plus: Unknown(3), minus: Unknown::GROUND }.into(),
             driver,
-            thresholds: Thresholds { low: 0.5, high: 0.5 },
+            scale: Scale::Thresholds(Thresholds { low: 0.5, high: 0.5 }),
             timing: Timing::same(1.0, false),
+            drive: None,
             value: 0.0,
-            level: Level::Zero,
+            held: Held::at(Level::Zero),
         });
         let timing = Timing::same(2.0, false);
         let gate = Model::Gate(Gate { function, inverted: true, timing });
@@ -232,11 +233,13 @@ mod tests {
         side.dacs.push(Dac {
             inputs: vec![(nodes[1], false)],
             slot: DriveSlot(2),
-            low: 0.0,
-            high: 10.0,
-            undefined: 5.0,
-            rise: 2.0,
-            fall: 2.0,
+            curve: Curve::Slope(Slope {
+                low: 0.0,
+                high: 10.0,
+                undefined: 5.0,
+                rise: 2.0,
+                fall: 2.0,
+            }),
             ramp: Ramp::constant(0.0),
         });
         side

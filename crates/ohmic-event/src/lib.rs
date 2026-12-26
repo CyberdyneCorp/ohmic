@@ -33,6 +33,7 @@ mod model;
 mod noise;
 mod params;
 mod primitive;
+mod ranges;
 mod side;
 mod smooth;
 mod telegraph;
@@ -43,5 +44,8 @@ mod transfer;
 pub use build::{Built, CodeInstance, ReadFile, SizeOf, Surroundings, build};
 pub use catalogue::{Connection, PortInfo, PortKind, models, ports};
 pub use logic::{Level, State, Strength};
-pub use primitive::{DelayChoice, DigitalOptions, Primitive, Primitives, Shape};
+pub use primitive::{
+    DelayChoice, DigitalInput, DigitalOptions, DigitalOutput, HALF_WAY, Primitive, Primitives,
+    Reference, Shape,
+};
 pub use telegraph::{LineInstance, LineLaw};

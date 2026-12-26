@@ -5,7 +5,11 @@ use ohmic_event::{DelayChoice, Level, Primitive, Shape};
 
 use super::*;
 
-const MODELS: &str = ".model t ugate(tplhty=1n)\n.model f ueff()\n.model io uio()\n";
+const MODELS: &str = ".model t ugate(tplhty=1n)\n.model f ueff()\n.model io uio()\n\
+                      .model in dinput(s0name=0 s0rlo=1 s0rhi=1k s1name=1 s1rlo=1k s1rhi=1 \
+                      s2name=X s2rlo=1 s2rhi=1 s3name=R s3rlo=1 s3rhi=1 s4name=F s4rlo=1 s4rhi=1 \
+                      s5name=Z s5rlo=1meg s5rhi=1meg chi=2p)\n\
+                      .model out doutput(s0name=0 s0vlo=0 s0vhi=1 rload=5k)\n";
 
 fn compile_digital(body: &str) -> Compiled {
     let context = LoadContext { dialect: Some(Dialect::Pspice), ..LoadContext::default() };
@@ -142,11 +146,21 @@ fn mistakes_are_reported() {
         ("U1 INV p g a b f io", "E0607", "needs `ugate`"),
         ("U1 INV p g a b none io", "E0606", "not defined"),
         ("U1 INV p g a b t t", "E0607", "needs `uio`"),
-        ("U1 INV p g a 0 t io", "E0609", "ground"),
         ("U1 INV p g a b t io MNTYMXDLY=4", "E0605", "worst case"),
         ("U1 INV p g a b t io MNTYMXDLY=7", "E0605", "choose 1"),
         ("U1 INV p g a b t io IO_LEVEL=5", "E0605", "0 to 4"),
         ("U1 INV p g a b t io LEVEL=5", "E0603", "`level`"),
+        ("U1 INV $G_DPWR $G_DGND a b t io\nR1 a 0 1\nR2 $D_HI 0 1", "E0609", "`$d_hi` is digital"),
+        ("U1 INV p 0 a b t io\nR1 a 0 1", "E0609", "the supply node `p`"),
+        ("N1 a 0 v in d io", "E0602", "`dgtlnet=`"),
+        ("N1 a 0 v in dgtlnet=d", "E0602", "an I/O model"),
+        ("N1 a 0 v in dgtlnet=d io signame=x", "E0603", "`signame`"),
+        ("N1 a 0 v in dgtlnet=d io 5", "E0604", "not expected"),
+        ("N1 a 0 v in dgtlnet=0 io", "E0609", "ground"),
+        ("N1 a 0 v out dgtlnet=d io", "E0607", "needs `dinput`"),
+        ("O1 a 0 out signame=x", "E0602", "files are not supported"),
+        ("O1 a 0 in dgtlnet=d io", "E0607", "needs `doutput`"),
+        ("O1 a 0 out dgtlnet=d io\nR1 d 0 1", "E0609", "`d` is digital"),
         (".options DIGMNTYMX=4", "E0605", "worst case"),
         (".options DIGTYMXSCALE=0.5", "E0605", "1 or more"),
         (".options DIGIOLVL=0", "E0605", "1 to 4"),
@@ -168,4 +182,89 @@ fn only_pspice_has_digital_devices() {
     let body = ".subckt s a\nR1 a $d_hi 1\nR2 $d_hi 0 1\n.ends\nX1 a s";
     let compiled = compile_in(body, &[], &context);
     assert_eq!(compiled.terminals("x1.r1"), ["a", "x1.$d_hi"]);
+}
+
+/// A pin on an analog node moves to a node of its own.
+#[test]
+fn interfaces_have_names() {
+    let mut compiled = clean_digital(
+        ".model load uio(inld=2p outld=3p)\n\
+         U1 AND(2) $G_DPWR $G_DGND a a y t load\nU2 INV vcc 0 y z t io\nU3 INV vcc 0 0 w t io\n\
+         R1 a y 1\nV1 vcc 0 3",
+    );
+    assert_eq!(compiled.terminals("c$a$atod2"), ["a", "$g_dgnd"]);
+    assert_eq!(compiled.terminals("c$y$dtoa"), ["y", "$g_dgnd"]);
+    let digital = compiled.elaborator.primitives.take();
+    let names = |index: usize| compiled.names(&digital.devices[index]);
+    assert_eq!(names(0), ["a$atod", "a$atod2", "y$dtoa"]);
+    assert_eq!(names(1), ["y$atod", "z"]);
+    assert_eq!(names(2), ["0$atod", "w"]);
+    assert_eq!((digital.inputs.len(), digital.outputs.len()), (1, 4));
+    let nodes = digital.inputs[0].nodes.map(|node| compiled.node_name(node));
+    assert_eq!(nodes, ["y", "$g_dgnd", "$g_dpwr"]);
+    assert!(digital.devices[0].leads[0].is_some() && digital.devices[1].leads[0].is_none());
+}
+
+/// The level selects the subcircuit, which gets those parameters that it has.
+#[test]
+fn the_model_names_the_interface() {
+    let body = "\
+.model named uio(atod1=in1 atod2=in2 dtoa2=\"OUT2\" digpower=feed drvh=70 inld=4p)
+.subckt in1 a d p g params: capacitance=1p
+O1 a g out dgtlnet=d io
+Cin a g {capacitance}
+.ends
+.subckt in2 a d p g optional: extra=other
+O1 a g out dgtlnet=d io
+R2 extra 0 1
+.ends
+.subckt out2 d a p g params: drvh=1 drvl=2
+N1 a g p in dgtlnet=d io
+Rh p g {drvh}
+Rl p g {drvl}
+.ends
+.subckt feed g
+Vp $G_DPWR g 4
+Vg $G_DGND g 1
+.ends
+U1 INV $G_DPWR $G_DGND a mid t named
+U2 INV $G_DPWR $G_DGND a b t named IO_LEVEL=2
+R1 a b 1
+";
+    let resistance = |compiled: &Compiled, name: &str| match compiled.spec(name).kind {
+        ElementKind::Resistor { value } => value,
+        ref other => panic!("{other:?}"),
+    };
+    let compiled = clean_digital(body);
+    assert_eq!(compiled.terminals("x$a$atod.cin"), ["a", "$g_dgnd"]);
+    let capacitor = &compiled.spec("x$a$atod.cin").kind;
+    assert!(matches!(capacitor, ElementKind::Capacitor { value: Some(4e-12) }), "{capacitor:?}");
+    assert_eq!(compiled.terminals("x$a$atod2.r2"), ["other", "0"]);
+    assert_eq!(resistance(&compiled, "x$b$dtoa.rh"), Some(70.0));
+    assert_eq!(resistance(&compiled, "x$b$dtoa.rl"), Some(50.0));
+    assert_eq!(resistance(&compiled, "x$a$atod.o1#rload"), Some(5e3));
+    assert_eq!(compiled.terminals("x$b$dtoa.n1#chi"), ["b", "$g_dpwr"]);
+    assert_eq!(compiled.terminals("x$feed.vg"), ["$g_dgnd", "0"]);
+    // The options select the level of all other devices.
+    let body = format!(".options digiolvl=2\n{body}");
+    assert_eq!(clean_digital(&body).terminals("x$a$atod.r2"), ["other", "0"]);
+    // A supply that the netlist drives stays as it is.
+    let compiled = clean_digital(&format!("{body}V1 $G_DPWR 0 3\nV2 $G_DGND 0 0"));
+    assert!(!compiled.elaborator.elements.contains_key("x$feed.vg"));
+}
+
+#[test]
+fn an_interface_must_fit() {
+    let deck = |ports: &str, inside: &str| {
+        problem(&format!(
+            ".model named uio(atod1=part)\n.subckt part {ports}\n{inside}\nR9 a 0 1\n.ends\n\
+             U1 INV $G_DPWR $G_DGND a b t named\nR1 a 0 1"
+        ))
+    };
+    assert_eq!(
+        deck("a d", "").1,
+        "`part` has 2 ports, but the interface of a digital device needs 4"
+    );
+    let (code, message) = deck("a d p g", "R2 d 0 1");
+    assert!(code == "E0609" && message.contains("even behind its interface"), "{message}");
 }

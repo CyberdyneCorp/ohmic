@@ -1,20 +1,21 @@
 # Digital devices of PSpice
 
-In the PSpice [dialect](dialects.md) `U` elements are digital devices. They run on the same event engine as the
-[digital parts](mixed-signal.md) of XSPICE. In the other dialects `U` is a line.
+In the PSpice [dialect](dialects.md) `U` elements are digital devices, and `N` and `O` join digital nodes with analog
+ones. They run on the same event engine as the [digital parts](mixed-signal.md) of XSPICE. In the other dialects `U` and
+`O` are lines.
 
 ```spice deck
-A ring of three gates that a level starts, and a counter behind it
+A ring of three gates that a voltage starts, a counter behind it, and a load
 .options dialect=pspice DIGINITSTATE=0
-V1 start 0 PWL(0 0 20n 0 21n 3)
-A1 [start] [go] probe
+V1 go 0 PWL(0 0 20n 0 21n 5)
 UNAND NAND(2)  $G_DPWR $G_DGND  go ring a            T_GATE IO_CMOS
 UBUF  BUFA(2)  $G_DPWR $G_DGND  a b  b ring          T_GATE IO_CMOS
 UCNT  JKFF(1)  $G_DPWR $G_DGND  $D_HI $D_HI ring $D_HI $D_HI  half $D_NC  T_FF IO_CMOS
+RLOAD half 0 1k
+CLOAD half 0 50p
 .model T_GATE  UGATE(TPLHTY=10n TPHLTY=8n)
 .model T_FF    UEFF(TPCLKQLHTY=12n TPCLKQHLTY=15n)
 .model IO_CMOS UIO(DRVH=100 DRVL=80 INLD=5p)
-.model probe   adc_bridge(in_low=1 in_high=2)
 .tran 1n 400n
 .print tran v(ring) v(half)
 .end
@@ -43,11 +44,49 @@ When preset and clear are both active, or s and r of an open latch, both outputs
 
 `$D_HI`, `$D_LO` and `$D_X` are nodes with the level 1, 0 and unknown, and `$D_NC` is no connection. They mean the
 same in every subcircuit, as does every name that begins with `$G_`. An `OPTIONAL:` port of a `.subckt` takes the node
-after its `=` when an instance leaves it out. Where a part passes `$G_DPWR` and `$G_DGND` on and the netlist
-does not drive them, they are at 5 V and 0 V, through the sources `v$g_dpwr` and `v$g_dgnd`.
+after its `=` when an instance leaves it out.
 
 These types are errors that name them: `NBTG`, `PBTG`, `PLAND` and the other logic arrays, `ROM`, `RAM`, `ADC`, `DAC`,
 `STIM`, `FSTIM`, `LOGICEXP`, `PINDLY`, `CONSTRAINT`.
+
+## Digital and analog nodes together
+
+A node is analog when anything but a `U` is connected to it, ground included. Each pin of a `U` on such a node moves to a
+digital node of its own, as in PSpice, and an interface joins the two. The analog node keeps its name. The digital ones
+are called `out$dtoa` for an output on `out`, `in$atod` for an input on `in`, then `in$atod2` and so on, and
+`v(out$dtoa)` is the signal before the interface.
+
+The I/O model names the subcircuit of the interface: `ATOD1` to `ATOD4` and `DTOA1` to `DTOA4`. `IO_LEVEL` selects the
+number; with 0 or without it, `.options DIGIOLVL` does, and otherwise it is 1. The subcircuits have the nodes and take
+the parameters of PSpice:
+
+| Interface | Nodes in order | Parameters, if the subcircuit has them |
+| --- | --- | --- |
+| `ATODn` | analog, digital, power, ground | `CAPACITANCE` (`INLD`) |
+| `DTOAn` | digital, analog, power, ground | `DRVL`, `DRVH`, `CAPACITANCE` (`OUTLD`) |
+| `DIGPOWER` | ground | none. It drives the supply nodes, and exists once |
+
+The delays of an output with such a subcircuit are shorter by `TSWLHn` and `TSWHLn`, but not below zero.
+
+**Without these subcircuits** in the netlist Ohmic has simple ones of its own. If the I/O model names one that does not
+exist, a warning says so.
+
+- An input is 1 above half of the supply of its device and 0 below, with the capacitance `INLD`.
+- An output is a resistor to each supply node: `DRVL` to ground for 0, `DRVH` to power for 1, both twice as large for an
+  unknown level, and `DRVZ` to the middle when it is off, with the capacitance `OUTLD`. It switches in 0.1 ns.
+- `$G_DPWR` and `$G_DGND` are at 5 V and 0 V, through the sources `v$g_dpwr` and `v$g_dgnd`, unless the netlist drives
+  them. Any other supply node needs a voltage from the netlist.
+
+The elements inside interfaces are `N` and `O`:
+
+- `Nname node low high model DGTLNET=digital-node io-model [IS=state]` drives an analog node through two resistors. Its
+  model, of type `DINPUT`, has for each state `SnNAME` (`0`, `1`, `X`, `R`, `F` or `Z`, with n from 0 to 19), the
+  resistances `SnRLO` and `SnRHI` to the low and the high node, and the time `SnTSW` in which they are reached, on a
+  logarithmic scale. `CLO` and `CHI` are capacitors beside them. `IS` is the state until the digital node first changes.
+- `Oname node reference model DGTLNET=digital-node io-model` reads a voltage. Its model, of type `DOUTPUT`, has the
+  range `SnVLO` to `SnVHI` of each state. A state stays while the voltage is in its range; then the next one in the
+  list whose range fits follows, so that overlapping ranges give hysteresis. `SXNAME` is the state outside of all
+  ranges; without it the nearest one counts. `RLOAD` and `CLOAD` load the node.
 
 ## Levels and strengths
 
@@ -87,6 +126,11 @@ those that disagree are weaker by at least `DIGOVRDRV` (3); otherwise the node i
 | Setup, hold and pulse widths of the timing models | Reported when they are violated | Not checked. A model that gives any leaves a warning |
 | Ambiguity between the minimum and maximum delays | With `MNTYMXDLY=4` | An error |
 | `TEXT:` of a `.subckt` | Names of files | An error |
+| Nodes that keep their charge when all outputs are off (`TSTOREMN`) | The level fades | Unknown at once, with a warning |
+| Interfaces when the netlist lacks the libraries | An error | Simple ones, see above |
+| A state that the model of an `N` lacks | The simulation stops | `X` stands for `R`, `F` and `Z`, with a warning. 0, 1 and `X` must exist |
+| `N` and `O` that read or write files | Yes | An error |
+| Crossing found by an `O` | To `TIMESTEP` (1 ns) | To a thousandth of that |
 
 The rules come from the PSpice Reference Guide, second online edition, and the PSpice User's Guide, second edition, both
 of 31 May 2000. PSpice itself was not run.

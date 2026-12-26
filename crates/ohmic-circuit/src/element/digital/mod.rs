@@ -3,12 +3,21 @@
 //! `uname type(parameters) power ground nodes... timing-model io-model
 //! [mntymxdly=n] [io_level=n]`. The devices themselves are in `ohmic_event`,
 //! which also names the sources.
+//!
+//! - `bridge` reads `N` and `O`, the devices between digital and analog nodes.
+//! - `interface` adds such devices where a pin of a `U` is on an analog node.
 
+mod bridge;
+mod interface;
+
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use ohmic_base::{Dialect, SourceId, Span, Unknown};
 use ohmic_device::{ElementKind, ElementSpec, Layout as _, ModelCard, ParamSet, SourceSpec};
-use ohmic_event::{DelayChoice, DigitalOptions, Level, Primitive, Primitives, Shape};
+use ohmic_event::{
+    DelayChoice, DigitalInput, DigitalOptions, DigitalOutput, Level, Primitive, Primitives, Shape,
+};
 use ohmic_syntax::{Arg, Element, Group, Value, Word};
 
 use super::Parts;
@@ -30,9 +39,26 @@ const OPEN: &str = "$d_nc";
 #[derive(Default)]
 pub(crate) struct Digital {
     devices: Vec<Primitive>,
+    /// Where each of the devices is.
+    places: Vec<Place>,
+    inputs: Vec<DigitalInput>,
+    outputs: Vec<DigitalOutput>,
     options: Options,
     constants: Vec<(Unknown, Level)>,
+    /// How many digital nodes got their names from the same analog one.
+    interfaces: HashMap<String, usize>,
     open: Vec<Unknown>,
+}
+
+/// What a device needs where one of its pins is on an analog node.
+#[derive(Clone)]
+struct Place {
+    scope: ScopeId,
+    span: Span,
+    /// The power and the ground node.
+    supply: [Word; 2],
+    /// `IO_LEVEL`, unless it is the one of the options.
+    level: Option<u8>,
 }
 
 /// The options whose names begin with `DIG`.
@@ -40,11 +66,13 @@ struct Options {
     shared: DigitalOptions,
     /// The delays of devices without `MNTYMXDLY`.
     choice: DelayChoice,
+    /// The interfaces of devices without `IO_LEVEL`.
+    level: u8,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { shared: DigitalOptions::default(), choice: DelayChoice::Typical }
+        Self { shared: DigitalOptions::default(), choice: DelayChoice::Typical, level: 1 }
     }
 }
 
@@ -53,6 +81,8 @@ impl Digital {
     pub(crate) fn take(&mut self) -> Primitives {
         Primitives {
             devices: std::mem::take(&mut self.devices),
+            inputs: std::mem::take(&mut self.inputs),
+            outputs: std::mem::take(&mut self.outputs),
             constants: std::mem::take(&mut self.constants),
             open: std::mem::take(&mut self.open),
             options: self.options.shared,
@@ -89,7 +119,7 @@ impl Elaborator {
             usage,
         };
         let choice = self.delay_choice(&mut parts)?;
-        self.interface_level(&mut parts)?;
+        let level = self.interface_level(&mut parts)?;
         if let Some((key, _)) = parts.args.assigned.first() {
             let message = format!("a digital device has no parameter `{}`", key.name.text);
             self.scopes.error(code::UNKNOWN_PARAMETER, message, key.name.span);
@@ -110,10 +140,8 @@ impl Elaborator {
             self.scopes.error(code::WRONG_PORTS, message, element.span);
             return None;
         }
-        // The supply matters only where a node is analog, too.
-        for _ in 0..2 {
-            self.next_word(&mut parts)?;
-        }
+        // The supply is not a node of the circuit before something needs it.
+        let supply = [self.next_word(&mut parts)?, self.next_word(&mut parts)?];
         let nodes: Option<Vec<Unknown>> =
             (0..nodes).map(|_| self.digital_terminal(&mut parts)).collect();
         let nodes = nodes?;
@@ -131,7 +159,9 @@ impl Elaborator {
         };
         self.register(info, &parts.name)?;
         let name = parts.name;
-        self.primitives.devices.push(Primitive { name, shape, nodes, timing, io, choice });
+        let leads = vec![None; shape.outputs()];
+        self.primitives.devices.push(Primitive { name, shape, nodes, timing, io, choice, leads });
+        self.primitives.places.push(Place { scope, span: element.span, supply, level });
         Some(())
     }
 
@@ -179,14 +209,7 @@ impl Elaborator {
 
     fn digital_terminal(&mut self, parts: &mut Parts<'_>) -> Option<Unknown> {
         let word = self.next_word(parts)?;
-        let node = self.node(parts.scope, &word.text);
-        if node.is_ground() {
-            let message = "ground cannot be a digital node; `$D_LO` is always zero";
-            self.scopes.error(code::WRONG_PORTS, message, word.span);
-            return None;
-        }
-        self.digital.entry(node).or_insert(word.span);
-        Some(node)
+        Some(self.node(parts.scope, &word.text))
     }
 
     /// Reads `mntymxdly`.
@@ -200,13 +223,15 @@ impl Elaborator {
         self.valid(&word, delay_choice(number))
     }
 
-    /// Reads `io_level`, from 1 to 4. Zero is the default.
-    fn interface_level(&mut self, parts: &mut Parts<'_>) -> Option<()> {
+    /// Reads `io_level`, from 1 to 4. Zero, inside, stands for that of the options.
+    #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
+    fn interface_level(&mut self, parts: &mut Parts<'_>) -> Option<Option<u8>> {
         let Some((word, number)) = self.digital_number(parts, "io_level")? else {
-            return Some(());
+            return Some(None);
         };
         let is_good = number.fract() == 0.0 && (0.0..=4.0).contains(&number);
-        self.valid(&word, is_good.then_some(()).ok_or("the interface level is 0 to 4"))
+        self.valid(&word, is_good.then_some(()).ok_or("the interface level is 0 to 4"))?;
+        Some((number > 0.0).then_some(number as u8))
     }
 
     /// The number assigned to `name`. The outer `None` means that an error was
@@ -243,6 +268,36 @@ impl Elaborator {
     /// Completes the network once all statements are read. The supplies of
     /// digital parts get their usual voltages if nothing else drives them.
     pub(crate) fn finish_digital(&mut self) {
+        let is_complete = self.add_interfaces();
+        self.usual_supplies();
+        for (name, level) in CONSTANTS {
+            let node = self.nodes.get(name).copied();
+            self.primitives.constants.extend(node.map(|node| (node, level)));
+        }
+        self.primitives.open.extend(self.nodes.get(OPEN));
+        let of_devices = self.primitives.devices.iter().zip(&self.primitives.places);
+        for (device, place) in of_devices.filter(|_| is_complete) {
+            for node in &device.nodes {
+                self.digital.entry(*node).or_insert(place.span);
+            }
+        }
+        // These cannot be analog, even if no device uses them.
+        for (node, _) in &self.primitives.constants {
+            if self.connected.contains(node) {
+                let span = self.connected_at(*node);
+                self.digital.entry(*node).or_insert(span);
+            }
+        }
+    }
+
+    /// Where an element is that has this node.
+    fn connected_at(&self, node: Unknown) -> Span {
+        let draft = self.drafts.iter().find(|draft| draft.spec.terminals.contains(&node));
+        let info = draft.and_then(|draft| self.elements.get(&draft.spec.name));
+        info.map_or(Span::new(SourceId(0), 0, 0), |info| info.span)
+    }
+
+    fn usual_supplies(&mut self) {
         for (name, volts) in SUPPLIES {
             if let Some(&node) = self.nodes.get(name)
                 && !self.connected.contains(&node)
@@ -250,11 +305,6 @@ impl Elaborator {
                 self.supply(&format!("v{name}"), node, volts);
             }
         }
-        for (name, level) in CONSTANTS {
-            let node = self.nodes.get(name).copied();
-            self.primitives.constants.extend(node.map(|node| (node, level)));
-        }
-        self.primitives.open.extend(self.nodes.get(OPEN));
     }
 
     /// Adds a voltage source to ground.
@@ -321,9 +371,12 @@ impl Elaborator {
                 };
                 Ok(())
             }
-            "digiolvl" => (number.fract() == 0.0 && (1.0..=4.0).contains(&number))
-                .then_some(())
-                .ok_or("the interface level is 1 to 4"),
+            "digiolvl" => {
+                options.level = number as u8;
+                (number.fract() == 0.0 && (1.0..=4.0).contains(&number))
+                    .then_some(())
+                    .ok_or("the interface level is 1 to 4")
+            }
             _ => {
                 let message = format!("there is no option `{option}`");
                 return self.scopes.warn(code::UNKNOWN_OPTION, message, name.span);

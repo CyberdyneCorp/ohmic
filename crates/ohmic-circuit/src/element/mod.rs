@@ -70,6 +70,10 @@ impl Elaborator {
             's' => "two nodes, two controlling nodes and a model",
             'w' => "two nodes, a voltage source and a model",
             'a' => "its ports and a model",
+            'n' if self.scopes.dialect == Dialect::Pspice => {
+                "a node, the low and the high node, a `dinput` model, `dgtlnet=` with a digital \
+                 node, and an I/O model"
+            }
             'n' => "nodes and a model from a compiled library",
             't' => "four nodes, `z0`, and `td` or `f`",
             'o' => "four nodes and a model",
@@ -104,8 +108,10 @@ impl Elaborator {
             'b' => self.behavioral(parts),
             's' | 'w' => self.switch(parts),
             'a' => self.code_model(parts),
+            'n' if self.scopes.dialect == Dialect::Pspice => self.digital_input(parts),
             'n' => self.outside(parts),
             't' => self.lossless_line(parts),
+            'o' if self.is_digital_output(&parts) => self.digital_output(parts),
             'o' => self.lossy_line(parts),
             'u' => self.diffusive_line(parts),
             _ => self.semiconductor(parts),

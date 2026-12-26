@@ -13,7 +13,7 @@ use crate::scope::{ScopeId, Scopes};
 use crate::vendor_model::CardDefaults;
 
 /// Model types and the names they have in other simulators.
-const KINDS: [(&str, &str); 30] = [
+const KINDS: [(&str, &str); 32] = [
     ("d", "d"),
     ("npn", "npn"),
     ("pnp", "pnp"),
@@ -46,6 +46,8 @@ const KINDS: [(&str, &str); 30] = [
     ("ugff", "ugff"),
     ("udly", "udly"),
     ("uio", "uio"),
+    ("dinput", "dinput"),
+    ("doutput", "doutput"),
 ];
 
 /// The usual name of a built-in type.
@@ -185,6 +187,8 @@ impl Scopes {
             return None;
         }
         let built_in = built_in.map(|known| channel(&kind.text, known, &mut flat.positional));
+        // The models with names among their parameters.
+        let has_words = is_code_model || matches!(built_in, Some("uio" | "dinput" | "doutput"));
         let mut complete = true;
         let mut params = base.as_ref().map(|base| base.params.clone()).unwrap_or_default();
         for extra in flat.positional {
@@ -232,7 +236,7 @@ impl Scopes {
                 }
             } else if let Some(version) = release(name, values).filter(|_| built_in.is_some()) {
                 params.set(name.clone(), ParamValue::Text(version));
-            } else if let Some(value) = self.word_value(scope, values).filter(|_| is_code_model) {
+            } else if let Some(value) = self.word_value(scope, values).filter(|_| has_words) {
                 params.set(name.clone(), value);
             } else if let Some(value) = self.parameter_value(scope, values) {
                 params.set(name.clone(), value);

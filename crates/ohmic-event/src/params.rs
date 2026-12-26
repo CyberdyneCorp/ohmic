@@ -39,6 +39,12 @@ impl<'a> Reader<'a> {
         self.card.params.get(name)
     }
 
+    /// Any value, if it is given.
+    pub(crate) fn peek(&mut self, name: &'static str) -> Option<&'a ParamValue> {
+        // The names of all others do not help in a message.
+        self.card.params.get(name).inspect(|_| self.known.push(name))
+    }
+
     /// A number, if it is given.
     pub(crate) fn optional(&mut self, name: &'static str) -> SimResult<Option<f64>> {
         match self.get(name) {
@@ -94,6 +100,16 @@ impl<'a> Reader<'a> {
     /// A number that must be above zero.
     pub(crate) fn positive(&mut self, name: &'static str, default: f64) -> SimResult<f64> {
         let value = self.number(name, default)?;
+        self.above_zero(name, value)
+    }
+
+    /// The same without a default.
+    pub(crate) fn required_positive(&mut self, name: &'static str) -> SimResult<f64> {
+        let value = self.required(name)?;
+        self.above_zero(name, value)
+    }
+
+    fn above_zero(&self, name: &str, value: f64) -> SimResult<f64> {
         if value > 0.0 {
             return Ok(value);
         }

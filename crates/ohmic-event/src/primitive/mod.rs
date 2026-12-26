@@ -8,10 +8,12 @@
 //! - `shape` knows the types and their nodes.
 //! - `card` reads the timing and I/O models.
 //! - `gate` and `flop` are the devices themselves.
+//! - `interface` connects them with analog nodes.
 
 mod card;
 mod flop;
 mod gate;
+mod interface;
 mod shape;
 
 use std::sync::Arc;
@@ -24,6 +26,8 @@ use crate::logic::{Level, State, Strength};
 pub(crate) use card::{IoModel, Load, Rules, flop_delays, gate_delays, line_delay};
 pub(crate) use flop::{Data, Flop, FlopOutput, Trigger};
 pub(crate) use gate::{Logic, LogicOutput, Step, Wire};
+pub(crate) use interface::Resistance;
+pub use interface::{DigitalInput, DigitalOutput, HALF_WAY, Reference};
 pub use shape::Shape;
 pub(crate) use shape::{Gates, Part};
 
@@ -53,6 +57,9 @@ pub struct Primitive {
     pub io: Arc<ModelCard>,
     /// The delays to use.
     pub choice: DelayChoice,
+    /// For each output that drives an analog node, how long the voltage takes
+    /// to follow a rising and a falling edge. The delays are as much shorter.
+    pub leads: Vec<Option<[f64; 2]>>,
 }
 
 /// What `.options` say about digital devices.
@@ -102,6 +109,10 @@ impl DigitalOptions {
 pub struct Primitives {
     /// The devices.
     pub devices: Vec<Primitive>,
+    /// The `N` devices, from digital to analog.
+    pub inputs: Vec<DigitalInput>,
+    /// The `O` devices, from analog to digital.
+    pub outputs: Vec<DigitalOutput>,
     /// Nodes with a level that never changes, such as `$D_HI`.
     pub constants: Vec<(Unknown, Level)>,
     /// Nodes that connect nothing: `$D_NC`.

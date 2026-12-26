@@ -1,6 +1,7 @@
 //! Timing models and I/O models.
 
 use ohmic_base::SimResult;
+use ohmic_device::ParamValue;
 
 use super::{DelayChoice, DigitalOptions, Drive};
 use crate::params::{Reader, SHORTEST};
@@ -143,6 +144,13 @@ pub(crate) fn line_delay(
     Ok(move |load, _| Switching { inertial: false, ..plain(delay, delay, load, None) })
 }
 
+/// The parameters of an I/O model that name subcircuits.
+const SUBCIRCUITS: [&str; 9] =
+    ["digpower", "atod1", "atod2", "atod3", "atod4", "dtoa1", "dtoa2", "dtoa3", "dtoa4"];
+/// How long the outputs of these need.
+const LEADS: [&str; 8] =
+    ["tswlh1", "tswlh2", "tswlh3", "tswlh4", "tswhl1", "tswhl2", "tswhl3", "tswhl4"];
+
 /// What an I/O model says about the inputs and outputs of its devices.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct IoModel {
@@ -154,29 +162,43 @@ pub(crate) struct IoModel {
     pub(crate) input_load: f64,
     /// Capacitance of an output.
     pub(crate) output_load: f64,
+    /// Resistance of an output that is off.
+    pub(crate) off: f64,
+    /// Resistance of an input.
+    pub(crate) leakage: f64,
+    /// How long a node must keep its level without a driver to count as a
+    /// capacitor.
+    pub(crate) storage: f64,
     /// `TPWRT`: the shortest pulse that is not simply swallowed.
     pub(crate) narrowest: Option<f64>,
 }
 
 impl IoModel {
-    pub(crate) fn read(reader: &mut Reader<'_>) -> SimResult<Self> {
-        let capacitance = |reader: &mut Reader<'_>, name| match reader.number(name, 0.0)? {
+    /// No output has less than `least` ohms.
+    pub(crate) fn read(reader: &mut Reader<'_>, least: f64) -> SimResult<Self> {
+        let size = |reader: &mut Reader<'_>, name, default| match reader.number(name, default)? {
             value if value >= 0.0 => Ok(value),
             value => reader.error(format!("`{name}` is {value}, but it must not be negative")),
         };
         let model = Self {
-            high: reader.positive("drvh", 50.0)?,
-            low: reader.positive("drvl", 50.0)?,
-            input_load: capacitance(reader, "inld")?,
-            output_load: capacitance(reader, "outld")?,
+            high: size(reader, "drvh", 50.0)?.max(least),
+            low: size(reader, "drvl", 50.0)?.max(least),
+            input_load: size(reader, "inld", 0.0)?,
+            output_load: size(reader, "outld", 0.0)?,
+            off: reader.positive("drvz", 250e3)?,
+            leakage: reader.positive("inr", 30e3)?,
+            storage: reader.positive("tstoremn", 1e-3)?,
             narrowest: reader.duration("tpwrt")?,
         };
-        // What only matters where a node is analog, too.
-        reader.know(&[
-            "drvz", "inr", "tstoremn", "digpower", "atod1", "atod2", "atod3", "atod4", "dtoa1",
-            "dtoa2", "dtoa3", "dtoa4", "tswlh1", "tswlh2", "tswlh3", "tswlh4", "tswhl1", "tswhl2",
-            "tswhl3", "tswhl4",
-        ]);
+        // Others use these where a node is analog, too.
+        for name in SUBCIRCUITS {
+            if !matches!(reader.peek(name), None | Some(ParamValue::Text(_))) {
+                return reader.error(format!("`{name}` is the name of a subcircuit"));
+            }
+        }
+        for name in LEADS {
+            reader.duration(name)?;
+        }
         Ok(model)
     }
 
@@ -277,11 +299,17 @@ mod tests {
     fn io_models_give_strength_and_load() {
         let card = test_card("uio", &[("drvh", 2e6), ("drvl", 200.0), ("inld", 3e-12)]);
         let mut reader = Reader::new("u1", &card);
-        let io = IoModel::read(&mut reader).unwrap();
+        let io = IoModel::read(&mut reader, 2.0).unwrap();
         // 200 ohms are in the middle between 2 and 20000 on the scale.
         let drive = io.drive(&DigitalOptions::default());
         assert_eq!((drive.high, drive.low), (0, 32));
         assert_eq!(drive.state(Level::Unknown).strength, drive.state(Level::Zero).strength);
+        let strongest = test_card("uio", &[("drvh", 0.0)]);
+        assert_eq!(IoModel::read(&mut Reader::new("u1", &strongest), 2.0).unwrap().high, 2.0);
+        for wrong in [("atod2", 1.0), ("tswlh1", -1.0), ("drvl", -1.0), ("inr", 0.0)] {
+            let card = test_card("uio", &[wrong]);
+            assert!(IoModel::read(&mut Reader::new("u1", &card), 2.0).is_err(), "{wrong:?}");
+        }
         let load = io.load(10e-12);
         assert!((load.fall / (200.0 * 10e-12 * 2f64.ln()) - 1.0).abs() < 1e-12);
     }

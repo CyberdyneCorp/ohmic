@@ -153,6 +153,11 @@ impl Shape {
         }
     }
 
+    /// Whether it can stop driving its outputs.
+    pub(crate) const fn can_switch_off(&self) -> bool {
+        matches!(self.part, Part::Gates(gates) if gates.has_enable)
+    }
+
     /// The type of its timing model, if it has one.
     #[must_use]
     pub const fn timing(&self) -> Option<&'static str> {

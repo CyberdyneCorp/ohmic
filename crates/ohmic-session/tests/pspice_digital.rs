@@ -239,3 +239,198 @@ fn an_input_without_a_driver_is_unknown() {
     assert_eq!(messages, ["nothing drives the digital node `b`, so its level is unknown"]);
     assert_eq!(history(&simulate(&session), "v(y)"), "X 120:1");
 }
+
+/// The value of a column at a time, between the points around it.
+fn at(table: &Table, name: &str, time: f64) -> f64 {
+    let (times, values) = (column(table, "time"), column(table, name));
+    let next = times.partition_point(|at| *at < time).clamp(1, times.len() - 1);
+    let share = (time - times[next - 1]) / (times[next] - times[next - 1]);
+    values[next - 1] + share * (values[next] - values[next - 1])
+}
+
+fn assert_close(found: f64, expected: f64, tolerance: f64, what: &str) {
+    assert!((found - expected).abs() <= tolerance, "{what}: {found} instead of {expected}");
+}
+
+/// The first time after `start` at which a column passes `level`.
+fn passes(table: &Table, name: &str, level: f64, start: f64) -> f64 {
+    let (times, values) = (column(table, "time"), column(table, name));
+    let is_pass = |i: &usize| times[*i] > start && (values[i - 1] < level) != (values[*i] < level);
+    let i = (1..times.len()).find(is_pass).unwrap_or_else(|| panic!("`{name}` stays"));
+    let share = (level - values[i - 1]) / (values[i] - values[i - 1]);
+    times[i - 1] + share * (times[i] - times[i - 1])
+}
+
+const MODELS: &str = ".model t ugate(tplhty=2n tphlty=3n)\n\
+                      .model z utgate(tplhty=2n tphlty=3n tphzty=4n tplzty=5n tpzhty=6n tpzlty=7n)\n\
+                      .model io uio()\n";
+
+/// Without subcircuits in the netlist the interfaces are our own: the input
+/// switches at half the supply, and the output is half way after the delay.
+#[test]
+fn analog_nodes_get_interfaces() {
+    let table = run(&format!(
+        "{MODELS}\
+         V1 in 0 pwl(0 0 10n 0 11n 5 40n 5 41n 0)\n\
+         U1 INV $G_DPWR $G_DGND in out t io\n\
+         R1 out 0 1meg\n\
+         U2 BUF $G_DPWR $G_DGND out end t io\n\
+         .tran 0.1n 60n"
+    ));
+    assert_eq!(history(&table, "v(in$atod)"), "0 105:1 405:0");
+    // The interface itself takes 0.05 ns of the delays of 3 and 2 ns.
+    assert_eq!(history(&table, "v(out$dtoa)"), "1 135:0 425:1");
+    assert_close(passes(&table, "v(out)", 2.5, 0.0), 13.5 * NS, 0.02 * NS, "falling");
+    assert_close(passes(&table, "v(out)", 2.5, 20.0 * NS), 42.5 * NS, 0.02 * NS, "rising");
+    assert_close(at(&table, "v(out)", 5.0 * NS), 5.0, 1e-3, "high");
+    assert_close(at(&table, "v(out)", 30.0 * NS), 0.0, 1e-3, "low");
+    // The second gate reads the analog voltage.
+    assert_eq!(history(&table, "v(end)"), "1 165:0 445:1");
+}
+
+/// Outputs have the resistances and capacitances of the I/O model, whether they
+/// drive, switch off or do not know their level.
+#[test]
+fn an_interface_has_the_resistance_of_the_model() {
+    let deck = "\
+.model t ugate()
+.model z utgate(tphzty=4n)
+.model weak uio(drvh=150 drvl=100 drvz=50k outld=10p inld=2p)
+V5 vdd 0 4
+V1 on 0 pwl(0 4 20n 4 20.1n 0)
+U1 BUF3 vdd 0 $D_HI on high z weak
+R1 high 0 50
+U2 BUF vdd 0 $D_LO low t weak
+R2 vdd low 300
+U3 BUF vdd 0 $D_X mid t weak
+R3 mid 0 125
+.tran 0.1n 60n
+";
+    let table = run(deck);
+    assert_close(at(&table, "v(high)", 10.0 * NS), 1.0, 1e-3, "150 and 50 ohms");
+    assert_close(at(&table, "v(high)", 50.0 * NS), 0.002, 1e-4, "2 V behind 50 kohms");
+    assert_close(at(&table, "v(low)", 10.0 * NS), 1.0, 1e-3, "300 and 100 ohms");
+    // 200 ohms to ground and 300 ohms to the supply.
+    assert_close(at(&table, "v(mid)", 10.0 * NS), 4.0 * 0.4 * 125.0 / 245.0, 1e-3, "unknown");
+    // 10 pF and 125 ohms, after the switching.
+    let deck = "\
+.model t ugate(tplhty=2n)
+.model weak uio(drvh=125 outld=80p)
+V1 in 0 pwl(0 0 9.99n 0 10.01n 5)
+U1 BUF $G_DPWR $G_DGND in out t weak
+R1 out 0 1meg
+.tran 0.1n 60n
+";
+    let table = run(deck);
+    let time = passes(&table, "v(out)", 5.0 * (1.0 - (-1f64).exp()), 0.0);
+    assert_close(time, 22.0 * NS, 0.15 * NS, "one time constant after 12 ns");
+}
+
+/// Subcircuits of our own with the names that the I/O model gives.
+const FAMILY: &str = "\
+.model t ugate(tplhty=5n tphlty=4n)
+.model io uio(atod1=\"in_exact\" atod2=\"in_plain\" dtoa1=\"out_part\" dtoa2=\"out_part\" digpower=\"part_power\"
++ drvh=100 drvl=80 inld=3p outld=4p tswlh1=1n tswhl1=2n)
+.model sees doutput(s0name=\"0\" s0vlo=-1 s0vhi=1 s1name=\"R\" s1vlo=0.9 s1vhi=2
++ s2name=\"1\" s2vlo=2 s2vhi=9 s3name=\"F\" s3vlo=1 s3vhi=2.1 rload=10k cload=1p)
+.model plain doutput(s0name=0 s0vlo=-1 s0vhi=1.7 s1name=1 s1vlo=0.9 s1vhi=9)
+.model drives dinput(s0name=0 s0tsw=2n s0rlo=10 s0rhi=1meg s1name=1 s1tsw=2n s1rlo=1meg s1rhi=10
++ s2name=X s2tsw=2n s2rlo=20 s2rhi=20 s3name=R s3tsw=2n s3rlo=20 s3rhi=20 s4name=F s4tsw=2n s4rlo=20 s4rhi=20
++ s5name=Z s5tsw=2n s5rlo=1meg s5rhi=1meg clo=1f)
+.subckt in_exact a d pwr gnd params: capacitance=0
+O1 a gnd sees dgtlnet=d io
+C1 a gnd {capacitance}
+.ends
+.subckt in_plain a d pwr gnd params: capacitance=0
+O1 a gnd plain dgtlnet=d io
+.ends
+.subckt out_part d a pwr gnd params: drvl=0 drvh=0 capacitance=0
+N1 a gnd high drives dgtlnet=d io
+V1 pwr high 0.5
+C1 a gnd {capacitance}
+.ends
+.subckt part_power gnd
+V1 $G_DPWR gnd 6
+V2 $G_DGND gnd 0
+.ends
+";
+
+#[test]
+fn named_subcircuits_are_the_interfaces() {
+    let table = run(&format!(
+        "{FAMILY}\
+         V1 in 0 pwl(0 0 10n 0 14n 4 50n 4 54n 0)\n\
+         U1 INV $G_DPWR $G_DGND in out t io\n\
+         R1 out 0 1meg\n\
+         U2 BUF $G_DPWR $G_DGND in b t io io_level=2\n\
+         .tran 0.1n 80n"
+    ));
+    let signal = history(&table, "v(in$atod)");
+    assert_eq!(signal, "0 110:X 120:1 520:X 530:0");
+    assert_eq!(history(&table, "v(in$atod2)"), "0 117:1 531:0");
+    assert_close(at(&table, "v($g_dpwr)", NS), 6.0, 1e-9, "the supply");
+    assert_close(at(&table, "v(out)", 5.0 * NS), 5.5, 1e-3, "high");
+    // `TSWHL1` shortens the delay of 4 ns by 2 ns, and `TSWLH1` that of 5 ns by
+    // 1 ns. The rising level in between lasts too short for the gate.
+    assert_eq!(history(&table, "v(out$dtoa)"), "1 140:0 570:1");
+}
+
+/// A state name after `is=` holds until the digital node changes.
+#[test]
+fn a_digital_input_can_start_in_another_state() {
+    let table = run(&format!(
+        "{FAMILY}.model probe adc_bridge(in_low=0.5 in_high=0.5)\n\
+         V2 a 0 pwl(0 0 10n 0 10.1n 1)\nA1 [a] [d] probe\n\
+         V1 vdd 0 5\n\
+         N1 y 0 vdd drives dgtlnet=d io is=1\n\
+         N2 z 0 vdd drives dgtlnet=d io\n\
+         .tran 0.1n 30n"
+    ));
+    assert_close(at(&table, "v(y)", 5.0 * NS), 5.0, 1e-3, "the given state");
+    assert_close(at(&table, "v(z)", 5.0 * NS), 0.0, 1e-3, "the usual state");
+    assert_close(at(&table, "v(y)", 20.0 * NS), 5.0, 1e-3, "after the change");
+}
+
+/// Two inverters with an RC delay: the period follows from the thresholds.
+#[test]
+fn an_oscillator_of_both_kinds_runs() {
+    let table = run(".model t ugate()\n.model io uio(drvh=1 drvl=1)\n\
+         .model sees doutput(s0name=0 s0vlo=-9 s0vhi=3 s1name=1 s1vlo=2 s1vhi=9)\n\
+         O1 c 0 sees dgtlnet=d io\n\
+         U1 INV $G_DPWR $G_DGND d y t io\n\
+         R1 y c 100k\nC1 c 0 10p\n.ic v(c)=0\n.tran 10n 5u uic");
+    // From 2 V to 3 V and back, each time towards the other rail.
+    let half = 1000.0 * NS * 1.5f64.ln();
+    let first = passes(&table, "v(c)", 2.5, 1000.0 * NS);
+    let second = passes(&table, "v(c)", 2.5, first + 100.0 * NS);
+    let third = passes(&table, "v(c)", 2.5, second + 100.0 * NS);
+    assert_close(third - first, 2.0 * half, 2.0 * NS, "the period");
+}
+
+#[test]
+fn missing_interfaces_leave_a_note() {
+    let (session, messages) = load(
+        ".model t ugate()\n.model io uio(atod1=\"special\")\nV1 a 0 5\n\
+         U1 INV $G_DPWR $G_DGND a b t io\nU2 INV $G_DPWR $G_DGND a c t io\n.tran 1n 10n",
+    );
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(messages[0].contains("no subcircuit `special`"), "{messages:?}");
+    assert_eq!(history(&simulate(&session), "v(b)"), "0");
+}
+
+/// A dynamic node keeps its charge in `PSpice`.
+#[test]
+fn a_node_that_stores_charge_leaves_a_note() {
+    let deck = |storage: &str| {
+        let deck = signals(&[("a", &[10.0]), ("on", &[5.0, 15.0])]);
+        let (_, messages) = load(&format!(
+            "{deck}.model cell uio(drvz=5meg inr=10meg inld=1p tstoremn={storage})\n\
+             U1 BUF3 $G_DPWR $G_DGND a on y z cell\nU2 BUF $G_DPWR $G_DGND y q t cell\n\
+             .tran 1n 30n"
+        ));
+        messages
+    };
+    assert_eq!(deck("10u"), Vec::<String>::new());
+    let messages = deck("1u");
+    assert!(messages.len() == 1 && messages[0].contains("keeps its charge"), "{messages:?}");
+}

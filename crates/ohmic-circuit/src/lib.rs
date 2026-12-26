@@ -381,13 +381,25 @@ fn build_code_models(
                     let surroundings = Surroundings { primitives, ..surroundings };
                     ohmic_event::build(instances, lines, &mut layout, surroundings).err()
                 };
+            let shared = || Primitives {
+                constants: primitives.constants.clone(),
+                open: primitives.open.clone(),
+                options: primitives.options,
+                ..Primitives::default()
+            };
             let of_models = instances.chunks(1).filter_map(|one| alone(one, &[], &no_primitives));
             let of_lines = lines.chunks(1).filter_map(|one| alone(&[], one, &no_primitives));
             let of_primitives = primitives.devices.iter().filter_map(|device| {
-                let one = Primitives { devices: vec![device.clone()], ..primitives.clone() };
-                alone(&[], &[], &one)
+                alone(&[], &[], &Primitives { devices: vec![device.clone()], ..shared() })
             });
-            let errors = of_models.chain(of_lines).chain(of_primitives).collect();
+            let of_inputs = primitives.inputs.iter().filter_map(|input| {
+                alone(&[], &[], &Primitives { inputs: vec![input.clone()], ..shared() })
+            });
+            let of_outputs = primitives.outputs.iter().filter_map(|output| {
+                alone(&[], &[], &Primitives { outputs: vec![output.clone()], ..shared() })
+            });
+            let errors = of_models.chain(of_lines).chain(of_primitives);
+            let errors = errors.chain(of_inputs).chain(of_outputs).collect();
             report_devices(elaborator, errors, &first);
             None
         }

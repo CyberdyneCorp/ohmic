@@ -29,6 +29,11 @@ use crate::vendor_model::CardDefaults;
 pub(crate) struct ScopeId(usize);
 
 impl ScopeId {
+    /// The main circuit.
+    pub(crate) const TOP: Self = Self(0);
+}
+
+impl ScopeId {
     /// The main circuit, whose scope is the first.
     pub(crate) const MAIN: Self = Self(0);
 }

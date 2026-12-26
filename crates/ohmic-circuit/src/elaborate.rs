@@ -198,6 +198,11 @@ impl Elaborator {
         }
     }
 
+    /// Whether a limit was reached.
+    pub(crate) const fn is_aborted(&self) -> bool {
+        self.aborted
+    }
+
     fn statements(&mut self, scope: ScopeId, statements: &[&Statement]) {
         for statement in statements {
             if self.aborted || self.scopes.is_stopped() {
@@ -241,20 +246,37 @@ impl Elaborator {
             self.scopes.error(code::WRONG_PORTS, message, element.span);
             return None;
         }
-        self.check_limits(element)?;
+        self.check_limits(element.span)?;
         let mut ports = HashMap::new();
         let names = definition.ports.iter().chain(definition.optional.iter().map(|(port, _)| port));
         for (port, value) in names.zip(flat.positional) {
             let node = self.terminal(caller, &value)?;
             ports.insert(port.text.clone(), node);
         }
-        for (port, node) in definition.optional.iter().skip(found - expected) {
-            let node = self.node(enclosing, &node.text);
-            ports.insert(port.text.clone(), node);
-        }
-        let path = format!("{}{}.", self.scopes[caller].path, element.name.text);
         let (given, copies) = self.instance_values(caller, &definition, &flat.assigned)?;
         let multiplier = self.scopes[caller].multiplier * copies;
+        let name = &element.name.text;
+        self.place(caller, name, (enclosing, &definition), ports, given, multiplier);
+        Some(())
+    }
+
+    /// Expands a subcircuit whose ports and parameters are known.
+    pub(crate) fn place(
+        &mut self,
+        caller: ScopeId,
+        name: &str,
+        (enclosing, definition): (ScopeId, &Subcircuit),
+        mut ports: HashMap<String, Unknown>,
+        given: Vec<(String, f64)>,
+        multiplier: f64,
+    ) {
+        for (port, node) in &definition.optional {
+            if !ports.contains_key(&port.text) {
+                let node = self.node(enclosing, &node.text);
+                ports.insert(port.text.clone(), node);
+            }
+        }
+        let path = format!("{}{name}.", self.scopes[caller].path);
         let mut instance = Scope::instance(path, caller, enclosing);
         (instance.ports, instance.multiplier) = (ports, multiplier);
         let scope = self.scopes.add(instance);
@@ -262,9 +284,8 @@ impl Elaborator {
             self.scopes.give(scope, &name, value);
         }
         self.depth += 1;
-        self.expand(scope, &definition);
+        self.expand(scope, definition);
         self.depth -= 1;
-        Some(())
     }
 
     fn expand(&mut self, scope: ScopeId, definition: &Subcircuit) {
@@ -287,7 +308,7 @@ impl Elaborator {
         self.statements(scope, &active);
     }
 
-    fn check_limits(&mut self, element: &Element) -> Option<()> {
+    pub(crate) fn check_limits(&mut self, span: Span) -> Option<()> {
         self.instances += 1;
         let message = if self.depth == MAX_DEPTH {
             format!("subcircuits nest more than {MAX_DEPTH} levels deep; does one contain itself?")
@@ -297,7 +318,7 @@ impl Elaborator {
         } else {
             return Some(());
         };
-        self.scopes.error(code::CIRCUIT_LIMIT, message, element.span);
+        self.scopes.error(code::CIRCUIT_LIMIT, message, span);
         self.aborted = true;
         None
     }
@@ -339,7 +360,11 @@ impl Elaborator {
         copies.filter(|_| complete).map(|copies| (given, copies))
     }
 
-    fn find_subcircuit(&self, scope: ScopeId, name: &str) -> Option<(ScopeId, Arc<Subcircuit>)> {
+    pub(crate) fn find_subcircuit(
+        &self,
+        scope: ScopeId,
+        name: &str,
+    ) -> Option<(ScopeId, Arc<Subcircuit>)> {
         self.scopes
             .enclosing(scope)
             .find_map(|id| self.scopes[id].subcircuits.get(name).map(|found| (id, found.clone())))
@@ -392,14 +417,18 @@ impl Elaborator {
 
     /// Marks the digital nodes. A node cannot be analog as well.
     fn check_digital_nodes(&mut self) {
+        let help = if self.scopes.dialect == Dialect::Pspice {
+            "connect the two sides with an `N` or `O` device, or with a `U` such as `BUF`"
+        } else {
+            "connect the two sides with an `adc_bridge` or `dac_bridge`"
+        };
         for (&node, &span) in &self.digital {
             if self.connected.contains(&node) {
                 let name = self.layout.name(node).to_owned();
                 let message = format!("the node `{name}` is digital here but analog elsewhere");
-                self.scopes.reports.push(
-                    Diagnostic::error(code::WRONG_PORTS, message, span)
-                        .with_help("connect the two sides with an `adc_bridge` or `dac_bridge`"),
-                );
+                self.scopes
+                    .reports
+                    .push(Diagnostic::error(code::WRONG_PORTS, message, span).with_help(help));
             }
             self.layout.make_digital(node);
         }

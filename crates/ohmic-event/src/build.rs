@@ -9,7 +9,7 @@ use ohmic_device::{
 };
 
 use crate::analog::{Block, Law, Shown, Terminal};
-use crate::bridge::{Adc, Dac, Ramp, Sense, Thresholds};
+use crate::bridge::{Adc, Curve, Dac, Ramp, Scale, Sense, Slope, Thresholds};
 use crate::catalogue::Connection;
 use crate::cell::Cell;
 use crate::kernel::Input;
@@ -17,7 +17,8 @@ use crate::logic::{Level, State};
 use crate::model::{Function, Gate, Model, Pattern, Storage, Trigger};
 use crate::noise::Noise;
 use crate::params::{Reader, device_error};
-use crate::primitive::Primitives;
+use crate::primitive::{Primitives, Resistance};
+use crate::ranges::Held;
 use crate::side::{self, Digital};
 use crate::telegraph::{self, Line, LineInstance};
 use crate::timer::{Timed, Timer};
@@ -25,6 +26,7 @@ use crate::timing::Timing;
 use crate::transfer::Transfer;
 
 mod analog;
+mod interface;
 mod primitive;
 
 /// An `A` element. The connections fit [`ports`](crate::ports): the compiler
@@ -91,6 +93,7 @@ pub fn build(
         nodes: HashMap::new(),
         timers: Vec::new(),
         blocks: Vec::new(),
+        resistances: Vec::new(),
         cells: Vec::new(),
         transfers: Vec::new(),
         noises: Vec::new(),
@@ -126,6 +129,7 @@ struct Builder<'a> {
     nodes: HashMap<Unknown, usize>,
     timers: Vec<Timer>,
     blocks: Vec<Block>,
+    resistances: Vec<Resistance>,
     cells: Vec<Cell>,
     transfers: Vec<Transfer>,
     noises: Vec<Noise>,
@@ -340,9 +344,15 @@ impl Builder<'_> {
             let input = self.sense(&instance.name, &format!("in{index}"), input)?;
             let output = self.input(&instance.name, output)?;
             let driver = self.digital.kernel.add_driver(output.node, output.inverted);
-            let thresholds = Thresholds { low, high };
-            let level = Level::Zero;
-            self.digital.adcs.push(Adc { input, driver, thresholds, timing, value: 0.0, level });
+            self.digital.adcs.push(Adc {
+                input: input.into(),
+                driver,
+                scale: Scale::Thresholds(Thresholds { low, high }),
+                timing,
+                drive: None,
+                value: 0.0,
+                held: Held::at(Level::Zero),
+            });
         }
         Ok(())
     }
@@ -379,11 +389,7 @@ impl Builder<'_> {
             self.digital.dacs.push(Dac {
                 inputs: nodes,
                 slot,
-                low,
-                high,
-                undefined,
-                rise,
-                fall,
+                curve: Curve::Slope(Slope { low, high, undefined, rise, fall }),
                 ramp: Ramp::constant(low),
             });
             let name = if outputs.len() == 1 {
@@ -425,6 +431,7 @@ impl Builder<'_> {
         let mut batches = Vec::new();
         add(&mut batches, self.names);
         add(&mut batches, self.blocks);
+        add(&mut batches, self.resistances);
         add(&mut batches, self.cells);
         add(&mut batches, self.transfers);
         add(&mut batches, self.noises);

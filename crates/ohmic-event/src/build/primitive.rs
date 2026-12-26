@@ -1,6 +1,6 @@
 //! From `U` devices of `PSpice` to the digital network.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use ohmic_base::SimResult;
@@ -36,6 +36,10 @@ struct Common<'a> {
 
 impl Placed<'_> {
     fn load(&self, common: &Common<'_>, output: usize) -> Load {
+        // The capacitance of an analog node is a part of the analog circuit.
+        if let Some(Some([rise, fall])) = self.device.leads.get(output) {
+            return Load { rise: -rise, fall: -fall };
+        }
         self.io.load(common.loads.get(&self.outputs[output]).copied().unwrap_or(0.0))
     }
 }
@@ -43,7 +47,10 @@ impl Placed<'_> {
 impl Builder<'_> {
     /// Enters the nodes of all devices.
     pub(super) fn primitive_nodes(&mut self, primitives: &Primitives) {
-        for node in primitives.devices.iter().flat_map(|device| &device.nodes) {
+        let nodes = primitives.devices.iter().flat_map(|device| &device.nodes);
+        let inputs = primitives.inputs.iter().map(|input| &input.net);
+        let outputs = primitives.outputs.iter().map(|output| &output.net);
+        for node in nodes.chain(inputs).chain(outputs) {
             self.digital_node(*node, State::FLOATING);
         }
     }
@@ -65,7 +72,7 @@ impl Builder<'_> {
         let mut placed = Vec::with_capacity(primitives.devices.len());
         for device in &primitives.devices {
             let mut reader = Reader::new(&device.name, &device.io);
-            let io = IoModel::read(&mut reader)?;
+            let io = IoModel::read(&mut reader, options.strongest)?;
             self.note(&device.name, reader.finish()?);
             let nodes: Vec<usize> = device.nodes.iter().map(|node| self.nodes[node]).collect();
             let (inputs, outputs) = nodes.split_at(device.shape.inputs());
@@ -77,10 +84,13 @@ impl Builder<'_> {
             let (inputs, outputs) = (inputs.to_vec(), outputs.to_vec());
             placed.push(Placed { device, io, inputs, outputs });
         }
+        self.interfaces(primitives, &mut common.loads)?;
         for device in &placed {
             self.primitive(device, &common)?;
         }
+        self.warn_storage(&placed, &common);
         self.warn_floating(&placed, &common);
+        self.warn_undriven_inputs(primitives, &common.open);
         Ok(())
     }
 
@@ -195,6 +205,38 @@ impl Builder<'_> {
         let outputs = outputs.iter().map(connect).collect();
         let inputs = inputs.into_iter().map(|node| Some(Input { node, inverted: false }));
         kernel.add_instance(model, inputs.collect(), outputs);
+    }
+
+    /// Notes nodes that `PSpice` treats as capacitors: nothing but outputs that
+    /// can switch off drive them, and the charge would stay for long.
+    fn warn_storage(&mut self, placed: &[Placed<'_>], common: &Common<'_>) {
+        let mut nodes: BTreeMap<usize, (f64, f64, &Placed<'_>)> = BTreeMap::new();
+        for device in placed {
+            for &node in device.inputs.iter().chain(&device.outputs) {
+                let (ohms, time) = (device.io.off.min(device.io.leakage), device.io.storage);
+                let least = nodes.entry(node).or_insert((ohms, time, device));
+                (least.0, least.1) = (least.0.min(ohms), least.1.min(time));
+            }
+        }
+        let switched: BTreeMap<usize, bool> =
+            placed.iter().fold(BTreeMap::new(), |mut all, one| {
+                for &node in &one.outputs {
+                    *all.entry(node).or_insert(true) &= one.device.shape.can_switch_off();
+                }
+                all
+            });
+        for (node, (ohms, time, device)) in nodes {
+            let capacitance = common.loads.get(&node).copied().unwrap_or(0.0);
+            if switched.get(&node) == Some(&true) && ohms * capacitance >= time {
+                let state = self.digital.nodes[node].unknown;
+                let message = format!(
+                    "the node `{}` is unknown when nothing drives it; that it keeps its charge for \
+                     a while, as in PSpice, is not supported",
+                    self.layout.name(state)
+                );
+                self.warnings.push((device.device.name.clone(), message));
+            }
+        }
     }
 
     /// Notes inputs that nothing drives.
