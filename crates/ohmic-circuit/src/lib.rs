@@ -60,7 +60,8 @@ const CELSIUS: f64 = 273.15;
 pub struct Deck {
     /// The compiled circuit.
     pub circuit: Circuit,
-    /// How many elements it has, those within subcircuits included.
+    /// How many elements it has, those within subcircuits included. A transfer
+    /// function counts once more for each degree.
     pub elements: usize,
     /// The analyses in the order written.
     pub analyses: Vec<AnalysisSpec>,
@@ -271,7 +272,7 @@ fn build(
     });
     Some(Deck {
         circuit,
-        elements: elaborator.elements.len(),
+        elements: elaborator.elements.len() + elaborator.states,
         derived,
         analyses: requests.analyses,
         measures: requests.measures,

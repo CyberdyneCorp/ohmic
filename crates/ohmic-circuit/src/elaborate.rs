@@ -60,6 +60,9 @@ pub(crate) struct Elaborator {
     pub(crate) digital: HashMap<Unknown, Span>,
     pub(crate) globals: HashSet<String>,
     pub(crate) elements: HashMap<String, ElementInfo>,
+    /// The degrees of all transfer functions together. Each needs as much memory
+    /// as an element, so they share its limit.
+    pub(crate) states: usize,
     pub(crate) drafts: Vec<Draft>,
     pub(crate) code_drafts: Vec<CodeDraft>,
     pub(crate) lines: Vec<LineInstance>,
@@ -100,6 +103,7 @@ impl Elaborator {
             digital: HashMap::new(),
             globals: HashSet::new(),
             elements: HashMap::new(),
+            states: 0,
             drafts: Vec::new(),
             code_drafts: Vec::new(),
             lines: Vec::new(),
@@ -357,9 +361,13 @@ impl Elaborator {
             return None;
         }
         let limit = self.scopes.context.limits.elements;
-        if self.elements.len() >= limit {
+        if self.elements.len() + self.states >= limit {
             let message = format!("the netlist has more than {limit} elements");
-            self.scopes.error(code::CIRCUIT_LIMIT, message, info.span);
+            let mut found = Diagnostic::error(code::CIRCUIT_LIMIT, message, info.span);
+            if self.states > 0 {
+                found = found.with_help("a transfer function counts once more for each degree");
+            }
+            self.scopes.reports.push(found);
             self.aborted = true;
             return None;
         }

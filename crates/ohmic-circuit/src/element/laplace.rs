@@ -85,8 +85,8 @@ impl Elaborator {
 
     /// Refuses a function that grows without limit, as a derivative does.
     fn proper(&mut self, function: Rational, span: Span) -> Option<Arc<Rational>> {
-        if !function.is_proper() {
-            let (above, below) = function.degrees();
+        let (above, below) = function.degrees();
+        if above > below {
             let message = format!(
                 "this function of `s` is not proper: its numerator has degree {above} and its \
                  denominator only {below}"
@@ -94,6 +94,7 @@ impl Elaborator {
             self.scopes.error(code::BAD_VALUE, message, span);
             return None;
         }
+        self.states += below;
         Some(Arc::new(function))
     }
 
