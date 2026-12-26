@@ -160,7 +160,7 @@ the time here. The medians are up to 20 % larger and show the same picture.
 
 Every inductor adds its current as an unknown. At rest its own entry on the diagonal is zero, so it can not be the pivot that
 the order of elimination counts on. In a mesh nearly every pivot then left that order and the factors filled in. Where
-this happens, the solver now tries a second order that suits any pivots, and takes it if it has fewer entries. These numbers are apart from the rest: random meshes of
+this happens, the solver now tries a second order that suits any pivots, and takes it only if it has fewer entries. These numbers are apart from the rest: random meshes of
 n x n nodes with R and C from each node to ground, on a machine with other work, the least CPU time of 5 runs, or of 1 where it exceeds 3 s.
 ngspice 47 uses Sparse. A dash means more than 45 s.
 

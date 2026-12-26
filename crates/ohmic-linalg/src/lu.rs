@@ -41,7 +41,7 @@ pub struct LuStats {
 /// The ordering expects pivots on the diagonal. Values can rule these out in
 /// many places, for example where every inductor is a short circuit. If the
 /// factors then become much larger than expected, the solver computes a second
-/// ordering, which suits any pivots, and takes it if its factors are smaller.
+/// ordering, which suits any pivots, and takes it only if its factors are smaller.
 ///
 /// A pivot counts as zero, and the matrix as singular, when it is not larger
 /// than the rounding error of the terms that formed it. Rows are scaled first,

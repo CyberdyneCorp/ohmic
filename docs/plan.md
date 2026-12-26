@@ -70,7 +70,7 @@ solves one pattern thousands of times, so reusing the pivot order matters most. 
 on synthetic matrices this was 3 to 300 times faster than `faer` on circuit-like patterns, while
 `faer` won one large mesh. `faer` may be added for that case. The order of elimination counts on diagonal pivots. Where the
 values forbid them, as in a mesh of inductors at rest, the factors fill in; at twice the predicted entries the solver also
-tries an order of the columns that suits any pivots, and keeps the one with fewer entries ([numbers](performance.md#meshes-of-inductors)). A matrix that the solver calls singular although every
+tries an order of the columns that suits any pivots, and takes it only if it has fewer entries ([numbers](performance.md#meshes-of-inductors)). A matrix that the solver calls singular although every
 node has a path to ground is added up and factored again with numbers of twice the digits, and so is the residual. The
 same happens if a trial shows that rounding decides a voltage: once per operating point, every 16 matrices of a
 transient, and whenever the frequency has doubled. An answer that changes with the last digit of the device values is
