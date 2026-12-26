@@ -201,7 +201,7 @@ On a computer of your own, the [program](other-languages.md) is the better choic
 - **One thread.** The points of a sweep run one after the other.
 - **No stop button** inside the module. End the worker, as the page above does. What it computed until then has already arrived.
 - **No scripts and no compiled models.** `.control` and `.osdi` are errors. Files are only those of the request.
-- **Memory.** The module has at most the 4 GB that WebAssembly can address, and a phone gives it less. So a request has limits, which `limits` can change:
+- **Memory.** The module has at most the 4 GB that WebAssembly can address, and a phone may give it less. So a request has limits, which `limits` can change:
 
 | Member of `limits` | Default | Counts |
 | --- | --- | --- |

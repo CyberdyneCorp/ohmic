@@ -36,7 +36,9 @@ C1 out 0   1u
 def simulate(netlist, *options):
     """Runs a netlist and returns the points of its sweep."""
     command = ["ohmic", "run", "-", "--json", *options]
-    ran = subprocess.run(command, input=netlist, capture_output=True, text=True)
+    ran = subprocess.run(
+        command, input=netlist, capture_output=True, text=True
+    )
     if ran.returncode != 0:
         # Errors in the netlist, with line and column, are on standard error.
         raise RuntimeError(ran.stderr)
@@ -46,7 +48,8 @@ def simulate(netlist, *options):
 for resistance in ["1k", "2k"]:
     [point] = simulate(NETLIST, "--param", f"r={resistance}")
     for measurement in point["analyses"][0]["measurements"]:
-        print(resistance, measurement["name"], f"{measurement['value'] * 1e6:.0f} us")
+        microseconds = measurement["value"] * 1e6
+        print(resistance, measurement["name"], f"{microseconds:.0f} us")
 ```
 
 It prints:
