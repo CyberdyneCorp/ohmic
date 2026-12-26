@@ -180,11 +180,11 @@ impl Elaborator {
                 |word: &Word| self.terminal(parts.scope, &ohmic_syntax::Value::Word(word.clone()));
             let control = [read(&first)?, read(&second)?];
             let link = Link::Nodes(control.into_iter().zip([first, second]).collect());
-            (ElementKind::VoltageSwitch { control }, link, ["sw"])
+            (ElementKind::VoltageSwitch { control }, link, ["sw", "vswitch"])
         } else {
             let link = Link::Current(parts.scope, self.next_word(&mut parts)?);
             // The control is filled in once all elements are known.
-            (ElementKind::CurrentSwitch { control: Unknown::GROUND }, link, ["csw"])
+            (ElementKind::CurrentSwitch { control: Unknown::GROUND }, link, ["csw", "iswitch"])
         };
         let model = self.next_word(&mut parts)?;
         let model = self.scopes.model(parts.scope, &model, &models)?;
