@@ -62,7 +62,7 @@ impl Trail {
             let floor = match info.kind {
                 UnknownKind::Voltage => options.vntol,
                 UnknownKind::Current => options.abstol,
-                UnknownKind::Digital => return false,
+                UnknownKind::Digital | UnknownKind::Number => return false,
             };
             let (change, before) = (a[row] - b[row], b[row] - c[row]);
             (change - before).abs()

@@ -473,6 +473,18 @@ fn changes_of_digital_nodes_are_listed() {
 }
 
 #[test]
+fn real_nodes_are_listed_with_their_numbers() {
+    let circuit =
+        format!("{DIGITAL}a4 da null x num\n.model num d_to_real(zero=-1.5 one=4 delay=0.2n)\n");
+    let (_, shown) = run(&circuit, "tran 0.1n 5n\neprint x db\nedisplay\neprvcd x");
+    assert_eq!(shown.errors, [""; 0]);
+    assert!(shown.out.contains("0.000000000e+00    -1.500000e+00    1\n"), "{}", shown.out);
+    assert!(shown.out.contains("    4.000000e+00    0\n"), "{}", shown.out);
+    assert!(shown.out.contains("    x                   : real ,     3\n"), "{}", shown.out);
+    assert!(shown.out.contains("$var real 1 ! x $end\n"), "{}", shown.out);
+}
+
+#[test]
 fn waveform_viewers_get_a_value_change_dump() {
     let (_, shown) = run(DIGITAL, "tran 0.1n 3n\neprvcd da ob");
     assert_eq!(shown.errors, [""; 0]);

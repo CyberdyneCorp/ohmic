@@ -10,6 +10,7 @@
 //! - `model` has the digital devices, `bridge` the way from and to the analog
 //!   part, `quantizer` a converter with several bits, and `clock` the digital
 //!   oscillators with an analog control.
+//! - `reals` has the nodes with real numbers instead of levels.
 //! - `primitive` has the digital devices `U` of `PSpice`, which use the same
 //!   kernel.
 //! - `analog` and `transfer` have the simplest analog models. `cell` evaluates
@@ -37,6 +38,7 @@ mod params;
 mod primitive;
 mod quantizer;
 mod ranges;
+mod reals;
 mod side;
 mod smooth;
 mod telegraph;

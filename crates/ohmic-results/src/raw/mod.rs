@@ -71,7 +71,7 @@ const fn type_name(quantity: Quantity, is_scale: bool) -> &'static str {
         Quantity::Temperature if is_scale => "temp-sweep",
         Quantity::Temperature => "temperature",
         Quantity::NoiseDensity => "voltage-density",
-        Quantity::Other => "notype",
+        Quantity::Number | Quantity::Other => "notype",
     }
 }
 

@@ -247,7 +247,7 @@ fn describe(plan: &Plan, report: &mut CheckReport) {
     let unknowns = deck.circuit.topology.shown().iter().skip(1);
     let signal = |kind, name| match kind {
         UnknownKind::Current => format!("i({name})"),
-        UnknownKind::Voltage | UnknownKind::Digital => format!("v({name})"),
+        _ => format!("v({name})"),
     };
     report.signals = unknowns.map(|info| signal(info.kind, &info.name)).collect();
 }

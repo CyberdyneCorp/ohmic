@@ -63,6 +63,8 @@ pub(crate) struct Elaborator {
     pub(crate) connected: HashSet<Unknown>,
     /// Digital nodes, and where each was first used as one.
     pub(crate) digital: HashMap<Unknown, Span>,
+    /// Those among them that have a number instead of a level.
+    pub(crate) numbers: HashSet<Unknown>,
     pub(crate) globals: HashSet<String>,
     pub(crate) elements: HashMap<String, ElementInfo>,
     /// See [`Deck::main`](crate::Deck::main).
@@ -119,6 +121,7 @@ impl Elaborator {
             nodes: HashMap::new(),
             connected: HashSet::new(),
             digital: HashMap::new(),
+            numbers: HashSet::new(),
             globals: HashSet::new(),
             elements: HashMap::new(),
             main: Vec::new(),
@@ -514,7 +517,11 @@ impl Elaborator {
                     .reports
                     .push(Diagnostic::error(code::WRONG_PORTS, message, span).with_help(help));
             }
-            self.layout.make_digital(node);
+            if self.numbers.contains(&node) {
+                self.layout.make_number(node);
+            } else {
+                self.layout.make_digital(node);
+            }
         }
     }
 

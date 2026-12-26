@@ -78,6 +78,8 @@ pub enum Quantity {
     Current,
     /// The level of a digital node: 0, 1, or 0.5 when it is not known.
     Logic,
+    /// The number of a node of the digital part that has no level.
+    Number,
     /// Degrees Celsius.
     Temperature,
     /// Volts or amperes per square root of hertz.
@@ -98,7 +100,7 @@ impl Quantity {
             Self::Current => "A",
             Self::Temperature => "\u{b0}C",
             Self::NoiseDensity => "/\u{221a}Hz",
-            Self::Logic | Self::Other => "",
+            Self::Logic | Self::Number | Self::Other => "",
         }
     }
 }

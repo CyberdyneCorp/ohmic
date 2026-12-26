@@ -25,14 +25,15 @@
 
 use ohmic_base::Unknown;
 
-/// A digital node that has changed its level.
+/// A node of the event side that has changed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LevelChange {
     /// When, in seconds.
     pub time: f64,
     /// The unknown that shows the level in results.
     pub node: Unknown,
-    /// The new level: 0, 1, or 0.5 when it is not known.
+    /// The new level: 0, 1, or 0.5 when it is not known. For a node with a number
+    /// it is that.
     pub level: f64,
 }
 

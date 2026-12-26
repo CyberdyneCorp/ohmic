@@ -5,8 +5,9 @@ use ohmic_device::{EventSide, LevelChange, Restless};
 
 use crate::bridge::{Adc, Dac, Ramp};
 use crate::clock::Clock;
-use crate::kernel::Kernel;
+use crate::kernel::{Kernel, SIMULTANEOUS};
 use crate::model::{Post, When};
+use crate::reals::Reals;
 
 /// How a digital node shows in the analog equations.
 #[derive(Clone, Debug)]
@@ -24,6 +25,8 @@ pub(crate) struct Digital {
     pub(crate) adcs: Vec<Adc>,
     pub(crate) clocks: Vec<Clock>,
     pub(crate) dacs: Vec<Dac>,
+    /// The nodes with real numbers.
+    pub(crate) reals: Reals,
     /// Values by drive slot.
     pub(crate) drives: Vec<f64>,
     /// The last accepted time.
@@ -35,6 +38,22 @@ pub(crate) struct Digital {
 }
 
 impl Digital {
+    /// Handles everything that happens at the next time with events, if that is
+    /// not later than `limit`. Returns it, and whether a real node disturbs an
+    /// analog output.
+    fn step(&mut self, limit: f64) -> Option<(f64, bool)> {
+        if self.reals.is_empty() {
+            return self.kernel.step(limit).map(|time| (time, false));
+        }
+        let times = [self.kernel.next_time(), self.reals.next_time()];
+        let time = times.into_iter().flatten().reduce(f64::min).filter(|time| *time <= limit)?;
+        let last = time + SIMULTANEOUS * time;
+        if self.kernel.step(last).is_none() {
+            self.kernel.clear_changed();
+        }
+        Some((time, self.reals.step(time, last, &self.kernel)))
+    }
+
     /// Follows the nodes that changed at `time`. Returns whether that disturbs
     /// an analog output. `end` limits the time shown in results.
     fn follow(&mut self, time: f64, end: f64) -> bool {
@@ -46,6 +65,12 @@ impl Digital {
                 let node = self.nodes[node].unknown;
                 self.changes.push(LevelChange { time: time.min(end), node, level });
             }
+        }
+        for &index in &self.reals.changed {
+            let (node, level) = (&self.reals.nodes[index], self.reals.value(index));
+            self.drives[node.slot.index()] = level;
+            let time = time.min(end);
+            self.changes.push(LevelChange { time, node: node.unknown, level });
         }
         let mut disturbed = false;
         for (index, dac) in self.dacs.iter_mut().enumerate() {
@@ -63,13 +88,14 @@ impl Digital {
     /// The first end of a ramp after `time`.
     fn next_ramp_end(&self, time: f64) -> f64 {
         let ends = self.dacs.iter().map(|dac| dac.ramp.end());
-        ends.filter(|&end| end > time).fold(f64::INFINITY, f64::min)
+        ends.filter(|&end| end > time).fold(self.reals.next_ramp_end(time), f64::min)
     }
 
     fn show_levels(&mut self) {
         for (index, node) in self.nodes.iter().enumerate() {
             self.drives[node.slot.index()] = self.kernel.state(index).level.value();
         }
+        self.reals.show(&mut self.drives);
     }
 }
 
@@ -90,7 +116,9 @@ impl EventSide for Digital {
         }
         self.kernel.settle().map_err(|node| Restless(self.nodes[node].unknown))?;
         self.adcs.iter_mut().for_each(|adc| adc.watch(&self.kernel));
+        self.reals.rest(&self.kernel);
         self.show_levels();
+        self.reals.write(0.0, &mut self.drives);
         for dac in &mut self.dacs {
             dac.rest(|node| self.kernel.state(node));
             self.drives[dac.slot.index()] = dac.ramp.value(0.0);
@@ -109,16 +137,19 @@ impl EventSide for Digital {
             clock.rest(x);
         }
         self.kernel.begin();
+        self.reals.begin(&self.kernel);
     }
 
     fn next_corner(&self, after: f64) -> f64 {
         let inputs = self.dacs.iter().flat_map(|dac| &dac.inputs);
         let changes = inputs.filter_map(|(node, _)| self.kernel.next_change(*node, after));
-        changes.fold(self.next_ramp_end(after), f64::min)
+        let own = changes.fold(self.next_ramp_end(after), f64::min);
+        own.min(self.reals.next_corner(after))
     }
 
     fn advance(&mut self, target: f64, spacing: f64) -> Option<f64> {
         self.kernel.rollback();
+        self.reals.rollback();
         for (index, ramp) in self.undo.drain(..).rev() {
             self.dacs[index].ramp = ramp;
         }
@@ -133,12 +164,12 @@ impl EventSide for Digital {
             let end = if ends_early { ramp_end } else { target };
             // Events that miss the end only by rounding belong to it.
             let rounding = 4.0 * f64::EPSILON * end;
-            let Some(time) = self.kernel.step(end + rounding) else {
+            let Some((time, is_bridged)) = self.step(end + rounding) else {
                 let near_end = ramp_end <= target + spacing;
                 return if ends_early { Some(end) } else { corner.or(near_end.then_some(target)) };
             };
             times += 1;
-            let disturbed = self.follow(time, target);
+            let disturbed = self.follow(time, target) || is_bridged;
             if times >= MOST_TIMES && time > start && time < target - spacing {
                 return Some(time);
             }
@@ -157,6 +188,7 @@ impl EventSide for Digital {
         for dac in &self.dacs {
             self.drives[dac.slot.index()] = dac.ramp.value(time);
         }
+        self.reals.write(time, &mut self.drives);
         &self.drives
     }
 
@@ -195,6 +227,7 @@ impl EventSide for Digital {
             }
         }
         self.kernel.commit();
+        self.reals.commit();
         self.undo.clear();
         self.time = time;
         false

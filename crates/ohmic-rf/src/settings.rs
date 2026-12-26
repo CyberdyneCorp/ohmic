@@ -34,7 +34,7 @@ impl Tolerances {
     #[must_use]
     pub fn of_unknown(&self, kind: UnknownKind, size: f64) -> f64 {
         let floor = match kind {
-            UnknownKind::Voltage | UnknownKind::Digital => self.voltage,
+            UnknownKind::Voltage | UnknownKind::Digital | UnknownKind::Number => self.voltage,
             UnknownKind::Current => self.current,
         };
         self.relative * size + floor
@@ -46,7 +46,7 @@ impl Tolerances {
     #[must_use]
     pub fn of_equation(&self, kind: UnknownKind, flow: f64) -> f64 {
         let floor = match kind {
-            UnknownKind::Voltage | UnknownKind::Digital => self.current,
+            UnknownKind::Voltage | UnknownKind::Digital | UnknownKind::Number => self.current,
             UnknownKind::Current => self.voltage,
         };
         self.relative * flow + floor

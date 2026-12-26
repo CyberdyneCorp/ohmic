@@ -73,7 +73,7 @@ pub(crate) fn round_levels(topology: &Topology, x: &mut [f64]) {
 /// Writes the rows of a transient analysis. Where digital nodes change there
 /// are two rows at the same time, with the levels before and after.
 pub(crate) struct EventRows {
-    /// The digital nodes.
+    /// The nodes of the event side.
     digital: Vec<usize>,
     /// Time and values of the last accepted point.
     time: f64,
@@ -85,7 +85,7 @@ impl EventRows {
     pub(crate) fn new(topology: &Topology, x: &[f64]) -> Self {
         let unknowns = topology.unknowns.iter().enumerate();
         let digital = unknowns
-            .filter(|(_, info)| info.kind == UnknownKind::Digital)
+            .filter(|(_, info)| matches!(info.kind, UnknownKind::Digital | UnknownKind::Number))
             .map(|(index, _)| index)
             .collect();
         Self { digital, time: 0.0, x: x.to_vec() }

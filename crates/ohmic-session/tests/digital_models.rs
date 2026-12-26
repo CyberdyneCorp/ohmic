@@ -150,3 +150,67 @@ a3 s o3 pulses
     ];
     assert_history(&table, "o3", &expected);
 }
+
+/// A level becomes a number, waits for the next clock, is scaled and becomes a
+/// voltage. ngspice 47 gives the same numbers at the same times, except that a
+/// gain leaves its `ic` there after twice its delay.
+const NUMBERS: &str = "numbers
+v1 a 0 pwl(0 0 20n 0 20.001n 1)
+v2 b 0 pulse(0 1 9.999n 1p 1p 10n 20n)
+r1 a b 1k
+a1 [a b] [d c] ad
+.model ad adc_bridge(in_low=0.5 in_high=0.5 rise_delay=1p fall_delay=1p)
+a2 d null x number
+.model number d_to_real(zero=-1 one=2 delay=2n)
+a3 x c y wait
+.model wait real_delay(delay=3n)
+a4 y w scale
+.model scale real_gain(in_offset=0.5 gain=3 out_offset=1 delay=1n ic=7)
+a5 ~x s sum
+a6 y s sum
+.model sum real_gain
+a7 w out bridge
+.model bridge real_to_v(gain=0.5 transition_time=4n)
+r2 out 0 1k
+";
+
+fn assert_numbers(table: &Table, node: &str, expected: &[(f64, f64)]) {
+    let (times, values) = (column(table, "time"), column(table, node));
+    let mut found = vec![(0.0, values[0])];
+    for (time, &value) in times.iter().zip(values) {
+        if found[found.len() - 1].1 != value {
+            found.push((time / 1e-9, value));
+        }
+    }
+    let agree = found.len() == expected.len()
+        && found.iter().zip(expected).all(|(a, b)| a.1 == b.1 && (a.0 - b.0).abs() < 0.01);
+    assert!(agree, "{node}: {found:?} instead of {expected:?}");
+}
+
+#[test]
+fn numbers_instead_of_levels() {
+    let text = format!("{NUMBERS}.tran 1n 50n\n.end\n");
+    let table = run_text(Path::new("deck.cir"), text);
+    assert_numbers(&table, "v(x)", &[(0.0, -1.0), (22.0, 2.0)]);
+    // The clock rises at 10 ns, 30 ns and 50 ns.
+    assert_numbers(&table, "v(y)", &[(0.0, 0.0), (13.0, -1.0), (33.0, 2.0)]);
+    assert_numbers(&table, "v(w)", &[(0.0, 7.0), (1.0, 2.5), (14.0, -0.5), (34.0, 8.5)]);
+    let sum = [(0.0, 0.0), (1.0, 1.0), (14.0, 0.0), (23.0, -3.0), (34.0, 0.0)];
+    assert_numbers(&table, "v(s)", &sum);
+    let (times, output) = (column(&table, "time"), column(&table, "v(out)"));
+    let ramps = [(0.5, 3.5), (3.0, 2.375), (10.0, 1.25), (16.0, 0.5), (30.0, -0.25), (36.0, 2.0)];
+    for (time, volts) in ramps {
+        let found = ohmic_results::interpolate(times, output, time * 1e-9).unwrap();
+        assert!((found - volts).abs() < 5e-3, "{found} instead of {volts} at {time}");
+    }
+}
+
+/// At rest every device has its starting value.
+#[test]
+fn numbers_at_rest() {
+    let text = format!("{NUMBERS}.op\n.end\n");
+    let table = run_text(Path::new("deck.cir"), text);
+    for (node, expected) in [("x", -1.0), ("y", 0.0), ("w", 7.0), ("out", 3.5)] {
+        assert_eq!(column(&table, &format!("v({node})")), [expected], "{node}");
+    }
+}

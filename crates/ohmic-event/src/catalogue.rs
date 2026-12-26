@@ -8,6 +8,8 @@ use ohmic_base::Unknown;
 pub enum PortKind {
     /// `%d`: a digital node.
     Digital,
+    /// `%real`: a node of the digital part that has a number instead of a level.
+    Real,
     /// `%v`: the voltage of a node.
     Voltage,
     /// `%vd`: the voltage between two nodes.
@@ -34,6 +36,7 @@ impl PortKind {
     pub fn named(name: &str) -> Option<Self> {
         Some(match name {
             "d" => Self::Digital,
+            "real" => Self::Real,
             "v" => Self::Voltage,
             "vd" => Self::VoltageDifference,
             "i" => Self::Current,
@@ -79,6 +82,13 @@ pub enum Connection {
         /// Whether the device sees the opposite level.
         inverted: bool,
     },
+    /// A node with a real number, whose sign `~` changes.
+    Real {
+        /// The node.
+        node: Unknown,
+        /// Whether the device sees the opposite number.
+        inverted: bool,
+    },
     /// The voltage from the first to the second node: `%v` and `%vd`.
     Voltage([Unknown; 2]),
     /// The current from the first node through the device to the second one:
@@ -100,6 +110,10 @@ const fn port(name: &'static str, kinds: &'static [PortKind]) -> PortInfo {
 
 const fn digital(name: &'static str) -> PortInfo {
     port(name, &[PortKind::Digital])
+}
+
+const fn real(name: &'static str) -> PortInfo {
+    port(name, &[PortKind::Real])
 }
 
 /// An analog input.
@@ -221,6 +235,10 @@ const MODELS: &[(&str, &[PortInfo])] = &[
     ("d_source", &[list(digital("out"))]),
     ("adc_bridge", &[list(input("in")), list(digital("out"))]),
     ("dac_bridge", &[list(digital("in")), list(output("out"))]),
+    ("d_to_real", &[digital("in"), optional(digital("enable")), real("out")]),
+    ("real_delay", &[real("in"), digital("clk"), real("out")]),
+    ("real_gain", &[real("in"), real("out")]),
+    ("real_to_v", &[real("in"), output("out")]),
     ("d_osc", CLOCK),
     ("d_pwm", CLOCK),
     ("gain", FUNCTION),

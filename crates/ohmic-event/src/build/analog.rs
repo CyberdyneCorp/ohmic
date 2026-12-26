@@ -325,7 +325,7 @@ impl Builder<'_> {
     }
 
     /// An output whose value a timer sets.
-    fn driven_output(
+    pub(super) fn driven_output(
         &mut self,
         instance: &CodeInstance,
         port: usize,

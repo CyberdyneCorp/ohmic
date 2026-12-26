@@ -109,8 +109,8 @@ impl Elaborator {
             match result {
                 Ok(more) => tokens.extend(more),
                 Err(span) => {
-                    let message = "expected a node, `null`, `[`, `]`, `~`, or one of `%d`, `%v`, \
-                                   `%vd`, `%i`, `%id`, `%vnam`, `%g`, `%gd`, `%h` and `%hd`";
+                    let message = "expected a node, `null`, `[`, `]`, `~`, or one of `%d`, \
+                                   `%real`, `%v`, `%vd`, `%i`, `%id`, `%vnam`, `%g`, `%gd`, `%h` and `%hd`";
                     self.scopes.error(code::INCOMPLETE_ELEMENT, message, span);
                     return None;
                 }
@@ -214,7 +214,12 @@ impl Elaborator {
             reader.tokens.next_if(|(token, _)| matches!(token, Token::Kind(_)))
         {
             if !info.kinds.contains(&found) {
-                let message = if info.is_digital() {
+                let message = if info.kinds == [PortKind::Real] {
+                    format!(
+                        "the port `{}` has real numbers; use a `d_to_real` before it",
+                        info.name
+                    )
+                } else if info.is_digital() {
                     format!("the port `{}` is digital; use an `adc_bridge` before it", info.name)
                 } else {
                     format!("the port `{}` cannot be of this type", info.name)
@@ -240,22 +245,27 @@ impl Elaborator {
         while reader.take(&Token::Invert) {
             inverted = !inverted;
         }
-        if inverted && kind != PortKind::Digital {
+        let is_event = matches!(kind, PortKind::Digital | PortKind::Real);
+        if inverted && !is_event {
             let message = "`~` inverts digital nodes only";
             self.scopes.error(code::WRONG_PORTS, message, place);
             return None;
         }
         let first = self.port_name(reader, info)?;
         Some(match kind {
-            PortKind::Digital => {
+            PortKind::Digital | PortKind::Real => {
                 let node = self.terminal(reader.scope, &Value::Word(first.clone()))?;
                 if node.is_ground() {
                     let message = "ground cannot be a digital node";
                     self.scopes.error(code::WRONG_PORTS, message, first.span);
                     return None;
                 }
-                self.digital.entry(node).or_insert(first.span);
-                Connection::Digital { node, inverted }
+                self.event_node(node, kind == PortKind::Real, &first)?;
+                if kind == PortKind::Real {
+                    Connection::Real { node, inverted }
+                } else {
+                    Connection::Digital { node, inverted }
+                }
             }
             PortKind::SourceCurrent => {
                 reader.sources.push((at.0, at.1, first));
@@ -281,6 +291,25 @@ impl Elaborator {
                 }
             }
         })
+    }
+
+    /// Notes a node of the digital part, which has a level or a number.
+    fn event_node(&mut self, node: Unknown, is_number: bool, word: &Word) -> Option<()> {
+        let is_known = self.digital.contains_key(&node);
+        if is_known && self.numbers.contains(&node) != is_number {
+            let message = format!(
+                "the node `{}` has a level at one device and a real number at another; connect the \
+                 two with a `d_to_real`",
+                word.text
+            );
+            self.scopes.error(code::WRONG_PORTS, message, word.span);
+            return None;
+        }
+        self.digital.entry(node).or_insert(word.span);
+        if is_number {
+            self.numbers.insert(node);
+        }
+        Some(())
     }
 
     fn port_name(&mut self, reader: &mut Reader, info: &PortInfo) -> Option<Word> {

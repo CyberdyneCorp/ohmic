@@ -27,6 +27,7 @@ mod analog;
 mod digital;
 mod interface;
 mod primitive;
+mod real;
 
 /// An `A` element. The connections fit [`ports`](crate::ports): the compiler
 /// of the netlist has checked their number and whether they are digital.
@@ -95,6 +96,7 @@ pub fn build(
         surroundings,
         digital: Digital::default(),
         nodes: HashMap::new(),
+        real_nodes: HashMap::new(),
         timers: Vec::new(),
         blocks: Vec::new(),
         resistances: Vec::new(),
@@ -109,8 +111,10 @@ pub fn build(
     builder.primitive_nodes(surroundings.primitives);
     for instance in instances {
         for connection in instance.ports.iter().flatten() {
-            if let Connection::Digital { node, .. } = connection {
-                builder.digital_node(*node, State::INITIAL);
+            match connection {
+                Connection::Digital { node, .. } => builder.digital_node(*node, State::INITIAL),
+                Connection::Real { node, .. } => builder.real_node(*node),
+                _ => {}
             }
         }
     }
@@ -146,6 +150,8 @@ struct Builder<'a> {
     digital: Digital,
     /// Digital nodes by their unknown.
     nodes: HashMap<Unknown, usize>,
+    /// The same for those with real numbers.
+    real_nodes: HashMap<Unknown, usize>,
     timers: Vec<Timer>,
     blocks: Vec<Block>,
     resistances: Vec<Resistance>,
@@ -170,11 +176,25 @@ impl Builder<'_> {
         if self.nodes.contains_key(&node) {
             return;
         }
+        let shown = self.shown(node);
+        self.digital.nodes.push(shown);
+        self.nodes.insert(node, self.digital.kernel.add_node(idle));
+    }
+
+    fn real_node(&mut self, node: Unknown) {
+        if !self.real_nodes.contains_key(&node) {
+            let shown = self.shown(node);
+            self.real_nodes.insert(node, self.digital.reals.nodes.len());
+            self.digital.reals.nodes.push(shown);
+        }
+    }
+
+    /// Lets the analog equations show a node of the event side.
+    fn shown(&mut self, node: Unknown) -> side::Shown {
         let slot = self.drive(0.0);
         let entry = self.layout.entry(node, node);
         self.names.push(Shown { node, slot, entry });
-        self.nodes.insert(node, self.digital.kernel.add_node(idle));
-        self.digital.nodes.push(side::Shown { unknown: node, slot });
+        side::Shown { unknown: node, slot }
     }
 
     fn add(&mut self, instance: &CodeInstance) -> SimResult<()> {
@@ -183,6 +203,9 @@ impl Builder<'_> {
         match instance.model.kind.as_str() {
             "adc_bridge" => self.adc(instance, &mut reader)?,
             "dac_bridge" => self.dac(instance, &mut reader)?,
+            "d_to_real" | "real_delay" | "real_gain" | "real_to_v" => {
+                self.real(instance, &mut reader)?;
+            }
             "d_osc" | "d_pwm" => self.clock(instance, &mut reader)?,
             kind if kind.starts_with("d_") && kind != "d_dt" => {
                 self.digital(instance, &mut reader)?;
@@ -238,7 +261,7 @@ impl Builder<'_> {
                 ));
                 Ok(Sense { plus: branch, minus: Unknown::GROUND })
             }
-            Connection::Digital { .. } => {
+            Connection::Digital { .. } | Connection::Real { .. } => {
                 Err(device_error(instance, "an analog input needs an analog node"))
             }
         }
@@ -253,7 +276,7 @@ impl Builder<'_> {
             Connection::Current(ends) | Connection::Conductance(ends) => {
                 Ok(Terminal { ends, branch: None })
             }
-            Connection::Branch(_) | Connection::Digital { .. } => {
+            Connection::Branch(_) | Connection::Digital { .. } | Connection::Real { .. } => {
                 Err(device_error(name, "an analog output needs `%v`, `%vd`, `%i` or `%id`"))
             }
         }
@@ -357,12 +380,25 @@ impl Builder<'_> {
         let mut known = BTreeSet::new();
         for instance in instances {
             for connection in instance.ports.iter().flatten() {
-                let Connection::Digital { node, .. } = connection else { continue };
-                let index = self.nodes[node];
-                if !self.digital.kernel.is_driven(index) && known.insert(index) {
+                let (node, level) = match connection {
+                    Connection::Digital { node, .. } => {
+                        let index = self.nodes[node];
+                        if self.digital.kernel.is_driven(index) {
+                            continue;
+                        }
+                        let level = self.digital.kernel.state(index).level;
+                        (node, if level == Level::Unknown { "unknown" } else { "0" })
+                    }
+                    Connection::Real { node, .. } => {
+                        if self.digital.reals.is_driven(self.real_nodes[node]) {
+                            continue;
+                        }
+                        (node, "0")
+                    }
+                    _ => continue,
+                };
+                if known.insert(*node) {
                     let name = self.layout.name(*node);
-                    let level = self.digital.kernel.state(index).level;
-                    let level = if level == Level::Unknown { "unknown" } else { "0" };
                     let message =
                         format!("nothing drives the digital node `{name}`, so it stays {level}");
                     self.warnings.push((instance.name.clone(), message));
@@ -386,7 +422,8 @@ impl Builder<'_> {
         add(&mut batches, self.noises);
         add(&mut batches, self.lines);
         let drives = self.digital.drives.len();
-        let digital = (!self.nodes.is_empty()).then_some(self.digital);
+        let digital =
+            (!(self.nodes.is_empty() && self.real_nodes.is_empty())).then_some(self.digital);
         let events: Option<Box<dyn EventSide>> = if self.timers.is_empty() {
             digital.map(|digital| Box::new(digital) as _)
         } else {

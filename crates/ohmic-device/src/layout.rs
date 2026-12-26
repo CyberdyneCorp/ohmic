@@ -15,6 +15,8 @@ pub enum UnknownKind {
     Current,
     /// The level of a digital node, which the event side dictates.
     Digital,
+    /// The number of a node of the event side that has no level.
+    Number,
 }
 
 /// Name and kind of one unknown.
@@ -189,6 +191,11 @@ impl CircuitLayout {
     /// Turns a node into a digital one.
     pub fn make_digital(&mut self, node: Unknown) {
         self.topology.unknowns[node.index()].kind = UnknownKind::Digital;
+    }
+
+    /// Turns a node into one of the event side that has a number.
+    pub fn make_number(&mut self, node: Unknown) {
+        self.topology.unknowns[node.index()].kind = UnknownKind::Number;
     }
 
     /// The structure built so far.

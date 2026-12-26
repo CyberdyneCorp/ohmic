@@ -18,7 +18,7 @@ use crate::timing::{Switching, Timing};
 
 /// Events closer than this share of the time are simultaneous: sums of the
 /// same delays in a different order differ by rounding.
-const SIMULTANEOUS: f64 = 16.0 * f64::EPSILON;
+pub(crate) const SIMULTANEOUS: f64 = 16.0 * f64::EPSILON;
 
 /// The time `delay` after `now`. It is always later, however small the delay is.
 pub(crate) fn later(now: f64, delay: f64) -> f64 {
@@ -225,6 +225,11 @@ impl Kernel {
     /// changed.
     pub(crate) fn changed(&self) -> &[usize] {
         &self.changed
+    }
+
+    /// Forgets which nodes the last step changed.
+    pub(crate) fn clear_changed(&mut self) {
+        self.changed.clear();
     }
 
     /// Sets an output at rest.
