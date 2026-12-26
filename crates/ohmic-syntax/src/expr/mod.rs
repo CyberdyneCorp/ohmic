@@ -27,13 +27,14 @@ mod operator;
 mod parser;
 mod program;
 mod random;
+mod rational;
 
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Dialect, Span};
 
 pub use compile::{Environment, Probe, Symbol};
-pub(crate) use parser::{Origin, parse_condition, parse_prefix};
+pub(crate) use parser::{Origin, Purpose, parse_prefix};
 pub use program::{Inputs, Program};
 
 /// A parsed expression.

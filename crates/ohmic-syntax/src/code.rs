@@ -46,6 +46,8 @@ pub const TOO_COMPLEX: &str = "E0207";
 pub const PROBE_NOT_ALLOWED: &str = "E0208";
 /// A known function that is not implemented.
 pub const UNSUPPORTED_FUNCTION: &str = "E0209";
+/// A function of `s` is not a ratio of polynomials.
+pub const NOT_RATIONAL: &str = "E0210";
 
 /// A `.subckt` or `.if` is never closed.
 pub const UNCLOSED_BLOCK: &str = "E0301";

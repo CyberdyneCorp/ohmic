@@ -220,6 +220,8 @@ fn element(card: &Card, warnings: &mut Vec<Diagnostic>) -> Result<Element, Diagn
     // The values of these run on without quotes, as in `v = v(in) * 2`.
     let is_ltspice = card.dialect() == Dialect::Ltspice;
     let expressions: &[&str] = match name.text.as_bytes().first() {
+        Some(b'b') if is_ltspice => &["v", "i", "laplace"],
+        Some(b'e' | b'g') if is_ltspice => &["value", "vol", "cur", "laplace"],
         Some(b'b') => &["v", "i"],
         Some(b'e' | b'g') => &["value", "vol", "cur"],
         Some(b'r') if is_ltspice => &["r"],
