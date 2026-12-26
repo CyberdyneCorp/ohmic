@@ -35,6 +35,7 @@ export function resultOf(name: string, scale: Waveform, waves: Waveform[]): Simu
     progress: { fraction: 1, point: 0, analysis: 0, fallback: null },
     points: [{ index: 0, label: "", values: [], error: null, analyses: [] }],
     sets: [{ ...set, complete: true }],
+    currents: [],
   };
 }
 

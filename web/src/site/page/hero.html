@@ -3,7 +3,7 @@
   <div class="instrument-front">
     <div class="instrument-plate">
       <h1 id="name">Ohmic</h1>
-      <p>A SPICE circuit simulator written in Rust, and here compiled to WebAssembly. Turn a knob: the circuit on this panel is simulated again.</p>
+      <p>A SPICE circuit simulator written in Rust, and here compiled to WebAssembly. Turn a knob: the circuit on this panel is simulated again. Drawings in the simulator show their currents, too. New to SPICE? <a href="docs/tutorial/">Learn it here</a>.</p>
     </div>
     <div class="instrument-choice" data-slot="choice"></div>
     <div class="instrument-circuit">
@@ -63,6 +63,7 @@
         <text x="150" y="118" text-anchor="middle" data-value="1"></text>
         <text x="30" y="31" text-anchor="middle">1 kΩ</text>
       </svg>
+      <div class="instrument-charges" data-slot="charges"></div>
     </div>
     <div class="instrument-knobs" data-slot="knobs"></div>
     <div class="instrument-doors">

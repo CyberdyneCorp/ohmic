@@ -38,7 +38,7 @@
   <div class="speed-notes">
     <p><b>Conditions.</b> Median of 5 runs of the whole program, from reading the deck to writing a binary raw file, at default tolerances. ngspice was built with <code>-O3</code> and ran with its Sparse solver and with KLU. MOS transistors are level 1. The machine was 4 cores of a shared virtual machine, so compare the numbers with each other, not with those of another computer. These are times of the native program, not of this page.</p>
     <p><b>Errors</b> against a fine reference are the same as those of ngspice with KLU, or smaller, on all 13 transient circuits. Ohmic keeps whole results in memory and needs up to 2.6 times as much as the others.</p>
-    <p>The <a href="https://github.com/CyberdyneCorp/ohmic/blob/main/docs/performance.md">full study</a> has every error, a third simulator that is faster on 8 of these circuits, and what is left to do.</p>
+    <p>The <a href="docs/performance/">full study</a> has every error, a third simulator that is faster on 8 of these circuits, and what is left to do.</p>
   </div>
 </section>
 
@@ -81,7 +81,7 @@
     <li data-state="part"><b>Mixed signal</b><span class="state">In part</span><p>The event engine, bridges, common digital models and the continuous analog code models. Other code models are missing.</p></li>
     <li data-state="open"><b>The full list of ngspice</b><span class="state">Later</span><p>C interface, two-tone noise, the remaining models.</p></li>
   </ol>
-  <p><a href="https://github.com/CyberdyneCorp/ohmic/blob/main/docs/plan.md">Plan and roadmap</a></p>
+  <p><a href="docs/plan/">Plan and roadmap</a></p>
 </section>
 
 <section class="chapter" id="install" aria-labelledby="install-title">
@@ -97,9 +97,12 @@ cargo install --path crates/ohmic-cli
 ohmic run examples/rc_step.cir
 ohmic tui</code></pre>
     <nav class="install-links" aria-label="Documentation">
-      <a href="https://github.com/CyberdyneCorp/ohmic/blob/main/docs/guide/getting-started.md">Getting started</a>
-      <a href="https://github.com/CyberdyneCorp/ohmic/blob/main/docs/guide/README.md">User guide</a>
-      <a href="https://github.com/CyberdyneCorp/ohmic/blob/main/docs/guide/differences-from-ngspice.md">Differences from ngspice</a>
+      <a href="docs/tutorial/">Learn SPICE</a>
+      <a href="docs/guide/getting-started/">Getting started</a>
+      <a href="docs/guide/">User guide</a>
+      <a href="docs/reference/">Reference</a>
+      <a href="docs/library/">Library</a>
+      <a href="docs/guide/differences-from-ngspice/">Differences from ngspice</a>
       <a href="https://github.com/CyberdyneCorp/ohmic/tree/main/examples">Examples</a>
     </nav>
   </div>

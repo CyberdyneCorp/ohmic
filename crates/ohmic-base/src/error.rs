@@ -86,7 +86,20 @@ impl From<std::io::Error> for SimError {
     }
 }
 
-/// Asks a running simulation to stop. Clones share one flag.
+/// Asks a running simulation to stop. Clones share one flag, so that one of them
+/// can be given to another thread:
+///
+/// ```
+/// use ohmic_base::{CancelToken, SimError};
+///
+/// let token = CancelToken::default();
+/// let button = token.clone();
+/// std::thread::spawn(move || button.cancel()).join().unwrap();
+/// assert!(matches!(token.check(), Err(SimError::Cancelled)));
+/// ```
+///
+/// It cannot be reset: take a new one for the next simulation. A simulation looks
+/// at it between steps of its work, so it ends soon but not at once.
 #[derive(Clone, Debug, Default)]
 pub struct CancelToken(Arc<AtomicBool>);
 

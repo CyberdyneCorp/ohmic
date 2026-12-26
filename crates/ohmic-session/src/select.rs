@@ -13,7 +13,8 @@ pub struct Selection {
     pub missing: Vec<Save>,
 }
 
-/// Sends every row of `table` to `sink`, as the analysis that made it did.
+/// Sends every row of `table` to `sink`, as the analysis that made it did. With a
+/// [`CsvWriter`](ohmic_results::CsvWriter) this writes a file.
 ///
 /// The end is announced for partial tables too, so that files stay readable.
 /// Check [`Table::complete`] to tell the user about them.

@@ -19,6 +19,7 @@ use ohmic_syntax::{
 use crate::changes::Changes;
 use crate::code;
 use crate::context::LoadContext;
+use crate::detach::Port;
 use crate::draws::{Draws, Seed};
 use crate::outside::OutsideModels;
 use crate::report::Reports;
@@ -80,6 +81,9 @@ pub(crate) struct Scope {
     pub(crate) enclosing: Option<ScopeId>,
     /// Outside nodes by port name.
     pub(crate) ports: HashMap<String, Unknown>,
+    /// The port of the main circuit behind each of these ports, if currents into
+    /// terminals are wanted.
+    pub(crate) origins: HashMap<String, Port>,
     /// How many copies of the instance are connected in parallel.
     pub(crate) multiplier: f64,
     parameters: HashMap<String, Parameter>,

@@ -4,6 +4,26 @@
 //! [`RawWriter`] and [`CsvWriter`] store them, [`FilterSink`] selects columns
 //! and [`TeeSink`] sends them to several places. [`Signal`] turns a name such
 //! as `vdb(out)` into numbers, and [`Decimator`] thins a long column for display.
+//!
+//! The crate `ohmic_session` makes these tables. This is how to read one:
+//!
+//! ```
+//! use ohmic_results::{Quantity, Signal, Table, TableInfo, Variable, interpolate};
+//!
+//! # let variable = |name: &str, quantity| Variable { name: name.to_owned(), quantity };
+//! # let info = TableInfo {
+//! #     analysis: "tran",
+//! #     title: String::new(),
+//! #     complex: false,
+//! #     variables: vec![variable("time", Quantity::Time), variable("v(out)", Quantity::Voltage)],
+//! # };
+//! # let table = Table { info, columns: vec![vec![0.0, 1.0, 3.0], vec![0.0, 5.0, 9.0]], complete: true };
+//! let time = table.scale().ok_or("this table has no scale")?;
+//! let output = Signal::resolve(&table.info, "v(out)")?.values(&table);
+//! assert_eq!(output, [0.0, 5.0, 9.0]);
+//! assert_eq!(interpolate(&time, &output, 2.0), Some(7.0));
+//! # Ok::<(), String>(())
+//! ```
 
 use ohmic_base::{CancelToken, SimError, SimResult, SimWarning};
 
@@ -180,13 +200,25 @@ impl TableInfo {
     }
 }
 
-/// Receives rows while an analysis runs.
+/// Receives rows while an analysis runs. An error from any of its functions ends the
+/// analysis, so a sink can also stop one that has shown enough.
+///
+/// The [guide to the library](https://cyberdynecorp.github.io/ohmic/docs/library/running/#rows-while-they-are-computed)
+/// has an example.
 pub trait ResultSink: Send {
     /// Starts a table.
     fn begin(&mut self, info: &TableInfo) -> SimResult<()>;
 
     /// Adds a row: one value per variable, or two when the table is complex.
     fn row(&mut self, row: &[f64]) -> SimResult<()>;
+
+    /// Takes the currents into the terminals that a circuit reports, in their
+    /// order, for the row before. Only operating points and transient analyses
+    /// send them, and only for a circuit that was compiled for it. `at` is the
+    /// time, or zero. Most sinks have no use for them.
+    fn terminal_currents(&mut self, _at: f64, _currents: &[f64]) -> SimResult<()> {
+        Ok(())
+    }
 
     /// Ends the table. It is not called when the analysis fails, so rows
     /// already received stay readable as a partial result.
@@ -202,6 +234,10 @@ impl<S: ResultSink + ?Sized> ResultSink for &mut S {
         (**self).row(row)
     }
 
+    fn terminal_currents(&mut self, at: f64, currents: &[f64]) -> SimResult<()> {
+        (**self).terminal_currents(at, currents)
+    }
+
     fn end(&mut self) -> SimResult<()> {
         (**self).end()
     }
@@ -214,6 +250,10 @@ impl<S: ResultSink + ?Sized> ResultSink for Box<S> {
 
     fn row(&mut self, row: &[f64]) -> SimResult<()> {
         (**self).row(row)
+    }
+
+    fn terminal_currents(&mut self, at: f64, currents: &[f64]) -> SimResult<()> {
+        (**self).terminal_currents(at, currents)
     }
 
     fn end(&mut self) -> SimResult<()> {
@@ -283,7 +323,8 @@ impl Observer for Warnings {
     }
 }
 
-/// Where an analysis sends its output and how it can be stopped.
+/// Where an analysis sends its output and how it can be stopped. For results in
+/// memory, take a [`MemorySink`] and [`Warnings`].
 pub struct Run<'a> {
     /// Receives the rows.
     pub sink: &'a mut dyn ResultSink,
@@ -294,6 +335,9 @@ pub struct Run<'a> {
 }
 
 /// A complete or partial table held in memory, stored by column.
+///
+/// [`Signal`] finds a column by a name such as `v(out)` and takes complex values
+/// apart, so that you need not know how they are stored.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Table {
     /// What the columns are.

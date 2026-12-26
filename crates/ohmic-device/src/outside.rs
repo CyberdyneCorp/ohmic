@@ -3,6 +3,10 @@
 //! A front end may [`install`] one host. A netlist names files that the host
 //! opens, and each file offers models for `N` elements. Without a host such a
 //! netlist is refused, and nothing else changes.
+//!
+//! `ohmic_osdi` installs a host that loads compiled Verilog-A files. A host need not
+//! read files: one that knows models written in Rust can take the path as a name.
+//! The [guide to the library](https://cyberdynecorp.github.io/ohmic/docs/library/devices/) has one.
 
 use std::path::Path;
 use std::sync::{Arc, OnceLock};

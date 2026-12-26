@@ -12,8 +12,15 @@
 //! through the device to its second. A voltage source or inductor adds a branch
 //! unknown holding that current, and its branch equation is
 //! `v(first) - v(second) - E = 0`; an inductor uses `q = -L i` for `E`.
+//!
+//! # Models of your own
+//!
+//! A program can add models: implement [`DeviceModel`], put the devices into a
+//! [`Batch`], and hand them to netlists through [`outside`]. The [guide to the
+//! library](https://cyberdynecorp.github.io/ohmic/docs/library/devices/) builds one step by step.
 
 pub mod circuit;
+pub mod detached;
 pub mod element;
 pub mod event;
 pub mod groups;
@@ -28,6 +35,7 @@ pub use circuit::{
     AnalysisSpec, BalanceRequest, Circuit, DcSweep, Drive, FrequencySweep, PeriodicNoiseRequest,
     PeriodicRequest, Probe, SweepScale, Tone,
 };
+pub use detached::{Detached, Terminal};
 pub use element::{
     BoundExpression, ElementKind, ElementSpec, ExpressionInputs, ModelCard, ParamSet, ParamValue,
     PortSpec, SizeBin, SourceSpec, Waveform,

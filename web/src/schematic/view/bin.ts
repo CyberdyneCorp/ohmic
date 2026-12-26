@@ -24,6 +24,7 @@ export const PART_KEYS: Partial<Record<ComponentKind, string>> = {
   nmos: "7",
   njf: "8",
   opamp: "9",
+  block: "0",
 };
 
 /** Pixels that a pointer moves before a press becomes a drag. */
@@ -43,6 +44,7 @@ const GROUPS = [
   ["sources", "Sources"],
   ["semiconductors", "Semiconductors"],
   ["amplifiers", "Amplifiers"],
+  ["blocks", "Other elements"],
 ] as const;
 
 export function createBin(actions: BinActions): HTMLElement {
@@ -123,6 +125,8 @@ function viewOf(component: SchematicComponent): string {
 function picture(kind: ComponentKind): SVGSVGElement {
   const component: SchematicComponent = { ...newComponent(kind), name: "a" };
   const drawn = kind === "label" ? drawComponent(component) : drawSymbol(component);
+  // Too small to read, and not the name of the button.
+  for (const name of drawn.querySelectorAll(".sch-pin")) name.remove();
   const viewBox = VIEWS[kind] ?? viewOf(component);
   return svg("svg", { viewBox, class: `sch-picture ${kind}`, "aria-hidden": "true" }, drawn);
 }

@@ -117,7 +117,7 @@ pub fn write_operating_point(
     if let Some(warning) = &point.warning {
         run.observer.warning(warning);
     }
-    op::write(circuit, &point.x, run)
+    op::write(circuit, &point.x, None, run)
 }
 
 /// One circuit of a batch on its way to the solution.

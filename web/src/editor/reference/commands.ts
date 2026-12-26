@@ -152,7 +152,7 @@ const FILES: Row[] = [
   [
     "include inc incl",
     ".include file",
-    "Inserts a file. It must be one of the tabs, named by its path.",
+    "Inserts a file. In the simulator of the page it must be one of the tabs, named by its path.",
     ".include ${file}",
   ],
   [
@@ -195,7 +195,7 @@ export const COMMANDS: readonly CommandReference[] = GROUPS.flatMap(([group, row
 );
 
 /** What only netlists of HSPICE have, or this page cannot do. Completion does not offer these. */
-const UNUSUAL: readonly CommandReference[] = (
+export const ELSEWHERE: readonly CommandReference[] = (
   [
     [
       "data",
@@ -221,7 +221,7 @@ const UNUSUAL: readonly CommandReference[] = (
 });
 
 const BY_NAME = new Map(
-  [...COMMANDS, ...UNUSUAL].flatMap((command) =>
+  [...COMMANDS, ...ELSEWHERE].flatMap((command) =>
     [command.name, ...command.aliases].map((name) => [name, command] as const),
   ),
 );
@@ -253,4 +253,7 @@ export const OPTIONS: [name: string, initial: string, summary: string][] = [
   ["scale", "1", "Factor on the sizes of transistors, resistors, capacitors and diodes"],
   ["temp", "27", "Circuit temperature in degrees Celsius"],
   ["tnom", "27", "Temperature at which model parameters hold"],
+  ["wnflag", "0", "With 1, the bin of a BSIM4 transistor follows from w/nf"],
+  ["seed", "1", "What random values start from: a whole number"],
+  ["dialect", "ngspice", "The language of the netlist: ngspice, hspice, pspice or ltspice"],
 ];

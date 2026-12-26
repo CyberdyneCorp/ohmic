@@ -1,0 +1,135 @@
+/* The moving picture: a canvas over the drawing, and its controls below. */
+
+.sch-canvas {
+  position: relative;
+}
+
+.sch-flow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.sch-flow[hidden],
+.sch-flow-bar[hidden] {
+  display: none;
+}
+
+.sch-flow-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  min-height: 2.5rem;
+  padding: 0 var(--space-2);
+  border-top: 1px solid var(--seam);
+  color: var(--paper-soft);
+  font-size: var(--text-small);
+}
+
+.sch-flow-bar[data-state="empty"] > :not(.sch-flow-reason),
+.sch-flow-bar:not([data-state="empty"]) > .sch-flow-reason,
+.sch-flow-bar[data-state="steady"] :is(.sch-flow-slider, .sch-flow-time, .sch-flow-rate, [aria-label="Repeat"]),
+.sch-flow-note:empty,
+.sch-flow-warning:empty {
+  display: none;
+}
+
+.sch-flow-note {
+  padding-left: var(--space-2);
+}
+
+.sch-flow-reason,
+.sch-flow-warning {
+  padding-left: var(--space-1);
+}
+
+/* A line of its own, because on the sheet it would cover the drawing. */
+.sch-flow-warning {
+  flex: 1 0 100%;
+  margin: var(--space-1) 0;
+}
+
+.sch-flow-run,
+.sch-flow-settings {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.sch-flow-run {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.sch-flow-bar .sch-tool {
+  flex: none;
+  color: var(--paper-ink);
+}
+
+.sch-flow-bar .sch-tool[aria-pressed="true"] {
+  background: var(--paper-select);
+  color: var(--paper-ink);
+}
+
+.sch-flow-slider {
+  flex: 1 1 5rem;
+  min-width: 4rem;
+  height: 2rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* Always as wide, so that the slider keeps its size while the time runs. */
+.sch-flow-time {
+  flex: none;
+  min-width: 4.6rem;
+  color: var(--paper-ink);
+  font-family: var(--font-code);
+  text-align: right;
+}
+
+.sch-flow-bar .field {
+  min-height: 1.875rem;
+  padding: 0 var(--space-1);
+  font-size: var(--text-small);
+}
+
+.sch-flow-legend[hidden] {
+  display: none;
+}
+
+/* The canvas draws them in their colours. */
+.sch-canvas:has(.sch-flow:not([hidden])) :is(.sch-wire:not(.selected), .sch-junction) {
+  visibility: hidden;
+}
+
+.sch-flow-legend {
+  position: absolute;
+  bottom: var(--space-1);
+  left: var(--space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0 var(--space-1);
+  background: var(--paper);
+  color: var(--paper-soft);
+  font-size: var(--text-small);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.sch-flow-ramp {
+  width: 3rem;
+  height: 0.375rem;
+  border-radius: 3px;
+}
+
+@media (pointer: coarse) {
+  .sch-flow-bar .field {
+    min-height: 2.5rem;
+  }
+}

@@ -1,7 +1,9 @@
 /** Numbers as SPICE writes them, and what is wrong with a typed value. */
 
 import type { SchematicComponent } from "../../contracts";
+import { mistakeInPins } from "./block";
 import { definitionOf, type Parameter, type Rule } from "./catalogue";
+import { isWord } from "./names";
 
 const SCALES: [suffix: string, factor: number][] = [
   // Longer suffixes first: `m` would match all of these.
@@ -20,7 +22,6 @@ const SCALES: [suffix: string, factor: number][] = [
 const NUMBER = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)([a-z]*)$/i;
 /** `4k7`, as printed on parts. */
 const LETTER_AS_POINT = /^(\d+)(meg|[tgkmunpf])(\d+)$/i;
-const NAME = /^[a-z_][a-z0-9_]*$/i;
 
 /** One line that SPICE can read: `µ` becomes `u`, and the ohm sign goes. */
 export const cleaned = (text: string): string =>
@@ -44,7 +45,11 @@ export const valueOf = ({ values }: SchematicComponent, { key, initial }: Parame
 
 export function parametersInUse(component: SchematicComponent): Parameter[] {
   const { parameters } = definitionOf(component.kind);
-  return parameters.filter(({ when }) => {
+  const hasModel = parameters.some(
+    (one) => one.key === "model" && cleaned(valueOf(component, one)) !== "",
+  );
+  return parameters.filter(({ when, ofCard }) => {
+    if (ofCard && hasModel) return false;
     const other = when && parameters.find(({ key }) => key === when.key);
     return !other || valueOf(component, other) === when.is;
   });
@@ -56,6 +61,17 @@ const RANGES: Partial<Record<Rule, (value: number) => string | null>> = {
   percent: (value) => (value >= 0 && value <= 100 ? null : "must be from 0 to 100"),
 };
 
+/** Why a value of a component cannot be used, or `null`. */
+export function mistakeOf(
+  component: SchematicComponent,
+  parameter: Parameter,
+  text: string,
+): string | null {
+  const other = definitionOf(component.kind).parameters.find(({ key }) => key === parameter.unless);
+  const isOptional = other !== undefined && cleaned(valueOf(component, other)) !== "";
+  return mistakeIn(isOptional ? { ...parameter, optional: true } : parameter, text);
+}
+
 /** Why a value cannot be used, or `null`. */
 export function mistakeIn(parameter: Parameter, text: string): string | null {
   const value = cleaned(text);
@@ -65,7 +81,10 @@ export function mistakeIn(parameter: Parameter, text: string): string | null {
   }
   switch (parameter.rule) {
     case "model":
-      return NAME.test(value) ? null : "must be one word of letters and digits";
+      return isWord(value) ? null : "must be one word of letters and digits";
+    case "pins":
+      return mistakeInPins(value);
+    case "text":
     case "waveform":
       return null;
     case "points":

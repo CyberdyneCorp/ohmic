@@ -1,23 +1,59 @@
 //! Load a netlist, run its analyses and sweep it: the public library API.
 //!
-//! [`Session::open`] compiles a netlist. [`Session::run`] streams one analysis
-//! to a sink. [`Session::run_all`] runs everything the netlist asks for,
-//! its sweeps included, on several threads:
+//! This is the crate to start with. It reads a SPICE netlist, simulates it and
+//! returns the results as numbers:
 //!
-//! ```no_run
+//! ```
 //! use ohmic_base::CancelToken;
 //! use ohmic_session::{BatchSettings, Session};
 //!
-//! let (session, loaded) = Session::open("filter.cir".as_ref(), &[])?;
+//! let netlist = "Divider\nV1 in 0 9\nR1 in out 2k\nR2 out 0 1k\n\
+//!                .op\n.meas op level find v(out)\n.end\n";
+//! let (session, loaded) = Session::parse("divider.cir".into(), netlist.to_owned(), &[]);
 //! let Some(session) = session else {
 //!     return Err(format!("{:?}", loaded.diagnostics).into());
 //! };
 //! let cancel = CancelToken::default();
 //! for point in session.run_all(&BatchSettings::new(&cancel))? {
-//!     println!("{}: {:?}", point.variation, point.analyses);
+//!     let level = &point.analyses[0].measurements[0];
+//!     assert!((level.value.clone()? - 3.0).abs() < 1e-6);
 //! }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! | To | Use |
+//! | --- | --- |
+//! | Load a file or a text | [`Session::open`], [`Session::parse`] |
+//! | Give it files from memory, limits or a dialect | [`LoadContext`] with [`Session::parse_in`] |
+//! | Run everything and keep the results | [`Session::run_all`] |
+//! | Get every row as soon as it is computed | [`Session::run`] |
+//! | Change a value | [`Session::at`], [`Session::alter`] |
+//! | Run many variants on several cores | [`Session::run_points`] with [`grid`] or [`monte_carlo`] |
+//! | Keep only what `.save` and `.print` name | [`select`] |
+//! | Write a table to a file | [`replay`] with a writer of `ohmic_results` |
+//!
+//! Tables, signals and writers are in the crate `ohmic_results`; errors, messages
+//! and [`CancelToken`](ohmic_base::CancelToken) are in `ohmic_base`.
+//!
+//! The [guide to the library](https://cyberdynecorp.github.io/ohmic/docs/library/) explains all this with
+//! complete programs, and shows how to write a device model.
+
+/// The programs in `docs/library` are tested like those of this crate.
+#[cfg(doctest)]
+mod documentation {
+    #[doc = include_str!("../../../docs/library/README.md")]
+    mod readme {}
+    #[doc = include_str!("../../../docs/library/devices.md")]
+    mod devices {}
+    #[doc = include_str!("../../../docs/library/files.md")]
+    mod files {}
+    #[doc = include_str!("../../../docs/library/loading.md")]
+    mod loading {}
+    #[doc = include_str!("../../../docs/library/running.md")]
+    mod running {}
+    #[doc = include_str!("../../../docs/library/sweeps.md")]
+    mod sweeps {}
+}
 
 mod batch;
 mod derived;
@@ -46,6 +82,7 @@ pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
 pub use derived::RowReader;
 pub use fourier::FourierOutcome;
 pub use ohmic_circuit::context::{self, LoadContext, LoadLimits, NetlistFiles};
+pub use ohmic_circuit::outline::{self, outline};
 pub use ohmic_circuit::{Changes, Loaded, Save, SourceFile, decode, device_name};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
@@ -58,7 +95,11 @@ pub use variation::{
 /// An analysis and its place in the netlist, if the netlist asks for it.
 pub type PlacedAnalysis = (Option<usize>, AnalysisSpec);
 
-/// A loaded netlist, ready to run. Clones can run on other threads.
+/// A loaded netlist, ready to run.
+///
+/// It holds the compiled circuit and the text it came from, since a change of a
+/// parameter compiles that again. A clone is independent: it can be altered, and
+/// run on another thread.
 #[derive(Clone)]
 pub struct Session {
     deck: Deck,
@@ -88,6 +129,9 @@ struct Versions {
 
 impl Session {
     /// Reads and compiles the netlist at `path`.
+    ///
+    /// Fails only when the file itself cannot be read. Everything else is as for
+    /// [`parse`](Self::parse).
     pub fn open(
         path: &Path,
         overrides: &[(String, f64)],
@@ -116,6 +160,27 @@ impl Session {
 
     /// Compiles netlist text. There is no session when it has errors; the
     /// diagnostics are in the second value either way.
+    ///
+    /// - `path` need not exist. Messages name it, and files that the netlist
+    ///   includes are looked for in its folder.
+    /// - `overrides` replace values of top-level `.param` statements, by
+    ///   name in lower case. The name `temper` is the temperature of the circuit in
+    ///   degrees Celsius. A name that the netlist does not have is an error.
+    ///
+    /// A `.control` script is not run. It gives a warning, and its lines are in
+    /// [`Loaded::script`].
+    ///
+    /// ```
+    /// use ohmic_session::Session;
+    ///
+    /// let netlist = "Load\n.param r=1k\nV1 a 0 5\nR1 a 0 {r}\n.op\n.end\n".to_owned();
+    /// let (session, _) = Session::parse("load.cir".into(), netlist.clone(), &[]);
+    /// assert!(session.is_some());
+    ///
+    /// let (session, loaded) = Session::parse("load.cir".into(), netlist, &[("q".into(), 2.0)]);
+    /// assert!(session.is_none());
+    /// assert_eq!(loaded.diagnostics[0].message, "the netlist has no parameter `q` to override");
+    /// ```
     #[must_use]
     pub fn parse(
         path: PathBuf,
@@ -264,20 +329,46 @@ impl Session {
         std::iter::once(&self.deck).chain(&self.versions.altered)
     }
 
-    /// The analyses the netlist asks for.
+    /// The analyses the netlist asks for, in the order written. Pass one of them to
+    /// [`run`](Self::run).
     #[must_use]
     pub fn analyses(&self) -> &[AnalysisSpec] {
         &self.deck.analyses
     }
 
-    /// The compiled netlist.
+    /// The compiled netlist: its circuit, parameters, and the statements that ask
+    /// for results.
     #[must_use]
     pub const fn deck(&self) -> &Deck {
         &self.deck
     }
 
-    /// Runs one analysis. It gets a column for each output in
-    /// [`Deck::derived`] that has a value there.
+    /// Runs one analysis and sends its rows to `run.sink` as they are computed.
+    ///
+    /// The `.step`, `.meas` and `.four` statements have no effect here: see
+    /// [`step_points`](Self::step_points), [`measure`](Self::measure) and
+    /// [`fourier`](Self::fourier). When the analysis fails, the sink keeps the rows
+    /// that it got before.
+    ///
+    /// The results get a column for each output in [`Deck::derived`] that has a
+    /// value in this analysis.
+    ///
+    /// ```
+    /// use ohmic_base::CancelToken;
+    /// use ohmic_results::{MemorySink, Run, Warnings};
+    /// use ohmic_session::Session;
+    ///
+    /// let netlist = "Load\nV1 a 0 5\nR1 a 0 1k\n.dc V1 0 5 1\n.end\n".to_owned();
+    /// let (session, _) = Session::parse("load.cir".into(), netlist, &[]);
+    /// let mut session = session.ok_or("the netlist has errors")?;
+    /// let sweep = session.analyses()[0].clone();
+    ///
+    /// let (mut sink, mut warnings) = (MemorySink::default(), Warnings::default());
+    /// let cancel = CancelToken::default();
+    /// session.run(&sweep, &mut Run { sink: &mut sink, observer: &mut warnings, cancel: &cancel })?;
+    /// assert_eq!(sink.into_tables()[0].rows(), 6);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn run(&mut self, analysis: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
         self.with_derived(analysis, run, |session, run| session.solve(analysis, run))
     }
@@ -346,6 +437,11 @@ impl Session {
 
     /// Changes a parameter of one device in the compiled circuit.
     ///
+    /// The value of a resistor, capacitor or inductor is its parameter `r`, `c` or
+    /// `l`, and that of a source `dc`. Names are in lower case, with the path of the
+    /// subcircuit, as in `x1.r2`. A device or parameter that does not exist is an
+    /// error.
+    ///
     /// Netlist expressions are not evaluated again: to change a `.param`, load
     /// the netlist with an override or use [`Variation::parameters`]. The
     /// change also holds at the points of a sweep.
@@ -357,6 +453,9 @@ impl Session {
             if batch.set_parameter(instance, parameter, value)? {
                 // Values derived from temperature may depend on the parameter.
                 batch.set_temperature(&circuit.options)?;
+                if let Some(detached) = &mut circuit.detached {
+                    detached.alter(instance, parameter, value)?;
+                }
                 self.altered.retain(|old| (&old.instance, &old.parameter) != (instance, parameter));
                 self.altered.push(setting.clone());
                 return Ok(());
@@ -365,8 +464,11 @@ impl Session {
         Err(SimError::Request(format!("there is no parameter `{parameter}` on `{instance}`")))
     }
 
-    /// The session at one point of a sweep. When there are parameters, the
-    /// netlist is compiled again and the second value holds what that found.
+    /// The session at one point of a sweep; this one stays as it is.
+    ///
+    /// When there are parameters, the netlist is compiled again and the second value
+    /// holds what that found. Unlike [`run_points`](Self::run_points), this gives an
+    /// unknown parameter back as an error of the netlist.
     pub fn at(&self, variation: &Variation) -> (SimResult<Self>, Option<Loaded>) {
         let current = self.changes.alteration;
         let alteration = variation.alteration.unwrap_or(current);
@@ -406,6 +508,14 @@ impl Session {
     }
 
     /// Runs the selected analyses at every point of the netlist and keeps all results.
+    ///
+    /// Without a sweep there is one point. An analysis that fails has its error in
+    /// [`AnalysisOutcome::error`], and [`PointOutcome::failure`] finds the first one of a
+    /// point. This itself fails only when the request makes no sense, as when
+    /// the netlist asks for no analysis.
+    ///
+    /// For results that may not fit into memory, use
+    /// [`run_points`](Self::run_points) or [`run`](Self::run).
     pub fn run_all(&self, settings: &BatchSettings<'_>) -> SimResult<Vec<PointOutcome>> {
         let mut outcomes = Vec::new();
         let mut points = self.step_points()?;
@@ -425,6 +535,26 @@ impl Session {
     /// delivered with its error and does not stop the others; an error from
     /// `deliver` does. Unknown analyses and parameters are errors before
     /// anything runs.
+    ///
+    /// ```
+    /// use ohmic_base::CancelToken;
+    /// use ohmic_session::{BatchSettings, Session, grid};
+    ///
+    /// let netlist = "Load\n.param r=1k\nV1 a 0 6\nR1 a 0 {r}\n.op\n\
+    ///                .meas op current find i(v1)\n.end\n";
+    /// let (session, _) = Session::parse("load.cir".into(), netlist.to_owned(), &[]);
+    /// let session = session.ok_or("the netlist has errors")?;
+    ///
+    /// let points = grid(&[("r".to_owned(), vec![1e3, 2e3, 3e3])])?;
+    /// let cancel = CancelToken::default();
+    /// let mut currents = Vec::new();
+    /// session.run_points(&points, &BatchSettings::new(&cancel), |outcome| {
+    ///     currents.push(outcome.analyses[0].measurements[0].value.clone());
+    ///     Ok(())
+    /// })?;
+    /// assert!((currents[2].clone()? + 2e-3).abs() < 1e-9);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn run_points(
         &self,
         points: &[Variation],

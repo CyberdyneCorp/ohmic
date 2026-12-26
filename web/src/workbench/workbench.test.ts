@@ -3,6 +3,8 @@ import type {
   BenchStatus,
   CheckReport,
   Diagnostic,
+  DrawingRequest,
+  NetlistDrawing,
   SchematicDocument,
   SimulationResult,
   Simulator,
@@ -16,7 +18,7 @@ import { mountWorkbench } from "./index";
 import { mountPlainEditor } from "./plain-editor";
 
 const drawing: SchematicDocument = {
-  version: 1,
+  version: 2,
   title: "Load",
   components: [
     {
@@ -31,6 +33,10 @@ const divider = { kind: "netlist", netlist: { text: "Mine\nR1 a 0 5\n.op\n", fil
 const fine: CheckReport = {
   ...{ title: "", diagnostics: [], runnable: true, analyses: [], points: 1, signals: [], requested: [] },
 };
+
+/** What a drawing of the netlist gives. */
+let drawn: NetlistDrawing | null;
+const drawNetlist = vi.fn(async (_request: DrawingRequest) => drawn);
 
 let element: HTMLElement;
 let bench: WorkbenchHandle;
@@ -104,7 +110,7 @@ beforeEach(async () => {
     return place;
   };
   bench = mountWorkbench({
-    ...{ simulator, mountSchematic, mountScope, mountEditor: mountPlainEditor },
+    ...{ simulator, drawNetlist, mountSchematic, mountScope, mountEditor: mountPlainEditor },
     panes: {
       ...{ schematic: pane("schematic"), netlist: pane("netlist"), scope: pane("scope-pane") },
       readings: pane("readings-pane"),
@@ -125,7 +131,7 @@ afterEach(() => {
 
 test("the netlist follows the drawing until somebody edits it", () => {
   bench.open({ kind: "schematic", schematic: drawing });
-  expect(part("netlist").textContent).toContain("Edits here do not change the drawing");
+  expect(part("netlist").textContent).toContain("This text comes from the drawing");
   draw("2k");
   expect(text().value).toContain("R1 r1_a r1_b 2k");
   expect(bench.getCircuit().kind).toBe("schematic");
@@ -320,4 +326,145 @@ test("messages about a drawing lead to the component and mark it", () => {
   expect(shown.at(-1)).toBe("schematic");
   expect(element.querySelector(".sch-part.selected")).not.toBeNull();
   expect(part("schematic").textContent).toContain("is wrong");
+});
+
+const [resistor] = drawing.components;
+const other = { ...drawing, title: "Mine", components: [{ ...resistor, values: { value: "5" } }] } as SchematicDocument;
+/** Lets promises that are done go on. */
+const settle = () => vi.advanceTimersByTimeAsync(0);
+const undo = (key = "z") =>
+  element.querySelector(".sch-canvas")?.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true }));
+
+test("a netlist becomes a drawing, and one undo brings everything back", async () => {
+  drawn = { document: other, isChange: false, notes: ["`Rx` stays in the text."] };
+  bench.open(divider);
+  expect(part("netlist").textContent).toContain("no drawing yet");
+  press("Draw it", part("netlist"));
+  await settle();
+  expect(drawNetlist.mock.lastCall?.[0].netlist.text).toBe(divider.netlist.text);
+  expect(text().value).toContain("R1 r1_a r1_b 5");
+  expect(bench.getCircuit()).toMatchObject({ kind: "schematic", schematic: { title: "Mine" } });
+  expect(shown.at(-1)).toBe("schematic");
+  expect(part("schematic").textContent).toContain("`Rx` stays in the text.");
+  // They follow each other again.
+  draw("6");
+  expect(text().value).toContain("R1 r1_a r1_b 6");
+
+  undo();
+  expect(text().value).toContain("R1 r1_a r1_b 5");
+  undo();
+  expect(text().value).toBe(divider.netlist.text);
+  expect(bench.getCircuit()).toEqual(divider);
+  undo("y");
+  expect(text().value).toContain("R1 r1_a r1_b 5");
+  expect(bench.getCircuit().kind).toBe("schematic");
+});
+
+test("a netlist with an error leaves the drawing as it is", async () => {
+  const place = { file: null, from: 0, to: 1, line: 3, column: 1 };
+  const wrong: Diagnostic = { severity: "error", code: "E0601", message: "no such model", hint: null, place };
+  drawn = { document: null, diagnostics: [wrong] };
+  bench.open({ kind: "schematic", schematic: drawing });
+  type("Mine\nR1 a 0 5\nD1 a 0 none\n.op\n");
+  press("Draw it", part("schematic"));
+  await settle();
+  expect(bench.getCircuit().schematic).toEqual(drawing);
+  expect(text().value).toContain("D1 a 0 none");
+  expect(part("netlist").textContent).toContain("Not drawn, because of an error in line 3: no such model");
+  expect(part("readings-pane").textContent).toContain("no such model");
+  expect(status).toEqual({ state: "error", text: "1 error" });
+});
+
+test("the focus stays at the notes when their buttons go away", async () => {
+  drawn = { document: null, diagnostics: [{ severity: "error", code: "E1190", message: "no", hint: null, place: null }] };
+  bench.open(divider);
+  const button = () => [...part("netlist").querySelectorAll("button")].find((one) => one.textContent === "Draw it");
+  button()?.focus();
+  button()?.click();
+  const note = part("netlist").querySelector(".workbench-note");
+  expect(document.activeElement).toBe(note);
+  await settle();
+  expect(document.activeElement).toBe(note);
+  drawn = { document: other, isChange: false, notes: [] };
+  button()?.click();
+  await settle();
+  expect(document.activeElement).toBe(part("schematic").querySelector(".workbench-note"));
+  // Whoever went on to something else stays there.
+  undo();
+  button()?.click();
+  text().focus();
+  await settle();
+  expect(document.activeElement).toBe(text());
+});
+
+test("a drawing of a netlist that changed meanwhile is not used", async () => {
+  drawn = { document: other, isChange: false, notes: [] };
+  bench.open(divider);
+  press("Draw it", part("netlist"));
+  type("Newer");
+  await settle();
+  expect(text().value).toBe("Newer");
+  expect(bench.getCircuit().schematic).toBeUndefined();
+});
+
+/** What the last simulation was asked for. */
+const asked = () => simulator.run.mock.lastCall?.[0] as { currents?: boolean };
+const currentsButton = () =>
+  element.querySelector('[aria-label="Show currents"]') as HTMLButtonElement;
+
+test("the simulator gives currents only for a drawing that shows them", async () => {
+  bench.open({ kind: "schematic", schematic: drawing }, { run: true });
+  expect(asked().currents).toBe(true);
+  currentsButton().click();
+  bench.run();
+  expect(asked().currents).toBe(false);
+  bench.open(divider, { run: true });
+  expect(asked().currents).toBe(false);
+  expect(part("schematic").textContent).toContain("does not come from this drawing");
+});
+
+test("turning the currents on runs the circuit once more if they are missing", async () => {
+  answer = { ...(await loadFixture("rc-step")), status: "done" };
+  bench.open({ kind: "schematic", schematic: drawing });
+  currentsButton().click();
+  bench.run();
+  await pause();
+  const runs = simulator.run.mock.calls.length;
+  currentsButton().click();
+  expect(simulator.run.mock.calls.length).toBe(runs + 1);
+  expect(asked().currents).toBe(true);
+  // This simulator never gives any, and is not asked over and over.
+  currentsButton().click();
+  currentsButton().click();
+  await pause();
+  expect(simulator.run.mock.calls.length).toBe(runs + 1);
+});
+
+test("a long simulation does not run again by itself for the currents", async () => {
+  answer = { ...(await loadFixture("rc-step")), status: "done" };
+  bench.open({ kind: "schematic", schematic: drawing });
+  currentsButton().click();
+  isSlow = true;
+  bench.run();
+  await vi.advanceTimersByTimeAsync(3000);
+  finish();
+  await pause();
+  const runs = simulator.run.mock.calls.length;
+  currentsButton().click();
+  await pause();
+  expect(simulator.run.mock.calls.length).toBe(runs);
+  expect(part("sch-flow-bar").textContent).toContain("Run the circuit to see them");
+});
+
+test("the drawing no longer says that the netlist is another one when it is not", async () => {
+  bench.open({ kind: "schematic", schematic: drawing });
+  bench.setLive(false);
+  const own = text().value;
+  type(`${own}* mine`);
+  expect(part("sch-flow-bar").textContent).toContain("does not come from this drawing");
+  type(own);
+  expect(part("sch-flow-bar").textContent).not.toContain("does not come from this drawing");
+  type(`${own}* mine`);
+  press("Use the drawing");
+  expect(part("sch-flow-bar").textContent).toContain("Run the circuit to see its currents.");
 });

@@ -50,10 +50,15 @@ function takeSuggestion(view: EditorView): boolean {
   return acceptCompletion(view);
 }
 
-export function explanationBox({ title, syntax, text }: Explanation): HTMLElement {
+/** Opens beside the page, which may hold a circuit that nobody saved. */
+export const readMore = (address: string): HTMLElement =>
+  h("a", { href: address, target: "_blank" }, "Read more");
+
+export function explanationBox({ title, syntax, text, address }: Explanation): HTMLElement {
   const box = h("div", { class: "editor-explanation" }, h("strong", {}, title));
   if (syntax) box.append(h("code", {}, syntax));
   if (text) box.append(h("p", {}, text));
+  if (address) box.append(readMore(address));
   return box;
 }
 

@@ -12,6 +12,7 @@ mod dialects;
 mod draws;
 mod elements;
 mod files;
+mod outlines;
 mod scale;
 mod scopes;
 

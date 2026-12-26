@@ -217,7 +217,7 @@ test("fingers place, wire, move and zoom", async ({ page, isMobile }) => {
   await page.touchscreen.tap(end.x, end.y);
   await expect(sheet(page).locator(".sch-wire")).toHaveCount(2);
 
-  const world = sheet(page).locator("svg > g");
+  const world = sheet(page).locator("svg > g").first();
   const before = await world.getAttribute("transform");
   const client = await page.context().newCDPSession(page);
   const touch = (type: string, points: { x: number; y: number }[]) =>

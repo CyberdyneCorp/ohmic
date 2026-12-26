@@ -6,6 +6,7 @@ import type {
   SchematicComponent,
   SchematicDocument,
 } from "../../contracts";
+import { SCHEMATIC_VERSION } from "../../contracts";
 import { definitionOf, initialValues } from "../model/catalogue";
 import { addPieces, type Piece } from "../model/wires";
 
@@ -60,7 +61,7 @@ export function draw(
   lines: number[][],
 ): Example {
   const document: SchematicDocument = {
-    version: 1,
+    version: SCHEMATIC_VERSION,
     title,
     components: parts.map((component, index) => ({ id: `c${index + 1}`, ...component })),
     wires: addPieces([], lines.flatMap(piecesOf)),
