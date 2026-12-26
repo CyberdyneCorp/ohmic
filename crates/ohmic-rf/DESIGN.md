@@ -51,9 +51,12 @@ that does not change is steady, one that repeats belongs to the first tone with 
 error that names the equation. This needs no code in the devices and covers `time` in expressions. If nothing
 changes with time, `is_autonomous` is true and the period is unknown.
 
-`Start::WhenPeriodic` waits 1, 2, 4 and more periods, which passes delays and starting pulses. It never starts at time zero,
+`Start::WhenPeriodic` waits 1, 2, 4 and more periods, which passes delays and starting pulses, until every source has begun. It never starts at time zero,
 where compiled models treat the evaluation as an initial condition. Shooting passes `Start::At` with the end of its settling
-transient, rounded up to a whole number of periods.
+transient, rounded up to a whole number of periods; a source that has yet to begin is an error then.
+
+A steady source may change later, as its corners tell (`next_breakpoint`). If it has not changed before, it has yet to begin.
+If it has, and is not back at its first value, `PeriodicCircuit::warning` says so. A kick for an oscillator is back there.
 
 Limits: the check looks at 64 times per period and between the corners that a source announces. An expression with a
 short pulse of its own making can escape it. A source whose decay has not ended is an error.
@@ -74,6 +77,8 @@ each with devices of its own. Results are the same bits for any number of thread
 
 - `x(t) = sum of Re(X e^(j 2 pi f t))`. `X` is the peak amplitude, a cosine at time zero is real, a sine is
   `-j`, and the constant part is its value. Time zero is that of the netlist, not the start of the period.
+- `Orbit::harmonics` uses the trapezoidal rule with a correction by the derivatives at the ends of each step. At a corner, where the second
+  derivative is over four times that of both neighbours, each side has its own derivative.
 - An oscillator has no phase of its own. `Spectrum::align` shifts time so that the fundamental of the observed quantity
   is real and positive.
 - `Orbit` leaves out the end of the period. The table repeats the first point there, so that the waveform closes.
@@ -95,6 +100,7 @@ signal is its largest value over the period, not its value at one time.
 ### Cancellation and progress
 
 Call `run.cancel.check()` at every time step and outer iteration; `evaluate` and `StageSolver::solve` check it too.
+The harmonics of an orbit, the factors of the shooting system and the reduction of its columns check it as well.
 `progress::Stage` maps the progress of a part to a range of the whole. Suggested: 0 to 0.5 for settling, the rest by iterations.
 
 ## Statements
@@ -131,7 +137,7 @@ ngspice has real magnitudes.
 The state is the vector of charges and fluxes at the start of the period. `shooting.rs` runs this loop:
 
 1. `converge`: Newton's method. One period of steps gives the gap between the ends and the derivatives of the end. A dense
-   system turns the gap into a better start.
+   system turns the gap into a better start. It has a row for each column that `bundle` keeps, not for each charge.
 2. `assess`: two periods or more without derivatives, which carry the error of the steps and remove the rest of the gap.
 3. If the error is above `reltol`, `refine` divides the steps that cause it, or all steps if that was of little use before. The
    loop goes on from the same state.
@@ -160,7 +166,11 @@ along the waveform. This condition holds at any point of the waveform, unlike a 
 
 The next period shows whether a correction was good: seen with the old derivatives, the gap has to shrink. Three failures in a
 row are allowed, since some waveforms get worse before they get better. After that, or if the steps cannot be taken, plain
-time steps go on from the last good period, for 1, 2, 4 and up to 64 periods.
+time steps go on from the last good period, for 1, 2, 4 and up to 64 periods. For an oscillator they also measure the period. If the
+whole circuit repeats only after two of the periods observed, the period is twice as long: the node shows only even harmonics.
+
+If a correction leads an oscillator to rest, the steps go on from the last point that no correction has touched. Only when plain
+steps come to rest from there does the oscillation die out.
 
 ### Error of the steps
 
@@ -172,6 +182,8 @@ times the true error of the amplitudes.
 
 ### Limits
 
+- Relaxation oscillators whose edges are far shorter than the steps make the end of a period a rough function of its start. The corrections
+  then stay above the tolerance, and the analysis fails.
 - Memory and time grow with the square of the number of charges and more. GMRES without a dense matrix is not done.
 - Multipliers belong to the last iterate. Those of an oscillator exclude the phase: its direction is known, and is taken out
   of the end of the period. What the phase itself is multiplied by, 1 in theory, shows the error of the derivatives.
@@ -193,6 +205,15 @@ The unknowns are real: for each node and branch the constant part, then real and
 | `newton.rs` | Residual, iteration, and what an oscillator adds |
 | `settling.rs`, `oscillator.rs` | Transient analyses that give a first guess |
 | `accuracy.rs` | Estimates of the error |
+| `drives.rs` | Exact harmonics of sources with corners, and how much of each source is lost |
+| `confirm.rs` | Whether a transient analysis stays on the oscillation found |
+
+### Sources
+
+Samples miss a pulse between two points in time, and doubling the points does not show this. Where a waveform is a line between the
+corners that the source announces, its harmonics follow from a formula. Their difference from those of the samples is added to
+the residual, also in the error estimate. If the kept harmonics hold less than 90 % of the alternating power of a source, there is
+a warning. For other waveforms the power comes from 64 scattered times.
 
 ### Linear equations
 
@@ -222,13 +243,17 @@ An oscillator adds its frequency as unknown, and as equation that the fundamenta
 2. Otherwise a source holds the fundamental at a given amplitude (Ngoya and others, Int. J. Microwave CAE 5, 1995). The amplitude
    grows from near zero until the source has nothing to add. This takes no longer for a crystal than for a circuit of low quality.
 3. A fundamental that vanished is rejected, as rest is a solution too.
+4. The equations with too few harmonics have solutions far from any oscillation of the circuit, with small estimates of the error: 6.24 kHz
+   instead of 4.59 kHz for a Schmitt trigger with 120 harmonics. So a transient analysis starts from the first point of the
+   solution, for four periods or more. If frequency or fundamental differ by 10 % there, also with a quarter of the step, this
+   is an error, and from 1 % on a warning.
 
 ### Error estimate
 
 The solution is evaluated with twice the harmonics and times. The residual at the products left out gives their amplitudes to first
 order, and their effect on the products kept is `truncation`. The residual that appears at the products kept is `aliasing`.
-Each is relative to half the swing of the same unknown, and the worst unknown counts. `Accuracy::warning` words a
-warning above 1 %; it is not shown yet, for lack of a way to send warnings from an analysis.
+Each is relative to half the swing of the same unknown, and the worst unknown counts. `Accuracy::warning` gives a warning
+above 1 %, or above 10 % for the largest harmonic left out.
 
 ### Measurements
 
@@ -239,7 +264,7 @@ amplitude, against the stored answers. "Settled transient" is one of Ohmic with 
 | --- | --- | --- | --- | --- | --- |
 | `rc_filter` | 5 | 0.6 ms | 1.0e-15 | 4.2 ms | 4.5e-6 |
 | `rlc_filter` | 5 | 1.0 ms | 1.9e-15 | 10 ms | 3.8e-4 |
-| `square_rc` | 60 | 2.5 ms | 2.7e-5 | 2.5 ms | 4.3e-6 |
+| `square_rc` | 60 | 2.5 ms | below 1e-12 | 2.5 ms | 4.3e-6 |
 | `van_der_pol` | 7 | 5.9 ms | 2.2e-7 | 152 ms | 3.2e-6 |
 | `rectifier` | 60 | 28 ms | 6.5e-6 | 134 ms | 5.6e-5 |
 | `clipper` | 40 | 18 ms | 1.0e-4 | 30 ms | 7.0e-6 |
@@ -347,8 +372,9 @@ cargo test --release -p ohmic-rf --test references -- --ignored --nocapture
 - Harmonic balance: circuits with sharp edges in many places. GMRES then needs a preconditioner that knows how the matrix changes
   over time. A chain of 400 inverters and a bipolar astable multivibrator with 60 harmonics do not converge, and an ideal switch
   gives an estimated error above 1.
+- Shooting for relaxation oscillators with very short edges, with a mesh that follows them.
 - Whether a steady state found by harmonic balance is stable. Shooting tells.
-- Cancelling during a direct factorisation; it is noticed after it.
+- Cancelling during a direct factorisation of harmonic balance; it is noticed after it.
 - Two tones in oscillators, more than two tones, and shooting for two tones.
 - Small signals and noise around a periodic state.
 - Digital parts.

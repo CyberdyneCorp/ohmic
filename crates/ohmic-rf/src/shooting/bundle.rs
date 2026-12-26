@@ -4,6 +4,7 @@
 //! out within a few steps, so that the columns soon depend on each other. A few of
 //! them then carry all that is left, and the others follow by a mixing matrix.
 
+use ohmic_base::{CancelToken, SimResult};
 use rayon::prelude::*;
 
 use super::pass::Column;
@@ -40,11 +41,6 @@ impl Bundle {
         steps >= FIRST && steps.is_power_of_two() && self.kept.len() > FEW
     }
 
-    /// The number of columns at the start.
-    pub(super) fn width(&self) -> usize {
-        if self.mix.is_empty() { self.kept.len() } else { self.mix.len() }
-    }
-
     /// The share of a kept column in one of the start.
     pub(super) fn share(&self, start: usize, kept: usize) -> f64 {
         match self.mix.get(start) {
@@ -54,27 +50,28 @@ impl Bundle {
         }
     }
 
-    /// `values` of a column of the start, put together from the kept ones.
-    pub(super) fn assemble<'a>(
-        &'a self,
-        start: usize,
-        length: usize,
-        values: impl Fn(&'a Column) -> &'a [f64],
-    ) -> Vec<f64> {
-        let mut sum = vec![0.0; length];
-        for (at, column) in self.kept.iter().enumerate() {
-            let share = self.share(start, at);
-            if share != 0.0 {
-                sum.iter_mut().zip(values(column)).for_each(|(sum, value)| *sum += share * value);
-            }
+    /// The sum of the shares of every kept column, each times the value of its
+    /// column of the start.
+    pub(super) fn gather(&self, values: &[f64]) -> Vec<f64> {
+        if self.mix.is_empty() {
+            return values.to_vec();
         }
-        sum
+        let mut sums = vec![0.0; self.kept.len()];
+        for (shares, value) in self.mix.iter().zip(values) {
+            sums.iter_mut().zip(shares).for_each(|(sum, share)| *sum += share * value);
+        }
+        sums
     }
 
     /// Replaces the columns by fewer ones, by the method of Gram and Schmidt with
     /// the largest column first. `rows` are the equations with a charge, each
     /// with its unit, and `share` turns a current into a charge.
-    pub(super) fn compress(&mut self, rows: &[(usize, f64)], share: f64) {
+    pub(super) fn compress(
+        &mut self,
+        rows: &[(usize, f64)],
+        share: f64,
+        cancel: &CancelToken,
+    ) -> SimResult<()> {
         let mut rest: Vec<Vec<f64>> =
             self.kept.iter().map(|column| column.to_vector(rows, share)).collect();
         let count = rest.len();
@@ -83,6 +80,7 @@ impl Bundle {
         let mut shares: Vec<Vec<f64>> = vec![Vec::new(); count];
         let largest = squares.iter().copied().fold(0.0, f64::max).sqrt();
         loop {
+            cancel.check()?;
             let place =
                 |most: (usize, f64), one: (usize, f64)| if one.1 > most.1 { one } else { most };
             let (at, square) = squares.iter().copied().enumerate().fold((0, 0.0), place);
@@ -91,7 +89,7 @@ impl Bundle {
             }
             if LEAST_GAIN * basis.len() >= count {
                 // Too little would be saved to pay for the mixing.
-                return;
+                return Ok(());
             }
             let mut next = rest[at].clone();
             // Once more, against rounding errors.
@@ -111,16 +109,23 @@ impl Bundle {
             });
             basis.push(next);
         }
-        self.mix = (0..self.width())
-            .map(|start| {
-                let old = |at: usize| self.share(start, at);
-                let new = |b: usize| (0..count).map(|at| old(at) * shares[at][b]).sum();
-                (0..basis.len()).map(new).collect()
-            })
-            .collect();
+        self.mix = if self.mix.is_empty() {
+            shares
+        } else {
+            let mixed = |old: &Vec<f64>| {
+                cancel.check()?;
+                let mut new = vec![0.0; basis.len()];
+                for (old, shares) in old.iter().zip(&shares) {
+                    new.iter_mut().zip(shares).for_each(|(sum, share)| *sum += old * share);
+                }
+                Ok(new)
+            };
+            self.mix.iter().map(mixed).collect::<SimResult<_>>()?
+        };
         let unknowns = self.kept.first().map_or(0, |column| column.x.len());
         self.kept =
             basis.iter().map(|vector| Column::from_vector(vector, rows, share, unknowns)).collect();
+        Ok(())
     }
 }
 
@@ -160,15 +165,30 @@ mod tests {
         assert!(bundle.is_due(16) && !bundle.is_due(4) && !bundle.is_due(17));
         // Compressing twice mixes twice.
         for _ in 0..2 {
-            bundle.compress(&rows, 1e-6);
+            bundle.compress(&rows, 1e-6, &CancelToken::default()).unwrap();
         }
-        assert_eq!((bundle.kept.len(), bundle.width()), (2, 12));
+        assert_eq!((bundle.kept.len(), bundle.mix.len()), (2, 12));
         for (start, column) in columns.iter().enumerate() {
-            let found = bundle.assemble(start, 5, |column| &column.charges);
             for &(row, unit) in &rows {
-                assert!((found[row] - column.charges[row]).abs() < 1e-12 * unit);
+                let parts = bundle.kept.iter().enumerate();
+                let found: f64 =
+                    parts.map(|(at, kept)| bundle.share(start, at) * kept.charges[row]).sum();
+                assert!((found - column.charges[row]).abs() < 1e-12 * unit);
             }
         }
+        let values: Vec<f64> = (0..12).map(f64::from).collect();
+        for (at, sum) in bundle.gather(&values).into_iter().enumerate() {
+            let expected: f64 = (0..12).map(|k| values[k] * bundle.share(k, at)).sum();
+            assert!((sum - expected).abs() < 1e-12);
+        }
         assert!(!bundle.is_due(16));
+    }
+
+    #[test]
+    fn compressing_can_be_cancelled() {
+        let cancel = CancelToken::default();
+        cancel.cancel();
+        let mut bundle = Bundle::new(vec![Column::new(vec![0.0, 1.0], 0.0); 9]);
+        assert!(bundle.compress(&[(1, 1.0)], 1.0, &cancel).is_err());
     }
 }

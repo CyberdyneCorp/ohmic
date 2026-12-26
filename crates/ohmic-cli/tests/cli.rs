@@ -155,6 +155,19 @@ fn periodic_steady_states_go_to_raw_files() {
     assert!(ran.stdout.starts_with("frequency,re(v(c)),im(v(c)),"), "{}", &ran.stdout[..80]);
 }
 
+/// Ten harmonics cannot show a pulse of half a percent of the period.
+#[test]
+fn a_poor_harmonic_balance_has_a_warning() {
+    let deck = "t\nV1 a 0 pulse(0 5 0 10n 10n 0.5u 100u)\nR1 a 0 1k\n.hb 10k 10\n.end\n";
+    let ran = with_deck(&["run", "-"], deck);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(
+        ran.stderr.contains("warning: hb: the harmonics asked for hold less"),
+        "{}",
+        ran.stderr
+    );
+}
+
 #[test]
 fn the_divider_prints_its_operating_point_as_a_table() {
     let ran = ohmic(&["run", "examples/divider.cir"]);

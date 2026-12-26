@@ -37,7 +37,7 @@ pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResu
         AnalysisSpec::PeriodicSteadyState(request) => {
             let steady = shooting::solve(circuit, request, run)?;
             let orbit = &steady.orbit;
-            let mut spectrum = orbit.harmonics(request.harmonics);
+            let mut spectrum = orbit.harmonics(request.harmonics, run.cancel)?;
             if orbit.autonomous {
                 spectrum.align(request.observed);
             }

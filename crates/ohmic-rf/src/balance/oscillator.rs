@@ -2,7 +2,7 @@
 
 use std::f64::consts::TAU;
 
-use ohmic_base::{CancelToken, SimResult};
+use ohmic_base::{CancelToken, SimError, SimResult};
 use ohmic_device::{Circuit, Probe, UnknownKind};
 use ohmic_engine::toolkit::Point;
 
@@ -23,6 +23,8 @@ const GOLDEN: f64 = 0.618_034;
 const STEADY: f64 = 0.01;
 /// A swing below this share of the values is no oscillation.
 const REST: f64 = 1e-6;
+/// Points further apart than this share of the swing are not the same.
+const APART: f64 = 0.1;
 
 /// The value of a probe.
 pub(super) fn observe(probe: Probe, x: &[f64]) -> f64 {
@@ -83,7 +85,11 @@ pub(super) fn follow(
                     step = period / steps as f64;
                     continue;
                 }
-                last = Some(Oscillation { times, points, period, start, is_steady });
+                let seen = Oscillation { times, points, period, start, is_steady };
+                if is_steady && seen.takes_two_periods() {
+                    return Err(only_even());
+                }
+                last = Some(seen);
                 if is_steady {
                     break;
                 }
@@ -94,6 +100,12 @@ pub(super) fn follow(
         }
     }
     Ok(last)
+}
+
+fn only_even() -> SimError {
+    let message = "the node after `osc=` repeats twice in each period of the circuit, so it shows \
+                   only even harmonics; name a node where the fundamental shows";
+    SimError::Request(message.to_owned())
 }
 
 /// Moves all node voltages away from the operating point, which is a solution
@@ -141,7 +153,7 @@ fn look(times: &[f64], values: &[f64]) -> Option<Look> {
 
 /// Times at which a wave rises through its middle, once for each time that it
 /// has been well below.
-fn rises(times: &[f64], values: &[f64]) -> Vec<f64> {
+pub(super) fn rises(times: &[f64], values: &[f64]) -> Vec<f64> {
     let swing = swing(values);
     let least = values.iter().copied().fold(f64::INFINITY, f64::min);
     let middle = least + 0.5 * swing;
@@ -165,21 +177,33 @@ fn rises(times: &[f64], values: &[f64]) -> Vec<f64> {
 }
 
 impl Oscillation {
+    /// Whether the circuit is back at the same point only after two periods of
+    /// the observed quantity.
+    fn takes_two_periods(&self) -> bool {
+        let [first, second, third] = [0.0, 1.0, 2.0].map(|turns| self.at(turns).x);
+        (1..first.len()).any(|k| {
+            let values: Vec<f64> = self.points.iter().map(|point| point.x[k]).collect();
+            let (one, two) = ((third[k] - second[k]).abs(), (third[k] - first[k]).abs());
+            one > APART * swing(&values) && two < 0.1 * one && swing(&values) > REST * size(&values)
+        })
+    }
+
+    /// The point `turns` of a period after the middle of a rise.
+    fn at(&self, turns: f64) -> Point {
+        let time = self.start + turns * self.period;
+        let after = self.times.partition_point(|&at| at < time).clamp(1, self.times.len() - 1);
+        let (from, to) = (self.times[after - 1], self.times[after]);
+        let share = (time - from) / (to - from);
+        let (a, b) = (&self.points[after - 1], &self.points[after]);
+        let x = a.x.iter().zip(&b.x).map(|(a, b)| a + share * (b - a)).collect();
+        let state = if share < 0.5 { &a.state } else { &b.state };
+        Point { x, state: state.clone() }
+    }
+
     /// One period at even steps, from the time `turns` of a period after the
     /// middle of a rise. This may be half a period in either direction.
     pub(super) fn sample(&self, turns: f64, count: usize) -> Vec<Point> {
-        let first = self.start + turns * self.period;
-        let point = |k: usize| {
-            let time = first + k as f64 / count as f64 * self.period;
-            let after = self.times.partition_point(|&at| at < time).clamp(1, self.times.len() - 1);
-            let (from, to) = (self.times[after - 1], self.times[after]);
-            let share = (time - from) / (to - from);
-            let (a, b) = (&self.points[after - 1], &self.points[after]);
-            let x = a.x.iter().zip(&b.x).map(|(a, b)| a + share * (b - a)).collect();
-            let state = if share < 0.5 { &a.state } else { &b.state };
-            Point { x, state: state.clone() }
-        };
-        (0..count).map(point).collect()
+        (0..count).map(|k| self.at(turns + k as f64 / count as f64)).collect()
     }
 
     /// One period that begins where the fundamental of the observed quantity is

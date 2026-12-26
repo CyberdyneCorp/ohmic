@@ -1,17 +1,17 @@
 //! Evaluation of a circuit at many time points at once.
 
-use ohmic_base::{CancelToken, SimError, SimResult};
-use ohmic_device::Circuit;
+use ohmic_base::{CancelToken, SimError, SimResult, SimWarning};
+use ohmic_device::{Circuit, DeviceBatch};
 use ohmic_engine::toolkit::{Evaluator, Matrix, Point, Surroundings};
 use rayon::prelude::*;
 
-use crate::sources::Parts;
+use crate::sources::{Change, Parts, Witness};
 use crate::spectrum::Instant;
 
 /// Unknowns and matrix entries times points above which several threads help.
 const WORTH_SHARING: usize = 1 << 14;
 /// Periods that sources may take before they repeat.
-const LONGEST_WAIT: f64 = (1_u64 << 20) as f64;
+pub(crate) const LONGEST_WAIT: f64 = (1_u64 << 20) as f64;
 
 /// When the period under examination begins.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -19,8 +19,8 @@ pub enum Start {
     /// At this time.
     At(f64),
     /// A whole number of periods after time zero: the first of 1, 2, 4, 8 and
-    /// so on after which every source repeats. This passes delays and starting
-    /// pulses. For two tones it counts periods of the slower one.
+    /// so on after which every source has begun and repeats. This passes delays
+    /// and starting pulses. For two tones it counts periods of the slower one.
     WhenPeriodic,
 }
 
@@ -67,6 +67,8 @@ struct Worker {
 pub struct PeriodicCircuit {
     circuit: Circuit,
     matrix: Matrix,
+    /// Some solution of the circuit.
+    near: Vec<f64>,
     start: f64,
     is_autonomous: bool,
     workers: Vec<Worker>,
@@ -77,10 +79,17 @@ impl PeriodicCircuit {
     ///
     /// `circuit` comes from [`settings::prepare`](crate::settings::prepare), and `near` is any solution
     /// of it, such as its operating point. A source that follows none of the
-    /// periods is an error, because the result would be wrong.
+    /// periods, or that has yet to begin, is an error, because the result would
+    /// be wrong.
     pub fn new(circuit: Circuit, near: &Point, periods: &[f64], start: Start) -> SimResult<Self> {
         let (parts, start) = match start {
-            Start::At(time) => (Parts::sort(&circuit, &near.x, periods, time)?, time),
+            Start::At(time) => {
+                let parts = Parts::sort(&circuit, &near.x, periods, time)?;
+                match parts.waiting {
+                    Some(change) => return Err(not_begun(&circuit, change, time)),
+                    None => (parts, time),
+                }
+            }
             Start::WhenPeriodic => first_periodic(&circuit, &near.x, periods)?,
         };
         let evaluator = Evaluator::new(&circuit.topology);
@@ -89,6 +98,7 @@ impl PeriodicCircuit {
             is_autonomous: parts.is_autonomous(),
             workers: vec![Worker { parts, evaluator }],
             start,
+            near: near.x.clone(),
             circuit,
         })
     }
@@ -115,6 +125,25 @@ impl PeriodicCircuit {
     #[must_use]
     pub const fn is_autonomous(&self) -> bool {
         self.is_autonomous
+    }
+
+    /// What to tell the user about a source that changes after the periods
+    /// examined, although it was active before. The solution does not know of it.
+    #[must_use]
+    pub fn warning(&self) -> Option<SimWarning> {
+        let row = self.workers[0].parts.later?.row;
+        let unknown = self.circuit.topology.unknowns[row].name.clone();
+        Some(SimWarning::SourceChanges { unknown })
+    }
+
+    /// The sources that repeat with each period.
+    pub(crate) fn driven(&self) -> &[Vec<Box<dyn DeviceBatch>>] {
+        &self.workers[0].parts.driven
+    }
+
+    /// Watches single sources.
+    pub(crate) fn witness(&self) -> Witness<'_> {
+        Witness::new(&self.circuit, &self.near)
     }
 
     /// The circuit as it is.
@@ -221,7 +250,16 @@ impl Worker {
     }
 }
 
-/// Waits longer and longer until every source repeats.
+/// The error about a source that rests at `time` and changes later.
+fn not_begun(circuit: &Circuit, change: Change, time: f64) -> SimError {
+    SimError::Request(format!(
+        "the source that acts on `{}` is still at rest at {time:e} s and begins to change at {:e} \
+         s; settle at least that long",
+        circuit.topology.unknowns[change.row].name, change.time
+    ))
+}
+
+/// Waits longer and longer until every source has begun and repeats.
 fn first_periodic(circuit: &Circuit, near: &[f64], periods: &[f64]) -> SimResult<(Parts, f64)> {
     let period = periods.iter().copied().fold(0.0, f64::max);
     let mut wait = 1.0;
@@ -229,6 +267,10 @@ fn first_periodic(circuit: &Circuit, near: &[f64], periods: &[f64]) -> SimResult
         let start = wait * period;
         match Parts::sort(circuit, near, periods, start) {
             Err(SimError::Request(_)) if wait < LONGEST_WAIT => wait *= 2.0,
+            Ok(Parts { waiting: Some(_), .. }) if wait < LONGEST_WAIT => wait *= 2.0,
+            Ok(Parts { waiting: Some(change), .. }) => {
+                return Err(not_begun(circuit, change, start));
+            }
             found => return Ok((found?, start)),
         }
     }

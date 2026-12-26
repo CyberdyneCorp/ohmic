@@ -13,25 +13,28 @@
 //! | One period with its derivatives and errors | `pass` |
 //! | Fewer columns for these derivatives | `bundle` |
 //! | The equations for a better start, and multipliers | `system` |
+//! | Factors of a full matrix | `dense` |
 
 mod bundle;
+mod dense;
 mod mesh;
 mod pass;
 mod settle;
 mod system;
 
 use num_complex::Complex64;
-use ohmic_base::{SimError, SimResult};
+use ohmic_base::{CancelToken, SimError, SimResult};
 use ohmic_device::{Circuit, PeriodicRequest};
 use ohmic_engine::toolkit::{Evaluator, Point, Surroundings, is_recoverable};
 use ohmic_results::{Progress, Run};
 
 use self::mesh::Mesh;
 use self::pass::{Cargo, Column, Drift, Marcher, Origin, Sizes, Span, Trace};
-use self::settle::{Settled, probed};
+use self::settle::{Settled, Watch, probed};
 use self::system::{Correction, States, System};
 use crate::orbit::Orbit;
 use crate::settings::{self, Tolerances};
+use crate::spectrum::Spectrum;
 
 /// Most periods that carry the errors of the steps.
 const LIGHT_PERIODS: u32 = 8;
@@ -59,6 +62,16 @@ const OVERTONES: u32 = 24;
 const AUDIBLE: f64 = 1e-3;
 /// How often the equations for a better start may be singular.
 const MOST_SINGULAR: u32 = 4;
+
+/// Fewest periods of plain time steps that show the period of an oscillator.
+const MEASURED: u32 = 3;
+
+/// Points further apart than this share of the values are not the same.
+const APART: f64 = 0.1;
+
+/// What a correction may do to an oscillator that switches fast.
+const AT_REST: &str = "the corrections lead to the state of rest, although the circuit oscillates; \
+                       more points may help";
 
 /// Why there may be no single answer.
 const CONSERVED: &str = "`.pss`: some charge or flux stays whatever it is at the start, so there is no \
@@ -117,7 +130,7 @@ pub fn solve(circuit: &Circuit, request: &PeriodicRequest, run: &mut Run<'_>) ->
     loop {
         let (system, trace) = shooter.converge(run)?;
         let Some(found) = shooter.assess(system, trace, run)? else { continue };
-        if let Some(parts) = shooter.equal_parts(&found.trace)? {
+        if let Some(parts) = shooter.equal_parts(&found.trace, run.cancel)? {
             shooter.span.period /= f64::from(parts);
             shooter.mesh = Mesh::new(&[], shooter.mesh.len());
             continue;
@@ -148,6 +161,9 @@ struct Shooter<'a> {
     span: Span,
     mesh: Mesh,
     origin: Origin,
+    /// The last start that no correction has touched, with its period, unless
+    /// the circuit came to rest from there.
+    trusted: Option<(Origin, f64)>,
     /// The error of the time steps before the last refinement.
     last_excess: f64,
     /// Iterations so far.
@@ -206,6 +222,7 @@ impl<'a> Shooter<'a> {
         let least = STEPS_PER_HARMONIC * request.harmonics as usize;
         let points = least.max(request.points as usize);
         let corners = if autonomous { Vec::new() } else { corners(circuit, begin, period) };
+        let origin = Origin { charges: evaluator.charges().to_vec(), currents: None, point };
         let shooter = Self {
             marcher,
             closure: Tolerances { relative: request.tolerance, ..accuracy },
@@ -216,7 +233,8 @@ impl<'a> Shooter<'a> {
             states,
             span: Span { begin, period },
             mesh: Mesh::new(&corners, points),
-            origin: Origin { charges: evaluator.charges().to_vec(), currents: None, point },
+            trusted: Some((origin.clone(), period)),
+            origin,
             last_excess: f64::INFINITY,
             iterations: 0,
             wait: 1,
@@ -281,6 +299,18 @@ impl<'a> Shooter<'a> {
         Ok(())
     }
 
+    /// The columns that carry the derivatives by the start and the period.
+    fn derivatives(&self) -> Cargo<'static> {
+        let unknowns = self.circuit.topology.unknowns.len();
+        let units = self.states.rows.iter().copied().zip(self.states.scale.iter().copied());
+        Cargo {
+            bundle: self.states.bundle(unknowns),
+            rows: units.collect(),
+            stretched: self.autonomous.then(|| Column::new(vec![0.0; unknowns], 1.0)),
+            drift: None,
+        }
+    }
+
     /// Iterates until the ends of the period meet. The start is then corrected
     /// once more, beyond the tolerance.
     fn converge(&mut self, run: &mut Run<'_>) -> SimResult<(System, Trace)> {
@@ -288,14 +318,7 @@ impl<'a> Shooter<'a> {
         let (mut failures, mut singular) = (0, 0);
         loop {
             self.count(run)?;
-            let unknowns = self.circuit.topology.unknowns.len();
-            let units = self.states.rows.iter().copied().zip(self.states.scale.iter().copied());
-            let mut cargo = Cargo {
-                bundle: self.states.bundle(unknowns),
-                rows: units.collect(),
-                stretched: self.autonomous.then(|| Column::new(vec![0.0; unknowns], 1.0)),
-                drift: None,
-            };
+            let mut cargo = self.derivatives();
             let trace = match (self.march(&mut cargo, run), last.take()) {
                 (Ok(trace), before) => {
                     last = before;
@@ -308,7 +331,14 @@ impl<'a> Shooter<'a> {
                 }
                 (Err(error), _) => return Err(error),
             };
-            self.check_motion(&trace)?;
+            if self.autonomous && !self.has_motion(&trace) {
+                // Only the circuit itself can come to rest, not a correction.
+                last = None;
+                let Some((from, period)) = self.trusted.take() else { return Err(died_out()) };
+                AT_REST.clone_into(&mut self.trouble);
+                self.go_on(from, period, run)?;
+                continue;
+            }
             let Some(end) = trace.end() else { return Err(self.at_rest()) };
             if self.has_new_states() {
                 self.origin = end;
@@ -318,7 +348,7 @@ impl<'a> Shooter<'a> {
             let gap = gap(&trace);
             let sizes = trace.sizes();
             let mut best = f64::INFINITY;
-            if let Some(mut before) = last.take() {
+            if let Some(before) = last.take() {
                 // Seen with the old derivatives, a good correction leaves less
                 // than it took away.
                 let rest = before.system.correct(&gap);
@@ -334,8 +364,9 @@ impl<'a> Shooter<'a> {
                 }
             }
             let flow = trace.currents.last().map_or(&[][..], Vec::as_slice);
-            let system = System::new(&self.states, cargo.bundle, cargo.stretched, flow)?;
-            let Some(mut system) = system else {
+            let system =
+                System::new(&self.states, cargo.bundle, cargo.stretched, flow, run.cancel)?;
+            let Some(system) = system else {
                 singular += 1;
                 if singular == MOST_SINGULAR {
                     return Err(SimError::Request(CONSERVED.to_owned()));
@@ -429,14 +460,35 @@ impl<'a> Shooter<'a> {
     }
 
     /// Goes on in time from a period whose correction was of no use. This leads
-    /// to any steady state that is stable, if slowly.
+    /// to any steady state that is stable, if slowly. The waveform also shows the
+    /// period of an oscillator.
     fn go_on(&mut self, from: Origin, period: f64, run: &mut Run<'_>) -> SimResult<()> {
         self.origin = from;
         self.span.period = period;
-        for _ in 0..self.wait {
+        let mut watch = Watch::new(self.request.observed);
+        let periods = if self.autonomous { self.wait.max(MEASURED) } else { self.wait };
+        for count in 0..periods {
             let trace = self.march(&mut Cargo::default(), run)?;
+            if self.autonomous && !self.has_motion(&trace) {
+                // This is the circuit itself, unless a correction led here.
+                let Some((from, period)) = self.trusted.take() else { return Err(died_out()) };
+                return self.go_on(from, period, run);
+            }
+            let times = self.mesh.starts().into_iter().skip(1).chain([1.0]);
+            for (time, point) in times.zip(&trace.points) {
+                watch.add((f64::from(count) + time) * period, &point.x);
+            }
             if let Some(end) = trace.end() {
                 self.origin = end;
+            }
+        }
+        if self.autonomous {
+            self.span.period = watch.measure(0.0, period).1;
+            if self.takes_two_periods(run)? {
+                self.span.period *= 2.0;
+            }
+            if self.trusted.is_none() {
+                self.trusted = Some((self.origin.clone(), self.span.period));
             }
         }
         self.wait = (2 * self.wait).min(LONGEST_WAIT);
@@ -444,25 +496,36 @@ impl<'a> Shooter<'a> {
         Ok(())
     }
 
-    /// Fails when an oscillation has died out: the iteration would end in the
-    /// state of rest, which repeats with any period.
-    fn check_motion(&mut self, trace: &Trace) -> SimResult<()> {
-        if !self.autonomous {
-            return Ok(());
+    /// Whether the circuit is back where it was only after two of the present
+    /// periods. The observed quantity then has only even harmonics.
+    fn takes_two_periods(&mut self, run: &mut Run<'_>) -> SimResult<bool> {
+        let first = self.origin.clone();
+        let mut ends = Vec::with_capacity(2);
+        let mut sizes = None;
+        for _ in 0..2 {
+            let trace = self.march(&mut Cargo::default(), run)?;
+            let Some(end) = trace.end() else { return Ok(false) };
+            sizes = Some(trace.sizes().unknowns);
+            self.origin = end.clone();
+            ends.push(end.point.x);
         }
+        let [one, two] = &ends[..] else { return Ok(false) };
+        let sizes = sizes.unwrap_or_default();
+        Ok((1..sizes.len()).any(|k| {
+            let (once, twice) = ((one[k] - two[k]).abs(), (first.point.x[k] - two[k]).abs());
+            once > APART * sizes[k] && twice < APART * once
+        }))
+    }
+
+    /// Whether an oscillator still oscillates. The iteration would otherwise end
+    /// in the state of rest, which repeats with any period.
+    fn has_motion(&mut self, trace: &Trace) -> bool {
         let values = || trace.points.iter().map(|point| probed(self.request.observed, &point.x));
         let least = values().fold(f64::INFINITY, f64::min);
         let most = values().fold(f64::NEG_INFINITY, f64::max);
         let swing = most - least;
         self.last_swing = swing;
-        if swing > DEAD * self.swing && self.moves(swing, least.abs().max(most.abs())) {
-            return Ok(());
-        }
-        Err(SimError::Request(
-            "`.pss`: the oscillation dies out, so the only steady state found is that of rest; \
-             settle for longer to see whether the circuit oscillates"
-                .to_owned(),
-        ))
+        swing > DEAD * self.swing && self.moves(swing, least.abs().max(most.abs()))
     }
 
     /// Estimates the error of the time steps from the waveforms on this mesh.
@@ -475,7 +538,7 @@ impl<'a> Shooter<'a> {
     /// others. They also remove what is left of the gap.
     fn assess(
         &mut self,
-        mut system: System,
+        system: System,
         mut trace: Trace,
         run: &mut Run<'_>,
     ) -> SimResult<Option<Found>> {
@@ -529,22 +592,30 @@ impl<'a> Shooter<'a> {
 
     /// Into how many equal parts the period of an oscillator falls, if there is
     /// more than one.
-    fn equal_parts(&self, trace: &Trace) -> SimResult<Option<u32>> {
+    fn equal_parts(&self, trace: &Trace, cancel: &CancelToken) -> SimResult<Option<u32>> {
         if !self.autonomous {
             return Ok(None);
         }
         let highest = OVERTONES.min(self.request.points / 2);
-        let spectrum = self.orbit(trace)?.harmonics(highest);
-        let amplitude = |row: &Vec<Complex64>| match self.request.observed {
+        let spectrum = self.orbit(trace)?.harmonics(highest, cancel)?;
+        let value = |row: &[Complex64]| match self.request.observed {
             ohmic_device::Probe::Voltage([plus, minus]) => {
                 (row[plus.index()] - row[minus.index()]).norm()
             }
             ohmic_device::Probe::Current(branch) => row[branch.index()].norm(),
         };
-        let amplitudes: Vec<f64> = spectrum.amplitudes.iter().map(amplitude).collect();
-        let largest = amplitudes[1..].iter().copied().fold(0.0, f64::max);
-        let audible = (1..=highest).filter(|&k| amplitudes[k as usize] > AUDIBLE * largest);
-        Ok(audible.reduce(common_divisor).filter(|&parts| parts > 1))
+        let observed = common_harmonic(&spectrum, value, 0.0);
+        if observed.is_none_or(|parts| parts == 1) {
+            return Ok(None);
+        }
+        // Another unknown may still need the whole period.
+        let sizes = trace.sizes();
+        let unknowns = self.circuit.topology.unknowns.iter().enumerate().skip(1);
+        let others = unknowns.filter_map(|(at, info)| {
+            let floor = self.accuracy.of_unknown(info.kind, sizes.unknowns[at]);
+            common_harmonic(&spectrum, |row| row[at].norm(), floor)
+        });
+        Ok(others.chain(observed).reduce(common_divisor).filter(|&parts| parts > 1))
     }
 
     /// Divides the steps that cause the error.
@@ -591,6 +662,14 @@ impl<'a> Shooter<'a> {
     }
 }
 
+fn died_out() -> SimError {
+    SimError::Request(
+        "`.pss`: the oscillation dies out, so the only steady state found is that of rest; settle \
+         for longer to see whether the circuit oscillates"
+            .to_owned(),
+    )
+}
+
 /// The charge at the end of a period less that at its start.
 fn gap(trace: &Trace) -> Vec<f64> {
     match (trace.charges.first(), trace.charges.last()) {
@@ -616,6 +695,20 @@ fn corners(circuit: &Circuit, begin: f64, period: f64) -> Vec<f64> {
     }
     corners.sort_by(f64::total_cmp);
     corners
+}
+
+/// The largest number that divides all audible harmonics of a quantity. There is
+/// none if they are not larger than `floor`.
+fn common_harmonic(
+    spectrum: &Spectrum,
+    amplitude: impl Fn(&[Complex64]) -> f64,
+    floor: f64,
+) -> Option<u32> {
+    let amplitudes: Vec<f64> = spectrum.amplitudes.iter().map(|row| amplitude(row)).collect();
+    let largest = amplitudes[1..].iter().copied().fold(0.0, f64::max);
+    let least = f64::max(AUDIBLE * largest, floor);
+    let audible = (1..).zip(&amplitudes[1..]).filter(|(_, size)| **size > least);
+    audible.map(|(harmonic, _)| harmonic).reduce(common_divisor)
 }
 
 const fn is_too_small(error: &SimError) -> bool {

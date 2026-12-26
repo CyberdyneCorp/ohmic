@@ -7,7 +7,9 @@
 //! Sangiovanni-Vincentelli, IEEE Trans. CAD 5, 1986).
 
 mod accuracy;
+mod confirm;
 mod direct;
+mod drives;
 mod fourier;
 mod krylov;
 mod linear;
@@ -18,10 +20,10 @@ mod solver;
 mod transform;
 
 use num_complex::Complex64;
-use ohmic_base::{SimError, SimResult};
+use ohmic_base::{Lack, SimError, SimResult, SimWarning};
 use ohmic_device::{BalanceRequest, Circuit, Tone};
 use ohmic_engine::toolkit::{Point, is_recoverable, operating_point};
-use ohmic_results::{Observer as _, Progress, Run};
+use ohmic_results::{Observer, Progress, Run};
 
 use crate::circuit::{Continuation, PeriodicCircuit, Start};
 use crate::orbit::Orbit;
@@ -30,8 +32,10 @@ use crate::settings::{check_storage, prepare};
 use crate::spectrum::{Grid, Spectrum};
 
 pub use accuracy::{Accuracy, Share};
+use drives::Drives;
 use newton::{Balance, State};
 use settling::Settling;
+use transform::Transform;
 
 /// The first step of the sources, as a share of their full size.
 const FIRST_STEP: f64 = 0.1;
@@ -83,22 +87,46 @@ pub fn solve(
     let rest = rest(&circuit, run)?;
     let periods: Vec<f64> = request.tones.iter().map(|tone| 1.0 / tone.frequency).collect();
     let mut circuit = PeriodicCircuit::new(circuit, &rest, &periods, Start::WhenPeriodic)?;
+    if let Some(warning) = circuit.warning() {
+        run.observer.warning(&warning);
+    }
     check_kind(&circuit, request)?;
     let grid = grid(circuit.start())?;
     let observed = request.oscillator;
+    let transform = Transform::new(&grid);
+    let drives = Drives::new(&circuit, &grid, &transform, run.cancel)?;
     let mut balance = Balance::new(&mut circuit, grid, observed, request.iterations, run.cancel);
+    balance.drives = drives;
     let mut stage = Stage::new(run.observer, 0.0, 0.9);
     let state = if observed.is_some() {
         oscillate(&mut balance, rest, request.tones[0], &mut stage)?
     } else {
         drive(&mut balance, rest, &mut stage)?
     };
+    if let Some(lack) = confirm::confirm(&balance, &state)? {
+        stage.warning(&balance.doubt(lack));
+    }
     stage.progress(&Progress::Fraction(1.0));
     let fine = balance.grid.doubled(&request.tones, request.order);
     let is_affordable = check_storage(balance.circuit.circuit(), fine.len()).is_ok();
     let accuracy =
         if is_affordable { Some(accuracy::estimate(&mut balance, &state, &fine)?) } else { None };
+    warn(&balance, accuracy.as_ref(), &mut stage);
     finish(&balance, state, accuracy)
+}
+
+/// Tells the user what makes the result poor.
+fn warn(balance: &Balance<'_>, accuracy: Option<&Accuracy>, observer: &mut dyn Observer) {
+    let unknowns = &balance.circuit.circuit().topology.unknowns;
+    let about =
+        |row: usize, lack| SimWarning::Balance { unknown: unknowns[row].name.clone(), lack };
+    if let Some(row) = balance.drives.lost {
+        observer.warning(&about(row, Lack::Source));
+    }
+    let doubt = accuracy.map_or_else(|| Some(about(1, Lack::Estimate)), Accuracy::warning);
+    if let Some(doubt) = doubt {
+        observer.warning(&doubt);
+    }
 }
 
 /// The operating point, or all zeros if none is found: the periodic solution

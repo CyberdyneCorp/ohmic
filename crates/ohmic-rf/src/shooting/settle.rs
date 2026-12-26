@@ -61,6 +61,9 @@ pub(super) fn settle(
         (operating_point(circuit, true, &mut run)?, Start::WhenPeriodic)
     };
     let sorted = PeriodicCircuit::new(circuit.clone(), &point, &[period], start)?;
+    if let Some(warning) = sorted.warning() {
+        run.observer.warning(&warning);
+    }
     let mut settled = Settled {
         point,
         begin: sorted.start(),
@@ -84,7 +87,7 @@ pub(super) fn probed(probe: Probe, x: &[f64]) -> f64 {
 }
 
 /// Keeps the observed quantity of a transient analysis.
-struct Watch {
+pub(super) struct Watch {
     observed: Probe,
     wave: Vec<(f64, f64)>,
 }
@@ -112,12 +115,17 @@ impl ResultSink for Watch {
 }
 
 impl Watch {
-    const fn new(observed: Probe) -> Self {
+    pub(super) const fn new(observed: Probe) -> Self {
         Self { observed, wave: Vec::new() }
     }
 
+    /// Adds a point of the solution.
+    pub(super) fn add(&mut self, time: f64, x: &[f64]) {
+        self.wave.push((time, probed(self.observed, x)));
+    }
+
     /// The swing after `from`, and the period that is nearest to `guess`.
-    fn measure(&self, from: f64, guess: f64) -> (f64, f64) {
+    pub(super) fn measure(&self, from: f64, guess: f64) -> (f64, f64) {
         let tail = || self.wave.iter().filter(|(time, _)| *time >= from).map(|(_, value)| *value);
         let least = tail().fold(f64::INFINITY, f64::min);
         let most = tail().fold(f64::NEG_INFINITY, f64::max);

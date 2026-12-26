@@ -1,7 +1,8 @@
 //! Whether enough harmonics and times were taken.
 
-use ohmic_base::SimResult;
+use ohmic_base::{Lack, SimResult, SimWarning};
 
+use super::drives::Drives;
 use super::krylov::{Goal, Preconditioner};
 use super::linear::{Border, Harmonics, Linearised};
 use super::newton::{Balance, State, residual};
@@ -13,8 +14,11 @@ use crate::spectrum::Grid;
 const SETTLING: usize = 50;
 /// The error estimates need two digits.
 const GOAL: Goal = Goal { relative: 1e-2, absolute: 0.0 };
-/// The error above which a result should not pass without a warning.
+/// The error of an amplitude that deserves a warning.
 const WORTH_A_WARNING: f64 = 0.01;
+/// The harmonic beyond the last one that does. Every waveform with a corner has
+/// some, and they do not make the others wrong.
+const LARGE_REST: f64 = 0.1;
 
 /// An estimate of the largest error of any signal, as a share of the largest
 /// deviation of that signal from its middle.
@@ -44,16 +48,17 @@ pub struct Accuracy {
 impl Accuracy {
     /// What to tell the user if the result is poor.
     #[must_use]
-    pub fn warning(&self) -> Option<String> {
-        let say = |share: &Share, what: &str, remedy: &str| {
-            let percent = 100.0 * share.value;
-            (share.value.is_nan() || share.value > WORTH_A_WARNING).then(|| {
-                format!("{what} `{}` by about {percent:.1} %; ask for more {remedy}", share.unknown)
-            })
-        };
-        say(&self.truncation, "harmonics that were left out would change", "harmonics")
-            .or_else(|| say(&self.aliasing, "more points would change", "points"))
-            .or_else(|| say(&self.omitted, "the waveform lacks harmonics that change", "harmonics"))
+    pub fn warning(&self) -> Option<SimWarning> {
+        let causes = [
+            (&self.truncation, WORTH_A_WARNING, Lack::Harmonics),
+            (&self.aliasing, WORTH_A_WARNING, Lack::Points),
+            (&self.omitted, LARGE_REST, Lack::Waveform),
+        ];
+        // An error that is not a number is one, too.
+        let is_large = |share: &Share, limit: f64| share.value.is_nan() || share.value > limit;
+        let (share, _, lack) =
+            causes.into_iter().find(|(share, limit, _)| is_large(share, *limit))?;
+        Some(SimWarning::Balance { unknown: share.unknown.clone(), lack })
     }
 }
 
@@ -73,7 +78,9 @@ pub(super) fn estimate(
     let samples = sample(balance, state, fine, &harmonics, &kept)?;
     let mut linearised = Linearised::new(balance.circuit.matrix().pattern(), harmonics);
     linearised.load(&samples);
-    let (residual, _) = residual(&linearised.harmonics, &samples);
+    let (mut residual, _) = residual(&linearised.harmonics, &samples);
+    let transform = &linearised.harmonics.transform;
+    Drives::new(balance.circuit, fine, transform, balance.cancel)?.add(&mut residual, 1.0);
     drop(samples);
 
     let mut aliased = kept.select(&residual);

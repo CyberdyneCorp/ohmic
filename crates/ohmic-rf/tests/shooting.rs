@@ -48,14 +48,15 @@ fn tables(case: &Case, points: u32) -> Vec<Table> {
 
 /// The amplitude of a harmonic of `signal`.
 fn amplitude(steady: &Steady, circuit: &Circuit, signal: &str, harmonic: usize) -> f64 {
-    let spectrum = steady.orbit.harmonics(harmonic as u32);
+    let spectrum = steady.orbit.harmonics(harmonic as u32, &CancelToken::default()).unwrap();
     spectrum.amplitudes[harmonic][unknown(circuit, signal)].norm()
 }
 
 /// The largest error of an exact case, relative to its largest amplitude.
 fn true_error(case: &Case, steady: &Steady, circuit: &Circuit) -> f64 {
     let (signal, expected) = &case.signals[0];
-    let spectrum = steady.orbit.harmonics(expected.len() as u32 - 1);
+    let highest = expected.len() as u32 - 1;
+    let spectrum = steady.orbit.harmonics(highest, &CancelToken::default()).unwrap();
     let largest = expected[1..].iter().map(|h| h.amplitude.norm()).fold(0.0, f64::max);
     let error = |h: &common::Harmonic| {
         let found = spectrum.amplitudes[h.product[0] as usize][unknown(circuit, signal)];
@@ -309,4 +310,84 @@ fn progress_goes_up_and_a_cancelled_analysis_stops() {
     let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
     assert!(matches!(solve(&circuit, &request, &mut run), Err(SimError::Cancelled)));
     assert!(sink.into_tables().is_empty());
+}
+
+/// The spectrum of the steps around a pulse, whose corners are no part of a
+/// smooth wave.
+#[test]
+fn a_short_pulse_has_its_harmonics() {
+    let compiled =
+        compile("V1 in 0 pulse(0 1 2.3u 10n 10n 0.5u 100u)\nR1 in 0 1k\n.pss 10k 0 in 400 11");
+    let steady = run(&compiled).unwrap();
+    let mean = steady.orbit.harmonics(0, &CancelToken::default()).unwrap().amplitudes;
+    assert!((mean[0][unknown(&compiled.0, "v(in)")].re / 5.1e-3 - 1.0).abs() < 1e-9);
+    for harmonic in [1, 10] {
+        let sinc = |width: f64| {
+            let angle = 0.5 * TAU * harmonic as f64 * width / 1e-4;
+            angle.sin() / angle
+        };
+        let expected = 2.0 * 5.1e-3 * sinc(0.51e-6) * sinc(1e-8);
+        let found = amplitude(&steady, &compiled.0, "v(in)", harmonic);
+        assert!((found / expected - 1.0).abs() < 1e-6, "{harmonic}: {found} {expected}");
+    }
+}
+
+/// A source that begins only after the settling time.
+#[test]
+fn a_source_has_to_begin_while_the_circuit_settles() {
+    let netlist = |settle: &str| {
+        format!(
+            "V1 a 0 sin(0 1 1k)\nV2 g 0 pulse(0 5 5m 1u 1u 0.4m 1m)\nR2 g b 1k\nR1 a b 1k\n\
+             C1 b 0 0.1u\n.pss 1k {settle} b 200 5"
+        )
+    };
+    let message = error(&netlist("2m"));
+    assert!(message.contains("`v2` is still at rest"), "{message}");
+    for settle in ["0", "6m"] {
+        let compiled = compile(&netlist(settle));
+        let steady = run(&compiled).unwrap();
+        let b = unknown(&compiled.0, "v(b)");
+        let most = steady.orbit.points.iter().map(|point| point.x[b]).fold(f64::MIN, f64::max);
+        // As in a transient analysis over 20 ms.
+        assert!((most / 2.97095 - 1.0).abs() < 1e-3, "{settle}: {most}");
+    }
+}
+
+/// Oscillators that switch within a small part of the period. A correction that
+/// leads to rest is no sign that the oscillation dies out.
+#[test]
+fn relaxation_oscillators_are_found() {
+    let schmitt = |statement: &str| {
+        format!(
+            "B1 o 0 v=5*tanh(50*(0.5*v(o1)-v(c)))\nR2 o o1 100\nC2 o1 0 10n\nR1 o1 c 10k\n\
+             C1 c 0 10n\n.ic v(c)=1\n{statement}"
+        )
+    };
+    let van_der_pol = |mu: u32, statement: &str| {
+        format!(
+            "C1 a 0 1\nL1 a 0 1\nB1 a 0 i={mu}*(v(a)^3/3-v(a))\n\
+             I1 0 a pulse(0 1 0 0.1 0.1 1 1e9)\n{statement}"
+        )
+    };
+    for (netlist, expected) in [
+        (schmitt(".pss 4.3k 5m c 400 10 50 1e-3 uic"), 4592.0),
+        (schmitt(".pss 4.6k 5m c 2000 10 50 1e-3 uic"), 4592.0),
+        (schmitt(".pss 4.8k 5m c 2000 10 50 1e-3 uic"), 4592.0),
+        (van_der_pol(20, ".pss 0.02883 173 a 200 10"), 0.028_834),
+        (van_der_pol(50, ".pss 0.01212 412 a 200 10"), 0.012_124),
+    ] {
+        let found = run(&compile(&netlist)).unwrap().orbit.frequency;
+        assert!((found / expected - 1.0).abs() < 2e-3, "{netlist}: {found}");
+    }
+}
+
+/// The emitters see both halves of the period alike.
+#[test]
+fn a_node_with_only_even_harmonics_will_do() {
+    let text = include_str!("../../../examples/periodic/tuned_oscillator.cir");
+    let is_kept = |line: &&str| !line.starts_with('.') || line.starts_with(".model");
+    let circuit: Vec<&str> = text.lines().skip(1).filter(is_kept).collect();
+    let steady = run(&compile(&format!("{}\n.pss 11.2meg 5u e 500 8", circuit.join("\n"))));
+    let frequency = steady.unwrap().orbit.frequency;
+    assert!((frequency / 11.2095e6 - 1.0).abs() < 1e-4, "{frequency}");
 }

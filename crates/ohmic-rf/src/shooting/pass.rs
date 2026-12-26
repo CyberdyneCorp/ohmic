@@ -244,7 +244,7 @@ impl<'a> Marcher<'a> {
                     // Not after the last step, as `x` is needed there.
                     if index + 1 < mesh.len() && cargo.bundle.is_due(index + 1) {
                         let share = DIAGONAL * mesh.step(index).width * span.period;
-                        cargo.bundle.compress(&cargo.rows, share);
+                        cargo.bundle.compress(&cargo.rows, share, cancel)?;
                     }
                     start += mesh.step(index).width;
                     index += 1;

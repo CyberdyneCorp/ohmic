@@ -1,9 +1,10 @@
 //! Newton's method for the amplitudes of all unknowns at once.
 
-use ohmic_base::{CancelToken, SimError, SimResult, Unknown};
+use ohmic_base::{CancelToken, Lack, SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{Probe, UnknownKind};
 use ohmic_engine::toolkit::Point;
 
+use super::drives::Drives;
 use super::krylov::Goal;
 use super::linear::{Border, Harmonics, Linearised};
 use super::solver::Solver;
@@ -55,6 +56,8 @@ pub(super) struct Balance<'a> {
     pub(super) held: Option<f64>,
     pub(super) limit: u32,
     pub(super) cancel: &'a CancelToken,
+    /// What the samples of the sources get wrong.
+    pub(super) drives: Drives,
     samples: Vec<Sample>,
     /// The derivative of the last residual by the logarithm of the frequency.
     rate: Vec<f64>,
@@ -109,6 +112,7 @@ impl<'a> Balance<'a> {
             held: None,
             limit,
             cancel,
+            drives: Drives::default(),
         }
     }
 
@@ -200,6 +204,7 @@ impl<'a> Balance<'a> {
         let samples = &self.samples;
         self.linearised.load(samples);
         let (mut residual, charges) = residual(&self.linearised.harmonics, samples);
+        self.drives.add(&mut residual, continuation.source_scale);
         if self.held.is_some() {
             for (place, factor) in self.observed(COSINE) {
                 residual[place] -= factor * state.support;
@@ -281,6 +286,16 @@ impl<'a> Balance<'a> {
             state.support += share * change;
         }
         Ok(worst)
+    }
+
+    /// The warning about the observed quantity.
+    pub(super) fn doubt(&self, lack: Lack) -> SimWarning {
+        let row = self.oscillator.map_or(0, |observed| match observed {
+            Probe::Voltage([plus, _]) => plus.index(),
+            Probe::Current(branch) => branch.index(),
+        });
+        let unknown = self.circuit.circuit().topology.unknowns[row].name.clone();
+        SimWarning::Balance { unknown, lack }
     }
 
     /// The cosine part of the fundamental of the observed quantity.

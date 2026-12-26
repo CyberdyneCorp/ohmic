@@ -3,10 +3,10 @@
 use num_complex::Complex64;
 use ohmic_base::{CancelToken, SimError, SimResult};
 use ohmic_device::Topology;
-use ohmic_engine::toolkit::{eigenvalues, solver};
-use ohmic_linalg::{LinalgError, Pattern, SparseLu};
+use ohmic_engine::toolkit::eigenvalues;
 
 use super::bundle::Bundle;
+use super::dense::Dense;
 use super::pass::Column;
 use crate::settings::MOST_VALUES;
 
@@ -48,6 +48,11 @@ impl States {
         Self { scale: rows.iter().map(scale).collect(), rows }
     }
 
+    /// The states of a vector of charges, in like units.
+    fn scaled(&self, charges: &[f64]) -> Vec<f64> {
+        self.rows.iter().zip(&self.scale).map(|(&row, scale)| charges[row] / scale).collect()
+    }
+
     /// A column for each state.
     pub(super) fn bundle(&self, unknowns: usize) -> Bundle {
         let state = |(&row, &scale): (&usize, &f64)| {
@@ -78,6 +83,10 @@ impl States {
 /// `(I - M) z - v s = gap`, where `s` is the relative change of an unknown
 /// period. The change of the start must not run along the waveform then, which
 /// would only shift the phase.
+///
+/// `M` is a product `C S^T` with a column for each one that is kept, often far
+/// fewer than states. With `y = S^T z` the solution is `z = gap + v s + C y`,
+/// and only the equations for `y` and `s` need factors.
 pub(super) struct System {
     states: States,
     /// The derivatives at the end of the period.
@@ -86,7 +95,7 @@ pub(super) struct System {
     stretched: Option<Column>,
     /// The direction in which the state moves at the start, of length 1.
     along: Vec<f64>,
-    factors: Box<dyn SparseLu<f64>>,
+    factors: Dense,
 }
 
 /// A change of the start.
@@ -110,60 +119,83 @@ impl System {
         bundle: Bundle,
         stretched: Option<Column>,
         flow: &[f64],
+        cancel: &CancelToken,
     ) -> SimResult<Option<Self>> {
-        let count = states.rows.len();
-        let size = count + usize::from(stretched.is_some());
-        let arrival = |charges: &[f64], row: usize| charges[states.rows[row]] / states.scale[row];
-        let mut along: Vec<f64> =
-            states.rows.iter().zip(&states.scale).map(|(&row, scale)| flow[row] / scale).collect();
+        let rates = states.rows.iter().zip(&states.scale);
+        let mut along: Vec<f64> = rates.map(|(&row, scale)| flow[row] / scale).collect();
         let speed = along.iter().map(|value| value * value).sum::<f64>().sqrt();
         along.iter_mut().for_each(|value| *value /= speed);
-        let mut values = Vec::with_capacity(size * size);
-        for (column, &rate) in along.iter().enumerate() {
-            let charges = bundle.assemble(column, flow.len(), |column| &column.charges);
-            let one = |row: usize| if row == column { 1.0 } else { 0.0 };
-            values.extend((0..count).map(|row| one(row) - arrival(&charges, row)));
-            values.extend(stretched.is_some().then_some(rate));
+        let kept = bundle.kept.len();
+        let size = kept + usize::from(stretched.is_some());
+        let mut cells = vec![0.0; size * size];
+        for (at, column) in bundle.kept.iter().chain(&stretched).enumerate() {
+            cancel.check()?;
+            let arrival = states.scaled(&column.charges);
+            for (row, share) in bundle.gather(&arrival).into_iter().enumerate() {
+                cells[row * size + at] = if row == at { 1.0 - share } else { -share };
+            }
+            if stretched.is_some() {
+                cells[kept * size + at] = dot(&along, &arrival);
+            }
         }
-        if let Some(column) = &stretched {
-            values.extend((0..count).map(|row| -arrival(&column.charges, row)));
-            values.push(0.0);
+        let Some(factors) = Dense::new(size, cells, cancel)? else { return Ok(None) };
+        let system = Self { states: states.clone(), bundle, stretched, along, factors };
+        Ok((system.gain() <= MOST_GAIN).then_some(system))
+    }
+
+    /// Solves for the change of the scaled state, the shares of the kept columns
+    /// and the stretch. `rate` is what the change along the waveform has to be.
+    fn solve(&self, gap: &[f64], rate: f64) -> (Vec<f64>, Vec<f64>, f64) {
+        let mut shares = self.bundle.gather(gap);
+        if self.stretched.is_some() {
+            shares.push(rate - dot(&self.along, gap));
         }
-        let mut factors = solver(&full(size))?;
-        match factors.factor(&values) {
-            Ok(()) => {}
-            Err(LinalgError::Singular { .. } | LinalgError::NonFinite { .. }) => return Ok(None),
-            Err(error) => return Err(SimError::Request(format!("`.pss`: {error}"))),
+        self.factors.solve(&mut shares);
+        let mut change = gap.to_vec();
+        for (column, share) in self.bundle.kept.iter().chain(&self.stretched).zip(&shares) {
+            let ends = self.states.rows.iter().zip(&self.states.scale);
+            for (sum, (&row, scale)) in change.iter_mut().zip(ends) {
+                *sum += share * column.charges[row] / scale;
+            }
         }
-        if gain(&mut *factors, size) > MOST_GAIN {
-            return Ok(None);
+        let stretch = if self.stretched.is_some() { shares.pop() } else { None };
+        (change, shares, stretch.unwrap_or(0.0))
+    }
+
+    /// The largest factor by which the inverse of the equations stretches a
+    /// vector, found by a few steps of inverse iteration. Its reciprocal is about
+    /// the distance of the smallest eigenvalue from zero.
+    fn gain(&self) -> f64 {
+        let count = self.states.rows.len();
+        let size = count + usize::from(self.stretched.is_some());
+        let mut vector: Vec<f64> = (0..size).map(|k| 1.0 + (k as f64 * GOLDEN).fract()).collect();
+        let mut gain = 0.0;
+        for _ in 0..GAIN_STEPS {
+            let rate = vector.get(count).copied().unwrap_or(0.0);
+            let (change, _, stretch) = self.solve(&vector[..count], rate);
+            vector[..count].copy_from_slice(&change);
+            vector[count..].fill(stretch);
+            gain = vector.iter().fold(0.0, |most: f64, value| most.max(value.abs()));
+            if !(gain.is_finite() && gain > 0.0) {
+                return if size == 0 { 0.0 } else { f64::INFINITY };
+            }
+            vector.iter_mut().for_each(|value| *value /= gain);
         }
-        Ok(Some(Self { states: states.clone(), bundle, stretched, along, factors }))
+        gain
     }
 
     /// The change of the start that closes a gap between the ends, which is the
     /// charge at the end less that at the start.
-    pub(super) fn correct(&mut self, gap: &[f64]) -> Correction {
-        let States { rows, scale } = &self.states;
-        let mut z: Vec<f64> =
-            rows.iter().zip(scale).map(|(&row, scale)| gap[row] / scale).collect();
-        z.extend(self.stretched.is_some().then_some(0.0));
-        self.factors.solve(&mut z);
+    pub(super) fn correct(&self, gap: &[f64]) -> Correction {
+        let (change, shares, stretch) = self.solve(&self.states.scaled(gap), 0.0);
         let mut charges = vec![0.0; gap.len()];
-        for ((&row, scale), value) in rows.iter().zip(scale).zip(&z) {
+        for ((&row, scale), value) in self.states.rows.iter().zip(&self.states.scale).zip(change) {
             charges[row] = scale * value;
         }
         let mut end = vec![0.0; gap.len()];
-        let mut add = |factor: f64, column: &Column| {
-            end.iter_mut().zip(&column.x).for_each(|(sum, value)| *sum += factor * value);
-        };
-        for (at, column) in self.bundle.kept.iter().enumerate() {
-            let factor = (0..rows.len()).map(|state| z[state] * self.bundle.share(state, at)).sum();
-            add(factor, column);
-        }
-        let stretch = if self.stretched.is_some() { z[rows.len()] } else { 0.0 };
-        if let Some(column) = &self.stretched {
-            add(stretch, column);
+        let columns = self.bundle.kept.iter().chain(&self.stretched);
+        for (column, share) in columns.zip(shares.iter().chain([&stretch])) {
+            end.iter_mut().zip(&column.x).for_each(|(sum, value)| *sum += share * value);
         }
         Correction { charges, stretch, end }
     }
@@ -185,6 +217,7 @@ impl System {
         let along = self.stretched.is_some().then(|| self.along_kept());
         let mut cells = vec![0.0; size * size];
         for (state, (&row, scale)) in rows.iter().zip(scale).enumerate() {
+            cancel.check()?;
             for at in 0..size {
                 let share = self.bundle.share(state, at) / scale;
                 let line = &mut cells[at * size..(at + 1) * size];
@@ -220,28 +253,6 @@ impl System {
     }
 }
 
-/// The largest factor by which the inverse of a matrix stretches a vector, found
-/// by a few steps of inverse iteration. Its reciprocal is about the distance of
-/// the smallest eigenvalue from zero.
-fn gain(factors: &mut dyn SparseLu<f64>, size: usize) -> f64 {
-    let mut vector: Vec<f64> = (0..size).map(|k| 1.0 + (k as f64 * GOLDEN).fract()).collect();
-    let mut gain = 0.0;
-    for _ in 0..GAIN_STEPS {
-        factors.solve(&mut vector);
-        gain = vector.iter().fold(0.0, |most: f64, value| most.max(value.abs()));
-        if !(gain.is_finite() && gain > 0.0) {
-            return if size == 0 { 0.0 } else { f64::INFINITY };
-        }
-        vector.iter_mut().for_each(|value| *value /= gain);
-    }
-    gain
-}
-
-/// The pattern of a full matrix.
-fn full(size: usize) -> Pattern {
-    Pattern {
-        size,
-        column_starts: (0..=size).map(|column| column * size).collect(),
-        rows: (0..size).flat_map(|_| 0..size as u32).collect(),
-    }
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
 }

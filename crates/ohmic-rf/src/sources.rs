@@ -4,10 +4,13 @@
 //! times instead, which works for every source, `time` in expressions included.
 
 use std::array::from_ref;
+use std::collections::BTreeMap;
 
 use ohmic_base::{SimError, SimResult};
 use ohmic_device::{Circuit, DeviceBatch};
 use ohmic_engine::toolkit::{Evaluator, Surroundings};
+
+use crate::circuit::LONGEST_WAIT;
 
 /// Evenly spread times at which a period is examined.
 const TIMES: usize = 64;
@@ -16,6 +19,8 @@ const TIMES: usize = 64;
 const OFFSET: f64 = 0.381_966;
 /// Most corners between which times are examined, too.
 const MOST_CORNERS: usize = 512;
+/// Most corners without a change that are followed to the first one with it.
+const MOST_FLAT: usize = 1 << 14;
 /// The largest difference between two periods as a share of the swing.
 const SAME: f64 = 1e-6;
 /// How far the unknowns are moved from the solution at which devices are watched.
@@ -26,7 +31,7 @@ const GOLDEN: f64 = 0.618_034;
 const ROUNDING: f64 = 1e-12;
 
 /// One batch, in the form that evaluation takes.
-type Single<'a> = &'a [Box<dyn DeviceBatch>; 1];
+pub(crate) type Single<'a> = &'a [Box<dyn DeviceBatch>; 1];
 
 /// The devices of a circuit by the time they follow.
 #[derive(Clone)]
@@ -35,6 +40,21 @@ pub(crate) struct Parts {
     pub(crate) steady: Vec<Box<dyn DeviceBatch>>,
     /// Those that repeat with the period of each tone.
     pub(crate) driven: Vec<Vec<Box<dyn DeviceBatch>>>,
+    /// A source that has rested so far and changes later.
+    pub(crate) waiting: Option<Change>,
+    /// A source that was active before and changes again after these periods. One
+    /// that is back at its first value is left out: this is a kick for an
+    /// oscillator, and what comes later is the next one.
+    pub(crate) later: Option<Change>,
+}
+
+/// A change of a source.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Change {
+    /// The equation that it acts on.
+    pub(crate) row: usize,
+    /// The corner of the waveform where it begins.
+    pub(crate) time: f64,
 }
 
 impl Parts {
@@ -48,17 +68,42 @@ impl Parts {
         start: f64,
     ) -> SimResult<Self> {
         let mut witness = Witness::new(circuit, near);
-        let mut parts = Self { steady: Vec::new(), driven: vec![Vec::new(); periods.len()] };
+        let mut parts = Self {
+            steady: Vec::new(),
+            driven: vec![Vec::new(); periods.len()],
+            waiting: None,
+            later: None,
+        };
+        let far = start + LONGEST_WAIT * periods.iter().copied().fold(0.0, f64::max);
         for batch in &circuit.batches {
-            if witness.is_steady(from_ref(batch), periods, start)? {
+            let has_corners = batch.next_breakpoint(start).is_some();
+            if !has_corners && witness.is_steady(from_ref(batch), periods, start)? {
                 parts.steady.push(batch.clone());
                 continue;
             }
             for single in batch.split() {
                 if witness.is_steady(from_ref(&single), periods, start)? {
+                    if let Some(change) = witness.first_change(from_ref(&single), start, None) {
+                        let has_begun =
+                            witness.first_change(from_ref(&single), 0.0, Some(start)).is_some();
+                        if !has_begun {
+                            parts.waiting.get_or_insert(change);
+                        } else if change.time < far
+                            && witness.differs(from_ref(&single), 0.0, start)
+                        {
+                            parts.later.get_or_insert(change);
+                        }
+                    }
                     parts.steady.push(single);
                 } else {
                     let tone = witness.tone(from_ref(&single), periods, start)?;
+                    // A list of points repeats only until it ends.
+                    if single.next_breakpoint(start).is_some()
+                        && single.next_breakpoint(far).is_none()
+                    {
+                        let change = witness.first_change(from_ref(&single), start, None);
+                        parts.later = parts.later.or(change);
+                    }
                     parts.driven[tone].push(single);
                 }
             }
@@ -81,7 +126,7 @@ enum Conduct {
 }
 
 /// Watches single batches.
-struct Witness<'a> {
+pub(crate) struct Witness<'a> {
     circuit: &'a Circuit,
     evaluator: Evaluator,
     /// Values near a solution, but all different, so that no product with one
@@ -91,7 +136,7 @@ struct Witness<'a> {
 }
 
 impl<'a> Witness<'a> {
-    fn new(circuit: &'a Circuit, near: &[f64]) -> Self {
+    pub(crate) fn new(circuit: &'a Circuit, near: &[f64]) -> Self {
         let topology = &circuit.topology;
         let shift =
             |k: usize| if k == 0 { 0.0 } else { SHIFT * (0.5 + (k as f64 * GOLDEN).fract()) };
@@ -109,6 +154,28 @@ impl<'a> Witness<'a> {
         self.evaluator.begin(&self.state);
         self.evaluator.add(batch, &surroundings, (&self.x, &self.state), false);
         self.evaluator.currents().iter().chain(self.evaluator.charges()).copied()
+    }
+
+    /// What the currents of a batch do at `times`: all that change, and those of
+    /// the equations in `rows`.
+    pub(crate) fn waves(&mut self, batch: Single<'_>, times: &[f64], rows: &[usize]) -> Vec<Wave> {
+        let count = self.x.len();
+        // A source acts on a few equations, and the others get a zero.
+        let mut series: BTreeMap<usize, Vec<f64>> =
+            rows.iter().map(|&row| (row, vec![0.0; times.len()])).collect();
+        for (at, &time) in times.iter().enumerate() {
+            let values = self.values(batch, time).take(count).enumerate();
+            for (row, value) in values.filter(|(_, value)| *value != 0.0) {
+                series.entry(row).or_insert_with(|| vec![0.0; times.len()])[at] = value;
+            }
+        }
+        let changes = |values: &[f64]| {
+            let mut range = Range::new(values.first().copied().unwrap_or_default());
+            values.iter().for_each(|&value| range.add(value, value));
+            range.swing() > ROUNDING * range.size()
+        };
+        series.retain(|row, values| *row > 0 && (rows.contains(row) || changes(values)));
+        series.into_iter().map(|(row, values)| Wave { row, values }).collect()
     }
 
     fn is_steady(&mut self, batch: Single<'_>, periods: &[f64], start: f64) -> SimResult<bool> {
@@ -137,6 +204,43 @@ impl<'a> Witness<'a> {
         )))
     }
 
+    /// Whether a batch has other values at one time than at another.
+    fn differs(&mut self, batch: Single<'_>, time: f64, other: f64) -> bool {
+        let first: Vec<f64> = self.values(batch, other).collect();
+        self.values(batch, time).zip(&first).any(|(now, first)| is_other(now, *first))
+    }
+
+    /// Where a batch first differs from its values at the time `from`, as its
+    /// corners tell: up to the time `until`, or whenever it is.
+    fn first_change(&mut self, batch: Single<'_>, from: f64, until: Option<f64>) -> Option<Change> {
+        let first: Vec<f64> = self.values(batch, from).collect();
+        let count = self.x.len();
+        let mut differs = |time: f64| {
+            let mut rows = self.values(batch, time).zip(&first).enumerate();
+            // The current into ground says nothing about the place.
+            let found = rows.find(|(row, (now, first))| row % count > 0 && is_other(*now, **first));
+            found.map(|(row, _)| row % count)
+        };
+        let end = until.unwrap_or(f64::INFINITY);
+        let mut corner = from;
+        for _ in 0..MOST_FLAT {
+            let next = batch[0].next_breakpoint(corner).filter(|&next| next > corner && next < end);
+            // Beyond the last corner any time will do, but one may be a zero.
+            let last = until.unwrap_or(corner + corner.abs().max(f64::MIN_POSITIVE));
+            let stretch = next.unwrap_or(last) - corner;
+            if let Some(row) = [0.0, OFFSET, 1.0]
+                .into_iter()
+                // Before the first corner nothing happens that it could tell.
+                .filter(|_| corner > from || until.is_some())
+                .find_map(|share| differs(corner + share * stretch))
+            {
+                return Some(Change { row, time: corner });
+            }
+            corner = next?;
+        }
+        None
+    }
+
     /// Compares the period from `start` with the next one.
     fn watch(&mut self, batch: Single<'_>, period: f64, start: f64) -> SimResult<Conduct> {
         let first: Vec<f64> = self.values(batch, start).collect();
@@ -158,6 +262,17 @@ impl<'a> Witness<'a> {
         let steady = rows.iter().all(|range| range.swing() <= ROUNDING * range.size());
         Ok(if steady { Conduct::Steady } else { Conduct::Repeats })
     }
+}
+
+/// The current of a source in one equation at some times.
+pub(crate) struct Wave {
+    pub(crate) row: usize,
+    pub(crate) values: Vec<f64>,
+}
+
+/// Whether two values differ by more than rounding.
+fn is_other(a: f64, b: f64) -> bool {
+    (a - b).abs() > ROUNDING * a.abs().max(b.abs())
 }
 
 /// The values of one equation over time.
