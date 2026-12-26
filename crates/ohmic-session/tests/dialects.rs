@@ -94,3 +94,19 @@ fn switches_of_ltspice_reject_what_they_do_not_have() {
         assert!(loaded.diagnostics.iter().any(|found| found.message.contains(&name)), "{extra}");
     }
 }
+
+#[test]
+fn a_table_of_ltspice_follows_the_controls() {
+    let body = "V1 a 0 0\nE1 b 0 a 0 table=(0,0, 1,10)\nR1 b 0 1\n.dc V1 -1 2 0.5";
+    assert_eq!(column(&run("ltspice", body), "v(b)"), [0.0, 0.0, 0.0, 5.0, 10.0, 10.0, 10.0]);
+}
+
+#[test]
+fn amplitude_modulation_of_hspice_follows_its_formula() {
+    let table = run("hspice", "V1 a 0 AM(3 2 100 1k 1m)\nR1 a 0 1\n.tran 10u 5m");
+    let turn = 2.0 * std::f64::consts::PI;
+    for (&time, &volts) in column(&table, "time").iter().zip(column(&table, "v(a)")) {
+        let after = (time - 1e-3).max(0.0);
+        close(volts, 3.0 * (2.0 + (turn * 100.0 * after).sin()) * (turn * 1000.0 * after).sin());
+    }
+}

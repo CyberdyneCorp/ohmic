@@ -1,5 +1,6 @@
 //! Waveforms of independent sources, with the defaults of ngspice.
 
+use ohmic_base::Dialect;
 use ohmic_device::Waveform;
 
 use super::Parts;
@@ -14,7 +15,9 @@ impl Elaborator {
     pub(super) fn waveform(&mut self, parts: &mut Parts<'_>, part: &Part) -> Option<Waveform> {
         let keyword = part.keyword.text.as_str();
         // The last values of some waveforms exist in ngspice but not here.
+        let is_hspice = self.scopes.dialect == Dialect::Hspice;
         let (most, unsupported) = match keyword {
+            "am" if is_hspice => (5, 0),
             "pulse" => (7, 1),
             "sin" | "sine" | "exp" => (6, 0),
             "sffm" | "am" => (8, 0),
@@ -42,6 +45,7 @@ impl Elaborator {
             "pulse" => Some(pulse(numbers, times)),
             "exp" => Some(exponential(numbers, times)),
             "sffm" => Some(self.frequency_modulated(part, times)),
+            "am" if is_hspice => Some(modulated_as_in_hspice(numbers, times)),
             "am" => Some(amplitude_modulated(numbers, times)),
             _ => Some(sine(numbers, times)),
         }
@@ -127,6 +131,21 @@ fn amplitude_modulated(numbers: &[f64], (_, stop): (f64, f64)) -> Waveform {
         fc: value(4).unwrap_or(500.0 / stop),
         td,
         phases,
+    }
+}
+
+/// `am(sa oc fm fc td)` of HSPICE: `sa (oc + sin(fm)) sin(fc)`.
+fn modulated_as_in_hspice(numbers: &[f64], (_, stop): (f64, f64)) -> Waveform {
+    let value = |index: usize| numbers.get(index).copied();
+    let (amplitude, offset) = (numbers[0], numbers[1]);
+    Waveform::Am {
+        vo: 0.0,
+        vmo: amplitude * offset,
+        vma: amplitude,
+        fm: value(2).unwrap_or(1.0 / stop),
+        fc: value(3).unwrap_or(0.0),
+        td: value(4).unwrap_or(0.0),
+        phases: [0.0; 2],
     }
 }
 

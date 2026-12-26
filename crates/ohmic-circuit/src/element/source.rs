@@ -41,7 +41,12 @@ impl Elaborator {
             self.source_part(&mut parts, &mut spec, Part { keyword: first, numbers })?;
         }
         while let Some(Value::Word(keyword)) = parts.args.positional.next() {
-            let numbers = self.numbers(parts.scope, &mut parts)?;
+            let are_relative = keyword.text == "pwl" && self.scopes.dialect.reads_pspice_models();
+            let numbers = if are_relative {
+                self.corner_points(parts.scope, &mut parts)?
+            } else {
+                self.numbers(parts.scope, &mut parts)?
+            };
             self.source_part(&mut parts, &mut spec, Part { keyword, numbers })?;
         }
         let of_this = |change: &mut (String, String, Vec<f64>)| change.0 == parts.name;
@@ -89,6 +94,20 @@ impl Elaborator {
             numbers.push(self.scopes.number(scope, &value));
         }
         numbers.into_iter().collect()
+    }
+
+    /// The pairs of a `pwl` of `PSpice` or `LTspice`, where a time with a plus
+    /// sign counts from the point before.
+    fn corner_points(&mut self, scope: ScopeId, parts: &mut Parts<'_>) -> Option<Vec<f64>> {
+        let is_relative =
+            |value: &Value| matches!(value, Value::Word(word) if word.text.starts_with('+'));
+        let values = parts.args.positional.iter().take_while(|value| !is_keyword(value));
+        let relative: Vec<bool> = values.map(is_relative).collect();
+        let mut numbers = self.numbers(scope, parts)?;
+        for time in (2..numbers.len()).step_by(2).filter(|time| relative[*time]) {
+            numbers[time] += numbers[time - 2];
+        }
+        Some(numbers)
     }
 
     fn source_part(

@@ -8,7 +8,7 @@ use Dialect::{Hspice, Ltspice, Ngspice, Pspice};
 use super::files::Folder;
 use super::*;
 use crate::elaborate::Draft;
-use ohmic_device::{AnalysisSpec, DcSweep, ElementKind, Layout as _};
+use ohmic_device::{AnalysisSpec, DcSweep, ElementKind, Layout as _, Waveform};
 
 fn compile_as(dialect: Dialect, body: &str) -> Compiled {
     let context = LoadContext { dialect: Some(dialect), ..LoadContext::default() };
@@ -395,6 +395,35 @@ fn what_is_not_supported_is_named() {
         });
         assert!(is_named, "{statement}: {:#?}", compiled.diagnostics);
     }
+}
+
+#[test]
+fn a_plus_sign_makes_a_time_of_pwl_relative() {
+    let points = |dialect, text: &str| {
+        let compiled = clean_as(dialect, &format!("V1 a 0 {text}\nR1 a 0 1"));
+        let ElementKind::VoltageSource(source) = &compiled.spec("v1").kind else {
+            panic!("{text}")
+        };
+        match source.waveform.clone() {
+            Some(Waveform::Pwl { points, .. }) => points,
+            other => panic!("{other:?}"),
+        }
+    };
+    let text = "PWL(0 0 +1 2 3 +4 +2 5) AC 1";
+    for dialect in [Pspice, Ltspice] {
+        assert_eq!(points(dialect, text), [(0.0, 0.0), (1.0, 2.0), (3.0, 4.0), (5.0, 5.0)]);
+    }
+    assert_eq!(points(Ngspice, "PWL(0 0 +1 2 +3 4)"), [(0.0, 0.0), (1.0, 2.0), (3.0, 4.0)]);
+}
+
+#[test]
+fn hspice_orders_the_values_of_am_in_its_own_way() {
+    let compiled = clean_as(Hspice, "V1 a 0 AM(10 2 100 1k 1m)\nR1 a 0 1");
+    let ElementKind::VoltageSource(source) = &compiled.spec("v1").kind else { panic!() };
+    let (phases, td) = ([0.0; 2], 1e-3);
+    let expected =
+        Waveform::Am { vo: 0.0, vmo: 20.0, vma: 10.0, fm: 100.0, fc: 1000.0, td, phases };
+    assert_eq!(source.waveform, Some(expected));
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Span, Unknown};
+use ohmic_base::{Dialect, Span, Unknown};
 use ohmic_device::{ElementKind, ParamSet};
 use ohmic_syntax::expr::Combine;
 use ohmic_syntax::{Expr, Value, Word};
@@ -37,6 +37,9 @@ impl Elaborator {
         if let (Some(limits), Some(input)) = (limits, Self::control_expression(&parts, &control)) {
             let gain = self.gain(&mut parts)?;
             return self.behavioral_source(parts, ends, limited(&input, gain, limits));
+        }
+        if let Some(expr) = self.table_of_control(&mut parts, &control)? {
+            return self.behavioral_source(parts, ends, expr);
         }
         let mut nodes = [Unknown::GROUND; 2];
         let mut reads = Vec::new();
@@ -193,6 +196,26 @@ impl Elaborator {
         let numbers = self.remaining_numbers(parts)?;
         let numbers = numbers.into_iter().map(|value| Expr::number(value, input.span()));
         Some(Expr::call("table", std::iter::once((*input).clone()).chain(numbers), input.span()))
+    }
+
+    /// `table=(x1, y1, x2, y2, ...)` of `LTspice`, which follows the controls.
+    #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
+    fn table_of_control(
+        &mut self,
+        parts: &mut Parts<'_>,
+        control: &[Value],
+    ) -> Option<Option<Arc<Expr>>> {
+        if self.scopes.dialect != Dialect::Ltspice {
+            return Some(None);
+        }
+        let Some((_, values)) = self.take(parts, &["table"]) else { return Some(None) };
+        let input = Self::control_expression(parts, control)?;
+        let numbers: Vec<_> =
+            values.iter().map(|value| self.scopes.number(parts.scope, value)).collect();
+        let numbers = numbers.into_iter().collect::<Option<Vec<f64>>>()?;
+        let numbers = numbers.into_iter().map(|value| Expr::number(value, parts.span));
+        let table = Expr::call("table", std::iter::once(input).chain(numbers), parts.span);
+        Some(Some(Arc::new(table)))
     }
 
     fn remaining_numbers(&mut self, parts: &mut Parts<'_>) -> Option<Vec<f64>> {
