@@ -257,3 +257,33 @@ fn a_device_does_not_hide_that_a_circuit_floats() {
         }
     }
 }
+
+/// Rounding decides the voltage of `s` where `r` is small, so the CPU takes over.
+#[test]
+fn a_device_does_not_solve_what_needs_more_digits() {
+    let session = load(
+        "a leakage beside a large current\n.param r=1\nv1 a b 1\nr1 a s {r}\nr2 s d {3*r}\n\
+         r3 d b {7*r}\ni1 0 s 1p\nrl s 0 1t\n.op\n.end\n",
+    );
+    let points =
+        [1e6, 1.0, 1e-3, 1e-5].map(|r| Variation::of_parameters(vec![("r".to_owned(), r)]));
+    let got = run(&session, &points, Some(&Device::default()), 1).unwrap();
+    assert!(on_device(&got[0]));
+    assert!(!on_device(&got[2]) && !on_device(&got[3]));
+    for outcome in &got {
+        let table = &outcome.analyses[0].tables[0];
+        let at = table.info.variables.iter().position(|variable| variable.name == "v(s)").unwrap();
+        assert!((values(outcome)[at] - 1.0).abs() < 1e-6, "{outcome:?}");
+    }
+}
+
+/// A batch would not notice thermal runaway.
+#[test]
+fn a_device_does_not_solve_transistors_that_heat_themselves() {
+    let session = load(
+        "heating\n.param r=1\nvd d 0 {r}\nvg g 0 1\nm1 d g 0 tj tc mm thermal\nrc tc 0 1\n.model mm vdmos vto=4\n\
+         .op\n.end\n",
+    );
+    let error = run(&session, &resistances(1), Some(&Device::default()), 1).unwrap_err();
+    assert!(error.to_string().contains("heat themselves"), "{error}");
+}

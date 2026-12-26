@@ -62,6 +62,8 @@ pub fn check_batch(circuit: &Circuit) -> SimResult<()> {
         "digital parts".to_owned()
     } else if !circuit.nodesets.is_empty() {
         "`.nodeset`".to_owned()
+    } else if circuit.batches.iter().any(|batch| !batch.junctions().is_empty()) {
+        "devices that heat themselves".to_owned()
     } else if equations > MAX_BATCH_EQUATIONS {
         format!("{equations} equations; the limit is {MAX_BATCH_EQUATIONS}")
     } else {
@@ -177,6 +179,9 @@ impl<'a> Member<'a> {
             return None;
         }
         self.active = false;
+        if !self.newton.has_enough_digits(self.circuit, &self.solution) {
+            return None;
+        }
         let Self { circuit, conditions, solution, .. } = self;
         let warning = floating::find(circuit, conditions, solution);
         Some(OperatingPoint { x: std::mem::take(&mut solution.x), warning })

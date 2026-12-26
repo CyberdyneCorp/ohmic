@@ -562,6 +562,21 @@ impl Newton {
         self.is_imprecise
     }
 
+    /// Whether the usual digits are enough to solve the matrix and residual
+    /// that were last evaluated, at `solution`, or more of them of no use.
+    pub(crate) fn has_enough_digits(&mut self, circuit: &Circuit, solution: &Solution) -> bool {
+        self.prepare_exact(circuit);
+        if self.exact.is_none() {
+            return true;
+        }
+        if self.solver.factor(&self.values).is_err() {
+            return false;
+        }
+        self.factored.clone_from(&self.values);
+        self.lacks_digits = None;
+        !self.gives_up_rounding(circuit, &solution.x)
+    }
+
     /// The same factors are checked only once.
     fn matrix_lacks_digits(&mut self) -> bool {
         if self.lacks_digits.is_none() {
