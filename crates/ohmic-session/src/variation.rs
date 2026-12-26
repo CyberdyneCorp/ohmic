@@ -31,6 +31,9 @@ pub struct Variation {
     pub parameters: Vec<(String, f64)>,
     /// Device parameters, set directly on a copy of the compiled circuit.
     pub devices: Vec<DeviceSetting>,
+    /// The only analyses that run here, by their place in the netlist. HSPICE
+    /// can sweep one analysis and not the others.
+    pub analyses: Option<Vec<usize>>,
 }
 
 impl DeviceSetting {
@@ -64,6 +67,13 @@ impl Variation {
         Self { parameters, ..Self::default() }
     }
 
+    /// Whether the analysis at `place` runs here. One that the netlist does not
+    /// ask for has no place, and runs at every point.
+    #[must_use]
+    pub fn runs(&self, place: Option<usize>) -> bool {
+        self.analyses.as_ref().is_none_or(|only| crate::is_among(only, place))
+    }
+
     /// Whether the point is the netlist as loaded.
     #[must_use]
     pub const fn is_nominal(&self) -> bool {
@@ -84,7 +94,8 @@ impl Variation {
             });
             devices.push(setting.clone());
         }
-        Self { name, parameters: merged(&self.parameters, &other.parameters), devices }
+        let analyses = other.analyses.clone().or_else(|| self.analyses.clone());
+        Self { name, parameters: merged(&self.parameters, &other.parameters), devices, analyses }
     }
 }
 
@@ -276,6 +287,7 @@ mod tests {
                 parameter: "m".to_owned(),
                 value: 2.0,
             }],
+            analyses: None,
         };
         let point = Variation::of_parameters(vec![("r".to_owned(), 1.0), ("c".to_owned(), 1e-9)]);
         assert_eq!(point.combined(&slow).to_string(), "slow: r=1100, c=1e-9, r1[m]=2");

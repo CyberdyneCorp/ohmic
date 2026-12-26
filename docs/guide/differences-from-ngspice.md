@@ -169,4 +169,4 @@ not row by row.
   too. An operator after a variable always goes on with the expression: `v(a) -v(b)` is one output.
 - `.print` for an analysis chooses the columns of that analysis only.
 - In a sweep every point is its own plot in the raw file.
-- `.step` and `ohmic sweep` have no counterpart in ngspice, where a script does this.
+- `.step`, `sweep` after an analysis and `ohmic sweep` have no counterpart in ngspice, where a script does this.

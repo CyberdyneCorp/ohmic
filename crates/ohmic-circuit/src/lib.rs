@@ -48,7 +48,7 @@ use report::Reports;
 pub use source::decode;
 
 pub use request::{
-    Derived, DerivedValue, FourierRequest, Save, Step, StepTarget, TEMPERATURE, device_name,
+    Derived, DerivedValue, FourierRequest, Save, Step, StepTarget, Sweep, TEMPERATURE, device_name,
 };
 
 /// Zero degrees Celsius in kelvin.
@@ -71,6 +71,9 @@ pub struct Deck {
     pub fourier: Vec<FourierRequest>,
     /// `.step` statements. The first one varies fastest.
     pub steps: Vec<Step>,
+    /// Sweeps of single analyses. The others run once at every point of
+    /// `steps`.
+    pub sweeps: Vec<Sweep>,
     /// Top-level parameters after evaluation, for measurements, and the
     /// circuit temperature as [`TEMPERATURE`].
     pub parameters: HashMap<String, f64>,
@@ -267,6 +270,7 @@ fn build(
         saves,
         fourier: requests.fourier,
         steps: requests.steps,
+        sweeps: requests.sweeps,
         parameters,
         dialect: sources.dialect,
         uses_temperature: elaborator.scopes.used_temperature,

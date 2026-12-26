@@ -6,6 +6,7 @@ mod periodic;
 mod settings;
 mod small_signal;
 mod step;
+mod sweep;
 
 use std::sync::Arc;
 
@@ -16,7 +17,7 @@ use ohmic_syntax::{Command, Statement, Value};
 use crate::args::Flat;
 use crate::code;
 use crate::elaborate::Elaborator;
-use crate::request::{Derived, FourierRequest, Save, Step};
+use crate::request::{Derived, FourierRequest, Save, Step, Sweep};
 use crate::scope::ScopeId;
 
 /// What the netlist asks for besides its elements.
@@ -34,6 +35,9 @@ pub(crate) struct Requests {
     pub(crate) derived: Vec<Derived>,
     pub(crate) fourier: Vec<FourierRequest>,
     pub(crate) steps: Vec<Step>,
+    pub(crate) sweeps: Vec<Sweep>,
+    /// `.data` blocks of HSPICE.
+    tables: sweep::Tables,
     /// Analyses that `.print` and `.four` rely on, and where they say so.
     needs: Vec<(&'static str, Span)>,
     /// Statements that wait until every node and element is known.
@@ -70,6 +74,7 @@ impl Elaborator {
             | "plot" | "four" | "step" | "title" => {}
             "tf" | "sens" | "pz" | "sp" | "disto" | "pss" | "hb" => {}
             "options" | "option" | "opt" | "temp" | "global" => {}
+            "data" if self.scopes.dialect == Dialect::Hspice => {}
             _ if UNSUPPORTED.contains(&name) => {
                 let message = format!("`.{name}` is not supported");
                 return self.scopes.error(code::UNSUPPORTED_COMMAND, message, command.name.span);
@@ -92,7 +97,9 @@ impl Elaborator {
 
     /// Carries out the statements that waited for the elements.
     pub(crate) fn check_requests(&mut self) {
-        for (scope, command) in std::mem::take(&mut self.requests.waiting) {
+        let waiting = std::mem::take(&mut self.requests.waiting);
+        self.read_tables(waiting.iter().map(|(scope, command)| (*scope, &**command)));
+        for (scope, command) in waiting {
             // `None` means that an error was reported.
             let _ = match command.name.text.as_str() {
                 "ic" | "nodeset" => self.initial_voltages(scope, &command),
@@ -100,6 +107,7 @@ impl Elaborator {
                 "tf" | "sens" | "pz" | "sp" | "disto" => self.small_signal(scope, &command),
                 "pss" | "hb" => self.periodic(scope, &command),
                 "step" => self.step(scope, &command),
+                "data" => Some(()),
                 "four" => self.fourier(scope, &command),
                 "save" | "print" | "plot" => self.save(scope, &command),
                 "title" => {
@@ -112,6 +120,7 @@ impl Elaborator {
                 }
             };
         }
+        self.check_sweeps();
         self.complete_measures();
         self.warn_of_initial_voltages();
         self.check_needs();

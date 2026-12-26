@@ -313,6 +313,45 @@ For a model parameter or a coupled inductor, write the value as `{x}` and step t
 With several `.step` statements, every combination runs and the first varies fastest. Points run in
 parallel. Corners and random variations are options of [`ohmic sweep`](command-line.md#sweeps).
 
+### Tables and sweeps of HSPICE
+
+In the [dialect of HSPICE](dialects.md) an analysis can have a sweep of its own, and `.data` gives several parameters
+at once:
+
+```spice deck
+Corners of a divider
+.options dialect=hspice
+.param vin=10 load=1k
+V1 in  0   vin
+R1 in  out 1k
+R2 out 0   load
+C1 out 0   1n
+.op
+.tran 10n 5u sweep data=corners
+.data corners
+  vin  load
+  9    800
+  11   1.5k
+.enddata
+.end
+```
+
+The points are those of `.op`, which runs once, and then one for each row with `.tran` alone. Analyses with the same
+sweep share its points.
+
+| Form | Points |
+| --- | --- |
+| `sweep data=name` | The rows of a table |
+| `sweep r 1k 5k 1k` | From, to and increment, also as `start=1k stop=5k step=1k` |
+| `sweep r lin 5 1k 5k`, or `dec` and `oct` | The number of points, in total or for each factor, from and to |
+| `sweep r poi 3 1k 2k 5k` | The number of values, and the values |
+| `.dc data=name` | An operating point for each row, as `op` in the results. A `sweep` may follow |
+
+`r` is a parameter, an element as in `.step`, or `temp`. A table has the names of its parameters, which a `.param` must
+define, or `temp`, and then the values row by row; lines may end anywhere and need no `+`. `.step` and `.temp` with
+several values apply to every analysis, those with a sweep included. Tables from other files with `MER` and `LAM`,
+`sweep monte=`, `sweep optimize=`, and `data=` in place of the times of `.tran` or the frequencies of `.ac` are errors.
+
 ## Harmonics
 
 `.four 1k v(out) i(V1)` takes the last period of 1 kHz from the waveforms of `.tran`. It gives the mean value,

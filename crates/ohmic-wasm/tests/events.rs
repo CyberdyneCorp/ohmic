@@ -199,6 +199,21 @@ fn a_step_sweep_runs_point_after_point() {
 }
 
 #[test]
+fn every_analysis_ends_at_every_point_even_if_it_does_not_run_there() {
+    let events = run("t\n.options dialect=hspice\n.param r=1k\nV1 a 0 1\nR1 a 0 r\n.op\n\
+                      .ac dec 1 1 10 sweep data=d\n.data d r\n1k\n3k\n.enddata\n");
+    let ends: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::AnalysisEnd { point, analysis, .. } => Some((*point, *analysis)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ends, [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1)]);
+    assert_eq!(tables(&events).len(), 3);
+}
+
+#[test]
 fn diagnostics_count_as_javascript_does() {
     // The first sign needs two units of UTF-16 and four bytes.
     let netlist = "\u{1f50c} t\nR1 a 0 1k\nR2 a 0 {\u{e9}}\n.op\n";

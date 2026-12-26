@@ -2,7 +2,7 @@
 //!
 //! [`Session::open`] compiles a netlist. [`Session::run`] streams one analysis
 //! to a sink. [`Session::run_all`] runs everything the netlist asks for,
-//! `.step` included, on several threads:
+//! its sweeps included, on several threads:
 //!
 //! ```no_run
 //! use ohmic_base::CancelToken;
@@ -24,6 +24,7 @@ mod derived;
 mod device;
 mod fourier;
 mod measures;
+mod points;
 mod select;
 mod variation;
 
@@ -67,6 +68,8 @@ pub struct Session {
     context: LoadContext,
     /// What [`alter`](Self::alter) changed since then.
     altered: Vec<DeviceSetting>,
+    /// See [`Variation::analyses`].
+    only: Option<Vec<usize>>,
 }
 
 impl Session {
@@ -162,6 +165,7 @@ impl Session {
             changes,
             context,
             altered,
+            only: None,
         });
         (session, loaded)
     }
@@ -253,35 +257,6 @@ impl Session {
         Err(SimError::Request(format!("there is no parameter `{parameter}` on `{instance}`")))
     }
 
-    /// The points that the `.step` statements ask for: a single nominal point
-    /// when there are none. A parameter fixed when loading is not stepped.
-    pub fn step_points(&self) -> SimResult<Vec<Variation>> {
-        self.step_points_except(|name| self.overrides.iter().any(|(given, _)| given == name))
-    }
-
-    /// Like [`step_points`](Self::step_points), without the parameters that are
-    /// `fixed`. The first statement varies fastest.
-    pub fn step_points_except(&self, fixed: impl Fn(&str) -> bool) -> SimResult<Vec<Variation>> {
-        let mut points = vec![Variation::default()];
-        for step in &self.deck.steps {
-            if matches!(&step.target, StepTarget::Parameter(name) if fixed(name)) {
-                continue;
-            }
-            let point = |value: &f64| match &step.target {
-                StepTarget::Parameter(name) => {
-                    Variation::of_parameters(vec![(name.clone(), *value)])
-                }
-                StepTarget::Device { instance, parameter } => Variation::of_device(DeviceSetting {
-                    instance: instance.clone(),
-                    parameter: (*parameter).to_owned(),
-                    value: *value,
-                }),
-            };
-            points = product(&points, &step.values.iter().map(point).collect::<Vec<_>>())?;
-        }
-        Ok(points)
-    }
-
     /// The session at one point of a sweep. When there are parameters, the
     /// netlist is compiled again and the second value holds what that found.
     pub fn at(&self, variation: &Variation) -> (SimResult<Self>, Option<Loaded>) {
@@ -305,14 +280,17 @@ impl Session {
             }
             (session, Some(loaded))
         };
+        session.only.clone_from(&variation.analyses);
         let altered = variation.devices.iter().try_for_each(|setting| session.alter(setting));
         (altered.map(|()| session), loaded)
     }
 
-    /// Runs the selected analyses at every `.step` point and keeps all results.
+    /// Runs the selected analyses at every point of the netlist and keeps all results.
     pub fn run_all(&self, settings: &BatchSettings<'_>) -> SimResult<Vec<PointOutcome>> {
         let mut outcomes = Vec::new();
-        self.run_points(&self.step_points()?, settings, |outcome| {
+        let mut points = self.step_points()?;
+        self.retain_needed(&mut points, settings.analyses)?;
+        self.run_points(&points, settings, |outcome| {
             outcomes.push(outcome);
             Ok(())
         })?;
@@ -352,8 +330,11 @@ impl Session {
     /// A parameter that the netlist does not define would change nothing.
     fn check_parameters(&self, points: &[Variation]) -> SimResult<()> {
         let stepped = |name: &str| {
-            let mut targets = self.deck.steps.iter().map(|step| &step.target);
-            targets.any(|target| matches!(target, StepTarget::Parameter(step) if step == name))
+            let steps = self.deck.steps.iter().map(|step| &step.target);
+            let sweeps = self.deck.sweeps.iter().flat_map(|sweep| &sweep.targets);
+            steps
+                .chain(sweeps)
+                .any(|target| matches!(target, StepTarget::Parameter(step) if step == name))
         };
         let known = |name: &str| self.deck.parameters.contains_key(name) || stepped(name);
         let mut names = points.iter().flat_map(|point| &point.parameters);
@@ -365,27 +346,37 @@ impl Session {
         }
     }
 
-    /// The analyses with these names, in netlist order. No names means all.
+    /// The analyses with these names, in netlist order. No names means all. At
+    /// a point of a sweep these are the ones that run there.
     pub fn selected(&self, names: &[String]) -> SimResult<Vec<AnalysisSpec>> {
-        let written = &self.deck.analyses;
+        let runs = |place| self.only.as_ref().is_none_or(|only| is_among(only, place));
+        let chosen = self.chosen(names)?.into_iter().filter(|(place, _)| runs(*place));
+        Ok(chosen.map(|(_, spec)| spec).collect())
+    }
+
+    /// The analyses with these names, each with its place in the netlist. An
+    /// operating point that the netlist does not ask for has none.
+    pub fn chosen(&self, names: &[String]) -> SimResult<Vec<(Option<usize>, AnalysisSpec)>> {
+        let written = self.deck.analyses.iter().cloned().enumerate();
+        let written = written.map(|(place, spec)| (Some(place), spec));
         if names.is_empty() {
-            return if written.is_empty() {
+            return if self.deck.analyses.is_empty() {
                 Err(SimError::Request("the netlist asks for no analysis".to_owned()))
             } else {
-                Ok(written.clone())
+                Ok(written.collect())
             };
         }
-        let mut chosen: Vec<AnalysisSpec> =
-            written.iter().filter(|spec| names.iter().any(|n| n == spec.name())).cloned().collect();
+        let mut chosen: Vec<_> =
+            written.filter(|(_, spec)| names.iter().any(|name| name == spec.name())).collect();
         for name in names {
-            if chosen.iter().any(|spec| spec.name() == name) {
+            if chosen.iter().any(|(_, spec)| spec.name() == name) {
                 continue;
             }
             // The operating point is the one analysis that needs no settings.
             if name != "op" {
                 return Err(SimError::Request(format!("the netlist has no `.{name}` analysis")));
             }
-            chosen.insert(0, AnalysisSpec::Op);
+            chosen.insert(0, (None, AnalysisSpec::Op));
         }
         Ok(chosen)
     }
@@ -452,6 +443,12 @@ impl Session {
         }
         Ok(())
     }
+}
+
+/// Whether the analysis at `place` is in a list of places. One without a place
+/// runs everywhere.
+fn is_among(places: &[usize], place: Option<usize>) -> bool {
+    place.is_none_or(|place| places.contains(&place))
 }
 
 /// Passes the progress of one analysis on to the observer of its batch, and

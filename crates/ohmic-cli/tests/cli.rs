@@ -684,7 +684,7 @@ fn steps_keep_the_changes_of_a_script() {
     }
     // The script itself does not follow `.step`.
     let ran = with_deck(&["run", "-"], &deck.replace("STATEMENT", ""));
-    assert!(ran.stderr.contains("`.step` has no effect here"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("the sweep of the netlist has no effect here"), "{}", ran.stderr);
 }
 
 #[test]

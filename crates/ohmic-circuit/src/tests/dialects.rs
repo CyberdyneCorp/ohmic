@@ -258,7 +258,74 @@ fn transient_analyses_have_the_forms_of_their_program() {
     assert_eq!(compiled.problems(), [("W0105", ".TRAN/OP".to_owned())]);
     assert_eq!(compiled.elaborator.requests.analyses.len(), 1);
     assert_eq!(codes_as(Ngspice, "R1 a 0 1\n.tran 2"), ["E0703"]);
-    assert_eq!(codes_as(Hspice, "R1 a 0 1\n.tran 1n 2n sweep x 1 2 1"), ["E0613"]);
+    assert_eq!(codes_as(Hspice, "R1 a 0 1\n.tran 1n 2n sweep x 1 2 1"), ["E0610"]);
+}
+
+#[test]
+fn analyses_of_hspice_have_sweeps_of_their_own() {
+    let sweeps = |text: &str| {
+        let body = "V1 a 0 1\nR1 a 0 'r'\nC1 a 0 'c'\n.param r=1 c=1p";
+        let deck = clean_as(Hspice, &format!("{body}\n{text}")).elaborator;
+        let sweeps = deck.requests.sweeps.into_iter().map(|sweep| {
+            let names: Vec<_> = sweep.targets.iter().map(ToString::to_string).collect();
+            (names.join(" "), sweep.rows, sweep.analyses)
+        });
+        (deck.requests.analyses.len(), sweeps.collect::<Vec<_>>())
+    };
+    let of = |name: &str, values: &[f64]| {
+        (1, vec![(name.to_owned(), values.iter().map(|value| vec![*value]).collect(), vec![0])])
+    };
+    for (text, name, values) in [
+        ("r 1 3 1", "r", &[1.0, 2.0, 3.0][..]),
+        ("r start=1 stop=2 step=1", "r", &[1.0, 2.0]),
+        ("r lin 3 1 5", "r", &[1.0, 3.0, 5.0]),
+        ("r dec 1 1 100", "r", &[1.0, 10.0, 100.0]),
+        ("r oct 1 1 4", "r", &[1.0, 2.0, 4.0]),
+        ("r poi 2 7 5", "r", &[7.0, 5.0]),
+        ("temp -40 125 165", "temper", &[-40.0, 125.0]),
+        ("v1 0 1 1", "v1", &[0.0, 1.0]),
+    ] {
+        assert_eq!(sweeps(&format!(".tran 1n 2n sweep {text}")), of(name, values), "{text}");
+    }
+    // The table may come later, its rows end anywhere, and its points are shared.
+    let table = ".data d r c\n1 1p 2\n+ 2p\n.enddata";
+    let rows = vec![vec![1.0, 1e-12], vec![2.0, 2e-12]];
+    let text = format!(".op\n.tran 1n 2n sweep data=d\n{table}\n.ac dec 1 1 10 SWEEP DATA = d");
+    assert_eq!(sweeps(&text), (3, vec![("r c".to_owned(), rows.clone(), vec![1, 2])]));
+    assert_eq!(
+        sweeps(&format!("{table}\n.dc data=d")),
+        (1, vec![("r c".to_owned(), rows, vec![0])])
+    );
+    let nested = sweeps(&format!("{table}\n.dc data=d sweep temp 0 100 100")).1;
+    assert_eq!(nested[0].0, "r c temper");
+    assert_eq!(nested[0].1[1..3], [vec![2.0, 2e-12, 0.0], vec![1.0, 1e-12, 100.0]]);
+}
+
+#[test]
+fn mistakes_in_tables_and_sweeps_are_reported() {
+    for (text, code) in [
+        (".data d r c\n1 2 3\n.enddata", "E0605"),
+        (".data d r\n.enddata", "E0703"),
+        (".data d\n1 2\n.enddata", "E0703"),
+        (".data d r r\n1 2\n.enddata", "E0703"),
+        (".data d x\n1 2\n.enddata", "E0203"),
+        (".data d r\n1\n.enddata\n.data d r\n1\n.enddata", "E0502"),
+        (".data d temp\n-300\n.enddata", "E0605"),
+        (".data d r\n1", "E0108"),
+        (".tran 1n 2n sweep data=d", "E0610"),
+        (".tran 1n 2n sweep", "E0703"),
+        (".tran 1n 2n sweep r 1 2", "E0703"),
+        (".tran 1n 2n sweep r 1 2 3 4", "E0703"),
+        (".tran 1n 2n sweep r poi 3 1 2", "E0703"),
+        (".tran 1n 2n sweep r 1 2 -1", "E0605"),
+        (".tran 1n 2n sweep r lin 1 1 2", "E0605"),
+        (".tran 1n 2n sweep r 1 2 1\n.step param r 1 2 1", "E0703"),
+        (".temp 0 50\n.tran 1n 2n sweep temp 1 2 1", "E0703"),
+        (".op sweep r 1 2 1", "E0613"),
+    ] {
+        let text = format!("R1 a 0 'r'\n.param r=1 c=1\n{text}");
+        assert_eq!(codes_as(Hspice, &text), [code], "{text}");
+    }
 }
 
 #[test]
@@ -410,7 +477,10 @@ fn what_is_not_supported_is_named() {
     for (dialect, statement, name) in [
         (Hspice, "G1 a 0 VCCAP a 0 1p 2", "vccap"),
         (Hspice, "B1 a 0 I='ddt(v(a))'", "ddt"),
-        (Hspice, ".data set x\n.enddata", ".data"),
+        (Hspice, ".data set MER file=x\n.enddata", ".data"),
+        (Hspice, ".tran 1n 2n sweep monte=5", "monte"),
+        (Hspice, ".tran data=set", "data"),
+        (Pspice, ".data set x", ".data"),
         (Hspice, ".alter", ".alter"),
         (Hspice, ".lib part.lib", ".lib"),
         (Pspice, "U1 INV(1) a b c d e f", "digital devices `U`"),

@@ -4,6 +4,7 @@ use ohmic_base::{Dialect, Span};
 use ohmic_device::{AnalysisSpec, DcSweep, FrequencySweep, SweepScale};
 use ohmic_syntax::{Arg, Command, Value, Word};
 
+use super::sweep::{named_table, split_sweep};
 use crate::args::{Flat, Positional};
 use crate::code;
 use crate::elaborate::Elaborator;
@@ -17,15 +18,26 @@ const DEFAULT_STEPS: f64 = 1000.0;
 
 impl Elaborator {
     pub(super) fn analysis(&mut self, scope: ScopeId, command: &Command) -> Option<()> {
-        self.forbid_sweep(command)?;
+        let (command, sweep) = split_sweep(command, self.scopes.dialect);
+        let command = &command;
+        let is_dc = command.name.text == "dc" && self.scopes.dialect == Dialect::Hspice;
+        let table = named_table(&command.args).filter(|_| is_dc);
         let analysis = match command.name.text.as_str() {
             "op" => {
                 self.no_more(&Flat::new(&command.args))?;
                 AnalysisSpec::Op
             }
-            "dc" => self.dc(scope, command)?,
+            "dc" => match table {
+                // One operating point for each row.
+                Some((_, rest)) => {
+                    self.no_more(&Flat::new(rest))?;
+                    AnalysisSpec::Op
+                }
+                None => self.dc(scope, command)?,
+            },
             "tran" => self.transient(scope, command)?,
             "ac" => {
+                self.forbid_table(command)?;
                 let mut flat = Flat::new(&command.args);
                 let sweep = self.frequencies(scope, command, &mut flat.positional)?;
                 self.no_more(&flat)?;
@@ -33,23 +45,34 @@ impl Elaborator {
             }
             _ => self.noise(scope, command)?,
         };
+        let fast = match table {
+            Some((name, _)) => Some(self.named_rows(name)?),
+            None => None,
+        };
+        let slow = match sweep {
+            Some(_) if matches!(command.name.text.as_str(), "op" | "noise") => {
+                let message = format!(
+                    "`.{0}` takes no `sweep`; use `.step`, or sweep `.ac`",
+                    command.name.text
+                );
+                self.scopes.error(code::UNSUPPORTED, message, command.name.span);
+                return None;
+            }
+            Some(args) => Some(self.sweep(scope, command, &args)?),
+            None => None,
+        };
         self.requests.analyses.push(analysis);
-        Some(())
+        self.add_sweep(fast, slow, command.name.span)
     }
 
-    /// Reports the `sweep` that HSPICE lets follow any analysis.
-    fn forbid_sweep(&mut self, command: &Command) -> Option<()> {
-        if self.scopes.dialect != Dialect::Hspice {
-            return Some(());
-        }
-        let is_sweep = |value: &&Value| matches!(value, Value::Word(word) if word.text == "sweep");
-        let flat = Flat::new(&command.args);
-        let Some(value) = flat.positional.iter().find(is_sweep) else { return Some(()) };
+    /// Reports `data=` in place of the times or frequencies of an analysis.
+    fn forbid_table(&mut self, command: &Command) -> Option<()> {
+        let Some((name, _)) = named_table(&command.args) else { return Some(()) };
         let message = format!(
-            "`sweep` in `.{}` is not supported; use a `.step` statement instead",
+            "`.{}` cannot take its points from `data`; give them here and put `sweep` before `data`",
             command.name.text
         );
-        self.scopes.error(code::UNSUPPORTED, message, value.span());
+        self.scopes.error(code::UNSUPPORTED, message, name.span);
         None
     }
 
@@ -141,7 +164,9 @@ impl Elaborator {
 
     /// `.tran step stop [start [largest step]] [uic]`.
     pub(super) fn transient(&mut self, scope: ScopeId, command: &Command) -> Option<AnalysisSpec> {
-        self.forbid_sweep(command)?;
+        let (command, _) = split_sweep(command, self.scopes.dialect);
+        let command = &command;
+        self.forbid_table(command)?;
         let mut flat = Flat::new(&command.args);
         let dialect = self.scopes.dialect;
         let is_uic = |value: &Value| {

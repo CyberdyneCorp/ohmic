@@ -373,7 +373,7 @@ fn run_analyses(
     reporter: &Reporter,
     cancel: &CancelToken,
 ) -> SimResult<()> {
-    let analyses = session.analyses().to_vec();
+    let analyses = session.selected(&[])?;
     let deck = session.deck();
     let measured = !(deck.measures.is_empty() && deck.fourier.is_empty());
     for (index, analysis) in analyses.iter().enumerate() {

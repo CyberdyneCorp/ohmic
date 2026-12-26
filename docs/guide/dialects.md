@@ -129,7 +129,9 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `.tran` with `startup`, `steady` | – | – | Error |
 | `LIN` in `.dc` | `source LIN points start stop` | Yes | Yes |
 | `LIST`, `DEC`, `PARAM` in `.dc` | Error; use `.step` | Error; use `.step` | Error; use `.step` |
-| `sweep` after an analysis, `.data`, `.alter` | Error | – | – |
+| `.data` with rows, `sweep` after `.dc`, `.tran` and `.ac`, `.dc data=name` | [Yes](analyses.md#tables-and-sweeps-of-hspice) | – | – |
+| `.data` with `MER` or `LAM`, `sweep monte=`, `.tran data=`, `.ac data=` | Error | – | – |
+| `.alter`, `.del lib` | Error | – | – |
 | `.step param` without a `.param` | – | – | Yes |
 | `.step` over a parameter of a model | – | Error | Error |
 | `.meas` with `from 1m to 2m` and `trig v(a)=1` | – | – | Yes |

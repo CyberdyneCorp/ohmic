@@ -80,7 +80,8 @@ pub(crate) struct Compiled {
 pub(crate) struct Plan {
     pub(crate) session: Session,
     pub(crate) points: Vec<Variation>,
-    pub(crate) analyses: Vec<AnalysisSpec>,
+    /// What runs, and its place in the netlist.
+    pub(crate) analyses: Vec<(Option<usize>, AnalysisSpec)>,
 }
 
 pub(crate) fn compile(request: &Request) -> Compiled {
@@ -161,8 +162,9 @@ fn plan(session: Session, request: &Request) -> Result<Plan, Diagnostic> {
             .with_help("add a statement such as `.op` or `.tran 1u 1m`"));
     }
     let bad = |error: SimError| general(Diagnostic::error, BAD_REQUEST, error.to_string());
-    let points = session.step_points().map_err(bad)?;
-    let analyses = session.selected(&request.analyses).map_err(bad)?;
+    let mut points = session.step_points().map_err(bad)?;
+    session.retain_needed(&mut points, &request.analyses).map_err(bad)?;
+    let analyses = session.chosen(&request.analyses).map_err(bad)?;
     Ok(Plan { session, points, analyses })
 }
 
@@ -175,8 +177,7 @@ fn too_large(session: &Session, limits: &Limits) -> Option<String> {
         ));
     }
     // Counted before the points are made, because each needs memory.
-    let steps = session.deck().steps.iter().map(|step| step.values.len());
-    let points = steps.fold(1, usize::saturating_mul);
+    let points = session.point_count();
     let allowed = limits.sweep_points;
     (points > allowed)
         .then(|| format!("the sweep has {points} points, and this page allows {allowed}"))
@@ -186,7 +187,8 @@ fn describe(plan: &Plan, report: &mut CheckReport) {
     let deck = plan.session.deck();
     report.runnable = true;
     report.title.clone_from(&deck.circuit.title);
-    report.analyses = plan.analyses.iter().map(|spec| AnalysisInfo { name: spec.name() }).collect();
+    report.analyses =
+        plan.analyses.iter().map(|(_, spec)| AnalysisInfo { name: spec.name() }).collect();
     report.points = plan.points.len();
     report.requested = deck.saves.iter().map(|save| save.signal.clone()).collect();
     // The first unknown is ground.

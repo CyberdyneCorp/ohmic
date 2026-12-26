@@ -18,7 +18,7 @@ export interface SimulationLimits {
   elements: number;
   /** Node voltages and branch currents. */
   unknowns: number;
-  /** Points of the `.step` sweep. */
+  /** Points of `.step` and `sweep`. */
   sweepPoints: number;
   /** Points of one `.dc`, `.ac` or similar analysis. */
   analysisPoints: number;

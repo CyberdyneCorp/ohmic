@@ -172,7 +172,7 @@ async fn check(
             title: session.deck().circuit.title.clone(),
             analyses: session.analyses().iter().map(|spec| spec.name()).collect(),
             unknowns: session.deck().circuit.topology.unknowns.len(),
-            points: session.deck().steps.iter().map(|step| step.values.len()).product(),
+            points: session.point_count(),
         });
         Checked { valid: circuit.is_some(), diagnostics: compiled.messages, circuit }
     });
