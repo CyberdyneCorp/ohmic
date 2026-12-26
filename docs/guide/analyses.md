@@ -272,7 +272,7 @@ Limits of harmonic balance:
 ## Choosing what to keep
 
 `.save v(out) i(V1)` keeps only these columns, in every analysis. In the results of `.op`, `.dc` and `.tran`, expressions
-such as `v(a)-v(b)` or `{v(out)*gain}` and quantities of devices such as `@m1[gm]` or `@r1[p]` are possible
+such as `v(a)-v(b)` or `{v(out)*gain}` and [quantities of devices](netlist.md#quantities-of-devices) such as `@m1[gm]` or `@r1[p]` are possible
 too. `.print tran v(out)` and `.plot` do the same for the analysis they name. When nothing in the lists fits an analysis, all of its columns are kept.
 
 A name is `v(node)`, `v(a,b)` for a difference, `i(source)`, or a part of a complex value: `vm` magnitude,
@@ -348,7 +348,8 @@ The run must last a whole period or longer. Each variable has its own table in t
 | `.meas tran p param='x*2'` | An expression of earlier measurements and parameters |
 | `.meas noise n param='onoise_total'` | A noise total |
 
-`rise`, `fall` and `cross` take a number or `last`. Averages weigh each interval by its length. An event that never
+`rise`, `fall` and `cross` take a number or `last`. `td=`, `from=` and `to=` limit where to look, in all forms except `at=` and `param=`. In place of
+the level can stand another signal: `when v(a)=v(b)`. `trig at=0` starts at a given time. Averages weigh each interval by its length. An event that never
 happens gives a warning and no value.
 
 ```spice deck

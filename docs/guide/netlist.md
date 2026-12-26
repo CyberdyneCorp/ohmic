@@ -15,7 +15,22 @@ have [dialects](dialects.md) of their own.
 | `R1 a 0 1k ; text` | Comment at the end of a line; `//`, and `$` after a space, work too |
 | `+ ...` | Continues the statement above |
 | `.control` ... `.endc` | A [script](scripts.md), which `ohmic run` runs |
+| `.title text` | Replaces the title of the first line |
 | `.end` | End of the netlist. Later statements are not read, and a warning says so |
+
+Some statements have a second name with the same meaning:
+
+| Name | Also |
+| --- | --- |
+| `.param` | `.params`, `.parameters` |
+| `.subckt` ... `.ends` | `.macro` ... `.eom` |
+| `.include` | `.inc`, `.incl` |
+| `.options` | `.option`, `.opt` |
+| `.meas` | `.measure` |
+
+`.width`, `.probe`, `.backanno` and `.wave` have no effect and give a warning. `.fft`, `.fourier`, `.mc`, `.wcase`, `.data`, `.alter`, `.del`,
+`.lin`, `.ako` and `.savebias` ask for something that Ohmic cannot do, so they are errors. For a Fourier analysis use `.four`, and for
+random variations [`ohmic sweep`](command-line.md#sweeps) or a [script](scripts.md#random-circuits).
 
 ## Numbers and expressions
 
@@ -60,7 +75,7 @@ They work in every expression, and also without braces after an `=`: `.model n n
 | `.csparam x={r*2}` | A parameter that [scripts](scripts.md) see as the vector `x` |
 | `.func f(x)={x*x}` | A function. An argument can also name a node or element, as in `.func gain(a,b)={v(b)/v(a)}` |
 | `.model name type (p=v ...)` | A device model |
-| `.subckt name ports [p=default]` ... `.ends` | A subcircuit, used as `X1 nodes name p=value` |
+| `.subckt name ports [p=default]` ... `.ends` | A subcircuit, used as `X1 nodes name p=value`. The word `params:` may stand before the values. `m=3` on the element puts three in parallel |
 | `.if (cond)` ... `.elseif (cond)` ... `.else` ... `.endif` | Conditional lines. A branch not taken has no effect at all. In a condition `=` means `==` |
 | `.include file` | Inserts a file. Relative paths start at the file that contains the line |
 | `.lib file section` | Inserts the part of a file from `.lib section` to `.endl` |
@@ -95,12 +110,12 @@ lists the parameters of each.
 | Capacitor | `C1 a b value [ic=]` |
 | Inductor | `L1 a b value [ic=]` |
 | Coupling | `K1 L1 L2 k`, with `k` from -1 to 1 |
-| Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms] [pwr watts] [freq hertz]]`. With `portnum` it is a [port](analyses.md#s-parameters) |
+| Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms] [pwr watts] [freq hertz]]`. With `portnum` it is a [port](analyses.md#s-parameters). `distof1` and `distof2`, each with a magnitude and a phase, are the tones of [`.disto`](analyses.md#distortion) |
 | Current source | `I1 from to ...`, with the current flowing through the source from the first node to the second |
 | Voltage-controlled voltage, current | `E1 + - c+ c- gain`, `G1 from to c+ c- gain` |
 | Current-controlled current, voltage | `F1 from to Vname gain`, `H1 + - Vname gain` |
 | Expression source | `B1 + - v={expression}` or `i={expression}` |
-| Switch | `S1 a b c+ c- model`, `W1 a b Vname model` |
+| Switch | `S1 a b c+ c- model [on\|off]`, `W1 a b Vname model [on\|off]`. The last word is the state it starts from, which counts between the two thresholds |
 | Diode | `D1 anode cathode model [area]` |
 | Bipolar transistor | `Q1 c b e [substrate] model [area]` |
 | JFET | `J1 d g s model [area]` |
@@ -113,11 +128,114 @@ lists the parameters of each.
 | Compiled Verilog-A model | `N1 nodes model [name=value ...]` |
 | Subcircuit | `X1 nodes name [parameter=value]` |
 
-`E` and `G` also take `value={expression}`, `poly(n)` and `table {expression} (x,y) ...`. Expressions of
-sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time` and `temper`.
+Expressions of sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time` and `temper`.
 
 Branch currents are `i(name)` for voltage sources and inductors. They count current that enters the first
 node, so a supply that delivers current shows a negative one.
+
+### Controlled sources with a curve
+
+`E` and `G` also take other forms in place of the control nodes and the gain:
+
+| Form | Output |
+| --- | --- |
+| `E1 + - value={expression}` | The expression. `vol=` for `E` and `cur=` for `G` mean the same |
+| `E1 + - table {expression} (x1,y1) (x2,y2) ...` | Straight lines between the points, and the last value beyond them |
+| `E1 + - poly(n) a1 b1 ... p0 p1 p2 ...` | A polynomial of `n` voltages, each between two nodes |
+
+`F` and `H` take `poly(n) V1 V2 ... p0 p1 ...` with currents of voltage sources. The coefficients of a polynomial of `x` and `y` belong to
+`1`, `x`, `y`, `x²`, `xy`, `y²`, `x³` and so on. A single coefficient of one voltage or current is the gain. The gain can also be written `gain=`.
+
+```spice deck
+A product, and a curve from a table
+Va a 0 2
+Vb b 0 3
+* The coefficients of 1, a, b, a*a and a*b
+E1 product 0 poly(2) a 0 b 0 0 0 0 0 1
+R1 product 0 1k
+E2 curve   0 table {v(a)} (0,0) (1,4) (3,5)
+R2 curve   0 1k
+.op
+.print op v(product) v(curve)
+.end
+```
+
+The product is 6 V<!-- = op v(product) -->, and the curve gives 4.5 V<!-- = op v(curve) -->.
+
+### Parameters of elements
+
+Besides what the table of elements shows, these can follow as `name=value`:
+
+| Element | Parameters |
+| --- | --- |
+| Resistor | `tc1 tc2 tce temp dtemp m scale l w ac noisy` |
+| Capacitor | `tc1 tc2 temp dtemp m scale l w ic` |
+| Inductor | `tc1 tc2 temp dtemp m scale ic` |
+| Expression source `v=` | `tc1 tc2 temp dtemp` |
+| Expression source `i=` | `tc1 tc2 temp dtemp m` |
+| `I`, `F`, `G` | `m` |
+| Diode | `area pj m temp dtemp ic` |
+| Bipolar transistor | `area areab areac m temp dtemp icvbe icvce` |
+| JFET | `area m temp dtemp` |
+| MOSFET, level 1 | `w l ad as pd ps nrd nrs m temp dtemp icvds icvgs icvbs` |
+
+- **`m`** is the number of equal elements in parallel. **`scale`** multiplies the value of a passive element.
+- **`temp`** is the temperature of this element in degrees Celsius, and **`dtemp`** its distance from that of the circuit.
+- **`tc1`** and **`tc2`** multiply the value by `1 + tc1 d + tc2 d²`, where `d` is the distance from `tnom`. A resistor with
+  **`tce`** has the factor `1.01^(tce d)` instead.
+- **`ac`** is another resistance for small-signal analyses. **`noisy=0`** makes a resistor without noise.
+- **`l`** and **`w`** of resistors and capacitors need a [model](#passive-elements-by-size).
+- **`area`** scales a junction, and **`pj`** is its perimeter. `areab` and `areac` are the areas of base and collector.
+- **`ad as pd ps`** are the areas and perimeters of drain and source, and **`nrd nrs`** their lengths in squares, for `rsh` of the model.
+  Level 1 has `w` and `l` of 100 um when the element does not give them, as in ngspice.
+- **`ic`** is the state at time zero of a `.tran` with `uic`. Transistors take a list: `ic=vbe,vce`, `ic=vds,vgs` or `ic=vds,vgs,vbs`. The word
+  **`off`** on a diode or transistor starts the search for the operating point with it switched off.
+
+```spice deck
+Two warm resistors
+V1 a 0 1
+R1 a 0 1k tc1=4m dtemp=50
+R2 a 0 1k tc1=4m m=2
+.op
+.print op @r1[i] @r2[i]
+.end
+```
+
+`R1` is 50 degrees warmer than `tnom`, so it has 1.2 kΩ and takes 833 uA<!-- = op @r1[i] -->. `R2` stands for two resistors, which take 2 mA<!-- = op @r2[i] -->.
+
+### Quantities of devices
+
+`@name[quantity]` is a value inside a device. It can stand in `.save` and `.print` for `.op`, `.dc` and `.tran`, and in [scripts](scripts.md):
+
+| Element | Quantities |
+| --- | --- |
+| Resistor | `i v p r g ac m temp` |
+| Capacitor | `v q c m ic temp` |
+| Inductor | `i v flux l m ic temp` |
+| `V`, `I` | `v i p dc acmag acphase` |
+| `E`, `F`, `G`, `H` | `v i p gain` |
+| Expression source | `v i p` |
+| Switch | `v i p g ron roff` |
+| Diode | `vd id gd cd q p area pj m temp` |
+| Bipolar transistor | `ic ib ie isub vbe vbc vce gm go gpi gmu gx cpi cmu cbx csub p area m temp` |
+| JFET | `vgs vgd vds id ig is igs igd gm gds ggs ggd cgs cgd p area m temp` |
+| MOSFET, level 1 | `id ig ib is ibs ibd vgs vds vbs vbd vth vdsat gm gds gmbs gbs gbd cgs cgd cgb cbs cbd rd rs p w l ad as pd ps nrd nrs m temp` |
+| Power MOSFET | `id ig is idio vgs vds vth gm gds cgs cgd cds qgs qgd qdio rd rs p m temp` |
+
+`p` is the power that the device takes up, in watts. Names that begin with `g` are conductances, and those that begin with `c` capacitances. A device in a
+subcircuit is `@x1.r1[i]`. A quantity without a value, such as `ac` of a resistor that has none, is left out with a warning.
+
+```spice deck
+A transistor from inside
+Vcc vcc 0 12
+Rb vcc b 1meg
+Rc vcc c 4.7k
+Q1 c b 0 qn
+.model qn npn(is=1e-14 bf=100)
+.op
+.print op @q1[ic] @q1[gm] @q1[p]
+.end
+```
 
 ## Waveforms
 
@@ -156,6 +274,31 @@ circuit, or `t_rel_local` as that from the `ako` model. `t_measured` is another 
 
 The [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/models/) lists the parameters of each type with their defaults, except those of BSIM. Another level, or a parameter that the model does not have, is an error that names it. Ratings (`..._max`),
 `rth0`, `cth0` and data sheet entries such as `mfg` or `vceo` have no effect and give a warning.
+
+### Passive elements by size
+
+A resistor or capacitor can follow from its length `l` and width `w` on a chip. The model holds the properties of the layer:
+
+- `r`: the value is `rsh (l - 2 short) / (w - 2 narrow)`, with the resistance `rsh` of a square. Both sizes are 10 um unless the element or the model gives them.
+- `c`: the value is `cj l w + 2 cjsw (l + w)`, with a capacitance per area and one per length of the edge. `narrow` and `short` are taken
+  off `w` and `l` once. In place of `cj`, `thick` and `di` give the thickness of an insulator and its relative permittivity.
+
+A value on the element goes first. A model can also give the value, as `r` or `cap`, and `tc1`, `tc2`, `tnom` for all its elements.
+
+```spice deck
+Resistor and capacitor on a chip
+V1 in  0   1
+R1 in  out poly l=100u w=2u
+R2 out 0   1k
+C1 out 0   plate l=100u w=50u
+.model poly  r(rsh=20)
+.model plate c(cj=1m cjsw=0.1n)
+.op
+.print op @r1[r] @c1[c]
+.end
+```
+
+The resistor has 1000 Ω<!-- = op @r1[r] --> and the capacitor 5.03 pF<!-- = op @c1[c] -->.
 
 ### Transmission lines
 
