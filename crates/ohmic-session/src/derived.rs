@@ -1,10 +1,11 @@
 //! Outputs computed from the unknowns of a circuit, such as `@m1[gm]`.
 
-use ohmic_circuit::DerivedValue;
-use ohmic_device::{DcSweep, EvalContext, ExpressionInputs};
-use ohmic_results::{Quantity, ResultSink, TableInfo, Variable};
+use num_complex::Complex64;
+use ohmic_circuit::{Derived, DerivedValue};
+use ohmic_device::{AnalysisSpec, DcSweep, EvalContext};
+use ohmic_results::{MemorySink, Quantity, ResultSink, Run, Silent, TableInfo, Variable};
 
-use ohmic_base::{SimError, SimResult};
+use ohmic_base::{CancelToken, SimError, SimResult};
 
 use crate::{DeviceSetting, Session};
 
@@ -81,19 +82,16 @@ impl RowReader {
     /// The outputs in [`Deck::derived`](ohmic_circuit::Deck::derived) at this row.
     fn derived(&self) -> impl Iterator<Item = f64> {
         let temperature = self.session.deck().circuit.options.temperature - CELSIUS;
-        self.session.deck().derived.iter().map(move |output| match &output.value {
-            DerivedValue::Quantity { device, quantity } => {
-                self.quantity(device, quantity).unwrap_or(f64::NAN)
-            }
-            DerivedValue::Expression(expression) => {
-                let unknowns = expression.unknowns();
-                let values: Vec<f64> = unknowns.iter().map(|at| self.x[at.index()]).collect();
-                let time = self.time.unwrap_or_default();
-                let inputs =
-                    ExpressionInputs { values: &values, time, temperature, frequency: 0.0 };
-                expression.eval(&inputs, &mut vec![0.0; values.len()])
-            }
+        self.session.deck().derived.iter().map(move |output| {
+            let quantities = self.quantities_of(&output.value);
+            output.value.eval(&self.x, &quantities, self.time.unwrap_or_default(), temperature)
         })
+    }
+
+    /// The quantities of devices that an output reads, at this row.
+    fn quantities_of(&self, value: &DerivedValue) -> Vec<f64> {
+        let of = |device: &str, quantity: &str| self.quantity(device, quantity).unwrap_or(f64::NAN);
+        value.quantities().iter().map(|wanted| of(&wanted.device, &wanted.quantity)).collect()
     }
 }
 
@@ -131,11 +129,7 @@ impl ResultSink for DerivedSink<'_> {
         self.is_transient = info.analysis == "tran";
         let mut info = info.clone();
         let outputs = &self.reader.session.deck().derived;
-        info.variables.extend(
-            outputs
-                .iter()
-                .map(|output| Variable { name: output.name.clone(), quantity: Quantity::Other }),
-        );
+        info.variables.extend(outputs.iter().map(column));
         self.inner.begin(&info)
     }
 
@@ -145,6 +139,98 @@ impl ResultSink for DerivedSink<'_> {
         self.row.clear();
         self.row.extend_from_slice(row);
         self.row.extend(self.reader.derived());
+        self.inner.row(&self.row)
+    }
+
+    fn end(&mut self) -> SimResult<()> {
+        self.inner.end()
+    }
+}
+
+fn column(output: &Derived) -> Variable {
+    Variable { name: output.name.clone(), quantity: Quantity::Other }
+}
+
+/// Adds outputs to the rows of `.ac`, `.disto` and `.noise`. Quantities of
+/// devices are those at the operating point, as in ngspice.
+pub(crate) struct SmallSignalSink<'a> {
+    inner: &'a mut dyn ResultSink,
+    /// Each output and the quantities that it reads.
+    outputs: Vec<(Derived, Vec<f64>)>,
+    /// In degrees Celsius.
+    temperature: f64,
+    is_complex: bool,
+    x: Vec<Complex64>,
+    row: Vec<f64>,
+}
+
+impl<'a> SmallSignalSink<'a> {
+    /// `None` if `analysis` has none of the outputs of `session`.
+    pub(crate) fn new(
+        inner: &'a mut dyn ResultSink,
+        session: &Session,
+        analysis: &AnalysisSpec,
+        cancel: &CancelToken,
+    ) -> SimResult<Option<Self>> {
+        let is_noise = matches!(analysis, AnalysisSpec::Noise { .. });
+        let fits = |output: &&Derived| match is_noise {
+            true => output.value.unknowns().is_empty(),
+            false => output.value.obstacle().is_none(),
+        };
+        let deck = session.deck();
+        let outputs: Vec<&Derived> = deck.derived.iter().filter(fits).collect();
+        if outputs.is_empty() {
+            return Ok(None);
+        }
+        let mut reader = RowReader::new(session, &[]);
+        if outputs.iter().any(|output| !output.value.quantities().is_empty()) {
+            reader.go_to(&[], operating_point(session, cancel)?, false)?;
+        }
+        let with_quantities =
+            |output: &Derived| (output.clone(), reader.quantities_of(&output.value));
+        Ok(Some(Self {
+            inner,
+            outputs: outputs.into_iter().map(with_quantities).collect(),
+            temperature: deck.circuit.options.temperature - CELSIUS,
+            is_complex: false,
+            x: vec![Complex64::ZERO; deck.circuit.topology.unknowns.len()],
+            row: Vec::new(),
+        }))
+    }
+}
+
+/// The unknowns but ground. The analysis itself reports the warnings of the search.
+fn operating_point(session: &Session, cancel: &CancelToken) -> SimResult<Vec<f64>> {
+    let mut sink = MemorySink::default();
+    let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel };
+    ohmic_engine::run(&mut session.deck().circuit.clone(), &AnalysisSpec::Op, &mut run)?;
+    let tables = sink.into_tables();
+    Ok(tables.iter().flat_map(|table| &table.columns).filter_map(|c| c.first().copied()).collect())
+}
+
+impl ResultSink for SmallSignalSink<'_> {
+    fn begin(&mut self, info: &TableInfo) -> SimResult<()> {
+        self.is_complex = info.complex;
+        let mut info = info.clone();
+        info.variables.extend(self.outputs.iter().map(|(output, _)| column(output)));
+        self.inner.begin(&info)
+    }
+
+    fn row(&mut self, row: &[f64]) -> SimResult<()> {
+        self.row.clear();
+        self.row.extend_from_slice(row);
+        if self.is_complex {
+            // The frequency stands in the place of ground.
+            let pairs = row.as_chunks().0.iter().map(|&[re, im]| Complex64::new(re, im));
+            self.x.iter_mut().zip(pairs).for_each(|(x, value)| *x = value);
+        }
+        for (output, quantities) in &self.outputs {
+            let value = output.value.eval_small_signal(&self.x, quantities, self.temperature);
+            self.row.push(value.re);
+            if self.is_complex {
+                self.row.push(value.im);
+            }
+        }
         self.inner.row(&self.row)
     }
 

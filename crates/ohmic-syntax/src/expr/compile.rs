@@ -63,6 +63,23 @@ pub trait Environment {
         Err(probe_error("a current", span))
     }
 
+    /// A quantity of a device, such as `@m1[gm]`. By default this is an error.
+    fn quantity(
+        &mut self,
+        _device: &str,
+        _quantity: &str,
+        span: Span,
+    ) -> Result<Symbol, Diagnostic> {
+        let message = "quantities of devices are only known in outputs, such as those of `.save`";
+        Err(Diagnostic::error(code::PROBE_NOT_ALLOWED, message, span))
+    }
+
+    /// Whether this is an output, where `mag`, `db`, `ph`, `re` and `im` give the
+    /// parts of a small signal.
+    fn is_output(&self) -> bool {
+        false
+    }
+
     /// Whether there is a node or an element of this name.
     fn has_probe(&self, _probe: Probe, _name: &str) -> bool {
         false
@@ -158,6 +175,10 @@ impl Compiler<'_> {
                 }
                 NodeKind::Current(element) => {
                     let symbol = self.probe(Probe::Current, element, arguments, node.span)?;
+                    self.symbol(symbol)
+                }
+                NodeKind::Quantity(device, quantity) => {
+                    let symbol = self.environment.quantity(device, quantity, node.span)?;
                     self.symbol(symbol)
                 }
                 NodeKind::Unary(function, a) => self.unary(*function, get(*a), node.span),
@@ -289,7 +310,8 @@ impl Compiler<'_> {
         if let Some(result) = self.memory_call(name, &arguments, span) {
             return result;
         }
-        if let Some(function) = Unary::from_name(name) {
+        let part = Unary::part(name).filter(|_| self.environment.is_output());
+        if let Some(function) = part.or_else(|| Unary::from_name(name)) {
             let [a] = exactly(name, arguments, span)?;
             return Ok(self.unary(function, a, span));
         }

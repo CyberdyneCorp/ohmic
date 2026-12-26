@@ -14,6 +14,7 @@ pub mod code;
 mod command;
 pub mod context;
 mod declare;
+mod derived;
 mod draws;
 mod elaborate;
 mod element;
@@ -48,11 +49,10 @@ use elaborate::Elaborator;
 use outside::OutsideModels;
 use report::Reports;
 
+pub use derived::{Derived, DerivedValue, DeviceQuantity};
 pub use source::decode;
 
-pub use request::{
-    Derived, DerivedValue, FourierRequest, Save, Step, StepTarget, Sweep, TEMPERATURE, device_name,
-};
+pub use request::{FourierRequest, Save, Step, StepTarget, Sweep, TEMPERATURE, device_name};
 
 /// Zero degrees Celsius in kelvin.
 const CELSIUS: f64 = 273.15;
@@ -280,11 +280,9 @@ fn build(
         initial_conditions: requests.initial_conditions,
         events,
     };
-    let derived = known(elaborator, &circuit, requests.derived);
+    let (derived, missing) = known(elaborator, &circuit, requests.derived);
     let mut saves = requests.saves;
-    saves.retain(|save| {
-        !save.signal.starts_with('@') || derived.iter().any(|output| output.name == save.signal)
-    });
+    saves.retain(|save| !missing.contains(&save.signal));
     Some(Deck {
         circuit,
         elements: elaborator.elements.len() + elaborator.states,
@@ -307,26 +305,35 @@ fn build(
     })
 }
 
-/// The outputs that exist. The others get a warning.
-fn known(elaborator: &mut Elaborator, circuit: &Circuit, derived: Vec<Derived>) -> Vec<Derived> {
+/// The outputs that exist, and the names of the others, which get a warning.
+fn known(
+    elaborator: &mut Elaborator,
+    circuit: &Circuit,
+    derived: Vec<Derived>,
+) -> (Vec<Derived>, Vec<String>) {
     let zeros = |count: usize| vec![0.0; count];
     let topology = &circuit.topology;
     let (x, state, drives) =
         (zeros(topology.unknowns.len()), zeros(topology.states), zeros(topology.drives));
     let cx = EvalContext::of_result(&x, &state, &drives, None, &circuit.options);
-    let mut found = Vec::new();
+    let (mut found, mut missing) = (Vec::new(), Vec::new());
     for output in derived {
-        if let DerivedValue::Quantity { device, quantity } = &output.value
-            && !circuit.batches.iter().any(|batch| batch.query(device, quantity, &cx).is_some())
+        let is_missing = |wanted: &&DeviceQuantity| {
+            let DeviceQuantity { device, quantity } = wanted;
+            !circuit.batches.iter().any(|batch| batch.query(device, quantity, &cx).is_some())
+        };
+        if let Some(DeviceQuantity { device, quantity }) =
+            output.value.quantities().iter().find(is_missing)
         {
             let message =
                 format!("there is no `{quantity}` of a device `{device}`, so this is left out");
             elaborator.scopes.warn(code::UNKNOWN_OUTPUT, message, output.span);
-            continue;
+            missing.push(output.name);
+        } else {
+            found.push(output);
         }
-        found.push(output);
     }
-    found
+    (found, missing)
 }
 
 /// Builds the `A` elements and the lines. The outer `None` means that an error was reported.

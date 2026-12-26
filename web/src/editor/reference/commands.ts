@@ -37,8 +37,8 @@ const ANALYSES: Row[] = [
   ],
   [
     "noise",
-    ".noise v(out[,ref]) V1 dec|oct|lin points start stop",
-    "Noise density at the output, and referred to the source V1.",
+    ".noise v(out[,ref]) V1 dec|oct|lin points start stop [every]",
+    "Noise density at the output, and referred to the source V1. A last 1 adds the part of each element.",
     ".noise v(${out}) ${V1} dec ${20} ${10} ${1meg}",
   ],
   [
@@ -114,7 +114,7 @@ const RESULTS: Row[] = [
   [
     "print",
     ".print analysis v(out) ...",
-    "Marks signals of one analysis as the wanted ones. Also vm, vdb, vp, vr and vi of complex values.",
+    "Marks signals of one analysis as the wanted ones. Also vm, vdb, vp, vr and vi of complex values, and expressions such as db(v(a)/v(b)) or @m1[gm]*2.",
     ".print ${tran} v(${out})",
   ],
   ["plot", ".plot analysis v(out) ...", "The same as .print.", ".plot ${tran} v(${out})"],

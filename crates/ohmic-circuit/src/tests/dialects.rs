@@ -363,11 +363,11 @@ fn noise_takes_the_frequencies_of_ac() {
             let deck = clean_as(dialect, &format!("{body}\n{text}")).elaborator;
             assert_eq!(deck.requests.analyses.last().cloned(), expected, "{text}");
         }
-        // The analysis may stand first, and the last number is for a listing.
+        // The analysis may stand first. The last number thins out a listing, but
+        // no results.
         let text = format!("{body}\n.NOISE V(b) V1 10\n.AC DEC 10 1 1k");
-        let compiled = compile_as(dialect, &text);
-        assert_eq!(compiled.problems(), [("W0701", "10".to_owned())]);
-        assert_eq!(compiled.elaborator.requests.analyses.first().cloned(), expected);
+        let deck = clean_as(dialect, &text).elaborator;
+        assert_eq!(deck.requests.analyses.first().cloned(), own(".noise v(b) v1 dec 10 1 1k 1"));
         assert_eq!(codes_as(dialect, &format!("{body}\n.NOISE V(b) V1 10")), ["E0703"]);
     }
     assert_eq!(codes_as(Ngspice, &format!("{body}\n.ac dec 1 1 10\n.noise v(b) v1")), ["E0703"]);

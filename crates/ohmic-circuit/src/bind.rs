@@ -7,10 +7,12 @@ use ohmic_device::{BoundExpression, ElementSpec, ExpressionInputs};
 use ohmic_syntax::{Environment, Expr, Function, Inputs, Memory, Probe, Program, Symbol};
 
 use crate::code;
+use crate::derived::DeviceQuantity;
 use crate::draws::Draws;
 use crate::elaborate::Elaborator;
 use crate::link::digital_voltage;
 use crate::memory::Remembered;
+use crate::request::device_name;
 use crate::scope::ScopeId;
 
 /// A [`Program`] and what its inputs are.
@@ -67,23 +69,25 @@ impl Elaborator {
         expr: &Expr,
         owner: &ElementSpec,
     ) -> Option<Arc<dyn BoundExpression>> {
-        self.compile(scope, expr, Some(owner)).unwrap_or_else(|error| {
+        let parts = self.resolve(scope, expr, Some(owner)).unwrap_or_else(|error| {
             let is_reference = matches!(error.code, code::UNKNOWN_NODE | code::BAD_REFERENCE);
             if !(self.incomplete && is_reference) {
                 self.scopes.reports.push(error);
             }
             None
-        })
+        })?;
+        Some(Bound::shared(parts.program, parts.unknowns, parts.scales))
     }
 
     /// Like [`bind`](Self::bind), but hands on the error in `expr` itself. Only
-    /// the expression of an element, its `owner`, can have a memory.
-    pub(crate) fn compile(
+    /// the expression of an element, its `owner`, can have a memory. Another one
+    /// is an output, and only those have quantities of devices.
+    pub(crate) fn resolve(
         &mut self,
         scope: ScopeId,
         expr: &Expr,
         owner: Option<&ElementSpec>,
-    ) -> Result<Option<Arc<dyn BoundExpression>>, Diagnostic> {
+    ) -> Result<Option<Resolved>, Diagnostic> {
         self.scopes.prepare(scope, expr);
         let draws = self.scopes.draws(scope, expr.span());
         let mut circuit = Circuit {
@@ -91,13 +95,14 @@ impl Elaborator {
             scope,
             unknowns: Vec::new(),
             scales: Vec::new(),
+            quantities: Vec::new(),
             failed: false,
             draws,
             owner,
             memories: Vec::new(),
         };
         let result = expr.compile(&mut circuit);
-        let Circuit { unknowns, scales, failed, draws, memories, .. } = circuit;
+        let Circuit { unknowns, scales, quantities, failed, draws, memories, .. } = circuit;
         draws.errors.into_iter().for_each(|error| self.scopes.reports.push(error));
         match result {
             _ if failed => Ok(None),
@@ -105,23 +110,42 @@ impl Elaborator {
                 if let Some(owner) = owner {
                     self.add_memories(owner, expr.span(), memories);
                 }
-                Ok(Some(Bound::shared(program, unknowns, scales)))
+                let place = |input| match usize::checked_sub(input, QUANTITIES) {
+                    Some(quantity) => unknowns.len() + quantity,
+                    None => input,
+                };
+                let program = program.with_inputs(place);
+                Ok(Some(Resolved { program, unknowns, scales, quantities }))
             }
             Err(error) => Err(error),
         }
     }
 }
 
-/// The environment of behavioural sources.
+/// The first input for a quantity of a device until all inputs are known.
+const QUANTITIES: usize = usize::MAX / 2;
+
+/// An expression and what its inputs are.
+pub(crate) struct Resolved {
+    pub(crate) program: Program,
+    /// The first inputs, and the factor on each.
+    pub(crate) unknowns: Vec<Unknown>,
+    pub(crate) scales: Vec<f64>,
+    /// The inputs after them.
+    pub(crate) quantities: Vec<DeviceQuantity>,
+}
+
+/// The environment of behavioural sources and outputs.
 pub(crate) struct Circuit<'a> {
     pub(crate) elaborator: &'a mut Elaborator,
     scope: ScopeId,
     pub(crate) unknowns: Vec<Unknown>,
     pub(crate) scales: Vec<f64>,
+    quantities: Vec<DeviceQuantity>,
     /// Whether a parameter without a value was used.
     failed: bool,
     draws: Draws,
-    /// The element whose expression this is.
+    /// The element whose expression this is, unless it is an output.
     pub(crate) owner: Option<&'a ElementSpec>,
     pub(crate) memories: Vec<Remembered>,
 }
@@ -189,6 +213,27 @@ impl Environment for Circuit<'_> {
         span: Span,
     ) -> Result<Symbol, Diagnostic> {
         self.remembered(name, memory, argument, span)
+    }
+
+    fn quantity(&mut self, device: &str, quantity: &str, span: Span) -> Result<Symbol, Diagnostic> {
+        if !self.is_output() {
+            let message = "an element cannot depend on a quantity of a device";
+            return Err(Diagnostic::error(code::BAD_REFERENCE, message, span));
+        }
+        let device = device_name(device).to_owned();
+        let wanted = DeviceQuantity { device, quantity: quantity.to_owned() };
+        let known = self.quantities.iter().position(|known| *known == wanted);
+        Ok(Symbol::Input(
+            QUANTITIES
+                + known.unwrap_or_else(|| {
+                    self.quantities.push(wanted);
+                    self.quantities.len() - 1
+                }),
+        ))
+    }
+
+    fn is_output(&self) -> bool {
+        self.owner.is_none()
     }
 
     fn has_probe(&self, probe: Probe, name: &str) -> bool {

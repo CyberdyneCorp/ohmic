@@ -212,6 +212,16 @@ fn the_divider_prints_its_operating_point_as_a_table() {
 }
 
 #[test]
+fn decibels_and_angles_keep_their_sign_in_the_table() {
+    let deck =
+        "t\nV1 a 0 ac 1\nR1 a b 9k\nR2 b 0 1k\n.ac lin 1 1 1\n.print ac db(v(b)/v(a)) vdb(b)\n";
+    let ran = with_deck(&["run", "-"], deck);
+    assert_eq!((ran.code, ran.stderr.as_str()), (0, ""));
+    assert!(ran.stdout.contains("db(v(b)/v(a))      -20      -20   -20"), "{}", ran.stdout);
+    assert!(ran.stdout.contains("vdb(b)             -20      -20   -20"), "{}", ran.stdout);
+}
+
+#[test]
 fn overrides_change_the_result_and_unknown_names_are_errors() {
     let ran = with_deck(&["run", "-", "--json", "--param", "R=3k"], DIVIDER);
     close("v(out)", number_after(&ran.stdout, "\"v(out)\":"), 2.5, 1e-9);

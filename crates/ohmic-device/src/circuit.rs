@@ -1,5 +1,7 @@
 //! A compiled circuit and the analyses requested for it.
 
+use std::num::NonZeroU32;
+
 use ohmic_base::Unknown;
 
 use crate::{DeviceBatch, EventSide, Options, Topology};
@@ -91,6 +93,8 @@ pub enum AnalysisSpec {
         source: String,
         /// Frequencies.
         sweep: FrequencySweep,
+        /// Asks for what each element adds, at every so many frequencies.
+        summary: Option<NonZeroU32>,
     },
     /// `.tf`: small-signal gain, input and output resistance at DC.
     TransferFunction {

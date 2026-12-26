@@ -3,7 +3,10 @@
 //! One transposed solve gives the transfer from every pair of nodes to the
 //! output, so that its cost does not depend on the number of noise sources.
 
+mod shares;
+
 use std::f64::consts::TAU;
+use std::num::NonZeroU32;
 
 use num_complex::Complex64;
 use ohmic_base::{SimError, SimResult, Unknown};
@@ -15,18 +18,21 @@ use crate::ac::Linearised;
 use crate::evaluate::{Conditions, Evaluation, Solution};
 use crate::frequency;
 use crate::output::{self, RowWriter};
+use shares::Shares;
 
 /// Smallest squared gain used to refer noise to the input, as in ngspice. It
 /// keeps the result finite where the input does not reach the output.
 const SMALLEST_GAIN: f64 = 1e-20;
 
 /// Runs `.noise`. The first table holds the densities and the second, unless
-/// there is only one frequency, the totals over the sweep.
+/// there is only one frequency, the totals over the sweep. With `summary` they
+/// also have what each element adds, and the first has every so many frequencies.
 pub(crate) fn run(
     circuit: &Circuit,
     output: [Unknown; 2],
     source: &str,
     sweep: &FrequencySweep,
+    summary: Option<NonZeroU32>,
     run: &mut Run<'_>,
 ) -> SimResult<()> {
     let frequencies = frequencies(sweep)?;
@@ -34,20 +40,28 @@ pub(crate) fn run(
     let input = input_pattern(circuit, source)?;
     let mut linearised = Linearised::new(circuit, run.observer, run.cancel)?;
     let mut generators = Generators::new(&linearised);
+    let shares = match summary {
+        Some(_) => Shares::new(generators.at(&linearised, frequencies[0])),
+        None => Shares::default(),
+    };
+    let interval = summary.map_or(1, |every| every.get() as usize);
 
+    let mut variables = vec![
+        output::scale("frequency", Quantity::Frequency),
+        output::scale("onoise_spectrum", Quantity::NoiseDensity),
+        output::scale("inoise_spectrum", Quantity::NoiseDensity),
+    ];
+    variables.extend(shares.variables("onoise", Quantity::NoiseDensity));
     run.sink.begin(&TableInfo {
         analysis: "noise",
         title: circuit.title.clone(),
         complex: false,
-        variables: vec![
-            output::scale("frequency", Quantity::Frequency),
-            output::scale("onoise_spectrum", Quantity::NoiseDensity),
-            output::scale("inoise_spectrum", Quantity::NoiseDensity),
-        ],
+        variables,
     })?;
     let mut writer = RowWriter::default();
     let mut adjoint = vec![Complex64::ZERO; circuit.topology.unknowns.len()];
     let mut totals = Totals::default();
+    let mut row = Vec::new();
     for (index, &frequency) in frequencies.iter().enumerate() {
         run.cancel.check()?;
         adjoint.fill(Complex64::ZERO);
@@ -61,7 +75,12 @@ pub(crate) fn run(
         let density: f64 = parts.iter().sum();
         let gain: Complex64 = input.iter().map(|&(row, value)| adjoint[row] * value).sum();
         let gain = gain.norm_sqr().max(SMALLEST_GAIN);
-        run.sink.row(&[frequency, density.sqrt(), (density / gain).sqrt()])?;
+        if index % interval == 0 {
+            row.clear();
+            row.extend([frequency, density.sqrt(), (density / gain).sqrt()]);
+            row.extend(shares.roots(&parts));
+            run.sink.row(&row)?;
+        }
         totals.advance(Densities { frequency, gain, parts });
         writer.progress(run, (index + 1) as f64 / frequencies.len() as f64);
     }
@@ -71,16 +90,34 @@ pub(crate) fn run(
     }
     let input =
         if output::has_branch(circuit, source) { Quantity::Voltage } else { Quantity::Current };
+    write_totals(circuit, &totals, &shares, input, run)
+}
+
+/// Writes the noise over the whole sweep. `input` is what the noise at the input is.
+fn write_totals(
+    circuit: &Circuit,
+    totals: &Totals,
+    shares: &Shares,
+    input: Quantity,
+    run: &mut Run<'_>,
+) -> SimResult<()> {
+    let mut variables = vec![
+        output::scale("onoise_total", Quantity::Voltage),
+        output::scale("inoise_total", input),
+    ];
+    variables.extend(shares.variables("onoise_total", Quantity::Voltage));
+    variables.extend(shares.variables("inoise_total", input));
     run.sink.begin(&TableInfo {
         analysis: INTEGRATED_NOISE,
         title: circuit.title.clone(),
         complex: false,
-        variables: vec![
-            output::scale("onoise_total", Quantity::Voltage),
-            output::scale("inoise_total", input),
-        ],
+        variables,
     })?;
-    run.sink.row(&[totals.output.sqrt(), totals.input.sqrt()])?;
+    let root = |parts: &[f64]| parts.iter().sum::<f64>().sqrt();
+    let mut row = vec![root(&totals.output), root(&totals.input)];
+    row.extend(shares.roots(&totals.output));
+    row.extend(shares.roots(&totals.input));
+    run.sink.row(&row)?;
     run.sink.end()
 }
 
@@ -124,25 +161,27 @@ struct Densities {
     parts: Vec<f64>,
 }
 
-/// Noise power collected over a sweep.
+/// Noise power collected over a sweep, for each of [`Densities::parts`].
 #[derive(Default)]
 struct Totals {
     last: Option<Densities>,
-    output: f64,
-    input: f64,
+    output: Vec<f64>,
+    input: Vec<f64>,
 }
 
 impl Totals {
     /// Adds the power between the last frequency and this one. Each part is
     /// integrated by itself, since a sum of power laws is not one.
     fn advance(&mut self, now: Densities) {
+        self.output.resize(now.parts.len(), 0.0);
+        self.input.resize(now.parts.len(), 0.0);
         if let Some(last) = &self.last {
-            for (before, after) in last.parts.iter().zip(&now.parts) {
+            for (at, (before, after)) in last.parts.iter().zip(&now.parts).enumerate() {
                 let area = |before: f64, after: f64| {
                     power_law_area([last.frequency, before], [now.frequency, after])
                 };
-                self.output += area(*before, *after);
-                self.input += area(before / last.gain, after / now.gain);
+                self.output[at] += area(*before, *after);
+                self.input[at] += area(before / last.gain, after / now.gain);
             }
         }
         self.last = Some(now);

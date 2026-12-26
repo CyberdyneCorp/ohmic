@@ -19,9 +19,8 @@ These are errors that name the statement, unless noted.
   Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
   be zero.
 - [Transfer functions](netlist.md#transfer-functions) other than ratios of polynomials with a delay.
-- Device quantities such as `@m1[gm]`, and expressions, in `.print ac` and the other small-signal results, and both
-  together, as in `@m1[gm]*2`. These give a warning.
-- The contribution of each device to the noise (the last number of `.noise`). This gives a warning.
+- Device quantities such as `@m1[gm]`, and expressions, in the results of `.tf`, `.sens`, `.pz`, `.sp`, `.pss`, `.hb` and
+  `.pnoise`, and expressions of noise results, as in `onoise_spectrum*2`. These give a warning.
 
 ## Stricter
 
@@ -202,5 +201,9 @@ not row by row.
 - `.print` and `.save` take expressions such as `v(a)-v(b)` as they stand. ngspice needs `par('v(a)-v(b)')`, which works
   too. An operator after a variable always goes on with the expression: `v(a) -v(b)` is one output.
 - `.print` for an analysis chooses the columns of that analysis only.
+- With a last number, `.noise` has the columns of ngspice for each element and mechanism, except those that are always zero
+  because the element has no such noise. BSIM transistors have names like the others, `onoise_m1_id` instead of
+  `onoise.m1.id`. An element in a subcircuit is `onoise_x1.r1` instead of `onoise_r.x1.r1`.
+- `sqrt(v(a))` of a small signal is the principal root. ngspice often shows the other one, but the principal one for `v(a)^0.5`.
 - In a sweep every point is its own plot in the raw file.
 - `.step`, `sweep` after an analysis and `ohmic sweep` have no counterpart in ngspice, where a script does this.

@@ -157,6 +157,10 @@ are errors. For small signals, tables and `hertz` add to the entries of `G + j o
 own, `y - dx/dt = 0` and `dy/dt - x = 0`, so that only the engine integrates. Capacitors and inductors whose value is an
 expression rest on them; those with a charge or flux are charges themselves.
 
+**Outputs.** What `.save` and `.print` compute is a program with the unknowns and device quantities as inputs. Small signals
+use the same program with complex numbers. Whether every step has a complex value is decided once, when the netlist is read, so
+that a function of real numbers is refused and not applied to a real part.
+
 **Server.** `ohmic-server` answers HTTP requests over the session API. A netlist from the network is
 not trusted: file access goes through one trait, `NetlistFiles`, and compiling as well as simulating
 has limits and can be stopped. Server-Sent Events carry live results, because news only flows to the

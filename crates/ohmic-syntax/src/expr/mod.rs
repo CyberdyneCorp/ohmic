@@ -22,6 +22,7 @@
 
 mod argument;
 mod compile;
+mod complex;
 mod dialect;
 mod memory;
 mod operator;
@@ -35,6 +36,7 @@ use std::sync::Arc;
 use ohmic_base::{Diagnostic, Dialect, Span};
 
 pub use compile::{Environment, Probe, Symbol};
+pub use complex::ComplexProgram;
 pub use memory::{Memory, no_memory};
 pub(crate) use parser::{Origin, Purpose, parse_braced, parse_prefix};
 pub use program::{Inputs, Program};
@@ -72,6 +74,8 @@ enum NodeKind {
     Voltage(String, Option<String>),
     /// `i(element)`.
     Current(String),
+    /// `@device[quantity]`.
+    Quantity(String, String),
     Unary(operator::Unary, NodeId),
     Binary(operator::Binary, NodeId, NodeId),
     Ternary(NodeId, NodeId, NodeId),
@@ -140,6 +144,12 @@ impl Expr {
     #[must_use]
     pub fn current(element: &str, span: Span) -> Self {
         Self::leaf(NodeKind::Current(element.to_owned()), span)
+    }
+
+    /// A quantity of a device.
+    #[must_use]
+    pub fn quantity(device: &str, quantity: &str, span: Span) -> Self {
+        Self::leaf(NodeKind::Quantity(device.to_owned(), quantity.to_owned()), span)
     }
 
     /// Joins two expressions with an operator. Parts that were not parsed have
@@ -236,11 +246,28 @@ impl Expr {
         })
     }
 
-    /// Whether the expression reads a voltage or current itself.
+    /// Whether the expression reads a voltage, a current or a quantity of a
+    /// device itself.
     #[must_use]
     pub fn has_probes(&self) -> bool {
-        let is_probe = |kind: &_| matches!(kind, NodeKind::Voltage(..) | NodeKind::Current(_));
-        self.nodes.iter().any(|node| is_probe(&node.kind))
+        self.nodes.iter().any(|node| node.is_probe())
+    }
+
+    /// Whether the expression is only a voltage, a current, a quantity of a
+    /// device or a part of one, such as `vdb(a)` and `ph(v(a,b))`.
+    pub(crate) fn is_signal(&self) -> bool {
+        match &self.nodes[..] {
+            [node] => node.is_probe(),
+            [node, Node { kind: NodeKind::Unary(function, 0), .. }] => {
+                node.is_probe() && complex::is_part(*function)
+            }
+            [node, Node { kind: NodeKind::Call(name, _), .. }] => {
+                node.is_probe()
+                    && !matches!(node.kind, NodeKind::Quantity(..))
+                    && operator::Unary::part(name).is_some()
+            }
+            _ => false,
+        }
     }
 
     /// Evaluates an expression of constants and the names that `lookup` knows.
@@ -270,6 +297,10 @@ fn common(parts: [Dialect; 2]) -> Dialect {
 }
 
 impl Node {
+    fn is_probe(&self) -> bool {
+        matches!(self.kind, NodeKind::Voltage(..) | NodeKind::Current(_) | NodeKind::Quantity(..))
+    }
+
     fn shifted(&self, offset: usize) -> Self {
         self.moved(|id| id + offset)
     }
