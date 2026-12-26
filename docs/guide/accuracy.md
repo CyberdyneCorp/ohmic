@@ -35,7 +35,8 @@ The defaults are those of ngspice, which has no `moscharge`. Other ngspice optio
 - `gmin` leaks: 1 V across a junction adds 1 pA.
 - Such a leakage can be all that holds a node, for example the source of a cut-off transistor. Behind a resistance of
   1 mΩ it vanishes in the rounding errors of ordinary numbers. Ohmic then solves the equations with twice the digits, so
-  that the voltage is right however small the resistance is. This takes longer, but only in circuits that need it.
+  that the voltage is right however small the resistance is, and however large the currents around it are. This takes
+  longer, but only in circuits that need it. Every analysis but `.pz` checks whether it needs them.
 
 ## BSIM transistors
 

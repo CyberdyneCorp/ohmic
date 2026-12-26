@@ -33,7 +33,7 @@ pub use groups::Groups;
 pub use layout::{ChargeSlot, CircuitLayout, Layout, Topology, UnknownInfo, UnknownKind};
 pub use model::{
     Batch, DelayedSlope, Detail, Details, DeviceBatch, DeviceModel, EvalContext, InducedNoise,
-    NoiseSource, Port, Stamps, Tunable,
+    NoiseSource, Port, Stamps, Tunable, scatter,
 };
 pub use options::{GateChargeModel, Integration, Options};
 pub use warning::BuildWarning;

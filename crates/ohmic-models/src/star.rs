@@ -131,6 +131,10 @@ impl<const N: usize> Star<N> {
         self.add(out.f, out.g, polarity, totals);
         if let Some(details) = &mut out.details {
             self.describe(details.g, totals);
+            for (node, row) in self.points.iter().zip(&totals.points) {
+                details.f[node.index()].add(polarity * row.flow.value);
+                details.f[self.centre.index()].add(-polarity * row.flow.value);
+            }
         }
     }
 
@@ -158,18 +162,19 @@ impl<const N: usize> Star<N> {
     }
 
     /// Notes every slope by itself, so that each row adds up to exactly zero.
+    /// The flow at the centre is the opposite of those at the points, so that
+    /// each column does as well.
     #[cold]
     fn describe(&self, details: &mut [Detail], totals: &Totals<N>) {
-        let mut note = |row: &Row<N>, slots: &[MatrixSlot; N], by_centre: MatrixSlot| {
-            for (slot, slope) in slots.iter().zip(row.flow.slope) {
-                details[slot.index()].add(self.sense * slope);
-                details[by_centre.index()].add(-self.sense * slope);
-            }
-        };
         for (at, row) in totals.points.iter().enumerate() {
-            note(row, &self.slots[at], self.by_centre[at]);
+            for (to, slope) in row.flow.slope.into_iter().enumerate() {
+                let slope = self.sense * slope;
+                details[self.slots[at][to].index()].add(slope);
+                details[self.by_centre[at].index()].add(-slope);
+                details[self.of_centre[to].index()].add(-slope);
+                details[self.corner.index()].add(slope);
+            }
         }
-        note(&totals.centre, &self.of_centre, self.corner);
     }
 }
 

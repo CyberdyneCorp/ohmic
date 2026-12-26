@@ -104,31 +104,37 @@ pub struct Stamps<'a> {
     /// Set when a device evaluated itself away from `x` to help convergence.
     /// Newton iteration may not stop while this is set.
     pub limited: bool,
-    /// Where `g` and `c` are also added up with more digits, if anyone asks.
+    /// Where `f`, `g` and `c` are also added up with more digits, if anyone asks.
     pub details: Option<Details<'a>>,
 }
 
-/// The sums of matrix entries with all their digits, by matrix slot.
+/// Sums with all their digits.
 ///
 /// A resistor of 1 milliohm beside a leakage of 1 pS leaves one digit of the
-/// leakage in their sum, but only the leakage decides the voltage.
+/// leakage in their sum, but only the leakage decides the voltage. The same is
+/// true of a current of 1 kA beside one of 1 pA.
 #[derive(Debug)]
 pub struct Details<'a> {
-    /// The derivatives of `f`.
+    /// Static currents and branch equations, by unknown.
+    pub f: &'a mut [Detail],
+    /// The derivatives of `f`, by matrix slot.
     pub g: &'a mut [Detail],
-    /// The derivatives of `q`.
+    /// The derivatives of `q`, by matrix slot.
     pub c: &'a mut [Detail],
 }
 
-/// The sum of one matrix entry with all its digits.
+/// One sum with all its digits.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Detail {
     /// The rounded sum.
     pub sum: f64,
     /// What rounding took from it.
     pub lost: f64,
-    /// The sum of the magnitudes of the terms.
-    pub size: f64,
+    /// What a small relative change of every term changes in the sum, in units
+    /// of that change. Terms of the same magnitude change alike, because they
+    /// come from one device value: the four entries of a conductance still
+    /// cancel each other.
+    pub change: f64,
 }
 
 impl Detail {
@@ -140,14 +146,29 @@ impl Detail {
         let added = sum - self.sum;
         self.lost += (self.sum - (sum - added)) + (value - added);
         self.sum = sum;
-        self.size += value.abs();
+        self.change += value * scatter(value.abs().to_bits());
     }
+}
+
+/// A number between -1 and 1 that follows from `seed` without any pattern: the
+/// output function of SplitMix64 (G. L. Steele, D. Lea and C. H. Flood, OOPSLA
+/// 2014).
+#[must_use]
+pub fn scatter(seed: u64) -> f64 {
+    let mut bits = seed;
+    bits = (bits ^ (bits >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    bits = (bits ^ (bits >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    bits ^= bits >> 31;
+    (bits >> 11) as f64 / (1_u64 << 52) as f64 - 1.0
 }
 
 impl Stamps<'_> {
     /// Adds to the static part of equation `row`.
     pub fn add_f(&mut self, row: Unknown, value: f64) {
         self.f[row.index()] += value;
+        if let Some(details) = &mut self.details {
+            details.f[row.index()].add(value);
+        }
     }
 
     /// Adds to the charge part of equation `row`.

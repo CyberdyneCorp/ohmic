@@ -126,7 +126,7 @@ impl Evaluation {
         self.run_with(batches, cx, None);
     }
 
-    /// The same, adding up `g` and `c` with all digits as well, from the
+    /// The same, adding up `f`, `g` and `c` with all digits as well, from the
     /// zeros in `details`.
     pub(crate) fn run_in_detail(
         &mut self,
@@ -160,7 +160,7 @@ impl Evaluation {
                 c: &mut self.c,
                 next_state: &mut self.next_state,
                 limited: self.limited,
-                details: details.as_mut().map(|Details { g, c }| Details { g, c }),
+                details: details.as_mut().map(|Details { f, g, c }| Details { f, g, c }),
             };
             batch.eval(cx, &mut stamps);
             self.limited = stamps.limited;

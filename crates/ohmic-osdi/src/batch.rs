@@ -309,6 +309,14 @@ fn stamp(
         corrected(module, instance, model, (work, x), out);
     } else {
         module.currents((&mut instance.memory, model), out.f);
+        if let Some(details) = &mut out.details {
+            let currents = &mut work.static_rhs;
+            currents.resize(x.len(), 0.0);
+            module.currents((&mut instance.memory, model), currents);
+            for row in instance.rows.iter().chain(&[Unknown::GROUND]) {
+                details.f[row.index()].add(std::mem::take(&mut currents[row.index()]));
+            }
+        }
     }
 }
 

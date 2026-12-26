@@ -10,11 +10,12 @@
 //! device values, such as a loop of amplifiers with the gains 3 and 1/3, into a
 //! regular one. So the solution must stay the same when the last digit of every
 //! device value changes. That of a leaking node does, because a conductance
-//! between two nodes that changes does not begin to leak.
+//! between two nodes that changes does not begin to leak: all its entries change
+//! alike.
 
 use std::marker::PhantomData;
 
-use ohmic_device::{Circuit, Detail, Details, EvalContext, Topology, UnknownKind};
+use ohmic_device::{Circuit, Detail, Details, EvalContext, Topology, UnknownKind, scatter};
 use ohmic_linalg::{Extended, LinalgError, Lu, Scalar, SparseLu};
 
 use crate::evaluate::Evaluation;
@@ -23,6 +24,36 @@ use crate::matrix::MatrixMap;
 /// How much a solution may change, relative to its size, when the last digit
 /// of every device value does.
 const LARGEST_CHANGE: f64 = 1e-2;
+/// How much the last digit of the matrix entries may change a voltage, relative
+/// to it, before the matrix is factored with more digits.
+const LARGEST_LOSS: f64 = 1e-4;
+
+/// How many matrices one check of the digits is good for.
+const MATRICES_PER_CHECK: u32 = 16;
+
+/// When to check that a transient analysis has enough digits. A check takes
+/// about as long as a time step.
+#[derive(Debug, Default)]
+pub(crate) struct Checks {
+    /// The rate at the last one, and how many matrices there were since.
+    last: Option<(f64, u32)>,
+}
+
+impl Checks {
+    /// Whether to check a matrix with this factor on the derivatives of the
+    /// charges. A lower one holds nodes less, and currents change with time.
+    pub(crate) fn is_due(&mut self, rate: f64) -> bool {
+        if let Some((checked, since)) = &mut self.last
+            && rate > *checked / 2.0
+            && *since < MATRICES_PER_CHECK
+        {
+            *since += 1;
+            return false;
+        }
+        self.last = Some((rate, 0));
+        true
+    }
+}
 
 /// The derivatives of the devices, to add up with all their digits.
 pub(crate) struct Derivatives<'a> {
@@ -36,8 +67,8 @@ pub(crate) struct Derivatives<'a> {
 #[derive(Clone, Copy)]
 struct Entry<W> {
     sum: W,
-    /// The sum of the magnitudes.
-    size: f64,
+    /// See [`Detail::change`].
+    change: W,
 }
 
 /// The entries of a matrix, by position.
@@ -47,7 +78,8 @@ impl<W: Scalar> Entries<W> {
     /// Adds a value that has no more digits than usual.
     pub(crate) fn add(&mut self, position: usize, value: W) {
         self.0[position].sum += value;
-        self.0[position].size += value.magnitude();
+        let share = scatter(value.magnitude().to_bits());
+        self.0[position].change += value.scaled(share);
     }
 }
 
@@ -75,15 +107,15 @@ impl<N: Scalar + From<W>, W: Scalar + From<N>> ExactSolver<N, W> {
     /// Factors a matrix, unless its solution is a matter of rounding.
     pub(crate) fn factor_entries(
         &mut self,
-        topology: &Topology,
-        map: &MatrixMap,
+        size: usize,
         entries: &Entries<W>,
     ) -> Result<(), LinalgError> {
-        self.solver.factor(&change_last_digits(topology, map, entries))?;
-        let other = self.solve_sample(map.pattern().size);
+        let changed = |entry: &Entry<W>| entry.sum + entry.change.scaled(f64::EPSILON);
+        self.solver.factor(&entries.0.iter().map(changed).collect::<Vec<_>>())?;
+        let other = self.solve_sample(size);
         let values: Vec<_> = entries.0.iter().map(|entry| entry.sum).collect();
         self.solver.factor(&values)?;
-        let sample = self.solve_sample(map.pattern().size);
+        let sample = self.solve_sample(size);
         let differs = |(&a, &b): (&N, &N)| {
             let is_near = (a - b).magnitude() <= LARGEST_CHANGE * a.magnitude();
             !is_near
@@ -127,82 +159,65 @@ impl<N: Scalar + From<W>, W: Scalar + From<N>> SparseLu<N> for ExactSolver<N, W>
 }
 
 impl Derivatives<'_> {
-    /// Evaluates the devices and adds up their derivatives. `join` makes a
-    /// matrix entry of those of `f` and `q`, which it multiplies by a number of
-    /// the size `rate`.
+    /// Evaluates the devices and adds up their derivatives, and `f` into
+    /// `currents`. `join` makes a matrix entry of the derivatives of `f` and `q`.
     pub(crate) fn entries<W: Scalar>(
         &self,
-        rate: f64,
         join: impl Fn(Extended, Extended) -> W,
+        currents: &mut Vec<Detail>,
     ) -> Entries<W> {
         let Self { circuit, map, ref cx } = *self;
         let mut evaluation = Evaluation::new(&circuit.topology);
         let mut of_g = vec![Detail::default(); circuit.topology.entries.len()];
         let mut of_c = of_g.clone();
-        evaluation.run_in_detail(&circuit.batches, cx, Details { g: &mut of_g, c: &mut of_c });
-        let mut entries = vec![Entry { sum: W::ZERO, size: 0.0 }; map.len()];
+        currents.clear();
+        currents.resize(circuit.topology.unknowns.len(), Detail::default());
+        let details = Details { f: currents, g: &mut of_g, c: &mut of_c };
+        evaluation.run_in_detail(&circuit.batches, cx, details);
+        let mut entries = vec![Entry { sum: W::ZERO, change: W::ZERO }; map.len()];
         for (slot, position) in map.stamps() {
             let [g, c] =
                 [of_g[slot], of_c[slot]].map(|detail| Extended::sum(detail.sum, detail.lost));
             entries[position].sum += join(g, c);
-            entries[position].size += of_g[slot].size + rate * of_c[slot].size;
+            entries[position].change += join(of_g[slot].change.into(), of_c[slot].change.into());
         }
         Entries(entries)
     }
 }
 
-/// The matrix after a change in the last digit of every device value.
-///
-/// A conductance between two nodes changes in both entries of a row, so the
-/// diagonal follows the other entries. What it has beyond them leads to ground
-/// and changes by itself.
-fn change_last_digits<W: Scalar>(
-    topology: &Topology,
+/// Whether the last digit of the matrix `values` decides more of a voltage than
+/// it may, for a right-hand side without any pattern. `solver` has factored them
+/// without complaint.
+pub(crate) fn lacks_digits<N: Scalar>(
+    solver: &mut dyn SparseLu<N>,
     map: &MatrixMap,
-    entries: &Entries<W>,
-) -> Vec<W> {
+    values: &[N],
+) -> bool {
     let pattern = map.pattern();
     let mut digits = Digits::default();
-    let mut values: Vec<_> = entries.0.iter().map(|entry| entry.sum).collect();
-    // For each row, the change of its diagonal and the size of what leads to ground.
-    let mut diagonals = vec![(W::ZERO, 0.0); pattern.size];
-    let is_node = |index: usize| topology.unknowns[index + 1].kind == UnknownKind::Voltage;
+    let mut sample: Vec<_> = (0..pattern.size).map(|_| N::from_real(1.5 + digits.next())).collect();
+    solver.solve(&mut sample);
+    let mut change = vec![N::ZERO; pattern.size];
     for (column, places) in pattern.column_starts.windows(2).enumerate() {
         for place in places[0]..places[1] {
-            let row = pattern.rows[place] as usize;
-            let (change, to_ground) = &mut diagonals[row];
-            if is_node(row) && row == column {
-                *to_ground += entries.0[place].size;
-                continue;
-            }
-            let difference = values[place].scaled(digits.next() * f64::EPSILON);
-            values[place] += difference;
-            if is_node(row) && is_node(column) {
-                *change -= difference;
-                *to_ground -= entries.0[place].size;
-            }
+            let term = values[place] * sample[column];
+            change[pattern.rows[place] as usize] += term.scaled(f64::EPSILON * digits.next());
         }
     }
-    for &(node, place) in map.diagonals() {
-        let (change, to_ground) = diagonals[node.index() - 1];
-        let own = digits.next() * f64::EPSILON * to_ground.max(0.0);
-        values[place] += change + W::from_real(own);
-    }
-    values
+    solver.solve(&mut change);
+    map.diagonals().iter().any(|&(node, _)| {
+        let at = node.index() - 1;
+        change[at].magnitude() > LARGEST_LOSS * sample[at].magnitude()
+    })
 }
 
-/// Numbers between -1 and 1 without any pattern, the same in every run:
-/// SplitMix64 (G. L. Steele, D. Lea and C. H. Flood, OOPSLA 2014).
+/// Numbers between -1 and 1 without any pattern, the same in every run.
 #[derive(Default)]
-struct Digits(u64);
+pub(crate) struct Digits(u64);
 
 impl Digits {
-    fn next(&mut self) -> f64 {
+    pub(crate) fn next(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut bits = self.0;
-        bits = (bits ^ (bits >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        bits = (bits ^ (bits >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        bits ^= bits >> 31;
-        (bits >> 11) as f64 / (1_u64 << 52) as f64 - 1.0
+        scatter(self.0)
     }
 }

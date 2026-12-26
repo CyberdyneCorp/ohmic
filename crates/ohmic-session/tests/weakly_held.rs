@@ -65,6 +65,45 @@ fn a_resistance_outside_the_transistor_is_no_different() {
     assert_last(linear, 1.0);
 }
 
+/// The last digit of a current of 1 kA is worth many times the 1 pA that
+/// decides the voltage of the whole circuit.
+#[test]
+fn large_currents_do_not_hide_the_leakage() {
+    let held = "i1 0 s 1p\nrl s 0 1t";
+    for ohms in [1.0, 1e-3, 1e-5, 1e-7] {
+        let around = format!(
+            "v1 a b 1\nr1 a s {ohms}\nr2 s d {}\nr3 d b {}\n{held}",
+            3.0 * ohms,
+            7.0 * ohms
+        );
+        assert_last(&format!("{around}\n.op"), 1.0);
+        assert_last(&format!("{around}\nc1 d 0 1p\n.tran 1 20 uic"), 1.0);
+    }
+    let supply = "v1 a s 12\nr1 a c 1m\nr2 e s 1m";
+    for device in [
+        "d1 c e mm\n.model mm d is=1e-14",
+        "m1 c c e e mm w=1 l=1u\n.model mm nmos vto=1 kp=10",
+        "m1 c c e e mm w=1 l=1u\n.model mm nmos level=54 version=4.8 vth0=0.5",
+        "j1 c e e mm\n.model mm njf beta=100 vto=-3",
+    ] {
+        assert_last(&format!("{supply}\n{device}\n{held}\n.op"), 1.0);
+        // From 0 V, with a time constant of 1 s.
+        let slow = format!("{supply}\n{device}\n{held}\nc1 s 0 1p\n.tran 0.1 20 uic");
+        assert_last(&slow, 1.0);
+    }
+}
+
+/// The solver does not refuse this matrix, though a tenth of the leakage is lost.
+#[test]
+fn a_leakage_that_is_partly_lost_is_recovered() {
+    let elements = "i1 0 s dc 1p ac 1p\nrl a 0 1t\nr1 s a 230.437\nr2 b a 7.08083m\n\
+        r3 c s 290.329\nr4 a b 1.55081m\nr5 b a 78.7793m";
+    assert_last(&format!("{elements}\n.op"), 1.0);
+    let real = 1.0 / (1.0 + std::f64::consts::TAU.powi(2));
+    let reactive = "c1 s a 246.3n\nc2 s 0 1p\n.ac lin 1 1 1";
+    assert_last(&format!("{elements}\n{reactive}"), real);
+}
+
 /// The value is that of ngspice 47.
 #[test]
 fn a_cut_off_bsim4_transistor_with_noise_nodes_has_an_operating_point() {
