@@ -77,7 +77,8 @@ fn switching(raw: [f64; 6], load: Load, narrowest: Option<f64>) -> Switching {
 
 /// The delays of an output that never switches off.
 fn plain(rise: f64, fall: f64, load: Load, narrowest: Option<f64>) -> Switching {
-    switching([rise, fall, 0.0, 0.0, 0.0, 0.0], load, narrowest)
+    // One too weak to drive its node looks as if it was off.
+    switching([rise, fall, fall, rise, rise, fall], load, narrowest)
 }
 
 /// Reads a model of type `ugate`, or `utgate` for outputs that can be off.
@@ -109,6 +110,10 @@ pub(crate) fn flop_delays(
     let used = if is_latch { 3 } else { 2 };
     for (pair, names) in raw.iter_mut().zip([clock, preset, data]).take(used) {
         *pair = [rules.delay(reader, names[0])?, rules.delay(reader, names[1])?];
+    }
+    if !is_latch {
+        // Data only count at an edge. An unknown clock may have one right then.
+        raw[2] = raw[0];
     }
     let limits: &[Names] = if is_latch {
         &names!["thdg", "tsudg", "tsupcgh", "twpcl", "twgh"]

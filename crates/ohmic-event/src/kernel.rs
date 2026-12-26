@@ -13,6 +13,7 @@ use std::collections::BinaryHeap;
 
 use crate::logic::{Level, State, Strength};
 use crate::model::{Context, Memory, Model, Post, When};
+use crate::params::SHORTEST;
 use crate::timing::{Switching, Timing};
 
 /// Events closer than this share of the time are simultaneous: sums of the
@@ -263,16 +264,22 @@ impl Kernel {
             let mut changed = None;
             for index in 0..self.instances.len() {
                 self.evaluate(index, None);
-                for post in self.posts.drain(..) {
+                let mut posts = std::mem::take(&mut self.posts);
+                for post in posts.drain(..) {
                     let Some(driver) = self.instances[index].outputs[post.output] else { continue };
-                    let state = self.drivers[driver].wanted(post.state);
-                    self.drivers[driver].state = state;
-                    let node = &mut self.nodes[self.drivers[driver].node];
-                    if node.drivers.len() == 1 && node.state != state {
-                        node.state = state;
-                        changed = Some(self.drivers[driver].node);
+                    self.drivers[driver].state = self.drivers[driver].wanted(post.state);
+                    let node = self.drivers[driver].node;
+                    if self.nodes[node].drivers.len() > 1 {
+                        continue;
+                    }
+                    // An output too weak to drive its node leaves another state there.
+                    let state = self.resolved(node);
+                    if self.nodes[node].state != state {
+                        self.nodes[node].state = state;
+                        changed = Some(node);
                     }
                 }
+                self.posts = posts;
             }
             restless = self.resolve_all().or(changed);
             if restless.is_none() {
@@ -475,21 +482,7 @@ impl Kernel {
                 }
             }
             When::Switch(switching) if wanted != last => {
-                let limit = if switching.inertial {
-                    supersede(&mut pending, now, driver, wanted, &switching)
-                } else {
-                    f64::INFINITY
-                };
-                let last =
-                    pending.last().map_or(driver.state, |pending| pending.after(driver.state));
-                if wanted != last {
-                    insert(
-                        &mut pending,
-                        now,
-                        later(now, switching.delay(last, wanted)).min(limit),
-                        wanted,
-                    );
-                }
+                switch(&mut pending, now, driver, wanted, &switching);
             }
             When::After { timing, extra } => {
                 let time = delay(timing, extra, driver.state.level);
@@ -540,32 +533,52 @@ fn insert(pending: &mut Vec<Pending>, cause: f64, time: f64, state: State) {
 
 /// Inertial delay of `PSpice`: a pulse that ends before its start has reached
 /// the output is given up. If it was not much too short, the output is unknown
-/// for a while. Returns the latest time for the change to `wanted`.
-fn supersede(
+/// for a while.
+fn switch(
     pending: &mut Vec<Pending>,
     now: f64,
     driver: &Driver,
     wanted: State,
     switching: &Switching,
-) -> f64 {
+) {
+    let last_of =
+        |pending: &[Pending]| pending.last().map_or(driver.state, |p| p.after(driver.state));
+    let arrival = |from: State| later(now, switching.delay(from, wanted));
     let is_back = wanted == driver.state;
-    let given_up = if is_back { pending.drain(..).next() } else { pending.pop() };
-    let Some(given_up) = given_up else { return f64::INFINITY };
-    let before = pending.last().map_or(driver.state, |pending| pending.after(driver.state));
-    let after = given_up.after(before);
+    let given_up = match pending.last() {
+        Some(_) if !switching.inertial => None,
+        _ if is_back => pending.drain(..).next(),
+        _ => pending.pop(),
+    };
+    let last = last_of(pending);
+    let Some(given_up) = given_up else {
+        if wanted != last {
+            insert(pending, now, arrival(last), wanted);
+        }
+        return;
+    };
     let is_uncertain = |state: State| state != State::FLOATING && !state.level.is_known();
+    let after = given_up.after(last);
     if !is_back && is_uncertain(after) {
         // No pulse, but the time in which one level becomes the next.
         pending.push(given_up);
-    } else if now - given_up.cause >= switching.narrowest && given_up.time > now {
-        let strongest = [driver.state, after].into_iter();
+        insert(pending, now, arrival(after), wanted);
+    } else if later(now, 0.0) - given_up.cause >= switching.narrowest && given_up.time > now {
+        let strongest = [driver.state, after, wanted].into_iter();
         let strength = strongest.map(|state| state.strength).max_by_key(|strength| strength.rank());
-        pending.push(Pending { level: Some(Level::Unknown), strength, ..given_up });
-    } else if is_uncertain(wanted) {
-        // The input may still have the level that led to the old change.
-        return given_up.time;
+        let unknown = Pending { level: Some(Level::Unknown), strength, ..given_up };
+        // The end can come first, as each edge has a delay of its own.
+        let end = arrival(unknown.after(last));
+        let start = given_up.time.min(end);
+        pending.retain(|earlier| earlier.time < start);
+        pending.push(Pending { time: start, ..unknown });
+        insert(pending, now, given_up.time.max(end).max(start + SHORTEST), wanted);
+    } else if wanted != last {
+        // The input may still have the level that led to the old change, so that
+        // the output is not known from then on.
+        let limit = if is_uncertain(wanted) { given_up.time } else { f64::INFINITY };
+        insert(pending, now, arrival(last).min(limit), wanted);
     }
-    f64::INFINITY
 }
 
 /// Inertial delay: a change that has not happened yet is given up when the

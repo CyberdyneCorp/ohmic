@@ -134,9 +134,13 @@ impl Flop {
                 (false, false) => Outcome::UNSTABLE,
                 (false, true) => Outcome::stored(Level::One),
                 (true, false) => Outcome::stored(Level::Zero),
-                (true, true) if self.trigger == Trigger::Gate => split(clock, |is_open| {
-                    if is_open { self.take(held, data) } else { Outcome::stored(held) }
-                }),
+                (true, true) if self.trigger == Trigger::Gate => {
+                    let open = self.take(held, data);
+                    // An unknown gate may have been open and closed again.
+                    let is_unknown = clock == Level::Unknown;
+                    let kept = if is_unknown { held.or_unknown(open.held) } else { held };
+                    split(clock, |is_open| if is_open { open } else { Outcome::stored(kept) })
+                }
                 (true, true) => self.clocked(trigger, (held, coming), data),
             })
         });
@@ -320,6 +324,14 @@ mod tests {
         assert_eq!(latch("1110 111R 1111 111F 1110"), "01 RF 10 FR 01");
         assert_eq!(latch("1110 111R 110R 1101"), "01 RF UU UU");
         assert_eq!(latch("1101 11R1 1111 11F1 1101"), "01 RF 10 10 10");
+    }
+
+    /// A second look at the same inputs changes nothing.
+    #[test]
+    fn an_unknown_gate_may_leave_the_latch_unstable() {
+        let latch = |rows| play(Trigger::Gate, Data::Sr, Level::One, rows);
+        assert_eq!(latch("11U11 11U11"), "UU UU");
+        assert_eq!(latch("11011 11111 11011"), "10 11 UU");
     }
 
     #[test]

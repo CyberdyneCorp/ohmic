@@ -161,7 +161,7 @@ those that disagree are weaker by at least `DIGOVRDRV` (3); otherwise the node i
 - The capacitances `INLD` of all inputs and `OUTLD` of all outputs on a node, times the resistance of the output and
   ln 2, are added to every delay that is not zero.
 - A pulse shorter than the delay disappears. If it is at least `TPWRT` of the I/O model long, the output becomes unknown
-  instead. `DLYLINE` passes every pulse.
+  instead, also when the end of the pulse arrives before its start. `DLYLINE` passes every pulse.
 - A level that is not known on the way from one level to another, such as `R` between 0 and 1, is no pulse. It passes
   through however short it is.
 - Towards an unknown level the shortest possible delay counts, and away from one the longest.

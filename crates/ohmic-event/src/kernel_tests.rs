@@ -325,6 +325,41 @@ fn a_pulse_that_is_a_little_too_short_makes_the_output_unknown() {
     assert_eq!(net.history("fast"), "0s 1050:1s 1150:0s 2050:1s 2350:0s");
 }
 
+/// The end of a pulse can arrive before its start, or with it. The output shows
+/// even then that there was one, and goes on with its usual delays.
+#[test]
+fn the_end_of_a_pulse_may_overtake_its_start() {
+    let pulses = [
+        (0.0, "0s 1s"),
+        (10.0, "1s 1s"),
+        (12.0, "0s 1s"),
+        (20.0, "1s 1s"),
+        (23.0, "0s 1s"),
+        (30.0, "1s 1s"),
+        (40.0, "0s 1s"),
+    ];
+    let mut net = Net::default();
+    net.play("a on", &pulses);
+    let slow = Switching { fall: 1.0 * NS, ..switching(4.0, 4.0, 2.0) };
+    net.add(tristate(slow), "a on", "y");
+    assert_eq!(net.history("y"), "0s 1300:Us 1400:0s 2400:Us 2400:0s 3400:1s 4100:0s");
+}
+
+/// Two pulses at an output that is off when it is one. It may be zero at any
+/// time from the first one on, and then has the strength of a zero.
+#[test]
+fn an_unknown_output_is_as_strong_as_the_level_it_may_have() {
+    let pulses = [(0.0, "1s 1s"), (10.0, "0s 1s"), (13.0, "1s 1s"), (16.0, "0s 1s")];
+    let mut net = Net::default();
+    net.play("a on", &pulses);
+    let slow = Switching { rise: 50.0 * NS, fall: 8.0 * NS, ..switching(8.0, 8.0, 2.0) };
+    let output =
+        LogicOutput { source: Wire::Input(0), drive: Drive { high: 0, low: 63 }, switching: slow };
+    let gate = Logic { steps: Vec::new(), outputs: vec![output], enable: Some(1) };
+    net.add(Model::Logic(gate.into()), "a on", "y");
+    assert_eq!(net.history("y"), "Uz 1800:Us 6300:0s");
+}
+
 /// A level that is not known on the way to another one is no pulse, however short
 /// it is. With a delay of 4 ns, all from 30 to 33 ns is one.
 #[test]

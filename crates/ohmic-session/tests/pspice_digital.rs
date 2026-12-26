@@ -154,6 +154,54 @@ fn a_bus_can_be_shared() {
     assert_eq!(history(&table, "v(low)"), "0");
 }
 
+/// While the clock is unknown, an edge may take new data over at any time, but
+/// no sooner than the delay of the clock allows.
+#[test]
+fn data_at_an_unknown_clock_take_the_delay_of_the_clock() {
+    let table = run(&format!(
+        ".options dialect=pspice diginitstate=0\n\
+         .model t ueff(tpclkqlhty=5n tpclkqhlty=7n)\n.model io uio()\n\
+         U1 STIM(1,1) {SUPPLY} d io 0 0 20n 1\n\
+         U2 DFF(1) $G_DPWR $G_DGND $D_HI $D_HI $D_X d q qb t io\n\
+         .tran 1n 50n"
+    ));
+    assert_eq!(history(&table, "v(q)"), "0 250:X");
+    assert_eq!(history(&table, "v(qb)"), "1 270:X");
+}
+
+/// An output that is as good as off when it is one still has the delays of a gate.
+/// The second pulse is over before its start arrives.
+#[test]
+fn an_open_collector_marks_a_short_pulse() {
+    let deck = signals(&[("a", &[10.0, 13.0, 14.0, 30.0])]);
+    let table = run(&format!(
+        "{deck}\
+         .model oc uio(drvh=1meg drvl=50 tpwrt=1n)\n\
+         .model slow ugate(tplhty=1n tphlty=9n)\n\
+         U1 INV $G_DPWR $G_DGND a y slow oc\n\
+         .tran 1n 60n"
+    ));
+    assert_eq!(history(&table, "v(y)"), "X 230:0 310:X");
+}
+
+/// Outputs with an open collector are off when they are one, and need a resistor
+/// that pulls the node up. All of their delays are those of a gate.
+#[test]
+fn open_collectors_share_a_node() {
+    let deck = signals(&[("a", &[10.0, 40.0]), ("b", &[20.0, 30.0, 60.0])]);
+    let table = run(&format!(
+        "{deck}\
+         .model oc uio(drvh=1meg drvl=50)\n.model weak uio(drvh=1k)\n\
+         U1 INV $G_DPWR $G_DGND a alone t oc\n\
+         U2 INV $G_DPWR $G_DGND a wired t oc\n\
+         U3 INV $G_DPWR $G_DGND b wired t oc\n\
+         U4 PULLUP(1) $G_DPWR $G_DGND wired weak\n\
+         .tran 1n 80n"
+    ));
+    assert_eq!(history(&table, "v(alone)"), "X 130:0 420:X");
+    assert_eq!(history(&table, "v(wired)"), "1 130:0 420:1 630:0");
+}
+
 #[test]
 fn flip_flops_and_latches_store() {
     let clock: &[f64] = &[10.0, 20.0, 30.0, 40.0, 50.0, 60.0];

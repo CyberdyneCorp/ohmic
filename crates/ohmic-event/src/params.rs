@@ -35,7 +35,9 @@ impl<'a> Reader<'a> {
     }
 
     fn get(&mut self, name: &'static str) -> Option<&'a ParamValue> {
-        self.known.push(name);
+        if !self.known.contains(&name) {
+            self.known.push(name);
+        }
         self.card.params.get(name)
     }
 
