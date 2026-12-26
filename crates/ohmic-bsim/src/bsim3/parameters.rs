@@ -50,8 +50,6 @@ scaled_parameters! { given =>
     // Threshold voltage.
     /// Threshold of a long channel without body bias, in volts, with its real sign.
     vth0, "vth0", if given.polarity > 0.0 { 0.7 } else { -0.7 };
-    /// Another name of `vth0`: what it adds to that.
-    vtho, "vtho", 0.0;
     /// Flat-band voltage in volts.
     vfb, "vfb", -1.0;
     /// First body-effect coefficient in V^0.5.

@@ -94,7 +94,7 @@ impl Law {
     fn new(name: &str, card: &Card, instance: &Instance) -> SimResult<Self> {
         let heating = instance.temperature.heating(name, card.nominal)?;
         let size = Size::new(name, card, &instance.channel, heating)?;
-        let [drain, source] = regions(card, instance, size.charge_width);
+        let [drain, source] = regions(card, instance, size.width);
         let siemens = |ohms: f64| if ohms > 0.0 { instance.channel.multiplier / ohms } else { 0.0 };
         Ok(Self {
             size,

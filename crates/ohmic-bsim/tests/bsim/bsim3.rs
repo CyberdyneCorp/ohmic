@@ -163,6 +163,31 @@ const REFERENCES: &[Reference] = &[
         currents: [-6.456879377e-04, 0.000000000e+00, 6.456879342e-04, 3.500100000e-12],
         charges: [-1.581774971e-14, 2.342145538e-14, -1.481146661e-14],
     },
+    // The edge at the gate is as long as the effective width for the current.
+    Reference {
+        card: "nmos dwc=0.4u cjswg=0.6n pbswg=0.7 mjswg=0.2",
+        instance: "w=5u l=0.4u ad=3p as=2p pd=8u ps=7u",
+        temp: 27.0,
+        at: [1.5, 1.0, 0.0, -1.0],
+        currents: [3.869317467e-05, 0.000000000e+00, -3.869317117e-05, -3.500050000e-12],
+        charges: [5.900646616e-15, -2.125101774e-14, 1.291202283e-14],
+    },
+    Reference {
+        card: "pmos dwc=0.4u cjswg=0.6n version=3.2.4",
+        instance: "w=5u l=0.4u ad=3p as=2p pd=8u ps=7u",
+        temp: 27.0,
+        at: [-1.5, -1.0, 0.0, 1.0],
+        currents: [-3.869317467e-05, 0.000000000e+00, 3.869317117e-05, 3.500050000e-12],
+        charges: [-5.899897787e-15, 2.084684766e-14, -1.257423133e-14],
+    },
+    Reference {
+        card: "nmos vtho=0.5 lvtho=0.02",
+        instance: "w=5u l=0.4u",
+        temp: 27.0,
+        at: [1.5, 1.0, 0.0, -1.0],
+        currents: [6.347320087e-05, 0.000000000e+00, -6.347319735e-05, -3.520000000e-12],
+        charges: [7.230053455e-15, -4.986620361e-15, 4.549705071e-16],
+    },
 ];
 
 #[test]

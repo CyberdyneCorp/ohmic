@@ -45,7 +45,10 @@ These are errors that name the statement, unless noted.
 | `dtemp` on a resistor whose value is an expression | Has no effect | Applied |
 | `pwr` of a port in a transient | The voltage can contain that of the source before it in the netlist | Only that of the port |
 | `temp` and `dtemp` of a BSIM transistor | BSIM4 reads `dtemp` and does not use it; the others are errors | Applied |
-| BSIM3 capacitances by the bulk voltage, with `capmod` 0 and 3 | Not exactly the derivatives of its charges: up to 17 % off for small ones | The derivatives |
+| Element parameters such as `l`, `w`, `ad` or `nrd` on the card of a MOSFET | Defaults for the elements that do not give them. `m` has no effect | No effect, with a warning on a BSIM card; an error at level 1 |
+| BSIM3 capacitances and conductances | Not exactly the derivatives of its charges and currents. Mostly the capacitances by the bulk voltage with `capmod` 0 and 3: up to 17 % off for small ones | The derivatives |
+| BSIM3 with `noimod` 2 or 3 where the flicker noise of the formula is negative | Too little noise, or not a number | No flicker noise |
+| BSIM3 with `acm=2` and a given `pd` or `ps` below the width | The capacitance of the edge at the gate follows `pbsw` and `mjsw` | It follows `pbswg` and `mjswg`, as for longer edges |
 | BSIM3 with `nqsmod=1` or `acnqsmod=1` | The channel fills by diffusion alone, because the drift term is divided by a wrong number | Both terms, as Berkeley wrote them |
 | BSIM3 3.3 with `acm` | `cjswg` stays at its value for `tnom`, and `ijth` counts without the sizes that `acm` works out | As in 3.2.4: both follow |
 | BSIM3 with `noimod` 5 or 6 and drain below source | Thermal noise rises with the reverse voltage | The same noise in both directions |

@@ -172,7 +172,6 @@ impl Size {
     ) -> SimResult<Self> {
         let [length, width, charge_length, charge_width] = effective_sizes(name, card, channel)?;
         let mut p = card.scales.at(InverseSize::new(length, width, card.micrometres));
-        p.vth0 += p.vtho;
         let rise = heating.ratio() - 1.0;
         p.ua += p.ua1 * rise;
         p.ub += p.ub1 * rise;

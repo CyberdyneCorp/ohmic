@@ -9,7 +9,7 @@ use ohmic_models::kit::{CELSIUS, Reader};
 
 use super::parameters::{Defaults, Scales};
 use crate::common::constants::{OXIDE, PI};
-use crate::common::switch;
+use crate::common::{Scaled, switch};
 use crate::version::Bsim3;
 
 /// Dopings above these are in 1/m^3, all others in 1/cm^3.
@@ -23,6 +23,10 @@ const DOPINGS: [(&str, f64); 8] = [
     ("wngate", 1e23),
     ("pngate", 1e23),
 ];
+
+/// Both spellings of the threshold voltage and its dependences on the size.
+const THRESHOLD: [[&str; 2]; 4] =
+    [["vth0", "vtho"], ["lvth0", "lvtho"], ["wvth0", "wvtho"], ["pvth0", "pvtho"]];
 
 /// Which of the parameters are given that others are worked out from.
 #[derive(Clone, Copy, Debug)]
@@ -186,9 +190,7 @@ impl Card {
         };
         let given = given(r)?;
         let mut scales = Scales::read(r, &defaults)?;
-        if r.number(&["vtho"])?.is_some() {
-            scales.vth0.base = 0.0;
-        }
+        scales.vth0 = Scaled::read_any(r, THRESHOLD, scales.vth0.base)?;
         let [[length, charge_length], [width, charge_width]] = shrinks(r)?;
         let overlaps = overlaps(r, &scales, oxide, charge_length.offset, charge_width.offset)?;
         // The choice of model and bin has used these. A version may be a text,

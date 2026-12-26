@@ -34,7 +34,7 @@ impl Given {
     }
 }
 
-/// Drain and source of one transistor, whose width for the charges is `width`.
+/// Drain and source of one transistor, whose effective width is `width`.
 pub(super) fn regions(card: &Card, instance: &Instance, width: f64) -> [Region; 2] {
     let j = &instance.junctions;
     let given = [
