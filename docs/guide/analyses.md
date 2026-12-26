@@ -1,6 +1,7 @@
 # Analyses and measurements
 
-A netlist may ask for several analyses. They run in the order written.
+A netlist may ask for several analyses. They run in the order written. The [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/analyses/)
+has an example of each to run.
 
 | Statement | What it computes |
 | --- | --- |

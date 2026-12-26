@@ -86,7 +86,8 @@ X2 b c half r={100*top}
 
 ## Elements
 
-The first letter of the name gives the type. Square brackets mark optional parts.
+The first letter of the name gives the type. Square brackets mark optional parts. The [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/elements/)
+lists the parameters of each.
 
 | Element | Syntax |
 | --- | --- |
@@ -153,7 +154,7 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 temperature of its elements, unless they set their own: `t_abs` in degrees, `t_rel_global` as the distance from the
 circuit, or `t_rel_local` as that from the `ako` model. `t_measured` is another name for `tnom`.
 
-Another level, or a parameter that the model does not have, is an error that names it. Ratings (`..._max`),
+The [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/models/) lists the parameters of each type with their defaults, except those of BSIM. Another level, or a parameter that the model does not have, is an error that names it. Ratings (`..._max`),
 `rth0`, `cth0` and data sheet entries such as `mfg` or `vceo` have no effect and give a warning.
 
 ### Transmission lines
@@ -290,7 +291,7 @@ No bin for the size is an error.
 
 | Statement | Meaning |
 | --- | --- |
-| `.options name=value ...` | See [accuracy](accuracy.md) |
+| `.options name=value ...` | See [accuracy](accuracy.md) and the [list](https://cyberdynecorp.github.io/ohmic/docs/reference/options/) |
 | `.temp 85` | Circuit temperature in degrees Celsius |
 | `.nodeset v(a)=1` | First guess for the operating point |
 | `.ic v(a)=1` | Voltage held while a transient finds its starting point, or with `uic` the voltage at time zero |

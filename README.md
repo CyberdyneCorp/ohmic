@@ -25,6 +25,9 @@ ohmic serve
 
 | Read | For |
 | --- | --- |
+| [Documentation as a web page](https://cyberdynecorp.github.io/ohmic/docs/) | Everything below, with circuits that run and a search |
+| [Tutorial](docs/tutorial/README.md) | Learning SPICE from the beginning |
+| [Library](docs/library/README.md) | Simulating from your own program |
 | [User guide](docs/guide/README.md) | Netlists, analyses, command line, terminal interface |
 | [Simulation server](docs/guide/server.md) | Running simulations from other programs |
 | [Differences from ngspice](docs/guide/differences-from-ngspice.md) | What to expect when moving a deck |

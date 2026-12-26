@@ -33,7 +33,7 @@ ohmic run filter.cir
 ```
 
 This prints the range of every voltage and current, and the measurement: the output passes half
-the step after `r * c * ln(2)`, which is 693 us.
+the step after `r * c * ln(2)`, which is 693 us<!-- = half -->.
 
 **Keep the waveforms** in a file for a spreadsheet, or look at them in the terminal:
 
