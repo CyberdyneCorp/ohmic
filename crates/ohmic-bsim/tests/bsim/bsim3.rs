@@ -280,6 +280,30 @@ fn doubtful_values_and_unknown_parameters_are_told() {
     }
 }
 
+/// With `acm`, a junction whose size and densities give no current has the
+/// saturation current of 10 fA, as one without a size.
+#[test]
+fn a_junction_always_conducts() {
+    let conducts = |more: &str, current: f64| {
+        let transistor =
+            Transistor::load("w=5u l=0.5u", &format!("nmos level=8 tox=7.6n {more}")).unwrap();
+        let (_, loads) = transistor.solve([0.0, 0.0, 0.0, 0.6]);
+        for end in [1, 3] {
+            assert_near(more, loads.f[end], -current, 1e-6, 0.0);
+        }
+    };
+    for version in ["3.2.4", "3.3.0"] {
+        for more in ["acm=0", "acm=2", "acm=3", "acm=12", "acm=12 calcacm=1", "acm=13"] {
+            conducts(&format!("version={version} {more}"), 1.187_974_25e-4);
+        }
+        for more in ["acm=1 js=0", "acm=11 js=0", "acm=2 js=0"] {
+            conducts(&format!("version={version} {more}"), 1.187_974_25e-4);
+        }
+        conducts(&format!("version={version} acm=2 hdif=0.1u"), 1.187_974_84e-6);
+        conducts(&format!("version={version} acm=3 jsw=1p"), 5.939_931_21e-8);
+    }
+}
+
 #[test]
 fn an_option_without_equations_is_refused() {
     for (more, expected) in [

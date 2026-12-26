@@ -6,6 +6,9 @@
 use super::card::{Card, Diffusion};
 use super::instance::Instance;
 
+/// Saturation current of a region that has none of its own, in amperes.
+const DEFAULT_SATURATION: f64 = 1e-14;
+
 /// One end of the channel, in square metres and metres.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Region {
@@ -18,6 +21,17 @@ pub(super) struct Region {
     pub(super) gate_edge: f64,
     /// Resistance in ohms.
     pub(super) resistance: f64,
+}
+
+impl Region {
+    /// Saturation current in amperes, for its densities by area and by edge.
+    /// With `acm=0` only a region without a size has the default. With the
+    /// others every region has it whose size and densities give no current.
+    pub(super) fn saturation(&self, method: i32, [bottom, edge]: [f64; 2]) -> f64 {
+        let current = self.saturation_area * bottom + self.saturation_edge * edge;
+        let has_size = self.saturation_area > 0.0 || self.saturation_edge > 0.0;
+        if has_size && (method == 0 || current > 0.0) { current } else { DEFAULT_SATURATION }
+    }
 }
 
 /// What the element gives for one end: `ad`, `pd` and `nrd`, or those of the source.

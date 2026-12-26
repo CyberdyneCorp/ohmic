@@ -10,8 +10,6 @@ use super::diffusion::Region;
 use super::size::saturation_growth;
 use crate::common::constants::BOLTZMANN_VOLTAGE;
 
-/// Saturation current of a junction without a size, in amperes.
-const DEFAULT_SATURATION: f64 = 1e-14;
 /// Exponent above which a junction without `ijth` continues along the tangent,
 /// so that no bias overflows.
 const LARGEST: f64 = 150.0;
@@ -53,15 +51,12 @@ impl JunctionPart {
 }
 
 impl Junction {
-    pub(super) fn new(card: &JunctionCard, region: &Region, heating: Heating) -> Self {
+    /// The junction of `region`, whose size follows from `method` (`acm`).
+    pub(super) fn new(card: &JunctionCard, method: i32, region: &Region, heating: Heating) -> Self {
         let growth = saturation_growth(heating, card.emission, card.exponent);
         let density = |amperes: f64| (amperes * growth).max(0.0);
-        let saturation = if region.saturation_area <= 0.0 && region.saturation_edge <= 0.0 {
-            DEFAULT_SATURATION
-        } else {
-            region.saturation_area * density(card.saturation)
-                + region.saturation_edge * density(card.edge_saturation)
-        };
+        let densities = [card.saturation, card.edge_saturation].map(density);
+        let saturation = region.saturation(method, densities);
         let scale = BOLTZMANN_VOLTAGE * heating.actual * card.emission;
         let largest =
             if card.largest > 0.0 { (card.largest / saturation).ln_1p() } else { LARGEST };

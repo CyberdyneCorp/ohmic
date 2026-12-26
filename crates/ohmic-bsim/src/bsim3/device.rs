@@ -93,8 +93,9 @@ impl Law {
         let siemens = |ohms: f64| if ohms > 0.0 { instance.channel.multiplier / ohms } else { 0.0 };
         Ok(Self {
             size,
-            junctions: [source, drain]
-                .map(|region| Junction::new(&card.junctions, &region, heating)),
+            junctions: [source, drain].map(|region| {
+                Junction::new(&card.junctions, card.diffusion.method, &region, heating)
+            }),
             conductances: [drain, source].map(|region| siemens(region.resistance)),
         })
     }
