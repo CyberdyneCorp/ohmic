@@ -467,6 +467,13 @@ fn a_capacitance_can_depend_on_a_voltage() {
         let ac = table(&format!("{source}{element}\n.ac lin 1 {radian} {radian}\n"));
         close(value(&ac, "i(v1)"), [0.0, -farads], 1e-9);
     }
+    for element in
+        ["C1 a 0 q='1n*pow(v(a),3)'", "X1 a s\n.subckt s a\nC1 a 0 q={0.5n*pow(v(a),3)} m=2\n.ends"]
+    {
+        let radian = 0.5 / std::f64::consts::PI;
+        let ac = table(&format!("{source}{element}\n.ac lin 1 {radian} {radian}\n"));
+        close(value(&ac, "i(v1)"), [0.0, -3e-9], 1e-9);
+    }
     let wave = table(&format!("{source}C1 a 0 c='{expression}'\n.tran 1n 1u 0 1n\n"));
     let column = |name: &str| {
         let index = wave.info.variables.iter().position(|variable| variable.name == name).unwrap();

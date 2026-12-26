@@ -35,6 +35,9 @@ const CAPACITOR: Accepted = Accepted {
 /// Names of the value of a capacitor.
 const CAPACITANCE: [&str; 3] = ["c", "cap", "capacitance"];
 
+/// Name of the charge that may stand in its place.
+const CHARGE: &str = "q";
+
 const INDUCTOR: Accepted = Accepted {
     numbers: &["ic", "temp", "dtemp", "m", "tc1", "tc2", "scale", "nt"],
     lists: &[],
@@ -42,6 +45,12 @@ const INDUCTOR: Accepted = Accepted {
 };
 
 const NOTHING: Accepted = Accepted { numbers: &[], lists: &[], flags: &[] };
+
+/// A capacitor that depends on voltages, currents or time.
+enum Varying {
+    Capacitance(Arc<Expr>),
+    Charge(Arc<Expr>),
+}
 
 /// The parts that `R`, `C` and `L` share.
 struct Passive {
@@ -93,26 +102,51 @@ impl Elaborator {
         self.add_expression(parts, ends, Arc::new(current), true, params)
     }
 
-    /// A capacitor whose value is an expression: the current is that value
-    /// times the slope of the voltage. A farad behind a copy of the voltage
-    /// measures the slope.
-    fn varying_capacitor(&mut self, mut parts: Parts<'_>, farads: &Expr) -> Option<()> {
+    /// A capacitor whose value is an expression. The current is that value
+    /// times the slope of the voltage, or the slope of the charge.
+    fn varying_capacitor(&mut self, mut parts: Parts<'_>, value: &Varying) -> Option<()> {
+        let (Some(first), Some(second)) =
+            (parts.args.positional.word(0), parts.args.positional.word(1))
+        else {
+            self.too_short(&parts);
+            return None;
+        };
+        let across = Expr::voltage(first, second, parts.span);
         let ends = self.nodes(&mut parts)?;
-        let params = self.varying_params(&mut parts, &CAPACITANCE)?;
+        let mut names = CAPACITANCE.to_vec();
+        names.push(CHARGE);
+        let params = self.varying_params(&mut parts, &names)?;
+        let slope = match value {
+            Varying::Capacitance(farads) => {
+                self.slope(&parts, across, 1.0)?.combine(Combine::Multiply, farads)
+            }
+            // The voltage over a picofarad with this charge has a usual size.
+            Varying::Charge(charge) => {
+                let volts = (**charge).clone();
+                let volts = volts.combine(Combine::Divide, &Expr::number(1e-12, charge.span()));
+                self.slope(&parts, volts, 1e-12)?
+            }
+        };
+        self.add_expression(parts, ends, Arc::new(slope), true, params)
+    }
+
+    /// The slope of `volts` over time, times `farads`: the current that a
+    /// source of this voltage gives to a capacitor.
+    fn slope(&mut self, parts: &Parts<'_>, volts: Expr, farads: f64) -> Option<Expr> {
+        let span = volts.span();
         let copy = self.layout.internal_node(&parts.name, "copy");
         let across = [copy, Unknown::GROUND];
-        let copies = Some(self.scopes[parts.scope].multiplier);
-        let follower = ElementKind::Vcvs { control: ends, gain: 1.0 };
-        self.add_part(&parts, 'e', "copy", follower, across, None)?;
-        let farad = ElementKind::Capacitor { value: Some(1.0) };
-        self.add_part(&parts, 'c', "slope", farad, across, copies)?;
+        let name = format!("{}#copy", parts.name);
         let path = &self.scopes[parts.scope].path;
-        let name = parts.name.strip_prefix(path.as_str()).unwrap_or(&parts.name);
+        let own_name = name.strip_prefix(path.as_str()).unwrap_or(&name).to_owned();
+        let source = Parts { name, letter: 'b', args: Default::default(), ..*parts };
+        self.add_expression(source, across, Arc::new(volts), false, ParamSet::default())?;
+        let copies = Some(self.scopes[parts.scope].multiplier);
+        let kind = ElementKind::Capacitor { value: Some(farads) };
+        self.add_part(parts, 'c', "slope", kind, across, copies)?;
         // The current of a source counts from its first node through the source.
-        let slope = Expr::current(&format!("{name}#copy"), farads.span());
-        let slope = slope.combine(Combine::Multiply, &Expr::number(-1.0, farads.span()));
-        let current = slope.combine(Combine::Multiply, farads);
-        self.add_expression(parts, ends, Arc::new(current), true, params)
+        let current = Expr::current(&own_name, span);
+        Some(current.combine(Combine::Multiply, &Expr::number(-1.0, span)))
     }
 
     /// Reads what follows the nodes of an element with an expression as its
@@ -143,8 +177,14 @@ impl Elaborator {
 
     pub(super) fn capacitor(&mut self, mut parts: Parts<'_>) -> Option<()> {
         self.forbid_nonlinear(&parts, &["q"])?;
-        if let Some(farads) = self.varying_value(&parts, &CAPACITANCE) {
-            return self.varying_capacitor(parts, &farads);
+        let charge = parts.args.assigned.iter().any(|(key, _)| super::is_plain(key, &[CHARGE]));
+        let varying = if charge {
+            self.varying_value(&parts, &[CHARGE]).map(Varying::Charge)
+        } else {
+            self.varying_value(&parts, &CAPACITANCE).map(Varying::Capacitance)
+        };
+        if let Some(value) = varying {
+            return self.varying_capacitor(parts, &value);
         }
         let around = ["rser", "lser", "rlshunt", "rpar", "cpar"];
         let around = self.parasitics(&mut parts, &around)?;
