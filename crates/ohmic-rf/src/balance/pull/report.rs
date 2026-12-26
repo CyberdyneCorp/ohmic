@@ -54,7 +54,7 @@ fn cells(number: usize, reading: &Reading, request: &PullRequest, found: &Pulled
     if let (Some(input), Some(available)) = (figures.input, found.available) {
         add("pin", input);
         add("gain", decibels(output / available));
-        add("power_gain", decibels(ratio(Goal::PowerGain).max(0.0)));
+        add("power_gain", decibels(ratio(Goal::PowerGain)));
     }
     if let Some(supply) = figures.supply {
         add("pdc", supply);

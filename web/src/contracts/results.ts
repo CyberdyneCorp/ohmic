@@ -55,7 +55,8 @@ export type AnalysisName =
   | "disto"
   | "pss"
   | "hb"
-  | "pnoise";
+  | "pnoise"
+  | "loadpull";
 
 export type Quantity =
   | "time"

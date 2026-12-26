@@ -93,6 +93,8 @@ const TITLES: Record<string, string> = {
   disto: "Distortion",
   pnoise: "Periodic noise",
   pnoiseinfo: "Periodic noise, summary",
+  loadpull: "Load-pull",
+  loadpullinfo: "Load-pull, best impedances",
 };
 
 function kindOf({ scale, name, waves }: WaveformSet): TableKind {

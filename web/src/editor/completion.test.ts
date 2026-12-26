@@ -61,7 +61,9 @@ describe("completion", () => {
     expect(at(".options method=|").labels).toEqual(["trap", "gear"]);
     expect(at(".meas |").labels).toContain("tran");
     expect(at(".noise v(x) |").labels).toEqual(["v1"]);
-    expect(at(".pnoise v(x) |").labels).toEqual(expect.arrayContaining(["dec", "v1", "fund"]));
+    expect(at(".pnoise v(x) |").labels).toEqual(expect.arrayContaining(["dec", "v1", "fund", "f2"]));
+    expect(at(".loadpull |").labels).toEqual(expect.arrayContaining(["v1", "polar", "rect"]));
+    expect(at(".loadpull v1 polar 5 0 1 8 0 315 |").labels).toEqual(expect.arrayContaining(["fund", "gammah"]));
   });
 
   test("names from other files", () => {

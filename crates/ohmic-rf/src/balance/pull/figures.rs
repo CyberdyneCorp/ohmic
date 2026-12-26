@@ -177,7 +177,8 @@ impl Figures {
         };
         match goal {
             Goal::Output => Some(self.output),
-            Goal::PowerGain => over(self.output, self.input),
+            // An open end takes no power, but rounding may leave some of either sign.
+            Goal::PowerGain => over(self.output.max(0.0), self.input),
             Goal::Efficiency => over(self.output, self.supply),
             Goal::AddedEfficiency => over(self.output - self.input?, self.supply),
         }
