@@ -3,6 +3,7 @@
  * inductors, a current probe. Here they become one part again.
  */
 
+import { lowerName } from "../model/case";
 import type { ElementText, SchematicComponent } from "../../contracts";
 import { definitionOf } from "../model/catalogue";
 import { addStatements, Statements } from "../model/elements";
@@ -10,7 +11,7 @@ import { parseNumber } from "../model/values";
 import { GROUND, type Part, type Probe } from "./plan";
 import { wordsOf } from "./words";
 
-const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+const same = (a: string, b: string): boolean => lowerName(a) === lowerName(b);
 
 /** The lines that a part would become. */
 function linesOf({ kind, name, values, nodes }: Part): string[] {
@@ -133,7 +134,7 @@ export function findMeter(parts: Part[], name: string): Meter | null {
   const pins = definitionOf(part.kind).pins;
   const isShort = pins.length === 2 && pins[0]?.name === pin;
   const expected = isShort ? `V_${part.name}` : `V_${part.name}_${pin}`;
-  const isOurs = same(name, expected) && inner.startsWith(`${part.name}_${pin}_i`.toLowerCase());
+  const isOurs = same(name, expected) && inner.startsWith(lowerName(`${part.name}_${pin}_i`));
   return isOurs ? { source, part, pin } : null;
 }
 
@@ -150,8 +151,8 @@ export function readSave(
   const nodes = new Set(parts.flatMap((part) => Object.values(part.nodes)));
   for (const word of wordsOf(line).slice(1)) {
     const [, type = "", name = ""] = /^([vi])\(([^\s,()]+)\)$/i.exec(word) ?? [];
-    if (type.toLowerCase() === "v" && nodes.has(name.toLowerCase()) && name !== GROUND) {
-      probes.push({ node: name.toLowerCase() });
+    if (type.toLowerCase() === "v" && nodes.has(lowerName(name)) && name !== GROUND) {
+      probes.push({ node: lowerName(name) });
       continue;
     }
     if (type.toLowerCase() !== "i") return null;

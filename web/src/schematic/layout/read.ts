@@ -1,5 +1,6 @@
 /** From a netlist that the simulator took apart to the parts of a drawing. */
 
+import { lowerName } from "../model/case";
 import type { ElementText, HiddenElement, NetlistOutline } from "../../contracts";
 import { isGroundName } from "../model/connectivity";
 import { type OwnCard, findOpamp, opampValues, readCard, withoutOpamp } from "./cards";
@@ -30,7 +31,7 @@ export function planOf(outline: NetlistOutline): Plan {
   // The editor writes these again, unless something else needs them as well.
   const isElsewhere = (name: string, lines: string[]) =>
     [...lines, ...whole.filter(({ kind }) => kind === "block").map(textOfBlock)].some((text) =>
-      text.toLowerCase().split(/[\s()]+/).includes(name),
+      lowerName(text).split(/[\s()]+/).includes(name),
     );
   const withoutCards = rest.filter((line) => {
     const card = readCard(line);

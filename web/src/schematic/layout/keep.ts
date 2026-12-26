@@ -4,6 +4,7 @@
  * still belongs together.
  */
 
+import { lowerName } from "../model/case";
 import type {
   GridPoint,
   SchematicComponent,
@@ -46,10 +47,10 @@ const sidesText = (block: SchematicComponent): string =>
 /** Which old component each part is, or `null` if the drawings have too little in common. */
 export function matchParts({ parts }: Plan, old: SchematicDocument): Map<Part, SchematicComponent> | null {
   const elements = old.components.filter(({ kind }) => isElement(kind));
-  const byName = new Map(elements.map((one) => [one.name.trim().toLowerCase(), one]));
+  const byName = new Map(elements.map((one) => [lowerName(one.name.trim()), one]));
   const matches = new Map<Part, SchematicComponent>();
   for (const part of parts) {
-    const found = byName.get(part.name.toLowerCase());
+    const found = byName.get(lowerName(part.name));
     if (!found || found.kind !== part.kind) continue;
     if (part.kind === "block" && sidesText(found) !== sidesText(componentOf(part, ""))) continue;
     matches.set(part, found);
@@ -149,7 +150,7 @@ function renamed(mark: SchematicComponent | undefined, name: string): SchematicC
   if (mark.kind.endsWith("probe")) return [mark];
   if (mark.kind === "ground") return name === GROUND ? [mark] : [];
   if (name === GROUND) return [{ ...mark, name: "0" }];
-  return [mark.name.trim().toLowerCase() === name ? mark : { ...mark, name }];
+  return [lowerName(mark.name.trim()) === name ? mark : { ...mark, name }];
 }
 
 /** Takes away what led only to parts that are gone. */

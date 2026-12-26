@@ -1,5 +1,6 @@
 /** The sheet: shows a drawing with its marks, and turns pixels into grid steps. */
 
+import { lowerName } from "../model/case";
 import type { GridPoint, OperatingValue, SchematicProblem } from "../../contracts";
 import { h, svg } from "../../dom";
 import { engineering } from "../../units";
@@ -114,7 +115,7 @@ export class Canvas {
     operating: OperatingValue[],
   ): void {
     const { document } = circuit;
-    const values = new Map(operating.map((one) => [one.name.toLowerCase(), one]));
+    const values = new Map(operating.map((one) => [lowerName(one.name), one]));
     const show: Show = (signal) => {
       const known = values.get(signal);
       return known ? engineering(known.value, known.unit, 3) : "";

@@ -28,7 +28,7 @@ function meaning({ name, pieces, nodes, model }: ElementText): string {
   const options = words.map((word) => word.toLowerCase()).filter((word) => word !== "dc");
   // A source without a value has 0 V.
   if (/^[vi]/i.test(name) && options.length === 0) options.push("0");
-  const ports = nodes.map((node) => node.name).join(" ");
+  const ports = nodes.map((node) => (node.name === "gnd" ? "0" : node.name)).join(" ");
   return `${name.toLowerCase()} (${ports}) ${model ?? ""} ${options.sort().join(" ")}`;
 }
 
@@ -119,6 +119,8 @@ const HARD: [what: string, lines: string[]][] = [
   ["models called like those of the editor", ["V1 a 0 1", "R1 a b 1k", "Q1 b b 0 npn_1", ".model npn_1 npn(bf=33)"]],
   ["a meter that something else needs", ["V1 a 0 1", "V_r1 a r1_a_i 0", "R1 r1_a_i 0 1k", "B1 z 0 v=i(v_r1)*1k", "R2 z 0 1", ".save i(v_r1) v(z)"]],
   ["a subcircuit called like the op-amp", ["V1 a 0 1", "X1 a b b opamp", "R1 b 0 1k", ".subckt opamp p n o", "E1 o 0 p n 1e5", ".ends"]],
+  ["ground called gnd", ["V1 a GND 1", "R1 a b 1k", "R2 b gnd 1k", "C1 b 0 1n"]],
+  ["letters that only we would take for the same", ["V1 Я 0 1", "R1 Я я 1k", "R2 я 0 2k", "RЖ AbЯ 0 1k", "Rж abЯ Я 1"]],
   ["three coupled coils", ["V1 a 0 1", "R0 a c 1", "L1 c 0 1m", "L2 b 0 1m", "L3 d 0 1m", "R1 b 0 1", "R2 d 0 1", "K1 L1 L2 L3 0.9"]],
 ];
 

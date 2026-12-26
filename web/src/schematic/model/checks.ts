@@ -1,5 +1,6 @@
 /** What is wrong with a drawing. Values and topology that only need reading. */
 
+import { lowerName } from "./case";
 import type { SchematicComponent, SchematicProblem } from "../../contracts";
 import { prefixOf, shapeOf } from "./block";
 import { definitionOf, isElement } from "./catalogue";
@@ -105,16 +106,16 @@ function badName(component: SchematicComponent): SchematicProblem[] {
 
 /** Names of all elements that a component becomes. */
 function elementNames(component: SchematicComponent): string[] {
-  const name = elementName(component).toLowerCase();
+  const name = lowerName(elementName(component));
   if (component.kind === "potentiometer") return [`${name}a`, `${name}b`];
   if (component.kind === "transformer") {
-    return [name, ...windingsOf(component).map((winding) => winding.toLowerCase())];
+    return [name, ...windingsOf(component).map(lowerName)];
   }
   return [name];
 }
 
 function repeatedNames(circuit: Circuit, elements: SchematicComponent[]): SchematicProblem[] {
-  const used = new Set(circuit.probes.flatMap(({ source }) => source?.toLowerCase() ?? []));
+  const used = new Set(circuit.probes.flatMap(({ source }) => source ? lowerName(source) : []));
   return elements.flatMap((component) => {
     const names = elementNames(component);
     const taken = names.some((name) => used.has(name));
@@ -188,7 +189,7 @@ function badLabels(circuit: Circuit): SchematicProblem[] {
     const used = circuit.names.get(net) ?? "";
     const bad = labels.filter(({ name }) => !isNodeName(name));
     const ignored = labels.filter(({ name }) => {
-      const other = isGroundName(name) ? "0" : name.trim().toLowerCase();
+      const other = isGroundName(name) ? "0" : lowerName(name.trim());
       return isNodeName(name) && other !== used;
     });
     const lonely = net.pins.every(({ component }) => !isElement(component.kind));

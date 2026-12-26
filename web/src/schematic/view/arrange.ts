@@ -4,6 +4,7 @@
  * on results, so they stay where they are when a simulation ends.
  */
 
+import { lowerName } from "../model/case";
 import type { GridPoint, SchematicComponent } from "../../contracts";
 import type { Net } from "../model/connectivity";
 import { type Box, bodyOf, overlap } from "../model/geometry";
@@ -61,7 +62,7 @@ export function arrange(
     words.set(part.id, own);
   }
   for (const part of parts) {
-    const text = show(`i(${elementName(part).toLowerCase()})`);
+    const text = show(`i(${lowerName(elementName(part))})`);
     const own = words.get(part.id) ?? [];
     if (text === "") continue;
     words.set(part.id, [...own, room.choose(placesForValue(part, own, text), (one) => [boxOfWords(one)])]);

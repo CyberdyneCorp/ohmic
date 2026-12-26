@@ -4,6 +4,7 @@
  * after its most telling pin, such as `x1_out`, `q1_c` or `r1_b`.
  */
 
+import { lowerName } from "./case";
 import type { SchematicComponent } from "../../contracts";
 import { definitionOf, isElement } from "./catalogue";
 import { isGroundName, type Net } from "./connectivity";
@@ -34,10 +35,10 @@ function ownName(net: Net): string {
   const grounded = net.pins.some(({ component }) => component.kind === "ground");
   if (grounded || labels.some(isGroundName)) return "0";
   const label = labels.find(isNodeName);
-  if (label) return label.toLowerCase();
+  if (label) return lowerName(label);
   const pins = net.pins.filter(({ component }) => isElement(component.kind));
   const [best] = pins.sort((a, b) => rank(a) - rank(b));
-  return best ? `${elementName(best.component)}_${best.pin}`.toLowerCase() : "";
+  return best ? lowerName(`${elementName(best.component)}_${best.pin}`) : "";
 }
 
 /** `wanted`, or that with a number when it is in `used`, where the name is added. */

@@ -1,5 +1,6 @@
 /** The statements of each kind of component. */
 
+import { lowerName } from "./case";
 import type { SchematicComponent } from "../../contracts";
 import { shapeOf, statementOf } from "./block";
 import { definitionOf, isElement } from "./catalogue";
@@ -22,7 +23,7 @@ export class Statements {
   /** `directives` may have models, whose names are not given again. */
   constructor(directives = "") {
     const cards = directives.matchAll(/^\s*\.model\s+([^\s(]+)/gim);
-    this.#taken = new Set([...cards].map(([, name = ""]) => name.toLowerCase()));
+    this.#taken = new Set([...cards].map(([, name = ""]) => lowerName(name)));
   }
 
   add(line: string, component: string): void {
