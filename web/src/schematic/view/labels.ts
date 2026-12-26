@@ -4,17 +4,29 @@ import type { GridPoint, SchematicComponent } from "../../contracts";
 import { pinsText, shapeOf, sidesOf, summaryOfBlock } from "../model/block";
 import { definitionOf } from "../model/catalogue";
 import { type Box, bodyOf, overlap } from "../model/geometry";
-import { cleaned, valueOf } from "../model/values";
+import { engineering } from "../../units";
+import { cleaned, parseNumber, valueOf } from "../model/values";
 import { widthOfText } from "./lettering";
 import { UNIT } from "./symbols";
 
 const PREFIXES: Record<string, string> = { meg: "M", u: "µ", mil: " mil", "": "" };
 const PLAIN = /^([+-]?[\d.]+(?:e[+-]?\d+)?)(meg|[tgkmunpfa]?)$/i;
 
+/** Numbers with more letters than this were computed, and not chosen. */
+const MOST_DIGITS = 7;
+
+/** `3.69030941553353e-11` and `H` as `36.9 pH`. */
+function rounded(text: string, unit: string): string {
+  const value = parseNumber(text);
+  if (value === null) return text;
+  return engineering(value, unit).replace(/(\.\d*?)0+( |$)/, "$1$2").replace(/\.( |$)/, "$1");
+}
+
 /** `4.7k` and `Ω` as `4.7 kΩ`; anything else as it was typed. */
 export function pretty(text: string, unit: string): string {
   const [, digits, suffix = ""] = PLAIN.exec(cleaned(text)) ?? [];
   if (digits === undefined) return text;
+  if (digits.length > MOST_DIGITS || /e/i.test(digits)) return rounded(text, unit);
   const lower = suffix.toLowerCase();
   const prefix = PREFIXES[lower] ?? (lower === "t" || lower === "g" ? lower.toUpperCase() : lower);
   return `${digits} ${prefix}${unit}`.trim();
