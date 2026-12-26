@@ -1,0 +1,329 @@
+//! The events of a simulation, and that they hold what `Session` computes.
+#![allow(clippy::unwrap_used, reason = "a test fails by panicking")]
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_session::{BatchSettings, Session};
+use ohmic_wasm::{CheckReport, Column, Event, Host, Limits, Place, Request, check, simulate};
+
+/// Collects events. Its clock moves by `tick` milliseconds each time it is read.
+struct Recorder {
+    tick: f64,
+    time: Mutex<f64>,
+    events: Mutex<Vec<Event>>,
+}
+
+impl Host for Recorder {
+    fn now(&self) -> f64 {
+        let mut time = self.time.lock().unwrap();
+        *time += self.tick;
+        *time
+    }
+
+    fn emit(&self, event: Event) -> SimResult<()> {
+        self.events.lock().unwrap().push(event);
+        Ok(())
+    }
+}
+
+fn run_with(request: &Request, tick: f64) -> Vec<Event> {
+    let host = Recorder { tick, time: Mutex::new(0.0), events: Mutex::default() };
+    simulate(request, &host).unwrap();
+    host.events.into_inner().unwrap()
+}
+
+fn request(netlist: &str) -> Request {
+    Request { netlist: netlist.to_owned(), ..Request::default() }
+}
+
+fn run(netlist: &str) -> Vec<Event> {
+    run_with(&request(netlist), 1.0)
+}
+
+/// A table put together from its events: variables, columns, completeness.
+struct Collected {
+    names: Vec<String>,
+    requested: Vec<bool>,
+    columns: Vec<Column>,
+    complete: bool,
+}
+
+fn tables(events: &[Event]) -> Vec<Collected> {
+    let mut tables: Vec<Collected> = Vec::new();
+    for event in events {
+        match event {
+            Event::Table { table, variables, .. } => {
+                assert_eq!(*table, tables.len());
+                tables.push(Collected {
+                    names: variables.iter().map(|variable| variable.name.clone()).collect(),
+                    requested: variables.iter().map(|variable| variable.requested).collect(),
+                    columns: vec![Column::default(); variables.len()],
+                    complete: false,
+                });
+            }
+            Event::Rows { table, count, columns } => {
+                assert_eq!(columns.len(), tables[*table].columns.len());
+                for (all, new) in tables[*table].columns.iter_mut().zip(columns) {
+                    assert_eq!(new.real.len(), *count);
+                    all.real.extend(&new.real);
+                    if let Some(new) = &new.imaginary {
+                        assert_eq!(new.len(), *count);
+                        all.imaginary.get_or_insert_default().extend(new);
+                    }
+                }
+            }
+            Event::TableEnd { table, complete } => tables[*table].complete = *complete,
+            _ => {}
+        }
+    }
+    tables
+}
+
+fn errors(events: &[Event]) -> Vec<String> {
+    let error = |event: &Event| match event {
+        Event::Point { error, .. } | Event::AnalysisEnd { error, .. } => error.clone(),
+        _ => None,
+    };
+    events.iter().filter_map(error).collect()
+}
+
+fn codes(report: &CheckReport) -> Vec<&'static str> {
+    report.diagnostics.iter().map(|message| message.code).collect()
+}
+
+/// The decks in `examples`. Those in its folders take minutes without
+/// optimization; the tests of the WebAssembly file run them.
+fn examples() -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let entries = root.read_dir().unwrap().map(|entry| entry.unwrap().path());
+    entries.filter(|path| path.extension().is_some_and(|kind| kind == "cir")).collect()
+}
+
+/// The bits, because some results are not numbers and must be equal too.
+fn bits<'a>(values: impl IntoIterator<Item = &'a f64>) -> Vec<u64> {
+    values.into_iter().map(|value| value.to_bits()).collect()
+}
+
+/// Runs a deck both ways and compares everything exactly.
+fn compare(path: &Path) {
+    let name = path.display();
+    let text = std::fs::read_to_string(path).unwrap();
+    let events = run(&text);
+    let (session, _) = Session::parse(path.to_owned(), text, &[]);
+    let cancel = CancelToken::default();
+    let expected = session.unwrap().run_all(&BatchSettings::new(&cancel)).unwrap();
+    let mut found = tables(&events).into_iter();
+    let mut ends = events.iter().filter_map(|event| match event {
+        Event::AnalysisEnd { measurements, fourier, error, .. } => {
+            Some((measurements, fourier, error))
+        }
+        _ => None,
+    });
+    for outcome in expected.iter().flat_map(|point| &point.analyses) {
+        let (measurements, fourier, error) = ends.next().unwrap();
+        assert_eq!(*error, outcome.error.as_ref().map(ToString::to_string), "{name}");
+        let values: Vec<_> = measurements.iter().map(|found| found.value).collect();
+        let right: Vec<_> =
+            outcome.measurements.iter().map(|m| m.value.as_ref().ok().copied()).collect();
+        assert_eq!(values, right, "{name}");
+        assert_eq!(fourier.len(), outcome.fourier.len(), "{name}");
+        for table in &outcome.tables {
+            let found = found.next().unwrap();
+            assert_eq!(found.complete, table.complete, "{name}");
+            for (index, column) in table.columns.iter().enumerate() {
+                assert_eq!(found.names[index], table.info.variables[index].name, "{name}");
+                let step = table.info.values_per_cell();
+                let Column { real, imaginary } = &found.columns[index];
+                assert_eq!(bits(real), bits(column.iter().step_by(step)), "{name}: {index}");
+                if let Some(imaginary) = imaginary {
+                    assert_eq!(bits(imaginary), bits(column.iter().skip(1).step_by(2)), "{name}");
+                }
+            }
+        }
+    }
+    assert!(found.next().is_none() && ends.next().is_none(), "{name}");
+}
+
+#[test]
+fn the_examples_give_what_the_session_computes() {
+    let decks = examples();
+    assert!(decks.len() > 10);
+    for deck in decks.iter().filter(|deck| !deck.ends_with("script_load_sweep.cir")) {
+        compare(deck);
+    }
+}
+
+#[test]
+fn rows_arrive_while_the_analysis_runs() {
+    let netlist = "t\nV1 a 0 sin(0 1 1k)\nR1 a 0 1k\n.tran 1u 2m 0 1u\n";
+    let slow = run_with(&request(netlist), 1.0);
+    let rows = |events: &[Event]| {
+        events.iter().filter(|event| matches!(event, Event::Rows { .. })).count()
+    };
+    assert!(rows(&slow) > 10, "{}", rows(&slow));
+    assert!(slow.iter().any(|event| matches!(event, Event::Progress { .. })));
+    let fast = run_with(&request(netlist), 0.0);
+    assert_eq!(rows(&fast), 1);
+    assert_eq!(tables(&slow)[0].columns, tables(&fast)[0].columns);
+}
+
+#[test]
+fn a_step_sweep_runs_point_after_point() {
+    let events = run("t\n.param r=1k\nV1 a 0 1\nR1 a b {r}\nR2 b 0 1k\n.step param r list 1k 3k\n\
+                      .op\n.meas op vb find v(b)\n");
+    let labels: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Point { index, label, values, .. } => {
+                Some((*index, label.as_str(), values[0].1))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(labels, [(0, "r=1e3", 1e3), (1, "r=3e3", 3e3)]);
+    let measured: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::AnalysisEnd { measurements, .. } => measurements[0].value,
+            _ => None,
+        })
+        .collect();
+    assert!((measured[0] - 0.5).abs() < 1e-9 && (measured[1] - 0.25).abs() < 1e-9);
+}
+
+#[test]
+fn diagnostics_count_as_javascript_does() {
+    // The first sign needs two units of UTF-16 and four bytes.
+    let netlist = "\u{1f50c} t\nR1 a 0 1k\nR2 a 0 {\u{e9}}\n.op\n";
+    let report = check(&request(netlist));
+    assert!(!report.runnable);
+    let place = report.diagnostics[0].place.clone().unwrap();
+    let units: Vec<u16> = netlist.encode_utf16().collect();
+    let marked = String::from_utf16(&units[place.from..place.to]).unwrap();
+    assert!(marked.contains('\u{e9}'), "{marked:?}");
+    assert_eq!(place.line, 3);
+}
+
+#[test]
+fn includes_reach_only_the_given_files() {
+    let netlist = "t\nV1 a 0 1\n.include parts/load.inc\n.op\n";
+    let files = BTreeMap::from([("parts/load.inc".to_owned(), "R1 a 0 1k\nR2 a 0 oops\n".into())]);
+    let report = check(&Request { files, ..request(netlist) });
+    let place = report.diagnostics[0].place.clone().unwrap();
+    assert_eq!((place.file.as_deref(), place.line), (Some("parts/load.inc"), 2));
+    for path in ["/etc/hostname", "../x", "other.inc"] {
+        let report = check(&request(&format!("t\nV1 a 0 1\n.include {path}\n.op\n")));
+        assert_eq!(codes(&report), ["E0401"], "{path}");
+    }
+    let files = BTreeMap::from([("../x".to_owned(), String::new())]);
+    let report = check(&Request { files, ..request(netlist) });
+    assert_eq!((codes(&report), report.runnable), (vec!["E1103"], false));
+}
+
+#[test]
+fn what_a_page_cannot_do_is_said() {
+    let codes = |netlist: &str| {
+        let report = check(&request(netlist));
+        assert!(!report.runnable, "{netlist}");
+        assert_eq!(run(netlist).len(), 1, "{netlist}");
+        codes(&report)
+    };
+    assert_eq!(codes("t\nR1 a 0 1\n.op\n.control\nrun\n.endc\n"), ["E1101"]);
+    assert_eq!(codes("t\nR1 a 0 1\n"), ["W1101"]);
+    assert_eq!(codes("t\nR1 a 0 1\n.osdi x.osdi\n.op\n"), ["E0406"]);
+    let nothing = check(&Request { analyses: vec!["ac".into()], ..request("t\nR1 a 0 1\n.op\n") });
+    assert_eq!(nothing.diagnostics[0].code, "E1103");
+}
+
+#[test]
+fn limits_are_errors() {
+    let with =
+        |limits: Limits, netlist: &str| run_with(&Request { limits, ..request(netlist) }, 1.0);
+    let code = |events: &[Event]| match &events[0] {
+        Event::Loaded(report) => report.diagnostics.first().map(|message| message.code),
+        _ => None,
+    };
+    let steps = "t\n.param r=1\nR1 a 0 {r}\n.step param r 1 100 1\n.op\n";
+    let few = Limits { sweep_points: 50, ..Limits::default() };
+    assert_eq!(code(&with(few, steps)), Some("E1102"));
+    let small = Limits { unknowns: 2, ..Limits::default() };
+    assert_eq!(code(&with(small, "t\nR1 a b 1\nR2 b 0 1\n.op\n")), Some("E1102"));
+    let tiny = Limits { elements: 1, ..Limits::default() };
+    assert_eq!(code(&with(tiny, "t\nR1 a b 1\nR2 b 0 1\n.op\n")), Some("E0612"));
+
+    let sweep = "t\nV1 a 0 1\nR1 a 0 1\n.dc v1 0 1 1u\n.op\n";
+    let events = with(Limits { analysis_points: 1000, ..Limits::default() }, sweep);
+    assert!(errors(&events)[0].contains("1000001 points"), "{:?}", errors(&events));
+    assert_eq!(tables(&events).len(), 1, "the operating point still runs");
+
+    let long = "t\nV1 a 0 sin(0 1 1k)\nR1 a 0 1\n.tran 1u 10m 0 1u\n";
+    let events = with(Limits { values: 5000, ..Limits::default() }, long);
+    assert!(errors(&events)[0].contains("5000 numbers"), "{:?}", errors(&events));
+    let partial = &tables(&events)[0];
+    assert!(!partial.complete && partial.columns[0].real.len() > 1000);
+}
+
+#[test]
+fn saved_signals_are_marked_or_added() {
+    let rc = "t\nV1 a 0 ac 1\nR1 a b 1k\nC1 b 0 1u\n";
+    let events = run(&format!("{rc}.ac dec 5 1 1k\n.print ac v(b) vdb(b)\n"));
+    let table = &tables(&events)[0];
+    assert_eq!(table.names.last().unwrap(), "vdb(b)");
+    let marked: Vec<_> = table.names.iter().zip(&table.requested).filter(|(_, r)| **r).collect();
+    assert_eq!(marked.len(), 2);
+    assert!(table.columns[0].imaginary.is_none(), "the scale is real");
+    assert!(table.columns.last().unwrap().imaginary.is_none(), "decibels are real");
+    assert!(table.columns[1].imaginary.is_some());
+    assert_eq!(*events.last().unwrap(), Event::Finished { diagnostics: Vec::new() });
+}
+
+/// Two sources of different voltages in parallel: no analysis gives a table.
+#[test]
+fn a_failed_analysis_says_nothing_about_saved_signals() {
+    let circuit = "t\nV1 a 0 5\nV2 a 0 3\nI1 x 0 1m\nR1 x 0 1k\n.tran 1u 1m\n";
+    let last = |saves: &str| {
+        let events = run(&format!("{circuit}{saves}\n.end\n"));
+        let failed = |event: &Event| matches!(event, Event::AnalysisEnd { error: Some(_), .. });
+        assert!(events.iter().any(failed), "{events:?}");
+        let Some(Event::Finished { diagnostics }) = events.last() else { panic!("no end") };
+        diagnostics.iter().map(|found| found.message.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(last(".save v(x) v(nothing)"), Vec::<String>::new());
+    // Nothing that ran, or failed to, could have given this one.
+    assert_eq!(last(".print ac v(x)"), ["the ac results have no `v(x)`"]);
+}
+
+#[test]
+fn a_saved_signal_that_no_table_has_is_reported() {
+    let events = run("t\nV1 a 0 1\nR1 a 0 1k\n.op\n.save vdb(a) v(a)\n");
+    let Some(Event::Finished { diagnostics }) = events.last() else { panic!("no end") };
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(diagnostics[0].message.contains("vdb(a)"));
+    assert_eq!(diagnostics[0].place, None::<Place>);
+}
+
+#[test]
+fn a_failure_keeps_the_rest_of_the_results() {
+    // Two sources disagree, so no analysis has a solution.
+    let events = run("t\nV1 a 0 1\nV2 a 0 2\nR1 a 0 1\n.op\n.tran 1u 1m\n");
+    assert_eq!(errors(&events).len(), 2);
+    assert!(matches!(events.last(), Some(Event::Finished { .. })));
+}
+
+#[test]
+fn a_host_that_refuses_ends_the_simulation() {
+    struct Closed;
+    impl Host for Closed {
+        fn now(&self) -> f64 {
+            0.0
+        }
+        fn emit(&self, event: Event) -> SimResult<()> {
+            if matches!(event, Event::Rows { .. }) { Err(SimError::Cancelled) } else { Ok(()) }
+        }
+    }
+    let result = simulate(&request("t\nR1 a 0 1\n.op\n"), &Closed);
+    assert!(matches!(result, Err(SimError::Cancelled)), "{result:?}");
+}

@@ -5,14 +5,17 @@
 //! tighter [`LoadLimits`] into a [`LoadContext`].
 
 use std::fmt::Debug;
-use std::io::{Error, Read, Result};
-use std::path::{Path, PathBuf};
+use std::io::{Error, ErrorKind, Read, Result};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use ohmic_base::CancelToken;
 
 /// Largest file in bytes. This also keeps positions within 32 bits.
 pub(crate) const MAX_BYTES: u64 = 256 << 20;
+
+/// Longest name that [`plain_path`] accepts.
+const LONGEST_NAME: usize = 512;
 
 /// Finds and reads every file that a netlist names: includes, library
 /// sections and the tables of digital sources. The errors are shown to
@@ -60,6 +63,31 @@ pub fn read_ordinary(path: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// For [`NetlistFiles`] that serve a fixed set of files: checks that `path` consists of ordinary names only, and returns it without
+/// `.` parts. Signs with a meaning on some system are refused on all.
+pub fn plain_path(path: &Path) -> Result<PathBuf> {
+    let refuse = |why: &str| Err(Error::new(ErrorKind::InvalidInput, why.to_owned()));
+    let Some(text) = path.to_str() else { return refuse("the name is not valid text") };
+    if text.len() > LONGEST_NAME {
+        return refuse("the name is too long");
+    }
+    if text.contains(['\\', ':']) || text.contains(char::is_control) {
+        return refuse("a file name cannot contain `\\`, `:` or control characters here");
+    }
+    let mut clean = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(name) => clean.push(name),
+            Component::CurDir => {}
+            Component::ParentDir => return refuse("`..` is not allowed here"),
+            Component::RootDir | Component::Prefix(_) => {
+                return refuse("only relative paths are allowed here");
+            }
+        }
+    }
+    if clean.as_os_str().is_empty() { refuse("the name is empty") } else { Ok(clean) }
+}
+
 /// The most that a netlist may ask for before it is refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoadLimits {
@@ -104,5 +132,35 @@ impl Default for LoadContext {
     fn default() -> Self {
         let cancel = CancelToken::default();
         Self { files: Arc::new(AnyFile), limits: LoadLimits::default(), cancel }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_plain_relative_names_pass() {
+        for (name, expected) in [
+            ("a.lib", Some("a.lib")),
+            ("./models//b/./c.inc", Some("models/b/c.inc")),
+            ("with space.inc", Some("with space.inc")),
+            ("..a", Some("..a")),
+            ("", None),
+            (".", None),
+            ("..", None),
+            ("../a", None),
+            ("a/../b", None),
+            ("/etc/passwd", None),
+            ("//etc/passwd", None),
+            ("C:\\x", None),
+            ("C:x", None),
+            ("..\\x", None),
+            ("a\0b", None),
+            ("a\nb", None),
+        ] {
+            assert_eq!(plain_path(Path::new(name)).ok(), expected.map(PathBuf::from), "{name:?}");
+        }
+        assert!(plain_path(Path::new(&"a".repeat(LONGEST_NAME + 1))).is_err());
     }
 }

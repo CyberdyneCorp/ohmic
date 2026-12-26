@@ -1,4 +1,5 @@
-//! Runs many points on several threads and hands them back in order.
+//! Runs many points on several threads and hands them back in order. WebAssembly
+//! in a browser has no threads, so points run one after another there.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -8,6 +9,7 @@ use ohmic_device::AnalysisSpec;
 use ohmic_engine::DenseSolver;
 use ohmic_measure::Measurement;
 use ohmic_results::{Progress, Table};
+#[cfg(not(target_family = "wasm"))]
 use rayon::prelude::*;
 
 use crate::{FourierOutcome, Variation};
@@ -28,6 +30,7 @@ impl BatchObserver for () {}
 #[derive(Clone, Copy)]
 pub struct BatchSettings<'a> {
     /// Number of worker threads. Zero means one for each CPU core.
+    /// WebAssembly always has one.
     /// Results never depend on it.
     pub jobs: usize,
     /// Names of the analyses to run, such as `tran`. Empty means all in the
@@ -113,6 +116,7 @@ impl PointOutcome {
 
 /// Points computed for each thread before results are delivered. More would
 /// hold more results in memory; fewer would leave threads waiting more often.
+#[cfg(not(target_family = "wasm"))]
 const POINTS_PER_THREAD: usize = 8;
 
 /// Starts `jobs` worker threads, or one for each core if that is zero.
@@ -129,7 +133,6 @@ pub(crate) fn execute(
     work: impl Fn(usize, &Variation) -> PointOutcome + Sync,
     mut deliver: impl FnMut(PointOutcome) -> SimResult<()>,
 ) -> SimResult<()> {
-    let pool = pool(settings.jobs)?;
     let done = AtomicUsize::new(0);
     let compute = |(index, variation): (usize, &Variation)| {
         if let Err(error) = settings.cancel.check() {
@@ -140,17 +143,44 @@ pub(crate) fn execute(
         settings.observer.finished(done.fetch_add(1, Ordering::Relaxed) + 1, points.len());
         outcome
     };
+    let deliver = |outcomes: Vec<PointOutcome>| outcomes.into_iter().try_for_each(&mut deliver);
+    #[cfg(not(target_family = "wasm"))]
+    return on_threads(points, settings.jobs, compute, deliver);
+    #[cfg(target_family = "wasm")]
+    return in_turn(points, compute, deliver);
+}
+
+/// Calls `compute` for every point on `jobs` threads, and `deliver` with a few
+/// outcomes at a time in the order of `points`.
+#[cfg(not(target_family = "wasm"))]
+fn on_threads(
+    points: &[Variation],
+    jobs: usize,
+    compute: impl Fn((usize, &Variation)) -> PointOutcome + Sync,
+    mut deliver: impl FnMut(Vec<PointOutcome>) -> SimResult<()>,
+) -> SimResult<()> {
+    let pool = pool(jobs)?;
     let size = pool.current_num_threads() * POINTS_PER_THREAD;
     for (number, chunk) in points.chunks(size).enumerate() {
         let first = number * size;
-        let outcomes: Vec<PointOutcome> = pool.install(|| {
+        let outcomes = pool.install(|| {
             // One point per task: points take milliseconds or more.
             let points = chunk.par_iter().enumerate().with_max_len(1);
             points.map(|(offset, variation)| compute((first + offset, variation))).collect()
         });
-        outcomes.into_iter().try_for_each(&mut deliver)?;
+        deliver(outcomes)?;
     }
     Ok(())
+}
+
+/// Calls `compute` and `deliver` for one point after another.
+#[cfg(any(test, target_family = "wasm"))]
+fn in_turn(
+    points: &[Variation],
+    compute: impl Fn((usize, &Variation)) -> PointOutcome,
+    mut deliver: impl FnMut(Vec<PointOutcome>) -> SimResult<()>,
+) -> SimResult<()> {
+    points.iter().enumerate().try_for_each(|point| deliver(vec![compute(point)]))
 }
 
 #[cfg(test)]
@@ -159,6 +189,18 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn points_in_turn_are_delivered_in_order_until_an_error() {
+        let compute = |(index, point): (usize, &Variation)| PointOutcome::new(index, point.clone());
+        let mut seen = Vec::new();
+        let result = in_turn(&points(5), compute, |outcomes| {
+            seen.extend(outcomes.iter().map(|outcome| outcome.index));
+            if seen.len() == 3 { Err(SimError::Cancelled) } else { Ok(()) }
+        });
+        assert!(matches!(result, Err(SimError::Cancelled)));
+        assert_eq!(seen, [0, 1, 2]);
+    }
 
     fn points(count: usize) -> Vec<Variation> {
         (0..count).map(|k| Variation::of_parameters(vec![("x".to_owned(), k as f64)])).collect()

@@ -1,0 +1,1 @@
+{"run":1,"status":"failed","message":null,"title":"Two sources that disagree","diagnostics":[],"analyses":[{"name":"op"}],"progress":{"fraction":1,"point":0,"analysis":0,"fallback":null},"points":[{"index":0,"label":"","values":[],"error":null,"analyses":[{"measurements":[],"fourier":[],"error":"the circuit has no unique solution at `v2`"}]}],"sets":[]}

@@ -51,6 +51,7 @@ Dependencies point down only.
 | 6 | `ohmic-session` | Load, run, sweep, alter: the public library API |
 | 6 | `ohmic-control` | `.control` scripts |
 | 7 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
+| 7 | `ohmic-wasm` | The simulator as a WebAssembly library, for the page in `web` |
 | later | `ohmic-xspice`, `ohmic-rf`, `ohmic-capi`, `ohmic-py`, `ohmic-cider` | One milestone each |
 
 **Device contract.** A device returns its static current `f`, its charge `q`, and their
@@ -120,6 +121,12 @@ not trusted: file access goes through one trait, `NetlistFiles`, and compiling a
 has limits and can be stopped. Server-Sent Events carry live results, because news only flows to the
 client, plain HTTP passes proxies, and a client can continue after a break.
 
+**Web page.** `ohmic-wasm` compiles the session API to WebAssembly, and `web` puts a schematic editor, a netlist
+editor and an oscilloscope around it. GitHub Pages serves it as static files and cannot send the headers that shared
+memory needs, so there is one thread: a simulation runs in a worker, and stopping it ends the worker. The page has no
+scripts, sweeps on several cores or compiled models. Every example deck is compared with the native program.
+`.github/workflows/pages.yml` tests the page for every pull request and publishes it from `main`.
+
 ### Coverage of the ngspice examples
 
 A survey of 444 netlists with scripts from the examples and regression tests of ngspice. "Runs" means that `ohmic run`
@@ -173,6 +180,7 @@ not edit the same files.
 | Results | `results`, `measure` | M1 |
 | Terminal | `tui` | M1 |
 | Server | `server` | after M1 |
+| Web page | `wasm`, `web` | after M1 |
 | Command line and docs | `session`, `cli`, `docs` | M1 |
 | GPU | `gpu` | M2 |
 | Mixed-signal, scripts, compiled models | `event`, `control`, `osdi` | M3 to M6 |
@@ -187,6 +195,7 @@ not edit the same files.
 | Golden | Raw vectors from pinned ngspice, compared by numeric tolerance |
 | Fuzz | Lexer, parser, expressions, raw files |
 | Terminal | Headless Termite snapshots |
+| Web page | WebAssembly against the native program on every example; journeys in Chromium |
 
 ngspice is a development tool only. RustSpice's 878 decks are not copied: its authors ask that
 they stay out of distributions until their origin is confirmed.

@@ -88,6 +88,45 @@ bench-compare *args:
     python3 tools/bench_compare.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
     python3 tools/bench_sweep.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic"
 
+# Install what the web page needs besides Rust and Node.
+[group('web')]
+web-setup:
+    rustup target add wasm32-unknown-unknown
+    cargo install --locked wasm-bindgen-cli --version "$(sed -n '/^name = "wasm-bindgen"$/{n;s/version = "\(.*\)"/\1/p}' Cargo.lock)"
+    npm --prefix web ci
+
+# Build the web page with the simulator into web/dist.
+[group('web')]
+web-build:
+    npm --prefix web run build
+
+# Serve the built web page at http://localhost:4173/ohmic/.
+[group('web')]
+web-preview:
+    npm --prefix web run preview
+
+# Lint the WebAssembly interface, which the other checks do not compile.
+[group('web')]
+web-lint:
+    cargo clippy --locked -p ohmic-wasm --target wasm32-unknown-unknown -- -D warnings
+
+# Test the web page: types, units, and WebAssembly against the native simulator.
+[group('web')]
+web-test:
+    npm --prefix web run wasm
+    npm --prefix web run check
+    npm --prefix web test
+    npm --prefix web run test:wasm
+
+# Build the web page and test it in Chromium.
+[group('web')]
+web-e2e: web-build
+    cd web && npx playwright install chromium && npm run test:e2e
+
+# Everything for the web page, as CI runs it.
+[group('web')]
+web-ci: web-lint web-test web-e2e
+
 # Everything CI runs, in the order that fails fastest.
 [group('quality')]
 ci: fmt-check lint test doc-check

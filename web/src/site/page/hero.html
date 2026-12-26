@@ -1,0 +1,74 @@
+<section class="instrument" id="top" aria-labelledby="name" data-demo="instrument">
+  <div class="instrument-screen" data-slot="tube"></div>
+  <div class="instrument-front">
+    <div class="instrument-plate">
+      <h1 id="name">Ohmic</h1>
+      <p>A SPICE circuit simulator written in Rust, and here compiled to WebAssembly. Turn a knob: the circuit on this panel is simulated again.</p>
+    </div>
+    <div class="instrument-choice" data-slot="choice"></div>
+    <div class="instrument-circuit">
+      <svg data-circuit="ringing" viewBox="0 0 300 130" role="img" aria-label="A pulse source, a resistor and an inductor in series, and a capacitor to ground">
+        <g class="wire">
+          <path d="M40 34V20h30M130 20h30M220 20h30v14M40 94v4M250 94v4" />
+          <use href="#s-v" width="60" height="40" transform="translate(60 34) rotate(90)" />
+          <use href="#s-r" x="70" width="60" height="40" />
+          <use href="#s-l" x="160" width="60" height="40" />
+          <use href="#s-c" width="60" height="40" transform="translate(270 34) rotate(90)" />
+          <use href="#s-ground" x="25" y="98" width="30" height="18" />
+          <use href="#s-ground" x="235" y="98" width="30" height="18" />
+          <path d="M250 20h22" />
+        </g>
+        <circle class="node node-1" cx="40" cy="20" r="4" />
+        <circle class="node node-2" cx="272" cy="20" r="4" />
+        <text x="100" y="52" text-anchor="middle" data-value="0"></text>
+        <text x="190" y="52" text-anchor="middle">10 mH</text>
+        <text x="226" y="69" text-anchor="end" data-value="1"></text>
+        <text x="66" y="69">5 V pulse</text>
+      </svg>
+      <svg data-circuit="clipping" viewBox="0 0 300 130" role="img" aria-label="A sine source and a resistor, with a capacitor, one diode and two diodes in series to ground" hidden>
+        <g class="wire">
+          <path d="M30 34V20h20M110 20h162M30 94v4M140 20v14M140 94v4M195 20v14M195 94v4M250 20v6" />
+          <use href="#s-v" width="60" height="40" transform="translate(50 34) rotate(90)" />
+          <use href="#s-r" x="50" width="60" height="40" />
+          <use href="#s-c" width="60" height="40" transform="translate(160 34) rotate(90)" />
+          <use href="#s-d" width="60" height="40" transform="translate(215 34) rotate(90)" />
+          <use href="#s-d" width="36" height="24" transform="translate(238 98) rotate(-90)" />
+          <use href="#s-d" width="36" height="24" transform="translate(238 62) rotate(-90)" />
+          <path d="M30 98h220" />
+          <use href="#s-ground" x="125" y="98" width="30" height="18" />
+        </g>
+        <circle class="node node-1" cx="30" cy="20" r="4" />
+        <circle class="node node-2" cx="272" cy="20" r="4" />
+        <text x="80" y="52" text-anchor="middle">2.2 kΩ</text>
+        <text x="54" y="82" data-value="0"></text>
+        <text x="122" y="82" text-anchor="end" data-value="1"></text>
+      </svg>
+      <svg data-circuit="astable" viewBox="0 0 300 130" role="img" aria-label="Two transistors, each with its base coupled to the collector of the other through a capacitor" hidden>
+        <g class="wire">
+          <path d="M60 8h180M60 44v28M115 44v8l87 40M185 44v8L98 92M240 44v28" />
+          <use href="#s-r" width="36" height="24" transform="translate(72 8) rotate(90)" />
+          <use href="#s-r" width="36" height="24" transform="translate(127 8) rotate(90)" />
+          <use href="#s-r" width="36" height="24" transform="translate(197 8) rotate(90)" />
+          <use href="#s-r" width="36" height="24" transform="translate(252 8) rotate(90)" />
+          <use href="#s-c" x="60" y="33.7" width="55" height="36.6" />
+          <use href="#s-c" x="185" y="33.7" width="55" height="36.6" />
+          <use href="#s-q" width="60" height="40" transform="translate(102 72) scale(-1 1)" />
+          <use href="#s-q" width="60" height="40" transform="translate(198 72)" />
+          <use href="#s-ground" x="45" y="112" width="30" height="18" />
+          <use href="#s-ground" x="225" y="112" width="30" height="18" />
+        </g>
+        <circle class="node node-1" cx="60" cy="52" r="4" />
+        <circle class="node node-2" cx="115" cy="52" r="4" />
+        <text x="150" y="31" text-anchor="middle" data-value="0"></text>
+        <text x="150" y="118" text-anchor="middle" data-value="1"></text>
+        <text x="30" y="31" text-anchor="middle">1 kΩ</text>
+      </svg>
+    </div>
+    <div class="instrument-knobs" data-slot="knobs"></div>
+    <div class="instrument-doors">
+      <a class="button button-run" href="#/simulator">Open the simulator</a>
+      <a class="button" href="#/simulator" data-open>Edit this circuit</a>
+    </div>
+  </div>
+  <div class="instrument-status" data-slot="status"></div>
+</section>
