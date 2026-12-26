@@ -1,0 +1,18 @@
+Ring oscillator of three CMOS inverters
+Vdd vdd 0 3
+M1 b a 0 0 mn w=2u l=0.5u ad=2p as=2p
+M2 b a vdd vdd mp w=5u l=0.5u ad=5p as=5p
+M3 c b 0 0 mn w=2u l=0.5u ad=2p as=2p
+M4 c b vdd vdd mp w=5u l=0.5u ad=5p as=5p
+M5 a c 0 0 mn w=2u l=0.5u ad=2p as=2p
+M6 a c vdd vdd mp w=5u l=0.5u ad=5p as=5p
+C1 a 0 20f
+C2 b 0 20f
+C3 c 0 20f
+.model mn nmos(level=1 vto=0.6 kp=120u lambda=0.05 gamma=0.4 phi=0.7 tox=10n cgso=0.3n cgdo=0.3n cj=0.5m)
+.model mp pmos(level=1 vto=-0.7 kp=45u lambda=0.05 gamma=0.4 phi=0.7 tox=10n cgso=0.3n cgdo=0.3n cj=0.5m)
+Ik 0 a pulse(0 100u 0.1n 0.05n 0.05n 0.2n 1)
+.options moscharge=conserving
+.pss 1.8g 20n a 1000 9
+.hb 1.8g 20 osc=a
+.end

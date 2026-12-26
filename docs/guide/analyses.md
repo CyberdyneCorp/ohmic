@@ -127,6 +127,145 @@ D1 out 0  dm
 - Doubling the signal multiplies second-order results by four and third-order results by eight. This holds only
   while the signal is small beside the 26 mV of a junction; use `.tran` for larger ones.
 
+## Periodic steady state
+
+These analyses find the state in which a circuit repeats itself, without waiting until it has settled. The netlists in
+[`examples/periodic`](../../examples/periodic) and `examples/script_tuning.cir` show what they are good for, with results that agree with ngspice.
+
+| Statement | Method |
+| --- | --- |
+| `.pss frequency settling_time node points harmonics [iterations [tolerance]] [uic]` | Shooting |
+| `.hb f1 harmonics [points [iterations]] [f2=... [harmonics2=...] [order=...]] [osc=node]` | Harmonic balance |
+
+- `.pss` has the form of ngspice. As there, `harmonics` counts the constant part: 6 means up to the fifth. In `.hb`
+  it is the highest harmonic. `iterations` is 50 unless given, and `tolerance` 1e-3.
+- Whether a circuit is driven or oscillates by itself follows from its sources. In a driven circuit, every source has to
+  repeat with the frequency given. For an oscillator that frequency is a first guess, and `node` (or
+  `element#branch`) is where the oscillation shows. `.hb` finds an oscillation only with `osc`.
+- A source with a delay counts as periodic from its start on. `.hb`, and `.pss` without settling time, wait for it. If the
+  settling time of `.pss` ends before a source has started, this is an error. A warning tells of a source that
+  was active before and changes again later, such as a supply that is switched off. The next kick of an oscillator needs none.
+  Only the corners of `pulse`, `pwl`, `exp` and the delay of `sin` tell; a step made by an expression in `time` can escape.
+- `trnoise` and `trrandom` never repeat, so they are an error with these analyses.
+- `f2` adds a second tone, which need not have a common period with the first. Products `a f1 + b f2` are kept up
+  to `harmonics` of the first tone, `harmonics2` of the second, and `order` for the sum of both numbers.
+- `points` per period below twice the highest harmonic plus one are raised, with a warning.
+- MOS transistors of level 1 always use the [conserving gate charge](accuracy.md#charge-on-floating-mos-gates) here.
+  A warning tells when that differs from `.tran`; `.options moscharge=conserving` makes both the same.
+- Results are `pss` and `hbtime` (waveforms over one period), `pssfreq` and `hb` (peak amplitudes by frequency, as complex
+  numbers), `pssinfo` and `hberror` (quality, below). These are also the names for `.meas`. For `.print` they are
+  `pss` and `hb`. There is no `hbtime` for two tones.
+
+| Question | `.pss` | `.hb` |
+| --- | --- | --- |
+| Two tones | No | Yes |
+| Edges, switches | Good | Poor: hundreds of harmonics, or no solution |
+| Relaxation oscillators | Good with enough `points`, see [below](#shooting) | Poor: hundreds of harmonics, or an error |
+| Smooth waveforms, small distortion | Good; the error falls with the square of the step | Best; every harmonic more divides the error |
+| Weakly damped resonance far above the fundamental | Slow | Slow, or no solution |
+| Crystal oscillators | Up to 300 `iterations` | Fast, with a good first guess of the frequency |
+| Is the state stable? | Yes, `stable` | Not told |
+
+The two share nothing but the device models. If both give the same amplitudes, they are right.
+
+### Shooting
+
+```spice deck
+Supply with a slow filter
+V1 in 0 sin(0 12 50)
+D1 in out dm
+C1 out 0 4700u
+R1 out 0 100
+.model dm d(is=1n n=1.8 rs=0.05)
+.pss 50 0 out 200 10
+.meas pss ripple pp v(out)
+.meas pssinfo steady find stable
+.end
+```
+
+`.pss` looks for a state that comes back after one period. It first runs a transient analysis for `settling_time`, which
+only has to bring the circuit near its steady state and may be 0 for driven circuits. An oscillator needs time to
+start, or `uic` with initial values. Time is saved where a circuit settles slowly, as with filters, bias
+networks and resonators. One that settles in a few periods is as fast or faster in `.tran`.
+
+`pssinfo` holds single values:
+
+| Name | Meaning |
+| --- | --- |
+| `frequency` | The fundamental frequency |
+| `error` | Estimated error of the time steps: the most by which an amplitude is off, relative to the largest value of its signal, or that of the frequency |
+| `stable` | 1 if the circuit returns to this state after a small disturbance. With 0, no real circuit and no `.tran` stays in it. 0.5 if a multiplier of an oscillator is too close to 1 to tell |
+| `multiplier1`, ... | How many times larger a small disturbance is after a period, for up to ten kinds of disturbance (sizes of the Floquet multipliers) |
+| `angle1`, ... | The angles of these multipliers in degrees. 180 means that the disturbance changes its sign every period, others that it turns |
+| `phase` | Only for an oscillator: the multiplier of its phase. The exact value is 1, and the distance from it tells how good the other multipliers are. A smaller `reltol` or more `points` improve it |
+
+- `points` is the least number of time steps in a period. Corners of waveforms get steps of their own, there are at least 8
+  steps per period of the highest harmonic, and steps are divided until `error` is within `reltol`.
+- `tolerance` limits the last correction of the state, relative to the largest value in the period.
+- A frequency guess that is too low by a whole factor still gives the true fundamental, if it is the true one within the
+  first 24 harmonics.
+- A driven circuit that repeats only after two or more periods has no stable state with the period given, and `stable` is 0
+  then. Ask for a half or a third of the frequency.
+- Relaxation oscillators need steps that resolve their edges. A Schmitt trigger of 4.6 kHz with edges of about 1 us converges
+  with 2000 `points` or more, and not always with 200 or 400. If its edges take 10 ns, most attempts fail, also with 8000.
+  This is an error, never a wrong result; use `.tran` then.
+- An ideal inductor across a voltage source keeps any direct current it once had, so there is no single steady state. This
+  is an error; a small series resistance helps. So is an oscillation that dies out.
+- Oscillators with crystals take thousands of periods to settle, which `.pss` saves, but may need more than 50
+  `iterations`. Circuits with a weakly damped resonance far above the fundamental need many steps: use a `reltol` of 1e-3 for them.
+- The effort grows with the number of capacitors and inductors: about 1 s with 400 charges, 15 to 30 s with 1600.
+
+### Harmonic balance: are there enough harmonics?
+
+`.hb` estimates its own error with twice the harmonics and points, and reports it in the table `hberror`. Each error is that of
+the worst node or branch, as a share of half its swing. The table also has `frequency`, that of the first tone, which an
+oscillator finds.
+
+| Column | Meaning | If it is too large |
+| --- | --- | --- |
+| `truncation` | Change of the amplitudes shown, if the harmonics left out were there | More `harmonics` |
+| `aliasing` | Change of the amplitudes shown, with more points in time | More `points` |
+| `omitted` | Largest amplitude that was left out, which the waveforms lack | More `harmonics` |
+
+These are estimates, not bounds. They look only near the solution: with few harmonics the true error has been three times as
+large, and much more for relaxation oscillators. A value near or above 1 means that the result is of no use. The values
+are not numbers if the check would take more than 2 GiB.
+
+Warnings tell of the following:
+
+| Warning about | Limit |
+| --- | --- |
+| `truncation`, `aliasing` | 1 % |
+| `omitted` | 10 %, as every waveform with corners lacks some harmonics |
+| A source whose harmonics up to the highest hold too little of its alternating power, such as a short pulse. It may then not even switch a device | 90 % |
+| An oscillator that moves with another frequency or amplitude in a short transient analysis from the solution on | 1 %; from 10 % on it is an error, which tells the frequency seen |
+
+The harmonics of `pulse` and `pwl` sources are exact, however short the pulse is. A narrow pulse still needs harmonics
+up to about the reciprocal of its width, or `.pss`.
+
+```spice deck
+Rectifier in its steady state
+V1 in 0 sin(0 5 10k)
+D1 in out dm
+C1 out 0 1u
+R1 out 0 1k
+.model dm d(is=1n n=1.8 rs=0.5)
+.hb 10k 60
+.meas hbtime ripple pp v(out)
+.meas hberror lost find truncation
+.end
+```
+
+Limits of harmonic balance:
+
+- Relaxation oscillators and very long chains of gates may not converge. With too few harmonics their equations also have
+  solutions that are no oscillation of the circuit; these are refused.
+- The node after `osc` has to show the fundamental. One with only even harmonics, such as the common emitter of a pair, is an
+  error.
+- A solution is not checked for stability. A circuit with several steady states gives one of them.
+- An oscillator is first followed for some periods. If its bias takes hundreds of periods to settle, as with crystals, no
+  oscillation shows, and the frequency given has to be good: within 0.02 % for `examples/oscillators/pierce_crystal.cir`.
+
 ## Choosing what to keep
 
 `.save v(out) i(V1)` keeps only these columns, in every analysis. In the results of `.op`, `.dc` and `.tran`, expressions

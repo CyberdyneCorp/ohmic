@@ -130,13 +130,14 @@ impl Stepper {
         }
         let reaches = self.time + self.step >= corner - spacing;
         // A rejected step has to become shorter, so it must not be stretched
-        // to the corner again.
-        let lands = reaches && self.state != State::Retry;
+        // to the corner again, unless nothing shorter is left.
+        let shortest = self.limits.shortest;
+        let lands = reaches && (self.state != State::Retry || remaining <= shortest);
         if lands {
             self.uncut = self.step;
             self.step = remaining;
         } else if reaches {
-            self.step = self.step.min(remaining / 2.0);
+            self.step = self.step.min((remaining / 2.0).max(shortest));
         } else if self.state == State::Smooth && EQUALISE * self.step > remaining {
             self.uncut = self.step;
             self.step = remaining / 2.0;
@@ -158,10 +159,11 @@ impl Stepper {
         Proposal { time: corner, step: self.step, order: proposal.order, corner: true }
     }
 
-    /// Moves on to `proposal` and plans the next step.
+    /// Moves on to `proposal` and plans the next step, which is never so short
+    /// that time stands still.
     pub(crate) const fn accept(&mut self, proposal: &Proposal, next_step: f64, next_order: u32) {
         self.time = proposal.time;
-        self.step = next_step;
+        self.step = next_step.max(self.limits.shortest);
         if proposal.corner {
             self.state = State::Corner;
             self.order = 1;

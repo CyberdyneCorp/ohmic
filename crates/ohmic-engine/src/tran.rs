@@ -81,6 +81,16 @@ pub(crate) fn run(
     uic: bool,
     run: &mut Run<'_>,
 ) -> SimResult<()> {
+    run_to_end(circuit, window, uic, run).map(|_| ())
+}
+
+/// Runs `.tran` and returns the solution at the stop time.
+pub(crate) fn run_to_end(
+    circuit: &Circuit,
+    window: &Window,
+    uic: bool,
+    run: &mut Run<'_>,
+) -> SimResult<Solution> {
     let mut newton = Newton::new(circuit)?;
     let (solution, charge) = if uic {
         let (solution, charge) = initial_state(circuit, &mut newton)?;
@@ -101,7 +111,7 @@ pub(crate) fn run(
     let work = &mut newton.work;
     work.start_iterations = std::mem::take(&mut work.iterations);
     if let Some(events) = &mut newton.events {
-        events.begin(&solution.x);
+        events.begin(&solution.x, uic);
     }
 
     let scale = output::scale("time", Quantity::Time);
@@ -139,7 +149,8 @@ pub(crate) fn run(
         writer.progress(run, time / window.stop);
     }
     run.observer.progress(&Progress::Finished(march.newton.work));
-    run.sink.end()
+    run.sink.end()?;
+    Ok(march.solution)
 }
 
 /// The state at time zero under `uic`: node voltages from `.ic`, inductor
@@ -252,8 +263,8 @@ impl March<'_> {
         })
     }
 
-    /// Whether `solution` causes a digital event whose effect falls inside the
-    /// step. Then a shorter step is planned.
+    /// Whether `solution` causes an event whose effect falls inside the step, or
+    /// the event side cannot follow it. Then a shorter step is planned.
     fn causes_event(&mut self, proposal: &Proposal, solution: &Solution) -> bool {
         let events = self.newton.events.as_ref();
         let end = events.and_then(|events| events.inspect(proposal.time, &solution.x));
@@ -347,8 +358,11 @@ impl March<'_> {
 
     fn accept(&mut self, proposal: &Proposal, solution: Solution, step: f64, order: u32) {
         self.spare = Some(std::mem::replace(&mut self.solution, solution));
-        let events = self.newton.events.as_mut();
-        let turns = events.is_some_and(|events| events.accept(proposal.time, &self.solution.x));
+        let (mut turns, mut step) = (false, step);
+        if let Some(events) = &mut self.newton.events {
+            turns = events.accept(proposal.time, &self.solution.x, proposal.corner);
+            step = step.min(events.longest_step());
+        }
         let charge = &mut self.newton.evaluation.q;
         self.history.push(proposal.time, &self.solution.x, charge, &mut self.rates);
         let proposal = Proposal { corner: proposal.corner || turns, ..*proposal };

@@ -35,7 +35,7 @@ deck is `-`. Numbers take SPICE suffixes, such as `4.7k`.
 degrees Celsius, here and in the options of `sweep`. `run` also takes `--no-script` and `--allow-shell`, which
 [Scripts](scripts.md) explains.
 
-Threads speed up sweeps only. A single point runs on one thread. Results are the same for any
+Threads speed up sweeps, and `.hb` and `.pss` in large circuits. Otherwise a single point runs on one thread. Results are the same for any
 number of threads.
 
 ## Sweeps

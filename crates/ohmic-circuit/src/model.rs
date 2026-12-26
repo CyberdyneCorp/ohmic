@@ -13,7 +13,7 @@ use crate::scope::{ScopeId, Scopes};
 use crate::vendor_model::CardDefaults;
 
 /// Model types and the names they have in other simulators.
-const KINDS: [(&str, &str); 20] = [
+const KINDS: [(&str, &str); 22] = [
     ("d", "d"),
     ("npn", "npn"),
     ("pnp", "pnp"),
@@ -35,6 +35,8 @@ const KINDS: [(&str, &str); 20] = [
     ("cap", "c"),
     ("l", "l"),
     ("ind", "l"),
+    ("ltra", "ltra"),
+    ("urc", "urc"),
 ];
 
 /// The usual name of a built-in type.
@@ -157,12 +159,19 @@ impl Scopes {
         }
         let built_in = built_in.map(|known| channel(&kind.text, known, &mut flat.positional));
         let mut complete = true;
+        let mut params = base.as_ref().map(|base| base.params.clone()).unwrap_or_default();
         for extra in flat.positional {
+            // Words such as `nocontrol`. The model says what it makes of them.
+            if let Value::Word(word) = &extra
+                && built_in == Some("ltra")
+            {
+                params.set(word.text.clone(), ParamValue::Number(1.0));
+                continue;
+            }
             complete = false;
             let message = "a model parameter is written as `name=value`";
             self.error(code::TRAILING_TEXT, message, extra.span());
         }
-        let mut params = base.as_ref().map(|base| base.params.clone()).unwrap_or_default();
         let full_name = format!("{}{name}", self[scope].path);
         let base = base.and_then(|base| self.card_defaults.get(&base.name).copied());
         let mut defaults = base.unwrap_or_default();

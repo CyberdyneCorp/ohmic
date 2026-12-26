@@ -18,6 +18,7 @@ ohmic-bsim = { version = "0.1.0", path = "crates/ohmic-bsim" }
 ohmic-syntax = { version = "0.1.0", path = "crates/ohmic-syntax" }
 ohmic-circuit = { version = "0.1.0", path = "crates/ohmic-circuit" }
 ohmic-engine = { version = "0.1.0", path = "crates/ohmic-engine" }
+ohmic-rf = { version = "0.1.0", path = "crates/ohmic-rf" }
 ohmic-osdi = { version = "0.1.0", path = "crates/ohmic-osdi" }
 ohmic-measure = { version = "0.1.0", path = "crates/ohmic-measure" }
 ohmic-session = { version = "0.1.0", path = "crates/ohmic-session" }

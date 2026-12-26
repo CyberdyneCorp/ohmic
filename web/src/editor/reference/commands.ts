@@ -72,6 +72,18 @@ const ANALYSES: Row[] = [
     ".disto dec ${10} ${1k} ${1meg}",
   ],
   [
+    "pss",
+    ".pss frequency settling_time node points harmonics [iterations [tolerance]] [uic]",
+    "The steady state over one period, by shooting. In an oscillator the frequency is a first guess.",
+    ".pss ${1k} ${0} ${out} 200 10",
+  ],
+  [
+    "hb",
+    ".hb f1 harmonics [points [iterations]] [f2=] [harmonics2=] [order=] [osc=node]",
+    "The steady state by harmonic balance, for one tone, two tones, or an oscillator with osc.",
+    ".hb ${1k} ${10}",
+  ],
+  [
     "step",
     ".step [dec|oct] param name start stop increment|points  or  param name list values",
     "Repeats all analyses for several values of a parameter, a source, R, C, L or temp.",

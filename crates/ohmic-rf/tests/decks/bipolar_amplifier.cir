@@ -1,0 +1,16 @@
+Common emitter amplifier with a large signal
+Vcc vcc 0 12
+V1 in 0 sin(0 0.1 1meg)
+Rs in a 600
+C1 a b 1n
+R1 vcc b 47k
+R2 b 0 10k
+Q1 c b e qn
+Rc vcc c 3.3k
+Re e 0 1k
+Ce e 0 1n
+Cl c 0 10p
+.model qn npn(is=1e-15 bf=200 vaf=80 ikf=0.1 cje=8p cjc=4p tf=0.4n tr=50n rb=20 re=0.2 rc=1)
+.pss 1meg 200u c 1000 9
+.hb 1meg 20
+.end

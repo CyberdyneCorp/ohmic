@@ -1,0 +1,12 @@
+Diode mixer
+* Both tones are multiples of 1 MHz, so that a transient analysis can settle to
+* a common period. No two of the products kept coincide.
+V1 lo 0 sin(0.3 0.8 10meg)
+V2 a lo sin(0 0.05 11meg)
+Rs a b 50
+D1 b out dm
+R1 out 0 300
+C1 out 0 100p
+.model dm d(is=1e-12 n=1.1 rs=5 cjo=1p)
+.hb 10meg 16 f2=11meg harmonics2=3 order=16
+.end

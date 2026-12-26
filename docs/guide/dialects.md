@@ -92,7 +92,11 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `PWL` with relative times, `+1u` | – | Yes | Yes |
 | `AM(amplitude offset fm fc delay)` | Yes | – | – |
 | `PULSE` and `SINE` with a number of cycles | – | – | Error |
-| `U` digital devices, `T` lines, `Z` transistors, `A` devices of LTspice | – | Error | Error |
+| `T` lines with `Z0` and `TD`, or `F` and `NL` | Yes | Yes | Yes |
+| `T` lines with a length (`L`, `LEN`) or losses | Error | Error | – |
+| `O` and `U` lines with `ltra` and `urc` models | – | – | Yes |
+| `U` lines of HSPICE, `U` digital devices of PSpice | Error | Error | – |
+| `Z` transistors, `A` devices of LTspice | – | Error | Error |
 
 ### Models
 

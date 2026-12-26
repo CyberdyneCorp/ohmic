@@ -5,9 +5,11 @@ use std::fmt::Write;
 
 use ohmic_base::{Dialect, SourceId, Span};
 use ohmic_measure::{FourierOptions, evaluate, fourier};
+use ohmic_results::Quantity;
 
 use super::vectors::real;
 use super::{Done, Interpreter};
+use crate::lexer::words;
 use crate::number::{general, scientific};
 use crate::value::Vector;
 
@@ -39,7 +41,12 @@ impl Interpreter<'_> {
                 constants.insert(vector.name.clone(), value);
             }
         }
-        let table = plot.table(&vectors);
+        let mut table = plot.table(&vectors);
+        // In ngspice `sp` stands for spectra: of `fft`, `pss` and `hb` too.
+        let is_spectrum = plot.scale().is_some_and(|scale| scale.quantity == Quantity::Frequency);
+        if is_spectrum && words(text).first().is_some_and(|word| word == "sp") {
+            table.info.analysis = "sp";
+        }
         let nowhere = Span::new(SourceId(0), 0, 0);
         let (results, problems) =
             evaluate(&[(text.to_owned(), nowhere)], &table, &constants, Dialect::Ngspice);

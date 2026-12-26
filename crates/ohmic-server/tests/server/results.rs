@@ -8,13 +8,14 @@ use serde_json::{Value, json};
 
 use crate::client::Running;
 
-const EXAMPLES: [&str; 6] = [
+const EXAMPLES: [&str; 7] = [
     "rectifier.cir",
     "divider.cir",
     "rc_step.cir",
     "noise.cir",
     "amplifiers/common_emitter.cir",
     "amplifiers/differential_pair.cir",
+    "periodic/slow_bias.cir",
 ];
 
 fn example(name: &str) -> String {

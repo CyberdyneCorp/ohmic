@@ -369,8 +369,10 @@ fn what_is_not_supported_is_named() {
         (Hspice, ".data set x\n.enddata", ".data"),
         (Hspice, ".alter", ".alter"),
         (Hspice, ".lib part.lib", ".lib"),
-        (Pspice, "U1 INV(1) a b c d e f", "U"),
-        (Pspice, "T1 a 0 b 0 Z0=50 TD=1n", "`T`"),
+        (Pspice, "U1 INV(1) a b c d e f", "digital devices `U`"),
+        (Pspice, "T1 a 0 b 0 LEN=1 R=1 L=1u C=1n", "len"),
+        (Hspice, "T1 a 0 b 0 Z0=50 TD=1n L=2", "l"),
+        (Hspice, "U1 a 0 b 0 m L=1", "lines `U` of HSPICE"),
         (Pspice, "Z1 a b 0 m", "`Z`"),
         (Pspice, "G1 a 0 VALUE={SDT(V(a))}", "sdt"),
         (Pspice, "E1 b 0 CHEBYSHEV {V(a)} = LP (1 2) 1 50", "chebyshev"),
@@ -395,6 +397,16 @@ fn what_is_not_supported_is_named() {
         });
         assert!(is_named, "{statement}: {:#?}", compiled.diagnostics);
     }
+}
+
+#[test]
+fn lossless_lines_are_the_same_in_every_dialect() {
+    for dialect in [Ngspice, Hspice, Pspice, Ltspice] {
+        clean_as(dialect, "V1 a 0 1\nR2 b 0 50\nT1 a 0 b 0 Z0=50 TD=1n");
+        clean_as(dialect, "V1 a 0 1\nR2 b 0 50\nT1 a 0 b 0 Z0=50 F=1MEG NL=0.5");
+    }
+    let rc_line = "V1 a 0 1\nR2 b 0 50\nU1 a b 0 m L=1\n.model m URC(rperl=1 cperl=1p)";
+    clean_as(Ltspice, rc_line);
 }
 
 #[test]

@@ -1,0 +1,22 @@
+Echoes on a line between a driver and an open end
+* A driver of 10 ohms sends an edge into a line of 50 ohms that ends in almost
+* nothing. The far end rises to 1.67 V, and an echo pulls it down to 0.56 V
+* after twice the delay. Another 40 ohms at the driver match the line and stop
+* this.
+*
+* Expected: first peak 1.6667 V, first dip 0.5556 V, delay 1 ns.
+*
+* Try: ohmic tui examples/line_reflections.cir
+*      ohmic run examples/line_reflections.cir --param rs=50
+
+.param rs=10
+V1 in   0  pulse(0 1 0.5n 0.3n 0.3n 40n 80n)
+R1 in   a  {rs}
+T1 a 0  b 0  z0=50 td=1n
+R2 b    0  1meg
+
+.tran 5p 20n
+.meas tran peak  max v(b)
+.meas tran dip   min v(b) from=3.7n to=5.2n
+.meas tran delay trig v(in) val=0.5 rise=1 targ v(b) val=0.8333 rise=1
+.end

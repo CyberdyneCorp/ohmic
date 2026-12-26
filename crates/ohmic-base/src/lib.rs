@@ -16,4 +16,4 @@ pub use error::{CancelToken, SimError, SimResult};
 pub use id::{DriveSlot, MatrixSlot, StateSlot, Unknown};
 pub use number::parse_number;
 pub use random::Random;
-pub use warning::SimWarning;
+pub use warning::{Lack, SimWarning};

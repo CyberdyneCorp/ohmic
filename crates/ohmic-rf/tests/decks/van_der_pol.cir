@@ -1,0 +1,10 @@
+Van der Pol oscillator with eps = 0.1
+* C v' + v / L integrated - g v + g v^3 / 3 = 0 with L = C = 1 / (2 pi 1 MHz) and
+* g = 0.1 S in units of 1 ohm. In normal form v'' - eps (1 - v^2) v' + v = 0.
+.param w=6.283185307179586meg
+C1 v 0 {1/w} ic=1
+L1 v 0 {1/w}
+B1 v 0 i=-0.1*v(v)+0.1*v(v)^3/3
+.pss 0.98meg 60u v 1000 6 uic
+.hb 0.98meg 7 osc=v
+.end
