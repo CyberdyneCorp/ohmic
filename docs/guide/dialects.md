@@ -136,8 +136,8 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 ## How this was chosen
 
 The rows come from the PSpice and LTspice style decks and libraries that ngspice is distributed with, and from the
-manuals of the three programs, for HSPICE that of 1998. The programs themselves were not run. Of the 22 decks in the
-folders `p-to-n-examples`, `optran` and `probe` of ngspice 47, 18 compile in the PSpice dialect and 8 in that of ngspice.
+manuals of the three programs, for HSPICE that of 1998. The programs themselves were not run. Of the 23 decks in the
+folders `p-to-n-examples`, `optran` and `probe` of ngspice 47, 19 compile in the PSpice dialect and 12 in that of ngspice.
 Two of the other four need MOSFETs of level 3, and two a file that is not distributed.
 
 | Deck | Beside ngspice 47 with `ngbehavior=psa` |
