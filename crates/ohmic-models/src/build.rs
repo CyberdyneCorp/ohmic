@@ -1,18 +1,19 @@
 //! From element descriptions to batches of devices.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
     Batch, BuildWarning, DeviceBatch, DeviceModel, ElementKind, ElementSpec, Layout, ModelCard,
-    Options, ParamSet,
+    Options, ParamSet, ParamValue,
 };
 
-use crate::behavioral::Behavioral;
+use crate::behavioral::{Behavioral, Gives};
 use crate::bjt::{Bjt, BjtCard};
 use crate::controlled::{Control, Controlled};
-use crate::diode::{Diode, DiodeCard};
+use crate::diode::{self, Diode, DiodeCard};
 use crate::jfet::{Jfet, JfetCard};
 use crate::laplace::Laplace;
 use crate::mesfet::{self, Mesfet, MesfetCard};
@@ -86,14 +87,15 @@ pub fn note_ignored(
     warnings: &mut Vec<BuildWarning>,
 ) {
     for (name, _) in params.iter() {
-        let card = spec.model.as_ref().filter(|_| model.is_some());
         let by_card = || {
-            card.and_then(|card| match spec.kind {
-                ElementKind::Mosfet if is_vdmos(spec) => vdmos::why_ignored(card, name),
-                ElementKind::Mosfet => mosfet::why_ignored(card, name),
-                ElementKind::Mesfet => mesfet::why_ignored(name),
+            let card = spec.model.as_ref()?;
+            match (&spec.kind, model) {
+                (ElementKind::Diode, None) => diode::why_ignored(card, params, name),
+                (ElementKind::Mosfet, Some(_)) if is_vdmos(spec) => vdmos::why_ignored(card, name),
+                (ElementKind::Mosfet, Some(_)) => mosfet::why_ignored(card, name),
+                (ElementKind::Mesfet, Some(_)) => mesfet::why_ignored(name),
                 _ => None,
-            })
+            }
         };
         let Some(reason) = why_ignored(name).or_else(by_card) else { continue };
         warnings.push(BuildWarning {
@@ -110,12 +112,22 @@ fn is_vdmos(spec: &ElementSpec) -> bool {
     spec.model.as_ref().is_some_and(|card| vdmos::KINDS.contains(&card.kind.as_str()))
 }
 
-/// Parsed models, shared by the elements that name the same card.
-pub struct Shared<T>(HashMap<*const ModelCard, Arc<T>>);
+/// A card and its parsed form.
+type Parsed<T> = (Arc<ModelCard>, Arc<T>);
+
+/// Parsed models, shared by the elements whose cards are equal but for the name.
+///
+/// In a foundry library every transistor is a subcircuit with cards of its own.
+/// Reading one takes much longer than telling that it is the same again.
+pub struct Shared<T> {
+    by_card: HashMap<*const ModelCard, Arc<T>>,
+    /// Cards by a hash of what they hold.
+    by_content: HashMap<u64, Vec<Parsed<T>>>,
+}
 
 impl<T> Default for Shared<T> {
     fn default() -> Self {
-        Self(HashMap::new())
+        Self { by_card: HashMap::new(), by_content: HashMap::new() }
     }
 }
 
@@ -127,13 +139,38 @@ impl<T> Shared<T> {
         read: impl FnOnce(&ModelCard) -> SimResult<T>,
     ) -> SimResult<Written<T>> {
         let key = Arc::as_ptr(card);
-        if let Some(parsed) = self.0.get(&key) {
+        if let Some(parsed) = self.by_card.get(&key) {
             return Ok(Written::new(Arc::clone(parsed), Arc::clone(card)));
         }
-        let parsed = Arc::new(read(card)?);
-        self.0.insert(key, Arc::clone(&parsed));
+        let alike = self.by_content.entry(content_hash(card)).or_default();
+        let known = alike.iter().find(|(known, _)| {
+            (&known.kind, &known.params, known.bin) == (&card.kind, &card.params, card.bin)
+        });
+        let parsed = match known {
+            Some((_, parsed)) => Arc::clone(parsed),
+            None => {
+                let parsed = Arc::new(read(card)?);
+                alike.push((Arc::clone(card), Arc::clone(&parsed)));
+                parsed
+            }
+        };
+        self.by_card.insert(key, Arc::clone(&parsed));
         Ok(Written::new(parsed, Arc::clone(card)))
     }
+}
+
+/// The same number for cards with the same type and parameters.
+fn content_hash(card: &ModelCard) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    card.kind.hash(&mut hasher);
+    for (name, value) in card.params.iter() {
+        name.hash(&mut hasher);
+        if let ParamValue::Number(value) = value {
+            // Zero equals negative zero, which has other bits.
+            (value + 0.0).to_bits().hash(&mut hasher);
+        }
+    }
+    hasher.finish()
 }
 
 #[derive(Default)]
@@ -285,10 +322,31 @@ impl Builder<'_> {
                 controlled.push(Controlled::voltage(spec, ends, control, *gain, layout)?);
             }
             ElementKind::BehavioralVoltage(expression) => {
-                devices.behavioral.push(Behavioral::new(spec, ends, expression, false, layout)?);
+                devices.behavioral.push(Behavioral::new(
+                    spec,
+                    ends,
+                    expression,
+                    Gives::Voltage,
+                    layout,
+                )?);
             }
             ElementKind::BehavioralCurrent(expression) => {
-                devices.behavioral.push(Behavioral::new(spec, ends, expression, true, layout)?);
+                devices.behavioral.push(Behavioral::new(
+                    spec,
+                    ends,
+                    expression,
+                    Gives::Current,
+                    layout,
+                )?);
+            }
+            ElementKind::BehavioralCharge(expression) => {
+                devices.behavioral.push(Behavioral::new(
+                    spec,
+                    ends,
+                    expression,
+                    Gives::Charge,
+                    layout,
+                )?);
             }
             ElementKind::Laplace { input, function, current } => {
                 devices.laplace.push(Laplace::new(spec, ends, input, function, *current, layout)?);
@@ -387,5 +445,36 @@ impl Builder<'_> {
             }
         };
         Vdmos::new(spec, terminals, card, self.options, self.layout)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each instance of a subcircuit has cards of its own, which are the same.
+    #[test]
+    fn equal_cards_are_read_once() {
+        let card = |name: &str, kind: &str, width: f64| {
+            let mut params = ParamSet::default();
+            params.set("w", ParamValue::Number(width));
+            Arc::new(ModelCard { name: name.into(), kind: kind.into(), params, bin: None })
+        };
+        let first = card("x1.n", "nmos", 1.0);
+        let others =
+            [card("x2.n", "nmos", 1.0), card("x3.n", "nmos", 2.0), card("x4.n", "pmos", 1.0)];
+        let mut reads = 0;
+        let mut shared = Shared::default();
+        let mut width = |card: &Arc<ModelCard>| {
+            let read = |card: &ModelCard| {
+                reads += 1;
+                Ok(card.params.number("w"))
+            };
+            *shared.get(card, read).ok().as_deref().unwrap_or(&None)
+        };
+        assert_eq!(width(&first), Some(1.0));
+        assert_eq!(others.each_ref().map(&mut width), [Some(1.0), Some(2.0), Some(1.0)]);
+        assert_eq!(width(&first), Some(1.0));
+        assert_eq!(reads, 3);
     }
 }

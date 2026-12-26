@@ -14,7 +14,7 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `method` | `trap` | Integration: `trap` or `gear` |
 | `maxord` | 2 | Highest order of integration, up to 6 with `gear` |
 | `moscharge` | `meyer` | [Gate charge](#gate-charge) of MESFETs and of MOS levels 1 to 3: `meyer` as in ngspice, or `conserving` |
-| `wnflag` | 0 | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
+| `wnflag` | 0, or 1 in the hspice dialect | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
 | `temp`, `tnom` | 27 °C | Circuit temperature, and the temperature at which model parameters hold |
 | `seed` | 1 | What [random values](netlist.md#random-values) start from: a whole number |
 
@@ -86,7 +86,8 @@ of a value at any terminal, with everything below 0.1 pA, 0.1 pS, 0.01 aF and 1e
 - **Whole circuits:** the example inverters agree with ngspice to 6e-4 of the signal range, and the periods of the
   ring oscillators to 6e-6.
 
-`tools/compare_bsim.py` repeats the comparison.
+`tools/compare_bsim.py` repeats the comparison. [Foundry models](pdk.md#agreement-with-ngspice) has the same for the
+transistors of two open PDKs.
 
 ## Very tight tolerances
 

@@ -65,6 +65,15 @@ fn fingers_count_when_asked_to() {
     }
 }
 
+/// The option is set by default in HSPICE.
+#[test]
+fn fingers_count_in_the_hspice_dialect() {
+    for (option, expected) in [("dialect=hspice", "n.1"), ("dialect=hspice wnflag=0", "E0618")] {
+        let netlist = format!("M1 d g 0 0 n l=1.5u w=20u nf=4\n.options {option}\n{}", bins(54));
+        assert_eq!(chosen(&netlist), expected, "{option}");
+    }
+}
+
 #[test]
 fn a_plain_name_and_the_nearest_circuit_go_first() {
     let plain = ".model n nmos level=54 vth0=0.3\n";

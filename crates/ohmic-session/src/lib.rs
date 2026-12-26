@@ -344,9 +344,10 @@ impl Session {
     /// change also holds at the points of a sweep.
     pub fn alter(&mut self, setting: &DeviceSetting) -> SimResult<()> {
         let DeviceSetting { instance, parameter, value } = setting;
+        let value = value * self.deck.size_factor(instance, parameter);
         let circuit = &mut self.deck.circuit;
         for batch in &mut circuit.batches {
-            if batch.set_parameter(instance, parameter, *value)? {
+            if batch.set_parameter(instance, parameter, value)? {
                 // Values derived from temperature may depend on the parameter.
                 batch.set_temperature(&circuit.options)?;
                 self.altered.retain(|old| (&old.instance, &old.parameter) != (instance, parameter));

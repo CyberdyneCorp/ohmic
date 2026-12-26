@@ -11,7 +11,7 @@ use super::hspice_source::limited;
 use super::{Accepted, Parts};
 use crate::code;
 use crate::elaborate::Elaborator;
-use crate::link::Link;
+use crate::link::{Gives, Link};
 
 const VOLTAGE: Accepted = Accepted { numbers: &[], lists: &[], flags: &[] };
 const CURRENT: Accepted = Accepted { numbers: &["m"], lists: &[], flags: &[] };
@@ -130,7 +130,8 @@ impl Elaborator {
             self.multiply(&parts, &mut params)?;
         }
         let ends = self.add_parasitics(&parts, ends, &around, params.number("m"))?;
-        let link = Link::Expression { scope: parts.scope, expr: expr.clone(), current, function };
+        let gives = if current { Gives::Current } else { Gives::Voltage };
+        let link = Link::Expression { scope: parts.scope, expr: expr.clone(), gives, function };
         self.finish_expression(parts, ends, params, link)
     }
 
@@ -174,8 +175,8 @@ impl Elaborator {
         function: Arc<Rational>,
     ) -> Option<()> {
         let params = self.controlled_params(&mut parts)?;
-        let current = is_current(&parts);
-        let link = Link::Expression { scope: parts.scope, expr, current, function: Some(function) };
+        let gives = if is_current(&parts) { Gives::Current } else { Gives::Voltage };
+        let link = Link::Expression { scope: parts.scope, expr, gives, function: Some(function) };
         self.finish_expression(parts, ends, params, link)
     }
 
@@ -203,8 +204,8 @@ impl Elaborator {
         expr: Arc<Expr>,
     ) -> Option<()> {
         let params = self.controlled_params(&mut parts)?;
-        let current = is_current(&parts);
-        self.add_expression(parts, ends, expr, current, params)
+        let gives = if is_current(&parts) { Gives::Current } else { Gives::Voltage };
+        self.add_expression(parts, ends, expr, gives, params)
     }
 
     pub(super) fn add_expression(
@@ -212,10 +213,10 @@ impl Elaborator {
         parts: Parts<'_>,
         ends: [Unknown; 2],
         expr: Arc<Expr>,
-        current: bool,
+        gives: Gives,
         params: ParamSet,
     ) -> Option<()> {
-        let link = Link::Expression { scope: parts.scope, expr, current, function: None };
+        let link = Link::Expression { scope: parts.scope, expr, gives, function: None };
         self.finish_expression(parts, ends, params, link)
     }
 

@@ -119,6 +119,9 @@ pub(crate) struct Scopes {
     pub(crate) gmin: f64,
     /// What cards give to their elements, by the full name of the card.
     pub(crate) card_defaults: HashMap<String, CardDefaults>,
+    /// The sizes of bins whose limits are plain numbers. The syntax tree owns
+    /// the statements for as long as this exists.
+    pub(crate) literal_bins: HashMap<*const Command, SizeBin>,
     /// The models being evaluated, to find one that is derived from itself.
     pub(crate) open_models: Vec<(ScopeId, String)>,
     /// What random functions start from.
@@ -154,6 +157,7 @@ impl Scopes {
             dialect: Dialect::default(),
             gmin: Options::default().gmin,
             card_defaults: HashMap::new(),
+            literal_bins: HashMap::new(),
             open_models: Vec::new(),
             seed: Seed::default(),
             stopped: false,

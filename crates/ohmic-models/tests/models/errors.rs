@@ -32,11 +32,12 @@ const REFUSED: &[(&str, &str, &str)] = &[
     ("s1", "s1 a 0 b 0 sm on off\n.model sm sw", "off"),
     ("s1", "s1 a 0 b 0 sm\n.model sm sw ron=0", "ron"),
     ("d1", "d1 a 0", "model"),
-    ("d1", "d1 a 0 dm\n.model dm d level=3", "level"),
+    ("d1", "d1 a 0 dm\n.model dm d level=2", "level"),
     ("d1", "d1 a 0 dm\n.model dm d foo=3", "foo"),
     ("d1", "d1 a 0 dm thermal=1\n.model dm d rth0=3", "thermal"),
     ("d1", "d1 a 0 dm\n.model dm d m=1", "m"),
     ("d1", "d1 a 0 dm\n.model dm d is=0", "is"),
+    ("d1", "d1 a 0 dm\n.model dm d level=3 lm=1u wm=1u", "lm"),
     ("d1", "d1 a 0 dm foo=3\n.model dm d", "foo"),
     ("d1", "d1 a 0 dm temp=2000\n.model dm d", "potential"),
     ("q1", "q1 a b 0 qm\n.model qm d", "npn"),
@@ -151,4 +152,24 @@ fn parameters_without_an_effect_are_warnings_once_for_each_model() {
         ]
     );
     assert!(warnings[1].message.contains("ratings"), "{}", warnings[1].message);
+}
+
+/// ngspice does not say that these sizes do nothing.
+#[test]
+fn sizes_of_a_diode_that_do_not_count_are_warnings() {
+    for (level, size, expected) in [
+        (1, "w=1u l=1u", &["w", "l"][..]),
+        (3, "w=1u", &["w"]),
+        (3, "l=1u", &["l"]),
+        (3, "w=1u l=1u", &[]),
+        (1, "area=2 pj=1", &[]),
+    ] {
+        let mut deck = Deck::parse(&format!("d1 a 0 dm {size}\n.model dm d level={level}"));
+        let mut warnings = Vec::new();
+        ohmic_models::build(&deck.elements, &Default::default(), &mut deck.layout, &mut warnings)
+            .unwrap();
+        let mut found: Vec<_> = warnings.iter().map(|warning| &*warning.parameter).collect();
+        found.sort_unstable_by_key(|name| expected.iter().position(|known| known == name));
+        assert_eq!(found, expected, "level {level}: {size}");
+    }
 }

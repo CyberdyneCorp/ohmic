@@ -116,6 +116,7 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `DEV` and `LOT` tolerances | – | Warning; the nominal values are used | The same |
 | `T_MEASURED`, `T_ABS`, `T_REL_GLOBAL`, `T_REL_LOCAL` | – | Yes | Yes |
 | `L` and `W` on the card of a MOSFET | Yes | Yes | Yes |
+| Bin of a BSIM4 transistor by the width of one finger, `wnflag=1` | The default | – | – |
 | MOSFET levels 2 and 3 | Yes, [with other equations in places](#mosfet-levels-2-and-3) | Yes | Yes |
 | `RG`, `RB`, `RDS`, `N`, `TT`, `JSSW`, `PBSW`, `WD` of MOSFET levels 1 to 3 | – | Yes | Yes |
 | Other MOSFET levels, except BSIM3 and BSIM4 | Error; also 8 and 14 | Error; also 8 | Error |
@@ -157,7 +158,8 @@ holds for level 1, too.
 | `.ic` in `.op`, `.ac` and the like | Warning: only `.tran` holds it | Warning | – |
 | `.param temp=50` | – | Error; use `.temp` | Error; use `.temp` |
 | `.option parhier` | Yes; `global` is the default | – | – |
-| `.option scale` or `scalm` other than 1 | Error | – | – |
+| `.option scale`, the [unit of sizes](netlist.md#settings) | Yes | Yes | Yes |
+| `.option scalm` other than 1 | Error | – | – |
 | `.protect`, `.unprotect` | Yes | – | – |
 | `.probe`, `.backanno`, `.wave` | Warning | Warning | Warning |
 | `.four frequency harmonics v(out)` | – | Yes | Yes; the number of periods may follow, but not -1 |

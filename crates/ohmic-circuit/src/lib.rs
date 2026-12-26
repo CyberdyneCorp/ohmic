@@ -22,6 +22,7 @@ mod model;
 mod outside;
 mod report;
 mod request;
+mod scale;
 mod scope;
 mod source;
 mod vendor_model;
@@ -34,7 +35,7 @@ use std::sync::Arc;
 use ohmic_base::{Diagnostic, Dialect, Severity, SimError, SourceId, Span};
 use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
-    EventSide, ParamValue,
+    EventSide, ModelCard,
 };
 use ohmic_event::{CodeInstance, LineInstance, LineLaw, Surroundings};
 use ohmic_syntax::{Tree, parse_blocks};
@@ -91,12 +92,25 @@ pub struct Deck {
     pub uses_temperature: bool,
     /// Whether a source is random over time: `trnoise` or `trrandom`.
     pub has_noise_sources: bool,
+    /// The length that sizes on elements count in, in metres: `.option scale`.
+    pub scale: f64,
     /// The full name of the model of every element that has one.
     pub models: HashMap<String, String>,
-    /// Numbers as the netlist gives them: those of a function such as `pulse`
-    /// under the names of the source and the function, and parameters under
-    /// the full name of a model that is used.
-    pub written: HashMap<(String, String), Vec<f64>>,
+    /// The cards in use by full name.
+    pub cards: HashMap<String, Arc<ModelCard>>,
+    /// The numbers of a function such as `pulse`, by the names of the source
+    /// and the function.
+    pub waveforms: HashMap<(String, String), Vec<f64>>,
+}
+
+impl Deck {
+    /// Numbers as the netlist gives them: those of a function of a source such
+    /// as `pulse`, or a parameter of a model that is used, by its full name.
+    #[must_use]
+    pub fn written(&self, name: &str, parameter: &str) -> Option<Vec<f64>> {
+        let of_card = || Some(vec![self.cards.get(name)?.params.number(parameter)?]);
+        of_card().or_else(|| self.waveforms.get(&(name.to_owned(), parameter.to_owned())).cloned())
+    }
 }
 
 /// One source text that was read, in [`ohmic_base::SourceId`] order.
@@ -238,8 +252,8 @@ fn build(
         .filter_map(|spec| Some((spec.name.clone(), spec.model.as_ref()?.name.clone())))
         .chain(elaborator.lines.iter().filter_map(of_line))
         .collect();
-    let mut written = std::mem::take(&mut elaborator.written);
-    written.extend(model_numbers(&specs));
+    let cards = specs.iter().filter_map(|spec| spec.model.as_ref());
+    let cards = cards.map(|card| (card.name.clone(), Arc::clone(card))).collect();
     let mut layout = elaborator.layout.clone();
     let options = elaborator.options.clone();
     let mut warnings = Vec::new();
@@ -285,27 +299,11 @@ fn build(
         dialect: sources.dialect,
         uses_temperature: elaborator.scopes.used_temperature,
         has_noise_sources: elaborator.has_noise_sources,
+        scale: elaborator.scale,
         models,
-        written,
+        cards,
+        waveforms: std::mem::take(&mut elaborator.written),
     })
-}
-
-/// The numbers that the netlist gives to the models in use, by model and
-/// parameter. Many elements share a model, so each one is read only once.
-fn model_numbers(specs: &[ElementSpec]) -> Vec<((String, String), Vec<f64>)> {
-    let mut seen = HashSet::new();
-    let mut found = Vec::new();
-    for model in specs.iter().filter_map(|spec| spec.model.as_ref()) {
-        if !seen.insert(Arc::as_ptr(model)) {
-            continue;
-        }
-        for (name, value) in model.params.iter() {
-            if let ParamValue::Number(value) = value {
-                found.push(((model.name.clone(), name.to_owned()), vec![*value]));
-            }
-        }
-    }
-    found
 }
 
 /// The outputs that exist. The others get a warning.

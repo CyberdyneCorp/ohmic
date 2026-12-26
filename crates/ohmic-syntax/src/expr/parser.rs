@@ -74,7 +74,23 @@ pub(crate) fn parse_prefix(
     origin: &Origin<'_>,
     purpose: Purpose,
 ) -> Result<(Expr, usize), Diagnostic> {
+    parse(Parser::new(text, start, origin, purpose))
+}
+
+/// Like [`parse_prefix`] for text that stands in braces, where ngspice ignores
+/// double quotes around an expression: `{"-dw/2"}`.
+pub(crate) fn parse_braced(
+    text: &str,
+    start: usize,
+    origin: &Origin<'_>,
+    purpose: Purpose,
+) -> Result<(Expr, usize), Diagnostic> {
     let mut parser = Parser::new(text, start, origin, purpose);
+    parser.in_braces = true;
+    parse(parser)
+}
+
+fn parse(mut parser: Parser<'_>) -> Result<(Expr, usize), Diagnostic> {
     parser.skip_space();
     // The root is the node pushed last.
     parser.ternary()?;
@@ -89,6 +105,8 @@ struct Parser<'a> {
     nodes: Vec<Node>,
     nesting: usize,
     purpose: Purpose,
+    /// Whether braces enclose the present position.
+    in_braces: bool,
 }
 
 /// Binary operators with their precedence. Longer symbols come first.
@@ -115,7 +133,8 @@ type Parsed = Result<NodeId, Diagnostic>;
 impl<'a> Parser<'a> {
     fn new(text: &'a str, at: usize, origin: &'a Origin<'a>, purpose: Purpose) -> Self {
         let dialect = origin.dialect();
-        Self { dialect, text, at, origin, nodes: Vec::new(), nesting: 0, purpose }
+        let nodes = Vec::new();
+        Self { dialect, text, at, origin, nodes, nesting: 0, purpose, in_braces: false }
     }
 
     fn ternary(&mut self) -> Parsed {
@@ -215,13 +234,27 @@ impl<'a> Parser<'a> {
     fn primary(&mut self) -> Parsed {
         match self.peek() {
             Some('(') => self.enclosed('(', ")"),
-            Some('{') => self.enclosed('{', "}"),
+            Some('{') => {
+                let outside = std::mem::replace(&mut self.in_braces, true);
+                let inside = self.enclosed('{', "}");
+                self.in_braces = outside;
+                inside
+            }
             Some('\'') => self.enclosed('\'', "'"),
             Some('0'..='9' | '.') => self.number(),
             Some(c) if is_name_start(c) => self.name(),
-            Some('"') if self.dialect == Dialect::Hspice => self.enclosed('"', "\""),
+            Some('"') if self.quotes_expressions() => self.enclosed('"', "\""),
             Some('"') => Err(self.error("text in double quotes is not an expression")),
             _ => Err(self.error("expected a number, a name or `(`")),
+        }
+    }
+
+    /// Whether double quotes enclose an expression here.
+    fn quotes_expressions(&self) -> bool {
+        match self.dialect {
+            Dialect::Hspice => true,
+            Dialect::Ngspice => self.in_braces,
+            Dialect::Pspice | Dialect::Ltspice => false,
         }
     }
 

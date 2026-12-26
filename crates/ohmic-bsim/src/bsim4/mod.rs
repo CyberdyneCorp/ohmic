@@ -37,8 +37,6 @@ mod sized;
 mod threshold;
 mod tunnel;
 
-use std::collections::HashSet;
-
 use ohmic_base::SimResult;
 use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, ModelCard, Options};
 use ohmic_models::kit::{Shared, note_ignored, push, required_card, terminals};
@@ -53,7 +51,6 @@ use instance::Instance;
 #[derive(Default)]
 pub(crate) struct Builder {
     cards: Shared<Card>,
-    seen: HashSet<*const ModelCard>,
     told: Told,
     devices: Vec<Transistor>,
 }
@@ -72,11 +69,8 @@ impl Builder {
         note_ignored(spec, None, &spec.params, warnings);
         let source = required_card(spec, &["nmos", "pmos"])?;
         let mut notes = Notes::default();
-        if self.seen.insert(std::sync::Arc::as_ptr(source)) {
-            self.cards
-                .get(source, |card| Card::read_first(spec, card, release, warnings, &mut notes))?;
-        }
-        let card = self.cards.get(source, |card| Card::read(&spec.name, card, release))?;
+        let read = |card: &ModelCard| Card::read_first(spec, card, release, warnings, &mut notes);
+        let card = self.cards.get(source, read)?;
         let nodes = terminals::<4>(spec)?;
         let device = Transistor::new(spec, nodes, card, instance, options, layout, &mut notes)?;
         notes.warn(spec, source, &mut self.told, warnings);

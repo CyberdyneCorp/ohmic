@@ -290,3 +290,35 @@ fn the_first_output_can_be_negative() {
     let session = load(&format!("{text}.tran 10u 1m\n.four 1k -v(b)\n.end\n"), &[]);
     assert_eq!(session.deck().fourier[0].signals, ["-v(b)"]);
 }
+
+#[test]
+fn a_changed_size_is_scaled_like_a_written_one() {
+    let text = "scaled
+V1 d 0 1
+M1 d d 0 0 n w=2 l=1
+R1 d 0 1k
+.model n nmos vto=0.5 kp=1m
+.option scale=1u
+.op
+.end
+";
+    let current = |session: &Session| {
+        let point =
+            session.run_all(&BatchSettings::new(&CancelToken::default())).unwrap().remove(0);
+        let table = &point.analyses[0].tables[0];
+        let column = table.info.variables.iter().position(|v| v.name == "i(v1)").unwrap();
+        -table.columns[column][0]
+    };
+    let mut session = load(text, &[]);
+    let set = |parameter: &str, instance: &str, value| DeviceSetting {
+        instance: instance.to_owned(),
+        parameter: parameter.to_owned(),
+        value,
+    };
+    // kp/2 * w/l * (1 - 0.5)^2, and 1 mA through the resistor.
+    assert!((current(&session) - 1.25e-3).abs() < 1e-9);
+    session.alter(&set("w", "m1", 4.0)).unwrap();
+    assert!((current(&session) - 1.5e-3).abs() < 1e-9);
+    session.alter(&set("r", "r1", 2e3)).unwrap();
+    assert!((current(&session) - 1e-3).abs() < 1e-9);
+}

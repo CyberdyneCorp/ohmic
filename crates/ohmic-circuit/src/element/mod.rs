@@ -23,7 +23,7 @@ use ohmic_syntax::{Element, Key, Value, Word};
 use crate::args::Flat;
 use crate::code;
 use crate::elaborate::{Elaborator, ElementInfo};
-use crate::link::Link;
+use crate::link::{Gives, Link};
 use crate::scope::ScopeId;
 
 /// An element being read.
@@ -261,7 +261,7 @@ impl Elaborator {
             | ElementKind::Inductor { .. }
             | ElementKind::Vcvs { .. }
             | ElementKind::Ccvs { .. } => true,
-            _ => matches!(link, Link::Expression { current: false, .. }),
+            _ => matches!(link, Link::Expression { gives: Gives::Voltage, .. }),
         };
         let info = ElementInfo {
             span: parts.span,

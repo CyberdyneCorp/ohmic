@@ -196,6 +196,8 @@ pub enum ElementKind {
     BehavioralVoltage(Arc<dyn BoundExpression>),
     /// `B` with `i=`.
     BehavioralCurrent(Arc<dyn BoundExpression>),
+    /// `C` with `q=`: the charge on the first terminal, with its opposite on the second.
+    BehavioralCharge(Arc<dyn BoundExpression>),
     /// `E`, `G` or `B` with `laplace`: a voltage, or else a current, that is a
     /// function of `s` times an expression.
     Laplace { input: Arc<dyn BoundExpression>, function: Arc<Rational>, current: bool },

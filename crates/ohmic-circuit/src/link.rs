@@ -22,9 +22,16 @@ pub(crate) enum Link {
     Current(ScopeId, Word),
     /// The inductors of a `K`.
     Inductors { scope: ScopeId, names: [Word; 2], coefficient: f64 },
-    /// An expression, which gives a current or else a voltage, perhaps after a
-    /// function of `s`.
-    Expression { scope: ScopeId, expr: Arc<Expr>, current: bool, function: Option<Arc<Rational>> },
+    /// An expression, and what it gives, perhaps after a function of `s`.
+    Expression { scope: ScopeId, expr: Arc<Expr>, gives: Gives, function: Option<Arc<Rational>> },
+}
+
+/// What the expression of an element stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Gives {
+    Voltage,
+    Current,
+    Charge,
 }
 
 impl Elaborator {
@@ -91,12 +98,15 @@ impl Elaborator {
                     mutual: coefficient * (a * b).sqrt(),
                 };
             }
-            Link::Expression { scope, expr, current, function } => {
+            Link::Expression { scope, expr, gives, function } => {
                 let input = self.bind(scope, &expr)?;
-                draft.spec.kind = match function {
-                    Some(function) => ElementKind::Laplace { input, function, current },
-                    None if current => ElementKind::BehavioralCurrent(input),
-                    None => ElementKind::BehavioralVoltage(input),
+                draft.spec.kind = match (function, gives) {
+                    (Some(function), _) => {
+                        ElementKind::Laplace { input, function, current: gives == Gives::Current }
+                    }
+                    (None, Gives::Voltage) => ElementKind::BehavioralVoltage(input),
+                    (None, Gives::Current) => ElementKind::BehavioralCurrent(input),
+                    (None, Gives::Charge) => ElementKind::BehavioralCharge(input),
                 };
             }
         }

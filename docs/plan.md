@@ -141,7 +141,9 @@ resistances, gate charge and noise. They were written from the published descrip
 further level needs a new variant of `Channel`. The same gate charge could serve the MOS levels 6 and 9.
 
 **BSIM.** Inverters and ring oscillators with cards of our own [match ngspice](guide/accuracy.md#bsim-transistors).
-The same with the cards of an open PDK, which M3 asks for, has not been tried.
+The unchanged libraries of SKY130 and GF180MCU load as well. All bins of their 1.8 V and 3.3 V transistors, an inverter and a
+ring oscillator [match ngspice](guide/pdk.md#agreement-with-ngspice), which M3 asks for. IHP SG13G2 needs its PSP models as
+compiled Verilog-A and has not been tried.
 
 **Dialects.** Netlists for HSPICE, PSpice and LTspice are read as far as the devices exist. A
 [parity table](guide/dialects.md) lists what works; every such row has a test. The largest gaps are digital

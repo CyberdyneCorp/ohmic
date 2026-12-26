@@ -73,13 +73,15 @@ pub(crate) struct Elaborator {
     /// Step and stop time of `.tran`, which waveform defaults use.
     pub(crate) transient: Option<(f64, f64)>,
     pub(crate) has_noise_sources: bool,
+    /// What sizes on elements are multiplied by: `.option scale`.
+    pub(crate) scale: f64,
     /// Whether the bin of a BSIM4 transistor follows from the width of one
-    /// finger: `.options wnflag`.
-    pub(crate) bins_by_finger: bool,
+    /// finger: `.options wnflag`. The dialect decides without it.
+    pub(crate) bins_by_finger: Option<bool>,
     /// Whether a parameter replaces those of the same name in the subcircuits
     /// below it: `.option parhier=global`, the default of HSPICE.
     pub(crate) has_global_parameters: bool,
-    /// See [`Deck::written`](crate::Deck::written). Sources only.
+    /// See [`Deck::waveforms`](crate::Deck::waveforms).
     pub(crate) written: HashMap<(String, String), Vec<f64>>,
     /// Whether an element was left out because of an error. References to
     /// missing elements and nodes are then not worth reporting.
@@ -112,7 +114,8 @@ impl Elaborator {
             requests: Requests::default(),
             transient: None,
             has_noise_sources: false,
-            bins_by_finger: false,
+            scale: 1.0,
+            bins_by_finger: None,
             has_global_parameters: false,
             written: HashMap::new(),
             incomplete,

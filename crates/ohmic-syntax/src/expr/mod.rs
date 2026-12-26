@@ -34,7 +34,7 @@ use std::sync::Arc;
 use ohmic_base::{Diagnostic, Dialect, Span};
 
 pub use compile::{Environment, Probe, Symbol};
-pub(crate) use parser::{Origin, Purpose, parse_prefix};
+pub(crate) use parser::{Origin, Purpose, parse_braced, parse_prefix};
 pub use program::{Inputs, Program};
 
 /// A parsed expression.
