@@ -120,6 +120,8 @@ const NOTES = [
   "Probes choose what the oscilloscope shows. A current probe counts the current into the pin.",
   "Numbers take the suffixes f p n u m k meg g t. In SPICE, M means milli and meg means mega.",
   "The op-amp is a model with gain, bandwidth, slew rate and output limits. It has no supply pins, and only its output resistance limits its current.",
+  '"Draw it" above an edited or opened netlist makes a drawing of it. Parts with the same name keep their places, and undo brings the old drawing back.',
+  '"Other elements" in the bin has a box for whatever has no symbol: it takes any statement and names for its pins.',
   "The body of a MOSFET is connected to its source. The switch closes when its + control pin is above the threshold.",
 ];
 

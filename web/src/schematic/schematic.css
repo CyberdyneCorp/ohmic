@@ -528,7 +528,7 @@
   }
 }
 
-.sch-canvas .sch-pin {
+.sch .sch-pin {
   fill: var(--paper-soft);
   font-size: 8px;
 }

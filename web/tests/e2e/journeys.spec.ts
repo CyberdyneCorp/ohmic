@@ -89,7 +89,7 @@ test("a mistake leads back to the component", async ({ page }) => {
 test("edits of the text stay until the drawing is asked for", async ({ page }) => {
   await open(page);
   await show(page, "Netlist");
-  await expect(page.getByText("Edits here do not change the drawing.")).toBeVisible();
+  await expect(page.getByText("This text comes from the drawing.")).toBeVisible();
   await setNetlist(page, "By hand\nV1 a 0 3\nR1 a 0 1k\n.op\n");
   await expect(page.getByText("the drawing does not show the edits")).toBeVisible();
   await expect(readings(page)).toContainText("-3.000 m");
@@ -112,6 +112,51 @@ test("edits of the text stay until the drawing is asked for", async ({ page }) =
   await expect(page.getByText("Your text is kept")).toBeVisible();
   await page.getByRole("button", { name: "File", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: /Restore By hand/ })).toBeVisible();
+});
+
+test("a netlist becomes a drawing, and small edits move nothing", async ({ page }) => {
+  const check = await open(page);
+  await openExample(page, "Cascode amplifier");
+  await show(page, "Netlist");
+  await expect(page.getByText("This netlist has no drawing yet.")).toBeVisible();
+  await page.locator('[data-pane="netlist"]').getByRole("button", { name: "Draw it" }).click();
+  // The sheet comes to the front, with every part of the text.
+  await expect(sheet(page)).toBeVisible();
+  await expect(page.getByText("Drawn from the netlist")).toBeVisible();
+  await expect(sheet(page).locator(".sch-part")).not.toHaveCount(0);
+  await expect(lamp(page)).toHaveText(/^Finished in/);
+  await expectGoodPage(page);
+  const places = () =>
+    sheet(page)
+      .locator(".sch-part")
+      .evaluateAll((parts) => parts.map((part) => part.getAttribute("transform") ?? part.innerHTML).sort());
+  const before = await places();
+
+  await show(page, "Netlist");
+  await setNetlist(page, `${(await netlist(page)).replace(/^(R\w+ \w+ \w+) \S+$/m, "$1 1.23k")}`);
+  await page.locator('[data-pane="netlist"]').getByRole("button", { name: "Draw it" }).click();
+  await expect(sheet(page)).toContainText("1.23 kΩ");
+  expect(await places()).toHaveLength(before.length);
+  await sheet(page).focus();
+  await page.keyboard.press("Control+z");
+  await expect(sheet(page)).not.toContainText("1.23 kΩ");
+  expect(await netlist(page)).toContain("1.23k");
+  await page.keyboard.press("Control+z");
+  await expect(sheet(page).locator(".sch-part")).toHaveCount(0);
+  await show(page, "Netlist");
+  await expect(page.getByText("This netlist has no drawing yet.")).toBeVisible();
+  check();
+});
+
+test("a netlist with an error leaves the drawing alone", async ({ page }) => {
+  await open(page);
+  await setNetlist(page, "Wrong\nV1 a 0 1\nD1 a 0 none\n.op\n");
+  await page.locator('[data-pane="netlist"]').getByRole("button", { name: "Draw it" }).click();
+  await expect(page.locator('[data-pane="netlist"]').getByText(/Not drawn, because of an error in line 3/)).toBeVisible();
+  await expectGoodPage(page);
+  await show(page, "Schematic");
+  await expect(sheet(page).locator(".sch-part")).not.toHaveCount(0);
+  await expect(sheet(page)).toContainText("C1");
 });
 
 test("a drawing goes into a link and runs where it is opened", async ({ page, context }) => {

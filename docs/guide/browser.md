@@ -12,18 +12,26 @@ your own computer: the page sends nothing to a server and loads nothing from oth
 4. Press **Run**, or Ctrl+Enter. **Stop**, or Ctrl+., ends a long simulation.
 
 The sheet has resistors, potentiometers, capacitors, inductors, transformers, switches, voltage and current
-sources, diodes, Zener diodes, LEDs, bipolar transistors, MOSFETs, JFETs and an op-amp. The op-amp has gain, bandwidth,
-slew rate and output limits, but no offset, noise or supply current. Netlists can use every part of the
-[netlist reference](netlist.md) and [digital parts](mixed-signal.md).
+sources, diodes, Zener diodes, LEDs, bipolar transistors, MOSFETs, JFETs, an op-amp, and a box
+for any other element. The op-amp has gain, bandwidth, slew rate and output limits, but no offset, noise or supply
+current. Netlists can use every part of the [netlist reference](netlist.md) and [digital parts](mixed-signal.md).
 
 After the first run, a changed value simulates again after a short pause, unless the last run took longer
 than two seconds. The switch **Run after changes** turns this off.
 
 ## Drawing and netlist
 
-The drawing writes the netlist. You can edit the netlist, too, but **edits of the text do not change the
-drawing**. From then on the text is what runs, and both panes say so. Changes of the drawing leave your text
-alone until you press **Use the drawing**. Even then your text is kept, under **File**, **Restore**.
+The drawing writes the netlist, and a netlist can become a drawing. After you edit the text, open a file or choose a
+netlist from the examples, the text is what runs, and both panes say so. Two buttons bring them together:
+
+- **Draw it** makes a drawing of the netlist. Parts that the drawing has already keep their places, so a small
+  change of the text moves little. Undo on the sheet brings back the drawing and the text from before.
+- **Use the drawing** replaces the text by that of the drawing. Your text is kept, under **File**, **Restore**.
+
+The drawing has the same elements, values, models, node names and analyses as the text. An element without a symbol
+of its own, such as a subcircuit or a controlled source, becomes a box that keeps its statement. Models, subcircuits,
+`.param` and analyses go to the box below the sheet, and so do comments. Elements inside `.if` or an included file
+are not drawn; a note names them. A netlist with an error is not drawn.
 
 An error leads to its place: a button in the results shows the component, another the line.
 

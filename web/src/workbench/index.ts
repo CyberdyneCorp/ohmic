@@ -275,9 +275,9 @@ class Workbench implements WorkbenchHandle {
   }
 
   #tellDrawn(notes: string[]): void {
-    const undo = "Drawn from the netlist, and the two follow each other again. Undo brings back the drawing and the text from before.";
+    const done = "Drawn from the netlist. Undo brings back the drawing and the text from before.";
     const list = notes.length > 0 ? [h("ul", {}, ...notes.map((note) => h("li", {}, note)))] : [];
-    this.#drawingNote.replaceChildren(h("p", {}, undo), ...list);
+    this.#drawingNote.replaceChildren(h("p", {}, done), ...list);
     // The button that had the focus is gone.
     this.#drawingNote.focus();
   }

@@ -10,6 +10,7 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 | `editor`, `schematic`, `scope` | The three parts of the bench |
 | `editor/language`, `editor/reference` | The tokenizer, and what the editor knows about statements, elements and models. `tests/wasm/reference.test.ts` checks it against the simulator |
 | `examples` | The drawings and netlists to open, and their window |
+| `drafting` | Draws netlists in a worker, which lives only for one of them |
 | `workbench` | Connects these parts, and shows measurements and messages |
 | `site` | The page: `page` has its text, `demos` the live examples, `controls` their tube and knobs, `simulator` the full window with panes, `records` recorded results |
 | `styles` | Fonts, colours, spacing, controls. Styles of a part live in its folder |
@@ -29,8 +30,11 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 
 ## The workbench
 
-- The drawing makes the netlist. A netlist edited by hand no longer follows the drawing: it runs, both panes
-  say so, and only the button "Use the drawing" replaces it. The replaced text stays under File, Restore.
+- The drawing makes the netlist. A netlist edited by hand, opened from a file or chosen from the examples does not
+  follow the drawing: it runs, both panes say so, and two buttons bring them together. "Draw it" makes a drawing of
+  the text, and "Use the drawing" replaces the text, which stays under File, Restore.
+- "Draw it" is one step for undo, which also brings back the text from before. With an error in the netlist, the
+  error is shown as usual and the drawing stays.
 - `origins` of a generated netlist names the component of every line. Messages use it to lead to the part.
 - `live.ts` decides whether a change simulates again: only after a first run, with the switch on, and if the last
   run took at most two seconds.
@@ -71,6 +75,34 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 - To add a part: its kind in `contracts/schematic.ts`, its data in `model/catalogue.ts`, its statement in
   `model/elements.ts`, its symbol in `view/symbols.ts`, and an example.
 - The last eight drawings that somebody changed are kept in `localStorage`; `lastDrawing()` gives the newest.
+
+## From a netlist to a drawing
+
+`schematic/layout` has pure functions. `drawOutline(outline, old)` does it all.
+
+1. **Reading.** The simulator compiles the netlist and takes it apart: `outline` of `ohmic-wasm` gives the text of every
+   element around its nodes. `recognise.ts` turns it into a part of the catalogue if that writes the same statement
+   again. All others become blocks, which keep their statement. `cards.ts` and `merge.ts` find what the editor wrote
+   itself: models, op-amps, potentiometers, transformers, and the sources of 0 V of current probes.
+2. **What is kept.** The title, node names (as labels where needed), values as written, and every other line, which
+   goes to the statements below the sheet. A comment behind an element moves there and names it. `.save` lines with
+   only `v()` and `i()` become probes. Other sources of 0 V stay sources. Elements inside `.if` or an included file
+   stay in the text; a note lists them.
+3. **Places.** Ground, supplies and nets with many pins get a symbol or label at every pin. Parts with common nets are
+   added one by one along the signal, each at the cheapest of many places in line with its neighbours, then taken out
+   and put back a few times (`place.ts`). The cost counts the length, bends and crossings of simple wires, overlaps, a
+   signal from right to left, and unusual turns. Small circuits are drawn several times, and the best is kept.
+4. **Wires.** `route.ts` finds each with A* on the grid. A wire that finds no way becomes labels. `tags.ts` puts labels
+   and probes where they cover least.
+5. **Check.** `isFaithful` reads the drawing again and compares the node at every pin. A drawing that failed would be
+   replaced by one with labels alone. A tangle gets more labels, and more than 400 parts get nothing else.
+
+If at least half of the parts are in the old drawing, `change.ts` keeps their places, values and wires, puts new parts
+near their neighbours and draws only the wires that are missing.
+
+`measure.ts` counts crossings, bends, wire length and everything that covers something else.
+`tests/wasm/drawn-netlists.test.ts` draws every deck of the page, all drawings and random circuits, and compares the
+circuit and the results.
 
 ## The oscilloscope
 

@@ -1,0 +1,235 @@
+/** Netlists become drawings, and those the same netlists again, in the real simulator. */
+
+import { beforeAll, describe, expect, test } from "vitest";
+import type { ElementText, NetlistOutline, SchematicDocument, SimulationResult } from "../../src/contracts";
+import { EXAMPLES } from "../../src/examples/decks";
+import { SCHEMATIC_EXAMPLES } from "../../src/schematic/examples";
+import { drawOutline } from "../../src/schematic/layout";
+import { findCollisions } from "../../src/schematic/layout/measure";
+import { randomNumbers } from "../../src/schematic/layout/place";
+import { wordsOf } from "../../src/schematic/layout/words";
+import { generateNetlist } from "../../src/schematic/model/netlist";
+import { parseSchematic } from "../../src/schematic/model/read";
+import { loadWasm, request, simulate } from "./load";
+
+let wasm: Awaited<ReturnType<typeof loadWasm>>;
+
+beforeAll(async () => {
+  wasm = await loadWasm();
+});
+
+const outlineOf = (text: string): NetlistOutline => wasm.outline(request(text));
+
+/** What an element says, whatever the order of its options and the spaces. */
+function meaning({ name, pieces, nodes, model }: ElementText): string {
+  const own = pieces.map((piece, index) => (index === 0 ? piece.slice(name.length) : piece));
+  // `sin (0 1 1k)` is `sin(0 1 1k)`, and micro has two letters.
+  const words = own.flatMap((piece) => wordsOf(piece.replace(/(\w)\s+\(/g, "$1(").replace(/\s*=\s*/g, "=").replaceAll("µ", "u")));
+  const options = words.map((word) => word.toLowerCase()).filter((word) => word !== "dc");
+  // A source without a value has 0 V.
+  if (/^[vi]/i.test(name) && options.length === 0) options.push("0");
+  const ports = nodes.map((node) => node.name).join(" ");
+  return `${name.toLowerCase()} (${ports}) ${model ?? ""} ${options.sort().join(" ")}`;
+}
+
+const isSave = (line: string): boolean => /^\.save\s/i.test(line);
+const statements = ({ rest }: NetlistOutline): string[] =>
+  rest.filter((line) => line.trim() !== "" && !line.startsWith("*") && !isSave(line));
+const signals = ({ rest }: NetlistOutline): string[] =>
+  rest.filter(isSave).flatMap((line) => wordsOf(line.toLowerCase()).slice(1));
+
+/** Reading a saved drawing gives wires new ids. */
+const withoutIds = ({ wires, ...document }: SchematicDocument) => ({
+  ...document,
+  wires: wires.map(({ from, to }) => JSON.stringify([from, to])).sort(),
+});
+
+interface Options {
+  /** The drawing before. */
+  old?: SchematicDocument;
+  /** Random circuits may be nonsense, such as a source with both ends together. */
+  isRandom?: boolean;
+}
+
+/** Draws a netlist and returns the netlist of the drawing. */
+function thereAndBack(text: string, { old, isRandom = false }: Options = {}): string {
+  const before = outlineOf(text);
+  expect(before.diagnostics.filter(({ severity }) => severity === "error")).toEqual([]);
+  const { document } = drawOutline(before, old);
+  expect(withoutIds(parseSchematic(JSON.stringify(document)))).toEqual(withoutIds(document));
+  const { text: again, problems } = generateNetlist(document);
+  if (!isRandom) expect(problems.filter(({ severity }) => severity === "error")).toEqual([]);
+  const after = outlineOf(again);
+  expect(after.title).toBe(before.title);
+  expect(after.elements.map(meaning).sort()).toEqual(before.elements.map(meaning).sort());
+  expect(statements(after).sort()).toEqual(statements(before).sort());
+  expect(signals(after)).toEqual(signals(before));
+  expect(after.hidden).toEqual(before.hidden);
+  return again;
+}
+
+function compare(before: SimulationResult, after: SimulationResult): void {
+  expect(after.status).toBe(before.status);
+  expect(after.sets.map(({ name }) => name)).toEqual(before.sets.map(({ name }) => name));
+  before.sets.forEach((set, index) => {
+    const waves = new Map(after.sets[index]?.waves.map((wave) => [wave.name, wave]));
+    for (const { name, real } of set.waves) {
+      const other = waves.get(name)?.real ?? new Float64Array();
+      expect(other.length, name).toBe(real.length);
+      const peak = real.reduce((most, value) => Math.max(most, Number.isFinite(value) ? Math.abs(value) : 0), 1e-9);
+      // Some results have no number at all, such as a division by zero.
+      const between = (a: number, b: number) => (Object.is(a, b) ? 0 : Math.abs(a - b));
+      const apart = real.reduce((most, value, at) => Math.max(most, between(value, other[at] ?? NaN)), 0);
+      expect(apart / peak, name).toBeLessThan(1e-5);
+    }
+  });
+  const measured = ({ points }: SimulationResult) =>
+    points.flatMap(({ analyses }) => analyses.flatMap(({ measurements }) => measurements));
+  const [old, own] = [measured(before), measured(after)];
+  expect(own.map(({ name }) => name)).toEqual(old.map(({ name }) => name));
+  own.forEach(({ value }, index) => {
+    const wanted = old[index]?.value ?? null;
+    if (wanted === null || value === null) expect(value).toBe(wanted);
+    else expect(Math.abs(value - wanted)).toBeLessThanOrEqual(1e-4 * Math.abs(wanted) + 1e-15);
+  });
+}
+
+const PAGE_DECKS = EXAMPLES.flatMap(([, entries]) => entries.map(({ path, text }) => [path, text] as const));
+
+describe("the examples of the page", () => {
+  test.each(PAGE_DECKS)("%s stays the same circuit", { timeout: 120_000 }, (_, text) => {
+    const again = thereAndBack(text);
+    compare(simulate(text), simulate(again));
+  });
+});
+
+describe("the netlists of drawings", () => {
+  test.each(SCHEMATIC_EXAMPLES)("$id gives the same netlist", { timeout: 60_000 }, ({ document }) => {
+    const { text } = generateNetlist(document);
+    const again = thereAndBack(text);
+    const lines = (netlist: string) => netlist.split("\n").filter((line) => line !== "");
+    expect(lines(again).sort()).toEqual(lines(text).sort());
+  });
+});
+
+const TAILS: [prefix: string, nodes: number, tails: string[]][] = [
+  ["R", 2, ["1k", "{r1*2}", "4.7k tc=1m,2u", "r=2k", "1k m=2"]],
+  ["C", 2, ["100n", "1u ic=1", "c={cc}", "10p"]],
+  ["L", 2, ["1m", "10u ic=1m"]],
+  ["V", 2, ["5", "dc 1 ac 1", "sin(0 1 1k)", "pulse(0 1 0 1n 1n 1u 2u)", "pwl(0 0 1u 1)", ""]],
+  ["I", 2, ["1m", "dc 1u ac 1 90", "sin (0 1m 1k) ac 1", "exp(0 1m 1u 1u)"]],
+  ["D", 2, ["dx", "dx 2", "dx area=2"]],
+  ["Q", 3, ["qn", "qp 2"]],
+  ["Q", 4, ["qn"]],
+  ["M", 4, ["mn w=10u l=1u", "mp l = 1u w=20u m=2", "mn"]],
+  ["J", 3, ["jn"]],
+  ["S", 4, ["sx"]],
+  ["E", 4, ["10"]],
+  ["G", 4, ["1m"]],
+  ["B", 2, ["i=v(vcc)*1u", "v={2*v(vcc, 0)}"]],
+  ["T", 4, ["z0=50 td=1n"]],
+  ["X", 3, ["part", "part g=2"]],
+];
+
+function randomNetlist(count: number, seed: number): string {
+  const random = randomNumbers(seed);
+  const pick = <Kind>(from: Kind[]): Kind => from[Math.floor(random() * from.length)] as Kind;
+  const node = () => pick(["0", "vcc", ...Array.from({ length: count }, (_, at) => `n${(at >> 1) + 1}`)]);
+  const lines = Array.from({ length: count }, (_, index) => {
+    const [prefix, nodes, tails] = pick(TAILS);
+    const ports = Array.from({ length: nodes }, node);
+    return `${prefix}${index} ${ports.join(" ")} ${pick(tails)}`;
+  });
+  return [
+    `Random ${seed}`,
+    "Vcc vcc 0 12",
+    ...lines,
+    ".param r1=1k cc=1n",
+    ".model dx d(is=1e-14)",
+    ".model qn npn(bf=100)",
+    ".model qp pnp(bf=50)",
+    ".model mn nmos(vto=1)",
+    ".model mp pmos(vto=-1)",
+    ".model jn njf(vto=-2)",
+    ".model sx sw(vt=1 vh=0.1)",
+    ".subckt part a b out g=1",
+    "R1 a out 1k",
+    "E1 b 0 a out {g}",
+    ".ends",
+    ".op",
+    ".end",
+  ].join("\n");
+}
+
+describe("random circuits", () => {
+  test.each(Array.from({ length: 60 }, (_, seed) => seed))("number %i", { timeout: 60_000 }, (seed) => {
+    const text = randomNetlist(4 + ((seed * 7) % 45), seed);
+    // Some have a node that no element connects to.
+    if (outlineOf(text).diagnostics.some(({ severity }) => severity === "error")) return;
+    const [before, after] = [simulate(text), simulate(thereAndBack(text, { isRandom: true }))];
+    // Many of them have no solution, which must stay so.
+    expect(after.status).toBe(before.status);
+    if (before.points.every(({ error }) => error === null)) compare(before, after);
+  });
+});
+
+describe("drawings", () => {
+  test.each(PAGE_DECKS)("nothing covers anything in %s", { timeout: 60_000 }, (_, text) => {
+    const { document } = drawOutline(outlineOf(text));
+    expect(findCollisions(document).map(({ names }) => names.join(" on "))).toEqual([]);
+  });
+});
+
+/** The kinds that are no part of the circuit. */
+const MARKS = ["ground", "label", "voltage-probe", "current-probe"];
+const places = ({ components }: SchematicDocument) =>
+  new Map(
+    components
+      .filter(({ kind }) => !MARKS.includes(kind))
+      .map(({ name, at, rotation, mirrored }) => [name, { at, rotation, mirrored }]),
+  );
+const isElementLine = (line: string, index: number) => index > 0 && /^[a-z]/i.test(line);
+
+describe("changes of a netlist", () => {
+  test.each(SCHEMATIC_EXAMPLES)("nothing moves in $id without one", ({ document }) => {
+    const again = drawOutline(outlineOf(generateNetlist(document).text), document);
+    expect(again.isChange).toBe(true);
+    const placed = ({ components, wires }: SchematicDocument) =>
+      [...components, ...wires].map((one) => JSON.stringify({ ...one, id: "", values: {} })).sort();
+    expect(placed(again.document)).toEqual(placed(document));
+  });
+
+  test.each(SCHEMATIC_EXAMPLES)("$id keeps its places when lines come and go", { timeout: 60_000 }, ({ document }) => {
+    const lines = generateNetlist(document).text.split("\n");
+    const wired = lines.find((line, index) => isElementLine(line, index) && / 0( |$)/.test(line)) ?? "";
+    const node = wired.split(" ").slice(1, 3).find((name) => name !== "0") ?? "";
+    const first = lines.findIndex(isElementLine);
+    const added = ["Radded added 0 1k", `Cadded ${node} added 1n`];
+    const versions = [
+      [...lines.slice(0, first), ...added, ...lines.slice(first)],
+      lines.filter((line) => line !== wired),
+      lines.flatMap((line) => (line === wired ? [line.replace(` ${node} `, " moved "), `Rmoved moved ${node} 1`] : [line])),
+    ];
+    const old = places(document);
+    for (const text of versions.map((version) => version.join("\n"))) {
+      const outline = outlineOf(text);
+      // Without the line, a current that is asked for may not be there.
+      if (outline.diagnostics.some(({ severity }) => severity === "error")) continue;
+      thereAndBack(text, { old: document });
+      const { document: changed, isChange } = drawOutline(outline, document);
+      expect(isChange).toBe(true);
+      const moved = [...places(changed)].filter(([name, place]) => {
+        const before = old.get(name);
+        return before && JSON.stringify(before) !== JSON.stringify(place);
+      });
+      // One part may touch another one that is somewhere else now.
+      expect(moved.length).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test("another circuit is drawn anew", () => {
+    const [one, other] = [SCHEMATIC_EXAMPLES[0], SCHEMATIC_EXAMPLES.find(({ id }) => id === "led-flasher")];
+    if (!one || !other) throw new Error("there are too few examples");
+    expect(drawOutline(outlineOf(generateNetlist(other.document).text), one.document).isChange).toBe(false);
+  });
+});
