@@ -186,6 +186,15 @@ function assign(name: string, detail = "", info = ""): Completion {
   return { label: name, type: "property", detail, apply: `${name}=`, ...(info && { info }) };
 }
 
+const PNOISE_SETTINGS = [
+  assign("fund", "frequency", "The fundamental, or a first guess of it"),
+  assign("settle", "seconds", "Transient analysis before the search"),
+  assign("points", "count", "Least number of time steps in a period"),
+  assign("harmonic", "number", "The harmonic next to which the noise is"),
+  assign("input", "number", "The harmonic next to which the input is"),
+  assign("osc", "node", "Where an oscillator shows its oscillation"),
+];
+
 type CommandArguments = (before: Before, known: Known) => Completion[];
 
 /** What can follow each statement, by how many arguments it has. */
@@ -198,6 +207,8 @@ const COMMAND_ARGUMENTS: Record<string, CommandArguments> = {
   tran: ({ parts }) => (parts.length >= 3 ? [word("uic", "Start from the ic= values")] : []),
   noise: ({ text }, known) =>
     text.endsWith(") ") ? known.elements("vi") : text.includes(")") ? SWEEPS : SIGNALS.slice(0, 1),
+  pnoise: ({ text }, known) =>
+    /[)=]/.test(text) ? [...SWEEPS, ...known.elements("vi"), ...PNOISE_SETTINGS] : SIGNALS.slice(0, 1),
   tf: ({ text }, known) => (text.includes(")") ? known.elements("vi") : SIGNALS.slice(0, 2)),
   sens: ({ text }) =>
     text.includes(")") ? [word("ac", "Over frequency"), ...SWEEPS] : SIGNALS.slice(0, 2),

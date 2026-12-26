@@ -1,6 +1,6 @@
 //! `.op`, `.dc`, `.tran`, `.ac` and `.noise`.
 
-use ohmic_base::{Dialect, Span};
+use ohmic_base::{Dialect, Span, Unknown};
 use ohmic_device::{AnalysisSpec, DcSweep, FrequencySweep, SweepScale};
 use ohmic_syntax::{Arg, Command, Value, Word};
 
@@ -240,6 +240,7 @@ impl Elaborator {
         let (Some(scale), true) = (scale, args.len() >= 3) else {
             let before = match command.name.text.as_str() {
                 "noise" => "v(out) source ",
+                "pnoise" => "v(out) [source] ",
                 "sens" => "v(out) ac ",
                 _ => "",
             };
@@ -294,33 +295,13 @@ impl Elaborator {
         given: Option<FrequencySweep>,
     ) -> Option<AnalysisSpec> {
         let usage = "v(out) source dec|oct|lin points start stop";
-        let Some((Arg::Group(output), rest)) = command.args.split_first() else {
-            self.bad_command(command, usage)?;
-            return None;
-        };
-        let names = Flat::new(&output.args).positional;
-        let is_voltage = output.name.as_ref().is_some_and(|name| name.text == "v");
-        let (Some(first), true) = (names.word(0), is_voltage && names.len() <= 2) else {
-            self.bad_command(command, usage)?;
-            return None;
-        };
-        let second = names.word(1).unwrap_or("0");
-        let mut nodes = [ohmic_base::Unknown::GROUND; 2];
-        for (node, name) in nodes.iter_mut().zip([first, second]) {
-            *node = self.output_node(scope, name, output.span)?;
-        }
+        let (nodes, rest) = self.noise_output(scope, command, usage)?;
         let mut flat = Flat::new(rest);
         let Some(Value::Word(source)) = flat.positional.next() else {
             self.bad_command(command, usage)?;
             return None;
         };
-        let is_source = |letter: char| matches!(letter, 'v' | 'i');
-        let found = self.elements.get(&source.text);
-        if !found.is_some_and(|element| is_source(element.letter)) && !self.incomplete {
-            let message = format!("there is no independent source `{}`", source.text);
-            self.scopes.error(code::BAD_REFERENCE, message, source.span);
-            return None;
-        }
+        self.check_noise_source(&source)?;
         let sweep = match given {
             Some(sweep) => sweep,
             None => self.frequencies(scope, command, &mut flat.positional)?,
@@ -333,6 +314,44 @@ impl Elaborator {
         }
         self.no_more(&flat)?;
         Some(AnalysisSpec::Noise { output: nodes, source: source.text, sweep })
+    }
+
+    /// The `v(out[,reference])` that `.noise` and `.pnoise` begin with, and the
+    /// arguments after it.
+    pub(super) fn noise_output<'a>(
+        &mut self,
+        scope: ScopeId,
+        command: &'a Command,
+        usage: &str,
+    ) -> Option<([Unknown; 2], &'a [Arg])> {
+        let Some((Arg::Group(output), rest)) = command.args.split_first() else {
+            self.bad_command(command, usage)?;
+            return None;
+        };
+        let names = Flat::new(&output.args).positional;
+        let is_voltage = output.name.as_ref().is_some_and(|name| name.text == "v");
+        let (Some(first), true) = (names.word(0), is_voltage && names.len() <= 2) else {
+            self.bad_command(command, usage)?;
+            return None;
+        };
+        let second = names.word(1).unwrap_or("0");
+        let mut nodes = [Unknown::GROUND; 2];
+        for (node, name) in nodes.iter_mut().zip([first, second]) {
+            *node = self.output_node(scope, name, output.span)?;
+        }
+        Some((nodes, rest))
+    }
+
+    /// Reports a source that input noise cannot refer to.
+    pub(super) fn check_noise_source(&mut self, source: &Word) -> Option<()> {
+        let is_source = |letter: char| matches!(letter, 'v' | 'i');
+        let found = self.elements.get(&source.text);
+        if !found.is_some_and(|element| is_source(element.letter)) && !self.incomplete {
+            let message = format!("there is no independent source `{}`", source.text);
+            self.scopes.error(code::BAD_REFERENCE, message, source.span);
+            return None;
+        }
+        Some(())
     }
 
     pub(super) fn output_node(

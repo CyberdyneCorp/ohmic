@@ -84,6 +84,12 @@ const ANALYSES: Row[] = [
     ".hb ${1k} ${10}",
   ],
   [
+    "pnoise",
+    ".pnoise v(out[,ref]) [V1] dec|oct|lin points start stop fund= [settle=] [points=] [iterations=] [tolerance=] [harmonic=] [input=] [osc=node] [uic]",
+    "Noise around a periodic steady state, folded from all harmonics, or the phase noise of an oscillator with osc.",
+    ".pnoise v(${out}) dec ${10} ${1k} ${1meg} fund=${1meg}",
+  ],
+  [
     "step",
     ".step [dec|oct] param name start stop increment|points  or  param name list values",
     "Repeats all analyses for several values of a parameter, a source, R, C, L or temp.",

@@ -352,7 +352,7 @@ impl DeviceModel for Mosfet {
         let conductance = self.card.noise.conductance(gm, beta, drive, pinched);
         list.white("thermal_channel", self.channel_ends, thermal * conductance);
         let (density, exponent) = self.flicker(&core, gm);
-        list.flicker(self.channel_ends, density, exponent);
+        list.flicker(self.channel_ends, vds, density, exponent);
     }
 
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {

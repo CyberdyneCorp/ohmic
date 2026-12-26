@@ -182,7 +182,8 @@ fn a_multivibrator_is_stable_at_any_tolerance() {
         frequencies.push(steady.orbit.frequency);
     }
     assert!((frequencies[0] / frequencies[2] - 1.0).abs() < 1e-4, "{frequencies:?}");
-    assert!((frequencies[1] / frequencies[2] - 1.0).abs() < 1e-5, "{frequencies:?}");
+    // The error is an estimate, which such edges can make too small by half.
+    assert!((frequencies[1] / frequencies[2] - 1.0).abs() < 2e-5, "{frequencies:?}");
 }
 
 #[test]
@@ -378,6 +379,22 @@ fn relaxation_oscillators_are_found() {
     ] {
         let found = run(&compile(&netlist)).unwrap().orbit.frequency;
         assert!((found / expected - 1.0).abs() < 2e-3, "{netlist}: {found}");
+    }
+}
+
+/// Edges of 1 us and 100 ns in a period of 220 us, with too few even steps to
+/// show them. The steps have to follow the edges.
+#[test]
+fn steps_follow_the_edges_of_an_oscillator() {
+    for (load, guess, expected) in
+        [("10n", "4.8k", 4591.0), ("1n", "4.3k", 4675.0), ("1n", "4.8k", 4675.0)]
+    {
+        let netlist = format!(
+            "B1 o 0 v=5*tanh(50*(0.5*v(o1)-v(c)))\nR2 o o1 100\nC2 o1 0 {load}\nR1 o1 c 10k\n\
+             C1 c 0 10n\n.ic v(c)=1\n.pss {guess} 5m c 200 10 50 1e-3 uic"
+        );
+        let found = run(&compile(&netlist)).unwrap().orbit.frequency;
+        assert!((found / expected - 1.0).abs() < 1e-3, "{netlist}: {found}");
     }
 }
 

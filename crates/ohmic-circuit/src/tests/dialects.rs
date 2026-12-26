@@ -659,10 +659,19 @@ fn brackets_mark_the_substrate_in_pspice() {
 #[test]
 fn a_measurement_may_leave_out_its_analysis() {
     for dialect in [Hspice, Ltspice] {
-        let body = "R1 a 0 1\n.tran 1n 1u\n.meas top max v(a)\n.meas TRAN low min v(a)";
+        let body = "R1 a 0 1\n.tran 1n 1u\n.meas top max v(a)\n.meas TRAN low min v(a)\n\
+                    .meas pssinfo f find frequency\n.meas hb h max vm(a)";
         let measures = clean_as(dialect, body).elaborator.requests.measures;
         let texts: Vec<&str> = measures.iter().map(|(text, _)| text.as_str()).collect();
-        assert_eq!(texts, ["tran top max v(a)", "TRAN low min v(a)"]);
+        assert_eq!(
+            texts,
+            [
+                "tran top max v(a)",
+                "TRAN low min v(a)",
+                "pssinfo f find frequency",
+                "hb h max vm(a)"
+            ]
+        );
     }
 }
 
@@ -672,6 +681,8 @@ fn initial_voltages_that_an_analysis_misses_give_a_warning() {
         |dialect, analysis: &str| codes_as(dialect, &format!("R1 a 0 1\n.ic v(a)=1\n{analysis}"));
     for dialect in [Pspice, Hspice] {
         assert_eq!(codes(dialect, ".op"), ["W0701"]);
+        // The transient analysis that `.pss` starts with holds them.
+        assert_eq!(codes(dialect, ".pss 1k 1m a 20 3"), [""; 0]);
         assert_eq!(codes(dialect, ""), ["W0701"]);
         assert_eq!(codes(dialect, ".ac dec 1 1 10"), ["W0701"]);
         assert!(codes(dialect, ".tran 1n 1u").is_empty());

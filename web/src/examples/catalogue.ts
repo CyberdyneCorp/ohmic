@@ -77,6 +77,8 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["periodic/compression.cir", "How the gain shrinks as the signal grows, with .hb."],
       ["periodic/mixer.cir", "A diode mixes two tones down, with .hb."],
       ["periodic/tuned_oscillator.cir", "The frequency and swing of an LC oscillator, without its start."],
+      ["periodic/sampled_noise.cir", "A switched capacitor folds the noise of its switch, by .pnoise."],
+      ["periodic/phase_noise.cir", "The phase noise and jitter of an LC oscillator, by .pnoise."],
     ],
   ],
   [

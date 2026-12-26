@@ -220,7 +220,7 @@ impl DeviceModel for Mesfet {
         list.white("thermal_channel", self.channel_ends, thermal * 2.0 / 3.0 * gm.abs());
         let each = (channel.value / self.multiplier).abs();
         let density = self.multiplier * self.card.flicker * each.powf(self.card.flicker_exponent);
-        list.flicker(self.channel_ends, density, 1.0);
+        list.flicker(self.channel_ends, channel.value, density, 1.0);
     }
 
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {

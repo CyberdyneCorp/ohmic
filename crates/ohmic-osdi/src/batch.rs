@@ -216,6 +216,10 @@ impl Core {
                     // The engine refuses such a density and shows the name.
                     _ => (format!("{name} (not white or flicker noise)"), (f64::NAN, 0.0, 1.0)),
                 };
+                // The interface does not tell the direction of the current that
+                // flickers. In a channel or a junction it is that of the voltage.
+                let is_reversed = flicker != 0.0 && cx.at(from) < cx.at(to);
+                let (from, to) = if is_reversed { (to, from) } else { (from, to) };
                 out.push(NoiseSource { name, from, to, white, flicker, exponent, induced: None });
             }
         }

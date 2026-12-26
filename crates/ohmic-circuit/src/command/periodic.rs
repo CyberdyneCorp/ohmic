@@ -1,9 +1,9 @@
-//! `.pss` and `.hb`.
+//! `.pss`, `.hb` and `.pnoise`.
 
 use ohmic_base::Unknown;
 use ohmic_device::{
-    AnalysisSpec, BalanceRequest, ElementKind, GateChargeModel, ModelCard, PeriodicRequest, Probe,
-    Tone,
+    AnalysisSpec, BalanceRequest, ElementKind, GateChargeModel, ModelCard, PeriodicNoiseRequest,
+    PeriodicRequest, Probe, Tone,
 };
 use ohmic_syntax::{Command, Value};
 
@@ -16,6 +16,12 @@ const PSS_USAGE: &str =
     "frequency settling_time node points harmonics [iterations [tolerance]] [uic]";
 const HB_USAGE: &str =
     "f1 harmonics [points [iterations]] [f2=... [harmonics2=...] [order=...]] [osc=node]";
+const PNOISE_USAGE: &str = "v(out) [source] dec|oct|lin points start stop fund=frequency \
+                            [settle=...] [points=...] [iterations=...] [tolerance=...] \
+                            [harmonic=...] [input=...] [osc=node] [uic]";
+
+/// Least number of time steps in a period for `.pnoise`, unless given.
+const POINTS: u32 = 200;
 
 /// Iterations of either method, unless given. That of `.pss` is ngspice's.
 const ITERATIONS: u32 = 50;
@@ -36,6 +42,7 @@ impl Elaborator {
         }
         let analysis = match command.name.text.as_str() {
             "pss" => AnalysisSpec::PeriodicSteadyState(self.shooting(scope, command)?),
+            "pnoise" => AnalysisSpec::PeriodicNoise(self.periodic_noise(scope, command)?),
             _ => AnalysisSpec::HarmonicBalance(self.balance(scope, command)?),
         };
         self.note_gate_charge(command);
@@ -48,21 +55,14 @@ impl Elaborator {
     /// counts the constant part.
     fn shooting(&mut self, scope: ScopeId, command: &Command) -> Option<PeriodicRequest> {
         let mut flat = Flat::new(&command.args);
-        let is_uic = |value: &Value| matches!(value, Value::Word(word) if word.text == "uic");
-        let uic = flat.positional.iter().any(is_uic);
-        flat.positional.retain(|value| !is_uic(value));
+        let uic = take_uic(&mut flat);
         if !(5..=7).contains(&flat.positional.len()) {
             self.bad_command(command, PSS_USAGE)?;
         }
         let args: Vec<Value> = flat.positional.by_ref().collect();
         self.no_more(&flat)?;
         let frequency = self.above_zero(scope, &args[0], "the frequency")?;
-        let settle = self.scopes.number(scope, &args[1])?;
-        if !(settle.is_finite() && settle >= 0.0) {
-            let message = "the settling time cannot be negative";
-            self.scopes.error(code::BAD_VALUE, message, args[1].span());
-            return None;
-        }
+        let settle = self.settling_time(scope, &args[1])?;
         let observed = self.observed(scope, &args[2])?;
         let points = self.count(scope, &args[3], "the number of points", 1)?;
         let rows = self.count(scope, &args[4], "the number of harmonics", 2)?;
@@ -88,6 +88,131 @@ impl Elaborator {
         })
     }
 
+    /// `.pnoise v(out[,reference]) [source] dec points start stop fund=...`: the
+    /// form of `.noise`, with the settings of the steady state by name.
+    fn periodic_noise(
+        &mut self,
+        scope: ScopeId,
+        command: &Command,
+    ) -> Option<PeriodicNoiseRequest> {
+        let (output, rest) = self.noise_output(scope, command, PNOISE_USAGE)?;
+        let mut flat = Flat::new(rest);
+        let uic = take_uic(&mut flat);
+        let is_scale = |word: Option<&str>| matches!(word, Some("dec" | "oct" | "lin"));
+        let source = if is_scale(flat.positional.word(0)) {
+            None
+        } else {
+            let Some(Value::Word(source)) = flat.positional.next() else {
+                return self.bad_periodic_noise(command);
+            };
+            self.check_noise_source(&source)?;
+            Some(source.text)
+        };
+        let sweep = self.frequencies(scope, command, &mut flat.positional)?;
+        if flat.positional.len() > 0 {
+            return self.bad_periodic_noise(command);
+        }
+        let mut request = PeriodicNoiseRequest {
+            output,
+            source,
+            sweep,
+            harmonic: 0,
+            input_harmonic: 0,
+            oscillator: false,
+            steady: PeriodicRequest {
+                frequency: 0.0,
+                settle: 0.0,
+                observed: Probe::Voltage(output),
+                points: POINTS,
+                harmonics: 1,
+                iterations: ITERATIONS,
+                tolerance: TOLERANCE,
+                uic,
+            },
+        };
+        self.noise_settings(scope, command, &flat, &mut request)?;
+        Some(request)
+    }
+
+    /// The settings of `.pnoise` that have a name.
+    fn noise_settings(
+        &mut self,
+        scope: ScopeId,
+        command: &Command,
+        flat: &Flat<'_>,
+        request: &mut PeriodicNoiseRequest,
+    ) -> Option<()> {
+        let steady = &mut request.steady;
+        let (mut harmonic, mut input) = (None, None);
+        for (name, value) in self.named(command, flat, PNOISE_USAGE)? {
+            match name {
+                "fund" => steady.frequency = self.above_zero(scope, value, "the frequency")?,
+                "settle" => steady.settle = self.settling_time(scope, value)?,
+                "points" => {
+                    steady.points = self.count(scope, value, "the number of points", 1)?;
+                }
+                "iterations" => {
+                    steady.iterations = self.count(scope, value, "the number of iterations", 1)?;
+                }
+                "tolerance" => steady.tolerance = self.above_zero(scope, value, "the tolerance")?,
+                "harmonic" => harmonic = Some(self.count(scope, value, "the harmonic", 0)?),
+                "input" => input = Some(self.signed_harmonic(scope, value)?),
+                "osc" => {
+                    steady.observed = self.observed(scope, value)?;
+                    request.oscillator = true;
+                }
+                _ => return self.bad_periodic_noise(command),
+            }
+        }
+        if steady.frequency == 0.0 {
+            return self.bad_periodic_noise(command);
+        }
+        request.harmonic = harmonic.unwrap_or(u32::from(request.oscillator));
+        request.input_harmonic = input.unwrap_or(request.harmonic as i32);
+        steady.harmonics = request.harmonic.max(1);
+        let message = if request.oscillator && request.source.is_some() {
+            "an oscillator has no input that its noise could refer to"
+        } else if request.oscillator && request.harmonic == 0 {
+            "phase noise lies around a harmonic from 1 on, not around zero"
+        } else if input.is_some() && request.source.is_none() {
+            "`input` needs a source that the noise refers to"
+        } else {
+            return Some(());
+        };
+        self.scopes.error(code::BAD_VALUE, message, command.name.span);
+        None
+    }
+
+    fn bad_periodic_noise<T>(&mut self, command: &Command) -> Option<T> {
+        self.bad_command(command, PNOISE_USAGE)?;
+        None
+    }
+
+    /// The settings that are given by name, each with a single value and only
+    /// once.
+    fn named<'a>(
+        &mut self,
+        command: &Command,
+        flat: &Flat<'a>,
+        usage: &str,
+    ) -> Option<Vec<(&'a str, &'a Value)>> {
+        let mut found: Vec<(&str, &Value)> = Vec::new();
+        for &(key, values) in &flat.assigned {
+            let name = key.name.text.as_str();
+            if found.iter().any(|(earlier, _)| *earlier == name) {
+                let message = format!("`{name}` is given twice");
+                self.scopes.error(code::BAD_COMMAND, message, key.name.span);
+                return None;
+            }
+            let [value] = values else {
+                self.bad_command(command, usage)?;
+                return None;
+            };
+            found.push((name, value));
+        }
+        Some(found)
+    }
+
     /// `.hb f1 harmonics [points [iterations]]`, in the order of the `hb` command
     /// of ngspice. The other settings have names: `f2`, `harmonics2` and `order`
     /// for a second tone, and `osc` for the node of an oscillator.
@@ -110,15 +235,8 @@ impl Elaborator {
             None => ITERATIONS,
         };
         let (mut second, mut harmonics2, mut order, mut oscillator) = (None, None, None, None);
-        for (at, (key, values)) in flat.assigned.iter().enumerate() {
-            let name = &key.name.text;
-            if flat.assigned[..at].iter().any(|(earlier, _)| earlier.name.text == *name) {
-                let message = format!("`{name}` is given twice");
-                self.scopes.error(code::BAD_COMMAND, message, key.name.span);
-                return None;
-            }
-            let [value] = values else { return self.bad_balance(command) };
-            match name.as_str() {
+        for (name, value) in self.named(command, &flat, HB_USAGE)? {
+            match name {
                 "f2" => second = Some(self.above_zero(scope, value, "the frequency")?),
                 "harmonics2" => {
                     harmonics2 = Some(self.count(scope, value, "the number of harmonics", 1)?);
@@ -183,6 +301,26 @@ impl Elaborator {
         Some(Probe::Voltage([node, Unknown::GROUND]))
     }
 
+    fn settling_time(&mut self, scope: ScopeId, value: &Value) -> Option<f64> {
+        let settle = self.scopes.number(scope, value)?;
+        if settle.is_finite() && settle >= 0.0 {
+            return Some(settle);
+        }
+        let message = "the settling time cannot be negative";
+        self.scopes.error(code::BAD_VALUE, message, value.span());
+        None
+    }
+
+    fn signed_harmonic(&mut self, scope: ScopeId, value: &Value) -> Option<i32> {
+        let number = self.scopes.number(scope, value)?;
+        if number.fract() == 0.0 && number.abs() <= MOST {
+            return Some(number as i32);
+        }
+        let message = "the harmonic must be a whole number";
+        self.scopes.error(code::BAD_VALUE, message, value.span());
+        None
+    }
+
     fn above_zero(&mut self, scope: ScopeId, value: &Value, what: &str) -> Option<f64> {
         let number = self.scopes.number(scope, value)?;
         if number.is_finite() && number > 0.0 {
@@ -245,4 +383,12 @@ impl Elaborator {
                 .with_help("`.options moscharge=conserving` gives both the same charge");
         self.scopes.reports.push(warning);
     }
+}
+
+/// Removes the word `uic` and tells whether it was there.
+fn take_uic(flat: &mut Flat<'_>) -> bool {
+    let is_uic = |value: &Value| matches!(value, Value::Word(word) if word.text == "uic");
+    let uic = flat.positional.iter().any(is_uic);
+    flat.positional.retain(|value| !is_uic(value));
+    uic
 }

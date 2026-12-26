@@ -164,7 +164,7 @@ impl DeviceModel for Diode {
         let each = (current / self.size.multiplier).abs();
         let density =
             self.size.multiplier * self.card.flicker * each.powf(self.card.flicker_exponent);
-        list.flicker(self.junction, density, 1.0);
+        list.flicker(self.junction, current, density, 1.0);
     }
 
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {

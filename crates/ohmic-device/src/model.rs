@@ -207,6 +207,9 @@ impl Stamps<'_> {
 
 /// One physical noise generator: a current between two nodes with power
 /// density `white + flicker / frequency^exponent`, in A²/Hz.
+///
+/// Flicker noise is a slow change of a conductance, so that it turns with the
+/// current through it: `from` is the end that this current enters at present.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NoiseSource {
     /// The element and mechanism, such as `q1.shot_base`.

@@ -5,10 +5,10 @@ use ohmic_device::{Probe, UnknownKind};
 use ohmic_engine::toolkit::Point;
 
 use super::drives::Drives;
-use super::krylov::Goal;
 use super::linear::{Border, Harmonics, Linearised};
 use super::solver::Solver;
 use crate::circuit::{Continuation, PeriodicCircuit, Sample};
+use crate::gmres::Goal;
 use crate::settings::{INNER_SHARE, Tolerances};
 use crate::spectrum::{Grid, Instant};
 
@@ -58,7 +58,8 @@ pub(super) struct Balance<'a> {
     pub(super) cancel: &'a CancelToken,
     /// What the samples of the sources get wrong.
     pub(super) drives: Drives,
-    samples: Vec<Sample>,
+    /// The circuit at the last iteration.
+    pub(super) samples: Vec<Sample>,
     /// The derivative of the last residual by the logarithm of the frequency.
     rate: Vec<f64>,
 }

@@ -1,0 +1,23 @@
+Noise of a switched capacitor
+* A switch of 1 kohm connects a capacitor during half of each period. When it
+* opens, the capacitor keeps the noise voltage of that moment. All noise of the
+* switch up to 160 MHz folds down below the clock of 1 MHz.
+*
+* Expected: k T / C in all, 64.4 uV with 1 pF, which up to 1 GHz is nearly
+* reached. Held during half of the period of 1 us, it has the density
+* sqrt(k T / C * 1 us / 2) at low frequencies: 45.5 nV per root of hertz, against
+* 4.07 nV of the switch alone. ngspice has no such analysis.
+*
+* Try: ohmic run examples/periodic/sampled_noise.cir
+
+Vclk clk 0 pulse(0 1 0 1n 1n 0.499u 1u)
+Vin in 0 0
+S1 in out clk 0 sw
+C1 out 0 1p
+.model sw sw(vt=0.5 vh=0 ron=1k roff=1e14)
+
+.pnoise v(out) Vin dec 10 1k 1g fund=1meg
+.print pnoise onoise_spectrum
+.meas pnoise low find onoise_spectrum at=10k
+.meas pnoiseinfo total find onoise_total
+.end

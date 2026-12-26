@@ -189,7 +189,7 @@ pub(crate) struct Newton {
     /// Takes over a matrix that the solver refuses, once there has been one.
     exact: Option<Box<ExactSolver<f64, Extended>>>,
     /// Whether the present factors are there.
-    is_exact: bool,
+    pub(crate) is_exact: bool,
     /// Whether the solver accepts the matrix, but rounding decides its result.
     is_imprecise: bool,
     /// Whether the last digits of the present factors matter, once checked.

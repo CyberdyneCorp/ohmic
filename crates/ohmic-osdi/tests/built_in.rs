@@ -60,3 +60,22 @@ fn every_analysis_agrees_with_the_built_in_devices() {
         }
     }
 }
+
+/// The interface does not tell that the current of flicker noise has turned. An
+/// alternating current this small sees the diode as a resistance.
+#[test]
+fn flicker_noise_turns_with_the_current() {
+    let body = |device: &str| {
+        format!(
+            "I1 0 a sin(0 0.1u 1meg)\n{device} is=1e-6 kf=1e-9\n\
+             .pnoise v(a) lin 2 10 10010 fund=1meg"
+        )
+    };
+    let expected = run(&format!("test\n{}\n.end\n", body("D1 a 0 dm\n.model dm d")));
+    for minor in [3, 4] {
+        let actual = run(&deck(minor, &body("N1 a 0 dm\n.model dm va_diode")));
+        let spectra = [&actual, &expected].map(|tables| column(&tables[0], "onoise_spectrum"));
+        let error = distance(spectra[0], spectra[1]);
+        assert!(error < 1e-6, "0.{minor}: {error:e} {spectra:?}");
+    }
+}

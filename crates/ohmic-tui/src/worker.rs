@@ -232,6 +232,7 @@ impl ResultSink for BatchSink<'_> {
             "pssinfo" => " quality",
             "hbtime" => " waveforms",
             "hberror" => " errors",
+            "pnoiseinfo" => " summary",
             _ => "",
         };
         let label = format!("{}{extra}", self.label);

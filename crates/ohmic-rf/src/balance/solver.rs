@@ -6,8 +6,9 @@ use ohmic_engine::toolkit;
 use ohmic_linalg::LinalgError;
 
 use super::direct::{self, Direct};
-use super::krylov::{self, Goal, Preconditioner};
+use super::krylov::Preconditioner;
 use super::linear::{Border, Linearised};
+use crate::gmres::{self, Goal};
 use crate::spectrum::Product;
 
 /// Entries of the whole matrix up to which it is factored at once.
@@ -105,7 +106,7 @@ impl Solver {
                 preconditioner.solve(&mut product);
                 product
             };
-            let reached = krylov::solve(apply, vector, weights, goal, cancel)?;
+            let reached = gmres::solve(apply, vector, weights, goal, cancel)?;
             self.iterations += reached.iterations;
             if reached.is_good || reached.remaining <= USEFUL {
                 self.has_failed =

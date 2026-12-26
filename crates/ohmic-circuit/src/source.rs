@@ -97,6 +97,9 @@ impl Sources {
                     | ".pz"
                     | ".sp"
                     | ".disto"
+                    | ".pss"
+                    | ".hb"
+                    | ".pnoise"
             )
         });
     }

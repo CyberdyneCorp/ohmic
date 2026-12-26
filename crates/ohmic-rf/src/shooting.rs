@@ -14,25 +14,29 @@
 //! | Fewer columns for these derivatives | `bundle` |
 //! | The equations for a better start, and multipliers | `system` |
 //! | Factors of a full matrix | `dense` |
+//! | The steady state again, on other steps | `cycle` |
 
 mod bundle;
+mod cycle;
 mod dense;
-mod mesh;
-mod pass;
+pub(crate) mod mesh;
+pub(crate) mod pass;
 mod settle;
 mod system;
 
 use num_complex::Complex64;
 use ohmic_base::{CancelToken, SimError, SimResult};
-use ohmic_device::{Circuit, PeriodicRequest};
+use ohmic_device::{Circuit, PeriodicRequest, Topology};
 use ohmic_engine::toolkit::{Evaluator, Point, Surroundings, is_recoverable};
 use ohmic_results::{Progress, Run};
 
+pub(crate) use self::cycle::{Cycle, Resolved};
 use self::mesh::Mesh;
-use self::pass::{Cargo, Column, Drift, Marcher, Origin, Sizes, Span, Trace};
+use self::pass::{Cargo, Column, Drift, Marcher, Origin, Rounding, Sizes, Span, Trace};
 use self::settle::{Settled, Watch, probed};
 use self::system::{Correction, States, System};
 use crate::orbit::Orbit;
+use crate::rounding;
 use crate::settings::{self, Tolerances};
 use crate::spectrum::Spectrum;
 
@@ -60,6 +64,8 @@ const DEAD: f64 = 1e-3;
 const OVERTONES: u32 = 24;
 /// Amplitudes that count for this, as a share of the largest.
 const AUDIBLE: f64 = 1e-3;
+/// How many sets of rounding errors to try.
+const ROUNDING_SAMPLES: usize = 4;
 /// How often the equations for a better start may be singular.
 const MOST_SINGULAR: u32 = 4;
 
@@ -120,6 +126,15 @@ impl Steady {
 /// [`PeriodicCircuit::is_autonomous`](crate::PeriodicCircuit::is_autonomous)
 /// tells. Reports progress to `run.observer` and writes nothing to `run.sink`.
 pub fn solve(circuit: &Circuit, request: &PeriodicRequest, run: &mut Run<'_>) -> SimResult<Steady> {
+    Ok(find(circuit, request, run)?.0)
+}
+
+/// The same, with what it takes to follow the steady state again.
+pub(crate) fn find(
+    circuit: &Circuit,
+    request: &PeriodicRequest,
+    run: &mut Run<'_>,
+) -> SimResult<(Steady, Cycle)> {
     let circuit = settings::prepare(circuit)?;
     settings::check_storage(&circuit, request.points as usize)?;
     let settled = settle::settle(&circuit, request, run)?;
@@ -127,6 +142,12 @@ pub fn solve(circuit: &Circuit, request: &PeriodicRequest, run: &mut Run<'_>) ->
     let tight = settings::tightened(&circuit);
     let mut shooter = Shooter::new(&tight, request, &settled, accuracy)?;
     let mut refinements = 0;
+    if shooter.autonomous {
+        // Plain periods show where the edges are, for the first mesh. The
+        // settling may have measured a period too short to show one.
+        shooter.go_on(shooter.origin.clone(), request.frequency.recip(), run)?;
+        shooter.wait = 1;
+    }
     loop {
         let (system, trace) = shooter.converge(run)?;
         let Some(found) = shooter.assess(system, trace, run)? else { continue };
@@ -136,7 +157,9 @@ pub fn solve(circuit: &Circuit, request: &PeriodicRequest, run: &mut Run<'_>) ->
             continue;
         }
         if found.excess <= 1.0 {
-            return shooter.finish(&found, run);
+            let steady = shooter.finish(&found, run)?;
+            let Shooter { span, origin, mesh, .. } = shooter;
+            return Ok((steady, Cycle::new(tight, span, origin, mesh, accuracy)));
         }
         refinements += 1;
         shooter.refine(&found, refinements)?;
@@ -160,6 +183,8 @@ struct Shooter<'a> {
     states: States,
     span: Span,
     mesh: Mesh,
+    /// The fewest steps of a mesh.
+    points: usize,
     origin: Origin,
     /// The last start that no correction has touched, with its period, unless
     /// the circuit came to rest from there.
@@ -233,6 +258,7 @@ impl<'a> Shooter<'a> {
             states,
             span: Span { begin, period },
             mesh: Mesh::new(&corners, points),
+            points,
             trusted: Some((origin.clone(), period)),
             origin,
             last_excess: f64::INFINITY,
@@ -481,6 +507,9 @@ impl<'a> Shooter<'a> {
             if let Some(end) = trace.end() {
                 self.origin = end;
             }
+            if self.autonomous {
+                self.follow(&trace);
+            }
         }
         if self.autonomous {
             self.span.period = watch.measure(0.0, period).1;
@@ -494,6 +523,17 @@ impl<'a> Shooter<'a> {
         self.wait = (2 * self.wait).min(LONGEST_WAIT);
         self.origin.currents = None;
         Ok(())
+    }
+
+    /// Shortens the steps of an oscillator where a waveform has an edge.
+    fn follow(&mut self, trace: &Trace) {
+        let moves = moves(&self.circuit.topology, &self.accuracy, &trace.points);
+        let moves: Vec<f64> = moves.into_iter().map(|(moved, _)| moved).collect();
+        let mesh = self.mesh.following(&moves, self.points);
+        let is_affordable = settings::check_storage(self.circuit, mesh.len()).is_ok();
+        if is_affordable && mesh.len() <= MOST_STEPS {
+            self.mesh = mesh;
+        }
     }
 
     /// Whether the circuit is back where it was only after two of the present
@@ -548,32 +588,61 @@ impl<'a> Shooter<'a> {
             .zip(&sizes.unknowns)
             .map(|(info, &size)| self.accuracy.of_unknown(info.kind, size))
             .collect();
-        let mut start: Option<Column> = None;
+        let mut start: Option<[Column; 2]> = None;
         for _ in 0..LIGHT_PERIODS {
             self.origin.currents = trace.currents.last().cloned();
-            let column =
-                start.clone().unwrap_or_else(|| Column::new(vec![0.0; allowed.len()], 0.0));
-            let drift = Drift::new(&trace, column, allowed.clone());
+            let zero = || [(); 2].map(|()| Column::new(vec![0.0; allowed.len()], 0.0));
+            let drift = Drift::new(&trace, start.clone().unwrap_or_else(zero), allowed.clone());
             let mut cargo = Cargo { drift: Some(drift), ..Cargo::default() };
             let next = self.march(&mut cargo, run)?;
-            let Some(Drift { column, mean, local, .. }) = cargo.drift else { break };
+            let Some(Drift { column, mean, local, rounding, .. }) = cargo.drift else { break };
             if self.has_new_states() {
                 break;
             }
             trace = next;
             let correction = system.correct(&gap(&trace));
             if start.is_some() && self.size(&correction, &sizes).0 <= 1.0 {
+                self.check_digits(&system, &rounding, &allowed)?;
                 let (excess, worst) = self.excess(column.stretch, &mean, &allowed);
                 return Ok(Some(Found { system, trace, excess, worst, local }));
             }
             self.apply(&correction);
             if start.is_none() {
-                let error = system.correct(&column.charges);
-                start = Some(Column::new(error.charges, error.stretch));
+                start = Some([&column, &rounding.column].map(|column| {
+                    let error = system.correct(&column.charges);
+                    Column::new(error.charges, error.stretch)
+                }));
             }
         }
         self.origin.currents = None;
         Ok(None)
+    }
+
+    /// Fails if rounding errors decide the solution at the start of the period or
+    /// on average over it.
+    fn check_digits(&self, system: &System, rounding: &Rounding, allowed: &[f64]) -> SimResult<()> {
+        let Rounding { squares, column, mean } = rounding;
+        self.check_effect(self.excess(column.stretch, mean, allowed))?;
+        for sample in 0..ROUNDING_SAMPLES {
+            let digit = |row: usize| rounding::digit(sample * squares.len() + row);
+            let errors: Vec<f64> = squares
+                .iter()
+                .enumerate()
+                .map(|(row, square)| digit(row) * square.sqrt())
+                .collect();
+            let Correction { stretch, end, .. } = system.correct(&errors);
+            self.check_effect(self.excess(stretch, &end, allowed))?;
+        }
+        Ok(())
+    }
+
+    /// Fails if the effect of rounding on an unknown is too large.
+    fn check_effect(&self, (effect, unknown): (f64, usize)) -> SimResult<()> {
+        if effect <= rounding::LARGEST_EFFECT {
+            return Ok(());
+        }
+        let name = if unknown == 0 { "" } else { &self.circuit.topology.unknowns[unknown].name };
+        Err(rounding::refusal(".pss", name, effect))
     }
 
     /// The largest error of the time steps in units of its tolerance, and the
@@ -582,7 +651,7 @@ impl<'a> Shooter<'a> {
     fn excess(&self, stretch: f64, mean: &[f64], allowed: &[f64]) -> (f64, usize) {
         let mut worst = (stretch.abs() / self.accuracy.relative, 0);
         for (row, (mean, allowed)) in mean.iter().zip(allowed).enumerate().skip(1) {
-            let excess = 2.0 * mean / allowed;
+            let excess = 2.0 * mean.abs() / allowed;
             if excess > worst.0 {
                 worst = (excess, row);
             }
@@ -668,6 +737,28 @@ fn died_out() -> SimError {
          for longer to see whether the circuit oscillates"
             .to_owned(),
     )
+}
+
+/// How far each step of a period takes an unknown, as a share of its swing, and
+/// the unknown that moves the most. `points` has the ends of the steps.
+fn moves(topology: &Topology, accuracy: &Tolerances, points: &[Point]) -> Vec<(f64, usize)> {
+    let values = |unknown: usize| points.iter().map(move |point| point.x[unknown]);
+    let mut moves = vec![(0.0, 0); points.len()];
+    for (unknown, info) in topology.unknowns.iter().enumerate().skip(1) {
+        let least = values(unknown).fold(f64::INFINITY, f64::min);
+        let most = values(unknown).fold(f64::NEG_INFINITY, f64::max);
+        // A smaller swing is none.
+        let floor = accuracy.of_unknown(info.kind, least.abs().max(most.abs()));
+        let swing = (most - least).max(10.0 * floor);
+        let before = values(unknown).next_back().into_iter().chain(values(unknown));
+        for (largest, (value, before)) in moves.iter_mut().zip(values(unknown).zip(before)) {
+            let moved = (value - before).abs() / swing;
+            if moved > largest.0 {
+                *largest = (moved, unknown);
+            }
+        }
+    }
+    moves
 }
 
 /// The charge at the end of a period less that at its start.
