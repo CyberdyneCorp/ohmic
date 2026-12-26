@@ -80,6 +80,7 @@ These are errors that name the statement, unless noted.
 | MOS level 2 with `vmax`, where the equation for `vdsat` has no solution by its closed form | Saturates at pinch-off, up to 0.03 % off in most cases | The solution, if there is one |
 | Flicker noise of MOS level 3 with `xl`, `xw` or `wd` | Without them in the size of the channel | With the size that carries the current |
 | Noise of MOS level 3 with `nlev=3` between `vdsat` and `vgs-von` | Up to 6 % more | Continuous at `vdsat` |
+| Flicker noise of a MESFET whose junction from gate to drain conducts | Counts the current of the junction, too | That of the channel, as for a JFET |
 | Area of a MESFET as a bare number, `Z1 d g s model 2` | No effect; `area=2` works | The area |
 | `inoise_total` | Too large where the gain changes: 12 % at 10 points per decade behind a single pole, 1.2 % at 100 | The integral of `inoise_spectrum`. `onoise_total` agrees |
 | `uic` with voltages from `.ic` at a bipolar transistor with `cjs`, or at a `vdmos` | The substrate junction or the body diode starts without charge and pulls the given voltages away | Every charge belongs to the given voltages |

@@ -9,7 +9,8 @@
 //! to the next, as in SPICE. With `.options moscharge=conserving` the parts
 //! follow from the voltages as well.
 //!
-//! As in ngspice, nothing but the noise depends on the temperature.
+//! As in ngspice, nothing but the noise depends on the temperature. Unlike there,
+//! the current of a conducting gate junction adds no flicker noise.
 
 mod law;
 
