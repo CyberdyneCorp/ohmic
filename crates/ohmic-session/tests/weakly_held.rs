@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
-use ohmic_base::{CancelToken, SimError};
+use ohmic_base::{CancelToken, SimError, SimWarning};
 use ohmic_session::{AnalysisOutcome, BatchSettings, Session};
 
 fn run(elements: &str) -> AnalysisOutcome {
@@ -125,4 +125,19 @@ fn what_only_rounding_decides_is_still_refused() {
         let error = run(elements).error;
         assert!(matches!(error, Some(SimError::Singular { .. })), "{elements}: {error:?}");
     }
+}
+
+/// The slow pole is at -0.5 rad/s, but comes out as 0 behind 1 milliohm.
+#[test]
+fn poles_that_rounding_decides_give_a_warning() {
+    let deck = |ohms: &str, last: &str| {
+        run(&format!(
+            "i1 0 s ac 1\nr1 s t {ohms}\nc1 s 0 1p\nc2 t 0 1p\n{last}\n.pz s 0 s 0 cur pol"
+        ))
+    };
+    assert_eq!(deck("1m", "r2 t 0 1t").warnings, [SimWarning::ImprecisePoles]);
+    assert_eq!(deck("1m", "r2 t 0 1k").warnings, []);
+    assert_eq!(deck("1k", "r2 t 0 1t").warnings, []);
+    // This pole really is at 0.
+    assert!(!deck("1m", "").warnings.contains(&SimWarning::ImprecisePoles));
 }

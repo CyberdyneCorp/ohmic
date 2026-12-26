@@ -31,6 +31,8 @@ pub(crate) struct Linearised<'a> {
     solver: Box<dyn SparseLu<Complex64>>,
     /// Takes over a matrix that the solver refuses, once there has been one.
     exact: Option<ExactSolver<Complex64, ExtendedComplex>>,
+    /// Whether the present factors are there.
+    is_exact: bool,
     /// The angular frequency of the last check whether the matrix needs more
     /// digits, and its answer.
     checked: Option<(f64, bool)>,
@@ -88,6 +90,7 @@ impl<'a> Linearised<'a> {
             conditions,
             solver: solver::prepare(newton.map().pattern())?,
             exact: None,
+            is_exact: false,
             checked: None,
             pairs: newton.map().assemble_pairs(&newton.evaluation.g, &newton.evaluation.c),
             values: Vec::with_capacity(newton.map().len()),
@@ -119,17 +122,22 @@ impl<'a> Linearised<'a> {
         if result.is_ok() && self.needs_digits(omega) {
             result = Err(LinalgError::Singular { column: 0 });
         }
-        let mut is_exact = false;
+        self.is_exact = false;
         if let Err(LinalgError::Singular { .. }) = result
             && let Some(second) = self.factor_exactly(omega)
         {
-            (result, is_exact) = (second, true);
+            (result, self.is_exact) = (second, true);
         }
         result.map_err(|error| solver_error(&self.circuit.topology, error))?;
         match &mut self.exact {
-            Some(exact) if is_exact => Ok(exact),
+            Some(exact) if self.is_exact => Ok(exact),
             _ => Ok(self.solver.as_mut()),
         }
+    }
+
+    /// Whether the usual digits are too few for `G`, but not twice as many.
+    pub(crate) fn needs_digits_at_rest(&mut self) -> bool {
+        self.factor(0.0).is_ok() && self.is_exact
     }
 
     /// Whether the matrix that has just been factored needs more digits. The

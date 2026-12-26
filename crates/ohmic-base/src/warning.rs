@@ -30,6 +30,8 @@ pub enum SimWarning {
         /// How many there are besides.
         others: usize,
     },
+    /// Poles and zeros that may be off because a leakage is lost to rounding.
+    ImprecisePoles,
 }
 
 impl SimWarning {
@@ -92,6 +94,11 @@ impl fmt::Display for SimWarning {
                      away; cool better, or reduce the power"
                 )
             }
+            Self::ImprecisePoles => f.write_str(
+                "poles and zeros at low frequencies may be wrong: a leakage or a small \
+                 capacitance that holds a node is lost to rounding beside a small resistance; \
+                 leave that resistance out, or use `.ac`",
+            ),
         }
     }
 }
