@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { type DrawingRequest, emptySchematic } from "../contracts";
+import { drawingOf } from "./failure";
 import { createDraftsman, type DraftWorker } from "./index";
 
 class FakeWorker implements DraftWorker {
@@ -52,4 +53,13 @@ test("a worker that fails or takes too long gives an error", async () => {
   const slow = draw(request);
   vi.advanceTimersByTime(30_000);
   expect(await slow).toMatchObject({ document: null, diagnostics: [{ message: expect.stringContaining("too long") }] });
+});
+
+test("an error while drawing reaches the page at once", async () => {
+  const broken = drawingOf(() => Promise.reject(new Error("The title is too long")));
+  expect(await broken).toMatchObject({
+    document: null,
+    diagnostics: [{ severity: "error", message: "the netlist could not be drawn: The title is too long" }],
+  });
+  expect(await drawingOf(() => Promise.resolve(drawing))).toBe(drawing);
 });

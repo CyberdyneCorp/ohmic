@@ -53,7 +53,7 @@ test.each([
     "not straight",
     { ...base, wires: [{ from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }] },
   ],
-  ["too many wires", "more than", { ...base, wires: Array(20_001).fill({}) }],
+  ["too many wires", "more than", { ...base, wires: Array(40_001).fill({}) }],
 ])("%s is refused", (_name, message, data) => {
   const read = () => (typeof data === "string" ? parseSchematic(data) : readSchematic(data));
   expect(read).toThrow(ReadError);

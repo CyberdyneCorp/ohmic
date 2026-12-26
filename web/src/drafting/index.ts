@@ -1,6 +1,7 @@
 /** Makes drawings of netlists, in a worker that lives only for one of them. */
 
 import type { DrawingRequest, DrawNetlist, NetlistDrawing } from "../contracts";
+import { failed } from "./failure";
 
 /** Milliseconds after which a drawing is given up. */
 const TIMEOUT = 30_000;
@@ -16,11 +17,6 @@ export interface DraftWorker {
 
 const startWorker = (): DraftWorker =>
   new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-
-const failed = (message: string): NetlistDrawing => ({
-  document: null,
-  diagnostics: [{ severity: "error", code: "E1190", message, hint: null, place: null }],
-});
 
 export function createDraftsman(start: () => DraftWorker = startWorker): DrawNetlist {
   /** Ends the drawing that is under way without a result. */

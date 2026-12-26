@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { ElementText, NetlistOutline } from "../../contracts";
+import { drawOutline } from "./index";
 import { planOf } from "./read";
 import { wordsOf } from "./words";
 
@@ -100,4 +101,14 @@ test("tells what is not in the drawing, and what moved", () => {
   expect(notes).toHaveLength(3);
   expect(notes.join(" ")).toMatch(/r9.*part\.lib has them: r8.*Comments/);
   expect(directives).toBe("* R1: the load");
+});
+
+test("a drawing that could not be opened again is refused with the reason", () => {
+  const outline = (tail: string): NetlistOutline => ({
+    ...{ diagnostics: [], title: "x".repeat(500), hidden: [], rest: [".op"] },
+    elements: [element(`V1 a 0 ${tail}`, 2)],
+  });
+  const long = (points: number) => `pwl(${Array.from({ length: points }, (_, at) => `${at}u 1`).join(" ")}) r=0`;
+  expect(drawOutline(outline(long(5000))).document.title).toHaveLength(500);
+  expect(() => drawOutline(outline(long(150_000)))).toThrow("too long");
 });

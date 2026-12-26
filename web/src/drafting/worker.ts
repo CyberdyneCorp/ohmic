@@ -2,6 +2,7 @@
 
 import type { DrawingRequest, NetlistDrawing, NetlistOutline } from "../contracts";
 import { drawOutline } from "../schematic/layout";
+import { drawingOf } from "./failure";
 import start, { outline } from "../wasm/ohmic_wasm.js";
 
 interface WorkerScope {
@@ -21,6 +22,5 @@ function draw({ netlist, old }: DrawingRequest): NetlistDrawing {
 }
 
 scope.onmessage = async ({ data }) => {
-  await ready;
-  scope.postMessage(draw(data));
+  scope.postMessage(await drawingOf(() => ready.then(() => draw(data))));
 };
