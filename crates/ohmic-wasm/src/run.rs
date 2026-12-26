@@ -43,12 +43,18 @@ pub fn simulate(request: &Request, host: &dyn Host) -> SimResult<()> {
     for (index, variation) in plan.points.iter().enumerate() {
         runner.point(index, variation)?;
     }
-    host.emit(Event::Finished { diagnostics: missing(saves, &runner.ledger) })
+    host.emit(Event::Finished { diagnostics: missing(&plan, &runner.ledger) })
 }
 
-/// Reports requests that no table could satisfy.
-fn missing(saves: &[Save], ledger: &Ledger) -> Vec<Message> {
-    let lost = saves.iter().zip(&ledger.found).filter(|(_, found)| **found != Some(true));
+/// Reports requests that no table could satisfy. An analysis that failed before
+/// its first table reports that itself, and says nothing about the signals.
+fn missing(plan: &Plan, ledger: &Ledger) -> Vec<Message> {
+    let runs = |save: &Save| plan.analyses.iter().any(|spec| save.applies_to(spec.name()));
+    let saves = plan.session.deck().saves.iter().zip(&ledger.found);
+    let lost = saves.filter(|(save, found)| match found {
+        Some(found) => !found,
+        None => !runs(save),
+    });
     let message = |(save, _): (&Save, _)| {
         let message = match save.analysis {
             Some(analysis) => format!("the {analysis} results have no `{}`", save.signal.trim()),

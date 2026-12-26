@@ -280,6 +280,22 @@ fn saved_signals_are_marked_or_added() {
     assert_eq!(*events.last().unwrap(), Event::Finished { diagnostics: Vec::new() });
 }
 
+/// Two sources of different voltages in parallel: no analysis gives a table.
+#[test]
+fn a_failed_analysis_says_nothing_about_saved_signals() {
+    let circuit = "t\nV1 a 0 5\nV2 a 0 3\nI1 x 0 1m\nR1 x 0 1k\n.tran 1u 1m\n";
+    let last = |saves: &str| {
+        let events = run(&format!("{circuit}{saves}\n.end\n"));
+        let failed = |event: &Event| matches!(event, Event::AnalysisEnd { error: Some(_), .. });
+        assert!(events.iter().any(failed), "{events:?}");
+        let Some(Event::Finished { diagnostics }) = events.last() else { panic!("no end") };
+        diagnostics.iter().map(|found| found.message.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(last(".save v(x) v(nothing)"), Vec::<String>::new());
+    // Nothing that ran, or failed to, could have given this one.
+    assert_eq!(last(".print ac v(x)"), ["the ac results have no `v(x)`"]);
+}
+
 #[test]
 fn a_saved_signal_that_no_table_has_is_reported() {
     let events = run("t\nV1 a 0 1\nR1 a 0 1k\n.op\n.save vdb(a) v(a)\n");
