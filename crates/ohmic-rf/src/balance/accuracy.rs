@@ -3,10 +3,11 @@
 use ohmic_base::{Lack, SimResult, SimWarning};
 
 use super::drives::Drives;
-use super::krylov::{Goal, Preconditioner};
+use super::krylov::Preconditioner;
 use super::linear::{Border, Harmonics, Linearised};
 use super::newton::{Balance, State, residual};
 use crate::circuit::Sample;
+use crate::gmres::Goal;
 use crate::settings::Tolerances;
 use crate::spectrum::Grid;
 

@@ -2,6 +2,7 @@
 
 pub mod balance;
 pub mod circuit;
+mod gmres;
 pub mod orbit;
 pub mod progress;
 pub mod settings;

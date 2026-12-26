@@ -201,7 +201,7 @@ The unknowns are real: for each node and branch the constant part, then real and
 | --- | --- |
 | `fourier.rs`, `transform.rs` | FFT for any length, in one or two dimensions |
 | `linear.rs` | Derivatives at every time, and the product of the whole matrix with a vector |
-| `direct.rs`, `krylov.rs`, `solver.rs` | The two ways to solve, and the choice |
+| `direct.rs`, `krylov.rs`, `solver.rs` | The two ways to solve, and the choice. `gmres.rs` beside them has the iteration |
 | `newton.rs` | Residual, iteration, and what an oscillator adds |
 | `settling.rs`, `oscillator.rs` | Transient analyses that give a first guess |
 | `accuracy.rs` | Estimates of the error |

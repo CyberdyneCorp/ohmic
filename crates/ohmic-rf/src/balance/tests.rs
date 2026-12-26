@@ -4,8 +4,9 @@ use ohmic_base::CancelToken;
 use ohmic_device::AnalysisSpec;
 use ohmic_results::{MemorySink, Silent};
 
-use super::krylov::{Goal, Preconditioner};
+use super::krylov::Preconditioner;
 use super::*;
+use crate::gmres::{self, Goal};
 
 const MIXER: &str = include_str!("../../tests/decks/diode_mixer.cir");
 const OSCILLATOR: &str = include_str!("../../tests/decks/lc_oscillator.cir");
@@ -147,7 +148,7 @@ fn direct_and_iterative_solutions_agree() {
             };
             let weights = vec![1.0; found.len()];
             let goal = Goal { relative: 1e-10, absolute: 0.0 };
-            let reached = krylov::solve(apply, &mut found, &weights, goal, balance.cancel).unwrap();
+            let reached = gmres::solve(apply, &mut found, &weights, goal, balance.cancel).unwrap();
             assert!(reached.is_good && reached.iterations > 1, "{reached:?}");
             check(&found, 1e-8);
         });
