@@ -17,6 +17,8 @@ pub const GLUED_EXPRESSION: &str = "E0105";
 pub const BAD_ASSIGNMENT: &str = "E0106";
 /// A statement lacks its name or its arguments are malformed.
 pub const MALFORMED_STATEMENT: &str = "E0107";
+/// A `.data` block has no `.enddata`.
+pub const UNCLOSED_TABLE: &str = "E0108";
 /// A `.control` script was found; scripts are not run.
 pub const SCRIPT_SKIPPED: &str = "W0101";
 /// Statements follow `.end` and are not read.
