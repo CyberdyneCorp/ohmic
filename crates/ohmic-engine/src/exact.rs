@@ -26,7 +26,7 @@ use crate::matrix::MatrixMap;
 const LARGEST_CHANGE: f64 = 1e-2;
 /// How much the last digit of the matrix entries may change a voltage, relative
 /// to it, before the matrix is factored with more digits.
-const LARGEST_LOSS: f64 = 1e-4;
+const LARGEST_LOSS: f64 = 1e-5;
 
 /// How many matrices one check of the digits is good for.
 const MATRICES_PER_CHECK: u32 = 16;
