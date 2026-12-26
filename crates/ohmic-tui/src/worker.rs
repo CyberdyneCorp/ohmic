@@ -331,7 +331,7 @@ impl Simulator for Netlist {
 
 /// Runs the analyses of a netlist at every point of its `.step`.
 fn run_points(session: &Session, reporter: &Reporter, cancel: &CancelToken) -> SimResult<()> {
-    if session.analyses().is_empty() {
+    if session.selected(&[]).is_err() {
         let text = "the netlist asks for no analysis; add a line such as .op or .tran";
         return reporter.send(Event::Trouble(text.to_owned()));
     }

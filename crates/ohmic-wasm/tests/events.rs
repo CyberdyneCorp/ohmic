@@ -214,6 +214,45 @@ fn every_analysis_ends_at_every_point_even_if_it_does_not_run_there() {
 }
 
 #[test]
+fn a_block_of_alter_can_add_an_analysis() {
+    let netlist = "t\n.options dialect=hspice\n.param r=1k\nV1 a 0 1\nR1 a b r\nR2 b 0 1k\n.op\n\
+                     .meas op vb find v(b)\n.alter weak\n.param r=3k\n.ac dec 1 1 10 sweep data=d\n\
+                     .data d r\n1k\n2k\n.enddata\n.end\n";
+    let events = run(netlist);
+    let Event::Loaded(report) = &events[0] else { panic!("{events:?}") };
+    let names: Vec<_> = report.analyses.iter().map(|analysis| analysis.name).collect();
+    assert_eq!((names, report.points), (vec!["op", "ac"], 4));
+    let labels: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Point { label, .. } => Some(label.as_str()),
+            _ => None,
+        })
+        .collect();
+    let expected = ["alter=0", "weak: alter=1", "weak: alter=1, r=1e3", "weak: alter=1, r=2e3"];
+    assert_eq!(labels, expected);
+    let ended = |event: &&Event| matches!(event, Event::AnalysisEnd { .. });
+    assert_eq!(events.iter().filter(ended).count(), 8);
+    let measured: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::AnalysisEnd { measurements, .. } => measurements.first()?.value,
+            _ => None,
+        })
+        .collect();
+    assert!((measured[0] - 0.5).abs() < 1e-9 && (measured[1] - 0.25).abs() < 1e-9);
+}
+
+#[test]
+fn an_analysis_follows_a_stepped_parameter() {
+    let events = run("t\n.param stop=1m\nV1 a 0 1\nR1 a 0 1\n.tran 10u {stop}\n\
+                      .step param stop list 1m 2m\n");
+    let tables = tables(&events);
+    let ends = tables.iter().map(|table| *table.columns[0].real.last().unwrap());
+    assert_eq!(ends.collect::<Vec<_>>(), [1e-3, 2e-3]);
+}
+
+#[test]
 fn diagnostics_count_as_javascript_does() {
     // The first sign needs two units of UTF-16 and four bytes.
     let netlist = "\u{1f50c} t\nR1 a 0 1k\nR2 a 0 {\u{e9}}\n.op\n";

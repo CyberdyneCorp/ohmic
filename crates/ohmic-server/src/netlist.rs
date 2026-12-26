@@ -118,7 +118,7 @@ pub(crate) struct Compiled {
 }
 
 fn too_large(session: &Session, limits: &Limits) -> Option<Diagnostic> {
-    let unknowns = session.deck().circuit.topology.unknowns.len();
+    let unknowns = session.unknown_count();
     let message = if unknowns > limits.unknowns {
         format!("the circuit has {unknowns} unknowns; the server allows {}", limits.unknowns)
     } else {

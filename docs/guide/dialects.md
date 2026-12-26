@@ -131,7 +131,8 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `LIST`, `DEC`, `PARAM` in `.dc` | Error; use `.step` | Error; use `.step` | Error; use `.step` |
 | `.data` with rows, `sweep` after `.dc`, `.tran` and `.ac`, `.dc data=name` | [Yes](analyses.md#tables-and-sweeps-of-hspice) | – | – |
 | `.data` with `MER` or `LAM`, `sweep monte=`, `.tran data=`, `.ac data=` | Error | – | – |
-| `.alter`, `.del lib` | Error | – | – |
+| `.alter`, `.del lib` | [Yes](analyses.md#changes-to-the-netlist-with-alter) | – | – |
+| `.alter` in an included file, `.print` in `.alter`, `.del lib` with a number | Error | – | – |
 | `.step param` without a `.param` | – | – | Yes |
 | `.step` over a parameter of a model | – | Error | Error |
 | `.meas` with `from 1m to 2m` and `trig v(a)=1` | – | – | Yes |
@@ -158,6 +159,10 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
   models are at 25 °C unless `.temp` and `.option tnom` say otherwise. Functions such as `agauss` only vary in a
   Monte Carlo analysis of HSPICE, which Ohmic does not have, so they give the nominal value; use
   `ohmic sweep --monte-carlo` to vary parameters.
+
+- **`.alter`.** The manual does not say whether a second block starts from the netlist as written or as the first block
+  left it, nor whether a second `.tran` replaces the first. Ohmic takes the changes as adding up, and lets an analysis
+  replace those of its kind.
 
 ## How this was chosen
 

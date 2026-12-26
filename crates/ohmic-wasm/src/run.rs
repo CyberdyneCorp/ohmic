@@ -54,7 +54,7 @@ pub fn simulate(request: &Request, host: &dyn Host) -> SimResult<()> {
 /// Reports requests that no table could satisfy. An analysis that failed before
 /// its first table reports that itself, and says nothing about the signals.
 fn missing(plan: &Plan, ledger: &Ledger) -> Vec<Message> {
-    let runs = |save: &Save| plan.analyses.iter().any(|(_, spec)| save.applies_to(spec.name()));
+    let runs = |save: &Save| plan.analyses.iter().any(|name| save.applies_to(name));
     let saves = plan.session.deck().saves.iter().zip(&ledger.found);
     let lost = saves.filter(|(save, found)| match found {
         Some(found) => !found,
@@ -104,11 +104,18 @@ impl Runner<'_> {
         })?;
         let Ok(mut session) = session else { return Ok(()) };
         let sources = loaded.map_or_else(|| self.sources.to_vec(), |loaded| loaded.sources);
-        for (analysis, (place, spec)) in self.plan.analyses.iter().enumerate() {
-            if variation.runs(*place) {
-                self.analysis(&mut session, &sources, (index, analysis), spec)?;
-            } else {
-                self.skip(index, analysis)?;
+        let places = self.plan.places.get(variation.alteration.unwrap_or(0));
+        for (analysis, slot) in places.into_iter().flatten().enumerate() {
+            let place = slot.filter(|place| variation.runs(*place));
+            let written = session.analyses();
+            let spec = match place {
+                Some(None) => Some(AnalysisSpec::Op),
+                Some(Some(place)) => written.get(place).cloned(),
+                None => None,
+            };
+            match spec {
+                Some(spec) => self.analysis(&mut session, &sources, (index, analysis), &spec)?,
+                None => self.skip(index, analysis)?,
             }
         }
         Ok(())

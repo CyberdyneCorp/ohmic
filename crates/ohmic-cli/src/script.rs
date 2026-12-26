@@ -113,7 +113,7 @@ impl ScriptRun {
             );
             return Ok(After::Stop(SIMULATION));
         }
-        if self.simulator.session().is_ok_and(|session| !session.analyses().is_empty()) {
+        if self.simulator.session().is_ok_and(|session| session.selected(&[]).is_ok()) {
             console.note(
                 "only the script ran, as in ngspice: the netlist asks for no results of its own \
                  analyses with `.print`, `.plot`, `.meas` or `.op`; `--analysis` runs them too",

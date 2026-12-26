@@ -352,6 +352,38 @@ define, or `temp`, and then the values row by row; lines may end anywhere and ne
 several values apply to every analysis, those with a sweep included. Tables from other files with `MER` and `LAM`,
 `sweep monte=`, `sweep optimize=`, and `data=` in place of the times of `.tran` or the frequencies of `.ac` are errors.
 
+### Changes to the netlist with `.alter`
+
+A netlist of HSPICE can end with `.alter` blocks. The analyses run on the netlist above the first one, and then again
+after each block, with its changes:
+
+```spice deck
+Divider with another load
+.options dialect=hspice
+.param load=1k
+V1 in  0   10
+R1 in  out 1k
+R2 out 0   load
+.op
+.alter light load
+.param load=10k
+.alter with a filter
+C1 out 0   1n
+.ac dec 10 1k 1meg
+.end
+```
+
+- An element, `.model`, `.subckt`, `.data` or `.meas` replaces the one of the same name, and `.param`, `.option`, `.ic`
+  and `.nodeset` the single values. An analysis, `.temp`, `.step` or `.four` replaces all others of its kind. The rest is added.
+- A block starts from the netlist as the block before left it.
+- `.del lib 'file' section` takes back a `.lib` of the netlist, so that another one can follow.
+- `.print`, `.plot` and `.save` are errors in a block, because the outputs are the same for every run.
+- An error in any block is found before the first run.
+
+Every run is a point, or several with a sweep. `alter` is 0 for the netlist itself and then the number of the block; the
+title of the block stands before it, or in the column `corner` of the text report and `corner` with `--json`. Scripts
+work with the netlist above the first block.
+
 ## Harmonics
 
 `.four 1k v(out) i(V1)` takes the last period of 1 kHz from the waveforms of `.tran`. It gives the mean value,

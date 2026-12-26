@@ -2,7 +2,7 @@
 
 | Command | What it does |
 | --- | --- |
-| `ohmic run <deck>` | Runs the [script](scripts.md) and the analyses in the netlist, at every `.step` point |
+| `ohmic run <deck>` | Runs the [script](scripts.md) and the analyses in the netlist, at every point of `.step`, and of [`sweep` and `.alter`](analyses.md#tables-and-sweeps-of-hspice) |
 | `ohmic check <deck>` | Reports errors and warnings without simulating |
 | `ohmic sweep <deck>` | Runs over parameter values, corners or random variations |
 | `ohmic tui [deck]` | Writes and simulates a netlist in the [terminal interface](terminal-interface.md). Without a deck, or if there is no such file, it starts a new one |

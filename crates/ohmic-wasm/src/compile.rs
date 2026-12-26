@@ -5,8 +5,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, SimError, SourceId, Span};
-use ohmic_device::{AnalysisSpec, UnknownKind};
-use ohmic_session::{LoadContext, LoadLimits, Loaded, Session, SourceFile, Variation};
+use ohmic_device::UnknownKind;
+use ohmic_session::{
+    LoadContext, LoadLimits, Loaded, PlacedAnalysis, Session, SourceFile, Variation,
+};
 use serde::Deserialize;
 
 use crate::event::{AnalysisInfo, CheckReport, Message, messages};
@@ -80,9 +82,15 @@ pub(crate) struct Compiled {
 pub(crate) struct Plan {
     pub(crate) session: Session,
     pub(crate) points: Vec<Variation>,
-    /// What runs, and its place in the netlist.
-    pub(crate) analyses: Vec<(Option<usize>, AnalysisSpec)>,
+    /// The names of what runs. An `.alter` block can add to them.
+    pub(crate) analyses: Vec<&'static str>,
+    /// For the netlist and after each `.alter`, where each of `analyses` is.
+    pub(crate) places: Vec<Vec<Slot>>,
 }
+
+/// Whether an analysis is in a netlist, and its place there. One that the
+/// netlist does not ask for, but the page does, has no place.
+pub(crate) type Slot = Option<Option<usize>>;
 
 pub(crate) fn compile(request: &Request) -> Compiled {
     let files = match checked_files(request) {
@@ -156,7 +164,7 @@ fn plan(session: Session, request: &Request) -> Result<Plan, Diagnostic> {
     if let Some(message) = too_large(&session, &request.limits) {
         return Err(general(Diagnostic::error, TOO_LARGE, message));
     }
-    if session.analyses().is_empty() && request.analyses.is_empty() {
+    if request.analyses.is_empty() && session.selected(&[]).is_err() {
         let message = "the netlist asks for no analysis";
         return Err(general(Diagnostic::warning, NO_ANALYSIS, message)
             .with_help("add a statement such as `.op` or `.tran 1u 1m`"));
@@ -164,12 +172,34 @@ fn plan(session: Session, request: &Request) -> Result<Plan, Diagnostic> {
     let bad = |error: SimError| general(Diagnostic::error, BAD_REQUEST, error.to_string());
     let mut points = session.step_points().map_err(bad)?;
     session.retain_needed(&mut points, &request.analyses).map_err(bad)?;
-    let analyses = session.chosen(&request.analyses).map_err(bad)?;
-    Ok(Plan { session, points, analyses })
+    let (analyses, places) = line_up(&session.chosen(&request.analyses).map_err(bad)?);
+    Ok(Plan { session, points, analyses, places })
+}
+
+/// Puts the analyses of every version of a netlist in one list. The second
+/// `.tran` of one belongs to the second of the others.
+fn line_up(versions: &[Vec<PlacedAnalysis>]) -> (Vec<&'static str>, Vec<Vec<Slot>>) {
+    let mut names: Vec<&'static str> = Vec::new();
+    let mut found = Vec::new();
+    for version in versions {
+        let mut slots: Vec<Slot> = vec![None; names.len()];
+        for (place, spec) in version {
+            let is_free = |&at: &usize| names[at] == spec.name() && slots[at].is_none();
+            if let Some(at) = (0..names.len()).find(is_free) {
+                slots[at] = Some(*place);
+            } else {
+                names.push(spec.name());
+                slots.push(Some(*place));
+            }
+        }
+        found.push(slots);
+    }
+    found.iter_mut().for_each(|slots| slots.resize(names.len(), None));
+    (names, found)
 }
 
 fn too_large(session: &Session, limits: &Limits) -> Option<String> {
-    let unknowns = session.deck().circuit.topology.unknowns.len();
+    let unknowns = session.unknown_count();
     if unknowns > limits.unknowns {
         let allowed = limits.unknowns;
         return Some(format!(
@@ -187,8 +217,7 @@ fn describe(plan: &Plan, report: &mut CheckReport) {
     let deck = plan.session.deck();
     report.runnable = true;
     report.title.clone_from(&deck.circuit.title);
-    report.analyses =
-        plan.analyses.iter().map(|(_, spec)| AnalysisInfo { name: spec.name() }).collect();
+    report.analyses = plan.analyses.iter().map(|&name| AnalysisInfo { name }).collect();
     report.points = plan.points.len();
     report.requested = deck.saves.iter().map(|save| save.signal.clone()).collect();
     // The first unknown is ground.

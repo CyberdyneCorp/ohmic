@@ -250,6 +250,18 @@ fn a_stepped_netlist_runs_through_the_session() {
     }
 }
 
+#[test]
+fn the_runs_of_alter_have_names() {
+    let text = "t\n.options dialect=hspice\n.param r=1k\nV1 a 0 1\nR1 a b r\nR2 b 0 1k\n.op\n\
+                     .meas op vb find v(b)\n.alter weak\n.param r=3k\n.ac dec 1 1 10 sweep data=d\n\
+                     .data d r\n1k\n2k\n.enddata\n.end\n";
+    let events = run_netlist("alter", text);
+    assert_eq!(troubles(&events), [""; 0]);
+    let expected =
+        ["op alter=0", "op weak: alter=1", "ac weak: alter=1, r=1e3", "ac weak: alter=1, r=2e3"];
+    assert_eq!(labels(&events), expected);
+}
+
 fn warnings(events: &[Event]) -> Vec<&str> {
     let texts = events.iter().filter_map(|event| match event {
         Event::Warning(text) => Some(text.as_str()),

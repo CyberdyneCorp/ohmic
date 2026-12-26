@@ -80,6 +80,29 @@ fn a_failed_analysis_does_not_stop_the_others() {
     assert!(status["error"].as_str().unwrap().contains("`.ac`"), "{status}");
 }
 
+#[test]
+fn blocks_of_alter_are_points_of_their_own() {
+    let server = Running::new();
+    let netlist = "t\n.options dialect=hspice\n.param r=1k\nV1 a 0 1\nR1 a b r\nR2 b 0 1k\n.op\n\
+                     .meas op vb find v(b)\n.alter weak\n.param r=3k\n.ac dec 1 1 10 sweep data=d\n\
+                     .data d r\n1k\n2k\n.enddata\n.end\n";
+    let request = json!({ "netlist": netlist });
+    let checked = server.post("/v1/check", &request).json();
+    assert_eq!(checked["points"], 4, "{checked}");
+    assert_eq!(checked["analyses"], json!(["op", "ac"]));
+    let job = server.done(&request);
+    let tables = server.get(&format!("{job}/tables")).json();
+    let found: Vec<_> = tables["tables"].as_array().unwrap().iter().collect();
+    let parameters: Vec<_> = found.iter().map(|table| table["parameters"].clone()).collect();
+    let expected = [
+        json!({ "alter": 0.0 }),
+        json!({ "alter": 1.0 }),
+        json!({ "alter": 1.0, "r": 1e3 }),
+        json!({ "alter": 1.0, "r": 2e3 }),
+    ];
+    assert_eq!(parameters, expected);
+}
+
 /// The rows of a stream put together again, by table.
 fn collect(events: &[crate::client::Event]) -> Vec<Vec<Vec<f64>>> {
     let mut tables: Vec<Vec<Vec<f64>>> = Vec::new();

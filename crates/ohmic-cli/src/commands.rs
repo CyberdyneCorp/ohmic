@@ -150,9 +150,11 @@ fn simulate(
     session.check_request(&points, &analyses)?;
     session.retain_needed(&mut points, &analyses)?;
     let chosen = session.chosen(&analyses)?;
-    let scattering = chosen.iter().filter(|(_, spec)| spec.name() == "sp");
-    let runs = |place| points.iter().filter(|point| point.runs(place)).count();
-    let scattering = scattering.map(|(place, _)| runs(*place)).sum();
+    let runs = |point: &Variation| {
+        let here = chosen.get(point.alteration.unwrap_or(0)).into_iter().flatten();
+        here.filter(|(place, spec)| spec.name() == "sp" && point.runs(*place)).count()
+    };
+    let scattering = points.iter().map(runs).sum();
     output::check_touchstone(common, scattering)?;
     if common.device == Some(Device::Gpu) {
         session.check_solver(&analyses)?;
@@ -196,7 +198,7 @@ pub(crate) fn check(args: &CheckArgs, console: &mut Console) -> Result<u8, Failu
         console.error(&format!("{}: {mistake}", line.place));
     }
     let netlist = show(opened, &args.deck, false, console)?;
-    if script.is_empty() && netlist.session.analyses().is_empty() {
+    if script.is_empty() && netlist.session.selected(&[]).is_err() {
         console.warning("the netlist asks for no analysis");
     }
     let warnings = netlist.diagnostics.iter().filter(|d| d.severity == Severity::Warning).count();
