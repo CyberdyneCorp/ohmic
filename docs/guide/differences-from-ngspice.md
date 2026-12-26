@@ -101,6 +101,8 @@ These are errors that name the statement, unless noted.
 | Noise of `O` | None | The thermal noise of `r` and `g` |
 | `ic` of `O` with `uic` | The voltage at each end starts from its own `v` and the current of the other end | The wave that arrives is that of the other end, as in `T` |
 | `.ic` with `uic` on the nodes of a `T` | The line starts at 0 V | The line starts from these voltages |
+| Direct current in a loop of lines without `r` | Shared by `z0` | Shared by `z0 td`, the inductance of each line, as in a loop of inductors. The node voltages agree |
+| Shorted `T` across a voltage source that is not 0 V at rest | A current of about 1e10 A | Error |
 | `rel` and `abs` of lines, and `nocontrol`, `steplimit`, `compactrel` and others of `ltra` | Control the time steps | No effect, with a warning: `reltol` and `vntol` do |
 | `urc` with `isperl=0` | Diodes without current | Capacitors |
 | MOS bulk junctions in reverse | Constant current | Small slope, as in every other junction |

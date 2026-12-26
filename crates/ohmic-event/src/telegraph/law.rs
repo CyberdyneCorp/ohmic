@@ -59,6 +59,13 @@ impl Telegraph {
         self.conductance == 0.0 && self.resistance > 0.0
     }
 
+    /// What the two equations hold while the line comes to rest: the flux by the
+    /// difference of its currents, and the charge by the sum of its voltages.
+    pub(super) fn storage(&self) -> [f64; 2] {
+        let theta = (self.resistance * self.conductance).sqrt();
+        [self.inductance, self.capacitance].map(|total| total * decline(theta.into()).re)
+    }
+
     /// The voltage at each end that a steady state with these voltages and
     /// currents sends there, `P v2 + Z0 (i1 + P i2)` at the first end.
     pub(super) fn steady(&self, voltages: [f64; 2], currents: [f64; 2]) -> [f64; 2] {

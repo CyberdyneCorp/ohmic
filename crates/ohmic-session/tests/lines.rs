@@ -465,6 +465,52 @@ Vk k 0 pulse(0 1 5n 0.1n 0.1n 20n 50n)
     assert_close(at(&table, "v(b)", 7.1e-9), before + (after - before) * 4.0 / 3.0, 1e-6);
 }
 
+/// Nothing resists the current around a loop of lossless lines. Like that of
+/// inductors it follows from the flux.
+#[test]
+fn loops_of_lossless_lines_have_an_operating_point() {
+    let parallel = "V1 a 0 1 ac 1
+Rs a b 50
+T1 b 0 c 0 z0=50 td=1n
+T2 b 0 c 0 z0=100 td=2n
+Rl c 0 50";
+    let table = run(&format!("{parallel}\n.op"));
+    assert_close(column(&table, "v(c)")[0], 0.5, 1e-9);
+    // 50 nH beside 200 nH.
+    assert_close(column(&table, "i(t1#i1)")[0], 8e-3, 1e-8);
+    assert_close(column(&table, "i(t2#i1)")[0], 2e-3, 1e-8);
+    let table = run(&format!("{parallel}\n.tran 0.1n 10n"));
+    assert!(column(&table, "v(c)").iter().all(|value| (value - 0.5).abs() < 1e-9));
+    // A short line across a source has no voltage and so no current at rest.
+    let table = run("V1 a 0 0 ac 1\nT1 a 0 0 0 z0=50 td=1n\n.ac lin 1 100meg 100meg");
+    let expected = Complex64::new(0.0, 1.0 / (50.0 * (TAU * 0.1).tan()));
+    assert!((phasor(&table, "i(v1)") - expected).norm() < 1e-9);
+    // With a voltage the current would grow for ever.
+    assert!(try_run("V1 a 0 1\nT1 a 0 0 0 z0=50 td=1n\n.op").is_err());
+}
+
+/// Four lines of a quarter of a wave in a ring share the power between two
+/// ports, a quarter of a period apart, and leave the last port silent.
+#[test]
+fn a_branch_line_coupler_splits_the_power() {
+    let table = run("V1 a 0 0 portnum 1 z0 50
+V2 b 0 0 portnum 2 z0 50
+V3 c 0 0 portnum 3 z0 50
+V4 d 0 0 portnum 4 z0 50
+T1 a 0 b 0 z0=35.35533905932738 f=1g
+T2 b 0 c 0 z0=50 f=1g
+T3 c 0 d 0 z0=35.35533905932738 f=1g
+T4 d 0 a 0 z0=50 f=1g
+.sp lin 1 1g 1g");
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    for (name, re, im) in
+        [("s_1_1", 0.0, 0.0), ("s_2_1", 0.0, -half), ("s_3_1", -half, 0.0), ("s_4_1", 0.0, 0.0)]
+    {
+        let found = phasor(&table, name);
+        assert!((found - Complex64::new(re, im)).norm() < 1e-9, "{name} {found}");
+    }
+}
+
 /// A line that starts from its operating point has nothing to do.
 #[test]
 fn rest_stays_rest() {

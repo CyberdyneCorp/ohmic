@@ -14,7 +14,10 @@ const BOLTZMANN: f64 = 1.380_649e-23;
 /// each with an equation of the line.
 ///
 /// At rest and for small signals these are the equations of [`Telegraph`]. While
-/// time passes, they are those that [`Memory`](super::Memory) explains.
+/// time passes, they are those that [`Memory`](super::Memory) explains. While
+/// the engine lets a circuit settle to find its operating point, the line has a
+/// flux and a charge: they decide the currents in a loop of lossless lines, as
+/// they do in a loop of inductors.
 #[derive(Clone, Debug)]
 pub(crate) struct Line {
     name: String,
@@ -74,6 +77,19 @@ impl Line {
             _ => (self.law.rows(0.0).map(|row| row.map(|factor| factor.re)), [0.0; 2]),
         }
     }
+
+    /// Adds the flux and the charge at `values`.
+    fn store(&self, [v1, v2, i1, i2]: [f64; 4], out: &mut Stamps<'_>) {
+        let [flux, charge] = self.law.storage();
+        let totals = [flux * (i2 - i1), charge * (v1 + v2)];
+        let slopes = [[0.0, 0.0, -flux, flux], [charge, charge, 0.0, 0.0]];
+        for (index, (total, slopes)) in totals.into_iter().zip(slopes).enumerate() {
+            out.add_q(self.branches[index], total);
+            for (slot, slope) in self.entries[index].iter().zip(spread(slopes)) {
+                out.add_c(*slot, slope);
+            }
+        }
+    }
 }
 
 impl DeviceModel for Line {
@@ -111,6 +127,11 @@ impl DeviceModel for Line {
             for (slot, factor) in self.entries[index].iter().zip(spread(row)) {
                 out.add_g(*slot, factor);
             }
+        }
+        // Charges change at time zero only on the way to an operating point.
+        let settles = cx.accepted.is_some() && cx.time == 0.0;
+        if settles && self.drives.is_some() {
+            self.store(values, out);
         }
     }
 
