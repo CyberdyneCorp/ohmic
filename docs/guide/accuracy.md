@@ -105,7 +105,9 @@ reverse, with the bulk junctions on and off, and above and below threshold:
 | Currents above 1 nA, -40 to 125 °C, without `vmax` at level 2 | 1e-4 | 6e-5 | 2e-5 |
 | Capacitances at 27 °C | 6e-6 | 3e-6 | 2e-5 |
 
-- **Small currents** differ more, up to 2 % at a few pA, because the reverse current of a junction has a slope here.
+- **Leakage** differs more, up to 5 % for bulk junctions at 150 °C within some 0.1 V of zero, because the reverse current of a
+  junction has a slope here.
+- **Bulk in forward bias:** level 2 agrees there, too. As in ngspice, its channel then turns on somewhat below `von`.
 - **Level 2 with `vmax`** differs on about 50 of 710 cards: below threshold and with `gamma=0`, where ngspice leaves the
   published equations. [Differences](differences-from-ngspice.md#different-results) lists the cases.
 - **Conductances** follow the currents. Those of ngspice do not always, so `.ac` and `.noise` of levels 2 and 3 can differ.

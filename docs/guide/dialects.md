@@ -122,9 +122,13 @@ What the manuals say about the same card in the other programs. None of them was
 
 | Program | Same | Different |
 | --- | --- | --- |
-| PSpice | The manual names the report of Vladimirescu and Liu for both levels, and does not use `UTRA` either | The gate charge conserves; choose `.options moscharge=conserving`. `NRD` and `NRS` are 0 unless given, and 1 here, which counts with `RSH`. `XQC` is an error here |
+| PSpice | The manual names the report of Vladimirescu and Liu for both levels, and does not use `UTRA` either | The gate charge conserves; choose `.options moscharge=conserving`. `XQC` is an error here |
 | LTspice | The help names the same report | The gate charge is that of Yang and Chatterjee. `UTRA` is listed for level 2 and has no effect here. `XD` is an error here |
-| HSPICE | The names of the parameters, and the structure of the equations | Without `LD` it takes 0.75 `XJ`, and without `NSUB` it finds that from `GAMMA`, which turns `KAPPA` on. Both give a warning here. The factor for short channels is at most 1, the constant of `ETA` is 8.14 instead of 8.15, level 2 uses `UTRA`, and `CAPOP` selects the gate charge |
+| HSPICE | The names of the parameters, and the structure of the equations | Without `LD` it takes 0.75 `XJ`, without `NSUB` it finds that from `GAMMA`, which turns `KAPPA` on, and without both it takes `NSUB` = 1e15. Each gives a warning here. The factor for short channels is at most 1, the constant of `ETA` is 8.14 instead of 8.15, level 2 uses `UTRA`, and `CAPOP` selects the gate charge |
+
+Without `NRD` and `NRS`, `RSH` counts for no squares in the PSpice and HSPICE dialects and for one in the others, and without
+`NLEV` the flicker noise follows `NLEV=0` in the LTspice dialect and `NLEV=2` in the others, as the manuals say. This
+holds for level 1, too.
 
 ### Statements
 

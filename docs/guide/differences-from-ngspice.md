@@ -77,7 +77,8 @@ These are errors that name the statement, unless noted.
 | `gm`, `gds` and `gmbs` of MOS levels 2 and 3, also in `.ac` and `.noise` | Not always the derivatives of the current: at 152 random points of level 3, 97 of `gm`, 32 of `gds` and 88 of `gmbs` were more than 1e-3 off | The derivatives |
 | MOS level 2 with `vmax` below threshold | On some cards a current with a negative `vdsat`, far above the one of weak inversion. On about 1 card in 20 no operating point | The current of weak inversion |
 | MOS level 2 with `vmax` and `gamma=0` | `vmax` has no effect | It limits the current |
-| MOS level 2 with `vmax`, where the equation for `vdsat` has no solution by its closed form | Saturates at pinch-off, up to 0.03 % off in most cases | The solution, if there is one |
+| MOS level 2 with `vmax`, where the equation for `vdsat` has no solution by its closed form | Saturates at pinch-off: up to 0.03 % off in most cases, and 19 % close to the threshold with a bulk in forward bias | The solution. If there is none, which needs a bulk in forward bias, no current |
+| MOS level 2 with a large `lambda`, where the channel gets shorter than the depletion layers | The current falls to a fraction: to a sixth with `lambda=0.2` and 2 um at 4.5 V | Goes on rising without a jump, by the published equation |
 | Flicker noise of MOS level 3 with `xl`, `xw` or `wd` | Without them in the size of the channel | With the size that carries the current |
 | Noise of MOS level 3 with `nlev=3` between `vdsat` and `vgs-von` | Up to 6 % more | Continuous at `vdsat` |
 | Flicker noise of a MESFET whose junction from gate to drain conducts | Counts the current of the junction, too | That of the channel, as for a JFET |
@@ -135,6 +136,9 @@ These are errors that name the statement, unless noted.
 | Columns of `.sp` | Also node voltages of the last port | Port parameters only |
 | `z0` of a port in `.pz` | Left out | In series with the source, as in every analysis |
 | `.disto` of level 1 MOS transistors | Wrong when `gamma` is set and the source moves: 3.5 % at one test point against its own `.dc` | Agrees with `.dc` |
+| `.disto` of MOS levels 2 and 3 | The second harmonic of one amplifier was 9 times too large at level 2, and less than half at level 3, against its own `.dc` | Agrees with `.dc` |
+| `.disto` of a MESFET | Agrees at low frequencies. At 1 GHz the second harmonic of one amplifier was 2.3 times that of its own `.tran` | Agrees with `.tran` |
+| `.pz` of a MESFET | Poles and zeros do not fit its own `.ac`: 5 % off in one amplifier at 4.6 GHz | They give the response of `.ac` |
 
 Transient waveforms have points at slightly different times, so compare values by interpolation and
 not row by row.
