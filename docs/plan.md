@@ -151,8 +151,8 @@ ring oscillator [match ngspice](guide/pdk.md#agreement-with-ngspice), which M3 a
 compiled Verilog-A and has not been tried.
 
 **Dialects.** Netlists for HSPICE, PSpice and LTspice are read as far as the devices exist. A
-[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gaps are digital
-`U` devices and lines with losses in the words of HSPICE and PSpice.
+[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gap is digital
+`U` devices of PSpice.
 Transfer functions become states with charges, scaled by the Newton polygon of the denominator, so that every
 analysis takes them as it takes a capacitor. Functions that are no ratio of polynomials, such as `exp(-s)`, would need
 a convolution and are errors.
