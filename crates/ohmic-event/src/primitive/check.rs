@@ -161,7 +161,7 @@ impl Checks {
         match *kind {
             CheckKind::SetupHold { clock, .. } => {
                 let input = &seen[clock];
-                if input.since == now {
+                if input.is_new {
                     let is_edge = is_asserted(kind, input.level) && input.edge().is_some();
                     // The other edge ends the cycle.
                     progress.edge = (is_edge && is_on).then_some(now);
@@ -176,7 +176,7 @@ impl Checks {
             CheckKind::Width { node, least } => {
                 let input = &seen[node];
                 let Some(level) = index(input.before) else { return };
-                let is_end = input.since == now && input.edge().is_some();
+                let is_end = input.is_new && input.edge().is_some();
                 let width = input.since - input.before_since;
                 if is_end && is_on && width < least[level] - SLACK {
                     messages.push(format!(
@@ -190,7 +190,7 @@ impl Checks {
             }
             CheckKind::Period { node, least, most } => {
                 let input = &seen[node];
-                if input.since != now || input.level != Level::One || input.edge().is_none() {
+                if !input.is_new || input.level != Level::One || input.edge().is_none() {
                     return;
                 }
                 let Some(last) = progress.edge.replace(now) else { return };
@@ -214,7 +214,11 @@ impl Checks {
                     ));
                 }
             }
-            CheckKind::General => messages.extend(is_on.then(String::new)),
+            CheckKind::General => {
+                // An input can also get only another strength.
+                let is_run = is_on && seen.iter().any(|input| input.is_new);
+                messages.extend(is_run.then(String::new));
+            }
         }
     }
 
@@ -273,11 +277,13 @@ impl Checks {
         let CheckKind::SetupHold { clock, rising, data, setup, hold, release } = kind else {
             return;
         };
+        // At the edge itself they were looked at already.
+        let is_later = !seen[*clock].is_new;
         let (clock, after) = (&self.nodes[*clock], now - edge);
         for &node in data {
             let (input, name) = (&seen[node], &self.nodes[node]);
             // Only the first change in a cycle counts.
-            let is_first = input.since == now && after > 0.0 && input.before_since < edge + INSTANT;
+            let is_first = input.is_new && is_later && input.before_since < edge + INSTANT;
             let (Some(level), Some(_)) = (index(input.before), index(input.level)) else {
                 continue;
             };
@@ -313,4 +319,59 @@ fn held_too_shortly(name: &str, clock: &str, (time, hold): (f64, f64)) -> String
 fn is_asserted(kind: &CheckKind, level: Level) -> bool {
     let active = matches!(kind, CheckKind::SetupHold { rising: true, .. });
     level == if active { Level::One } else { Level::Zero }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs a clock and data through a hold time, a width and a condition.
+    fn messages(runs: &[(f64, [Level; 2])]) -> Vec<String> {
+        let check = |kind| Check { kind, when: None, message: "m".to_owned(), most: None };
+        let hold = CheckKind::SetupHold {
+            clock: 0,
+            rising: true,
+            data: vec![1],
+            setup: [1e-9; 2],
+            hold: [5e-9; 2],
+            release: [0.0; 2],
+        };
+        let checks = Checks {
+            name: "u".to_owned(),
+            nodes: vec!["c".to_owned(), "d".to_owned()],
+            tests: Vec::new(),
+            checks: vec![
+                check(hold),
+                check(CheckKind::Width { node: 1, least: [20e-9; 2] }),
+                check(CheckKind::General),
+            ],
+        };
+        let (mut memory, mut found) = (Memory::new(), Vec::new());
+        checks.run(&Context { time: None, inputs: &[Level::Zero; 2] }, &mut memory, &mut found);
+        for (time, inputs) in runs {
+            checks.run(&Context { time: Some(*time), inputs }, &mut memory, &mut found);
+        }
+        found
+    }
+
+    /// Events of one time can come in two runs, and a run can bring no new level.
+    #[test]
+    fn each_change_counts_once() {
+        const LOW: Level = Level::Zero;
+        const HIGH: Level = Level::One;
+        let (first, second) = (10e-9, 20e-9);
+        let together = messages(&[(first, [LOW, HIGH]), (second, [HIGH, LOW])]);
+        assert_eq!(together.len(), 4, "{together:?}");
+        for runs in [
+            [(first, [LOW, HIGH]), (first, [LOW, HIGH]), (second, [HIGH, LOW])],
+            [(first, [LOW, HIGH]), (second, [HIGH, LOW]), (second, [HIGH, LOW])],
+        ] {
+            assert_eq!(messages(&runs), together, "{runs:?}");
+        }
+        // The data follow the clock at the same time, which is one run more.
+        let apart =
+            messages(&[(first, [LOW, HIGH]), (second, [HIGH, HIGH]), (second, [HIGH, LOW])]);
+        assert_eq!(apart.iter().filter(|text| text.contains("hold time")).count(), 1, "{apart:?}");
+        assert_eq!(apart.len(), 5, "{apart:?}");
+    }
 }

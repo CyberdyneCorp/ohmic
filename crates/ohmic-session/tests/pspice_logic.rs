@@ -527,6 +527,20 @@ fn widths_periods_and_general_limits() {
     }
 }
 
+/// A driver that lets go of a line changes its strength, but not its level if
+/// a weaker one holds it.
+#[test]
+fn another_strength_is_no_change() {
+    let found = warnings(&format!(
+        "{MODELS}.model three utgate()\n.model weak uio(drvh=5k drvl=5k)\n\
+         U1 STIM(2,11) {SUPPLY} en a io 0 10 10n 11 20n 01\n\
+         U2 BUF3 {SUPPLY} a en c three io\nU3 BUF {SUPPLY} a c none weak\n\
+         U4 CONSTRAINT(1) {SUPPLY} c io GENERAL: WHEN {{ c == '1 }} MESSAGE = \"High\"\n\
+         .tran 1n 50n"
+    ));
+    assert_eq!(found, ["`u4` at 10 ns: High"]);
+}
+
 /// `DIGERRDEFAULT` counts for each limit, and zero is no limit but the one of an
 /// analysis.
 #[test]

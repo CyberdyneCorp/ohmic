@@ -150,12 +150,14 @@ pub(crate) struct Seen {
     /// The level before, and since when that was there.
     pub(super) before: Level,
     pub(super) before_since: f64,
+    /// Whether it got its level just now. The device can run twice at one time.
+    pub(super) is_new: bool,
 }
 
 impl Seen {
     const fn at_rest(level: Level) -> Self {
         let since = f64::NEG_INFINITY;
-        Self { level, since, before: level, before_since: since }
+        Self { level, since, before: level, before_since: since, is_new: false }
     }
 
     /// Whether the last change was a rising edge or a falling one.
@@ -193,9 +195,10 @@ impl Record {
     /// Notes the inputs that have changed `now`.
     pub(super) fn see(&mut self, inputs: &[Level], now: f64) {
         for (seen, &level) in self.seen.iter_mut().zip(inputs) {
-            if seen.level != level {
+            seen.is_new = seen.level != level;
+            if seen.is_new {
                 let (before, before_since) = (seen.level, seen.since);
-                *seen = Seen { level, since: now, before, before_since };
+                *seen = Seen { level, since: now, before, before_since, is_new: true };
             }
         }
     }
