@@ -142,29 +142,50 @@ fn poles_that_rounding_decides_give_a_warning() {
     assert!(!deck("1m", "").warnings.contains(&SimWarning::ImprecisePoles));
 }
 
-/// `.pss` and `.hb` have ordinary numbers only. They may refuse the circuit, but
-/// must not give another voltage.
+/// Every source drives this loop of small resistances, held by 1 pA in 1 T ohm.
+/// Its disturbances fall by e in a second.
+fn periodic(ohms: f64, request: &str) -> AnalysisOutcome {
+    run(&format!(
+        "v1 a b sin(1 0.1 1)\nr1 a s {ohms}\nr2 s d {}\nr3 d b {}\ni1 0 s 1p\n\
+         rl s 0 1t\nc1 d 0 1p\n{request}",
+        3.0 * ohms,
+        7.0 * ohms
+    ))
+}
+
+fn column<'a>(outcome: &'a AnalysisOutcome, analysis: &str, name: &str) -> &'a [f64] {
+    let table = outcome.tables.iter().find(|table| table.info.analysis == analysis).unwrap();
+    let at = table.info.variables.iter().position(|one| one.name == name).unwrap();
+    &table.columns[at]
+}
+
+/// The source moves the node by a small part of its 0.1 V.
+fn assert_mean(values: &[f64], ohms: f64) {
+    let mean = values.iter().sum::<f64>() / values.len() as f64;
+    assert!((mean - 1.0).abs() < 1e-3, "{ohms}: {mean}");
+}
+
 #[test]
-fn periodic_analyses_are_right_or_refuse() {
+fn shooting_follows_a_leakage_behind_a_tiny_resistance() {
     for ohms in [1.0, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7] {
-        for (request, waveform) in [(".pss 1 0 s 400 6", "pss"), (".hb 1 5", "hbtime")] {
-            let outcome = run(&format!(
-                "v1 a b sin(1 0.1 1)\nr1 a s {ohms}\nr2 s d {}\nr3 d b {}\ni1 0 s 1p\n\
-                 rl s 0 1t\nc1 d 0 1p\n{request}",
-                3.0 * ohms,
-                7.0 * ohms
-            ));
-            if outcome.error.is_some() {
-                assert!(ohms < 1e-2, "{request} with {ohms}: {:?}", outcome.error);
-                continue;
-            }
-            let table =
-                outcome.tables.iter().find(|table| table.info.analysis == waveform).unwrap();
-            let at = table.info.variables.iter().position(|one| one.name == "v(s)").unwrap();
-            let values = &table.columns[at];
-            // The source moves the node by a small part of its 0.1 V.
-            let mean = values.iter().sum::<f64>() / values.len() as f64;
-            assert!((mean - 1.0).abs() < 1e-3, "{request} with {ohms}: {mean}");
+        let outcome = periodic(ohms, ".pss 1 0 s 400 6");
+        assert!(outcome.error.is_none(), "{ohms}: {:?}", outcome.error);
+        assert_mean(column(&outcome, "pss", "v(s)"), ohms);
+        let multiplier = column(&outcome, "pssinfo", "multiplier1")[0];
+        assert!((multiplier - (-1.0_f64).exp()).abs() < 1e-3, "{ohms}: {multiplier}");
+    }
+}
+
+/// `.hb` has ordinary numbers only. It may refuse the circuit, but must not give
+/// another voltage.
+#[test]
+fn harmonic_balance_is_right_or_refuses() {
+    for ohms in [1.0, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7] {
+        let outcome = periodic(ohms, ".hb 1 5");
+        if outcome.error.is_some() {
+            assert!(ohms < 1e-2, "{ohms}: {:?}", outcome.error);
+            continue;
         }
+        assert_mean(column(&outcome, "hbtime", "v(s)"), ohms);
     }
 }

@@ -377,7 +377,15 @@ impl Newton {
     /// Solves the equations of the last iteration, linearised, for another right
     /// side. `values` has an entry for ground, which is left alone.
     pub(crate) fn solve_linearised(&mut self, values: &mut [f64]) {
-        self.solver.solve(&mut values[1..]);
+        self.solve_factored(|solver| solver.solve(&mut values[1..]));
+    }
+
+    /// Solves with the present factors, wherever they are.
+    fn solve_factored(&mut self, solve: impl FnOnce(&mut dyn SparseLu<f64>)) {
+        match &mut self.exact {
+            Some(exact) if self.is_exact => solve(exact.as_mut()),
+            _ => solve(self.solver.as_mut()),
+        }
     }
 
     /// Adds the update to the solution, whose residual was `residual`. Returns
@@ -547,10 +555,9 @@ impl Newton {
             self.factored.extend_from_slice(&self.values);
         }
         self.residual.iter_mut().for_each(|value| *value = -*value);
-        match &mut self.exact {
-            Some(exact) if self.is_exact => exact.solve(&mut self.residual[1..]),
-            _ => self.solver.solve(&mut self.residual[1..]),
-        }
+        let mut update = std::mem::take(&mut self.residual);
+        self.solve_factored(|solver| solver.solve(&mut update[1..]));
+        self.residual = update;
         match self.residual.iter().position(|step| !step.is_finite()) {
             Some(row) => Err(SimError::NonFinite { unknown: name(topology, row) }),
             None => Ok(()),
