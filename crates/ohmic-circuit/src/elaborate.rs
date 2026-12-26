@@ -78,7 +78,7 @@ pub(crate) struct Elaborator {
     /// Whether a parameter replaces those of the same name in the subcircuits
     /// below it: `.option parhier=global`, the default of HSPICE.
     pub(crate) has_global_parameters: bool,
-    /// See [`Deck::written`](crate::Deck::written). Sources only.
+    /// See [`Deck::waveforms`](crate::Deck::waveforms).
     pub(crate) written: HashMap<(String, String), Vec<f64>>,
     /// Whether an element was left out because of an error. References to
     /// missing elements and nodes are then not worth reporting.

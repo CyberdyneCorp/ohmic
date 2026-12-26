@@ -13,11 +13,9 @@ mod noise;
 mod parameters;
 mod size;
 
-use std::collections::HashSet;
-use std::sync::Arc;
 
 use ohmic_base::SimResult;
-use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, ModelCard, Options};
+use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, Options};
 use ohmic_models::kit::{Reader, Shared, push, required_card, terminals};
 
 use crate::common::{Told, note_card};
@@ -29,7 +27,6 @@ use device::Transistor;
 #[derive(Default)]
 pub(crate) struct Builder {
     cards: Shared<Card>,
-    seen: HashSet<*const ModelCard>,
     told: Told,
     transistors: Vec<Transistor>,
 }
@@ -46,9 +43,13 @@ impl Builder {
     ) -> SimResult<()> {
         let source = required_card(spec, &["nmos", "pmos"])?;
         let nodes = terminals::<4>(spec)?;
-        let card = self.cards.get(source, |card| Card::read(&spec.name, card, release))?;
+        let mut is_new = false;
+        let card = self.cards.get(source, |card| {
+            is_new = true;
+            Card::read(&spec.name, card, release)
+        })?;
         let transistor = Transistor::new(spec, nodes, card, options, layout)?;
-        if self.seen.insert(Arc::as_ptr(source)) {
+        if is_new {
             let mut reader = Reader::model(&spec.name, source);
             Card::parse(&mut reader, &source.kind, release)?;
             note_card(spec, source, &reader, warnings);

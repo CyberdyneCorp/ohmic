@@ -467,9 +467,8 @@ impl Circuit {
 
     pub(crate) fn written(&mut self, name: &str, parameter: &str) -> Option<Vec<f64>> {
         let statement = self.compiled.as_ref().and_then(|(statement, _)| statement.clone());
-        let written = &self.compile(statement.as_deref()).ok()?.deck().written;
         let parameter = if parameter == "sine" { "sin" } else { parameter };
-        written.get(&(device_name(name).to_owned(), parameter.to_owned())).cloned()
+        self.compile(statement.as_deref()).ok()?.deck().written(device_name(name), parameter)
     }
 
     pub(crate) fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {

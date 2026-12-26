@@ -9,12 +9,12 @@
 use std::sync::Arc;
 
 use ohmic_device::{ModelCard, SizeBin};
-use ohmic_syntax::Word;
+use ohmic_syntax::{Value, Word};
 
-use crate::args::Flat;
 use crate::code;
 use crate::elaborate::Elaborator;
 use crate::element::Parts;
+use crate::model::assigned;
 use crate::scope::{ScopeId, Scopes};
 
 /// The name that the elements use for a card that is numbered like a bin.
@@ -105,7 +105,9 @@ impl Scopes {
             return bin;
         }
         let command = Arc::clone(&model.command);
-        let flat = Flat::new(&command.args);
+        if let Some(bin) = self.literal_bins.get(&Arc::as_ptr(&command)) {
+            return Some(*bin);
+        }
         let full = format!("{}{name}", self[scope].path);
         let mut read = |parameter: &str| {
             let change = self
@@ -116,8 +118,7 @@ impl Scopes {
             if let Some((.., value)) = change {
                 return Some(*value);
             }
-            let given = flat.assigned.iter().find(|(key, _)| key.name.text == parameter);
-            let (_, [value]) = given? else { return None };
+            let [value] = assigned(&command.args, parameter)? else { return None };
             self.number(scope, value)
         };
         let is_bsim = read("level").is_some_and(ohmic_bsim::is_bsim_level);
@@ -127,6 +128,19 @@ impl Scopes {
                 Some(SizeBin { length: range("lmin", "lmax")?, width: range("wmin", "wmax")? })
             })
             .flatten();
+        // Every instance of a subcircuit has the same limits when they are plain
+        // numbers, as those of foundries are.
+        let is_literal = |parameter: &str| {
+            let values = assigned(&command.args, parameter);
+            matches!(values, Some([Value::Word(word)]) if self.dialect.parse_number(&word.text).is_some())
+        };
+        let names = ["level", "lmin", "lmax", "wmin", "wmax"];
+        if let Some(bin) = bin
+            && self.changes.models.is_empty()
+            && names.into_iter().all(is_literal)
+        {
+            self.literal_bins.insert(Arc::as_ptr(&command), bin);
+        }
         if let Some(model) = self[scope].models.get_mut(name) {
             model.bin = Some(bin);
         }

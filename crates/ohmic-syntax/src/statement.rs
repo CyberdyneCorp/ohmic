@@ -136,8 +136,9 @@ pub enum Statement {
     Element(Element),
     /// `.param` or `.func`.
     Define(Vec<Definition>),
-    /// Any other statement with a dot. Its meaning is not checked here.
-    Command(Command),
+    /// Any other statement with a dot. Its meaning is not checked here. It is
+    /// shared, because every instance of a subcircuit refers to its models.
+    Command(Arc<Command>),
 }
 
 /// The keyword of `card` without its dot, and the position after it. `None`
@@ -201,12 +202,12 @@ pub(crate) fn parse_statement(
                 _ => Vec::new(),
             };
             warnings.append(&mut scanner.take_warnings());
-            Ok(Statement::Command(Command {
+            Ok(Statement::Command(Arc::new(Command {
                 name,
                 args,
                 text: rest.to_owned(),
                 text_span: card.span(start..card.text().len()),
-            }))
+            })))
         }
     }
 }
