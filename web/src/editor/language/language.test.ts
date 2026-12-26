@@ -119,8 +119,9 @@ describe("tokens", () => {
 
   test("what the simulator does not read looks like a comment", () => {
     expect(styles(".end\nR1 a 0 1")).toEqual(["command:.end", "comment:R1 a 0 1"]);
+    // Plain text has no style: CodeMirror warns about one that it does not know.
     expect(styles(".control\nlet a = 1\n.endc\n.op")).toEqual([
-      ...["command:.control", "keyword:let", "text:a", "number:1", "command:.endc", "command:.op"],
+      ...["command:.control", "keyword:let", "number:1", "command:.endc", "command:.op"],
     ]);
   });
 

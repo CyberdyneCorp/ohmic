@@ -94,9 +94,11 @@ export function tokenizeLine(line: string, state: LineState): { tokens: Token[];
 
 function scriptTokens(line: string): Token[] {
   const tokens: Token[] = [];
+  let isFirst = true;
   for (const { 0: text, index } of line.matchAll(/"[^"]*"|\$&?[\w.()]+|[^\s"$=(),]+/g)) {
-    const style = scriptStyle(text, tokens.length === 0);
-    tokens.push({ from: index, to: index + text.length, style });
+    const style = scriptStyle(text, isFirst);
+    isFirst = false;
+    if (style !== "text") tokens.push({ from: index, to: index + text.length, style });
   }
   return tokens;
 }

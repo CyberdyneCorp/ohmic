@@ -1,12 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
-/** Fails on errors in the page and on requests to other servers. */
+/** Fails on errors and warnings in the page and on requests to other servers. */
 export async function open(page: Page, address = "./#/simulator"): Promise<() => void> {
   const problems: string[] = [];
   page.on("pageerror", (error) => problems.push(error.message));
   page.on("console", (message) => {
-    if (message.type() === "error") problems.push(message.text());
+    if (["error", "warning"].includes(message.type())) problems.push(message.text());
   });
   page.on("request", (request) => {
     const { protocol, hostname, pathname } = new URL(request.url());
@@ -48,7 +48,17 @@ export async function openExample(page: Page, name: string): Promise<void> {
 
 export async function setNetlist(page: Page, text: string): Promise<void> {
   await show(page, "Netlist");
-  await page.getByRole("textbox", { name: "Netlist" }).fill(text);
+  await write(page, text);
+}
+
+/**
+ * Replaces the open file as a person does. `fill` selects behind the back of the
+ * editor, which may draw its own selection again before the text arrives.
+ */
+export async function write(page: Page, text: string): Promise<void> {
+  await page.getByRole("textbox", { name: "Netlist" }).focus();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(text);
 }
 
 export const run = (page: Page) => page.getByRole("button", { name: "Run the circuit" }).click();

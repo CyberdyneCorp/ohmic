@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { expectGoodPage, open, openExample, readings, run, show, status } from "./helpers";
+import { expectGoodPage, open, openExample, readings, run, show, status, write } from "./helpers";
 
 const DIVIDER = "Divider\nV1 in 0 10\nR1 in out 1k\nR2 out 0 1k\n.op\n.end\n";
 
@@ -28,7 +28,7 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(() => check());
 
 test("Ctrl+Enter runs the netlist and adds no line", async ({ page }) => {
-  await paper(page).fill(DIVIDER);
+  await write(page, DIVIDER);
   await paper(page).press("Control+Enter");
   await finished(page);
   await show(page, "Results");
@@ -37,7 +37,7 @@ test("Ctrl+Enter runs the netlist and adds no line", async ({ page }) => {
 });
 
 test("commands, models and nodes are suggested, and Enter still ends a line", async ({ page }) => {
-  await paper(page).fill("Title\n.model fast npn(bf=200)\n");
+  await write(page, "Title\n.model fast npn(bf=200)\n");
   await paper(page).press("Control+End");
   await page.keyboard.type(".tra");
   const options = page.getByRole("listbox").getByRole("option");
@@ -60,13 +60,13 @@ test("commands, models and nodes are suggested, and Enter still ends a line", as
 
 test("the pointer over a command explains it", async ({ page, isMobile }) => {
   test.skip(isMobile, "a phone has no pointer; the line below the editor explains the statement");
-  await paper(page).fill(DIVIDER);
+  await write(page, DIVIDER);
   await page.locator(".cm-line").getByText(".op", { exact: true }).hover();
   await expect(page.locator(".cm-tooltip-hover")).toContainText(/operating point/i);
 });
 
 test("a message leads to its exact place", async ({ page }) => {
-  await paper(page).fill("Mistake\nV1 a 0 1\nR1 a 0 4k7\n.op\n");
+  await write(page, "Mistake\nV1 a 0 1\nR1 a 0 4k7\n.op\n");
   await expect(page.locator(".cm-lintRange-error")).toHaveText("4k7");
   await page.getByRole("list", { name: "Messages" }).getByRole("button", { name: /Line 3/ }).click();
   await expect(paper(page)).toBeFocused();
@@ -76,11 +76,11 @@ test("a message leads to its exact place", async ({ page }) => {
 });
 
 test("a second file works with .include, and its mistakes lead into it", async ({ page }) => {
-  await paper(page).fill("Include\nV1 a 0 1\n.include parts.lib\n.op\n");
+  await write(page, "Include\nV1 a 0 1\n.include parts.lib\n.op\n");
   await button(page, "New file").click();
   await page.getByLabel("Path for .include").fill("parts.lib");
   await button(page, "OK").click();
-  await paper(page).fill("R1 a 0 1x2\n");
+  await write(page, "R1 a 0 1x2\n");
   await page.getByRole("tab", { name: "Main file" }).click();
   await expect(page.locator(".cm-line").first()).toHaveText("Include");
   await page.getByRole("list", { name: "Messages" }).getByRole("button", { name: /parts\.lib/ }).click();
@@ -110,7 +110,7 @@ test("an example opens, runs and explains itself", async ({ page }) => {
 });
 
 test("find and replace changes all matches", async ({ page }) => {
-  await paper(page).fill(DIVIDER);
+  await write(page, DIVIDER);
   await command(page, /Find and replace/);
   await page.getByPlaceholder("Find").fill("out");
   await page.getByPlaceholder("Replace").fill("mid");
@@ -121,14 +121,14 @@ test("find and replace changes all matches", async ({ page }) => {
 });
 
 test("a subcircuit folds", async ({ page }) => {
-  await paper(page).fill("Fold\n.subckt half in out\nR1 in out 1k\nR2 out 0 1k\n.ends\nV1 a 0 1\n");
+  await write(page, "Fold\n.subckt half in out\nR1 in out 1k\nR2 out 0 1k\n.ends\nV1 a 0 1\n");
   await page.getByTitle("Fold", { exact: true }).click();
   await expect(page.locator(".cm-content")).not.toContainText("R2 out 0 1k");
   await expect(page.locator(".cm-content")).toContainText("V1 a 0 1");
 });
 
 test("a netlist survives a reload", async ({ page }) => {
-  await paper(page).fill("My amplifier\nR1 a 0 1k\n");
+  await write(page, "My amplifier\nR1 a 0 1k\n");
   await expect(page.getByText("Kept in this browser")).toBeVisible();
   await page.reload();
   await show(page, "Netlist");
@@ -173,7 +173,7 @@ test("files are opened, dropped and saved", async ({ page }) => {
 });
 
 test("results are saved as CSV", async ({ page }) => {
-  await paper(page).fill("RC\nV1 a 0 sin(0 1 1k)\nR1 a b 1k\nC1 b 0 1u\n.tran 10u 1m\n.four 1k v(b)\n");
+  await write(page, "RC\nV1 a 0 sin(0 1 1k)\nR1 a b 1k\nC1 b 0 1u\n.tran 10u 1m\n.four 1k v(b)\n");
   await run(page);
   await finished(page);
   await show(page, "Results");
