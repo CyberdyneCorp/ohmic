@@ -1,0 +1,145 @@
+// A model without any use that has every construct that the compiler knows.
+`include "constants.vams"
+`include "disciplines.vams"
+
+nature Wear;
+    units = "1";
+    access = Wr;
+    abstol = 1u * 2 / 4;
+endnature
+nature Fast_Wear : Wear;
+    abstol = 1e-3;
+    ddt_nature = Wear;
+endnature
+discipline aging;
+    potential Wear;
+    flow Fast_Wear;
+    domain continuous;
+enddiscipline
+
+`define SQUARE(x) ((x) * (x))
+`define SMOOTH(result, x) \
+    result = 0.5 * ((x) + sqrt(`SQUARE(x) + 0.01)); // stays positive \
+    result = result + 1e-3;
+`ifndef MISSING
+`define SCALE 1.5
+`elsif OTHER
+`define SCALE 2.5
+`else
+`define SCALE
+`endif
+
+module everything #(parameter real head = 1.0) (d, g, s, b, dt);
+    inout d, g, s, b;
+    inout thermal dt;
+    electrical d, g, s, b;
+    electrical di, noi, found;
+    ground electrical gnd;
+    aging w;
+    branch (d, di) b_rd;
+    branch (noi) b_noi;
+    branch (<g>) b_gate;
+    branch (dt) b_heat;
+
+    (* type = "instance", desc = "Width", units = "m" *) parameter real w0 = 1u from (0:inf);
+    parameter real vt0 = 0.5 from [-10:10] exclude 0 exclude (1:2];
+    parameter integer mode = 1 from '{0, 1, 2};
+    parameter string kind = "n" from '{"n", "p"};
+    parameter untyped = 3;
+    parameter real poly[0:2] = '{1.0, 0.5, 0.25}, rd = 10.0 from [0:inf);
+    parameter real pairs[1:4] = '{-1e3, 0, -1e6, 0};
+    localparam real twice = 2 * vt0;
+    localparam integer last = 2 + 1;
+    aliasparam width = w0;
+    aliasparam mult = $mfactor;
+
+    (* desc = "Drain current", units = "A", multiplicity = "multiply" *) real ids;
+    (* desc = "Resistance", units = "Ohm", multiplicity = "divide" *) real ron;
+    real vgs, vds, vov, qg, gm, temp, table_[last:0];
+    real start = 0.25;
+    integer i, flag, bits;
+    string message;
+
+    analog function real clip;
+        input x, low;
+        output is_low;
+        inout calls;
+        real x, low;
+        integer is_low, calls;
+        begin
+            is_low = x < low;
+            calls = calls + 1;
+            clip = is_low ? low : x;
+        end
+    endfunction
+
+    analog function real damp;
+        input now, before, step;
+        real now, before, step;
+        damp = abs(now - before) > step ? before + step : now;
+    endfunction
+
+    analog initial begin
+        flag = 0;
+        $info("setup of %m in %l");
+    end
+
+    analog begin : top
+        real local_;
+        @(initial_step) begin
+            temp = $temperature + (`P_CELSIUS0 - 273.15);
+            for (i = 0; i <= last; i = i + 1)
+                table_[i] = i * `SCALE;
+        end
+        @(final_step or initial_step("ac", "noise")) flag = flag + 1;
+
+        vgs = $limit(V(g, s), "fetlim", vt0);
+        vds = $limit(V(di, s), damp, 0.5) + 0 * $limit(V(b, s), "pnjlim", $vt, 0.6);
+        local_ = $limit(V(g, b));
+        `SMOOTH(vov, vgs - vt0)
+        vov = clip(vov, 1m, flag, bits);
+
+        case (mode)
+            0, 1: ids = poly[0] * vov ** 2 * tanh(vds / vov);
+            2: ids = pow(vov, 1.5) * atan2(vds, vov) * hypot(vds, 1);
+            default: ids = 0;
+        endcase
+        i = 0;
+        while (i < 2 && !(i == 5)) i = i + 1;
+        repeat (2) bits = (bits << 1 | 1) & 'hff ^ 3 ~^ 1;
+        bits = ~bits >> 2 >>> 1 <<< 1;
+        bits = (bits >= 3) + (bits > 3) * (bits != 4) - (bits <= 9 || flag) % 7;
+
+        if (kind == "p") ids = -ids; else ids = +ids;
+        gm = ddx(ids, V(g));
+        qg = w0 * min(vgs, 1) + max(1, 2) * 1f + floor(1.5) + ceil(0.5);
+        ron = vds / (ids + $simparam("gmin", 1p));
+        message = $simparam$str("analysis_name", "none");
+
+        I(di, s) <+ ids + ddt(qg) * mode;
+        I(g, s) <+ ddt(1f * V(g, s), 1p) + idt(V(noi), 0, 0, Voltage) * 1n;
+        I(s, g) <+ idtmod(1k, 0, 1, 0, 1u) + laplace_nd(V(d), '{1}, '{1, 1n});
+        I(g, s) <+ laplace_zp(V(d), , pairs) + limexp(V(b) / $vt(temp)) * 1a;
+        if (rd > 0 && $param_given(rd)) I(b_rd) <+ V(b_rd) / rd;
+        else V(b_rd) <+ 0;
+        I(b_noi) <+ V(b_noi) + white_noise(gm * `P_K, "thermal") + flicker_noise(ids, 1.1);
+        I(b_noi) <+ noise_table('{1, 1e-20, 1k, 1e-22}, "table")
+            + noise_table_log(pairs);
+        V(gnd, b) <+ 1m * I(b_noi) * analysis("noise", "ac") + 0 * I(b_gate) + 0 * I(<d>);
+        Pwr(b_heat) <+ Temp(b_heat) / 100 - ids * vds;
+        V(found) : potential(d, s) == flow(b_rd) * 1;
+        Wr(w) <+ ln(exp(1)) + log(10) + $sin(0) * cos(0) + tan(0) + asin(0) + acos(1) + atan(0)
+            + sinh(0) + cosh(0) + asinh(0) + acosh(1) + atanh(0) + $abstime + start;
+        if ($port_connected(dt));
+
+        $strobe("ids=%-10.3g|%5d|%%|%s", ids, bits, message, local_);
+        $write("%h %o %b %c %e %f %r\n", bits, bits, bits, 65, ids, ids, ids);
+        $display; $monitor(ids,, gm); $debug("x");
+        if (untyped > 100) begin
+            $warning("w"); $error("e"); $fatal(1, "f");
+            $finish(0); $stop;
+        end
+        $bound_step(1n + head * twice);
+        $discontinuity(-1);
+    end
+endmodule

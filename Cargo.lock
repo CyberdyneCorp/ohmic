@@ -1363,6 +1363,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ohmic-veriloga"
+version = "0.1.0"
+dependencies = [
+ "ohmic-base",
+ "proptest",
+]
+
+[[package]]
 name = "ohmic-wasm"
 version = "0.1.0"
 dependencies = [
