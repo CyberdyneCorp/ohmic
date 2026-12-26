@@ -126,6 +126,18 @@ fn a_high_order_at_a_high_frequency_is_accurate() {
     }
 }
 
+/// A sum gives a numerator of high degree, so all poles end up in one section.
+/// Its rounding errors once grew with the frequency to 1e-3 of the peak.
+#[test]
+fn a_closed_loop_stays_accurate_over_a_long_sweep() {
+    let body = "E1 b 0 LAPLACE {V(a)} = {1/(1+s)/(1+s/50)^4/(1-3/(1+30*s)^4+2.5/s)}\n\
+                .ac dec 3 1e-5 1e4";
+    compare_ac("ngspice", body, 1e-9, |s| {
+        let input = 1.0 / ((1.0 + s) * (1.0 + s / 50.0).powi(4));
+        input / (1.0 - 3.0 / (1.0 + 30.0 * s).powi(4) + 2.5 / s)
+    });
+}
+
 #[test]
 fn a_narrow_resonance_keeps_its_peak() {
     let (w, q) = (TAU * 1e6, 1e6);
