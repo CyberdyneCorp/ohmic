@@ -306,6 +306,19 @@ fn a_saved_signal_that_no_table_has_is_reported() {
 }
 
 #[test]
+fn a_warning_about_a_result_comes_with_it() {
+    let events = run("t\nV1 a 0 1\nR1 a 0 1k\nI1 x y 1m\nR2 x y 1k\nR3 y z 3k\nR4 z x 7k\n.op\n");
+    let ends = events.iter().filter_map(|event| match event {
+        Event::AnalysisEnd { diagnostics, error, .. } => Some((diagnostics, error)),
+        _ => None,
+    });
+    let [(diagnostics, None)] = ends.collect::<Vec<_>>()[..] else { panic!("{events:?}") };
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0].severity, "warning");
+    assert!(diagnostics[0].message.contains("nothing connects `x` to ground"));
+}
+
+#[test]
 fn a_failure_keeps_the_rest_of_the_results() {
     // Two sources disagree, so no analysis has a solution.
     let events = run("t\nV1 a 0 1\nV2 a 0 2\nR1 a 0 1\n.op\n.tran 1u 1m\n");

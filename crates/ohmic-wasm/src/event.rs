@@ -85,7 +85,7 @@ pub enum Event {
         measurements: Vec<MeasurementReport>,
         /// The `.four` results.
         fourier: Vec<FourierReport>,
-        /// Malformed `.meas` statements.
+        /// Warnings about the result, and malformed `.meas` statements.
         diagnostics: Vec<Message>,
         /// Why it stopped early.
         error: Option<String>,
