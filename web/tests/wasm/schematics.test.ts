@@ -134,6 +134,15 @@ describe("examples", () => {
     expect(out.at(-1)).toBeCloseTo(0, 3);
   });
 
+  test("the capacitor holds what it sampled", () => {
+    const set = setOf(example("sample-and-hold"), "tran");
+    const [input, out] = [wave(set, "v(in)"), wave(set, "v(out)")];
+    const at = (time: number) => (set.scale?.real ?? new Float64Array()).findIndex((one) => one >= time);
+    expect(out[at(240e-6)]).toBeCloseTo(input[at(240e-6)] ?? NaN, 1);
+    expect(out[at(390e-6)]).toBeCloseTo(out[at(260e-6)] ?? NaN, 1);
+    expect(Math.abs((input[at(390e-6)] ?? 0) - (out[at(390e-6)] ?? 0))).toBeGreaterThan(0.5);
+  });
+
   test("the op-amp circuits do what they say", () => {
     const volume = wave(setOf(example("volume-control"), "tran"), "v(out)");
     expect(most(volume)).toBeCloseTo(8.25, 1);

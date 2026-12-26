@@ -137,6 +137,8 @@ const mirror = draw(
   ],
 );
 
+const CLOCK = { wave: "pulse", low: "0", high: "5", delay: "0", rise: "100n", fall: "100n" };
+
 const inverter = draw(
   "cmos-inverter",
   "CMOS inverter",
@@ -163,6 +165,40 @@ const inverter = draw(
     [11, -2, 24, -2, 24, 1],
     [0, 7, 0, 8, 24, 8, 24, 5],
     [17, 7, 17, 8],
+  ],
+);
+
+const hold = draw(
+  "sample-and-hold",
+  "Sample and hold",
+  "Two MOSFETs connect the capacitor to the input for a moment, and it keeps that voltage until the next time.",
+  [".tran 2u 2m"],
+  [
+    part("voltage-source", "V1", 0, 2, { wave: "sine", offset: "2.5", amplitude: "2", frequency: "1k" }),
+    part("pmos-body", "M1", 12, -5, { w: "100u", l: "1u" }, { rotation: 90 }),
+    part("nmos-body", "M2", 12, 9, { w: "100u", l: "1u" }, { rotation: 270 }),
+    part("capacitor", "C1", 21, 2, { value: "10n" }, DOWN),
+    part("voltage-source", "V2", 0, 12, { ...CLOCK, width: "50u", period: "200u" }),
+    part("block", "B1", 21, 12, { statement: "$1 $2 v=5-v(on)", pins: "+ | -" }, DOWN),
+    part("voltage-source", "V3", 28, 12, { value: "5" }),
+    label("in", 0, 2, 270),
+    label("out", 21, 2),
+    label("on", 0, 12, 270),
+    label("off", 12, -5, 270),
+    label("off", 21, 12, 270),
+    label("vdd", 12, -1, 90),
+    label("vdd", 28, 12, 270),
+    { ...ground(12, 5), rotation: 180 },
+    ...[ground(0, 6), ground(21, 6), ground(0, 16), ground(21, 16), ground(28, 16)],
+    voltage(2, 2),
+    voltage(16, 2),
+  ],
+  [
+    [0, 2, 10, 2],
+    [10, -2, 10, 6],
+    [14, -2, 14, 6],
+    [14, 2, 21, 2],
+    [0, 12, 12, 12, 12, 9],
   ],
 );
 
@@ -199,4 +235,4 @@ const buffer = draw(
   ],
 );
 
-export const TRANSISTOR_EXAMPLES = [amplifier, flasher, pushPull, mirror, inverter, buffer];
+export const TRANSISTOR_EXAMPLES = [amplifier, flasher, pushPull, mirror, inverter, hold, buffer];
