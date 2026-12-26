@@ -153,6 +153,7 @@ expected; `.dc`; `.nodeset`; choosing one of several GPUs; and the cost model fo
 | Guarded WGSL is exact on an NVIDIA and an Intel GPU | The probe, 32,768 results on each GPU of the table below, bit for bit |
 | Both solvers work there | The probe, and a run by hand with sizes 1 to 64, up to 300,000 systems at a time and conductances over 6 to 15 decades. The CPU had to solve none again. Largest backward error: 1.2e-14 with 64-bit floats, 3.2e-13 with double-float numbers |
 | `--device gpu` agrees with the CPU | Automatic test on a machine with a GPU: 451 operating points of an amplifier with MOS, bipolar transistors and a diode, none of them solved by the CPU |
+| The same on other circuits | By hand, on both GPUs. A Monte Carlo sweep of that amplifier with 10,000 points, and `.op` of 156 example netlists of Ohmic and ngspice that fit: one of these (`memristor.sp`) went back to the CPU, all else ran on the GPU. The largest difference from the CPU was 0.06 % of the tolerance of the default `.options` |
 | Shaders are valid and translate to SPIR-V and Metal source | Automatic test with `naga`. Apple's compiler has not seen the result |
 | Calls to `wgpu` follow its rules; wrong or missing answers are found and replaced | Automatic test on the no-op backend, which never runs a shader |
 | Plain WGSL is **not** safe on Vulkan either | Both GPUs below and llvmpipe lost the low word in 7 of the 8 operations. SwiftShader failed in the exponential |
