@@ -7,6 +7,7 @@ installs them. Its model library is used as it is. ngspice is a development
 tool only: name it with NGSPICE or have it on PATH.
 
     bins       one transistor of each bin at the typical corner and 27 degrees
+    fingers    some of these sizes four times as wide, with four fingers
     corners    some of these sizes at every corner, at -40, 27 and 125 degrees
     curves     output curves of one transistor of each type, as a `.dc` sweep
     inverter   transfer curve, and the response to a pulse
@@ -95,6 +96,7 @@ class Bench:
         if self.pdk.include:
             head.append(f'.include "{self.root / self.pdk.include}"')
         head.append(f'.lib "{self.root / self.pdk.library}" {corner}')
+        head.append(".option wnflag=1")  # the default of ngspice with `ngbehavior=hsa`
         return "\n".join([*head, *lines, f".temp {temperature}", ".end", ""])
 
     def run(self, program, deck):
@@ -116,11 +118,12 @@ class Bench:
         shutil.rmtree(folder)
         return [dict(zip(map(canonical, names), columns)) for _, names, columns in plots], seconds
 
-    def transistor(self, name, polarity, length, width):
+    def transistor(self, name, polarity, length, width, fingers=1):
         unit = self.pdk.unit
         area = f"{DIFFUSION * width:.6g}{'p' if unit else ''}"
         edge = f"{2 * (DIFFUSION + width):.6g}{unit}"
         size = f"l={length:.6g}{unit} w={width:.6g}{unit} ad={area} as={area} pd={edge} ps={edge}"
+        size += f" nf={fingers}" if fingers > 1 else ""
         return f"x{name} {{}} {{}} {{}} {{}} {self.pdk.devices[polarity]} {size}"
 
     def bins(self, polarity):
@@ -239,6 +242,14 @@ def compare_bins(bench):
         ]
 
 
+def compare_fingers(bench):
+    for polarity in bench.pdk.devices:
+        sizes = [(length, 4 * width, 4) for length, width in spread(bench.bins(polarity), 12)]
+        yield f"{polarity} 4 fingers", [
+            lambda sizes=sizes, polarity=polarity: single_transistors(bench, bench.pdk.corners[0], 27, polarity, sizes)
+        ]
+
+
 def compare_corners(bench):
     for polarity in bench.pdk.devices:
         sizes = spread(bench.bins(polarity), 6)
@@ -349,6 +360,7 @@ def compare_load(bench):
 
 PARTS = {
     "bins": compare_bins,
+    "fingers": compare_fingers,
     "corners": compare_corners,
     "curves": compare_curves,
     "inverter": compare_inverter,
