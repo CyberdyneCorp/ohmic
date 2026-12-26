@@ -12,6 +12,7 @@ pub(super) enum Step {
     Input(usize),
     Time,
     Temperature,
+    Frequency,
     Unary(Unary, StepId),
     Binary(Binary, StepId, StepId),
     /// The second operand where the first is not zero, else the third.
@@ -23,7 +24,11 @@ impl Step {
     /// The steps that this one reads.
     fn operands(&self) -> [Option<StepId>; 3] {
         match *self {
-            Self::Constant(_) | Self::Input(_) | Self::Time | Self::Temperature => [None; 3],
+            Self::Constant(_)
+            | Self::Input(_)
+            | Self::Time
+            | Self::Temperature
+            | Self::Frequency => [None; 3],
             Self::Unary(_, a) | Self::Table(_, a) => [Some(a), None, None],
             Self::Binary(_, a, b) => [Some(a), Some(b), None],
             Self::Select(a, b, c) => [Some(a), Some(b), Some(c)],
@@ -60,6 +65,8 @@ pub struct Inputs<'a> {
     pub time: f64,
     /// Temperature in degrees Celsius.
     pub temperature: f64,
+    /// The frequency of small signals in hertz, or 0.
+    pub frequency: f64,
 }
 
 /// An expression with every name resolved, ready for fast evaluation.
@@ -131,6 +138,12 @@ impl Program {
         self.steps.contains(&Step::Temperature)
     }
 
+    /// Whether the value depends on the frequency of small signals.
+    #[must_use]
+    pub fn uses_frequency(&self) -> bool {
+        self.steps.contains(&Step::Frequency)
+    }
+
     /// Evaluates the expression.
     ///
     /// Poles are softened: a division by zero volts gives a large finite number.
@@ -159,7 +172,7 @@ impl Program {
                 continue;
             }
             match step {
-                Step::Constant(_) | Step::Time | Step::Temperature => {}
+                Step::Constant(_) | Step::Time | Step::Temperature | Step::Frequency => {}
                 Step::Input(input) => derivatives[*input] += slope,
                 Step::Unary(function, a) => {
                     slopes[*a] += slope * function.derivative(values[*a], values[index]);
@@ -186,6 +199,7 @@ impl Program {
                 Step::Input(input) => inputs.values[*input],
                 Step::Time => inputs.time,
                 Step::Temperature => inputs.temperature,
+                Step::Frequency => inputs.frequency,
                 Step::Unary(function, a) => function.value(values[*a]),
                 Step::Binary(operator, a, b) => operator.value(values[*a], values[*b]),
                 Step::Select(condition, yes, no) => {

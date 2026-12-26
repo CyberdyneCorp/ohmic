@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Dialect, Rational, Span, Unknown};
+use ohmic_base::{Dialect, Span, Unknown};
 use ohmic_device::{ElementKind, ParamSet};
 use ohmic_syntax::expr::Combine;
 use ohmic_syntax::{Expr, Value, Word};
@@ -28,6 +28,10 @@ impl Elaborator {
     pub(super) fn voltage_controlled(&mut self, mut parts: Parts<'_>) -> Option<()> {
         let ends = self.nodes(&mut parts)?;
         self.source_kind(&mut parts)?;
+        let mut parts = match self.table_over_frequency(parts, ends)? {
+            Ok(()) => return Some(()),
+            Err(parts) => parts,
+        };
         let limits = self.output_limits(&mut parts)?;
         if let Some((input, function)) = self.filter_form(&mut parts)? {
             if limits.is_some() {
@@ -131,8 +135,10 @@ impl Elaborator {
         }
         let ends = self.add_parasitics(&parts, ends, &around, params.number("m"))?;
         let gives = if current { Gives::Current } else { Gives::Voltage };
-        let link = Link::Expression { scope: parts.scope, expr: expr.clone(), gives, function };
-        self.finish_expression(parts, ends, params, link)
+        match function {
+            Some(function) => self.filtered(parts, ends, params, (expr.clone(), gives), function),
+            None => self.add_expression(parts, ends, expr.clone(), gives, params),
+        }
     }
 
     /// The forms of `E` and `G` that become a behavioural source: `value=`,
@@ -157,27 +163,13 @@ impl Elaborator {
                 }
             }
             Some("table") => self.table(parts).map(|expr| Some(Arc::new(expr))),
-            Some(form @ ("freq" | "chebyshev" | "and" | "nand" | "or" | "nor")) => {
+            Some(form @ ("chebyshev" | "and" | "nand" | "or" | "nor")) => {
                 let message = format!("the `{form}` form of this source is not supported");
                 self.scopes.error(code::UNSUPPORTED, message, parts.span);
                 None
             }
             _ => Some(None),
         }
-    }
-
-    /// `E` or `G` with a transfer function.
-    fn filter(
-        &mut self,
-        mut parts: Parts<'_>,
-        ends: [Unknown; 2],
-        expr: Arc<Expr>,
-        function: Arc<Rational>,
-    ) -> Option<()> {
-        let params = self.controlled_params(&mut parts)?;
-        let gives = if is_current(&parts) { Gives::Current } else { Gives::Voltage };
-        let link = Link::Expression { scope: parts.scope, expr, gives, function: Some(function) };
-        self.finish_expression(parts, ends, params, link)
     }
 
     /// Reads the gain as a value or as `gain=value`.
@@ -188,7 +180,7 @@ impl Elaborator {
         self.next_number(parts)
     }
 
-    fn controlled_params(&mut self, parts: &mut Parts<'_>) -> Option<ParamSet> {
+    pub(super) fn controlled_params(&mut self, parts: &mut Parts<'_>) -> Option<ParamSet> {
         if !is_current(parts) {
             return self.params(parts, &VOLTAGE);
         }
@@ -216,11 +208,11 @@ impl Elaborator {
         gives: Gives,
         params: ParamSet,
     ) -> Option<()> {
-        let link = Link::Expression { scope: parts.scope, expr, gives, function: None };
+        let link = Link::Expression { scope: parts.scope, expr, gives, filter: None };
         self.finish_expression(parts, ends, params, link)
     }
 
-    fn finish_expression(
+    pub(super) fn finish_expression(
         &mut self,
         parts: Parts<'_>,
         ends: [Unknown; 2],
@@ -311,7 +303,7 @@ impl Elaborator {
 }
 
 /// Whether the output of `E`, `F`, `G` or `H` is a current.
-fn is_current(parts: &Parts<'_>) -> bool {
+pub(super) fn is_current(parts: &Parts<'_>) -> bool {
     matches!(parts.letter, 'f' | 'g')
 }
 

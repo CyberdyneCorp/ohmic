@@ -1,8 +1,10 @@
 //! `B`: sources defined by an expression, and capacitors and inductors with such
 //! a charge or flux.
 
+use std::f64::consts::TAU;
 use std::sync::Arc;
 
+use num_complex::Complex64;
 use ohmic_base::{MatrixSlot, SimResult, Unknown};
 use ohmic_device::{
     BoundExpression, ChargeSlot, DeviceModel, ElementSpec, EvalContext, ExpressionInputs, Layout,
@@ -56,12 +58,13 @@ impl Reading {
         self.rows.iter().flat_map(|(_, _, slots)| slots.iter().copied())
     }
 
-    /// Evaluates the expression at `kelvin` and passes its value and
+    /// Evaluates the expression at `kelvin` and at `frequency` in hertz, and passes its value and
     /// derivatives to `use_result`.
     fn evaluate<R>(
         &self,
         cx: &EvalContext<'_>,
         kelvin: f64,
+        frequency: f64,
         use_result: impl FnOnce(f64, &mut [f64]) -> R,
     ) -> R {
         let unknowns = self.expression.unknowns();
@@ -77,7 +80,8 @@ impl Reading {
         for (value, unknown) in values.iter_mut().zip(unknowns) {
             *value = cx.at(*unknown);
         }
-        let inputs = ExpressionInputs { values, time: cx.time, temperature: kelvin - CELSIUS };
+        let inputs =
+            ExpressionInputs { values, time: cx.time, temperature: kelvin - CELSIUS, frequency };
         let value = self.expression.eval(&inputs, derivatives);
         use_result(value, derivatives)
     }
@@ -85,7 +89,7 @@ impl Reading {
     /// What the expression adds to its first equation.
     pub(crate) fn first(&self, cx: &EvalContext<'_>, kelvin: f64) -> f64 {
         let factor = self.rows.first().map_or(0.0, |(_, factor, _)| *factor);
-        factor * self.evaluate(cx, kelvin, |value, _| value)
+        factor * self.evaluate(cx, kelvin, 0.0, |value, _| value)
     }
 
     /// Adds `scale` times the expression to its equations.
@@ -96,7 +100,7 @@ impl Reading {
         kelvin: f64,
         scale: f64,
     ) {
-        self.evaluate(cx, kelvin, |value, derivatives| {
+        self.evaluate(cx, kelvin, 0.0, |value, derivatives| {
             for (row, factor, slots) in &self.rows {
                 out.add_f(*row, factor * (value * scale));
                 for (slot, derivative) in slots.iter().zip(derivatives.iter()) {
@@ -116,7 +120,7 @@ impl Reading {
         scale: f64,
         slot: Option<ChargeSlot>,
     ) {
-        self.evaluate(cx, kelvin, |value, derivatives| {
+        self.evaluate(cx, kelvin, 0.0, |value, derivatives| {
             let charge = value * scale;
             derivatives.iter_mut().for_each(|derivative| *derivative *= scale);
             if let Some(slot) = slot {
@@ -129,6 +133,51 @@ impl Reading {
                 }
             }
         });
+    }
+}
+
+impl Reading {
+    /// Whether the expression depends on the frequency of small signals.
+    pub(crate) fn has_frequency(&self) -> bool {
+        self.expression.has_frequency()
+    }
+
+    /// Adds what small signals of the angular frequency `omega` see beyond the
+    /// derivatives at 0 Hz. The expression has the first of the `factors` there,
+    /// and the second one at `omega`.
+    pub(crate) fn disperse(
+        &self,
+        cx: &EvalContext<'_>,
+        kelvin: f64,
+        omega: f64,
+        [before, after]: [Complex64; 2],
+        out: &mut Vec<(MatrixSlot, Complex64)>,
+    ) {
+        let slopes = |frequency| self.evaluate(cx, kelvin, frequency, |_, slopes| slopes.to_vec());
+        let at_rest = slopes(0.0);
+        let there = if self.has_frequency() { slopes(omega / TAU) } else { at_rest.clone() };
+        for (_, sign, slots) in &self.rows {
+            for (slot, (old, new)) in slots.iter().zip(at_rest.iter().zip(&there)) {
+                out.push((*slot, *sign * (after * new - before * old)));
+            }
+        }
+    }
+
+    /// The same for an expression that has a constant factor at every frequency, as
+    /// a charge if it is `stored`. Nothing for one without a frequency.
+    pub(crate) fn disperse_evenly(
+        &self,
+        cx: &EvalContext<'_>,
+        kelvin: f64,
+        omega: f64,
+        (scale, stored): (f64, bool),
+        out: &mut Vec<(MatrixSlot, Complex64)>,
+    ) {
+        if self.has_frequency() {
+            let factor =
+                if stored { Complex64::new(0.0, omega * scale) } else { Complex64::from(scale) };
+            self.disperse(cx, kelvin, omega, [factor, factor], out);
+        }
     }
 }
 
@@ -252,6 +301,20 @@ impl DeviceModel for Behavioral {
                 self.reading.store(cx, out, kelvin, self.factor, self.stored);
             }
         }
+    }
+
+    fn dispersion(&self, cx: &EvalContext<'_>, omega: f64, out: &mut Vec<(MatrixSlot, Complex64)>) {
+        let stored = matches!(self.gives, Gives::Charge | Gives::Flux);
+        let scale = (self.factor, stored);
+        self.reading.disperse_evenly(cx, self.temperature.ambient, omega, scale, out);
+    }
+
+    fn is_dispersive(&self, _cx: &EvalContext<'_>) -> bool {
+        self.reading.has_frequency()
+    }
+
+    fn needs_frequency(&self) -> bool {
+        self.reading.has_frequency()
     }
 
     fn query(&self, name: &str, cx: &EvalContext<'_>) -> Option<f64> {

@@ -51,6 +51,7 @@ export const FUNCTIONS: [name: string, syntax: string, summary: string][] = [
 export const CONSTANTS: [name: string, summary: string][] = [
   ["pi", "3.14159..."],
   ["e", "2.71828..."],
+  ["hertz", "The frequency of small signals in .ac, .noise and .sp; 0 at an operating point"],
   ["temper", "The circuit temperature in degrees Celsius"],
 ];
 

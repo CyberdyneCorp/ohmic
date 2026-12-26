@@ -11,6 +11,7 @@
 
 use std::sync::Arc;
 
+use num_complex::Complex64;
 use ohmic_base::{MatrixSlot, SimResult, Unknown};
 use ohmic_device::{
     BoundExpression, DeviceModel, ElementSpec, EvalContext, Layout, Options, Stamps,
@@ -93,6 +94,24 @@ impl DeviceModel for Memory {
             Some(initial) => self.integrate(cx, out, initial),
             None => self.differentiate(cx, out),
         }
+    }
+
+    fn dispersion(&self, cx: &EvalContext<'_>, omega: f64, out: &mut Vec<(MatrixSlot, Complex64)>) {
+        self.input.disperse_evenly(
+            cx,
+            self.temperature.ambient,
+            omega,
+            (1.0, self.initial.is_none()),
+            out,
+        );
+    }
+
+    fn is_dispersive(&self, _cx: &EvalContext<'_>) -> bool {
+        self.input.has_frequency()
+    }
+
+    fn needs_frequency(&self) -> bool {
+        self.input.has_frequency()
     }
 
     fn query(&self, name: &str, cx: &EvalContext<'_>) -> Option<f64> {

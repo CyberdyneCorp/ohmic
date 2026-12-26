@@ -8,11 +8,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Random, Rational, Span, Unknown};
+use ohmic_base::{Diagnostic, Random, Span, Unknown};
 use ohmic_device::{ModelCard, Options, SizeBin};
 use ohmic_syntax::code as syntax;
 use ohmic_syntax::{
-    Command, Dialect, Environment, Expr, Function, Subcircuit, Symbol, Value, Word,
+    Command, Dialect, Environment, Expr, Function, Subcircuit, Symbol, TransferFunction, Value,
+    Word,
 };
 
 use crate::changes::Changes;
@@ -341,7 +342,11 @@ impl Scopes {
 
     /// Evaluates an expression whose only variable is `s`. `None` means that the
     /// reason why it is no transfer function was reported.
-    pub(crate) fn transfer_function(&mut self, scope: ScopeId, expr: &Expr) -> Option<Rational> {
+    pub(crate) fn transfer_function(
+        &mut self,
+        scope: ScopeId,
+        expr: &Expr,
+    ) -> Option<TransferFunction> {
         self.prepare(scope, expr);
         self.with_constants(scope, expr, |expr, constants| expr.transfer_function(constants))
     }
@@ -351,7 +356,7 @@ impl Scopes {
     pub(crate) fn varies(&self, scope: ScopeId, expr: &Expr) -> bool {
         let direct = |expr: &Expr| {
             expr.has_probes()
-                || expr.names().any(|name| name == "time")
+                || expr.names().any(|name| matches!(name, "time" | "hertz"))
                 || expr.calls().any(|name| matches!(name, "idt" | "sdt"))
         };
         let mut waiting: Vec<String> = expr.calls().map(str::to_owned).collect();

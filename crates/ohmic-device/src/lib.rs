@@ -21,6 +21,7 @@ pub mod layout;
 pub mod model;
 pub mod options;
 pub mod outside;
+mod response;
 pub mod warning;
 
 pub use circuit::{
@@ -39,4 +40,5 @@ pub use model::{
     Stamps, Tunable, scatter,
 };
 pub use options::{GateChargeModel, Integration, Options};
+pub use response::{FrequencyTable, ResponseFormat};
 pub use warning::BuildWarning;

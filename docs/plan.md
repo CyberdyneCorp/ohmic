@@ -149,8 +149,9 @@ compiled Verilog-A and has not been tried.
 [parity table](guide/dialects.md) lists what works; every such row has a test. The largest gaps are digital
 `U` devices and lines with losses in the words of HSPICE and PSpice.
 Transfer functions become states with charges, scaled by the Newton polygon of the denominator, so that every
-analysis takes them as it takes a capacitor. Functions that are no ratio of polynomials, such as `exp(-s)`, would need
-a convolution and are errors.
+analysis takes them as it takes a capacitor. A factor `exp(-s*T)` is a line without losses between two sources. Other
+functions of `s`, and tables over frequency in `.tran`, would need a convolution with a response that nothing makes causal, and
+are errors. For small signals, tables and `hertz` add to the entries of `G + j omega C` through `DeviceModel::dispersion`.
 
 **Expressions with a memory.** `ddt` and `idt` in the expression of an element become unknowns with equations of their
 own, `y - dx/dt = 0` and `dy/dt - x = 0`, so that only the engine integrates. Capacitors and inductors whose value is an

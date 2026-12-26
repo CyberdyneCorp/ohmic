@@ -91,6 +91,7 @@ pub(crate) fn run_to_end(
     uic: bool,
     run: &mut Run<'_>,
 ) -> SimResult<Solution> {
+    crate::toolkit::forbid_frequency(circuit, "an analysis in time")?;
     let mut newton = Newton::new(circuit)?;
     let (solution, charge) = if uic {
         let (solution, charge) = initial_state(circuit, &mut newton)?;

@@ -85,7 +85,11 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `Laplace=function of s` after the controls of `E` and `G`, or in `B` | – | – | Yes; `window`, `nfft` and `mtol` give a warning |
 | `LAPLACE in+ in- k0 k1 ... / d0 d1 ...` and `POLE in+ in- a az1 fz1 ... / b ap1 fp1 ...` | Yes, also `SCALE`; `MAXF` and `DELF` give a warning, `TC1`, `TC2`, `max` and `min` an error | – | – |
 | `^` in a function of `s` | Power | Power | Power |
-| `FREQ`, `CHEBYSHEV` | Error | Error | Error |
+| `FREQ {expression} = [MAG\|DB] [RAD\|DEG] [R_I] (f,m,p) ... [DELAY=t]`, a [table over frequency](netlist.md#sources-over-frequency) | – | Yes; an error in `.tran` | The same |
+| `FREQ in+ in- f1,a1,p1 ...` | Yes, with `SCALE`; an error in `.tran`. `DELF`, `MAXF`, `LEVEL` give a warning | – | – |
+| `HERTZ` in expressions | Yes | Yes | Yes |
+| `exp(-s*T)` as a factor in a function of `s` | – | Yes | Yes |
+| `CHEBYSHEV` | Error | Error | Error |
 | `Rser`, `Lser`, `RLshunt`, `Rpar`, `Cpar` of `C` | – | – | Yes |
 | `Rser`, `Rpar`, `Cpar` of `L`; `Rser`, `Cpar` of `V`; `Rpar` of a `B` current | – | – | Yes |
 | `V=`, `Irms=`, `mfg=`, `tol=` and other data of a part | – | – | Warning |

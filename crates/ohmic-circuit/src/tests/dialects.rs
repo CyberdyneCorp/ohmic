@@ -466,17 +466,17 @@ fn expressions_of_pspice_read_gmin() {
     assert!(!codes_as(Ngspice, body).is_empty());
 }
 
-#[test]
-fn frequency_dependent_sources_are_named_in_the_error() {
-    let body = "R1 a 0 1\nR2 b 0 1\nE1 b 0 FREQ {V(a)} = (0,0,0) (1,1,1)";
-    assert_eq!(codes_as(Pspice, body), ["E0613"]);
-}
-
 /// What a source with `laplace` accepts and refuses, and why.
 #[test]
 fn transfer_functions_are_checked() {
     for (dialect, form, code, message) in [
-        (Pspice, "LAPLACE {V(a)} = {exp(-s)}", "E0210", "ratio of polynomials"),
+        (Pspice, "LAPLACE {V(a)} = {exp(s)}", "E0605", "before the input"),
+        (Pspice, "LAPLACE {V(a)} = {exp(-s*s)}", "E0210", "ratio of polynomials"),
+        (Pspice, "LAPLACE {V(a)} = {1-exp(-s)}", "E0210", "different delays"),
+        (Pspice, "FREQ {V(a)} = (1k,0,0) (2k,0)", "E0602", "three numbers"),
+        (Pspice, "FREQ {V(a)} = (2k,0,0) (1k,0,0)", "E0605", "must rise"),
+        (Pspice, "FREQ {V(a)} = MAG (2k,-1,0)", "E0605", "not possible"),
+        (Hspice, "FREQ a 0 1k 0 0 LEVEL=1", "W0601", "`level` has no effect"),
         (Pspice, "LAPLACE {V(a)} = {1/sqrt(s+1)}", "E0210", "ratio of polynomials"),
         (Pspice, "LAPLACE {V(a)} = {1/(1+s**1.5)}", "E0210", "ratio of polynomials"),
         (Pspice, "LAPLACE {V(a)} = {1/(1+s*time)}", "E0203", "time"),
@@ -548,7 +548,6 @@ fn what_is_not_supported_is_named() {
         (Ltspice, "B1 a 0 I=delay(V(a),1n)", "delay"),
         (Ltspice, "I1 a 0 PULSE(0 1 0 1n 1n 1u 2u 10)", "number of pulses"),
         (Ltspice, "I1 a 0 SINE(0 1 1k 0 0 0 10)", "sine"),
-        (Hspice, "E1 b 0 FREQ a 0 1k 0 0 2k -3 0", "freq"),
         (Ltspice, ".tran 1 startup", "startup"),
         (Ltspice, ".tran 1 steady", "steady"),
     ] {

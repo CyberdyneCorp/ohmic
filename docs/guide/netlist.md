@@ -115,8 +115,9 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Subcircuit | `X1 nodes name [parameter=value]` |
 
 `E` and `G` also take `value={expression}`, `poly(n)`, `table {expression} (x,y) ...` and
-`laplace {expression} = {function}`, a [transfer function](#transfer-functions). Expressions of
-sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time` and `temper`.
+`laplace {expression} = {function}`, a [transfer function](#transfer-functions), or `freq {expression} = (f,dB,degrees) ...`,
+a [table over frequency](#sources-over-frequency). Expressions of
+sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time`, `temper` and [`hertz`](#sources-over-frequency).
 
 They can also remember the past:
 
@@ -155,7 +156,7 @@ R1 out 0 1k
 ```
 
 - The function is a ratio of polynomials: `+`, `-`, `*`, `/` and whole powers of `s`, up to degree 100, with parameters
-  and functions of `.func`. `^` is a power here in every dialect. Anything else, such as `exp(-s)`, is an error, and so
+  and functions of `.func`. `^` is a power here in every dialect. A factor `exp(-s*T)` is a delay by `T`, see below. Anything else is an error, and so
   is a numerator of higher degree than the denominator.
 - It becomes differential equations that the simulator solves with the circuit, in every analysis. Nothing is sampled
   and there is no window to choose. Its states are listed as voltages such as `v(e1#s0_0)`.
@@ -165,6 +166,29 @@ R1 out 0 1k
 - At the operating point the source has the value of the function at `s=0`. With a pole there, as in `1/s`, the output
   is only determined inside a feedback loop. Otherwise the circuit has no unique solution, which is an error. Use
   `.tran ... uic`, or a pole near zero such as `1/(s+1m)`.
+
+A delay `exp(-s*T)` is that of a [line without losses](#transmission-lines) behind the ratio, so it works in `.tran` as well as in
+the analyses over frequency, but not in `.pz`, `.pnoise`, `.pss` and `.hb`. It has to be a factor of the whole function: a sum of
+terms with different delays, such as `(1-exp(-s*T))/(s*T)`, is an error. One source for each term does the same where the terms
+have no pole at `s = 0`.
+
+## Sources over frequency
+
+`E1 + - freq {expression} = (f1,dB,degrees) (f2,dB,degrees) ...` multiplies small signals by a table. `G` does the same with a
+current.
+
+- Between two rows the decibels follow a straight line over the logarithm of the frequency, and the phase one over the frequency.
+  From a row at 0 Hz, or next to a magnitude of zero, the magnitude itself follows a straight line over the frequency.
+- Outside the table the output is zero, as in PSpice. An operating point takes the gain at 0 Hz, so give a row there.
+- The words `mag`, `rad` and `r_i` before the rows stand for plain magnitudes, radians, and real and imaginary parts.
+  `delay=t` adds a delay.
+
+In expressions of elements, also of `R`, `C` and `L`, `hertz` is the frequency of the small signals: `R1 a b {1k*sqrt(1+hertz/1meg)}`
+is a wire with a skin effect. It is 0 at an operating point.
+
+Both work in `.ac`, `.noise`, `.sp` and at operating points. In `.tran`, `.pss`, `.hb`, `.disto`, `.pz` and `.sens ... ac` they are an
+error. A table says nothing about the frequencies between and beyond its rows, and most tables and most uses of `hertz` have no
+response in time that begins after its cause. Use `laplace` with a function of `s` there.
 
 ## Waveforms
 

@@ -364,6 +364,12 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
         false
     }
 
+    /// Whether the device is only described by its response to each frequency, so
+    /// that analyses in time, and those of nonlinear small signals, cannot use it.
+    fn needs_frequency(&self) -> bool {
+        false
+    }
+
     /// The first time strictly after `time` at which a waveform has a corner.
     fn next_breakpoint(&self, _time: f64) -> Option<f64> {
         None
@@ -445,6 +451,10 @@ pub trait DeviceBatch: Send + Sync {
     }
     /// The name of the first device that [is dispersive](DeviceModel::is_dispersive).
     fn dispersive(&self, _cx: &EvalContext<'_>) -> Option<&str> {
+        None
+    }
+    /// The name of the first device that [needs a frequency](DeviceModel::needs_frequency).
+    fn needs_frequency(&self) -> Option<&str> {
         None
     }
     /// The earliest [`DeviceModel::next_breakpoint`] of the batch.
@@ -548,6 +558,10 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
 
     fn dispersive(&self, cx: &EvalContext<'_>) -> Option<&str> {
         self.0.iter().find(|device| device.is_dispersive(cx)).map(DeviceModel::name)
+    }
+
+    fn needs_frequency(&self) -> Option<&str> {
+        self.0.iter().find(|device| device.needs_frequency()).map(DeviceModel::name)
     }
 
     fn next_breakpoint(&self, time: f64) -> Option<f64> {

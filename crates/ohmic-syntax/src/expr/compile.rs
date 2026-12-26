@@ -32,6 +32,8 @@ pub enum Symbol {
     Time,
     /// The temperature in degrees Celsius.
     Temperature,
+    /// The frequency of small signals in hertz.
+    Frequency,
 }
 
 /// What an expression can read from the circuit.
@@ -205,7 +207,7 @@ impl Compiler<'_> {
             "pi" => return Ok(Operand::Constant(std::f64::consts::PI)),
             "e" => return Ok(Operand::Constant(std::f64::consts::E)),
             "time" | "temper" => format!("`{name}` cannot be used here"),
-            "hertz" => "`hertz` is not supported: expressions cannot depend on frequency".into(),
+            "hertz" => "`hertz` is only known in the expression of an element".into(),
             _ => format!("`{name}` has no value here"),
         };
         Err(Diagnostic::error(code::UNKNOWN_NAME, message, span))
@@ -232,6 +234,7 @@ impl Compiler<'_> {
             Symbol::Input(index) => self.push(Step::Input(index)),
             Symbol::Time => self.push(Step::Time),
             Symbol::Temperature => self.push(Step::Temperature),
+            Symbol::Frequency => self.push(Step::Frequency),
         }
     }
 

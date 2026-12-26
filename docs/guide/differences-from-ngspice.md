@@ -18,8 +18,7 @@ These are errors that name the statement, unless noted.
   [power MOSFETs](netlist.md#power-mosfets), and other levels of the bipolar transistor, JFET and MESFET.
   Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
   be zero.
-- Sources with a table over frequency, `freq`, and the variable `hertz`. [Transfer functions](netlist.md#transfer-functions)
-  must be ratios of polynomials.
+- [Transfer functions](netlist.md#transfer-functions) other than ratios of polynomials with a delay.
 - Device quantities such as `@m1[gm]`, and expressions, in `.print ac` and the other small-signal results, and both
   together, as in `@m1[gm]*2`. These give a warning.
 - The contribution of each device to the noise (the last number of `.noise`). This gives a warning.
@@ -60,6 +59,8 @@ These are errors that name the statement, unless noted.
 | `.ic` with `uic` at a capacitor given by an expression | The node starts at 0 V: the copy of its voltage that ngspice adds starts there | Starts from the given voltage |
 | `ddt(x)` in an expression | A difference that lags by about a step: that of a 1 V sine at 1 kHz was 59 V/s at the crest | The derivative at the time shown |
 | `ddt(x)` in `.ac` and the other small-signal analyses | 0 | `s x` |
+| `hertz` in `.tran`, `.disto`, `.pz` and `.sens ... ac` | 0 or the last frequency used, without a message | [Error](netlist.md#sources-over-frequency) |
+| `hertz` in an `.op` after an `.ac` | The last frequency of the `.ac` | 0 |
 | `idt` and `sdt` in expressions, `flux=` of an inductor | Not known | [Work](netlist.md#elements) |
 | `vc1 vc2` on the card of a capacitor, `il1 il2` on that of an inductor | Ignored, with a message | The coefficients of PSpice |
 | Model beside an expression that varies, as in `R1 a b mod r={1k*(1+v(a))} w=1u` | Has no effect | The same, with a warning |

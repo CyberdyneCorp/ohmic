@@ -89,7 +89,8 @@ impl RowReader {
                 let unknowns = expression.unknowns();
                 let values: Vec<f64> = unknowns.iter().map(|at| self.x[at.index()]).collect();
                 let time = self.time.unwrap_or_default();
-                let inputs = ExpressionInputs { values: &values, time, temperature };
+                let inputs =
+                    ExpressionInputs { values: &values, time, temperature, frequency: 0.0 };
                 expression.eval(&inputs, &mut vec![0.0; values.len()])
             }
         })

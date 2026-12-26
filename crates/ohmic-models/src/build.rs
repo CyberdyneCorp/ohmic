@@ -21,6 +21,7 @@ use crate::mesfet::{self, Mesfet, MesfetCard};
 use crate::mosfet::{self, MosCard, Mosfet};
 use crate::params::{check_kind, device_error, forbid_card, required_card, why_ignored};
 use crate::resistor::{Resistor, ResistorModel};
+use crate::response::Response;
 use crate::smooth_switch::{self, SmoothSwitch};
 use crate::source::Source;
 use crate::storage::{Capacitor, CapacitorModel, Coupling, Inductor};
@@ -198,6 +199,7 @@ struct Devices {
     behavioral: Vec<Behavioral>,
     laplace: Vec<Laplace>,
     memories: Vec<Memory>,
+    responses: Vec<Response>,
     switches: Vec<Switch>,
     smooth_switches: Vec<SmoothSwitch>,
     diodes: Vec<Diode>,
@@ -220,6 +222,7 @@ impl Devices {
         push(&mut batches, self.behavioral, options)?;
         push(&mut batches, self.laplace, options)?;
         push(&mut batches, self.memories, options)?;
+        push(&mut batches, self.responses, options)?;
         push(&mut batches, self.switches, options)?;
         push(&mut batches, self.smooth_switches, options)?;
         push(&mut batches, self.diodes, options)?;
@@ -358,6 +361,9 @@ impl Builder<'_> {
             }
             ElementKind::Laplace { input, function, current } => {
                 devices.laplace.push(Laplace::new(spec, ends, input, function, *current, layout)?);
+            }
+            ElementKind::Response { input, table, current } => {
+                devices.responses.push(Response::new(spec, ends, input, table, *current, layout)?);
             }
             other => {
                 let message = format!("no device model for {other:?}");

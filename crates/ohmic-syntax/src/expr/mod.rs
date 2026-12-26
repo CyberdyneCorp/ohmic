@@ -38,6 +38,7 @@ pub use compile::{Environment, Probe, Symbol};
 pub use memory::{Memory, no_memory};
 pub(crate) use parser::{Origin, Purpose, parse_braced, parse_prefix};
 pub use program::{Inputs, Program};
+pub use rational::TransferFunction;
 
 /// A parsed expression.
 ///

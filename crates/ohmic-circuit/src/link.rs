@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Rational, Span, Unknown};
-use ohmic_device::{ElementKind, ParamValue};
+use ohmic_device::{ElementKind, FrequencyTable, ParamValue};
 use ohmic_event::Connection;
 use ohmic_syntax::{Expr, Word};
 
@@ -22,8 +22,17 @@ pub(crate) enum Link {
     Current(ScopeId, Word),
     /// The inductors of a `K`.
     Inductors { scope: ScopeId, names: [Word; 2], coefficient: f64 },
-    /// An expression, and what it gives, perhaps after a function of `s`.
-    Expression { scope: ScopeId, expr: Arc<Expr>, gives: Gives, function: Option<Arc<Rational>> },
+    /// An expression, and what it gives, perhaps after a filter.
+    Expression { scope: ScopeId, expr: Arc<Expr>, gives: Gives, filter: Option<Filter> },
+}
+
+/// What a source does with its expression.
+#[derive(Clone, Debug)]
+pub(crate) enum Filter {
+    /// A function of `s`.
+    Laplace(Arc<Rational>),
+    /// A table over frequency.
+    Table(Arc<FrequencyTable>),
 }
 
 /// What the expression of an element stands for.
@@ -101,11 +110,15 @@ impl Elaborator {
                     mutual: coefficient * (a * b).sqrt(),
                 };
             }
-            Link::Expression { scope, expr, gives, function } => {
+            Link::Expression { scope, expr, gives, filter } => {
                 let input = self.bind(scope, &expr, &draft.spec)?;
-                draft.spec.kind = match (function, gives) {
-                    (Some(function), _) => {
-                        ElementKind::Laplace { input, function, current: gives == Gives::Current }
+                let current = gives == Gives::Current;
+                draft.spec.kind = match (filter, gives) {
+                    (Some(Filter::Laplace(function)), _) => {
+                        ElementKind::Laplace { input, function, current }
+                    }
+                    (Some(Filter::Table(table)), _) => {
+                        ElementKind::Response { input, table, current }
                     }
                     (None, Gives::Voltage) => ElementKind::BehavioralVoltage(input),
                     (None, Gives::Current) => ElementKind::BehavioralCurrent(input),

@@ -38,14 +38,18 @@ impl BoundExpression for Bound {
         &self.unknowns
     }
 
+    fn has_frequency(&self) -> bool {
+        self.program.uses_frequency()
+    }
+
     fn eval(&self, inputs: &ExpressionInputs<'_>, derivatives: &mut [f64]) -> f64 {
-        let ExpressionInputs { values, time, temperature } = *inputs;
+        let ExpressionInputs { values, time, temperature, frequency } = *inputs;
         let Some(scales) = &self.scales else {
-            let inputs = Inputs { values, time, temperature };
+            let inputs = Inputs { values, time, temperature, frequency };
             return self.program.eval_with_derivatives(&inputs, derivatives);
         };
         let scaled: Vec<f64> = values.iter().zip(scales).map(|(value, by)| value * by).collect();
-        let inputs = Inputs { values: &scaled, time, temperature };
+        let inputs = Inputs { values: &scaled, time, temperature, frequency };
         let value = self.program.eval_with_derivatives(&inputs, derivatives);
         for (derivative, by) in derivatives.iter_mut().zip(scales) {
             *derivative *= by;
@@ -138,6 +142,7 @@ impl Environment for Circuit<'_> {
         match name {
             "time" => return Some(Symbol::Time),
             "temper" => return Some(Symbol::Temperature),
+            "hertz" if self.owner.is_some() => return Some(Symbol::Frequency),
             _ => {}
         }
         let scopes = &self.elaborator.scopes;

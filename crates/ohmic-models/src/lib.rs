@@ -32,6 +32,7 @@ mod mosfet;
 mod params;
 mod physics;
 mod resistor;
+mod response;
 mod smooth_switch;
 mod source;
 mod stamp;
