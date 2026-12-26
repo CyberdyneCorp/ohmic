@@ -44,11 +44,11 @@ fn length(reader: &mut Reader<'_>, name: &'static str, own: Option<f64>) -> SimR
     reader.error(format!("`{name}` is {length}, but it must be greater than zero"))
 }
 
-/// Reads an `ltra` or `txl` card.
+/// Reads an `ltra` or `txl` card. The second value is the length.
 pub(super) fn single(
     instance: &LineInstance,
     card: &ModelCard,
-) -> SimResult<(Telegraph, Vec<String>)> {
+) -> SimResult<(Telegraph, f64, Vec<String>)> {
     let mut reader = Reader::new(&instance.name, card);
     let is_ltra = card.kind == "ltra";
     let length = length(&mut reader, if is_ltra { "len" } else { "length" }, instance.length)?;
@@ -71,14 +71,14 @@ pub(super) fn single(
     if is_ltra {
         reader.ignore(&STEERING);
     }
-    Ok((law, reader.finish()?))
+    Ok((law, length, reader.finish()?))
 }
 
-/// Reads a `cpl` card.
+/// Reads a `cpl` card. The second value is the length.
 pub(super) fn coupled(
     instance: &LineInstance,
     card: &ModelCard,
-) -> SimResult<(Totals, Vec<String>)> {
+) -> SimResult<(Totals, f64, Vec<String>)> {
     let mut reader = Reader::new(&instance.name, card);
     let size = instance.nodes.len() / 2 - 1;
     let length = length(&mut reader, "length", instance.length)?;
@@ -99,7 +99,7 @@ pub(super) fn coupled(
             j + 1
         ));
     }
-    Ok((totals, reader.finish()?))
+    Ok((totals, length, reader.finish()?))
 }
 
 /// Reads a symmetric matrix from its upper triangle, row by row. It is zero if it

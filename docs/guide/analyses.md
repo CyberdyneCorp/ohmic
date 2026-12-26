@@ -38,7 +38,9 @@ A netlist may ask for several analyses. They run in the order written.
 
 - `r1`, `c1`, `l1`, `k1`, `v1`, `i1` for the value of the element; `v1_acmag` and `v1_acphase` (per degree) in AC;
 - `m1_w`, `q1_area` or `r1_tc1` for a parameter of the element;
-- `d1:is` for a parameter of its model, changed for this element alone.
+- `d1:is` for a parameter of its model, changed for this element alone;
+- `t1_z0`, `t1_td`, `o1:r`, `y1_len` or `y1:c` for a transmission line. A coupled line `P` has a column for its length, but none for its
+  matrices, and a warning says so.
 
 The list has the values of the elements, sizes, temperature where it matters, and the parameters written in a
 model card. A model parameter left at its default, or given as zero, is not listed; write its value to see it.

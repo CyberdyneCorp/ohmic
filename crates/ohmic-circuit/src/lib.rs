@@ -38,13 +38,13 @@ use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
     EventSide, ModelCard,
 };
-use ohmic_event::{CodeInstance, LineInstance, Surroundings};
+use ohmic_event::{CodeInstance, LineInstance, LineLaw, Surroundings};
 use ohmic_syntax::{Tree, parse_blocks};
 
 pub use changes::Changes;
 pub use context::{LoadContext, LoadLimits, NetlistFiles};
 use draws::Seed;
-use elaborate::Elaborator;
+use elaborate::{Elaborator, ElementInfo};
 use outside::OutsideModels;
 use report::Reports;
 
@@ -97,6 +97,9 @@ pub struct Deck {
     pub scale: f64,
     /// The full name of the model of every element that has one.
     pub models: HashMap<String, String>,
+    /// The full names of all transmission lines. Their parameters change by
+    /// [`Changes::lines`] and another compilation.
+    pub lines: HashSet<String>,
     /// The cards in use by full name.
     pub cards: HashMap<String, Arc<ModelCard>>,
     /// The numbers of a function such as `pulse`, by the names of the source
@@ -251,6 +254,7 @@ fn build(
         .filter_map(|spec| Some((spec.name.clone(), spec.model.as_ref()?.name.clone())))
         .chain(elaborator.lines.iter().filter_map(of_line))
         .collect();
+    let lines = lines(elaborator);
     let cards = specs.iter().filter_map(|spec| spec.model.as_ref());
     let cards = cards.map(|card| (card.name.clone(), Arc::clone(card))).collect();
     let mut layout = elaborator.layout.clone();
@@ -300,9 +304,36 @@ fn build(
         has_noise_sources: elaborator.has_noise_sources,
         scale: elaborator.scale,
         models,
+        lines,
         cards,
         waveforms: std::mem::take(&mut elaborator.written),
     })
+}
+
+/// The names of all lines, those that others contain included. Also says what
+/// `.sens` leaves out.
+fn lines(elaborator: &mut Elaborator) -> HashSet<String> {
+    let is_sensitivity =
+        |analysis: &AnalysisSpec| matches!(analysis, AnalysisSpec::Sensitivity { .. });
+    if elaborator.requests.analyses.iter().any(is_sensitivity) {
+        for line in &elaborator.lines {
+            if matches!(line.law, LineLaw::Coupled(_)) {
+                let message = format!(
+                    "`.sens` has a column for the length of `{}`, but none for its matrices",
+                    line.name
+                );
+                let span = elaborator.elements[&line.name].span;
+                elaborator.scopes.warn(code::INFORMATION_IGNORED, message, span);
+            }
+        }
+    }
+    let of_letter = |(name, info): (&String, &ElementInfo)| {
+        // What a `U` contains has its name before a `#`.
+        let is_line = matches!(info.letter, 't' | 'o' | 'y' | 'p' | 'u') && !name.contains('#');
+        is_line.then(|| name.clone())
+    };
+    let named = elaborator.elements.iter().filter_map(of_letter);
+    named.chain(elaborator.lines.iter().map(|line| line.name.clone())).collect()
 }
 
 /// The outputs that exist. The others get a warning.

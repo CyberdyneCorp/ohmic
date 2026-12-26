@@ -88,6 +88,18 @@ fn altered_circuits_have_the_operating_points_of_ngspice() {
 }
 
 #[test]
+fn altered_lines_have_the_response_of_ngspice() {
+    let circuit = "lines\nV1 in 0 dc 1 ac 1\nR1 in a 30\nT1 a 0 b 0 z0=50 td=1n\nR2 b 0 70\n\
+                   O1 b 0 c 0 lo\nR3 c 0 40\n.model lo ltra r=5 l=250n c=100p len=1\n.end\n";
+    let show = "ac lin 1 170meg 170meg\necho = $&vm(c)\n";
+    let script = format!(
+        "{show}alter t1 z0 = 80\n{show}alter @t1[td] = 2n\n{show}altermod lo r = 20\n{show}"
+    );
+    let expected = [3.778_566_055_4e-1, 2.954_825_065_4e-1, 2.921_707_822_3e-1, 2.522_430_380_7e-1];
+    compare(circuit, &script, &expected.map(|value| (value, 1e-9)));
+}
+
+#[test]
 fn sweeps_and_their_functions_agree_with_ngspice() {
     let script = "alterparam rl = 1k\nreset\ndc v1 0 2 0.5\necho = $&vecmax(v(out))\necho = $&mean(v(out))\n\
                   echo = $&stddev(v(out))\nac dec 5 1k 10meg\necho = $&vdb(out)[10]\n\

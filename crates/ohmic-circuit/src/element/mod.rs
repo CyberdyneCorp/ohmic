@@ -241,7 +241,35 @@ impl Elaborator {
                 }
             }
         }
-        complete.then_some(params)
+        complete.then_some(())?;
+        self.apply_changes(parts, accepted, &mut params)?;
+        Some(params)
+    }
+
+    /// Takes over the values that a script gives to parameters of a line.
+    fn apply_changes(
+        &mut self,
+        parts: &Parts<'_>,
+        accepted: &Accepted,
+        params: &mut ParamSet,
+    ) -> Option<()> {
+        let of_this = |change: &mut (String, String, f64)| change.0 == parts.name;
+        let changes: Vec<_> = self.scopes.changes.lines.extract_if(.., of_this).collect();
+        for (_, name, value) in changes {
+            let name = if name == "zo" { "z0" } else { &name };
+            let is_hidden = matches!(name, "f" | "nl") && params.get("td").is_some();
+            if is_hidden || !accepted.numbers.contains(&name) {
+                let message = if is_hidden {
+                    format!("`{name}` has no effect on `{}`, which has `td`", parts.name)
+                } else {
+                    format!("`{}` has no parameter `{name}`", parts.name)
+                };
+                self.scopes.error(code::UNKNOWN_PARAMETER, message, parts.span);
+                return None;
+            }
+            params.set(name, ParamValue::Number(value));
+        }
+        Some(())
     }
 
     /// Multiplies the parameter `m` by the copies that the subcircuits around

@@ -10,7 +10,7 @@ These are errors that name the statement, unless noted.
 - XSPICE code models other than those in [digital parts](mixed-signal.md), such as `astate`, `file_source`, `memristor`,
   `ota`, `potentiometer`, `pwlts`, `sidiode`, `xfer`, the tables, and all that work with real numbers instead of
   levels; and an `adc_bridge` with one input and several outputs.
-- `alter` and `.sens` by the parameters of `T` and `O`. `alter` gives an error, and `.sens` has no column for them.
+- `.sens` by the matrices of a coupled line `P`, which gives a warning.
 - `N` elements, unless Ohmic is built to load [compiled Verilog-A models](compiled-models.md). That
   page also lists what differs from ngspice there.
 - MOSFET levels other than 1 to 3 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from

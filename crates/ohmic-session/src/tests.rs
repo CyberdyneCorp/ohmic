@@ -74,6 +74,7 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         dialect: crate::Dialect::Ngspice,
         uses_temperature: false,
         has_noise_sources: false,
+        lines: std::collections::HashSet::new(),
         models: HashMap::new(),
     };
     let versions = Versions {

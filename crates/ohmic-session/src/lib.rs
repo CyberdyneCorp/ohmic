@@ -344,6 +344,9 @@ impl Session {
     /// change also holds at the points of a sweep.
     pub fn alter(&mut self, setting: &DeviceSetting) -> SimResult<()> {
         let DeviceSetting { instance, parameter, value } = setting;
+        if self.deck.lines.contains(instance) {
+            return self.alter_line(setting);
+        }
         let value = value * self.deck.size_factor(instance, parameter);
         let circuit = &mut self.deck.circuit;
         for batch in &mut circuit.batches {
@@ -356,6 +359,33 @@ impl Session {
             }
         }
         Err(SimError::Request(format!("there is no parameter `{parameter}` on `{instance}`")))
+    }
+
+    /// Changes a parameter of a transmission line. What it remembers depends on
+    /// it, so the netlist is compiled again, with all other changes.
+    fn alter_line(&mut self, setting: &DeviceSetting) -> SimResult<()> {
+        let DeviceSetting { instance, parameter, value } = setting;
+        let mut session = self.clone();
+        let is_same =
+            |(line, name, _): &(String, String, f64)| line == instance && name == parameter;
+        session.changes.lines.retain(|known| !is_same(known));
+        session.changes.lines.push((instance.clone(), parameter.clone(), *value));
+        let (compiled, loaded) = session.version(self.changes.alteration, self.overrides.clone());
+        let Some(compiled) = compiled else {
+            let is_error = |found: &&Diagnostic| found.severity == ohmic_base::Severity::Error;
+            let messages = loaded.diagnostics.iter().filter(is_error);
+            let messages: Vec<&str> = messages.map(|found| found.message.as_str()).collect();
+            return Err(SimError::Request(messages.join("; ")));
+        };
+        session = Self { only: self.only.clone(), altered: Vec::new(), ..compiled };
+        let is_line = |known: &DeviceSetting| session.deck.lines.contains(&known.instance);
+        let (lines, others): (Vec<_>, Vec<_>) = self.altered.iter().cloned().partition(is_line);
+        others.iter().try_for_each(|known| session.alter(known))?;
+        let is_other =
+            |known: &DeviceSetting| (&known.instance, &known.parameter) != (instance, parameter);
+        session.altered.extend(lines.into_iter().filter(is_other).chain([setting.clone()]));
+        *self = session;
+        Ok(())
     }
 
     /// The session at one point of a sweep. When there are parameters, the

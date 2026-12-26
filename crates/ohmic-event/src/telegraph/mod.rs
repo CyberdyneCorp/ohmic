@@ -26,6 +26,7 @@ mod modes;
 mod scatter;
 mod tail;
 mod track;
+mod tuning;
 mod wiring;
 
 use std::sync::Arc;
@@ -39,6 +40,7 @@ use exact::Exact;
 use law::Telegraph;
 pub(crate) use memory::Memory;
 use modes::Totals;
+use tuning::Tuning;
 use wiring::Strand;
 
 use crate::params::device_error;
@@ -53,7 +55,8 @@ pub enum LineLaw {
     Lossless {
         /// Characteristic impedance in ohms.
         impedance: f64,
-        /// Delay from one end to the other in seconds.
+        /// Delay from one end to the other in seconds, for each unit of the
+        /// length if there is one.
         delay: f64,
     },
     /// `O` or `Y`: a model of type `ltra` or `txl`.
@@ -83,7 +86,8 @@ pub struct LineInstance {
     pub nodes: Vec<Unknown>,
     /// What it is made of.
     pub law: LineLaw,
-    /// The length, in place of that of the model.
+    /// The length, in place of that of the model. A line without losses may do
+    /// without.
     pub length: Option<f64>,
     /// `ic`: voltage and current at the first end, then at the second one, for
     /// `uic`. Only for one conductor.
@@ -105,6 +109,7 @@ pub(crate) fn build(
     match &instance.law {
         LineLaw::Lossless { impedance, delay } => {
             let is_valid = |value: f64| value.is_finite() && value > 0.0;
+            let length = instance.length.unwrap_or(1.0);
             if !is_valid(*impedance) || !is_valid(*delay) {
                 let message = format!(
                     "a line needs an impedance and a delay above zero, not {impedance} Ω and \
@@ -112,23 +117,23 @@ pub(crate) fn build(
                 );
                 return Err(device_error(&instance.name, message));
             }
-            let law = Telegraph::lossless(*impedance, *delay);
-            single((law, Vec::new()), instance, layout, options, drive)
+            let law = Telegraph::lossless(*impedance, delay * length);
+            single((law, length, Vec::new()), instance, layout, options, drive)
         }
         LineLaw::Lossy(card) => {
             let law = cards::single(instance, card)?;
             single(law, instance, layout, options, drive)
         }
         LineLaw::Coupled(card) => {
-            let (totals, notes) = cards::coupled(instance, card)?;
-            several(&totals, notes, instance, layout, options, drive)
+            let (totals, length, notes) = cards::coupled(instance, card)?;
+            several((&totals, length, notes), instance, layout, options, drive)
         }
     }
 }
 
 /// Builds a line with one conductor.
 fn single(
-    (law, notes): (Telegraph, Vec<String>),
+    (law, length, notes): (Telegraph, f64, Vec<String>),
     instance: &LineInstance,
     layout: &mut dyn Layout,
     options: &Options,
@@ -143,14 +148,14 @@ fn single(
     let wiring = wiring::single(layout, &instance.name, &instance.nodes, instance.copies);
     let (threads, memory) = thread(layout, options, drive, law, &wiring.strands, instance.start);
     let whose = (instance.name.as_str(), instance.copies);
-    let line = Line::new(layout, whose, &wiring, threads, |_, _| None);
+    let tuning = Tuning::new(instance, Some(law), length);
+    let line = Line::new(whose, wiring, threads, None, tuning);
     Ok((line, memory.into_iter().collect(), notes))
 }
 
 /// Builds a line with several conductors.
 fn several(
-    totals: &Totals,
-    mut notes: Vec<String>,
+    (totals, length, mut notes): (&Totals, f64, Vec<String>),
     instance: &LineInstance,
     layout: &mut dyn Layout,
     options: &Options,
@@ -176,11 +181,10 @@ fn several(
         threads.extend(of_mode);
         memories.extend(memory);
     }
-    let exact = |layout: &mut dyn Layout, sections| {
-        let totals = plan.error.map(|_| totals.seen_by(&plan.modes))?;
-        Some(Exact::new(layout, totals, &wiring, sections))
-    };
-    Ok((Line::new(layout, (name, instance.copies), &wiring, threads, exact), memories, notes))
+    let exact = plan.error.map(|_| totals.seen_by(&plan.modes));
+    let exact = exact.map(|totals| Exact::new(layout, totals, &wiring));
+    let tuning = Tuning::new(instance, None, length);
+    Ok((Line::new((name, instance.copies), wiring, threads, exact, tuning), memories, notes))
 }
 
 /// Makes threads that all follow `law`, and the memory that they share.
@@ -193,13 +197,13 @@ fn thread<'a>(
     start: Option<[f64; 4]>,
 ) -> (Vec<Thread>, Option<Memory>) {
     let mut memory = law.is_reactive().then(|| Memory::new(law, options));
-    let threads = strands.into_iter().map(|Strand { rows, probes }| {
+    let threads = strands.into_iter().map(|strand| {
         let slots = memory.as_mut().map(|memory| {
             let slots = [(); DRIVES].map(|()| drive(layout));
-            memory.add(probes.clone(), start, slots);
+            memory.add(strand.probes.clone(), start, slots);
             slots
         });
-        Thread::new(layout, law, *rows, probes.clone(), slots)
+        Thread::new(layout, law, strand, slots)
     });
     (threads.collect(), memory)
 }

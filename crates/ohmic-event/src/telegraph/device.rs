@@ -2,12 +2,13 @@
 
 use num_complex::Complex64;
 use ohmic_base::{DriveSlot, MatrixSlot, SimResult, Unknown};
-use ohmic_device::{DeviceModel, EvalContext, Layout, NoiseSource, Options, Stamps};
+use ohmic_device::{DeviceModel, EvalContext, Layout, NoiseSource, Options, Stamps, Tunable};
 
 use super::DRIVES;
 use super::exact::Exact;
 use super::law::{Rows, Telegraph};
-use super::wiring::{Probe, Stamp, Wiring};
+use super::tuning::{Tuned, Tuning};
+use super::wiring::{Probe, Stamp, Strand, Wiring};
 
 /// Boltzmann constant in joules per kelvin, exact by definition.
 const BOLTZMANN: f64 = 1.380_649e-23;
@@ -25,8 +26,13 @@ pub(crate) struct Line {
     name: String,
     copies: f64,
     temperature: f64,
-    /// Currents that are the same in every analysis.
-    stamps: Vec<Stamp>,
+    tuning: Tuning,
+    /// The currents at the terminals.
+    terminals: Vec<Stamp>,
+    /// See [`Wiring::joints`].
+    joints: Vec<Stamp>,
+    /// See [`Wiring::lumps`].
+    lumps: Vec<Stamp>,
     /// Each conductor or, if there are several, each mode of each section.
     threads: Vec<Thread>,
     /// For small signals, in place of the threads if they are not exact.
@@ -39,6 +45,8 @@ pub(super) struct Thread {
     law: Telegraph,
     rows: [Unknown; 2],
     probes: [Probe; 4],
+    /// See [`Strand::drops`].
+    drops: [usize; 2],
     /// Numbers from the memory, if the line has one.
     drives: Option<[DriveSlot; DRIVES]>,
     /// In both equations, the entries of all unknowns of all probes.
@@ -49,15 +57,23 @@ impl Thread {
     pub(super) fn new(
         layout: &mut dyn Layout,
         law: Telegraph,
-        rows: [Unknown; 2],
-        probes: [Probe; 4],
+        strand: &Strand,
         drives: Option<[DriveSlot; DRIVES]>,
     ) -> Self {
+        let Strand { rows, probes, drops } = strand.clone();
         let entries = rows.map(|row| {
             let unknowns = probes.iter().flat_map(|probe| &probe.0);
             unknowns.map(|&(column, _)| layout.entry(row, column)).collect()
         });
-        Self { law, rows, probes, drives, entries }
+        Self { law, rows, probes, drops, drives, entries }
+    }
+
+    /// Makes the piece longer by this factor.
+    fn stretch(&mut self, factor: f64) {
+        self.law = self.law.shortened(1.0 / factor);
+        for (Probe(terms), count) in self.probes.iter_mut().zip(self.drops) {
+            terms.iter_mut().rev().take(count).for_each(|(_, weight)| *weight *= factor);
+        }
     }
 
     /// The entries of one equation, each with its number for these factors of
@@ -129,26 +145,37 @@ impl Thread {
 
 impl Line {
     pub(super) fn new(
-        layout: &mut dyn Layout,
         (name, copies): (&str, f64),
-        wiring: &Wiring,
+        wiring: Wiring,
         threads: Vec<Thread>,
-        exact: impl FnOnce(&mut dyn Layout, Vec<(MatrixSlot, f64)>) -> Option<Exact>,
+        exact: Option<Exact>,
+        tuning: Tuning,
     ) -> Self {
-        let lumps = wiring.lumps.iter().map(|stamp| (stamp.slot, stamp.factor));
-        let at_rest = threads.iter().flat_map(|thread| {
-            let rows = thread.at_rest().into_iter().enumerate();
-            rows.flat_map(|(index, row)| thread.spread(index, row))
-        });
-        let exact = exact(layout, lumps.chain(at_rest).collect());
         Self {
             name: name.to_owned(),
             copies,
             temperature: Options::default().temperature,
-            stamps: wiring.terminals.iter().chain(&wiring.lumps).copied().collect(),
+            tuning,
+            terminals: wiring.terminals,
+            joints: wiring.joints,
+            lumps: wiring.lumps,
             threads,
             exact,
         }
+    }
+
+    fn stamps(&self) -> impl Iterator<Item = &Stamp> {
+        self.terminals.iter().chain(&self.joints).chain(&self.lumps)
+    }
+
+    /// All that the sections add to the matrix at rest.
+    fn sections(&self) -> impl Iterator<Item = (MatrixSlot, f64)> {
+        let stamps = self.joints.iter().chain(&self.lumps);
+        let at_rest = self.threads.iter().flat_map(|thread| {
+            let rows = thread.at_rest().into_iter().enumerate();
+            rows.flat_map(|(index, row)| thread.spread(index, row))
+        });
+        stamps.map(|stamp| (stamp.slot, stamp.factor)).chain(at_rest)
     }
 
     fn is_reactive(&self) -> bool {
@@ -172,14 +199,14 @@ impl DeviceModel for Line {
 
     /// Nothing ties the voltages of one end to those of the other.
     fn controlled_slots(&self) -> Vec<MatrixSlot> {
-        let stamps = self.stamps.iter().map(|stamp| stamp.slot);
+        let stamps = self.stamps().map(|stamp| stamp.slot);
         let threads = self.threads.iter().flat_map(|thread| thread.entries.iter().flatten());
         let exact = self.exact.iter().flat_map(Exact::slots);
         stamps.chain(threads.copied()).chain(exact).collect()
     }
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
-        for stamp in &self.stamps {
+        for stamp in self.stamps() {
             out.add_f(stamp.row, stamp.factor * cx.at(stamp.column));
             out.add_g(stamp.slot, stamp.factor);
         }
@@ -198,9 +225,27 @@ impl DeviceModel for Line {
             return;
         }
         match &self.exact {
-            Some(exact) => exact.dispersion(omega, out),
+            Some(exact) => exact.dispersion(omega, self.sections(), out),
             None => self.threads.iter().for_each(|thread| thread.dispersion(omega, out)),
         }
+    }
+
+    /// Changes the equations at rest and for small signals only.
+    fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
+        match self.tuning.set(name, value) {
+            None => return Ok(false),
+            Some(Tuned::Single(law)) => self.threads.iter_mut().for_each(|thread| thread.law = law),
+            Some(Tuned::Longer(factor)) => {
+                self.lumps.iter_mut().for_each(|lump| lump.factor *= factor);
+                self.threads.iter_mut().for_each(|thread| thread.stretch(factor));
+                self.exact.iter_mut().for_each(|exact| exact.stretch(factor));
+            }
+        }
+        Ok(true)
+    }
+
+    fn tunables(&self) -> Vec<Tunable> {
+        self.tuning.tunables()
     }
 
     fn is_dispersive(&self, _cx: &EvalContext<'_>) -> bool {

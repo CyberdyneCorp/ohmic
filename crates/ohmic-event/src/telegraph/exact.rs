@@ -34,8 +34,6 @@ pub(super) struct Exact {
     ends: [[Vec<Probe>; 2]; 2],
     /// For each of `rows`, the entries of all unknowns of all probes.
     entries: [Vec<Vec<MatrixSlot>>; 2],
-    /// Everything that the sections put into the equations at rest.
-    sections: Vec<(MatrixSlot, f64)>,
     /// What is left of the equations between sections: each unknown is zero.
     inner: Vec<MatrixSlot>,
 }
@@ -49,12 +47,7 @@ struct Equations {
 }
 
 impl Exact {
-    pub(super) fn new(
-        layout: &mut dyn Layout,
-        totals: Totals,
-        wiring: &Wiring,
-        sections: Vec<(MatrixSlot, f64)>,
-    ) -> Self {
+    pub(super) fn new(layout: &mut dyn Layout, totals: Totals, wiring: &Wiring) -> Self {
         let mut entries = |row: &Unknown| {
             let probes = wiring.ends.iter().flatten().flatten().flat_map(|probe| &probe.0);
             probes.map(|&(column, _)| layout.entry(*row, column)).collect()
@@ -65,7 +58,6 @@ impl Exact {
             rows: wiring.currents.clone(),
             ends: wiring.ends.clone(),
             entries: slots,
-            sections,
             inner: wiring.inner.iter().map(|&unknown| layout.entry(unknown, unknown)).collect(),
         }
     }
@@ -87,9 +79,20 @@ impl Exact {
         })
     }
 
-    /// Replaces the equations of the sections.
-    pub(super) fn dispersion(&self, omega: f64, out: &mut Vec<(MatrixSlot, Complex64)>) {
-        out.extend(self.sections.iter().map(|&(slot, value)| (slot, Complex64::from(-value))));
+    /// The same line at `factor` times its length.
+    pub(super) fn stretch(&mut self, factor: f64) {
+        self.totals = self.totals.scaled(factor);
+    }
+
+    /// The equations in place of those of the sections, which put nothing else
+    /// into the matrix than `sections`.
+    pub(super) fn dispersion(
+        &self,
+        omega: f64,
+        sections: impl Iterator<Item = (MatrixSlot, f64)>,
+        out: &mut Vec<(MatrixSlot, Complex64)>,
+    ) {
+        out.extend(sections.map(|(slot, value)| (slot, Complex64::from(-value))));
         out.extend(self.inner.iter().map(|&slot| (slot, Complex64::ONE)));
         for ((equations, entries), sign) in
             self.equations(omega).iter().zip(&self.entries).zip([-1.0, 1.0])

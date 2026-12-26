@@ -128,9 +128,14 @@ impl Elaborator {
         };
         let impedance = self.positive(impedance, "z0", parts.span)?;
         let delay = if let Some(delay) = params.number("td") {
-            let length = self.positive(params.number("l").unwrap_or(1.0), "l", parts.span)?;
-            length * self.positive(delay, "td", parts.span)?
+            self.positive(params.number("l").unwrap_or(1.0), "l", parts.span)?;
+            self.positive(delay, "td", parts.span)?
         } else if let Some(frequency) = params.number("f") {
+            if params.get("l").is_some() {
+                let message = "`l` of a line needs `td`, not `f`";
+                self.scopes.error(code::BAD_VALUE, message, parts.span);
+                return None;
+            }
             let length = params.number("nl").unwrap_or(USUAL_LENGTH);
             let length = self.positive(length, "nl", parts.span)?;
             length / self.positive(frequency, "f", parts.span)?
@@ -192,11 +197,13 @@ impl Elaborator {
         };
         let start = given.map(|values| std::array::from_fn(|k| *values.get(k).unwrap_or(&0.0)));
         let info = self.line_info(&parts);
+        // `l` is an inductance in PSpice, where `len` comes with it.
+        let length = params.number("len").or(params.number("l"));
         let line = LineInstance {
             name: parts.name,
             nodes: nodes.to_vec(),
             law,
-            length: params.number("len"),
+            length,
             start,
             copies: info.copies,
         };

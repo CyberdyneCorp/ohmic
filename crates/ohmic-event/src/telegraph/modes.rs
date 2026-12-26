@@ -59,6 +59,14 @@ impl Totals {
         }
     }
 
+    /// The line at `factor` times its length.
+    pub(super) fn scaled(&self, factor: f64) -> Self {
+        let Self { resistance, inductance, conductance, capacitance } = self;
+        let [resistance, inductance, conductance, capacitance] =
+            [resistance, inductance, conductance, capacitance].map(|part| part.scaled(factor));
+        Self { resistance, inductance, conductance, capacitance }
+    }
+
     /// The longest delay or, without inductance, a time that diffusion takes.
     pub(super) fn duration(&self) -> f64 {
         let series = self.inductance.trace();

@@ -40,6 +40,8 @@ pub(super) struct Strand {
     pub(super) rows: [Unknown; 2],
     /// Both voltages, then both currents.
     pub(super) probes: [Probe; 4],
+    /// How many terms at the end of both voltages are proportional to the length.
+    pub(super) drops: [usize; 2],
 }
 
 /// Everything between the terminals.
@@ -47,8 +49,9 @@ pub(super) struct Strand {
 pub(super) struct Wiring {
     /// The currents of the conductors in the equations of the terminals.
     pub(super) terminals: Vec<Stamp>,
-    /// The conductances that modes share, and the sums of currents between
-    /// sections.
+    /// The sums of currents between sections.
+    pub(super) joints: Vec<Stamp>,
+    /// The conductances that modes share, which are proportional to the length.
     pub(super) lumps: Vec<Stamp>,
     /// First all modes of the first section, then those of the next.
     pub(super) strands: Vec<Strand>,
@@ -79,7 +82,7 @@ pub(super) fn single(
     let rows = [sides[0].0, sides[1].0];
     let [i1, i2] = rows.map(|branch| Probe(vec![(branch, 1.0)]));
     let [v1, v2] = sides.map(|(_, voltage)| voltage);
-    wiring.strands.push(Strand { rows, probes: [v1, v2, i1, i2] });
+    wiring.strands.push(Strand { rows, probes: [v1, v2, i1, i2], drops: [0; 2] });
     wiring
 }
 
@@ -190,7 +193,7 @@ impl Wiring {
             }
             for side in &sides {
                 let slot = layout.entry(row, side[i]);
-                self.lumps.push(Stamp { row, column: side[i], slot, factor: 1.0 });
+                self.joints.push(Stamp { row, column: side[i], slot, factor: 1.0 });
             }
         }
         self.inner.extend(voltages.iter().chain(sides.iter().flatten()));
@@ -208,22 +211,21 @@ impl Wiring {
     fn section(&mut self, plan: &Plan, left: &(Vec<Unknown>, Side), right: &(Vec<Unknown>, Side)) {
         let half = 0.5 / plan.sections as f64;
         let behind = |mode: usize, [voltages, currents]: &Side| {
-            let mut probe = voltages[mode].clone();
+            let mut drop = Probe::default();
             for (current, &resistance) in currents.iter().zip(plan.modes.series.row(mode)) {
-                probe.add(-half * resistance, current);
+                drop.add(-half * resistance, current);
             }
-            probe
+            let mut probe = voltages[mode].clone();
+            probe.0.extend(&drop.0);
+            (probe, drop.0.len())
         };
         for mode in 0..plan.modes.laws.len() {
             let ((rows1, side1), (rows2, side2)) = (left, right);
+            let (first, second) = (behind(mode, side1), behind(mode, side2));
             self.strands.push(Strand {
                 rows: [rows1[mode], rows2[mode]],
-                probes: [
-                    behind(mode, side1),
-                    behind(mode, side2),
-                    side1[1][mode].clone(),
-                    side2[1][mode].clone(),
-                ],
+                probes: [first.0, second.0, side1[1][mode].clone(), side2[1][mode].clone()],
+                drops: [first.1, second.1],
             });
         }
     }
