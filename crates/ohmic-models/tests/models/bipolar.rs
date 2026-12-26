@@ -48,6 +48,29 @@ fn small_signal_base_current_is_the_slope_of_the_static_one() {
     }
 }
 
+/// `rbm=0` lets the base resistance fall to nothing at high currents. At low
+/// ones `rb` is still there.
+#[test]
+fn a_least_base_resistance_of_zero_keeps_the_base_resistance() {
+    let currents = |model: &str| {
+        let deck =
+            format!("vb b 0 0.85\nvc c 0 2\nq1 c b 0 qm\n.model qm npn is=1e-15 bf=50 {model}");
+        let circuit = Circuit::new(&deck);
+        let at = circuit.solve();
+        [at.x[circuit.index("vb")], at.x[circuit.index("vc")]]
+    };
+    let same = |a: &str, b: &str| {
+        for (a_value, b_value) in currents(a).into_iter().zip(currents(b)) {
+            assert!((a_value / b_value - 1.0).abs() < 1e-4, "{a}: {a_value}, {b}: {b_value}");
+        }
+    };
+    // Without high-level injection the resistance does not depend on `rbm`.
+    same("rb=500 rbm=0", "rb=500");
+    for law in ["ikf=1m", "irb=20u", "irb=1e-20"] {
+        same(&format!("rb=500 rbm=0 {law}"), &format!("rb=500 rbm=1m {law}"));
+    }
+}
+
 /// Terminal currents reported by `query` are those of the sources.
 #[test]
 fn reported_currents_are_terminal_currents() {

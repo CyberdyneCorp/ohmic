@@ -14,6 +14,10 @@ use crate::physics::{
 /// reach zero, so `q1` continues along its tangent.
 const LEAST_DENOMINATOR: f64 = 0.01;
 
+/// Smallest `rbm` as a share of `rb`. With `rbm=0` and `irb` the base
+/// resistance would otherwise reach zero, and its conductance infinity.
+const LEAST_BASE_SHARE: f64 = 1e-6;
+
 /// Area factors of emitter, base and collector.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Areas {
@@ -114,6 +118,9 @@ impl BjtCard {
             false => beta_nominal.nominal * beta,
         };
         let layer_bc = self.layer(name, heating, self.layer_bc, collector_area)?;
+        let base_resistance = self.base_resistance.at(heating);
+        let least_base_resistance =
+            self.least_base_resistance.at(heating).max(LEAST_BASE_SHARE * base_resistance);
         let outside = 1.0 - self.internal_fraction;
         let conductance = |resistance: Drift| match resistance.nominal > 0.0 {
             true => areas.emitter / resistance.at(heating),
@@ -141,8 +148,8 @@ impl BjtCard {
             inverse_knee: [self.forward_knee, self.reverse_knee]
                 .map(|current| inverse(current.at(heating) * areas.emitter)),
             knee_exponent: self.knee_exponent,
-            base_resistance: self.base_resistance.at(heating) / areas.emitter,
-            least_base_resistance: self.least_base_resistance.at(heating) / areas.emitter,
+            base_resistance: base_resistance / areas.emitter,
+            least_base_resistance: least_base_resistance / areas.emitter,
             half_resistance_current: self.half_resistance_current.at(heating) * areas.emitter,
             layer_be: self.layer(name, heating, self.layer_be, areas.emitter)?,
             layer_bc: layer_bc.scaled(self.internal_fraction),
