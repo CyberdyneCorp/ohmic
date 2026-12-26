@@ -44,6 +44,7 @@ pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
 pub use derived::RowReader;
 pub use fourier::FourierOutcome;
 pub use ohmic_circuit::context::{self, LoadContext, LoadLimits, NetlistFiles};
+pub use ohmic_circuit::outline::{self, outline};
 pub use ohmic_circuit::{Changes, Loaded, Save, SourceFile, decode, device_name};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};

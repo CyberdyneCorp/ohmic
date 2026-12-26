@@ -18,6 +18,7 @@ mod elaborate;
 mod element;
 mod link;
 mod model;
+pub mod outline;
 mod outside;
 mod report;
 mod request;
@@ -33,7 +34,7 @@ use std::sync::Arc;
 use ohmic_base::{Diagnostic, Dialect, Severity, SimError, SourceId, Span};
 use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
-    EventSide, ParamValue,
+    EventSide, ModelCard, ParamValue,
 };
 use ohmic_event::{CodeInstance, LineInstance, LineLaw, Surroundings};
 use ohmic_syntax::{Tree, parse_blocks};
@@ -42,6 +43,7 @@ pub use changes::Changes;
 pub use context::{LoadContext, LoadLimits, NetlistFiles};
 use draws::Seed;
 use elaborate::Elaborator;
+pub use outline::{MainElement, Outline, outline};
 use outside::OutsideModels;
 use report::Reports;
 
@@ -87,6 +89,9 @@ pub struct Deck {
     /// under the names of the source and the function, and parameters under
     /// the full name of a model that is used.
     pub written: HashMap<(String, String), Vec<f64>>,
+    /// The elements of the main circuit as statements, without what their
+    /// subcircuits contain. [`outline`] turns them into what a drawing shows.
+    pub main: Vec<MainElement>,
 }
 
 /// One source text that was read, in [`ohmic_base::SourceId`] order.
@@ -222,6 +227,7 @@ fn build(
         LineLaw::Lossy(card) => Some((line.name.clone(), card.name.clone())),
         LineLaw::Lossless { .. } => None,
     };
+    let mut cards = models_with_types(&specs, elaborator);
     let models = specs
         .iter()
         .filter_map(|spec| Some((spec.name.clone(), spec.model.as_ref()?.name.clone())))
@@ -259,8 +265,13 @@ fn build(
     saves.retain(|save| {
         !save.signal.starts_with('@') || derived.iter().any(|output| output.name == save.signal)
     });
+    let mut main = std::mem::take(&mut elaborator.main);
+    for element in &mut main {
+        element.model = cards.remove(&element.name.text);
+    }
     Some(Deck {
         circuit,
+        main,
         derived,
         analyses: requests.analyses,
         measures: requests.measures,
@@ -274,6 +285,23 @@ fn build(
         models,
         written,
     })
+}
+
+/// The name and type of the model of every element that has one.
+fn models_with_types(
+    specs: &[ElementSpec],
+    elaborator: &Elaborator,
+) -> HashMap<String, (String, String)> {
+    let of_card = |card: &ModelCard| (card.name.clone(), card.kind.clone());
+    let of_spec = |spec: &ElementSpec| Some((spec.name.clone(), of_card(spec.model.as_ref()?)));
+    let of_code = elaborator.code_drafts.iter().map(|draft| &draft.instance);
+    let of_code = of_code.map(|instance| (instance.name.clone(), of_card(&instance.model)));
+    let of_line = |line: &LineInstance| match &line.law {
+        LineLaw::Lossy(card) => Some((line.name.clone(), of_card(card))),
+        LineLaw::Lossless { .. } => None,
+    };
+    let of_lines = elaborator.lines.iter().filter_map(of_line);
+    specs.iter().filter_map(of_spec).chain(of_code).chain(of_lines).collect()
 }
 
 /// The numbers that the netlist gives to the models in use, by model and

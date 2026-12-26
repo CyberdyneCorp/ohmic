@@ -46,6 +46,13 @@ pub fn check(request: JsValue) -> Result<JsValue, JsError> {
     Ok(plain(&crate::check(&request))?)
 }
 
+/// Takes a netlist apart for a drawing. Takes a request and returns an outline.
+#[wasm_bindgen]
+pub fn outline(request: JsValue) -> Result<JsValue, JsError> {
+    let request: Request = serde_wasm_bindgen::from_value(request)?;
+    Ok(plain(&crate::outline(&request))?)
+}
+
 /// Runs a netlist and calls `listener` with every event.
 #[wasm_bindgen]
 pub fn simulate(request: JsValue, listener: Function) -> Result<(), JsError> {

@@ -83,11 +83,17 @@ pub(crate) struct Plan {
     pub(crate) analyses: Vec<AnalysisSpec>,
 }
 
-pub(crate) fn compile(request: &Request) -> Compiled {
-    let files = match checked_files(request) {
-        Ok(files) => files,
-        Err(message) => return refused(&message),
-    };
+/// A netlist that was read, with everything that is wrong with it.
+pub(crate) struct Read {
+    /// Absent when the netlist has errors.
+    pub(crate) session: Option<Session>,
+    pub(crate) diagnostics: Vec<Diagnostic>,
+    pub(crate) sources: Vec<SourceFile>,
+}
+
+/// Reads the netlist of a request. The error is about the request itself.
+pub(crate) fn read(request: &Request) -> Result<Read, String> {
+    let files = checked_files(request)?;
     let Limits { elements, sweep_points, .. } = request.limits;
     let limits = LoadLimits {
         statements: elements.saturating_mul(4),
@@ -111,6 +117,14 @@ pub(crate) fn compile(request: &Request) -> Compiled {
         diagnostics.retain(|found| found.code != SCRIPT_SKIPPED);
         diagnostics.push(refusal.with_help(help));
     }
+    Ok(Read { session, diagnostics, sources })
+}
+
+pub(crate) fn compile(request: &Request) -> Compiled {
+    let Read { session, mut diagnostics, sources } = match read(request) {
+        Ok(read) => read,
+        Err(message) => return refused(&message),
+    };
     let mut general = None;
     let plan = session.and_then(|session| {
         diagnostics.extend(session.check_measures());
@@ -135,8 +149,12 @@ fn checked_files(request: &Request) -> Result<PageFiles, String> {
 }
 
 /// A message about something that is not in the netlist.
+pub(crate) fn refusal(message: &str) -> Message {
+    Message::general(&general(Diagnostic::error, BAD_REQUEST, message))
+}
+
 fn refused(message: &str) -> Compiled {
-    let message = Message::general(&general(Diagnostic::error, BAD_REQUEST, message));
+    let message = refusal(message);
     let report = CheckReport { diagnostics: vec![message], ..CheckReport::default() };
     Compiled { plan: None, sources: Vec::new(), report }
 }

@@ -12,6 +12,7 @@ use crate::args::Flat;
 use crate::code;
 use crate::command::Requests;
 use crate::link::Link;
+use crate::outline::MainElement;
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
 use crate::scope::{Scope, ScopeId, Scopes};
@@ -60,6 +61,8 @@ pub(crate) struct Elaborator {
     pub(crate) digital: HashMap<Unknown, Span>,
     pub(crate) globals: HashSet<String>,
     pub(crate) elements: HashMap<String, ElementInfo>,
+    /// See [`Deck::main`](crate::Deck::main).
+    pub(crate) main: Vec<MainElement>,
     pub(crate) drafts: Vec<Draft>,
     pub(crate) code_drafts: Vec<CodeDraft>,
     pub(crate) lines: Vec<LineInstance>,
@@ -100,6 +103,7 @@ impl Elaborator {
             digital: HashMap::new(),
             globals: HashSet::new(),
             elements: HashMap::new(),
+            main: Vec::new(),
             drafts: Vec::new(),
             code_drafts: Vec::new(),
             lines: Vec::new(),
@@ -191,6 +195,11 @@ impl Elaborator {
             if self.aborted || self.scopes.is_stopped() {
                 return;
             }
+            if let Statement::Element(element) = statement
+                && self.is_main(scope)
+            {
+                self.main.push(MainElement::new(element));
+            }
             match statement {
                 Statement::Element(element) if element.letter() == 'x' => {
                     self.incomplete |= self.instance(scope, element).is_none();
@@ -231,6 +240,7 @@ impl Elaborator {
         let mut ports = HashMap::new();
         for (port, value) in definition.ports.iter().zip(flat.positional) {
             let node = self.terminal(caller, &value)?;
+            self.name_ports(caller, &port.text);
             ports.insert(port.text.clone(), node);
         }
         let path = format!("{}{}.", self.scopes[caller].path, element.name.text);
@@ -384,12 +394,36 @@ impl Elaborator {
 
     /// The node that `value` names, created on first use.
     pub(crate) fn terminal(&mut self, scope: ScopeId, value: &Value) -> Option<Unknown> {
-        if let Value::Word(Word { text, .. }) = value {
-            return Some(self.node(scope, text));
+        if let Value::Word(word) = value {
+            self.note_node(scope, word);
+            return Some(self.node(scope, &word.text));
         }
         let message = "expected the name of a node";
         self.scopes.error(code::INCOMPLETE_ELEMENT, message, value.span());
         None
+    }
+
+    fn is_main(&self, scope: ScopeId) -> bool {
+        self.scopes[scope].path.is_empty()
+    }
+
+    /// Notes that an element of the main circuit names a node.
+    pub(crate) fn note_node(&mut self, scope: ScopeId, word: &Word) {
+        if self.is_main(scope)
+            && let Some(element) = self.main.last_mut()
+        {
+            element.nodes.push((word.clone(), None));
+        }
+    }
+
+    /// Notes which port the newest nodes of an element of the main circuit belong to.
+    pub(crate) fn name_ports(&mut self, scope: ScopeId, port: &str) {
+        if self.is_main(scope)
+            && let Some(element) = self.main.last_mut()
+        {
+            let new = element.nodes.iter_mut().rev().take_while(|(_, port)| port.is_none());
+            new.for_each(|(_, name)| *name = Some(port.to_owned()));
+        }
     }
 
     fn node(&mut self, scope: ScopeId, name: &str) -> Unknown {

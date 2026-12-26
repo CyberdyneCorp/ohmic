@@ -127,6 +127,7 @@ impl Elaborator {
                 continue;
             }
             ports.push(self.connections(&mut reader, info, index)?);
+            self.name_ports(reader.scope, info.name);
         }
         if let Some((_, span)) = reader.tokens.next() {
             let names: Vec<_> = infos.iter().map(|info| format!("`{}`", info.name)).collect();
