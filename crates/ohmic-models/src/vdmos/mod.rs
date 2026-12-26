@@ -26,7 +26,6 @@
 mod body;
 mod card;
 mod law;
-mod temperature;
 mod wiring;
 
 use std::borrow::Cow;
@@ -37,7 +36,6 @@ use ohmic_device::{
 };
 
 use body::junction_voltage;
-use card::within_range;
 pub(crate) use card::{KINDS, VdmosCard, why_ignored};
 use law::VdmosLaw;
 pub(crate) use wiring::Terminals;
@@ -49,6 +47,7 @@ use crate::params::{Reader, above_zero};
 use crate::physics::{BOLTZMANN, CELSIUS, InstanceTemperature, OXIDE_PERMITTIVITY};
 use crate::stamp::{Bias, Controls, NoiseList};
 use crate::tune::{Written, multiplier, same_nodes};
+use crate::warmth::within_range;
 
 /// Oxide capacitance per area that ngspice assumes for flicker noise, of 100 nm.
 const NOISE_OXIDE: f64 = OXIDE_PERMITTIVITY / 1e-7;

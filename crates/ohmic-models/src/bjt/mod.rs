@@ -14,7 +14,7 @@
 mod card;
 mod law;
 
-use ohmic_base::{MatrixSlot, SimResult, Unknown};
+use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
     ChargeSlot, DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Stamps,
     Tunable,
@@ -24,78 +24,13 @@ pub(crate) use card::BjtCard;
 use law::{Areas, BjtLaw, Core};
 
 use crate::dual::Dual;
+use crate::excess_phase::ExcessPhase;
 use crate::limit;
 use crate::params::{Reader, above_zero};
 use crate::physics::{CELSIUS, InstanceTemperature};
 use crate::stamp::{Controls, Flow, NoiseList, Series, report};
 use crate::star::{Star, Totals};
 use crate::tune::{Written, multiplier, same_nodes};
-
-/// Siemens between the amperes of the filtered current and the volts of its
-/// unknown. It makes `vntol` on that unknown mean `abstol` amperes.
-const PHASE_SCALE: f64 = 1e-6;
-
-/// A filter that delays the forward transport current `i`.
-///
-/// Its two unknowns are `y`, the delayed current, and `z = τ dy/dt`, with
-/// `y + τ dy/dt + (τ/3) dz/dt = i`: a second-order Bessel response.
-#[derive(Clone, Debug)]
-struct ExcessPhase {
-    unknowns: [Unknown; 2],
-    slots: [[MatrixSlot; 2]; 2],
-    /// Entries of the first equation at both nodes of `vbe` and `vbc`. The
-    /// input is a quantity, not a current, so nothing flows back to ground.
-    input: [[MatrixSlot; 2]; 2],
-    output: Flow<1>,
-}
-
-impl ExcessPhase {
-    fn new(
-        layout: &mut dyn Layout,
-        name: &str,
-        ends: [Unknown; 2],
-        controls: &[[Unknown; 2]; 2],
-    ) -> Self {
-        let unknowns =
-            [layout.internal_node(name, "phase"), layout.internal_node(name, "phase_rate")];
-        let slots = unknowns.map(|row| unknowns.map(|column| layout.entry(row, column)));
-        Self {
-            unknowns,
-            slots,
-            input: controls.map(|pair| pair.map(|column| layout.entry(unknowns[0], column))),
-            output: Flow::new(layout, ends, &[[unknowns[0], Unknown::GROUND]]),
-        }
-    }
-
-    /// Adds the filter and its output. `input` already has the sign of the device.
-    fn stamp(
-        &self,
-        cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
-        polarity: f64,
-        input: Dual<2>,
-        delay: f64,
-    ) {
-        let [delayed, rate] = self.unknowns;
-        let conductance = PHASE_SCALE;
-        let third = conductance * delay / 3.0;
-        let (y, z) = (cx.at(delayed), cx.at(rate));
-        out.add_f(delayed, conductance * y - polarity * input.value);
-        for ([plus, minus], slope) in self.input.iter().zip(input.slope) {
-            out.add_g(*plus, -slope);
-            out.add_g(*minus, slope);
-        }
-        out.add_f(rate, conductance * z);
-        out.add_g(self.slots[0][0], conductance);
-        out.add_g(self.slots[1][1], conductance);
-        out.add_q(delayed, conductance * delay * y + third * z);
-        out.add_q(rate, -conductance * delay * y);
-        out.add_c(self.slots[0][0], conductance * delay);
-        out.add_c(self.slots[0][1], third);
-        out.add_c(self.slots[1][0], -conductance * delay);
-        self.output.current(out, 1.0, Dual { value: conductance * y, slope: [conductance] });
-    }
-}
 
 /// Positions of the nodes around the internal base, in the order of the
 /// controls `vbe` and `vbc`.
@@ -116,7 +51,7 @@ struct Wiring {
     stored: [ChargeSlot; 2],
     external: Flow<1>,
     substrate: Flow<1>,
-    phase: Option<ExcessPhase>,
+    phase: Option<ExcessPhase<2>>,
 }
 
 /// The nodes of a transistor.

@@ -5,17 +5,13 @@ use ohmic_device::ModelCard;
 
 use super::body::Body;
 use super::law::{GateDrain, VdmosLaw};
-use super::temperature::Warmth;
 use crate::dual::Dual;
 use crate::params::{Reader, check_kind};
 use crate::physics::CELSIUS;
+use crate::warmth::Warmth;
 
 /// Model types: n-channel and p-channel.
 pub(crate) const KINDS: [&str; 2] = ["vdmosn", "vdmosp"];
-
-/// Temperatures between which a transistor that heats itself follows its
-/// laws, in kelvin. Newton iteration may ask for any.
-const RANGE: [f64; 2] = [100.0, 5000.0];
 
 /// Why a parameter of a card has no effect here, if it has none.
 pub(crate) fn why_ignored(card: &ModelCard, name: &str) -> Option<&'static str> {
@@ -221,12 +217,4 @@ fn quasi_saturation(r: &mut Reader<'_>) -> SimResult<Option<[f64; 2]>> {
     let half = r.magnitude(&["vq"], 0.0)?;
     let is_given = r.number(&["vq"])?.is_some();
     Ok((most > 0.0 && is_given).then_some([most, half]))
-}
-
-/// A temperature in the range where the laws of the model hold. `slope` is
-/// the derivative by the control that stands for it.
-pub(super) fn within_range(kelvin: f64, slope: f64) -> Dual<1> {
-    let [least, most] = RANGE;
-    let clamped = kelvin.clamp(least, most);
-    Dual { value: clamped, slope: [if clamped == kelvin { slope } else { 0.0 }] }
 }

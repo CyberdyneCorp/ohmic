@@ -21,6 +21,7 @@ mod channel_noise;
 mod controlled;
 mod diode;
 mod dual;
+mod excess_phase;
 mod jfet;
 mod junction;
 pub mod kit;
@@ -39,6 +40,7 @@ mod storage;
 mod switch;
 mod tune;
 mod vdmos;
+mod warmth;
 mod waveform;
 
 pub use build::{build, storage_size};
