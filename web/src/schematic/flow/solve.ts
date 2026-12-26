@@ -61,22 +61,29 @@ class Network<E extends Edge> {
     return known;
   }
 
-  /** Every point that is connected with one of them, over and over. */
-  *islands(): Iterable<string[]> {
+  /** The points in groups that are connected. */
+  islands(): string[][] {
     const seen = new Set<string>();
+    const found: string[][] = [];
     for (const start of this.open.keys()) {
-      if (seen.has(start)) continue;
-      seen.add(start);
-      const island = [start];
-      for (const point of island) {
-        for (const { from, to } of this.open.get(point) ?? []) {
-          const next = from === point ? to : from;
-          if (!seen.has(next)) island.push(next);
-          seen.add(next);
-        }
-      }
-      yield island;
+      if (!seen.has(start)) found.push(this.#islandFrom(start, seen));
     }
+    return found;
+  }
+
+  #islandFrom(start: string, seen: Set<string>): string[] {
+    const island = [start];
+    seen.add(start);
+    // It grows while it is read.
+    for (const point of island) {
+      const ends = [...(this.open.get(point) ?? [])].flatMap(({ from, to }) => [from, to]);
+      for (const end of ends) {
+        if (seen.has(end)) continue;
+        seen.add(end);
+        island.push(end);
+      }
+    }
+    return island;
   }
 
   /** Takes ends away that hang on one edge, until only loops are left. */
@@ -174,7 +181,7 @@ export function solveCurrents<E extends Edge>(
   isSink: (point: string) => boolean = () => false,
 ): Map<E, Weights> {
   const network = new Network(edges, inflows);
-  for (const island of [...network.islands()]) {
+  for (const island of network.islands()) {
     const hasPin = (point: string) => (network.inflows.get(point)?.size ?? 0) > 0;
     const root = island.find(isSink) ?? island.find(hasPin) ?? island[0] ?? "";
     network.trim(island, root);

@@ -37,7 +37,7 @@ const resonance = draw(
   [".param r=20", ".step param r list 10 30 100", ".ac dec 200 1k 100k", ".tran 1u 1m"],
   [
     part("voltage-source", "V1", 0, 0, { wave: "pulse", high: "1", width: "500u", ac: "1" }),
-    part("resistor", "R1", 3, 0, { value: "{r}" }),
+    part("resistor", "R1", 1, 0, { value: "{r}" }),
     part("inductor", "L1", 11, 0, { value: "1m" }),
     part("capacitor", "C1", 21, 0, { value: "100n" }, DOWN),
     label("out", 21, 0),
@@ -46,8 +46,8 @@ const resonance = draw(
     current(11, 0, "left"),
   ],
   [
-    [0, 0, 3, 0],
-    [7, 0, 11, 0],
+    [0, 0, 1, 0],
+    [5, 0, 11, 0],
     [15, 0, 21, 0],
     [0, 4, 21, 4],
   ],
