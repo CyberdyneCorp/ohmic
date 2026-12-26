@@ -8,18 +8,17 @@ use ohmic_device::{
     DeviceModel, ElementSpec, EvalContext, InducedNoise, Layout, NoiseSource, Options, Stamps,
     Tunable,
 };
-use ohmic_models::kit::{
-    Bias, CELSIUS, Dual, NoiseList, Totals, Written, multiplier, report, same_nodes,
-};
+use ohmic_models::kit::{Bias, Dual, NoiseList, Totals, Written, report, same_nodes};
 use ohmic_models::limit;
 
 use super::card::Card;
 use super::instance::Instance;
-use super::laws::{Currents, Laws, from_bulk, from_drain};
+use super::laws::{Currents, Laws};
 use super::nodes::{GateNodes, LateCharge, LateSignal, Nodes, Outer, Shape, with_first};
 use super::noise::ThermalNoise;
-use super::threshold::{BULK, DRAIN, GATE};
-use crate::common::Mode;
+use crate::common::{
+    Adjustable, BULK, DRAIN, GATE, Mode, Partition, bulk_voltages, from_bulk, from_drain,
+};
 use crate::version::Bsim4;
 
 /// Thermal voltage at 27 °C, and the voltage above which the steps of a junction
@@ -90,24 +89,6 @@ impl Transistor {
     fn late(&self, cx: &EvalContext<'_>) -> [bool; 2] {
         let [charge, signals] = self.shape.late;
         [charge && !cx.small_signal, signals && cx.small_signal]
-    }
-
-    /// Starting guess for `vgs`, `vds` and `vbs`.
-    fn start(&self) -> [f64; 3] {
-        let polarity = self.card.polarity;
-        match self.instance.initial.voltages {
-            [None, None, None] if self.instance.initial.off => [0.0; 3],
-            // Just conducting.
-            [None, None, None] => [self.laws.threshold + 0.1, 0.1, 0.0],
-            [vds, vgs, vbs] => [vgs, vds, vbs].map(|volts| polarity * volts.unwrap_or(0.0)),
-        }
-    }
-
-    /// `vgs`, `vds` and `vbs` from the `ic` parameters, or from the nodes.
-    fn given(&self, [vgs, vds, vbs]: [f64; 3]) -> [f64; 3] {
-        let or = |given: Option<f64>, node| given.map_or(node, |v| self.card.polarity * v);
-        let [given_vds, given_vgs, given_vbs] = self.instance.initial.voltages;
-        [or(given_vgs, vgs), or(given_vds, vds), or(given_vbs, vbs)]
     }
 
     /// Limits the step from the voltages of the last iteration.
@@ -305,14 +286,7 @@ impl Transistor {
         let stored = with_first(-channel.linearised(&bias.offset), whole);
         late.equation.charge(out, polarity, stored + missing * whole);
         let share = if channel.value.abs() <= SMALLEST_CHARGE * whole {
-            let xpart = self.card.channel.xpart;
-            let share = if xpart < 0.5 {
-                0.4
-            } else if xpart > 0.5 {
-                0.0
-            } else {
-                0.5
-            };
+            let share = self.card.channel.partition.map_or(0.0, Partition::drain_share);
             let share = if currents.mode == Mode::Forward { share } else { 1.0 - share };
             Dual::constant(share)
         } else {
@@ -373,18 +347,18 @@ impl DeviceModel for Transistor {
     }
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        let (initial, polarity) = (&self.instance.initial, self.card.polarity);
         let bias = self.nodes.controls.bias(
             cx,
             out,
-            self.start(),
-            |new| self.given(new),
+            initial.start(polarity, self.laws.threshold),
+            |new| initial.over(polarity, new),
             |new, old| self.limit(new, old),
         );
         let currents = self.laws.currents(bias.at);
         let [by_current, by_charge] = self.factors();
         let gmin = cx.gmin;
         let laws = &self.laws.junctions;
-        let polarity = self.card.polarity;
         if let Some(body) = &self.nodes.body {
             let [scale, critical] = JUNCTION_STEP;
             let biases = body.bias(cx, out, |new, old| limit::junction(new, old, scale, critical));
@@ -401,8 +375,7 @@ impl DeviceModel for Transistor {
                 resistance.stamp(cx, out, siemens * by_current);
             }
         }
-        let [_, vds, vbs] = bias.at;
-        let volts = [vbs, vbs - vds];
+        let volts = bulk_voltages(bias.at);
         let inside = self.nodes.body.is_none();
         let flowing =
             inside.then(|| [0, 1].map(|end| laws[end].current(volts[end], gmin) * by_current));
@@ -462,15 +435,13 @@ impl DeviceModel for Transistor {
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
         let mut next = self.clone();
         let release = self.release;
-        if name == "l" || name == "w" || name == "nf" {
-            next.instance.set(&self.name, name, value)?;
-            let channel = &next.instance.channel;
-            channel.check_bin(&self.name, self.card.card(), next.instance.fingers)?;
-        } else if !(next.instance.set(&self.name, name, value)?
-            || next.card.change(name, value, |card| Card::read(&self.name, card, release))?)
+        if !next.instance.set(&self.name, name, value)?
+            && !next.card.change(name, value, |card| Card::read(&self.name, card, release))?
         {
             return Ok(false);
         }
+        next.instance.check_fingers(&self.name)?;
+        next.instance.channel.check_bin(&self.name, self.card.card(), next.instance.fingers)?;
         next.refresh()?;
         next.shape = Shape::of(&next.card, &next.instance, &next.laws.diffusions);
         same_nodes(&self.name, name, next.shape == self.shape)?;
@@ -479,9 +450,8 @@ impl DeviceModel for Transistor {
     }
 
     fn tunables(&self) -> Vec<Tunable> {
-        let mut list = self.instance.tunables();
-        list.extend(multiplier(self.instance.channel.multiplier));
-        list.push(Tunable::new("temp", self.instance.temperature.kelvin() - CELSIUS));
+        let mut list =
+            self.instance.tunables(&["sa", "sb", "sc", "sd", "sca", "scb", "scc", "xgw"]);
         list.extend(self.card.tunables());
         list
     }

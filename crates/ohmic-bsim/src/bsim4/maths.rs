@@ -5,12 +5,8 @@
 
 use ohmic_models::kit::Dual;
 
-use crate::common::exp_clamped;
+use crate::common::{LARGEST, LARGEST_EXPONENT, SMALLEST, exp_clamped};
 
-/// The largest exponent, `exp` of it, and `exp` of its opposite.
-pub(super) const LARGEST_EXPONENT: f64 = 34.0;
-pub(super) const LARGEST: f64 = 5.834_617_425e14;
-pub(super) const SMALLEST: f64 = 1.713_908_431e-15;
 /// `exp(100)`, the limit of currents that may grow further.
 pub(super) const HIGHEST: f64 = 2.688_117_142e43;
 
@@ -42,43 +38,6 @@ pub(super) fn barrier<const N: usize>(x: Dual<N>) -> Dual<N> {
 /// [`barrier`] of a number.
 pub(super) fn barrier_at(x: f64) -> f64 {
     barrier(Dual::<0>::constant(x)).value
-}
-
-/// A smooth function that is `x` far above zero and falls to zero below it.
-/// `width`, in the square of the unit of `x`, sets how wide the change is.
-pub(super) fn smooth_max<const N: usize>(x: Dual<N>, width: f64) -> Dual<N> {
-    let root = (x.value * x.value + width).sqrt();
-    let value =
-        if x.value >= 0.0 { 0.5 * (x.value + root) } else { 0.5 * width / (root - x.value) };
-    x.chain(value, value / root)
-}
-
-/// `x`, but above `lowest / 2` however far `x` falls below `lowest`.
-pub(super) fn keep_above<const N: usize>(x: Dual<N>, lowest: f64) -> Dual<N> {
-    if x.value >= lowest {
-        return x;
-    }
-    let factor = 1.0 / (3.0 - 2.0 * x.value / lowest);
-    x.chain((2.0 * lowest - x.value) * factor, factor * factor)
-}
-
-/// The part of the drain voltage `vds` that lies over the channel, which ends
-/// at `vdsat`. `delta` in volts sets how smooth the change is.
-pub(super) fn saturate<const N: usize>(vds: Dual<N>, vdsat: Dual<N>, delta: f64) -> Dual<N> {
-    let (drain, end) = (vds.value, vdsat.value);
-    let below = end - drain - delta;
-    let root = (below * below + 4.0 * delta * end).sqrt().max(f64::MIN_POSITIVE);
-    let by_drain = 0.5 * (1.0 + below / root);
-    if drain == 0.0 {
-        return vds * by_drain;
-    }
-    let value = if below >= 0.0 {
-        end - 0.5 * (below + root)
-    } else {
-        end * (1.0 - 2.0 * delta / (root - below))
-    };
-    let by_end = 1.0 - 0.5 * (1.0 + (below + 2.0 * delta) / root);
-    Dual::of_two(value.min(drain), (vds, by_drain), (vdsat, by_end))
 }
 
 /// `scale ln(1 + exp(x / scale))`: `x` far above zero, and nothing far below.
@@ -117,11 +76,6 @@ pub(super) fn effective_drive<const N: usize>(
     numerator / denominator
 }
 
-/// `1 / (1 + x)` of a body effect, continued where `x` nears -1.
-pub(super) fn body_factor<const N: usize>(x: Dual<N>) -> Dual<N> {
-    if x.value >= -0.9 { (x + 1.0).recip() } else { (x * 20.0 + 17.0) / (x + 0.8) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,15 +95,7 @@ mod tests {
     fn slopes_match_differences() {
         check(|x| exp_wide(x) * 1e-40, &[90.0, 101.0]);
         check(barrier, &[0.3, 1.0, 5.0, 20.0, 40.0]);
-        check(|x| smooth_max(x, 0.01), &[-3.0, -0.05, 0.0, 0.2, 5.0]);
-        check(|x| keep_above(x, 0.1), &[-3.0, -0.05, 0.0999, 0.2]);
         check(|x| soft_plus(x, x * 0.01 + 0.02), &[-1.0, -0.05, 0.0, 0.2, 5.0]);
-        // At zero the slope is that of a drain above the source.
-        for vds in [0.01, 0.3, 0.5, 2.0] {
-            check(|x| saturate(Dual::constant(vds), x, 0.01), &[0.1, 0.5, 1.5]);
-            check(|x| saturate(x + vds, Dual::constant(0.4), 0.01), &[0.0, 0.1, 0.38, 3.0]);
-        }
-        check(body_factor, &[-1.5, -0.95, -0.5, 0.0, 3.0]);
         let drive = |x| effective_drive(x, x * 0.1 + 1.4, 0.02585, -0.1, 3.0, 0.6);
         check(drive, &[-3.0, -1.2, -0.4, 0.0, 0.1, 0.8, 3.0]);
     }

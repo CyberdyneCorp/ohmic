@@ -1,11 +1,83 @@
 //! Parameters of an element that BSIM3 and BSIM4 share.
 
 use ohmic_base::SimResult;
-use ohmic_device::ModelCard;
-use ohmic_models::kit::{Reader, device_error};
+use ohmic_device::{ModelCard, Tunable};
+use ohmic_models::kit::{
+    CELSIUS, InstanceTemperature, Reader, above_zero, device_error, finite, multiplier,
+    not_negative,
+};
 
 /// Length and width when the element gives none, in metres. ngspice has the same.
 const DEFAULT_SIZE: f64 = 5e-6;
+
+/// A parameter of an element.
+pub(crate) enum Field<'a> {
+    /// One that always has a value.
+    Number(&'a mut f64),
+    /// One that may be left open.
+    Open(&'a mut Option<f64>),
+}
+
+/// The parameters of an element by name, to read and change them.
+pub(crate) trait Adjustable: Copy {
+    /// The parameter `name`, if a number may change it.
+    fn field(&mut self, name: &str) -> Option<Field<'_>>;
+
+    fn temperature(&mut self) -> &mut InstanceTemperature;
+
+    /// Changes the parameter `name` of the element `element`. Returns false when
+    /// there is none that can change.
+    fn set(&mut self, element: &str, name: &str, value: f64) -> SimResult<bool> {
+        if self.temperature().set(name, value) {
+            return Ok(true);
+        }
+        let Some(field) = self.field(name) else { return Ok(false) };
+        let value = match name {
+            "l" | "w" | "m" => above_zero(element, name, value)?,
+            "ad" | "as" | "pd" | "ps" | "nrd" | "nrs" => not_negative(element, name, value)?,
+            _ => finite(element, name, value)?,
+        };
+        match field {
+            Field::Number(number) => *number = value,
+            Field::Open(open) => *open = Some(value),
+        }
+        Ok(true)
+    }
+
+    /// The value of the parameter `name`. As in ngspice, one that is open is 1
+    /// for the squares of a diffusion, and zero elsewhere.
+    fn get(&self, name: &str) -> Option<f64> {
+        let mut own = *self;
+        if name == "temp" {
+            return Some(own.temperature().kelvin() - CELSIUS);
+        }
+        let open = if matches!(name, "nrd" | "nrs") { 1.0 } else { 0.0 };
+        own.field(name).map(|field| match field {
+            Field::Number(number) => *number,
+            Field::Open(value) => value.unwrap_or(open),
+        })
+    }
+
+    /// The parameters that `.sens` varies: the size, the temperature, and those
+    /// of the others and of `more` that have an effect here.
+    fn tunables(&self, more: &[&str]) -> Vec<Tunable> {
+        let mut own = *self;
+        let always = |name: &str| Some(Tunable::new(name, self.get(name)?));
+        let mut list: Vec<_> = ["w", "l"].into_iter().filter_map(always).collect();
+        list.extend(self.get("m").and_then(multiplier));
+        let others = ["ad", "as", "pd", "ps", "nrd", "nrs", "delvto", "mulu0"];
+        for name in others.iter().chain(more) {
+            let usual = if *name == "mulu0" { 1.0 } else { 0.0 };
+            let value = own.field(name).and_then(|field| match field {
+                Field::Number(number) => Some(*number),
+                Field::Open(open) => *open,
+            });
+            list.extend(value.filter(|v| *v != usual).map(|v| Tunable::new(*name, v)));
+        }
+        list.extend(always("temp"));
+        list
+    }
+}
 
 /// The channel as drawn, and its changes for one element.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,6 +104,18 @@ impl Channel {
             threshold_shift: reader.or(shift, 0.0)?,
             mobility_factor: reader.or(&["mulu0"], 1.0)?,
         })
+    }
+
+    pub(crate) fn field(&mut self, name: &str) -> Option<Field<'_>> {
+        let number = match name {
+            "l" => &mut self.length,
+            "w" => &mut self.width,
+            "m" => &mut self.multiplier,
+            "delvto" => &mut self.threshold_shift,
+            "mulu0" => &mut self.mobility_factor,
+            _ => return None,
+        };
+        Some(Field::Number(number))
     }
 
     /// Fails when a changed size belongs to another bin of the model than
@@ -80,6 +164,19 @@ impl Junctions {
             source_squares: magnitude(reader, "nrs")?,
         })
     }
+
+    pub(crate) fn field(&mut self, name: &str) -> Option<Field<'_>> {
+        let open = match name {
+            "ad" => &mut self.drain_area,
+            "as" => &mut self.source_area,
+            "pd" => &mut self.drain_perimeter,
+            "ps" => &mut self.source_perimeter,
+            "nrd" => &mut self.drain_squares,
+            "nrs" => &mut self.source_squares,
+            _ => return None,
+        };
+        Some(Field::Open(open))
+    }
 }
 
 /// Where the solution starts: `off`, `ic` and its parts.
@@ -100,6 +197,29 @@ impl InitialVoltages {
             voltages[index] = reader.number(&[name])?.or(list.get(index).copied());
         }
         Ok(Self { off, voltages })
+    }
+
+    pub(crate) fn field(&mut self, name: &str) -> Option<Field<'_>> {
+        let index = ["icvds", "icvgs", "icvbs"].iter().position(|known| *known == name)?;
+        Some(Field::Open(&mut self.voltages[index]))
+    }
+
+    /// The first guess for `vgs`, `vds` and `vbs`, with the sign of an n-channel
+    /// transistor with this `threshold`.
+    pub(crate) fn start(&self, polarity: f64, threshold: f64) -> [f64; 3] {
+        match self.voltages {
+            [None, None, None] if self.off => [0.0; 3],
+            // Just conducting.
+            [None, None, None] => [threshold + 0.1, 0.1, 0.0],
+            _ => self.over(polarity, [0.0; 3]),
+        }
+    }
+
+    /// `vgs`, `vds` and `vbs` where they are given, and those of the nodes elsewhere.
+    pub(crate) fn over(&self, polarity: f64, [vgs, vds, vbs]: [f64; 3]) -> [f64; 3] {
+        let or = |given: Option<f64>, node| given.map_or(node, |volts| polarity * volts);
+        let [given_vds, given_vgs, given_vbs] = self.voltages;
+        [or(given_vgs, vgs), or(given_vds, vds), or(given_vbs, vbs)]
     }
 }
 

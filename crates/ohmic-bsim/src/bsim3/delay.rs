@@ -8,8 +8,8 @@ use ohmic_base::Unknown;
 use ohmic_device::{EvalContext, Layout, Stamps};
 use ohmic_models::kit::{Dual, Flow};
 
-use super::card::Partition;
 use super::size::Size;
+use crate::common::Partition;
 
 /// Controls of every flow here: `vgs`, `vds`, `vbs` and one more unknown.
 type Controlled = Flow<4>;
@@ -35,7 +35,7 @@ pub(super) struct Filling<'a> {
     pub(super) offset: [f64; 3],
     pub(super) size: &'a Size,
     pub(super) multiplier: f64,
-    pub(super) partition: Partition,
+    pub(super) partition: Option<Partition>,
     pub(super) is_forward: bool,
     /// Current of one transistor from drain to source, and the charge of its
     /// channel on drain and source.
@@ -75,11 +75,7 @@ impl Filling<'_> {
         if channel.value.abs() > EMPTY * self.size.oxide_farads() {
             return self.drain / channel;
         }
-        let acting_drain = match self.partition {
-            Partition::Forty => 0.4,
-            Partition::Even => 0.5,
-            Partition::Source | Partition::None => 0.0,
-        };
+        let acting_drain = self.partition.map_or(0.0, Partition::drain_share);
         Dual::constant(if self.is_forward { acting_drain } else { 1.0 - acting_drain })
     }
 }

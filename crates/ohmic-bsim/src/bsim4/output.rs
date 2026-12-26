@@ -6,10 +6,10 @@
 
 use ohmic_models::kit::Dual;
 
-use super::maths::{LARGEST, LARGEST_EXPONENT, SMALLEST, barrier_at};
+use super::maths::barrier_at;
 use super::saturation::Limit;
 use super::setup::Setup;
-use super::threshold::lift;
+use crate::common::{LARGEST, LARGEST_EXPONENT, SMALLEST, above_a_twentieth, lift};
 use crate::version::Bsim4;
 
 /// Smoothness of the limit by the velocity at the source.
@@ -131,7 +131,7 @@ impl Output {
         if self.pdiblcb == 0.0 {
             return voltage;
         }
-        voltage * lift(super::maths::body_factor(at.bulk * self.pdiblcb))
+        voltage * lift(above_a_twentieth(at.bulk * self.pdiblcb).recip())
     }
 
     /// Factor on the current by the modulation of the length.

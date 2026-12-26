@@ -10,9 +10,9 @@ use ohmic_models::kit::{Depletion, Dual};
 
 use super::card::JunctionCard;
 use super::geometry::Diffusion;
-use super::maths::{LARGEST_EXPONENT, SMALLEST, exp_wide};
+use super::maths::exp_wide;
 use super::setup::Setup;
-use crate::common::exp_continued;
+use crate::common::{LARGEST_EXPONENT, SMALLEST, exp_continued};
 use crate::version::Bsim4;
 
 /// Current without an area in version 4.5, in amperes.

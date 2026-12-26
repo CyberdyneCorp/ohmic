@@ -1,12 +1,10 @@
 //! Parameters of one BSIM4 element.
 
 use ohmic_base::SimResult;
-use ohmic_device::{ElementSpec, Tunable};
-use ohmic_models::kit::{
-    CELSIUS, InstanceTemperature, Reader, above_zero, device_error, finite, not_negative,
-};
+use ohmic_device::ElementSpec;
+use ohmic_models::kit::{InstanceTemperature, Reader, device_error};
 
-use crate::common::{Channel, InitialVoltages, Junctions, magnitude, switch};
+use crate::common::{Adjustable, Channel, Field, InitialVoltages, Junctions, magnitude, switch};
 use crate::version::Bsim4;
 
 /// What an `M` element with a BSIM4 card gives. `None` leaves the choice to
@@ -110,95 +108,51 @@ impl Instance {
             // It only matters for the choice of a bin, which was made before.
             r.number(&["wnflag"])?;
         }
-        if instance.fingers < 1.0 {
-            return Err(reader.error(format!("`nf` = {} must be 1 or more", instance.fingers)));
-        }
+        instance.check_fingers(&spec.name)?;
         reader.finish(&[])?;
         Ok(instance)
     }
+
+    pub(crate) fn check_fingers(&self, element: &str) -> SimResult<()> {
+        if self.fingers >= 1.0 {
+            return Ok(());
+        }
+        Err(device_error(element, format!("`nf` = {} must be 1 or more", self.fingers)))
+    }
 }
 
-/// Instance parameters that are always a number.
-type Number = fn(&mut Instance) -> &mut f64;
-const NUMBERS: [(&str, Number); 13] = [
-    ("l", |own| &mut own.channel.length),
-    ("w", |own| &mut own.channel.width),
-    ("m", |own| &mut own.channel.multiplier),
-    ("nf", |own| &mut own.fingers),
-    ("delvto", |own| &mut own.channel.threshold_shift),
-    ("delvt0", |own| &mut own.channel.threshold_shift),
-    ("mulu0", |own| &mut own.channel.mobility_factor),
-    ("sa", |own| &mut own.surroundings.edges[0]),
-    ("sb", |own| &mut own.surroundings.edges[1]),
-    ("sc", |own| &mut own.surroundings.well_distance),
-    ("mult_i", |own| &mut own.factors.current),
-    ("mult_q", |own| &mut own.factors.charge),
-    ("mult_fn", |own| &mut own.factors.flicker),
-];
-
-/// Those that may be left open.
-type Open = fn(&mut Instance) -> &mut Option<f64>;
-const OPEN: [(&str, Open); 11] = [
-    ("ad", |own| &mut own.junctions.drain_area),
-    ("as", |own| &mut own.junctions.source_area),
-    ("pd", |own| &mut own.junctions.drain_perimeter),
-    ("ps", |own| &mut own.junctions.source_perimeter),
-    ("nrd", |own| &mut own.junctions.drain_squares),
-    ("nrs", |own| &mut own.junctions.source_squares),
-    ("sd", |own| &mut own.surroundings.finger_distance),
-    ("sca", |own| &mut own.surroundings.well[0]),
-    ("scb", |own| &mut own.surroundings.well[1]),
-    ("scc", |own| &mut own.surroundings.well[2]),
-    ("xgw", |own| &mut own.gate_contact_distance),
-];
-
-impl Instance {
-    /// Changes the parameter `name` of the element `element`. Returns false when
-    /// there is none that can change.
-    pub(crate) fn set(&mut self, element: &str, name: &str, value: f64) -> SimResult<bool> {
-        if self.temperature.set(name, value) {
-            return Ok(true);
-        }
-        let value = match name {
-            "l" | "w" | "m" => above_zero(element, name, value)?,
-            "nf" if value < 1.0 => {
-                return Err(device_error(element, format!("`nf` = {value} must be 1 or more")));
+impl Adjustable for Instance {
+    fn field(&mut self, name: &str) -> Option<Field<'_>> {
+        let Self { channel, junctions, initial, surroundings, factors, .. } = self;
+        let number = match name {
+            "delvt0" => &mut channel.threshold_shift,
+            "nf" => &mut self.fingers,
+            "sa" => &mut surroundings.edges[0],
+            "sb" => &mut surroundings.edges[1],
+            "sc" => &mut surroundings.well_distance,
+            "mult_i" => &mut factors.current,
+            "mult_q" => &mut factors.charge,
+            "mult_fn" => &mut factors.flicker,
+            _ => {
+                let open = match name {
+                    "sd" => &mut surroundings.finger_distance,
+                    "sca" => &mut surroundings.well[0],
+                    "scb" => &mut surroundings.well[1],
+                    "scc" => &mut surroundings.well[2],
+                    "xgw" => &mut self.gate_contact_distance,
+                    _ => {
+                        let common = channel.field(name).or(junctions.field(name));
+                        return common.or(initial.field(name));
+                    }
+                };
+                return Some(Field::Open(open));
             }
-            "ad" | "as" | "pd" | "ps" | "nrd" | "nrs" => not_negative(element, name, value)?,
-            _ => finite(element, name, value)?,
         };
-        if let Some((_, number)) = NUMBERS.iter().find(|(known, _)| *known == name) {
-            *number(self) = value;
-        } else if let Some((_, open)) = OPEN.iter().find(|(known, _)| *known == name) {
-            *open(self) = Some(value);
-        } else {
-            return Ok(false);
-        }
-        Ok(true)
+        Some(Field::Number(number))
     }
 
-    /// The value of the parameter `name`, if it has one.
-    pub(crate) fn get(&self, name: &str) -> Option<f64> {
-        let mut own = *self;
-        if name == "temp" {
-            return Some(own.temperature.kelvin() - CELSIUS);
-        }
-        let number = NUMBERS.iter().find(|(known, _)| *known == name);
-        let number = number.map(|(_, number)| *number(&mut own));
-        let open = OPEN.iter().find(|(known, _)| *known == name);
-        number.or_else(|| open.and_then(|(_, open)| *open(&mut own)))
-    }
-
-    /// The parameters that `.sens` varies, except `m` and the temperature.
-    pub(crate) fn tunables(&self) -> Vec<Tunable> {
-        let always = ["l", "w"].into_iter();
-        let given = OPEN.iter().map(|(name, _)| *name).chain(["delvto", "mulu0", "sa", "sb", "sc"]);
-        let changed = |name: &&str| {
-            let usual = if *name == "mulu0" { 1.0 } else { 0.0 };
-            self.get(name).is_some_and(|value| value != usual)
-        };
-        let names = always.chain(given.filter(changed));
-        names.filter_map(|name| Some(Tunable::new(name, self.get(name)?))).collect()
+    fn temperature(&mut self) -> &mut InstanceTemperature {
+        &mut self.temperature
     }
 }
 

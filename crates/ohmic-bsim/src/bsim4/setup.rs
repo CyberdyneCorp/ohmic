@@ -10,11 +10,10 @@ use super::card::Card;
 use super::instance::Instance;
 use super::maths::barrier_at;
 use super::oxide::Measurement;
-use super::poly::effective_gate;
 use super::size::Size;
 use super::sized::Sized;
 use crate::common::constants::{BOLTZMANN_VOLTAGE, CHARGE, VACUUM};
-use crate::common::exp_continued;
+use crate::common::{Polysilicon, above_three_eighths, exp_continued};
 use crate::version::Bsim4;
 
 /// Keeps the effects of stress away from zero.
@@ -253,6 +252,16 @@ impl<'a> Setup<'a> {
         self.lowest_bulk = self.lowest_bulk.min(self.p.vbm);
     }
 
+    /// The gate above a channel with the surface potential `phi`.
+    pub(super) fn gate(&self, phi: f64) -> Polysilicon {
+        Polysilicon {
+            onset: self.vfb + phi,
+            doping: self.p.ngate,
+            charge: ohmic_models::kit::CHARGE * self.card.oxide.gate,
+            capacitance: self.card.oxide.capacitance,
+        }
+    }
+
     /// Threshold voltage as an n-channel transistor has it, above the flat
     /// band and the surface potential.
     pub(super) fn body_drop(&self, phi: f64) -> f64 {
@@ -296,7 +305,7 @@ impl<'a> Setup<'a> {
     pub(super) fn swing_at_rest(&self, barrier: f64) -> f64 {
         let junction = self.card.oxide.substrate / self.depletion;
         let traps = self.p.nfactor * junction + self.p.cdsc * barrier + self.p.cit;
-        swing(Dual::<0>::constant(traps / self.card.oxide.capacitance)).value
+        above_three_eighths(Dual::<0>::constant(traps / self.card.oxide.capacitance)).value
     }
 
     /// Physical thickness of the oxide that has the thickness `eot` when it is
@@ -307,13 +316,7 @@ impl<'a> Setup<'a> {
         let thermal = BOLTZMANN_VOLTAGE * at.temperature;
         let vbi = thermal * (p.nsd * p.ndep / (self.density * self.density)).ln();
         let phi = thermal * (p.ndep / self.density).ln() + p.phin + 0.4;
-        let gate = effective_gate(
-            Dual::<0>::constant(at.voltage),
-            self.vfb + phi,
-            p.ngate,
-            oxide.gate,
-            oxide.capacitance,
-        );
+        let gate = self.gate(phi).effective(Dual::<0>::constant(at.voltage));
         let length = self.barrier_length();
         let short = barrier_at(p.dvt1 * at.length / length);
         let narrow = barrier_at(p.dvt1w * at.width * at.length / length);
@@ -343,11 +346,6 @@ impl<'a> Setup<'a> {
         }
         thickness
     }
-}
-
-/// The subthreshold factor `1 + x`, which stays positive for negative `x`.
-pub(super) fn swing<const N: usize>(x: Dual<N>) -> Dual<N> {
-    if x.value >= -0.5 { x + 1.0 } else { (x * 3.0 + 1.0) / (x * 8.0 + 3.0) }
 }
 
 /// Resistances of source and drain, with their lowest values.

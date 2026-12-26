@@ -9,7 +9,7 @@ use ohmic_models::kit::{CELSIUS, Reader};
 
 use super::parameters::{Defaults, Scales};
 use crate::common::constants::{OXIDE, PI};
-use crate::common::{Scaled, switch};
+use crate::common::{Partition, Scaled, switch};
 use crate::version::Bsim3;
 
 /// Dopings above these are in 1/m^3, all others in 1/cm^3.
@@ -116,19 +116,6 @@ pub(super) struct NoiseCard {
     pub(super) length_offset: f64,
 }
 
-/// How the charge of the channel is shared between source and drain: `xpart`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Partition {
-    /// Below 0: the channel has no charge.
-    None,
-    /// Below 0.5: 40 % on the drain.
-    Forty,
-    /// 0.5.
-    Even,
-    /// Above 0.5: all on the source.
-    Source,
-}
-
 /// A parsed model card.
 #[derive(Clone, Debug)]
 pub(super) struct Card {
@@ -137,7 +124,7 @@ pub(super) struct Card {
     pub(super) polarity: f64,
     pub(super) mobility_law: i32,
     pub(super) charge_law: i32,
-    pub(super) partition: Partition,
+    pub(super) partition: Option<Partition>,
     /// Defaults of the elements: `nqsmod` and `acnqsmod`.
     pub(super) transient_nqs: i32,
     pub(super) small_signal_nqs: i32,
@@ -201,7 +188,7 @@ impl Card {
             polarity,
             mobility_law,
             charge_law: switch(r, "capmod", &[0, 1, 2, 3])?.unwrap_or(3),
-            partition: partition(r.or(&["xpart"], 0.0)?),
+            partition: Partition::of(r.or(&["xpart"], 0.0)?),
             transient_nqs: switch(r, "nqsmod", &[0, 1])?.unwrap_or(0),
             small_signal_nqs: if is_newest {
                 switch(r, "acnqsmod", &[0, 1])?.unwrap_or(0)
@@ -257,18 +244,6 @@ fn given(r: &mut Reader<'_>) -> SimResult<Given> {
         vth0: has(&["vth0", "vtho"])?,
         vfb: has(&["vfb"])?,
     })
-}
-
-fn partition(xpart: f64) -> Partition {
-    if xpart < 0.0 {
-        Partition::None
-    } else if xpart < 0.5 {
-        Partition::Forty
-    } else if xpart > 0.5 {
-        Partition::Source
-    } else {
-        Partition::Even
-    }
 }
 
 /// The laws of length and width, each for the current and the charge.

@@ -9,14 +9,13 @@ use ohmic_device::{
     Stamps, Tunable,
 };
 use ohmic_models::kit::{
-    CELSIUS, Controls, Dual, NoiseList, Series, Star, Totals, Written, above_zero, multiplier,
-    not_negative, report, same_nodes,
+    Controls, Dual, NoiseList, Series, Star, Totals, Written, report, same_nodes,
 };
 use ohmic_models::limit;
 
 use super::card::Card;
 use super::channel::Channel;
-use super::charge::{Charges, channel_charges, overlap_charge};
+use super::charge::{channel_charges, overlap_charge};
 use super::checks;
 use super::delay::{Filling, Filter, MissingCharge, Nodes};
 use super::diffusion::regions;
@@ -24,14 +23,10 @@ use super::instance::Instance;
 use super::junction::Junction;
 use super::noise::Source;
 use super::size::Size;
-use crate::common::Mode;
+use crate::common::{
+    Adjustable, BULK, Charges, DRAIN, GATE, Mode, bulk_voltages, from_bulk, from_drain,
+};
 use crate::version::{Bsim3, Version};
-
-/// Positions of the nodes around the source, in the order of the controls
-/// `vgs`, `vds` and `vbs`.
-const GATE: usize = 0;
-const DRAIN: usize = 1;
-const BULK: usize = 2;
 
 /// `kT/q` at 27 °C, and the voltage of a small junction above which its steps
 /// are limited, in volts.
@@ -170,39 +165,18 @@ impl Transistor {
         Ok(())
     }
 
-    /// Starting guess for `vgs`, `vds` and `vbs`.
-    fn start(&self) -> [f64; 3] {
-        let initial = &self.instance.initial;
-        match initial.voltages {
-            [None, None, None] if initial.off => [0.0; 3],
-            // Just conducting.
-            [None, None, None] => [self.law.size.threshold + 0.1, 0.1, 0.0],
-            _ => self.given([0.0; 3]),
-        }
-    }
-
-    /// `vgs`, `vds` and `vbs` from the `ic` parameters, or from the nodes.
-    fn given(&self, [vgs, vds, vbs]: [f64; 3]) -> [f64; 3] {
-        let or = |given: Option<f64>, node| given.map_or(node, |v| self.controls.polarity * v);
-        let [given_vds, given_vgs, given_vbs] = self.instance.initial.voltages;
-        [or(given_vgs, vgs), or(given_vds, vds), or(given_vbs, vbs)]
-    }
-
     /// The currents at these voltages.
     fn point(&self, at: [f64; 3], gmin: f64) -> Point {
         let (mode, seen) = Mode::of(at);
         let channel = Channel::new(&self.card, &self.law.size, seen);
         let current = mode.by_source(channel.current);
-        let [source, drain] = &self.law.junctions;
-        let [vbs, vbd] = bulk_voltages(at);
+        let volts = bulk_voltages(at);
+        let junction = |end: usize| self.law.junctions[end].current(volts[end], gmin);
         Point {
             mode,
             current: if mode == Mode::Forward { current } else { -current },
             substrate: mode.by_source(channel.substrate),
-            junctions: [
-                on_bulk_source(source.current(vbs, gmin)),
-                on_bulk_drain(drain.current(vbd, gmin)),
-            ],
+            junctions: from_bulk([junction(0), junction(1)]),
             channel,
         }
     }
@@ -226,16 +200,11 @@ impl Transistor {
             overlap_charge(card.charge_law, constant, lightly_doped, size.p.ckappa, volts)
         };
         let over_source = over(to_source, size.p.cgsl, vgs).lift::<3>([GATE]);
-        let over_drain = over(to_drain, size.p.cgdl, vgs - vds);
-        let over_drain = Dual {
-            value: over_drain.value,
-            slope: [over_drain.slope[0], -over_drain.slope[0], 0.0],
-        };
+        let over_drain = from_drain(over(to_drain, size.p.cgdl, vgs - vds), GATE);
         let over_bulk = Dual { value: to_bulk * (vgs - vbs), slope: [to_bulk, 0.0, -to_bulk] };
-        let [source_law, drain_law] = &self.law.junctions;
-        let [vbs, vbd] = bulk_voltages(at);
-        let junctions =
-            [on_bulk_source(source_law.charge(vbs)), on_bulk_drain(drain_law.charge(vbd))];
+        let volts = bulk_voltages(at);
+        let junction = |end: usize| self.law.junctions[end].charge(volts[end]);
+        let junctions = from_bulk([junction(0), junction(1)]);
         Stored {
             channel,
             of_channel: [gate, drain, bulk],
@@ -264,19 +233,6 @@ impl Transistor {
     }
 }
 
-/// Voltages from the bulk to source and drain.
-fn bulk_voltages([_, vds, vbs]: [f64; 3]) -> [Dual<1>; 2] {
-    [Dual::variables([vbs])[0], Dual::variables([vbs - vds])[0]]
-}
-
-fn on_bulk_source(flow: Dual<1>) -> Dual<3> {
-    flow.lift::<3>([BULK])
-}
-
-fn on_bulk_drain(flow: Dual<1>) -> Dual<3> {
-    Dual { value: flow.value, slope: [0.0, -flow.slope[0], flow.slope[0]] }
-}
-
 impl DeviceModel for Transistor {
     fn name(&self) -> &str {
         &self.name
@@ -288,11 +244,12 @@ impl DeviceModel for Transistor {
     }
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        let (initial, polarity) = (&self.instance.initial, self.controls.polarity);
         let bias = self.controls.bias(
             cx,
             out,
-            self.start(),
-            |new| self.given(new),
+            initial.start(polarity, self.law.size.threshold),
+            |new| initial.over(polarity, new),
             |new, old| {
                 let threshold = cx.state[self.threshold.index()];
                 limit::transistor(new, old, threshold, THERMAL, [CRITICAL; 2])
@@ -301,7 +258,6 @@ impl DeviceModel for Transistor {
         let point = self.point(bias.at, cx.gmin);
         out.save(self.threshold, point.channel.threshold.value);
         let m = self.instance.channel.multiplier;
-        let polarity = self.controls.polarity;
         let mut currents = Totals::new(&bias.offset);
         currents.add_to_centre(DRAIN, point.current * m);
         currents.add_to_centre(BULK, point.junctions[0] * m);
@@ -346,7 +302,7 @@ impl DeviceModel for Transistor {
             channel: &point.channel,
             gate,
             drain,
-            inversion: charges.inversion,
+            inversion: charges.channel().value.abs(),
             kelvin,
         }
         .noise();
@@ -365,8 +321,7 @@ impl DeviceModel for Transistor {
 
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
         let mut next = self.clone();
-        if !next.set_size(name, value)?
-            && !next.instance.temperature.set(name, value)
+        if !next.instance.set(&self.name, name, value)?
             && !next.card.change(name, value, |card| self.read_card(card))?
         {
             return Ok(false);
@@ -379,37 +334,22 @@ impl DeviceModel for Transistor {
     }
 
     fn tunables(&self) -> Vec<Tunable> {
-        let channel = &self.instance.channel;
-        let mut list = vec![Tunable::new("w", channel.width), Tunable::new("l", channel.length)];
-        list.extend(multiplier(channel.multiplier));
-        let junctions = &self.instance.junctions;
-        let given = [
-            ("ad", junctions.drain_area),
-            ("as", junctions.source_area),
-            ("pd", junctions.drain_perimeter),
-            ("ps", junctions.source_perimeter),
-        ];
-        let given = given.into_iter().filter_map(|(name, size)| Some((name, size?)));
-        list.extend(
-            given.filter(|(_, size)| *size != 0.0).map(|(name, size)| Tunable::new(name, size)),
-        );
-        list.push(Tunable::new("temp", self.instance.temperature.kelvin() - CELSIUS));
+        let mut list = self.instance.tunables(&[]);
         list.extend(self.card.tunables());
         list
     }
 
     /// Voltages, currents and charges have the sign of an n-channel device,
     /// and what belongs to the channel is seen from the end that acts as the
-    /// source, as in ngspice. `id`, `ig`, `is` and `ib` are the currents into
-    /// the terminals.
+    /// source. `id` is the current of the channel alone. ngspice has the same.
     fn query(&self, name: &str, cx: &EvalContext<'_>) -> Option<f64> {
+        if let Some(value) = self.instance.get(name) {
+            return Some(value);
+        }
         let (at, point) = self.operating_point(cx);
         let m = self.instance.channel.multiplier;
         let ([vgs, vds, vbs], [ibs, ibd]) = (at, point.junctions);
         let [gm, gds, gmbs] = point.channel.current.slope;
-        let is_forward = point.mode == Mode::Forward;
-        let substrate = point.channel.substrate.value;
-        let into_drain = if is_forward { substrate } else { 0.0 };
         match name {
             "vgs" => Some(vgs),
             "vds" => Some(vds),
@@ -417,23 +357,16 @@ impl DeviceModel for Transistor {
             "vbd" => Some(vbs - vds),
             "vth" | "von" => Some(point.channel.threshold.value),
             "vdsat" => Some(point.channel.saturation.value),
-            "id" => Some(m * (point.current.value + into_drain - ibd.value)),
-            "ig" => Some(0.0),
-            "ib" => Some(m * (ibs.value + ibd.value - substrate)),
-            "is" => Some(m * (substrate - into_drain - point.current.value - ibs.value)),
+            "id" => Some(m * point.channel.current.value),
             "ibs" => Some(m * ibs.value),
             "ibd" => Some(m * ibd.value),
-            "isub" => Some(m * substrate),
+            "isub" => Some(m * point.channel.substrate.value),
             "gm" => Some(m * gm),
             "gds" => Some(m * gds),
             "gmb" | "gmbs" => Some(m * gmbs),
-            "gbs" => Some(m * ibs.slope[2]),
-            "gbd" => Some(m * ibd.slope[2]),
-            "temp" => Some(self.instance.temperature.kelvin() - CELSIUS),
-            _ => self
-                .stored(name, at, &point)
-                .map(|value| m * value)
-                .or_else(|| self.parameter(name)),
+            "gbs" => Some(m * ibs.slope[BULK]),
+            "gbd" => Some(m * ibd.slope[BULK]),
+            _ => self.stored(name, at, &point).map(|value| m * value),
         }
     }
 }
@@ -489,7 +422,7 @@ impl Transistor {
     /// A charge or a capacitance of one of the parallel transistors by name.
     fn stored(&self, name: &str, at: [f64; 3], point: &Point) -> Option<f64> {
         let stored = self.charges(at, point);
-        let Charges { gate, bulk, drain, .. } = stored.channel;
+        let Charges { gate, bulk, drain } = stored.channel;
         let by_source = |charge: Dual<3>| -charge.slope.iter().sum::<f64>();
         Some(match name {
             "qg" => stored.nodes[GATE].value,
@@ -508,50 +441,5 @@ impl Transistor {
             "capbd" => stored.junctions[1].slope[BULK],
             _ => return None,
         })
-    }
-
-    /// An instance parameter by name.
-    fn parameter(&self, name: &str) -> Option<f64> {
-        let Instance { channel, junctions, initial, .. } = &self.instance;
-        let resistance = |siemens: f64| if siemens > 0.0 { 1.0 / siemens } else { 0.0 };
-        match name {
-            "w" => Some(channel.width),
-            "l" => Some(channel.length),
-            "m" => Some(channel.multiplier),
-            "delvto" => Some(channel.threshold_shift),
-            "mulu0" => Some(channel.mobility_factor),
-            "ad" => Some(junctions.drain_area.unwrap_or(0.0)),
-            "as" => Some(junctions.source_area.unwrap_or(0.0)),
-            "pd" => Some(junctions.drain_perimeter.unwrap_or(0.0)),
-            "ps" => Some(junctions.source_perimeter.unwrap_or(0.0)),
-            "nrd" => junctions.drain_squares,
-            "nrs" => junctions.source_squares,
-            "rd" => Some(resistance(self.law.conductances[0])),
-            "rs" => Some(resistance(self.law.conductances[1])),
-            "icvds" => initial.voltages[0],
-            "icvgs" => initial.voltages[1],
-            "icvbs" => initial.voltages[2],
-            _ => None,
-        }
-    }
-
-    /// Changes a size or another parameter of the element. Returns false for
-    /// any other name.
-    fn set_size(&mut self, name: &str, value: f64) -> SimResult<bool> {
-        let element = &self.name;
-        let Instance { channel, junctions, .. } = &mut self.instance;
-        match name {
-            "w" => channel.width = above_zero(element, name, value)?,
-            "l" => channel.length = above_zero(element, name, value)?,
-            "m" => channel.multiplier = above_zero(element, name, value)?,
-            "delvto" => channel.threshold_shift = value,
-            "mulu0" => channel.mobility_factor = value,
-            "ad" => junctions.drain_area = Some(not_negative(element, name, value)?),
-            "as" => junctions.source_area = Some(not_negative(element, name, value)?),
-            "pd" => junctions.drain_perimeter = Some(not_negative(element, name, value)?),
-            "ps" => junctions.source_perimeter = Some(not_negative(element, name, value)?),
-            _ => return Ok(false),
-        }
-        Ok(true)
     }
 }

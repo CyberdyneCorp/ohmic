@@ -7,8 +7,8 @@ use ohmic_models::kit::{BOLTZMANN, CHARGE, Dual};
 
 use super::card::NoiseCard;
 use super::laws::Currents;
-use super::maths::saturate;
 use super::setup::Setup;
+use crate::common::saturate;
 use crate::version::Bsim4;
 
 /// Smoothness of the change to saturation in volts.

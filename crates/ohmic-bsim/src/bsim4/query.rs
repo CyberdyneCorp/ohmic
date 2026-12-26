@@ -6,14 +6,14 @@ use ohmic_device::EvalContext;
 use ohmic_models::kit::Dual;
 
 use super::device::Transistor;
-use crate::common::Mode;
+use crate::common::{Mode, bulk_voltages};
 
 impl Transistor {
     /// The voltages of the source and drain junctions, from the solver.
-    fn junction_voltages(&self, cx: &EvalContext<'_>, [_, vds, vbs]: [f64; 3]) -> [f64; 2] {
+    fn junction_voltages(&self, cx: &EvalContext<'_>, at: [f64; 3]) -> [f64; 2] {
         match &self.nodes.body {
             Some(body) => body.controls.each_ref().map(|controls| controls.voltages(cx)[0]),
-            None => [vbs, vbs - vds],
+            None => bulk_voltages(at),
         }
     }
 

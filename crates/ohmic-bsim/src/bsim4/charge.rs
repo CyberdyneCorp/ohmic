@@ -6,31 +6,19 @@
 use ohmic_models::kit::Dual;
 
 use super::channel::{Centroid, Flowing, Subthreshold};
-use super::maths::{saturate, smooth_max, soft_plus};
+use super::maths::soft_plus;
 use super::setup::Setup;
-use super::threshold::lift;
 use super::tunnel::ACCUMULATION;
-use crate::common::exp_clamped;
-
-/// Smoothness of the change to saturation in volts.
-const SATURATION: f64 = 0.02;
-
-/// Smoothness of the change of the overlaps in volts.
-const OVERLAP: f64 = 0.02;
-
-/// Charges in coulombs, seen from the end that acts as the source.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Charges {
-    pub(super) gate: Dual<3>,
-    pub(super) bulk: Dual<3>,
-    pub(super) drain: Dual<3>,
-}
+use crate::common::{
+    Charges, LightlyDoped, Partition, Regions, SMOOTHNESS, depletion, exp_clamped, inversion, lift,
+    saturate, smooth_max,
+};
 
 /// The law of `capmod` with its constants.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ChannelCharge {
     law: Law,
-    division: Division,
+    partition: Partition,
     /// Capacitance of the oxide of all fingers in F.
     whole: f64,
     /// Body effect in V½, and the bulk charge of short channels.
@@ -78,24 +66,11 @@ struct Depth {
     start: f64,
 }
 
-/// How the charge of the channel divides between source and drain: `xpart`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Division {
-    /// 40 % at the drain in saturation.
-    Forty,
-    Half,
-    /// None at the drain in saturation.
-    Zero,
-}
-
 impl ChannelCharge {
     /// `None` when `xpart` turns the charges off.
     pub(super) fn new(setup: &Setup<'_>) -> Option<Self> {
         let (card, p, size) = (setup.card, &setup.p, &setup.size);
-        let xpart = card.channel.xpart;
-        if xpart < 0.0 {
-            return None;
-        }
+        let partition = card.channel.partition?;
         let flat = setup.flat_band();
         let turn_on = if card.choices.unified_charge {
             let offset = p.voffcv + card.channel.voffcvl / size.leff;
@@ -111,13 +86,7 @@ impl ChannelCharge {
         let area = size.weff_cv * size.leff_cv * size.fingers;
         Some(Self {
             law,
-            division: if xpart > 0.5 {
-                Division::Zero
-            } else if xpart < 0.5 {
-                Division::Forty
-            } else {
-                Division::Half
-            },
+            partition,
             whole: card.oxide.capacitance * area,
             body_effect: setup.k1ox,
             short: 1.0 + (p.clc / size.leff_cv).powf(p.cle),
@@ -133,8 +102,14 @@ impl ChannelCharge {
             Law::Piecewise { flat, phi } => {
                 let bulk = if bulk.value < 0.0 { vbs } else { bulk };
                 let threshold = lift(at.body.root * self.body_effect) + (flat + phi);
-                let over = [at.gate - bulk - flat, at.gate - threshold];
-                return self.piecewise(over, at.gate - (flat + phi), bulk_charge, vds);
+                let regions = Regions {
+                    above_flat_band: at.gate - bulk - flat,
+                    drive: at.gate - threshold,
+                    on_oxide: at.gate - (flat + phi),
+                    drain: vds,
+                };
+                let charges = regions.charges(self.partition, self.body_effect, bulk_charge);
+                return charges.scaled(Dual::constant(self.whole));
             }
             Law::Smooth { flat, turn_on } => (flat, turn_on, None),
             Law::Thick { flat, turn_on, depth } => (flat, turn_on, Some(depth)),
@@ -146,7 +121,7 @@ impl ChannelCharge {
         let depleted = self.over_depletion(over + accumulated - drive);
         let below = depleted - accumulated;
         // Inversion.
-        let (below, inversion, inverted) = match &depth {
+        let (below, farads, inverted) = match &depth {
             None => (below * self.whole, Dual::constant(self.whole), drive),
             Some(depth) => (
                 below * depth.below(over) * self.whole,
@@ -154,24 +129,8 @@ impl ChannelCharge {
                 depth.inverted(drive),
             ),
         };
-        let vdseff = saturate(vds, inverted / bulk_charge, SATURATION);
-        let drop = bulk_charge * vdseff;
-        let slope = (inverted - drop * 0.5 + 1e-20) * 12.0;
-        let share = drop / slope;
-        let channel = inversion * (inverted - drop * (0.5 - share));
-        let bulk = inversion * (1.0 - bulk_charge) * vdseff * (0.5 - share);
-        let source = match self.division {
-            Division::Half => channel * 0.5,
-            Division::Zero => inversion * (inverted * 0.5 + drop * (0.25 - share * 0.5)),
-            Division::Forty => {
-                let square = drop.square();
-                let sum = inverted
-                    * (square * (2.0 / 3.0) + inverted * (inverted - drop * (4.0 / 3.0)))
-                    - square * drop * (2.0 / 15.0);
-                inversion * sum / slope.square() * 72.0
-            }
-        };
-        Charges { gate: channel - bulk + below, bulk: bulk - below, drain: source - channel }
+        let vdseff = saturate(vds, inverted / bulk_charge, SMOOTHNESS);
+        inversion(self.partition, inverted, bulk_charge, vdseff).scaled(farads).with_surface(below)
     }
 
     /// Voltage over the oxide from the depletion region.
@@ -179,58 +138,7 @@ impl ChannelCharge {
         if self.body_effect == 0.0 {
             return Dual::constant(0.0);
         }
-        if volts.value < 0.0 {
-            return volts;
-        }
-        let half = 0.5 * self.body_effect;
-        ((volts + half * half).sqrt() - half) * self.body_effect
-    }
-
-    /// `capmod=0`. The voltages in `over` are above the flat band and above the
-    /// threshold; `inverted` is above the flat band in inversion.
-    fn piecewise(
-        &self,
-        over: [Dual<3>; 2],
-        inverted: Dual<3>,
-        bulk_charge: Dual<3>,
-        vds: Dual<3>,
-    ) -> Charges {
-        let [flat, drive] = over;
-        let none = Dual::constant(0.0);
-        if flat.value <= 0.0 {
-            let gate = flat * self.whole;
-            return Charges { gate, bulk: -gate, drain: none };
-        }
-        if drive.value <= 0.0 {
-            let gate = self.over_depletion(flat) * self.whole;
-            return Charges { gate, bulk: -gate, drain: none };
-        }
-        let vdsat = drive / bulk_charge;
-        if vdsat.value <= vds.value {
-            let channel = drive * (-2.0 / 3.0 * self.whole);
-            let gate = (inverted - vdsat / 3.0) * self.whole;
-            let share = match self.division {
-                Division::Forty => 0.4,
-                Division::Half => 0.5,
-                Division::Zero => 0.0,
-            };
-            return Charges { gate, bulk: -(gate + channel), drain: channel * share };
-        }
-        let left = vdsat * 2.0 - vds;
-        let share = vds / (left * 3.0);
-        let square = share * vds;
-        let gate = (inverted - (vds - square) * 0.5) * self.whole;
-        let scale = bulk_charge * (0.25 * self.whole);
-        let channel = -scale * (left + square) * 2.0;
-        let drain = match self.division {
-            Division::Half => channel * 0.5,
-            Division::Zero => scale * (vds * 2.0 - left - square * 3.0),
-            Division::Forty => {
-                let sum = (vdsat * 8.0 - vds * 6.0) * vdsat + vds.square() * 1.2;
-                scale * (vds - left - share / left * sum)
-            }
-        };
-        Charges { gate, bulk: -(gate + channel), drain }
+        depletion(self.body_effect, volts)
     }
 }
 
@@ -291,8 +199,8 @@ impl Depth {
 pub(super) struct Overlap {
     /// Constant part in F.
     fixed: f64,
-    /// Lightly doped part: capacitance in F and voltage; `None` for `capmod=0`.
-    light: Option<[f64; 2]>,
+    /// Lightly doped part; `None` for `capmod=0`.
+    light: Option<LightlyDoped>,
 }
 
 impl Overlap {
@@ -303,7 +211,7 @@ impl Overlap {
         let one = |overlap: f64, light: f64, kappa: f64| Self {
             fixed: (overlap + p.cf) * width,
             light: (card.choices.charge != 0 && light != 0.0)
-                .then(|| [light * width, kappa.max(0.02)]),
+                .then(|| LightlyDoped { farads: light * width, scale: kappa.max(0.02) }),
         };
         [one(card.overlap[0], p.cgsl, p.ckappas), one(card.overlap[1], p.cgdl, p.ckappad)]
     }
@@ -312,12 +220,9 @@ impl Overlap {
     pub(super) fn charge(&self, volts: f64) -> Dual<1> {
         let [volts] = Dual::variables([volts]);
         let fixed = volts * self.fixed;
-        let Some([farads, kappa]) = self.light else {
-            return fixed;
-        };
-        let above = volts + OVERLAP;
-        let below = (above - (above.square() + 4.0 * OVERLAP).sqrt()) * 0.5;
-        let depletion = below + ((1.0 - below * (4.0 / kappa)).sqrt() - 1.0) * (0.5 * kappa);
-        fixed + (volts - depletion) * farads
+        match &self.light {
+            None => fixed,
+            Some(light) => fixed + light.smooth_charge(volts),
+        }
     }
 }

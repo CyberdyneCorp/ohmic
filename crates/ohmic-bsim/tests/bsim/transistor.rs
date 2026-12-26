@@ -7,6 +7,12 @@ use ohmic_device::{Circuit, EvalContext, NoiseSource, Stamps, UnknownKind};
 /// Distance between the points of finite differences, in volts.
 const STEP: f64 = 2e-5;
 
+/// Whether `value` is `expected` to `relative`, or to `floor` if that is more.
+pub(crate) fn assert_near(what: &str, value: f64, expected: f64, relative: f64, floor: f64) {
+    let allowed = (relative * expected.abs()).max(floor);
+    assert!((value - expected).abs() <= allowed, "{what}: {value:e}, not {expected:e}");
+}
+
 /// What a transistor adds at one solution. Matrices are by row and column,
 /// ground included.
 pub(crate) struct Loads {
@@ -177,9 +183,26 @@ impl Transistor {
 
     /// The noise sources with these voltages at drain, gate, source and bulk.
     pub(crate) fn noise(&self, terminals: [f64; 4]) -> Vec<NoiseSource> {
-        let (x, loads) = self.solve(terminals);
         let mut sources = Vec::new();
-        let cx = EvalContext {
+        self.at_rest(terminals, |cx| {
+            self.circuit.batches.iter().for_each(|batch| batch.noise(cx, &mut sources));
+        });
+        sources
+    }
+
+    /// What `@m1[name]` is with these voltages at drain, gate, source and bulk.
+    pub(crate) fn query(&self, terminals: [f64; 4], name: &str) -> Option<f64> {
+        let mut value = None;
+        self.at_rest(terminals, |cx| {
+            value = self.circuit.batches.iter().find_map(|batch| batch.query("m1", name, cx));
+        });
+        value
+    }
+
+    /// Calls `ask` with the solution for these voltages.
+    fn at_rest(&self, terminals: [f64; 4], ask: impl FnOnce(&EvalContext<'_>)) {
+        let (x, loads) = self.solve(terminals);
+        ask(&EvalContext {
             x: &x,
             state: &loads.state,
             accepted: Some(&loads.state),
@@ -192,9 +215,7 @@ impl Transistor {
             gmin: self.circuit.options.gmin,
             source_scale: 1.0,
             drives: &[],
-        };
-        self.circuit.batches.iter().for_each(|batch| batch.noise(&cx, &mut sources));
-        sources
+        });
     }
 
     /// Changes a parameter. Returns whether there is one with this name.

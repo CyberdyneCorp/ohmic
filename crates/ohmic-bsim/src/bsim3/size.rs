@@ -10,14 +10,10 @@ use super::card::{Card, Shrink};
 use super::checks;
 use super::parameters::Sized;
 use crate::common::constants::{BOLTZMANN_VOLTAGE, CHARGE, OXIDE, SILICON};
-use crate::common::{Channel, InverseSize};
+use crate::common::{Channel, InverseSize, LARGEST_EXPONENT, Polysilicon, SMALLEST};
 
 /// Temperature that the intrinsic carrier density refers to, in kelvin.
 const REFERENCE: f64 = 300.15;
-/// Least size of the exponent of a short-channel effect.
-const LARGEST: f64 = 34.0;
-/// `exp(-LARGEST)` as rounded in the original.
-const LOWEST: f64 = 1.713_908_431e-15;
 
 /// A channel of one size at one temperature. Lengths are in metres.
 #[derive(Clone, Copy, Debug)]
@@ -139,7 +135,7 @@ fn lowering(x: f64) -> f64 {
 
 /// The same with a least exponent.
 fn bounded_lowering(x: f64) -> f64 {
-    if x > -LARGEST { lowering(x) } else { LOWEST * (1.0 + 2.0 * LOWEST) }
+    if x > -LARGEST_EXPONENT { lowering(x) } else { SMALLEST * (1.0 + 2.0 * SMALLEST) }
 }
 
 impl Size {
@@ -297,6 +293,16 @@ impl Size {
         self.threshold += volts;
         self.flat_band += volts;
         self.flat_band_at_rest += volts;
+    }
+
+    /// The gate, whose depletion lowers its effect.
+    pub(super) fn gate(&self) -> Polysilicon {
+        Polysilicon {
+            onset: self.flat_band + self.surface,
+            doping: self.p.ngate,
+            charge: CHARGE * SILICON,
+            capacitance: self.oxide_capacitance,
+        }
     }
 
     /// Shift of the threshold of a narrow channel per unit of `k3`, in volts.

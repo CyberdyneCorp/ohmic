@@ -28,7 +28,6 @@ mod nodes;
 mod noise;
 mod output;
 mod oxide;
-mod poly;
 mod query;
 mod resistance;
 mod saturation;

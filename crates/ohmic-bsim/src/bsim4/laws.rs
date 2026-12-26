@@ -15,9 +15,8 @@ use super::junction::Junction;
 use super::noise::NoiseLaw;
 use super::resistance::{BodyResistance, GateResistance, OuterResistance};
 use super::setup::Setup;
-use super::threshold::{BULK, DRAIN, GATE};
 use super::tunnel::{BandToBand, Oxide};
-use crate::common::Mode;
+use crate::common::{Charges, GATE, Mode, from_drain};
 
 /// The laws, for one size and temperature.
 #[derive(Clone, Debug)]
@@ -172,25 +171,11 @@ impl Laws {
         };
         let (mode, seen) = Mode::of(at);
         let [_, vds, vbs] = Dual::variables(seen);
-        let charges = law.at(&currents.flowing, vds, vbs);
-        let [gate, bulk, drain] =
-            [charges.gate, charges.bulk, charges.drain].map(|charge| mode.by_source(charge));
+        let Charges { gate, bulk, drain } = law.at(&currents.flowing, vds, vbs);
+        let [gate, bulk, drain] = [gate, bulk, drain].map(|charge| mode.by_source(charge));
         match mode {
             Mode::Forward => [gate, bulk, drain],
             Mode::Reversed => [gate, bulk, -(gate + bulk + drain)],
         }
     }
-}
-
-/// A quantity of the voltage from `point` to the drain, by those to the source.
-pub(super) fn from_drain(quantity: Dual<1>, point: usize) -> Dual<3> {
-    let mut slope = [0.0; 3];
-    slope[point] = quantity.slope[0];
-    slope[DRAIN] = -quantity.slope[0];
-    Dual { value: quantity.value, slope }
-}
-
-/// The current or charge of the junctions at source and drain.
-pub(super) fn from_bulk([source, drain]: [Dual<1>; 2]) -> [Dual<3>; 2] {
-    [source.lift([BULK]), from_drain(drain, BULK)]
 }

@@ -79,7 +79,8 @@ impl Junction {
     }
 
     /// The current at `v` from bulk to the end.
-    pub(super) fn current(&self, v: Dual<1>, gmin: f64) -> Dual<1> {
+    pub(super) fn current(&self, v: f64, gmin: f64) -> Dual<1> {
+        let [v] = Dual::variables([v]);
         let leak = v * gmin;
         if self.saturation <= 0.0 {
             return leak;
@@ -91,7 +92,8 @@ impl Junction {
     }
 
     /// The charge at `v`.
-    pub(super) fn charge(&self, v: Dual<1>) -> Dual<1> {
+    pub(super) fn charge(&self, v: f64) -> Dual<1> {
+        let [v] = Dual::variables([v]);
         let [bottom, edge, gate_edge] = &self.layers;
         bottom.charge(v) + edge.charge(v) + gate_edge.charge(v)
     }

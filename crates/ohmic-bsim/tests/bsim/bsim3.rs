@@ -1,6 +1,6 @@
 //! BSIM3.
 
-use crate::transistor::Transistor;
+use crate::transistor::{Transistor, assert_near};
 
 /// Parameters of the cards in these tests. The rest are defaults.
 const BASE: &str = "tox=9n nch=2.1e17 xj=0.12u vth0=0.62 k1=0.58 k2=-0.012 k3=4 dvt0=2.4 \
@@ -26,12 +26,6 @@ fn card(more: &str) -> String {
     let (kind, more) = more.split_once(' ').unwrap_or((more, ""));
     let sign = if kind == "pmos" { "vth0=-0.62" } else { "" };
     format!("{kind} level=8 {BASE} {sign} {more}")
-}
-
-/// Whether `value` is `expected` to `relative`, or to `floor` if that is more.
-fn assert_near(what: &str, value: f64, expected: f64, relative: f64, floor: f64) {
-    let allowed = (relative * expected.abs()).max(floor);
-    assert!((value - expected).abs() <= allowed, "{what}: {value:e}, not {expected:e}");
 }
 
 const REFERENCES: &[Reference] = &[

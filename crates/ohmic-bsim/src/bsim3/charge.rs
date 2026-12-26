@@ -8,140 +8,54 @@
 
 use ohmic_models::kit::Dual;
 
-use super::card::{Card, Partition};
-use super::channel::{ByBias, Channel, lifted, softplus};
+use super::card::Card;
+use super::channel::{ByBias, Channel, softplus};
 use super::size::Size;
 use crate::common::constants::SILICON;
-use crate::common::exp_clamped;
+use crate::common::{
+    Charges, LightlyDoped, Partition, Regions, SMOOTHNESS, depletion, exp_clamped, inversion, lift,
+    saturate, smooth_max,
+};
 use crate::version::Bsim3;
 
-/// Smoothness of the turn to accumulation, of the edge of saturation and of
-/// the overlap charge, in volts.
-const SMOOTHNESS: f64 = 0.02;
 /// Keeps a division by the gate drive finite, in volts.
 const LEAST: f64 = 1e-20;
 
-/// Charges in coulombs, seen from the end that acts as the source. The source
-/// has the rest.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Charges {
-    pub(super) gate: ByBias,
-    pub(super) bulk: ByBias,
-    pub(super) drain: ByBias,
-    /// Size of the inversion charge, for the noise.
-    pub(super) inversion: f64,
-}
-
-impl Charges {
-    const NONE: Self = Self {
-        gate: Dual::constant(0.0),
-        bulk: Dual::constant(0.0),
-        drain: Dual::constant(0.0),
-        inversion: 0.0,
-    };
-
-    /// The charge of the channel itself, on drain and source.
-    pub(super) fn channel(&self) -> ByBias {
-        -(self.gate + self.bulk)
-    }
-}
-
-/// A channel in inversion, per farad of its oxide.
-struct Inversion {
-    /// Charge on the gate, on the bulk and on the source.
-    gate: ByBias,
-    bulk: ByBias,
-    source: ByBias,
-}
-
-/// Works out the charges of the channel at the drain voltage `vds >= 0`.
+/// Works out the charges of the channel in coulombs at the drain voltage
+/// `vds >= 0`, seen from the end that acts as the source.
 pub(super) fn channel_charges(card: &Card, size: &Size, channel: &Channel, vds: f64) -> Charges {
+    let Some(partition) = card.partition else { return Charges::NONE };
     let drain = Dual { value: vds, slope: [0.0, 1.0, 0.0] };
-    if card.partition == Partition::None {
-        return Charges::NONE;
-    }
-    let oxide = size.oxide_farads();
+    let oxide = Dual::constant(size.oxide_farads());
     if card.charge_law == 0 {
-        return by_region(card.partition, size, channel, drain, oxide);
+        let charges = regions(size, channel, drain);
+        let bulk_charge = lift(channel.body.bulk_charge_at_rest() * size.bulk_charge);
+        return charges.charges(partition, size.k1, bulk_charge).scaled(oxide);
     }
     let layer = Layer::new(size, channel);
     match card.charge_law {
-        1 => layer.simple(card.partition, size, drain, oxide),
-        2 => layer.smooth(card.partition, size, drain, oxide),
-        _ => layer.thick(card, size, channel, drain, oxide),
+        1 => layer.simple(partition, size, drain).scaled(oxide),
+        2 => layer.smooth(partition, size, drain).scaled(oxide),
+        _ => layer.thick(card.release, partition, size, channel, drain).scaled(oxide),
     }
 }
 
-/// `capmod=0`: accumulation, depletion, and inversion below and above the edge
-/// of saturation.
-fn by_region(
-    partition: Partition,
-    size: &Size,
-    channel: &Channel,
-    drain: ByBias,
-    oxide: f64,
-) -> Charges {
+/// The bias for `capmod=0`.
+fn regions(size: &Size, channel: &Channel, drain: ByBias) -> Regions {
     let (p, body) = (&size.p, &channel.body);
     // The body voltage itself where it is negative.
     let bulk = if body.voltage.value < 0.0 {
         Dual { value: channel.body_voltage, slope: [0.0, 0.0, 1.0] }
     } else {
-        lifted(size.surface - body.surface)
+        lift(size.surface - body.surface)
     };
-    let above_flat_band = channel.gate - bulk - p.vfbcv;
     let onset = body.root_surface * size.k1 + (p.vfbcv + size.surface);
-    let drive = channel.gate - lifted(onset);
-    if above_flat_band.value <= 0.0 || drive.value <= 0.0 {
-        let gate = depletion(size.k1, above_flat_band) * oxide;
-        return Charges { gate, bulk: -gate, ..Charges::NONE };
+    Regions {
+        above_flat_band: channel.gate - bulk - p.vfbcv,
+        drive: channel.gate - lift(onset),
+        on_oxide: channel.gate - (p.vfbcv + size.surface),
+        drain,
     }
-    let bulk_charge = lifted(body.bulk_charge_at_rest() * size.bulk_charge);
-    let saturation = drive / bulk_charge;
-    let on_gate = channel.gate - (p.vfbcv + size.surface);
-    if drain.value >= saturation.value {
-        let gate = (on_gate - saturation / 3.0) * oxide;
-        let channel = drive * (-2.0 / 3.0 * oxide);
-        let share = match partition {
-            Partition::Forty => 0.4,
-            Partition::Even => 0.5,
-            Partition::Source | Partition::None => 0.0,
-        };
-        let inversion = channel.value.abs();
-        return Charges { gate, bulk: -(gate + channel), drain: channel * share, inversion };
-    }
-    let reach = saturation * 2.0 - drain;
-    let bend = drain * drain / (reach * 3.0);
-    let gate = (on_gate - (drain - bend) * 0.5) * oxide;
-    let scale = bulk_charge * (0.25 * oxide);
-    let channel = scale * (reach + bend) * -2.0;
-    let on_drain = match partition {
-        Partition::Source | Partition::None => drain * 2.0 - reach - bend * 3.0,
-        Partition::Even => -(reach + bend),
-        Partition::Forty => {
-            let shape =
-                saturation * saturation * 8.0 - saturation * drain * 6.0 + drain * drain * 1.2;
-            drain - reach - drain / (reach * reach * 3.0) * shape
-        }
-    };
-    Charges {
-        gate,
-        bulk: -(gate + channel),
-        drain: scale * on_drain,
-        inversion: channel.value.abs(),
-    }
-}
-
-/// Charge on the gate per farad at `above` the flat-band voltage: the full
-/// oxide in accumulation, and in series with the depletion layer above.
-fn depletion(body_effect: f64, above: ByBias) -> ByBias {
-    if above.value <= 0.0 {
-        return above;
-    }
-    if body_effect == 0.0 {
-        return Dual::constant(0.0);
-    }
-    let half = 0.5 * body_effect;
-    ((above + half * half).sqrt() - half) * body_effect
 }
 
 /// What the laws 1 to 3 share: smooth quantities of the charge at the surface.
@@ -170,67 +84,66 @@ impl Layer {
             scale * softplus(exponent)
         };
         Self {
-            above_flat_band: channel.gate - lifted(bulk) - size.flat_band_at_rest,
+            above_flat_band: channel.gate - lift(bulk) - size.flat_band_at_rest,
             drive,
-            bulk_charge: lifted(body.bulk_charge_at_rest() * size.bulk_charge),
+            bulk_charge: lift(body.bulk_charge_at_rest() * size.bulk_charge),
         }
     }
 
     /// `capmod=1`: the channel is saturated or not.
-    fn simple(&self, partition: Partition, size: &Size, drain: ByBias, oxide: f64) -> Charges {
+    fn simple(&self, partition: Partition, size: &Size, drain: ByBias) -> Charges {
         let Self { drive, bulk_charge, .. } = *self;
         let surface = depletion(size.k1, self.above_flat_band - drive);
         let saturation = drive / bulk_charge;
-        let inversion = if saturation.value < drain.value {
+        let channel = if saturation.value < drain.value {
             let share = match partition {
-                Partition::Source | Partition::None => 2.0 / 3.0,
+                Partition::Source => 2.0 / 3.0,
                 Partition::Forty => 0.4,
                 Partition::Even => 1.0 / 3.0,
             };
-            Inversion {
+            Charges {
                 gate: drive - saturation / 3.0,
                 bulk: (saturation - drive) / 3.0,
-                source: drive * -share,
+                drain: drive * (share - 2.0 / 3.0),
             }
         } else {
-            Inversion::new(partition, drive, bulk_charge, drain)
+            inversion(partition, drive, bulk_charge, drain)
         };
-        inversion.with_surface(surface * oxide, |charge| charge * oxide)
+        channel.with_surface(surface)
     }
 
     /// `capmod=2`: one smooth law for all regions.
-    fn smooth(&self, partition: Partition, size: &Size, drain: ByBias, oxide: f64) -> Charges {
+    fn smooth(&self, partition: Partition, size: &Size, drain: ByBias) -> Charges {
         let Self { drive, bulk_charge, .. } = *self;
-        let across = across_channel(drive / bulk_charge, drain);
-        let inversion = Inversion::new(partition, drive, bulk_charge, across);
-        inversion.with_surface(self.surface(size) * oxide, |charge| charge * oxide)
+        let across = saturate(drain, drive / bulk_charge, SMOOTHNESS);
+        inversion(partition, drive, bulk_charge, across).with_surface(self.surface(size))
     }
 
     /// `capmod=3`: as 2, with the thickness of the charge layer in series with
     /// the oxide.
     fn thick(
         &self,
-        card: &Card,
+        release: Bsim3,
+        partition: Partition,
         size: &Size,
         channel: &Channel,
         drain: ByBias,
-        oxide: f64,
     ) -> Charges {
         let Self { drive, bulk_charge, .. } = *self;
         let raised = drive - self.raised_surface(size);
         // 3.2 lets the drive become negative where the surface potential rises fast.
-        let raised = if card.release >= Bsim3::V3_3 {
+        let raised = if release >= Bsim3::V3_3 {
             let left = raised - 0.001;
             (left + (left * left + drive * 0.004).sqrt()) * 0.5
         } else {
             raised
         };
-        let across = across_channel(raised / bulk_charge, drain);
-        let inversion = Inversion::new(card.partition, raised, bulk_charge, across);
-        let inner = in_series(size, self.inversion_depth(size, channel)) * oxide;
-        let outer = in_series(size, self.accumulation_depth(size)) * oxide;
-        let surface = self.surface(size) * outer;
-        inversion.with_surface(surface, |charge| charge * inner)
+        let across = saturate(drain, raised / bulk_charge, SMOOTHNESS);
+        let inner = in_series(size, self.inversion_depth(size, channel));
+        let outer = in_series(size, self.accumulation_depth(size));
+        inversion(partition, raised, bulk_charge, across)
+            .scaled(inner)
+            .with_surface(self.surface(size) * outer)
     }
 
     /// Charge in accumulation and depletion per farad.
@@ -238,16 +151,9 @@ impl Layer {
         let flat_band = size.flat_band_at_rest;
         // The part of the voltage that accumulates holes, kept smoothly below zero.
         let below = -self.above_flat_band - SMOOTHNESS;
-        let root = (below * below + 4.0 * SMOOTHNESS * flat_band.abs()).sqrt();
-        let accumulated = (below + root) * -0.5;
+        let accumulated = -smooth_max(below, 4.0 * SMOOTHNESS * flat_band.abs());
         let rest = self.above_flat_band - accumulated - self.drive;
-        let depleted = if size.k1 == 0.0 {
-            Dual::constant(0.0)
-        } else if rest.value < 0.0 {
-            rest
-        } else {
-            depletion(size.k1, rest)
-        };
+        let depleted = if size.k1 == 0.0 { Dual::constant(0.0) } else { depletion(size.k1, rest) };
         accumulated + depleted
     }
 
@@ -289,59 +195,6 @@ fn in_series(size: &Size, depth: ByBias) -> ByBias {
     SILICON / (depth * size.oxide_capacitance + SILICON)
 }
 
-/// The part of the drain voltage across the channel, as the charges see it.
-/// Exactly zero without drain voltage.
-fn across_channel(saturation: ByBias, drain: ByBias) -> ByBias {
-    let below = saturation - drain - SMOOTHNESS;
-    let root = (below * below + saturation * (4.0 * SMOOTHNESS)).sqrt();
-    let across = if below.value >= 0.0 {
-        saturation - (below + root) * 0.5
-    } else {
-        // The same without the difference of nearly equal numbers.
-        saturation * (1.0 - 2.0 * SMOOTHNESS / (root - below))
-    };
-    if drain.value == 0.0 {
-        return Dual { value: 0.0, slope: [0.0, across.slope[1], 0.0] };
-    }
-    across
-}
-
-impl Inversion {
-    /// A channel with the voltage `across` it, up to the edge of saturation.
-    fn new(partition: Partition, drive: ByBias, bulk_charge: ByBias, across: ByBias) -> Self {
-        let fall = bulk_charge * across;
-        let mean = drive - fall * 0.5 + LEAST;
-        let bend = across * fall / (mean * 12.0);
-        let gate = drive - across * 0.5 + bend;
-        let bulk = (1.0 - bulk_charge) * (across * 0.5 - bend);
-        let source = match partition {
-            Partition::Source | Partition::None => {
-                fall * fall / (mean * 24.0) - drive * 0.5 - fall * 0.25
-            }
-            Partition::Even => (gate + bulk) * -0.5,
-            Partition::Forty => {
-                let square = fall * fall;
-                let sum = drive * (square * (2.0 / 3.0) + drive * (drive - fall * (4.0 / 3.0)))
-                    - square * fall * (2.0 / 15.0);
-                sum * -0.5 / (mean * mean)
-            }
-        };
-        Self { gate, bulk, source }
-    }
-
-    /// Scales all charges, and adds the charge between gate and bulk.
-    fn with_surface(self, surface: ByBias, scale: impl Fn(ByBias) -> ByBias) -> Charges {
-        let [gate, bulk, source] = [self.gate, self.bulk, self.source].map(&scale);
-        let channel = -(gate + bulk);
-        Charges {
-            gate: gate + surface,
-            bulk: bulk - surface,
-            drain: channel - source,
-            inversion: channel.value.abs(),
-        }
-    }
-}
-
 /// Charge of the gate over one end, where the gate is `voltage` above it.
 /// `constant` is its capacitance in farads, and `lightly_doped` that over the
 /// lightly doped part, which falls with a negative voltage.
@@ -352,19 +205,13 @@ pub(super) fn overlap_charge(
     scale: f64,
     voltage: Dual<1>,
 ) -> Dual<1> {
-    if law == 0 || lightly_doped == 0.0 {
-        return voltage * constant;
+    let fixed = voltage * constant;
+    let doped = LightlyDoped { farads: lightly_doped, scale };
+    match law {
+        _ if lightly_doped == 0.0 => fixed,
+        0 => fixed,
+        1 if voltage.value >= 0.0 => fixed + voltage * lightly_doped,
+        1 => fixed + doped.charge(voltage, voltage),
+        _ => fixed + doped.smooth_charge(voltage),
     }
-    // The voltage where it depletes the doped part: zero or less.
-    let below = if law == 1 {
-        if voltage.value >= 0.0 {
-            return voltage * (constant + lightly_doped);
-        }
-        voltage
-    } else {
-        let shifted = voltage + SMOOTHNESS;
-        (shifted - (shifted * shifted + 4.0 * SMOOTHNESS).sqrt()) * 0.5
-    };
-    let depleted = ((below * (-4.0 / scale) + 1.0).sqrt() - 1.0) * (0.5 * scale);
-    voltage * (constant + lightly_doped) - (below + depleted) * lightly_doped
 }

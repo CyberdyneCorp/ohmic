@@ -2,6 +2,11 @@
 
 use ohmic_models::kit::Dual;
 
+/// Positions of the voltages `vgs`, `vds` and `vbs` among the controls.
+pub(crate) const GATE: usize = 0;
+pub(crate) const DRAIN: usize = 1;
+pub(crate) const BULK: usize = 2;
+
 /// Which end of the channel acts as the source.
 ///
 /// The equations hold for `vds >= 0`. In the other case they are evaluated as
@@ -28,6 +33,7 @@ impl Mode {
 
     /// A quantity with its derivatives by the voltages seen from the acting
     /// source, as one by `vgs`, `vds` and `vbs`.
+    #[inline]
     pub(crate) fn by_source(self, quantity: Dual<3>) -> Dual<3> {
         let [by_gate, by_drain, by_bulk] = quantity.slope;
         match self {
@@ -38,6 +44,32 @@ impl Mode {
             },
         }
     }
+}
+
+/// A quantity of the bulk voltage among all three voltages.
+#[inline]
+pub(crate) fn lift(quantity: Dual<1>) -> Dual<3> {
+    quantity.lift([BULK])
+}
+
+/// A quantity of the voltage from `point` to the drain, by those to the source.
+#[inline]
+pub(crate) fn from_drain(quantity: Dual<1>, point: usize) -> Dual<3> {
+    let mut slope = [0.0; 3];
+    slope[point] = quantity.slope[0];
+    slope[DRAIN] = -quantity.slope[0];
+    Dual { value: quantity.value, slope }
+}
+
+/// The voltages from the bulk to source and drain.
+pub(crate) fn bulk_voltages([_, vds, vbs]: [f64; 3]) -> [f64; 2] {
+    [vbs, vbs - vds]
+}
+
+/// The current or charge of the junctions at source and drain.
+#[inline]
+pub(crate) fn from_bulk([source, drain]: [Dual<1>; 2]) -> [Dual<3>; 2] {
+    [lift(source), from_drain(drain, BULK)]
 }
 
 #[cfg(test)]

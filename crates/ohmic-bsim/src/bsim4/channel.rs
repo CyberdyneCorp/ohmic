@@ -5,14 +5,14 @@
 
 use ohmic_models::kit::Dual;
 
-use super::maths::{body_factor, effective_drive, keep_above};
+use super::maths::effective_drive;
 use super::mobility::Mobility;
 use super::output::Output;
-use super::poly::effective_gate;
 use super::saturation::Saturation;
 use super::setup::Setup;
-use super::threshold::{Body, Threshold, lift};
+use super::threshold::{Body, Threshold};
 use crate::common::constants::PI;
+use crate::common::{Polysilicon, above_a_twentieth, keep_above, lift};
 
 /// Lowest bulk charge factor before it is continued.
 const LOWEST_BULK_CHARGE: f64 = 0.1;
@@ -24,7 +24,7 @@ const NARROWEST: f64 = 2e-8;
 #[derive(Clone, Debug)]
 pub(super) struct Channel {
     pub(super) threshold: Threshold,
-    pub(super) gate: Gate,
+    pub(super) gate: Polysilicon,
     subthreshold: Subthreshold,
     shape: Shape,
     bulk_charge: BulkCharge,
@@ -71,31 +71,6 @@ pub(super) struct Flowing {
     pub(super) capacitance: f64,
     /// Series resistance inside the channel in ohm.
     pub(super) resistance: f64,
-}
-
-/// The gate and its depletion.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Gate {
-    onset: f64,
-    doping: f64,
-    permittivity: f64,
-    capacitance: f64,
-}
-
-impl Gate {
-    fn new(setup: &Setup<'_>) -> Self {
-        Self {
-            onset: setup.vfb + setup.phi,
-            doping: setup.p.ngate,
-            permittivity: setup.card.oxide.gate,
-            capacitance: setup.card.oxide.capacitance,
-        }
-    }
-
-    /// The gate voltage that reaches the oxide.
-    pub(super) fn effective<const N: usize>(&self, gate: Dual<N>) -> Dual<N> {
-        effective_gate(gate, self.onset, self.doping, self.permittivity, self.capacitance)
-    }
 }
 
 /// How the channel turns on.
@@ -228,12 +203,16 @@ impl BulkCharge {
     fn at(&self, body: &Body) -> AtBulk {
         let bulk = self.first / body.root + self.second;
         let near = self.leff / ((body.depth * self.junction).sqrt() + self.leff);
-        let keta = body_factor(body.bulk * self.keta);
+        let keta = above_a_twentieth(body.bulk * self.keta).recip();
         AtBulk {
             start: bulk * (near * self.a0 + self.narrow) + 1.0,
             fall: bulk * near.square() * near * self.by_gate,
             keta,
-            ketac: if self.ketac == self.keta { keta } else { body_factor(body.bulk * self.ketac) },
+            ketac: if self.ketac == self.keta {
+                keta
+            } else {
+                above_a_twentieth(body.bulk * self.ketac).recip()
+            },
         }
     }
 }
@@ -274,7 +253,7 @@ impl Channel {
     pub(super) fn new(setup: &Setup<'_>) -> Self {
         let threshold = Threshold::new(setup);
         Self {
-            gate: Gate::new(setup),
+            gate: setup.gate(setup.phi),
             subthreshold: Subthreshold::new(setup),
             shape: Shape::new(setup),
             bulk_charge: BulkCharge::new(setup, &threshold),

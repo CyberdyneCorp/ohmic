@@ -1,6 +1,6 @@
 //! BSIM4.
 
-use crate::transistor::Transistor;
+use crate::transistor::{Transistor, assert_near};
 
 /// Parameters of the cards in these tests. The rest are defaults.
 const BASE: &str = "toxe=2n toxp=1.6n dtox=0.4n vth0=0.38 k1=0.45 k2=0.015 dvt0=1.2 dvt1=1.8 \
@@ -32,12 +32,6 @@ fn card(more: &str) -> String {
     let (kind, more) = more.split_once(' ').unwrap_or((more, ""));
     let signs = if kind == "pmos" { SIGNS } else { "" };
     format!("{kind} level=54 {BASE} {signs} {more}")
-}
-
-/// Whether `value` is `expected` to `relative`, or to `floor` if that is more.
-fn assert_near(what: &str, value: f64, expected: f64, relative: f64, floor: f64) {
-    let allowed = (relative * expected.abs()).max(floor);
-    assert!((value - expected).abs() <= allowed, "{what}: {value:e}, not {expected:e}");
 }
 
 const REFERENCES: &[Reference] = &[
@@ -423,19 +417,6 @@ fn a_multiplier_is_like_transistors_in_parallel() {
             assert_near("current", three.f[terminal], 3.0 * one.f[terminal], 1e-9, 1e-20);
             assert_near("charge", three.q[terminal], 3.0 * one.q[terminal], 1e-9, 1e-26);
         }
-    }
-}
-
-#[test]
-fn a_changed_parameter_is_like_one_in_the_netlist() {
-    let at = [0.7, 0.9, 0.0, -0.2];
-    for (name, value) in [("w", 3e-6), ("l", 1.2e-7), ("ad", 2e-12), ("temp", 80.0), ("sa", 1e-6)] {
-        let base = "w=2u l=0.09u sb=1u";
-        let mut changed = Transistor::load(base, &card("nmos kvth0=5n")).unwrap();
-        assert!(changed.set(name, value), "{name}");
-        let fresh = Transistor::load(&format!("{base} {name}={value}"), &card("nmos kvth0=5n"));
-        let ((_, changed), (_, fresh)) = (changed.solve(at), fresh.unwrap().solve(at));
-        assert_eq!((changed.f, changed.q), (fresh.f, fresh.q), "{name}");
     }
 }
 

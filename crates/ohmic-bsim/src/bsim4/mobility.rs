@@ -6,7 +6,7 @@
 use ohmic_models::kit::Dual;
 
 use super::setup::Setup;
-use super::threshold::lift;
+use crate::common::{above_a_tenth, lift};
 use crate::version::Bsim4;
 
 /// The law of the mobility, `mobmod`, with its constants.
@@ -147,7 +147,7 @@ impl Mobility {
                 self.power(drive, bulk) + scattering * self.coulomb
             }
         };
-        self.low / above_zero(slowing)
+        self.low / above_a_tenth(slowing)
     }
 
     fn polynomial(&self, field: Dual<3>, bulk: Dual<1>, whole: bool) -> Dual<3> {
@@ -175,11 +175,6 @@ impl Mobility {
             (self.onset / screening).square() * self.coulomb
         }
     }
-}
-
-/// `1 + x`, continued for `x` below -0.8 so that it stays above zero.
-fn above_zero(x: Dual<3>) -> Dual<3> {
-    if x.value >= -0.8 { x + 1.0 } else { (x + 0.6) / (x * 10.0 + 7.0) }
 }
 
 /// The effective gate voltage where the gate is at the threshold.

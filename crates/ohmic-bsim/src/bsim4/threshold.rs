@@ -5,14 +5,11 @@
 
 use ohmic_models::kit::Dual;
 
-use super::maths::{LARGEST_EXPONENT, SMALLEST, barrier, barrier_at, keep_above, smooth_max};
-use super::setup::{Setup, long_channel_shift, swing};
-use crate::common::exp_continued;
-
-/// Positions of the voltages from the end that acts as the source.
-pub(super) const GATE: usize = 0;
-pub(super) const DRAIN: usize = 1;
-pub(super) const BULK: usize = 2;
+use super::maths::{barrier, barrier_at};
+use super::setup::{Setup, long_channel_shift};
+use crate::common::{
+    LARGEST_EXPONENT, SMALLEST, above_three_eighths, exp_continued, keep_above, lift, smooth_max,
+};
 
 /// Largest forward bias of the bulk, by the surface potential.
 const FORWARD: f64 = 0.95;
@@ -127,7 +124,7 @@ impl Threshold {
         let bulk = body.bulk;
         let depth = body.depth.sqrt();
         let near = |[length, by_bulk, _]: [f64; 3]| {
-            barrier((depth * swing(bulk * by_bulk)).recip() * length)
+            barrier((depth * above_three_eighths(bulk * by_bulk)).recip() * length)
         };
         let short = near(self.short);
         let mut at_rest =
@@ -139,7 +136,7 @@ impl Threshold {
         let own = self.swing.depletion / body.depth
             + short * (bulk * coupling_bulk + coupling)
             + self.swing.traps;
-        let swing = swing(lift(own) + lift(short) * vds * coupling_drain);
+        let swing = above_three_eighths(lift(own) + lift(short) * vds * coupling_drain);
         let mut threshold = lift(at_rest) - lift(self.lowering(bulk)) * vds;
         if self.pocket[0] > 0.0 {
             threshold = threshold - swing * self.pocket_shift(vds);
@@ -173,9 +170,4 @@ impl Threshold {
     pub(super) fn body_effect(&self) -> f64 {
         self.by_root
     }
-}
-
-/// A quantity of the bulk voltage among all three voltages.
-pub(super) fn lift(quantity: Dual<1>) -> Dual<3> {
-    quantity.lift([BULK])
 }

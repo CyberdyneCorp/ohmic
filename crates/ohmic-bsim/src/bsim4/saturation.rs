@@ -5,8 +5,8 @@
 
 use ohmic_models::kit::Dual;
 
-use super::maths::saturate;
 use super::setup::Setup;
+use crate::common::{Saturating, saturate, saturated_share};
 use crate::version::Bsim4;
 
 /// Constants of the saturation.
@@ -76,27 +76,17 @@ impl Saturation {
         }
     }
 
-    /// Share of the current that is saturated.
-    fn share(&self, drive: Dual<3>) -> Dual<3> {
-        let (a1, a2) = (self.a1, self.a2);
-        if a1 == 0.0 {
-            return Dual::constant(a2);
-        }
-        if a1 > 0.0 {
-            let rest = 1.0 - a2;
-            let below = rest - drive * a1 - 1e-4;
-            let smooth = (below.square() + 4e-4 * rest).sqrt();
-            return 1.0 - (below + smooth) * 0.5;
-        }
-        let share = drive * a1 + (a2 - 1e-4);
-        (share + (share.square() + 4e-4 * a2).sqrt()) * 0.5
-    }
-
     pub(super) fn at(&self, at: &Conditions) -> Limit {
         let plain = 2.0 * self.velocity * self.leff / at.mobility;
-        let share = self.share(at.drive);
-        let drop = at.width * at.resistance * self.sheet;
-        let vdsat = vdsat(at, plain, share, drop);
+        let saturating = Saturating {
+            drive: at.drive,
+            thermal_drive: at.thermal_drive,
+            critical: plain,
+            bulk_charge: at.bulk_charge,
+            share: saturated_share([self.a1, self.a2], at.drive),
+            loss: at.width * at.resistance * self.sheet,
+        };
+        let vdsat = saturating.voltage();
         let vdseff = saturate(at.vds, vdsat, self.delta);
         let excess = at.vds - vdseff;
         let field = match self.overshoot {
@@ -107,25 +97,8 @@ impl Saturation {
                 plain * (overshoot / at.mobility * gain + 1.0)
             }
         };
-        let triode = 1.0 - at.bulk_charge * vdsat / at.thermal_drive * 0.5;
-        let early = (field + vdsat + drop * at.drive * triode * 2.0)
-            / (2.0 / share - 1.0 + drop * at.bulk_charge);
+        let early = saturating.early(field, vdsat);
         let output_field = if self.consistent { field } else { plain };
         Limit { vdsat, vdseff, excess, field, output_field, early }
     }
-}
-
-/// The drain voltage at which the current saturates.
-fn vdsat(at: &Conditions, field: Dual<3>, share: Dual<3>, drop: Dual<3>) -> Dual<3> {
-    let Conditions { bulk_charge, thermal_drive, .. } = *at;
-    if at.resistance.value == 0.0 && share.value == 1.0 {
-        return field * thermal_drive / (bulk_charge * field + thermal_drive);
-    }
-    let bulk_drop = bulk_charge * drop;
-    let share = share.recip();
-    let a = bulk_charge * (bulk_drop - 1.0 + share) * 2.0;
-    let b =
-        thermal_drive * (share * 2.0 - 1.0) + bulk_charge * field + thermal_drive * bulk_drop * 3.0;
-    let c = thermal_drive * (field + thermal_drive * drop * 2.0);
-    (b - (b.square() - a * c * 2.0).sqrt()) / a
 }

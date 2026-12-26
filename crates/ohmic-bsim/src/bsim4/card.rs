@@ -11,7 +11,7 @@ use ohmic_models::kit::{CELSIUS, Reader};
 use super::names::{normalised, too_new};
 use super::oxide::Oxide;
 use super::sized::{Defaults, SizedCard};
-use crate::common::note_card;
+use crate::common::{Partition, note_card};
 use crate::version::Bsim4;
 
 /// A parsed card.
@@ -157,7 +157,7 @@ pub(super) struct ChannelCard {
     /// Back-scattering length in metres.
     pub(super) lc: f64,
     /// Division of the channel charge between source and drain.
-    pub(super) xpart: f64,
+    pub(super) partition: Option<Partition>,
     /// Lower bound of the bulk factor of tunnelling at the drain, V³.
     pub(super) gidlclamp: f64,
 }
@@ -528,7 +528,7 @@ impl ChannelCard {
             rswmin: r.or(&["rswmin"], 0.0)?,
             rdwmin: r.or(&["rdwmin"], 0.0)?,
             lc: r.or(&["lc"], 5e-9)?.max(0.0),
-            xpart: r.or(&["xpart"], 0.0)?,
+            partition: Partition::of(r.or(&["xpart"], 0.0)?),
             gidlclamp: r.or(&["gidlclamp"], -1e-5)?,
         })
     }

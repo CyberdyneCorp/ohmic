@@ -7,10 +7,9 @@
 use ohmic_models::kit::Dual;
 
 use super::channel::Flowing;
-use super::maths::{HIGHEST, exp_wide, smooth_max, soft_plus};
+use super::maths::{HIGHEST, exp_wide, soft_plus};
 use super::setup::Setup;
-use super::threshold::lift;
-use crate::common::exp_clamped;
+use crate::common::{exp_clamped, lift, smooth_max};
 use crate::version::Bsim4;
 
 /// Factors of tunnelling by electrons: current (A/V²) and exponent (V/m).
