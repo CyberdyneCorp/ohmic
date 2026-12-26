@@ -83,14 +83,31 @@ export function crates(): { name: string; about: string }[] {
     }));
 }
 
-/** The list of crates, which `scripts/api.ts` documents. */
+/** What a program meets first: what to do, and the item of the API, as crate and path. */
+const FIRST: [aim: string, name: string, crate: string, file: string][] = [
+  ["Load and run a netlist", "Session", "ohmic_session", "struct.Session.html"],
+  ["Choose analyses, threads and progress of a run", "BatchSettings", "ohmic_session", "struct.BatchSettings.html"],
+  ["Take the results of one analysis", "AnalysisOutcome", "ohmic_session", "struct.AnalysisOutcome.html"],
+  ["Read a waveform by its name", "Signal", "ohmic_results", "struct.Signal.html"],
+  ["Know what a table holds", "Table", "ohmic_results", "struct.Table.html"],
+  ["Tell the reasons of a failure apart", "SimError", "ohmic_base", "enum.SimError.html"],
+  ["Stop a simulation", "CancelToken", "ohmic_base", "struct.CancelToken.html"],
+  ["Write a device model", "DeviceModel", "ohmic_device", "trait.DeviceModel.html"],
+];
+
+/** The list of crates, which `scripts/api.ts` documents. It checks the links, too. */
 function apiPage(): Source {
+  const items = FIRST.map(([aim, name, crate, file]) => `| ${aim} | [\`${name}\`](${SITE}api/${crate}/${file}) |`);
   const rows = crates().map(
     ({ name, about }) => `| [\`${name}\`](${SITE}api/${name.replaceAll("-", "_")}/index.html) | ${about} |`,
   );
   const markdown = [
     "# API of the crates",
-    "Every public type and function, made by `cargo doc` from the source of this version. Start with `ohmic-session`: the others serve it.",
+    "Every public type and function, made by `cargo doc` from the source of this version. Start with " +
+      `[\`ohmic-session\`](${SITE}api/ohmic_session/index.html): the other crates serve it. The [pages about the library](README.md) explain how the parts work together.`,
+    "## What you meet first",
+    ["| To | See |", "| --- | --- |", ...items].join("\n"),
+    "## All crates",
     ["| Crate | Holds |", "| --- | --- |", ...rows].join("\n"),
   ];
   return { path: "library/api", source: "docs/library/api.md", short: "API", markdown: markdown.join("\n\n") };
