@@ -1,4 +1,7 @@
 //! One BSIM3 transistor in a circuit.
+//!
+//! How the parts add up at the terminals is derived from `b3ld.c` of BSIM3 3.3.0
+//! of the UC Berkeley BSIM Research Group, and changed; see `NOTICE.md`.
 
 use ohmic_base::{SimResult, StateSlot, Unknown};
 use ohmic_device::{
