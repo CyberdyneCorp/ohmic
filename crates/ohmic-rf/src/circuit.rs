@@ -168,6 +168,11 @@ impl PeriodicCircuit {
         Some(SimWarning::SourceChanges { unknown })
     }
 
+    /// The devices that do not depend on time.
+    pub(crate) fn steady(&self) -> &[Box<dyn DeviceBatch>] {
+        &self.workers[0].parts.steady
+    }
+
     /// The sources that repeat with each period.
     pub(crate) fn driven(&self) -> &[Vec<Box<dyn DeviceBatch>>] {
         &self.workers[0].parts.driven

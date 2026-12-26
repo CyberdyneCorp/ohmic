@@ -31,6 +31,7 @@ pub const fn handles(spec: &AnalysisSpec) -> bool {
         AnalysisSpec::PeriodicSteadyState(_)
             | AnalysisSpec::HarmonicBalance(_)
             | AnalysisSpec::PeriodicNoise(_)
+            | AnalysisSpec::ToneNoise(_)
             | AnalysisSpec::LoadPull(_)
     )
 }
@@ -72,6 +73,7 @@ pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResu
             tables::errors(circuit, frequency, accuracy.as_ref(), run)
         }
         AnalysisSpec::PeriodicNoise(request) => noise::run(circuit, request, run),
+        AnalysisSpec::ToneNoise(request) => balance::noise::run(circuit, request, run),
         AnalysisSpec::LoadPull(request) => balance::pull::run(circuit, request, run),
         other => {
             Err(SimError::Request(format!("`.{}` is not an analysis of a period", other.name())))

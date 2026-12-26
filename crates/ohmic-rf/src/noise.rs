@@ -6,6 +6,8 @@
 //! from all frequencies a whole number of fundamentals away. The generators
 //! themselves are as strong as the bias makes them at each time.
 //!
+//! With two tones, `balance::noise` does the same by frequency.
+//!
 //! | Part | Module |
 //! | --- | --- |
 //! | Derivatives and generators along the period | `samples` |
@@ -17,7 +19,7 @@
 mod adjoint;
 mod density;
 mod level;
-mod report;
+pub(crate) mod report;
 mod samples;
 #[cfg(test)]
 mod tests;
@@ -25,13 +27,14 @@ mod tests;
 use std::f64::consts::{PI, TAU};
 
 use num_complex::Complex64;
-use ohmic_base::{SimError, SimResult, SimWarning};
+use ohmic_base::{SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{Circuit, PeriodicNoiseRequest};
 use ohmic_engine::toolkit::{frequencies, input_pattern, power_law_area};
 use ohmic_results::{Progress, Run};
 
 use self::density::Folding;
 use self::level::{Levels, Task};
+pub(crate) use self::samples::{Generator, sort, transfer};
 use crate::progress::Stage;
 use crate::shooting::{self, Steady};
 
@@ -47,13 +50,15 @@ const FINEST: f64 = 1e-4;
 /// it by the same factor, without a warning.
 const MOST_BESIDE_PHASE: f64 = 1.1;
 /// Smallest squared gain used to refer noise to the input, as in `.noise`.
-const SMALLEST_GAIN: f64 = 1e-20;
+pub(crate) const SMALLEST_GAIN: f64 = 1e-20;
 
 /// The noise around a periodic steady state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PeriodicNoise {
     /// The fundamental frequency.
     pub fundamental: f64,
+    /// That of the second tone, if there is one.
+    pub second: Option<f64>,
     /// Offsets from the harmonic asked for, in hertz.
     pub frequencies: Vec<f64>,
     /// Power density at the output in V²/Hz.
@@ -112,7 +117,7 @@ pub(crate) fn run(
 ) -> SimResult<()> {
     let found = solve(circuit, request, run)?;
     report::densities(circuit, &found, run)?;
-    report::summary(circuit, &found, request, run)
+    report::summary(circuit, &found, request.source.as_deref(), run)
 }
 
 /// Finds the noise around the steady state of a driven circuit, or the phase noise
@@ -151,13 +156,21 @@ pub fn solve(
 }
 
 fn check(circuit: &Circuit, request: &PeriodicNoiseRequest) -> SimResult<()> {
+    check_output(circuit, request.output)?;
+    if request.oscillator && (request.harmonic == 0 || request.source.is_some()) {
+        let message = "phase noise lies around a harmonic from 1 on, and refers to no input";
+        return Err(SimError::Request(message.to_owned()));
+    }
+    Ok(())
+}
+
+/// Whether there is a voltage between the output nodes.
+pub(crate) fn check_output(circuit: &Circuit, output: [Unknown; 2]) -> SimResult<()> {
     let count = circuit.topology.unknowns.len();
-    let message = if request.output.iter().any(|node| node.index() >= count) {
+    let message = if output.iter().any(|node| node.index() >= count) {
         "the noise output is not in the circuit"
-    } else if request.output[0] == request.output[1] {
+    } else if output[0] == output[1] {
         "the noise output is measured between a node and itself"
-    } else if request.oscillator && (request.harmonic == 0 || request.source.is_some()) {
-        "phase noise lies around a harmonic from 1 on, and refers to no input"
     } else {
         return Ok(());
     };
@@ -191,13 +204,13 @@ fn driven(
 ) -> SimResult<PeriodicNoise> {
     let fundamental = levels.task.fundamental;
     let harmonic = levels.task.request.harmonic;
-    let slowest = slowest(&offsets, fundamental);
+    let slowest = slowest(&offsets, [fundamental]);
     let has_input = levels.task.input.is_some();
     let (mut parts, mut gains, mut error) = (Vec::new(), Vec::new(), 0.0_f64);
     for (index, offset) in offsets.iter().enumerate() {
         let output = f64::from(harmonic) * fundamental + offset;
         let found = levels.response(&Folding { output, fundamental, harmonic, slowest })?;
-        check_densities(&found.parts, levels, output)?;
+        check_densities(&found.parts, &levels.names(), output)?;
         error = error.max(found.error);
         parts.push(found.parts);
         gains.push(found.gain.max(SMALLEST_GAIN));
@@ -209,6 +222,7 @@ fn driven(
     let totals = (offsets.len() > 1).then(|| totals(&offsets, &parts, &gains));
     Ok(PeriodicNoise {
         fundamental,
+        second: None,
         output: parts.iter().map(|parts| parts.iter().sum()).collect(),
         gain: has_input.then_some(gains),
         elements: by_element(&names, &parts),
@@ -240,8 +254,9 @@ fn oscillator(
     // What the phase would add if the line had no width.
     let mut sides = Vec::new();
     let mut is_wide = false;
+    let names = levels.names();
     for (offset, diffusions) in offsets.iter().zip(&found.parts) {
-        check_densities(diffusions, levels, *offset)?;
+        check_densities(diffusions, &names, *offset)?;
         // The densities have one side, the diffusion counts both.
         let diffusion = 0.5 * diffusions.iter().sum::<f64>();
         let corner = PI * carrier * carrier * diffusion;
@@ -263,10 +278,10 @@ fn oscillator(
     if offsets.last().is_some_and(|last| limit < *last) {
         run.observer.warning(&SimWarning::BesidePhase);
     }
-    let names = levels.names();
     run.observer.progress(&Progress::Fraction(1.0));
     Ok(PeriodicNoise {
         fundamental,
+        second: None,
         output: parts.iter().map(|parts| parts.iter().sum()).collect(),
         gain: None,
         elements: by_element(&names, &parts),
@@ -291,7 +306,7 @@ fn phase_limit(
     drift: f64,
 ) -> SimResult<f64> {
     let fundamental = levels.task.fundamental;
-    let slowest = slowest(offsets, fundamental);
+    let slowest = slowest(offsets, [fundamental]);
     let mut differs = |at: usize| match levels.total(offsets[at], slowest) {
         Ok(total) => {
             let is_clear = TAU * offsets[at] > 10.0 * drift * fundamental;
@@ -316,16 +331,17 @@ fn phase_limit(
 
 /// The frequency below which flicker noise does not grow further: that of the
 /// first offset, or less if this is far from the harmonic.
-fn slowest(offsets: &[f64], fundamental: f64) -> f64 {
-    offsets.iter().copied().fold(SLOWEST * fundamental, f64::min)
+pub(crate) fn slowest(offsets: &[f64], tones: impl IntoIterator<Item = f64>) -> f64 {
+    let tones = tones.into_iter().map(|tone| SLOWEST * tone);
+    offsets.iter().copied().chain(tones).fold(f64::INFINITY, f64::min)
 }
 
-fn check_densities(parts: &[f64], levels: &Levels<'_>, frequency: f64) -> SimResult<()> {
+pub(crate) fn check_densities(parts: &[f64], names: &[String], frequency: f64) -> SimResult<()> {
     // The sum over harmonics may be a little below zero where currents cancel.
     let Some(at) = parts.iter().position(|part| !part.is_finite()) else { return Ok(()) };
     Err(SimError::Request(format!(
         "the noise density of `{}` at {frequency} Hz is {}",
-        levels.names()[at / 2],
+        names[at / 2],
         parts[at]
     )))
 }
@@ -338,7 +354,7 @@ fn aligned(mut parts: Vec<Vec<f64>>, generators: usize) -> Vec<Vec<f64>> {
 }
 
 /// The power at the output and referred to the input over the frequencies.
-fn totals(offsets: &[f64], parts: &[Vec<f64>], gains: &[f64]) -> [f64; 2] {
+pub(crate) fn totals(offsets: &[f64], parts: &[Vec<f64>], gains: &[f64]) -> [f64; 2] {
     let mut sums = [0.0; 2];
     for (at, pair) in offsets.windows(2).enumerate() {
         for (before, after) in parts[at].iter().zip(&parts[at + 1]) {
@@ -351,7 +367,7 @@ fn totals(offsets: &[f64], parts: &[Vec<f64>], gains: &[f64]) -> [f64; 2] {
 }
 
 /// Adds up the generators of each element, whose name comes before the last dot.
-fn by_element(names: &[String], parts: &[Vec<f64>]) -> Vec<(String, Vec<f64>)> {
+pub(crate) fn by_element(names: &[String], parts: &[Vec<f64>]) -> Vec<(String, Vec<f64>)> {
     let mut elements: Vec<(String, Vec<f64>)> = Vec::new();
     for (at, name) in names.iter().enumerate() {
         let element = name.rsplit_once('.').map_or(name.as_str(), |(element, _)| element);

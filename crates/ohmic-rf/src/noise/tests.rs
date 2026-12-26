@@ -31,7 +31,7 @@ fn phase_noise_is_what_the_linear_equations_give_close_to_a_harmonic() {
     output[request.output[0].index() - 1] = Complex64::ONE;
     let task = Task { output, input: None, request, fundamental };
     let mut levels = Levels::new(&cycle, task, 1e-3, &cancel).unwrap();
-    let slowest = slowest(&found.frequencies, fundamental);
+    let slowest = slowest(&found.frequencies, [fundamental]);
     for (&offset, &expected) in found.frequencies.iter().zip(&found.output) {
         let folding = Folding { output: fundamental + offset, fundamental, harmonic: 1, slowest };
         let density: f64 = levels.response(&folding).unwrap().parts.iter().sum();

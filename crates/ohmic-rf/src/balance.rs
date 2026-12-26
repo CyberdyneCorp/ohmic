@@ -14,6 +14,7 @@ mod fourier;
 mod krylov;
 mod linear;
 mod newton;
+pub mod noise;
 mod oscillator;
 pub mod pull;
 mod settling;
