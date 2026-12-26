@@ -3,10 +3,18 @@
 use ohmic_base::SimResult;
 use ohmic_device::Circuit;
 use ohmic_engine::toolkit::unknown_table;
-use ohmic_results::{Quantity, Run, Variable};
+use ohmic_results::{Quantity, Run, TableInfo, Variable};
 
 use crate::orbit::Orbit;
+use crate::shooting::Steady;
 use crate::spectrum::Spectrum;
+
+/// Most multipliers in a table.
+const MOST_MULTIPLIERS: usize = 10;
+/// Stands for a stability that the errors do not let decide.
+const UNDECIDED: f64 = 0.5;
+/// Disturbances that shrink below this share in one period are left out.
+const LEAST_MULTIPLIER: f64 = 1e-6;
 
 fn scale(name: &str, quantity: Quantity) -> Option<Variable> {
     Some(Variable { name: name.to_owned(), quantity })
@@ -51,6 +59,40 @@ pub(crate) fn spectrum(
         row.extend(amplitudes[1..].iter().flat_map(|value| [value.re, value.im]));
         run.sink.row(&row)?;
     }
+    run.sink.end()
+}
+
+/// Writes a single point about the quality of a steady state: the frequency,
+/// the error of the time steps, 1 if the state is stable, 0 if not, and the
+/// largest multipliers. An oscillator has one more, that of its phase.
+pub(crate) fn quality(circuit: &Circuit, steady: &Steady, run: &mut Run<'_>) -> SimResult<()> {
+    let stable = match steady.is_stable() {
+        Some(true) => 1.0,
+        Some(false) => 0.0,
+        None => UNDECIDED,
+    };
+    let mut row = vec![steady.orbit.frequency, 0.0, steady.error, 0.0, stable, 0.0];
+    let mut variables: Vec<Variable> = [
+        scale("frequency", Quantity::Frequency),
+        scale("error", Quantity::Other),
+        scale("stable", Quantity::Other),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if let Some(phase) = steady.phase {
+        variables.extend(scale("phase", Quantity::Other));
+        row.extend([phase, 0.0]);
+    }
+    let lasting = steady.multipliers.iter().filter(|value| value.norm() > LEAST_MULTIPLIER);
+    for (index, value) in lasting.take(MOST_MULTIPLIERS).enumerate() {
+        let name = format!("multiplier{}", index + 1);
+        variables.push(Variable { name, quantity: Quantity::Other });
+        row.extend([value.re, value.im]);
+    }
+    let title = unknown_table(circuit, "pssinfo", true, None).title;
+    run.sink.begin(&TableInfo { analysis: "pssinfo", title, complex: true, variables })?;
+    run.sink.row(&row)?;
     run.sink.end()
 }
 

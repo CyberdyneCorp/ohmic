@@ -32,8 +32,8 @@ pub use touchstone::write_touchstone;
 pub const DISTORTION: [&str; 5] = ["disto2", "disto3", "distosum", "distodiff", "distoim3"];
 
 /// The analysis names of the tables of `.pss`: the waveforms over one period,
-/// and their harmonics.
-pub const SHOOTING: [&str; 2] = ["pss", "pssfreq"];
+/// their harmonics, and the accuracy and stability of both.
+pub const SHOOTING: [&str; 3] = ["pss", "pssfreq", "pssinfo"];
 
 /// The analysis names of the tables of `.hb`: the harmonics or the products of
 /// two tones, and with one tone the waveforms over one period.
@@ -112,13 +112,13 @@ pub struct TableInfo {
 
 impl TableInfo {
     /// Whether the first column is the scale the others depend on. Operating
-    /// points, transfer functions, poles and zeros, integrated noise and
-    /// sensitivities at DC are single points without one.
+    /// points, transfer functions, poles and zeros, integrated noise,
+    /// sensitivities at DC and the quality of a periodic state are single points without one.
     #[must_use]
     pub fn has_scale(&self) -> bool {
         let Some(first) = self.variables.first() else { return false };
         match self.analysis {
-            "op" | "tf" | "pz" | raw::INTEGRATED_NOISE => false,
+            "op" | "tf" | "pz" | "pssinfo" | raw::INTEGRATED_NOISE => false,
             "sens" => first.quantity == Quantity::Frequency,
             _ => true,
         }

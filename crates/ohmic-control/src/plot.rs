@@ -25,7 +25,7 @@ pub(crate) struct Plot {
 }
 
 /// Long names of plots, with the analysis in [`TableInfo`] and the short name.
-const KINDS: [(&str, &str, &str); 21] = [
+const KINDS: [(&str, &str, &str); 22] = [
     ("Operating Point", "op", "op"),
     ("DC transfer characteristic", "dc", "dc"),
     ("Transient Analysis", "tran", "tran"),
@@ -43,6 +43,7 @@ const KINDS: [(&str, &str, &str); 21] = [
     ("DISTORTION - IM: 2f1-f2", DISTORTION[4], "disto"),
     ("Time Domain Periodic Steady State Analysis", SHOOTING[0], "pss"),
     ("Frequency Domain Periodic Steady State Analysis", SHOOTING[1], "pss"),
+    ("Periodic Steady State Accuracy", SHOOTING[2], "pss"),
     ("Harmonic Balance Analysis", BALANCE[0], "hb"),
     ("Time Domain Harmonic Balance Analysis", BALANCE[1], "hb"),
     ("Fft Spectrum", "ac", "fft"),
