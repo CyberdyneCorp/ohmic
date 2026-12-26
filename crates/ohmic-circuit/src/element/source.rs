@@ -31,6 +31,8 @@ pub(super) struct Part {
 impl Elaborator {
     pub(super) fn source(&mut self, mut parts: Parts<'_>, element: &Element) -> Option<()> {
         let ends: [Unknown; 2] = self.nodes(&mut parts)?;
+        let parasitics = if parts.letter == 'v' { &["rser", "cpar"][..] } else { &[] };
+        let around = self.parasitics(&mut parts, parasitics)?;
         let mut spec = SourceSpec::default();
         // A value directly after the nodes is the DC value.
         let first = Word { text: "dc".to_owned(), span: element.name.span };
@@ -75,6 +77,7 @@ impl Elaborator {
             self.multiply(&parts, &mut params)?;
             ElementKind::CurrentSource(spec)
         };
+        let ends = self.add_parasitics(&parts, ends, &around, None)?;
         self.finish(parts, kind, &ends, None, params, Link::None)
     }
 

@@ -8,7 +8,7 @@ mod step;
 
 use std::sync::Arc;
 
-use ohmic_base::{Span, Unknown};
+use ohmic_base::{Dialect, Span, Unknown};
 use ohmic_device::AnalysisSpec;
 use ohmic_syntax::{Command, Statement, Value};
 
@@ -46,10 +46,16 @@ const UNSUPPORTED: [&str; 12] = [
 /// Statements that only affect how results are shown.
 const COSMETIC: [&str; 4] = ["width", "probe", "backanno", "wave"];
 
+/// Statements of HSPICE that hide a part of the netlist from its listing.
+const LISTING: [&str; 4] = ["protect", "prot", "unprotect", "unprot"];
+
 impl Elaborator {
     /// Takes note of a statement, or reports that it is not known.
     pub(crate) fn command(&mut self, scope: ScopeId, command: &Command) {
         let name = command.name.text.as_str();
+        if self.scopes.dialect == Dialect::Hspice && LISTING.contains(&name) {
+            return;
+        }
         let is_main = self.scopes[scope].caller.is_none();
         match name {
             "ic" | "nodeset" => {}

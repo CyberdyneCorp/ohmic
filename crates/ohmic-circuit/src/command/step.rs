@@ -80,6 +80,16 @@ impl Elaborator {
             [start, stop, step] => range(start, stop, step, spacing.unwrap_or(Spacing::Increment)),
             _ => return self.bad_command(command, usage),
         };
+        self.add_step(target, values, command)
+    }
+
+    /// Adds the values of one statement, unless they are impossible or too many.
+    pub(super) fn add_step(
+        &mut self,
+        target: StepTarget,
+        values: Result<Vec<f64>, String>,
+        command: &Command,
+    ) -> Option<()> {
         match values.and_then(|values| check(&target, values)) {
             Ok(values) => {
                 let steps = self.requests.steps.iter();

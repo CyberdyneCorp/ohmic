@@ -7,6 +7,7 @@ use ohmic_device::{ElementKind, ParamSet};
 use ohmic_syntax::expr::Combine;
 use ohmic_syntax::{Expr, Value, Word};
 
+use super::hspice_source::limited;
 use super::{Accepted, Parts};
 use crate::code;
 use crate::elaborate::Elaborator;
@@ -26,10 +27,17 @@ impl Elaborator {
     /// `E` and `G`.
     pub(super) fn voltage_controlled(&mut self, mut parts: Parts<'_>) -> Option<()> {
         let ends = self.nodes(&mut parts)?;
+        self.source_kind(&mut parts)?;
+        let limits = self.output_limits(&mut parts)?;
         if let Some(expr) = self.expression_form(&mut parts)? {
+            let expr = limits.map_or(expr.clone(), |limits| limited(&expr, 1.0, limits));
             return self.behavioral_source(parts, ends, expr);
         }
         let control: [Value; 2] = [self.next(&mut parts)?, self.next(&mut parts)?];
+        if let (Some(limits), Some(input)) = (limits, Self::control_expression(&parts, &control)) {
+            let gain = self.gain(&mut parts)?;
+            return self.behavioral_source(parts, ends, limited(&input, gain, limits));
+        }
         let mut nodes = [Unknown::GROUND; 2];
         let mut reads = Vec::new();
         for (node, value) in nodes.iter_mut().zip(control) {
@@ -51,11 +59,19 @@ impl Elaborator {
     /// `F` and `H`.
     pub(super) fn current_controlled(&mut self, mut parts: Parts<'_>) -> Option<()> {
         let ends = self.nodes(&mut parts)?;
+        self.source_kind(&mut parts)?;
+        let limits = self.output_limits(&mut parts)?;
         if parts.args.positional.word(0) == Some("poly") {
-            let expr = self.polynomial(&mut parts)?;
-            return self.behavioral_source(parts, ends, Arc::new(expr));
+            let expr = Arc::new(self.polynomial(&mut parts)?);
+            let expr = limits.map_or(expr.clone(), |limits| limited(&expr, 1.0, limits));
+            return self.behavioral_source(parts, ends, expr);
         }
         let control = self.next_word(&mut parts)?;
+        if let Some(limits) = limits {
+            let input = Expr::current(&control.text, control.span);
+            let gain = self.gain(&mut parts)?;
+            return self.behavioral_source(parts, ends, limited(&input, gain, limits));
+        }
         let gain = self.gain(&mut parts)?;
         let params = self.controlled_params(&mut parts)?;
         // The control is filled in once all elements are known.
@@ -83,10 +99,13 @@ impl Elaborator {
         };
         let current = current.is_some();
         let accepted = if current { &BEHAVIORAL_CURRENT } else { &BEHAVIORAL_VOLTAGE };
+        let around = if current { &["rpar"][..] } else { &[] };
+        let around = self.parasitics(&mut parts, around)?;
         let mut params = self.params(&mut parts, accepted)?;
         if current {
             self.multiply(&parts, &mut params)?;
         }
+        let ends = self.add_parasitics(&parts, ends, &around, params.number("m"))?;
         self.add_expression(parts, ends, expr.clone(), current, params)
     }
 

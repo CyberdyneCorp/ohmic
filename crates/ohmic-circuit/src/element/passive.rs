@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::Unknown;
+use ohmic_base::{Dialect, Unknown};
 use ohmic_device::{ElementKind, ModelCard, ParamSet, ParamValue};
 use ohmic_syntax::expr::Combine;
 use ohmic_syntax::{Expr, Value, Word};
@@ -98,13 +98,19 @@ impl Elaborator {
     }
 
     pub(super) fn capacitor(&mut self, mut parts: Parts<'_>) -> Option<()> {
+        self.forbid_nonlinear(&parts, &["q"])?;
+        let around = ["rser", "lser", "rlshunt", "rpar", "cpar"];
+        let around = self.parasitics(&mut parts, &around)?;
         let Passive { ends, value, model, params } =
             self.passive(&mut parts, &["c", "cap", "capacitance"], "c", &CAPACITOR)?;
+        let ends = self.add_parasitics(&parts, ends, &around, params.number("m"))?;
         let kind = ElementKind::Capacitor { value };
         self.finish(parts, kind, &ends, model, params, Link::None)
     }
 
     pub(super) fn inductor_element(&mut self, mut parts: Parts<'_>) -> Option<()> {
+        self.forbid_nonlinear(&parts, &["flux", "hc", "bs", "br"])?;
+        let around = self.parasitics(&mut parts, &["rser", "rpar", "cpar"])?;
         let Passive { ends, value, model, params } =
             self.passive(&mut parts, &["l", "inductance"], "l", &INDUCTOR)?;
         let Some(mut value) = value else {
@@ -115,7 +121,21 @@ impl Elaborator {
         for (_, changed) in self.scopes.changes.inductances.extract_if(.., of_this) {
             value = changed;
         }
+        let ends = self.add_parasitics(&parts, ends, &around, params.number("m"))?;
         self.finish(parts, ElementKind::Inductor { value }, &ends, model, params, Link::None)
+    }
+
+    /// Reports the charge, flux or core that `LTspice` lets a part have.
+    fn forbid_nonlinear(&mut self, parts: &Parts<'_>, names: &[&str]) -> Option<()> {
+        let mut keys = parts.args.assigned.iter().map(|(key, _)| key);
+        let Some(key) = keys.find(|key| super::is_plain(key, names)) else { return Some(()) };
+        if self.scopes.dialect != Dialect::Ltspice {
+            return Some(());
+        }
+        let message =
+            format!("a nonlinear `{}` given by `{}` is not supported", parts.letter, key.name.text);
+        self.scopes.error(code::UNSUPPORTED, message, key.name.span);
+        None
     }
 
     /// Reads nodes, value, model and parameters. The value and the model may
@@ -165,8 +185,16 @@ impl Elaborator {
             self.too_short(parts);
             return None;
         }
+        self.drop_descriptions(parts);
         let coefficients = self.temperature_coefficients(parts)?;
         let mut params = self.params(parts, accepted)?;
+        // In `PSpice` the value in a model multiplies that of the element.
+        if let (Dialect::Pspice, Some(_), Some(card)) = (self.scopes.dialect, value, &model)
+            && let Some(factor) = card.params.number(kind)
+        {
+            let own = params.number("scale").unwrap_or(1.0);
+            params.set("scale", ParamValue::Number(own * factor));
+        }
         for (name, coefficient) in ["tc1", "tc2"].into_iter().zip(coefficients) {
             params.set(name, ParamValue::Number(coefficient));
         }

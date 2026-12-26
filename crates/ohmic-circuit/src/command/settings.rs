@@ -8,6 +8,7 @@ use crate::args::Flat;
 use crate::code;
 use crate::draws::Seed;
 use crate::elaborate::Elaborator;
+use crate::request::{StepTarget, TEMPERATURE};
 use crate::scope::ScopeId;
 
 /// Options of ngspice that have no counterpart here.
@@ -96,6 +97,9 @@ impl Elaborator {
             "seed" => return,
             "dialect" => return self.check_dialect(name, values),
             "method" | "moscharge" => return self.set_choice(name, values),
+            "parhier" | "scale" | "scalm" if self.scopes.dialect == Dialect::Hspice => {
+                return self.set_hspice_option(name, values);
+            }
             "reltol" | "abstol" | "vntol" | "chgtol" | "trtol" | "gmin" | "itl1" | "itl2"
             | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" => {}
             _ if IGNORED.contains(&option) => {
@@ -200,6 +204,22 @@ impl Elaborator {
         }
     }
 
+    /// Options of HSPICE that change the circuit, so that none may be ignored.
+    fn set_hspice_option(&mut self, name: &Word, values: &[Value]) {
+        let value = match values {
+            [Value::Word(word)] => word.text.as_str(),
+            _ => "",
+        };
+        let message = match (name.text.as_str(), value) {
+            ("parhier", "local") => return self.has_global_parameters = false,
+            ("parhier", "global") => return self.has_global_parameters = true,
+            ("parhier", _) => "the option `parhier` must be `local` or `global`".to_owned(),
+            (_, value) if parse_number(value) == Some(1.0) => return,
+            (option, _) => format!("the option `{option}` is not supported"),
+        };
+        self.scopes.error(code::BAD_VALUE, message, name.span);
+    }
+
     /// Sets an option whose value is one of a few words.
     fn set_choice(&mut self, name: &Word, values: &[Value]) {
         let value = match values {
@@ -225,6 +245,10 @@ impl Elaborator {
 
     fn set_temperature(&mut self, scope: ScopeId, command: &Command) {
         let mut flat = Flat::new(&command.args);
+        let is_list = flat.positional.len() > 1 && flat.assigned.is_empty();
+        if is_list && self.scopes.dialect != Dialect::Ngspice {
+            return self.step_temperature(scope, command, flat);
+        }
         let (Some(value), 0, true) =
             (flat.positional.next(), flat.positional.len(), flat.assigned.is_empty())
         else {
@@ -237,6 +261,23 @@ impl Elaborator {
             return self.scopes.error(code::BAD_VALUE, message, value.span());
         }
         self.options.temperature = celsius + CELSIUS;
+    }
+
+    /// `.temp` with several values runs everything once for each.
+    fn step_temperature(&mut self, scope: ScopeId, command: &Command, flat: Flat<'_>) {
+        let target = StepTarget::Parameter(TEMPERATURE.to_owned());
+        if self.requests.steps.iter().any(|step| step.target == target) {
+            let message = "the temperature is already stepped";
+            return self.scopes.error(code::BAD_COMMAND, message, command.name.span);
+        }
+        let values: Vec<_> =
+            flat.positional.map(|value| self.scopes.number(scope, &value)).collect();
+        let Some(values) = values.into_iter().collect::<Option<Vec<f64>>>() else { return };
+        if self.add_step(target, Ok(values.clone()), command).is_some()
+            && let Some(first) = values.first().filter(|celsius| **celsius > -CELSIUS)
+        {
+            self.options.temperature = first + CELSIUS;
+        }
     }
 
     fn set_globals(&mut self, command: &Command) {

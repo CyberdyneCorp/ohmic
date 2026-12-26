@@ -92,6 +92,7 @@ impl Elaborator {
     pub(super) fn semiconductor(&mut self, mut parts: Parts<'_>) -> Option<()> {
         let Shape { kind, nodes, models, accepted, has_area } = shape(parts.letter);
         let count = self.count_nodes(&parts, nodes);
+        let names = [0, 1].map(|index| parts.args.positional.word(index).map(str::to_owned));
         let mut terminals: Vec<Unknown> = Vec::with_capacity(count);
         for _ in 0..count {
             let [node] = self.nodes(&mut parts)?;
@@ -103,6 +104,11 @@ impl Elaborator {
         } else {
             self.scopes.model(parts.scope, &model, models)?
         };
+        if let ([Some(first), Some(second)], &[plus, minus]) = (names, &terminals[..])
+            && self.is_ideal_diode(&model)
+        {
+            return self.ideal_diode(parts, [first, second], [plus, minus], &model);
+        }
         let area = match parts.args.positional.peek(0).cloned() {
             Some(value) if has_area && self.scopes.is_numeric(parts.scope, &value) => {
                 parts.args.positional.next();

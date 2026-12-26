@@ -1,6 +1,6 @@
 //! `.op`, `.dc`, `.tran`, `.ac` and `.noise`.
 
-use ohmic_base::Span;
+use ohmic_base::{Dialect, Span};
 use ohmic_device::{AnalysisSpec, DcSweep, FrequencySweep, SweepScale};
 use ohmic_syntax::{Arg, Command, Value, Word};
 
@@ -12,8 +12,12 @@ use crate::scope::ScopeId;
 /// Most points per decade, per octave or in total.
 const MAX_POINTS: f64 = 1e8;
 
+/// Steps of a transient analysis for which `LTspice` gives none.
+const DEFAULT_STEPS: f64 = 1000.0;
+
 impl Elaborator {
     pub(super) fn analysis(&mut self, scope: ScopeId, command: &Command) -> Option<()> {
+        self.forbid_sweep(command)?;
         let analysis = match command.name.text.as_str() {
             "op" => {
                 self.no_more(&Flat::new(&command.args))?;
@@ -33,15 +37,55 @@ impl Elaborator {
         Some(())
     }
 
+    /// Reports the `sweep` that HSPICE lets follow any analysis.
+    fn forbid_sweep(&mut self, command: &Command) -> Option<()> {
+        if self.scopes.dialect != Dialect::Hspice {
+            return Some(());
+        }
+        let is_sweep = |value: &&Value| matches!(value, Value::Word(word) if word.text == "sweep");
+        let flat = Flat::new(&command.args);
+        let Some(value) = flat.positional.iter().find(is_sweep) else { return Some(()) };
+        let message = format!(
+            "`sweep` in `.{}` is not supported; use a `.step` statement instead",
+            command.name.text
+        );
+        self.scopes.error(code::UNSUPPORTED, message, value.span());
+        None
+    }
+
+    /// Drops the word `lin` of `PSpice` before a sweep, or before its limits,
+    /// and reports the spacings that `.dc` does not have here.
+    fn sweep_spacing(&mut self, flat: &mut Flat<'_>) -> Option<()> {
+        if self.scopes.dialect == Dialect::Ngspice {
+            return Some(());
+        }
+        match flat.positional.word(0) {
+            Some("lin") => {
+                flat.positional.next();
+            }
+            Some(word @ ("dec" | "oct" | "list" | "param" | "poi" | "data")) => {
+                let message = format!("`{word}` in `.dc` is not supported; use `.step` instead");
+                let span = flat.positional.peek(0).map(Value::span)?;
+                self.scopes.error(code::UNSUPPORTED, message, span);
+                return None;
+            }
+            _ => {}
+        }
+        Some(())
+    }
+
     /// `.dc name start stop step [name start stop step ...]`.
     fn dc(&mut self, scope: ScopeId, command: &Command) -> Option<AnalysisSpec> {
         let mut flat = Flat::new(&command.args);
         let mut sweeps = Vec::new();
-        while let Some(target) = flat.positional.next() {
+        while flat.positional.len() > 0 {
+            self.sweep_spacing(&mut flat)?;
+            let target = flat.positional.next()?;
             let Value::Word(target) = target else {
                 self.bad_command(command, "source start stop step")?;
                 return None;
             };
+            self.sweep_spacing(&mut flat)?;
             let mut limits = [0.0; 3];
             for limit in &mut limits {
                 let Some(value) = flat.positional.next() else {
@@ -82,11 +126,18 @@ impl Elaborator {
 
     /// `.tran step stop [start [largest step]] [uic]`.
     pub(super) fn transient(&mut self, scope: ScopeId, command: &Command) -> Option<AnalysisSpec> {
+        self.forbid_sweep(command)?;
         let mut flat = Flat::new(&command.args);
-        let is_uic = |value: &Value| matches!(value, Value::Word(word) if word.text == "uic");
+        let dialect = self.scopes.dialect;
+        let is_uic = |value: &Value| {
+            matches!(value, Value::Word(word) if word.text == "uic"
+                || word.text == "skipbp" && dialect == Dialect::Pspice)
+        };
         let uic = flat.positional.iter().any(is_uic);
         flat.positional.retain(|value| !is_uic(value));
-        if !(2..=4).contains(&flat.positional.len()) {
+        // `LTspice` can do without the step.
+        let is_short = dialect == Dialect::Ltspice && flat.positional.len() == 1;
+        if !is_short && !(2..=4).contains(&flat.positional.len()) {
             self.bad_command(command, "step stop [start [max_step]] [uic]")?;
         }
         let mut times = Vec::new();
@@ -95,10 +146,13 @@ impl Elaborator {
         }
         self.no_more(&flat)?;
         let times = times.into_iter().collect::<Option<Vec<f64>>>()?;
-        let (step, stop) = (times[0], times[1]);
+        let (mut step, stop) = if is_short { (0.0, times[0]) } else { (times[0], times[1]) };
         let start = times.get(2).copied().unwrap_or(0.0);
         // Zero stands for the default, as when it is only there to fill a gap.
         let max_step = times.get(3).copied().filter(|step| *step != 0.0);
+        if step == 0.0 && dialect == Dialect::Ltspice {
+            step = max_step.filter(|step| *step > 0.0).unwrap_or(stop / DEFAULT_STEPS);
+        }
         let problem = if step <= 0.0 {
             "the step must be greater than zero"
         } else if stop <= 0.0 {

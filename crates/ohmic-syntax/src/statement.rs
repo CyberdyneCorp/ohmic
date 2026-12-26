@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Span};
+use ohmic_base::{Diagnostic, Dialect, Span};
 
 use crate::card::Card;
 use crate::code;
@@ -207,9 +207,13 @@ fn element(card: &Card, warnings: &mut Vec<Diagnostic>) -> Result<Element, Diagn
         return Err(Diagnostic::error(code::MALFORMED_STATEMENT, message, card.span(0..1)));
     };
     // The values of these run on without quotes, as in `v = v(in) * 2`.
+    let is_ltspice = card.dialect() == Dialect::Ltspice;
     let expressions: &[&str] = match name.text.as_bytes().first() {
         Some(b'b') => &["v", "i"],
         Some(b'e' | b'g') => &["value", "vol", "cur"],
+        Some(b'r') if is_ltspice => &["r"],
+        Some(b'c') if is_ltspice => &["q"],
+        Some(b'l') if is_ltspice => &["flux"],
         _ => &[],
     };
     let args = scanner.args(expressions)?;

@@ -201,6 +201,14 @@ impl Scopes {
         self[scope].parameters.insert(name.to_owned(), parameter);
     }
 
+    /// Removes the parameters that the main circuit has as well, so that
+    /// their names mean those.
+    pub(crate) fn follow_main(&mut self, scope: ScopeId) {
+        let mut own = std::mem::take(&mut self[scope].parameters);
+        own.retain(|name, _| !self[ScopeId::MAIN].parameters.contains_key(name));
+        self[scope].parameters = own;
+    }
+
     /// Adds a `.param` definition, or the default of a subcircuit parameter.
     pub(crate) fn define(&mut self, scope: ScopeId, name: &Word, expr: &Arc<Expr>) {
         if matches!(name.text.as_str(), "time" | TEMPERATURE | "hertz") {

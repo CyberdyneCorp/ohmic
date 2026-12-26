@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Span, Unknown};
+use ohmic_base::{Diagnostic, Dialect, Span, Unknown};
 use ohmic_device::{CircuitLayout, ElementSpec, Layout as _, Options};
 use ohmic_event::CodeInstance;
 use ohmic_syntax::{Definition, Element, Node, Statement, Subcircuit, Value, Word};
@@ -72,6 +72,9 @@ pub(crate) struct Elaborator {
     /// Whether the bin of a BSIM4 transistor follows from the width of one
     /// finger: `.options wnflag`.
     pub(crate) bins_by_finger: bool,
+    /// Whether a parameter of the main netlist replaces those of the same name
+    /// in subcircuits: `.option parhier=global`, the default of HSPICE.
+    pub(crate) has_global_parameters: bool,
     /// See [`Deck::written`](crate::Deck::written). Sources only.
     pub(crate) written: HashMap<(String, String), Vec<f64>>,
     /// Whether an element was left out because of an error. References to
@@ -101,6 +104,7 @@ impl Elaborator {
             transient: None,
             has_noise_sources: false,
             bins_by_finger: false,
+            has_global_parameters: false,
             written: HashMap::new(),
             incomplete,
             depth: 0,
@@ -130,6 +134,7 @@ impl Elaborator {
             let message = format!("the netlist has no parameter `{name}` to override");
             self.scopes.error(code::UNKNOWN_OVERRIDE, message, start);
         }
+        self.has_global_parameters = self.scopes.dialect == Dialect::Hspice;
         // Options come first because expressions can depend on temperature.
         self.settings(top, &active);
         match temperature {
@@ -244,6 +249,9 @@ impl Elaborator {
                 self.scopes.error(code::UNKNOWN_PARAMETER, message, definition.name.span);
             }
             self.scopes.give(scope, name, *value);
+        }
+        if self.has_global_parameters {
+            self.scopes.follow_main(scope);
         }
         self.scopes.evaluate_all(scope);
         self.statements(scope, &active);
