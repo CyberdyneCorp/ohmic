@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use ohmic_base::Dialect;
 use ohmic_device::{ModelCard, SizeBin};
 use ohmic_syntax::{Value, Word};
 
@@ -61,8 +62,8 @@ impl Elaborator {
         self.scopes.has_kind(&card, word, kinds).then_some(card)
     }
 
-    /// The length and width by which the bin is chosen. As in ngspice, the
-    /// width is that of all fingers unless `wnflag` is set.
+    /// The length and width by which the bin is chosen. The width is that of all
+    /// fingers unless `wnflag` is set, as it is by default in HSPICE.
     fn channel_size(&mut self, parts: &Parts<'_>, model: &str) -> Option<[f64; 2]> {
         let mut read = |name: &str| match parts
             .args
@@ -81,7 +82,10 @@ impl Elaborator {
             self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
             return None;
         };
-        let by_finger = by_finger.map_or(self.bins_by_finger, |flag| flag != 0.0);
+        let by_finger = by_finger
+            .map(|flag| flag != 0.0)
+            .or(self.bins_by_finger)
+            .unwrap_or(self.scopes.dialect == Dialect::Hspice);
         let width = if by_finger { width / fingers } else { width };
         Some([length * self.scale, width * self.scale])
     }

@@ -132,7 +132,7 @@ impl Elaborator {
             return self.scopes.error(code::BAD_VALUE, message, value.span());
         }
         match option {
-            "wnflag" => return self.bins_by_finger = number != 0.0,
+            "wnflag" => return self.bins_by_finger = Some(number != 0.0),
             "scale" => return self.scale = number,
             _ => {}
         }
