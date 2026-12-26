@@ -1,0 +1,15 @@
+Common source amplifier, driven into its triode region
+* Without `tox` the gate has overlap capacitances only, so that every simulator
+* has the same charges.
+Vdd vdd 0 5
+V1 in 0 sin(1.5 0.6 1meg)
+Rs in g 1k
+M1 out g s 0 mn w=20u l=1u ad=40p as=40p pd=24u ps=24u
+Rd vdd out 5k
+Rx s 0 200
+Cl out 0 5p
+.model mn nmos(level=1 vto=0.7 kp=100u gamma=0.4 phi=0.7 lambda=0.02 cgso=0.5n cgdo=0.5n cj=0.3m cjsw=0.3n pb=0.8)
+.options moscharge=conserving
+.pss 1meg 5u out 1000 9
+.hb 1meg 20
+.end

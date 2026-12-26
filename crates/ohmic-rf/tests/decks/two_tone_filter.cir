@@ -1,0 +1,7 @@
+Two tones that never repeat together, in an RC low pass
+V1 a 0 sin(0 1 1k)
+V2 in a sin(0.1 0.5 1.4142135k)
+R1 in out 1k
+C1 out 0 0.1u
+.hb 1k 2 f2=1.4142135k order=2
+.end

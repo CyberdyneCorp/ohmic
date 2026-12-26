@@ -13,7 +13,7 @@ use crate::wave::{Position, ROUNDING, Scale, Summary};
 use crate::{Measurement, code};
 
 /// The analyses a statement can name.
-const ANALYSES: [&str; 14] = [
+const ANALYSES: [&str; 18] = [
     "op",
     "dc",
     "ac",
@@ -28,6 +28,10 @@ const ANALYSES: [&str; 14] = [
     "distosum",
     "distodiff",
     "distoim3",
+    "pss",
+    "pssfreq",
+    "hb",
+    "hbtime",
 ];
 
 /// `find` needs a place on the scale, if there is one.

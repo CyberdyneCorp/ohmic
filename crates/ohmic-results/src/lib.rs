@@ -31,6 +31,14 @@ pub use touchstone::write_touchstone;
 /// one tone, then the products of two at `f1+f2`, `f1-f2` and `2 f1-f2`.
 pub const DISTORTION: [&str; 5] = ["disto2", "disto3", "distosum", "distodiff", "distoim3"];
 
+/// The analysis names of the tables of `.pss`: the waveforms over one period,
+/// and their harmonics.
+pub const SHOOTING: [&str; 2] = ["pss", "pssfreq"];
+
+/// The analysis names of the tables of `.hb`: the harmonics or the products of
+/// two tones, and with one tone the waveforms over one period.
+pub const BALANCE: [&str; 2] = ["hb", "hbtime"];
+
 /// What a column measures, which sets its unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -122,6 +130,8 @@ impl TableInfo {
         match self.analysis {
             raw::INTEGRATED_NOISE => "noise",
             name if DISTORTION.contains(&name) => "disto",
+            name if SHOOTING.contains(&name) => SHOOTING[0],
+            name if BALANCE.contains(&name) => BALANCE[0],
             name => name,
         }
     }

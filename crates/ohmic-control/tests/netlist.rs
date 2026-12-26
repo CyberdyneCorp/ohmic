@@ -308,3 +308,14 @@ fn every_analysis_draws_new_noise() {
     // Straight lines between independent values have 2/3 of their variance.
     assert!((0.7e-3..1.0e-3).contains(&values[1]), "{values:?}");
 }
+
+/// The command reaches the analysis, which does not exist yet.
+#[test]
+fn periodic_analyses_are_commands() {
+    let (report, shown) = run(PULSE, "pss 1k 1m out 64 6\nhb 1k 5\nhb 1k");
+    let expected = ["`.pss` is not supported yet", "`.hb` is not supported yet", "expected `.hb"];
+    assert_eq!((report.errors, shown.errors.len()), (3, 3), "{:?}", shown.errors);
+    for (found, expected) in shown.errors.iter().zip(expected) {
+        assert!(found.contains(expected), "{found}");
+    }
+}

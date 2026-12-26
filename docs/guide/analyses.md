@@ -127,6 +127,29 @@ D1 out 0  dm
 - Doubling the signal multiplies second-order results by four and third-order results by eight. This holds only
   while the signal is small beside the 26 mV of a junction; use `.tran` for larger ones.
 
+## Periodic steady state
+
+The statements below are read and checked, but **neither method is written yet**: running one ends with
+"not supported yet". They are listed so that netlists can be prepared.
+
+| Statement | Method |
+| --- | --- |
+| `.pss frequency settling_time node points harmonics [iterations [tolerance]] [uic]` | Shooting |
+| `.hb f1 harmonics [points [iterations]] [f2=... [harmonics2=...] [order=...]] [osc=node]` | Harmonic balance |
+
+- `.pss` has the form of ngspice. As there, `harmonics` counts the constant part: 6 means up to the fifth. In `.hb`
+  it is the highest harmonic. `iterations` is 50 unless given, and `tolerance` 1e-3.
+- Whether a circuit is driven or oscillates by itself follows from its sources. In a driven circuit, every source has to
+  repeat with the frequency given. For an oscillator that frequency is a first guess, and `node` (or
+  `element#branch`) is where the oscillation shows. `.hb` finds an oscillation only with `osc`.
+- `f2` adds a second tone, which need not have a common period with the first. Products `a f1 + b f2` are kept up
+  to `harmonics` of the first tone, `harmonics2` of the second, and `order` for the sum of both numbers.
+- `points` per period below twice the highest harmonic plus one are raised, with a warning.
+- MOS transistors of level 1 always use the [conserving gate charge](accuracy.md#charge-on-floating-mos-gates) here.
+  A warning tells when that differs from `.tran`; `.options moscharge=conserving` makes both the same.
+- Results will be `pss` and `hbtime` (waveforms over one period) and `pssfreq` and `hb` (peak amplitudes by frequency, as complex
+  numbers). These are also the names for `.meas`. For `.print` they are `pss` and `hb`.
+
 ## Choosing what to keep
 
 `.save v(out) i(V1)` keeps only these columns, in every analysis. `.print tran v(out)` and `.plot` do the

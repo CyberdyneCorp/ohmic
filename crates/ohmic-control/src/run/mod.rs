@@ -393,7 +393,7 @@ impl<'a> Interpreter<'a> {
     fn known_but_unsupported(&mut self, keyword: &str) -> Option<Done> {
         const DRAWING: [&str; 7] =
             ["plot", "iplot", "gnuplot", "pyplot", "hardcopy", "asciiplot", "xgraph"];
-        const UNSUPPORTED: [&str; 33] = [
+        const UNSUPPORTED: [&str; 32] = [
             "ac_analysis",
             "alias",
             "aspice",
@@ -416,7 +416,6 @@ impl<'a> Interpreter<'a> {
             "osdi",
             "pre_osdi",
             "psd",
-            "pss",
             "remcirc",
             "resume",
             "setcirc",

@@ -1,0 +1,235 @@
+//! Evaluation of a circuit at many time points at once.
+
+use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_device::Circuit;
+use ohmic_engine::toolkit::{Evaluator, Matrix, Point, Surroundings};
+use rayon::prelude::*;
+
+use crate::sources::Parts;
+use crate::spectrum::Instant;
+
+/// Unknowns and matrix entries times points above which several threads help.
+const WORTH_SHARING: usize = 1 << 14;
+/// Periods that sources may take before they repeat.
+const LONGEST_WAIT: f64 = (1_u64 << 20) as f64;
+
+/// When the period under examination begins.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Start {
+    /// At this time.
+    At(f64),
+    /// A whole number of periods after time zero: the first of 1, 2, 4, 8 and
+    /// so on after which every source repeats. This passes delays and starting
+    /// pulses. For two tones it counts periods of the slower one.
+    WhenPeriodic,
+}
+
+/// How an evaluation differs from the circuit as it is, for continuation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Continuation {
+    /// Conductance across every junction.
+    pub gmin: f64,
+    /// Factor on every independent source.
+    pub source_scale: f64,
+}
+
+/// What all devices return at one time point.
+///
+/// Values by unknown include ground, which is the first. The derivatives follow
+/// the order of [`Matrix::pattern`], in which unknown `k` is row `k - 1`.
+#[derive(Clone, Debug, Default)]
+pub struct Sample {
+    /// Static currents and branch equations, by unknown.
+    pub currents: Vec<f64>,
+    /// The size of the currents that meet in each equation.
+    pub flow: Vec<f64>,
+    /// Charges and fluxes, by unknown.
+    pub charges: Vec<f64>,
+    /// Derivatives of the currents.
+    pub conductances: Vec<f64>,
+    /// Derivatives of the charges.
+    pub capacitances: Vec<f64>,
+    /// The device state for the next iteration.
+    pub next_state: Vec<f64>,
+    /// Whether a device evaluated itself away from the guess. An iteration
+    /// must not stop while this is so at any point.
+    pub limited: bool,
+}
+
+/// One thread's share of the work, with devices of its own: a compiled model
+/// serves one thread at a time.
+struct Worker {
+    parts: Parts,
+    evaluator: Evaluator,
+}
+
+/// A circuit whose sources repeat, ready for evaluation at many time points.
+pub struct PeriodicCircuit {
+    circuit: Circuit,
+    matrix: Matrix,
+    start: f64,
+    is_autonomous: bool,
+    workers: Vec<Worker>,
+}
+
+impl PeriodicCircuit {
+    /// Finds out which sources follow which of the `periods` and from when on.
+    ///
+    /// `circuit` comes from [`settings::prepare`](crate::settings::prepare), and `near` is any solution
+    /// of it, such as its operating point. A source that follows none of the
+    /// periods is an error, because the result would be wrong.
+    pub fn new(circuit: Circuit, near: &Point, periods: &[f64], start: Start) -> SimResult<Self> {
+        let (parts, start) = match start {
+            Start::At(time) => (Parts::sort(&circuit, &near.x, periods, time)?, time),
+            Start::WhenPeriodic => first_periodic(&circuit, &near.x, periods)?,
+        };
+        let evaluator = Evaluator::new(&circuit.topology);
+        Ok(Self {
+            matrix: Matrix::new(&circuit.topology),
+            is_autonomous: parts.is_autonomous(),
+            workers: vec![Worker { parts, evaluator }],
+            start,
+            circuit,
+        })
+    }
+
+    /// The circuit.
+    #[must_use]
+    pub const fn circuit(&self) -> &Circuit {
+        &self.circuit
+    }
+
+    /// The matrix pattern of the derivatives.
+    #[must_use]
+    pub const fn matrix(&self) -> &Matrix {
+        &self.matrix
+    }
+
+    /// The time at which the period begins.
+    #[must_use]
+    pub const fn start(&self) -> f64 {
+        self.start
+    }
+
+    /// Whether no source depends on time, so that only an oscillation can.
+    #[must_use]
+    pub const fn is_autonomous(&self) -> bool {
+        self.is_autonomous
+    }
+
+    /// The circuit as it is.
+    #[must_use]
+    pub const fn full(&self) -> Continuation {
+        Continuation { gmin: self.circuit.options.gmin, source_scale: 1.0 }
+    }
+
+    /// Evaluates the devices at every point, each at its own instant.
+    ///
+    /// `samples` is resized as needed and may be used again. The results are
+    /// the same bits for any number of threads.
+    pub fn evaluate(
+        &mut self,
+        instants: &[Instant],
+        points: &[Point],
+        continuation: &Continuation,
+        samples: &mut Vec<Sample>,
+        cancel: &CancelToken,
+    ) -> SimResult<()> {
+        if instants.len() != points.len() {
+            let message = "every time point needs a guess of its own";
+            return Err(SimError::Request(message.to_owned()));
+        }
+        samples.resize_with(points.len(), Sample::default);
+        let workers = self.hire(points.len());
+        let share = points.len().div_ceil(workers).max(1);
+        let (circuit, matrix) = (&self.circuit, &self.matrix);
+        let work = |(worker, ((instants, points), samples)): (&mut Worker, Task<'_>)| {
+            let tasks = instants.iter().zip(points).zip(samples);
+            for ((instant, point), sample) in tasks {
+                cancel.check()?;
+                worker.evaluate(circuit, matrix, instant, point, continuation, sample)?;
+            }
+            Ok(())
+        };
+        let tasks = instants.chunks(share).zip(points.chunks(share)).zip(samples.chunks_mut(share));
+        let mut shares: Vec<_> = self.workers.iter_mut().zip(tasks).collect();
+        if let [only] = &mut shares[..] {
+            let (worker, ((instants, points), samples)) = only;
+            return work((worker, ((instants, points), samples)));
+        }
+        // The first error in the order of time, whichever thread was faster.
+        let results: Vec<SimResult<()>> = shares.into_par_iter().map(work).collect();
+        results.into_iter().collect()
+    }
+
+    /// Provides a worker for each thread that this many points keep busy, and
+    /// returns how many these are.
+    fn hire(&mut self, points: usize) -> usize {
+        let topology = &self.circuit.topology;
+        let work = points * (topology.unknowns.len() + topology.entries.len());
+        if work < WORTH_SHARING {
+            return 1;
+        }
+        let wanted = rayon::current_num_threads().clamp(1, points);
+        while self.workers.len() < wanted {
+            let parts = self.workers[0].parts.clone();
+            self.workers.push(Worker { parts, evaluator: Evaluator::new(topology) });
+        }
+        wanted
+    }
+}
+
+/// Instants, guesses and the places for results of one worker.
+type Task<'a> = ((&'a [Instant], &'a [Point]), &'a mut [Sample]);
+
+impl Worker {
+    fn evaluate(
+        &mut self,
+        circuit: &Circuit,
+        matrix: &Matrix,
+        instant: &Instant,
+        point: &Point,
+        continuation: &Continuation,
+        sample: &mut Sample,
+    ) -> SimResult<()> {
+        let Continuation { gmin, source_scale } = *continuation;
+        let guess = (&point.x[..], &point.state[..]);
+        let evaluator = &mut self.evaluator;
+        evaluator.begin(&point.state);
+        let at = |time: f64| Surroundings { time, gmin, source_scale };
+        evaluator.add(&self.parts.steady, &at(instant[0]), guess, false);
+        for (batches, &time) in self.parts.driven.iter().zip(instant) {
+            evaluator.add(batches, &at(time), guess, false);
+        }
+        evaluator.check_finite(&circuit.topology)?;
+        sample.currents.clear();
+        sample.currents.extend_from_slice(evaluator.currents());
+        sample.flow.clear();
+        sample.flow.extend_from_slice(evaluator.flow());
+        sample.charges.clear();
+        sample.charges.extend_from_slice(evaluator.charges());
+        sample.next_state.clear();
+        sample.next_state.extend_from_slice(evaluator.next_state());
+        let (g, c) = (evaluator.conductances(), evaluator.capacitances());
+        let entries = matrix.pattern().entry_count();
+        sample.conductances.resize(entries, 0.0);
+        matrix.assemble(g, c, 0.0, &mut sample.conductances);
+        sample.capacitances.resize(entries, 0.0);
+        matrix.assemble(c, c, 0.0, &mut sample.capacitances);
+        sample.limited = evaluator.is_limited();
+        Ok(())
+    }
+}
+
+/// Waits longer and longer until every source repeats.
+fn first_periodic(circuit: &Circuit, near: &[f64], periods: &[f64]) -> SimResult<(Parts, f64)> {
+    let period = periods.iter().copied().fold(0.0, f64::max);
+    let mut wait = 1.0;
+    loop {
+        let start = wait * period;
+        match Parts::sort(circuit, near, periods, start) {
+            Err(SimError::Request(_)) if wait < LONGEST_WAIT => wait *= 2.0,
+            found => return Ok((found?, start)),
+        }
+    }
+}

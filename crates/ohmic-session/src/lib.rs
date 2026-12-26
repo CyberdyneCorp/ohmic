@@ -149,6 +149,9 @@ impl Session {
             let at = |celsius| self.at_temperature(celsius).map(|session| session.deck.circuit);
             return ohmic_engine::run_dc_with(&self.deck.circuit, sweeps, &at, run);
         }
+        if ohmic_rf::handles(analysis) {
+            return ohmic_rf::run(&self.deck.circuit, analysis, run);
+        }
         ohmic_engine::run(&mut self.deck.circuit, analysis, run)
     }
 

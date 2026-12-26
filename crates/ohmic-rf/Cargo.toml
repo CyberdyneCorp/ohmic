@@ -1,0 +1,23 @@
+[package]
+name = "ohmic-rf"
+description = "Periodic steady states by shooting and by harmonic balance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+ohmic-device.workspace = true
+ohmic-engine.workspace = true
+ohmic-linalg.workspace = true
+ohmic-results.workspace = true
+num-complex.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+ohmic-circuit.workspace = true
+rayon.workspace = true

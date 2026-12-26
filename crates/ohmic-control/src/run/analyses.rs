@@ -19,7 +19,8 @@ impl Interpreter<'_> {
                 self.keep(outcome)
             }
             "run" => Err("`run` with a file name is not supported; use `write`".to_owned()),
-            "op" | "dc" | "ac" | "tran" | "noise" | "tf" | "sens" | "pz" | "sp" | "disto" => {
+            "op" | "dc" | "ac" | "tran" | "noise" | "tf" | "sens" | "pz" | "sp" | "disto"
+            | "pss" | "hb" => {
                 let outcome = self.simulator.analyze(format!("{keyword} {text}").trim_end());
                 self.keep(outcome)
             }

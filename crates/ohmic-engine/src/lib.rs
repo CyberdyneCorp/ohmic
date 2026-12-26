@@ -1,7 +1,8 @@
 //! Newton iteration, integration and circuit analyses.
 //!
 //! The engine solves `f(x) + dq(x)/dt = 0` for the devices of an
-//! [`ohmic_device::Circuit`]. [`run`] is the only entry point.
+//! [`ohmic_device::Circuit`]. [`run`] carries out an analysis. Crates with
+//! analyses of their own build them from the parts in [`toolkit`].
 
 mod ac;
 mod breakpoints;
@@ -28,6 +29,7 @@ mod solver;
 mod sp;
 mod stepper;
 mod tf;
+pub mod toolkit;
 mod tran;
 
 use ohmic_base::{SimError, SimResult};

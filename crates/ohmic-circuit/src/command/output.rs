@@ -10,7 +10,7 @@ use crate::request::{FourierRequest, Save};
 use crate::scope::ScopeId;
 
 /// The analysis that `.print` and `.plot` name first.
-const ANALYSES: [&str; 6] = ["op", "dc", "tran", "ac", "noise", "disto"];
+const ANALYSES: [&str; 8] = ["op", "dc", "tran", "ac", "noise", "disto", "pss", "hb"];
 
 /// Analyses whose results are not node voltages and branch currents. Only
 /// they know their names, such as `s_2_1`.

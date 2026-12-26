@@ -1,0 +1,8 @@
+RC low pass driven by a sine with an offset
+* H(jw) = 1 / (1 + jw R C). The source is 0.5 V + 1 V sin(wt).
+V1 in 0 sin(0.5 1 1k)
+R1 in out 1k
+C1 out 0 0.1u
+.pss 1k 5m out 256 6
+.hb 1k 5
+.end

@@ -80,6 +80,16 @@ pub(crate) fn run(
     uic: bool,
     run: &mut Run<'_>,
 ) -> SimResult<()> {
+    run_to_end(circuit, window, uic, run).map(|_| ())
+}
+
+/// Runs `.tran` and returns the solution at the stop time.
+pub(crate) fn run_to_end(
+    circuit: &Circuit,
+    window: &Window,
+    uic: bool,
+    run: &mut Run<'_>,
+) -> SimResult<Solution> {
     let mut newton = Newton::new(circuit)?;
     let (solution, charge) = if uic {
         initial_state(circuit, &mut newton)?
@@ -132,7 +142,8 @@ pub(crate) fn run(
         writer.progress(run, time / window.stop);
     }
     run.observer.progress(&Progress::Finished(march.newton.work));
-    run.sink.end()
+    run.sink.end()?;
+    Ok(march.solution)
 }
 
 /// The state at time zero under `uic`: node voltages from `.ic`, inductor
