@@ -1,28 +1,25 @@
 # Learn SPICE
 
-This course starts from nothing and ends with you simulating your own circuits. It has 16 short
-lessons, and every circuit in them runs
-on the page. You need to know what voltage, current and resistance are, and no more.
+This course starts from nothing and ends with you simulating your own circuits. It has 16 short lessons, and every
+circuit in them runs on the page. You need to know what voltage, current and resistance are, and no more.
 
 ## How a lesson works
 
-Each lesson has a goal, a circuit, something to look at, something to change, and a question at the
-end with its answer folded away.
+Each lesson has a goal, a circuit, something to look at, something to change, and a question at the end with its
+answer folded away.
 
-- **Run** below a netlist simulates it and shows the result there. The simulator runs in your
-  browser, and nothing is sent
-  anywhere.
-- **Change** turns the netlist into a text field. Edit it, then press **Run** again, or Ctrl+Enter. **Undo
-  changes** brings the original back.
-- **Open in the simulator** takes the circuit to the full window, with an oscilloscope that has
-  cursors, a trigger and spectra.
+- **Run** below a netlist simulates it and shows the result there. The simulator runs in your browser, and nothing is
+  sent anywhere.
+- **Change** turns the netlist into a text field. Edit it, then press **Run** again, or Ctrl+Enter. **Undo changes**
+  brings the original back.
+- **Open in the simulator** takes the circuit to the full window, with an oscilloscope that has cursors, a trigger and
+  spectra.
 
-You cannot break anything. A circuit that makes no sense gives a message, and
-[lesson 13](trouble.md) explains what such messages mean.
+You cannot break anything. A circuit that makes no sense gives a message, and [lesson 13](trouble.md) explains what
+such messages mean.
 
-The lessons compare each result with a calculation by hand. Do these too: a simulator answers the
-question that
-you asked, and only an estimate tells you whether it was the right one.
+The lessons compare each result with a calculation by hand. Do these too: a simulator answers the question that you
+asked, and only an estimate tells you whether it was the right one.
 
 ## First steps
 
@@ -44,8 +41,7 @@ you asked, and only an estimate tells you whether it was the right one.
 
 11. [Parameters and sweeps](sweeps.md): `.param`, `.step` and `.meas`
 12. [Noise and distortion](noise-and-distortion.md): `.noise` and `.four`
-13. [When a simulation fails or lies](trouble.md): messages, their causes, and wrong results without
-    a message
+13. [When a simulation fails or lies](trouble.md): messages, their causes, and wrong results without a message
 14. [Netlists from elsewhere](other-netlists.md): dialects and the models of vendors
 15. [Scripts](scripts.md): loops and decisions with `.control`
 16. [Where to go next](next-steps.md): steady states, cables, digital parts
