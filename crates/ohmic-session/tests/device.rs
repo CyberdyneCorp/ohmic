@@ -240,3 +240,20 @@ fn a_device_adds_the_outputs_that_the_netlist_computes() {
         assert_same(got, want);
     }
 }
+
+#[test]
+fn a_device_does_not_hide_that_a_circuit_floats() {
+    // Its elimination takes a pivot that is only rounding error, as a GPU may.
+    let text = "t\n.param r=1k\nv1 a 0 1\nr1 a 0 {r}\ni1 x y 1m\nr2 x y 3k\nr3 y z 7k\nr4 z x 11k\n\
+                .op\n.end\n";
+    let (session, points) = (load(text), resistances(20));
+    for solver in [None, Some(&Device::default() as &dyn DenseSolver)] {
+        let outcomes = run(&session, &points, solver, 0).unwrap();
+        assert_eq!(outcomes.iter().any(on_device), solver.is_some());
+        for outcome in outcomes {
+            let warnings = &outcome.analyses[0].warnings;
+            assert_eq!(warnings.len(), 1, "{outcome:?}");
+            assert!(warnings[0].to_string().contains("`x`"), "{warnings:?}");
+        }
+    }
+}

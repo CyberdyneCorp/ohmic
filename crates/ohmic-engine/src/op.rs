@@ -5,6 +5,7 @@ use ohmic_device::{Circuit, UnknownKind};
 use ohmic_results::{Observer, Progress, Run};
 
 use crate::evaluate::{Conditions, Solution};
+use crate::floating;
 use crate::mixed;
 use crate::newton::{Converged, Newton, Problem, Start, is_recoverable};
 use crate::output::{self, RowWriter};
@@ -85,14 +86,19 @@ impl<'a> Search<'a> {
         Self { circuit, cancel, conditions: Conditions::new(circuit, transient), held, guesses }
     }
 
-    /// Finds the operating point, of the digital part too if there is one.
+    /// Finds the operating point, of the digital part too if there is one, and
+    /// warns of voltages in it that nothing decides.
     pub(crate) fn solve(
         &self,
         newton: &mut Newton,
         observer: &mut dyn Observer,
     ) -> SimResult<Solution> {
         let solution = self.solve_analog(newton, observer)?;
-        mixed::alternate(self, newton, observer, solution)
+        let solution = mixed::alternate(self, newton, observer, solution)?;
+        if let Some(warning) = floating::find(self.circuit, newton, &self.conditions, &solution) {
+            observer.warning(&warning);
+        }
+        Ok(solution)
     }
 
     /// Finds the operating point for the present state of the digital part by

@@ -79,6 +79,9 @@ pub struct Topology {
     pub charge_slopes: Vec<(usize, [Unknown; 2])>,
     /// Number of values that the event side sets.
     pub drives: usize,
+    /// The unknowns that are connected to ground: devices asked for an entry
+    /// in the row of ground and in its column. Neither has a matrix slot.
+    pub grounded: Vec<Unknown>,
 }
 
 /// The [`Layout`] used to build circuits.
@@ -88,6 +91,9 @@ pub struct CircuitLayout {
     nodes: HashMap<String, Unknown>,
     branches: HashMap<String, Unknown>,
     slots: HashMap<(Unknown, Unknown), MatrixSlot>,
+    /// For each unknown, whether an entry in the row and in the column of
+    /// ground was asked for.
+    ground_entries: Vec<[bool; 2]>,
 }
 
 impl Default for CircuitLayout {
@@ -109,10 +115,12 @@ impl CircuitLayout {
                 charges: 0,
                 charge_slopes: Vec::new(),
                 drives: 0,
+                grounded: Vec::new(),
             },
             nodes: HashMap::from([("0".to_owned(), Unknown::GROUND)]),
             branches: HashMap::new(),
             slots: HashMap::new(),
+            ground_entries: vec![[false; 2]],
         }
     }
 
@@ -133,13 +141,19 @@ impl CircuitLayout {
 
     /// The structure built so far.
     #[must_use]
-    pub fn finish(self) -> Topology {
+    pub fn finish(mut self) -> Topology {
+        let entries = (0..).zip(&self.ground_entries);
+        self.topology.grounded = entries
+            .filter(|(_, [in_row, in_column])| *in_row && *in_column)
+            .map(|(index, _)| Unknown(index))
+            .collect();
         self.topology
     }
 
     fn push(&mut self, name: String, kind: UnknownKind) -> Unknown {
         let unknown = Unknown(self.topology.unknowns.len() as u32);
         self.topology.unknowns.push(UnknownInfo { name, kind });
+        self.ground_entries.push([false; 2]);
         unknown
     }
 }
@@ -160,6 +174,11 @@ impl Layout for CircuitLayout {
 
     fn entry(&mut self, row: Unknown, column: Unknown) -> MatrixSlot {
         if row.is_ground() || column.is_ground() {
+            if !column.is_ground() {
+                self.ground_entries[column.index()][0] = true;
+            } else if !row.is_ground() {
+                self.ground_entries[row.index()][1] = true;
+            }
             return MatrixSlot::DISCARD;
         }
         let next = MatrixSlot(self.topology.entries.len() as u32);
@@ -207,6 +226,19 @@ mod tests {
         assert_eq!(layout.entry(a, b), slot);
         assert_ne!(layout.entry(b, a), slot);
         assert_eq!(layout.finish().entries.len(), 3);
+    }
+
+    #[test]
+    fn only_entries_on_both_sides_connect_to_ground() {
+        let mut layout = CircuitLayout::new();
+        let [a, b, c] = ["a", "b", "c"].map(|name| layout.node(name));
+        layout.entry(a, Unknown::GROUND);
+        // Such as a source to ground that `b` controls.
+        layout.entry(Unknown::GROUND, b);
+        layout.entry(Unknown::GROUND, c);
+        layout.entry(c, Unknown::GROUND);
+        layout.entry(Unknown::GROUND, Unknown::GROUND);
+        assert_eq!(layout.finish().grounded, [c]);
     }
 
     #[test]

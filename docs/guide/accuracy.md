@@ -64,6 +64,25 @@ solution. Try these, in this order:
 "The circuit has no unique solution" usually means a node without a DC path to ground, a loop of
 voltage sources and inductors, or two voltage sources in parallel.
 
+## Parts without a path to ground
+
+```text
+warning: op: nothing connects `x` to ground, so the voltages of the part of the circuit around it are
+arbitrary; add a large resistor to ground
+```
+
+Voltages count from ground. If nothing leads from a part of the circuit to ground, such as the secondary side of a
+transformer, only the differences between its voltages mean something. Ohmic often still finds an
+answer, as ngspice does, and then gives this warning. When it finds none, "no unique solution" is an error.
+A `.tran` or `.ac` that starts from such a point mostly ends with that error, because its own equations are open too.
+
+- The warning depends on the circuit and not on how hard the solution was to find. A resistor of any size,
+  a junction, a capacitor, a transistor or a voltage source between the part and ground is a path. So there is no
+  warning for a gate that nothing drives, or a node between capacitors, which gets its voltage from their charge.
+- Controlled sources are a path at their output if it is a voltage. An input that only senses a voltage is none.
+- Every analysis checks the operating point it starts from, and `.tran` with `uic` its starting voltages. A `.dc`
+  checks the first point, and each one that could not be found from the point before.
+
 ## Repeatability
 
 The same netlist gives the same bits on the same machine, whatever the number of threads. Random

@@ -6,14 +6,14 @@
 //! go to the [`DenseSolver`]. A circuit that plain iteration does not solve is
 //! handed back, because the methods for hard cases do not run in step.
 
-use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_base::{CancelToken, SimError, SimResult, SimWarning};
 use ohmic_device::Circuit;
 use ohmic_results::Run;
 use rayon::prelude::*;
 
 use crate::evaluate::{Conditions, Solution};
 use crate::newton::{Newton, Problem, Worst};
-use crate::{op, validate};
+use crate::{floating, op, validate};
 
 /// The most equations a circuit may have to be solved in a batch. The systems
 /// are dense, so the work grows with the cube of this.
@@ -50,6 +50,7 @@ pub trait DenseSolver: Sync {
 #[derive(Clone, Debug)]
 pub struct OperatingPoint {
     x: Vec<f64>,
+    warning: Option<SimWarning>,
 }
 
 /// Says why the operating point of `circuit` cannot be part of a batch, if so.
@@ -104,12 +105,16 @@ pub fn solve_operating_points(
     Ok(results)
 }
 
-/// Writes the table of `.op` for a point that is already solved.
+/// Writes the table of `.op` for a point that is already solved, and passes on
+/// what there is to warn of.
 pub fn write_operating_point(
     circuit: &Circuit,
     point: &OperatingPoint,
     run: &mut Run<'_>,
 ) -> SimResult<()> {
+    if let Some(warning) = &point.warning {
+        run.observer.warning(warning);
+    }
     op::write(circuit, &point.x, run)
 }
 
@@ -172,7 +177,9 @@ impl<'a> Member<'a> {
             return None;
         }
         self.active = false;
-        Some(OperatingPoint { x: std::mem::take(&mut self.solution.x) })
+        let Self { circuit, newton, conditions, solution, .. } = self;
+        let warning = floating::find(circuit, newton, conditions, solution);
+        Some(OperatingPoint { x: std::mem::take(&mut solution.x), warning })
     }
 }
 
