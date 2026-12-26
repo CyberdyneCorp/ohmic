@@ -22,6 +22,9 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
     [
       ["common_emitter.cir", "Bias point and frequency response of a transistor stage."],
       ["cmos_inverter.cir", "Transfer curve, switching point and delays of two MOSFETs."],
+      ["bsim3_inverter.cir", "Delays of an inverter with BSIM3 transistors."],
+      ["bsim4_inverter.cir", "The same with BSIM4, for a shorter channel."],
+      ["binned_transistor.cir", "The size of a transistor selects its card among several bins."],
       ["mixed_oscillator.cir", "A digital trigger, an inverter and a flip-flop around an analog RC."],
       ["envelope_detector.cir", "Code models make, modulate and rectify a carrier, and find its envelope."],
       ["saturating_transformer.cir", "Two windings on an iron core that saturates, from magnetic code models."],
@@ -66,6 +69,8 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["oscillators/hartley.cir", "A JFET with a tapped coil."],
       ["oscillators/armstrong.cir", "A second, coupled coil feeds back."],
       ["oscillators/cross_coupled_lc.cir", "Two MOSFETs drive a resonator at gigahertz, as in radio chips."],
+      ["oscillators/bsim3_ring.cir", "A ring of inverters with BSIM3 transistors."],
+      ["oscillators/bsim4_ring.cir", "A ring of inverters with BSIM4 transistors."],
       ["oscillators/pierce_crystal.cir", "A CMOS inverter with a 10 MHz crystal, as in every microcontroller."],
       ["oscillators/colpitts_crystal.cir", "The crystal takes the place of the coil."],
     ],
