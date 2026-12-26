@@ -36,23 +36,29 @@ function effortFor(parts: number): Effort {
 const MOST_PINS = [9, 5, 3];
 
 const SKETCH: Effort = { attempts: 1, passes: 2, retries: 0, isLarge: true, isSketch: true };
+/** Up to here there is nothing to entangle. */
+const SIMPLE = 8;
 
 export function drawPlan(plan: Plan): SchematicDocument {
   const { parts } = plan;
-  const drawn = drawWith(plan, netsFor(plan), effortFor(parts.length));
-  return isFaithful(drawn, plan) ? drawn : drawWith(plan, netsOfParts(parts, 0), effortFor(parts.length));
+  const drawn = parts.length > MOST_WIRED ? null : drawWired(plan);
+  const isRight = drawn !== null && isFaithful(drawn, plan);
+  return isRight ? drawn : drawWith(plan, netsOfParts(parts, 0), effortFor(parts.length));
 }
 
-/** Decides with quick drawings which nets get wires. */
-function netsFor(plan: Plan): Nets {
-  const { parts } = plan;
-  if (parts.length > MOST_WIRED) return netsOfParts(parts, 0);
-  const few = 4 + parts.length / 4;
+/** Gives labels to more and more nets, until few wires cross. */
+function drawWired(plan: Plan): SchematicDocument {
+  const count = plan.parts.length;
+  const effort = effortFor(count);
+  // Of a large circuit there is only one attempt, which is no more work than a sketch.
+  const first = effort.isLarge ? effort : SKETCH;
   for (const most of MOST_PINS) {
-    const nets = netsOfParts(parts, most);
-    if (parts.length < 8 || measure(drawWith(plan, nets, SKETCH)).crossings <= few) return nets;
+    const nets = netsOfParts(plan.parts, most);
+    const drawn = count > SIMPLE ? drawWith(plan, nets, first) : null;
+    if (drawn && measure(drawn).crossings > 4 + count / 4) continue;
+    return drawn && effort.isLarge ? drawn : drawWith(plan, nets, effort);
   }
-  return netsOfParts(parts, 2);
+  return drawWith(plan, netsOfParts(plan.parts, 2), effort);
 }
 
 /** Whether every pin has the node that it should have, and every current probe one pin. */
