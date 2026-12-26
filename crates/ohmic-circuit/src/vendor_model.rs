@@ -77,19 +77,17 @@ fn raise_breakdown(params: &mut ParamSet, share: f64) {
 }
 
 impl Scopes {
-    /// Sets a parameter that a script changes, with its meaning in this dialect.
-    pub(crate) fn change_parameter(
-        &self,
-        kind: Option<&str>,
-        name: String,
-        value: f64,
-        params: &mut ParamSet,
-    ) {
-        match (self.dialect, kind, name.as_str()) {
-            (Dialect::Pspice | Dialect::Ltspice, Some("d"), "tbv1") => {
+    /// Sets the parameters of a model that a script changes, with their meaning
+    /// in this dialect.
+    pub(crate) fn apply_changes(&mut self, kind: Option<&str>, model: &str, params: &mut ParamSet) {
+        let raises = matches!(self.dialect, Dialect::Pspice | Dialect::Ltspice);
+        let of_this = |change: &mut (String, String, f64)| change.0 == model;
+        for (_, name, value) in self.changes.models.extract_if(.., of_this) {
+            if raises && kind == Some("d") && name == "tbv1" {
                 raise_breakdown(params, value);
+            } else {
+                params.set(name, ParamValue::Number(value));
             }
-            _ => params.set(name, ParamValue::Number(value)),
         }
     }
 

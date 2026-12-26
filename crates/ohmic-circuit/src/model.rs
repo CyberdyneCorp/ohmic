@@ -235,11 +235,7 @@ impl Scopes {
             }
         }
         let name = full_name;
-        let of_this = |change: &mut (String, String, f64)| change.0 == name;
-        let changed: Vec<_> = self.changes.models.extract_if(.., of_this).collect();
-        for (_, parameter, value) in changed {
-            self.change_parameter(built_in, parameter, value, &mut params);
-        }
+        self.apply_changes(built_in, &name, &mut params);
         if defaults != CardDefaults::default() {
             self.card_defaults.insert(name.clone(), defaults);
         }
