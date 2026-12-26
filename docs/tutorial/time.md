@@ -1,6 +1,7 @@
 # Sources and time
 
-So far nothing moved. After this lesson you can make voltages that change, compute **waveforms**, which are values over time, and tell when
+So far nothing moved. After this lesson you can make voltages that change, compute **waveforms**,
+which are values over time, and tell when
 the simulator has taken too few steps.
 
 ![Two separate circuits: a pulse source with a resistor at node step, and a sine source with a resistor at node wave.](sources.svg)
@@ -32,28 +33,36 @@ R2 wave 0 1k
 | `2m` | How long it stays at the second voltage |
 | `5m` | The period, after which everything repeats |
 
-`sin(1 2 500)` is a sine with a mean of 1 V, an amplitude of 2 V and a frequency of 500 Hz. The amplitude counts from the middle to the peak, so
+`sin(1 2 500)` is a sine with a mean of 1 V, an amplitude of 2 V and a frequency of 500 Hz. The
+amplitude counts from the middle to the peak, so
 this voltage goes from −1 V to 3 V.
 
 ## The analysis
 
-`.tran 20u 10m` asks for a **transient analysis** of the first 10 ms, with results about every 20 us.
-`.print` names the signals to show, and `.meas` takes one number from a waveform. [Lesson 11](sweeps.md) has more about `.meas`.
+`.tran 20u 10m` asks for a **transient analysis** of the first 10 ms, with results about every
+20 us.
+`.print` names the signals to show, and `.meas` takes one number from a waveform.
+[Lesson 11](sweeps.md) has more about `.meas`.
 
 ## What to look at
 
-- `half` is the moment when the pulse passes 2.5 V for the first time: 1.05 ms<!-- = half -->. That is the delay and
+- `half` is the moment when the pulse passes 2.5 V for the first time: 1.05 ms<!-- = half -->. That
+  is the delay and
   half of the rise time. The next pulse comes one period later, at 6.05 ms<!-- = again -->.
 - `high` and `low` are 3.00 V<!-- = high --> and −1.00 V<!-- = low -->.
 
-Real edges are never vertical, so give every pulse a rise and fall time that your circuit would have. If you write 0, the
+Real edges are never vertical, so give every pulse a rise and fall time that your circuit would
+have. If you write 0, the
 simulator takes the first number of `.tran` instead.
 
 ## Steps
 
-A computer cannot follow a waveform at every moment. It computes points, and the picture joins them with lines. The simulator chooses
-the distance itself, from how fast the capacitors and coils of a circuit change. This circuit has none, so nothing
-tells it that something happens between the points. Look at a sine of 1 kHz with points that are too far apart:
+A computer cannot follow a waveform at every moment. It computes points, and the picture joins them
+with lines. The simulator chooses
+the distance itself, from how fast the capacitors and coils of a circuit change. This circuit has
+none, so nothing
+tells it that something happens between the points. Look at a sine of 1 kHz with points that are too
+far apart:
 
 ```spice deck
 Steps that miss the waveform
@@ -65,10 +74,12 @@ R1 a 0 1k
 .end
 ```
 
-Apart from its ends, the picture shows a clean, slow sine: only two and a half periods in 50 ms, where there should be 50. Each point is right, but there is only about one per period.
+Apart from its ends, the picture shows a clean, slow sine: only two and a half periods in 50 ms,
+where there should be 50. Each point is right, but there is only about one per period.
 The same happens in films, when wheels seem to turn slowly backwards.
 
-The cure is the fourth number of `.tran`, the longest step that you allow. The third is the time from which results are kept. With
+The cure is the fourth number of `.tran`, the longest step that you allow. The third is the time
+from which results are kept. With
 `.tran 0.95m 50m 0 10u` there are a hundred points in every period.
 
 **A good rule:** let the longest step be a hundredth of the fastest thing that you want to see.
@@ -76,17 +87,21 @@ The cure is the fourth number of `.tran`, the longest step that you allow. The t
 ## Try it
 
 - Put `.tran 0.95m 50m 0 10u` into the second circuit. Try `100u` as well.
-- In the first circuit, replace the line of `V2` with `V2 wave 0 pwl(0 0 2m 3 6m 3 7m -1)`. `pwl` joins points of time and voltage with straight
+- In the first circuit, replace the line of `V2` with `V2 wave 0 pwl(0 0 2m 3 6m 3 7m -1)`. `pwl`
+  joins points of time and voltage with straight
   lines, for shapes that no other source has.
 
 ## Question
 
-You want a square wave of 100 kHz between 0 V and 3.3 V, high for half of the time, with edges of 10 ns. How do you write it?
+You want a square wave of 100 kHz between 0 V and 3.3 V, high for half of the time, with edges of
+10 ns. How do you write it?
 
 <details>
 <summary>Answer</summary>
 
-`pulse(0 3.3 0 10n 10n 4.99u 10u)`. The period is 1 / 100 kHz = 10 us. The width counts from the end of the rising
-edge to the start of the falling one, so for exactly one half it is 5 us less one edge. In practice `5u` does as well.
+`pulse(0 3.3 0 10n 10n 4.99u 10u)`. The period is 1 / 100 kHz = 10 us. The width counts from the end
+of the rising
+edge to the start of the falling one, so for exactly one half it is 5 us less one edge. In practice
+`5u` does as well.
 
 </details>

@@ -1,10 +1,12 @@
 # Where to go next
 
-You know the tools that solve most problems. This last lesson shows three that you may need one day, each with one circuit, and where to read on.
+You know the tools that solve most problems. This last lesson shows three that you may need one day,
+each with one circuit, and where to read on.
 
 ## A steady state without the wait
 
-A slow filter after a fast switch needs thousands of periods until it has settled. `.pss` looks for the **periodic steady state** directly: the state that comes back after one period.
+A slow filter after a fast switch needs thousands of periods until it has settled. `.pss` looks for
+the **periodic steady state** directly: the state that comes back after one period.
 
 ```spice deck
 A steady state without the wait
@@ -18,14 +20,18 @@ C1 out 0   1u
 .end
 ```
 
-The time constant is 100 ms, a thousand periods. `.tran` would have to compute several thousand of them. `.pss` finds the mean value of 2.500 V<!-- = level --> and
-the ripple of 1.24 mV<!-- = ripple --> at once. By hand: 25 uA for 50 us change 1 uF by 1.25 mV. `steady` is 1<!-- = steady -->, which means that the circuit really stays in this state.
+The time constant is 100 ms, a thousand periods. `.tran` would have to compute several thousand of
+them. `.pss` finds the mean value of 2.500 V<!-- = level --> and
+the ripple of 1.24 mV<!-- = ripple --> at once. By hand: 25 uA for 50 us change 1 uF by 1.25 mV.
+`steady` is 1<!-- = steady -->, which means that the circuit really stays in this state.
 
-Read on: [periodic steady state](../guide/analyses.md#periodic-steady-state), which also has harmonic balance (`.hb`) for signals with two tones.
+Read on: [periodic steady state](../guide/analyses.md#periodic-steady-state), which also has
+harmonic balance (`.hb`) for signals with two tones.
 
 ## Cables
 
-A signal needs time to travel. If this time is not much shorter than its edges, a wire is a **transmission line**. It has an impedance of its own, and its ends reflect.
+A signal needs time to travel. If this time is not much shorter than its edges, a wire is a **transmission
+line**. It has an impedance of its own, and its ends reflect.
 
 ![A pulse source with 10 Ω in series drives one end of a transmission line of 50 Ω and 5 ns. The other end has only 1 MΩ to ground.](cable.svg)
 
@@ -42,16 +48,22 @@ R2 b  0   1meg
 .end
 ```
 
-The 5 V arrive as 8.33 V<!-- = first --> at the far end, and 10 ns later there are 2.78 V<!-- = second -->. By hand: the line first acts like a resistor of 50 Ω, so a wave of 5 V · 50 / 60 = 4.17 V sets off. At the open
-end it is reflected completely, and the wave and its echo add up to 8.33 V. At the source, (10 − 50) / (10 + 50) = −2/3 of it comes back, and so on.
+The 5 V arrive as 8.33 V<!-- = first --> at the far end, and 10 ns later there are
+2.78 V<!-- = second -->. By hand: the line first acts like a resistor of 50 Ω, so a wave of 5 V · 50 / 60 =
+4.17 V sets off. At the open
+end it is reflected completely, and the wave and its echo add up to 8.33 V. At the source, (10 − 50)
+/ (10 + 50) = −2/3 of it comes back, and so on.
 
-**Try it:** make `R1` 50. The echo from the far end is then swallowed at the source, and `v(b)` stays at 5 V.
+**Try it:** make `R1` 50. The echo from the far end is then swallowed at the source, and `v(b)`
+stays at 5 V.
 
-Read on: [transmission lines](../guide/netlist.md#transmission-lines), and [S-parameters](../guide/analyses.md#s-parameters) for circuits at high frequencies.
+Read on: [transmission lines](../guide/netlist.md#transmission-lines), and
+[S-parameters](../guide/analyses.md#s-parameters) for circuits at high frequencies.
 
 ## Digital parts
 
-Simulating a counter with all its transistors is slow and rarely needed. Ohmic has gates and flip-flops that only know 0, 1 and unknown, and **bridges** between them and voltages.
+Simulating a counter with all its transistors is slow and rarely needed. Ohmic has gates and
+flip-flops that only know 0, 1 and unknown, and **bridges** between them and voltages.
 
 ![A clock source, a bridge A1 to logic, and two flip-flops A2 and A3. The inverted output of each leads back to its own D input, and that of A2 to the clock of A3.](counter.svg)
 
@@ -70,19 +82,28 @@ A3 nq1    nq0  null null q1 nq1 flop
 .end
 ```
 
-A flip-flop takes over its input D whenever its clock rises. With the inverted output at D, it changes with every clock. So `q0` has twice the period of the clock, 4.00 us<!-- = period0 -->, and `q1` twice that, 8.00 us<!-- = period1 -->. `null` stands
+A flip-flop takes over its input D whenever its clock rises. With the inverted output at D, it
+changes with every clock. So `q0` has twice the period of the clock, 4.00 us<!-- = period0 -->, and
+`q1` twice that, 8.00 us<!-- = period1 -->. `null` stands
 for an input that is not used, here set and reset.
 
 Read on: [mixed-signal circuits](../guide/mixed-signal.md).
 
 ## What Ohmic does not have
 
-Do not search for these, because they are not there: noise in circuits with a periodic steady state, sources described by a Laplace transform, MESFETs, and MOSFET models other than level 1, BSIM3, BSIM4
-and power MOSFETs. The [plan](../plan.md) tells what may come, and [differences from ngspice](../guide/differences-from-ngspice.md) has the whole list.
+Do not search for these, because they are not there: noise in circuits with a periodic steady state,
+sources described by a Laplace transform, MESFETs, and MOSFET models other than level 1, BSIM3,
+BSIM4
+and power MOSFETs. The [plan](../plan.md) tells what may come, and
+[differences from ngspice](../guide/differences-from-ngspice.md) has the whole list.
 
 ## How to go on
 
-- Draw a circuit instead of typing it, in the [simulator](https://cyberdynecorp.github.io/ohmic/#/simulator). Its examples have amplifiers, oscillators and converters.
-- Keep the [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/) open while you write netlists.
+- Draw a circuit instead of typing it, in the
+  [simulator](https://cyberdynecorp.github.io/ohmic/#/simulator). Its examples have amplifiers,
+  oscillators and converters.
+- Keep the [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/) open while you write
+  netlists.
 - Install the [program](../guide/getting-started.md) for scripts, large sweeps and your own files.
-- Take a circuit that you have on your desk. Simulate it, measure it, and find out why the two differ. Nobody learns more from a simulator than by finding out why it was wrong.
+- Take a circuit that you have on your desk. Simulate it, measure it, and find out why the two
+  differ. Nobody learns more from a simulator than by finding out why it was wrong.
