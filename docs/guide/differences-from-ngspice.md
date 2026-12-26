@@ -60,6 +60,7 @@ These are errors that name the statement, unless noted.
 | `ddt(x)` in `.ac` and the other small-signal analyses | 0 | `s x` |
 | `hertz` in `.tran`, `.disto`, `.pz` and `.sens ... ac` | 0 or the last frequency used, without a message | [Error](netlist.md#sources-over-frequency) |
 | `hertz` in an `.op` after an `.ac` | The last frequency of the `.ac` | 0 |
+| `sqrt(x)` and `log10(x)` of a complex vector | The square root may be the other of the two, and the angle of the logarithm is not divided by `ln(10)` | The principal value of both in `.print ac` |
 | `idt` and `sdt` in expressions, `flux=` of an inductor | Not known | [Work](netlist.md#elements) |
 | `vc1 vc2` on the card of a capacitor, `il1 il2` on that of an inductor | Ignored, with a message | The coefficients of PSpice |
 | Model beside an expression that varies, as in `R1 a b mod r={1k*(1+v(a))} w=1u` | Has no effect | The same, with a warning |
