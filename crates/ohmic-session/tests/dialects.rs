@@ -102,6 +102,12 @@ fn a_table_of_ltspice_follows_the_controls() {
 }
 
 #[test]
+fn a_model_of_pspice_scales_inductors() {
+    let body = "I1 0 a AC 1\nL1 a 0 lm 1m\n.model lm IND(L=2)\n.ac lin 1 1k 1k";
+    close(column(&run("pspice", body), "v(a)")[1], 2.0 * std::f64::consts::PI * 2.0);
+}
+
+#[test]
 fn amplitude_modulation_of_hspice_follows_its_formula() {
     let table = run("hspice", "V1 a 0 AM(3 2 100 1k 1m)\nR1 a 0 1\n.tran 10u 5m");
     let turn = 2.0 * std::f64::consts::PI;

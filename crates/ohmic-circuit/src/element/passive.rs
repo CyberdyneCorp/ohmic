@@ -188,7 +188,8 @@ impl Elaborator {
         self.drop_descriptions(parts);
         let coefficients = self.temperature_coefficients(parts)?;
         let mut params = self.params(parts, accepted)?;
-        // In `PSpice` the value in a model multiplies that of the element.
+        // In `PSpice` the value in a model multiplies that of the element. For
+        // inductors, `CardDefaults` does it.
         if let (Dialect::Pspice, Some(_), Some(card)) = (self.scopes.dialect, value, &model)
             && let Some(factor) = card.params.number(if kind == "c" { "cap" } else { kind })
         {

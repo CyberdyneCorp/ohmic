@@ -88,12 +88,18 @@ fn is_power(model: &ModelCard) -> bool {
     matches!(model.kind.as_str(), "vdmosn" | "vdmosp")
 }
 
+/// The place of the substrate among the nodes of `Q`.
+const SUBSTRATE: usize = 3;
+
 const SWITCH: Accepted = Accepted { numbers: &[], lists: &[], flags: &["on", "off"] };
 
 impl Elaborator {
     /// `D`, `Q`, `J` and `M`.
     pub(super) fn semiconductor(&mut self, mut parts: Parts<'_>) -> Option<()> {
         let Shape { kind, nodes, models, accepted, has_area } = shape(parts.letter);
+        if parts.letter == 'q' && self.scopes.dialect == Dialect::Pspice {
+            parts.args.positional.unbracket(SUBSTRATE);
+        }
         let count = self.count_nodes(&parts, nodes);
         let names = [0, 1].map(|index| parts.args.positional.word(index).map(str::to_owned));
         let mut terminals: Vec<Unknown> = Vec::with_capacity(count);
@@ -120,7 +126,8 @@ impl Elaborator {
             _ => None,
         };
         if parts.letter == 'm' {
-            self.check_nodes(&parts, count, &model)?;
+            self.drop_bulk(&parts, &mut terminals, &model)?;
+            self.check_nodes(&parts, terminals.len(), &model)?;
         }
         let accepted = match ohmic_bsim::instance_names(&model) {
             Some(names) => {
@@ -153,6 +160,27 @@ impl Elaborator {
         // that is where a model that is missing or in bins should be.
         let usual = if parts.letter == 'm' && parts.args.positional.len() > 4 { 4 } else { fewest };
         (fewest..=most).rev().find(is_model).unwrap_or(usual)
+    }
+
+    /// Removes the fourth node that `LTspice` writes for a power MOSFET, too.
+    /// It means nothing there, but it is the source in every usual circuit.
+    fn drop_bulk(
+        &mut self,
+        parts: &Parts<'_>,
+        terminals: &mut Vec<Unknown>,
+        model: &ModelCard,
+    ) -> Option<()> {
+        let &[_, _, source, bulk] = &terminals[..] else { return Some(()) };
+        if self.scopes.dialect != Dialect::Ltspice || !is_power(model) {
+            return Some(());
+        }
+        if bulk != source {
+            let message = "the bulk of a power MOSFET must be the same node as its source";
+            self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
+            return None;
+        }
+        terminals.pop();
+        Some(())
     }
 
     /// Reports an `M` element whose number of nodes does not fit its model.

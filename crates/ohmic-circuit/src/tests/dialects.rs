@@ -446,6 +446,33 @@ fn parameters_of_every_outer_circuit_win_in_hspice() {
 }
 
 #[test]
+fn power_transistors_of_ltspice_have_a_fourth_node() {
+    let body = |bulk: &str| format!("R1 d s 1\nR2 g 0 1\nM1 d g s {bulk} m\n.model m VDMOS(Kp=2)");
+    assert_eq!(clean_as(Ltspice, &body("s")).spec("m1").terminals.len(), 3);
+    assert_eq!(codes_as(Ltspice, &body("0")), ["E0602"]);
+    assert_eq!(codes_as(Ngspice, &body("s")), ["E0602"]);
+}
+
+#[test]
+fn brackets_mark_the_substrate_in_pspice() {
+    let compiled = clean_as(Pspice, "Q1 c b 0 [SUB] m 2\nR1 sub 0 1\nR2 c b 1\n.model m NPN");
+    let spec = compiled.spec("q1");
+    assert_eq!(spec.terminals[3], compiled.node("sub"));
+    assert_eq!(spec.params.number("area"), Some(2.0));
+}
+
+#[test]
+fn levels_that_mean_another_model_are_errors() {
+    let codes =
+        |dialect, level| codes_as(dialect, &format!("M1 a a 0 0 m\n.model m NMOS(LEVEL={level})"));
+    assert_eq!(codes(Pspice, "8"), ["E0613"]);
+    assert_eq!((codes(Hspice, "8"), codes(Hspice, "14")), (vec!["E0613"], vec!["E0613"]));
+    for (dialect, level) in [(Ltspice, "8"), (Hspice, "49"), (Pspice, "1"), (Ngspice, "8")] {
+        assert!(codes(dialect, level).is_empty(), "{dialect} {level}");
+    }
+}
+
+#[test]
 fn a_step_of_ltspice_defines_its_parameter() {
     for step in ["R list 5 10", "R 5 10 5", "R list {2+3} 10"] {
         let body = format!("R1 a 0 {{R}}\n.step param {step}");

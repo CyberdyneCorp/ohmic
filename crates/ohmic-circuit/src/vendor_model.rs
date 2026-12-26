@@ -18,6 +18,8 @@ pub(crate) struct CardDefaults {
     temperature: Option<ModelTemperature>,
     /// Length and width of a transistor.
     sizes: [Option<f64>; 2],
+    /// What `PSpice` multiplies the value of an inductor by.
+    inductance: Option<f64>,
 }
 
 impl CardDefaults {
@@ -27,6 +29,10 @@ impl CardDefaults {
             if let Some(size) = size.filter(|_| params.get(name).is_none()) {
                 params.set(name, ParamValue::Number(size));
             }
+        }
+        if let Some(factor) = self.inductance {
+            let own = params.number("scale").unwrap_or(1.0);
+            params.set("scale", ParamValue::Number(own * factor));
         }
         if let Some(temperature) = self.temperature {
             temperature.apply(kind, params);
@@ -91,7 +97,14 @@ impl Scopes {
                 params.set("cap", ParamValue::Number(factor.unwrap_or(1.0)));
                 Some(factor.is_some())
             }
+            (Dialect::Pspice, "l", "l") => {
+                defaults.inductance = self.single_number(scope, name, values);
+                Some(defaults.inductance.is_some())
+            }
             (Dialect::Ngspice, ..) => None,
+            (Dialect::Pspice | Dialect::Hspice, "nmos" | "pmos", "level") => {
+                self.check_level(scope, name, values)
+            }
             (_, "nmos" | "pmos", "l" | "w") => {
                 let size = self.single_number(scope, name, values);
                 defaults.sizes[usize::from(text == "w")] = size;
@@ -99,6 +112,26 @@ impl Scopes {
             }
             _ => None,
         }
+    }
+
+    /// Reports the levels of transistors that are another model in this dialect
+    /// than in ngspice. Leaves the others to the usual reading.
+    fn check_level(&mut self, scope: ScopeId, name: &Word, values: &[Value]) -> Option<bool> {
+        let level = self.single_number(scope, name, values);
+        let is_other = match self.dialect {
+            Dialect::Pspice => level == Some(8.0),
+            _ => level == Some(8.0) || level == Some(14.0),
+        };
+        if !is_other {
+            return level.is_none().then_some(false);
+        }
+        let message = format!(
+            "this `level` of {} is not the model that ngspice has there, and is not supported; \
+             use 49 for BSIM3 or 54 for BSIM4",
+            self.dialect
+        );
+        self.error(code::UNSUPPORTED, message, name.span);
+        Some(false)
     }
 
     /// The type of a model, and the model that `ako:name` derives it from. The
