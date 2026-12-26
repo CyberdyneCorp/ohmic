@@ -9,4 +9,6 @@ export default defineConfig({
     assetsInlineLimit: 0,
   },
   worker: { format: "es" },
+  // The examples come from the folder of that name in the repository.
+  server: { fs: { allow: [".", "../examples"] } },
 });
