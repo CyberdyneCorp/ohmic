@@ -62,15 +62,20 @@ impl Diode {
         layout: &mut dyn Layout,
     ) -> SimResult<Self> {
         let mut reader = Reader::instance(spec);
-        let size = Size {
+        let sides = [reader.number(&["w"])?, reader.number(&["l"])?];
+        let mut size = Size {
             area: reader.positive(&["area"], card.area)?,
             perimeter: reader.magnitude(&["pj", "perim"], card.perimeter)?,
             multiplier: reader.positive(&["m"], 1.0)?,
         };
+        if let (true, [Some(width), Some(length)]) = (card.has_geometry, sides) {
+            size.area = above_zero(&spec.name, "area", width * length)?;
+            size.perimeter = 2.0 * (width + length);
+        }
         let off = reader.flag("off")?;
         let initial = reader.number(&["ic"])?;
         let mut temperature = InstanceTemperature::read(&mut reader)?;
-        reader.finish(&["w", "l", "lm", "lp", "wm", "wp", "thermal", "pgate", "ab", "ls", "lg"])?;
+        reader.finish(&["lm", "lp", "wm", "wp", "thermal", "pgate", "ab", "ls", "lg"])?;
         temperature.update(&spec.name, options)?;
         let law = card.at(&spec.name, &temperature, size)?;
         let (series, inner) =

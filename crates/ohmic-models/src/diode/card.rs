@@ -39,6 +39,8 @@ struct Layer {
 /// Parameters of a `.model name d` card.
 #[derive(Debug)]
 pub(crate) struct DiodeCard {
+    /// At level 3 the width and length of an instance give area and perimeter.
+    pub(super) has_geometry: bool,
     pub(super) area: f64,
     pub(super) perimeter: f64,
     pub(super) resistance: f64,
@@ -77,7 +79,7 @@ impl DiodeCard {
     pub(crate) fn read(instance: &str, card: &ModelCard) -> SimResult<Self> {
         let mut reader = Reader::model(instance, card);
         let r = &mut reader;
-        r.choice(&["level"], &[1])?;
+        let has_geometry = r.choice(&["level"], &[1, 3])? == 3;
         let law = r.choice(&["tlev"], &[0, 1, 2])?;
         let exponent = r.or(&["xti"], 3.0)?;
         let emission = r.positive(&["n"], 1.0)?;
@@ -112,6 +114,7 @@ impl DiodeCard {
             potential_drift: r.or(&["tphp"], 0.0)?,
         };
         let card = Self {
+            has_geometry,
             area: r.positive(&["area"], 1.0)?,
             perimeter: r.magnitude(&["pj"], 0.0)?,
             resistance: r.magnitude(&["rs"], 0.0)?,

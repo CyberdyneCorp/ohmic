@@ -171,3 +171,39 @@ fn global_temperature() {
         }
     }
 }
+
+/// The current of a reverse diode at 1 V, and its susceptance at 1 rad/s.
+fn diode(size: &str, level: u32) -> [f64; 2] {
+    let model = format!(".model dm d level={level} is=1e-7 jsw=1e-13 cj=1m cjsw=0.2n");
+    let circuit = Circuit::new(&format!("v1 a 0 -1 ac 1\nd1 a 0 dm {size}\n{model}"));
+    let at = circuit.try_solve(STATIC).unwrap();
+    let branch = circuit.index("v1");
+    [at.x[branch], circuit.ac(&at, 0.5 / std::f64::consts::PI)[branch].im]
+}
+
+/// As in ngspice, width and length count at level 3, and only together.
+#[test]
+fn width_and_length_size_a_diode_of_level_3() {
+    let sized = diode("area=12p pj=14u", 1);
+    assert_eq!(diode("w=3u l=4u", 3), sized);
+    assert_eq!(diode("w=3u l=4u area=2 pj=1", 3), sized);
+    assert_eq!(diode("area=12p pj=14u", 3), sized);
+    assert_eq!(diode("w=3u area=12p pj=14u", 3), sized);
+    assert_eq!(diode("w=3u l=4u area=12p pj=14u", 1), sized);
+    assert_eq!(diode("w=3u l=4u", 1), diode("", 1));
+}
+
+#[test]
+fn a_model_can_silence_a_resistor() {
+    let noise = |element: &str, model: &str| {
+        let deck = format!("v1 a 0 1\nr1 a b 1k {element}\nr2 b 0 1k noisy=0\n.model rm r {model}");
+        let circuit = Circuit::new(&deck);
+        let at = circuit.try_solve(STATIC).unwrap();
+        circuit.noise(&at, 1.0, circuit.index("b"))
+    };
+    let full = noise("rm", "tc1=0");
+    assert!(full > 0.0);
+    assert_eq!(noise("rm", "noise=1"), full);
+    assert_eq!(noise("rm", "noise=0"), 0.0);
+    assert_eq!(noise("rm noise=0", "noise=1"), 0.0);
+}

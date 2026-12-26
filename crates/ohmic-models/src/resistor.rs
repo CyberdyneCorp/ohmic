@@ -34,6 +34,7 @@ pub(crate) struct ResistorModel {
     flicker_length: f64,
     flicker_width: f64,
     flicker_frequency: f64,
+    noisy: Option<f64>,
 }
 
 impl ResistorModel {
@@ -58,6 +59,7 @@ impl ResistorModel {
             flicker_length: reader.or(&["lf"], 1.0)?,
             flicker_width: reader.or(&["wf"], 1.0)?,
             flicker_frequency: reader.or(&["ef"], 1.0)?,
+            noisy: reader.number(&["noise"])?,
         };
         reader.choice(&["level"], &[1])?;
         reader.finish(&[])?;
@@ -148,7 +150,8 @@ impl Resistor {
             second: reader.number(&["tc2"])?.or(tc.get(1).copied()),
             exponential: reader.number(&["tce"])?,
         };
-        let silent = reader.number(&["noisy", "noise"])? == Some(0.0);
+        let noisy = reader.number(&["noisy", "noise"])?;
+        let silent = noisy.or(model.as_ref().and_then(|model| model.noisy)) == Some(0.0);
         let ac = reader.number(&["ac"])?;
         let size = |name: &'static str, value: Option<f64>| {
             value.map(|value| above_zero(&spec.name, name, value)).transpose()

@@ -32,7 +32,7 @@ const REFUSED: &[(&str, &str, &str)] = &[
     ("s1", "s1 a 0 b 0 sm on off\n.model sm sw", "off"),
     ("s1", "s1 a 0 b 0 sm\n.model sm sw ron=0", "ron"),
     ("d1", "d1 a 0", "model"),
-    ("d1", "d1 a 0 dm\n.model dm d level=3", "level"),
+    ("d1", "d1 a 0 dm\n.model dm d level=2", "level"),
     ("d1", "d1 a 0 dm\n.model dm d foo=3", "foo"),
     ("d1", "d1 a 0 dm thermal=1\n.model dm d rth0=3", "thermal"),
     ("d1", "d1 a 0 dm\n.model dm d m=1", "m"),
