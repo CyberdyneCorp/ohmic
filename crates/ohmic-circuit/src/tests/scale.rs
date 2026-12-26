@@ -83,6 +83,9 @@ fn expressions_after_an_equals_sign_need_no_braces() {
         ("a*(b+1)", 8.0),
         ("(b+1)*a", 8.0),
         ("a*((b+1)/2)*(b-1)", 8.0),
+        ("((b+1)*a)", 8.0),
+        ("((b))", 3.0),
+        ("(a>b)?1:5", 5.0),
         ("{\"a*b\"}", 6.0),
     ] {
         let netlist = format!(".param a=2 b=3\nR1 x 0 r={value} tc1=0");

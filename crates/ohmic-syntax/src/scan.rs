@@ -398,6 +398,12 @@ impl<'a> Scanner<'a> {
     fn assigned_value(&mut self, key: &Key) -> Scanned<Value> {
         match self.peek() {
             Some('\'' | '"' | '{') => return self.quoted(),
+            // The inner one of `r=((l+dl)/w)`.
+            Some('(') => {
+                if let Some(value) = self.call_or_product(self.at) {
+                    return Ok(value);
+                }
+            }
             None | Some('=' | ',' | ')') => {
                 let message = format!("`{}` needs a value after its `=`", key.name.text);
                 return Err(self.error(code::BAD_ASSIGNMENT, &message));
@@ -472,7 +478,7 @@ impl<'a> Scanner<'a> {
             return None;
         }
         let after = self.at + matching(self.rest(), b'(', b')')?;
-        let is_operand = self.card.text()[after..].starts_with(['*', '/', '+', '-', '^']);
+        let is_operand = self.card.text()[after..].starts_with(|c| "*/%+-^?<>&|".contains(c));
         is_operand.then(|| self.call_or_product(self.at)).flatten()
     }
 
