@@ -141,3 +141,30 @@ fn poles_that_rounding_decides_give_a_warning() {
     // This pole really is at 0.
     assert!(!deck("1m", "").warnings.contains(&SimWarning::ImprecisePoles));
 }
+
+/// `.pss` and `.hb` have ordinary numbers only. They may refuse the circuit, but
+/// must not give another voltage.
+#[test]
+fn periodic_analyses_are_right_or_refuse() {
+    for ohms in [1.0, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7] {
+        for (request, waveform) in [(".pss 1 0 s 400 6", "pss"), (".hb 1 5", "hbtime")] {
+            let outcome = run(&format!(
+                "v1 a b sin(1 0.1 1)\nr1 a s {ohms}\nr2 s d {}\nr3 d b {}\ni1 0 s 1p\n\
+                 rl s 0 1t\nc1 d 0 1p\n{request}",
+                3.0 * ohms,
+                7.0 * ohms
+            ));
+            if outcome.error.is_some() {
+                assert!(ohms < 1e-2, "{request} with {ohms}: {:?}", outcome.error);
+                continue;
+            }
+            let table =
+                outcome.tables.iter().find(|table| table.info.analysis == waveform).unwrap();
+            let at = table.info.variables.iter().position(|one| one.name == "v(s)").unwrap();
+            let values = &table.columns[at];
+            // The source moves the node by a small part of its 0.1 V.
+            let mean = values.iter().sum::<f64>() / values.len() as f64;
+            assert!((mean - 1.0).abs() < 1e-3, "{request} with {ohms}: {mean}");
+        }
+    }
+}
