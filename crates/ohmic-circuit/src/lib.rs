@@ -90,7 +90,7 @@ pub struct Deck {
     /// the full name of a model that is used.
     pub written: HashMap<(String, String), Vec<f64>>,
     /// The elements of the main circuit as statements, without what their
-    /// subcircuits contain. [`outline`] turns them into what a drawing shows.
+    /// subcircuits contain. [`outline()`] turns them into what a drawing shows.
     pub main: Vec<MainElement>,
 }
 
