@@ -189,6 +189,8 @@ impl<'a> Expansion<'a> {
     fn linear(&mut self, frequency: f64, tone: &[Complex64]) -> SimResult<Vec<Complex64>> {
         let mut response = tone.to_vec();
         self.linearised.factor(frequency)?.solve(&mut response[1..]);
+        // Sources at ground excite its entry too, but ground does not move.
+        response[0] = Complex64::ZERO;
         Ok(response)
     }
 

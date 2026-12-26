@@ -73,6 +73,26 @@ fn a_polynomial_has_a_series_solution() {
     check(&tables, "v(out)", &expected, 1e-7);
 }
 
+/// A current source from ground beside a resistor is the same signal as a voltage
+/// source behind it.
+#[test]
+fn a_current_source_from_ground_is_a_signal_like_any_other() {
+    let diode = "D1 out 0 dm\n.model dm d(is=1e-14 cjo=1p)\n";
+    let voltage = "V1 in 0 0.6 distof1 10m distof2 5m\nR1 in out 1k\n";
+    for current in [
+        "I1 0 out 0.6m distof1 10u distof2 5u\nR1 out 0 1k\n",
+        "I1 out 0 -0.6m distof1 -10u distof2 -5u\nR1 out 0 1k\n",
+    ] {
+        for request in [".disto dec 1 1meg 1meg\n", ".disto dec 1 1meg 1meg 0.9\n"] {
+            let tables = run(&format!("{voltage}{diode}{request}")).unwrap();
+            let expected: Vec<_> =
+                tables.iter().map(|table| (table.info.analysis, value(table, "v(out)"))).collect();
+            let found = run(&format!("{current}{diode}{request}")).unwrap();
+            check(&found, "v(out)", &expected, 1e-6);
+        }
+    }
+}
+
 /// The physical constants of ngspice explain a difference of some 1e-6.
 #[test]
 fn an_amplifier_agrees_with_ngspice() {
