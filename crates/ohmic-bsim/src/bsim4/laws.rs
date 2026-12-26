@@ -56,8 +56,14 @@ pub(super) struct Currents {
     pub(super) channel: Dual<3>,
     /// From the gate to source, drain and bulk.
     pub(super) gate: [Dual<3>; 3],
+    /// The two parts of these for source and drain: into the channel, and where
+    /// the gate lies over the diffusions.
+    pub(super) gate_to_channel: [f64; 2],
+    pub(super) gate_over_ends: [f64; 2],
     /// From source and drain to the bulk, without the junctions.
     pub(super) into_bulk: [Dual<3>; 2],
+    /// The parts of these by tunnelling between the bands.
+    pub(super) band_to_band: [f64; 2],
     /// Conductance between the gate and the channel in S, if it is used.
     pub(super) to_channel: Dual<3>,
 }
@@ -113,11 +119,14 @@ impl Laws {
         let channel = all(flowing.current);
         let none = Dual::constant(0.0);
         let mut through = [none; 3];
+        let [mut gate_to_channel, mut gate_over_ends] = [[0.0; 2]; 2];
         if let Some(oxide) = &self.oxide {
             let inner = oxide.through(&flowing, vgs, vbs);
             let [source, drain] = ends([all(inner.to_source), all(inner.to_drain)]);
+            gate_to_channel = [source.value, drain.value];
             let over_source = oxide.edge(0, at[0]) * self.fingers;
             let over_drain = oxide.edge(1, at[0] - at[1]) * self.fingers;
+            gate_over_ends = [over_source.value, over_drain.value];
             through = [
                 source + over_source.lift([GATE]),
                 drain + from_drain(over_drain, GATE),
@@ -125,13 +134,17 @@ impl Laws {
             ];
         }
         let mut into_bulk = self.tunnelling(at);
+        let band_to_band = into_bulk.map(|current| current.value);
         let acting = if mode == Mode::Forward { 1 } else { 0 };
         into_bulk[acting] = into_bulk[acting] + all(flowing.impact);
         Currents {
             mode,
             channel: if mode == Mode::Forward { channel } else { -channel },
             gate: through,
+            gate_to_channel,
+            gate_over_ends,
             into_bulk,
+            band_to_band,
             to_channel: match self.gate.channel_conductance(&flowing) {
                 Some(conductance) => mode.by_source(conductance),
                 None => none,

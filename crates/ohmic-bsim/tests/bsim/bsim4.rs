@@ -451,3 +451,33 @@ fn only_parameters_without_an_effect_give_a_warning() {
         assert!(found.iter().any(|text| text.contains(expected)), "{more}: {found:?}");
     }
 }
+
+/// The parts of a current that a query has by name add up to that at the terminal.
+#[test]
+fn quantities_name_the_parts_of_a_current() {
+    let query = |more: &str, at, name: &str| {
+        let transistor = Transistor::load("w=1u l=0.1u", &format!("nmos level=54 {more}")).unwrap();
+        transistor.query(at, name).unwrap()
+    };
+    // Without `dlcig` nothing flows where the gate lies over source and drain.
+    let gate = "igcmod=1 igbmod=1";
+    let at = [0.6, 1.2, 0.0, 0.0];
+    assert_eq!(query(gate, at, "igs"), 0.0);
+    assert_eq!(query(gate, at, "igd"), 0.0);
+    assert_near("igcs", query(gate, at, "igcs"), 4.748_232_72e-18, 1e-6, 0.0);
+    assert_near("igcd", query(gate, at, "igcd"), 5.854_102_38e-21, 1e-6, 0.0);
+    // The channel names its ends by how they act, the diffusions do not.
+    let ends = "igcmod=1 dlcig=10n dlcigd=20n toxe=1.5n";
+    let (forward, reverse) = ([0.6, 1.2, 0.0, 0.0], [0.0, 1.2, 0.6, 0.0]);
+    let swapped = "igcmod=1 dlcig=20n dlcigd=10n toxe=1.5n";
+    for (one, other) in [("igcs", "igcs"), ("igcd", "igcd"), ("igs", "igd"), ("igd", "igs")] {
+        let expected = query(ends, forward, one);
+        assert!(expected > 0.0);
+        assert_near(one, query(swapped, reverse, other), expected, 1e-9, 0.0);
+    }
+    // Impact ionisation is not tunnelling between the bands.
+    let bulk = "alpha0=1e-8 alpha1=0.02 beta0=15 agidl=1n";
+    let at = [1.5, 0.8, 0.0, 0.0];
+    assert_eq!(query(bulk, at, "igidl"), 0.0);
+    assert_near("isub", query(bulk, at, "isub"), 4.928_070_09e-10, 1e-6, 0.0);
+}

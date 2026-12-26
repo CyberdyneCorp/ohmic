@@ -1,9 +1,8 @@
 //! Quantities of a transistor that a script asks for, such as `@m1[gm]`.
 //!
-//! The names are those of ngspice.
+//! The names are those of ngspice, which also has `qinv`, `qdef`, `gcrg` and `gtau`.
 
 use ohmic_device::EvalContext;
-use ohmic_models::kit::Dual;
 
 use super::device::Transistor;
 use crate::common::{Mode, bulk_voltages};
@@ -27,7 +26,9 @@ impl Transistor {
         let junction = |end: usize| self.laws.junctions[end].current(volts[end], cx.gmin) * factor;
         let conductance = factor * self.laws.fingers;
         let [gm, gds, gmbs] = currents.flowing.current.slope.map(|slope| slope * conductance);
-        let current = |current: Dual<3>| Some(current.value * factor);
+        // The channel has the names of the ends that act as source and drain.
+        let acting = if currents.mode == Mode::Forward { [0, 1] } else { [1, 0] };
+        let to_channel = |end: usize| currents.gate_to_channel[acting[end]] * factor;
         match name {
             "vgs" => Some(vgs),
             "vds" => Some(vds),
@@ -44,11 +45,13 @@ impl Transistor {
             "ibd" => Some(junction(1).value),
             "gbs" => Some(junction(0).slope[0]),
             "gbd" => Some(junction(1).slope[0]),
-            "igs" => current(currents.gate[0]),
-            "igd" => current(currents.gate[1]),
-            "igb" => current(currents.gate[2]),
-            "igisl" => current(currents.into_bulk[0]),
-            "igidl" => current(currents.into_bulk[1]),
+            "igs" => Some(currents.gate_over_ends[0] * factor),
+            "igd" => Some(currents.gate_over_ends[1] * factor),
+            "igcs" => Some(to_channel(0)),
+            "igcd" => Some(to_channel(1)),
+            "igb" => Some(currents.gate[2].value * factor),
+            "igisl" => Some(currents.band_to_band[0] * factor),
+            "igidl" => Some(currents.band_to_band[1] * factor),
             "isub" => Some(currents.flowing.impact.value * conductance),
             // The channel alone, as in ngspice.
             "id" => Some(currents.flowing.current.value * conductance),
