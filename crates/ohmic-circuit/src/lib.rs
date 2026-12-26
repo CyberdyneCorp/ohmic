@@ -23,6 +23,7 @@ mod request;
 mod scope;
 mod source;
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -32,7 +33,7 @@ use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
     EventSide, ParamValue,
 };
-use ohmic_event::CodeInstance;
+use ohmic_event::{CodeInstance, Surroundings};
 use ohmic_syntax::{Tree, parse_blocks};
 
 pub use changes::Changes;
@@ -228,7 +229,7 @@ fn build(
             return None;
         }
     };
-    let events = build_code_models(elaborator, sources, &mut layout, &mut batches)?;
+    let events = build_code_models(elaborator, sources, &specs, &mut layout, &mut batches)?;
     let requests = std::mem::take(&mut elaborator.requests);
     let circuit = Circuit {
         title: requests.title.unwrap_or_else(|| sources.title.clone()),
@@ -305,13 +306,34 @@ fn known(elaborator: &mut Elaborator, circuit: &Circuit, derived: Vec<Derived>) 
 fn build_code_models(
     elaborator: &mut Elaborator,
     sources: &source::Sources,
+    specs: &[ElementSpec],
     layout: &mut CircuitLayout,
     batches: &mut Vec<Box<dyn DeviceBatch>>,
 ) -> Option<Option<Box<dyn EventSide>>> {
     let drafts = std::mem::take(&mut elaborator.code_drafts);
     let instances: Vec<CodeInstance> = drafts.into_iter().map(|draft| draft.instance).collect();
     let read = |name: &str| sources.read_beside(name);
-    match ohmic_event::build(&instances, layout, &read) {
+    let is_meter = |instance: &CodeInstance| matches!(&*instance.model.kind, "cmeter" | "lmeter");
+    // What these find may depend on the temperature.
+    elaborator.scopes.used_temperature |= instances.iter().any(is_meter);
+    let options = elaborator.options.clone();
+    let scratch = RefCell::new(elaborator.layout.clone());
+    let size_of =
+        |spec: &ElementSpec| ohmic_models::storage_size(spec, &options, &mut *scratch.borrow_mut());
+    let analyses = &elaborator.requests.analyses;
+    let stop_time = analyses.iter().filter_map(|analysis| match analysis {
+        AnalysisSpec::Tran { stop, .. } => Some(*stop),
+        _ => None,
+    });
+    let is_at_rest = |analysis| matches!(analysis, &AnalysisSpec::Op | &AnalysisSpec::Dc(_));
+    let surroundings = Surroundings {
+        elements: specs,
+        size_of: &size_of,
+        stop_time: stop_time.reduce(f64::max),
+        always_at_rest: analyses.iter().all(is_at_rest),
+        read_file: &read,
+    };
+    match ohmic_event::build(&instances, layout, surroundings) {
         Ok(built) => {
             batches.extend(built.batches);
             for (instance, message) in built.warnings {
@@ -325,7 +347,7 @@ fn build_code_models(
             for instance in &instances {
                 let mut layout = elaborator.layout.clone();
                 let one = std::slice::from_ref(instance);
-                errors.extend(ohmic_event::build(one, &mut layout, &read).err());
+                errors.extend(ohmic_event::build(one, &mut layout, surroundings).err());
             }
             report_devices(elaborator, errors, &first);
             None

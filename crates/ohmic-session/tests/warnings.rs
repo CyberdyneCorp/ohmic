@@ -56,6 +56,12 @@ fn parts_without_a_path_to_ground_are_named() {
         // A source that only looks at the difference does not hold the part.
         ("i1 x y 1m\nr1 x y 1k\ne1 o 0 x y 10\nr2 o 0 1k", &["x"]),
         ("cx x y 1n\nrx x y 1k", &["x"]),
+        // Code models that control each other, side by side.
+        (
+            "i9 0 o 1m\nr9 o 0 1k\nr8 k 0 1k\nv8 k 0 1m\na1 [%vd(x y) %v(k)] %i(o) m\n\
+             a2 [%v(o) %v(k)] %id(x y) m\n.model m mult(out_gain=1)\nr1 x y 1k",
+            &["x"],
+        ),
         // An ideal transformer, whose sources control each other.
         ("e1 s1 s2 a 0 2\nf1 a 0 e1 2\nr1 s1 s2 1k", &["s1"]),
         ("e1 s1 s2 a 0 2\nf1 a 0 e1 2\nr1 s1 s2 1k\nl3 s1 s3 1m\nc3 s3 s2 1n", &["s1"]),
@@ -114,6 +120,7 @@ fn circuits_that_ground_holds_in_any_way_are_silent() {
         "r1 x y 1m\ng2 x y x y 1k\ng1 y 0 y 0 1f",
         "r1 x y 1m\ng1 x 0 u 0 1p\ng2 0 u x 0 1p\nr2 u w 1m",
         "r1 x y 1m\na1 y %id(y 0) leak\n.model leak gain(gain=1e-14)",
+        "r1 x y 1m\na1 y %id(y 0) leak\n.model leak pwl(x_array=[-1 1] y_array=[-1e-14 1e-14])",
         // A varistor, whose conductance is zero only at 0 V.
         "r1 x y 1k\nb1 y 0 i=1m*v(y)^3",
         "r1 x y 1k\nr2 u w 1k\nb1 x u i=v(x,u)^3\nr3 w 0 1k",
@@ -204,7 +211,8 @@ fn controlled_sources_list_every_slot_they_use() {
                 h1 e d v1 2\nb1 c d i=v(a)*v(b)*i(v1)\nb2 f d v=v(a)*v(c)\nr2 c d r={1+v(a)^2}\n\
                 a1 a %vd(g d) gain\na2 [a b] %id(c d) sum\na3 a %vd(h d) low\n.model gain gain(gain=2)\n\
                 .model sum summer(in_gain=[1 2])\n.model low s_xfer(num_coeff=[1 2] den_coeff=[1 3 2])\n\
-                r3 d 0 1k\n.op\n.end\n";
+                a4 [%v(a) %vd(b d)] %id(c d) twice\na5 [%v(a) %v(b)] k twice\nr4 k 0 1k\n\
+                .model twice mult(out_gain=2)\nr3 d 0 1k\n.op\n.end\n";
     let (session, loaded) = Session::parse("deck.cir".into(), text.to_owned(), &[]);
     let session = session.unwrap_or_else(|| panic!("{:?}", loaded.diagnostics));
     let circuit = &session.deck().circuit;
@@ -234,5 +242,5 @@ fn controlled_sources_list_every_slot_they_use() {
             assert!(rest, "device {devices}");
         });
     }
-    assert_eq!(devices, 10);
+    assert_eq!(devices, 12);
 }

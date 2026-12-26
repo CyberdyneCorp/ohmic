@@ -163,7 +163,7 @@ impl EventSide for Digital {
             .reduce(f64::min)
     }
 
-    fn accept(&mut self, time: f64, x: &[f64]) {
+    fn accept(&mut self, time: f64, x: &[f64]) -> bool {
         for adc in &mut self.adcs {
             let value = adc.input.read(x);
             for crossing in adc.crossings(self.time, time, value) {
@@ -178,6 +178,7 @@ impl EventSide for Digital {
         self.kernel.commit();
         self.undo.clear();
         self.time = time;
+        false
     }
 
     fn changes(&self) -> &[LevelChange] {

@@ -94,6 +94,10 @@ fn examples_give_the_results_they_state() {
         ("noise", "total", 2.0357e-6, 1e-3),
         ("mixed_oscillator", "period", 146.0846e-9, 2e-4),
         ("mixed_oscillator", "halved", 292.1691e-9, 2e-4),
+        // ngspice: 0.96059 V and 0.31692 V; 2.5107 V.
+        ("envelope_detector", "high", 0.960_59, 1e-3),
+        ("envelope_detector", "low", 0.316_92, 1e-3),
+        ("saturating_transformer", "vpeak", 2.5107, 2e-3),
     ] {
         let ran = ohmic(&["run", &format!("examples/{deck}.cir"), "--json", "--strict"]);
         assert_eq!(ran.code, 0, "{deck}: {}", ran.stderr);

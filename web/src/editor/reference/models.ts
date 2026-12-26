@@ -307,6 +307,10 @@ export const MODELS: readonly ModelReference[] = [
       gain 1 Gain
       in_offset 0 Offset added to the input
       out_offset 0 Offset added to the output
+      noise_voltage 0 Noise of the output, in V per root of Hz
+      noise_current 0 Noise current at the input, in A per root of Hz
+      noise_corner 0 Frequency below which flicker noise dominates
+      noise_exponent 1 Exponent of the flicker noise
     `),
   },
   {
@@ -341,6 +345,275 @@ export const MODELS: readonly ModelReference[] = [
       den_coeff - Denominator as a list, highest power first
       int_ic - Start values of the integrators, as a list
       denormalized_freq 1 Radians per second by which s is divided
+    `),
+  },
+  {
+    types: ["mult"],
+    title: "Multiplier block",
+    parameters: read(`
+      in_gain 1 Gain of each input, as a list [1 -1]
+      in_offset 0 Offset of each input, as a list
+      out_gain 1 Gain of the product
+      out_offset 0 Offset added to the output
+    `),
+  },
+  {
+    types: ["divide"],
+    title: "Divider block",
+    parameters: read(`
+      num_offset 0 Offset added to the numerator
+      num_gain 1 Gain of the numerator
+      den_offset 0 Offset added to the denominator
+      den_gain 1 Gain of the denominator
+      den_lower_limit 1e-10 Least distance of the denominator from zero
+      den_domain 1e-16 How far from that limit the corner is rounded
+      fraction false Whether den_domain is a share of den_lower_limit
+      out_gain 1 Gain of the quotient
+      out_offset 0 Offset added to the output
+    `),
+  },
+  {
+    types: ["climit"],
+    title: "Limiter with limits from inputs",
+    parameters: read(`
+      gain 1 Gain
+      in_offset 0 Offset added to the input
+      upper_delta 0 Distance below the upper limit
+      lower_delta 0 Distance above the lower limit
+      limit_range 1u How far from a limit the corner is rounded
+      fraction false Whether limit_range is a share of the output range
+    `),
+  },
+  {
+    types: ["ilimit"],
+    title: "Amplifier with supplies and a current limit",
+    parameters: read(`
+      gain 1 Gain
+      in_offset 0 Offset added to the input
+      r_out_source 1 Output resistance when current flows out
+      r_out_sink 1 Output resistance when current flows in
+      i_limit_source 10m Largest current that flows out
+      i_limit_sink 10m Largest current that flows in
+      v_pwr_range 1u How far from a supply the corner is rounded
+      i_source_range 1n The same for i_limit_source
+      i_sink_range 1n The same for i_limit_sink
+      r_out_domain 1n Voltage over which the resistance changes
+    `),
+  },
+  {
+    types: ["pwl"],
+    title: "Table of straight lines",
+    parameters: read(`
+      x_array - Inputs as a list, rising
+      y_array - Outputs for these inputs, as a list
+      input_domain 0.01 How far from a point the corner is rounded
+      fraction true Whether input_domain is a share of the shorter line
+      limit false Whether the output stays level beyond the ends
+    `),
+  },
+  {
+    types: ["multi_input_pwl"],
+    title: "Table for the smallest or largest input",
+    parameters: read(`
+      x - Inputs as a list, rising
+      y - Outputs for these inputs, as a list
+      model and Which input counts: "and", "nand", "or" or "nor"
+    `),
+  },
+  {
+    types: ["hyst"],
+    title: "Hysteresis block",
+    parameters: read(`
+      in_low 0 Input where the rise begins
+      in_high 1 Input where the rise ends
+      hyst 0.1 Shift of the curve for a rising and a falling input
+      out_lower_limit 0 Lowest output
+      out_upper_limit 1 Highest output
+      input_domain 0.01 How far from a point the corner is rounded
+      fraction true Whether input_domain is a share of the shorter line
+    `),
+  },
+  {
+    types: ["slew"],
+    title: "Slew rate limiter",
+    parameters: read(`
+      rise_slope 1e-9 Fastest rise per second
+      fall_slope 1e-9 Fastest fall per second
+    `),
+  },
+  {
+    types: ["int"],
+    title: "Integrator",
+    parameters: read(`
+      gain 1 Gain
+      in_offset 0 Offset added to the input
+      out_ic 0 Value at the start
+      out_lower_limit - Lowest output, if there are limits
+      out_upper_limit - Highest output, if there are limits
+      limit_range 1u How far from a limit the corner is rounded
+    `),
+  },
+  {
+    types: ["d_dt"],
+    title: "Differentiator",
+    parameters: read(`
+      gain 1 Gain
+      out_offset 0 Offset added to the output
+      out_lower_limit - Lowest output, if there are limits
+      out_upper_limit - Highest output, if there are limits
+      limit_range 1u How far from a limit the corner is rounded
+    `),
+  },
+  {
+    types: ["delay"],
+    title: "Delay line",
+    parameters: read(`
+      delay 0 Delay in seconds
+      has_delay_cnt false Whether the port cntrl sets the delay
+      delmin 0 Delay when cntrl is 0
+      delmax - Delay when cntrl is 1; the stop time of .tran without it
+    `),
+  },
+  {
+    types: ["sine"],
+    title: "Sine oscillator that an input tunes",
+    parameters: read(`
+      cntl_array [0,1] Inputs of the frequency table
+      freq_array [1k,2k] Frequencies for these inputs
+      out_low -1 Lowest output
+      out_high 1 Highest output
+    `),
+  },
+  {
+    types: ["triangle"],
+    title: "Triangle oscillator that an input tunes",
+    parameters: read(`
+      cntl_array [0,1] Inputs of the frequency table
+      freq_array [1k,2k] Frequencies for these inputs
+      out_low -1 Lowest output
+      out_high 1 Highest output
+      duty_cycle 0.5 Share of the period in which it rises
+    `),
+  },
+  {
+    types: ["square"],
+    title: "Square oscillator that an input tunes",
+    parameters: read(`
+      cntl_array [0,1] Inputs of the frequency table
+      freq_array [1k,2k] Frequencies for these inputs
+      out_low -1 Lowest output
+      out_high 1 Highest output
+      duty_cycle 0.5 Share of the period in which it is high
+      rise_time 1n Time from low to high
+      fall_time 1n Time from high to low
+    `),
+  },
+  {
+    types: ["oneshot"],
+    title: "Single pulse after a clock edge",
+    parameters: read(`
+      cntl_array [0,1] Inputs of the width table
+      pw_array [1u,1] Pulse widths for these inputs
+      clk_trig 0.5 Clock level that starts a pulse
+      pos_edge_trig true Whether a rising clock starts it
+      retrig false Whether another edge starts the width again
+      out_low 0 Output at rest
+      out_high 1 Output during the pulse
+      rise_delay 1n Delay from the clock to the rise
+      rise_time 1n Time from low to high
+      fall_delay 1n Delay to the fall
+      fall_time 1n Time from high to low
+    `),
+  },
+  {
+    types: ["aswitch"],
+    title: "Resistor that an input sets",
+    parameters: read(`
+      cntl_off 0 Input at which it is off
+      cntl_on 1 Input at which it is on
+      r_off 1e12 Resistance when off
+      r_on 1 Resistance when on
+      log true Whether the resistance changes by equal factors
+      limit false Whether it stays constant beyond both ends
+    `),
+  },
+  {
+    types: ["pswitch"],
+    title: "Smooth switch with an input resistance",
+    parameters: read(`
+      cntl_off 0 Input at which it is off
+      cntl_on 1 Input at which it is on
+      r_off 1e12 Resistance when off
+      r_on 1 Resistance when on
+      r_cntl_in 1e12 Resistance of the control input
+      log true Whether the resistance changes by equal factors
+    `),
+  },
+  {
+    types: ["zener"],
+    title: "Zener diode",
+    parameters: read(`
+      v_breakdown - Breakdown voltage; needed
+      i_breakdown 20m Current at the breakdown voltage
+      r_breakdown 1 Resistance in breakdown
+      i_rev 1u Leakage current before the breakdown
+      i_sat 1e-12 Saturation current
+      n_forward 1 Forward emission coefficient
+    `),
+  },
+  {
+    types: ["lcouple"],
+    title: "Winding on a magnetic circuit",
+    parameters: read(`
+      num_turns 1 Number of turns
+    `),
+  },
+  {
+    types: ["core"],
+    title: "Magnetic core",
+    parameters: read(`
+      mode 1 1 for a table, 2 for hysteresis
+      h_array - Field strengths of the table in A/m
+      b_array - Flux densities of the table in T
+      area - Cross section in m²
+      length - Length of the path in m
+      in_low 0 Input where the rise begins
+      in_high 1 Input where the rise ends
+      hyst 0.1 Shift of the curve for a rising and a falling input
+      out_lower_limit 0 Lowest flux of the hysteresis
+      out_upper_limit 1 Highest flux of the hysteresis
+      input_domain 0.01 How far from a point the corner is rounded
+      fraction true Whether input_domain is a share of the shorter line
+    `),
+  },
+  {
+    types: ["capacitoric", "capacitor"],
+    title: "Capacitor with a starting voltage",
+    parameters: read(`
+      c - Capacitance; needed
+      ic 0 Voltage at the operating point
+    `),
+  },
+  {
+    types: ["inductoric", "inductor"],
+    title: "Inductor with a starting current",
+    parameters: read(`
+      l - Inductance; needed
+      ic 0 Current at the operating point
+    `),
+  },
+  {
+    types: ["cmeter"],
+    title: "Capacitance at a node",
+    parameters: read(`
+      gain 1 Volts per farad
+    `),
+  },
+  {
+    types: ["lmeter"],
+    title: "Inductance at a node",
+    parameters: read(`
+      gain 1 Volts per henry
     `),
   },
 ];

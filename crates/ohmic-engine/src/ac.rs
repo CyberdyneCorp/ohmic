@@ -26,6 +26,8 @@ pub(crate) struct Linearised<'a> {
     solver: Box<dyn SparseLu<Complex64>>,
     /// `G + j C`.
     pairs: Vec<Complex64>,
+    /// Entries that act later: position, value of `G` and delay.
+    delayed: Vec<(usize, f64, f64)>,
     /// `G + j omega C`.
     values: Vec<Complex64>,
 }
@@ -62,7 +64,15 @@ impl<'a> Linearised<'a> {
         newton.evaluation.settle(circuit, &search.conditions, &mut solution)?;
         let conditions = Conditions { small_signal, ..search.conditions };
         newton.evaluation.run(&circuit.batches, &conditions.at(&solution, false));
+        let mut slopes = Vec::new();
+        for batch in &circuit.batches {
+            batch.delayed_slopes(&conditions.at(&solution, false), &mut slopes);
+        }
+        let delayed = slopes.iter().filter_map(|slope| {
+            Some((newton.map().position(slope.slot)?, slope.gain, slope.delay))
+        });
         Ok(Self {
+            delayed: delayed.collect(),
             circuit,
             solution,
             conditions,
@@ -73,16 +83,27 @@ impl<'a> Linearised<'a> {
         })
     }
 
+    /// Whether some derivative acts later, so that the equations are no
+    /// polynomials of the frequency.
+    pub(crate) fn has_delays(&self) -> bool {
+        self.delayed.iter().any(|&(_, gain, delay)| gain != 0.0 && delay != 0.0)
+    }
+
     /// The equations and their derivatives at the operating point.
     pub(crate) const fn evaluation(&self) -> &Evaluation {
         &self.newton.evaluation
     }
 
-    /// Factors `G + j omega C` and returns the solver for it.
+    /// Factors `G + j omega C`, with the delays in `G`, and returns the solver
+    /// for it.
     pub(crate) fn factor(&mut self, frequency: f64) -> SimResult<&mut dyn SparseLu<Complex64>> {
         let omega = std::f64::consts::TAU * frequency;
         self.values.clear();
         self.values.extend(self.pairs.iter().map(|pair| Complex64::new(pair.re, omega * pair.im)));
+        for &(position, gain, delay) in &self.delayed {
+            // `G` has the entry without its delay.
+            self.values[position] += gain * (Complex64::cis(-omega * delay) - 1.0);
+        }
         self.solver
             .factor(&self.values)
             .map_err(|error| solver_error(&self.circuit.topology, error))?;

@@ -8,8 +8,9 @@ These are errors that name the statement, unless noted.
 
 - In [scripts](scripts.md): drawing, text in backquotes, and less common commands.
 - `.pss`.
-- XSPICE code models other than those in [digital parts](mixed-signal.md), the noise of `gain`, and an
-  `adc_bridge` with one input and several outputs.
+- XSPICE code models other than those in [digital parts](mixed-signal.md), such as `astate`, `file_source`, `memristor`,
+  `ota`, `potentiometer`, `pwlts`, `sidiode`, `xfer`, the tables, and all that work with real numbers instead of
+  levels; and an `adc_bridge` with one input and several outputs.
 - Elements `U`, `O`, `T`, `Y`, `P` (transmission lines) and `Z` (MESFET).
 - `N` elements, unless Ohmic is built to load [compiled Verilog-A models](compiled-models.md). That
   page also lists what differs from ngspice there.
@@ -54,6 +55,25 @@ These are errors that name the statement, unless noted.
 | `adc_bridge` | Reacts at the end of the analog step in which its input passes a threshold, and can skip the unknown level | Finds the time inside the step, and always passes the unknown level |
 | Pulse exactly as long as an inertial delay | Passes or disappears, depending on rounding | Passes |
 | `dac_bridge` with `out_low` above `out_high` | Jumps | Moves at the slope that `t_rise` and `t_fall` give |
+| `aswitch`, `pswitch` in `.ac` and `.noise` | The effect of the control has the wrong sign | Agrees with the slope of `.dc` |
+| `lcouple` in `.ac` | Inductances act as capacitances | As in `.tran` |
+| `inductoric` in `.ac` | Passes every frequency | An inductor |
+| `capacitoric` in `.tran` | Can jump away from `ic` in the first step | Starts from `ic` |
+| `multi_input_pwl` in `.ac` | No output | The slope of the table |
+| `multi_input_pwl` with `"nand"` or `"nor"` | Steps from point to point | Straight lines, as for `"and"` and `"or"` |
+| `delay` in `.ac` and `.noise` | No output | The input with its phase shifted |
+| `delay` shorter than the time step | Can stay at its starting value | Follows the input |
+| `d_dt` with `out_offset` at an operating point | 0 | `out_offset` |
+| `divide` with a small negative divisor | Another curve than for a positive one | The same curve, mirrored |
+| `climit` whose limits have crossed | 0 | Halfway between the limits. If they are closer than twice the range, this becomes half their distance |
+| `int` at its limit | A value that depends on the time step | The limit |
+| `int`, `d_dt` without limits | Error | No limit |
+| `cmeter`, `lmeter` of an element with `m` | Leave `m` out | Count every copy |
+| `ilimit` near zero current | The current drawn from a supply jumps at twice `i_source_range`, which can prevent an operating point; the range of the source limit is `i_sink_range` | No jump; each limit has its own range |
+| `oneshot` with `clear`, or triggered again while it falls | The output jumps | It moves within `fall_time` or `rise_time` |
+| `oneshot`, `square`, `triangle` | Corners lie at the ends of time steps | Corners lie where they belong |
+| `core` with `mode=2` | Needs the table, too | Does not |
+| Code models with a memory | Go on from the state after the previous analysis in the netlist | Start anew in every analysis |
 | `d_dff` and `d_dlatch` when set or reset becomes unknown while the other is active | Repeats its output without `rise_delay`, which can bring a change forward | Nothing changes |
 | MOS bulk junctions in reverse | Constant current | Small slope, as in every other junction |
 | `.sens ... ac` | Keeps the operating point, so parameters that act through it are wrong or zero | Includes the shift of the operating point |

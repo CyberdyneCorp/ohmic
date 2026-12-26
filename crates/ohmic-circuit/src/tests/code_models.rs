@@ -18,6 +18,8 @@ impl Compiled {
                 Connection::Voltage([a, b]) => format!("v({},{})", name(a), name(b)),
                 Connection::Current([a, b]) => format!("i({},{})", name(a), name(b)),
                 Connection::Branch(_) => "branch".to_owned(),
+                Connection::Conductance([a, b]) => format!("g({},{})", name(a), name(b)),
+                Connection::Resistance([a, b]) => format!("h({},{})", name(a), name(b)),
             }
         };
         let port = |port: &Vec<Connection>| port.iter().map(show).collect::<Vec<_>>().join(" ");
@@ -30,6 +32,10 @@ const MODELS: &str = ".model and d_and(rise_delay=1n input_load=1p)
 .model ad adc_bridge
 .model da dac_bridge
 .model sum summer(in_gain=[1 {1+1}])
+.model amp ilimit
+.model sw aswitch
+.model wind lcouple
+.model shot oneshot
 ";
 
 #[test]
@@ -42,6 +48,10 @@ A3 [~ d e] ~bus[2] and
 A4 d e null f q ff
 A5 [g bus[2]] [%id(b 0)%i c] da
 A6 [%vd(a b) %v b] o sum
+A7 a %g null null %gd a b amp
+A8 a (a b) sw
+A9 %h a %hd b c wind
+A10 %vd a b null %i c %id b 0 shot
 R1 o b 1
 "
     ));
@@ -51,6 +61,10 @@ R1 o b 1
     assert_eq!(compiled.ports("a4"), "d | e |  | f | q | ");
     assert_eq!(compiled.ports("a5"), "g bus[2] | i(b,0) i(c,0)");
     assert_eq!(compiled.ports("a6"), "v(a,b) v(b,0) | v(o,0)");
+    assert_eq!(compiled.ports("a7"), "v(a,0) |  |  | g(a,b)");
+    assert_eq!(compiled.ports("a8"), "v(a,0) | g(a,b)");
+    assert_eq!(compiled.ports("a9"), "h(a,0) | h(b,c)");
+    assert_eq!(compiled.ports("a10"), "v(a,b) |  | i(c,0) | i(b,0)");
 }
 
 #[test]
@@ -88,6 +102,11 @@ fn mistakes_are_located() {
         ("A1 [d e] q and\nB1 b 0 v=v(q)", "E0609", "v"),
         ("A1 [d e] q and\nE1 b 0 q 0 2", "E0609", "q"),
         ("A1 [d e] q and m=2", "E0603", "m"),
+        ("A1 a %v a b sw", "E0609", "%v"),
+        ("A1 %g a (a b) sw", "E0609", "%g"),
+        ("A1 null (a b) sw", "E0609", "null"),
+        ("A1 a 0 %v b 0 wind", "E0609", "%v"),
+        ("X1 a cell m=2\n.subckt cell x\nA1 x (x 0) sw\n.ends", "E0613", "A1 x (x 0) sw"),
         ("A1", "E0602", "A1"),
         ("A1 [d e] q bad\n.model bad d_nothing", "E0607", "d_nothing"),
     ] {

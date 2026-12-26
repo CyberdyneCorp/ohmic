@@ -4,6 +4,7 @@ use ohmic_base::{DriveSlot, MatrixSlot, Unknown};
 use ohmic_device::{DeviceModel, EvalContext, Layout, Stamps};
 
 use crate::bridge::Sense;
+use crate::smooth::round_off;
 
 /// How the output follows from the inputs, which are given first.
 #[derive(Clone, Debug)]
@@ -16,20 +17,6 @@ pub(crate) enum Law {
     Limit { offset: f64, gain: f64, lower: f64, upper: f64, range: f64 },
     /// A value that the event side sets.
     Drive(DriveSlot),
-}
-
-/// Rounds the corner at which `value` meets the upper limit `limit`. Returns
-/// the result and its slope.
-fn round_off(value: f64, limit: f64, range: f64) -> (f64, f64) {
-    let into = value - (limit - range);
-    if into <= 0.0 {
-        (value, 1.0)
-    } else if into >= 2.0 * range {
-        (limit, 0.0)
-    } else {
-        // The slope falls from 1 to 0 on the way through both halves.
-        (value - into * into / (4.0 * range), 1.0 - into / (2.0 * range))
-    }
 }
 
 impl Law {
@@ -47,11 +34,11 @@ impl Law {
             }
             Self::Limit { offset, gain, lower, upper, range } => {
                 let value = gain * (inputs.next().unwrap_or(0.0) + offset);
-                let (limited, slope) = if value > (lower + upper) / 2.0 {
+                let (limited, [slope, _]) = if value > (lower + upper) / 2.0 {
                     round_off(value, *upper, *range)
                 } else {
-                    let (limited, slope) = round_off(-value, -lower, *range);
-                    (-limited, slope)
+                    let (limited, slopes) = round_off(-value, -lower, *range);
+                    (-limited, slopes)
                 };
                 if let [first] = slopes {
                     *first = gain * slope;

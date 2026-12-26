@@ -15,8 +15,9 @@
 //! 3. [`inspect`](EventSide::inspect) finds out whether the solution causes an
 //!    event that should already have acted within the step. If so the step is
 //!    repeated with an earlier end.
-//! 4. [`accept`](EventSide::accept) makes everything permanent. A step that is
-//!    rejected for any reason needs no call: the next `advance` undoes it.
+//! 4. [`accept`](EventSide::accept) makes everything permanent, and tells
+//!    whether the equations change there. A step that is rejected for any reason
+//!    needs no call: the next `advance` undoes it.
 
 use ohmic_base::Unknown;
 
@@ -65,8 +66,10 @@ pub trait EventSide: Send + Sync {
     /// when `x` causes an event whose effect falls inside the step.
     fn inspect(&self, time: f64, x: &[f64]) -> Option<f64>;
 
-    /// Makes the step to `time` permanent.
-    fn accept(&mut self, time: f64, x: &[f64]);
+    /// Makes the step to `time` permanent. Returns whether the solution `x` has
+    /// brought a device to a point where its equations change. That is a corner,
+    /// so the rates of change up to there say nothing about the next step.
+    fn accept(&mut self, time: f64, x: &[f64]) -> bool;
 
     /// What changed during the last step, in the order of time.
     fn changes(&self) -> &[LevelChange];
