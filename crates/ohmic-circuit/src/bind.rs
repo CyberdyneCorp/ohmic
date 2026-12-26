@@ -2,11 +2,12 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Span, Unknown};
+use ohmic_base::{Diagnostic, Random, Span, Unknown};
 use ohmic_device::{BoundExpression, ExpressionInputs};
-use ohmic_syntax::{Environment, Expr, Function, Inputs, Program, Symbol};
+use ohmic_syntax::{Environment, Expr, Function, Inputs, Probe, Program, Symbol};
 
 use crate::code;
+use crate::draws::Draws;
 use crate::elaborate::Elaborator;
 use crate::link::digital_voltage;
 use crate::scope::ScopeId;
@@ -45,29 +46,41 @@ impl Elaborator {
     /// Resolves the names in `expr`. Every element must be known. `None` means
     /// that an error was reported or follows from one.
     pub(crate) fn bind(&mut self, scope: ScopeId, expr: &Expr) -> Option<Arc<dyn BoundExpression>> {
+        self.compile(scope, expr).unwrap_or_else(|error| {
+            let is_reference = matches!(error.code, code::UNKNOWN_NODE | code::BAD_REFERENCE);
+            if !(self.incomplete && is_reference) {
+                self.scopes.reports.push(error);
+            }
+            None
+        })
+    }
+
+    /// Like [`bind`](Self::bind), but hands on the error in `expr` itself.
+    pub(crate) fn compile(
+        &mut self,
+        scope: ScopeId,
+        expr: &Expr,
+    ) -> Result<Option<Arc<dyn BoundExpression>>, Diagnostic> {
         self.scopes.prepare(scope, expr);
+        let draws = self.scopes.draws(scope, expr.span());
         let mut circuit = Circuit {
             elaborator: self,
             scope,
             unknowns: Vec::new(),
             scales: Vec::new(),
             failed: false,
+            draws,
         };
         let result = expr.compile(&mut circuit);
-        let Circuit { unknowns, scales, failed, .. } = circuit;
+        let Circuit { unknowns, scales, failed, draws, .. } = circuit;
+        draws.errors.into_iter().for_each(|error| self.scopes.reports.push(error));
         match result {
-            _ if failed => None,
+            _ if failed => Ok(None),
             Ok(program) => {
                 let scales = scales.iter().any(|scale| *scale != 1.0).then_some(scales);
-                Some(Arc::new(Bound { program, unknowns, scales }))
+                Ok(Some(Arc::new(Bound { program, unknowns, scales })))
             }
-            Err(error) => {
-                let is_reference = matches!(error.code, code::UNKNOWN_NODE | code::BAD_REFERENCE);
-                if !(self.incomplete && is_reference) {
-                    self.scopes.reports.push(error);
-                }
-                None
-            }
+            Err(error) => Err(error),
         }
     }
 }
@@ -80,6 +93,7 @@ struct Circuit<'a> {
     scales: Vec<f64>,
     /// Whether a parameter without a value was used.
     failed: bool,
+    draws: Draws,
 }
 
 impl Circuit<'_> {
@@ -104,7 +118,7 @@ impl Environment for Circuit<'_> {
         if !scopes.has_parameter(self.scope, name) {
             return None;
         }
-        let value = scopes.known(self.scope, name);
+        let value = scopes.known(self.scope, name, &mut self.draws);
         self.failed |= value.is_none();
         Some(Symbol::Constant(value.unwrap_or(f64::NAN)))
     }
@@ -134,5 +148,24 @@ impl Environment for Circuit<'_> {
         // The branch carries the current of all parallel copies together, but
         // the netlist means the current of one.
         Ok(self.input(branch, 1.0 / info.copies))
+    }
+
+    fn has_probe(&self, probe: Probe, name: &str) -> bool {
+        let elaborator = self.elaborator;
+        match probe {
+            Probe::Voltage => elaborator.locate(self.scope, name).is_ok_and(|node| {
+                node == Unknown::GROUND
+                    || elaborator.connected.contains(&node)
+                    || elaborator.digital.contains_key(&node)
+            }),
+            Probe::Current => {
+                let path = &elaborator.scopes[self.scope].path;
+                elaborator.elements.contains_key(&format!("{path}{name}"))
+            }
+        }
+    }
+
+    fn random(&mut self) -> Option<&mut Random> {
+        Some(&mut self.draws.random)
     }
 }

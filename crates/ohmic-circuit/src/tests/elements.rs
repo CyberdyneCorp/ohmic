@@ -249,3 +249,18 @@ fn every_noise_source_has_its_own_values() {
     assert!(matches!(waveform("v1"), Some(Waveform::Random { .. })));
     assert_ne!(waveform("v1"), waveform("v2"));
 }
+
+/// Reading the parameters again for every element made large netlists slow.
+#[test]
+fn the_numbers_of_a_shared_model_are_read_once() {
+    let mut text = ".model n nmos(vto=0.7 kp=1u)\n.model p pmos(vto=-0.7)\n".to_owned();
+    for at in 0..50 {
+        text += &format!("M{at} d g 0 0 n\nM{at}p d g 0 0 p\n");
+    }
+    let compiled = clean(&text);
+    let specs: Vec<_> = compiled.elaborator.drafts.into_iter().map(|draft| draft.spec).collect();
+    let mut found = model_numbers(&specs);
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    let entry = |model: &str, name: &str, value| ((model.to_owned(), name.to_owned()), vec![value]);
+    assert_eq!(found, [entry("n", "kp", 1e-6), entry("n", "vto", 0.7), entry("p", "vto", -0.7)]);
+}

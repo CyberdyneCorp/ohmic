@@ -224,3 +224,19 @@ fn cancelling_marks_every_point() {
     session.run_points(&resistances(5), &settings, deliver).unwrap();
     assert_eq!(cancelled, 5);
 }
+
+#[test]
+fn a_device_adds_the_outputs_that_the_netlist_computes() {
+    let deck = AMPLIFIER.replace(".op\n", ".op\n.save v(c) @m1[gm] v(c)-v(g)\n");
+    let (session, points) = (load(&deck), resistances(40));
+    let device = Device::default();
+    let got = run(&session, &points, Some(&device), 1).unwrap();
+    let want = run(&session, &points, None, 1).unwrap();
+    assert!(got.iter().all(on_device));
+    for (got, want) in got.iter().zip(&want) {
+        let table = |outcome: &PointOutcome| outcome.analyses[0].tables[0].info.clone();
+        assert!(table(got).variables.iter().any(|variable| variable.name == "@m1[gm]"));
+        assert_eq!(table(got).variables, table(want).variables);
+        assert_same(got, want);
+    }
+}

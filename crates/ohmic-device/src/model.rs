@@ -40,6 +40,35 @@ pub struct EvalContext<'a> {
     pub drives: &'a [f64],
 }
 
+impl<'a> EvalContext<'a> {
+    /// For reading quantities at a finished solution `x`, at `time` in a
+    /// transient analysis. Quantities depend on neither `state` nor `drives`,
+    /// which only need the right lengths.
+    #[must_use]
+    pub fn of_result(
+        x: &'a [f64],
+        state: &'a [f64],
+        drives: &'a [f64],
+        time: Option<f64>,
+        options: &Options,
+    ) -> Self {
+        Self {
+            x,
+            state,
+            accepted: None,
+            drives,
+            time: time.unwrap_or_default(),
+            transient: time.is_some(),
+            first_iteration: false,
+            from_initial_conditions: false,
+            at_rest: false,
+            small_signal: false,
+            gmin: options.gmin,
+            source_scale: 1.0,
+        }
+    }
+}
+
 impl EvalContext<'_> {
     /// The present value of `unknown`.
     #[must_use]

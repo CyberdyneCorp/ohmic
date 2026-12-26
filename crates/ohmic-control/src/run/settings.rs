@@ -19,9 +19,10 @@ impl Interpreter<'_> {
     pub(super) fn setting_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
         Some(match keyword {
             "echo" => self.echo(text),
-            "set" | "setcs" => self.set(text),
+            // Nothing that `pre_set` could change here is used while a netlist is read.
+            "set" | "setcs" | "pre_set" => self.set(text),
             "unset" => self.unset(text),
-            "setseed" => self.number(text).map(|seed| self.random = Random::new(seed as u64)),
+            "setseed" => self.seed(text),
             "strcmp" => self.compare_texts(text),
             "option" | "options" => self.option(text),
             "define" => self.define(text),
@@ -32,6 +33,19 @@ impl Interpreter<'_> {
             }
             _ => return None,
         })
+    }
+
+    /// `setseed number`: for the functions of scripts and those of netlists.
+    fn seed(&mut self, text: &str) -> Done {
+        let seed = self.number(text)?;
+        if !(0.0..=9e15).contains(&seed) || seed.fract() != 0.0 {
+            return Err(format!(
+                "the seed must be a whole number that is not negative, not {seed}"
+            ));
+        }
+        self.random = Random::new(seed as u64);
+        self.simulator.set_seed(seed as u64);
+        Ok(())
     }
 
     fn echo(&mut self, text: &str) -> Done {

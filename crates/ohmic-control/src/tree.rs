@@ -16,6 +16,8 @@ pub(crate) enum Node {
     /// `break` and `continue`, which may name how many loops they leave.
     Break(Line),
     Continue(Line),
+    /// A place for `goto`. It does nothing itself.
+    Label(Line),
 }
 
 /// A script, ready to run, with the mistakes in its structure.
@@ -83,6 +85,7 @@ impl Parser {
             "foreach" => self.looped(line, Node::Foreach),
             "break" => Node::Break(line),
             "continue" => Node::Continue(line),
+            "label" => Node::Label(line),
             _ => Node::Command(line),
         }
     }
@@ -148,7 +151,9 @@ mod tests {
     /// The tree as text, with blocks in braces.
     fn show(nodes: &[Node]) -> String {
         let show = |node: &Node| match node {
-            Node::Command(line) | Node::Break(line) | Node::Continue(line) => line.text.clone(),
+            Node::Command(line) | Node::Break(line) | Node::Continue(line) | Node::Label(line) => {
+                line.text.clone()
+            }
             Node::While(line, body)
             | Node::DoWhile(line, body)
             | Node::Repeat(line, body)

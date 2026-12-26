@@ -6,6 +6,7 @@ mod code_models;
 mod commands;
 mod context;
 mod diagnostics;
+mod draws;
 mod elements;
 mod files;
 mod scopes;

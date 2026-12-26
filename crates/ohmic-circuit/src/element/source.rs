@@ -46,6 +46,7 @@ impl Elaborator {
         let changed: Vec<_> = self.scopes.changes.waveforms.extract_if(.., of_this).collect();
         for (_, keyword, numbers) in changed {
             spec.waveform = None;
+            self.written.retain(|(name, _), _| *name != parts.name);
             let keyword = Word { text: keyword, span: element.name.span };
             self.source_part(&mut parts, &mut spec, Part { keyword, numbers })?;
         }
@@ -125,7 +126,12 @@ impl Elaborator {
                 self.scopes.error(code::TRAILING_TEXT, message, part.keyword.span);
                 return None;
             }
-            _ => spec.waveform = Some(self.waveform(parts, &part)?),
+            _ => {
+                spec.waveform = Some(self.waveform(parts, &part)?);
+                let function = part.keyword.text.as_str();
+                let function = if function == "sine" { "sin" } else { function };
+                self.written.insert((parts.name.clone(), function.to_owned()), part.numbers);
+            }
         }
         Some(())
     }
