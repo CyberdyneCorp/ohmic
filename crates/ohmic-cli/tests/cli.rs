@@ -86,6 +86,10 @@ fn examples_give_the_results_they_state() {
         ("cmos_inverter", "vm", 0.9, 1e-4),
         ("cmos_inverter", "tphl", 25.4216e-12, 1e-3),
         ("cmos_inverter", "tplh", 25.4216e-12, 1e-3),
+        // ngspice: 0.287587 V, 32.32 ns and 32.0119 degrees.
+        ("power_switch", "von", 0.287_587, 1e-4),
+        ("power_switch", "fall", 32.32e-9, 5e-3),
+        ("power_switch", "warm", 32.0119, 1e-3),
         ("monte_carlo_filter", "gain", std::f64::consts::FRAC_1_SQRT_2, 1e-6),
         ("filter_ports", "corner", -3.0103, 1e-5),
         ("filter_ports", "octave", -18.1286, 1e-5),

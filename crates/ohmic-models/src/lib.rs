@@ -35,6 +35,7 @@ mod star;
 mod storage;
 mod switch;
 mod tune;
+mod vdmos;
 mod waveform;
 
 pub use build::{build, storage_size};

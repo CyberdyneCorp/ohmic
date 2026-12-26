@@ -10,6 +10,7 @@ use crate::mixed;
 use crate::newton::{Converged, Newton, Problem, Start, is_recoverable};
 use crate::output::{self, RowWriter};
 use crate::pseudo;
+use crate::thermostat;
 
 /// The conductance at which gmin stepping starts, in siemens.
 const FIRST_GMIN: f64 = 1e-2;
@@ -101,8 +102,7 @@ impl<'a> Search<'a> {
         Ok(solution)
     }
 
-    /// Finds the operating point for the present state of the digital part by
-    /// the first method that succeeds.
+    /// Finds the operating point for the present state of the digital part.
     pub(crate) fn solve_analog(
         &self,
         newton: &mut Newton,
@@ -110,20 +110,33 @@ impl<'a> Search<'a> {
     ) -> SimResult<Solution> {
         check_pins(self.circuit)?;
         let problem = Problem::at_rest(self.conditions, self.held);
-        let first = match self.solve_cold(newton, &problem, self.circuit.options.itl1) {
+        match thermostat::solve(self, newton, observer, &problem)? {
+            Some(solution) => Ok(solution),
+            None => self.solve_by_any_method(newton, observer, &problem),
+        }
+    }
+
+    /// Solves `problem` by the first method that succeeds.
+    pub(crate) fn solve_by_any_method(
+        &self,
+        newton: &mut Newton,
+        observer: &mut dyn Observer,
+        problem: &Problem<'_>,
+    ) -> SimResult<Solution> {
+        let first = match self.solve_cold(newton, problem, self.circuit.options.itl1) {
             Err(error) if is_recoverable(&error) => error,
             other => return other.map(|converged| converged.solution),
         };
 
         let methods: [(&str, Method); 3] = [
             ("gmin stepping", |search, newton, problem| search.step_gmin(newton, problem)),
-            ("source stepping", |search, newton, _| search.step_sources(newton)),
+            ("source stepping", |search, newton, problem| search.step_sources(newton, problem)),
             ("pseudo-transient", pseudo::solve),
         ];
         let mut last = None;
         for (name, method) in methods {
             observer.progress(&Progress::Fallback(name));
-            match method(self, newton, &problem) {
+            match method(self, newton, problem) {
                 Err(error) if is_recoverable(&error) => last = Some(error),
                 other => return other,
             }
@@ -225,10 +238,10 @@ impl<'a> Search<'a> {
     }
 
     /// Raises every source, and the held voltages with them, from zero.
-    fn step_sources(&self, newton: &mut Newton) -> SimResult<Solution> {
+    fn step_sources(&self, newton: &mut Newton, problem: &Problem<'_>) -> SimResult<Solution> {
         let at_scale = |source_scale: f64| {
-            let conditions = Conditions { source_scale, ..self.conditions };
-            Problem::at_rest(conditions, self.held)
+            let conditions = Conditions { source_scale, ..problem.conditions };
+            Problem { conditions, ..*problem }
         };
         let limit = self.circuit.options.itl2;
         let mut near = match self.solve_cold(newton, &at_scale(0.0), limit) {

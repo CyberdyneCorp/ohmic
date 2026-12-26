@@ -170,6 +170,60 @@ const MOSFET = read(`
   version - Version of the BSIM equations, such as 3.3 or 4.8
 `);
 
+const POWER_MOSFET = read(`
+  vto,vth0 3 Threshold voltage; -3 for the p-channel type
+  kp 20 Transconductance in A/V²; 10 for the p-channel type
+  lambda 0 Channel length modulation in 1/V
+  theta 0 Loss of mobility with gate voltage in 1/V
+  mtriode 1 Factor on the drain voltage below saturation
+  ksubthres 0.1 Gate voltage per factor e in weak inversion
+  subshift 0 Shift of the threshold of weak inversion
+  rd 0 Drain resistance
+  rs 0 Source resistance
+  rg 0 Gate resistance
+  rb 0 Resistance of the body diode
+  rds 0 Resistance between drain and source; 0 means none
+  rq 0 Quasi-saturation: resistance added to rd; it needs vq and rd
+  vq 0 Quasi-saturation: drain voltage at half of rq
+  cgs 1.4n Gate-source capacitance
+  cgdmax 2n Largest gate-drain capacitance
+  cgdmin 20p Smallest gate-drain capacitance
+  a 1 Steepness between cgdmin and cgdmax
+  is 1e-14 Saturation current of the body diode
+  n 1 Emission coefficient of the body diode
+  eg - Band gap in eV
+  xti - Temperature exponent of is
+  bv - Breakdown voltage; none by default
+  ibv 1e-10 Current at bv
+  nbv - Emission coefficient of the breakdown
+  cjo 0.5n Capacitance of the body diode without a voltage
+  vj 0.8 Junction potential
+  m 0.5 Grading coefficient
+  fc 0.5 Where the forward capacitance becomes a line
+  tt 0 Transit time of the body diode
+  vp 0 Soft recovery: share of tt by which the stored charge lags
+  tcvth,vtotc 0 Change of the threshold per kelvin
+  mu,bex -1.5 Temperature exponent of kp
+  texp0 - Temperature exponent of rd, in place of trd1 and trd2
+  texp1 0.3 Temperature exponent of rq
+  trd1 0 Linear temperature coefficient of rd
+  trd2 0 Quadratic temperature coefficient of rd
+  trs1 0 Linear temperature coefficient of rs
+  trs2 0 Quadratic temperature coefficient of rs
+  trg1 0 Linear temperature coefficient of rg
+  trg2 0 Quadratic temperature coefficient of rg
+  trb1 0 Linear temperature coefficient of rb
+  trb2 0 Quadratic temperature coefficient of rb
+  tksubthres1 0 Linear temperature coefficient of ksubthres
+  tksubthres2 0 Quadratic temperature coefficient of ksubthres
+  rthjc 1 Thermal resistance from junction to case in K/W
+  rthca 23 Thermal resistance from case to ambient in K/W
+  cthj 10u Thermal capacitance in J/K
+  kf 0 Flicker noise coefficient
+  af 1 Flicker noise exponent
+  tnom - Temperature at which the parameters hold
+`);
+
 const GATE = read(`
   rise_delay 1n Delay to 1
   fall_delay 1n Delay to 0
@@ -189,6 +243,7 @@ export const MODELS: readonly ModelReference[] = [
   { types: ["npn", "pnp"], title: "Bipolar transistor, Gummel-Poon", parameters: BIPOLAR },
   { types: ["njf", "pjf"], title: "JFET, Shichman-Hodges", parameters: JFET },
   { types: ["nmos", "pmos"], title: "MOSFET, Shichman-Hodges", parameters: MOSFET },
+  { types: ["vdmos", "vdmosn", "vdmosp"], title: "Vertical power MOSFET", parameters: POWER_MOSFET },
   {
     types: ["sw"],
     title: "Voltage-controlled switch",

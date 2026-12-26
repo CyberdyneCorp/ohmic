@@ -58,9 +58,9 @@ impl ParamSet {
 pub struct ModelCard {
     /// Model name.
     pub name: String,
-    /// Model type: `d`, `npn`, `pnp`, `nmos`, `pmos`, `njf`, `pjf`, `sw`, `csw`, `r`, `c`, `l`,
-    /// that of a code model, such as `d_inverter`, or the name of a model from an
-    /// [outside library](crate::outside).
+    /// Model type: `d`, `npn`, `pnp`, `nmos`, `pmos`, `vdmosn`, `vdmosp`, `njf`, `pjf`, `sw`,
+    /// `csw`, `r`, `c`, `l`, that of a code model, such as `d_inverter`, or the name of a model
+    /// from an [outside library](crate::outside).
     pub kind: String,
     /// Parameters, `level` included.
     pub params: ParamSet,
@@ -205,7 +205,8 @@ pub enum ElementKind {
     Bjt,
     /// `J`: drain, gate, source.
     Jfet,
-    /// `M`: drain, gate, source, bulk.
+    /// `M`: drain, gate, source, bulk. With a model of type `vdmosn` or `vdmosp`: drain, gate,
+    /// source and optionally the thermal nodes junction and case.
     Mosfet,
     /// `N`: terminals in the order of a model from an [outside library](crate::outside).
     Outside,

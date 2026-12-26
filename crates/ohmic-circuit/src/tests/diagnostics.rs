@@ -147,9 +147,25 @@ fn commands() {
 
 #[test]
 fn models_are_checked_when_used() {
-    check(".model x vdmos\nM1 a 0 0 0 x", "E0607", "vdmos");
+    check(".model x hisim\nM1 a 0 0 0 x", "E0607", "hisim");
     // Unused models of other simulators do no harm.
-    clean(".model x vdmos\nR1 a 0 1");
+    clean(".model x hisim\nR1 a 0 1");
+}
+
+#[test]
+fn the_nodes_of_a_transistor_must_fit_its_model() {
+    let cards = ".model p vdmos\n.model n nmos";
+    for element in [
+        "M1 d g 0 0 p",
+        "M1 d g 0 j c p",
+        "M1 d g 0 p thermal",
+        "M1 d g 0 j p thermal",
+        "M1 d g 0 n",
+        "M1 d g 0 0 b n",
+    ] {
+        let found = problems(&format!("{cards}\n{element}"));
+        assert_eq!(found, [("E0602", element.to_owned())], "{element}");
+    }
 }
 
 #[test]

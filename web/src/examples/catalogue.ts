@@ -25,6 +25,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["bsim3_inverter.cir", "Delays of an inverter with BSIM3 transistors."],
       ["bsim4_inverter.cir", "The same with BSIM4, for a shorter channel."],
       ["binned_transistor.cir", "The size of a transistor selects its card among several bins."],
+      ["power_switch.cir", "A power MOSFET switches a load and heats itself."],
       ["mixed_oscillator.cir", "A digital trigger, an inverter and a flip-flop around an analog RC."],
       ["envelope_detector.cir", "Code models make, modulate and rectify a carrier, and find its envelope."],
       ["saturating_transformer.cir", "Two windings on an iron core that saturates, from magnetic code models."],

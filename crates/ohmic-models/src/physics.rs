@@ -16,9 +16,9 @@ pub(crate) const VACUUM_PERMITTIVITY: f64 = 8.854_187_812_8e-12;
 /// Permittivity of silicon dioxide in farads per metre.
 pub(crate) const OXIDE_PERMITTIVITY: f64 = 3.9 * VACUUM_PERMITTIVITY;
 /// Temperature to which SPICE refers junction capacitances, 27 °C.
-const REFERENCE: f64 = 27.0 + CELSIUS;
+pub(crate) const REFERENCE: f64 = 27.0 + CELSIUS;
 /// Relative growth of junction capacitance by thermal expansion, per kelvin.
-const EXPANSION: f64 = 4e-4;
+pub(crate) const EXPANSION: f64 = 4e-4;
 
 /// `kT/q` in volts.
 pub fn thermal_voltage(kelvin: f64) -> f64 {

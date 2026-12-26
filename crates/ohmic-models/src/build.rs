@@ -21,6 +21,7 @@ use crate::source::Source;
 use crate::storage::{Capacitor, CapacitorModel, Coupling, Inductor};
 use crate::switch::Switch;
 use crate::tune::Written;
+use crate::vdmos::{self, Terminals, Vdmos, VdmosCard};
 
 /// Builds every element, grouped by model, and sets its temperature.
 ///
@@ -82,7 +83,9 @@ pub fn note_ignored(
     warnings: &mut Vec<BuildWarning>,
 ) {
     for (name, _) in params.iter() {
-        let Some(reason) = why_ignored(name) else { continue };
+        let card = spec.model.as_ref().filter(|_| model.is_some() && is_vdmos(spec));
+        let by_card = || card.and_then(|card| vdmos::why_ignored(card, name));
+        let Some(reason) = why_ignored(name).or_else(by_card) else { continue };
         warnings.push(BuildWarning {
             instance: spec.name.clone(),
             model: model.cloned(),
@@ -90,6 +93,11 @@ pub fn note_ignored(
             message: format!("`{name}` has no effect: {reason}"),
         });
     }
+}
+
+/// Whether the element names a model of a vertical power MOSFET.
+fn is_vdmos(spec: &ElementSpec) -> bool {
+    spec.model.as_ref().is_some_and(|card| vdmos::KINDS.contains(&card.kind.as_str()))
 }
 
 /// Parsed models, shared by the elements that name the same card.
@@ -126,6 +134,7 @@ struct Cards {
     bjts: Shared<BjtCard>,
     jfets: Shared<JfetCard>,
     mosfets: Shared<MosCard>,
+    vdmos: Shared<VdmosCard>,
 }
 
 /// The devices built so far, by type.
@@ -143,6 +152,7 @@ struct Devices {
     bjts: Vec<Bjt>,
     jfets: Vec<Jfet>,
     mosfets: Vec<Mosfet>,
+    vdmos: Vec<Vdmos>,
 }
 
 impl Devices {
@@ -160,6 +170,7 @@ impl Devices {
         push(&mut batches, self.bjts, options)?;
         push(&mut batches, self.jfets, options)?;
         push(&mut batches, self.mosfets, options)?;
+        push(&mut batches, self.vdmos, options)?;
         Ok(batches)
     }
 }
@@ -219,6 +230,7 @@ impl Builder<'_> {
             ElementKind::Diode => devices.diodes.push(self.diode(spec)?),
             ElementKind::Bjt => devices.bjts.push(self.bjt(spec)?),
             ElementKind::Jfet => devices.jfets.push(self.jfet(spec)?),
+            ElementKind::Mosfet if is_vdmos(spec) => devices.vdmos.push(self.vdmos(spec)?),
             ElementKind::Mosfet => devices.mosfets.push(self.mosfet(spec)?),
             _ => self.source(spec, devices)?,
         }
@@ -319,5 +331,22 @@ impl Builder<'_> {
         let read = |card: &ModelCard| MosCard::read(&spec.name, card, nominal);
         let card = self.cards.mosfets.get(card, read)?;
         Mosfet::new(spec, terminals(spec)?, card, self.options, self.layout)
+    }
+
+    fn vdmos(&mut self, spec: &ElementSpec) -> SimResult<Vdmos> {
+        let card = required_card(spec, &vdmos::KINDS)?;
+        let card = self.cards.vdmos.get(card, |card| VdmosCard::read(&spec.name, card))?;
+        let terminals = match *spec.terminals.as_slice() {
+            [drain, gate, source] => Terminals { drain, gate, source, thermal: None },
+            [drain, gate, source, junction, case] => {
+                Terminals { drain, gate, source, thermal: Some([junction, case]) }
+            }
+            _ => {
+                let message = "a VDMOS transistor has the three nodes drain, gate and source, \
+                               and with `thermal` two more for the junction and case temperature";
+                return Err(device_error(&spec.name, message));
+            }
+        };
+        Vdmos::new(spec, terminals, card, self.options, self.layout)
     }
 }

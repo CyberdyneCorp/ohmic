@@ -317,6 +317,13 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
         None
     }
 
+    /// The node whose voltage is the temperature of the device, if its own power
+    /// raises that, with the temperature it has without power. The search for
+    /// an operating point holds it there until the rest is solved.
+    fn junction(&self) -> Option<(Unknown, f64)> {
+        None
+    }
+
     /// Reads a parameter or operating-point value such as `gm` or `id`.
     fn query(&self, _name: &str, _cx: &EvalContext<'_>) -> Option<f64> {
         None
@@ -376,6 +383,10 @@ pub trait DeviceBatch: Send + Sync {
     }
     /// Every [`DeviceModel::signal_branch`] of the batch.
     fn signal_branches(&self) -> Vec<Unknown> {
+        Vec::new()
+    }
+    /// Every [`DeviceModel::junction`] of the batch.
+    fn junctions(&self) -> Vec<(Unknown, f64)> {
         Vec::new()
     }
     /// See [`DeviceModel::query`].
@@ -471,6 +482,10 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
 
     fn signal_branches(&self) -> Vec<Unknown> {
         self.0.iter().filter_map(DeviceModel::signal_branch).collect()
+    }
+
+    fn junctions(&self) -> Vec<(Unknown, f64)> {
+        self.0.iter().filter_map(DeviceModel::junction).collect()
     }
 
     fn query(&self, instance: &str, name: &str, cx: &EvalContext<'_>) -> Option<f64> {
