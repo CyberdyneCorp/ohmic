@@ -2,11 +2,12 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Span, Unknown};
+use ohmic_base::{Dialect, Span, Unknown};
 use ohmic_device::{ElementKind, ParamSet};
 use ohmic_syntax::expr::Combine;
 use ohmic_syntax::{Expr, Value, Word};
 
+use super::hspice_source::limited;
 use super::{Accepted, Parts};
 use crate::code;
 use crate::elaborate::Elaborator;
@@ -26,10 +27,20 @@ impl Elaborator {
     /// `E` and `G`.
     pub(super) fn voltage_controlled(&mut self, mut parts: Parts<'_>) -> Option<()> {
         let ends = self.nodes(&mut parts)?;
+        self.source_kind(&mut parts)?;
+        let limits = self.output_limits(&mut parts)?;
         if let Some(expr) = self.expression_form(&mut parts)? {
+            let expr = limits.map_or(expr.clone(), |limits| limited(&expr, 1.0, limits));
             return self.behavioral_source(parts, ends, expr);
         }
         let control: [Value; 2] = [self.next(&mut parts)?, self.next(&mut parts)?];
+        if let (Some(limits), Some(input)) = (limits, Self::control_expression(&parts, &control)) {
+            let gain = self.gain(&mut parts)?;
+            return self.behavioral_source(parts, ends, limited(&input, gain, limits));
+        }
+        if let Some(expr) = self.table_of_control(&mut parts, &control)? {
+            return self.behavioral_source(parts, ends, expr);
+        }
         let mut nodes = [Unknown::GROUND; 2];
         let mut reads = Vec::new();
         for (node, value) in nodes.iter_mut().zip(control) {
@@ -51,11 +62,19 @@ impl Elaborator {
     /// `F` and `H`.
     pub(super) fn current_controlled(&mut self, mut parts: Parts<'_>) -> Option<()> {
         let ends = self.nodes(&mut parts)?;
+        self.source_kind(&mut parts)?;
+        let limits = self.output_limits(&mut parts)?;
         if parts.args.positional.word(0) == Some("poly") {
-            let expr = self.polynomial(&mut parts)?;
-            return self.behavioral_source(parts, ends, Arc::new(expr));
+            let expr = Arc::new(self.polynomial(&mut parts)?);
+            let expr = limits.map_or(expr.clone(), |limits| limited(&expr, 1.0, limits));
+            return self.behavioral_source(parts, ends, expr);
         }
         let control = self.next_word(&mut parts)?;
+        if let Some(limits) = limits {
+            let input = Expr::current(&control.text, control.span);
+            let gain = self.gain(&mut parts)?;
+            return self.behavioral_source(parts, ends, limited(&input, gain, limits));
+        }
         let gain = self.gain(&mut parts)?;
         let params = self.controlled_params(&mut parts)?;
         // The control is filled in once all elements are known.
@@ -83,10 +102,13 @@ impl Elaborator {
         };
         let current = current.is_some();
         let accepted = if current { &BEHAVIORAL_CURRENT } else { &BEHAVIORAL_VOLTAGE };
+        let around = if current { &["rpar"][..] } else { &[] };
+        let around = self.parasitics(&mut parts, around)?;
         let mut params = self.params(&mut parts, accepted)?;
         if current {
             self.multiply(&parts, &mut params)?;
         }
+        let ends = self.add_parasitics(&parts, ends, &around, params.number("m"))?;
         self.add_expression(parts, ends, expr.clone(), current, params)
     }
 
@@ -112,7 +134,7 @@ impl Elaborator {
                 }
             }
             Some("table") => self.table(parts).map(|expr| Some(Arc::new(expr))),
-            Some(form @ ("laplace" | "freq" | "and" | "nand" | "or" | "nor")) => {
+            Some(form @ ("laplace" | "freq" | "chebyshev" | "and" | "nand" | "or" | "nor")) => {
                 let message = format!("the `{form}` form of this source is not supported");
                 self.scopes.error(code::UNSUPPORTED, message, parts.span);
                 None
@@ -174,6 +196,26 @@ impl Elaborator {
         let numbers = self.remaining_numbers(parts)?;
         let numbers = numbers.into_iter().map(|value| Expr::number(value, input.span()));
         Some(Expr::call("table", std::iter::once((*input).clone()).chain(numbers), input.span()))
+    }
+
+    /// `table=(x1, y1, x2, y2, ...)` of `LTspice`, which follows the controls.
+    #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
+    fn table_of_control(
+        &mut self,
+        parts: &mut Parts<'_>,
+        control: &[Value],
+    ) -> Option<Option<Arc<Expr>>> {
+        if self.scopes.dialect != Dialect::Ltspice {
+            return Some(None);
+        }
+        let Some((_, values)) = self.take(parts, &["table"]) else { return Some(None) };
+        let input = Self::control_expression(parts, control)?;
+        let numbers: Vec<_> =
+            values.iter().map(|value| self.scopes.number(parts.scope, value)).collect();
+        let numbers = numbers.into_iter().collect::<Option<Vec<f64>>>()?;
+        let numbers = numbers.into_iter().map(|value| Expr::number(value, parts.span));
+        let table = Expr::call("table", std::iter::once(input).chain(numbers), parts.span);
+        Some(Some(Arc::new(table)))
     }
 
     fn remaining_numbers(&mut self, parts: &mut Parts<'_>) -> Option<Vec<f64>> {

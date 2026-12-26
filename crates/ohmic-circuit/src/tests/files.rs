@@ -4,10 +4,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use super::*;
 
 /// A folder that is removed at the end of the test.
-struct Folder(PathBuf);
+pub(super) struct Folder(PathBuf);
 
 impl Folder {
-    fn new(files: &[(&str, &str)]) -> Self {
+    pub(super) fn new(files: &[(&str, &str)]) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let path =
@@ -20,12 +20,24 @@ impl Folder {
         Self(path)
     }
 
+    pub(super) fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
     fn read(&self, main: &str) -> (Vec<String>, Vec<Diagnostic>, Vec<SourceFile>) {
+        self.read_as(None, main)
+    }
+
+    pub(super) fn read_as(
+        &self,
+        dialect: Option<Dialect>,
+        main: &str,
+    ) -> (Vec<String>, Vec<Diagnostic>, Vec<SourceFile>) {
         let mut reports = Reports::default();
         let sources = source::read(
             self.0.join("main.cir"),
             format!("title\n{main}\n"),
-            &LoadContext::default(),
+            &LoadContext { dialect, ..LoadContext::default() },
             &mut reports,
         );
         let cards = sources.cards().map(|card| card.text().to_owned()).collect();

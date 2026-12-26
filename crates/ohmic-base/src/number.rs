@@ -1,5 +1,7 @@
 //! SPICE numeric literals with engineering suffixes.
 
+use crate::Dialect;
+
 /// Suffixes and their powers of ten, longest first so `meg` wins over `m`.
 const SUFFIXES: [(&str, i32); 12] = [
     ("meg", 6),
@@ -33,6 +35,55 @@ const MIL: f64 = 25.4e-6;
 /// ```
 #[must_use]
 pub fn parse_number(text: &str) -> Option<f64> {
+    Dialect::Ngspice.parse_number(text)
+}
+
+impl Dialect {
+    /// Like [`parse_number`], with the scale factors of the dialect.
+    ///
+    /// `x` is mega in HSPICE. `PSpice` and `LTspice` have no `a` for atto, so
+    /// `5A` is five amperes there. `LTspice` reads `4k7` as `4.7k`.
+    ///
+    /// ```
+    /// use ohmic_base::Dialect;
+    /// assert_eq!(Dialect::Hspice.parse_number("2x"), Some(2e6));
+    /// assert_eq!(Dialect::Pspice.parse_number("5A"), Some(5.0));
+    /// assert_eq!(Dialect::Ltspice.parse_number("4k7"), Some(4700.0));
+    /// ```
+    #[must_use]
+    pub fn parse_number(self, text: &str) -> Option<f64> {
+        let number = scaled(text, self);
+        if self == Self::Ltspice && number.is_none() {
+            return scaled(&point_at_suffix(text)?, self);
+        }
+        number
+    }
+
+    /// The power of ten of a suffix. `unit` is in lower case.
+    fn power(self, unit: &str) -> Option<i32> {
+        if self == Self::Hspice && unit.starts_with('x') {
+            return Some(6);
+        }
+        let (name, power) = SUFFIXES.iter().find(|(name, _)| unit.starts_with(name))?;
+        (*name != "a" || !self.reads_pspice_models()).then_some(*power)
+    }
+}
+
+/// Writes `4k7` as `4.7k`.
+fn point_at_suffix(text: &str) -> Option<String> {
+    let is_digit = |c: char| c.is_ascii_digit();
+    let whole = text.find(|c| !is_digit(c)).filter(|end| *end > 0)?;
+    let suffix = text[whole..].find(is_digit)? + whole;
+    let fraction = text[suffix..].find(|c| !is_digit(c)).map_or(text.len(), |end| end + suffix);
+    let name = text[whole..suffix].to_lowercase();
+    let is_suffix = name == "mil" || SUFFIXES.iter().any(|(known, _)| *known == name);
+    is_suffix.then(|| {
+        let (unit, rest) = (&text[whole..suffix], &text[fraction..]);
+        format!("{}.{}{unit}{rest}", &text[..whole], &text[suffix..fraction])
+    })
+}
+
+fn scaled(text: &str, dialect: Dialect) -> Option<f64> {
     let (mantissa_end, exponent_end) = scan_literal(text.as_bytes())?;
     let unit = &text[exponent_end..];
     if !unit.chars().all(|c| c.is_alphabetic() || c == '%') {
@@ -42,13 +93,13 @@ pub fn parse_number(text: &str) -> Option<f64> {
     let literal = &text[..exponent_end];
     let value = if unit.starts_with("mil") {
         literal.parse::<f64>().ok()? * MIL
-    } else if let Some((_, power)) = SUFFIXES.iter().find(|(name, _)| unit.starts_with(name)) {
+    } else if let Some(power) = dialect.power(&unit) {
         // Folding the suffix into the exponent rounds once: 100n is exactly 1e-7.
         let written = match text[mantissa_end..exponent_end].get(1..) {
             Some(digits) => digits.parse::<i32>().ok()?,
             None => 0,
         };
-        let exponent = written.checked_add(*power)?;
+        let exponent = written.checked_add(power)?;
         format!("{}e{exponent}", &text[..mantissa_end]).parse().ok()?
     } else {
         literal.parse().ok()?
@@ -123,6 +174,32 @@ mod tests {
         assert_eq!(parse_number("2Hz"), Some(2.0));
         // `e` without digits is a unit, not an exponent.
         assert_eq!(parse_number("1e"), Some(1.0));
+    }
+
+    #[test]
+    fn dialects_have_their_own_suffixes() {
+        use Dialect::{Hspice, Ltspice, Ngspice, Pspice};
+        for (dialect, text, expected) in [
+            (Ngspice, "2x", Some(2.0)),
+            (Hspice, "2x", Some(2e6)),
+            (Hspice, "2xohm", Some(2e6)),
+            (Ngspice, "5a", Some(5e-18)),
+            (Hspice, "5a", Some(5e-18)),
+            (Pspice, "5a", Some(5.0)),
+            (Ltspice, "5a", Some(5.0)),
+            (Pspice, "3f", Some(3e-15)),
+            (Ltspice, "4k7", Some(4.7e3)),
+            (Ltspice, "6K34", Some(6.34e3)),
+            (Ltspice, "2Meg2", Some(2.2e6)),
+            (Ltspice, "4\u{b5}7", Some(4.7e-6)),
+            (Ltspice, "1n4148", Some(1.4148e-9)),
+            (Pspice, "4k7", None),
+            (Ltspice, "4z7", None),
+            (Ltspice, "k7", None),
+            (Ltspice, "4k7k8", None),
+        ] {
+            assert_eq!(dialect.parse_number(text), expected, "{dialect} {text}");
+        }
     }
 
     #[test]

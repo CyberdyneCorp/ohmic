@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use ohmic_base::CancelToken;
-use ohmic_session::{Loaded, Session};
+use ohmic_session::{Dialect, LoadContext, Loaded, Session, decode};
 
 use crate::lexer::Line;
 use crate::session::{Circuit, Draw, errors, is_empty, script_lines};
@@ -19,6 +19,8 @@ pub struct NetlistSimulator {
     /// Every file read so far, those of removed circuits included.
     files: Vec<PathBuf>,
     draw: Draw,
+    /// The dialect of the netlists that the script loads, if it is known.
+    dialect: Option<Dialect>,
     cancel: CancelToken,
 }
 
@@ -34,6 +36,7 @@ impl NetlistSimulator {
             files: first.files(),
             circuits: if is_empty(loaded) { Vec::new() } else { vec![first] },
             draw: Draw::default(),
+            dialect: Some(loaded.dialect).filter(|dialect| *dialect != Dialect::Ngspice),
             cancel: cancel.clone(),
         }
     }
@@ -178,14 +181,19 @@ impl Simulator for NetlistSimulator {
         self.circuit_mut().map(Circuit::take_warnings).unwrap_or_default()
     }
 
+    fn set_dialect(&mut self, dialect: Dialect) {
+        self.dialect = Some(dialect);
+    }
+
     fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {
         let text = std::fs::read(path)
             .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
-        self.load_text(path, String::from_utf8_lossy(&text).into_owned())
+        self.load_text(path, decode(text))
     }
 
     fn load_text(&mut self, path: &Path, text: String) -> Result<Vec<Line>, String> {
-        let (session, loaded) = Session::parse(path.to_owned(), text, &[]);
+        let context = LoadContext { dialect: self.dialect, ..LoadContext::default() };
+        let (session, loaded) = Session::parse_in(path.to_owned(), text, &[], context);
         self.take(session, &loaded)
             .map_err(|error| format!("`{}` has errors: {error}", path.display()))
     }

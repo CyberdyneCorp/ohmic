@@ -4,15 +4,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ohmic_base::Span;
-use ohmic_device::{ModelCard, ParamSet, ParamValue};
+use ohmic_device::{ModelCard, ParamValue};
 use ohmic_syntax::{Command, Value, Word};
 
 use crate::args::{Flat, Positional};
 use crate::code;
 use crate::scope::{ScopeId, Scopes};
+use crate::vendor_model::CardDefaults;
 
 /// Model types and the names they have in other simulators.
-const KINDS: [(&str, &str); 20] = [
+const KINDS: [(&str, &str); 22] = [
     ("d", "d"),
     ("npn", "npn"),
     ("pnp", "pnp"),
@@ -26,6 +27,8 @@ const KINDS: [(&str, &str); 20] = [
     ("pjf", "pjf"),
     ("sw", "sw"),
     ("csw", "csw"),
+    ("vswitch", "vswitch"),
+    ("iswitch", "iswitch"),
     ("r", "r"),
     ("res", "r"),
     ("c", "c"),
@@ -35,6 +38,11 @@ const KINDS: [(&str, &str); 20] = [
     ("ltra", "ltra"),
     ("urc", "urc"),
 ];
+
+/// The usual name of a built-in type.
+pub(crate) fn built_in(kind: &str) -> Option<&'static str> {
+    KINDS.iter().find(|(name, _)| *name == kind).map(|(_, known)| *known)
+}
 
 /// Whether a built-in model has this type.
 pub(crate) fn is_built_in(kind: &str) -> bool {
@@ -112,14 +120,22 @@ impl Scopes {
             return card.clone();
         }
         let command = Arc::clone(&model.command);
+        let entry = (scope, name.to_owned());
+        if self.open_models.contains(&entry) {
+            let message = format!("the model `{name}` is derived from itself");
+            self.error(code::UNKNOWN_MODEL, message, command.name.span);
+            return None;
+        }
+        self.open_models.push(entry);
         let card = self.evaluate_model(scope, name, &command).map(Arc::new);
+        self.open_models.pop();
         if let Some(model) = self[scope].models.get_mut(name) {
             model.card = Some(card.clone());
         }
         card
     }
 
-    fn model_scope(&self, scope: ScopeId, name: &str) -> Option<ScopeId> {
+    pub(crate) fn model_scope(&self, scope: ScopeId, name: &str) -> Option<ScopeId> {
         self.enclosing(scope).find(|id| self[*id].models.contains_key(name))
     }
 
@@ -131,13 +147,11 @@ impl Scopes {
     ) -> Option<ModelCard> {
         let mut flat = Flat::new(&command.args);
         // The first value is the name, which is known.
-        let Some(Value::Word(kind)) = flat.positional.nth(1) else {
-            let message = format!("the model `{name}` needs a type, such as `d` or `nmos`");
-            self.error(code::BAD_COMMAND, message, command.name.span);
-            return None;
-        };
+        flat.positional.next();
+        self.drop_tolerances(&mut flat);
+        let (kind, base) = self.kind_and_base(scope, name, &mut flat.positional, command)?;
         let is_code_model = ohmic_event::ports(&kind.text).is_some();
-        let built_in = KINDS.iter().find(|(name, _)| *name == kind.text).map(|(_, known)| *known);
+        let built_in = built_in(&kind.text);
         if built_in.is_none() && !is_code_model && !self.outside.has(&kind.text) {
             let message = format!("the model type `{}` is not supported", kind.text);
             self.missing_model(message, kind.span);
@@ -145,7 +159,7 @@ impl Scopes {
         }
         let built_in = built_in.map(|known| channel(&kind.text, known, &mut flat.positional));
         let mut complete = true;
-        let mut params = ParamSet::default();
+        let mut params = base.as_ref().map(|base| base.params.clone()).unwrap_or_default();
         for extra in flat.positional {
             // Words such as `nocontrol`. The model says what it makes of them.
             if let Value::Word(word) = &extra
@@ -158,9 +172,23 @@ impl Scopes {
             let message = "a model parameter is written as `name=value`";
             self.error(code::TRAILING_TEXT, message, extra.span());
         }
+        let full_name = format!("{}{name}", self[scope].path);
+        let base = base.and_then(|base| self.card_defaults.get(&base.name).copied());
+        let mut defaults = base.unwrap_or_default();
         for (key, values) in flat.assigned {
             let name = &key.name.text;
-            if !key.arguments.is_empty() {
+            if key.arguments.is_empty()
+                && let Some(kind) = built_in
+                && let Some(is_good) = self.vendor_parameter(
+                    scope,
+                    kind,
+                    (&key.name, values),
+                    &mut params,
+                    &mut defaults,
+                )
+            {
+                complete &= is_good;
+            } else if !key.arguments.is_empty() {
                 complete = false;
                 let message = format!("`{name}(...)` is not a model parameter");
                 self.error(code::UNKNOWN_PARAMETER, message, key.name.span);
@@ -185,10 +213,13 @@ impl Scopes {
                 complete = false;
             }
         }
-        let name = format!("{}{name}", self[scope].path);
+        let name = full_name;
         let of_this = |change: &mut (String, String, f64)| change.0 == name;
         for (_, parameter, value) in self.changes.models.extract_if(.., of_this) {
             params.set(parameter, ParamValue::Number(value));
+        }
+        if defaults != CardDefaults::default() {
+            self.card_defaults.insert(name.clone(), defaults);
         }
         let kind = built_in.map_or(kind.text, str::to_owned);
         complete.then_some(ModelCard { name, kind, params, bin: None })

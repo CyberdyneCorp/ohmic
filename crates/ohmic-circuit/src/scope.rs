@@ -9,10 +9,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Random, Span, Unknown};
-use ohmic_device::{ModelCard, SizeBin};
+use ohmic_device::{ModelCard, Options, SizeBin};
 use ohmic_syntax::code as syntax;
 use ohmic_syntax::{
-    Command, Environment, Expr, Function, Subcircuit, Symbol, Value, Word, parse_number,
+    Command, Dialect, Environment, Expr, Function, Subcircuit, Symbol, Value, Word,
 };
 
 use crate::changes::Changes;
@@ -22,6 +22,7 @@ use crate::draws::{Draws, Seed};
 use crate::outside::OutsideModels;
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
+use crate::vendor_model::CardDefaults;
 
 /// Index of a scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -113,6 +114,13 @@ pub(crate) struct Scopes {
     /// The changes of a script that are still to be made.
     pub(crate) changes: Changes,
     pub(crate) context: LoadContext,
+    pub(crate) dialect: Dialect,
+    /// The option `gmin`, which expressions of `PSpice` can read.
+    pub(crate) gmin: f64,
+    /// What cards give to their elements, by the full name of the card.
+    pub(crate) card_defaults: HashMap<String, CardDefaults>,
+    /// The models being evaluated, to find one that is derived from itself.
+    pub(crate) open_models: Vec<(ScopeId, String)>,
     /// What random functions start from.
     pub(crate) seed: Seed,
     /// Whether loading was cancelled and that was reported.
@@ -143,6 +151,10 @@ impl Scopes {
             used_temperature: false,
             changes: Changes::default(),
             context: LoadContext::default(),
+            dialect: Dialect::default(),
+            gmin: Options::default().gmin,
+            card_defaults: HashMap::new(),
+            open_models: Vec::new(),
             seed: Seed::default(),
             stopped: false,
         }
@@ -192,10 +204,23 @@ impl Scopes {
         self[scope].parameters.insert(name.to_owned(), parameter);
     }
 
+    /// Removes the parameters that a circuit around this instance has as well,
+    /// so that their names mean those.
+    pub(crate) fn follow_callers(&mut self, scope: ScopeId) {
+        let Some(caller) = self[scope].caller else { return };
+        let mut own = std::mem::take(&mut self[scope].parameters);
+        own.retain(|name, _| !self.has_parameter(caller, name));
+        self[scope].parameters = own;
+    }
+
     /// Adds a `.param` definition, or the default of a subcircuit parameter.
     pub(crate) fn define(&mut self, scope: ScopeId, name: &Word, expr: &Arc<Expr>) {
         if matches!(name.text.as_str(), "time" | TEMPERATURE | "hertz") {
             let message = format!("`{}` is a simulation variable, not a parameter", name.text);
+            return self.error(code::RESERVED_NAME, message, name.span);
+        }
+        if name.text == "temp" && scope == ScopeId::MAIN && self.dialect.reads_pspice_models() {
+            let message = "`temp` is the temperature of the circuit; set it with `.temp`";
             return self.error(code::RESERVED_NAME, message, name.span);
         }
         let definition = Some((expr.clone(), name.span));
@@ -263,6 +288,11 @@ impl Scopes {
         self[scope].parameters.contains_key(name)
     }
 
+    /// Whether this very scope says what `name` is, and not only an override.
+    pub(crate) fn has_definition(&self, scope: ScopeId, name: &str) -> bool {
+        self[scope].parameters.get(name).is_some_and(|parameter| parameter.definition.is_some())
+    }
+
     /// Forgets evaluated parameters, after a definition or the temperature changed.
     pub(crate) fn forget_values(&mut self, scope: ScopeId) {
         for parameter in self[scope].parameters.values_mut() {
@@ -327,7 +357,7 @@ impl Scopes {
         let (code, message) = match value {
             Value::Expr(expr) => return self.eval(scope, expr),
             Value::Word(word) => {
-                if let Some(number) = parse_number(&word.text) {
+                if let Some(number) = self.dialect.parse_number(&word.text) {
                     return Some(number);
                 }
                 if self.has_parameter(scope, &word.text) {
@@ -354,7 +384,8 @@ impl Scopes {
         match value {
             Value::Expr(_) => true,
             Value::Word(word) => {
-                parse_number(&word.text).is_some() || self.has_parameter(scope, &word.text)
+                self.dialect.parse_number(&word.text).is_some()
+                    || self.has_parameter(scope, &word.text)
             }
             Value::Text(..) => false,
         }
@@ -544,7 +575,8 @@ impl Environment for Constants<'_> {
             return Some(Symbol::Constant(temperature));
         }
         if !self.scopes.has_parameter(self.scope, name) {
-            return None;
+            let is_option = name == "gmin" && self.scopes.dialect == Dialect::Pspice;
+            return is_option.then_some(Symbol::Constant(self.scopes.gmin));
         }
         let value = self.scopes.known(self.scope, name, self.draws);
         self.failed |= value.is_none();

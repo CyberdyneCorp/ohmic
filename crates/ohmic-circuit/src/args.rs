@@ -38,6 +38,15 @@ impl Positional {
         self.0.retain(keep);
     }
 
+    /// Removes the square brackets that mark the word at `index` as a node.
+    pub(crate) fn unbracket(&mut self, index: usize) {
+        if let Some(Value::Word(word)) = self.0.get_mut(index)
+            && let Some(name) = word.text.strip_prefix('[').and_then(|name| name.strip_suffix(']'))
+        {
+            word.text = name.to_owned();
+        }
+    }
+
     /// The keyword at `index`, if there is a word.
     pub(crate) fn word(&self, index: usize) -> Option<&str> {
         match self.0.get(index) {

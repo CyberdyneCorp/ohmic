@@ -17,6 +17,7 @@ use crate::jfet::{Jfet, JfetCard};
 use crate::mosfet::{MosCard, Mosfet};
 use crate::params::{check_kind, device_error, forbid_card, required_card, why_ignored};
 use crate::resistor::{Resistor, ResistorModel};
+use crate::smooth_switch::{self, SmoothSwitch};
 use crate::source::Source;
 use crate::storage::{Capacitor, CapacitorModel, Coupling, Inductor};
 use crate::switch::Switch;
@@ -148,6 +149,7 @@ struct Devices {
     controlled: Vec<Controlled>,
     behavioral: Vec<Behavioral>,
     switches: Vec<Switch>,
+    smooth_switches: Vec<SmoothSwitch>,
     diodes: Vec<Diode>,
     bjts: Vec<Bjt>,
     jfets: Vec<Jfet>,
@@ -166,6 +168,7 @@ impl Devices {
         push(&mut batches, self.controlled, options)?;
         push(&mut batches, self.behavioral, options)?;
         push(&mut batches, self.switches, options)?;
+        push(&mut batches, self.smooth_switches, options)?;
         push(&mut batches, self.diodes, options)?;
         push(&mut batches, self.bjts, options)?;
         push(&mut batches, self.jfets, options)?;
@@ -222,10 +225,10 @@ impl Builder<'_> {
                 devices.couplings.push(coupling);
             }
             ElementKind::VoltageSwitch { control } => {
-                devices.switches.push(self.switch(spec, Control::Voltage(*control))?);
+                self.switch(spec, Control::Voltage(*control), devices)?;
             }
             ElementKind::CurrentSwitch { control } => {
-                devices.switches.push(self.switch(spec, Control::Current(*control))?);
+                self.switch(spec, Control::Current(*control), devices)?;
             }
             ElementKind::Diode => devices.diodes.push(self.diode(spec)?),
             ElementKind::Bjt => devices.bjts.push(self.bjt(spec)?),
@@ -298,8 +301,20 @@ impl Builder<'_> {
         Capacitor::new(spec, terminals(spec)?, value, model.transpose()?, self.layout)
     }
 
-    fn switch(&mut self, spec: &ElementSpec, control: Control) -> SimResult<Switch> {
-        Switch::new(spec, terminals(spec)?, control, self.layout)
+    fn switch(
+        &mut self,
+        spec: &ElementSpec,
+        control: Control,
+        devices: &mut Devices,
+    ) -> SimResult<()> {
+        let ends = terminals(spec)?;
+        if smooth_switch::is_smooth(spec) {
+            let switch = SmoothSwitch::new(spec, ends, control, self.layout)?;
+            devices.smooth_switches.push(switch);
+        } else {
+            devices.switches.push(Switch::new(spec, ends, control, self.layout)?);
+        }
+        Ok(())
     }
 
     fn diode(&mut self, spec: &ElementSpec) -> SimResult<Diode> {

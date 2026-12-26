@@ -2,8 +2,11 @@
 
 mod code_model;
 mod controlled;
+mod hspice_source;
+mod ideal_diode;
 mod line;
 mod outside;
+mod parasitic;
 mod passive;
 mod random;
 mod semiconductor;
@@ -12,7 +15,7 @@ mod waveform;
 
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Span, Unknown};
+use ohmic_base::{Diagnostic, Dialect, Span, Unknown};
 use ohmic_device::{ElementKind, ElementSpec, Layout, ModelCard, ParamSet, ParamValue};
 use ohmic_syntax::{Element, Key, Value, Word};
 
@@ -65,7 +68,7 @@ impl Elaborator {
             'n' => "nodes and a model from a compiled library",
             't' => "four nodes, `z0`, and `td` or `f`",
             'o' => "four nodes and a model",
-            'u' => "three nodes, a model and the length `l`",
+            'u' if !self.has_other_u() => "three nodes, a model and the length `l`",
             _ => {
                 self.unknown_element(element);
                 return None;
@@ -98,10 +101,17 @@ impl Elaborator {
         }
     }
 
+    /// Whether `U` is something else than the RC line of ngspice and LTspice.
+    fn has_other_u(&self) -> bool {
+        matches!(self.scopes.dialect, Dialect::Pspice | Dialect::Hspice)
+    }
+
     fn unknown_element(&mut self, element: &Element) {
         let what = match element.letter() {
             'y' | 'p' => "the transmission lines `Y` and `P`",
             'z' => "MESFETs (`Z`)",
+            'u' if self.scopes.dialect == Dialect::Pspice => "the digital devices `U` of PSpice",
+            'u' => "the transmission lines `U` of HSPICE",
             letter => {
                 let message = format!("there is no element type `{letter}`");
                 let span = element.name.span;
@@ -234,9 +244,14 @@ impl Elaborator {
         kind: ElementKind,
         terminals: &[Unknown],
         model: Option<Arc<ModelCard>>,
-        params: ParamSet,
+        mut params: ParamSet,
         link: Link,
     ) -> Option<()> {
+        if let Some(card) = &model
+            && let Some(defaults) = self.scopes.card_defaults.get(&card.name)
+        {
+            defaults.apply(&card.kind, &mut params);
+        }
         let has_branch = match kind {
             ElementKind::VoltageSource(_)
             | ElementKind::Inductor { .. }

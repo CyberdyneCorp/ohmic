@@ -26,6 +26,7 @@ const BIAS = ["V1 a 0 1", "R1 a 0 1", ".op"];
 const USERS: Record<string, string> = {
   ...{ d: "D1 a 0 x", npn: "Q1 a a 0 x", pnp: "Q1 a a 0 x", njf: "J1 a 0 0 x", pjf: "J1 a 0 0 x" },
   ...{ nmos: "M1 a a 0 0 x", pmos: "M1 a a 0 0 x", sw: "S1 a 0 a 0 x", csw: "W1 a 0 V1 x" },
+  ...{ vswitch: "S1 a 0 a 0 x", iswitch: "W1 a 0 V1 x" },
   ...{ vdmos: "M1 a a 0 x", vdmosn: "M1 a a 0 x", vdmosp: "M1 a a 0 x" },
   ...{ r: "R2 a 0 x l=1u w=1u", res: "R2 a 0 x l=1u w=1u", c: "C2 a 0 x l=1u w=1u", cap: "C2 a 0 x l=1u w=1u" },
   ...{ l: "L2 a b 1u x\nR9 b 0 1", ind: "L2 a b 1u x\nR9 b 0 1" },

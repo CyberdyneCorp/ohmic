@@ -1,0 +1,20 @@
+Rectifier with ideal diodes and parts of LTspice
+* Parts carry their parasitics, and a diode can be made of straight lines.
+.options dialect=ltspice
+.param Vpk=17 Freq=50
+V1 ac1 ac2 SINE(0 {Vpk} {Freq}) Rser=0.5
+D1 ac1 out ID
+D2 ac2 out ID
+D3 0 ac1 ID
+D4 0 ac2 ID
+.model ID D(Ron=50m Roff=10Meg Vfwd=0.7 Vrev=100)
+C1 out 0 2200µ Rser=60m Lser=10n
+R1 out bias 4k7
+D5 0 bias ZEN
+.model ZEN D(Ron=10 Roff=1Meg Vfwd=0.7 Vrev=5.1)
+* A load that draws constant power once the capacitor is charged.
+B1 out 0 I=if(V(out)>5, 6/V(out), V(out)/4) Rpar=10k
+.tran 0 100m 0 50u
+.meas tran ripple PP V(out) FROM 60m TO 100m
+.meas tran bias AVG V(bias) FROM 60m TO 100m
+.end

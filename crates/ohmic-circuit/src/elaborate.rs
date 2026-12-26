@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Span, Unknown};
+use ohmic_base::{Diagnostic, Dialect, Span, Unknown};
 use ohmic_device::{CircuitLayout, ElementSpec, Layout as _, Options};
 use ohmic_event::{CodeInstance, LineInstance};
 use ohmic_syntax::{Definition, Element, Node, Statement, Subcircuit, Value, Word};
@@ -73,6 +73,9 @@ pub(crate) struct Elaborator {
     /// Whether the bin of a BSIM4 transistor follows from the width of one
     /// finger: `.options wnflag`.
     pub(crate) bins_by_finger: bool,
+    /// Whether a parameter replaces those of the same name in the subcircuits
+    /// below it: `.option parhier=global`, the default of HSPICE.
+    pub(crate) has_global_parameters: bool,
     /// See [`Deck::written`](crate::Deck::written). Sources only.
     pub(crate) written: HashMap<(String, String), Vec<f64>>,
     /// Whether an element was left out because of an error. References to
@@ -83,6 +86,9 @@ pub(crate) struct Elaborator {
     /// Set when a limit is reached; expansion stops.
     aborted: bool,
 }
+
+/// What HSPICE simulates at by default, and takes as the temperature of models.
+const HSPICE_TEMPERATURE: f64 = 25.0 + crate::CELSIUS;
 
 impl Elaborator {
     pub(crate) fn new(reports: Reports, incomplete: bool) -> Self {
@@ -103,6 +109,7 @@ impl Elaborator {
             transient: None,
             has_noise_sources: false,
             bins_by_finger: false,
+            has_global_parameters: false,
             written: HashMap::new(),
             incomplete,
             depth: 0,
@@ -127,10 +134,16 @@ impl Elaborator {
             }
         }
         let active = self.scopes.declare(top, nodes);
+        self.define_stepped(top, &active);
         let start = Span::new(ohmic_base::SourceId(0), 0, 0);
         for name in self.scopes.undefined(top) {
             let message = format!("the netlist has no parameter `{name}` to override");
             self.scopes.error(code::UNKNOWN_OVERRIDE, message, start);
+        }
+        if self.scopes.dialect == Dialect::Hspice {
+            self.has_global_parameters = true;
+            self.options.temperature = HSPICE_TEMPERATURE;
+            self.options.nominal_temperature = HSPICE_TEMPERATURE;
         }
         // Options come first because expressions can depend on temperature.
         self.settings(top, &active);
@@ -142,6 +155,7 @@ impl Elaborator {
             Some(celsius) => self.options.temperature = celsius + crate::CELSIUS,
             None => {}
         }
+        self.scopes.gmin = self.options.gmin;
         self.scopes.temperature = Some(self.options.temperature - crate::CELSIUS);
         self.scopes.forget_values(top);
         let mut parameters = self.scopes.evaluate_all(top);
@@ -246,6 +260,9 @@ impl Elaborator {
                 self.scopes.error(code::UNKNOWN_PARAMETER, message, definition.name.span);
             }
             self.scopes.give(scope, name, *value);
+        }
+        if self.has_global_parameters {
+            self.scopes.follow_callers(scope);
         }
         self.scopes.evaluate_all(scope);
         self.statements(scope, &active);

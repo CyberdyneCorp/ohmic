@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use ohmic_base::{Diagnostic, Span};
+use ohmic_base::{Diagnostic, Dialect, Span};
 use ohmic_results::Table;
 
 pub mod code;
@@ -35,15 +35,16 @@ pub struct Measurement {
 
 /// Evaluates the `.meas` statements that apply to `table`, in order.
 /// Statements for other analyses are skipped. Later statements can use the
-/// results of earlier ones and `parameters` by name. An event that never
+/// results of earlier ones and `parameters` by name. Expressions are in `dialect`. An event that never
 /// happens gives an error value; a malformed statement gives a diagnostic.
 #[must_use]
 pub fn evaluate(
     statements: &[(String, Span)],
     table: &Table,
     parameters: &HashMap<String, f64>,
+    dialect: Dialect,
 ) -> (Vec<Measurement>, Vec<Diagnostic>) {
-    evaluate::evaluate(statements, table, parameters)
+    evaluate::evaluate(statements, table, parameters, dialect)
 }
 
 #[cfg(test)]

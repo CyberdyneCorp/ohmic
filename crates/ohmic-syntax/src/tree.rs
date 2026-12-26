@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Severity, Span};
+use ohmic_base::{Diagnostic, Dialect, Severity, Span};
 
 use crate::card::Card;
 use crate::code;
@@ -277,6 +277,11 @@ fn header(card: &Card, end: usize) -> Result<Header, Diagnostic> {
         while scanner.take(',') || scanner.take('(') || scanner.take(')') {}
         let before = scanner.position();
         let Some(word) = scanner.word() else { break };
+        if card.dialect() == Dialect::Pspice && matches!(word.text.as_str(), "optional:" | "text:")
+        {
+            let message = format!("`{}` of digital subcircuits is not supported", word.text);
+            return Err(Diagnostic::error(code::UNSUPPORTED_PORTS, message, word.span));
+        }
         if word.text == "params:" || scanner.peek() == Some('=') {
             if word.text != "params:" {
                 scanner.rewind(before);

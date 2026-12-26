@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use ohmic_base::{SourceId, Span};
+use ohmic_base::{Dialect, SourceId, Span};
 use ohmic_measure::{FourierOptions, evaluate, fourier};
 use ohmic_results::Quantity;
 
@@ -48,7 +48,8 @@ impl Interpreter<'_> {
             table.info.analysis = "sp";
         }
         let nowhere = Span::new(SourceId(0), 0, 0);
-        let (results, problems) = evaluate(&[(text.to_owned(), nowhere)], &table, &constants);
+        let (results, problems) =
+            evaluate(&[(text.to_owned(), nowhere)], &table, &constants, Dialect::Ngspice);
         if let Some(problem) = problems.first() {
             return Err(problem.message.clone());
         }

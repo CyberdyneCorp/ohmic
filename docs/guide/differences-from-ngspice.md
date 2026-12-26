@@ -39,6 +39,7 @@ These are errors that name the statement, unless noted.
 | `agauss` or `gauss` with a `sigma` of zero or less | The nominal value | Error |
 | `.options seed=random` | A seed from the clock | Error |
 | `--param` or a sweep of a parameter that does not exist | | Error |
+| Netlists for PSpice, LTspice and HSPICE | `set ngbehavior=...` rewrites their text, for one file with `ps`, for all with `psa` | One [dialect](dialects.md) for the netlist and all its files. `ngbehavior` in a script chooses that of netlists it loads |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |
 | A part of the circuit without a path to ground | An answer, at best with messages that a matrix is singular | An answer with a [warning](accuracy.md#parts-without-a-path-to-ground) that names a node, or an error |
 
@@ -78,6 +79,9 @@ These are errors that name the statement, unless noted.
 | `adc_bridge` | Reacts at the end of the analog step in which its input passes a threshold, and can skip the unknown level | Finds the time inside the step, and always passes the unknown level |
 | Pulse exactly as long as an inertial delay | Passes or disappears, depending on rounding | Passes |
 | `dac_bridge` with `out_low` above `out_high` | Jumps | Moves at the slope that `t_rise` and `t_fall` give |
+| `^` in PSpice netlists | A power | The exclusive or, as in the PSpice manual. `**` is the power |
+| `table` in PSpice netlists | Rounds the corners, so that neighbouring segments both conduct at a corner | Straight lines |
+| Ideal diodes of LTspice with `epsilon` | The current jumps at the end of the parabola | No jump: the parabola lies in the middle between both lines |
 | `aswitch`, `pswitch` in `.ac` and `.noise` | The effect of the control has the wrong sign | Agrees with the slope of `.dc` |
 | `lcouple` in `.ac` | Inductances act as capacitances | As in `.tran` |
 | `inductoric` in `.ac` | Passes every frequency | An inductor |

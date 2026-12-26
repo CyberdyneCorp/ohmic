@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use ohmic_base::{Diagnostic, SourceId, Span};
+use ohmic_base::{Diagnostic, Dialect, SourceId, Span};
 use ohmic_syntax::{Card, split_cards};
 
 use crate::SourceFile;
@@ -28,6 +28,7 @@ pub(crate) struct Sources {
     contents: Vec<Contents>,
     order: Vec<(usize, usize)>,
     pub(crate) context: LoadContext,
+    pub(crate) dialect: Dialect,
 }
 
 impl Sources {
@@ -50,7 +51,7 @@ impl Sources {
     pub(crate) fn append(&mut self, statements: &[String], reports: &mut Reports) {
         let file = self.files.len();
         let text = statements.join("\n");
-        let split = split_cards(SourceId(file as u32), &text, false);
+        let split = split_cards(SourceId(file as u32), &text, false, self.dialect);
         split.diagnostics.into_iter().for_each(|diagnostic| reports.push(diagnostic));
         self.order.extend((0..split.cards.len()).map(|card| (file, card)));
         self.contents.push(Contents { cards: split.cards, sections: Vec::new() });
@@ -117,6 +118,7 @@ pub(crate) fn read(
             contents: Vec::new(),
             order: Vec::new(),
             context: context.clone(),
+            dialect: context.dialect.or_else(|| written_dialect(&text)).unwrap_or_default(),
         },
         known: HashMap::new(),
         open: Vec::new(),
@@ -149,7 +151,7 @@ struct Reader<'a> {
 impl Reader<'_> {
     fn add(&mut self, path: PathBuf, identity: PathBuf, text: String, is_main: bool) -> usize {
         let index = self.sources.files.len();
-        let split = split_cards(SourceId(index as u32), &text, is_main);
+        let split = split_cards(SourceId(index as u32), &text, is_main, self.sources.dialect);
         split.diagnostics.into_iter().for_each(|diagnostic| self.reports.push(diagnostic));
         if is_main {
             self.sources.title = split.title;
@@ -164,6 +166,11 @@ impl Reader<'_> {
 
     fn find_sections(&mut self, cards: &[Card]) -> Vec<Section> {
         let mut sections: Vec<Section> = Vec::new();
+        // `.lib file` reads all of a file in some dialects.
+        let has_ends = cards.iter().any(|card| card.keyword() == ".endl");
+        if self.sources.dialect.reads_pspice_models() && !has_ends {
+            return sections;
+        }
         let mut open: Option<(String, usize)> = None;
         for (index, card) in cards.iter().enumerate() {
             match card.keyword().as_str() {
@@ -257,6 +264,7 @@ impl Reader<'_> {
         let (whole, found) = (card.whole(), arguments(card));
         let (path, section) = match (&found[..], needs_section) {
             ([path], false) => (path, None),
+            ([path], true) if self.sources.dialect.reads_pspice_models() => (path, None),
             ([path, section], true) => (path, Some(section)),
             _ => {
                 let expected =
@@ -283,7 +291,42 @@ impl Reader<'_> {
             let message = format!("`{shown}` includes itself, directly or through other files");
             return self.error(code::INCLUDE_CYCLE, &message, path.span);
         }
+        let start = self.sources.order.len();
+        let is_whole_library = needs_section && entry.1.is_none();
         self.expand(target, entry.1);
+        if is_whole_library && self.sources.dialect == Dialect::Ltspice {
+            self.drop_loose_elements(start);
+        }
+    }
+
+    /// `LTspice` takes no elements from the main level of a library. Such ones
+    /// often show how to use it.
+    fn drop_loose_elements(&mut self, start: usize) {
+        let contents = &self.sources.contents;
+        let mut depth = 0_usize;
+        let mut dropped = Vec::new();
+        let library = self.sources.order.split_off(start);
+        for (file, index) in library {
+            let card = &contents[file].cards[index];
+            match card.keyword().as_str() {
+                ".subckt" => depth += 1,
+                ".ends" => depth = depth.saturating_sub(1),
+                word if depth == 0 && !word.starts_with('.') => {
+                    dropped.push(card.whole());
+                    continue;
+                }
+                _ => {}
+            }
+            self.sources.order.push((file, index));
+        }
+        if let Some(first) = dropped.first() {
+            let message = format!(
+                "the {} elements outside the subcircuits of this library are not read, as in \
+                 LTspice",
+                dropped.len()
+            );
+            self.reports.push(Diagnostic::warning(code::SECTIONS_SKIPPED, message, *first));
+        }
     }
 
     fn unknown_section(&mut self, target: usize, section: &Argument) {
@@ -324,9 +367,18 @@ impl Reader<'_> {
 
     /// Finds or reads the file that `argument` names inside `file`.
     fn open_file(&mut self, file: usize, argument: &Argument) -> Option<usize> {
-        let path = self.folder(file).join(&argument.text);
+        // Other programs run on Windows, too.
+        let name = match self.sources.dialect {
+            Dialect::Ngspice => argument.text.clone(),
+            _ => argument.text.replace('\\', "/"),
+        };
+        let path = self.folder(file).join(name);
         let files = self.sources.context.files.clone();
-        let identity = match files.locate(&path) {
+        let any_case = || match self.sources.dialect {
+            Dialect::Ngspice => None,
+            _ => files.locate_any_case(&path),
+        };
+        let identity = match files.locate(&path).or_else(|error| any_case().ok_or(error)) {
             Ok(identity) => identity,
             Err(error) => return self.unreadable(&path, &error.to_string(), argument.span),
         };
@@ -334,11 +386,7 @@ impl Reader<'_> {
             return Some(known);
         }
         match files.read(&identity) {
-            Ok(bytes) => {
-                // Old libraries use other encodings in their comments.
-                let text = String::from_utf8_lossy(&bytes).into_owned();
-                Some(self.add(path, identity, text, false))
-            }
+            Ok(bytes) => Some(self.add(path, identity, decode(bytes), false)),
             Err(error) => self.unreadable(&path, &error.to_string(), argument.span),
         }
     }
@@ -351,6 +399,46 @@ impl Reader<'_> {
 
     fn error(&mut self, code: &'static str, message: &str, span: Span) {
         self.reports.push(Diagnostic::error(code, message, span));
+    }
+}
+
+/// The dialect that `.options dialect=name` of the main netlist chooses. It is
+/// needed before the statements can be told apart, so only the text is searched.
+/// The option itself is checked with the others later.
+fn written_dialect(text: &str) -> Option<Dialect> {
+    let lines = text.lines().skip(1).map(str::trim_start);
+    lines.filter(|line| line.starts_with('.')).find_map(|line| {
+        let line = line.split(';').next()?.to_ascii_lowercase();
+        let keyword = line.split_whitespace().next()?;
+        if !matches!(keyword, ".option" | ".options" | ".opt") {
+            return None;
+        }
+        let (before, after) = line.split_once("dialect")?;
+        let value = after.trim_start().strip_prefix('=')?.split_whitespace().next()?;
+        before.ends_with(char::is_whitespace).then(|| value.parse().ok())?
+    })
+}
+
+/// The mark that DOS puts behind a text, Ctrl-Z.
+const END_OF_FILE: u8 = 0x1a;
+
+/// The text of a file. Netlists of Windows programs may be in UTF-16, or in
+/// Latin-1, where `\u{b5}` is one byte.
+#[must_use]
+pub fn decode(mut bytes: Vec<u8>) -> String {
+    // Old programs mark the end of a file with this character.
+    if bytes.last() == Some(&END_OF_FILE) {
+        bytes.pop();
+    }
+    let wide = |rest: &[u8], unit: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = rest.as_chunks().0.iter().map(|&pair| unit(pair)).collect();
+        String::from_utf16_lossy(&units)
+    };
+    match &bytes[..] {
+        [0xff, 0xfe, rest @ ..] => wide(rest, u16::from_le_bytes),
+        [0xfe, 0xff, rest @ ..] => wide(rest, u16::from_be_bytes),
+        _ => String::from_utf8(bytes)
+            .unwrap_or_else(|error| error.as_bytes().iter().copied().map(char::from).collect()),
     }
 }
 

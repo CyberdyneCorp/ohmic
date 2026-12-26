@@ -3,12 +3,12 @@
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
-use ohmic_base::{Diagnostic, Span};
+use ohmic_base::{Diagnostic, Dialect, Span};
 use ohmic_results::{Signal, Table};
 
 use crate::scope::{Failure, Place, Scope};
 use crate::statement::{self, Event, Function, Kind, Level, Point, Range};
-use crate::token::{Token, tokenize};
+use crate::token::{Token, complete, tokenize};
 use crate::wave::{Position, ROUNDING, Scale, Summary};
 use crate::{Measurement, code};
 
@@ -46,13 +46,14 @@ pub(crate) fn evaluate(
     statements: &[(String, Span)],
     table: &Table,
     parameters: &HashMap<String, f64>,
+    dialect: Dialect,
 ) -> (Vec<Measurement>, Vec<Diagnostic>) {
-    let mut scope = Scope::new(parameters);
+    let mut scope = Scope::new(parameters, dialect);
     let mut data = Data { table, scale: None };
     let (mut results, mut diagnostics) = (Vec::new(), Vec::new());
     for (text, span) in statements {
         let place = Place { text, span: *span };
-        let words = match Words::read(place) {
+        let words = match Words::read(place, dialect) {
             Ok(words) if words.analysis != table.info.analysis => continue,
             Ok(words) => words,
             Err(diagnostic) => {
@@ -85,7 +86,7 @@ struct Words<'a> {
 }
 
 impl<'a> Words<'a> {
-    fn read(place: Place<'a>) -> Result<Self, Box<Diagnostic>> {
+    fn read(place: Place<'a>, dialect: Dialect) -> Result<Self, Box<Diagnostic>> {
         let malformed = |message: String| Diagnostic::error(code::MALFORMED, message, place.span);
         let mut rest = tokenize(place.text).map_err(malformed)?;
         let Some(&first) = rest.first() else {
@@ -103,6 +104,9 @@ impl<'a> Words<'a> {
             _ => return Err(malformed("the result has no name".into()).into()),
         };
         rest.drain(..2);
+        if dialect == Dialect::Ltspice {
+            rest = complete(rest);
+        }
         Ok(Self { analysis, name, rest })
     }
 }

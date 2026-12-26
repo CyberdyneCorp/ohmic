@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ohmic_base::{CancelToken, Diagnostic, SimError, SourceId, Span};
+use ohmic_base::{Diagnostic, SimError, SourceId, Span};
 use ohmic_device::{AnalysisSpec, UnknownKind};
 use ohmic_session::{LoadContext, LoadLimits, Loaded, Session, SourceFile, Variation};
 use serde::Deserialize;
@@ -96,7 +96,7 @@ pub(crate) fn compile(request: &Request) -> Compiled {
         instances: elements,
         step_values: sweep_points.saturating_mul(4),
     };
-    let context = LoadContext { files: Arc::new(files), limits, cancel: CancelToken::default() };
+    let context = LoadContext { files: Arc::new(files), limits, ..LoadContext::default() };
     let given = request.parameters.iter();
     let overrides: Vec<(String, f64)> =
         given.map(|(name, value)| (name.trim().to_lowercase(), *value)).collect();

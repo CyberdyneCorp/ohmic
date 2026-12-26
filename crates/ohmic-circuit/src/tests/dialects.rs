@@ -1,0 +1,554 @@
+//! Netlists in the dialects of HSPICE, `PSpice` and `LTspice`. Every row of
+//! the table in `docs/guide/dialects.md` has a test here or in `ohmic-syntax`.
+
+use std::fs;
+
+use Dialect::{Hspice, Ltspice, Ngspice, Pspice};
+
+use super::files::Folder;
+use super::*;
+use crate::elaborate::Draft;
+use ohmic_device::{AnalysisSpec, DcSweep, ElementKind, Layout as _, Waveform};
+
+fn compile_as(dialect: Dialect, body: &str) -> Compiled {
+    let context = LoadContext { dialect: Some(dialect), ..LoadContext::default() };
+    compile_in(body, &[], &context)
+}
+
+fn clean_as(dialect: Dialect, body: &str) -> Compiled {
+    let compiled = compile_as(dialect, body);
+    assert!(compiled.diagnostics.is_empty(), "{body}\n{:#?}", compiled.diagnostics);
+    compiled
+}
+
+fn codes_as(dialect: Dialect, body: &str) -> Vec<&'static str> {
+    compile_as(dialect, body).diagnostics.iter().map(|found| found.code).collect()
+}
+
+#[test]
+fn the_netlist_or_the_caller_chooses_the_dialect() {
+    let body = "R1 a 0 {pwr(-2, 2)}\n.options reltol=1e-4 dialect=PSpice ; yes";
+    assert_eq!(clean(body).ohms("r1"), 4.0);
+    // The caller wins, and says so.
+    let compiled = compile_as(Hspice, body);
+    assert_eq!((compiled.ohms("r1"), compiled.problems()[0].0), (-4.0, "W0703"));
+    for line in ["dialect=basic", "dialect", "dialect=", "reltol=1e-4\n+ dialect=ltspice"] {
+        let found = compile(&format!("R1 a 0 1\n.options {line}")).diagnostics;
+        assert!(found.iter().any(|found| found.code.starts_with('E')), "{line}");
+    }
+    assert_eq!(clean("R1 a 0 1\n.param my_dialect=3").ohms("r1"), 1.0);
+}
+
+#[test]
+fn numbers_have_the_suffixes_of_their_program() {
+    for (dialect, text, expected) in [
+        (Ngspice, "2x", 2.0),
+        (Hspice, "2x", 2e6),
+        (Pspice, "5A", 5.0),
+        (Ltspice, "4k7", 4700.0),
+        (Ltspice, "{2*4k7}", 9400.0),
+        (Pspice, "1MEG", 1e6),
+        (Pspice, "1mil", 25.4e-6),
+        (Ltspice, "3\u{b5}", 3e-6),
+    ] {
+        let ohms = clean_as(dialect, &format!("R1 a 0 {text}")).ohms("r1");
+        assert!((ohms / expected - 1.0).abs() < 1e-12, "{dialect} {text}: {ohms}");
+    }
+}
+
+#[test]
+fn whole_libraries_are_read_with_lib() {
+    let library = "R9 z 0 1\n.model dx d\n.subckt part a\nR1 a 0 1\n.ends\n";
+    let folder = Folder::new(&[("models/part.lib", library)]);
+    for name in ["models/part.lib", "\"models\\part.lib\""] {
+        let main = format!(".lib {name}");
+        let (cards, problems, _) = folder.read_as(Some(Pspice), &main);
+        assert_eq!((cards.len(), problems.len()), (5, 0), "{name}");
+        let (cards, problems, _) = folder.read_as(Some(Ltspice), &main);
+        assert_eq!(cards, [".model dx d", ".subckt part a", "R1 a 0 1", ".ends"]);
+        assert_eq!(problems[0].code, "W0401");
+        assert!(folder.read_as(None, &main).1.iter().any(|found| found.code == "E0405"));
+    }
+    // Files with sections keep them.
+    let folder = Folder::new(&[("a.lib", ".lib tt\n.param x=1\n.endl\n")]);
+    let (cards, problems, _) = folder.read_as(Some(Ltspice), ".lib a.lib tt");
+    assert_eq!((cards, problems.len()), (vec![".param x=1".to_owned()], 0));
+}
+
+#[test]
+fn files_may_be_in_latin_1_or_utf_16() {
+    let folder = Folder::new(&[]);
+    fs::create_dir_all(folder.path()).unwrap();
+    let text = "C1 a 0 3\u{b5}F\n";
+    let latin: Vec<u8> = text.chars().map(|c| c as u8).collect();
+    let wide = |bytes: fn(u16) -> [u8; 2]| -> Vec<u8> {
+        std::iter::once(0xfeff).chain(text.encode_utf16()).flat_map(bytes).collect()
+    };
+    let ended = [text.as_bytes(), &[0x1a]].concat();
+    for bytes in [ended, latin, wide(u16::to_le_bytes), wide(u16::to_be_bytes), text.into()] {
+        fs::write(folder.path().join("part.inc"), bytes).unwrap();
+        let (cards, problems, _) = folder.read_as(None, ".include part.inc");
+        assert_eq!((cards, problems.len()), (vec!["C1 a 0 3\u{b5}F".to_owned()], 0));
+    }
+}
+
+#[test]
+fn models_can_be_derived_from_others() {
+    let compiled = clean_as(
+        Pspice,
+        "Q1 a b c Q1\nQ2 a b c Q2\nQ3 a b c Q3\nQ4 a b c Q4
+         .model Q2 AKO:Q1 NPN(BF=50)\n.model Q1 NPN(IS=1f BF=100 VAF=80)
+         .model Q3 AKO:Q2 (VAF=20)\n.model Q4 NPN(AKO:Q3 RB=5)",
+    );
+    let cards = ["q1", "q2", "q3", "q4"].map(|name| compiled.spec(name).model.clone().unwrap());
+    assert!(cards.iter().all(|card| card.kind == "npn"));
+    assert_eq!(show(&cards[1].params), "is=0.000000000000001 bf=50 vaf=80");
+    assert_eq!(show(&cards[3].params), "is=0.000000000000001 bf=50 vaf=20 rb=5");
+    for (models, expected) in [
+        (".model A AKO:B D\n.model B AKO:A D", "E0606"),
+        (".model A AKO:C D", "E0606"),
+        (".model A AKO:B D\n.model B NPN", "E0607"),
+    ] {
+        assert_eq!(codes_as(Pspice, &format!("D1 a 0 A\n{models}")), [expected], "{models}");
+    }
+}
+
+#[test]
+fn tolerances_of_models_are_left_out_with_a_warning() {
+    let model = ".model D1 D(IS=1f DEV=5% LOT 10% RS=2 DEV/GAUSS 1% TT={2n} LOT/UNIFORM=3%)";
+    for dialect in [Pspice, Ltspice] {
+        let compiled = compile_as(dialect, &format!("D1 a 0 D1\n{model}"));
+        assert_eq!(compiled.problems(), [("W0601", "DEV".to_owned())]);
+        let card = compiled.spec("d1").model.clone().unwrap();
+        assert_eq!(show(&card.params), "is=0.000000000000001 rs=2 tt=0.000000002");
+    }
+    assert!(codes_as(Ngspice, &format!("D1 a 0 D1\n{model}")).contains(&"E0604"));
+}
+
+#[test]
+fn models_set_temperatures() {
+    let compiled = clean_as(
+        Pspice,
+        "R1 a 0 quiet 1k\nD1 a 0 hot\nD2 a 0 warm\nD3 a 0 near temp=5\nD4 a 0 near
+         .model quiet RES(R=1 T_ABS=-273.15)\n.model hot D(T_ABS=100 T_MEASURED=25)
+         .model warm AKO:hot D(T_REL_LOCAL=10)\n.model near D(T_REL_GLOBAL=3)",
+    );
+    for (name, params) in [
+        ("r1", "scale=1 noisy=0"),
+        ("d1", "temp=100"),
+        ("d2", "temp=110"),
+        ("d3", "temp=5"),
+        ("d4", "dtemp=3"),
+    ] {
+        assert_eq!(show(&compiled.spec(name).params), params, "{name}");
+    }
+    assert_eq!(show(&compiled.spec("d1").model.clone().unwrap().params), "tnom=25");
+    let alone = "D1 a 0 m\n.model m D(T_REL_LOCAL=3)";
+    assert_eq!(codes_as(Pspice, alone), ["E0605"]);
+}
+
+#[test]
+fn a_negative_hysteresis_makes_a_smooth_switch_in_ltspice() {
+    let body = "R1 c 0 1\nS1 a 0 c 0 m\n.model m SW(Ron=2 Vt=1 Vh=-0.25)";
+    let card = clean_as(Ltspice, body).spec("s1").model.clone().unwrap();
+    assert_eq!(
+        (&*card.kind, &*show(&card.params)),
+        ("vswitch", "roff=1000000000000 voff=0.75 von=1.25 ron=2")
+    );
+    assert_eq!(clean_as(Ngspice, body).spec("s1").model.clone().unwrap().kind, "sw");
+}
+
+/// The names, nodes and parameters of all elements.
+fn elements(compiled: &Compiled) -> Vec<String> {
+    let name = |node: &Unknown| compiled.elaborator.layout.name(*node);
+    let show = |draft: &Draft| {
+        let nodes: Vec<_> = draft.spec.terminals.iter().map(name).collect();
+        let params = show(&draft.spec.params);
+        format!("{} {} {params}", draft.spec.name, nodes.join(" ")).trim_end().to_owned()
+    };
+    compiled.elaborator.drafts.iter().map(show).collect()
+}
+
+#[test]
+fn parts_of_ltspice_have_parasitics() {
+    let compiled = clean_as(
+        Ltspice,
+        "C1 a b 1u Rser=1m Lser=2n RLshunt=3 Rpar=4Meg Cpar=5p m=2\nL1 a b 1m Rser=0 Rpar=1k
+         V1 a 0 5 Rser=0.1 Cpar=1n\nB1 b 0 I=V(a) Rpar=10\nR1 b 0 1",
+    );
+    assert_eq!(
+        elements(&compiled),
+        [
+            "c1#rser a c1#rser m=2",
+            "c1#lser c1#lser b m=2",
+            "c1#rlshunt c1#lser b m=2",
+            "c1#rpar a b m=2",
+            "c1#cpar a b m=2",
+            "c1 c1#rser c1#lser m=2",
+            "l1#rpar a b",
+            "l1 a b",
+            "v1#rser a v1#rser",
+            "v1#cpar a 0",
+            "v1 v1#rser 0",
+            "b1#rpar b 0",
+            "b1 b 0",
+            "r1 b 0",
+        ]
+    );
+    for (body, code) in [
+        ("C1 a 0 1u Rser=-1", "E0605"),
+        ("L1 a 0 1u Rpar=0", "E0605"),
+        ("L1 a 0 1u Lser=1n", "E0603"),
+        ("C1 a 0 Q=x*x", "E0613"),
+        ("L1 a 0 Flux=tanh(x)", "E0613"),
+    ] {
+        assert_eq!(codes_as(Ltspice, body), [code], "{body}");
+    }
+    assert_eq!(codes_as(Ngspice, "C1 a 0 1u Rser=1"), ["E0603"]);
+    let varying = clean_as(Ltspice, "R1 a 0 R=1k*(1+V(a)) tc1=1m");
+    assert!(matches!(varying.spec("r1").kind, ElementKind::BehavioralCurrent(_)));
+}
+
+#[test]
+fn descriptions_of_parts_give_a_warning() {
+    let body =
+        "C1 a 0 1u V=25 Irms=2 mfg=\"KEMET\" pn=\"C1210 X\" type=\"X5R\"\nR1 a 0 1k tol=1 pwr=0.1";
+    let compiled = compile_as(Ltspice, body);
+    let problems = compiled.problems();
+    assert_eq!(problems.len(), 7);
+    assert!(problems.iter().all(|(code, _)| *code == "W0601"), "{problems:?}");
+}
+
+#[test]
+fn values_in_passive_models_are_factors_in_pspice() {
+    let body = "R1 a 0 rm 1k\nR2 a 0 1k\n.model rm RES(R=2)";
+    let scale = |dialect| clean_as(dialect, body).spec("r1").params.number("scale");
+    assert_eq!((scale(Pspice), scale(Ngspice)), (Some(2.0), None));
+    let body = "C1 a 0 cm 1u\nR1 a 0 1\nL1 a 0 lm 1u\n.model cm CAP(C=3)\n.model lm IND(L=4)";
+    let compiled = clean_as(Pspice, body);
+    let scale = |name: &str| compiled.spec(name).params.number("scale");
+    assert_eq!((scale("c1"), scale("l1")), (Some(3.0), Some(4.0)));
+}
+
+#[test]
+fn ideal_diodes_are_sources() {
+    let model = |params: &str| format!("D1 a 0 m\n.model m D({params})");
+    let compiled = clean_as(Ltspice, &model("Ron=0.1 Roff=1k Vfwd=0.5 epsilon=0.2 Iave=3"));
+    assert!(matches!(compiled.spec("d1").kind, ElementKind::BehavioralCurrent(_)));
+    assert!(matches!(clean_as(Ltspice, &model("Is=1f")).spec("d1").kind, ElementKind::Diode));
+    for (params, code) in [("Ron=0", "E0605"), ("Vfwd=1 Ilimit=3", "E0603")] {
+        assert_eq!(codes_as(Ltspice, &model(params)), [code], "{params}");
+    }
+}
+
+#[test]
+fn transient_analyses_have_the_forms_of_their_program() {
+    let times = |dialect, text: &str| {
+        let compiled = clean_as(dialect, &format!("R1 a 0 1\n{text}"));
+        let AnalysisSpec::Tran { step, stop, uic, .. } = compiled.elaborator.requests.analyses[0]
+        else {
+            panic!("{text}")
+        };
+        (step, stop, uic)
+    };
+    assert_eq!(times(Ltspice, ".tran 2"), (0.002, 2.0, false));
+    assert_eq!(times(Ltspice, ".tran 0 2 0 1m uic"), (0.001, 2.0, true));
+    assert_eq!(times(Pspice, ".TRAN 1m 2 SKIPBP"), (0.001, 2.0, true));
+    let compiled = compile_as(Pspice, "R1 a 0 1\n.TRAN/OP 1m 2");
+    assert_eq!(compiled.problems(), [("W0105", ".TRAN/OP".to_owned())]);
+    assert_eq!(compiled.elaborator.requests.analyses.len(), 1);
+    assert_eq!(codes_as(Ngspice, "R1 a 0 1\n.tran 2"), ["E0703"]);
+    assert_eq!(codes_as(Hspice, "R1 a 0 1\n.tran 1n 2n sweep x 1 2 1"), ["E0613"]);
+}
+
+#[test]
+fn temperatures_make_a_sweep() {
+    for dialect in [Hspice, Pspice, Ltspice] {
+        let deck = clean_as(dialect, "R1 a 0 1\n.temp -40 25 125").elaborator;
+        assert_eq!(deck.requests.steps[0].values, [-40.0, 25.0, 125.0]);
+        assert_eq!(deck.requests.steps[0].target.to_string(), "temper");
+        assert!((deck.options.temperature - 233.15).abs() < 1e-9);
+    }
+    assert_eq!(codes_as(Ngspice, "R1 a 0 1\n.temp -40 25"), ["E0703"]);
+    assert_eq!(codes_as(Pspice, "R1 a 0 1\n.temp 1 2\n.step temp 1 2 1"), ["E0703"]);
+    // A parameter of this name would not heat the devices.
+    assert_eq!(codes_as(Ltspice, "R1 a 0 1\n.param temp=50"), ["E0504"]);
+    assert!(codes_as(Ngspice, "R1 a 0 1\n.param temp=50").is_empty());
+}
+
+#[test]
+fn sweeps_may_name_their_spacing_in_pspice() {
+    for text in [".DC LIN V1 0 5 1", ".DC V1 LIN 0 5 1", ".DC V1 0 5 1"] {
+        let deck = clean_as(Pspice, &format!("V1 a 0 1\n{text}")).elaborator;
+        let sweep = DcSweep { target: "v1".to_owned(), start: 0.0, stop: 5.0, step: 1.0 };
+        assert_eq!(deck.requests.analyses, [AnalysisSpec::Dc(vec![sweep])], "{text}");
+    }
+    for text in [".DC V1 LIST 1 2", ".DC DEC V1 1 2 3", ".DC PARAM x 1 2 1"] {
+        assert_eq!(codes_as(Pspice, &format!("V1 a 0 1\n{text}")), ["E0613"], "{text}");
+    }
+}
+
+#[test]
+fn sources_of_hspice_have_kinds_and_limits() {
+    let body = "R1 a b 1\nV1 b 0 1\nE1 c 0 VCVS a b 3\nF1 c 0 CCCS V1 3\nG1 c 0 VCCS a b 3 MAX=5
+                H1 d 0 CCVS V1 2 MIN=-1 MAX=1\nE2 e 0 VOL='v(a)*2' MAX=1";
+    let compiled = clean_as(Hspice, body);
+    let kind = |name: &str| compiled.spec(name).kind.clone();
+    assert!(matches!(kind("e1"), ElementKind::Vcvs { gain: 3.0, .. }));
+    assert!(matches!(kind("f1"), ElementKind::Cccs { gain: 3.0, .. }));
+    assert!(matches!(kind("g1"), ElementKind::BehavioralCurrent(_)));
+    assert!(matches!(kind("h1"), ElementKind::BehavioralVoltage(_)));
+    assert!(matches!(kind("e2"), ElementKind::BehavioralVoltage(_)));
+    for (source, code) in [
+        ("E3 e 0 OPAMP a b", "E0613"),
+        ("G3 e 0 VCR a b 3", "E0613"),
+        ("E3 e 0 a b 1 MIN=2 MAX=1", "E0605"),
+    ] {
+        assert_eq!(codes_as(Hspice, &format!("R1 a b 1\nR2 a e 1\n{source}")), [code], "{source}");
+    }
+}
+
+#[test]
+fn hspice_lets_parameters_of_the_main_circuit_win() {
+    let body = "X1 a part w=3\nX2 a part\n.param w=1\n.subckt part a w=2\nR1 a 0 {w}\n.ends\n.protect\n.unprotect";
+    let ohms = |options: &str| {
+        let compiled = clean_as(Hspice, &format!("{body}\n{options}"));
+        [compiled.ohms("x1.r1"), compiled.ohms("x2.r1")]
+    };
+    assert_eq!(ohms(""), [1.0, 1.0]);
+    assert_eq!(ohms(".option parhier=global"), [1.0, 1.0]);
+    assert_eq!(ohms(".option parhier=local"), [3.0, 2.0]);
+    assert_eq!(clean_as(Pspice, &body.replace(".protect\n.unprotect", "")).ohms("x1.r1"), 3.0);
+    for option in ["scale", "scalm"] {
+        assert_eq!(codes_as(Hspice, &format!("R1 a 0 1\n.option {option}=1u")), ["E0605"]);
+    }
+    assert_eq!(codes_as(Hspice, "R1 a 0 1\n.alter\nR1 a 0 2"), ["E0702", "E0611"]);
+}
+
+#[test]
+fn files_are_found_in_any_case_outside_ngspice() {
+    let folder = Folder::new(&[("Part.LIB", "R1 a 0 1\n")]);
+    let main = ".include part.lib";
+    assert_eq!(folder.read_as(Some(Pspice), main).0, ["R1 a 0 1"]);
+    assert_eq!(folder.read_as(None, main).1[0].code, "E0401");
+}
+
+#[test]
+fn transistor_models_may_set_a_size() {
+    let body = "M1 a b 0 0 m W=3u\nM2 a b 0 0 n\nR1 b 0 1
+                .model m NMOS(L=2u W=4u)\n.model n AKO:m NMOS(W=5u)";
+    let compiled = clean_as(Pspice, body);
+    let sizes =
+        ["m1", "m2"].map(|name| ["l", "w"].map(|size| compiled.spec(name).params.number(size)));
+    assert_eq!(sizes, [[Some(2e-6), Some(3e-6)], [Some(2e-6), Some(5e-6)]]);
+}
+
+#[test]
+fn expressions_of_pspice_read_gmin() {
+    let body = "R1 a 0 {GMIN*1e12}\n.options gmin=2e-12";
+    assert!((clean_as(Pspice, body).ohms("r1") - 2.0).abs() < 1e-12);
+    assert_eq!(clean_as(Pspice, "R1 a 0 {gmin}\n.param gmin=3").ohms("r1"), 3.0);
+    assert!(!codes_as(Ngspice, body).is_empty());
+}
+
+#[test]
+fn frequency_dependent_sources_are_named_in_the_error() {
+    for form in ["LAPLACE {V(a)} = {1/(1+s)}", "FREQ {V(a)} = (0,0,0) (1,1,1)"] {
+        let body = format!("R1 a 0 1\nR2 b 0 1\nE1 b 0 {form}");
+        assert_eq!(codes_as(Pspice, &body), ["E0613"], "{form}");
+    }
+}
+
+/// The rows of the guide that say "Error": the message or the marked text has
+/// the name of what is not supported.
+#[test]
+fn what_is_not_supported_is_named() {
+    for (dialect, statement, name) in [
+        (Hspice, "G1 a 0 VCCAP a 0 1p 2", "vccap"),
+        (Hspice, "B1 a 0 I='ddt(v(a))'", "ddt"),
+        (Hspice, ".data set x\n.enddata", ".data"),
+        (Hspice, ".alter", ".alter"),
+        (Hspice, ".lib part.lib", ".lib"),
+        (Pspice, "U1 INV(1) a b c d e f", "digital devices `U`"),
+        (Pspice, "T1 a 0 b 0 LEN=1 R=1 L=1u C=1n", "len"),
+        (Hspice, "T1 a 0 b 0 Z0=50 TD=1n L=2", "l"),
+        (Hspice, "U1 a 0 b 0 m L=1", "lines `U` of HSPICE"),
+        (Pspice, "Z1 a b 0 m", "`Z`"),
+        (Pspice, "G1 a 0 VALUE={SDT(V(a))}", "sdt"),
+        (Pspice, "E1 b 0 CHEBYSHEV {V(a)} = LP (1 2) 1 50", "chebyshev"),
+        (Pspice, ".MC 5 TRAN V(a) YMAX", ".mc"),
+        (Pspice, ".WCASE TRAN V(a) YMAX", ".wcase"),
+        (Pspice, ".SAVEBIAS file OP", ".savebias"),
+        (Pspice, ".STEP D m(IS) 1 2 1", "model"),
+        (Ltspice, "A1 a 0 0 0 0 b 0 0 BUF", "buf"),
+        (Ltspice, "B1 a 0 I=idt(V(a))", "idt"),
+        (Ltspice, "B1 a 0 I=delay(V(a),1n)", "delay"),
+        (Ltspice, "I1 a 0 PULSE(0 1 0 1n 1n 1u 2u 10)", "number of pulses"),
+        (Ltspice, "I1 a 0 SINE(0 1 1k 0 0 0 10)", "sine"),
+        (Ltspice, "E1 b 0 a 0 laplace={1/(1+s)}", "laplace"),
+        (Ltspice, ".tran 1 startup", "startup"),
+        (Ltspice, ".tran 1 steady", "steady"),
+    ] {
+        let compiled = compile_as(dialect, &format!("R1 a 0 1\nR2 b 0 1\n{statement}"));
+        let is_named = compiled.diagnostics.iter().any(|found| {
+            let text = &compiled.text[found.span.start as usize..found.span.end as usize];
+            let is_in = |text: &str| text.to_lowercase().contains(&name.to_lowercase());
+            found.code.starts_with('E') && (is_in(&found.message) || is_in(text))
+        });
+        assert!(is_named, "{statement}: {:#?}", compiled.diagnostics);
+    }
+}
+
+#[test]
+fn lossless_lines_are_the_same_in_every_dialect() {
+    for dialect in [Ngspice, Hspice, Pspice, Ltspice] {
+        clean_as(dialect, "V1 a 0 1\nR2 b 0 50\nT1 a 0 b 0 Z0=50 TD=1n");
+        clean_as(dialect, "V1 a 0 1\nR2 b 0 50\nT1 a 0 b 0 Z0=50 F=1MEG NL=0.5");
+    }
+    let rc_line = "V1 a 0 1\nR2 b 0 50\nU1 a b 0 m L=1\n.model m URC(rperl=1 cperl=1p)";
+    clean_as(Ltspice, rc_line);
+}
+
+#[test]
+fn a_plus_sign_makes_a_time_of_pwl_relative() {
+    let points = |dialect, text: &str| {
+        let compiled = clean_as(dialect, &format!("V1 a 0 {text}\nR1 a 0 1"));
+        let ElementKind::VoltageSource(source) = &compiled.spec("v1").kind else {
+            panic!("{text}")
+        };
+        match source.waveform.clone() {
+            Some(Waveform::Pwl { points, .. }) => points,
+            other => panic!("{other:?}"),
+        }
+    };
+    let text = "PWL(0 0 +1 2 3 +4 +2 5) AC 1";
+    for dialect in [Pspice, Ltspice] {
+        assert_eq!(points(dialect, text), [(0.0, 0.0), (1.0, 2.0), (3.0, 4.0), (5.0, 5.0)]);
+    }
+    assert_eq!(points(Ngspice, "PWL(0 0 +1 2 +3 4)"), [(0.0, 0.0), (1.0, 2.0), (3.0, 4.0)]);
+}
+
+#[test]
+fn hspice_orders_the_values_of_am_in_its_own_way() {
+    let compiled = clean_as(Hspice, "V1 a 0 AM(10 2 100 1k 1m)\nR1 a 0 1");
+    let ElementKind::VoltageSource(source) = &compiled.spec("v1").kind else { panic!() };
+    let (phases, td) = ([0.0; 2], 1e-3);
+    let expected =
+        Waveform::Am { vo: 0.0, vmo: 20.0, vma: 10.0, fm: 100.0, fc: 1000.0, td, phases };
+    assert_eq!(source.waveform, Some(expected));
+}
+
+#[test]
+fn analyses_of_hspice_count_points_and_have_parts() {
+    let sweep = |text: &str| {
+        let deck = clean_as(Hspice, &format!("V1 a 0 1\nR1 a 0 1\n{text}")).elaborator;
+        deck.requests.analyses[0].clone()
+    };
+    // Eleven points from 20 to 30, and not steps of 30 from 11 to 20.
+    let target = "v1".to_owned();
+    let expected = DcSweep { target, start: 20.0, stop: 30.0, step: 1.0 };
+    assert_eq!(sweep(".dc V1 LIN 11 20 30"), AnalysisSpec::Dc(vec![expected]));
+    for (text, code) in [
+        (".dc V1 LIN 1 20 30", "E0605"),
+        (".dc V1 LIN 2.5 20 30", "E0605"),
+        (".tran 1n 10n 0.1n 100n", "E0613"),
+    ] {
+        assert_eq!(codes_as(Hspice, &format!("V1 a 0 1\nR1 a 0 1\n{text}")), [code], "{text}");
+    }
+}
+
+#[test]
+fn hspice_starts_at_25_degrees_and_uses_nominal_values() {
+    let compiled = clean_as(Hspice, "R1 a 0 'r'\nR2 a 0 'r'\n.param r='agauss(1k, 100, 3)'");
+    assert_eq!((compiled.ohms("r1"), compiled.ohms("r2")), (1000.0, 1000.0));
+    let options = &compiled.elaborator.options;
+    assert_eq!((options.temperature, options.nominal_temperature), (298.15, 298.15));
+    let options = clean_as(Hspice, "R1 a 0 1\n.option tnom=27\n.temp 50").elaborator.options;
+    assert_eq!((options.temperature, options.nominal_temperature), (323.15, 300.15));
+}
+
+#[test]
+fn parameters_of_every_outer_circuit_win_in_hspice() {
+    let body = "X1 a one w=5\n.subckt one a w=1\nR1 a 0 'w'\nX2 a two w=3\n.ends
+                .subckt two a w=2 v=4\nR1 a 0 'w'\nR2 a 0 'v'\n.ends";
+    let compiled = clean_as(Hspice, body);
+    let ohms = ["x1.r1", "x1.x2.r1", "x1.x2.r2"].map(|name| compiled.ohms(name));
+    assert_eq!(ohms, [5.0, 5.0, 4.0]);
+}
+
+#[test]
+fn power_transistors_of_ltspice_have_a_fourth_node() {
+    let body = |bulk: &str| format!("R1 d s 1\nR2 g 0 1\nM1 d g s {bulk} m\n.model m VDMOS(Kp=2)");
+    assert_eq!(clean_as(Ltspice, &body("s")).spec("m1").terminals.len(), 3);
+    assert_eq!(codes_as(Ltspice, &body("0")), ["E0602"]);
+    assert_eq!(codes_as(Ngspice, &body("s")), ["E0602"]);
+}
+
+#[test]
+fn brackets_mark_the_substrate_in_pspice() {
+    let compiled = clean_as(Pspice, "Q1 c b 0 [SUB] m 2\nR1 sub 0 1\nR2 c b 1\n.model m NPN");
+    let spec = compiled.spec("q1");
+    assert_eq!(spec.terminals[3], compiled.node("sub"));
+    assert_eq!(spec.params.number("area"), Some(2.0));
+}
+
+#[test]
+fn a_measurement_may_leave_out_its_analysis() {
+    for dialect in [Hspice, Ltspice] {
+        let body = "R1 a 0 1\n.tran 1n 1u\n.meas top max v(a)\n.meas TRAN low min v(a)";
+        let measures = clean_as(dialect, body).elaborator.requests.measures;
+        let texts: Vec<&str> = measures.iter().map(|(text, _)| text.as_str()).collect();
+        assert_eq!(texts, ["tran top max v(a)", "TRAN low min v(a)"]);
+    }
+}
+
+#[test]
+fn initial_voltages_that_an_analysis_misses_give_a_warning() {
+    let codes =
+        |dialect, analysis: &str| codes_as(dialect, &format!("R1 a 0 1\n.ic v(a)=1\n{analysis}"));
+    for dialect in [Pspice, Hspice] {
+        assert_eq!(codes(dialect, ".op"), ["W0701"]);
+        assert_eq!(codes(dialect, ""), ["W0701"]);
+        assert_eq!(codes(dialect, ".ac dec 1 1 10"), ["W0701"]);
+        assert!(codes(dialect, ".tran 1n 1u").is_empty());
+    }
+    assert!(codes(Ngspice, ".op").is_empty() && codes(Ltspice, ".op").is_empty());
+}
+
+#[test]
+fn levels_that_mean_another_model_are_errors() {
+    let codes =
+        |dialect, level| codes_as(dialect, &format!("M1 a a 0 0 m\n.model m NMOS(LEVEL={level})"));
+    assert_eq!(codes(Pspice, "8"), ["E0613"]);
+    assert_eq!((codes(Hspice, "8"), codes(Hspice, "14")), (vec!["E0613"], vec!["E0613"]));
+    for (dialect, level) in [(Ltspice, "8"), (Hspice, "49"), (Pspice, "1"), (Ngspice, "8")] {
+        assert!(codes(dialect, level).is_empty(), "{dialect} {level}");
+    }
+}
+
+#[test]
+fn a_transient_analysis_of_pspice_may_have_no_print_step() {
+    let deck = clean_as(Pspice, "R1 a 0 1\n.TRAN 0 2 0 1m").elaborator;
+    let expected =
+        AnalysisSpec::Tran { step: 1e-3, stop: 2.0, start: 0.0, max_step: Some(1e-3), uic: false };
+    assert_eq!(deck.requests.analyses, [expected]);
+}
+
+#[test]
+fn a_step_of_ltspice_defines_its_parameter() {
+    for step in ["R list 5 10", "R 5 10 5", "R list {2+3} 10"] {
+        let body = format!("R1 a 0 {{R}}\n.step param {step}");
+        let compiled = clean_as(Ltspice, &body);
+        assert_eq!(compiled.ohms("r1"), 5.0, "{step}");
+        assert_eq!(compiled.elaborator.requests.steps[0].values, [5.0, 10.0]);
+        assert!(!codes_as(Pspice, &body).is_empty());
+    }
+    // At the other points of the sweep the parameter is given.
+    let context = LoadContext { dialect: Some(Ltspice), ..LoadContext::default() };
+    let text = "R1 a 0 {R}\n.step param R list 5 10";
+    let given = compile_in(text, &[("r", 10.0)], &context);
+    assert!(given.diagnostics.is_empty(), "{:?}", given.diagnostics);
+    assert_eq!(given.ohms("r1"), 10.0);
+    let decades = clean_as(Ltspice, "R1 a 0 {R}\n.step dec param R 1 100 1");
+    assert_eq!(decades.elaborator.requests.steps[0].values, [1.0, 10.0, 100.0]);
+}

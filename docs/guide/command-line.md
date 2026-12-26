@@ -26,6 +26,10 @@ deck is `-`. Numbers take SPICE suffixes, such as `4.7k`.
 | `-q`, `--quiet` | Hide warnings, notes and progress |
 | `--strict` | Treat warnings as failures, and show them even with `--quiet` |
 
+`run`, `check` and `sweep` take `-d`, `--dialect NAME`: the program that the netlist was written for, `ngspice`,
+`hspice`, `pspice` or `ltspice`. In the terminal interface, write `.options dialect=NAME`. See
+[dialects](dialects.md).
+
 `run` and `check` also take `-p`, `--param NAME=VALUE`, which replaces a top-level `.param`. A
 `.step` over that parameter is then left out. The name `temper` stands for the circuit temperature in
 degrees Celsius, here and in the options of `sweep`. `run` also takes `--no-script` and `--allow-shell`, which

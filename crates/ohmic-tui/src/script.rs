@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_base::{CancelToken, Dialect, SimError, SimResult};
 use ohmic_control::{
     Console, Ending, Interpreter, Line, NetlistSimulator, Outcome, Permissions, SCRIPT_SKIPPED,
     Script, Simulator, script_lines,
@@ -178,6 +178,10 @@ impl Simulator for Shown<'_> {
         // The analyses that may follow the script need not repeat them.
         warnings.retain(|warning| self.reporter.is_new(warning));
         warnings
+    }
+
+    fn set_dialect(&mut self, dialect: Dialect) {
+        self.netlist.set_dialect(dialect);
     }
 
     fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {

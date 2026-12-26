@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use ohmic_base::{SourceId, Span};
+use ohmic_base::{Dialect, SourceId, Span};
 use ohmic_results::{Table, read_raw};
 
 use crate::{FourierOptions, evaluate, fourier};
@@ -24,7 +24,8 @@ fn compare(raw: &[u8], cases: &[(&str, f64)], tolerance: f64) {
     for (text, expected) in cases {
         let text = format!("{} m {text}", table.info.analysis);
         let span = Span::new(SourceId(0), 0, 0);
-        let (results, diagnostics) = evaluate(&[(text.clone(), span)], &table, &HashMap::new());
+        let (results, diagnostics) =
+            evaluate(&[(text.clone(), span)], &table, &HashMap::new(), Dialect::Ngspice);
         assert!(diagnostics.is_empty(), "{text}: {diagnostics:?}");
         let value = *results[0].value.as_ref().unwrap_or_else(|error| panic!("{text}: {error}"));
         let error = (value - expected).abs() / expected.abs().max(f64::MIN_POSITIVE);

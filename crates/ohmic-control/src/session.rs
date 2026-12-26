@@ -6,7 +6,7 @@ use std::rc::Rc;
 use ohmic_base::{CancelToken, Severity};
 use ohmic_device::{AnalysisSpec, DcSweep};
 use ohmic_results::{MemorySink, Run, Table, Warnings};
-use ohmic_session::{Changes, DeviceSetting, Loaded, Session, device_name};
+use ohmic_session::{Changes, DeviceSetting, Dialect, LoadContext, Loaded, Session, device_name};
 
 use crate::device;
 use crate::lexer::{Line, Place};
@@ -61,6 +61,8 @@ pub(crate) struct Circuit {
     /// Whether the last analysis had noise sources.
     was_random: bool,
     changes: Changes,
+    /// The dialect of the netlist.
+    dialect: Dialect,
     settings: Vec<DeviceSetting>,
     /// The circuit for a statement, until something changes.
     compiled: Option<(Option<String>, Session)>,
@@ -111,6 +113,7 @@ impl Circuit {
             noise_run: 0,
             was_random: false,
             changes: Changes::default(),
+            dialect: loaded.dialect,
             settings: Vec::new(),
             compiled: None,
             last: None,
@@ -155,7 +158,9 @@ impl Circuit {
         changes.statements.clone_from(&self.options);
         changes.statements.extend(statement.map(|statement| format!(".{statement}")));
         let (path, text) = (self.path.clone(), self.text.clone());
-        let (session, loaded) = Session::parse_changed(path, text, &self.parameters, &changes);
+        let context = LoadContext { dialect: Some(self.dialect), ..LoadContext::default() };
+        let (session, loaded) =
+            Session::parse_changed_in(path, text, &self.parameters, &changes, context);
         let Some(mut session) = session else { return Err(errors(&loaded)) };
         for setting in &self.settings {
             session.alter(setting).map_err(|error| error.to_string())?;
