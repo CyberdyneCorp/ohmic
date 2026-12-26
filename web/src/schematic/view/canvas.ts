@@ -6,10 +6,20 @@ import { engineering } from "../../units";
 import { findJunctions } from "../model/connectivity";
 import { boxOf, type Fragment } from "../model/edit";
 import { type Box, joinBoxes } from "../model/geometry";
-import { elementName } from "../model/names";
 import { type Circuit, probedSignals } from "../model/netlist";
 import type { Piece } from "../model/wires";
-import { drawComponent, drawFrame, drawProblem, drawReading, drawWire, wordsAround } from "./parts";
+import { type Arrangement, arrange, type Show } from "./arrange";
+import { boxOfWords } from "./labels";
+import {
+  drawComponent,
+  drawFrame,
+  drawProblem,
+  drawReading,
+  drawWire,
+  flagBox,
+  probeWords,
+  readingBox,
+} from "./parts";
 import { UNIT } from "./symbols";
 import { Viewport } from "./viewport";
 
@@ -21,9 +31,6 @@ export interface Overlay {
   cursor?: GridPoint | null;
 }
 
-const NODE_READINGS = 40;
-/** In grid steps, near enough to leave room. */
-const LETTER_WIDTH = 0.62;
 let patterns = 0;
 
 export class Canvas {
@@ -34,6 +41,7 @@ export class Canvas {
   readonly #world = svg("g");
   readonly #drawing = svg("g");
   readonly #overlay = svg("g");
+  #arrangement: { circuit: Circuit; operating: OperatingValue[]; found: Arrangement } | null = null;
 
   constructor(hint: string) {
     const id = `sch-grid-${++patterns}`;
@@ -108,7 +116,7 @@ export class Canvas {
   ): void {
     const { document } = circuit;
     const values = new Map(operating.map((one) => [one.name.toLowerCase(), one]));
-    const show = (signal: string) => {
+    const show: Show = (signal) => {
       const known = values.get(signal);
       return known ? engineering(known.value, known.unit, 3) : "";
     };
@@ -120,10 +128,12 @@ export class Canvas {
     const junctions = findJunctions(document).map(({ x, y }) =>
       svg("circle", { class: "sch-junction", cx: x * UNIT, cy: y * UNIT, r: 2.4 }),
     );
+    const signals = signalsOf(circuit);
+    const { words, readings } = this.#arranged(circuit, signals, operating, show);
     const components = document.components.map((component) => {
-      const signal = signalOf(circuit, component.id);
-      const extra = show(signal || `i(${elementName(component).toLowerCase()})`);
-      const group = drawComponent(component, { signal, extra });
+      const { id } = component;
+      const signal = signals.get(id) ?? "";
+      const group = drawComponent(component, { signal, value: show(signal), words: words.get(id) });
       group.classList.add("sch-part");
       group.classList.toggle("selected", selection.has(component.id));
       return group;
@@ -136,9 +146,23 @@ export class Canvas {
       const component = byId.get(problem.component ?? "");
       return component ? [drawProblem(component, problem)] : [];
     });
-    const readings = values.size > 0 ? nodeReadings(circuit, show) : [];
-    const layers = [chosen, wires, junctions, components, marks, readings];
+    const plates = readings.map(({ text, ...at }) => drawReading(text, at));
+    const layers = [chosen, wires, junctions, components, marks, plates];
     this.#drawing.replaceChildren(...layers.map((layer) => svg("g", {}, ...layer)));
+  }
+
+  /** Selecting or marking something does not move the words, so they are found once. */
+  #arranged(
+    circuit: Circuit,
+    signals: ReadonlyMap<string, string>,
+    operating: OperatingValue[],
+    show: Show,
+  ): Arrangement {
+    const known = this.#arrangement;
+    if (known?.circuit === circuit && known.operating === operating) return known.found;
+    const found = arrange(circuit, signals, show);
+    this.#arrangement = { circuit, operating, found };
+    return found;
   }
 
   drawOverlay({ ghost, wire = [], box, cursor }: Overlay): void {
@@ -162,41 +186,35 @@ export class Canvas {
   }
 }
 
-function signalOf(circuit: Circuit, id: string): string {
-  const component = circuit.document.components.find((one) => one.id === id);
-  if (!component?.kind.endsWith("probe")) return "";
-  const alone = { ...circuit, document: { ...circuit.document, components: [component] } };
-  return probedSignals(alone)[0] ?? "";
+/** What each probe measures, by its id. */
+function signalsOf(circuit: Circuit): Map<string, string> {
+  const probes = circuit.document.components.filter(({ kind }) => kind.endsWith("probe"));
+  return new Map(
+    probes.map((probe) => {
+      const alone = { ...circuit, document: { ...circuit.document, components: [probe] } };
+      return [probe.id, probedSignals(alone)[0] ?? ""];
+    }),
+  );
 }
+
+/** As long as most readings, to keep room for those that come later. */
+const placeholder: Show = (signal) => {
+  if (signal.startsWith("v(")) return "12.0 V";
+  // The simulator knows these currents.
+  return /^i\([vl]/.test(signal) ? "-12.3 mA" : "";
+};
 
 /** The drawing with the words beside its parts, which their own boxes leave out. */
 function withWords(circuit: Circuit): Box {
   const { document } = circuit;
-  const words = document.components.flatMap((component) =>
-    wordsAround(component, signalOf(circuit, component.id)).map(({ text, x, y, anchor }) => {
-      const width = text.length * LETTER_WIDTH;
-      const left = x - { start: 0, middle: width / 2, end: width }[anchor];
-      return { left, right: left + width, top: y - 0.7, bottom: y + 0.7 };
-    }),
-  );
-  return joinBoxes([boxOf(document), ...words]);
-}
-
-/** The voltage of each net, on its longest wire. */
-function nodeReadings({ nets, names }: Circuit, show: (signal: string) => string): SVGGElement[] {
-  return nets.slice(0, NODE_READINGS).flatMap((net) => {
-    const name = names.get(net) ?? "";
-    // A probe shows the voltage itself.
-    const isProbed = net.pins.some(({ component }) => component.kind === "voltage-probe");
-    const text = name === "0" || isProbed ? "" : show(`v(${name})`);
-    const length = ({ from, to }: Piece) =>
-      Math.abs(from.x - to.x) + Math.abs(from.y - to.y) + (from.y === to.y ? 0.5 : 0);
-    const [longest] = [...net.wires].sort((a, b) => length(b) - length(a));
-    const at = longest ? middleOf(longest) : net.pins[0]?.at;
-    return text === "" || !at ? [] : [drawReading(text, at.x, at.y)];
+  const signals = signalsOf(circuit);
+  const { words, readings } = arrange(circuit, signals, placeholder);
+  const others = document.components.flatMap((component) => {
+    if (component.kind === "label") return [flagBox(component)];
+    const signal = signals.get(component.id);
+    return signal ? [boxOfWords(probeWords(component, signal))] : [];
   });
-}
-
-function middleOf({ from, to }: Piece): GridPoint {
-  return { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+  const parts = [...words.values()].flat().map(boxOfWords);
+  const plates = readings.map((one) => readingBox(one.text, one));
+  return joinBoxes([boxOf(document), ...parts, ...plates, ...others]);
 }

@@ -24,6 +24,7 @@ import { createDrawings, createHelp } from "./view/dialogs";
 import { Inspector } from "./view/inspector";
 import { listenToKeys } from "./view/keyboard";
 import { PointerInput } from "./view/pointer";
+import { rove } from "./view/roving";
 import type { Viewport } from "./view/viewport";
 import { createToolbar, iconButton, type Toolbar } from "./view/toolbar";
 import "./schematic.css";
@@ -93,8 +94,7 @@ class SchematicEditor implements SchematicHandle {
         "div",
         { class: "sch-sheet paper" },
         this.#canvas.element,
-        this.#sheetButtons(() => help.showModal()),
-        this.#hint,
+        h("div", { class: "sch-foot" }, this.#hint, this.#sheetButtons(() => help.showModal())),
       ),
       this.#inspector.element,
       this.#news,
@@ -277,7 +277,10 @@ class SchematicEditor implements SchematicHandle {
     fit.addEventListener("click", () => this.#fit());
     const help = iconButton("help", "Keys and help", "?");
     help.addEventListener("click", showHelp);
-    return h("div", { class: "sch-zoom" }, larger, smaller, fit, help);
+    const buttons = [larger, smaller, fit, help];
+    const element = h("div", { class: "sch-zoom", role: "toolbar", "aria-label": "View" }, ...buttons);
+    rove(element);
+    return element;
   }
 
   #fit(): void {

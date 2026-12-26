@@ -38,6 +38,14 @@ function ownName(net: Net): string {
   return best ? `${elementName(best.component)}_${best.pin}`.toLowerCase() : "";
 }
 
+/** `wanted`, or that with a number when it is in `used`, where the name is added. */
+export function freeName(wanted: string, used: Set<string>): string {
+  let name = wanted;
+  for (let count = 2; used.has(name); count++) name = `${wanted}_${count}`;
+  used.add(name);
+  return name;
+}
+
 /** A name for every net; empty for those that have no element. */
 export function nameNets(nets: Net[]): Map<Net, string> {
   const names = new Map<Net, string>();
@@ -46,10 +54,7 @@ export function nameNets(nets: Net[]): Map<Net, string> {
   // Labels first: a pin name that somebody also uses as a label gives way.
   for (const net of [...nets].sort((a, b) => labelled(b) - labelled(a))) {
     const wanted = ownName(net);
-    let name = wanted;
-    for (let count = 2; name !== "" && used.has(name); count++) name = `${wanted}_${count}`;
-    used.add(name);
-    names.set(net, name);
+    names.set(net, wanted === "" ? "" : freeName(wanted, used));
   }
   return names;
 }

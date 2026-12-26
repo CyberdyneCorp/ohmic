@@ -114,9 +114,9 @@ test.describe("with a mouse", () => {
   });
 
   test("parts are framed, copied and pasted", async ({ page }) => {
-    await put(page, "Diode", -5, -3);
-    await put(page, "NPN transistor", -5, 3);
-    await drag(page, [-9, -6], [0, 6]);
+    await put(page, "Diode", -5, -2);
+    await put(page, "NPN transistor", -5, 2);
+    await drag(page, [-9, -5], [0, 5]);
     await expect(sheet(page).locator(".sch-selection")).toHaveCount(2);
     await page.keyboard.press("Control+c");
     await page.keyboard.press("Control+v");

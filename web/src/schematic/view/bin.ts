@@ -6,6 +6,7 @@ import { CATALOGUE } from "../model/catalogue";
 import { newComponent } from "../model/edit";
 import { bodyOf, pinsOf } from "../model/geometry";
 import { drawComponent, drawSymbol } from "./parts";
+import { rove } from "./roving";
 import { UNIT } from "./symbols";
 
 /** Keys that take a part, by the kind of the part. */
@@ -50,7 +51,9 @@ export function createBin(actions: BinActions): HTMLElement {
     const buttons = parts.map(({ kind, title }) => createPart(kind, title, actions));
     return h("div", { class: "sch-bin-group", role: "group", "aria-label": title }, ...buttons);
   });
-  return h("div", { class: "sch-bin", role: "group", "aria-label": "Parts" }, ...groups);
+  const bin = h("div", { class: "sch-bin", role: "toolbar", "aria-label": "Parts" }, ...groups);
+  rove(bin);
+  return bin;
 }
 
 function createPart(kind: ComponentKind, title: string, actions: BinActions): HTMLElement {

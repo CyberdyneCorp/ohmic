@@ -3,6 +3,7 @@
 import type { SchematicComponent, SchematicProblem } from "../../contracts";
 import { h } from "../../dom";
 import { messageText } from "../../message";
+import { type Suggestion, suggestAnalyses } from "../model/analyses";
 import { definitionOf, isElement, type Parameter } from "../model/catalogue";
 import {
   cleaned,
@@ -17,15 +18,6 @@ import { engineering } from "../../units";
 import type { Session } from "../session";
 
 let fields = 0;
-
-/** Statements that a button adds. */
-const ANALYSES: [title: string, statement: string][] = [
-  ["Operating point", ".op"],
-  ["Transient", ".tran 1u 5m"],
-  ["AC sweep", ".ac dec 50 10 1meg"],
-  ["DC sweep", ".dc V1 0 5 50m"],
-  ["Distortion", ".four 1k v(out)"],
-];
 
 interface Field {
   element: HTMLElement;
@@ -150,14 +142,20 @@ export class Inspector {
     });
     const write = (text: string) => this.#session.setText("directives", text);
     area.addEventListener("input", () => write(area.value));
-    const buttons = ANALYSES.map(([title, statement]) => {
-      const button = h("button", { class: "sch-chip", type: "button", title: statement }, title);
+    const suggestions = () => suggestAnalyses(this.#session.document);
+    const buttons = suggestions().map(({ title }, index) => {
+      const button = h("button", { class: "sch-chip", type: "button" }, title);
       button.addEventListener("click", () => {
+        const { statement } = suggestions()[index] ?? {};
         const { directives } = this.#session.document;
-        write([directives.trimEnd(), statement].filter(Boolean).join("\n"));
+        if (statement) write([directives.trimEnd(), statement].filter(Boolean).join("\n"));
       });
       return button;
     });
+    const refresh = () => {
+      keep(area, this.#session.document.directives);
+      suggestions().forEach((suggestion, index) => describe(buttons[index], suggestion));
+    };
     const element = h(
       "div",
       { class: "sch-analysis" },
@@ -165,8 +163,15 @@ export class Inspector {
       area,
       h("div", { class: "sch-chips", role: "group", "aria-label": "Add an analysis" }, ...buttons),
     );
-    return { element, refresh: () => keep(area, this.#session.document.directives) };
+    return { element, refresh };
   }
+}
+
+/** Says what a button would add, or what it needs before it can. */
+function describe(button: HTMLElement | undefined, { statement, needs }: Suggestion): void {
+  // Not `disabled`: then nobody could read why.
+  button?.setAttribute("aria-disabled", String(statement === null));
+  button?.setAttribute("title", statement ?? needs);
 }
 
 /** Sets a value without moving the caret of somebody who types it. */

@@ -11,7 +11,7 @@ import { findProblems } from "./checks";
 import { findNets, type Net } from "./connectivity";
 import { addStatements, Statements } from "./elements";
 import { keyOf, type PlacedPin, pinsOf } from "./geometry";
-import { elementName, nameNets } from "./names";
+import { elementName, freeName, nameNets } from "./names";
 
 /** A drawing with the nets and names that its netlist has. */
 export interface Circuit {
@@ -36,7 +36,8 @@ export interface CurrentProbe {
 export function readCircuit(document: SchematicDocument): Circuit {
   const nets = findNets(document);
   const names = nameNets(nets);
-  const nodes: Circuit["nodes"] = {};
+  // Without a prototype: ids come from files and links, and one may be `__proto__`.
+  const nodes: Circuit["nodes"] = Object.create(null);
   for (const net of nets) {
     for (const { component, pin } of net.pins) {
       (nodes[component.id] ??= {})[pin] = names.get(net) ?? "";
@@ -93,12 +94,13 @@ export function netlistOf(circuit: Circuit): GeneratedNetlist {
   const problems: SchematicProblem[] = findProblems(circuit);
   const statements = new Statements();
   const measured = new Map<string, string>();
+  const used = new Set(circuit.names.values());
   for (const { source, target } of circuit.probes) {
     if (!source || !target) continue;
     const { component, pin } = target;
     const key = `${component.id} ${pin}`;
     if (measured.has(key)) continue;
-    const inner = `${elementName(component)}_${pin}_i`.toLowerCase();
+    const inner = freeName(`${elementName(component)}_${pin}_i`.toLowerCase(), used);
     measured.set(key, inner);
     statements.add(`${source} ${nodes[component.id]?.[pin] ?? ""} ${inner} 0`, component.id);
   }

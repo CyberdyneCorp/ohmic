@@ -101,6 +101,8 @@ describe("statements", () => {
       drawing([part("opamp", "X1", 0, 0), part("opamp", "X2", 0, 20, { gain: "10" })]),
     );
     expect(text.filter((line) => line.startsWith(".subckt"))).toHaveLength(1);
+    // Other simulators do not know this name in expressions.
+    expect(text.join("\n")).not.toMatch(/\bpi\b/);
     expect(text).toContain(
       "X2 x2_plus x2_minus x2_out opamp gain=10 gbw=1meg slew=500k vp=15 vn=-15 rout=75",
     );
@@ -170,6 +172,15 @@ describe("probes", () => {
     const text = lines(drawing(parts));
     expect(text.filter((line) => line.startsWith("V_"))).toEqual(["V_q1_c q1_c q1_c_i 0"]);
     expect(text).toContain(".save i(v_q1_c)");
+  });
+
+  test("keep the node between source and part apart from every other net", () => {
+    const other = [part("resistor", "R2", 20, 0, {}, DOWN), label("r1_a_i", 20, 0), ground(20, 4)];
+    const document = drawing([...complete, current(0, 0), ...other], loop);
+    const text = lines(document);
+    expect(text).toContain("V_r1 v1_plus r1_a_i_2 0");
+    expect(text).toContain("R1 r1_a_i_2 0 1k");
+    expect(text).toContain("R2 r1_a_i 0 1k");
   });
 
   test("on ground and on nothing save nothing", () => {
@@ -277,6 +288,18 @@ describe("problems", () => {
       ground(0, 4),
     ]);
     expect(problems(odd)).toEqual([expect.objectContaining({ severity: "warning" })]);
+  });
+
+  test("the limits of an op-amp must be in order", () => {
+    const amplifier = (vp: string, vn: string) => {
+      const opamp = part("opamp", "X1", 0, 0, { vp, vn });
+      return messages(drawing([opamp])).filter((message) => message.includes("limit"));
+    };
+    const mistake = "X1: the positive limit must be above the negative limit";
+    expect(amplifier("-5", "5")).toEqual([mistake]);
+    expect(amplifier("5", "5")).toEqual([mistake]);
+    expect(amplifier("5", "0")).toEqual([]);
+    expect(amplifier("{vcc}", "5")).toEqual([]);
   });
 
   test("labels are checked", () => {

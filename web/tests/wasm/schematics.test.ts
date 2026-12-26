@@ -6,6 +6,7 @@ import { SCHEMATIC_EXAMPLES } from "../../src/schematic/examples";
 import { DOWN, ground, label, part } from "../../src/schematic/examples/draw";
 import { CATALOGUE } from "../../src/schematic/model/catalogue";
 import { generateNetlist } from "../../src/schematic/model/netlist";
+import { parseNumber } from "../../src/schematic/model/values";
 import { drawing } from "../../src/schematic/model/testing";
 import { loadWasm, request, simulate } from "./load";
 
@@ -179,6 +180,25 @@ describe("the op-amp", () => {
     ]);
     expect(measured(result, "corner") / 2e6).toBeCloseTo(1, 1);
     expect(wave(setOf(result, "op"), "v(out)")[0]).toBeCloseTo(1000 / 1001, 4);
+  });
+
+  test.each([
+    ["200k", "1meg"],
+    ["1meg", "10k"],
+    ["1.2meg", "20k"],
+    ["10meg", "1k"],
+    ["1", "100meg"],
+  ])("has a gain of %s with a bandwidth of %s", (gain, gbw) => {
+    const parts = [
+      part("voltage-source", "V1", -4, 2, { value: "0", ac: "1" }),
+      part("opamp", "X1", 0, 0, { gain, gbw }),
+      ...[ground(-4, 6), ground(0, 0), label("out", 5, 1)],
+      part("resistor", "R1", 5, 1, { value: "1g" }, DOWN),
+      ground(5, 5),
+    ];
+    const result = run(drawing(parts, [[-4, 2, 0, 2]], [".ac lin 1 1u 1u"]));
+    const [real = NaN] = wave(setOf(result, "ac"), "v(out)");
+    expect(real / (parseNumber(gain) ?? NaN)).toBeCloseTo(1, 3);
   });
 
   test("moves its output no faster than the slew rate", () => {

@@ -60,6 +60,25 @@ test("changes by the user are told, those by the page are not", () => {
   expect(changes[0]?.netlist.text).toContain("\n.op\n");
 });
 
+test("the buttons for analyses name what the drawing has", () => {
+  const { components } = editor.getDocument();
+  const chip = (name: string) => {
+    const chips = [...element.querySelectorAll<HTMLElement>(".sch-chip")];
+    return chips.find(({ textContent }) => textContent === name) as HTMLElement;
+  };
+  const renamed = components.map((one) => (one.name === "V1" ? { ...one, name: "Vraw" } : one));
+  editor.setDocument({ ...editor.getDocument(), components: renamed, directives: "" });
+  vi.advanceTimersByTime(50);
+  expect(chip("DC sweep").title).toBe(".dc Vraw 0 5 50m");
+  chip("DC sweep").click();
+  expect(editor.getDocument().directives).toBe(".dc Vraw 0 5 50m");
+  editor.setDocument(emptySchematic());
+  vi.advanceTimersByTime(50);
+  expect(chip("Distortion").getAttribute("aria-disabled")).toBe("true");
+  chip("Distortion").click();
+  expect(editor.getDocument().directives).toBe("");
+});
+
 test("keys select a part, turn it and undo that", () => {
   press(".");
   press("r");

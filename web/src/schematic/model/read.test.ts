@@ -68,6 +68,20 @@ test("equal ids are made different", () => {
   expect(new Set(components.map(({ id }) => id)).size).toBe(2);
 });
 
+test("no id reaches the prototype of all objects", () => {
+  for (const id of ["__proto__", "constructor", "toString"]) {
+    const source = { ...resistor, id, kind: "current-source", name: "I1" };
+    const ground = { ...resistor, id: "g", kind: "ground", name: "0", at: { x: 4, y: 0 } };
+    const document = parseSchematic(
+      JSON.stringify({ ...base, components: [source, ground, { ...resistor, id: "r" }] }),
+    );
+    const { text, nodes } = generateNetlist(document);
+    expect(({} as Record<string, unknown>)["from"]).toBeUndefined();
+    expect(text).toContain("I1 i1_from 0 dc 1m");
+    expect(Object.keys(nodes)).toContain(id);
+  }
+});
+
 test("a waveform in the value of a source moves to its own field", () => {
   const source = {
     ...resistor,

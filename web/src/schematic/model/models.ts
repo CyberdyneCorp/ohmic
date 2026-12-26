@@ -49,16 +49,19 @@ export const CARDS: Partial<Record<ComponentKind, (read: Read) => string>> = {
 /**
  * An op-amp as seen from outside. Its input stage turns the input voltage into
  * a current of at most `slew` times C1, which gives the slew rate. C1 gives the
- * bandwidth and R1 the gain at DC. Two sharp diodes keep the output within `vp`
+ * bandwidth and R1 the gain at DC. C1 grows with the gain so that R1 stays below
+ * 100 MΩ, where the leakage of the diodes does not count. Two sharp diodes keep the output within `vp`
  * and `vn`. It draws no supply current, and its output current has no limit
  * but `rout`.
  */
 export const OPAMP = `* Op-amp: gain, bandwidth, slew rate and supply limits
 .subckt opamp plus minus out gain=200k gbw=1meg slew=500k vp=15 vn=-15 rout=75
 Rin plus minus 10meg
-B1 0 x i={slew*1n*tanh(2*pi*gbw/slew*v(plus,minus))}
-C1 x 0 1n
-R1 x 0 {gain/(2*pi*gbw*1n)}
+.param w=6.283185307179586*gbw
+.param c=max(1n,gain/(w*100meg))
+B1 0 x i={slew*c*tanh(w/slew*v(plus,minus))}
+C1 x 0 {c}
+R1 x 0 {gain/(w*c)}
 Vp p 0 {vp}
 Vn n 0 {vn}
 D1 x p limit

@@ -5,7 +5,7 @@ import { definitionOf, isElement } from "./catalogue";
 import { isGroundName, type Net } from "./connectivity";
 import { elementName, isNodeName, labelsOf } from "./names";
 import type { Circuit } from "./netlist";
-import { cleaned, doubtAbout, mistakeIn, parametersInUse, valueOf } from "./values";
+import { cleaned, doubtAbout, mistakeIn, parametersInUse, parseNumber, valueOf } from "./values";
 
 type Severity = SchematicProblem["severity"];
 
@@ -29,6 +29,7 @@ export function findProblems(circuit: Circuit): SchematicProblem[] {
     ...elements.flatMap(badName),
     ...repeatedNames(circuit, elements),
     ...elements.flatMap(badValues),
+    ...elements.flatMap(badLimits),
     ...elements.flatMap((component) => shorted(circuit, component)),
     ...parallelSources(circuit, elements),
     ...openPins(circuit),
@@ -123,6 +124,19 @@ function badValues(component: SchematicComponent): SchematicProblem[] {
     const doubt = doubtAbout(parameter, text);
     return doubt ? [problem("warning", `${about} is ${cleaned(text)}. ${doubt}`, component)] : [];
   });
+}
+
+/** An op-amp whose limits are exchanged would have about 0 V at its output, whatever its inputs. */
+function badLimits(component: SchematicComponent): SchematicProblem[] {
+  if (component.kind !== "opamp") return [];
+  const [most, least] = ["vp", "vn"].map((key) => {
+    const parameter = definitionOf("opamp").parameters.find((one) => one.key === key);
+    return parameter ? parseNumber(valueOf(component, parameter)) : null;
+  });
+  // What an expression gives is not known here.
+  if (most == null || least == null || most > least) return [];
+  const message = `${component.name}: the positive limit must be above the negative limit`;
+  return [problem("error", message, component)];
 }
 
 function shorted(circuit: Circuit, component: SchematicComponent): SchematicProblem[] {

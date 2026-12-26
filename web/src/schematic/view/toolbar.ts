@@ -3,6 +3,7 @@
 import { h } from "../../dom";
 import type { Session } from "../session";
 import { icon, type IconName } from "./icons";
+import { rove } from "./roving";
 
 type State = "disabled" | "pressed" | null;
 
@@ -127,9 +128,10 @@ export function createToolbar(session: Session, showDrawings: () => void): Toolb
   drawings.addEventListener("click", showDrawings);
   const element = h(
     "div",
-    { class: "sch-toolbar", role: "group", "aria-label": "Drawing commands" },
+    { class: "sch-toolbar", role: "toolbar", "aria-label": "Drawing commands" },
     drawings,
     ...groups,
   );
+  rove(element);
   return { element, refresh: () => refreshers.forEach((refresh) => refresh()) };
 }
