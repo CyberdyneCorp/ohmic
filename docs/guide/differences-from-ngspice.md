@@ -47,13 +47,13 @@ These are errors that name the statement, unless noted.
 | `pwr` of a port in a transient | The voltage can contain that of the source before it in the netlist | Only that of the port |
 | `temp` and `dtemp` of a BSIM transistor | BSIM4 reads `dtemp` and does not use it; the others are errors | Applied |
 | Element parameters such as `l`, `w`, `ad` or `nrd` on the card of a MOSFET | Defaults for the elements that do not give them. `m` has no effect | No effect, with a warning on a BSIM card; an error at level 1 |
-| BSIM3 capacitances and conductances | Not exactly the derivatives of its charges and currents. Mostly the capacitances by the bulk voltage with `capmod` 0 and 3: up to 17 % off for small ones | The derivatives |
+| BSIM3 capacitances and conductances | Not exactly the derivatives of its charges and currents. Mostly the capacitances by the bulk voltage with `capmod` 0 and 3: up to 17 % off for small ones in the test suite of ngspice, and by a factor of 3 on one of 80 random cards | The derivatives |
 | BSIM3 with `noimod` 2 or 3 where the flicker noise of the formula is negative | Too little noise, or not a number | No flicker noise |
 | BSIM3 with `acm=2` and a given `pd` or `ps` below the width | The capacitance of the edge at the gate follows `pbsw` and `mjsw` | It follows `pbswg` and `mjswg`, as for longer edges |
 | BSIM3 with `nqsmod=1` or `acnqsmod=1` | The channel fills by diffusion alone, because the drift term is divided by a wrong number | Both terms, as Berkeley wrote them |
 | BSIM3 3.3 with `acm` | `cjswg` stays at its value for `tnom`, and `ijth` counts without the sizes that `acm` works out | As in 3.2.4: both follow |
 | BSIM3 with `noimod` 5 or 6 and drain below source | Thermal noise rises with the reverse voltage | The same noise in both directions |
-| BSIM4 conductances and capacitances in `.ac` and `.noise` | Not exactly the derivatives of its currents and charges: `gm` is up to 3 % off with `vtl`, and 14 % with `lambda` in 4.5; also those of the gate current into the bulk, and small capacitances in 4.5 | The derivatives |
+| BSIM4 conductances and capacitances in `.ac` and `.noise` | Not exactly the derivatives of its currents and charges: `gm` is up to 3 % off with `vtl`, and 14 % with `lambda` in 4.5; also those of the gate current into the bulk, and small capacitances in 4.5. On random cards, single conductances by the bulk voltage are 0.4 to 1.8 times the slope of its own current, and in one case 0.02 times | The derivatives |
 | BSIM4 with `tnoimod=1` | Adds nodes for source and drain, with 1 mΩ if they have no resistance, only for `.noise` | Always adds them |
 | BSIM4 parameters outside their range, such as `a2=1.1` | Some are moved to the limit in the first analysis only, and never with `paramchk=0`. 4.5 and 4.6 keep a small `njs` and `njd` | Always moved to the limit, with a warning |
 | BSIM4 with `diomod=0` and an exponent above 100 | The exponential grows without a limit | It goes on as a straight line |
