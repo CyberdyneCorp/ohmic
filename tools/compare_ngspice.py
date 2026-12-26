@@ -141,6 +141,8 @@ def run_deck(source, ohmic, ngspice, folder):
     requests = (".op", ".dc", ".ac", ".tran", ".noise", ".tf", ".sens", ".pz", ".sp", ".disto")
     if ".control" in map(str.lower, lines) and not any(line.lower().startswith(requests) for line in lines):
         return source.name, *script_error(source, ohmic, ngspice)
+    # Decks in different directories may share a name.
+    folder = tempfile.mkdtemp(dir=folder)
     deck = Path(folder) / source.name
     deck.write_text("\n".join(line for line in lines if not line.lower().startswith(hidden)) + "\n")
     outputs = []
