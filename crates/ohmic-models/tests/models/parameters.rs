@@ -19,6 +19,11 @@ const DEVICES: &[(&str, &str, &str)] = &[
         "q2 a b c d qv",
         ".model qv npn level=4 rcx=10 rci=30 vo=2 gamm=1e-12 rbx=20 rbi=50 re=2 rs=30 rbp=40 isp=1e-16 ibeip=1e-17 cje=1p cjc=1p cjep=1p cjcp=1p qco=0.1p tf=1n td=0.1n ikf=1m vef=20 kfn=1e-15 afn=1.2",
     ),
+    (
+        "j2",
+        "j2 a b c jp",
+        ".model jp njf level=2 rd=10 rs=5 cgs=1p cgd=1p cds=1p vst=0.05 lfgam=0.05 hfeta=0.02 taug=1u taud=1u delta=1 kf=1e-15",
+    ),
     ("j1", "j1 a b c jm", ".model jm njf rd=10 rs=5 cgs=1p cgd=1p lambda=0.01 kf=1e-15"),
     (
         "m1",
@@ -78,6 +83,7 @@ fn setting_equals_building() {
         ("q1", &[("area", 2.0), ("areab", 2.0), ("areac", 2.0), ("m", 2.0), ("temp", 80.0)]),
         ("q2", &[("area", 2.0), ("m", 2.0), ("temp", 80.0), ("dtemp", 30.0)]),
         ("j1", &[("area", 2.0), ("m", 2.0), ("temp", 80.0)]),
+        ("j2", &[("area", 2.0), ("m", 2.0), ("temp", 80.0)]),
         (
             "m1",
             &[("w", 2e-5), ("l", 2e-6), ("ad", 2e-11), ("ps", 2e-5), ("m", 2.0), ("temp", 80.0)],

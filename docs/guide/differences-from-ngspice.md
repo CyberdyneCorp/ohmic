@@ -16,7 +16,7 @@ These are errors that name the statement, unless noted.
   page also lists what differs from ngspice there.
 - MOSFET levels other than 1 to 3 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
   [power MOSFETs](netlist.md#power-mosfets), levels of the bipolar transistor other than 1 and [VBIC](netlist.md#vbic), and
-  other levels of the JFET and MESFET.
+  levels of the JFET other than 1 and 2 and of the MESFET other than 1.
   Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
   be zero.
 - Sources with a table over frequency, `freq`, and the variable `hertz`. [Transfer functions](netlist.md#transfer-functions)
@@ -100,7 +100,9 @@ These are errors that name the statement, unless noted.
 | Flicker noise of MOS level 3 with `xl`, `xw` or `wd` | Without them in the size of the channel | With the size that carries the current |
 | Noise of MOS levels 2 and 3 with `nlev=3` between `vdsat` and `vgs-von` | More, and a jump at `vgs-von`: up to 6 % at level 3, and 37 % in power at one point of level 2 with `gamma=1` | Continuous, and constant above `vdsat` |
 | Flicker noise of MOS levels 2 and 3 in a transistor that is off | Follows the leakage of the drain junction, too | That of the channel |
-| Flicker noise of a MESFET whose junction from gate to drain conducts | Counts the current of the junction, too | That of the channel, as for a JFET |
+| Fast feedback (`hfgam`, `hfeta`, ...) of a JFET of level 2 whose drain is below its source | Depends on which end is called the drain: the output conductance of one transistor was 32 times larger with the ends exchanged | Does not |
+| Heat of a JFET of level 2 with `ibd` and `taud` in `.ac` | Follows the current of the gate breakdown, too, against its own `.dc` | That of the channel |
+| Flicker noise of a MESFET, or a JFET of level 2, whose junction from gate to drain conducts | Counts the current of the junction, too | That of the channel, as for a JFET |
 | Area of a MESFET as a bare number, `Z1 d g s model 2` | No effect; `area=2` works | The area |
 | `inoise_total` | Too large where the gain changes: 12 % at 10 points per decade behind a single pole, 1.2 % at 100 | The integral of `inoise_spectrum`. `onoise_total` agrees |
 | `uic` with voltages from `.ic` at a bipolar transistor with `cjs`, or at a `vdmos` | The substrate junction or the body diode starts without charge and pulls the given voltages away | Every charge belongs to the given voltages |

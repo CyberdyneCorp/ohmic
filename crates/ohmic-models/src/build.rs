@@ -19,6 +19,7 @@ use crate::laplace::Laplace;
 use crate::mesfet::{self, Mesfet, MesfetCard};
 use crate::mosfet::{self, MosCard, Mosfet};
 use crate::params::{check_kind, device_error, forbid_card, required_card, why_ignored};
+use crate::parker::{self, Parker, ParkerCard, is_parker};
 use crate::resistor::{Resistor, ResistorModel};
 use crate::smooth_switch::{self, SmoothSwitch};
 use crate::source::Source;
@@ -93,6 +94,7 @@ pub fn note_ignored(
             match (&spec.kind, model) {
                 (ElementKind::Diode, None) => diode::why_ignored(card, params, name),
                 (ElementKind::Bjt, Some(_)) if is_vbic(card) => vbic::why_ignored(spec, card, name),
+                (ElementKind::Jfet, Some(_)) if is_parker(card) => parker::why_ignored(name),
                 (ElementKind::Mosfet, Some(_)) if is_vdmos(spec) => vdmos::why_ignored(card, name),
                 (ElementKind::Mosfet, Some(_)) => mosfet::why_ignored(card, name),
                 (ElementKind::Mesfet, Some(_)) => mesfet::why_ignored(name),
@@ -183,6 +185,7 @@ struct Cards {
     bjts: Shared<BjtCard>,
     vbics: Shared<VbicCard>,
     jfets: Shared<JfetCard>,
+    parkers: Shared<ParkerCard>,
     mesfets: Shared<MesfetCard>,
     mosfets: Shared<MosCard>,
     vdmos: Shared<VdmosCard>,
@@ -205,6 +208,7 @@ struct Devices {
     bjts: Vec<Bjt>,
     vbics: Vec<Vbic>,
     jfets: Vec<Jfet>,
+    parkers: Vec<Parker>,
     mesfets: Vec<Mesfet>,
     mosfets: Vec<Mosfet>,
     vdmos: Vec<Vdmos>,
@@ -227,6 +231,7 @@ impl Devices {
         push(&mut batches, self.bjts, options)?;
         push(&mut batches, self.vbics, options)?;
         push(&mut batches, self.jfets, options)?;
+        push(&mut batches, self.parkers, options)?;
         push(&mut batches, self.mesfets, options)?;
         push(&mut batches, self.mosfets, options)?;
         push(&mut batches, self.vdmos, options)?;
@@ -291,6 +296,9 @@ impl Builder<'_> {
                 devices.vbics.push(self.vbic(spec)?);
             }
             ElementKind::Bjt => devices.bjts.push(self.bjt(spec)?),
+            ElementKind::Jfet if spec.model.as_deref().is_some_and(is_parker) => {
+                devices.parkers.push(self.parker(spec)?);
+            }
             ElementKind::Jfet => devices.jfets.push(self.jfet(spec)?),
             ElementKind::Mesfet => devices.mesfets.push(self.mesfet(spec)?),
             ElementKind::Mosfet if is_vdmos(spec) => devices.vdmos.push(self.vdmos(spec)?),
@@ -439,6 +447,12 @@ impl Builder<'_> {
         let card = required_card(spec, &["nmf", "pmf"])?;
         let card = self.cards.mesfets.get(card, |card| MesfetCard::read(&spec.name, card))?;
         Mesfet::new(spec, terminals(spec)?, card, self.options, self.layout)
+    }
+
+    fn parker(&mut self, spec: &ElementSpec) -> SimResult<Parker> {
+        let card = required_card(spec, &["njf", "pjf"])?;
+        let card = self.cards.parkers.get(card, |card| ParkerCard::read(&spec.name, card))?;
+        Parker::new(spec, terminals(spec)?, card, self.options, self.layout)
     }
 
     fn jfet(&mut self, spec: &ElementSpec) -> SimResult<Jfet> {

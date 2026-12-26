@@ -120,6 +120,7 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | MOSFET levels 2 and 3 | Yes, [with other equations in places](#mosfet-levels-2-and-3) | Yes | Yes |
 | `RG`, `RB`, `RDS`, `N`, `TT`, `JSSW`, `PBSW`, `WD` of MOSFET levels 1 to 3 | – | Yes | Yes |
 | `NPN` and `PNP` of level 4 and 9: [VBIC](netlist.md#vbic) | Yes | Error | Yes |
+| `NJF` and `PJF` of level 2: [Parker and Skellern](netlist.md#jfets-of-level-2) | Error | Yes | Yes |
 | Other MOSFET levels, except BSIM3 and BSIM4 | Error; also 8 and 14 | Error; also 8 | Error |
 
 ### MOSFET levels 2 and 3

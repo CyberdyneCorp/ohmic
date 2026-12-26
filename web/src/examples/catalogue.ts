@@ -35,6 +35,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["binned_transistor.cir", "The size of a transistor selects its card among several bins."],
       ["power_switch.cir", "A power MOSFET switches a load and heats itself."],
       ["hot_bipolar.cir", "A bipolar transistor of the VBIC model, whose current grows as it heats itself."],
+      ["drain_lag.cir", "A MESFET whose drain acts back on the gate only after a while."],
       ["line_reflections.cir", "Echoes on a transmission line between a driver and an open end."],
       ["rc_line.cir", "A long wire on a chip, as an exact line and as sections of resistors and capacitors."],
       ["mixed_oscillator.cir", "A digital trigger, an inverter and a flip-flop around an analog RC."],

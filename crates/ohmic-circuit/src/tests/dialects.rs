@@ -702,6 +702,8 @@ fn levels_that_mean_another_model_are_errors() {
     let bipolar =
         |dialect, level| codes_as(dialect, &format!("Q1 a a 0 q\n.model q NPN(LEVEL={level})"));
     assert_eq!((bipolar(Pspice, "4"), bipolar(Pspice, "9")), (vec!["E0613"], vec!["E0613"]));
+    let jfet = |dialect| codes_as(dialect, "J1 a a 0 q\n.model q NJF(LEVEL=2)");
+    assert_eq!((jfet(Hspice), jfet(Ngspice)), (vec!["E0613"], vec![]));
     for (dialect, level) in [(Ltspice, "9"), (Hspice, "4"), (Pspice, "1"), (Ngspice, "4")] {
         assert!(bipolar(dialect, level).is_empty(), "{dialect} {level}");
     }

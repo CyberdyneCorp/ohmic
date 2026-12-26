@@ -121,6 +121,8 @@ references! {
     npn_laws: TOLERANCE,
     pnp: TOLERANCE,
     jfet: TOLERANCE,
+    parker: TOLERANCE,
+    parker_p: TOLERANCE,
     mesfet: TOLERANCE,
     mesfet_noise: TOLERANCE,
     mos: TOLERANCE,

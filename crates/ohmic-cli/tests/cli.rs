@@ -98,6 +98,12 @@ fn examples_give_the_results_they_state() {
         ("hot_bipolar", "rise", 10.9628, 1e-4),
         ("hot_bipolar", "warm", 4.375_28e-3, 1e-4),
         ("hot_bipolar", "cold", 3.290_72e-3, 1e-4),
+        // ngspice computes both curves within 3e-5 of these.
+        ("drain_lag", "before", -14.9726e-3, 1e-3),
+        ("drain_lag", "after", -15.8362e-3, 1e-3),
+        ("drain_lag", "later", -17.8887e-3, 1e-3),
+        ("drain_lag", "slow", -1.689_87e-3, 1e-3),
+        ("drain_lag", "fast", -0.753_672e-3, 1e-3),
         ("line_reflections", "peak", 5.0 / 3.0, 1e-4),
         ("line_reflections", "dip", 5.0 / 9.0, 2e-4),
         ("line_reflections", "delay", 1e-9, 1e-5),

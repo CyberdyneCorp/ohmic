@@ -242,7 +242,49 @@ const JFET = read(`
   kf 0 Flicker noise coefficient
   af 1 Flicker noise exponent
   tnom - Temperature at which the parameters hold
-  level 1 Only 1
+  level 1 1; 2 is the model of Parker and Skellern, which has other parameters
+`);
+
+const PARKER = read(`
+  level 1 2 for this model
+  vto,vt0 -2 Threshold voltage
+  beta 1e-4 Transconductance factor
+  lambda 0 Channel length modulation in 1/V
+  q 2 Power law of the saturated current, at least 1
+  p 2 Power law of the resistive region
+  vst 0 Width of the exponential region below threshold; 0 means none
+  mvst 0 How vst grows with the drain voltage, in 1/V
+  xi 1000 Saturation voltage factor
+  mxi 0 How the saturation voltage changes with the gate voltage
+  z 1 How gradually the current saturates
+  lfgam 0 Feedback of the drain when it changes slowly
+  lfg1 0 How the gate voltage changes lfgam
+  lfg2 0 How the drain voltage changes lfgam
+  hfgam - Feedback of the drain for fast changes; as lfgam if not given
+  hfg1 0 How the gate voltage changes hfgam
+  hfg2 0 How the drain voltage changes hfgam
+  hfeta 0 Feedback of the gate for fast changes
+  hfe1 0 How the drain voltage changes hfeta
+  hfe2 0 How the gate voltage changes hfeta
+  taug 0 Relaxation time of the feedback
+  delta 0 Loss of current by the power, in 1/W
+  taud 0 Relaxation time of that loss
+  vbi,pb 1 Gate junction potential
+  is 1e-14 Gate saturation current
+  n 1 Gate emission coefficient
+  ibd 0 Breakdown current of the gate
+  vbd 1 Breakdown potential of the gate
+  cgs 0 Gate-source capacitance
+  cgd 0 Gate-drain capacitance
+  cds 0 Drain-source capacitance
+  acgam 0 How the drain voltage moves the gate charge
+  xc 0 Share of the gate capacitance left after pinch-off
+  fc 0.5 Where the forward capacitance becomes a line
+  rd 0 Drain resistance
+  rs 0 Source resistance
+  kf 0 Flicker noise coefficient
+  af 1 Flicker noise exponent
+  tnom - Temperature at which the parameters hold
 `);
 
 const MESFET = read(`
@@ -392,6 +434,7 @@ export const MODELS: readonly ModelReference[] = [
   { types: ["npn", "pnp"], title: "Bipolar transistor, Gummel-Poon", parameters: BIPOLAR },
   { types: ["npn", "pnp"], levels: ["4", "9"], title: "Bipolar transistor, VBIC", parameters: VBIC },
   { types: ["njf", "pjf"], title: "JFET, Shichman-Hodges", parameters: JFET },
+  { types: ["njf", "pjf"], levels: ["2"], title: "JFET, Parker-Skellern", parameters: PARKER },
   { types: ["nmf", "pmf"], title: "MESFET, Statz", parameters: MESFET },
   { types: ["nmos", "pmos"], title: "MOSFET, levels 1 to 3", parameters: MOSFET },
   { types: ["vdmos", "vdmosn", "vdmosp"], title: "Vertical power MOSFET", parameters: POWER_MOSFET },

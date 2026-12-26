@@ -172,7 +172,7 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | --- | --- |
 | `d` | Junction diode, level 1 or 3. Level 3 has no metal and polysilicon capacitances |
 | `npn`, `pnp` | Gummel-Poon, level 1, and [VBIC](#vbic), level 4 or 9 |
-| `njf`, `pjf` | Shichman-Hodges, level 1 |
+| `njf`, `pjf` | Shichman-Hodges, level 1, and [Parker-Skellern](#jfets-of-level-2), level 2 |
 | `nmf`, `pmf` | [MESFET](#mesfets) of Statz, level 1 |
 | `nmos`, `pmos` | [Levels 1 to 3](#mos-levels-1-to-3), of which 1 is the default, and [BSIM3 and BSIM4](#bsim3-and-bsim4) |
 | `vdmos`, `vdmosn`, `vdmosp` | [Vertical power MOSFET](#power-mosfets) with its body diode |
@@ -286,6 +286,35 @@ M1 d g s b nch w=3u l=1u ad=9p as=9p pd=12u ps=12u
 
 A parameter of another of these levels, and `utra`, has no effect and gives a warning. The gate charge depends on the
 analysis; see [accuracy](accuracy.md#gate-charge). The example `examples/level3_inverter.cir` uses level 3.
+
+### JFETs of level 2
+
+```spice
+J1 d g s fet
+.model fet njf(level=2 vto=-1.8 beta=8m vst=0.06 xi=2.5 z=0.6 vbi=0.8 lfgam=0.06 hfgam=0.01 taug=20u)
+```
+
+The model of Parker and Skellern (1997), made for MESFETs and also good for JFETs. Its current is smooth from below threshold to
+saturation, and it knows two slow effects: traps, through which the drain and the gate act differently on fast and on slow
+signals, and heat, which lowers the current.
+
+| Parameters (default) | Meaning |
+| --- | --- |
+| `vto` (-2), `beta` (1e-4), `lambda` | Threshold, transconductance, channel-length modulation |
+| `q` (2), `p` (2) | Power laws of the saturated current, at least 1, and of the resistive region |
+| `vst`, `mvst` | Width of the exponential region below threshold, and its growth with `vds`. Without `vst` the current ends at `vto` |
+| `xi` (1000), `mxi`, `z` (1) | Where the current saturates, and how gradually |
+| `lfgam`, `lfg1`, `lfg2` | Feedback of the drain when it changes slowly, and how the voltages change it |
+| `hfgam` (`lfgam`), `hfg1`, `hfg2`, `hfeta`, `hfe1`, `hfe2` | Feedback of drain and gate for changes faster than `taug` |
+| `taug` | Relaxation time of the feedback. At zero only the slow one acts |
+| `delta`, `taud` | Loss of current by the power, in 1/W, and its relaxation time |
+| `cgs`, `cgd`, `cds`, `acgam`, `xc`, `fc` (0.5), `vbi` (1) | Capacitances, how `vds` moves them, the share left after pinch-off, junction potential |
+| `is` (1e-14), `n` (1), `ibd`, `vbd` (1) | Gate junctions and their breakdown |
+| `rd`, `rs`, `kf`, `af` (1), `tnom` | Series resistances, noise, temperature |
+
+Only the gate junctions depend on the temperature. `ver` has no effect and gives a warning. The example `examples/drain_lag.cir`
+shows the slow feedback. The averages are unknowns such as `j1#drain_average`, and `@j1[gm]` and `@j1[gds]` are the slopes for
+slow changes.
 
 ### MESFETs
 

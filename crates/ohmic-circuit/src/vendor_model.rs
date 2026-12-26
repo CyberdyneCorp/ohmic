@@ -105,7 +105,8 @@ impl Scopes {
             (Dialect::Pspice | Dialect::Hspice, "nmos" | "pmos", "level") => {
                 self.check_level(scope, kind, name, values)
             }
-            (Dialect::Pspice, "npn" | "pnp", "level") => {
+            (Dialect::Pspice, "npn" | "pnp", "level")
+            | (Dialect::Hspice, "njf" | "pjf", "level") => {
                 self.check_level(scope, kind, name, values)
             }
             (_, "nmos" | "pmos", "l" | "w") => {
@@ -129,6 +130,7 @@ impl Scopes {
         let level = self.single_number(scope, name, values);
         // Level 4 and 9 are VBIC transistors in the others, and no level here.
         let is_other = match (self.dialect, kind) {
+            (_, "njf" | "pjf") => level == Some(2.0),
             (_, "npn" | "pnp") => level == Some(4.0) || level == Some(9.0),
             (Dialect::Pspice, _) => level == Some(8.0),
             _ => level == Some(8.0) || level == Some(14.0),
@@ -138,6 +140,7 @@ impl Scopes {
         }
         let hint = match kind {
             "npn" | "pnp" => "a VBIC card needs another dialect",
+            "njf" | "pjf" => "a Parker-Skellern card needs another dialect",
             _ => "use 49 for BSIM3 or 54 for BSIM4",
         };
         let message = format!(

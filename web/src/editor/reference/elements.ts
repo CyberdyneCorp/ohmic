@@ -180,7 +180,7 @@ const ROWS: Row[] = [
     "j",
     "JFET",
     "J1 d g s model [area]",
-    "The Shichman-Hodges model, of type njf or pjf.",
+    "The Shichman-Hodges model, or that of Parker and Skellern with level 2, of type njf or pjf.",
     "J${1} ${d} ${g} ${s} ${model}",
     3,
     "njf pjf",

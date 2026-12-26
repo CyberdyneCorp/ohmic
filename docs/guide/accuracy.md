@@ -123,6 +123,12 @@ reverse, with the bulk junctions on and off, and above and below threshold:
 - **Vendor cards:** a power transistor with `rg`, `rds`, `n` and `tt` agrees within 6e-4 with ngspice on a circuit where
   these parts are drawn.
 
+The **JFET of level 2** (Parker and Skellern) was compared on 1500 random cards with the drain above the source and 1000 the other way
+round, from -40 to 100 °C and from 100 Hz to 10 GHz. The second group had no relaxation times; with them ngspice
+[depends on the names of the ends](differences-from-ngspice.md#different-results). Terminal currents agree within 6e-6 at 95 % of
+the points and 4e-4 at worst, and noise within 2e-6 at 95 %. Small-signal currents agree within 5e-5 at 95 %. The few that differ more
+belong to transistors that are off, with gate breakdown and heat. A switch agrees within 4e-3 of the signal range in `.tran`.
+
 **VBIC** (`npn` and `pnp` of level 4 and 9) was compared with ngspice 47 on random cards, each with about half of the
 parameters and one bias in any region, up to 0.95 V forward and 5 V reverse:
 

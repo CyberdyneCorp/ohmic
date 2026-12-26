@@ -126,8 +126,9 @@ M0 and M1 are done. The terminal interface also edits netlists beside their resu
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the OSDI host, BSIM3, BSIM4 and binning of M3,
 S-parameters, Touchstone files, PSS and HB of M4 and the periodic noise of M7 ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
 digital models and the continuous analog code models of M6.
-Of the remaining devices of M7, MOS levels 2 and 3, the MESFET `Z` of Statz, the bipolar transistor VBIC and the transmission
-lines `T`, `O` and `U` are done; `Y`, `P`, MOS levels 6 and 9, and the other levels of `J` and `Z` are open.
+Of the remaining devices of M7, MOS levels 2 and 3, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
+Parker and Skellern and the transmission lines `T`, `O` and `U` are done; `Y`, `P`, MOS levels 6 and 9, and the other levels of `Z`
+are open.
 
 **Transmission lines.** A line is two linear equations between its voltages and currents. At rest and for small signals their
 factors follow from the telegraph equations at one frequency, through `DeviceModel::dispersion`. In a transient,
@@ -144,6 +145,10 @@ further level needs a new variant of `Channel`. The same gate charge could serve
 public domain, and from measurements of the ngspice program. Seven controls, six voltages and the temperature, carry the
 derivatives; each branch keeps the few that it depends on. The derivation of the reach-through parameter `vrt` was not found outside
 published code, so it is an error.
+
+**Parker and Skellern.** The JFET of level 2 follows the equations in the PSpice manual. The averages behind drain lag and heat are
+unknowns of the circuit with `x + τ dx/dt = target`, so `.ac`, `.noise`, `.tran` and the steady-state analyses need no code for
+them. ngspice settled what the manual leaves open or states otherwise: three signs and two defaults.
 
 **BSIM.** Inverters and ring oscillators with cards of our own [match ngspice](guide/accuracy.md#bsim-transistors).
 The unchanged libraries of SKY130 and GF180MCU load as well. All bins of their 1.8 V and 3.3 V transistors, an inverter and a
