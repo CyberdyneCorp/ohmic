@@ -1,8 +1,8 @@
 /** Where the words of a probe stand. */
 
 import type { SchematicComponent } from "../../contracts";
-import { toDrawing } from "../model/geometry";
-import type { Words } from "./labels";
+import { type Box, bodyOf, boxAround, toDrawing } from "../model/geometry";
+import { boxOfWords, LINE, type Words } from "./labels";
 
 /** What a probe measures, beside its head. */
 export function probeWords(component: SchematicComponent, signal: string): Words {
@@ -16,4 +16,15 @@ export function probeWords(component: SchematicComponent, signal: string): Words
     anchor: isRight ? "start" : "end",
     strong: false,
   };
+}
+
+/** The room of the round head of a current probe, away from the ring that lies on a pin. */
+const headOf = (component: SchematicComponent): Box =>
+  boxAround([toDrawing({ x: 0.8, y: -0.8 }, component), toDrawing({ x: 1.3, y: -1.3 }, component)]);
+
+/** The room of a probe: its symbol, and its words with a value above them. */
+export function boxesOfProbe(component: SchematicComponent, signal: string): Box[] {
+  const symbol = component.kind === "current-probe" ? headOf(component) : bodyOf(component);
+  const words = boxOfWords(probeWords(component, signal));
+  return [symbol, { ...words, top: words.top - LINE }];
 }

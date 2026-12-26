@@ -36,6 +36,14 @@ describe("a new drawing", () => {
     expect(measure(drawing)).toMatchObject({ crossings: 0, overlap: 0 });
   });
 
+  test("keeps labels away from the head of a current probe", () => {
+    const supply: Part = { ...source, nodes: { plus: "vdd", minus: "0" } };
+    const parts = [supply, ...[1, 2, 3].map((n) => resistor(`R${n}`, "vdd", "0"))];
+    const drawing = drawPlan({ ...planWith(parts), probes: [{ part: supply, pin: "plus" }] });
+    expect(drawing.components.filter(({ kind }) => kind === "current-probe")).toHaveLength(1);
+    expect(findCollisions(drawing)).toEqual([]);
+  });
+
   test("keeps other pins away from one with a current probe", () => {
     const parts = [source, resistor("R1", "in", "a"), resistor("R2", "in", "b"), resistor("R3", "a", "b"), resistor("R4", "b", "0")];
     const probes = parts.slice(1, 3).map((part) => ({ part, pin: "a" }));

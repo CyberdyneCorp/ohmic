@@ -4,11 +4,11 @@
  * others stand above a wire. A short piece of wire leads to a place further off.
  */
 
-import type { GridPoint, Rotation, SchematicComponent } from "../../contracts";
-import { type Box, bodyOf, boxAround, keyOf } from "../model/geometry";
+import type { GridPoint, Rotation } from "../../contracts";
+import { type Box, boxAround, keyOf } from "../model/geometry";
 import type { Piece } from "../model/wires";
-import { boxOfWords, directionOf, labelBox, LINE } from "../view/labels";
-import { probeWords } from "../view/probes";
+import { directionOf, labelBox } from "../view/labels";
+import { boxesOfProbe } from "../view/probes";
 import { Crowd } from "./crowd";
 import type { NodePoint } from "./items";
 import type { Probe } from "./plan";
@@ -242,14 +242,6 @@ export function boxesOfTag(tag: Tag): Box[] {
   const { x, y } = tag.at;
   if (tag.kind === "label") return [labelBox(tag.name, tag.at, directionOf(tag))];
   if (tag.kind === "ground") return [{ left: x - 0.8, top: y, right: x + 0.8, bottom: y + 1.6 }];
-  return boxesOfProbe(tag, tag.name);
-}
-
-export function boxesOfProbe(
-  { kind, at, rotation, mirrored }: Pick<SchematicComponent, "kind" | "at" | "rotation" | "mirrored">,
-  signal: string,
-): Box[] {
-  const component = { id: "", name: "", values: {}, kind, at, rotation, mirrored };
-  const words = boxOfWords(probeWords(component, signal));
-  return [bodyOf(component), { ...words, top: words.top - LINE }];
+  const { kind, at, rotation, mirrored } = tag;
+  return boxesOfProbe({ id: "", name: "", values: {}, kind, at, rotation, mirrored }, tag.name);
 }

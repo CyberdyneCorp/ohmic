@@ -33,7 +33,7 @@ function effortFor(parts: number): Effort {
 }
 
 /** Nets with more pins than this get labels. The first that leaves no tangle is taken. */
-const MOST_PINS = [9, 5, 3];
+const MOST_PINS = [9, 5, 3, 2];
 
 const SKETCH: Effort = { attempts: 1, passes: 2, retries: 0, isLarge: true, isSketch: true };
 /** Up to here there is nothing to entangle. */
@@ -46,19 +46,25 @@ export function drawPlan(plan: Plan): SchematicDocument {
   return isRight ? drawn : drawWith(plan, netsOfParts(parts, 0), effortFor(parts.length));
 }
 
-/** Gives labels to more and more nets, until few wires cross. */
+/** Gives labels to more and more nets, until few wires cross and nothing covers anything. */
 function drawWired(plan: Plan): SchematicDocument {
   const count = plan.parts.length;
   const effort = effortFor(count);
   // Of a large circuit there is only one attempt, which is no more work than a sketch.
   const first = effort.isLarge ? effort : SKETCH;
+  let best: { drawn: SchematicDocument; overlap: number } | null = null;
   for (const most of MOST_PINS) {
     const nets = netsOfParts(plan.parts, most);
-    const drawn = count > SIMPLE ? drawWith(plan, nets, first) : null;
-    if (drawn && measure(drawn).crossings > 4 + count / 4) continue;
-    return drawn && effort.isLarge ? drawn : drawWith(plan, nets, effort);
+    const isLast = most === MOST_PINS.at(-1);
+    const sketch = count > SIMPLE && !isLast ? drawWith(plan, nets, first) : null;
+    if (sketch && measure(sketch).crossings > 4 + count / 4) continue;
+    if (sketch && effort.isLarge) return sketch;
+    const drawn = drawWith(plan, nets, effort);
+    const { overlap } = measure(drawn);
+    if (best === null || overlap < best.overlap) best = { drawn, overlap };
+    if (overlap === 0 || effort.isLarge) break;
   }
-  return drawWith(plan, netsOfParts(plan.parts, 2), effort);
+  return best?.drawn ?? drawWith(plan, netsOfParts(plan.parts, 2), effort);
 }
 
 /** Whether every pin has the node that it should have, and every current probe one pin. */

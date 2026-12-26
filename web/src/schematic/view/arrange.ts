@@ -14,13 +14,12 @@ import {
   boxOfWords,
   flagBox,
   hasWords,
-  LINE,
   placesForValue,
   placesForWords,
   type Words,
 } from "./labels";
 import { readingBox } from "./parts";
-import { probeWords } from "./probes";
+import { boxesOfProbe } from "./probes";
 
 /** The text for a measured signal, or an empty one if it is not known. */
 export type Show = (signal: string) => string;
@@ -74,8 +73,7 @@ export function arrange(
 function fixedBoxes(component: SchematicComponent, signal: string): Box[] {
   if (component.kind === "label") return [flagBox(component)];
   if (!component.kind.endsWith("probe")) return [bodyOf(component)];
-  const words = boxOfWords(probeWords(component, signal));
-  return [bodyOf(component), { ...words, top: words.top - LINE }];
+  return boxesOfProbe(component, signal);
 }
 
 function boxOfWire({ from, to }: Piece): Box {

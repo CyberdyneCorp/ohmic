@@ -5,6 +5,7 @@ import { pinsText, shapeOf, sidesOf, summaryOfBlock } from "../model/block";
 import { definitionOf } from "../model/catalogue";
 import { type Box, bodyOf, overlap } from "../model/geometry";
 import { cleaned, valueOf } from "../model/values";
+import { widthOfText } from "./lettering";
 import { UNIT } from "./symbols";
 
 const PREFIXES: Record<string, string> = { meg: "M", u: "µ", mil: " mil", "": "" };
@@ -80,13 +81,11 @@ export interface Words {
 /** From one line of words to the next, in grid steps. */
 export const LINE = 1.35;
 
-/** The usual width of a letter in grid steps, near enough to know the room of a word. */
-const LETTER_WIDTH = 0.54;
 const HALF_HEIGHT = 0.55;
 
 /** The room that a line of words takes. */
-export function boxOfWords({ text, x, y, anchor }: Words): Box {
-  const width = text.length * LETTER_WIDTH;
+export function boxOfWords({ text, x, y, anchor, strong }: Words): Box {
+  const width = widthOfText(text, strong);
   const left = x - { start: 0, middle: width / 2, end: width }[anchor];
   return { left, right: left + width, top: y - HALF_HEIGHT, bottom: y + HALF_HEIGHT };
 }

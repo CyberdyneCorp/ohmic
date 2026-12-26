@@ -5,8 +5,9 @@ import { type Box, bodyOf, isHorizontal, overlap, passes, samePoint } from "../m
 import { probedSignals, readCircuit } from "../model/netlist";
 import { arrange } from "../view/arrange";
 import { boxOfWords, flagBox } from "../view/labels";
+import { boxesOfProbe } from "../view/probes";
 import { Crowd } from "./crowd";
-import { boxesOfProbe, boxOfPiece } from "./tags";
+import { boxOfPiece } from "./tags";
 
 export interface Quality {
   /** Places where two nets cross. */
@@ -100,10 +101,8 @@ function roomOf(component: SchematicComponent, signal: string): Box[] {
     case "label":
       return [flagBox(component)];
     case "voltage-probe":
-      return boxesOfProbe(component, signal);
     case "current-probe":
-      // Its ring lies on the pin that it is about.
-      return boxesOfProbe(component, signal).slice(1);
+      return boxesOfProbe(component, signal);
     default:
       return [bodyOf(component)];
   }

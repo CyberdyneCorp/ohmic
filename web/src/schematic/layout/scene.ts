@@ -7,6 +7,7 @@ import { readCircuit } from "../model/netlist";
 import type { Piece } from "../model/wires";
 import { arrange } from "../view/arrange";
 import { boxOfWords, flagBox } from "../view/labels";
+import { boxesOfProbe } from "../view/probes";
 import { componentAt } from "./cluster";
 import { plain } from "./compose";
 import type { NodePoint } from "./items";
@@ -15,7 +16,7 @@ import type { Nets } from "./nets";
 import { boxesAt, type Spot } from "./place";
 import { type Part, type Plan, probedPins } from "./plan";
 import type { Terminal } from "./route";
-import { boxesOfProbe, type Strand } from "./tags";
+import { type Strand } from "./tags";
 
 /** A strand, and whether a label or ground symbol says which node it is. */
 export type Marked = Strand & { isMarked: boolean };
