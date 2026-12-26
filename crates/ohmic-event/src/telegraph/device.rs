@@ -2,16 +2,19 @@
 
 use num_complex::Complex64;
 use ohmic_base::{DriveSlot, MatrixSlot, SimResult, Unknown};
-use ohmic_device::{DeviceModel, EvalContext, Layout, NoiseSource, Options, Stamps};
+use ohmic_device::{DeviceModel, EvalContext, Layout, NoiseSource, Options, Stamps, Tunable};
 
+use super::DRIVES;
+use super::exact::Exact;
 use super::law::{Rows, Telegraph};
-use super::{DRIVES, LineInstance};
+use super::tuning::{Tuned, Tuning};
+use super::wiring::{Probe, Stamp, Strand, Wiring};
 
 /// Boltzmann constant in joules per kelvin, exact by definition.
 const BOLTZMANN: f64 = 1.380_649e-23;
 
-/// A line between two pairs of nodes. The currents into both ends are unknowns,
-/// each with an equation of the line.
+/// A line between the terminals of two ends. The currents into all conductors
+/// are unknowns, each with an equation of the line.
 ///
 /// At rest and for small signals these are the equations of [`Telegraph`]. While
 /// time passes, they are those that [`Memory`](super::Memory) explains. While
@@ -21,61 +24,84 @@ const BOLTZMANN: f64 = 1.380_649e-23;
 #[derive(Clone, Debug)]
 pub(crate) struct Line {
     name: String,
-    law: Telegraph,
-    nodes: [Unknown; 4],
-    branches: [Unknown; 2],
     copies: f64,
     temperature: f64,
+    tuning: Tuning,
+    /// The currents at the terminals.
+    terminals: Vec<Stamp>,
+    /// See [`Wiring::joints`].
+    joints: Vec<Stamp>,
+    /// See [`Wiring::lumps`].
+    lumps: Vec<Stamp>,
+    /// Each conductor or, if there are several, each mode of each section.
+    threads: Vec<Thread>,
+    /// For small signals, in place of the threads if they are not exact.
+    exact: Option<Exact>,
+}
+
+/// A line with one conductor inside another one.
+#[derive(Clone, Debug)]
+pub(super) struct Thread {
+    law: Telegraph,
+    rows: [Unknown; 2],
+    probes: [Probe; 4],
+    /// See [`Strand::drops`].
+    drops: [usize; 2],
     /// Numbers from the memory, if the line has one.
     drives: Option<[DriveSlot; DRIVES]>,
-    /// The current of each node.
-    currents: [MatrixSlot; 4],
-    /// In both equations, the entries of the nodes and then of the currents.
-    entries: [[MatrixSlot; 6]; 2],
+    /// In both equations, the entries of all unknowns of all probes.
+    entries: [Vec<MatrixSlot>; 2],
 }
 
-/// Spreads factors of `v1`, `v2`, `i1` and `i2` over the nodes and currents.
-fn spread<T: Copy + std::ops::Neg<Output = T>>([v1, v2, i1, i2]: [T; 4]) -> [T; 6] {
-    [v1, -v1, v2, -v2, i1, i2]
-}
-
-impl Line {
+impl Thread {
     pub(super) fn new(
         layout: &mut dyn Layout,
-        instance: &LineInstance,
         law: Telegraph,
-        branches: [Unknown; 2],
+        strand: &Strand,
         drives: Option<[DriveSlot; DRIVES]>,
     ) -> Self {
-        let [a, b, c, d] = instance.nodes;
-        let [first, second] = branches;
-        let currents =
-            [(a, first), (b, first), (c, second), (d, second)].map(|(n, i)| layout.entry(n, i));
-        let entries =
-            branches.map(|row| [a, b, c, d, first, second].map(|column| layout.entry(row, column)));
-        Self {
-            name: instance.name.clone(),
-            law,
-            nodes: instance.nodes,
-            branches,
-            copies: instance.copies,
-            temperature: Options::default().temperature,
-            drives,
-            currents,
-            entries,
+        let Strand { rows, probes, drops } = strand.clone();
+        let entries = rows.map(|row| {
+            let unknowns = probes.iter().flat_map(|probe| &probe.0);
+            unknowns.map(|&(column, _)| layout.entry(row, column)).collect()
+        });
+        Self { law, rows, probes, drops, drives, entries }
+    }
+
+    /// Makes the piece longer by this factor.
+    fn stretch(&mut self, factor: f64) {
+        self.law = self.law.shortened(1.0 / factor);
+        for (Probe(terms), count) in self.probes.iter_mut().zip(self.drops) {
+            terms.iter_mut().rev().take(count).for_each(|(_, weight)| *weight *= factor);
         }
+    }
+
+    /// The entries of one equation, each with its number for these factors of
+    /// `v1`, `v2`, `i1` and `i2`.
+    fn spread<T>(&self, index: usize, factors: [T; 4]) -> impl Iterator<Item = (MatrixSlot, T)>
+    where
+        T: Copy + std::ops::Mul<f64, Output = T>,
+    {
+        let probes = self.probes.iter().zip(factors);
+        let numbers =
+            probes.flat_map(|(probe, factor)| probe.0.iter().map(move |&(_, w)| factor * w));
+        self.entries[index].iter().copied().zip(numbers)
     }
 
     /// The factors in both equations, and what is left on the other side.
     fn rows(&self, cx: &EvalContext<'_>) -> (Rows<f64>, [f64; 2]) {
         match self.drives {
-            Some(slots) if cx.transient && cx.time > 0.0 => {
+            Some(slots) if cx.transient && cx.time > 0.0 && !cx.drives.is_empty() => {
                 let [first, second, own, wave, drop] = slots.map(|slot| cx.drives[slot.index()]);
                 let rows = [[1.0, -wave, -own, -drop], [-wave, 1.0, -drop, -own]];
                 (rows, [first, second])
             }
-            _ => (self.law.rows(0.0).map(|row| row.map(|factor| factor.re)), [0.0; 2]),
+            _ => (self.at_rest(), [0.0; 2]),
         }
+    }
+
+    fn at_rest(&self) -> Rows<f64> {
+        self.law.rows(0.0).map(|row| row.map(|factor| factor.re))
     }
 
     /// Adds the flux and the charge at `values`.
@@ -84,11 +110,82 @@ impl Line {
         let totals = [flux * (i2 - i1), charge * (v1 + v2)];
         let slopes = [[0.0, 0.0, -flux, flux], [charge, charge, 0.0, 0.0]];
         for (index, (total, slopes)) in totals.into_iter().zip(slopes).enumerate() {
-            out.add_q(self.branches[index], total);
-            for (slot, slope) in self.entries[index].iter().zip(spread(slopes)) {
-                out.add_c(*slot, slope);
+            out.add_q(self.rows[index], total);
+            for (slot, slope) in self.spread(index, slopes) {
+                out.add_c(slot, slope);
             }
         }
+    }
+
+    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        let values = [0, 1, 2, 3].map(|k| self.probes[k].read(cx.x));
+        let (rows, starts) = self.rows(cx);
+        for (index, (row, start)) in rows.into_iter().zip(starts).enumerate() {
+            let sum: f64 = row.iter().zip(values).map(|(factor, value)| factor * value).sum();
+            out.add_f(self.rows[index], sum - start);
+            for (slot, factor) in self.spread(index, row) {
+                out.add_g(slot, factor);
+            }
+        }
+        // Charges change at time zero only on the way to an operating point.
+        let settles = cx.accepted.is_some() && cx.time == 0.0;
+        if settles && self.drives.is_some() {
+            self.store(values, out);
+        }
+    }
+
+    /// Adds what the frequency changes in both equations.
+    fn dispersion(&self, omega: f64, out: &mut Vec<(MatrixSlot, Complex64)>) {
+        let rows = self.law.rows(omega).into_iter().zip(self.at_rest());
+        for (index, (row, rest)) in rows.enumerate() {
+            out.extend(self.spread(index, std::array::from_fn(|k| row[k] - rest[k])));
+        }
+    }
+}
+
+impl Line {
+    pub(super) fn new(
+        (name, copies): (&str, f64),
+        wiring: Wiring,
+        threads: Vec<Thread>,
+        exact: Option<Exact>,
+        tuning: Tuning,
+    ) -> Self {
+        Self {
+            name: name.to_owned(),
+            copies,
+            temperature: Options::default().temperature,
+            tuning,
+            terminals: wiring.terminals,
+            joints: wiring.joints,
+            lumps: wiring.lumps,
+            threads,
+            exact,
+        }
+    }
+
+    /// How large the line is: the square of its conductors for each section.
+    pub(crate) fn cells(&self) -> usize {
+        // The threads of all modes in all sections, times the conductors.
+        self.threads.len() * self.terminals.len() / 4
+    }
+
+    fn stamps(&self) -> impl Iterator<Item = &Stamp> {
+        self.terminals.iter().chain(&self.joints).chain(&self.lumps)
+    }
+
+    /// All that the sections add to the matrix at rest.
+    fn sections(&self) -> impl Iterator<Item = (MatrixSlot, f64)> {
+        let stamps = self.joints.iter().chain(&self.lumps);
+        let at_rest = self.threads.iter().flat_map(|thread| {
+            let rows = thread.at_rest().into_iter().enumerate();
+            rows.flat_map(|(index, row)| thread.spread(index, row))
+        });
+        stamps.map(|stamp| (stamp.slot, stamp.factor)).chain(at_rest)
+    }
+
+    fn is_reactive(&self) -> bool {
+        self.threads.iter().any(|thread| thread.drives.is_some())
     }
 }
 
@@ -108,30 +205,19 @@ impl DeviceModel for Line {
 
     /// Nothing ties the voltages of one end to those of the other.
     fn controlled_slots(&self) -> Vec<MatrixSlot> {
-        self.currents.iter().chain(self.entries.iter().flatten()).copied().collect()
+        let stamps = self.stamps().map(|stamp| stamp.slot);
+        let threads = self.threads.iter().flat_map(|thread| thread.entries.iter().flatten());
+        let exact = self.exact.iter().flat_map(Exact::slots);
+        stamps.chain(threads.copied()).chain(exact).collect()
     }
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
-        for (index, (&node, &slot)) in self.nodes.iter().zip(&self.currents).enumerate() {
-            let sign = if index % 2 == 0 { self.copies } else { -self.copies };
-            out.add_f(node, sign * cx.at(self.branches[index / 2]));
-            out.add_g(slot, sign);
+        for stamp in self.stamps() {
+            out.add_f(stamp.row, stamp.factor * cx.at(stamp.column));
+            out.add_g(stamp.slot, stamp.factor);
         }
-        let [a, b, c, d] = self.nodes;
-        let [i1, i2] = self.branches.map(|branch| cx.at(branch));
-        let values = [cx.across(a, b), cx.across(c, d), i1, i2];
-        let (rows, starts) = self.rows(cx);
-        for (index, (row, start)) in rows.into_iter().zip(starts).enumerate() {
-            let sum: f64 = row.iter().zip(values).map(|(factor, value)| factor * value).sum();
-            out.add_f(self.branches[index], sum - start);
-            for (slot, factor) in self.entries[index].iter().zip(spread(row)) {
-                out.add_g(*slot, factor);
-            }
-        }
-        // Charges change at time zero only on the way to an operating point.
-        let settles = cx.accepted.is_some() && cx.time == 0.0;
-        if settles && self.drives.is_some() {
-            self.store(values, out);
+        for thread in &self.threads {
+            thread.eval(cx, out);
         }
     }
 
@@ -141,30 +227,56 @@ impl DeviceModel for Line {
         omega: f64,
         out: &mut Vec<(MatrixSlot, Complex64)>,
     ) {
-        if self.drives.is_none() {
+        if !self.is_reactive() || omega == 0.0 {
             return;
         }
-        let rows = self.law.rows(omega).into_iter().zip(self.law.rows(0.0));
-        for ((row, rest), slots) in rows.zip(&self.entries) {
-            let change = std::array::from_fn(|k| row[k] - rest[k]);
-            out.extend(slots.iter().copied().zip(spread(change)));
+        match &self.exact {
+            Some(exact) => exact.dispersion(omega, self.sections(), out),
+            None => self.threads.iter().for_each(|thread| thread.dispersion(omega, out)),
         }
     }
 
+    /// Changes the equations at rest and for small signals only.
+    fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
+        match self.tuning.set(name, value) {
+            None => return Ok(false),
+            Some(Tuned::Single(law)) => self.threads.iter_mut().for_each(|thread| thread.law = law),
+            Some(Tuned::Longer(factor)) => {
+                self.lumps.iter_mut().for_each(|lump| lump.factor *= factor);
+                self.threads.iter_mut().for_each(|thread| thread.stretch(factor));
+                self.exact.iter_mut().for_each(|exact| exact.stretch(factor));
+            }
+        }
+        Ok(true)
+    }
+
+    fn tunables(&self) -> Vec<Tunable> {
+        self.tuning.tunables()
+    }
+
     fn is_dispersive(&self, _cx: &EvalContext<'_>) -> bool {
-        self.drives.is_some()
+        self.is_reactive()
     }
 
     /// The thermal noise of the losses, as an error in each equation. Lines in
     /// parallel share a voltage, so their errors average out.
     fn noise_at(&self, _cx: &EvalContext<'_>, frequency: f64, out: &mut Vec<NoiseSource>) {
         let thermal = 4.0 * BOLTZMANN * self.temperature / self.copies;
-        let densities = self.law.noise(std::f64::consts::TAU * frequency, thermal);
-        for ((density, branch), mode) in
-            densities.into_iter().zip(self.branches).zip(["odd", "even"])
-        {
+        let omega = std::f64::consts::TAU * frequency;
+        let sources: Vec<(Unknown, f64)> = match &self.exact {
+            Some(exact) => exact.noise(omega, thermal),
+            None => {
+                let of_thread =
+                    |thread: &Thread| thread.rows.into_iter().zip(thread.law.noise(omega, thermal));
+                self.threads.iter().flat_map(of_thread).collect()
+            }
+        };
+        let is_single = sources.len() == 2;
+        for (index, (branch, density)) in sources.into_iter().enumerate() {
+            let mode = ["odd", "even"][index % 2];
+            let number = if is_single { String::new() } else { (index / 2 + 1).to_string() };
             out.push(NoiseSource {
-                name: format!("{}.{mode}", self.name),
+                name: format!("{}.{mode}{number}", self.name),
                 from: Unknown::GROUND,
                 to: branch,
                 white: density,

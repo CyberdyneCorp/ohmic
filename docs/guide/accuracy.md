@@ -70,6 +70,12 @@ against the inverse Laplace transform:
   1e-5 remained.
 - **Echoes** of fast edges between badly matched ends add up their errors. On 30 echoes with edges of 25 ps, 1e-3 left 23 mV
   and 1e-5 left 0.06 mV at the worst point.
+- **Coupled lines** were compared with the inverse Laplace transform of their exact answer. A symmetric pair stayed within 2e-6 at the
+  usual `reltol`, and three different wires whose losses mix their modes within 4e-4 of an edge of 0.5 ns in a line of 6 ns, for
+  resistances of 0.1 to 700 ohms from end to end beside an impedance of about 50 ohms. ngspice 47, which approximates the line by a few exponentials, was off by
+  6e-4 for the pair, and by 3e-3 to 0.6 for the three wires, more with more losses. For lossless pairs both agree to 12 digits
+  between the edges.
+- **Sections** cost time: three such wires in 16 sections take about a second for 3000 points, and 64 sections four seconds.
 - **A lossy line** keeps every point that has not arrived at the other end. Many thousand points during one delay take time
   that grows with their square.
 

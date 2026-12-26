@@ -67,8 +67,9 @@ impl Elaborator {
         let info = ElementInfo { span, letter, branch: None, inductance: None, copies: 1.0 };
         let line = LineInstance {
             name: own_name("delay"),
-            nodes: [early, ground, late, ground],
+            nodes: vec![early, ground, late, ground],
             law: LineLaw::Lossless { impedance: IMPEDANCE, delay },
+            length: None,
             start: None,
             copies: 1.0,
         };

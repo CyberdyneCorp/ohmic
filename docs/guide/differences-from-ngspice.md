@@ -10,8 +10,7 @@ These are errors that name the statement, unless noted.
 - XSPICE code models other than those in [digital parts](mixed-signal.md), such as `astate`, `file_source`, `memristor`,
   `ota`, `potentiometer`, `pwlts`, `sidiode`, `xfer`, the tables, and all that work with real numbers instead of
   levels; and an `adc_bridge` with one input and several outputs.
-- Elements `Y` and `P` ([transmission lines](netlist.md#transmission-lines), of which `T`, `O` and `U` work).
-- `alter` and `.sens` by the parameters of `T` and `O`. `alter` gives an error, and `.sens` has no column for them.
+- `.sens` by the matrices of a coupled line `P`, which gives a warning.
 - `N` elements, unless Ohmic is built to load [compiled Verilog-A models](compiled-models.md). That
   page also lists what differs from ngspice there.
 - MOSFET levels other than 1 to 3, 6 and 9 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
@@ -145,6 +144,13 @@ These are errors that name the statement, unless noted.
 | `O` with `g` beside `c` | Error | Simulated |
 | Noise of `O` | None | The thermal noise of `r` and `g` |
 | `ic` of `O` with `uic` | The voltage at each end starts from its own `v` and the current of the other end | The wave that arrives is that of the other end, as in `T` |
+| `Y` and `P` in `.ac` | `Y` acts like its resistance at rest, and `P` has no answer | The exact line |
+| `P` in `.op` | ngspice 47 crashed on a simple deck | Works |
+| Noise of `Y` and `P` | None | The thermal noise of `r` and `g` |
+| Waveforms of `Y` and `P` | An approximation by a few exponentials; [off by up to 0.6 V in 1 V](accuracy.md#transmission-lines) with strong losses | The telegraph equations |
+| Return nodes of `Y` and `P` | Ignored | Carry the current back, as in `T` and `O` |
+| `r`, `l` or `g` missing in `txl` and `cpl` | Error | Zero |
+| Currents of `Y` and `P` | `y1#branch1`, `i(p1)` | `i(y1#i1)`, `i(p1#i1_2)` |
 | `.ic` with `uic` on the nodes of a `T` | The line starts at 0 V | The line starts from these voltages |
 | Direct current in a loop of lines without `r` | Shared by `z0` | Shared by `z0 td`, the inductance of each line, as in a loop of inductors. The node voltages agree |
 | Shorted `T` across a voltage source that is not 0 V at rest | A current of about 1e10 A | Error |

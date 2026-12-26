@@ -59,7 +59,9 @@ onoise_q1` chooses a column, and `.meas noise share param='onoise_total_q1/onois
 
 - `r1`, `c1`, `l1`, `k1`, `v1`, `i1` for the value of the element; `v1_acmag` and `v1_acphase` (per degree) in AC;
 - `m1_w`, `q1_area` or `r1_tc1` for a parameter of the element;
-- `d1:is` for a parameter of its model, changed for this element alone.
+- `d1:is` for a parameter of its model, changed for this element alone;
+- `t1_z0`, `t1_td`, `o1:r`, `y1_len` or `y1:c` for a transmission line. A coupled line `P` has a column for its length, but none for its
+  matrices, and a warning says so.
 
 The list has the values of the elements, sizes, temperature where it matters, and the parameters written in a
 model card. A model parameter left at its default, or given as zero, is not listed; write its value to see it.
@@ -173,8 +175,9 @@ These analyses find the state in which a circuit repeats itself, without waiting
   was active before and changes again later, such as a supply that is switched off. The next kick of an oscillator needs none.
   Only the corners of `pulse`, `pwl`, `exp` and the delay of `sin` tell; a step made by an expression in `time` can escape.
 - `trnoise` and `trrandom` never repeat, so they are an error with these analyses.
-- Digital parts, bridges, code models with a memory such as `delay`, and the transmission lines `T` and `O` are an error too.
-  The line `U` consists of resistors and capacitors and works.
+- Digital parts, bridges and code models with a memory such as `delay` are an error too.
+- `.hb` takes transmission lines as `.ac` does, without any error of time steps, but finds no oscillation with them. In `.pss` and `.pnoise`
+  they are an error. The line `U` consists of resistors and capacitors and works everywhere.
 - `f2` adds a second tone, which need not have a common period with the first. Products `a f1 + b f2` are kept up
   to `harmonics` of the first tone, `harmonics2` of the second, and `order` for the sum of both numbers.
 - `points` per period below twice the highest harmonic plus one are raised, with a warning.

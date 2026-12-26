@@ -14,7 +14,7 @@ fn check(text: &str, code: &str, marked: &str) {
 fn elements() {
     for (text, code, marked) in [
         ("Z1 a 0 0 mm", "E0606", "mm"),
-        ("Y1 a 0 b 0 mm", "E0601", "Y1"),
+        ("Y1 a 0 b 0 mm", "E0606", "mm"),
         ("1a a 0 1", "E0601", "1a"),
         ("R2 a", "E0602", "R2 a"),
         ("R2 a 0", "E0602", "R2 a 0"),

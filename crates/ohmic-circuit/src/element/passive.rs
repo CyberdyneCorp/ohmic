@@ -6,7 +6,7 @@ use ohmic_base::{Dialect, Unknown};
 use ohmic_device::{ElementKind, ModelCard, ParamSet, ParamValue};
 use ohmic_syntax::{Value, Word};
 
-use super::{Accepted, Parts};
+use super::{Accepted, NOTHING, Parts};
 use crate::code;
 use crate::elaborate::Elaborator;
 use crate::link::Link;
@@ -35,8 +35,6 @@ const INDUCTOR: Accepted = Accepted {
     lists: &[],
     flags: &[],
 };
-
-const NOTHING: Accepted = Accepted { numbers: &[], lists: &[], flags: &[] };
 
 /// The parts that `R`, `C` and `L` share.
 struct Passive {

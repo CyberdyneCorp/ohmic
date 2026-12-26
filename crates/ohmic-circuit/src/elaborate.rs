@@ -12,7 +12,7 @@ use crate::args::Flat;
 use crate::code;
 use crate::command::Requests;
 use crate::detach::Port;
-use crate::element::{Digital, is_supply};
+use crate::element::{Digital, LineCoupling, is_supply};
 use crate::link::Link;
 use crate::outline::MainElement;
 use crate::report::Reports;
@@ -73,6 +73,8 @@ pub(crate) struct Elaborator {
     pub(crate) drafts: Vec<Draft>,
     pub(crate) code_drafts: Vec<CodeDraft>,
     pub(crate) lines: Vec<LineInstance>,
+    /// The `K` of PSpice between lines.
+    pub(crate) line_couplings: Vec<LineCoupling>,
     /// The digital devices of `PSpice`.
     pub(crate) primitives: Digital,
     /// Branches of the inductors that a `K` names.
@@ -124,6 +126,7 @@ impl Elaborator {
             drafts: Vec::new(),
             code_drafts: Vec::new(),
             lines: Vec::new(),
+            line_couplings: Vec::new(),
             primitives: Digital::default(),
             coupled: HashSet::new(),
             options: Options::default(),
@@ -204,6 +207,10 @@ impl Elaborator {
         }
         for (inductor, _) in changes.inductances {
             let message = format!("there is no inductor `{inductor}`");
+            self.scopes.error(code::UNKNOWN_ELEMENT, message, start);
+        }
+        for (line, ..) in changes.lines {
+            let message = format!("there is no line `{line}`");
             self.scopes.error(code::UNKNOWN_ELEMENT, message, start);
         }
         for (source, ..) in changes.waveforms {
@@ -459,7 +466,7 @@ impl Elaborator {
         Some(())
     }
 
-    /// Adds a finished `T` or `O` element.
+    /// Adds a finished `T`, `O`, `Y` or `P` element.
     pub(crate) fn add_line(&mut self, info: ElementInfo, line: LineInstance) -> Option<()> {
         self.register(info, &line.name)?;
         self.connected.extend(&line.nodes);

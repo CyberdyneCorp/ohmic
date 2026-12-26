@@ -50,7 +50,7 @@ pub(crate) fn write(
     run: &mut Run<'_>,
 ) -> SimResult<()> {
     run.sink.begin(&output::table(circuit, "op", false, None))?;
-    let mut writer = RowWriter::default();
+    let mut writer = RowWriter::of_unknowns(circuit);
     writer.real(run, None, x)?;
     if let Some(currents) = currents {
         currents.write(run, 0.0)?;
