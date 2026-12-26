@@ -26,6 +26,8 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["bsim4_inverter.cir", "The same with BSIM4, for a shorter channel."],
       ["binned_transistor.cir", "The size of a transistor selects its card among several bins."],
       ["power_switch.cir", "A power MOSFET switches a load and heats itself."],
+      ["line_reflections.cir", "Echoes on a transmission line between a driver and an open end."],
+      ["rc_line.cir", "A long wire on a chip, as an exact line and as sections of resistors and capacitors."],
       ["mixed_oscillator.cir", "A digital trigger, an inverter and a flip-flop around an analog RC."],
       ["envelope_detector.cir", "Code models make, modulate and rectify a carrier, and find its envelope."],
       ["saturating_transformer.cir", "Two windings on an iron core that saturates, from magnetic code models."],

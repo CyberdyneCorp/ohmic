@@ -265,6 +265,29 @@ export const MODELS: readonly ModelReference[] = [
     `),
   },
   {
+    types: ["ltra"],
+    title: "Lossy transmission line",
+    parameters: read(`
+      len - Length; needed
+      r 0 Series resistance per length
+      l 0 Series inductance per length
+      g 0 Conductance across the line per length
+      c 0 Capacitance across the line per length
+    `),
+  },
+  {
+    types: ["urc"],
+    title: "RC line in sections",
+    parameters: read(`
+      rperl 1000 Resistance per metre
+      cperl 1p Capacitance per metre
+      k 1.5 Factor in size from one section to the next
+      fmax 1g Highest frequency of interest; more sections above
+      isperl 0 Saturation current per metre; above zero there are diodes
+      rsperl 0 Series resistance of the diodes per metre
+    `),
+  },
+  {
     types: ["r", "res"],
     title: "Resistor",
     parameters: read(`
