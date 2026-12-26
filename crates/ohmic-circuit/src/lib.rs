@@ -7,6 +7,7 @@
 
 mod args;
 mod bind;
+mod bins;
 mod changes;
 pub mod code;
 mod command;

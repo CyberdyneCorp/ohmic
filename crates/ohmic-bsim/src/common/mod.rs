@@ -1,0 +1,52 @@
+//! What BSIM3 and BSIM4 share.
+
+mod instance;
+mod maths;
+mod mode;
+mod scaled;
+
+pub(crate) use instance::{Channel, InitialVoltages, Junctions, magnitude, switch};
+pub(crate) use maths::{exp_clamped, exp_continued};
+pub(crate) use mode::Mode;
+pub(crate) use scaled::{InverseSize, Scaled, names_of};
+
+use ohmic_device::{BuildWarning, ElementSpec, ModelCard};
+use ohmic_models::kit::{Reader, note_ignored};
+
+/// Constants as rounded in Berkeley's code. Results only match with these.
+/// From `b3temp.c` of BSIM3 3.3.0 and `b4temp.c` of BSIM4 4.8.3.
+pub(crate) mod constants {
+    /// `k/q` in volts per kelvin.
+    pub(crate) const BOLTZMANN_VOLTAGE: f64 = 8.617_087e-5;
+    /// Boltzmann constant in joules per kelvin.
+    pub(crate) const BOLTZMANN: f64 = 1.380_622_6e-23;
+    /// Elementary charge in coulombs.
+    pub(crate) const CHARGE: f64 = 1.602_19e-19;
+    /// Permittivity of vacuum in farads per metre.
+    pub(crate) const VACUUM: f64 = 8.854_18e-12;
+    /// Permittivity of silicon dioxide in farads per metre, in BSIM3.
+    pub(crate) const OXIDE: f64 = 3.453_133e-11;
+    /// Permittivity of silicon in farads per metre.
+    pub(crate) const SILICON: f64 = 1.035_94e-10;
+    /// The circle constant.
+    #[allow(clippy::approx_constant, reason = "the results of the original depend on it")]
+    pub(crate) const PI: f64 = 3.141_592_654;
+}
+
+/// Adds the warnings about one model card: parameters that the model does not
+/// know, which `reader` was not asked for, and those without an effect.
+pub(crate) fn note_card(
+    spec: &ElementSpec,
+    card: &ModelCard,
+    reader: &Reader<'_>,
+    warnings: &mut Vec<BuildWarning>,
+) {
+    note_ignored(spec, Some(&card.name), &card.params, warnings);
+    let unknown = reader.leftover().into_iter().map(|name| BuildWarning {
+        instance: spec.name.clone(),
+        model: Some(card.name.clone()),
+        parameter: name.to_owned(),
+        message: format!("`{name}` has no effect: the model has no such parameter"),
+    });
+    warnings.extend(unknown);
+}

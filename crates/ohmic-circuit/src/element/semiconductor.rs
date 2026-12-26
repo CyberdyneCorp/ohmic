@@ -86,13 +86,23 @@ impl Elaborator {
             terminals.push(node);
         }
         let model = self.next_word(&mut parts)?;
-        let model = self.scopes.model(parts.scope, &model, models)?;
+        let model = if parts.letter == 'm' {
+            self.transistor_model(&parts, &model, models)?
+        } else {
+            self.scopes.model(parts.scope, &model, models)?
+        };
         let area = match parts.args.positional.peek(0).cloned() {
             Some(value) if has_area && self.scopes.is_numeric(parts.scope, &value) => {
                 parts.args.positional.next();
                 Some(self.scopes.number(parts.scope, &value)?)
             }
             _ => None,
+        };
+        let accepted = match ohmic_bsim::instance_names(&model) {
+            Some(names) => {
+                Accepted { numbers: names.numbers, lists: names.lists, flags: names.flags }
+            }
+            None => accepted,
         };
         let mut params = self.params(&mut parts, &accepted)?;
         if let Some(area) = area {

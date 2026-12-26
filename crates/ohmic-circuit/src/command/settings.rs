@@ -92,7 +92,7 @@ impl Elaborator {
         match option {
             "method" | "moscharge" => return self.set_choice(name, values),
             "reltol" | "abstol" | "vntol" | "chgtol" | "trtol" | "gmin" | "itl1" | "itl2"
-            | "itl4" | "maxord" | "temp" | "tnom" => {}
+            | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" => {}
             _ if IGNORED.contains(&option) => {
                 let message = format!("the option `{option}` has no effect here");
                 return self.scopes.warn(code::OPTION_IGNORED, message, name.span);
@@ -115,11 +115,16 @@ impl Elaborator {
             }
             // Without conductance across junctions the circuit may still be fine.
             "gmin" => (number < 0.0).then_some("zero or more"),
+            "wnflag" => (!is_whole(number, 0.0, 1.0)).then_some("0 or 1"),
             _ => (number <= 0.0).then_some("greater than zero"),
         };
         if let Some(rule) = problem {
             let message = format!("the option `{option}` is {number}, but it must be {rule}");
             return self.scopes.error(code::BAD_VALUE, message, value.span());
+        }
+        if option == "wnflag" {
+            self.bins_by_finger = number != 0.0;
+            return;
         }
         let options = &mut self.options;
         match option {

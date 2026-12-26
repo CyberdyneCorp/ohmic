@@ -25,7 +25,7 @@ pub mod warning;
 pub use circuit::{AnalysisSpec, Circuit, DcSweep, Drive, FrequencySweep, Probe, SweepScale};
 pub use element::{
     BoundExpression, ElementKind, ElementSpec, ExpressionInputs, ModelCard, ParamSet, ParamValue,
-    PortSpec, SourceSpec, Waveform,
+    PortSpec, SizeBin, SourceSpec, Waveform,
 };
 pub use event::{EventSide, LevelChange, Restless};
 pub use layout::{ChargeSlot, CircuitLayout, Layout, Topology, UnknownInfo, UnknownKind};

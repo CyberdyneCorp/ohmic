@@ -1,0 +1,245 @@
+//! One transistor between four nodes, without the engine.
+#![allow(dead_code, reason = "until the models use it")]
+
+use std::path::PathBuf;
+
+use ohmic_device::{Circuit, EvalContext, Stamps, UnknownKind};
+
+/// Distance between the points of finite differences, in volts.
+const STEP: f64 = 2e-5;
+
+/// What a transistor adds at one solution. Matrices are by row and column,
+/// ground included.
+pub(crate) struct Loads {
+    pub(crate) f: Vec<f64>,
+    pub(crate) q: Vec<f64>,
+    pub(crate) g: Vec<Vec<f64>>,
+    pub(crate) c: Vec<Vec<f64>>,
+    state: Vec<f64>,
+    limited: bool,
+}
+
+/// A transistor whose terminals are the unknowns 1 to 4: drain, gate, source
+/// and bulk. Internal nodes follow.
+pub(crate) struct Transistor {
+    circuit: Circuit,
+}
+
+impl Transistor {
+    /// Loads `M1 d g s b n <instance>` with `.model n <card>`. An error is the
+    /// text of the first message.
+    pub(crate) fn load(instance: &str, card: &str) -> Result<Self, String> {
+        Self::with(instance, card, "")
+    }
+
+    /// The same with more statements, such as `.temp 100`.
+    pub(crate) fn with(instance: &str, card: &str, more: &str) -> Result<Self, String> {
+        let text = format!("title\nM1 d g s b n {instance}\n.model n {card}\n{more}\n");
+        let loaded = ohmic_circuit::load(PathBuf::from("/nowhere/test.cir"), text, &[]);
+        match loaded.deck {
+            Some(deck) => Ok(Self { circuit: deck.circuit }),
+            None => Err(loaded.diagnostics.first().map_or(String::new(), |d| d.message.clone())),
+        }
+    }
+
+    /// Number of unknowns, ground included.
+    pub(crate) fn size(&self) -> usize {
+        self.circuit.topology.unknowns.len()
+    }
+
+    /// Evaluates at `x`, starting from the voltages that `state` remembers.
+    fn step(&self, x: &[f64], state: Option<&[f64]>) -> Loads {
+        let topology = &self.circuit.topology;
+        let (size, slots) = (self.size(), topology.entries.len());
+        let zeros = vec![0.0; topology.states];
+        let before = state.unwrap_or(&zeros);
+        let cx = EvalContext {
+            x,
+            state: before,
+            accepted: state,
+            time: 0.0,
+            transient: false,
+            first_iteration: state.is_none(),
+            from_initial_conditions: false,
+            small_signal: false,
+            at_rest: false,
+            gmin: self.circuit.options.gmin,
+            source_scale: 1.0,
+            drives: &[],
+        };
+        let (mut f, mut q) = (vec![0.0; size], vec![0.0; size]);
+        let (mut g, mut c) = (vec![0.0; slots], vec![0.0; slots]);
+        let mut charges = vec![0.0; topology.charges];
+        let mut charge_slopes = vec![0.0; topology.charge_slopes.len()];
+        let mut next_state = before.to_vec();
+        let mut out = Stamps {
+            f: &mut f,
+            q: &mut q,
+            g: &mut g,
+            c: &mut c,
+            charges: &mut charges,
+            charge_slopes: &mut charge_slopes,
+            next_state: &mut next_state,
+            limited: false,
+        };
+        self.circuit.batches.iter().for_each(|batch| batch.eval(&cx, &mut out));
+        let limited = out.limited;
+        let dense = |values: &[f64]| {
+            let mut matrix = vec![vec![0.0; size]; size];
+            for ((row, column), value) in topology.entries.iter().zip(values) {
+                matrix[row.index()][column.index()] += value;
+            }
+            matrix
+        };
+        Loads { g: dense(&g), c: dense(&c), f, q, state: next_state, limited }
+    }
+
+    /// What the transistor adds at `x`, once no voltage is limited any more.
+    pub(crate) fn at(&self, x: &[f64]) -> Loads {
+        let mut loads = self.step(x, None);
+        for _ in 0..200 {
+            loads = self.step(x, Some(&loads.state));
+            if !loads.limited {
+                return loads;
+            }
+        }
+        panic!("limiting never ends at {x:?}");
+    }
+
+    /// The solution with these voltages at drain, gate, source and bulk, and
+    /// what the transistor adds there. The currents into the terminals are
+    /// `f[1..5]`, their charges `q[1..5]`.
+    pub(crate) fn solve(&self, terminals: [f64; 4]) -> (Vec<f64>, Loads) {
+        let mut x = vec![0.0; self.size()];
+        x[1..5].copy_from_slice(&terminals);
+        // An internal node starts at the terminal it is most likely behind.
+        for (at, unknown) in self.circuit.topology.unknowns.iter().enumerate().skip(5) {
+            let near =
+                ["#drain", "#gate", "#source", "#b"].iter().position(|n| unknown.name.contains(n));
+            x[at] = near.map_or(0.0, |terminal| terminals[terminal]);
+        }
+        let mut loads = self.at(&x);
+        for _ in 0..100 {
+            let change = solve(&loads.g, &loads.f, 5);
+            x[5..].iter_mut().zip(&change).for_each(|(volts, step)| *volts -= step);
+            loads = self.at(&x);
+            if change.iter().all(|step| step.abs() < 1e-13) {
+                return (x, loads);
+            }
+        }
+        panic!("the internal nodes do not converge at {terminals:?}");
+    }
+
+    /// Checks at `count` random solutions that the matrices are the
+    /// derivatives of the currents and charges, and that both add up to zero.
+    pub(crate) fn check(&self, count: usize) {
+        let mut random = Random(0x9e37_79b9_7f4a_7c15);
+        for _ in 0..count {
+            let mut x: Vec<f64> = (0..self.size()).map(|_| random.voltage()).collect();
+            x[0] = 0.0;
+            let here = self.at(&x);
+            self.check_sums(&here, &x);
+            (1..self.size()).for_each(|column| self.check_column(&here, &x, column));
+        }
+    }
+
+    fn check_sums(&self, here: &Loads, x: &[f64]) {
+        for (what, values) in [("currents", &here.f), ("charges", &here.q)] {
+            let nodes = self.circuit.topology.unknowns.iter().zip(values);
+            let nodes = nodes.filter(|(unknown, _)| unknown.kind == UnknownKind::Voltage);
+            let (sum, size) = nodes.fold((0.0, 0.0), |(sum, size): (f64, f64), (_, value)| {
+                (sum + value, size + value.abs())
+            });
+            assert!(sum.abs() <= 1e-12 * size, "the {what} add up to {sum:e} at {x:?}");
+        }
+    }
+
+    fn check_column(&self, here: &Loads, x: &[f64], column: usize) {
+        let points = [-2.0, -1.0, 0.0, 1.0, 2.0].map(|factor| {
+            let mut moved = x.to_vec();
+            moved[column] += factor * STEP;
+            self.step(&moved, Some(&here.state))
+        });
+        let slope = |v: [f64; 5]| (v[0] - 8.0 * v[1] + 8.0 * v[3] - v[4]) / (12.0 * STEP);
+        // Where a derivative has a corner, its second difference bounds the error.
+        let bend = |v: [f64; 5]| (v[0] - 2.0 * v[2] + v[4]).abs();
+        for row in 1..self.size() {
+            let sides: [(&str, Side, Matrix); 2] = [
+                ("f", |loads| &loads.f, |loads| &loads.g),
+                ("q", |loads| &loads.q, |loads| &loads.c),
+            ];
+            for (what, values, matrix) in sides {
+                let line = &matrix(here)[row];
+                let estimate = slope(points.each_ref().map(|loads| values(loads)[row]));
+                let corner = bend(points.each_ref().map(|loads| matrix(loads)[row][column]));
+                let largest = line.iter().fold(0.0, |most: f64, value| most.max(value.abs()));
+                let noise = 1e-13 * values(here)[row].abs() / STEP;
+                let allowed = noise + 1e-5 * largest + corner + 1e-28;
+                assert!(
+                    (line[column] - estimate).abs() <= allowed,
+                    "d{what}[{row}]/dx[{column}] = {:e}, but differences give {estimate:e} at {x:?}",
+                    line[column],
+                );
+            }
+        }
+    }
+}
+
+/// Selects `f` or `q`, and `g` or `c`.
+type Side = fn(&Loads) -> &Vec<f64>;
+type Matrix = fn(&Loads) -> &Vec<Vec<f64>>;
+
+/// Solves the equations and unknowns from `first` on, by elimination with pivots.
+fn solve(matrix: &[Vec<f64>], right: &[f64], first: usize) -> Vec<f64> {
+    let rows = matrix.iter().zip(right).skip(first);
+    let mut rows: Vec<Vec<f64>> =
+        rows.map(|(row, value)| row[first..].iter().chain([value]).copied().collect()).collect();
+    let size = rows.len();
+    for column in 0..size {
+        let pivot = (column..size)
+            .max_by(|&a, &b| rows[a][column].abs().total_cmp(&rows[b][column].abs()))
+            .unwrap();
+        rows.swap(column, pivot);
+        let chosen = rows[column].clone();
+        for (_, row) in rows.iter_mut().enumerate().filter(|(at, _)| *at != column) {
+            let factor = row[column] / chosen[column];
+            row.iter_mut().zip(&chosen).for_each(|(value, above)| *value -= factor * above);
+        }
+    }
+    (0..size).map(|at| rows[at][size] / rows[at][at]).collect()
+}
+
+/// A generator of voltages: xorshift, so that every run has the same ones.
+struct Random(u64);
+
+impl Random {
+    /// Mostly within 1.5 V, sometimes within 5 V.
+    fn voltage(&mut self) -> f64 {
+        let mut next = || {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let range = if next() < 0.8 { 1.5 } else { 5.0 };
+        range * (2.0 * next() - 1.0)
+    }
+}
+
+/// The checks themselves, on a model that is known to pass them.
+#[test]
+fn level_1_passes_the_checks() {
+    let options = ".options moscharge=conserving";
+    let nmos = "nmos vto=0.6 kp=50u gamma=0.5 lambda=0.03 tox=20n cj=0.2m cgso=0.2n rd=30 rs=20";
+    let size = "w=20u l=2u ad=40p as=30p";
+    let transistor = Transistor::with(size, nmos, options).unwrap();
+    assert_eq!(transistor.size(), 7);
+    transistor.check(200);
+    // At vds = 0 nothing flows, and with 1 V on the drain the resistors lie in series.
+    let (_, rest) = transistor.solve([0.0, 2.0, 0.0, 0.0]);
+    assert!(rest.f[1].abs() < 1e-15);
+    let (x, loads) = transistor.solve([1.0, 2.0, 0.0, 0.0]);
+    let current = loads.f[1];
+    assert!(current > 1e-5 && (loads.f[3] + current).abs() < 1e-8 * current);
+    assert!(((1.0 - x[5]) - 30.0 * current).abs() < 1e-9);
+}
