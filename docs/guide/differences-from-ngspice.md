@@ -81,6 +81,11 @@ not row by row.
 | `unset numdgt` | Keeps the number of digits | Goes back to 6 |
 | `.save` in the netlist | Limits what scripts see | Scripts see everything |
 | `meas` | Prints also `at=`, `from=` and the like | Prints the value |
+| `goto` to a label further down | Often says that there is no such label | Goes there |
+| `eprint` | Shows levels with their strength, such as `1s` | Shows the level: `0`, `1` or `U` |
+| `esave` | Chooses the digital nodes to keep | Has no effect: all are kept |
+| `circbyline` without `.end` | Nothing happens | Error |
+| `wrs2p` | Seven digits | All digits |
 | Titles | In lower case | As written |
 
 `==`, `!=`, `&&`, `||` and `**` also work in the expressions of scripts, where ngspice reports an error.

@@ -6,7 +6,7 @@ use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use ohmic_results::{RawEncoding, RawWriter, read_raw};
+use ohmic_results::{RawEncoding, RawWriter, read_raw, write_touchstone};
 use ohmic_session::replay;
 
 use super::{Done, Flow, Interpreter, MAX_SOURCES};
@@ -27,6 +27,12 @@ impl Interpreter<'_> {
             "wrdata" => self.write_data(text),
             "load" => self.load_raw(text),
             "cd" => self.change_directory(text),
+            "getcwd" => {
+                let path = std::env::current_dir().unwrap_or_default().join(&self.directory);
+                self.print(&format!("Current directory: {}\n", path.display()));
+                Ok(())
+            }
+            "wrs2p" => self.write_two_port(text),
             "listing" => {
                 let mut list = String::new();
                 for (at, line) in self.simulator.listing().iter().enumerate() {
@@ -73,7 +79,7 @@ impl Interpreter<'_> {
     }
 
     /// The place of a file, relative to the present directory.
-    fn path(&self, name: &str) -> PathBuf {
+    pub(super) fn path(&self, name: &str) -> PathBuf {
         self.directory.join(name)
     }
 
@@ -156,6 +162,32 @@ impl Interpreter<'_> {
         self.write_text(name, &text, self.is_set("appendwrite"))
     }
 
+    /// `wrs2p [file]`: the S-parameters of a two-port in the current plot.
+    fn write_two_port(&mut self, text: &str) -> Done {
+        let (name, rest) = split_name(text);
+        if !rest.is_empty() {
+            return Err("expected `wrs2p file`".to_owned());
+        }
+        let name = if name.is_empty() { "s_param.s2p" } else { name };
+        let plot = self.plots.current();
+        let scale = plot.scale().ok_or("the plot has no scale")?;
+        let mut vectors = vec![scale.clone()];
+        for wanted in ["s_1_1", "s_1_2", "s_2_1", "s_2_2"] {
+            let at = plot.position(wanted).ok_or_else(|| format!("there is no `{wanted}`"))?;
+            if plot.vectors[at].len() != scale.len() {
+                return Err(format!("`{wanted}` has no value for every frequency"));
+            }
+            vectors.push(plot.vectors[at].clone());
+        }
+        // What the values refer to; 50 ohms without it.
+        vectors.extend(plot.position("rbase").map(|at| plot.vectors[at].clone()));
+        let mut table = plot.table(&vectors);
+        table.info.analysis = "sp";
+        let mut text = Vec::new();
+        write_touchstone(&table, &mut text).map_err(|error| error.to_string())?;
+        self.write_text(name, &String::from_utf8_lossy(&text), false)
+    }
+
     /// `load file`: the plots of a raw file.
     fn load_raw(&mut self, text: &str) -> Done {
         let (name, _) = split_name(text);
@@ -202,13 +234,18 @@ impl Interpreter<'_> {
             self.take_constants();
             lines
         };
+        Ok(self.nested(&Script::parse(&lines)))
+    }
+
+    /// Runs the script of a file. `break` and `goto` in it cannot leave it.
+    pub(super) fn nested(&mut self, script: &Script) -> Flow {
         self.sources += 1;
-        // `break` in a file cannot leave a loop around it.
         let loops = std::mem::take(&mut self.loops);
-        let flow = self.script(&Script::parse(&lines));
-        self.loops = loops;
+        let labels = std::mem::take(&mut self.labels);
+        let flow = self.script(script);
+        (self.loops, self.labels) = (loops, labels);
         self.sources -= 1;
-        Ok(if matches!(flow, Flow::End(_)) { flow } else { Flow::Next })
+        if matches!(flow, Flow::End(_)) { flow } else { Flow::Next }
     }
 }
 

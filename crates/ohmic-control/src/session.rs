@@ -1,6 +1,6 @@
-//! A netlist on the simulator of Ohmic.
+//! One circuit of a script, on the simulator of Ohmic.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use ohmic_base::{CancelToken, Severity};
@@ -10,7 +10,7 @@ use ohmic_session::{Changes, DeviceSetting, Loaded, Session};
 
 use crate::device;
 use crate::lexer::{Line, Place};
-use crate::simulator::{Outcome, Simulator};
+use crate::simulator::Outcome;
 
 /// The code of the warning that a script is not run.
 pub const SCRIPT_SKIPPED: &str = "W0101";
@@ -23,12 +23,22 @@ const WAVEFORMS: [&str; 9] =
 /// leaves the current plot.
 const ORDER: [&str; 10] = ["ac", "dc", "op", "tran", "pz", "tf", "disto", "noise", "sens", "sp"];
 
-/// Runs scripts on the simulator of Ohmic.
+/// Which values the random functions of a netlist take.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Draw {
+    /// The seed that `setseed` chose.
+    pub(crate) seed: Option<u64>,
+    /// How often a circuit took new values since then.
+    pub(crate) run: u64,
+}
+
+/// A netlist with the changes that scripts made to it.
 ///
 /// Each analysis compiles the netlist with its statement in place of the ones
 /// written there, because the shape of some sources depends on the times of
 /// `tran`. Changes made by the script are repeated on the new circuit.
-pub struct NetlistSimulator {
+#[derive(Clone)]
+pub(crate) struct Circuit {
     path: PathBuf,
     text: String,
     title: String,
@@ -44,6 +54,8 @@ pub struct NetlistSimulator {
     /// The same for parameters of subcircuits: subcircuit, parameter, value.
     altered_subcircuits: Vec<(String, String, f64)>,
     options: Vec<String>,
+    /// The seed and the run of random functions such as `agauss`.
+    draw: Draw,
     /// How many analyses ran with noise sources. Each takes new random values.
     noise_run: u64,
     /// Whether the last analysis had noise sources.
@@ -76,11 +88,10 @@ pub fn script_lines(loaded: &Loaded) -> Vec<Line> {
     loaded.script.iter().map(line).collect()
 }
 
-impl NetlistSimulator {
+impl Circuit {
     /// Prepares a netlist that was read before. `parameters` are the values
     /// that replaced those of its `.param`.
-    #[must_use]
-    pub fn new(loaded: &Loaded, parameters: &[(String, f64)], cancel: &CancelToken) -> Self {
+    pub(crate) fn new(loaded: &Loaded, parameters: &[(String, f64)], cancel: &CancelToken) -> Self {
         let main = loaded.sources.first();
         let text = main.map(|file| file.text.clone()).unwrap_or_default();
         Self {
@@ -94,6 +105,7 @@ impl NetlistSimulator {
             altered_parameters: Vec::new(),
             altered_subcircuits: Vec::new(),
             options: Vec::new(),
+            draw: Draw::default(),
             noise_run: 0,
             was_random: false,
             changes: Changes::default(),
@@ -106,15 +118,19 @@ impl NetlistSimulator {
 
     /// Whether the netlist asks for results by `.print` or a similar
     /// statement. Then ngspice runs its analyses after the script.
-    #[must_use]
-    pub const fn shows_results(&self) -> bool {
+    pub(crate) const fn shows_results(&self) -> bool {
         self.shows_results
     }
 
     /// The circuit with the changes that scripts made, to run the analyses of
     /// the netlist on it.
-    pub fn session(&self) -> Result<Session, String> {
+    pub(crate) fn session(&self) -> Result<Session, String> {
         self.build(None)
+    }
+
+    /// Frees what can be computed again.
+    pub(crate) fn rest(&mut self) {
+        self.changed();
     }
 
     /// The circuit with `statement` as its only analysis, or with its own.
@@ -131,6 +147,7 @@ impl NetlistSimulator {
     fn build(&self, statement: Option<&str>) -> Result<Session, String> {
         let mut changes = self.changes.clone();
         changes.noise_run = self.noise_run;
+        (changes.seed, changes.random_run) = (self.draw.seed, self.draw.run);
         changes.replace_analyses = statement.is_some();
         changes.statements.clone_from(&self.options);
         changes.statements.extend(statement.map(|statement| format!(".{statement}")));
@@ -239,7 +256,7 @@ fn shared_parameters(loaded: &Loaded) -> Vec<String> {
 }
 
 /// The errors of a netlist as one message.
-fn errors(loaded: &Loaded) -> String {
+pub(crate) fn errors(loaded: &Loaded) -> String {
     let errors = loaded.diagnostics.iter().filter(|found| found.severity == Severity::Error);
     let messages: Vec<&str> = errors.map(|found| found.message.as_str()).collect();
     messages.join("; ")
@@ -275,20 +292,21 @@ fn main_parameter(device: &str) -> Option<&'static str> {
     })
 }
 
-impl Simulator for NetlistSimulator {
-    fn title(&self) -> String {
+/// What [`Simulator`](crate::Simulator) asks of the current circuit.
+impl Circuit {
+    pub(crate) fn title(&self) -> String {
         self.title.clone()
     }
 
-    fn files(&self) -> Vec<PathBuf> {
+    pub(crate) fn files(&self) -> Vec<PathBuf> {
         self.files.clone()
     }
 
-    fn listing(&self) -> Vec<String> {
+    pub(crate) fn listing(&self) -> Vec<String> {
         self.text.lines().map(ToOwned::to_owned).collect()
     }
 
-    fn constants(&mut self) -> Vec<(String, f64)> {
+    pub(crate) fn constants(&mut self) -> Vec<(String, f64)> {
         if self.shared.is_empty() {
             return Vec::new();
         }
@@ -303,15 +321,15 @@ impl Simulator for NetlistSimulator {
             .collect()
     }
 
-    fn run_netlist(&mut self) -> Outcome {
+    pub(crate) fn run_netlist(&mut self) -> Outcome {
         self.run(None)
     }
 
-    fn analyze(&mut self, statement: &str) -> Outcome {
+    pub(crate) fn analyze(&mut self, statement: &str) -> Outcome {
         self.run(Some(statement))
     }
 
-    fn alter(
+    pub(crate) fn alter(
         &mut self,
         device: &str,
         parameter: Option<&str>,
@@ -358,7 +376,12 @@ impl Simulator for NetlistSimulator {
         Ok(())
     }
 
-    fn alter_model(&mut self, model: &str, parameter: &str, value: f64) -> Result<(), String> {
+    pub(crate) fn alter_model(
+        &mut self,
+        model: &str,
+        parameter: &str,
+        value: f64,
+    ) -> Result<(), String> {
         // ngspice joins the path and the name of a model with a colon.
         let model = model.replace(':', ".");
         let result = self.change_model(model.clone(), parameter, value);
@@ -373,7 +396,7 @@ impl Simulator for NetlistSimulator {
         result
     }
 
-    fn alter_parameter(&mut self, name: &str, value: f64) -> Result<(), String> {
+    pub(crate) fn alter_parameter(&mut self, name: &str, value: f64) -> Result<(), String> {
         let session = self.compile(None)?;
         if !session.deck().parameters.contains_key(name) {
             return Err(format!("the netlist has no parameter `{name}`"));
@@ -383,7 +406,12 @@ impl Simulator for NetlistSimulator {
         Ok(())
     }
 
-    fn alter_subcircuit(&mut self, name: &str, parameter: &str, value: f64) -> Result<(), String> {
+    pub(crate) fn alter_subcircuit(
+        &mut self,
+        name: &str,
+        parameter: &str,
+        value: f64,
+    ) -> Result<(), String> {
         let is_this = |known: &(String, String, f64)| {
             (known.0.as_str(), known.1.as_str()) == (name, parameter)
         };
@@ -401,7 +429,7 @@ impl Simulator for NetlistSimulator {
         result
     }
 
-    fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), String> {
+    pub(crate) fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), String> {
         let value = value.map(|value| format!("={value}")).unwrap_or_default();
         let statement = format!(".options {name}{value}");
         // Compiling the statement alone tells whether it means anything.
@@ -418,7 +446,8 @@ impl Simulator for NetlistSimulator {
         Ok(())
     }
 
-    fn reset(&mut self) -> Result<(), String> {
+    pub(crate) fn reset(&mut self, draw: Draw) -> Result<(), String> {
+        self.draw = draw;
         let mut altered = self.altered_parameters.clone();
         for (name, value) in &mut self.parameters {
             if let Some(at) = altered.iter().position(|(known, _)| known == name) {
@@ -434,7 +463,7 @@ impl Simulator for NetlistSimulator {
         self.compile(None).map(|_| ())
     }
 
-    fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
+    pub(crate) fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
         let device = device_name(device).to_owned();
         let last = self.last.take();
         let cancel = self.cancel.clone();
@@ -447,22 +476,5 @@ impl Simulator for NetlistSimulator {
         let values = device::quantity(session, &sweeps, &device, quantity, &table);
         self.last = Some((table, sweeps));
         values
-    }
-
-    fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {
-        let text = std::fs::read(path)
-            .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
-        let text = String::from_utf8_lossy(&text).into_owned();
-        let (session, loaded) = Session::parse(path.to_owned(), text, &[]);
-        let script = script_lines(&loaded);
-        if session.is_none() {
-            // A file may hold nothing but a script for the present circuit.
-            if !script.is_empty() && is_empty(&loaded) {
-                return Ok(script);
-            }
-            return Err(format!("`{}` has errors: {}", path.display(), errors(&loaded)));
-        }
-        *self = Self::new(&loaded, &[], &self.cancel);
-        Ok(script)
     }
 }

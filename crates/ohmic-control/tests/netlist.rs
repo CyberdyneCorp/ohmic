@@ -308,3 +308,126 @@ fn every_analysis_draws_new_noise() {
     // Straight lines between independent values have 2/3 of their variance.
     assert!((0.7e-3..1.0e-3).contains(&values[1]), "{values:?}");
 }
+
+const TWO: &str = "Main\nV1 m 0 3\nR1 m 0 1\n";
+const TYPED: &str = "circbyline Typed\ncircbyline V1 q 0 5\ncircbyline R1 q 0 5\ncircbyline .end\n";
+
+#[test]
+fn scripts_can_hold_several_circuits() {
+    let script = format!(
+        "{TYPED}op\necho = $&q\nsetcirc\nsetcirc 2\nalter v1 = 4\nop\necho = $&m\nsetcirc 1\nop\n\
+         echo = $&q\nsetcirc 2\nmc_source\nop\necho = $&m\nremcirc\nremcirc\nop\necho = $&m"
+    );
+    // The copy knows nothing of `alter`. After it is removed the newest is current.
+    compare(TWO, &script, &[(5.0, 1e-9), (4.0, 1e-9), (5.0, 1e-9), (3.0, 1e-9), (4.0, 1e-9)]);
+    let (_, shown) = run(TWO, &format!("{TYPED}setcirc\nremcirc\nremcirc\nremcirc\nop\nsetcirc 1"));
+    assert!(shown.out.ends_with("Current\t1\tTyped\n\t2\tMain\n"), "{}", shown.out);
+    let missing = shown.errors.iter().filter(|error| error.contains("no circuit")).count();
+    assert_eq!((shown.errors.len(), missing), (3, 3), "{:?}", shown.errors);
+    let (_, shown) = run(TWO, "circbyline Bad\ncircbyline R1 a\ncircbyline .end\nop\necho $&m");
+    assert_eq!(shown.errors.len(), 1, "{:?}", shown.errors);
+    assert!(shown.out.ends_with("3\n"), "the circuit before stays: {}", shown.out);
+}
+
+#[test]
+fn random_circuits_repeat_only_with_the_same_seed() {
+    let values = |options: &str, script: &str| -> Vec<String> {
+        let circuit = format!("Random\nI1 0 a 1\nR1 a 0 {{agauss(1k,100,1)}}\n{options}\n");
+        let (_, shown) = run(&circuit, &script.replace(';', "\nop\necho = $&a\n"));
+        assert_eq!(shown.errors, [""; 0]);
+        shown.out.lines().filter(|line| line.starts_with('=')).map(ToOwned::to_owned).collect()
+    };
+    let changing = values("", ";;reset;mc_source;setseed 3;reset;reset;setseed 3\nmc_source;");
+    let [a, same, b, c, unchanged, d, e, again] = &changing[..] else { panic!("{changing:?}") };
+    assert_eq!((a, c, d), (same, unchanged, again));
+    let mut different = vec![a, b, c, d, e];
+    different.sort();
+    different.dedup();
+    assert_eq!(different.len(), 5, "{changing:?}");
+    assert_eq!(values("", ";")[0], *a, "every start gives the same values");
+    // The option in the netlist fixes them, as in ngspice.
+    let fixed = values(".options seed=4", ";reset;mc_source;setseed 3\nreset;");
+    assert!(fixed.iter().all(|value| *value == fixed[0]), "{fixed:?}");
+}
+
+const DIGITAL: &str = "Digital\nv1 a 0 pulse(0 1 1n 0.1n 0.1n 5n 10n)\nr1 a 0 1k\n\
+     a1 [a] [da] br\n.model br adc_bridge(in_low=0.3 in_high=0.7 rise_delay=0.1n fall_delay=0.1n)\n\
+     a2 da db inv\n.model inv d_inverter(rise_delay=0.5n fall_delay=0.3n)\n\
+     a3 [db] [ob] dbr\n.model dbr dac_bridge(out_low=0 out_high=2)\nr2 ob 0 1k\n";
+
+#[test]
+fn changes_of_digital_nodes_are_listed() {
+    let (_, shown) = run(DIGITAL, "tran 0.1n 15n\neprint da db\nedisplay\neprint a\neprint no");
+    assert_eq!(shown.errors.len(), 2, "{:?}", shown.errors);
+    // The changes are those of ngspice 47. It notices a threshold only at the
+    // end of its time step, so its times are up to 35 ps later; these are the
+    // exact ones of the straight edges.
+    let expected = [
+        (0.0, "0", "1"),
+        (1.13e-9, "U", "1"),
+        (1.17e-9, "1", "1"),
+        (1.43e-9, "1", "U"),
+        (1.47e-9, "1", "0"),
+        (6.23e-9, "U", "0"),
+        (6.27e-9, "0", "0"),
+        (6.73e-9, "0", "U"),
+        (6.77e-9, "0", "1"),
+        (1.113e-8, "U", "1"),
+        (1.117e-8, "1", "1"),
+        (1.143e-8, "1", "U"),
+        (1.147e-8, "1", "0"),
+    ];
+    let rows: Vec<Vec<&str>> = shown
+        .out
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .filter(|words| {
+            words.len() == 3 && words[0].contains("e-") || words.first() == Some(&"0.000000000e+00")
+        })
+        .collect();
+    assert_eq!(rows.len(), expected.len(), "{}", shown.out);
+    for (row, (time, da, db)) in rows.iter().zip(expected) {
+        assert!((row[0].parse::<f64>().unwrap() - time).abs() < 2e-13, "{row:?}");
+        assert_eq!(row[1..], [da, db], "{row:?}");
+    }
+    assert!(shown.out.contains("    da                  : d    ,     7\n"), "{}", shown.out);
+}
+
+#[test]
+fn waveform_viewers_get_a_value_change_dump() {
+    let (_, shown) = run(DIGITAL, "tran 0.1n 3n\neprvcd da ob");
+    assert_eq!(shown.errors, [""; 0]);
+    let start = "$timescale 1 fs $end\n$var wire 1 ! da $end\n$var real 1 \" ob $end\n\
+                 $enddefinitions $end\n$dumpvars\n0!\nr2 \"\n$end\n#";
+    let text = shown.out.split_once("$timescale").unwrap().1;
+    assert!(format!("$timescale{text}").starts_with(start), "{text}");
+    assert!(text.contains("\nx!\n#") && text.contains("\n1!\n#"), "{text}");
+}
+
+#[test]
+fn two_ports_are_written_for_other_programs() {
+    let folder = std::env::temp_dir().join(format!("ohmic-s2p-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let circuit = "Series resistor\nV1 a 0 dc 0 ac 1 portnum 1\nV2 b 0 dc 0 ac 0 portnum 2\n\
+                   R1 a b 50\n";
+    let script = format!(
+        "cd {}\nwrs2p Early.s2p\nsp lin 2 1meg 2meg\nwrs2p Two.s2p\nwrs2p",
+        folder.display()
+    );
+    let (_, shown) = run(circuit, &script);
+    assert_eq!(shown.errors.len(), 1, "{:?}", shown.errors);
+    let text = std::fs::read_to_string(folder.join("Two.s2p")).unwrap();
+    assert_eq!(text, std::fs::read_to_string(folder.join("s_param.s2p")).unwrap());
+    std::fs::remove_dir_all(&folder).unwrap();
+    let rows: Vec<Vec<f64>> = text
+        .lines()
+        .filter(|line| !line.starts_with(['!', '#']))
+        .map(|line| line.split_whitespace().map(|word| word.parse().unwrap()).collect())
+        .collect();
+    assert!(text.contains("# Hz S RI R 50\n"), "{text}");
+    assert_eq!(rows.len(), 2);
+    // Reflection 1/3 and transmission 2/3.
+    for (value, expected) in rows[0][1..].iter().zip([1.0, 0.0, 2.0, 0.0, 2.0, 0.0, 1.0, 0.0]) {
+        assert!((value - expected / 3.0).abs() < 1e-9, "{rows:?}");
+    }
+}
