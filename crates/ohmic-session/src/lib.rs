@@ -34,7 +34,8 @@ use std::sync::Arc;
 use derived::DerivedSink;
 pub use ohmic_base::Dialect;
 pub use ohmic_base::Random;
-use ohmic_base::{Diagnostic, Severity, SimError, SimResult, SimWarning};
+use ohmic_base::{Diagnostic, Severity, SimError, SimResult, SimWarning, SourceId, Span};
+use ohmic_circuit::code::CIRCUIT_LIMIT;
 use ohmic_circuit::{Deck, StepTarget, TEMPERATURE};
 use ohmic_device::{AnalysisSpec, DcSweep};
 use ohmic_results::{MemorySink, Observer, Progress, Run, Warnings};
@@ -202,6 +203,9 @@ impl Session {
         // A script runs its own analyses on the netlist above the blocks.
         let count = if self.changes.replace_analyses { 0 } else { self.deck.alterations.len() };
         let mut is_complete = true;
+        // Every version stays in memory, so the limit is for all together.
+        let limit = self.context.limits.elements;
+        let mut elements = self.deck.elements;
         for alteration in 1..=count {
             let (version, found) = self.version(alteration, self.overrides.clone());
             for mut diagnostic in found.diagnostics {
@@ -219,6 +223,15 @@ impl Session {
                 loaded.diagnostics.push(diagnostic);
             }
             is_complete &= version.is_some();
+            elements += version.as_ref().map_or(0, |version| version.deck.elements);
+            if elements > limit {
+                let message = format!(
+                    "the netlist and its `.alter` blocks have more than {limit} elements together"
+                );
+                let start = Span::new(SourceId(0), 0, 0);
+                loaded.diagnostics.push(Diagnostic::error(CIRCUIT_LIMIT, message, start));
+                return None;
+            }
             versions.altered.extend(version.map(|version| version.deck));
         }
         for spec in std::iter::once(&self.deck).chain(&versions.altered).flat_map(|d| &d.analyses) {

@@ -60,6 +60,8 @@ const CELSIUS: f64 = 273.15;
 pub struct Deck {
     /// The compiled circuit.
     pub circuit: Circuit,
+    /// How many elements it has, those within subcircuits included.
+    pub elements: usize,
     /// The analyses in the order written.
     pub analyses: Vec<AnalysisSpec>,
     /// `.meas` statements: the text after the keyword, and where it is.
@@ -269,6 +271,7 @@ fn build(
     });
     Some(Deck {
         circuit,
+        elements: elaborator.elements.len(),
         derived,
         analyses: requests.analyses,
         measures: requests.measures,

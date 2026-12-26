@@ -117,6 +117,13 @@ fn large_circuits_and_sweeps_are_refused() {
     assert!(problems(sweep).contains("25 points"));
     let sweep = "t\nR1 a 0 1\nV1 a 0 1\n.step r1 1 1000000 1\n.op\n";
     assert!(problems(sweep).contains("more than 40 values"));
+    // Each version is small enough, but all of them stay in memory.
+    let resistors: String = (0..300).map(|k| format!("R{k} a 0 1\n")).collect();
+    let versions = format!(
+        "t\n.options dialect=hspice\nV1 a 0 1\n{resistors}.op\n{}",
+        ".alter\nV1 a 0 2\n".repeat(5)
+    );
+    assert!(problems(&versions).contains("more than 1000 elements together"));
     let files = json!({ "a": ".include b\n.include b\n", "b": ".include c\n.include c\n",
         "c": "R1 a 0 1\n".repeat(900) });
     let checked = server
