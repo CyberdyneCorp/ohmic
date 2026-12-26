@@ -150,18 +150,29 @@ impl Session {
     /// Runs one analysis. Operating points, `.dc` and `.tran` get a column for
     /// each output in [`Deck::derived`].
     pub fn run(&mut self, analysis: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
+        self.with_derived(analysis, run, |session, run| session.solve(analysis, run))
+    }
+
+    /// Lets `work` write the results of `analysis`, and adds the outputs in
+    /// [`Deck::derived`] to them.
+    fn with_derived(
+        &mut self,
+        analysis: &AnalysisSpec,
+        run: &mut Run<'_>,
+        work: impl FnOnce(&mut Self, &mut Run<'_>) -> SimResult<()>,
+    ) -> SimResult<()> {
         let sweeps: &[DcSweep] = match analysis {
             AnalysisSpec::Dc(sweeps) => sweeps,
             AnalysisSpec::Op | AnalysisSpec::Tran { .. } => &[],
-            _ => return self.solve(analysis, run),
+            _ => return work(self, run),
         };
         if self.deck.derived.is_empty() {
-            return self.solve(analysis, run);
+            return work(self, run);
         }
         let reader = RowReader::new(self, sweeps);
         let mut sink = DerivedSink::new(&mut *run.sink, reader);
         let mut run = Run { sink: &mut sink, observer: &mut *run.observer, cancel: run.cancel };
-        self.solve(analysis, &mut run)
+        work(self, &mut run)
     }
 
     fn solve(&mut self, analysis: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
@@ -375,9 +386,9 @@ impl Session {
             let mut run = Run { sink: &mut sink, observer: &mut observer, cancel: settings.cancel };
             let solved = solved.as_ref().filter(|_| matches!(spec, AnalysisSpec::Op));
             let result = match solved {
-                Some(Solved { point, .. }) => {
-                    ohmic_engine::write_operating_point(&self.deck.circuit, point, &mut run)
-                }
+                Some(Solved { point, .. }) => self.with_derived(&spec, &mut run, |session, run| {
+                    ohmic_engine::write_operating_point(&session.deck.circuit, point, run)
+                }),
                 None => self.run(&spec, &mut run),
             };
             let device = solved.map(|solved| solved.device.to_owned());
