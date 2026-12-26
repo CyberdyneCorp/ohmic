@@ -68,6 +68,7 @@ radians per second, from the smallest to the largest.
 - A root that is both a pole and a zero is listed in both, for example that of a part the output does not feel.
 - The matrix is handled as a whole: a circuit may have up to 1500 nodes and branches. 300 take about half a second, and
   700 about five.
+- Stages that do not act back on one another, such as the factors of a `laplace` source, are solved one by one.
 - Single roots are right to about 10 digits, also when they lie many decades apart. The exception is a root set by a
   conductance that is lost beside a larger one at the same node, such as a leak of 1e12 ohms next to 1 ohm. A root of multiplicity `m` splits
   into a cluster with a relative width near 1e-15 to the power `1/m`: 1e-5 for three equal poles is not a mistake.

@@ -270,6 +270,33 @@ fn poles_and_zeros_are_found() {
 
 /// A squared sine is a constant and its second harmonic, which the filter
 /// passes with different factors.
+/// The stages of a function differ much in gain and speed, and still each zero
+/// is that of its own factor.
+#[test]
+fn zeros_of_many_factors_keep_their_digits() {
+    let zeros = [0.144, 1.21, 2.18, 2.95, 6.56, 11.6, 12.5, 14.8, 29.4];
+    let above: Vec<String> = [3, 5, 8, 6, 1, 7, 4, 2, 0]
+        .iter()
+        .rev()
+        .map(|&at: &usize| format!("(1+s/{})", zeros[at]))
+        .collect();
+    let below = [(0.035, 9.7), (0.2, 17.4), (33.7, 9.0), (0.044, 15.0)]
+        .map(|(w, q)| format!("(1+s/{}+(s/{w})^2)", w * q));
+    let table = run(
+        "pspice",
+        &format!(
+            "V1 a 0 AC 1\nR1 a 0 1k\nR2 b 0 1k\n\
+             E1 b 0 LAPLACE {{V(a)}} = {{{}/({}*(1+s/1.52))}}\n.pz a 0 b 0 vol zer",
+            above.join("*"),
+            below.join("*"),
+        ),
+    );
+    for (index, zero) in zeros.iter().enumerate() {
+        let found = column(&table, &format!("zero({})", index + 1));
+        assert!((found[0] + zero).abs() < 1e-10 * zero && found[1] == 0.0, "{found:?} {zero}");
+    }
+}
+
 #[test]
 fn harmonic_balance_filters_each_harmonic() {
     let body = "V1 a 0 SIN(0 1 1k)\nR1 a 0 1k\nR2 b 0 1\n\

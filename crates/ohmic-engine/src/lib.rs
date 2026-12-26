@@ -7,6 +7,7 @@
 
 mod ac;
 mod batch;
+mod blocks;
 mod breakpoints;
 mod curvature;
 mod dc;
