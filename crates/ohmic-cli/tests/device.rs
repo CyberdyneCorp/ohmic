@@ -3,7 +3,6 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
 use std::io::Write;
-use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 /// An amplifier whose operating point needs several iterations everywhere.
@@ -51,6 +50,7 @@ fn sweep(device: &str) -> Output {
 
 /// Whether the machine has no GPU. The skip is written past the test runner,
 /// which hides what a passing test prints.
+#[cfg(feature = "gpu")]
 fn skipped(run: &Output) -> bool {
     let missing = text(&run.stderr).contains("no GPU found");
     if missing {
@@ -61,6 +61,7 @@ fn skipped(run: &Output) -> bool {
     missing
 }
 
+#[cfg(feature = "gpu")]
 fn numbers(csv: &[u8]) -> Vec<Vec<f64>> {
     let rows = text(csv);
     let rows = rows.lines().skip(1).filter(|line| !line.is_empty());
@@ -107,7 +108,7 @@ fn json_names_the_device_of_every_analysis() {
 fn a_missing_gpu_is_an_error_that_leaves_the_results_alone() {
     let hidden =
         [("VK_DRIVER_FILES", "/nonexistent.json"), ("VK_ICD_FILENAMES", "/nonexistent.json")];
-    let output = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kept.csv");
+    let output = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("kept.csv");
     std::fs::write(&output, "earlier results").unwrap();
     let args = ["run", "-", "-o", output.to_str().unwrap(), "--device", "gpu"];
     let run = ohmic(&args, AMPLIFIER, &hidden);
