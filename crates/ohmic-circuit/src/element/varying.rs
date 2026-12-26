@@ -120,7 +120,9 @@ impl Elaborator {
             }
             Varying::Content(flux) => (self.of_itself(&flux, &current), Gives::Flux),
         };
-        let ends = self.add_parasitics(&parts, ends, &around, Some(copies))?;
+        // Those around it also count the copies of the subcircuit.
+        let all = self.scopes[parts.scope].multiplier * copies;
+        let ends = self.add_parasitics(&parts, ends, &around, Some(all))?;
         self.add_expression(parts, ends, Arc::new(expr), gives, params).map(Ok)
     }
 

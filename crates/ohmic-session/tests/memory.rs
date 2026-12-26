@@ -180,3 +180,13 @@ fn inductors_whose_value_depends_on_their_current_are_not_coupled() {
     let (session, loaded) = Session::parse(PathBuf::from("test.cir"), text.to_owned(), &[]);
     assert!(session.is_none(), "{:?}", loaded.diagnostics);
 }
+
+#[test]
+fn copies_of_a_subcircuit_share_the_current() {
+    // Three of two inductors in parallel, each with its resistor.
+    let s = Complex64::new(0.0, W);
+    let body = "I1 0 a ac 1\nR9 a 0 1meg\nX1 a sub m=3\n.subckt sub a\n\
+                L1 a 0 Flux=1m*(x+0*x*x) Rser=2 m=2\n.ends\n.ac lin 1 1k 1k";
+    let expected = 1.0 / (6.0 / (2.0 + s * 1e-3) + 1e-6);
+    close(phasor(&run("ltspice", body), "v(a)"), expected);
+}
