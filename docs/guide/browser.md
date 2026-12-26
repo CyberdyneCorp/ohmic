@@ -35,6 +35,24 @@ are not drawn; a note names them. A netlist with an error is not drawn.
 
 An error leads to its place: a button in the results shows the component, another the line.
 
+## Moving charges
+
+After a run with `.tran`, charges move along the wires in slow motion, in the direction of the conventional current, from
+plus to minus. The colour of a wire is its voltage: grey at 0 V, orange above, blue below. Below the sheet are play and
+pause, a slider for the time, how much time passes in a second, and repeat. The values on the sheet are those of this
+time, and a line marks it in the oscilloscope. With `.op` alone the charges move steadily; other
+analyses have nothing to show. With `.step` you see the first point.
+
+**The speed is not in proportion to the current** at first: ten times the current looks 1.6 times as fast, so that
+the base current of a transistor and the current of its supply are both visible. Choose **True speeds** to compare
+currents by eye. Charges that hardly move are faint.
+
+The button **Show currents**, or the key C on the sheet, turns this off and on, and the browser remembers it. It
+starts off if your system asks for less motion. Wires that form a loop share the current by their length. The op-amp has no
+supply pins, so its output current comes from inside of it. A part that is a box shows its currents outside only. The
+currents of transmission lines and digital parts are not known, nor those of parts that you add as statements instead of
+drawing them. They leave the sheet at the label of the net; a net without a label then shows no charges, and a note says so.
+
 ## Oscilloscope
 
 | View | Shows |

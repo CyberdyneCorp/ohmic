@@ -115,6 +115,13 @@ export function statementOf(component: SchematicComponent, node: (pin: string) =
   });
 }
 
+/** Where a pin is among the nodes of the statement, from 0. A node can be there more than once. */
+export function placesOf(component: SchematicComponent, pin: string): number[] {
+  const { pins } = shapeOf(component);
+  const nodes = [...valueOf(component, "statement").matchAll(PLACE)].filter(([, place]) => place !== "$");
+  return nodes.flatMap(([, place], index) => (pins[Number(place) - 1]?.name === pin ? [index] : []));
+}
+
 /** What the statement says besides its nodes. */
 export const summaryOfBlock = (component: SchematicComponent): string =>
   valueOf(component, "statement")

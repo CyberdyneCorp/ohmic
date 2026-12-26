@@ -147,6 +147,10 @@ impl ResultSink for DerivedSink<'_> {
         self.inner.row(&self.row)
     }
 
+    fn terminal_currents(&mut self, at: f64, currents: &[f64]) -> SimResult<()> {
+        self.inner.terminal_currents(at, currents)
+    }
+
     fn end(&mut self) -> SimResult<()> {
         self.inner.end()
     }

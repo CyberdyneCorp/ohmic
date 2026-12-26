@@ -8,6 +8,7 @@ use ohmic_results::{Observer, Progress, Run, Table, Warnings};
 use ohmic_session::{Save, Session, SourceFile, Variation};
 
 use crate::compile::{Compiled, Plan, Request, compile};
+use crate::currents::CurrentLog;
 use crate::event::{Event, Message, messages};
 use crate::plan::check_points;
 use crate::sink::{Ledger, PATIENCE, PageSink};
@@ -145,7 +146,10 @@ impl Runner<'_> {
         let deck = session.deck();
         let (saves, keep) =
             (deck.saves.clone(), !deck.measures.is_empty() || !deck.fourier.is_empty());
-        let mut sink = PageSink::new(self.host, &mut self.ledger, &saves, (point, analysis), keep);
+        let detached = deck.circuit.detached.as_deref().filter(|_| point == 0);
+        let currents = detached.map(|detached| CurrentLog::new(&detached.terminals));
+        let place = (point, analysis);
+        let mut sink = PageSink::new(self.host, &mut self.ledger, &saves, place, keep, currents);
         let mut watcher = Watcher {
             host: self.host,
             point,

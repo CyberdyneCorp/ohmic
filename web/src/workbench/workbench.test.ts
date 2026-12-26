@@ -406,3 +406,65 @@ test("a drawing of a netlist that changed meanwhile is not used", async () => {
   expect(text().value).toBe("Newer");
   expect(bench.getCircuit().schematic).toBeUndefined();
 });
+
+/** What the last simulation was asked for. */
+const asked = () => simulator.run.mock.lastCall?.[0] as { currents?: boolean };
+const currentsButton = () =>
+  element.querySelector('[aria-label="Show currents"]') as HTMLButtonElement;
+
+test("the simulator gives currents only for a drawing that shows them", async () => {
+  bench.open({ kind: "schematic", schematic: drawing }, { run: true });
+  expect(asked().currents).toBe(true);
+  currentsButton().click();
+  bench.run();
+  expect(asked().currents).toBe(false);
+  bench.open(divider, { run: true });
+  expect(asked().currents).toBe(false);
+  expect(part("schematic").textContent).toContain("does not come from this drawing");
+});
+
+test("turning the currents on runs the circuit once more if they are missing", async () => {
+  answer = { ...(await loadFixture("rc-step")), status: "done" };
+  bench.open({ kind: "schematic", schematic: drawing });
+  currentsButton().click();
+  bench.run();
+  await pause();
+  const runs = simulator.run.mock.calls.length;
+  currentsButton().click();
+  expect(simulator.run.mock.calls.length).toBe(runs + 1);
+  expect(asked().currents).toBe(true);
+  // This simulator never gives any, and is not asked over and over.
+  currentsButton().click();
+  currentsButton().click();
+  await pause();
+  expect(simulator.run.mock.calls.length).toBe(runs + 1);
+});
+
+test("a long simulation does not run again by itself for the currents", async () => {
+  answer = { ...(await loadFixture("rc-step")), status: "done" };
+  bench.open({ kind: "schematic", schematic: drawing });
+  currentsButton().click();
+  isSlow = true;
+  bench.run();
+  await vi.advanceTimersByTimeAsync(3000);
+  finish();
+  await pause();
+  const runs = simulator.run.mock.calls.length;
+  currentsButton().click();
+  await pause();
+  expect(simulator.run.mock.calls.length).toBe(runs);
+  expect(part("sch-flow-bar").textContent).toContain("Run the circuit to see them");
+});
+
+test("the drawing no longer says that the netlist is another one when it is not", async () => {
+  bench.open({ kind: "schematic", schematic: drawing });
+  bench.setLive(false);
+  const own = text().value;
+  type(`${own}* mine`);
+  expect(part("sch-flow-bar").textContent).toContain("does not come from this drawing");
+  type(own);
+  expect(part("sch-flow-bar").textContent).not.toContain("does not come from this drawing");
+  type(`${own}* mine`);
+  press("Use the drawing");
+  expect(part("sch-flow-bar").textContent).toContain("Run the circuit to see its currents.");
+});

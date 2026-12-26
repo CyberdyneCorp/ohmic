@@ -8,6 +8,7 @@ import type {
   SimulationEvent,
   SimulationResult,
   SimulationStatus,
+  TerminalCurrents,
   Waveform,
   WaveformSet,
 } from "../contracts";
@@ -106,6 +107,7 @@ export class ResultBuilder {
   readonly #tables: Table[] = [];
   /** Finished tables do not change, so their snapshots are kept. */
   readonly #finished = new Map<Table, WaveformSet>();
+  #currents: TerminalCurrents[] = [];
   #points: PointResult[] = [];
   #pointCount = 1;
   #status: SimulationStatus = "running";
@@ -149,6 +151,11 @@ export class ResultBuilder {
       case "rows":
         this.#tables[event.table]?.append(event);
         break;
+      case "currents": {
+        const { type: _type, ...currents } = event;
+        this.#currents = [...this.#currents, currents];
+        break;
+      }
       case "table-end": {
         const table = this.#tables[event.table];
         table?.end(event.complete);
@@ -186,6 +193,7 @@ export class ResultBuilder {
       progress: this.#progress,
       points: this.#points,
       sets: this.#tables.map((table) => this.#finished.get(table) ?? table.snapshot()),
+      currents: this.#currents,
     };
   }
 

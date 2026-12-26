@@ -16,6 +16,7 @@
 #[cfg(target_family = "wasm")]
 mod browser;
 mod compile;
+mod currents;
 mod event;
 mod files;
 mod outline;
@@ -26,7 +27,7 @@ mod sink;
 pub use compile::{Limits, Request};
 pub use event::{
     AnalysisInfo, CheckReport, Column, Event, FourierReport, HarmonicReport, MeasurementReport,
-    Message, Place, VariableInfo,
+    Message, Place, TerminalInfo, VariableInfo,
 };
 pub use outline::{ElementText, HiddenElement, NodeText, Outline, outline};
 pub use run::{Host, simulate};

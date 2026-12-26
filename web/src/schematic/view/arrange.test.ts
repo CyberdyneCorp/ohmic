@@ -14,8 +14,12 @@ interface Thing {
   box: Box;
 }
 
-/** Everything that covers something else, as pairs of names. */
-function collisions(document: SchematicDocument, show: (signal: string) => string): string[] {
+/**
+ * Everything that covers something else, as pairs of names. `later` is written over all
+ * values of parts and probes when the time has changed. The plates of nets rather stay on
+ * their wires than have this room.
+ */
+function collisions(document: SchematicDocument, show: (signal: string) => string, later?: string): string[] {
   const circuit = readCircuit(document);
   const { components, wires } = document;
   const probes = components.filter(({ kind }) => kind.endsWith("probe"));
@@ -27,7 +31,9 @@ function collisions(document: SchematicDocument, show: (signal: string) => strin
   );
   const { words, readings } = arrange(circuit, signals, show);
   const texts: Thing[] = components.flatMap(({ id }) =>
-    (words.get(id) ?? []).map((line) => ({ name: line.text, box: boxOfWords(line) })),
+    (words.get(id) ?? [])
+      .map((line) => ({ ...line, text: line.signal && later ? later : line.text }))
+      .map((line) => ({ name: line.text, box: boxOfWords(line) })),
   );
   const plates = readings.map((one) => ({ name: one.text, box: readingBox(one.text, one) }));
   const fixed: Thing[] = [
@@ -40,7 +46,7 @@ function collisions(document: SchematicDocument, show: (signal: string) => strin
       .map((one) => ({ name: `flag ${one.name}`, box: flagBox(one) })),
     ...probes.map((one) => {
       const signal = signals.get(one.id) ?? "";
-      return { name: signal, box: boxOfWords(probeWords(one, signal)) };
+      return { name: signal, box: boxOfWords(probeWords(one, later ?? signal)) };
     }),
   ];
   const lines = wires.map(({ from, to }) => ({
@@ -70,6 +76,8 @@ describe("no words cover anything", () => {
   test.each(SCHEMATIC_EXAMPLES)("$id", ({ document }) => {
     expect(collisions(document, () => "")).toEqual([]);
     expect(collisions(document, values)).toEqual([]);
+    const short = (signal: string) => (values(signal) === "" ? "" : "0 V");
+    expect(collisions(document, short, "-88.8 mV")).toEqual([]);
   });
 
   test("in a non-inverting amplifier with its resistor above the op-amp", () => {

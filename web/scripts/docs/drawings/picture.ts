@@ -6,8 +6,8 @@ import { findJunctions } from "../../../src/schematic/model/connectivity.ts";
 import { type Box, bodyOf, joinBoxes, pinsOf } from "../../../src/schematic/model/geometry.ts";
 import { readCircuit } from "../../../src/schematic/model/netlist.ts";
 import { arrange } from "../../../src/schematic/view/arrange.ts";
-import { boxOfWords, type Words } from "../../../src/schematic/view/labels.ts";
-import { drawComponent, drawWire, flagBox } from "../../../src/schematic/view/parts.ts";
+import { boxOfWords, flagBox, type Words } from "../../../src/schematic/view/labels.ts";
+import { drawComponent, drawWire } from "../../../src/schematic/view/parts.ts";
 import { UNIT } from "../../../src/schematic/view/symbols.ts";
 
 /** A part without a symbol of its own: a box with its name, between places where wires end. */

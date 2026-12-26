@@ -88,6 +88,8 @@ export interface Words {
   anchor: Anchor;
   /** The name is stronger than the rest. */
   strong: boolean;
+  /** What the text measures, if it is a value from the simulator. */
+  signal?: string;
 }
 
 /** From one line of words to the next, in grid steps. */

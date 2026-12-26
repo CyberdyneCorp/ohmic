@@ -18,6 +18,7 @@ import {
   drawReading,
   drawWire,
   readingBox,
+  writeValue,
 } from "./parts";
 import { probeWords } from "./probes";
 import { UNIT } from "./symbols";
@@ -38,9 +39,15 @@ export class Canvas {
   readonly viewport = new Viewport();
   readonly #svg = svg("svg", { "aria-hidden": "true", focusable: "false" });
   readonly #pattern: SVGPatternElement;
+  /** A second drawing in front, so that moving charges can go between the two. */
+  readonly #front = svg("svg", { class: "sch-front", "aria-hidden": "true", focusable: "false" });
   readonly #world = svg("g");
+  readonly #frontWorld = svg("g");
   readonly #drawing = svg("g");
+  readonly #plates = svg("g");
   readonly #overlay = svg("g");
+  /** Called when the drawing has another place or size on the sheet. */
+  onView: () => void = () => {};
   #arrangement: { circuit: Circuit; operating: OperatingValue[]; found: Arrangement } | null = null;
 
   constructor(hint: string) {
@@ -55,7 +62,9 @@ export class Canvas {
       svg("path", { class: "sch-grid-bold", d: "M0 0V50M0 0H50" }),
     );
     const sheet = svg("rect", { width: "100%", height: "100%", fill: `url(#${id})` });
-    this.#world.append(this.#drawing, this.#overlay);
+    this.#world.append(this.#drawing);
+    this.#frontWorld.append(this.#plates, this.#overlay);
+    this.#front.append(this.#frontWorld);
     this.#svg.append(svg("defs", {}, this.#pattern), sheet, this.#world);
     this.element = h(
       "div",
@@ -67,7 +76,13 @@ export class Canvas {
         "aria-describedby": hint,
       },
       this.#svg,
+      this.#front,
     );
+  }
+
+  /** Puts something between the drawing and what stands in front of it. */
+  insert(element: HTMLElement): void {
+    this.#front.before(element);
   }
 
   get size(): { width: number; height: number } {
@@ -104,8 +119,10 @@ export class Canvas {
     const { x, y, scale } = this.viewport.transform;
     const place = `translate(${x} ${y}) scale(${scale / UNIT})`;
     this.#world.setAttribute("transform", place);
+    this.#frontWorld.setAttribute("transform", place);
     this.#pattern.setAttribute("patternTransform", place);
     this.#svg.classList.toggle("far", scale < 9);
+    this.onView();
   }
 
   draw(
@@ -146,9 +163,17 @@ export class Canvas {
       const component = byId.get(problem.component ?? "");
       return component ? [drawProblem(component, problem)] : [];
     });
-    const plates = readings.map(({ text, ...at }) => drawReading(text, at));
-    const layers = [chosen, wires, junctions, components, marks, plates];
+    this.#plates.replaceChildren(...readings.map(({ text, signal, ...at }) => drawReading(text, signal, at)));
+    const layers = [chosen, wires, junctions, components, marks];
     this.#drawing.replaceChildren(...layers.map((layer) => svg("g", {}, ...layer)));
+  }
+
+  /** Writes other values where values are, such as those of another time. */
+  writeValues(valueOf: (signal: string) => OperatingValue | null): void {
+    for (const element of this.element.querySelectorAll<SVGElement>("[data-signal]")) {
+      const known = valueOf(element.dataset["signal"] ?? "");
+      if (known) writeValue(element, engineering(known.value, known.unit, 3));
+    }
   }
 
   /** Selecting or marking something does not move the words, so they are found once. */

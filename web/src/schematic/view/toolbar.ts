@@ -14,6 +14,17 @@ interface Command {
   run(): void;
   /** How the button looks now. */
   state?(): State;
+  /** Whether it stays pressed or not, and is no plain command. */
+  isSwitch?: boolean;
+  /** What else to know about it now, or an empty text. */
+  note?(): string;
+}
+
+/** The switch for the moving charges. */
+export interface CurrentsSwitch {
+  readonly isOn: boolean;
+  readonly reason: string;
+  toggle(): void;
 }
 
 export interface Toolbar {
@@ -23,7 +34,7 @@ export interface Toolbar {
 
 const unless = (possible: boolean): State => (possible ? null : "disabled");
 
-function commandsOf(session: Session): Command[][] {
+function commandsOf(session: Session, currents: CurrentsSwitch): Command[][] {
   const hasSelection = () => unless(session.selection.size > 0);
   const canTurn = () => unless(session.selection.size > 0 || session.tool.kind === "place");
   const tool = (kind: string) => () => (session.tool.kind === kind ? "pressed" : null);
@@ -35,6 +46,7 @@ function commandsOf(session: Session): Command[][] {
         key: "Esc",
         run: () => session.setTool({ kind: "select" }),
         state: tool("select"),
+        isSwitch: true,
       },
       {
         icon: "area",
@@ -42,6 +54,7 @@ function commandsOf(session: Session): Command[][] {
         key: "S",
         run: () => session.setTool({ kind: "area" }),
         state: tool("area"),
+        isSwitch: true,
       },
       {
         icon: "wire",
@@ -49,6 +62,7 @@ function commandsOf(session: Session): Command[][] {
         key: "W",
         run: () => session.setTool({ kind: "wire", from: null, first: null, done: [] }),
         state: tool("wire"),
+        isSwitch: true,
       },
     ],
     [
@@ -92,6 +106,17 @@ function commandsOf(session: Session): Command[][] {
         state: hasSelection,
       },
     ],
+    [
+      {
+        icon: "currents",
+        title: "Show currents",
+        key: "C",
+        run: () => currents.toggle(),
+        state: () => (currents.isOn ? "pressed" : null),
+        isSwitch: true,
+        note: () => currents.reason,
+      },
+    ],
   ];
 }
 
@@ -106,19 +131,23 @@ export function iconButton(name: IconName, title: string, key?: string): HTMLBut
   return button;
 }
 
-export function createToolbar(session: Session, showDrawings: () => void): Toolbar {
+export function createToolbar(
+  session: Session,
+  currents: CurrentsSwitch,
+  showDrawings: () => void,
+): Toolbar {
   const refreshers: (() => void)[] = [];
-  const groups = commandsOf(session).map((commands) => {
-    const buttons = commands.map(({ icon: name, title, key, run, state }) => {
+  const groups = commandsOf(session, currents).map((commands) => {
+    const buttons = commands.map(({ icon: name, title, key, run, state, isSwitch, note }) => {
       const button = iconButton(name, title, key);
       button.addEventListener("click", run);
       refreshers.push(() => {
         const now = state?.() ?? null;
         // Not `disabled`: that would take the focus away from the button.
         button.setAttribute("aria-disabled", String(now === "disabled"));
-        if (key && /^(Esc|S|W)$/.test(key)) {
-          button.setAttribute("aria-pressed", String(now === "pressed"));
-        }
+        if (isSwitch) button.setAttribute("aria-pressed", String(now === "pressed"));
+        // Screen readers read the title after the name.
+        if (note) button.title = [key ? `${title} (${key})` : title, note()].filter(Boolean).join(". ");
       });
       return button;
     });

@@ -4,6 +4,7 @@ use ohmic_base::{SimError, SimResult};
 use ohmic_results::{MemorySink, Part, ResultSink, Signal, Table, TableInfo};
 use ohmic_session::Save;
 
+use crate::currents::CurrentLog;
 use crate::event::{Column, Event, VariableInfo};
 use crate::run::Host;
 
@@ -59,6 +60,8 @@ pub(crate) struct PageSink<'a> {
     is_open: bool,
     /// Keeps the tables too, when something must be computed from them.
     memory: Option<MemorySink>,
+    /// The currents into the terminals, if the page asked for them.
+    currents: Option<CurrentLog>,
 }
 
 impl<'a> PageSink<'a> {
@@ -68,6 +71,7 @@ impl<'a> PageSink<'a> {
         saves: &'a [Save],
         (point, analysis): (usize, usize),
         keep: bool,
+        currents: Option<CurrentLog>,
     ) -> Self {
         Self {
             host,
@@ -81,6 +85,7 @@ impl<'a> PageSink<'a> {
             sent: host.now(),
             is_open: false,
             memory: keep.then(MemorySink::default),
+            currents,
         }
     }
 
@@ -152,6 +157,10 @@ impl<'a> PageSink<'a> {
             return Ok(());
         }
         self.flush()?;
+        if let Some(event) = self.currents.as_mut().and_then(|log| log.take(self.ledger.tables - 1))
+        {
+            self.emit(event)?;
+        }
         self.emit(Event::TableEnd { table: self.ledger.tables - 1, complete })
     }
 }
@@ -203,6 +212,13 @@ impl ResultSink for PageSink<'_> {
         }
         if self.count * size >= BATCH || self.host.now() - self.sent >= PATIENCE {
             self.flush()?;
+        }
+        Ok(())
+    }
+
+    fn terminal_currents(&mut self, at: f64, currents: &[f64]) -> SimResult<()> {
+        if let Some(log) = &mut self.currents {
+            log.add(at, currents);
         }
         Ok(())
     }

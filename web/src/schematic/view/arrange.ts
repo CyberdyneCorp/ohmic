@@ -19,6 +19,7 @@ import {
   placesForWords,
   type Words,
 } from "./labels";
+import { widthOfText } from "./lettering";
 import { readingBox } from "./parts";
 import { boxesOfProbe } from "./probes";
 
@@ -27,6 +28,8 @@ export type Show = (signal: string) => string;
 
 export interface Reading extends GridPoint {
   text: string;
+  /** What it measures. */
+  signal: string;
 }
 
 export interface Arrangement {
@@ -37,6 +40,13 @@ export interface Arrangement {
 }
 
 const NODE_READINGS = 40;
+/** Values change with time, and stay where they are. So they get the room of a long one. */
+const LONG_VALUE = "-88.8 mV";
+/** Most values need no more than this. */
+const SHORT_VALUE = "88.8 V";
+const wider = (text: string, other: string): string =>
+  widthOfText(text, false) < widthOfText(other, false) ? other : text;
+const widest = (text: string): string => wider(text, LONG_VALUE);
 /** Half the room that a wire takes across. */
 const WIRE = 0.2;
 /** Overlaps up to this area do not show. */
@@ -62,10 +72,14 @@ export function arrange(
     words.set(part.id, own);
   }
   for (const part of parts) {
-    const text = show(`i(${lowerName(elementName(part))})`);
+    const signal = `i(${lowerName(elementName(part))})`;
+    const text = show(signal);
     const own = words.get(part.id) ?? [];
     if (text === "") continue;
-    words.set(part.id, [...own, room.choose(placesForValue(part, own, text), (one) => [boxOfWords(one)])]);
+    const place = room.choose(placesForValue(part, own, text), (one) => [
+      boxOfWords({ ...one, text: widest(text) }),
+    ]);
+    words.set(part.id, [...own, { ...place, signal }]);
   }
   return { words, readings: nodeReadings(circuit, show, room) };
 }
@@ -74,7 +88,7 @@ export function arrange(
 function fixedBoxes(component: SchematicComponent, signal: string): Box[] {
   if (component.kind === "label") return [flagBox(component)];
   if (!component.kind.endsWith("probe")) return [bodyOf(component)];
-  return boxesOfProbe(component, signal);
+  return boxesOfProbe(component, signal && widest(signal));
 }
 
 function boxOfWire({ from, to }: Piece): Box {
@@ -92,14 +106,19 @@ function nodeReadings({ nets, names }: Circuit, show: Show, room: Room): Reading
     const name = names.get(net) ?? "";
     // A probe shows the voltage itself.
     const isProbed = net.pins.some(({ component }) => component.kind === "voltage-probe");
-    const text = name === "0" || isProbed ? "" : show(`v(${name})`);
-    const places = placesOnNet(net);
+    const signal = `v(${name})`;
+    const text = name === "0" || isProbed ? "" : show(signal);
     if (text === "") return [];
     // It may cover the wires that it is about.
     const own = new Set(net.wires.map(({ id }) => id));
-    const at = room.find(places, (place) => [readingBox(text, place)], own);
+    const find = (places: GridPoint[], least: string) =>
+      room.find(places, (place) => [readingBox(wider(text, least), place)], own);
+    // A place on a wire of the net counts more than room for the longest value:
+    // elsewhere the voltage would seem to be that of another net.
+    const along = placesAlong(net);
+    const at = find(along, LONG_VALUE) ?? find(along, SHORT_VALUE) ?? find(placesOnNet(net), "");
     // Better none than one that hides a part: the table of results has them all.
-    return at ? [{ text, ...at }] : [];
+    return at ? [{ text, signal, ...at }] : [];
   });
 }
 
@@ -112,23 +131,28 @@ const AROUND: [x: number, y: number][] = [
   ...[-1.3, 1.3].flatMap((y): [number, number][] => [[-3.7, y], [3.7, y]]),
 ];
 
-/** On the wires, the longest first, then close to them; beside a pin if there are none. */
-function placesOnNet({ wires, pins }: Net): GridPoint[] {
+/** On the wires, the longest first. */
+function placesAlong({ wires }: Net): GridPoint[] {
   const length = ({ from, to }: Piece) =>
     Math.abs(from.x - to.x) + Math.abs(from.y - to.y) + (from.y === to.y ? 0.5 : 0);
   const longest = [...wires].sort((a, b) => length(b) - length(a));
-  const along = longest.flatMap(({ from, to }) =>
+  return longest.flatMap(({ from, to }) =>
     [0.5, 0.3, 0.7, 0.15, 0.85].map((share) => ({
       x: from.x + share * (to.x - from.x),
       y: from.y + share * (to.y - from.y),
     })),
   );
+}
+
+/** On the wires, then close to them; beside a pin if there are none. */
+function placesOnNet(net: Net): GridPoint[] {
+  const along = placesAlong(net);
   const close = along.flatMap(({ x, y }) => [
     ...[-0.95, 0.95].map((by) => ({ x, y: y + by })),
     ...[-2, 2].map((by) => ({ x: x + by, y })),
   ]);
   const beside = AROUND.flatMap(([dx, dy]) =>
-    pins.map(({ at }) => ({ x: at.x + dx, y: at.y + dy })),
+    net.pins.map(({ at }) => ({ x: at.x + dx, y: at.y + dy })),
   );
   return [...along, ...close, ...beside];
 }

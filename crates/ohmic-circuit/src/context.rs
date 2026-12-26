@@ -161,13 +161,22 @@ pub struct LoadContext {
     /// The program that the netlist was written for. Without one, the netlist
     /// decides with `.options dialect=...`, or else it is that of ngspice.
     pub dialect: Option<Dialect>,
+    /// Whether to prepare for reporting the current into every terminal. This
+    /// takes one more evaluation of the devices for every time point.
+    pub terminal_currents: bool,
 }
 
 /// Reads any file, for netlists of the person who runs the program.
 impl Default for LoadContext {
     fn default() -> Self {
         let cancel = CancelToken::default();
-        Self { files: Arc::new(AnyFile), limits: LoadLimits::default(), cancel, dialect: None }
+        Self {
+            files: Arc::new(AnyFile),
+            limits: LoadLimits::default(),
+            cancel,
+            dialect: None,
+            terminal_currents: false,
+        }
     }
 }
 
