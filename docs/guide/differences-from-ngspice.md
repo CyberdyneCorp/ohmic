@@ -47,6 +47,7 @@ These are errors that name the statement, unless noted.
 | `temp` and `dtemp` of a BSIM transistor | BSIM4 reads `dtemp` and does not use it; the others are errors | Applied |
 | BSIM4 conductances and capacitances in `.ac` and `.noise` | Not exactly the derivatives of its currents and charges: `gm` is up to 3 % off with `vtl`, and 14 % with `lambda` in 4.5; also those of the gate current into the bulk, and small capacitances in 4.5 | The derivatives |
 | BSIM4 with `tnoimod=1` | Adds nodes for source and drain, with 1 mΩ if they have no resistance, only for `.noise` | Always adds them |
+| BSIM4 parameters outside their range, such as `a2=1.1` | Moved to the limit in the first analysis only, and never with `paramchk=0` | Always moved to the limit |
 | BSIM4 with `diomod=0` and an exponent above 100 | The exponential grows without a limit | It goes on as a straight line |
 | `trnoise`, `trrandom` | Other values in every run | The same values every time `ohmic` runs, other ones in every analysis of a script. At all `.step` points they are the same |
 | Statements after `.end` | Read | Not read, with a warning |

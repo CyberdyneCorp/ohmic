@@ -85,10 +85,10 @@ impl Diffusion {
         let given = &instance.junctions;
         let gate_edge =
             if card.choices.perimeter_with_gate { size.weff_cj * size.fingers } else { 0.0 };
-        // Version 4.5 also takes a negative extent, as from a perimeter below
+        // Older versions also take a negative extent, as from a perimeter below
         // the width.
         let old = card.release == Bsim4::V4_5;
-        let least = if old { f64::NEG_INFINITY } else { 0.0 };
+        let least = |new: Bsim4| if card.release < new { f64::NEG_INFINITY } else { 0.0 };
         let one = |side,
                    area: Option<f64>,
                    perimeter: Option<f64>,
@@ -108,8 +108,8 @@ impl Diffusion {
                     .map_err(|message| device_error(name, message))?,
             };
             Ok(Self {
-                area: area.unwrap_or(own_area).max(least),
-                perimeter: perimeter.max(least),
+                area: area.unwrap_or(own_area).max(least(Bsim4::V4_7)),
+                perimeter: perimeter.max(least(Bsim4::V4_6)),
                 resistance: resistance.max(0.0),
             })
         };

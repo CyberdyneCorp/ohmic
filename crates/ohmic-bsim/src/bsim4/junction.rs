@@ -24,7 +24,7 @@ pub(super) struct Junction {
     diode: Diode,
     traps: [Option<Traps>; 3],
     charges: [Depletion; 3],
-    /// Parts whose extent is below zero, which only version 4.5 allows.
+    /// Parts whose extent is below zero, which versions 4.5 and 4.6 allow.
     negative: [bool; 3],
 }
 
@@ -145,7 +145,8 @@ impl Junction {
         let [volts] = Dual::variables([volts]);
         let parts = self.charges.iter().zip(self.negative);
         // As in ngspice, a negative extent only counts in the forward direction.
-        parts.filter(|(_, negative)| !(*negative && volts.value < 0.0))
+        parts
+            .filter(|(_, negative)| !(*negative && volts.value < 0.0))
             .fold(Dual::constant(0.0), |sum, (part, _)| sum + part.charge(volts))
     }
 }

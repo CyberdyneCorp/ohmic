@@ -249,6 +249,14 @@ const REFERENCES: &[Reference] = &[
         currents: [4.883328e-8, 0.0, -4.883358e-8, 3.000000e-13],
         charging: [1.993588e-15, 5.561377e-16, 5.535458e-16, 3.931946e-15, 1.987648e-15],
     },
+    Reference {
+        card: "nmos version=4.6.5 dmcg=5n dmci=2n dmcgt=10n jss=1m jsd=1m",
+        instance: "w=2u l=0.09u",
+        temp: 100.0,
+        at: [0.5, 0.3, 0.0, 0.5],
+        currents: [1.138998e-7, 0.0, -1.139003e-7, 5.000000e-13],
+        charging: [2.105308e-15, 5.596757e-16, 5.535415e-16, 2.234030e-15, 1.103149e-15],
+    },
 ];
 
 /// Card, size, voltages, and the noise of the drain current in A²/Hz at 1 Hz
