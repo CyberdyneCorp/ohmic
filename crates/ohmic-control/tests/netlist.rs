@@ -505,3 +505,13 @@ fn circuits_that_type_themselves_come_to_an_end() {
     assert!(shown.errors[0].contains("20 levels"), "{:?}", shown.errors);
     assert!(shown.out.ends_with("done\n"), "{}", shown.out);
 }
+
+/// A command of the script runs its analysis alone, whatever the netlist asks for.
+#[test]
+fn periodic_analyses_of_the_netlist_do_not_run_with_a_command() {
+    for statement in [".pss 100k 50u out 50 3", ".hb 100k 3"] {
+        let circuit = format!("{PULSE}{statement}\n");
+        let (_, shown) = run(&circuit, "op\necho $plots");
+        assert_eq!((shown.out.trim(), shown.errors.len()), ("const op1", 0), "{statement}");
+    }
+}
