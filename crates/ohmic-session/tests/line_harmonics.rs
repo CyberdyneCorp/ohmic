@@ -113,3 +113,12 @@ fn other_periodic_analyses_refuse_lines() {
         assert!(error.contains(message), "{analysis}: {error}");
     }
 }
+
+/// This once ended the program.
+#[test]
+fn lines_beside_digital_parts_are_refused() {
+    let digital = "A1 [e] [level] ad\n.model ad adc_bridge\n";
+    let circuit = format!("V1 in 0 sin(0 1 100meg)\n{ENDS}{LINES}{digital}");
+    let error = run(&format!("{circuit}.hb 100meg 4")).unwrap_err();
+    assert!(error.contains("do not support digital parts"), "{error}");
+}
