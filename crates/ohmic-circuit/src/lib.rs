@@ -23,6 +23,7 @@ mod request;
 mod scope;
 mod source;
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -312,12 +313,26 @@ fn build_code_models(
     let drafts = std::mem::take(&mut elaborator.code_drafts);
     let instances: Vec<CodeInstance> = drafts.into_iter().map(|draft| draft.instance).collect();
     let read = |name: &str| sources.read_beside(name);
-    let stop_time = elaborator.requests.analyses.iter().filter_map(|analysis| match analysis {
+    let is_meter = |instance: &CodeInstance| matches!(&*instance.model.kind, "cmeter" | "lmeter");
+    // What these find may depend on the temperature.
+    elaborator.scopes.used_temperature |= instances.iter().any(is_meter);
+    let options = elaborator.options.clone();
+    let scratch = RefCell::new(elaborator.layout.clone());
+    let size_of =
+        |spec: &ElementSpec| ohmic_models::storage_size(spec, &options, &mut *scratch.borrow_mut());
+    let analyses = &elaborator.requests.analyses;
+    let stop_time = analyses.iter().filter_map(|analysis| match analysis {
         AnalysisSpec::Tran { stop, .. } => Some(*stop),
         _ => None,
     });
-    let surroundings =
-        Surroundings { elements: specs, stop_time: stop_time.reduce(f64::max), read_file: &read };
+    let is_at_rest = |analysis| matches!(analysis, &AnalysisSpec::Op | &AnalysisSpec::Dc(_));
+    let surroundings = Surroundings {
+        elements: specs,
+        size_of: &size_of,
+        stop_time: stop_time.reduce(f64::max),
+        always_at_rest: analyses.iter().all(is_at_rest),
+        read_file: &read,
+    };
     match ohmic_event::build(&instances, layout, surroundings) {
         Ok(built) => {
             batches.extend(built.batches);

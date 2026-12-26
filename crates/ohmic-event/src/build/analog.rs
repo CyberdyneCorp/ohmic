@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use ohmic_base::{DriveSlot, SimResult, Unknown};
 
-use super::{Builder, CodeInstance};
+use super::{Builder, CodeInstance, Surroundings};
 use crate::analog::{self, Block, Output, Terminal};
 use crate::bridge::Sense;
 use crate::catalogue::Connection;
@@ -336,7 +336,10 @@ impl Builder<'_> {
             }
             reader.ignore(&["delay"]);
             let least = reader.number("delmin", 0.0)?;
-            let Some(most) = reader.optional("delmax")?.or(self.surroundings.stop_time) else {
+            let Surroundings { stop_time, always_at_rest, .. } = self.surroundings;
+            // A delay that nobody sees may have any limit.
+            let usual = stop_time.or(always_at_rest.then_some(least));
+            let Some(most) = reader.optional("delmax")?.or(usual) else {
                 return reader
                     .error("`delmax` is missing, and there is no `.tran` to take it from");
             };
@@ -377,12 +380,12 @@ impl Builder<'_> {
         let Some(&Connection::Voltage([node, _])) = instance.ports[0].first() else {
             return Ok(());
         };
-        let found = if instance.model.kind == "cmeter" {
-            meter::capacitance(self.surroundings.elements, node)
+        let Surroundings { elements, size_of, .. } = self.surroundings;
+        let value = if instance.model.kind == "cmeter" {
+            meter::capacitance(elements, size_of, node)?
         } else {
-            meter::inductance(self.surroundings.elements, node)
+            meter::inductance(elements, size_of, node)?
         };
-        let value = found.map_err(|message| device_error(&instance.name, message))?;
         let law = analog::Law::Sum { terms: Vec::new(), out_gain: 0.0, out_offset: gain * value };
         let terminal = self.output_at(instance, 1)?;
         let name = instance.name.clone();

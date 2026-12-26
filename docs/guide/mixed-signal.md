@@ -41,6 +41,11 @@ A5 [a ~b]  pulse gate
 A `%` applies up to the end of its port. Without one, digital ports use digital nodes and analog ports use
 voltages; where the tables name another type, that one is the default.
 
+A subcircuit with a multiplier, as in `X1 a cell m=2`, cannot contain a port of the types `%i`, `%id`, `%g`, `%gd`,
+`%h` or `%hd`. This is an error, since the current would have to be multiplied. It leaves out `aswitch`, `pswitch`,
+`ilimit`, `zener`, `lcouple`, `core`, `capacitoric` and `inductoric`, which always have such a port. Write several `X`
+elements instead.
+
 A node is digital or analog, never both. To connect the two sides use an `adc_bridge` or `dac_bridge`.
 Expressions cannot read digital nodes.
 
@@ -133,9 +138,11 @@ per square root of a hertz. Their power grows by `1 + (noise_corner / f)^noise_e
   `denormalized_freq`, in radians per second.
 - At the operating point, and at the start of a transient, the integrators of `s_xfer` have the values in `int_ic`,
   or zero, and that of `int` has `out_ic`. A low-pass filter therefore starts at zero whatever its input is.
-- An `int` at its limit stops, so it leaves the limit as soon as the input changes its sign.
+- An `int` stops once it has passed its limit by `limit_range`, whatever the time step. When the input changes its sign
+  the output leaves the limit as soon as the integral has made up for that.
 - A `delay` with `has_delay_cnt=true` goes from `delmin` to `delmax` while `cntrl` goes from 0 to 1. Without `delmax`
-  it takes the stop time of `.tran`. The port `cntrl` can be left out otherwise. `.pz` rejects a `delay`.
+  it takes the stop time of `.tran`, or of the `tran` that a [script](scripts.md) runs; `.op` and `.dc` need neither.
+  Without `has_delay_cnt` the port `cntrl` can be left out. `.pz` rejects a `delay`.
 - `d_dt` can ring from step to step after a sharp bend of its input, as the current of a capacitor does.
   `.options method=gear` stops that.
 
@@ -168,8 +175,9 @@ waits for a falling clock. With `retrig=true` a clock edge during the pulse star
 | `capacitoric`, `inductoric` | cap `%hd`, ind `%gd` | `c` or `l`, which holds `ic` at the operating point |
 | `cmeter`, `lmeter` | in, out | The sum of all capacitors at a node, or the inductance of all inductors there in parallel, times `gain` |
 
-`cmeter` and `lmeter` count elements with a value in the netlist, also behind voltage sources of 0 V, before the
-analysis starts. They do not follow a later change by a sweep of the element or by `alter`.
+`cmeter` and `lmeter` count capacitors and inductors, also behind voltage sources of 0 V, before the analysis starts.
+They see what the simulation uses: the value with its model, `scale`, `m` and the temperature. They do not follow a
+later change by a sweep of the element or by `alter`.
 
 ```spice deck
 A transformer whose core saturates

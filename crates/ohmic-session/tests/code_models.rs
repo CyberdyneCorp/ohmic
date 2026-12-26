@@ -5,7 +5,7 @@
 
 use ohmic_base::{CancelToken, SimError};
 use ohmic_results::{Table, interpolate};
-use ohmic_session::{BatchSettings, Session};
+use ohmic_session::{BatchSettings, Changes, Session};
 
 /// Loads a netlist without its title and end, or returns what is wrong with it.
 fn load(text: &str) -> Result<Session, Vec<String>> {
@@ -203,8 +203,8 @@ R1 out 0 1k
     assert_eq!(found.err().unwrap(), ["the port `out` cannot be left open"]);
 }
 
-/// The integral passes the limit by the range, 0.1, to within a tenth of it. When the input changes
-/// its sign after 1 ms, the output leaves the limit at once.
+/// The integral passes the limit by the range, 0.1. When the input changes its sign after 1 ms, it
+/// has to come back that far before the output is what it would be without a limit.
 #[test]
 fn an_integrator_does_not_wind_up() {
     let table = run("V1 in 0 pwl(0 1 1m 1 1.0001m -1)
@@ -221,7 +221,51 @@ R1 out 0 1k
         (1.6e-3, 0.0),
         (2.9e-3, -0.5),
     ] {
-        assert_close(at(&table, "v(out)", time), expected, 3e-3);
+        assert_close(at(&table, "v(out)", time), expected, 3e-4);
+    }
+}
+
+/// The steps are long, so that a rate from before the limit would show: half a step of it is 0.0375.
+/// ngspice 47 gives the same values.
+#[test]
+fn an_integrator_leaves_its_limit_on_time_with_any_step() {
+    for method in ["trap", "gear"] {
+        for (step, input, limits) in [
+            ("100u", "0 1", "out_lower_limit=-0.5 out_upper_limit=0.5"),
+            ("10u", "0 1", "out_lower_limit=-0.5 out_upper_limit=0.5"),
+            ("100u", "0 -1", "out_lower_limit=-0.5 out_upper_limit=0.5"),
+        ] {
+            let sign = if input == "0 1" { 1.0 } else { -1.0 };
+            let table = run(&format!(
+                "V1 in 0 pulse({input} 1m 1n 1n 1m 4m)
+A1 in o m
+R1 o 0 1k
+.model m int(in_offset={} gain=1000 out_ic={} {limits})
+.options method={method}
+.tran {step} 4m",
+                -0.25 * sign,
+                0.3 * sign
+            ));
+            for (time, expected) in
+                [(1e-3, 0.05), (1.4e-3, 0.35), (1.9e-3, 0.5), (2.2e-3, 0.45), (3e-3, 0.25)]
+            {
+                assert_close(at(&table, "v(o)", time), sign * expected, 1e-5);
+            }
+        }
+    }
+}
+
+/// Here the input leaves zero smoothly. The integral stands from the time at which it has reached
+/// the limit until the input changes its sign after 0.5 ms, and follows the cosine from there.
+#[test]
+fn an_integrator_leaves_its_limit_with_a_smooth_input() {
+    let table = run("V1 in 0 sin(0 1 1k)
+A1 in o m
+R1 o 0 1k
+.model m int(gain=6283.185307 out_lower_limit=-1.2 out_upper_limit=1.2 limit_range=1u)
+.tran 10u 1m 0 10u");
+    for (time, expected) in [(0.2e-3, 0.691), (0.4e-3, 1.2), (0.75e-3, 0.2), (0.9e-3, -0.609)] {
+        assert_close(at(&table, "v(o)", time), expected, 2e-3);
     }
 }
 
@@ -535,6 +579,45 @@ C1 x 0 10n
     assert_close(column(&table, "v(none)")[0], 1e15, 1.0);
 }
 
+/// What a meter shows is what the simulation uses. The numbers are those of ngspice 47, but for `m`,
+/// which it leaves out.
+#[test]
+fn meters_see_everything_that_changes_a_value() {
+    let elements = [
+        ("C1 a 0 1n scale=2", "c", 2.0),
+        ("C1 a 0 1n tc1=0.01 temp=127", "c", 2.0),
+        ("C1 a 0 1n tc1=0.01 dtemp=50 m=3", "c", 4.5),
+        ("C1 a 0 cm l=10u w=100u temp=77", "c", 2e-3),
+        ("C1 a 0 cd", "c", 3.0),
+        ("L1 a 0 1m scale=3", "l", 3.0),
+        ("L1 a 0 1m tc1=0.01 temp=127", "l", 2.0),
+        ("L1 a 0 1m m=2", "l", 0.5),
+    ];
+    let deck = |element: &str, model: &str, rest: &str| {
+        run(&format!(
+            "V1 in 0 1\nR1 in a 1k\n{element}\nA1 a o {model}\nR2 o 0 1k\n\
+             .model cm c(cj=1m tc1=0.02)\n.model cd c(cap=3n)\n\
+             .model c cmeter(gain=1e9)\n.model l lmeter(gain=1e3)\n{rest}"
+        ))
+    };
+    for (element, model, expected) in elements {
+        let table = deck(element, model, ".op");
+        assert_close(column(&table, "v(o)")[0], expected, 1e-9);
+    }
+    for (rest, expected) in [
+        (".temp 77\n.op", &[1.5][..]),
+        (".options tnom=17\n.op", &[1.1]),
+        (".dc temp 27 127 50", &[1.0, 1.5, 2.0]),
+    ] {
+        let table = deck("C1 a 0 1n tc1=0.01", "c", rest);
+        let found = column(&table, "v(o)");
+        assert_eq!(found.len(), expected.len());
+        found.iter().zip(expected).for_each(|(found, expected)| {
+            assert_close(*found, *expected, 1e-9);
+        });
+    }
+}
+
 /// The numbers are those of ngspice 47. The resistors at the output make no
 /// noise there, as voltage sources hold it.
 #[test]
@@ -596,7 +679,6 @@ fn wrong_models_are_explained() {
         ("a out", "delay(delay=-1)", "must not be negative"),
         ("a out", "delay(has_delay_cnt=true)", "needs a connection at the port `cntrl`"),
         ("a out a", "delay(has_delay_cnt=true)", "`delmax` is missing"),
-        ("a out", "cmeter()", "comes from a model"),
         ("[a] out", "mult()", "at least two inputs"),
         ("[(a 0)] (out 0)", "multi_input_pwl(x=[0 1] y=[0 1])", "at least two inputs"),
         ("[(a 0) (b 0)] (out 0)", "multi_input_pwl(x=[0 1] y=[0 1] model=\"xor\")", "not `xor`"),
@@ -610,11 +692,43 @@ fn wrong_models_are_explained() {
         ("a out", "gain(nonsense=1)", "no parameter `nonsense`"),
     ] {
         let found = load(&format!(
-            "V1 a 0 1\nC1 a 0 cm l=1u w=1u\nV2 b 0 1\nR1 out 0 1k\nA1 {ports} m\n.model m {model}\n\
-             .model cm c(cj=1m)\n.op"
+            "V1 a 0 1\nV2 b 0 1\nR1 out 0 1k\nA1 {ports} m\n.model m {model}\n.ac lin 1 1k 1k"
         ));
         let found = found.err().unwrap_or_else(|| panic!("{model} was accepted"));
         assert!(found.len() == 1 && found[0].contains(reason), "{model}: {found:?}");
+    }
+}
+
+/// A script may ask for the transient analysis later, which compiles the netlist again.
+#[test]
+fn a_delay_takes_the_stop_time_of_a_script() {
+    let deck = "V1 a 0 sin(0 1 1k)
+V2 c 0 0.1
+A1 a out c m
+R1 out 0 1k
+.model m delay(has_delay_cnt=true)";
+    let reason = "`delmax` is missing, and there is no `.tran` to take it from";
+    for (analysis, is_accepted) in
+        [("", true), (".op", true), (".dc v1 0 1 1", true), (".ac lin 1 1k 1k", false)]
+    {
+        let found = load(&format!("{deck}\n{analysis}")).err();
+        assert_eq!(found.is_none(), is_accepted, "{analysis}");
+        assert!(found.is_none_or(|found| found.len() == 1 && found[0].contains(reason)));
+    }
+    let changes = Changes {
+        replace_analyses: true,
+        statements: vec![".tran 5u 2m 0 5u".to_owned()],
+        ..Changes::default()
+    };
+    let text = format!("t\n{deck}\n.op\n.end\n");
+    let (session, _) = Session::parse_changed("deck.cir".into(), text, &[], &changes);
+    let cancel = CancelToken::default();
+    let mut points = session.unwrap().run_all(&BatchSettings::new(&cancel)).unwrap();
+    let table = points.remove(0).analyses.remove(0).tables.remove(0);
+    // A tenth of 2 ms.
+    for time in [0.1e-3_f64, 0.45e-3, 1.3e-3] {
+        let expected = (std::f64::consts::TAU * 1e3 * (time - 0.2e-3).max(0.0)).sin();
+        assert_close(at(&table, "v(out)", time), expected, 2e-3);
     }
 }
 

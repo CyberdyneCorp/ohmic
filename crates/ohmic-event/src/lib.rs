@@ -34,6 +34,6 @@ mod timer;
 mod timing;
 mod transfer;
 
-pub use build::{Built, CodeInstance, ReadFile, Surroundings, build};
+pub use build::{Built, CodeInstance, ReadFile, SizeOf, Surroundings, build};
 pub use catalogue::{Connection, PortInfo, PortKind, models, ports};
 pub use logic::{Level, State, Strength};

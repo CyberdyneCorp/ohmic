@@ -45,7 +45,8 @@ impl Bounds {
 /// The columns are the input and the integral. The first row is the output and
 /// the second belongs to the integral. This stops where the rounded limit
 /// becomes flat, so that the output leaves the limit as soon as the input
-/// changes its sign. The event side ends a time step there.
+/// changes its sign. The event side ends a time step there, as a corner:
+/// otherwise the next step would still carry the rate of the last one.
 #[derive(Clone, Debug)]
 pub(crate) struct Integrator {
     offset: f64,
@@ -82,7 +83,7 @@ impl Integrator {
         self.bounds.map(|Bounds { lower, upper, range }| Ends {
             lower: lower - range,
             upper: upper + range,
-            reach: range / 10.0,
+            reach: range / 1000.0,
         })
     }
 
@@ -400,10 +401,11 @@ mod tests {
         // Only where the integral was before the step counts.
         for (before, input, rate) in [
             (1.0, 1.0, 3.0),
-            (1.19, 1.0, 0.0),
-            (1.19, -1.0, -3.0),
-            (-1.19, -1.0, 0.0),
-            (-1.19, 1.0, 3.0),
+            (1.19, 1.0, 3.0),
+            (1.1999, 1.0, 0.0),
+            (1.1999, -1.0, -3.0),
+            (-1.1999, -1.0, 0.0),
+            (-1.1999, 1.0, 3.0),
         ] {
             let accepted = Some(vec![before]);
             let bench = Bench { time: 1.0, state: vec![0.0], accepted, ..Bench::default() };

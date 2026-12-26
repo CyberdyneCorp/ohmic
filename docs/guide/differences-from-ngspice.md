@@ -68,6 +68,7 @@ These are errors that name the statement, unless noted.
 | `climit` whose limits have crossed | 0 | Halfway between the limits. If they are closer than twice the range, this becomes half their distance |
 | `int` at its limit | A value that depends on the time step | The limit |
 | `int`, `d_dt` without limits | Error | No limit |
+| `cmeter`, `lmeter` of an element with `m` | Leave `m` out | Count every copy |
 | `ilimit` near zero current | The current drawn from a supply jumps at twice `i_source_range`, which can prevent an operating point; the range of the source limit is `i_sink_range` | No jump; each limit has its own range |
 | `oneshot` with `clear`, or triggered again while it falls | The output jumps | It moves within `fall_time` or `rise_time` |
 | `oneshot`, `square`, `triangle` | Corners lie at the ends of time steps | Corners lie where they belong |

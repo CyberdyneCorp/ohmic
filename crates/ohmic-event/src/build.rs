@@ -38,13 +38,21 @@ pub struct CodeInstance {
 /// Reads a file that a model names. The error is a reason ready to print.
 pub type ReadFile<'a> = &'a dyn Fn(&str) -> Result<String, String>;
 
+/// Finds the size of an element, or nothing if it stores no energy.
+pub type SizeOf<'a> = &'a dyn Fn(&ElementSpec) -> SimResult<Option<f64>>;
+
 /// What the models may ask about the rest of the netlist.
 #[derive(Clone, Copy)]
 pub struct Surroundings<'a> {
     /// All other elements, for the models that measure them.
     pub elements: &'a [ElementSpec],
+    /// The capacitance or inductance that an element has in the simulation, with
+    /// everything that changes its value.
+    pub size_of: SizeOf<'a>,
     /// The end of the longest transient analysis, if there is one.
     pub stop_time: Option<f64>,
+    /// Whether every analysis is at rest, where no delay has an effect.
+    pub always_at_rest: bool,
     /// How to read files.
     pub read_file: ReadFile<'a>,
 }

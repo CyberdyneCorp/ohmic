@@ -94,7 +94,7 @@ impl Timer {
     fn begin(&mut self, x: &[f64]) {
         match self {
             Self::Phase(phase) => phase.begin(),
-            Self::Margin(margin) => margin.accept(x),
+            Self::Margin(margin) => margin.begin(x),
             Self::Square(square) => square.begin(),
             Self::Pulse(pulse) => pulse.begin(x),
             Self::Line(line) => line.begin(x),
@@ -131,14 +131,16 @@ impl Timer {
         }
     }
 
-    fn accept(&mut self, start: f64, time: f64, x: &[f64]) {
+    /// Returns whether the equations change at `time`.
+    fn accept(&mut self, start: f64, time: f64, x: &[f64]) -> bool {
         match self {
+            Self::Margin(margin) => return margin.accept(x),
             Self::Phase(phase) => phase.accept(x),
-            Self::Margin(margin) => margin.accept(x),
             Self::Square(square) => square.accept(time, x),
             Self::Pulse(pulse) => pulse.accept(start, time, x),
             Self::Line(line) => line.accept(time, x),
         }
+        false
     }
 }
 
@@ -214,14 +216,16 @@ impl EventSide for Timed {
         timers.chain(digital).reduce(f64::min)
     }
 
-    fn accept(&mut self, time: f64, x: &[f64]) {
+    fn accept(&mut self, time: f64, x: &[f64]) -> bool {
+        let mut is_corner = false;
         if let Some(digital) = &mut self.digital {
-            digital.accept(time, x);
+            is_corner |= digital.accept(time, x);
         }
         for timer in &mut self.timers {
-            timer.accept(self.time, time, x);
+            is_corner |= timer.accept(self.time, time, x);
         }
         self.time = time;
+        is_corner
     }
 
     fn changes(&self) -> &[LevelChange] {

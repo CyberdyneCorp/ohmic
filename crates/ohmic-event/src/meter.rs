@@ -2,8 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use ohmic_base::Unknown;
+use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{ElementKind, ElementSpec};
+
+use crate::build::SizeOf;
 
 /// What `lmeter` shows without any inductor.
 const NO_INDUCTOR: f64 = 1e12;
@@ -41,44 +43,36 @@ fn joined(elements: &[ElementSpec], node: Unknown) -> BTreeSet<Unknown> {
     }
 }
 
-/// The elements with one end at the node, and how many of each are in parallel.
-fn attached(elements: &[ElementSpec], node: Unknown) -> impl Iterator<Item = (&ElementSpec, f64)> {
+/// The elements with one end at the node.
+fn attached(elements: &[ElementSpec], node: Unknown) -> impl Iterator<Item = &ElementSpec> {
     let nodes = joined(elements, node);
-    elements
-        .iter()
-        .filter(move |element| {
-            // An element between two of the nodes counts for neither.
-            element.terminals.iter().filter(|end| nodes.contains(end)).count() == 1
-        })
-        .map(|element| (element, element.params.number("m").unwrap_or(1.0)))
+    elements.iter().filter(move |element| {
+        // An element between two of the nodes counts for neither.
+        element.terminals.iter().filter(|end| nodes.contains(end)).count() == 1
+    })
 }
 
-/// The sum of all capacitances. The error is a reason ready to print.
-pub(crate) fn capacitance(elements: &[ElementSpec], node: Unknown) -> Result<f64, String> {
-    let mut sum = 0.0;
-    for (element, copies) in attached(elements, node) {
-        match element.kind {
-            ElementKind::Capacitor { value: Some(value) } => sum += copies * value,
-            ElementKind::Capacitor { value: None } => {
-                return Err(format!(
-                    "`cmeter` cannot measure `{}`, whose capacitance comes from a model",
-                    element.name
-                ));
-            }
-            _ => {}
-        }
-    }
-    Ok(sum)
+/// The sum of all capacitances.
+pub(crate) fn capacitance(
+    elements: &[ElementSpec],
+    size_of: SizeOf<'_>,
+    node: Unknown,
+) -> SimResult<f64> {
+    attached(elements, node)
+        .filter(|element| matches!(element.kind, ElementKind::Capacitor { .. }))
+        .try_fold(0.0, |sum, element| Ok(sum + size_of(element)?.unwrap_or(0.0)))
 }
 
 /// The inductance of all inductors in parallel.
-#[allow(clippy::unnecessary_wraps, reason = "the counterpart of `capacitance`")]
-pub(crate) fn inductance(elements: &[ElementSpec], node: Unknown) -> Result<f64, String> {
-    let sum: f64 = attached(elements, node)
-        .filter_map(|(element, copies)| match element.kind {
-            ElementKind::Inductor { value } => Some(copies / value),
-            _ => None,
-        })
-        .sum();
+pub(crate) fn inductance(
+    elements: &[ElementSpec],
+    size_of: SizeOf<'_>,
+    node: Unknown,
+) -> SimResult<f64> {
+    let sum = attached(elements, node)
+        .filter(|element| matches!(element.kind, ElementKind::Inductor { .. }))
+        .try_fold(0.0, |sum, element| {
+            SimResult::Ok(sum + size_of(element)?.map_or(0.0, f64::recip))
+        })?;
     Ok(if sum == 0.0 { NO_INDUCTOR } else { 1.0 / sum })
 }

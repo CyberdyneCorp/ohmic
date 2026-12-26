@@ -31,8 +31,16 @@ impl Margin {
         Some(start + (end - self.last) / (now - self.last) * (time - start))
     }
 
-    pub(super) fn accept(&mut self, x: &[f64]) {
+    pub(super) fn begin(&mut self, x: &[f64]) {
         self.last = x[self.unknown.index()];
+    }
+
+    /// Returns whether the integral has reached an end that it was not at.
+    pub(super) fn accept(&mut self, x: &[f64]) -> bool {
+        let Ends { lower, upper, reach } = self.ends;
+        let is_at_end = |value: f64| value >= upper - reach || value <= lower + reach;
+        let before = std::mem::replace(&mut self.last, x[self.unknown.index()]);
+        is_at_end(self.last) && !is_at_end(before)
     }
 }
 
@@ -51,8 +59,20 @@ mod tests {
             (0.0, -4.0, Some(12.5)),
             (4.0, 0.0, None),
         ] {
-            margin.accept(&[0.0, last]);
+            margin.begin(&[0.0, last]);
             assert_eq!(margin.inspect(10.0, 20.0, &[0.0, now]), end);
+        }
+    }
+
+    #[test]
+    fn reaching_an_end_is_a_corner() {
+        let ends = Ends { lower: -1.0, upper: 2.0, reach: 0.125 };
+        let mut margin = Margin::new(Unknown(1), ends);
+        margin.begin(&[0.0, 0.0]);
+        for (now, is_corner) in
+            [(1.8, false), (1.9, true), (2.0, false), (1.0, false), (-1.0, true), (-1.1, false)]
+        {
+            assert_eq!(margin.accept(&[0.0, now]), is_corner, "{now}");
         }
     }
 }
