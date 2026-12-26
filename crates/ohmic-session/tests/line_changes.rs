@@ -145,6 +145,9 @@ fn sensitivities_are_derivatives() {
     let pair = format!("{MORE_ENDS}{PAIR}");
     let coupled = format!("{MORE_ENDS}{COUPLED}");
     let hspice = ".options dialect=hspice\nT1 a 0 b 0 z0=50 td=2n l=0.5";
+    let pspice = ".options dialect=pspice\nT1 a 0 b 0 len=0.7 r=9 l=250n g=4m c=100p";
+    let table = ".options dialect=hspice\nW1 a 0 b 0 n=1 l=0.7 rlgcmodel=lo\n\
+                 .model lo w modeltype=rlgc n=1 lo=250n co=100p ro=9 go=4m";
     for (line, column_name, old, center) in [
         (LOSSLESS, "t1_z0", "z0=50", 50.0),
         (LOSSLESS, "t1_td", "td=1n", 1e-9),
@@ -155,6 +158,12 @@ fn sensitivities_are_derivatives() {
         (LOSSY, "o1:g", "g=4m", 4e-3),
         (LOSSY, "o1:c", "c=100p", 100e-12),
         (LOSSY, "o1:len", "len=0.7", 0.7),
+        (pspice, "t1_r", "r=9", 9.0),
+        (pspice, "t1_l", "l=250n", 250e-9),
+        (pspice, "t1_g", "g=4m", 4e-3),
+        (pspice, "t1_c", "c=100p", 100e-12),
+        (pspice, "t1_len", "len=0.7", 0.7),
+        (table, "w1_l", "l=0.7", 0.7),
         (SIMPLE, "y1_len", "len=0.7", 0.7),
         (SIMPLE, "y1:r", "r=9", 9.0),
         (&*pair, "p1:length", "length=0.7", 0.7),
