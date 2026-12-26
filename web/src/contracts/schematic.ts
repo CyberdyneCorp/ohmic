@@ -24,13 +24,16 @@ export type ComponentKind =
   | "switch"
   | "diode"
   | "zener"
+  | "led"
   | "npn"
   | "pnp"
   | "nmos"
   | "pmos"
   | "njf"
   | "pjf"
-  | "opamp";
+  | "opamp"
+  | "voltage-probe"
+  | "current-probe";
 
 export interface SchematicComponent {
   /** Unique within the document, and stable while it is edited. */
@@ -121,4 +124,6 @@ export interface SchematicProblem {
   message: string;
   /** What to mark in the drawing. */
   component: string | null;
+  /** The pin of `component` that it concerns, if it is only one. */
+  pin?: string;
 }
