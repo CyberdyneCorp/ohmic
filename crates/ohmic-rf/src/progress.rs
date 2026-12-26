@@ -1,5 +1,6 @@
 //! Progress of an analysis with several stages.
 
+use ohmic_base::SimWarning;
 use ohmic_results::{Observer, Progress};
 
 /// Reports the progress of one stage as a part of the whole.
@@ -31,29 +32,40 @@ impl Observer for Stage<'_> {
             other => self.observer.progress(other),
         }
     }
+
+    fn warning(&mut self, warning: &SimWarning) {
+        self.observer.warning(warning);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    struct Log(Vec<Progress>);
+    struct Log(Vec<Progress>, Vec<SimWarning>);
 
     impl Observer for Log {
         fn progress(&mut self, progress: &Progress) {
             self.0.push(progress.clone());
         }
+
+        fn warning(&mut self, warning: &SimWarning) {
+            self.1.push(warning.clone());
+        }
     }
 
     #[test]
     fn a_stage_scales_fractions_and_hides_its_end() {
-        let mut log = Log(Vec::new());
+        let mut log = Log(Vec::new(), Vec::new());
         let mut stage = Stage::new(&mut log, 0.5, 0.75);
         stage.progress(&Progress::Fraction(0.0));
         stage.progress(&Progress::Fallback("x"));
         stage.progress(&Progress::Finished(ohmic_results::Work::default()));
         stage.progress(&Progress::Fraction(1.0));
+        let floating = SimWarning::floating(vec!["a".to_owned()]);
+        stage.warning(&floating);
         let expected = [Progress::Fraction(0.5), Progress::Fallback("x"), Progress::Fraction(0.75)];
         assert_eq!(log.0, expected);
+        assert_eq!(log.1, [floating]);
     }
 }

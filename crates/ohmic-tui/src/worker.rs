@@ -1,11 +1,12 @@
 //! Runs simulations on another thread and reports them as events.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use ohmic_base::{CancelToken, Severity, SimError, SimResult};
+use ohmic_base::{CancelToken, Severity, SimError, SimResult, SimWarning};
 use ohmic_device::AnalysisSpec;
 use ohmic_results::raw::INTEGRATED_NOISE;
 use ohmic_results::{
@@ -30,9 +31,18 @@ pub(crate) struct Reporter {
     run: u64,
     sender: Sender<(u64, Event)>,
     wake: Wake,
+    /// Warnings about results that were shown in this run.
+    warned: Mutex<HashSet<String>>,
 }
 
 impl Reporter {
+    /// Notes a warning about results. Returns whether it is new in this run.
+    pub(crate) fn is_new(&self, warning: &str) -> bool {
+        // The set stays valid even if another thread panicked.
+        let mut warned = self.warned.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        warned.insert(warning.to_owned())
+    }
+
     /// Sends an event. It fails as cancelled when nobody listens any more.
     pub(crate) fn send(&self, event: Event) -> SimResult<()> {
         self.sender.send((self.run, event)).map_err(|_| SimError::Cancelled)?;
@@ -65,7 +75,8 @@ impl Runner {
     }
 
     fn reporter(&self, run: u64) -> Reporter {
-        Reporter { run, sender: self.sender.clone(), wake: Arc::clone(&self.wake) }
+        let (sender, wake) = (self.sender.clone(), Arc::clone(&self.wake));
+        Reporter { run, sender, wake, warned: Mutex::default() }
     }
 
     /// Starts a run in place of the current one, whose later events are
@@ -244,9 +255,11 @@ impl ResultSink for BatchSink<'_> {
     }
 }
 
-/// Passes progress on, but not more often than the screen can use.
+/// Passes progress on, but not more often than the screen can use, and
+/// warnings.
 struct ProgressReport<'a> {
     reporter: &'a Reporter,
+    label: &'a str,
     sent: Option<Instant>,
 }
 
@@ -266,6 +279,13 @@ impl Observer for ProgressReport<'_> {
         };
         // A closed interface also cancels the run, which ends it.
         let _ = self.reporter.send(event);
+    }
+
+    fn warning(&mut self, warning: &SimWarning) {
+        let text = warning.to_string();
+        if self.reporter.is_new(&text) {
+            let _ = self.reporter.send(Event::Warning(format!("{}: {text}", self.label)));
+        }
     }
 }
 
@@ -360,7 +380,7 @@ fn run_analyses(
         cancel.check()?;
         let label = format!("{}{suffix}", analysis_name(&analyses, index));
         let mut sink = BatchSink::new(label.clone(), reporter, measured);
-        let mut observer = ProgressReport { reporter, sent: None };
+        let mut observer = ProgressReport { reporter, label: &label, sent: None };
         let mut run = Run { sink: &mut sink, observer: &mut observer, cancel };
         let outcome = session.run(analysis, &mut run);
         // Rows computed before a failure are worth seeing.

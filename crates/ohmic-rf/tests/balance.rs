@@ -7,7 +7,7 @@ mod common;
 use std::f64::consts::TAU;
 
 use common::{Harmonic, case, cases, unknown};
-use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_base::{CancelToken, SimError, SimResult, SimWarning};
 use ohmic_device::{AnalysisSpec, BalanceRequest, Circuit};
 use ohmic_results::{MemorySink, Observer, Progress, Run, Silent, Table};
 use ohmic_rf::balance::{Balanced, solve};
@@ -303,6 +303,8 @@ impl Observer for Impatient<'_> {
     fn progress(&mut self, _: &Progress) {
         self.cancel.cancel();
     }
+
+    fn warning(&mut self, _: &SimWarning) {}
 }
 
 #[test]

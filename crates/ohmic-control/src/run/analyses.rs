@@ -54,6 +54,7 @@ impl Interpreter<'_> {
                 self.plots.select(before);
             }
         }
+        self.warn_of_results();
         outcome.error.map_or(Ok(()), Err)
     }
 

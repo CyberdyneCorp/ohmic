@@ -36,6 +36,7 @@ impl Interpreter<'_> {
         for warning in context.warnings {
             self.console.warning(&warning);
         }
+        self.warn_of_results();
         result
     }
 

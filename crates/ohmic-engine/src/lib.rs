@@ -32,9 +32,9 @@ mod tf;
 pub mod toolkit;
 mod tran;
 
-use ohmic_base::{SimError, SimResult};
+use ohmic_base::{SimError, SimResult, SimWarning};
 use ohmic_device::{AnalysisSpec, Circuit, DcSweep, FrequencySweep};
-use ohmic_results::Run;
+use ohmic_results::{Observer, Progress, Run};
 
 pub use dc::Recompile;
 
@@ -59,8 +59,12 @@ pub fn has_noise_totals(sweep: &FrequencySweep) -> bool {
 ///
 /// A DC sweep works on a copy, so `circuit` is the same afterwards even when
 /// the sweep fails.
+///
+/// `run.observer` gets each warning once, even if many points give it.
 pub fn run(circuit: &mut Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
     validate(circuit)?;
+    let mut observer = Once { observer: &mut *run.observer, seen: Vec::new() };
+    let run = &mut Run { sink: &mut *run.sink, observer: &mut observer, cancel: run.cancel };
     match spec {
         AnalysisSpec::Op => op::run(circuit, run),
         AnalysisSpec::Dc(sweeps) => dc::run(circuit, sweeps, None, run),
@@ -97,7 +101,28 @@ pub fn run_dc_with(
     run: &mut Run<'_>,
 ) -> SimResult<()> {
     validate(circuit)?;
-    dc::run(circuit, sweeps, Some(recompile), run)
+    let mut observer = Once { observer: &mut *run.observer, seen: Vec::new() };
+    let mut run = Run { sink: &mut *run.sink, observer: &mut observer, cancel: run.cancel };
+    dc::run(circuit, sweeps, Some(recompile), &mut run)
+}
+
+/// Passes everything on, but each warning only once.
+struct Once<'a> {
+    observer: &'a mut dyn Observer,
+    seen: Vec<SimWarning>,
+}
+
+impl Observer for Once<'_> {
+    fn progress(&mut self, progress: &Progress) {
+        self.observer.progress(progress);
+    }
+
+    fn warning(&mut self, warning: &SimWarning) {
+        if !self.seen.contains(warning) {
+            self.seen.push(warning.clone());
+            self.observer.warning(warning);
+        }
+    }
 }
 
 fn validate(circuit: &Circuit) -> SimResult<()> {

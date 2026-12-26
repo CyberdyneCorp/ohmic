@@ -7,7 +7,7 @@ mod common;
 use std::f64::consts::TAU;
 
 use common::{Case, case, cases, unknown};
-use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_base::{CancelToken, SimError, SimResult, SimWarning};
 use ohmic_device::{AnalysisSpec, Circuit, PeriodicRequest};
 use ohmic_results::{MemorySink, Observer, Progress, Run, Silent, Table};
 use ohmic_rf::shooting::{Steady, solve};
@@ -291,6 +291,8 @@ impl Observer for Log {
             self.0.push(*share);
         }
     }
+
+    fn warning(&mut self, _: &SimWarning) {}
 }
 
 #[test]

@@ -66,6 +66,8 @@ Existing files are replaced, but never the netlist or a file it includes.
 
 ## Variables and vectors
 
+A warning about results is shown once in a script, however many analyses give it.
+
 `$name` is the value of a variable made by `set`. `$name[2]` is one word of a list, `$#name` their
 number, and `$?name` is 1 if the variable exists. `$&name` is the value of a vector or an
 expression: `$&v(out)`, `$&vecmax(v(out))`. Of complex values it is the real part. `{$name}` separates a name from the text after it.

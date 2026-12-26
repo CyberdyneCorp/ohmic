@@ -29,10 +29,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub use ohmic_base::Random;
-use ohmic_base::{Diagnostic, SimError, SimResult};
+use ohmic_base::{Diagnostic, SimError, SimResult, SimWarning};
 use ohmic_circuit::{Deck, StepTarget, TEMPERATURE};
 use ohmic_device::AnalysisSpec;
-use ohmic_results::{MemorySink, Observer, Progress, Run};
+use ohmic_results::{MemorySink, Observer, Progress, Run, Warnings};
 
 pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
 pub use fourier::FourierOutcome;
@@ -348,8 +348,12 @@ impl Session {
         for spec in self.selected(settings.analyses)? {
             settings.cancel.check()?;
             let mut sink = MemorySink::default();
-            let mut observer =
-                PointObserver { settings, point: outcome.index, analysis: spec.name() };
+            let mut observer = PointObserver {
+                settings,
+                point: outcome.index,
+                analysis: spec.name(),
+                warnings: Warnings::default(),
+            };
             let mut run = Run { sink: &mut sink, observer: &mut observer, cancel: settings.cancel };
             let error = self.run(&spec, &mut run).err();
             let tables = sink.into_tables();
@@ -361,22 +365,35 @@ impl Session {
             }
             let complete = tables.iter().filter(|table| table.complete);
             let fourier = complete.flat_map(|table| self.fourier(table)).collect();
-            outcome.analyses.push(AnalysisOutcome { spec, tables, measurements, fourier, error });
+            outcome.analyses.push(AnalysisOutcome {
+                spec,
+                tables,
+                measurements,
+                fourier,
+                warnings: observer.warnings.0,
+                error,
+            });
         }
         Ok(())
     }
 }
 
-/// Passes the progress of one analysis on to the observer of its batch.
+/// Passes the progress of one analysis on to the observer of its batch, and
+/// keeps the warnings for the outcome.
 struct PointObserver<'a> {
     settings: &'a BatchSettings<'a>,
     point: usize,
     analysis: &'static str,
+    warnings: Warnings,
 }
 
 impl Observer for PointObserver<'_> {
     fn progress(&mut self, progress: &Progress) {
         self.settings.observer.progress(self.point, self.analysis, progress);
+    }
+
+    fn warning(&mut self, warning: &SimWarning) {
+        self.warnings.warning(warning);
     }
 }
 

@@ -355,6 +355,21 @@ fn an_edit_with_an_error_shows_it_and_keeps_the_old_results() {
 }
 
 #[test]
+fn a_warning_about_results_shows_beside_them_and_in_the_list() {
+    let mut bench = Bench::new(opened(), 100, 30);
+    bench.app.receive(loaded(Vec::new(), true));
+    bench.app.receive(Event::Warning("tran: nothing connects `x`".to_owned()));
+    news("tran", &tran_table(50)).into_iter().for_each(|event| bench.app.receive(event));
+    bench.app.receive(finished());
+    // The results stay in front.
+    assert_eq!(bench.app.open_tab(), Some(Tab::Data(0)));
+    let screen = bench.draw();
+    assert!(screen.contains("✓ done in") && screen.contains("· 1 warning"), "{screen}");
+    bench.keys("n");
+    assert!(bench.draw().contains("tran: nothing connects `x`"));
+}
+
+#[test]
 fn a_failed_analysis_is_partial_and_explained() {
     let mut bench = Bench::new(opened(), 100, 30);
     bench.app.receive(loaded(Vec::new(), true));

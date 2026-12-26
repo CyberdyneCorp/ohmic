@@ -74,6 +74,7 @@ fn show(
                 let summary = Json::object([
                     ("deck", Json::optional(Some(&deck))),
                     ("diagnostics", summary::diagnostics(&diagnostics, &sources)),
+                    ("warnings", Json::List(Vec::new())),
                     ("status", summary::status(INVALID).into()),
                     ("points", Json::List(Vec::new())),
                 ]);

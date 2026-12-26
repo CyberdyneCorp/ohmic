@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use ohmic_base::{CancelToken, Diagnostic, SimError, SimResult};
+use ohmic_base::{CancelToken, Diagnostic, SimError, SimResult, SimWarning};
 use ohmic_circuit::SourceFile;
 use ohmic_device::AnalysisSpec;
 use ohmic_measure::Measurement;
@@ -58,6 +58,9 @@ pub struct AnalysisOutcome {
     pub measurements: Vec<Measurement>,
     /// The `.four` results, for a transient analysis.
     pub fourier: Vec<FourierOutcome>,
+    /// What there is to know about the results, each only once. Points of a
+    /// sweep that have the same warning all list it.
+    pub warnings: Vec<SimWarning>,
     /// Why it stopped early, if it did.
     pub error: Option<SimError>,
 }

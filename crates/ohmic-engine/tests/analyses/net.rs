@@ -1,6 +1,6 @@
 //! Builds circuits and runs them.
 
-use ohmic_base::{CancelToken, SimError, Unknown};
+use ohmic_base::{CancelToken, SimError, SimWarning, Unknown};
 use ohmic_device::{
     AnalysisSpec, Batch, Circuit, CircuitLayout, DeviceBatch, DeviceModel, FrequencySweep, Options,
     SweepScale,
@@ -89,6 +89,8 @@ impl Observer for Recorder {
             _ => {}
         }
     }
+
+    fn warning(&mut self, _: &SimWarning) {}
 }
 
 pub(crate) fn simulate(

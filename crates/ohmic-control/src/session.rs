@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use ohmic_base::{CancelToken, Severity};
 use ohmic_device::{AnalysisSpec, DcSweep};
-use ohmic_results::{MemorySink, Run, Silent, Table};
+use ohmic_results::{MemorySink, Run, Table, Warnings};
 use ohmic_session::{Changes, DeviceSetting, Loaded, Session};
 
 use crate::device;
@@ -55,6 +55,8 @@ pub struct NetlistSimulator {
     /// The last results that devices can be evaluated at, and the sweeps that
     /// made them.
     last: Option<(Table, Vec<DcSweep>)>,
+    /// What the analyses warned of and nobody has read yet.
+    warnings: Warnings,
     cancel: CancelToken,
 }
 
@@ -100,6 +102,7 @@ impl NetlistSimulator {
             settings: Vec::new(),
             compiled: None,
             last: None,
+            warnings: Warnings::default(),
             cancel: cancel.clone(),
         }
     }
@@ -152,6 +155,7 @@ impl NetlistSimulator {
             self.changed();
         }
         let cancel = self.cancel.clone();
+        let mut warnings = Warnings::default();
         let session = match self.compile(statement) {
             Ok(session) => session,
             Err(error) => return Outcome::failed(error),
@@ -168,7 +172,7 @@ impl NetlistSimulator {
         let mut sweeps = Vec::new();
         for analysis in analyses {
             let mut sink = MemorySink::default();
-            let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
+            let mut run = Run { sink: &mut sink, observer: &mut warnings, cancel: &cancel };
             let result = session.run(&analysis, &mut run);
             if let AnalysisSpec::Tran { step, start, stop, .. } = analysis {
                 outcome.transient = Some([step, start, stop]);
@@ -184,6 +188,7 @@ impl NetlistSimulator {
             }
         }
         self.was_random = is_random;
+        self.warnings = warnings;
         let usable = |table: &&Table| {
             matches!(table.info.analysis, "op" | "dc" | "tran") && table.rows() > 0
         };
@@ -440,13 +445,24 @@ impl Simulator for NetlistSimulator {
         let cancel = self.cancel.clone();
         let statement = self.compiled.as_ref().and_then(|(statement, _)| statement.clone());
         let session = self.compile(statement.as_deref())?;
-        let (table, sweeps) = match last {
-            Some(last) => last,
-            None => (device::operating_point(session, &cancel)?, Vec::new()),
+        let mut warnings = Warnings::default();
+        let results = match last {
+            Some(last) => Ok(last),
+            None => device::operating_point(session, &cancel, &mut warnings)
+                .map(|table| (table, Vec::new())),
         };
-        let values = device::quantity(session, &sweeps, &device, quantity, &table);
-        self.last = Some((table, sweeps));
+        let found = results.map(|(table, sweeps)| {
+            let values = device::quantity(session, &sweeps, &device, quantity, &table);
+            (values, (table, sweeps))
+        });
+        self.warnings = warnings;
+        let (values, last) = found?;
+        self.last = Some(last);
         values
+    }
+
+    fn take_warnings(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.warnings).0.iter().map(ToString::to_string).collect()
     }
 
     fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {
