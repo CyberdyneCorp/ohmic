@@ -26,6 +26,7 @@ const BIAS = ["V1 a 0 1", "R1 a 0 1", ".op"];
 const USERS: Record<string, string> = {
   ...{ d: "D1 a 0 x", npn: "Q1 a a 0 x", pnp: "Q1 a a 0 x", njf: "J1 a 0 0 x", pjf: "J1 a 0 0 x" },
   ...{ nmos: "M1 a a 0 0 x", pmos: "M1 a a 0 0 x", sw: "S1 a 0 a 0 x", csw: "W1 a 0 V1 x" },
+  ...{ vdmos: "M1 a a 0 x", vdmosn: "M1 a a 0 x", vdmosp: "M1 a a 0 x" },
   ...{ r: "R2 a 0 x l=1u w=1u", res: "R2 a 0 x l=1u w=1u", c: "C2 a 0 x l=1u w=1u", cap: "C2 a 0 x l=1u w=1u" },
   ...{ l: "L2 a b 1u x\nR9 b 0 1", ind: "L2 a b 1u x\nR9 b 0 1" },
   ...{ d_buffer: "A1 i o x", d_inverter: "A1 i o x", d_tristate: "A1 i j o x", d_source: "A1 [o] x" },
@@ -60,9 +61,14 @@ const NEEDED: Record<string, string[]> = {
   ...{ capacitoric: ["c=1"], capacitor: ["c=1"], inductoric: ["l=1"], inductor: ["l=1"] },
 };
 /** Parameters that count only together with another one. */
+const POWER_MOSFET: [names: string[], needed: string[]] = [
+  ["rq", "vq", "texp1", "vp"],
+  ["rd=1", "rq=1", "vq=1", "tt=1n"],
+];
 const TOGETHER: Record<string, [names: string[], needed: string[]]> = {
   core: [["in_low", "in_high", "hyst", "out_lower_limit", "out_upper_limit"], ["mode=2"]],
   delay: [["delmin", "delmax"], ["has_delay_cnt=true"]],
+  ...{ vdmos: POWER_MOSFET, vdmosn: POWER_MOSFET, vdmosp: POWER_MOSFET },
 };
 const FILES = { "x.txt": "0 0s\n" };
 
