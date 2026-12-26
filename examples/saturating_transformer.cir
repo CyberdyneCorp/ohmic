@@ -1,0 +1,28 @@
+Transformer with a core that saturates
+* The code models lcouple and core split a transformer into its windings and its
+* iron. The nodes m1 and m2 carry magnetomotive force instead of voltage, and
+* flux instead of current.
+*
+* Expected:
+*   turns ratio: the peak of v(out) is about half that of v(p)
+*   linear core at the start: N1^2 * mu * area / length = 100^2 * 4.33m * 1m = 43 mH
+*   the core saturates when 100 * i(a1) passes 0.1 * 300 A, i.e. at 0.3 A
+*
+* Try: ohmic run examples/saturating_transformer.cir
+
+V1  in  0  sin(0 5 1k)
+R1  in  p  10
+A1  (p 0)   (m1 0)   primary
+A2  (out 0) (m1 m2)  secondary
+A3  (m2 0)           iron
+R2  out 0  100
+
+.model primary   lcouple(num_turns=100)
+.model secondary lcouple(num_turns=50)
+.model iron      core(h_array=[-1000 -500 -300 0 300 500 1000]
++                     b_array=[-1.7 -1.6 -1.3 0 1.3 1.6 1.7]
++                     area=1e-4 length=0.1 input_domain=0.2)
+
+.tran 2u 3m
+.meas tran vpeak max v(out)
+.end

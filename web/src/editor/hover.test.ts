@@ -1,0 +1,36 @@
+import { expect, test } from "vitest";
+import { explainAt, explainLine } from "./hover";
+
+const text = [
+  ...["t", "R1 in 0 10M", "M1 a b c d nch w=1u", ".model nch nmos(kp=20u)", ".options reltol=1e-4"],
+  ...["V1 in 0 pulse(0 1)", "B1 a 0 v={tanh(v(in))}", ".tran 1u", "+ 1m", ".control", "run", ".endc"],
+].join("\n");
+const document = { text, files: {} };
+const at = (word: string) => explainAt(document, null, text.indexOf(word) + 1);
+
+test.each([
+  ["R1", "Resistor"],
+  ["10M", "10.00 m"],
+  ["nch w", "MOSFET, Shichman-Hodges"],
+  ["kp", "kp"],
+  ["reltol", "reltol"],
+  ["pulse", "pulse"],
+  ["tanh", "tanh"],
+  [".tran", ".tran"],
+  [".control", ".control"],
+])("%s is explained", (word, title) => {
+  const found = at(word);
+  expect(found?.title).toBe(title);
+});
+
+test("the range is the word, and other words have no box", () => {
+  const { from = 0, to = 0 } = at("tanh") ?? {};
+  expect(text.slice(from, to)).toBe("tanh");
+  expect(at("in 0 10M")).toBeNull();
+  expect(explainAt(document, null, 0)).toBeNull();
+});
+
+test("the statement at the cursor, also from a continuation line", () => {
+  expect(explainLine(text, text.indexOf("+ 1m") + 2, true)?.title).toBe(".tran");
+  expect(explainLine(text, 0, true)).toBeNull();
+});

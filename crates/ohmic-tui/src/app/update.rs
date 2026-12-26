@@ -175,6 +175,7 @@ impl App {
                 }
             }
             Event::Trouble(text) => self.source.trouble(text),
+            Event::Warning(text) => self.source.warn(text),
             Event::Begin { label, info } => self.begin(label, WaveData::new(info)),
             Event::Rows(rows) => {
                 if let Some(dataset) = self.datasets.last_mut() {

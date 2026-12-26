@@ -41,7 +41,7 @@ A job is `queued`, `running`, and then one of these:
 
 | State | Meaning |
 | --- | --- |
-| `done` | Every analysis finished |
+| `done` | Every analysis finished. `warnings` lists what to know about the results, such as [voltages that nothing decides](accuracy.md#parts-without-a-path-to-ground) |
 | `failed` | An analysis failed, or the job reached a limit. `error` and `failures` say why |
 | `invalid` | The netlist has errors, which `diagnostics` lists |
 | `cancelled` | A client or the end of the server stopped it |
@@ -59,7 +59,7 @@ Tables that a failed or cancelled job finished stay available. The last one then
 | `POST /v1/check` | Errors and warnings with file, line and column, without running |
 | `POST /v1/jobs` | Submits a netlist |
 | `GET /v1/jobs` | Every job, the newest first |
-| `GET /v1/jobs/{id}` | State, progress, diagnostics and failures |
+| `GET /v1/jobs/{id}` | State, progress, diagnostics, warnings about results, and failures |
 | `POST /v1/jobs/{id}/cancel` | Stops the job and keeps its results so far |
 | `DELETE /v1/jobs/{id}` | Stops the job and forgets it |
 | `GET /v1/jobs/{id}/tables` | The tables with their columns, one for each analysis and sweep point |

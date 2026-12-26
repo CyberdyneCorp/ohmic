@@ -5,6 +5,7 @@ use ohmic_device::{Circuit, UnknownKind};
 use ohmic_results::{Observer, Progress, Run};
 
 use crate::evaluate::{Conditions, Solution};
+use crate::floating;
 use crate::mixed;
 use crate::newton::{Converged, Newton, Problem, Start, is_recoverable};
 use crate::output::{self, RowWriter};
@@ -33,9 +34,14 @@ const SMALLEST_SOURCE_STEP: f64 = 1e-7;
 pub(crate) fn run(circuit: &Circuit, run: &mut Run<'_>) -> SimResult<()> {
     let mut newton = Newton::new(circuit)?;
     let solution = Search::new(circuit, false, run.cancel).solve(&mut newton, run.observer)?;
+    write(circuit, &solution.x, run)
+}
+
+/// Writes the table of an operating point.
+pub(crate) fn write(circuit: &Circuit, x: &[f64], run: &mut Run<'_>) -> SimResult<()> {
     run.sink.begin(&output::table(circuit, "op", false, None))?;
     let mut writer = RowWriter::default();
-    writer.real(run, None, &solution.x)?;
+    writer.real(run, None, x)?;
     writer.progress(run, 1.0);
     run.sink.end()
 }
@@ -81,14 +87,19 @@ impl<'a> Search<'a> {
         Self { circuit, cancel, conditions: Conditions::new(circuit, transient), held, guesses }
     }
 
-    /// Finds the operating point, of the digital part too if there is one.
+    /// Finds the operating point, of the digital part too if there is one, and
+    /// warns of voltages in it that nothing decides.
     pub(crate) fn solve(
         &self,
         newton: &mut Newton,
         observer: &mut dyn Observer,
     ) -> SimResult<Solution> {
         let solution = self.solve_analog(newton, observer)?;
-        mixed::alternate(self, newton, observer, solution)
+        let solution = mixed::alternate(self, newton, observer, solution)?;
+        if let Some(warning) = floating::find(self.circuit, &self.conditions, &solution) {
+            observer.warning(&warning);
+        }
+        Ok(solution)
     }
 
     /// Finds the operating point for the present state of the digital part.

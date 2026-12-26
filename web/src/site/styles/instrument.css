@@ -1,0 +1,160 @@
+/* The instrument at the top: a panel with a tube, knobs and a printed circuit. */
+.instrument {
+  --screw: radial-gradient(circle, var(--edge) 4.5px, transparent 5px);
+  display: grid;
+  grid-template-columns: minmax(0, min(64%, (100svh - 11rem) * 1.25)) minmax(19rem, 1fr);
+  grid-template-rows: 1fr auto;
+  gap: var(--space-4) var(--space-6);
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--edge);
+  border-bottom-width: 10px;
+  border-radius: 6px;
+  background:
+    var(--screw) 6px 6px / 14px 14px no-repeat,
+    var(--screw) calc(100% - 6px) 6px / 14px 14px no-repeat,
+    var(--screw) 6px calc(100% - 6px) / 14px 14px no-repeat,
+    var(--screw) calc(100% - 6px) calc(100% - 6px) / 14px 14px no-repeat,
+    var(--panel);
+}
+
+.instrument-screen {
+  display: grid;
+  grid-area: 1 / 1;
+}
+
+/* In a window of medium width the controls are higher than the tube, which grows with them. */
+.instrument-screen .tube-glass {
+  flex: 1 0 auto;
+}
+
+/* Keeps its place until the tube is there. */
+.instrument-screen:empty {
+  align-self: start;
+  aspect-ratio: 5 / 4;
+  border: 12px solid var(--screen-edge);
+  border-radius: 26px;
+  background: var(--screen);
+}
+
+.instrument-status {
+  grid-area: 2 / 1;
+  min-height: 1.5rem;
+}
+
+.instrument-front {
+  display: grid;
+  grid-area: 1 / 2 / 3 / 3;
+  align-content: space-between;
+  gap: var(--space-4);
+}
+
+.instrument-plate {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.instrument-plate h1 {
+  font-size: clamp(3rem, 1.5rem + 5.6vw, 6rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 0.85;
+}
+
+.instrument-circuit svg {
+  display: block;
+  width: 100%;
+  max-width: 27rem;
+}
+
+.instrument-circuit svg[hidden] {
+  display: none;
+}
+
+.instrument-circuit .wire > path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.instrument-circuit text {
+  fill: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.node {
+  stroke: var(--ink);
+  stroke-width: 1.2;
+}
+
+.node-1 {
+  fill: var(--channel-1);
+}
+
+.node-2 {
+  fill: var(--channel-2);
+}
+
+.instrument-knobs {
+  display: flex;
+  justify-content: space-evenly;
+  gap: var(--space-3);
+  min-height: 10.5rem;
+}
+
+.instrument-doors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.instrument-doors .button {
+  flex: 1 1 11rem;
+  min-height: 3rem;
+}
+
+@media (max-width: 56rem) {
+  .instrument {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    gap: var(--space-3);
+    padding: var(--space-5) var(--space-4);
+  }
+
+  .instrument-front {
+    display: contents;
+  }
+
+  .instrument-screen,
+  .instrument-status {
+    grid-area: auto;
+  }
+
+  /* The knobs stay close to the tube, so that both are visible while turning. */
+  .instrument-screen {
+    order: 1;
+  }
+
+  .instrument-status {
+    order: 2;
+  }
+
+  .instrument-front > * {
+    order: 3;
+  }
+
+  .instrument-front > .instrument-circuit {
+    order: 4;
+  }
+
+  .instrument-front > .instrument-doors {
+    order: 5;
+  }
+
+  .instrument-front > :is(.instrument-plate, .instrument-choice) {
+    order: 0;
+  }
+}

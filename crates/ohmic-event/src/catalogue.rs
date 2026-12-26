@@ -2,17 +2,71 @@
 
 use ohmic_base::Unknown;
 
+/// What the nodes of a port mean. The names are those that follow the `%` in a
+/// netlist.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortKind {
+    /// `%d`: a digital node.
+    Digital,
+    /// `%v`: the voltage of a node.
+    Voltage,
+    /// `%vd`: the voltage between two nodes.
+    VoltageDifference,
+    /// `%i`: a current between a node and ground.
+    Current,
+    /// `%id`: a current between two nodes.
+    CurrentDifference,
+    /// `%vnam`: the current of a voltage source.
+    SourceCurrent,
+    /// `%g`: reads a voltage to ground and gives the current there.
+    Conductance,
+    /// `%gd`: the same between two nodes.
+    ConductanceDifference,
+    /// `%h`: reads a current to ground and gives the voltage there.
+    Resistance,
+    /// `%hd`: the same between two nodes.
+    ResistanceDifference,
+}
+
+impl PortKind {
+    /// The kind called `name`, without its `%`.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "d" => Self::Digital,
+            "v" => Self::Voltage,
+            "vd" => Self::VoltageDifference,
+            "i" => Self::Current,
+            "id" => Self::CurrentDifference,
+            "vnam" => Self::SourceCurrent,
+            "g" => Self::Conductance,
+            "gd" => Self::ConductanceDifference,
+            "h" => Self::Resistance,
+            "hd" => Self::ResistanceDifference,
+            _ => return None,
+        })
+    }
+}
+
 /// One port of a code model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PortInfo {
     /// The name in the documentation.
     pub name: &'static str,
-    /// Whether it connects to digital nodes.
-    pub digital: bool,
+    /// What the nodes can mean. The first is the default.
+    pub kinds: &'static [PortKind],
     /// Whether it takes a list in brackets.
     pub list: bool,
     /// Whether it may be left open with `null`.
     pub optional: bool,
+}
+
+impl PortInfo {
+    /// Whether it connects to digital nodes.
+    #[must_use]
+    pub fn is_digital(&self) -> bool {
+        self.kinds == [PortKind::Digital]
+    }
 }
 
 /// What a port, or one entry of a list, is connected to.
@@ -32,14 +86,47 @@ pub enum Connection {
     Current([Unknown; 2]),
     /// The current that is an unknown already: `%vnam`. Only for inputs.
     Branch(Unknown),
+    /// Reads the voltage and gives the current between two nodes: `%g` and
+    /// `%gd`.
+    Conductance([Unknown; 2]),
+    /// Reads the current and gives the voltage between two nodes: `%h` and
+    /// `%hd`.
+    Resistance([Unknown; 2]),
+}
+
+const fn port(name: &'static str, kinds: &'static [PortKind]) -> PortInfo {
+    PortInfo { name, kinds, list: false, optional: false }
 }
 
 const fn digital(name: &'static str) -> PortInfo {
-    PortInfo { name, digital: true, list: false, optional: false }
+    port(name, &[PortKind::Digital])
 }
 
-const fn analog(name: &'static str) -> PortInfo {
-    PortInfo { name, digital: false, list: false, optional: false }
+/// An analog input.
+const fn input(name: &'static str) -> PortInfo {
+    use PortKind::{Current, CurrentDifference, SourceCurrent, Voltage, VoltageDifference};
+    port(name, &[Voltage, VoltageDifference, Current, CurrentDifference, SourceCurrent])
+}
+
+/// An analog output.
+const fn output(name: &'static str) -> PortInfo {
+    use PortKind::{Current, CurrentDifference, Voltage, VoltageDifference};
+    port(name, &[Voltage, VoltageDifference, Current, CurrentDifference])
+}
+
+/// Two nodes with a current that depends on their voltage.
+const fn conductance(name: &'static str) -> PortInfo {
+    port(name, &[PortKind::ConductanceDifference])
+}
+
+/// Two nodes, or one and ground, with such a current.
+const fn either_conductance(name: &'static str) -> PortInfo {
+    port(name, &[PortKind::ConductanceDifference, PortKind::Conductance])
+}
+
+/// One node and ground, or two nodes, with such a current.
+const fn supply(name: &'static str) -> PortInfo {
+    port(name, &[PortKind::Conductance, PortKind::ConductanceDifference])
 }
 
 const fn list(port: PortInfo) -> PortInfo {
@@ -54,7 +141,18 @@ const SINGLE: &[PortInfo] = &[digital("in"), digital("out")];
 const GATE: &[PortInfo] = &[list(digital("in")), digital("out")];
 const FLIP_FLOP: &[PortInfo] = &storage("clk");
 const LATCH: &[PortInfo] = &storage("enable");
-const FUNCTION: &[PortInfo] = &[analog("in"), analog("out")];
+const FUNCTION: &[PortInfo] = &[input("in"), output("out")];
+const COMBINATION: &[PortInfo] = &[list(input("in")), output("out")];
+const OSCILLATOR: &[PortInfo] = &[input("cntl_in"), output("out")];
+const METER: &[PortInfo] =
+    &[port("in", &[PortKind::Voltage, PortKind::VoltageDifference]), output("out")];
+const CAPACITOR: &[PortInfo] = &[port("cap", &[PortKind::ResistanceDifference])];
+const INDUCTOR: &[PortInfo] = &[conductance("ind")];
+/// `multi_input_pwl` measures between two nodes only.
+const GATE_CURVE: &[PortInfo] = &[
+    list(port("in", &[PortKind::VoltageDifference, PortKind::CurrentDifference])),
+    port("out", &[PortKind::VoltageDifference, PortKind::CurrentDifference]),
+];
 
 const fn storage(control: &'static str) -> [PortInfo; 6] {
     [
@@ -81,12 +179,51 @@ const MODELS: &[(&str, &[PortInfo])] = &[
     ("d_dff", FLIP_FLOP),
     ("d_dlatch", LATCH),
     ("d_source", &[list(digital("out"))]),
-    ("adc_bridge", &[list(analog("in")), list(digital("out"))]),
-    ("dac_bridge", &[list(digital("in")), list(analog("out"))]),
+    ("adc_bridge", &[list(input("in")), list(digital("out"))]),
+    ("dac_bridge", &[list(digital("in")), list(output("out"))]),
     ("gain", FUNCTION),
+    ("summer", COMBINATION),
+    ("mult", COMBINATION),
+    ("divide", &[input("num"), input("den"), output("out")]),
     ("limit", FUNCTION),
-    ("summer", &[list(analog("in")), analog("out")]),
+    ("climit", &[input("in"), input("cntl_upper"), input("cntl_lower"), output("out")]),
+    (
+        "ilimit",
+        &[input("in"), optional(supply("pos_pwr")), optional(supply("neg_pwr")), supply("out")],
+    ),
+    ("pwl", FUNCTION),
+    ("multi_input_pwl", GATE_CURVE),
+    ("hyst", FUNCTION),
+    ("slew", FUNCTION),
+    ("int", FUNCTION),
+    ("d_dt", FUNCTION),
     ("s_xfer", FUNCTION),
+    ("delay", &[input("in"), output("out"), optional(input("cntrl"))]),
+    ("sine", OSCILLATOR),
+    ("triangle", OSCILLATOR),
+    ("square", OSCILLATOR),
+    (
+        "oneshot",
+        &[input("clk"), optional(input("cntl_in")), optional(input("clear")), output("out")],
+    ),
+    ("aswitch", &[input("cntl_in"), conductance("out")]),
+    ("pswitch", &[either_conductance("cntl_in"), conductance("out")]),
+    ("zener", &[conductance("z")]),
+    ("core", &[either_conductance("mc")]),
+    (
+        "lcouple",
+        &[
+            port("l", &[PortKind::ResistanceDifference, PortKind::Resistance]),
+            port("mmf_out", &[PortKind::ResistanceDifference]),
+        ],
+    ),
+    // The second names are those of the first XSPICE.
+    ("capacitoric", CAPACITOR),
+    ("capacitor", CAPACITOR),
+    ("inductoric", INDUCTOR),
+    ("inductor", INDUCTOR),
+    ("cmeter", METER),
+    ("lmeter", METER),
 ];
 
 /// The ports of a code model, or `None` when there is no such model.

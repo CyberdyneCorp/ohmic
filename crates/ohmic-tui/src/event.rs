@@ -25,6 +25,8 @@ pub(crate) enum Event {
     },
     /// Something went wrong that has no place in the text.
     Trouble(String),
+    /// Something to know about the results of this run, told once.
+    Warning(String),
     /// An analysis starts. The label tells it from others in the same run.
     Begin {
         /// A name such as `tran` or `ac rload=1k`.

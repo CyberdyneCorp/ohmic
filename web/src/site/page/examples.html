@@ -1,0 +1,130 @@
+<section class="chapter" id="analyses" aria-labelledby="analyses-title">
+  <div class="chapter-text">
+    <h2 id="analyses-title">Ten analyses of one circuit</h2>
+    <p>A netlist is a text: one line for each part, and a line that says what to compute. Below, the circuit stays the same and only the marked lines change. Everything runs in this page.</p>
+  </div>
+  <div class="analyses" data-demo="analyses">
+    <div class="analyses-choice" data-slot="choice"></div>
+    <pre class="deck" data-slot="deck" tabindex="0" aria-label="Netlist"></pre>
+    <div class="analyses-screen">
+      <div data-slot="tube"></div>
+      <p class="analyses-explanation" data-slot="explanation" aria-live="polite"></p>
+      <div class="demo-foot"><div data-slot="status"></div><a href="#/simulator" data-open>Open in the simulator</a></div>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="devices" aria-labelledby="devices-title">
+  <div class="tracer" data-demo="curves">
+    <div class="tracer-screen">
+      <div data-slot="tube"></div>
+      <div class="demo-foot"><div data-slot="status"></div><a href="#/simulator" data-open>Open in the simulator</a></div>
+    </div>
+    <div class="tracer-front">
+      <h2 id="devices-title">Devices on a curve tracer</h2>
+      <p>Diodes, bipolar transistors, JFETs and MOSFETs are built in. A second sweep around <code>.dc</code> draws their curves.</p>
+      <div data-slot="choice"></div>
+      <div class="tracer-knob">
+        <div data-slot="knobs"></div>
+        <p data-slot="explanation" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+  <div class="letters">
+    <p id="letters-title">The first letter of a name says what the part is. Nodes, values and models follow.</p>
+    <dl aria-labelledby="letters-title">
+      <div><dt><svg aria-hidden="true"><use href="#s-r" /></svg>R</dt><dd>Resistor</dd></div>
+      <div><dt><svg aria-hidden="true"><use href="#s-c" /></svg>C</dt><dd>Capacitor</dd></div>
+      <div><dt><svg aria-hidden="true"><use href="#s-l" /></svg>L</dt><dd>Inductor</dd></div>
+      <div><dt><svg aria-hidden="true"><use href="#s-k" /></svg>K</dt><dd>Coupled inductors</dd></div>
+      <div><dt><svg aria-hidden="true"><use href="#s-v" /></svg>V</dt><dd>Voltage source, or a port</dd></div>
+      <div><dt><svg aria-hidden="true"><use href="#s-i" /></svg>I</dt><dd>Current source</dd></div>
+      <div><dt><svg aria-hidden="true"><use href="#s-e" /></svg>E F G H</dt><dd>Controlled sources</dd></div>
+      <div><dt><svg aria-hidden="true"><use href="#s-b" /></svg>B</dt><dd>Source with an expression</dd></div>
+      <div><dt><svg aria-hidden="true"><use href="#s-s" /></svg>S W</dt><dd>Switches</dd></div>
+      <div><dt><svg aria-hidden="true"><use href="#s-d" /></svg>D</dt><dd>Diode</dd></div>
+      <div><dt><svg aria-hidden="true"><use href="#s-q" /></svg>Q</dt><dd>Bipolar transistor</dd></div>
+      <div><dt><svg aria-hidden="true"><use href="#s-j" /></svg>J</dt><dd>JFET</dd></div>
+      <div><dt><svg aria-hidden="true"><use href="#s-m" /></svg>M</dt><dd>MOSFET: level 1, BSIM3, BSIM4</dd></div>
+      <div><dt><svg aria-hidden="true"><use href="#s-a" /></svg>A</dt><dd>Digital part, bridge or code model</dd></div>
+      <div><dt><svg aria-hidden="true"><use href="#s-n" /></svg>N</dt><dd>Compiled Verilog-A model</dd></div>
+      <div><dt><svg aria-hidden="true"><use href="#s-x" /></svg>X</dt><dd>Subcircuit</dd></div>
+    </dl>
+    <p>Parameters, expressions, functions, conditions, includes and libraries are in the <a href="https://github.com/CyberdyneCorp/ohmic/blob/main/docs/guide/netlist.md">netlist reference</a>. What Ohmic does not support is an error or a warning, never skipped in silence.</p>
+  </div>
+</section>
+
+<section class="chapter" id="measurements" aria-labelledby="measurements-title">
+  <div class="measure" data-demo="inverter">
+    <div class="chapter-text">
+      <h2 id="measurements-title">Measurements</h2>
+      <p><code>.meas</code> takes numbers from the waveforms: delays, extremes, averages, slopes, crossings. Load the inverter with the knob and read how much slower it gets.</p>
+    </div>
+    <div class="measure-knob" data-slot="knobs"></div>
+    <div class="measure-screen" data-slot="tube"></div>
+    <table class="measure-list">
+      <caption class="visually-hidden">Statements and what they gave</caption>
+      <tbody data-slot="readings"></tbody>
+    </table>
+    <div class="demo-foot"><div data-slot="status"></div><a href="#/simulator" data-open>Open in the simulator</a></div>
+  </div>
+</section>
+
+<section class="chapter" id="sweeps" aria-labelledby="sweeps-title">
+  <div class="chapter-text">
+    <h2 id="sweeps-title">Sweeps and Monte Carlo</h2>
+    <p><code>.step</code> repeats every analysis over a parameter, a part or the temperature. On the command line, sweeps use every processor core, and corners and random tolerances come on top.</p>
+  </div>
+  <div class="sweeps">
+    <figure class="sweeps-step" data-demo="sweep">
+      <div data-slot="tube"></div>
+      <figcaption>
+        <p>A resonant circuit with five resistors: <code>.step param r list 20 50 100 200 500</code></p>
+        <div class="demo-foot"><div data-slot="status"></div><a href="#/simulator" data-open>Open in the simulator</a></div>
+      </figcaption>
+    </figure>
+    <figure class="sweeps-chance">
+      <!-- @histogram src/site/records/monte-carlo.txt -->
+      <figcaption>
+        <p>Gain of an RC filter at its corner, in 500 random circuits. The line is what theory expects for these tolerances. Recorded from the command line:</p>
+        <pre class="shell" tabindex="0" aria-label="Command"><code>ohmic sweep examples/monte_carlo_filter.cir \
+  --monte-carlo 500 --seed 1 \
+  --vary r=gauss:1% --vary c=gauss:2%</code></pre>
+      </figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="chapter chapter-wide" id="mixed" aria-labelledby="mixed-title">
+  <div class="mixed" data-demo="mixed">
+    <div class="chapter-text">
+      <h2 id="mixed-title">Digital and analog in one run</h2>
+      <p>An event-driven engine handles gates, flip-flops and latches with their delays. Bridges join them to the analog side. Here a trigger and an inverter charge a capacitor through a resistor, and a flip-flop halves the frequency.</p>
+      <div class="demo-foot"><div data-slot="status"></div><a href="#/simulator" data-open>Open in the simulator</a></div>
+    </div>
+    <div class="mixed-screen">
+      <ul class="mixed-names">
+        <li>Capacitor</li>
+        <li>Drive</li>
+        <li>Trigger</li>
+        <li>Flip-flop</li>
+      </ul>
+      <div data-slot="tube"></div>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="ports" aria-labelledby="ports-title">
+  <div class="ports" data-demo="ports">
+    <div class="ports-text">
+      <h2 id="ports-title">S-parameters</h2>
+      <p>A voltage source with <code>portnum</code> is a port, and <code>.sp</code> gives S, Y and Z between all ports. Detune the capacitor in the middle of this low-pass filter, and its reflection leaves the centre of the Smith chart.</p>
+      <div class="ports-knob"><div data-slot="knobs"></div>
+        <p data-slot="readings"></p></div>
+      <p><code>ohmic run filter.cir -o filter.s2p</code> writes a Touchstone file.</p>
+      <div class="demo-foot"><div data-slot="status"></div><a href="#/simulator" data-open>Open in the simulator</a></div>
+    </div>
+    <div class="ports-smith" data-slot="smith"></div>
+    <div class="ports-gain" data-slot="tube"></div>
+  </div>
+</section>

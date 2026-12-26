@@ -1,0 +1,260 @@
+/** The elements that Ohmic simulates, by the first letter of their name. */
+
+export interface ElementReference {
+  letter: string;
+  title: string;
+  syntax: string;
+  summary: string;
+  template: string;
+  /** How many nodes follow the name. `null` when it varies. */
+  nodes: number | null;
+  /** The types of `.model` that fit. */
+  models: string[];
+  /** Names that work as `name=value`. */
+  parameters: string[];
+}
+
+type Row = [
+  letter: string,
+  title: string,
+  syntax: string,
+  summary: string,
+  template: string,
+  nodes: number | null,
+  models: string,
+  parameters: string,
+];
+
+const ROWS: Row[] = [
+  [
+    "r",
+    "Resistor",
+    "R1 a b value [tc1= tc2= temp= m=]",
+    "The value in ohms may be an expression of voltages, currents and time.",
+    "R${1} ${a} ${b} ${1k}",
+    2,
+    "r",
+    "tc1 tc2 tce temp dtemp m l w ac scale noisy",
+  ],
+  [
+    "c",
+    "Capacitor",
+    "C1 a b value [ic=]",
+    "The value is in farads. ic is the voltage at the start of .tran with uic.",
+    "C${1} ${a} ${b} ${1n}",
+    2,
+    "c",
+    "ic tc1 tc2 temp dtemp m l w scale",
+  ],
+  [
+    "l",
+    "Inductor",
+    "L1 a b value [ic=]",
+    "The value is in henries. ic is the current at the start of .tran with uic.",
+    "L${1} ${a} ${b} ${1u}",
+    2,
+    "l",
+    "ic tc1 tc2 temp dtemp m scale",
+  ],
+  [
+    "k",
+    "Coupled inductors",
+    "K1 L1 L2 k",
+    "Couples inductors as a transformer does. k is from -1 to 1.",
+    "K${1} ${L1} ${L2} ${0.99}",
+    0,
+    "",
+    "",
+  ],
+  [
+    "v",
+    "Voltage source",
+    "V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms]]",
+    "Its current i(V1) enters the first node, so a supply shows a negative one.",
+    "V${1} ${a} 0 ${5}",
+    2,
+    "",
+    "",
+  ],
+  [
+    "i",
+    "Current source",
+    "I1 from to [dc] value [ac magnitude [phase]] [waveform]",
+    "The current flows through the source from the first node to the second.",
+    "I${1} ${from} ${to} ${1m}",
+    2,
+    "",
+    "m",
+  ],
+  [
+    "e",
+    "Voltage-controlled voltage source",
+    "E1 + - c+ c- gain  or  E1 + - value={expression}",
+    "Also takes poly(n) and table {expression} (x,y) ...",
+    "E${1} ${out} 0 ${in} 0 ${10}",
+    4,
+    "",
+    "value",
+  ],
+  [
+    "g",
+    "Voltage-controlled current source",
+    "G1 from to c+ c- transconductance  or  G1 from to value={expression}",
+    "Also takes poly(n) and table {expression} (x,y) ...",
+    "G${1} ${from} ${to} ${in} 0 ${1m}",
+    4,
+    "",
+    "value m",
+  ],
+  [
+    "f",
+    "Current-controlled current source",
+    "F1 from to Vname gain",
+    "The controlling current flows through the voltage source Vname.",
+    "F${1} ${from} ${to} ${V1} ${10}",
+    2,
+    "",
+    "m",
+  ],
+  [
+    "h",
+    "Current-controlled voltage source",
+    "H1 + - Vname resistance",
+    "The controlling current flows through the voltage source Vname.",
+    "H${1} ${out} 0 ${V1} ${1k}",
+    2,
+    "",
+    "",
+  ],
+  [
+    "b",
+    "Expression source",
+    "B1 + - v={expression}  or  i={expression}",
+    "The expression can read v(a), v(a,b), i(Vname), time and temper.",
+    "B${1} ${out} 0 v={${v(in)*2}}",
+    2,
+    "",
+    "v i tc1 tc2 temp dtemp",
+  ],
+  [
+    "s",
+    "Voltage-controlled switch",
+    "S1 a b c+ c- model [on|off]",
+    "Closes when the voltage from c+ to c- passes vt of its model.",
+    "S${1} ${a} ${b} ${control} 0 ${model}",
+    4,
+    "sw",
+    "",
+  ],
+  [
+    "w",
+    "Current-controlled switch",
+    "W1 a b Vname model [on|off]",
+    "Closes when the current through Vname passes it of its model.",
+    "W${1} ${a} ${b} ${V1} ${model}",
+    2,
+    "csw",
+    "",
+  ],
+  [
+    "d",
+    "Diode",
+    "D1 anode cathode model [area]",
+    "A junction diode.",
+    "D${1} ${anode} ${cathode} ${model}",
+    2,
+    "d",
+    "area pj m ic temp dtemp",
+  ],
+  [
+    "q",
+    "Bipolar transistor",
+    "Q1 c b e [substrate] model [area]",
+    "The Gummel-Poon model, of type npn or pnp.",
+    "Q${1} ${c} ${b} ${e} ${model}",
+    3,
+    "npn pnp",
+    "area areab areac m ic icvbe icvce temp dtemp",
+  ],
+  [
+    "j",
+    "JFET",
+    "J1 d g s model [area]",
+    "The Shichman-Hodges model, of type njf or pjf.",
+    "J${1} ${d} ${g} ${s} ${model}",
+    3,
+    "njf pjf",
+    "area m ic temp dtemp",
+  ],
+  [
+    "m",
+    "MOSFET",
+    "M1 d g s b model w= l= [ad= as= pd= ps= m=]",
+    "The Shichman-Hodges model, of type nmos or pmos.",
+    "M${1} ${d} ${g} ${s} ${b} ${model} w=${10u} l=${1u}",
+    4,
+    "nmos pmos",
+    "w l ad as pd ps nrd nrs m ic temp dtemp",
+  ],
+  [
+    "x",
+    "Subcircuit",
+    "X1 nodes name [parameter=value]",
+    "Puts a .subckt into the circuit. Its node out is then x1.out.",
+    "X${1} ${in} ${out} ${name}",
+    null,
+    "",
+    "",
+  ],
+  [
+    "a",
+    "Digital part, bridge or block",
+    "A1 ports model",
+    "Lists of nodes stand in square brackets, ~ inverts a digital node, null leaves a port open.",
+    "A${1} [${in}] ${out} ${model}",
+    null,
+    "d_buffer d_inverter d_and d_nand d_or d_nor d_xor d_xnor d_tristate d_dff d_dlatch d_source adc_bridge dac_bridge gain summer limit s_xfer",
+    "",
+  ],
+];
+
+const list = (text: string) => text.split(" ").filter(Boolean);
+
+export const ELEMENTS: readonly ElementReference[] = ROWS.map(
+  ([letter, title, syntax, summary, template, nodes, models, parameters]) => ({
+    ...{ letter, title, syntax, summary, template, nodes },
+    models: list(models),
+    parameters: list(parameters),
+  }),
+);
+
+const BY_LETTER = new Map(ELEMENTS.map((element) => [element.letter, element]));
+
+/** Finds an element by its name, such as `R1`. */
+export function findElement(name: string): ElementReference | undefined {
+  return BY_LETTER.get(name.charAt(0).toLowerCase());
+}
+
+/** The waveforms of `V` and `I`: name, arguments, meaning. */
+export const WAVEFORMS: [name: string, syntax: string, summary: string][] = [
+  ["pulse", "pulse(v1 v2 delay rise fall width period)", "Pulses"],
+  ["sin", "sin(offset amplitude frequency delay damping phase)", "A damped sine; the phase is in degrees"],
+  ["exp", "exp(v1 v2 delay1 tau1 delay2 tau2)", "Exponential edges"],
+  ["pwl", "pwl(t1 v1 t2 v2 ...) [r=] [td=]", "Straight lines between points"],
+  ["sffm", "sffm(offset amplitude carrier index signal)", "Frequency modulation"],
+  ["am", "am(offset modulation_offset modulation signal carrier)", "Amplitude modulation"],
+  ["trnoise", "trnoise(deviation step exponent size)", "Noise with a new value every step"],
+  ["trrandom", "trrandom(type step delay p1 p2)", "A random value held for a step"],
+];
+
+/** Other words among the arguments of `V` and `I`. */
+export const SOURCE_WORDS: [name: string, syntax: string, summary: string][] = [
+  ["dc", "dc value", "The value at DC"],
+  ["ac", "ac magnitude [phase]", "The small signal for .ac and .noise"],
+  ["portnum", "portnum n [z0 ohms]", "Makes a voltage source a port for .sp"],
+  ["z0", "z0 ohms", "The impedance of a port"],
+  ["pwr", "pwr watts", "The power that a port sends in .tran"],
+  ["freq", "freq hertz", "The frequency that a port sends in .tran"],
+  ["distof1", "distof1 magnitude [phase]", "The first tone of .disto"],
+  ["distof2", "distof2 magnitude [phase]", "The second tone of .disto"],
+];

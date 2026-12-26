@@ -159,3 +159,17 @@ fn the_server_stops_soon_with_jobs_and_followers() {
     server.stop();
     assert!(start.elapsed() < Duration::from_secs(4), "{:?}", start.elapsed());
 }
+
+#[test]
+fn a_warning_about_results_is_listed_once() {
+    let server = Running::new();
+    let netlist = "t\n.param r=1k\nV1 a 0 1\nR1 a 0 {r}\nI1 x y 1m\nR2 x y 1k\n\
+                   .step param r list 1k 2k 3k\n.op\n.dc V1 0 1 0.1\n";
+    let status = server.get(&server.done(&json!({ "netlist": netlist }))).json();
+    let warnings = status["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{status}");
+    assert!(warnings[0]["message"].as_str().unwrap().contains("`x`"), "{status}");
+    assert_eq!((&warnings[0]["point"], &warnings[0]["analysis"]), (&json!(1), &json!("op")));
+    let status = server.get(&server.done(&json!({ "netlist": RC }))).json();
+    assert_eq!(status["warnings"], json!([]));
+}

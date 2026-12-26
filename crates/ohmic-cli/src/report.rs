@@ -1,8 +1,9 @@
 //! Collects the outcomes of a run and writes them as asked.
 
+use std::collections::BTreeMap;
 use std::io::Write;
 
-use ohmic_base::{Diagnostic, SimError, SimResult};
+use ohmic_base::{Diagnostic, SimError, SimResult, SimWarning};
 use ohmic_results::Table;
 use ohmic_session::{AnalysisOutcome, PointOutcome, Save, SourceFile, Variation, select};
 
@@ -29,10 +30,15 @@ pub(crate) struct Report<'a> {
     sweep: bool,
     /// Whether `--analysis` leaves some analyses out.
     selective: bool,
+    /// Finished analyses by the device that solved them, if `--device` was given.
+    devices: Option<BTreeMap<String, usize>>,
     rows: Vec<SweepRow>,
     /// Diagnostics shown so far: every point of a sweep repeats most of them.
     shown: Vec<Diagnostic>,
     unsaved: Vec<String>,
+    /// Warnings about results, and those of them for `--json`.
+    warned: Vec<SimWarning>,
+    warnings: Vec<Json>,
     cancelled: bool,
     invalid: bool,
 }
@@ -71,9 +77,12 @@ impl<'a> Report<'a> {
             json: common.json.then(Vec::new),
             sweep,
             selective: !common.analysis.is_empty(),
+            devices: common.device.map(|_| BTreeMap::new()),
             rows: Vec::new(),
             shown,
             unsaved: Vec::new(),
+            warned: Vec::new(),
+            warnings: Vec::new(),
             cancelled: false,
             invalid: false,
         })
@@ -82,6 +91,11 @@ impl<'a> Report<'a> {
     /// Takes in one point.
     pub(crate) fn add(&mut self, mut outcome: PointOutcome) -> SimResult<()> {
         self.show_problems(&outcome);
+        if let Some(devices) = &mut self.devices {
+            for analysis in outcome.analyses.iter().filter(|analysis| analysis.error.is_none()) {
+                *devices.entry(summary::device(analysis).to_owned()).or_default() += 1;
+            }
+        }
         // A name is lost only when no table that it concerns has it.
         let (mut missing, mut tables) = (Vec::new(), Vec::new());
         for analysis in &mut outcome.analyses {
@@ -186,6 +200,7 @@ impl<'a> Report<'a> {
                 self.console.error(&format!("{place}{analysis}{error}"));
             }
         }
+        self.show_warnings(outcome, &place);
         for measurement in outcome.analyses.iter().flat_map(|analysis| &analysis.measurements) {
             if let Err(reason) = &measurement.value {
                 let name = &measurement.name;
@@ -195,6 +210,22 @@ impl<'a> Report<'a> {
         for four in outcome.analyses.iter().flat_map(|analysis| &analysis.fourier) {
             if let Err(reason) = &four.result {
                 self.console.warning(&format!("{place}.four {}: {reason}", four.signal));
+            }
+        }
+    }
+
+    /// Prints the warnings about results. One that several analyses or points
+    /// share appears once, with the first of them.
+    fn show_warnings(&mut self, outcome: &PointOutcome, place: &str) {
+        for analysis in &outcome.analyses {
+            for warning in &analysis.warnings {
+                if self.warned.contains(warning) {
+                    continue;
+                }
+                let name = analysis.spec.name();
+                self.console.warning_once(&format!("{place}{name}: "), &warning.to_string());
+                self.warnings.push(summary::warning(outcome.index, name, warning));
+                self.warned.push(warning.clone());
             }
         }
     }
@@ -220,12 +251,16 @@ impl<'a> Report<'a> {
             }
             text.flush()?;
         }
+        for (device, count) in self.devices.iter().flatten() {
+            self.console.note(&format!("finished analyses solved by {device}: {count}"));
+        }
         self.console.model_messages();
         let code = self.exit_code();
         if let Some(points) = self.json {
             let mut members = head;
             let diagnostics = summary::diagnostics(&self.shown, self.sources);
             members.push(("diagnostics".to_owned(), diagnostics));
+            members.push(("warnings".to_owned(), Json::List(self.warnings)));
             members.push(("status".to_owned(), summary::status(code).into()));
             members.push(("points".to_owned(), Json::List(points)));
             writeln!(std::io::stdout(), "{}", Json::Object(members))?;

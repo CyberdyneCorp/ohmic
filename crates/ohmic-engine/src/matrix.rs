@@ -1,7 +1,7 @@
 //! The matrix pattern and the way device stamps map onto it.
 
 use num_complex::Complex64;
-use ohmic_base::Unknown;
+use ohmic_base::{MatrixSlot, Unknown};
 use ohmic_device::{Topology, UnknownKind};
 use ohmic_linalg::Pattern;
 
@@ -94,6 +94,13 @@ impl MatrixMap {
         values
     }
 
+    /// The position of a matrix entry, unless it is in the row or column of
+    /// ground.
+    pub(crate) fn position(&self, slot: MatrixSlot) -> Option<usize> {
+        let index = self.stamps.binary_search_by_key(&slot.0, |&(slot, _)| slot).ok()?;
+        Some(self.stamps[index].1 as usize)
+    }
+
     /// Every node with the position of its diagonal entry.
     pub(crate) fn diagonals(&self) -> &[(Unknown, usize)] {
         &self.diagonals
@@ -125,6 +132,8 @@ mod tests {
         let map = MatrixMap::new(&topology);
         assert_eq!(map.pattern().column_starts, [0, 2, 4, 5]);
         assert_eq!(map.pattern().rows, [0, 2, 0, 1, 0]);
+        assert_eq!(map.position(MatrixSlot(2)), Some(1));
+        assert_eq!(map.position(MatrixSlot::DISCARD), None);
         assert_eq!(map.diagonal(b), Some(3));
         assert_eq!(map.diagonal(branch), None);
 

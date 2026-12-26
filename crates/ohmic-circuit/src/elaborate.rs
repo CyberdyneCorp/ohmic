@@ -72,6 +72,8 @@ pub(crate) struct Elaborator {
     /// Whether the bin of a BSIM4 transistor follows from the width of one
     /// finger: `.options wnflag`.
     pub(crate) bins_by_finger: bool,
+    /// See [`Deck::written`](crate::Deck::written). Sources only.
+    pub(crate) written: HashMap<(String, String), Vec<f64>>,
     /// Whether an element was left out because of an error. References to
     /// missing elements and nodes are then not worth reporting.
     pub(crate) incomplete: bool,
@@ -99,6 +101,7 @@ impl Elaborator {
             transient: None,
             has_noise_sources: false,
             bins_by_finger: false,
+            written: HashMap::new(),
             incomplete,
             depth: 0,
             instances: 0,

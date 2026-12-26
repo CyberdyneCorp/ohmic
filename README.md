@@ -4,6 +4,9 @@ Ohmic is a circuit simulator written in Rust. It reads SPICE netlists, runs from
 has a terminal interface built on [Termite](https://github.com/vanedaltro/termite), where you write a
 netlist and see its waveforms and values beside it, and can serve simulations over HTTP.
 
+**[Try it in your browser](https://cyberdynecorp.github.io/ohmic/)**: draw a circuit or write a netlist, and see its
+waveforms and spectrum. The page has the simulator inside, compiled to WebAssembly.
+
 The project is young. Today it covers everyday SPICE: `.op`, `.dc`, `.tran`, `.ac`, `.noise`, `.tf`,
 `.sens`, `.pz`, `.disto` and S-parameters, with subcircuits, parameters, measurements, `.control`
 scripts, digital parts, and models of diodes, BJTs, JFETs, power MOSFETs and MOSFETs: level 1,
@@ -25,11 +28,22 @@ ohmic serve
 | [User guide](docs/guide/README.md) | Netlists, analyses, command line, terminal interface |
 | [Simulation server](docs/guide/server.md) | Running simulations from other programs |
 | [Differences from ngspice](docs/guide/differences-from-ngspice.md) | What to expect when moving a deck |
+| [Simulator in the browser](docs/guide/browser.md) | Schematic editor, oscilloscope, links |
 | [Plan and roadmap](docs/plan.md) | Architecture and milestones |
 | [Performance](docs/performance.md) | Speed and accuracy beside ngspice and RustSpice |
 | [GPU](docs/gpu.md) | State of the WebGPU backend |
+| [Web page](web/README.md) | How the page is built and tested |
 
 Run `just` to list the development tasks, and `just ci` before sending a change.
+
+The web page needs Node 22.12 or later. `just web-setup` installs the rest:
+
+```sh
+just web-setup
+just web-build                           # makes web/dist
+just web-preview                         # serves it at http://localhost:4173/ohmic/
+just web-ci                              # all checks of the page
+```
 
 Licensed under MIT or Apache-2.0, at your option. The crate `ohmic-bsim`, for the BSIM3 and BSIM4
 transistor models, also falls under the terms of the University of California, Berkeley, whose BSIM

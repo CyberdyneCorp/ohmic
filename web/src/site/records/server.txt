@@ -1,0 +1,33 @@
+$ cat job.json | jq -r .netlist
+RC step
+V1 in 0 pulse(0 1 0 1n 1n 1 2)
+R1 in out {r}
+C1 out 0 1u
+.param r=1k
+.tran 10u 5m
+.meas tran half when v(out)=0.5
+.end
+
+$ curl -s $OHMIC/v1/jobs \
+    -H 'Content-Type: application/json' -d @job.json | jq -r .id
+af72b7890862560fbac240525f726497
+
+$ curl -s $OHMIC/v1/jobs/$ID | jq '{title, state, run_seconds, tables}'
+{
+  "title": "RC step",
+  "state": "done",
+  "run_seconds": 0.00088443,
+  "tables": 1
+}
+
+$ curl -s $OHMIC/v1/jobs/$ID/measurements | jq -c '.points[].measurements[]'
+{"name":"half","analysis":"tran","value":0.001524925123160155,"error":null}
+
+$ curl -s "$OHMIC/v1/jobs/$ID/tables/0?signals=v(out)&points=8&format=csv"
+time,v(out)
+0.0,0.0
+0.0016567781520000035,0.5290870585491976
+0.0016667781520000036,0.5312227181476138
+0.003326778152000008,0.7795698150569825
+0.003336778152000008,0.780569498435409
+0.005,0.8969695748879009

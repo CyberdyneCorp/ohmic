@@ -49,6 +49,7 @@ pub fn build(
     let mut bsim3 = bsim3::Builder::default();
     let mut bsim4 = bsim4::Builder::default();
     for spec in elements {
+        layout.begin_device();
         let card = required_card(spec, &["nmos", "pmos"])?;
         match Version::of(&spec.name, card)? {
             Version::Bsim3(release) => bsim3.add(spec, release, options, layout, warnings)?,

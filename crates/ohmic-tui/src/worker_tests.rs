@@ -240,6 +240,36 @@ fn a_stepped_netlist_runs_through_the_session() {
     }
 }
 
+fn warnings(events: &[Event]) -> Vec<&str> {
+    let texts = events.iter().filter_map(|event| match event {
+        Event::Warning(text) => Some(text.as_str()),
+        _ => None,
+    });
+    texts.collect()
+}
+
+/// `x` and `y` have no path to ground.
+const FLOATING: &str = "island\n.param r=1k\nV1 a 0 1\nR1 a 0 {r}\nI1 x y 1m\nR2 x y 1k\n";
+
+#[test]
+fn a_warning_about_results_is_told_once_in_a_run() {
+    let text = format!("{FLOATING}.op\n.dc v1 0 1 0.1\n.step param r list 1k 2k 3k\n.end\n");
+    let events = run_netlist("floating", &text);
+    let warnings = warnings(&events);
+    assert_eq!((labels(&events).len(), warnings.len()), (6, 1), "{events:?}");
+    assert!(warnings[0].starts_with("op r=1e3: nothing connects `x`"), "{warnings:?}");
+}
+
+#[test]
+fn the_analyses_after_a_script_do_not_repeat_its_warnings() {
+    let script = ".control\nop\nop\n.endc\n.op\n.print op v(x)\n.end\n";
+    let events = run_netlist("floating-script", &format!("{FLOATING}{script}"));
+    assert_eq!(labels(&events), ["op", "op 2", "op"]);
+    let printed = printed(&events);
+    let printed = printed.iter().filter(|line| line.starts_with("warning: nothing connects `x`"));
+    assert_eq!((printed.count(), warnings(&events).len()), (1, 0), "{events:?}");
+}
+
 fn printed(events: &[Event]) -> Vec<&str> {
     let lines = events.iter().filter_map(|event| match event {
         Event::Output(lines) => Some(lines),

@@ -71,6 +71,10 @@ impl Environment for Probes {
     fn current(&mut self, element: &str, _span: Span) -> Result<Symbol, Diagnostic> {
         Ok(self.input(format!("i({element})")))
     }
+
+    fn has_probe(&self, _: Probe, name: &str) -> bool {
+        name == "taken"
+    }
 }
 
 fn run(text: &str, inputs: &[f64]) -> (f64, Vec<f64>) {
@@ -214,9 +218,7 @@ fn user_functions() {
     let eval = |text: &str, scope: &mut Probes| parse(text).unwrap().eval_in(scope);
     assert_eq!(eval("hyp(3, 4)", &mut scope).unwrap(), 5.0);
     assert_eq!(eval("max(1)", &mut scope).unwrap(), 2.0);
-    for (text, expected) in
-        [("sq(1, 2)", "E0205"), ("loop(1)", "E0207"), ("probe(1)", "E0205"), ("v(1)", "E0208")]
-    {
+    for (text, expected) in [("sq(1, 2)", "E0205"), ("loop(1)", "E0207"), ("v(1)", "E0208")] {
         assert_eq!(eval(text, &mut scope).unwrap_err().code, expected, "{text}");
     }
     // Each function doubles the work, so this would never finish without a limit.
@@ -227,6 +229,96 @@ fn user_functions() {
         scope.define(&format!("f{level}"), &["x"], &body);
     }
     assert_eq!(eval("f59(1)", &mut scope).unwrap_err().code, "E0207");
+}
+
+/// The inputs that an expression reads after `functions` are inserted.
+fn inputs_of(text: &str, functions: &[(&str, &[&str], &str)]) -> Result<Vec<String>, Diagnostic> {
+    let mut scope = Probes::default();
+    for (name, arguments, body) in functions {
+        scope.define(name, arguments, body);
+    }
+    parse(text)?.compile(&mut scope).map(|_| scope.inputs)
+}
+
+#[test]
+fn an_argument_can_name_a_node_or_an_element() {
+    let functions: &[(&str, &[&str], &str)] = &[
+        ("volts", &["n"], "v(n)"),
+        ("twice", &["m"], "2*volts(m)"),
+        ("across", &["p", "q"], "v(p, q)"),
+        ("amps", &["x"], "i(x)"),
+        ("mixed", &["taken"], "v(taken) + taken"),
+        ("unused", &["x"], "1"),
+    ];
+    let inputs = |text| inputs_of(text, functions).unwrap();
+    assert_eq!(inputs("volts(out)"), ["v(out)"]);
+    assert_eq!(inputs("twice(Out)"), ["v(out)"]);
+    assert_eq!(inputs("across(a, 7)"), ["v(a)", "v(7)"]);
+    assert_eq!(inputs("amps(vs)"), ["i(vs)"]);
+    // A value is no name while there is a node with the name of the argument.
+    assert_eq!(inputs("mixed(17)"), ["v(taken)"]);
+    // Only plain digits can be the name of a node.
+    assert_eq!(inputs("volts(1k)"), ["v(n)"]);
+    for (text, expected) in
+        [("mixed(out)", "E0203"), ("unused(out)", "E0203"), ("volts(out) + out", "E0203")]
+    {
+        assert_eq!(inputs_of(text, functions).unwrap_err().code, expected, "{text}");
+    }
+}
+
+/// An environment of constants with random numbers.
+struct Lottery(ohmic_base::Random);
+
+impl Environment for Lottery {
+    fn name(&mut self, _: &str) -> Option<Symbol> {
+        None
+    }
+
+    fn function(&mut self, _: &str) -> Option<Arc<Function>> {
+        None
+    }
+
+    fn random(&mut self) -> Option<&mut ohmic_base::Random> {
+        Some(&mut self.0)
+    }
+}
+
+#[test]
+fn random_functions_have_their_mean_and_spread() {
+    // Mean, standard deviation and largest distance from the mean.
+    let cases = [
+        ("agauss(5, 3, 3)", 5.0, 1.0, f64::INFINITY),
+        ("gauss(5, 0.3, 3)", 5.0, 0.5, f64::INFINITY),
+        ("aunif(5, 3)", 5.0, 3.0 / 3.0_f64.sqrt(), 3.0),
+        ("unif(5, 0.2)", 5.0, 1.0 / 3.0_f64.sqrt(), 1.0),
+        ("limit(5, 3)", 5.0, 3.0, 3.0),
+    ];
+    for (text, mean, deviation, reach) in cases {
+        let expr = parse(text).unwrap();
+        assert!(expr.draws());
+        let mut lottery = Lottery(ohmic_base::Random::new(1));
+        let values: Vec<f64> = (0..20_000).map(|_| expr.eval_in(&mut lottery).unwrap()).collect();
+        let count = values.len() as f64;
+        let average = values.iter().sum::<f64>() / count;
+        let variance = values.iter().map(|x| (x - average).powi(2)).sum::<f64>() / count;
+        // Five standard errors.
+        assert!((average - mean).abs() < 5.0 * deviation / count.sqrt(), "{text}: {average}");
+        assert!((variance.sqrt() / deviation - 1.0).abs() < 0.03, "{text}: {variance}");
+        assert!(values.iter().all(|x| (x - mean).abs() <= reach + 1e-12), "{text}");
+    }
+    assert!(!parse("limit(5, 3, 7)").unwrap().draws());
+}
+
+#[test]
+fn random_functions_check_their_arguments() {
+    let mut lottery = Lottery(ohmic_base::Random::new(1));
+    for (text, expected) in
+        [("agauss(1, 2)", "E0205"), ("agauss(1, 2, 0)", "E0205"), ("unif(1, 1/0)", "E0206")]
+    {
+        let error = parse(text).unwrap().eval_in(&mut lottery).unwrap_err();
+        assert_eq!(error.code, expected, "{text}");
+    }
+    assert_eq!(code("agauss(1, 2, 3)"), "E0209");
 }
 
 #[test]

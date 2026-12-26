@@ -118,6 +118,12 @@ impl DeviceModel for Behavioral {
         Ok(())
     }
 
+    fn controlled_slots(&self) -> Vec<MatrixSlot> {
+        let branch = self.branch.iter().flat_map(VoltageBranch::slots);
+        let rows = self.rows.iter().flat_map(|(_, _, slots)| slots.iter().copied());
+        branch.chain(rows).collect()
+    }
+
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         if let Some(branch) = &self.branch {
             branch.stamp(cx, out);

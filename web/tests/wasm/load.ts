@@ -1,0 +1,76 @@
+/** The WebAssembly file and the native simulator, for tests under Node. */
+
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { SimulationEvent, SimulationResult } from "../../src/contracts";
+import type { WasmRequest } from "../../src/simulator/messages";
+import { ResultBuilder } from "../../src/simulator/result";
+import start, * as simulator from "../../src/wasm/ohmic_wasm.js";
+
+export const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+const examples = join(root, "examples");
+
+/** Starts a fresh instance, as a new worker does. */
+export async function loadWasm(): Promise<typeof simulator> {
+  const file = readFileSync(join(root, "web/src/wasm/ohmic_wasm_bg.wasm"));
+  await start({ module_or_path: file });
+  return simulator;
+}
+
+export function request(netlist: string, more: Partial<WasmRequest> = {}): WasmRequest {
+  return { netlist, files: {}, parameters: {}, analyses: [], limits: {}, ...more };
+}
+
+export function collect(events: Iterable<SimulationEvent>): SimulationResult {
+  const builder = new ResultBuilder(1);
+  for (const event of events) builder.add(event);
+  return builder.finish();
+}
+
+export function simulate(netlist: string, more: Partial<WasmRequest> = {}): SimulationResult {
+  const events: SimulationEvent[] = [];
+  simulator.simulate(request(netlist, more), (event: SimulationEvent) => events.push(event));
+  return collect(events);
+}
+
+/** Every deck in `examples` and its folders, but the ones with scripts. */
+export function decks(): { name: string; path: string; text: string }[] {
+  return readdirSync(examples, { recursive: true })
+    .map(String)
+    .filter((name) => name.endsWith(".cir"))
+    .map((name) => ({ name, path: join(examples, name) }))
+    .map((deck) => ({ ...deck, text: readFileSync(deck.path, "utf8") }))
+    .filter(({ text }) => !text.includes(".control"))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function example(name: string): string {
+  return readFileSync(join(examples, basename(name)), "utf8");
+}
+
+export function buildNative(): void {
+  const args = ["build", "--locked", "--release", "-p", "ohmic-wasm", "--example", "events"];
+  execFileSync("cargo", args, { cwd: root, stdio: "inherit" });
+}
+
+/** The result of the same crate, compiled for this computer. */
+export function simulateNatively(path: string): SimulationResult {
+  const target = process.env["CARGO_TARGET_DIR"] ?? join(root, "target");
+  const program = join(target, "release/examples/events");
+  const output = execFileSync(program, [path], { maxBuffer: 2 ** 30 }).toString();
+  const lines = output.split("\n").filter((line) => line !== "");
+  return collect(lines.map((line) => withArrays(JSON.parse(line))));
+}
+
+function withArrays(event: SimulationEvent): SimulationEvent {
+  if (event.type !== "rows") return event;
+  const array = (values: ArrayLike<number | null>) =>
+    Float64Array.from(values, (value) => value ?? NaN);
+  const columns = event.columns.map(({ real, imaginary }) => ({
+    real: array(real),
+    imaginary: imaginary && array(imaginary),
+  }));
+  return { ...event, columns };
+}

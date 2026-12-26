@@ -4,11 +4,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ohmic_base::{Severity, SimError, SimResult};
+use ohmic_base::{Severity, SimError, SimResult, SimWarning};
 use ohmic_results::{Observer, Progress, ResultSink, Run, Table, TableInfo};
 use ohmic_session::{Session, Variation};
 
-use crate::job::{Failure, Job, Point, State, Stop, StoredTable};
+use crate::job::{Failure, Job, Point, State, Stop, StoredTable, Warning};
 use crate::store::{Full, Store};
 
 /// Numbers that are collected before they are added to the record.
@@ -132,7 +132,7 @@ fn run_point(
         });
         let first = job.read().tables.len();
         let mut sink = JobSink::new(store, job, point);
-        let mut observer = Watcher { job, reported: Instant::now() };
+        let mut observer = Watcher { job, point, analysis, reported: Instant::now() };
         let mut run = Run { sink: &mut sink, observer: &mut observer, cancel: &job.cancel };
         let result = session.run(&spec, &mut run).and(sink.close());
         if let Err(error) = result {
@@ -153,9 +153,11 @@ fn run_point(
     Ok(())
 }
 
-/// Passes progress on, but not at every time step.
+/// Passes progress on, but not at every time step, and warnings.
 struct Watcher<'a> {
     job: &'a Job,
+    point: usize,
+    analysis: &'static str,
     reported: Instant,
 }
 
@@ -171,6 +173,17 @@ impl Observer for Watcher<'_> {
             }
             _ => {}
         }
+    }
+
+    fn warning(&mut self, warning: &SimWarning) {
+        let message = warning.to_string();
+        self.job.update(|record| {
+            // Every point of a sweep may repeat it.
+            if record.warnings.iter().all(|known| known.message != message) {
+                let (point, analysis) = (self.point + 1, self.analysis);
+                record.warnings.push(Warning { message, point, analysis });
+            }
+        });
     }
 }
 

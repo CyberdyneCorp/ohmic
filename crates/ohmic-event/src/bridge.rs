@@ -129,6 +129,11 @@ impl Ramp {
         Self { start: 0.0, from: target, target, end: 0.0 }
     }
 
+    /// A line from one point to another.
+    pub(crate) const fn line(start: f64, from: f64, target: f64, end: f64) -> Self {
+        Self { start, from, target, end }
+    }
+
     pub(crate) const fn end(&self) -> f64 {
         self.end
     }

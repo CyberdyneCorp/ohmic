@@ -30,7 +30,7 @@ impl<'a> Reader<'a> {
         Self { instance, card, known: Vec::new(), warnings: Vec::new() }
     }
 
-    fn error<T>(&self, message: impl std::fmt::Display) -> SimResult<T> {
+    pub(crate) fn error<T>(&self, message: impl std::fmt::Display) -> SimResult<T> {
         Err(device_error(self.instance, format!("in the model `{}`: {message}", self.card.name)))
     }
 
@@ -91,10 +91,24 @@ impl<'a> Reader<'a> {
         self.error(format!("`{name}` has {} values for {count} inputs", values.len()))
     }
 
+    /// A number that must be above zero.
+    pub(crate) fn positive(&mut self, name: &'static str, default: f64) -> SimResult<f64> {
+        let value = self.number(name, default)?;
+        if value > 0.0 {
+            return Ok(value);
+        }
+        self.error(format!("`{name}` is {value}, but it must be greater than zero"))
+    }
+
     /// `true` or `false`, or a number that is not or is zero.
     pub(crate) fn flag(&mut self, name: &'static str) -> SimResult<bool> {
+        self.flag_or(name, false)
+    }
+
+    /// The same with a default.
+    pub(crate) fn flag_or(&mut self, name: &'static str, default: bool) -> SimResult<bool> {
         match self.get(name) {
-            None => Ok(false),
+            None => Ok(default),
             Some(ParamValue::Number(value)) => Ok(*value != 0.0),
             Some(ParamValue::Text(text)) if matches!(text.as_str(), "true" | "t") => Ok(true),
             Some(ParamValue::Text(text)) if matches!(text.as_str(), "false" | "f") => Ok(false),
@@ -140,6 +154,11 @@ impl<'a> Reader<'a> {
         Ok(Timing { rise: self.delay("rise_delay")?, fall: self.delay("fall_delay")?, inertial })
     }
 
+    /// Leaves a note for the user.
+    pub(crate) fn warn(&mut self, message: &str) {
+        self.warnings.push(format!("in the model `{}`: {message}", self.card.name));
+    }
+
     /// Parameters that XSPICE accepts and that change no result, there or here.
     pub(crate) fn ignore(&mut self, names: &[&'static str]) {
         for name in names {
@@ -162,4 +181,14 @@ impl<'a> Reader<'a> {
             None => Ok(self.warnings),
         }
     }
+}
+
+/// A model card with numbers.
+#[cfg(test)]
+pub(crate) fn test_card(kind: &str, values: &[(&str, f64)]) -> ModelCard {
+    let mut params = ohmic_device::ParamSet::default();
+    for (name, value) in values {
+        params.set(*name, ParamValue::Number(*value));
+    }
+    ModelCard { name: "m".to_owned(), kind: kind.to_owned(), params, bin: None }
 }

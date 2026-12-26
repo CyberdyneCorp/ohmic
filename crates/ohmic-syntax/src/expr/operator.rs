@@ -326,7 +326,7 @@ fn power_slope(a: f64, b: f64) -> f64 {
 }
 
 /// Whether `name` is a function of other simulators that needs state,
-/// frequency or random numbers, which expressions do not have.
+/// frequency or random numbers in a way that expressions do not have.
 pub(crate) fn is_known_but_unsupported(name: &str) -> bool {
     matches!(
         name,
@@ -336,10 +336,6 @@ pub(crate) fn is_known_but_unsupported(name: &str) -> bool {
             | "idtmod"
             | "delay"
             | "absdelay"
-            | "agauss"
-            | "gauss"
-            | "aunif"
-            | "unif"
             | "rand"
             | "random"
             | "white"

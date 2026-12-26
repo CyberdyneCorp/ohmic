@@ -1,0 +1,56 @@
+.push-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.push-buttons legend {
+  padding: 0 0 var(--space-2);
+  font-size: var(--text-small);
+}
+
+.push-button {
+  position: relative;
+  flex: 1 1 auto;
+}
+
+.push-button input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* A raised key; pressing it moves it down into the panel. */
+.push-button span {
+  display: grid;
+  place-items: center;
+  min-height: var(--control-size);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--edge);
+  border-bottom-width: 4px;
+  border-radius: var(--round-control);
+  background: var(--control);
+  color: var(--control-ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.push-button input:checked + span {
+  border-bottom-width: 1px;
+  border-top-width: 4px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.push-button input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}

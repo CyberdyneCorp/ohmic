@@ -1,0 +1,172 @@
+/** The words beside a symbol: which, and where they do not cover anything. */
+
+import type { SchematicComponent } from "../../contracts";
+import { definitionOf } from "../model/catalogue";
+import { type Box, bodyOf } from "../model/geometry";
+import { cleaned, valueOf } from "../model/values";
+
+const PREFIXES: Record<string, string> = { meg: "M", u: "µ", mil: " mil", "": "" };
+const PLAIN = /^([+-]?[\d.]+(?:e[+-]?\d+)?)(meg|[tgkmunpfa]?)$/i;
+
+/** `4.7k` and `Ω` as `4.7 kΩ`; anything else as it was typed. */
+export function pretty(text: string, unit: string): string {
+  const [, digits, suffix = ""] = PLAIN.exec(cleaned(text)) ?? [];
+  if (digits === undefined) return text;
+  const lower = suffix.toLowerCase();
+  const prefix = PREFIXES[lower] ?? (lower === "t" || lower === "g" ? lower.toUpperCase() : lower);
+  return `${digits} ${prefix}${unit}`.trim();
+}
+
+const shorten = (text: string): string => (text.length > 18 ? `${text.slice(0, 17)}…` : text);
+
+/** What one wants to know about a part at a glance. */
+export function summaryOf(component: SchematicComponent): string {
+  const { parameters } = definitionOf(component.kind);
+  const read = (key: string) => {
+    const parameter = parameters.find((one) => one.key === key);
+    return parameter ? pretty(valueOf(component, parameter), parameter.unit) : "";
+  };
+  switch (component.kind) {
+    case "resistor":
+    case "capacitor":
+    case "inductor":
+      return shorten(read("value"));
+    case "potentiometer":
+      return `${read("value")}, ${read("position")}`;
+    case "transformer":
+      return `${read("primary")} : ${read("secondary")}`;
+    case "zener":
+      return read("bv");
+    case "voltage-source":
+    case "current-source":
+      return shorten(sourceSummary(read));
+    default:
+      return "";
+  }
+}
+
+function sourceSummary(read: (key: string) => string): string {
+  switch (read("wave")) {
+    case "sine":
+      return `${read("amplitude")}, ${read("frequency")}`;
+    case "pulse":
+      return `${read("low").replace(/ \D*$/, "")} / ${read("high")} pulse`;
+    case "pwl":
+      return "PWL";
+    case "custom":
+      return read("custom");
+    default:
+      return read("value");
+  }
+}
+
+export type Anchor = "start" | "middle" | "end";
+
+export interface Words {
+  text: string;
+  /** In grid steps; the middle of the line. */
+  x: number;
+  y: number;
+  anchor: Anchor;
+  /** The name is stronger than the rest. */
+  strong: boolean;
+}
+
+/** From one line of words to the next, in grid steps. */
+export const LINE = 1.35;
+
+/** The usual width of a letter in grid steps, near enough to know the room of a word. */
+const LETTER_WIDTH = 0.54;
+const HALF_HEIGHT = 0.55;
+
+/** The room that a line of words takes. */
+export function boxOfWords({ text, x, y, anchor }: Words): Box {
+  const width = text.length * LETTER_WIDTH;
+  const left = x - { start: 0, middle: width / 2, end: width }[anchor];
+  return { left, right: left + width, top: y - HALF_HEIGHT, bottom: y + HALF_HEIGHT };
+}
+
+type Side = "left" | "right" | "above" | "below" | "around" | "inside";
+
+/** Every place for the name and value of a part, the usual one first. */
+export function placesForWords(component: SchematicComponent): Words[][] {
+  const lines = [component.name, summaryOf(component)].filter((line) => line !== "");
+  const usual = usualSide(component);
+  const others: Side[] = ["right", "left", "around", "above", "below"];
+  const places = [usual, ...others.filter((side) => side !== usual)].map((side) =>
+    wordsAt(component, lines, side),
+  );
+  // Where all of these are taken, a little higher or lower may be free.
+  const shifted = SHIFTS.flatMap((by) =>
+    places.map((words) => words.map((line) => ({ ...line, y: line.y + by }))),
+  );
+  return [...places, ...shifted];
+}
+
+const SHIFTS = [-0.7, 0.7, -1.4, 1.4];
+
+function usualSide({ kind, rotation, mirrored }: SchematicComponent): Side {
+  const upright = rotation === 90 || rotation === 270;
+  switch (kind) {
+    case "opamp":
+      return "inside";
+    case "npn":
+    case "pnp":
+    case "nmos":
+    case "pmos":
+    case "njf":
+    case "pjf":
+      return !upright && mirrored === (rotation === 0) ? "left" : "right";
+    case "potentiometer":
+      if (upright) return (rotation === 90) !== mirrored ? "left" : "right";
+      return rotation === 0 ? "below" : "above";
+    default:
+      return upright && definitionOf(kind).pins.length === 2 ? "right" : "around";
+  }
+}
+
+function wordsAt(component: SchematicComponent, lines: string[], side: Side): Words[] {
+  const { left, right, top, bottom } = bodyOf(component);
+  const [middleX, middleY] = [(left + right) / 2, (top + bottom) / 2];
+  const last = lines.length - 1;
+  const from = (x: number, y: number, anchor: Anchor) =>
+    lines.map((text, index) => ({ text, x, y: y + index * LINE, anchor, strong: index === 0 }));
+  /** The name at one height, the others below the part. */
+  const apart = (y: number) => {
+    const below = from(middleX, bottom + 0.7 - LINE, "middle");
+    return below.map((words, index) => (index === 0 ? { ...words, y } : words));
+  };
+  switch (side) {
+    case "left":
+      return from(left - 0.4, middleY - (last * LINE) / 2, "end");
+    case "right":
+      return from(right + 0.4, middleY - (last * LINE) / 2, "start");
+    case "above":
+      return from(middleX, top - 0.6 - last * LINE, "middle");
+    case "below":
+      return from(middleX, bottom + 0.7, "middle");
+    case "around":
+      return apart(top - 0.6);
+    case "inside":
+      return apart(middleY);
+  }
+}
+
+/** Every place for a measured value, near the words that a part has already. */
+export function placesForValue(component: SchematicComponent, own: Words[], text: string): Words[] {
+  const { left, right, top, bottom } = bodyOf(component);
+  const [middleX, middleY] = [(left + right) / 2, (top + bottom) / 2];
+  const at = (x: number, y: number, anchor: Anchor): Words => ({ text, x, y, anchor, strong: false });
+  const [first, last] = [own[0], own.at(-1)];
+  const below = last ? [at(last.x, last.y + LINE, last.anchor)] : [];
+  const above = first ? [at(first.x, first.y - LINE, first.anchor)] : [];
+  const beside = [0, ...SHIFTS].flatMap((by) => [
+    at(left - 0.4, middleY + by, "end"),
+    at(right + 0.4, middleY + by, "start"),
+  ]);
+  const over = [0.7, 2].flatMap((by) => [
+    at(middleX, bottom + by, "middle"),
+    at(middleX, top - by, "middle"),
+  ]);
+  return [...below, ...beside.slice(0, 2), ...above, ...beside.slice(2), ...over];
+}

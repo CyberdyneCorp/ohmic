@@ -4,10 +4,12 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Span};
+use ohmic_base::{Diagnostic, Random, Span};
 
+use super::argument::{Actual, Arguments};
 use super::operator::{self, Binary, Unary};
 use super::program::{Program, Step, StepId, Table};
+use super::random::Draw;
 use super::{Expr, Function, NodeId, NodeKind};
 use crate::code;
 
@@ -31,6 +33,15 @@ pub enum Symbol {
     Temperature,
 }
 
+/// What an expression can read from the circuit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Probe {
+    /// The voltage of a node.
+    Voltage,
+    /// The current through an element.
+    Current,
+}
+
 /// Gives meaning to the names in an expression.
 pub trait Environment {
     /// The meaning of a name, in lower case. `None` means it is unknown.
@@ -48,6 +59,17 @@ pub trait Environment {
     fn current(&mut self, _element: &str, span: Span) -> Result<Symbol, Diagnostic> {
         Err(probe_error("a current", span))
     }
+
+    /// Whether there is a node or an element of this name.
+    fn has_probe(&self, _probe: Probe, _name: &str) -> bool {
+        false
+    }
+
+    /// Where random functions such as `agauss` take their numbers from. By
+    /// default there are none.
+    fn random(&mut self) -> Option<&mut Random> {
+        None
+    }
 }
 
 fn probe_error(what: &str, span: Span) -> Diagnostic {
@@ -60,7 +82,7 @@ pub(super) fn compile(
     environment: &mut dyn Environment,
 ) -> Result<Program, Diagnostic> {
     let mut compiler = Compiler { environment, steps: Vec::new(), work: 0, calls: 0 };
-    let root = compiler.expression(expr, &[], &[])?;
+    let root = compiler.expression(expr, Arguments::default())?;
     let mut steps = compiler.steps;
     match root {
         Operand::Constant(value) => return Ok(Program { steps: vec![Step::Constant(value)] }),
@@ -73,7 +95,7 @@ pub(super) fn compile(
 
 /// The compiled form of a subexpression.
 #[derive(Clone, Debug)]
-enum Operand {
+pub(super) enum Operand {
     Constant(f64),
     Step(StepId),
     /// A constant outside the domain of its function. It is only reported when
@@ -81,8 +103,8 @@ enum Operand {
     Fault(Rc<Diagnostic>),
 }
 
-struct Compiler<'a> {
-    environment: &'a mut dyn Environment,
+pub(super) struct Compiler<'a> {
+    pub(super) environment: &'a mut dyn Environment,
     steps: Vec<Step>,
     work: usize,
     calls: usize,
@@ -91,31 +113,35 @@ struct Compiler<'a> {
 type Compiled = Result<Operand, Diagnostic>;
 
 impl Compiler<'_> {
-    /// Compiles `expr`, in which `formals` stand for `actuals`.
-    fn expression(&mut self, expr: &Expr, formals: &[String], actuals: &[Operand]) -> Compiled {
+    /// Compiles `expr`, in which `arguments` stand for other expressions.
+    fn expression(&mut self, expr: &Expr, arguments: Arguments<'_>) -> Compiled {
         self.work += expr.nodes.len();
         if self.work > MAX_WORK {
             let message = "this expression is too large once its functions are inserted";
             return Err(Diagnostic::error(code::TOO_COMPLEX, message, expr.span()));
         }
         let mut done: Vec<Operand> = Vec::with_capacity(expr.nodes.len());
+        // Names without a value. As the argument of a function they may name a node.
+        let mut unresolved: Vec<(NodeId, Diagnostic)> = Vec::new();
         for node in &expr.nodes {
             let get = |id: NodeId| done[id].clone();
             let operand = match &node.kind {
-                NodeKind::Number(value) => Operand::Constant(*value),
-                NodeKind::Name(name) => match formals.iter().position(|formal| formal == name) {
-                    Some(index) => actuals[index].clone(),
-                    None => self.name(name, node.span)?,
-                },
+                NodeKind::Number { value, .. } => Operand::Constant(*value),
+                NodeKind::Name(name) => {
+                    let value = match arguments.find(name) {
+                        Some(actual) => actual.value.clone(),
+                        None => self.name(name, node.span),
+                    };
+                    value.unwrap_or_else(|error| {
+                        unresolved.push((done.len(), error.clone()));
+                        Operand::Fault(Rc::new(error))
+                    })
+                }
                 NodeKind::Voltage(first, second) => {
-                    for name in std::iter::once(first).chain(second) {
-                        reject_argument(name, formals, node.span)?;
-                    }
-                    self.voltage(first, second.as_deref(), node.span)?
+                    self.voltage(first, second.as_deref(), arguments, node.span)?
                 }
                 NodeKind::Current(element) => {
-                    reject_argument(element, formals, node.span)?;
-                    let symbol = self.environment.current(element, node.span)?;
+                    let symbol = self.probe(Probe::Current, element, arguments, node.span)?;
                     self.symbol(symbol)
                 }
                 NodeKind::Unary(function, a) => self.unary(*function, get(*a), node.span),
@@ -123,11 +149,26 @@ impl Compiler<'_> {
                     self.binary(*operator, get(*a), get(*b), node.span)
                 }
                 NodeKind::Ternary(a, b, c) => self.select(get(*a), get(*b), get(*c)),
-                NodeKind::Call(name, arguments) => {
-                    self.call(name, arguments.iter().map(|id| get(*id)).collect(), node.span)?
-                }
+                NodeKind::Call(name, ids) => match self.environment.function(name) {
+                    Some(function) => {
+                        let mut actual = |id: &NodeId| {
+                            let mistake = unresolved.iter().position(|(known, _)| known == id);
+                            let value = match mistake {
+                                Some(at) => Err(unresolved.swap_remove(at).1),
+                                None => Ok(done[*id].clone()),
+                            };
+                            arguments.pass_on(expr, *id, value)
+                        };
+                        let actuals: Vec<Actual> = ids.iter().map(&mut actual).collect();
+                        self.user_call(&function, &actuals, node.span)?
+                    }
+                    None => self.call(name, ids.iter().map(|id| get(*id)).collect(), node.span)?,
+                },
             };
             done.push(operand);
+        }
+        if let Some((_, error)) = unresolved.into_iter().min_by_key(|(id, _)| *id) {
+            return Err(error);
         }
         // Every expression has a root, and it is the last node.
         Ok(done.pop().unwrap_or(Operand::Constant(0.0)))
@@ -147,11 +188,17 @@ impl Compiler<'_> {
         Err(Diagnostic::error(code::UNKNOWN_NAME, message, span))
     }
 
-    fn voltage(&mut self, first: &str, second: Option<&str>, span: Span) -> Compiled {
-        let symbol = self.environment.voltage(first, span)?;
+    fn voltage(
+        &mut self,
+        first: &str,
+        second: Option<&str>,
+        arguments: Arguments<'_>,
+        span: Span,
+    ) -> Compiled {
+        let symbol = self.probe(Probe::Voltage, first, arguments, span)?;
         let first = self.symbol(symbol);
         let Some(second) = second else { return Ok(first) };
-        let symbol = self.environment.voltage(second, span)?;
+        let symbol = self.probe(Probe::Voltage, second, arguments, span)?;
         let second = self.symbol(symbol);
         Ok(self.binary(Binary::Subtract, first, second, span))
     }
@@ -204,8 +251,8 @@ impl Compiler<'_> {
     }
 
     fn call(&mut self, name: &str, arguments: Vec<Operand>, span: Span) -> Compiled {
-        if let Some(function) = self.environment.function(name) {
-            return self.user_call(&function, &arguments, span);
+        if let Some(draw) = Draw::from_name(name, arguments.len()) {
+            return self.draw(draw, name, &arguments, span);
         }
         if let Some(function) = Unary::from_name(name) {
             let [a] = exactly(name, arguments, span)?;
@@ -237,7 +284,35 @@ impl Compiler<'_> {
         }
     }
 
-    fn user_call(&mut self, function: &Function, actuals: &[Operand], span: Span) -> Compiled {
+    /// Draws a random number. It is a constant from then on.
+    fn draw(&mut self, draw: Draw, name: &str, arguments: &[Operand], span: Span) -> Compiled {
+        if arguments.len() != draw.arguments() {
+            return Err(wrong_count(name, draw.arguments(), arguments.len(), span));
+        }
+        let mut numbers = [1.0; 3];
+        for (number, argument) in numbers.iter_mut().zip(arguments) {
+            match argument {
+                Operand::Constant(value) => *number = *value,
+                Operand::Fault(fault) => return Ok(Operand::Fault(fault.clone())),
+                Operand::Step(_) => {
+                    let message = format!("the arguments of `{name}` must be constants");
+                    return Err(Diagnostic::error(code::BAD_ARGUMENTS, message, span));
+                }
+            }
+        }
+        let [nominal, variation, sigma] = numbers;
+        if sigma <= 0.0 {
+            let message = format!("the sigma of `{name}` is {sigma}, but it must be above zero");
+            return Err(Diagnostic::error(code::BAD_ARGUMENTS, message, span));
+        }
+        let Some(random) = self.environment.random() else {
+            let message = format!("the function `{name}` is not supported here");
+            return Err(Diagnostic::error(code::UNSUPPORTED_FUNCTION, message, span));
+        };
+        Ok(finite(draw.value(random, nominal, variation, sigma), span))
+    }
+
+    fn user_call(&mut self, function: &Function, actuals: &[Actual], span: Span) -> Compiled {
         if actuals.len() != function.arguments.len() {
             return Err(wrong_count(&function.name, function.arguments.len(), actuals.len(), span));
         }
@@ -245,8 +320,11 @@ impl Compiler<'_> {
             let message = format!("`{}` calls itself, or calls nest too deeply", function.name);
             return Err(Diagnostic::error(code::TOO_COMPLEX, message, span));
         }
+        if let Some(mistake) = function.unused_mistake(actuals) {
+            return Err(mistake);
+        }
         self.calls += 1;
-        let result = self.expression(&function.body, &function.arguments, actuals);
+        let result = self.expression(&function.body, Arguments::new(function, actuals));
         self.calls -= 1;
         result
     }
@@ -306,15 +384,6 @@ fn finite(value: f64, span: Span) -> Operand {
     }
     let message = "the result here is not a finite number, as after a division by zero";
     Operand::Fault(Rc::new(Diagnostic::error(code::NOT_FINITE, message, span)))
-}
-
-/// Function arguments are values, so they cannot name a node or an element.
-fn reject_argument(name: &str, formals: &[String], span: Span) -> Result<(), Diagnostic> {
-    if formals.iter().any(|formal| formal == name) {
-        let message = format!("the argument `{name}` is a value and cannot name a node or element");
-        return Err(Diagnostic::error(code::BAD_ARGUMENTS, message, span));
-    }
-    Ok(())
 }
 
 fn exactly<const N: usize>(

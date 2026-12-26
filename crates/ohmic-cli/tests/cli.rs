@@ -108,6 +108,10 @@ fn examples_give_the_results_they_state() {
         ("binned_transistor", "id3", -683.154e-6, 1e-5),
         ("oscillators/bsim3_ring", "period", 666.967e-12, 1e-4),
         ("oscillators/bsim4_ring", "period", 188.004e-12, 1e-4),
+        // ngspice: 0.96059 V and 0.31692 V; 2.5107 V.
+        ("envelope_detector", "high", 0.960_59, 1e-3),
+        ("envelope_detector", "low", 0.316_92, 1e-3),
+        ("saturating_transformer", "vpeak", 2.5107, 2e-3),
     ] {
         let ran = ohmic(&["run", &format!("examples/{deck}.cir"), "--json", "--strict"]);
         assert_eq!(ran.code, 0, "{deck}: {}", ran.stderr);
@@ -680,4 +684,40 @@ fn the_script_example_prints_what_it_states() {
                     load 9k gives 9 V and 88.4314 kHz\n\
                     the best is 9 V\n";
     assert_eq!(ran.stdout, expected);
+}
+
+/// `x` and `y` have no path to ground.
+const FLOATING: &str = "island\n.param r=1k\nV1 a 0 1\nR1 a 0 {r}\nI1 x y 1m\nR2 x y 1k\n";
+
+#[test]
+fn a_floating_part_gives_a_result_and_one_warning() {
+    let steps = ".step param r list 1k 2k 3k\n.op\n.dc v1 0 1 0.1\n.end\n";
+    let deck = format!("{FLOATING}{steps}");
+    let count = |text: &str| text.matches("nothing connects `x` to ground").count();
+    let ran = with_deck(&["run", "-"], &deck);
+    assert_eq!((ran.code, count(&ran.stderr)), (0, 1), "{}", ran.stderr);
+    let place = "warning: point 1 (r=1e3): op: nothing connects";
+    assert!(ran.stderr.contains(place), "{}", ran.stderr);
+    assert!(ran.stdout.contains("v(x)"), "{}", ran.stdout);
+
+    let ran = with_deck(&["run", "-", "--json", "--quiet"], &deck);
+    assert_eq!((ran.code, count(&ran.stderr), count(&ran.stdout)), (0, 0, 1), "{}", ran.stdout);
+    assert!(ran.stdout.contains("\"warnings\":[{\"message\":\"nothing"), "{}", ran.stdout);
+    assert!(ran.stdout.contains("\"point\":1,\"analysis\":\"op\"}]"), "{}", ran.stdout);
+    assert_eq!(with_deck(&["run", "-", "--strict"], &deck).code, 1);
+    let ran = with_deck(&["run", "-", "--json"], DIVIDER);
+    assert!(ran.stdout.contains("\"warnings\":[]") && ran.stderr.is_empty(), "{}", ran.stderr);
+}
+
+#[test]
+fn a_script_warns_of_a_floating_part_once() {
+    let script = ".control\nforeach v 1 2 3\nalter v1 = $v\nop\nend\nprint @r2[i]\n.endc\n";
+    let deck = format!("{FLOATING}{script}.op\n.print op v(x)\n.end\n");
+    let ran = with_deck(&["run", "-"], &deck);
+    let count = ran.stderr.matches("nothing connects `x` to ground").count();
+    assert_eq!((ran.code, count), (0, 1), "{}", ran.stderr);
+    // Also where a command needs an operating point that nobody asked for.
+    let deck = format!("{FLOATING}.control\nprint @r2[i]\nac dec 1 1 10\n.endc\n.end\n");
+    let ran = with_deck(&["run", "-"], &deck);
+    assert_eq!(ran.stderr.matches("nothing connects `x`").count(), 1, "{}", ran.stderr);
 }

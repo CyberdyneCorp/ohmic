@@ -1,0 +1,205 @@
+/* Pieces that several parts use. Styles of one part live in its folder. */
+
+/* The enclosure: flat metal with a seam. Panels are not put inside panels. */
+.panel {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--seam);
+}
+
+/* Names on the enclosure. */
+.lettering {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* The tube. */
+.screen {
+  background: var(--screen);
+  color: var(--screen-ink);
+  border: 6px solid var(--screen-edge);
+  border-radius: var(--round-screen);
+}
+
+/* Text and drawings. */
+.paper {
+  background: var(--paper);
+  color: var(--paper-ink);
+  border: 1px solid var(--seam);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-size);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--edge);
+  border-radius: var(--round-control);
+  background: var(--control);
+  color: var(--control-ink);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: filter var(--motion);
+}
+
+.button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.button:active:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.button:disabled {
+  border-style: dashed;
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Buttons that stay pressed. */
+.button[aria-pressed="true"],
+.button[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.button-run {
+  background: var(--run);
+  color: var(--run-ink);
+}
+
+.button-stop {
+  background: var(--stop);
+  color: var(--stop-ink);
+}
+
+.field {
+  min-height: var(--control-size);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--edge);
+  border-radius: var(--round-control);
+  background: var(--paper);
+  color: var(--paper-ink);
+}
+
+.error {
+  color: var(--error);
+}
+
+.warning {
+  color: var(--warning);
+}
+
+/* Windows above the page: see `src/dialog.ts`. */
+.dialog {
+  width: min(48rem, calc(100vw - 2 * var(--space-4)));
+  max-height: calc(100dvh - 2 * var(--space-4));
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.dialog[open] {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--seam);
+}
+
+.dialog-head h2 {
+  font-size: var(--text-lead);
+}
+
+.dialog-body {
+  padding: var(--space-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dialog-body h3 {
+  margin: var(--space-5) 0 var(--space-2);
+}
+
+.dialog-body > h3:first-child {
+  margin-top: 0;
+}
+
+.dialog-entries {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  gap: 0 var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dialog-entry {
+  display: grid;
+  align-content: start;
+  width: 100%;
+  height: 100%;
+  padding: var(--space-3) var(--space-2);
+  border: 0;
+  border-top: 1px solid var(--seam);
+  background: none;
+  font-size: var(--text-small);
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dialog-entry strong {
+  font-size: var(--text-body);
+}
+
+.dialog-entry:hover {
+  background: var(--panel-raised);
+}
+
+.dialog-entry:focus-visible {
+  outline-offset: -3px;
+}
+
+.dialog-keys {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr));
+  gap: var(--space-1) var(--space-5);
+  margin: 0;
+}
+
+.dialog-keys div {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr;
+}
+
+.dialog-keys dt {
+  font-weight: 700;
+}
+
+.dialog-keys dd {
+  margin: 0;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}

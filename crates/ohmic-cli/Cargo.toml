@@ -7,7 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 
 [features]
-default = ["server"]
+default = ["gpu", "server"]
+# Solving on a GPU through Vulkan or Metal, `--device gpu`.
+gpu = ["dep:ohmic-gpu"]
 # The simulation server, `ohmic serve`.
 server = ["dep:ohmic-server"]
 # Loads compiled Verilog-A models, which are native code.
@@ -20,6 +22,7 @@ workspace = true
 ohmic-base.workspace = true
 ohmic-control.workspace = true
 ohmic-device.workspace = true
+ohmic-gpu = { workspace = true, optional = true }
 ohmic-osdi = { workspace = true, optional = true }
 ohmic-results.workspace = true
 ohmic-server = { workspace = true, optional = true }

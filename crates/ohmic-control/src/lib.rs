@@ -10,6 +10,7 @@ mod date;
 mod device;
 mod expr;
 mod lexer;
+mod netlist;
 mod number;
 mod plot;
 mod print;
@@ -21,7 +22,8 @@ mod value;
 mod variables;
 
 pub use lexer::{Line, Place};
+pub use netlist::NetlistSimulator;
 pub use run::{Ending, Interpreter, Permissions, Report};
-pub use session::{NetlistSimulator, SCRIPT_SKIPPED, is_empty, script_lines};
+pub use session::{SCRIPT_SKIPPED, is_empty, script_lines};
 pub use simulator::{Console, Outcome, Simulator};
 pub use tree::Script;

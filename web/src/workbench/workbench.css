@@ -1,0 +1,133 @@
+/* A note above a part, and the part in the rest of the room. */
+.workbench-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  font-size: var(--text-small);
+}
+
+.workbench-note:not(:empty) {
+  margin-bottom: var(--space-3);
+}
+
+.workbench-note:has(.button) {
+  padding: var(--space-2) var(--space-3);
+  border-left: 5px solid var(--warning);
+  background: var(--panel-raised);
+}
+
+.workbench-part {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.workbench-note p {
+  flex: 1 1 14rem;
+}
+
+.workbench-note .button {
+  min-height: 2.25rem;
+}
+
+.readings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.readings progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.readings-messages {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.readings-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.readings-export {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.readings-export[hidden] {
+  display: none;
+}
+
+.readings-export .button {
+  flex: none;
+}
+
+.readings-export select {
+  min-width: 0;
+  max-width: 16rem;
+}
+
+.readings-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--space-5);
+}
+
+.readings-reading {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.readings h3 {
+  margin-bottom: var(--space-2);
+  font-size: var(--text-body);
+}
+
+.readings-table {
+  /* The ten rows of a Fourier table fit. */
+  max-height: 24rem;
+  overflow: auto;
+  border-top: 2px solid var(--edge);
+}
+
+.readings table {
+  min-width: 100%;
+  border-collapse: collapse;
+}
+
+.readings :is(th, td) {
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--seam);
+  font-size: var(--text-small);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.readings :is(th, td):first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.readings thead th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+}
+
+.readings tbody th {
+  font-weight: 400;
+}
+
+.readings :is(td, tbody th) {
+  font-family: var(--font-code);
+}
