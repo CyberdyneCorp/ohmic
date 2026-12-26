@@ -92,14 +92,6 @@ fn the_check_finds_a_wrong_amplitude() {
     case.check_table(&answer(&case, 1.01), 1e-3);
 }
 
-/// Goes away with harmonic balance.
-#[test]
-fn methods_that_do_not_exist_yet_say_so() {
-    let case = case("rc_filter");
-    let error = |spec| case.run(&spec).err().unwrap().to_string();
-    assert!(error(case.balance().unwrap()).contains("`.hb` is not supported yet"));
-}
-
 #[test]
 #[ignore = "prints the contents of tests/common/references.rs"]
 #[allow(clippy::print_stdout, reason = "the output is the purpose")]

@@ -129,8 +129,7 @@ D1 out 0  dm
 
 ## Periodic steady state
 
-These analyses find the state in which a circuit repeats itself, without waiting until it has settled. **Harmonic
-balance is not written yet**: `.hb` is read and checked, but running it ends with "not supported yet".
+These analyses find the state in which a circuit repeats itself, without waiting until it has settled.
 
 | Statement | Method |
 | --- | --- |
@@ -147,13 +146,24 @@ balance is not written yet**: `.hb` is read and checked, but running it ends wit
 - `points` per period below twice the highest harmonic plus one are raised, with a warning.
 - MOS transistors of level 1 always use the [conserving gate charge](accuracy.md#charge-on-floating-mos-gates) here.
   A warning tells when that differs from `.tran`; `.options moscharge=conserving` makes both the same.
-- Results are `pss` (and will be `hbtime`: waveforms over one period), `pssfreq` (and will be `hb`: peak amplitudes by
-  frequency, as complex numbers) and `pssinfo` (quality, below). These are also the names for `.meas`. For `.print`
-  they are `pss` and `hb`.
+- Results are `pss` and `hbtime` (waveforms over one period), `pssfreq` and `hb` (peak amplitudes by frequency, as complex
+  numbers), `pssinfo` and `hberror` (quality, below). These are also the names for `.meas`. For `.print` they are
+  `pss` and `hb`. There is no `hbtime` for two tones.
+
+| Question | `.pss` | `.hb` |
+| --- | --- | --- |
+| Two tones | No | Yes |
+| Edges, switches, relaxation oscillators | Good | Poor: hundreds of harmonics, or no solution |
+| Smooth waveforms, small distortion | Good; the error falls with the square of the step | Best; every harmonic more divides the error |
+| Weakly damped resonance far above the fundamental | Slow | Slow, or no solution |
+| Crystal oscillators | Up to 300 `iterations` | Fast, with a good first guess of the frequency |
+| Is the state stable? | Yes, `stable` | Not told |
+
+The two share nothing but the device models. If both give the same amplitudes, they are right.
 
 ### Shooting
 
-```spice
+```spice deck
 Supply with a slow filter
 V1 in 0 sin(0 12 50)
 D1 in out dm
@@ -178,7 +188,8 @@ networks and resonators. One that settles in a few periods is as fast or faster 
 | `frequency` | The fundamental frequency |
 | `error` | Estimated error of the time steps: the most by which an amplitude is off, relative to the largest value of its signal, or that of the frequency |
 | `stable` | 1 if the circuit returns to this state after a small disturbance. With 0, no real circuit and no `.tran` stays in it. 0.5 if a multiplier of an oscillator is too close to 1 to tell |
-| `multiplier1`, ... | How many times larger a small disturbance is after a period, for up to ten kinds of disturbance (Floquet multipliers). |
+| `multiplier1`, ... | How many times larger a small disturbance is after a period, for up to ten kinds of disturbance (sizes of the Floquet multipliers) |
+| `angle1`, ... | The angles of these multipliers in degrees. 180 means that the disturbance changes its sign every period, others that it turns |
 | `phase` | Only for an oscillator: the multiplier of its phase. The exact value is 1, and the distance from it tells how good the other multipliers are. A smaller `reltol` or more `points` improve it |
 
 - `points` is the least number of time steps in a period. Corners of waveforms get steps of their own, there are at least 8
@@ -193,6 +204,40 @@ networks and resonators. One that settles in a few periods is as fast or faster 
 - Oscillators with crystals take thousands of periods to settle, which `.pss` saves, but may need more than 50
   `iterations`. Circuits with a weakly damped resonance far above the fundamental need many steps: use a `reltol` of 1e-3 for them.
 - The effort grows with the number of capacitors and inductors: about 1 s with 400 charges, 15 to 30 s with 1600.
+
+### Harmonic balance: are there enough harmonics?
+
+`.hb` estimates its own error with twice the harmonics and points, and reports it in the table `hberror`. Each error is that of
+the worst node or branch, as a share of half its swing. The table also has `frequency`, that of the first tone, which an
+oscillator finds.
+
+| Column | Meaning | If it is too large |
+| --- | --- | --- |
+| `truncation` | Change of the amplitudes shown, if the harmonics left out were there | More `harmonics` |
+| `aliasing` | Change of the amplitudes shown, with more points in time | More `points` |
+| `omitted` | Largest amplitude that was left out, which the waveforms lack | More `harmonics` |
+
+These are estimates, not bounds. With few harmonics the true error has been up to three times as large. A value near or above 1
+means that the result is of no use. There is no warning besides the table, so look at it, or measure it with
+`.meas hberror lost find truncation`. The values are not numbers if the check would take more than 2 GiB.
+
+```spice deck
+Rectifier in its steady state
+V1 in 0 sin(0 5 10k)
+D1 in out dm
+C1 out 0 1u
+R1 out 0 1k
+.model dm d(is=1n n=1.8 rs=0.5)
+.hb 10k 60
+.meas hbtime ripple pp v(out)
+.meas hberror lost find truncation
+.end
+```
+
+Limits of harmonic balance:
+
+- Relaxation oscillators and very long chains of gates may not converge.
+- A solution is not checked for stability. A circuit with several steady states gives one of them.
 
 ## Choosing what to keep
 

@@ -45,7 +45,7 @@ Dependencies point down only.
 | 2 | `ohmic-models` | Built-in devices |
 | 3 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
 | 4 | `ohmic-engine` | Newton, integration, analyses |
-| 5 | `ohmic-rf` | Periodic steady state: the common ground of shooting and harmonic balance |
+| 5 | `ohmic-rf` | Periodic steady state by shooting and by harmonic balance |
 | 5 | `ohmic-measure` | `.meas`, Fourier, vector maths |
 | 2 | `ohmic-event` | Digital parts and bridges |
 | 3 | `ohmic-osdi` | Compiled Verilog-A models, an optional feature |
@@ -112,8 +112,7 @@ Rules for the GPU path:
 | **M7 Full ngspice list** | C API, periodic noise and quasi-periodic RF, remaining models, CIDER | Parity table has no open row |
 
 M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2, the OSDI host of M3,
-S-parameters, Touchstone files and PSS by shooting of M4, with the statements, interfaces and test circuits for its HB
-([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
+S-parameters, Touchstone files, and PSS and HB of M4 ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
 digital models of M6.
 
 **Server.** `ohmic-server` answers HTTP requests over the session API. A netlist from the network is

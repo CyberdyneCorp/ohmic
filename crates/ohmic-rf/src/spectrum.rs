@@ -77,9 +77,7 @@ impl Grid {
             products: Vec::new(),
             counts,
             start,
-            turns: counts.map(|count| {
-                (0..count).map(|k| Complex64::cis(-TAU * k as f64 / count as f64)).collect()
-            }),
+            turns: turns(counts),
         };
         grid.products = grid.list(tones, order);
         grid.check_distinct()?;
@@ -132,6 +130,25 @@ impl Grid {
         self.frequencies.iter().zip(product).map(|(f, factor)| f * f64::from(factor)).sum()
     }
 
+    /// How many times each tone has. A single tone has one of the second.
+    #[must_use]
+    pub const fn counts(&self) -> [usize; 2] {
+        self.counts
+    }
+
+    /// The grid with twice the times of each tone and twice the harmonics, given
+    /// by the `tones` and the `order` that this one was made from. It shows what
+    /// is missing here. Products may share a frequency.
+    pub(crate) fn doubled(&self, tones: &[Tone], order: u32) -> Self {
+        let twice = |tone: &Tone| Tone { harmonics: 2 * tone.harmonics, ..*tone };
+        let tones: Vec<Tone> = tones.iter().map(twice).collect();
+        let [first, second] = self.counts;
+        let counts = [2 * first, if second == 1 { 1 } else { 2 * second }];
+        let mut grid = Self { counts, turns: turns(counts), products: Vec::new(), ..self.clone() };
+        grid.products = grid.list(&tones, 2 * order);
+        grid
+    }
+
     /// How many times there are.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -164,7 +181,7 @@ impl Grid {
     }
 
     /// `e^(-j 2 pi f t)` of a product at the start.
-    fn first_turn(&self, product: Product) -> Complex64 {
+    pub(crate) fn first_turn(&self, product: Product) -> Complex64 {
         // Whole turns are taken off first, tone by tone, to keep the digits.
         let turns = self.frequencies.iter().zip(product);
         let turns: f64 = turns.map(|(f, k)| f64::from(k) * (f * self.start).fract()).sum();
@@ -212,6 +229,11 @@ impl Grid {
         }
         values
     }
+}
+
+/// `e^(-j 2 pi k / count)` for every `k`, for each tone.
+fn turns(counts: [usize; 2]) -> [Vec<Complex64>; 2] {
+    counts.map(|count| (0..count).map(|k| Complex64::cis(-TAU * k as f64 / count as f64)).collect())
 }
 
 /// The steady state of every unknown by frequency.

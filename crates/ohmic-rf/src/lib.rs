@@ -27,9 +27,10 @@ pub const fn handles(spec: &AnalysisSpec) -> bool {
 
 /// Runs `.pss` or `.hb` and writes its tables to `run.sink`.
 ///
-/// `.pss` makes `pss`, the waveforms over one period, and `pssfreq`, their
-/// harmonics, and `pssinfo`, their quality. `.hb` makes `hb`, the harmonics or products, and for one tone
-/// `hbtime`, the waveforms. Nothing is written before the solution is known, so
+/// `.pss` makes `pss`, the waveforms over one period, `pssfreq`, their
+/// harmonics, and `pssinfo`, their accuracy and stability. `.hb` makes `hb`, the
+/// harmonics or products, for one tone `hbtime`, the waveforms, and `hberror`,
+/// the estimated errors. Nothing is written before the solution is known, so
 /// an analysis that fails leaves no table behind. The circuit is not changed.
 pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
     match spec {
@@ -45,12 +46,18 @@ pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResu
             tables::quality(circuit, &steady, run)
         }
         AnalysisSpec::HarmonicBalance(request) => {
-            let balance::Balanced { mut spectrum, orbit } = balance::solve(circuit, request, run)?;
+            let balance::Balanced { mut spectrum, orbit, accuracy } =
+                balance::solve(circuit, request, run)?;
             if let Some(oscillation) = request.oscillator {
                 spectrum.align(oscillation);
             }
+            let first = spectrum.products.iter().position(|&product| product == [1, 0]);
+            let frequency = first.map_or(f64::NAN, |at| spectrum.frequencies[at]);
             tables::spectrum(circuit, "hb", &spectrum, run)?;
-            orbit.map_or(Ok(()), |orbit| tables::waveforms(circuit, "hbtime", &orbit, run))
+            if let Some(orbit) = orbit {
+                tables::waveforms(circuit, "hbtime", &orbit, run)?;
+            }
+            tables::errors(circuit, frequency, accuracy.as_ref(), run)
         }
         other => {
             Err(SimError::Request(format!("`.{}` is not an analysis of a period", other.name())))

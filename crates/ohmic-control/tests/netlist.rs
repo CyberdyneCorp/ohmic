@@ -309,13 +309,26 @@ fn every_analysis_draws_new_noise() {
     assert!((0.7e-3..1.0e-3).contains(&values[1]), "{values:?}");
 }
 
-/// The command reaches the analysis. `.hb` does not exist yet.
+/// Both commands make plots, of which that with the harmonics is the current
+/// one afterwards.
 #[test]
 fn periodic_analyses_are_commands() {
-    let (report, shown) = run(PULSE, "pss 1k 1m out 64 6\nprint stable\nhb 1k 5\nhb 1k");
-    let expected = ["`.hb` is not supported yet", "expected `.hb"];
-    assert_eq!((report.errors, shown.errors.len()), (2, 2), "{:?}", shown.errors);
-    for (found, expected) in shown.errors.iter().zip(expected) {
-        assert!(found.contains(expected), "{found}");
-    }
+    let script = "pss 100k 10u out 64 6\necho $curplotname\nprint mag(v(in))[0]\n\
+                  print pss3.stable\nprint vecmax(pss1.v(in))\nhb 100k 5\necho $curplotname\n\
+                  print mag(v(in))[0]\nprint length(hb4.time)\nprint hb5.truncation\nhb 1k";
+    let (report, shown) = run(PULSE, script);
+    assert_eq!((report.errors, shown.errors.len()), (1, 1), "{:?}", shown.errors);
+    assert!(shown.errors[0].contains("expected `.hb"), "{:?}", shown.errors);
+    let names: Vec<&str> = shown.out.lines().filter(|line| line.ends_with("Analysis")).collect();
+    let expected = ["Frequency Domain Periodic Steady State Analysis", "Harmonic Balance Analysis"];
+    assert_eq!(names, expected);
+    let values: Vec<f64> =
+        shown.out.lines().filter_map(|line| line.split_once(" = ")?.1.parse().ok()).collect();
+    // The pulse of 5 V is up for half of the period, and for one of its edges.
+    let [pss_mean, stable, top, hb_mean, points, truncation] = values[..] else {
+        panic!("{}", shown.out)
+    };
+    assert!((pss_mean - 2.5).abs() < 0.01 && (hb_mean - 2.5).abs() < 0.05, "{}", shown.out);
+    assert!(stable == 1.0 && (top - 5.0).abs() < 1e-9 && points > 11.0, "{}", shown.out);
+    assert!(truncation > 0.0, "{}", shown.out);
 }

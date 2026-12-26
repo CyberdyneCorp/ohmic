@@ -5,6 +5,7 @@ use ohmic_device::Circuit;
 use ohmic_engine::toolkit::unknown_table;
 use ohmic_results::{Quantity, Run, TableInfo, Variable};
 
+use crate::balance::Accuracy;
 use crate::orbit::Orbit;
 use crate::shooting::Steady;
 use crate::spectrum::Spectrum;
@@ -63,36 +64,58 @@ pub(crate) fn spectrum(
 }
 
 /// Writes a single point about the quality of a steady state: the frequency,
-/// the error of the time steps, 1 if the state is stable, 0 if not, and the
-/// largest multipliers. An oscillator has one more, that of its phase.
+/// the error of the time steps, 1 if the state is stable, 0 if not, and size and
+/// angle of the largest multipliers. An oscillator has one more, that of its phase.
 pub(crate) fn quality(circuit: &Circuit, steady: &Steady, run: &mut Run<'_>) -> SimResult<()> {
     let stable = match steady.is_stable() {
         Some(true) => 1.0,
         Some(false) => 0.0,
         None => UNDECIDED,
     };
-    let mut row = vec![steady.orbit.frequency, 0.0, steady.error, 0.0, stable, 0.0];
-    let mut variables: Vec<Variable> = [
-        scale("frequency", Quantity::Frequency),
-        scale("error", Quantity::Other),
-        scale("stable", Quantity::Other),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if let Some(phase) = steady.phase {
-        variables.extend(scale("phase", Quantity::Other));
-        row.extend([phase, 0.0]);
-    }
+    let mut values = vec![("error".to_owned(), steady.error), ("stable".to_owned(), stable)];
+    values.extend(steady.phase.map(|phase| ("phase".to_owned(), phase)));
     let lasting = steady.multipliers.iter().filter(|value| value.norm() > LEAST_MULTIPLIER);
-    for (index, value) in lasting.take(MOST_MULTIPLIERS).enumerate() {
-        let name = format!("multiplier{}", index + 1);
-        variables.push(Variable { name, quantity: Quantity::Other });
-        row.extend([value.re, value.im]);
+    for (index, value) in (1..).zip(lasting.take(MOST_MULTIPLIERS)) {
+        values.push((format!("multiplier{index}"), value.norm()));
+        values.push((format!("angle{index}"), value.arg().to_degrees()));
     }
-    let title = unknown_table(circuit, "pssinfo", true, None).title;
-    run.sink.begin(&TableInfo { analysis: "pssinfo", title, complex: true, variables })?;
-    run.sink.row(&row)?;
+    let frequency = scale("frequency", Quantity::Frequency);
+    let (names, numbers): (Vec<String>, Vec<f64>) = values.into_iter().unzip();
+    let others = names.into_iter().map(|name| Variable { name, quantity: Quantity::Other });
+    run.sink.begin(&TableInfo {
+        analysis: "pssinfo",
+        title: circuit.title.clone(),
+        complex: false,
+        variables: frequency.into_iter().chain(others).collect(),
+    })?;
+    run.sink.row(&[&[steady.orbit.frequency], numbers.as_slice()].concat())?;
+    run.sink.end()
+}
+
+/// Writes the frequency of the first tone, which an oscillator finds, and the
+/// estimated errors of harmonic balance, or NaN if there are none.
+pub(crate) fn errors(
+    circuit: &Circuit,
+    frequency: f64,
+    accuracy: Option<&Accuracy>,
+    run: &mut Run<'_>,
+) -> SimResult<()> {
+    let shares = accuracy.map(|found| [&found.truncation, &found.aliasing, &found.omitted]);
+    let [truncation, aliasing, omitted] =
+        shares.map_or([f64::NAN; 3], |shares| shares.map(|share| share.value));
+    let variables = [
+        ("frequency", Quantity::Frequency),
+        ("truncation", Quantity::Other),
+        ("aliasing", Quantity::Other),
+        ("omitted", Quantity::Other),
+    ];
+    run.sink.begin(&TableInfo {
+        analysis: "hberror",
+        title: circuit.title.clone(),
+        complex: false,
+        variables: variables.into_iter().filter_map(|(name, kind)| scale(name, kind)).collect(),
+    })?;
+    run.sink.row(&[frequency, truncation, aliasing, omitted])?;
     run.sink.end()
 }
 

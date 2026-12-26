@@ -21,7 +21,7 @@ pub const INTEGRATED_NOISE: &str = "integrated noise";
 pub const UNKNOWN_ANALYSIS: &str = "raw";
 
 /// Analysis names and what ngspice calls their plots.
-const PLOT_NAMES: [(&str, &str); 20] = [
+const PLOT_NAMES: [(&str, &str); 21] = [
     ("op", "Operating Point"),
     ("dc", "DC transfer characteristic"),
     ("tran", "Transient Analysis"),
@@ -42,6 +42,7 @@ const PLOT_NAMES: [(&str, &str); 20] = [
     (SHOOTING[2], "Periodic Steady State Accuracy"),
     (BALANCE[0], "Harmonic Balance Analysis"),
     (BALANCE[1], "Time Domain Harmonic Balance Analysis"),
+    (BALANCE[2], "Harmonic Balance Error Estimate"),
 ];
 
 /// The plot name for an analysis; an unknown analysis keeps its own name.
