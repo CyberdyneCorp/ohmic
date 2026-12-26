@@ -473,13 +473,15 @@ impl Kernel {
             When::Switch(switching) if wanted != last => {
                 let after =
                     |from| now + switching.delay(from, wanted).max(2.0 * SIMULTANEOUS * now);
-                if switching.inertial {
-                    supersede(&mut pending, now, driver, &switching);
-                }
+                let limit = if switching.inertial {
+                    supersede(&mut pending, now, driver, wanted, &switching)
+                } else {
+                    f64::INFINITY
+                };
                 let last =
                     pending.last().map_or(driver.state, |pending| pending.after(driver.state));
                 if wanted != last {
-                    insert(&mut pending, now, after(last), wanted);
+                    insert(&mut pending, now, after(last).min(limit), wanted);
                 }
             }
             When::After { timing, extra } => {
@@ -529,17 +531,34 @@ fn insert(pending: &mut Vec<Pending>, cause: f64, time: f64, state: State) {
     pending.push(Pending { time, cause, level, strength });
 }
 
-/// Inertial delay of `PSpice`: the last change that has not happened yet is
-/// given up, as the pulse that caused it was too short. If it was not much too
-/// short, the output is unknown for a while.
-fn supersede(pending: &mut Vec<Pending>, now: f64, driver: &Driver, switching: &Switching) {
-    let Some(given_up) = pending.pop() else { return };
-    if now - given_up.cause >= switching.narrowest && given_up.time > now {
-        let before = pending.last().map_or(driver.state, |pending| pending.after(driver.state));
-        let strongest = [driver.state, given_up.after(before)].into_iter();
+/// Inertial delay of `PSpice`: a pulse that ends before its start has reached
+/// the output is given up. If it was not much too short, the output is unknown
+/// for a while. Returns the latest time for the change to `wanted`.
+fn supersede(
+    pending: &mut Vec<Pending>,
+    now: f64,
+    driver: &Driver,
+    wanted: State,
+    switching: &Switching,
+) -> f64 {
+    let is_back = wanted == driver.state;
+    let given_up = if is_back { pending.drain(..).next() } else { pending.pop() };
+    let Some(given_up) = given_up else { return f64::INFINITY };
+    let before = pending.last().map_or(driver.state, |pending| pending.after(driver.state));
+    let after = given_up.after(before);
+    let is_uncertain = |state: State| state != State::FLOATING && !state.level.is_known();
+    if !is_back && is_uncertain(after) {
+        // No pulse, but the time in which one level becomes the next.
+        pending.push(given_up);
+    } else if now - given_up.cause >= switching.narrowest && given_up.time > now {
+        let strongest = [driver.state, after].into_iter();
         let strength = strongest.map(|state| state.strength).max_by_key(|strength| strength.rank());
         pending.push(Pending { level: Some(Level::Unknown), strength, ..given_up });
+    } else if is_uncertain(wanted) {
+        // The input may still have the level that led to the old change.
+        return given_up.time;
     }
+    f64::INFINITY
 }
 
 /// Inertial delay: a change that has not happened yet is given up when the

@@ -131,7 +131,9 @@ The elements inside interfaces are `N` and `O`:
 
 ## Levels and strengths
 
-A level is 0, 1 or unknown. An unknown input makes an output unknown only if the output depends on it. In results a
+A level is 0, 1 or unknown. An unknown input makes an output unknown only if the output depends on it. Two kinds of
+unknown levels, `R` and `F`, change once from 0 to 1 or back at some time while they last, as the interfaces of PSpice
+say it of slow voltages. Gates pass them on, and for a flip-flop such a clock is one edge. In results a
 node is `v(name)` with the value 0, 1, or 0.5 when it is unknown or off. Flip-flops and latches start unknown, so
 that a counter needs a clear pulse or `.options DIGINITSTATE=0`, or 1.
 
@@ -157,6 +159,8 @@ those that disagree are weaker by at least `DIGOVRDRV` (3); otherwise the node i
   ln 2, are added to every delay that is not zero.
 - A pulse shorter than the delay disappears. If it is at least `TPWRT` of the I/O model long, the output becomes unknown
   instead. `DLYLINE` passes every pulse.
+- A level that is not known on the way from one level to another, such as `R` between 0 and 1, is no pulse. It passes
+  through however short it is.
 - Towards an unknown level the shortest possible delay counts, and away from one the longest.
 
 ## Results
@@ -194,7 +198,7 @@ programs, and the same times when both delays of a device are equal and the 1 ns
 | Delays of tristate gates | One for all changes | Six |
 | Start of flip-flops | 0 | Unknown, unless `DIGINITSTATE` says 0 or 1 |
 | `SRFF` with both inputs high | Both outputs unknown | Both high, and unknown once the gate closes, as in the reference guide |
-| A clock that goes from 0 through unknown to 1 | An edge | The flip-flop becomes unknown if the edge would change it |
+| A clock that goes from 0 through unknown to 1 | An edge | The flip-flop becomes unknown if the edge would change it. `R` instead of unknown is an edge |
 | `STIM` | Not known | Yes |
 | `LOGICEXP`, `PINDLY` | Yes | An error |
 | Pins on analog nodes | Its own automatic bridges, 3.3 V without a resistance unless told otherwise | The interfaces of the I/O model, 5 V with its resistances |

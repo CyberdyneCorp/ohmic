@@ -4,7 +4,7 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::model::{Function, Gate, Pattern, Storage, Trigger};
-use crate::primitive::{Drive, Logic, LogicOutput, Wire};
+use crate::primitive::{Action, Command, Drive, Logic, LogicOutput, Signal, Stimulus, Time, Wire};
 
 const NS: f64 = 1e-9;
 
@@ -323,6 +323,26 @@ fn a_pulse_that_is_a_little_too_short_makes_the_output_unknown() {
     assert_eq!(net.history("y"), "0s");
     assert_eq!(net.history("marked"), "0s 2400:Us 2700:0s");
     assert_eq!(net.history("fast"), "0s 1050:1s 1150:0s 2050:1s 2350:0s");
+}
+
+/// A level that is not known on the way to another one is no pulse, however short
+/// it is. With a delay of 4 ns, all from 30 to 33 ns is one.
+#[test]
+fn the_time_of_a_slow_edge_passes_through() {
+    use Level::{Falling, One, Rising, Unknown, Zero};
+    let edge = [(10.0, Rising), (11.0, One), (20.0, Falling), (22.0, Zero)];
+    let pulse = [(30.0, Rising), (31.0, One), (32.0, Falling), (33.0, Zero)];
+    let lost = [(40.0, One), (42.0, Unknown), (45.0, One)];
+    let commands = [(0.0, Zero)].iter().chain(&edge).chain(&pulse).chain(&lost);
+    let commands = commands.map(|&(time, level)| {
+        Command::Timed(Time::At(time * NS), Action::Set(vec![Signal::Level(level)]))
+    });
+    let stimulus = Stimulus::new(1, commands.collect());
+    let mut net = Net::default();
+    net.add(Model::Stimulus(stimulus.into(), Drive { high: 63, low: 63 }), "", "a");
+    net.play("on", &[(0.0, "1s")]);
+    net.add(tristate(switching(4.0, 4.0, f64::INFINITY)), "a on", "y");
+    assert_eq!(net.history("y"), "0s 1400:Rs 1500:1s 2400:Fs 2600:0s 4400:Us 4900:1s");
 }
 
 /// Two outputs share a bus with a weak pull-up. They overlap from 20 to 25 ns.

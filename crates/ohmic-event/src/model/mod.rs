@@ -33,6 +33,8 @@ pub(crate) struct Memory {
     pub(crate) seen: [Level; WATCHED],
     /// The stored level of a flip-flop, or its initial one.
     pub(crate) held: Level,
+    /// What a flip-flop holds after the change of the clock that is going on.
+    pub(crate) coming: Option<Level>,
     /// The next row of a pattern.
     pub(crate) row: usize,
     /// Where a stimulus is in its program.
@@ -44,7 +46,7 @@ pub(crate) struct Memory {
 impl Memory {
     pub(crate) const fn new() -> Self {
         let seen = [Level::Unknown; WATCHED];
-        Self { seen, held: Level::Unknown, row: 0, player: None, wake: None }
+        Self { seen, held: Level::Unknown, coming: None, row: 0, player: None, wake: None }
     }
 
     /// Notes the inputs for the next run.

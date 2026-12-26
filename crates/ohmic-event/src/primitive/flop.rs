@@ -68,45 +68,53 @@ pub(crate) struct Flop {
 struct Outcome {
     outputs: [Level; 2],
     held: Level,
+    /// See [`Memory::coming`].
+    coming: Option<Level>,
 }
 
 impl Outcome {
     fn stored(level: Level) -> Self {
-        Self { outputs: [level, !level], held: level }
+        Self { outputs: [level, !level], held: level, coming: None }
     }
 
     /// Both outputs are one, and nobody knows which one stays so.
-    const UNSTABLE: Self = Self { outputs: [Level::One; 2], held: Level::Unknown };
+    const UNSTABLE: Self = Self { outputs: [Level::One; 2], held: Level::Unknown, coming: None };
 
-    /// What two possible outcomes have in common.
-    fn or(self, other: Self) -> Self {
-        let both = |a: Level, b: Level| if a == b { a } else { Level::Unknown };
-        let [first, second] = self.outputs;
-        Self {
-            outputs: [both(first, other.outputs[0]), both(second, other.outputs[1])],
-            held: both(self.held, other.held),
-        }
+    /// Both outcomes are possible; `join` says what the outputs are then.
+    fn join(self, other: Self, join: impl Fn(Level, Level) -> Level) -> Self {
+        let ([first, second], held) = (self.outputs, self.held.or_unknown(other.held));
+        let coming = (self.coming.is_some() || other.coming.is_some()).then(|| {
+            let [one, two] = [self, other].map(|outcome| outcome.coming.unwrap_or(outcome.held));
+            one.or_unknown(two)
+        });
+        let outputs = [join(first, other.outputs[0]), join(second, other.outputs[1])];
+        Self { outputs, held, coming }
     }
 }
 
 /// The outcome for a level. One that is not known only counts if the two
-/// possible levels lead to different outcomes.
+/// possible levels lead to different outcomes. A moving one changes once, and
+/// the outputs with it.
 fn split(level: Level, outcome: impl Fn(bool) -> Outcome) -> Outcome {
     match level {
         Level::Zero => outcome(false),
         Level::One => outcome(true),
-        _ => outcome(false).or(outcome(true)),
+        Level::Unknown => outcome(false).join(outcome(true), Level::or_unknown),
+        Level::Rising => outcome(false).join(outcome(true), Level::moving_to),
+        Level::Falling => outcome(true).join(outcome(false), Level::moving_to),
     }
 }
 
 /// Whether a clock that was `before` and is `now` has become one in between.
+/// `Rising` means that it does so at some time from now on.
 fn rising_edge(before: Level, now: Level) -> Level {
-    use Level::{Falling, One, Rising, Zero};
+    use Level::{Falling, One, Rising, Unknown, Zero};
     match (before, now) {
         (Zero | Rising, One) => One,
-        (_, Zero) | (One, Falling) => Zero,
-        _ if before == now => Zero,
-        _ => Level::Unknown,
+        (_, Rising) => Rising,
+        (_, Zero) | (One, One) | (One | Falling, Falling) => Zero,
+        // An unknown clock can do so at any time.
+        _ => Unknown,
     }
 }
 
@@ -116,34 +124,23 @@ impl Flop {
         let controls = self.trigger.controls();
         let (&[preset, clear, clock, ..], data) = (inputs, &inputs[controls..]) else { return };
         let [old_preset, old_clear, old_clock, _] = memory.seen;
-        let is_rest = context.time.is_none();
-        let held = if is_rest { self.initial } else { memory.held };
-        // At rest nothing moves, but nobody knows what an unknown clock did.
-        let edge = |before, now| match now {
-            _ if !is_rest => rising_edge(before, now),
-            Level::Zero | Level::One => Level::Zero,
-            _ => Level::Unknown,
+        let (held, coming) = match context.time {
+            None => (self.initial, None),
+            Some(_) => (memory.held, memory.coming),
         };
-        let trigger = match self.trigger {
-            Trigger::Edge => edge(old_clock, clock),
-            Trigger::FallingEdge => edge(!old_clock, !clock),
-            Trigger::BothEdges => Level::any([
-                Level::all([edge(old_clock, clock), inputs[3]]),
-                Level::all([edge(!old_clock, !clock), inputs[4]]),
-            ]),
-            Trigger::Gate => clock,
-        };
+        let trigger = self.triggered(context, old_clock);
         let outcome = split(preset, |preset| {
             split(clear, |clear| match (preset, clear) {
                 (false, false) => Outcome::UNSTABLE,
                 (false, true) => Outcome::stored(Level::One),
                 (true, false) => Outcome::stored(Level::Zero),
-                (true, true) => split(trigger, |is_triggered| {
-                    if is_triggered { self.take(held, data) } else { Outcome::stored(held) }
+                (true, true) if self.trigger == Trigger::Gate => split(clock, |is_open| {
+                    if is_open { self.take(held, data) } else { Outcome::stored(held) }
                 }),
+                (true, true) => self.clocked(trigger, (held, coming), data),
             })
         });
-        memory.held = outcome.held;
+        (memory.held, memory.coming) = (outcome.held, outcome.coming);
         for (index, output) in self.outputs.iter().enumerate() {
             let switching = if preset != old_preset || clear != old_clear {
                 output.after_preset
@@ -154,6 +151,59 @@ impl Flop {
             };
             let state = output.drive.state(outcome.outputs[index]);
             posts.push(Post { output: index, state, when: When::Switch(switching) });
+        }
+    }
+
+    /// Whether there was an edge of the clock that counts; see [`rising_edge`].
+    fn triggered(&self, context: &Context<'_>, old: Level) -> Level {
+        let edge = |before, now| match now {
+            _ if context.time.is_some() => rising_edge(before, now),
+            // At rest nothing moves, but nobody knows what an unknown clock did.
+            Level::Unknown | Level::Rising => now,
+            _ => Level::Zero,
+        };
+        let clock = context.inputs[2];
+        match self.trigger {
+            Trigger::Edge => edge(old, clock),
+            Trigger::FallingEdge => edge(!old, !clock),
+            Trigger::BothEdges => {
+                // When it matters, a moving enable is as good as an unknown one.
+                let allowed = |index: usize| match context.inputs[index] {
+                    level @ (Level::Zero | Level::One) => level,
+                    _ => Level::Unknown,
+                };
+                Level::any([
+                    Level::all([edge(old, clock), allowed(3)]),
+                    Level::all([edge(!old, !clock), allowed(4)]),
+                ])
+            }
+            Trigger::Gate => Level::Zero,
+        }
+    }
+
+    /// What an edge makes of the stored level. While the clock is moving, the
+    /// old level stays in store, and the edge may have found any of the data that
+    /// were there since.
+    fn clocked(
+        &self,
+        trigger: Level,
+        (held, coming): (Level, Option<Level>),
+        data: &[Level],
+    ) -> Outcome {
+        let after = |held| self.take(held, data).held;
+        let or_coming = |level: Level| coming.map_or(level, |coming| level.or_unknown(coming));
+        match trigger {
+            Level::One => Outcome::stored(or_coming(after(held))),
+            Level::Zero => Outcome::stored(or_coming(held)),
+            Level::Rising => {
+                let next = or_coming(after(held));
+                let outputs = [held.moving_to(next), (!held).moving_to(!next)];
+                Outcome { outputs, held, coming: Some(next) }
+            }
+            _ => {
+                let held = or_coming(held);
+                Outcome::stored(held.or_unknown(after(held)))
+            }
         }
     }
 
@@ -196,6 +246,7 @@ mod tests {
     fn level(letter: char) -> Level {
         match letter {
             'R' => Level::Rising,
+            'F' => Level::Falling,
             _ => State::parse(&format!("{letter}s")).unwrap().level,
         }
     }
@@ -236,9 +287,39 @@ mod tests {
         // An unknown input that cannot change the output has no effect.
         assert_eq!(play("0101 U101 1101 1U01"), "10 10 10 UU");
         assert_eq!(play("0101 1U01"), "10 UU");
-        // A clock that rises slowly takes the data over at its end.
-        assert_eq!(play("1001 1101 11R1 1111"), "01 01 UU 10");
+        // An edge within an unknown time can find any data that were there.
+        assert_eq!(play("0100 1100 11U0 11U1 11U0"), "10 10 UU UU UU");
+        assert_eq!(play("0101 1101 11U1 11U0 1101"), "10 10 10 UU UU");
         assert_eq!(play("110U 111U"), "UU UU");
+    }
+
+    /// A slow clock has one edge at an unknown time.
+    #[test]
+    fn a_slow_clock_moves_the_outputs() {
+        let d = |rows| play(Trigger::Edge, Data::D, Level::Zero, rows);
+        assert_eq!(d("1101 11R1 1111 11F0 1100 11R0 1110"), "01 RF 10 10 10 FR 01");
+        // The data change meanwhile, or do so themselves, or the clock turns back.
+        assert_eq!(d("1101 11R1 11R0 1110"), "01 RF UU UU");
+        assert_eq!(d("110R 111R"), "01 UU");
+        assert_eq!(d("1101 11R1 1101"), "01 RF UU");
+        // Clear wins, and lets go while the clock is still moving.
+        assert_eq!(d("1101 10R1 11R1 1111"), "01 01 RF 10");
+        assert_eq!(d("1101 1111 1F11 1011"), "01 10 FR 01");
+        assert_eq!(d("11R1 1111"), "RF 10");
+        let jk = |rows| play(Trigger::FallingEdge, Data::Jk, Level::Zero, rows);
+        let counter = "11111 11F11 11011 11R11 11111 11F11 11011";
+        assert_eq!(jk(counter), "01 RF 10 10 10 FR 01");
+        let both = |rows| play(Trigger::BothEdges, Data::D, Level::Zero, rows);
+        assert_eq!(both("110101 11R101 111101 11F100 110100"), "01 RF 10 10 10");
+        assert_eq!(both("110R01 111R01"), "01 UU");
+    }
+
+    #[test]
+    fn a_latch_passes_moving_data_on() {
+        let latch = |rows| play(Trigger::Gate, Data::D, Level::Zero, rows);
+        assert_eq!(latch("1110 111R 1111 111F 1110"), "01 RF 10 FR 01");
+        assert_eq!(latch("1110 111R 110R 1101"), "01 RF UU UU");
+        assert_eq!(latch("1101 11R1 1111 11F1 1101"), "01 RF 10 10 10");
     }
 
     #[test]

@@ -53,6 +53,24 @@ impl Level {
         }
     }
 
+    pub(crate) const fn is_known(self) -> bool {
+        matches!(self, Self::Zero | Self::One)
+    }
+
+    /// The level during a time in which this one becomes `next` at some point.
+    pub(crate) fn moving_to(self, next: Self) -> Self {
+        match (self, next) {
+            (Self::Zero, Self::One) => Self::Rising,
+            (Self::One, Self::Zero) => Self::Falling,
+            _ => self.or_unknown(next),
+        }
+    }
+
+    /// This level if `other` is the same one.
+    pub(crate) fn or_unknown(self, other: Self) -> Self {
+        if self == other { self } else { Self::Unknown }
+    }
+
     /// True when any of `inputs` is, otherwise unknown when any of them is, or
     /// when they move in opposite directions.
     pub(crate) fn any(inputs: impl IntoIterator<Item = Self>) -> Self {

@@ -371,8 +371,31 @@ fn named_subcircuits_are_the_interfaces() {
     assert_close(at(&table, "v($g_dpwr)", NS), 6.0, 1e-9, "the supply");
     assert_close(at(&table, "v(out)", 5.0 * NS), 5.5, 1e-3, "high");
     // `TSWHL1` shortens the delay of 4 ns by 2 ns, and `TSWLH1` that of 5 ns by
-    // 1 ns. The rising level in between lasts too short for the gate.
-    assert_eq!(history(&table, "v(out$dtoa)"), "1 140:0 570:1");
+    // 1 ns. The gate passes the levels in between on, as they are no pulses.
+    assert_eq!(history(&table, "v(out$dtoa)"), "1 130:X 140:0 560:X 570:1");
+}
+
+/// The usual interface of `PSpice` says `R` and `F` while the clock moves. That is
+/// one edge, so that a ripple counter counts, and its outputs move as long.
+#[test]
+fn a_counter_with_a_slow_clock_counts() {
+    let table = run(&format!(
+        ".options diginitstate=0\n{FAMILY}\
+         .model f ueff(tpclkqlhty=5n tpclkqhlty=5n)\n\
+         V1 c 0 pulse(0 4 6n 4n 4n 16n 40n)\n\
+         U1 JKFF(1) $G_DPWR $G_DGND $D_HI $D_HI c $D_HI $D_HI a $D_NC f io\n\
+         U2 JKFF(1) $G_DPWR $G_DGND $D_HI $D_HI a $D_HI $D_HI b $D_NC f io\n\
+         .tran 0.1n 160n"
+    ));
+    assert_eq!(
+        history(&table, "v(c$atod)"),
+        "0 70:X 80:1 280:X 290:0 470:X 480:1 680:X 690:0 870:X 880:1 1080:X 1090:0 1270:X \
+         1280:1 1480:X 1490:0"
+    );
+    // The two capacitances of 3 and 4 pF and 100 or 80 ohms add 0.5 or 0.4 ns.
+    let a = "0 335:X 345:1 734:X 744:0 1135:X 1145:1 1534:X 1544:0";
+    assert_eq!(history(&table, "v(a)"), a);
+    assert_eq!(history(&table, "v(b)"), "0 787:X 797:1 1586:X 1596:0");
 }
 
 /// A state name after `is=` holds until the digital node changes.
