@@ -170,6 +170,10 @@ impl Timed {
 }
 
 impl EventSide for Timed {
+    fn is_linear(&self) -> bool {
+        self.digital.is_none() && self.timers.iter().all(|timer| matches!(timer, Timer::Memory(_)))
+    }
+
     fn settle(&mut self, x: &[f64]) -> Result<bool, Restless> {
         self.time = 0.0;
         for timer in &mut self.timers {

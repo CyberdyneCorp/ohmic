@@ -723,8 +723,6 @@ fn mistakes_are_named() {
         ("U1 a b 0 u l=1\n.model u urc(k=1)", "`k` is 1"),
         ("U1 a b 0 u l=1\n.model u urc(rperl=-1)", "`rperl` must"),
         ("U1 a b 0 u l=1\n.model u urc(level=2)", "no parameter `level`"),
-        ("Y1 a 0 b 0 y len=1", "`Y` and `P` are not supported"),
-        ("P1 a b 0 a b 0 p", "`Y` and `P` are not supported"),
     ] {
         let messages = load(&format!("V1 a 0 1\n{line}\nR1 b 0 1k\n.op")).err().unwrap();
         assert!(messages.iter().any(|text| text.contains(expected)), "{line}: {messages:?}");

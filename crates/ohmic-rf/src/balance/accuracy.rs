@@ -78,9 +78,10 @@ pub(super) fn estimate(
     let harmonics = Harmonics::new(fine);
     let kept = Kept::new(balance, fine);
     let samples = sample(balance, state, fine, &harmonics, &kept)?;
-    let mut linearised = Linearised::new(balance.circuit.matrix().pattern(), harmonics);
+    let mut linearised = Linearised::new(balance.circuit, harmonics);
     linearised.load(&samples);
     let (mut residual, _) = residual(&linearised.harmonics, &samples);
+    linearised.add_dispersion(&mut residual, &kept.embed(&state.components));
     let transform = &linearised.harmonics.transform;
     Drives::new(balance.circuit, fine, transform, balance.cancel)?.add(&mut residual, 1.0);
     drop(samples);
@@ -101,17 +102,18 @@ pub(super) fn estimate(
     let scales = scales(balance, state);
     solve(balance, &mut aliased, &scales)?;
     solve(balance, &mut truncated, &scales)?;
-    let unknowns = &balance.circuit.circuit().topology.unknowns;
+    let shown = balance.circuit.circuit().topology.shown();
     let share = |components: &[f64]| {
         let size = components.len() / scales.len();
         let (mut value, mut worst) = (0.0, 0);
-        for (signal, (components, scale)) in components.chunks(size).zip(&scales).enumerate() {
+        let signals = components.chunks(size).zip(&scales).take(shown.len() - 1);
+        for (signal, (components, scale)) in signals.enumerate() {
             let share = largest_amplitude(components) / scale;
             if share > value || share.is_nan() {
                 (value, worst) = (share, signal);
             }
         }
-        Share { value, unknown: unknowns[worst + 1].name.clone() }
+        Share { value, unknown: shown[worst + 1].name.clone() }
     };
     let inner = state.components.len();
     Ok(Accuracy {
@@ -160,7 +162,7 @@ pub(super) fn check_digits(balance: &mut Balance<'_>, state: &State) -> SimResul
         inner.chunks(size).zip(&allowed).map(|(error, allowed)| largest_amplitude(error) / allowed);
     // An oscillator also has an error of its frequency.
     let shift = errors.get(state.components.len()).map_or(0.0, |shift| shift.abs());
-    let unknowns = &balance.circuit.circuit().topology.unknowns;
+    let unknowns = balance.circuit.circuit().topology.shown();
     let mut worst = (shift / tolerances.relative, "");
     for (effect, unknown) in effects.zip(&unknowns[1..]) {
         if effect > worst.0 || effect.is_nan() {

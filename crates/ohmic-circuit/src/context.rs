@@ -166,6 +166,14 @@ pub struct LoadContext {
     pub terminal_currents: bool,
 }
 
+impl LoadContext {
+    /// Reads a whole file. The error says why that is not possible.
+    pub(crate) fn read_text(&self, path: &Path) -> Result<String> {
+        let bytes = self.files.read(&self.files.locate(path)?)?;
+        String::from_utf8(bytes).map_err(|_| Error::other("it is not valid UTF-8 text"))
+    }
+}
+
 /// Reads any file, for netlists of the person who runs the program.
 impl Default for LoadContext {
     fn default() -> Self {

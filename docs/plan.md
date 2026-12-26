@@ -127,7 +127,7 @@ batches of operating points whose linear systems a GPU solves, with `--device gp
 S-parameters, Touchstone files, PSS and HB of M4 and the periodic noise of M7 ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
 digital models and the continuous analog code models of M6.
 Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
-Parker and Skellern and the transmission lines `T`, `O` and `U` are done; `Y`, `P` and the other levels of `Z`
+Parker and Skellern and the transmission lines `T`, `O`, `Y`, `P` and `U` are done; the other levels of `Z`
 are open. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
 
 **Transmission lines.** A line is two linear equations between its voltages and currents. At rest and for small signals their
@@ -135,7 +135,12 @@ factors follow from the telegraph equations at one frequency, through `DeviceMod
 `ohmic-event` keeps the waveforms and sets the factors as drives, like the output of a digital bridge: the device
 still does not integrate, and the engine knows nothing about lines. The model comes from the tables of Laplace transforms
 for the telegraph equations and from recursive convolution with joined pieces of the past, not from the source of ngspice.
-Coupled lines could use the same parts, with one mode for each conductor.
+Coupled lines use the same parts, with one mode for each conductor. Where losses mix the modes, there are equal sections with lumps
+between them (Strang splitting), as many as a comparison with the exact scattering matrix asks for; all sections share the values
+of one kernel. Small signals use that exact matrix, which doubling a very short piece gives, and their noise follows from
+the theorem of Bosma. `.hb` takes the same terms at every product; `.pss` and `.pnoise` refuse lines, as the past of a line is no state
+of finite size. A changed parameter compiles the netlist again, since the memory depends on it. The lines of PSpice and HSPICE become these; the skin effect and the losses of the dielectric are
+missing, as they need a kernel of their own.
 
 **Classic transistors.** The levels 1 to 3 and 6 differ in the equations of the channel alone, one module each, and share junctions, series
 resistances, gate charge and noise. They were written from the published descriptions and from measurements of the ngspice program. A
@@ -167,8 +172,8 @@ loops, not a table of edges. They were written from the manuals of 2000.
 The PSpice A/D Reference Guide of version 16.5 forbids the use of its contents for like products, so nothing comes from it.
 
 **Dialects.** Netlists for HSPICE, PSpice and LTspice are read as far as the devices exist. A
-[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gap is lines with losses
-in the words of HSPICE and PSpice.
+[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gap is the digital
+primitives `LOGICEXP` and `PINDLY`, which most digital libraries of PSpice need.
 Transfer functions become states with charges, scaled by the Newton polygon of the denominator, so that every
 analysis takes them as it takes a capacitor. A factor `exp(-s*T)` is a line without losses between two sources. Other
 functions of `s`, and tables over frequency in `.tran`, would need a convolution with a response that nothing makes causal, and

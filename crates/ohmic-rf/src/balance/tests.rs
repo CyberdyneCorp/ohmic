@@ -11,6 +11,13 @@ use crate::gmres::{self, Goal};
 const MIXER: &str = include_str!("../../tests/decks/diode_mixer.cir");
 const OSCILLATOR: &str = include_str!("../../tests/decks/lc_oscillator.cir");
 
+/// Two lines with losses, one of them with sections, between nonlinear ends.
+const LINES: &str = "lines\nV1 a 0 dc 0.3 sin(0.3 1 100meg)\nR1 a b 20\nD1 b 0 dm\n\
+    P1 b c 0 d e 0 cp len=0.7\nR2 c 0 40\nR3 d 0 90\nD2 e 0 dm\nO1 e 0 f 0 lo\nR4 f 0 200\n\
+    .model dm d(is=1n cjo=3p)\n.model lo ltra r=9 l=250n c=100p len=0.4\n\
+    .model cp cpl r=9 1 30 l=300n 60n 250n g=4m -1m 7m c=100p -20p 130p\n\
+    .hb 100meg 4\n.end\n";
+
 const VAN_DER_POL: &str = include_str!("../../tests/decks/van_der_pol.cir");
 
 /// A netlist, its `.hb` statement and its operating point.
@@ -20,7 +27,7 @@ fn load(netlist: &str) -> (Circuit, BalanceRequest, Point) {
         AnalysisSpec::HarmonicBalance(request) => Some(request),
         _ => None,
     });
-    let circuit = prepare(&deck.circuit).unwrap();
+    let (circuit, _) = prepare_balance(&deck.circuit).unwrap();
     let mut sink = MemorySink::default();
     let cancel = CancelToken::default();
     let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
@@ -80,7 +87,9 @@ fn largest_difference(a: &[f64], b: &[f64]) -> f64 {
 /// support of a held oscillator included, agree with differences.
 #[test]
 fn the_matrix_is_the_derivative_of_the_residual() {
-    for (netlist, held) in [(MIXER, None), (OSCILLATOR, None), (OSCILLATOR, Some(0.1))] {
+    for (netlist, held) in
+        [(MIXER, None), (LINES, None), (OSCILLATOR, None), (OSCILLATOR, Some(0.1))]
+    {
         with_balance(netlist, |balance, rest| {
             balance.held = held;
             let base = anywhere(balance, &rest);
@@ -112,7 +121,9 @@ fn the_matrix_is_the_derivative_of_the_residual() {
 /// Both ways to solve the linear equations undo the product with the matrix.
 #[test]
 fn direct_and_iterative_solutions_agree() {
-    for (netlist, held) in [(MIXER, None), (OSCILLATOR, None), (OSCILLATOR, Some(0.1))] {
+    for (netlist, held) in
+        [(MIXER, None), (LINES, None), (OSCILLATOR, None), (OSCILLATOR, Some(0.1))]
+    {
         with_balance(netlist, |balance, rest| {
             balance.held = held;
             let mut state = anywhere(balance, &rest);

@@ -37,6 +37,8 @@ pub struct EvalContext<'a> {
     /// Factor on every independent source, below 1 while sources are ramped up.
     pub source_scale: f64,
     /// Values that the event side sets, by [`DriveSlot`](ohmic_base::DriveSlot).
+    /// Without any, a device that waits for them is at rest: harmonic balance
+    /// adds what it does over frequency from its dispersion.
     pub drives: &'a [f64],
 }
 

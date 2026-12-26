@@ -37,7 +37,8 @@ Vectors by unknown include ground, which is entry 0. In the matrix, unknown `k` 
 
 ## The way of a request
 
-1. `settings::prepare` copies the circuit. It refuses digital parts, whose state has no derivative, and selects the
+1. `settings::prepare` copies the circuit. It refuses digital parts, whose state has no derivative, and transmission lines, whose
+   past is no state of finite size; `prepare_balance` accepts the latter. Both select the
    conserving gate charge: Meyer's depends on the path, so it need not return after a period.
 2. `settings::check_storage` refuses what would take more than 2 GiB, before anything is allocated.
 3. A first guess comes from `operating_point` or `transient`.
@@ -258,11 +259,18 @@ the exact derivative of the residual, since both come from the same times; a tes
 Never transform currents and charges in the same FFT. The rounding error of a current, multiplied by the angular frequency as if
 it were a charge, is 1e-7 of the current at 1 GHz.
 
+### Transmission lines
+
+A line is linear, so its equations at rest stay in the samples, and `Linearised::add_dispersion` adds the rest for each product: the terms
+that `.ac` adds at that frequency (`DeviceBatch::dispersion`). They are part of the residual, both ways to solve, and the error estimate.
+Shooting cannot do this, because its state after a period would have to include all waves on the lines. There is no search for
+oscillations either: it starts from a transient analysis, and the derivative by the frequency is missing.
+
 ### Convergence
 
-1. One tone: a transient analysis of up to 16 periods, until one differs from the last by less than 5 %, then Newton's method. This
+1. One tone, no transmission lines: a transient analysis of up to 16 periods, until one differs from the last by less than 5 %, then Newton's method. This
    also selects the state that the circuit takes from rest, if there are several.
-2. Two tones, linear circuits, or if this fails: Newton's method from the operating point.
+2. Two tones, linear circuits, transmission lines, or if this fails: Newton's method from the operating point.
 3. Source stepping, reported as a fallback.
 
 An oscillator adds its frequency as unknown, and as equation that the fundamental of the observed quantity is a cosine.
@@ -475,3 +483,4 @@ cargo test --release -p ohmic-rf --test references -- --ignored --nocapture
 - Noise of oscillators far from the harmonic, where that of the amplitude counts. The equations for driven circuits have
   it, but next to the harmonic they are singular.
 - Digital parts.
+- Transmission lines in `.pss` and `.pnoise`, and in oscillators.

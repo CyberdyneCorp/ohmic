@@ -39,6 +39,16 @@ impl Telegraph {
         Self { resistance: 0.0, inductance, conductance: 0.0, capacitance }
     }
 
+    /// One of `sections` equal pieces.
+    pub(super) fn shortened(&self, sections: f64) -> Self {
+        Self {
+            resistance: self.resistance / sections,
+            inductance: self.inductance / sections,
+            conductance: self.conductance / sections,
+            capacitance: self.capacitance / sections,
+        }
+    }
+
     /// Whether the line changes with time.
     pub(super) const fn is_reactive(&self) -> bool {
         self.capacitance > 0.0

@@ -59,7 +59,7 @@ pub(crate) fn run(
     let info = |name| {
         output::table(circuit, name, true, Some(output::scale("frequency", Quantity::Frequency)))
     };
-    let mut writer = RowWriter::default();
+    let mut writer = RowWriter::of_unknowns(circuit);
     for (index, &frequency) in frequencies.iter().enumerate() {
         run.cancel.check()?;
         let products = match &second {
@@ -71,7 +71,7 @@ pub(crate) fn run(
         }
         for (table, product) in products.into_iter().enumerate() {
             match table {
-                0 => writer.complex(run, frequency, &product[1..])?,
+                0 => writer.response(run, frequency, &product)?,
                 _ => waiting[table].push(product),
             }
         }
@@ -81,7 +81,7 @@ pub(crate) fn run(
     for (name, rows) in names.iter().zip(&waiting).skip(1) {
         run.sink.begin(&info(name))?;
         for (frequency, row) in frequencies.iter().zip(rows) {
-            writer.complex(run, *frequency, &row[1..])?;
+            writer.response(run, *frequency, row)?;
         }
         run.sink.end()?;
     }
