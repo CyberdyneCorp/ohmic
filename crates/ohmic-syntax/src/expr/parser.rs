@@ -62,7 +62,19 @@ pub(crate) fn parse_prefix(
     start: usize,
     origin: &Origin<'_>,
 ) -> Result<(Expr, usize), Diagnostic> {
-    parse(text, start, origin, false)
+    parse(Parser::new(text, start, origin, false))
+}
+
+/// Like [`parse_prefix`] for text that stands in braces, where ngspice ignores
+/// double quotes around an expression: `{"-dw/2"}`.
+pub(crate) fn parse_braced(
+    text: &str,
+    start: usize,
+    origin: &Origin<'_>,
+) -> Result<(Expr, usize), Diagnostic> {
+    let mut parser = Parser::new(text, start, origin, false);
+    parser.in_braces = true;
+    parse(parser)
 }
 
 /// Like [`parse_prefix`] for the condition of an `.if`, where `=` compares.
@@ -71,16 +83,10 @@ pub(crate) fn parse_condition(
     start: usize,
     origin: &Origin<'_>,
 ) -> Result<(Expr, usize), Diagnostic> {
-    parse(text, start, origin, true)
+    parse(Parser::new(text, start, origin, true))
 }
 
-fn parse(
-    text: &str,
-    start: usize,
-    origin: &Origin<'_>,
-    single_equals: bool,
-) -> Result<(Expr, usize), Diagnostic> {
-    let mut parser = Parser::new(text, start, origin, single_equals);
+fn parse(mut parser: Parser<'_>) -> Result<(Expr, usize), Diagnostic> {
     parser.skip_space();
     // The root is the node pushed last.
     parser.ternary()?;
@@ -96,6 +102,8 @@ struct Parser<'a> {
     nesting: usize,
     /// Whether `=` compares, as `==` does.
     single_equals: bool,
+    /// Whether braces enclose the present position.
+    in_braces: bool,
 }
 
 /// Binary operators with their precedence. Longer symbols come first.
@@ -122,7 +130,8 @@ type Parsed = Result<NodeId, Diagnostic>;
 impl<'a> Parser<'a> {
     fn new(text: &'a str, at: usize, origin: &'a Origin<'a>, single_equals: bool) -> Self {
         let dialect = origin.dialect();
-        Self { dialect, text, at, origin, nodes: Vec::new(), nesting: 0, single_equals }
+        let nodes = Vec::new();
+        Self { dialect, text, at, origin, nodes, nesting: 0, single_equals, in_braces: false }
     }
 
     fn ternary(&mut self) -> Parsed {
@@ -214,13 +223,27 @@ impl<'a> Parser<'a> {
     fn primary(&mut self) -> Parsed {
         match self.peek() {
             Some('(') => self.enclosed('(', ")"),
-            Some('{') => self.enclosed('{', "}"),
+            Some('{') => {
+                let outside = std::mem::replace(&mut self.in_braces, true);
+                let inside = self.enclosed('{', "}");
+                self.in_braces = outside;
+                inside
+            }
             Some('\'') => self.enclosed('\'', "'"),
             Some('0'..='9' | '.') => self.number(),
             Some(c) if is_name_start(c) => self.name(),
-            Some('"') if self.dialect == Dialect::Hspice => self.enclosed('"', "\""),
+            Some('"') if self.quotes_expressions() => self.enclosed('"', "\""),
             Some('"') => Err(self.error("text in double quotes is not an expression")),
             _ => Err(self.error("expected a number, a name or `(`")),
+        }
+    }
+
+    /// Whether double quotes enclose an expression here.
+    fn quotes_expressions(&self) -> bool {
+        match self.dialect {
+            Dialect::Hspice => true,
+            Dialect::Ngspice => self.in_braces,
+            Dialect::Pspice | Dialect::Ltspice => false,
         }
     }
 

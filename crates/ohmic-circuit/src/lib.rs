@@ -21,6 +21,7 @@ mod model;
 mod outside;
 mod report;
 mod request;
+mod scale;
 mod scope;
 mod source;
 mod vendor_model;
@@ -81,6 +82,8 @@ pub struct Deck {
     pub uses_temperature: bool,
     /// Whether a source is random over time: `trnoise` or `trrandom`.
     pub has_noise_sources: bool,
+    /// The length that sizes on elements count in, in metres: `.option scale`.
+    pub scale: f64,
     /// The full name of the model of every element that has one.
     pub models: HashMap<String, String>,
     /// Numbers as the netlist gives them: those of a function such as `pulse`
@@ -271,6 +274,7 @@ fn build(
         dialect: sources.dialect,
         uses_temperature: elaborator.scopes.used_temperature,
         has_noise_sources: elaborator.has_noise_sources,
+        scale: elaborator.scale,
         models,
         written,
     })

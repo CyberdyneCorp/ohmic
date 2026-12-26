@@ -10,6 +10,7 @@ use super::{Accepted, Parts};
 use crate::code;
 use crate::elaborate::Elaborator;
 use crate::link::Link;
+use crate::scale::to_metres;
 use crate::vendor_model::smooth_switch;
 
 /// What tells the semiconductor devices apart.
@@ -137,6 +138,7 @@ impl Elaborator {
             None => accepted,
         };
         let mut params = self.params(&mut parts, &accepted)?;
+        to_metres(parts.letter, &mut params, self.scale);
         if let Some(area) = area {
             if params.get("area").is_some() {
                 let message = "the area is given twice";

@@ -82,7 +82,8 @@ impl Elaborator {
             return None;
         };
         let by_finger = by_finger.map_or(self.bins_by_finger, |flag| flag != 0.0);
-        Some([length, if by_finger { width / fingers } else { width }])
+        let width = if by_finger { width / fingers } else { width };
+        Some([length * self.scale, width * self.scale])
     }
 }
 

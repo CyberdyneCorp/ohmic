@@ -11,6 +11,7 @@ use super::{Accepted, Parts};
 use crate::code;
 use crate::elaborate::Elaborator;
 use crate::link::Link;
+use crate::scale::to_metres;
 
 const RESISTOR: Accepted = Accepted {
     numbers: &[
@@ -188,6 +189,7 @@ impl Elaborator {
         self.drop_descriptions(parts);
         let coefficients = self.temperature_coefficients(parts)?;
         let mut params = self.params(parts, accepted)?;
+        to_metres(parts.letter, &mut params, self.scale);
         // In `PSpice` the value in a model multiplies that of the element. For
         // inductors, `CardDefaults` does it.
         if let (Dialect::Pspice, Some(_), Some(card)) = (self.scopes.dialect, value, &model)

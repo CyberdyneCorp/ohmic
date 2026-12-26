@@ -6,16 +6,12 @@ use ohmic_base::{Diagnostic, Dialect};
 
 use crate::card::Card;
 use crate::code;
-use crate::expr::{Expr, Function, Origin, parse_condition, parse_prefix};
+use crate::expr::{Expr, Function, Origin, parse_braced, parse_condition, parse_prefix};
 use crate::statement::{Arg, Definition, Group, Key, Value, Word};
 
 /// How deeply parentheses may nest outside expressions. No statement needs
 /// more than two levels.
 const MAX_GROUPS: usize = 8;
-
-/// Functions that ngspice also reads as a value without braces, as in
-/// `vto=agauss(0.7, 0.1, 3)`.
-const DRAWS: [&str; 5] = ["agauss", "gauss", "aunif", "unif", "limit"];
 
 /// Functions around a node or element that name a signal.
 const SIGNALS: [&str; 19] = [
@@ -250,16 +246,6 @@ impl<'a> Scanner<'a> {
         Ok(expr)
     }
 
-    /// One function call, up to its closing parenthesis.
-    fn call(&mut self) -> Scanned<Expr> {
-        let end = self.at + matching(self.rest(), b'(', b')').unwrap_or(self.rest().len());
-        let text = &self.card.text()[..end];
-        let (expr, stop) = parse_prefix(text, self.at, &Origin::Card(self.card))?;
-        self.at = stop;
-        self.skip_space();
-        Ok(expr)
-    }
-
     /// The condition of an `.if`, in which `=` compares.
     pub(crate) fn condition(&mut self) -> Scanned<Expr> {
         if self.at_end() {
@@ -362,6 +348,9 @@ impl<'a> Scanner<'a> {
             }
             return Ok(Arg::Assign(key, values));
         }
+        if let Some(value) = self.grouped_operand() {
+            return Ok(Arg::Assign(key, vec![value]));
+        }
         if self.take('(') {
             while !self.take(')') {
                 values.push(self.assigned_value(&key)?);
@@ -424,9 +413,12 @@ impl<'a> Scanner<'a> {
         // In `level=4(is=1f` the parenthesis starts a group of its own.
         let grouped =
             self.peek() == Some('(') && self.card.dialect().parse_number(&word.text).is_some();
-        if glued && self.peek() == Some('(') && DRAWS.contains(&word.text.as_str()) {
-            self.at = start;
-            return Ok(Value::Expr(Arc::new(self.call()?)));
+        if glued
+            && !grouped
+            && self.peek() == Some('(')
+            && let Some(value) = self.call_or_product(start)
+        {
+            return Ok(value);
         }
         if glued && !grouped && matches!(self.peek(), Some('(' | '{' | '\'' | '"')) {
             return Err(self
@@ -447,6 +439,39 @@ impl<'a> Scanner<'a> {
         let span = self.card.span(start..start + length);
         let expr = Expr::parse_as(self.card.dialect(), text, span).ok()?;
         Some(Value::Expr(Arc::new(expr)))
+    }
+
+    /// Reads `r=rs*(l/w)` or `vto=agauss(0.7, 0.1, 3)` from `start` on, as
+    /// ngspice does: spaces may only stand inside the parentheses. `None` when
+    /// the text is not one expression.
+    fn call_or_product(&mut self, start: usize) -> Option<Value> {
+        let rest = &self.card.text()[start..];
+        let mut depth = 0_usize;
+        let ends_here = |(_, c): &(usize, char)| {
+            match c {
+                '(' => depth += 1,
+                ')' if depth > 0 => depth -= 1,
+                _ => return depth == 0 && ends_word(*c),
+            }
+            false
+        };
+        let length = rest.char_indices().find(ends_here).map_or(rest.len(), |(at, _)| at);
+        let text = &self.card.text()[..start + length];
+        let (expr, stop) = parse_prefix(text, start, &Origin::Card(self.card)).ok()?;
+        if stop < text.len() {
+            return None;
+        }
+        self.at = stop;
+        self.skip_space();
+        Some(Value::Expr(Arc::new(expr)))
+    }
+
+    /// Reads `(l+dl)*rs`, where the parenthesis does not start a list of values.
+    fn grouped_operand(&mut self) -> Option<Value> {
+        let after = self.at + matching(self.rest(), b'(', b')')?;
+        let is_operand = self.card.text()[after..].starts_with(['*', '/', '+', '-', '^']);
+        let is_group = self.peek() == Some('(') && is_operand;
+        is_group.then(|| self.call_or_product(self.at)).flatten()
     }
 
     fn group(&mut self, name: Option<Word>, start: usize) -> Scanned<Arg> {
@@ -489,7 +514,8 @@ impl<'a> Scanner<'a> {
             // expression from reading on after it.
             let inside = &self.card.text()[..end - 1];
             let origin = Origin::Card(self.card);
-            let (expr, stop) = parse_prefix(inside, open + 1, &origin)?;
+            let parse = if rest.starts_with('{') { parse_braced } else { parse_prefix };
+            let (expr, stop) = parse(inside, open + 1, &origin)?;
             if stop < inside.len() {
                 self.at = stop;
                 return Err(self.error(code::EXPRESSION_SYNTAX, "expected an operator here"));

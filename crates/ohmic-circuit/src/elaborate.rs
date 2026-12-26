@@ -70,6 +70,8 @@ pub(crate) struct Elaborator {
     /// Step and stop time of `.tran`, which waveform defaults use.
     pub(crate) transient: Option<(f64, f64)>,
     pub(crate) has_noise_sources: bool,
+    /// What sizes on elements are multiplied by: `.option scale`.
+    pub(crate) scale: f64,
     /// Whether the bin of a BSIM4 transistor follows from the width of one
     /// finger: `.options wnflag`.
     pub(crate) bins_by_finger: bool,
@@ -108,6 +110,7 @@ impl Elaborator {
             requests: Requests::default(),
             transient: None,
             has_noise_sources: false,
+            scale: 1.0,
             bins_by_finger: false,
             has_global_parameters: false,
             written: HashMap::new(),

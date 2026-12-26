@@ -97,11 +97,11 @@ impl Elaborator {
             "seed" => return,
             "dialect" => return self.check_dialect(name, values),
             "method" | "moscharge" => return self.set_choice(name, values),
-            "parhier" | "scale" | "scalm" if self.scopes.dialect == Dialect::Hspice => {
+            "parhier" | "scalm" if self.scopes.dialect == Dialect::Hspice => {
                 return self.set_hspice_option(name, values);
             }
             "reltol" | "abstol" | "vntol" | "chgtol" | "trtol" | "gmin" | "itl1" | "itl2"
-            | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" => {}
+            | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" | "scale" => {}
             _ if IGNORED.contains(&option) => {
                 let message = format!("the option `{option}` has no effect here");
                 return self.scopes.warn(code::OPTION_IGNORED, message, name.span);
@@ -131,9 +131,10 @@ impl Elaborator {
             let message = format!("the option `{option}` is {number}, but it must be {rule}");
             return self.scopes.error(code::BAD_VALUE, message, value.span());
         }
-        if option == "wnflag" {
-            self.bins_by_finger = number != 0.0;
-            return;
+        match option {
+            "wnflag" => return self.bins_by_finger = number != 0.0,
+            "scale" => return self.scale = number,
+            _ => {}
         }
         let options = &mut self.options;
         match option {
