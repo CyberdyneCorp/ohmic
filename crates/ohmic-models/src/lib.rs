@@ -22,6 +22,7 @@ mod controlled;
 mod diode;
 mod dual;
 mod excess_phase;
+mod gate_layer;
 mod jfet;
 mod junction;
 pub mod kit;
