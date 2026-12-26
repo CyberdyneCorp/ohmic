@@ -340,6 +340,25 @@ fn poles_of_an_amplifier_agree_with_ngspice() {
     close(value(&table, "zero(2)"), [-3.636_63e9, 0.0], 3e-6);
 }
 
+/// The charge of the collector layer falls to about 1e-80 F where its junction is
+/// in reverse. The emitter resistor and capacitor make a zero at -1/RC.
+#[test]
+fn a_vanishing_charge_does_not_change_the_poles() {
+    let roots = |charge: &str| {
+        table(&format!(
+            "Vcc p 0 5\nRl p c 1k\nCl c 0 1p\nVin in 0 0.72 ac 1\nRin in b 100\nRe e 0 20\n\
+             Ce e 0 1n\nQ1 c b e q\n.model q npn(is=1e-15 bf=100 vaf=60 rb=20 rc=1 rco=60 vo=5\n\
+             + gamma=1n {charge} cje=1p cjc=.5p tf=50p)\n.pz in 0 c 0 vol pz\n"
+        ))
+    };
+    let (with, without) = (roots("qco=0.1p"), roots(""));
+    assert_eq!(names(&with), names(&without));
+    for name in names(&without) {
+        close(value(&with, name), value(&without, name), 1e-9);
+    }
+    close(value(&with, "zero(1)"), [-5e7, 0.0], 1e-3);
+}
+
 #[test]
 fn impossible_pole_requests_say_why() {
     let circuit = "V1 in 0 1\nR1 in a 1k\nC1 a 0 1n\nR2 b 0 1k\n";

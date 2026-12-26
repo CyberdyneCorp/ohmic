@@ -19,6 +19,10 @@ const ENTRY_ERROR: f64 = 4.0 * f64::EPSILON;
 const SAFETY: f64 = 8.0;
 /// Passes of the row and column scaling.
 const SCALING_PASSES: usize = 3;
+/// Radians per second above which no root means anything. A junction far in
+/// reverse has charges that fall exponentially, down to 1e-80 F, and roots of
+/// that size would spoil the others.
+const HIGHEST_FREQUENCY: f64 = 1e21;
 /// Two neighbouring roots whose sizes have at least this ratio are told apart.
 const LEAST_GAP: f64 = 1.0001;
 
@@ -136,6 +140,7 @@ impl Pencil {
             let cell = &mut cells[row * size + column];
             *cell = (cell.0 + g, cell.1 + c);
         }
+        drop_least(&mut cells, size);
         let unit = unit(&cells);
         cells.iter_mut().for_each(|(_, c)| *c *= unit);
         scale(&mut cells, size);
@@ -259,6 +264,21 @@ impl Pencil {
             }
         }
         quotient
+    }
+}
+
+/// Removes the capacitances that at [`HIGHEST_FREQUENCY`] still conduct less than
+/// what else is in their row and in their column.
+fn drop_least(cells: &mut [(f64, f64)], size: usize) {
+    let largest = |start: usize, step: usize| {
+        (0..size).fold(0.0_f64, |largest, k| largest.max(cells[start + k * step].0.abs()))
+    };
+    let rows: Vec<f64> = (0..size).map(|row| largest(row * size, 1)).collect();
+    let columns: Vec<f64> = (0..size).map(|column| largest(column, size)).collect();
+    for (index, (_, c)) in cells.iter_mut().enumerate() {
+        if c.abs() * HIGHEST_FREQUENCY < rows[index / size].min(columns[index % size]) {
+            *c = 0.0;
+        }
     }
 }
 
