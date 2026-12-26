@@ -165,6 +165,8 @@ function nodeCount(
   if (nodes === null) return positional.length - 1;
   if (letter === "q" && models.has(positional[4]?.text ?? "") && positional.length > 4) return 4;
   const third = positional[2];
+  // The digital output of PSpice: `O1 node reference model dgtlnet=...`.
+  if (letter === "o" && positional.length === 3) return 2;
   // `E1 a b value={...}` has no controlling nodes.
   if ("eg".includes(letter) && (third?.kind !== "word" || FORMS.has(third.text))) return 2;
   return nodes;

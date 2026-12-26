@@ -46,6 +46,18 @@ function times(text: string): ParameterReference[] {
     });
 }
 
+/** The states of a `dinput` or `doutput` model that are listed. There can be 20. */
+const STATES = 6;
+
+/** The lines once for each number, which replaces the `-` in a name or follows it. */
+function numbered(count: number, text: string, first = 0): string {
+  const lines = text.trim().split("\n");
+  const numbers = Array.from({ length: count }, (_, at) => at + first);
+  return numbers
+    .flatMap((number) => lines.map((line) => line.trim().replace(/^([a-z]+)-?([a-z]*)/, `$1${number}$2`)))
+    .join("\n");
+}
+
 const GATE_TIMES = `
   tplh Delay from low to high
   tphl Delay from high to low
@@ -423,9 +435,48 @@ export const MODELS: readonly ModelReference[] = [
     parameters: read(`
       drvh 50 Output resistance when high; a lower one wins on a shared node
       drvl 50 Output resistance when low
+      drvz 250k Output resistance when off, on an analog node
       inld 0 Capacitance of an input
       outld 0 Capacitance of an output
       tpwrt - Shortest pulse that makes an output unknown; as the delay by default
+      ${numbered(4, `
+        atod atoddefault Subcircuit at an input on an analog node, for this interface level
+        dtoa dtoadefault Subcircuit at an output on an analog node, for this interface level
+        tswlh 0 Time that a rising output needs in the subcircuit; its delay is as much shorter
+        tswhl 0 The same for a falling output
+      `, 1)}
+      digpower digifpwr Subcircuit of the supply
+      inr 30k Resistance of an input, for nodes that store charge
+      tstoremn 1m Storage time from which on a node stores charge, which is not simulated
+    `),
+  },
+  {
+    types: ["dinput"],
+    title: "Digital input of PSpice: from a digital to an analog node",
+    parameters: read(`
+      clo 0 Capacitance to the low node
+      chi 0 Capacitance to the high node
+      ${numbered(STATES, `
+        s-name - Name of the state: 0, 1, X, R, F or Z
+        s-tsw 0 Time to reach the resistances of the state
+        s-rlo - Resistance to the low node
+        s-rhi - Resistance to the high node
+      `)}
+    `),
+  },
+  {
+    types: ["doutput"],
+    title: "Digital output of PSpice: from an analog to a digital node",
+    parameters: read(`
+      rload - Resistance between the nodes; 1/gmin by default
+      cload 0 Capacitance between the nodes
+      timestep 1n Accuracy of the times at which the state changes
+      sxname - State outside of all ranges; the nearest one by default
+      ${numbered(STATES, `
+        s-name - Name of the state: 0, 1, X, R, F or Z
+        s-vlo - Lowest voltage of the state
+        s-vhi - Highest voltage of the state
+      `)}
     `),
   },
   {
