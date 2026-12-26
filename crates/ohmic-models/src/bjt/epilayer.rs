@@ -154,6 +154,12 @@ impl Epilayer {
         }
     }
 
+    /// Voltage from the outer end to the junction, with the sign of an npn transistor.
+    pub(super) fn across(&self, cx: &EvalContext<'_>) -> f64 {
+        let [junction, outer] = self.controls.voltages(cx);
+        junction - outer
+    }
+
     /// Adds the current and the charges of `multiplier` transistors. `critical`
     /// is the critical voltage of the junction.
     pub(super) fn stamp(

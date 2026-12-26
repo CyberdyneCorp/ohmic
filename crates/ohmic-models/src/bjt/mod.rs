@@ -389,7 +389,10 @@ impl DeviceModel for Bjt {
             "cmu" => small_signal(core.charge_bc.slope[1]),
             "cbx" => small_signal(self.law.external_charge(vbx).slope[0]),
             "csub" => small_signal(well_charge.slope[0]),
-            "p" => Some(polarity * (collector * (vbe - vbc) + base * vbe)),
+            "p" => {
+                let layer = self.wiring.epilayer.as_ref().map_or(0.0, |layer| layer.across(cx));
+                Some(polarity * (collector * (vbe - vbc + layer) + base * vbe))
+            }
             "area" => Some(effective(self.areas).emitter),
             "m" => Some(m),
             "icvbe" => self.initial[0],

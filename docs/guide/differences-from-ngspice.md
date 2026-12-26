@@ -168,6 +168,7 @@ These are errors that name the statement, unless noted.
 | Self-heating of VBIC with `rs`, `tnf`, `tnbbe`, `tvbbe1` or `tvbbe2` | Leaves out the heat of `rs`, and counts the other four twice | The power of all terminals, and each coefficient once |
 | Noise of VBIC | The noise of `rs` and of the current into the substrate is listed but missing in the total, and that of `rbp` acts at the emitter | All parts count where they belong |
 | `@q1[gm]` and `@q1[go]` of VBIC | Slopes by `vbe` with a constant `vbc`, and by `vbc`, so that `go` is negative | With a constant collector-emitter and base-emitter voltage, as for level 1 |
+| Power such as `@q1[p]` of a bipolar transistor of level 1, a JFET, a MESFET, and MOS levels 1 to 3, 6 and 9 | With the series resistances | Without them, but with the layer of `rco`. That of VBIC has them |
 | A node held only by a leakage or a small capacitance, behind 1 mΩ or less | The voltage loses digits: 2 % off at 1 mΩ and `gmin` in one test, more below, and then a singular matrix | Correct |
 | `.sens ... ac` | Keeps the operating point, so parameters that act through it are wrong or zero | Includes the shift of the operating point |
 | `.sens` columns | Every parameter of every device; names of parameters to select some | Parameters that are given, sizes and temperatures; select with `.print sens` |

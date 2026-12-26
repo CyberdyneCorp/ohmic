@@ -75,6 +75,22 @@ fn quasi_saturation_scales_with_the_area() {
     assert!(slow.abs() < 0.5 * fast.abs(), "{slow} and {fast}");
 }
 
+/// The reported power is all that enters where there are no series resistances.
+#[test]
+fn the_epitaxial_layer_counts_in_the_power() {
+    for (kind, sign) in [("npn", 1.0), ("pnp", -1.0)] {
+        let circuit = Circuit::new(&format!(
+            "vb b 0 {}\nvc c 0 {}\nq1 c b 0 qm m=2\n.model qm {kind} is=1e-15 rco=50 gamma=1n",
+            0.8 * sign,
+            2.0 * sign
+        ));
+        let at = circuit.solve();
+        let given = |source: &str, volts: f64| -at.x[circuit.index(source)] * volts * sign;
+        let power = circuit.query(&at, "q1", "p").unwrap();
+        assert!((power / (given("vb", 0.8) + given("vc", 2.0)) - 1.0).abs() < 1e-6, "{power}");
+    }
+}
+
 /// With `quasimod=1` the parameters move with the temperature as published.
 #[test]
 fn quasi_saturation_follows_the_temperature() {
