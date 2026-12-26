@@ -88,11 +88,11 @@ const FIRST: [aim: string, name: string, crate: string, file: string][] = [
   ["Load and run a netlist", "Session", "ohmic_session", "struct.Session.html"],
   ["Choose analyses, threads and progress of a run", "BatchSettings", "ohmic_session", "struct.BatchSettings.html"],
   ["Take the results of one analysis", "AnalysisOutcome", "ohmic_session", "struct.AnalysisOutcome.html"],
-  ["Read a waveform by its name", "Signal", "ohmic_results", "struct.Signal.html"],
+  ["Read a waveform by its name", "Signal", "ohmic_results", "signal/struct.Signal.html"],
   ["Know what a table holds", "Table", "ohmic_results", "struct.Table.html"],
-  ["Tell the reasons of a failure apart", "SimError", "ohmic_base", "enum.SimError.html"],
-  ["Stop a simulation", "CancelToken", "ohmic_base", "struct.CancelToken.html"],
-  ["Write a device model", "DeviceModel", "ohmic_device", "trait.DeviceModel.html"],
+  ["Tell the reasons of a failure apart", "SimError", "ohmic_base", "error/enum.SimError.html"],
+  ["Stop a simulation", "CancelToken", "ohmic_base", "error/struct.CancelToken.html"],
+  ["Write a device model", "DeviceModel", "ohmic_device", "model/trait.DeviceModel.html"],
 ];
 
 /** The list of crates, which `scripts/api.ts` documents. It checks the links, too. */
