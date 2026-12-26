@@ -117,6 +117,12 @@ describe("tokens", () => {
     expect(styles(".model q bogus(a=1)")).toContain("invalid:bogus");
   });
 
+  test("nothing looks wrong in the dialect of another program", () => {
+    const deck = (dialect: string) => styles(`.options reltol=1 dialect=${dialect}\n.protect\n.param a=4k7`);
+    expect(deck("LTspice").slice(-4)).toEqual(["name:.protect", "command:.param", "name:a", "name:4k7"]);
+    expect(deck("ngspice")).toContain("invalid:4k7");
+  });
+
   test("what the simulator does not read looks like a comment", () => {
     expect(styles(".end\nR1 a 0 1")).toEqual(["command:.end", "comment:R1 a 0 1"]);
     // Plain text has no style: CodeMirror warns about one that it does not know.
