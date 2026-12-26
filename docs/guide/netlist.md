@@ -114,7 +114,7 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | `d` | Junction diode, level 1 |
 | `npn`, `pnp` | Gummel-Poon, level 1 |
 | `njf`, `pjf` | Shichman-Hodges, level 1 |
-| `nmos`, `pmos` | Shichman-Hodges, level 1, which is also the default, and [BSIM3](#bsim3-and-bsim4). BSIM4 is not finished |
+| `nmos`, `pmos` | Shichman-Hodges, level 1, which is also the default, and [BSIM3 and BSIM4](#bsim3-and-bsim4) |
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
 | `r`, `c`, `l` | Passive elements with geometry and temperature coefficients |
 | `d_inverter`, `adc_bridge`, `gain`, ... | Code models for `A` elements; see [digital parts](mixed-signal.md) |
@@ -123,8 +123,6 @@ Another level, or a parameter that the model does not have, is an error that nam
 `rth0`, `cth0` and data sheet entries such as `mfg` or `vceo` have no effect and give a warning.
 
 ### BSIM3 and BSIM4
-
-The equations of BSIM4 are not finished: Ohmic reads its cards and elements, and then stops with an error.
 
 | `level` | Model | `version` |
 | --- | --- | --- |
@@ -151,6 +149,24 @@ A BSIM3 card selects its equations with these parameters. Any other value is an 
 
 Parameters that BSIM3 does not have give a warning. With `paramchk=1`, a few doubtful values are replaced
 as in ngspice, with a warning.
+
+A BSIM4 card selects its equations with these parameters. Any other value is an error:
+
+| Parameter | Values |
+| --- | --- |
+| `mobmod` | 0 (default), 1, 2; from 4.6 also 3, and from 4.8 also 4, 5, 6 |
+| `capmod` | 0, 1, 2 (default). `cvchargemod=1` from 4.6 |
+| `rdsmod`, `rgatemod`, `rbodymod` | 0 and 1; `rgatemod` also 2 and 3, `rbodymod` also 2 |
+| `igcmod`, `igbmod`, `gidlmod` | 0 (default), 1; `igcmod` also 2, and `gidlmod` from 4.7 |
+| `diomod` | 0, 1 (default), 2 |
+| `geomod` | 0 (default) to 10 |
+| `rgeomod` | 0 (default), 1; from 4.8 up to 8 and only on the element |
+| `tempmod` | 0 (default), 1, 2; from 4.6 also 3 |
+| `fnoimod`, `tnoimod` | 0, 1; `tnoimod=2` from 4.7 |
+| `trnqsmod`, `acnqsmod` | 0 (default), 1. The first acts in `.tran` only, the second in small-signal analyses only |
+| `mtrlmod`, `mtrlcompatmod`, `wpemod`, `permod` | 0, 1 |
+
+Parameters that BSIM4 or the given version does not have give a warning.
 
 ### Models in bins
 

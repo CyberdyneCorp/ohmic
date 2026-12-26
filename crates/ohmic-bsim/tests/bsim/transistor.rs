@@ -1,9 +1,8 @@
 //! One transistor between four nodes, without the engine.
-#![allow(dead_code, reason = "until the models use it")]
 
 use std::path::PathBuf;
 
-use ohmic_device::{Circuit, EvalContext, Stamps, UnknownKind};
+use ohmic_device::{Circuit, EvalContext, NoiseSource, Stamps, UnknownKind};
 
 /// Distance between the points of finite differences, in volts.
 const STEP: f64 = 2e-5;
@@ -40,6 +39,13 @@ impl Transistor {
             Some(deck) => Ok(Self { circuit: deck.circuit }),
             None => Err(loaded.diagnostics.first().map_or(String::new(), |d| d.message.clone())),
         }
+    }
+
+    /// The warnings of the same statements as in [`Self::load`].
+    pub(crate) fn warnings(instance: &str, card: &str) -> Vec<String> {
+        let text = format!("title\nM1 d g s b n {instance}\n.model n {card}\n");
+        let loaded = ohmic_circuit::load(PathBuf::from("/nowhere/test.cir"), text, &[]);
+        loaded.diagnostics.into_iter().map(|diagnostic| diagnostic.message).collect()
     }
 
     /// Number of unknowns, ground included.
@@ -167,6 +173,33 @@ impl Transistor {
             let at = terminal + 1;
             [g[at][driven] + sum(real(at)), susceptance[at][driven] + sum(imaginary(at))]
         })
+    }
+
+    /// The noise sources with these voltages at drain, gate, source and bulk.
+    pub(crate) fn noise(&self, terminals: [f64; 4]) -> Vec<NoiseSource> {
+        let (x, loads) = self.solve(terminals);
+        let mut sources = Vec::new();
+        let cx = EvalContext {
+            x: &x,
+            state: &loads.state,
+            accepted: Some(&loads.state),
+            time: 0.0,
+            transient: false,
+            first_iteration: false,
+            from_initial_conditions: false,
+            small_signal: true,
+            at_rest: false,
+            gmin: self.circuit.options.gmin,
+            source_scale: 1.0,
+            drives: &[],
+        };
+        self.circuit.batches.iter().for_each(|batch| batch.noise(&cx, &mut sources));
+        sources
+    }
+
+    /// Changes a parameter. Returns whether there is one with this name.
+    pub(crate) fn set(&mut self, name: &str, value: f64) -> bool {
+        self.circuit.batches.iter_mut().any(|batch| batch.set_parameter("m1", name, value).unwrap())
     }
 
     /// Checks at `count` random solutions that the matrices are the

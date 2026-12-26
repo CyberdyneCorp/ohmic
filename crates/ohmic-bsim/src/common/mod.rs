@@ -18,8 +18,6 @@ use ohmic_models::kit::{Reader, note_ignored};
 pub(crate) mod constants {
     /// `k/q` in volts per kelvin.
     pub(crate) const BOLTZMANN_VOLTAGE: f64 = 8.617_087e-5;
-    /// Boltzmann constant in joules per kelvin.
-    pub(crate) const BOLTZMANN: f64 = 1.380_622_6e-23;
     /// Elementary charge in coulombs.
     pub(crate) const CHARGE: f64 = 1.602_19e-19;
     /// Permittivity of vacuum in farads per metre.
