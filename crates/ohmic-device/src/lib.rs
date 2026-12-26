@@ -23,7 +23,10 @@ pub mod options;
 pub mod outside;
 pub mod warning;
 
-pub use circuit::{AnalysisSpec, Circuit, DcSweep, Drive, FrequencySweep, Probe, SweepScale};
+pub use circuit::{
+    AnalysisSpec, BalanceRequest, Circuit, DcSweep, Drive, FrequencySweep, PeriodicRequest, Probe,
+    SweepScale, Tone,
+};
 pub use element::{
     BoundExpression, ElementKind, ElementSpec, ExpressionInputs, ModelCard, ParamSet, ParamValue,
     PortSpec, SizeBin, SourceSpec, Waveform,

@@ -375,6 +375,11 @@ pub trait DeviceBatch: Send + Sync {
     fn isolate(&self, _instance: &str) -> Option<Box<dyn DeviceBatch>> {
         None
     }
+    /// Batches that together do the same and are as small as possible, so that
+    /// sources of different frequencies can be told apart.
+    fn split(&self) -> Vec<Box<dyn DeviceBatch>> {
+        vec![self.clone_box()]
+    }
     /// See [`DeviceModel::distortion_excitation`].
     fn distortion_excitation(&self, _tone: usize, _rhs: &mut [Complex64]) {}
     /// Every [`DeviceModel::port`] of the batch.
@@ -470,6 +475,10 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
     fn isolate(&self, instance: &str) -> Option<Box<dyn DeviceBatch>> {
         let device = self.0.iter().find(|device| device.name() == instance)?;
         Some(Box::new(Self(vec![device.clone()])))
+    }
+
+    fn split(&self) -> Vec<Box<dyn DeviceBatch>> {
+        self.0.iter().map(|device| Box::new(Self(vec![device.clone()])) as Box<_>).collect()
     }
 
     fn distortion_excitation(&self, tone: usize, rhs: &mut [Complex64]) {

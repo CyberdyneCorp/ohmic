@@ -16,6 +16,7 @@ ohmic-device.workspace = true
 ohmic-engine.workspace = true
 ohmic-measure.workspace = true
 ohmic-results.workspace = true
+ohmic-rf.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]

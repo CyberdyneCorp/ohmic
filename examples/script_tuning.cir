@@ -1,0 +1,34 @@
+Tuning curve of an oscillator
+* Four values of the capacitor give four frequencies. Each result is the first guess
+* for the next one.
+*
+* Expected: 11.21, 9.165, 7.942 and 6.489 MHz.
+*
+* Try: ohmic run examples/script_tuning.cir
+
+Vcc vcc 0 5
+L1 vcc c1 1u
+L2 vcc c2 1u
+R1 vcc c1 2k
+R2 vcc c2 2k
+C1 c1 c2 100p
+C3 c1 b2 1n
+C4 c2 b1 1n
+R3 b1 bb 10k
+R4 b2 bb 10k
+Vb bb 0 1.5
+Q1 c1 b1 e qn
+Q2 c2 b2 e qn
+Re e 0 1k
+.model qn npn(is=1e-15 bf=200 vaf=80 cje=1p cjc=0.5p tf=50p rb=20)
+Ik 0 c1 pulse(0 1m 1n 1n 1n 5n 1)
+.control
+let const.guess = 11meg
+foreach value 100p 150p 200p 300p
+  alter c1 = $value
+  pss $&const.guess 5u c1 500 8
+  let const.guess = frequency[1]
+  echo C = $value gives $&frequency[1] Hz and $&mag(v(c1))[1] V
+end
+.endc
+.end

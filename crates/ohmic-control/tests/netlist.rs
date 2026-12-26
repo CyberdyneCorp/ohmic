@@ -309,6 +309,50 @@ fn every_analysis_draws_new_noise() {
     assert!((0.7e-3..1.0e-3).contains(&values[1]), "{values:?}");
 }
 
+/// Both commands make plots, of which that with the harmonics is the current
+/// one afterwards.
+#[test]
+fn periodic_analyses_are_commands() {
+    let script = "pss 100k 10u out 64 6\necho $curplotname\nprint mag(v(in))[0]\n\
+                  print pss3.stable\nprint vecmax(pss1.v(in))\nhb 100k 5\necho $curplotname\n\
+                  print mag(v(in))[0]\nprint length(hb4.time)\nprint hb5.truncation\nhb 1k";
+    let (report, shown) = run(PULSE, script);
+    assert_eq!((report.errors, shown.errors.len()), (1, 1), "{:?}", shown.errors);
+    assert!(shown.errors[0].contains("expected `.hb"), "{:?}", shown.errors);
+    let names: Vec<&str> = shown.out.lines().filter(|line| line.ends_with("Analysis")).collect();
+    let expected = ["Frequency Domain Periodic Steady State Analysis", "Harmonic Balance Analysis"];
+    assert_eq!(names, expected);
+    let values: Vec<f64> =
+        shown.out.lines().filter_map(|line| line.split_once(" = ")?.1.parse().ok()).collect();
+    // The pulse of 5 V is up for half of the period, and for one of its edges.
+    let [pss_mean, stable, top, hb_mean, points, truncation] = values[..] else {
+        panic!("{}", shown.out)
+    };
+    assert!((pss_mean - 2.5).abs() < 0.01 && (hb_mean - 2.5).abs() < 0.05, "{}", shown.out);
+    assert!(stable == 1.0 && (top - 5.0).abs() < 1e-9 && points > 11.0, "{}", shown.out);
+    assert!(truncation > 0.0, "{}", shown.out);
+}
+
+/// The netlists of ngspice for `pss` look for the frequency in this way.
+#[test]
+fn spectra_are_measured_as_sp() {
+    let script = "tran 0.1u 100u\nlinearize v(out)\nfft v(out)\nlet size = db(v(out))\n\
+                  meas sp peak MAX_AT size from=50k to=1meg\necho = $&peak\n\
+                  pss 100k 10u out 64 6\nmeas sp peak MAX_AT vm(out) from=50k to=400k\n\
+                  echo = $&peak\nhb 100k 5\nmeas sp peak MAX_AT vm(out) from=50k to=400k\n\
+                  echo = $&peak\nmeas tran wrong MAX_AT vm(out)";
+    let (_, shown) = run(PULSE, script);
+    assert_eq!(shown.errors.len(), 1, "{:?}", shown.errors);
+    assert!(shown.errors[0].contains("does not apply"), "{:?}", shown.errors);
+    let peaks: Vec<f64> =
+        shown.out.lines().filter_map(|line| line.strip_prefix("= ")?.parse().ok()).collect();
+    assert_eq!(peaks.len(), 3, "{}", shown.out);
+    // The lines of `fft` are almost 10 kHz apart, and none is at 100 kHz.
+    for (peak, allowed) in peaks.iter().zip([5e3, 1e-3, 1e-3]) {
+        assert!((peak - 1e5).abs() < allowed, "{}", shown.out);
+    }
+}
+
 const TWO: &str = "Main\nV1 m 0 3\nR1 m 0 1\n";
 const TYPED: &str = "circbyline Typed\ncircbyline V1 q 0 5\ncircbyline R1 q 0 5\ncircbyline .end\n";
 

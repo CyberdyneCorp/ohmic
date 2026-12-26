@@ -73,7 +73,7 @@ fn elements() {
 fn commands() {
     for (text, code, marked) in [
         (".foo 1", "E0701", ".foo"),
-        (".pss 1k 1u v(a)", "E0702", ".pss"),
+        (".pss 1k 1u v(a)", "E0703", ".pss"),
         (".disto dec 1 1 10 1", "E0605", "1"),
         ("V2 a 0 distof1 1 2 3", "E0604", "distof1"),
         (".tf v(a) r1", "E0610", "r1"),
@@ -363,4 +363,27 @@ fn steps_that_would_mislead_are_reported() {
     assert_eq!(problems(coupled), [("E0610", "L1".to_owned())]);
     let waveform = "V1 a 0 sin(0 1 1k)\nR1 a 0 1\n.step V1 1 2 1";
     assert_eq!(problems(waveform), [("W0701", "V1".to_owned())]);
+}
+
+#[test]
+fn periodic_statements() {
+    for (text, code, marked) in [
+        (".pss 1k 1m a 64", code::BAD_COMMAND, ".pss"),
+        (".pss 1k 1m a 64 6 5 1m 3", code::BAD_COMMAND, ".pss"),
+        (".pss 0 1m a 64 6", code::BAD_VALUE, "0"),
+        (".pss 1k -1m a 64 6", code::BAD_VALUE, "-1m"),
+        (".pss 1k 1m a 64 1", code::BAD_VALUE, "1"),
+        (".pss 1k 1m 0 64 6", code::BAD_VALUE, "0"),
+        (".pss 1k 1m r1#branch 64 6", code::BAD_REFERENCE, "r1#branch"),
+        (".hb 1k", code::BAD_COMMAND, ".hb"),
+        (".hb 1k 2.5", code::BAD_VALUE, "2.5"),
+        (".hb 1k 5 f3=2k", code::BAD_COMMAND, ".hb"),
+        (".hb 1k 5 f2=3.3k F2=4.4k", code::BAD_COMMAND, "F2"),
+        ("V9 a 0 trnoise(1 1u 0 0)\n.pss 1k 1m a 64 6", code::UNSUPPORTED_COMMAND, ".pss"),
+        ("V9 a 0 trrandom(1 1u)\n.tran 1u 1m\n.hb 1k 5", code::UNSUPPORTED_COMMAND, ".hb"),
+        (".hb 1k 5 order=3", code::BAD_VALUE, "1k 5 order=3"),
+        (".hb 1k 5 f2=2.1k osc=a", code::UNSUPPORTED_COMMAND, "1k 5 f2=2.1k osc=a"),
+    ] {
+        check(text, code, marked);
+    }
 }

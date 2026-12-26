@@ -1,0 +1,241 @@
+//! `.pss` and `.hb`.
+
+use ohmic_base::Unknown;
+use ohmic_device::{
+    AnalysisSpec, BalanceRequest, ElementKind, GateChargeModel, ModelCard, PeriodicRequest, Probe,
+    Tone,
+};
+use ohmic_syntax::{Command, Value};
+
+use crate::args::Flat;
+use crate::code;
+use crate::elaborate::Elaborator;
+use crate::scope::ScopeId;
+
+const PSS_USAGE: &str =
+    "frequency settling_time node points harmonics [iterations [tolerance]] [uic]";
+const HB_USAGE: &str =
+    "f1 harmonics [points [iterations]] [f2=... [harmonics2=...] [order=...]] [osc=node]";
+
+/// Iterations of either method, unless given. That of `.pss` is ngspice's.
+const ITERATIONS: u32 = 50;
+/// Default of ngspice for the difference between the ends of a period.
+const TOLERANCE: f64 = 1e-3;
+/// Largest count that can be written.
+const MOST: f64 = 1e6;
+
+impl Elaborator {
+    pub(super) fn periodic(&mut self, scope: ScopeId, command: &Command) -> Option<()> {
+        if self.has_noise_sources {
+            let name = &command.name.text;
+            let message = format!(
+                "`.{name}` needs sources that repeat, which `trnoise` and `trrandom` do not"
+            );
+            self.scopes.error(code::UNSUPPORTED_COMMAND, message, command.name.span);
+            return None;
+        }
+        let analysis = match command.name.text.as_str() {
+            "pss" => AnalysisSpec::PeriodicSteadyState(self.shooting(scope, command)?),
+            _ => AnalysisSpec::HarmonicBalance(self.balance(scope, command)?),
+        };
+        self.note_gate_charge(command);
+        self.requests.analyses.push(analysis);
+        Some(())
+    }
+
+    /// `.pss frequency settling_time node points harmonics [iterations
+    /// [tolerance]] [uic]`, in the order of ngspice. Its number of harmonics
+    /// counts the constant part.
+    fn shooting(&mut self, scope: ScopeId, command: &Command) -> Option<PeriodicRequest> {
+        let mut flat = Flat::new(&command.args);
+        let is_uic = |value: &Value| matches!(value, Value::Word(word) if word.text == "uic");
+        let uic = flat.positional.iter().any(is_uic);
+        flat.positional.retain(|value| !is_uic(value));
+        if !(5..=7).contains(&flat.positional.len()) {
+            self.bad_command(command, PSS_USAGE)?;
+        }
+        let args: Vec<Value> = flat.positional.by_ref().collect();
+        self.no_more(&flat)?;
+        let frequency = self.above_zero(scope, &args[0], "the frequency")?;
+        let settle = self.scopes.number(scope, &args[1])?;
+        if !(settle.is_finite() && settle >= 0.0) {
+            let message = "the settling time cannot be negative";
+            self.scopes.error(code::BAD_VALUE, message, args[1].span());
+            return None;
+        }
+        let observed = self.observed(scope, &args[2])?;
+        let points = self.count(scope, &args[3], "the number of points", 1)?;
+        let rows = self.count(scope, &args[4], "the number of harmonics", 2)?;
+        let iterations = match args.get(5) {
+            Some(value) => self.count(scope, value, "the number of iterations", 1)?,
+            None => ITERATIONS,
+        };
+        let tolerance = match args.get(6) {
+            Some(value) => self.above_zero(scope, value, "the tolerance")?,
+            None => TOLERANCE,
+        };
+        let harmonics = rows - 1;
+        let points = self.enough_points(points, harmonics, &args[3]);
+        Some(PeriodicRequest {
+            frequency,
+            settle,
+            observed,
+            points,
+            harmonics,
+            iterations,
+            tolerance,
+            uic,
+        })
+    }
+
+    /// `.hb f1 harmonics [points [iterations]]`, in the order of the `hb` command
+    /// of ngspice. The other settings have names: `f2`, `harmonics2` and `order`
+    /// for a second tone, and `osc` for the node of an oscillator.
+    fn balance(&mut self, scope: ScopeId, command: &Command) -> Option<BalanceRequest> {
+        let mut flat = Flat::new(&command.args);
+        if !(2..=4).contains(&flat.positional.len()) {
+            self.bad_command(command, HB_USAGE)?;
+        }
+        let args: Vec<Value> = flat.positional.by_ref().collect();
+        let first = Tone {
+            frequency: self.above_zero(scope, &args[0], "the frequency")?,
+            harmonics: self.count(scope, &args[1], "the number of harmonics", 1)?,
+        };
+        let mut points = match args.get(2) {
+            Some(value) => Some(self.count(scope, value, "the number of points", 1)?),
+            None => None,
+        };
+        let iterations = match args.get(3) {
+            Some(value) => self.count(scope, value, "the number of iterations", 1)?,
+            None => ITERATIONS,
+        };
+        let (mut second, mut harmonics2, mut order, mut oscillator) = (None, None, None, None);
+        for (at, (key, values)) in flat.assigned.iter().enumerate() {
+            let name = &key.name.text;
+            if flat.assigned[..at].iter().any(|(earlier, _)| earlier.name.text == *name) {
+                let message = format!("`{name}` is given twice");
+                self.scopes.error(code::BAD_COMMAND, message, key.name.span);
+                return None;
+            }
+            let [value] = values else { return self.bad_balance(command) };
+            match name.as_str() {
+                "f2" => second = Some(self.above_zero(scope, value, "the frequency")?),
+                "harmonics2" => {
+                    harmonics2 = Some(self.count(scope, value, "the number of harmonics", 1)?);
+                }
+                "order" => order = Some(self.count(scope, value, "the order", 1)?),
+                "osc" => oscillator = Some(self.observed(scope, value)?),
+                _ => return self.bad_balance(command),
+            }
+        }
+        if second.is_none() && (harmonics2.is_some() || order.is_some()) {
+            let message = "`harmonics2` and `order` need a second tone `f2`";
+            self.scopes.error(code::BAD_VALUE, message, command.text_span);
+            return None;
+        }
+        if second.is_some() && oscillator.is_some() {
+            let message = "an oscillator with a second tone is not supported";
+            self.scopes.error(code::UNSUPPORTED_COMMAND, message, command.text_span);
+            return None;
+        }
+        let mut tones = vec![first];
+        tones.extend(
+            second.map(|frequency| Tone {
+                frequency,
+                harmonics: harmonics2.unwrap_or(first.harmonics),
+            }),
+        );
+        let highest = tones.iter().map(|tone| tone.harmonics).fold(1, u32::max);
+        if let (Some(asked), Some(value)) = (&mut points, args.get(2)) {
+            *asked = self.enough_points(*asked, highest, value);
+        }
+        let order = order.unwrap_or(highest);
+        Some(BalanceRequest { tones, order, points, iterations, oscillator })
+    }
+
+    fn bad_balance(&mut self, command: &Command) -> Option<BalanceRequest> {
+        self.bad_command(command, HB_USAGE)?;
+        None
+    }
+
+    /// A node, or a branch current as `v1#branch`.
+    fn observed(&mut self, scope: ScopeId, value: &Value) -> Option<Probe> {
+        let Value::Word(word) = value else {
+            let message = "expected the name of a node or `element#branch`";
+            self.scopes.error(code::BAD_COMMAND, message, value.span());
+            return None;
+        };
+        if let Some(element) = word.text.strip_suffix("#branch") {
+            return match self.branch(scope, element, word.span) {
+                Ok((branch, _)) => Some(Probe::Current(branch)),
+                Err(error) => {
+                    self.missing(error);
+                    None
+                }
+            };
+        }
+        let node = self.output_node(scope, &word.text, word.span)?;
+        if node.is_ground() {
+            let message = "ground shows no oscillation; name another node";
+            self.scopes.error(code::BAD_VALUE, message, word.span);
+            return None;
+        }
+        Some(Probe::Voltage([node, Unknown::GROUND]))
+    }
+
+    fn above_zero(&mut self, scope: ScopeId, value: &Value, what: &str) -> Option<f64> {
+        let number = self.scopes.number(scope, value)?;
+        if number.is_finite() && number > 0.0 {
+            return Some(number);
+        }
+        let message = format!("{what} must be greater than zero");
+        self.scopes.error(code::BAD_VALUE, message, value.span());
+        None
+    }
+
+    fn count(&mut self, scope: ScopeId, value: &Value, what: &str, least: u32) -> Option<u32> {
+        let number = self.scopes.number(scope, value)?;
+        if number.fract() == 0.0 && (f64::from(least)..=MOST).contains(&number) {
+            return Some(number as u32);
+        }
+        let message = format!("{what} must be a whole number from {least} to {MOST}");
+        self.scopes.error(code::BAD_VALUE, message, value.span());
+        None
+    }
+
+    /// Raises the points of a period to what the harmonics need, as ngspice
+    /// does, but says so.
+    fn enough_points(&mut self, points: u32, harmonics: u32, value: &Value) -> u32 {
+        let least = 2 * harmonics + 1;
+        if points < least {
+            let message = format!("harmonic {harmonics} needs {least} points; using these");
+            self.scopes.warn(code::MORE_POINTS, message, value.span());
+        }
+        points.max(least)
+    }
+
+    /// Tells when a level 1 transistor has another gate charge in this analysis
+    /// than in `.tran`.
+    fn note_gate_charge(&mut self, command: &Command) {
+        let is_level_1 = |card: &ModelCard| {
+            matches!(card.kind.as_str(), "nmos" | "pmos")
+                && card.params.number("level").is_none_or(|level| level == 1.0)
+        };
+        let mut specs = self.drafts.iter().map(|draft| &draft.spec);
+        let has_meyer = specs.any(|spec| {
+            matches!(spec.kind, ElementKind::Mosfet)
+                && spec.model.as_deref().is_some_and(is_level_1)
+        });
+        if self.options.gate_charge == GateChargeModel::Conserving || !has_meyer {
+            return;
+        }
+        let name = &command.name.text;
+        let message = format!(
+            "`.{name}` uses the conserving gate charge for level 1 MOS transistors, `.tran` does not"
+        );
+        let warning =
+            ohmic_base::Diagnostic::warning(code::GATE_CHARGE, message, command.name.span)
+                .with_help("`.options moscharge=conserving` gives both the same charge");
+        self.scopes.reports.push(warning);
+    }
+}

@@ -7,12 +7,12 @@ use ohmic_circuit::Deck;
 use ohmic_device::AnalysisSpec;
 use ohmic_measure::Measurement;
 use ohmic_results::raw::INTEGRATED_NOISE;
-use ohmic_results::{DISTORTION, Table, TableInfo};
+use ohmic_results::{BALANCE, DISTORTION, SHOOTING, Table, TableInfo};
 
 use crate::Session;
 
 /// The analysis names a `.meas` statement can start with.
-const ANALYSES: [&str; 14] = [
+const ANALYSES: [&str; 20] = [
     "op",
     "dc",
     "tran",
@@ -27,6 +27,12 @@ const ANALYSES: [&str; 14] = [
     "distosum",
     "distodiff",
     "distoim3",
+    "pss",
+    "pssfreq",
+    "pssinfo",
+    "hb",
+    "hbtime",
+    "hberror",
 ];
 
 /// The single values that `.noise` adds, which measurements know by name.
@@ -65,8 +71,13 @@ impl Session {
 /// netlist does not request, which would otherwise vanish without a word.
 pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
     let requested = |name: &str| {
-        // One `.disto` makes several tables.
-        let name = if DISTORTION.contains(&name) { "disto" } else { name };
+        // One `.disto`, `.pss` or `.hb` makes several tables.
+        let name = match name {
+            name if DISTORTION.contains(&name) => "disto",
+            name if SHOOTING.contains(&name) => SHOOTING[0],
+            name if BALANCE.contains(&name) => BALANCE[0],
+            name => name,
+        };
         deck.analyses.iter().any(|spec| spec.name() == name)
     };
     let mut found = Vec::new();
@@ -83,7 +94,8 @@ pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
         let info = TableInfo {
             analysis,
             title: String::new(),
-            complex: matches!(analysis, "ac" | "pz" | "sp") || DISTORTION.contains(&analysis),
+            complex: matches!(analysis, "ac" | "pz" | "sp" | "pssfreq" | "hb")
+                || DISTORTION.contains(&analysis),
             variables: Vec::new(),
         };
         let table = Table { info, columns: Vec::new(), complete: true };

@@ -3,7 +3,13 @@
  * `examples/`; a test checks that every deck has a line here.
  */
 
-export type ExampleGroup = "First steps" | "Devices" | "Analyses" | "Amplifiers" | "Oscillators";
+export type ExampleGroup =
+  | "First steps"
+  | "Devices"
+  | "Analyses"
+  | "Amplifiers"
+  | "Periodic steady states"
+  | "Oscillators";
 
 type Entry = [path: string, summary: string];
 
@@ -60,6 +66,15 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
     ],
   ],
   [
+    "Periodic steady states",
+    [
+      ["periodic/slow_bias.cir", "An amplifier without the wait for its slow bias, by .pss and .hb."],
+      ["periodic/compression.cir", "How the gain shrinks as the signal grows, with .hb."],
+      ["periodic/mixer.cir", "A diode mixes two tones down, with .hb."],
+      ["periodic/tuned_oscillator.cir", "The frequency and swing of an LC oscillator, without its start."],
+    ],
+  ],
+  [
     "Oscillators",
     [
       ["oscillators/astable.cir", "Two transistors switch each other on and off."],
@@ -81,4 +96,5 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
 /** Decks that the page cannot run, and why. */
 export const ELSEWHERE: Record<string, string> = {
   "script_load_sweep.cir": "Only the command line program runs .control scripts.",
+  "script_tuning.cir": "Only the command line program runs .control scripts.",
 };

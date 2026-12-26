@@ -94,12 +94,18 @@ fn codes(report: &CheckReport) -> Vec<&'static str> {
     report.diagnostics.iter().map(|message| message.code).collect()
 }
 
-/// The decks in `examples`. Those in its folders take minutes without
+/// The decks in `examples` without a script, which only the other front ends
+/// run. Those in its folders take minutes without
 /// optimization; the tests of the WebAssembly file run them.
 fn examples() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let entries = root.read_dir().unwrap().map(|entry| entry.unwrap().path());
-    entries.filter(|path| path.extension().is_some_and(|kind| kind == "cir")).collect()
+    let has_script = |path: &PathBuf| {
+        std::fs::read_to_string(path).unwrap().lines().any(|line| line == ".control")
+    };
+    entries
+        .filter(|path| path.extension().is_some_and(|kind| kind == "cir") && !has_script(path))
+        .collect()
 }
 
 /// The bits, because some results are not numbers and must be equal too.
@@ -151,9 +157,7 @@ fn compare(path: &Path) {
 fn the_examples_give_what_the_session_computes() {
     let decks = examples();
     assert!(decks.len() > 10);
-    for deck in decks.iter().filter(|deck| !deck.ends_with("script_load_sweep.cir")) {
-        compare(deck);
-    }
+    decks.iter().for_each(|deck| compare(deck));
 }
 
 #[test]

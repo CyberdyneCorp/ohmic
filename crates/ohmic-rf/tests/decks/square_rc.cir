@@ -1,0 +1,8 @@
+Trapezoidal pulses into an RC low pass
+* The source has corners and all harmonics; each passes 1 / (1 + jw R C).
+V1 in 0 pulse(0 1 100n 50n 150n 250n 1u)
+R1 in out 1k
+C1 out 0 100p
+.pss 1meg 2u out 512 9
+.hb 1meg 60
+.end

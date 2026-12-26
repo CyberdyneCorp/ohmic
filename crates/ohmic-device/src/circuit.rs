@@ -134,6 +134,60 @@ pub enum AnalysisSpec {
         /// of the sweep, or `None` without a second tone.
         ratio: Option<f64>,
     },
+    /// `.pss`: the periodic steady state, by shooting.
+    PeriodicSteadyState(PeriodicRequest),
+    /// `.hb`: the periodic or two-tone steady state, by harmonic balance.
+    HarmonicBalance(BalanceRequest),
+}
+
+/// The settings of `.pss`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PeriodicRequest {
+    /// The fundamental frequency in hertz. For an oscillator it is a guess.
+    pub frequency: f64,
+    /// How long the circuit settles in a transient analysis first, in seconds.
+    /// With zero it starts from the operating point.
+    pub settle: f64,
+    /// What shows the oscillation. It sets the phase of an oscillator.
+    pub observed: Probe,
+    /// Least number of time steps in a period.
+    pub points: u32,
+    /// Highest harmonic in the results.
+    pub harmonics: u32,
+    /// Limit on the iterations of the shooting method.
+    pub iterations: u32,
+    /// Largest difference between the ends of a period, relative to the
+    /// largest value of each unknown.
+    pub tolerance: f64,
+    /// Settle from initial conditions without an operating point.
+    pub uic: bool,
+}
+
+/// One tone of `.hb`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tone {
+    /// Its frequency in hertz. For an oscillator it is a guess.
+    pub frequency: f64,
+    /// Its highest harmonic.
+    pub harmonics: u32,
+}
+
+/// The settings of `.hb`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BalanceRequest {
+    /// One tone or two.
+    pub tones: Vec<Tone>,
+    /// Among the products `a f1 + b f2` of two tones, those with
+    /// `|a| + |b|` up to this number are kept.
+    pub order: u32,
+    /// Least number of times per period and tone at which devices are
+    /// evaluated, if given.
+    pub points: Option<u32>,
+    /// Limit on the iterations of Newton's method.
+    pub iterations: u32,
+    /// What shows the oscillation, if the circuit is an oscillator whose
+    /// frequency is to be found. It then sets the phase.
+    pub oscillator: Option<Probe>,
 }
 
 /// A quantity that an analysis observes.
@@ -170,6 +224,8 @@ impl AnalysisSpec {
             Self::PoleZero { .. } => "pz",
             Self::Scattering { .. } => "sp",
             Self::Distortion { .. } => "disto",
+            Self::PeriodicSteadyState(_) => "pss",
+            Self::HarmonicBalance(_) => "hb",
         }
     }
 }
