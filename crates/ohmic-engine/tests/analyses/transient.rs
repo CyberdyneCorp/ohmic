@@ -376,3 +376,25 @@ fn a_large_conductance_does_not_hide_a_small_one() {
     let table = net.table(&tran_uic(1e-2, 1.0));
     assert!(error(&table, "v(a)", |t| (-t / (leak * 1e-9)).exp()) < 1e-4);
 }
+
+#[test]
+fn many_branches_share_a_node_with_a_weak_path_to_ground() {
+    let part = |k: usize, step: f64| (k as f64 * step).fract();
+    let resistance = |k: usize| 10_f64.powf(1.0 + 4.0 * part(k, 0.618_034));
+    let mut net = Net::default();
+    net.current("i1", ["rail", "n5"], 1e-3, 0.0).resistor("bleed", ["rail", "0"], 1e11);
+    for k in 0..300 {
+        let ends = [&format!("n{k}"), "rail"];
+        net.resistor(&format!("r{k}"), ends, resistance(k)).capacitor(
+            &format!("c{k}"),
+            ends,
+            10_f64.powf(-14.0 + 5.0 * part(k, 0.414_214)),
+        );
+    }
+    let table = net.table(&tran(1e-9, 2e-8));
+    let points = column(&table, "time").len();
+    assert!(points < 200, "{points} points");
+    for (branch, rail) in column(&table, "v(n5)").iter().zip(column(&table, "v(rail)")) {
+        assert_close(branch - rail, 1e-3 * resistance(5), 1e-6);
+    }
+}
