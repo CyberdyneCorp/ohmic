@@ -10,7 +10,8 @@ use rayon::prelude::*;
 
 use crate::{BatchSettings, PointOutcome, Session, Variation, batch};
 
-/// Points solved together. More would hold more circuits in memory.
+/// Points solved together. More would hold more circuits in memory, and lose
+/// more points when the run is cancelled. The documentation names this number.
 const POINTS_PER_BATCH: usize = 4096;
 
 /// A point that a [`DenseSolver`] has solved, and the name of that device.

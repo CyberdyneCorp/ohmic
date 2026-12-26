@@ -41,6 +41,8 @@ pub struct BatchSettings<'a> {
     /// Solves the linear systems of operating points, many points at a time.
     /// Only `op` may then be selected. A point that it cannot solve runs in the
     /// ordinary way, and [`AnalysisOutcome::device`] tells them apart.
+    /// Cancelling can lose the whole batch in progress, up to 4096 points;
+    /// batches that finished before have been delivered.
     pub solver: Option<&'a dyn DenseSolver>,
 }
 

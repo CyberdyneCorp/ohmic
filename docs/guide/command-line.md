@@ -74,6 +74,8 @@ a note says so.
   netlist has a script (use `--no-script`), or if the circuit has digital parts, `.nodeset` or more
   than 64 equations.
 - `auto` uses the CPU for now, as no benchmark has shown yet where a GPU is faster.
+- Ctrl+C keeps the results so far, but can lose the last 4,096 points, which are solved together. On
+  the CPU it loses only the few points in progress.
 - Results agree with those of the CPU within the tolerances of `.options`, not in every digit.
 
 [GPU batches](../gpu.md) explains the method and lists the tested GPUs.

@@ -143,6 +143,10 @@ runs its analyses on the CPU, and another note says so. The JSON summary
 names the device of every analysis, with or without the option. A point that went back
 counts for the CPU.
 
+The points of a batch finish together, so an interruption (Ctrl+C) can lose the whole batch in
+progress, up to 4,096 points. Batches that finished before are kept. On the CPU a sweep loses only the
+few points that each thread is working on.
+
 Not done yet: evaluating the elements on the GPU, which has to come before a gain on large sweeps can be
 expected; `.dc`; `.nodeset`; choosing one of several GPUs; and the cost model for `auto`.
 
