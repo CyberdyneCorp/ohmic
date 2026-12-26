@@ -189,6 +189,9 @@ for all other changes. Conditions have the operators above, `==` and `!=`, and t
 are inputs, enables and reference nodes of the device; a variable cannot have the name of a node. Pulses that are
 shorter than their delay disappear, as with [gates](#delays).
 
+`TRN_` compares the new state with the one that the output had or was already on its way to. When data change while a
+tristate output is still switching on, that is `TRN_LH` or `TRN_HL`, where a tristate gate takes its delay from off.
+
 ### Limits
 
 A `CONSTRAINT` has these sections, and `BOOLEAN:` for variables. Each violation is a warning with its time, and changes no
@@ -199,11 +202,11 @@ level.
 | `SETUP_HOLD:` | `CLOCK LH = node` or `CLOCK HL = node`, `DATA(n) = nodes`, and at least one of `SETUPTIME`, `HOLDTIME` and `RELEASETIME`. With `_LO` or `_HI` at its end a time is for data of that level, and with `_LH` or `_HL` a release time is for that edge |
 | `WIDTH:` | `NODE = node`, `MIN_LO` and `MIN_HI` |
 | `FREQ:` | `NODE = node`, `MINFREQ` and `MAXFREQ`, checked at each period |
-| `GENERAL:` | `WHEN = { condition }` and `MESSAGE = "text"`. The condition itself is the violation, tested whenever an input changes |
+| `GENERAL:` | `WHEN = { condition }` and `MESSAGE = "text"`. The condition itself is the violation, tested whenever the level of an input changes |
 
-- All of them can have `WHEN = { condition }`, without which a limit does not count, `MESSAGE = "text"` for the end of the
-  message, and `ERRORLIMIT = n`. After n violations a limit is silent. Without it `.options DIGERRDEFAULT` counts, 20 if it is
-  not set, and 0 means no such limit. An analysis reports 1000 violations at most.
+- All of them can have `WHEN = { condition }`, so that the limit counts only if the condition holds, `MESSAGE = "text"`
+  for the end of the message, and `ERRORLIMIT = n`, a whole number. After n violations a limit is silent. Without it
+  `.options DIGERRDEFAULT` counts, 20 if it is not set. 0 means no such limit. An analysis reports 1000 violations at most.
 - The hold time of data is about their level before the change, and only the first change after the edge counts. It ends
   with the other edge of the clock.
 - Data that change together with the clock violate a hold time if there is a setup time as well. Without a setup time
@@ -309,7 +312,7 @@ delay is not known, as if it were left out.
 | Setup, hold and pulse widths of the timing models | Reported when they are violated | Not checked. A model that gives any leaves a warning |
 | Ambiguity between the minimum and maximum delays | With `MNTYMXDLY=4` | An error |
 | Report of a violated limit | At the end of the clock cycle | At once |
-| `AFFECTS` of a limit | A hazard follows the outputs and is reported where it is stored | No effect, with a warning. `AFFECTS_NONE` is the only one that changes nothing |
+| `AFFECTS` of a limit | A hazard follows the outputs and is reported where it is stored | Not followed, whether or not `AFFECTS` is given. `AFFECTS` and `AFFECTS_ALL` leave a warning |
 | `DIGERRLIMIT` | Ends the run after so many violations | No effect, with a warning |
 | `TEXT:` of a `.subckt` | Names of files | An error |
 | Nodes that keep their charge when all outputs are off (`TSTOREMN`) | The level fades | Unknown at once, with a warning |
