@@ -71,8 +71,10 @@ pub(crate) struct DiodeCard {
 }
 
 /// Parameters of ngspice that this model does not have.
-const UNSUPPORTED: &[&str] =
-    &["rsw", "vp", "qpscale", "lm", "lp", "wm", "wp", "xom", "xoi", "xm", "xp", "xw"];
+const UNSUPPORTED: &[&str] = &["rsw", "vp", "qpscale"];
+
+/// Sizes of metal and polysilicon over the junction, which add a capacitance.
+const OVERLAPS: &[&str] = &["lm", "lp", "wm", "wp", "xm", "xp", "xw"];
 
 impl DiodeCard {
     /// Reads a model card for `instance`.
@@ -141,6 +143,11 @@ impl DiodeCard {
             flicker: r.magnitude(&["kf"], 0.0)?,
             flicker_exponent: r.or(&["af"], 1.0)?,
         };
+        reader.only_zero(OVERLAPS)?;
+        // Without an overlap the thickness of the oxides does not matter.
+        for thickness in ["xom", "xoi"] {
+            reader.number(&[thickness])?;
+        }
         reader.finish(UNSUPPORTED)?;
         Ok(card)
     }

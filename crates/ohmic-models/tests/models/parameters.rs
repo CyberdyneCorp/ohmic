@@ -172,6 +172,21 @@ fn global_temperature() {
     }
 }
 
+/// Foundry cards write these zeros and constants, which change nothing.
+#[test]
+fn parameters_that_do_nothing_at_these_values_are_taken() {
+    let current = |element: &str, model: &str| {
+        let circuit = Circuit::new(&format!("v1 a 0 0.6\n{element}\n.model xm {model}"));
+        circuit.try_solve(STATIC).unwrap().x[circuit.index("v1")]
+    };
+    let same = |element: &str, model: &str, extra: &str| {
+        assert_eq!(current(element, model), current(element, &format!("{model} {extra}")));
+    };
+    same("d1 a 0 xm", "d level=3", "lm=0 lp=0 wm=0 wp=0 xm=0 xp=0 xw=0 xom=10k xoi=10k scalm=1u");
+    same("q1 a a 0 xm", "npn is=1e-15", "ibc=0 gap1=0 gap2=0 dcap=2");
+    same("q1 a a 0 xm", "npn is=1e-15", "ibe=0");
+}
+
 /// The current of a reverse diode at 1 V, and its susceptance at 1 rad/s.
 fn diode(size: &str, level: u32) -> [f64; 2] {
     let model = format!(".model dm d level={level} is=1e-7 jsw=1e-13 cj=1m cjsw=0.2n");

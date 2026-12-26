@@ -37,6 +37,7 @@ const REFUSED: &[(&str, &str, &str)] = &[
     ("d1", "d1 a 0 dm thermal=1\n.model dm d rth0=3", "thermal"),
     ("d1", "d1 a 0 dm\n.model dm d m=1", "m"),
     ("d1", "d1 a 0 dm\n.model dm d is=0", "is"),
+    ("d1", "d1 a 0 dm\n.model dm d level=3 lm=1u wm=1u", "lm"),
     ("d1", "d1 a 0 dm foo=3\n.model dm d", "foo"),
     ("d1", "d1 a 0 dm temp=2000\n.model dm d", "potential"),
     ("q1", "q1 a b 0 qm\n.model qm d", "npn"),
