@@ -143,6 +143,8 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `.option scale` or `scalm` other than 1 | Error | – | – |
 | `.protect`, `.unprotect` | Yes | – | – |
 | `.probe`, `.backanno`, `.wave` | Warning | Warning | Warning |
+| `.four frequency harmonics v(out)` | – | Yes | Yes; the number of periods may follow, but not -1 |
+| `.noise v(out) V1` with the frequencies of `.ac` | Yes | Yes | – |
 | `.mc`, `.wcase`, `.savebias`, `.four` as `.fourier` | – | Error | – |
 
 ## Good to know

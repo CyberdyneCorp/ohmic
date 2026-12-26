@@ -18,7 +18,7 @@ const DEFAULT_STEPS: f64 = 1000.0;
 
 impl Elaborator {
     pub(super) fn analysis(&mut self, scope: ScopeId, command: &Command) -> Option<()> {
-        let (command, sweep) = split_sweep(command, self.scopes.dialect);
+        let (command, mut sweep) = split_sweep(command, self.scopes.dialect);
         let command = &command;
         let is_dc = command.name.text == "dc" && self.scopes.dialect == Dialect::Hspice;
         let table = named_table(&command.args).filter(|_| is_dc);
@@ -43,14 +43,21 @@ impl Elaborator {
                 self.no_more(&flat)?;
                 AnalysisSpec::Ac(sweep)
             }
-            _ => self.noise(scope, command)?,
+            _ if sweep.is_none() && self.follows_ac(command) => {
+                // `.noise` runs with `.ac`, and so at the points of its sweep.
+                let (frequencies, points) = self.sweep_of_ac(command)?;
+                sweep = points;
+                self.noise(scope, command, Some(frequencies))?
+            }
+            _ => self.noise(scope, command, None)?,
         };
+        let is_noise = matches!(analysis, AnalysisSpec::Noise { .. }) && !self.follows_ac(command);
         let fast = match table {
             Some((name, _)) => Some(self.named_rows(name)?),
             None => None,
         };
         let slow = match sweep {
-            Some(_) if matches!(command.name.text.as_str(), "op" | "noise") => {
+            Some(_) if is_noise || command.name.text == "op" => {
                 let message = format!(
                     "`.{0}` takes no `sweep`; use `.step`, or sweep `.ac`",
                     command.name.text
@@ -257,8 +264,35 @@ impl Elaborator {
         None
     }
 
-    /// `.noise v(out[,reference]) source dec points start stop`.
-    fn noise(&mut self, scope: ScopeId, command: &Command) -> Option<AnalysisSpec> {
+    /// Whether a `.noise` leaves its frequencies to `.ac`, as in `PSpice` and
+    /// HSPICE: `.noise v(out) source [points per summary]`.
+    fn follows_ac(&self, command: &Command) -> bool {
+        let words = Flat::new(command.args.get(1..).unwrap_or_default()).positional;
+        matches!(self.scopes.dialect, Dialect::Pspice | Dialect::Hspice)
+            && !matches!(words.word(1), Some("dec" | "oct" | "lin"))
+    }
+
+    /// The frequencies of `.ac` and the arguments of its `sweep`.
+    fn sweep_of_ac(&mut self, noise: &Command) -> Option<(FrequencySweep, Option<Vec<Arg>>)> {
+        let Some((scope, command)) = self.requests.ac.clone() else {
+            let message = "this takes the frequencies of `.ac`, and there is none";
+            self.scopes.error(code::BAD_COMMAND, message, noise.name.span);
+            return None;
+        };
+        let (command, sweep) = split_sweep(&command, self.scopes.dialect);
+        self.forbid_table(&command)?;
+        let mut args = Flat::new(&command.args).positional;
+        Some((self.frequencies(scope, &command, &mut args)?, sweep))
+    }
+
+    /// `.noise v(out[,reference]) source dec points start stop`, or without
+    /// the frequencies if those of `.ac` are `given`.
+    fn noise(
+        &mut self,
+        scope: ScopeId,
+        command: &Command,
+        given: Option<FrequencySweep>,
+    ) -> Option<AnalysisSpec> {
         let usage = "v(out) source dec|oct|lin points start stop";
         let Some((Arg::Group(output), rest)) = command.args.split_first() else {
             self.bad_command(command, usage)?;
@@ -287,7 +321,10 @@ impl Elaborator {
             self.scopes.error(code::BAD_REFERENCE, message, source.span);
             return None;
         }
-        let sweep = self.frequencies(scope, command, &mut flat.positional)?;
+        let sweep = match given {
+            Some(sweep) => sweep,
+            None => self.frequencies(scope, command, &mut flat.positional)?,
+        };
         // The points per summary only thin out a listing that is not made here.
         if let Some(points) = flat.positional.next() {
             self.scopes.number(scope, &points)?;

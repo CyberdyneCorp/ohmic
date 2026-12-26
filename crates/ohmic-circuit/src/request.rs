@@ -114,6 +114,11 @@ pub struct Sweep {
 pub struct FourierRequest {
     /// The fundamental frequency in hertz.
     pub frequency: f64,
+    /// The highest harmonic, if the statement gives it.
+    pub harmonics: Option<usize>,
+    /// How many periods at the end are analysed together, if the statement
+    /// gives it.
+    pub periods: Option<usize>,
     /// The variables to analyse, such as `v(out)`.
     pub signals: Vec<String>,
     /// Where the statement is.

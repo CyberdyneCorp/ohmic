@@ -38,6 +38,8 @@ pub(crate) struct Requests {
     pub(crate) sweeps: Vec<Sweep>,
     /// `.data` blocks of HSPICE.
     tables: sweep::Tables,
+    /// The first `.ac`, whose frequencies `.noise` can take.
+    ac: Option<(ScopeId, Arc<Command>)>,
     /// Analyses that `.print` and `.four` rely on, and where they say so.
     needs: Vec<(&'static str, Span)>,
     /// Statements that wait until every node and element is known.
@@ -104,6 +106,7 @@ impl Elaborator {
     pub(crate) fn check_requests(&mut self) {
         let waiting = std::mem::take(&mut self.requests.waiting);
         self.read_tables(waiting.iter().map(|(scope, command)| (*scope, &**command)));
+        self.requests.ac = waiting.iter().find(|(_, command)| command.name.text == "ac").cloned();
         for (scope, command) in waiting {
             // `None` means that an error was reported.
             let _ = match command.name.text.as_str() {

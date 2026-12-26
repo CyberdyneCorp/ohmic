@@ -329,6 +329,54 @@ fn mistakes_in_tables_and_sweeps_are_reported() {
 }
 
 #[test]
+fn four_takes_a_number_of_harmonics() {
+    let four = |dialect, text: &str| {
+        let deck = clean_as(dialect, &format!("V1 a 0 1\n.tran 1u 1m\n{text}")).elaborator;
+        let found = deck.requests.fourier[0].clone();
+        (found.harmonics, found.periods, found.signals.join(" "))
+    };
+    for dialect in [Pspice, Ltspice] {
+        assert_eq!(four(dialect, ".FOUR 60k 20 V(a) I(V1)"), (Some(20), None, "v(a) i(v1)".into()));
+        assert_eq!(four(dialect, ".FOUR 60k V(a)"), (None, None, "v(a)".into()));
+    }
+    assert_eq!(four(Ltspice, ".four 60k 5 3 V(a)"), (Some(5), Some(3), "v(a)".into()));
+    for (dialect, text) in [
+        (Pspice, ".four 60k 0 V(a)"),
+        (Pspice, ".four 60k 2.5 V(a)"),
+        (Ltspice, ".four 60k 9 -1 V(a)"),
+    ] {
+        let text = format!("V1 a 0 1\n.tran 1u 1m\n{text}");
+        assert_eq!(codes_as(dialect, &text), ["E0605"], "{text}");
+    }
+    assert_eq!(codes_as(Pspice, "V1 a 0 1\n.tran 1u 1m\n.four 60k 20"), ["E0703"]);
+}
+
+#[test]
+fn noise_takes_the_frequencies_of_ac() {
+    let body = "V1 a 0 AC 1\nR1 a b 1k\nR2 b 0 1k\n.param r=1";
+    let own = |text: &str| {
+        let deck = clean_as(Ngspice, &format!("{body}\n{text}")).elaborator;
+        deck.requests.analyses.last().cloned()
+    };
+    let expected = own(".noise v(b) v1 dec 10 1 1k");
+    for dialect in [Pspice, Hspice] {
+        for text in [".AC DEC 10 1 1k\n.NOISE V(b) V1", ".NOISE V(b) V1 dec 10 1 1k"] {
+            let deck = clean_as(dialect, &format!("{body}\n{text}")).elaborator;
+            assert_eq!(deck.requests.analyses.last().cloned(), expected, "{text}");
+        }
+        // The analysis may stand first, and the last number is for a listing.
+        let text = format!("{body}\n.NOISE V(b) V1 10\n.AC DEC 10 1 1k");
+        let compiled = compile_as(dialect, &text);
+        assert_eq!(compiled.problems(), [("W0701", "10".to_owned())]);
+        assert_eq!(compiled.elaborator.requests.analyses.first().cloned(), expected);
+        assert_eq!(codes_as(dialect, &format!("{body}\n.NOISE V(b) V1 10")), ["E0703"]);
+    }
+    assert_eq!(codes_as(Ngspice, &format!("{body}\n.ac dec 1 1 10\n.noise v(b) v1")), ["E0703"]);
+    let swept = format!("{body}\n.noise v(b) v1\n.ac dec 10 1 1k sweep r 1 2 1");
+    assert_eq!(clean_as(Hspice, &swept).elaborator.requests.sweeps[0].analyses, [0, 1]);
+}
+
+#[test]
 fn temperatures_make_a_sweep() {
     for dialect in [Hspice, Pspice, Ltspice] {
         let deck = clean_as(dialect, "R1 a 0 1\n.temp -40 25 125").elaborator;
