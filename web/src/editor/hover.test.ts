@@ -11,7 +11,7 @@ const at = (word: string) => explainAt(document, null, text.indexOf(word) + 1);
 test.each([
   ["R1", "Resistor"],
   ["10M", "10.00 m"],
-  ["nch w", "MOSFET, Shichman-Hodges"],
+  ["nch w", "MOSFET, levels 1 to 3"],
   ["kp", "kp"],
   ["reltol", "reltol"],
   ["pulse", "pulse"],

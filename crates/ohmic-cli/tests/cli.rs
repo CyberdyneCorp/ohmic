@@ -86,6 +86,10 @@ fn examples_give_the_results_they_state() {
         ("cmos_inverter", "vm", 0.9, 1e-4),
         ("cmos_inverter", "tphl", 25.4216e-12, 1e-3),
         ("cmos_inverter", "tplh", 25.4216e-12, 1e-3),
+        // ngspice: 197.687 ps and 228.678 ps, and 3.88565 dB.
+        ("level3_inverter", "tphl", 197.687e-12, 1e-4),
+        ("level3_inverter", "tplh", 228.678e-12, 1e-4),
+        ("amplifiers/mesfet_common_source", "gain", 3.885_65, 1e-5),
         // ngspice: 0.287587 V, 32.32 ns and 32.0119 degrees.
         ("power_switch", "von", 0.287_587, 1e-4),
         ("power_switch", "fall", 32.32e-9, 5e-3),

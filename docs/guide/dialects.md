@@ -96,7 +96,8 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `T` lines with a length (`L`, `LEN`) or losses | Error | Error | – |
 | `O` and `U` lines with `ltra` and `urc` models | – | – | Yes |
 | `U` lines of HSPICE, `U` digital devices of PSpice | Error | Error | – |
-| `Z` transistors, `A` devices of LTspice | – | Error | Error |
+| `Z`: a MESFET in LTspice, an IGBT in PSpice | – | Error | MESFETs. A warning without `beta`, which is 0.1m there and 2.5m here |
+| `B` transistors (GaAs) of PSpice, `NIGBT` models and `A` devices of LTspice | – | Error | Error |
 
 ### Models
 
@@ -111,7 +112,19 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `DEV` and `LOT` tolerances | – | Warning; the nominal values are used | The same |
 | `T_MEASURED`, `T_ABS`, `T_REL_GLOBAL`, `T_REL_LOCAL` | – | Yes | Yes |
 | `L` and `W` on the card of a MOSFET | Yes | Yes | Yes |
-| MOSFET levels beyond 1, BSIM3 and BSIM4 | Error; also 8 and 14 | Error; also 8 | Error |
+| MOSFET levels 2 and 3 | Yes, [with other equations in places](#mosfet-levels-2-and-3) | Yes | Yes |
+| `RG`, `RB`, `RDS`, `N`, `TT`, `JSSW`, `PBSW`, `WD` of MOSFET levels 1 to 3 | – | Yes | Yes |
+| Other MOSFET levels, except BSIM3 and BSIM4 | Error; also 8 and 14 | Error; also 8 | Error |
+
+### MOSFET levels 2 and 3
+
+What the manuals say about the same card in the other programs. None of them was run.
+
+| Program | Same | Different |
+| --- | --- | --- |
+| PSpice | The manual names the report of Vladimirescu and Liu for both levels, and does not use `UTRA` either | The gate charge conserves; choose `.options moscharge=conserving`. `NRD` and `NRS` are 0 unless given, and 1 here, which counts with `RSH`. `XQC` is an error here |
+| LTspice | The help names the same report | The gate charge is that of Yang and Chatterjee. `UTRA` is listed for level 2 and has no effect here. `XD` is an error here |
+| HSPICE | The names of the parameters, and the structure of the equations | Without `LD` it takes 0.75 `XJ`, and without `NSUB` it finds that from `GAMMA`, which turns `KAPPA` on. Both give a warning here. The factor for short channels is at most 1, the constant of `ETA` is 8.14 instead of 8.15, level 2 uses `UTRA`, and `CAPOP` selects the gate charge |
 
 ### Statements
 
@@ -157,8 +170,8 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 
 The rows come from the PSpice and LTspice style decks and libraries that ngspice is distributed with, and from the
 manuals of the three programs, for HSPICE that of 1998. The programs themselves were not run. Of the 23 decks in the
-folders `p-to-n-examples`, `optran` and `probe` of ngspice 47, 19 compile in the PSpice dialect and 12 in that of ngspice.
-Two of the other four need MOSFETs of level 3, and two a file that is not distributed.
+folders `p-to-n-examples`, `optran` and `probe` of ngspice 47, 21 compile in the PSpice dialect and 12 in that of ngspice.
+The other two need a file that is not distributed.
 
 | Deck | Beside ngspice 47 with `ngbehavior=psa` |
 | --- | --- |
@@ -167,4 +180,5 @@ Two of the other four need MOSFETs of level 3, and two a file that is not distri
 | `switch-oscillators_inc` | The period is 4.782 ns in both, 1e-4 apart |
 | `op-test` | Every signal within 5 %; the largest differences are internal nodes below a microvolt |
 | `OP_MCP6041` | The supply current at the start is 13 % lower, because the output stage is at the corners of two tables, which ngspice rounds |
+| `555-timer-2` | The timer `TLC555`, with MOSFETs of level 3, has a period of 3.867 ms in both, 1e-4 apart, with steps of at most 1 us |
 | `Dual-NMOS-amp` | Runs to the end; ngspice stops at 26 ms |
