@@ -49,6 +49,14 @@ pub trait Layout {
     /// starts at zero.
     fn start_like(&mut self, inner: Unknown, outer: Unknown);
 
+    /// Creates a node inside a device that starts like the node `outer`, from
+    /// which a resistance separates it.
+    fn node_behind(&mut self, instance: &str, suffix: &str, outer: Unknown) -> Unknown {
+        let inner = self.internal_node(instance, suffix);
+        self.start_like(inner, outer);
+        inner
+    }
+
     /// The branch current of an element. Any element may ask for the branch of
     /// another, before or after that element is set up.
     fn branch(&mut self, instance: &str) -> Unknown;

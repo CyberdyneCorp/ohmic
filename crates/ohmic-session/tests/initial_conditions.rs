@@ -53,6 +53,24 @@ fn a_given_voltage_also_holds_behind_the_resistances_of_a_transistor() {
     }
 }
 
+/// ngspice agrees, but for the substrate junction (`cjs`) and the body diode of
+/// the power MOSFET, which start without charge there.
+#[test]
+fn a_given_voltage_also_holds_behind_the_resistances_of_other_devices() {
+    let capacitors = "C1 a 0 1f\nC2 b 0 1f\nC3 c 0 1f\n.ic v(a)=2 v(b)=-0.8 v(c)=0.5";
+    for device in [
+        "D1 b a m\n.model m d rs=100 cjo=1p",
+        "Q1 a b c m\n.model m npn rb=100 re=10 rc=50 cje=1p cjc=1p",
+        "Q1 a b c m\n.model m npn rb=100 cje=1p cjc=1p cjs=1p",
+        "Q1 b a c m\n.model m pnp rb=100 re=10 rc=50 cje=1p cjc=1p",
+        "J1 a b c m\n.model m njf vto=-1 rd=100 rs=100 cgs=1p cgd=1p",
+        "M1 a b c b m w=1u l=1u\n.model m nmos rd=100 rs=100 cbd=1p cbs=1p cgso=1n cgdo=1n",
+        "M1 a b c m\n.model m vdmos rd=1 rs=1 rg=5 rb=1 cgs=1p cgdmin=1p cgdmax=2p cjo=1p",
+    ] {
+        assert_ends(&format!("{device}\n{capacitors}"), ["a", "b", "c"], [2.0, -0.8, 0.5]);
+    }
+}
+
 #[test]
 fn voltages_of_the_element_charge_everything_inside_it() {
     // The charge of the given voltages divides between the transistor and C1.

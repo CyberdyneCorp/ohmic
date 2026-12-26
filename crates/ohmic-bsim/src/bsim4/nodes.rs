@@ -141,12 +141,7 @@ impl Nodes {
         polarity: f64,
     ) -> Self {
         let inner = |layout: &mut dyn Layout, wanted: bool, suffix, outer| {
-            if !wanted {
-                return outer;
-            }
-            let node = layout.internal_node(name, suffix);
-            layout.start_like(node, outer);
-            node
+            if wanted { layout.node_behind(name, suffix, outer) } else { outer }
         };
         let inner_drain = inner(layout, shape.series[1], "drain", drain);
         let inner_source = inner(layout, shape.series[0], "source", source);
@@ -243,11 +238,8 @@ impl BodyNodes {
         middle: Unknown,
         polarity: f64,
     ) -> Self {
-        let below_source = layout.internal_node(name, "body_source");
-        let below_drain = layout.internal_node(name, "body_drain");
-        for node in [below_source, below_drain] {
-            layout.start_like(node, terminal);
-        }
+        let below_source = layout.node_behind(name, "body_source", terminal);
+        let below_drain = layout.node_behind(name, "body_drain", terminal);
         let ends = [[below_source, source], [below_drain, drain]];
         let resistances = [
             [middle, terminal],

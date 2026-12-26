@@ -122,11 +122,6 @@ impl Transistor {
             Series::new(layout, &spec.name, "drain", drain, has_drain);
         let (source_series, inner_source) =
             Series::new(layout, &spec.name, "source", source, has_source);
-        for (inner, outer) in [(inner_drain, drain), (inner_source, source)] {
-            if inner != outer {
-                layout.start_like(inner, outer);
-            }
-        }
         let channel_ends = [inner_drain, inner_source];
         let pairs = [[gate, inner_source], channel_ends, [bulk, inner_source]];
         let nodes = Nodes { drain: inner_drain, gate, source: inner_source, bulk };

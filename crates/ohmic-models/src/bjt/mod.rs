@@ -279,7 +279,7 @@ fn wire(
     let [has_collector, has_base, has_emitter, delayed] = card.nodes();
     let (collector_series, inner_collector) =
         Series::new(layout, name, "collector", collector, has_collector);
-    let inner_base = if has_base { layout.internal_node(name, "base") } else { base };
+    let inner_base = if has_base { layout.node_behind(name, "base", base) } else { base };
     let (emitter_series, inner_emitter) =
         Series::new(layout, name, "emitter", emitter, has_emitter);
     let vbe = [inner_base, inner_emitter];
