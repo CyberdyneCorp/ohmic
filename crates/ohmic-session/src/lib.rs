@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use derived::DerivedSink;
+pub use ohmic_base::Dialect;
 pub use ohmic_base::Random;
 use ohmic_base::{Diagnostic, SimError, SimResult, SimWarning};
 use ohmic_circuit::{Deck, StepTarget, TEMPERATURE};
@@ -43,7 +44,7 @@ pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
 pub use derived::RowReader;
 pub use fourier::FourierOutcome;
 pub use ohmic_circuit::context::{self, LoadContext, LoadLimits, NetlistFiles};
-pub use ohmic_circuit::{Changes, Loaded, Save, SourceFile, device_name};
+pub use ohmic_circuit::{Changes, Loaded, Save, SourceFile, decode, device_name};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
 pub use select::{Selection, replay, select};
@@ -74,8 +75,26 @@ impl Session {
         path: &Path,
         overrides: &[(String, f64)],
     ) -> std::io::Result<(Option<Self>, Loaded)> {
-        let text = std::fs::read_to_string(path)?;
-        Ok(Self::parse(path.to_owned(), text, overrides))
+        Self::open_in(path, overrides, LoadContext::default())
+    }
+
+    /// Like [`open`](Self::open), for a netlist in the dialect of another
+    /// program, or with limits on what it may read and use:
+    ///
+    /// ```no_run
+    /// use ohmic_session::{Dialect, LoadContext, Session};
+    ///
+    /// let context = LoadContext { dialect: Some(Dialect::Pspice), ..LoadContext::default() };
+    /// let (session, loaded) = Session::open_in("amplifier.cir".as_ref(), &[], context)?;
+    /// # Ok::<(), std::io::Error>(())
+    /// ```
+    pub fn open_in(
+        path: &Path,
+        overrides: &[(String, f64)],
+        context: LoadContext,
+    ) -> std::io::Result<(Option<Self>, Loaded)> {
+        let text = decode(std::fs::read(path)?);
+        Ok(Self::parse_in(path.to_owned(), text, overrides, context))
     }
 
     /// Compiles netlist text. There is no session when it has errors; the
@@ -98,7 +117,19 @@ impl Session {
         overrides: &[(String, f64)],
         changes: &Changes,
     ) -> (Option<Self>, Loaded) {
-        let context = LoadContext::default();
+        Self::parse_changed_in(path, text, overrides, changes, LoadContext::default())
+    }
+
+    /// Like [`parse_changed`](Self::parse_changed), with the surroundings of
+    /// [`parse_in`](Self::parse_in).
+    #[must_use]
+    pub fn parse_changed_in(
+        path: PathBuf,
+        text: String,
+        overrides: &[(String, f64)],
+        changes: &Changes,
+        context: LoadContext,
+    ) -> (Option<Self>, Loaded) {
         Self::compile(Arc::new((path, text)), overrides.to_vec(), changes.clone(), context)
     }
 
@@ -182,6 +213,9 @@ impl Session {
         {
             let at = |celsius| self.at_temperature(celsius).map(|session| session.deck.circuit);
             return ohmic_engine::run_dc_with(&self.deck.circuit, sweeps, &at, run);
+        }
+        if ohmic_rf::handles(analysis) {
+            return ohmic_rf::run(&self.deck.circuit, analysis, run);
         }
         ohmic_engine::run(&mut self.deck.circuit, analysis, run)
     }

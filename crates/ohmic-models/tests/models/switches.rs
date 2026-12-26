@@ -73,3 +73,38 @@ fn a_current_controls_the_other_kind() {
     let at = reversed.solve();
     assert!((reversed.query(&at, "w1", "i").unwrap() - 0.05).abs() < 1e-12);
 }
+
+/// ngspice 47 gives these voltages between 1 kOhm to 1 V and the switch, with
+/// `ngbehavior=psa`.
+#[test]
+fn smooth_switches_match_ngspice() {
+    let deck = |control: f64| {
+        format!(
+            "v1 a 0 1\nvc c 0 {control}\nr1 a b 1k\ns1 b 0 c 0 sm\nr2 a d 1k\ns2 d 0 c 0 sn
+             .model sm vswitch ron=10 roff=1meg von=2 voff=1\n.model sn vswitch von=0.5 voff=1.5"
+        )
+    };
+    for (control, first, second) in [
+        (0.9, 9.990_010e-1, 1.145_895e-1),
+        (1.2, 9.966_996e-1, 9.806_136e-1),
+        (1.6, 3.652_567e-1, 9.990_010e-1),
+        (2.2, 9.900_990e-3, 9.990_010e-1),
+    ] {
+        let circuit = Circuit::new(&deck(control));
+        let at = circuit.solve();
+        for (node, expected) in [("b", first), ("d", second)] {
+            let found = at.x[circuit.index(node)];
+            assert!((found / expected - 1.0).abs() < 1e-6, "{node} at {control} V: {found}");
+        }
+    }
+}
+
+#[test]
+fn a_current_moves_a_smooth_switch() {
+    let circuit = Circuit::new(
+        "i1 0 c 0.5m\nv1 c 0 0\nv2 a 0 1\nw1 a 0 v1 wm\n.model wm iswitch ron=1 roff=1meg",
+    );
+    // Half of the way from `ioff` to `ion` is the geometric mean.
+    let at = circuit.solve();
+    assert!((circuit.query(&at, "w1", "g").unwrap() / 1e-3 - 1.0).abs() < 1e-9);
+}

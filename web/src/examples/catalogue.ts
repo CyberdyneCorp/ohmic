@@ -3,7 +3,14 @@
  * `examples/`; a test checks that every deck has a line here.
  */
 
-export type ExampleGroup = "First steps" | "Devices" | "Analyses" | "Amplifiers" | "Oscillators";
+export type ExampleGroup =
+  | "First steps"
+  | "Devices"
+  | "Analyses"
+  | "Amplifiers"
+  | "Periodic steady states"
+  | "Oscillators"
+  | "Other dialects";
 
 type Entry = [path: string, summary: string];
 
@@ -26,6 +33,8 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["bsim4_inverter.cir", "The same with BSIM4, for a shorter channel."],
       ["binned_transistor.cir", "The size of a transistor selects its card among several bins."],
       ["power_switch.cir", "A power MOSFET switches a load and heats itself."],
+      ["line_reflections.cir", "Echoes on a transmission line between a driver and an open end."],
+      ["rc_line.cir", "A long wire on a chip, as an exact line and as sections of resistors and capacitors."],
       ["mixed_oscillator.cir", "A digital trigger, an inverter and a flip-flop around an analog RC."],
       ["envelope_detector.cir", "Code models make, modulate and rectify a carrier, and find its envelope."],
       ["saturating_transformer.cir", "Two windings on an iron core that saturates, from magnetic code models."],
@@ -60,6 +69,15 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
     ],
   ],
   [
+    "Periodic steady states",
+    [
+      ["periodic/slow_bias.cir", "An amplifier without the wait for its slow bias, by .pss and .hb."],
+      ["periodic/compression.cir", "How the gain shrinks as the signal grows, with .hb."],
+      ["periodic/mixer.cir", "A diode mixes two tones down, with .hb."],
+      ["periodic/tuned_oscillator.cir", "The frequency and swing of an LC oscillator, without its start."],
+    ],
+  ],
+  [
     "Oscillators",
     [
       ["oscillators/astable.cir", "Two transistors switch each other on and off."],
@@ -74,6 +92,14 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["oscillators/bsim4_ring.cir", "A ring of inverters with BSIM4 transistors."],
       ["oscillators/pierce_crystal.cir", "A CMOS inverter with a 10 MHz crystal, as in every microcontroller."],
       ["oscillators/colpitts_crystal.cir", "The crystal takes the place of the coil."],
+      ["oscillators/pspice_relaxation.cir", "A netlist for PSpice: a smooth switch discharges a capacitor."],
+    ],
+  ],
+  [
+    "Other dialects",
+    [
+      ["dialects/ltspice_rectifier.cir", "A netlist for LTspice: ideal diodes and a capacitor with parasitics."],
+      ["dialects/hspice_amplifier.cir", "A netlist for HSPICE: a controlled source that clips."],
     ],
   ],
 ];
@@ -81,4 +107,5 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
 /** Decks that the page cannot run, and why. */
 export const ELSEWHERE: Record<string, string> = {
   "script_load_sweep.cir": "Only the command line program runs .control scripts.",
+  "script_tuning.cir": "Only the command line program runs .control scripts.",
 };

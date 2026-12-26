@@ -4,7 +4,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use ohmic_base::{DriveSlot, SimResult, Unknown};
-use ohmic_device::{Batch, DeviceBatch, DeviceModel, ElementSpec, EventSide, Layout, ModelCard};
+use ohmic_device::{
+    Batch, DeviceBatch, DeviceModel, ElementSpec, EventSide, Layout, ModelCard, Options,
+};
 
 use crate::analog::{Block, Law, Shown, Terminal};
 use crate::bridge::{Adc, Dac, Ramp, Sense, Thresholds};
@@ -16,6 +18,7 @@ use crate::model::{Function, Gate, Model, Pattern, Storage, Trigger};
 use crate::noise::Noise;
 use crate::params::{Reader, device_error};
 use crate::side::{self, Digital};
+use crate::telegraph::{self, Line, LineInstance};
 use crate::timer::{Timed, Timer};
 use crate::timing::Timing;
 use crate::transfer::Transfer;
@@ -53,11 +56,13 @@ pub struct Surroundings<'a> {
     pub stop_time: Option<f64>,
     /// Whether every analysis is at rest, where no delay has an effect.
     pub always_at_rest: bool,
+    /// The accuracy that the past of a line needs, and the temperature.
+    pub options: &'a Options,
     /// How to read files.
     pub read_file: ReadFile<'a>,
 }
 
-/// What the `A` elements of a circuit become.
+/// What the `A` elements and the lines of a circuit become.
 pub struct Built {
     /// The analog devices.
     pub batches: Vec<Box<dyn DeviceBatch>>,
@@ -67,10 +72,11 @@ pub struct Built {
     pub warnings: Vec<(String, String)>,
 }
 
-/// Builds every `A` element. Mistakes in a model are errors that name the
-/// element.
+/// Builds every `A` element and every transmission line. Mistakes in a model
+/// are errors that name the element.
 pub fn build(
     instances: &[CodeInstance],
+    lines: &[LineInstance],
     layout: &mut dyn Layout,
     surroundings: Surroundings<'_>,
 ) -> SimResult<Built> {
@@ -84,6 +90,7 @@ pub fn build(
         cells: Vec::new(),
         transfers: Vec::new(),
         noises: Vec::new(),
+        lines: Vec::new(),
         names: Vec::new(),
         warnings: Vec::new(),
     };
@@ -97,6 +104,9 @@ pub fn build(
     }
     for instance in instances {
         builder.add(instance)?;
+    }
+    for line in lines {
+        builder.line(line)?;
     }
     builder.warn_undriven(instances);
     Ok(builder.finish())
@@ -113,6 +123,7 @@ struct Builder<'a> {
     cells: Vec<Cell>,
     transfers: Vec<Transfer>,
     noises: Vec<Noise>,
+    lines: Vec<Line>,
     names: Vec<Shown>,
     warnings: Vec<(String, String)>,
 }
@@ -148,12 +159,32 @@ impl Builder<'_> {
             }
             _ => self.analog(instance, &mut reader)?,
         }
-        for warning in reader.finish()? {
-            // Instances share models, and one note about each is enough.
-            if self.warnings.iter().all(|(_, known)| *known != warning) {
-                self.warnings.push((instance.name.clone(), warning));
+        self.note(&instance.name, reader.finish()?);
+        Ok(())
+    }
+
+    /// Passes notes on. Instances share models, and one note about each is
+    /// enough.
+    fn note(&mut self, instance: &str, notes: Vec<String>) {
+        for note in notes {
+            if self.warnings.iter().all(|(_, known)| *known != note) {
+                self.warnings.push((instance.to_owned(), note));
             }
         }
+    }
+
+    fn line(&mut self, instance: &LineInstance) -> SimResult<()> {
+        self.layout.begin_device();
+        let initial = &mut self.digital.drives;
+        let (mut line, memory, notes) =
+            telegraph::build(instance, self.layout, self.surroundings.options, |layout| {
+                initial.push(0.0);
+                layout.drive()
+            })?;
+        line.set_temperature(self.surroundings.options)?;
+        self.lines.push(line);
+        self.timers.extend(memory.map(|memory| Timer::Memory(Box::new(memory))));
+        self.note(&instance.name, notes);
         Ok(())
     }
 
@@ -388,6 +419,7 @@ impl Builder<'_> {
         add(&mut batches, self.cells);
         add(&mut batches, self.transfers);
         add(&mut batches, self.noises);
+        add(&mut batches, self.lines);
         let drives = self.digital.drives.len();
         let digital = (!self.nodes.is_empty()).then_some(self.digital);
         let events: Option<Box<dyn EventSide>> = if self.timers.is_empty() {

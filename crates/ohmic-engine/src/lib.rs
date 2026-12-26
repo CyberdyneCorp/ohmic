@@ -2,7 +2,8 @@
 //!
 //! The engine solves `f(x) + dq(x)/dt = 0` for the devices of an
 //! [`ohmic_device::Circuit`]. [`run`] runs any analysis. For many small circuits,
-//! [`solve_operating_points`] solves the operating points together.
+//! [`solve_operating_points`] solves the operating points together. Crates with
+//! analyses of their own build them from the parts in [`toolkit`].
 
 mod ac;
 mod batch;
@@ -33,6 +34,7 @@ mod sp;
 mod stepper;
 mod tf;
 mod thermostat;
+pub mod toolkit;
 mod tran;
 
 use ohmic_base::{SimError, SimResult, SimWarning};

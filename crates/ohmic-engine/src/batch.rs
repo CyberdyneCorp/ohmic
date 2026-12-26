@@ -59,7 +59,7 @@ pub fn check_batch(circuit: &Circuit) -> SimResult<()> {
     op::check_pins(circuit)?;
     let equations = circuit.topology.unknowns.len() - 1;
     let reason = if circuit.events.is_some() {
-        "digital parts".to_owned()
+        "digital parts or devices with a memory, such as delays and lines".to_owned()
     } else if !circuit.nodesets.is_empty() {
         "`.nodeset`".to_owned()
     } else if circuit.batches.iter().any(|batch| !batch.junctions().is_empty()) {

@@ -1,0 +1,380 @@
+# Periodic steady states
+
+This crate finds the steady state of circuits whose sources repeat, and of oscillators. Two methods share it:
+
+| Method | Statement | Module | State |
+| --- | --- | --- | --- |
+| Shooting | `.pss` | `shooting` | Done |
+| Harmonic balance, one or two tones | `.hb` | `balance` | Done |
+
+Everything around the two methods exists and is tested: statements, script commands, sources, evaluation at many
+times, transforms, results and test circuits.
+
+## Layers
+
+`ohmic-rf` stands on `ohmic-engine` and below `ohmic-session`, which sends `.pss` and `.hb` to `run` and all else to
+the engine. The requests, `PeriodicRequest` and `BalanceRequest`, live in `ohmic-device` with the other analyses.
+
+Devices know nothing of these analyses. They return `f`, `q`, `G` and `C` at a time, as for `.tran`.
+
+The engine opens a small part of itself in `ohmic_engine::toolkit`:
+
+| Item | Use |
+| --- | --- |
+| `operating_point`, `transient` | First guess, and settling. `transient` returns its last point |
+| `StageSolver` | Newton's method for `f(x, t) + rate q(x) + history = 0`, one stage of an integration formula, with the limiting and damping of `.tran`. `solve_linearised` uses its last factors again |
+| `eigenvalues` | Those of a dense real matrix |
+| `Evaluator` | One evaluation of devices without a solution |
+| `Matrix`, `solver`, `solver_error` | The sparse pattern of the circuit, and factorisations over it, real or complex |
+| `is_recoverable` | Whether a smaller step or another start may help after an error |
+| `unknown_table` | Table with the names of all unknowns |
+
+Vectors by unknown include ground, which is entry 0. In the matrix, unknown `k` is row and column `k - 1`.
+
+## The way of a request
+
+1. `settings::prepare` copies the circuit. It refuses digital parts, whose state has no derivative, and selects the
+   conserving gate charge: Meyer's depends on the path, so it need not return after a period.
+2. `settings::check_storage` refuses what would take more than 2 GiB, before anything is allocated.
+3. A first guess comes from `operating_point` or `transient`.
+4. `PeriodicCircuit::new` finds which sources follow which period, and from when on.
+5. The method iterates and returns a `Steady` or a `Balanced`.
+6. `run` aligns the phase of an oscillator and writes the tables. A method never writes to `run.sink`, so an analysis that
+   fails leaves no table.
+
+`settle` may be zero; the analysis then starts at the operating point.
+
+### Sources
+
+`PeriodicCircuit` holds the circuit at a fixed solution and evaluates one device at a time over two periods. A device
+that does not change is steady, one that repeats belongs to the first tone with that period, and any other one is an
+error that names the equation. This needs no code in the devices and covers `time` in expressions. If nothing
+changes with time, `is_autonomous` is true and the period is unknown.
+
+`Start::WhenPeriodic` waits 1, 2, 4 and more periods, which passes delays and starting pulses, until every source has begun. It never starts at time zero,
+where compiled models treat the evaluation as an initial condition. Shooting passes `Start::At` with the end of its settling
+transient, rounded up to a whole number of periods; a source that has yet to begin is an error then.
+
+A steady source may change later, as its corners tell (`next_breakpoint`). If it has not changed before, it has yet to begin.
+If it has, and is not back at its first value, `PeriodicCircuit::warning` says so. A kick for an oscillator is back there.
+
+Limits: the check looks at 64 times per period and between the corners that a source announces. An expression with a
+short pulse of its own making can escape it. A source whose decay has not ended is an error.
+
+### Evaluation at many times
+
+`PeriodicCircuit::evaluate` takes an `Instant` and a `Point` for each time and fills one `Sample` each, with `f`, `q`, `G`,
+`C`, the next device state and whether a device was limited. Large circuits are shared out among the threads of rayon,
+each with devices of its own. Results are the same bits for any number of threads.
+
+- Every time point has its own device state. Pass `next_state` back with the next iterate.
+- Do not accept a solution while any sample is `limited`: its currents belong to other voltages.
+- `Continuation` scales the independent sources and adds `gmin` across junctions, for circuits that do not converge at once.
+- With two tones, each source reads the time of its own tone. A signal is then periodic in both times, although the
+  circuit never repeats. A single source that contains both tones is an error; write it as two in series.
+
+### Conventions
+
+- `x(t) = sum of Re(X e^(j 2 pi f t))`. `X` is the peak amplitude, a cosine at time zero is real, a sine is
+  `-j`, and the constant part is its value. Time zero is that of the netlist, not the start of the period.
+- `Orbit::harmonics` uses the trapezoidal rule with a correction by the derivatives at the ends of each step. At a corner, where the second
+  derivative is over four times that of both neighbours, each side has its own derivative.
+- An oscillator has no phase of its own. `Spectrum::align` shifts time so that the fundamental of the observed quantity
+  is real and positive.
+- `Orbit` leaves out the end of the period. The table repeats the first point there, so that the waveform closes.
+- `Orbit` keeps the device states, so that small signals and noise around the periodic state can be added later.
+
+### Tolerances and limits
+
+`Tolerances` turns `reltol`, `vntol` and `abstol` into an allowed error for an unknown or for an equation. The size of a
+signal is its largest value over the period, not its value at one time.
+
+- `.hb` uses a thousandth of these for the residual of every product and for the last change, so that small products are
+  right too. This costs Newton's method about one iteration.
+- `.pss` has a tolerance of its own, relative to the size of each unknown, as in ngspice. It limits the correction and not
+  the gap between the ends of the period: in a circuit that settles slowly, a small gap can hide a large error.
+- The steps within a period use `settings::tightened`, a thousandth of the tolerances. The outer iteration sees their error as
+  noise and cannot converge below it. The settling transient keeps those of the user, as it need not be exact.
+- `iterations` limits the outer iteration. Reaching it is an error, never a result with a warning.
+
+### Cancellation and progress
+
+Call `run.cancel.check()` at every time step and outer iteration; `evaluate` and `StageSolver::solve` check it too.
+The harmonics of an orbit, the factors of the shooting system and the reduction of its columns check it as well.
+`progress::Stage` maps the progress of a part to a range of the whole. Suggested: 0 to 0.5 for settling, the rest by iterations.
+
+## Statements
+
+```text
+.pss frequency settling_time node points harmonics [iterations [tolerance]] [uic]
+.hb  f1 harmonics [points [iterations]] [f2=... [harmonics2=...] [order=...]] [osc=node]
+```
+
+Script commands `pss` and `hb` take the same arguments.
+
+`.pss` is that of ngspice, which has it only when built with `--enable-pss` and only for oscillators. `harmonics` counts the
+constant part, so the request holds one less. Here a driven circuit works with the same statement: its sources decide.
+There the frequency is exact and `node` only has to exist.
+
+The release 47 of ngspice has no working `.hb`. The first four arguments follow the `hb` command of its later sources, and
+the others have names. An oscillator needs `osc`, since `.hb` could otherwise return the unstable rest state without notice.
+`osc` in a circuit that is driven, or an autonomous circuit without `osc`, is an error of `balance`.
+
+| Table | Content | Plot name in raw files |
+| --- | --- | --- |
+| `pss` | Waveforms over one period | `Time Domain Periodic Steady State Analysis`, as ngspice |
+| `pssfreq` | Harmonics | `Frequency Domain Periodic Steady State Analysis`, as ngspice |
+| `pssinfo` | Frequency, error, stability, sizes and angles of the multipliers, one point | `Periodic Steady State Accuracy` |
+| `hb` | Harmonics, or products of two tones | `Harmonic Balance Analysis` |
+| `hbtime` | Waveforms over one period, for one tone | `Time Domain Harmonic Balance Analysis` |
+| `hberror` | Frequency of the first tone and estimated errors, one value each | `Harmonic Balance Error Estimate` |
+
+They come in this order. In scripts, the harmonics stay the current plot, as after `pss` in ngspice. Amplitudes are complex, where
+ngspice has real magnitudes.
+
+## Shooting
+
+The state is the vector of charges and fluxes at the start of the period. `shooting.rs` runs this loop:
+
+1. `converge`: Newton's method. One period of steps gives the gap between the ends and the derivatives of the end. A dense
+   system turns the gap into a better start. It has a row for each column that `bundle` keeps, not for each charge.
+2. `assess`: two periods or more without derivatives, which carry the error of the steps and remove the rest of the gap.
+3. If the error is above `reltol`, `refine` divides the steps that cause it, or all steps if that was of little use before. The
+   loop goes on from the same state.
+
+### Steps
+
+TR-BDF2 (Bank and others, 1985): a trapezoidal stage, then a backward difference. It is L-stable and of second order. The
+two-stage SDIRK of the same order gives the current of a voltage source across a capacitor to first order only.
+The trapezoidal rule alone carries errors of algebraic equations along with the factor -1, which makes `I - M` singular.
+
+The trapezoidal stage needs the static currents at the start, which are not part of the state. During `converge` the first
+step of a period therefore begins with an implicit stage. `assess` takes the currents from the end of the period before.
+
+Where Newton's method fails within a step, the step is halved for good.
+
+### Derivatives
+
+Both stages have the matrix `C + d h G`, whose factors are there after each solution. A column of the derivative costs two
+substitutions per step. After 8, 16, 32 and more steps, `bundle` looks for dependent columns, as most disturbances have died
+out by then. If a third of them is enough, the others follow by a mixing matrix.
+
+For an oscillator, one more column has the derivative by the period, and one more equation says that the start does not move
+along the waveform. This condition holds at any point of the waveform, unlike a fixed value of one quantity.
+
+### When a correction fails
+
+The next period shows whether a correction was good: seen with the old derivatives, the gap has to shrink. Three failures in a
+row are allowed, since some waveforms get worse before they get better. After that, or if the steps cannot be taken, plain
+time steps go on from the last good period, for 1, 2, 4 and up to 64 periods. For an oscillator they also measure the period. If the
+whole circuit repeats only after two of the periods observed, the period is twice as long: the node shows only even harmonics.
+
+If a correction leads an oscillator to rest, the steps go on from the last point that no correction has touched. Only when plain
+steps come to rest from there does the oscillation die out.
+
+### Error of the steps
+
+The charge gained in a step has to be the integral of the current. The difference between both, with a parabola through three
+values of the current, is the error of the step. Corners separate these parabolas. The errors are carried along the
+period by the same derivatives, and the system for the start gives the error that comes back to the start, and that of
+the period. The estimate is thus one of the error of the solution, not of single steps. In the linear test circuits it is 1.0 to 2.1
+times the true error of the amplitudes.
+
+### Limits
+
+- Relaxation oscillators whose edges are far shorter than the steps make the end of a period a rough function of its start. The corrections
+  then stay above the tolerance, and the analysis fails.
+- Memory and time grow with the square of the number of charges and more. GMRES without a dense matrix is not done.
+- Multipliers belong to the last iterate. Those of an oscillator exclude the phase: its direction is known, and is taken out
+  of the end of the period. What the phase itself is multiplied by, 1 in theory, shows the error of the derivatives.
+  Where transistors switch each other within a few steps, it is far from 1 (0.1 to 3 in a multivibrator with 500 steps, 1.002 with 5000).
+- Newton's method converges slowly for oscillators with a high Q whose amplitude has yet to change much: a crystal
+  oscillator needs more than 50 iterations.
+- The estimate does not see an expression that jumps at a time it does not announce.
+
+## Harmonic balance
+
+For each product, `F(f) + j 2 pi f Q(f) = 0`, where `F` and `Q` are the transforms of `f` and `q` at the points of the `Grid`.
+The unknowns are real: for each node and branch the constant part, then real and imaginary part of every product.
+
+| File in `src/balance` | Content |
+| --- | --- |
+| `fourier.rs`, `transform.rs` | FFT for any length, in one or two dimensions |
+| `linear.rs` | Derivatives at every time, and the product of the whole matrix with a vector |
+| `direct.rs`, `krylov.rs`, `solver.rs` | The two ways to solve, and the choice |
+| `newton.rs` | Residual, iteration, and what an oscillator adds |
+| `settling.rs`, `oscillator.rs` | Transient analyses that give a first guess |
+| `accuracy.rs` | Estimates of the error |
+| `drives.rs` | Exact harmonics of sources with corners, and how much of each source is lost |
+| `confirm.rs` | Whether a transient analysis stays on the oscillation found |
+
+### Sources
+
+Samples miss a pulse between two points in time, and doubling the points does not show this. Where a waveform is a line between the
+corners that the source announces, its harmonics follow from a formula. Their difference from those of the samples is added to
+the residual, also in the error estimate. If the kept harmonics hold less than 90 % of the alternating power of a source, there is
+a warning. For other waveforms the power comes from 64 scattered times.
+
+### Linear equations
+
+The matrix couples product `k` with `l` through `G(k - l) + j 2 pi f_k C(k - l)` and the conjugate part through `k + l`. It is
+the exact derivative of the residual, since both come from the same times; a test compares it with differences.
+
+- Up to 150 000 entries it is factorised directly.
+- Beyond, GMRES solves it with the block of each product, from the mean `G` and `C`, as preconditioner. The residual is
+  weighed by the tolerance of each unknown. The memory for its vectors is limited to 1 GiB.
+- If GMRES fails, or takes more than 100 iterations where the matrix has at most 3 million entries, the rest of the analysis uses
+  the direct way. That has a limit of 10 million entries, and is an error beyond.
+
+Never transform currents and charges in the same FFT. The rounding error of a current, multiplied by the angular frequency as if
+it were a charge, is 1e-7 of the current at 1 GHz.
+
+### Convergence
+
+1. One tone: a transient analysis of up to 16 periods, until one differs from the last by less than 5 %, then Newton's method. This
+   also selects the state that the circuit takes from rest, if there are several.
+2. Two tones, linear circuits, or if this fails: Newton's method from the operating point.
+3. Source stepping, reported as a fallback.
+
+An oscillator adds its frequency as unknown, and as equation that the fundamental of the observed quantity is a cosine.
+
+1. A transient analysis with a small disturbance shows amplitude and frequency. If it is steady, Newton's method follows. If a
+   bias that still settles hides the oscillation, the next step starts from rest at the frequency given.
+2. Otherwise a source holds the fundamental at a given amplitude (Ngoya and others, Int. J. Microwave CAE 5, 1995). The amplitude
+   grows from near zero until the source has nothing to add. This takes no longer for a crystal than for a circuit of low quality.
+3. A fundamental that vanished is rejected, as rest is a solution too.
+4. The equations with too few harmonics have solutions far from any oscillation of the circuit, with small estimates of the error: 6.24 kHz
+   instead of 4.59 kHz for a Schmitt trigger with 120 harmonics. So a transient analysis starts from the first point of the
+   solution, for four periods or more. If frequency or fundamental differ by 10 % there, also with a quarter of the step, this
+   is an error, and from 1 % on a warning.
+
+### Error estimate
+
+The solution is evaluated with twice the harmonics and times. The residual at the products left out gives their amplitudes to first
+order, and their effect on the products kept is `truncation`. The residual that appears at the products kept is `aliasing`.
+Each is relative to half the swing of the same unknown, and the worst unknown counts. `Accuracy::warning` gives a warning
+above 1 %, or above 10 % for the largest harmonic left out.
+
+### Measurements
+
+Release build on a shared machine with 20 cores and a load of about 13; the best of five runs. Errors are relative to the largest
+amplitude, against the stored answers. "Settled transient" is one of Ohmic with 1000 steps per period.
+
+| Circuit | Harmonics | Time | Error | Settled transient: time | Error |
+| --- | --- | --- | --- | --- | --- |
+| `rc_filter` | 5 | 0.6 ms | 1.0e-15 | 4.2 ms | 4.5e-6 |
+| `rlc_filter` | 5 | 1.0 ms | 1.9e-15 | 10 ms | 3.8e-4 |
+| `square_rc` | 60 | 2.5 ms | below 1e-12 | 2.5 ms | 4.3e-6 |
+| `van_der_pol` | 7 | 5.9 ms | 2.2e-7 | 152 ms | 3.2e-6 |
+| `rectifier` | 60 | 28 ms | 6.5e-6 | 134 ms | 5.6e-5 |
+| `clipper` | 40 | 18 ms | 1.0e-4 | 30 ms | 7.0e-6 |
+| `mos_amplifier` | 20 | 8.5 ms | 2.6e-5 | 15 ms | 3.5e-6 |
+| `bipolar_amplifier` | 20 | 12 ms | 1.9e-7 | 561 ms | 2.9e-6 |
+| `lc_oscillator` | 15 | 23 ms | 8.1e-4 | 423 ms | 9.3e-6 |
+| `ring_oscillator` | 20 | 24 ms | 2.9e-5 | 242 ms | 1.7e-5 |
+| `two_tone_filter` | 2, 2 | 3.0 ms | 7.2e-16 | | |
+| `multiplier` | 2, 2 | 3.9 ms | 1.1e-15 | | |
+| `diode_mixer` | 16, 3 | 153 ms | 2.1e-5 | | |
+
+The error against the number of harmonics falls exponentially, faster for smooth circuits. It ends at the error of the answer.
+
+| Circuit | 5 | 10 | 20 | 40 | 80 | Error of the answer |
+| --- | --- | --- | --- | --- | --- | --- |
+| `rectifier` | 3.7e-1 | 7.7e-2 | 1.4e-3 | 3.1e-5 | 6.0e-6 | 1.6e-5 |
+| `clipper` | 6.7e-2 | 1.8e-2 | 8.9e-4 | 1.0e-4 | 3.5e-6 | 2.2e-6 |
+| `mos_amplifier` | 9.2e-3 | 4.8e-4 | 2.6e-5 | 1.8e-6 | 3.7e-7 | 7.0e-7 |
+| `lc_oscillator` | 5.5e-2 | 4.4e-3 | 1.3e-4 | 4.6e-6 | 1.8e-6 | 4.9e-6 |
+| `ring_oscillator` | 1.8e-3 | 6.9e-4 | 2.9e-5 | 4.0e-6 | 2.1e-6 | 6.2e-6 |
+
+## Both methods compared
+
+`tests/agreement.rs` compares them on every circuit they share. The table has the largest difference of the first nine harmonics
+of any node or branch, relative to the largest amplitude of that signal. `.hb` has the number of harmonics given, and `.pss`
+1000, 4000 or 16000 steps.
+
+| Circuit | Harmonics | 1000 | 4000 | 16000 |
+| --- | --- | --- | --- | --- |
+| `rc_filter` | 10 | 1.4e-6 | 8.5e-8 | 5.3e-9 |
+| `rlc_filter` | 10 | 1.8e-4 | 1.1e-5 | 7.1e-7 |
+| `square_rc` | 240 | 3.4e-5 | 1.2e-5 | 1.0e-5 |
+| `van_der_pol` | 20 | 3.8e-7 | 3.7e-8 | 9.1e-9 |
+| `rectifier` | 120 | 3.5e-5 | 2.2e-6 | 1.4e-7 |
+| `clipper` | 120 | 1.2e-6 | 2.1e-7 | 1.4e-7 |
+| `mos_amplifier` | 60 | 3.2e-6 | 3.9e-6 | 3.9e-6 |
+| `bipolar_amplifier` | 40 | 4.4e-6 | 2.7e-7 | 1.7e-8 |
+| `lc_oscillator` | 60 | 1.2e-5 | 7.5e-6 | 9.0e-6 |
+| `ring_oscillator` | 60 | 1.0e-5 | 4.2e-6 | 4.0e-6 |
+
+Where more steps do not help, the difference is that of the harmonics left out. The frequencies of the oscillators differ by 1.5e-6
+at most with 1000 steps, and by 2.8e-8 with 16000.
+
+The same for the netlists of `examples`, with 1000 steps and 40 harmonics unless noted:
+
+- All ten amplifiers agree within 2.4e-5.
+- Oscillators: `wien_bridge` 2.8e-7, `cross_coupled_lc` 7.6e-6, `phase_shift` 1.0e-5, `hartley` 3.2e-5, `pierce_crystal` 1.3e-4,
+  `colpitts_crystal` 1.6e-4.
+- Pulses of current need more harmonics. With 200, `clapp` differs by 7.8e-5 and `colpitts` by 5.2e-3, which is what
+  `truncation` says (4.7e-3). With 40, `colpitts` is wrong by 0.58 with a `truncation` of 0.83.
+- `.hb` does not solve `astable` and `armstrong`; `.pss` does.
+
+The `.pss` netlists of ngspice 47:
+
+| Netlist | Result |
+| --- | --- |
+| `colpitt_osc_pss`, also with a script | 3.34353 MHz with its 256 steps, 3.34361 MHz by `.hb`; transients of both programs 3.34360 MHz |
+| `hartley_osc_pss` | 122.329 Hz by both methods and in transients of both programs |
+| `vdp_osc_pss` | Names a node that does not exist, an error. With `gib`: 4.5889 MHz with its 50 steps, 4.59025 MHz by `.hb` |
+| `vackar_osc_pss` | No steady state: both methods end with an error. The oscillation dies out in ngspice too, from 8.0 V after 1 ms to 0.76 V after 12 ms |
+| `ring_osc_pss`, `compl_cross_quad_osc_pss` | Need BSIM4 and name a node that does not exist |
+| `19-nand-ro-IHP_ctrl` | Needs files of a foundry |
+
+There are no netlists for `.hb`.
+
+## Test circuits
+
+`tests/decks` holds netlists with the `.pss` and `.hb` statements a user would write, and `tests/common` their answers.
+
+```rust,ignore
+let case = case("rc_filter");
+let tables = case.run(&case.shooting().unwrap()).unwrap();
+case.check_table(&tables[1], 1e-3);
+```
+
+| Circuit | Methods | Answer | Relative error of the answer |
+| --- | --- | --- | --- |
+| `rc_filter`, `rlc_filter`, `square_rc` | both | Formula | Rounding |
+| `two_tone_filter`, `multiplier` | `.hb`, two tones | Formula | Rounding |
+| `rectifier` | both | Settled transient | 1.6e-5 |
+| `clipper` | both | Settled transient | 2.2e-6 |
+| `mos_amplifier` | both | Settled transient | 7.0e-7 |
+| `bipolar_amplifier` | both | Settled transient | 5.8e-7 |
+| `diode_mixer` | `.hb`, two tones | Settled transient over the common period | 1.6e-6 |
+| `van_der_pol` | both, oscillator | Frequency from a series, amplitudes from a transient | 6.4e-7 |
+| `lc_oscillator` | both, oscillator | Settled transient | 4.9e-6 |
+| `ring_oscillator` | both, oscillator | Settled transient | 6.2e-6 |
+
+The errors are the change from 2000 to 4000 steps per period, relative to the largest amplitude (or to the frequency, if that
+changes more). `check_table` compares relative to the largest amplitude too, since small harmonics carry the error of large ones.
+
+A transient of ngspice 47 with 2000 steps per period agrees with the driven circuits within 1.4e-5 and with `van_der_pol`
+within 3.6e-6. The two MOS oscillators differ from it, by 0.27 % and 2.2 % in frequency, because ngspice has Meyer's gate
+charge only. With that charge, transients of Ohmic and ngspice agree within 1.2e-6.
+
+`tests/references.rs` confirms the answers with shorter transients. Print the stored values again with
+
+```text
+cargo test --release -p ohmic-rf --test references -- --ignored --nocapture
+```
+
+## Not done
+
+- Shooting with GMRES, for circuits with thousands of charges.
+- Harmonic balance: circuits with sharp edges in many places. GMRES then needs a preconditioner that knows how the matrix changes
+  over time. A chain of 400 inverters and a bipolar astable multivibrator with 60 harmonics do not converge, and an ideal switch
+  gives an estimated error above 1.
+- Shooting for relaxation oscillators with very short edges, with a mesh that follows them.
+- Whether a steady state found by harmonic balance is stable. Shooting tells.
+- Cancelling during a direct factorisation of harmonic balance; it is noticed after it.
+- Two tones in oscillators, more than two tones, and shooting for two tones.
+- Small signals and noise around a periodic state.
+- Digital parts.

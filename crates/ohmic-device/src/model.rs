@@ -242,19 +242,6 @@ pub struct InducedNoise {
     pub delay: f64,
 }
 
-/// A derivative that takes effect some time later. For small signals of the
-/// angular frequency `omega`, `gain` at `slot` counts as
-/// `gain * exp(-j omega delay)`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct DelayedSlope {
-    /// An entry to which [`DeviceModel::eval`] has added `gain`.
-    pub slot: MatrixSlot,
-    /// The derivative of `f` at rest.
-    pub gain: f64,
-    /// The delay in seconds.
-    pub delay: f64,
-}
-
 /// A parameter that `.sens` can differentiate by.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tunable {
@@ -352,8 +339,27 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
     /// Lists noise generators at the operating point in `cx`.
     fn noise(&self, _cx: &EvalContext<'_>, _out: &mut Vec<NoiseSource>) {}
 
-    /// Lists the derivatives at the operating point in `cx` that act later.
-    fn delayed_slopes(&self, _cx: &EvalContext<'_>, _out: &mut Vec<DelayedSlope>) {}
+    /// Lists noise generators whose density follows no power law. `white` is
+    /// then the density at this frequency alone. How many there are must not
+    /// depend on the frequency.
+    fn noise_at(&self, _cx: &EvalContext<'_>, _frequency: f64, _out: &mut Vec<NoiseSource>) {}
+
+    /// For small signals of the angular frequency `omega`: what a device with
+    /// a delay or a spread-out part adds to its entries of `G + j omega C` at
+    /// the operating point in `cx`. At `omega = 0` this is nothing.
+    fn dispersion(
+        &self,
+        _cx: &EvalContext<'_>,
+        _omega: f64,
+        _out: &mut Vec<(MatrixSlot, Complex64)>,
+    ) {
+    }
+
+    /// Whether [`dispersion`](Self::dispersion) adds anything, so that the
+    /// equations are no polynomials of the frequency.
+    fn is_dispersive(&self, _cx: &EvalContext<'_>) -> bool {
+        false
+    }
 
     /// The first time strictly after `time` at which a waveform has a corner.
     fn next_breakpoint(&self, _time: f64) -> Option<f64> {
@@ -424,8 +430,20 @@ pub trait DeviceBatch: Send + Sync {
     fn ac_excitation(&self, rhs: &mut [Complex64]);
     /// See [`DeviceModel::noise`].
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>);
-    /// See [`DeviceModel::delayed_slopes`].
-    fn delayed_slopes(&self, _cx: &EvalContext<'_>, _out: &mut Vec<DelayedSlope>) {}
+    /// See [`DeviceModel::noise_at`].
+    fn noise_at(&self, _cx: &EvalContext<'_>, _frequency: f64, _out: &mut Vec<NoiseSource>) {}
+    /// See [`DeviceModel::dispersion`].
+    fn dispersion(
+        &self,
+        _cx: &EvalContext<'_>,
+        _omega: f64,
+        _out: &mut Vec<(MatrixSlot, Complex64)>,
+    ) {
+    }
+    /// The name of the first device that [is dispersive](DeviceModel::is_dispersive).
+    fn dispersive(&self, _cx: &EvalContext<'_>) -> Option<&str> {
+        None
+    }
     /// The earliest [`DeviceModel::next_breakpoint`] of the batch.
     fn next_breakpoint(&self, time: f64) -> Option<f64>;
     /// Sets a parameter of the named instance. Returns false when the batch
@@ -439,6 +457,11 @@ pub trait DeviceBatch: Send + Sync {
     /// from the others. A batch that lists tunables must support this.
     fn isolate(&self, _instance: &str) -> Option<Box<dyn DeviceBatch>> {
         None
+    }
+    /// Batches that together do the same and are as small as possible, so that
+    /// sources of different frequencies can be told apart.
+    fn split(&self) -> Vec<Box<dyn DeviceBatch>> {
+        vec![self.clone_box()]
     }
     /// See [`DeviceModel::distortion_excitation`].
     fn distortion_excitation(&self, _tone: usize, _rhs: &mut [Complex64]) {}
@@ -512,8 +535,16 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
         self.0.iter().for_each(|device| device.noise(cx, out));
     }
 
-    fn delayed_slopes(&self, cx: &EvalContext<'_>, out: &mut Vec<DelayedSlope>) {
-        self.0.iter().for_each(|device| device.delayed_slopes(cx, out));
+    fn noise_at(&self, cx: &EvalContext<'_>, frequency: f64, out: &mut Vec<NoiseSource>) {
+        self.0.iter().for_each(|device| device.noise_at(cx, frequency, out));
+    }
+
+    fn dispersion(&self, cx: &EvalContext<'_>, omega: f64, out: &mut Vec<(MatrixSlot, Complex64)>) {
+        self.0.iter().for_each(|device| device.dispersion(cx, omega, out));
+    }
+
+    fn dispersive(&self, cx: &EvalContext<'_>) -> Option<&str> {
+        self.0.iter().find(|device| device.is_dispersive(cx)).map(DeviceModel::name)
     }
 
     fn next_breakpoint(&self, time: f64) -> Option<f64> {
@@ -535,6 +566,10 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
     fn isolate(&self, instance: &str) -> Option<Box<dyn DeviceBatch>> {
         let device = self.0.iter().find(|device| device.name() == instance)?;
         Some(Box::new(Self(vec![device.clone()])))
+    }
+
+    fn split(&self) -> Vec<Box<dyn DeviceBatch>> {
+        self.0.iter().map(|device| Box::new(Self(vec![device.clone()])) as Box<_>).collect()
     }
 
     fn distortion_excitation(&self, tone: usize, rhs: &mut [Complex64]) {

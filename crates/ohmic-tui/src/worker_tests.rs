@@ -216,6 +216,16 @@ fn harmonics_and_noise_totals_are_reported() {
 }
 
 #[test]
+fn every_table_of_a_steady_state_is_shown() {
+    let text = "steady\nV1 a 0 sin(0 1 1k)\nR1 a b 1k\nC1 b 0 0.1u\n.pss 1k 0 b 64 6\n.hb 1k 5\n\
+                .meas pssinfo steady find stable\n.end\n";
+    let events = run_netlist("steady", text);
+    assert_eq!(troubles(&events), [""; 0]);
+    let expected = ["pss", "pss harmonics", "pss quality", "hb", "hb waveforms", "hb errors"];
+    assert_eq!(labels(&events), expected);
+}
+
+#[test]
 fn a_stepped_netlist_runs_through_the_session() {
     let text = "RC\n.param r=1k\nV1 in 0 pulse(0 1 0 1n 1n 1 2)\nR1 in out {r}\nC1 out 0 1u\n\
                 .tran 10u 5m\n.step param r list 1k 2k\n\

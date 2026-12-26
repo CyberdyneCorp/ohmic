@@ -1,0 +1,10 @@
+Clipper with two diodes
+V1 in 0 sin(0.2 3 100k)
+R1 in out 1k
+D1 out 0 dm
+D2 0 out dm
+C1 out 0 50p
+.model dm d(is=1e-14 rs=5 cjo=2p tt=5n)
+.pss 100k 100u out 1000 10
+.hb 100k 40
+.end

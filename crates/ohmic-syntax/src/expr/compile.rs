@@ -4,7 +4,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Random, Span};
+use ohmic_base::{Diagnostic, Dialect, Random, Span};
 
 use super::argument::{Actual, Arguments};
 use super::operator::{self, Binary, Unary};
@@ -110,7 +110,7 @@ pub(super) struct Compiler<'a> {
     calls: usize,
 }
 
-type Compiled = Result<Operand, Diagnostic>;
+pub(super) type Compiled = Result<Operand, Diagnostic>;
 
 impl Compiler<'_> {
     /// Compiles `expr`, in which `arguments` stand for other expressions.
@@ -130,7 +130,7 @@ impl Compiler<'_> {
                 NodeKind::Name(name) => {
                     let value = match arguments.find(name) {
                         Some(actual) => actual.value.clone(),
-                        None => self.name(name, node.span),
+                        None => self.name(expr.dialect, name, node.span),
                     };
                     value.unwrap_or_else(|error| {
                         unresolved.push((done.len(), error.clone()));
@@ -162,7 +162,13 @@ impl Compiler<'_> {
                         let actuals: Vec<Actual> = ids.iter().map(&mut actual).collect();
                         self.user_call(&function, &actuals, node.span)?
                     }
-                    None => self.call(name, ids.iter().map(|id| get(*id)).collect(), node.span)?,
+                    None => {
+                        let values: Vec<Operand> = ids.iter().map(|id| get(*id)).collect();
+                        match self.dialect_call(expr.dialect, name, &values, node.span) {
+                            Some(result) => result?,
+                            None => self.call(name, values, node.span)?,
+                        }
+                    }
                 },
             };
             done.push(operand);
@@ -174,9 +180,12 @@ impl Compiler<'_> {
         Ok(done.pop().unwrap_or(Operand::Constant(0.0)))
     }
 
-    fn name(&mut self, name: &str, span: Span) -> Compiled {
+    fn name(&mut self, dialect: Dialect, name: &str, span: Span) -> Compiled {
         if let Some(symbol) = self.environment.name(name) {
             return Ok(self.symbol(symbol));
+        }
+        if let Some(value) = self.dialect_name(dialect, name, span) {
+            return Ok(value);
         }
         let message = match name {
             "pi" => return Ok(Operand::Constant(std::f64::consts::PI)),
@@ -203,7 +212,7 @@ impl Compiler<'_> {
         Ok(self.binary(Binary::Subtract, first, second, span))
     }
 
-    fn symbol(&mut self, symbol: Symbol) -> Operand {
+    pub(super) fn symbol(&mut self, symbol: Symbol) -> Operand {
         match symbol {
             Symbol::Constant(value) => Operand::Constant(value),
             Symbol::Input(index) => self.push(Step::Input(index)),
@@ -212,7 +221,7 @@ impl Compiler<'_> {
         }
     }
 
-    fn unary(&mut self, function: Unary, a: Operand, span: Span) -> Operand {
+    pub(super) fn unary(&mut self, function: Unary, a: Operand, span: Span) -> Operand {
         match a {
             Operand::Constant(x) => finite(function.exact(x), span),
             Operand::Step(step) => self.push(Step::Unary(function, step)),
@@ -220,7 +229,13 @@ impl Compiler<'_> {
         }
     }
 
-    fn binary(&mut self, operator: Binary, a: Operand, b: Operand, span: Span) -> Operand {
+    pub(super) fn binary(
+        &mut self,
+        operator: Binary,
+        a: Operand,
+        b: Operand,
+        span: Span,
+    ) -> Operand {
         match (a, b) {
             (fault @ Operand::Fault(_), _) | (_, fault @ Operand::Fault(_)) => fault,
             (Operand::Constant(a), Operand::Constant(b)) => finite(operator.exact(a, b), span),
@@ -231,7 +246,7 @@ impl Compiler<'_> {
         }
     }
 
-    fn select(&mut self, condition: Operand, yes: Operand, no: Operand) -> Operand {
+    pub(super) fn select(&mut self, condition: Operand, yes: Operand, no: Operand) -> Operand {
         match (condition, yes, no) {
             (Operand::Constant(condition), yes, no) => {
                 if condition == 0.0 {
@@ -285,7 +300,13 @@ impl Compiler<'_> {
     }
 
     /// Draws a random number. It is a constant from then on.
-    fn draw(&mut self, draw: Draw, name: &str, arguments: &[Operand], span: Span) -> Compiled {
+    pub(super) fn draw(
+        &mut self,
+        draw: Draw,
+        name: &str,
+        arguments: &[Operand],
+        span: Span,
+    ) -> Compiled {
         if arguments.len() != draw.arguments() {
             return Err(wrong_count(name, draw.arguments(), arguments.len(), span));
         }
@@ -386,7 +407,7 @@ fn finite(value: f64, span: Span) -> Operand {
     Operand::Fault(Rc::new(Diagnostic::error(code::NOT_FINITE, message, span)))
 }
 
-fn exactly<const N: usize>(
+pub(super) fn exactly<const N: usize>(
     name: &str,
     arguments: Vec<Operand>,
     span: Span,
@@ -396,7 +417,7 @@ fn exactly<const N: usize>(
         .map_err(|arguments: Vec<Operand>| wrong_count(name, N, arguments.len(), span))
 }
 
-fn wrong_count(name: &str, expected: usize, found: usize, span: Span) -> Diagnostic {
+pub(super) fn wrong_count(name: &str, expected: usize, found: usize, span: Span) -> Diagnostic {
     let plural = if expected == 1 { "" } else { "s" };
     let message = format!("`{name}` takes {expected} argument{plural}, but {found} were given");
     Diagnostic::error(code::BAD_ARGUMENTS, message, span)

@@ -1,0 +1,36 @@
+Amplifier whose bias settles slowly
+* The capacitors make the bias settle with a time constant of 83 periods of the
+* signal, and a large signal moves that bias. Both methods find the final state
+* without waiting for it.
+*
+* Expected, and the same in ngspice after 1 s:
+*   10.539 V from peak to peak at the collector
+*   1323.8 mV on average at the emitter, and 1360.2 mV without a signal
+* Shooting also tells that a disturbance shrinks to 0.988 of its size in a period.
+*
+* Try: ohmic run examples/periodic/slow_bias.cir
+* Settled: .tran 1u 1 0.998 1u
+
+Vcc vcc 0 12
+Vin in 0 sin(0 100m 1k)
+Rs  in a 600
+Cin a  b 10u
+R1  vcc b 47k
+R2  b  0 10k
+Q1  c b e qn
+Rc  vcc c 4.7k
+Re  e 0 1.5k
+Ce  e 0 47u
+.model qn npn(is=1e-15 bf=200 vaf=80 cje=8p cjc=4p tf=0.4n rb=20)
+
+.pss 1k 0 c 1000 10
+.hb 1k 100
+.print pss v(c) v(e)
+.print hb v(c) v(e)
+.meas pss swing pp v(c)
+.meas pssfreq emitter find vr(e) at=0
+.meas pssinfo steady find stable
+.meas pssinfo slowest find multiplier1
+.meas hbtime swing_hb pp v(c)
+.meas hberror lost find truncation
+.end

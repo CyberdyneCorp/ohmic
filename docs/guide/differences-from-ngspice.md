@@ -7,11 +7,11 @@ Most netlists for the supported elements and analyses run unchanged. This page l
 These are errors that name the statement, unless noted.
 
 - In [scripts](scripts.md): drawing, text in backquotes, and less common commands.
-- `.pss`.
 - XSPICE code models other than those in [digital parts](mixed-signal.md), such as `astate`, `file_source`, `memristor`,
   `ota`, `potentiometer`, `pwlts`, `sidiode`, `xfer`, the tables, and all that work with real numbers instead of
   levels; and an `adc_bridge` with one input and several outputs.
-- Elements `U`, `O`, `T`, `Y`, `P` (transmission lines) and `Z` (MESFET).
+- Elements `Y`, `P` ([transmission lines](netlist.md#transmission-lines), of which `T`, `O` and `U` work) and `Z` (MESFET).
+- `alter` and `.sens` by the parameters of `T` and `O`. `alter` gives an error, and `.sens` has no column for them.
 - `N` elements, unless Ohmic is built to load [compiled Verilog-A models](compiled-models.md). That
   page also lists what differs from ngspice there.
 - MOSFET levels other than 1 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
@@ -29,6 +29,8 @@ These are errors that name the statement, unless noted.
 | `1k5` | Reads 1k | Error |
 | Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max`, `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
 | A parenthesis in the middle of a statement that closes nothing | Ignored | Error. At the end of a statement it is a warning, like one that is never closed |
+| `T` without `td` and `f` | A delay of 0.25 ns | Error |
+| `T` with `z0` or `td` of zero or less | Negative values are accepted | Error |
 | BSIM `version` 3.0 and 3.1 | Older equations | Error |
 | `acm=10` of BSIM3 | Junctions of undefined size | Error |
 | BSIM4 option that the version does not have, such as `mobmod=4` in 4.7 | The default value, with a message | Error |
@@ -37,6 +39,7 @@ These are errors that name the statement, unless noted.
 | `agauss` or `gauss` with a `sigma` of zero or less | The nominal value | Error |
 | `.options seed=random` | A seed from the clock | Error |
 | `--param` or a sweep of a parameter that does not exist | | Error |
+| Netlists for PSpice, LTspice and HSPICE | `set ngbehavior=...` rewrites their text, for one file with `ps`, for all with `psa` | One [dialect](dialects.md) for the netlist and all its files. `ngbehavior` in a script chooses that of netlists it loads |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |
 | A part of the circuit without a path to ground | An answer, at best with messages that a matrix is singular | An answer with a [warning](accuracy.md#parts-without-a-path-to-ground) that names a node, or an error |
 
@@ -44,6 +47,8 @@ These are errors that name the statement, unless noted.
 
 | Subject | ngspice | Ohmic |
 | --- | --- | --- |
+| `.pss` | Only in builds with `--enable-pss`, and only for oscillators. Goes on with a transient until the ends of the period nearly meet, and may then report a wrong frequency | Newton's method, also for driven circuits, with an error estimate and [stability](analyses.md#shooting). Amplitudes are complex, not magnitudes. An unknown node is an error |
+| `.hb` | Not in release 47 | [Harmonic balance](analyses.md#periodic-steady-state) for one or two tones and for oscillators |
 | `.param` in a branch of `.if` that is not taken | Still applies | Has no effect |
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
 | `dtemp` on a resistor whose value is an expression | Has no effect | Applied |
@@ -74,6 +79,9 @@ These are errors that name the statement, unless noted.
 | `adc_bridge` | Reacts at the end of the analog step in which its input passes a threshold, and can skip the unknown level | Finds the time inside the step, and always passes the unknown level |
 | Pulse exactly as long as an inertial delay | Passes or disappears, depending on rounding | Passes |
 | `dac_bridge` with `out_low` above `out_high` | Jumps | Moves at the slope that `t_rise` and `t_fall` give |
+| `^` in PSpice netlists | A power | The exclusive or, as in the PSpice manual. `**` is the power |
+| `table` in PSpice netlists | Rounds the corners, so that neighbouring segments both conduct at a corner | Straight lines |
+| Ideal diodes of LTspice with `epsilon` | The current jumps at the end of the parabola | No jump: the parabola lies in the middle between both lines |
 | `aswitch`, `pswitch` in `.ac` and `.noise` | The effect of the control has the wrong sign | Agrees with the slope of `.dc` |
 | `lcouple` in `.ac` | Inductances act as capacitances | As in `.tran` |
 | `inductoric` in `.ac` | Passes every frequency | An inductor |
@@ -94,6 +102,14 @@ These are errors that name the statement, unless noted.
 | `core` with `mode=2` | Needs the table, too | Does not |
 | Code models with a memory | Go on from the state after the previous analysis in the netlist | Start anew in every analysis |
 | `d_dff` and `d_dlatch` when set or reset becomes unknown while the other is active | Repeats its output without `rise_delay`, which can bring a change forward | Nothing changes |
+| `O` with `g` beside `c` | Error | Simulated |
+| Noise of `O` | None | The thermal noise of `r` and `g` |
+| `ic` of `O` with `uic` | The voltage at each end starts from its own `v` and the current of the other end | The wave that arrives is that of the other end, as in `T` |
+| `.ic` with `uic` on the nodes of a `T` | The line starts at 0 V | The line starts from these voltages |
+| Direct current in a loop of lines without `r` | Shared by `z0` | Shared by `z0 td`, the inductance of each line, as in a loop of inductors. The node voltages agree |
+| Shorted `T` across a voltage source that is not 0 V at rest | A current of about 1e10 A | Error |
+| `rel` and `abs` of lines, and `nocontrol`, `steplimit`, `compactrel` and others of `ltra` | Control the time steps | No effect, with a warning: `reltol` and `vntol` do |
+| `urc` with `isperl=0` | Diodes without current | Capacitors |
 | MOS bulk junctions in reverse | Constant current | Small slope, as in every other junction |
 | Small signals of a `vdmos` | The slope of `rq` is missing, that of `theta` acts below threshold, that of `lambda` is wrong in reverse operation, the body diode conducts too much when it blocks, and with `thermal` the heat has the wrong sign | The slopes of the static current |
 | Noise of a `vdmos` | Channel, `rd` and `rs` | Also `rg`, `rb`, `rds` and the shot noise of the body diode |

@@ -1,6 +1,6 @@
 use ohmic_device::{
-    AnalysisSpec, DcSweep, Drive, FrequencySweep, GateChargeModel, Integration, PortSpec, Probe,
-    SweepScale,
+    AnalysisSpec, BalanceRequest, DcSweep, Drive, FrequencySweep, GateChargeModel, Integration,
+    PeriodicRequest, PortSpec, Probe, SweepScale, Tone,
 };
 
 use super::*;
@@ -256,4 +256,88 @@ fn an_override_sets_the_temperature() {
     assert_eq!(deck.parameters["temper"], 85.0);
     let cold = compile_with(body, &[("temper", -300.0)]);
     assert_eq!(cold.diagnostics[0].code, "E0605");
+}
+
+#[test]
+fn periodic_analyses() {
+    let deck = clean(&format!(
+        "{CIRCUIT}.pss 1k 5m out 64 6\n.pss {{2*500}} 0 v1#branch 100 2 9 1e-5 UIC\n\
+         .hb 1meg 5\n.hb 1meg 5 32 20 osc=out\n.hb 1k 3 f2=1.5k\n\
+         .hb 1k 3 f2=1.5k harmonics2=7 order=4\n.print pss v(out)\n.print hb v(out)"
+    ));
+    let out = Probe::Voltage([deck.node("out"), Unknown::GROUND]);
+    let shooting = PeriodicRequest {
+        frequency: 1e3,
+        settle: 5e-3,
+        observed: out,
+        points: 64,
+        harmonics: 5,
+        iterations: 50,
+        tolerance: 1e-3,
+        uic: false,
+    };
+    let current = deck.elaborator.elements["v1"].branch.unwrap();
+    let tone = |frequency, harmonics| Tone { frequency, harmonics };
+    let balance = |tones: &[Tone], order| BalanceRequest {
+        tones: tones.to_vec(),
+        order,
+        points: None,
+        iterations: 50,
+        oscillator: None,
+    };
+    let expected = [
+        AnalysisSpec::PeriodicSteadyState(shooting.clone()),
+        AnalysisSpec::PeriodicSteadyState(PeriodicRequest {
+            settle: 0.0,
+            observed: Probe::Current(current),
+            points: 100,
+            harmonics: 1,
+            iterations: 9,
+            tolerance: 1e-5,
+            uic: true,
+            ..shooting
+        }),
+        AnalysisSpec::HarmonicBalance(balance(&[tone(1e6, 5)], 5)),
+        AnalysisSpec::HarmonicBalance(BalanceRequest {
+            points: Some(32),
+            iterations: 20,
+            oscillator: Some(out),
+            ..balance(&[tone(1e6, 5)], 5)
+        }),
+        AnalysisSpec::HarmonicBalance(balance(&[tone(1e3, 3), tone(1.5e3, 3)], 3)),
+        AnalysisSpec::HarmonicBalance(balance(&[tone(1e3, 3), tone(1.5e3, 7)], 4)),
+    ];
+    assert_eq!(deck.elaborator.requests.analyses, expected);
+}
+
+/// The analysis needs more points than were asked for, and says so.
+#[test]
+fn periodic_analyses_take_enough_points() {
+    for (statement, marked) in [(".pss 1k 1m out 10 6", "10"), (".hb 1k 5 8", "8")] {
+        let text = format!("{CIRCUIT}{statement}");
+        assert_eq!(problems(&text), [(code::MORE_POINTS, marked.to_owned())]);
+        let points = match &compile(&text).elaborator.requests.analyses[..] {
+            [AnalysisSpec::PeriodicSteadyState(request)] => request.points,
+            [AnalysisSpec::HarmonicBalance(request)] => request.points.unwrap(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(points, 11);
+    }
+}
+
+#[test]
+fn periodic_analyses_tell_of_another_gate_charge() {
+    let circuit = "V1 g 0 1\nM1 g g 0 0 mn\n.model mn nmos(level=1)\n";
+    for (statement, marked) in [(".hb 1k 5", ".hb"), (".pss 1k 1m g 64 6", ".pss")] {
+        let found = problems(&format!("{circuit}{statement}"));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, code::GATE_CHARGE);
+        assert!(marked.ends_with(&found[0].1), "{found:?}");
+        clean(&format!("{circuit}{statement}\n.options moscharge=conserving"));
+        for others in
+            ["M1 g g 0 mp\n.model mp vdmos", "M1 g g 0 0 mb w=1u l=1u\n.model mb nmos(level=8)"]
+        {
+            clean(&format!("V1 g 0 1\n{others}\n{statement}"));
+        }
+    }
 }

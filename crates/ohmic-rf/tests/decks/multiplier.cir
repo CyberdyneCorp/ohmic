@@ -1,0 +1,9 @@
+Ideal mixer: the product of two tones that never repeat together
+* i = 1 mS/V x (0.3 V + 1 V sin(w1 t)) x 0.2 V sin(w2 t) into 1 kohm and 1 nF.
+V1 lo 0 sin(0.3 1 100k)
+V2 rf 0 sin(0 0.2 137.21k)
+B1 0 out i=1m*v(lo)*v(rf)
+R1 out 0 1k
+C1 out 0 1n
+.hb 100k 2 f2=137.21k order=3
+.end

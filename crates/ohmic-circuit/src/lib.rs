@@ -23,18 +23,19 @@ mod report;
 mod request;
 mod scope;
 mod source;
+mod vendor_model;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Severity, SimError, SourceId, Span};
+use ohmic_base::{Diagnostic, Dialect, Severity, SimError, SourceId, Span};
 use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
     EventSide, ParamValue,
 };
-use ohmic_event::{CodeInstance, Surroundings};
+use ohmic_event::{CodeInstance, LineInstance, LineLaw, Surroundings};
 use ohmic_syntax::{Tree, parse_blocks};
 
 pub use changes::Changes;
@@ -43,6 +44,8 @@ use draws::Seed;
 use elaborate::Elaborator;
 use outside::OutsideModels;
 use report::Reports;
+
+pub use source::decode;
 
 pub use request::{
     Derived, DerivedValue, FourierRequest, Save, Step, StepTarget, TEMPERATURE, device_name,
@@ -71,6 +74,8 @@ pub struct Deck {
     /// Top-level parameters after evaluation, for measurements, and the
     /// circuit temperature as [`TEMPERATURE`].
     pub parameters: HashMap<String, f64>,
+    /// The dialect of the netlist, which `.meas` expressions follow too.
+    pub dialect: Dialect,
     /// Whether a constant depends on the temperature through `temper`. Then
     /// another temperature needs another compilation.
     pub uses_temperature: bool,
@@ -106,6 +111,8 @@ pub struct Loaded {
     pub script: Vec<(String, Span)>,
     /// Whether statements such as `.print` or `.meas` ask for results.
     pub shows_results: bool,
+    /// The dialect that the netlist was read in.
+    pub dialect: Dialect,
 }
 
 /// Parses and compiles a netlist. `overrides` replace top-level `.param`
@@ -149,8 +156,8 @@ pub fn load_in(
     let changed = changes.parameters.iter().filter(is_free);
     let overrides: Vec<_> = overrides.iter().chain(changed).cloned().collect();
     let (deck, reports) = compile(&sources, &overrides, changes, reports);
-    let source::Sources { files, script, .. } = sources;
-    Loaded { deck, diagnostics: reports.finish(), sources: files, script, shows_results }
+    let source::Sources { files, script, dialect, .. } = sources;
+    Loaded { deck, diagnostics: reports.finish(), sources: files, script, shows_results, dialect }
 }
 
 fn compile(
@@ -191,6 +198,7 @@ fn elaborate(
     elaborator.scopes.seed = Seed::of_script(changes);
     elaborator.scopes.outside = outside;
     elaborator.scopes.context = sources.context.clone();
+    elaborator.scopes.dialect = sources.dialect;
     let parameters = elaborator.main(&nodes, overrides);
     Ok((elaborator, parameters))
 }
@@ -210,9 +218,14 @@ fn build(
     }
     let drafts = std::mem::take(&mut elaborator.drafts);
     let specs: Vec<ElementSpec> = drafts.into_iter().map(|draft| draft.spec).collect();
+    let of_line = |line: &LineInstance| match &line.law {
+        LineLaw::Lossy(card) => Some((line.name.clone(), card.name.clone())),
+        LineLaw::Lossless { .. } => None,
+    };
     let models = specs
         .iter()
         .filter_map(|spec| Some((spec.name.clone(), spec.model.as_ref()?.name.clone())))
+        .chain(elaborator.lines.iter().filter_map(of_line))
         .collect();
     let mut written = std::mem::take(&mut elaborator.written);
     written.extend(model_numbers(&specs));
@@ -255,6 +268,7 @@ fn build(
         fourier: requests.fourier,
         steps: requests.steps,
         parameters,
+        dialect: sources.dialect,
         uses_temperature: elaborator.scopes.used_temperature,
         has_noise_sources: elaborator.has_noise_sources,
         models,
@@ -302,7 +316,7 @@ fn known(elaborator: &mut Elaborator, circuit: &Circuit, derived: Vec<Derived>) 
     found
 }
 
-/// Builds the `A` elements. The outer `None` means that an error was reported.
+/// Builds the `A` elements and the lines. The outer `None` means that an error was reported.
 #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
 fn build_code_models(
     elaborator: &mut Elaborator,
@@ -313,6 +327,7 @@ fn build_code_models(
 ) -> Option<Option<Box<dyn EventSide>>> {
     let drafts = std::mem::take(&mut elaborator.code_drafts);
     let instances: Vec<CodeInstance> = drafts.into_iter().map(|draft| draft.instance).collect();
+    let lines = std::mem::take(&mut elaborator.lines);
     let read = |name: &str| sources.read_beside(name);
     let is_meter = |instance: &CodeInstance| matches!(&*instance.model.kind, "cmeter" | "lmeter");
     // What these find may depend on the temperature.
@@ -332,9 +347,10 @@ fn build_code_models(
         size_of: &size_of,
         stop_time: stop_time.reduce(f64::max),
         always_at_rest: analyses.iter().all(is_at_rest),
+        options: &options,
         read_file: &read,
     };
-    match ohmic_event::build(&instances, layout, surroundings) {
+    match ohmic_event::build(&instances, &lines, layout, surroundings) {
         Ok(built) => {
             batches.extend(built.batches);
             for (instance, message) in built.warnings {
@@ -344,12 +360,13 @@ fn build_code_models(
             Some(built.events)
         }
         Err(first) => {
-            let mut errors = Vec::new();
-            for instance in &instances {
+            let alone = |instances: &[CodeInstance], lines: &[LineInstance]| {
                 let mut layout = elaborator.layout.clone();
-                let one = std::slice::from_ref(instance);
-                errors.extend(ohmic_event::build(one, &mut layout, surroundings).err());
-            }
+                ohmic_event::build(instances, lines, &mut layout, surroundings).err()
+            };
+            let of_models = instances.chunks(1).filter_map(|one| alone(one, &[]));
+            let errors = of_models.chain(lines.chunks(1).filter_map(|one| alone(&[], one)));
+            let errors = errors.collect();
             report_devices(elaborator, errors, &first);
             None
         }

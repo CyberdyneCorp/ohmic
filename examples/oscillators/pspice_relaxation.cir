@@ -1,0 +1,22 @@
+Relaxation oscillator from PSpice switches
+* `;` starts a comment, model types are VSWITCH, and VALUE holds an expression.
+.options dialect=pspice
+.PARAM VCC=5 RT=10k CT=10n
+VDD vdd 0 {VCC}
+RT vdd cap {RT} TC=0.001 ; charges the capacitor
+CT cap 0 {CT} IC=0
+* The latch: on above 2/3 and off below 1/3 of the supply.
+ESET set 0 VALUE = {IF(V(cap) > V(vdd)*(2 - V(q))/3, 1, 0)}
+RQ set q 100
+CQ q 0 1n IC=0
+S1 cap low q 0 DISCHARGE
+RD low 0 1k
+* The output swings between two limits, whatever their order.
+EOUT out 0 VALUE = {LIMIT(10*(V(q)-0.5), 0, V(vdd))}
+RL out 0 10k
+.MODEL SBASE VSWITCH(RON=10 ROFF=10MEG VON=0.7 VOFF=0.3)
+.MODEL DISCHARGE AKO:SBASE VSWITCH(RON=5)
+.TRAN 1u 1m 0 0.1u UIC
+.meas tran period trig v(cap) val=2.5 rise=2 targ v(cap) val=2.5 rise=3
+.save v(cap) v(out)
+.END

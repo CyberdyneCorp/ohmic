@@ -27,6 +27,7 @@ const DECKS: &[(&str, &str)] = &[
     ("cccs", "v1 c d 1\nf1 a b v1 3"),
     ("ccvs", "v1 c d 1\nh1 a b v1 3"),
     ("switch", "s1 a b c d sw\n.model sw sw vt=0.3 vh=0.1 ron=2 roff=1k"),
+    ("smooth switch", "s1 a b c d sw\n.model sw vswitch von=0.3 voff=-0.5 ron=2 roff=1k"),
     ("simple diode", "d1 a b dm\n.model dm d"),
     (
         "full diode",
@@ -251,8 +252,10 @@ fn only_linear_devices_say_that_they_are() {
 fn check(name: &str) {
     let circuit = Circuit::new(&text(name));
     // The resistance of the base, of a drain in quasi-saturation and of a hot
-    // lead multiplies an unlimited voltage; its product is not affine.
-    let affine = !["rb=", "rq="].iter().any(|parameter| text(name).contains(parameter));
+    // lead multiplies an unlimited voltage, and so does a smooth switch; their
+    // products are not affine.
+    let affine = name != "smooth switch"
+        && !["rb=", "rq="].iter().any(|parameter| text(name).contains(parameter));
     let config = ProptestConfig { cases: 300, failure_persistence: None, ..Default::default() };
     proptest!(config, |(first in bias(), second in bias())| {
         let (mut x, y) = (solution(&circuit, &first), solution(&circuit, &second));
@@ -351,6 +354,7 @@ conformance! {
     cccs: "cccs",
     ccvs: "ccvs",
     switch: "switch",
+    smooth_switch: "smooth switch",
     simple_diode: "simple diode",
     full_diode: "full diode",
     diode_with_sidewall_and_knees: "diode with sidewall and knees",

@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use ohmic_session::Random;
+use ohmic_session::{Dialect, Random};
 
 use super::{Done, Interpreter};
 use crate::expr::{Definition, parse};
@@ -98,6 +98,10 @@ impl Interpreter<'_> {
                 return Ok(());
             }
             "plots" => return Err("`plots` cannot be changed".to_owned()),
+            "ngbehavior" => match Dialect::from_behavior(&text) {
+                Some(dialect) => self.simulator.set_dialect(dialect),
+                None => self.warn(&format!("`ngbehavior={text}` has no effect")),
+            },
             _ => {}
         }
         if OPTIONS.contains(&name) {

@@ -225,8 +225,15 @@ impl ResultSink for BatchSink<'_> {
         if let Some(copy) = &mut self.copy {
             copy.begin(info)?;
         }
-        // Labels tell tables apart, and `.noise` makes two.
-        let extra = if info.analysis == INTEGRATED_NOISE { " totals" } else { "" };
+        // Labels tell tables apart, of which some analyses make several.
+        let extra = match info.analysis {
+            INTEGRATED_NOISE => " totals",
+            "pssfreq" => " harmonics",
+            "pssinfo" => " quality",
+            "hbtime" => " waveforms",
+            "hberror" => " errors",
+            _ => "",
+        };
         let label = format!("{}{extra}", self.label);
         self.reporter.send(Event::Begin { label, info: info.clone() })
     }

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Span};
+use ohmic_base::{Diagnostic, Dialect, Span};
 
 use crate::card::Card;
 use crate::code;
@@ -153,6 +153,16 @@ pub(crate) fn dot_keyword(card: &Card) -> Option<(Word, usize)> {
     Some((word, end))
 }
 
+/// Turns `.TRAN/OP` of `PSpice`, which also lists the operating point of every
+/// device, into `.TRAN`.
+fn without_details(name: Word, card: &Card, warnings: &mut Vec<Diagnostic>) -> Word {
+    let plain = name.text.strip_suffix("/op").filter(|_| card.dialect() == Dialect::Pspice);
+    let Some(plain) = plain.map(str::to_owned) else { return name };
+    let message = "`/OP` has no effect: there is no listing of operating points";
+    warnings.push(Diagnostic::warning(code::DETAILS_IGNORED, message, name.span));
+    Word { text: plain, span: name.span }
+}
+
 /// Parses a card that is not part of a block structure.
 pub(crate) fn parse_statement(
     card: &Card,
@@ -162,6 +172,7 @@ pub(crate) fn parse_statement(
         return element(card, warnings).map(Statement::Element);
     };
     let mut scanner = Scanner::new(card, end);
+    let name = without_details(name, card, warnings);
     match name.text.as_str() {
         "param" | "params" | "parameters" => scanner.definitions().map(Statement::Define),
         "csparam" => {
@@ -207,9 +218,13 @@ fn element(card: &Card, warnings: &mut Vec<Diagnostic>) -> Result<Element, Diagn
         return Err(Diagnostic::error(code::MALFORMED_STATEMENT, message, card.span(0..1)));
     };
     // The values of these run on without quotes, as in `v = v(in) * 2`.
+    let is_ltspice = card.dialect() == Dialect::Ltspice;
     let expressions: &[&str] = match name.text.as_bytes().first() {
         Some(b'b') => &["v", "i"],
         Some(b'e' | b'g') => &["value", "vol", "cur"],
+        Some(b'r') if is_ltspice => &["r"],
+        Some(b'c') if is_ltspice => &["q"],
+        Some(b'l') if is_ltspice => &["flux"],
         _ => &[],
     };
     let args = scanner.args(expressions)?;

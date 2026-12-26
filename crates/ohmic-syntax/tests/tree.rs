@@ -4,12 +4,12 @@
 
 use ohmic_base::{SourceId, Span};
 use ohmic_syntax::{
-    Arg, Definition, Element, Node, Statement, Tree, Value, parse_blocks, split_cards,
+    Arg, Definition, Dialect, Element, Node, Statement, Tree, Value, parse_blocks, split_cards,
 };
 use proptest::prelude::*;
 
 fn read(text: &str) -> Tree {
-    let cards = split_cards(SourceId(0), text, false);
+    let cards = split_cards(SourceId(0), text, false, Dialect::Ngspice);
     assert!(cards.diagnostics.is_empty(), "{:?}", cards.diagnostics);
     parse_blocks(&cards.cards)
 }
@@ -290,9 +290,10 @@ fn every_mistake_is_reported() {
 proptest! {
     #[test]
     fn any_text_is_read_without_panic(
-        text in "(\\.subckt|\\.ends|\\.if|\\.endif|\\.param|\\.func|\\.control|\\.end|[-a-dvx0-9 =(){},'\"*+$;/.µ\r\n\t]){0,80}"
+        text in "(\\.subckt|\\.ends|\\.if|\\.endif|\\.param|\\.func|\\.control|\\.end|[-a-dvx0-9 =(){}\\\\,'\"*+$;/.µ\r\n\t]){0,80}",
+        dialect in proptest::sample::select(&Dialect::ALL[..]),
     ) {
-        let cards = split_cards(SourceId(0), &text, true);
+        let cards = split_cards(SourceId(0), &text, true, dialect);
         let tree = parse_blocks(&cards.cards);
         for diagnostic in cards.diagnostics.iter().chain(&tree.diagnostics) {
             prop_assert!(diagnostic.span.start <= diagnostic.span.end);
@@ -300,4 +301,41 @@ proptest! {
             let _ = at(&text, diagnostic.span);
         }
     }
+}
+
+fn tree_as(dialect: Dialect, text: &str) -> Tree {
+    parse_blocks(&split_cards(SourceId(0), text, false, dialect).cards)
+}
+
+#[test]
+fn hspice_quotes_expressions_twice() {
+    let text = "R1 a 0 \"2*x\"\n.param y=\"1+2\"\n.include \"a b\"\n";
+    let tree = tree_as(Dialect::Hspice, text);
+    assert!(tree.diagnostics.is_empty(), "{:?}", tree.diagnostics);
+    let [Node::Statement(Statement::Element(r1)), _, Node::Statement(Statement::Command(include))] =
+        &tree.nodes[..]
+    else {
+        panic!("{:?}", tree.nodes);
+    };
+    assert!(matches!(r1.args[2], Arg::Value(Value::Expr(_))));
+    assert!(matches!(&include.args[0], Arg::Value(Value::Text(name, _)) if name == "a b"));
+    assert!(matches!(
+        &tree_as(Dialect::Ngspice, text).nodes[0],
+        Node::Statement(Statement::Element(r1)) if matches!(r1.args[2], Arg::Value(Value::Text(..)))
+    ));
+}
+
+#[test]
+fn pspice_parameters_need_no_equals_sign() {
+    let text = ".PARAM ptemp 27 rval {2*ptemp}\n";
+    assert!(tree_as(Dialect::Pspice, text).diagnostics.is_empty());
+    assert_eq!(tree_as(Dialect::Ngspice, text).diagnostics.len(), 1);
+}
+
+#[test]
+fn digital_ports_of_pspice_are_an_error() {
+    let text = ".subckt nand a b OPTIONAL: DPWR=$G_DPWR PARAMS: x=1\n.ends\n";
+    let codes: Vec<_> =
+        tree_as(Dialect::Pspice, text).diagnostics.iter().map(|problem| problem.code).collect();
+    assert_eq!(codes, ["E0304"]);
 }

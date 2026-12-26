@@ -9,7 +9,7 @@ use std::io::{Error, ErrorKind, Read, Result};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use ohmic_base::CancelToken;
+use ohmic_base::{CancelToken, Dialect};
 
 /// Largest file in bytes. This also keeps positions within 32 bits.
 pub(crate) const MAX_BYTES: u64 = 256 << 20;
@@ -25,6 +25,13 @@ pub trait NetlistFiles: Debug + Send + Sync {
     /// folder of the file that names it. The result identifies the file: two
     /// paths to one file must give the same.
     fn locate(&self, path: &Path) -> Result<PathBuf>;
+
+    /// Finds a file whose name differs from that of `path` only by upper and
+    /// lower case, as programs on Windows do. By default there is none.
+    fn locate_any_case(&self, path: &Path) -> Option<PathBuf> {
+        let _ = path;
+        None
+    }
 
     /// Reads a file that [`locate`](Self::locate) found.
     fn read(&self, identity: &Path) -> Result<Vec<u8>>;
@@ -42,6 +49,19 @@ pub struct AnyFile;
 impl NetlistFiles for AnyFile {
     fn locate(&self, path: &Path) -> Result<PathBuf> {
         path.canonicalize()
+    }
+
+    fn locate_any_case(&self, path: &Path) -> Option<PathBuf> {
+        let (folder, name) = (path.parent()?, path.file_name()?);
+        let folder = if folder.as_os_str().is_empty() { Path::new(".") } else { folder };
+        let mut found: Vec<_> = std::fs::read_dir(folder)
+            .ok()?
+            .filter_map(|entry| Some(entry.ok()?.path()))
+            .filter(|other| other.file_name().is_some_and(|other| other.eq_ignore_ascii_case(name)))
+            .collect();
+        // The order in a folder is not fixed.
+        found.sort();
+        found.first()?.canonicalize().ok()
     }
 
     fn read(&self, identity: &Path) -> Result<Vec<u8>> {
@@ -125,13 +145,16 @@ pub struct LoadContext {
     pub limits: LoadLimits,
     /// Stops the loading when cancelled, which is then reported as an error.
     pub cancel: CancelToken,
+    /// The program that the netlist was written for. Without one, the netlist
+    /// decides with `.options dialect=...`, or else it is that of ngspice.
+    pub dialect: Option<Dialect>,
 }
 
 /// Reads any file, for netlists of the person who runs the program.
 impl Default for LoadContext {
     fn default() -> Self {
         let cancel = CancelToken::default();
-        Self { files: Arc::new(AnyFile), limits: LoadLimits::default(), cancel }
+        Self { files: Arc::new(AnyFile), limits: LoadLimits::default(), cancel, dialect: None }
     }
 }
 

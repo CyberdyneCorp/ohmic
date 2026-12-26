@@ -123,7 +123,8 @@ impl Evaluation {
 
     /// Evaluates every device of `batches` once.
     pub(crate) fn run(&mut self, batches: &[Box<dyn DeviceBatch>], cx: &EvalContext<'_>) {
-        self.run_with(batches, cx, None);
+        self.begin(cx.state);
+        self.add(batches, cx);
     }
 
     /// The same, adding up `f`, `g` and `c` with all digits as well, from the
@@ -134,20 +135,30 @@ impl Evaluation {
         cx: &EvalContext<'_>,
         details: Details<'_>,
     ) {
-        self.run_with(batches, cx, Some(details));
+        self.begin(cx.state);
+        self.add_with(batches, cx, Some(details));
     }
 
-    fn run_with(
+    /// Clears the results. `state` is that of the last iteration.
+    pub(crate) fn begin(&mut self, state: &[f64]) {
+        for array in [&mut self.f, &mut self.flow, &mut self.q, &mut self.g, &mut self.c] {
+            array.fill(0.0);
+        }
+        self.next_state.copy_from_slice(state);
+        self.limited = false;
+    }
+
+    /// Adds the contributions of `batches`.
+    pub(crate) fn add(&mut self, batches: &[Box<dyn DeviceBatch>], cx: &EvalContext<'_>) {
+        self.add_with(batches, cx, None);
+    }
+
+    fn add_with(
         &mut self,
         batches: &[Box<dyn DeviceBatch>],
         cx: &EvalContext<'_>,
         mut details: Option<Details<'_>>,
     ) {
-        for array in [&mut self.f, &mut self.flow, &mut self.q, &mut self.g, &mut self.c] {
-            array.fill(0.0);
-        }
-        self.next_state.copy_from_slice(cx.state);
-        self.limited = false;
         let (q, charges) = self.q.split_at_mut(self.part.len());
         for batch in batches {
             self.part.fill(0.0);

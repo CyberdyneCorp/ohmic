@@ -200,14 +200,16 @@ struct Submission {
     files: BTreeMap<String, String>,
     #[serde(default)]
     parameters: BTreeMap<String, Number>,
+    #[serde(default)]
+    dialect: Option<String>,
 }
 
 async fn submit(
     State(app): Shared,
     submission: Result<Json<Submission>, JsonRejection>,
 ) -> ApiResult<Response> {
-    let Json(Submission { name, analyses, netlist, files, parameters }) = submission?;
-    let source = Source { netlist, files, parameters };
+    let Json(Submission { name, analyses, netlist, files, parameters, dialect }) = submission?;
+    let source = Source { netlist, files, parameters, dialect };
     if name.as_ref().is_some_and(|name| name.len() > LONGEST_NAME) {
         return Err(ApiError::bad_request("the name is too long"));
     }

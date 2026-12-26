@@ -31,6 +31,15 @@ pub use touchstone::write_touchstone;
 /// one tone, then the products of two at `f1+f2`, `f1-f2` and `2 f1-f2`.
 pub const DISTORTION: [&str; 5] = ["disto2", "disto3", "distosum", "distodiff", "distoim3"];
 
+/// The analysis names of the tables of `.pss`: the waveforms over one period,
+/// their harmonics, and the accuracy and stability of both.
+pub const SHOOTING: [&str; 3] = ["pss", "pssfreq", "pssinfo"];
+
+/// The analysis names of the tables of `.hb`: the harmonics or the products of
+/// two tones, with one tone the waveforms over one period, and the estimated
+/// errors, which are single values.
+pub const BALANCE: [&str; 3] = ["hb", "hbtime", "hberror"];
+
 /// What a column measures, which sets its unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -104,13 +113,14 @@ pub struct TableInfo {
 
 impl TableInfo {
     /// Whether the first column is the scale the others depend on. Operating
-    /// points, transfer functions, poles and zeros, integrated noise and
-    /// sensitivities at DC are single points without one.
+    /// points, transfer functions, poles and zeros, integrated noise,
+    /// sensitivities at DC and the quality of a periodic state are single points without one.
     #[must_use]
     pub fn has_scale(&self) -> bool {
         let Some(first) = self.variables.first() else { return false };
         match self.analysis {
             "op" | "tf" | "pz" | raw::INTEGRATED_NOISE => false,
+            name if name == SHOOTING[2] || name == BALANCE[2] => false,
             "sens" => first.quantity == Quantity::Frequency,
             _ => true,
         }
@@ -122,6 +132,8 @@ impl TableInfo {
         match self.analysis {
             raw::INTEGRATED_NOISE => "noise",
             name if DISTORTION.contains(&name) => "disto",
+            name if SHOOTING.contains(&name) => SHOOTING[0],
+            name if BALANCE.contains(&name) => BALANCE[0],
             name => name,
         }
     }

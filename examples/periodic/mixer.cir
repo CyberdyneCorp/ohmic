@@ -1,0 +1,20 @@
+Diode mixer with two tones
+* A strong signal at 100 MHz switches the diode, which mixes a weak one at 90.7 MHz
+* down to 9.3 MHz. A transient analysis has to cover the common period, 10 us.
+*
+* Expected, and the same in ngspice: 8.22 mV at 9.3 MHz from 20 mV at 90.7 MHz.
+*
+* Try: ohmic run examples/periodic/mixer.cir
+* Settled: .tran 0.1n 11u 1u 0.1n
+
+Vlo lo 0 sin(0.3 0.8 100meg)
+Vrf rf lo sin(0 20m 90.7meg)
+Rs rf a 50
+D1 a out dm
+Rl out 0 300
+Cl out 0 20p
+.model dm d(is=1e-12 n=1.1 rs=5 cjo=1p)
+.hb 100meg 16 f2=90.7meg harmonics2=3
+.print hb v(out)
+.meas hb if find vm(out) at=9.3meg
+.end

@@ -1,0 +1,117 @@
+//! Tolerances and limits that both methods share.
+
+use ohmic_base::{SimError, SimResult};
+use ohmic_device::{Circuit, GateChargeModel, Options, UnknownKind};
+
+/// The tolerances inside a period as a share of those the user asks for.
+///
+/// The outer iteration sees the errors of the inner one as noise, and cannot
+/// converge below it. Newton's method gains these digits in about one step.
+pub const INNER_SHARE: f64 = 1e-3;
+
+/// Most numbers that the samples of a period may hold, which is 2 GiB.
+pub const MOST_VALUES: usize = 1 << 28;
+
+/// How small an error has to be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tolerances {
+    /// Share of the value.
+    pub relative: f64,
+    /// Volts that never matter.
+    pub voltage: f64,
+    /// Amperes that never matter.
+    pub current: f64,
+}
+
+impl Tolerances {
+    /// Those of `.options`.
+    #[must_use]
+    pub const fn new(options: &Options) -> Self {
+        Self { relative: options.reltol, voltage: options.vntol, current: options.abstol }
+    }
+
+    /// The error allowed for an unknown whose largest value is `size`.
+    #[must_use]
+    pub fn of_unknown(&self, kind: UnknownKind, size: f64) -> f64 {
+        let floor = match kind {
+            UnknownKind::Voltage | UnknownKind::Digital => self.voltage,
+            UnknownKind::Current => self.current,
+        };
+        self.relative * size + floor
+    }
+
+    /// The error allowed in the equation of an unknown, where currents or
+    /// voltages of the total size `flow` meet. The equation of a node sums
+    /// currents, that of a branch voltages.
+    #[must_use]
+    pub fn of_equation(&self, kind: UnknownKind, flow: f64) -> f64 {
+        let floor = match kind {
+            UnknownKind::Voltage | UnknownKind::Digital => self.current,
+            UnknownKind::Current => self.voltage,
+        };
+        self.relative * flow + floor
+    }
+}
+
+/// The copy of a circuit that an analysis of a period works on.
+///
+/// Meyer's gate charge depends on the path of the voltages, so it need not
+/// return to its start after a period. The copy uses the charge that depends on
+/// the present voltages alone. Circuits with parts
+/// that have events are refused.
+pub fn prepare(circuit: &Circuit) -> SimResult<Circuit> {
+    if circuit.events.is_some() {
+        let message = "`.pss` and `.hb` do not support digital parts, bridges, code models with \
+                       a memory such as `delay`, and transmission lines";
+        return Err(SimError::Request(message.to_owned()));
+    }
+    ohmic_engine::toolkit::validate(circuit)?;
+    let mut copy = circuit.clone();
+    if copy.options.gate_charge != GateChargeModel::Conserving {
+        copy.options.gate_charge = GateChargeModel::Conserving;
+        for batch in &mut copy.batches {
+            batch.set_temperature(&copy.options)?;
+        }
+    }
+    Ok(copy)
+}
+
+/// The same circuit with the tolerances for steps inside a period.
+#[must_use]
+pub fn tightened(circuit: &Circuit) -> Circuit {
+    let mut copy = circuit.clone();
+    for tolerance in [&mut copy.options.reltol, &mut copy.options.vntol, &mut copy.options.abstol] {
+        *tolerance *= INNER_SHARE;
+    }
+    copy
+}
+
+/// Fails when the samples of a period would take too much memory. Call it
+/// before anything is allocated.
+pub fn check_storage(circuit: &Circuit, points: usize) -> SimResult<()> {
+    let topology = &circuit.topology;
+    // Unknown, current, flow and charge; state twice; two derivatives.
+    let each = 4 * topology.unknowns.len() + 2 * topology.states + 2 * topology.entries.len();
+    if points.checked_mul(each).is_some_and(|values| values <= MOST_VALUES) {
+        return Ok(());
+    }
+    Err(SimError::Request(format!(
+        "{points} points of a circuit with {} unknowns take too much memory; ask for fewer \
+         points or harmonics",
+        topology.unknowns.len() - 1
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn floors_follow_the_unit() {
+        let tolerances = Tolerances { relative: 0.1, voltage: 2.0, current: 3.0 };
+        assert_eq!(tolerances.of_unknown(UnknownKind::Voltage, 10.0), 3.0);
+        assert_eq!(tolerances.of_unknown(UnknownKind::Current, 10.0), 4.0);
+        assert_eq!(tolerances.of_equation(UnknownKind::Voltage, 10.0), 4.0);
+        assert_eq!(tolerances.of_equation(UnknownKind::Current, 10.0), 3.0);
+    }
+}

@@ -9,10 +9,16 @@ large errors from a small shift in time. Decks in a folder named `oscillators`
 are compared by frequency, swing and mean over the last quarter instead, and
 fail when they do not oscillate. Decks whose analyses are all in a script are
 compared by what they print.
+
+ngspice finds no periodic steady states, unless it was built for it. A deck for
+`.pss` or `.hb` therefore names a long transient in a comment, `* Settled: .tran
+...`, from which the harmonics follow. What it keeps, from start to stop, has to be
+whole periods; for an oscillator, several.
 """
 
 import argparse
 import bisect
+import cmath
 import math
 import os
 import re
@@ -23,6 +29,10 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+
+# The settings of ngspice that read a whole deck in another dialect.
+BEHAVIORS = {"pspice": "psa", "ltspice": "lta", "hspice": "hsa"}
 
 
 def read_raw(path):
@@ -139,15 +149,92 @@ def script_error(source, ohmic, ngspice, folder):
     return [("script", len(ours), worst, place)], ""
 
 
+def follow_dialect(lines, folder):
+    """Set ngspice to the dialect that `.options dialect=` names in the deck."""
+    named = (re.match(r"\.opt\w*\s.*\bdialect\s*=\s*(\w+)", line.lower()) for line in lines)
+    dialect = next((found[1] for found in named if found), None)
+    if dialect in BEHAVIORS:
+        (Path(folder) / ".spiceinit").write_text(f"set ngbehavior={BEHAVIORS[dialect]}\n")
+
+
+def amplitude(times, values, frequency):
+    """Return the complex amplitude of one harmonic by the trapezoidal rule."""
+    turn = [cmath.exp(-2j * math.pi * frequency * t) * y for t, y in zip(times, values)]
+    area = sum((turn[k] + turn[k - 1]) / 2 * (times[k] - times[k - 1]) for k in range(1, len(times)))
+    return area / (times[-1] - times[0])
+
+
+def whole_periods(times, values, frequency):
+    """Return the points between the first and last rise, and the periods there."""
+    middle = (max(values) + min(values)) / 2
+    rises = [k for k in range(1, len(times)) if values[k - 1] < middle <= values[k]]
+    first, last = rises[0], rises[-1]
+    return first, last, round((times[last] - times[first]) * frequency)
+
+
+def harmonics_error(names, columns, transient, signals, is_oscillator):
+    """Compare amplitudes with those of a settled transient of ngspice."""
+    their_names, their_columns = transient
+    theirs = {canonical(n): c for n, c in zip(their_names, their_columns)}
+    frequencies, times = [f.real for f in columns[0]], theirs["time"]
+    first, last, scale, worst = 0, len(times) - 1, 1.0, (0.0, "")
+    if is_oscillator:
+        first, last, periods = whole_periods(times, theirs[signals[0]], frequencies[1])
+        scale = periods / (times[last] - times[first]) / frequencies[1]
+        worst = (abs(scale - 1), "frequency")
+    window = slice(first, last + 1)
+    for name in signals:
+        ours = columns[[canonical(n) for n in names].index(name)]
+        t, y = times[window], theirs[name][window]
+        # A window that is not quite whole periods shows less without the mean.
+        mean = amplitude(t, y, 0.0)
+        moving = [value - mean.real for value in y]
+        expected = [mean, *(2 * amplitude(t, moving, f * scale) for f in frequencies[1:])]
+        if is_oscillator:  # its phase means nothing
+            ours, expected = [list(map(abs, values)) for values in (ours, expected)]
+        size = max(map(abs, expected[1:]))
+        worst = max(worst, max((abs(a - b) / size, name) for a, b in zip(ours, expected)))
+    return len(signals), *worst
+
+
+def steady_error(source, settled, ohmic, ngspice, folder):
+    """Run `.pss` and `.hb` in Ohmic, and the settled transient in ngspice."""
+    lines = source.read_text().splitlines()
+    requests = (".pss", ".hb", ".step", ".meas", ".print", ".end")
+    others = [line for line in lines if not line.lower().startswith(requests)]
+    ours, theirs = (Path(folder) / f"{source.stem}.{name}.raw" for name in ("ohmic", "ngspice"))
+    deck = Path(folder) / source.name
+    deck.write_text("\n".join([*others, ".options reltol=1e-6", settled, ".end"]) + "\n")
+    subprocess.run([ohmic, "run", "-q", "-o", ours, source], capture_output=True, timeout=60)
+    subprocess.run([ngspice, "-b", "-r", theirs, deck], capture_output=True, timeout=60)
+    for program, out in (("ohmic", ours), ("ngspice", theirs)):
+        if not out.exists() or out.stat().st_size == 0:
+            return None, f"{program} gave no results"
+    signals = next(line.split()[2:] for line in lines if line.lower().startswith(".print"))
+    is_oscillator = any("osc=" in line for line in lines if line.startswith(".hb"))
+    found, transient = read_raw(ours), read_raw(theirs)["transient"]
+    results = []
+    for kind, label in (("frequency", "pss"), ("harmonic", "hb")):
+        if kind in found:
+            results.append((label, *harmonics_error(*found[kind], transient, signals, is_oscillator)))
+    return results, ""
+
+
 def run_deck(source, ohmic, ngspice, folder):
     # Without output filters both programs report every signal.
     hidden = (".save", ".print", ".plot")
     lines = source.read_text().splitlines()
+    settled = next((line.split(":", 1)[1].strip() for line in lines if line.startswith("* Settled:")), None)
+    if settled:
+        return source.name, *steady_error(source, settled, ohmic, ngspice, tempfile.mkdtemp(dir=folder))
+    if any(line.lower().split()[:1] in (["pss"], ["hb"]) for line in lines):
+        return source.name, None, "the script needs `pss`, which ngspice lacks"
     requests = (".op", ".dc", ".ac", ".tran", ".noise", ".tf", ".sens", ".pz", ".sp", ".disto")
     if ".control" in map(str.lower, lines) and not any(line.lower().startswith(requests) for line in lines):
         return source.name, *script_error(source.resolve(), ohmic, ngspice, folder)
     # Decks in different directories may share a name.
     folder = tempfile.mkdtemp(dir=folder)
+    follow_dialect(lines, folder)
     deck = Path(folder) / source.name
     deck.write_text("\n".join(line for line in lines if not line.lower().startswith(hidden)) + "\n")
     outputs = []

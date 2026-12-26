@@ -74,6 +74,7 @@ Tables that a failed or cancelled job finished stay available. The last one then
 | `netlist` | The text. As always in SPICE, the first line is the title |
 | `files` | Texts for `.include` and `.lib`, by relative path |
 | `parameters` | Values for top-level `.param` names, as numbers or text such as `"4.7k"` |
+| `dialect` | The program that the netlist was written for: `"ngspice"`, `"hspice"`, `"pspice"` or `"ltspice"`. See [dialects](dialects.md) |
 | `name` | For your own use. Only for jobs |
 | `analyses` | Run only these, such as `["tran"]`. Only for jobs |
 
@@ -207,7 +208,7 @@ room runs out, the oldest finished jobs are forgotten first.
 **What the limits do not cover:**
 
 - A job notices that it should stop between steps of its work. One factorisation of a large matrix, or
-  `.pz` and `.sens` on a large circuit, finishes first.
+  `.pz` and `.sens` on a large circuit, finishes first. `.pss` checks within its own factorisations.
 - The limits for results count the numbers. The memory in use can be about twice that, and the
   circuits themselves come on top. Run the server in a container or service with a memory limit when strangers use it.
 - The sweep points of one job run one after another. Submit several jobs to use several cores.

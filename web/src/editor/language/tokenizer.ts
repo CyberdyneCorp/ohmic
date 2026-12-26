@@ -47,12 +47,17 @@ export interface LineState {
   readonly open: string;
   /** Whether the rest of the statement is an expression without quotes. */
   readonly expression: boolean;
+  /** Whether the netlist chose the dialect of another program. */
+  readonly foreign: boolean;
 }
+
+/** The colours know the language of ngspice only, so in others nothing looks wrong. */
+const FOREIGN = /^\s*\.opt\w*\s(?:.*\s)?dialect\s*=\s*(?:hspice|pspice|ltspice)\b/i;
 
 export function startState(hasTitle: boolean): LineState {
   return {
     ...{ title: hasTitle, mode: "statements", keyword: "" },
-    ...{ count: 0, open: "", expression: false },
+    ...{ count: 0, open: "", expression: false, foreign: false },
   };
 }
 
@@ -87,9 +92,14 @@ export function tokenizeLine(line: string, state: LineState): { tokens: Token[];
   }
   if (word === ".control") return { tokens: whole("command"), state: { ...state, mode: "script" } };
   if (word === ".end") return { tokens: whole("command"), state: { ...state, mode: "ended" } };
-  const lexer = new Lexer(line, state);
+  const lexer = new Lexer(line, { ...state, foreign: state.foreign || FOREIGN.test(line) });
   lexer.run();
-  return { tokens: lexer.tokens, state: lexer.state };
+  const { tokens, state: next } = lexer;
+  if (!next.foreign) return { tokens, state: next };
+  return {
+    tokens: tokens.map((token) => (token.style === "invalid" ? { ...token, style: "name" } : token)),
+    state: next,
+  };
 }
 
 function scriptTokens(line: string): Token[] {

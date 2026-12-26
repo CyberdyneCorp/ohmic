@@ -2,10 +2,10 @@
 
 use std::ops::Range;
 
-use ohmic_base::{Diagnostic, Span};
+use ohmic_base::{Diagnostic, Dialect, Span};
 
 use super::operator::{Binary, Unary};
-use super::{Expr, Node, NodeId, NodeKind};
+use super::{Expr, Node, NodeId, NodeKind, dialect};
 use crate::card::Card;
 use crate::code;
 
@@ -17,15 +17,22 @@ const MAX_NESTING: usize = 200;
 pub(crate) enum Origin<'a> {
     /// The text of a card.
     Card(&'a Card),
-    /// Text of the given length at a span.
-    Flat(Span, usize),
+    /// Text of the given length and dialect at a span.
+    Flat(Span, usize, Dialect),
 }
 
 impl Origin<'_> {
+    fn dialect(&self) -> Dialect {
+        match self {
+            Self::Card(card) => card.dialect(),
+            Self::Flat(_, _, dialect) => *dialect,
+        }
+    }
+
     pub(crate) fn span(&self, range: Range<usize>) -> Span {
         match self {
             Self::Card(card) => card.span(range),
-            Self::Flat(span, length) => {
+            Self::Flat(span, length, _) => {
                 // Joined lines are shorter or longer than their source, so
                 // positions inside them are unknown.
                 if (span.end - span.start) as usize != *length {
@@ -42,8 +49,7 @@ impl Origin<'_> {
 pub(super) fn parse_all(text: &str, origin: &Origin<'_>) -> Result<Expr, Diagnostic> {
     let (expr, end) = parse_prefix(text, 0, origin)?;
     if end < text.len() {
-        let parser =
-            Parser { text, at: end, origin, nodes: Vec::new(), nesting: 0, single_equals: false };
+        let parser = Parser::new(text, end, origin, false);
         return Err(parser.error("expected an operator"));
     }
     Ok(expr)
@@ -74,15 +80,15 @@ fn parse(
     origin: &Origin<'_>,
     single_equals: bool,
 ) -> Result<(Expr, usize), Diagnostic> {
-    let mut parser =
-        Parser { text, at: start, origin, nodes: Vec::new(), nesting: 0, single_equals };
+    let mut parser = Parser::new(text, start, origin, single_equals);
     parser.skip_space();
     // The root is the node pushed last.
     parser.ternary()?;
-    Ok((Expr { nodes: parser.nodes }, parser.at))
+    Ok((Expr { nodes: parser.nodes, dialect: parser.dialect }, parser.at))
 }
 
 struct Parser<'a> {
+    dialect: Dialect,
     text: &'a str,
     at: usize,
     origin: &'a Origin<'a>,
@@ -113,13 +119,19 @@ const OPERATORS: [(&str, u8, Binary); 15] = [
 
 type Parsed = Result<NodeId, Diagnostic>;
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
+    fn new(text: &'a str, at: usize, origin: &'a Origin<'a>, single_equals: bool) -> Self {
+        let dialect = origin.dialect();
+        Self { dialect, text, at, origin, nodes: Vec::new(), nesting: 0, single_equals }
+    }
+
     fn ternary(&mut self) -> Parsed {
         self.nested(|parser| {
             let condition = parser.binary(1)?;
             if !parser.take("?") {
                 return Ok(condition);
             }
+            let condition = parser.truth(condition);
             let yes = parser.ternary()?;
             parser.expect(":")?;
             let no = parser.ternary()?;
@@ -137,15 +149,26 @@ impl Parser<'_> {
             }
             let start = self.at;
             self.advance(symbol.len());
-            let right = self.binary(precedence + 1)?;
+            let mut right = self.binary(precedence + 1)?;
             let span = self.origin.span(start..start + symbol.len());
+            if matches!(operator, Binary::And | Binary::Or | Binary::Xor) {
+                (left, right) = (self.truth(left), self.truth(right));
+            }
             left = self.push(NodeKind::Binary(operator, left, right), span);
         }
         Ok(left)
     }
 
+    /// `operand` as a logical value.
+    fn truth(&mut self, operand: NodeId) -> NodeId {
+        let Some(function) = dialect::truth(self.dialect) else { return operand };
+        self.push(NodeKind::Unary(function, operand), self.nodes[operand].span)
+    }
+
     fn peek_operator(&self) -> Option<(&'static str, u8, Binary)> {
-        let known = OPERATORS.into_iter().find(|(symbol, ..)| self.rest().starts_with(symbol));
+        let own = dialect::operators(self.dialect).iter().copied();
+        let mut all = OPERATORS.into_iter().chain(own);
+        let known = all.find(|(symbol, ..)| self.rest().starts_with(symbol));
         let equals = self.single_equals && self.rest().starts_with('=');
         known.or(equals.then_some(("=", 3, Binary::Equal)))
     }
@@ -156,10 +179,14 @@ impl Parser<'_> {
             Some('-') => Some(Unary::Negate),
             Some('+') => None,
             Some('!') => Some(Unary::Not),
+            Some('~') if self.dialect.reads_pspice_models() => Some(Unary::Not),
             _ => return self.power(),
         };
         self.advance(1);
-        let operand = self.nested(Self::unary)?;
+        let mut operand = self.nested(Self::unary)?;
+        if operator == Some(Unary::Not) {
+            operand = self.truth(operand);
+        }
         let span = self.origin.span(start..start + 1);
         Ok(match operator {
             Some(operator) => self.push(NodeKind::Unary(operator, operand), span),
@@ -172,13 +199,15 @@ impl Parser<'_> {
         let mut base = self.primary()?;
         loop {
             let start = self.at;
-            if !(self.take("**") || self.take("^")) {
+            // `^` is logical in some dialects.
+            let has_caret = dialect::operators(self.dialect).is_empty();
+            if !(self.take("**") || has_caret && self.take("^")) {
                 return Ok(base);
             }
             let signed = matches!(self.peek(), Some('-' | '+' | '!'));
             let exponent = if signed { self.unary()? } else { self.primary()? };
             let span = self.origin.span(start..start + 1);
-            base = self.push(NodeKind::Binary(Binary::Power, base, exponent), span);
+            base = self.push(NodeKind::Binary(dialect::power(self.dialect), base, exponent), span);
         }
     }
 
@@ -189,6 +218,7 @@ impl Parser<'_> {
             Some('\'') => self.enclosed('\'', "'"),
             Some('0'..='9' | '.') => self.number(),
             Some(c) if is_name_start(c) => self.name(),
+            Some('"') if self.dialect == Dialect::Hspice => self.enclosed('"', "\""),
             Some('"') => Err(self.error("text in double quotes is not an expression")),
             _ => Err(self.error("expected a number, a name or `(`")),
         }
@@ -219,7 +249,7 @@ impl Parser<'_> {
         length += word_length(&self.rest()[length..]);
         let word = &self.rest()[..length];
         let span = self.origin.span(self.at..self.at + length);
-        let value = crate::parse_number(word).ok_or_else(|| {
+        let value = self.dialect.parse_number(word).ok_or_else(|| {
             Diagnostic::error(code::BAD_NUMBER, format!("`{word}` is not a number"), span)
         })?;
         let is_plain =
@@ -337,7 +367,8 @@ impl Parser<'_> {
             Some(c) => format!("{expected}, found `{c}`"),
             None => format!("{expected}, but the expression ends here"),
         };
-        Diagnostic::error(code::EXPRESSION_SYNTAX, found, self.here())
+        let error = Diagnostic::error(code::EXPRESSION_SYNTAX, found, self.here());
+        dialect::with_hint(error, self.peek(), self.dialect)
     }
 }
 

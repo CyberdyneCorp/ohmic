@@ -2,13 +2,14 @@
 
 mod analysis;
 mod output;
+mod periodic;
 mod settings;
 mod small_signal;
 mod step;
 
 use std::sync::Arc;
 
-use ohmic_base::{Span, Unknown};
+use ohmic_base::{Dialect, Span, Unknown};
 use ohmic_device::AnalysisSpec;
 use ohmic_syntax::{Command, Statement, Value};
 
@@ -24,6 +25,8 @@ pub(crate) struct Requests {
     pub(crate) title: Option<String>,
     pub(crate) nodesets: Vec<(Unknown, f64)>,
     pub(crate) initial_conditions: Vec<(Unknown, f64)>,
+    /// Where the first `.ic` is.
+    initial_voltages: Option<Span>,
     pub(crate) analyses: Vec<AnalysisSpec>,
     pub(crate) measures: Vec<(String, Span)>,
     pub(crate) saves: Vec<Save>,
@@ -39,17 +42,25 @@ pub(crate) struct Requests {
 
 /// Statements of SPICE and its relatives that ask for something this program
 /// cannot do. Running the rest would leave the request unanswered.
-const UNSUPPORTED: [&str; 12] = [
-    "fourier", "fft", "pss", "hb", "mc", "wcase", "data", "alter", "del", "lin", "ako", "savebias",
-];
+const UNSUPPORTED: [&str; 10] =
+    ["fourier", "fft", "mc", "wcase", "data", "alter", "del", "lin", "ako", "savebias"];
 
 /// Statements that only affect how results are shown.
 const COSMETIC: [&str; 4] = ["width", "probe", "backanno", "wave"];
+
+/// Statements of HSPICE that hide a part of the netlist from its listing.
+const LISTING: [&str; 4] = ["protect", "prot", "unprotect", "unprot"];
+
+/// The analyses that a `.meas` can name.
+const MEASURED: [&str; 9] = ["op", "dc", "ac", "tran", "noise", "tf", "sens", "pz", "sp"];
 
 impl Elaborator {
     /// Takes note of a statement, or reports that it is not known.
     pub(crate) fn command(&mut self, scope: ScopeId, command: &Command) {
         let name = command.name.text.as_str();
+        if self.scopes.dialect == Dialect::Hspice && LISTING.contains(&name) {
+            return;
+        }
         let is_main = self.scopes[scope].caller.is_none();
         match name {
             "ic" | "nodeset" => {}
@@ -57,7 +68,7 @@ impl Elaborator {
             "options" | "option" | "opt" | "temp" | "global" if is_main => return,
             "op" | "dc" | "tran" | "ac" | "noise" | "meas" | "measure" | "save" | "print"
             | "plot" | "four" | "step" | "title" => {}
-            "tf" | "sens" | "pz" | "sp" | "disto" => {}
+            "tf" | "sens" | "pz" | "sp" | "disto" | "pss" | "hb" => {}
             "options" | "option" | "opt" | "temp" | "global" => {}
             _ if UNSUPPORTED.contains(&name) => {
                 let message = format!("`.{name}` is not supported");
@@ -87,6 +98,7 @@ impl Elaborator {
                 "ic" | "nodeset" => self.initial_voltages(scope, &command),
                 "op" | "dc" | "tran" | "ac" | "noise" => self.analysis(scope, &command),
                 "tf" | "sens" | "pz" | "sp" | "disto" => self.small_signal(scope, &command),
+                "pss" | "hb" => self.periodic(scope, &command),
                 "step" => self.step(scope, &command),
                 "four" => self.fourier(scope, &command),
                 "save" | "print" | "plot" => self.save(scope, &command),
@@ -100,7 +112,45 @@ impl Elaborator {
                 }
             };
         }
+        self.complete_measures();
+        self.warn_of_initial_voltages();
         self.check_needs();
+    }
+
+    /// Adds the analysis that `LTspice` and HSPICE let a `.meas` leave out: the
+    /// last one of the netlist.
+    fn complete_measures(&mut self) {
+        if !matches!(self.scopes.dialect, Dialect::Ltspice | Dialect::Hspice) {
+            return;
+        }
+        let Some(last) = self.requests.analyses.last() else { return };
+        for (text, _) in &mut self.requests.measures {
+            let first = text.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
+            if !MEASURED.contains(&first.as_str()) && !first.starts_with("disto") {
+                *text = format!("{} {text}", last.name());
+            }
+        }
+    }
+
+    /// `PSpice` and HSPICE hold the voltages of `.ic` in every operating point,
+    /// but here only a transient analysis does.
+    fn warn_of_initial_voltages(&mut self) {
+        let holds = matches!(self.scopes.dialect, Dialect::Pspice | Dialect::Hspice);
+        let is_other =
+            |analysis: &&AnalysisSpec| !matches!(analysis.name(), "tran" | "dc" | "disto");
+        let analyses = &self.requests.analyses;
+        // Without a statement the operating point is computed.
+        let other = if analyses.is_empty() {
+            "op"
+        } else if let Some(other) = analyses.iter().find(is_other) {
+            other.name()
+        } else {
+            return;
+        };
+        if let Some(span) = self.requests.initial_voltages.filter(|_| holds) {
+            let message = format!("`.ic` only acts in `.tran`, and not in `.{other}` as it should");
+            self.scopes.warn(code::COMMAND_IGNORED, message, span);
+        }
     }
 
     /// `.ic v(a)=1 v(b)=2` and `.nodeset` with the same form.
@@ -123,6 +173,7 @@ impl Elaborator {
                     }
                 }
                 Ok(unknown) if command.name.text == "ic" => {
+                    self.requests.initial_voltages.get_or_insert(command.name.span);
                     self.requests.initial_conditions.push((unknown, value));
                 }
                 Ok(unknown) => self.requests.nodesets.push((unknown, value)),

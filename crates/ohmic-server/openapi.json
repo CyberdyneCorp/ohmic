@@ -1017,6 +1017,11 @@
        ]
       },
       "description": "Values for top-level `.param` names, as numbers or text such as `4.7k`."
+     },
+     "dialect": {
+      "type": "string",
+      "enum": ["ngspice", "hspice", "pspice", "ltspice"],
+      "description": "The program that the netlist was written for. By default the netlist chooses with `.options dialect=...`, or else it is ngspice."
      }
     },
     "required": [
@@ -1068,6 +1073,11 @@
        ]
       },
       "description": "Values for top-level `.param` names, as numbers or text such as `4.7k`."
+     },
+     "dialect": {
+      "type": "string",
+      "enum": ["ngspice", "hspice", "pspice", "ltspice"],
+      "description": "The program that the netlist was written for. By default the netlist chooses with `.options dialect=...`, or else it is ngspice."
      }
     },
     "required": [

@@ -1,6 +1,6 @@
 //! Operators and built-in functions: values and exact partial derivatives.
 
-use std::f64::consts::LN_10;
+use std::f64::consts::{LN_10, PI};
 
 /// Denominators smaller than this are replaced by it while simulating, so that
 /// a starting guess of zero volts gives a large number instead of infinity.
@@ -46,6 +46,8 @@ pub(crate) enum Unary {
     Ceil,
     /// `nint(x)`: the nearest integer, halves to even.
     Nearest,
+    /// `round(x)`: the nearest integer, halves away from zero.
+    Round,
     /// `int(x)`: the integer part.
     Truncate,
     /// 1 where `x` is not zero, or else 0. The next four are alike.
@@ -54,6 +56,8 @@ pub(crate) enum Unary {
     IsNegative,
     IsNotNegative,
     IsNotPositive,
+    /// 1 where `x` is above 0.5: a logical value of `LTspice`.
+    IsAboveHalf,
 }
 
 /// Operators and functions of two arguments.
@@ -69,6 +73,11 @@ pub(crate) enum Binary {
     Power,
     /// `pwr(x, y)`: `|x|^y` with the sign of `x`.
     SignedPower,
+    /// `|x|^y`.
+    AbsolutePower,
+    /// The real part of `x^y`, which is complex for a negative base with a
+    /// fractional exponent.
+    RealPower,
     Min,
     Max,
     /// `atan2(y, x)`.
@@ -81,6 +90,8 @@ pub(crate) enum Binary {
     NotEqual,
     And,
     Or,
+    /// 1 where exactly one of both is not zero.
+    Xor,
 }
 
 fn truth(condition: bool) -> f64 {
@@ -130,12 +141,14 @@ impl Unary {
             Self::Floor => x.floor(),
             Self::Ceil => x.ceil(),
             Self::Nearest => x.round_ties_even(),
+            Self::Round => x.round(),
             Self::Truncate => x.trunc(),
             Self::IsNotZero => truth(x != 0.0),
             Self::IsPositive => truth(x > 0.0),
             Self::IsNegative => truth(x < 0.0),
             Self::IsNotNegative => truth(x >= 0.0),
             Self::IsNotPositive => truth(x <= 0.0),
+            Self::IsAboveHalf => truth(x > 0.5),
         }
     }
 
@@ -179,12 +192,14 @@ impl Unary {
             | Self::Floor
             | Self::Ceil
             | Self::Nearest
+            | Self::Round
             | Self::Truncate
             | Self::IsNotZero
             | Self::IsPositive
             | Self::IsNegative
             | Self::IsNotNegative
-            | Self::IsNotPositive => 0.0,
+            | Self::IsNotPositive
+            | Self::IsAboveHalf => 0.0,
         }
     }
 
@@ -240,6 +255,13 @@ impl Binary {
             Self::Remainder => a % b,
             Self::Power => a.powf(b),
             Self::SignedPower => a.abs().powf(b) * if a < 0.0 { -1.0 } else { 1.0 },
+            Self::AbsolutePower => a.abs().powf(b),
+            Self::RealPower if a < 0.0 && b.fract() != 0.0 => {
+                // Exactly zero for square roots.
+                let cosine = if b.fract().abs() == 0.5 { 0.0 } else { (PI * b).cos() };
+                a.abs().powf(b) * cosine
+            }
+            Self::RealPower => a.powf(b),
             // `f64::min` and `f64::max` would hide a NaN.
             Self::Min | Self::Max if a.is_nan() || b.is_nan() => f64::NAN,
             Self::Min => a.min(b),
@@ -253,6 +275,7 @@ impl Binary {
             Self::NotEqual => truth(a != b),
             Self::And => truth(a != 0.0 && b != 0.0),
             Self::Or => truth(a != 0.0 || b != 0.0),
+            Self::Xor => truth((a != 0.0) != (b != 0.0)),
         }
     }
 
@@ -263,7 +286,11 @@ impl Binary {
             Self::Divide => a / away_from_zero(b),
             Self::Remainder => a % away_from_zero(b),
             Self::Power if a < 0.0 && b.fract() != 0.0 => 0.0,
-            Self::Power | Self::SignedPower if a == 0.0 && b < 0.0 => TINY.powf(b),
+            Self::Power | Self::SignedPower | Self::AbsolutePower | Self::RealPower
+                if a == 0.0 && b < 0.0 =>
+            {
+                TINY.powf(b)
+            }
             _ => self.exact(a, b),
         }
     }
@@ -284,6 +311,18 @@ impl Binary {
             Self::SignedPower => {
                 (power_slope(a.abs(), b), if a == 0.0 { 0.0 } else { y * a.abs().ln() })
             }
+            Self::AbsolutePower => {
+                let slope = power_slope(a.abs(), b);
+                (
+                    if a < 0.0 { -slope } else { slope },
+                    if a == 0.0 { 0.0 } else { y * a.abs().ln() },
+                )
+            }
+            Self::RealPower if a < 0.0 && b.fract() != 0.0 => {
+                let sine = a.abs().powf(b) * (PI * b).sin();
+                (b * y / a, y * a.abs().ln() - PI * sine)
+            }
+            Self::RealPower => (power_slope(a, b), if a > 0.0 { y * a.ln() } else { 0.0 }),
             Self::Min if a <= b => (1.0, 0.0),
             Self::Max if a >= b => (1.0, 0.0),
             Self::Min | Self::Max => (0.0, 1.0),
@@ -298,7 +337,8 @@ impl Binary {
             | Self::Equal
             | Self::NotEqual
             | Self::And
-            | Self::Or => (0.0, 0.0),
+            | Self::Or
+            | Self::Xor => (0.0, 0.0),
         }
     }
 
@@ -342,6 +382,7 @@ pub(crate) fn is_known_but_unsupported(name: &str) -> bool {
             | "mc"
             | "vec"
             | "var"
+            | "schedule"
     )
 }
 

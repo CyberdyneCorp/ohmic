@@ -135,6 +135,7 @@ fn mistakes_in_a_request_are_explained() {
         ("{\"netlist\": \"t\", \"paramters\": {}}", 422),
         ("{\"netlist\": \"t\", \"parameters\": {\"r\": \"x\"}}", 400),
         ("{\"netlist\": \"t\", \"parameters\": {\"r\": true}}", 422),
+        ("{\"netlist\": \"t\", \"dialect\": \"basic\"}", 400),
     ] {
         for path in ["/v1/jobs", "/v1/check"] {
             let answer = server.request("POST", path, &[json], body.as_bytes());
@@ -151,4 +152,14 @@ fn mistakes_in_a_request_are_explained() {
     }
     assert_eq!(server.get(&format!("{job}/tables/9")).status, 404);
     assert_eq!(server.get("/v1/jobs/00").status, 404);
+}
+
+#[test]
+fn a_request_can_name_the_dialect() {
+    let server = Running::new();
+    let netlist = "t\nR1 a 0 {1 | 0}\n.op\n";
+    for (dialect, valid) in [("ngspice", false), ("pspice", true)] {
+        let body = json!({ "netlist": netlist, "dialect": dialect });
+        assert_eq!(server.post("/v1/check", &body).json()["valid"], valid, "{dialect}");
+    }
 }

@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ohmic_base::CancelToken;
+use ohmic_base::{CancelToken, Dialect};
 use ohmic_control::{
     Console, Ending, Interpreter, Line, Outcome, Permissions, Place, Report, Script, Simulator,
 };
@@ -116,6 +116,10 @@ impl Simulator for Notes {
 
     fn take_warnings(&mut self) -> Vec<String> {
         self.trouble.iter().cloned().collect()
+    }
+
+    fn set_dialect(&mut self, dialect: Dialect) {
+        self.asked.push(format!("dialect {dialect}"));
     }
 
     fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {
@@ -334,13 +338,13 @@ fn changes_reach_the_simulator() {
 
 #[test]
 fn errors_name_the_line_and_the_script_goes_on() {
-    let (report, shown) = run("nosuch\nprint nothing\ntran bad\npss 1k\necho $nope on\n\
+    let (report, shown) = run("nosuch\nprint nothing\ntran bad\nshow 1\necho $nope on\n\
                                quit 7\necho never");
     let expected = [
         "s:1: there is no command `nosuch`",
         "s:2: there is no vector `nothing`",
         "s:3: it is bad",
-        "s:4: the command `pss` of ngspice is not supported",
+        "s:4: the command `show` of ngspice is not supported",
         "s:5: there is no variable `nope`",
     ];
     assert_eq!(shown.errors, expected);

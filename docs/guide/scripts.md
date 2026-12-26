@@ -1,7 +1,7 @@
 # Scripts
 
 A netlist can carry a script between `.control` and `.endc`, in the command language of ngspice.
-`ohmic run` runs it. `examples/script_load_sweep.cir` is a complete example.
+`ohmic run` runs it. `examples/script_load_sweep.cir` is a complete example, and `examples/script_tuning.cir` one with an oscillator.
 
 ```spice deck
 Loop over two resistors
@@ -49,7 +49,7 @@ When results go to standard output as data, the text of the script goes to stand
 
 | Subject | Commands |
 | --- | --- |
-| Analyses | `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens`, `pz`, `sp`, `disto` with the arguments of the dot statement; `run` |
+| Analyses | `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens`, `pz`, `sp`, `disto`, `pss`, `hb` with the arguments of the dot statement; `run` |
 | Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `altermod r2 r = 2k` (the model of a device), `alterparam x = 2` and `alterparam sub x = 2` for a parameter of a subcircuit (need `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing` |
 | Several circuits | `source file` and `circbyline line` add one, `setcirc` lists them and `setcirc 2` chooses one, `remcirc` removes the current one, `mc_source` builds it once more |
 | Blocks | `if` `else` `end`, `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue`, `label name`, `goto name` |
@@ -57,7 +57,7 @@ When results go to standard output as data, the text of the script goes to stand
 | Vectors | `let`, `unlet`, `print`, `print line`, `print col`, `display`, `compose` (`start= stop=` with `step=`, `lin=`, `log=`, `dec=` or `oct=`; `gauss= mean= sd=`; `unif= mean= span=`), `reshape`, `transpose`, `setscale`, `settype` |
 | Functions | `define f(a,b) a+b`, `undefine` |
 | Plots | `setplot`, `destroy`, `linearize`, `fft`, `cutout` (the transient between the vectors `cut-tstart` and `cut-tstop`) |
-| Measurements | `meas` with the arguments of `.meas`, `fourier 1k v(out)` |
+| Measurements | `meas` with the arguments of `.meas` (`meas sp` measures the spectra of `fft`, `pss` and `hb`), `fourier 1k v(out)` |
 | Digital nodes | `eprint a b`: their levels after every change; `edisplay`: how often each one changes; `eprvcd a b > file.vcd`: for waveform viewers, where analog nodes are possible too |
 | Files | `wrs2p file`: the vectors `s_1_1` to `s_2_2` as a Touchstone file; `write`, `wrdata`, `load`, `cd`, `getcwd`; `print` and `echo` take `> file` and `>> file` |
 | End | `quit`, `exit` |
@@ -68,6 +68,9 @@ When results go to standard output as data, the text of the script goes to stand
 
 File names are relative to the directory in which you start `ohmic`, or to the one chosen with `cd`.
 Existing files are replaced, but never the netlist or a file it includes.
+
+`set ngbehavior=ps`, `lt` or `hs`, also with an `a` behind it, sets the [dialect](dialects.md) of the netlists that
+`source` and `circbyline` load after it. The netlist that has the script keeps its own.
 
 `goto` finds labels in the block it is in and in the blocks around that, before or after it.
 
@@ -115,6 +118,9 @@ Variables that ngspice reads work too, among them `numdgt`, `csnumprec`, `width`
 
 Every analysis makes a plot, named `tran1`, `ac2` and so on, with the vectors of its results. Names
 refer to the current plot, which is the newest one unless `setplot` chooses another.
+After `pss` and `hb`, which make several plots, the current one is that with the harmonics. For `pss`, the waveforms are in the
+plot before it and the [quality](analyses.md#shooting) in the one after it: `pss1`, `pss2` and `pss3`. For `hb`, the waveforms
+(only for one tone) and the errors follow.
 `tran1.v(out)` names a vector in any plot. The plot `const` keeps values such as `pi` across analyses:
 `let const.best = 3`. `.csparam name = value` in the netlist puts a value there.
 

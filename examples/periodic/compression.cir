@@ -1,0 +1,29 @@
+Gain compression
+* An amplifier gains less when its signal grows, and makes harmonics. One analysis
+* for each level shows how much.
+*
+* Expected, and the same in ngspice: a gain of 29.03 for 1 mV and of 19.76 for
+* 200 mV, where the second harmonic has a quarter of the fundamental.
+*
+* Try: ohmic run examples/periodic/compression.cir
+* Settled: .tran 0.1n 101u 100u 0.1n
+
+.param level=200m
+Vcc vcc 0 12
+Vin in 0 sin(0 {level} 10meg)
+Cin in b 10n
+R1 vcc b 47k
+R2 b 0 10k
+Q1 c b e qn
+Rc vcc c 2.2k
+R3 e f 50
+Re f 0 1k
+Ce f 0 100n
+.model qn npn(is=1e-15 bf=200 vaf=80 cje=8p cjc=4p tf=0.4n rb=20)
+.step param level list 200m 100m 30m 10m 1m
+.hb 10meg 20
+.print hb v(c)
+.meas hb fund find vm(c) at=10meg
+.meas hb second find vm(c) at=20meg
+.meas hb gain param='fund/level'
+.end

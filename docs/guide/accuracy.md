@@ -39,6 +39,28 @@ The defaults are those of ngspice, which has no `moscharge`. Other ngspice optio
   longer, but only in circuits that need it. Every analysis checks whether it needs them.
   `.pz` cannot use them, and gives a warning instead.
 
+## Transmission lines
+
+Operating points, `.ac` and `.sp` of a [line](netlist.md#transmission-lines) are exact. In `.tran` the waveforms at both ends
+are remembered as straight lines or parabolas between the points, and steps are short enough to keep them within `reltol`
+and `vntol`. The largest errors at any point, for a pulse of 1 V into a line of 1 ns with 200 ohms and 5 pF at its end,
+against the inverse Laplace transform:
+
+| Line | `reltol=1e-3` | `reltol=1e-5` |
+| --- | --- | --- |
+| Lossless, 50 ohms, edges of 0.2 ns | 6e-4 | 3e-5 |
+| The same with 5 ohms in series | 5e-4 | 3e-5 |
+| The same with 100 ohms in series and 5 mS across | 1.4e-3 | 3e-5 |
+
+- **After a corner** of a source, nothing tells how a waveform goes on, and the first step does not depend on `reltol`.
+  A line of `r` and `c` alone takes a current that grows like the square root of time there. This left an error of
+  up to 1.6e-3 for a moment, and only a `max_step` far below the length of the edge reduces it. Away from the edges
+  1e-5 remained.
+- **Echoes** of fast edges between badly matched ends add up their errors. On 30 echoes with edges of 25 ps, 1e-3 left 23 mV
+  and 1e-5 left 0.06 mV at the worst point.
+- **A lossy line** keeps every point that has not arrived at the other end. Many thousand points during one delay take time
+  that grows with their square.
+
 ## BSIM transistors
 
 The [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4) models were compared with ngspice 47 at the bias points of its own

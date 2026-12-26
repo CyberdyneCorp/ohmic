@@ -1,6 +1,8 @@
 //! `D`, `Q`, `J`, `M`, `S` and `W`.
 
-use ohmic_base::Unknown;
+use std::sync::Arc;
+
+use ohmic_base::{Dialect, Unknown};
 use ohmic_device::{ElementKind, ModelCard, ParamValue};
 use ohmic_syntax::Word;
 
@@ -8,6 +10,7 @@ use super::{Accepted, Parts};
 use crate::code;
 use crate::elaborate::Elaborator;
 use crate::link::Link;
+use crate::vendor_model::smooth_switch;
 
 /// What tells the semiconductor devices apart.
 struct Shape {
@@ -85,13 +88,20 @@ fn is_power(model: &ModelCard) -> bool {
     matches!(model.kind.as_str(), "vdmosn" | "vdmosp")
 }
 
+/// The place of the substrate among the nodes of `Q`.
+const SUBSTRATE: usize = 3;
+
 const SWITCH: Accepted = Accepted { numbers: &[], lists: &[], flags: &["on", "off"] };
 
 impl Elaborator {
     /// `D`, `Q`, `J` and `M`.
     pub(super) fn semiconductor(&mut self, mut parts: Parts<'_>) -> Option<()> {
         let Shape { kind, nodes, models, accepted, has_area } = shape(parts.letter);
+        if parts.letter == 'q' && self.scopes.dialect == Dialect::Pspice {
+            parts.args.positional.unbracket(SUBSTRATE);
+        }
         let count = self.count_nodes(&parts, nodes);
+        let names = [0, 1].map(|index| parts.args.positional.word(index).map(str::to_owned));
         let mut terminals: Vec<Unknown> = Vec::with_capacity(count);
         for _ in 0..count {
             let [node] = self.nodes(&mut parts)?;
@@ -103,6 +113,11 @@ impl Elaborator {
         } else {
             self.scopes.model(parts.scope, &model, models)?
         };
+        if let ([Some(first), Some(second)], &[plus, minus]) = (names, &terminals[..])
+            && self.is_ideal_diode(&model)
+        {
+            return self.ideal_diode(parts, [first, second], [plus, minus], &model);
+        }
         let area = match parts.args.positional.peek(0).cloned() {
             Some(value) if has_area && self.scopes.is_numeric(parts.scope, &value) => {
                 parts.args.positional.next();
@@ -111,7 +126,8 @@ impl Elaborator {
             _ => None,
         };
         if parts.letter == 'm' {
-            self.check_nodes(&parts, count, &model)?;
+            self.drop_bulk(&parts, &mut terminals, &model)?;
+            self.check_nodes(&parts, terminals.len(), &model)?;
         }
         let accepted = match ohmic_bsim::instance_names(&model) {
             Some(names) => {
@@ -144,6 +160,27 @@ impl Elaborator {
         // that is where a model that is missing or in bins should be.
         let usual = if parts.letter == 'm' && parts.args.positional.len() > 4 { 4 } else { fewest };
         (fewest..=most).rev().find(is_model).unwrap_or(usual)
+    }
+
+    /// Removes the fourth node that `LTspice` writes for a power MOSFET, too.
+    /// It means nothing there, but it is the source in every usual circuit.
+    fn drop_bulk(
+        &mut self,
+        parts: &Parts<'_>,
+        terminals: &mut Vec<Unknown>,
+        model: &ModelCard,
+    ) -> Option<()> {
+        let &[_, _, source, bulk] = &terminals[..] else { return Some(()) };
+        if self.scopes.dialect != Dialect::Ltspice || !is_power(model) {
+            return Some(());
+        }
+        if bulk != source {
+            let message = "the bulk of a power MOSFET must be the same node as its source";
+            self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
+            return None;
+        }
+        terminals.pop();
+        Some(())
     }
 
     /// Reports an `M` element whose number of nodes does not fit its model.
@@ -180,14 +217,16 @@ impl Elaborator {
                 |word: &Word| self.terminal(parts.scope, &ohmic_syntax::Value::Word(word.clone()));
             let control = [read(&first)?, read(&second)?];
             let link = Link::Nodes(control.into_iter().zip([first, second]).collect());
-            (ElementKind::VoltageSwitch { control }, link, ["sw"])
+            (ElementKind::VoltageSwitch { control }, link, ["sw", "vswitch"])
         } else {
             let link = Link::Current(parts.scope, self.next_word(&mut parts)?);
             // The control is filled in once all elements are known.
-            (ElementKind::CurrentSwitch { control: Unknown::GROUND }, link, ["csw"])
+            (ElementKind::CurrentSwitch { control: Unknown::GROUND }, link, ["csw", "iswitch"])
         };
         let model = self.next_word(&mut parts)?;
         let model = self.scopes.model(parts.scope, &model, &models)?;
+        let is_ltspice = self.scopes.dialect == Dialect::Ltspice;
+        let model = if is_ltspice { Arc::new(smooth_switch(&model)) } else { model };
         let params = self.params(&mut parts, &SWITCH)?;
         if self.scopes[parts.scope].multiplier != 1.0 {
             let message = "a switch cannot be part of a subcircuit with a multiplier `m`";
