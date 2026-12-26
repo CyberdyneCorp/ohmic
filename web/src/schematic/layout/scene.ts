@@ -13,7 +13,7 @@ import type { NodePoint } from "./items";
 import type { Kept } from "./keep";
 import type { Nets } from "./nets";
 import { boxesAt, type Spot } from "./place";
-import type { Part, Plan } from "./plan";
+import { type Part, type Plan, probedPins } from "./plan";
 import type { Terminal } from "./route";
 import { boxesOfProbe, type Strand } from "./tags";
 
@@ -31,7 +31,8 @@ export class Scene {
   readonly pieces: Piece[];
   readonly strands: Marked[];
 
-  constructor({ parts }: Plan, kept: Kept, nets: Nets) {
+  constructor(plan: Plan, kept: Kept, nets: Nets) {
+    const { parts } = plan;
     this.nets = nets;
     this.marks = [...kept.others];
     this.pieces = kept.strands.flatMap(({ wires }) => wires);
@@ -40,9 +41,17 @@ export class Scene {
       pieces: wires,
     }));
     this.#takeRoom(kept);
+    const alone = new Set(
+      parts.flatMap((part, index) => {
+        const old = kept.parts[index];
+        const probed = probedPins(plan, part);
+        const pins = old ? pinsOf(old).filter(({ pin }) => probed.includes(pin)) : [];
+        return pins.map(({ at }) => keyOf(at));
+      }),
+    );
     for (const { node, pins, pieces } of this.strands) {
       const places = [...pins, ...pieces.flatMap(({ from, to }) => [from, to])];
-      this.points.push(...places.map((at) => ({ ...at, node })));
+      this.points.push(...places.map((at) => ({ ...at, node, isAlone: alone.has(keyOf(at)) })));
     }
     // Pins whose wires did not stay are strands of their own.
     const known = new Set(this.strands.flatMap(({ pins }) => pins.map(keyOf)));

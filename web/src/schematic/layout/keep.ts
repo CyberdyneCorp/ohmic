@@ -10,7 +10,7 @@ import type {
   SchematicDocument,
   SchematicWire,
 } from "../../contracts";
-import { pinsText } from "../model/block";
+import { pinsText, sidesOf } from "../model/block";
 import { isElement } from "../model/catalogue";
 import { findNets } from "../model/connectivity";
 import { addStatements, Statements } from "../model/elements";
@@ -39,6 +39,10 @@ export interface Kept {
 
 const isMarker = ({ kind }: SchematicComponent): boolean => kind === "ground" || kind === "label";
 
+/** The pins of a block at each side, however they were typed. */
+const sidesText = (block: SchematicComponent): string =>
+  sidesOf(pinsText(block)).map((side) => side.join(" ")).join("|");
+
 /** Which old component each part is, or `null` if the drawings have too little in common. */
 export function matchParts({ parts }: Plan, old: SchematicDocument): Map<Part, SchematicComponent> | null {
   const elements = old.components.filter(({ kind }) => isElement(kind));
@@ -47,11 +51,11 @@ export function matchParts({ parts }: Plan, old: SchematicDocument): Map<Part, S
   for (const part of parts) {
     const found = byName.get(part.name.toLowerCase());
     if (!found || found.kind !== part.kind) continue;
-    if (part.kind === "block" && pinsText(found) !== pinsText(componentOf(part, ""))) continue;
+    if (part.kind === "block" && sidesText(found) !== sidesText(componentOf(part, ""))) continue;
     matches.set(part, found);
   }
   const isSimilar = matches.size > 0 && 2 * matches.size >= parts.length && 2 * matches.size >= elements.length;
-  return isSimilar && agreement(matches, old) >= 0.5 ? withoutShorts(matches) : null;
+  return isSimilar && agreement(matches, old) > 0.5 ? withoutShorts(matches) : null;
 }
 
 /** Pins that touched may have different nodes now. Then one of the parts has to move. */

@@ -14,7 +14,7 @@ import { keep, matchParts } from "./keep";
 import { namesToLabel } from "./labelled";
 import { placeFor } from "./newcomer";
 import { netsOfParts } from "./nets";
-import type { Plan, Probe } from "./plan";
+import { type Plan, type Probe, probedPins } from "./plan";
 import { type Joined, joinStrands } from "./rejoin";
 import { Scene } from "./scene";
 import { pointsOn, type Tag, Tagger } from "./tags";
@@ -28,7 +28,7 @@ export function changeDrawing(plan: Plan, old: SchematicDocument): SchematicDocu
   const kept = keep(plan, old, matches);
   const scene = new Scene(plan, kept, netsOfParts(plan.parts));
   const parts = plan.parts.map(
-    (part, index) => kept.parts[index] ?? scene.add(part, placeFor(part, scene)),
+    (part, index) => kept.parts[index] ?? scene.add(part, placeFor(part, scene, probedPins(plan, part))),
   );
   const joined = joinStrands(scene, namesToLabel(plan.parts, []));
   const tagger = new Tagger(scene.hard, scene.soft, scene.points, joined.strands);

@@ -19,6 +19,8 @@ export interface PlacedPin extends GridPoint {
 
 export interface NodePoint extends GridPoint {
   node: number;
+  /** Whether a current probe is there, which has to show whose pin it is on. */
+  isAlone?: boolean;
 }
 
 /** A way to draw a part, with its first point at 0,0. */
@@ -205,7 +207,8 @@ function costOfDirection(part: Part, nets: Nets, pins: PlacedPin[], names: strin
   return (Math.abs(fall) < DIFFERENCE ? 0 : Math.min(6, 12 * Math.abs(fall))) + (isRight ? 0 : 5);
 }
 
-export function itemOf(part: Part, nets: Nets): Item {
+/** `probed` are the pins that have a current probe. */
+export function itemOf(part: Part, nets: Nets, probed: string[]): Item {
   const component: SchematicComponent = {
     ...{ id: "", kind: part.kind, name: part.name, values: part.values },
     ...{ at: { x: 0, y: 0 }, rotation: 0, mirrored: false },
@@ -217,12 +220,18 @@ export function itemOf(part: Part, nets: Nets): Item {
     .map((node) => nets.levelOf(node));
   const level = levels.length > 0 ? levels.reduce((sum, one) => sum + one, 0) / levels.length : 0;
   const poses = turnsOf(part, pins.length).map(([rotation, mirrored, cost]) =>
-    poseOf(part, nets, { ...component, rotation, mirrored }, cost),
+    poseOf(part, nets, { ...component, rotation, mirrored }, cost, probed),
   );
   return { part, poses, level };
 }
 
-function poseOf(part: Part, nets: Nets, component: SchematicComponent, turn: number): Pose {
+function poseOf(
+  part: Part,
+  nets: Nets,
+  component: SchematicComponent,
+  turn: number,
+  probed: string[],
+): Pose {
   const shape = shapeOf(component);
   const zero = { ...component, at: { x: 0, y: 0 } };
   const { left, top, right, bottom } = shape.body;
@@ -251,9 +260,10 @@ function poseOf(part: Part, nets: Nets, component: SchematicComponent, turn: num
   );
   const names = shape.pins.map(({ name }) => name);
   cost += costOfDirection(part, nets, pins, names);
+  const places = pins.map((pin, index) => ({ ...pin, isAlone: probed.includes(names[index] ?? "") }));
   return {
     ...{ rotation: component.rotation, mirrored: component.mirrored, pins, marks, cost },
-    points: [...pins, ...joined],
+    points: [...places, ...joined],
     hard: [body, ...marks.flatMap(boxesOfMark)],
     soft: wordBoxes(component),
   };

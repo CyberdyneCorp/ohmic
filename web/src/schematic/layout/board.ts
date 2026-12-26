@@ -36,6 +36,8 @@ export interface Path {
 }
 
 const EPSILON = 1e-6;
+/** Stands for a node at a place that nothing else may share. */
+const ALONE = -1;
 
 export class Board {
   readonly #size: number;
@@ -76,7 +78,7 @@ export class Board {
       const uses = (this.#uses[at] ?? 0) + by;
       this.#uses[at] = uses;
       if (uses === 0) this.#nodes[at] = 0;
-      else if (by > 0) this.#nodes[at] = point.node;
+      else if (by > 0) this.#nodes[at] = point.isAlone ? ALONE : point.node;
     }
     for (const box of hard) {
       this.#squares(box, x, y, (at) => {
@@ -102,7 +104,7 @@ export class Board {
     for (const point of points) {
       const at = this.#index(x + point.x, y + point.y);
       if (this.#uses[at] === 0) cost += (this.#edges[at] ?? 0) * COST.edge;
-      else if (this.#nodes[at] !== point.node) cost += COST.short;
+      else if (this.#nodes[at] !== point.node || point.isAlone) cost += COST.short;
       cost += (this.#solid[at] ?? 0) * COST.hard;
     }
     if (cost > limit) return cost;

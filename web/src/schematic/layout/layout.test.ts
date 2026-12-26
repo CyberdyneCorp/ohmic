@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { SchematicDocument } from "../../contracts";
 import { isHorizontal } from "../model/geometry";
+import { generateNetlist } from "../model/netlist";
 import { changeDrawing } from "./change";
 import { drawPlan, isFaithful } from "./layout";
 import { findCollisions, measure } from "./measure";
@@ -33,6 +34,13 @@ describe("a new drawing", () => {
     // Each has a ground symbol of its own.
     expect(drawing.components.filter(({ kind }) => kind === "ground")).toHaveLength(2);
     expect(measure(drawing)).toMatchObject({ crossings: 0, overlap: 0 });
+  });
+
+  test("keeps other pins away from one with a current probe", () => {
+    const parts = [source, resistor("R1", "in", "a"), resistor("R2", "in", "b"), resistor("R3", "a", "b"), resistor("R4", "b", "0")];
+    const probes = parts.slice(1, 3).map((part) => ({ part, pin: "a" }));
+    const drawing = drawPlan({ ...planWith(parts), probes });
+    expect(generateNetlist(drawing).text).toContain(".save i(v_r1) i(v_r2)");
   });
 
   test.each([1, 2, 5, 10, 20])("of %i random parts connects what belongs together", (count) => {

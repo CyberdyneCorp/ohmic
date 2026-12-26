@@ -26,3 +26,7 @@ export interface Plan {
 }
 
 export const GROUND = "0";
+
+/** The pins of a part that have a current probe. */
+export const probedPins = ({ probes }: Plan, part: Part): string[] =>
+  probes.flatMap((probe) => ("pin" in probe && probe.part === part ? [probe.pin] : []));

@@ -15,14 +15,15 @@ const BEND = 3;
 /** Room that parts keep from wires which they are not connected to. */
 const APART = 0.5;
 
-export function placeFor(part: Part, scene: Scene): Spot {
-  const item = itemOf(part, scene.nets);
+/** `probed` are the pins that have a current probe. */
+export function placeFor(part: Part, scene: Scene, probed: string[]): Spot {
+  const item = itemOf(part, scene.nets, probed);
   const crowd = crowdOf(scene);
-  const taken = new Map(scene.points.map((point) => [keyOf(point), point.node]));
+  const taken = new Map(scene.points.map((point) => [keyOf(point), point]));
   const isShort = ({ pose, x, y }: Spot) =>
     pose.points.some((point) => {
-      const node = taken.get(keyOf({ x: x + point.x, y: y + point.y }));
-      return node !== undefined && node !== point.node;
+      const there = taken.get(keyOf({ x: x + point.x, y: y + point.y }));
+      return there !== undefined && (there.node !== point.node || there.isAlone === true || point.isAlone === true);
     });
   let best: Spot | null = null;
   let least = Number.POSITIVE_INFINITY;
@@ -81,9 +82,8 @@ function aside({ poses }: Item, { hard, soft, pieces }: Scene): Spot {
   const own = [...pose.hard, ...pose.soft];
   const left = Math.min(...(all.length > 0 ? all : own).map((box) => box.left));
   const bottom = Math.max(0, ...all.map((box) => box.bottom));
-  return {
-    pose,
-    x: Math.ceil(left - Math.min(...own.map((box) => box.left))),
-    y: Math.ceil(bottom + 2 - Math.min(...own.map((box) => box.top))),
-  };
+  const x = Math.ceil(left - Math.min(...own.map((box) => box.left)));
+  const y = Math.ceil(bottom + 2 - Math.min(...own.map((box) => box.top)));
+  // Rounding may give -0, which a saved drawing does not have.
+  return { pose, x: x + 0, y: y + 0 };
 }

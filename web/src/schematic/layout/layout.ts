@@ -15,7 +15,7 @@ import { namesToLabel } from "./labelled";
 import { measure, type Quality } from "./measure";
 import { type Nets, netsOfParts } from "./nets";
 import { packed } from "./pack";
-import type { Part, Plan, Probe } from "./plan";
+import { type Part, type Plan, type Probe, probedPins } from "./plan";
 
 /** With more parts than this there are only labels: wires would show nothing. */
 const MOST_WIRED = 400;
@@ -55,10 +55,17 @@ function netsFor(plan: Plan): Nets {
   return netsOfParts(parts, 2);
 }
 
-/** Whether every pin has the node that it should have. */
-export function isFaithful(document: SchematicDocument, { parts }: Plan): boolean {
-  const { nodes } = readCircuit(document);
-  return parts.every((part, index) => {
+/** Whether every pin has the node that it should have, and every current probe one pin. */
+export function isFaithful(document: SchematicDocument, { parts, probes: wanted }: Plan): boolean {
+  const { nodes, probes } = readCircuit(document);
+  const isShown = wanted.every(
+    (probe) =>
+      "node" in probe ||
+      probes.some(
+        ({ target }) => target?.component.name === probe.part.name && target.pin === probe.pin,
+      ),
+  );
+  return isShown && parts.every((part, index) => {
     const own = nodes[document.components[index]?.id ?? ""] ?? {};
     return Object.entries(part.nodes).every(([pin, node]) => own[pin] === node);
   });
@@ -66,7 +73,7 @@ export function isFaithful(document: SchematicDocument, { parts }: Plan): boolea
 
 function drawWith(plan: Plan, nets: Nets, effort: Effort): SchematicDocument {
   const { parts, probes } = plan;
-  const items = parts.map((part) => itemOf(part, nets));
+  const items = parts.map((part) => itemOf(part, nets, probedPins(plan, part)));
   const labelled = namesToLabel(parts, railsOf(parts, nets));
   const groups = clustersOf(items, nets);
   const owners = probes.map((probe) => ownerOf(probe, groups));
