@@ -173,10 +173,10 @@ impl EventSide for Timed {
         self.digital.as_mut().map_or(Ok(false), |digital| digital.settle(x))
     }
 
-    fn begin(&mut self, x: &[f64]) {
+    fn begin(&mut self, x: &[f64], uic: bool) {
         self.time = 0.0;
         if let Some(digital) = &mut self.digital {
-            digital.begin(x);
+            digital.begin(x, uic);
         }
         for timer in &mut self.timers {
             timer.begin(x);
@@ -216,10 +216,10 @@ impl EventSide for Timed {
         timers.chain(digital).reduce(f64::min)
     }
 
-    fn accept(&mut self, time: f64, x: &[f64]) -> bool {
+    fn accept(&mut self, time: f64, x: &[f64], corner: bool) -> bool {
         let mut is_corner = false;
         if let Some(digital) = &mut self.digital {
-            is_corner |= digital.accept(time, x);
+            is_corner |= digital.accept(time, x, corner);
         }
         for timer in &mut self.timers {
             is_corner |= timer.accept(self.time, time, x);

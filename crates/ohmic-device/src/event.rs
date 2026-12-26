@@ -5,6 +5,9 @@
 //! equations only through *drives*: numbers that it sets and that devices read
 //! as [`EvalContext::drives`](crate::EvalContext::drives), such as the voltage
 //! of a bridge or the level of a digital node. It reads the solution in return.
+//! Analog devices that remember the past, such as delays and transmission
+//! lines, use the same way: the event side keeps the waveforms and sets numbers
+//! that follow from them, and the device has equations with these numbers.
 //!
 //! Each transient step goes like this:
 //!
@@ -13,10 +16,11 @@
 //!    part ends the step early, so that its corner is hit exactly.
 //! 2. The engine solves the equations with [`drives`](EventSide::drives).
 //! 3. [`inspect`](EventSide::inspect) finds out whether the solution causes an
-//!    event that should already have acted within the step. If so the step is
-//!    repeated with an earlier end.
+//!    event that should already have acted within the step, or bends too much to
+//!    be remembered well. If so the step is repeated with an earlier end.
 //! 4. [`accept`](EventSide::accept) makes everything permanent, and tells
-//!    whether the equations change there. A step that is rejected for any reason
+//!    whether the equations change there. Then
+//!    [`longest_step`](EventSide::longest_step) may limit the next step. A step that is rejected for any reason
 //!    needs no call: the next `advance` undoes it.
 
 use ohmic_base::Unknown;
@@ -44,7 +48,8 @@ pub trait EventSide: Send + Sync {
     fn settle(&mut self, x: &[f64]) -> Result<bool, Restless>;
 
     /// Starts a transient analysis at time zero, where the solution is `x`.
-    fn begin(&mut self, x: &[f64]);
+    /// With `uic` that is no operating point, and `ic` parameters count.
+    fn begin(&mut self, x: &[f64], uic: bool);
 
     /// The first time after `after` at which the analog part is known to be
     /// disturbed, or infinity. Later events may bring it forward.
@@ -63,13 +68,21 @@ pub trait EventSide: Send + Sync {
     fn drives(&mut self, time: f64) -> &[f64];
 
     /// Checks the solution `x` at the end of the step. Returns an earlier end
-    /// when `x` causes an event whose effect falls inside the step.
+    /// when `x` causes an event whose effect falls inside the step, or when the
+    /// step is too long to remember what happened in it.
     fn inspect(&self, time: f64, x: &[f64]) -> Option<f64>;
 
     /// Makes the step to `time` permanent. Returns whether the solution `x` has
     /// brought a device to a point where its equations change. That is a corner,
     /// so the rates of change up to there say nothing about the next step.
-    fn accept(&mut self, time: f64, x: &[f64]) -> bool;
+    /// `corner` says that the step ends at a corner for any other reason.
+    fn accept(&mut self, time: f64, x: &[f64], corner: bool) -> bool;
+
+    /// The longest next step that is likely to pass [`inspect`](Self::inspect),
+    /// or infinity.
+    fn longest_step(&self) -> f64 {
+        f64::INFINITY
+    }
 
     /// What changed during the last step, in the order of time.
     fn changes(&self) -> &[LevelChange];

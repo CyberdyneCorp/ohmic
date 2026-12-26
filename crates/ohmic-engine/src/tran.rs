@@ -101,7 +101,7 @@ pub(crate) fn run(
     let work = &mut newton.work;
     work.start_iterations = std::mem::take(&mut work.iterations);
     if let Some(events) = &mut newton.events {
-        events.begin(&solution.x);
+        events.begin(&solution.x, uic);
     }
 
     let scale = output::scale("time", Quantity::Time);
@@ -252,8 +252,8 @@ impl March<'_> {
         })
     }
 
-    /// Whether `solution` causes a digital event whose effect falls inside the
-    /// step. Then a shorter step is planned.
+    /// Whether `solution` causes an event whose effect falls inside the step, or
+    /// the event side cannot follow it. Then a shorter step is planned.
     fn causes_event(&mut self, proposal: &Proposal, solution: &Solution) -> bool {
         let events = self.newton.events.as_ref();
         let end = events.and_then(|events| events.inspect(proposal.time, &solution.x));
@@ -347,8 +347,11 @@ impl March<'_> {
 
     fn accept(&mut self, proposal: &Proposal, solution: Solution, step: f64, order: u32) {
         self.spare = Some(std::mem::replace(&mut self.solution, solution));
-        let events = self.newton.events.as_mut();
-        let turns = events.is_some_and(|events| events.accept(proposal.time, &self.solution.x));
+        let (mut turns, mut step) = (false, step);
+        if let Some(events) = &mut self.newton.events {
+            turns = events.accept(proposal.time, &self.solution.x, proposal.corner);
+            step = step.min(events.longest_step());
+        }
         let charge = &mut self.newton.evaluation.q;
         self.history.push(proposal.time, &self.solution.x, charge, &mut self.rates);
         let proposal = Proposal { corner: proposal.corner || turns, ..*proposal };

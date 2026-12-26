@@ -37,8 +37,11 @@ pub(crate) fn run(
     let reject = |message: String| Err(SimError::Request(message));
     check(circuit, transfer)?;
     let linearised = Linearised::new(circuit, run.observer, run.cancel)?;
-    if linearised.has_delays() {
-        return reject("`.pz` cannot handle a delay, which has no poles or zeros".to_owned());
+    if let Some(device) = linearised.dispersive() {
+        return reject(format!(
+            "`.pz` cannot handle a delay or a transmission line, which has no finite number of \
+             poles and zeros: `{device}`"
+        ));
     }
     let equations = Equations::new(circuit, &linearised);
     let mut found: Vec<(String, Complex64)> = Vec::new();
