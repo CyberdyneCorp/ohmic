@@ -53,6 +53,8 @@ const LISTING: [&str; 4] = ["protect", "prot", "unprotect", "unprot"];
 
 /// The analyses that a `.meas` can name.
 const MEASURED: [&str; 9] = ["op", "dc", "ac", "tran", "noise", "tf", "sens", "pz", "sp"];
+/// Those with several tables, whose names begin alike, such as `pssinfo`.
+const MEASURED_TABLES: [&str; 3] = ["disto", "pss", "hb"];
 
 impl Elaborator {
     /// Takes note of a statement, or reports that it is not known.
@@ -126,7 +128,8 @@ impl Elaborator {
         let Some(last) = self.requests.analyses.last() else { return };
         for (text, _) in &mut self.requests.measures {
             let first = text.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
-            if !MEASURED.contains(&first.as_str()) && !first.starts_with("disto") {
+            let is_table = MEASURED_TABLES.iter().any(|name| first.starts_with(name));
+            if !MEASURED.contains(&first.as_str()) && !is_table {
                 *text = format!("{} {text}", last.name());
             }
         }
@@ -136,8 +139,9 @@ impl Elaborator {
     /// but here only a transient analysis does.
     fn warn_of_initial_voltages(&mut self) {
         let holds = matches!(self.scopes.dialect, Dialect::Pspice | Dialect::Hspice);
-        let is_other =
-            |analysis: &&AnalysisSpec| !matches!(analysis.name(), "tran" | "dc" | "disto");
+        let is_other = |analysis: &&AnalysisSpec| {
+            !matches!(analysis.name(), "tran" | "dc" | "disto" | "pss")
+        };
         let analyses = &self.requests.analyses;
         // Without a statement the operating point is computed.
         let other = if analyses.is_empty() {
