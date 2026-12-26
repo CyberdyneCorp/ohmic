@@ -27,7 +27,7 @@ use crate::elaborate::{Elaborator, ElementInfo};
 use crate::link::{Gives, Link};
 use crate::scope::ScopeId;
 
-pub(crate) use digital::Digital;
+pub(crate) use digital::{Digital, is_supply};
 
 /// An element being read.
 pub(crate) struct Parts<'a> {

@@ -175,6 +175,12 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The same, where -1 means that it is not known, as in libraries of
+    /// `PSpice`.
+    pub(crate) fn known_duration(&mut self, name: &'static str) -> SimResult<Option<f64>> {
+        if self.optional(name)? == Some(-1.0) { Ok(None) } else { self.duration(name) }
+    }
+
     /// Accepts parameters that somebody else reads.
     pub(crate) fn know(&mut self, names: &[&'static str]) {
         self.known.extend_from_slice(names);

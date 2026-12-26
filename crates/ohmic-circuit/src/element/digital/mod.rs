@@ -103,6 +103,11 @@ fn delay_choice(number: f64) -> Result<DelayChoice, &'static str> {
     }
 }
 
+/// Whether `PSpice` keeps this name for a supply of digital parts.
+pub(crate) fn is_supply(name: &str) -> bool {
+    name.starts_with("$g_")
+}
+
 impl Elaborator {
     /// `U` of `PSpice`.
     pub(super) fn digital_device(
@@ -274,7 +279,7 @@ impl Elaborator {
     pub(crate) fn is_digital_global(&self, name: &str) -> bool {
         self.scopes.dialect == Dialect::Pspice
             && (name == OPEN
-                || name.starts_with("$g_")
+                || is_supply(name)
                 || CONSTANTS.iter().any(|(constant, _)| *constant == name))
     }
 

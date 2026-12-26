@@ -159,6 +159,9 @@ those that disagree are weaker by at least `DIGOVRDRV` (3); otherwise the node i
   instead. `DLYLINE` passes every pulse.
 - Towards an unknown level the shortest possible delay counts, and away from one the longest.
 
+A supply such as `$G_DPWR` that only digital parts name is not a node of the circuit. In a timing model -1 means that a
+delay is not known, as if it were left out.
+
 ## Differences from PSpice
 
 | Subject | PSpice | Ohmic |

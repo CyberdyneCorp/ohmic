@@ -11,11 +11,11 @@ use ohmic_syntax::{Definition, Element, Node, Statement, Subcircuit, Value, Word
 use crate::args::Flat;
 use crate::code;
 use crate::command::Requests;
-use crate::element::Digital;
+use crate::element::{Digital, is_supply};
 use crate::link::Link;
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
-use crate::scope::{Scope, ScopeId, Scopes};
+use crate::scope::{Ports, Scope, ScopeId, Scopes};
 
 /// Deepest nesting of subcircuit instances.
 const MAX_DEPTH: usize = 100;
@@ -247,16 +247,36 @@ impl Elaborator {
             return None;
         }
         self.check_limits(element.span)?;
-        let mut ports = HashMap::new();
+        let mut ports = Ports::default();
         let names = definition.ports.iter().chain(definition.optional.iter().map(|(port, _)| port));
         for (port, value) in names.zip(flat.positional) {
-            let node = self.terminal(caller, &value)?;
-            ports.insert(port.text.clone(), node);
+            self.connect_port(&mut ports, port, caller, &value)?;
         }
         let (given, copies) = self.instance_values(caller, &definition, &flat.assigned)?;
         let multiplier = self.scopes[caller].multiplier * copies;
         let name = &element.name.text;
         self.place(caller, name, (enclosing, &definition), ports, given, multiplier);
+        Some(())
+    }
+
+    /// Connects a port with a node of `scope`.
+    fn connect_port(
+        &mut self,
+        ports: &mut Ports,
+        port: &Word,
+        scope: ScopeId,
+        value: &Value,
+    ) -> Option<()> {
+        if let Value::Word(word) = value
+            && let Err(full) = self.locate(scope, &word.text)
+            && is_supply(&full)
+            && self.is_digital_global(&full)
+        {
+            ports.unused.insert(port.text.clone(), full);
+            return Some(());
+        }
+        let node = self.terminal(scope, value)?;
+        ports.nodes.insert(port.text.clone(), node);
         Some(())
     }
 
@@ -266,14 +286,13 @@ impl Elaborator {
         caller: ScopeId,
         name: &str,
         (enclosing, definition): (ScopeId, &Subcircuit),
-        mut ports: HashMap<String, Unknown>,
+        mut ports: Ports,
         given: Vec<(String, f64)>,
         multiplier: f64,
     ) {
         for (port, node) in &definition.optional {
-            if !ports.contains_key(&port.text) {
-                let node = self.node(enclosing, &node.text);
-                ports.insert(port.text.clone(), node);
+            if !ports.nodes.contains_key(&port.text) && !ports.unused.contains_key(&port.text) {
+                let _ = self.connect_port(&mut ports, port, enclosing, &Value::Word(node.clone()));
             }
         }
         let path = format!("{}{name}.", self.scopes[caller].path);
@@ -459,8 +478,12 @@ impl Elaborator {
     /// error is its full name.
     pub(crate) fn locate(&self, scope: ScopeId, name: &str) -> Result<Unknown, String> {
         // A port may be called `gnd`; then it is whatever it is connected to.
-        if let Some(&node) = self.scopes[scope].ports.get(name) {
+        let ports = &self.scopes[scope].ports;
+        if let Some(&node) = ports.nodes.get(name) {
             return Ok(node);
+        }
+        if let Some(full) = ports.unused.get(name) {
+            return self.nodes.get(full).copied().ok_or_else(|| full.clone());
         }
         if matches!(name, "0" | "gnd") {
             return Ok(Unknown::GROUND);

@@ -17,7 +17,7 @@ use super::{CONSTANTS, OPEN, Place};
 use crate::code;
 use crate::elaborate::{Elaborator, ElementInfo};
 use crate::link::Link;
-use crate::scope::ScopeId;
+use crate::scope::{Ports, ScopeId};
 
 /// How often an interface can need another one for a device inside it.
 const MOST_ROUNDS: usize = 10;
@@ -303,12 +303,13 @@ impl Elaborator {
         if self.check_limits(place.span).is_none() {
             return;
         }
-        let ports: HashMap<_, _> = definition
+        let nodes: HashMap<_, _> = definition
             .ports
             .iter()
             .map(|port| port.text.clone())
             .zip(nodes.iter().copied())
             .collect();
+        let ports = Ports { nodes, ..Ports::default() };
         let is_parameter = |name: &str| definition.params.iter().any(|(own, _)| own.text == name);
         let given = values.iter().filter(|(name, _)| is_parameter(name));
         let given = given.map(|(name, value)| ((*name).to_owned(), *value)).collect();

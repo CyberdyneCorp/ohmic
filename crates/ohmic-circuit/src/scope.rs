@@ -82,8 +82,7 @@ pub(crate) struct Scope {
     pub(crate) caller: Option<ScopeId>,
     /// The scope that contains the definition of this subcircuit.
     pub(crate) enclosing: Option<ScopeId>,
-    /// Outside nodes by port name.
-    pub(crate) ports: HashMap<String, Unknown>,
+    pub(crate) ports: Ports,
     /// How many copies of the instance are connected in parallel.
     pub(crate) multiplier: f64,
     parameters: HashMap<String, Parameter>,
@@ -92,6 +91,15 @@ pub(crate) struct Scope {
     pub(crate) models: HashMap<String, Model>,
     /// The models `name.1`, `name.2` and so on by `name`, in the order written.
     pub(crate) bins: HashMap<String, Vec<String>>,
+}
+
+/// The outside nodes of a subcircuit instance by port name.
+#[derive(Default)]
+pub(crate) struct Ports {
+    pub(crate) nodes: HashMap<String, Unknown>,
+    /// The full names of digital supplies of `PSpice` that nothing had used when
+    /// the instance was made. They only become nodes when something does.
+    pub(crate) unused: HashMap<String, String>,
 }
 
 impl Scope {

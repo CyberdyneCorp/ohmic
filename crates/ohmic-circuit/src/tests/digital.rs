@@ -111,11 +111,13 @@ fn the_usual_supply_has_its_voltage() {
         ElementKind::VoltageSource(source) => source.dc,
         other => panic!("{other:?}"),
     };
-    let compiled = clean_digital(&format!("{part}X1 $D_HI b part"));
+    let compiled = clean_digital(&format!("{part}X1 $D_HI b part\nR1 b 0 1k"));
     assert_eq!(volts(&compiled, "v$g_dpwr"), Some(5.0));
     assert_eq!(volts(&compiled, "v$g_dgnd"), Some(0.0));
-    let compiled = clean_digital(&format!("{part}X1 $D_HI b part\nV1 $G_DPWR 0 3.3"));
-    assert_eq!(compiled.elaborator.drafts.len(), 2);
+    let compiled = clean_digital(&format!("{part}X1 $D_HI b part\nR1 b 0 1k\nV1 $G_DPWR 0 3.3"));
+    assert!(!compiled.elaborator.elements.contains_key("v$g_dpwr"));
+    let compiled = clean_digital(&format!("{part}X1 $D_HI b part"));
+    assert!(!compiled.elaborator.nodes.contains_key("$g_dpwr"));
 }
 
 #[test]

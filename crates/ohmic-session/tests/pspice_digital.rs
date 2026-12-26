@@ -501,3 +501,23 @@ fn a_stimulus_runs_through_a_long_analysis() {
     let edges = column(&table, "v(q)").windows(2).filter(|pair| pair[0] != pair[1]).count();
     assert!((1998..=2000).contains(&edges), "{edges}");
 }
+
+/// Libraries hand the supplies through their subcircuits. Nothing needs them as
+/// long as every node is digital.
+#[test]
+fn a_supply_that_is_not_used_is_no_node() {
+    let part = ".subckt inv a y optional: P=$G_DPWR_3V Q=$G_DGND_3V params: L=0\n\
+                U1 INV P Q a y t io io_level={L}\n.ends\n\
+                .subckt pair a y P Q\nX1 a b P Q inv\nX2 b y inv\n.ends\n\
+                .model t ugate(tplhmn=-1 tplhty=3n tplhmx=6n tphlmn=-1 tphlmx=8n)\n.model io uio()\n";
+    let stimulus = format!("U1 STIM(1,1) {SUPPLY} a io 0 0 10n 1\n.tran 1n 40n");
+    let table = run(&format!("{part}X1 a y $G_DPWR_3V $G_DGND_3V pair\n{stimulus}"));
+    // Without a typical value it is the largest one divided by 1.6.
+    assert_eq!(history(&table, "v(y)"), "0 180:1");
+    // An analog load needs them.
+    let table = run(&format!(
+        "{part}X1 a y $G_DPWR_3V $G_DGND_3V pair\nV1 $G_DPWR_3V 0 3\nV2 $G_DGND_3V 0 0\n\
+         R1 y 0 1meg\n{stimulus}"
+    ));
+    assert_close(at(&table, "v(y)", 30.0 * NS), 3.0, 0.01, "the high level");
+}

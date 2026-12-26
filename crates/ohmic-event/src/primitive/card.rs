@@ -43,7 +43,7 @@ impl Rules<'_> {
     fn delay(&self, reader: &mut Reader<'_>, names: Names) -> SimResult<f64> {
         let mut values = [None; 3];
         for (value, name) in values.iter_mut().zip(names) {
-            *value = reader.duration(name)?;
+            *value = reader.known_duration(name)?;
         }
         Ok(self.pick(values))
     }
@@ -126,7 +126,7 @@ pub(crate) fn flop_delays(
     };
     let mut has_limit = false;
     for name in limits.iter().flatten() {
-        has_limit |= reader.duration(name)?.is_some_and(|time| time > 0.0);
+        has_limit |= reader.known_duration(name)?.is_some_and(|time| time > 0.0);
     }
     if has_limit {
         reader.warn("setup times, hold times and pulse widths are not checked");
@@ -276,7 +276,7 @@ mod tests {
         // Without a delay the load has no effect either.
         let none = plain(0.0, 1.0, Load { rise: 1.0, fall: 1.0 }, None);
         assert_eq!((none.rise, none.fall), (SHORTEST, 2.0));
-        let bad = test_card("ugate", &[("tplhty", -1.0)]);
+        let bad = test_card("ugate", &[("tplhty", -2.0)]);
         let mut reader = Reader::new("u1", &bad);
         assert!(gate_delays(&mut reader, rules(DelayChoice::Typical, &options), false).is_err());
     }
