@@ -168,7 +168,8 @@ impl<T: Scalar> Factors<T> {
                     work[row] = value;
                     original = larger(original, magnitude(value));
                 }
-                let accepted = match self.eliminate(column, work, original) {
+                let is_last = column + 1 == range[1];
+                let accepted = match self.eliminate(column, work, original, is_last) {
                     Pivot::Clear => true,
                     Pivot::Suspicious => !self.pivot_is_noise(input, range[0], column),
                     Pivot::Rejected => false,
@@ -193,8 +194,9 @@ impl<T: Scalar> Factors<T> {
         }
     }
 
-    /// Eliminates one column held in `work` and stores it.
-    fn eliminate(&mut self, column: usize, work: &mut [T], original: f64) -> Pivot {
+    /// Eliminates one column held in `work` and stores it. `is_last` tells
+    /// whether it is the last one of its block.
+    fn eliminate(&mut self, column: usize, work: &mut [T], original: f64, is_last: bool) -> Pivot {
         let mut peak = self.update_column(column, work);
         let pivot = std::mem::replace(&mut work[column], T::zero());
         let pivot_size = magnitude(pivot);
@@ -216,7 +218,7 @@ impl<T: Scalar> Factors<T> {
         for (&row, value) in rows.iter().zip(&mut self.lower.values[below]) {
             *value = std::mem::replace(&mut work[row as usize], T::zero()) * inverse;
         }
-        if is_suspicious(pivot_size, peak) { Pivot::Suspicious } else { Pivot::Clear }
+        if is_suspicious(pivot_size, peak, is_last) { Pivot::Suspicious } else { Pivot::Clear }
     }
 
     fn pivot_is_noise(&mut self, input: Input<'_, T>, start: usize, column: usize) -> bool {

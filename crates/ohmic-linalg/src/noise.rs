@@ -17,14 +17,28 @@ use crate::scalar::{magnitude, real};
 /// A pivot this far below the rest of its column is worth the test.
 const SUSPICIOUS_PIVOT: f64 = 1e-10;
 
+/// The same for the last pivot of a diagonal block. This is the one that is zero
+/// in a floating resistor network, which becomes solvable without any one node.
+///
+/// Errors passed on by earlier columns lift it above the other limit in about 1
+/// of 170 trees of up to 40 nodes with conductances over 9 decades. The test
+/// visits all earlier columns of the block, and a large circuit can have many
+/// pivots between the limits, so the others do not get this one.
+const SUSPICIOUS_LAST_PIVOT: f64 = 1e-6;
+
 /// How many typical rounding errors still count as nothing. The last pivots of
-/// 60,000 random singular matrices reached 1.6.
+/// 280,000 floating networks of random resistors, up to 40 nodes, reached 2.9.
+///
+/// Where a node has hundreds of resistors, rounding can leave more than this.
+/// Such a network may pass while it floats. A higher limit would refuse
+/// circuits that a large resistance to ground makes solvable.
 const NOISE_ROUNDINGS: f64 = 4.0;
 
 /// Whether a pivot is so small beside the terms of its column that it may be
 /// what cancellation left of them.
-pub(crate) fn is_suspicious(pivot: f64, column_peak: f64) -> bool {
-    pivot < SUSPICIOUS_PIVOT * column_peak
+pub(crate) fn is_suspicious(pivot: f64, column_peak: f64, is_last: bool) -> bool {
+    let limit = if is_last { SUSPICIOUS_LAST_PIVOT } else { SUSPICIOUS_PIVOT };
+    pivot < limit * column_peak
 }
 
 /// The finished columns of the diagonal block that holds the pivot.
@@ -72,6 +86,9 @@ impl<T: Scalar> Scratch<T> {
         // Everything is relative to the pivot, so that no square underflows.
         right[column] = real(1.0 / pivot);
         for source in (start..=column).rev() {
+            if right[source] == T::zero() {
+                continue;
+            }
             if source < column {
                 upper_squares[source] += square(right[source]);
                 right[source] = right[source] * inverse_pivots[source];
@@ -94,6 +111,9 @@ impl<T: Scalar> Scratch<T> {
             squares += (lower_squares + square(sum)) * upper_squares[source];
         }
         for (source, &factor) in right.iter().enumerate().take(column + 1).skip(start) {
+            if factor == T::zero() {
+                continue;
+            }
             for (row, value) in entries(source) {
                 squares += square(left[row] * value * factor);
             }
@@ -109,5 +129,19 @@ impl<T: Scalar> Scratch<T> {
         // Rounding errors have random signs, so they add up like a random
         // walk. The plain sum would reject far too much in large circuits.
         NOISE_ROUNDINGS * f64::EPSILON * squares.sqrt() >= 1.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_last_pivot_of_a_block_has_the_wide_limit() {
+        // An AC analysis of a 256-bit MOS adder took 80 % longer when every
+        // pivot of this size was tested.
+        assert!(is_suspicious(1e-8, 1.0, true));
+        assert!(!is_suspicious(1e-8, 1.0, false));
+        assert!(is_suspicious(1e-12, 1.0, false));
     }
 }
