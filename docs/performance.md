@@ -160,23 +160,29 @@ the time here. The medians are up to 20 % larger and show the same picture.
 
 Every inductor adds its current as an unknown. At rest its own entry on the diagonal is zero, so it can not be the pivot that
 the order of elimination counts on. In a mesh nearly every pivot then left that order and the factors filled in. Where
-this happens, the solver now takes a second order that suits any pivots. These numbers are apart from the rest: random meshes of
+this happens, the solver now tries a second order that suits any pivots, and takes it if it has fewer entries. These numbers are apart from the rest: random meshes of
 n x n nodes with R and C from each node to ground, on a machine with other work, the least CPU time of 5 runs, or of 1 where it exceeds 3 s.
 ngspice 47 uses Sparse. A dash means more than 45 s.
 
 | `.op` of a mesh | Entries before | Entries now | Before | Now | ngspice |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| R one way, L the other, 40 x 40 | 1,363,589 | 117,382 | 0.42 s | 0.07 s | 0.36 s |
-| 70 x 70 | not counted | 720,879 | 13.4 s | 0.30 s | 6.8 s |
-| 100 x 100 | not counted | 1,208,949 | – | 0.48 s | 21.5 s |
-| L in every edge, 40 x 40 | 4,227,170 | 175,252 | 8.3 s | 0.16 s | – |
-| 70 x 70 | not counted | 717,706 | – | 1.0 s | – |
+| R one way, L the other, 40 x 40 | 1,363,589 | 121,063 | 0.44 s | 0.09 s | 0.36 s |
+| 70 x 70 | not counted | 767,129 | 10.9 s | 0.63 s | 6.8 s |
+| 100 x 100 | not counted | 1,256,344 | – | 0.75 s | 21.5 s |
+| L in every edge, 40 x 40 | 4,227,170 | 175,252 | 6.8 s | 0.19 s | – |
+| 70 x 70 | not counted | 717,706 | – | 0.62 s | – |
 | 100 x 100 | not counted | 1,682,581 | – | 1.9 s | – |
 
-`.ac` with 22 frequencies on the first mesh went from 8.8 to 0.16 s at 40 x 40 and takes 2.2 s at 100 x 100.
+`.ac` with 22 frequencies on the first mesh went from 8.8 to 0.23 s at 40 x 40 and takes 4.3 s at 100 x 100.
 
-- **The second order is a fallback.** It needs up to 2.7 times the entries on meshes that the usual order suits. So
-  the solver tries the usual order first and gives up at twice the entries that this order predicts.
+- **The second order is a fallback.** Where the usual order works, it needs up to 2.7 times the entries on meshes, and 5 times or
+  more where a few rails touch many nodes. So the solver tries the usual order first, with a limit of twice the entries that this order
+  predicts. Then both get the same limit in turn, which doubles until one fits. The second is therefore never taken where it has more entries.
+- **The attempts cost time** at each new choice of pivots. A network of 3,000 nodes on 6 rails, where the usual order stays the best but
+  exceeds its limit, needs 0.40 s for one, not 0.10 s. Factorisations that reuse the pivots, which are most of them, take as long as before.
+- **The second order takes the largest pivots.** It gains nothing from the diagonal, and pivots 1000 times smaller cost digits: up to 10
+  of them in loops of branches with 0.1 nΩ to 10 µΩ. With the largest, those meshes have an error of 1e-13 where the leakage is 10 mS, against
+  1e-10 to 1e-5 in the usual order.
 - **Other circuits** keep their factors: of 244 decks, among them the examples and the circuits above, 236 give the same bytes as before. The
   other 8 are meshes with inductors. CPU time of the rest is equal within the noise of about 5 %. The analysis takes up to 8 % longer on
   the smallest circuits, 0.1 to 0.3 µs, and up to 6 % on larger ones, with the same memory.

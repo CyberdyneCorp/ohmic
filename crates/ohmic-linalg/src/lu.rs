@@ -11,7 +11,7 @@ const GROWTH_SLACK: f64 = 10.0;
 
 /// How many times the entries that the first order promises the factors may have
 /// before the solver tries an order that does not depend on the pivots. That one
-/// needs up to 3 times the entries where the first keeps its promise.
+/// needs several times the entries where the first keeps its promise.
 const FILL_LIMIT: usize = 2;
 
 /// Counters that show how the solver is doing.
