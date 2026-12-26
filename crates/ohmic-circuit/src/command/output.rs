@@ -1,6 +1,6 @@
 //! `.save`, `.print`, `.plot` and `.four`.
 
-use ohmic_base::{Diagnostic, Span};
+use ohmic_base::{Diagnostic, Dialect, Span};
 use ohmic_syntax::{Arg, Command, Expr, Group, Value, Word};
 
 use crate::args::Flat;
@@ -18,6 +18,9 @@ const OWN_NAMES: [&str; 4] = ["tf", "sens", "pz", "sp"];
 
 /// Results of `.noise`, which are neither a voltage nor a current.
 const NOISE: [&str; 4] = ["onoise_spectrum", "inoise_spectrum", "onoise_total", "inoise_total"];
+
+/// Most harmonics of a `.four`. The work grows with their square.
+const MAX_HARMONICS: usize = 1000;
 
 impl Elaborator {
     /// Adds the variables of the statement to the save list.
@@ -54,7 +57,8 @@ impl Elaborator {
         Some(())
     }
 
-    /// `.four frequency variable ...`.
+    /// `.four frequency variable ...`. `PSpice` and `LTspice` let the number of
+    /// harmonics follow the frequency, and `LTspice` then that of periods.
     pub(super) fn fourier(&mut self, scope: ScopeId, command: &Command) -> Option<()> {
         let Some((Arg::Value(first), rest @ [_, ..])) = command.args.split_first() else {
             return self.bad_command(command, "frequency variable ...");
@@ -65,11 +69,45 @@ impl Elaborator {
             self.scopes.error(code::BAD_VALUE, message, first.span());
             return None;
         }
+        let allowed = match self.scopes.dialect {
+            Dialect::Ltspice => 2,
+            Dialect::Pspice => 1,
+            _ => 0,
+        };
+        let is_count = |arg: &&Arg| match arg {
+            Arg::Value(Value::Word(word)) => {
+                !word.text.starts_with(|c: char| c.is_alphabetic() || c == '@')
+            }
+            Arg::Value(Value::Expr(_)) => true,
+            _ => false,
+        };
+        let given = rest.iter().take(allowed).take_while(is_count).count();
+        let (counts, rest) = rest.split_at(given);
+        if rest.is_empty() {
+            return self.bad_command(command, "frequency variable ...");
+        }
+        let mut numbers = [None; 2];
+        for ((number, arg), what) in numbers.iter_mut().zip(counts).zip(["harmonics", "periods"]) {
+            let Arg::Value(value) = arg else { continue };
+            *number = Some(self.count(scope, value, &format!("the number of {what}"), 1)? as usize);
+        }
+        let [harmonics, periods] = numbers;
+        if let Some(first) = counts.first().filter(|_| harmonics > Some(MAX_HARMONICS)) {
+            let message = format!("`.four` finds at most {MAX_HARMONICS} harmonics");
+            self.scopes.error(code::BAD_VALUE, message, first.span());
+            return None;
+        }
         self.requests.needs.push(("tran", command.name.span));
         let signals = self.outputs(scope, rest, Some("tran"));
         if !signals.is_empty() {
             let span = command.name.span;
-            self.requests.fourier.push(FourierRequest { frequency, signals, span });
+            self.requests.fourier.push(FourierRequest {
+                frequency,
+                harmonics,
+                periods,
+                signals,
+                span,
+            });
         }
         Some(())
     }

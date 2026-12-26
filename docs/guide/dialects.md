@@ -80,7 +80,11 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `OPAMP`, `DELAY`, `VCR`, `VCCAP`, `PWL`, ... in `E` and `G` | Error | – | – |
 | `VALUE={...}`, `TABLE {...} = (x,y) ...` | – | Yes | Yes |
 | `table=(x,y, ...)` after the controls of `E` and `G` | – | – | Yes |
-| `LAPLACE`, `FREQ`, `CHEBYSHEV` | – | Error | Error |
+| `LAPLACE {expression} = {function of s}`, for [ratios of polynomials](netlist.md#transfer-functions) | – | Yes | Yes |
+| `Laplace=function of s` after the controls of `E` and `G`, or in `B` | – | – | Yes; `window`, `nfft` and `mtol` give a warning |
+| `LAPLACE in+ in- k0 k1 ... / d0 d1 ...` and `POLE in+ in- a az1 fz1 ... / b ap1 fp1 ...` | Yes, also `SCALE`; `MAXF` and `DELF` give a warning, `TC1`, `TC2`, `max` and `min` an error | – | – |
+| `^` in a function of `s` | Power | Power | Power |
+| `FREQ`, `CHEBYSHEV` | Error | Error | Error |
 | `Rser`, `Lser`, `RLshunt`, `Rpar`, `Cpar` of `C` | – | – | Yes |
 | `Rser`, `Rpar`, `Cpar` of `L`; `Rser`, `Cpar` of `V`; `Rpar` of a `B` current | – | – | Yes |
 | `V=`, `Irms=`, `mfg=`, `tol=` and other data of a part | – | – | Warning |
@@ -142,7 +146,10 @@ holds for level 1, too.
 | `.tran` with `startup`, `steady` | – | – | Error |
 | `LIN` in `.dc` | `source LIN points start stop` | Yes | Yes |
 | `LIST`, `DEC`, `PARAM` in `.dc` | Error; use `.step` | Error; use `.step` | Error; use `.step` |
-| `sweep` after an analysis, `.data`, `.alter` | Error | – | – |
+| `.data` with rows, `sweep` after `.dc`, `.tran` and `.ac`, `.dc data=name` | [Yes](analyses.md#tables-and-sweeps-of-hspice) | – | – |
+| `.data` with `MER` or `LAM`, `sweep monte=`, `.tran data=`, `.ac data=` | Error | – | – |
+| `.alter`, `.del lib` | [Yes](analyses.md#changes-to-the-netlist-with-alter) | – | – |
+| `.alter` in an included file, `.print` in `.alter`, `.del lib` with a number | Error | – | – |
 | `.step param` without a `.param` | – | – | Yes |
 | `.step` over a parameter of a model | – | Error | Error |
 | `.meas` with `from 1m to 2m` and `trig v(a)=1` | – | – | Yes |
@@ -153,6 +160,8 @@ holds for level 1, too.
 | `.option scale` or `scalm` other than 1 | Error | – | – |
 | `.protect`, `.unprotect` | Yes | – | – |
 | `.probe`, `.backanno`, `.wave` | Warning | Warning | Warning |
+| `.four frequency harmonics v(out)` | – | Yes | Yes; the number of periods may follow, but not -1 |
+| `.noise v(out) V1` with the frequencies of the first `.ac` | Yes | Yes | – |
 | `.mc`, `.wcase`, `.savebias`, `.four` as `.fourier` | – | Error | – |
 
 ## Good to know
@@ -169,6 +178,10 @@ holds for level 1, too.
   models are at 25 °C unless `.temp` and `.option tnom` say otherwise. Functions such as `agauss` only vary in a
   Monte Carlo analysis of HSPICE, which Ohmic does not have, so they give the nominal value; use
   `ohmic sweep --monte-carlo` to vary parameters.
+
+- **`.alter`.** The manual does not say whether a second block starts from the netlist as written or as the first block
+  left it, nor whether a second `.tran` replaces the first. Ohmic takes the changes as adding up, and lets an analysis
+  replace those of its kind.
 
 ## How this was chosen
 

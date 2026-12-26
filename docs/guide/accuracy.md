@@ -37,8 +37,8 @@ The defaults are those of ngspice, which has no `moscharge`. Other ngspice optio
   1 mΩ it vanishes in the rounding errors of ordinary numbers. Ohmic then solves the equations with twice the digits, so
   that the voltage is right however small the resistance is, and however large the currents around it are. This takes
   longer, but only in circuits that need it. Analyses check whether they need them.
-  `.pz` cannot use them, and gives a warning instead. `.pss` and `.hb` have no such check: they use them for the operating
-  point only, and usually refuse such a circuit with an error.
+  `.pz` cannot use them, and gives a warning instead. `.hb` uses them for
+  the operating point only, and usually refuses such a circuit with an error.
 
 ## Transmission lines
 

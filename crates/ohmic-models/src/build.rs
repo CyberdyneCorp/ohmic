@@ -14,6 +14,7 @@ use crate::bjt::{Bjt, BjtCard};
 use crate::controlled::{Control, Controlled};
 use crate::diode::{Diode, DiodeCard};
 use crate::jfet::{Jfet, JfetCard};
+use crate::laplace::Laplace;
 use crate::mesfet::{self, Mesfet, MesfetCard};
 use crate::mosfet::{self, MosCard, Mosfet};
 use crate::params::{check_kind, device_error, forbid_card, required_card, why_ignored};
@@ -157,6 +158,7 @@ struct Devices {
     sources: Vec<Source>,
     controlled: Vec<Controlled>,
     behavioral: Vec<Behavioral>,
+    laplace: Vec<Laplace>,
     switches: Vec<Switch>,
     smooth_switches: Vec<SmoothSwitch>,
     diodes: Vec<Diode>,
@@ -177,6 +179,7 @@ impl Devices {
         push(&mut batches, self.sources, options)?;
         push(&mut batches, self.controlled, options)?;
         push(&mut batches, self.behavioral, options)?;
+        push(&mut batches, self.laplace, options)?;
         push(&mut batches, self.switches, options)?;
         push(&mut batches, self.smooth_switches, options)?;
         push(&mut batches, self.diodes, options)?;
@@ -286,6 +289,9 @@ impl Builder<'_> {
             }
             ElementKind::BehavioralCurrent(expression) => {
                 devices.behavioral.push(Behavioral::new(spec, ends, expression, true, layout)?);
+            }
+            ElementKind::Laplace { input, function, current } => {
+                devices.laplace.push(Laplace::new(spec, ends, input, function, *current, layout)?);
             }
             other => {
                 let message = format!("no device model for {other:?}");

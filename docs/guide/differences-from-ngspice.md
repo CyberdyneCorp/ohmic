@@ -16,7 +16,8 @@ These are errors that name the statement, unless noted.
   page also lists what differs from ngspice there.
 - MOSFET levels other than 1 to 3 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
   [power MOSFETs](netlist.md#power-mosfets), and other levels of the diode, bipolar transistor, JFET and MESFET.
-- Frequency-dependent sources: `laplace`, `freq` and `hertz`.
+- Sources with a table over frequency, `freq`, and the variable `hertz`. [Transfer functions](netlist.md#transfer-functions)
+  must be ratios of polynomials.
 - Capacitors and inductors whose value depends on voltages, currents or time, and `ddt()` in expressions.
 - Device quantities such as `@m1[gm]`, and expressions, in `.print ac` and the other small-signal results, and both
   together, as in `@m1[gm]*2`. These give a warning.
@@ -182,4 +183,4 @@ not row by row.
   too. An operator after a variable always goes on with the expression: `v(a) -v(b)` is one output.
 - `.print` for an analysis chooses the columns of that analysis only.
 - In a sweep every point is its own plot in the raw file.
-- `.step` and `ohmic sweep` have no counterpart in ngspice, where a script does this.
+- `.step`, `sweep` after an analysis and `ohmic sweep` have no counterpart in ngspice, where a script does this.

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Span, Unknown};
+use ohmic_base::{Diagnostic, Rational, Span, Unknown};
 use ohmic_device::{ElementKind, ParamValue};
 use ohmic_event::Connection;
 use ohmic_syntax::{Expr, Word};
@@ -22,8 +22,9 @@ pub(crate) enum Link {
     Current(ScopeId, Word),
     /// The inductors of a `K`.
     Inductors { scope: ScopeId, names: [Word; 2], coefficient: f64 },
-    /// An expression, which gives a current or else a voltage.
-    Expression { scope: ScopeId, expr: Arc<Expr>, current: bool },
+    /// An expression, which gives a current or else a voltage, perhaps after a
+    /// function of `s`.
+    Expression { scope: ScopeId, expr: Arc<Expr>, current: bool, function: Option<Arc<Rational>> },
 }
 
 impl Elaborator {
@@ -90,12 +91,12 @@ impl Elaborator {
                     mutual: coefficient * (a * b).sqrt(),
                 };
             }
-            Link::Expression { scope, expr, current } => {
-                let bound = self.bind(scope, &expr)?;
-                draft.spec.kind = if current {
-                    ElementKind::BehavioralCurrent(bound)
-                } else {
-                    ElementKind::BehavioralVoltage(bound)
+            Link::Expression { scope, expr, current, function } => {
+                let input = self.bind(scope, &expr)?;
+                draft.spec.kind = match function {
+                    Some(function) => ElementKind::Laplace { input, function, current },
+                    None if current => ElementKind::BehavioralCurrent(input),
+                    None => ElementKind::BehavioralVoltage(input),
                 };
             }
         }

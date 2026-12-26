@@ -144,8 +144,11 @@ further level needs a new variant of `Channel`. The same gate charge could serve
 The same with the cards of an open PDK, which M3 asks for, has not been tried.
 
 **Dialects.** Netlists for HSPICE, PSpice and LTspice are read as far as the devices exist. A
-[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gaps are Laplace
-sources, transmission lines, digital `U` devices, and `.alter` and `.data`.
+[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gaps are digital
+`U` devices and lines with losses in the words of HSPICE and PSpice.
+Transfer functions become states with charges, scaled by the Newton polygon of the denominator, so that every
+analysis takes them as it takes a capacitor. Functions that are no ratio of polynomials, such as `exp(-s)`, would need
+a convolution and are errors.
 
 **Server.** `ohmic-server` answers HTTP requests over the session API. A netlist from the network is
 not trusted: file access goes through one trait, `NetlistFiles`, and compiling as well as simulating

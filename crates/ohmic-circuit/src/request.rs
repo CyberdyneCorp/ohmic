@@ -95,11 +95,30 @@ pub struct Step {
     pub values: Vec<f64>,
 }
 
+/// What HSPICE writes after `sweep`. Unlike a [`Step`], it only holds for the
+/// analyses that ask for it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sweep {
+    /// What changes.
+    pub targets: Vec<StepTarget>,
+    /// The value of every target at each point, in the order of the points.
+    pub rows: Vec<Vec<f64>>,
+    /// Places in [`Deck::analyses`](crate::Deck::analyses).
+    pub analyses: Vec<usize>,
+    /// The first analysis that asks for it.
+    pub span: Span,
+}
+
 /// One `.four` statement.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FourierRequest {
     /// The fundamental frequency in hertz.
     pub frequency: f64,
+    /// The highest harmonic, if the statement gives it.
+    pub harmonics: Option<usize>,
+    /// How many periods at the end are analysed together, if the statement
+    /// gives it.
+    pub periods: Option<usize>,
     /// The variables to analyse, such as `v(out)`.
     pub signals: Vec<String>,
     /// Where the statement is.

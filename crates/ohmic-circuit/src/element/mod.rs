@@ -4,6 +4,7 @@ mod code_model;
 mod controlled;
 mod hspice_source;
 mod ideal_diode;
+mod laplace;
 mod line;
 mod outside;
 mod parasitic;

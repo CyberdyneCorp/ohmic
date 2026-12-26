@@ -1,0 +1,14 @@
+Voltage control with transfer functions in the words of PSpice
+* The controller integrates the error and the output stage has two poles.
+.options dialect=pspice
+.PARAM KP=0.5 TI=100u
+.FUNC POLE(x, f) {1/(1 + x/(2*pi*f))}
+VREF ref 0 AC 1 PULSE(0 1 10u 1u 1u 1 1)
+ECTRL ctrl 0 LAPLACE {V(ref,out)} = {KP*(1 + 1/(TI*s))}
+ESTAGE drive 0 LAPLACE {LIMIT(V(ctrl), -5, 5)} = {2*POLE(s, 20k)*POLE(s, 200k)}
+ROUT drive out 10
+COUT out 0 100n
+.TRAN 1u 500u
+.AC DEC 20 10 1MEG
+.MEAS TRAN top MAX V(out)
+.END

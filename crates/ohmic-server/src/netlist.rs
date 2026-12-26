@@ -118,13 +118,12 @@ pub(crate) struct Compiled {
 }
 
 fn too_large(session: &Session, limits: &Limits) -> Option<Diagnostic> {
-    let unknowns = session.deck().circuit.topology.unknowns.len();
+    let unknowns = session.unknown_count();
     let message = if unknowns > limits.unknowns {
         format!("the circuit has {unknowns} unknowns; the server allows {}", limits.unknowns)
     } else {
         // Counted before the points are made, because each needs memory.
-        let count = |total: usize, step: usize| total.saturating_mul(step);
-        let points = session.deck().steps.iter().map(|step| step.values.len()).fold(1, count);
+        let points = session.point_count();
         if points <= limits.points {
             return None;
         }

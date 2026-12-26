@@ -8,6 +8,7 @@ use ohmic_base::{Diagnostic, Dialect, SourceId, Span};
 use ohmic_syntax::{Card, split_cards};
 
 use crate::SourceFile;
+use crate::alter::{Block, Place};
 use crate::code;
 use crate::context::{LoadContext, MAX_BYTES};
 use crate::outside::Request;
@@ -15,6 +16,8 @@ use crate::report::Reports;
 
 /// Longest chain of files that include each other.
 const MAX_DEPTH: usize = 64;
+/// Most `.alter` blocks. Each one compiles the netlist again before it runs.
+const MAX_ALTERATIONS: usize = 1000;
 
 /// Every source that was read, and the statements in the order that includes
 /// put them.
@@ -26,7 +29,9 @@ pub(crate) struct Sources {
     /// Files with compiled models, in the order of their statements.
     pub(crate) libraries: Vec<Request>,
     contents: Vec<Contents>,
-    order: Vec<(usize, usize)>,
+    order: Vec<Place>,
+    /// The `.alter` blocks of HSPICE.
+    blocks: Vec<Block>,
     pub(crate) context: LoadContext,
     pub(crate) dialect: Dialect,
 }
@@ -34,7 +39,23 @@ pub(crate) struct Sources {
 impl Sources {
     /// The statements in order.
     pub(crate) fn cards(&self) -> impl Iterator<Item = &Card> {
-        self.order.iter().map(|&(file, card)| &self.contents[file].cards[card])
+        self.order.iter().map(|place| card(&self.contents, place))
+    }
+
+    /// The titles of the `.alter` blocks.
+    pub(crate) fn alterations(&self) -> Vec<String> {
+        self.blocks.iter().map(|block| block.title.clone()).collect()
+    }
+
+    /// Applies the first `count` blocks of `.alter`, one after the other.
+    pub(crate) fn alter(&mut self, count: usize) {
+        for block in self.blocks.iter().take(count) {
+            if self.context.cancel.check().is_err() {
+                // The first expression reports it.
+                return;
+            }
+            block.apply(&mut self.order, |place| card(&self.contents, place));
+        }
     }
 
     /// Reads a file that is named relative to the folder of the main netlist.
@@ -53,7 +74,8 @@ impl Sources {
         let text = statements.join("\n");
         let split = split_cards(SourceId(file as u32), &text, false, self.dialect);
         split.diagnostics.into_iter().for_each(|diagnostic| reports.push(diagnostic));
-        self.order.extend((0..split.cards.len()).map(|card| (file, card)));
+        let places = 0..split.cards.len();
+        self.order.extend(places.map(|card| Place { file, card, library: None }));
         self.contents.push(Contents { cards: split.cards, sections: Vec::new() });
         self.files.push(SourceFile { path: PathBuf::from("<script>"), text });
     }
@@ -61,8 +83,8 @@ impl Sources {
     /// Drops the statements that ask for an analysis.
     pub(crate) fn remove_analyses(&mut self) {
         let contents = &self.contents;
-        self.order.retain(|&(file, card)| {
-            let keyword = contents[file].cards[card].keyword();
+        self.order.retain(|place| {
+            let keyword = card(contents, place).keyword();
             !matches!(
                 keyword.as_str(),
                 ".op"
@@ -86,6 +108,10 @@ impl Sources {
             [".print", ".plot", ".meas", ".measure", ".four", ".fourier", ".op", ".tf"];
         self.cards().any(|card| SHOWING.contains(&card.keyword().as_str()))
     }
+}
+
+fn card<'a>(contents: &'a [Contents], place: &Place) -> &'a Card {
+    &contents[place.file].cards[place.card]
 }
 
 /// The statements of one file.
@@ -117,12 +143,16 @@ pub(crate) fn read(
             libraries: Vec::new(),
             contents: Vec::new(),
             order: Vec::new(),
+            blocks: Vec::new(),
             context: context.clone(),
             dialect: context.dialect.or_else(|| written_dialect(&text)).unwrap_or_default(),
         },
         known: HashMap::new(),
         open: Vec::new(),
         includes: 0,
+        statements: 0,
+        calls: Vec::new(),
+        library: None,
     };
     // Typed-in text may have no file, but a real one can include itself.
     let identity = context.files.locate(&path).unwrap_or_else(|_| path.clone());
@@ -146,6 +176,12 @@ struct Reader<'a> {
     /// The files and sections being expanded.
     open: Vec<(usize, Option<String>)>,
     includes: usize,
+    /// Statements in the netlist and in every `.alter` block.
+    statements: usize,
+    /// The file and the section of every `.lib` outside other libraries.
+    calls: Vec<(usize, Option<String>)>,
+    /// The one being read.
+    library: Option<usize>,
 }
 
 impl Reader<'_> {
@@ -220,22 +256,88 @@ impl Reader<'_> {
         };
         self.open.push((file, section));
         let limit = self.sources.context.limits.statements;
+        let is_hspice = self.sources.dialect == Dialect::Hspice;
         for index in ranges.into_iter().flatten() {
             let keyword = self.sources.contents[file].cards[index].keyword();
             match keyword.as_str() {
                 ".include" | ".inc" | ".incl" => self.include(file, index, false),
                 ".lib" => self.include(file, index, true),
                 ".osdi" | ".pre_osdi" => self.library(file, index),
-                _ if self.sources.order.len() == limit => {
+                ".alter" if is_hspice => self.alteration(file, index),
+                ".del" if is_hspice => self.delete_library(file, index),
+                ".print" | ".plot" | ".save" if !self.sources.blocks.is_empty() => {
+                    let message = format!("`{keyword}` cannot change in `.alter`; move it above");
+                    let span = self.sources.contents[file].cards[index].whole();
+                    self.error(code::BAD_COMMAND, &message, span);
+                }
+                _ if self.statements == limit => {
                     let span = self.sources.contents[file].cards[index].whole();
                     let message = format!("includes give more than {limit} statements");
                     self.error(code::INCLUDE_LIMIT, &message, span);
                     break;
                 }
-                _ => self.sources.order.push((file, index)),
+                _ => {
+                    self.statements += 1;
+                    let place = Place { file, card: index, library: self.library };
+                    self.places().push(place);
+                }
             }
         }
         self.open.pop();
+    }
+
+    /// Where the statements go: into the last `.alter` block if there is one.
+    fn places(&mut self) -> &mut Vec<Place> {
+        let Sources { order, blocks, .. } = &mut self.sources;
+        blocks.last_mut().map_or(order, |block| &mut block.places)
+    }
+
+    /// Starts a block at `.alter title`.
+    fn alteration(&mut self, file: usize, index: usize) {
+        let card = &self.sources.contents[file].cards[index];
+        let (whole, text) = (card.whole(), card.text());
+        let title = text.split_once(char::is_whitespace).map_or("", |(_, title)| title);
+        let title = title.trim().trim_matches(['\'', '"']).to_owned();
+        if self.open.len() > 1 {
+            let message = "`.alter` belongs in the main netlist, not in a file that it reads";
+            return self.error(code::BAD_COMMAND, message, whole);
+        }
+        if self.sources.blocks.len() == MAX_ALTERATIONS {
+            let message = format!("the netlist has more than {MAX_ALTERATIONS} `.alter` blocks");
+            return self.error(code::INCLUDE_LIMIT, &message, whole);
+        }
+        self.sources.blocks.push(Block { title, places: Vec::new(), deleted: Vec::new() });
+    }
+
+    /// `.del lib file section`, which takes back a `.lib` of the netlist.
+    fn delete_library(&mut self, file: usize, index: usize) {
+        let card = &self.sources.contents[file].cards[index];
+        let (whole, found) = (card.whole(), arguments(card));
+        let [kind, path, section] = &found[..] else {
+            return self.error(code::BAD_COMMAND, "expected `.del lib file section`", whole);
+        };
+        if !kind.text.eq_ignore_ascii_case("lib") {
+            return self.error(code::BAD_COMMAND, "only `.del lib` exists", kind.span);
+        }
+        if self.sources.blocks.is_empty() {
+            let message = "`.del lib` belongs in an `.alter` block";
+            return self.error(code::BAD_COMMAND, message, whole);
+        }
+        let Some(target) = self.open_file(file, path) else { return };
+        let library = (target, Some(section.text.to_ascii_lowercase()));
+        let calls = self.calls.iter().enumerate().filter(|(_, call)| **call == library);
+        let calls: Vec<usize> = calls.map(|(index, _)| index).collect();
+        let is_deleted =
+            |call| self.sources.blocks.iter().any(|block| block.deleted.contains(call));
+        if calls.iter().all(is_deleted) {
+            let message = "no `.lib` of the netlist reads this section, so nothing is deleted";
+            self.reports.push(Diagnostic::warning(code::COMMAND_IGNORED, message, whole));
+        }
+        let gone = |place: &Place| place.library.is_some_and(|call| calls.contains(&call));
+        self.places().retain(|place| !gone(place));
+        if let Some(block) = self.sources.blocks.last_mut() {
+            block.deleted.extend(calls);
+        }
     }
 
     fn outside_sections(&mut self, file: usize) -> Vec<Range<usize>> {
@@ -293,7 +395,13 @@ impl Reader<'_> {
         }
         let start = self.sources.order.len();
         let is_whole_library = needs_section && entry.1.is_none();
+        let outer = self.library;
+        if needs_section && outer.is_none() {
+            self.library = Some(self.calls.len());
+            self.calls.push(entry.clone());
+        }
         self.expand(target, entry.1);
+        self.library = outer;
         if is_whole_library && self.sources.dialect == Dialect::Ltspice {
             self.drop_loose_elements(start);
         }
@@ -306,8 +414,8 @@ impl Reader<'_> {
         let mut depth = 0_usize;
         let mut dropped = Vec::new();
         let library = self.sources.order.split_off(start);
-        for (file, index) in library {
-            let card = &contents[file].cards[index];
+        for place in library {
+            let card = card(contents, &place);
             match card.keyword().as_str() {
                 ".subckt" => depth += 1,
                 ".ends" => depth = depth.saturating_sub(1),
@@ -317,7 +425,7 @@ impl Reader<'_> {
                 }
                 _ => {}
             }
-            self.sources.order.push((file, index));
+            self.sources.order.push(place);
         }
         if let Some(first) = dropped.first() {
             let message = format!(

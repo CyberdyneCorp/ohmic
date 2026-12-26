@@ -45,7 +45,7 @@ fn elements() {
         ("B1 a 0 i=v(zz)", "E0615", "v"),
         ("E1 a 0 zz 0 1", "E0615", "zz"),
         ("R1 a 0 2", "E0611", "R1 a 0 1"),
-        ("E1 a 0 laplace {v(a)} {1}", "E0613", "E1 a 0 laplace {v(a)} {1}"),
+        ("E1 a 0 freq {v(a)} {1}", "E0613", "E1 a 0 freq {v(a)} {1}"),
         ("V2 a 0 sound(1 2)", "E0613", "sound"),
         ("V2 a 0 trnoise(0 0 0 0 1)", "W0602", "trnoise"),
         ("V2 a 0 trnoise(1 -1n)", "E0605", "trnoise"),

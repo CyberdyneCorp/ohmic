@@ -302,6 +302,30 @@ fn a_measurement_without_a_value_is_a_warning() {
 }
 
 #[test]
+fn every_output_tells_the_runs_of_alter_apart() {
+    let deck = "examples/dialects/hspice_corners.cir";
+    let table = ohmic(&["run", deck]);
+    assert_eq!(table.code, 0, "{}", table.stderr);
+    let lines: Vec<&str> = table.stdout.lines().collect();
+    assert_eq!(lines.len(), 11, "{}", table.stdout);
+    assert!(lines[5].contains("slow transistors") && lines[8].contains("larger load"));
+    let csv = ohmic(&["run", deck, "--format", "csv"]).stdout;
+    assert_eq!(
+        csv.lines().filter(|line| line.starts_with("point,alter,temper,supply,")).count(),
+        1
+    );
+    assert!(csv.lines().last().unwrap().starts_with("9.0,2.0,125.0,1.62,"));
+    let raw = ohmic(&["run", deck, "--format", "raw-ascii"]).stdout;
+    let titles: Vec<&str> = raw.lines().filter(|line| line.starts_with("Title:")).collect();
+    assert_eq!(titles.len(), 9);
+    assert!(titles[0].ends_with("[alter=0, temper=-40, supply=1.98]"), "{}", titles[0]);
+    assert!(titles[4].ends_with("[slow transistors: alter=1, temper=25, supply=1.8]"));
+    let json = ohmic(&["run", deck, "--json"]).stdout;
+    let point = r#""corner":"larger load","parameters":{"alter":2,"temper":25,"supply":1.8}"#;
+    assert!(json.contains(point), "{json}");
+}
+
+#[test]
 fn sweeps_do_not_depend_on_the_number_of_threads() {
     let sweep = |jobs: &str| {
         let ran = ohmic(&[
@@ -688,7 +712,7 @@ fn steps_keep_the_changes_of_a_script() {
     }
     // The script itself does not follow `.step`.
     let ran = with_deck(&["run", "-"], &deck.replace("STATEMENT", ""));
-    assert!(ran.stderr.contains("`.step` has no effect here"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("the sweep of the netlist has no effect here"), "{}", ran.stderr);
 }
 
 #[test]

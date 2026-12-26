@@ -12,8 +12,8 @@ use ohmic_device::{Circuit, Drive, UnknownKind};
 use ohmic_results::{Quantity, Run, TableInfo};
 
 use crate::ac::Linearised;
+use crate::blocks::{self, Entry};
 use crate::output;
-use crate::pencil::Pencil;
 
 /// Most unknowns of a circuit. The work grows with the third power.
 const MOST_UNKNOWNS: usize = 1500;
@@ -49,18 +49,18 @@ pub(crate) fn run(
     let equations = Equations::new(circuit, &linearised);
     let mut found: Vec<(String, Complex64)> = Vec::new();
     if poles {
-        let pencil = match transfer.drive {
+        let (size, entries) = match transfer.drive {
             Drive::Current => equations.plain(),
             Drive::Voltage => equations.bordered(transfer.input, transfer.input),
         };
-        let Ok(roots) = pencil.roots(run.cancel)? else {
+        let Ok(roots) = blocks::roots(size, &entries, run.cancel)? else {
             return reject(no_poles(transfer.drive).to_owned());
         };
         found.extend((1..).zip(roots).map(|(index, root)| (format!("pole({index})"), root)));
     }
     if zeros {
-        let pencil = equations.bordered(transfer.input, transfer.output);
-        let Ok(roots) = pencil.roots(run.cancel)? else {
+        let (size, entries) = equations.bordered(transfer.input, transfer.output);
+        let Ok(roots) = blocks::roots(size, &entries, run.cancel)? else {
             let message = "the output of `.pz` does not depend on the input at any frequency";
             return reject(message.to_owned());
         };
@@ -128,7 +128,7 @@ struct Equations {
     /// The place of each unknown, or `None` where it is held at zero.
     places: Vec<Option<usize>>,
     size: usize,
-    entries: Vec<(usize, usize, f64, f64)>,
+    entries: Vec<Entry>,
 }
 
 impl Equations {
@@ -161,12 +161,12 @@ impl Equations {
         Self { places, size, entries }
     }
 
-    fn plain(&self) -> Pencil {
-        Pencil::new(self.size, &self.entries)
+    fn plain(&self) -> (usize, Vec<Entry>) {
+        (self.size, self.entries.clone())
     }
 
     /// Adds the input as a column and the output as a row.
-    fn bordered(&self, input: [Unknown; 2], output: [Unknown; 2]) -> Pencil {
+    fn bordered(&self, input: [Unknown; 2], output: [Unknown; 2]) -> (usize, Vec<Entry>) {
         let mut entries = self.entries.clone();
         let place = |node: Unknown| self.places[node.index()];
         for (node, sign) in input.into_iter().zip([1.0, -1.0]) {
@@ -175,6 +175,6 @@ impl Equations {
         for (node, sign) in output.into_iter().zip([1.0, -1.0]) {
             entries.extend(place(node).map(|column| (self.size, column, sign, 0.0)));
         }
-        Pencil::new(self.size + 1, &entries)
+        (self.size + 1, entries)
     }
 }

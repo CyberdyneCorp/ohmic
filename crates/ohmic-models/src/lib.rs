@@ -24,6 +24,7 @@ mod dual;
 mod jfet;
 mod junction;
 pub mod kit;
+mod laplace;
 pub mod limit;
 mod mesfet;
 mod mosfet;

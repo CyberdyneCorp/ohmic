@@ -21,7 +21,7 @@ const ROUNDING: f64 = 1e-9;
 
 /// How the values between the limits are spread.
 #[derive(Clone, Copy, PartialEq)]
-enum Spacing {
+pub(super) enum Spacing {
     /// The third number is the increment.
     Increment,
     /// The third number is the points for each factor of this size.
@@ -128,7 +128,7 @@ impl Elaborator {
         Some(())
     }
 
-    fn step_parameter(&mut self, scope: ScopeId, name: &Word) -> Option<StepTarget> {
+    pub(super) fn step_parameter(&mut self, scope: ScopeId, name: &Word) -> Option<StepTarget> {
         if !self.scopes.defines(scope, &name.text) {
             let message = format!("there is no parameter `{}` to step", name.text);
             self.scopes.error(ohmic_syntax::code::UNKNOWN_NAME, message, name.span);
@@ -138,7 +138,7 @@ impl Elaborator {
     }
 
     /// The value that the name of an element stands for, or the temperature.
-    fn step_device(&mut self, name: &Word) -> Option<StepTarget> {
+    pub(super) fn step_device(&mut self, name: &Word) -> Option<StepTarget> {
         let message = match self.elements.get(&name.text) {
             Some(element) if self.coupled.contains(&element.branch) => format!(
                 "`{0}` is coupled to another inductor, which would not follow; write its value \
@@ -196,7 +196,7 @@ const fn is_named(arg: &Arg) -> bool {
 }
 
 /// Finds values that the target cannot have, before anything runs.
-fn check(target: &StepTarget, values: Vec<f64>) -> Result<Vec<f64>, String> {
+pub(super) fn check(target: &StepTarget, values: Vec<f64>) -> Result<Vec<f64>, String> {
     let is_temperature = matches!(target, StepTarget::Parameter(name) if name == TEMPERATURE);
     match values.iter().find(|celsius| is_temperature && **celsius <= -CELSIUS) {
         Some(celsius) => Err(format!("{celsius} °C is not above absolute zero")),
@@ -237,7 +237,12 @@ fn spacing(word: Option<&str>) -> Option<Spacing> {
 }
 
 /// The values from `start` to `stop`, both included when a step reaches them.
-fn range(start: f64, stop: f64, step: f64, spacing: Spacing) -> Result<Vec<f64>, String> {
+pub(super) fn range(
+    start: f64,
+    stop: f64,
+    step: f64,
+    spacing: Spacing,
+) -> Result<Vec<f64>, String> {
     let steps = match spacing {
         _ if start == stop => return Ok(vec![start]),
         Spacing::Increment => (stop - start) / step,

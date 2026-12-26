@@ -5,7 +5,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use ohmic_base::Unknown;
+use ohmic_base::{Rational, Unknown};
 
 /// The value of a parameter.
 #[derive(Clone, Debug, PartialEq)]
@@ -196,6 +196,9 @@ pub enum ElementKind {
     BehavioralVoltage(Arc<dyn BoundExpression>),
     /// `B` with `i=`.
     BehavioralCurrent(Arc<dyn BoundExpression>),
+    /// `E`, `G` or `B` with `laplace`: a voltage, or else a current, that is a
+    /// function of `s` times an expression.
+    Laplace { input: Arc<dyn BoundExpression>, function: Arc<Rational>, current: bool },
     /// `S`: switch controlled by `v(control[0]) - v(control[1])`.
     VoltageSwitch { control: [Unknown; 2] },
     /// `W`: switch controlled by a branch current.
