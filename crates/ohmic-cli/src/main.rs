@@ -5,6 +5,7 @@
 mod args;
 mod commands;
 mod console;
+mod device;
 mod diagnostics;
 mod failure;
 mod json;

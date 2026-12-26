@@ -23,6 +23,7 @@ ohmic-session = { version = "0.1.0", path = "crates/ohmic-session" }
 ohmic-event = { version = "0.1.0", path = "crates/ohmic-event" }
 ohmic-control = { version = "0.1.0", path = "crates/ohmic-control" }
 ohmic-server = { version = "0.1.0", path = "crates/ohmic-server" }
+ohmic-gpu = { version = "0.1.0", path = "crates/ohmic-gpu" }
 ohmic-tui = { version = "0.1.0", path = "crates/ohmic-tui" }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 bytemuck = { version = "1", features = ["derive"] }
