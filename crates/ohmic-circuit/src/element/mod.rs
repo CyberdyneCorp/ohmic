@@ -62,6 +62,7 @@ impl Elaborator {
             'd' => "two nodes and a model",
             'q' => "three or four nodes and a model",
             'j' => "three nodes and a model",
+            'z' if !self.has_other(letter) => "three nodes and a model",
             'm' => "four nodes and a model, or three nodes and a `vdmos` model",
             's' => "two nodes, two controlling nodes and a model",
             'w' => "two nodes, a voltage source and a model",
@@ -69,7 +70,7 @@ impl Elaborator {
             'n' => "nodes and a model from a compiled library",
             't' => "four nodes, `z0`, and `td` or `f`",
             'o' => "four nodes and a model",
-            'u' if !self.has_other_u() => "three nodes, a model and the length `l`",
+            'u' if !self.has_other(letter) => "three nodes, a model and the length `l`",
             _ => {
                 self.unknown_element(element);
                 return None;
@@ -102,15 +103,17 @@ impl Elaborator {
         }
     }
 
-    /// Whether `U` is something else than the RC line of ngspice and LTspice.
-    fn has_other_u(&self) -> bool {
-        matches!(self.scopes.dialect, Dialect::Pspice | Dialect::Hspice)
+    /// Whether `U` is something else than the RC line, or `Z` than the MESFET,
+    /// of ngspice and LTspice.
+    fn has_other(&self, letter: char) -> bool {
+        matches!(letter, 'u' | 'z')
+            && matches!(self.scopes.dialect, Dialect::Pspice | Dialect::Hspice)
     }
 
     fn unknown_element(&mut self, element: &Element) {
         let what = match element.letter() {
             'y' | 'p' => "the transmission lines `Y` and `P`",
-            'z' => "MESFETs (`Z`)",
+            'z' if self.scopes.dialect == Dialect::Pspice => "the IGBTs `Z` of PSpice",
             'u' if self.scopes.dialect == Dialect::Pspice => "the digital devices `U` of PSpice",
             'u' => "the transmission lines `U` of HSPICE",
             letter => {

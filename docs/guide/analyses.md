@@ -153,7 +153,7 @@ These analyses find the state in which a circuit repeats itself, without waiting
 - `f2` adds a second tone, which need not have a common period with the first. Products `a f1 + b f2` are kept up
   to `harmonics` of the first tone, `harmonics2` of the second, and `order` for the sum of both numbers.
 - `points` per period below twice the highest harmonic plus one are raised, with a warning.
-- MOS transistors of level 1 always use the [conserving gate charge](accuracy.md#charge-on-floating-mos-gates) here.
+- MESFETs and MOS transistors of level 1 to 3 always use the [conserving gate charge](accuracy.md#gate-charge) here.
   A warning tells when that differs from `.tran`; `.options moscharge=conserving` makes both the same.
 - Results are `pss` and `hbtime` (waveforms over one period), `pssfreq` and `hb` (peak amplitudes by frequency, as complex
   numbers), `pssinfo` and `hberror` (quality, below). These are also the names for `.meas`. For `.print` they are

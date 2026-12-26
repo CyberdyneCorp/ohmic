@@ -538,7 +538,8 @@ fn what_is_not_supported_is_named() {
         (Pspice, "T1 a 0 b 0 LEN=1 R=1 L=1u C=1n", "len"),
         (Hspice, "T1 a 0 b 0 Z0=50 TD=1n L=2", "l"),
         (Hspice, "U1 a 0 b 0 m L=1", "lines `U` of HSPICE"),
-        (Pspice, "Z1 a b 0 m", "`Z`"),
+        (Pspice, "Z1 a b 0 m", "IGBTs `Z` of PSpice"),
+        (Hspice, "Z1 a b 0 m", "element type `z`"),
         (Pspice, "G1 a 0 VALUE={SDT(V(a))}", "sdt"),
         (Pspice, "E1 b 0 CHEBYSHEV {V(a)} = LP (1 2) 1 50", "chebyshev"),
         (Pspice, ".MC 5 TRAN V(a) YMAX", ".mc"),
@@ -688,6 +689,54 @@ fn levels_that_mean_another_model_are_errors() {
     assert_eq!((codes(Hspice, "8"), codes(Hspice, "14")), (vec!["E0613"], vec!["E0613"]));
     for (dialect, level) in [(Ltspice, "8"), (Hspice, "49"), (Pspice, "1"), (Ngspice, "8")] {
         assert!(codes(dialect, level).is_empty(), "{dialect} {level}");
+    }
+}
+
+#[test]
+fn other_defaults_of_a_dialect_give_a_warning() {
+    let codes = |dialect, card: &str| {
+        codes_as(dialect, &format!("M1 a a 0 0 m L=5u\n.model m NMOS({card} VTO=1)"))
+    };
+    let several = "LEVEL=3 XJ=0.2u GAMMA=0.5";
+    assert_eq!(codes(Hspice, several), ["W0603", "W0603"]);
+    assert_eq!(codes(Hspice, "LEVEL=2 XJ=0.2u GAMMA=0.5"), ["W0603"]);
+    assert!(codes(Hspice, "LEVEL=3 XJ=0.2u LD=0 GAMMA=0.5 KAPPA=0").is_empty());
+    assert!(codes(Hspice, "LEVEL=3 XJ=0.2u LD=0 NSUB=1e15").is_empty());
+    for level in ["", "LEVEL=1", "LEVEL=2", "LEVEL=3"] {
+        assert_eq!(codes(Hspice, level), ["W0603"], "{level}");
+    }
+    for dialect in [Ngspice, Pspice, Ltspice] {
+        assert!(
+            codes(dialect, "LEVEL=3").is_empty() && codes(dialect, several).is_empty(),
+            "{dialect}"
+        );
+    }
+    let mesfet = |dialect, card: &str| {
+        codes_as(dialect, &format!("Z1 a a 0 m\nR1 a 0 1\n.model m NMF({card})"))
+    };
+    assert_eq!(mesfet(Ltspice, "VTO=-1"), ["W0603"]);
+    assert!(mesfet(Ltspice, "BETA=1m").is_empty() && mesfet(Ngspice, "").is_empty());
+}
+
+/// Where the manuals document another default, a deck gets that one.
+#[test]
+fn transistors_take_the_documented_defaults_of_a_dialect() {
+    let deck = "M1 a a 0 0 m L=5u\nM2 a a 0 0 m NRD=2 NRS=3\nM3 a a 0 0 n\n\
+                .model m NMOS(LEVEL=3 VTO=1 RSH=30 NSUB=1e15)\n.model n NMOS(LEVEL=1 NSUB=1e15 NLEV=1)";
+    for (dialect, squares, law) in [
+        (Ngspice, None, None),
+        (Pspice, Some(0.0), None),
+        (Ltspice, None, Some(0.0)),
+        (Hspice, Some(0.0), None),
+    ] {
+        let compiled = clean_as(dialect, deck);
+        let given = |element: &str, name: &str| compiled.spec(element).params.number(name);
+        let card = |element: &str| {
+            compiled.spec(element).model.as_ref().and_then(|card| card.params.number("nlev"))
+        };
+        assert_eq!([given("m1", "nrd"), given("m1", "nrs")], [squares; 2], "{dialect}");
+        assert_eq!([given("m2", "nrd"), given("m2", "nrs")], [Some(2.0), Some(3.0)], "{dialect}");
+        assert_eq!([card("m1"), card("m3")], [law, Some(1.0)], "{dialect}");
     }
 }
 

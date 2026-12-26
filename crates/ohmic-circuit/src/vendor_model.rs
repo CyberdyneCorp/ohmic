@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::Dialect;
+use ohmic_base::{Dialect, Span};
 use ohmic_device::{ModelCard, ParamSet, ParamValue};
 use ohmic_syntax::{Command, Value, Word};
 
@@ -132,6 +132,44 @@ impl Scopes {
         );
         self.error(code::UNSUPPORTED, message, name.span);
         Some(false)
+    }
+
+    /// Sets the default of a transistor card where this dialect documents another
+    /// one: `LTspice` takes the flicker noise of SPICE2.
+    pub(crate) fn set_defaults(&self, kind: &str, params: &mut ParamSet) {
+        let is_classic = matches!(kind, "nmos" | "pmos")
+            && params.number("level").is_none_or(|level| level <= 3.0);
+        if self.dialect == Dialect::Ltspice && is_classic && params.get("nlev").is_none() {
+            params.set("nlev", ParamValue::Number(0.0));
+        }
+    }
+
+    /// Sets the squares of drain and source that a transistor of level 1 to 3
+    /// does not give. `PSpice` and HSPICE take none, the others one.
+    pub(crate) fn set_squares(&self, params: &mut ParamSet) {
+        if !matches!(self.dialect, Dialect::Pspice | Dialect::Hspice) {
+            return;
+        }
+        for name in ["nrd", "nrs"] {
+            if params.get(name).is_none() {
+                params.set(name, ParamValue::Number(0.0));
+            }
+        }
+    }
+
+    /// Warns about parameters that are not given and that the program of this
+    /// dialect takes to be something else than SPICE does.
+    pub(crate) fn note_defaults(&mut self, kind: &str, params: &ParamSet, span: Span) {
+        let messages = match (self.dialect, kind) {
+            (Dialect::Hspice, "nmos" | "pmos") => other_mos_defaults(params),
+            (Dialect::Ltspice, "nmf" | "pmf") if params.get("beta").is_none() => {
+                vec!["`beta` is not given: it is 2.5m here and 0.1m in LTspice"]
+            }
+            _ => Vec::new(),
+        };
+        for message in messages {
+            self.warn(code::OTHER_DEFAULT, message, span);
+        }
     }
 
     /// The type of a model, and the model that `ako:name` derives it from. The
@@ -282,4 +320,27 @@ pub(crate) fn smooth_switch(card: &ModelCard) -> ModelCard {
         params.set(name, value.clone());
     }
     ModelCard { kind: kind.to_owned(), params, ..card.clone() }
+}
+
+/// What HSPICE takes for a transistor of level 1 to 3 where SPICE takes zero.
+fn other_mos_defaults(params: &ParamSet) -> Vec<&'static str> {
+    let missing = |name: &str| params.get(name).is_none();
+    let above_zero = |name: &str| params.number(name).is_some_and(|value| value > 0.0);
+    let level = params.number("level");
+    let mut found = Vec::new();
+    if level.is_none_or(|level| level <= 3.0) && missing("gamma") && missing("nsub") {
+        found.push(
+            "`gamma` and `nsub` are not given: there is no body effect here, but HSPICE takes `nsub` = 1e15",
+        );
+    }
+    if matches!(level, Some(2.0 | 3.0)) && above_zero("xj") && missing("ld") {
+        found.push("`ld` is not given: it is zero here and 0.75 `xj` in HSPICE");
+    }
+    let is_shortened = params.number("kappa") != Some(0.0);
+    if level == Some(3.0) && above_zero("gamma") && missing("nsub") && is_shortened {
+        found.push(
+            "`nsub` is not given: `kappa` has no effect here, but HSPICE finds `nsub` from `gamma`",
+        );
+    }
+    found
 }

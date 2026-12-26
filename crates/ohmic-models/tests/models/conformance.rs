@@ -48,9 +48,19 @@ const DECKS: &[(&str, &str)] = &[
     ("simple njf", "j1 a b c jm\n.model jm njf"),
     ("full njf", "j1 a b c jm area=2 m=2 temp=70\n.model jm njf vto=-1.5 beta=1m lambda=0.02 b=0.6 rd=20 rs=10 cgs=2p cgd=1p is=1e-13 n=1.1 bex=-1.5 tcv=2m xti=3"),
     ("full pjf", "j1 a b c jm\n.model jm pjf vto=-1.5 beta=1m lambda=0.02 b=1.3 cgs=2p cgd=1p rs=10"),
+    ("power nmos", "m1 a b c d mm w=0.1 l=2u\n.model mm nmos level=3 vto=2 kp=20u tox=100n uo=600 rd=1m rs=2m rg=14 rb=0.1 rds=400k n=1.2 tt=0.3u cbd=3n cgso=9n cgdo=2n is=1e-12"),
+    ("simple nmf", "z1 a b c zm\n.model zm nmf"),
+    ("full nmf", "z1 a b c zm area=2 m=2\n.model zm nmf vto=-1.3 beta=1m b=0.6 alpha=3 lambda=0.05 rd=20 rs=10 cgs=2p cgd=1p pb=0.8 is=1e-13"),
+    ("full pmf", "z1 a b c zm\n.model zm pmf vto=-0.4 beta=1m b=0 lambda=0.02 cgs=2p cgd=1p rs=10"),
     ("simple nmos", "m1 a b c d mm\n.model mm nmos vto=0.6"),
     ("full nmos", "m1 a b c d mm w=20u l=2u ad=40p as=30p pd=20u ps=15u m=2 temp=80\n.model mm nmos vto=0.7 kp=50u gamma=0.5 phi=0.7 lambda=0.03 rd=30 rs=20 tox=20n cgso=0.2n cgdo=0.3n cgbo=0.1n cj=0.2m cjsw=0.3n js=1u ld=0.1u"),
     ("full pmos", "m1 a b c d mm w=20u l=2u ad=40p as=30p\n.model mm pmos vto=-0.7 gamma=0.5 lambda=0.03 tox=20n nsub=1e16 rsh=10 cbd=0.1p cbs=0.2p cgso=0.2n"),
+    ("simple level 2", "m1 a b c d mm\n.model mm nmos level=2 vto=0.6"),
+    ("doped level 2", "m1 a b c d mm w=20u l=2u ad=40p as=30p m=2 temp=80\n.model mm nmos level=2 vto=0.7 nsub=1e16 tox=30n ucrit=1e4 uexp=0.2 delta=1 xj=0.3u nfs=2e11 rd=30 rs=20 cgso=0.2n cgdo=0.3n cgbo=0.1n cj=0.2m cjsw=0.3n"),
+    ("fast level 2", "m1 a b c d mm w=20u l=2u\n.model mm pmos level=2 vto=-0.5 nsub=1e16 tox=30n ucrit=1e4 uexp=0.2 vmax=5e4 neff=2 xj=0.3u nfs=1e11 rsh=10"),
+    ("simple level 3", "m1 a b c d mm\n.model mm nmos level=3 vto=0.6"),
+    ("doped level 3", "m1 a b c d mm w=20u l=2u ad=40p as=30p m=2 temp=80\n.model mm nmos level=3 vto=0.7 nsub=1e16 tox=30n theta=0.1 eta=0.05 kappa=0.5 delta=1 xj=0.3u nfs=2e11 rd=30 rs=20 cgso=0.2n cgdo=0.3n cgbo=0.1n cj=0.2m cjsw=0.3n"),
+    ("fast level 3", "m1 a b c d mm w=20u l=2u\n.model mm pmos level=3 vto=-0.5 nsub=1e16 tox=30n theta=0.05 vmax=5e4 eta=0.02 xj=0.3u nfs=1e11 rsh=10"),
     ("simple vdmos", "m1 a b c mm\n.model mm vdmosn vto=0.6"),
     ("sharp vdmos", "m1 a b c mm\n.model mm vdmosn vto=0.6 ksubthres=0 lambda=0.3 a=0"),
     ("full vdmos", "m1 a b c mm m=2 temp=70\n.model mm vdmosn vto=0.6 kp=2 lambda=0.02 theta=0.1 mtriode=0.7 subshift=0.1 ksubthres=0.2 rd=0.2 rs=0.1 rg=3 rb=0.3 rds=1k rq=1 vq=2 cgs=1n cgdmax=2n cgdmin=0.1n a=0.4 cjo=1n vj=0.7 m=0.4 is=1p n=1.2 bv=3 ibv=1m nbv=2 tt=10n tcvth=-2m texp0=1.2 trs1=2m trg1=1m trb1=3m tksubthres1=1m"),
@@ -204,7 +214,10 @@ fn limiting_is_affine(circuit: &Circuit, x: &[f64], y: &[f64]) -> Result<(), Tes
     for row in 1..x.len() {
         for (from, to, matrix) in [(&at_x.f, &at_y.f, &at_x.g), (&at_x.q, &at_y.q, &at_x.c)] {
             let terms = (1..x.len()).map(|column| matrix[row][column] * (y[column] - x[column]));
-            let (mut expected, mut size) = (from[row], from[row].abs() + to[row].abs());
+            // The device chose voltages of about one volt, whose parts cancel in
+            // the values at small ones.
+            let chosen: f64 = matrix[row].iter().map(|slope| slope.abs()).sum();
+            let (mut expected, mut size) = (from[row], from[row].abs() + to[row].abs() + chosen);
             for term in terms {
                 expected += term;
                 size += term.abs();
@@ -367,9 +380,19 @@ conformance! {
     simple_njf: "simple njf",
     full_njf: "full njf",
     full_pjf: "full pjf",
+    power_nmos: "power nmos",
+    simple_nmf: "simple nmf",
+    full_nmf: "full nmf",
+    full_pmf: "full pmf",
     simple_nmos: "simple nmos",
     full_nmos: "full nmos",
     full_pmos: "full pmos",
+    simple_level_2: "simple level 2",
+    doped_level_2: "doped level 2",
+    fast_level_2: "fast level 2",
+    simple_level_3: "simple level 3",
+    doped_level_3: "doped level 3",
+    fast_level_3: "fast level 3",
     simple_vdmos: "simple vdmos",
     sharp_vdmos: "sharp vdmos",
     full_vdmos: "full vdmos",

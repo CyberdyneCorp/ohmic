@@ -1,0 +1,35 @@
+Inverter of level 3 MOS transistors, with gate and junction charges
+* Transistors of a 1 um process, described by the semi-empirical model that most
+* libraries of discrete parts and older processes use. The cards hold the process
+* data; threshold, transconductance and body effect follow from the doping, the
+* oxide and the mobility, unless they are given.
+*
+* Expected: vmax and theta bend the curve of the drain current away from the
+* square law, so the saturated current grows almost linearly with v(in). The
+* transfer curve passes v(in) = v(out) below the middle of the supply, because the
+* NMOS is stronger than the PMOS.
+*
+* Try: ohmic run examples/level3_inverter.cir
+
+.param supply=5
+Vdd vdd 0 {supply}
+Vin in  0 dc 0 pulse(0 {supply} 1n 0.2n 0.2n 4n 10n)
+Mp  out in vdd vdd pch w=6u l=1u ad=18p as=18p pd=18u ps=18u
+Mn  out in 0   0   nch w=3u l=1u ad=9p  as=9p  pd=12u ps=12u
+Cl  out 0 50f
+
+.model nch nmos(level=3 vto=0.8 tox=20n nsub=3e16 uo=550 theta=0.06 vmax=1.6e5
++ eta=0.02 kappa=0.4 xj=0.2u ld=0.05u delta=0.8 nfs=2e11 rsh=40
++ cgso=0.2n cgdo=0.2n cgbo=0.3n cj=0.3m cjsw=0.3n mj=0.5 mjsw=0.33 pb=0.9)
+.model pch pmos(level=3 vto=-0.9 tox=20n nsub=2e16 uo=180 theta=0.1 vmax=2e5
++ eta=0.03 kappa=5 xj=0.25u ld=0.05u delta=0.6 nfs=2e11 rsh=80
++ cgso=0.2n cgdo=0.2n cgbo=0.3n cj=0.4m cjsw=0.3n mj=0.5 mjsw=0.33 pb=0.9)
+
+.dc vin 0 {supply} 20m
+.tran 20p 10n 0 10p
+
+.meas dc   vm   when v(out)=v(in)
+.meas tran tphl trig v(in) val={supply/2} rise=1 targ v(out) val={supply/2} fall=1
+.meas tran tplh trig v(in) val={supply/2} fall=1 targ v(out) val={supply/2} rise=1
+.save v(in) v(out) i(vdd)
+.end

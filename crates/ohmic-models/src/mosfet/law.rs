@@ -1,21 +1,85 @@
 //! The equations of one transistor at its temperature.
 
 use super::charge::GateOxide;
+use super::depletion::DepletionLaw;
+use super::empirical::EmpiricalLaw;
+use super::square::SquareLaw;
 use crate::dual::Dual;
 use crate::junction::{Depletion, diffusion};
+
+/// The voltages of a channel, from the end that acts as its source.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Bias {
+    pub(super) gate: Dual<3>,
+    /// Zero or more.
+    pub(super) drain: Dual<3>,
+    pub(super) bulk: Dual<3>,
+}
+
+/// What the channel does at one bias.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Conduction {
+    /// Current from the drain to the source end.
+    pub(super) current: Dual<3>,
+    /// Gate voltage at which strong inversion begins.
+    pub(super) on: Dual<3>,
+    /// Drain voltage at which the current saturates.
+    pub(super) saturation: Dual<3>,
+}
+
+impl Conduction {
+    /// A channel without current.
+    pub(super) const fn cut_off(on: Dual<3>) -> Self {
+        Self { current: Dual::constant(0.0), on, saturation: Dual::constant(0.0) }
+    }
+}
+
+/// The equations of the channel, which are what the levels differ in.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Channel {
+    /// Level 1.
+    Square(SquareLaw),
+    /// Level 2.
+    Depletion(DepletionLaw),
+    /// Level 3.
+    Empirical(EmpiricalLaw),
+}
+
+impl Channel {
+    /// The conduction for a drain voltage of zero or more.
+    fn conduct(&self, bias: Bias) -> Conduction {
+        match self {
+            Self::Square(law) => law.conduct(bias),
+            Self::Depletion(law) => law.conduct(bias),
+            Self::Empirical(law) => law.conduct(bias),
+        }
+    }
+
+    /// Gate voltage above the source end at which the channel turns on.
+    pub(super) fn on_at(&self, drain: f64, bulk: f64) -> f64 {
+        self.on(Dual::constant(drain), Dual::constant(bulk)).value
+    }
+
+    fn on(&self, drain: Dual<3>, bulk: Dual<3>) -> Dual<3> {
+        match self {
+            Self::Square(law) => law.threshold(bulk),
+            Self::Depletion(law) => law.inversion(drain, bulk).on,
+            Self::Empirical(law) => law.inversion(drain, bulk).on,
+        }
+    }
+}
 
 /// The equations of a whole instance, with the signs of an n-channel device.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct MosLaw {
-    pub(super) thermal: f64,
-    /// Threshold without the body-effect term.
-    pub(super) built_in: f64,
-    /// Threshold without substrate bias.
-    pub(super) threshold: f64,
-    pub(super) body_effect: f64,
-    pub(super) surface_potential: f64,
+    /// Thermal voltage times the emission coefficient of the junctions.
+    pub(super) emission: f64,
+    /// Transit time of the junctions.
+    pub(super) transit: f64,
+    pub(super) channel: Channel,
     /// `kp W / L`.
     pub(super) gain: f64,
+    /// Channel-length modulation that the noise of `nlev=3` counts.
     pub(super) modulation: f64,
     /// Saturation currents of the source and drain junctions.
     pub(super) saturation: [f64; 2],
@@ -25,6 +89,8 @@ pub(super) struct MosLaw {
     pub(super) gate: GateOxide,
     pub(super) drain_conductance: f64,
     pub(super) source_conductance: f64,
+    /// Of the gate, of the bulk, and beside the channel.
+    pub(super) lead_conductances: [f64; 3],
 }
 
 /// Currents and charges at one bias, as functions of `vgs`, `vds` and `vbs`.
@@ -32,74 +98,53 @@ pub(super) struct MosLaw {
 pub(super) struct Core {
     /// Channel current from drain to source.
     pub(super) channel: Dual<3>,
+    /// The channel as seen from the end that acts as the source.
+    pub(super) conduction: Conduction,
     /// Current from bulk to source and to drain.
     pub(super) junctions: [Dual<3>; 2],
     /// Charge between bulk and source, and bulk and drain.
     pub(super) junction_charges: [Dual<3>; 2],
     /// Capacitance of the channel from the gate to source, drain and bulk.
     pub(super) gate_capacitances: [Dual<3>; 3],
-    /// Gate voltage above threshold at the source and the drain end.
-    pub(super) drives: [Dual<3>; 2],
 }
 
 impl MosLaw {
-    /// Threshold voltage at a bulk voltage relative to one end of the channel,
-    /// and its derivative.
-    pub(super) fn threshold_at(&self, bulk: f64) -> (f64, f64) {
-        let phi = self.surface_potential;
-        let (root, slope) = if bulk <= 0.0 {
-            let root = (phi - bulk).sqrt();
-            (root, -0.5 / root)
-        } else {
-            // SPICE continues along the tangent in forward bias, down to zero.
-            let slope = -0.5 / phi.sqrt();
-            let line = bulk * slope + phi.sqrt();
-            if line > 0.0 { (line, slope) } else { (0.0, 0.0) }
-        };
-        (root * self.body_effect + self.built_in, slope * self.body_effect)
-    }
-
-    /// The gate voltage above threshold at one end of the channel.
-    fn drive(&self, gate: Dual<3>, bulk: Dual<3>) -> Dual<3> {
-        let (threshold, slope) = self.threshold_at(bulk.value);
-        gate - bulk.chain(threshold, slope)
-    }
-
-    /// Channel current for `vds >= 0`, given the gate voltage above threshold.
-    fn forward(&self, drive: Dual<3>, vds: Dual<3>) -> Dual<3> {
-        if drive.value <= 0.0 {
-            return Dual::constant(0.0);
-        }
-        let gain = (vds * self.modulation + 1.0) * self.gain;
-        if drive.value <= vds.value {
-            return gain * drive * drive * 0.5;
-        }
-        gain * vds * (drive - vds * 0.5)
+    /// Gate voltages above threshold at the source and the drain end. Each
+    /// threshold is that of its end without a voltage along the channel, so
+    /// that both ends follow the same law.
+    pub(super) fn drives(&self, voltages: [f64; 3]) -> [Dual<3>; 2] {
+        let [vgs, vds, vbs] = Dual::variables(voltages);
+        let drive = |gate, bulk| gate - self.channel.on(Dual::constant(0.0), bulk);
+        [drive(vgs, vbs), drive(vgs - vds, vbs - vds)]
     }
 
     /// Everything that depends on the internal voltages.
     pub(super) fn core(&self, voltages: [f64; 3], gmin: f64) -> Core {
         let [vgs, vds, vbs] = Dual::variables(voltages);
-        let (vgd, vbd) = (vgs - vds, vbs - vds);
-        let drives = [self.drive(vgs, vbs), self.drive(vgd, vbd)];
-        let channel = if vds.value >= 0.0 {
-            self.forward(drives[0], vds)
+        let vbd = vbs - vds;
+        let reversed = vds.value < 0.0;
+        let bias = if reversed {
+            Bias { gate: vgs - vds, drain: -vds, bulk: vbd }
         } else {
-            -self.forward(drives[1], -vds)
+            Bias { gate: vgs, drain: vds, bulk: vbs }
         };
+        let conduction = self.channel.conduct(bias);
         let bulk = [vbs, vbd];
-        let drive = drives[usize::from(vds.value < 0.0)];
+        let diffused: [Dual<3>; 2] =
+            std::array::from_fn(|end| diffusion(self.saturation[end], self.emission, bulk[end]));
         Core {
-            channel,
-            junctions: std::array::from_fn(|end| {
-                diffusion(self.saturation[end], self.thermal, bulk[end]) + bulk[end] * gmin
-            }),
+            channel: if reversed { -conduction.current } else { conduction.current },
+            conduction,
+            junctions: std::array::from_fn(|end| diffused[end] + bulk[end] * gmin),
             junction_charges: std::array::from_fn(|end| {
                 let [bottom, side] = &self.layers[end];
-                bottom.charge(bulk[end]) + side.charge(bulk[end])
+                bottom.charge(bulk[end]) + side.charge(bulk[end]) + diffused[end] * self.transit
             }),
-            gate_capacitances: self.gate.channel(drive, vds),
-            drives,
+            gate_capacitances: self.gate.channel(
+                bias.gate - conduction.on,
+                conduction.saturation,
+                vds,
+            ),
         }
     }
 }

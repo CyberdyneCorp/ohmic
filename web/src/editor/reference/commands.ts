@@ -243,7 +243,7 @@ export const OPTIONS: [name: string, initial: string, summary: string][] = [
   ["itl4", "100", "Iterations for a time step"],
   ["method", "trap", "Integration method: trap or gear"],
   ["maxord", "2", "Highest order of integration, up to 6 with gear"],
-  ["moscharge", "meyer", "Gate charge of level 1 MOS transistors: meyer or conserving"],
+  ["moscharge", "meyer", "Gate charge of MESFETs and MOS levels 1 to 3: meyer or conserving"],
   ["temp", "27", "Circuit temperature in degrees Celsius"],
   ["tnom", "27", "Temperature at which model parameters hold"],
 ];

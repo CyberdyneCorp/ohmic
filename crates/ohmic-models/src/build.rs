@@ -15,7 +15,8 @@ use crate::controlled::{Control, Controlled};
 use crate::diode::{Diode, DiodeCard};
 use crate::jfet::{Jfet, JfetCard};
 use crate::laplace::Laplace;
-use crate::mosfet::{MosCard, Mosfet};
+use crate::mesfet::{self, Mesfet, MesfetCard};
+use crate::mosfet::{self, MosCard, Mosfet};
 use crate::params::{check_kind, device_error, forbid_card, required_card, why_ignored};
 use crate::resistor::{Resistor, ResistorModel};
 use crate::smooth_switch::{self, SmoothSwitch};
@@ -85,8 +86,15 @@ pub fn note_ignored(
     warnings: &mut Vec<BuildWarning>,
 ) {
     for (name, _) in params.iter() {
-        let card = spec.model.as_ref().filter(|_| model.is_some() && is_vdmos(spec));
-        let by_card = || card.and_then(|card| vdmos::why_ignored(card, name));
+        let card = spec.model.as_ref().filter(|_| model.is_some());
+        let by_card = || {
+            card.and_then(|card| match spec.kind {
+                ElementKind::Mosfet if is_vdmos(spec) => vdmos::why_ignored(card, name),
+                ElementKind::Mosfet => mosfet::why_ignored(card, name),
+                ElementKind::Mesfet => mesfet::why_ignored(name),
+                _ => None,
+            })
+        };
         let Some(reason) = why_ignored(name).or_else(by_card) else { continue };
         warnings.push(BuildWarning {
             instance: spec.name.clone(),
@@ -135,6 +143,7 @@ struct Cards {
     diodes: Shared<DiodeCard>,
     bjts: Shared<BjtCard>,
     jfets: Shared<JfetCard>,
+    mesfets: Shared<MesfetCard>,
     mosfets: Shared<MosCard>,
     vdmos: Shared<VdmosCard>,
 }
@@ -155,6 +164,7 @@ struct Devices {
     diodes: Vec<Diode>,
     bjts: Vec<Bjt>,
     jfets: Vec<Jfet>,
+    mesfets: Vec<Mesfet>,
     mosfets: Vec<Mosfet>,
     vdmos: Vec<Vdmos>,
 }
@@ -175,6 +185,7 @@ impl Devices {
         push(&mut batches, self.diodes, options)?;
         push(&mut batches, self.bjts, options)?;
         push(&mut batches, self.jfets, options)?;
+        push(&mut batches, self.mesfets, options)?;
         push(&mut batches, self.mosfets, options)?;
         push(&mut batches, self.vdmos, options)?;
         Ok(batches)
@@ -236,6 +247,7 @@ impl Builder<'_> {
             ElementKind::Diode => devices.diodes.push(self.diode(spec)?),
             ElementKind::Bjt => devices.bjts.push(self.bjt(spec)?),
             ElementKind::Jfet => devices.jfets.push(self.jfet(spec)?),
+            ElementKind::Mesfet => devices.mesfets.push(self.mesfet(spec)?),
             ElementKind::Mosfet if is_vdmos(spec) => devices.vdmos.push(self.vdmos(spec)?),
             ElementKind::Mosfet => devices.mosfets.push(self.mosfet(spec)?),
             _ => self.source(spec, devices)?,
@@ -338,6 +350,12 @@ impl Builder<'_> {
             Err(_) => terminals::<4>(spec)?,
         };
         Bjt::new(spec, terminals, card, self.options, self.layout)
+    }
+
+    fn mesfet(&mut self, spec: &ElementSpec) -> SimResult<Mesfet> {
+        let card = required_card(spec, &["nmf", "pmf"])?;
+        let card = self.cards.mesfets.get(card, |card| MesfetCard::read(&spec.name, card))?;
+        Mesfet::new(spec, terminals(spec)?, card, self.options, self.layout)
     }
 
     fn jfet(&mut self, spec: &ElementSpec) -> SimResult<Jfet> {
