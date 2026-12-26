@@ -1,6 +1,6 @@
 //! Transient analysis.
 
-use ohmic_base::{SimError, SimResult};
+use ohmic_base::{SimError, SimResult, Unknown};
 use ohmic_device::{Circuit, Integration, Options, UnknownKind};
 use ohmic_results::{Progress, Quantity, Run};
 
@@ -9,7 +9,7 @@ use crate::evaluate::{Conditions, Solution};
 use crate::floating;
 use crate::integrate::{Candidate, Formula, History, Truncation};
 use crate::mixed::{self, EventRows};
-use crate::newton::{ChargeTerm, Newton, Problem, Start, charge_name, is_recoverable};
+use crate::newton::{ChargeTerm, Held, Newton, Problem, Start, charge_name, is_recoverable};
 use crate::op::{self, Search};
 use crate::output::{self, RowWriter};
 use crate::stepper::{Proposal, StepLimits, Stepper};
@@ -123,9 +123,19 @@ pub(crate) fn run_to_end(
     let extra = uic.then_some(window.step);
     let spacing = CORNER_SPACING * limits.shortest;
     let breakpoints = Breakpoints::new(circuit, window.stop, extra, spacing);
+    let derivatives = &circuit.topology.derivatives;
+    let derivatives: Vec<_> = derivatives
+        .iter()
+        .filter(|(_, is_damped)| *is_damped)
+        .map(|(row, _)| (*row, 0.0))
+        .collect();
     let mut march = March {
         history: History::new(&solution.x, &charge, window.longest),
-        formula: Formula::new(charge.len()),
+        formula: Formula::new(
+            charge.len(),
+            derivatives.iter().map(|(row, _)| row.index()).collect(),
+        ),
+        derivatives,
         rates: Vec::with_capacity(charge.len()),
         stepper: Stepper::new(limits),
         longest: window.longest,
@@ -204,6 +214,9 @@ struct March<'a> {
     stepper: Stepper,
     history: History,
     formula: Formula,
+    /// The unknowns with an equation of a derivative, and the 0 from which the
+    /// formula counts them.
+    derivatives: Vec<(Unknown, f64)>,
     /// Rates of change of the charges at the newest point.
     rates: Vec<f64>,
     /// The last accepted point.
@@ -287,6 +300,7 @@ impl March<'_> {
                 history: &self.formula.history,
                 accepted: &self.solution.state,
             }),
+            derivatives: Held { conductance: self.formula.excess(), nodes: &self.derivatives },
             ..Problem::at_rest(
                 Conditions { time: proposal.time, ..Conditions::new(self.circuit, true) },
                 &[],

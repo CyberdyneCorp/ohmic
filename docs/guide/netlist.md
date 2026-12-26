@@ -131,8 +131,9 @@ They can also remember the past:
 - They work wherever an expression belongs to an element: sources, and the values of `R`, `C` and `L`. In `.param`,
   `.print` and `.meas` they are an error, and so are a third argument, the reset of LTspice, and `idtmod`.
 - `ddt` of a step is as high as the step is steep, and its first value after a corner of the waveform is a mean over one
-  step. For `ddt` inside `ddt`, `.tran` uses [`method=gear`](accuracy.md) with a warning, because the trapezoidal rule would
-  oscillate. It cannot tell when the second derivative goes by way of a node: set `method=gear` yourself then.
+  step. In `.tran`, `ddt` always uses Gear's method, also under `method=trap`: the trapezoidal rule would oscillate around
+  the derivative after every corner. So a resonator made of `ddt` slowly loses amplitude, as with
+  [`method=gear`](accuracy.md). A `C` or `L` with an expression for its value, `q=` or `flux=` does not.
 - Under `uic`, `idt` starts from `start`, while a source that shows it reads 0 at time zero, as every node without `.ic`.
 
 Branch currents are `i(name)` for voltage sources and inductors. They count current that enters the first

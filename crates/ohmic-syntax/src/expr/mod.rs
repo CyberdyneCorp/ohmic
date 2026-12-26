@@ -37,7 +37,7 @@ use ohmic_base::{Diagnostic, Dialect, Span};
 
 pub use compile::{Environment, Probe, Symbol};
 pub use complex::ComplexProgram;
-pub use memory::{Memory, no_memory};
+pub use memory::{Memory, SLOPE, no_memory};
 pub(crate) use parser::{Origin, Purpose, parse_braced, parse_prefix};
 pub use program::{Inputs, Program};
 pub use rational::TransferFunction;

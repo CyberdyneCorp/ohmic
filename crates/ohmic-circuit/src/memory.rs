@@ -2,12 +2,11 @@
 //! the circuit that a device of its own decides.
 
 use ohmic_base::{Diagnostic, Span, Unknown};
-use ohmic_device::{ElementKind, ElementSpec, Integration, Layout as _, Options, ParamSet};
+use ohmic_device::{ElementKind, ElementSpec, Layout as _, ParamSet};
 use ohmic_syntax::expr::no_memory;
 use ohmic_syntax::{Memory, Program, Symbol};
 
 use crate::bind::{Bound, Circuit};
-use crate::code;
 use crate::elaborate::{Elaborator, ElementInfo};
 use crate::link::Link;
 
@@ -38,26 +37,20 @@ impl Circuit<'_> {
         if let Some(known) = self.memories.iter().find(same) {
             return Ok(self.input(known.result, 1.0));
         }
-        let is_nested = self.memories.iter().any(|known| {
-            known.memory == Memory::Derivative
-                && (0..self.unknowns.len())
-                    .any(|index| self.unknowns[index] == known.result && argument.uses_input(index))
-        });
-        if memory == Memory::Derivative && is_nested {
-            self.elaborator.second_derivative = Some(span);
-        }
-        let used: Vec<usize> =
-            (0..self.unknowns.len()).filter(|index| argument.uses_input(*index)).collect();
-        let place = |index| used.iter().position(|used| *used == index).unwrap_or_default();
+        let used = argument.used_inputs();
+        let place = |index| used.binary_search(&index).unwrap_or_default();
         let input = Bound::shared(
             argument.clone().with_inputs(place),
             used.iter().map(|index| self.unknowns[*index]).collect(),
             used.iter().map(|index| self.scales[*index]).collect(),
         );
-        let suffix = format!("{name}{}", self.memories.len() + 1);
+        let suffix = format!("{}{}", name.trim_start_matches('#'), self.memories.len() + 1);
         let result = self.elaborator.layout.internal_node(&owner.name, &suffix);
+        if !matches!(memory, Memory::Integral { .. }) {
+            self.elaborator.layout.derivative(result, memory == Memory::Derivative);
+        }
         let kind = match memory {
-            Memory::Derivative => ElementKind::Derivative(input),
+            Memory::Derivative | Memory::Slope => ElementKind::Derivative(input),
             Memory::Integral { initial } => ElementKind::Integral { input, initial },
         };
         let name = format!("{}#{suffix}", owner.name);
@@ -67,22 +60,6 @@ impl Circuit<'_> {
 }
 
 impl Elaborator {
-    /// The options for the devices. The trapezoidal rule turns the smallest error
-    /// of a derivative into an oscillation, which a second derivative divides by
-    /// the step. Gear's method damps it.
-    pub(crate) fn damped_options(&mut self) -> Options {
-        let mut options = self.options.clone();
-        if let Some(span) = self.second_derivative
-            && options.method == Integration::Trapezoidal
-        {
-            options.method = Integration::Gear;
-            let message = "a transient analysis uses `method=gear`, because the trapezoidal rule \
-                           oscillates in the derivative of a derivative";
-            self.scopes.warn(code::OTHER_DEFAULT, message, span);
-        }
-        options
-    }
-
     /// Adds the devices of the quantities that the expression of `owner` needs.
     pub(crate) fn add_memories(
         &mut self,

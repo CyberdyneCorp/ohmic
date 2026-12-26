@@ -77,8 +77,23 @@ fn derivatives_and_integrals_follow_the_exact_waveforms() {
 
 #[test]
 fn a_second_derivative_does_not_ring() {
-    let table = run("ngspice", &format!("{SINE}B1 b 0 v=ddt(ddt(v(a)))/1meg\n.tran 1u 2m 0 1u"));
-    compare(&table, "v(b)", 0.1e-3, 0.02, |t| -W * W / 1e6 * (W * t).sin());
+    // Within one expression, and by way of a node.
+    let body = "B1 b 0 v=ddt(ddt(v(a)))/1meg\nB2 c 0 v=ddt(v(a))/1k\nR2 c 0 1\n\
+                B3 d 0 v=ddt(v(c))/1k\nR3 d 0 1\n.tran 1u 2m 0 1u";
+    let table = run("ngspice", &format!("{SINE}{body}"));
+    for name in ["v(b)", "v(d)"] {
+        compare(&table, name, 0.1e-3, 0.02, |t| -W * W / 1e6 * (W * t).sin());
+    }
+}
+
+#[test]
+fn a_derivative_does_not_ring_after_a_corner() {
+    // Half waves until 0.5 ms, and a step at 0.2 ms.
+    let body = "V1 a 0 sin(0 1 1k)\nR1 b 0 1\nR2 c 0 1\nB1 b 0 v=ddt(max(v(a),0))\n\
+                B2 c 0 v=ddt(time>0.2m ? 1 : 0)\n.tran 1u 0.9m 0 1u";
+    let table = run("ngspice", body);
+    compare(&table, "v(b)", 0.51e-3, 1.0, |_| 0.0);
+    compare(&table, "v(c)", 0.21e-3, 1.0, |_| 0.0);
 }
 
 #[test]

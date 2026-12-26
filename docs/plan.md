@@ -154,8 +154,10 @@ functions of `s`, and tables over frequency in `.tran`, would need a convolution
 are errors. For small signals, tables and `hertz` add to the entries of `G + j omega C` through `DeviceModel::dispersion`.
 
 **Expressions with a memory.** `ddt` and `idt` in the expression of an element become unknowns with equations of their
-own, `y - dx/dt = 0` and `dy/dt - x = 0`, so that only the engine integrates. Capacitors and inductors whose value is an
-expression rest on them; those with a charge or flux are charges themselves.
+own, `y - dx/dt = 0` and `dy/dt - x = 0`, so that only the engine integrates. The trapezoidal rule has no damping for
+the first kind, whose result is the rate itself, so these rows alone have the backward differentiation of second
+order. Capacitors and inductors whose value is an expression rest on them; those with a charge or flux are charges
+themselves.
 
 **Outputs.** What `.save` and `.print` compute is a program with the unknowns and device quantities as inputs. Small signals
 use the same program with complex numbers. Whether every step has a complex value is decided once, when the netlist is read, so

@@ -14,12 +14,19 @@ use crate::code;
 pub enum Memory {
     /// Its derivative by time.
     Derivative,
+    /// The same as [`SLOPE`].
+    Slope,
     /// Its integral over time.
     Integral {
         /// The value at an operating point, where a transient analysis starts.
         initial: f64,
     },
 }
+
+/// The function for the slope of the voltage in `i = C dv/dt` or of the current in
+/// `v = L di/dt`. No netlist can name or redefine it. Its value is that of `ddt`, but
+/// is integrated like the charge of any other capacitor.
+pub const SLOPE: &str = "#slope";
 
 impl Compiler<'_> {
     /// Calls a function with a memory. `None` when `name` is another function.
@@ -31,8 +38,9 @@ impl Compiler<'_> {
     ) -> Option<Compiled> {
         let error = |code, message: String| Some(Err(Diagnostic::error(code, message, span)));
         let memory = match (name, arguments) {
-            ("ddt", [Operand::Constant(_)]) => return Some(Ok(Operand::Constant(0.0))),
+            ("ddt" | SLOPE, [Operand::Constant(_)]) => return Some(Ok(Operand::Constant(0.0))),
             ("ddt", [_]) => Memory::Derivative,
+            (SLOPE, [_]) => Memory::Slope,
             ("idt" | "sdt", [_]) => Memory::Integral { initial: 0.0 },
             ("idt" | "sdt", [_, Operand::Constant(initial)]) => {
                 Memory::Integral { initial: *initial }

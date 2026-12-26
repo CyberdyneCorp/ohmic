@@ -45,7 +45,9 @@ pub(crate) struct Problem<'a> {
     /// A conductance from every node, for continuation methods.
     pub(crate) shunt: Shunt<'a>,
     /// Holds the temperature of junctions that heat themselves.
-    pub(crate) thermostat: Thermostat<'a>,
+    pub(crate) thermostat: Held<'a>,
+    /// What a formula of their own adds to the equations of derivatives.
+    pub(crate) derivatives: Held<'a>,
     /// Voltages held by [`PIN_CONDUCTANCE`].
     pub(crate) pins: &'a [(Unknown, f64)],
 }
@@ -57,7 +59,8 @@ impl<'a> Problem<'a> {
             conditions,
             charge: None,
             shunt: Shunt { conductance: 0.0, anchor: None },
-            thermostat: Thermostat { conductance: 0.0, junctions: &[] },
+            thermostat: Held::NOTHING,
+            derivatives: Held::NOTHING,
             pins,
         }
     }
@@ -110,14 +113,19 @@ pub(crate) struct Shunt<'a> {
     pub(crate) anchor: Option<&'a [f64]>,
 }
 
-/// A conductance from every junction to the temperature it is held at. Unlike
-/// the pinned voltages, that does not follow the sources while they are raised.
+/// A conductance from each of some nodes to the voltage it is held at, which for
+/// a junction that heats itself is a temperature. Unlike the pinned voltages, that
+/// does not follow the sources while they are raised.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Thermostat<'a> {
-    /// The conductance in watts per kelvin.
+pub(crate) struct Held<'a> {
+    /// The conductance in siemens, or in watts per kelvin.
     pub(crate) conductance: f64,
-    /// Nodes whose voltage is a temperature, with that to hold.
-    pub(crate) junctions: &'a [(Unknown, f64)],
+    /// The nodes, with what to hold.
+    pub(crate) nodes: &'a [(Unknown, f64)],
+}
+
+impl Held<'_> {
+    const NOTHING: Self = Self { conductance: 0.0, nodes: &[] };
 }
 
 /// The guess an iteration starts from.
@@ -493,7 +501,7 @@ impl Newton {
         Ok(())
     }
 
-    /// Adds the shunt, the thermostat and the pinned voltages.
+    /// Adds the shunt, what is held and the pinned voltages.
     fn add_conductances(&mut self, problem: &Problem<'_>, x: &[f64]) {
         let conductance = problem.shunt.conductance;
         if conductance > 0.0 {
@@ -506,9 +514,10 @@ impl Newton {
                 self.scale[row] += current.abs();
             }
         }
-        let Thermostat { conductance, junctions } = problem.thermostat;
-        for &(node, temperature) in junctions {
-            self.hold(node, conductance, temperature, x);
+        for Held { conductance, nodes } in [problem.thermostat, problem.derivatives] {
+            for &(node, target) in nodes {
+                self.hold(node, conductance, target, x);
+            }
         }
         for &(node, voltage) in problem.pins {
             self.hold(node, PIN_CONDUCTANCE, voltage * problem.conditions.source_scale, x);
@@ -666,8 +675,9 @@ impl Newton {
             }
         };
         problem.pins.iter().for_each(|&(node, _)| hold(node, PIN_CONDUCTANCE));
-        let Thermostat { conductance, junctions } = problem.thermostat;
-        junctions.iter().for_each(|&(node, _)| hold(node, conductance));
+        for Held { conductance, nodes } in [problem.thermostat, problem.derivatives] {
+            nodes.iter().for_each(|&(node, _)| hold(node, conductance));
+        }
         let shunt = problem.shunt.conductance;
         map.diagonals().iter().for_each(|&(node, _)| hold(node, shunt));
         Some(exact.factor_entries(map.pattern().size, &entries))

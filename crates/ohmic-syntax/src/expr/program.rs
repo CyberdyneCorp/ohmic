@@ -100,10 +100,14 @@ impl Program {
         Self { steps: kept }
     }
 
-    /// Whether the value depends on the input `index`.
+    /// The inputs that the value depends on, in rising order.
     #[must_use]
-    pub fn uses_input(&self, index: usize) -> bool {
-        self.steps.contains(&Step::Input(index))
+    pub fn used_inputs(&self) -> Vec<usize> {
+        let input = |step: &Step| if let Step::Input(index) = step { Some(*index) } else { None };
+        let mut inputs: Vec<usize> = self.steps.iter().filter_map(input).collect();
+        inputs.sort_unstable();
+        inputs.dedup();
+        inputs
     }
 
     /// The same with other places for the inputs.
