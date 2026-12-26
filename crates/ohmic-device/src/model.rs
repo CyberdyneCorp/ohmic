@@ -156,6 +156,25 @@ pub struct NoiseSource {
     pub flicker: f64,
     /// Exponent of the flicker term.
     pub exponent: f64,
+    /// A second current that the fluctuation behind `white` causes elsewhere.
+    /// Such a source has no flicker noise.
+    pub induced: Option<InducedNoise>,
+}
+
+/// A current that a white noise source induces through a capacitance, such as
+/// that from the channel of a transistor into its gate. It leads the current of
+/// the source by a quarter of a period, and its density is
+/// `white x² / (1 + x²)` with `x = 2 pi frequency delay`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InducedNoise {
+    /// The node the current leaves.
+    pub from: Unknown,
+    /// The node the current enters.
+    pub to: Unknown,
+    /// Density at high frequencies in A²/Hz.
+    pub white: f64,
+    /// Time constant in seconds.
+    pub delay: f64,
 }
 
 /// A derivative that takes effect some time later. For small signals of the

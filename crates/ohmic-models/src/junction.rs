@@ -75,13 +75,13 @@ impl Breakdown {
 
 /// Charge of the depletion layer.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Depletion {
+pub struct Depletion {
     /// Zero-bias capacitance in farads.
     capacitance: f64,
     /// Built-in potential in volts.
-    pub(crate) potential: f64,
+    pub potential: f64,
     /// Grading coefficient.
-    pub(crate) grading: f64,
+    pub grading: f64,
     /// Above this voltage the capacitance continues linearly.
     knee: f64,
     /// Charge and capacitance at the knee.
@@ -93,7 +93,7 @@ pub(crate) struct Depletion {
 impl Depletion {
     /// A layer with this zero-bias capacitance, built-in potential and grading
     /// coefficient. Its knee is at `fraction` of the potential.
-    pub(crate) fn new(capacitance: f64, potential: f64, grading: f64, fraction: f64) -> Self {
+    pub fn new(capacitance: f64, potential: f64, grading: f64, fraction: f64) -> Self {
         let knee = fraction * potential;
         let mut layer =
             Self { capacitance, potential, grading, knee, at_knee: (0.0, 0.0), slope: 0.0 };
@@ -103,7 +103,7 @@ impl Depletion {
     }
 
     /// A layer of the same kind with `factor` times the area.
-    pub(crate) fn scaled(self, factor: f64) -> Self {
+    pub fn scaled(self, factor: f64) -> Self {
         let (charge, capacitance) = self.at_knee;
         Self {
             capacitance: self.capacitance * factor,
@@ -114,7 +114,7 @@ impl Depletion {
     }
 
     /// The charge at `v`.
-    pub(crate) fn charge<const N: usize>(&self, v: Dual<N>) -> Dual<N> {
+    pub fn charge<const N: usize>(&self, v: Dual<N>) -> Dual<N> {
         if self.capacitance == 0.0 {
             return Dual::constant(0.0);
         }

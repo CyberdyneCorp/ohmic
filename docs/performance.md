@@ -21,7 +21,7 @@ what is left to do. Repeat the study with `just bench-compare`; the programs tha
 - **Programs:** Ohmic; ngspice 47+ (cmake release build, `-O3`, gcc 13.3, KLU and OpenMP on);
   RustSpice 0.1.0, commit c4bbb8b (its release profile: optimisation level 3, thin link-time
   optimisation; rustc 1.100.0). ngspice runs with its default solver, Sparse, and with
-  `.options klu`. OpenMP only serves its BSIM models, which no circuit here uses.
+  `.options klu`. OpenMP only serves its BSIM models, which have [their own section](#bsim-transistors).
 - **Circuits:** 18 decks of our own in `tools/bench_circuits.py`. All programs get the same text.
   MOS transistors are level 1 without `tox`, so that differences between gate charge models play no part.
 - **Tolerances:** the defaults, `reltol=1e-3`. RustSpice ignores `.options reltol`; its values are
@@ -140,6 +140,21 @@ stays. Two settings get a better period:
   on the ring and from 1.1e-3 to 4.1e-4 on the Colpitts oscillator. It does not fall steadily: on the ring,
   a step 1.2 times smaller gave 1.6e-3. Part of the gain at one step is therefore luck. Orders above 2 are
   also not stable for every lightly damped circuit, so check such results with the trapezoidal rule.
+
+## BSIM transistors
+
+These were measured apart from the rest, on another machine (Core i9-12900H, load average 4 to 5), against the released
+ngspice 47 with Sparse. Both circuits are chains of inverters and both programs compute the same number of points.
+The shortest wall-clock time of 7 runs:
+
+| Circuit | Ohmic, 1 thread | ngspice, 1 thread | ngspice, 8 threads (its default) |
+| --- | ---: | ---: | ---: |
+| BSIM3, 2000 transistors, 1068 points | 2.63 s | 2.60 s | 1.29 s |
+| BSIM4, 600 transistors, 2020 points | 1.67 s | 1.60 s | 0.95 s |
+| The same with `capmod=1` | 1.37 s | 1.50 s | 0.86 s |
+
+ngspice evaluates BSIM transistors on several threads. Ohmic runs one circuit on one thread, so ngspice needs half of
+the time here. The medians are up to 20 % larger and show the same picture.
 
 ## Parameter sweep
 

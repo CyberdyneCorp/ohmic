@@ -166,7 +166,8 @@ const MOSFET = read(`
   af 1 Flicker noise exponent
   nlev 2 Which noise equations hold, 0 to 3
   tnom - Temperature at which the parameters hold
-  level 1 Only 1
+  level 1 8 or 49 is BSIM3, 14 or 54 is BSIM4; their other parameters are not listed here
+  version - Version of the BSIM equations, such as 3.3 or 4.8
 `);
 
 const GATE = read(`

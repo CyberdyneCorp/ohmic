@@ -40,6 +40,7 @@ impl Noise {
             white: level * level,
             flicker: if corner > 0.0 { level * level * corner.powf(exponent) } else { 0.0 },
             exponent,
+            induced: None,
         };
         let mut sources = Vec::new();
         if voltage > 0.0 {

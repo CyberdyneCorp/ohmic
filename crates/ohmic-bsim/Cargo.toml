@@ -1,0 +1,19 @@
+[package]
+name = "ohmic-bsim"
+description = "BSIM3 and BSIM4 MOS transistor models, derived from the code of UC Berkeley"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# The equations are under the terms of Berkeley: see NOTICE.md.
+license = "(MIT OR Apache-2.0) AND ECL-2.0 AND LicenseRef-UCB-BSIM"
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+ohmic-device.workspace = true
+ohmic-models.workspace = true
+
+[dev-dependencies]
+ohmic-circuit.workspace = true

@@ -23,6 +23,7 @@ mod diode;
 mod dual;
 mod jfet;
 mod junction;
+pub mod kit;
 pub mod limit;
 mod mosfet;
 mod params;

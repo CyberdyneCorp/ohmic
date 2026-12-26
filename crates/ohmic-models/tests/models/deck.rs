@@ -160,7 +160,9 @@ impl Deck {
             if words[0] == ".model" {
                 let (name, kind) = (words[1].to_owned(), words[2].to_owned());
                 let params = parameters(&words[3..], "area");
-                parser.models.insert(name.clone(), Arc::new(ModelCard { name, kind, params }));
+                parser
+                    .models
+                    .insert(name.clone(), Arc::new(ModelCard { name, kind, params, bin: None }));
             }
         }
         let elements = lines

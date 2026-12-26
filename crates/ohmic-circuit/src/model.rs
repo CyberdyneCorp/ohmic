@@ -80,18 +80,14 @@ impl Scopes {
             self.error(code::UNKNOWN_MODEL, message, word.span);
             return None;
         };
-        let model = self[id].models.get(&word.text)?.clone();
-        let card = match model.card {
-            Some(card) => card,
-            None => {
-                let card = self.evaluate_model(id, &word.text, &model.command).map(Arc::new);
-                if let Some(model) = self[id].models.get_mut(&word.text) {
-                    model.card = Some(card.clone());
-                }
-                card
-            }
-        }?;
-        if !kinds.contains(&card.kind.as_str()) {
+        let card = self.card(id, &word.text)?;
+        self.has_kind(&card, word, kinds).then_some(card)
+    }
+
+    /// Reports an element that names a model of another type than `kinds`.
+    pub(crate) fn has_kind(&mut self, card: &ModelCard, word: &Word, kinds: &[&str]) -> bool {
+        let fits = kinds.contains(&card.kind.as_str());
+        if !fits {
             let message = format!(
                 "the model `{}` has type `{}`, but this element needs `{}`",
                 word.text,
@@ -99,9 +95,22 @@ impl Scopes {
                 kinds.join("` or `")
             );
             self.error(code::WRONG_MODEL, message, word.span);
-            return None;
         }
-        Some(card)
+        fits
+    }
+
+    /// The card of the model that `scope` itself defines as `name`.
+    pub(crate) fn card(&mut self, scope: ScopeId, name: &str) -> Option<Arc<ModelCard>> {
+        let model = self[scope].models.get(name)?;
+        if let Some(card) = &model.card {
+            return card.clone();
+        }
+        let command = Arc::clone(&model.command);
+        let card = self.evaluate_model(scope, name, &command).map(Arc::new);
+        if let Some(model) = self[scope].models.get_mut(name) {
+            model.card = Some(card.clone());
+        }
+        card
     }
 
     fn model_scope(&self, scope: ScopeId, name: &str) -> Option<ScopeId> {
@@ -153,7 +162,7 @@ impl Scopes {
                     params.set(name.clone(), ParamValue::Text(String::new()));
                 }
             } else if let Some(version) = release(name, values).filter(|_| built_in.is_some()) {
-                params.set(name.clone(), ParamValue::Number(version));
+                params.set(name.clone(), ParamValue::Text(version));
             } else if let Some(value) = self.word_value(scope, values).filter(|_| is_code_model) {
                 params.set(name.clone(), value);
             } else if let Some(value) = self.parameter_value(scope, values) {
@@ -168,7 +177,7 @@ impl Scopes {
             params.set(parameter, ParamValue::Number(value));
         }
         let kind = built_in.map_or(kind.text, str::to_owned);
-        complete.then_some(ModelCard { name, kind, params })
+        complete.then_some(ModelCard { name, kind, params, bin: None })
     }
 
     /// A word that is not a number, such as `true` or a file name. Code models
@@ -201,11 +210,10 @@ impl Scopes {
     }
 }
 
-/// Reads `version=3.3.0`, which is not a number, as 3.3.
-fn release(name: &str, values: &[Value]) -> Option<f64> {
+/// The text of `version=3.2.4`, which is not a number, or of `version=4.0`,
+/// which is not the same as 4.
+fn release(name: &str, values: &[Value]) -> Option<String> {
     let [Value::Word(word)] = values else { return None };
-    let mut parts = word.text.split('.');
-    let mut next = || parts.next().filter(|part| part.bytes().all(|byte| byte.is_ascii_digit()));
-    let (major, minor, _patch) = (next()?, next()?, next()?);
-    (name == "version").then(|| format!("{major}.{minor}").parse().ok())?
+    let is_release = name == "version" && word.text.starts_with(|c: char| c.is_ascii_digit());
+    is_release.then(|| word.text.clone())
 }

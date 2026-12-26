@@ -1152,10 +1152,21 @@ name = "ohmic-base"
 version = "0.1.0"
 
 [[package]]
+name = "ohmic-bsim"
+version = "0.1.0"
+dependencies = [
+ "ohmic-base",
+ "ohmic-circuit",
+ "ohmic-device",
+ "ohmic-models",
+]
+
+[[package]]
 name = "ohmic-circuit"
 version = "0.1.0"
 dependencies = [
  "ohmic-base",
+ "ohmic-bsim",
  "ohmic-device",
  "ohmic-event",
  "ohmic-models",

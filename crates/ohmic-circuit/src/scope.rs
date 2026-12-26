@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Random, Span, Unknown};
-use ohmic_device::ModelCard;
+use ohmic_device::{ModelCard, SizeBin};
 use ohmic_syntax::code as syntax;
 use ohmic_syntax::{
     Command, Environment, Expr, Function, Subcircuit, Symbol, Value, Word, parse_number,
@@ -61,6 +61,10 @@ pub(crate) struct Model {
     pub(crate) command: Arc<Command>,
     /// `Some(None)` after a failure that was reported.
     pub(crate) card: Option<Option<Arc<ModelCard>>>,
+    /// The sizes it is for, as one bin of a model: `Some(None)` when it is not one.
+    pub(crate) bin: Option<Option<SizeBin>>,
+    /// The card with that bin, once an element took it.
+    pub(crate) binned: Option<Arc<ModelCard>>,
 }
 
 /// The names of the main circuit or of one subcircuit instance.
@@ -80,6 +84,8 @@ pub(crate) struct Scope {
     functions: HashMap<String, Arc<Function>>,
     pub(crate) subcircuits: HashMap<String, Arc<Subcircuit>>,
     pub(crate) models: HashMap<String, Model>,
+    /// The models `name.1`, `name.2` and so on by `name`, in the order written.
+    pub(crate) bins: HashMap<String, Vec<String>>,
 }
 
 impl Scope {

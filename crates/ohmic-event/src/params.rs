@@ -190,5 +190,5 @@ pub(crate) fn test_card(kind: &str, values: &[(&str, f64)]) -> ModelCard {
     for (name, value) in values {
         params.set(*name, ParamValue::Number(*value));
     }
-    ModelCard { name: "m".to_owned(), kind: kind.to_owned(), params }
+    ModelCard { name: "m".to_owned(), kind: kind.to_owned(), params, bin: None }
 }

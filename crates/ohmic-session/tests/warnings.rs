@@ -81,6 +81,9 @@ fn parts_without_a_path_to_ground_are_named() {
             "i1 x y 1m\nr1 x y 1k\nb1 y 0 i=v(off)>0.5?v(y)/1k:0\nv2 off 0 0\ne1 o 0 y 0 1\nr2 o off 1",
             &["x"],
         ),
+        // A BSIM transistor without any path from its four nodes.
+        ("m1 x g y y n w=1u l=1u\nr1 x y 1k\nr2 g y 1k\n.model n nmos(level=8)", &["x"]),
+        ("m1 x g y y n w=1u l=1u\nr1 x y 1k\nr2 g y 1k\n.model n nmos(level=54)", &["x"]),
         // Two parts, one of them behind a capacitor from a third node.
         ("i1 x y 1m\nr1 x y 1k\nr2 u w 1k\nc1 w t 1n", &["x", "u"]),
     ] {
@@ -109,6 +112,11 @@ fn circuits_that_ground_holds_in_any_way_are_silent() {
         // Transistors in cut-off as the only path.
         "m1 x 0 0 0 n\nr1 x y 1k\n.model n nmos(vto=1)",
         "q1 x 0 0 n\nr1 x y 1k\n.model n npn",
+        // The same with BSIM3 and BSIM4, whose gates and inner nodes add equations.
+        "m1 d g 0 0 n w=1u l=1u\nr1 a d 1k\nr2 g h 1k\n.model n nmos(level=8)",
+        "m1 x 0 0 0 n w=1u l=1u\nr1 x y 1k\n.model n nmos(level=8 rsh=10)",
+        "m1 d g 0 0 n w=1u l=1u\nr1 a d 1k\nr2 g h 1k\n.model n nmos(level=54)",
+        "m1 x 0 0 0 n w=1u l=1u\nr1 x y 1k\n.model n nmos(level=54 rgatemod=3 rbodymod=1 rdsmod=1)",
         // Held by sources alone.
         "e1 x 0 a 0 2\nr1 x y 1k",
         "b1 x 0 i=v(x)*1e-9\nr1 x y 1k",

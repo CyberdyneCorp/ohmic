@@ -45,7 +45,7 @@ const VALUES: Record<string, string> = {
   ...{ int_ic: "[0]", in_gain: "1", in_offset: "0", input_file: "x.txt", tnom: "27", tref: "27" },
   ...{ mode: "1", model: '"or"', log: "true", limit: "true", has_delay_cnt: "true" },
   ...{ pos_edge_trig: "true", retrig: "true", x: "[0 1]", y: "[0 1]" },
-  ...{ tpg: "1", nlev: "2", xcjc: "0.5", ic: "0", nsub: "1e15" },
+  ...{ tpg: "1", nlev: "2", xcjc: "0.5", ic: "0", nsub: "1e15", version: "3.3" },
 };
 
 /** What a card must have before the simulator looks at the rest. */
@@ -63,6 +63,7 @@ const NEEDED: Record<string, string[]> = {
 const TOGETHER: Record<string, [names: string[], needed: string[]]> = {
   core: [["in_low", "in_high", "hyst", "out_lower_limit", "out_upper_limit"], ["mode=2"]],
   delay: [["delmin", "delmax"], ["has_delay_cnt=true"]],
+  ...{ nmos: [["version"], ["level=8"]], pmos: [["version"], ["level=8"]] },
 };
 const FILES = { "x.txt": "0 0s\n" };
 

@@ -14,6 +14,7 @@ ohmic-linalg = { version = "0.1.0", path = "crates/ohmic-linalg" }
 ohmic-results = { version = "0.1.0", path = "crates/ohmic-results" }
 ohmic-device = { version = "0.1.0", path = "crates/ohmic-device" }
 ohmic-models = { version = "0.1.0", path = "crates/ohmic-models" }
+ohmic-bsim = { version = "0.1.0", path = "crates/ohmic-bsim" }
 ohmic-syntax = { version = "0.1.0", path = "crates/ohmic-syntax" }
 ohmic-circuit = { version = "0.1.0", path = "crates/ohmic-circuit" }
 ohmic-engine = { version = "0.1.0", path = "crates/ohmic-engine" }

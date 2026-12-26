@@ -44,6 +44,11 @@ pub trait Layout {
     /// Creates a node inside a device, named `instance#suffix`.
     fn internal_node(&mut self, instance: &str, suffix: &str) -> Unknown;
 
+    /// Lets the internal node `inner` have the voltage of the node `outer` when a
+    /// transient analysis starts from initial conditions. Without this it
+    /// starts at zero.
+    fn start_like(&mut self, inner: Unknown, outer: Unknown);
+
     /// The branch current of an element. Any element may ask for the branch of
     /// another, before or after that element is set up.
     fn branch(&mut self, instance: &str) -> Unknown;
@@ -86,6 +91,8 @@ pub struct Topology {
     pub charge_slopes: Vec<(usize, [Unknown; 2])>,
     /// Number of values that the event side sets.
     pub drives: usize,
+    /// Internal nodes that start at the voltage of another node under `uic`.
+    pub start_like: Vec<(Unknown, Unknown)>,
     /// For each unknown the first one it is connected with, which is ground if
     /// there is a path to it. Two unknowns are connected if one device asked
     /// for an entry in the equation of each for the other.
@@ -123,6 +130,7 @@ impl CircuitLayout {
                 charges: 0,
                 charge_slopes: Vec::new(),
                 drives: 0,
+                start_like: Vec::new(),
                 connected: Vec::new(),
             },
             nodes: HashMap::from([("0".to_owned(), Unknown::GROUND)]),
@@ -188,6 +196,10 @@ impl Layout for CircuitLayout {
 
     fn internal_node(&mut self, instance: &str, suffix: &str) -> Unknown {
         self.node(&format!("{instance}#{suffix}"))
+    }
+
+    fn start_like(&mut self, inner: Unknown, outer: Unknown) {
+        self.topology.start_like.push((inner, outer));
     }
 
     fn branch(&mut self, instance: &str) -> Unknown {
