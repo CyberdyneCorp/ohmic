@@ -123,6 +123,24 @@ reverse, with the bulk junctions on and off, and above and below threshold:
 - **Vendor cards:** a power transistor with `rg`, `rds`, `n` and `tt` agrees within 6e-4 with ngspice on a circuit where
   these parts are drawn.
 
+**VBIC** (`npn` and `pnp` of level 4 and 9) was compared with ngspice 47 on random cards, each with about half of the
+parameters and one bias in any region, up to 0.95 V forward and 5 V reverse:
+
+| | Points | Median | 95 % of the points |
+| --- | --- | --- | --- |
+| Terminal currents, -40 to 125 °C | 1198 | 4e-5 | 7e-4 |
+| Small-signal currents at every terminal, 1 kHz to 10 GHz | 1198 | 2e-5 | 6e-5 |
+| Noise at collector or base, 1 kHz to 1 MHz, without `rbp`, `rs` and `re` | 1194 | 1e-5 | 5e-5 |
+| Currents and temperature rise with self-heating, `npn` | 1184 | 4e-5 | 3e-4 |
+| Small-signal currents, half of the `npn` cards with excess phase, 27 °C | 1197 | 2e-5 | 6e-5 |
+
+The errors are relative, with a floor of 1 nA and of 1e-3 of the largest current of the point. The median comes from the
+constants. Up to 4 % of the cards are further off than 1e-3 in one of the results: tiny currents, which ngspice rounds, cards with more than one
+solution, points where the results of ngspice contradict each other, or a case of the table of
+[differences](differences-from-ngspice.md#different-results). With self-heating 5 of 1200 cards end without convergence, 15 in ngspice.
+One of the 5 has a solution in ngspice. An emitter-coupled pair agrees within 3.3e-3 of the signal range in
+`.tran`, 3e-6 in `.ac` and 4e-4 in `.dc`.
+
 ## Gate charge
 
 | Analysis | MOS levels 1 to 3 | MESFET |
@@ -194,7 +212,7 @@ warning: op: the result is the state after thermal runaway at `tj`: the heat gro
 cooling carries it away; cool better, or reduce the power
 ```
 
-A `vdmos` with `thermal` can have a cool and a hot operating point. Ohmic starts with the junctions at the temperature
+A `vdmos` with `thermal`, or a VBIC transistor with `rth`, can have a cool and a hot operating point. Ohmic starts with the junctions at the temperature
 of the circuit and lets them warm up. The warning means that the state it followed ended on the way, and that the
 named junctions jumped to a much hotter one. A real circuit would destroy the transistor.
 

@@ -126,8 +126,11 @@ impl Parser {
                 let model = (4..=6).find(|&at| self.models.contains_key(words[at]));
                 (ElementKind::Mosfet, model.expect("a transistor needs a model"))
             }
-            b'q' if self.models.contains_key(words[4]) => (ElementKind::Bjt, 4),
-            b'q' => (ElementKind::Bjt, 5),
+            // The substrate and, for some models, the temperature are optional.
+            b'q' => {
+                let model = (4..=6).find(|&at| self.models.contains_key(words[at]));
+                (ElementKind::Bjt, model.expect("a transistor needs a model"))
+            }
             _ => panic!("unknown element `{}`", words[0]),
         }
     }

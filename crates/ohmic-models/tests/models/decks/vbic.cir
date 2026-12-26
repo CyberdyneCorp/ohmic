@@ -1,0 +1,55 @@
+* A bipolar transistor of level 4 with every effect but excess phase and self-heating.
+vc c 0 2
+vb b 0 0.8 ac 1
+ve e 0 0
+vs s 0 -1
+q1 c b e s qm area=3
+.model qm npn level=4 is=1.2e-16 nf=1.01 nr=1.02 isrr=1.4 ibei=8e-19 nei=1.02 iben=5e-16 nen=2.1 wbe=0.8 ibci=3e-17 ibcn=4e-15 isp=2e-16 wsp=0.7 nfp=1.03 ibeip=2e-18 ibenp=6e-16 ibcip=5e-18 ibcnp=7e-16 vef=25 ver=4 ikf=3m ikr=0.7m ikp=0.3m nkf=0.45 rcx=8 rci=60 vo=1.8 gamm=4e-12 hrcf=1.4 rbx=30 rbi=90 re=2.5 rs=40 rbp=55 avc1=1.1 avc2=14 vbbe=4.2 ibbe=2u nbbe=1.3 cje=60f pe=0.85 me=0.4 aje=-0.5 cjc=45f pc=0.68 mc=0.37 ajc=0.2 cjep=25f cjcp=90f ps=0.6 ms=0.31 ajs=-0.4 fc=0.88 cbeo=7f cbco=5f ccso=4f qco=2f tf=9p qtf=0.4 xtf=12 vtf=1.7 itf=6m tr=200p ea=1.15 eaie=1.13 eaic=1.11 eais=1.09 eane=1.08 eanc=1.07 eans=1.06 eap=1.14 dear=0.03 xis=3.3 xii=2.9 xin=2.7 xisr=0.4 tnf=20u tavc=0.4m xikf=-0.6 tvbbe1=0.3m tvbbe2=0.2u tnbbe=0.5m xre=0.6 xrbi=0.9 xrbx=0.7 xrci=1.1 xrcx=0.5 xrs=1.2 xrbp=1.3 xvo=0.8 tnom=25
+*? vc=2 vb=0.8 vs=-1 : i(vc) i(vb) i(ve) i(vs)
+*= -4.8340500e-03 -3.9421900e-05 4.8734700e-03 2.9895300e-12
+*? vc=2 vb=0.8 vs=-1 ac=2e6 : re(i(vc)) im(i(vc)) re(i(vb)) im(i(vb)) re(i(vs)) im(i(vs))
+*= -1.2723300e-01 2.8715700e-04 -1.3081800e-03 -7.5676400e-05 -1.6953200e-09 -7.1506700e-07
+*? vc=0.15 vb=0.85 vs=-1 : i(vc) i(vb) i(ve) i(vs)
+*= -7.0809100e-03 -1.3414300e-03 7.9161000e-03 5.0623800e-04
+*? vc=0.15 vb=0.85 vs=-1 ac=3e8 : re(i(vc)) im(i(vc)) re(i(vb)) im(i(vb)) re(i(vs)) im(i(vs))
+*= -1.1830500e-02 3.6044500e-02 -4.0647100e-02 -8.2109400e-03 3.8690900e-03 -4.3002100e-03
+*? vc=-0.8 vb=0 vs=-2 : i(vc) i(vb) i(ve) i(vs)
+*= 1.8495700e-03 -1.8944000e-03 -1.2023700e-03 1.2472000e-03
+*? vc=-0.8 vb=0 vs=-2 ac=2e6 : re(i(vc)) im(i(vc)) re(i(vb)) im(i(vb)) re(i(vs)) im(i(vs))
+*= 2.6312200e-02 1.0808800e-04 -2.8968300e-02 -1.1419300e-04 1.7630900e-02 -7.8601500e-05
+*? vc=0 vb=-4.6 vs=-1 : i(vc) i(vb) i(ve) i(vs)
+*= -9.9102700e-12 9.1542600e-03 -9.1542600e-03 1.0024600e-12
+*? vc=0 vb=-4.6 vs=-1 ac=3e8 : re(i(vc)) im(i(vc)) re(i(vb)) im(i(vb)) re(i(vs)) im(i(vs))
+*= 3.6984900e-07 6.3436400e-05 -6.7424000e-02 -7.9154600e-05 -1.9670300e-07 3.1966300e-09
+*? vc=-0.3 vb=0.2 vs=0.3 : i(vc) i(vb) i(ve) i(vs)
+*= 3.8355400e-07 4.7711200e-06 -1.1034800e-07 -5.0443300e-06
+*? vc=-0.3 vb=0.2 vs=0.3 ac=2e6 : re(i(vc)) im(i(vc)) re(i(vb)) im(i(vb)) re(i(vs)) im(i(vs))
+*= 5.4090300e-06 4.5509900e-06 -5.6233700e-06 -7.3445500e-06 4.3601400e-06 6.7718500e-09
+*? vc=6 vb=0.75 vs=0 : i(vc) i(vb) i(ve) i(vs)
+*= -1.3160000e-03 7.4289700e-05 1.2417100e-03 5.9989300e-12
+*? vc=6 vb=0.75 vs=0 ac=3e8 : re(i(vc)) im(i(vc)) re(i(vb)) im(i(vb)) re(i(vs)) im(i(vs))
+*= -4.7101700e-02 3.8911400e-03 2.3684200e-03 -2.5376700e-03 -3.3763000e-06 -3.3320300e-05
+*? vc=0.1 vb=0.95 vs=-1 : i(vc) i(vb) i(ve) i(vs)
+*= -7.4639500e-03 -6.5981200e-03 1.1519900e-02 2.5421800e-03
+*? vc=0.1 vb=0.95 vs=-1 ac=2e6 : re(i(vc)) im(i(vc)) re(i(vb)) im(i(vb)) re(i(vs)) im(i(vs))
+*= -1.4419500e-02 5.5928000e-04 -5.8007700e-02 -1.0967900e-04 2.0760200e-02 -2.1142600e-04
+*? temp=-40 vc=2 vb=0.8 vs=-1 : i(vc) i(vb) i(ve) i(vs)
+*= -7.8072900e-05 -6.1886900e-07 7.8691800e-05 2.9998100e-12
+*? temp=-40 vc=0.15 vb=0.85 vs=-1 : i(vc) i(vb) i(ve) i(vs)
+*= -7.8245500e-04 -8.9468800e-06 7.9031200e-04 1.0896800e-06
+*? temp=-40 vc=-0.8 vb=0 vs=-2 : i(vc) i(vb) i(ve) i(vs)
+*= 9.4260100e-05 -1.3100400e-04 -4.8176900e-05 8.4920700e-05
+*? temp=-40 vc=0 vb=-4.6 vs=-1 : i(vc) i(vb) i(ve) i(vs)
+*= -9.6623400e-12 2.4957400e-02 -2.4957400e-02 9.9999200e-13
+*? temp=-40 vc=2 vb=0.8 vs=-1 ac=3e8 : re(i(vc)) im(i(vc)) re(i(vb)) im(i(vb)) re(i(vs)) im(i(vs))
+*= -3.7725700e-03 4.1523600e-04 -5.6212200e-05 -1.1718100e-03 -7.0965600e-07 -2.7628900e-06
+*? temp=125 vc=2 vb=0.8 vs=-1 : i(vc) i(vb) i(ve) i(vs)
+*= -3.6517900e-02 -6.0170800e-04 3.7119700e-02 1.9894400e-11
+*? temp=125 vc=0.15 vb=0.85 vs=-1 : i(vc) i(vb) i(ve) i(vs)
+*= -9.8983400e-03 -6.2508500e-03 1.3645300e-02 2.5039000e-03
+*? temp=125 vc=-0.8 vb=0 vs=-2 : i(vc) i(vb) i(ve) i(vs)
+*= 7.4899900e-03 -6.2824100e-03 -5.2322800e-03 4.0247000e-03
+*? temp=125 vc=0 vb=-4.6 vs=-1 : i(vc) i(vb) i(ve) i(vs)
+*= -3.7794000e-10 6.1120700e-04 -6.1120700e-04 3.0241600e-12
+*? temp=125 vc=2 vb=0.8 vs=-1 ac=3e8 : re(i(vc)) im(i(vc)) re(i(vb)) im(i(vb)) re(i(vs)) im(i(vs))
+*= -1.8848100e-02 7.9740400e-02 -4.3587800e-02 -8.9118200e-03 -8.0030600e-05 -1.7248600e-05

@@ -14,6 +14,8 @@ export interface ParameterReference {
 
 export interface ModelReference {
   types: string[];
+  /** The values of `level` that select it, when the types have another model without them. */
+  levels?: string[];
   title: string;
   parameters: ParameterReference[];
 }
@@ -109,6 +111,115 @@ const BIPOLAR = read(`
   af 1 Flicker noise exponent
   tnom,tref - Temperature at which the parameters hold
   level 1 Only 1
+  level 1 1; 4 or 9 is VBIC, which has other parameters
+`);
+
+const VBIC = read(`
+  level 1 4 or 9 for this model
+  is 1e-16 Transport saturation current
+  nf 1 Forward emission coefficient
+  nr 1 Reverse emission coefficient
+  isrr 1 Ratio of the reverse to the forward transport saturation current
+  ibei 1e-18 Ideal base-emitter saturation current
+  nei 1 Emission coefficient of ibei
+  iben 0 Non-ideal base-emitter saturation current
+  nen 2 Emission coefficient of iben
+  wbe 1 Share of the base-emitter junction at the inner base
+  ibci 1e-16 Ideal base-collector saturation current
+  nci 1 Emission coefficient of ibci
+  ibcn 0 Non-ideal base-collector saturation current
+  ncn 2 Emission coefficient of ibcn
+  vef 0 Forward Early voltage; 0 means none
+  ver 0 Reverse Early voltage; 0 means none
+  ikf 0 Knee of high forward current; 0 means none
+  ikr 0 Knee of high reverse current; 0 means none
+  nkf 0.5 Exponent of the high current knee
+  qbm 0 Base charge: 0 as in VBIC, 1 as in Gummel-Poon
+  rcx 0 Outer collector resistance
+  rci 0 Epitaxial collector resistance
+  vo,v0 0 Voltage at which the drift in the collector saturates; 0 means never
+  gamm 0 Doping of the epitaxial collector
+  hrcf 1 Factor of the epitaxial current at high voltages
+  qco,qc0 0 Charge of the epitaxial collector
+  rbx 0 Outer base resistance
+  rbi 0 Inner base resistance
+  re 0 Emitter resistance
+  rs 0 Substrate resistance
+  rbp 0 Base resistance of the parasitic transistor
+  isp 0 Transport saturation current of the parasitic transistor
+  wsp 1 Share of isp that the outer base controls
+  nfp 1 Emission coefficient of isp
+  ibeip 0 Ideal parasitic base-emitter saturation current
+  ibenp 0 Non-ideal parasitic base-emitter saturation current
+  ibcip 0 Ideal parasitic base-collector saturation current
+  ncip 1 Emission coefficient of ibcip
+  ibcnp 0 Non-ideal parasitic base-collector saturation current
+  ncnp 2 Emission coefficient of ibcnp
+  ikp 0 Knee of high parasitic current; 0 means none
+  avc1 0 First avalanche parameter, in 1/V; 0 means no avalanche
+  avc2 0 Second avalanche parameter
+  vbbe 0 Breakdown voltage of the base-emitter junction; 0 means none
+  nbbe 1 Emission coefficient of that breakdown
+  ibbe 1u Current at vbbe
+  cje 0 Base-emitter capacitance
+  pe 0.75 Base-emitter potential
+  me 0.33 Base-emitter grading coefficient
+  aje -0.5 Smoothness of the base-emitter capacitance; a line above fc unless positive
+  cjc 0 Base-collector capacitance
+  pc 0.75 Base-collector potential
+  mc 0.33 Base-collector grading coefficient
+  ajc -0.5 Smoothness of the base-collector capacitance
+  cjep 0 Outer base-collector capacitance
+  cjcp 0 Substrate capacitance
+  ps 0.75 Substrate potential
+  ms 0.33 Substrate grading coefficient
+  ajs -0.5 Smoothness of the substrate capacitance
+  fc 0.9 Where the forward capacitance bends
+  cbeo,cbe0 0 Fixed base-emitter capacitance
+  cbco,cbc0 0 Fixed base-collector capacitance
+  ccso 0 Fixed collector-substrate capacitance
+  tf 0 Forward transit time
+  qtf 0 How tf depends on the width of the base
+  xtf 0 How tf depends on bias
+  vtf 0 Voltage at which tf changes; 0 means none
+  itf 0 Current at which tf changes
+  tr 0 Reverse transit time
+  td 0 Delay of the forward current, for excess phase
+  rth 0 Thermal resistance in K/W; it needs the fifth node
+  cth 0 Thermal capacitance in J/K
+  selft 1 0 turns off self-heating
+  kfn 0 Flicker noise coefficient
+  afn 1 Flicker noise exponent of the current
+  bfn 1 Flicker noise exponent of the frequency
+  tnom,tref - Temperature at which the parameters hold
+  dtemp 0 Kelvin above the temperature of the circuit
+  ea 1.12 Activation energy of is in electronvolts
+  eap 1.12 Activation energy of isp
+  eaie 1.12 Activation energy of ibei
+  eaic 1.12 Activation energy of ibci and ibeip
+  eais 1.12 Activation energy of ibcip
+  eane 1.12 Activation energy of iben
+  eanc 1.12 Activation energy of ibcn and ibenp
+  eans 1.12 Activation energy of ibcnp
+  dear 0 Activation energy of isrr
+  xis 3 Temperature exponent of is
+  xii 3 Temperature exponent of the ideal base currents
+  xin 3 Temperature exponent of the non-ideal base currents
+  xisr 0 Temperature exponent of isrr
+  xikf 0 Temperature exponent of ikf
+  xvo,xv0 0 Temperature exponent of vo
+  xrcx,xrc 0 Temperature exponent of rcx
+  xrci 0 Temperature exponent of rci
+  xrbx,xrb 0 Temperature exponent of rbx
+  xrbi 0 Temperature exponent of rbi
+  xre 0 Temperature exponent of re
+  xrs 0 Temperature exponent of rs
+  xrbp 0 Temperature exponent of rbp
+  tnf 0 Temperature coefficient of nf and nr
+  tavc 0 Temperature coefficient of avc2
+  tvbbe1 0 Linear temperature coefficient of vbbe
+  tvbbe2 0 Quadratic temperature coefficient of vbbe
+  tnbbe 0 Temperature coefficient of nbbe
 `);
 
 const JFET = read(`
@@ -279,6 +390,7 @@ const STORAGE = `
 export const MODELS: readonly ModelReference[] = [
   { types: ["d"], title: "Junction diode", parameters: DIODE },
   { types: ["npn", "pnp"], title: "Bipolar transistor, Gummel-Poon", parameters: BIPOLAR },
+  { types: ["npn", "pnp"], levels: ["4", "9"], title: "Bipolar transistor, VBIC", parameters: VBIC },
   { types: ["njf", "pjf"], title: "JFET, Shichman-Hodges", parameters: JFET },
   { types: ["nmf", "pmf"], title: "MESFET, Statz", parameters: MESFET },
   { types: ["nmos", "pmos"], title: "MOSFET, levels 1 to 3", parameters: MOSFET },
@@ -756,10 +868,18 @@ export const MODELS: readonly ModelReference[] = [
   },
 ];
 
-const BY_TYPE = new Map(MODELS.flatMap((model) => model.types.map((type) => [type, model] as const)));
+/** By the type, followed by the level where that matters. */
+const BY_TYPE = new Map(
+  MODELS.flatMap((model) =>
+    model.types.flatMap((type) => (model.levels ?? [""]).map((level) => [`${type} ${level}`, model] as const)),
+  ),
+);
 
-export function findModel(type: string): ModelReference | undefined {
-  return BY_TYPE.get(type.toLowerCase());
+/** The model of a type. `card` is the text of a `.model` statement, whose level can select another one. */
+export function findModel(type: string, card = ""): ModelReference | undefined {
+  const known = type.toLowerCase();
+  const level = /\blevel\s*=\s*(\d+)/i.exec(card)?.[1];
+  return BY_TYPE.get(`${known} ${level}`) ?? BY_TYPE.get(`${known} `);
 }
 
 export function findParameter(model: ModelReference, name: string): ParameterReference | undefined {

@@ -103,7 +103,10 @@ impl Scopes {
             }
             (Dialect::Ngspice, ..) => None,
             (Dialect::Pspice | Dialect::Hspice, "nmos" | "pmos", "level") => {
-                self.check_level(scope, name, values)
+                self.check_level(scope, kind, name, values)
+            }
+            (Dialect::Pspice, "npn" | "pnp", "level") => {
+                self.check_level(scope, kind, name, values)
             }
             (_, "nmos" | "pmos", "l" | "w") => {
                 let size = self.single_number(scope, name, values);
@@ -116,18 +119,29 @@ impl Scopes {
 
     /// Reports the levels of transistors that are another model in this dialect
     /// than in ngspice. Leaves the others to the usual reading.
-    fn check_level(&mut self, scope: ScopeId, name: &Word, values: &[Value]) -> Option<bool> {
+    fn check_level(
+        &mut self,
+        scope: ScopeId,
+        kind: &str,
+        name: &Word,
+        values: &[Value],
+    ) -> Option<bool> {
         let level = self.single_number(scope, name, values);
-        let is_other = match self.dialect {
-            Dialect::Pspice => level == Some(8.0),
+        // Level 4 and 9 are VBIC transistors in the others, and no level here.
+        let is_other = match (self.dialect, kind) {
+            (_, "npn" | "pnp") => level == Some(4.0) || level == Some(9.0),
+            (Dialect::Pspice, _) => level == Some(8.0),
             _ => level == Some(8.0) || level == Some(14.0),
         };
         if !is_other {
             return level.is_none().then_some(false);
         }
+        let hint = match kind {
+            "npn" | "pnp" => "a VBIC card needs another dialect",
+            _ => "use 49 for BSIM3 or 54 for BSIM4",
+        };
         let message = format!(
-            "this `level` of {} is not the model that ngspice has there, and is not supported; \
-             use 49 for BSIM3 or 54 for BSIM4",
+            "this `level` of {} is not the model that ngspice has there, and is not supported; {hint}",
             self.dialect
         );
         self.error(code::UNSUPPORTED, message, name.span);

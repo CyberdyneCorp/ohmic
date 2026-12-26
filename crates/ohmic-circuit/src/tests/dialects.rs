@@ -699,6 +699,12 @@ fn levels_that_mean_another_model_are_errors() {
     for (dialect, level) in [(Ltspice, "8"), (Hspice, "49"), (Pspice, "1"), (Ngspice, "8")] {
         assert!(codes(dialect, level).is_empty(), "{dialect} {level}");
     }
+    let bipolar =
+        |dialect, level| codes_as(dialect, &format!("Q1 a a 0 q\n.model q NPN(LEVEL={level})"));
+    assert_eq!((bipolar(Pspice, "4"), bipolar(Pspice, "9")), (vec!["E0613"], vec!["E0613"]));
+    for (dialect, level) in [(Ltspice, "9"), (Hspice, "4"), (Pspice, "1"), (Ngspice, "4")] {
+        assert!(bipolar(dialect, level).is_empty(), "{dialect} {level}");
+    }
 }
 
 #[test]

@@ -110,7 +110,7 @@ function explainNumber(text: string): Explanation | null {
 
 function explainModelWord(text: string, statement: Statement): Explanation | null {
   const type = words(statement.text)[2]?.text ?? "";
-  const model = findModel(type);
+  const model = findModel(type, statement.text);
   if (!model) return null;
   if (text === type) return { title: model.title, syntax: `.model name ${type}(...)`, text: "" };
   const parameter = findParameter(model, text);

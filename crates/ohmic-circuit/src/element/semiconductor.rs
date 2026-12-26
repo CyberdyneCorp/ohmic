@@ -40,7 +40,7 @@ fn shape(letter: char) -> Shape {
         },
         'q' => Shape {
             kind: ElementKind::Bjt,
-            nodes: (3, 4),
+            nodes: (3, 5),
             models: &["npn", "pnp"],
             accepted: Accepted {
                 numbers: &["area", "areab", "areac", "m", "icvbe", "icvce", "temp", "dtemp"],
@@ -100,6 +100,10 @@ fn is_power(model: &ModelCard) -> bool {
     matches!(model.kind.as_str(), "vdmosn" | "vdmosp")
 }
 
+/// The levels of a bipolar transistor that are VBIC, the only ones whose
+/// temperature can be a node.
+const WITH_TEMPERATURE: [f64; 2] = [4.0, 9.0];
+
 /// The place of the substrate among the nodes of `Q`.
 const SUBSTRATE: usize = 3;
 
@@ -140,6 +144,8 @@ impl Elaborator {
         if parts.letter == 'm' {
             self.drop_bulk(&parts, &mut terminals, &model)?;
             self.check_nodes(&parts, terminals.len(), &model)?;
+        } else if parts.letter == 'q' && terminals.len() == 5 {
+            self.check_temperature_node(&parts, &model)?;
         }
         let accepted = match ohmic_bsim::instance_names(&model) {
             Some(names) => {
@@ -221,6 +227,18 @@ impl Elaborator {
         };
         let kind = if is_power(model) { "vdmos" } else { &model.kind };
         let message = format!("a transistor of type `{kind}` needs {needs}");
+        self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
+        None
+    }
+
+    /// Reports a bipolar transistor with five nodes whose model has only four.
+    fn check_temperature_node(&mut self, parts: &Parts<'_>, model: &ModelCard) -> Option<()> {
+        let level = model.params.number("level");
+        if level.is_some_and(|level| WITH_TEMPERATURE.contains(&level)) {
+            return Some(());
+        }
+        let message = "a bipolar transistor has a fifth node, for its temperature, only with a \
+                       model of level 4 or 9";
         self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
         None
     }

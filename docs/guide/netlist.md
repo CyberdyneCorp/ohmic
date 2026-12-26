@@ -102,7 +102,7 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Expression source | `B1 + - v={expression}` or `i={expression}` |
 | Switch | `S1 a b c+ c- model`, `W1 a b Vname model` |
 | Diode | `D1 anode cathode model [area] [pj=]`; at level 3 also `w= l=`, which together give area and perimeter |
-| Bipolar transistor | `Q1 c b e [substrate] model [area]` |
+| Bipolar transistor | `Q1 c b e [substrate [temperature]] model [area]` |
 | JFET | `J1 d g s model [area]` |
 | MESFET | `Z1 d g s model [area] [m= off ic=vds,vgs]` |
 | MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]`; with [levels 1 to 3](#mos-levels-1-to-3), and more for [BSIM](#bsim3-and-bsim4) |
@@ -171,7 +171,7 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | Type | Model |
 | --- | --- |
 | `d` | Junction diode, level 1 or 3. Level 3 has no metal and polysilicon capacitances |
-| `npn`, `pnp` | Gummel-Poon, level 1 |
+| `npn`, `pnp` | Gummel-Poon, level 1, and [VBIC](#vbic), level 4 or 9 |
 | `njf`, `pjf` | Shichman-Hodges, level 1 |
 | `nmf`, `pmf` | [MESFET](#mesfets) of Statz, level 1 |
 | `nmos`, `pmos` | [Levels 1 to 3](#mos-levels-1-to-3), of which 1 is the default, and [BSIM3 and BSIM4](#bsim3-and-bsim4) |
@@ -217,6 +217,41 @@ In `.tran`, `ic` counts with `uic` and gives voltage and current at both ends, a
 without `ic` starts from its node voltages. A step ends where an edge arrives, and may be longer than the delay. How
 accurate lines are is a matter of `reltol`; see [accuracy](accuracy.md#transmission-lines). `.pz` cannot handle
 `T`, and `O` only with `r` and `g` alone; use `U` there. `Y` and `P` are not supported.
+
+### VBIC
+
+```spice
+Q1 c b e s dt npnx area=2
+.model npnx npn(level=4 is=1e-16 ibei=8e-19 iben=1e-15 ibci=2e-17 vef=60 ver=5 ikf=8m
++ rcx=10 rci=80 vo=2 gamm=2p rbx=20 rbi=60 re=3 cje=30f cjc=18f tf=4p rth=500 cth=1n)
+```
+
+The vertical bipolar inter-company model of McAndrew and others, version 1.2, which is public domain. Levels 4 and 9 mean
+the same. The nodes are collector, base, emitter, and if wanted the substrate (ground) and the temperature.
+
+| Parameters (default) | Meaning |
+| --- | --- |
+| `is` (1e-16), `nf`, `nr`, `isrr` (1) | Transport current. `isrr` is the ratio of the reverse to the forward one |
+| `ibei` (1e-18), `nei`, `iben`, `nen` (2), `wbe` (1) | Base-emitter current, ideal and not; `wbe` is its share at the inner base |
+| `ibci` (1e-16), `nci`, `ibcn`, `ncn` (2) | Base-collector current |
+| `vef`, `ver`, `ikf`, `ikr`, `nkf` (0.5), `qbm` | Early effect and high injection. `qbm=1` takes the base charge of Gummel and Poon |
+| `rcx`, `rci`, `vo`, `gamm`, `hrcf` (1), `qco` | Collector: outer and epitaxial resistance, drift voltage, doping, high voltages, charge. These give quasi-saturation |
+| `rbx`, `rbi`, `re`, `rs`, `rbp` | Resistances of base, emitter, substrate and parasitic base. Zero leaves them out |
+| `isp`, `wsp` (1), `nfp`, `ibeip`, `ibenp`, `ibcip`, `ncip`, `ibcnp`, `ncnp` (2), `ikp` | Parasitic transistor to the substrate |
+| `avc1`, `avc2`; `vbbe`, `nbbe`, `ibbe` (1u) | Weak avalanche at the collector; breakdown of the base-emitter junction |
+| `cje pe me aje`, `cjc pc mc ajc`, `cjep`, `cjcp ps ms ajs`, `fc` (0.9), `cbeo`, `cbco`, `ccso` | Capacitances. With `aj.` above zero the capacitance bends smoothly at `fc`; by default (-0.5) it goes on as a line |
+| `tf`, `qtf`, `xtf`, `vtf`, `itf`, `tr`, `td` | Transit times and excess phase |
+| `rth`, `cth`, `selft` (1) | Self-heating, in K/W and J/K; `selft=0` turns it off |
+| `tnom`, `dtemp`, `ea...`, `xis`, `xii`, `xin`, `xr...`, `xvo`, `xikf`, `tnf`, `tavc`, ... | Temperature |
+| `kfn`, `afn`, `bfn` | Flicker noise |
+
+The voltage of the fifth node is the **rise** of the temperature in kelvin above that of the element, and a current into it is
+a power in watts. Without this node there is no self-heating, which gives a warning when the card has `rth`. The
+[thermal runaway](accuracy.md#thermal-runaway) of a power MOSFET can happen here, too. The example `examples/hot_bipolar.cir`
+compares a transistor with and without self-heating.
+
+`vrt`, the depletion of the whole collector, and `ebbe` are errors unless they are zero. `vers`, `vref` and ratings such as
+`bvce` have no effect and give a warning; `vers=1.2` does not.
 
 ### MOS levels 1 to 3
 

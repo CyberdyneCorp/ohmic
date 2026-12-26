@@ -121,7 +121,9 @@ impl BjtCard {
         let polarity = if card.kind == "npn" { 1.0 } else { -1.0 };
         let mut reader = Reader::model(instance, card);
         let r = &mut reader;
-        r.choice(&["level"], &[1])?;
+        // Levels 4 and 9 are VBIC, which `build` tells apart. They are only here
+        // to be named by the message about other levels.
+        r.choice(&["level"], &[1, 4, 9])?;
         let substrate_at = r.number(&["subs"])?;
         if substrate_at.is_some_and(|at| at != 1.0 && at != -1.0) {
             return Err(r.error("`subs` must be 1 (vertical) or -1 (lateral)"));

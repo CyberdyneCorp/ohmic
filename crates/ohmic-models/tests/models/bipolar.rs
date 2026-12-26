@@ -98,3 +98,24 @@ fn reported_currents_are_terminal_currents() {
         }
     }
 }
+
+/// VBIC in saturation, where its parasitic transistor feeds the substrate.
+#[test]
+fn reported_currents_of_vbic_are_terminal_currents() {
+    for (kind, sign) in [("npn", 1.0), ("pnp", -1.0)] {
+        let circuit = Circuit::new(&format!(
+            "vc c 0 {}\nvb b 0 {}\nve e 0 0\nvs s 0 {}\nq1 c b e s qm m=2\n\
+             .model qm {kind} level=4 is=1e-16 rci=50 rbi=80 rbp=40 rs=20 isp=1e-15 ibcip=1e-17",
+            0.05 * sign,
+            0.8 * sign,
+            -sign
+        ));
+        let at = circuit.solve();
+        for (name, source) in [("ic", "vc"), ("ib", "vb"), ("ie", "ve"), ("is", "vs")] {
+            let reported = circuit.query(&at, "q1", name).unwrap();
+            let actual = -at.x[circuit.index(source)];
+            assert!(actual.abs() > 1e-9, "{name} must be worth comparing");
+            assert!((reported / actual - 1.0).abs() < 1e-9, "{kind} {name}: {reported} {actual}");
+        }
+    }
+}

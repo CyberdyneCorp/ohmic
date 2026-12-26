@@ -15,7 +15,8 @@ These are errors that name the statement, unless noted.
 - `N` elements, unless Ohmic is built to load [compiled Verilog-A models](compiled-models.md). That
   page also lists what differs from ngspice there.
 - MOSFET levels other than 1 to 3 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
-  [power MOSFETs](netlist.md#power-mosfets), and other levels of the bipolar transistor, JFET and MESFET.
+  [power MOSFETs](netlist.md#power-mosfets), levels of the bipolar transistor other than 1 and [VBIC](netlist.md#vbic), and
+  other levels of the JFET and MESFET.
   Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
   be zero.
 - Sources with a table over frequency, `freq`, and the variable `hertz`. [Transfer functions](netlist.md#transfer-functions)
@@ -146,6 +147,14 @@ These are errors that name the statement, unless noted.
 | Reverse operation of a `vdmos` with `lambda` | The channel generates power beyond `-1/lambda` volts | Its current stops at zero |
 | `dtemp` of a `vdmos` with `thermal` | Has no effect | Raises the ambient behind `rthca`, as `temp` does in both programs |
 | Heat of a `vdmos` | Without that of `rds`; none at all if `rthjc` is not given | With it; `rthjc` is 1 by default |
+| Resistances of VBIC (`level=4`) that are not given or zero | `rci`, `rbi` and `rbp` are 0.1 ohm, and none is below 0.01 ohm | None |
+| Currents of VBIC | Uses the constants printed in its description, whose `k/q` is 1.9e-6 larger | The constants of 2019, as everywhere: up to 5e-5 less current |
+| `gmin` of VBIC with `m` | Once per element | Once per transistor |
+| VBIC of type `pnp` with a temperature node, or with `td` | Not the mirror image of the `npn` one: 617 K instead of 2.2 K at one point, and ten times the current with `td` | The mirror image |
+| Self-heating of VBIC in `.ac` and `.noise` | The heat has the wrong sign, against its own `.dc` | The slopes of the static current |
+| Self-heating of VBIC with `rs`, `tnf`, `tnbbe`, `tvbbe1` or `tvbbe2` | Leaves out the heat of `rs`, and counts the other four twice | The power of all terminals, and each coefficient once |
+| Noise of VBIC | The noise of `rs` and of the current into the substrate is listed but missing in the total, and that of `rbp` acts at the emitter | All parts count where they belong |
+| `@q1[gm]` of VBIC | With a constant base-collector voltage | With a constant collector-emitter voltage, as for level 1 |
 | A node held only by a leakage or a small capacitance, behind 1 mΩ or less | The voltage loses digits: 2 % off at 1 mΩ and `gmin` in one test, more below, and then a singular matrix | Correct |
 | `.sens ... ac` | Keeps the operating point, so parameters that act through it are wrong or zero | Includes the shift of the operating point |
 | `.sens` columns | Every parameter of every device; names of parameters to select some | Parameters that are given, sizes and temperatures; select with `.print sens` |

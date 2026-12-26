@@ -25,6 +25,7 @@ use crate::source::Source;
 use crate::storage::{Capacitor, CapacitorModel, Coupling, Inductor};
 use crate::switch::Switch;
 use crate::tune::Written;
+use crate::vbic::{self, Vbic, VbicCard, is_vbic};
 use crate::vdmos::{self, Terminals, Vdmos, VdmosCard};
 
 /// Builds every element, grouped by model, and sets its temperature.
@@ -91,6 +92,7 @@ pub fn note_ignored(
             let card = spec.model.as_ref()?;
             match (&spec.kind, model) {
                 (ElementKind::Diode, None) => diode::why_ignored(card, params, name),
+                (ElementKind::Bjt, Some(_)) if is_vbic(card) => vbic::why_ignored(spec, card, name),
                 (ElementKind::Mosfet, Some(_)) if is_vdmos(spec) => vdmos::why_ignored(card, name),
                 (ElementKind::Mosfet, Some(_)) => mosfet::why_ignored(card, name),
                 (ElementKind::Mesfet, Some(_)) => mesfet::why_ignored(name),
@@ -179,6 +181,7 @@ struct Cards {
     capacitors: Shared<CapacitorModel>,
     diodes: Shared<DiodeCard>,
     bjts: Shared<BjtCard>,
+    vbics: Shared<VbicCard>,
     jfets: Shared<JfetCard>,
     mesfets: Shared<MesfetCard>,
     mosfets: Shared<MosCard>,
@@ -200,6 +203,7 @@ struct Devices {
     smooth_switches: Vec<SmoothSwitch>,
     diodes: Vec<Diode>,
     bjts: Vec<Bjt>,
+    vbics: Vec<Vbic>,
     jfets: Vec<Jfet>,
     mesfets: Vec<Mesfet>,
     mosfets: Vec<Mosfet>,
@@ -221,6 +225,7 @@ impl Devices {
         push(&mut batches, self.smooth_switches, options)?;
         push(&mut batches, self.diodes, options)?;
         push(&mut batches, self.bjts, options)?;
+        push(&mut batches, self.vbics, options)?;
         push(&mut batches, self.jfets, options)?;
         push(&mut batches, self.mesfets, options)?;
         push(&mut batches, self.mosfets, options)?;
@@ -282,6 +287,9 @@ impl Builder<'_> {
                 self.switch(spec, Control::Current(*control), devices)?;
             }
             ElementKind::Diode => devices.diodes.push(self.diode(spec)?),
+            ElementKind::Bjt if spec.model.as_deref().is_some_and(is_vbic) => {
+                devices.vbics.push(self.vbic(spec)?);
+            }
             ElementKind::Bjt => devices.bjts.push(self.bjt(spec)?),
             ElementKind::Jfet => devices.jfets.push(self.jfet(spec)?),
             ElementKind::Mesfet => devices.mesfets.push(self.mesfet(spec)?),
@@ -408,6 +416,23 @@ impl Builder<'_> {
             Err(_) => terminals::<4>(spec)?,
         };
         Bjt::new(spec, terminals, card, self.options, self.layout)
+    }
+
+    fn vbic(&mut self, spec: &ElementSpec) -> SimResult<Vbic> {
+        let card = required_card(spec, &["npn", "pnp"])?;
+        let card = self.cards.vbics.get(card, |card| VbicCard::read(&spec.name, card))?;
+        let ([collector, base, emitter], substrate, warmth) = match *spec.terminals.as_slice() {
+            [c, b, e] => ([c, b, e], Unknown::GROUND, None),
+            [c, b, e, substrate] => ([c, b, e], substrate, None),
+            [c, b, e, substrate, warmth] => ([c, b, e], substrate, Some(warmth)),
+            _ => {
+                let message = "a VBIC transistor has the nodes collector, base and emitter, \
+                               then the substrate and the temperature if wanted";
+                return Err(device_error(&spec.name, message));
+            }
+        };
+        let terminals = vbic::Terminals { collector, base, emitter, substrate, warmth };
+        Vbic::new(spec, terminals, card, self.options, self.layout)
     }
 
     fn mesfet(&mut self, spec: &ElementSpec) -> SimResult<Mesfet> {

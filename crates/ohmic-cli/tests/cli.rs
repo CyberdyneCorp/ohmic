@@ -94,6 +94,10 @@ fn examples_give_the_results_they_state() {
         ("power_switch", "von", 0.287_587, 1e-4),
         ("power_switch", "fall", 32.32e-9, 5e-3),
         ("power_switch", "warm", 32.0119, 1e-3),
+        // ngspice with tight tolerances: 10.9628 K, 4.37528 mA and 3.29072 mA.
+        ("hot_bipolar", "rise", 10.9628, 1e-4),
+        ("hot_bipolar", "warm", 4.375_28e-3, 1e-4),
+        ("hot_bipolar", "cold", 3.290_72e-3, 1e-4),
         ("line_reflections", "peak", 5.0 / 3.0, 1e-4),
         ("line_reflections", "dip", 5.0 / 9.0, 2e-4),
         ("line_reflections", "delay", 1e-9, 1e-5),

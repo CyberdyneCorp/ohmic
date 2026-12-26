@@ -169,8 +169,8 @@ const ROWS: Row[] = [
   [
     "q",
     "Bipolar transistor",
-    "Q1 c b e [substrate] model [area]",
-    "The Gummel-Poon model, of type npn or pnp.",
+    "Q1 c b e [substrate [temperature]] model [area]",
+    "The Gummel-Poon model, or VBIC with level 4 or 9, of type npn or pnp. Only VBIC has a temperature node.",
     "Q${1} ${c} ${b} ${e} ${model}",
     3,
     "npn pnp",
