@@ -5,8 +5,8 @@ use crate::full::{Elimination, Failure};
 use crate::symbolic::Symbolic;
 use crate::{LinalgError, Pattern, PatternError, Scalar, SparseLu};
 
-/// A refactorisation may grow this much beyond the factorisation that chose
-/// the pivots. Without it, a matrix that always grows would never reuse them.
+/// Where even the best pivots grow beyond [`GROWTH_LIMIT`], a refactorisation may
+/// grow this much more. Otherwise such a matrix would never reuse its pivots.
 const GROWTH_SLACK: f64 = 10.0;
 
 /// Counters that show how the solver is doing.
@@ -171,7 +171,9 @@ impl<T: Scalar> Solver<T> {
         }
         match result {
             Ok(growth) => {
-                factors.growth_limit = GROWTH_LIMIT.max(GROWTH_SLACK * growth);
+                let is_unavoidable = growth > GROWTH_LIMIT;
+                factors.growth_limit =
+                    if is_unavoidable { GROWTH_SLACK * growth } else { GROWTH_LIMIT };
                 self.has_pivots = true;
                 Ok(())
             }

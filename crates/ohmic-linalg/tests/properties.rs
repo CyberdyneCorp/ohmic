@@ -196,6 +196,46 @@ fn assemble(nodes: usize, elements: &[Placed], leakage: f64) -> Matrix<f64> {
     Matrix::new(size, &entries)
 }
 
+/// A circuit in the frequency domain, with a capacitance pattern of its own on
+/// a subset of the entries.
+fn small_signal(nodes: usize, elements: &[Placed], omega: f64) -> Matrix<Complex64> {
+    let real = assemble(nodes, elements, 1e-6);
+    let entries: Vec<_> = real
+        .entries()
+        .iter()
+        .map(|&(i, j, v)| {
+            let susceptance = if (i + j) % 3 == 0 { omega * 1e-6 * v } else { 0.0 };
+            (i, j, Complex64::new(v, susceptance))
+        })
+        .collect();
+    Matrix::new(real.pattern.size, &entries)
+}
+
+/// A case that proptest found: values for which the pivots just stay within the
+/// growth limit are followed by some for which they exceed it by a factor of 7.
+#[test]
+fn pivots_that_grew_much_get_no_higher_limit() {
+    use Element::{Branch, Conductance, Transconductance};
+    let elements = [
+        (5, 7, Conductance(0.7135481612322176)),
+        (5, 11, Conductance(0.5053258040281173)),
+        (2, 0, Branch(194.82283329955158)),
+        (8, 9, Conductance(7.761328280905806)),
+        (10, 2, Conductance(1.0)),
+        (1, 3, Conductance(1.0)),
+        (9, 10, Transconductance(1.0, 1, 0)),
+        (1, 7, Transconductance(1.0, 0, 8)),
+        (2, 5, Conductance(526.527086740515)),
+        (7, 10, Branch(793.3542070317615)),
+        (11, 9, Branch(367.8289821047376)),
+        (1, 5, Conductance(0.06350122818435235)),
+        (2, 7, Conductance(112.74002057595033)),
+        (9, 2, Conductance(3.868514806167005e-8)),
+        (10, 8, Conductance(250.73343139580774)),
+    ];
+    check(&small_signal(11, &elements, 858_700.529_126_679)).unwrap();
+}
+
 fn permutation(size: usize) -> impl Strategy<Value = Vec<usize>> {
     Just((0..size).collect::<Vec<_>>()).prop_shuffle()
 }
@@ -210,17 +250,7 @@ proptest! {
 
     #[test]
     fn small_signal_circuits((nodes, elements) in circuit(), omega in 1e-3..1e6_f64) {
-        let real = assemble(nodes, &elements, 1e-6);
-        // A capacitance pattern of its own, on a subset of the entries.
-        let entries: Vec<_> = real
-            .entries()
-            .iter()
-            .map(|&(i, j, v)| {
-                let susceptance = if (i + j) % 3 == 0 { omega * 1e-6 * v } else { 0.0 };
-                (i, j, Complex64::new(v, susceptance))
-            })
-            .collect();
-        check(&Matrix::new(real.pattern.size, &entries))?;
+        check(&small_signal(nodes, &elements, omega))?;
     }
 
     #[test]
