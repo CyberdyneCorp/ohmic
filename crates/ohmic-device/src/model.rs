@@ -158,6 +158,19 @@ pub struct NoiseSource {
     pub exponent: f64,
 }
 
+/// A derivative that takes effect some time later. For small signals of the
+/// angular frequency `omega`, `gain` at `slot` counts as
+/// `gain * exp(-j omega delay)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DelayedSlope {
+    /// An entry to which [`DeviceModel::eval`] has added `gain`.
+    pub slot: MatrixSlot,
+    /// The derivative of `f` at rest.
+    pub gain: f64,
+    /// The delay in seconds.
+    pub delay: f64,
+}
+
 /// A parameter that `.sens` can differentiate by.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tunable {
@@ -255,6 +268,9 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
     /// Lists noise generators at the operating point in `cx`.
     fn noise(&self, _cx: &EvalContext<'_>, _out: &mut Vec<NoiseSource>) {}
 
+    /// Lists the derivatives at the operating point in `cx` that act later.
+    fn delayed_slopes(&self, _cx: &EvalContext<'_>, _out: &mut Vec<DelayedSlope>) {}
+
     /// The first time strictly after `time` at which a waveform has a corner.
     fn next_breakpoint(&self, _time: f64) -> Option<f64> {
         None
@@ -317,6 +333,8 @@ pub trait DeviceBatch: Send + Sync {
     fn ac_excitation(&self, rhs: &mut [Complex64]);
     /// See [`DeviceModel::noise`].
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>);
+    /// See [`DeviceModel::delayed_slopes`].
+    fn delayed_slopes(&self, _cx: &EvalContext<'_>, _out: &mut Vec<DelayedSlope>) {}
     /// The earliest [`DeviceModel::next_breakpoint`] of the batch.
     fn next_breakpoint(&self, time: f64) -> Option<f64>;
     /// Sets a parameter of the named instance. Returns false when the batch
@@ -397,6 +415,10 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
 
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {
         self.0.iter().for_each(|device| device.noise(cx, out));
+    }
+
+    fn delayed_slopes(&self, cx: &EvalContext<'_>, out: &mut Vec<DelayedSlope>) {
+        self.0.iter().for_each(|device| device.delayed_slopes(cx, out));
     }
 
     fn next_breakpoint(&self, time: f64) -> Option<f64> {
