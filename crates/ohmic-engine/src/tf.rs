@@ -26,7 +26,7 @@ pub(crate) fn run(
     let of_voltage = input.iter().any(|&(row, _)| is_current(topology, row));
 
     let mut linearised = Linearised::at_dc(circuit, run.observer, run.cancel)?;
-    let solver = linearised.factor(0.0)?;
+    let mut solver = linearised.factor(0.0)?;
     let mut respond = |pattern: &[(usize, f64)]| {
         let mut response = vec![Complex64::ZERO; topology.unknowns.len()];
         for &(row, value) in pattern {

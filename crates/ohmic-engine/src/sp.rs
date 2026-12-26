@@ -10,14 +10,15 @@
 use num_complex::Complex64;
 use ohmic_base::{SimError, SimResult};
 use ohmic_device::{Circuit, FrequencySweep, NoiseSource, Port};
+use ohmic_linalg::Pattern;
 use ohmic_linalg::dense::DenseLu;
-use ohmic_linalg::{Pattern, SparseLu};
 use ohmic_results::{Quantity, Run, TableInfo, Variable};
 
 use crate::ac::Linearised;
 use crate::frequency;
 use crate::noise::{Generators, induced_transfer};
 use crate::output::{self, RowWriter};
+use crate::refined::Refined;
 
 /// Boltzmann constant in joules per kelvin, exact by definition.
 const BOLTZMANN: f64 = 1.380_649e-23;
@@ -47,11 +48,11 @@ pub(crate) fn run(
     let mut writer = RowWriter::default();
     for (index, &frequency) in frequencies.iter().enumerate() {
         run.cancel.check()?;
-        let solver = linearised.factor(frequency)?;
-        let measured = Measured::new(solver, &ports, unknowns);
+        let mut solver = linearised.factor(frequency)?;
+        let measured = Measured::new(&mut solver, &ports, unknowns);
         let mut row = measured.row(&ports);
         if let Some(generators) = &mut generators {
-            let currents = PortNoise::new(solver, &ports, unknowns);
+            let currents = PortNoise::new(&mut solver, &ports, unknowns);
             let generators = generators.at(&linearised, frequency);
             let correlation = currents.correlation(generators, &ports, &measured, frequency);
             row.extend(&correlation.0);
@@ -152,7 +153,7 @@ struct Measured {
 }
 
 impl Measured {
-    fn new(solver: &mut dyn SparseLu<Complex64>, ports: &[Port], unknowns: usize) -> Self {
+    fn new(solver: &mut Refined<'_>, ports: &[Port], unknowns: usize) -> Self {
         let responses: Vec<Vec<Complex64>> = ports
             .iter()
             .map(|port| {
@@ -196,7 +197,7 @@ impl Measured {
 struct PortNoise(Vec<Vec<Complex64>>);
 
 impl PortNoise {
-    fn new(solver: &mut dyn SparseLu<Complex64>, ports: &[Port], unknowns: usize) -> Self {
+    fn new(solver: &mut Refined<'_>, ports: &[Port], unknowns: usize) -> Self {
         let adjoint = |port: &Port| {
             let mut adjoint = vec![Complex64::ZERO; unknowns];
             adjoint[port.branch.index()] = 1.0.into();

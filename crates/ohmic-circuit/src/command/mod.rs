@@ -6,6 +6,7 @@ mod periodic;
 mod settings;
 mod small_signal;
 mod step;
+mod sweep;
 
 use std::sync::Arc;
 
@@ -16,7 +17,7 @@ use ohmic_syntax::{Command, Statement, Value};
 use crate::args::Flat;
 use crate::code;
 use crate::elaborate::Elaborator;
-use crate::request::{Derived, FourierRequest, Save, Step};
+use crate::request::{Derived, FourierRequest, Save, Step, Sweep};
 use crate::scope::ScopeId;
 
 /// What the netlist asks for besides its elements.
@@ -34,6 +35,11 @@ pub(crate) struct Requests {
     pub(crate) derived: Vec<Derived>,
     pub(crate) fourier: Vec<FourierRequest>,
     pub(crate) steps: Vec<Step>,
+    pub(crate) sweeps: Vec<Sweep>,
+    /// `.data` blocks of HSPICE.
+    tables: sweep::Tables,
+    /// The first `.ac`, whose frequencies `.noise` can take.
+    ac: Option<(ScopeId, Arc<Command>)>,
     /// Analyses that `.print` and `.four` rely on, and where they say so.
     needs: Vec<(&'static str, Span)>,
     /// Statements that wait until every node and element is known.
@@ -54,6 +60,11 @@ const LISTING: [&str; 4] = ["protect", "prot", "unprotect", "unprot"];
 /// The analyses that a `.meas` can name.
 const MEASURED: [&str; 9] = ["op", "dc", "ac", "tran", "noise", "tf", "sens", "pz", "sp"];
 
+/// Whether a `.meas` can start with this word, and its name comes second.
+pub(crate) fn is_measured(word: &str) -> bool {
+    MEASURED.contains(&word) || word.starts_with("disto")
+}
+
 impl Elaborator {
     /// Takes note of a statement, or reports that it is not known.
     pub(crate) fn command(&mut self, scope: ScopeId, command: &Command) {
@@ -70,6 +81,7 @@ impl Elaborator {
             | "plot" | "four" | "step" | "title" => {}
             "tf" | "sens" | "pz" | "sp" | "disto" | "pss" | "hb" => {}
             "options" | "option" | "opt" | "temp" | "global" => {}
+            "data" if self.scopes.dialect == Dialect::Hspice => {}
             _ if UNSUPPORTED.contains(&name) => {
                 let message = format!("`.{name}` is not supported");
                 return self.scopes.error(code::UNSUPPORTED_COMMAND, message, command.name.span);
@@ -92,7 +104,10 @@ impl Elaborator {
 
     /// Carries out the statements that waited for the elements.
     pub(crate) fn check_requests(&mut self) {
-        for (scope, command) in std::mem::take(&mut self.requests.waiting) {
+        let waiting = std::mem::take(&mut self.requests.waiting);
+        self.read_tables(waiting.iter().map(|(scope, command)| (*scope, &**command)));
+        self.requests.ac = waiting.iter().find(|(_, command)| command.name.text == "ac").cloned();
+        for (scope, command) in waiting {
             // `None` means that an error was reported.
             let _ = match command.name.text.as_str() {
                 "ic" | "nodeset" => self.initial_voltages(scope, &command),
@@ -100,6 +115,7 @@ impl Elaborator {
                 "tf" | "sens" | "pz" | "sp" | "disto" => self.small_signal(scope, &command),
                 "pss" | "hb" => self.periodic(scope, &command),
                 "step" => self.step(scope, &command),
+                "data" => Some(()),
                 "four" => self.fourier(scope, &command),
                 "save" | "print" | "plot" => self.save(scope, &command),
                 "title" => {
@@ -112,6 +128,7 @@ impl Elaborator {
                 }
             };
         }
+        self.check_sweeps();
         self.complete_measures();
         self.warn_of_initial_voltages();
         self.check_needs();
@@ -126,7 +143,7 @@ impl Elaborator {
         let Some(last) = self.requests.analyses.last() else { return };
         for (text, _) in &mut self.requests.measures {
             let first = text.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
-            if !MEASURED.contains(&first.as_str()) && !first.starts_with("disto") {
+            if !is_measured(&first) {
                 *text = format!("{} {text}", last.name());
             }
         }
@@ -159,6 +176,7 @@ impl Elaborator {
         if flat.assigned.is_empty() || flat.positional.len() > 0 {
             return self.bad_command(command, "v(node)=value ...");
         }
+        let is_altered = self.scopes.changes.alteration > 0;
         for (key, values) in flat.assigned {
             let ("v", [node], [value]) = (key.name.text.as_str(), &key.arguments[..], values)
             else {
@@ -174,9 +192,15 @@ impl Elaborator {
                 }
                 Ok(unknown) if command.name.text == "ic" => {
                     self.requests.initial_voltages.get_or_insert(command.name.span);
-                    self.requests.initial_conditions.push((unknown, value));
+                    let known = &mut self.requests.initial_conditions;
+                    known.retain(|(node, _)| !is_altered || *node != unknown);
+                    known.push((unknown, value));
                 }
-                Ok(unknown) => self.requests.nodesets.push((unknown, value)),
+                Ok(unknown) => {
+                    let known = &mut self.requests.nodesets;
+                    known.retain(|(node, _)| !is_altered || *node != unknown);
+                    known.push((unknown, value));
+                }
                 Err(_) => {
                     let message = format!("there is no node `{}`; this has no effect", node.text);
                     self.scopes.warn(code::UNKNOWN_INITIAL_NODE, message, node.span);

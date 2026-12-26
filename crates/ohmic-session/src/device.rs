@@ -30,15 +30,15 @@ impl Session {
     /// Whether [`BatchSettings::solver`] can take this netlist: every selected
     /// analysis must be `.op`, and the circuit must fit into a batch.
     pub fn check_solver(&self, analyses: &[String]) -> SimResult<()> {
-        let selected = self.selected(analyses)?;
-        if let Some(other) = selected.iter().find(|spec| !matches!(spec, AnalysisSpec::Op)) {
+        let selected = self.chosen(analyses)?.into_iter().flatten().map(|(_, spec)| spec);
+        if let Some(other) = selected.into_iter().find(|spec| !matches!(spec, AnalysisSpec::Op)) {
             return Err(SimError::Request(format!(
                 "only operating points can be solved in batches on another device, and `.{}` is \
                  selected; select `op` alone",
                 other.name()
             )));
         }
-        check_batch(&self.deck.circuit)
+        self.decks().try_for_each(|deck| check_batch(&deck.circuit))
     }
 
     /// [`run_points`](Self::run_points) with the operating points solved by

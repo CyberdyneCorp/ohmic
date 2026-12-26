@@ -13,7 +13,6 @@
 use num_complex::Complex64;
 use ohmic_base::{SimError, SimResult};
 use ohmic_device::{Circuit, DeviceBatch, FrequencySweep, Probe, Tunable};
-use ohmic_linalg::SparseLu;
 use ohmic_results::{Quantity, Run, TableInfo, Variable};
 
 use crate::ac::Linearised;
@@ -21,6 +20,7 @@ use crate::curvature::{Curvature, MatrixChange};
 use crate::evaluate::{Conditions, Evaluation, Solution};
 use crate::frequency;
 use crate::output::{self, RowWriter};
+use crate::refined::Refined;
 use crate::tf::weights;
 
 /// Relative step of a parameter: near the cube root of the rounding error,
@@ -84,12 +84,12 @@ fn over_frequency(
 ) -> SimResult<()> {
     let mut at_dc = Linearised::at_dc(circuit, run.observer, run.cancel)?;
     let mut prober = Prober::new(&at_dc);
-    let dc_solver = at_dc.factor(0.0)?;
+    let mut dc_solver = at_dc.factor(0.0)?;
     let mut varied = Vec::new();
     for (batch, instance, tunable) in tunables(circuit) {
         run.cancel.check()?;
         if let Some(mut change) = prober.vary(batch, &instance, &tunable)? {
-            prober.follow_operating_point(&mut change, dc_solver);
+            prober.follow_operating_point(&mut change, &mut dc_solver);
             varied.push((column(&instance, &tunable), change));
         }
     }
@@ -105,7 +105,7 @@ fn over_frequency(
     let mut writer = RowWriter::default();
     for (index, &frequency) in frequencies.iter().enumerate() {
         run.cancel.check()?;
-        let solver = linearised.factor(frequency)?;
+        let mut solver = linearised.factor(frequency)?;
         let mut response = excitation.clone();
         solver.solve(&mut response[1..]);
         let mut adjoint = unit(circuit, weights);
@@ -277,11 +277,7 @@ impl<'a> Prober<'a> {
     }
 
     /// Adds the change of the matrix with the operating point.
-    fn follow_operating_point(
-        &mut self,
-        change: &mut Change,
-        dc_solver: &mut dyn SparseLu<Complex64>,
-    ) {
+    fn follow_operating_point(&mut self, change: &mut Change, dc_solver: &mut Refined<'_>) {
         if change.f.is_empty() {
             return;
         }

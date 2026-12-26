@@ -258,7 +258,122 @@ fn transient_analyses_have_the_forms_of_their_program() {
     assert_eq!(compiled.problems(), [("W0105", ".TRAN/OP".to_owned())]);
     assert_eq!(compiled.elaborator.requests.analyses.len(), 1);
     assert_eq!(codes_as(Ngspice, "R1 a 0 1\n.tran 2"), ["E0703"]);
-    assert_eq!(codes_as(Hspice, "R1 a 0 1\n.tran 1n 2n sweep x 1 2 1"), ["E0613"]);
+    assert_eq!(codes_as(Hspice, "R1 a 0 1\n.tran 1n 2n sweep x 1 2 1"), ["E0610"]);
+}
+
+#[test]
+fn analyses_of_hspice_have_sweeps_of_their_own() {
+    let sweeps = |text: &str| {
+        let body = "V1 a 0 1\nR1 a 0 'r'\nC1 a 0 'c'\n.param r=1 c=1p";
+        let deck = clean_as(Hspice, &format!("{body}\n{text}")).elaborator;
+        let sweeps = deck.requests.sweeps.into_iter().map(|sweep| {
+            let names: Vec<_> = sweep.targets.iter().map(ToString::to_string).collect();
+            (names.join(" "), sweep.rows, sweep.analyses)
+        });
+        (deck.requests.analyses.len(), sweeps.collect::<Vec<_>>())
+    };
+    let of = |name: &str, values: &[f64]| {
+        (1, vec![(name.to_owned(), values.iter().map(|value| vec![*value]).collect(), vec![0])])
+    };
+    for (text, name, values) in [
+        ("r 1 3 1", "r", &[1.0, 2.0, 3.0][..]),
+        ("r start=1 stop=2 step=1", "r", &[1.0, 2.0]),
+        ("r lin 3 1 5", "r", &[1.0, 3.0, 5.0]),
+        ("r dec 1 1 100", "r", &[1.0, 10.0, 100.0]),
+        ("r oct 1 1 4", "r", &[1.0, 2.0, 4.0]),
+        ("r poi 2 7 5", "r", &[7.0, 5.0]),
+        ("temp -40 125 165", "temper", &[-40.0, 125.0]),
+        ("v1 0 1 1", "v1", &[0.0, 1.0]),
+    ] {
+        assert_eq!(sweeps(&format!(".tran 1n 2n sweep {text}")), of(name, values), "{text}");
+    }
+    // The table may come later, its rows end anywhere, and its points are shared.
+    let table = ".data d r c\n1 1p 2\n+ 2p\n.enddata";
+    let rows = vec![vec![1.0, 1e-12], vec![2.0, 2e-12]];
+    let text = format!(".op\n.tran 1n 2n sweep data=d\n{table}\n.ac dec 1 1 10 SWEEP DATA = d");
+    assert_eq!(sweeps(&text), (3, vec![("r c".to_owned(), rows.clone(), vec![1, 2])]));
+    assert_eq!(
+        sweeps(&format!("{table}\n.dc data=d")),
+        (1, vec![("r c".to_owned(), rows, vec![0])])
+    );
+    let nested = sweeps(&format!("{table}\n.dc data=d sweep temp 0 100 100")).1;
+    assert_eq!(nested[0].0, "r c temper");
+    assert_eq!(nested[0].1[1..3], [vec![2.0, 2e-12, 0.0], vec![1.0, 1e-12, 100.0]]);
+}
+
+#[test]
+fn mistakes_in_tables_and_sweeps_are_reported() {
+    for (text, code) in [
+        (".data d r c\n1 2 3\n.enddata", "E0605"),
+        (".data d r\n.enddata", "E0703"),
+        (".data d\n1 2\n.enddata", "E0703"),
+        (".data d r r\n1 2\n.enddata", "E0703"),
+        (".data d x\n1 2\n.enddata", "E0203"),
+        (".data d r\n1\n.enddata\n.data d r\n1\n.enddata", "E0502"),
+        (".data d temp\n-300\n.enddata", "E0605"),
+        (".data d r\n1", "E0108"),
+        (".tran 1n 2n sweep data=d", "E0610"),
+        (".tran 1n 2n sweep", "E0703"),
+        (".tran 1n 2n sweep r 1 2", "E0703"),
+        (".tran 1n 2n sweep r 1 2 3 4", "E0703"),
+        (".tran 1n 2n sweep r poi 3 1 2", "E0703"),
+        (".tran 1n 2n sweep r 1 2 -1", "E0605"),
+        (".tran 1n 2n sweep r lin 1 1 2", "E0605"),
+        (".tran 1n 2n sweep r 1 2 1\n.step param r 1 2 1", "E0703"),
+        (".temp 0 50\n.tran 1n 2n sweep temp 1 2 1", "E0703"),
+        (".op sweep r 1 2 1", "E0613"),
+    ] {
+        let text = format!("R1 a 0 'r'\n.param r=1 c=1\n{text}");
+        assert_eq!(codes_as(Hspice, &text), [code], "{text}");
+    }
+}
+
+#[test]
+fn four_takes_a_number_of_harmonics() {
+    let four = |dialect, text: &str| {
+        let deck = clean_as(dialect, &format!("V1 a 0 1\n.tran 1u 1m\n{text}")).elaborator;
+        let found = deck.requests.fourier[0].clone();
+        (found.harmonics, found.periods, found.signals.join(" "))
+    };
+    for dialect in [Pspice, Ltspice] {
+        assert_eq!(four(dialect, ".FOUR 60k 20 V(a) I(V1)"), (Some(20), None, "v(a) i(v1)".into()));
+        assert_eq!(four(dialect, ".FOUR 60k V(a)"), (None, None, "v(a)".into()));
+    }
+    assert_eq!(four(Ltspice, ".four 60k 5 3 V(a)"), (Some(5), Some(3), "v(a)".into()));
+    for (dialect, text) in [
+        (Pspice, ".four 60k 0 V(a)"),
+        (Pspice, ".four 60k 2.5 V(a)"),
+        (Ltspice, ".four 60k 9 -1 V(a)"),
+    ] {
+        let text = format!("V1 a 0 1\n.tran 1u 1m\n{text}");
+        assert_eq!(codes_as(dialect, &text), ["E0605"], "{text}");
+    }
+    assert_eq!(codes_as(Pspice, "V1 a 0 1\n.tran 1u 1m\n.four 60k 20"), ["E0703"]);
+}
+
+#[test]
+fn noise_takes_the_frequencies_of_ac() {
+    let body = "V1 a 0 AC 1\nR1 a b 1k\nR2 b 0 1k\n.param r=1";
+    let own = |text: &str| {
+        let deck = clean_as(Ngspice, &format!("{body}\n{text}")).elaborator;
+        deck.requests.analyses.last().cloned()
+    };
+    let expected = own(".noise v(b) v1 dec 10 1 1k");
+    for dialect in [Pspice, Hspice] {
+        for text in [".AC DEC 10 1 1k\n.NOISE V(b) V1", ".NOISE V(b) V1 dec 10 1 1k"] {
+            let deck = clean_as(dialect, &format!("{body}\n{text}")).elaborator;
+            assert_eq!(deck.requests.analyses.last().cloned(), expected, "{text}");
+        }
+        // The analysis may stand first, and the last number is for a listing.
+        let text = format!("{body}\n.NOISE V(b) V1 10\n.AC DEC 10 1 1k");
+        let compiled = compile_as(dialect, &text);
+        assert_eq!(compiled.problems(), [("W0701", "10".to_owned())]);
+        assert_eq!(compiled.elaborator.requests.analyses.first().cloned(), expected);
+        assert_eq!(codes_as(dialect, &format!("{body}\n.NOISE V(b) V1 10")), ["E0703"]);
+    }
+    assert_eq!(codes_as(Ngspice, &format!("{body}\n.ac dec 1 1 10\n.noise v(b) v1")), ["E0703"]);
+    let swept = format!("{body}\n.noise v(b) v1\n.ac dec 10 1 1k sweep r 1 2 1");
+    assert_eq!(clean_as(Hspice, &swept).elaborator.requests.sweeps[0].analyses, [0, 1]);
 }
 
 #[test]
@@ -322,7 +437,7 @@ fn hspice_lets_parameters_of_the_main_circuit_win() {
     for option in ["scale", "scalm"] {
         assert_eq!(codes_as(Hspice, &format!("R1 a 0 1\n.option {option}=1u")), ["E0605"]);
     }
-    assert_eq!(codes_as(Hspice, "R1 a 0 1\n.alter\nR1 a 0 2"), ["E0702", "E0611"]);
+    assert_eq!(codes_as(Pspice, "R1 a 0 1\n.alter\nR1 a 0 2"), ["E0702", "E0611"]);
 }
 
 #[test]
@@ -356,9 +471,53 @@ fn expressions_of_pspice_read_gmin() {
 
 #[test]
 fn frequency_dependent_sources_are_named_in_the_error() {
-    for form in ["LAPLACE {V(a)} = {1/(1+s)}", "FREQ {V(a)} = (0,0,0) (1,1,1)"] {
-        let body = format!("R1 a 0 1\nR2 b 0 1\nE1 b 0 {form}");
-        assert_eq!(codes_as(Pspice, &body), ["E0613"], "{form}");
+    let body = "R1 a 0 1\nR2 b 0 1\nE1 b 0 FREQ {V(a)} = (0,0,0) (1,1,1)";
+    assert_eq!(codes_as(Pspice, body), ["E0613"]);
+}
+
+/// What a source with `laplace` accepts and refuses, and why.
+#[test]
+fn transfer_functions_are_checked() {
+    for (dialect, form, code, message) in [
+        (Pspice, "LAPLACE {V(a)} = {exp(-s)}", "E0210", "ratio of polynomials"),
+        (Pspice, "LAPLACE {V(a)} = {1/sqrt(s+1)}", "E0210", "ratio of polynomials"),
+        (Pspice, "LAPLACE {V(a)} = {1/(1+s**1.5)}", "E0210", "ratio of polynomials"),
+        (Pspice, "LAPLACE {V(a)} = {1/(1+s*time)}", "E0203", "time"),
+        (Pspice, "LAPLACE {V(a)} = {1/(1+s*V(a))}", "E0208", "voltage"),
+        (Pspice, "LAPLACE {V(a)} = {1/(s-s)}", "E0210", "divides by zero"),
+        (Pspice, "LAPLACE {V(a)} = {1/(1+s)**101}", "E0210", "above 100"),
+        (Pspice, "LAPLACE {V(a)} = {1u*s}", "E0605", "not proper"),
+        (Pspice, "LAPLACE {V(a)} = {(1+s)^3/(1+s*2)^2}", "E0605", "degree 3"),
+        (Pspice, "LAPLACE a 0 1 / 1 1", "E0605", "in braces"),
+        (Ltspice, "a 0 Laplace=s", "E0605", "not proper"),
+        (Ltspice, "a 0 Laplace=1/(1+s) nfft=1000", "W0601", "`nfft` has no effect"),
+        (Hspice, "LAPLACE a 0 0 1 / 1", "E0605", "not proper"),
+        (Hspice, "LAPLACE a 0 1 1", "E0602", "both sides"),
+        (Hspice, "LAPLACE a 0 1 / 1 / 1", "E0605", "only one"),
+        (Hspice, "LAPLACE a 0 1 / 0 0", "E0605", "divides by zero"),
+        (Hspice, "LAPLACE a 0 1 / 1 1 MAX=1", "E0613", "limits"),
+        (Hspice, "LAPLACE a 0 1 / 1 1 MAXF=1", "W0601", "`maxf` has no effect"),
+        (Hspice, "LAPLACE a 0 1 / 1 1 TC1=1", "E0603", "tc1"),
+        (Hspice, "POLE a 0 1 / 1 1", "E0602", "pairs"),
+    ] {
+        let compiled = compile_as(dialect, &format!("R1 a 0 1\nR2 b 0 1\nE1 b 0 {form}"));
+        let [found] = &compiled.diagnostics[..] else {
+            panic!("{form}: {:#?}", compiled.diagnostics)
+        };
+        assert_eq!(found.code, code, "{form}");
+        assert!(found.message.contains(message), "{form}: {}", found.message);
+    }
+}
+
+/// Outside a function of `s` the caret stays logical, and only HSPICE gives
+/// `pole` a meaning.
+#[test]
+fn forms_of_transfer_functions_do_not_change_others() {
+    let body = "V1 a 0 1\nR1 b 0 {2^0}\nE1 b 0 LAPLACE {V(a)^0} = {1/(1+s)^2}";
+    assert_eq!(clean_as(Pspice, body).ohms("r1"), 1.0);
+    let node = "V1 pole 0 1\nE1 b 0 pole 0 2\nR1 b 0 1";
+    for dialect in [Ngspice, Pspice, Hspice] {
+        clean_as(dialect, node);
     }
 }
 
@@ -369,8 +528,11 @@ fn what_is_not_supported_is_named() {
     for (dialect, statement, name) in [
         (Hspice, "G1 a 0 VCCAP a 0 1p 2", "vccap"),
         (Hspice, "B1 a 0 I='ddt(v(a))'", "ddt"),
-        (Hspice, ".data set x\n.enddata", ".data"),
-        (Hspice, ".alter", ".alter"),
+        (Hspice, ".data set MER file=x\n.enddata", ".data"),
+        (Hspice, ".tran 1n 2n sweep monte=5", "monte"),
+        (Hspice, ".tran data=set", "data"),
+        (Pspice, ".data set x", ".data"),
+        (Pspice, ".alter", ".alter"),
         (Hspice, ".lib part.lib", ".lib"),
         (Pspice, "U1 INV(1) a b c d e f", "digital devices `U`"),
         (Pspice, "T1 a 0 b 0 LEN=1 R=1 L=1u C=1n", "len"),
@@ -388,7 +550,7 @@ fn what_is_not_supported_is_named() {
         (Ltspice, "B1 a 0 I=delay(V(a),1n)", "delay"),
         (Ltspice, "I1 a 0 PULSE(0 1 0 1n 1n 1u 2u 10)", "number of pulses"),
         (Ltspice, "I1 a 0 SINE(0 1 1k 0 0 0 10)", "sine"),
-        (Ltspice, "E1 b 0 a 0 laplace={1/(1+s)}", "laplace"),
+        (Hspice, "E1 b 0 FREQ a 0 1k 0 0 2k -3 0", "freq"),
         (Ltspice, ".tran 1 startup", "startup"),
         (Ltspice, ".tran 1 steady", "steady"),
     ] {

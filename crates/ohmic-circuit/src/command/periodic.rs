@@ -193,7 +193,13 @@ impl Elaborator {
         None
     }
 
-    fn count(&mut self, scope: ScopeId, value: &Value, what: &str, least: u32) -> Option<u32> {
+    pub(super) fn count(
+        &mut self,
+        scope: ScopeId,
+        value: &Value,
+        what: &str,
+        least: u32,
+    ) -> Option<u32> {
         let number = self.scopes.number(scope, value)?;
         if number.fract() == 0.0 && (f64::from(least)..=MOST).contains(&number) {
             return Some(number as u32);

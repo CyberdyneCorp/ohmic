@@ -74,7 +74,7 @@ const COMMAND_WORDS = new Set(
     "when deriv avg rms integ min max pp min_at max_at at val rise fall cross last from to td"
   ).split(" "),
 );
-const ELEMENT_WORDS = new Set("on off value poly table params: null".split(" "));
+const ELEMENT_WORDS = new Set("on off value poly table laplace params: null".split(" "));
 
 /** The coloured pieces of a line, and what the next line needs to know. */
 export function tokenizeLine(line: string, state: LineState): { tokens: Token[]; state: LineState } {

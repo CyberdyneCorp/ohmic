@@ -82,8 +82,9 @@ fn stopped(store: &Store, job: &Job) -> Option<(State, Option<String>)> {
 }
 
 fn run_points(store: &Store, job: &Arc<Job>, session: &Session) -> SimResult<()> {
-    let points = session.step_points()?;
+    let mut points = session.step_points()?;
     session.check_request(&points, &job.analyses)?;
+    session.retain_needed(&mut points, &job.analyses)?;
     job.update(|record| {
         record.title.clone_from(&session.deck().circuit.title);
         record.saves.clone_from(&session.deck().saves);
