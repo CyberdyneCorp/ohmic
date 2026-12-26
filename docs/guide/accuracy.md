@@ -54,7 +54,10 @@ mostly by its own gates.
 
 If Newton's method fails, Ohmic tries gmin stepping, then source stepping, then lets the circuit
 settle in a pseudo-transient. If all of them fail, the message names the node furthest from a
-solution. Try these, in this order:
+solution. In a circuit with [transistors that heat themselves](netlist.md#power-mosfets), it first does all this with
+their junctions held at a fixed temperature, and then releases them step by step.
+
+Try these, in this order:
 
 1. Look for a mistake near that node: a missing path to ground, a wrong unit such as `1M` for one megohm.
 2. Give a first guess with `.nodeset`.

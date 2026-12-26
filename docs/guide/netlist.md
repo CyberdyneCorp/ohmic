@@ -152,11 +152,13 @@ width or length: `m` puts several in parallel.
 With the word `thermal` the transistor heats itself. The nodes `tj` and `tc` are the temperatures of junction and case in
 degrees Celsius, as voltages, and their currents are watts. A heat sink of 2 K/W at 40 degrees is a resistor of
 2 ohms from `tc` to a source of 40 V. A circuit can have a second operating point, after thermal runaway. Ohmic
-looks for the cool one; if it reports hundreds of degrees, `.nodeset v(tj)=27` for each transistor helps. The example
-`examples/power_switch.cir` shows a transistor that heats itself.
+solves the circuit with every junction held at the temperature of the circuit, and then lets it warm up, so it finds
+the cool one. If it reports hundreds of degrees, it found no cool state on that way. `.nodeset v(tj)=500` holds
+the junction there instead, which can select the hot state. The example `examples/power_switch.cir` shows a transistor
+that heats itself.
 
-`ron`, `qpscale`, `phi`, `derating` and `rth_ext` have no effect and give a warning, as do `rq` without `vq`, and `trd1` and
-`trd2` beside `texp0`.
+`ron`, `qpscale`, `phi`, `derating` and `rth_ext` have no effect and give a warning, as do `rq`, `vq` and
+`texp1` unless both `rq` and `vq` are given, `vp` without `tt`, and `trd1` and `trd2` beside `texp0`.
 
 ### BSIM3 and BSIM4
 

@@ -18,6 +18,7 @@
 //!   zero. ngspice goes on below, where the channel would generate power.
 //! - The leads of gate and body, the shunt and the body diode are noisy, too.
 //! - The power in the shunt `rds` heats the junction, too.
+//! - `dtemp` raises the ambient of a transistor with `thermal`, as `temp` does.
 //! - `m` parallel transistors have `m` times the flicker noise of one, whatever `af`.
 //! - `gmin` belongs to each of the `m` parallel body diodes.
 //! - `ksubthres=0` is allowed and means no current below threshold.
@@ -30,7 +31,7 @@ mod wiring;
 
 use std::borrow::Cow;
 
-use ohmic_base::SimResult;
+use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
     DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Stamps, Tunable,
 };
@@ -221,7 +222,8 @@ impl Vdmos {
     /// Limits a step of the junction temperature. A large one has to wait until
     /// the voltages of the transistor have settled: before that they can stand
     /// for kilowatts, and many circuits have a second solution after thermal
-    /// runaway, to which that power would lead.
+    /// runaway, to which that power would lead. This judges one transistor; the
+    /// engine holds the [junction](DeviceModel::junction) while it solves the rest.
     fn limit_warmth(&self, new: f64, old: f64, is_settled: bool) -> f64 {
         let before = within_range(self.kelvin(old), 0.0).value;
         let wanted = self.kelvin(new);
@@ -406,6 +408,11 @@ impl DeviceModel for Vdmos {
         list.push(Tunable::new("temp", self.temperature.kelvin() - CELSIUS));
         list.extend(self.card.tunables());
         list
+    }
+
+    fn junction(&self) -> Option<(Unknown, f64)> {
+        let heat = self.wiring.heat.as_ref()?;
+        Some((heat.junction, self.temperature.kelvin() - CELSIUS))
     }
 
     /// Voltages and currents have the sign of an n-channel device, except

@@ -42,6 +42,8 @@ pub(crate) struct Problem<'a> {
     pub(crate) charge: Option<ChargeTerm<'a>>,
     /// A conductance from every node, for continuation methods.
     pub(crate) shunt: Shunt<'a>,
+    /// Holds the temperature of junctions that heat themselves.
+    pub(crate) thermostat: Thermostat<'a>,
     /// Voltages held by [`PIN_CONDUCTANCE`].
     pub(crate) pins: &'a [(Unknown, f64)],
 }
@@ -49,7 +51,13 @@ pub(crate) struct Problem<'a> {
 impl<'a> Problem<'a> {
     /// The devices alone, with charges at rest.
     pub(crate) const fn at_rest(conditions: Conditions, pins: &'a [(Unknown, f64)]) -> Self {
-        Self { conditions, charge: None, shunt: Shunt { conductance: 0.0, anchor: None }, pins }
+        Self {
+            conditions,
+            charge: None,
+            shunt: Shunt { conductance: 0.0, anchor: None },
+            thermostat: Thermostat { conductance: 0.0, junctions: &[] },
+            pins,
+        }
     }
 }
 
@@ -71,6 +79,16 @@ pub(crate) struct Shunt<'a> {
     pub(crate) conductance: f64,
     /// Voltages at which no current flows.
     pub(crate) anchor: Option<&'a [f64]>,
+}
+
+/// A conductance from every junction to the temperature it is held at. Unlike
+/// the pinned voltages, that does not follow the sources while they are raised.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Thermostat<'a> {
+    /// The conductance in watts per kelvin.
+    pub(crate) conductance: f64,
+    /// Nodes whose voltage is a temperature, with that to hold.
+    pub(crate) junctions: &'a [(Unknown, f64)],
 }
 
 /// The guess an iteration starts from.
@@ -351,7 +369,7 @@ impl Newton {
         Ok(())
     }
 
-    /// Adds the shunt and the pinned voltages.
+    /// Adds the shunt, the thermostat and the pinned voltages.
     fn add_conductances(&mut self, problem: &Problem<'_>, x: &[f64]) {
         let conductance = problem.shunt.conductance;
         if conductance > 0.0 {
@@ -364,16 +382,24 @@ impl Newton {
                 self.scale[row] += current.abs();
             }
         }
-        for &(node, voltage) in problem.pins {
-            // Only nodes have a diagonal; a current cannot be held this way.
-            let Some(position) = self.map.diagonal(node) else { continue };
-            let row = node.index();
-            let target = voltage * problem.conditions.source_scale;
-            self.values[position] += PIN_CONDUCTANCE;
-            let current = PIN_CONDUCTANCE * (x[row] - target);
-            self.residual[row] += current;
-            self.scale[row] += current.abs();
+        let Thermostat { conductance, junctions } = problem.thermostat;
+        for &(node, temperature) in junctions {
+            self.hold(node, conductance, temperature, x);
         }
+        for &(node, voltage) in problem.pins {
+            self.hold(node, PIN_CONDUCTANCE, voltage * problem.conditions.source_scale, x);
+        }
+    }
+
+    /// Adds a conductance from `node` to a fixed voltage.
+    fn hold(&mut self, node: Unknown, conductance: f64, target: f64, x: &[f64]) {
+        // Only nodes have a diagonal; a current cannot be held this way.
+        let Some(position) = self.map.diagonal(node) else { return };
+        let row = node.index();
+        self.values[position] += conductance;
+        let current = conductance * (x[row] - target);
+        self.residual[row] += current;
+        self.scale[row] += current.abs();
     }
 
     /// Solves for the Newton step, which replaces the residual, with new

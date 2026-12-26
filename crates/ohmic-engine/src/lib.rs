@@ -28,6 +28,7 @@ mod solver;
 mod sp;
 mod stepper;
 mod tf;
+mod thermostat;
 mod tran;
 
 use ohmic_base::{SimError, SimResult};
