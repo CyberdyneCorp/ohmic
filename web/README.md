@@ -95,12 +95,14 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 4. **Wires.** `route.ts` finds each with A* on the grid. A wire that finds no way becomes labels. `tags.ts` puts labels
    and probes where they cover least.
 5. **Check.** `isFaithful` reads the drawing again and compares the node at every pin. A drawing that failed would be
-   replaced by one with labels alone. A tangle gets more labels, and more than 400 parts get nothing else.
+   replaced by one with labels alone. A tangle gets more labels, and so does a small
+   drawing where something covers something else. More than 400 parts get nothing else.
 
-If at least half of the parts are in the old drawing, `change.ts` keeps their places, values and wires, puts new parts
+If more than half of the parts are in the old drawing, `change.ts` keeps their places, values and wires, puts new parts
 near their neighbours and draws only the wires that are missing.
 
-`measure.ts` counts crossings, bends, wire length and everything that covers something else.
+`measure.ts` counts crossings, bends, wire length and everything that covers something else. It takes the widths of
+letters from `view/lettering.ts`, which were measured in a browser.
 `tests/wasm/drawn-netlists.test.ts` draws every deck of the page, all drawings and random circuits, and compares the
 circuit and the results.
 
