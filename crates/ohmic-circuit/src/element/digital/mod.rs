@@ -466,7 +466,8 @@ impl Elaborator {
             }
             "digerrdefault" => {
                 options.violations = Some(number as usize).filter(|most| *most > 0);
-                (number >= 0.0).then_some(()).ok_or("this must not be negative")
+                let is_good = number >= 0.0 && number.fract() == 0.0;
+                is_good.then_some(()).ok_or("this is a whole number from 0")
             }
             "digdrvf" => set(&mut shared.strongest, number > 0.0, "this must be above zero"),
             "digdrvz" => set(&mut shared.weakest, number > 0.0, "this must be above zero"),

@@ -197,7 +197,8 @@ fn mistakes_are_reported() {
         (".options DIGTYMXSCALE=0.5", "E0605", "1 or more"),
         (".options DIGIOLVL=0", "E0605", "1 to 4"),
         (".options DIGERRLIMIT=1", "W0703", "no effect"),
-        (".options DIGERRDEFAULT=-1", "E0605", "negative"),
+        (".options DIGERRDEFAULT=-1", "E0605", "whole number"),
+        (".options DIGERRDEFAULT=0.5", "E0605", "whole number"),
         (".options DIGFREQ=1", "W0703", "no effect"),
         (".options DIGNOTHING=1", "W0702", "no option"),
     ] {
@@ -247,6 +248,7 @@ fn mistakes_in_sections_are_reported() {
         (limit, "WIDTH: NODE = a MAX_HI = 1n", "E0603", "no value `max_hi`"),
         (limit, "WIDTH: NODE = a MIN_HI = -1n", "E0605", "must not be negative"),
         (limit, "WIDTH: NODE = a MIN_HI = 1n CLOCK LH = b", "E0603", "has no clock"),
+        (limit, "WIDTH: NODE = a MIN_HI = 1n ERRORLIMIT = 0.5", "E0605", "whole number"),
         (limit, "WIDTH: NODE = a MIN_HI = 1n AFFECTS_ALL", "E0603", "only a `pindly`"),
         (limit, "WIDTH: NODE = a MIN_HI = 1n WHEN {TRN_LH}", "E0605", "means nothing here"),
         (limit, "SETUP_HOLD: DATA(1) = a SETUPTIME = 1n", "E0602", "needs `CLOCK LH"),

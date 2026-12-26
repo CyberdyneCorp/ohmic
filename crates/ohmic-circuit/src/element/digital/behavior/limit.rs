@@ -57,7 +57,12 @@ impl Compiler<'_> {
                 let message = format!("`{}:` has no value `{name}`", section.text);
                 return self.error(code::UNKNOWN_PARAMETER, message, word.span);
             }
-            values.push((name, self.amount(value)?));
+            let amount = self.amount(value)?;
+            if name == "errorlimit" && amount.fract() != 0.0 {
+                let message = format!("`errorlimit` is a whole number, not {amount}");
+                return self.error(code::BAD_VALUE, message, value.span());
+            }
+            values.push((name, amount));
         }
         let given = Given { section, values };
         if !names.is_empty() && !given.values.iter().any(|(name, _)| names.contains(name)) {
