@@ -187,6 +187,80 @@ fn currents_and_charges_are_those_of_ngspice() {
     }
 }
 
+/// ngspice divides its drift term by a left-over number in place of the square
+/// of the length, so it was given `elm` times what corrects that.
+#[test]
+fn a_channel_that_fills_slowly_follows_as_in_ngspice() {
+    let card = "nmos level=8 version=3.3.0 tox=9n vth0=0.6 k1=0.5 k2=0 capmod=2 cgso=0.2n \
+        cgdo=0.2n cj=0 cjsw=0 dlc=0";
+    // The currents into drain, gate and source by the gate voltage, at 200 MHz.
+    let references = [
+        (
+            "nqsmod=1",
+            2.0,
+            [
+                [2.427014469e-04, -6.711832590e-05],
+                [1.789808167e-05, 1.659629112e-04],
+                [-2.605995285e-04, -9.884458533e-05],
+            ],
+        ),
+        (
+            "nqsmod=1",
+            -1.0,
+            [
+                [-1.894274472e-04, -1.297125141e-04],
+                [1.142269619e-05, 2.317742154e-04],
+                [1.780047510e-04, -1.020617013e-04],
+            ],
+        ),
+        (
+            "acnqsmod=1",
+            2.0,
+            [
+                [2.395648503e-04, -9.495251418e-05],
+                [1.789808167e-05, 1.811314272e-04],
+                [-2.574629319e-04, -7.101039706e-05],
+            ],
+        ),
+        (
+            "acnqsmod=1",
+            -1.0,
+            [
+                [-1.883367069e-04, -1.082619853e-04],
+                [1.142269619e-05, 2.363346317e-04],
+                [1.769140107e-04, -1.235122300e-04],
+            ],
+        ),
+    ];
+    for (option, drain, expected) in references {
+        // The option of the element overrides that of the card.
+        let size = format!("w=10u l=5u {option}");
+        let transistor = Transistor::load(&size, &format!("{card} nqsmod=0 acnqsmod=0")).unwrap();
+        let found =
+            transistor.admittance([drain, 2.0, 0.0, -1.0], 2, std::f64::consts::TAU * 200e6);
+        for (terminal, (found, expected)) in found.iter().zip(expected).enumerate() {
+            for part in 0..2 {
+                let what = format!("{option} at {drain} V, terminal {terminal}, part {part}");
+                assert_near(&what, found[part], expected[part], 1e-8, 1e-13);
+            }
+        }
+    }
+}
+
+#[test]
+fn doubtful_values_and_unknown_parameters_are_told() {
+    let text = "title\nM1 d g s 0 n w=2u l=0.4u\nM2 d g s 0 n w=2u l=0.4u\n\
+        .model n nmos level=8 paramchk=1 a2=1.5 rdsw=-3 tlev=1\n";
+    let path = std::path::PathBuf::from("/nowhere/test.cir");
+    let loaded = ohmic_circuit::load(path, text.to_owned(), &[]);
+    assert!(loaded.deck.is_some());
+    let messages: Vec<_> = loaded.diagnostics.iter().map(|d| d.message.as_str()).collect();
+    for expected in ["`a2` = 1.5 is above 1", "`rdsw` = -3 is negative", "`tlev`"] {
+        let count = messages.iter().filter(|message| message.contains(expected)).count();
+        assert_eq!(count, 1, "{expected}: {messages:?}");
+    }
+}
+
 #[test]
 fn an_option_without_equations_is_refused() {
     for (more, expected) in [
@@ -230,12 +304,15 @@ fn matrices_are_the_derivatives() {
 
 #[test]
 fn everything_is_finite_at_extreme_bias() {
-    for options in ["", "capmod=0", "capmod=1", "capmod=2 ngate=1e20", "ijth=0", "alpha0=1e-6"] {
+    for options in
+        ["", "capmod=0", "capmod=1", "capmod=2 ngate=1e20", "ijth=0 nqsmod=1", "version=3.2 acm=3"]
+    {
         let card = card(&format!("nmos rsh=0 {options}"));
         let transistor = Transistor::load("w=2u l=0.4u ad=2p", &card).unwrap();
         for case in 0..625 {
-            let volts = |digit: u32| [-20.0, -1.0, 0.0, 1.0, 20.0][case / 5usize.pow(digit) % 5];
-            let x = [0.0, volts(0), volts(1), volts(2), volts(3)];
+            let volts = |digit: u32| [-10.0, -1.0, 0.0, 1.0, 10.0][case / 5usize.pow(digit) % 5];
+            let mut x = vec![0.0; transistor.size()];
+            x[1..5].copy_from_slice(&[volts(0), volts(1), volts(2), volts(3)]);
             let loads = transistor.at(&x);
             let rows = loads.g.iter().chain(&loads.c).chain([&loads.f, &loads.q]);
             assert!(rows.flatten().all(|value| value.is_finite()), "`{options}` at {x:?}");

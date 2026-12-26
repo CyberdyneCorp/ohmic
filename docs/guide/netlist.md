@@ -114,7 +114,7 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | `d` | Junction diode, level 1 |
 | `npn`, `pnp` | Gummel-Poon, level 1 |
 | `njf`, `pjf` | Shichman-Hodges, level 1 |
-| `nmos`, `pmos` | Shichman-Hodges, level 1, which is also the default. BSIM3 and BSIM4 are [not finished](#bsim3-and-bsim4) |
+| `nmos`, `pmos` | Shichman-Hodges, level 1, which is also the default, and [BSIM3](#bsim3-and-bsim4). BSIM4 is not finished |
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
 | `r`, `c`, `l` | Passive elements with geometry and temperature coefficients |
 | `d_inverter`, `adc_bridge`, `gain`, ... | Code models for `A` elements; see [digital parts](mixed-signal.md) |
@@ -124,7 +124,7 @@ Another level, or a parameter that the model does not have, is an error that nam
 
 ### BSIM3 and BSIM4
 
-Their equations are not finished: Ohmic reads these cards and elements, and then stops with an error.
+The equations of BSIM4 are not finished: Ohmic reads its cards and elements, and then stops with an error.
 
 | `level` | Model | `version` |
 | --- | --- | --- |
@@ -138,6 +138,19 @@ Besides the parameters of level 1, the elements take:
 | Both | `delvto mulu0 dtemp acnqsmod` |
 | BSIM3 | `nqsmod geo` |
 | BSIM4 | `nf min sa sb sd sca scb scc sc rbdb rbsb rbpb rbps rbpd xgw ngcon trnqsmod rbodymod rgatemod geomod rgeomod delvt0`, from 4.7 `wnflag`, and from 4.8 `mult_i mult_q mult_fn` |
+
+A BSIM3 card selects its equations with these parameters. Any other value is an error:
+
+| Parameter | Values |
+| --- | --- |
+| `mobmod` | 1, 2, 3 |
+| `capmod` | 0, 1, 2, 3 (default) |
+| `noimod` | 1 to 4, and from 3.3 also 5 and 6 |
+| `nqsmod`, `acnqsmod` | 0, 1. `acnqsmod` needs 3.3 and only affects small-signal analyses |
+| `acm` | 0, 1, 2, 3, 11, 12, 13; with 12, `calcacm=1` works out the sizes that the element does not give |
+
+Parameters that BSIM3 does not have give a warning. With `paramchk=1`, a few doubtful values are replaced
+as in ngspice, with a warning.
 
 ### Models in bins
 
