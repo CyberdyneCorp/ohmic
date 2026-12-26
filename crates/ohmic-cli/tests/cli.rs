@@ -3,9 +3,11 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The outcome of one run of `ohmic`.
 struct Ran {
@@ -74,7 +76,7 @@ const DIVIDER: &str = "divider\n.param r=1k\nV1 in 0 10\nR1 in out {r}\nR2 out 0
 /// The values each example states in its comments.
 #[test]
 fn examples_give_the_results_they_state() {
-    for (deck, name, expected, relative) in [
+    examples_give(&[
         ("rc_step", "vtau", 0.632_120_6, 1e-3),
         ("rc_step", "thalf", 693.147e-6, 1e-3),
         ("rc_step", "trise", 2.197_22e-3, 1e-3),
@@ -146,14 +148,12 @@ fn examples_give_the_results_they_state() {
         ("saturating_transformer", "vpeak", 2.5107, 2e-3),
         ("saturating_choke", "current", 3.1148, 1e-4),
         ("saturating_choke", "energy", 2.4625e-3, 1e-4),
-    ] {
-        example_gives(deck, name, expected, relative);
-    }
+    ]);
 }
 
 #[test]
 fn examples_of_transistor_models_give_the_results_they_state() {
-    for (deck, name, expected, relative) in [
+    examples_give(&[
         // ngspice: 80.1532 mA, 16.4845 mA, 95.3471 mA and 66.8483 mA.
         ("quasi_saturation", "plain_low", 80.1532e-3, 1e-5),
         ("quasi_saturation", "epi_low", 16.4845e-3, 1e-5),
@@ -173,16 +173,35 @@ fn examples_of_transistor_models_give_the_results_they_state() {
         ("drain_lag", "later", -17.8887e-3, 1e-3),
         ("drain_lag", "slow", -1.689_87e-3, 1e-3),
         ("drain_lag", "fast", -0.753_672e-3, 1e-3),
-    ] {
-        example_gives(deck, name, expected, relative);
-    }
+    ]);
 }
 
+/// Checks measurements of examples: the deck, the name, the value and the largest
+/// relative error. Runs each deck once, a few at a time.
 #[track_caller]
-fn example_gives(deck: &str, name: &str, expected: f64, relative: f64) {
-    let ran = ohmic(&["run", &format!("examples/{deck}.cir"), "--json", "--strict"]);
-    assert_eq!(ran.code, 0, "{deck}: {}", ran.stderr);
-    close(name, measured(&ran.stdout, name), expected, relative);
+fn examples_give(expected: &[(&str, &str, f64, f64)]) {
+    let mut decks: Vec<&str> = expected.iter().map(|&(deck, ..)| deck).collect();
+    decks.dedup();
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let ours = std::iter::from_fn(|| decks.get(next.fetch_add(1, Ordering::Relaxed)));
+        let run = |deck: &&str| {
+            (
+                deck.to_string(),
+                ohmic(&["run", &format!("examples/{deck}.cir"), "--json", "--strict"]),
+            )
+        };
+        ours.map(run).collect::<Vec<_>>()
+    };
+    let ran: HashMap<String, Ran> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..4).map(|_| scope.spawn(work)).collect();
+        threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
+    });
+    for &(deck, name, value, relative) in expected {
+        let ran = &ran[deck];
+        assert_eq!(ran.code, 0, "{deck}: {}", ran.stderr);
+        close(name, measured(&ran.stdout, name), value, relative);
+    }
 }
 
 #[test]
