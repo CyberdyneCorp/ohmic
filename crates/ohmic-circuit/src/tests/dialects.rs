@@ -528,7 +528,7 @@ fn levels_that_mean_another_model_are_errors() {
 }
 
 #[test]
-fn other_defaults_of_hspice_transistors_give_a_warning() {
+fn other_defaults_of_a_dialect_give_a_warning() {
     let codes = |dialect, card: &str| {
         codes_as(dialect, &format!("M1 a a 0 0 m L=5u\n.model m NMOS({card} VTO=1)"))
     };
@@ -540,6 +540,11 @@ fn other_defaults_of_hspice_transistors_give_a_warning() {
     for dialect in [Ngspice, Pspice, Ltspice] {
         assert!(codes(dialect, several).is_empty(), "{dialect}");
     }
+    let mesfet = |dialect, card: &str| {
+        codes_as(dialect, &format!("Z1 a a 0 m\nR1 a 0 1\n.model m NMF({card})"))
+    };
+    assert_eq!(mesfet(Ltspice, "VTO=-1"), ["W0603"]);
+    assert!(mesfet(Ltspice, "BETA=1m").is_empty() && mesfet(Ngspice, "").is_empty());
 }
 
 #[test]

@@ -134,28 +134,18 @@ impl Scopes {
         Some(false)
     }
 
-    /// Warns where HSPICE derives a parameter of a transistor of level 2 or 3
-    /// that is zero in SPICE when it is not given.
+    /// Warns about parameters that are not given and that the program of this
+    /// dialect takes to be something else than SPICE does.
     pub(crate) fn note_defaults(&mut self, kind: &str, params: &ParamSet, span: Span) {
-        let level = params.number("level");
-        let is_known = matches!(kind, "nmos" | "pmos") && matches!(level, Some(2.0 | 3.0));
-        if self.dialect != Dialect::Hspice || !is_known {
-            return;
-        }
-        let missing = |name: &str| params.get(name).is_none();
-        let above_zero = |name: &str| params.number(name).is_some_and(|value| value > 0.0);
-        let mut warn = |name: &str, source: &str| {
-            let message = format!(
-                "HSPICE derives `{name}` from `{source}` when it is not given; here it is zero"
-            );
-            self.warn(code::OTHER_DEFAULT, message, span);
+        let messages = match (self.dialect, kind) {
+            (Dialect::Hspice, "nmos" | "pmos") => other_mos_defaults(params),
+            (Dialect::Ltspice, "nmf" | "pmf") if params.get("beta").is_none() => {
+                vec!["`beta` is not given: it is 2.5m here and 0.1m in LTspice"]
+            }
+            _ => Vec::new(),
         };
-        if above_zero("xj") && missing("ld") {
-            warn("ld", "xj");
-        }
-        let is_shortened = params.number("kappa") != Some(0.0);
-        if level == Some(3.0) && above_zero("gamma") && missing("nsub") && is_shortened {
-            warn("nsub", "gamma");
+        for message in messages {
+            self.warn(code::OTHER_DEFAULT, message, span);
         }
     }
 
@@ -307,4 +297,22 @@ pub(crate) fn smooth_switch(card: &ModelCard) -> ModelCard {
         params.set(name, value.clone());
     }
     ModelCard { kind: kind.to_owned(), params, ..card.clone() }
+}
+
+/// What HSPICE derives for a transistor of level 2 or 3 where SPICE takes zero.
+fn other_mos_defaults(params: &ParamSet) -> Vec<&'static str> {
+    let missing = |name: &str| params.get(name).is_none();
+    let above_zero = |name: &str| params.number(name).is_some_and(|value| value > 0.0);
+    let level = params.number("level");
+    let mut found = Vec::new();
+    if matches!(level, Some(2.0 | 3.0)) && above_zero("xj") && missing("ld") {
+        found.push("`ld` is not given: it is zero here and 0.75 `xj` in HSPICE");
+    }
+    let is_shortened = params.number("kappa") != Some(0.0);
+    if level == Some(3.0) && above_zero("gamma") && missing("nsub") && is_shortened {
+        found.push(
+            "`nsub` is not given: `kappa` has no effect here, but HSPICE finds `nsub` from `gamma`",
+        );
+    }
+    found
 }
