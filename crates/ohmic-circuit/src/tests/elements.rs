@@ -189,6 +189,7 @@ fn semiconductors_and_switches() {
     let deck = clean(
         ".model 1n4148 d(is=1n, n=1.5 mfg_code=\"X\")\n.model qn NPN bf=100\n.model jn njf\n\
          .model nch nmos level = 1 vto = 0.7\n.model sm sw(vt=1 ron=1)\n.model wm csw it=1m\n\
+         .model zn nmf vto=-1\nZ1 c b 0 zn 2 m=3 ic=1,-0.5 off\n\
          D1 a 0 1N4148 2 off\nQ1 c b 0 qn\nQ2 c b 0 s qn 3 ic=0.6,5\nJ1 c b 0 jn area=2\n\
          M1 c b 0 0 nch w=10u l=1u ic=(1,2,3)\nV1 a 0 1\nS1 a b c 0 sm on\nW1 a b v1 wm\nR1 s b 1",
     );
@@ -202,6 +203,8 @@ fn semiconductors_and_switches() {
     assert_eq!(show(&deck.spec("q2").params), "ic=[0.6, 5.0] area=3");
     assert_eq!(show(&deck.spec("m1").params), "w=0.00001 l=0.000001 ic=[1.0, 2.0, 3.0]");
     assert_eq!(show(&deck.spec("s1").params), "on=1");
+    assert_eq!(show(&deck.spec("z1").params), "m=3 ic=[1.0, -0.5] off=1 area=2");
+    assert_eq!(deck.terminals("z1"), ["c", "b", "0"]);
     let (c, v1) = (deck.node("c"), deck.branch("v1"));
     assert!(
         matches!(deck.spec("s1").kind, ElementKind::VoltageSwitch { control } if control == [c, Unknown::GROUND])

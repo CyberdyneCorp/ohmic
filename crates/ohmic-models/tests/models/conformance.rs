@@ -48,6 +48,9 @@ const DECKS: &[(&str, &str)] = &[
     ("simple njf", "j1 a b c jm\n.model jm njf"),
     ("full njf", "j1 a b c jm area=2 m=2 temp=70\n.model jm njf vto=-1.5 beta=1m lambda=0.02 b=0.6 rd=20 rs=10 cgs=2p cgd=1p is=1e-13 n=1.1 bex=-1.5 tcv=2m xti=3"),
     ("full pjf", "j1 a b c jm\n.model jm pjf vto=-1.5 beta=1m lambda=0.02 b=1.3 cgs=2p cgd=1p rs=10"),
+    ("simple nmf", "z1 a b c zm\n.model zm nmf"),
+    ("full nmf", "z1 a b c zm area=2 m=2\n.model zm nmf vto=-1.3 beta=1m b=0.6 alpha=3 lambda=0.05 rd=20 rs=10 cgs=2p cgd=1p pb=0.8 is=1e-13"),
+    ("full pmf", "z1 a b c zm\n.model zm pmf vto=-0.4 beta=1m b=0 lambda=0.02 cgs=2p cgd=1p rs=10"),
     ("simple nmos", "m1 a b c d mm\n.model mm nmos vto=0.6"),
     ("full nmos", "m1 a b c d mm w=20u l=2u ad=40p as=30p pd=20u ps=15u m=2 temp=80\n.model mm nmos vto=0.7 kp=50u gamma=0.5 phi=0.7 lambda=0.03 rd=30 rs=20 tox=20n cgso=0.2n cgdo=0.3n cgbo=0.1n cj=0.2m cjsw=0.3n js=1u ld=0.1u"),
     ("full pmos", "m1 a b c d mm w=20u l=2u ad=40p as=30p\n.model mm pmos vto=-0.7 gamma=0.5 lambda=0.03 tox=20n nsub=1e16 rsh=10 cbd=0.1p cbs=0.2p cgso=0.2n"),
@@ -210,7 +213,10 @@ fn limiting_is_affine(circuit: &Circuit, x: &[f64], y: &[f64]) -> Result<(), Tes
     for row in 1..x.len() {
         for (from, to, matrix) in [(&at_x.f, &at_y.f, &at_x.g), (&at_x.q, &at_y.q, &at_x.c)] {
             let terms = (1..x.len()).map(|column| matrix[row][column] * (y[column] - x[column]));
-            let (mut expected, mut size) = (from[row], from[row].abs() + to[row].abs());
+            // The device chose voltages of about one volt, whose parts cancel in
+            // the values at small ones.
+            let chosen: f64 = matrix[row].iter().map(|slope| slope.abs()).sum();
+            let (mut expected, mut size) = (from[row], from[row].abs() + to[row].abs() + chosen);
             for term in terms {
                 expected += term;
                 size += term.abs();
@@ -373,6 +379,9 @@ conformance! {
     simple_njf: "simple njf",
     full_njf: "full njf",
     full_pjf: "full pjf",
+    simple_nmf: "simple nmf",
+    full_nmf: "full nmf",
+    full_pmf: "full pmf",
     simple_nmos: "simple nmos",
     full_nmos: "full nmos",
     full_pmos: "full pmos",

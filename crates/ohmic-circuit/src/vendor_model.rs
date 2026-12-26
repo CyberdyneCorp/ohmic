@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::Dialect;
+use ohmic_base::{Dialect, Span};
 use ohmic_device::{ModelCard, ParamSet, ParamValue};
 use ohmic_syntax::{Command, Value, Word};
 
@@ -132,6 +132,31 @@ impl Scopes {
         );
         self.error(code::UNSUPPORTED, message, name.span);
         Some(false)
+    }
+
+    /// Warns where HSPICE derives a parameter of a transistor of level 2 or 3
+    /// that is zero in SPICE when it is not given.
+    pub(crate) fn note_defaults(&mut self, kind: &str, params: &ParamSet, span: Span) {
+        let level = params.number("level");
+        let is_known = matches!(kind, "nmos" | "pmos") && matches!(level, Some(2.0 | 3.0));
+        if self.dialect != Dialect::Hspice || !is_known {
+            return;
+        }
+        let missing = |name: &str| params.get(name).is_none();
+        let above_zero = |name: &str| params.number(name).is_some_and(|value| value > 0.0);
+        let mut warn = |name: &str, source: &str| {
+            let message = format!(
+                "HSPICE derives `{name}` from `{source}` when it is not given; here it is zero"
+            );
+            self.warn(code::OTHER_DEFAULT, message, span);
+        };
+        if above_zero("xj") && missing("ld") {
+            warn("ld", "xj");
+        }
+        let is_shortened = params.number("kappa") != Some(0.0);
+        if level == Some(3.0) && above_zero("gamma") && missing("nsub") && is_shortened {
+            warn("nsub", "gamma");
+        }
     }
 
     /// The type of a model, and the model that `ako:name` derives it from. The

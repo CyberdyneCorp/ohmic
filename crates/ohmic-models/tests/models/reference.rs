@@ -118,6 +118,8 @@ references! {
     npn_laws: TOLERANCE,
     pnp: TOLERANCE,
     jfet: TOLERANCE,
+    mesfet: TOLERANCE,
+    mesfet_noise: TOLERANCE,
     mos: TOLERANCE,
     mos_charge: TOLERANCE,
     mos_junction: TOLERANCE,

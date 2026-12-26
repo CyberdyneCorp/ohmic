@@ -8,6 +8,9 @@ use crate::deck::Deck;
 const EPS_OX: f64 = 3.9 * 8.854_187_812_8e-12;
 const MOS: &str = "vd d 0 5\nvg g 0 3\nvb b 0 0\nm1 d g 0 b mn w=10u l=1u\n.model mn nmos vto=0.7 kp=50u phi=0.6 tox=10n";
 
+const MESFET: &str =
+    "vd d 0 5\nvg g 0 3\nz1 d g 0 mz\n.model mz nmf vto=-1.5 cgs=2p cgd=0.5p pb=0.8 lambda=0.05";
+
 /// Oxide capacitance of the transistor above.
 fn oxide() -> f64 {
     EPS_OX / 10e-9 * 10e-6 * 1e-6
@@ -70,16 +73,18 @@ fn gate_charge_adds_up_along_the_path() {
 /// the transistor got there, and the derivatives of exactly that charge.
 #[test]
 fn conserved_gate_charge_does_not_depend_on_the_path() {
-    charge_has_no_memory(MOS);
+    charge_has_no_memory(MOS, oxide());
+    charge_has_no_memory(MESFET, 2e-12);
     for level in [
         "level=2 nsub=1e16 xj=0.2u delta=1 nfs=1e11 ucrit=1e4 uexp=0.2",
         "level=3 nsub=1e16 xj=0.2u delta=1 nfs=1e11 theta=0.1 eta=0.02 vmax=1e5",
     ] {
-        charge_has_no_memory(&format!("{MOS} {level}"));
+        charge_has_no_memory(&format!("{MOS} {level}"), oxide());
     }
 }
 
-fn charge_has_no_memory(deck: &str) {
+/// `scale` is a capacitance of the size of those of the device.
+fn charge_has_no_memory(deck: &str, scale: f64) {
     let options = Options { gate_charge: GateChargeModel::Conserving, ..Options::default() };
     let circuit = Circuit::from_deck(Deck::parse(deck), options).unwrap();
     let (gate, drain) = (circuit.index("g"), circuit.index("d"));
@@ -104,7 +109,7 @@ fn charge_has_no_memory(deck: &str) {
         for row in [gate, drain] {
             let estimate = (high.q[row] - low.q[row]) / (2.0 * step);
             let exact = load(vg, vd, 0.0).c[row][drain];
-            assert!((exact - estimate).abs() < 1e-5 * oxide(), "{exact:e} is not {estimate:e}");
+            assert!((exact - estimate).abs() < 1e-5 * scale, "{exact:e} is not {estimate:e}");
         }
     }
 }
@@ -130,10 +135,39 @@ fn parameters_follow_from_the_process() {
     assert!((current / saturation - 1.0).abs() < 1e-6, "{current} is not {saturation}");
 }
 
+/// By default a MESFET follows a path as in SPICE, but only the shares of
+/// drain and source depend on it. The whole gate charge returns.
+#[test]
+fn the_gate_charge_of_a_mesfet_returns() {
+    let circuit = Circuit::new(MESFET);
+    let (gate, drain) = (circuit.index("g"), circuit.index("d"));
+    let mut x = vec![0.0; circuit.size()];
+    (x[gate], x[drain]) = (-3.0, 0.0);
+    let mut accepted = circuit.settle(&x, STATIC).unwrap();
+    let start = circuit.load(&x, &accepted, STATIC).q;
+    for (vg, vd) in [(-3.0, 5.0), (0.2, 5.0), (0.2, 0.0), (-3.0, 0.0)] {
+        (x[gate], x[drain]) = (vg, vd);
+        let mut state = accepted.clone();
+        let loads = loop {
+            let cx = circuit.context(&x, &state, STATIC);
+            let loads = circuit.evaluate(&EvalContext { accepted: Some(&accepted), ..cx });
+            state.clone_from(&loads.state);
+            if !loads.limited {
+                break loads;
+            }
+        };
+        accepted = state;
+        if (vg, vd) == (-3.0, 0.0) {
+            assert!((loads.q[gate] - start[gate]).abs() < 1e-9 * 2e-12);
+            assert!((loads.q[drain] - start[drain]).abs() > 0.05 * 2e-12);
+        }
+    }
+}
+
 /// Exchanging drain and source changes the sign of the current and nothing else.
 #[test]
 fn drain_and_source_are_interchangeable() {
-    let models = "\n.model mn nmos vto=0.7 gamma=0.4 lambda=0.02 tox=20n\n.model jn njf vto=-2 lambda=0.02 b=0.7";
+    let models = "\n.model mn nmos vto=0.7 gamma=0.4 lambda=0.02 tox=20n\n.model jn njf vto=-2 lambda=0.02 b=0.7\n.model zn nmf";
     let current = |device: &str| {
         let circuit = Circuit::new(&format!("vd d 0 1.2\nvg g 0 0.3\nvb b 0 -1\n{device}{models}"));
         circuit.solve().x[circuit.index("vd")]
@@ -142,4 +176,5 @@ fn drain_and_source_are_interchangeable() {
     let ratio = current("m1 d g 0 b mn m=3") / current("m1 0 g d b mn m=3");
     assert!((ratio - 1.0).abs() < 1e-9);
     assert!((current("j1 d g 0 jn") / current("j1 0 g d jn") - 1.0).abs() < 1e-9);
+    assert!((current("z1 d g 0 zn") / current("z1 0 g d zn") - 1.0).abs() < 1e-9);
 }

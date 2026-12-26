@@ -13,7 +13,7 @@ use crate::scope::{ScopeId, Scopes};
 use crate::vendor_model::CardDefaults;
 
 /// Model types and the names they have in other simulators.
-const KINDS: [(&str, &str); 22] = [
+const KINDS: [(&str, &str); 24] = [
     ("d", "d"),
     ("npn", "npn"),
     ("pnp", "pnp"),
@@ -25,6 +25,8 @@ const KINDS: [(&str, &str); 22] = [
     ("vdmosp", "vdmosp"),
     ("njf", "njf"),
     ("pjf", "pjf"),
+    ("nmf", "nmf"),
+    ("pmf", "pmf"),
     ("sw", "sw"),
     ("csw", "csw"),
     ("vswitch", "vswitch"),
@@ -222,6 +224,7 @@ impl Scopes {
             self.card_defaults.insert(name.clone(), defaults);
         }
         let kind = built_in.map_or(kind.text, str::to_owned);
+        self.note_defaults(&kind, &params, command.name.span);
         complete.then_some(ModelCard { name, kind, params, bin: None })
     }
 

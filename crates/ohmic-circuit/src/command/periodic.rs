@@ -214,16 +214,17 @@ impl Elaborator {
         points.max(least)
     }
 
-    /// Tells when a MOS transistor of level 1 to 3 has another gate charge in this analysis
+    /// Tells when a MESFET or a MOS transistor of level 1 to 3 has another gate charge in this analysis
     /// than in `.tran`.
     fn note_gate_charge(&mut self, command: &Command) {
-        let is_classic = |card: &ModelCard| {
-            matches!(card.kind.as_str(), "nmos" | "pmos")
-                && card.params.number("level").is_none_or(|level| level <= 3.0)
+        let is_classic = |card: &ModelCard| match card.kind.as_str() {
+            "nmos" | "pmos" => card.params.number("level").is_none_or(|level| level <= 3.0),
+            "nmf" | "pmf" => true,
+            _ => false,
         };
         let mut specs = self.drafts.iter().map(|draft| &draft.spec);
         let has_meyer = specs.any(|spec| {
-            matches!(spec.kind, ElementKind::Mosfet)
+            matches!(spec.kind, ElementKind::Mosfet | ElementKind::Mesfet)
                 && spec.model.as_deref().is_some_and(is_classic)
         });
         if self.options.gate_charge == GateChargeModel::Conserving || !has_meyer {
@@ -231,7 +232,7 @@ impl Elaborator {
         }
         let name = &command.name.text;
         let message = format!(
-            "`.{name}` uses the conserving gate charge for MOS transistors of level 1 to 3, `.tran` does not"
+            "`.{name}` uses the conserving gate charge for MESFETs and MOS transistors of level 1 to 3, `.tran` does not"
         );
         let warning =
             ohmic_base::Diagnostic::warning(code::GATE_CHARGE, message, command.name.span)

@@ -10,7 +10,7 @@ pub enum Integration {
     Gear,
 }
 
-/// How MOS transistors of level 1 to 3 compute the charge on their gate.
+/// How MESFETs and MOS transistors of level 1 to 3 compute the charge on their gate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GateChargeModel {
     /// Meyer's capacitances, added up over time as in ngspice. A floating node
@@ -46,7 +46,7 @@ pub struct Options {
     pub method: Integration,
     /// Highest integration order.
     pub max_order: u32,
-    /// Gate charge of MOS transistors of level 1 to 3.
+    /// Gate charge of MESFETs and of MOS transistors of level 1 to 3.
     pub gate_charge: GateChargeModel,
     /// Circuit temperature.
     pub temperature: f64,

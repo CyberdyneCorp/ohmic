@@ -336,6 +336,8 @@ fn periodic_analyses_tell_of_another_gate_charge() {
             assert!(marked.ends_with(&found[0].1), "{found:?}");
             clean(&format!("{circuit}{statement}\n.options moscharge=conserving"));
         }
+        let mesfet = format!("V1 g 0 1\nZ1 g g 0 mz\n.model mz nmf\n{statement}");
+        assert_eq!(problems(&mesfet)[0].0, code::GATE_CHARGE);
         for others in
             ["M1 g g 0 mp\n.model mp vdmos", "M1 g g 0 0 mb w=1u l=1u\n.model mb nmos(level=8)"]
         {

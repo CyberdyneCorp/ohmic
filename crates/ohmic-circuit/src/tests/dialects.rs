@@ -373,7 +373,8 @@ fn what_is_not_supported_is_named() {
         (Pspice, "T1 a 0 b 0 LEN=1 R=1 L=1u C=1n", "len"),
         (Hspice, "T1 a 0 b 0 Z0=50 TD=1n L=2", "l"),
         (Hspice, "U1 a 0 b 0 m L=1", "lines `U` of HSPICE"),
-        (Pspice, "Z1 a b 0 m", "`Z`"),
+        (Pspice, "Z1 a b 0 m", "IGBTs `Z` of PSpice"),
+        (Hspice, "Z1 a b 0 m", "element type `z`"),
         (Pspice, "G1 a 0 VALUE={SDT(V(a))}", "sdt"),
         (Pspice, "E1 b 0 CHEBYSHEV {V(a)} = LP (1 2) 1 50", "chebyshev"),
         (Pspice, ".MC 5 TRAN V(a) YMAX", ".mc"),
@@ -523,6 +524,21 @@ fn levels_that_mean_another_model_are_errors() {
     assert_eq!((codes(Hspice, "8"), codes(Hspice, "14")), (vec!["E0613"], vec!["E0613"]));
     for (dialect, level) in [(Ltspice, "8"), (Hspice, "49"), (Pspice, "1"), (Ngspice, "8")] {
         assert!(codes(dialect, level).is_empty(), "{dialect} {level}");
+    }
+}
+
+#[test]
+fn other_defaults_of_hspice_transistors_give_a_warning() {
+    let codes = |dialect, card: &str| {
+        codes_as(dialect, &format!("M1 a a 0 0 m L=5u\n.model m NMOS({card} VTO=1)"))
+    };
+    let several = "LEVEL=3 XJ=0.2u GAMMA=0.5";
+    assert_eq!(codes(Hspice, several), ["W0603", "W0603"]);
+    assert_eq!(codes(Hspice, "LEVEL=2 XJ=0.2u GAMMA=0.5"), ["W0603"]);
+    assert!(codes(Hspice, "LEVEL=3 XJ=0.2u LD=0 GAMMA=0.5 KAPPA=0").is_empty());
+    assert!(codes(Hspice, "LEVEL=3 XJ=0.2u LD=0 NSUB=1e15").is_empty());
+    for dialect in [Ngspice, Pspice, Ltspice] {
+        assert!(codes(dialect, several).is_empty(), "{dialect}");
     }
 }
 

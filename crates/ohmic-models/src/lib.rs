@@ -25,6 +25,7 @@ mod jfet;
 mod junction;
 pub mod kit;
 pub mod limit;
+mod mesfet;
 mod mosfet;
 mod params;
 mod physics;
