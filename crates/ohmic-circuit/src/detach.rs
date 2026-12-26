@@ -1,13 +1,13 @@
 //! Builds the [`Detached`] devices, which tell the current into each terminal.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ohmic_base::Unknown;
 use ohmic_device::{
-    Circuit, CircuitLayout, Detached, ElementKind, ElementSpec, Options, Terminal, Topology,
-    UnknownKind,
+    Circuit, CircuitLayout, Detached, ElementSpec, Options, Terminal, Topology, UnknownKind,
 };
 
+use crate::outline::MainElement;
 use crate::outside::OutsideModels;
 
 /// A port of a subcircuit instance in the main circuit: its name and position.
@@ -16,6 +16,8 @@ pub(crate) type Port = (String, usize);
 /// What the compiled circuit was built from.
 pub(crate) struct Source<'a> {
     pub(crate) specs: &'a [ElementSpec],
+    /// The elements of the main circuit.
+    pub(crate) main: &'a [MainElement],
     /// For every element, the ports of the main circuit behind its terminals.
     pub(crate) ports: &'a [Vec<Option<Port>>],
     /// Every instance in the main circuit, with the number of its ports.
@@ -84,12 +86,10 @@ fn added_by_devices(
 
 /// The terminals of the main circuit, from the elements at any depth.
 fn terminals(source: &Source<'_>, detached: &[ElementSpec]) -> Vec<Terminal> {
-    // What decides a `ddt` or `idt` is no element of the netlist.
-    let is_shown = |spec: &&ElementSpec| {
-        let is_helper =
-            matches!(spec.kind, ElementKind::Derivative(_) | ElementKind::Integral { .. });
-        !is_helper && !spec.name.contains('.')
-    };
+    // Others are inside of subcircuits, or parts that an element or a node needs.
+    let names: HashSet<&str> =
+        source.main.iter().map(|element| element.name.text.as_str()).collect();
+    let is_shown = |spec: &&ElementSpec| names.contains(spec.name.as_str());
     let elements = detached.iter().filter(is_shown).flat_map(|spec| {
         spec.terminals.iter().enumerate().map(|(index, &node)| Terminal {
             element: spec.name.clone(),

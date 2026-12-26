@@ -32,6 +32,9 @@ pub struct Subcircuit {
     pub name: Word,
     /// The nodes that connect it to the outside.
     pub ports: Vec<Word>,
+    /// Further ports after `optional:`, with the node that each one means when
+    /// an instance leaves it out.
+    pub optional: Vec<(Word, Word)>,
     /// Parameters with their default values.
     pub params: Vec<(Word, Arc<Expr>)>,
     /// The statements inside.
@@ -77,6 +80,7 @@ enum Open {
 struct Header {
     name: Option<Word>,
     ports: Vec<Word>,
+    optional: Vec<(Word, Word)>,
     params: Vec<(Word, Arc<Expr>)>,
 }
 
@@ -181,8 +185,9 @@ impl Builder {
             let message = format!("this ends `{}`, but `{}` is open", word.text, name.text);
             Diagnostic::warning(code::OTHER_NAME_AT_END, message, word.span)
         });
-        let (ports, params) = (header.ports, header.params);
-        self.current.push(Node::Subcircuit(Arc::new(Subcircuit { name, ports, params, body })));
+        let Header { ports, optional, params, .. } = header;
+        let subcircuit = Subcircuit { name, ports, optional, params, body };
+        self.current.push(Node::Subcircuit(Arc::new(subcircuit)));
         // As in ngspice the name is only a remark.
         mismatch.map_or_else(|| scanner.finish(), Err)
     }
@@ -272,15 +277,19 @@ fn header(card: &Card, end: usize) -> Result<Header, Diagnostic> {
         return Err(scanner.error(code::MALFORMED_STATEMENT, "a subcircuit needs a name"));
     };
     let mut ports: Vec<Word> = Vec::new();
+    let mut optional = Vec::new();
     let mut params = Vec::new();
     loop {
         while scanner.take(',') || scanner.take('(') || scanner.take(')') {}
         let before = scanner.position();
         let Some(word) = scanner.word() else { break };
-        if card.dialect() == Dialect::Pspice && matches!(word.text.as_str(), "optional:" | "text:")
-        {
-            let message = format!("`{}` of digital subcircuits is not supported", word.text);
+        if card.dialect() == Dialect::Pspice && word.text == "text:" {
+            let message = "`text:` of digital subcircuits is not supported";
             return Err(Diagnostic::error(code::UNSUPPORTED_PORTS, message, word.span));
+        }
+        if card.dialect() == Dialect::Pspice && word.text == "optional:" {
+            optional = optional_ports(&mut scanner)?;
+            continue;
         }
         if word.text == "params:" || scanner.peek() == Some('=') {
             if word.text != "params:" {
@@ -289,14 +298,38 @@ fn header(card: &Card, end: usize) -> Result<Header, Diagnostic> {
             params = parameters(&mut scanner)?;
             break;
         }
-        if ports.iter().any(|port| port.text == word.text) {
-            let message = format!("the port `{}` appears twice", word.text);
-            return Err(Diagnostic::error(code::MALFORMED_STATEMENT, message, word.span));
-        }
         ports.push(word);
     }
+    let names: Vec<&Word> = ports.iter().chain(optional.iter().map(|(port, _)| port)).collect();
+    for (index, name) in names.iter().enumerate() {
+        if names[..index].iter().any(|known| known.text == name.text) {
+            let message = format!("the port `{}` appears twice", name.text);
+            return Err(Diagnostic::error(code::MALFORMED_STATEMENT, message, name.span));
+        }
+    }
     scanner.finish()?;
-    Ok(Header { name: Some(name), ports, params })
+    Ok(Header { name: Some(name), ports, optional, params })
+}
+
+/// Reads `port=node ...` after `optional:`, up to the next word with a colon.
+fn optional_ports(scanner: &mut Scanner<'_>) -> Result<Vec<(Word, Word)>, Diagnostic> {
+    let mut ports: Vec<(Word, Word)> = Vec::new();
+    loop {
+        while scanner.take(',') {}
+        let before = scanner.position();
+        let Some(port) = scanner.word() else { break };
+        if port.text.ends_with(':') {
+            scanner.rewind(before);
+            break;
+        }
+        let node = if scanner.take('=') { scanner.word() } else { None };
+        let Some(node) = node else {
+            let message = "an optional port is written as `port=node`";
+            return Err(Diagnostic::error(code::MALFORMED_STATEMENT, message, port.span));
+        };
+        ports.push((port, node));
+    }
+    Ok(ports)
 }
 
 fn parameters(scanner: &mut Scanner<'_>) -> Result<Vec<(Word, Arc<Expr>)>, Diagnostic> {

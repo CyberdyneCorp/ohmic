@@ -189,7 +189,7 @@ impl Environment for Circuit<'_> {
                 Ok(self.input(unknown, 1.0))
             }
             Ok(unknown) if self.elaborator.digital.contains_key(&unknown) => {
-                Err(digital_voltage(span))
+                Err(digital_voltage(self.elaborator.scopes.dialect, span))
             }
             _ => {
                 let message = format!("no element connects to the node `{node}`");

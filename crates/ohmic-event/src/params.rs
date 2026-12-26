@@ -7,7 +7,7 @@ use crate::logic::Level;
 use crate::timing::Timing;
 
 /// Shortest delay or ramp, in seconds. XSPICE raises shorter ones to it.
-const SHORTEST: f64 = 1e-12;
+pub(crate) const SHORTEST: f64 = 1e-12;
 /// Delay that applies when none is given.
 const USUAL_DELAY: f64 = 1e-9;
 
@@ -35,8 +35,16 @@ impl<'a> Reader<'a> {
     }
 
     fn get(&mut self, name: &'static str) -> Option<&'a ParamValue> {
-        self.known.push(name);
+        if !self.known.contains(&name) {
+            self.known.push(name);
+        }
         self.card.params.get(name)
+    }
+
+    /// Any value, if it is given.
+    pub(crate) fn peek(&mut self, name: &'static str) -> Option<&'a ParamValue> {
+        // The names of all others do not help in a message.
+        self.card.params.get(name).inspect(|_| self.known.push(name))
     }
 
     /// A number, if it is given.
@@ -94,6 +102,16 @@ impl<'a> Reader<'a> {
     /// A number that must be above zero.
     pub(crate) fn positive(&mut self, name: &'static str, default: f64) -> SimResult<f64> {
         let value = self.number(name, default)?;
+        self.above_zero(name, value)
+    }
+
+    /// The same without a default.
+    pub(crate) fn required_positive(&mut self, name: &'static str) -> SimResult<f64> {
+        let value = self.required(name)?;
+        self.above_zero(name, value)
+    }
+
+    fn above_zero(&self, name: &str, value: f64) -> SimResult<f64> {
         if value > 0.0 {
             return Ok(value);
         }
@@ -149,6 +167,27 @@ impl<'a> Reader<'a> {
         Ok(value.max(SHORTEST))
     }
 
+    /// A time that is not negative, if it is given.
+    pub(crate) fn duration(&mut self, name: &'static str) -> SimResult<Option<f64>> {
+        match self.optional(name)? {
+            Some(value) if value < 0.0 => {
+                self.error(format!("`{name}` is {value}, but it must not be negative"))
+            }
+            value => Ok(value),
+        }
+    }
+
+    /// The same, where -1 means that it is not known, as in libraries of
+    /// `PSpice`.
+    pub(crate) fn known_duration(&mut self, name: &'static str) -> SimResult<Option<f64>> {
+        if self.optional(name)? == Some(-1.0) { Ok(None) } else { self.duration(name) }
+    }
+
+    /// Accepts parameters that somebody else reads.
+    pub(crate) fn know(&mut self, names: &[&'static str]) {
+        self.known.extend_from_slice(names);
+    }
+
     /// `rise_delay` and `fall_delay`.
     pub(crate) fn timing(&mut self, inertial: bool) -> SimResult<Timing> {
         Ok(Timing { rise: self.delay("rise_delay")?, fall: self.delay("fall_delay")?, inertial })
@@ -191,4 +230,20 @@ pub(crate) fn test_card(kind: &str, values: &[(&str, f64)]) -> ModelCard {
         params.set(*name, ParamValue::Number(*value));
     }
     ModelCard { name: "m".to_owned(), kind: kind.to_owned(), params, bin: None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_has_each_known_name_once() {
+        let card = test_card("d_test", &[("other", 1.0)]);
+        let mut reader = Reader::new("a1", &card);
+        for _ in 0..2 {
+            assert_eq!(reader.known_duration("delay").unwrap(), None);
+        }
+        let message = reader.finish().unwrap_err().to_string();
+        assert!(message.ends_with("no parameter `other`; it has `delay`"), "{message}");
+    }
 }

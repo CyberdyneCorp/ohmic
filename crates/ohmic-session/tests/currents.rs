@@ -64,14 +64,19 @@ fn check_against_sources(netlist: &str, tolerance: f64) -> usize {
     let mut session = load(netlist, true);
     let (table, currents) = run(&mut session);
     let terminals = &session.deck().circuit.detached.as_ref().unwrap().terminals;
-    assert_eq!(table.rows(), currents.len());
+    // A digital signal that changes has two rows at the same time.
+    let time = &table.columns[0];
+    let is_twice =
+        |row: usize| table.info.analysis == "tran" && time.get(row + 1) == Some(&time[row]);
+    let rows: Vec<usize> = (0..table.rows()).filter(|&row| !is_twice(row)).collect();
+    assert_eq!(rows.len(), currents.len());
     let mut checked = 0;
     for (at, terminal) in terminals.iter().enumerate() {
         let source = format!("i(v_{}_{})", terminal.element, terminal.index);
         let Some(column) = table.info.variables.iter().position(|v| v.name == source) else {
             continue;
         };
-        let measured = (0..table.rows()).map(|row| table.columns[column][row]);
+        let measured = rows.iter().map(|&row| table.columns[column][row]);
         let (error, size) = compare(currents.iter().map(|(_, all)| all[at]).zip(measured));
         assert!(error <= tolerance * size + 1e-11, "{source}: {error:e} of {size:e}");
         checked += 1;
@@ -315,6 +320,35 @@ fn only_elements_of_the_netlist_have_terminals() {
     let terminals = &session.deck().circuit.detached.as_ref().unwrap().terminals;
     let helper = terminals.iter().find(|terminal| terminal.element.contains('#'));
     assert!(helper.is_none(), "{helper:?}");
+}
+
+/// Nothing uses the supply at the first port of the parts, so it is no node.
+#[test]
+fn digital_parts_leave_the_terminals_of_others_alone() {
+    let deck = "gates and an analog load
+.options dialect=pspice
+u1 stim(1,1) $g_dpwr $g_dgnd a io 0s 0 100ns 1
+r1 a out 1k
+v_x1_1 out x1b 0
+x1 $g_dpwr x1b 0 outer
+.subckt outer p a b
+x2 p a b inner
+.ends
+.subckt inner p a b
+r1 a b 1k
+c1 a b 10p
+.ends
+.model io uio(drvh=50 drvl=50 outld=1p)
+.tran 1n 300n
+.end
+";
+    assert_eq!(check_against_sources(deck, 1e-4), 1);
+    let session = load(deck, true);
+    let terminals = &session.deck().circuit.detached.as_ref().unwrap().terminals;
+    let names: Vec<_> = terminals.iter().map(|t| (t.element.as_str(), t.index)).collect();
+    let expected =
+        [("r1", 0), ("r1", 1), ("v_x1_1", 0), ("v_x1_1", 1), ("x1", 0), ("x1", 1), ("x1", 2)];
+    assert_eq!(names, expected);
 }
 
 #[test]

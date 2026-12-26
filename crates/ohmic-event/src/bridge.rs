@@ -2,7 +2,10 @@
 
 use ohmic_base::{DriveSlot, Unknown};
 
+use crate::kernel::Kernel;
 use crate::logic::{Level, State};
+use crate::primitive::Drive;
+use crate::ranges::{Held, Ranges};
 use crate::timing::Timing;
 
 /// An analog quantity that a device reads: a voltage between two nodes, or a
@@ -56,8 +59,8 @@ impl Thresholds {
             Level::Zero if self.low > self.high => self.high,
             Level::One => self.high,
             Level::Zero => self.low,
-            Level::Unknown if held == Level::One => self.high,
-            Level::Unknown => self.low,
+            _ if held == Level::One => self.high,
+            _ => self.low,
         };
         let middle = match (held, last) {
             _ if self.low >= self.high => None,
@@ -66,6 +69,91 @@ impl Thresholds {
             _ => None,
         };
         [middle, (last != held).then_some((last_threshold, last))]
+    }
+}
+
+/// How the level of an analog-to-digital bridge follows from its input.
+#[derive(Clone, Debug)]
+pub(crate) enum Scale {
+    Thresholds(Thresholds),
+    /// The states of an `O` device of `PSpice`.
+    Ranges(Ranges),
+    /// An input of our own, which reads a share of its supply.
+    Supply(Supply),
+}
+
+/// Zero is below the middle of the supply, and one above. If an output that has
+/// no known level holds the node in the middle, neither is true until the
+/// voltage leaves it. One that only passes the middle has a known level.
+#[derive(Clone, Debug)]
+pub(crate) struct Supply {
+    /// The digital nodes of the outputs of our own that drive the same node.
+    pub(crate) sources: Vec<usize>,
+    pub(crate) is_doubtful: bool,
+}
+
+impl Supply {
+    fn thresholds(&self, held: Level) -> Thresholds {
+        if self.is_doubtful || !held.is_known() {
+            Thresholds { low: 1.0 / 3.0, high: 2.0 / 3.0 }
+        } else {
+            Thresholds { low: 0.5, high: 0.5 }
+        }
+    }
+}
+
+impl Scale {
+    /// The state at `value` when it was `held`.
+    pub(crate) fn classify(&self, value: f64, held: Held) -> Held {
+        match self {
+            Self::Thresholds(thresholds) => Held::at(thresholds.classify(value, held.level)),
+            Self::Ranges(ranges) => ranges.classify(value, held),
+            Self::Supply(supply) => {
+                Held::at(supply.thresholds(held.level).classify(value, held.level))
+            }
+        }
+    }
+
+    /// The states passed on the way from `start`, where it is `held`, to
+    /// `value`, each with the input at which it begins.
+    fn passes(&self, start: f64, value: f64, held: Held) -> Vec<(f64, Held)> {
+        let thresholds = match self {
+            Self::Thresholds(thresholds) => *thresholds,
+            Self::Ranges(ranges) => return ranges.passes(start, value, held),
+            Self::Supply(supply) => supply.thresholds(held.level),
+        };
+        let passes = thresholds.passes(value, held.level).into_iter().flatten();
+        passes.map(|(threshold, level)| (threshold, Held::at(level))).collect()
+    }
+}
+
+/// The input of an analog-to-digital bridge.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Probe {
+    /// A voltage or current.
+    Value(Sense),
+    /// The place of a voltage between two others: 0 at the first, 1 at the
+    /// second one.
+    Share(Unknown, [Unknown; 2]),
+}
+
+impl Probe {
+    pub(crate) fn read(&self, x: &[f64]) -> f64 {
+        match self {
+            Self::Value(sense) => sense.read(x),
+            Self::Share(node, rails) => {
+                let [low, high] = rails.map(|unknown| x[unknown.index()]);
+                // Without a supply every voltage is in the middle.
+                let share = (x[node.index()] - low) / (high - low);
+                if share.is_finite() { share } else { 0.5 }
+            }
+        }
+    }
+}
+
+impl From<Sense> for Probe {
+    fn from(sense: Sense) -> Self {
+        Self::Value(sense)
     }
 }
 
@@ -82,18 +170,33 @@ pub(crate) struct Crossing {
 /// One channel of an analog-to-digital bridge.
 #[derive(Clone, Debug)]
 pub(crate) struct Adc {
-    pub(crate) input: Sense,
+    pub(crate) input: Probe,
     /// The digital output.
     pub(crate) driver: usize,
-    pub(crate) thresholds: Thresholds,
+    pub(crate) scale: Scale,
     pub(crate) timing: Timing,
+    /// The strengths of the output. Without them it is an ordinary one.
+    pub(crate) drive: Option<Drive>,
     /// The input at the last accepted time.
     pub(crate) value: f64,
     /// The output that belongs to it, without the delay.
-    pub(crate) level: Level,
+    pub(crate) held: Held,
 }
 
 impl Adc {
+    /// The output for a level.
+    pub(crate) fn state(&self, level: Level) -> State {
+        self.drive.map_or(State::strong(level), |drive| drive.state(level))
+    }
+
+    /// Looks at the outputs that drive the input.
+    pub(crate) fn watch(&mut self, kernel: &Kernel) {
+        if let Scale::Supply(supply) = &mut self.scale {
+            let together = kernel.contest(&supply.sources);
+            supply.is_doubtful = together != State::FLOATING && !together.level.is_known();
+        }
+    }
+
     /// What the output does when the input moves in a straight line from its
     /// last value at `start` to `value` at `end`.
     pub(crate) fn crossings(
@@ -103,13 +206,14 @@ impl Adc {
         value: f64,
     ) -> impl Iterator<Item = Crossing> {
         let (origin, timing) = (self.value, self.timing);
-        let mut from = self.level;
-        self.thresholds.passes(value, from).into_iter().flatten().map(move |(threshold, level)| {
+        let mut from = self.held.level;
+        self.scale.passes(origin, value, self.held).into_iter().map(move |(threshold, held)| {
             let share = (threshold - origin) / (value - origin);
             let share = if share.is_finite() { share.clamp(0.0, 1.0) } else { 1.0 };
-            let delay = timing.delay(from, level);
-            from = level;
-            Crossing { time: start + share * (end - start), delay, state: State::strong(level) }
+            let delay = timing.delay(from, held.level);
+            from = held.level;
+            let state = self.state(held.level);
+            Crossing { time: start + share * (end - start), delay, state }
         })
     }
 }
@@ -150,6 +254,37 @@ impl Ramp {
     }
 }
 
+/// The outputs of a digital-to-analog bridge that has one for each state.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Table {
+    /// The output and the time to reach it, for the levels 0, 1, unknown,
+    /// rising and falling, and for a node that nothing drives.
+    pub(crate) states: [(f64, f64); 6],
+    /// The state before the first change, if the levels do not decide it.
+    pub(crate) start: Option<usize>,
+}
+
+impl Table {
+    /// The place of a state among `states`.
+    pub(crate) fn place(state: State) -> usize {
+        match state.level {
+            _ if state == State::FLOATING => 5,
+            Level::Zero => 0,
+            Level::One => 1,
+            Level::Unknown => 2,
+            Level::Rising => 3,
+            Level::Falling => 4,
+        }
+    }
+}
+
+/// How the output of a digital-to-analog bridge follows from its inputs.
+#[derive(Clone, Debug)]
+pub(crate) enum Curve {
+    Slope(Slope),
+    Table(Table),
+}
+
 /// One output of a digital-to-analog bridge.
 #[derive(Clone, Debug)]
 pub(crate) struct Dac {
@@ -157,6 +292,13 @@ pub(crate) struct Dac {
     pub(crate) inputs: Vec<(usize, bool)>,
     /// Where the output value goes.
     pub(crate) slot: DriveSlot,
+    pub(crate) curve: Curve,
+    pub(crate) ramp: Ramp,
+}
+
+/// An output between two values that moves at a fixed slope.
+#[derive(Clone, Debug)]
+pub(crate) struct Slope {
     pub(crate) low: f64,
     pub(crate) high: f64,
     /// The output for an unknown level, if there is one input.
@@ -164,41 +306,65 @@ pub(crate) struct Dac {
     /// Time to go from `low` to `high`, and back.
     pub(crate) rise: f64,
     pub(crate) fall: f64,
-    pub(crate) ramp: Ramp,
 }
 
 impl Dac {
+    /// Puts the output where it belongs at rest.
+    pub(crate) fn rest(&mut self, state: impl Fn(usize) -> State) {
+        let target = match &self.curve {
+            Curve::Slope(slope) => slope.target(&self.inputs, state),
+            Curve::Table(table) => {
+                let place = table.start.unwrap_or_else(|| Table::place(state(self.inputs[0].0)));
+                table.states[place].0
+            }
+        };
+        self.ramp = Ramp::constant(target);
+    }
+
+    /// Heads for the output that belongs to the new states of the nodes from
+    /// wherever it is at `time`. Returns whether that is another one.
+    pub(crate) fn follow(&mut self, time: f64, state: impl Fn(usize) -> State) -> bool {
+        let from = self.ramp.value(time);
+        let (target, duration) = match &self.curve {
+            Curve::Slope(slope) => {
+                let target = slope.target(&self.inputs, state);
+                (target, slope.duration(from, target))
+            }
+            Curve::Table(table) => table.states[Table::place(state(self.inputs[0].0))],
+        };
+        if target == self.ramp.target {
+            return false;
+        }
+        self.ramp = Ramp { start: time, from, target, end: time + duration };
+        true
+    }
+}
+
+impl Slope {
     /// The output that belongs to the levels of the nodes.
-    pub(crate) fn target(&self, state: impl Fn(usize) -> State) -> f64 {
+    fn target(&self, inputs: &[(usize, bool)], state: impl Fn(usize) -> State) -> f64 {
         let level = |&(node, inverted): &(usize, bool)| {
             let level = state(node).level;
             if inverted { !level } else { level }
         };
-        if let [input] = &self.inputs[..] {
+        if let [input] = inputs {
             return match level(input) {
                 Level::Zero => self.low,
                 Level::One => self.high,
-                Level::Unknown => self.undefined,
+                _ => self.undefined,
             };
         }
         // Each input counts half as much as the one before it.
         let number = |sum: f64, input| (sum + level(input).value()) / 2.0;
-        self.low + (self.high - self.low) * self.inputs.iter().rev().fold(0.0, number)
+        self.low + (self.high - self.low) * inputs.iter().rev().fold(0.0, number)
     }
 
-    /// Heads for a new target from wherever the output is at `time`. Returns
-    /// whether the target is new.
-    pub(crate) fn aim(&mut self, time: f64, target: f64) -> bool {
-        if target == self.ramp.target {
-            return false;
-        }
-        let from = self.ramp.value(time);
+    /// The time to go from one output to another.
+    fn duration(&self, from: f64, target: f64) -> f64 {
         // Moving towards `high` takes the rise time.
         let rising = (target > from) == (self.high > self.low);
         let full = if rising { self.rise } else { self.fall };
-        let duration = full * ((target - from) / (self.high - self.low)).abs();
-        self.ramp = Ramp { start: time, from, target, end: time + duration };
-        true
+        full * ((target - from) / (self.high - self.low)).abs()
     }
 }
 
@@ -208,12 +374,13 @@ mod tests {
 
     fn adc(low: f64, high: f64, value: f64, level: Level) -> Adc {
         Adc {
-            input: Sense { plus: Unknown(1), minus: Unknown::GROUND },
+            input: Sense { plus: Unknown(1), minus: Unknown::GROUND }.into(),
             driver: 0,
-            thresholds: Thresholds { low, high },
+            scale: Scale::Thresholds(Thresholds { low, high }),
             timing: Timing { rise: 2.0, fall: 3.0, inertial: false },
+            drive: None,
             value,
-            level,
+            held: Held::at(level),
         }
     }
 
@@ -246,38 +413,48 @@ mod tests {
 
     #[test]
     fn outputs_move_at_a_fixed_slope() {
+        let slope = Slope { low: 1.0, high: 5.0, undefined: 3.0, rise: 4.0, fall: 2.0 };
         let mut dac = Dac {
             inputs: vec![(0, false)],
             slot: DriveSlot(0),
-            low: 1.0,
-            high: 5.0,
-            undefined: 3.0,
-            rise: 4.0,
-            fall: 2.0,
+            curve: Curve::Slope(slope),
             ramp: Ramp::constant(1.0),
         };
-        assert!(!dac.aim(0.0, 1.0));
-        assert!(dac.aim(10.0, 5.0));
+        assert!(!dac.follow(0.0, |_| State::strong(Level::Zero)));
+        assert!(dac.follow(10.0, |_| State::strong(Level::One)));
         assert_eq!([9.0, 11.0, 14.0, 20.0].map(|time| dac.ramp.value(time)), [1.0, 2.0, 5.0, 5.0]);
         // Turned back half way: 2 V at 2 V per second.
-        assert!(dac.aim(12.0, 1.0));
+        assert!(dac.follow(12.0, |_| State::strong(Level::Zero)));
         assert_eq!([12.0, 12.5, 13.0].map(|time| dac.ramp.value(time)), [3.0, 2.0, 1.0]);
         assert_eq!(dac.ramp.end(), 13.0);
     }
 
     #[test]
-    fn several_inputs_make_a_number() {
-        let dac = Dac {
-            inputs: vec![(0, false), (1, false), (2, true)],
+    fn each_state_can_have_its_output() {
+        let states = [(0.0, 1.0), (10.0, 2.0), (5.0, 3.0), (6.0, 1.0), (4.0, 1.0), (20.0, 4.0)];
+        let mut dac = Dac {
+            inputs: vec![(0, false)],
             slot: DriveSlot(0),
-            low: 0.0,
-            high: 8.0,
-            undefined: 0.0,
-            rise: 1.0,
-            fall: 1.0,
+            curve: Curve::Table(Table { states, start: None }),
             ramp: Ramp::constant(0.0),
         };
-        let value = |levels: [Level; 3]| dac.target(|node| State::strong(levels[node]));
+        dac.rest(|_| State::FLOATING);
+        assert_eq!(dac.ramp.value(0.0), 20.0);
+        // The whole way takes the time of the new state, however long it is.
+        assert!(dac.follow(1.0, |_| State::forced(Level::One)));
+        assert_eq!([1.0, 2.0, 3.0].map(|time| dac.ramp.value(time)), [20.0, 15.0, 10.0]);
+        assert!(dac.follow(2.0, |_| State::forced(Level::Rising)));
+        assert_eq!((dac.ramp.value(2.5), dac.ramp.end()), (10.5, 3.0));
+        dac.curve = Curve::Table(Table { states, start: Some(0) });
+        dac.rest(|_| State::FLOATING);
+        assert_eq!(dac.ramp.value(0.0), 0.0);
+    }
+
+    #[test]
+    fn several_inputs_make_a_number() {
+        let slope = Slope { low: 0.0, high: 8.0, undefined: 0.0, rise: 1.0, fall: 1.0 };
+        let inputs = [(0, false), (1, false), (2, true)];
+        let value = |levels: [Level; 3]| slope.target(&inputs, |node| State::strong(levels[node]));
         assert_eq!(value([Level::One, Level::Zero, Level::Zero]), 5.0);
         assert_eq!(value([Level::Zero, Level::Unknown, Level::One]), 1.0);
     }

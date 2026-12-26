@@ -202,6 +202,7 @@ impl Elaborator {
     }
 
     /// `v(a)`, `v(a,b)`, `vdb(a)`, `i(v1)` or a function around one of them.
+    /// `d(a)` of `PSpice` is the level of a digital node, which `v(a)` is here.
     fn output(&self, scope: ScopeId, group: &Group) -> Result<String, Diagnostic> {
         let Some(name) = &group.name else {
             return Err(unsupported("plot limits are", group.span));
@@ -217,6 +218,15 @@ impl Elaborator {
         match (name.text.as_str(), &names[..]) {
             ("v" | "vm" | "vdb" | "vp" | "vr" | "vi", [_] | [_, _]) => {
                 self.voltage(scope, &name.text, &names, group.span)
+            }
+            ("d", [node]) if self.scopes.dialect == Dialect::Pspice => {
+                let name = self.voltage(scope, "v", &names, group.span)?;
+                if self.locate(scope, node).is_ok_and(|node| self.connected.contains(&node)) {
+                    let message = format!("the node `{node}` is analog, so this is left out");
+                    return Err(Diagnostic::warning(code::UNKNOWN_OUTPUT, message, group.span)
+                        .with_help(format!("write `{name}`")));
+                }
+                Ok(name)
             }
             ("i" | "im" | "idb" | "ip" | "ir" | "ii", [element]) => {
                 self.current(scope, &name.text, element, group.span)

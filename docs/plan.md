@@ -145,9 +145,15 @@ The unchanged libraries of SKY130 and GF180MCU load as well. All bins of their 1
 ring oscillator [match ngspice](guide/pdk.md#agreement-with-ngspice), which M3 asks for. IHP SG13G2 needs its PSP models as
 compiled Verilog-A and has not been tried.
 
+**Digital devices of PSpice.** The gates, flip-flops and latches `U` [run on the event engine](guide/pspice-digital.md) of the
+XSPICE models, with their own strengths, delays and rules for unknown levels. Where a pin is on an analog node, the
+subcircuit that the I/O model names goes in between, or a simple one of our own. A stimulus is a small program with its
+loops, not a table of edges. They were written from the manuals of 2000.
+The PSpice A/D Reference Guide of version 16.5 forbids the use of its contents for like products, so nothing comes from it.
+
 **Dialects.** Netlists for HSPICE, PSpice and LTspice are read as far as the devices exist. A
-[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gaps are digital
-`U` devices and lines with losses in the words of HSPICE and PSpice.
+[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gap is lines with losses
+in the words of HSPICE and PSpice.
 Transfer functions become states with charges, scaled by the Newton polygon of the denominator, so that every
 analysis takes them as it takes a capacitor. A factor `exp(-s*T)` is a line without losses between two sources. Other
 functions of `s`, and tables over frequency in `.tran`, would need a convolution with a response that nothing makes causal, and

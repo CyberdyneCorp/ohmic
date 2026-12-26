@@ -332,9 +332,25 @@ fn pspice_parameters_need_no_equals_sign() {
 }
 
 #[test]
-fn digital_ports_of_pspice_are_an_error() {
-    let text = ".subckt nand a b OPTIONAL: DPWR=$G_DPWR PARAMS: x=1\n.ends\n";
-    let codes: Vec<_> =
-        tree_as(Dialect::Pspice, text).diagnostics.iter().map(|problem| problem.code).collect();
-    assert_eq!(codes, ["E0304"]);
+fn ports_of_pspice_can_be_optional() {
+    let text = ".subckt nand a b OPTIONAL: DPWR=$G_DPWR, DGND = $G_DGND PARAMS: x=1\n.ends\n";
+    let tree = tree_as(Dialect::Pspice, text);
+    assert!(tree.diagnostics.is_empty(), "{:?}", tree.diagnostics);
+    let [Node::Subcircuit(nand)] = &tree.nodes[..] else { panic!("{:?}", tree.nodes) };
+    assert_eq!(nand.ports.iter().map(|port| &port.text).collect::<Vec<_>>(), ["a", "b"]);
+    let optional: Vec<_> =
+        nand.optional.iter().map(|(port, node)| (port.text.as_str(), node.text.as_str())).collect();
+    assert_eq!(optional, [("dpwr", "$g_dpwr"), ("dgnd", "$g_dgnd")]);
+    assert_eq!(nand.params.len(), 1);
+
+    let codes = |header: &str| -> Vec<_> {
+        let tree = tree_as(Dialect::Pspice, &format!(".subckt s {header}\n.ends\n"));
+        tree.diagnostics.iter().map(|problem| problem.code).collect()
+    };
+    let malformed = codes("a a");
+    assert_eq!(malformed.len(), 1);
+    assert_eq!(codes("a optional: a=b"), malformed);
+    assert_eq!(codes("a optional: b=c b=d"), malformed);
+    assert_eq!(codes("a optional: b"), malformed);
+    assert_eq!(codes("a text: file=\"x\""), ["E0304"]);
 }

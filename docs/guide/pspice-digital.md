@@ -1,0 +1,214 @@
+# Digital devices of PSpice
+
+In the PSpice [dialect](dialects.md) `U` elements are digital devices, and `N` and `O` join digital nodes with analog
+ones. They run on the same event engine as the [digital parts](mixed-signal.md) of XSPICE. In the other dialects `U` and
+`O` are lines.
+
+```spice deck
+A ring of three gates that a stimulus starts, a counter behind it, and a load
+.options dialect=pspice DIGINITSTATE=0
+USTART STIM(1,1) $G_DPWR $G_DGND  go  IO_CMOS  0s 0  20ns 1
+UNAND NAND(2)  $G_DPWR $G_DGND  go ring a            T_GATE IO_CMOS
+UBUF  BUFA(2)  $G_DPWR $G_DGND  a b  b ring          T_GATE IO_CMOS
+UCNT  JKFF(1)  $G_DPWR $G_DGND  $D_HI $D_HI ring $D_HI $D_HI  half $D_NC  T_FF IO_CMOS
+RLOAD half 0 1k
+CLOAD half 0 50p
+.model T_GATE  UGATE(TPLHTY=10n TPHLTY=8n)
+.model T_FF    UEFF(TPCLKQLHTY=12n TPCLKQHLTY=15n)
+.model IO_CMOS UIO(DRVH=100 DRVL=80 INLD=5p)
+.tran 1n 400n
+.print tran v(ring) v(half)
+.end
+```
+
+## How a device is written
+
+`Uname type(parameters) power ground inputs... outputs... timing-model io-model [MNTYMXDLY=n] [IO_LEVEL=n]`
+
+| Type | Nodes | Timing model |
+| --- | --- | --- |
+| `BUF`, `INV` | in, out | `UGATE` |
+| `AND(n)`, `NAND(n)`, `OR(n)`, `NOR(n)` | n inputs, out | `UGATE` |
+| `XOR`, `NXOR` | two inputs, out | `UGATE` |
+| `BUFA(g)`, `INVA(g)`, `XORA(g)`, `NXORA(g)`, `ANDA(n,g)`, `NANDA(n,g)`, `ORA(n,g)`, `NORA(n,g)` | the inputs of all g gates, gate by gate, then all outputs | `UGATE` |
+| `AO(n,g)`, `AOI(n,g)`, `OA(n,g)`, `OAI(n,g)` | the inputs of g gates with n inputs each, then the output of the gate behind them | `UGATE` |
+| `BUF3`, `INV3`, `AND3(n)`, ..., and their arrays `BUF3A(g)`, `AND3A(n,g)`, ... | as above, with one enable between the inputs and the outputs | `UTGATE` |
+| `DFF(n)`, `JKFF(n)` | preset, clear, clock, then n times d, or j and k, then q, then inverted q | `UEFF` |
+| `DFFDE(n)`, `JKFFDE(n)` | the same with the enables of the rising and the falling edge after the clock | `UEFF` |
+| `DLTCH(n)`, `SRFF(n)` | preset, clear, gate, then n times d, or s and r, then q, then inverted q | `UGFF` |
+| `PULLUP(n)`, `PULLDN(n)` | n outputs | none |
+| `DLYLINE` | in, out | `UDLY` |
+| `STIM(width, format)` | outputs | none; see [stimuli](#stimuli) |
+
+Preset and clear are active when they are 0. A `DFF` takes its data when the clock rises, a `JKFF` when it falls.
+When preset and clear are both active, or s and r of an open latch, both outputs are 1, and unknown once both let go.
+
+`$D_HI`, `$D_LO` and `$D_X` are nodes with the level 1, 0 and unknown, and `$D_NC` is no connection. They mean the
+same in every subcircuit, as does every name that begins with `$G_`. An `OPTIONAL:` port of a `.subckt` takes the node
+after its `=` when an instance leaves it out.
+
+These types are errors that name them: `NBTG`, `PBTG`, `PLAND` and the other logic arrays, `ROM`, `RAM`, `ADC`, `DAC`,
+`FSTIM`, `LOGICEXP`, `PINDLY`, `CONSTRAINT`.
+
+## Stimuli
+
+`Uname STIM(width, format) power ground nodes... io-model [TIMESTEP=t] [IO_LEVEL=n] commands...`
+
+```spice deck
+A clock, a bus that counts, and a pulse
+.options dialect=pspice
+U1 STIM(1,1) $G_DPWR $G_DGND  clk  IO  0s 0  REPEAT FOREVER  +4ns 1  +6ns 0  ENDREPEAT
+U2 STIM(8,44) $G_DPWR $G_DGND  d7 d6 d5 d4 d3 d2 d1 d0  IO  TIMESTEP=10ns
++ 0c 0F
++ LABEL=next
++ 1c INCR BY 01
++ 2c GOTO next UNTIL GE 1A
++ +5c XX
+U3 STIM(2,11) $G_DPWR $G_DGND  bus reset  IO  0s Z0  15ns Z1  40ns 01  60ns Z1
+.model IO UIO()
+.tran 1n 300n
+.end
+```
+
+The format has a digit for each column of a value: 1 for a binary, 3 for an octal and 4 for a hexadecimal digit. The
+first node is the highest bit. In place of a digit `X` is unknown, `R` rising, `F` falling (not in a hexadecimal
+column) and `Z` off, for all bits of the column.
+
+| Command | Meaning |
+| --- | --- |
+| `time value` | Sets the nodes |
+| `time INCR BY value`, `time DECR BY value` | Adds or subtracts, and starts again at the end of the range. An unknown bit makes all of them unknown |
+| `LABEL=name` | Names the next command |
+| `time GOTO name n TIMES` | Goes back n times, or forever with -1. The command after the label then runs at once |
+| `time GOTO name UNTIL GT value` | Goes back until the nodes compare with the value: `GT`, `GE`, `LT` or `LE`. Unknown nodes do not end the loop |
+| `REPEAT n TIMES` ... `ENDREPEAT` | Runs the commands n times, or forever with `FOREVER` or -1 |
+
+A time is in seconds, or in cycles of `TIMESTEP` with a `C` at its end. With a `+` it counts from the command before,
+and otherwise from the start. Within a `REPEAT` it counts from the start of that round, and in a loop with `GOTO` it
+becomes the distance from the command before it. A time that has passed when its loop ends, and a loop that takes less
+than 1 ps, are errors. Before the first command the nodes are unknown.
+
+Commands from a `FILE=` and a `STIMULUS=` from `.STIMULUS` are errors.
+
+## Digital and analog nodes together
+
+A node is analog when anything but a `U` is connected to it, ground and the controlling nodes of `E`, `G` and `S`
+included. A voltage in an expression is no connection, so `V(q)` of a digital node is an error there. Each pin of a `U`
+on such a node moves to a digital node of its own, as in PSpice, and an interface joins the two. The analog node keeps
+its name. The digital ones are called `out$dtoa` for an output on `out`, `in$atod` for an input on `in`, then `in$atod2`
+and so on, and `v(out$dtoa)` is the signal before the interface.
+
+The I/O model names the subcircuit of the interface: `ATOD1` to `ATOD4` and `DTOA1` to `DTOA4`. `IO_LEVEL` selects the
+number; with 0 or without it, `.options DIGIOLVL` does, and otherwise it is 1. The subcircuits have the nodes and take
+the parameters of PSpice:
+
+| Interface | Nodes in order | Parameters, if the subcircuit has them |
+| --- | --- | --- |
+| `ATODn` | analog, digital, power, ground | `CAPACITANCE` (`INLD`) |
+| `DTOAn` | digital, analog, power, ground | `DRVL`, `DRVH`, `CAPACITANCE` (`OUTLD`) |
+| `DIGPOWER` | ground | none. It drives the supply nodes, and exists once |
+
+The delays of an output with such a subcircuit are shorter by `TSWLHn` and `TSWHLn`, but not below zero.
+
+**Without these subcircuits** in the netlist Ohmic has simple ones of its own. If the I/O model names one that does not
+exist, a warning says so.
+
+- An input is 1 above half of the supply of its device and 0 below, with the capacitance `INLD`. If the outputs on its
+  node have no known level together, the input is unknown until the voltage leaves the middle third of the supply.
+- An output is a resistor to each supply node: `DRVL` to ground for 0, `DRVH` to power for 1, twice the smaller of the two
+  to both for an unknown level, and `DRVZ` to the middle when it is off, with the capacitance `OUTLD`. It switches in
+  0.1 ns.
+- These resistors have no noise. In a subcircuit with a multiplier `m`, that many interfaces are in parallel.
+- `$G_DPWR` and `$G_DGND` are at 5 V and 0 V, through the sources `v$g_dpwr` and `v$g_dgnd`, unless voltage sources
+  of the netlist tie them to ground. A pull-up resistor to `$G_DPWR` is a load. Any other supply node needs a voltage from the netlist.
+
+The elements inside interfaces are `N` and `O`. An `N` without `DGTLNET=` can also be a device from a [compiled
+library](compiled-models.md) if one is loaded.
+
+- `Nname node low high model DGTLNET=digital-node io-model [IS=state]` drives an analog node through two resistors. Its
+  model, of type `DINPUT`, has for each state `SnNAME` (`0`, `1`, `X`, `R`, `F` or `Z`, with n from 0 to 19), the
+  resistances `SnRLO` and `SnRHI` to the low and the high node, and the time `SnTSW` in which they are reached, on a
+  logarithmic scale. `CLO` and `CHI` are capacitors beside them. `IS` is the state until the digital node first changes.
+- `Oname node reference model DGTLNET=digital-node io-model` reads a voltage. Its model, of type `DOUTPUT`, has the
+  range `SnVLO` to `SnVHI` of each state. A state stays while the voltage is in its range; then the next one in the
+  list whose range fits follows, so that overlapping ranges give hysteresis. `SXNAME` is the state outside of all
+  ranges; without it the nearest one counts. `RLOAD` and `CLOAD` load the node.
+
+## Levels and strengths
+
+A level is 0, 1 or unknown. An unknown input makes an output unknown only if the output depends on it. Two kinds of
+unknown levels, `R` and `F`, change once from 0 to 1 or back at some time while they last, as the interfaces of PSpice
+say it of slow voltages. Gates pass them on, and for a flip-flop such a clock is one edge. In results a
+node is `v(name)` with the value 0, 1, or 0.5 when it is unknown or off. Flip-flops and latches start unknown, so
+that a counter needs a clear pulse or `.options DIGINITSTATE=0`, or 1.
+
+The strength of an output is one of 64, on a logarithmic scale from `DIGDRVZ` (20 kΩ), which counts as off, to
+`DIGDRVF` (2 Ω). `DRVH` and `DRVL` of the I/O model give its resistance. On a shared node the strongest output wins if
+those that disagree are weaker by at least `DIGOVRDRV` (3); otherwise the node is unknown.
+
+## Delays
+
+| Model | Delays, each with `MN`, `TY` or `MX` at its end |
+| --- | --- |
+| `UGATE` | `TPLH`, `TPHL` |
+| `UTGATE` | these, `TPHZ`, `TPLZ`, `TPZH`, `TPZL` |
+| `UEFF` | `TPCLKQLH`, `TPCLKQHL`, `TPPCQLH`, `TPPCQHL` |
+| `UGFF` | `TPGQLH`, `TPGQHL`, `TPDQLH`, `TPDQHL`, `TPPCQLH`, `TPPCQHL` |
+| `UDLY` | `DLY` |
+
+- `MNTYMXDLY`, or `.options DIGMNTYMX` for devices with 0 or without it, selects 1 the minimum, 2 the typical (the
+  default) or 3 the maximum. The worst case of all delays, 4, is an error.
+- A missing minimum is `DIGMNTYSCALE` (0.4) times the typical delay, and a missing maximum `DIGTYMXSCALE` (1.6) times. A
+  missing typical delay is the mean of the two, or follows from the one that is given. Without any the delay is zero.
+- The capacitances `INLD` of all inputs and `OUTLD` of all outputs on a node, times the resistance of the output and
+  ln 2, are added to every delay that is not zero.
+- A pulse shorter than the delay disappears. If it is at least `TPWRT` of the I/O model long, the output becomes unknown
+  instead, also when the end of the pulse arrives before its start. `DLYLINE` passes every pulse.
+- A level that is not known on the way from one level to another, such as `R` between 0 and 1, is no pulse. It passes
+  through however short it is.
+- Towards an unknown level the shortest possible delay counts, and away from one the longest.
+
+## Results
+
+A digital node is a column like a voltage, `v(q)`, with 0, 1 and 0.5 for an unknown level or a node that nothing drives.
+The table has a row before and after each change. `D(q)` in `.PRINT`, `.PLOT` and `.SAVE` is the same column, and
+`.PRINT/DGTLCHG` the same as `.PRINT`. In measurements write `v(q)`. The page shows digital signals below each other.
+
+A supply such as `$G_DPWR` that only digital parts name is not a node of the circuit. In a timing model -1 means that a
+delay is not known, as if it were left out.
+
+## Differences from PSpice
+
+| Subject | PSpice | Ohmic |
+| --- | --- | --- |
+| Smallest step of time | 1/`DIGFREQ`, usually 0.1 ns | None. `DIGFREQ` has no effect |
+| Zero delay | No time passes | 1 ps, as for the XSPICE models |
+| Setup, hold and pulse widths of the timing models | Reported when they are violated | Not checked. A model that gives any leaves a warning |
+| Ambiguity between the minimum and maximum delays | With `MNTYMXDLY=4` | An error |
+| `TEXT:` of a `.subckt` | Names of files | An error |
+| Nodes that keep their charge when all outputs are off (`TSTOREMN`) | The level fades | Unknown at once, with a warning |
+| Interfaces when the netlist lacks the libraries | An error | Simple ones, see above |
+| A state that the model of an `N` lacks | The simulation stops | `X` stands for `R`, `F` and `Z`, with a warning. 0, 1 and `X` must exist |
+| `N` and `O` that read or write files | Yes | An error |
+| Crossing found by an `O` | To `TIMESTEP` (1 ns) | To a thousandth of that |
+
+## Differences from ngspice
+
+With `set ngbehavior=psa`, ngspice 47 turns `U` devices inside a subcircuit into its own gates. A clocked circuit of
+gates, tristate gates, a `DFF`, a `JKFF` and a `DLTCH` with 600 random changes of its inputs gave the same levels in both
+programs, and the same times when both delays of a device are equal and the 1 ns of the first row is allowed for.
+
+| Subject | ngspice 47 | Ohmic |
+| --- | --- | --- |
+| Delays of flip-flops and latches | One, the mean of those to 1 and to 0, and 1 ns more | Each its own |
+| Delays of tristate gates | One for all changes | Six |
+| Start of flip-flops | 0 | Unknown, unless `DIGINITSTATE` says 0 or 1 |
+| `SRFF` with both inputs high | Both outputs unknown | Both high, and unknown once the gate closes, as in the reference guide |
+| A clock that goes from 0 through unknown to 1 | An edge | The flip-flop becomes unknown if the edge would change it. `R` instead of unknown is an edge |
+| `STIM` | Not known | Yes |
+| `LOGICEXP`, `PINDLY` | Yes | An error |
+| Pins on analog nodes | Its own automatic bridges, 3.3 V without a resistance unless told otherwise | The interfaces of the I/O model, 5 V with its resistances |
+
+The rules come from the PSpice Reference Guide, second online edition, and the PSpice User's Guide, second edition, both
+of 31 May 2000. PSpice itself was not run, so only the comparison with ngspice above checks them against another
+program.

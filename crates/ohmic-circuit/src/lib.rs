@@ -41,7 +41,7 @@ use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
     EventSide, ModelCard,
 };
-use ohmic_event::{CodeInstance, LineInstance, LineLaw, Surroundings};
+use ohmic_event::{CodeInstance, LineInstance, LineLaw, Primitives, Surroundings};
 use ohmic_syntax::{Tree, parse_blocks};
 
 pub use changes::Changes;
@@ -66,7 +66,8 @@ pub struct Deck {
     /// The compiled circuit.
     pub circuit: Circuit,
     /// How many elements it has, those within subcircuits included. A transfer
-    /// function counts once more for each degree.
+    /// function counts once more for each degree, and a digital device for each
+    /// eight nodes.
     pub elements: usize,
     /// The analyses in the order written.
     pub analyses: Vec<AnalysisSpec>,
@@ -286,6 +287,7 @@ fn build(
     let topology = layout.finish();
     let detached = detach::Source {
         specs: &specs,
+        main: &main,
         ports: &ports,
         instances: &elaborator.main_instances,
         layout: &elaborator.layout,
@@ -416,6 +418,8 @@ fn build_code_models(
     let drafts = std::mem::take(&mut elaborator.code_drafts);
     let instances: Vec<CodeInstance> = drafts.into_iter().map(|draft| draft.instance).collect();
     let lines = std::mem::take(&mut elaborator.lines);
+    let primitives = elaborator.primitives.take();
+    let no_primitives = Primitives::default();
     let read = |name: &str| sources.read_beside(name);
     let is_meter = |instance: &CodeInstance| matches!(&*instance.model.kind, "cmeter" | "lmeter");
     // What these find may depend on the temperature.
@@ -437,6 +441,7 @@ fn build_code_models(
         always_at_rest: analyses.iter().all(is_at_rest),
         options: &options,
         read_file: &read,
+        primitives: &primitives,
     };
     match ohmic_event::build(&instances, &lines, layout, surroundings) {
         Ok(built) => {
@@ -448,13 +453,31 @@ fn build_code_models(
             Some(built.events)
         }
         Err(first) => {
-            let alone = |instances: &[CodeInstance], lines: &[LineInstance]| {
-                let mut layout = elaborator.layout.clone();
-                ohmic_event::build(instances, lines, &mut layout, surroundings).err()
+            let alone =
+                |instances: &[CodeInstance], lines: &[LineInstance], primitives: &Primitives| {
+                    let mut layout = elaborator.layout.clone();
+                    let surroundings = Surroundings { primitives, ..surroundings };
+                    ohmic_event::build(instances, lines, &mut layout, surroundings).err()
+                };
+            let shared = || Primitives {
+                constants: primitives.constants.clone(),
+                open: primitives.open.clone(),
+                options: primitives.options,
+                ..Primitives::default()
             };
-            let of_models = instances.chunks(1).filter_map(|one| alone(one, &[]));
-            let errors = of_models.chain(lines.chunks(1).filter_map(|one| alone(&[], one)));
-            let errors = errors.collect();
+            let of_models = instances.chunks(1).filter_map(|one| alone(one, &[], &no_primitives));
+            let of_lines = lines.chunks(1).filter_map(|one| alone(&[], one, &no_primitives));
+            let of_primitives = primitives.devices.iter().filter_map(|device| {
+                alone(&[], &[], &Primitives { devices: vec![device.clone()], ..shared() })
+            });
+            let of_inputs = primitives.inputs.iter().filter_map(|input| {
+                alone(&[], &[], &Primitives { inputs: vec![input.clone()], ..shared() })
+            });
+            let of_outputs = primitives.outputs.iter().filter_map(|output| {
+                alone(&[], &[], &Primitives { outputs: vec![output.clone()], ..shared() })
+            });
+            let errors = of_models.chain(of_lines).chain(of_primitives);
+            let errors = errors.chain(of_inputs).chain(of_outputs).collect();
             report_devices(elaborator, errors, &first);
             None
         }

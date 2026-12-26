@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Rational, Span, Unknown};
+use ohmic_base::{Diagnostic, Dialect, Rational, Span, Unknown};
 use ohmic_device::{ElementKind, FrequencyTable, ParamValue};
 use ohmic_event::Connection;
 use ohmic_syntax::{Expr, Word};
@@ -86,7 +86,8 @@ impl Elaborator {
             Link::Nodes(nodes) => {
                 for (node, word) in nodes {
                     if self.digital.contains_key(&node) {
-                        self.scopes.reports.push(digital_voltage(word.span));
+                        let error = digital_voltage(self.scopes.dialect, word.span);
+                        self.scopes.reports.push(error);
                     } else if !node.is_ground() && !self.connected.contains(&node) {
                         let message = format!("no element connects to the node `{}`", word.text);
                         self.missing(Diagnostic::error(code::UNKNOWN_NODE, message, word.span));
@@ -215,7 +216,11 @@ impl Elaborator {
 }
 
 /// The error for the use of a digital node as a voltage.
-pub(crate) fn digital_voltage(span: Span) -> Diagnostic {
-    Diagnostic::error(code::WRONG_PORTS, "a digital node has no voltage", span)
-        .with_help("get one with a `dac_bridge`")
+pub(crate) fn digital_voltage(dialect: Dialect, span: Span) -> Diagnostic {
+    let help = if dialect == Dialect::Pspice {
+        "it gets one when an analog element is connected to it, such as `R1 node 0 1G`"
+    } else {
+        "get one with a `dac_bridge`"
+    };
+    Diagnostic::error(code::WRONG_PORTS, "a digital node has no voltage", span).with_help(help)
 }

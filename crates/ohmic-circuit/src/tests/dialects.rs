@@ -531,7 +531,7 @@ fn what_is_not_supported_is_named() {
         (Pspice, ".data set x", ".data"),
         (Pspice, ".alter", ".alter"),
         (Hspice, ".lib part.lib", ".lib"),
-        (Pspice, "U1 INV(1) a b c d e f", "digital devices `U`"),
+        (Pspice, "U1 RAM(2,4) p g a b c d e f", "ram"),
         (Pspice, "T1 a 0 b 0 LEN=1 R=1 L=1u C=1n", "len"),
         (Hspice, "T1 a 0 b 0 Z0=50 TD=1n L=2", "l"),
         (Hspice, "U1 a 0 b 0 m L=1", "lines `U` of HSPICE"),

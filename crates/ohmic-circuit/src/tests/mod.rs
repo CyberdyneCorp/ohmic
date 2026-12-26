@@ -9,6 +9,7 @@ mod commands;
 mod context;
 mod diagnostics;
 mod dialects;
+mod digital;
 mod draws;
 mod elements;
 mod files;
