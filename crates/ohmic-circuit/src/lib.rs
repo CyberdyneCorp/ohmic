@@ -23,6 +23,7 @@ mod report;
 mod request;
 mod scope;
 mod source;
+mod vendor_model;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

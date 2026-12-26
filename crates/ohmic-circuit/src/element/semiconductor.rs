@@ -1,6 +1,8 @@
 //! `D`, `Q`, `J`, `M`, `S` and `W`.
 
-use ohmic_base::Unknown;
+use std::sync::Arc;
+
+use ohmic_base::{Dialect, Unknown};
 use ohmic_device::{ElementKind, ModelCard, ParamValue};
 use ohmic_syntax::Word;
 
@@ -8,6 +10,7 @@ use super::{Accepted, Parts};
 use crate::code;
 use crate::elaborate::Elaborator;
 use crate::link::Link;
+use crate::vendor_model::smooth_switch;
 
 /// What tells the semiconductor devices apart.
 struct Shape {
@@ -135,12 +138,6 @@ impl Elaborator {
             }
             params.set("area", ParamValue::Number(area));
         }
-        let sizes = self.scopes.card_sizes.get(&model.name).copied().unwrap_or_default();
-        for (name, size) in ["l", "w"].into_iter().zip(sizes) {
-            if let Some(size) = size.filter(|_| params.get(name).is_none()) {
-                params.set(name, ParamValue::Number(size));
-            }
-        }
         self.multiply(&parts, &mut params)?;
         self.finish(parts, kind, &terminals, Some(model), params, Link::None)
     }
@@ -200,6 +197,8 @@ impl Elaborator {
         };
         let model = self.next_word(&mut parts)?;
         let model = self.scopes.model(parts.scope, &model, &models)?;
+        let is_ltspice = self.scopes.dialect == Dialect::Ltspice;
+        let model = if is_ltspice { Arc::new(smooth_switch(&model)) } else { model };
         let params = self.params(&mut parts, &SWITCH)?;
         if self.scopes[parts.scope].multiplier != 1.0 {
             let message = "a switch cannot be part of a subcircuit with a multiplier `m`";

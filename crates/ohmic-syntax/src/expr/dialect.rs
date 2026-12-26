@@ -31,8 +31,7 @@ pub(super) fn operators(dialect: Dialect) -> Operators {
 /// The meaning of `**`.
 pub(super) fn power(dialect: Dialect) -> Binary {
     match dialect {
-        Dialect::Ngspice | Dialect::Hspice => Binary::Power,
-        Dialect::Pspice => Binary::AbsolutePower,
+        Dialect::Ngspice | Dialect::Hspice | Dialect::Pspice => Binary::Power,
         Dialect::Ltspice => Binary::RealPower,
     }
 }

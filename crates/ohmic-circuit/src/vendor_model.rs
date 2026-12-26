@@ -1,0 +1,252 @@
+//! What `.model` statements of `PSpice`, `LTspice` and HSPICE say beyond those
+//! of ngspice: models derived from others, tolerances, temperatures and sizes.
+
+use std::sync::Arc;
+
+use ohmic_base::Dialect;
+use ohmic_device::{ModelCard, ParamSet, ParamValue};
+use ohmic_syntax::{Command, Value, Word};
+
+use crate::args::{Flat, Positional};
+use crate::code;
+use crate::model::built_in;
+use crate::scope::{ScopeId, Scopes};
+
+/// What a card gives to the elements that use it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct CardDefaults {
+    temperature: Option<ModelTemperature>,
+    /// Length and width of a transistor.
+    sizes: [Option<f64>; 2],
+}
+
+impl CardDefaults {
+    /// Sets the parameters that an element with a card of `kind` does not give.
+    pub(crate) fn apply(&self, kind: &str, params: &mut ParamSet) {
+        for (name, size) in ["l", "w"].into_iter().zip(self.sizes) {
+            if let Some(size) = size.filter(|_| params.get(name).is_none()) {
+                params.set(name, ParamValue::Number(size));
+            }
+        }
+        if let Some(temperature) = self.temperature {
+            temperature.apply(kind, params);
+        }
+    }
+}
+
+/// The temperature that a model card of `PSpice` sets for its elements.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ModelTemperature {
+    /// `t_measured`: that of the measured parameters, which is `tnom`.
+    Nominal(f64),
+    /// `t_abs`, in degrees Celsius.
+    Fixed(f64),
+    /// `t_rel_global`: the distance from the circuit.
+    Offset(f64),
+}
+
+impl ModelTemperature {
+    /// Gives an element the temperature of its model, unless it has its own.
+    /// At absolute zero, as `PSpice` libraries write it, a resistor has no noise.
+    fn apply(self, kind: &str, params: &mut ParamSet) {
+        if params.get("temp").is_some() || params.get("dtemp").is_some() {
+            return;
+        }
+        let (name, value) = match self {
+            Self::Fixed(celsius) if kind == "r" && celsius <= -273.0 => ("noisy", 0.0),
+            Self::Fixed(celsius) => ("temp", celsius),
+            Self::Offset(kelvin) => ("dtemp", kelvin),
+            Self::Nominal(_) => return,
+        };
+        params.set(name, ParamValue::Number(value));
+    }
+}
+
+impl Scopes {
+    /// Reads a parameter that means something else than in ngspice. Returns
+    /// `None` for any other, and whether it was free of errors.
+    pub(crate) fn vendor_parameter(
+        &mut self,
+        scope: ScopeId,
+        kind: &str,
+        (name, values): (&Word, &[Value]),
+        params: &mut ParamSet,
+        defaults: &mut CardDefaults,
+    ) -> Option<bool> {
+        let text = name.text.as_str();
+        if text.starts_with("t_") {
+            let given = self.model_temperature(scope, name, values, defaults.temperature);
+            match given {
+                Some(ModelTemperature::Nominal(celsius)) => {
+                    params.set("tnom", ParamValue::Number(celsius));
+                }
+                Some(_) => defaults.temperature = given,
+                None => return Some(false),
+            }
+            return Some(true);
+        }
+        match (self.dialect, kind, text) {
+            (Dialect::Pspice, "c", "c") => {
+                let factor = self.single_number(scope, name, values);
+                params.set("cap", ParamValue::Number(factor.unwrap_or(1.0)));
+                Some(factor.is_some())
+            }
+            (Dialect::Ngspice, ..) => None,
+            (_, "nmos" | "pmos", "l" | "w") => {
+                let size = self.single_number(scope, name, values);
+                defaults.sizes[usize::from(text == "w")] = size;
+                Some(size.is_some())
+            }
+            _ => None,
+        }
+    }
+
+    /// The type of a model, and the model that `ako:name` derives it from. The
+    /// type may be left out then, and may come before or after.
+    pub(crate) fn kind_and_base(
+        &mut self,
+        scope: ScopeId,
+        name: &str,
+        rest: &mut Positional,
+        command: &Command,
+    ) -> Option<(Word, Option<Arc<ModelCard>>)> {
+        const AKO: &str = "ako:";
+        let (mut kind, mut reference) = (None, None);
+        while let Some(Value::Word(word)) = rest.peek(0).cloned() {
+            let place = if word.text.starts_with(AKO) { &mut reference } else { &mut kind };
+            if place.is_some() {
+                break;
+            }
+            *place = Some(word);
+            rest.next();
+        }
+        let base = match reference {
+            Some(Word { text, span }) => {
+                let base = Word { text: text[AKO.len()..].to_owned(), span };
+                let Some(id) = self.model_scope(scope, &base.text) else {
+                    let message = format!("the model `{}` is not defined", base.text);
+                    self.error(code::UNKNOWN_MODEL, message, base.span);
+                    return None;
+                };
+                Some((self.card(id, &base.text)?, base))
+            }
+            None => None,
+        };
+        let Some(kind) = kind else {
+            if let Some((card, base)) = base {
+                return Some((Word { text: card.kind.clone(), span: base.span }, Some(card)));
+            }
+            let message = format!("the model `{name}` needs a type, such as `d` or `nmos`");
+            self.error(code::BAD_COMMAND, message, command.name.span);
+            return None;
+        };
+        if let Some((card, base)) = &base {
+            let known = built_in(&kind.text).unwrap_or(&kind.text);
+            if !self.has_kind(card, base, &[known]) {
+                return None;
+            }
+        }
+        Some((kind, base.map(|(card, _)| card)))
+    }
+
+    /// Removes the tolerances `dev` and `lot` of `PSpice`, with a warning.
+    pub(crate) fn drop_tolerances(&mut self, flat: &mut Flat<'_>) {
+        if !self.dialect.reads_pspice_models() {
+            return;
+        }
+        let is_tolerance = |name: &str| {
+            let name = name.split('/').next().unwrap_or(name);
+            matches!(name, "dev" | "lot")
+        };
+        let mut found = Vec::new();
+        let mut takes_value = false;
+        flat.positional.retain(|value| {
+            let keyword = matches!(value, Value::Word(word) if is_tolerance(&word.text));
+            if keyword {
+                found.push(value.span());
+            }
+            let dropped = keyword || takes_value;
+            takes_value = keyword;
+            !dropped
+        });
+        flat.assigned.retain(|(key, _)| {
+            let keyword = is_tolerance(&key.name.text);
+            if keyword {
+                found.push(key.name.span);
+            }
+            !keyword
+        });
+        if let Some(span) = found.into_iter().min_by_key(|span| span.start) {
+            let message = "the tolerances `dev` and `lot` have no effect: the nominal values are \
+                           used";
+            self.warn(code::INFORMATION_IGNORED, message, span);
+        }
+    }
+
+    /// The one number that `name` must have.
+    fn single_number(&mut self, scope: ScopeId, name: &Word, values: &[Value]) -> Option<f64> {
+        if let [value] = values {
+            return self.number(scope, value);
+        }
+        let message = format!("`{}` takes one value", name.text);
+        self.error(code::BAD_VALUE, message, name.span);
+        None
+    }
+
+    /// Reads `t_measured`, `t_abs`, `t_rel_global` or `t_rel_local`. `base` is
+    /// the temperature of the model that this one is derived from.
+    fn model_temperature(
+        &mut self,
+        scope: ScopeId,
+        name: &Word,
+        values: &[Value],
+        base: Option<ModelTemperature>,
+    ) -> Option<ModelTemperature> {
+        let number = self.single_number(scope, name, values)?;
+        match (name.text.as_str(), base) {
+            ("t_measured", _) => Some(ModelTemperature::Nominal(number)),
+            ("t_abs", _) => Some(ModelTemperature::Fixed(number)),
+            ("t_rel_global", _) => Some(ModelTemperature::Offset(number)),
+            ("t_rel_local", Some(ModelTemperature::Fixed(base))) => {
+                Some(ModelTemperature::Fixed(base + number))
+            }
+            ("t_rel_local", Some(ModelTemperature::Offset(base))) => {
+                Some(ModelTemperature::Offset(base + number))
+            }
+            ("t_rel_local", _) => {
+                let message = "`t_rel_local` needs an `ako:` model with a temperature of its own";
+                self.error(code::BAD_VALUE, message, name.span);
+                None
+            }
+            (other, _) => {
+                let message = format!("there is no model parameter `{other}`");
+                self.error(code::UNKNOWN_PARAMETER, message, name.span);
+                None
+            }
+        }
+    }
+}
+
+/// A switch of `LTspice` with a negative hysteresis goes smoothly from one
+/// resistance to the other, like that of `PSpice`.
+pub(crate) fn smooth_switch(card: &ModelCard) -> ModelCard {
+    let (kind, names) = match card.kind.as_str() {
+        "sw" => ("vswitch", ["vt", "vh", "voff", "von"]),
+        "csw" => ("iswitch", ["it", "ih", "ioff", "ion"]),
+        _ => return card.clone(),
+    };
+    let [threshold, hysteresis, off, on] = names;
+    let half = match card.params.number(hysteresis) {
+        Some(half) if half < 0.0 => half,
+        _ => return card.clone(),
+    };
+    let middle = card.params.number(threshold).unwrap_or(0.0);
+    let mut params = ParamSet::default();
+    params.set("roff", ParamValue::Number(1e12));
+    params.set(off, ParamValue::Number(middle + half));
+    params.set(on, ParamValue::Number(middle - half));
+    for (name, value) in card.params.iter().filter(|(name, _)| !names[..2].contains(name)) {
+        params.set(name, value.clone());
+    }
+    ModelCard { kind: kind.to_owned(), params, ..card.clone() }
+}

@@ -224,6 +224,10 @@ fn values_in_passive_models_are_factors_in_pspice() {
     let body = "R1 a 0 rm 1k\nR2 a 0 1k\n.model rm RES(R=2)";
     let scale = |dialect| clean_as(dialect, body).spec("r1").params.number("scale");
     assert_eq!((scale(Pspice), scale(Ngspice)), (Some(2.0), None));
+    let body = "C1 a 0 cm 1u\nR1 a 0 1\nL1 a 0 lm 1u\n.model cm CAP(C=3)\n.model lm IND(L=4)";
+    let compiled = clean_as(Pspice, body);
+    let scale = |name: &str| compiled.spec(name).params.number("scale");
+    assert_eq!((scale("c1"), scale("l1")), (Some(3.0), Some(4.0)));
 }
 
 #[test]
@@ -250,6 +254,9 @@ fn transient_analyses_have_the_forms_of_their_program() {
     assert_eq!(times(Ltspice, ".tran 2"), (0.002, 2.0, false));
     assert_eq!(times(Ltspice, ".tran 0 2 0 1m uic"), (0.001, 2.0, true));
     assert_eq!(times(Pspice, ".TRAN 1m 2 SKIPBP"), (0.001, 2.0, true));
+    let compiled = compile_as(Pspice, "R1 a 0 1\n.TRAN/OP 1m 2");
+    assert_eq!(compiled.problems(), [("W0105", ".TRAN/OP".to_owned())]);
+    assert_eq!(compiled.elaborator.requests.analyses.len(), 1);
     assert_eq!(codes_as(Ngspice, "R1 a 0 1\n.tran 2"), ["E0703"]);
     assert_eq!(codes_as(Hspice, "R1 a 0 1\n.tran 1n 2n sweep x 1 2 1"), ["E0613"]);
 }
@@ -329,4 +336,58 @@ fn transistor_models_may_set_a_size() {
     let sizes =
         ["m1", "m2"].map(|name| ["l", "w"].map(|size| compiled.spec(name).params.number(size)));
     assert_eq!(sizes, [[Some(2e-6), Some(3e-6)], [Some(2e-6), Some(5e-6)]]);
+}
+
+#[test]
+fn expressions_of_pspice_read_gmin() {
+    let body = "R1 a 0 {GMIN*1e12}\n.options gmin=2e-12";
+    assert!((clean_as(Pspice, body).ohms("r1") - 2.0).abs() < 1e-12);
+    assert_eq!(clean_as(Pspice, "R1 a 0 {gmin}\n.param gmin=3").ohms("r1"), 3.0);
+    assert!(!codes_as(Ngspice, body).is_empty());
+}
+
+#[test]
+fn frequency_dependent_sources_are_named_in_the_error() {
+    for form in ["LAPLACE {V(a)} = {1/(1+s)}", "FREQ {V(a)} = (0,0,0) (1,1,1)"] {
+        let body = format!("R1 a 0 1\nR2 b 0 1\nE1 b 0 {form}");
+        assert_eq!(codes_as(Pspice, &body), ["E0613"], "{form}");
+    }
+}
+
+/// The rows of the guide that say "Error": the message or the marked text has
+/// the name of what is not supported.
+#[test]
+fn what_is_not_supported_is_named() {
+    for (dialect, statement, name) in [
+        (Hspice, "G1 a 0 VCCAP a 0 1p 2", "vccap"),
+        (Hspice, "B1 a 0 I='ddt(v(a))'", "ddt"),
+        (Hspice, ".data set x\n.enddata", ".data"),
+        (Hspice, ".alter", ".alter"),
+        (Hspice, ".lib part.lib", ".lib"),
+        (Pspice, "U1 INV(1) a b c d e f", "U"),
+        (Pspice, "T1 a 0 b 0 Z0=50 TD=1n", "`T`"),
+        (Pspice, "Z1 a b 0 m", "`Z`"),
+        (Pspice, "G1 a 0 VALUE={SDT(V(a))}", "sdt"),
+        (Pspice, "E1 b 0 CHEBYSHEV {V(a)} = LP (1 2) 1 50", "chebyshev"),
+        (Pspice, ".MC 5 TRAN V(a) YMAX", ".mc"),
+        (Pspice, ".WCASE TRAN V(a) YMAX", ".wcase"),
+        (Pspice, ".SAVEBIAS file OP", ".savebias"),
+        (Pspice, ".STEP D m(IS) 1 2 1", "model"),
+        (Ltspice, "A1 a 0 0 0 0 b 0 0 BUF", "buf"),
+        (Ltspice, "B1 a 0 I=idt(V(a))", "idt"),
+        (Ltspice, "B1 a 0 I=delay(V(a),1n)", "delay"),
+        (Ltspice, "I1 a 0 PULSE(0 1 0 1n 1n 1u 2u 10)", "number of pulses"),
+        (Ltspice, "I1 a 0 SINE(0 1 1k 0 0 0 10)", "sine"),
+        (Ltspice, "E1 b 0 a 0 laplace={1/(1+s)}", "laplace"),
+        (Ltspice, ".tran 1 startup", "startup"),
+        (Ltspice, ".tran 1 steady", "steady"),
+    ] {
+        let compiled = compile_as(dialect, &format!("R1 a 0 1\nR2 b 0 1\n{statement}"));
+        let is_named = compiled.diagnostics.iter().any(|found| {
+            let text = &compiled.text[found.span.start as usize..found.span.end as usize];
+            let is_in = |text: &str| text.to_lowercase().contains(&name.to_lowercase());
+            found.code.starts_with('E') && (is_in(&found.message) || is_in(text))
+        });
+        assert!(is_named, "{statement}: {:#?}", compiled.diagnostics);
+    }
 }

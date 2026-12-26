@@ -522,7 +522,7 @@ mod dialects {
         for (dialect, text, expected) in [
             (Ngspice, "(-2)^3", -8.0),
             (Hspice, "(-2)**3", -8.0),
-            (Pspice, "(-2)**3", 8.0),
+            (Pspice, "(-2)**3", -8.0),
             (Ltspice, "(-2)**3", -8.0),
             (Pspice, "(1)^(1)", 0.0),
             (Ltspice, "(2)^(0)", 1.0),

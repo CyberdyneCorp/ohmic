@@ -153,6 +153,16 @@ pub(crate) fn dot_keyword(card: &Card) -> Option<(Word, usize)> {
     Some((word, end))
 }
 
+/// Turns `.TRAN/OP` of `PSpice`, which also lists the operating point of every
+/// device, into `.TRAN`.
+fn without_details(name: Word, card: &Card, warnings: &mut Vec<Diagnostic>) -> Word {
+    let plain = name.text.strip_suffix("/op").filter(|_| card.dialect() == Dialect::Pspice);
+    let Some(plain) = plain.map(str::to_owned) else { return name };
+    let message = "`/OP` has no effect: there is no listing of operating points";
+    warnings.push(Diagnostic::warning(code::DETAILS_IGNORED, message, name.span));
+    Word { text: plain, span: name.span }
+}
+
 /// Parses a card that is not part of a block structure.
 pub(crate) fn parse_statement(
     card: &Card,
@@ -162,6 +172,7 @@ pub(crate) fn parse_statement(
         return element(card, warnings).map(Statement::Element);
     };
     let mut scanner = Scanner::new(card, end);
+    let name = without_details(name, card, warnings);
     match name.text.as_str() {
         "param" | "params" | "parameters" => scanner.definitions().map(Statement::Define),
         "csparam" => {

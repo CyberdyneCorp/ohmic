@@ -81,3 +81,16 @@ fn limits_of_hspice_sources_clip() {
     let body = "V1 a 0 0\nE1 b 0 VCVS a 0 3 MAX=2 MIN=-1\nR1 b 0 1\n.dc V1 -1 1 0.5";
     assert_eq!(column(&run("hspice", body), "v(b)"), [-1.0, -1.0, 0.0, 1.5, 2.0]);
 }
+
+#[test]
+fn switches_of_ltspice_reject_what_they_do_not_have() {
+    for extra in ["Lser=1n", "Vser=1", "Ilimit=2", "level=2"] {
+        let text = format!(
+            "test\n.options dialect=ltspice\nV1 a 0 1\nS1 a 0 a 0 m\n.model m SW(Vt=1 Vh=-0.5 {extra})\n.op\n.end\n"
+        );
+        let (session, loaded) = Session::parse(PathBuf::from("test.cir"), text, &[]);
+        let name = extra.split('=').next().unwrap().to_lowercase();
+        assert!(session.is_none(), "{extra}");
+        assert!(loaded.diagnostics.iter().any(|found| found.message.contains(&name)), "{extra}");
+    }
+}

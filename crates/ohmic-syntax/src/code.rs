@@ -25,6 +25,8 @@ pub const TEXT_AFTER_END: &str = "W0102";
 pub const TITLE_IS_STATEMENT: &str = "W0103";
 /// A parenthesis at the end of a statement is missing or left over.
 pub const LOOSE_PARENTHESIS: &str = "W0104";
+/// `/OP` of `PSpice` asks for a listing that is not made.
+pub const DETAILS_IGNORED: &str = "W0105";
 
 /// An expression has a syntax error.
 pub const EXPRESSION_SYNTAX: &str = "E0201";

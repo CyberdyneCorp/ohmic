@@ -33,7 +33,7 @@ impl Bend {
     /// The current that the bend adds at `voltage`.
     fn current(&self, voltage: Expr, span: Span) -> Expr {
         let number = |value| Expr::number(value, span);
-        let past = voltage.combine(Add, &number(self.volts * -1.0));
+        let past = voltage.combine(Add, &number(-self.volts));
         let line = |past: &Expr, shift: f64| {
             Expr::call("uramp", [past.clone().combine(Add, &number(shift))], span)
         };

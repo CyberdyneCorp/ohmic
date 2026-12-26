@@ -131,7 +131,7 @@ impl Elaborator {
                 }
             }
             Some("table") => self.table(parts).map(|expr| Some(Arc::new(expr))),
-            Some(form @ ("laplace" | "freq" | "and" | "nand" | "or" | "nor")) => {
+            Some(form @ ("laplace" | "freq" | "chebyshev" | "and" | "nand" | "or" | "nor")) => {
                 let message = format!("the `{form}` form of this source is not supported");
                 self.scopes.error(code::UNSUPPORTED, message, parts.span);
                 None

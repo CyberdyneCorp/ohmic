@@ -145,6 +145,7 @@ impl Elaborator {
             Some(celsius) => self.options.temperature = celsius + crate::CELSIUS,
             None => {}
         }
+        self.scopes.gmin = self.options.gmin;
         self.scopes.temperature = Some(self.options.temperature - crate::CELSIUS);
         self.scopes.forget_values(top);
         let mut parameters = self.scopes.evaluate_all(top);

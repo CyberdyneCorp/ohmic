@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Random, Span, Unknown};
-use ohmic_device::{ModelCard, SizeBin};
+use ohmic_device::{ModelCard, Options, SizeBin};
 use ohmic_syntax::code as syntax;
 use ohmic_syntax::{
     Command, Dialect, Environment, Expr, Function, Subcircuit, Symbol, Value, Word,
@@ -19,10 +19,10 @@ use crate::changes::Changes;
 use crate::code;
 use crate::context::LoadContext;
 use crate::draws::{Draws, Seed};
-use crate::model::ModelTemperature;
 use crate::outside::OutsideModels;
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
+use crate::vendor_model::CardDefaults;
 
 /// Index of a scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -115,11 +115,10 @@ pub(crate) struct Scopes {
     pub(crate) changes: Changes,
     pub(crate) context: LoadContext,
     pub(crate) dialect: Dialect,
-    /// The temperatures that model cards set, by the full name of the card.
-    pub(crate) card_temperatures: HashMap<String, ModelTemperature>,
-    /// Length and width of transistors that a card of another program sets,
-    /// by the full name of the card.
-    pub(crate) card_sizes: HashMap<String, [Option<f64>; 2]>,
+    /// The option `gmin`, which expressions of `PSpice` can read.
+    pub(crate) gmin: f64,
+    /// What cards give to their elements, by the full name of the card.
+    pub(crate) card_defaults: HashMap<String, CardDefaults>,
     /// The models being evaluated, to find one that is derived from itself.
     pub(crate) open_models: Vec<(ScopeId, String)>,
     /// What random functions start from.
@@ -153,8 +152,8 @@ impl Scopes {
             changes: Changes::default(),
             context: LoadContext::default(),
             dialect: Dialect::default(),
-            card_temperatures: HashMap::new(),
-            card_sizes: HashMap::new(),
+            gmin: Options::default().gmin,
+            card_defaults: HashMap::new(),
             open_models: Vec::new(),
             seed: Seed::default(),
             stopped: false,
@@ -566,7 +565,8 @@ impl Environment for Constants<'_> {
             return Some(Symbol::Constant(temperature));
         }
         if !self.scopes.has_parameter(self.scope, name) {
-            return None;
+            let is_option = name == "gmin" && self.scopes.dialect == Dialect::Pspice;
+            return is_option.then_some(Symbol::Constant(self.scopes.gmin));
         }
         let value = self.scopes.known(self.scope, name, self.draws);
         self.failed |= value.is_none();

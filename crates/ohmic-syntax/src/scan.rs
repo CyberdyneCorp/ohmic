@@ -310,11 +310,12 @@ impl<'a> Scanner<'a> {
         }))
     }
 
-    /// `TABLE {expression} = (x, y) ...` is the only place where `=` follows
-    /// something other than a word, and there it separates nothing.
+    /// `TABLE {expression} = (x, y) ...` and its relatives are the only place
+    /// where `=` follows something other than a word, and there it separates
+    /// nothing.
     fn misplaced_equals(&mut self, args: &[Arg]) -> Scanned<()> {
         if let [.., Arg::Value(Value::Word(table)), Arg::Value(Value::Expr(_))] = args
-            && table.text == "table"
+            && matches!(&*table.text, "table" | "laplace" | "freq" | "chebyshev")
         {
             self.take('=');
             return Ok(());
