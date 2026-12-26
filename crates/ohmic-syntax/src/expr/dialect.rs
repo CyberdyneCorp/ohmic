@@ -2,7 +2,7 @@
 
 use ohmic_base::{Diagnostic, Dialect, Span};
 
-use super::compile::{Compiled, Compiler, Operand, Symbol, exactly};
+use super::compile::{Compiled, Compiler, Operand, Symbol, exactly, wrong_count};
 use super::operator::{Binary, Unary};
 use super::random::Draw;
 
@@ -62,6 +62,7 @@ impl Compiler<'_> {
 
     fn hspice_call(&mut self, name: &str, arguments: &[Operand], span: Span) -> Option<Compiled> {
         Some(match name {
+            "agauss" | "gauss" | "aunif" | "unif" | "limit" => nominal(name, arguments, span),
             "sqrt" => self.one(name, arguments, span, |it, x| {
                 it.binary(Binary::SignedPower, x, Operand::Constant(0.5), span)
             }),
@@ -89,7 +90,7 @@ impl Compiler<'_> {
             // The parts of a number that is always real here.
             "m" => self.single(name, Unary::Abs, arguments, span),
             "r" => self.one(name, arguments, span, |_, x| x),
-            "img" => self.one(name, arguments, span, |_, _| Operand::Constant(0.0)),
+            "p" | "img" => self.one(name, arguments, span, |_, _| Operand::Constant(0.0)),
             _ => return None,
         })
     }
@@ -102,6 +103,7 @@ impl Compiler<'_> {
             "pwrs" => self.pair(name, Binary::SignedPower, arguments, span),
             "limit" => self.median(name, arguments, span),
             "u" => self.single(name, Unary::IsPositive, arguments, span),
+            "fabs" => self.single(name, Unary::Abs, arguments, span),
             "buf" => self.single(name, Unary::IsAboveHalf, arguments, span),
             "round" => self.single(name, Unary::Round, arguments, span),
             "inv" => self.one(name, arguments, span, |it, x| {
@@ -229,6 +231,16 @@ impl Compiler<'_> {
             let signed = it.binary(Binary::Multiply, sign, log, span);
             it.binary(Binary::Multiply, signed, Operand::Constant(factor), span)
         })
+    }
+}
+
+/// The nominal value of a distribution of HSPICE, which only varies in a Monte
+/// Carlo analysis. A multiplier may follow the other arguments.
+fn nominal(name: &str, arguments: &[Operand], span: Span) -> Compiled {
+    let fewest = if name.ends_with("gauss") { 3 } else { 2 };
+    match arguments {
+        [nominal, ..] if (fewest..=fewest + 1).contains(&arguments.len()) => Ok(nominal.clone()),
+        _ => Err(wrong_count(name, fewest, arguments.len(), span)),
     }
 }
 

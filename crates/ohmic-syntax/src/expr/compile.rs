@@ -417,7 +417,7 @@ pub(super) fn exactly<const N: usize>(
         .map_err(|arguments: Vec<Operand>| wrong_count(name, N, arguments.len(), span))
 }
 
-fn wrong_count(name: &str, expected: usize, found: usize, span: Span) -> Diagnostic {
+pub(super) fn wrong_count(name: &str, expected: usize, found: usize, span: Span) -> Diagnostic {
     let plural = if expected == 1 { "" } else { "s" };
     let message = format!("`{name}` takes {expected} argument{plural}, but {found} were given");
     Diagnostic::error(code::BAD_ARGUMENTS, message, span)

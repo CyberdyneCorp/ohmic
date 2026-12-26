@@ -199,11 +199,17 @@ impl Expr {
     /// Whether the expression itself draws a random number, as with `agauss`.
     #[must_use]
     pub fn draws(&self) -> bool {
-        let of_ltspice = |name| matches!(name, "gauss" | "flat" | "mc");
         self.nodes.iter().any(|node| match &node.kind {
             NodeKind::Call(name, arguments) => {
-                random::Draw::from_name(name, arguments.len()).is_some()
-                    || self.dialect == Dialect::Ltspice && of_ltspice(name.as_str())
+                let is_common = random::Draw::from_name(name, arguments.len()).is_some();
+                match self.dialect {
+                    // It takes the nominal values.
+                    Dialect::Hspice => false,
+                    Dialect::Ltspice => {
+                        is_common || matches!(name.as_str(), "gauss" | "flat" | "mc")
+                    }
+                    Dialect::Ngspice | Dialect::Pspice => is_common,
+                }
             }
             _ => false,
         })
