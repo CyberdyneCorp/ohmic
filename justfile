@@ -55,6 +55,12 @@ compare-ngspice *args:
     cargo build --locked --release -p ohmic-cli
     python3 tools/compare_ngspice.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
+# Compare the BSIM models with ngspice, e.g. `just compare-bsim ngspice-47/tests/bsim4 --filter nmos`.
+[group('test')]
+compare-bsim *args:
+    cargo build --locked --release -p ohmic-cli
+    python3 tools/compare_bsim.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
+
 # Write and simulate a netlist in the terminal interface, e.g. `just tui examples/rectifier.cir`.
 [group('run')]
 tui *deck:

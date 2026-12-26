@@ -29,4 +29,6 @@ ohmic serve
 
 Run `just` to list the development tasks, and `just ci` before sending a change.
 
-Licensed under MIT or Apache-2.0, at your option.
+Licensed under MIT or Apache-2.0, at your option. The crate `ohmic-bsim`, for the BSIM3 and BSIM4
+transistor models, also falls under the terms of the University of California, Berkeley, whose BSIM
+Research Group developed these models: see [its notice](crates/ohmic-bsim/NOTICE.md).

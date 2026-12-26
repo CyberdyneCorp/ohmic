@@ -43,14 +43,15 @@ Dependencies point down only.
 | 1 | `ohmic-results` | Tables, streaming sinks, raw files, CSV, decimation |
 | 1 | `ohmic-device` | The device trait, stamps, parameter descriptors, conformance tests |
 | 2 | `ohmic-models` | Built-in devices |
-| 3 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
-| 4 | `ohmic-engine` | Newton, integration, analyses |
-| 5 | `ohmic-measure` | `.meas`, Fourier, vector maths |
+| 3 | `ohmic-bsim` | BSIM3 and BSIM4, on the parts that `ohmic_models::kit` shares |
+| 4 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
+| 5 | `ohmic-engine` | Newton, integration, analyses |
+| 6 | `ohmic-measure` | `.meas`, Fourier, vector maths |
 | 2 | `ohmic-event` | Digital parts and bridges |
 | 3 | `ohmic-osdi` | Compiled Verilog-A models, an optional feature |
-| 6 | `ohmic-session` | Load, run, sweep, alter: the public library API |
-| 6 | `ohmic-control` | `.control` scripts |
-| 7 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
+| 7 | `ohmic-session` | Load, run, sweep, alter: the public library API |
+| 7 | `ohmic-control` | `.control` scripts |
+| 8 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
 | later | `ohmic-xspice`, `ohmic-rf`, `ohmic-capi`, `ohmic-py`, `ohmic-cider` | One milestone each |
 
 **Device contract.** A device returns its static current `f`, its charge `q`, and their
@@ -156,6 +157,7 @@ not edit the same files.
 | Solver | `linalg` | M1 |
 | Engine | `engine` | M1 |
 | Devices | `models` | M1 |
+| Foundry transistors | `bsim` | M3 |
 | Results | `results`, `measure` | M1 |
 | Terminal | `tui` | M1 |
 | Server | `server` | after M1 |
@@ -194,5 +196,6 @@ they stay out of distributions until their origin is confirmed.
 | Name | `ohmic` |
 | Licence | MIT OR Apache-2.0, as in Termite |
 | Load compiled Verilog-A models | Yes, as an optional feature |
-| BSIM and HiSIM licence terms, which a direct translation may inherit | Verilog-A route until reviewed |
+| BSIM3 and BSIM4 | Derived from Berkeley's code under its terms, all in `ohmic-bsim` |
+| HiSIM licence terms, which a direct translation may inherit | Verilog-A route until reviewed |
 | CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER last; the others left out |

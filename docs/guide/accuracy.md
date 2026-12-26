@@ -14,6 +14,7 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `method` | `trap` | Integration: `trap` or `gear` |
 | `maxord` | 2 | Highest order of integration, up to 6 with `gear` |
 | `moscharge` | `meyer` | Gate charge of level 1 MOS transistors: `meyer` as in ngspice, or `conserving` |
+| `wnflag` | 0 | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
 | `temp`, `tnom` | 27 °C | Circuit temperature, and the temperature at which model parameters hold |
 
 The defaults are those of ngspice, which has no `moscharge`. Other ngspice options have no effect and give a warning.

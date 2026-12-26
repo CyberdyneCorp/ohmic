@@ -80,7 +80,7 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Diode | `D1 anode cathode model [area]` |
 | Bipolar transistor | `Q1 c b e [substrate] model [area]` |
 | JFET | `J1 d g s model [area]` |
-| MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]` |
+| MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]`; more for [BSIM](#bsim3-and-bsim4) |
 | Digital device, bridge or code model | `A1 ports model`; see [digital parts](mixed-signal.md) |
 | Compiled Verilog-A model | `N1 nodes model [name=value ...]` |
 | Subcircuit | `X1 nodes name [parameter=value]` |
@@ -114,13 +114,46 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | `d` | Junction diode, level 1 |
 | `npn`, `pnp` | Gummel-Poon, level 1 |
 | `njf`, `pjf` | Shichman-Hodges, level 1 |
-| `nmos`, `pmos` | Shichman-Hodges, level 1 |
+| `nmos`, `pmos` | Shichman-Hodges, level 1, which is also the default. BSIM3 and BSIM4 are [not finished](#bsim3-and-bsim4) |
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
 | `r`, `c`, `l` | Passive elements with geometry and temperature coefficients |
 | `d_inverter`, `adc_bridge`, `gain`, ... | Code models for `A` elements; see [digital parts](mixed-signal.md) |
 
 Another level, or a parameter that the model does not have, is an error that names it. Ratings (`..._max`),
 `rth0`, `cth0` and data sheet entries such as `mfg` or `vceo` have no effect and give a warning.
+
+### BSIM3 and BSIM4
+
+Their equations are not finished: Ohmic reads these cards and elements, and then stops with an error.
+
+| `level` | Model | `version` |
+| --- | --- | --- |
+| 8, 49 | BSIM3 | 3.2, 3.2.2, 3.2.3, 3.2.4 or 3.3, which is the default |
+| 14, 54 | BSIM4 | 4.0 to 4.8, which is the default. 4.0 to 4.5 all mean 4.5 |
+
+Besides the parameters of level 1, the elements take:
+
+| Model | Parameters |
+| --- | --- |
+| Both | `delvto mulu0 dtemp acnqsmod` |
+| BSIM3 | `nqsmod geo` |
+| BSIM4 | `nf min sa sb sd sca scb scc sc rbdb rbsb rbpb rbps rbpd xgw ngcon trnqsmod rbodymod rgatemod geomod rgeomod delvt0`, from 4.7 `wnflag`, and from 4.8 `mult_i mult_q mult_fn` |
+
+### Models in bins
+
+An `M` element can name a BSIM model that is only defined in parts, each for a range of sizes:
+
+```spice
+M1 d g 0 0 nch w=2u l=0.5u
+.model nch.1 nmos level=54 lmin=0.1u lmax=1u wmin=1u wmax=10u ...
+.model nch.2 nmos level=54 lmin=1u lmax=10u wmin=1u wmax=10u ...
+```
+
+The rules are those of ngspice. The part after the last point is a number. A card needs all four limits,
+which belong to the bin and reach 1 nm further. Of several bins that fit, the last one in the netlist is
+taken. A model named `nch` itself goes first, and the innermost subcircuit that has either decides. The
+width is the whole `w`; with `.options wnflag=1` or `wnflag=1` on the element, a BSIM4 transistor uses `w/nf`.
+No bin for the size is an error.
 
 ## Settings
 

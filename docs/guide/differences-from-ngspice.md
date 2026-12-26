@@ -13,7 +13,9 @@ These are errors that name the statement, unless noted.
 - Elements `U`, `O`, `T`, `Y`, `P` (transmission lines) and `Z` (MESFET).
 - `N` elements, unless Ohmic is built to load [compiled Verilog-A models](compiled-models.md). That
   page also lists what differs from ngspice there.
-- MOSFET levels other than 1, and other levels of the diode, bipolar transistor and JFET.
+- MOSFET levels other than 1, and other levels of the diode, bipolar transistor and JFET. The netlist of
+  [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4) is read, but their equations are not finished: such a
+  transistor is an error.
 - Frequency-dependent sources: `laplace`, `freq` and `hertz`.
 - Capacitors and inductors whose value depends on voltages, currents or time, and `ddt()` in expressions.
 - Random functions such as `agauss()` in parameters; `ohmic sweep` varies elements at random.
@@ -28,6 +30,8 @@ These are errors that name the statement, unless noted.
 | `1k5` | Reads 1k | Error |
 | Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max`, `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
 | A parenthesis in the middle of a statement that closes nothing | Ignored | Error. At the end of a statement it is a warning, like one that is never closed |
+| BSIM `version` 3.0 and 3.1 | Older equations | Error |
+| `alter` of `l` or `w` of a transistor with a [binned model](netlist.md#models-in-bins) | Changes to another bin, or goes on without a fitting one | Error when the size leaves the bin |
 | `--param` or a sweep of a parameter that does not exist | | Error |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |
 
@@ -39,6 +43,7 @@ These are errors that name the statement, unless noted.
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
 | `dtemp` on a resistor whose value is an expression | Has no effect | Applied |
 | `pwr` of a port in a transient | The voltage can contain that of the source before it in the netlist | Only that of the port |
+| `temp` and `dtemp` of a BSIM transistor | BSIM4 reads `dtemp` and does not use it; the others are errors | Applied |
 | `trnoise`, `trrandom` | Other values in every run | The same values every time `ohmic` runs, other ones in every analysis of a script. At all `.step` points they are the same |
 | Statements after `.end` | Read | Not read, with a warning |
 | Bipolar excess phase `ptf` | Differs between AC and transient | One filter in every analysis |
