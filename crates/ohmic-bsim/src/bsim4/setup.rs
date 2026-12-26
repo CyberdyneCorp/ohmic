@@ -13,7 +13,7 @@ use super::oxide::Measurement;
 use super::size::Size;
 use super::sized::Sized;
 use crate::common::constants::{BOLTZMANN_VOLTAGE, CHARGE, VACUUM};
-use crate::common::{Polysilicon, above_three_eighths, exp_continued};
+use crate::common::{Notes, Polysilicon, above_three_eighths, exp_continued};
 use crate::version::Bsim4;
 
 /// Keeps the effects of stress away from zero.
@@ -64,6 +64,8 @@ pub(super) struct Setup<'a> {
     pub(super) k2ox: f64,
     /// Lowest effective bulk voltage.
     pub(super) lowest_bulk: f64,
+    /// Overlap of the gate for tunnelling into source and drain in metres.
+    pub(super) tunnelling: [f64; 2],
     /// Physical thickness of the oxide (m) and its capacitance (F/m²).
     pub(super) physical: f64,
     pub(super) physical_capacitance: f64,
@@ -75,10 +77,12 @@ impl<'a> Setup<'a> {
         card: &'a Card,
         instance: &Instance,
         heating: Heating,
+        notes: &mut Notes,
     ) -> SimResult<Self> {
         let size = Size::of(name, card, instance)?;
         let mut p = card.sized.at(size.inverse(card));
-        let resistances = Resistances::new(card, &size, &p, heating);
+        keep_in_range(&mut p, card, notes);
+        let resistances = Resistances::new(card, &size, &p, heating, notes);
         warm_up(&mut p, card, &size, heating);
         if !card.given.ndep && card.given.gamma1 {
             let doping = p.gamma1 * card.oxide.capacitance;
@@ -126,6 +130,7 @@ impl<'a> Setup<'a> {
             k1ox: 0.0,
             k2ox: 0.0,
             lowest_bulk: 0.0,
+            tunnelling: tunnelling_lengths(card, notes),
             physical: card.oxide.physical,
             physical_capacitance: card.oxide.physical_capacitance,
             size,
@@ -137,7 +142,7 @@ impl<'a> Setup<'a> {
         setup.vfbsd = setup.source_flat_band();
         setup.body_effect();
         setup.threshold();
-        setup.surroundings(instance);
+        setup.surroundings(instance, notes);
         setup.shift(instance);
         if let Some(measurement) = card.oxide.measurement {
             setup.physical = setup.physical_thickness(&measurement);
@@ -220,7 +225,7 @@ impl<'a> Setup<'a> {
     ///
     /// Berkeley's code also changes the mobility, but then overwrites it with
     /// the value without these effects. ngspice 47 does so in all versions.
-    fn surroundings(&mut self, instance: &Instance) {
+    fn surroundings(&mut self, instance: &Instance, notes: &mut Notes) {
         let card = self.card;
         if let Some(stress) = Stress::new(card, &self.size, instance, self.heating) {
             self.velocity *= stress.velocity;
@@ -229,7 +234,7 @@ impl<'a> Setup<'a> {
             self.eta0 += stress.barrier;
         }
         if card.well.active {
-            let nearness = well_nearness(card, &self.size, instance);
+            let nearness = well_nearness(card, &self.size, instance, notes);
             self.vth0 += self.p.kvth0we * nearness;
             self.k2 += self.p.k2we * nearness;
         }
@@ -356,7 +361,7 @@ struct Resistances {
 }
 
 impl Resistances {
-    fn new(card: &Card, size: &Size, p: &Sized, heating: Heating) -> Self {
+    fn new(card: &Card, size: &Size, p: &Sized, heating: Heating, notes: &mut Notes) -> Self {
         let lowest = &card.channel;
         let warm = |ohms: f64| {
             if card.choices.temperature == 0 {
@@ -366,6 +371,15 @@ impl Resistances {
             }
         };
         let width = (size.weff_cj * 1e6).powf(p.wr);
+        let used = if card.choices.outer_resistance {
+            let source = [("rsw", p.rsw), ("rswmin", lowest.rswmin)];
+            [source, [("rdw", p.rdw), ("rdwmin", lowest.rdwmin)]].concat()
+        } else {
+            vec![("rdsw", p.rdsw), ("rdswmin", lowest.rdswmin)]
+        };
+        for (name, ohms) in used {
+            notes.at_least(name, if ohms < 0.0 { ohms } else { warm(ohms) }, 0.0);
+        }
         // For one finger, as the current of the channel is.
         let both = [p.rdsw, lowest.rdswmin].map(|ohms| (warm(ohms) / width).max(0.0));
         let one = |ohms: [f64; 2]| ohms.map(|ohms| warm(ohms).max(0.0) / (width * size.fingers));
@@ -375,6 +389,46 @@ impl Resistances {
             drain: one([p.rdw, lowest.rdwmin]),
         }
     }
+}
+
+/// Moves parameters outside their range to its end.
+fn keep_in_range(p: &mut Sized, card: &Card, notes: &mut Notes) {
+    let fields = [
+        ("prwg", &mut p.prwg, 0.0),
+        ("ucs", &mut p.ucs, 0.0),
+        ("eu", &mut p.eu, 0.0),
+        ("a2", &mut p.a2, 0.01),
+        ("ckappas", &mut p.ckappas, 0.02),
+        ("ckappad", &mut p.ckappad, 0.02),
+    ];
+    for (name, field, least) in fields {
+        *field = notes.at_least(name, *field, least);
+    }
+    // A share above one is not possible, and then does not depend on the gate.
+    if p.a2 > 1.0 {
+        let message = format!("`a2` = {} is above 1, so it is set to 1 and `a1` to 0", p.a2);
+        notes.add("a2", message);
+        (p.a1, p.a2) = (0.0, 1.0);
+    }
+    let given = &card.given;
+    if given.k1 || given.k2 {
+        return;
+    }
+    for (name, volts, is_given) in [("vbm", p.vbm, true), ("vbx", p.vbx, given.vbx)] {
+        if is_given && volts > 0.0 {
+            notes
+                .add(name, format!("`{name}` = {volts} must not be positive, so its sign changes"));
+        }
+    }
+}
+
+/// `dlcig` and `dlcigd`, which may be negative before version 4.8.
+fn tunnelling_lengths(card: &Card, notes: &mut Notes) -> [f64; 2] {
+    let given = card.offsets.tunnelling;
+    if card.release < Bsim4::V4_8 || card.choices.gate_current == 0 {
+        return given;
+    }
+    [notes.at_least("dlcig", given[0], 0.0), notes.at_least("dlcigd", given[1], 0.0)]
 }
 
 /// Brings the parameters to the temperature of the transistor.
@@ -394,8 +448,7 @@ fn warm_up(p: &mut Sized, card: &Card, size: &Size, heating: Heating) {
     } else {
         p.vsat * (1.0 - p.at * rise)
     };
-    p.ucs = (p.ucs * ratio.powf(p.ucste)).max(0.0);
-    p.eu = p.eu.max(0.0);
+    p.ucs *= ratio.powf(p.ucste);
     if p.u0 > 1.0 {
         p.u0 /= 1e4;
     }
@@ -460,7 +513,7 @@ impl Stress {
 }
 
 /// How strongly the edge of the well changes the doping.
-fn well_nearness(card: &Card, size: &Size, instance: &Instance) -> f64 {
+fn well_nearness(card: &Card, size: &Size, instance: &Instance, notes: &mut Notes) -> f64 {
     let around = &instance.surroundings;
     let mut integrals = around.well.map(|value| value.unwrap_or(0.0));
     let distance = around.well_distance;
@@ -476,7 +529,12 @@ fn well_nearness(card: &Card, size: &Size, instance: &Instance) -> f64 {
             (integral(20.0, distance) - integral(20.0, far)) / width,
         ];
     }
-    let [a, b, c] = integrals.map(|value| value.max(0.0));
+    if distance < 0.0 {
+        notes.add("sc", format!("`sc` = {distance} is negative, so it has no effect"));
+    }
+    let [a, b, c] = integrals;
+    let [a, b, c] =
+        [("sca", a), ("scb", b), ("scc", c)].map(|(name, value)| notes.at_least(name, value, 0.0));
     a + card.well.web * b + card.well.wec * c
 }
 

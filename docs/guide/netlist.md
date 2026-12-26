@@ -148,7 +148,7 @@ A BSIM3 card selects its equations with these parameters. Any other value is an 
 | `acm` | 0, 1, 2, 3, 11, 12, 13; with 12, `calcacm=1` works out the sizes that the element does not give |
 
 Parameters that BSIM3 does not have give a warning. With `paramchk=1`, a few doubtful values are replaced
-as in ngspice, with a warning.
+as in ngspice, with a warning. `pb`, `pbsw` and `pbswg` below 0.1 V and negative `js` and `jsw` always are.
 
 A BSIM4 card selects its equations with these parameters. Any other value is an error:
 
@@ -166,7 +166,9 @@ A BSIM4 card selects its equations with these parameters. Any other value is an 
 | `trnqsmod`, `acnqsmod` | 0 (default), 1. The first acts in `.tran` only, the second in small-signal analyses only |
 | `mtrlmod`, `mtrlcompatmod`, `wpemod`, `permod` | 0, 1 |
 
-Parameters that BSIM4 or the given version does not have give a warning.
+Parameters that BSIM4 or the given version does not have give a warning. So does a value that is out of range and
+therefore replaced, such as `njs=0.01`. Each parameter is reported once for a card, when the netlist is read: later
+changes by `alter` or a temperature sweep are not reported. `nf` can be 1 to 100000.
 
 ### Models in bins
 

@@ -11,7 +11,7 @@ use ohmic_models::kit::{CELSIUS, Reader};
 use super::names::{normalised, too_new};
 use super::oxide::Oxide;
 use super::sized::{Defaults, SizedCard};
-use crate::common::{Partition, note_card};
+use crate::common::{Notes, Partition, note_card};
 use crate::version::Bsim4;
 
 /// A parsed card.
@@ -221,6 +221,7 @@ pub(super) struct BodyNetwork {
 /// and the edge at the gate.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct JunctionCard {
+    pub(super) names: &'static JunctionNames,
     /// Saturation current in A/m² and A/m.
     pub(super) saturation: [f64; 3],
     pub(super) emission: f64,
@@ -230,10 +231,10 @@ pub(super) struct JunctionCard {
     pub(super) capacitance: [f64; 3],
     pub(super) potential: [f64; 3],
     pub(super) grading: [f64; 3],
-    /// Currents in amperes beyond which the exponentials become straight.
+    /// Currents in amperes, zero or more, beyond which the exponentials become straight.
     pub(super) forward_limit: f64,
     pub(super) reverse_limit: f64,
-    /// Factor and voltage of the breakdown.
+    /// Factor and voltage of the breakdown, zero or more.
     pub(super) breakdown_factor: f64,
     pub(super) breakdown: f64,
     /// Trap-assisted tunnelling: current density, emission, its change with
@@ -306,12 +307,14 @@ impl Card {
         Self::parse(name, &normalised(card, release), release, |_| ())
     }
 
-    /// Like [`Self::read`], and adds the parameters without an effect to `warnings`.
+    /// Like [`Self::read`]. Adds the parameters without an effect to `warnings`,
+    /// and the values that are replaced to `notes`.
     pub(super) fn read_first(
         spec: &ElementSpec,
         card: &ModelCard,
         release: Bsim4,
         warnings: &mut Vec<BuildWarning>,
+        notes: &mut Notes,
     ) -> SimResult<Self> {
         let seen = normalised(card, release);
         let parsed = Self::parse(&spec.name, &seen, release, |reader| {
@@ -319,6 +322,11 @@ impl Card {
         })?;
         warnings.extend(too_new(spec, card, release));
         warnings.extend(without_effect(spec, &seen));
+        for (name, taken) in parsed.limited() {
+            if let Some(given) = seen.params.number(name) {
+                notes.compare(name, given, taken);
+            }
+        }
         Ok(parsed)
     }
 
@@ -357,7 +365,10 @@ impl Card {
             channel: ChannelCard::read(r)?,
             contacts: Contacts::read(r)?,
             body: BodyNetwork::read(r, card)?,
-            junctions: [JunctionCard::read(r, &SOURCE)?, JunctionCard::read(r, &DRAIN)?],
+            junctions: [
+                JunctionCard::read(r, &SOURCE, choices.diode, release)?,
+                JunctionCard::read(r, &DRAIN, choices.diode, release)?,
+            ],
             junction_heating: [
                 [r.or(&["tcj"], 0.0)?, r.or(&["tpb"], 0.0)?],
                 [r.or(&["tcjsw"], 0.0)?, r.or(&["tpbsw"], 0.0)?],
@@ -371,6 +382,26 @@ impl Card {
         };
         at_end(&reader);
         Ok(parsed)
+    }
+
+    /// The parameters with a limited range, and the values that are used.
+    fn limited(&self) -> impl Iterator<Item = (&'static str, f64)> {
+        let noise = &self.noise;
+        let others = [
+            ("jtweff", self.tunnelling_width),
+            ("lc", self.channel.lc),
+            ("rsh", self.contacts.rsh),
+            ("wlod", self.stress.width),
+            ("kvsat", self.stress.velocity),
+            ("ntnoi", noise.ntnoi),
+            ("tnoia", noise.tnoia),
+            ("tnoib", noise.tnoib),
+            ("tnoic", noise.tnoic),
+            ("rnoia", noise.rnoia),
+            ("rnoib", noise.rnoib),
+            ("rnoic", noise.rnoic),
+        ];
+        self.junctions.iter().flat_map(JunctionCard::limited).chain(others)
     }
 }
 
@@ -541,7 +572,7 @@ impl Contacts {
             xgw: r.or(&["xgw"], 0.0)?,
             xgl: r.or(&["xgl"], 0.0)?,
             ngcon: r.choice(&["ngcon"], &[1, 2])?,
-            rsh: r.or(&["rsh"], 0.0)?,
+            rsh: r.or(&["rsh"], 0.0)?.max(0.0),
             dmcg: r.or(&["dmcg"], 0.0)?,
             dmci: r.or(&["dmci"], 0.0)?,
             dmdg: r.or(&["dmdg"], 0.0)?,
@@ -591,12 +622,13 @@ impl BodyNetwork {
 }
 
 /// The names of the parameters of one junction.
-struct JunctionNames {
+#[derive(Debug)]
+pub(super) struct JunctionNames {
     saturation: [&'static str; 3],
     emission: &'static str,
     growth: &'static str,
-    capacitance: [&'static str; 3],
-    potential: [&'static str; 3],
+    pub(super) capacitance: [&'static str; 3],
+    pub(super) potential: [&'static str; 3],
     grading: [&'static str; 3],
     forward_limit: &'static str,
     reverse_limit: &'static str,
@@ -646,7 +678,13 @@ const DRAIN: JunctionNames = JunctionNames {
 };
 
 impl JunctionCard {
-    fn read(r: &mut Reader<'_>, names: &JunctionNames) -> SimResult<Self> {
+    /// Reads the junction with these `names`, for `diomod` of `diode`.
+    fn read(
+        r: &mut Reader<'_>,
+        names: &'static JunctionNames,
+        diode: i32,
+        release: Bsim4,
+    ) -> SimResult<Self> {
         /// Three parameters with their defaults.
         fn three(
             r: &mut Reader<'_>,
@@ -660,24 +698,57 @@ impl JunctionCard {
         if tunnelling_voltage.iter().any(|&volts| volts < 0.0) {
             return Err(r.error(format!("`{}` must be zero or more", names.tunnelling_voltage[0])));
         }
+        // Version 4.5 takes the default in place of zero and less, later ones zero.
+        let mut above_zero = |name, default| -> SimResult<f64> {
+            let value = r.or(&[name], default)?;
+            let least = if release == Bsim4::V4_5 { default } else { 0.0 };
+            Ok(if value > 0.0 { value } else { least })
+        };
+        let forward_limit = above_zero(names.forward_limit, 0.1)?;
+        let reverse_limit = above_zero(names.reverse_limit, 0.1)?;
+        let breakdown = above_zero(names.breakdown, 10.0)?;
+        let breakdown_factor = above_zero(names.breakdown_factor, 1.0)?;
+        // With `diomod=0` that version takes a factor of zero as it is.
+        let is_off = diode == 0 && r.number(&[names.breakdown_factor])? == Some(0.0);
         Ok(Self {
-            saturation: three(r, names.saturation, [1e-4, 0.0, 0.0])?,
+            names,
+            saturation: three(r, names.saturation, [1e-4, 0.0, 0.0])?.map(|value| value.max(0.0)),
             emission: r.or(&[names.emission], 1.0)?.max(0.1),
             growth: r.or(&[names.growth], 3.0)?,
             // Only that of the sidewall may not be negative.
             capacitance: [capacitance[0], capacitance[1].max(0.0), capacitance[2]],
             potential: three(r, names.potential, [1.0; 3])?.map(|volts| volts.max(0.1)),
             grading: three(r, names.grading, [0.5, 0.33, 0.33])?.map(|power| power.min(0.99)),
-            forward_limit: r.or(&[names.forward_limit], 0.1)?,
-            reverse_limit: r.or(&[names.reverse_limit], 0.1)?,
-            breakdown_factor: r.or(&[names.breakdown_factor], 1.0)?,
-            breakdown: r.or(&[names.breakdown], 10.0)?,
+            forward_limit,
+            reverse_limit,
+            breakdown_factor: if is_off { 0.0 } else { breakdown_factor },
+            breakdown,
             tunnelling: three(r, names.tunnelling, [0.0; 3])?,
             tunnelling_emission: three(r, names.tunnelling_emission, [20.0; 3])?,
             tunnelling_emission_heating: three(r, names.tunnelling_emission_heating, [0.0; 3])?,
             tunnelling_growth: three(r, names.tunnelling_growth, [0.02; 3])?,
             tunnelling_voltage,
         })
+    }
+
+    /// The parameters with a limited range, and the values that are used.
+    fn limited(&self) -> impl Iterator<Item = (&'static str, f64)> {
+        let names = self.names;
+        let triples = [
+            (names.saturation, self.saturation),
+            (names.capacitance, self.capacitance),
+            (names.potential, self.potential),
+            (names.grading, self.grading),
+        ];
+        let single = [
+            (names.emission, self.emission),
+            (names.forward_limit, self.forward_limit),
+            (names.reverse_limit, self.reverse_limit),
+            (names.breakdown_factor, self.breakdown_factor),
+            (names.breakdown, self.breakdown),
+        ];
+        let triples = triples.into_iter().flat_map(|(names, values)| names.into_iter().zip(values));
+        triples.chain(single)
     }
 }
 

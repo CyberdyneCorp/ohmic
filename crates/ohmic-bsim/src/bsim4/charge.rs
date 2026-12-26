@@ -211,7 +211,7 @@ impl Overlap {
         let one = |overlap: f64, light: f64, kappa: f64| Self {
             fixed: (overlap + p.cf) * width,
             light: (card.choices.charge != 0 && light != 0.0)
-                .then(|| LightlyDoped { farads: light * width, scale: kappa.max(0.02) }),
+                .then_some(LightlyDoped { farads: light * width, scale: kappa }),
         };
         [one(card.overlap[0], p.cgsl, p.ckappas), one(card.overlap[1], p.cgdl, p.ckappad)]
     }

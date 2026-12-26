@@ -16,7 +16,7 @@ use super::noise::NoiseLaw;
 use super::resistance::{BodyResistance, GateResistance, OuterResistance};
 use super::setup::Setup;
 use super::tunnel::{BandToBand, Oxide};
-use crate::common::{Charges, GATE, Mode, from_drain};
+use crate::common::{Charges, GATE, Mode, Notes, from_drain};
 
 /// The laws, for one size and temperature.
 #[derive(Clone, Debug)]
@@ -74,21 +74,24 @@ impl Laws {
         card: &Card,
         instance: &Instance,
         heating: Heating,
+        notes: &mut Notes,
     ) -> SimResult<Self> {
-        let setup = Setup::new(name, card, instance, heating)?;
-        let diffusions = Diffusion::both(name, card, &setup.size, instance)?;
-        let junction = |end: usize| Junction::new(&setup, &card.junctions[end], &diffusions[end]);
+        let setup = Setup::new(name, card, instance, heating, notes)?;
+        let diffusions = Diffusion::both(name, card, &setup.size, instance, notes)?;
+        let mut junction =
+            |end: usize| Junction::new(&setup, &card.junctions[end], &diffusions[end], notes);
+        let junctions = [junction(0), junction(1)];
         Ok(Self {
             channel: Channel::new(&setup),
             oxide: Oxide::new(&setup),
             band_to_band: BandToBand::both(&setup),
-            junctions: [junction(0), junction(1)],
+            junctions,
             channel_charge: ChannelCharge::new(&setup),
             overlaps: Overlap::both(&setup),
             bulk_overlap: card.overlap[2] * setup.size.leff_cv * setup.size.fingers,
             series: diffusions.map(|side| side.conductance()),
             outer: OuterResistance::new(&setup),
-            gate: GateResistance::new(&setup, instance),
+            gate: GateResistance::new(&setup, instance, notes),
             body: BodyResistance::new(&setup, instance),
             noise: NoiseLaw::new(&setup),
             diffusions,

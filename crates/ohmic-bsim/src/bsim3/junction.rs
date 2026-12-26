@@ -8,7 +8,7 @@ use ohmic_models::kit::{Depletion, Dual, Heating};
 use super::card::{JunctionCard, JunctionPart};
 use super::diffusion::Region;
 use super::size::saturation_growth;
-use crate::common::constants::BOLTZMANN_VOLTAGE;
+use crate::common::{Notes, constants::BOLTZMANN_VOLTAGE};
 
 /// Exponent above which a junction without `ijth` continues along the tangent,
 /// so that no bias overflows.
@@ -39,6 +39,19 @@ pub(super) struct Junction {
     knee: f64,
     /// Bottom, edge, and edge at the gate.
     layers: [Depletion; 3],
+}
+
+impl JunctionCard {
+    /// Tells which values of the card are replaced.
+    pub(super) fn limited(&self, notes: &mut Notes) {
+        let parts = [("pb", self.bottom), ("pbsw", self.edge), ("pbswg", self.gate_edge)];
+        for (name, part) in parts {
+            notes.compare(name, part.potential, part.potential.max(0.1));
+        }
+        for (name, density) in [("js", self.saturation), ("jsw", self.edge_saturation)] {
+            notes.compare(name, density, density.max(0.0));
+        }
+    }
 }
 
 impl JunctionPart {

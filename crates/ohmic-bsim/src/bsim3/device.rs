@@ -5,8 +5,8 @@
 
 use ohmic_base::{SimResult, StateSlot, Unknown};
 use ohmic_device::{
-    BuildWarning, ChargeSlot, DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options,
-    Stamps, Tunable,
+    ChargeSlot, DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Stamps,
+    Tunable,
 };
 use ohmic_models::kit::{
     Controls, Dual, NoiseList, Series, Star, Totals, Written, report, same_nodes,
@@ -24,7 +24,7 @@ use super::junction::Junction;
 use super::noise::Source;
 use super::size::Size;
 use crate::common::{
-    Adjustable, BULK, Charges, DRAIN, GATE, Mode, bulk_voltages, from_bulk, from_drain,
+    Adjustable, BULK, Charges, DRAIN, GATE, Mode, Notes, bulk_voltages, from_bulk, from_drain,
 };
 use crate::version::{Bsim3, Version};
 
@@ -150,22 +150,17 @@ impl Transistor {
     }
 
     /// Notes values of the card that are replaced for this size.
-    pub(super) fn note_corrections(
-        &self,
-        spec: &ElementSpec,
-        warnings: &mut Vec<BuildWarning>,
-    ) -> SimResult<()> {
-        let heating = self.instance.temperature.heating(&self.name, self.card.nominal)?;
-        let size = Size::as_given(&self.name, &self.card, &self.instance.channel, heating)?;
-        warnings.extend(checks::corrections(&self.card, &size).into_iter().map(|correction| {
-            BuildWarning {
-                instance: spec.name.clone(),
-                model: Some(self.card.card().name.clone()),
-                parameter: correction.parameter.to_owned(),
-                message: correction.message,
+    pub(super) fn notes(&self) -> SimResult<Notes> {
+        let mut notes = Notes::default();
+        self.card.junctions.limited(&mut notes);
+        if self.card.thorough {
+            let heating = self.instance.temperature.heating(&self.name, self.card.nominal)?;
+            let size = Size::as_given(&self.name, &self.card, &self.instance.channel, heating)?;
+            for correction in checks::corrections(&self.card, &size) {
+                notes.add(correction.parameter, correction.message);
             }
-        }));
-        Ok(())
+        }
+        Ok(notes)
     }
 
     fn refresh(&mut self) -> SimResult<()> {

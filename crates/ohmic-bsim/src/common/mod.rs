@@ -5,6 +5,7 @@ mod gate;
 mod instance;
 mod maths;
 mod mode;
+mod notes;
 mod saturation;
 mod scaled;
 
@@ -20,6 +21,7 @@ pub(crate) use maths::{
     exp_clamped, exp_continued, keep_above, saturate, smooth_max,
 };
 pub(crate) use mode::{BULK, DRAIN, GATE, Mode, bulk_voltages, from_bulk, from_drain, lift};
+pub(crate) use notes::{Notes, Told};
 pub(crate) use saturation::{Saturating, saturated_share};
 pub(crate) use scaled::{InverseSize, Scaled, names_of};
 

@@ -17,7 +17,7 @@ use super::laws::{Currents, Laws};
 use super::nodes::{GateNodes, LateCharge, LateSignal, Nodes, Outer, Shape, with_first};
 use super::noise::ThermalNoise;
 use crate::common::{
-    Adjustable, BULK, DRAIN, GATE, Mode, Partition, bulk_voltages, from_bulk, from_drain,
+    Adjustable, BULK, DRAIN, GATE, Mode, Notes, Partition, bulk_voltages, from_bulk, from_drain,
 };
 use crate::version::Bsim4;
 
@@ -53,9 +53,10 @@ impl Transistor {
         mut instance: Instance,
         options: &Options,
         layout: &mut dyn Layout,
+        notes: &mut Notes,
     ) -> SimResult<Self> {
         instance.temperature.update(&spec.name, options)?;
-        let laws = Self::laws(&spec.name, &card, &instance)?;
+        let laws = Self::laws(&spec.name, &card, &instance, notes)?;
         let shape = Shape::of(&card, &instance, &laws.diffusions);
         Ok(Self {
             name: spec.name.clone(),
@@ -68,13 +69,13 @@ impl Transistor {
         })
     }
 
-    fn laws(name: &str, card: &Card, instance: &Instance) -> SimResult<Laws> {
+    fn laws(name: &str, card: &Card, instance: &Instance, notes: &mut Notes) -> SimResult<Laws> {
         let heating = instance.temperature.heating(name, card.nominal)?;
-        Laws::new(name, card, instance, heating)
+        Laws::new(name, card, instance, heating, notes)
     }
 
     fn refresh(&mut self) -> SimResult<()> {
-        self.laws = Self::laws(&self.name, &self.card, &self.instance)?;
+        self.laws = Self::laws(&self.name, &self.card, &self.instance, &mut Notes::default())?;
         Ok(())
     }
 

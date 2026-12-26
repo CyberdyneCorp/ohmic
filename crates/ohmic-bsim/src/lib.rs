@@ -38,7 +38,8 @@ use version::Version;
 /// Builds elements whose card [`is_bsim`], and sets their temperature.
 ///
 /// Elements of the same model form one batch, in the order of `elements`.
-/// Parameters without an effect add to `warnings`, once for each model card.
+/// Parameters without an effect, and values that are replaced, add to
+/// `warnings`, once for each model card.
 pub fn build(
     elements: &[ElementSpec],
     options: &Options,

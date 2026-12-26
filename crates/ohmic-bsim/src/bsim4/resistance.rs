@@ -11,6 +11,7 @@ use super::channel::Flowing;
 use super::geometry::NO_RESISTANCE;
 use super::instance::Instance;
 use super::setup::Setup;
+use crate::common::Notes;
 
 /// Resistances of the bulk below this many ohms count as none.
 const LOWEST_BODY_RESISTANCE: f64 = 1e-3;
@@ -31,7 +32,7 @@ impl OuterResistance {
         Self {
             sides: [setup.source_side, setup.drain_side],
             flat: setup.vfbsd,
-            by_gate: setup.p.prwg.max(0.0),
+            by_gate: setup.p.prwg,
             by_bulk: setup.p.prwb,
         }
     }
@@ -63,7 +64,7 @@ pub(super) struct GateResistance {
 }
 
 impl GateResistance {
-    pub(super) fn new(setup: &Setup<'_>, instance: &Instance) -> Self {
+    pub(super) fn new(setup: &Setup<'_>, instance: &Instance, notes: &mut Notes) -> Self {
         let (card, size, p) = (setup.card, &setup.size, &setup.p);
         let contacts = &card.contacts;
         let count = f64::from(instance.gate_contacts.unwrap_or(contacts.ngcon));
@@ -71,6 +72,11 @@ impl GateResistance {
         let length = count * size.fingers * (size.length - contacts.xgl);
         let ohms = contacts.rshg * (far + size.weff_cj / 3.0 / count) / length;
         let law = instance.switches.gate.unwrap_or(card.choices.gate);
+        if law != 0 && ohms <= 0.0 {
+            let message = "`rgatemod` asks for a resistance of the gate, but `rshg` and the layout \
+                           give none";
+            notes.add("rshg", message.to_owned());
+        }
         let late = [
             instance.switches.transient_nqs.unwrap_or(card.choices.transient_nqs),
             instance.switches.small_signal_nqs.unwrap_or(card.choices.small_signal_nqs),

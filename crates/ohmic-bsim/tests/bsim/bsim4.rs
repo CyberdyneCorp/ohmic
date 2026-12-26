@@ -453,6 +453,50 @@ fn only_parameters_without_an_effect_give_a_warning() {
 }
 
 #[test]
+fn a_replaced_value_is_told() {
+    let base = "nmos version=4.8 rgatemod=1 igcmod=1 wpemod=1 k1=0.4";
+    let size = "w=1u l=0.1u as=1p ps=4u";
+    let warnings =
+        |size: &str, more: &str| Transistor::warnings(size, &card(&format!("{base} {more}")));
+    assert_eq!(warnings(size, "ku0=0 kvsat=1 a2=1 mjs=0.99 njs=0.1 tnoia=0"), Vec::<String>::new());
+    for (more, expected) in [
+        ("a1=0.1 a2=1.5", "`a2` = 1.5 is above 1, so it is set to 1 and `a1` to 0"),
+        ("a2=0", "`a2` = 0 for this size and temperature is too small, so it is set to 0.01"),
+        ("njs=0.01", "`njs` = 0.01 is out of range, so it is set to 0.1"),
+        ("mjswd=2", "`mjswd` = 2 is out of range, so it is set to 0.99"),
+        ("pbs=-1", "`pbs` = -1 is out of range, so it is set to 0.1"),
+        ("tpb=1 temp=127", "`pbs` = -99"),
+        ("kvsat=5", "`kvsat` = 5 is out of range, so it is set to 1"),
+        ("cjsws=-1", "`cjsws` = -1 is out of range, so it is set to 0"),
+        ("tcj=-1 temp=127", "`cjs` is set to 0 at this temperature"),
+        ("jss=-1", "`jss` = -1 is out of range"),
+        ("rnoia=-3", "`rnoia` = -3 is out of range"),
+        ("prwg=-1", "`prwg` = -1 for this size"),
+        ("rdsw=-1", "`rdsw` = -1 for this size"),
+        ("rdsmod=1 rswmin=-1", "`rswmin` = -1 for this size"),
+        ("dlcig=-1n", "`dlcig` = -0.000000001 for this size"),
+        ("ijthsrev=-1", "`ijthsrev` = -1 is out of range, so it is set to 0"),
+        ("version=4.5 bvs=0", "`bvs` = 0 is out of range, so it is set to 10"),
+        ("rshg=0", "`rgatemod` asks for a resistance of the gate"),
+    ] {
+        let (more, size) = match more.split_once(" temp=") {
+            Some((more, degrees)) => (more, format!("{size} temp={degrees}")),
+            None => (more, size.to_owned()),
+        };
+        let found = warnings(&size, more);
+        assert!(found.iter().any(|text| text.contains(expected)), "{more}: {found:?}");
+    }
+    for (more, expected) in [
+        ("sca=-1", "`sca` = -1 for this size"),
+        ("sc=-1", "`sc` = -1 is negative, so it has no effect"),
+        ("ps=0.5u", "`ps` is less than the edge at the gate"),
+    ] {
+        let found = warnings(&format!("w=1u l=0.1u {more}"), "");
+        assert!(found.iter().any(|text| text.contains(expected)), "{more}: {found:?}");
+    }
+}
+
+#[test]
 fn the_number_of_fingers_has_a_limit() {
     // Each finger adds to the stress, so this one would never end.
     let around = "w=1u l=0.1u sa=1u sb=1u sd=1u";
@@ -493,4 +537,21 @@ fn quantities_name_the_parts_of_a_current() {
     let at = [1.5, 0.8, 0.0, 0.0];
     assert_eq!(query(bulk, at, "igidl"), 0.0);
     assert_near("isub", query(bulk, at, "isub"), 4.928_070_09e-10, 1e-6, 0.0);
+}
+
+/// In version 4.5 a breakdown factor of zero is one, except without a limit of
+/// the current.
+#[test]
+fn a_breakdown_can_be_turned_off() {
+    for (more, expected) in [
+        ("version=4.5 diomod=0 xjbvs=0", 2.4005e-12),
+        ("version=4.5 diomod=0 xjbvs=-1", 2.605_603_4e-9),
+        ("version=4.5 diomod=2 xjbvs=0", 2.605_603_4e-9),
+        ("version=4.8 diomod=2 xjbvs=0", 2.4005e-12),
+    ] {
+        let size = "w=5u l=0.5u ad=5p as=5p pd=10u ps=10u";
+        let transistor = Transistor::load(size, &format!("nmos level=54 bvs=2 {more}")).unwrap();
+        let (_, loads) = transistor.solve([0.0, 0.0, 0.0, -2.4]);
+        assert_near(more, loads.f[3], expected, 1e-6, 0.0);
+    }
 }

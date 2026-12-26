@@ -130,7 +130,7 @@ impl Shape {
             by_bulk: 2.0 * p.dwb,
             root: setup.phi.sqrt(),
             resistance: if inside { setup.both_sides } else { [0.0; 2] },
-            resistance_by_gate: p.prwg.max(0.0),
+            resistance_by_gate: p.prwg,
             resistance_by_bulk: p.prwb,
         }
     }

@@ -117,7 +117,6 @@ impl Oxide {
         let sign = if card.release < Bsim4::V4_7 { -thickness * thickness } else { thickness };
         let thermal = if choices.temperature < 2 { setup.thermal } else { setup.nominal_thermal };
         let edge = |length: f64, polynomial| {
-            let length = if card.release >= Bsim4::V4_8 { length.max(0.0) } else { length };
             let thickness = thickness * p.poxedge;
             let current = current * size.weff * length * thin(thickness);
             Barrier::new(current, -exponent * thickness, polynomial)
@@ -144,8 +143,8 @@ impl Oxide {
             }),
             edges: gate.then(|| {
                 [
-                    edge(card.offsets.tunnelling[0], [p.aigs, p.bigs, p.cigs]),
-                    edge(card.offsets.tunnelling[1], [p.aigd, p.bigd, p.cigd]),
+                    edge(setup.tunnelling[0], [p.aigs, p.bigs, p.cigs]),
+                    edge(setup.tunnelling[1], [p.aigd, p.bigd, p.cigd]),
                 ]
             }),
             edge_offset: setup.vfbsd + p.vfbsdoff,

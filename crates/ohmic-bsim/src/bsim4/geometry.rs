@@ -9,6 +9,7 @@ use ohmic_models::kit::device_error;
 use super::card::Card;
 use super::instance::Instance;
 use super::size::Size;
+use crate::common::Notes;
 use crate::version::Bsim4;
 
 /// Conductance in S of a series resistance of zero.
@@ -68,6 +69,7 @@ impl Diffusion {
         card: &Card,
         size: &Size,
         instance: &Instance,
+        notes: &mut Notes,
     ) -> SimResult<[Self; 2]> {
         let contacts = &card.contacts;
         let layout = Layout {
@@ -89,10 +91,10 @@ impl Diffusion {
         // the width.
         let old = card.release == Bsim4::V4_5;
         let least = |new: Bsim4| if card.release < new { f64::NEG_INFINITY } else { 0.0 };
-        let one = |side,
-                   area: Option<f64>,
-                   perimeter: Option<f64>,
-                   squares: Option<f64>|
+        let mut one = |side,
+                       area: Option<f64>,
+                       perimeter: Option<f64>,
+                       squares: Option<f64>|
          -> SimResult<Self> {
             let [own_area, own_perimeter] = layout.extent(side, geometry, size.fingers, instance);
             let perimeter = match perimeter {
@@ -104,12 +106,25 @@ impl Diffusion {
                 Some(squares) => layout.sheet * squares,
                 None if rows == 0 || layout.sheet <= 0.0 => 0.0,
                 None => layout
-                    .resistance(side, geometry, rows, size.fingers, instance)
+                    .resistance(side, geometry, rows, size.fingers, instance, notes)
                     .map_err(|message| device_error(name, message))?,
             };
+            let [name_of_area, name_of_perimeter] = match side {
+                Side::Source => ["as", "ps"],
+                Side::Drain => ["ad", "pd"],
+            };
+            let least_perimeter = least(Bsim4::V4_6);
+            if perimeter < least_perimeter {
+                let message = format!(
+                    "`{name_of_perimeter}` is less than the edge at the gate, so the rest of the \
+                     perimeter is set to 0"
+                );
+                notes.add(name_of_perimeter, message);
+            }
+            let area = area.unwrap_or(own_area);
             Ok(Self {
-                area: area.unwrap_or(own_area).max(least(Bsim4::V4_7)),
-                perimeter: perimeter.max(least(Bsim4::V4_6)),
+                area: notes.at_least(name_of_area, area, least(Bsim4::V4_7)),
+                perimeter: perimeter.max(least_perimeter),
                 resistance: resistance.max(0.0),
             })
         };
@@ -190,6 +205,7 @@ impl Layout {
         rows: i32,
         fingers: f64,
         instance: &Instance,
+        notes: &mut Notes,
     ) -> Result<f64, String> {
         let squares = self.sheet / self.width;
         let shared = |count: f64| if count > 0.0 { squares * self.dmcg / count } else { 0.0 };
@@ -201,7 +217,7 @@ impl Layout {
             _ => {
                 let count = count(side, fingers, instance.fewest == 1);
                 let end = end(side, geometry);
-                (shared(count.inner), self.at_end(side, geometry, end, rows, count.ends)?)
+                (shared(count.inner), self.at_end(side, geometry, end, rows, count.ends, notes)?)
             }
         };
         Ok(if inside <= 0.0 {
@@ -221,6 +237,7 @@ impl Layout {
         end: End,
         rows: i32,
         ends: f64,
+        notes: &mut Notes,
     ) -> Result<f64, String> {
         if ends == 0.0 && (end != End::Merged || matches!(geometry, 5 | 7)) {
             return Ok(0.0);
@@ -239,7 +256,8 @@ impl Layout {
             return Ok(self.sheet * self.dmcg / (self.width * ends));
         }
         if !point.contains(&rows) {
-            // Berkeley's code warns and goes on without a resistance.
+            let message = format!("`rgeomod={rows}` has no resistance for this layout");
+            notes.add("rgeomod", message);
             return Ok(0.0);
         }
         let length = match end {

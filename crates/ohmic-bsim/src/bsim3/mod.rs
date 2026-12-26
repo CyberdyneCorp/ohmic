@@ -20,7 +20,7 @@ use ohmic_base::SimResult;
 use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, ModelCard, Options};
 use ohmic_models::kit::{Reader, Shared, push, required_card, terminals};
 
-use crate::common::note_card;
+use crate::common::{Told, note_card};
 use crate::version::Bsim3;
 use card::Card;
 use device::Transistor;
@@ -30,6 +30,7 @@ use device::Transistor;
 pub(crate) struct Builder {
     cards: Shared<Card>,
     seen: HashSet<*const ModelCard>,
+    told: Told,
     transistors: Vec<Transistor>,
 }
 
@@ -51,8 +52,8 @@ impl Builder {
             let mut reader = Reader::model(&spec.name, source);
             Card::parse(&mut reader, &source.kind, release)?;
             note_card(spec, source, &reader, warnings);
-            transistor.note_corrections(spec, warnings)?;
         }
+        transistor.notes()?.warn(spec, source, &mut self.told, warnings);
         self.transistors.push(transistor);
         Ok(())
     }

@@ -12,7 +12,7 @@ use super::card::JunctionCard;
 use super::geometry::Diffusion;
 use super::maths::exp_wide;
 use super::setup::Setup;
-use crate::common::{LARGEST_EXPONENT, SMALLEST, exp_continued};
+use crate::common::{LARGEST_EXPONENT, Notes, SMALLEST, exp_continued};
 use crate::version::Bsim4;
 
 /// Current without an area in version 4.5, in amperes.
@@ -87,7 +87,12 @@ impl Traps {
 
 impl Junction {
     /// The junction of `diffusion` by the parameters of its side.
-    pub(super) fn new(setup: &Setup<'_>, card: &JunctionCard, diffusion: &Diffusion) -> Self {
+    pub(super) fn new(
+        setup: &Setup<'_>,
+        card: &JunctionCard,
+        diffusion: &Diffusion,
+        notes: &mut Notes,
+    ) -> Self {
         let edge = setup.size.weff_cj * setup.size.fingers;
         let extent = [diffusion.area, diffusion.perimeter, edge];
         Self {
@@ -97,8 +102,15 @@ impl Junction {
             charges: std::array::from_fn(|part| {
                 let [by_heat, fall] = setup.card.junction_heating[part];
                 let rise = setup.heating.rise();
-                let farads = card.capacitance[part] * (1.0 + by_heat * rise).max(0.0);
-                let potential = (card.potential[part] - fall * rise).max(0.01);
+                let (capacitance, name) = (card.capacitance[part], card.names.capacitance[part]);
+                let growth = 1.0 + by_heat * rise;
+                if growth < 0.0 && capacitance != 0.0 {
+                    let message = format!("`{name}` is set to 0 at this temperature");
+                    notes.add(name, message);
+                }
+                let farads = capacitance * growth.max(0.0);
+                let potential = card.potential[part] - fall * rise;
+                let potential = notes.at_least(card.names.potential[part], potential, 0.01);
                 Depletion::new(farads * extent[part], potential, card.grading[part], 0.0)
             }),
         }
@@ -161,7 +173,7 @@ impl Diode {
         let growth =
             if heating.actual == heating.nominal { 1.0 } else { (growth / card.emission).exp() };
         let old = setup.card.release == Bsim4::V4_5;
-        let [bottom, sidewall, gate] = card.saturation.map(|density| (density * growth).max(0.0));
+        let [bottom, sidewall, gate] = card.saturation.map(|density| density * growth);
         let saturation = if area > 0.0 || perimeter > 0.0 {
             area * bottom + perimeter * sidewall + edge * gate
         } else if old {
@@ -174,18 +186,17 @@ impl Diode {
         }
         let scale = setup.thermal * card.emission;
         let law = setup.card.choices.diode;
-        let breakdown = Breakdown::new(card, scale, old);
-        let limit = |current: f64| if current > 0.0 || !old { current.max(0.0) } else { 0.1 };
+        let breakdown = Breakdown::new(card, scale);
         match law {
             0 => Self::Free { saturation, scale, breakdown },
             1 => {
-                let voltage = knee(scale, limit(card.forward_limit) / saturation, 0.0);
+                let voltage = knee(scale, card.forward_limit / saturation, 0.0);
                 let exp = saturation * (voltage / scale).exp();
                 let line = Line { voltage, current: exp - saturation, slope: exp / scale };
                 Self::Forward { saturation, scale, forward: line }
             }
             _ => {
-                let limits = [card.forward_limit, card.reverse_limit].map(limit);
+                let limits = [card.forward_limit, card.reverse_limit];
                 let [forward, reverse] = breakdown.lines(saturation, scale, limits);
                 Self::Both { saturation, scale, breakdown, forward, reverse }
             }
@@ -222,14 +233,8 @@ impl Diode {
 }
 
 impl Breakdown {
-    fn new(card: &JunctionCard, scale: f64, old: bool) -> Self {
-        let or = |value: f64, default: f64| match (value > 0.0, old) {
-            (true, _) => value,
-            (false, true) => default,
-            (false, false) => 0.0,
-        };
-        let factor = or(card.breakdown_factor, 1.0);
-        let voltage = or(card.breakdown, 10.0);
+    fn new(card: &JunctionCard, scale: f64) -> Self {
+        let (factor, voltage) = (card.breakdown_factor, card.breakdown);
         let at_rest =
             if voltage / scale > LARGEST_EXPONENT { SMALLEST } else { (-voltage / scale).exp() };
         Self { factor, voltage, at_rest: factor * at_rest }

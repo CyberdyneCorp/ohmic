@@ -61,14 +61,12 @@ pub(super) struct Limit {
 impl Saturation {
     pub(super) fn new(setup: &Setup<'_>) -> Self {
         let (p, given) = (&setup.p, &setup.card.given);
-        // A share above one is not possible, and then does not depend on the gate.
-        let (a1, a2) = if p.a2 > 1.0 { (0.0, 1.0) } else { (p.a1, p.a2.max(0.01)) };
         Self {
             leff: setup.size.leff,
             velocity: setup.velocity,
             sheet: setup.velocity * setup.card.oxide.capacitance,
-            a1,
-            a2,
+            a1: p.a1,
+            a2: p.a2,
             delta: p.delta,
             overshoot: (given.lambda && p.lambda > 0.0).then_some(p.lambda / setup.size.leff),
             litl: setup.litl,

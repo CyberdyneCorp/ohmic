@@ -280,6 +280,19 @@ fn doubtful_values_and_unknown_parameters_are_told() {
     }
 }
 
+#[test]
+fn a_value_that_one_size_makes_doubtful_is_told() {
+    let text = "title\nM1 d g s 0 n w=2u l=10u\nM2 d g s 0 n w=2u l=0.4u\n\
+        .model n nmos level=8 paramchk=1 a2=0.9 la2=0.1 pb=0.05 js=-1\n";
+    let path = std::path::PathBuf::from("/nowhere/test.cir");
+    let loaded = ohmic_circuit::load(path, text.to_owned(), &[]);
+    let messages: Vec<_> = loaded.diagnostics.iter().map(|d| d.message.as_str()).collect();
+    for expected in ["`a2` = 1.15", "`pb` = 0.05 is out of range", "`js` = -1 is out of range"] {
+        let count = messages.iter().filter(|message| message.contains(expected)).count();
+        assert_eq!(count, 1, "{expected}: {messages:?}");
+    }
+}
+
 /// With `acm`, a junction whose size and densities give no current has the
 /// saturation current of 10 fA, as one without a size.
 #[test]
