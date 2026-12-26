@@ -1,0 +1,37 @@
+Counter with digital devices of PSpice and an analog load
+* A clock of 10 MHz drives two flip-flops in a row, and a gate finds the last of
+* the four states. The gate drives the filter R1 C1 through an interface that the
+* simulator inserts, with 50 ohms at 5 V.
+*
+* Both flip-flops change when their clock falls. The state lasts one period of
+* 100 ns, and 4 ns more because QA falls later (14 ns) than it rises (10 ns):
+*   width   104 ns
+*   mean    1.3 V = 5 V * 104 ns / 400 ns
+* The interface takes 0.1 ns to switch, and when it is half way depends on the load.
+* ngspice does not know STIM, so it cannot run this deck.
+.options dialect=pspice
+
+UCLK STIM(1,1) $G_DPWR $G_DGND  clk  IO_CMOS
++ 0s 0
++ REPEAT FOREVER
++   +50ns 1
++   +50ns 0
++ ENDREPEAT
+UCLR STIM(1,1) $G_DPWR $G_DGND  clear  IO_CMOS  0s 0  20ns 1
+
+*    type      supply           preset clear clock  j     k      q  qbar
+UA   JKFF(1)   $G_DPWR $G_DGND  $D_HI  clear clk    $D_HI $D_HI  qa $D_NC  T_FF   IO_CMOS
+UB   JKFF(1)   $G_DPWR $G_DGND  $D_HI  clear qa     $D_HI $D_HI  qb $D_NC  T_FF   IO_CMOS
+UY   AND(2)    $G_DPWR $G_DGND  qa qb                            y         T_GATE IO_CMOS
+R1 y out 10k
+C1 out 0 20p
+
+.model T_FF    UEFF(TPCLKQLHTY=10n TPCLKQHLTY=14n TPPCQHLTY=12n)
+.model T_GATE  UGATE(TPLHTY=5n TPHLTY=5n)
+.model IO_CMOS UIO(DRVH=50 DRVL=50)
+
+.tran 1n 4u
+.print tran v(clk) v(qa) v(qb) v(y) v(out)
+.meas tran width TRIG V(y) VAL=2.5 RISE=3 TARG V(y) VAL=2.5 FALL=3
+.meas tran mean AVG V(out) FROM=3.2u TO=4u
+.end

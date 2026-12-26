@@ -102,6 +102,11 @@ impl Builder<'_> {
         }
         let rules = Rules { choice: device.choice, options: common.options };
         let drive = placed.io.drive(common.options);
+        if let Some(stimulus) = &device.stimulus {
+            let model = Model::Stimulus(Arc::clone(stimulus), drive);
+            self.place(model, Vec::new(), &placed.outputs, common);
+            return Ok(());
+        }
         let Some(card) = &device.timing else {
             if let Part::Pull { level, .. } = device.shape.part {
                 for output in &placed.outputs {
@@ -118,7 +123,7 @@ impl Builder<'_> {
             Part::Flops { trigger, data, .. } => {
                 self.flops(placed, common, (trigger, data, drive), (&mut reader, rules))
             }
-            Part::Pull { .. } => Ok(()),
+            Part::Pull { .. } | Part::Stimulus { .. } => Ok(()),
             Part::DelayLine => {
                 let switching = line_delay(&mut reader, rules)?;
                 let switching = switching(placed.load(common, 0), None);

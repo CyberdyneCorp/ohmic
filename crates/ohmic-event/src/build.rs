@@ -261,7 +261,7 @@ impl Builder<'_> {
             Model::Gate(_) => 1,
             Model::Tristate(_) => 2,
             Model::Storage(_) => 4,
-            Model::Pattern(_) | Model::Logic(_) | Model::Flop(_) => 0,
+            Model::Pattern(_) | Model::Logic(_) | Model::Flop(_) | Model::Stimulus(..) => 0,
         };
         let (inputs, outputs) = instance.ports.split_at(inputs);
         let connect = |builder: &Self, ports: &[Vec<Connection>]| -> SimResult<Vec<_>> {

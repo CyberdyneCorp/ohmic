@@ -5,10 +5,12 @@
 //! which also names the sources.
 //!
 //! - `bridge` reads `N` and `O`, the devices between digital and analog nodes.
+//! - `stimulus` reads the commands of `STIM`.
 //! - `interface` adds such devices where a pin of a `U` is on an analog node.
 
 mod bridge;
 mod interface;
+mod stimulus;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -109,6 +111,12 @@ impl Elaborator {
         element: &Element,
         usage: &'static str,
     ) -> Option<()> {
+        if let [Arg::Group(Group { name: Some(name), .. }) | Arg::Value(Value::Word(name)), ..] =
+            &element.args[..]
+            && name.text == "stim"
+        {
+            return self.stimulus(scope, element);
+        }
         let (shape, args) = self.digital_type(scope, element, usage)?;
         let mut parts = Parts {
             scope,
@@ -150,18 +158,23 @@ impl Elaborator {
             None => None,
         };
         let io = self.digital_model(&mut parts, "uio")?;
+        let (name, leads) = (parts.name, vec![None; shape.outputs()]);
+        let stimulus = None;
+        let device = Primitive { name, shape, nodes, timing, io, choice, stimulus, leads };
+        self.add_digital(device, Place { scope, span: element.span, supply, level })
+    }
+
+    fn add_digital(&mut self, device: Primitive, place: Place) -> Option<()> {
         let info = ElementInfo {
-            span: element.span,
+            span: place.span,
             letter: 'u',
             branch: None,
             inductance: None,
-            copies: self.scopes[scope].multiplier,
+            copies: self.scopes[place.scope].multiplier,
         };
-        self.register(info, &parts.name)?;
-        let name = parts.name;
-        let leads = vec![None; shape.outputs()];
-        self.primitives.devices.push(Primitive { name, shape, nodes, timing, io, choice, leads });
-        self.primitives.places.push(Place { scope, span: element.span, supply, level });
+        self.register(info, &device.name)?;
+        self.primitives.devices.push(device);
+        self.primitives.places.push(place);
         Some(())
     }
 

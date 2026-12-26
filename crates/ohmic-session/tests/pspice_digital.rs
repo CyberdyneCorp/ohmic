@@ -434,3 +434,70 @@ fn a_node_that_stores_charge_leaves_a_note() {
     let messages = deck("1u");
     assert!(messages.len() == 1 && messages[0].contains("keeps its charge"), "{messages:?}");
 }
+
+const SUPPLY: &str = "$G_DPWR $G_DGND";
+
+#[test]
+fn a_stimulus_plays_its_commands() {
+    let table = run(&format!(
+        ".param half=4n\n.model io uio()\n\
+         U1 STIM(1,1) {SUPPLY} clk io 0s 0 REPEAT FOREVER +{{half}} 1 +6ns 0 ENDREPEAT\n\
+         U2 STIM(1, 1) {SUPPLY} pulse io 0 1 10n X 20ns 0 25ns R 26ns 1 30ns F 31ns 0 40ns Z\n\
+         U3 STIM(1,1) {SUPPLY} late io 5ns 1\n\
+         + REPEAT 2 TIMES\n+ 2ns 0\n+ 5ns 1\n+ ENDREPEAT\n+ 30ns 0\n\
+         .tran 1n 45n"
+    ));
+    let clock = "0 40:1 100:0 140:1 200:0 240:1 300:0 340:1 400:0 440:1";
+    assert_eq!(history(&table, "v(clk)"), clock);
+    assert_eq!(history(&table, "v(pulse)"), "1 100:X 200:0 250:X 260:1 300:X 310:0 400:X");
+    assert_eq!(history(&table, "v(late)"), "X 50:1 70:0 100:1 120:0 150:1 300:0");
+}
+
+/// The first command after a label waits only when it is not reached by a jump.
+#[test]
+fn a_stimulus_jumps() {
+    let table = run(&format!(
+        ".model io uio()\n\
+         U1 STIM(1,1) {SUPPLY} a io TIMESTEP=2ns\n\
+         + 0s 0\n+ LABEL=again\n+ 3c 1\n+ +4ns 0\n+ 7c GOTO again 1 TIMES\n+ +2c 1\n\
+         U2 STIM(4,31) {SUPPLY} b3 b2 b1 b0 io\n\
+         + 0 51\n+ LABEL=up\n+ 5n INCR BY 01\n+ 10n GOTO up UNTIL GE 71\n+ +5n DECR BY 21\n\
+         .tran 1n 45n"
+    ));
+    // 1 from 6 to 10 ns; the jump at 14 ns starts at once.
+    assert_eq!(history(&table, "v(a)"), "0 60:1 100:0 140:1 180:0 260:1");
+    // 11, 12 at 5 ns, 13, 14, 15 at 20 ns, 15 - 5 at 30 ns.
+    assert_eq!(history(&table, "v(b3)"), "1");
+    assert_eq!(history(&table, "v(b2)"), "0 50:1 300:0");
+    assert_eq!(history(&table, "v(b1)"), "1 50:0 150:1");
+    assert_eq!(history(&table, "v(b0)"), "1 50:0 100:1 150:0 200:1 300:0");
+}
+
+/// A strong stimulus wins against a gate until it lets go of the node, and it
+/// drives analog nodes, too.
+#[test]
+fn a_stimulus_has_strengths() {
+    let table = run(&format!(
+        ".model t ugate()\n.model io uio()\n.model strong uio(drvh=0 drvl=0)\n\
+         U1 STIM(1,1) {SUPPLY} reset strong 0 0 20ns Z\n\
+         U2 BUF {SUPPLY} $D_HI reset t io\n\
+         U3 STIM(1,1) {SUPPLY} v io 0 0 10ns 1 20ns Z\nR1 v 0 50\n\
+         .tran 1n 40n"
+    ));
+    assert_eq!(history(&table, "v(reset)"), "0 200:1");
+    assert_close(at(&table, "v(v)", 15.0 * NS), 2.5, 1e-3, "50 ohms on both sides");
+    assert_close(at(&table, "v(v)", 30.0 * NS), 0.0, 1e-3, "off");
+}
+
+/// A clock that never ends must not make the simulator remember its edges.
+#[test]
+fn a_stimulus_runs_through_a_long_analysis() {
+    let table = run(&format!(
+        ".model io uio()\n.model f ueff()\n.options diginitstate=0\n\
+         U1 STIM(1,1) {SUPPLY} clk io 0 0 REPEAT -1 TIMES +0.5us 1 +0.5us 0 ENDREPEAT\n\
+         U2 JKFF(1) {SUPPLY} $D_HI $D_HI clk $D_HI $D_HI q $D_NC f io\n\
+         .tran 1u 2m"
+    ));
+    let edges = column(&table, "v(q)").windows(2).filter(|pair| pair[0] != pair[1]).count();
+    assert!((1998..=2000).contains(&edges), "{edges}");
+}

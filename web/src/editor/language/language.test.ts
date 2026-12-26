@@ -186,10 +186,10 @@ describe("symbols", () => {
   test("digital devices of PSpice have a type and a supply before their nodes", () => {
     const text = [
       ...["t", "U1 NAND(2) $G_DPWR $G_DGND a b y tgate io mntymxdly=1", "U2 INV p g y 2 tgate io"],
-      ...["U3 PULLUP(1) p g z io", "O1 v 0 seen dgtlnet=d io", ".subckt part i o optional: p=$g_dpwr params: x=1", ".ends"],
+      ...["U3 PULLUP(1) p g z io", "O1 v 0 seen dgtlnet=d io", "U4 STIM(2,11) p g c1 c2 io 0 00 5n 11", ".subckt part i o optional: p=$g_dpwr params: x=1", ".ends"],
     ].join("\n");
     const symbols = findSymbols(text, true);
-    expect([...(symbols.scopes[0]?.nodes ?? [])]).toEqual(["a", "b", "y", "2", "z", "v", "0"]);
+    expect([...(symbols.scopes[0]?.nodes ?? [])]).toEqual(["a", "b", "y", "2", "z", "v", "0", "c1", "c2"]);
     expect(scopesAt(symbols, text.indexOf(".ends"))[0]?.subcircuit?.ports).toEqual(["i", "o"]);
   });
 

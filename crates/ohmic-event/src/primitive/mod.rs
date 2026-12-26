@@ -8,6 +8,7 @@
 //! - `shape` knows the types and their nodes.
 //! - `card` reads the timing and I/O models.
 //! - `gate` and `flop` are the devices themselves.
+//! - `stimulus` plays signals.
 //! - `interface` connects them with analog nodes.
 
 mod card;
@@ -15,6 +16,7 @@ mod flop;
 mod gate;
 mod interface;
 mod shape;
+mod stimulus;
 
 use std::sync::Arc;
 
@@ -30,6 +32,8 @@ pub(crate) use interface::Resistance;
 pub use interface::{DigitalInput, DigitalOutput, HALF_WAY, Reference};
 pub use shape::Shape;
 pub(crate) use shape::{Gates, Part};
+pub(crate) use stimulus::Player;
+pub use stimulus::{Action, Command, Comparison, Fault, Rounds, Signal, Stimulus, Time};
 
 /// Which of the three values of a delay counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +61,8 @@ pub struct Primitive {
     pub io: Arc<ModelCard>,
     /// The delays to use.
     pub choice: DelayChoice,
+    /// The signals of a stimulus.
+    pub stimulus: Option<Arc<Stimulus>>,
     /// For each output that drives an analog node, how long the voltage takes
     /// to follow a rising and a falling edge. The delays are as much shorter.
     pub leads: Vec<Option<[f64; 2]>>,

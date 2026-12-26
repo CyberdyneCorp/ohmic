@@ -326,7 +326,8 @@ impl<'a> Scanner<'a> {
             return Err(self.error(code::MALFORMED_STATEMENT, "unexpected character"));
         };
         let end = start + word_length(&self.card.text()[start..]);
-        let glued = self.at == end;
+        // `+{delay}` is a relative time of a stimulus of PSpice.
+        let glued = self.at == end && word.text != "+";
         match self.peek() {
             Some('(') if glued => {
                 let group = self.group(Some(word), start)?;

@@ -142,13 +142,18 @@ export function elementNodes(text: string, models: ReadonlySet<string>): Word[] 
 
 /** The digital devices of PSpice, by the type after the name. */
 const DIGITAL =
-  /^\S+\s+((buf|inv|n?and|n?or|n?xor)3?a?|(ao|oa)i?|(jk|d)ff(de)?|srff|dltch|pullup|pulldn|dlyline)\b/i;
+  /^\S+\s+((buf|inv|n?and|n?or|n?xor)3?a?|(ao|oa)i?|(jk|d)ff(de)?|srff|dltch|stim|pullup|pulldn|dlyline)\b/i;
 
 /** The nodes between the ground node and the models. */
 function digitalNodes(text: string): Word[] {
   // Blanks in place of the parameters keep the position of every word.
   const plain = text.replace(/\([^)]*\)/, (parameters) => " ".repeat(parameters.length));
   const positional = positionalWords(plain);
+  if (positional[0]?.text === "stim") {
+    // The nodes are as many as the first parameter says; commands follow.
+    const width = Number(/\(\s*(\d+)/.exec(text)?.[1] ?? 0);
+    return positional.slice(3, 3 + width);
+  }
   const models = positional[0]?.text.startsWith("pull") ? 1 : 2;
   return positional.slice(3, -models);
 }

@@ -40,6 +40,10 @@ pub(crate) enum Part {
     },
     /// A buffer that passes every pulse on.
     DelayLine,
+    /// Signals for so many nodes.
+    Stimulus {
+        width: usize,
+    },
 }
 
 /// A type of `U` device with its parameters, such as `NAND(3)`.
@@ -49,7 +53,7 @@ pub struct Shape {
 }
 
 /// Types of the manual that do not exist here.
-const MISSING: [&str; 23] = [
+const MISSING: [&str; 22] = [
     "nbtg",
     "pbtg",
     "pland",
@@ -68,7 +72,6 @@ const MISSING: [&str; 23] = [
     "ram",
     "adc",
     "dac",
-    "stim",
     "fstim",
     "logicexp",
     "pindly",
@@ -76,6 +79,12 @@ const MISSING: [&str; 23] = [
 ];
 
 impl Shape {
+    /// A stimulus for `width` nodes.
+    #[must_use]
+    pub const fn stimulus(width: usize) -> Self {
+        Self { part: Part::Stimulus { width } }
+    }
+
     /// The type `name` with the numbers in parentheses after it. The error is a
     /// reason ready to print.
     pub fn new(name: &str, params: &[f64]) -> Result<Self, String> {
@@ -137,7 +146,7 @@ impl Shape {
         match self.part {
             Part::Gates(gates) => gates.width * gates.count + gates.has_enable as usize,
             Part::Flops { trigger, data, count } => trigger.controls() + data.inputs() * count,
-            Part::Pull { .. } => 0,
+            Part::Pull { .. } | Part::Stimulus { .. } => 0,
             Part::DelayLine => 1,
         }
     }
@@ -150,6 +159,7 @@ impl Shape {
             Part::Gates(Gates { count, .. }) | Part::Pull { count, .. } => count,
             Part::Flops { count, .. } => 2 * count,
             Part::DelayLine => 1,
+            Part::Stimulus { width } => width,
         }
     }
 
@@ -166,7 +176,7 @@ impl Shape {
             Part::Gates(_) => Some("ugate"),
             Part::Flops { trigger: Trigger::Gate, .. } => Some("ugff"),
             Part::Flops { .. } => Some("ueff"),
-            Part::Pull { .. } => None,
+            Part::Pull { .. } | Part::Stimulus { .. } => None,
             Part::DelayLine => Some("udly"),
         }
     }

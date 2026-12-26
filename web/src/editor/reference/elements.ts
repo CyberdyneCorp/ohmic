@@ -239,8 +239,8 @@ const ROWS: Row[] = [
   [
     "u",
     "RC line in sections, or digital device of PSpice",
-    "U1 a b common model l= [n=]  or  U1 type(parameters) power ground nodes timing io [mntymxdly=] [io_level=]",
-    "Resistors from a to b with capacitors to the common node. l is the length in metres, n the number of sections. With .options dialect=pspice it is a gate, a flip-flop or another digital device. Its pins may be on analog nodes.",
+    "U1 a b common model l= [n=]  or  U1 type(parameters) power ground nodes timing io [mntymxdly=] [io_level=]  or  U1 stim(width, format) power ground nodes io time value ...",
+    "Resistors from a to b with capacitors to the common node. l is the length in metres, n the number of sections. With .options dialect=pspice it is a gate, a flip-flop or another digital device; stim plays a list of times and values. Its pins may be on analog nodes.",
     "U${1} ${a} ${b} 0 ${model} l=${1m}",
     3,
     "urc ugate utgate ueff ugff udly uio",

@@ -5,9 +5,9 @@ ones. They run on the same event engine as the [digital parts](mixed-signal.md) 
 `O` are lines.
 
 ```spice deck
-A ring of three gates that a voltage starts, a counter behind it, and a load
+A ring of three gates that a stimulus starts, a counter behind it, and a load
 .options dialect=pspice DIGINITSTATE=0
-V1 go 0 PWL(0 0 20n 0 21n 5)
+USTART STIM(1,1) $G_DPWR $G_DGND  go  IO_CMOS  0s 0  20ns 1
 UNAND NAND(2)  $G_DPWR $G_DGND  go ring a            T_GATE IO_CMOS
 UBUF  BUFA(2)  $G_DPWR $G_DGND  a b  b ring          T_GATE IO_CMOS
 UCNT  JKFF(1)  $G_DPWR $G_DGND  $D_HI $D_HI ring $D_HI $D_HI  half $D_NC  T_FF IO_CMOS
@@ -38,6 +38,7 @@ CLOAD half 0 50p
 | `DLTCH(n)`, `SRFF(n)` | preset, clear, gate, then n times d, or s and r, then q, then inverted q | `UGFF` |
 | `PULLUP(n)`, `PULLDN(n)` | n outputs | none |
 | `DLYLINE` | in, out | `UDLY` |
+| `STIM(width, format)` | outputs | none; see [stimuli](#stimuli) |
 
 Preset and clear are active when they are 0. A `DFF` takes its data when the clock rises, a `JKFF` when it falls.
 When preset and clear are both active, or s and r of an open latch, both outputs are 1, and unknown once both let go.
@@ -47,7 +48,47 @@ same in every subcircuit, as does every name that begins with `$G_`. An `OPTIONA
 after its `=` when an instance leaves it out.
 
 These types are errors that name them: `NBTG`, `PBTG`, `PLAND` and the other logic arrays, `ROM`, `RAM`, `ADC`, `DAC`,
-`STIM`, `FSTIM`, `LOGICEXP`, `PINDLY`, `CONSTRAINT`.
+`FSTIM`, `LOGICEXP`, `PINDLY`, `CONSTRAINT`.
+
+## Stimuli
+
+`Uname STIM(width, format) power ground nodes... io-model [TIMESTEP=t] [IO_LEVEL=n] commands...`
+
+```spice deck
+A clock, a bus that counts, and a pulse
+.options dialect=pspice
+U1 STIM(1,1) $G_DPWR $G_DGND  clk  IO  0s 0  REPEAT FOREVER  +4ns 1  +6ns 0  ENDREPEAT
+U2 STIM(8,44) $G_DPWR $G_DGND  d7 d6 d5 d4 d3 d2 d1 d0  IO  TIMESTEP=10ns
++ 0c 0F
++ LABEL=next
++ 1c INCR BY 01
++ 2c GOTO next UNTIL GE 1A
++ +5c XX
+U3 STIM(2,11) $G_DPWR $G_DGND  bus reset  IO  0s Z0  15ns Z1  40ns 01  60ns Z1
+.model IO UIO()
+.tran 1n 300n
+.end
+```
+
+The format has a digit for each column of a value: 1 for a binary, 3 for an octal and 4 for a hexadecimal digit. The
+first node is the highest bit. In place of a digit `X` is unknown, `R` rising, `F` falling (not in a hexadecimal
+column) and `Z` off, for all bits of the column.
+
+| Command | Meaning |
+| --- | --- |
+| `time value` | Sets the nodes |
+| `time INCR BY value`, `time DECR BY value` | Adds or subtracts, and starts again at the end of the range. An unknown bit makes all of them unknown |
+| `LABEL=name` | Names the next command |
+| `time GOTO name n TIMES` | Goes back n times, or forever with -1. The command after the label then runs at once |
+| `time GOTO name UNTIL GT value` | Goes back until the nodes compare with the value: `GT`, `GE`, `LT` or `LE`. Unknown nodes do not end the loop |
+| `REPEAT n TIMES` ... `ENDREPEAT` | Runs the commands n times, or forever with `FOREVER` or -1 |
+
+A time is in seconds, or in cycles of `TIMESTEP` with a `C` at its end. With a `+` it counts from the command before, and
+otherwise from the start. Within a `REPEAT` it counts from the start of that round, and in a loop with `GOTO` it becomes the
+distance from the command before it. A time that has passed when its loop ends, and a loop that takes no time, are
+errors. Before the first command the nodes are unknown.
+
+Commands from a `FILE=` and a `STIMULUS=` from `.STIMULUS` are errors.
 
 ## Digital and analog nodes together
 

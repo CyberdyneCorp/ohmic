@@ -7,7 +7,7 @@ mod storage;
 use std::sync::Arc;
 
 use crate::logic::{Level, State, Strength};
-use crate::primitive::{Flop, Logic};
+use crate::primitive::{Drive, Flop, Logic, Player, Stimulus};
 use crate::timing::{Switching, Timing};
 
 pub(crate) use gate::{Function, Gate};
@@ -35,13 +35,16 @@ pub(crate) struct Memory {
     pub(crate) held: Level,
     /// The next row of a pattern.
     pub(crate) row: usize,
+    /// Where a stimulus is in its program.
+    pub(crate) player: Option<Arc<Player>>,
     /// When to run again even if no input changes.
     pub(crate) wake: Option<f64>,
 }
 
 impl Memory {
     pub(crate) const fn new() -> Self {
-        Self { seen: [Level::Unknown; WATCHED], held: Level::Unknown, row: 0, wake: None }
+        let seen = [Level::Unknown; WATCHED];
+        Self { seen, held: Level::Unknown, row: 0, player: None, wake: None }
     }
 
     /// Notes the inputs for the next run.
@@ -86,6 +89,8 @@ pub(crate) enum Model {
     Logic(Arc<Logic>),
     /// A flip-flop or latch of `PSpice`.
     Flop(Arc<Flop>),
+    /// A stimulus of `PSpice` and the strengths of its outputs.
+    Stimulus(Arc<Stimulus>, Drive),
 }
 
 impl Model {
@@ -98,6 +103,7 @@ impl Model {
             Self::Pattern(pattern) => pattern.run(context, memory, posts),
             Self::Logic(logic) => logic.run(context.inputs, posts),
             Self::Flop(flop) => flop.run(context, memory, posts),
+            Self::Stimulus(stimulus, drive) => stimulus.run(*drive, context, memory, posts),
         }
         memory.see(context.inputs);
     }
