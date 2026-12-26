@@ -15,6 +15,8 @@ has an example of each to run.
 | `.pz in in_ref out out_ref cur\|vol pol\|zer\|pz` | Poles, zeros or both |
 | `.sp dec\|oct\|lin points start stop [1]` | S, Y and Z parameters of the ports; a last `1` adds noise |
 | `.disto dec\|oct\|lin points start stop [f2/f1]` | Harmonics of one tone, or the products of two |
+| `.pss`, `.hb` | The [periodic steady state](#periodic-steady-state) |
+| `.pnoise v(out[,ref]) [V1] dec\|oct\|lin points start stop fund=...` | [Noise around a periodic steady state](#noise-around-a-steady-state), and phase noise |
 
 - `points` counts per decade or octave, or in total for `lin`.
 - In `.tran`, the simulator chooses its own time steps, never longer than `max_step`. The default is the
@@ -69,6 +71,7 @@ radians per second, from the smallest to the largest.
 - A root that is both a pole and a zero is listed in both, for example that of a part the output does not feel.
 - The matrix is handled as a whole: a circuit may have up to 1500 nodes and branches. 300 take about half a second, and
   700 about five.
+- Stages that do not act back on one another, such as the factors of a `laplace` source, are solved one by one.
 - Single roots are right to about 10 digits, also when they lie many decades apart. The exception is a root set by a
   conductance that is lost beside a larger one at the same node, such as a leak of 1e12 ohms next to 1 ohm. A root of multiplicity `m` splits
   into a cluster with a relative width near 1e-15 to the power `1/m`: 1e-5 for three equal poles is not a mistake.
@@ -138,6 +141,8 @@ These analyses find the state in which a circuit repeats itself, without waiting
 | `.pss frequency settling_time node points harmonics [iterations [tolerance]] [uic]` | Shooting |
 | `.hb f1 harmonics [points [iterations]] [f2=... [harmonics2=...] [order=...]] [osc=node]` | Harmonic balance |
 
+[`.pnoise`](#noise-around-a-steady-state) finds the noise around such a state.
+
 - `.pss` has the form of ngspice. As there, `harmonics` counts the constant part: 6 means up to the fifth. In `.hb`
   it is the highest harmonic. `iterations` is 50 unless given, and `tolerance` 1e-3.
 - Whether a circuit is driven or oscillates by itself follows from its sources. In a driven circuit, every source has to
@@ -153,7 +158,7 @@ These analyses find the state in which a circuit repeats itself, without waiting
 - `f2` adds a second tone, which need not have a common period with the first. Products `a f1 + b f2` are kept up
   to `harmonics` of the first tone, `harmonics2` of the second, and `order` for the sum of both numbers.
 - `points` per period below twice the highest harmonic plus one are raised, with a warning.
-- MOS transistors of level 1 always use the [conserving gate charge](accuracy.md#charge-on-floating-mos-gates) here.
+- MESFETs and MOS transistors of level 1 to 3 always use the [conserving gate charge](accuracy.md#gate-charge) here.
   A warning tells when that differs from `.tran`; `.options moscharge=conserving` makes both the same.
 - Results are `pss` and `hbtime` (waveforms over one period), `pssfreq` and `hb` (peak amplitudes by frequency, as complex
   numbers), `pssinfo` and `hberror` (quality, below). These are also the names for `.meas`. For `.print` they are
@@ -202,16 +207,16 @@ networks and resonators. One that settles in a few periods is as fast or faster 
 | `angle1`, ... | The angles of these multipliers in degrees. 180 means that the disturbance changes its sign every period, others that it turns |
 | `phase` | Only for an oscillator: the multiplier of its phase. The exact value is 1, and the distance from it tells how good the other multipliers are. A smaller `reltol` or more `points` improve it |
 
-- `points` is the least number of time steps in a period. Corners of waveforms get steps of their own, there are at least 8
+- `points` is the least number of time steps in a period. Corners of sources get steps of their own, there are at least 8
   steps per period of the highest harmonic, and steps are divided until `error` is within `reltol`.
 - `tolerance` limits the last correction of the state, relative to the largest value in the period.
 - A frequency guess that is too low by a whole factor still gives the true fundamental, if it is the true one within the
   first 24 harmonics.
 - A driven circuit that repeats only after two or more periods has no stable state with the period given, and `stable` is 0
   then. Ask for a half or a third of the frequency.
-- Relaxation oscillators need steps that resolve their edges. A Schmitt trigger of 4.6 kHz with edges of about 1 us converges
-  with 2000 `points` or more, and not always with 200 or 400. If its edges take 10 ns, most attempts fail, also with 8000.
-  This is an error, never a wrong result; use `.tran` then.
+- The steps of an oscillator follow its edges: none takes a signal further than about 2 % of its swing. So 200 `points` are
+  enough for a Schmitt trigger of 4.6 kHz with edges of 1 us or 100 ns. If its edges take 10 ns, about one attempt in three still
+  fails. This is an error, never a wrong result; try another guess of the frequency or number of `points`, or use `.tran`.
 - An ideal inductor across a voltage source keeps any direct current it once had, so there is no single steady state. This
   is an error; a small series resistance helps. So is an oscillation that dies out.
 - Oscillators with crystals take thousands of periods to settle, which `.pss` saves, but may need more than 50
@@ -269,6 +274,83 @@ Limits of harmonic balance:
 - An oscillator is first followed for some periods. If its bias takes hundreds of periods to settle, as with crystals, no
   oscillation shows, and the frequency given has to be good: within 0.02 % for `examples/oscillators/pierce_crystal.cir`.
 
+### Noise around a steady state
+
+`.noise` holds for a circuit at rest. In a mixer, a switched filter or a chopper the noise of a device follows its bias over the
+period, and what appears at one frequency comes from all frequencies a whole number of fundamentals away. `.pnoise` finds the
+periodic steady state by shooting, as `.pss` does, and adds up all of this:
+
+```text
+.pnoise v(out[,ref]) [V1] dec|oct|lin points start stop fund=frequency
++       [settle=0] [points=200] [iterations=50] [tolerance=1e-3] [uic]
++       [harmonic=0] [input=...] [osc=node]
+```
+
+```spice deck
+Mixer from a sine and a multiplier
+V1 in 0 0
+R1 in a 1k
+C1 a 0 100p
+Vlo lo 0 sin(0 2 10meg)
+B1 out 0 v=v(a)*v(lo)
+R2 out 0 1k
+.pnoise v(out) V1 dec 10 1k 1meg fund=10meg input=1
+.meas pnoise low find onoise_spectrum at=10k
+.end
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `V1` | Optional: the source to which the noise is referred, as in `.noise` |
+| `points`, `start`, `stop` after `dec` | Offsets from the harmonic of the output, as in `.noise` |
+| `fund` | The frequency with which the sources repeat, or a first guess for an oscillator |
+| `settle`, `points=`, `iterations`, `tolerance`, `uic` | As in `.pss` |
+| `harmonic` | The output is at this many times the fundamental plus the offset. 0 unless given, 1 for an oscillator |
+| `input` | The input is at this many times the fundamental plus the offset; that of the output unless given. It may be negative: with `input=-1` a signal just below the fundamental counts |
+| `osc` | A node, or `element#branch`, where a circuit without changing sources oscillates. The result is its phase noise |
+
+The table `pnoise` has these columns:
+
+| Column | Meaning |
+| --- | --- |
+| `frequency` | The offset |
+| `onoise_spectrum` | Noise at the output in volts per root hertz |
+| `inoise_spectrum` | The same divided by the gain from `V1`, where one is given. The noise of all other frequencies that reach the output is in it, so this is a single-sideband value |
+| `phase_noise` | Only for an oscillator: L(f), the power in 1 Hz on one side relative to the carrier, in dBc/Hz |
+| `onoise_r1`, `onoise_q1`, ... | The part of every element. Their squares add up to that of `onoise_spectrum` |
+
+The table `pnoiseinfo` has single values, for `.meas pnoiseinfo j find jitter` and similar:
+
+| Name | Meaning |
+| --- | --- |
+| `frequency` | The fundamental |
+| `error` | The largest change of a noise power, as a share, when all time steps were halved |
+| `onoise_total`, `inoise_total` | Noise over all offsets, as in `.noise`; not for an oscillator |
+| `amplitude` | Peak of the oscillation at the harmonic |
+| `diffusion` | The mean square of the shift in time that white noise adds in each second, in seconds |
+| `linewidth` | Full width of the spectral line at half its height, from white noise |
+| `jitter` | Standard deviation of the length of one period, from white noise |
+| `limit` | The last offset up to which the noise power at the output is that of the phase within 10 %; 0 if there is none |
+
+- `.print pnoise` and `.meas pnoise` name these columns.
+- A circuit whose bias does not change gives exactly `.noise`. The density is the mean over the period: noise that is stronger at
+  some moments is not told apart from noise that is steady.
+- Steps are divided until the noise is within `reltol`, but not below 1e-4. If this takes more than 2 GiB or ten divisions, it
+  is an error.
+- Flicker noise is a slow change of a conductance, so that it turns with the current: an alternating current without a constant
+  part has it beside the harmonic, not at low offsets. A compiled model does not tell the direction of this current; that of the
+  voltage between the two nodes of the noise counts then. Noise from closer to zero than a thousandth of the fundamental, or
+  than the smallest offset if this is less, counts as coming from there. The sum would have no limit at a harmonic otherwise.
+- For an oscillator only the phase counts, by the method of Demir, Mehrotra and Roychowdhury. This holds next to the harmonic,
+  not at offsets near the fundamental or beyond the width of the resonance, where noise of the amplitude and noise that is added
+  behind the oscillator are as large. A warning tells when `stop` is beyond the value `limit`. White noise makes a line of
+  finite height. Flicker noise is treated as in Demir's extension to colored noise, which holds at offsets well above the width
+  of the line. A warning tells when `start` is within it.
+- What jumps at a moment that a voltage decides, such as `if(v(a)>1,1,0)`, has no derivative that shows how noise shifts this
+  moment. `.pnoise` gives a warning if something jumps, and an error if an oscillation depends on it. Use a steep `tanh` instead.
+- What `.pss` refuses is refused here too.
+- Relaxation oscillators take many more steps than `.pss` does: how noise shifts an edge is decided while the circuit switches.
+
 ## Choosing what to keep
 
 `.save v(out) i(V1)` keeps only these columns, in every analysis. In the results of `.op`, `.dc` and `.tran`, expressions
@@ -314,11 +396,83 @@ For a model parameter or a coupled inductor, write the value as `{x}` and step t
 With several `.step` statements, every combination runs and the first varies fastest. Points run in
 parallel. Corners and random variations are options of [`ohmic sweep`](command-line.md#sweeps).
 
+### Tables and sweeps of HSPICE
+
+In the [dialect of HSPICE](dialects.md) an analysis can have a sweep of its own, and `.data` gives several parameters
+at once:
+
+```spice deck
+Corners of a divider
+.options dialect=hspice
+.param vin=10 load=1k
+V1 in  0   vin
+R1 in  out 1k
+R2 out 0   load
+C1 out 0   1n
+.op
+.tran 10n 5u sweep data=corners
+.data corners
+  vin  load
+  9    800
+  11   1.5k
+.enddata
+.end
+```
+
+The points are those of `.op`, which runs once, and then one for each row with `.tran` alone. Analyses with the same
+sweep share its points.
+
+| Form | Points |
+| --- | --- |
+| `sweep data=name` | The rows of a table |
+| `sweep r 1k 5k 1k` | From, to and increment, also as `start=1k stop=5k step=1k` |
+| `sweep r lin 5 1k 5k`, or `dec` and `oct` | The number of points, in total or for each factor, from and to |
+| `sweep r poi 3 1k 2k 5k` | The number of values, and the values |
+| `.dc data=name` | An operating point for each row, as `op` in the results. A `sweep` may follow |
+
+`r` is a parameter, an element as in `.step`, or `temp`. A table has the names of its parameters, which a `.param` must
+define, or `temp`, and then the values row by row; lines may end anywhere and need no `+`. `.step` and `.temp` with
+several values apply to every analysis, those with a sweep included. Tables from other files with `MER` and `LAM`,
+`sweep monte=`, `sweep optimize=`, and `data=` in place of the times of `.tran` or the frequencies of `.ac` are errors.
+
+### Changes to the netlist with `.alter`
+
+A netlist of HSPICE can end with `.alter` blocks. The analyses run on the netlist above the first one, and then again
+after each block, with its changes:
+
+```spice deck
+Divider with another load
+.options dialect=hspice
+.param load=1k
+V1 in  0   10
+R1 in  out 1k
+R2 out 0   load
+.op
+.alter light load
+.param load=10k
+.alter with a filter
+C1 out 0   1n
+.ac dec 10 1k 1meg
+.end
+```
+
+- An element, `.model`, `.subckt`, `.data` or `.meas` replaces the one of the same name, and `.param`, `.option`, `.ic`
+  and `.nodeset` the single values. An analysis, `.temp`, `.step` or `.four` replaces all others of its kind. The rest is added.
+- A block starts from the netlist as the block before left it.
+- `.del lib 'file' section` takes back a `.lib` of the netlist, so that another one can follow.
+- `.print`, `.plot` and `.save` are errors in a block, because the outputs are the same for every run.
+- An error in any block is found before the first run.
+
+Every run is a point, or several with a sweep. `alter` is 0 for the netlist itself and then the number of the block; the
+title of the block stands before it, or in the column `corner` of the text report and `corner` with `--json`. Scripts
+work with the netlist above the first block.
+
 ## Harmonics
 
 `.four 1k v(out) i(V1)` takes the last period of 1 kHz from the waveforms of `.tran`. It gives the mean value,
-the first nine harmonics with their phase in degrees, and the total harmonic distortion in percent. The
-waveform is read at 200 evenly spaced times, so let `max_step` be a two-hundredth of the period or less.
+the first nine harmonics with their phase in degrees, and the total harmonic distortion in percent. In the dialects of
+PSpice and LTspice the number of harmonics can follow the frequency, up to 1000. The waveform is read at 200 evenly
+spaced times, or 8 for each harmonic if that is more, so let `max_step` be a two-hundredth of the period or less.
 
 ```spice deck
 Harmonics of a soft limiter

@@ -10,6 +10,8 @@ pub(crate) fn why_ignored(name: &str) -> Option<&'static str> {
         "mfg" | "vendor" | "type" | "icrating" | "vceo" | "vds" | "qg" | "iave" | "vpk" => {
             Some("it describes the part and not the model")
         }
+        "scalm" => Some("the sizes on model cards are in metres"),
+        "dcap" => Some("there is only one formula of the junction capacitances"),
         "rth0" | "cth0" => Some("self-heating is not simulated"),
         name if name.ends_with("_max") => Some("ratings are not checked"),
         _ => None,
@@ -127,6 +129,11 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// Accepts numbers that this model does not use. The caller warns about them.
+    pub fn ignore(&mut self, names: &[&'static str]) -> SimResult<()> {
+        names.iter().try_for_each(|name| self.number(&[*name]).map(|_| ()))
+    }
+
     /// Up to `most` numbers, for parameters such as `ic=0.6,5`.
     pub fn list(&mut self, name: &'static str, most: usize) -> SimResult<Vec<f64>> {
         let values = match self.find(&[name]) {
@@ -156,6 +163,16 @@ impl<'a> Reader<'a> {
     pub fn leftover(&self) -> Vec<&'a str> {
         let names = self.params.iter().map(|(name, _)| name);
         names.filter(|name| !is_informational(name) && !self.known.contains(name)).collect()
+    }
+
+    /// Reads parameters that are not supported, but have no effect at zero.
+    pub(crate) fn only_zero(&mut self, names: &[&'static str]) -> SimResult<()> {
+        for &name in names {
+            if self.number(&[name])?.is_some_and(|value| value != 0.0) {
+                return Err(self.error(format!("parameter `{name}` is not supported yet")));
+            }
+        }
+        Ok(())
     }
 
     /// Fails if any parameter was not asked for. Names in `unsupported` are

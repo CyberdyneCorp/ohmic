@@ -61,6 +61,7 @@ describe("completion", () => {
     expect(at(".options method=|").labels).toEqual(["trap", "gear"]);
     expect(at(".meas |").labels).toContain("tran");
     expect(at(".noise v(x) |").labels).toEqual(["v1"]);
+    expect(at(".pnoise v(x) |").labels).toEqual(expect.arrayContaining(["dec", "v1", "fund"]));
   });
 
   test("names from other files", () => {

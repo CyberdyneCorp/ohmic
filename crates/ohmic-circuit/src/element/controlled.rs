@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Dialect, Span, Unknown};
+use ohmic_base::{Dialect, Rational, Span, Unknown};
 use ohmic_device::{ElementKind, ParamSet};
 use ohmic_syntax::expr::Combine;
 use ohmic_syntax::{Expr, Value, Word};
@@ -11,7 +11,7 @@ use super::hspice_source::limited;
 use super::{Accepted, Parts};
 use crate::code;
 use crate::elaborate::Elaborator;
-use crate::link::Link;
+use crate::link::{Gives, Link};
 
 const VOLTAGE: Accepted = Accepted { numbers: &[], lists: &[], flags: &[] };
 const CURRENT: Accepted = Accepted { numbers: &["m"], lists: &[], flags: &[] };
@@ -29,11 +29,31 @@ impl Elaborator {
         let ends = self.nodes(&mut parts)?;
         self.source_kind(&mut parts)?;
         let limits = self.output_limits(&mut parts)?;
+        if let Some((input, function)) = self.filter_form(&mut parts)? {
+            if limits.is_some() {
+                let message = "limits of a source with a transfer function are not supported";
+                self.scopes.error(code::UNSUPPORTED, message, parts.span);
+                return None;
+            }
+            return self.filter(parts, ends, input, function);
+        }
+        let function = self.assigned_function(&mut parts)?;
         if let Some(expr) = self.expression_form(&mut parts)? {
+            if let Some(function) = function {
+                return self.filter(parts, ends, expr, function);
+            }
             let expr = limits.map_or(expr.clone(), |limits| limited(&expr, 1.0, limits));
             return self.behavioral_source(parts, ends, expr);
         }
         let control: [Value; 2] = [self.next(&mut parts)?, self.next(&mut parts)?];
+        if let Some(function) = function {
+            let Some(input) = Self::control_expression(&parts, &control) else {
+                let message = "the input of `laplace` is the voltage between two nodes";
+                self.scopes.error(code::BAD_VALUE, message, parts.span);
+                return None;
+            };
+            return self.filter(parts, ends, Arc::new(input), function);
+        }
         if let (Some(limits), Some(input)) = (limits, Self::control_expression(&parts, &control)) {
             let gain = self.gain(&mut parts)?;
             return self.behavioral_source(parts, ends, limited(&input, gain, limits));
@@ -101,6 +121,7 @@ impl Elaborator {
             return None;
         };
         let current = current.is_some();
+        let function = self.assigned_function(&mut parts)?;
         let accepted = if current { &BEHAVIORAL_CURRENT } else { &BEHAVIORAL_VOLTAGE };
         let around = if current { &["rpar"][..] } else { &[] };
         let around = self.parasitics(&mut parts, around)?;
@@ -109,7 +130,9 @@ impl Elaborator {
             self.multiply(&parts, &mut params)?;
         }
         let ends = self.add_parasitics(&parts, ends, &around, params.number("m"))?;
-        self.add_expression(parts, ends, expr.clone(), current, params)
+        let gives = if current { Gives::Current } else { Gives::Voltage };
+        let link = Link::Expression { scope: parts.scope, expr: expr.clone(), gives, function };
+        self.finish_expression(parts, ends, params, link)
     }
 
     /// The forms of `E` and `G` that become a behavioural source: `value=`,
@@ -134,13 +157,27 @@ impl Elaborator {
                 }
             }
             Some("table") => self.table(parts).map(|expr| Some(Arc::new(expr))),
-            Some(form @ ("laplace" | "freq" | "chebyshev" | "and" | "nand" | "or" | "nor")) => {
+            Some(form @ ("freq" | "chebyshev" | "and" | "nand" | "or" | "nor")) => {
                 let message = format!("the `{form}` form of this source is not supported");
                 self.scopes.error(code::UNSUPPORTED, message, parts.span);
                 None
             }
             _ => Some(None),
         }
+    }
+
+    /// `E` or `G` with a transfer function.
+    fn filter(
+        &mut self,
+        mut parts: Parts<'_>,
+        ends: [Unknown; 2],
+        expr: Arc<Expr>,
+        function: Arc<Rational>,
+    ) -> Option<()> {
+        let params = self.controlled_params(&mut parts)?;
+        let gives = if is_current(&parts) { Gives::Current } else { Gives::Voltage };
+        let link = Link::Expression { scope: parts.scope, expr, gives, function: Some(function) };
+        self.finish_expression(parts, ends, params, link)
     }
 
     /// Reads the gain as a value or as `gain=value`.
@@ -167,8 +204,8 @@ impl Elaborator {
         expr: Arc<Expr>,
     ) -> Option<()> {
         let params = self.controlled_params(&mut parts)?;
-        let current = is_current(&parts);
-        self.add_expression(parts, ends, expr, current, params)
+        let gives = if is_current(&parts) { Gives::Current } else { Gives::Voltage };
+        self.add_expression(parts, ends, expr, gives, params)
     }
 
     pub(super) fn add_expression(
@@ -176,10 +213,20 @@ impl Elaborator {
         parts: Parts<'_>,
         ends: [Unknown; 2],
         expr: Arc<Expr>,
-        current: bool,
+        gives: Gives,
         params: ParamSet,
     ) -> Option<()> {
-        let link = Link::Expression { scope: parts.scope, expr, current };
+        let link = Link::Expression { scope: parts.scope, expr, gives, function: None };
+        self.finish_expression(parts, ends, params, link)
+    }
+
+    fn finish_expression(
+        &mut self,
+        parts: Parts<'_>,
+        ends: [Unknown; 2],
+        params: ParamSet,
+        link: Link,
+    ) -> Option<()> {
         // The expression takes the place of this once all elements are known.
         let placeholder = ElementKind::Resistor { value: None };
         self.finish(parts, placeholder, &ends, None, params, link)

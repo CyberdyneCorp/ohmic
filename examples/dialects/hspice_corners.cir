@@ -1,0 +1,26 @@
+CMOS inverter at several corners in the words of HSPICE
+* .data runs .tran for every row, and .alter runs everything again for a
+* change of the netlist: weaker transistors, then twice the load as well.
+.options dialect=hspice
+.param supply=1.8 load=20f drive=170u
+vdd vdd 0 supply
+vin in 0 pulse(0 supply 0.2n 20p 20p 1n 2n)
+mp out in vdd vdd pch w=2u l=0.18u
+mn out in 0 0 nch w=1u l=0.18u
+cl out 0 load
+.model nch nmos level=1 vto=0.45 kp=drive lambda=0.1
+.model pch pmos level=1 vto=-0.45 kp='drive/2' lambda=0.1
+.tran 5p 2n sweep data=corners
+.data corners
+  temp  supply
+  -40   1.98
+  25    1.8
+  125   1.62
+.enddata
+.meas tran tphl trig v(in) val='supply/2' rise=1 targ v(out) val='supply/2' fall=1
+.meas tran tplh trig v(in) val='supply/2' fall=1 targ v(out) val='supply/2' rise=1
+.alter slow transistors
+.param drive=120u
+.alter larger load
+.param load=40f
+.end

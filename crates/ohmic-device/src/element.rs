@@ -5,7 +5,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use ohmic_base::Unknown;
+use ohmic_base::{Rational, Unknown};
 
 /// The value of a parameter.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,9 +58,10 @@ impl ParamSet {
 pub struct ModelCard {
     /// Model name.
     pub name: String,
-    /// Model type: `d`, `npn`, `pnp`, `nmos`, `pmos`, `vdmosn`, `vdmosp`, `njf`, `pjf`, `sw`,
-    /// `csw`, `r`, `c`, `l`, that of a code model, such as `d_inverter`, or the name of a model
-    /// from an [outside library](crate::outside).
+    /// Model type: `d`, `npn`, `pnp`, `nmos`, `pmos`, `vdmosn`, `vdmosp`, `njf`,
+    /// `pjf`, `nmf`, `pmf`, `sw`, `csw`, `r`, `c`, `l`, that of a code model,
+    /// such as `d_inverter`, or the name of a model from an
+    /// [outside library](crate::outside).
     pub kind: String,
     /// Parameters, `level` included.
     pub params: ParamSet,
@@ -195,6 +196,11 @@ pub enum ElementKind {
     BehavioralVoltage(Arc<dyn BoundExpression>),
     /// `B` with `i=`.
     BehavioralCurrent(Arc<dyn BoundExpression>),
+    /// `C` with `q=`: the charge on the first terminal, with its opposite on the second.
+    BehavioralCharge(Arc<dyn BoundExpression>),
+    /// `E`, `G` or `B` with `laplace`: a voltage, or else a current, that is a
+    /// function of `s` times an expression.
+    Laplace { input: Arc<dyn BoundExpression>, function: Arc<Rational>, current: bool },
     /// `S`: switch controlled by `v(control[0]) - v(control[1])`.
     VoltageSwitch { control: [Unknown; 2] },
     /// `W`: switch controlled by a branch current.
@@ -205,6 +211,8 @@ pub enum ElementKind {
     Bjt,
     /// `J`: drain, gate, source.
     Jfet,
+    /// `Z`: drain, gate, source.
+    Mesfet,
     /// `M`: drain, gate, source, bulk. With a model of type `vdmosn` or `vdmosp`: drain, gate,
     /// source and optionally the thermal nodes junction and case.
     Mosfet,

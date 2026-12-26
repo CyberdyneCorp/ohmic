@@ -138,6 +138,8 @@ pub enum AnalysisSpec {
     PeriodicSteadyState(PeriodicRequest),
     /// `.hb`: the periodic or two-tone steady state, by harmonic balance.
     HarmonicBalance(BalanceRequest),
+    /// `.pnoise`: the noise around a periodic steady state.
+    PeriodicNoise(PeriodicNoiseRequest),
 }
 
 /// The settings of `.pss`.
@@ -190,6 +192,27 @@ pub struct BalanceRequest {
     pub oscillator: Option<Probe>,
 }
 
+/// The settings of `.pnoise`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PeriodicNoiseRequest {
+    /// The output voltage is measured from the first node to the second.
+    pub output: [Unknown; 2],
+    /// The source the input noise refers to, if any.
+    pub source: Option<String>,
+    /// Frequencies, counted from the harmonics below.
+    pub sweep: FrequencySweep,
+    /// The harmonic of the fundamental next to which the output is observed.
+    pub harmonic: u32,
+    /// The harmonic next to which the input signal lies. It may be negative, for
+    /// a signal below its harmonic.
+    pub input_harmonic: i32,
+    /// Whether the circuit is an oscillator, whose phase noise is wanted.
+    pub oscillator: bool,
+    /// How to find the steady state. `harmonics` only sets the least number of
+    /// time steps.
+    pub steady: PeriodicRequest,
+}
+
 /// A quantity that an analysis observes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Probe {
@@ -226,6 +249,7 @@ impl AnalysisSpec {
             Self::Distortion { .. } => "disto",
             Self::PeriodicSteadyState(_) => "pss",
             Self::HarmonicBalance(_) => "hb",
+            Self::PeriodicNoise(_) => "pnoise",
         }
     }
 }

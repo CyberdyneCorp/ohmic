@@ -7,12 +7,14 @@ This crate finds the steady state of circuits whose sources repeat, and of oscil
 | Shooting | `.pss` | `shooting` | Done |
 | Harmonic balance, one or two tones | `.hb` | `balance` | Done |
 
+`.pnoise`, in `noise`, finds the noise around a state that shooting found.
+
 Everything around the two methods exists and is tested: statements, script commands, sources, evaluation at many
 times, transforms, results and test circuits.
 
 ## Layers
 
-`ohmic-rf` stands on `ohmic-engine` and below `ohmic-session`, which sends `.pss` and `.hb` to `run` and all else to
+`ohmic-rf` stands on `ohmic-engine` and below `ohmic-session`, which sends `.pss`, `.hb` and `.pnoise` to `run` and all else to
 the engine. The requests, `PeriodicRequest` and `BalanceRequest`, live in `ohmic-device` with the other analyses.
 
 Devices know nothing of these analyses. They return `f`, `q`, `G` and `C` at a time, as for `.tran`.
@@ -24,6 +26,8 @@ The engine opens a small part of itself in `ohmic_engine::toolkit`:
 | `operating_point`, `transient` | First guess, and settling. `transient` returns its last point |
 | `StageSolver` | Newton's method for `f(x, t) + rate q(x) + history = 0`, one stage of an integration formula, with the limiting and damping of `.tran`. `solve_linearised` uses its last factors again |
 | `eigenvalues` | Those of a dense real matrix |
+| `noise_sources`, `input_pattern`, `frequencies`, `power_law_area` | What `.noise` is made of |
+| `lacks_digits` | Whether rounding decides a solution |
 | `Evaluator` | One evaluation of devices without a solution |
 | `Matrix`, `solver`, `solver_error` | The sparse pattern of the circuit, and factorisations over it, real or complex |
 | `is_recoverable` | Whether a smaller step or another start may help after an error |
@@ -153,6 +157,21 @@ step of a period therefore begins with an implicit stage. `assess` takes the cur
 
 Where Newton's method fails within a step, the step is halved for good.
 
+The static currents are differences of charges over a step, so that a short step leaves them with large rounding errors. A step
+more than 1000 times as long as the one before, as after an edge, starts with an implicit stage, too.
+
+An oscillator has no corners, but it may have edges. Before the first correction, and wherever plain time steps go on, each period
+shows how far every unknown moves in each step. `Mesh::following` lays out the next steps so that none moves further than 2 %
+of its swing. Steps grow by a tenth of the distance from an edge, so that a correction that moves the edge a little does
+not leave it among long ones. A smooth oscillation keeps its even steps. What this changed, in circuits with 200 to 8000 points:
+
+| Oscillators | Found with even steps | With steps that follow | Time for all |
+| --- | --- | --- | --- |
+| 42 Schmitt triggers, edges of 1 us, 100 ns and 10 ns in 220 us | 27 | 38 | 239 s, 78 s |
+| 84 multivibrators with bipolar and MOS transistors | 57 | 78 | 438 s, 126 s |
+
+With `reltol=1e-3`, the median error of the frequency of 29 of these multivibrators fell from 9e-5 to 2e-5.
+
 ### Derivatives
 
 Both stages have the matrix `C + d h G`, whose factors are there after each solution. A column of the derivative costs two
@@ -180,10 +199,20 @@ period by the same derivatives, and the system for the start gives the error tha
 the period. The estimate is thus one of the error of the solution, not of single steps. In the linear test circuits it is 1.0 to 2.1
 times the true error of the amplitudes.
 
+### Rounding
+
+`StageSolver` changes to twice the digits where a step needs them, and `solve_linearised` then uses the same factors. The
+charges at the ends of the steps still have ordinary digits. `add_rounding` sums the squares of the errors that rounding leaves
+in every charge: those of the parts that meet there, and of the currents unless these had more digits. The system for the start
+turns errors of this size and random signs into those of the solution at the ends of the period. A node may be held there and
+float in between, so the same errors are also carried along the period, and their mean magnitude counts. If one is above the
+tolerance, the analysis fails. Errors that cancel in the circuit do not cancel in the estimate, so that it may refuse a result
+that is right where a charge is more than 1e12 times that of the node it shows on.
+
 ### Limits
 
-- Relaxation oscillators whose edges are far shorter than the steps make the end of a period a rough function of its start. The corrections
-  then stay above the tolerance, and the analysis fails.
+- Edges of 1e-4 of the period and less make the end of a period a rough function of its start, also with steps that follow
+  them. The corrections then may stay above the tolerance, and the analysis fails.
 - Memory and time grow with the square of the number of charges and more. GMRES without a dense matrix is not done.
 - Multipliers belong to the last iterate. Those of an oscillator exclude the phase: its direction is known, and is taken out
   of the end of the period. What the phase itself is multiplied by, 1 in theory, shows the error of the derivatives.
@@ -201,10 +230,10 @@ The unknowns are real: for each node and branch the constant part, then real and
 | --- | --- |
 | `fourier.rs`, `transform.rs` | FFT for any length, in one or two dimensions |
 | `linear.rs` | Derivatives at every time, and the product of the whole matrix with a vector |
-| `direct.rs`, `krylov.rs`, `solver.rs` | The two ways to solve, and the choice |
+| `direct.rs`, `krylov.rs`, `solver.rs` | The two ways to solve, and the choice. `gmres.rs` beside them has the iteration |
 | `newton.rs` | Residual, iteration, and what an oscillator adds |
 | `settling.rs`, `oscillator.rs` | Transient analyses that give a first guess |
-| `accuracy.rs` | Estimates of the error |
+| `accuracy.rs` | Estimates of the error, and whether rounding decides the solution (`check_digits`) |
 | `drives.rs` | Exact harmonics of sources with corners, and how much of each source is lost |
 | `confirm.rs` | Whether a transient analysis stays on the oscillation found |
 
@@ -330,6 +359,72 @@ The `.pss` netlists of ngspice 47:
 
 There are no netlists for `.hb`.
 
+## Noise
+
+Noise is small, so the circuit is linear in it: `d(C y)/dt + G y = i`, with `G` and `C` along the steady state. An output at the
+frequency `w` is the mean of `y e^(-j w t)` over the period. Its derivative by a current at any time and place is the solution,
+with the period of the circuit, of
+
+```text
+-C^T dp/dt + (G + j w C)^T p = e        (e picks the output)
+```
+
+| Noise | Density at the output, with the path `p` from generator to output and its strength `a` |
+| --- | --- |
+| White | Mean over the period of `p^2 a^2`. By Parseval's theorem this has every harmonic in it; nothing is cut off |
+| Flicker | Sum over `k` of the squared Fourier coefficients of `p a`, each with the flicker noise at `f + k f0` |
+| At two places of a transistor (`tnoimod=2`) | White noise, and a sum over `k` of what both together differ from it |
+
+This differs from the usual sum over sidebands, which needs a harmonic for every frequency that folds: a switch with 1 ps of time
+constant and a clock of 1 us has a million. `p` varies slowly even if the output frequency is far above the
+fundamental, and is constant where the circuit is, which makes `.pnoise` equal to `.noise` for a circuit at rest.
+
+| Module | Contents |
+| --- | --- |
+| `samples.rs` | `G`, `C` and generators at each time. The steady state is followed again on the steps of the noise, by `shooting/cycle.rs` |
+| `adjoint.rs` | The equations for `p`, backwards in time with two L-stable stages of order two. GMRES closes the period |
+| `density.rs` | The table above, and what each step may get wrong |
+| `level.rs` | Two sets of steps, one with half the length, divided until both agree |
+| `report.rs` | Tables |
+
+**Steps.** Coarse and fine steps can agree and both be wrong: if a switch closes and `p` dies out within a small part of a step, no
+stage sees the noise in between. Thermodynamics tells how much is missing. The noise that resistors add while `p^T C p` falls
+is `2 k T` times the fall. So a step in which a large part of this is lost is divided.
+
+An edge without a charge, such as that of a comparator in an expression, does not matter to the steady state and may lie within
+one of its steps. `Cycle::resolved` divides steps until none takes an unknown through more than a fifth of its swing. What still
+moves that far in 1e-9 of the period is a jump, and gives a warning.
+
+**Oscillators.** For `w = 0` and no output the equations have one periodic solution, the perturbation projection vector. Its
+product with `dq/dt` is 1 at all times, and the drift of this product shows which steps are too long. That matters: with it,
+1200 steps of an astable multivibrator leave an error of 0.05 %, and without it 42 000 steps one of 0.4 %. The vector must also
+come back after a period. If it does not, on any steps, something jumps at a moment that noise shifts, and the analysis fails.
+GMRES needs the vector in units of its own size: otherwise a slow amplitude, as in a crystal oscillator, passes for the phase.
+The variance of the time shift grows by `c`, the mean of `p^2 a^2` with densities counted on both sides of zero. The spectrum
+next to harmonic `h` is
+
+```text
+L(f) = (h f0)^2 c / ((pi (h f0)^2 c)^2 + f^2)
+```
+
+Flicker noise adds to `c` a part that depends on `f` (Demir, ICCAD 1998).
+
+The equations for driven circuits have the noise of the amplitude and of later stages as well. `phase_limit` uses them to find
+the offset up to which the phase is nearly all. The output is turned by the harmonic for this, since the error of the steps
+would otherwise move the resonance by about 1e-4 of the fundamental.
+
+**Flicker noise.** `NoiseSource::from` is the end that the present current enters, so that its path changes sign with it.
+
+`tests/noise.rs` compares with theory, `noise/tests.rs` the phase noise with the equations for driven circuits close to the harmonic.
+Comparisons with noise in transient analyses, by scripts outside the repository:
+
+| Circuit | Transient noise | Ratio of measured to computed power |
+| --- | --- | --- |
+| Diode mixer at 1 MHz, noise of the source resistance from 20 to 420 kHz | `trnoise`, 8000 periods, 10 frequencies | 1.009 +- 0.012 |
+| LC oscillator, variance of the zero crossings after 10 and 20 periods | `trnoise`, 40 000 periods | 0.969 +- 0.022, 0.971 +- 0.032 |
+
+`trnoise` draws straight lines between its values, which takes 1.6 % of the power at the frequency of the oscillator.
+
 ## Test circuits
 
 `tests/decks` holds netlists with the `.pss` and `.hb` statements a user would write, and `tests/common` their answers.
@@ -372,9 +467,11 @@ cargo test --release -p ohmic-rf --test references -- --ignored --nocapture
 - Harmonic balance: circuits with sharp edges in many places. GMRES then needs a preconditioner that knows how the matrix changes
   over time. A chain of 400 inverters and a bipolar astable multivibrator with 60 harmonics do not converge, and an ideal switch
   gives an estimated error above 1.
-- Shooting for relaxation oscillators with very short edges, with a mesh that follows them.
 - Whether a steady state found by harmonic balance is stable. Shooting tells.
 - Cancelling during a direct factorisation of harmonic balance; it is noticed after it.
 - Two tones in oscillators, more than two tones, and shooting for two tones.
-- Small signals and noise around a periodic state.
+- Small signals around a periodic state: transfer functions between harmonics (`.pac`, `.pxf`). The equations for noise have them all.
+- Noise around the states of harmonic balance, so with two tones.
+- Noise of oscillators far from the harmonic, where that of the amplitude counts. The equations for driven circuits have
+  it, but next to the harmonic they are singular.
 - Digital parts.

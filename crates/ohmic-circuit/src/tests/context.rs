@@ -70,6 +70,9 @@ fn limits_and_cancellation_stop_the_loading() {
     assert_eq!(codes("R1 a 0 1\nR2 a 0 1\nR3 a 0 1\nR4 a 0 1", &context), [code::CIRCUIT_LIMIT]);
     let nested = ".subckt s a\nR1 a 0 1\n.ends\nx1 a s\nx2 a s\nx3 a s";
     assert_eq!(codes(nested, &context), [code::CIRCUIT_LIMIT]);
+    let filter = |degree| format!("E1 a 0 laplace {{1}} = {{1/(1+s)^{degree}}}\nR1 a 0 1");
+    assert_eq!(codes(&filter(1), &context), [""; 0]);
+    assert_eq!(codes(&filter(3), &context), [code::CIRCUIT_LIMIT]);
     let steps = "R1 a 0 1\nR2 a 0 1\n.step r1 1 3 1\n.step r2 1 3 1";
     assert_eq!(codes(steps, &context), [code::BAD_VALUE]);
 

@@ -8,13 +8,14 @@
 
 use std::sync::Arc;
 
+use ohmic_base::Dialect;
 use ohmic_device::{ModelCard, SizeBin};
-use ohmic_syntax::Word;
+use ohmic_syntax::{Value, Word};
 
-use crate::args::Flat;
 use crate::code;
 use crate::elaborate::Elaborator;
 use crate::element::Parts;
+use crate::model::assigned;
 use crate::scope::{ScopeId, Scopes};
 
 /// The name that the elements use for a card that is numbered like a bin.
@@ -61,8 +62,8 @@ impl Elaborator {
         self.scopes.has_kind(&card, word, kinds).then_some(card)
     }
 
-    /// The length and width by which the bin is chosen. As in ngspice, the
-    /// width is that of all fingers unless `wnflag` is set.
+    /// The length and width by which the bin is chosen. The width is that of all
+    /// fingers unless `wnflag` is set, as it is by default in HSPICE.
     fn channel_size(&mut self, parts: &Parts<'_>, model: &str) -> Option<[f64; 2]> {
         let mut read = |name: &str| match parts
             .args
@@ -81,8 +82,12 @@ impl Elaborator {
             self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
             return None;
         };
-        let by_finger = by_finger.map_or(self.bins_by_finger, |flag| flag != 0.0);
-        Some([length, if by_finger { width / fingers } else { width }])
+        let by_finger = by_finger
+            .map(|flag| flag != 0.0)
+            .or(self.bins_by_finger)
+            .unwrap_or(self.scopes.dialect == Dialect::Hspice);
+        let width = if by_finger { width / fingers } else { width };
+        Some([length * self.scale, width * self.scale])
     }
 }
 
@@ -104,7 +109,9 @@ impl Scopes {
             return bin;
         }
         let command = Arc::clone(&model.command);
-        let flat = Flat::new(&command.args);
+        if let Some(bin) = self.literal_bins.get(&Arc::as_ptr(&command)) {
+            return Some(*bin);
+        }
         let full = format!("{}{name}", self[scope].path);
         let mut read = |parameter: &str| {
             let change = self
@@ -115,8 +122,7 @@ impl Scopes {
             if let Some((.., value)) = change {
                 return Some(*value);
             }
-            let given = flat.assigned.iter().find(|(key, _)| key.name.text == parameter);
-            let (_, [value]) = given? else { return None };
+            let [value] = assigned(&command.args, parameter)? else { return None };
             self.number(scope, value)
         };
         let is_bsim = read("level").is_some_and(ohmic_bsim::is_bsim_level);
@@ -126,6 +132,19 @@ impl Scopes {
                 Some(SizeBin { length: range("lmin", "lmax")?, width: range("wmin", "wmax")? })
             })
             .flatten();
+        // Every instance of a subcircuit has the same limits when they are plain
+        // numbers, as those of foundries are.
+        let is_literal = |parameter: &str| {
+            let values = assigned(&command.args, parameter);
+            matches!(values, Some([Value::Word(word)]) if self.dialect.parse_number(&word.text).is_some())
+        };
+        let names = ["level", "lmin", "lmax", "wmin", "wmax"];
+        if let Some(bin) = bin
+            && self.changes.models.is_empty()
+            && names.into_iter().all(is_literal)
+        {
+            self.literal_bins.insert(Arc::as_ptr(&command), bin);
+        }
         if let Some(model) = self[scope].models.get_mut(name) {
             model.bin = Some(bin);
         }

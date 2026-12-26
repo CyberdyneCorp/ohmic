@@ -25,6 +25,7 @@ const BIAS = ["V1 a 0 1", "R1 a 0 1", ".op"];
 /** An element for each type of model, or for one parameter of it, so that the simulator reads the card. */
 const USERS: Record<string, string> = {
   ...{ d: "D1 a 0 x", npn: "Q1 a a 0 x", pnp: "Q1 a a 0 x", njf: "J1 a 0 0 x", pjf: "J1 a 0 0 x" },
+  ...{ nmf: "Z1 a 0 0 x", pmf: "Z1 a 0 0 x" },
   ...{ nmos: "M1 a a 0 0 x", pmos: "M1 a a 0 0 x", sw: "S1 a 0 a 0 x", csw: "W1 a 0 V1 x" },
   ...{ vswitch: "S1 a 0 a 0 x", iswitch: "W1 a 0 V1 x" },
   ...{ vdmos: "M1 a a 0 x", vdmosn: "M1 a a 0 x", vdmosp: "M1 a a 0 x" },
@@ -48,7 +49,7 @@ const VALUES: Record<string, string> = {
   ...{ int_ic: "[0]", in_gain: "1", in_offset: "0", input_file: "x.txt", tnom: "27", tref: "27" },
   ...{ mode: "1", model: '"or"', log: "true", limit: "true", has_delay_cnt: "true" },
   ...{ pos_edge_trig: "true", retrig: "true", x: "[0 1]", y: "[0 1]" },
-  ...{ tpg: "1", nlev: "2", xcjc: "0.5", ic: "0", nsub: "1e15", version: "3.3" },
+  ...{ pb: "0.8", ld: "1u", wd: "1u", xl: "1u", xw: "1u", tpg: "1", nlev: "2", xcjc: "0.5", ic: "0", nsub: "1e15", version: "3.3" },
 };
 
 /** What a card must have before the simulator looks at the rest. */
@@ -63,16 +64,19 @@ const NEEDED: Record<string, string[]> = {
   core: ["h_array=[0 1]", "b_array=[0 1]", "area=1", "length=1"],
   ...{ capacitoric: ["c=1"], capacitor: ["c=1"], inductoric: ["l=1"], inductor: ["l=1"] },
 };
-/** Parameters that count only together with another one. */
-const POWER_MOSFET: [names: string[], needed: string[]] = [
-  ["rq", "vq", "texp1", "vp"],
-  ["rd=1", "rq=1", "vq=1", "tt=1n"],
+/** Parameters that count only together with others. */
+type Together = [names: string[], needed: string[]];
+const POWER_MOSFET: Together[] = [[["rq", "vq", "texp1", "vp"], ["rd=1", "rq=1", "vq=1", "tt=1n"]]];
+const MOSFET: Together[] = [
+  [["version"], ["level=8"]],
+  [["ucrit", "uexp", "neff"], ["level=2"]],
+  [["delta", "xj", "nfs", "vmax", "theta", "eta", "kappa", "xl", "xw", "delvto", "delvt0"], ["level=3"]],
 ];
-const TOGETHER: Record<string, [names: string[], needed: string[]]> = {
-  core: [["in_low", "in_high", "hyst", "out_lower_limit", "out_upper_limit"], ["mode=2"]],
-  delay: [["delmin", "delmax"], ["has_delay_cnt=true"]],
+const TOGETHER: Record<string, Together[]> = {
+  core: [[["in_low", "in_high", "hyst", "out_lower_limit", "out_upper_limit"], ["mode=2"]]],
+  delay: [[["delmin", "delmax"], ["has_delay_cnt=true"]]],
   ...{ vdmos: POWER_MOSFET, vdmosn: POWER_MOSFET, vdmosp: POWER_MOSFET },
-  ...{ nmos: [["version"], ["level=8"]], pmos: [["version"], ["level=8"]] },
+  ...{ nmos: MOSFET, pmos: MOSFET },
 };
 const FILES = { "x.txt": "0 0s\n" };
 
@@ -84,8 +88,8 @@ describe("model parameters", () => {
     const said = (parameter: string) => {
       const [name = ""] = parameter.split("=");
       const user = USERS[`${type} ${name}`] ?? USERS[type] ?? "A1 [i j] o x";
-      const [names, others] = TOGETHER[type] ?? [[], []];
-      const all = names.includes(name) ? others : (NEEDED[type] ?? []);
+      const together = TOGETHER[type]?.find(([names]) => names.includes(name));
+      const all = together?.[1] ?? NEEDED[type] ?? [];
       const needed = all.filter((text) => !text.startsWith(`${name}=`));
       return messages(...BIAS, user, `.model x ${type}(${[...needed, parameter].join(" ")})`);
     };
@@ -101,10 +105,11 @@ test.each(ELEMENTS.filter(({ parameters }) => parameters.length > 0))(
     const cards: Record<string, string> = {
       ...{ r: "R2 a 0 1", c: "C2 a 0 1", l: "L2 a b 1", i: "I2 a 0 1", e: "E2 b 0 a 0 1", g: "G2 b 0 a 0 1" },
       ...{ f: "F2 b 0 V1 1", b: "B2 b 0 v=1", d: "D2 a 0 x", q: "Q2 a a 0 x", j: "J2 a 0 0 x" },
+      z: "Z2 a 0 0 x",
       m: "M2 a a 0 0 x",
       ...{ t: "T2 a 0 b 0 z0=50 td=1n", o: "O2 a 0 b 0 x", u: "U2 a b 0 x l=1" },
     };
-    const type = { d: "d", q: "npn", j: "njf", m: "nmos", o: "ltra(r=1 c=1p len=1)", u: "urc" }[letter];
+    const type = { d: "d", q: "npn", j: "njf", z: "nmf", m: "nmos", o: "ltra(r=1 c=1p len=1)", u: "urc" }[letter];
     const model = type ? [`.model x ${type}`] : [];
     const said = (text: string) => messages(...BIAS, "R3 b 0 1", `${cards[letter]} ${text}`, ...model);
     expect(said("bogus=1")).toMatch(UNKNOWN);
@@ -121,7 +126,7 @@ test("statements", () => {
   // `.endl` alone ends nothing, and the simulator says just that.
   const names = COMMANDS.flatMap(({ name, aliases }) => [name, ...aliases]).filter((n) => n !== "endl");
   expect(names.filter((name) => !known(name))).toEqual([]);
-  expect(ANALYSIS_NAMES).toHaveLength(12);
+  expect(ANALYSIS_NAMES).toHaveLength(13);
 });
 
 test("options", () => {

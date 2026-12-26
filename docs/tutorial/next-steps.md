@@ -25,7 +25,8 @@ the mean value of 2.500 V<!-- = level --> and the ripple of 1.24 mV<!-- = ripple
 change 1 uF by 1.25 mV. `steady` is 1<!-- = steady -->, which means that the circuit really stays in this state.
 
 Read on: [periodic steady state](../guide/analyses.md#periodic-steady-state), which also has harmonic balance (`.hb`)
-for signals with two tones.
+for signals with two tones, and [noise around the steady state](../guide/analyses.md#noise-around-a-steady-state) (`.pnoise`), such as the
+phase noise of an oscillator.
 
 ## Cables
 
@@ -87,8 +88,8 @@ Read on: [mixed-signal circuits](../guide/mixed-signal.md).
 
 ## What Ohmic does not have
 
-Do not search for these, because they are not there: noise in circuits with a periodic steady state, sources described
-by a Laplace transform, MESFETs, and MOSFET models other than level 1, BSIM3, BSIM4 and power MOSFETs. The
+Do not search for these, because they are not there: coupled transmission lines, `ddt()` in expressions, and MOSFET
+models other than levels 1 to 3, BSIM3, BSIM4 and power MOSFETs. The
 [plan](../plan.md) tells what may come, and [differences from ngspice](../guide/differences-from-ngspice.md) has the
 whole list.
 

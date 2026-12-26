@@ -33,6 +33,6 @@ To draw a circuit instead of writing it, open the [simulator](https://cyberdynec
 
 ## What it cannot do
 
-Ohmic is young. Noise in periodic circuits, for example, is missing. The [plan](plan.md) lists what is done and what is
+Ohmic is young. A C interface, for example, is missing. The [plan](plan.md) lists what is done and what is
 not, and the page about [differences from ngspice](guide/differences-from-ngspice.md) names statements and models that do
 not work. Ohmic never skips them in silence: you get an error or a warning.

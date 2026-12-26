@@ -314,7 +314,7 @@ impl DeviceModel for Transistor {
             }
         }
         list.white("thermal_channel", self.channel_ends, m * noise.thermal);
-        list.flicker(self.channel_ends, m * noise.flicker, noise.exponent);
+        list.flicker(self.channel_ends, at[1], m * noise.flicker, noise.exponent);
     }
 
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {

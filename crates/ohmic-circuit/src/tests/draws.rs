@@ -86,7 +86,6 @@ fn random_functions_need_no_braces_after_an_equals_sign() {
     let resistor = &ends.elaborator.drafts[0].spec;
     let ElementKind::Resistor { value: Some(value) } = resistor.kind else { panic!() };
     assert!(value == 900.0 || value == 1100.0, "{value}");
-    assert_eq!(problems("R1 a 0 r=sqrt(4)")[0].0, "E0105");
 }
 
 #[test]

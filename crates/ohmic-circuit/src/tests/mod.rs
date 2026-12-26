@@ -1,6 +1,7 @@
 //! Tests of the compiler without device models, so that they show exactly what
 //! the models receive.
 
+mod alter;
 mod bins;
 mod changes;
 mod code_models;
@@ -11,6 +12,7 @@ mod dialects;
 mod draws;
 mod elements;
 mod files;
+mod scale;
 mod scopes;
 
 use ohmic_base::Unknown;

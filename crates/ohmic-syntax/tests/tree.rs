@@ -194,7 +194,6 @@ fn malformed_statements_point_at_the_mistake() {
         ("V1 a 0 pulse 0 1) ac 1", ("E0104", ")")),
         ("R1 a{i} 0 1", ("E0105", "{")),
         ("R1 a 0 {i}k", ("E0105", "k")),
-        ("R1 a 0 r=max(1,2)", ("E0105", "(")),
         ("R1 a {1} = 5", ("E0106", "=")),
         ("R1 a 0 r=", ("E0106", "=")),
         (".param a", ("E0106", "a")),

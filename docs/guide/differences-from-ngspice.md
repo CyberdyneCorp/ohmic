@@ -10,14 +10,17 @@ These are errors that name the statement, unless noted.
 - XSPICE code models other than those in [digital parts](mixed-signal.md), such as `astate`, `file_source`, `memristor`,
   `ota`, `potentiometer`, `pwlts`, `sidiode`, `xfer`, the tables, and all that work with real numbers instead of
   levels; and an `adc_bridge` with one input and several outputs.
-- Elements `Y`, `P` ([transmission lines](netlist.md#transmission-lines), of which `T`, `O` and `U` work) and `Z` (MESFET).
+- Elements `Y` and `P` ([transmission lines](netlist.md#transmission-lines), of which `T`, `O` and `U` work).
 - `alter` and `.sens` by the parameters of `T` and `O`. `alter` gives an error, and `.sens` has no column for them.
 - `N` elements, unless Ohmic is built to load [compiled Verilog-A models](compiled-models.md). That
   page also lists what differs from ngspice there.
-- MOSFET levels other than 1 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
-  [power MOSFETs](netlist.md#power-mosfets), and other levels of the diode, bipolar transistor and JFET.
-- Frequency-dependent sources: `laplace`, `freq` and `hertz`.
-- Capacitors and inductors whose value depends on voltages, currents or time, and `ddt()` in expressions.
+- MOSFET levels other than 1 to 3 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
+  [power MOSFETs](netlist.md#power-mosfets), and other levels of the bipolar transistor, JFET and MESFET.
+  Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
+  be zero.
+- Sources with a table over frequency, `freq`, and the variable `hertz`. [Transfer functions](netlist.md#transfer-functions)
+  must be ratios of polynomials.
+- Inductors whose value depends on voltages, currents or time, and `ddt()` in expressions.
 - Device quantities such as `@m1[gm]`, and expressions, in `.print ac` and the other small-signal results, and both
   together, as in `@m1[gm]*2`. These give a warning.
 - The contribution of each device to the noise (the last number of `.noise`). This gives a warning.
@@ -38,6 +41,7 @@ These are errors that name the statement, unless noted.
 | `alter` of `l` or `w` of a transistor with a [binned model](netlist.md#models-in-bins) | Changes to another bin, or goes on without a fitting one | Error when the size leaves the bin |
 | `agauss` or `gauss` with a `sigma` of zero or less | The nominal value | Error |
 | `.options seed=random` | A seed from the clock | Error |
+| Two definitions of a subcircuit or model with one name | Takes the first, for subcircuits with a warning | Error. The same place in a file read twice is fine |
 | `--param` or a sweep of a parameter that does not exist | | Error |
 | Netlists for PSpice, LTspice and HSPICE | `set ngbehavior=...` rewrites their text, for one file with `ps`, for all with `psa` | One [dialect](dialects.md) for the netlist and all its files. `ngbehavior` in a script chooses that of netlists it loads |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |
@@ -49,12 +53,25 @@ These are errors that name the statement, unless noted.
 | --- | --- | --- |
 | `.pss` | Only in builds with `--enable-pss`, and only for oscillators. Goes on with a transient until the ends of the period nearly meet, and may then report a wrong frequency | Newton's method, also for driven circuits, with an error estimate and [stability](analyses.md#shooting). Amplitudes are complex, not magnitudes. An unknown node is an error |
 | `.hb` | Not in release 47 | [Harmonic balance](analyses.md#periodic-steady-state) for one or two tones and for oscillators |
+| `.pnoise` | Not in release 47 | [Noise around a periodic steady state](analyses.md#noise-around-a-steady-state), and phase noise of oscillators. The form of the statement is that of `.noise` with further settings by name, and not that of another simulator |
 | `.param` in a branch of `.if` that is not taken | Still applies | Has no effect |
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
-| `dtemp` on a resistor whose value is an expression | Has no effect | Applied |
+| `dtemp`, `tc1` and `tc2` on a resistor or capacitor whose value is an expression | Have no effect | Applied |
+| `m` on a capacitor whose value is an expression | Makes the current far too small | That of `m` capacitors |
+| `.ic` with `uic` at a capacitor given by an expression | The node starts at 0 V: the copy of its voltage that ngspice adds starts there | Starts from the given voltage |
+| Model beside an expression that varies, as in `R1 a b mod r={1k*(1+v(a))} w=1u` | Has no effect | The same, with a warning |
+| `w` and `l` on a diode of level 1, or only one of them at level 3 | Have no effect | The same, with a warning |
+| Breakdown of a diode | At level 1 `ibv` is the current at `bv` whatever the area is; at level 3 it counts per area. It is missed when `is` is not small: a tenth for `is=1e-4` and `ibv=1m` | `ibv` flows at `bv` per area, at both levels |
+| `m` on a level 3 diode with `w` and `l` | Counts twice | Counts once |
+| `.option scale` on `sa sb sd sc` of a BSIM4 transistor | Applies with version 4.5, but not with 4.6 to 4.8 | Applies with every version, as to the other lengths |
+| `nf` of 3, 6 or 7 from an expression, as in `nf={n}`, beside `sa`, `sb` and `sd` | Rounding makes it a little more than the whole number, and the stress counts one finger too many: 1.2 % of the current for a transistor of SKY130 | The number given |
+| `cta ctp tpb tphp` of a diode with `tlevc=1` | Count from 27 °C, whatever `tnom` or `tref` is | Count from `tnom` |
+| `jsw` of a diode without `ns` | `n` in the exponential, but 1 in the temperature law. 3 % of that current for `tref=30` | `n` in both |
+| Slope of `pow(x, 3)` and other odd powers of a negative number, for `.ac` | The wrong sign | The derivative |
+| `.ac` of bipolar transistors, seen with `nkf` | Conductances not exactly the derivatives of its currents: up to 4 % off for those of GF180MCU | The derivatives |
 | `pwr` of a port in a transient | The voltage can contain that of the source before it in the netlist | Only that of the port |
 | `temp` and `dtemp` of a BSIM transistor | BSIM4 reads `dtemp` and does not use it; the others are errors | Applied |
-| Element parameters such as `l`, `w`, `ad` or `nrd` on the card of a MOSFET | Defaults for the elements that do not give them. `m` has no effect | No effect, with a warning on a BSIM card; an error at level 1 |
+| Element parameters such as `l`, `w`, `ad` or `nrd` on the card of a MOSFET | Defaults for the elements that do not give them. `m` has no effect | No effect, with a warning on a BSIM card; an error at levels 1 to 3 |
 | BSIM3 capacitances and conductances | Not exactly the derivatives of its charges and currents. Mostly the capacitances by the bulk voltage with `capmod` 0 and 3: up to 17 % off for small ones in the test suite of ngspice, and by a factor of 3 on one of 80 random cards | The derivatives |
 | BSIM3 with `noimod` 2 or 3 where the flicker noise of the formula is negative | Too little noise, or not a number | No flicker noise |
 | BSIM3 with `acm=2` and a given `pd` or `ps` below the width | The capacitance of the edge at the gate follows `pbsw` and `mjsw` | It follows `pbswg` and `mjswg`, as for longer edges |
@@ -72,7 +89,18 @@ These are errors that name the statement, unless noted.
 | `X1 a s r=5k` where `s` has the default `r=agauss(1k,10,3)` | Ignores the `5k` and draws from the default | `r` is 5k in this instance |
 | Statements after `.end` | Read | Not read, with a warning |
 | Bipolar excess phase `ptf` | Differs between AC and transient | One filter in every analysis |
-| MOS level 1 gate charge | Meyer's capacitances | The same. `.options moscharge=conserving` stops the [drift of floating nodes](accuracy.md#charge-on-floating-mos-gates) |
+| Gate charge of MOS levels 1 to 3, and shares of drain and source in that of a MESFET | Capacitances added up over time | The same. `.options moscharge=conserving` stops the [drift of floating nodes](accuracy.md#charge-on-floating-mos-gates) |
+| `rg`, `rb`, `rds`, `n`, `tt`, `jssw`, `pbsw` of MOS levels 1 to 3, and `wd` of levels 1 and 2 | No effect, with a warning | They act, as in PSpice and LTspice |
+| `gm`, `gds` and `gmbs` of MOS levels 2 and 3, also in `.ac` and `.noise` | Not always the derivatives of the current: at 152 random points of level 3, 97 of `gm`, 32 of `gds` and 88 of `gmbs` were more than 1e-3 off | The derivatives |
+| MOS level 2 with `vmax` below threshold | On some cards a current with a negative `vdsat`, far above the one of weak inversion. On about 1 card in 20 no operating point | The current of weak inversion |
+| MOS level 2 with `vmax` and `gamma=0` | `vmax` has no effect | It limits the current |
+| MOS level 2 with `vmax`, where the equation for `vdsat` has no solution by its closed form | Saturates at pinch-off: up to 0.03 % off in most cases, and 19 % close to the threshold with a bulk in forward bias | The solution. If there is none, which needs a bulk in forward bias, no current |
+| MOS level 2 with a large `lambda`, where the channel gets shorter than the depletion layers | The current falls to a fraction: to a sixth with `lambda=0.2` and 2 um at 4.5 V | Goes on rising without a jump, by the published equation |
+| Flicker noise of MOS level 3 with `xl`, `xw` or `wd` | Without them in the size of the channel | With the size that carries the current |
+| Noise of MOS levels 2 and 3 with `nlev=3` between `vdsat` and `vgs-von` | More, and a jump at `vgs-von`: up to 6 % at level 3, and 37 % in power at one point of level 2 with `gamma=1` | Continuous, and constant above `vdsat` |
+| Flicker noise of MOS levels 2 and 3 in a transistor that is off | Follows the leakage of the drain junction, too | That of the channel |
+| Flicker noise of a MESFET whose junction from gate to drain conducts | Counts the current of the junction, too | That of the channel, as for a JFET |
+| Area of a MESFET as a bare number, `Z1 d g s model 2` | No effect; `area=2` works | The area |
 | `inoise_total` | Too large where the gain changes: 12 % at 10 points per decade behind a single pole, 1.2 % at 100 | The integral of `inoise_spectrum`. `onoise_total` agrees |
 | `uic` with voltages from `.ic` at a bipolar transistor with `cjs`, or at a `vdmos` | The substrate junction or the body diode starts without charge and pulls the given voltages away | Every charge belongs to the given voltages |
 | `ic=` on a diode with `uic` | Read, but the diode starts from its node voltages | Starts from the given voltage |
@@ -126,6 +154,9 @@ These are errors that name the statement, unless noted.
 | Columns of `.sp` | Also node voltages of the last port | Port parameters only |
 | `z0` of a port in `.pz` | Left out | In series with the source, as in every analysis |
 | `.disto` of level 1 MOS transistors | Wrong when `gamma` is set and the source moves: 3.5 % at one test point against its own `.dc` | Agrees with `.dc` |
+| `.disto` of MOS levels 2 and 3 | The second harmonic of one amplifier was 9 times too large at level 2, and less than half at level 3, against its own `.dc` | Agrees with `.dc` |
+| `.disto` of a MESFET | Agrees at low frequencies. At 1 GHz the second harmonic of one amplifier was 2.3 times that of its own `.tran` | Agrees with `.tran` |
+| `.pz` of a MESFET | Poles and zeros do not fit its own `.ac`: 5 % off in one amplifier at 4.6 GHz | They give the response of `.ac` |
 
 Transient waveforms have points at slightly different times, so compare values by interpolation and
 not row by row.
@@ -168,4 +199,4 @@ not row by row.
   too. An operator after a variable always goes on with the expression: `v(a) -v(b)` is one output.
 - `.print` for an analysis chooses the columns of that analysis only.
 - In a sweep every point is its own plot in the raw file.
-- `.step` and `ohmic sweep` have no counterpart in ngspice, where a script does this.
+- `.step`, `sweep` after an analysis and `ohmic sweep` have no counterpart in ngspice, where a script does this.

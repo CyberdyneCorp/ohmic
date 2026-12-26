@@ -1,16 +1,28 @@
-//! `M`: MOS transistor, level 1 (Shichman-Hodges).
+//! `M`: MOS transistor, levels 1 (Shichman-Hodges), 2 (geometry-based) and 3
+//! (semi-empirical).
+//!
+//! The levels differ in the current of the channel, in the modules `square`,
+//! `depletion` and `empirical`. They share the junctions, series resistances,
+//! gate charge and noise.
 //!
 //! Differences from ngspice:
 //!
 //! - The bulk junctions keep the small reverse slope that every other junction
 //!   has, where ngspice uses a constant current.
 //! - In forward body bias the derivative by the bulk voltage is exact.
+//! - `n`, `tt`, `jssw`, `pbsw`, `rg`, `rb` and `rds` act as PSpice and LTspice
+//!   document them; ngspice ignores them. The same holds for `wd` at levels 1 and 2.
 //! - A channel length that lateral diffusion consumes is an error, not a warning.
 
 mod card;
 mod charge;
 mod conserving;
+mod depletion;
+mod empirical;
+mod inversion;
 mod law;
+mod level;
+mod square;
 
 use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
@@ -22,12 +34,13 @@ use card::Geometry;
 pub(crate) use card::MosCard;
 use charge::GateState;
 use law::{Core, MosLaw};
+pub(crate) use level::why_ignored;
 
 use crate::dual::Dual;
 use crate::limit;
 use crate::params::{Reader, above_zero, not_negative};
 use crate::physics::{CELSIUS, InstanceTemperature};
-use crate::stamp::{Controls, NoiseList, Series, report};
+use crate::stamp::{Conductance, Controls, NoiseList, Series, report};
 use crate::star::{Star, Totals};
 use crate::tune::{Written, multiplier, same_nodes};
 
@@ -39,6 +52,35 @@ const DEFAULT_SIZE: f64 = 1e-4;
 const GATE: usize = 0;
 const DRAIN: usize = 1;
 const BULK: usize = 2;
+
+/// Resistances that only some cards have, those of power transistors above all.
+#[derive(Clone, Debug)]
+struct Leads {
+    gate: Series,
+    bulk: Series,
+    /// Between the ends of the channel.
+    shunt: Option<Conductance>,
+}
+
+impl Leads {
+    /// Adds the currents through resistances of these conductances.
+    fn stamp(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>, [gate, bulk, shunt]: [f64; 3]) {
+        self.gate.stamp(cx, out, gate);
+        self.bulk.stamp(cx, out, bulk);
+        if let Some(conductance) = &self.shunt {
+            conductance.stamp(cx, out, shunt);
+        }
+    }
+
+    /// The names of their noise, with the nodes.
+    fn ends(&self) -> [(&'static str, Option<[Unknown; 2]>); 3] {
+        [
+            ("thermal_rg", self.gate.ends()),
+            ("thermal_rb", self.bulk.ends()),
+            ("thermal_rds", self.shunt.as_ref().map(Conductance::ends)),
+        ]
+    }
+}
 
 /// A MOS transistor.
 #[derive(Clone, Debug)]
@@ -52,6 +94,7 @@ pub(crate) struct Mosfet {
     temperature: InstanceTemperature,
     drain: Series,
     source: Series,
+    leads: Leads,
     channel_ends: [Unknown; 2],
     /// `vgs`, `vds` and `vbs`.
     controls: Controls<3>,
@@ -104,6 +147,10 @@ impl Mosfet {
         let (drain, inner_drain) = Series::new(layout, &spec.name, "drain", drain, has_drain);
         let (source, inner_source) = Series::new(layout, &spec.name, "source", source, has_source);
         let channel_ends = [inner_drain, inner_source];
+        let [has_gate, has_bulk, has_shunt] = card.has_leads();
+        let (gate_lead, gate) = Series::new(layout, &spec.name, "gate", gate, has_gate);
+        let (bulk_lead, bulk) = Series::new(layout, &spec.name, "bulk", bulk, has_bulk);
+        let shunt = has_shunt.then(|| Conductance::new(layout, channel_ends));
         let pairs = [[gate, inner_source], channel_ends, [bulk, inner_source]];
         let nodes = Star::new(layout, inner_source, [gate, inner_drain, bulk]);
         Ok(Self {
@@ -114,6 +161,7 @@ impl Mosfet {
             temperature,
             drain,
             source,
+            leads: Leads { gate: gate_lead, bulk: bulk_lead, shunt },
             channel_ends,
             controls: Controls::new(layout, pairs, card.polarity),
             nodes,
@@ -136,7 +184,7 @@ impl Mosfet {
         match self.initial {
             [None, None, None] if self.off => [0.0; 3],
             // Just conducting, with both junctions off.
-            [None, None, None] => [self.law.threshold, 0.0, -1.0],
+            [None, None, None] => [self.law.channel.on_at(0.0, 0.0), 0.0, -1.0],
             [vds, vgs, vbs] => [vgs, vds, vbs].map(|volts| polarity * volts.unwrap_or(0.0)),
         }
     }
@@ -152,8 +200,8 @@ impl Mosfet {
     fn limit(&self, new: [f64; 3], old: [f64; 3]) -> [f64; 3] {
         let [_, old_vds, old_vbs] = old;
         let bulk = if old_vds >= 0.0 { old_vbs } else { old_vbs - old_vds };
-        let threshold = self.law.threshold_at(bulk).0;
-        limit::transistor(new, old, threshold, self.law.thermal, self.law.critical)
+        let threshold = self.law.channel.on_at(old_vds.abs(), bulk);
+        limit::transistor(new, old, threshold, self.law.emission, self.law.critical)
     }
 
     /// The equations at the voltages of the solver.
@@ -179,25 +227,26 @@ impl Mosfet {
                 self.gate.charges(cx, out, overlaps, channel, voltages, before)
             }
             GateChargeModel::Conserving => {
-                let channel = self.law.gate.conserved(core.drives, voltages[2]);
+                let channel = self.law.gate.conserved(self.law.drives(at), voltages[2]);
                 std::array::from_fn(|end| channel[end] + voltages[end] * overlaps[end])
             }
         }
     }
 
-    /// Capacitances of the channel from the gate to source, drain and bulk.
+    /// Capacitances from the gate to source, drain and bulk, with the overlaps.
     fn gate_capacitances(&self, voltages: [f64; 3], core: &Core) -> [f64; 3] {
-        match self.gate_model {
+        let channel = match self.gate_model {
             GateChargeModel::Meyer => core.gate_capacitances.map(|farads| farads.value),
             GateChargeModel::Conserving => {
                 let vgb = gate_voltages(voltages)[2];
-                let [source, drain, bulk] = self.law.gate.conserved(core.drives, vgb);
+                let [source, drain, bulk] = self.law.gate.conserved(self.law.drives(voltages), vgb);
                 let channel = source + drain;
                 // The whole charge towards the channel by the voltage at one end,
                 // with the other held. `vds` is `vgs - vgd`.
                 [channel.slope[0] + channel.slope[1], -channel.slope[1], -bulk.slope[2]]
             }
-        }
+        };
+        std::array::from_fn(|end| channel[end] + self.law.gate.overlaps[end])
     }
 
     /// Transconductance of the end that acts as the source.
@@ -209,8 +258,9 @@ impl Mosfet {
     fn flicker(&self, core: &Core, gm: f64) -> (f64, f64) {
         let Geometry { width, length, multiplier: m, .. } = self.geometry;
         let card = &self.card;
-        // The length was checked when the instance was built.
-        let length = card.effective_length(&self.name, &self.geometry).unwrap_or(length);
+        // The size was checked when the instance was built.
+        let [width, length] =
+            card.channel_size(&self.name, &self.geometry).unwrap_or([width, length]);
         let oxide = card.noise_oxide();
         let by_current =
             m * card.flicker * (core.channel.value / m).abs().powf(card.flicker_exponent);
@@ -259,6 +309,7 @@ impl DeviceModel for Mosfet {
         self.nodes.currents(out, polarity, &currents);
         self.drain.stamp(cx, out, self.law.drain_conductance);
         self.source.stamp(cx, out, self.law.source_conductance);
+        self.leads.stamp(cx, out, self.law.lead_conductances);
         if cx.at_rest {
             return;
         }
@@ -277,7 +328,7 @@ impl DeviceModel for Mosfet {
 
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {
         let (voltages, core) = self.operating_point(cx);
-        let [vgs, vds, vbs] = voltages;
+        let [vgs, vds, _] = voltages;
         let thermal = self.temperature.thermal_noise();
         let mut list = NoiseList::new(&self.name, out);
         if let Some(ends) = self.drain.ends() {
@@ -286,15 +337,22 @@ impl DeviceModel for Mosfet {
         if let Some(ends) = self.source.ends() {
             list.white("thermal_rs", ends, thermal * self.law.source_conductance);
         }
+        for ((mechanism, ends), siemens) in
+            self.leads.ends().into_iter().zip(self.law.lead_conductances)
+        {
+            if let Some(ends) = ends {
+                list.white(mechanism, ends, thermal * siemens);
+            }
+        }
         let gm = Self::transconductance(voltages, core.channel);
         // Seen from the end that acts as the source.
-        let (gate, bulk) = if vds >= 0.0 { (vgs, vbs) } else { (vgs - vds, vbs - vds) };
-        let drive = gate - self.law.threshold_at(bulk).0;
+        let drive = vgs.max(vgs - vds) - core.conduction.on.value;
         let beta = self.law.gain * (1.0 + self.law.modulation * vds.abs());
-        let conductance = self.card.noise.conductance(gm, beta, drive, vds.abs());
+        let pinched = vds.abs() / core.conduction.saturation.value;
+        let conductance = self.card.noise.conductance(gm, beta, drive, pinched);
         list.white("thermal_channel", self.channel_ends, thermal * conductance);
         let (density, exponent) = self.flicker(&core, gm);
-        list.flicker(self.channel_ends, density, exponent);
+        list.flicker(self.channel_ends, vds, density, exponent);
     }
 
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
@@ -314,8 +372,9 @@ impl DeviceModel for Mosfet {
                 .card
                 .change(name, value, |card| MosCard::read(&self.name, card, nominal))? =>
             {
-                let series =
-                    |card: &MosCard| card.series(&self.geometry).map(|ohms| ohms.is_some());
+                let series = |card: &MosCard| {
+                    (card.series(&self.geometry).map(|ohms| ohms.is_some()), card.has_leads())
+                };
                 same_nodes(&self.name, name, series(&self.card) == series(&next.card))?;
             }
             _ => return Ok(false),
@@ -348,8 +407,6 @@ impl DeviceModel for Mosfet {
         let (voltages, core) = self.operating_point(cx);
         let [vgs, vds, vbs] = voltages;
         let polarity = self.controls.polarity;
-        let bulk = if vds >= 0.0 { vbs } else { vbs - vds };
-        let von = self.law.threshold_at(bulk).0;
         let [ibs, ibd] = core.junctions.map(|current| current.value);
         let drain = core.channel.value - ibd;
         match name {
@@ -363,8 +420,8 @@ impl DeviceModel for Mosfet {
             "vds" => Some(vds),
             "vbs" => Some(vbs),
             "vbd" => Some(vbs - vds),
-            "von" | "vth" => Some(polarity * von),
-            "vdsat" => Some(polarity * (vgs.max(vgs - vds) - von).max(0.0)),
+            "von" | "vth" => Some(polarity * core.conduction.on.value),
+            "vdsat" => Some(polarity * core.conduction.saturation.value),
             "p" => Some(drain * vds + (ibs + ibd) * vbs),
             "gm" => Some(Self::transconductance(voltages, core.channel)),
             "gds" | "gmb" | "gmbs" | "gbs" | "gbd" => conductance(name, vds, &core),

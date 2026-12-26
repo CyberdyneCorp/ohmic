@@ -1,0 +1,32 @@
+GaAs MESFET common-source amplifier
+* The gate sits at ground through RG, and the drain current through RS makes the
+* source positive. The MESFET is of the depletion type: it conducts at vgs = 0
+* and turns off at vto = -1.5 V. The model is the one of Statz.
+*
+* Expected: the current settles where the square law of the channel meets the
+* line -vgs / RS, near 11.5 mA. The gain is -gm * (RD in parallel with RL), about
+* 3.9 dB. The gate capacitance and the generator lower it by 3 dB at 5.5 GHz.
+*
+* Try: ohmic run examples/amplifiers/mesfet_common_source.cir
+
+Vdd vdd 0 5
+Vin src 0 ac 1 sin(0 0.1 500meg)
+Rin src in 50
+Cin in  g 100p
+Rg  g   0 10k
+Z1  d g s fet 1
+Rs  s   0 60
+Cs  s   0 1n
+Rd  vdd d 100
+Cout d out 100p
+Rl  out 0 200
+
+.model fet nmf(vto=-1.5 beta=20m b=0.4 alpha=2.5 lambda=0.06 rd=1 rs=1
++ cgs=0.6p cgd=0.05p pb=0.8 is=1e-14)
+
+.op
+.ac dec 20 10meg 50g
+.tran 5p 6n 0 5p
+.meas ac gain max vdb(out)
+.save v(out) v(d) v(s) v(g)
+.end

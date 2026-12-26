@@ -1,8 +1,11 @@
-//! Changes that a script makes to a netlist while it is compiled.
+//! Changes that a script or `.alter` makes to a netlist while it is compiled.
 
 /// What to compile differently from the netlist as written.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Changes {
+    /// How many `.alter` blocks of HSPICE to apply. Zero is the netlist above
+    /// the first one.
+    pub alteration: usize,
     /// Whether to leave out the analyses of the netlist.
     pub replace_analyses: bool,
     /// Values in place of those of top-level `.param` statements. An override

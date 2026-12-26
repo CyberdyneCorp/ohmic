@@ -70,11 +70,11 @@ const FILES = new Set([".include", ".inc", ".incl", ".lib", ".endl", ".osdi", ".
 const SIGNAL = /^[vi](m|db|p|r|i)?$/;
 const COMMAND_WORDS = new Set(
   (
-    "dec oct lin list param uic cur vol pol zer pz op dc ac tran noise tf sens sp disto all trig targ find " +
+    "dec oct lin list param uic cur vol pol zer pz op dc ac tran noise tf sens sp disto pss hb pnoise all trig targ find " +
     "when deriv avg rms integ min max pp min_at max_at at val rise fall cross last from to td"
   ).split(" "),
 );
-const ELEMENT_WORDS = new Set("on off value poly table params: null".split(" "));
+const ELEMENT_WORDS = new Set("on off value poly table laplace params: null".split(" "));
 
 /** The coloured pieces of a line, and what the next line needs to know. */
 export function tokenizeLine(line: string, state: LineState): { tokens: Token[]; state: LineState } {

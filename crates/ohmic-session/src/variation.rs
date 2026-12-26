@@ -33,13 +33,19 @@ pub struct DeviceSetting {
 /// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Variation {
-    /// The name of a corner, if the point has one.
+    /// How many `.alter` blocks of the netlist are applied. Absent when there
+    /// are none.
+    pub alteration: Option<usize>,
+    /// The name of a corner or the title of an `.alter` block, if the point has one.
     pub name: Option<String>,
     /// Top-level parameters by lower-case name. The netlist is compiled again
     /// when there are any, so every expression that uses them follows.
     pub parameters: Vec<(String, f64)>,
     /// Device parameters, set directly on a copy of the compiled circuit.
     pub devices: Vec<DeviceSetting>,
+    /// The only analyses that run here, by their place in the netlist. HSPICE
+    /// can sweep one analysis and not the others.
+    pub analyses: Option<Vec<usize>>,
 }
 
 impl DeviceSetting {
@@ -61,10 +67,12 @@ impl Variation {
         Self { devices: vec![setting], ..Self::default() }
     }
 
-    /// The changed values with their names: parameters, then devices.
+    /// The changed values with their names: the number of the `.alter` block,
+    /// parameters, then devices.
     pub fn values(&self) -> impl Iterator<Item = (String, f64)> {
+        let alteration = self.alteration.map(|count| ("alter".to_owned(), count as f64));
         let devices = self.devices.iter().map(|setting| (setting.label(), setting.value));
-        self.parameters.iter().cloned().chain(devices)
+        alteration.into_iter().chain(self.parameters.iter().cloned()).chain(devices)
     }
 
     /// A point that changes these parameters.
@@ -73,10 +81,26 @@ impl Variation {
         Self { parameters, ..Self::default() }
     }
 
+    /// Which netlist runs here: that above the first `.alter`, or that after
+    /// so many of them.
+    pub(crate) fn version(&self) -> usize {
+        self.alteration.unwrap_or(0)
+    }
+
+    /// Whether the analysis at `place` runs here. One that the netlist does not
+    /// ask for has no place, and runs at every point.
+    #[must_use]
+    pub fn runs(&self, place: Option<usize>) -> bool {
+        self.analyses.as_ref().is_none_or(|only| crate::is_among(only, place))
+    }
+
     /// Whether the point is the netlist as loaded.
     #[must_use]
     pub const fn is_nominal(&self) -> bool {
-        self.name.is_none() && self.parameters.is_empty() && self.devices.is_empty()
+        self.name.is_none()
+            && self.alteration.is_none()
+            && self.parameters.is_empty()
+            && self.devices.is_empty()
     }
 
     /// Both changes at once. Where they disagree, `other` wins.
@@ -93,7 +117,10 @@ impl Variation {
             });
             devices.push(setting.clone());
         }
-        Self { name, parameters: merged(&self.parameters, &other.parameters), devices }
+        let analyses = other.analyses.clone().or_else(|| self.analyses.clone());
+        let parameters = merged(&self.parameters, &other.parameters);
+        let alteration = other.alteration.or(self.alteration);
+        Self { alteration, name, parameters, devices, analyses }
     }
 }
 
@@ -167,7 +194,7 @@ pub fn linear_values(start: f64, stop: f64, step: f64) -> SimResult<Vec<f64>> {
     Ok((0..=count as usize).map(|index| (index as f64).mul_add(step, start)).collect())
 }
 
-fn too_many_points() -> SimError {
+pub(crate) fn too_many_points() -> SimError {
     SimError::Request(format!("the sweep has more than {MAX_POINTS} points"))
 }
 
@@ -310,6 +337,7 @@ mod tests {
                 parameter: "m".to_owned(),
                 value: 2.0,
             }],
+            ..Variation::default()
         };
         let point = Variation::of_parameters(vec![("r".to_owned(), 1.0), ("c".to_owned(), 1e-9)]);
         assert_eq!(point.combined(&slow).to_string(), "slow: r=1100, c=1e-9, r1[m]=2");

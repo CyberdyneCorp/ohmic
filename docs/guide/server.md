@@ -198,7 +198,7 @@ The server treats every netlist as if a stranger wrote it.
 | Time that results are kept | 3600 s | `--keep-seconds` |
 | Size of a request | 4096 KiB | `--max-request-kib` |
 | Unknowns of a circuit | 50,000 | `--max-unknowns` |
-| Points of a `.step` sweep | 1000 | `--max-points` |
+| Points of `.step`, `sweep` and `.alter` | 1000 | `--max-points` |
 | Results of one job | 256 MiB | `--max-job-mib` |
 | Results of all jobs | 1024 MiB | `--max-total-mib` |
 

@@ -36,7 +36,12 @@ fn elements(name: &str) -> &'static [&'static str] {
         "Diode" => &["d1 a 0 m @\n.model m d"],
         "Bipolar transistor" => &["q1 a a 0 m @\n.model m npn(rb=1)"],
         "JFET" => &["j1 a a 0 m @\n.model m njf"],
-        "MOSFET, level 1" => &["m1 a a 0 0 m @\n.model m nmos"],
+        "MESFET" => &["z1 a a 0 m @\n.model m nmf"],
+        "MOSFET, levels 1 to 3" => &[
+            "m1 a a 0 0 m @\n.model m nmos",
+            "m1 a a 0 0 m @\n.model m nmos(level=2)",
+            "m1 a a 0 0 m @\n.model m nmos(level=3)",
+        ],
         "Power MOSFET" => &["m1 a a 0 m\n.model m vdmos nchan"],
         other => panic!("the test has no element for {other}"),
     }
@@ -61,7 +66,7 @@ fn run(element: &str, request: &str) -> Result<(), String> {
 #[test]
 fn elements_take_the_parameters_of_the_guide() {
     let rows = rows("Parameters of elements");
-    assert_eq!(rows.len(), 10);
+    assert_eq!(rows.len(), 11);
     for (element, names) in rows {
         for (statement, name) in
             elements(&element).iter().flat_map(|e| names.iter().map(move |n| (e, n)))
@@ -77,7 +82,7 @@ fn elements_take_the_parameters_of_the_guide() {
 #[test]
 fn devices_have_the_quantities_of_the_guide() {
     let rows = rows("Quantities of devices");
-    assert_eq!(rows.len(), 12);
+    assert_eq!(rows.len(), 13);
     for (element, names) in rows {
         // Those that have a value only when the element gives one.
         let given = ["ac", "ic"].iter().filter(|name| names.iter().any(|n| n == *name));

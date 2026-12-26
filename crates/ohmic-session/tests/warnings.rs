@@ -217,6 +217,8 @@ fn a_current_that_cannot_return_is_still_an_error() {
 fn controlled_sources_list_every_slot_they_use() {
     let text = "test\nv1 a 0 1\nr1 a b 1k\nc1 b 0 1n\ne1 c d a b 2\ng1 c d a b 1m\nf1 c d v1 2\n\
                 h1 e d v1 2\nb1 c d i=v(a)*v(b)*i(v1)\nb2 f d v=v(a)*v(c)\nr2 c d r={1+v(a)^2}\n\
+                e2 l d laplace {v(a)*v(c)} = {(1+2*s)/s/(1+s)^2}\n\
+                g2 c l laplace {v(a,b)} = {s/(1+s)}\n\
                 a1 a %vd(g d) gain\na2 [a b] %id(c d) sum\na3 a %vd(h d) low\n.model gain gain(gain=2)\n\
                 .model sum summer(in_gain=[1 2])\n.model low s_xfer(num_coeff=[1 2] den_coeff=[1 3 2])\n\
                 a4 [%v(a) %vd(b d)] %id(c d) twice\na5 [%v(a) %v(b)] k twice\nr4 k 0 1k\n\
@@ -251,5 +253,5 @@ fn controlled_sources_list_every_slot_they_use() {
             assert!(rest, "device {devices}");
         });
     }
-    assert_eq!(devices, 12);
+    assert_eq!(devices, 14);
 }

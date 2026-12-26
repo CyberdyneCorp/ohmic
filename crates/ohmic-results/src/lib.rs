@@ -60,6 +60,10 @@ pub const SHOOTING: [&str; 3] = ["pss", "pssfreq", "pssinfo"];
 /// errors, which are single values.
 pub const BALANCE: [&str; 3] = ["hb", "hbtime", "hberror"];
 
+/// The analysis names of the tables of `.pnoise`: the densities by frequency, and
+/// single values such as the totals.
+pub const PERIODIC_NOISE: [&str; 2] = ["pnoise", "pnoiseinfo"];
+
 /// What a column measures, which sets its unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -134,13 +138,13 @@ pub struct TableInfo {
 impl TableInfo {
     /// Whether the first column is the scale the others depend on. Operating
     /// points, transfer functions, poles and zeros, integrated noise,
-    /// sensitivities at DC and the quality of a periodic state are single points without one.
+    /// sensitivities at DC, and what summarises a periodic state or its noise, are single points without one.
     #[must_use]
     pub fn has_scale(&self) -> bool {
         let Some(first) = self.variables.first() else { return false };
         match self.analysis {
             "op" | "tf" | "pz" | raw::INTEGRATED_NOISE => false,
-            name if name == SHOOTING[2] || name == BALANCE[2] => false,
+            name if [SHOOTING[2], BALANCE[2], PERIODIC_NOISE[1]].contains(&name) => false,
             "sens" => first.quantity == Quantity::Frequency,
             _ => true,
         }
@@ -154,6 +158,7 @@ impl TableInfo {
             name if DISTORTION.contains(&name) => "disto",
             name if SHOOTING.contains(&name) => SHOOTING[0],
             name if BALANCE.contains(&name) => BALANCE[0],
+            name if PERIODIC_NOISE.contains(&name) => PERIODIC_NOISE[0],
             name => name,
         }
     }

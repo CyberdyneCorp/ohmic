@@ -58,18 +58,27 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
     };
     let deck = Deck {
         circuit,
+        elements: 0,
         analyses,
         measures: Vec::new(),
         saves: Vec::new(),
         derived: Vec::new(),
-        written: HashMap::new(),
+        cards: HashMap::new(),
+        waveforms: HashMap::new(),
+        scale: 1.0,
         fourier: Vec::new(),
         steps: vec![step("r", &[1.0, 2.0]), step("c", &[5.0])],
+        sweeps: Vec::new(),
+        alterations: Vec::new(),
         parameters: HashMap::from([("r".to_owned(), 1.0), ("c".to_owned(), 5.0)]),
         dialect: crate::Dialect::Ngspice,
         uses_temperature: false,
         has_noise_sources: false,
         models: HashMap::new(),
+    };
+    let versions = Versions {
+        altered: Vec::new(),
+        analyses: deck.analyses.iter().map(AnalysisSpec::name).collect(),
     };
     let overrides = overrides.iter().map(|(name, value)| ((*name).to_owned(), *value)).collect();
     let source = Arc::new((PathBuf::new(), String::new()));
@@ -78,6 +87,8 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         source,
         overrides,
         changes: Changes::default(),
+        only: None,
+        versions: Arc::new(versions),
         context: LoadContext::default(),
         altered: Vec::new(),
     }

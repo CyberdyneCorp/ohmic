@@ -201,6 +201,8 @@ pub(crate) enum Analysis {
     Pss,
     /// Harmonic balance.
     Hb,
+    /// Noise around a periodic steady state.
+    Pnoise,
 }
 
 impl Analysis {
@@ -219,6 +221,7 @@ impl Analysis {
             Self::Disto => "disto",
             Self::Pss => "pss",
             Self::Hb => "hb",
+            Self::Pnoise => "pnoise",
         }
     }
 }

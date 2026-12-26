@@ -30,8 +30,8 @@ pub mod outside;
 pub mod warning;
 
 pub use circuit::{
-    AnalysisSpec, BalanceRequest, Circuit, DcSweep, Drive, FrequencySweep, PeriodicRequest, Probe,
-    SweepScale, Tone,
+    AnalysisSpec, BalanceRequest, Circuit, DcSweep, Drive, FrequencySweep, PeriodicNoiseRequest,
+    PeriodicRequest, Probe, SweepScale, Tone,
 };
 pub use element::{
     BoundExpression, ElementKind, ElementSpec, ExpressionInputs, ModelCard, ParamSet, ParamValue,
