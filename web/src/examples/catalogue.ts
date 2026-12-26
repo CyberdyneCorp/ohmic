@@ -23,6 +23,8 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["common_emitter.cir", "Bias point and frequency response of a transistor stage."],
       ["cmos_inverter.cir", "Transfer curve, switching point and delays of two MOSFETs."],
       ["mixed_oscillator.cir", "A digital trigger, an inverter and a flip-flop around an analog RC."],
+      ["envelope_detector.cir", "Code models make, modulate and rectify a carrier, and find its envelope."],
+      ["saturating_transformer.cir", "Two windings on an iron core that saturates, from magnetic code models."],
     ],
   ],
   [

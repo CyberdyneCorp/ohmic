@@ -22,7 +22,7 @@ const UNKNOWN =
   /unknown parameter|no parameter|has no effect|not supported|there is no statement|no option|not a function|unknown function|no function|does not affect/;
 
 const BIAS = ["V1 a 0 1", "R1 a 0 1", ".op"];
-/** An element for each type of model, so that the simulator reads the card. */
+/** An element for each type of model, or for one parameter of it, so that the simulator reads the card. */
 const USERS: Record<string, string> = {
   ...{ d: "D1 a 0 x", npn: "Q1 a a 0 x", pnp: "Q1 a a 0 x", njf: "J1 a 0 0 x", pjf: "J1 a 0 0 x" },
   ...{ nmos: "M1 a a 0 0 x", pmos: "M1 a a 0 0 x", sw: "S1 a 0 a 0 x", csw: "W1 a 0 V1 x" },
@@ -31,11 +31,20 @@ const USERS: Record<string, string> = {
   ...{ d_buffer: "A1 i o x", d_inverter: "A1 i o x", d_tristate: "A1 i j o x", d_source: "A1 [o] x" },
   ...{ d_dff: "A1 i j null null o null x", d_dlatch: "A1 i j null null o null x" },
   ...{ adc_bridge: "A1 [a] [o] x", dac_bridge: "A1 [i] [o] x", summer: "A1 [a a] o x" },
-  ...{ gain: "A1 a o x", limit: "A1 a o x", s_xfer: "A1 a o x" },
+  ...{ gain: "A1 a o x", limit: "A1 a o x", s_xfer: "A1 a o x", mult: "A1 [a a] o x", divide: "A1 a a o x" },
+  ...{ climit: "A1 a a 0 o x", ilimit: "A1 a a 0 o x", pwl: "A1 a o x", hyst: "A1 a o x", slew: "A1 a o x" },
+  ...{ multi_input_pwl: "A1 [a 0 a 0] (o 0) x", int: "A1 a o x", d_dt: "A1 a o x", delay: "A1 a o a x" },
+  "delay delay": "A1 a o null x",
+  ...{ sine: "A1 a o x", triangle: "A1 a o x", square: "A1 a o x", oneshot: "A1 a null null o x" },
+  ...{ aswitch: "A1 a (a 0) x", pswitch: "A1 (a 0) (a 0) x", zener: "A1 (a 0) x", core: "A1 (a 0) x" },
+  ...{ lcouple: "A1 (a 0) (o 0) x\nR9 o 0 1", capacitoric: "A1 (a 0) x", capacitor: "A1 (a 0) x" },
+  ...{ inductoric: "A1 (b 0) x\nR9 a b 1", inductor: "A1 (b 0) x\nR9 a b 1", cmeter: "A1 a o x", lmeter: "A1 a o x" },
 };
 const VALUES: Record<string, string> = {
   ...{ level: "1", inertial_delay: "true", fraction: "false", num_coeff: "[1]", den_coeff: "[1 1]" },
   ...{ int_ic: "[0]", in_gain: "1", in_offset: "0", input_file: "x.txt", tnom: "27", tref: "27" },
+  ...{ mode: "1", model: '"or"', log: "true", limit: "true", has_delay_cnt: "true" },
+  ...{ pos_edge_trig: "true", retrig: "true", x: "[0 1]", y: "[0 1]" },
   ...{ tpg: "1", nlev: "2", xcjc: "0.5", ic: "0", nsub: "1e15" },
 };
 
@@ -44,6 +53,16 @@ const NEEDED: Record<string, string[]> = {
   limit: ["out_lower_limit=0", "out_upper_limit=1"],
   s_xfer: ["num_coeff=[1]", "den_coeff=[1 1]"],
   d_source: ["input_file=x.txt"],
+  pwl: ["x_array=[0 1]", "y_array=[0 1]"],
+  multi_input_pwl: ["x=[0 1]", "y=[0 1]"],
+  zener: ["v_breakdown=5"],
+  core: ["h_array=[0 1]", "b_array=[0 1]", "area=1", "length=1"],
+  ...{ capacitoric: ["c=1"], capacitor: ["c=1"], inductoric: ["l=1"], inductor: ["l=1"] },
+};
+/** Parameters that count only together with another one. */
+const TOGETHER: Record<string, [names: string[], needed: string[]]> = {
+  core: [["in_low", "in_high", "hyst", "out_lower_limit", "out_upper_limit"], ["mode=2"]],
+  delay: [["delmin", "delmax"], ["has_delay_cnt=true"]],
 };
 const FILES = { "x.txt": "0 0s\n" };
 
@@ -52,10 +71,12 @@ describe("model parameters", () => {
     types.map((type) => [type, parameters.flatMap(({ name, aliases }) => [name, ...aliases])] as const),
   );
   test.each(cases)("%s", (type, names) => {
-    const user = USERS[type] ?? "A1 [i j] o x";
     const said = (parameter: string) => {
-      const [name] = parameter.split("=");
-      const needed = (NEEDED[type] ?? []).filter((text) => !text.startsWith(`${name}=`));
+      const [name = ""] = parameter.split("=");
+      const user = USERS[`${type} ${name}`] ?? USERS[type] ?? "A1 [i j] o x";
+      const [names, others] = TOGETHER[type] ?? [[], []];
+      const all = names.includes(name) ? others : (NEEDED[type] ?? []);
+      const needed = all.filter((text) => !text.startsWith(`${name}=`));
       return messages(...BIAS, user, `.model x ${type}(${[...needed, parameter].join(" ")})`);
     };
     expect(said("bogus=1")).toMatch(UNKNOWN);
