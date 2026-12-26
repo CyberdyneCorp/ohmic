@@ -12,7 +12,7 @@ use crate::scope::ScopeId;
 /// Most points per decade, per octave or in total.
 const MAX_POINTS: f64 = 1e8;
 
-/// Steps of a transient analysis for which `LTspice` gives none.
+/// Steps of a transient analysis for which `PSpice` or `LTspice` gives none.
 const DEFAULT_STEPS: f64 = 1000.0;
 
 impl Elaborator {
@@ -78,6 +78,7 @@ impl Elaborator {
     fn dc(&mut self, scope: ScopeId, command: &Command) -> Option<AnalysisSpec> {
         let mut flat = Flat::new(&command.args);
         let mut sweeps = Vec::new();
+        let dialect = self.scopes.dialect;
         while flat.positional.len() > 0 {
             self.sweep_spacing(&mut flat)?;
             let target = flat.positional.next()?;
@@ -85,6 +86,7 @@ impl Elaborator {
                 self.bad_command(command, "source start stop step")?;
                 return None;
             };
+            let counts = dialect == Dialect::Hspice && flat.positional.word(0) == Some("lin");
             self.sweep_spacing(&mut flat)?;
             let mut limits = [0.0; 3];
             for limit in &mut limits {
@@ -94,7 +96,8 @@ impl Elaborator {
                 };
                 *limit = self.scopes.number(scope, &value)?;
             }
-            let [start, stop, step] = limits;
+            let [start, stop, step] =
+                if counts { self.counted_sweep(limits, &target)? } else { limits };
             if start != stop && (step == 0.0 || (stop > start) != (step > 0.0)) {
                 let message = format!("steps of {step} do not lead from {start} to {stop}");
                 self.scopes.error(code::BAD_VALUE, message, target.span);
@@ -108,6 +111,18 @@ impl Elaborator {
             self.bad_command(command, "source start stop step")?;
         }
         Some(AnalysisSpec::Dc(sweeps))
+    }
+
+    /// Start, stop and step of `lin points start stop`, which HSPICE writes
+    /// after the name of the source.
+    fn counted_sweep(&mut self, limits: [f64; 3], target: &Word) -> Option<[f64; 3]> {
+        let [points, start, stop] = limits;
+        if !(2.0..=MAX_POINTS).contains(&points) || points.fract() != 0.0 {
+            let message = "`lin` needs the number of points, from 2, before the start and the stop";
+            self.scopes.error(code::BAD_VALUE, message, target.span);
+            return None;
+        }
+        Some([start, stop, (stop - start) / (points - 1.0)])
     }
 
     fn check_sweep_target(&mut self, target: &Word) -> Option<()> {
@@ -137,6 +152,12 @@ impl Elaborator {
         flat.positional.retain(|value| !is_uic(value));
         // `LTspice` can do without the step.
         let is_short = dialect == Dialect::Ltspice && flat.positional.len() == 1;
+        if dialect == Dialect::Hspice && flat.positional.len() > 2 {
+            let message = "in HSPICE, values after the stop time are the step and stop of another \
+                           part of the analysis, which is not supported";
+            self.scopes.error(code::UNSUPPORTED, message, command.text_span);
+            return None;
+        }
         if !is_short && !(2..=4).contains(&flat.positional.len()) {
             self.bad_command(command, "step stop [start [max_step]] [uic]")?;
         }
@@ -150,7 +171,7 @@ impl Elaborator {
         let start = times.get(2).copied().unwrap_or(0.0);
         // Zero stands for the default, as when it is only there to fill a gap.
         let max_step = times.get(3).copied().filter(|step| *step != 0.0);
-        if step == 0.0 && dialect == Dialect::Ltspice {
+        if step == 0.0 && dialect.reads_pspice_models() {
             step = max_step.filter(|step| *step > 0.0).unwrap_or(stop / DEFAULT_STEPS);
         }
         let problem = if step <= 0.0 {

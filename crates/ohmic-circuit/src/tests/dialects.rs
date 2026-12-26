@@ -427,6 +427,25 @@ fn hspice_orders_the_values_of_am_in_its_own_way() {
 }
 
 #[test]
+fn analyses_of_hspice_count_points_and_have_parts() {
+    let sweep = |text: &str| {
+        let deck = clean_as(Hspice, &format!("V1 a 0 1\nR1 a 0 1\n{text}")).elaborator;
+        deck.requests.analyses[0].clone()
+    };
+    // Eleven points from 20 to 30, and not steps of 30 from 11 to 20.
+    let target = "v1".to_owned();
+    let expected = DcSweep { target, start: 20.0, stop: 30.0, step: 1.0 };
+    assert_eq!(sweep(".dc V1 LIN 11 20 30"), AnalysisSpec::Dc(vec![expected]));
+    for (text, code) in [
+        (".dc V1 LIN 1 20 30", "E0605"),
+        (".dc V1 LIN 2.5 20 30", "E0605"),
+        (".tran 1n 10n 0.1n 100n", "E0613"),
+    ] {
+        assert_eq!(codes_as(Hspice, &format!("V1 a 0 1\nR1 a 0 1\n{text}")), [code], "{text}");
+    }
+}
+
+#[test]
 fn hspice_starts_at_25_degrees_and_uses_nominal_values() {
     let compiled = clean_as(Hspice, "R1 a 0 'r'\nR2 a 0 'r'\n.param r='agauss(1k, 100, 3)'");
     assert_eq!((compiled.ohms("r1"), compiled.ohms("r2")), (1000.0, 1000.0));
@@ -462,6 +481,29 @@ fn brackets_mark_the_substrate_in_pspice() {
 }
 
 #[test]
+fn a_measurement_may_leave_out_its_analysis() {
+    for dialect in [Hspice, Ltspice] {
+        let body = "R1 a 0 1\n.tran 1n 1u\n.meas top max v(a)\n.meas TRAN low min v(a)";
+        let measures = clean_as(dialect, body).elaborator.requests.measures;
+        let texts: Vec<&str> = measures.iter().map(|(text, _)| text.as_str()).collect();
+        assert_eq!(texts, ["tran top max v(a)", "TRAN low min v(a)"]);
+    }
+}
+
+#[test]
+fn initial_voltages_that_an_analysis_misses_give_a_warning() {
+    let codes =
+        |dialect, analysis: &str| codes_as(dialect, &format!("R1 a 0 1\n.ic v(a)=1\n{analysis}"));
+    for dialect in [Pspice, Hspice] {
+        assert_eq!(codes(dialect, ".op"), ["W0701"]);
+        assert_eq!(codes(dialect, ""), ["W0701"]);
+        assert_eq!(codes(dialect, ".ac dec 1 1 10"), ["W0701"]);
+        assert!(codes(dialect, ".tran 1n 1u").is_empty());
+    }
+    assert!(codes(Ngspice, ".op").is_empty() && codes(Ltspice, ".op").is_empty());
+}
+
+#[test]
 fn levels_that_mean_another_model_are_errors() {
     let codes =
         |dialect, level| codes_as(dialect, &format!("M1 a a 0 0 m\n.model m NMOS(LEVEL={level})"));
@@ -470,6 +512,14 @@ fn levels_that_mean_another_model_are_errors() {
     for (dialect, level) in [(Ltspice, "8"), (Hspice, "49"), (Pspice, "1"), (Ngspice, "8")] {
         assert!(codes(dialect, level).is_empty(), "{dialect} {level}");
     }
+}
+
+#[test]
+fn a_transient_analysis_of_pspice_may_have_no_print_step() {
+    let deck = clean_as(Pspice, "R1 a 0 1\n.TRAN 0 2 0 1m").elaborator;
+    let expected =
+        AnalysisSpec::Tran { step: 1e-3, stop: 2.0, start: 0.0, max_step: Some(1e-3), uic: false };
+    assert_eq!(deck.requests.analyses, [expected]);
 }
 
 #[test]

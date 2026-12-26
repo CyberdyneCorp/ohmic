@@ -24,6 +24,8 @@ pub(crate) struct Requests {
     pub(crate) title: Option<String>,
     pub(crate) nodesets: Vec<(Unknown, f64)>,
     pub(crate) initial_conditions: Vec<(Unknown, f64)>,
+    /// Where the first `.ic` is.
+    initial_voltages: Option<Span>,
     pub(crate) analyses: Vec<AnalysisSpec>,
     pub(crate) measures: Vec<(String, Span)>,
     pub(crate) saves: Vec<Save>,
@@ -48,6 +50,9 @@ const COSMETIC: [&str; 4] = ["width", "probe", "backanno", "wave"];
 
 /// Statements of HSPICE that hide a part of the netlist from its listing.
 const LISTING: [&str; 4] = ["protect", "prot", "unprotect", "unprot"];
+
+/// The analyses that a `.meas` can name.
+const MEASURED: [&str; 9] = ["op", "dc", "ac", "tran", "noise", "tf", "sens", "pz", "sp"];
 
 impl Elaborator {
     /// Takes note of a statement, or reports that it is not known.
@@ -106,7 +111,45 @@ impl Elaborator {
                 }
             };
         }
+        self.complete_measures();
+        self.warn_of_initial_voltages();
         self.check_needs();
+    }
+
+    /// Adds the analysis that `LTspice` and HSPICE let a `.meas` leave out: the
+    /// last one of the netlist.
+    fn complete_measures(&mut self) {
+        if !matches!(self.scopes.dialect, Dialect::Ltspice | Dialect::Hspice) {
+            return;
+        }
+        let Some(last) = self.requests.analyses.last() else { return };
+        for (text, _) in &mut self.requests.measures {
+            let first = text.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
+            if !MEASURED.contains(&first.as_str()) && !first.starts_with("disto") {
+                *text = format!("{} {text}", last.name());
+            }
+        }
+    }
+
+    /// `PSpice` and HSPICE hold the voltages of `.ic` in every operating point,
+    /// but here only a transient analysis does.
+    fn warn_of_initial_voltages(&mut self) {
+        let holds = matches!(self.scopes.dialect, Dialect::Pspice | Dialect::Hspice);
+        let is_other =
+            |analysis: &&AnalysisSpec| !matches!(analysis.name(), "tran" | "dc" | "disto");
+        let analyses = &self.requests.analyses;
+        // Without a statement the operating point is computed.
+        let other = if analyses.is_empty() {
+            "op"
+        } else if let Some(other) = analyses.iter().find(is_other) {
+            other.name()
+        } else {
+            return;
+        };
+        if let Some(span) = self.requests.initial_voltages.filter(|_| holds) {
+            let message = format!("`.ic` only acts in `.tran`, and not in `.{other}` as it should");
+            self.scopes.warn(code::COMMAND_IGNORED, message, span);
+        }
     }
 
     /// `.ic v(a)=1 v(b)=2` and `.nodeset` with the same form.
@@ -129,6 +172,7 @@ impl Elaborator {
                     }
                 }
                 Ok(unknown) if command.name.text == "ic" => {
+                    self.requests.initial_voltages.get_or_insert(command.name.span);
                     self.requests.initial_conditions.push((unknown, value));
                 }
                 Ok(unknown) => self.requests.nodesets.push((unknown, value)),

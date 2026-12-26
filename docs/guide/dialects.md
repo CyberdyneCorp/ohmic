@@ -65,9 +65,10 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `pow(x, y)` | `y` without its fraction | `x**y` | Real part of the power |
 | `pwr` | `\|x\|^y` with the sign of `x` | `\|x\|^y` | `\|x\|^y` |
 | `pwrs` | – | Yes | Yes |
-| `limit(x, a, b)` | `limit(nominal, variation)` | The middle value, limits in any order | The same |
+| `limit(x, a, b)` | – | The middle value, limits in any order | The same |
 | `if`, `table` | – | Yes | Yes |
-| Other functions | `sign(x,y)`, `db` | `stp`, `m`, `r`, `img` | `u`, `buf`, `inv`, `round`, `cbrt`, `hypot`, `gauss`, `flat`, `mc` |
+| `agauss`, `gauss`, `aunif`, `unif`, `limit(nominal, variation)` | The nominal value | – | `gauss(x)` is random |
+| Other functions | `sign(x,y)`, `db` | `stp`, `m`, `r`, `p`, `img` | `fabs`, `u`, `buf`, `inv`, `round`, `cbrt`, `hypot`, `gauss`, `flat`, `mc` |
 | Names | – | `TEMP`, `VT`, `GMIN` | `temp` |
 | `ddt`, `sdt`, `idt`, `delay`, `absdelay` | Error | Error | Error |
 
@@ -78,6 +79,7 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `VCVS`, `VCCS`, `CCCS`, `CCVS`; `max=`, `min=` | Yes | – | – |
 | `OPAMP`, `DELAY`, `VCR`, `VCCAP`, `PWL`, ... in `E` and `G` | Error | – | – |
 | `VALUE={...}`, `TABLE {...} = (x,y) ...` | – | Yes | Yes |
+| `table=(x,y, ...)` after the controls of `E` and `G` | – | – | Yes |
 | `LAPLACE`, `FREQ`, `CHEBYSHEV` | – | Error | Error |
 | `Rser`, `Lser`, `RLshunt`, `Rpar`, `Cpar` of `C` | – | – | Yes |
 | `Rser`, `Rpar`, `Cpar` of `L`; `Rser`, `Cpar` of `V`; `Rpar` of a `B` current | – | – | Yes |
@@ -85,6 +87,10 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `R=expression` that varies, without braces | – | – | Yes |
 | `Q=` and `Flux=`, magnetic cores | – | – | Error |
 | Value of an `R`, `C` or `L` model as a factor | – | Yes | – |
+| `[name]` as the substrate of `Q` | – | Yes | – |
+| Fourth node of a power MOSFET, equal to its source | – | – | Yes |
+| `PWL` with relative times, `+1u` | – | Yes | Yes |
+| `AM(amplitude offset fm fc delay)` | Yes | – | – |
 | `PULSE` and `SINE` with a number of cycles | – | – | Error |
 | `U` digital devices, `T` lines, `Z` transistors, `A` devices of LTspice | – | Error | Error |
 
@@ -101,23 +107,29 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `DEV` and `LOT` tolerances | – | Warning; the nominal values are used | The same |
 | `T_MEASURED`, `T_ABS`, `T_REL_GLOBAL`, `T_REL_LOCAL` | – | Yes | Yes |
 | `L` and `W` on the card of a MOSFET | Yes | Yes | Yes |
-| MOSFET levels beyond 1, BSIM3 and BSIM4 | Error | Error | Error |
+| MOSFET levels beyond 1, BSIM3 and BSIM4 | Error; also 8 and 14 | Error; also 8 | Error |
 
 ### Statements
 
 | Construct | HSPICE | PSpice | LTspice |
 | --- | --- | --- | --- |
 | `.temp` with several values: a sweep | Yes | Yes | Yes |
-| `.tran stop`, or a step of 0 | – | – | Yes |
+| `.tran stop` | – | – | Yes |
+| `.tran` with a step of 0 | – | Yes | Yes |
+| `.tran` with several pairs of step and stop | Error | – | – |
 | `.tran ... SKIPBP`, `.TRAN/OP` | – | Yes, without the listing of `/OP` | – |
 | `.tran` with `startup`, `steady` | – | – | Error |
-| `LIN` in `.dc` | Yes | Yes | Yes |
+| `LIN` in `.dc` | `source LIN points start stop` | Yes | Yes |
 | `LIST`, `DEC`, `PARAM` in `.dc` | Error; use `.step` | Error; use `.step` | Error; use `.step` |
 | `sweep` after an analysis, `.data`, `.alter` | Error | – | – |
+| `.step param` without a `.param` | – | – | Yes |
 | `.step` over a parameter of a model | – | Error | Error |
 | `.meas` with `from 1m to 2m` and `trig v(a)=1` | – | – | Yes |
+| `.meas` without the analysis: the last one | Yes | – | Yes |
+| `.ic` in `.op`, `.ac` and the like | Warning: only `.tran` holds it | Warning | – |
+| `.param temp=50` | – | Error; use `.temp` | Error; use `.temp` |
 | `.option parhier` | Yes; `global` is the default | – | – |
-| `.option scale` other than 1 | Error | – | – |
+| `.option scale` or `scalm` other than 1 | Error | – | – |
 | `.protect`, `.unprotect` | Yes | – | – |
 | `.probe`, `.backanno`, `.wave` | Warning | Warning | Warning |
 | `.mc`, `.wcase`, `.savebias`, `.four` as `.fourier` | – | Error | – |
@@ -129,9 +141,13 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 - **LTspice** adds 1 mΩ and a damping to every inductor. Ohmic adds only what the netlist gives. The parasitic parts
   are elements of their own, such as `c1#rser`, and `i(l1)` is the current of the inductance alone.
   An ideal diode is a source without noise. LTspice does not say where the parabola of `Epsilon` lies; Ohmic puts its
-  middle at `Vfwd`, because only there can it touch both lines. Without a step, `.tran` takes a thousandth of the stop time.
-- **HSPICE.** A `.param` of the main netlist replaces the parameters of the same name in every subcircuit, even one that
-  is given with the `X` element, unless the netlist says `.option parhier=local`, as design kits do.
+  middle at `Vfwd`, because only there can it touch both lines. Without a step, `.tran` takes a thousandth
+  of the stop time, also in the PSpice dialect.
+- **HSPICE.** A parameter replaces those of the same name in every subcircuit below it, even one that is given with the
+  `X` element, unless the netlist says `.option parhier=local`, as design kits do. The circuit and the parameters of
+  models are at 25 °C unless `.temp` and `.option tnom` say otherwise. Functions such as `agauss` only vary in a
+  Monte Carlo analysis of HSPICE, which Ohmic does not have, so they give the nominal value; use
+  `ohmic sweep --monte-carlo` to vary parameters.
 
 ## How this was chosen
 
