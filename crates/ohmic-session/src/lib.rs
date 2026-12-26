@@ -19,6 +19,13 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+/// The programs in `docs/library` are tested like those of this crate.
+#[cfg(doctest)]
+mod documentation {
+    #[doc = include_str!("../../../docs/library/README.md")]
+    mod readme {}
+}
+
 mod batch;
 mod derived;
 mod device;

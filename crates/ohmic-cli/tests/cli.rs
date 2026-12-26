@@ -537,21 +537,26 @@ fn ratings_in_a_model_are_a_warning() {
     assert_eq!(ran.code, 2, "a typing error is not a rating");
 }
 
-/// Every block marked `spice deck` in the guide is a complete netlist.
+/// Every block marked `spice deck` in the documentation is a complete netlist.
 #[test]
-fn netlists_in_the_guide_work() {
+fn netlists_in_the_documentation_work() {
     let mut decks = 0;
-    for entry in std::fs::read_dir(root().join("docs/guide")).unwrap() {
-        let path = entry.unwrap().path();
-        let text = std::fs::read_to_string(&path).unwrap();
-        for block in text.split("```spice deck\n").skip(1) {
-            let deck = block.split("```").next().unwrap();
-            let ran = with_deck(&["run", "-", "--strict"], deck);
-            assert_eq!(ran.code, 0, "{}:\n{deck}\n{}", path.display(), ran.stderr);
-            decks += 1;
+    for folder in ["docs", "docs/guide", "docs/tutorial", "docs/library"] {
+        for entry in std::fs::read_dir(root().join(folder)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|extension| extension != "md") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for block in text.split("```spice deck\n").skip(1) {
+                let deck = block.split("```").next().unwrap();
+                let ran = with_deck(&["run", "-", "--strict"], deck);
+                assert_eq!(ran.code, 0, "{}:\n{deck}\n{}", path.display(), ran.stderr);
+                decks += 1;
+            }
         }
     }
-    assert!(decks >= 3, "only {decks} netlists found");
+    assert!(decks >= 18, "only {decks} netlists found");
 }
 
 /// Runs a deck and returns one of its measurements.
