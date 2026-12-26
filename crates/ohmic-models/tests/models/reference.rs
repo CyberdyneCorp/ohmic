@@ -124,6 +124,7 @@ references! {
     mos_charge: TOLERANCE,
     mos_junction: TOLERANCE,
     mos_level2: TOLERANCE,
+    mos_level2_forward: TOLERANCE,
     mos_level3: TOLERANCE,
     mos_level_noise: TOLERANCE,
     vdmos: TOLERANCE,

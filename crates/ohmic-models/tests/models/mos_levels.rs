@@ -54,6 +54,43 @@ fn currents_do_not_jump() {
     }
 }
 
+/// In forward bias of the bulk a channel of level 2 fades in below its
+/// threshold, where a current from zero to that of the threshold would be a jump.
+#[test]
+fn level_2_turns_on_without_a_jump_in_forward_bias() {
+    for card in ["", "vmax=2e4", "vmax=1e5", "nsub=2e16 xj=0.8u delta=2"] {
+        let mut circuit = transistor(&format!("level=2 vto=1 kp=20u gamma=1 phi=0.7 {card}"));
+        for bulk in [0.2, 0.4, 0.6, 0.8] {
+            let mut last = 0.0;
+            for k in 0..1000 {
+                let point = [0.2 + f64::from(k) * 1e-3, 3.0, bulk];
+                // The drain junction leaks less than this.
+                let current = at(&mut circuit, point, "id") + 1e-10;
+                assert!(current > 0.0 && (current - last).abs() < 2e-7, "{card} at {point:?}");
+                last = current;
+            }
+            assert!(last > 1e-5, "{card}");
+        }
+    }
+}
+
+/// `lambda` times the drain voltage may exceed one. ngspice lets the current
+/// fall to a fraction where the rest of the channel gets shorter than the
+/// depletion layers; the published equation goes on without a jump.
+#[test]
+fn a_channel_that_is_nearly_pinched_off_keeps_its_current() {
+    let mut circuit = transistor("level=2 vto=1 kp=20u lambda=0.2");
+    let beta = 20e-6 * 10.0;
+    let saturated = 0.5 * beta * 0.25;
+    // Without `nsub` at least 0.25 um of the 2 um stay.
+    let least = 0.125;
+    for (drain, left) in [(4.0f64, 0.2), (4.374, 0.1252), (4.376, 0.1248), (6.0, -0.2)] {
+        let left = if left > least { left } else { least * least / (2.0 * least - left) };
+        let current = at(&mut circuit, [1.5, drain, 0.0], "id");
+        assert!((current * left / saturated - 1.0).abs() < 1e-6, "{drain}: {current:e}");
+    }
+}
+
 /// The output conductance has no jump at the edge of saturation when the
 /// channel is not limited by the drift velocity.
 #[test]

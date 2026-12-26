@@ -16,6 +16,10 @@
 //! solutions. Where it finds none it takes the pinch-off voltage or the gate
 //! drive, and below threshold it finds a current. Here the equation behind the
 //! polynomial is solved in the only interval that makes sense.
+//!
+//! In forward bias of the bulk SPICE continues the root of the potential across
+//! the depletion layer, but not in the equations for the saturation voltage.
+//! The channel therefore turns on somewhat below the threshold there.
 
 use super::inversion::{BodyRoot, Inversion, effective_drain};
 use super::law::{Bias, Conduction};
@@ -114,8 +118,10 @@ impl DepletionLaw {
 
     pub(super) fn conduct(&self, bias: Bias) -> Conduction {
         let at = self.inversion(bias.drain, bias.bulk);
-        let Some((gate, weak)) = at.split(bias.gate) else {
-            return Conduction::cut_off(at.on);
+        let (gate, weak) = match at.split(bias.gate) {
+            Some(parts) => parts,
+            None if bias.bulk.value > 0.0 => (bias.gate, None),
+            None => return Conduction::cut_off(at.on),
         };
         let slowing = self.slowing(bias.gate - at.on);
         let across = self.surface_potential - bias.bulk;
@@ -126,12 +132,18 @@ impl DepletionLaw {
         if let Some(velocity) = self.velocity {
             let critical = velocity * self.length / (slowing * self.mobility);
             saturation =
-                Pinch { law: self, over, body, bulk: bias.bulk }.at_velocity(critical, saturation);
+                Pinch { over, body, across, near: at.root }.at_velocity(critical, saturation);
+        }
+        if saturation.value <= 0.0 {
+            return Conduction::cut_off(at.on);
         }
         let vde = effective_drain(bias.drain, saturation);
         let far = BodyRoot::new(self.surface_potential, bias.bulk - vde).value;
         let charge = far * far * far - at.root * at.root * at.root;
         let integral = (over - vde * 0.5) * vde - body * charge * (2.0 / 3.0);
+        if integral.value < 0.0 {
+            return Conduction::cut_off(at.on);
+        }
         let length = self.relative_length(bias.drain, bias.drain - saturation, slowing);
         let mut current = slowing * integral * (self.gain * factor) / length;
         if let Some(weak) = weak {
@@ -191,15 +203,17 @@ fn pinch_off(over: Dual<3>, body: Dual<3>, across: Dual<3>) -> Dual<3> {
 }
 
 /// What the saturation voltage follows from.
-struct Pinch<'a> {
-    law: &'a DepletionLaw,
+struct Pinch {
     /// Gate voltage above flat band, divided by the narrow-channel factor.
     over: Dual<3>,
     body: Dual<3>,
-    bulk: Dual<3>,
+    /// Potential across the depletion layer at the source end, and its root as
+    /// the threshold takes it.
+    across: Dual<3>,
+    near: Dual<3>,
 }
 
-impl Pinch<'_> {
+impl Pinch {
     /// Drain voltage at which the carriers at the drain end reach their drift
     /// velocity (Baum and Beneking), below the pinch-off voltage `most`.
     /// `critical` is the velocity times length over mobility.
@@ -207,9 +221,14 @@ impl Pinch<'_> {
     /// The channel current equals the charge at the drain end times the
     /// velocity there. The difference of the two rises from below zero without
     /// a drain voltage to above zero at pinch-off, so one solution is between.
+    /// Only a bulk in forward bias can make it start above zero: no drain
+    /// voltage drives a current then.
     fn at_velocity(&self, critical: Dual<3>, most: Dual<3>) -> Dual<3> {
         if most.value <= 0.0 || self.excess(critical, most).0.value <= 0.0 {
             return most;
+        }
+        if self.excess(critical, Dual::constant(0.0)).0.value >= 0.0 {
+            return Dual::constant(0.0);
         }
         let (mut low, mut high) = (0.0, most.value);
         let mut v = high * critical.value / (high + critical.value);
@@ -237,16 +256,21 @@ impl Pinch<'_> {
     /// How far the integral of the charge up to the drain voltage `v` exceeds
     /// `critical` times the charge there, and the derivative by `v`.
     fn excess(&self, critical: Dual<3>, v: Dual<3>) -> (Dual<3>, f64) {
-        let root = |bulk| BodyRoot::new(self.law.surface_potential, bulk);
-        let (near, far) = (root(self.bulk).value, root(self.bulk - v));
-        let steep = -far.slope.value;
-        let far = far.value;
+        let potential = self.across + v;
+        // There is no depletion layer below zero.
+        let (far, steep) = if potential.value > 0.0 {
+            let far = potential.sqrt();
+            (far, 0.5 / far.value)
+        } else {
+            (Dual::constant(0.0), 0.0)
+        };
         let charge = self.over - v - self.body * far;
+        let near = self.near;
         let bulk_charge = far * far * far - near * near * near;
         let integral = (self.over - v * 0.5) * v - self.body * bulk_charge * (2.0 / 3.0);
         let body = self.body.value;
-        let slope = self.over.value - v.value - 2.0 * body * far.value * far.value * steep
-            + critical.value * (1.0 + body * steep);
+        let slope =
+            self.over.value - v.value - body * far.value + critical.value * (1.0 + body * steep);
         (integral - critical * charge, slope)
     }
 }
