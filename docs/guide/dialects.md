@@ -109,7 +109,7 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `T` lines with a length (`L`, `LEN`) or losses | Error | Error | – |
 | `O` and `U` lines with `ltra` and `urc` models | – | – | Yes |
 | `U` lines of HSPICE | Error | – | – |
-| `U` [digital devices](pspice-digital.md) of PSpice, `$D_HI` and the like | – | Gates, flip-flops, latches, pull-ups, delay lines and `STIM` | – |
+| `U` [digital devices](pspice-digital.md) of PSpice, `$D_HI` and the like | – | Gates, flip-flops, latches, pull-ups, delay lines, `STIM`, `LOGICEXP`, `PINDLY` and `CONSTRAINT` | – |
 | `N` and `O` of PSpice, and interfaces between digital and analog nodes | – | [Yes](pspice-digital.md#digital-and-analog-nodes-together) | – |
 | `OPTIONAL:` ports of a `.subckt` | – | Yes | – |
 | `Z`: a MESFET in LTspice, an IGBT in PSpice | – | Error | MESFETs. A warning without `beta`, which is 0.1m there and 2.5m here |

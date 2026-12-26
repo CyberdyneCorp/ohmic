@@ -163,7 +163,10 @@ compiled Verilog-A and has not been tried.
 **Digital devices of PSpice.** The gates, flip-flops and latches `U` [run on the event engine](guide/pspice-digital.md) of the
 XSPICE models, with their own strengths, delays and rules for unknown levels. Where a pin is on an analog node, the
 subcircuit that the I/O model names goes in between, or a simple one of our own. A stimulus is a small program with its
-loops, not a table of edges. They were written from the manuals of 2000.
+loops, not a table of edges. The parts of digital libraries are [expressions, delays from pin to pin and
+limits](guide/pspice-digital.md#parts-of-a-library): each device is one model on the event engine, whose names are resolved when
+the netlist is read. Violated limits are warnings of the analysis; hazards are not followed to other parts. All of this
+was written from the manuals of 2000.
 The PSpice A/D Reference Guide of version 16.5 forbids the use of its contents for like products, so nothing comes from it.
 
 **Dialects.** Netlists for HSPICE, PSpice and LTspice are read as far as the devices exist. A

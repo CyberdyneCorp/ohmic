@@ -39,6 +39,9 @@ CLOAD half 0 50p
 | `PULLUP(n)`, `PULLDN(n)` | n outputs | none |
 | `DLYLINE` | in, out | `UDLY` |
 | `STIM(width, format)` | outputs | none; see [stimuli](#stimuli) |
+| `LOGICEXP(n,m)` | n inputs, m outputs | `UGATE`; see [parts of a library](#parts-of-a-library) |
+| `PINDLY(p,e,r)` | p inputs, e enables, r reference nodes, p outputs | none; see [delays](#delays-from-pin-to-pin) |
+| `CONSTRAINT(n)` | n inputs | none; see [limits](#limits) |
 
 Preset and clear are active when they are 0. A `DFF` takes its data when the clock rises, a `JKFF` when it falls.
 When preset and clear are both active, or s and r of an open latch, both outputs are 1, and unknown once both let go.
@@ -48,7 +51,7 @@ same in every subcircuit, as does every name that begins with `$G_`. An `OPTIONA
 after its `=` when an instance leaves it out.
 
 These types are errors that name them: `NBTG`, `PBTG`, `PLAND` and the other logic arrays, `ROM`, `RAM`, `ADC`, `DAC`,
-`FSTIM`, `LOGICEXP`, `PINDLY`, `CONSTRAINT`.
+`FSTIM`.
 
 ## Stimuli
 
@@ -89,6 +92,122 @@ becomes the distance from the command before it. A time that has passed when its
 than 1 ps, are errors. Before the first command the nodes are unknown.
 
 Commands from a `FILE=` and a `STIMULUS=` from `.STIMULUS` are errors.
+
+## Parts of a library
+
+Digital libraries describe most parts with three devices: `LOGICEXP` computes the levels, `PINDLY` delays them on their
+way to the pins, and `CONSTRAINT` checks the inputs. Each has its text in sections after the I/O model. The text goes over
+as many lines with `+` as it needs, with empty lines and comments between them.
+
+```spice deck
+A two-bit counter with a clear and an enable
+.options dialect=pspice
+.subckt COUNT2 clk_i clr_i en_i qa_o qb_o
++ optional: DPWR=$G_DPWR DGND=$G_DGND  params: MNTYMXDLY=0 IO_LEVEL=0
+Ulogic LOGICEXP(5,5) DPWR DGND
++ clk_i clr_i en_i qa qb
++ clk clr en da db
++ NODELAY IO IO_LEVEL={IO_LEVEL}
++ LOGIC:
++   clk = { clk_i }  clr = { clr_i }  en = { en_i }   ; one load for each pin
++   da = { qa ^ en }
++   db = { qb ^ (qa & en) }
+Uflops DFF(2) DPWR DGND  $D_HI clr clk  da db  qa qb  $D_NC $D_NC  NOTIME IO
+Udelay PINDLY(2,0,2) DPWR DGND
++ qa qb  clk clr  qa_o qb_o
++ IO MNTYMXDLY={MNTYMXDLY} IO_LEVEL={IO_LEVEL}
++ BOOLEAN:
++   count = { CHANGED_LH(clk, 0) }
++ PINDLY:
++   qa_o qb_o = {
++     CASE(
++       count & TRN_LH, DELAY(-1, 13ns, 24ns),
++       count & TRN_HL, DELAY(-1, 18ns, 27ns),
++       DELAY(-1, 20ns, 28ns)
++     )
++   }
+Ulimits CONSTRAINT(3) DPWR DGND  clk clr en  IO
++ WIDTH:
++   NODE = clr
++   MIN_LO = 20ns
++ SETUP_HOLD:
++   DATA(1) = en
++   CLOCK LH = clk
++   SETUPTIME = 20ns
++   WHEN = { clr != '0 }
+.ends
+Uclk STIM(1,1) $G_DPWR $G_DGND  clk  IO  0s 0  REPEAT FOREVER  +50ns 1  +50ns 0  ENDREPEAT
+Uset STIM(2,11) $G_DPWR $G_DGND  clr en  IO  0s 01  30ns 11  340ns 10  500ns 11
+X1 clk clr en a b COUNT2
+.model NODELAY UGATE()
+.model NOTIME UEFF()
+.model IO UIO()
+.tran 1n 900n
+.print tran v(clk) v(a) v(b)
+.end
+```
+
+This run warns that `x1.en` was stable for only 10 ns when the clock rose at 350 ns.
+
+### Logic expressions
+
+`LOGIC:` is a list of `name = { expression }`. The operators are `~`, `&`, `^` and `|`, the strongest first, with
+parentheses. The name is an output, or a variable for the expressions after it. In an expression a name is what was
+assigned to it before, or else an input, or else one of the constants `0`, `1`, `X`, `R` and `F`, which can also be written
+`'0`. Every output needs an expression, and only one, unless its node is `$D_NC`. All outputs have the delays of the timing model.
+
+An output that is read before it is assigned is no variable. To feed it back, connect its node to an input as well.
+
+### Delays from pin to pin
+
+A `PINDLY` passes each input to the output at the same place. The sections come in any order, as often as needed:
+
+| Section | Contents |
+| --- | --- |
+| `BOOLEAN:` | `name = { condition }`, variables for the conditions after it |
+| `PINDLY:` | `outputs = { delay }` |
+| `TRISTATE:` | `ENABLE HI = node` or `ENABLE LO = node`, then as in `PINDLY:`. Without the enable these outputs are off |
+| `SETUP_HOLD:`, `WIDTH:`, `FREQ:`, `GENERAL:` | [Limits](#limits) |
+
+A delay is `DELAY(minimum, typical, maximum)`, with -1 for one that is not known, or a list `CASE(condition, delay,
+condition, delay, ..., delay)`. When a level changes, the first condition that holds decides, and the last delay is
+for all other changes. Conditions have the operators above, `==` and `!=`, and these terms:
+
+| Term | Holds when |
+| --- | --- |
+| `node == 'level` | The node has exactly this level: `'0`, `'1`, `'X`, `'R` or `'F`. Another node can stand there, too |
+| `CHANGED(node, time)` | The node changed at most so long ago. With 0 it changes now |
+| `CHANGED_LH(node, time)`, `CHANGED_HL(node, time)` | The same for a rising and a falling edge |
+| `TRN_LH`, `TRN_HL`, `TRN_LZ`, `TRN_HZ`, `TRN_ZL`, `TRN_ZH` | The output changes like this. `$` stands for any level, as in `TRN_$H`; an unknown level fits only `$` |
+| `TRUE`, `FALSE` | Always, never |
+
+"Now" is the last 0.1 ns, the usual step of PSpice, since gates without a delay take 1 ps each here. The names in conditions
+are inputs, enables and reference nodes of the device; a variable cannot have the name of a node. Pulses that are
+shorter than their delay disappear, as with [gates](#delays).
+
+### Limits
+
+A `CONSTRAINT` has these sections, and `BOOLEAN:` for variables. Each violation is a warning with its time, and changes no
+level.
+
+| Section | Values |
+| --- | --- |
+| `SETUP_HOLD:` | `CLOCK LH = node` or `CLOCK HL = node`, `DATA(n) = nodes`, and at least one of `SETUPTIME`, `HOLDTIME` and `RELEASETIME`. With `_LO` or `_HI` at its end a time is for data of that level, and with `_LH` or `_HL` a release time is for that edge |
+| `WIDTH:` | `NODE = node`, `MIN_LO` and `MIN_HI` |
+| `FREQ:` | `NODE = node`, `MINFREQ` and `MAXFREQ`, checked at each period |
+| `GENERAL:` | `WHEN = { condition }` and `MESSAGE = "text"`. The condition itself is the violation, tested whenever an input changes |
+
+- All of them can have `WHEN = { condition }`, without which a limit does not count, `MESSAGE = "text"` for the end of the
+  message, and `ERRORLIMIT = n`. After n violations a limit is silent. Without it `.options DIGERRDEFAULT` counts, 20 if it is
+  not set, and 0 means no such limit. An analysis reports 1000 violations at most.
+- The hold time of data is about their level before the change, and only the first change after the edge counts. It ends
+  with the other edge of the clock.
+- Data that change together with the clock violate a hold time if there is a setup time as well. Without a setup time
+  they count as new data.
+- Times that are short by less than 0.05 ns are no violation.
+
+Errors that name what is wrong: text expressions as a `MESSAGE`, a node as a condition without a comparison, `TRN_LH` and
+the like in a limit, and `AFFECTS` in a `CONSTRAINT`.
 
 ## Digital and analog nodes together
 
@@ -185,6 +304,9 @@ delay is not known, as if it were left out.
 | Zero delay | No time passes | 1 ps, as for the XSPICE models |
 | Setup, hold and pulse widths of the timing models | Reported when they are violated | Not checked. A model that gives any leaves a warning |
 | Ambiguity between the minimum and maximum delays | With `MNTYMXDLY=4` | An error |
+| Report of a violated limit | At the end of the clock cycle | At once |
+| `AFFECTS` of a limit | A hazard follows the outputs and is reported where it is stored | No effect, with a warning. `AFFECTS_NONE` is the only one that changes nothing |
+| `DIGERRLIMIT` | Ends the run after so many violations | No effect, with a warning |
 | `TEXT:` of a `.subckt` | Names of files | An error |
 | Nodes that keep their charge when all outputs are off (`TSTOREMN`) | The level fades | Unknown at once, with a warning |
 | Interfaces when the netlist lacks the libraries | An error | Simple ones, see above |
@@ -197,6 +319,8 @@ delay is not known, as if it were left out.
 With `set ngbehavior=psa`, ngspice 47 turns `U` devices inside a subcircuit into its own gates. A clocked circuit of
 gates, tristate gates, a `DFF`, a `JKFF` and a `DLTCH` with 600 random changes of its inputs gave the same levels in both
 programs, and the same times when both delays of a device are equal and the 1 ns of the first row is allowed for.
+So did an adder, a tristate buffer, a decoder and a counter made of `LOGICEXP`, `PINDLY` and a `DFF`, within the 0.1 ns that
+were compared, as long as all rules of an output have the same delay.
 
 | Subject | ngspice 47 | Ohmic |
 | --- | --- | --- |
@@ -206,7 +330,10 @@ programs, and the same times when both delays of a device are equal and the 1 ns
 | `SRFF` with both inputs high | Both outputs unknown | Both high, and unknown once the gate closes, as in the reference guide |
 | A clock that goes from 0 through unknown to 1 | An edge | The flip-flop becomes unknown if the edge would change it. `R` instead of unknown is an edge |
 | `STIM` | Not known | Yes |
-| `LOGICEXP`, `PINDLY` | Yes | An error |
+| Delays of `PINDLY` | One for each output, made from all rules and used for every change | The rule that fits each change |
+| `$G_DPWR` as the supply of a `LOGICEXP` or `PINDLY` | An error. A port with another name works | Yes |
+| `'1` in a logic expression | An error, and `1` is a node | Constants |
+| `CONSTRAINT` and the limits in a `PINDLY` | Ignored | Checked |
 | Pins on analog nodes | Its own automatic bridges, 3.3 V without a resistance unless told otherwise | The interfaces of the I/O model, 5 V with its resistances |
 
 The rules come from the PSpice Reference Guide, second online edition, and the PSpice User's Guide, second edition, both
