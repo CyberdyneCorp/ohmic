@@ -17,7 +17,7 @@ export interface Measures {
   rise: number | null;
   /** From 90 % to 10 % of the first falling edge. */
   fall: number | null;
-  /** How far the maximum exceeds the settled top, relative to the step. */
+  /** How far the maximum exceeds the settled top, relative to the step; 0 below about 1 %. */
   overshoot: number | null;
 }
 
@@ -87,7 +87,7 @@ export function levels({ x, y }: Piece, minimum: number, maximum: number) {
     area[bin]! += step * value;
   }
   const settled = (from: number, to: number, otherwise: number) => {
-    let [total, most, best] = [0, 0, otherwise];
+    let [total, most, best, place] = [0, 0, otherwise, from];
     for (let bin = from; bin < to; bin++) {
       total += time[bin]!;
       const next = bin + 1 < to ? bin + 1 : bin - 1;
@@ -95,8 +95,11 @@ export function levels({ x, y }: Piece, minimum: number, maximum: number) {
       if (both <= most) continue;
       most = both;
       best = (area[bin]! + area[next]!) / both;
+      place = bin;
     }
-    return most >= SETTLED * total ? best : otherwise;
+    // A level right beside the extreme is the extreme: it was only approached.
+    const beside = otherwise === minimum ? place === 0 : place >= BINS - 2;
+    return most >= SETTLED * total && !beside ? best : otherwise;
   };
   return { base: settled(0, BINS / 2, minimum), top: settled(BINS / 2, BINS, maximum) };
 }
@@ -136,11 +139,14 @@ function edge(piece: Piece, at: number | undefined, start: number, end: number):
 }
 
 /** The latest range of whole periods that ends within the piece, for spectra. */
-export function wholePeriods(piece: Piece, period: number | null): [number, number] | null {
+export function wholePeriods(
+  piece: Piece,
+  period: number | null,
+): { range: [from: number, to: number]; count: number } | null {
   const { x, y } = piece;
   const [from, to] = [x[0]!, x[x.length - 1]!];
   const found = period ?? measure(piece)?.period ?? null;
   if (found === null || !(found > 0) || Number.isNaN(valueAt(x, y, to))) return null;
   const count = Math.floor((to - from) / found + 1e-6);
-  return count > 0 ? [Math.max(from, to - count * found), to] : null;
+  return count > 0 ? { range: [Math.max(from, to - count * found), to], count } : null;
 }

@@ -89,7 +89,9 @@ export function resample(
  */
 export function resamplingError(x: Float64Array, y: Float64Array, from: number, to: number): number {
   let [sum, time] = [0, 0];
-  for (let i = 1; i < x.length - 1; i++) {
+  // Some of the points are enough for an estimate when there are very many.
+  const stride = Math.ceil(x.length / 100_000);
+  for (let i = 1; i < x.length - 1; i += stride) {
     if (x[i]! <= from || x[i]! >= to) continue;
     const miss = between(x, y, [i - 3, i - 2, i - 1, i + 1, i + 2, i + 3], x[i]!) - y[i]!;
     const weight = (x[i + 1]! - x[i - 1]!) / 2;

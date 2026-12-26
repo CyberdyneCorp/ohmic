@@ -75,7 +75,9 @@ test("a part has interpolated ends", () => {
 
 test("whole periods end with the piece", () => {
   const x = unevenTimes(5001, 1.05);
-  const [from, to] = wholePeriods({ x, y: x.map(sine(1, 10)) }, null)!;
+  const { range, count } = wholePeriods({ x, y: x.map(sine(1, 10)) }, null)!;
+  const [from, to] = range;
+  expect(count).toBe(10);
   expect(to).toBe(1.05);
   expect(from).toBeCloseTo(0.05, 5);
   expect(wholePeriods({ x, y: x.map(() => 1) }, null)).toBeNull();

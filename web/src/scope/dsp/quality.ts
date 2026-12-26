@@ -45,7 +45,7 @@ export function qualityOf(spectrum: Spectrum, options: QualityOptions): QualityR
   if (first === null) return { quality: null, problem: "There is no line in this range." };
   const fundamental = lineAt(spectrum, first);
   const place = fundamental.frequency / binWidth;
-  if (place < 2 * lobe) {
+  if (place < 2 * lobe - 0.5) {
     const problem = `The range needs at least ${2 * lobe} periods for this window.`;
     return { quality: null, problem };
   }
