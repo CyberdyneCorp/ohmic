@@ -254,7 +254,6 @@ impl Transistor {
 /// Fails for options that are not here yet.
 fn refuse_unfinished(name: &str, card: &Card, instance: &Instance) -> SimResult<()> {
     let options = [
-        ("acm", card.diffusion.method),
         ("nqsmod", instance.transient_nqs.unwrap_or(card.transient_nqs)),
         ("acnqsmod", instance.small_signal_nqs.unwrap_or(card.small_signal_nqs)),
     ];

@@ -10,7 +10,7 @@ use super::diffusion::Region;
 use super::size::saturation_growth;
 use crate::common::constants::BOLTZMANN_VOLTAGE;
 
-/// Saturation current of a transistor that gives no sizes, in amperes.
+/// Saturation current of a junction without a size, in amperes.
 const DEFAULT_SATURATION: f64 = 1e-14;
 /// Exponent above which a junction without `ijth` continues along the tangent,
 /// so that no bias overflows.

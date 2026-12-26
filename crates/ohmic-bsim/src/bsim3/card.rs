@@ -80,9 +80,11 @@ pub(super) struct JunctionCard {
 /// Sizes and resistances of drain and source for `acm`.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Diffusion {
-    /// `acm` and `calcacm`.
+    /// `acm`.
     pub(super) method: i32,
-    pub(super) own_edges: bool,
+    /// Whether `acm=12` works out the sizes that the element does not give:
+    /// `calcacm`.
+    pub(super) own_sizes: bool,
     /// `hdif`, `ldif` and `ld` in metres.
     pub(super) half_length: f64,
     pub(super) lightly_doped: f64,
@@ -355,10 +357,10 @@ fn junctions(r: &mut Reader<'_>) -> SimResult<JunctionCard> {
 }
 
 fn diffusion(r: &mut Reader<'_>) -> SimResult<Diffusion> {
-    let method = switch(r, "acm", &[0, 1, 2, 3, 10, 11, 12, 13])?.unwrap_or(0);
+    let method = switch(r, "acm", &[0, 1, 2, 3, 11, 12, 13])?.unwrap_or(0);
     Ok(Diffusion {
         method,
-        own_edges: r.or(&["calcacm"], 0.0)? > 0.0 && method == 12,
+        own_sizes: r.or(&["calcacm"], 0.0)? > 0.0 && method == 12,
         half_length: r.or(&["hdif"], 0.0)?,
         lightly_doped: r.or(&["ldif"], 0.0)?,
         under_gate: r.or(&["ld"], 0.0)?,

@@ -107,6 +107,62 @@ const REFERENCES: &[Reference] = &[
         currents: [1.565922392e-10, 0.000000000e+00, -2.101032320e-13, -1.563821450e-10],
         charges: [2.191923261e-15, -1.671024317e-15, 1.390710136e-15],
     },
+    Reference {
+        card: "nmos version=3.2.4 lmlt=0.9 moin=0.5 nqsmod=0",
+        instance: "w=5u l=0.4u",
+        temp: 27.0,
+        at: [1.8, 1.1, 0.0, -0.3],
+        currents: [1.738593783e-04, 0.000000000e+00, -1.738593759e-04, -2.419999911e-12],
+        charges: [5.970792677e-15, -3.606343999e-15, 6.822201421e-16],
+    },
+    Reference {
+        card: "nmos version=3.2.2 capmod=2 xpart=0.5 ijth=0.01",
+        instance: "w=5u l=0.4u ad=5p as=5p",
+        temp: 60.0,
+        at: [0.0, 1.0, 0.0, 0.7],
+        currents: [-2.525676189e-04, 0.000000000e+00, -2.525676189e-04, 5.051352378e-04],
+        charges: [9.969414599e-15, 3.668395096e-15, -6.646150789e-15],
+    },
+    Reference {
+        card: "nmos acm=1 ld=0.05u ldif=0.1u rd=2000 rs=3000 rdc=2 rsc=3",
+        instance: "w=5u l=0.4u nrd=2",
+        temp: 27.0,
+        at: [0.6, 1.5, 0.0, -1.0],
+        currents: [2.343220350e-04, 0.000000000e+00, -2.343219324e-04, -1.026053894e-10],
+        charges: [1.275515822e-14, -8.620038294e-09, 5.116000886e-09],
+    },
+    Reference {
+        card: "nmos acm=2 hdif=0.5u ldif=0.1u rd=2000 rs=3000 wmlt=0.9 xw=0.1u",
+        instance: "w=5u l=0.4u",
+        temp: 27.0,
+        at: [0.6, 1.5, 0.0, -1.0],
+        currents: [2.438418604e-04, 0.000000000e+00, -2.438418578e-04, -2.605383710e-12],
+        charges: [1.304130807e-14, -1.993528555e-14, 5.895766995e-15],
+    },
+    Reference {
+        card: "pmos acm=3 hdif=0.5u rdc=5",
+        instance: "w=5u l=0.4u geo=1 as=4p",
+        temp: 27.0,
+        at: [-1.5, -2.0, 0.0, 1.0],
+        currents: [-6.454734753e-04, 0.000000000e+00, 6.454734718e-04, 3.496837633e-12],
+        charges: [-1.582338341e-14, 1.894754613e-14, -4.404047990e-15],
+    },
+    Reference {
+        card: "pmos acm=12 calcacm=1 hdif=0.5u version=3.2",
+        instance: "w=5u l=0.4u pd=3u",
+        temp: 27.0,
+        at: [-1.5, -2.0, 0.0, 1.0],
+        currents: [-6.456879377e-04, 0.000000000e+00, 6.456879342e-04, 3.500100000e-12],
+        charges: [-1.581737101e-14, 2.161166061e-14, -6.386311391e-15],
+    },
+    Reference {
+        card: "pmos acm=13 hdif=0.5u",
+        instance: "w=5u l=0.4u pd=30u",
+        temp: 27.0,
+        at: [-1.5, -2.0, 0.0, 1.0],
+        currents: [-6.456879377e-04, 0.000000000e+00, 6.456879342e-04, 3.500100000e-12],
+        charges: [-1.581774971e-14, 2.342145538e-14, -1.481146661e-14],
+    },
 ];
 
 #[test]
@@ -132,6 +188,22 @@ fn currents_and_charges_are_those_of_ngspice() {
 }
 
 #[test]
+fn an_option_without_equations_is_refused() {
+    for (more, expected) in [
+        ("acm=10", "`acm` = 10 is not supported"),
+        ("mobmod=4", "`mobmod` = 4 is not supported"),
+        ("capmod=4", "`capmod` = 4 is not supported"),
+        ("version=3.2.4 noimod=5", "`noimod` = 5 is not supported"),
+        ("dvt1=-1", "`dvt1` = -1 for this size and temperature must be zero or more"),
+        ("lint=0.3u", "the effective channel length is"),
+    ] {
+        let message = Transistor::load("w=2u l=0.4u", &card(&format!("nmos {more}"))).err();
+        let message = message.expect("this must be refused");
+        assert!(message.contains(expected), "{more}\n{message}");
+    }
+}
+
+#[test]
 fn matrices_are_the_derivatives() {
     let options = [
         "",
@@ -141,6 +213,7 @@ fn matrices_are_the_derivatives() {
         "capmod=2 xpart=0.5 mobmod=3 uc=-0.05 ngate=1e20",
         "capmod=2 a1=0.1 a2=0.8 dwg=-10n dwb=5n b0=1u b1=0.1u alpha0=1e-6 beta0=20 pvag=0.5",
         "a1=-0.1 a2=0.9 dvt0w=0.2 cdscd=1e-3 cdscb=1e-3 pdiblcb=0.3 delta=0.03 ijth=0",
+        "version=3.2 moin=2",
         "capmod=1 pscbe2=0 k1=0.5 k2=0.02 xpart=-1",
     ];
     for kind in ["nmos", "pmos"] {
