@@ -190,7 +190,7 @@ const ROWS: Row[] = [
     "m",
     "MOSFET",
     "M1 d g s b model w= l= [ad= as= pd= ps= m=]",
-    "The Shichman-Hodges model, of type nmos or pmos.",
+    "Of type nmos or pmos: the Shichman-Hodges model, or BSIM3 and BSIM4 by level. A model of type vdmos has no node b.",
     "M${1} ${d} ${g} ${s} ${b} ${model} w=${10u} l=${1u}",
     4,
     "nmos pmos",
@@ -258,7 +258,19 @@ export const ELEMENTS: readonly ElementReference[] = ROWS.map(
   }),
 );
 
-const BY_LETTER = new Map(ELEMENTS.map((element) => [element.letter, element]));
+/** What Ohmic knows but this page cannot do. Completion does not offer it. */
+export const COMPILED_ELEMENT: ElementReference = {
+  letter: "n",
+  title: "Compiled Verilog-A model",
+  syntax: "N1 nodes model [name=value ...]",
+  summary: "A device from a file that .osdi loads. Only a build of the command line program with the feature osdi can.",
+  template: "",
+  nodes: null,
+  models: [],
+  parameters: [],
+};
+
+const BY_LETTER = new Map([...ELEMENTS, COMPILED_ELEMENT].map((element) => [element.letter, element]));
 
 /** Finds an element by its name, such as `R1`. */
 export function findElement(name: string): ElementReference | undefined {

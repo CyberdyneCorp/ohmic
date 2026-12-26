@@ -189,7 +189,7 @@ export const COMMANDS: readonly CommandReference[] = GROUPS.flatMap(([group, row
 );
 
 /** What Ohmic knows but this page cannot do. Completion does not offer these. */
-const ELSEWHERE: readonly CommandReference[] = (
+export const ELSEWHERE: readonly CommandReference[] = (
   [
     ["control", ".control ... .endc", "A script. Only the command line program runs scripts, not this page.", ""],
     ["endc", ".endc", "Ends a .control script.", ""],
@@ -237,4 +237,7 @@ export const OPTIONS: [name: string, initial: string, summary: string][] = [
   ["moscharge", "meyer", "Gate charge of level 1 MOS transistors: meyer or conserving"],
   ["temp", "27", "Circuit temperature in degrees Celsius"],
   ["tnom", "27", "Temperature at which model parameters hold"],
+  ["wnflag", "0", "With 1, the bin of a BSIM4 transistor follows from w/nf"],
+  ["seed", "1", "What random values start from: a whole number"],
+  ["dialect", "ngspice", "The language of the netlist: ngspice, hspice, pspice or ltspice"],
 ];
