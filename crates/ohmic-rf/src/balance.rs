@@ -103,6 +103,7 @@ pub fn solve(
     } else {
         drive(&mut balance, rest, &mut stage)?
     };
+    accuracy::check_digits(&mut balance, &state)?;
     if let Some(lack) = confirm::confirm(&balance, &state)? {
         stage.warning(&balance.doubt(lack));
     }

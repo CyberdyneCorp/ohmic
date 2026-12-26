@@ -8,6 +8,7 @@ use super::linear::{Border, Harmonics, Linearised};
 use super::newton::{Balance, State, residual};
 use crate::circuit::Sample;
 use crate::gmres::Goal;
+use crate::rounding;
 use crate::settings::Tolerances;
 use crate::spectrum::Grid;
 
@@ -118,6 +119,59 @@ pub(super) fn estimate(
         truncation: share(&truncated[..inner]),
         aliasing: share(&aliased[..inner]),
     })
+}
+
+/// Fails if rounding errors of the currents and charges decide an amplitude.
+///
+/// Each derivative has an error of its own, the same at all times: a current
+/// that does not change is rounded alike every time.
+pub(super) fn check_digits(balance: &mut Balance<'_>, state: &State) -> SimResult<()> {
+    let circuit = balance.circuit.circuit();
+    let topology = &circuit.topology;
+    let pattern = &balance.linearised.pattern;
+    let mut samples: Vec<Sample> = balance.samples.clone();
+    for (sample, point) in samples.iter_mut().zip(&state.points) {
+        sample.currents.fill(0.0);
+        sample.charges.fill(0.0);
+        for (column, places) in pattern.column_starts.windows(2).enumerate() {
+            for entry in places[0]..places[1] {
+                let row = pattern.rows[entry] as usize + 1;
+                let factor = rounding::factor(topology, &point.x, (row, column + 1));
+                let error = |part: usize| f64::EPSILON * rounding::digit(2 * entry + part) * factor;
+                sample.currents[row] += error(0) * sample.conductances[entry];
+                sample.charges[row] += error(1) * sample.capacitances[entry];
+            }
+        }
+    }
+    let tolerances = Tolerances::new(&circuit.options);
+    let allowed: Vec<f64> = (1..topology.unknowns.len())
+        .map(|unknown| {
+            let values = state.points.iter().map(|point| point.x[unknown].abs());
+            tolerances.of_unknown(topology.unknowns[unknown].kind, values.fold(0.0, f64::max))
+        })
+        .collect();
+    let (mut errors, _) = residual(&balance.linearised.harmonics, &samples);
+    drop(samples);
+    let scales: Vec<f64> = allowed.iter().map(|allowed| allowed / tolerances.relative).collect();
+    solve(balance, &mut errors, &scales)?;
+    let size = balance.linearised.harmonics.transform.components();
+    let inner = &errors[..state.components.len()];
+    let effects =
+        inner.chunks(size).zip(&allowed).map(|(error, allowed)| largest_amplitude(error) / allowed);
+    // An oscillator also has an error of its frequency.
+    let shift = errors.get(state.components.len()).map_or(0.0, |shift| shift.abs());
+    let unknowns = &balance.circuit.circuit().topology.unknowns;
+    let mut worst = (shift / tolerances.relative, "");
+    for (effect, unknown) in effects.zip(&unknowns[1..]) {
+        if effect > worst.0 || effect.is_nan() {
+            worst = (effect, &unknown.name);
+        }
+    }
+    let (effect, unknown) = worst;
+    if effect.is_nan() || effect > rounding::LARGEST_EFFECT {
+        return Err(rounding::refusal(".hb", unknown, effect));
+    }
+    Ok(())
 }
 
 /// Turns a residual into the change of the amplitudes that removes it.

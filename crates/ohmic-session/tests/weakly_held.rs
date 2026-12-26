@@ -180,12 +180,61 @@ fn shooting_follows_a_leakage_behind_a_tiny_resistance() {
 /// another voltage.
 #[test]
 fn harmonic_balance_is_right_or_refuses() {
-    for ohms in [1.0, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7] {
+    for ohms in [1.0, 0.1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7] {
         let outcome = periodic(ohms, ".hb 1 5");
         if outcome.error.is_some() {
-            assert!(ohms < 1e-2, "{ohms}: {:?}", outcome.error);
+            // The last digit of 10 A is worth 1 mV here.
+            assert!(ohms <= 1e-2, "{ohms}: {:?}", outcome.error);
             continue;
         }
         assert_mean(column(&outcome, "hbtime", "v(s)"), ohms);
+    }
+}
+
+fn assert_rounding_is_refused(elements: &str) {
+    let error = run(elements).error.unwrap_or_else(|| panic!("{elements}: a result"));
+    assert!(error.to_string().contains("rounding errors decide"), "{elements}: {error}");
+}
+
+/// The capacitors hold 40 mC, whose last digit is worth many times what the
+/// resistance takes away in a period. The mean of `v(b)` would come out as 0 V
+/// instead of 1 V.
+#[test]
+fn shooting_refuses_what_large_charges_hide() {
+    let charged = |volts: &str| {
+        format!(
+            "v1 a 0 sin({volts} 1 100k)\nc1 a b 40n\nc2 b 0 40n\nrl b 0 33g\n\
+             i1 0 b {{1/33g}}\n.pss 100k 0 b 100 3 uic"
+        )
+    };
+    assert_rounding_is_refused(&charged("1meg"));
+    let outcome = run(&charged("1"));
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+}
+
+/// The sums happen to come out even, but the current of 50 A does not show the
+/// 0.2 pA that decide the voltage.
+#[test]
+fn harmonic_balance_refuses_what_large_currents_hide() {
+    let around = |held: &str| {
+        format!(
+            "v1 a b 5\nv2 q 0 sin(0 1 1)\nrq q 0 1k\nr1 a s 30m\nr2 s d 50m\nr3 d b 20m\n\
+             {held}\n.hb 1 4"
+        )
+    };
+    assert_rounding_is_refused(&around("i1 0 s 1.8325332815690558e-13\nrl s 0 5456926813049.626"));
+    let outcome = run(&around("i1 0 s 1u\nrl s 0 1meg"));
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+}
+
+/// Without a capacitor, the voltage came from the start of the search.
+#[test]
+fn shooting_refuses_a_floating_circuit() {
+    for start in ["", " uic"] {
+        let outcome = run(&format!(
+            "i1 s y sin(1 1 1)\nr1 s y 0.3\nr2 y z 0.7\nr3 z s 1.1\nd1 s y dd\nc1 s 0 1p\n\
+             .model dd d\n.pss 1 0 s 100 3{start}"
+        ));
+        assert!(outcome.error.is_some(), "a result{start}");
     }
 }

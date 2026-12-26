@@ -377,6 +377,19 @@ impl<'a> StageSolver<'a> {
         &self.newton.evaluation.c
     }
 
+    /// Derivatives of the currents at the last solution, by matrix slot.
+    #[must_use]
+    pub fn conductances(&self) -> &[f64] {
+        &self.newton.evaluation.g
+    }
+
+    /// Whether the last solution needed twice the usual digits. Its currents
+    /// then have them, but not the charges.
+    #[must_use]
+    pub const fn has_more_digits(&self) -> bool {
+        self.newton.is_exact
+    }
+
     /// Solves `(G + rate C) x = values` in place with the factors of the last
     /// stage, which has to have a solution. This tells how that solution moves
     /// with the history, at the cost of a substitution. The entry of ground,

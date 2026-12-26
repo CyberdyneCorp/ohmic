@@ -26,6 +26,7 @@ use ohmic_engine::toolkit::{Point, Stage, StageSolver, is_recoverable};
 
 use super::bundle::Bundle;
 use super::mesh::Mesh;
+use crate::rounding;
 
 /// The share of a step on the diagonal of the formula.
 pub(crate) const DIAGONAL: f64 = 1.0 - FRAC_1_SQRT_2;
@@ -147,11 +148,14 @@ pub(super) struct Drift<'a> {
     pub(super) mean: Vec<f64>,
     /// What each step adds, in units of `allowed`.
     pub(super) local: Vec<f64>,
+    /// The square of the rounding error of every charge.
+    pub(super) rounding: Vec<f64>,
 }
 
 impl<'a> Drift<'a> {
     pub(super) fn new(along: &'a Trace, column: Column, allowed: Vec<f64>) -> Self {
-        Self { mean: vec![0.0; allowed.len()], local: Vec::new(), along, column, allowed }
+        let zero = vec![0.0; allowed.len()];
+        Self { mean: zero.clone(), rounding: zero, local: Vec::new(), along, column, allowed }
     }
 }
 
@@ -318,6 +322,7 @@ impl<'a> Marcher<'a> {
         self.second_halves(&leap, &flow, &mut halves, cargo);
         if let Some(drift) = &mut cargo.drift {
             self.add_drift(&leap, mesh, index, drift);
+            self.add_rounding(leap.share, &point.x, &charges, &mut drift.rounding);
         }
         let currents = flow.iter().map(|value| leap.rate * value).collect();
         trace.points.push(point);
@@ -442,6 +447,22 @@ impl<'a> Marcher<'a> {
             local = local.max(self.work[row].abs() / drift.allowed[row]);
         }
         drift.local.push(local);
+    }
+
+    /// Adds the squares of the errors that rounding leaves in the charges after
+    /// both stages of a step. They are as good as random.
+    fn add_rounding(&self, share: f64, x: &[f64], charges: &[f64], squares: &mut [f64]) {
+        let conductances = self.solver.conductances();
+        // With more digits, the currents have no such errors.
+        let share = if self.solver.has_more_digits() { 0.0 } else { share };
+        let slots = self.topology.entries.iter().zip(self.solver.capacitances()).zip(conductances);
+        let mut add = |row: usize, term: f64| squares[row] += 2.0 * (f64::EPSILON * term).powi(2);
+        for ((&(row, column), capacitance), conductance) in slots {
+            let place = (row.index(), column.index());
+            let entry = capacitance.abs() + share * conductance.abs();
+            add(place.0, entry * rounding::factor(self.topology, x, place));
+        }
+        charges.iter().enumerate().for_each(|(row, &charge)| add(row, charge));
     }
 }
 

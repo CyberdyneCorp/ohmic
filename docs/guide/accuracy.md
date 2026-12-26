@@ -37,8 +37,12 @@ The defaults are those of ngspice, which has no `moscharge`. Other ngspice optio
   1 mΩ it vanishes in the rounding errors of ordinary numbers. Ohmic then solves the equations with twice the digits, so
   that the voltage is right however small the resistance is, and however large the currents around it are. This takes
   longer, but only in circuits that need it. Analyses check whether they need them.
-  `.pz` cannot use them, and gives a warning instead. `.pss` and `.hb` have no such check: they use them for the operating
-  point only, and usually refuse such a circuit with an error.
+  `.pz` cannot use them, and gives a warning instead.
+- `.pss` solves its time steps in the same way, but charges have ordinary digits, and `.hb` uses more digits for the operating
+  point only. Both estimate what the rounding errors of all currents and charges do to the result. Where this is more than
+  `reltol` allows, the analysis ends with an error that names the voltage or current. So does `.pnoise`, which rests on `.pss`.
+  In the examples the estimate is below a millionth of that. `.hb` often fails earlier, because its
+  iteration does not converge or finds no unique solution.
 
 ## Transmission lines
 

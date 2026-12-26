@@ -36,6 +36,7 @@ use self::pass::{Cargo, Column, Drift, Marcher, Origin, Sizes, Span, Trace};
 use self::settle::{Settled, Watch, probed};
 use self::system::{Correction, States, System};
 use crate::orbit::Orbit;
+use crate::rounding;
 use crate::settings::{self, Tolerances};
 use crate::spectrum::Spectrum;
 
@@ -63,6 +64,8 @@ const DEAD: f64 = 1e-3;
 const OVERTONES: u32 = 24;
 /// Amplitudes that count for this, as a share of the largest.
 const AUDIBLE: f64 = 1e-3;
+/// How many sets of rounding errors to try.
+const ROUNDING_SAMPLES: usize = 4;
 /// How often the equations for a better start may be singular.
 const MOST_SINGULAR: u32 = 4;
 
@@ -570,13 +573,14 @@ impl<'a> Shooter<'a> {
             let drift = Drift::new(&trace, column, allowed.clone());
             let mut cargo = Cargo { drift: Some(drift), ..Cargo::default() };
             let next = self.march(&mut cargo, run)?;
-            let Some(Drift { column, mean, local, .. }) = cargo.drift else { break };
+            let Some(Drift { column, mean, local, rounding, .. }) = cargo.drift else { break };
             if self.has_new_states() {
                 break;
             }
             trace = next;
             let correction = system.correct(&gap(&trace));
             if start.is_some() && self.size(&correction, &sizes).0 <= 1.0 {
+                self.check_digits(&system, &rounding, &allowed)?;
                 let (excess, worst) = self.excess(column.stretch, &mean, &allowed);
                 return Ok(Some(Found { system, trace, excess, worst, local }));
             }
@@ -590,13 +594,34 @@ impl<'a> Shooter<'a> {
         Ok(None)
     }
 
+    /// Fails if rounding errors, whose squares by charge are given, decide the
+    /// start of the period.
+    fn check_digits(&self, system: &System, squares: &[f64], allowed: &[f64]) -> SimResult<()> {
+        for sample in 0..ROUNDING_SAMPLES {
+            let digit = |row: usize| rounding::digit(sample * squares.len() + row);
+            let errors: Vec<f64> = squares
+                .iter()
+                .enumerate()
+                .map(|(row, square)| digit(row) * square.sqrt())
+                .collect();
+            let Correction { stretch, end, .. } = system.correct(&errors);
+            let (effect, worst) = self.excess(stretch, &end, allowed);
+            if effect > rounding::LARGEST_EFFECT {
+                let name =
+                    if worst == 0 { "" } else { &self.circuit.topology.unknowns[worst].name };
+                return Err(rounding::refusal(".pss", name, effect));
+            }
+        }
+        Ok(())
+    }
+
     /// The largest error of the time steps in units of its tolerance, and the
     /// unknown that has it. Ground stands for the period. An amplitude is off by
     /// twice the mean error of its unknown at most.
     fn excess(&self, stretch: f64, mean: &[f64], allowed: &[f64]) -> (f64, usize) {
         let mut worst = (stretch.abs() / self.accuracy.relative, 0);
         for (row, (mean, allowed)) in mean.iter().zip(allowed).enumerate().skip(1) {
-            let excess = 2.0 * mean / allowed;
+            let excess = 2.0 * mean.abs() / allowed;
             if excess > worst.0 {
                 worst = (excess, row);
             }

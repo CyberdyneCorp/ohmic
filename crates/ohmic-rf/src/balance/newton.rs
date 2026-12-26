@@ -58,7 +58,8 @@ pub(super) struct Balance<'a> {
     pub(super) cancel: &'a CancelToken,
     /// What the samples of the sources get wrong.
     pub(super) drives: Drives,
-    samples: Vec<Sample>,
+    /// The circuit at the last iteration.
+    pub(super) samples: Vec<Sample>,
     /// The derivative of the last residual by the logarithm of the frequency.
     rate: Vec<f64>,
 }

@@ -6,6 +6,7 @@ mod gmres;
 pub mod noise;
 pub mod orbit;
 pub mod progress;
+mod rounding;
 pub mod settings;
 pub mod shooting;
 mod sources;

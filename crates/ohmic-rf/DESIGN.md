@@ -184,6 +184,14 @@ period by the same derivatives, and the system for the start gives the error tha
 the period. The estimate is thus one of the error of the solution, not of single steps. In the linear test circuits it is 1.0 to 2.1
 times the true error of the amplitudes.
 
+### Rounding
+
+`StageSolver` changes to twice the digits where a step needs them, and `solve_linearised` then uses the same factors. The charges
+at the ends of the steps still have ordinary digits. `add_rounding` sums the squares of the errors that rounding leaves in
+every charge: those of the parts that meet there, and of the currents unless these had more digits. The system for the start
+turns errors of this size and random signs into those of the solution. If one is above
+the tolerance, the analysis fails.
+
 ### Limits
 
 - Relaxation oscillators whose edges are far shorter than the steps make the end of a period a rough function of its start. The corrections
@@ -208,7 +216,7 @@ The unknowns are real: for each node and branch the constant part, then real and
 | `direct.rs`, `krylov.rs`, `solver.rs` | The two ways to solve, and the choice. `gmres.rs` beside them has the iteration |
 | `newton.rs` | Residual, iteration, and what an oscillator adds |
 | `settling.rs`, `oscillator.rs` | Transient analyses that give a first guess |
-| `accuracy.rs` | Estimates of the error |
+| `accuracy.rs` | Estimates of the error, and whether rounding decides the solution (`check_digits`) |
 | `drives.rs` | Exact harmonics of sources with corners, and how much of each source is lost |
 | `confirm.rs` | Whether a transient analysis stays on the oscillation found |
 
