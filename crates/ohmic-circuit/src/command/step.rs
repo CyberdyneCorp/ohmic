@@ -1,7 +1,10 @@
 //! `.step`.
 
+use std::sync::Arc;
+
+use ohmic_base::Dialect;
 use ohmic_device::ElementKind;
-use ohmic_syntax::{Arg, Command, Value, Word};
+use ohmic_syntax::{Arg, Command, Expr, Statement, Value, Word};
 
 use crate::CELSIUS;
 use crate::args::Flat;
@@ -26,6 +29,24 @@ enum Spacing {
 }
 
 impl Elaborator {
+    /// Defines the parameters that a `.step` of `LTspice` changes and no
+    /// `.param` defines. Each has the first of its values.
+    pub(crate) fn define_stepped(&mut self, scope: ScopeId, active: &[&Statement]) {
+        if self.scopes.dialect != Dialect::Ltspice {
+            return;
+        }
+        for statement in active {
+            let Statement::Command(command) = statement else { continue };
+            if command.name.text == "step"
+                && let Some((name, first)) = first_step(command)
+                && !self.scopes.has_definition(scope, &name.text)
+                && name.text != "temp"
+            {
+                self.scopes.define(scope, &name, &first);
+            }
+        }
+    }
+
     /// `.step [lin|dec|oct] target start stop step`, or
     /// `.step target list value ...`, where the target is `param name`, a
     /// source, resistor, capacitor or inductor, or `temp`.
@@ -181,6 +202,29 @@ fn check(target: &StepTarget, values: Vec<f64>) -> Result<Vec<f64>, String> {
         Some(celsius) => Err(format!("{celsius} °C is not above absolute zero")),
         None => Ok(values),
     }
+}
+
+/// The parameter that a `.step` of `LTspice` changes, and its first value.
+fn first_step(command: &Command) -> Option<(Word, Arc<Expr>)> {
+    let mut words = Flat::new(&command.args).positional;
+    if spacing(words.word(0)).is_some() {
+        words.next();
+    }
+    if words.word(0) != Some("param") {
+        return None;
+    }
+    let Value::Word(name) = words.nth(1)? else { return None };
+    if words.word(0) == Some("list") || spacing(words.word(0)).is_some() {
+        words.next();
+    }
+    let first = match words.next()? {
+        Value::Expr(expr) => expr,
+        Value::Word(Word { text, span }) => {
+            Arc::new(Expr::number(Dialect::Ltspice.parse_number(&text)?, span))
+        }
+        Value::Text(..) => return None,
+    };
+    Some((name, first))
 }
 
 fn spacing(word: Option<&str>) -> Option<Spacing> {

@@ -271,6 +271,9 @@ fn temperatures_make_a_sweep() {
     }
     assert_eq!(codes_as(Ngspice, "R1 a 0 1\n.temp -40 25"), ["E0703"]);
     assert_eq!(codes_as(Pspice, "R1 a 0 1\n.temp 1 2\n.step temp 1 2 1"), ["E0703"]);
+    // A parameter of this name would not heat the devices.
+    assert_eq!(codes_as(Ltspice, "R1 a 0 1\n.param temp=50"), ["E0504"]);
+    assert!(codes_as(Ngspice, "R1 a 0 1\n.param temp=50").is_empty());
 }
 
 #[test]
@@ -316,7 +319,9 @@ fn hspice_lets_parameters_of_the_main_circuit_win() {
     assert_eq!(ohms(".option parhier=global"), [1.0, 1.0]);
     assert_eq!(ohms(".option parhier=local"), [3.0, 2.0]);
     assert_eq!(clean_as(Pspice, &body.replace(".protect\n.unprotect", "")).ohms("x1.r1"), 3.0);
-    assert_eq!(codes_as(Hspice, "R1 a 0 1\n.option scale=1u"), ["E0605"]);
+    for option in ["scale", "scalm"] {
+        assert_eq!(codes_as(Hspice, &format!("R1 a 0 1\n.option {option}=1u")), ["E0605"]);
+    }
     assert_eq!(codes_as(Hspice, "R1 a 0 1\n.alter\nR1 a 0 2"), ["E0702", "E0611"]);
 }
 
@@ -390,4 +395,42 @@ fn what_is_not_supported_is_named() {
         });
         assert!(is_named, "{statement}: {:#?}", compiled.diagnostics);
     }
+}
+
+#[test]
+fn hspice_starts_at_25_degrees_and_uses_nominal_values() {
+    let compiled = clean_as(Hspice, "R1 a 0 'r'\nR2 a 0 'r'\n.param r='agauss(1k, 100, 3)'");
+    assert_eq!((compiled.ohms("r1"), compiled.ohms("r2")), (1000.0, 1000.0));
+    let options = &compiled.elaborator.options;
+    assert_eq!((options.temperature, options.nominal_temperature), (298.15, 298.15));
+    let options = clean_as(Hspice, "R1 a 0 1\n.option tnom=27\n.temp 50").elaborator.options;
+    assert_eq!((options.temperature, options.nominal_temperature), (323.15, 300.15));
+}
+
+#[test]
+fn parameters_of_every_outer_circuit_win_in_hspice() {
+    let body = "X1 a one w=5\n.subckt one a w=1\nR1 a 0 'w'\nX2 a two w=3\n.ends
+                .subckt two a w=2 v=4\nR1 a 0 'w'\nR2 a 0 'v'\n.ends";
+    let compiled = clean_as(Hspice, body);
+    let ohms = ["x1.r1", "x1.x2.r1", "x1.x2.r2"].map(|name| compiled.ohms(name));
+    assert_eq!(ohms, [5.0, 5.0, 4.0]);
+}
+
+#[test]
+fn a_step_of_ltspice_defines_its_parameter() {
+    for step in ["R list 5 10", "R 5 10 5", "R list {2+3} 10"] {
+        let body = format!("R1 a 0 {{R}}\n.step param {step}");
+        let compiled = clean_as(Ltspice, &body);
+        assert_eq!(compiled.ohms("r1"), 5.0, "{step}");
+        assert_eq!(compiled.elaborator.requests.steps[0].values, [5.0, 10.0]);
+        assert!(!codes_as(Pspice, &body).is_empty());
+    }
+    // At the other points of the sweep the parameter is given.
+    let context = LoadContext { dialect: Some(Ltspice), ..LoadContext::default() };
+    let text = "R1 a 0 {R}\n.step param R list 5 10";
+    let given = compile_in(text, &[("r", 10.0)], &context);
+    assert!(given.diagnostics.is_empty(), "{:?}", given.diagnostics);
+    assert_eq!(given.ohms("r1"), 10.0);
+    let decades = clean_as(Ltspice, "R1 a 0 {R}\n.step dec param R 1 100 1");
+    assert_eq!(decades.elaborator.requests.steps[0].values, [1.0, 10.0, 100.0]);
 }

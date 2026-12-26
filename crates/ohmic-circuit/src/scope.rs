@@ -204,11 +204,12 @@ impl Scopes {
         self[scope].parameters.insert(name.to_owned(), parameter);
     }
 
-    /// Removes the parameters that the main circuit has as well, so that
-    /// their names mean those.
-    pub(crate) fn follow_main(&mut self, scope: ScopeId) {
+    /// Removes the parameters that a circuit around this instance has as well,
+    /// so that their names mean those.
+    pub(crate) fn follow_callers(&mut self, scope: ScopeId) {
+        let Some(caller) = self[scope].caller else { return };
         let mut own = std::mem::take(&mut self[scope].parameters);
-        own.retain(|name, _| !self[ScopeId::MAIN].parameters.contains_key(name));
+        own.retain(|name, _| !self.has_parameter(caller, name));
         self[scope].parameters = own;
     }
 
@@ -216,6 +217,10 @@ impl Scopes {
     pub(crate) fn define(&mut self, scope: ScopeId, name: &Word, expr: &Arc<Expr>) {
         if matches!(name.text.as_str(), "time" | TEMPERATURE | "hertz") {
             let message = format!("`{}` is a simulation variable, not a parameter", name.text);
+            return self.error(code::RESERVED_NAME, message, name.span);
+        }
+        if name.text == "temp" && scope == ScopeId::MAIN && self.dialect.reads_pspice_models() {
+            let message = "`temp` is the temperature of the circuit; set it with `.temp`";
             return self.error(code::RESERVED_NAME, message, name.span);
         }
         let definition = Some((expr.clone(), name.span));
@@ -281,6 +286,11 @@ impl Scopes {
     /// Whether `name` is a parameter defined in this very scope.
     pub(crate) fn defines(&self, scope: ScopeId, name: &str) -> bool {
         self[scope].parameters.contains_key(name)
+    }
+
+    /// Whether this very scope says what `name` is, and not only an override.
+    pub(crate) fn has_definition(&self, scope: ScopeId, name: &str) -> bool {
+        self[scope].parameters.get(name).is_some_and(|parameter| parameter.definition.is_some())
     }
 
     /// Forgets evaluated parameters, after a definition or the temperature changed.
