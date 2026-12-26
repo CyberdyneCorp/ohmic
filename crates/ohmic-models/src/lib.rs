@@ -23,6 +23,7 @@ mod diode;
 mod dual;
 mod jfet;
 mod junction;
+pub mod kit;
 pub mod limit;
 mod mosfet;
 mod params;
@@ -34,7 +35,8 @@ mod star;
 mod storage;
 mod switch;
 mod tune;
+mod vdmos;
 mod waveform;
 
-pub use build::build;
+pub use build::{build, storage_size};
 pub use params::is_informational;

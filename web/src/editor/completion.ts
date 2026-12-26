@@ -1,0 +1,431 @@
+/**
+ * What can be typed at a place. `suggest` is a function of texts alone, so it
+ * can be tested without an editor; `completionSource` connects it to CodeMirror.
+ */
+
+import { type Completion, type CompletionSource, snippetCompletion } from "@codemirror/autocomplete";
+import type { NetlistDocument } from "../contracts";
+import { commentStart, isCommentLine, readLines, type Word, words } from "./language/lines";
+import {
+  type DocumentSymbols,
+  documentSymbols,
+  positionalWords,
+  type Scope,
+  type Subcircuit,
+  scopesAt,
+} from "./language/symbols";
+import { ANALYSIS_NAMES, COMMANDS, OPTIONS } from "./reference/commands";
+import { ELEMENTS, findElement, SOURCE_WORDS, WAVEFORMS } from "./reference/elements";
+import { CONSTANTS, FUNCTIONS } from "./reference/functions";
+import { findModel, MODELS } from "./reference/models";
+
+export interface Suggestions {
+  /** Where the word starts that a suggestion replaces. */
+  from: number;
+  options: Completion[];
+}
+
+export interface Place {
+  document: NetlistDocument;
+  /** The file being edited, or `null` for the netlist. */
+  file: string | null;
+  position: number;
+  /** Signals from the last check, such as `v(x1.out)`. */
+  signals: string[];
+}
+
+/** The text of the open statement up to the cursor, with the word being typed. */
+interface Before {
+  /** Without the word being typed. */
+  text: string;
+  typed: string;
+  parts: Word[];
+}
+
+export function suggest({ document, file, position, signals }: Place): Suggestions | null {
+  const text = file === null ? document.text : (document.files[file] ?? "");
+  const before = statementBefore(text, position, file === null);
+  if (!before) return null;
+  const symbols = documentSymbols(document, file);
+  const known = new Known(symbols, scopesAt(symbols.own, position), signals, Object.keys(document.files));
+  const options = suggestions(before, known);
+  return options.length > 0 ? { from: position - before.typed.length, options } : null;
+}
+
+/** `null` in the title, in comments, in scripts and after `.end`. */
+export function statementBefore(text: string, position: number, hasTitle: boolean): Before | null {
+  const lines = text.slice(0, position).split("\n");
+  const last = lines.pop() ?? "";
+  if (hasTitle && lines.length === 0) return null;
+  if (isCommentLine(last) || commentStart(last) < last.length) return null;
+  const { scripts, end } = readLines(text, hasTitle);
+  if (scripts.some(({ from, to }) => from < position && position <= to)) return null;
+  if (end !== null && position > text.indexOf("\n", end) && text.indexOf("\n", end) >= 0) return null;
+  let statement = last.trimStart();
+  while (statement.startsWith("+") && lines.length > 0) {
+    const line = lines.pop() ?? "";
+    if (line.trim() === "" || isCommentLine(line)) continue;
+    statement = `${line.slice(0, commentStart(line)).trim()} ${statement.slice(1)}`;
+  }
+  const typed = /[^\s,()={}'"[\]~*/+<>?:&|!%^]*$/.exec(statement)?.[0] ?? "";
+  const rest = statement.slice(0, statement.length - typed.length);
+  return { text: rest, typed, parts: words(rest) };
+}
+
+function suggestions(before: Before, known: Known): Completion[] {
+  const { text, parts, typed } = before;
+  if (text.trim() === "") return typed.startsWith(".") ? commands() : elements(typed, known);
+  const signal = insideSignal(text);
+  if (signal) return signal === "v" ? known.voltages() : known.currents();
+  const keyword = parts[0]?.text ?? "";
+  if (insideExpression(text, keyword)) return expressionWords(known);
+  return keyword.startsWith(".")
+    ? commandArguments(keyword, before, known)
+    : elementArguments(before, known);
+}
+
+/** `v` or `i` between `v(` and its `)`. */
+function insideSignal(text: string): string | null {
+  return /(?:^|[^\w])([vi])(?:m|db|p|r|i)?\([^()]*$/i.exec(text)?.[1]?.toLowerCase() ?? null;
+}
+
+const DEFINING = new Set([".param", ".params", ".parameters", ".csparam"]);
+
+function insideExpression(text: string, keyword: string): boolean {
+  const braces = [...text].reduce((open, c) => open + (c === "{" ? 1 : c === "}" ? -1 : 0), 0);
+  const quotes = text.split("'").length - 1;
+  if (braces > 0 || quotes % 2 === 1) return true;
+  if (keyword === ".if" || keyword === ".elseif") return true;
+  const afterEquals = /=[^=]*$/.exec(text)?.[0];
+  if (afterEquals === undefined) return false;
+  // `.param a=1 b` starts another name.
+  if (DEFINING.has(keyword) || keyword === ".func") return !/[\w)}']\s+$/.test(afterEquals);
+  return keyword.startsWith("b");
+}
+
+function commands(): Completion[] {
+  return COMMANDS.map(({ name, group, summary, template, syntax }) =>
+    snippetCompletion(numberFields(template), {
+      ...{ label: `.${name}`, type: "command", detail: group, info: `${syntax}\n${summary}` },
+      boost: group === "Analyses" ? 1 : 0,
+    }),
+  );
+}
+
+/** Whole elements, for a line that has only a letter so far. */
+function elements(typed: string, known: Known): Completion[] {
+  if (typed.length > 1) return [];
+  return ELEMENTS.map(({ letter, title, syntax, summary, template }) => {
+    const name = `${letter.toUpperCase()}\${${known.freeNumber(letter)}}`;
+    return snippetCompletion(numberFields(template.replace(/^\w\$\{1\}/, () => name)), {
+      ...{ label: letter.toUpperCase(), type: "element", detail: title, info: `${syntax}\n${summary}` },
+    });
+  });
+}
+
+/** Turns `${5}` into `${1:5}`: CodeMirror takes a number alone for an order. */
+export function numberFields(template: string): string {
+  let count = 0;
+  return template.replace(/\$\{([^{}]*)\}/g, (_, text) => `\${${++count}:${text}}`);
+}
+
+function expressionWords(known: Known): Completion[] {
+  return [
+    ...known.parameters(),
+    ...[...known.functions()].map((name) => call(name, `${name}(...)`, "Defined by .func")),
+    ...FUNCTIONS.map(([name, syntax, summary]) => call(name, syntax, summary)),
+    ...CONSTANTS.map(([name, detail]) => ({ label: name, type: "constant", detail })),
+    call("v", "v(node)", "Voltage of a node"),
+    call("i", "i(source)", "Current of a source or inductor"),
+  ];
+}
+
+const call = (name: string, syntax: string, detail: string): Completion =>
+  snippetCompletion(`${name}(\${})`, { label: name, type: "function", detail, info: syntax });
+
+const word = (label: string, detail = ""): Completion => ({ label, type: "keyword", detail });
+const SWEEPS = [
+  word("dec", "Points per decade"),
+  word("oct", "Points per octave"),
+  word("lin", "Points in total"),
+];
+const SIGNALS = [
+  call("v", "v(node) or v(a,b)", "Voltage"),
+  call("i", "i(source)", "Current"),
+  ...[
+    ["m", "Magnitude"],
+    ["db", "Decibels"],
+    ["p", "Phase"],
+    ["r", "Real part"],
+    ["i", "Imaginary part"],
+  ].map(([suffix, detail]) => call(`v${suffix}`, `v${suffix}(node)`, detail ?? "")),
+];
+const ANALYSES = ANALYSIS_NAMES.map((name) => word(name));
+const EVENTS: [string, string][] = [
+  ["max", "Largest value"],
+  ["min", "Smallest value"],
+  ["pp", "Peak to peak"],
+  ["avg", "Mean value"],
+  ["rms", "Root mean square"],
+  ["integ", "Integral"],
+  ["max_at", "Where the largest value is"],
+  ["min_at", "Where the smallest value is"],
+  ["find", "A value at a point"],
+  ["when", "When something happens"],
+  ["deriv", "Slope"],
+  ["trig", "Start of a time difference"],
+  ["targ", "End of a time difference"],
+  ["param", "Expression of measurements"],
+];
+const MEASURES = [
+  ...EVENTS.map(([name, detail]) => word(name, detail)),
+  ...["at", "val", "from", "to", "rise", "fall", "cross", "td"].map((name) => assign(name)),
+];
+
+function assign(name: string, detail = "", info = ""): Completion {
+  return { label: name, type: "property", detail, apply: `${name}=`, ...(info && { info }) };
+}
+
+type CommandArguments = (before: Before, known: Known) => Completion[];
+
+/** What can follow each statement, by how many arguments it has. */
+const COMMAND_ARGUMENTS: Record<string, CommandArguments> = {
+  ac: ({ parts }) => (parts.length === 1 ? SWEEPS : []),
+  sp: ({ parts }) => (parts.length === 1 ? SWEEPS : []),
+  disto: ({ parts }) => (parts.length === 1 ? SWEEPS : []),
+  dc: ({ parts }, known) =>
+    parts.length === 1 || parts.length === 5 ? [...known.elements("vir"), word("temp")] : [],
+  tran: ({ parts }) => (parts.length >= 3 ? [word("uic", "Start from the ic= values")] : []),
+  noise: ({ text }, known) =>
+    text.endsWith(") ") ? known.elements("vi") : text.includes(")") ? SWEEPS : SIGNALS.slice(0, 1),
+  tf: ({ text }, known) => (text.includes(")") ? known.elements("vi") : SIGNALS.slice(0, 2)),
+  sens: ({ text }) =>
+    text.includes(")") ? [word("ac", "Over frequency"), ...SWEEPS] : SIGNALS.slice(0, 2),
+  pz: ({ parts }, known) => polesArguments(parts.length, known),
+  step: stepArguments,
+  meas: ({ parts }) => (parts.length === 1 ? ANALYSES : parts.length === 2 ? [] : [...MEASURES, ...SIGNALS]),
+  four: ({ parts }) => (parts.length > 1 ? SIGNALS.slice(0, 2) : []),
+  save: () => [word("all"), ...SIGNALS],
+  print: ({ parts }) => (parts.length === 1 ? ANALYSES : SIGNALS),
+  model: modelArguments,
+  options: optionArguments,
+  ic: () => SIGNALS.slice(0, 1),
+  nodeset: () => SIGNALS.slice(0, 1),
+  global: (_before, known) => known.nodes(),
+  include: ({ parts }, known) => (parts.length === 1 ? known.files() : []),
+  lib: ({ parts }, known) => (parts.length === 1 ? known.files() : known.sections(parts[1]?.text ?? "")),
+};
+const SAME: Record<string, string> = {
+  ...{ measure: "meas", plot: "print", option: "options", opt: "options", inc: "include", incl: "include" },
+};
+
+function commandArguments(keyword: string, before: Before, known: Known): Completion[] {
+  const name = keyword.slice(1);
+  return COMMAND_ARGUMENTS[SAME[name] ?? name]?.(before, known) ?? [];
+}
+
+function polesArguments(count: number, known: Known): Completion[] {
+  if (count < 5) return known.nodes();
+  if (count === 5) return [word("vol", "Driven by a voltage"), word("cur", "Driven by a current")];
+  return count === 6 ? [word("pz", "Poles and zeros"), word("pol", "Poles"), word("zer", "Zeros")] : [];
+}
+
+function stepArguments({ parts }: Before, known: Known): Completion[] {
+  const previous = parts.at(-1)?.text ?? "";
+  if (previous === "param") return known.parameters();
+  const start = [word("param", "A parameter"), word("temp", "The temperature"), ...known.elements("vircl")];
+  if (parts.length === 1) return [...start, word("dec"), word("oct"), word("lin")];
+  if (["dec", "oct", "lin"].includes(previous)) return start;
+  return [word("list", "Values one by one")];
+}
+
+function modelArguments({ parts }: Before, known: Known): Completion[] {
+  if (parts.length === 1) return [];
+  if (parts.length === 2) {
+    return MODELS.flatMap(({ types, title }) =>
+      types.map((type) => ({ label: type, type: "type", detail: title, apply: `${type}(` })),
+    );
+  }
+  if (parts.at(-1)?.text === "=") return known.parameters();
+  const model = findModel(parts[2]?.text ?? "");
+  const given = givenNames(parts);
+  const free = model?.parameters.filter((p) => ![p.name, ...p.aliases].some((name) => given.has(name)));
+  return (free ?? []).map(({ name, initial, summary }) =>
+    assign(name, summary, initial ? `Default ${initial}` : ""),
+  );
+}
+
+function optionArguments({ parts }: Before): Completion[] {
+  if (parts.at(-1)?.text === "=") {
+    const name = parts.at(-2)?.text;
+    if (name === "method") return [word("trap"), word("gear")];
+    return name === "moscharge" ? [word("meyer"), word("conserving")] : [];
+  }
+  const given = givenNames(parts);
+  return OPTIONS.filter(([name]) => !given.has(name)).map(([name, initial, summary]) =>
+    assign(name, summary, `Default ${initial}`),
+  );
+}
+
+const givenNames = (parts: Word[]): Set<string> =>
+  new Set(parts.filter((_, at) => parts[at + 1]?.text === "=").map(({ text }) => text));
+
+function elementArguments({ text, parts }: Before, known: Known): Completion[] {
+  const element = findElement(text);
+  if (!element || parts.at(-1)?.text === "=") return [];
+  const { letter, nodes, models } = element;
+  const count = positionalWords(text).length;
+  if (letter === "x") return subcircuitArguments(text, count, known);
+  if (letter === "a") return [...known.nodes(), ...known.models(models)];
+  if (letter === "k") return known.elements("l");
+  const isFourth = letter === "q" && count === 3;
+  if (nodes !== null && count < nodes) return known.nodes();
+  const given = givenNames(parts);
+  const parameters = element.parameters.filter((name) => !given.has(name)).map((name) => assign(name));
+  if ("fhw".includes(letter) && count === 2) return known.elements("v");
+  const isModel = count === nodes || (letter === "w" && count === 3);
+  if (isModel && models.length > 0) {
+    const own = known.models(models);
+    if (isFourth) return own;
+    // Resistors and capacitors need no model.
+    return "rcl".includes(letter) ? [...own, ...known.parameterValues()] : own;
+  }
+  if ("vi".includes(letter)) return [...sourceWords(), ...parameters];
+  return parameters;
+}
+
+function subcircuitArguments(text: string, count: number, known: Known): Completion[] {
+  const named = positionalWords(text).at(-1)?.text ?? "";
+  const subcircuit = known.subcircuit(named);
+  if (subcircuit && count > subcircuit.ports.length) {
+    return subcircuit.parameters.map((name) => assign(name));
+  }
+  return [...known.subcircuits(count), ...known.nodes()];
+}
+
+function sourceWords(): Completion[] {
+  return [
+    ...SOURCE_WORDS.map(([name, , detail]) => word(name, detail)),
+    ...WAVEFORMS.map(([name, syntax, detail]) => call(name, syntax, detail)),
+  ];
+}
+
+/** The names of the netlist, as completions. */
+class Known {
+  readonly #symbols: DocumentSymbols;
+  readonly #scopes: Scope[];
+  readonly #signals: string[];
+  readonly #files: string[];
+
+  constructor(symbols: DocumentSymbols, scopes: Scope[], signals: string[], files: string[]) {
+    this.#symbols = symbols;
+    this.#scopes = scopes;
+    this.#signals = signals;
+    this.#files = files;
+  }
+
+  nodes(): Completion[] {
+    const names = new Set(["0", ...(this.#scopes[0]?.nodes ?? [])]);
+    return [...names].map((name) => ({ label: name, type: "node", detail: name === "0" ? "Ground" : "Node" }));
+  }
+
+  /** For `v(`: also the nodes inside subcircuits that the last check found. */
+  voltages(): Completion[] {
+    return merge(this.nodes(), this.#fromSignals("v", "Node"));
+  }
+
+  currents(): Completion[] {
+    return merge(this.elements("vl"), this.#fromSignals("i", "Branch"));
+  }
+
+  #fromSignals(kind: string, detail: string): Completion[] {
+    const names = this.#signals.flatMap((name) => /^([vi])\((.*)\)$/.exec(name)?.slice(1, 3) ?? []);
+    const found = names.filter((_, at) => at % 2 === 1 && names[at - 1] === kind);
+    return found.map((label) => ({ label, type: kind === "v" ? "node" : "element", detail }));
+  }
+
+  elements(letters: string): Completion[] {
+    const names = [...(this.#scopes[0]?.elements ?? [])].filter((name) => letters.includes(name.charAt(0)));
+    return names.map((label) => ({ label, type: "element", detail: findElement(label)?.title ?? "" }));
+  }
+
+  /** The first number that makes a new name, such as 3 after `r1` and `r2`. */
+  freeNumber(letter: string): number {
+    let number = 1;
+    while (this.#scopes[0]?.elements.has(`${letter}${number}`)) number++;
+    return number;
+  }
+
+  /** The main circuits of all files are one, and are seen from everywhere. */
+  #visible(): Scope[] {
+    const others = [...this.#symbols.others.values()].flatMap(({ scopes }) => scopes.slice(0, 1));
+    return [...this.#scopes, ...others];
+  }
+
+  models(types: string[]): Completion[] {
+    const found = new Map(this.#visible().flatMap(({ models }) => [...models]));
+    const fitting = [...found].filter(([, type]) => types.includes(type));
+    return fitting.map(([label, detail]) => ({ label, type: "type", detail }));
+  }
+
+  parameters(): Completion[] {
+    const names = new Set(this.#visible().flatMap(({ parameters }) => [...parameters]));
+    return [...names].map((label) => ({ label, type: "variable", detail: "Parameter" }));
+  }
+
+  /** The parameters as values of an element. */
+  parameterValues(): Completion[] {
+    return this.parameters().map((option) => ({ ...option, label: `{${option.label}}` }));
+  }
+
+  functions(): Set<string> {
+    const all = [this.#symbols.own, ...this.#symbols.others.values()];
+    return new Set(all.flatMap(({ functions }) => [...functions]));
+  }
+
+  #allSubcircuits(): Subcircuit[] {
+    const all = [this.#symbols.own, ...this.#symbols.others.values()];
+    return all.flatMap(({ subcircuits }) => [...subcircuits.values()]);
+  }
+
+  subcircuit(name: string): Subcircuit | undefined {
+    return this.#allSubcircuits().find((subcircuit) => subcircuit.name === name);
+  }
+
+  /** Those with as many ports as there are nodes already come first. */
+  subcircuits(nodes: number): Completion[] {
+    return this.#allSubcircuits().map(({ name, ports }) => ({
+      ...{ label: name, type: "type", detail: `Subcircuit ${ports.join(" ")}` },
+      boost: ports.length === nodes ? 2 : -1,
+    }));
+  }
+
+  files(): Completion[] {
+    return this.#files.map((label) => ({ label, type: "file", detail: "File", apply: quoted(label) }));
+  }
+
+  sections(file: string): Completion[] {
+    const name = file.replaceAll('"', "");
+    const found = [...this.#symbols.others].find(([other]) => other?.toLowerCase() === name.toLowerCase());
+    return (found?.[1].sections ?? []).map((section) => word(section, "Section"));
+  }
+}
+
+const quoted = (name: string) => (/[\s,;=()]/.test(name) ? `"${name}"` : name);
+
+function merge(first: Completion[], second: Completion[]): Completion[] {
+  const known = new Set(first.map(({ label }) => label));
+  return [...first, ...second.filter(({ label }) => !known.has(label))];
+}
+
+/** For CodeMirror. `place` gives everything but the position. */
+export function completionSource(place: () => Omit<Place, "position">): CompletionSource {
+  return ({ pos, explicit }) => {
+    const found = suggest({ ...place(), position: pos });
+    if (!found) return null;
+    // Without a request, only a word that has started opens the list.
+    if (found.from === pos && !explicit) return null;
+    return { ...found, validFor: /^[\w.#$-]*$/ };
+  };
+}
+

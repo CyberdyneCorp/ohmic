@@ -29,13 +29,33 @@ An expression stands in braces or single quotes and works wherever a number does
   compare with zero and give 1 or 0.
 - Constants: `pi` and `e`. `temper` is the circuit temperature in degrees Celsius.
 
+### Random values
+
+| Function | Value |
+| --- | --- |
+| `agauss(nominal, variation, sigma)` | Gaussian with a deviation of `variation/sigma` |
+| `gauss(nominal, variation, sigma)` | The same, with the variation relative to the nominal value |
+| `aunif(nominal, variation)` | Even between `nominal-variation` and `nominal+variation` |
+| `unif(nominal, variation)` | The same, with the variation relative to the nominal value |
+| `limit(nominal, variation)` | One of the two ends. With three arguments, `limit(x, low, high)` keeps `x` in a range |
+
+They work in every expression, and also without braces after an `=`: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
+
+- Every subcircuit instance has its own values. As in ngspice, so has every use of a parameter whose definition
+  calls one of these functions: after `.param r=agauss(1k,10,3)`, two resistors of `{r}` differ. After
+  `.param r2={r}` two resistors of `{r2}` are equal, and so are those that use a value given to their subcircuit
+  instance, as in `X1 a s rr={r}`.
+- The values depend on the seed, which is 1 unless `.options seed=N` or a script changes it, and on the place of
+  the expression in the netlist. The same netlist gives the same values every time, at all `.step` points and in
+  every analysis. A [script](scripts.md#random-circuits) can ask for new ones.
+
 ## Definitions
 
 | Statement | Meaning |
 | --- | --- |
 | `.param r=1k c={2*r}` | Parameters, in any order |
 | `.csparam x={r*2}` | A parameter that [scripts](scripts.md) see as the vector `x` |
-| `.func f(x)={x*x}` | A function |
+| `.func f(x)={x*x}` | A function. An argument can also name a node or element, as in `.func gain(a,b)={v(b)/v(a)}` |
 | `.model name type (p=v ...)` | A device model |
 | `.subckt name ports [p=default]` ... `.ends` | A subcircuit, used as `X1 nodes name p=value` |
 | `.if (cond)` ... `.elseif (cond)` ... `.else` ... `.endif` | Conditional lines. A branch not taken has no effect at all. In a condition `=` means `==` |
@@ -80,7 +100,8 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Diode | `D1 anode cathode model [area]` |
 | Bipolar transistor | `Q1 c b e [substrate] model [area]` |
 | JFET | `J1 d g s model [area]` |
-| MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]` |
+| MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]`; more for [BSIM](#bsim3-and-bsim4) |
+| Power MOSFET | `M1 d g s model [m= temp= dtemp= off ic=vds,vgs]`, or `M1 d g s tj tc model thermal`; see [VDMOS](#power-mosfets) |
 | Digital device, bridge or code model | `A1 ports model`; see [digital parts](mixed-signal.md) |
 | Compiled Verilog-A model | `N1 nodes model [name=value ...]` |
 | Subcircuit | `X1 nodes name [parameter=value]` |
@@ -114,13 +135,114 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | `d` | Junction diode, level 1 |
 | `npn`, `pnp` | Gummel-Poon, level 1 |
 | `njf`, `pjf` | Shichman-Hodges, level 1 |
-| `nmos`, `pmos` | Shichman-Hodges, level 1 |
+| `nmos`, `pmos` | Shichman-Hodges, level 1, which is also the default, and [BSIM3 and BSIM4](#bsim3-and-bsim4) |
+| `vdmos`, `vdmosn`, `vdmosp` | [Vertical power MOSFET](#power-mosfets) with its body diode |
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
 | `r`, `c`, `l` | Passive elements with geometry and temperature coefficients |
 | `d_inverter`, `adc_bridge`, `gain`, ... | Code models for `A` elements; see [digital parts](mixed-signal.md) |
 
 Another level, or a parameter that the model does not have, is an error that names it. Ratings (`..._max`),
 `rth0`, `cth0` and data sheet entries such as `mfg` or `vceo` have no effect and give a warning.
+
+### Power MOSFETs
+
+```spice
+M1 d g s IRF
+.model IRF vdmos nchan vto=3.7 kp=60 rd=20m rs=8m rg=3 lambda=2m
++ cgs=1.2n cgdmax=3n cgdmin=30p a=0.3 cjo=1.5n is=60p tt=150n bv=100
+```
+
+`vdmos` is an n-channel type; `vdmos pchan` or `vdmosp` is a p-channel one. The transistor has no bulk node and no
+width or length: `m` puts several in parallel.
+
+| Parameters (default) | Meaning |
+| --- | --- |
+| `vto` (3, p-channel -3), `kp` (20, p-channel 10), `lambda`, `theta` | Threshold, transconductance, channel-length modulation, mobility loss with gate drive |
+| `mtriode` (1) | Factor on the drain voltage below saturation |
+| `ksubthres` (0.1), `subshift` | Weak inversion: volts at the gate per factor e, and a shift of its threshold |
+| `rd`, `rs`, `rg`, `rb`, `rds` | Resistance of drain, source, gate and body diode, and between drain and source. Zero leaves them out |
+| `rq`, `vq` | Quasi-saturation: adds `rq vds/(vds+vq)` to `rd`. It needs both, and `rd` |
+| `cgs` (1.4n), `cgdmax` (2n), `cgdmin` (20p), `a` (1) | Gate charge: the capacitance to the drain goes from `cgdmin` with the transistor off to `cgdmax`; `a` is the steepness |
+| `is` (1e-14), `n`, `eg`, `xti`, `bv`, `ibv` (1e-10), `nbv`, `cjo` (0.5n), `vj` (0.8), `m` (0.5), `fc`, `tt` | Body diode, as in the model `d` |
+| `vp` | Soft recovery of the body diode: the share of `tt` by which the stored charge lags |
+| `tcvth`, `mu` (-1.5), `texp0`, `texp1` (0.3), `trd1`, `trd2`, `trs1` ... `trb2`, `tksubthres1`, `tksubthres2`, `tnom` | Temperature: threshold, `kp`, power laws of `rd` and `rq`, polynomials |
+| `rthjc` (1), `rthca` (23), `cthj` (10u) | Thermal resistance from junction to case and case to ambient, thermal capacitance; only with `thermal` |
+| `kf`, `af` | Flicker noise |
+
+With the word `thermal` the transistor heats itself. The nodes `tj` and `tc` are the temperatures of junction and case in
+degrees Celsius, as voltages, and their currents are watts. A heat sink of 2 K/W at 40 degrees is a resistor of
+2 ohms from `tc` to a source of 40 V. A circuit can have a second operating point, after thermal runaway. Ohmic
+solves the circuit with every junction held at the temperature of the circuit, and then lets it warm up, so it finds
+the cool one. If it reports hundreds of degrees, it found no cool state on that way. `.nodeset v(tj)=500` holds
+the junction there instead, which can select the hot state. The example `examples/power_switch.cir` shows a transistor
+that heats itself.
+
+`ron`, `qpscale`, `phi`, `derating` and `rth_ext` have no effect and give a warning, as do `rq`, `vq` and
+`texp1` unless both `rq` and `vq` are given, `vp` without `tt`, and `trd1` and `trd2` beside `texp0`.
+
+### BSIM3 and BSIM4
+
+| `level` | Model | `version` |
+| --- | --- | --- |
+| 8, 49 | BSIM3 | 3.2, 3.2.2, 3.2.3, 3.2.4 or 3.3, which is the default |
+| 14, 54 | BSIM4 | 4.0 to 4.8, which is the default. 4.0 to 4.5 all mean 4.5 |
+
+Besides the parameters of level 1, the elements take:
+
+| Model | Parameters |
+| --- | --- |
+| Both | `delvto mulu0 dtemp acnqsmod` |
+| BSIM3 | `nqsmod geo` |
+| BSIM4 | `nf min sa sb sd sca scb scc sc rbdb rbsb rbpb rbps rbpd xgw ngcon trnqsmod rbodymod rgatemod geomod rgeomod delvt0`, from 4.7 `wnflag`, and from 4.8 `mult_i mult_q mult_fn` |
+
+A BSIM3 card selects its equations with these parameters. Any other value is an error:
+
+| Parameter | Values |
+| --- | --- |
+| `mobmod` | 1, 2, 3 |
+| `capmod` | 0, 1, 2, 3 (default) |
+| `noimod` | 1 to 4, and from 3.3 also 5 and 6 |
+| `nqsmod`, `acnqsmod` | 0, 1. `acnqsmod` needs 3.3 and only affects small-signal analyses |
+| `acm` | 0, 1, 2, 3, 11, 12, 13; with 12, `calcacm=1` works out the sizes that the element does not give |
+
+Parameters that BSIM3 does not have give a warning. With `paramchk=1`, a few doubtful values are replaced
+as in ngspice, with a warning. `pb`, `pbsw` and `pbswg` below 0.1 V and negative `js` and `jsw` always are.
+
+A BSIM4 card selects its equations with these parameters. Any other value is an error:
+
+| Parameter | Values |
+| --- | --- |
+| `mobmod` | 0 (default), 1, 2; from 4.6 also 3, and from 4.8 also 4, 5, 6 |
+| `capmod` | 0, 1, 2 (default). `cvchargemod=1` from 4.6 |
+| `rdsmod`, `rgatemod`, `rbodymod` | 0 and 1; `rgatemod` also 2 and 3, `rbodymod` also 2 |
+| `igcmod`, `igbmod`, `gidlmod` | 0 (default), 1; `igcmod` also 2, and `gidlmod` from 4.7 |
+| `diomod` | 0, 1 (default), 2 |
+| `geomod` | 0 (default) to 10 |
+| `rgeomod` | 0 (default), 1; from 4.8 up to 8 and only on the element |
+| `tempmod` | 0 (default), 1, 2; from 4.6 also 3 |
+| `fnoimod`, `tnoimod` | 0, 1; `tnoimod=2` from 4.7 |
+| `trnqsmod`, `acnqsmod` | 0 (default), 1. The first acts in `.tran` only, the second in small-signal analyses only |
+| `mtrlmod`, `mtrlcompatmod`, `wpemod`, `permod` | 0, 1 |
+
+Parameters that BSIM4 or the given version does not have give a warning. So does a value that is out of range and
+therefore replaced, such as `njs=0.01`. Each parameter is reported once for a card, when the netlist is read: later
+changes by `alter` or a temperature sweep are not reported. `nf` can be 1 to 100000.
+
+### Models in bins
+
+An `M` element can name a BSIM model that is only defined in parts, each for a range of sizes:
+
+```spice
+M1 d g 0 0 nch w=2u l=0.5u
+.model nch.1 nmos level=54 lmin=0.1u lmax=1u wmin=1u wmax=10u ...
+.model nch.2 nmos level=54 lmin=1u lmax=10u wmin=1u wmax=10u ...
+```
+
+The rules are those of ngspice. The part after the last point is a number. A card needs all four limits,
+which belong to the bin and reach 1 nm further. Of several bins that fit, the last one in the netlist is
+taken. A model named `nch` itself goes first, and the innermost subcircuit that has either decides. The
+width is the whole `w`; with `.options wnflag=1` or `wnflag=1` on the element, a BSIM4 transistor uses `w/nf`.
+No bin for the size is an error.
 
 ## Settings
 
@@ -129,4 +251,4 @@ Another level, or a parameter that the model does not have, is an error that nam
 | `.options name=value ...` | See [accuracy](accuracy.md) |
 | `.temp 85` | Circuit temperature in degrees Celsius |
 | `.nodeset v(a)=1` | First guess for the operating point |
-| `.ic v(a)=1` | Voltage held while a transient finds its starting point |
+| `.ic v(a)=1` | Voltage held while a transient finds its starting point, or with `uic` the voltage at time zero |

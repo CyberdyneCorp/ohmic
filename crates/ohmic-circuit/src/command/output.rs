@@ -1,12 +1,12 @@
 //! `.save`, `.print`, `.plot` and `.four`.
 
 use ohmic_base::{Diagnostic, Span};
-use ohmic_syntax::{Arg, Command, Group, Value, Word};
+use ohmic_syntax::{Arg, Command, Expr, Group, Value, Word};
 
 use crate::args::Flat;
 use crate::code;
 use crate::elaborate::Elaborator;
-use crate::request::{FourierRequest, Save};
+use crate::request::{Derived, DerivedValue, FourierRequest, Save, device_name};
 use crate::scope::ScopeId;
 
 /// The analysis that `.print` and `.plot` name first.
@@ -43,7 +43,7 @@ impl Elaborator {
         let signals = if analysis.is_some_and(|name| OWN_NAMES.contains(&name)) {
             self.result_names(args)
         } else {
-            self.outputs(scope, args)
+            self.outputs(scope, args, analysis)
         };
         for signal in signals {
             let save = Save { analysis, signal };
@@ -66,7 +66,7 @@ impl Elaborator {
             return None;
         }
         self.requests.needs.push(("tran", command.name.span));
-        let signals = self.outputs(scope, rest);
+        let signals = self.outputs(scope, rest, Some("tran"));
         if !signals.is_empty() {
             let span = command.name.span;
             self.requests.fourier.push(FourierRequest { frequency, signals, span });
@@ -85,10 +85,19 @@ impl Elaborator {
     }
 
     /// The variables in `args`. Those that do not exist are warnings.
-    fn outputs(&mut self, scope: ScopeId, args: &[Arg]) -> Vec<String> {
+    fn outputs(
+        &mut self,
+        scope: ScopeId,
+        args: &[Arg],
+        analysis: Option<&'static str>,
+    ) -> Vec<String> {
         let mut found = Vec::new();
         for arg in args {
             let name = match arg {
+                Arg::Output(expr, text) => self.expression_output(scope, expr, text, analysis),
+                Arg::Value(Value::Word(word)) if word.text.starts_with('@') => {
+                    self.quantity_output(word, analysis)
+                }
                 Arg::Value(Value::Word(word)) => self.plain_output(scope, word),
                 Arg::Group(group) => self.output(scope, group),
                 other => Err(unsupported("expressions are", other.span())),
@@ -118,9 +127,6 @@ impl Elaborator {
         let text = word.text.as_str();
         if text == "all" || (NOISE.contains(&text) && self.locate(scope, text).is_err()) {
             return Ok(text.to_owned());
-        }
-        if text.starts_with('@') {
-            return Err(unsupported("device quantities such as `@m1[gm]` are", word.span));
         }
         if let Some(element) = text.strip_suffix("#branch") {
             return self.current(scope, "i", element, word.span);
@@ -153,6 +159,61 @@ impl Elaborator {
             }
             _ => Err(unsupported("this kind of variable is", group.span)),
         }
+    }
+
+    /// `@m1[gm]`. Whether the device has it is known once it is built.
+    fn quantity_output(
+        &mut self,
+        word: &Word,
+        analysis: Option<&'static str>,
+    ) -> Result<String, Diagnostic> {
+        let parts = word.text[1..].strip_suffix(']').and_then(|text| text.split_once('['));
+        let Some((device, quantity)) = parts else {
+            return Err(unsupported("expressions with device quantities are", word.span));
+        };
+        let (device, quantity) = (device_name(device).to_owned(), quantity.to_owned());
+        let value = DerivedValue::Quantity { device, quantity };
+        self.derive(&word.text, value, word.span, analysis)
+    }
+
+    /// `v(a)-v(b)` and the like.
+    fn expression_output(
+        &mut self,
+        scope: ScopeId,
+        expr: &Expr,
+        text: &str,
+        analysis: Option<&'static str>,
+    ) -> Result<String, Diagnostic> {
+        match self.compile(scope, expr) {
+            Ok(Some(bound)) => {
+                self.derive(text, DerivedValue::Expression(bound), expr.span(), analysis)
+            }
+            // The error is reported already.
+            Ok(None) => Err(unsupported("expressions without a value are", expr.span())),
+            Err(error) => {
+                let message = format!("{}, so this is left out", error.message);
+                Err(Diagnostic::warning(code::UNKNOWN_OUTPUT, message, error.span))
+            }
+        }
+    }
+
+    /// Takes note of an output to compute. Returns its name.
+    fn derive(
+        &mut self,
+        text: &str,
+        value: DerivedValue,
+        span: Span,
+        analysis: Option<&'static str>,
+    ) -> Result<String, Diagnostic> {
+        if analysis.is_some_and(|name| !matches!(name, "op" | "dc" | "tran")) {
+            let what = "expressions and device quantities in small-signal results are";
+            return Err(unsupported(what, span));
+        }
+        let name: String = text.chars().filter(|letter| !letter.is_whitespace()).collect();
+        if !self.requests.derived.iter().any(|known| known.name == name) {
+            self.requests.derived.push(Derived { name: name.clone(), value, span });
+        }
+        Ok(name)
     }
 
     fn voltage(

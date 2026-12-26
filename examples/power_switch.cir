@@ -1,0 +1,32 @@
+Power MOSFET that switches a resistive load and heats itself
+* A 60 V transistor chops 8 A at 20 kHz. Its junction and case are nodes whose
+* voltages are temperatures in degrees Celsius. The heat sink has 5 K/W, and
+* the thermal capacitance of the junction is small, so that it settles quickly.
+*
+* Expected: conducting, about 8 A flow through rd + rs = 30 mohm plus the
+* channel, and the drain is a few hundred millivolts above the source. The
+* junction is warmer than the ambient of 25 degrees by a few kelvin.
+*
+* Try: ohmic run examples/power_switch.cir
+
+Vdd vdd 0 24
+Rl  vdd d 3
+Vg  in  0 pulse(0 10 5u 100n 100n 25u 50u)
+Rg  in  g 10
+M1  d g 0 tj tc switch thermal
+Rs  tc amb 5
+Va  amb 0 25
+
+.model switch vdmos nchan vto=3 kp=30 lambda=2m theta=20m ksubthres=0.15
++ rd=20m rs=10m rg=2 rb=10m trs1=4m texp0=1.6 tcvth=-6m
++ cgs=1n cgdmax=1.5n cgdmin=60p a=0.4 cjo=0.9n vj=0.8 m=0.45 tt=60n is=10p bv=60 ibv=250u
++ rthjc=1.5 cthj=20u
+
+.options reltol=1e-5
+.tran 50n 1m
+
+.meas tran von  find v(d) at=0.97m
+.meas tran fall trig v(d) val=21.6 fall=1 targ v(d) val=2.4 fall=1
+.meas tran warm avg v(tj) from=0.9m to=1m
+.print tran v(d) v(tj)
+.end

@@ -1,0 +1,106 @@
+<section class="chapter" id="accuracy" aria-labelledby="accuracy-title">
+  <div class="chapter-text">
+    <h2 id="accuracy-title">Checked against theory</h2>
+    <p>These circuits have an answer that can be written down. The last column is what the simulator gives, with the netlists of the <a href="https://github.com/CyberdyneCorp/ohmic/tree/main/examples">examples</a> folder.</p>
+  </div>
+  <div class="checks" data-demo="checks">
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Table of formulas and results">
+      <table>
+        <thead>
+          <tr><th scope="col">Circuit</th><th scope="col">Formula</th><th scope="col">By hand</th><th scope="col">Ohmic</th></tr>
+        </thead>
+        <tbody data-slot="checks"></tbody>
+      </table>
+    </div>
+    <div class="demo-foot"><div data-slot="status"></div><button class="button" type="button" data-slot="again">Measure again</button></div>
+  </div>
+</section>
+
+<section class="chapter" id="speed" aria-labelledby="speed-title">
+  <div class="chapter-text">
+    <h2 id="speed-title">Speed beside ngspice</h2>
+    <p>CPU time on one thread, against the better of the two solvers of ngspice 47+. Ohmic uses less on 12 of 18 circuits, about the same on 1 and more on 5. It wins most on large linear networks, and loses most on the AC analysis of a bipolar op-amp.</p>
+  </div>
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Table of CPU times">
+    <table class="speed">
+      <thead>
+        <tr>
+          <th scope="col">Circuit</th>
+          <th scope="col">Analysis</th>
+          <th scope="col">Ohmic</th>
+          <th scope="col">ngspice</th>
+          <th scope="col" class="speed-scale"><span>Ohmic faster</span><span>slower</span></th>
+        </tr>
+      </thead>
+      <tbody><!-- @speed docs/performance.md --></tbody>
+    </table>
+  </div>
+  <div class="speed-notes">
+    <p><b>Conditions.</b> Median of 5 runs of the whole program, from reading the deck to writing a binary raw file, at default tolerances. ngspice was built with <code>-O3</code> and ran with its Sparse solver and with KLU. MOS transistors are level 1. The machine was 4 cores of a shared virtual machine, so compare the numbers with each other, not with those of another computer. These are times of the native program, not of this page.</p>
+    <p><b>Errors</b> against a fine reference are the same as those of ngspice with KLU, or smaller, on all 13 transient circuits. Ohmic keeps whole results in memory and needs up to 2.6 times as much as the others.</p>
+    <p>The <a href="https://github.com/CyberdyneCorp/ohmic/blob/main/docs/performance.md">full study</a> has every error, a third simulator that is faster on 8 of these circuits, and what is left to do.</p>
+  </div>
+</section>
+
+<section class="chapter" id="inside" aria-labelledby="inside-title">
+  <div class="chapter-text">
+    <h2 id="inside-title">Inside</h2>
+    <p>Small crates in layers, and dependencies only point down. Everything above the engine reaches it through one library, so the terminal, the server and this page simulate with the same code.</p>
+  </div>
+  <div class="inside">
+    <ol class="layers" reversed start="7">
+      <li><b>Front ends</b><span><code>cli</code> <code>tui</code> <code>server</code> <code>wasm</code> <code>gpu</code></span></li>
+      <li><b>Library</b><span><code>session</code> load, run, sweep, alter <code>control</code> scripts</span></li>
+      <li><b>Measurements</b><span><code>measure</code> .meas, Fourier, vector maths</span></li>
+      <li><b>Engine</b><span><code>engine</code> Newton, integration, analyses</span></li>
+      <li><b>Circuit</b><span><code>circuit</code> parameters, subcircuits <code>osdi</code> compiled models</span></li>
+      <li><b>Devices</b><span><code>models</code> built-in devices <code>event</code> digital parts</span></li>
+      <li><b>Tools</b><span><code>syntax</code> parser <code>linalg</code> sparse LU <code>results</code> tables, files <code>device</code> the device trait</span></li>
+      <li><b>Base</b><span><code>base</code> identifiers, messages, numbers</span></li>
+    </ol>
+    <div class="inside-notes">
+      <p><b>A device</b> returns its current <var>f</var>, its charge <var>q</var>, and their derivatives <var>G</var> and <var>C</var>. Only the engine integrates, so one evaluation serves every analysis.</p>
+      <p><b>The solver</b> is a sparse LU of our own, written from published algorithms. Newton’s method solves one pattern thousands of times, so it keeps the order of the pivots.</p>
+      <p><b>Results repeat.</b> The same netlist gives the same bits on the same machine, on any number of threads.</p>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="roadmap" aria-labelledby="roadmap-title">
+  <div class="chapter-text">
+    <h2 id="roadmap-title">State of the project</h2>
+    <p>Ohmic is young. It covers everyday SPICE today; noise in periodic circuits and the netlist dialects of other simulators are not in it yet.</p>
+  </div>
+  <ol class="roadmap">
+    <li data-state="done"><b>Foundation</b><span class="state">Done</span><p>One path from text to raw file, for R, C, diode and sources.</p></li>
+    <li data-state="done"><b>Everyday SPICE</b><span class="state">Done</span><p>Subcircuits, parameters, transistors, noise, measurements, command line, terminal interface, multi-core sweeps.</p></li>
+    <li data-state="part"><b>GPU sweeps</b><span class="state">In part</span><p>The command line can solve batches of operating points on a GPU. Other analyses run on the CPU, and AMD and Apple GPUs have not been tested.</p></li>
+    <li data-state="part"><b>Foundry models</b><span class="state">In part</span><p>BSIM3, BSIM4, models in bins, and compiled Verilog-A models. The HSPICE dialect is missing.</p></li>
+    <li data-state="part"><b>RF</b><span class="state">In part</span><p>S-parameters, Touchstone files, periodic steady state by shooting and harmonic balance. Periodic noise and load-pull are missing.</p></li>
+    <li data-state="part"><b>Scripts</b><span class="state">In part</span><p>The command language of ngspice with <code>.tf .sens .pz .disto</code>. The PSpice and LTspice dialects are missing.</p></li>
+    <li data-state="part"><b>Mixed signal</b><span class="state">In part</span><p>The event engine, bridges, common digital models and the continuous analog code models. Other code models are missing.</p></li>
+    <li data-state="open"><b>The full list of ngspice</b><span class="state">Later</span><p>C interface, periodic noise, the remaining models.</p></li>
+  </ol>
+  <p><a href="https://github.com/CyberdyneCorp/ohmic/blob/main/docs/plan.md">Plan and roadmap</a></p>
+</section>
+
+<section class="chapter" id="install" aria-labelledby="install-title">
+  <div class="install">
+    <div>
+      <h2 id="install-title">Install</h2>
+      <p>You need <a href="https://www.rust-lang.org/tools/install">Rust</a> 1.88 or later.</p>
+    </div>
+    <pre class="shell" tabindex="0" aria-label="Commands"><code>git clone https://github.com/CyberdyneCorp/ohmic
+cd ohmic
+cargo install --path crates/ohmic-cli
+
+ohmic run examples/rc_step.cir
+ohmic tui</code></pre>
+    <nav class="install-links" aria-label="Documentation">
+      <a href="https://github.com/CyberdyneCorp/ohmic/blob/main/docs/guide/getting-started.md">Getting started</a>
+      <a href="https://github.com/CyberdyneCorp/ohmic/blob/main/docs/guide/README.md">User guide</a>
+      <a href="https://github.com/CyberdyneCorp/ohmic/blob/main/docs/guide/differences-from-ngspice.md">Differences from ngspice</a>
+      <a href="https://github.com/CyberdyneCorp/ohmic/tree/main/examples">Examples</a>
+    </nav>
+  </div>
+</section>

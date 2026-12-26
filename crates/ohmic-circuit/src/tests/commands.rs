@@ -4,6 +4,7 @@ use ohmic_device::{
 };
 
 use super::*;
+use crate::DerivedValue;
 
 const CIRCUIT: &str = "V1 in 0 1\nR1 in out 1\nC1 out 0 1\n";
 
@@ -159,6 +160,21 @@ fn saved_variables() {
         requests(".noise v(out) v1 dec 1 1 10\n.print noise onoise_spectrum\n.save inoise_total");
     assert_eq!(noise.saves[0].signal, "onoise_spectrum");
     assert_eq!(noise.saves[1].signal, "inoise_total");
+}
+
+#[test]
+fn outputs_that_must_be_computed() {
+    let found = requests(
+        ".tran 1 2\n.save @r1[i] @r.x1.r2[P] all\n.print tran v(in)-v(OUT) @r1[i]\n\
+         .four 1k {2 * v(in)}",
+    );
+    let names: Vec<_> = found.derived.iter().map(|output| output.name.as_str()).collect();
+    assert_eq!(names, ["@r1[i]", "@r.x1.r2[p]", "v(in)-v(out)", "2*v(in)"]);
+    let saves: Vec<_> = found.saves.iter().map(|save| save.signal.as_str()).collect();
+    assert_eq!(saves, ["@r1[i]", "@r.x1.r2[p]", "all", "v(in)-v(out)", "@r1[i]"]);
+    assert_eq!(found.fourier[0].signals, ["2*v(in)"]);
+    let DerivedValue::Quantity { device, quantity } = &found.derived[1].value else { panic!() };
+    assert_eq!((device.as_str(), quantity.as_str()), ("x1.r2", "p"));
 }
 
 #[test]
@@ -318,5 +334,10 @@ fn periodic_analyses_tell_of_another_gate_charge() {
         assert_eq!(found[0].0, code::GATE_CHARGE);
         assert!(marked.ends_with(&found[0].1), "{found:?}");
         clean(&format!("{circuit}{statement}\n.options moscharge=conserving"));
+        for others in
+            ["M1 g g 0 mp\n.model mp vdmos", "M1 g g 0 0 mb w=1u l=1u\n.model mb nmos(level=8)"]
+        {
+            clean(&format!("V1 g 0 1\n{others}\n{statement}"));
+        }
     }
 }

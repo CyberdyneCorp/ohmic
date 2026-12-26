@@ -70,6 +70,9 @@ pub enum Arg {
     Group(Group),
     /// `key=value` or `key=value,value`.
     Assign(Key, Vec<Value>),
+    /// An expression that `.save`, `.print`, `.plot` or `.four` shows, with its
+    /// text. Names such as `v(out)` stay groups there.
+    Output(Arc<Expr>, String),
 }
 
 impl Arg {
@@ -80,6 +83,7 @@ impl Arg {
             Self::Value(value) => value.span(),
             Self::Group(group) => group.span,
             Self::Assign(key, _) => key.name.span,
+            Self::Output(expr, _) => expr.span(),
         }
     }
 }
@@ -179,7 +183,12 @@ pub(crate) fn parse_statement(
             let start = card.text().len() - rest.len();
             // Nothing reads the arguments of `.probe`, which has a grammar of its own.
             let has_args = !matches!(free, "meas" | "measure" | "title" | "probe");
-            let args = if has_args { scanner.args(&[])? } else { Vec::new() };
+            let args = match free {
+                "save" => scanner.outputs(false)?,
+                "print" | "plot" | "four" => scanner.outputs(true)?,
+                _ if has_args => scanner.args(&[])?,
+                _ => Vec::new(),
+            };
             warnings.append(&mut scanner.take_warnings());
             Ok(Statement::Command(Command {
                 name,

@@ -1,0 +1,54 @@
+.deck {
+  margin: 0;
+  padding: var(--space-4) 0;
+  overflow-x: auto;
+  background: var(--paper);
+  color: var(--paper-ink);
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+  line-height: 1.55;
+  tab-size: 2;
+}
+
+.deck code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  font-size: inherit;
+}
+
+.deck-line {
+  display: block;
+  padding: 0 var(--space-4);
+}
+
+.deck-title {
+  font-weight: 700;
+}
+
+.deck-comment {
+  color: var(--paper-soft);
+}
+
+.deck-statement {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.deck-name {
+  font-weight: 700;
+}
+
+.deck-number {
+  color: var(--channel-3-panel);
+}
+
+.deck-new {
+  background: var(--paper-select);
+}
+
+@media (prefers-color-scheme: dark) {
+  .deck-statement {
+    color: var(--channel-2-panel);
+  }
+}

@@ -98,20 +98,8 @@ impl Diode {
 
     /// Limits a step of the junction voltage, in breakdown as in forward bias.
     fn limit(&self, new: f64, old: f64) -> f64 {
-        if let Some(breakdown) = self.law.breakdown
-            && new < (10.0 * breakdown.scale - breakdown.knee).min(0.0)
-        {
-            let mirrored = limit::junction(
-                -(new + breakdown.knee),
-                -(old + breakdown.knee),
-                breakdown.scale,
-                self.law.critical,
-            );
-            let limited = -(mirrored + breakdown.knee);
-            // The two mirrorings must not leave a rounding error that looks like a limit.
-            return if (limited - new).abs() <= 1e-12 * new.abs() { new } else { limited };
-        }
-        limit::junction(new, old, self.law.scale, self.law.critical)
+        let breakdown = self.law.breakdown.map(|breakdown| (breakdown.knee, breakdown.scale));
+        limit::diode(new, old, self.law.scale, self.law.critical, breakdown)
     }
 
     /// Current, including `gmin`, and charge at a junction voltage.

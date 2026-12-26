@@ -1,0 +1,433 @@
+.scope {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+/* The colours of the channels: bright on the screen, dark on the panel. */
+.scope [data-channel="1"] {
+  --channel: var(--channel-1-panel);
+}
+
+.scope [data-channel="2"] {
+  --channel: var(--channel-2-panel);
+}
+
+.scope [data-channel="3"] {
+  --channel: var(--channel-3-panel);
+}
+
+.scope [data-channel="4"] {
+  --channel: var(--channel-4-panel);
+}
+
+.scope [data-channel="5"] {
+  --channel: var(--channel-5-panel);
+}
+
+.scope [data-channel="6"] {
+  --channel: var(--channel-6-panel);
+}
+
+/* The screen */
+
+.scope-screen {
+  position: relative;
+  /* The switches and the knobs of the channels are visible beside it. */
+  height: clamp(15rem, 100cqh - 14rem, min(80cqw, 40rem));
+  width: 100%;
+  overflow: hidden;
+  border-radius: calc(var(--round-screen) - 6px);
+  cursor: grab;
+  /* Up and down scrolls the page; across moves the picture. */
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.scope-screen:active {
+  cursor: grabbing;
+}
+
+.scope-near-cursor,
+.scope-near-cursor:active {
+  cursor: ew-resize;
+}
+
+.scope-screen canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.scope-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: var(--space-5);
+  color: var(--screen-soft);
+  font-size: var(--text-lead);
+  text-align: center;
+  /* Lines like those of the screen that will be here. */
+  background-image: linear-gradient(var(--graticule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--graticule) 1px, transparent 1px);
+  background-position: center;
+  background-size: 10% 12.5%;
+}
+
+.scope-empty[hidden] {
+  display: none;
+}
+
+/* Rows of joined buttons */
+
+.scope-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.scope-bar:empty {
+  display: none;
+}
+
+.scope-switch {
+  display: flex;
+}
+
+.scope-switch:last-child {
+  margin-left: auto;
+}
+
+.scope-switch .button {
+  min-height: 2.25rem;
+  padding: 0 0.6rem;
+  font-size: var(--text-small);
+  border-radius: 0;
+  margin-left: -1px;
+}
+
+.scope-switch .button:first-child {
+  border-radius: var(--round-control) 0 0 var(--round-control);
+  margin-left: 0;
+}
+
+.scope-switch .button:last-child {
+  border-radius: 0 var(--round-control) var(--round-control) 0;
+}
+
+.scope-switch .button:only-child {
+  border-radius: var(--round-control);
+}
+
+.scope-switch .button:focus-visible {
+  z-index: 1;
+}
+
+/* Controls */
+
+.scope-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-4) var(--space-5);
+}
+
+/* As wide as its modules, so that other controls fit beside a few of them. */
+.scope-channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.scope-channel {
+  width: 10.5rem;
+  border-top: 5px solid var(--channel);
+  background: var(--panel-raised);
+}
+
+.scope-channel-head {
+  display: flex;
+}
+
+.scope-channel-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-size);
+  padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 400 var(--text-small) / 1.2 var(--font-code);
+  text-align: left;
+  cursor: pointer;
+}
+
+.scope-channel-name:hover {
+  text-decoration: underline;
+}
+
+.scope-channel-name .scope-trace {
+  overflow-wrap: anywhere;
+}
+
+/* A lamp behind the number, lit while the channel is on. */
+.scope-channel-number {
+  flex: none;
+  width: 1.5rem;
+  border: 2px solid var(--channel);
+  border-radius: var(--round-control);
+  color: var(--ink);
+  font-weight: 700;
+  text-align: center;
+}
+
+.scope-channel-name[aria-pressed="true"] .scope-channel-number {
+  background: var(--channel);
+  color: var(--panel-raised);
+}
+
+.scope-channel-name[aria-pressed="false"] .scope-trace {
+  color: var(--ink-soft);
+  text-decoration: line-through;
+}
+
+.scope-remove {
+  flex: none;
+  width: var(--control-size);
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font-size: var(--text-lead);
+  cursor: pointer;
+}
+
+.scope-remove:hover {
+  color: var(--error);
+}
+
+.scope-channel-knobs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 0 var(--space-1) var(--space-2);
+}
+
+.scope-group {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2) 0 0;
+  border: 0;
+  border-top: 2px solid var(--edge);
+}
+
+.scope-group legend {
+  padding: 0 var(--space-2) 0 0;
+  font-size: var(--text-small);
+}
+
+.scope-group-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.scope-field {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-small);
+}
+
+.scope-field .field {
+  max-width: 14rem;
+  font-size: 1rem;
+}
+
+.scope-field input {
+  width: 8rem;
+}
+
+.scope-field [aria-invalid] {
+  border-color: var(--error);
+  outline: 2px solid var(--error);
+}
+
+/* Knobs */
+
+.scope-knob {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  min-width: 4.75rem;
+}
+
+.scope-knob-label {
+  font-size: var(--text-small);
+  line-height: 1.2;
+}
+
+.scope-knob-dial {
+  position: relative;
+  width: 3rem;
+  height: 3rem;
+  border: 2px solid var(--channel, var(--edge));
+  border-radius: 50%;
+  padding: 4px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+/* Engraved beside the knob, where a press turns it by one step. */
+.scope-knob-dial::before,
+.scope-knob-dial::after {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--ink-soft);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.scope-knob-dial::before {
+  content: "−";
+  right: calc(100% + 3px);
+}
+
+.scope-knob-dial::after {
+  content: "+";
+  left: calc(100% + 3px);
+}
+
+.scope-knob-cap {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  background: linear-gradient(var(--ink), var(--ink)) top / 3px 45% no-repeat var(--control);
+  transition: rotate var(--motion);
+}
+
+.scope-knob-dial[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.scope-knob-value {
+  font: 400 var(--text-small) / 1.2 var(--font-code);
+  white-space: nowrap;
+}
+
+/* Steps */
+
+.scope-steps {
+  flex: 1 1 100%;
+}
+
+.scope-steps .scope-group-row {
+  max-height: 12rem;
+  overflow: auto;
+  padding: 3px;
+}
+
+.scope-step {
+  padding: 0 var(--space-3);
+  border-left: 0.75rem solid color-mix(in srgb, var(--channel-1) var(--tone), var(--screen));
+  font: 400 var(--text-small) / 1.2 var(--font-code);
+}
+
+/* Tables */
+
+.scope-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+}
+
+.scope-table-frame {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.scope-table {
+  border-collapse: collapse;
+  font-size: var(--text-small);
+}
+
+.scope-table caption {
+  padding-bottom: var(--space-1);
+  text-align: left;
+}
+
+.scope-table th,
+.scope-table td {
+  padding: var(--space-1) var(--space-3) var(--space-1) 0;
+  border-bottom: 1px solid var(--seam);
+}
+
+.scope-table thead th {
+  color: var(--channel, var(--ink));
+  font: 700 var(--text-small) / 1.4 var(--font-code);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.scope-table thead th:first-child {
+  text-align: left;
+}
+
+.scope-table tbody th {
+  font-weight: 400;
+  text-align: left;
+}
+
+.scope-table td {
+  font-family: var(--font-code);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.scope-remarks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+
+.scope-controls:empty,
+.scope-remarks:empty,
+.scope-values:empty {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  .scope-screen {
+    aspect-ratio: auto;
+    height: 21rem;
+  }
+
+  .scope-switch .button {
+    padding: 0 var(--space-2);
+  }
+
+  .scope-switch:last-child {
+    margin-left: 0;
+  }
+
+  .scope-channel {
+    width: auto;
+  }
+
+  .scope-channels {
+    display: grid;
+    flex: 1 1 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+}

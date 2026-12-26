@@ -1,0 +1,96 @@
+/**
+ * One live example: it shows a recorded result at once, and replaces it by one
+ * that was computed in the page as soon as the simulator can. A lamp says which
+ * of the two is on the screen.
+ */
+
+import type { SimulationResult } from "../../contracts";
+import { h } from "../../dom";
+import type { RecordingName } from "../records";
+import { loadRecording } from "../records";
+import type { SimulationQueue } from "./queue";
+
+export interface LiveOptions {
+  /** The name of this example in the queue. */
+  key: string;
+  queue: SimulationQueue;
+  show: (result: SimulationResult) => void;
+}
+
+const canSimulate = () => typeof WebAssembly === "object" && typeof Worker === "function";
+
+export class Live {
+  /** The lamp and its text. */
+  readonly status = h("p", { class: "lamp", "data-state": "waiting" });
+  readonly #options: LiveOptions;
+  #shown = 0;
+  #asked = 0;
+  #since = 0;
+
+  constructor(options: LiveOptions) {
+    this.#options = options;
+  }
+
+  /** Whether values can be changed at all. */
+  get works(): boolean {
+    return canSimulate();
+  }
+
+  /**
+   * Simulates a netlist. With a recording, the example shows something new: the
+   * recording appears first, and results of earlier netlists no longer count.
+   */
+  async run(netlist: string, recording?: RecordingName): Promise<void> {
+    const request = ++this.#asked;
+    if (recording) this.#since = request;
+    const playBack = recording && !this.#options.queue.loaded && this.#playBack(request, recording);
+    if (!this.works) {
+      await playBack;
+      return this.#light("recorded", "Recorded result: this browser has no WebAssembly");
+    }
+    const answer = await this.#options.queue.run(this.#options.key, netlist);
+    if (!answer || request < this.#since) return;
+    const { result, milliseconds } = answer;
+    if (result.status !== "done") {
+      await playBack;
+      const message = result.message ?? problems(result);
+      const start = this.#shown < this.#since ? "Recorded result" : "This did not work";
+      return this.#light("recorded", `${start}: ${message}`);
+    }
+    this.#shown = request;
+    this.#options.show(result);
+    const time = milliseconds === null ? "" : ` in ${Math.max(1, Math.round(milliseconds))} ms`;
+    this.#light("live", `Live: simulated in this page${time}`);
+  }
+
+  async #playBack(request: number, recording: RecordingName): Promise<void> {
+    const result = await loadRecording(recording);
+    if (request !== this.#asked || this.#shown === request) return;
+    this.#options.show(result);
+    if (this.works) this.#light("recorded", "Recorded result, until the simulator has loaded");
+  }
+
+  #light(state: "recorded" | "live", text: string): void {
+    this.status.dataset["state"] = state;
+    this.status.textContent = text;
+  }
+}
+
+function problems({ diagnostics, points }: SimulationResult): string {
+  const failure = points.flatMap((point) => [point.error, ...point.analyses.map(({ error }) => error)]);
+  return diagnostics[0]?.message ?? failure.find((error) => error !== null) ?? "no reason given";
+}
+
+/** Calls `start` once, when an element comes near the visible part of the page. The result ends the wait. */
+export function whenNear(element: Element, start: () => void): () => void {
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some(({ isIntersecting }) => isIntersecting)) return;
+      observer.disconnect();
+      start();
+    },
+    { rootMargin: "400px" },
+  );
+  observer.observe(element);
+  return () => observer.disconnect();
+}

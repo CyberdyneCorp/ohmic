@@ -57,10 +57,12 @@ impl Tolerances {
 ///
 /// Meyer's gate charge depends on the path of the voltages, so it need not
 /// return to its start after a period. The copy uses the charge that depends on
-/// the present voltages alone. Circuits with a digital part are refused.
+/// the present voltages alone. Circuits with parts
+/// that have events are refused.
 pub fn prepare(circuit: &Circuit) -> SimResult<Circuit> {
     if circuit.events.is_some() {
-        let message = "`.pss` and `.hb` do not support circuits with digital parts";
+        let message = "`.pss` and `.hb` do not support digital parts, bridges and code models with \
+                       a memory, such as `delay`";
         return Err(SimError::Request(message.to_owned()));
     }
     ohmic_engine::toolkit::validate(circuit)?;

@@ -159,6 +159,11 @@ impl Capacitor {
         Ok(capacitor)
     }
 
+    /// Capacitance at the device temperature, with multiplier.
+    pub(crate) const fn farads(&self) -> f64 {
+        self.farads
+    }
+
     /// Capacitance before temperature, scale and multiplier.
     fn nominal(&self) -> SimResult<f64> {
         if let Some(value) = self.value {
@@ -318,6 +323,11 @@ impl Inductor {
         let branch = VoltageBranch::new(layout, &spec.name, ends);
         let diagonal = layout.entry(branch.current, branch.current);
         Ok(Self { inductance, branch, diagonal, henries: value })
+    }
+
+    /// Inductance at the device temperature, with multiplier.
+    pub(crate) const fn henries(&self) -> f64 {
+        self.henries
     }
 
     fn refresh(&mut self) -> SimResult<()> {

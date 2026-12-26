@@ -58,7 +58,7 @@ fn every_fallback_finds_the_same_point() {
 
     let results = [
         search.reduce_gmin(&mut newton, &problem, Gmin::Shunt),
-        search.step_sources(&mut newton),
+        search.step_sources(&mut newton, &problem),
         pseudo::solve(&search, &mut newton, &problem),
     ];
     for (method, result) in results.into_iter().enumerate() {
@@ -78,4 +78,52 @@ fn initial_conditions_are_held_only_for_a_transient_analysis() {
     };
     assert!((solve(true) - 0.25).abs() < 1e-8);
     assert!((solve(false) - expected()).abs() < 2e-5);
+}
+
+/// A device that turns `idle` watts into heat, and 500 more above 150 degrees.
+/// It loses one watt for each kelvin above 25 degrees.
+#[derive(Clone)]
+struct Heater {
+    idle: f64,
+    hard: HardJunction,
+}
+
+impl DeviceModel for Heater {
+    fn name(&self) -> &str {
+        "heater"
+    }
+    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        let celsius = cx.at(self.hard.node);
+        let share = 1.0 / (1.0 + ((150.0 - celsius) / 10.0).exp());
+        out.add_f(self.hard.node, celsius - 25.0 - self.idle - 500.0 * share);
+        out.add_g(self.hard.slot, 1.0 - 50.0 * share * (1.0 - share));
+    }
+    fn junction(&self) -> Option<(Unknown, f64)> {
+        Some((self.hard.node, 25.0))
+    }
+}
+
+/// The temperature of a [`Heater`], with a `.nodeset` if there is one.
+fn heated(idle: f64, nodeset: Option<f64>) -> f64 {
+    let mut layout = CircuitLayout::new();
+    let node = layout.node("tj");
+    let hard = HardJunction { node, slot: layout.entry(node, node) };
+    let circuit = Circuit {
+        topology: layout.finish(),
+        batches: vec![Box::new(Batch(vec![Heater { idle, hard }]))],
+        nodesets: nodeset.map(|celsius| (node, celsius)).into_iter().collect(),
+        initial_conditions: Vec::new(),
+        ..circuit()
+    };
+    let cancel = CancelToken::default();
+    let mut newton = Newton::new(&circuit).unwrap();
+    let search = Search::new(&circuit, false, &cancel);
+    search.solve(&mut newton, &mut ohmic_results::Silent).unwrap().x[1]
+}
+
+#[test]
+fn a_junction_runs_away_only_where_its_cool_state_ends() {
+    assert!((heated(60.0, None) - 85.8142).abs() < 0.001, "{}", heated(60.0, None));
+    assert!((heated(80.0, None) - 605.0).abs() < 0.1, "{}", heated(80.0, None));
+    assert!((heated(60.0, Some(600.0)) - 585.0).abs() < 0.1, "a guess selects the hot state");
 }

@@ -1,0 +1,32 @@
+* Charges of vertical power MOSFETs: gate, body diode and its soft recovery.
+vd d 0 3 ac 1
+vg g 0 0
+vx x 0 -3 ac 1
+vy y 0 0
+m1 d g 0 mn
+m2 x y 0 mp
+vz z 0 5 ac 1
+m3 z 0 0 mr
+.model mn vdmosn vto=3 rd=0.1 rs=20m rg=30 rb=10m cgs=1.2n cgdmax=2.4n cgdmin=20p a=0.3 cjo=1.5n vj=0.7 m=0.4 fc=0.6 tt=50n is=60p n=1.1 trg1=2m
+.model mp vdmosp vto=-3 rg=20 cgs=1n cgdmax=1.2n cgdmin=50p a=0.8 cjo=1.3n tt=0.4u vp=0.2 is=1n
+.model mr vdmosn cgs=0 cgdmax=0 cgdmin=0 cjo=1n vj=0.43 tnom=14.5
+*? vd=3 : @m1[cgs] @m1[cgd] @m1[cds] @m1[qdio] @m2[cgs] @m2[cgd]
+*= 1.2e-09 7.9578892e-10 7.7063687e-10 -3.0022607e-09 1e-09 2.2660278e-10
+*? vg=6 vy=-6 : @m1[cgd] @m1[cds] @m2[cgd]
+*= 2.318178e-09 7.7063687e-10 1.1926972e-09
+*? ac=1e6 : re(vd) im(vd) re(vg) im(vg) re(vx) im(vx) re(vy) im(vy)
+*= -0.00065947264 -0.0095943562 0.0016496888 0.0043790018 -3.9602509e-05 -0.0051654831 0.00021436861 0.0013907446
+*? ac=1e7 vg=5 vy=-5 : re(vd) im(vd) re(vg) im(vg) re(vx) im(vx) re(vy) im(vy)
+*= -6.3668052 -0.20093567 0.0091871376 0.0011233427 -9.4937505 -3.5609074 0.023702491 0.0087123292
+*? ac=1e6 vd=-0.6 vx=0.5 : re(vd) im(vd) re(vx) im(vx)
+*= -2.8765553 -0.89955652 -17.364021 -15.443467
+*? ac=1e5 vd=-0.75 vx=0.6 : re(vd) im(vd) re(vx) im(vx)
+*= -58.769709 -0.76243495 -463.62586 -92.056617
+*? ac=1e8 vd=-0.75 vx=0.6 : re(vd) im(vd) re(vx) im(vx)
+*= -99.91382 -2.6647937 -2294.2789 -38.262406
+*? ac=1e6 temp=125 vd=5 : re(vd) im(vd) re(vg) im(vg)
+*= -0.0003908297 -0.0074775787 0.001218689 0.0030609887
+*? ac=1e6 temp=150 vz=5 : im(vz)
+*= -0.00066894013
+*? ac=1e6 temp=-40 vd=-0.8 vx=0.7 : re(vd) im(vd) re(vx) im(vx)
+*= -36.527272 -7.1401925 -251.23742 -223.20665

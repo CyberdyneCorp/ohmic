@@ -87,7 +87,14 @@ impl Scopes {
             let message = "expected `.model name type (parameters)`";
             return self.error(code::BAD_COMMAND, message, command.name.span);
         };
-        let model = Model { command: Arc::new(command.clone()), card: None };
+        if let Some(family) = crate::bins::family(&name.text) {
+            let bins = self[scope].bins.entry(family.to_owned()).or_default();
+            // The last one written goes first in ngspice, so a repeated one moves up.
+            bins.retain(|bin| *bin != name.text);
+            bins.push(name.text.clone());
+        }
+        let model =
+            Model { command: Arc::new(command.clone()), card: None, bin: None, binned: None };
         let old = self[scope].models.insert(name.text.clone(), model);
         let old = old.and_then(|old| crate::model::name(&old.command).map(|name| name.span));
         self.check_duplicate(old, "model", &name.text, name.span);

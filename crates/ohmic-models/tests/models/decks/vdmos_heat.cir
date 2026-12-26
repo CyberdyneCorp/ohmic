@@ -1,0 +1,20 @@
+* Power MOSFETs that heat themselves. The junction and the case are nodes.
+vd d 0 5 ac 1
+vg g 0 5
+vx x 0 -5 ac 1
+vy y 0 -5
+vf 0 f 0.8
+m1 d g 0 tj tc mn thermal
+rc tc a 0.5
+va a 0 40
+m2 x y 0 uj uc mp thermal
+m3 f 0 0 wj wc mn thermal
+rw wc a 2
+.model mn vdmosn vto=3.5 kp=6 lambda=0.01 theta=0.02 ksubthres=0.2 rd=60m rs=18m rb=14m is=60p n=1.1 tcvth=-6m mu=-1.27 texp0=1.4 trs1=3m trb1=2m rthjc=0.4 rthca=50 cthj=5m cgs=0 cgdmax=0 cgdmin=0 cjo=1n
+.model mp vdmosp vto=-3 kp=1.5 lambda=0.02 rd=0.2 rs=50m rb=20m is=1n n=1.3 tcvth=2m trd1=5m trd2=10u rthjc=0.5 rthca=1.5 cthj=1m cgs=0 cgdmax=0 cgdmin=0
+*? vd=5 : i(vd) i(vx) i(vf) v(tj) v(tc) v(uj) v(uc) v(wj) v(wc)
+*= -6.7258826 2.6453288 -7.7042844 69.971277 56.519511 53.453288 46.839966 53.818116 51.352745
+*? vd=12 vx=-12 : i(vd) i(vx) v(tj) v(uj)
+*= -8.1292065 2.716103 127.18379 92.186473
+*? temp=80 : i(vd) i(vx) i(vf) v(tj) v(tc) v(uj) v(uc) v(wj)
+*= -6.7360875 2.389327 -7.8714205 70.541698 57.069523 103.89327 97.919952 56.167194

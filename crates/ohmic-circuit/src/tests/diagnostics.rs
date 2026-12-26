@@ -118,9 +118,10 @@ fn commands() {
         (".ic a=1", "E0703", ".ic"),
         (".save v(zz)", "W0704", "v(zz)"),
         (".save i(r1)", "W0704", "i(r1)"),
-        (".save @m1[gm]", "W0704", "@m1[gm]"),
+        (".save @m1[gm]*2", "W0704", "@m1[gm]*2"),
         (".print v(a)", "E0703", ".print"),
-        (".tran 1 2\n.print tran v(a)*2", "W0704", "*2"),
+        (".tran 1 2\n.print tran v(a)*v(zz)", "W0704", "v"),
+        (".ac lin 1 1 1\n.print ac v(a)*2", "W0704", "*"),
         (".step v9 0 1 1", "E0610", "v9"),
         (".step p 0 1 1", "E0610", "p"),
         (".step b1 0 1 1", "E0610", "b1"),
@@ -146,9 +147,25 @@ fn commands() {
 
 #[test]
 fn models_are_checked_when_used() {
-    check(".model x vdmos\nM1 a 0 0 0 x", "E0607", "vdmos");
+    check(".model x hisim\nM1 a 0 0 0 x", "E0607", "hisim");
     // Unused models of other simulators do no harm.
-    clean(".model x vdmos\nR1 a 0 1");
+    clean(".model x hisim\nR1 a 0 1");
+}
+
+#[test]
+fn the_nodes_of_a_transistor_must_fit_its_model() {
+    let cards = ".model p vdmos\n.model n nmos";
+    for element in [
+        "M1 d g 0 0 p",
+        "M1 d g 0 j c p",
+        "M1 d g 0 p thermal",
+        "M1 d g 0 j p thermal",
+        "M1 d g 0 n",
+        "M1 d g 0 0 b n",
+    ] {
+        let found = problems(&format!("{cards}\n{element}"));
+        assert_eq!(found, [("E0602", element.to_owned())], "{element}");
+    }
 }
 
 #[test]

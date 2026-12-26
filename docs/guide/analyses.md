@@ -268,8 +268,9 @@ Limits of harmonic balance:
 
 ## Choosing what to keep
 
-`.save v(out) i(V1)` keeps only these columns, in every analysis. `.print tran v(out)` and `.plot` do the
-same for the analysis they name. When nothing in the lists fits an analysis, all of its columns are kept.
+`.save v(out) i(V1)` keeps only these columns, in every analysis. In the results of `.op`, `.dc` and `.tran`, expressions
+such as `v(a)-v(b)` or `{v(out)*gain}` and quantities of devices such as `@m1[gm]` or `@r1[p]` are possible
+too. `.print tran v(out)` and `.plot` do the same for the analysis they name. When nothing in the lists fits an analysis, all of its columns are kept.
 
 A name is `v(node)`, `v(a,b)` for a difference, `i(source)`, or a part of a complex value: `vm` magnitude,
 `vdb` decibels, `vp` phase in radians, `vr` real and `vi` imaginary part, and the same with `i`. The

@@ -102,6 +102,14 @@ impl Simulator for Notes {
         Ok(())
     }
 
+    fn set_seed(&mut self, seed: u64) {
+        self.asked.push(format!("seed {seed}"));
+    }
+
+    fn written(&mut self, _: &str, parameter: &str) -> Option<Vec<f64>> {
+        (parameter == "pulse").then(|| vec![1.0, 2.0])
+    }
+
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
         if device == "r1" { Ok(vec![5.0]) } else { Err(format!("no {quantity} of {device}")) }
     }
@@ -112,6 +120,30 @@ impl Simulator for Notes {
 
     fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {
         Err(format!("cannot load {}", path.display()))
+    }
+
+    fn load_text(&mut self, _: &Path, text: String) -> Result<Vec<Line>, String> {
+        self.asked.push(format!("text {text:?}"));
+        Ok(Vec::new())
+    }
+
+    fn copy_circuit(&mut self) -> Result<(), String> {
+        self.asked.push("copy".to_owned());
+        Ok(())
+    }
+
+    fn circuits(&self) -> (Vec<String>, usize) {
+        (vec!["New".to_owned(), "Fake".to_owned()], 1)
+    }
+
+    fn choose_circuit(&mut self, index: usize) -> Result<(), String> {
+        self.asked.push(format!("choose {index}"));
+        Ok(())
+    }
+
+    fn remove_circuit(&mut self) -> Result<(), String> {
+        self.asked.push("remove".to_owned());
+        Ok(())
     }
 }
 
@@ -302,13 +334,13 @@ fn changes_reach_the_simulator() {
 
 #[test]
 fn errors_name_the_line_and_the_script_goes_on() {
-    let (report, shown) = run("nosuch\nprint nothing\ntran bad\noptran 1\necho $nope on\n\
+    let (report, shown) = run("nosuch\nprint nothing\ntran bad\nshow 1\necho $nope on\n\
                                quit 7\necho never");
     let expected = [
         "s:1: there is no command `nosuch`",
         "s:2: there is no vector `nothing`",
         "s:3: it is bad",
-        "s:4: the command `optran` of ngspice is not supported",
+        "s:4: the command `show` of ngspice is not supported",
         "s:5: there is no variable `nope`",
     ];
     assert_eq!(shown.errors, expected);
@@ -448,4 +480,50 @@ fn alter_takes_a_waveform_with_or_without_an_equals_sign() {
     let (_, shown) = run_on(&mut notes, text, Permissions::default());
     assert_eq!(shown.errors, [""; 0]);
     assert_eq!(notes.asked, ["alter v1 Some(\"sin\") [0.0, 3.0, 1000.0]"; 2]);
+}
+
+#[test]
+fn goto_finds_labels_in_open_blocks() {
+    // Backwards, forwards, and out of two loops at once.
+    let text = "let n = 0\nlabel again\nlet n = n + 1\nif n < 3\ngoto again\nend\necho $&n\n\
+                foreach a 1 2\nforeach b 1 2\necho $a$b\nif $b = 2\ngoto out\nend\nend\nend\n\
+                echo never\nlabel out\nforeach c 1 2\nif $c = 1\ngoto next\nend\necho $c\n\
+                label next\nend\necho end";
+    assert_eq!(output(text), "3\n11\n12\n2\nend\n");
+}
+
+#[test]
+fn goto_without_a_label_goes_on() {
+    let (_, shown) = run("if 1\nlabel inside\nend\ngoto inside\ngoto\nlabel\necho on");
+    assert_eq!(shown.out, "on\n");
+    assert_eq!(shown.errors.len(), 3, "{:?}", shown.errors);
+    // The loops that `goto` leaves are really left.
+    let (_, shown) = run("while 1\ngoto out\nend\nlabel out\nbreak");
+    assert!(shown.errors[0].contains("not in a loop"), "{:?}", shown.errors);
+}
+
+#[test]
+fn circuits_are_listed_chosen_copied_and_typed() {
+    let mut notes = Notes::default();
+    let text = "setcirc\nsetcirc 1\nsetcirc 0\nsetcirc two\nsetseed 5\nmc_source\nremcirc\n\
+                set r = 2k\ncircbyline A Title\ncircbyline B1 a 0 v={1>0}\ncircbyline R1 a 0 $r\n\
+                circbyline .END\ncircbyline left";
+    let (_, shown) = run_on(&mut notes, text, Permissions::default());
+    assert_eq!(shown.out, "List of circuits loaded:\n\t1\tNew\nCurrent\t2\tFake\n");
+    assert_eq!(shown.errors.len(), 3, "{:?}", shown.errors);
+    assert!(shown.errors[2].contains(".end"), "{:?}", shown.errors);
+    let netlist = "text \"A Title\\nB1 a 0 v={1>0}\\nR1 a 0 2000\\n.END\\n\"";
+    assert_eq!(notes.asked, ["choose 0", "seed 5", "copy", "remove", netlist]);
+}
+
+#[test]
+fn scripts_can_ask_whether_an_analysis_failed() {
+    let (_, shown) = run("op\necho $sim_status\nac bad\necho $sim_status\nop\necho $sim_status");
+    assert_eq!(shown.out, "0\n1\n0\n");
+}
+
+#[test]
+fn only_sensible_seeds_are_taken() {
+    let (_, shown) = run("setseed -1\nsetseed 1.5\nsetseed 0");
+    assert_eq!(shown.errors.len(), 2, "{:?}", shown.errors);
 }

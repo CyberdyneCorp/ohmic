@@ -14,7 +14,9 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `method` | `trap` | Integration: `trap` or `gear` |
 | `maxord` | 2 | Highest order of integration, up to 6 with `gear` |
 | `moscharge` | `meyer` | Gate charge of level 1 MOS transistors: `meyer` as in ngspice, or `conserving` |
+| `wnflag` | 0 | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
 | `temp`, `tnom` | 27 °C | Circuit temperature, and the temperature at which model parameters hold |
+| `seed` | 1 | What [random values](netlist.md#random-values) start from: a whole number |
 
 The defaults are those of ngspice, which has no `moscharge`. Other ngspice options have no effect and give a warning.
 
@@ -31,6 +33,32 @@ The defaults are those of ngspice, which has no `moscharge`. Other ngspice optio
 - The period of an oscillator depends on the time step more than on `reltol`. Half the `max_step` gives about a
   quarter of the error. See [the measurements](../performance.md#the-period-of-oscillators).
 - `gmin` leaks: 1 V across a junction adds 1 pA.
+
+## BSIM transistors
+
+The [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4) models were compared with ngspice 47 at the bias points of its own
+test suite, one transistor at a time. The suite uses the default versions, 3.3 and 4.8. The largest relative difference
+of a value at any terminal, with everything below 0.1 pA, 0.1 pS, 0.01 aF and 1e-30 A²/Hz counted as if it were that large:
+
+| | BSIM3, 28 tests | BSIM4, 66 tests |
+| --- | --- | --- |
+| Currents | 5.5e-4, at 1e-14 A | 2.3e-3, at 2e-16 A |
+| Conductances | 3e-4 | 1.1e-2, at 7e-12 S; otherwise 1e-3 |
+| Capacitances | 0.17, at 0.4 fF; otherwise 0.04 | 1.4e-7 |
+| Noise | 2e-5 | 4e-7 |
+
+- **BSIM3 with `acnqsmod=1`** is left out of the table: small-signal values are up to 7 times off, because ngspice
+  departs from Berkeley's equations there.
+- **The largest differences of conductances and capacitances** arise where those of ngspice are not exactly the
+  derivatives of its own currents and charges. [Differences](differences-from-ngspice.md#different-results) lists the cases.
+- **The reference values of the suite** differ from both programs by the same amounts: up to 3.2 % for BSIM3
+  currents, at 0.1 pA, and 1.1 % for BSIM4 currents, at 0.1 nA.
+- **Other versions and options** have no reference. They were compared with ngspice on a set of cards, not in every
+  combination. With 4.5 on the cards of the suite, conductances differ by up to 3 % and capacitances by up to 11 %.
+- **Whole circuits:** the example inverters agree with ngspice to 6e-4 of the signal range, and the periods of the
+  ring oscillators to 6e-6.
+
+`tools/compare_bsim.py` repeats the comparison.
 
 ## Very tight tolerances
 
@@ -53,7 +81,10 @@ mostly by its own gates.
 
 If Newton's method fails, Ohmic tries gmin stepping, then source stepping, then lets the circuit
 settle in a pseudo-transient. If all of them fail, the message names the node furthest from a
-solution. Try these, in this order:
+solution. In a circuit with [transistors that heat themselves](netlist.md#power-mosfets), it first does all this with
+their junctions held at a fixed temperature, and then releases them step by step.
+
+Try these, in this order:
 
 1. Look for a mistake near that node: a missing path to ground, a wrong unit such as `1M` for one megohm.
 2. Give a first guess with `.nodeset`.
@@ -63,8 +94,34 @@ solution. Try these, in this order:
 "The circuit has no unique solution" usually means a node without a DC path to ground, a loop of
 voltage sources and inductors, or two voltage sources in parallel.
 
+## Parts without a path to ground
+
+```text
+warning: op: nothing connects `x` to ground, so the voltages of the part of the circuit around it are
+arbitrary; add a large resistor to ground
+```
+
+Voltages count from ground. If nothing leads from a part of the circuit to ground, such as the secondary side of a
+transformer, only the differences between its voltages mean something. Ohmic often still finds an
+answer, as ngspice does, and then gives this warning. When it finds none, "no unique solution" is an error.
+A `.tran` or `.ac` that starts from such a point mostly ends with that error, because its own equations are open too.
+
+- The warning depends on the circuit and not on how hard the solution was to find. A resistor of any size,
+  a junction, a capacitor, a transistor or a voltage source between the part and ground is a path. So there is no
+  warning for a gate that nothing drives, or a node between capacitors, which gets its voltage from their charge.
+- A controlled source is a path at its output if that is a voltage. If it is a current, as in `G`, `F`, a `B` source with
+  `i=` or a resistor given by an expression, it is one if it holds the part: its current must change when
+  all voltages of the part move together. However weak the source is, that counts, but not while it is switched off.
+- An input that only senses the difference of two voltages is no path. So an ideal transformer made of an `E` and an
+  `F` source leaves its secondary side without one.
+- The check can miss a part whose absolute voltage another device senses, if a source into the part also depends on
+  something else. An example is `b1 y 0 i=v(off)*v(y)` at `v(off)=0` together with `e1 o 0 y 0 1`.
+- Every analysis checks the operating point it starts from, and `.tran` with `uic` its starting voltages. A `.dc`
+  checks the first point, and each one that could not be found from the point before.
+
 ## Repeatability
 
 The same netlist gives the same bits on the same machine, whatever the number of threads. Random
-runs use a generator of our own (SplitMix64) that depends only on `--seed`. Between platforms, the last digits may
+runs use a generator of our own (SplitMix64) that depends only on `--seed`, or on `.options seed` for functions such
+as `agauss`. Between platforms, the last digits may
 differ, because functions such as `exp` do.

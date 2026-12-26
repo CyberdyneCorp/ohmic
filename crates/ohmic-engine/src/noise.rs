@@ -3,6 +3,8 @@
 //! One transposed solve gives the transfer from every pair of nodes to the
 //! output, so that its cost does not depend on the number of noise sources.
 
+use std::f64::consts::TAU;
+
 use num_complex::Complex64;
 use ohmic_base::{SimError, SimResult, Unknown};
 use ohmic_device::{Circuit, DeviceBatch, FrequencySweep, NoiseSource};
@@ -164,8 +166,12 @@ fn output_densities(
             generator.flicker / frequency.powf(generator.exponent)
         };
         let transfer = adjoint[generator.to.index()] - adjoint[generator.from.index()];
-        for density in [generator.white, flicker] {
-            let contribution = transfer.norm_sqr() * density;
+        let power = transfer.norm_sqr();
+        let white = match induced_transfer(generator, adjoint, frequency) {
+            Some(induced) => (transfer * generator.white.sqrt() + induced).norm_sqr(),
+            None => power * generator.white,
+        };
+        for (density, contribution) in [(generator.white, white), (flicker, power * flicker)] {
             if !(contribution.is_finite() && contribution >= 0.0) {
                 return Err(SimError::Request(format!(
                     "the noise density of `{}` at {frequency} Hz is {density}",
@@ -176,6 +182,20 @@ fn output_densities(
         }
     }
     Ok(parts)
+}
+
+/// What the induced current of a generator adds to the output, where the white
+/// noise itself adds its transfer times the root of its density.
+pub(crate) fn induced_transfer(
+    generator: &NoiseSource,
+    adjoint: &[Complex64],
+    frequency: f64,
+) -> Option<Complex64> {
+    let induced = generator.induced.as_ref()?;
+    let turn = TAU * frequency * induced.delay;
+    let share = turn / turn.hypot(1.0);
+    let transfer = adjoint[induced.to.index()] - adjoint[induced.from.index()];
+    Some(transfer * Complex64::new(0.0, share * induced.white.sqrt()))
 }
 
 /// The right-hand side that a unit signal of `source` alone produces.

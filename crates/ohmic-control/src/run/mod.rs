@@ -3,6 +3,8 @@
 mod analyses;
 mod arrays;
 mod changes;
+mod circuits;
+mod events;
 mod files;
 mod measures;
 mod settings;
@@ -23,6 +25,9 @@ use crate::variables::{Setting, Variables, enclosed, substitute};
 
 /// Deepest nesting of files that `source` each other.
 const MAX_SOURCES: usize = 20;
+
+/// Commands in which `>` does not send the output to a file.
+const KEEPS_ARROWS: [&str; 6] = ["let", "define", "set", "shell", "system", "circbyline"];
 
 /// How a script may use the computer.
 #[derive(Clone, Debug, Default)]
@@ -63,6 +68,8 @@ enum Flow {
     Break(usize),
     /// Go on with the next round of the loop this many levels up.
     Continue(usize),
+    /// Go on at the label in `target`.
+    Goto,
     End(Ending),
 }
 
@@ -94,6 +101,12 @@ pub struct Interpreter<'a> {
     sources: usize,
     /// How many loops the present command is in.
     loops: usize,
+    /// The labels of all open blocks, which `goto` can reach.
+    labels: Vec<String>,
+    /// Where `goto` goes.
+    target: String,
+    /// The lines of `circbyline` so far.
+    typed: String,
     /// Warnings about results that were shown. A loop would repeat them.
     warned: Vec<String>,
 }
@@ -124,6 +137,9 @@ impl<'a> Interpreter<'a> {
             simulated: false,
             sources: 0,
             loops: 0,
+            labels: Vec::new(),
+            target: String::new(),
+            typed: String::new(),
             warned: Vec::new(),
         };
         interpreter.take_constants();
@@ -143,6 +159,10 @@ impl<'a> Interpreter<'a> {
             Flow::End(ending) => ending,
             _ => Ending::Finished,
         };
+        if !self.typed.is_empty() {
+            self.errors += 1;
+            self.console.error("the circuit of `circbyline` has no `.end`, so it was not read");
+        }
         Report { ending, errors: self.errors, simulated: self.simulated }
     }
 
@@ -180,12 +200,28 @@ impl<'a> Interpreter<'a> {
     }
 
     fn nodes(&mut self, nodes: &[Node]) -> Flow {
-        for node in nodes {
+        let outer = self.labels.len();
+        self.labels.extend(nodes.iter().filter_map(label).map(ToOwned::to_owned));
+        let flow = self.in_turn(nodes);
+        self.labels.truncate(outer);
+        flow
+    }
+
+    /// Runs commands in turn, going to the labels among them.
+    fn in_turn(&mut self, nodes: &[Node]) -> Flow {
+        let mut at = 0;
+        while let Some(node) = nodes.get(at) {
             if self.cancel.check().is_err() {
                 return Flow::End(Ending::Interrupted);
             }
+            at += 1;
             let flow = self.node(node);
-            if flow != Flow::Next {
+            if flow == Flow::Goto {
+                let place = nodes.iter().position(|node| label(node) == Some(&self.target));
+                // A label that is not here belongs to a block around this one.
+                let Some(place) = place else { return flow };
+                at = place;
+            } else if flow != Flow::Next {
                 return flow;
             }
         }
@@ -214,6 +250,12 @@ impl<'a> Interpreter<'a> {
             Node::Repeat(line, body) => self.counted(line, body),
             Node::Foreach(line, body) => self.foreach(line, body),
             Node::Break(line) => self.levels(line).map_or(Flow::Next, Flow::Break),
+            Node::Label(line) => {
+                if label(node).is_none() {
+                    self.fail(line, "expected `label name`");
+                }
+                Flow::Next
+            }
             Node::Continue(line) => self.levels(line).map_or(Flow::Next, Flow::Continue),
         }
     }
@@ -239,7 +281,7 @@ impl<'a> Interpreter<'a> {
                 Flow::Break(1) => break,
                 Flow::Break(levels) => return Flow::Break(levels - 1),
                 Flow::Continue(levels) => return Flow::Continue(levels - 1),
-                end @ Flow::End(_) => return end,
+                leave @ (Flow::End(_) | Flow::Goto) => return leave,
             }
         }
         Flow::Next
@@ -354,7 +396,7 @@ impl<'a> Interpreter<'a> {
         if !errors.is_empty() && keyword != "echo" {
             return Flow::Next;
         }
-        let redirects = !matches!(keyword.as_str(), "let" | "define" | "set" | "shell" | "system");
+        let redirects = !KEEPS_ARROWS.contains(&keyword.as_str());
         let split = if redirects { redirect(&text) } else { Ok((text.as_str(), None)) };
         let (text, target) = match split {
             Ok(split) => split,
@@ -386,14 +428,25 @@ impl<'a> Interpreter<'a> {
             let code = code.ok_or_else(|| format!("`{text}` is not an exit code (0 to 255)"))?;
             return Ok(Flow::End(Ending::Quit(code)));
         }
-        if keyword == "source" {
-            return self.source(text);
+        match keyword {
+            "source" => return self.source(text),
+            "circbyline" => return self.type_circuit(text),
+            "goto" => {
+                if !self.labels.iter().any(|label| label == text) {
+                    return Err(format!("there is no label `{text}` here or in a block around"));
+                }
+                text.clone_into(&mut self.target);
+                return Ok(Flow::Goto);
+            }
+            _ => {}
         }
         let done = self
             .vector_command(keyword, text)
             .or_else(|| self.array_command(keyword, text))
             .or_else(|| self.analysis_command(keyword, text))
             .or_else(|| self.change_command(keyword, text))
+            .or_else(|| self.circuit_command(keyword, text))
+            .or_else(|| self.event_command(keyword, text))
             .or_else(|| self.measure_command(keyword, text))
             .or_else(|| self.setting_command(keyword, text))
             .or_else(|| self.file_command(keyword, text))
@@ -406,7 +459,7 @@ impl<'a> Interpreter<'a> {
     fn known_but_unsupported(&mut self, keyword: &str) -> Option<Done> {
         const DRAWING: [&str; 7] =
             ["plot", "iplot", "gnuplot", "pyplot", "hardcopy", "asciiplot", "xgraph"];
-        const UNSUPPORTED: [&str; 32] = [
+        const UNSUPPORTED: [&str; 22] = [
             "ac_analysis",
             "alias",
             "aspice",
@@ -415,23 +468,13 @@ impl<'a> Interpreter<'a> {
             "codemodel",
             "delete",
             "devhelp",
-            "eprint",
-            "eprvcd",
-            "edisplay",
-            "getcwd",
-            "goto",
             "history",
             "inventory",
             "iprint",
-            "label",
-            "mc_source",
-            "optran",
             "osdi",
             "pre_osdi",
             "psd",
-            "remcirc",
             "resume",
-            "setcirc",
             "show",
             "showmod",
             "spec",
@@ -460,6 +503,14 @@ impl<'a> Interpreter<'a> {
 
     fn is_set(&self, name: &str) -> bool {
         self.variables.contains_key(name)
+    }
+}
+
+/// The name of a label.
+fn label(node: &Node) -> Option<&str> {
+    match node {
+        Node::Label(line) => Some(line.arguments()).filter(|name| !name.is_empty()),
+        _ => None,
     }
 }
 

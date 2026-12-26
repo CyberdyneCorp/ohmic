@@ -1,10 +1,12 @@
 # GPU batches
 
 `ohmic-gpu` solves many small, equally sized linear systems on a GPU through `wgpu` 31: Vulkan on
-NVIDIA and AMD, Metal on Macs. It is groundwork. No simulation uses it yet, and it does not
-evaluate devices.
+NVIDIA and AMD, Metal on Macs. `ohmic run` and `ohmic sweep` use it for operating points with
+`--device gpu`. The circuit elements are still evaluated on the CPU.
 
-**No part of this has run on a real GPU.** The machine it was written on has none.
+The arithmetic is proved on one NVIDIA and one Intel GPU. AMD and Apple GPUs are untested, and
+nobody has measured yet whether any of this is faster; see
+[What is proved and what is not](#what-is-proved-and-what-is-not).
 
 ## Run the probe
 
@@ -94,8 +96,13 @@ the library.
 3. The CPU checks each answer in `f64` against the system as given. It accepts a componentwise
    backward error up to 1e-11: the answer then solves a system whose coefficients differ by no
    more than that.
-4. The CPU solves again whatever fails, was called singular, or never ran. It refines its own
-   answer if needed.
+4. The GPU solves once more for what is left over of the answers that fail, up to three times.
+   This matters in real circuits: a node that a source holds does not move in a Newton step, but
+   elimination leaves about 1e-16 there, and no relative accuracy accepts that for a zero. After a
+   correction the noise is far below 1e-24 of the largest unknown. It may then be replaced by zero,
+   if the equations agree: every corrected answer has to pass the check of step 3.
+5. The CPU solves again whatever still fails, was called singular, or never ran. It refines its own
+   answer in the same way.
 
 Each system gets a status that names the processor that solved it, or says that it is singular,
 not finite, or too inaccurate. Unverified numbers are never returned. With double-float numbers
@@ -106,22 +113,74 @@ Batches are split to respect the largest buffer and storage binding, the number 
 multiply-subtract steps in one dispatch, because systems reset a GPU that is busy for too long.
 The second cap is a guess until it is measured.
 
+## Operating points in batches
+
+`--device gpu` solves the operating points of a sweep, up to 4,096 at a time.
+
+1. All circuits of a batch iterate in step. For every iteration the CPU evaluates the elements of
+   each circuit, on several threads, and writes one dense matrix for each.
+2. The GPU solves all of these systems as described above.
+3. The rules that end a Newton iteration on the CPU decide here too, in the same code. A circuit
+   that has arrived leaves the batch.
+4. **The last word has the residual.** A point counts as solved only if the equations of the
+   circuit, evaluated in `f64` at the final voltages, hold within the tolerances of `.options`.
+   This does not rely on anything that the GPU or its driver says.
+5. A point goes back to the ordinary solver, from the start, if a system had no answer that the GPU
+   itself solved and that passed the check, if the point needs more than `itl1` iterations or methods
+   such as gmin stepping, or if its circuit has another number of equations than the first of its batch.
+
+The engine knows no GPU. It defines the trait `DenseSolver`, `ohmic-gpu` knows no circuits, and the
+command line joins the two. The feature `gpu` of `ohmic-cli`, on by default, includes them.
+
+| `--device` | Effect |
+| --- | --- |
+| `cpu` | Everything runs on the CPU |
+| `gpu` | An error if there is no GPU, if an analysis other than `.op` is selected, if the netlist has a script, or if the circuit has digital parts, `.nodeset` or more than 64 equations |
+| `auto`, the default | The CPU, until a benchmark shows where a GPU is faster. No GPU is searched for |
+
+With `--device` a note counts the finished analyses by the device that solved them. A script always
+runs its analyses on the CPU, and another note says so. The JSON summary
+names the device of every analysis, with or without the option. A point that went back
+counts for the CPU.
+
+The points of a batch finish together, so an interruption (Ctrl+C) can lose the whole batch in
+progress, up to 4,096 points. Batches that finished before are kept. On the CPU a sweep loses only the
+few points that each thread is working on.
+
+Not done yet: evaluating the elements on the GPU, which has to come before a gain on large sweeps can be
+expected; `.dc`; `.nodeset`; choosing one of several GPUs; and the cost model for `auto`.
+
 ## What is proved and what is not
 
 | Claim | Evidence |
 | --- | --- |
 | Shaders equal the Rust reference, given exact IEEE arithmetic | Automatic test: an interpreter runs the translated shader, bit for bit, with and without flushing of subnormals |
+| Guarded WGSL is exact on an NVIDIA and an Intel GPU | The probe, 32,768 results on each GPU of the table below, bit for bit |
+| Both solvers work there | The probe, and a run by hand with sizes 1 to 64, up to 300,000 systems at a time and conductances over 6 to 15 decades. The CPU had to solve none again. Largest backward error: 1.2e-14 with 64-bit floats, 3.2e-13 with double-float numbers |
+| `--device gpu` agrees with the CPU | Automatic test on a machine with a GPU: 451 operating points of an amplifier with MOS, bipolar transistors and a diode, none of them solved by the CPU |
+| The same on other circuits | By hand, on both GPUs. A Monte Carlo sweep of that amplifier with 10,000 points, and `.op` of 156 example netlists of Ohmic and ngspice that fit: one of these (`memristor.sp`) went back to the CPU, all else ran on the GPU. The largest difference from the CPU was 0.06 % of the tolerance of the default `.options` |
 | Shaders are valid and translate to SPIR-V and Metal source | Automatic test with `naga`. Apple's compiler has not seen the result |
 | Calls to `wgpu` follow its rules; wrong or missing answers are found and replaced | Automatic test on the no-op backend, which never runs a shader |
-| Plain WGSL is **not** safe on Vulkan either | By hand, on two software drivers: llvmpipe lost the low word in most operations, SwiftShader failed in the exponential |
+| Plain WGSL is **not** safe on Vulkan either | Both GPUs below and llvmpipe lost the low word in 7 of the 8 operations. SwiftShader failed in the exponential |
 | Guarded WGSL keeps every bit under those optimisers | The same runs: 32,768 results on each driver |
 | Both solvers agree with the CPU | The same runs: sizes 1 to 64, up to 300,000 systems |
-| Guarded WGSL is exact on NVIDIA, AMD and Apple GPUs | **Not proved.** Needs the probe |
+| Guarded WGSL is exact on AMD and Apple GPUs | **Not proved.** Needs the probe |
 | Strict pass-through works on Metal | **Not proved.** The call has never succeeded anywhere |
 | The GPU is faster than the CPU | **Not measured** |
+
+Hardware that passed, on 26 December 2026 under Linux x86-64:
+
+| GPU | Driver | Numbers |
+| --- | --- | --- |
+| NVIDIA RTX A5500 Laptop GPU | NVIDIA 580.196.07 | 64-bit floats and double-float |
+| Intel Iris Xe Graphics (ADL GT2) | Mesa 25.2.8 | Double-float. It has no 64-bit floats |
+
+`cargo test -p ohmic-gpu -p ohmic-cli` repeats these checks on every GPU it finds. Without one it prints
+`skipped:` and the name of the check. The machines of the continuous integration may have none, so look
+for that line before you rely on a green run.
 
 To repeat the software runs, point the Vulkan loader at the driver's description file, for example
 `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`, and run the probe.
 
 A passing probe is strong evidence, not a proof: a driver may compile another shader differently.
-That is why step 3 checks every answer.
+That is why the CPU checks every answer.

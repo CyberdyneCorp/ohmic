@@ -135,6 +135,8 @@ fn both_methods_agree_on_oscillators_of_the_examples() {
     for (name, statements, allowed) in [
         ("cross_coupled_lc", ".pss 2g 40n a 1000 9\n.hb 2g 40 osc=a", 5e-5),
         ("phase_shift", ".pss 1.2k 40m c 1000 9\n.hb 1.2k 40 osc=c", 5e-5),
+        ("bsim3_ring", ".pss 1.5g 5n n1 1000 9\n.hb 1.5g 40 osc=n1", 1e-4),
+        ("bsim4_ring", ".pss 5.2g 2n n1 4000 9\n.hb 5.2g 40 osc=n1", 1e-4),
         ("wien_bridge", ".pss 1.6k 40m o 1000 9\n.hb 1.6k 40 osc=o", 5e-6),
     ] {
         let found = run_example(&format!("oscillators/{name}"), statements);

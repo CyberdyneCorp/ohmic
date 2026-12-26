@@ -1,0 +1,21 @@
+* Noise of vertical power MOSFETs: channel, drain and source leads, flicker.
+vdd a 0 10
+vg g 0 5 ac 1
+rl a d 1
+m1 d g 0 mn
+vss b 0 -10
+vy y 0 -5
+rm b x 1
+m2 x y 0 mp
+.model mn vdmosn vto=3.5 kp=6 rd=60m rs=18m kf=1e-26
+.model mp vdmosp vto=-3 kp=9 theta=0.08 rd=0.2 rs=50m kf=1e-24
+*? noise=1e6 : v(d) v(x)
+*= 3.1968669e-10 7.0306369e-11
+*? noise=100 : v(d) v(x)
+*= 3.2544673e-10 1.048278e-10
+*? noise=100 vg=8 vy=-8 : v(d) v(x)
+*= 3.6203716e-11 6.2173282e-11
+*? noise=1e6 vg=3.6 vy=-3.1 : v(d) v(x)
+*= 1.5119796e-10 1.5972568e-10
+*? noise=1e4 temp=125 : v(d) v(x)
+*= 3.1639557e-10 1.5588691e-10

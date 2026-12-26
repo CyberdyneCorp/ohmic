@@ -20,6 +20,11 @@ const DEVICES: &[(&str, &str, &str)] = &[
         "m1 a b c d mm w=10u l=1u ad=10p as=10p ps=10u",
         ".model mm nmos vto=0.5 rd=10 rs=5 tox=20n cj=1m cjsw=1n gamma=0.4 cgso=1n kf=1e-26",
     ),
+    (
+        "m2",
+        "m2 a b c mv",
+        ".model mv vdmosn vto=0.4 kp=1m rd=10 rs=5 rg=3 rb=2 rds=1meg rq=20 vq=2 theta=0.1 cjo=1n tt=10n vp=0.2 kf=1e-26 af=1.2",
+    ),
 ];
 
 /// Sources with resistance at every node the devices use.
@@ -71,6 +76,7 @@ fn setting_equals_building() {
             "m1",
             &[("w", 2e-5), ("l", 2e-6), ("ad", 2e-11), ("ps", 2e-5), ("m", 2.0), ("temp", 80.0)],
         ),
+        ("m2", &[("m", 2.0), ("temp", 80.0), ("dtemp", 30.0)]),
     ];
     for (name, settings) in changes {
         let (_, line, model) = DEVICES.iter().find(|(known, ..)| known == name).unwrap();

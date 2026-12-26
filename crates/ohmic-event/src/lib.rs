@@ -8,7 +8,11 @@
 //! - `kernel` has the event queue. It can undo everything after the last
 //!   accepted time, because the engine may reject the step that led there.
 //! - `model` has the digital devices, `bridge` the way from and to the analog
-//!   part, `analog` and `transfer` the analog models.
+//!   part.
+//! - `analog` and `transfer` have the simplest analog models. `cell` evaluates
+//!   all others from the formulas in `law`, with the curves in `smooth`.
+//! - `timer` has the analog models that need to know when something happens, and
+//!   joins them with the digital part.
 //! - `side` connects all of this with the engine through
 //!   [`EventSide`](ohmic_device::EventSide).
 
@@ -16,14 +20,20 @@ mod analog;
 mod bridge;
 mod build;
 mod catalogue;
+mod cell;
 mod kernel;
+mod law;
 mod logic;
+mod meter;
 mod model;
+mod noise;
 mod params;
 mod side;
+mod smooth;
+mod timer;
 mod timing;
 mod transfer;
 
-pub use build::{Built, CodeInstance, ReadFile, build};
-pub use catalogue::{Connection, PortInfo, models, ports};
+pub use build::{Built, CodeInstance, ReadFile, SizeOf, Surroundings, build};
+pub use catalogue::{Connection, PortInfo, PortKind, models, ports};
 pub use logic::{Level, State, Strength};

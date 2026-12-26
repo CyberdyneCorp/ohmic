@@ -148,45 +148,12 @@ impl Mosfet {
         [or(given_vgs, vgs), or(given_vds, vds), or(given_vbs, vbs)]
     }
 
-    /// Limits the gate and drain voltages, then the junction that conducts.
-    ///
-    /// A voltage is recomputed from another only when that one was limited;
-    /// otherwise rounding would look like a limit.
+    /// Limits the step from the voltages of the last iteration.
     fn limit(&self, new: [f64; 3], old: [f64; 3]) -> [f64; 3] {
-        let [mut vgs, mut vds, mut vbs] = new;
-        let [old_vgs, old_vds, old_vbs] = old;
+        let [_, old_vds, old_vbs] = old;
         let bulk = if old_vds >= 0.0 { old_vbs } else { old_vbs - old_vds };
         let threshold = self.law.threshold_at(bulk).0;
-        if old_vds >= 0.0 {
-            let limited = limit::gate(vgs, old_vgs, threshold);
-            if limited != vgs {
-                vds += limited - vgs;
-                vgs = limited;
-            }
-            vds = limit::drain(vds, old_vds);
-        } else {
-            let vgd = vgs - vds;
-            let limited = limit::gate(vgd, old_vgs - old_vds, threshold);
-            if limited != vgd {
-                vds = vgs - limited;
-            }
-            let reversed = -limit::drain(-vds, -old_vds);
-            if reversed != vds {
-                vds = reversed;
-                vgs = limited + vds;
-            }
-        }
-        let [source_critical, drain_critical] = self.law.critical;
-        if vds >= 0.0 {
-            vbs = limit::junction(vbs, old_vbs, self.law.thermal, source_critical);
-        } else {
-            let vbd = vbs - vds;
-            let limited = limit::junction(vbd, old_vbs - old_vds, self.law.thermal, drain_critical);
-            if limited != vbd {
-                vbs = limited + vds;
-            }
-        }
-        [vgs, vds, vbs]
+        limit::transistor(new, old, threshold, self.law.thermal, self.law.critical)
     }
 
     /// The equations at the voltages of the solver.

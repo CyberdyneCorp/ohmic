@@ -1,0 +1,37 @@
+Ring oscillator of five inverters with BSIM3 transistors
+* An edge passes the five inverters twice in a period. One inverter needs 72.5 ps
+* to fall and 60.9 ps to rise, so the period is 5 * (72.5 + 60.9) = 667 ps.
+
+.param supply=3.3 wn=2u wp={2.5*wn}
+
+Vdd vdd 0 {supply}
+.subckt inv in out vdd
+Mp out in vdd vdd pch w={wp} l=0.35u ad={wp*0.8u} as={wp*0.8u} pd={2*wp+2*0.8u} ps={2*wp+2*0.8u}
+Mn out in 0   0   nch w={wn} l=0.35u ad={wn*0.8u} as={wn*0.8u} pd={2*wn+2*0.8u} ps={2*wn+2*0.8u}
+.ends
+X1 n1 n2 vdd inv
+X2 n2 n3 vdd inv
+X3 n3 n4 vdd inv
+X4 n4 n5 vdd inv
+X5 n5 n1 vdd inv
+* A short pulse of current starts the oscillation at a known time.
+Ik 0 n1 pulse(0 100u 0.1n 10p 10p 0.1n 1)
+
+.options reltol=1e-5
+.tran 2p 10n 0 2p
+.meas tran period trig v(n1) val=1.65 rise=8 targ v(n1) val=1.65 rise=9
+.save v(n1)
+
+* The cards were made up for this example, in the range of a 0.35 um process. They
+* are not those of any foundry, and are free to use under the licence of Ohmic.
+.model nch nmos level=8 version=3.3.0 tnom=27 tox=7.6n nch=2.2e17 xj=0.12u vth0=0.55
++ k1=0.58 k2=-5m k3=5 dvt0=2 dvt1=0.5 nlx=0.15u u0=400 ua=1e-9 ub=1.5e-18 uc=30p vsat=95k
++ a0=1 ags=0.2 keta=-20m voff=-90m nfactor=1.1 eta0=50m etab=-40m pclm=1.2 pdiblc1=0.2
++ pdiblc2=2m rdsw=600 lint=20n wint=25n cgso=0.25n cgdo=0.25n cgbo=0.1n
++ cj=0.9m mj=0.36 pb=0.8 cjsw=0.28n mjsw=0.2 pbsw=0.8 js=10u
+.model pch pmos level=8 version=3.3.0 tnom=27 tox=7.6n nch=1.1e17 xj=0.15u vth0=-0.68
++ k1=0.52 k2=10m k3=8 dvt0=1.8 dvt1=0.45 nlx=0.1u u0=135 ua=0.4n ub=1.8e-18 uc=-40p vsat=110k
++ a0=1.1 ags=0.2 keta=-10m voff=-0.1 nfactor=1.2 eta0=70m etab=-50m pclm=2 pdiblc1=0.1
++ pdiblc2=2m rdsw=1.6k lint=15n wint=30n cgso=0.25n cgdo=0.25n cgbo=0.1n
++ cj=1.3m mj=0.5 pb=0.9 cjsw=0.32n mjsw=0.3 pbsw=0.9 js=10u
+.end

@@ -120,7 +120,11 @@ impl Parser {
             }
             b'd' => (ElementKind::Diode, 3),
             b'j' => (ElementKind::Jfet, 4),
-            b'm' => (ElementKind::Mosfet, 5),
+            // A power MOSFET has three nodes, or five with `thermal`.
+            b'm' => {
+                let model = (4..=6).find(|&at| self.models.contains_key(words[at]));
+                (ElementKind::Mosfet, model.expect("a transistor needs a model"))
+            }
             b'q' if self.models.contains_key(words[4]) => (ElementKind::Bjt, 4),
             b'q' => (ElementKind::Bjt, 5),
             _ => panic!("unknown element `{}`", words[0]),
@@ -160,7 +164,9 @@ impl Deck {
             if words[0] == ".model" {
                 let (name, kind) = (words[1].to_owned(), words[2].to_owned());
                 let params = parameters(&words[3..], "area");
-                parser.models.insert(name.clone(), Arc::new(ModelCard { name, kind, params }));
+                parser
+                    .models
+                    .insert(name.clone(), Arc::new(ModelCard { name, kind, params, bin: None }));
             }
         }
         let elements = lines

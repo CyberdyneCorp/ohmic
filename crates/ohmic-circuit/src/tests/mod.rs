@@ -1,11 +1,13 @@
 //! Tests of the compiler without device models, so that they show exactly what
 //! the models receive.
 
+mod bins;
 mod changes;
 mod code_models;
 mod commands;
 mod context;
 mod diagnostics;
+mod draws;
 mod elements;
 mod files;
 mod scopes;

@@ -49,11 +49,20 @@ const REFUSED: &[(&str, &str, &str)] = &[
     ("j1", "j1 a b 0 jm\n.model jm njf level=2", "level"),
     ("j1", "j1 a b 0 jm\n.model jm njf foo=2", "foo"),
     ("j1", "j1 a b 0 jm foo=1\n.model jm njf", "foo"),
-    ("m1", "m1 a b 0 0 mm\n.model mm nmos level=8", "level"),
+    ("m1", "m1 a b 0 0 mm\n.model mm nmos level=7", "8 or 49 for BSIM3, or 14 or 54 for BSIM4"),
+    ("m1", "m1 a b 0 0 mm\n.model mm nmos vth0=0.5", "without `level` is level 1"),
     ("m1", "m1 a b 0 0 mm\n.model mm nmos theta=1", "theta"),
     ("m1", "m1 a b 0 0 mm\n.model mm nmos tox=10n nsub=1e9", "nsub"),
     ("m1", "m1 a b 0 0 mm l=1u\n.model mm nmos ld=0.5u", "length"),
     ("m1", "m1 a b 0 0 mm foo=1\n.model mm nmos", "foo"),
+    ("m1", "m1 a b 0 mm\n.model mm vdmosn foo=1", "foo"),
+    ("m1", "m1 a b 0 mm w=1u\n.model mm vdmosn", "w"),
+    ("m1", "m1 a b 0 mm thermal\n.model mm vdmosn", "thermal"),
+    ("m1", "m1 a b 0 j c mm\n.model mm vdmosn", "thermal"),
+    ("m1", "m1 a b 0 0 mm\n.model mm vdmosn", "three nodes"),
+    ("m1", "m1 a b 0 mm\n.model mm vdmosn rq=1 vq=2", "rd"),
+    ("m1", "m1 a b 0 mm\n.model mm vdmosn rthjc=0", "rthjc"),
+    ("m1", "m1 a b 0 mm temp=2000\n.model mm vdmosn", "potential"),
 ];
 
 #[test]

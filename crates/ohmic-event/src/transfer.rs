@@ -108,6 +108,7 @@ impl Transfer {
         input: Sense,
         terminal: Terminal,
     ) -> Self {
+        layout.begin_device();
         let order = function.order();
         let states: Vec<Unknown> =
             (0..order).map(|index| layout.internal_node(&name, &format!("s{index}"))).collect();
@@ -175,6 +176,16 @@ impl Transfer {
 impl DeviceModel for Transfer {
     fn name(&self) -> &str {
         &self.name
+    }
+
+    fn controlled_slots(&self) -> Vec<MatrixSlot> {
+        let Slots { chain, feedback, input, output } = &self.slots;
+        let mut slots = [&self.output.branch[..], feedback, input].concat();
+        slots.extend(chain.iter().flatten());
+        for (_, states, input) in output {
+            slots.extend(states.iter().chain(input));
+        }
+        slots
     }
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {

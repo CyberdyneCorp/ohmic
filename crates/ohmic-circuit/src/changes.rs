@@ -13,6 +13,11 @@ pub struct Changes {
     pub subcircuits: Vec<(String, String, f64)>,
     /// Which random values the noise sources `trnoise` and `trrandom` take.
     pub noise_run: u64,
+    /// The seed of random functions such as `agauss`. An `.options seed` of the
+    /// netlist goes first.
+    pub seed: Option<u64>,
+    /// Which values the random functions take. `.options seed` fixes them.
+    pub random_run: u64,
     /// Statements to add at the end, such as `.tran 1u 1m`.
     pub statements: Vec<String>,
     /// Model parameters: the full name of the model, the parameter, its value.

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use ohmic_base::{CancelToken, SimError};
+use ohmic_base::{CancelToken, SimError, SimWarning};
 use ohmic_device::AnalysisSpec;
 use ohmic_results::Quantity;
 
@@ -227,4 +227,33 @@ fn an_empty_circuit_and_a_bad_nodeset_are_rejected() {
     let mut net = Net::default();
     net.resistor("r1", ["a", "0"], 1.0).nodeset("0", 1.0);
     assert!(matches!(net.run(&AnalysisSpec::Op).result, Err(SimError::Request(_))));
+}
+
+#[test]
+fn a_floating_part_is_reported_with_its_voltages() {
+    let mut net = Net::default();
+    net.voltage("v1", ["1", "0"], 1.0, Wave::Constant)
+        .resistor("r0", ["1", "0"], 1e3)
+        .current("i1", ["2", "3"], 1e-3, 0.0)
+        .resistor("r1", ["2", "3"], 1e3);
+    let outcome = net.run(&AnalysisSpec::Op);
+    outcome.result.unwrap();
+    assert_eq!(outcome.warnings, [SimWarning::floating(vec!["2".to_owned()])]);
+    let table = outcome.table.unwrap();
+    // The difference is right, whatever the voltages are.
+    let across = column(&table, "v(3)")[0] - column(&table, "v(2)")[0];
+    assert_close(across, 1.0, 1e-6);
+}
+
+#[test]
+fn charge_that_decides_a_voltage_is_no_reason_to_warn() {
+    let mut net = Net::default();
+    net.voltage("v1", ["1", "0"], 1.0, Wave::Constant).capacitor("c1", ["1", "2"], 1e-9).capacitor(
+        "c2",
+        ["2", "0"],
+        1e-9,
+    );
+    let outcome = net.run(&AnalysisSpec::Op);
+    outcome.result.unwrap();
+    assert_eq!((outcome.fallbacks.len(), outcome.warnings), (3, vec![]));
 }

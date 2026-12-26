@@ -2,7 +2,8 @@
 
 use ohmic_base::Unknown;
 use ohmic_device::{
-    AnalysisSpec, BalanceRequest, ElementKind, GateChargeModel, PeriodicRequest, Probe, Tone,
+    AnalysisSpec, BalanceRequest, ElementKind, GateChargeModel, ModelCard, PeriodicRequest, Probe,
+    Tone,
 };
 use ohmic_syntax::{Command, Value};
 
@@ -216,11 +217,14 @@ impl Elaborator {
     /// Tells when a level 1 transistor has another gate charge in this analysis
     /// than in `.tran`.
     fn note_gate_charge(&mut self, command: &Command) {
-        let is_level_1 = |level: Option<f64>| level.is_none_or(|level| level == 1.0);
+        let is_level_1 = |card: &ModelCard| {
+            matches!(card.kind.as_str(), "nmos" | "pmos")
+                && card.params.number("level").is_none_or(|level| level == 1.0)
+        };
         let mut specs = self.drafts.iter().map(|draft| &draft.spec);
         let has_meyer = specs.any(|spec| {
-            let level = spec.model.as_ref().and_then(|model| model.params.number("level"));
-            matches!(spec.kind, ElementKind::Mosfet) && is_level_1(level)
+            matches!(spec.kind, ElementKind::Mosfet)
+                && spec.model.as_deref().is_some_and(is_level_1)
         });
         if self.options.gate_charge == GateChargeModel::Conserving || !has_meyer {
             return;

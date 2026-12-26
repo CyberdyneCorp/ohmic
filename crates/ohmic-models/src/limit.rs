@@ -53,6 +53,84 @@ pub fn drain(new: f64, old: f64) -> f64 {
     }
 }
 
+/// Limits `vgs` and `vds` of a MOS transistor, whichever end acts as the source.
+/// `threshold` is that at the old voltages.
+pub fn channel(new: [f64; 2], old: [f64; 2], threshold: f64) -> [f64; 2] {
+    let [mut vgs, mut vds] = new;
+    let [old_vgs, old_vds] = old;
+    if old_vds >= 0.0 {
+        let limited = gate(vgs, old_vgs, threshold);
+        if limited != vgs {
+            vds += limited - vgs;
+            vgs = limited;
+        }
+        vds = drain(vds, old_vds);
+    } else {
+        let vgd = vgs - vds;
+        let limited = gate(vgd, old_vgs - old_vds, threshold);
+        if limited != vgd {
+            vds = vgs - limited;
+        }
+        let reversed = -drain(-vds, -old_vds);
+        if reversed != vds {
+            vds = reversed;
+            vgs = limited + vds;
+        }
+    }
+    [vgs, vds]
+}
+
+/// Limits a junction voltage in breakdown as in forward bias. `breakdown` is
+/// the voltage of its knee, counted positive, and the scale of its exponential.
+pub(crate) fn diode(
+    new: f64,
+    old: f64,
+    scale: f64,
+    critical: f64,
+    breakdown: Option<(f64, f64)>,
+) -> f64 {
+    if let Some((knee, avalanche)) = breakdown
+        && new < (10.0 * avalanche - knee).min(0.0)
+    {
+        let mirrored = junction(-(new + knee), -(old + knee), avalanche, critical);
+        let limited = -(mirrored + knee);
+        // The two mirrorings must not leave a rounding error that looks like a limit.
+        return if (limited - new).abs() <= 1e-12 * new.abs() { new } else { limited };
+    }
+    junction(new, old, scale, critical)
+}
+
+/// Limits `vgs`, `vds` and `vbs` of a MOS transistor: the gate and drain
+/// voltages, then the junction that conducts.
+///
+/// `threshold` is that at the old voltages, as seen from the end that acted as
+/// the source. `critical` belongs to the source and drain junctions.
+///
+/// A voltage is recomputed from another only when that one was limited;
+/// otherwise rounding would look like a limit.
+pub fn transistor(
+    new: [f64; 3],
+    old: [f64; 3],
+    threshold: f64,
+    scale: f64,
+    critical: [f64; 2],
+) -> [f64; 3] {
+    let [vgs, vds, mut vbs] = new;
+    let [old_vgs, old_vds, old_vbs] = old;
+    let [vgs, vds] = channel([vgs, vds], [old_vgs, old_vds], threshold);
+    let [source_critical, drain_critical] = critical;
+    if vds >= 0.0 {
+        vbs = junction(vbs, old_vbs, scale, source_critical);
+    } else {
+        let vbd = vbs - vds;
+        let limited = junction(vbd, old_vbs - old_vds, scale, drain_critical);
+        if limited != vbd {
+            vbs = limited + vds;
+        }
+    }
+    [vgs, vds, vbs]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -144,7 +144,10 @@ impl Plot {
 pub(crate) fn stored_name(name: &str) -> String {
     let inside = |prefix: &str| {
         let head = name.get(..prefix.len())?;
-        head.eq_ignore_ascii_case(prefix).then(|| name[prefix.len()..].strip_suffix(')'))?
+        let inside =
+            head.eq_ignore_ascii_case(prefix).then(|| name[prefix.len()..].strip_suffix(')'))?;
+        // `v(a)-v(b)` is an expression.
+        inside.filter(|inside| !inside.contains(')'))
     };
     let stored = match (inside("v("), inside("i(")) {
         (Some(node), _) => node.trim().to_owned(),

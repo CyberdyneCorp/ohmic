@@ -1,0 +1,114 @@
+/* More specific than `.screen`, whichever file comes first. */
+.screen.tube {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-width: 12px;
+  border-radius: 26px;
+  font-family: var(--font-code);
+  overflow: hidden;
+}
+
+.tube-glass {
+  position: relative;
+  aspect-ratio: 5 / 4;
+  overflow: hidden;
+}
+
+.tube-drawing,
+.tube-drawing canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* The first trace is written by the beam. */
+.tube-traces {
+  animation: tube-sweep 1.1s linear;
+}
+
+@keyframes tube-sweep {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+.tube-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--graticule);
+  font-size: var(--text-small);
+  list-style: none;
+}
+
+.tube-legend:empty {
+  display: none;
+}
+
+.tube-readings {
+  position: relative;
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-4) var(--space-4);
+  border-spacing: 0;
+}
+
+.tube-readings caption {
+  padding: var(--space-4) var(--space-4) 0;
+  color: var(--screen-soft);
+  font-size: var(--text-small);
+  text-align: left;
+}
+
+.tube-readings th,
+.tube-readings td {
+  padding: 0.12em 1.5em 0.12em 0;
+  font-weight: 400;
+  font-size: clamp(0.8rem, 0.6rem + 0.7vw, 1.15rem);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.tube-readings td {
+  color: var(--channel-1);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.screen.tube-round {
+  border-radius: 50%;
+}
+
+.tube-round .tube-glass {
+  aspect-ratio: 1;
+}
+
+.tube-round .tube-legend {
+  display: none;
+}
+
+.tube-legend [data-channel="1"] {
+  color: var(--channel-1);
+}
+.tube-legend [data-channel="2"] {
+  color: var(--channel-2);
+}
+.tube-legend [data-channel="3"] {
+  color: var(--channel-3);
+}
+.tube-legend [data-channel="4"] {
+  color: var(--channel-4);
+}
+.tube-legend [data-channel="5"] {
+  color: var(--channel-5);
+}
+.tube-legend [data-channel="6"] {
+  color: var(--channel-6);
+}

@@ -14,6 +14,7 @@ ohmic-linalg = { version = "0.1.0", path = "crates/ohmic-linalg" }
 ohmic-results = { version = "0.1.0", path = "crates/ohmic-results" }
 ohmic-device = { version = "0.1.0", path = "crates/ohmic-device" }
 ohmic-models = { version = "0.1.0", path = "crates/ohmic-models" }
+ohmic-bsim = { version = "0.1.0", path = "crates/ohmic-bsim" }
 ohmic-syntax = { version = "0.1.0", path = "crates/ohmic-syntax" }
 ohmic-circuit = { version = "0.1.0", path = "crates/ohmic-circuit" }
 ohmic-engine = { version = "0.1.0", path = "crates/ohmic-engine" }
@@ -24,6 +25,7 @@ ohmic-session = { version = "0.1.0", path = "crates/ohmic-session" }
 ohmic-event = { version = "0.1.0", path = "crates/ohmic-event" }
 ohmic-control = { version = "0.1.0", path = "crates/ohmic-control" }
 ohmic-server = { version = "0.1.0", path = "crates/ohmic-server" }
+ohmic-gpu = { version = "0.1.0", path = "crates/ohmic-gpu" }
 ohmic-tui = { version = "0.1.0", path = "crates/ohmic-tui" }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 bytemuck = { version = "1", features = ["derive"] }
@@ -31,6 +33,7 @@ clap = { version = "4.5", features = ["derive"] }
 ctrlc = "3.5"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.4"
+js-sys = "0.3"
 libloading = "0.8"
 naga = { version = "31", features = ["wgsl-in", "msl-out", "spv-out"] }
 num-complex = "0.4"
@@ -40,9 +43,12 @@ rayon = "1"
 serde = { version = "1", features = ["derive"] }
 # Numbers must arrive exactly as they were sent.
 serde_json = { version = "1", features = ["float_roundtrip"] }
+serde-wasm-bindgen = "0.6"
 subtle = "2.6"
 termite-tui = "1.0"
 tokio = { version = "1", features = ["net", "rt-multi-thread", "signal", "sync", "time"] }
+# The version of the `wasm-bindgen` program must be the same.
+wasm-bindgen = "=0.2.131"
 wgpu = "31"
 
 [workspace.lints.rust]
@@ -64,3 +70,13 @@ cognitive_complexity = "warn"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# The WebAssembly file of the web page. Every visitor downloads it, so it is a
+# little smaller than with level 3. Level "s" saves 8 % more after compression,
+# but takes about twice as long to simulate.
+[profile.web]
+inherits = "release"
+opt-level = 2
+lto = "fat"
+panic = "abort"
+strip = "debuginfo"

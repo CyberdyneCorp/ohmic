@@ -114,7 +114,7 @@ impl<T: Scalar> Elimination<T> {
         for range in symbolic.block_starts.windows(2) {
             let block = range[0]..range[1];
             for column in block.clone() {
-                let position = (block.start, column);
+                let position = (&block, column);
                 growth = larger(growth, self.column(input, position, threshold, factors, work)?);
             }
             self.finish_block(block, factors);
@@ -124,11 +124,11 @@ impl<T: Scalar> Elimination<T> {
         Ok(growth)
     }
 
-    /// Factors one column of the block that begins at `start`.
+    /// Factors one column of a block.
     fn column(
         &mut self,
         input: Input<'_, T>,
-        (start, column): (usize, usize),
+        (block, column): (&Range<usize>, usize),
         threshold: f64,
         factors: &mut Factors<T>,
         work: &mut [T],
@@ -168,13 +168,13 @@ impl<T: Scalar> Elimination<T> {
             lower: &factors.lower,
             upper: &factors.upper,
             inverse_pivots: &factors.inverse_pivots,
-            start,
+            start: block.start,
             row_of: |position| self.pivot_row[position] as usize,
         };
         let (scratch, scale) = (&mut factors.scratch, &factors.scale);
         let noise = |row: u32| {
             let size = magnitude(work[row as usize]);
-            is_suspicious(size, peak)
+            is_suspicious(size, peak, column + 1 == block.end)
                 && scratch.is_noise((row as usize, column, size), &finished, |column| {
                     input.inside(column, &symbolic.entry_rows, scale)
                 })

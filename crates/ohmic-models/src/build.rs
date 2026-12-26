@@ -21,6 +21,7 @@ use crate::source::Source;
 use crate::storage::{Capacitor, CapacitorModel, Coupling, Inductor};
 use crate::switch::Switch;
 use crate::tune::Written;
+use crate::vdmos::{self, Terminals, Vdmos, VdmosCard};
 
 /// Builds every element, grouped by model, and sets its temperature.
 ///
@@ -48,15 +49,43 @@ pub fn build(
     devices.finish(options)
 }
 
+/// The capacitance or inductance that an element has in the simulation: with its
+/// model, temperature, scale and multiplier. Other elements have none.
+///
+/// `scratch` must know the nodes of the element. It gets entries that nobody uses.
+pub fn storage_size(
+    element: &ElementSpec,
+    options: &Options,
+    scratch: &mut dyn Layout,
+) -> SimResult<Option<f64>> {
+    let elements = std::slice::from_ref(element);
+    let mut builder = Builder { elements, options, layout: scratch, cards: Cards::default() };
+    match element.kind {
+        ElementKind::Capacitor { value } => {
+            let mut capacitor = builder.capacitor(element, value)?;
+            capacitor.set_temperature(options)?;
+            Ok(Some(capacitor.farads()))
+        }
+        ElementKind::Inductor { value } => {
+            let mut inductor = Inductor::new(element, terminals(element)?, value, scratch)?;
+            inductor.set_temperature(options)?;
+            Ok(Some(inductor.henries()))
+        }
+        _ => Ok(None),
+    }
+}
+
 /// Warns about the parameters among `params` that have no effect.
-fn note_ignored(
+pub fn note_ignored(
     spec: &ElementSpec,
     model: Option<&String>,
     params: &ParamSet,
     warnings: &mut Vec<BuildWarning>,
 ) {
     for (name, _) in params.iter() {
-        let Some(reason) = why_ignored(name) else { continue };
+        let card = spec.model.as_ref().filter(|_| model.is_some() && is_vdmos(spec));
+        let by_card = || card.and_then(|card| vdmos::why_ignored(card, name));
+        let Some(reason) = why_ignored(name).or_else(by_card) else { continue };
         warnings.push(BuildWarning {
             instance: spec.name.clone(),
             model: model.cloned(),
@@ -66,8 +95,13 @@ fn note_ignored(
     }
 }
 
+/// Whether the element names a model of a vertical power MOSFET.
+fn is_vdmos(spec: &ElementSpec) -> bool {
+    spec.model.as_ref().is_some_and(|card| vdmos::KINDS.contains(&card.kind.as_str()))
+}
+
 /// Parsed models, shared by the elements that name the same card.
-struct Shared<T>(HashMap<*const ModelCard, Arc<T>>);
+pub struct Shared<T>(HashMap<*const ModelCard, Arc<T>>);
 
 impl<T> Default for Shared<T> {
     fn default() -> Self {
@@ -76,7 +110,8 @@ impl<T> Default for Shared<T> {
 }
 
 impl<T> Shared<T> {
-    fn get(
+    /// The parsed form of `card`, which `read` makes the first time.
+    pub fn get(
         &mut self,
         card: &Arc<ModelCard>,
         read: impl FnOnce(&ModelCard) -> SimResult<T>,
@@ -99,6 +134,7 @@ struct Cards {
     bjts: Shared<BjtCard>,
     jfets: Shared<JfetCard>,
     mosfets: Shared<MosCard>,
+    vdmos: Shared<VdmosCard>,
 }
 
 /// The devices built so far, by type.
@@ -116,6 +152,7 @@ struct Devices {
     bjts: Vec<Bjt>,
     jfets: Vec<Jfet>,
     mosfets: Vec<Mosfet>,
+    vdmos: Vec<Vdmos>,
 }
 
 impl Devices {
@@ -133,12 +170,13 @@ impl Devices {
         push(&mut batches, self.bjts, options)?;
         push(&mut batches, self.jfets, options)?;
         push(&mut batches, self.mosfets, options)?;
+        push(&mut batches, self.vdmos, options)?;
         Ok(batches)
     }
 }
 
 /// Sets the temperature of `devices` and appends them, unless there are none.
-fn push<M: DeviceModel>(
+pub fn push<M: DeviceModel>(
     batches: &mut Vec<Box<dyn DeviceBatch>>,
     mut devices: Vec<M>,
     options: &Options,
@@ -153,7 +191,7 @@ fn push<M: DeviceModel>(
 }
 
 /// The first `N` terminals of `spec`, which must have no others.
-fn terminals<const N: usize>(spec: &ElementSpec) -> SimResult<[Unknown; N]> {
+pub fn terminals<const N: usize>(spec: &ElementSpec) -> SimResult<[Unknown; N]> {
     <[Unknown; N]>::try_from(spec.terminals.as_slice()).map_err(|_| {
         let message = format!("this element has {N} terminals, not {}", spec.terminals.len());
         device_error(&spec.name, message)
@@ -169,6 +207,7 @@ struct Builder<'a> {
 
 impl Builder<'_> {
     fn add(&mut self, spec: &ElementSpec, devices: &mut Devices) -> SimResult<()> {
+        self.layout.begin_device();
         match &spec.kind {
             ElementKind::Resistor { value } => devices.resistors.push(self.resistor(spec, *value)?),
             ElementKind::Capacitor { value } => {
@@ -191,6 +230,7 @@ impl Builder<'_> {
             ElementKind::Diode => devices.diodes.push(self.diode(spec)?),
             ElementKind::Bjt => devices.bjts.push(self.bjt(spec)?),
             ElementKind::Jfet => devices.jfets.push(self.jfet(spec)?),
+            ElementKind::Mosfet if is_vdmos(spec) => devices.vdmos.push(self.vdmos(spec)?),
             ElementKind::Mosfet => devices.mosfets.push(self.mosfet(spec)?),
             _ => self.source(spec, devices)?,
         }
@@ -291,5 +331,22 @@ impl Builder<'_> {
         let read = |card: &ModelCard| MosCard::read(&spec.name, card, nominal);
         let card = self.cards.mosfets.get(card, read)?;
         Mosfet::new(spec, terminals(spec)?, card, self.options, self.layout)
+    }
+
+    fn vdmos(&mut self, spec: &ElementSpec) -> SimResult<Vdmos> {
+        let card = required_card(spec, &vdmos::KINDS)?;
+        let card = self.cards.vdmos.get(card, |card| VdmosCard::read(&spec.name, card))?;
+        let terminals = match *spec.terminals.as_slice() {
+            [drain, gate, source] => Terminals { drain, gate, source, thermal: None },
+            [drain, gate, source, junction, case] => {
+                Terminals { drain, gate, source, thermal: Some([junction, case]) }
+            }
+            _ => {
+                let message = "a VDMOS transistor has the three nodes drain, gate and source, \
+                               and with `thermal` two more for the junction and case temperature";
+                return Err(device_error(&spec.name, message));
+            }
+        };
+        Vdmos::new(spec, terminals, card, self.options, self.layout)
     }
 }

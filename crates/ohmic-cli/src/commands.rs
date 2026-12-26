@@ -9,13 +9,13 @@ use ohmic_device::AnalysisSpec;
 use ohmic_results::read_raw;
 use ohmic_session::{BatchSettings, Loaded, Session, SourceFile, Variation};
 
-use crate::args::{CheckArgs, Common, RunArgs, SweepArgs};
+use crate::args::{CheckArgs, Common, Device, RunArgs, SweepArgs};
 use crate::console::Console;
 use crate::failure::{Failure, INVALID, SIMULATION, SUCCESS};
 use crate::json::Json;
 use crate::report::Report;
 use crate::script::{After, ScriptRun};
-use crate::{output, points, script, summary};
+use crate::{device, output, points, script, summary};
 
 /// A netlist that compiled, with what was said about it.
 struct Netlist {
@@ -100,6 +100,11 @@ pub(crate) fn run(args: &RunArgs, console: &mut Console) -> Result<u8, Failure> 
         let points = netlist.session.step_points()?;
         return simulate(common, &netlist, &points, false, &cancel, console);
     };
+    if common.device == Some(Device::Gpu) {
+        return Err(Failure::usage(
+            "`--device gpu` cannot run the `.control` script; leave it out with --no-script",
+        ));
+    }
     // A script can do without a circuit, but not with a wrong one.
     let netlist = if ohmic_control::is_empty(&opened.1) {
         None
@@ -142,9 +147,18 @@ fn simulate(
     let scattering = session.analyses().iter().map(AnalysisSpec::name);
     let scattering = scattering.filter(|name| *name == "sp" && is_selected(name)).count();
     output::check_touchstone(common, scattering * points.len())?;
+    if common.device == Some(Device::Gpu) {
+        session.check_solver(&analyses)?;
+    }
+    let solver = device::open(common.device)?;
     let progress = console.progress();
-    let settings =
-        BatchSettings { jobs: common.jobs, analyses: &analyses, cancel, observer: &progress };
+    let settings = BatchSettings {
+        jobs: common.jobs,
+        analyses: &analyses,
+        cancel,
+        observer: &progress,
+        solver: solver.as_deref(),
+    };
     let sweep = !matches!(points, [only] if only.is_nominal());
     let mut report = Report::new(
         common,

@@ -100,11 +100,17 @@ impl OutsideModels {
         warnings: &mut Vec<BuildWarning>,
     ) -> SimResult<Vec<Box<dyn DeviceBatch>>> {
         let is_outside = |spec: &ElementSpec| matches!(spec.kind, ElementKind::Outside);
-        if !elements.iter().any(is_outside) {
+        let is_bsim = |spec: &ElementSpec| {
+            matches!(spec.kind, ElementKind::Mosfet)
+                && spec.model.as_ref().is_some_and(|card| ohmic_bsim::is_bsim(card))
+        };
+        if !elements.iter().any(|spec| is_outside(spec) || is_bsim(spec)) {
             return ohmic_models::build(elements, options, layout, warnings);
         }
-        let (outside, built_in): (Vec<_>, Vec<_>) = elements.iter().cloned().partition(is_outside);
+        let (outside, rest): (Vec<_>, Vec<_>) = elements.iter().cloned().partition(is_outside);
+        let (bsim, built_in): (Vec<_>, Vec<_>) = rest.into_iter().partition(is_bsim);
         let mut batches = ohmic_models::build(&built_in, options, layout, warnings)?;
+        batches.extend(ohmic_bsim::build(&bsim, options, layout, warnings)?);
         for library in &self.libraries {
             let kinds = library.kinds();
             let own = |spec: &&ElementSpec| {

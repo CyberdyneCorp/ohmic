@@ -69,6 +69,11 @@ pub(crate) struct Elaborator {
     /// Step and stop time of `.tran`, which waveform defaults use.
     pub(crate) transient: Option<(f64, f64)>,
     pub(crate) has_noise_sources: bool,
+    /// Whether the bin of a BSIM4 transistor follows from the width of one
+    /// finger: `.options wnflag`.
+    pub(crate) bins_by_finger: bool,
+    /// See [`Deck::written`](crate::Deck::written). Sources only.
+    pub(crate) written: HashMap<(String, String), Vec<f64>>,
     /// Whether an element was left out because of an error. References to
     /// missing elements and nodes are then not worth reporting.
     pub(crate) incomplete: bool,
@@ -95,6 +100,8 @@ impl Elaborator {
             requests: Requests::default(),
             transient: None,
             has_noise_sources: false,
+            bins_by_finger: false,
+            written: HashMap::new(),
             incomplete,
             depth: 0,
             instances: 0,

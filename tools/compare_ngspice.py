@@ -118,11 +118,16 @@ def oscillator_error(signal, ours, theirs):
 NUMBER = re.compile(r"[-+]?\d+(?:\.\d*)?(?:e[-+]?\d+)?", re.I)
 
 
-def script_error(source, ohmic, ngspice):
+def run(command, folder):
+    """Run in `folder`, because the BSIM code of ngspice leaves files where it runs."""
+    return subprocess.run(command, capture_output=True, text=True, timeout=60, cwd=folder)
+
+
+def script_error(source, ohmic, ngspice, folder):
     """Look for every line that Ohmic prints in the output of ngspice."""
     printed = []
     for command in ([ohmic, "run", source], [ngspice, "-b", source]):
-        done = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        done = run(command, folder)
         printed.append([" ".join(line.split()) for line in done.stdout.splitlines() if line.strip()])
     ours, theirs = printed
     if not ours:
@@ -214,7 +219,7 @@ def run_deck(source, ohmic, ngspice, folder):
         return source.name, None, "the script needs `pss`, which ngspice lacks"
     requests = (".op", ".dc", ".ac", ".tran", ".noise", ".tf", ".sens", ".pz", ".sp", ".disto")
     if ".control" in map(str.lower, lines) and not any(line.lower().startswith(requests) for line in lines):
-        return source.name, *script_error(source, ohmic, ngspice)
+        return source.name, *script_error(source.resolve(), ohmic, ngspice, folder)
     # Decks in different directories may share a name.
     folder = tempfile.mkdtemp(dir=folder)
     deck = Path(folder) / source.name
@@ -223,7 +228,7 @@ def run_deck(source, ohmic, ngspice, folder):
     for program in ("ohmic", "ngspice"):
         out = Path(folder) / f"{deck.stem}.{program}.raw"
         command = [ohmic, "run", "-q", "-o", out, deck] if program == "ohmic" else [ngspice, "-b", "-r", out, deck]
-        done = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        done = run(command, folder)
         if not out.exists() or out.stat().st_size == 0:
             return deck.name, None, f"{program} gave no results: {(done.stderr or done.stdout).strip()[-200:]}"
         outputs.append(read_raw(out))
@@ -248,14 +253,15 @@ def main():
     parser.add_argument("--ohmic", required=True)
     parser.add_argument("--limit", type=float, default=0.01, help="largest error, as a share of the signal range")
     args = parser.parse_args()
-    ngspice = os.environ.get("NGSPICE") or shutil.which("ngspice")
+    ngspice = shutil.which(os.environ.get("NGSPICE") or "ngspice")
     if not ngspice:
         print("ngspice was not found; set NGSPICE", file=sys.stderr)
         return 2
+    ngspice, ohmic = str(Path(ngspice).resolve()), str(Path(args.ohmic).resolve())
     decks = args.decks or sorted(Path("examples").rglob("*.cir"))
     failed = 0
     with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor() as pool:
-        for name, results, reason in pool.map(lambda d: run_deck(d, args.ohmic, ngspice, folder), decks):
+        for name, results, reason in pool.map(lambda d: run_deck(d, ohmic, ngspice, folder), decks):
             if results is None:
                 failed += reason.startswith("ohmic")
                 print(f"{'FAIL' if reason.startswith('ohmic') else 'skip'}  {name}: {reason}")

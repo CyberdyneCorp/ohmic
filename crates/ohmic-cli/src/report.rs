@@ -1,5 +1,6 @@
 //! Collects the outcomes of a run and writes them as asked.
 
+use std::collections::BTreeMap;
 use std::io::Write;
 
 use ohmic_base::{Diagnostic, SimError, SimResult, SimWarning};
@@ -29,6 +30,8 @@ pub(crate) struct Report<'a> {
     sweep: bool,
     /// Whether `--analysis` leaves some analyses out.
     selective: bool,
+    /// Finished analyses by the device that solved them, if `--device` was given.
+    devices: Option<BTreeMap<String, usize>>,
     rows: Vec<SweepRow>,
     /// Diagnostics shown so far: every point of a sweep repeats most of them.
     shown: Vec<Diagnostic>,
@@ -74,6 +77,7 @@ impl<'a> Report<'a> {
             json: common.json.then(Vec::new),
             sweep,
             selective: !common.analysis.is_empty(),
+            devices: common.device.map(|_| BTreeMap::new()),
             rows: Vec::new(),
             shown,
             unsaved: Vec::new(),
@@ -87,6 +91,11 @@ impl<'a> Report<'a> {
     /// Takes in one point.
     pub(crate) fn add(&mut self, mut outcome: PointOutcome) -> SimResult<()> {
         self.show_problems(&outcome);
+        if let Some(devices) = &mut self.devices {
+            for analysis in outcome.analyses.iter().filter(|analysis| analysis.error.is_none()) {
+                *devices.entry(summary::device(analysis).to_owned()).or_default() += 1;
+            }
+        }
         // A name is lost only when no table that it concerns has it.
         let (mut missing, mut tables) = (Vec::new(), Vec::new());
         for analysis in &mut outcome.analyses {
@@ -241,6 +250,9 @@ impl<'a> Report<'a> {
                 }
             }
             text.flush()?;
+        }
+        for (device, count) in self.devices.iter().flatten() {
+            self.console.note(&format!("finished analyses solved by {device}: {count}"));
         }
         self.console.model_messages();
         let code = self.exit_code();

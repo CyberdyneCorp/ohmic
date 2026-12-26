@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use num_complex::Complex64;
 use ohmic_base::{CancelToken, MatrixSlot, SimError, SimResult, StateSlot, Unknown};
-use ohmic_device::{DeviceModel, EvalContext, Layout, NoiseSource, Options, Stamps};
+use ohmic_device::{DeviceModel, EvalContext, InducedNoise, Layout, NoiseSource, Options, Stamps};
 
 use crate::net::Net;
 
@@ -82,6 +82,7 @@ pub(crate) struct Resistor {
     resistance: f64,
     pub(crate) coefficient: f64,
     pub(crate) flicker: f64,
+    pub(crate) induced: Option<InducedNoise>,
     temperature: f64,
 }
 
@@ -114,6 +115,7 @@ impl DeviceModel for Resistor {
             white: 4.0 * BOLTZMANN * self.temperature / self.value(),
             flicker: self.flicker,
             exponent: 1.0,
+            induced: self.induced,
         });
     }
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
@@ -370,6 +372,7 @@ impl Net {
             resistance,
             coefficient: 0.0,
             flicker: 0.0,
+            induced: None,
             temperature: 300.15,
         }
     }

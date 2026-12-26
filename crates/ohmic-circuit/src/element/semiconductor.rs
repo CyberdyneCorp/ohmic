@@ -1,7 +1,7 @@
 //! `D`, `Q`, `J`, `M`, `S` and `W`.
 
 use ohmic_base::Unknown;
-use ohmic_device::{ElementKind, ParamValue};
+use ohmic_device::{ElementKind, ModelCard, ParamValue};
 use ohmic_syntax::Word;
 
 use super::{Accepted, Parts};
@@ -58,8 +58,8 @@ fn shape(letter: char) -> Shape {
         },
         _ => Shape {
             kind: ElementKind::Mosfet,
-            nodes: (4, 4),
-            models: &["nmos", "pmos"],
+            nodes: (3, 5),
+            models: &["nmos", "pmos", "vdmosn", "vdmosp"],
             accepted: Accepted {
                 numbers: &[
                     "l", "w", "ad", "as", "pd", "ps", "nrd", "nrs", "m", "icvds", "icvgs", "icvbs",
@@ -71,6 +71,18 @@ fn shape(letter: char) -> Shape {
             has_area: false,
         },
     }
+}
+
+/// What an `M` element with a power MOSFET model accepts.
+const POWER: Accepted = Accepted {
+    numbers: &["m", "icvds", "icvgs", "temp", "dtemp"],
+    lists: &["ic"],
+    flags: &["off", "thermal"],
+};
+
+/// Whether the model is a vertical power MOSFET.
+fn is_power(model: &ModelCard) -> bool {
+    matches!(model.kind.as_str(), "vdmosn" | "vdmosp")
 }
 
 const SWITCH: Accepted = Accepted { numbers: &[], lists: &[], flags: &["on", "off"] };
@@ -86,13 +98,27 @@ impl Elaborator {
             terminals.push(node);
         }
         let model = self.next_word(&mut parts)?;
-        let model = self.scopes.model(parts.scope, &model, models)?;
+        let model = if parts.letter == 'm' {
+            self.transistor_model(&parts, &model, models)?
+        } else {
+            self.scopes.model(parts.scope, &model, models)?
+        };
         let area = match parts.args.positional.peek(0).cloned() {
             Some(value) if has_area && self.scopes.is_numeric(parts.scope, &value) => {
                 parts.args.positional.next();
                 Some(self.scopes.number(parts.scope, &value)?)
             }
             _ => None,
+        };
+        if parts.letter == 'm' {
+            self.check_nodes(&parts, count, &model)?;
+        }
+        let accepted = match ohmic_bsim::instance_names(&model) {
+            Some(names) => {
+                Accepted { numbers: names.numbers, lists: names.lists, flags: names.flags }
+            }
+            None if is_power(&model) => POWER,
+            None => accepted,
         };
         let mut params = self.params(&mut parts, &accepted)?;
         if let Some(area) = area {
@@ -114,7 +140,35 @@ impl Elaborator {
             let word = parts.args.positional.word(*index);
             word.is_some_and(|word| self.scopes.has_model(parts.scope, word))
         };
-        (fewest..=most).rev().find(is_model).unwrap_or(fewest)
+        // An `M` element has four nodes unless its model is a power MOSFET, so
+        // that is where a model that is missing or in bins should be.
+        let usual = if parts.letter == 'm' && parts.args.positional.len() > 4 { 4 } else { fewest };
+        (fewest..=most).rev().find(is_model).unwrap_or(usual)
+    }
+
+    /// Reports an `M` element whose number of nodes does not fit its model.
+    fn check_nodes(&mut self, parts: &Parts<'_>, count: usize, model: &ModelCard) -> Option<()> {
+        let is_thermal = parts.args.positional.iter().any(
+            |value| matches!(value, ohmic_syntax::Value::Word(word) if word.text == "thermal"),
+        );
+        let needs = match (is_power(model), is_thermal) {
+            (false, _) if count == 4 => return Some(()),
+            (false, _) => "four nodes: drain, gate, source and bulk",
+            (true, false) if count == 3 => return Some(()),
+            (true, false) => {
+                "three nodes: drain, gate and source; two more for the junction and case \
+                 temperature need the word `thermal` after the model"
+            }
+            (true, true) if count == 5 => return Some(()),
+            (true, true) => {
+                "five nodes with `thermal`: drain, gate, source, junction temperature and case \
+                 temperature"
+            }
+        };
+        let kind = if is_power(model) { "vdmos" } else { &model.kind };
+        let message = format!("a transistor of type `{kind}` needs {needs}");
+        self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
+        None
     }
 
     /// `S` and `W`.

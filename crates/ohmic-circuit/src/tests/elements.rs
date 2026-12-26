@@ -212,6 +212,22 @@ fn semiconductors_and_switches() {
 }
 
 #[test]
+fn power_transistors_have_three_nodes_or_five() {
+    let deck = clean(
+        ".model a vdmos nchan vto=3\n.model b vdmos(kp=2 pchan vto=-3)\n.model c vdmosp\n\
+         .model e vdmos\nM1 d g s a m=2 off\nM2 d g s b ic=(1,2)\nM3 d g s c\nM4 d g s e temp=50\n\
+         M5 d g s j k a thermal\nR1 d g 1\nR2 s g 1\nR3 j k 1\nR4 g 0 1\nR5 j 0 1",
+    );
+    let kind = |name: &str| deck.spec(name).model.as_ref().unwrap().kind.clone();
+    assert_eq!(["m1", "m2", "m3", "m4"].map(kind), ["vdmosn", "vdmosp", "vdmosp", "vdmosn"]);
+    assert_eq!(show(&deck.spec("m2").model.as_ref().unwrap().params), "kp=2 vto=-3");
+    assert_eq!(deck.terminals("m1"), ["d", "g", "s"]);
+    assert_eq!(show(&deck.spec("m1").params), "m=2 off=1");
+    assert_eq!(deck.terminals("m5"), ["d", "g", "s", "j", "k"]);
+    assert_eq!(show(&deck.spec("m5").params), "thermal=1");
+}
+
+#[test]
 fn a_node_may_share_the_name_of_a_model() {
     let deck = clean(".model sub d\n.model q npn\nQ1 c b 0 sub q\nR1 c b 1\nR2 sub b 1");
     assert_eq!(deck.terminals("q1"), ["c", "b", "0", "sub"]);
@@ -248,4 +264,19 @@ fn every_noise_source_has_its_own_values() {
     };
     assert!(matches!(waveform("v1"), Some(Waveform::Random { .. })));
     assert_ne!(waveform("v1"), waveform("v2"));
+}
+
+/// Reading the parameters again for every element made large netlists slow.
+#[test]
+fn the_numbers_of_a_shared_model_are_read_once() {
+    let mut text = ".model n nmos(vto=0.7 kp=1u)\n.model p pmos(vto=-0.7)\n".to_owned();
+    for at in 0..50 {
+        text += &format!("M{at} d g 0 0 n\nM{at}p d g 0 0 p\n");
+    }
+    let compiled = clean(&text);
+    let specs: Vec<_> = compiled.elaborator.drafts.into_iter().map(|draft| draft.spec).collect();
+    let mut found = model_numbers(&specs);
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    let entry = |model: &str, name: &str, value| ((model.to_owned(), name.to_owned()), vec![value]);
+    assert_eq!(found, [entry("n", "kp", 1e-6), entry("n", "vto", 0.7), entry("p", "vto", -0.7)]);
 }

@@ -16,6 +16,9 @@ impl Interpreter<'_> {
         let window = self.window(Window::Rectangular);
         let simulator = &mut *self.simulator;
         let mut devices = |device: &str, quantity: &str| {
+            if let Some(numbers) = simulator.written(device, quantity) {
+                return Ok(Vector::real(numbers));
+            }
             // Without `save`, ngspice keeps the last value only.
             let values = simulator.device(device, quantity)?;
             let last = values.last().copied().ok_or("there are no results yet")?;

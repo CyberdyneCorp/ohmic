@@ -11,7 +11,7 @@ use crate::dual::Dual;
 
 /// The matrix entries of a centre node and the `N` nodes around it.
 #[derive(Clone, Debug)]
-pub(crate) struct Star<const N: usize> {
+pub struct Star<const N: usize> {
     centre: Unknown,
     points: [Unknown; N],
     /// Entries of each point by every point.
@@ -56,7 +56,7 @@ impl<const N: usize> Row<N> {
 /// between two points, or large slopes that cancel in one flow, would leave
 /// rounding errors where nothing flows.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Totals<const N: usize> {
+pub struct Totals<const N: usize> {
     points: [Row<N>; N],
     centre: Row<N>,
     /// The step along which every flow is continued, if there is one.
@@ -66,7 +66,7 @@ pub(crate) struct Totals<const N: usize> {
 impl<const N: usize> Totals<N> {
     /// No flows yet. Those added are continued to first order from where the
     /// device was evaluated, `offset` away from the voltages of the solver.
-    pub(crate) fn new(offset: &[f64; N]) -> Self {
+    pub fn new(offset: &[f64; N]) -> Self {
         Self {
             points: [Row::ZERO; N],
             centre: Row::ZERO,
@@ -84,21 +84,21 @@ impl<const N: usize> Totals<N> {
     }
 
     /// Adds a flow from a point to the centre.
-    pub(crate) fn add_to_centre(&mut self, from: usize, flow: Dual<N>) {
+    pub fn add_to_centre(&mut self, from: usize, flow: Dual<N>) {
         let row = self.row(flow);
         self.points[from].add(&row);
         self.centre.subtract(&row);
     }
 
     /// Adds a flow from the centre to a point.
-    pub(crate) fn add_from_centre(&mut self, to: usize, flow: Dual<N>) {
+    pub fn add_from_centre(&mut self, to: usize, flow: Dual<N>) {
         let row = self.row(flow);
         self.points[to].subtract(&row);
         self.centre.add(&row);
     }
 
     /// Adds a flow from one point to another.
-    pub(crate) fn add_between(&mut self, from: usize, to: usize, flow: Dual<N>) {
+    pub fn add_between(&mut self, from: usize, to: usize, flow: Dual<N>) {
         let row = self.row(flow);
         self.points[from].add(&row);
         self.points[to].subtract(&row);
@@ -108,7 +108,7 @@ impl<const N: usize> Totals<N> {
 impl<const N: usize> Star<N> {
     /// Reserves the entries of every pair of nodes. The controls of the device
     /// are the voltages of `points` above `centre`.
-    pub(crate) fn new(layout: &mut dyn Layout, centre: Unknown, points: [Unknown; N]) -> Self {
+    pub fn new(layout: &mut dyn Layout, centre: Unknown, points: [Unknown; N]) -> Self {
         Self {
             centre,
             points,
@@ -122,17 +122,17 @@ impl<const N: usize> Star<N> {
 
     /// Like [`Self::new`], but the controls are the voltages of `centre` above
     /// `points`.
-    pub(crate) fn reversed(layout: &mut dyn Layout, centre: Unknown, points: [Unknown; N]) -> Self {
+    pub fn reversed(layout: &mut dyn Layout, centre: Unknown, points: [Unknown; N]) -> Self {
         Self { sense: -1.0, ..Self::new(layout, centre, points) }
     }
 
     /// Adds static currents. `polarity` is -1 for the p-type twin of a device.
-    pub(crate) fn currents(&self, out: &mut Stamps<'_>, polarity: f64, totals: &Totals<N>) {
+    pub fn currents(&self, out: &mut Stamps<'_>, polarity: f64, totals: &Totals<N>) {
         self.add(out.f, out.g, polarity, totals);
     }
 
     /// Adds charges in the same way.
-    pub(crate) fn charges(&self, out: &mut Stamps<'_>, polarity: f64, totals: &Totals<N>) {
+    pub fn charges(&self, out: &mut Stamps<'_>, polarity: f64, totals: &Totals<N>) {
         self.add(out.q, out.c, polarity, totals);
     }
 

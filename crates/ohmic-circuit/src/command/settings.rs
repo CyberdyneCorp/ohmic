@@ -1,11 +1,12 @@
 //! `.options`, `.temp` and `.global`.
 
 use ohmic_device::{GateChargeModel, Integration};
-use ohmic_syntax::{Arg, Command, Statement, Value, Word};
+use ohmic_syntax::{Arg, Command, Statement, Value, Word, parse_number};
 
 use crate::CELSIUS;
 use crate::args::Flat;
 use crate::code;
+use crate::draws::Seed;
 use crate::elaborate::Elaborator;
 use crate::scope::ScopeId;
 
@@ -53,7 +54,7 @@ const IGNORED: [&str; 45] = [
     "pivtol",
     "rshunt",
     "savecurrents",
-    "seed",
+    "seedinfo",
     "sparse",
     "srcsteps",
 ];
@@ -61,6 +62,7 @@ const IGNORED: [&str; 45] = [
 impl Elaborator {
     /// Applies the settings among the statements of the main circuit.
     pub(crate) fn settings(&mut self, scope: ScopeId, active: &[&Statement]) {
+        self.set_seed(active);
         for statement in active {
             let Statement::Command(command) = statement else { continue };
             match command.name.text.as_str() {
@@ -90,9 +92,11 @@ impl Elaborator {
     fn set_option(&mut self, scope: ScopeId, name: &Word, values: &[Value]) {
         let option = name.text.as_str();
         match option {
+            // It was set before any expression was evaluated.
+            "seed" => return,
             "method" | "moscharge" => return self.set_choice(name, values),
             "reltol" | "abstol" | "vntol" | "chgtol" | "trtol" | "gmin" | "itl1" | "itl2"
-            | "itl4" | "maxord" | "temp" | "tnom" => {}
+            | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" => {}
             _ if IGNORED.contains(&option) => {
                 let message = format!("the option `{option}` has no effect here");
                 return self.scopes.warn(code::OPTION_IGNORED, message, name.span);
@@ -115,11 +119,16 @@ impl Elaborator {
             }
             // Without conductance across junctions the circuit may still be fine.
             "gmin" => (number < 0.0).then_some("zero or more"),
+            "wnflag" => (!is_whole(number, 0.0, 1.0)).then_some("0 or 1"),
             _ => (number <= 0.0).then_some("greater than zero"),
         };
         if let Some(rule) = problem {
             let message = format!("the option `{option}` is {number}, but it must be {rule}");
             return self.scopes.error(code::BAD_VALUE, message, value.span());
+        }
+        if option == "wnflag" {
+            self.bins_by_finger = number != 0.0;
+            return;
         }
         let options = &mut self.options;
         match option {
@@ -135,6 +144,36 @@ impl Elaborator {
             "maxord" => options.max_order = number as u32,
             "temp" => options.temperature = number + CELSIUS,
             _ => options.nominal_temperature = number + CELSIUS,
+        }
+    }
+
+    /// Reads `.options seed=5`, which every random function starts from.
+    fn set_seed(&mut self, active: &[&Statement]) {
+        let options = active.iter().filter_map(|statement| match statement {
+            Statement::Command(command)
+                if matches!(command.name.text.as_str(), "options" | "option" | "opt") =>
+            {
+                Some(command.args.iter())
+            }
+            _ => None,
+        });
+        for arg in options.flatten() {
+            let (name, values) = match arg {
+                Arg::Assign(key, values) if key.name.text == "seed" => (&key.name, &values[..]),
+                Arg::Value(Value::Word(word)) if word.text == "seed" => (word, &[][..]),
+                _ => continue,
+            };
+            let number = match values {
+                [Value::Word(word)] => parse_number(&word.text),
+                _ => None,
+            };
+            match number.filter(|number| is_whole(*number, 0.0, 1e15)) {
+                Some(number) => self.scopes.seed = Seed::fixed(number as u64),
+                None => {
+                    let message = "the option `seed` needs a whole number, such as `seed=5`";
+                    self.scopes.error(code::BAD_VALUE, message, name.span);
+                }
+            }
         }
     }
 

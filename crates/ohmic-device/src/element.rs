@@ -58,12 +58,38 @@ impl ParamSet {
 pub struct ModelCard {
     /// Model name.
     pub name: String,
-    /// Model type: `d`, `npn`, `pnp`, `nmos`, `pmos`, `njf`, `pjf`, `sw`, `csw`, `r`, `c`, `l`,
-    /// that of a code model, such as `d_inverter`, or the name of a model from an
-    /// [outside library](crate::outside).
+    /// Model type: `d`, `npn`, `pnp`, `nmos`, `pmos`, `vdmosn`, `vdmosp`, `njf`, `pjf`, `sw`,
+    /// `csw`, `r`, `c`, `l`, that of a code model, such as `d_inverter`, or the name of a model
+    /// from an [outside library](crate::outside).
     pub kind: String,
     /// Parameters, `level` included.
     pub params: ParamSet,
+    /// The sizes this card is for, when an element got it as one bin of a model.
+    pub bin: Option<SizeBin>,
+}
+
+/// The range of channel sizes that one card of a binned MOS model is for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SizeBin {
+    /// Least and greatest length in metres: `lmin` and `lmax`.
+    pub length: [f64; 2],
+    /// Least and greatest width in metres: `wmin` and `wmax`.
+    pub width: [f64; 2],
+}
+
+impl SizeBin {
+    /// How far past an edge a size still belongs to the bin, in metres. This is
+    /// the tolerance of ngspice.
+    const TOLERANCE: f64 = 1e-9;
+
+    /// Whether a channel of this size belongs to the bin.
+    #[must_use]
+    pub fn holds(&self, length: f64, width: f64) -> bool {
+        let within = |size: f64, [least, greatest]: [f64; 2]| {
+            size >= least - Self::TOLERANCE && size <= greatest + Self::TOLERANCE
+        };
+        within(length, self.length) && within(width, self.width)
+    }
 }
 
 /// The time dependence of an independent source, with defaults filled in.
@@ -179,7 +205,8 @@ pub enum ElementKind {
     Bjt,
     /// `J`: drain, gate, source.
     Jfet,
-    /// `M`: drain, gate, source, bulk.
+    /// `M`: drain, gate, source, bulk. With a model of type `vdmosn` or `vdmosp`: drain, gate,
+    /// source and optionally the thermal nodes junction and case.
     Mosfet,
     /// `N`: terminals in the order of a model from an [outside library](crate::outside).
     Outside,

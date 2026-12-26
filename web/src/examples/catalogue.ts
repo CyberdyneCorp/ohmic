@@ -1,0 +1,100 @@
+/**
+ * What the examples of the repository show. The decks themselves come from
+ * `examples/`; a test checks that every deck has a line here.
+ */
+
+export type ExampleGroup =
+  | "First steps"
+  | "Devices"
+  | "Analyses"
+  | "Amplifiers"
+  | "Periodic steady states"
+  | "Oscillators";
+
+type Entry = [path: string, summary: string];
+
+export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
+  [
+    "First steps",
+    [
+      ["divider.cir", "Two resistors and an operating point: the simplest useful netlist."],
+      ["rc_step.cir", "A step charges a capacitor. Measures the time constant and the rise time."],
+      ["rlc_resonance.cir", "The peak of a series resonance, and its quality factor."],
+      ["rectifier.cir", "A diode and a capacitor turn a 50 Hz sine into DC. Measures the ripple."],
+    ],
+  ],
+  [
+    "Devices",
+    [
+      ["common_emitter.cir", "Bias point and frequency response of a transistor stage."],
+      ["cmos_inverter.cir", "Transfer curve, switching point and delays of two MOSFETs."],
+      ["bsim3_inverter.cir", "Delays of an inverter with BSIM3 transistors."],
+      ["bsim4_inverter.cir", "The same with BSIM4, for a shorter channel."],
+      ["binned_transistor.cir", "The size of a transistor selects its card among several bins."],
+      ["power_switch.cir", "A power MOSFET switches a load and heats itself."],
+      ["mixed_oscillator.cir", "A digital trigger, an inverter and a flip-flop around an analog RC."],
+      ["envelope_detector.cir", "Code models make, modulate and rectify a carrier, and find its envelope."],
+      ["saturating_transformer.cir", "Two windings on an iron core that saturates, from magnetic code models."],
+    ],
+  ],
+  [
+    "Analyses",
+    [
+      ["noise.cir", "Thermal noise of a resistor, by frequency and in total."],
+      ["distortion.cir", "Harmonics of a transistor stage from a transient, with .four."],
+      ["filter_poles.cir", "The poles of a third-order Butterworth filter, with .pz."],
+      ["filter_ports.cir", "S-parameters of the same filter between two 50 ohm ports."],
+      [
+        "monte_carlo_filter.cir",
+        "A filter whose parts have tolerances. The page runs the nominal values; the spread needs the command line.",
+      ],
+    ],
+  ],
+  [
+    "Amplifiers",
+    [
+      ["amplifiers/common_emitter.cir", "Voltage gain with an inverted output, biased by a divider."],
+      ["amplifiers/common_collector.cir", "The emitter follower: a gain near one and a low output resistance."],
+      ["amplifiers/common_base.cir", "Input at the emitter, for a wide bandwidth."],
+      ["amplifiers/cascode.cir", "Two stacked transistors avoid the Miller effect."],
+      ["amplifiers/darlington.cir", "Two transistors in a row multiply their current gains."],
+      ["amplifiers/differential_pair.cir", "Amplifies the difference of two inputs, with a mirror as load."],
+      ["amplifiers/push_pull.cir", "A class AB output stage that drives 100 ohms."],
+      ["amplifiers/jfet_common_source.cir", "A JFET stage with a very high input resistance."],
+      ["amplifiers/bipolar_opamp.cir", "Three stages from ten transistors, closed to a gain of -10."],
+      ["amplifiers/cmos_two_stage_opamp.cir", "Eight MOSFETs with Miller compensation, as a follower."],
+    ],
+  ],
+  [
+    "Periodic steady states",
+    [
+      ["periodic/slow_bias.cir", "An amplifier without the wait for its slow bias, by .pss and .hb."],
+      ["periodic/compression.cir", "How the gain shrinks as the signal grows, with .hb."],
+      ["periodic/mixer.cir", "A diode mixes two tones down, with .hb."],
+      ["periodic/tuned_oscillator.cir", "The frequency and swing of an LC oscillator, without its start."],
+    ],
+  ],
+  [
+    "Oscillators",
+    [
+      ["oscillators/astable.cir", "Two transistors switch each other on and off."],
+      ["oscillators/phase_shift.cir", "Three RC sections turn the phase by 180 degrees."],
+      ["oscillators/wien_bridge.cir", "A clean sine from RC parts; two diodes hold the amplitude."],
+      ["oscillators/colpitts.cir", "A coil with a capacitive divider that feeds back."],
+      ["oscillators/clapp.cir", "A Colpitts whose frequency a small series capacitor sets."],
+      ["oscillators/hartley.cir", "A JFET with a tapped coil."],
+      ["oscillators/armstrong.cir", "A second, coupled coil feeds back."],
+      ["oscillators/cross_coupled_lc.cir", "Two MOSFETs drive a resonator at gigahertz, as in radio chips."],
+      ["oscillators/bsim3_ring.cir", "A ring of inverters with BSIM3 transistors."],
+      ["oscillators/bsim4_ring.cir", "A ring of inverters with BSIM4 transistors."],
+      ["oscillators/pierce_crystal.cir", "A CMOS inverter with a 10 MHz crystal, as in every microcontroller."],
+      ["oscillators/colpitts_crystal.cir", "The crystal takes the place of the coil."],
+    ],
+  ],
+];
+
+/** Decks that the page cannot run, and why. */
+export const ELSEWHERE: Record<string, string> = {
+  "script_load_sweep.cir": "Only the command line program runs .control scripts.",
+  "script_tuning.cir": "Only the command line program runs .control scripts.",
+};

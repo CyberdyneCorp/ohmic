@@ -1,16 +1,19 @@
 //! Newton iteration, integration and circuit analyses.
 //!
 //! The engine solves `f(x) + dq(x)/dt = 0` for the devices of an
-//! [`ohmic_device::Circuit`]. [`run`] carries out an analysis. Crates with
+//! [`ohmic_device::Circuit`]. [`run`] runs any analysis. For many small circuits,
+//! [`solve_operating_points`] solves the operating points together. Crates with
 //! analyses of their own build them from the parts in [`toolkit`].
 
 mod ac;
+mod batch;
 mod breakpoints;
 mod curvature;
 mod dc;
 mod disto;
 mod eigen;
 mod evaluate;
+mod floating;
 mod frequency;
 mod integrate;
 mod linear;
@@ -29,6 +32,7 @@ mod solver;
 mod sp;
 mod stepper;
 mod tf;
+mod thermostat;
 pub mod toolkit;
 mod tran;
 
@@ -36,6 +40,10 @@ use ohmic_base::{SimError, SimResult, SimWarning};
 use ohmic_device::{AnalysisSpec, Circuit, DcSweep, FrequencySweep};
 use ohmic_results::{Observer, Progress, Run};
 
+pub use batch::{
+    DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS, OperatingPoint, check_batch,
+    solve_operating_points, write_operating_point,
+};
 pub use dc::Recompile;
 
 /// Whether `.noise` over these frequencies has totals, which takes two of them.

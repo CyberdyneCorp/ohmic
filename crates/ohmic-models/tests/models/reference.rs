@@ -121,6 +121,10 @@ references! {
     mos: TOLERANCE,
     mos_charge: TOLERANCE,
     mos_junction: TOLERANCE,
+    vdmos: TOLERANCE,
+    vdmos_charge: TOLERANCE,
+    vdmos_heat: TOLERANCE,
+    vdmos_noise: TOLERANCE,
     noise: TOLERANCE,
     noise_laws: TOLERANCE,
 }

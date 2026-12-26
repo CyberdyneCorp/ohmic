@@ -107,8 +107,13 @@ fn a_cancelled_sweep_leaves_no_table_of_a_steady_state() {
     for name in ["pss", "hb"] {
         let cancel = CancelToken::default();
         let (observer, analyses) = (Impatient(&cancel), [name.to_owned()]);
-        let settings =
-            BatchSettings { jobs: 1, analyses: &analyses, cancel: &cancel, observer: &observer };
+        let settings = BatchSettings {
+            jobs: 1,
+            analyses: &analyses,
+            solver: None,
+            cancel: &cancel,
+            observer: &observer,
+        };
         let points = session.run_all(&settings).unwrap();
         assert_eq!(points.len(), 4);
         for point in &points {

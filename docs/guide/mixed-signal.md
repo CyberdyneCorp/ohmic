@@ -1,6 +1,6 @@
 # Digital parts and code models
 
-`A` elements bring digital gates, bridges between digital and analog nodes, and a few analog blocks. Names,
+`A` elements bring digital gates, bridges between digital and analog nodes, and analog blocks. Names,
 ports and parameters are those of XSPICE in ngspice.
 
 ```spice deck
@@ -35,9 +35,16 @@ A5 [a ~b]  pulse gate
 | `%v a`, `%vd(a b)` | The voltage of a node, or between two |
 | `%i a`, `%id(a b)` | A current from the node through the device to ground, or to the second node |
 | `%vnam v1` | An input that reads the current of a voltage source |
+| `%g a`, `%gd(a b)` | A port that reads the voltage to ground, or between two nodes, and sets the current there |
+| `%h a`, `%hd(a b)` | A port that reads the current and sets the voltage |
 
 A `%` applies up to the end of its port. Without one, digital ports use digital nodes and analog ports use
-voltages.
+voltages; where the tables name another type, that one is the default.
+
+A subcircuit with a multiplier, as in `X1 a cell m=2`, cannot contain a port of the types `%i`, `%id`, `%g`, `%gd`,
+`%h` or `%hd`. This is an error, since the current would have to be multiplied. It leaves out `aswitch`, `pswitch`,
+`ilimit`, `zener`, `lcouple`, `core`, `capacitoric` and `inductoric`, which always have such a port. Write several `X`
+elements instead.
 
 A node is digital or analog, never both. To connect the two sides use an `adc_bridge` or `dac_bridge`.
 Expressions cannot read digital nodes.
@@ -94,21 +101,104 @@ The letters are `s`, `r`, `z` and `u` for the four strengths.
 
 ## Analog models
 
+Inputs take `%v`, `%vd`, `%i`, `%id` or `%vnam`, and outputs `%v`, `%vd`, `%i` or `%id`, unless a type is named.
+All models work in every analysis. For small signals each has the slope that it has at the operating point.
+
+### Arithmetic
+
 | Model | Ports | Output |
 | --- | --- | --- |
 | `gain` | in, out | `gain * (in + in_offset) + out_offset` |
 | `summer` | [in], out | `out_gain * sum(in_gain * (in + in_offset)) + out_offset`, with lists such as `in_gain=[1 -1]` |
+| `mult` | [in], out | The same with a product instead of the sum |
+| `divide` | num, den, out | `out_gain * num_gain * (num + num_offset) / (den_gain * (den + den_offset)) + out_offset`. The divisor keeps a distance of `den_lower_limit` from zero, rounded within `den_domain` |
 | `limit` | in, out | `gain * (in + in_offset)` between `out_lower_limit` and `out_upper_limit`, rounded within `limit_range` of each limit |
-| `s_xfer` | in, out | `gain * (in + in_offset)` times the ratio of two polynomials in `s` |
+| `climit` | in, cntl_upper, cntl_lower, out | The same between `cntl_lower + lower_delta` and `cntl_upper - upper_delta` |
+| `pwl` | in, out | Straight lines through the points `x_array` and `y_array`, with corners rounded within `input_domain`. Beyond the ends the last line goes on, or stays level with `limit=true` |
+| `multi_input_pwl` | [in] `%vd`, out `%vd` | A table `x`, `y` for the smallest input with `model="and"`, or the largest with `"or"`. `"nand"` and `"nor"` read the values of `y` from the last to the first |
 
-`s_xfer` takes `num_coeff=[...]` and `den_coeff=[...]`, highest power first. `s` is divided by
-`denormalized_freq`, in radians per second. At the operating point, and at the start of a transient, its
-integrators have the values in `int_ic`, or zero. A low-pass filter therefore starts at zero whatever its
-input is.
+With `fraction=true` a range is a share: of the distance between the limits, of `den_lower_limit`, or of the shorter
+line at a corner. This is the default for `pwl`, `hyst` and `core`.
+
+`gain` can make noise. `noise_voltage` is added to a voltage output and `noise_current` flows into the input, both
+per square root of a hertz. Their power grows by `1 + (noise_corner / f)^noise_exponent` towards low frequencies.
+
+### Memory and time
+
+| Model | Ports | Output |
+| --- | --- | --- |
+| `hyst` | in, out | From `out_lower_limit` to `out_upper_limit` while the input goes from `in_low` to `in_high`, both shifted up by `hyst` for a rising input and down for a falling one |
+| `slew` | in, out | The input, but no faster than `rise_slope` and `fall_slope` per second |
+| `int` | in, out | The integral of `gain * (in + in_offset)` from `out_ic`, between the limits of `limit` if they are given |
+| `d_dt` | in, out | `gain` times the rate of change, plus `out_offset`, between such limits |
+| `s_xfer` | in, out | `gain * (in + in_offset)` times the ratio of two polynomials in `s` |
+| `delay` | in, out, cntrl | The input `delay` seconds ago |
+
+- `s_xfer` takes `num_coeff=[...]` and `den_coeff=[...]`, highest power first. `s` is divided by
+  `denormalized_freq`, in radians per second.
+- At the operating point, and at the start of a transient, the integrators of `s_xfer` have the values in `int_ic`,
+  or zero, and that of `int` has `out_ic`. A low-pass filter therefore starts at zero whatever its input is.
+- An `int` stops once it has passed its limit by `limit_range`, whatever the time step. When the input changes its sign
+  the output leaves the limit as soon as the integral has made up for that.
+- A `delay` with `has_delay_cnt=true` goes from `delmin` to `delmax` while `cntrl` goes from 0 to 1. Without `delmax`
+  it takes the stop time of `.tran`, or of the `tran` that a [script](scripts.md) runs; `.op` and `.dc` need neither.
+  Without `has_delay_cnt` the port `cntrl` can be left out. `.pz` rejects a `delay`.
+- `d_dt` can ring from step to step after a sharp bend of its input, as the current of a capacitor does.
+  `.options method=gear` stops that.
+
+### Oscillators and pulses
+
+| Model | Ports | Output |
+| --- | --- | --- |
+| `sine`, `triangle`, `square` | cntl_in, out | A wave from `out_low` to `out_high` |
+| `oneshot` | clk, cntl_in, clear, out | A pulse from `out_low` to `out_high` after the clock passes `clk_trig` |
+
+The frequency follows the input through a table, `cntl_array` and `freq_array`. `triangle` rises during `duty_cycle`
+of each period and then falls. `square` is low first and then high for that share, with `rise_time` and `fall_time`.
+At rest the phase is zero, and small signals do not pass.
+
+The width of the pulse follows `cntl_in` through `cntl_array` and `pw_array`. It counts from the end of the rise
+to the start of `fall_delay`; `rise_delay`, `rise_time` and `fall_time` complete the shape. `pos_edge_trig=false`
+waits for a falling clock. With `retrig=true` a clock edge during the pulse starts the width again. A `clear` above
+`clk_trig` ends the pulse. `cntl_in`, which is 0 then, and `clear` can be `null`.
+
+### Switches, supplies and magnetics
+
+| Model | Ports | Meaning |
+| --- | --- | --- |
+| `aswitch` | cntl_in, out `%gd` | A resistor from `r_off` at `cntl_off` to `r_on` at `cntl_on`. The resistance changes by equal factors, or in a straight line with `log=false`. It goes on beyond both ends unless `limit=true` |
+| `pswitch` | cntl_in `%gd` or `%g`, out `%gd` | The same on a smooth curve that ends at both ends, with an input resistance `r_cntl_in` |
+| `ilimit` | in, pos_pwr, neg_pwr, out `%g` or `%gd` | An amplifier. Its output stays between the two supplies, has the resistance `r_out_source` or `r_out_sink`, gives at most `i_limit_source` or takes `i_limit_sink`, and draws this current from the supply. The supplies can be `null` |
+| `zener` | z `%gd` | A diode with the breakdown voltage `v_breakdown` |
+| `lcouple` | l `%hd` or `%h`, mmf_out `%hd` | A winding with `num_turns`. The voltage at `mmf_out` is the magnetomotive force, and the current there the flux |
+| `core` | mc `%gd` or `%g` | A piece of iron between two such nodes: a table `h_array`, `b_array` with `area` and `length`, or with `mode=2` the curve of `hyst` |
+| `capacitoric`, `inductoric` | cap `%hd`, ind `%gd` | `c` or `l`, which holds `ic` at the operating point |
+| `cmeter`, `lmeter` | in, out | The sum of all capacitors at a node, or the inductance of all inductors there in parallel, times `gain` |
+
+`cmeter` and `lmeter` count capacitors and inductors, also behind voltage sources of 0 V, before the analysis starts.
+They see what the simulation uses: the value with its model, `scale`, `m` and the temperature. They do not follow a
+later change by a sweep of the element or by `alter`.
+
+```spice deck
+A transformer whose core saturates
+V1 in 0 sin(0 5 1k)
+R1 in p 10
+A1 (p 0) (m1 0)     primary
+A2 (out 0) (m1 m2)  secondary
+A3 (m2 0)           iron
+R2 out 0 100
+.model primary   lcouple(num_turns=100)
+.model secondary lcouple(num_turns=50)
+.model iron core(h_array=[-1000 -500 -300 0 300 500 1000]
++                b_array=[-1.7 -1.6 -1.3 0 1.3 1.6 1.7] area=1e-4 length=0.1)
+.tran 2u 3m
+.end
+```
 
 ## Timing
 
-Analog time steps end where the output of a `dac_bridge` starts or stops to move. The time at which an input
+Analog time steps end where the output of a `dac_bridge`, `square`, `triangle` or `oneshot` has a corner, where one comes
+out of a `delay`, and where an `int` reaches its limit. The time at which an input
 passes a threshold is found inside the step, so it does not depend on the step size beyond the accuracy of the
 waveform itself. Digital events that reach no bridge cost no analog steps.
 

@@ -18,3 +18,4 @@ mod parameters;
 mod reference;
 mod sources;
 mod switches;
+mod vdmos;

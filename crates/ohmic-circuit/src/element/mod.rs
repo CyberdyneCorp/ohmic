@@ -22,13 +22,13 @@ use crate::link::Link;
 use crate::scope::ScopeId;
 
 /// An element being read.
-struct Parts<'a> {
-    scope: ScopeId,
-    span: Span,
+pub(crate) struct Parts<'a> {
+    pub(crate) scope: ScopeId,
+    pub(crate) span: Span,
     letter: char,
     /// Name with its subcircuit path.
     name: String,
-    args: Flat<'a>,
+    pub(crate) args: Flat<'a>,
     /// What the element looks like, for messages.
     usage: &'static str,
 }
@@ -57,7 +57,7 @@ impl Elaborator {
             'd' => "two nodes and a model",
             'q' => "three or four nodes and a model",
             'j' => "three nodes and a model",
-            'm' => "four nodes and a model",
+            'm' => "four nodes and a model, or three nodes and a `vdmos` model",
             's' => "two nodes, two controlling nodes and a model",
             'w' => "two nodes, a voltage source and a model",
             'a' => "its ports and a model",
