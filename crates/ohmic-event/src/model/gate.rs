@@ -6,9 +6,10 @@ use crate::timing::Timing;
 
 /// How a gate combines its inputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Function {
+pub enum Function {
+    /// True when all inputs are.
     And,
-    /// With one input this is a buffer.
+    /// True when any input is. With one input this is a buffer.
     Or,
     /// True when an odd number of inputs is.
     Xor,

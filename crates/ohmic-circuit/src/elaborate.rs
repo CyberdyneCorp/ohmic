@@ -480,8 +480,8 @@ impl Elaborator {
             let mut found = Diagnostic::error(code::CIRCUIT_LIMIT, message, info.span);
             if self.states > 0 {
                 found = found.with_help(
-                    "a transfer function counts once more for each degree, and a digital device for \
-                     each eight nodes",
+                    "a transfer function counts once more for each degree, a digital device for each \
+                     eight nodes, and its expressions for each 64 terms",
                 );
             }
             self.scopes.reports.push(found);

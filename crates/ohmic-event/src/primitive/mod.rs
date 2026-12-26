@@ -8,13 +8,18 @@
 //! - `shape` knows the types and their nodes.
 //! - `card` reads the timing and I/O models.
 //! - `gate` and `flop` are the devices themselves.
+//! - `behavior` has the conditions of behavioral devices, `path` their delays
+//!   and `check` their limits.
 //! - `stimulus` plays signals.
 //! - `interface` connects them with analog nodes.
 
+mod behavior;
 mod card;
+mod check;
 mod flop;
 mod gate;
 mod interface;
+mod path;
 mod shape;
 mod stimulus;
 
@@ -25,11 +30,17 @@ use ohmic_device::ModelCard;
 
 use crate::logic::{Level, State, Strength};
 
+pub(crate) use behavior::Record;
+pub use behavior::{Behavior, Path, Phase, Rule, Side, Test};
 pub(crate) use card::{IoModel, Load, Rules, flop_delays, gate_delays, line_delay};
+pub(crate) use check::Checks;
+pub use check::{Check, CheckKind};
 pub(crate) use flop::{Data, Flop, FlopOutput, Trigger};
-pub(crate) use gate::{Logic, LogicOutput, Step, Wire};
+pub(crate) use gate::{Logic, LogicOutput};
+pub use gate::{Step, Wire};
 pub(crate) use interface::Resistance;
 pub use interface::{DigitalInput, DigitalOutput, HALF_WAY, Reference};
+pub(crate) use path::{PathOutput, Paths};
 pub use shape::Shape;
 pub(crate) use shape::{Gates, Part};
 pub(crate) use stimulus::Player;
@@ -65,9 +76,19 @@ pub struct Primitive {
     pub copies: f64,
     /// The signals of a stimulus.
     pub stimulus: Option<Arc<Stimulus>>,
+    /// What a behavioral device says.
+    pub behavior: Option<Arc<Behavior>>,
     /// For each output that drives an analog node, how long the voltage takes
     /// to follow a rising and a falling edge. The delays are as much shorter.
     pub leads: Vec<Option<[f64; 2]>>,
+}
+
+impl Primitive {
+    /// Whether it can stop driving one of its outputs.
+    pub(crate) fn can_switch_off(&self, output: usize) -> bool {
+        let path = self.behavior.as_ref().and_then(|behavior| behavior.paths.get(output));
+        self.shape.can_switch_off() || path.is_some_and(|path| path.enable.is_some())
+    }
 }
 
 /// What `.options` say about digital devices.
