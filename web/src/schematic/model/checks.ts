@@ -97,7 +97,8 @@ function badName(component: SchematicComponent): SchematicProblem[] {
   const { title } = definitionOf(component.kind);
   const prefix = prefixOf(component);
   const name = component.name.trim();
-  if (isWord(name) && !name.includes("/") && /^[a-z]/i.test(name) && name.toLowerCase().startsWith(prefix.toLowerCase())) return [];
+  const isRight = /^[a-z]/i.test(name) && name.toLowerCase().startsWith(prefix.toLowerCase());
+  if (isWord(name) && isRight) return [];
   const message = `${name || title}: the name must start with ${prefix}, then letters and digits`;
   return [problem("error", message, component)];
 }

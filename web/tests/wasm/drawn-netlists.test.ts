@@ -112,6 +112,23 @@ describe("the netlists of drawings", () => {
   });
 });
 
+/** Each has something that a drawing could change without a word. */
+const HARD: [what: string, lines: string[]][] = [
+  ["names with signs", ["V1 a/b 0 1", "R/2 a/b c.d 1k", "R.3 c.d n+ 1k", "R-4 n+ 0 1", "R5 net[0] n+ 1", "R6 net[0] 0 1"]],
+  ["nodes called like those of the editor", ["V1 r1_b 0 1", "R1 r1_b q 1k", "R2 q r1_a 1k", "R3 r1_a 0 1k"]],
+  ["models called like those of the editor", ["V1 a 0 1", "R1 a b 1k", "Q1 b b 0 npn_1", ".model npn_1 npn(bf=33)"]],
+  ["a meter that something else needs", ["V1 a 0 1", "V_r1 a r1_a_i 0", "R1 r1_a_i 0 1k", "B1 z 0 v=i(v_r1)*1k", "R2 z 0 1", ".save i(v_r1) v(z)"]],
+  ["a subcircuit called like the op-amp", ["V1 a 0 1", "X1 a b b opamp", "R1 b 0 1k", ".subckt opamp p n o", "E1 o 0 p n 1e5", ".ends"]],
+  ["three coupled coils", ["V1 a 0 1", "R0 a c 1", "L1 c 0 1m", "L2 b 0 1m", "L3 d 0 1m", "R1 b 0 1", "R2 d 0 1", "K1 L1 L2 L3 0.9"]],
+];
+
+describe("netlists that are hard to keep", () => {
+  test.each(HARD)("%s", { timeout: 60_000 }, (_, lines) => {
+    const text = ["Hard", ...lines, ".op", ".end"].join("\n");
+    compare(simulate(text), simulate(thereAndBack(text)));
+  });
+});
+
 const TAILS: [prefix: string, nodes: number, tails: string[]][] = [
   ["R", 2, ["1k", "{r1*2}", "4.7k tc=1m,2u", "r=2k", "1k m=2"]],
   ["C", 2, ["100n", "1u ic=1", "c={cc}", "10p"]],

@@ -19,7 +19,7 @@ export const isNodeName = (name: string): boolean => isWord(name.trim());
 
 /** The element name as netlist and node names have it. */
 export const elementName = ({ name }: SchematicComponent): string =>
-  name.trim().replace(/[\s,;()={}'"*/]/g, "_") || "_";
+  name.trim().replace(/[\s,;()={}'"*]|\/(?=\/)/g, "_") || "_";
 
 function rank({ component, pin }: PlacedPin): number {
   const place = TELLING.indexOf(`${definitionOf(component.kind).prefix.toLowerCase()}_${pin}`);
