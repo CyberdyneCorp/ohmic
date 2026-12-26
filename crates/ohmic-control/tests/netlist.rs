@@ -446,3 +446,18 @@ fn waveforms_and_model_parameters_can_be_read() {
     compare(&circuit, script, &expected.map(|value| (value, 1e-9)));
     assert_eq!(run(&circuit, "op\nprint @v1[sin]\nprint @dd[bv]").1.errors.len(), 2);
 }
+
+/// A typed circuit whose script types the same circuit again.
+#[test]
+fn circuits_that_type_themselves_come_to_an_end() {
+    let lines = "1-1 2-5 6-9 10-10 11-21 22-23 24-24 25-25 26-26";
+    let script = format!(
+        "set d = '$'\nset w = ( T V1 a 0 1 R1 a 0 1 .control foreach r {lines} \
+         circbyline {{$d}}w[{{$d}}r] end .endc .end )\nforeach r {lines}\ncircbyline $w[$r]\nend\n\
+         echo done"
+    );
+    let (_, shown) = run(TWO, &script);
+    assert_eq!(shown.errors.len(), 1, "{:?}", shown.errors);
+    assert!(shown.errors[0].contains("20 levels"), "{:?}", shown.errors);
+    assert!(shown.out.ends_with("done\n"), "{}", shown.out);
+}

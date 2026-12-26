@@ -216,9 +216,7 @@ impl Interpreter<'_> {
 
     /// `source file`: a circuit with its script, or a script alone.
     pub(super) fn source(&mut self, text: &str) -> Result<Flow, String> {
-        if self.sources == MAX_SOURCES {
-            return Err(format!("files source each other more than {MAX_SOURCES} levels deep"));
-        }
+        self.check_depth()?;
         let (name, rest) = split_name(text);
         if name.is_empty() || !rest.is_empty() {
             return Err("expected `source file`".to_owned());
@@ -237,7 +235,19 @@ impl Interpreter<'_> {
         Ok(self.nested(&Script::parse(&lines)))
     }
 
-    /// Runs the script of a file. `break` and `goto` in it cannot leave it.
+    /// Fails when a script inside others would go too deep, as when a file
+    /// sources itself.
+    pub(super) fn check_depth(&self) -> Done {
+        if self.sources == MAX_SOURCES {
+            return Err(format!(
+                "scripts start each other with `source` or `circbyline` \
+                 more than {MAX_SOURCES} levels deep"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Runs the script of a file or a typed circuit. `break` and `goto` in it cannot leave it.
     pub(super) fn nested(&mut self, script: &Script) -> Flow {
         self.sources += 1;
         let loops = std::mem::take(&mut self.loops);

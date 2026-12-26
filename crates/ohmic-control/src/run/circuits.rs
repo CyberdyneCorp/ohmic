@@ -49,6 +49,7 @@ impl Interpreter<'_> {
             return Ok(Flow::Next);
         }
         let netlist = std::mem::take(&mut self.typed);
+        self.check_depth()?;
         let path = self.path("circbyline");
         let lines = self.simulator.load_text(&path, netlist)?;
         self.take_constants();

@@ -44,6 +44,7 @@ These are errors that name the statement, unless noted.
 | `agauss()` and other random functions | Other values in every run, unless `.options seed` is given | The same values every time, from seed 1. The numbers differ from those of ngspice for the same seed |
 | `.func f(n) {v(n)}` called as `f(out)` | Reads the node `n` | Reads the node `out`. Reads `n` when the argument is a value, as in `f(3)`, and there is a node `n` |
 | `limit(x, low, high)` in a parameter | Another number: 4 for `limit(1,1,3)` | `x` kept between `low` and `high`, as in sources |
+| `X1 a s r=5k` where `s` has the default `r=agauss(1k,10,3)` | Ignores the `5k` and draws from the default | `r` is 5k in this instance |
 | Statements after `.end` | Read | Not read, with a warning |
 | Bipolar excess phase `ptf` | Differs between AC and transient | One filter in every analysis |
 | MOS level 1 gate charge | Meyer's capacitances | The same. `.options moscharge=conserving` stops the [drift of floating nodes](accuracy.md#charge-on-floating-mos-gates) |

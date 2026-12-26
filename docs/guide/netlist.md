@@ -43,7 +43,8 @@ They work in every expression, and also without braces after an `=`: `.model n n
 
 - Every subcircuit instance has its own values. As in ngspice, so has every use of a parameter whose definition
   calls one of these functions: after `.param r=agauss(1k,10,3)`, two resistors of `{r}` differ. After
-  `.param r2={r}` two resistors of `{r2}` are equal.
+  `.param r2={r}` two resistors of `{r2}` are equal, and so are those that use a value given to their subcircuit
+  instance, as in `X1 a s rr={r}`.
 - The values depend on the seed, which is 1 unless `.options seed=N` or a script changes it, and on the place of
   the expression in the netlist. The same netlist gives the same values every time, at all `.step` points and in
   every analysis. A [script](scripts.md#random-circuits) can ask for new ones.

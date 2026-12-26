@@ -276,3 +276,17 @@ fn outputs_that_do_not_exist_are_left_out() {
     assert!(session.deck().derived.is_empty());
     assert_eq!(session.deck().saves.len(), 1);
 }
+
+/// `.print dc -i(v1)` is the usual way to show the current out of a source.
+#[test]
+fn the_first_output_can_be_negative() {
+    let text = "t\nv1 a 0 dc 1 sin(0 1 1k)\nr1 a b 1k\nr2 b 0 1k\n";
+    let (names, columns) = saved(&format!("{text}.dc v1 0 1 0.5\n.print dc -i(v1) v(b)\n.end\n"));
+    assert_eq!(names[1..], ["-i(v1)", "v(b)"]);
+    // The values of ngspice 47.
+    for (value, reference) in columns[1].iter().zip([0.0, 2.5e-4, 5e-4]) {
+        assert!((value - reference).abs() < 1e-9, "{value}, not {reference}");
+    }
+    let session = load(&format!("{text}.tran 10u 1m\n.four 1k -v(b)\n.end\n"), &[]);
+    assert_eq!(session.deck().fourier[0].signals, ["-v(b)"]);
+}

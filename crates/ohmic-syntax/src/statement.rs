@@ -184,7 +184,8 @@ pub(crate) fn parse_statement(
             // Nothing reads the arguments of `.probe`, which has a grammar of its own.
             let has_args = !matches!(free, "meas" | "measure" | "title" | "probe");
             let args = match free {
-                "save" | "print" | "plot" | "four" => scanner.outputs()?,
+                "save" => scanner.outputs(false)?,
+                "print" | "plot" | "four" => scanner.outputs(true)?,
                 _ if has_args => scanner.args(&[])?,
                 _ => Vec::new(),
             };

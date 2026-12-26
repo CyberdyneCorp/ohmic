@@ -119,6 +119,28 @@ fn commands_keep_their_text() {
     assert_eq!(commands[2].2, "v[a]=1 v[b]=2");
 }
 
+/// The analysis or the frequency in front is never an operand.
+#[test]
+fn the_first_output_can_start_with_a_sign() {
+    for (text, expected) in [
+        (".print dc -i(v1) v(b)", "dc <-i(v1)> v[b]"),
+        (".print dc - i(v1)", "dc <- i(v1)>"),
+        (".plot dc +v(b)", "dc <+v(b)>"),
+        (".plot tran, -v(a)", "tran <-v(a)>"),
+        (".four 1k -v(b)", "1k <-v(b)>"),
+        (".four {2*f} -v(b)", "<4> <-v(b)>"),
+        (".save -i(v1)", "<-i(v1)>"),
+        (".save v(a) -v(b)", "<v(a) -v(b)>"),
+    ] {
+        match clean(text).pop() {
+            Some(Node::Statement(Statement::Command(command))) => {
+                assert_eq!(show(&command.args), expected, "{text}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
 #[test]
 fn outputs_can_be_expressions() {
     for (text, expected) in [

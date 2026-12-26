@@ -25,11 +25,12 @@ mod source;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Severity, SimError, SourceId, Span};
 use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
-    EventSide,
+    EventSide, ParamValue,
 };
 use ohmic_event::CodeInstance;
 use ohmic_syntax::{Tree, parse_blocks};
@@ -212,12 +213,7 @@ fn build(
         .filter_map(|spec| Some((spec.name.clone(), spec.model.as_ref()?.name.clone())))
         .collect();
     let mut written = std::mem::take(&mut elaborator.written);
-    for model in specs.iter().filter_map(|spec| spec.model.as_ref()) {
-        let numbers = model.params.iter().map(|(name, _)| (name, model.params.number(name)));
-        written.extend(numbers.filter_map(|(name, value)| {
-            Some(((model.name.clone(), name.to_owned()), vec![value?]))
-        }));
-    }
+    written.extend(model_numbers(&specs));
     let mut layout = elaborator.layout.clone();
     let options = elaborator.options.clone();
     let mut warnings = Vec::new();
@@ -262,6 +258,24 @@ fn build(
         models,
         written,
     })
+}
+
+/// The numbers that the netlist gives to the models in use, by model and
+/// parameter. Many elements share a model, so each one is read only once.
+fn model_numbers(specs: &[ElementSpec]) -> Vec<((String, String), Vec<f64>)> {
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
+    for model in specs.iter().filter_map(|spec| spec.model.as_ref()) {
+        if !seen.insert(Arc::as_ptr(model)) {
+            continue;
+        }
+        for (name, value) in model.params.iter() {
+            if let ParamValue::Number(value) = value {
+                found.push(((model.name.clone(), name.to_owned()), vec![*value]));
+            }
+        }
+    }
+    found
 }
 
 /// The outputs that exist. The others get a warning.

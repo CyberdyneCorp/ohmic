@@ -1,5 +1,7 @@
 //! Random functions, and functions whose arguments name nodes.
 
+use ohmic_device::ElementKind;
+
 use super::*;
 
 /// The value of a DC source, by element name.
@@ -80,6 +82,10 @@ fn a_given_value_is_not_random() {
 #[test]
 fn random_functions_need_no_braces_after_an_equals_sign() {
     clean("R1 a 0 r=agauss(1k, (2+3)*10, 3) tc1=0\n.model n nmos(vto=AGAUSS(0.7,0.1,3) kp=1u)");
+    let ends = clean("R1 a 0 r=limit(1k, 100)\n.model n nmos(vto=limit(0.7,0.1) kp=limit(5,1,2))");
+    let resistor = &ends.elaborator.drafts[0].spec;
+    let ElementKind::Resistor { value: Some(value) } = resistor.kind else { panic!() };
+    assert!(value == 900.0 || value == 1100.0, "{value}");
     assert_eq!(problems("R1 a 0 r=sqrt(4)")[0].0, "E0105");
 }
 
@@ -115,4 +121,17 @@ fn the_argument_of_a_function_can_be_a_node() {
     reads("B1 q 0 v={h(17)}", "B1 q 0 v={v(p)+17}");
     reads("B1 q 0 i={c(v2)}", "B1 q 0 i={i(v2)}");
     assert_eq!(problems("V1 a 0 1\n.func f(n) {v(n)}\nB1 q 0 v={f(b)}")[0].0, "E0615");
+}
+
+/// ngspice ignores the 5 and draws from the default instead.
+#[test]
+fn an_instance_replaces_a_random_default() {
+    let values = sources(
+        ".param p=agauss(0,1,1)\nX1 s r=5\nX2 s r={p}\n.subckt s r=agauss(0,1,1)\n\
+         V1 a 0 {r}\nV2 b 0 {r}\n.ends",
+        &Changes::default(),
+    );
+    assert_eq!((values["x1.v1"], values["x1.v2"]), (5.0, 5.0));
+    // One value for the instance, not one for every use.
+    assert_eq!(values["x2.v1"], values["x2.v2"]);
 }

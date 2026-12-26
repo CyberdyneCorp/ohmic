@@ -15,7 +15,7 @@ const MAX_GROUPS: usize = 8;
 
 /// Functions that ngspice also reads as a value without braces, as in
 /// `vto=agauss(0.7, 0.1, 3)`.
-const DRAWS: [&str; 4] = ["agauss", "gauss", "aunif", "unif"];
+const DRAWS: [&str; 5] = ["agauss", "gauss", "aunif", "unif", "limit"];
 
 /// Functions around a node or element that name a signal.
 const SIGNALS: [&str; 19] = [
@@ -61,20 +61,24 @@ impl<'a> Scanner<'a> {
     }
 
     /// The arguments of a statement such as `.print`, where expressions may
-    /// stand without quotes: `v(a)-v(b)`.
-    pub(crate) fn outputs(&mut self) -> Scanned<Vec<Arg>> {
+    /// stand without quotes: `v(a)-v(b)`. With `has_subject`, the first
+    /// argument is not an output but an analysis or a frequency, and never part
+    /// of an expression: `dc -i(v1)`.
+    pub(crate) fn outputs(&mut self, has_subject: bool) -> Scanned<Vec<Arg>> {
         let mut args = Vec::new();
         while !self.at_end() {
             if self.take(',') {
                 continue;
             }
-            let (start, warnings) = (self.at, self.warnings.len());
-            if let Some(output) = self.output_expression() {
-                args.push(output);
-                continue;
+            if !(has_subject && args.is_empty()) {
+                let (start, warnings) = (self.at, self.warnings.len());
+                if let Some(output) = self.output_expression() {
+                    args.push(output);
+                    continue;
+                }
+                self.at = start;
+                self.warnings.truncate(warnings);
             }
-            self.at = start;
-            self.warnings.truncate(warnings);
             match self.arg(&[])? {
                 Some(arg) => args.push(arg),
                 // A stray `)`, which has a message of its own.
@@ -94,7 +98,7 @@ impl<'a> Scanner<'a> {
         self.at = start;
         let word = self.word();
         if word.is_some() && self.card.text()[..self.at].ends_with(char::is_whitespace) {
-            // `tran (v(a)+v(b))` is no call.
+            // `all (v(a)+v(b))` is no call.
             if self.peek() == Some('(') {
                 return None;
             }
