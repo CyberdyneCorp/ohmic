@@ -448,9 +448,173 @@ proptest! {
     }
 
     #[test]
-    fn any_text_gives_an_expression_or_an_error(text in "[-+*/%^!<>=&|?:(),{}'\"a-ei-iv-v0-9.µ \t]{0,40}") {
-        if let Ok(expr) = parse(&text) {
+    fn any_text_gives_an_expression_or_an_error(text in "[-+*/%^!~<>=&|?:(),{}'\"a-ei-iv-v0-9.µ \t]{0,40}", dialect in proptest::sample::select(&Dialect::ALL[..])) {
+        if let Ok(expr) = Expr::parse_as(dialect, &text, Span::new(SourceId(0), 0, text.len() as u32)) {
             let _ = expr.compile(&mut Probes::default());
         }
+    }
+}
+
+mod dialects {
+    use super::*;
+    use Dialect::{Hspice, Ltspice, Ngspice, Pspice};
+
+    fn parse_as(dialect: Dialect, text: &str) -> Result<Expr, Diagnostic> {
+        Expr::parse_as(dialect, text, Span::new(SourceId(0), 0, text.len() as u32))
+    }
+
+    /// The value of a constant, and that of the same text while simulating,
+    /// where `x` is an input of zero.
+    fn both(dialect: Dialect, text: &str) -> [f64; 2] {
+        let mut probes = Probes::default();
+        let constant = parse_as(dialect, text).unwrap().eval(|_| None);
+        let program = parse_as(dialect, &text.replace('(', "(v(x)+")).unwrap();
+        let program = program.compile(&mut probes).unwrap();
+        let values = vec![0.0; probes.inputs.len()];
+        let inputs = Inputs { values: &values, ..Inputs::default() };
+        [constant.unwrap(), program.eval(&inputs)]
+    }
+
+    #[test]
+    fn functions_with_a_meaning_of_their_own() {
+        let ln2 = std::f64::consts::LN_2;
+        for (dialect, text, expected) in [
+            (Ngspice, "pwr(-2, 2)", -4.0),
+            (Hspice, "pwr(-2, 2)", -4.0),
+            (Pspice, "pwr(-2, 2)", 4.0),
+            (Ltspice, "pwr(-2, 2)", 4.0),
+            (Pspice, "pwrs(-2, 2)", -4.0),
+            (Ltspice, "pwrs(-2, 2)", -4.0),
+            (Ltspice, "pow(-2, 3)", -8.0),
+            (Ltspice, "pow(-2, 1.5)", 0.0),
+            (Hspice, "pow(-2, 2.9)", 4.0),
+            (Hspice, "sqrt(-4)", -2.0),
+            (Ltspice, "sqrt(-4)", 0.0),
+            (Hspice, "log(-2)", -ln2),
+            (Hspice, "log10(-100)", -2.0),
+            (Hspice, "db(-100)", -40.0),
+            (Hspice, "sign(3, -5)", -3.0),
+            (Ngspice, "limit(3, 5, 0)", 0.0),
+            (Pspice, "limit(3, 5, 0)", 3.0),
+            (Ltspice, "limit(7, 5, 0)", 5.0),
+            (Pspice, "stp(0)", 0.0),
+            (Pspice, "stp(1)", 1.0),
+            (Pspice, "m(-3) + r(2) + img(5)", 5.0),
+            (Ngspice, "u(0)", 0.5),
+            (Ltspice, "u(0)", 0.0),
+            (Ltspice, "buf(0.5)", 0.0),
+            (Ltspice, "buf(0.6)", 1.0),
+            (Ltspice, "inv(0.4)", 1.0),
+            (Ltspice, "round(-2.5)", -3.0),
+            (Ltspice, "cbrt(-8)", -2.0),
+            (Ltspice, "hypot(3, 4)", 5.0),
+            (Ngspice, "if(0.3, 1, 2)", 1.0),
+            (Ltspice, "if(0.3, 1, 2)", 2.0),
+        ] {
+            for value in both(dialect, text) {
+                assert!((value - expected).abs() < 1e-12, "{dialect} {text}: {value}");
+            }
+        }
+    }
+
+    #[test]
+    fn operators_with_a_meaning_of_their_own() {
+        for (dialect, text, expected) in [
+            (Ngspice, "(-2)^3", -8.0),
+            (Hspice, "(-2)**3", -8.0),
+            (Pspice, "(-2)**3", 8.0),
+            (Ltspice, "(-2)**3", -8.0),
+            (Pspice, "(1)^(1)", 0.0),
+            (Ltspice, "(2)^(0)", 1.0),
+            (Pspice, "(1) | (0) & (0)", 1.0),
+            (Ltspice, "(1) | (0) & (0)", 0.0),
+            (Pspice, "~(1) + (2)", 2.0),
+            (Pspice, "~(1>2) & (3)", 1.0),
+            (Ltspice, "!(0.3)", 1.0),
+            (Ltspice, "(0.3) || (0.4)", 0.0),
+            (Ltspice, "(0.3) ? 1 : 2", 2.0),
+        ] {
+            assert_eq!(both(dialect, text), [expected; 2], "{dialect} {text}");
+        }
+        assert_eq!(parse_as(Hspice, "\"1 + 2\"").unwrap().eval(|_| None), Ok(3.0));
+        for text in ["1 & 2", "1 | 2", "~1"] {
+            let error = parse_as(Ngspice, text).unwrap_err();
+            assert!(error.help.is_some_and(|help| help.contains("dialect")), "{text}");
+        }
+    }
+
+    #[test]
+    fn powers_have_exact_derivatives() {
+        for (dialect, text) in
+            [(Pspice, "v(a) ** v(b)"), (Ltspice, "v(a) ** v(b)"), (Ltspice, "pow(v(a), v(b))")]
+        {
+            let mut probes = Probes::default();
+            let program = parse_as(dialect, text).unwrap().compile(&mut probes).unwrap();
+            for point in [[-1.7, 1.3], [-1.7, 2.0], [0.8, -0.6]] {
+                let at = |values: &[f64]| program.eval(&Inputs { values, ..Inputs::default() });
+                let mut slopes = [0.0; 2];
+                let inputs = Inputs { values: &point, ..Inputs::default() };
+                program.eval_with_derivatives(&inputs, &mut slopes);
+                // The exponent 2 stands for a constant, by which nobody derives.
+                let count = if point[1] == 2.0 { 1 } else { 2 };
+                for index in 0..count {
+                    let (mut low, mut high) = (point, point);
+                    low[index] -= 1e-6;
+                    high[index] += 1e-6;
+                    let slope = (at(&high) - at(&low)) / 2e-6;
+                    assert!((slopes[index] - slope).abs() < 1e-6, "{dialect} {text} {point:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn names_of_the_temperature() {
+        struct Warm;
+        impl Environment for Warm {
+            fn name(&mut self, name: &str) -> Option<Symbol> {
+                (name == "temper").then_some(Symbol::Constant(27.0))
+            }
+
+            fn function(&mut self, _: &str) -> Option<Arc<Function>> {
+                None
+            }
+        }
+        let value = |dialect, text| parse_as(dialect, text).unwrap().eval_in(&mut Warm);
+        assert_eq!(value(Pspice, "temp"), Ok(27.0));
+        assert_eq!(value(Ltspice, "temp"), Ok(27.0));
+        assert!((value(Pspice, "vt").unwrap() - 0.025_864_9).abs() < 1e-6);
+        assert!(value(Ngspice, "temp").is_err() && value(Ltspice, "vt").is_err());
+    }
+
+    #[test]
+    fn random_functions_of_ltspice() {
+        struct Chance(ohmic_base::Random);
+        impl Environment for Chance {
+            fn name(&mut self, _: &str) -> Option<Symbol> {
+                None
+            }
+
+            fn function(&mut self, _: &str) -> Option<Arc<Function>> {
+                None
+            }
+
+            fn random(&mut self) -> Option<&mut ohmic_base::Random> {
+                Some(&mut self.0)
+            }
+        }
+        let mut chance = Chance(ohmic_base::Random::new(1));
+        for (text, middle, reach) in [("mc(10, 0.1)", 10.0, 1.0), ("flat(2)", 0.0, 2.0)] {
+            let expr = parse_as(Ltspice, text).unwrap();
+            assert!(expr.draws());
+            let values: Vec<f64> = (0..500).map(|_| expr.eval_in(&mut chance).unwrap()).collect();
+            assert!(values.iter().all(|value| (value - middle).abs() <= reach), "{text}");
+            assert!(values.iter().any(|value| value - middle > 0.9 * reach), "{text}");
+            assert!(values.iter().any(|value| middle - value > 0.9 * reach), "{text}");
+        }
+        let gauss = parse_as(Ltspice, "gauss(3)").unwrap();
+        let square: f64 = (0..2000).map(|_| gauss.eval_in(&mut chance).unwrap().powi(2)).sum();
+        assert!((square / 2000.0 / 9.0 - 1.0).abs() < 0.15, "{square}");
+        assert!(gauss.draws() && !parse_as(Ngspice, "mc(1, 1)").unwrap().draws());
     }
 }

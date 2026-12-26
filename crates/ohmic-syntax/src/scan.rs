@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::Diagnostic;
+use ohmic_base::{Diagnostic, Dialect};
 
 use crate::card::Card;
 use crate::code;
@@ -198,7 +198,12 @@ impl<'a> Scanner<'a> {
                 self.at = start;
                 found.push(Definition::Function(Arc::new(self.function_definition()?)));
             } else {
-                self.expect_equals(&name)?;
+                // `.PARAM name value` is legal in PSpice.
+                let is_optional = self.card.dialect() == Dialect::Pspice
+                    && self.peek().is_some_and(|c| c.is_ascii_digit() || "{.+-".contains(c));
+                if !is_optional {
+                    self.expect_equals(&name)?;
+                }
                 found.push(Definition::Parameter(name, Arc::new(self.expression()?)));
             }
             self.take(',');
@@ -416,7 +421,8 @@ impl<'a> Scanner<'a> {
         };
         let glued = self.at == start + length;
         // In `level=4(is=1f` the parenthesis starts a group of its own.
-        let grouped = self.peek() == Some('(') && crate::parse_number(&word.text).is_some();
+        let grouped =
+            self.peek() == Some('(') && self.card.dialect().parse_number(&word.text).is_some();
         if glued && self.peek() == Some('(') && DRAWS.contains(&word.text.as_str()) {
             self.at = start;
             return Ok(Value::Expr(Arc::new(self.call()?)));
@@ -434,11 +440,11 @@ impl<'a> Scanner<'a> {
     fn unquoted_expression(&self, start: usize, length: usize) -> Option<Value> {
         let text = &self.card.text()[start..start + length];
         let operator = text.char_indices().any(|(at, c)| at > 0 && "*/+-<>".contains(c));
-        if !operator || crate::parse_number(text).is_some() {
+        if !operator || self.card.dialect().parse_number(text).is_some() {
             return None;
         }
         let span = self.card.span(start..start + length);
-        let expr = Expr::parse(text, span).ok()?;
+        let expr = Expr::parse_as(self.card.dialect(), text, span).ok()?;
         Some(Value::Expr(Arc::new(expr)))
     }
 
@@ -475,7 +481,7 @@ impl<'a> Scanner<'a> {
             return Err(Diagnostic::error(code::UNCLOSED_QUOTE, message, span));
         };
         let end = open + length;
-        let value = if rest.starts_with('"') {
+        let value = if rest.starts_with('"') && !self.quotes_expressions() {
             Value::Text(rest[1..length - 1].to_owned(), self.card.span(open..end))
         } else {
             // Limiting the text to the closing quote keeps an incomplete
@@ -495,6 +501,13 @@ impl<'a> Scanner<'a> {
         }
         self.skip_space();
         Ok(value)
+    }
+
+    /// Whether double quotes enclose expressions, as in HSPICE, where only the
+    /// names of files are text.
+    fn quotes_expressions(&self) -> bool {
+        let is_file = |word: &str| matches!(word, ".include" | ".inc" | ".lib" | ".hdl" | ".load");
+        self.card.dialect() == Dialect::Hspice && !is_file(&self.card.keyword())
     }
 
     fn expect_equals(&mut self, name: &Word) -> Scanned<()> {

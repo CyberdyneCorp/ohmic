@@ -22,6 +22,7 @@
 
 mod argument;
 mod compile;
+mod dialect;
 mod operator;
 mod parser;
 mod program;
@@ -29,7 +30,7 @@ mod random;
 
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Span};
+use ohmic_base::{Diagnostic, Dialect, Span};
 
 pub use compile::{Environment, Probe, Symbol};
 pub(crate) use parser::{Origin, parse_condition, parse_prefix};
@@ -42,6 +43,8 @@ pub use program::{Inputs, Program};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Expr {
     nodes: Vec<Node>,
+    /// The dialect that its functions follow.
+    dialect: Dialect,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -99,13 +102,22 @@ impl Expr {
     /// Parses all of `text`. `span` says where the text is; when it is as long
     /// as the text, diagnostics point at the exact character.
     pub fn parse(text: &str, span: Span) -> Result<Self, Diagnostic> {
-        parser::parse_all(text, &Origin::Flat(span, text.len()))
+        Self::parse_as(Dialect::Ngspice, text, span)
+    }
+
+    /// Like [`parse`](Self::parse), with the operators and functions of a dialect.
+    pub fn parse_as(dialect: Dialect, text: &str, span: Span) -> Result<Self, Diagnostic> {
+        parser::parse_all(text, &Origin::Flat(span, text.len(), dialect))
+    }
+
+    fn leaf(kind: NodeKind, span: Span) -> Self {
+        Self { nodes: vec![Node { kind, span }], dialect: Dialect::Ngspice }
     }
 
     /// A constant.
     #[must_use]
     pub fn number(value: f64, span: Span) -> Self {
-        Self { nodes: vec![Node { kind: NodeKind::Number { value, is_plain: false }, span }] }
+        Self::leaf(NodeKind::Number { value, is_plain: false }, span)
     }
 
     /// Whether the expression is nothing but this name.
@@ -117,20 +129,21 @@ impl Expr {
     /// The voltage between two nodes.
     #[must_use]
     pub fn voltage(first: &str, second: &str, span: Span) -> Self {
-        let kind = NodeKind::Voltage(first.to_owned(), Some(second.to_owned()));
-        Self { nodes: vec![Node { kind, span }] }
+        Self::leaf(NodeKind::Voltage(first.to_owned(), Some(second.to_owned())), span)
     }
 
     /// The current through an element.
     #[must_use]
     pub fn current(element: &str, span: Span) -> Self {
-        Self { nodes: vec![Node { kind: NodeKind::Current(element.to_owned()), span }] }
+        Self::leaf(NodeKind::Current(element.to_owned()), span)
     }
 
-    /// Joins two expressions with an operator.
+    /// Joins two expressions with an operator. Parts that were not parsed have
+    /// no dialect of their own and take that of the other.
     #[must_use]
     pub fn combine(mut self, operator: Combine, other: &Self) -> Self {
         let (left, offset) = (self.nodes.len() - 1, self.nodes.len());
+        self.dialect = common([self.dialect, other.dialect]);
         let span = self.span();
         self.nodes.extend(other.nodes.iter().map(|node| node.shifted(offset)));
         let operator = match operator {
@@ -148,13 +161,15 @@ impl Expr {
     pub fn call(name: &str, arguments: impl IntoIterator<Item = Self>, span: Span) -> Self {
         let mut nodes: Vec<Node> = Vec::new();
         let mut roots = Vec::new();
+        let mut dialect = Dialect::Ngspice;
         for argument in arguments {
+            dialect = common([dialect, argument.dialect]);
             let offset = nodes.len();
             nodes.extend(argument.nodes.iter().map(|node| node.shifted(offset)));
             roots.push(nodes.len() - 1);
         }
         nodes.push(Node { kind: NodeKind::Call(name.to_owned(), roots), span });
-        Self { nodes }
+        Self { nodes, dialect }
     }
 
     /// Where the expression is.
@@ -184,9 +199,11 @@ impl Expr {
     /// Whether the expression itself draws a random number, as with `agauss`.
     #[must_use]
     pub fn draws(&self) -> bool {
+        let of_ltspice = |name| matches!(name, "gauss" | "flat" | "mc");
         self.nodes.iter().any(|node| match &node.kind {
             NodeKind::Call(name, arguments) => {
                 random::Draw::from_name(name, arguments.len()).is_some()
+                    || self.dialect == Dialect::Ltspice && of_ltspice(name.as_str())
             }
             _ => false,
         })
@@ -218,6 +235,11 @@ impl Expr {
     pub fn compile(&self, environment: &mut dyn Environment) -> Result<Program, Diagnostic> {
         compile::compile(self, environment)
     }
+}
+
+/// The dialect of an expression made of two parts.
+fn common(parts: [Dialect; 2]) -> Dialect {
+    parts.into_iter().find(|part| *part != Dialect::Ngspice).unwrap_or_default()
 }
 
 impl Node {

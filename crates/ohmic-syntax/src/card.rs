@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use ohmic_base::{Diagnostic, SourceId, Span};
+use ohmic_base::{Diagnostic, Dialect, SourceId, Span};
 
 use crate::code;
 
@@ -12,6 +12,7 @@ use crate::code;
 pub struct Card {
     text: String,
     source: SourceId,
+    dialect: Dialect,
     /// Start of each joined piece in `text` and in the source.
     pieces: Vec<(usize, usize)>,
 }
@@ -21,6 +22,12 @@ impl Card {
     #[must_use]
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// The dialect that the statement is written in.
+    #[must_use]
+    pub fn dialect(&self) -> Dialect {
+        self.dialect
     }
 
     /// The place in the source of a byte range of [`text`](Self::text).
@@ -76,8 +83,9 @@ pub struct Cards {
 ///
 /// `text` must be shorter than 4 GiB, the reach of a [`Span`].
 #[must_use]
-pub fn split_cards(source: SourceId, text: &str, has_title: bool) -> Cards {
-    let mut splitter = Splitter { source, out: Cards::default(), script: None, end: None };
+pub fn split_cards(source: SourceId, text: &str, has_title: bool, dialect: Dialect) -> Cards {
+    let out = Cards::default();
+    let mut splitter = Splitter { source, dialect, out, script: None, end: None, joins: false };
     let mut offset = 0;
     let mut lines = text.split_inclusive('\n');
     if text.starts_with('\u{feff}') {
@@ -97,11 +105,14 @@ pub fn split_cards(source: SourceId, text: &str, has_title: bool) -> Cards {
 
 struct Splitter {
     source: SourceId,
+    dialect: Dialect,
     out: Cards,
     /// Where the open `.control` block started.
     script: Option<Span>,
     /// How many cards precede `.end`.
     end: Option<usize>,
+    /// Whether a backslash at the end of the last line continues it, as in HSPICE.
+    joins: bool,
 }
 
 impl Splitter {
@@ -135,9 +146,14 @@ impl Splitter {
             }
             return;
         }
-        let content = strip_comment(body);
+        let mut content = strip_comment(body, self.dialect);
         if content.is_empty() {
             return;
+        }
+        let continues = std::mem::take(&mut self.joins);
+        if self.dialect == Dialect::Hspice && content.ends_with('\\') {
+            content = content.trim_end_matches('\\').trim_end();
+            self.joins = true;
         }
         let start = offset + indent;
         if word.eq_ignore_ascii_case(".control") {
@@ -146,18 +162,21 @@ impl Splitter {
             let message = "only `ohmic run` runs this `.control` script; it has no effect here";
             self.out.diagnostics.push(Diagnostic::warning(code::SCRIPT_SKIPPED, message, span));
         } else if let Some(rest) = content.strip_prefix('+') {
-            self.continuation(rest, start);
+            self.continuation(rest, start + 1);
+        } else if continues {
+            self.continuation(content, start);
         } else if word.eq_ignore_ascii_case(".end") && self.end.is_none() {
             self.end = Some(self.out.cards.len());
         } else {
             let pieces = vec![(0, start)];
-            self.out.cards.push(Card { text: content.to_owned(), source: self.source, pieces });
+            let (source, dialect) = (self.source, self.dialect);
+            self.out.cards.push(Card { text: content.to_owned(), source, dialect, pieces });
         }
     }
 
     fn continuation(&mut self, rest: &str, start: usize) {
         let content = rest.trim_start();
-        let skipped = 1 + rest.len() - content.len();
+        let skipped = rest.len() - content.len();
         // A continuation right after `.end` belongs to `.end`, which has no arguments.
         let after_end = self.end == Some(self.out.cards.len());
         match self.out.cards.last_mut() {
@@ -200,7 +219,9 @@ fn first_word(text: &str) -> &str {
 }
 
 /// Removes a trailing `$`, `;` or `//` comment that is not inside quotes.
-fn strip_comment(line: &str) -> &str {
+/// `PSpice` and `LTspice` only know `;`, and use `$` in names of nodes.
+fn strip_comment(line: &str, dialect: Dialect) -> &str {
+    let only_semicolon = dialect.reads_pspice_models();
     let bytes = line.as_bytes();
     // File names may contain `//`, so on these lines it needs a space before it.
     let paths = [".include", ".inc", ".lib"];
@@ -211,8 +232,8 @@ fn strip_comment(line: &str) -> &str {
         let comment = match bytes[at] {
             b';' => true,
             // `$` is legal inside names, so it only starts a comment after a space.
-            b'$' => spaced,
-            b'/' => bytes.get(at + 1) == Some(&b'/') && (spaced || !is_path),
+            b'$' => spaced && !only_semicolon,
+            b'/' if !only_semicolon => bytes.get(at + 1) == Some(&b'/') && (spaced || !is_path),
             quote @ (b'\'' | b'"') => {
                 // A quote that is not closed on this line is an ordinary character.
                 let rest = &bytes[at + 1..];
@@ -234,7 +255,7 @@ mod tests {
     use super::*;
 
     fn split(text: &str) -> Cards {
-        split_cards(SourceId(0), text, true)
+        split_cards(SourceId(0), text, true, Dialect::Ngspice)
     }
 
     fn texts(cards: &Cards) -> Vec<&str> {
@@ -258,9 +279,28 @@ mod tests {
 
     #[test]
     fn quotes_protect_comment_characters() {
-        assert_eq!(strip_comment(".include \"a;b//c.lib\" ; x"), ".include \"a;b//c.lib\"");
-        assert_eq!(strip_comment(".include a//b.lib // x"), ".include a//b.lib");
-        assert_eq!(strip_comment("R1 a 0 5 ; don't"), "R1 a 0 5");
+        assert_eq!(
+            strip_comment(".include \"a;b//c.lib\" ; x", Dialect::Ngspice),
+            ".include \"a;b//c.lib\""
+        );
+        assert_eq!(strip_comment(".include a//b.lib // x", Dialect::Ngspice), ".include a//b.lib");
+        assert_eq!(strip_comment("R1 a 0 5 ; don't", Dialect::Ngspice), "R1 a 0 5");
+    }
+
+    #[test]
+    fn dialects_have_their_own_comments_and_continuations() {
+        let texts = |text: &str, dialect| -> Vec<String> {
+            let cards = split_cards(SourceId(0), text, true, dialect);
+            assert!(cards.diagnostics.is_empty());
+            cards.cards.iter().map(|card| card.text().to_owned()).collect()
+        };
+        let nodes = "t\nR1 a $G_DGND 1k ; note\n";
+        assert_eq!(texts(nodes, Dialect::Ngspice), ["R1 a"]);
+        for dialect in [Dialect::Pspice, Dialect::Ltspice] {
+            assert_eq!(texts(nodes, dialect), ["R1 a $G_DGND 1k"]);
+        }
+        let joined = "t\n.param x='1 + \\\\\n* note\n 2' y=3 \\ $ note\n+ z=4\nR1 a 0 1\n";
+        assert_eq!(texts(joined, Dialect::Hspice), [".param x='1 + 2' y=3 z=4", "R1 a 0 1"]);
     }
 
     #[test]
