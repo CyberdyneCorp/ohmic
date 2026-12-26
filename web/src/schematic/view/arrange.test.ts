@@ -2,11 +2,12 @@ import { describe, expect, test } from "vitest";
 import type { SchematicDocument } from "../../contracts";
 import { SCHEMATIC_EXAMPLES } from "../examples";
 import { DOWN, draw, ground, part, voltage } from "../examples/draw";
-import { type Box, bodyOf } from "../model/geometry";
+import { type Box, bodyOf, overlap } from "../model/geometry";
 import { probedSignals, readCircuit } from "../model/netlist";
-import { arrange, overlap } from "./arrange";
-import { boxOfWords } from "./labels";
-import { flagBox, probeWords, readingBox } from "./parts";
+import { arrange } from "./arrange";
+import { boxOfWords, flagBox } from "./labels";
+import { readingBox } from "./parts";
+import { probeWords } from "./probes";
 
 interface Thing {
   name: string;

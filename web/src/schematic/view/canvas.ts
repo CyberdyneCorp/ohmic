@@ -9,17 +9,16 @@ import { type Box, joinBoxes } from "../model/geometry";
 import { type Circuit, probedSignals } from "../model/netlist";
 import type { Piece } from "../model/wires";
 import { type Arrangement, arrange, type Show } from "./arrange";
-import { boxOfWords } from "./labels";
+import { boxOfWords, flagBox } from "./labels";
 import {
   drawComponent,
   drawFrame,
   drawProblem,
   drawReading,
   drawWire,
-  flagBox,
-  probeWords,
   readingBox,
 } from "./parts";
+import { probeWords } from "./probes";
 import { UNIT } from "./symbols";
 import { Viewport } from "./viewport";
 

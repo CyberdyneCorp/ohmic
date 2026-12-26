@@ -111,3 +111,10 @@ export const endsAt = ({ from, to }: SchematicWire, point: GridPoint): boolean =
 
 export const passes = (wire: SchematicWire, point: GridPoint): boolean =>
   onWire(wire, point) && !endsAt(wire, point);
+
+/** The area that two boxes share. */
+export function overlap(a: Box, b: Box): number {
+  const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return width > 0 && height > 0 ? width * height : 0;
+}

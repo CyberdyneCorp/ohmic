@@ -6,12 +6,21 @@
 
 import type { GridPoint, SchematicComponent } from "../../contracts";
 import type { Net } from "../model/connectivity";
-import { type Box, bodyOf } from "../model/geometry";
+import { type Box, bodyOf, overlap } from "../model/geometry";
 import { elementName } from "../model/names";
 import type { Circuit } from "../model/netlist";
 import type { Piece } from "../model/wires";
-import { boxOfWords, LINE, placesForValue, placesForWords, type Words } from "./labels";
-import { flagBox, probeWords, readingBox } from "./parts";
+import {
+  boxOfWords,
+  flagBox,
+  hasWords,
+  LINE,
+  placesForValue,
+  placesForWords,
+  type Words,
+} from "./labels";
+import { readingBox } from "./parts";
+import { probeWords } from "./probes";
 
 /** The text for a measured signal, or an empty one if it is not known. */
 export type Show = (signal: string) => string;
@@ -60,9 +69,6 @@ export function arrange(
   }
   return { words, readings: nodeReadings(circuit, show, room) };
 }
-
-const hasWords = ({ kind }: SchematicComponent): boolean =>
-  kind !== "ground" && kind !== "label" && !kind.endsWith("probe");
 
 /** What stays where it is: symbols, flags, and the words of probes with room for a value. */
 function fixedBoxes(component: SchematicComponent, signal: string): Box[] {
@@ -182,10 +188,4 @@ function cellsOf({ left, right, top, bottom }: Box): string[] {
     for (let y = Math.floor(top / CELL); y <= Math.floor(bottom / CELL); y++) keys.push(`${x},${y}`);
   }
   return keys;
-}
-
-export function overlap(a: Box, b: Box): number {
-  const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-  const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-  return width > 0 && height > 0 ? width * height : 0;
 }

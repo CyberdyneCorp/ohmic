@@ -2,14 +2,11 @@
 
 import type { GridPoint, SchematicComponent, SchematicProblem, SchematicWire } from "../../contracts";
 import { svg } from "../../dom";
-import { type Box, bodyOf, pinsOf, toDrawing } from "../model/geometry";
+import { type Box, bodyOf, pinsOf } from "../model/geometry";
 import { drawBlock } from "./block";
-import { LINE, placesForWords, type Words } from "./labels";
+import { directionOf, flagWidth, LINE, placesForWords, type Words } from "./labels";
+import { probeWords } from "./probes";
 import { symbolOf, UNIT } from "./symbols";
-
-/** The width of a letter compared with its height, near enough to draw around text. */
-const LETTER = 0.58;
-const FLAG_TEXT = 11;
 
 function placement({ at, rotation, mirrored }: SchematicComponent): string {
   const mirror = mirrored ? " scale(-1 1)" : "";
@@ -38,31 +35,6 @@ const drawWords = ({ text, x, y, anchor, strong }: Words): SVGTextElement =>
     },
     text,
   );
-
-/** The four ways in which a flag can point, after turning and mirroring. */
-function directionOf({ rotation, mirrored }: SchematicComponent): "right" | "left" | "up" | "down" {
-  if (rotation === 90) return "down";
-  if (rotation === 270) return "up";
-  return (rotation === 180) !== mirrored ? "left" : "right";
-}
-
-const flagWidth = (name: string): number => Math.max(name.length, 1) * FLAG_TEXT * LETTER + 8;
-
-/** The room that a flag takes, in grid steps. */
-export function flagBox(component: SchematicComponent): Box {
-  const { at, name } = component;
-  const width = flagWidth(name);
-  const [left, top, right, bottom] = {
-    right: [0, -8, 6 + width, 8],
-    left: [-6 - width, -8, 0, 8],
-    up: [-width / 2, -22, width / 2, 0],
-    down: [-width / 2, 0, width / 2, 22],
-  }[directionOf(component)] as [number, number, number, number];
-  return {
-    ...{ left: at.x + left / UNIT, right: at.x + right / UNIT },
-    ...{ top: at.y + top / UNIT, bottom: at.y + bottom / UNIT },
-  };
-}
 
 /** A flag with the name of a net, always upright. */
 function drawFlag(component: SchematicComponent): SVGGElement {
@@ -100,20 +72,6 @@ function drawFlag(component: SchematicComponent): SVGGElement {
       break;
   }
   return group;
-}
-
-/** What a probe measures, beside its head. */
-export function probeWords(component: SchematicComponent, signal: string): Words {
-  const isVoltage = component.kind === "voltage-probe";
-  const head = toDrawing(isVoltage ? { x: 1.9, y: -1.9 } : { x: 1.4, y: -1.1 }, component);
-  const isRight = head.x > component.at.x;
-  return {
-    text: signal,
-    x: head.x + (isRight ? 0.2 : -0.2),
-    y: head.y,
-    anchor: isRight ? "start" : "end",
-    strong: false,
-  };
 }
 
 /** The signal, and below it the value if it is known. */
