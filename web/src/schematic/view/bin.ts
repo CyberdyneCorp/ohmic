@@ -125,6 +125,8 @@ function viewOf(component: SchematicComponent): string {
 function picture(kind: ComponentKind): SVGSVGElement {
   const component: SchematicComponent = { ...newComponent(kind), name: "a" };
   const drawn = kind === "label" ? drawComponent(component) : drawSymbol(component);
+  // Too small to read, and not the name of the button.
+  for (const name of drawn.querySelectorAll(".sch-pin")) name.remove();
   const viewBox = VIEWS[kind] ?? viewOf(component);
   return svg("svg", { viewBox, class: `sch-picture ${kind}`, "aria-hidden": "true" }, drawn);
 }

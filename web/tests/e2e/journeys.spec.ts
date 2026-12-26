@@ -116,7 +116,7 @@ test("edits of the text stay until the drawing is asked for", async ({ page }) =
 
 test("a netlist becomes a drawing, and small edits move nothing", async ({ page }) => {
   const check = await open(page);
-  await openExample(page, "Cascode amplifier");
+  await openExample(page, "Two stacked transistors");
   await show(page, "Netlist");
   await expect(page.getByText("This netlist has no drawing yet.")).toBeVisible();
   await page.locator('[data-pane="netlist"]').getByRole("button", { name: "Draw it" }).click();
