@@ -2,7 +2,16 @@
 //!
 //! The equations are not written yet: every element is refused.
 
+mod card;
+mod check;
 mod instance;
+mod maths;
+mod names;
+mod oxide;
+mod poly;
+mod setup;
+mod size;
+mod sized;
 
 use ohmic_base::SimResult;
 use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, Options};

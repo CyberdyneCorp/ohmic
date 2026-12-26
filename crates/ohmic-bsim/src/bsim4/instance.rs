@@ -1,8 +1,10 @@
 //! Parameters of one BSIM4 element.
 
 use ohmic_base::SimResult;
-use ohmic_device::ElementSpec;
-use ohmic_models::kit::{InstanceTemperature, Reader};
+use ohmic_device::{ElementSpec, Tunable};
+use ohmic_models::kit::{
+    CELSIUS, InstanceTemperature, Reader, above_zero, device_error, finite, not_negative,
+};
 
 use crate::common::{Channel, InitialVoltages, Junctions, magnitude, switch};
 use crate::version::Bsim4;
@@ -37,8 +39,8 @@ pub(crate) struct Instance {
 pub(crate) struct Surroundings {
     /// Distances from the gate to the edges of the active area in metres: `sa`, `sb`.
     pub(crate) edges: [f64; 2],
-    /// Distance between fingers in metres: `sd`.
-    pub(crate) finger_distance: f64,
+    /// Distance between fingers in metres: `sd`, twice `dmcg` when not given.
+    pub(crate) finger_distance: Option<f64>,
     /// Integrals of the well-proximity functions: `sca`, `scb`, `scc`.
     pub(crate) well: [Option<f64>; 3],
     /// Distance to one edge of the well in metres: `sc`.
@@ -101,7 +103,7 @@ impl Instance {
             temperature: InstanceTemperature::read(r)?,
             gate_contact_distance: r.number(&["xgw"])?,
             gate_contacts: switch(r, "ngcon", &[1, 2])?,
-            switches: Switches::read(r)?,
+            switches: Switches::read(r, release)?,
             factors: Factors::read(r, release)?,
         };
         if release >= Bsim4::V4_7 {
@@ -116,11 +118,95 @@ impl Instance {
     }
 }
 
+/// Instance parameters that are always a number.
+type Number = fn(&mut Instance) -> &mut f64;
+const NUMBERS: [(&str, Number); 13] = [
+    ("l", |own| &mut own.channel.length),
+    ("w", |own| &mut own.channel.width),
+    ("m", |own| &mut own.channel.multiplier),
+    ("nf", |own| &mut own.fingers),
+    ("delvto", |own| &mut own.channel.threshold_shift),
+    ("delvt0", |own| &mut own.channel.threshold_shift),
+    ("mulu0", |own| &mut own.channel.mobility_factor),
+    ("sa", |own| &mut own.surroundings.edges[0]),
+    ("sb", |own| &mut own.surroundings.edges[1]),
+    ("sc", |own| &mut own.surroundings.well_distance),
+    ("mult_i", |own| &mut own.factors.current),
+    ("mult_q", |own| &mut own.factors.charge),
+    ("mult_fn", |own| &mut own.factors.flicker),
+];
+
+/// Those that may be left open.
+type Open = fn(&mut Instance) -> &mut Option<f64>;
+const OPEN: [(&str, Open); 11] = [
+    ("ad", |own| &mut own.junctions.drain_area),
+    ("as", |own| &mut own.junctions.source_area),
+    ("pd", |own| &mut own.junctions.drain_perimeter),
+    ("ps", |own| &mut own.junctions.source_perimeter),
+    ("nrd", |own| &mut own.junctions.drain_squares),
+    ("nrs", |own| &mut own.junctions.source_squares),
+    ("sd", |own| &mut own.surroundings.finger_distance),
+    ("sca", |own| &mut own.surroundings.well[0]),
+    ("scb", |own| &mut own.surroundings.well[1]),
+    ("scc", |own| &mut own.surroundings.well[2]),
+    ("xgw", |own| &mut own.gate_contact_distance),
+];
+
+impl Instance {
+    /// Changes the parameter `name` of the element `element`. Returns false when
+    /// there is none that can change.
+    pub(crate) fn set(&mut self, element: &str, name: &str, value: f64) -> SimResult<bool> {
+        if self.temperature.set(name, value) {
+            return Ok(true);
+        }
+        let value = match name {
+            "l" | "w" | "m" => above_zero(element, name, value)?,
+            "nf" if value < 1.0 => {
+                return Err(device_error(element, format!("`nf` = {value} must be 1 or more")));
+            }
+            "ad" | "as" | "pd" | "ps" | "nrd" | "nrs" => not_negative(element, name, value)?,
+            _ => finite(element, name, value)?,
+        };
+        if let Some((_, number)) = NUMBERS.iter().find(|(known, _)| *known == name) {
+            *number(self) = value;
+        } else if let Some((_, open)) = OPEN.iter().find(|(known, _)| *known == name) {
+            *open(self) = Some(value);
+        } else {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    /// The value of the parameter `name`, if it has one.
+    pub(crate) fn get(&self, name: &str) -> Option<f64> {
+        let mut own = *self;
+        if name == "temp" {
+            return Some(own.temperature.kelvin() - CELSIUS);
+        }
+        let number = NUMBERS.iter().find(|(known, _)| *known == name);
+        let number = number.map(|(_, number)| *number(&mut own));
+        let open = OPEN.iter().find(|(known, _)| *known == name);
+        number.or_else(|| open.and_then(|(_, open)| *open(&mut own)))
+    }
+
+    /// The parameters that `.sens` varies, except `m` and the temperature.
+    pub(crate) fn tunables(&self) -> Vec<Tunable> {
+        let always = ["l", "w"].into_iter();
+        let given = OPEN.iter().map(|(name, _)| *name).chain(["delvto", "mulu0", "sa", "sb", "sc"]);
+        let changed = |name: &&str| {
+            let usual = if *name == "mulu0" { 1.0 } else { 0.0 };
+            self.get(name).is_some_and(|value| value != usual)
+        };
+        let names = always.chain(given.filter(changed));
+        names.filter_map(|name| Some(Tunable::new(name, self.get(name)?))).collect()
+    }
+}
+
 impl Surroundings {
     fn read(reader: &mut Reader<'_>) -> SimResult<Self> {
         Ok(Self {
             edges: [reader.or(&["sa"], 0.0)?, reader.or(&["sb"], 0.0)?],
-            finger_distance: reader.or(&["sd"], 0.0)?,
+            finger_distance: reader.number(&["sd"])?,
             well: [reader.number(&["sca"])?, reader.number(&["scb"])?, reader.number(&["scc"])?],
             well_distance: reader.or(&["sc"], 0.0)?,
         })
@@ -140,14 +226,16 @@ impl BodyResistances {
 }
 
 impl Switches {
-    fn read(reader: &mut Reader<'_>) -> SimResult<Self> {
+    fn read(reader: &mut Reader<'_>, release: Bsim4) -> SimResult<Self> {
+        let contacts: &[i32] =
+            if release < Bsim4::V4_8 { &[0, 1] } else { &[0, 1, 2, 3, 4, 5, 6, 7, 8] };
         Ok(Self {
             transient_nqs: switch(reader, "trnqsmod", &[0, 1])?,
             small_signal_nqs: switch(reader, "acnqsmod", &[0, 1])?,
             body: switch(reader, "rbodymod", &[0, 1, 2])?,
             gate: switch(reader, "rgatemod", &[0, 1, 2, 3])?,
             geometry: switch(reader, "geomod", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])?,
-            contacts: reader.choice(&["rgeomod"], &[0, 1, 2, 3, 4, 5, 6, 7, 8])?,
+            contacts: reader.choice(&["rgeomod"], contacts)?,
         })
     }
 }
