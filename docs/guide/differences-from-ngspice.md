@@ -16,8 +16,6 @@ These are errors that name the statement, unless noted.
 - MOSFET levels other than 1, and other levels of the diode, bipolar transistor and JFET.
 - Frequency-dependent sources: `laplace`, `freq` and `hertz`.
 - Capacitors and inductors whose value depends on voltages, currents or time, and `ddt()` in expressions.
-- Random functions such as `agauss()` in parameters; `ohmic sweep` varies elements at random.
-- Functions whose argument is the name of a node, as in `.func f(n) {v(n)}`.
 - Device quantities such as `@m1[gm]`, and expressions, in `.save` and `.print`. These give a warning.
 - The contribution of each device to the noise (the last number of `.noise`). This gives a warning.
 
@@ -28,6 +26,8 @@ These are errors that name the statement, unless noted.
 | `1k5` | Reads 1k | Error |
 | Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max`, `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
 | A parenthesis in the middle of a statement that closes nothing | Ignored | Error. At the end of a statement it is a warning, like one that is never closed |
+| `agauss` or `gauss` with a `sigma` of zero or less | The nominal value | Error |
+| `.options seed=random` | A seed from the clock | Error |
 | `--param` or a sweep of a parameter that does not exist | | Error |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |
 
@@ -40,6 +40,9 @@ These are errors that name the statement, unless noted.
 | `dtemp` on a resistor whose value is an expression | Has no effect | Applied |
 | `pwr` of a port in a transient | The voltage can contain that of the source before it in the netlist | Only that of the port |
 | `trnoise`, `trrandom` | Other values in every run | The same values every time `ohmic` runs, other ones in every analysis of a script. At all `.step` points they are the same |
+| `agauss()` and other random functions | Other values in every run, unless `.options seed` is given | The same values every time, from seed 1. The numbers differ from those of ngspice for the same seed |
+| `.func f(n) {v(n)}` called as `f(out)` | Reads the node `n` | Reads the node `out`. Reads `n` when the argument is a value, as in `f(3)`, and there is a node `n` |
+| `limit(x, low, high)` in a parameter | Another number: 4 for `limit(1,1,3)` | `x` kept between `low` and `high`, as in sources |
 | Statements after `.end` | Read | Not read, with a warning |
 | Bipolar excess phase `ptf` | Differs between AC and transient | One filter in every analysis |
 | MOS level 1 gate charge | Meyer's capacitances | The same. `.options moscharge=conserving` stops the [drift of floating nodes](accuracy.md#charge-on-floating-mos-gates) |

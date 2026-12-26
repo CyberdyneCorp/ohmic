@@ -12,6 +12,7 @@ pub mod code;
 mod command;
 pub mod context;
 mod declare;
+mod draws;
 mod elaborate;
 mod element;
 mod link;
@@ -34,6 +35,7 @@ use ohmic_syntax::{Tree, parse_blocks};
 
 pub use changes::Changes;
 pub use context::{LoadContext, LoadLimits, NetlistFiles};
+use draws::Seed;
 use elaborate::Elaborator;
 use outside::OutsideModels;
 use report::Reports;
@@ -174,6 +176,7 @@ fn elaborate(
     let outside = OutsideModels::open(&sources.libraries, &sources.context, &mut reports);
     let mut elaborator = Elaborator::new(reports, incomplete);
     elaborator.scopes.changes = changes.clone();
+    elaborator.scopes.seed = Seed::of_script(changes);
     elaborator.scopes.outside = outside;
     elaborator.scopes.context = sources.context.clone();
     let parameters = elaborator.main(&nodes, overrides);

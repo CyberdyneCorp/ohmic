@@ -13,6 +13,10 @@ use crate::statement::{Arg, Definition, Group, Key, Value, Word};
 /// more than two levels.
 const MAX_GROUPS: usize = 8;
 
+/// Functions that ngspice also reads as a value without braces, as in
+/// `vto=agauss(0.7, 0.1, 3)`.
+const DRAWS: [&str; 4] = ["agauss", "gauss", "aunif", "unif"];
+
 /// A position in the text of a card. It always rests on something other than
 /// space.
 pub(crate) struct Scanner<'a> {
@@ -156,6 +160,16 @@ impl<'a> Scanner<'a> {
         }
         let (expr, end) = parse_prefix(self.card.text(), self.at, &Origin::Card(self.card))?;
         self.at = end;
+        Ok(expr)
+    }
+
+    /// One function call, up to its closing parenthesis.
+    fn call(&mut self) -> Scanned<Expr> {
+        let end = self.at + matching(self.rest(), b'(', b')').unwrap_or(self.rest().len());
+        let text = &self.card.text()[..end];
+        let (expr, stop) = parse_prefix(text, self.at, &Origin::Card(self.card))?;
+        self.at = stop;
+        self.skip_space();
         Ok(expr)
     }
 
@@ -310,6 +324,10 @@ impl<'a> Scanner<'a> {
         let glued = self.at == start + length;
         // In `level=4(is=1f` the parenthesis starts a group of its own.
         let grouped = self.peek() == Some('(') && crate::parse_number(&word.text).is_some();
+        if glued && self.peek() == Some('(') && DRAWS.contains(&word.text.as_str()) {
+            self.at = start;
+            return Ok(Value::Expr(Arc::new(self.call()?)));
+        }
         if glued && !grouped && matches!(self.peek(), Some('(' | '{' | '\'' | '"')) {
             return Err(self
                 .error(code::GLUED_EXPRESSION, "an expression needs braces here")
@@ -355,7 +373,7 @@ impl<'a> Scanner<'a> {
         let open = self.at;
         let rest = self.rest();
         let length = match rest.as_bytes()[0] {
-            b'{' => matching_brace(rest),
+            b'{' => matching(rest, b'{', b'}'),
             quote => rest.bytes().skip(1).position(|byte| byte == quote).map(|at| at + 2),
         };
         let Some(length) = length else {
@@ -428,17 +446,17 @@ fn word_length(text: &str) -> usize {
     text.find(ends_word).unwrap_or(text.len())
 }
 
-/// The length of the braces at the start of `text` with everything inside.
-fn matching_brace(text: &str) -> Option<usize> {
+/// The length of `text` up to the bracket that closes its first one.
+fn matching(text: &str, opening: u8, closing: u8) -> Option<usize> {
     let mut open = 0_usize;
     for (at, byte) in text.bytes().enumerate() {
-        match byte {
-            b'{' => open += 1,
-            b'}' => open -= 1,
-            _ => {}
-        }
-        if open == 0 {
-            return Some(at + 1);
+        if byte == opening {
+            open += 1;
+        } else if byte == closing {
+            open = open.saturating_sub(1);
+            if open == 0 {
+                return Some(at + 1);
+            }
         }
     }
     None
