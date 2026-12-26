@@ -148,6 +148,21 @@ fn a_panic_is_reported_as_an_error() {
 }
 
 #[test]
+fn a_file_in_the_middle_of_a_write_is_left_alone() {
+    let stamp = |size| Some((std::time::SystemTime::UNIX_EPOCH, size));
+    let mut watched = Watched::new(vec![stamp(100), stamp(7)]);
+    assert_eq!(watched.look(vec![stamp(0), stamp(7)]), None);
+    assert_eq!(watched.look(vec![stamp(120), stamp(7)]), None);
+    let changed = Changed { netlist: true, includes: false };
+    assert_eq!(watched.look(vec![stamp(120), stamp(7)]), Some(changed));
+    assert_eq!(watched.look(vec![stamp(120), stamp(7)]), None);
+    // A file that is gone stays a change, and so does an included one.
+    assert_eq!(watched.look(vec![None, stamp(8)]), None);
+    let changed = Changed { netlist: true, includes: true };
+    assert_eq!(watched.look(vec![None, stamp(8)]), Some(changed));
+}
+
+#[test]
 fn a_changed_file_is_noticed() {
     let file = std::env::temp_dir().join(format!("ohmic-tui-watch-{}.cir", std::process::id()));
     std::fs::write(&file, "one").unwrap();

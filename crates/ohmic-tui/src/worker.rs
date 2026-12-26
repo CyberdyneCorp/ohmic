@@ -118,18 +118,14 @@ impl Runner {
     pub(crate) fn watch(&self, files: Vec<PathBuf>, stop: CancelToken) -> std::io::Result<()> {
         let reporter = self.reporter(0);
         std::thread::Builder::new().name("ohmic-watch".to_owned()).spawn(move || {
-            let mut known = stamps(&files);
+            let mut watched = Watched::new(stamps(&files));
             while stop.check().is_ok() {
                 std::thread::sleep(WATCH_EVERY);
-                let now = stamps(&files);
-                if now == known {
-                    continue;
-                }
+                let Some(changed) = watched.look(stamps(&files)) else { continue };
                 let change = FileChange {
-                    netlist: files.first().filter(|_| now.first() != known.first()).and_then(read),
-                    includes: now.iter().skip(1).ne(known.iter().skip(1)),
+                    netlist: files.first().filter(|_| changed.netlist).and_then(read),
+                    includes: changed.includes,
                 };
-                known = now;
                 if stop.check().is_err() || reporter.send(Event::FileChanged(change)).is_err() {
                     return;
                 }
@@ -145,9 +141,46 @@ impl Drop for Runner {
     }
 }
 
-/// When each file was last changed, and its size. A file that cannot be read
-/// counts as a state of its own.
-fn stamps(files: &[PathBuf]) -> Vec<Option<(SystemTime, u64)>> {
+/// When a file was last changed, and its size. One that cannot be read counts
+/// as a state of its own.
+type Stamp = Option<(SystemTime, u64)>;
+
+/// What is known about files that may change, the netlist first.
+struct Watched {
+    reported: Vec<Stamp>,
+    last: Vec<Stamp>,
+}
+
+/// Which files are not as they were at the last report.
+#[derive(Debug, PartialEq, Eq)]
+struct Changed {
+    netlist: bool,
+    includes: bool,
+}
+
+impl Watched {
+    fn new(now: Vec<Stamp>) -> Self {
+        Self { reported: now.clone(), last: now }
+    }
+
+    /// Tells of a change once two looks in a row find the same. Many programs
+    /// empty a file before they write it, and half a netlist is none.
+    fn look(&mut self, now: Vec<Stamp>) -> Option<Changed> {
+        let is_settled = now == self.last;
+        self.last = now;
+        if !is_settled || self.last == self.reported {
+            return None;
+        }
+        let changed = Changed {
+            netlist: self.last.first() != self.reported.first(),
+            includes: self.last.iter().skip(1).ne(self.reported.iter().skip(1)),
+        };
+        self.reported.clone_from(&self.last);
+        Some(changed)
+    }
+}
+
+fn stamps(files: &[PathBuf]) -> Vec<Stamp> {
     files
         .iter()
         .map(|file| {
