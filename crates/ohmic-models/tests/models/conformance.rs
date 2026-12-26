@@ -48,6 +48,12 @@ const DECKS: &[(&str, &str)] = &[
     ("simple nmos", "m1 a b c d mm\n.model mm nmos vto=0.6"),
     ("full nmos", "m1 a b c d mm w=20u l=2u ad=40p as=30p pd=20u ps=15u m=2 temp=80\n.model mm nmos vto=0.7 kp=50u gamma=0.5 phi=0.7 lambda=0.03 rd=30 rs=20 tox=20n cgso=0.2n cgdo=0.3n cgbo=0.1n cj=0.2m cjsw=0.3n js=1u ld=0.1u"),
     ("full pmos", "m1 a b c d mm w=20u l=2u ad=40p as=30p\n.model mm pmos vto=-0.7 gamma=0.5 lambda=0.03 tox=20n nsub=1e16 rsh=10 cbd=0.1p cbs=0.2p cgso=0.2n"),
+    ("simple vdmos", "m1 a b c mm\n.model mm vdmosn vto=0.6"),
+    ("sharp vdmos", "m1 a b c mm\n.model mm vdmosn vto=0.6 ksubthres=0 lambda=0.3 a=0"),
+    ("full vdmos", "m1 a b c mm m=2 temp=70\n.model mm vdmosn vto=0.6 kp=2 lambda=0.02 theta=0.1 mtriode=0.7 subshift=0.1 ksubthres=0.2 rd=0.2 rs=0.1 rg=3 rb=0.3 rds=1k rq=1 vq=2 cgs=1n cgdmax=2n cgdmin=0.1n a=0.4 cjo=1n vj=0.7 m=0.4 is=1p n=1.2 bv=3 ibv=1m nbv=2 tt=10n tcvth=-2m texp0=1.2 trs1=2m trg1=1m trb1=3m tksubthres1=1m"),
+    ("full p-channel vdmos", "m1 a b c mm m=2 temp=70\n.model mm vdmosp vto=-0.6 kp=2 lambda=0.02 theta=0.1 mtriode=1.5 rd=0.2 rs=0.1 rg=3 rb=0.3 rq=1 vq=2 a=0.4 cjo=1n vj=0.7 is=1p bv=3 ibv=1m tt=10n vp=0.2 tcvth=2m"),
+    ("hot vdmos", "m1 a b c d e mm thermal\n.model mm vdmosn vto=0.6 kp=2 rthjc=2 cthj=1m"),
+    ("hot p-channel vdmos", "m1 a b c d e mm thermal m=2\n.model mm vdmosp vto=-0.6 kp=2 lambda=0.02 theta=0.1 ksubthres=0.2 rd=0.2 rs=0.1 rg=3 rb=0.3 rds=10 rq=1 vq=2 tt=10n vp=0.2 bv=3 ibv=1m nbv=2 tcvth=2m trs1=2m trd1=3m trg2=1u trb1=3m tksubthres1=1m rthjc=2 cthj=1m rthca=10"),
 ];
 
 fn text(name: &str) -> String {
@@ -220,8 +226,9 @@ fn only_linear_devices_say_that_they_are() {
 
 fn check(name: &str) {
     let circuit = Circuit::new(&text(name));
-    // The base resistance multiplies an unlimited voltage; its product is not affine.
-    let affine = !text(name).contains("rb=");
+    // The resistance of the base, of a drain in quasi-saturation and of a hot
+    // lead multiplies an unlimited voltage; its product is not affine.
+    let affine = !["rb=", "rq="].iter().any(|parameter| text(name).contains(parameter));
     let config = ProptestConfig { cases: 300, failure_persistence: None, ..Default::default() };
     proptest!(config, |(first in bias(), second in bias())| {
         let (mut x, y) = (solution(&circuit, &first), solution(&circuit, &second));
@@ -331,4 +338,10 @@ conformance! {
     simple_nmos: "simple nmos",
     full_nmos: "full nmos",
     full_pmos: "full pmos",
+    simple_vdmos: "simple vdmos",
+    sharp_vdmos: "sharp vdmos",
+    full_vdmos: "full vdmos",
+    full_p_channel_vdmos: "full p-channel vdmos",
+    hot_vdmos: "hot vdmos",
+    hot_p_channel_vdmos: "hot p-channel vdmos",
 }

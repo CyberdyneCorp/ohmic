@@ -120,7 +120,11 @@ impl Parser {
             }
             b'd' => (ElementKind::Diode, 3),
             b'j' => (ElementKind::Jfet, 4),
-            b'm' => (ElementKind::Mosfet, 5),
+            // A power MOSFET has three nodes, or five with `thermal`.
+            b'm' => {
+                let model = (4..=6).find(|&at| self.models.contains_key(words[at]));
+                (ElementKind::Mosfet, model.expect("a transistor needs a model"))
+            }
             b'q' if self.models.contains_key(words[4]) => (ElementKind::Bjt, 4),
             b'q' => (ElementKind::Bjt, 5),
             _ => panic!("unknown element `{}`", words[0]),
