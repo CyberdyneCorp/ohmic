@@ -14,11 +14,13 @@ pub mod code;
 mod command;
 pub mod context;
 mod declare;
+mod detach;
 mod draws;
 mod elaborate;
 mod element;
 mod link;
 mod model;
+pub mod outline;
 mod outside;
 mod report;
 mod request;
@@ -44,6 +46,7 @@ pub use changes::Changes;
 pub use context::{LoadContext, LoadLimits, NetlistFiles};
 use draws::Seed;
 use elaborate::Elaborator;
+pub use outline::{MainElement, Outline, outline};
 use outside::OutsideModels;
 use report::Reports;
 
@@ -96,6 +99,9 @@ pub struct Deck {
     pub scale: f64,
     /// The full name of the model of every element that has one.
     pub models: HashMap<String, String>,
+    /// The elements of the main circuit as statements, without what their
+    /// subcircuits contain. [`outline()`] turns them into what a drawing shows.
+    pub main: Vec<MainElement>,
     /// The cards in use by full name.
     pub cards: HashMap<String, Arc<ModelCard>>,
     /// The numbers of a function such as `pulse`, by the names of the source
@@ -255,18 +261,11 @@ fn build(
         return None;
     }
     let drafts = std::mem::take(&mut elaborator.drafts);
-    let specs: Vec<ElementSpec> = drafts.into_iter().map(|draft| draft.spec).collect();
-    let of_line = |line: &LineInstance| match &line.law {
-        LineLaw::Lossy(card) => Some((line.name.clone(), card.name.clone())),
-        LineLaw::Lossless { .. } => None,
-    };
-    let models = specs
-        .iter()
-        .filter_map(|spec| Some((spec.name.clone(), spec.model.as_ref()?.name.clone())))
-        .chain(elaborator.lines.iter().filter_map(of_line))
-        .collect();
-    let cards = specs.iter().filter_map(|spec| spec.model.as_ref());
-    let cards = cards.map(|card| (card.name.clone(), Arc::clone(card))).collect();
+    let (specs, ports): (Vec<ElementSpec>, Vec<_>) =
+        drafts.into_iter().map(|draft| (draft.spec, draft.ports)).unzip();
+    let main = main_elements(&specs, elaborator);
+    let models = model_names(&specs, &elaborator.lines);
+    let cards = cards_in_use(&specs);
     let mut layout = elaborator.layout.clone();
     let options = elaborator.options.clone();
     let mut warnings = Vec::new();
@@ -283,14 +282,27 @@ fn build(
     };
     let events = build_code_models(elaborator, sources, &specs, &mut layout, &mut batches)?;
     let requests = std::mem::take(&mut elaborator.requests);
+    let topology = layout.finish();
+    let detached = detach::Source {
+        specs: &specs,
+        ports: &ports,
+        instances: &elaborator.main_instances,
+        layout: &elaborator.layout,
+        options: &options,
+        outside: &outside,
+        topology: &topology,
+    };
+    let context = &elaborator.scopes.context;
+    let detached = context.terminal_currents.then(|| detach::detach(&detached)).flatten();
     let circuit = Circuit {
         title: requests.title.unwrap_or_else(|| sources.title.clone()),
-        topology: layout.finish(),
+        topology,
         batches,
         options,
         nodesets: requests.nodesets,
         initial_conditions: requests.initial_conditions,
         events,
+        detached: detached.map(Box::new),
     };
     let derived = known(elaborator, &circuit, requests.derived);
     let mut saves = requests.saves;
@@ -299,6 +311,7 @@ fn build(
     });
     Some(Deck {
         circuit,
+        main,
         elements: elaborator.elements.len() + elaborator.states,
         derived,
         analyses: requests.analyses,
@@ -317,6 +330,48 @@ fn build(
         cards,
         waveforms: std::mem::take(&mut elaborator.written),
     })
+}
+
+fn cards_in_use(specs: &[ElementSpec]) -> HashMap<String, Arc<ModelCard>> {
+    let cards = specs.iter().filter_map(|spec| spec.model.as_ref());
+    cards.map(|card| (card.name.clone(), Arc::clone(card))).collect()
+}
+
+/// The name of the model of every element that has one.
+fn model_names(specs: &[ElementSpec], lines: &[LineInstance]) -> HashMap<String, String> {
+    let of_spec = |spec: &ElementSpec| Some((spec.name.clone(), spec.model.as_ref()?.name.clone()));
+    let of_line = |line: &LineInstance| match &line.law {
+        LineLaw::Lossy(card) => Some((line.name.clone(), card.name.clone())),
+        LineLaw::Lossless { .. } => None,
+    };
+    specs.iter().filter_map(of_spec).chain(lines.iter().filter_map(of_line)).collect()
+}
+
+/// The elements of the main circuit, with their models.
+fn main_elements(specs: &[ElementSpec], elaborator: &mut Elaborator) -> Vec<MainElement> {
+    let mut kinds = models_with_types(specs, elaborator);
+    let mut main = std::mem::take(&mut elaborator.main);
+    for element in &mut main {
+        element.model = kinds.remove(&element.name.text);
+    }
+    main
+}
+
+/// The name and type of the model of every element that has one, code models too.
+fn models_with_types(
+    specs: &[ElementSpec],
+    elaborator: &Elaborator,
+) -> HashMap<String, (String, String)> {
+    let of_card = |card: &ModelCard| (card.name.clone(), card.kind.clone());
+    let of_spec = |spec: &ElementSpec| Some((spec.name.clone(), of_card(spec.model.as_ref()?)));
+    let of_code = elaborator.code_drafts.iter().map(|draft| &draft.instance);
+    let of_code = of_code.map(|instance| (instance.name.clone(), of_card(&instance.model)));
+    let of_line = |line: &LineInstance| match &line.law {
+        LineLaw::Lossy(card) => Some((line.name.clone(), of_card(card))),
+        LineLaw::Lossless { .. } => None,
+    };
+    let of_lines = elaborator.lines.iter().filter_map(of_line);
+    specs.iter().filter_map(of_spec).chain(of_code).chain(of_lines).collect()
 }
 
 /// The outputs that exist. The others get a warning.

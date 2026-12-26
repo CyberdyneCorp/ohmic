@@ -27,6 +27,10 @@ impl ResultSink for TeeSink<'_> {
         self.sinks.iter_mut().try_for_each(|sink| sink.row(row))
     }
 
+    fn terminal_currents(&mut self, at: f64, currents: &[f64]) -> SimResult<()> {
+        self.sinks.iter_mut().try_for_each(|sink| sink.terminal_currents(at, currents))
+    }
+
     fn end(&mut self) -> SimResult<()> {
         self.sinks.iter_mut().try_for_each(|sink| sink.end())
     }

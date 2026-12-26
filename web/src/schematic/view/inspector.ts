@@ -4,12 +4,12 @@ import type { SchematicComponent, SchematicProblem } from "../../contracts";
 import { h } from "../../dom";
 import { messageText } from "../../message";
 import { type Suggestion, suggestAnalyses } from "../model/analyses";
-import { definitionOf, isElement, type Parameter } from "../model/catalogue";
+import { definitionOf, isElement, type Parameter, type Rule } from "../model/catalogue";
 import {
   cleaned,
   doubtAbout,
   isExpression,
-  mistakeIn,
+  mistakeOf,
   parametersInUse,
   parseNumber,
   valueOf,
@@ -17,6 +17,8 @@ import {
 import { engineering } from "../../units";
 import type { Session } from "../session";
 
+/** Values that need room. */
+const WIDE: ReadonlySet<Rule> = new Set(["points", "waveform", "text", "pins"]);
 let fields = 0;
 
 interface Field {
@@ -56,7 +58,10 @@ export class Inspector {
       this.#shown = shape;
       this.#build(selected);
       const names = [...this.element.querySelectorAll<HTMLElement>("[name]")];
-      names.find((one) => one.getAttribute("name") === active)?.focus();
+      const field = names.find((one) => one.getAttribute("name") === active);
+      field?.focus();
+      // Typing the first letter of a model removes other fields. The next letter follows it.
+      if (field instanceof HTMLInputElement) field.setSelectionRange(-1, -1);
     }
     for (const field of this.#fields) field.refresh();
     this.#showMessages(selected);
@@ -119,8 +124,8 @@ export class Inspector {
     const write = (text: string) => this.#session.setValue(id, parameter.key, text);
     if (parameter.choices) return choiceField(parameter, read, write);
     const title = parameter.unit ? `${parameter.label} (${parameter.unit})` : parameter.label;
-    const wide = parameter.rule === "points" || parameter.rule === "waveform";
-    const note = (text: string) => readingOf(parameter, text);
+    const wide = WIDE.has(parameter.rule);
+    const note = (text: string) => readingOf(this.#current(id), parameter, text);
     return textField(title, parameter.key, read, write, { isFirst, wide, note });
   }
 
@@ -188,8 +193,12 @@ interface Note {
 }
 
 /** What the simulator will understand, or why it will not. */
-function readingOf(parameter: Parameter, text: string): Note {
-  const mistake = mistakeIn(parameter, text);
+function readingOf(
+  component: SchematicComponent | undefined,
+  parameter: Parameter,
+  text: string,
+): Note {
+  const mistake = component ? mistakeOf(component, parameter, text) : null;
   if (mistake) return { text: mistake, severity: "error" };
   const value = parseNumber(text);
   const doubt = doubtAbout(parameter, text);

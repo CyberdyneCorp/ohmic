@@ -5,7 +5,7 @@ use std::sync::Arc;
 use ohmic_base::{Dialect, Rational, Span, Unknown};
 use ohmic_device::{ElementKind, ParamSet};
 use ohmic_syntax::expr::Combine;
-use ohmic_syntax::{Expr, Value, Word};
+use ohmic_syntax::{Expr, Value};
 
 use super::hspice_source::limited;
 use super::{Accepted, Parts};
@@ -55,6 +55,7 @@ impl Elaborator {
             return self.filter(parts, ends, Arc::new(input), function);
         }
         if let (Some(limits), Some(input)) = (limits, Self::control_expression(&parts, &control)) {
+            self.note_control(&parts, &control);
             let gain = self.gain(&mut parts)?;
             return self.behavioral_source(parts, ends, limited(&input, gain, limits));
         }
@@ -256,6 +257,7 @@ impl Elaborator {
             return Some(None);
         }
         let Some((_, values)) = self.take(parts, &["table"]) else { return Some(None) };
+        self.note_control(parts, control);
         let input = Self::control_expression(parts, control)?;
         let numbers: Vec<_> =
             values.iter().map(|value| self.scopes.number(parts.scope, value)).collect();
@@ -263,6 +265,15 @@ impl Elaborator {
         let numbers = numbers.into_iter().map(|value| Expr::number(value, parts.span));
         let table = Expr::call("table", std::iter::once(input).chain(numbers), parts.span);
         Some(Some(Arc::new(table)))
+    }
+
+    /// Notes the controlling nodes of an element that becomes an expression.
+    fn note_control(&mut self, parts: &Parts<'_>, control: &[Value]) {
+        for value in control {
+            if let Value::Word(word) = value {
+                self.note_node(parts.scope, word);
+            }
+        }
     }
 
     fn remaining_numbers(&mut self, parts: &mut Parts<'_>) -> Option<Vec<f64>> {
@@ -301,12 +312,14 @@ impl Elaborator {
 
     /// One controlling voltage or current of a polynomial.
     fn control(&mut self, parts: &mut Parts<'_>) -> Option<Expr> {
-        let Word { text: first, span } = self.next_word(parts)?;
+        let first = self.next_word(parts)?;
         if matches!(parts.letter, 'f' | 'h') {
-            return Some(Expr::current(&first, span));
+            return Some(Expr::current(&first.text, first.span));
         }
-        let Word { text: second, .. } = self.next_word(parts)?;
-        Some(Expr::voltage(&first, &second, span))
+        let second = self.next_word(parts)?;
+        self.note_node(parts.scope, &first);
+        self.note_node(parts.scope, &second);
+        Some(Expr::voltage(&first.text, &second.text, first.span))
     }
 }
 

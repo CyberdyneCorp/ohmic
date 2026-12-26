@@ -28,6 +28,7 @@ fn circuit(corners: &[f64]) -> Circuit {
         nodesets: Vec::new(),
         initial_conditions: Vec::new(),
         events: None,
+        detached: None,
     }
 }
 

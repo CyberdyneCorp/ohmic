@@ -9,6 +9,7 @@ mod ac;
 mod batch;
 mod blocks;
 mod breakpoints;
+mod currents;
 mod curvature;
 mod dc;
 mod disto;

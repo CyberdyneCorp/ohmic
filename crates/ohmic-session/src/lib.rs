@@ -82,6 +82,7 @@ pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
 pub use derived::RowReader;
 pub use fourier::FourierOutcome;
 pub use ohmic_circuit::context::{self, LoadContext, LoadLimits, NetlistFiles};
+pub use ohmic_circuit::outline::{self, outline};
 pub use ohmic_circuit::{Changes, Loaded, Save, SourceFile, decode, device_name};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
@@ -445,6 +446,9 @@ impl Session {
             if batch.set_parameter(instance, parameter, value)? {
                 // Values derived from temperature may depend on the parameter.
                 batch.set_temperature(&circuit.options)?;
+                if let Some(detached) = &mut circuit.detached {
+                    detached.alter(instance, parameter, value)?;
+                }
                 self.altered.retain(|old| (&old.instance, &old.parameter) != (instance, parameter));
                 self.altered.push(setting.clone());
                 return Ok(());

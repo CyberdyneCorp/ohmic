@@ -36,8 +36,8 @@ function startWorker(): Worker {
 }
 
 function wasmRequest(request: SimulationRequest): WasmRequest {
-  const { netlist, parameters = {}, analyses = [], limits = {} } = request;
-  return { netlist: netlist.text, files: netlist.files, parameters, analyses, limits };
+  const { netlist, parameters = {}, analyses = [], limits = {}, currents = false } = request;
+  return { netlist: netlist.text, files: netlist.files, parameters, analyses, limits, currents };
 }
 
 /** The report of a check that ended without an answer. */

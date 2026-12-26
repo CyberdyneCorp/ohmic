@@ -46,6 +46,37 @@ impl Card {
         self.span(0..self.text.len())
     }
 
+    /// The place in [`text`](Self::text) of a byte of the source, if it came from there.
+    #[must_use]
+    pub fn offset(&self, position: u32) -> Option<usize> {
+        let (index, joined, source) =
+            self.pieces.iter().enumerate().rev().find_map(|(index, &(joined, source))| {
+                (source <= position as usize).then_some((index, joined, source))
+            })?;
+        // A space joins this piece to the next one.
+        let end = self.pieces.get(index + 1).map_or(self.text.len() + 1, |next| next.0);
+        Some(joined + position as usize - source).filter(|&offset| offset < end)
+    }
+
+    /// The comments in and behind the lines of the statement, as written.
+    /// `source` is the text that the card came from.
+    #[must_use]
+    pub fn comments<'a>(&self, source: &'a str) -> Vec<&'a str> {
+        let mut found = Vec::new();
+        for (index, &(joined, start)) in self.pieces.iter().enumerate() {
+            let next = self.pieces.get(index + 1);
+            let end = start + next.map_or(self.text.len(), |next| next.0 - 1) - joined;
+            let until = next.map_or_else(
+                || source[end..].find('\n').map_or(source.len(), |length| end + length),
+                |next| next.1,
+            );
+            found.extend(source[end..until].lines().map(str::trim).filter(|line| {
+                !line.trim_end_matches('\\').is_empty() && !line.trim_start_matches('+').is_empty()
+            }));
+        }
+        found
+    }
+
     /// The first word in lower case, such as `.param` or `r1`.
     #[must_use]
     pub fn keyword(&self) -> String {
@@ -357,6 +388,17 @@ mod tests {
         let first = card.span(3..4);
         assert_eq!(&text[first.start as usize..first.end as usize], "a");
         assert_eq!(card.whole().line_column(text), (2, 1));
+    }
+
+    #[test]
+    fn a_card_knows_where_it_came_from_and_its_comments() {
+        let text = "t\nR1 a ; first\n* between\n+  bcd 1k $ last\nC1 a 0 1\n";
+        let cards = split(text).cards;
+        let at = |word: &str| cards[0].offset(text.find(word).unwrap() as u32);
+        assert_eq!((at("R1"), at("bcd"), at("1k")), (Some(0), Some(5), Some(9)));
+        assert_eq!((at("t"), at("first"), at("C1")), (None, None, None));
+        assert_eq!(cards[0].comments(text), ["; first", "* between", "$ last"]);
+        assert!(cards[1].comments(text).is_empty());
     }
 
     #[test]

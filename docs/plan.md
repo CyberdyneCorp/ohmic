@@ -160,7 +160,12 @@ client, plain HTTP passes proxies, and a client can continue after a break.
 **Web page.** `ohmic-wasm` compiles the session API to WebAssembly, and `web` puts a schematic editor, a netlist
 editor and an oscilloscope around it. GitHub Pages serves it as static files and cannot send the headers that shared
 memory needs, so there is one thread: a simulation runs in a worker, and stopping it ends the worker. The page has no
-scripts, sweeps on several cores or compiled models. Every example deck is compared with the native program.
+scripts, sweeps on several cores or compiled models. The editor also draws netlists: the compiler takes a netlist
+apart, and the page places and wires the parts; a second reading of the drawing checks that nothing changed.
+Every example deck is compared with the native program.
+The drawing can show its currents as moving charges. For this the engine reports the current into every terminal when
+`LoadContext::terminal_currents` asks for it: a second set of the devices, in which every terminal is a node of its own,
+is evaluated once more at each finished point. The results stay the same bit for bit, and no source of 0 V is added.
 `.github/workflows/pages.yml` tests the page for every pull request and publishes it from `main`.
 
 ### Coverage of the ngspice examples

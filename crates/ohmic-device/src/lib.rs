@@ -20,6 +20,7 @@
 //! library](https://cyberdynecorp.github.io/ohmic/docs/library/devices/) builds one step by step.
 
 pub mod circuit;
+pub mod detached;
 pub mod element;
 pub mod event;
 pub mod groups;
@@ -33,6 +34,7 @@ pub use circuit::{
     AnalysisSpec, BalanceRequest, Circuit, DcSweep, Drive, FrequencySweep, PeriodicNoiseRequest,
     PeriodicRequest, Probe, SweepScale, Tone,
 };
+pub use detached::{Detached, Terminal};
 pub use element::{
     BoundExpression, ElementKind, ElementSpec, ExpressionInputs, ModelCard, ParamSet, ParamValue,
     PortSpec, SizeBin, SourceSpec, Waveform,

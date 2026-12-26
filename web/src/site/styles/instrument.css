@@ -85,6 +85,28 @@
   font-weight: 600;
 }
 
+.charge {
+  fill: var(--ink);
+  stroke: var(--panel);
+  stroke-width: 1;
+}
+
+/* Below the drawing, and always as high, so that nothing moves when the button comes. */
+.instrument-charges {
+  height: 1.75rem;
+}
+
+.loop-button {
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .node {
   stroke: var(--ink);
   stroke-width: 1.2;

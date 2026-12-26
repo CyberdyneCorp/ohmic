@@ -1,12 +1,14 @@
 /** Turns a drawing into a netlist and says what is wrong with the drawing. */
 
+import { lowerName } from "./case";
 import type {
   GeneratedNetlist,
   SchematicComponent,
   SchematicDocument,
   SchematicProblem,
 } from "../../contracts";
-import { definitionOf, isElement } from "./catalogue";
+import { shapeOf } from "./block";
+import { isElement } from "./catalogue";
 import { findProblems } from "./checks";
 import { findNets, type Net } from "./connectivity";
 import { addStatements, Statements } from "./elements";
@@ -54,23 +56,29 @@ function findCurrentProbes({ components }: SchematicDocument): CurrentProbe[] {
       const here = pins.filter(({ at }) => keyOf(at) === keyOf(probe.at));
       // With two parts at one place it would be unclear which one is meant.
       const target = here.length === 1 ? (here[0] ?? null) : null;
-      return { probe, target, ...measuredBy(target) };
+      const { signal, source } = target
+        ? measuredBy(target.component, target.pin)
+        : { signal: "", source: null };
+      return { probe, target, signal, source };
     });
 }
 
-function measuredBy(target: PlacedPin | null): Pick<CurrentProbe, "signal" | "source"> {
-  if (!target) return { signal: "", source: null };
-  const { component, pin } = target;
+/** What gives the current into a pin. */
+export function measuredBy(
+  component: SchematicComponent,
+  pin: string,
+): Pick<CurrentProbe, "signal" | "source"> {
   const { kind } = component;
-  const name = elementName(component).toLowerCase();
-  const isFirst = definitionOf(kind).pins[0]?.name === pin;
+  const { pins } = shapeOf(component);
+  const name = lowerName(elementName(component));
+  const isFirst = pins[0]?.name === pin;
   // The simulator knows these currents without help.
   if (isFirst && (kind === "voltage-source" || kind === "inductor")) {
     return { signal: `i(${name})`, source: null };
   }
-  const twoPins = definitionOf(kind).pins.length === 2;
+  const twoPins = pins.length === 2;
   const source = twoPins && isFirst ? `V_${name}` : `V_${name}_${pin}`;
-  return { signal: `i(${source.toLowerCase()})`, source };
+  return { signal: `i(${lowerName(source)})`, source };
 }
 
 /** What probes show, without repetitions and in the order of the drawing. */
@@ -92,7 +100,7 @@ export function generateNetlist(document: SchematicDocument): GeneratedNetlist {
 export function netlistOf(circuit: Circuit): GeneratedNetlist {
   const { document, nodes } = circuit;
   const problems: SchematicProblem[] = findProblems(circuit);
-  const statements = new Statements();
+  const statements = new Statements(document.directives);
   const measured = new Map<string, string>();
   const used = new Set(circuit.names.values());
   for (const { source, target } of circuit.probes) {
@@ -100,7 +108,7 @@ export function netlistOf(circuit: Circuit): GeneratedNetlist {
     const { component, pin } = target;
     const key = `${component.id} ${pin}`;
     if (measured.has(key)) continue;
-    const inner = freeName(`${elementName(component)}_${pin}_i`.toLowerCase(), used);
+    const inner = freeName(lowerName(`${elementName(component)}_${pin}_i`), used);
     measured.set(key, inner);
     statements.add(`${source} ${nodes[component.id]?.[pin] ?? ""} ${inner} 0`, component.id);
   }
