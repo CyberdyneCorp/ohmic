@@ -72,7 +72,10 @@ impl Channel {
 /// The equations of a whole instance, with the signs of an n-channel device.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct MosLaw {
-    pub(super) thermal: f64,
+    /// Thermal voltage times the emission coefficient of the junctions.
+    pub(super) emission: f64,
+    /// Transit time of the junctions.
+    pub(super) transit: f64,
     pub(super) channel: Channel,
     /// `kp W / L`.
     pub(super) gain: f64,
@@ -86,6 +89,8 @@ pub(super) struct MosLaw {
     pub(super) gate: GateOxide,
     pub(super) drain_conductance: f64,
     pub(super) source_conductance: f64,
+    /// Of the gate, of the bulk, and beside the channel.
+    pub(super) lead_conductances: [f64; 3],
 }
 
 /// Currents and charges at one bias, as functions of `vgs`, `vds` and `vbs`.
@@ -125,15 +130,15 @@ impl MosLaw {
         };
         let conduction = self.channel.conduct(bias);
         let bulk = [vbs, vbd];
+        let diffused: [Dual<3>; 2] =
+            std::array::from_fn(|end| diffusion(self.saturation[end], self.emission, bulk[end]));
         Core {
             channel: if reversed { -conduction.current } else { conduction.current },
             conduction,
-            junctions: std::array::from_fn(|end| {
-                diffusion(self.saturation[end], self.thermal, bulk[end]) + bulk[end] * gmin
-            }),
+            junctions: std::array::from_fn(|end| diffused[end] + bulk[end] * gmin),
             junction_charges: std::array::from_fn(|end| {
                 let [bottom, side] = &self.layers[end];
-                bottom.charge(bulk[end]) + side.charge(bulk[end])
+                bottom.charge(bulk[end]) + side.charge(bulk[end]) + diffused[end] * self.transit
             }),
             gate_capacitances: self.gate.channel(
                 bias.gate - conduction.on,

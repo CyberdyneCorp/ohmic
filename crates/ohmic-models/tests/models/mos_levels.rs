@@ -103,3 +103,48 @@ fn parameters_of_other_levels_are_ignored_with_a_reason() {
     );
     assert!(ignored("level=1 lambda=1").is_empty());
 }
+
+/// The parameters that power transistors have in PSpice stand for parts that
+/// can also be drawn: three resistors, and diodes in place of the junctions.
+#[test]
+fn a_power_transistor_is_its_equivalent_circuit() {
+    let sources = "vd d 0 -0.9\nvg g 0 4\nvb b 0 0.2\n";
+    let card = "level=3 vto=2 kp=20u tox=100n cbd=0 rs=0.1 rd=0.2";
+    let whole = Circuit::new(&format!(
+        "{sources}m1 d g 0 b mm w=1m l=2u m=2\n\
+         .model mm nmos {card} rg=14 rb=5 rds=400 n=1.5 tt=0.3u is=1e-10"
+    ));
+    let parts = Circuit::new(&format!(
+        "{sources}rg g gi 7\nrb b bi 2.5\nrd d di 0.1\nrs 0 si 0.05\nrds di si 200\n\
+         m1 di gi si bi mm w=1m l=2u m=2\nd1 bi di dd\nd2 bi si dd\n\
+         .model mm nmos level=3 vto=2 kp=20u tox=100n is=1e-30\n.model dd d is=2e-10 n=1.5 tt=0.3u"
+    ));
+    let (one, other) = (whole.solve(), parts.solve());
+    for source in ["vd", "vg", "vb"] {
+        let (a, b) = (one.x[whole.index(source)], other.x[parts.index(source)]);
+        assert!((a - b).abs() < 1e-9 * b.abs() + 1e-11, "{source}: {a:e} is not {b:e}");
+    }
+    let capacitance = whole.query(&one, "m1", "cbd").unwrap();
+    let conductance = whole.query(&one, "m1", "gbd").unwrap();
+    assert!(conductance > 1e-3);
+    assert!((capacitance / (0.3e-6 * conductance) - 1.0).abs() < 1e-6);
+}
+
+/// `jssw` and `pbsw` count for the edges of the junctions.
+#[test]
+fn the_sidewall_has_its_own_junction() {
+    let at = |extra: &str, name: &str| {
+        let deck = format!(
+            "vd d 0 2\nm1 d 0 0 0 mm ad=10p as=10p pd=20u ps=20u\n\
+             .model mm nmos level=3 vto=1 js=1e-2 cjsw=1n {extra}"
+        );
+        let circuit = Circuit::new(&deck);
+        circuit.query(&circuit.solve(), "m1", name).unwrap()
+    };
+    // 1e-2 A/m² over 10 µm², and 1e-8 A/m along 20 µm.
+    let leak = |extra: &str| -at(extra, "ibd") - 2e-12;
+    assert!((leak("") / 1e-13 - 1.0).abs() < 1e-3, "{:e}", leak(""));
+    assert!((leak("jssw=1e-8") / 3e-13 - 1.0).abs() < 1e-3);
+    let edge = 1e-9 * 20e-6 * (1.0 + 2.0 / 0.4f64).powf(-0.33);
+    assert!((at("pbsw=0.4", "cbd") / edge - 1.0).abs() < 1e-6);
+}

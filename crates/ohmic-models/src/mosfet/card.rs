@@ -58,7 +58,17 @@ pub(crate) struct MosCard {
     source_capacitance: Option<f64>,
     saturation: f64,
     saturation_density: f64,
+    /// Saturation current per length of the sidewall.
+    side_saturation: f64,
     junction_potential: f64,
+    side_potential: f64,
+    /// Emission coefficient of the junctions.
+    emission: f64,
+    /// Transit time of the junctions.
+    transit: f64,
+    /// Resistance of the gate, of the bulk, and beside the channel. Zero
+    /// means that there is none.
+    leads: [f64; 3],
     overlaps: [f64; 3],
     bottom: f64,
     bottom_grading: f64,
@@ -104,6 +114,7 @@ impl MosCard {
         // The mobility is given in cm²/Vs.
         let mobility = r.positive(&["uo", "u0"], 600.0)? * 1e-4;
         let level = Level::read(r, physics, oxide)?;
+        let junction_potential = r.positive(&["pb"], 0.8)?;
         let card = Self {
             polarity,
             threshold: polarity * (process.threshold + shift),
@@ -120,7 +131,16 @@ impl MosCard {
             source_capacitance: optional(r, "cbs")?,
             saturation: r.positive(&["is"], 1e-14)?,
             saturation_density: r.magnitude(&["js"], 0.0)?,
-            junction_potential: r.positive(&["pb"], 0.8)?,
+            side_saturation: r.magnitude(&["jssw"], 0.0)?,
+            junction_potential,
+            side_potential: r.positive(&["pbsw"], junction_potential)?,
+            emission: r.positive(&["n"], 1.0)?,
+            transit: r.magnitude(&["tt"], 0.0)?,
+            leads: [
+                r.magnitude(&["rg"], 0.0)?,
+                r.magnitude(&["rb"], 0.0)?,
+                r.magnitude(&["rds"], 0.0)?,
+            ],
             overlaps: [
                 r.magnitude(&["cgso"], 0.0)?,
                 r.magnitude(&["cgdo"], 0.0)?,
@@ -163,6 +183,11 @@ impl MosCard {
         ]
     }
 
+    /// Which of the resistances of gate, bulk and shunt there are.
+    pub(super) fn has_leads(&self) -> [bool; 3] {
+        self.leads.map(|ohms| ohms > 0.0)
+    }
+
     /// Channel width and length after lateral diffusion.
     pub(super) fn channel_size(&self, name: &str, geometry: &Geometry) -> SimResult<[f64; 2]> {
         let width = geometry.width + self.width_offset;
@@ -196,6 +221,8 @@ impl MosCard {
         let surface = require_potential(name, "the surface potential", surface)?;
         let junction = heating.potential(self.junction_potential);
         let junction = require_potential(name, "the junction potential", junction)?;
+        let side = heating.potential(self.side_potential);
+        let side = require_potential(name, "the sidewall potential", side)?;
         // The flat-band voltage moves with the band gap, the threshold also with the potential.
         let built_in = self.threshold - self.body_effect * self.surface_potential.sqrt()
             + self.polarity * 0.5 * (band_gap(heating.nominal) - band_gap(heating.actual))
@@ -223,13 +250,14 @@ impl MosCard {
             [source, drain].map(|ohms| ohms.map_or(0.0, |ohms| geometry.multiplier / ohms))
         };
         Ok(MosLaw {
-            thermal: vt,
             channel,
             gain,
             modulation: self.level.modulation(),
             saturation,
-            critical: saturation.map(|saturation| critical_voltage(vt, saturation)),
-            layers: self.layers(junction, heating, geometry),
+            emission: vt * self.emission,
+            critical: saturation.map(|saturation| critical_voltage(vt * self.emission, saturation)),
+            transit: self.transit,
+            layers: self.layers([junction, side], heating, geometry),
             gate: GateOxide {
                 oxide: self.oxide.unwrap_or(0.0) * area,
                 surface_potential: surface,
@@ -242,31 +270,43 @@ impl MosCard {
             },
             drain_conductance: drain_series,
             source_conductance: source_series,
+            lead_conductances: self
+                .leads
+                .map(|ohms| if ohms > 0.0 { geometry.multiplier / ohms } else { 0.0 }),
         })
     }
 
     /// Saturation currents of the source and drain junctions.
     fn saturations(&self, heating: Heating, geometry: &Geometry) -> [f64; 2] {
         let areas = [geometry.source_area, geometry.drain_area];
+        let perimeters = [geometry.source_perimeter, geometry.drain_perimeter];
         let by_area = self.saturation_density > 0.0 && areas.iter().all(|&area| area > 0.0);
         let growth = heating.band_gap_factor() * geometry.multiplier;
-        areas.map(|area| {
-            growth * if by_area { self.saturation_density * area } else { self.saturation }
+        std::array::from_fn(|end| {
+            let by_size =
+                self.saturation_density * areas[end] + self.side_saturation * perimeters[end];
+            growth * if by_area { by_size } else { self.saturation }
         })
     }
 
     /// Bottom and sidewall layers of the source and drain junctions, whose
-    /// built-in potential is `potential` at the temperature of the device.
-    fn layers(&self, potential: f64, heating: Heating, geometry: &Geometry) -> [[Depletion; 2]; 2] {
-        let nominal = self.junction_potential;
-        let layer = |capacitance: f64, grading: f64| {
+    /// built-in potentials are `potentials` at the temperature of the device.
+    fn layers(
+        &self,
+        potentials: [f64; 2],
+        heating: Heating,
+        geometry: &Geometry,
+    ) -> [[Depletion; 2]; 2] {
+        let nominal = [self.junction_potential, self.side_potential];
+        let layer = |part: usize, capacitance: f64, grading: f64| {
+            let (nominal, potential) = (nominal[part], potentials[part]);
             let capacitance = heating.capacitance(capacitance, nominal, grading);
             Depletion::new(capacitance * geometry.multiplier, potential, grading, self.knee)
         };
         let junction = |total: Option<f64>, area: f64, perimeter: f64| {
             [
-                layer(total.unwrap_or(self.bottom * area), self.bottom_grading),
-                layer(self.side * perimeter, self.side_grading),
+                layer(0, total.unwrap_or(self.bottom * area), self.bottom_grading),
+                layer(1, self.side * perimeter, self.side_grading),
             ]
         };
         [
