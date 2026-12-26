@@ -190,6 +190,21 @@ fn steps_give_the_known_responses() {
     );
 }
 
+/// The charge of a microvolt in a fast state is far below the tolerance of
+/// charges, but the output that follows from it is a volt.
+#[test]
+fn a_large_gain_and_a_high_frequency_keep_their_accuracy() {
+    let (w, q): (f64, f64) = (1e9, 5.0);
+    let body = "V1 a 0 PWL(0 0 1n 0 1.001n 1u)\n.options reltol=1e-5\n\
+                E1 b 0 LAPLACE {V(a)} = {1meg/(1+s/5g+(s/1g)**2)}\n.tran 10n 100n";
+    let decay = w / (2.0 * q);
+    let turn = (w * w - decay * decay).sqrt();
+    compare_transient("pspice", body, 1e-2, |time| {
+        let t = (time - 1.0005e-9).max(0.0);
+        1.0 - (-decay * t).exp() * ((turn * t).cos() + decay / turn * (turn * t).sin())
+    });
+}
+
 /// The numerator has the degree of the denominator, so the step itself passes.
 #[test]
 fn a_high_pass_lets_the_edge_through() {

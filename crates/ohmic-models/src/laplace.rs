@@ -152,7 +152,7 @@ impl Section {
         };
         let times: Vec<f64> =
             scales.windows(2).map(|pair| power_of_two(pair[1] - pair[0])).collect();
-        let is_fine = times.iter().all(|time| time.is_finite() && *time > 0.0);
+        let is_fine = times.iter().all(|time| time.is_normal());
         is_fine.then_some(Self {
             times,
             weights: scaled(&fraction.denominator)?,
@@ -294,9 +294,13 @@ impl Equations<'_> {
         }
         for (pair, time) in states.windows(2).zip(&section.times) {
             let (column, row) = (pair[0], pair[1]);
-            self.conductance(row, row, 1.0);
+            // Over `time`, so that a state of one volt has a charge of one coulomb.
+            // The charge of a fast one would otherwise be too small for the
+            // tolerance of charges, and the time steps would ignore it.
+            let rate = time.recip().max(1.0);
+            self.conductance(row, row, rate);
             let slot = self.layout.entry(row, column);
-            self.capacitances.push(Entry { row, column, slot, value: -time });
+            self.capacitances.push(Entry { row, column, slot, value: -time * rate });
         }
         states
     }
