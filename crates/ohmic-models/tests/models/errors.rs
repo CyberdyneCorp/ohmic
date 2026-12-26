@@ -44,7 +44,6 @@ const REFUSED: &[(&str, &str, &str)] = &[
     ("q1", "q1 a b 0 qm\n.model qm npn level=2", "4, 9"),
     ("q1", "q1 a b 0 qm\n.model qm npn level=4 bf=100", "bf"),
     ("q1", "q1 a b 0 qm\n.model qm npn level=4 vrt=2", "vrt"),
-    ("q1", "q1 a b 0 qm\n.model qm npn level=4 ebbe=2", "ebbe"),
     ("q1", "q1 a b 0 qm\n.model qm npn level=4 wbe=2", "wbe"),
     ("q1", "q1 a b 0 qm areab=2\n.model qm npn level=4", "areab"),
     ("q1", "q1 a b 0 qm temp=-280\n.model qm npn level=4", "temperature"),

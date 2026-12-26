@@ -269,8 +269,8 @@ a power in watts. Without this node there is no self-heating, which gives a warn
 [thermal runaway](accuracy.md#thermal-runaway) of a power MOSFET can happen here, too. The example `examples/hot_bipolar.cir`
 compares a transistor with and without self-heating.
 
-`vrt`, the depletion of the whole collector, and `ebbe` are errors unless they are zero. `vers`, `vref` and ratings such as
-`bvce` have no effect and give a warning; `vers=1.2` does not.
+`vrt`, the depletion of the whole collector, is an error unless it is zero. `ebbe`, which follows from `vbbe` and `nbbe`, `vers`,
+`vref` and ratings such as `bvce` have no effect and give a warning; `vers=1.2` does not.
 
 ### MOS levels 1 to 3 and 9
 

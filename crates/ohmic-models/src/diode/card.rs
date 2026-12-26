@@ -237,7 +237,7 @@ impl DiodeCard {
             scale: emission * vt,
         });
         let knee = heating.polynomial(self.knee_drift, 0.0);
-        if knee <= 0.0 {
+        if knee <= 0.0 && self.knees[0].is_some() {
             let message = "`tikf` leaves no knee current at the device temperature";
             return Err(crate::params::device_error(name, message));
         }

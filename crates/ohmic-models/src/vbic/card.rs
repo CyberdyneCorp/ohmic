@@ -35,6 +35,7 @@ pub(crate) fn why_ignored(
         "bvbe" | "bvbc" | "bvce" | "bvsub" | "vbefwd" | "vbcfwd" | "vsubfwd" => {
             Some("ratings are not checked")
         }
+        "ebbe" => Some("it follows from `vbbe` and `nbbe`"),
         "art" => Some("there is no reach-through without `vrt`"),
         "rth" | "selft" if number(name) == 0.0 => None,
         "selft" if number("rth") == 0.0 => Some("self-heating needs the resistance `rth`"),
@@ -407,9 +408,9 @@ impl VbicCard {
         };
         reader.only_zero(&["vrt"])?;
         // `why_ignored` warns about these.
-        reader.ignore(&["art", "vers", "vref", "bvbe", "bvbc", "bvce", "bvsub"])?;
+        reader.ignore(&["art", "ebbe", "vers", "vref", "bvbe", "bvbc", "bvce", "bvsub"])?;
         reader.ignore(&["vbefwd", "vbcfwd", "vsubfwd"])?;
-        reader.finish(&["ebbe"])?;
+        reader.finish(&[])?;
         Ok(parsed)
     }
 
