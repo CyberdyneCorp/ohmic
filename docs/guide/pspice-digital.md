@@ -83,19 +83,20 @@ column) and `Z` off, for all bits of the column.
 | `time GOTO name UNTIL GT value` | Goes back until the nodes compare with the value: `GT`, `GE`, `LT` or `LE`. Unknown nodes do not end the loop |
 | `REPEAT n TIMES` ... `ENDREPEAT` | Runs the commands n times, or forever with `FOREVER` or -1 |
 
-A time is in seconds, or in cycles of `TIMESTEP` with a `C` at its end. With a `+` it counts from the command before, and
-otherwise from the start. Within a `REPEAT` it counts from the start of that round, and in a loop with `GOTO` it becomes the
-distance from the command before it. A time that has passed when its loop ends, and a loop that takes no time, are
-errors. Before the first command the nodes are unknown.
+A time is in seconds, or in cycles of `TIMESTEP` with a `C` at its end. With a `+` it counts from the command before,
+and otherwise from the start. Within a `REPEAT` it counts from the start of that round, and in a loop with `GOTO` it
+becomes the distance from the command before it. A time that has passed when its loop ends, and a loop that takes less
+than 1 ps, are errors. Before the first command the nodes are unknown.
 
 Commands from a `FILE=` and a `STIMULUS=` from `.STIMULUS` are errors.
 
 ## Digital and analog nodes together
 
-A node is analog when anything but a `U` is connected to it, ground included. Each pin of a `U` on such a node moves to a
-digital node of its own, as in PSpice, and an interface joins the two. The analog node keeps its name. The digital ones
-are called `out$dtoa` for an output on `out`, `in$atod` for an input on `in`, then `in$atod2` and so on, and
-`v(out$dtoa)` is the signal before the interface.
+A node is analog when anything but a `U` is connected to it, ground and the controlling nodes of `E`, `G` and `S`
+included. A voltage in an expression is no connection, so `V(q)` of a digital node is an error there. Each pin of a `U`
+on such a node moves to a digital node of its own, as in PSpice, and an interface joins the two. The analog node keeps
+its name. The digital ones are called `out$dtoa` for an output on `out`, `in$atod` for an input on `in`, then `in$atod2`
+and so on, and `v(out$dtoa)` is the signal before the interface.
 
 The I/O model names the subcircuit of the interface: `ATOD1` to `ATOD4` and `DTOA1` to `DTOA4`. `IO_LEVEL` selects the
 number; with 0 or without it, `.options DIGIOLVL` does, and otherwise it is 1. The subcircuits have the nodes and take
@@ -115,10 +116,12 @@ exist, a warning says so.
 - An input is 1 above half of the supply of its device and 0 below, with the capacitance `INLD`.
 - An output is a resistor to each supply node: `DRVL` to ground for 0, `DRVH` to power for 1, both twice as large for an
   unknown level, and `DRVZ` to the middle when it is off, with the capacitance `OUTLD`. It switches in 0.1 ns.
+- These resistors have no noise. In a subcircuit with a multiplier `m`, that many interfaces are in parallel.
 - `$G_DPWR` and `$G_DGND` are at 5 V and 0 V, through the sources `v$g_dpwr` and `v$g_dgnd`, unless the netlist drives
   them. Any other supply node needs a voltage from the netlist.
 
-The elements inside interfaces are `N` and `O`:
+The elements inside interfaces are `N` and `O`. An `N` without `DGTLNET=` can also be a device from a [compiled
+library](compiled-models.md) if one is loaded.
 
 - `Nname node low high model DGTLNET=digital-node io-model [IS=state]` drives an analog node through two resistors. Its
   model, of type `DINPUT`, has for each state `SnNAME` (`0`, `1`, `X`, `R`, `F` or `Z`, with n from 0 to 19), the
@@ -176,6 +179,7 @@ delay is not known, as if it were left out.
 
 | Subject | PSpice | Ohmic |
 | --- | --- | --- |
+| Smallest step of time | 1/`DIGFREQ`, usually 0.1 ns | None. `DIGFREQ` has no effect |
 | Zero delay | No time passes | 1 ps, as for the XSPICE models |
 | Setup, hold and pulse widths of the timing models | Reported when they are violated | Not checked. A model that gives any leaves a warning |
 | Ambiguity between the minimum and maximum delays | With `MNTYMXDLY=4` | An error |
@@ -204,5 +208,5 @@ programs, and the same times when both delays of a device are equal and the 1 ns
 | Pins on analog nodes | Its own automatic bridges, 3.3 V without a resistance unless told otherwise | The interfaces of the I/O model, 5 V with its resistances |
 
 The rules come from the PSpice Reference Guide, second online edition, and the PSpice User's Guide, second edition, both
-of 31 May 2000. PSpice itself was not run, so only the comparison
-with ngspice above checks them against another program.
+of 31 May 2000. PSpice itself was not run, so only the comparison with ngspice above checks them against another
+program.

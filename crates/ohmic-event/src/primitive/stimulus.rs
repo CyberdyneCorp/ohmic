@@ -6,8 +6,10 @@
 use std::sync::Arc;
 
 use super::Drive;
+use crate::kernel::later;
 use crate::logic::{Level, State};
 use crate::model::{Context, Memory, Post, When};
+use crate::params::SHORTEST;
 
 /// Commands that the check of a program follows.
 const MOST_CHECKED: usize = 1_000_000;
@@ -82,7 +84,7 @@ pub struct Stimulus {
 pub enum Fault {
     /// Its time had passed, as the loops before it ended only at this one.
     Late(usize, f64),
-    /// A loop around it takes no time.
+    /// The loop that ends here takes no time, or less than 1 ps.
     Stuck(usize),
     /// The loops are too long to find out about the commands after this one.
     Unchecked(usize),
@@ -128,7 +130,7 @@ impl Stimulus {
         self.stuck().or_else(|| self.late())
     }
 
-    /// Finds a loop that takes no time.
+    /// Finds a loop that takes less than the shortest time.
     fn stuck(&self) -> Option<Fault> {
         let delay = |command: &Command| match command {
             Command::Timed(Time::After(delay), _) => Some(*delay),
@@ -149,7 +151,7 @@ impl Stimulus {
                 Command::Timed(..) => continue,
             };
             let delays = self.commands[start..=index].iter().filter_map(delay).skip(skipped);
-            if delays.sum::<f64>() <= 0.0 {
+            if delays.sum::<f64>() < SHORTEST {
                 return Some(Fault::Stuck(index));
             }
         }
@@ -196,7 +198,8 @@ impl Stimulus {
             Command::Timed(time, action) => {
                 if !std::mem::take(&mut player.is_immediate) {
                     player.now = match time {
-                        Time::After(delay) => player.now + delay,
+                        Time::After(delay) if *delay > 0.0 => later(player.now, *delay),
+                        Time::After(_) => player.now,
                         Time::At(time) => time.max(player.now),
                     };
                 }
@@ -205,11 +208,18 @@ impl Stimulus {
         }
     }
 
-    /// Goes on to the next change of the nodes.
+    /// Goes on to the next change of the nodes. Returns false at the end.
     fn advance(&self, player: &mut Player) -> bool {
-        // A loop that never changes a node gives the engine nothing to do, and
-        // ends here.
-        (0..MOST_CHECKED).any(|_| player.next < self.commands.len() && self.step(player))
+        for _ in 0..MOST_CHECKED {
+            if player.next >= self.commands.len() {
+                return false;
+            }
+            if self.step(player) {
+                break;
+            }
+        }
+        // After many rounds of a loop that sets no node, the engine has its turn.
+        true
     }
 
     pub(crate) fn run(
@@ -443,6 +453,25 @@ mod tests {
         assert_eq!(play(lost, 9), "0:1X0 1:XXX");
     }
 
+    /// Late in an analysis the smallest difference of two times is longer than
+    /// this clock, which must not stand still.
+    #[test]
+    fn time_goes_on() {
+        let commands = vec![
+            Timed(At(1e6), set("0")),
+            Repeat(None),
+            Timed(After(1e-12), set("1")),
+            Timed(After(1e-12), set("0")),
+            EndRepeat,
+        ];
+        let stimulus = Stimulus::new(1, commands);
+        let mut player = stimulus.start();
+        for _ in 0..4 {
+            let before = player.now;
+            assert!(stimulus.advance(&mut player) && player.now > before);
+        }
+    }
+
     #[test]
     fn times_are_checked() {
         let check = |commands: Vec<Command>| Stimulus::new(1, commands).check();
@@ -452,6 +481,7 @@ mod tests {
         };
         assert_eq!(check(with_end(2.0, 10.0)), None);
         assert_eq!(check(with_end(2.0, 9.0)), Some(Fault::Late(3, 10.0)));
+        assert_eq!(check(round(1e-13).to_vec()), Some(Fault::Stuck(2)));
         let endless = vec![Repeat(None), Timed(After(0.0), set("1")), EndRepeat];
         assert_eq!(check(endless), Some(Fault::Stuck(2)));
         let jump = |delay| {

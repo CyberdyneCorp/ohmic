@@ -19,6 +19,11 @@ use crate::timing::{Switching, Timing};
 /// same delays in a different order differ by rounding.
 const SIMULTANEOUS: f64 = 16.0 * f64::EPSILON;
 
+/// The time `delay` after `now`. It is always later, however small the delay is.
+pub(crate) fn later(now: f64, delay: f64) -> f64 {
+    now + delay.max(2.0 * SIMULTANEOUS * now)
+}
+
 /// A change that has been scheduled. The inertial delay of a tristate buffer
 /// treats level and strength separately, so either may be left out.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -458,8 +463,7 @@ impl Kernel {
         // The delay belongs to the output itself, before a `~` inverts it.
         let delay = |timing: Timing, extra: f64, from: Level| {
             let from = if driver.inverted { !from } else { from };
-            // Time must advance, however small the delay is.
-            now + (extra + timing.delay(from, post.state.level)).max(2.0 * SIMULTANEOUS * now)
+            later(now, extra + timing.delay(from, post.state.level))
         };
         let last = driver.last();
         let mut pending = driver.pending.clone();
@@ -471,8 +475,6 @@ impl Kernel {
                 }
             }
             When::Switch(switching) if wanted != last => {
-                let after =
-                    |from| now + switching.delay(from, wanted).max(2.0 * SIMULTANEOUS * now);
                 let limit = if switching.inertial {
                     supersede(&mut pending, now, driver, wanted, &switching)
                 } else {
@@ -481,7 +483,12 @@ impl Kernel {
                 let last =
                     pending.last().map_or(driver.state, |pending| pending.after(driver.state));
                 if wanted != last {
-                    insert(&mut pending, now, after(last).min(limit), wanted);
+                    insert(
+                        &mut pending,
+                        now,
+                        later(now, switching.delay(last, wanted)).min(limit),
+                        wanted,
+                    );
                 }
             }
             When::After { timing, extra } => {

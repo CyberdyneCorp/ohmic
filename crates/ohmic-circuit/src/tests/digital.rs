@@ -177,6 +177,7 @@ fn mistakes_are_reported() {
         ("U1 STIM(1, 1) p g a io 0 0 ENDREPEAT", "E0605", "no `REPEAT`"),
         ("U1 STIM(1, 1) p g a io REPEAT 1.5 TIMES 5n 0 ENDREPEAT", "E0605", "number of rounds"),
         ("U1 STIM(1, 1) p g a io REPEAT FOREVER 0 0 ENDREPEAT", "E0605", "takes no time"),
+        ("U1 STIM(1, 1) p g a io REPEAT FOREVER +1e-30 0 ENDREPEAT", "E0605", "less than 1 ps"),
         ("U1 STIM(1, 1) p g a io REPEAT 9 TIMES 5n 0 ENDREPEAT 40n 1", "E0605", "earlier than"),
         ("U1 STIM(1, 1) p g a io LABEL=L 1n 0 5n GOTO L 9 TIMES 40n 1", "E0605", "time has passed"),
         ("U1 STIM(1, 1) p g a io FILE=x.stm", "E0605", "from a file"),
@@ -233,6 +234,47 @@ fn interfaces_have_names() {
     let nodes = digital.inputs[0].nodes.map(|node| compiled.node_name(node));
     assert_eq!(nodes, ["y", "$g_dgnd", "$g_dpwr"]);
     assert!(digital.devices[0].leads[0].is_some() && digital.devices[1].leads[0].is_none());
+}
+
+/// The netlist may use the name that a new node would get.
+#[test]
+fn a_new_node_shares_no_name() {
+    let mut compiled = clean_digital(
+        "U1 INV p g $D_LO y$dtoa t io\nU2 INV vcc 0 $D_LO y t io\nR1 y 0 1\nV1 vcc 0 3",
+    );
+    let digital = compiled.elaborator.primitives.take();
+    let names = |index: usize| compiled.names(&digital.devices[index]);
+    assert_eq!((names(0)[1], names(1)[1]), ("y$dtoa", "y$dtoa2"));
+}
+
+/// A node is analog when it controls a source, but an expression cannot make it so.
+#[test]
+fn controlling_nodes_are_analog() {
+    let gate = "U1 INV $G_DPWR $G_DGND $D_LO y t io";
+    let compiled = clean_digital(&format!("{gate}\nE1 a 0 y 0 2\nR1 a 0 1"));
+    assert!(compiled.elaborator.nodes.contains_key("y$dtoa"));
+    let compiled = compile_digital(&format!("{gate}\nE1 a 0 VALUE={{2*V(y)}}\nR1 a 0 1"));
+    let [found] = &compiled.diagnostics[..] else { panic!("{:#?}", compiled.diagnostics) };
+    assert_eq!(found.message, "a digital node has no voltage");
+    assert!(found.help.as_ref().unwrap().contains("R1 node 0 1G"), "{found:?}");
+}
+
+/// One line can stand for thousands of gates, so it uses up more of the limit.
+#[test]
+fn a_large_array_counts_as_many_elements() {
+    let array = |gates: usize| {
+        let nodes = |node: &str| format!(" {node}").repeat(gates);
+        let body = format!(
+            "{MODELS}U1 INVA({gates}) p g{}{} t io\nR1 a 0 1",
+            nodes("$D_LO"),
+            nodes("$D_NC")
+        );
+        let limits = LoadLimits { elements: 100, ..LoadLimits::default() };
+        let dialect = Some(Dialect::Pspice);
+        let context = LoadContext { dialect, limits, ..LoadContext::default() };
+        compile_in(&body, &[], &context).diagnostics.len()
+    };
+    assert_eq!((array(300), array(500)), (0, 1));
 }
 
 /// The level selects the subcircuit, which gets those parameters that it has.

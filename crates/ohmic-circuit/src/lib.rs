@@ -62,7 +62,8 @@ pub struct Deck {
     /// The compiled circuit.
     pub circuit: Circuit,
     /// How many elements it has, those within subcircuits included. A transfer
-    /// function counts once more for each degree.
+    /// function counts once more for each degree, and a digital device for each
+    /// eight nodes.
     pub elements: usize,
     /// The analyses in the order written.
     pub analyses: Vec<AnalysisSpec>,

@@ -12,11 +12,13 @@ mod bridge;
 mod interface;
 mod stimulus;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use ohmic_base::{Dialect, SourceId, Span, Unknown};
-use ohmic_device::{ElementKind, ElementSpec, Layout as _, ModelCard, ParamSet, SourceSpec};
+use ohmic_device::{
+    ElementKind, ElementSpec, Layout as _, ModelCard, ParamSet, ParamValue, SourceSpec,
+};
 use ohmic_event::{
     DelayChoice, DigitalInput, DigitalOptions, DigitalOutput, Level, Primitive, Primitives, Shape,
 };
@@ -34,6 +36,8 @@ const CONSTANTS: [(&str, Level); 3] =
     [("$d_hi", Level::One), ("$d_lo", Level::Zero), ("$d_x", Level::Unknown)];
 /// The supply of digital parts that name no other one, in volts.
 const SUPPLIES: [(&str, f64); 2] = [("$g_dpwr", 5.0), ("$g_dgnd", 0.0)];
+/// So many nodes of a digital device count as one more element.
+const PINS_PER_ELEMENT: usize = 8;
 /// Stands for no connection.
 const OPEN: &str = "$d_nc";
 
@@ -164,8 +168,8 @@ impl Elaborator {
         };
         let io = self.digital_model(&mut parts, "uio")?;
         let (name, leads) = (parts.name, vec![None; shape.outputs()]);
-        let stimulus = None;
-        let device = Primitive { name, shape, nodes, timing, io, choice, stimulus, leads };
+        let (stimulus, copies) = (None, self.scopes[scope].multiplier);
+        let device = Primitive { name, shape, nodes, timing, io, choice, copies, stimulus, leads };
         self.add_digital(device, Place { scope, span: element.span, supply, level })
     }
 
@@ -177,6 +181,8 @@ impl Elaborator {
             inductance: None,
             copies: self.scopes[place.scope].multiplier,
         };
+        // An array of gates is as much work as that many elements.
+        self.states += device.nodes.len() / PINS_PER_ELEMENT;
         self.register(info, &device.name)?;
         self.primitives.devices.push(device);
         self.primitives.places.push(place);
@@ -275,6 +281,15 @@ impl Elaborator {
             .ok()
     }
 
+    /// The parameters of a part of a digital device that there is so many times.
+    fn copied(copies: f64) -> ParamSet {
+        let mut params = ParamSet::default();
+        if copies != 1.0 {
+            params.set("m", ParamValue::Number(copies));
+        }
+        params
+    }
+
     /// Whether `PSpice` gives this name to the same node everywhere.
     pub(crate) fn is_digital_global(&self, name: &str) -> bool {
         self.scopes.dialect == Dialect::Pspice
@@ -286,6 +301,7 @@ impl Elaborator {
     /// Completes the network once all statements are read. The supplies of
     /// digital parts get their usual voltages if nothing else drives them.
     pub(crate) fn finish_digital(&mut self) {
+        self.connect_controls();
         let is_complete = self.add_interfaces();
         self.usual_supplies();
         for (name, level) in CONSTANTS {
@@ -304,6 +320,18 @@ impl Elaborator {
             if self.connected.contains(node) {
                 let span = self.connected_at(*node);
                 self.digital.entry(*node).or_insert(span);
+            }
+        }
+    }
+
+    /// The controlling nodes of `E`, `G` and `S` are pins of analog elements, too.
+    fn connect_controls(&mut self) {
+        let pins = self.primitives.devices.iter().flat_map(|device| &device.nodes);
+        let pins: HashSet<Unknown> = pins.copied().collect();
+        for draft in &self.drafts {
+            if let Link::Nodes(controls) = &draft.link {
+                let controls = controls.iter().map(|(node, _)| node);
+                self.connected.extend(controls.filter(|node| pins.contains(node)));
             }
         }
     }

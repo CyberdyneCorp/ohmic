@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use ohmic_base::Unknown;
-use ohmic_device::{ElementKind, ElementSpec, ModelCard, ParamSet, ParamValue};
+use ohmic_device::{ElementKind, ElementSpec, ModelCard, ParamValue};
 use ohmic_event::{DigitalInput, DigitalOutput, HALF_WAY, Reference};
 use ohmic_syntax::Subcircuit;
 
@@ -120,7 +120,7 @@ impl Elaborator {
             return nodes;
         }
         if let Some(found) = self.interface_subcircuit(&place, &io, (&name, is_given), reported) {
-            self.insert(&place, &format!("x${name}"), found, &[Unknown::GROUND], &[]);
+            self.insert(&place, &format!("x${name}"), found, (&[Unknown::GROUND], &[]), 1.0);
         }
         powered.insert(name);
         nodes
@@ -175,29 +175,19 @@ impl Elaborator {
     fn insert_interface(&mut self, new: &Interface<'_>, found: Found, is_output: bool) {
         let size = |name: &str, default| new.io.params.number(name).unwrap_or(default);
         let [power, ground] = new.supply;
-        let name = format!("x${}", new.name);
+        let (name, copies) = (format!("x${}", new.name), self.copies(new.place));
         if is_output {
             let values = [
                 ("drvl", size("drvl", 50.0)),
                 ("drvh", size("drvh", 50.0)),
                 ("capacitance", size("outld", 0.0)),
             ];
-            self.insert(
-                new.place,
-                &name,
-                found,
-                &[new.digital, new.analog, power, ground],
-                &values,
-            );
+            let nodes = [new.digital, new.analog, power, ground];
+            self.insert(new.place, &name, found, (&nodes, &values), copies);
         } else {
             let values = [("capacitance", size("inld", 0.0))];
-            self.insert(
-                new.place,
-                &name,
-                found,
-                &[new.analog, new.digital, power, ground],
-                &values,
-            );
+            let nodes = [new.analog, new.digital, power, ground];
+            self.insert(new.place, &name, found, (&nodes, &values), copies);
         }
     }
 
@@ -205,6 +195,7 @@ impl Elaborator {
     fn own_output(&mut self, new: Interface<'_>) {
         let [power, ground] = new.supply;
         self.own_part(&new, 'n', "outld");
+        let copies = self.copies(new.place);
         self.primitives.inputs.push(DigitalInput {
             name: new.name,
             nodes: [new.analog, ground, power],
@@ -212,29 +203,38 @@ impl Elaborator {
             model: None,
             io: Arc::clone(new.io),
             start: None,
+            copies,
         });
     }
 
     /// The same from analog to digital.
     fn own_input(&mut self, new: Interface<'_>) {
         self.own_part(&new, 'o', "inld");
+        let copies = self.copies(new.place);
         self.primitives.outputs.push(DigitalOutput {
             name: new.name,
             node: new.analog,
             reference: Reference::Middle(new.supply),
             net: new.digital,
             io: Arc::clone(new.io),
+            copies,
         });
+    }
+
+    /// How many of a device are connected in parallel.
+    fn copies(&self, place: &Place) -> f64 {
+        self.scopes[place.scope].multiplier
     }
 
     /// Notes the name of an interface of our own and adds its capacitor.
     fn own_part(&mut self, new: &Interface<'_>, letter: char, capacitance: &str) {
+        let copies = self.copies(new.place);
         let info = |letter| ElementInfo {
             span: new.place.span,
             letter,
             branch: None,
             inductance: None,
-            copies: 1.0,
+            copies,
         };
         self.register(info(letter), &new.name);
         let farads = new.io.params.number(capacitance).unwrap_or(0.0);
@@ -244,20 +244,25 @@ impl Elaborator {
                 kind: ElementKind::Capacitor { value: Some(farads) },
                 terminals: vec![new.analog, new.supply[1]],
                 model: None,
-                params: ParamSet::default(),
+                params: Self::copied(copies),
             };
             self.add(info('c'), spec, Link::None);
         }
     }
 
     /// A digital node called like the analog one with `$atod` or `$dtoa`, and
-    /// a number from the second one on.
+    /// a number from the second one on. The netlist may have such names itself.
     fn new_digital_node(&mut self, analog: Unknown, kind: &str) -> (Unknown, String) {
         let base = format!("{}${kind}", self.layout_name(analog));
         let number = self.primitives.interfaces.entry(base.clone()).or_insert(0);
-        *number += 1;
-        let name = if *number == 1 { base } else { format!("{base}{number}") };
-        (self.node(ScopeId::TOP, &name), name)
+        let name = loop {
+            *number += 1;
+            let name = if *number == 1 { base.clone() } else { format!("{base}{number}") };
+            if !self.nodes.contains_key(&name) {
+                break name;
+            }
+        };
+        (self.node(ScopeId::MAIN, &name), name)
     }
 
     /// The subcircuit that the I/O model names. A missing one is worth a warning
@@ -288,8 +293,8 @@ impl Elaborator {
         place: &Place,
         name: &str,
         (enclosing, definition): Found,
-        nodes: &[Unknown],
-        values: &[(&str, f64)],
+        (nodes, values): (&[Unknown], &[(&str, f64)]),
+        copies: f64,
     ) {
         if definition.ports.len() != nodes.len() {
             let message = format!(
@@ -313,7 +318,7 @@ impl Elaborator {
         let is_parameter = |name: &str| definition.params.iter().any(|(own, _)| own.text == name);
         let given = values.iter().filter(|(name, _)| is_parameter(name));
         let given = given.map(|(name, value)| ((*name).to_owned(), *value)).collect();
-        self.place(ScopeId::TOP, name, (enclosing, &definition), ports, given, 1.0);
+        self.place(ScopeId::MAIN, name, (enclosing, &definition), ports, given, copies);
     }
 
     fn layout_name(&self, node: Unknown) -> &str {

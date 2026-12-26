@@ -61,6 +61,8 @@ pub struct Primitive {
     pub io: Arc<ModelCard>,
     /// The delays to use.
     pub choice: DelayChoice,
+    /// How many of it are connected in parallel.
+    pub copies: f64,
     /// The signals of a stimulus.
     pub stimulus: Option<Arc<Stimulus>>,
     /// For each output that drives an analog node, how long the voltage takes

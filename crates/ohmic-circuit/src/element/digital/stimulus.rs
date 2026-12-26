@@ -8,11 +8,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ohmic_event::{
-    Action, Command, Comparison, Fault, Level, Primitive, Rounds, Shape, Signal, Stimulus, Time,
+    Action, Command, Comparison, DelayChoice, Fault, Level, Primitive, Rounds, Shape, Signal,
+    Stimulus, Time,
 };
 use ohmic_syntax::{Arg, Element, Value, Word};
 
-use super::{Parts, Place, delay_choice};
+use super::{Parts, Place};
 use crate::args::Flat;
 use crate::code;
 use crate::elaborate::Elaborator;
@@ -87,7 +88,8 @@ impl Elaborator {
             nodes,
             timing: None,
             io,
-            choice: delay_choice(2.0).ok()?,
+            choice: DelayChoice::Typical,
+            copies: self.scopes[scope].multiplier,
             stimulus: Some(Arc::new(program)),
             leads: vec![None; width],
         };
@@ -388,7 +390,7 @@ impl Elaborator {
                 return None;
             }
             Some(Fault::Stuck(index)) => {
-                error(self, "this loop takes no time".to_owned(), spans[index]);
+                error(self, "this loop takes no time, or less than 1 ps".to_owned(), spans[index]);
                 return None;
             }
             Some(Fault::Unchecked(index)) => {

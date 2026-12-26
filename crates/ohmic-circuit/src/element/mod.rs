@@ -108,7 +108,7 @@ impl Elaborator {
             'b' => self.behavioral(parts),
             's' | 'w' => self.switch(parts),
             'a' => self.code_model(parts),
-            'n' if self.scopes.dialect == Dialect::Pspice => self.digital_input(parts),
+            'n' if self.is_digital_input(&parts) => self.digital_input(parts),
             'n' => self.outside(parts),
             't' => self.lossless_line(parts),
             'o' if self.is_digital_output(&parts) => self.digital_output(parts),

@@ -23,14 +23,15 @@ impl Builder<'_> {
         for input in &primitives.inputs {
             let io = IoModel::read(&mut Reader::new(&input.name, &input.io), least)?;
             if input.model.is_some() {
-                *loads.entry(self.nodes[&input.net]).or_default() += io.input_load;
+                *loads.entry(self.nodes[&input.net]).or_default() += io.input_load * input.copies;
             }
             self.digital_input(input, &io)?;
         }
         for output in &primitives.outputs {
             let io = IoModel::read(&mut Reader::new(&output.name, &output.io), least)?;
             if matches!(output.reference, Reference::Model(..)) {
-                *loads.entry(self.nodes[&output.net]).or_default() += io.output_load;
+                *loads.entry(self.nodes[&output.net]).or_default() +=
+                    io.output_load * output.copies;
             }
             self.digital_output(output, &io, primitives)?;
         }

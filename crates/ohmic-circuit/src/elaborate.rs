@@ -424,7 +424,10 @@ impl Elaborator {
             let message = format!("the netlist has more than {limit} elements");
             let mut found = Diagnostic::error(code::CIRCUIT_LIMIT, message, info.span);
             if self.states > 0 {
-                found = found.with_help("a transfer function counts once more for each degree");
+                found = found.with_help(
+                    "a transfer function counts once more for each degree, and a digital device for \
+                     each eight nodes",
+                );
             }
             self.scopes.reports.push(found);
             self.aborted = true;

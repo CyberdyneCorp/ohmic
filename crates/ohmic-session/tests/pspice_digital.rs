@@ -458,6 +458,35 @@ fn a_node_that_stores_charge_leaves_a_note() {
     assert!(messages.len() == 1 && messages[0].contains("keeps its charge"), "{messages:?}");
 }
 
+/// A subcircuit with `m` is that many in parallel, with all their resistances
+/// and capacitances, whether the interfaces are our own or not.
+#[test]
+fn copies_are_parallel() {
+    let results = |uses: &str| {
+        let table = run(&format!(
+            "{FAMILY}.model own uio(drvh=100 drvl=80 inld=3p outld=4p)\n\
+             .subckt gates in a b y\n\
+             U1 BUF $G_DPWR $G_DGND in a t io\nU2 BUF $G_DPWR $G_DGND in b t own\n\
+             U3 INV $G_DPWR $G_DGND s z t own\n.ends\n\
+             .global s\n\
+             U0 STIM(1,1) {SUPPLY} e own 0 0 20n 1\nU4 BUF {SUPPLY} e s t own\n\
+             V1 v 0 pwl(0 0 5n 0 5.1n 4)\nR1 v in 100\nR2 a 0 50\nR3 b 0 50\nR4 y 0 1\n{uses}\n\
+             .tran 0.1n 40n"
+        ));
+        let start = passes(&table, "v(in)", 2.0, 0.0);
+        let volts = ["v(a)", "v(b)"].map(|name| at(&table, name, 39.0 * NS));
+        ([start / NS, volts[0], volts[1]], history(&table, "v(s)"))
+    };
+    let (expected, signal) = results("X1 in a b y gates\nX2 in a b y gates\nX3 in a b y gates");
+    let (found, same) = results("X1 in a b y gates m=3");
+    for (found, expected) in found.iter().zip(expected) {
+        assert_close(*found, expected, 0.01, "three copies");
+    }
+    // 100 ohms with 4 pF of the gate and 9 pF of the others: 0.9 ns.
+    assert_eq!((signal.as_str(), same.as_str()), ("0 259:1", "0 259:1"));
+    assert_close(expected[2], 6.0 * 50.0 / (50.0 + 100.0 / 3.0), 1e-2, "divider");
+}
+
 const SUPPLY: &str = "$G_DPWR $G_DGND";
 
 #[test]

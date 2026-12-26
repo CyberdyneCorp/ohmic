@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use ohmic_base::Unknown;
-use ohmic_device::{ElementKind, ElementSpec, ModelCard, ParamSet};
+use ohmic_device::{ElementKind, ElementSpec, ModelCard};
 use ohmic_event::{DigitalInput, DigitalOutput, Reference};
 use ohmic_syntax::{Value, Word};
 
@@ -16,11 +16,16 @@ use crate::elaborate::{Elaborator, ElementInfo};
 use crate::link::Link;
 
 impl Elaborator {
+    /// Whether an `N` is a digital input and not a device of a compiled library.
+    pub(in crate::element) fn is_digital_input(&self, parts: &Parts<'_>) -> bool {
+        self.scopes.dialect == ohmic_base::Dialect::Pspice
+            && (self.scopes.outside.kinds().is_empty() || is_digital(parts))
+    }
+
     /// Whether an `O` is a digital output and not a line.
     pub(in crate::element) fn is_digital_output(&self, parts: &Parts<'_>) -> bool {
-        let has = |name: &str| parts.args.assigned.iter().any(|(key, _)| key.name.text == name);
         self.scopes.dialect == ohmic_base::Dialect::Pspice
-            && (parts.args.positional.len() < 5 || has("dgtlnet") || has("signame"))
+            && (parts.args.positional.len() < 5 || is_digital(parts))
     }
 
     pub(in crate::element) fn digital_input(&mut self, mut parts: Parts<'_>) -> Option<()> {
@@ -43,8 +48,8 @@ impl Elaborator {
             self.capacitance(&parts, model.params.number(name), name, [node, end])?;
         }
         self.connected.extend(nodes);
-        let name = parts.name;
-        let input = DigitalInput { name, nodes, net, model: Some(model), io, start };
+        let (name, copies) = (parts.name, self.scopes[parts.scope].multiplier);
+        let input = DigitalInput { name, nodes, net, model: Some(model), io, start, copies };
         self.primitives.inputs.push(input);
         Some(())
     }
@@ -62,8 +67,8 @@ impl Elaborator {
         self.part_of(&parts, "rload", kind, [node, reference])?;
         self.capacitance(&parts, model.params.number("cload"), "cload", [node, reference])?;
         let reference = Reference::Model(model, reference);
-        let name = parts.name;
-        self.primitives.outputs.push(DigitalOutput { name, node, reference, net, io });
+        let (name, copies) = (parts.name, self.scopes[parts.scope].multiplier);
+        self.primitives.outputs.push(DigitalOutput { name, node, reference, net, io, copies });
         Some(())
     }
 
@@ -154,8 +159,14 @@ impl Elaborator {
             kind,
             terminals: nodes.to_vec(),
             model: None,
-            params: ParamSet::default(),
+            params: Self::copied(self.scopes[parts.scope].multiplier),
         };
         self.add(self.digital_info(parts), spec, Link::None)
     }
+}
+
+/// Whether the element names a digital signal.
+fn is_digital(parts: &Parts<'_>) -> bool {
+    let names = ["dgtlnet", "signame"];
+    parts.args.assigned.iter().any(|(key, _)| names.contains(&key.name.text.as_str()))
 }

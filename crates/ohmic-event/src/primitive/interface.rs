@@ -38,6 +38,8 @@ pub struct DigitalInput {
     pub io: Arc<ModelCard>,
     /// The name of the state at rest, if the digital node does not decide it.
     pub start: Option<String>,
+    /// How many of it are connected in parallel.
+    pub copies: f64,
 }
 
 /// An `O` device: an analog voltage drives a digital node.
@@ -53,6 +55,8 @@ pub struct DigitalOutput {
     pub net: Unknown,
     /// The I/O model.
     pub io: Arc<ModelCard>,
+    /// How many of it are connected in parallel.
+    pub copies: f64,
 }
 
 /// How an analog voltage becomes a level.
@@ -127,8 +131,11 @@ impl DigitalInput {
             Some(reader) => input_states(reader)?,
             None => usual_states(io),
         };
-        Ok([0, 1]
-            .map(|end| Table { states: states.map(|(ohms, time)| (ohms[end].ln(), time)), start }))
+        let logarithm = |ohms: f64| (ohms / self.copies).ln();
+        Ok([0, 1].map(|end| Table {
+            states: states.map(|(ohms, time)| (logarithm(ohms[end]), time)),
+            start,
+        }))
     }
 
     /// The state at rest, if the device names one. An error is its bad name.

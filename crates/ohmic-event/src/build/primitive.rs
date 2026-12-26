@@ -78,7 +78,7 @@ impl Builder<'_> {
             let (inputs, outputs) = nodes.split_at(device.shape.inputs());
             for (nodes, load) in [(inputs, io.input_load), (outputs, io.output_load)] {
                 for &node in nodes {
-                    *common.loads.entry(node).or_default() += load;
+                    *common.loads.entry(node).or_default() += load * device.copies;
                 }
             }
             let (inputs, outputs) = (inputs.to_vec(), outputs.to_vec());
