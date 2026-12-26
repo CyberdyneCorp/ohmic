@@ -6,8 +6,8 @@ netlist and see its waveforms and values beside it, and can serve simulations ov
 
 The project is young. Today it covers everyday SPICE: `.op`, `.dc`, `.tran`, `.ac`, `.noise`, `.tf`,
 `.sens`, `.pz`, `.disto` and S-parameters, with subcircuits, parameters, measurements, `.control`
-scripts, digital parts, and diode, BJT, JFET and level 1 MOS models. The [roadmap](docs/plan.md)
-shows what comes next.
+scripts, digital parts, and diode, BJT, JFET, level 1 MOS and power MOSFET models. The
+[roadmap](docs/plan.md) shows what comes next.
 
 ```sh
 cargo install --path crates/ohmic-cli

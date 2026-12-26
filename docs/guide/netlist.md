@@ -81,6 +81,7 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Bipolar transistor | `Q1 c b e [substrate] model [area]` |
 | JFET | `J1 d g s model [area]` |
 | MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]`; more for [BSIM](#bsim3-and-bsim4) |
+| Power MOSFET | `M1 d g s model [m= temp= dtemp= off ic=vds,vgs]`, or `M1 d g s tj tc model thermal`; see [VDMOS](#power-mosfets) |
 | Digital device, bridge or code model | `A1 ports model`; see [digital parts](mixed-signal.md) |
 | Compiled Verilog-A model | `N1 nodes model [name=value ...]` |
 | Subcircuit | `X1 nodes name [parameter=value]` |
@@ -115,12 +116,47 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | `npn`, `pnp` | Gummel-Poon, level 1 |
 | `njf`, `pjf` | Shichman-Hodges, level 1 |
 | `nmos`, `pmos` | Shichman-Hodges, level 1, which is also the default. BSIM3 and BSIM4 are [not finished](#bsim3-and-bsim4) |
+| `vdmos`, `vdmosn`, `vdmosp` | [Vertical power MOSFET](#power-mosfets) with its body diode |
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
 | `r`, `c`, `l` | Passive elements with geometry and temperature coefficients |
 | `d_inverter`, `adc_bridge`, `gain`, ... | Code models for `A` elements; see [digital parts](mixed-signal.md) |
 
 Another level, or a parameter that the model does not have, is an error that names it. Ratings (`..._max`),
 `rth0`, `cth0` and data sheet entries such as `mfg` or `vceo` have no effect and give a warning.
+
+### Power MOSFETs
+
+```spice
+M1 d g s IRF
+.model IRF vdmos nchan vto=3.7 kp=60 rd=20m rs=8m rg=3 lambda=2m
++ cgs=1.2n cgdmax=3n cgdmin=30p a=0.3 cjo=1.5n is=60p tt=150n bv=100
+```
+
+`vdmos` is an n-channel type; `vdmos pchan` or `vdmosp` is a p-channel one. The transistor has no bulk node and no
+width or length: `m` puts several in parallel.
+
+| Parameters (default) | Meaning |
+| --- | --- |
+| `vto` (3, p-channel -3), `kp` (20, p-channel 10), `lambda`, `theta` | Threshold, transconductance, channel-length modulation, mobility loss with gate drive |
+| `mtriode` (1) | Factor on the drain voltage below saturation |
+| `ksubthres` (0.1), `subshift` | Weak inversion: volts at the gate per factor e, and a shift of its threshold |
+| `rd`, `rs`, `rg`, `rb`, `rds` | Resistance of drain, source, gate and body diode, and between drain and source. Zero leaves them out |
+| `rq`, `vq` | Quasi-saturation: adds `rq vds/(vds+vq)` to `rd`. It needs both, and `rd` |
+| `cgs` (1.4n), `cgdmax` (2n), `cgdmin` (20p), `a` (1) | Gate charge: the capacitance to the drain goes from `cgdmin` with the transistor off to `cgdmax`; `a` is the steepness |
+| `is` (1e-14), `n`, `eg`, `xti`, `bv`, `ibv` (1e-10), `nbv`, `cjo` (0.5n), `vj` (0.8), `m` (0.5), `fc`, `tt` | Body diode, as in the model `d` |
+| `vp` | Soft recovery of the body diode: the share of `tt` by which the stored charge lags |
+| `tcvth`, `mu` (-1.5), `texp0`, `texp1` (0.3), `trd1`, `trd2`, `trs1` ... `trb2`, `tksubthres1`, `tksubthres2`, `tnom` | Temperature: threshold, `kp`, power laws of `rd` and `rq`, polynomials |
+| `rthjc` (1), `rthca` (23), `cthj` (10u) | Thermal resistance from junction to case and case to ambient, thermal capacitance; only with `thermal` |
+| `kf`, `af` | Flicker noise |
+
+With the word `thermal` the transistor heats itself. The nodes `tj` and `tc` are the temperatures of junction and case in
+degrees Celsius, as voltages, and their currents are watts. A heat sink of 2 K/W at 40 degrees is a resistor of
+2 ohms from `tc` to a source of 40 V. A circuit can have a second operating point, after thermal runaway. Ohmic
+looks for the cool one; if it reports hundreds of degrees, `.nodeset v(tj)=27` for each transistor helps. The example
+`examples/power_switch.cir` shows a transistor that heats itself.
+
+`ron`, `qpscale`, `phi`, `derating` and `rth_ext` have no effect and give a warning, as do `rq` without `vq`, and `trd1` and
+`trd2` beside `texp0`.
 
 ### BSIM3 and BSIM4
 

@@ -57,7 +57,7 @@ impl Elaborator {
             'd' => "two nodes and a model",
             'q' => "three or four nodes and a model",
             'j' => "three nodes and a model",
-            'm' => "four nodes and a model",
+            'm' => "four nodes and a model, or three nodes and a `vdmos` model",
             's' => "two nodes, two controlling nodes and a model",
             'w' => "two nodes, a voltage source and a model",
             'a' => "its ports and a model",

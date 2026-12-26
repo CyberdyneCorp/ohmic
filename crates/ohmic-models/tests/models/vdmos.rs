@@ -3,7 +3,7 @@
 use ohmic_device::Options;
 use ohmic_models::build;
 
-use crate::circuit::Circuit;
+use crate::circuit::{Circuit, STATIC};
 use crate::deck::Deck;
 
 /// Value of an unknown with the drain source at `volts`.
@@ -122,4 +122,21 @@ fn a_transistor_does_not_run_away_during_the_iteration() {
         let celsius = circuit.solve().x[circuit.index("tj")];
         assert!((celsius - expected).abs() < 1e-5, "{celsius} at {gate} V");
     }
+}
+
+/// The junction temperature takes a large step only once the voltages of the
+/// transistor have settled, and then one of 5 %.
+#[test]
+fn heat_waits_for_the_voltages() {
+    let circuit = Circuit::new("m1 d g 0 tj tc mm thermal\n.model mm vdmosn");
+    let mut x = vec![0.0; circuit.size()];
+    x[circuit.index("tj")] = 27.0;
+    let state = circuit.settle(&x, STATIC).unwrap();
+    let warmth = |x: &[f64]| circuit.load(x, &state, STATIC).state[3];
+    x[circuit.index("tj")] = 500.0;
+    assert!((warmth(&x) - (300.15 * 1.05 - 273.15)).abs() < 1e-9);
+    x[circuit.index("g")] = 2.0;
+    assert_eq!(warmth(&x), 27.0);
+    x[circuit.index("tj")] = 28.0;
+    assert_eq!(warmth(&x), 28.0, "a small step is free");
 }

@@ -7,17 +7,21 @@ use ohmic_base::Span;
 use ohmic_device::{ModelCard, ParamSet, ParamValue};
 use ohmic_syntax::{Command, Value, Word};
 
-use crate::args::Flat;
+use crate::args::{Flat, Positional};
 use crate::code;
 use crate::scope::{ScopeId, Scopes};
 
 /// Model types and the names they have in other simulators.
-const KINDS: [(&str, &str); 15] = [
+const KINDS: [(&str, &str); 18] = [
     ("d", "d"),
     ("npn", "npn"),
     ("pnp", "pnp"),
     ("nmos", "nmos"),
     ("pmos", "pmos"),
+    // `nchan` or `pchan` among the parameters can change the first one.
+    ("vdmos", "vdmosn"),
+    ("vdmosn", "vdmosn"),
+    ("vdmosp", "vdmosp"),
     ("njf", "njf"),
     ("pjf", "pjf"),
     ("sw", "sw"),
@@ -137,6 +141,7 @@ impl Scopes {
             self.missing_model(message, kind.span);
             return None;
         }
+        let built_in = built_in.map(|known| channel(&kind.text, known, &mut flat.positional));
         let mut complete = true;
         for extra in flat.positional {
             complete = false;
@@ -208,6 +213,18 @@ impl Scopes {
             }
         }
     }
+}
+
+/// The type of a `vdmos` card that says `nchan` or `pchan`, which are then
+/// taken out of its arguments. Any other type stays as it is.
+fn channel(written: &str, known: &'static str, rest: &mut Positional) -> &'static str {
+    let named = match (written, rest.word(0)) {
+        ("vdmos", Some("nchan")) => "vdmosn",
+        ("vdmos", Some("pchan")) => "vdmosp",
+        _ => return known,
+    };
+    rest.next();
+    named
 }
 
 /// The text of `version=3.2.4`, which is not a number, or of `version=4.0`,

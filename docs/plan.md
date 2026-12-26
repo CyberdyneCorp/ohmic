@@ -127,10 +127,10 @@ ends without an error. The numbers that newly running decks print were compared 
 
 | Outcome | First survey | Now |
 | --- | --- | --- |
-| Runs | 65 | 89 |
-| Stopped after 12 s, as is ngspice | 1 | 1 |
+| Runs | 65 | 104 |
+| Stopped after 12 s, as is ngspice | 1 | 2 |
 | Needs a model that is missing (BSIM, HiSIM, SOI, compiled Verilog-A, ...) or a missing file | 167 | 197 |
-| Refused for another reason | 211 | 157 |
+| Refused for another reason | 211 | 141 |
 
 About 30 decks moved to the third row because the first message was about something else. The largest reasons in the last row:
 
@@ -140,7 +140,6 @@ About 30 decks moved to the third row because the first message was about someth
 | Commands that Ohmic lacks: `osdi_bind`, `pss`, load-pull, `circbyline`, `label` and others | 27 |
 | Digital libraries and nodes that are digital and analog. ngspice refuses 19 of them | 21 |
 | Models that are not defined under their own name, most of them binned BSIM models | 19 |
-| MOSFETs with three nodes (`VDMOS`) | 17 |
 | `shell`, which is off by default | 9 |
 | `ddt()` and `agauss()` in expressions | 4 |
 

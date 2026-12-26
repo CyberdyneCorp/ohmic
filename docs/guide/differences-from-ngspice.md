@@ -13,7 +13,7 @@ These are errors that name the statement, unless noted.
 - Elements `U`, `O`, `T`, `Y`, `P` (transmission lines) and `Z` (MESFET).
 - `N` elements, unless Ohmic is built to load [compiled Verilog-A models](compiled-models.md). That
   page also lists what differs from ngspice there.
-- MOSFET levels other than 1, and other levels of the diode, bipolar transistor and JFET. The netlist of
+- MOSFET levels other than 1, apart from [power MOSFETs](netlist.md#power-mosfets), and other levels of the diode, bipolar transistor and JFET. The netlist of
   [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4) is read, but their equations are not finished: such a
   transistor is an error.
 - Frequency-dependent sources: `laplace`, `freq` and `hertz`.
@@ -55,6 +55,11 @@ These are errors that name the statement, unless noted.
 | `dac_bridge` with `out_low` above `out_high` | Jumps | Moves at the slope that `t_rise` and `t_fall` give |
 | `d_dff` and `d_dlatch` when set or reset becomes unknown while the other is active | Repeats its output without `rise_delay`, which can bring a change forward | Nothing changes |
 | MOS bulk junctions in reverse | Constant current | Small slope, as in every other junction |
+| Small signals of a `vdmos` | The slope of `rq` is missing, that of `theta` acts below threshold, that of `lambda` is wrong in reverse operation, the body diode conducts too much when it blocks, and with `thermal` the heat has the wrong sign | The slopes of the static current |
+| Noise of a `vdmos` | Channel, `rd` and `rs` | Also `rg`, `rb`, `rds` and the shot noise of the body diode |
+| Breakdown of the body diode of a `vdmos` | `ibv` is that of all `m` transistors, and is missed when the saturation current is not small | `ibv` flows at `bv` in each |
+| Reverse operation of a `vdmos` with `lambda` | The channel generates power beyond `-1/lambda` volts | Its current stops at zero |
+| Heat of a `vdmos` | Without that of `rds`; none at all if `rthjc` is not given | With it; `rthjc` is 1 by default |
 | `.sens ... ac` | Keeps the operating point, so parameters that act through it are wrong or zero | Includes the shift of the operating point |
 | `.sens` columns | Every parameter of every device; names of parameters to select some | Parameters that are given, sizes and temperatures; select with `.print sens` |
 | `.sens` by the coupling `K` | Wrong scale | Per unit of the coupling factor |
