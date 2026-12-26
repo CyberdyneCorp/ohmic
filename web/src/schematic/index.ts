@@ -9,12 +9,14 @@ import type {
   SchematicHandle,
   SchematicOptions,
   SchematicProblem,
+  SimulationResult,
 } from "../contracts";
 import { h } from "../dom";
 import { Emitter } from "../emitter";
+import { Flow } from "./flow";
 import { bodyOf, contains } from "./model/geometry";
 import { hitTest } from "./model/hit";
-import { type Circuit, netlistOf, readCircuit } from "./model/netlist";
+import { type Circuit, netlistOf, probedSignals, readCircuit } from "./model/netlist";
 import { readFragment, withWaveform } from "./model/read";
 import { Session, type Tool } from "./session";
 import { newDraftId, saveDraft } from "./storage";
@@ -54,6 +56,7 @@ class SchematicEditor implements SchematicHandle {
   readonly #session: Session;
   readonly #canvas: Canvas;
   readonly #pointer: PointerInput;
+  readonly #flow: Flow;
   readonly #toolbar: Toolbar;
   readonly #inspector: Inspector;
   readonly #root: HTMLElement;
@@ -63,6 +66,10 @@ class SchematicEditor implements SchematicHandle {
   #circuit: Circuit;
   #netlist: GeneratedNetlist;
   #operating: OperatingValue[] = [];
+  /** What probes show in a moving picture without an operating point. */
+  #probed: OperatingValue[] = [];
+  /** Whether the values on the sheet belong to a time of the moving picture. */
+  #isTimed = false;
   /** From the simulator, about the drawing as it is now. */
   #reported: SchematicProblem[] = [];
   #draft = newDraftId();
@@ -84,7 +91,8 @@ class SchematicEditor implements SchematicHandle {
       open: (document) => this.#openByUser(document),
     });
     const help = createHelp();
-    this.#toolbar = createToolbar(this.#session, () => drawings.show());
+    this.#flow = this.#createFlow();
+    this.#toolbar = createToolbar(this.#session, this.#flow, () => drawings.show());
     this.#root = h(
       "div",
       { class: "sch" },
@@ -94,6 +102,7 @@ class SchematicEditor implements SchematicHandle {
         "div",
         { class: "sch-sheet paper" },
         this.#canvas.element,
+        this.#flow.bar,
         h("div", { class: "sch-foot" }, this.#hint, this.#sheetButtons(() => help.showModal())),
       ),
       this.#inspector.element,
@@ -105,6 +114,7 @@ class SchematicEditor implements SchematicHandle {
     listenToKeys(this.#canvas.element, this.#session, {
       run: () => this.#events.emit("run", undefined),
       help: () => help.showModal(),
+      toggleCurrents: () => this.#flow.toggle(),
       fit: () => this.#fit(),
       zoom: (factor) => this.#zoom(factor),
       editValues: () => this.#editValues(),
@@ -113,7 +123,10 @@ class SchematicEditor implements SchematicHandle {
       holdSpace: (held) => this.#pointer.holdSpace(held),
     });
     this.#listen();
-    this.#resize = new ResizeObserver(() => this.#fitAgain());
+    this.#resize = new ResizeObserver(() => {
+      this.#fitAgain();
+      this.#flow.refreshView();
+    });
     this.#resize.observe(this.#canvas.element);
     window.addEventListener("pagehide", this.#saveNow);
     this.#fit();
@@ -135,6 +148,7 @@ class SchematicEditor implements SchematicHandle {
     this.#saveNow();
     this.#draft = newDraftId();
     this.#forgetResults();
+    this.#flow.setResult(null);
     this.#session.open(completed(document));
     this.#read();
     this.#fit();
@@ -147,6 +161,15 @@ class SchematicEditor implements SchematicHandle {
   setOperatingPoint(values: OperatingValue[]): void {
     this.#operating = values;
     this.#refreshSoon();
+  }
+
+  showCurrents(result: SimulationResult | null, reason?: string): void {
+    this.#flow.setResult(result, reason);
+    this.#toolbar.refresh();
+  }
+
+  wantsCurrents(): boolean {
+    return this.#flow.isOn;
   }
 
   setProblems(problems: SchematicProblem[]): void {
@@ -166,6 +189,7 @@ class SchematicEditor implements SchematicHandle {
     this.#saveNow();
     window.removeEventListener("pagehide", this.#saveNow);
     this.#resize.disconnect();
+    this.#flow.destroy();
     if (this.#frame !== null) cancelAnimationFrame(this.#frame);
     this.#events.clear();
     this.#session.events.clear();
@@ -180,8 +204,11 @@ class SchematicEditor implements SchematicHandle {
     });
     events.on("probe", (signal) => this.#events.emit("probe", { signal }));
     events.on("edit", () => {
+      const { text } = this.#netlist;
       this.#forgetResults();
       this.#read();
+      // Parts that only moved still have the same currents.
+      if (this.#netlist.text !== text) this.#flow.setResult(null);
       this.#saveSoon();
       const { document } = this.#session;
       this.#events.emit("change", { document, netlist: this.#netlist, isOther: false });
@@ -243,6 +270,37 @@ class SchematicEditor implements SchematicHandle {
   }
 
   // The view
+
+  #createFlow(): Flow {
+    const flow = new Flow(this.#canvas.viewport, () => this.#canvas.size, {
+      turned: (isOn) => {
+        this.#news.textContent = isOn ? flow.reason : "";
+        this.#toolbar.refresh();
+        this.#events.emit("currents", { wanted: isOn });
+      },
+      values: () => this.#showValues(),
+      time: (time) => this.#events.emit("time", { time }),
+    });
+    flow.setCircuit(this.#circuit);
+    this.#canvas.insert(flow.canvas);
+    this.#canvas.element.append(flow.legend);
+    this.#canvas.onView = () => flow.refreshView();
+    flow.watch(this.#canvas.element);
+    return flow;
+  }
+
+  /** The values at the time of the moving picture, or those of the operating point again. */
+  #showValues(): void {
+    const { isMoving, valueOf } = this.#flow;
+    if (isMoving !== this.#isTimed) {
+      this.#isTimed = isMoving;
+      const values = isMoving ? probedSignals(this.#circuit).map(valueOf) : [];
+      this.#probed = values.filter((value) => value !== null);
+      this.#refreshSoon();
+    } else if (isMoving) {
+      this.#canvas.writeValues(valueOf);
+    }
+  }
 
   #createBin(): HTMLElement {
     return createBin({
@@ -342,6 +400,7 @@ class SchematicEditor implements SchematicHandle {
   #read(): void {
     this.#circuit = readCircuit(this.#session.document);
     this.#netlist = netlistOf(this.#circuit);
+    this.#flow.setCircuit(this.#circuit);
   }
 
   #refreshSoon(): void {
@@ -356,7 +415,10 @@ class SchematicEditor implements SchematicHandle {
     const isDragged = session.visible !== session.document;
     const circuit = isDragged ? readCircuit(session.visible) : this.#circuit;
     const problems = isDragged ? [] : this.#problems;
-    this.#canvas.draw(circuit, problems, session.selection, this.#operating);
+    this.#flow.setMoved(isDragged);
+    const values = this.#operating.length > 0 ? this.#operating : this.#probed;
+    this.#canvas.draw(circuit, problems, session.selection, values);
+    if (this.#isTimed && !isDragged) this.#canvas.writeValues(this.#flow.valueOf);
     const { tool } = session;
     const isSeen = this.#pointer.isOver || this.#byKeyboard;
     this.#canvas.drawOverlay({

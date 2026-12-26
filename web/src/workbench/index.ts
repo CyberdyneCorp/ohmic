@@ -40,6 +40,8 @@ const CHECK_DELAY = 300;
 /** Milliseconds for which a simulation that started by itself leaves the old results. */
 const QUIET = 300;
 
+const BY_HAND = "The netlist does not come from this drawing, so its currents may not fit.";
+
 /** Unlike the other parts, it fills several places: the panes in its options. */
 export const mountWorkbench = (options: WorkbenchOptions): WorkbenchHandle => new Workbench(options);
 
@@ -65,6 +67,8 @@ class Workbench implements WorkbenchHandle {
   #ran = -1;
   #run = 0;
   #isRunning = false;
+  /** Whether the last simulation was asked for the currents of the drawing. */
+  #hasCurrents = false;
   #result: SimulationResult | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #limit: ReturnType<typeof setTimeout> | null = null;
@@ -157,6 +161,8 @@ class Workbench implements WorkbenchHandle {
     this.#schematic.on("run", () => this.run());
     this.#schematic.on("probe", ({ signal }) => this.#scope.showSignal(signal));
     this.#schematic.on("change", (change) => this.#drawn(change));
+    this.#schematic.on("currents", () => this.#showCurrents());
+    this.#schematic.on("time", ({ time }) => this.#scope.showTime(time));
   }
 
   // The drawing and the netlist
@@ -183,6 +189,7 @@ class Workbench implements WorkbenchHandle {
 
   #changed(): void {
     this.#version++;
+    this.#showCurrents();
     this.#showNotes();
     this.#checkSoon();
     this.#events.emit("change", this.getCircuit());
@@ -293,7 +300,9 @@ class Workbench implements WorkbenchHandle {
       this.#scope.setResult(result);
       this.#readings.show(result);
     };
-    void this.#options.simulator.run({ netlist: this.#editor.getDocument() }, show);
+    const currents = this.#follows && this.#schematic.wantsCurrents();
+    this.#hasCurrents = currents;
+    void this.#options.simulator.run({ netlist: this.#editor.getDocument(), currents }, show);
   }
 
   #finish(result: SimulationResult, time: number): void {
@@ -311,8 +320,20 @@ class Workbench implements WorkbenchHandle {
       this.#showProblems(result.diagnostics);
       if (this.#follows) this.#schematic.setOperatingPoint(operatingPoint(result));
     }
+    this.#showCurrents();
     this.#say(isCurrent ? statusOf(result, time) : { state: "changed", text: "Changed. Press Run." });
     this.#events.emit("result", result);
+  }
+
+  /** Moves charges in the drawing, while the last result is one of it. */
+  #showCurrents(): void {
+    if (!this.#follows) return this.#schematic.showCurrents(null, BY_HAND);
+    const result = this.#result;
+    if (!result || this.#isRunning || this.#ran !== this.#version) return;
+    this.#schematic.showCurrents(result);
+    const isMissing = this.#schematic.wantsCurrents() && !this.#hasCurrents;
+    const isMoving = result.analyses.some(({ name }) => name === "tran" || name === "op");
+    if (isMissing && isMoving && result.status === "done") this.#start(true);
   }
 
   #say(status: BenchStatus): void {

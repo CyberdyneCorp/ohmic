@@ -24,7 +24,7 @@ export function drawSymbol(component: SchematicComponent): SVGGElement {
   return group;
 }
 
-const drawWords = ({ text, x, y, anchor, strong }: Words): SVGTextElement =>
+const drawWords = ({ text, x, y, anchor, strong, signal = "" }: Words): SVGTextElement =>
   svg(
     "text",
     {
@@ -33,6 +33,7 @@ const drawWords = ({ text, x, y, anchor, strong }: Words): SVGTextElement =>
       y: y * UNIT,
       "text-anchor": anchor,
       "dominant-baseline": "central",
+      "data-signal": signal !== "" && signal,
     },
     text,
   );
@@ -122,7 +123,7 @@ function drawProbe(component: SchematicComponent, signal: string, value: string)
       ? [words]
       : [
           { ...words, y: words.y - LINE },
-          { ...words, text: value },
+          { ...words, text: value, signal },
         ];
   return svg("g", { class: component.kind }, drawSymbol(component), ...lines.map(drawWords));
 }
@@ -198,12 +199,27 @@ export function readingBox(text: string, { x, y }: GridPoint): Box {
 }
 
 /** A small plate with a voltage, over a place in the drawing. */
-export function drawReading(text: string, { x, y }: GridPoint): SVGGElement {
+export function drawReading(text: string, signal: string, { x, y }: GridPoint): SVGGElement {
   const width = readingWidth(text);
   return svg(
     "g",
     { class: "sch-reading", transform: `translate(${x * UNIT} ${y * UNIT})` },
     svg("rect", { x: -width / 2, y: -6.5, width, height: 13, rx: 2 }),
-    svg("text", { "text-anchor": "middle", "dominant-baseline": "central", y: 0.5 }, text),
+    svg(
+      "text",
+      { ...{ "text-anchor": "middle", "dominant-baseline": "central" }, y: 0.5, "data-signal": signal },
+      text,
+    ),
   );
+}
+
+/** Changes a value in its place, which is much quicker than to draw everything again. */
+export function writeValue(element: Element, text: string): void {
+  if (element.textContent === text) return;
+  element.textContent = text;
+  const plate = element.previousElementSibling;
+  if (plate?.tagName !== "rect") return;
+  const width = readingWidth(text);
+  plate.setAttribute("x", String(-width / 2));
+  plate.setAttribute("width", String(width));
 }

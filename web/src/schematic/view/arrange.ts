@@ -18,6 +18,8 @@ export type Show = (signal: string) => string;
 
 export interface Reading extends GridPoint {
   text: string;
+  /** What it measures. */
+  signal: string;
 }
 
 export interface Arrangement {
@@ -53,10 +55,12 @@ export function arrange(
     words.set(part.id, own);
   }
   for (const part of parts) {
-    const text = show(`i(${elementName(part).toLowerCase()})`);
+    const signal = `i(${elementName(part).toLowerCase()})`;
+    const text = show(signal);
     const own = words.get(part.id) ?? [];
     if (text === "") continue;
-    words.set(part.id, [...own, room.choose(placesForValue(part, own, text), (one) => [boxOfWords(one)])]);
+    const place = room.choose(placesForValue(part, own, text), (one) => [boxOfWords(one)]);
+    words.set(part.id, [...own, { ...place, signal }]);
   }
   return { words, readings: nodeReadings(circuit, show, room) };
 }
@@ -87,14 +91,15 @@ function nodeReadings({ nets, names }: Circuit, show: Show, room: Room): Reading
     const name = names.get(net) ?? "";
     // A probe shows the voltage itself.
     const isProbed = net.pins.some(({ component }) => component.kind === "voltage-probe");
-    const text = name === "0" || isProbed ? "" : show(`v(${name})`);
+    const signal = `v(${name})`;
+    const text = name === "0" || isProbed ? "" : show(signal);
     const places = placesOnNet(net);
     if (text === "") return [];
     // It may cover the wires that it is about.
     const own = new Set(net.wires.map(({ id }) => id));
     const at = room.find(places, (place) => [readingBox(text, place)], own);
     // Better none than one that hides a part: the table of results has them all.
-    return at ? [{ text, ...at }] : [];
+    return at ? [{ text, signal, ...at }] : [];
   });
 }
 

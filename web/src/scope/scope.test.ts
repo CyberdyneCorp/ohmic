@@ -215,3 +215,40 @@ test("numbers are read and written", () => {
   expect(reading(-Infinity, "dBV")).toBe("−∞");
   expect(reading(null, "V")).toBe("–");
 });
+
+test("the time of the drawing is marked where the axis shows time", async () => {
+  // Nothing has a size without a layout.
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(670);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+  const context = new Proxy({}, { get: () => () => ({ width: 0, addColorStop() {} }), set: () => true });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
+  vi.stubGlobal("Path2D", class { moveTo() {} lineTo() {} });
+  const result = await loadFixture("rc-step");
+  scope.setResult(result);
+  settle();
+  const mark = element.querySelector<HTMLElement>(".scope-now")!;
+  expect(mark.hidden).toBe(true);
+  const placeAt = (time: number) => {
+    scope.showTime(time);
+    expect(mark.hidden).toBe(false);
+    return Number(/translate\(([\d.]+)px/.exec(mark.style.transform)?.[1]);
+  };
+  const end = result.sets.find(({ name }) => name === "tran")!.scale!.real.at(-1)!;
+  // 58 pixels of labels at one side and 12 at the other, or a graticule of 16 and 12.
+  const [first, middle, last] = [placeAt(0), placeAt(end / 2), placeAt(end)];
+  expect(middle - first).toBeCloseTo(last - middle, 0);
+  expect(last).toBeCloseTo(658, 0);
+  scope.showTime(2 * end);
+  expect(mark.hidden).toBe(true);
+  placeAt(end);
+  button("Spectrum").click();
+  settle();
+  expect(mark.hidden).toBe(true);
+  button("Time").click();
+  settle();
+  expect(mark.hidden).toBe(false);
+  scope.showTime(null);
+  expect(mark.hidden).toBe(true);
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});

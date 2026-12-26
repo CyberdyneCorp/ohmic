@@ -67,6 +67,10 @@ export interface SchematicEvents {
   /** The user pointed the probe at a node or a component: `v(n1)`, `i(v1)`. */
   probe: { signal: string };
   run: undefined;
+  /** The user wants to see currents, or no longer. */
+  currents: { wanted: boolean };
+  /** The time of the simulation that the drawing shows, in every frame; `null` when it shows none. */
+  time: { time: number | null };
 }
 
 export interface SchematicHandle extends PartHandle<SchematicEvents> {
@@ -75,6 +79,13 @@ export interface SchematicHandle extends PartHandle<SchematicEvents> {
   getNetlist(): GeneratedNetlist;
   /** Shows voltages and currents in the drawing; an empty list hides them. */
   setOperatingPoint(values: OperatingValue[]): void;
+  /**
+   * Moves charges along the wires, from the currents of a result of the drawing
+   * as it is now. `null` ends that, and `reason` tells the user why.
+   */
+  showCurrents(result: SimulationResult | null, reason?: string): void;
+  /** Whether requests should ask for currents. */
+  wantsCurrents(): boolean;
   /** Marks what the simulator says about components, until the next change. */
   setProblems(problems: SchematicProblem[]): void;
   /** Selects and shows a component. */
@@ -99,6 +110,8 @@ export interface ScopeHandle extends PartHandle<ScopeEvents> {
   setResult(result: SimulationResult | null): void;
   /** Adds a signal to the screen, if the result has it. */
   showSignal(name: string): void;
+  /** Marks a time of the simulation where the axis shows time; `null` takes the mark away. */
+  showTime(time: number | null): void;
 }
 
 // The page around them: src/site
