@@ -573,3 +573,28 @@ fn mistakes_are_named() {
     let (_, messages) = load(&format!("{}\n.op", three("1", &positive))).unwrap();
     assert!(messages.iter().any(|text| text.contains("counts as negative")), "{messages:?}");
 }
+
+/// Two conductors with losses far above their impedance. `.ac` is exact, and at
+/// a very low frequency it is the operating point.
+fn leaky(r: &str, g: &str) -> String {
+    format!(
+        "V1 in 0 dc 1 ac 1\nR1 in a 2\nR2 b 0 6k\nR3 c 0 3k\nR4 d 0 200\nP1 a b 0 c d 0 m\n\
+         .model m cpl r={r} l=300n 60n 250n g={g} c=100p -20p 130p length=1\n"
+    )
+}
+
+/// The unknowns between sections are no part of the circuit.
+#[test]
+fn results_do_not_show_the_sections() {
+    let circuit =
+        leaky("98k 1k 9k", "2.9 -0.5 0.6").replace("\n.model", "\nP2 a b 0 c d 0 m\n.model");
+    for analysis in [".op", ".ac lin 1 1k 1k", ".dc V1 0 1 1", ".tran 1n 2n"] {
+        let table = run(&format!("{circuit}R5 d e 1k\n{analysis}"));
+        let names: Vec<&str> =
+            table.info.variables.iter().map(|variable| variable.name.as_str()).collect();
+        let lines: Vec<&&str> = names.iter().filter(|name| name.contains('#')).collect();
+        assert_eq!(lines.len(), 8, "{analysis}: {names:?}");
+        assert!(lines.iter().all(|name| name.starts_with("i(p")), "{analysis}: {names:?}");
+        assert!(names.contains(&"v(e)"));
+    }
+}

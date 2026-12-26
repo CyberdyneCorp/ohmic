@@ -122,3 +122,25 @@ fn lines_beside_digital_parts_are_refused() {
     let error = run(&format!("{circuit}.hb 100meg 4")).unwrap_err();
     assert!(error.contains("do not support digital parts"), "{error}");
 }
+
+/// The unknowns between the sections of a line are no signals, so neither the
+/// tables nor the checks of the accuracy have them.
+#[test]
+fn sections_are_no_part_of_the_spectrum() {
+    let diodes = "D1 b 0 dm\nD2 d 0 dm\n.model dm d(is=1n cjo=3p)\n";
+    let ends = "R1 in a 50\nR2 b 0 60\nR3 c 0 50\nR4 d 0 70\n";
+    let line = LINES.lines().filter(|line| line.contains("cp ")).collect::<Vec<_>>().join("\n");
+    let text = format!(
+        "lines\nV1 in 0 dc 0.3 sin(0.3 1 100meg)\n{ends}{diodes}{line}\n.hb 100meg 24\n.end\n"
+    );
+    let (session, _) = Session::parse("deck.cir".into(), text, &[]);
+    let cancel = CancelToken::default();
+    let mut points = session.unwrap().run_all(&BatchSettings::new(&cancel)).unwrap();
+    let outcome = points.remove(0).analyses.remove(0);
+    assert!(outcome.error.is_none());
+    let warnings = format!("{:?}", outcome.warnings);
+    assert!(!warnings.contains('#'), "{warnings}");
+    let names = outcome.tables[0].info.variables.iter().map(|variable| &variable.name);
+    let inner: Vec<_> = names.filter(|name| name.starts_with("v(") && name.contains('#')).collect();
+    assert!(inner.is_empty(), "{inner:?}");
+}

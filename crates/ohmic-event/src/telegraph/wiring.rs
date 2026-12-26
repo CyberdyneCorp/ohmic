@@ -66,6 +66,21 @@ pub(super) struct Wiring {
 /// The voltages and currents of all modes on one side of a section.
 type Side = [Vec<Probe>; 2];
 
+/// The currents into a line with one conductor, at both ends.
+pub(super) fn currents_of_single(layout: &mut dyn Layout, name: &str) -> [Unknown; 2] {
+    ["i1", "i2"].map(|label| layout.branch(&format!("{name}#{label}")))
+}
+
+/// The currents into several conductors at one end.
+pub(super) fn currents_of_several(
+    layout: &mut dyn Layout,
+    name: &str,
+    end: usize,
+    count: usize,
+) -> Vec<Unknown> {
+    (1..=count).map(|k| layout.branch(&format!("{name}#i{}_{k}", end + 1))).collect()
+}
+
 /// Puts a line with one conductor between two pairs of nodes.
 pub(super) fn single(
     layout: &mut dyn Layout,
@@ -74,14 +89,12 @@ pub(super) fn single(
     copies: f64,
 ) -> Wiring {
     let mut wiring = Wiring::default();
-    let sides = [("i1", &nodes[..2]), ("i2", &nodes[2..])].map(|(label, pair)| {
-        let branch = layout.branch(&format!("{name}#{label}"));
+    let rows = currents_of_single(layout, name);
+    let [v1, v2] = [(rows[0], &nodes[..2]), (rows[1], &nodes[2..])].map(|(branch, pair)| {
         wiring.lead(layout, branch, [pair[0], pair[1]], copies);
-        (branch, Probe(vec![(pair[0], 1.0), (pair[1], -1.0)]))
+        Probe(vec![(pair[0], 1.0), (pair[1], -1.0)])
     });
-    let rows = [sides[0].0, sides[1].0];
     let [i1, i2] = rows.map(|branch| Probe(vec![(branch, 1.0)]));
-    let [v1, v2] = sides.map(|(_, voltage)| voltage);
     wiring.strands.push(Strand { rows, probes: [v1, v2, i1, i2], drops: [0; 2] });
     wiring
 }
@@ -98,10 +111,9 @@ pub(super) fn several(
     let count = plan.modes.laws.len();
     let mut wiring = Wiring::default();
     for (end, nodes) in nodes.chunks(count + 1).enumerate().take(2) {
-        for (k, &node) in nodes[..count].iter().enumerate() {
-            let branch = layout.branch(&format!("{name}#i{}_{}", end + 1, k + 1));
+        wiring.currents[end] = currents_of_several(layout, name, end, count);
+        for (&node, branch) in nodes[..count].iter().zip(wiring.currents[end].clone()) {
             wiring.lead(layout, branch, [node, nodes[count]], copies);
-            wiring.currents[end].push(branch);
         }
         wiring.ends[end] = wiring.modes_at(&plan.modes, nodes, end);
         wiring.leak(layout, &plan.modes, nodes, copies / (2.0 * plan.sections as f64));

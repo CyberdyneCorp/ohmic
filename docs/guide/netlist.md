@@ -232,7 +232,7 @@ accurate lines are is a matter of `reltol`; see [accuracy](accuracy.md#transmiss
 
 The conductors of a `P` are taken apart into modes that do not feel each other. This is exact for conductors that are alike in
 pairs, without losses, for equal wires in one material, and for `r` and `c` alone. In all other lines the losses mix the modes, and `.tran`
-and `.op` use up to 64 equal sections, as many as `reltol` asks for, with voltages and currents of modes between them such as `v(p1#v1_2)`.
+and `.op` use up to 64 equal sections, as many as `reltol` asks for. Results do not show the voltages between them.
 A warning tells when 64 are too few. `.ac`, `.noise` and `.sp` are exact for every line.
 
 ### MOS levels 1 to 3

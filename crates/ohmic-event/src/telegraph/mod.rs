@@ -99,6 +99,22 @@ pub struct LineInstance {
 /// A finished line, with the memories that it needs, and notes for the user.
 pub(crate) type Built = (Line, Vec<Memory>, Vec<String>);
 
+/// Creates the currents at both ends of a line. What [`build`] creates beyond
+/// these belongs to the method.
+pub(crate) fn create_currents(instance: &LineInstance, layout: &mut dyn Layout) {
+    match &instance.law {
+        LineLaw::Lossless { .. } | LineLaw::Lossy(_) => {
+            wiring::currents_of_single(layout, &instance.name);
+        }
+        LineLaw::Coupled(_) => {
+            let count = instance.nodes.len() / 2 - 1;
+            for end in [0, 1] {
+                wiring::currents_of_several(layout, &instance.name, end, count);
+            }
+        }
+    }
+}
+
 /// Builds one line. `drive` creates a number that a memory sets.
 pub(crate) fn build(
     instance: &LineInstance,

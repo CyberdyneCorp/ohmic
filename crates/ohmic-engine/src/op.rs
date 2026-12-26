@@ -40,7 +40,7 @@ pub(crate) fn run(circuit: &Circuit, run: &mut Run<'_>) -> SimResult<()> {
 /// Writes the table of an operating point.
 pub(crate) fn write(circuit: &Circuit, x: &[f64], run: &mut Run<'_>) -> SimResult<()> {
     run.sink.begin(&output::table(circuit, "op", false, None))?;
-    let mut writer = RowWriter::default();
+    let mut writer = RowWriter::of_unknowns(circuit);
     writer.real(run, None, x)?;
     writer.progress(run, 1.0);
     run.sink.end()

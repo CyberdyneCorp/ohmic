@@ -133,7 +133,7 @@ pub(crate) fn run_to_end(
         solution,
         spare: None,
     };
-    let mut writer = RowWriter::default();
+    let mut writer = RowWriter::of_unknowns(circuit);
     let mut rows = EventRows::new(&circuit.topology, &march.solution.x);
     // Under `uic` the nodes do not agree with the device charges until the first
     // step has been solved, so a row at time zero would show wrong voltages.

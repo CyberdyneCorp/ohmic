@@ -106,6 +106,12 @@ pub fn build(
         builder.add(instance)?;
     }
     for line in lines {
+        telegraph::create_currents(line, builder.layout);
+    }
+    if !lines.is_empty() {
+        builder.layout.hide_the_rest();
+    }
+    for line in lines {
         builder.line(line)?;
     }
     builder.warn_undriven(instances);
