@@ -8,8 +8,11 @@ fn refusal(instance: &str, card: &str) -> String {
 
 #[test]
 fn the_level_picks_the_model() {
-    for (level, name) in [(8, "BSIM3"), (49, "BSIM3"), (14, "BSIM4"), (54, "BSIM4")] {
-        for kind in ["nmos", "pmos"] {
+    for kind in ["nmos", "pmos"] {
+        for level in [8, 49] {
+            Transistor::load("w=1u l=1u", &format!("{kind} level={level}")).unwrap();
+        }
+        for (level, name) in [(14, "BSIM4"), (54, "BSIM4")] {
             let message = refusal("w=1u l=1u", &format!("{kind} level={level}"));
             assert!(message.contains(name) && message.contains("m1"), "{message}");
         }

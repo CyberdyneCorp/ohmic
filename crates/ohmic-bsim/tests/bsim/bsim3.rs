@@ -1,1 +1,168 @@
 //! BSIM3.
+
+use crate::transistor::Transistor;
+
+/// Parameters of the cards in these tests. The rest are defaults.
+const BASE: &str = "tox=9n nch=2.1e17 xj=0.12u vth0=0.62 k1=0.58 k2=-0.012 k3=4 dvt0=2.4 \
+    dvt1=0.5 nlx=0.12u u0=420 ua=1.1e-9 ub=1.6e-18 uc=2e-11 vsat=9.2e4 a0=0.9 ags=0.1 \
+    keta=-0.03 voff=-0.09 nfactor=1.1 eta0=0.06 etab=-0.05 pclm=1.1 rdsw=900 prwb=-0.05 \
+    prwg=0.01 cgso=0.25n cgdo=0.2n cgbo=0.1n cgsl=0.1n cgdl=0.08n lint=20n wint=30n \
+    cj=0.8m cjsw=0.3n mj=0.4 rsh=4 js=1e-5";
+
+/// What ngspice 47 gives.
+struct Reference {
+    card: &'static str,
+    instance: &'static str,
+    temp: f64,
+    /// Voltages of drain, gate, source and bulk.
+    at: [f64; 4],
+    /// Currents into these terminals.
+    currents: [f64; 4],
+    /// Charges of gate, bulk and drain.
+    charges: [f64; 3],
+}
+
+fn card(more: &str) -> String {
+    let (kind, more) = more.split_once(' ').unwrap_or((more, ""));
+    let sign = if kind == "pmos" { "vth0=-0.62" } else { "" };
+    format!("{kind} level=8 {BASE} {sign} {more}")
+}
+
+/// Whether `value` is `expected` to `relative`, or to `floor` if that is more.
+fn assert_near(what: &str, value: f64, expected: f64, relative: f64, floor: f64) {
+    let allowed = (relative * expected.abs()).max(floor);
+    assert!((value - expected).abs() <= allowed, "{what}: {value:e}, not {expected:e}");
+}
+
+const REFERENCES: &[Reference] = &[
+    Reference {
+        card: "nmos ",
+        instance: "w=5u l=0.4u nrd=2 nrs=1",
+        temp: 27.0,
+        at: [2.5, 2.5, 0.0, 0.0],
+        currents: [1.218006421e-03, 0.000000000e+00, -1.218006419e-03, -2.506844889e-12],
+        charges: [1.823570908e-14, -5.006080707e-15, -3.168208028e-15],
+    },
+    Reference {
+        card: "nmos capmod=2 xpart=1 mobmod=2 alpha0=1e-7 beta0=22",
+        instance: "w=5u l=0.4u m=2",
+        temp: 27.0,
+        at: [3.3, 1.5, 0.0, -1.0],
+        currents: [8.717126833e-04, 0.000000000e+00, -8.714682834e-04, -2.443998708e-07],
+        charges: [1.896387564e-14, -1.184653327e-14, 5.665998089e-15],
+    },
+    Reference {
+        card: "nmos capmod=1 xpart=0.5 mobmod=3 uc=-0.04 ngate=5e19 pvag=0.4 pdiblcb=0.1",
+        instance: "w=2u l=1u ad=2p pd=6u",
+        temp: 100.0,
+        at: [0.4, 2.0, 0.1, -0.5],
+        currents: [3.611493249e-05, 0.000000000e+00, -3.611493064e-05, -1.850706314e-12],
+        charges: [1.476013629e-14, -8.360221388e-15, -1.617210477e-15],
+    },
+    Reference {
+        card: "nmos capmod=0 a1=0.05 a2=0.8 dwg=-5n dwb=4n b0=0.1u b1=0.05u",
+        instance: "w=2u l=0.3u",
+        temp: 27.0,
+        at: [1.5, 1.2, 0.0, 0.0],
+        currents: [1.359615143e-04, 0.000000000e+00, -1.359615128e-04, -1.510208075e-12],
+        charges: [2.965785447e-15, -1.307775581e-15, -2.534600912e-16],
+    },
+    Reference {
+        card: "nmos capmod=0 xpart=1 dvt0w=0.3 k3b=1 cit=1e-4 cdscb=1e-4 cdscd=1e-4",
+        instance: "w=1u l=0.3u",
+        temp: 27.0,
+        at: [1.0, 0.4, 0.0, -0.2],
+        currents: [3.335197923e-09, 0.000000000e+00, -3.333777922e-09, -1.419995617e-12],
+        charges: [5.291065798e-16, -5.636796229e-16, 1.601191238e-16],
+    },
+    Reference {
+        card: "nmos prt=100 kt1l=1n tpb=1m tcj=0.5m",
+        instance: "w=5u l=0.4u as=3p ps=8u",
+        temp: -40.0,
+        at: [-1.2, 1.8, 0.0, -1.5],
+        currents: [-1.700393777e-03, 0.000000000e+00, 1.700393779e-03, -1.809999998e-12],
+        charges: [2.491610639e-14, -1.163715753e-14, -1.123610575e-14],
+    },
+    Reference {
+        card: "pmos ",
+        instance: "w=5u l=0.4u",
+        temp: 27.0,
+        at: [-2.5, -2.0, 0.0, 0.5],
+        currents: [-7.584592095e-04, 0.000000000e+00, 7.584592060e-04, 3.520000000e-12],
+        charges: [-1.390257818e-14, 5.182973420e-15, 1.283436686e-15],
+    },
+    Reference {
+        card: "pmos capmod=2 lvth0=-0.01 wu0=10 pvth0=0.002 a1=-0.02 a2=0.9",
+        instance: "w=5u l=0.4u delvto=0.03 mulu0=0.9",
+        temp: 85.0,
+        at: [-1.0, -2.5, 0.0, 0.0],
+        currents: [-7.879960220e-04, 0.000000000e+00, 7.879960210e-04, 1.010970889e-12],
+        charges: [-2.228219505e-14, 5.438573764e-15, 6.298960250e-15],
+    },
+    Reference {
+        card: "pmos capmod=1",
+        instance: "w=5u l=0.4u ad=3p pd=8u",
+        temp: 27.0,
+        at: [0.6, 1.0, 0.0, 0.2],
+        currents: [1.565922392e-10, 0.000000000e+00, -2.101032320e-13, -1.563821450e-10],
+        charges: [2.191923261e-15, -1.671024317e-15, 1.390710136e-15],
+    },
+];
+
+#[test]
+fn currents_and_charges_are_those_of_ngspice() {
+    for reference in REFERENCES {
+        let temp = format!(".temp {}", reference.temp);
+        let transistor =
+            Transistor::with(reference.instance, &card(reference.card), &temp).unwrap();
+        let (_, loads) = transistor.solve(reference.at);
+        let name = |what: &str| format!("{what} of `{}`", reference.card);
+        for (node, expected) in reference.currents.into_iter().enumerate() {
+            let what = name(&format!("current {node}"));
+            assert_near(&what, loads.f[node + 1], expected, 1e-7, 1e-14);
+        }
+        // The drain's charge lies on the node behind its resistance.
+        let found = [loads.q[2], loads.q[4], loads.q[1] + loads.q[5]];
+        for (what, (found, expected)) in
+            ["gate", "bulk", "drain"].iter().zip(found.into_iter().zip(reference.charges))
+        {
+            assert_near(&name(what), found, expected, 1e-7, 1e-22);
+        }
+    }
+}
+
+#[test]
+fn matrices_are_the_derivatives() {
+    let options = [
+        "",
+        "capmod=0",
+        "capmod=0 xpart=0.5",
+        "capmod=1 xpart=1 mobmod=2 rdsw=0",
+        "capmod=2 xpart=0.5 mobmod=3 uc=-0.05 ngate=1e20",
+        "capmod=2 a1=0.1 a2=0.8 dwg=-10n dwb=5n b0=1u b1=0.1u alpha0=1e-6 beta0=20 pvag=0.5",
+        "a1=-0.1 a2=0.9 dvt0w=0.2 cdscd=1e-3 cdscb=1e-3 pdiblcb=0.3 delta=0.03 ijth=0",
+        "capmod=1 pscbe2=0 k1=0.5 k2=0.02 xpart=-1",
+    ];
+    for kind in ["nmos", "pmos"] {
+        for options in options {
+            let card = card(&format!("{kind} {options}"));
+            let size = "w=2u l=0.4u ad=2p as=3p pd=6u ps=7u m=2";
+            Transistor::load(size, &card).unwrap().check(60);
+        }
+    }
+}
+
+#[test]
+fn everything_is_finite_at_extreme_bias() {
+    for options in ["", "capmod=0", "capmod=1", "capmod=2 ngate=1e20", "ijth=0", "alpha0=1e-6"] {
+        let card = card(&format!("nmos rsh=0 {options}"));
+        let transistor = Transistor::load("w=2u l=0.4u ad=2p", &card).unwrap();
+        for case in 0..625 {
+            let volts = |digit: u32| [-20.0, -1.0, 0.0, 1.0, 20.0][case / 5usize.pow(digit) % 5];
+            let x = [0.0, volts(0), volts(1), volts(2), volts(3)];
+            let loads = transistor.at(&x);
+            let rows = loads.g.iter().chain(&loads.c).chain([&loads.f, &loads.q]);
+            assert!(rows.flatten().all(|value| value.is_finite()), "`{options}` at {x:?}");
+        }
+    }
+}
