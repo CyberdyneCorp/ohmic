@@ -73,6 +73,10 @@ fn limits_and_cancellation_stop_the_loading() {
     let filter = |degree| format!("E1 a 0 laplace {{1}} = {{1/(1+s)^{degree}}}\nR1 a 0 1");
     assert_eq!(codes(&filter(1), &context), [""; 0]);
     assert_eq!(codes(&filter(3), &context), [code::CIRCUIT_LIMIT]);
+    let lossless = "P1 a b 0 a b 0 m\n.model m cpl c=1p 0 2p l=1n 0 1n length=1\nR1 a 0 1";
+    assert_eq!(codes(lossless, &LoadContext::default()), [""; 0]);
+    // It counts as the square of two conductors.
+    assert_eq!(codes(lossless, &context).len(), 1);
     let steps = "R1 a 0 1\nR2 a 0 1\n.step r1 1 3 1\n.step r2 1 3 1";
     assert_eq!(codes(steps, &context), [code::BAD_VALUE]);
 

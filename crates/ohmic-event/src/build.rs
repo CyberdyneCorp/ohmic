@@ -62,6 +62,9 @@ pub struct Surroundings<'a> {
     pub read_file: ReadFile<'a>,
     /// Stops the work on coupled lines, which can take long.
     pub cancel: &'a CancelToken,
+    /// How large all lines may be together: their conductors, squared and times
+    /// the sections.
+    pub most_cells: usize,
 }
 
 /// What the `A` elements and the lines of a circuit become.
@@ -113,8 +116,17 @@ pub fn build(
     if !lines.is_empty() {
         builder.layout.hide_the_rest();
     }
+    let (mut cells, most) = (0, surroundings.most_cells);
     for line in lines {
         builder.line(line)?;
+        cells += builder.lines.last().map_or(0, Line::cells);
+        if cells > most {
+            let message = format!(
+                "the lines of the netlist are too large together. Their conductors, squared and \
+                 times the sections, may add up to {most}"
+            );
+            return Err(device_error(&line.name, message));
+        }
     }
     builder.warn_undriven(instances);
     Ok(builder.finish())

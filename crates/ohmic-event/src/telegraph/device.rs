@@ -164,6 +164,12 @@ impl Line {
         }
     }
 
+    /// How large the line is: the square of its conductors for each section.
+    pub(crate) fn cells(&self) -> usize {
+        // The threads of all modes in all sections, times the conductors.
+        self.threads.len() * self.terminals.len() / 4
+    }
+
     fn stamps(&self) -> impl Iterator<Item = &Stamp> {
         self.terminals.iter().chain(&self.joints).chain(&self.lumps)
     }

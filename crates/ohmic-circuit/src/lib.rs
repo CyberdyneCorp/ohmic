@@ -392,6 +392,7 @@ fn build_code_models(
         options: &options,
         read_file: &read,
         cancel: &elaborator.scopes.context.cancel.clone(),
+        most_cells: elaborator.scopes.context.limits.elements,
     };
     match ohmic_event::build(&instances, &lines, layout, surroundings) {
         Ok(built) => {

@@ -575,6 +575,10 @@ fn mistakes_are_named() {
     let positive = format!("P1 a b 0 c d 0 m\n.model m cpl({model} g=1m 0.1m 1m)");
     let (_, messages) = load(&format!("{}\n.op", three("1", &positive))).unwrap();
     assert!(messages.iter().any(|text| text.contains("the conductance between")), "{messages:?}");
+    let nodes = |end: char| (0..65).map(|k| format!("{end}{k} ")).collect::<String>();
+    let wide = format!("P1 {}0 {}0 m\n.model m cpl({model})", nodes('p'), nodes('q'));
+    let messages = load(&format!("{}\n.op", three("1", &wide))).err().unwrap();
+    assert!(messages.iter().any(|text| text.contains("at most 64 conductors")), "{messages:?}");
 }
 
 /// Two conductors with losses far above their impedance. `.ac` is exact, and at

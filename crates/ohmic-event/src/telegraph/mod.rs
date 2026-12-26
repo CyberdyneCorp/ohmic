@@ -47,6 +47,8 @@ use crate::params::device_error;
 
 /// Numbers that a [`Memory`] sets for one conductor or mode of its [`Line`].
 const DRIVES: usize = 5;
+/// The most conductors of a line. The time to take it apart grows with the cube.
+const MOST_CONDUCTORS: usize = 64;
 
 /// What a line is made of.
 #[derive(Clone, Debug)]
@@ -141,6 +143,12 @@ pub(crate) fn build(
             single(law, instance, layout, options, drive)
         }
         LineLaw::Coupled(card) => {
+            let count = instance.nodes.len() / 2 - 1;
+            if count > MOST_CONDUCTORS {
+                let message =
+                    format!("a line has at most {MOST_CONDUCTORS} conductors, not {count}");
+                return Err(device_error(&instance.name, message));
+            }
             let (totals, length, notes) = cards::coupled(instance, card)?;
             let plan = modes::plan(&instance.name, &totals, options.reltol, cancel)?;
             Ok(several((&totals, length, notes), &plan, instance, layout, options, drive))
