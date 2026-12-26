@@ -62,8 +62,9 @@ test("the page fits its width and passes the accessibility rules", async ({ page
   await page.getByRole("tab", { name: "Netlist" }).click();
   await run(page);
   await expect(status(page)).toHaveText("Finished");
-  const width = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  expect(width).toBeLessThanOrEqual(0);
+  // On a phone `innerWidth` grows with the page, so it cannot tell.
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations.map(({ id, nodes }) => [id, nodes.map(({ html }) => html)])).toEqual([]);
 });
