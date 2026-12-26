@@ -332,3 +332,23 @@ fn periodic_analyses_are_commands() {
     assert!(stable == 1.0 && (top - 5.0).abs() < 1e-9 && points > 11.0, "{}", shown.out);
     assert!(truncation > 0.0, "{}", shown.out);
 }
+
+/// The netlists of ngspice for `pss` look for the frequency in this way.
+#[test]
+fn spectra_are_measured_as_sp() {
+    let script = "tran 0.1u 100u\nlinearize v(out)\nfft v(out)\nlet size = db(v(out))\n\
+                  meas sp peak MAX_AT size from=50k to=1meg\necho = $&peak\n\
+                  pss 100k 10u out 64 6\nmeas sp peak MAX_AT vm(out) from=50k to=400k\n\
+                  echo = $&peak\nhb 100k 5\nmeas sp peak MAX_AT vm(out) from=50k to=400k\n\
+                  echo = $&peak\nmeas tran wrong MAX_AT vm(out)";
+    let (_, shown) = run(PULSE, script);
+    assert_eq!(shown.errors.len(), 1, "{:?}", shown.errors);
+    assert!(shown.errors[0].contains("does not apply"), "{:?}", shown.errors);
+    let peaks: Vec<f64> =
+        shown.out.lines().filter_map(|line| line.strip_prefix("= ")?.parse().ok()).collect();
+    assert_eq!(peaks.len(), 3, "{}", shown.out);
+    // The lines of `fft` are almost 10 kHz apart, and none is at 100 kHz.
+    for (peak, allowed) in peaks.iter().zip([5e3, 1e-3, 1e-3]) {
+        assert!((peak - 1e5).abs() < allowed, "{}", shown.out);
+    }
+}

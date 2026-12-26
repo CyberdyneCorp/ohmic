@@ -1,7 +1,7 @@
 # Scripts
 
 A netlist can carry a script between `.control` and `.endc`, in the command language of ngspice.
-`ohmic run` runs it. `examples/script_load_sweep.cir` is a complete example.
+`ohmic run` runs it. `examples/script_load_sweep.cir` is a complete example, and `examples/script_tuning.cir` one with an oscillator.
 
 ```spice deck
 Loop over two resistors
@@ -53,7 +53,7 @@ When results go to standard output as data, the text of the script goes to stand
 | Vectors | `let`, `unlet`, `print`, `print line`, `print col`, `display`, `compose` (`start= stop=` with `step=`, `lin=`, `log=`, `dec=` or `oct=`; `gauss= mean= sd=`; `unif= mean= span=`), `reshape`, `transpose`, `setscale`, `settype` |
 | Functions | `define f(a,b) a+b`, `undefine` |
 | Plots | `setplot`, `destroy`, `linearize`, `fft`, `cutout` (the transient between the vectors `cut-tstart` and `cut-tstop`) |
-| Measurements | `meas` with the arguments of `.meas`, `fourier 1k v(out)` |
+| Measurements | `meas` with the arguments of `.meas` (`meas sp` measures the spectra of `fft`, `pss` and `hb`), `fourier 1k v(out)` |
 | Files | `write`, `wrdata`, `load`, `cd`; `print` and `echo` take `> file` and `>> file` |
 | End | `quit`, `exit` |
 
