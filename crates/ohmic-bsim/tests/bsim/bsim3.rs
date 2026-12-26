@@ -214,6 +214,9 @@ fn matrices_are_the_derivatives() {
         "capmod=2 a1=0.1 a2=0.8 dwg=-10n dwb=5n b0=1u b1=0.1u alpha0=1e-6 beta0=20 pvag=0.5",
         "a1=-0.1 a2=0.9 dvt0w=0.2 cdscd=1e-3 cdscb=1e-3 pdiblcb=0.3 delta=0.03 ijth=0",
         "version=3.2 moin=2",
+        "nqsmod=1",
+        "nqsmod=1 capmod=2 xpart=1",
+        "acnqsmod=1 capmod=2",
         "capmod=1 pscbe2=0 k1=0.5 k2=0.02 xpart=-1",
     ];
     for kind in ["nmos", "pmos"] {

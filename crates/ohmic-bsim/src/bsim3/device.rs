@@ -6,8 +6,8 @@ use ohmic_device::{
     Stamps, Tunable,
 };
 use ohmic_models::kit::{
-    CELSIUS, Controls, Dual, NoiseList, Series, Star, Totals, Written, above_zero, device_error,
-    multiplier, not_negative, report, same_nodes,
+    CELSIUS, Controls, Dual, NoiseList, Series, Star, Totals, Written, above_zero, multiplier,
+    not_negative, report, same_nodes,
 };
 use ohmic_models::limit;
 
@@ -15,6 +15,7 @@ use super::card::Card;
 use super::channel::Channel;
 use super::charge::{Charges, channel_charges, overlap_charge};
 use super::checks;
+use super::delay::{Filling, Filter, MissingCharge, Nodes};
 use super::diffusion::regions;
 use super::instance::Instance;
 use super::junction::Junction;
@@ -60,6 +61,8 @@ struct Point {
 struct Stored {
     /// Of the channel alone, seen from the end that acts as the source.
     channel: Charges,
+    /// The part of the channel in `nodes`: at gate, drain and bulk.
+    of_channel: [Dual<3>; 3],
     nodes: [Dual<3>; 3],
     /// Of the junctions from bulk to source and to drain.
     junctions: [Dual<3>; 2],
@@ -79,6 +82,8 @@ pub(super) struct Transistor {
     /// Threshold voltage of the last iteration.
     threshold: StateSlot,
     stored: [ChargeSlot; 3],
+    missing: Option<MissingCharge>,
+    filter: Option<Filter>,
     law: Law,
 }
 
@@ -112,13 +117,15 @@ impl Transistor {
     ) -> SimResult<Self> {
         let mut instance = Instance::read(spec)?;
         instance.temperature.update(&spec.name, options)?;
-        refuse_unfinished(&spec.name, &card, &instance)?;
         let law = Law::new(&spec.name, &card, &instance)?;
         let [has_drain, has_source] = law.has_series();
         let (drain, inner_drain) = Series::new(layout, &spec.name, "drain", drain, has_drain);
         let (source, inner_source) = Series::new(layout, &spec.name, "source", source, has_source);
         let channel_ends = [inner_drain, inner_source];
         let pairs = [[gate, inner_source], channel_ends, [bulk, inner_source]];
+        let nodes = Nodes { drain: inner_drain, gate, source: inner_source, bulk };
+        let transient_nqs = instance.transient_nqs.unwrap_or(card.transient_nqs);
+        let small_signal_nqs = instance.small_signal_nqs.unwrap_or(card.small_signal_nqs);
         Ok(Self {
             name: spec.name.clone(),
             instance,
@@ -129,6 +136,8 @@ impl Transistor {
             nodes: Star::new(layout, inner_source, [gate, inner_drain, bulk]),
             threshold: layout.state(),
             stored: std::array::from_fn(|_| layout.charge(&pairs)),
+            missing: (transient_nqs == 1).then(|| MissingCharge::new(layout, &spec.name, nodes)),
+            filter: (small_signal_nqs == 1).then(|| Filter::new(layout, &spec.name, nodes)),
             law,
             card,
         })
@@ -226,6 +235,7 @@ impl Transistor {
             [on_bulk_source(source_law.charge(vbs)), on_bulk_drain(drain_law.charge(vbd))];
         Stored {
             channel,
+            of_channel: [gate, drain, bulk],
             nodes: [
                 gate + over_source + over_drain + over_bulk,
                 drain - over_drain - junctions[1],
@@ -248,20 +258,6 @@ impl Transistor {
             Version::Bsim4(_) => Bsim3::V3_3,
         };
         Card::read(&self.name, card, release)
-    }
-}
-
-/// Fails for options that are not here yet.
-fn refuse_unfinished(name: &str, card: &Card, instance: &Instance) -> SimResult<()> {
-    let options = [
-        ("nqsmod", instance.transient_nqs.unwrap_or(card.transient_nqs)),
-        ("acnqsmod", instance.small_signal_nqs.unwrap_or(card.small_signal_nqs)),
-    ];
-    match options.into_iter().find(|(_, choice)| *choice != 0) {
-        None => Ok(()),
-        Some((option, choice)) => {
-            Err(device_error(name, format!("`{option}` = {choice} is not supported; use 0")))
-        }
     }
 }
 
@@ -317,9 +313,17 @@ impl DeviceModel for Transistor {
         self.drain.stamp(cx, out, self.law.conductances[0]);
         self.source.stamp(cx, out, self.law.conductances[1]);
         if cx.at_rest {
+            if let Some(missing) = &self.missing {
+                missing.rest(cx, out, polarity, &self.law.size, m);
+            }
+            if let Some(filter) = &self.filter {
+                filter.rest(cx, out, polarity, &self.law.size, m);
+            }
             return;
         }
-        let stored = self.charges(bias.at, &point).nodes.map(|charge| charge * m);
+        let mut stored = self.charges(bias.at, &point);
+        self.delay(cx, out, bias.offset, &point, &mut stored);
+        let stored = stored.nodes.map(|charge| charge * m);
         let mut charges = Totals::new(&bias.offset);
         for (node, charge) in stored.into_iter().enumerate() {
             charges.add_to_centre(node, charge);
@@ -432,6 +436,53 @@ impl DeviceModel for Transistor {
 }
 
 impl Transistor {
+    /// Adds what a channel does that fills slowly, and removes from `stored`
+    /// the charge of a channel that fills at once.
+    fn delay(
+        &self,
+        cx: &EvalContext<'_>,
+        out: &mut Stamps<'_>,
+        offset: [f64; 3],
+        point: &Point,
+        stored: &mut Stored,
+    ) {
+        if self.missing.is_none() && self.filter.is_none() {
+            return;
+        }
+        let [gate, drain, bulk] = stored.of_channel;
+        let filling = Filling {
+            polarity: self.controls.polarity,
+            offset,
+            size: &self.law.size,
+            multiplier: self.instance.channel.multiplier,
+            partition: self.card.partition,
+            is_forward: point.mode == Mode::Forward,
+            current: point.current,
+            drain,
+            source: -(gate + bulk + drain),
+        };
+        if let Some(filter) = &self.filter {
+            if cx.small_signal {
+                filter.stamp(cx, out, &filling);
+            } else {
+                filter.rest(cx, out, filling.polarity, filling.size, filling.multiplier);
+            }
+        }
+        match &self.missing {
+            // The filter takes its place.
+            Some(missing) if cx.small_signal && self.filter.is_some() => {
+                missing.rest(cx, out, filling.polarity, filling.size, filling.multiplier);
+            }
+            Some(missing) => {
+                missing.stamp(cx, out, &filling);
+                for (node, channel) in stored.nodes.iter_mut().zip(stored.of_channel) {
+                    *node = *node - channel;
+                }
+            }
+            None => {}
+        }
+    }
+
     /// A charge or a capacitance of one of the parallel transistors by name.
     fn stored(&self, name: &str, at: [f64; 3], point: &Point) -> Option<f64> {
         let stored = self.charges(at, point);

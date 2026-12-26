@@ -4,6 +4,7 @@ mod card;
 mod channel;
 mod charge;
 mod checks;
+mod delay;
 mod device;
 mod diffusion;
 mod instance;

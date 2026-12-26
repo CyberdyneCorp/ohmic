@@ -60,7 +60,7 @@ pub(super) fn channel_charges(card: &Card, size: &Size, channel: &Channel, vds: 
     if card.partition == Partition::None {
         return Charges::NONE;
     }
-    let oxide = size.oxide_capacitance * size.charge_width * size.charge_length;
+    let oxide = size.oxide_farads();
     if card.charge_law == 0 {
         return by_region(card.partition, size, channel, drain, oxide);
     }

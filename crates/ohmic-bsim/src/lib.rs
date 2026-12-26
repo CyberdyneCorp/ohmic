@@ -20,7 +20,6 @@
 //! A parameter of a card that the model does not know adds a warning, because
 //! the cards of foundries often carry parameters of other simulators.
 
-#[allow(dead_code, reason = "until all options are there")]
 mod bsim3;
 #[allow(dead_code, reason = "until the equations use it")]
 mod bsim4;
