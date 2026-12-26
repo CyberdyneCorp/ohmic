@@ -211,7 +211,7 @@ mod tests {
         let nodes = [1, 2].map(|unknown| {
             let slot = DriveSlot(unknown - 1);
             side.nodes.push(Shown { unknown: Unknown(unknown), slot });
-            side.kernel.add_node()
+            side.kernel.add_node(State::INITIAL)
         });
         side.drives = vec![0.0; 3];
         let driver = side.kernel.add_driver(nodes[0], false);

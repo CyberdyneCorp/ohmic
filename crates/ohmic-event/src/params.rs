@@ -7,7 +7,7 @@ use crate::logic::Level;
 use crate::timing::Timing;
 
 /// Shortest delay or ramp, in seconds. XSPICE raises shorter ones to it.
-const SHORTEST: f64 = 1e-12;
+pub(crate) const SHORTEST: f64 = 1e-12;
 /// Delay that applies when none is given.
 const USUAL_DELAY: f64 = 1e-9;
 
@@ -147,6 +147,21 @@ impl<'a> Reader<'a> {
             ));
         }
         Ok(value.max(SHORTEST))
+    }
+
+    /// A time that is not negative, if it is given.
+    pub(crate) fn duration(&mut self, name: &'static str) -> SimResult<Option<f64>> {
+        match self.optional(name)? {
+            Some(value) if value < 0.0 => {
+                self.error(format!("`{name}` is {value}, but it must not be negative"))
+            }
+            value => Ok(value),
+        }
+    }
+
+    /// Accepts parameters that somebody else reads.
+    pub(crate) fn know(&mut self, names: &[&'static str]) {
+        self.known.extend_from_slice(names);
     }
 
     /// `rise_delay` and `fall_delay`.

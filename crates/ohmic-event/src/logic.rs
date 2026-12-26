@@ -12,6 +12,10 @@ pub enum Level {
     One,
     /// Not known.
     Unknown,
+    /// Somewhere on the way from zero to one, as a stimulus of `PSpice` says it.
+    Rising,
+    /// Somewhere on the way from one to zero.
+    Falling,
 }
 
 /// How firmly a level is driven.
@@ -25,9 +29,11 @@ pub enum Strength {
     HighImpedance,
     /// Driven with a strength that is not known.
     Undetermined,
+    /// One of the 64 strengths of `PSpice`, from 0 for high impedance to 63.
+    Drive(u8),
 }
 
-/// One of the twelve states of a digital node.
+/// The state of a digital node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct State {
     /// The logic level.
@@ -43,25 +49,32 @@ impl Level {
         match self {
             Self::Zero => 0.0,
             Self::One => 1.0,
-            Self::Unknown => 0.5,
+            Self::Unknown | Self::Rising | Self::Falling => 0.5,
         }
     }
 
-    /// True when any of `inputs` is, otherwise unknown when any of them is.
+    /// True when any of `inputs` is, otherwise unknown when any of them is, or
+    /// when they move in opposite directions.
     pub(crate) fn any(inputs: impl IntoIterator<Item = Self>) -> Self {
         inputs.into_iter().fold(Self::Zero, |so_far, input| match (so_far, input) {
             (Self::One, _) | (_, Self::One) => Self::One,
-            (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
-            _ => Self::Zero,
+            (Self::Zero, other) | (other, Self::Zero) => other,
+            (a, b) if a == b => a,
+            _ => Self::Unknown,
         })
+    }
+
+    /// True when none of `inputs` is false.
+    pub(crate) fn all(inputs: impl IntoIterator<Item = Self>) -> Self {
+        !Self::any(inputs.into_iter().map(|input| !input))
     }
 
     /// True when an odd number of `inputs` is; one unknown input hides that.
     pub(crate) fn odd(inputs: impl IntoIterator<Item = Self>) -> Self {
         inputs.into_iter().fold(Self::Zero, |so_far, input| match (so_far, input) {
-            (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
-            (a, b) if a == b => Self::Zero,
-            _ => Self::One,
+            (Self::Zero, other) | (other, Self::Zero) => other,
+            (Self::One, other) | (other, Self::One) => !other,
+            _ => Self::Unknown,
         })
     }
 }
@@ -74,11 +87,27 @@ impl Not for Level {
             Self::Zero => Self::One,
             Self::One => Self::Zero,
             Self::Unknown => Self::Unknown,
+            Self::Rising => Self::Falling,
+            Self::Falling => Self::Rising,
         }
     }
 }
 
 impl Strength {
+    /// The strongest of the strengths of `PSpice`.
+    pub(crate) const FORCING: Self = Self::Drive(63);
+
+    /// The strength on the scale of `PSpice`. An unknown one could be any, so
+    /// it counts as the strongest.
+    pub(crate) const fn rank(self) -> u8 {
+        match self {
+            Self::Strong | Self::Undetermined => 63,
+            Self::Resistive => 21,
+            Self::HighImpedance => 0,
+            Self::Drive(rank) => rank,
+        }
+    }
+
     /// The strength of two drivers together, and whether the first or the
     /// second one alone decides the level.
     const fn against(self, other: Self) -> (Self, Option<bool>) {
@@ -105,6 +134,33 @@ impl State {
     #[must_use]
     pub const fn strong(level: Level) -> Self {
         Self { level, strength: Strength::Strong }
+    }
+
+    /// A state driven with the greatest strength of `PSpice`.
+    pub(crate) const fn forced(level: Level) -> Self {
+        Self { level, strength: Strength::FORCING }
+    }
+
+    /// Nothing drives the node, in the strengths of `PSpice`.
+    pub(crate) const FLOATING: Self = Self { level: Level::Unknown, strength: Strength::Drive(0) };
+
+    /// What the drivers of a node of `PSpice` produce together. The strongest
+    /// one decides, if no other one that disagrees comes closer to it than
+    /// `margin`. Outputs of high impedance have no say.
+    pub(crate) fn contest(drivers: impl Iterator<Item = Self> + Clone, margin: u8) -> Self {
+        let known = drivers.map(|state| match state.strength {
+            Strength::Undetermined => Self { level: Level::Unknown, ..state },
+            _ => state,
+        });
+        let active = known.filter(|state| state.strength.rank() > 0);
+        let Some(strongest) = active.clone().max_by_key(|state| state.strength.rank()) else {
+            return Self::FLOATING;
+        };
+        let rank = strongest.strength.rank();
+        let is_rival =
+            |state: Self| state.level != strongest.level && state.strength.rank() + margin > rank;
+        let level = if active.into_iter().any(is_rival) { Level::Unknown } else { strongest.level };
+        Self { level, strength: Strength::Drive(rank) }
     }
 
     /// What two drivers of one node produce together. The stronger one wins;
@@ -154,11 +210,14 @@ impl fmt::Display for State {
             Level::Zero => '0',
             Level::One => '1',
             Level::Unknown => 'U',
+            Level::Rising => 'R',
+            Level::Falling => 'F',
         };
         let strength = match self.strength {
-            Strength::Strong => 's',
-            Strength::Resistive => 'r',
-            Strength::HighImpedance => 'z',
+            Strength::HighImpedance | Strength::Drive(0) => 'z',
+            // The middle of the scale is at 200 ohms by default.
+            Strength::Resistive | Strength::Drive(1..32) => 'r',
+            Strength::Strong | Strength::Drive(_) => 's',
             Strength::Undetermined => 'u',
         };
         write!(f, "{level}{strength}")
@@ -184,6 +243,43 @@ mod tests {
         for text in ["", "0", "2s", "0x", "0ss", "s0"] {
             assert_eq!(State::parse(text), None, "{text}");
         }
+    }
+
+    /// Levels in the order 0, 1, U, R, F.
+    #[test]
+    fn moving_levels() {
+        use Level::{Falling, One, Rising, Unknown, Zero};
+        const LEVELS: [Level; 5] = [Zero, One, Unknown, Rising, Falling];
+        type Gate = fn([Level; 2]) -> Level;
+        let gates: [(Gate, &str); 3] = [
+            (|pair| Level::all(pair), "00000 01URF 0UUUU 0RURU 0FUUF"),
+            (|pair| Level::any(pair), "01URF 11111 U1UUU R1URU F1UUF"),
+            (|pair| Level::odd(pair), "01URF 10UFR UUUUU RFUUU FRUUU"),
+        ];
+        for (gate, table) in gates {
+            for (a, row) in LEVELS.iter().zip(table.split(' ')) {
+                for (b, expected) in LEVELS.iter().zip(row.chars()) {
+                    let found = State::strong(gate([*a, *b])).to_string();
+                    assert_eq!(found, format!("{expected}s"), "{table} {a:?} {b:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_strongest_driver_wins_by_a_margin() {
+        let drive = |level, rank| State { level, strength: Strength::Drive(rank) };
+        let contest = |drivers: &[State]| State::contest(drivers.iter().copied(), 3);
+        let (zero, one) = (Level::Zero, Level::One);
+        assert_eq!(contest(&[drive(zero, 40), drive(one, 37)]).level, zero);
+        assert_eq!(contest(&[drive(zero, 40), drive(one, 38)]).level, Level::Unknown);
+        // A weak pull-up holds a bus that nobody else drives.
+        let floating = drive(one, 0);
+        assert_eq!(contest(&[floating, drive(one, 1), State::FLOATING]), drive(one, 1));
+        assert_eq!(contest(&[floating, floating]), State::FLOATING);
+        // The rival need not be the second strongest one.
+        let level = contest(&[drive(one, 40), drive(one, 39), drive(zero, 38)]).level;
+        assert_eq!(level, Level::Unknown);
     }
 
     /// All 144 pairs, written out by hand from the rules: strong over

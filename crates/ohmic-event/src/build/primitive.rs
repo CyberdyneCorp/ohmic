@@ -1,0 +1,216 @@
+//! From `U` devices of `PSpice` to the digital network.
+
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
+
+use ohmic_base::SimResult;
+
+use super::Builder;
+use crate::kernel::Input;
+use crate::logic::State;
+use crate::model::Model;
+use crate::params::{Reader, device_error};
+use crate::primitive::{
+    Data, DigitalOptions, Drive, Flop, FlopOutput, Gates, IoModel, Load, Logic, LogicOutput, Part,
+    Primitive, Primitives, Rules, Step, Trigger, Wire, flop_delays, gate_delays, line_delay,
+};
+
+/// A device with its I/O model.
+struct Placed<'a> {
+    device: &'a Primitive,
+    io: IoModel,
+    /// The digital nodes of its inputs and outputs.
+    inputs: Vec<usize>,
+    outputs: Vec<usize>,
+}
+
+/// What all devices share.
+struct Common<'a> {
+    options: &'a DigitalOptions,
+    /// Capacitance by digital node.
+    loads: HashMap<usize, f64>,
+    /// Nodes that take no output.
+    open: BTreeSet<usize>,
+    constants: BTreeSet<usize>,
+}
+
+impl Placed<'_> {
+    fn load(&self, common: &Common<'_>, output: usize) -> Load {
+        self.io.load(common.loads.get(&self.outputs[output]).copied().unwrap_or(0.0))
+    }
+}
+
+impl Builder<'_> {
+    /// Enters the nodes of all devices.
+    pub(super) fn primitive_nodes(&mut self, primitives: &Primitives) {
+        for node in primitives.devices.iter().flat_map(|device| &device.nodes) {
+            self.digital_node(*node, State::FLOATING);
+        }
+    }
+
+    /// Adds all devices.
+    pub(super) fn primitives(&mut self, primitives: &Primitives) -> SimResult<()> {
+        let options = &primitives.options;
+        self.digital.kernel.overdrive = options.overdrive;
+        let mut constants = BTreeSet::new();
+        for (node, level) in &primitives.constants {
+            if let Some(&node) = self.nodes.get(node) {
+                self.digital.kernel.add_fresh_driver(node, State::forced(*level));
+                constants.insert(node);
+            }
+        }
+        let open = primitives.open.iter().filter_map(|node| self.nodes.get(node).copied());
+        let open = open.collect();
+        let mut common = Common { options, loads: HashMap::new(), open, constants };
+        let mut placed = Vec::with_capacity(primitives.devices.len());
+        for device in &primitives.devices {
+            let mut reader = Reader::new(&device.name, &device.io);
+            let io = IoModel::read(&mut reader)?;
+            self.note(&device.name, reader.finish()?);
+            let nodes: Vec<usize> = device.nodes.iter().map(|node| self.nodes[node]).collect();
+            let (inputs, outputs) = nodes.split_at(device.shape.inputs());
+            for (nodes, load) in [(inputs, io.input_load), (outputs, io.output_load)] {
+                for &node in nodes {
+                    *common.loads.entry(node).or_default() += load;
+                }
+            }
+            let (inputs, outputs) = (inputs.to_vec(), outputs.to_vec());
+            placed.push(Placed { device, io, inputs, outputs });
+        }
+        for device in &placed {
+            self.primitive(device, &common)?;
+        }
+        self.warn_floating(&placed, &common);
+        Ok(())
+    }
+
+    fn primitive(&mut self, placed: &Placed<'_>, common: &Common<'_>) -> SimResult<()> {
+        let device = placed.device;
+        if placed.outputs.iter().any(|node| common.constants.contains(node)) {
+            let message = "an output is connected to a node with a constant level";
+            return Err(device_error(&device.name, message));
+        }
+        let rules = Rules { choice: device.choice, options: common.options };
+        let drive = placed.io.drive(common.options);
+        let Some(card) = &device.timing else {
+            if let Part::Pull { level, .. } = device.shape.part {
+                for output in &placed.outputs {
+                    if !common.open.contains(output) {
+                        self.digital.kernel.add_fresh_driver(*output, drive.state(level));
+                    }
+                }
+            }
+            return Ok(());
+        };
+        let mut reader = Reader::new(&device.name, card);
+        match device.shape.part {
+            Part::Gates(gates) => self.gates(placed, common, (gates, drive), (&mut reader, rules)),
+            Part::Flops { trigger, data, .. } => {
+                self.flops(placed, common, (trigger, data, drive), (&mut reader, rules))
+            }
+            Part::Pull { .. } => Ok(()),
+            Part::DelayLine => {
+                let switching = line_delay(&mut reader, rules)?;
+                let switching = switching(placed.load(common, 0), None);
+                let output = LogicOutput { source: Wire::Input(0), drive, switching };
+                let logic = Logic { steps: Vec::new(), outputs: vec![output], enable: None };
+                let model = Model::Logic(Arc::new(logic));
+                self.place(model, placed.inputs.clone(), &placed.outputs, common);
+                Ok(())
+            }
+        }?;
+        self.note(&device.name, reader.finish()?);
+        Ok(())
+    }
+
+    /// One digital device for each output, so that only those run whose inputs
+    /// have changed.
+    fn gates(
+        &mut self,
+        placed: &Placed<'_>,
+        common: &Common<'_>,
+        (gates, drive): (Gates, Drive),
+        (reader, rules): (&mut Reader<'_>, Rules<'_>),
+    ) -> SimResult<()> {
+        let switching = gate_delays(reader, rules, gates.has_enable)?;
+        let gate = |function, inverted, operands| Step { function, inverted, operands };
+        let inputs = |first: usize| (first..first + gates.width).map(Wire::Input).collect();
+        let steps = match gates.second {
+            None => vec![gate(gates.function, gates.inverted, inputs(0))],
+            Some(second) => {
+                let first = (0..gates.count)
+                    .map(|index| gate(gates.function, false, inputs(index * gates.width)));
+                let results = (0..gates.count).map(Wire::Step).collect();
+                first.chain([gate(second, gates.inverted, results)]).collect()
+            }
+        };
+        let source = Wire::Step(steps.len() - 1);
+        let each = placed.inputs.len() - usize::from(gates.has_enable);
+        let each = each / placed.outputs.len();
+        for (index, output) in placed.outputs.iter().enumerate() {
+            let mut nodes = placed.inputs[index * each..(index + 1) * each].to_vec();
+            let enable = gates.has_enable.then_some(nodes.len());
+            nodes.extend(placed.inputs.last().filter(|_| gates.has_enable));
+            let switching = switching(placed.load(common, index), placed.io.narrowest);
+            let outputs = vec![LogicOutput { source, drive, switching }];
+            let logic = Logic { steps: steps.clone(), outputs, enable };
+            self.place(Model::Logic(Arc::new(logic)), nodes, &[*output], common);
+        }
+        Ok(())
+    }
+
+    /// One digital device for each bit.
+    fn flops(
+        &mut self,
+        placed: &Placed<'_>,
+        common: &Common<'_>,
+        (trigger, data, drive): (Trigger, Data, Drive),
+        (reader, rules): (&mut Reader<'_>, Rules<'_>),
+    ) -> SimResult<()> {
+        let switching = flop_delays(reader, rules, trigger == Trigger::Gate)?;
+        let (controls, values) = placed.inputs.split_at(trigger.controls());
+        let count = placed.outputs.len() / 2;
+        for bit in 0..count {
+            let own = [bit, count + bit];
+            let outputs = own.map(|output| {
+                let [after_clock, after_preset, after_data] =
+                    switching(placed.load(common, output), placed.io.narrowest);
+                FlopOutput { drive, after_clock, after_preset, after_data }
+            });
+            let mut nodes = controls.to_vec();
+            nodes.extend((0..data.inputs()).map(|kind| values[kind * count + bit]));
+            let flop = Flop { trigger, data, initial: common.options.initial, outputs };
+            let outputs = own.map(|output| placed.outputs[output]);
+            self.place(Model::Flop(Arc::new(flop)), nodes, &outputs, common);
+        }
+        Ok(())
+    }
+
+    /// Adds a device to the network.
+    fn place(&mut self, model: Model, inputs: Vec<usize>, outputs: &[usize], common: &Common<'_>) {
+        let kernel = &mut self.digital.kernel;
+        let connect = |&node: &usize| {
+            (!common.open.contains(&node)).then(|| kernel.add_fresh_driver(node, State::UNKNOWN))
+        };
+        let outputs = outputs.iter().map(connect).collect();
+        let inputs = inputs.into_iter().map(|node| Some(Input { node, inverted: false }));
+        kernel.add_instance(model, inputs.collect(), outputs);
+    }
+
+    /// Notes inputs that nothing drives.
+    fn warn_floating(&mut self, placed: &[Placed<'_>], common: &Common<'_>) {
+        let mut known = common.open.clone();
+        known.extend(&common.constants);
+        for device in placed {
+            for (index, node) in device.inputs.iter().enumerate() {
+                if !self.digital.kernel.is_driven(*node) && known.insert(*node) {
+                    let name = self.layout.name(device.device.nodes[index]);
+                    let message = format!(
+                        "nothing drives the digital node `{name}`, so its level is unknown"
+                    );
+                    self.warnings.push((device.device.name.clone(), message));
+                }
+            }
+        }
+    }
+}

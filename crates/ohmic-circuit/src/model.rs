@@ -13,7 +13,7 @@ use crate::scope::{ScopeId, Scopes};
 use crate::vendor_model::CardDefaults;
 
 /// Model types and the names they have in other simulators.
-const KINDS: [(&str, &str); 24] = [
+const KINDS: [(&str, &str); 30] = [
     ("d", "d"),
     ("npn", "npn"),
     ("pnp", "pnp"),
@@ -39,6 +39,13 @@ const KINDS: [(&str, &str); 24] = [
     ("ind", "l"),
     ("ltra", "ltra"),
     ("urc", "urc"),
+    // The timing and I/O models of the digital devices of PSpice.
+    ("ugate", "ugate"),
+    ("utgate", "utgate"),
+    ("ueff", "ueff"),
+    ("ugff", "ugff"),
+    ("udly", "udly"),
+    ("uio", "uio"),
 ];
 
 /// The usual name of a built-in type.

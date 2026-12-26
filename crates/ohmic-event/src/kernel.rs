@@ -13,7 +13,7 @@ use std::collections::BinaryHeap;
 
 use crate::logic::{Level, State, Strength};
 use crate::model::{Context, Memory, Model, Post, When};
-use crate::timing::Timing;
+use crate::timing::{Switching, Timing};
 
 /// Events closer than this share of the time are simultaneous: sums of the
 /// same delays in a different order differ by rounding.
@@ -24,6 +24,8 @@ const SIMULTANEOUS: f64 = 16.0 * f64::EPSILON;
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pending {
     time: f64,
+    /// When the input changed that led to it.
+    cause: f64,
     level: Option<Level>,
     strength: Option<Strength>,
 }
@@ -34,6 +36,9 @@ struct Driver {
     node: usize,
     inverted: bool,
     state: State,
+    /// What the search for a state of rest starts from. Without it that is the
+    /// present state.
+    initial: Option<State>,
     /// Changes to come, in the order of time.
     pending: Vec<Pending>,
 }
@@ -42,6 +47,8 @@ struct Driver {
 #[derive(Clone, Debug)]
 struct Node {
     state: State,
+    /// The state without any driver.
+    idle: State,
     drivers: Vec<usize>,
     /// Instances that react to it.
     readers: Vec<usize>,
@@ -107,8 +114,10 @@ enum Undo {
 }
 
 /// The digital network and its future.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(crate) struct Kernel {
+    /// See [`State::contest`].
+    pub(crate) overdrive: u8,
     nodes: Vec<Node>,
     drivers: Vec<Driver>,
     instances: Vec<Instance>,
@@ -121,18 +130,56 @@ pub(crate) struct Kernel {
     levels: Vec<Level>,
 }
 
+impl Default for Kernel {
+    fn default() -> Self {
+        Self {
+            overdrive: 3,
+            nodes: Vec::new(),
+            drivers: Vec::new(),
+            instances: Vec::new(),
+            queue: BinaryHeap::new(),
+            undo: Vec::new(),
+            changed: Vec::new(),
+            posts: Vec::new(),
+            levels: Vec::new(),
+        }
+    }
+}
+
 impl Kernel {
-    /// Adds a node without connections.
-    pub(crate) fn add_node(&mut self) -> usize {
-        self.nodes.push(Node { state: State::INITIAL, drivers: Vec::new(), readers: Vec::new() });
+    /// Adds a node without connections, which is `idle` until it gets one.
+    pub(crate) fn add_node(&mut self, idle: State) -> usize {
+        self.nodes.push(Node { state: idle, idle, drivers: Vec::new(), readers: Vec::new() });
         self.nodes.len() - 1
     }
 
     /// Connects an output to `node`.
     pub(crate) fn add_driver(&mut self, node: usize, inverted: bool) -> usize {
+        self.connect(Driver {
+            node,
+            inverted,
+            state: State::INITIAL,
+            initial: None,
+            pending: Vec::new(),
+        })
+    }
+
+    /// Connects an output that starts at `initial` whenever the network comes
+    /// to rest. What it was before has no effect on it.
+    pub(crate) fn add_fresh_driver(&mut self, node: usize, initial: State) -> usize {
+        self.connect(Driver {
+            node,
+            inverted: false,
+            state: initial,
+            initial: Some(initial),
+            pending: Vec::new(),
+        })
+    }
+
+    fn connect(&mut self, driver: Driver) -> usize {
         let index = self.drivers.len();
-        self.drivers.push(Driver { node, inverted, state: State::INITIAL, pending: Vec::new() });
-        self.nodes[node].drivers.push(index);
+        self.nodes[driver.node].drivers.push(index);
+        self.drivers.push(driver);
         index
     }
 
@@ -184,10 +231,11 @@ impl Kernel {
         self.undo.clear();
         for driver in &mut self.drivers {
             driver.pending.clear();
+            driver.state = driver.initial.unwrap_or(driver.state);
         }
         let settled = self.iterate().or_else(|_| {
             for driver in &mut self.drivers {
-                driver.state = State::UNKNOWN;
+                driver.state = driver.initial.unwrap_or(State::UNKNOWN);
             }
             self.iterate()
         });
@@ -244,8 +292,13 @@ impl Kernel {
 
     /// What the drivers of a node produce together.
     fn resolved(&self, node: usize) -> State {
-        let drivers = self.nodes[node].drivers.iter().map(|&driver| self.drivers[driver].state);
-        drivers.reduce(State::resolve).unwrap_or(State::INITIAL)
+        let node = &self.nodes[node];
+        let drivers = node.drivers.iter().map(|&driver| self.drivers[driver].state);
+        if drivers.clone().any(|state| matches!(state.strength, Strength::Drive(_))) {
+            State::contest(drivers, self.overdrive)
+        } else {
+            drivers.reduce(State::resolve).unwrap_or(node.idle)
+        }
     }
 
     /// Starts to follow time at zero from the present state of rest.
@@ -364,7 +417,7 @@ impl Kernel {
     }
 
     fn remember(&mut self, index: usize) {
-        self.undo.push(Undo::Memory(index, self.instances[index].memory));
+        self.undo.push(Undo::Memory(index, self.instances[index].memory.clone()));
     }
 
     /// Lets every change of a driver up to `time` take effect.
@@ -411,17 +464,29 @@ impl Kernel {
         let last = driver.last();
         let mut pending = driver.pending.clone();
         match post.when {
-            When::At(time) if wanted != last => insert(&mut pending, time, wanted),
+            When::At(time) if wanted != last => insert(&mut pending, now, time, wanted),
             When::After { timing, extra } if !timing.inertial => {
                 if wanted != last {
-                    insert(&mut pending, delay(timing, extra, last.level), wanted);
+                    insert(&mut pending, now, delay(timing, extra, last.level), wanted);
+                }
+            }
+            When::Switch(switching) if wanted != last => {
+                let after =
+                    |from| now + switching.delay(from, wanted).max(2.0 * SIMULTANEOUS * now);
+                if switching.inertial {
+                    supersede(&mut pending, now, driver, &switching);
+                }
+                let last =
+                    pending.last().map_or(driver.state, |pending| pending.after(driver.state));
+                if wanted != last {
+                    insert(&mut pending, now, after(last), wanted);
                 }
             }
             When::After { timing, extra } => {
                 let time = delay(timing, extra, driver.state.level);
-                replace(&mut pending, time, wanted, driver);
+                replace(&mut pending, (now, time), wanted, driver);
             }
-            When::At(_) => {}
+            When::At(_) | When::Switch(_) => {}
         }
         if pending != driver.pending {
             self.undo.push(Undo::Driver(index, driver.clone()));
@@ -443,24 +508,45 @@ impl Driver {
 
     /// The state once every scheduled change has happened.
     fn last(&self) -> State {
-        self.pending.iter().fold(self.state, |state, pending| State {
-            level: pending.level.unwrap_or(state.level),
-            strength: pending.strength.unwrap_or(state.strength),
-        })
+        self.pending.iter().fold(self.state, |state, pending| pending.after(state))
+    }
+}
+
+impl Pending {
+    /// What it makes of `state`.
+    fn after(&self, state: State) -> State {
+        State {
+            level: self.level.unwrap_or(state.level),
+            strength: self.strength.unwrap_or(state.strength),
+        }
     }
 }
 
 /// Transport delay: a change replaces those that would come later.
-fn insert(pending: &mut Vec<Pending>, time: f64, state: State) {
+fn insert(pending: &mut Vec<Pending>, cause: f64, time: f64, state: State) {
     pending.retain(|earlier| earlier.time < time);
-    pending.push(Pending { time, level: Some(state.level), strength: Some(state.strength) });
+    let (level, strength) = (Some(state.level), Some(state.strength));
+    pending.push(Pending { time, cause, level, strength });
+}
+
+/// Inertial delay of `PSpice`: the last change that has not happened yet is
+/// given up, as the pulse that caused it was too short. If it was not much too
+/// short, the output is unknown for a while.
+fn supersede(pending: &mut Vec<Pending>, now: f64, driver: &Driver, switching: &Switching) {
+    let Some(given_up) = pending.pop() else { return };
+    if now - given_up.cause >= switching.narrowest && given_up.time > now {
+        let before = pending.last().map_or(driver.state, |pending| pending.after(driver.state));
+        let strongest = [driver.state, given_up.after(before)].into_iter();
+        let strength = strongest.map(|state| state.strength).max_by_key(|strength| strength.rank());
+        pending.push(Pending { level: Some(Level::Unknown), strength, ..given_up });
+    }
 }
 
 /// Inertial delay: a change that has not happened yet is given up when the
 /// output wants something else. Level and strength are independent.
-fn replace(pending: &mut Vec<Pending>, time: f64, wanted: State, driver: &Driver) {
+fn replace(pending: &mut Vec<Pending>, (cause, time): (f64, f64), wanted: State, driver: &Driver) {
     let last = driver.last();
-    let mut change = Pending { time, level: None, strength: None };
+    let mut change = Pending { time, cause, level: None, strength: None };
     if wanted.level != last.level {
         pending.iter_mut().for_each(|earlier| earlier.level = None);
         change.level = Some(wanted.level).filter(|&level| level != driver.state.level);

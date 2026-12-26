@@ -99,7 +99,9 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `T` lines with `Z0` and `TD`, or `F` and `NL` | Yes | Yes | Yes |
 | `T` lines with a length (`L`, `LEN`) or losses | Error | Error | – |
 | `O` and `U` lines with `ltra` and `urc` models | – | – | Yes |
-| `U` lines of HSPICE, `U` digital devices of PSpice | Error | Error | – |
+| `U` lines of HSPICE | Error | – | – |
+| `U` [digital devices](pspice-digital.md) of PSpice, `$D_HI` and the like | – | Gates, flip-flops, latches, pull-ups and delay lines | – |
+| `OPTIONAL:` ports of a `.subckt` | – | Yes | – |
 | `Z`: a MESFET in LTspice, an IGBT in PSpice | – | Error | MESFETs. A warning without `beta`, which is 0.1m there and 2.5m here |
 | `B` transistors (GaAs) of PSpice, `NIGBT` models and `A` devices of LTspice | – | Error | Error |
 
@@ -168,7 +170,7 @@ holds for level 1, too.
 
 ## Good to know
 
-- **PSpice.** `OPTIONAL:` and `TEXT:` of a `.subckt` are errors. A `T_ABS` of -273 °C on a resistor, which libraries use
+- **PSpice.** `TEXT:` of a `.subckt` is an error. A `T_ABS` of -273 °C on a resistor, which libraries use
   to silence it, turns off its noise.
 - **LTspice** adds 1 mΩ and a damping to every inductor. Ohmic adds only what the netlist gives. The parasitic parts
   are elements of their own, such as `c1#rser`, and `i(l1)` is the current of the inductance alone.

@@ -11,6 +11,7 @@ use ohmic_syntax::{Definition, Element, Node, Statement, Subcircuit, Value, Word
 use crate::args::Flat;
 use crate::code;
 use crate::command::Requests;
+use crate::element::Digital;
 use crate::link::Link;
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
@@ -66,6 +67,8 @@ pub(crate) struct Elaborator {
     pub(crate) drafts: Vec<Draft>,
     pub(crate) code_drafts: Vec<CodeDraft>,
     pub(crate) lines: Vec<LineInstance>,
+    /// The digital devices of `PSpice`.
+    pub(crate) primitives: Digital,
     /// Branches of the inductors that a `K` names.
     pub(crate) coupled: HashSet<Option<Unknown>>,
     pub(crate) options: Options,
@@ -109,6 +112,7 @@ impl Elaborator {
             drafts: Vec::new(),
             code_drafts: Vec::new(),
             lines: Vec::new(),
+            primitives: Digital::default(),
             coupled: HashSet::new(),
             options: Options::default(),
             requests: Requests::default(),
@@ -169,6 +173,7 @@ impl Elaborator {
         parameters.extend(self.scopes.temperature.map(|value| (TEMPERATURE.to_owned(), value)));
         self.transient = self.transient_times(top, &active);
         self.statements(top, &active);
+        self.finish_digital();
         self.check_digital_nodes();
         self.link_elements();
         self.check_requests();
@@ -228,16 +233,23 @@ impl Elaborator {
             return None;
         };
         let (expected, found) = (definition.ports.len(), flat.positional.len());
-        if expected != found {
+        let most = expected + definition.optional.len();
+        if !(expected..=most).contains(&found) {
+            let range = if most > expected { format!(" to {most}") } else { String::new() };
             let message =
-                format!("`{}` has {expected} ports, but {found} nodes are given", name.text);
+                format!("`{}` has {expected}{range} ports, but {found} nodes are given", name.text);
             self.scopes.error(code::WRONG_PORTS, message, element.span);
             return None;
         }
         self.check_limits(element)?;
         let mut ports = HashMap::new();
-        for (port, value) in definition.ports.iter().zip(flat.positional) {
+        let names = definition.ports.iter().chain(definition.optional.iter().map(|(port, _)| port));
+        for (port, value) in names.zip(flat.positional) {
             let node = self.terminal(caller, &value)?;
+            ports.insert(port.text.clone(), node);
+        }
+        for (port, node) in definition.optional.iter().skip(found - expected) {
+            let node = self.node(enclosing, &node.text);
             ports.insert(port.text.clone(), node);
         }
         let path = format!("{}{}.", self.scopes[caller].path, element.name.text);
@@ -403,7 +415,7 @@ impl Elaborator {
         None
     }
 
-    fn node(&mut self, scope: ScopeId, name: &str) -> Unknown {
+    pub(crate) fn node(&mut self, scope: ScopeId, name: &str) -> Unknown {
         match self.locate(scope, name) {
             Ok(node) => node,
             Err(full) => {
@@ -424,7 +436,7 @@ impl Elaborator {
         if matches!(name, "0" | "gnd") {
             return Ok(Unknown::GROUND);
         }
-        let full = if self.globals.contains(name) {
+        let full = if self.globals.contains(name) || self.is_digital_global(name) {
             name.to_owned()
         } else {
             format!("{}{name}", self.scopes[scope].path)

@@ -56,8 +56,8 @@ impl Thresholds {
             Level::Zero if self.low > self.high => self.high,
             Level::One => self.high,
             Level::Zero => self.low,
-            Level::Unknown if held == Level::One => self.high,
-            Level::Unknown => self.low,
+            _ if held == Level::One => self.high,
+            _ => self.low,
         };
         let middle = match (held, last) {
             _ if self.low >= self.high => None,
@@ -178,7 +178,7 @@ impl Dac {
             return match level(input) {
                 Level::Zero => self.low,
                 Level::One => self.high,
-                Level::Unknown => self.undefined,
+                _ => self.undefined,
             };
         }
         // Each input counts half as much as the one before it.

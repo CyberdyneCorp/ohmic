@@ -1,7 +1,8 @@
 # Digital parts and code models
 
 `A` elements bring digital gates, bridges between digital and analog nodes, and analog blocks. Names,
-ports and parameters are those of XSPICE in ngspice.
+ports and parameters are those of XSPICE in ngspice. The digital devices `U` of PSpice have
+[a page of their own](pspice-digital.md).
 
 ```spice deck
 An RC delay between two gates

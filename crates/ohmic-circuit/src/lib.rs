@@ -37,7 +37,7 @@ use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
     EventSide, ModelCard,
 };
-use ohmic_event::{CodeInstance, LineInstance, LineLaw, Surroundings};
+use ohmic_event::{CodeInstance, LineInstance, LineLaw, Primitives, Surroundings};
 use ohmic_syntax::{Tree, parse_blocks};
 
 pub use changes::Changes;
@@ -340,6 +340,8 @@ fn build_code_models(
     let drafts = std::mem::take(&mut elaborator.code_drafts);
     let instances: Vec<CodeInstance> = drafts.into_iter().map(|draft| draft.instance).collect();
     let lines = std::mem::take(&mut elaborator.lines);
+    let primitives = elaborator.primitives.take();
+    let no_primitives = Primitives::default();
     let read = |name: &str| sources.read_beside(name);
     let is_meter = |instance: &CodeInstance| matches!(&*instance.model.kind, "cmeter" | "lmeter");
     // What these find may depend on the temperature.
@@ -361,6 +363,7 @@ fn build_code_models(
         always_at_rest: analyses.iter().all(is_at_rest),
         options: &options,
         read_file: &read,
+        primitives: &primitives,
     };
     match ohmic_event::build(&instances, &lines, layout, surroundings) {
         Ok(built) => {
@@ -372,13 +375,19 @@ fn build_code_models(
             Some(built.events)
         }
         Err(first) => {
-            let alone = |instances: &[CodeInstance], lines: &[LineInstance]| {
-                let mut layout = elaborator.layout.clone();
-                ohmic_event::build(instances, lines, &mut layout, surroundings).err()
-            };
-            let of_models = instances.chunks(1).filter_map(|one| alone(one, &[]));
-            let errors = of_models.chain(lines.chunks(1).filter_map(|one| alone(&[], one)));
-            let errors = errors.collect();
+            let alone =
+                |instances: &[CodeInstance], lines: &[LineInstance], primitives: &Primitives| {
+                    let mut layout = elaborator.layout.clone();
+                    let surroundings = Surroundings { primitives, ..surroundings };
+                    ohmic_event::build(instances, lines, &mut layout, surroundings).err()
+                };
+            let of_models = instances.chunks(1).filter_map(|one| alone(one, &[], &no_primitives));
+            let of_lines = lines.chunks(1).filter_map(|one| alone(&[], one, &no_primitives));
+            let of_primitives = primitives.devices.iter().filter_map(|device| {
+                let one = Primitives { devices: vec![device.clone()], ..primitives.clone() };
+                alone(&[], &[], &one)
+            });
+            let errors = of_models.chain(of_lines).chain(of_primitives).collect();
             report_devices(elaborator, errors, &first);
             None
         }

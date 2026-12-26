@@ -2,6 +2,7 @@
 
 mod code_model;
 mod controlled;
+mod digital;
 mod hspice_source;
 mod ideal_diode;
 mod laplace;
@@ -25,6 +26,8 @@ use crate::code;
 use crate::elaborate::{Elaborator, ElementInfo};
 use crate::link::{Gives, Link};
 use crate::scope::ScopeId;
+
+pub(crate) use digital::Digital;
 
 /// An element being read.
 pub(crate) struct Parts<'a> {
@@ -70,12 +73,18 @@ impl Elaborator {
             'n' => "nodes and a model from a compiled library",
             't' => "four nodes, `z0`, and `td` or `f`",
             'o' => "four nodes and a model",
+            'u' if self.scopes.dialect == Dialect::Pspice => {
+                "a type, a power and a ground node, its nodes and its models"
+            }
             'u' if !self.has_other(letter) => "three nodes, a model and the length `l`",
             _ => {
                 self.unknown_element(element);
                 return None;
             }
         };
+        if letter == 'u' && self.scopes.dialect == Dialect::Pspice {
+            return self.digital_device(scope, element, usage);
+        }
         let parts = Parts {
             scope,
             span: element.span,
@@ -114,7 +123,6 @@ impl Elaborator {
         let what = match element.letter() {
             'y' | 'p' => "the transmission lines `Y` and `P`",
             'z' if self.scopes.dialect == Dialect::Pspice => "the IGBTs `Z` of PSpice",
-            'u' if self.scopes.dialect == Dialect::Pspice => "the digital devices `U` of PSpice",
             'u' => "the transmission lines `U` of HSPICE",
             letter => {
                 let message = format!("there is no element type `{letter}`");

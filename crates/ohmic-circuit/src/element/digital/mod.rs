@@ -1,0 +1,334 @@
+//! `U` of `PSpice`: digital devices.
+//!
+//! `uname type(parameters) power ground nodes... timing-model io-model
+//! [mntymxdly=n] [io_level=n]`. The devices themselves are in `ohmic_event`,
+//! which also names the sources.
+
+use std::sync::Arc;
+
+use ohmic_base::{Dialect, SourceId, Span, Unknown};
+use ohmic_device::{ElementKind, ElementSpec, Layout as _, ModelCard, ParamSet, SourceSpec};
+use ohmic_event::{DelayChoice, DigitalOptions, Level, Primitive, Primitives, Shape};
+use ohmic_syntax::{Arg, Element, Group, Value, Word};
+
+use super::Parts;
+use crate::args::Flat;
+use crate::code;
+use crate::elaborate::{Elaborator, ElementInfo};
+use crate::link::Link;
+use crate::scope::ScopeId;
+
+/// Digital nodes whose level never changes.
+const CONSTANTS: [(&str, Level); 3] =
+    [("$d_hi", Level::One), ("$d_lo", Level::Zero), ("$d_x", Level::Unknown)];
+/// The supply of digital parts that name no other one, in volts.
+const SUPPLIES: [(&str, f64); 2] = [("$g_dpwr", 5.0), ("$g_dgnd", 0.0)];
+/// Stands for no connection.
+const OPEN: &str = "$d_nc";
+
+/// All digital devices, and what `.options` say about them.
+#[derive(Default)]
+pub(crate) struct Digital {
+    devices: Vec<Primitive>,
+    options: Options,
+    constants: Vec<(Unknown, Level)>,
+    open: Vec<Unknown>,
+}
+
+/// The options whose names begin with `DIG`.
+struct Options {
+    shared: DigitalOptions,
+    /// The delays of devices without `MNTYMXDLY`.
+    choice: DelayChoice,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { shared: DigitalOptions::default(), choice: DelayChoice::Typical }
+    }
+}
+
+impl Digital {
+    /// Everything that the network is built from.
+    pub(crate) fn take(&mut self) -> Primitives {
+        Primitives {
+            devices: std::mem::take(&mut self.devices),
+            constants: std::mem::take(&mut self.constants),
+            open: std::mem::take(&mut self.open),
+            options: self.options.shared,
+        }
+    }
+}
+
+/// The delays that `MNTYMXDLY` or `DIGMNTYMX` selects.
+fn delay_choice(number: f64) -> Result<DelayChoice, &'static str> {
+    match number {
+        1.0 => Ok(DelayChoice::Minimum),
+        2.0 => Ok(DelayChoice::Typical),
+        3.0 => Ok(DelayChoice::Maximum),
+        4.0 => Err("the worst case of all delays, 4, is not supported"),
+        _ => Err("choose 1 for the minimum, 2 for typical or 3 for the maximum delays"),
+    }
+}
+
+impl Elaborator {
+    /// `U` of `PSpice`.
+    pub(super) fn digital_device(
+        &mut self,
+        scope: ScopeId,
+        element: &Element,
+        usage: &'static str,
+    ) -> Option<()> {
+        let (shape, args) = self.digital_type(scope, element, usage)?;
+        let mut parts = Parts {
+            scope,
+            span: element.span,
+            letter: 'u',
+            name: format!("{}{}", self.scopes[scope].path, element.name.text),
+            args: Flat::new(args),
+            usage,
+        };
+        let choice = self.delay_choice(&mut parts)?;
+        self.interface_level(&mut parts)?;
+        if let Some((key, _)) = parts.args.assigned.first() {
+            let message = format!("a digital device has no parameter `{}`", key.name.text);
+            self.scopes.error(code::UNKNOWN_PARAMETER, message, key.name.span);
+            return None;
+        }
+        let nodes = shape.inputs() + shape.outputs();
+        let models = 1 + usize::from(shape.timing().is_some());
+        if parts.args.positional.len() != 2 + nodes + models {
+            let found = parts.args.positional.len();
+            let timing = if models == 2 { "a timing model and " } else { "" };
+            let message = format!(
+                "this device needs a power and a ground node, {} inputs, {} outputs, {timing}an \
+                 I/O model, so {} names, but there are {found}",
+                shape.inputs(),
+                shape.outputs(),
+                2 + nodes + models,
+            );
+            self.scopes.error(code::WRONG_PORTS, message, element.span);
+            return None;
+        }
+        // The supply matters only where a node is analog, too.
+        for _ in 0..2 {
+            self.next_word(&mut parts)?;
+        }
+        let nodes: Option<Vec<Unknown>> =
+            (0..nodes).map(|_| self.digital_terminal(&mut parts)).collect();
+        let nodes = nodes?;
+        let timing = match shape.timing() {
+            Some(kind) => Some(self.digital_model(&mut parts, kind)?),
+            None => None,
+        };
+        let io = self.digital_model(&mut parts, "uio")?;
+        let info = ElementInfo {
+            span: element.span,
+            letter: 'u',
+            branch: None,
+            inductance: None,
+            copies: self.scopes[scope].multiplier,
+        };
+        self.register(info, &parts.name)?;
+        let name = parts.name;
+        self.primitives.devices.push(Primitive { name, shape, nodes, timing, io, choice });
+        Some(())
+    }
+
+    /// The type of the device with its parameters, and the arguments after it.
+    fn digital_type<'a>(
+        &mut self,
+        scope: ScopeId,
+        element: &'a Element,
+        usage: &str,
+    ) -> Option<(Shape, &'a [Arg])> {
+        let (name, group, rest) = match &element.args[..] {
+            [Arg::Group(group @ Group { name: Some(name), .. }), rest @ ..] => {
+                (name, Some(group), rest)
+            }
+            [Arg::Value(Value::Word(name)), Arg::Group(group), rest @ ..]
+                if group.name.is_none() =>
+            {
+                (name, Some(group), rest)
+            }
+            [Arg::Value(Value::Word(name)), rest @ ..] => (name, None, rest),
+            _ => {
+                let message = format!("this element is not complete; it needs {usage}");
+                self.scopes.error(code::INCOMPLETE_ELEMENT, message, element.span);
+                return None;
+            }
+        };
+        let mut params = Vec::new();
+        for value in group.map(|group| Flat::new(&group.args).positional).into_iter().flatten() {
+            params.push(self.scopes.number(scope, &value)?);
+        }
+        match Shape::new(&name.text, &params) {
+            Ok(shape) => Some((shape, rest)),
+            Err(message) => {
+                self.scopes.error(code::UNKNOWN_ELEMENT, message, name.span);
+                None
+            }
+        }
+    }
+
+    /// The model of the next argument.
+    fn digital_model(&mut self, parts: &mut Parts<'_>, kind: &str) -> Option<Arc<ModelCard>> {
+        let word = self.next_word(parts)?;
+        self.scopes.model(parts.scope, &word, &[kind])
+    }
+
+    fn digital_terminal(&mut self, parts: &mut Parts<'_>) -> Option<Unknown> {
+        let word = self.next_word(parts)?;
+        let node = self.node(parts.scope, &word.text);
+        if node.is_ground() {
+            let message = "ground cannot be a digital node; `$D_LO` is always zero";
+            self.scopes.error(code::WRONG_PORTS, message, word.span);
+            return None;
+        }
+        self.digital.entry(node).or_insert(word.span);
+        Some(node)
+    }
+
+    /// Reads `mntymxdly`.
+    fn delay_choice(&mut self, parts: &mut Parts<'_>) -> Option<DelayChoice> {
+        let Some((word, number)) = self.digital_number(parts, "mntymxdly")? else {
+            return Some(self.primitives.options.choice);
+        };
+        if number == 0.0 {
+            return Some(self.primitives.options.choice);
+        }
+        self.valid(&word, delay_choice(number))
+    }
+
+    /// Reads `io_level`, from 1 to 4. Zero is the default.
+    fn interface_level(&mut self, parts: &mut Parts<'_>) -> Option<()> {
+        let Some((word, number)) = self.digital_number(parts, "io_level")? else {
+            return Some(());
+        };
+        let is_good = number.fract() == 0.0 && (0.0..=4.0).contains(&number);
+        self.valid(&word, is_good.then_some(()).ok_or("the interface level is 0 to 4"))
+    }
+
+    /// The number assigned to `name`. The outer `None` means that an error was
+    /// reported.
+    #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
+    fn digital_number(&mut self, parts: &mut Parts<'_>, name: &str) -> Option<Option<(Word, f64)>> {
+        let Some((key, values)) = self.take(parts, &[name]) else { return Some(None) };
+        let [value] = values else {
+            let message = format!("`{name}` takes one value");
+            self.scopes.error(code::BAD_VALUE, message, key.name.span);
+            return None;
+        };
+        let number = self.scopes.number(parts.scope, value)?;
+        Some(Some((key.name.clone(), number)))
+    }
+
+    fn valid<T>(&mut self, word: &Word, value: Result<T, &str>) -> Option<T> {
+        value
+            .map_err(|message| {
+                let message = format!("`{}`: {message}", word.text);
+                self.scopes.error(code::BAD_VALUE, message, word.span);
+            })
+            .ok()
+    }
+
+    /// Whether `PSpice` gives this name to the same node everywhere.
+    pub(crate) fn is_digital_global(&self, name: &str) -> bool {
+        self.scopes.dialect == Dialect::Pspice
+            && (name == OPEN
+                || name.starts_with("$g_")
+                || CONSTANTS.iter().any(|(constant, _)| *constant == name))
+    }
+
+    /// Completes the network once all statements are read. The supplies of
+    /// digital parts get their usual voltages if nothing else drives them.
+    pub(crate) fn finish_digital(&mut self) {
+        for (name, volts) in SUPPLIES {
+            if let Some(&node) = self.nodes.get(name)
+                && !self.connected.contains(&node)
+            {
+                self.supply(&format!("v{name}"), node, volts);
+            }
+        }
+        for (name, level) in CONSTANTS {
+            let node = self.nodes.get(name).copied();
+            self.primitives.constants.extend(node.map(|node| (node, level)));
+        }
+        self.primitives.open.extend(self.nodes.get(OPEN));
+    }
+
+    /// Adds a voltage source to ground.
+    fn supply(&mut self, name: &str, node: Unknown, volts: f64) {
+        let info = ElementInfo {
+            span: Span::new(SourceId(0), 0, 0),
+            letter: 'v',
+            branch: Some(self.layout.branch(name)),
+            inductance: None,
+            copies: 1.0,
+        };
+        let spec = ElementSpec {
+            name: name.to_owned(),
+            kind: ElementKind::VoltageSource(SourceSpec { dc: Some(volts), ..Default::default() }),
+            terminals: vec![node, Unknown::GROUND],
+            model: None,
+            params: ParamSet::default(),
+        };
+        self.add(info, spec, Link::None);
+    }
+
+    /// Sets one of the options that begin with `DIG`.
+    pub(crate) fn set_digital_option(&mut self, scope: ScopeId, name: &Word, values: &[Value]) {
+        let option = name.text.as_str();
+        if matches!(option, "digerrdefault" | "digerrlimit" | "digfreq") {
+            let message = format!("the option `{option}` has no effect here");
+            return self.scopes.warn(code::OPTION_IGNORED, message, name.span);
+        }
+        let number = match values {
+            [value] => self.scopes.number(scope, value),
+            _ => {
+                let message = format!("the option `{option}` needs one value");
+                return self.scopes.error(code::BAD_VALUE, message, name.span);
+            }
+        };
+        let Some(number) = number else { return };
+        let options = &mut self.primitives.options;
+        let shared = &mut options.shared;
+        let set = |place: &mut f64, is_good: bool, rule| {
+            *place = number;
+            is_good.then_some(()).ok_or(rule)
+        };
+        let result = match option {
+            "digmntymx" => delay_choice(number).map(|choice| options.choice = choice),
+            "digmntyscale" => {
+                let is_good = number > 0.0 && number <= 1.0;
+                set(&mut shared.minimum_scale, is_good, "this is a share between 0 and 1")
+            }
+            "digtymxscale" => {
+                set(&mut shared.maximum_scale, number >= 1.0, "this must be 1 or more")
+            }
+            "digdrvf" => set(&mut shared.strongest, number > 0.0, "this must be above zero"),
+            "digdrvz" => set(&mut shared.weakest, number > 0.0, "this must be above zero"),
+            "digovrdrv" => {
+                let is_good = number.fract() == 0.0 && (0.0..=63.0).contains(&number);
+                shared.overdrive = number as u8;
+                is_good.then_some(()).ok_or("this is a whole number from 0 to 63")
+            }
+            "diginitstate" => {
+                shared.initial = match number {
+                    0.0 => Level::Zero,
+                    1.0 => Level::One,
+                    _ => Level::Unknown,
+                };
+                Ok(())
+            }
+            "digiolvl" => (number.fract() == 0.0 && (1.0..=4.0).contains(&number))
+                .then_some(())
+                .ok_or("the interface level is 1 to 4"),
+            _ => {
+                let message = format!("there is no option `{option}`");
+                return self.scopes.warn(code::UNKNOWN_OPTION, message, name.span);
+            }
+        };
+        self.valid(name, result);
+    }
+}
