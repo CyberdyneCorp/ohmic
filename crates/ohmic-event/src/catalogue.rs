@@ -139,11 +139,14 @@ const fn optional(port: PortInfo) -> PortInfo {
 
 const SINGLE: &[PortInfo] = &[digital("in"), digital("out")];
 const GATE: &[PortInfo] = &[list(digital("in")), digital("out")];
-const FLIP_FLOP: &[PortInfo] = &storage("clk");
-const LATCH: &[PortInfo] = &storage("enable");
+const FLIP_FLOP: &[PortInfo] = &storage("data", "clk");
+const LATCH: &[PortInfo] = &storage("data", "enable");
+const TOGGLE: &[PortInfo] = &storage("t", "clk");
+const OUTPUT: &[PortInfo] = &[digital("out")];
 const FUNCTION: &[PortInfo] = &[input("in"), output("out")];
 const COMBINATION: &[PortInfo] = &[list(input("in")), output("out")];
 const OSCILLATOR: &[PortInfo] = &[input("cntl_in"), output("out")];
+const CLOCK: &[PortInfo] = &[input("cntl_in"), digital("out")];
 const METER: &[PortInfo] =
     &[port("in", &[PortKind::Voltage, PortKind::VoltageDifference]), output("out")];
 const CAPACITOR: &[PortInfo] = &[port("cap", &[PortKind::ResistanceDifference])];
@@ -154,16 +157,23 @@ const GATE_CURVE: &[PortInfo] = &[
     port("out", &[PortKind::VoltageDifference, PortKind::CurrentDifference]),
 ];
 
-const fn storage(control: &'static str) -> [PortInfo; 6] {
-    [
-        digital("data"),
-        digital(control),
-        optional(digital("set")),
-        optional(digital("reset")),
-        optional(digital("out")),
-        optional(digital("nout")),
-    ]
+const fn storage(data: &'static str, control: &'static str) -> [PortInfo; 6] {
+    let [set, reset, out, nout] = STORAGE_END;
+    [digital(data), digital(control), set, reset, out, nout]
 }
+
+/// Storage with two data inputs.
+const fn pair(data: [&'static str; 2], control: &'static str) -> [PortInfo; 7] {
+    let [set, reset, out, nout] = STORAGE_END;
+    [digital(data[0]), digital(data[1]), digital(control), set, reset, out, nout]
+}
+
+const STORAGE_END: [PortInfo; 4] = [
+    optional(digital("set")),
+    optional(digital("reset")),
+    optional(digital("out")),
+    optional(digital("nout")),
+];
 
 /// Every code model with its ports.
 const MODELS: &[(&str, &[PortInfo])] = &[
@@ -178,9 +188,41 @@ const MODELS: &[(&str, &[PortInfo])] = &[
     ("d_tristate", &[digital("in"), digital("enable"), digital("out")]),
     ("d_dff", FLIP_FLOP),
     ("d_dlatch", LATCH),
+    ("d_jkff", &pair(["j", "k"], "clk")),
+    ("d_tff", TOGGLE),
+    ("d_srff", &pair(["s", "r"], "clk")),
+    ("d_srlatch", &pair(["s", "r"], "enable")),
+    ("d_pullup", OUTPUT),
+    ("d_pulldown", OUTPUT),
+    ("d_open_c", SINGLE),
+    ("d_open_e", SINGLE),
+    ("d_fdiv", &[digital("freq_in"), digital("freq_out")]),
+    ("d_lut", GATE),
+    ("d_genlut", &[list(digital("in")), list(digital("out"))]),
+    (
+        "d_state",
+        &[
+            optional(list(digital("in"))),
+            digital("clk"),
+            optional(digital("reset")),
+            list(digital("out")),
+        ],
+    ),
+    (
+        "d_ram",
+        &[
+            list(digital("data_in")),
+            list(digital("data_out")),
+            list(digital("address")),
+            digital("write_en"),
+            list(digital("select")),
+        ],
+    ),
     ("d_source", &[list(digital("out"))]),
     ("adc_bridge", &[list(input("in")), list(digital("out"))]),
     ("dac_bridge", &[list(digital("in")), list(output("out"))]),
+    ("d_osc", CLOCK),
+    ("d_pwm", CLOCK),
     ("gain", FUNCTION),
     ("summer", COMBINATION),
     ("mult", COMBINATION),

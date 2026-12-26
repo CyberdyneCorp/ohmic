@@ -8,7 +8,8 @@
 //! - `kernel` has the event queue. It can undo everything after the last
 //!   accepted time, because the engine may reject the step that led there.
 //! - `model` has the digital devices, `bridge` the way from and to the analog
-//!   part.
+//!   part, `quantizer` a converter with several bits, and `clock` the digital
+//!   oscillators with an analog control.
 //! - `primitive` has the digital devices `U` of `PSpice`, which use the same
 //!   kernel.
 //! - `analog` and `transfer` have the simplest analog models. `cell` evaluates
@@ -25,6 +26,7 @@ mod bridge;
 mod build;
 mod catalogue;
 mod cell;
+mod clock;
 mod kernel;
 mod law;
 mod logic;
@@ -33,6 +35,7 @@ mod model;
 mod noise;
 mod params;
 mod primitive;
+mod quantizer;
 mod ranges;
 mod side;
 mod smooth;

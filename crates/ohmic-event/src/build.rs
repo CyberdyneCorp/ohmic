@@ -12,20 +12,19 @@ use crate::analog::{Block, Law, Shown, Terminal};
 use crate::bridge::{Adc, Curve, Dac, Ramp, Scale, Sense, Slope, Thresholds};
 use crate::catalogue::Connection;
 use crate::cell::Cell;
-use crate::kernel::Input;
 use crate::logic::{Level, State};
-use crate::model::{Function, Gate, Model, Pattern, Storage, Trigger};
 use crate::noise::Noise;
 use crate::params::{Reader, device_error};
 use crate::primitive::{Primitives, Resistance};
+use crate::quantizer::{Bit, MOST_BITS};
 use crate::ranges::Held;
 use crate::side::{self, Digital};
 use crate::telegraph::{self, Line, LineInstance};
 use crate::timer::{Timed, Timer};
-use crate::timing::Timing;
 use crate::transfer::Transfer;
 
 mod analog;
+mod digital;
 mod interface;
 mod primitive;
 
@@ -184,9 +183,9 @@ impl Builder<'_> {
         match instance.model.kind.as_str() {
             "adc_bridge" => self.adc(instance, &mut reader)?,
             "dac_bridge" => self.dac(instance, &mut reader)?,
+            "d_osc" | "d_pwm" => self.clock(instance, &mut reader)?,
             kind if kind.starts_with("d_") && kind != "d_dt" => {
-                let model = self.model(instance, &mut reader)?;
-                self.network(instance, model)?;
+                self.digital(instance, &mut reader)?;
             }
             _ => self.analog(instance, &mut reader)?,
         }
@@ -216,94 +215,6 @@ impl Builder<'_> {
         self.lines.push(line);
         self.timers.extend(memories.into_iter().map(|memory| Timer::Memory(Box::new(memory))));
         self.note(&instance.name, notes);
-        Ok(())
-    }
-
-    /// The digital device of an instance.
-    fn model(&self, instance: &CodeInstance, reader: &mut Reader<'_>) -> SimResult<Model> {
-        let gate = |function, inverted, reader: &mut Reader<'_>| {
-            let inertial = reader.flag("inertial_delay")?;
-            let timing = reader.timing(inertial)?;
-            reader.ignore(&["input_load", "family"]);
-            let inputs = instance.ports[0].len();
-            if inputs < 2 && !matches!(instance.model.kind.as_str(), "d_buffer" | "d_inverter") {
-                return Err(device_error(&instance.name, "a gate needs at least two inputs"));
-            }
-            Ok(Model::Gate(Gate { function, inverted, timing }))
-        };
-        match instance.model.kind.as_str() {
-            "d_buffer" => gate(Function::Or, false, reader),
-            "d_inverter" => gate(Function::Or, true, reader),
-            "d_and" => gate(Function::And, false, reader),
-            "d_nand" => gate(Function::And, true, reader),
-            "d_or" => gate(Function::Or, false, reader),
-            "d_nor" => gate(Function::Or, true, reader),
-            "d_xor" => gate(Function::Xor, false, reader),
-            "d_xnor" => gate(Function::Xor, true, reader),
-            "d_tristate" => {
-                let inertial = reader.flag("inertial_delay")?;
-                let delay = reader.delay("delay")?;
-                reader.ignore(&["input_load", "enable_load", "family"]);
-                Ok(Model::Tristate(Timing::same(delay, inertial)))
-            }
-            "d_dff" => storage(Trigger::Edge, reader),
-            "d_dlatch" => storage(Trigger::Level, reader),
-            "d_source" => {
-                let file = reader.text("input_file", "source.txt")?;
-                reader.ignore(&["input_load"]);
-                let outputs = instance.ports[0].len();
-                let pattern = (self.surroundings.read_file)(&file)
-                    .and_then(|text| Pattern::parse(&text, outputs))
-                    .map_err(|error| {
-                        device_error(&instance.name, format!("the file `{file}`: {error}"))
-                    })?;
-                Ok(Model::Pattern(Arc::new(pattern)))
-            }
-            kind => {
-                let message = format!("the code model `{kind}` is not supported");
-                Err(device_error(&instance.name, message))
-            }
-        }
-    }
-
-    fn input(&self, instance: &str, connection: &Connection) -> SimResult<Input> {
-        match connection {
-            Connection::Digital { node, inverted } => {
-                Ok(Input { node: self.nodes[node], inverted: *inverted })
-            }
-            _ => Err(device_error(instance, "a digital port needs a digital node")),
-        }
-    }
-
-    /// Adds a digital device, whose outputs are the ports after its inputs.
-    fn network(&mut self, instance: &CodeInstance, model: Model) -> SimResult<()> {
-        let inputs = match model {
-            Model::Gate(_) => 1,
-            Model::Tristate(_) => 2,
-            Model::Storage(_) => 4,
-            Model::Pattern(_) | Model::Logic(_) | Model::Flop(_) | Model::Stimulus(..) => 0,
-        };
-        let (inputs, outputs) = instance.ports.split_at(inputs);
-        let connect = |builder: &Self, ports: &[Vec<Connection>]| -> SimResult<Vec<_>> {
-            let mut connections = Vec::new();
-            for port in ports {
-                if port.is_empty() {
-                    connections.push(None);
-                }
-                for connection in port {
-                    connections.push(Some(builder.input(&instance.name, connection)?));
-                }
-            }
-            Ok(connections)
-        };
-        let inputs = connect(self, inputs)?;
-        let outputs = connect(self, outputs)?;
-        let kernel = &mut self.digital.kernel;
-        let outputs = outputs
-            .into_iter()
-            .map(|output| output.map(|output| kernel.add_driver(output.node, output.inverted)))
-            .collect();
-        kernel.add_instance(model, inputs, outputs);
         Ok(())
     }
 
@@ -353,21 +264,39 @@ impl Builder<'_> {
         let timing = reader.timing(false)?;
         reader.ignore(&["family"]);
         let [inputs, outputs] = &instance.ports[..] else { return Ok(()) };
-        if inputs.len() != outputs.len() {
-            let (inputs, outputs) = (inputs.len(), outputs.len());
+        let (channels, bits) = (inputs.len(), outputs.len());
+        let is_number = channels == 1 && bits > 1;
+        if channels != bits && !is_number {
             let message = format!(
-                "{inputs} inputs do not fit {outputs} outputs; each output needs an input of its own"
+                "{channels} inputs do not fit {bits} outputs; use one output for each input, or \
+                 one input for all"
             );
             return Err(device_error(&instance.name, message));
         }
-        for (index, (input, output)) in inputs.iter().zip(outputs).enumerate() {
-            let input = self.sense(&instance.name, &format!("in{index}"), input)?;
+        if is_number && (bits > MOST_BITS || low == high) {
+            let message = format!(
+                "a converter to a number has up to {MOST_BITS} outputs, not {bits}, and `in_low` \
+                 differs from `in_high`"
+            );
+            return Err(device_error(&instance.name, message));
+        }
+        let mut senses = Vec::with_capacity(channels);
+        for (index, input) in inputs.iter().enumerate() {
+            senses.push(self.sense(&instance.name, &format!("in{index}"), input)?);
+        }
+        for (index, output) in outputs.iter().enumerate() {
             let output = self.input(&instance.name, output)?;
             let driver = self.digital.kernel.add_driver(output.node, output.inverted);
+            // The first output counts most.
+            let scale = if is_number {
+                Scale::Bit(Bit { low, high, bits, place: bits - 1 - index })
+            } else {
+                Scale::Thresholds(Thresholds { low, high })
+            };
             self.digital.adcs.push(Adc {
-                input: input.into(),
+                input: senses[if is_number { 0 } else { index }].into(),
                 driver,
-                scale: Scale::Thresholds(Thresholds { low, high }),
+                scale,
                 timing,
                 drive: None,
                 value: 0.0,
@@ -465,23 +394,4 @@ impl Builder<'_> {
         };
         Built { batches, events, warnings: self.warnings }
     }
-}
-
-fn storage(trigger: Trigger, reader: &mut Reader<'_>) -> SimResult<Model> {
-    let (data_delay, control_delay) = match trigger {
-        Trigger::Edge => (0.0, reader.delay("clk_delay")?),
-        Trigger::Level => (reader.delay("data_delay")?, reader.delay("enable_delay")?),
-    };
-    let storage = Storage {
-        trigger,
-        initial: reader.level("ic")?,
-        data_delay,
-        control_delay,
-        set_delay: reader.delay("set_delay")?,
-        reset_delay: reader.delay("reset_delay")?,
-        timing: reader.timing(false)?,
-    };
-    let control_load = if trigger == Trigger::Edge { "clk_load" } else { "enable_load" };
-    reader.ignore(&["data_load", control_load, "set_load", "reset_load"]);
-    Ok(Model::Storage(storage))
 }

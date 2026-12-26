@@ -1,0 +1,6 @@
+0 0s 0s 0s
+100n 1s 0s 0s
+200n 0s 0s 0s
+300n 0s 1s 0s
+400n 0s 0s 0s
+500n 0s 0s 1s

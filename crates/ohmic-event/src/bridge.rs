@@ -5,6 +5,7 @@ use ohmic_base::{DriveSlot, Unknown};
 use crate::kernel::Kernel;
 use crate::logic::{Level, State};
 use crate::primitive::Drive;
+use crate::quantizer::Bit;
 use crate::ranges::{Held, Ranges};
 use crate::timing::Timing;
 
@@ -76,6 +77,8 @@ impl Thresholds {
 #[derive(Clone, Debug)]
 pub(crate) enum Scale {
     Thresholds(Thresholds),
+    /// One bit of a number.
+    Bit(Bit),
     /// The states of an `O` device of `PSpice`.
     Ranges(Ranges),
     /// An input of our own, which reads a share of its supply.
@@ -107,6 +110,7 @@ impl Scale {
     pub(crate) fn classify(&self, value: f64, held: Held) -> Held {
         match self {
             Self::Thresholds(thresholds) => Held::at(thresholds.classify(value, held.level)),
+            Self::Bit(bit) => Held::at(bit.classify(value)),
             Self::Ranges(ranges) => ranges.classify(value, held),
             Self::Supply(supply) => {
                 Held::at(supply.thresholds(held.level).classify(value, held.level))
@@ -119,6 +123,10 @@ impl Scale {
     fn passes(&self, start: f64, value: f64, held: Held) -> Vec<(f64, Held)> {
         let thresholds = match self {
             Self::Thresholds(thresholds) => *thresholds,
+            Self::Bit(bit) => {
+                let passes = bit.passes(start, value).into_iter();
+                return passes.map(|(threshold, level)| (threshold, Held::at(level))).collect();
+            }
             Self::Ranges(ranges) => return ranges.passes(start, value, held),
             Self::Supply(supply) => supply.thresholds(held.level),
         };

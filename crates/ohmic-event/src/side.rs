@@ -4,6 +4,7 @@ use ohmic_base::{DriveSlot, Unknown};
 use ohmic_device::{EventSide, LevelChange, Restless};
 
 use crate::bridge::{Adc, Dac, Ramp};
+use crate::clock::Clock;
 use crate::kernel::Kernel;
 use crate::model::{Post, When};
 
@@ -21,6 +22,7 @@ pub(crate) struct Digital {
     /// The digital nodes, in the order of the kernel.
     pub(crate) nodes: Vec<Shown>,
     pub(crate) adcs: Vec<Adc>,
+    pub(crate) clocks: Vec<Clock>,
     pub(crate) dacs: Vec<Dac>,
     /// Values by drive slot.
     pub(crate) drives: Vec<f64>,
@@ -83,6 +85,9 @@ impl EventSide for Digital {
             adc.held = adc.scale.classify(adc.value, adc.held);
             self.kernel.force(adc.driver, adc.state(adc.held.level));
         }
+        for clock in &mut self.clocks {
+            self.kernel.force(clock.driver, clock.rest(x));
+        }
         self.kernel.settle().map_err(|node| Restless(self.nodes[node].unknown))?;
         self.adcs.iter_mut().for_each(|adc| adc.watch(&self.kernel));
         self.show_levels();
@@ -99,6 +104,9 @@ impl EventSide for Digital {
         self.time = 0.0;
         for adc in &mut self.adcs {
             adc.value = adc.input.read(x);
+        }
+        for clock in &mut self.clocks {
+            clock.rest(x);
         }
         self.kernel.begin();
     }
@@ -155,11 +163,14 @@ impl EventSide for Digital {
     fn inspect(&self, time: f64, x: &[f64]) -> Option<f64> {
         let crossings =
             self.adcs.iter().flat_map(|adc| adc.crossings(self.time, time, adc.input.read(x)));
+        let crossings = crossings.map(|crossing| (crossing.time, crossing.delay));
+        let edges = self.clocks.iter().filter_map(|clock| clock.first_edge(self.time, time, x));
         // Ending half way to the effect leaves room for a crossing that turns
         // out to be a little later when the step is shorter.
         crossings
-            .filter(|crossing| crossing.time + crossing.delay < time)
-            .map(|crossing| crossing.time + crossing.delay / 2.0)
+            .chain(edges.map(|edge| (edge.time, edge.delay)))
+            .filter(|(cause, delay)| cause + delay < time)
+            .map(|(cause, delay)| cause + delay / 2.0)
             .reduce(f64::min)
     }
 
@@ -175,6 +186,13 @@ impl EventSide for Digital {
             adc.held = adc.scale.classify(value, adc.held);
             adc.value = value;
             adc.watch(&self.kernel);
+        }
+        for clock in &mut self.clocks {
+            for edge in clock.accept(self.time, time, x) {
+                let at = (edge.time + edge.delay).max(time);
+                let post = Post { output: 0, state: edge.state, when: When::At(at) };
+                self.kernel.post(clock.driver, time, &post);
+            }
         }
         self.kernel.commit();
         self.undo.clear();

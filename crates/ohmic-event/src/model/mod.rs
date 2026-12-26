@@ -1,6 +1,11 @@
 //! Digital devices.
 
+mod divider;
 mod gate;
+mod lookup;
+mod machine;
+mod output;
+mod ram;
 mod source;
 mod storage;
 
@@ -10,12 +15,17 @@ use crate::logic::{Level, State, Strength};
 use crate::primitive::{Drive, Flop, Logic, Player, Stimulus};
 use crate::timing::{Switching, Timing};
 
+pub(crate) use divider::Divider;
 pub(crate) use gate::{Function, Gate};
+pub(crate) use lookup::Lookup;
+pub(crate) use machine::Machine;
+pub(crate) use output::OpenOutput;
+pub(crate) use ram::{Cells, Ram};
 pub(crate) use source::Pattern;
-pub(crate) use storage::{Storage, Trigger};
+pub(crate) use storage::{Data, Storage, Trigger};
 
 /// Most inputs of a device that has to notice which one changed.
-const WATCHED: usize = 4;
+const WATCHED: usize = 5;
 
 /// What a device sees when it runs.
 pub(crate) struct Context<'a> {
@@ -35,8 +45,13 @@ pub(crate) struct Memory {
     pub(crate) held: Level,
     /// What a flip-flop holds after the change of the clock that is going on.
     pub(crate) coming: Option<Level>,
-    /// The next row of a pattern.
+    /// The next row of a pattern, the state of a state machine or the count of
+    /// a divider.
     pub(crate) row: usize,
+    /// All inputs of a table as they were when it last ran.
+    pub(crate) packed: u64,
+    /// What a memory holds.
+    pub(crate) cells: Option<Arc<Cells>>,
     /// Where a stimulus is in its program.
     pub(crate) player: Option<Arc<Player>>,
     /// When to run again even if no input changes.
@@ -46,7 +61,16 @@ pub(crate) struct Memory {
 impl Memory {
     pub(crate) const fn new() -> Self {
         let seen = [Level::Unknown; WATCHED];
-        Self { seen, held: Level::Unknown, coming: None, row: 0, player: None, wake: None }
+        Self {
+            seen,
+            held: Level::Unknown,
+            coming: None,
+            row: 0,
+            packed: 0,
+            cells: None,
+            player: None,
+            wake: None,
+        }
     }
 
     /// Notes the inputs for the next run.
@@ -83,8 +107,20 @@ pub(crate) enum Model {
     Gate(Gate),
     /// Inputs are `in` and `enable`.
     Tristate(Timing),
+    /// Always the same state: a resistor to a supply or to ground.
+    Constant(State),
+    /// Drives its output at one level only.
+    Open(OpenOutput),
     /// A flip-flop or latch.
     Storage(Storage),
+    /// Divides a frequency.
+    Divider(Divider),
+    /// Any function of the inputs.
+    Lookup(Arc<Lookup>),
+    /// A state machine from a file.
+    Machine(Arc<Machine>),
+    /// A memory with an address.
+    Ram(Ram),
     /// Plays a table of states.
     Pattern(Arc<Pattern>),
     /// Gates of `PSpice`.
@@ -101,13 +137,28 @@ impl Model {
         match self {
             Self::Gate(gate) => posts.push(gate.run(context.inputs)),
             Self::Tristate(timing) => posts.push(tristate(*timing, context.inputs)),
+            Self::Constant(state) => {
+                posts.push(Post { output: 0, state: *state, when: When::At(0.0) });
+            }
+            Self::Open(open) => posts.push(open.run(context.inputs[0])),
             Self::Storage(storage) => storage.run(context, memory, posts),
+            Self::Divider(divider) => divider.run(context, memory, posts),
+            Self::Lookup(lookup) => lookup.run(context, memory, posts),
+            Self::Machine(machine) => machine.run(context, memory, posts),
+            Self::Ram(ram) => ram.run(context, memory, posts),
             Self::Pattern(pattern) => pattern.run(context, memory, posts),
             Self::Logic(logic) => logic.run(context.inputs, posts),
             Self::Flop(flop) => flop.run(context, memory, posts),
             Self::Stimulus(stimulus, drive) => stimulus.run(*drive, context, memory, posts),
         }
         memory.see(context.inputs);
+    }
+}
+
+impl Context<'_> {
+    /// Whether the input `index` has just become one.
+    fn rises(&self, memory: &Memory, index: usize) -> bool {
+        self.inputs[index] == Level::One && memory.seen[index] != Level::One
     }
 }
 

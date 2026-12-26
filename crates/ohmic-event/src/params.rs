@@ -135,8 +135,13 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn text(&mut self, name: &'static str, default: &str) -> SimResult<String> {
+        if self.get(name).is_none() { Ok(default.to_owned()) } else { self.required_text(name) }
+    }
+
+    /// The same without a default.
+    pub(crate) fn required_text(&mut self, name: &'static str) -> SimResult<String> {
         match self.get(name) {
-            None => Ok(default.to_owned()),
+            None => self.error(format!("`{name}` is missing")),
             Some(ParamValue::Text(text)) => Ok(text.clone()),
             Some(_) => self.error(format!("`{name}` needs text in double quotes")),
         }
@@ -144,7 +149,12 @@ impl<'a> Reader<'a> {
 
     /// A level given as 0, 1 or 2 for an unknown one.
     pub(crate) fn level(&mut self, name: &'static str) -> SimResult<Level> {
-        let value = self.number(name, 0.0)?;
+        self.level_or(name, Level::Zero)
+    }
+
+    /// The same with a default.
+    pub(crate) fn level_or(&mut self, name: &'static str, default: Level) -> SimResult<Level> {
+        let Some(value) = self.optional(name)? else { return Ok(default) };
         match [Level::Zero, Level::One, Level::Unknown].get(value as usize) {
             Some(level) if value.fract() == 0.0 && value >= 0.0 => Ok(*level),
             _ => self.error(format!("`{name}` is 0, 1 or 2 for unknown, not {value}")),
@@ -153,7 +163,29 @@ impl<'a> Reader<'a> {
 
     /// A delay in seconds.
     pub(crate) fn delay(&mut self, name: &'static str) -> SimResult<f64> {
-        let value = self.number(name, USUAL_DELAY)?;
+        self.delay_or(name, USUAL_DELAY)
+    }
+
+    /// The same with a default.
+    pub(crate) fn delay_or(&mut self, name: &'static str, default: f64) -> SimResult<f64> {
+        let value = self.number(name, default)?;
+        self.at_least_shortest(name, value)
+    }
+
+    /// One or more delays. The default may be shorter than any that is given.
+    pub(crate) fn delays(
+        &mut self,
+        name: &'static str,
+        default: Option<f64>,
+    ) -> SimResult<Vec<f64>> {
+        let values = self.list(name)?;
+        if values.is_empty() {
+            return Ok(vec![default.unwrap_or(USUAL_DELAY)]);
+        }
+        values.into_iter().map(|value| self.at_least_shortest(name, value)).collect()
+    }
+
+    fn at_least_shortest(&mut self, name: &str, value: f64) -> SimResult<f64> {
         if value < 0.0 {
             return self.error(format!("`{name}` is {value}, but time only goes forward"));
         }

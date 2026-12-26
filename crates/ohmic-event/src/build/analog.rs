@@ -9,6 +9,7 @@ use crate::analog::{self, Block, Output, Terminal};
 use crate::bridge::Sense;
 use crate::catalogue::Connection;
 use crate::cell::{Cell, Law, Row};
+use crate::clock::{self, Duty};
 use crate::law::arithmetic::{Between, Product, Quotient, Selected, Table};
 use crate::law::dynamic::{
     DelayTime, Differentiator, Integrator, Oscillator, Shape, Store, Tap, Tuning, Winding,
@@ -251,7 +252,7 @@ impl Builder<'_> {
     /// `sine`, `triangle` and `square`.
     fn oscillator(&mut self, instance: &CodeInstance, reader: &mut Reader<'_>) -> SimResult<()> {
         let kind = instance.model.kind.as_str();
-        let tuning = Tuning::read(reader)?;
+        let tuning = Tuning::read(reader, [1e3, 2e3])?;
         let (low, high) = levels(reader, -1.0)?;
         let duty = if kind == "sine" { 0.5 } else { reader.number("duty_cycle", 0.5)? };
         if !(duty > 0.0 && duty < 1.0) {
@@ -284,6 +285,42 @@ impl Builder<'_> {
         rows.push(Row::Equation(phase));
         let law = Arc::new(Oscillator { tuning, shape, low, high });
         self.cell(instance, law, vec![input, alone(phase)], rows, Vec::new());
+        Ok(())
+    }
+
+    /// `d_osc`, whose phase is an unknown, and `d_pwm`.
+    pub(super) fn clock(
+        &mut self,
+        instance: &CodeInstance,
+        reader: &mut Reader<'_>,
+    ) -> SimResult<()> {
+        let input = self.input_of(instance, 0)?;
+        let (phase, duty) = if instance.model.kind == "d_osc" {
+            let duty = reader.number("duty_cycle", 0.5)?;
+            if !(duty > 0.0 && duty < 1.0) {
+                return reader
+                    .error(format!("`duty_cycle` is {duty}, but it must lie between 0 and 1"));
+            }
+            let tuning = Tuning::read(reader, [1e6, 2e6])?;
+            let phase = self.layout.internal_node(&instance.name, "phase");
+            let law = Arc::new(Oscillator { tuning, shape: Shape::None, low: 0.0, high: 1.0 });
+            let columns = vec![input, alone(phase)];
+            self.cell(instance, law, columns, vec![Row::Equation(phase)], Vec::new());
+            (clock::Phase::Integral(alone(phase)), Duty::Fixed(duty))
+        } else {
+            let names = ["cntl_array", "dc_array"];
+            let default = Some([[-1.0, 1.0], [0.0, 1.0]]);
+            let curve = Curve::read(reader, names, default, Corners::Sharp, false)?;
+            let frequency = reader.positive("frequency", 1e6)?;
+            (clock::Phase::Steady(frequency), Duty::Controlled(input, curve))
+        };
+        let degrees = reader.number("init_phase", 0.0)?;
+        let timing = reader.timing(false)?;
+        let Some(Connection::Digital { node, inverted }) = instance.ports[1].first() else {
+            return Ok(());
+        };
+        let driver = self.digital.kernel.add_driver(self.nodes[node], *inverted);
+        self.digital.clocks.push(clock::Clock::new(phase, degrees, duty, driver, timing));
         Ok(())
     }
 
