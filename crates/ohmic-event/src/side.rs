@@ -95,7 +95,7 @@ impl EventSide for Digital {
         Ok(self.drives != before)
     }
 
-    fn begin(&mut self, x: &[f64]) {
+    fn begin(&mut self, x: &[f64], _uic: bool) {
         self.time = 0.0;
         for adc in &mut self.adcs {
             adc.value = adc.input.read(x);
@@ -163,7 +163,7 @@ impl EventSide for Digital {
             .reduce(f64::min)
     }
 
-    fn accept(&mut self, time: f64, x: &[f64]) -> bool {
+    fn accept(&mut self, time: f64, x: &[f64], _corner: bool) -> bool {
         for adc in &mut self.adcs {
             let value = adc.input.read(x);
             for crossing in adc.crossings(self.time, time, value) {
@@ -247,7 +247,7 @@ mod tests {
         let mut side = chain();
         assert_eq!(side.settle(&[0.0; 4]), Ok(true));
         assert_eq!(side.settle(&[0.0; 4]), Ok(false));
-        side.begin(&[0.0; 4]);
+        side.begin(&[0.0; 4], false);
         assert_eq!(side.drives(0.0), [0.0, 1.0, 10.0]);
         // The input reaches the threshold at 5, with an effect at 6.
         assert_eq!(side.advance(10.0, 1e-3), None);
@@ -256,7 +256,7 @@ mod tests {
         assert_eq!(side.advance(5.5, 1e-3), None);
         let end = [0.0, 0.0, 0.0, 0.55];
         assert_eq!(side.inspect(5.5, &end), None);
-        side.accept(5.5, &end);
+        side.accept(5.5, &end, false);
         side
     }
 
@@ -282,10 +282,10 @@ mod tests {
         // The corner at 8 is known once the event at 6 has happened.
         assert_eq!(side.next_corner(5.5), f64::INFINITY);
         assert_eq!(side.advance(7.0, 1e-3), None);
-        side.accept(7.0, &end);
+        side.accept(7.0, &end, false);
         assert_eq!(side.next_corner(7.0), 8.0);
         assert_eq!(side.advance(8.0, 1e-3), Some(8.0));
-        side.accept(8.0, &end);
+        side.accept(8.0, &end, false);
         assert_eq!(side.next_corner(8.0), 10.0);
         assert_eq!(side.advance(9.0, 1e-3), None);
         assert_eq!(side.drives(9.0), [1.0, 0.0, 5.0]);
@@ -299,14 +299,14 @@ mod tests {
         let mut side = network(Function::And, true);
         side.dacs.clear();
         side.settle(&[0.0; 4]).unwrap();
-        side.begin(&[0.0; 4]);
+        side.begin(&[0.0; 4], false);
         let high = [0.0, 0.0, 0.0, 1.0];
         assert_eq!(side.advance(1.0, 1e-3), None);
-        side.accept(1.0, &high);
+        side.accept(1.0, &high, false);
         let end = side.advance(1e6, 1e-3).unwrap();
         assert!((end / 2.0 - MOST_TIMES as f64).abs() < 5.0, "{end}");
         assert_eq!(side.changes().len(), MOST_TIMES);
-        side.accept(end, &high);
+        side.accept(end, &high, false);
         // The next step goes on from there, and a shorter one is not cut.
         let next = side.advance(1e6, 1e-3).unwrap();
         assert!((next - 2.0 * end).abs() < 10.0, "{next}");

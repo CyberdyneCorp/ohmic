@@ -16,7 +16,7 @@ use ohmic_results::{Quantity, Run, TableInfo, Variable};
 
 use crate::ac::Linearised;
 use crate::frequency;
-use crate::noise::induced_transfer;
+use crate::noise::{Generators, induced_transfer};
 use crate::output::{self, RowWriter};
 
 /// Boltzmann constant in joules per kelvin, exact by definition.
@@ -34,11 +34,7 @@ pub(crate) fn run(
     let frequencies = frequency::points(sweep, true)?;
     let ports = ports(circuit)?;
     let mut linearised = Linearised::new(circuit, run.observer, run.cancel)?;
-    let mut generators = Vec::new();
-    if noise {
-        let cx = linearised.conditions.at(&linearised.solution, false);
-        circuit.batches.iter().for_each(|batch| batch.noise(&cx, &mut generators));
-    }
+    let mut generators = noise.then(|| Generators::new(&linearised));
     let thermal = 4.0 * BOLTZMANN * circuit.options.temperature;
 
     run.sink.begin(&TableInfo {
@@ -54,9 +50,10 @@ pub(crate) fn run(
         let solver = linearised.factor(frequency)?;
         let measured = Measured::new(solver, &ports, unknowns);
         let mut row = measured.row(&ports);
-        if noise {
+        if let Some(generators) = &mut generators {
             let currents = PortNoise::new(solver, &ports, unknowns);
-            let correlation = currents.correlation(&generators, &ports, &measured, frequency);
+            let generators = generators.at(&linearised, frequency);
+            let correlation = currents.correlation(generators, &ports, &measured, frequency);
             row.extend(&correlation.0);
             if ports.len() == 2 {
                 let y = &measured.admittance;

@@ -122,6 +122,14 @@ M0 and M1 are done. The terminal interface also edits netlists beside their resu
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the OSDI host, BSIM3, BSIM4 and binning of M3,
 S-parameters, Touchstone files, and PSS and HB of M4 ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
 digital models and the continuous analog code models of M6.
+Of the remaining devices of M7, the transmission lines `T`, `O` and `U` are done; `Y`, `P` and `Z` are open.
+
+**Transmission lines.** A line is two linear equations between its voltages and currents. At rest and for small signals their
+factors follow from the telegraph equations at one frequency, through `DeviceModel::dispersion`. In a transient,
+`ohmic-event` keeps the waveforms and sets the factors as drives, like the output of a digital bridge: the device
+still does not integrate, and the engine knows nothing about lines. The model comes from the tables of Laplace transforms
+for the telegraph equations and from recursive convolution with joined pieces of the past, not from the source of ngspice.
+Coupled lines could use the same parts, with one mode for each conductor.
 
 **BSIM.** Inverters and ring oscillators with cards of our own [match ngspice](guide/accuracy.md#bsim-transistors).
 The same with the cards of an open PDK, which M3 asks for, has not been tried. The HSPICE dialect is missing.

@@ -61,8 +61,8 @@ impl Tolerances {
 /// that have events are refused.
 pub fn prepare(circuit: &Circuit) -> SimResult<Circuit> {
     if circuit.events.is_some() {
-        let message = "`.pss` and `.hb` do not support digital parts, bridges and code models with \
-                       a memory, such as `delay`";
+        let message = "`.pss` and `.hb` do not support digital parts, bridges, code models with \
+                       a memory such as `delay`, and transmission lines";
         return Err(SimError::Request(message.to_owned()));
     }
     ohmic_engine::toolkit::validate(circuit)?;

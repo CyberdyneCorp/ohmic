@@ -9,8 +9,9 @@
 use std::fmt::Debug;
 use std::sync::Arc;
 
+use num_complex::Complex64;
 use ohmic_base::{DriveSlot, MatrixSlot, StateSlot, Unknown};
-use ohmic_device::{ChargeSlot, DelayedSlope, DeviceModel, EvalContext, Layout, Stamps};
+use ohmic_device::{ChargeSlot, DeviceModel, EvalContext, Layout, Stamps};
 
 use crate::analog::Output;
 use crate::bridge::Sense;
@@ -210,6 +211,12 @@ impl Cell {
         });
         Self { name, law, columns, rows, places, memory, drives, indicator }
     }
+
+    /// See [`Law::latency`].
+    fn latency(&self, cx: &EvalContext<'_>) -> Option<(usize, f64)> {
+        let columns: Vec<f64> = self.columns.iter().map(|column| column.read(cx.x)).collect();
+        self.law.latency(&columns)
+    }
 }
 
 impl DeviceModel for Cell {
@@ -277,14 +284,18 @@ impl DeviceModel for Cell {
         }
     }
 
-    fn delayed_slopes(&self, cx: &EvalContext<'_>, out: &mut Vec<DelayedSlope>) {
-        let columns: Vec<f64> = self.columns.iter().map(|column| column.read(cx.x)).collect();
-        let Some((column, delay)) = self.law.latency(&columns) else { return };
+    fn dispersion(&self, cx: &EvalContext<'_>, omega: f64, out: &mut Vec<(MatrixSlot, Complex64)>) {
+        let Some((column, delay)) = self.latency(cx) else { return };
+        // The slope of 1 is there without its delay.
+        let turned = Complex64::cis(-omega * delay) - 1.0;
         for (_, sign, slots) in &self.places[0] {
             let [plus, minus] = slots[column];
-            out.push(DelayedSlope { slot: plus, gain: *sign, delay });
-            out.push(DelayedSlope { slot: minus, gain: -sign, delay });
+            out.extend([(plus, turned * *sign), (minus, -turned * *sign)]);
         }
+    }
+
+    fn is_dispersive(&self, cx: &EvalContext<'_>) -> bool {
+        self.latency(cx).is_some_and(|(_, delay)| delay != 0.0)
     }
 }
 

@@ -33,11 +33,7 @@ pub(crate) fn run(
     check_output(circuit, output)?;
     let input = input_pattern(circuit, source)?;
     let mut linearised = Linearised::new(circuit, run.observer, run.cancel)?;
-    let mut generators = Vec::new();
-    let cx = linearised.conditions.at(&linearised.solution, false);
-    for batch in &circuit.batches {
-        batch.noise(&cx, &mut generators);
-    }
+    let mut generators = Generators::new(&linearised);
 
     run.sink.begin(&TableInfo {
         analysis: "noise",
@@ -61,7 +57,7 @@ pub(crate) fn run(
         // The transfer from ground, which has no equation, is zero.
         adjoint[0] = Complex64::ZERO;
 
-        let parts = output_densities(&generators, &adjoint, frequency)?;
+        let parts = output_densities(generators.at(&linearised, frequency), &adjoint, frequency)?;
         let density: f64 = parts.iter().sum();
         let gain: Complex64 = input.iter().map(|&(row, value)| adjoint[row] * value).sum();
         let gain = gain.norm_sqr().max(SMALLEST_GAIN);
@@ -86,6 +82,32 @@ pub(crate) fn run(
     })?;
     run.sink.row(&[totals.output.sqrt(), totals.input.sqrt()])?;
     run.sink.end()
+}
+
+/// The noise generators of a circuit at its operating point.
+pub(crate) struct Generators {
+    list: Vec<NoiseSource>,
+    /// How many of them are the same at every frequency.
+    fixed: usize,
+}
+
+impl Generators {
+    pub(crate) fn new(linearised: &Linearised<'_>) -> Self {
+        let cx = linearised.conditions.at(&linearised.solution, false);
+        let mut list = Vec::new();
+        linearised.circuit.batches.iter().for_each(|batch| batch.noise(&cx, &mut list));
+        Self { fixed: list.len(), list }
+    }
+
+    /// All generators as they are at one frequency.
+    pub(crate) fn at(&mut self, linearised: &Linearised<'_>, frequency: f64) -> &[NoiseSource] {
+        let cx = linearised.conditions.at(&linearised.solution, false);
+        self.list.truncate(self.fixed);
+        for batch in &linearised.circuit.batches {
+            batch.noise_at(&cx, frequency, &mut self.list);
+        }
+        &self.list
+    }
 }
 
 /// The frequencies of `.noise`.

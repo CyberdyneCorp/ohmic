@@ -1,0 +1,25 @@
+Long wire on a chip as a distributed RC line
+* 5 mm of wire with 1 kohm and 1 pF in total. The edge does not travel, it
+* spreads: the far end reaches one half after 0.379 RC, where a single
+* resistor and capacitor would need 0.693 RC. The same wire is there as an
+* exact line O1 and as sections U1.
+*
+* Expected: t50 = 379 ps, t90 = 1.03 ns, and nearly the same for the sections.
+*           The gain falls by 3 dB at 387 MHz.
+*
+* Try: ohmic run examples/rc_line.cir
+
+.param len=5m
+V1 in 0  pwl(0 0 20p 1) ac 1
+O1 in 0  far 0  wire
+U1 in sections 0  parts l={len} n=8
+.model wire  ltra(r=200k c=200p len={len})
+.model parts urc(rperl=200k cperl=200p)
+
+.tran 1p 4n
+.ac dec 20 1meg 10g
+.meas tran t50 trig v(in) val=0.5 rise=1 targ v(far) val=0.5 rise=1
+.meas tran t90 trig v(in) val=0.5 rise=1 targ v(far) val=0.9 rise=1
+.meas tran t50_sections trig v(in) val=0.5 rise=1 targ v(sections) val=0.5 rise=1
+.meas ac corner when vdb(far)=-3.0103
+.end
