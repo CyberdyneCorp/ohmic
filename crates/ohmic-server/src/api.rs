@@ -170,9 +170,9 @@ async fn check(
         let compiled = request.compile(&limits, &token);
         let circuit = compiled.session.map(|session| CircuitInfo {
             title: session.deck().circuit.title.clone(),
-            analyses: session.analyses().iter().map(|spec| spec.name()).collect(),
+            analyses: session.analysis_names(),
             unknowns: session.deck().circuit.topology.unknowns.len(),
-            points: session.deck().steps.iter().map(|step| step.values.len()).product(),
+            points: session.point_count(),
         });
         Checked { valid: circuit.is_some(), diagnostics: compiled.messages, circuit }
     });

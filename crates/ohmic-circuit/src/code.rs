@@ -69,6 +69,8 @@ pub const NO_BIN: &str = "E0618";
 pub const INFORMATION_IGNORED: &str = "W0601";
 /// A source value was changed to a legal one, or its time points coincide.
 pub const WAVEFORM_ADJUSTED: &str = "W0602";
+/// A model parameter that is not given has another default in this dialect.
+pub const OTHER_DEFAULT: &str = "W0603";
 
 /// A statement with an unknown keyword.
 pub const UNKNOWN_COMMAND: &str = "E0701";
@@ -86,7 +88,7 @@ pub const OPTION_IGNORED: &str = "W0703";
 pub const UNKNOWN_OUTPUT: &str = "W0704";
 /// An initial voltage is given for a node that does not exist.
 pub const UNKNOWN_INITIAL_NODE: &str = "W0705";
-/// An analysis replaces the gate charge of level 1 MOS transistors.
+/// An analysis replaces the gate charge of MESFETs and of MOS transistors of level 1 to 3.
 pub const GATE_CHARGE: &str = "W0706";
 /// An analysis uses more points than were asked for.
 pub const MORE_POINTS: &str = "W0707";

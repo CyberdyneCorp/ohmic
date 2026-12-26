@@ -86,6 +86,10 @@ fn examples_give_the_results_they_state() {
         ("cmos_inverter", "vm", 0.9, 1e-4),
         ("cmos_inverter", "tphl", 25.4216e-12, 1e-3),
         ("cmos_inverter", "tplh", 25.4216e-12, 1e-3),
+        // ngspice: 197.687 ps and 228.678 ps, and 3.88565 dB.
+        ("level3_inverter", "tphl", 197.687e-12, 1e-4),
+        ("level3_inverter", "tplh", 228.678e-12, 1e-4),
+        ("amplifiers/mesfet_common_source", "gain", 3.885_65, 1e-5),
         // ngspice: 0.287587 V, 32.32 ns and 32.0119 degrees.
         ("power_switch", "von", 0.287_587, 1e-4),
         ("power_switch", "fall", 32.32e-9, 5e-3),
@@ -118,6 +122,10 @@ fn examples_give_the_results_they_state() {
         ("periodic/tuned_oscillator", "swing_hb", 4.47294, 1e-3),
         ("periodic/compression", "fund", 3.95126, 1e-4),
         ("periodic/mixer", "if", 8.223e-3, 2e-3),
+        // Theory: k T / (R C^2 V^2 (2 pi f)^2), and k T / C held for half a period.
+        ("periodic/phase_noise", "l1k", -131.038, 1e-4),
+        ("periodic/sampled_noise", "low", 45.80e-9, 2e-3),
+        ("periodic/sampled_noise", "total", 62.06e-6, 5e-3),
         // The values that ngspice 47 prints.
         ("bsim3_inverter", "tphl", 136.362e-12, 1e-3),
         ("bsim3_inverter", "tplh", 109.114e-12, 1e-3),
@@ -295,6 +303,30 @@ fn a_measurement_without_a_value_is_a_warning() {
     assert_eq!(ran.code, 0, "{}", ran.stderr);
     assert!(ran.stderr.contains("warning: measurement `late`"), "{}", ran.stderr);
     assert_eq!(with_deck(&["run", "-", "--strict"], deck).code, 1);
+}
+
+#[test]
+fn every_output_tells_the_runs_of_alter_apart() {
+    let deck = "examples/dialects/hspice_corners.cir";
+    let table = ohmic(&["run", deck]);
+    assert_eq!(table.code, 0, "{}", table.stderr);
+    let lines: Vec<&str> = table.stdout.lines().collect();
+    assert_eq!(lines.len(), 11, "{}", table.stdout);
+    assert!(lines[5].contains("slow transistors") && lines[8].contains("larger load"));
+    let csv = ohmic(&["run", deck, "--format", "csv"]).stdout;
+    assert_eq!(
+        csv.lines().filter(|line| line.starts_with("point,alter,temper,supply,")).count(),
+        1
+    );
+    assert!(csv.lines().last().unwrap().starts_with("9.0,2.0,125.0,1.62,"));
+    let raw = ohmic(&["run", deck, "--format", "raw-ascii"]).stdout;
+    let titles: Vec<&str> = raw.lines().filter(|line| line.starts_with("Title:")).collect();
+    assert_eq!(titles.len(), 9);
+    assert!(titles[0].ends_with("[alter=0, temper=-40, supply=1.98]"), "{}", titles[0]);
+    assert!(titles[4].ends_with("[slow transistors: alter=1, temper=25, supply=1.8]"));
+    let json = ohmic(&["run", deck, "--json"]).stdout;
+    let point = r#""corner":"larger load","parameters":{"alter":2,"temper":25,"supply":1.8}"#;
+    assert!(json.contains(point), "{json}");
 }
 
 #[test]
@@ -537,21 +569,58 @@ fn ratings_in_a_model_are_a_warning() {
     assert_eq!(ran.code, 2, "a typing error is not a rating");
 }
 
-/// Every block marked `spice deck` in the guide is a complete netlist.
+/// Runs a netlist of the documentation. `output` holds lines of what the program prints, with every
+/// error and warning, so that none goes unnoticed.
+fn check_documented(deck: &str, output: &str) -> Result<(), String> {
+    let ran = with_deck(&["run", "-"], deck);
+    let printed: Vec<&str> = ran.stdout.lines().chain(ran.stderr.lines()).map(str::trim).collect();
+    let shown: Vec<&str> = output.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    if let Some(line) = shown.iter().find(|line| !printed.contains(line)) {
+        return Err(format!(
+            "the program does not print `{line}`, but\n{}\n{}",
+            ran.stdout, ran.stderr
+        ));
+    }
+    let is_message = |line: &&&str| {
+        ["error:", "error[", "warning:", "warning["].iter().any(|start| line.starts_with(start))
+    };
+    if let Some(line) = printed.iter().filter(is_message).find(|line| !shown.contains(line)) {
+        return Err(format!("the text does not tell of `{line}`"));
+    }
+    let fails = shown.iter().any(|line| line.starts_with("error:") || line.starts_with("error["));
+    if fails == (ran.code == 0) {
+        return Err(format!("exit code {}", ran.code));
+    }
+    Ok(())
+}
+
+/// Every block marked `spice deck` in the documentation is a complete netlist. A block `text output`
+/// right below it, or below the text that follows, shows what the program prints.
 #[test]
-fn netlists_in_the_guide_work() {
+fn netlists_in_the_documentation_work() {
     let mut decks = 0;
-    for entry in std::fs::read_dir(root().join("docs/guide")).unwrap() {
-        let path = entry.unwrap().path();
-        let text = std::fs::read_to_string(&path).unwrap();
-        for block in text.split("```spice deck\n").skip(1) {
-            let deck = block.split("```").next().unwrap();
-            let ran = with_deck(&["run", "-", "--strict"], deck);
-            assert_eq!(ran.code, 0, "{}:\n{deck}\n{}", path.display(), ran.stderr);
-            decks += 1;
+    for folder in ["docs", "docs/guide", "docs/tutorial", "docs/library"] {
+        for entry in std::fs::read_dir(root().join(folder)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|extension| extension != "md") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for rest in text.split("```spice deck\n").skip(1) {
+                let (deck, below) = rest.split_once("```").unwrap();
+                let output: Vec<&str> = below
+                    .split("```text output\n")
+                    .skip(1)
+                    .filter_map(|block| block.split("```").next())
+                    .collect();
+                if let Err(problem) = check_documented(deck, &output.concat()) {
+                    panic!("{}:\n{deck}\n{problem}", path.display());
+                }
+                decks += 1;
+            }
         }
     }
-    assert!(decks >= 3, "only {decks} netlists found");
+    assert!(decks >= 18, "only {decks} netlists found");
 }
 
 /// Runs a deck and returns one of its measurements.
@@ -684,7 +753,7 @@ fn steps_keep_the_changes_of_a_script() {
     }
     // The script itself does not follow `.step`.
     let ran = with_deck(&["run", "-"], &deck.replace("STATEMENT", ""));
-    assert!(ran.stderr.contains("`.step` has no effect here"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("the sweep of the netlist has no effect here"), "{}", ran.stderr);
 }
 
 #[test]

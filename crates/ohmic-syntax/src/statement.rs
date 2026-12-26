@@ -136,8 +136,9 @@ pub enum Statement {
     Element(Element),
     /// `.param` or `.func`.
     Define(Vec<Definition>),
-    /// Any other statement with a dot. Its meaning is not checked here.
-    Command(Command),
+    /// Any other statement with a dot. Its meaning is not checked here. It is
+    /// shared, because every instance of a subcircuit refers to its models.
+    Command(Arc<Command>),
 }
 
 /// The keyword of `card` without its dot, and the position after it. `None`
@@ -201,12 +202,12 @@ pub(crate) fn parse_statement(
                 _ => Vec::new(),
             };
             warnings.append(&mut scanner.take_warnings());
-            Ok(Statement::Command(Command {
+            Ok(Statement::Command(Arc::new(Command {
                 name,
                 args,
                 text: rest.to_owned(),
                 text_span: card.span(start..card.text().len()),
-            }))
+            })))
         }
     }
 }
@@ -220,6 +221,8 @@ fn element(card: &Card, warnings: &mut Vec<Diagnostic>) -> Result<Element, Diagn
     // The values of these run on without quotes, as in `v = v(in) * 2`.
     let is_ltspice = card.dialect() == Dialect::Ltspice;
     let expressions: &[&str] = match name.text.as_bytes().first() {
+        Some(b'b') if is_ltspice => &["v", "i", "laplace"],
+        Some(b'e' | b'g') if is_ltspice => &["value", "vol", "cur", "laplace"],
         Some(b'b') => &["v", "i"],
         Some(b'e' | b'g') => &["value", "vol", "cur"],
         Some(b'r') if is_ltspice => &["r"],

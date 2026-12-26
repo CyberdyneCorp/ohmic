@@ -189,6 +189,7 @@ fn semiconductors_and_switches() {
     let deck = clean(
         ".model 1n4148 d(is=1n, n=1.5 mfg_code=\"X\")\n.model qn NPN bf=100\n.model jn njf\n\
          .model nch nmos level = 1 vto = 0.7\n.model sm sw(vt=1 ron=1)\n.model wm csw it=1m\n\
+         .model zn nmf vto=-1\nZ1 c b 0 zn 2 m=3 ic=1,-0.5 off\n\
          D1 a 0 1N4148 2 off\nQ1 c b 0 qn\nQ2 c b 0 s qn 3 ic=0.6,5\nJ1 c b 0 jn area=2\n\
          M1 c b 0 0 nch w=10u l=1u ic=(1,2,3)\nV1 a 0 1\nS1 a b c 0 sm on\nW1 a b v1 wm\nR1 s b 1",
     );
@@ -202,6 +203,8 @@ fn semiconductors_and_switches() {
     assert_eq!(show(&deck.spec("q2").params), "ic=[0.6, 5.0] area=3");
     assert_eq!(show(&deck.spec("m1").params), "w=0.00001 l=0.000001 ic=[1.0, 2.0, 3.0]");
     assert_eq!(show(&deck.spec("s1").params), "on=1");
+    assert_eq!(show(&deck.spec("z1").params), "m=3 ic=[1.0, -0.5] off=1 area=2");
+    assert_eq!(deck.terminals("z1"), ["c", "b", "0"]);
     let (c, v1) = (deck.node("c"), deck.branch("v1"));
     assert!(
         matches!(deck.spec("s1").kind, ElementKind::VoltageSwitch { control } if control == [c, Unknown::GROUND])
@@ -266,17 +269,24 @@ fn every_noise_source_has_its_own_values() {
     assert_ne!(waveform("v1"), waveform("v2"));
 }
 
-/// Reading the parameters again for every element made large netlists slow.
 #[test]
-fn the_numbers_of_a_shared_model_are_read_once() {
-    let mut text = ".model n nmos(vto=0.7 kp=1u)\n.model p pmos(vto=-0.7)\n".to_owned();
-    for at in 0..50 {
-        text += &format!("M{at} d g 0 0 n\nM{at}p d g 0 0 p\n");
+fn numbers_are_found_as_the_netlist_gives_them() {
+    let text = "t\nV1 d 0 pulse(0 1 2n)\nX1 d s\n.subckt s d\nM1 d d 0 0 n\n\
+                .model n nmos(vto=0.7 kp=1u)\n.ends\n.op\n.end\n";
+    let deck = crate::load("t.cir".into(), text.to_owned(), &[]).deck.unwrap();
+    let card = deck.cards.keys().next().unwrap();
+    assert_eq!(deck.written(card, "vto"), Some(vec![0.7]));
+    assert_eq!(deck.written(card, "gamma"), None);
+    assert_eq!(deck.written("v1", "pulse"), Some(vec![0.0, 1.0, 2e-9]));
+    assert_eq!(deck.written("v2", "pulse"), None);
+}
+
+#[test]
+fn a_model_has_no_effect_beside_an_expression() {
+    for element in ["R1 a 0 m r={1k*(1+v(a))}", "R1 a 0 {1k*(1+v(a))} m"] {
+        let netlist = format!("V1 a 0 1\n{element} w=1u l=2u\n.model m r rsh=5 tc1=1");
+        let compiled = compile(&netlist);
+        assert_eq!(compiled.problems(), [("W0601", "m".to_owned())], "{element}");
+        assert_eq!(compiled.evaluate("r1", &[(compiled.node("a"), 1.0)]).0, 5e-4);
     }
-    let compiled = clean(&text);
-    let specs: Vec<_> = compiled.elaborator.drafts.into_iter().map(|draft| draft.spec).collect();
-    let mut found = model_numbers(&specs);
-    found.sort_by(|a, b| a.0.cmp(&b.0));
-    let entry = |model: &str, name: &str, value| ((model.to_owned(), name.to_owned()), vec![value]);
-    assert_eq!(found, [entry("n", "kp", 1e-6), entry("n", "vto", 0.7), entry("p", "vto", -0.7)]);
 }

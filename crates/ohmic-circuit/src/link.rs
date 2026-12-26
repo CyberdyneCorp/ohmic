@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Span, Unknown};
+use ohmic_base::{Diagnostic, Rational, Span, Unknown};
 use ohmic_device::{ElementKind, ParamValue};
 use ohmic_event::Connection;
 use ohmic_syntax::{Expr, Word};
@@ -22,8 +22,16 @@ pub(crate) enum Link {
     Current(ScopeId, Word),
     /// The inductors of a `K`.
     Inductors { scope: ScopeId, names: [Word; 2], coefficient: f64 },
-    /// An expression, which gives a current or else a voltage.
-    Expression { scope: ScopeId, expr: Arc<Expr>, current: bool },
+    /// An expression, and what it gives, perhaps after a function of `s`.
+    Expression { scope: ScopeId, expr: Arc<Expr>, gives: Gives, function: Option<Arc<Rational>> },
+}
+
+/// What the expression of an element stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Gives {
+    Voltage,
+    Current,
+    Charge,
 }
 
 impl Elaborator {
@@ -90,12 +98,15 @@ impl Elaborator {
                     mutual: coefficient * (a * b).sqrt(),
                 };
             }
-            Link::Expression { scope, expr, current } => {
-                let bound = self.bind(scope, &expr)?;
-                draft.spec.kind = if current {
-                    ElementKind::BehavioralCurrent(bound)
-                } else {
-                    ElementKind::BehavioralVoltage(bound)
+            Link::Expression { scope, expr, gives, function } => {
+                let input = self.bind(scope, &expr)?;
+                draft.spec.kind = match (function, gives) {
+                    (Some(function), _) => {
+                        ElementKind::Laplace { input, function, current: gives == Gives::Current }
+                    }
+                    (None, Gives::Voltage) => ElementKind::BehavioralVoltage(input),
+                    (None, Gives::Current) => ElementKind::BehavioralCurrent(input),
+                    (None, Gives::Charge) => ElementKind::BehavioralCharge(input),
                 };
             }
         }

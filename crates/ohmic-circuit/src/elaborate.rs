@@ -63,6 +63,9 @@ pub(crate) struct Elaborator {
     pub(crate) elements: HashMap<String, ElementInfo>,
     /// See [`Deck::main`](crate::Deck::main).
     pub(crate) main: Vec<MainElement>,
+    /// The degrees of all transfer functions together. Each needs as much memory
+    /// as an element, so they share its limit.
+    pub(crate) states: usize,
     pub(crate) drafts: Vec<Draft>,
     pub(crate) code_drafts: Vec<CodeDraft>,
     pub(crate) lines: Vec<LineInstance>,
@@ -73,13 +76,15 @@ pub(crate) struct Elaborator {
     /// Step and stop time of `.tran`, which waveform defaults use.
     pub(crate) transient: Option<(f64, f64)>,
     pub(crate) has_noise_sources: bool,
+    /// What sizes on elements are multiplied by: `.option scale`.
+    pub(crate) scale: f64,
     /// Whether the bin of a BSIM4 transistor follows from the width of one
-    /// finger: `.options wnflag`.
-    pub(crate) bins_by_finger: bool,
+    /// finger: `.options wnflag`. The dialect decides without it.
+    pub(crate) bins_by_finger: Option<bool>,
     /// Whether a parameter replaces those of the same name in the subcircuits
     /// below it: `.option parhier=global`, the default of HSPICE.
     pub(crate) has_global_parameters: bool,
-    /// See [`Deck::written`](crate::Deck::written). Sources only.
+    /// See [`Deck::waveforms`](crate::Deck::waveforms).
     pub(crate) written: HashMap<(String, String), Vec<f64>>,
     /// Whether an element was left out because of an error. References to
     /// missing elements and nodes are then not worth reporting.
@@ -104,6 +109,7 @@ impl Elaborator {
             globals: HashSet::new(),
             elements: HashMap::new(),
             main: Vec::new(),
+            states: 0,
             drafts: Vec::new(),
             code_drafts: Vec::new(),
             lines: Vec::new(),
@@ -112,7 +118,8 @@ impl Elaborator {
             requests: Requests::default(),
             transient: None,
             has_noise_sources: false,
-            bins_by_finger: false,
+            scale: 1.0,
+            bins_by_finger: None,
             has_global_parameters: false,
             written: HashMap::new(),
             incomplete,
@@ -367,9 +374,13 @@ impl Elaborator {
             return None;
         }
         let limit = self.scopes.context.limits.elements;
-        if self.elements.len() >= limit {
+        if self.elements.len() + self.states >= limit {
             let message = format!("the netlist has more than {limit} elements");
-            self.scopes.error(code::CIRCUIT_LIMIT, message, info.span);
+            let mut found = Diagnostic::error(code::CIRCUIT_LIMIT, message, info.span);
+            if self.states > 0 {
+                found = found.with_help("a transfer function counts once more for each degree");
+            }
+            self.scopes.reports.push(found);
             self.aborted = true;
             return None;
         }

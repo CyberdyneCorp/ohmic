@@ -194,9 +194,9 @@ impl Stamps<'_> {
 
     /// Reports a stored charge and its derivatives. This is in addition to the
     /// contributions to `q` and `c`, not in place of them.
-    pub fn store<const N: usize>(&mut self, slot: ChargeSlot, value: f64, slopes: &[f64; N]) {
+    pub fn store(&mut self, slot: ChargeSlot, value: f64, slopes: &[f64]) {
         self.charges[slot.charge] = value;
-        self.charge_slopes[slot.slope..slot.slope + N].copy_from_slice(slopes);
+        self.charge_slopes[slot.slope..slot.slope + slopes.len()].copy_from_slice(slopes);
     }
 
     /// Saves a state value for the next iteration.
@@ -207,6 +207,9 @@ impl Stamps<'_> {
 
 /// One physical noise generator: a current between two nodes with power
 /// density `white + flicker / frequency^exponent`, in A²/Hz.
+///
+/// Flicker noise is a slow change of a conductance, so that it turns with the
+/// current through it: `from` is the end that this current enters at present.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NoiseSource {
     /// The element and mechanism, such as `q1.shot_base`.

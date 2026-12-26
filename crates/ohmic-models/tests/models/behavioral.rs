@@ -29,17 +29,15 @@ impl BoundExpression for Product {
     }
 }
 
+type Kind = fn(Arc<dyn BoundExpression>) -> ElementKind;
+
 /// One source between `a` and ground that reads `count` other nodes.
-fn source(voltage: bool, count: usize, params: &[(&str, f64)], celsius: f64) -> Circuit {
+fn source(kind: Kind, count: usize, params: &[(&str, f64)], celsius: f64) -> Circuit {
     let mut layout = CircuitLayout::new();
     let a = layout.node("a");
     let read = (0..count).map(|at| layout.node(&format!("n{at}"))).collect();
     let expression: Arc<dyn BoundExpression> = Arc::new(Product(read));
-    let kind = if voltage {
-        ElementKind::BehavioralVoltage(expression)
-    } else {
-        ElementKind::BehavioralCurrent(expression)
-    };
+    let kind = kind(expression);
     let mut set = ParamSet::default();
     for (name, value) in params {
         set.set(*name, ParamValue::Number(*value));
@@ -52,7 +50,12 @@ fn source(voltage: bool, count: usize, params: &[(&str, f64)], celsius: f64) -> 
 
 #[test]
 fn a_current_and_its_derivatives() {
-    let circuit = source(false, 2, &[("m", 2.0), ("tc1", 0.01), ("tc2", 1e-4)], 37.0);
+    let circuit = source(
+        ElementKind::BehavioralCurrent,
+        2,
+        &[("m", 2.0), ("tc1", 0.01), ("tc2", 1e-4)],
+        37.0,
+    );
     let factor = 2.0 * (1.0 + 0.1 + 0.01);
     let x = [0.0, 0.0, 3.0, 5.0];
     let moment = Moment { time: 0.5, transient: true, ..STATIC };
@@ -63,8 +66,18 @@ fn a_current_and_its_derivatives() {
 }
 
 #[test]
+fn a_charge_and_its_derivatives() {
+    let circuit = source(ElementKind::BehavioralCharge, 2, &[("m", 2.0), ("tc1", 0.01)], 37.0);
+    let loads = circuit.load(&[0.0, 0.0, 3.0, 5.0], &[], STATIC);
+    assert!((loads.q[1] - 2.2 * (15.0 + 37.0)).abs() < 1e-12);
+    assert!((loads.c[1][2] - 2.2 * 5.0).abs() < 1e-12);
+    assert!((loads.c[1][3] - 2.2 * 3.0).abs() < 1e-12);
+    assert_eq!((loads.f[1], loads.g[1][2]), (0.0, 0.0));
+}
+
+#[test]
 fn a_voltage_with_more_inputs_than_fit_on_the_stack() {
-    let circuit = source(true, 10, &[], 27.0);
+    let circuit = source(ElementKind::BehavioralVoltage, 10, &[], 27.0);
     let mut x = vec![2.0; circuit.size()];
     x[0] = 0.0;
     let branch = circuit.index("b1");
@@ -78,7 +91,7 @@ fn a_voltage_with_more_inputs_than_fit_on_the_stack() {
 
 #[test]
 fn sources_do_not_ramp_behavioural_expressions() {
-    let circuit = source(false, 1, &[], 0.0);
+    let circuit = source(ElementKind::BehavioralCurrent, 1, &[], 0.0);
     let half = Moment { source_scale: 0.5, ..STATIC };
     assert_eq!(circuit.load(&[0.0, 0.0, 4.0], &[], half).f[1], 4.0);
 }

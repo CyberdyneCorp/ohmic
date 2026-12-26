@@ -1,0 +1,36 @@
+* MOS level 2: every correction of the channel, alone and together.
+vd d 0 3
+vg g 0 2 ac 1
+vb b 0 -1
+m1 d g 0 b ma w=20u l=2u ad=40p as=30p pd=20u ps=15u m=2
+va a 0 3
+m2 a g 0 b mb w=5u l=1.5u
+vc c 0 3
+m3 c g 0 b mc w=20u l=1u
+vp x 0 -3
+vq y 0 -2
+m4 x y 0 0 mp w=30u l=1.5u nrd=5 nrs=3
+.model ma nmos level=2 vto=0.7 kp=50u gamma=0.5 phi=0.7 lambda=0.03 js=1u ld=0.1u is=1e-15 cj=0.2m cjsw=0.3n pb=0.75 mj=0.4 tox=30n cgso=0.2n cgdo=0.3n cgbo=0.1n nfs=2e11
+.model mb nmos level=2 vto=0.6 nsub=1e16 tox=40n uo=600 ucrit=1e4 uexp=0.2 delta=1.5 xj=0.4u ld=0.1u
+.model mc nmos level=2 vto=0.6 nsub=2e16 tox=20n uo=600 vmax=5e4 xj=0.2u neff=3 nfs=1e11
+.model mp pmos level=2 tox=20n nsub=2e16 uo=250 rsh=40 ld=0.05u nss=1e10 tpg=1 utra=0.3
+*? vg=2 : i(vd) @m1[von] @m1[vdsat] i(va) @m2[von] @m2[vdsat] i(vc) @m3[von] @m3[vdsat] i(vp)
+*= -0.00058967689 0.97161494 0.91048088 -0.00013712303 0.68756412 1.1102853 -0.0015577942 0.68455612 0.57256836 0.0012311028
+*? vd=0.4 va=0.4 vc=0.4 vp=-0.4 : i(vd) i(va) i(vc) i(vp)
+*= -0.0003731203 -6.8592154e-05 -0.00090821688 0.00044052502
+*? vg=5 va=8 vc=8 : i(vd) i(va) i(vc) @m3[vdsat]
+*= -0.0085438102 -0.0014194493 -0.0099711798 0.74614155
+*? vd=-0.8 va=-0.8 vc=-0.8 vp=0.4 : i(vd) i(va) i(vc) i(vp)
+*= 0.0014121426 0.00020350546 0.0026509122 -0.00052854399
+*? vg=0.6 vc=5 : i(vc)
+*= -1.2800267e-07
+*? vg=1 vb=0.3 : i(vd) i(va) i(vc)
+*= -0.00010294583 -3.8726066e-05 -0.00035737782
+*? temp=125 : i(vd) i(va) i(vc) i(vp) @m2[von]
+*= -0.00047495025 -0.00010325512 -0.0011329861 0.00099481875 0.57081637
+*? temp=-55 : i(vd) i(va) i(vc) i(vp) @m2[von]
+*= -0.00079491412 -0.0001963721 -0.0022987211 0.0016010727 0.77853183
+*? vg=3 vd=1 ac=1e6 : im(i(vg)) im(i(vd)) im(i(va)) im(i(vc)) im(i(vb))
+*= -7.9051485e-07 2.5507584e-07 0 0 2.2619467e-09
+*? vg=0.4 vd=-1 ac=1e6 : im(i(vg)) im(i(vd)) im(i(va)) im(i(vc)) im(i(vb))
+*= -6.1022273e-07 4.225461e-07 0 0 1.012636e-07

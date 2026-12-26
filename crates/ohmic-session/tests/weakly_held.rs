@@ -142,31 +142,133 @@ fn poles_that_rounding_decides_give_a_warning() {
     assert!(!deck("1m", "").warnings.contains(&SimWarning::ImprecisePoles));
 }
 
-/// The steps of `.pss` use more digits, also to tell how the end of a period
-/// moves with its start. `.hb` has ordinary numbers only: it may refuse the
-/// circuit, but must not give another voltage.
+/// Every source drives this loop of small resistances, held by 1 pA in 1 T ohm.
+/// Its disturbances fall by e in a second.
+fn periodic(ohms: f64, request: &str) -> AnalysisOutcome {
+    run(&format!(
+        "v1 a b sin(1 0.1 1)\nr1 a s {ohms}\nr2 s d {}\nr3 d b {}\ni1 0 s 1p\n\
+         rl s 0 1t\nc1 d 0 1p\n{request}",
+        3.0 * ohms,
+        7.0 * ohms
+    ))
+}
+
+fn column<'a>(outcome: &'a AnalysisOutcome, analysis: &str, name: &str) -> &'a [f64] {
+    let table = outcome.tables.iter().find(|table| table.info.analysis == analysis).unwrap();
+    let at = table.info.variables.iter().position(|one| one.name == name).unwrap();
+    &table.columns[at]
+}
+
+/// The source moves the node by a small part of its 0.1 V.
+fn assert_mean(values: &[f64], ohms: f64) {
+    let mean = values.iter().sum::<f64>() / values.len() as f64;
+    assert!((mean - 1.0).abs() < 1e-3, "{ohms}: {mean}");
+}
+
 #[test]
-fn periodic_analyses_are_right_or_refuse() {
+fn shooting_follows_a_leakage_behind_a_tiny_resistance() {
     for ohms in [1.0, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7] {
-        for (request, waveform) in [(".pss 1 0 s 400 6", "pss"), (".hb 1 5", "hbtime")] {
-            let outcome = run(&format!(
-                "v1 a b sin(1 0.1 1)\nr1 a s {ohms}\nr2 s d {}\nr3 d b {}\ni1 0 s 1p\n\
-                 rl s 0 1t\nc1 d 0 1p\n{request}",
-                3.0 * ohms,
-                7.0 * ohms
-            ));
-            if outcome.error.is_some() {
-                let may_refuse = waveform == "hbtime" && ohms < 1e-2;
-                assert!(may_refuse, "{request} with {ohms}: {:?}", outcome.error);
-                continue;
-            }
-            let table =
-                outcome.tables.iter().find(|table| table.info.analysis == waveform).unwrap();
-            let at = table.info.variables.iter().position(|one| one.name == "v(s)").unwrap();
-            let values = &table.columns[at];
-            // The source moves the node by a small part of its 0.1 V.
-            let mean = values.iter().sum::<f64>() / values.len() as f64;
-            assert!((mean - 1.0).abs() < 1e-3, "{request} with {ohms}: {mean}");
+        let outcome = periodic(ohms, ".pss 1 0 s 400 6");
+        assert!(outcome.error.is_none(), "{ohms}: {:?}", outcome.error);
+        assert_mean(column(&outcome, "pss", "v(s)"), ohms);
+        let multiplier = column(&outcome, "pssinfo", "multiplier1")[0];
+        assert!((multiplier - (-1.0_f64).exp()).abs() < 1e-3, "{ohms}: {multiplier}");
+    }
+}
+
+/// `.hb` has ordinary numbers only. It may refuse the circuit, but must not give
+/// another voltage.
+#[test]
+fn harmonic_balance_is_right_or_refuses() {
+    for ohms in [1.0, 0.1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7] {
+        let outcome = periodic(ohms, ".hb 1 5");
+        if outcome.error.is_some() {
+            // The last digit of 10 A is worth 1 mV here.
+            assert!(ohms <= 1e-2, "{ohms}: {:?}", outcome.error);
+            continue;
         }
+        assert_mean(column(&outcome, "hbtime", "v(s)"), ohms);
+    }
+}
+
+fn assert_rounding_is_refused(elements: &str) {
+    let error = run(elements).error.unwrap_or_else(|| panic!("{elements}: a result"));
+    assert!(error.to_string().contains("rounding errors decide"), "{elements}: {error}");
+}
+
+/// The capacitors hold 40 mC, whose last digit is worth many times what the
+/// resistance takes away in a period. The mean of `v(b)` would come out as 0 V
+/// instead of 1 V.
+#[test]
+fn shooting_refuses_what_large_charges_hide() {
+    let charged = |volts: &str| {
+        format!(
+            "v1 a 0 sin({volts} 1 100k)\nc1 a b 40n\nc2 b 0 40n\nrl b 0 33g\n\
+             i1 0 b {{1/33g}}\n.pss 100k 0 b 100 3 uic"
+        )
+    };
+    assert_rounding_is_refused(&charged("1meg"));
+    let outcome = run(&charged("1"));
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+}
+
+/// Two nodes with a large capacitor between them. A switch holds them at both
+/// ends of the period, and two small capacitors in the middle of it, where they
+/// follow half of the sine.
+fn released(large: f64, small: f64, amperes: f64) -> AnalysisOutcome {
+    run(&format!(
+        "vc c 0 pulse(1 0 0.25m 1n 1n 0.498m 1m)\nvd d 0 sin(0 1 1k 0 0 90)\ns1 s 0 c 0 sw\n\
+         .model sw sw(vt=0.5 vh=0 ron=1 roff=1e20)\ni1 s b {amperes}\nrb b s 1k\n\
+         cb s b {large}\nc1 d s {small}\nc2 s 0 {small}\n.pss 1k 0 s 200 5"
+    ))
+}
+
+/// The ends of the period do not show the error, which is worth volts in between.
+#[test]
+fn shooting_sees_rounding_within_the_period() {
+    let error = released(1.0, 1e-15, 1e-3).error.unwrap().to_string();
+    assert!(error.contains("rounding errors decide"), "{error}");
+}
+
+/// The first long step after an edge of 1 ns takes no current from the steps
+/// within it: divided by their length, the last digit of a charge was worth 19 mV.
+#[test]
+fn a_long_step_after_an_edge_keeps_the_charge() {
+    let outcome =
+        released(0.008_031_293_760_684_564, 6.929_561_749_173_982e-14, 9.587_916_519_895_702e-5);
+    let times = column(&outcome, "pss", "time");
+    for (time, value) in times.iter().zip(column(&outcome, "pss", "v(s)")) {
+        let turn = time * 1e3 % 1.0;
+        if (0.26..0.74).contains(&turn) {
+            let expected = 0.5 * (std::f64::consts::TAU * turn).cos();
+            assert!((value - expected).abs() < 1e-3, "{value} instead of {expected} at {time}");
+        }
+    }
+}
+
+/// The sums happen to come out even, but the current of 50 A does not show the
+/// 0.2 pA that decide the voltage.
+#[test]
+fn harmonic_balance_refuses_what_large_currents_hide() {
+    let around = |held: &str| {
+        format!(
+            "v1 a b 5\nv2 q 0 sin(0 1 1)\nrq q 0 1k\nr1 a s 30m\nr2 s d 50m\nr3 d b 20m\n\
+             {held}\n.hb 1 4"
+        )
+    };
+    assert_rounding_is_refused(&around("i1 0 s 1.8325332815690558e-13\nrl s 0 5456926813049.626"));
+    let outcome = run(&around("i1 0 s 1u\nrl s 0 1meg"));
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+}
+
+/// Without a capacitor, the voltage came from the start of the search.
+#[test]
+fn shooting_refuses_a_floating_circuit() {
+    for start in ["", " uic"] {
+        let outcome = run(&format!(
+            "i1 s y sin(1 1 1)\nr1 s y 0.3\nr2 y z 0.7\nr3 z s 1.1\nd1 s y dd\nc1 s 0 1p\n\
+             .model dd d\n.pss 1 0 s 100 3{start}"
+        ));
+        assert!(outcome.error.is_some(), "a result{start}");
     }
 }

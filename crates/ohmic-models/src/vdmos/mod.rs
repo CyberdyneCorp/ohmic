@@ -385,7 +385,8 @@ impl DeviceModel for Vdmos {
         list.shot("shot_body", wiring.junction.ends, core.diode.value);
         let each = (core.channel.value / self.multiplier).abs();
         let density = self.multiplier * self.card.flicker * each.powf(self.card.flicker_exponent);
-        list.flicker(wiring.channel.ends, density / (NOISE_OXIDE * NOISE_OXIDE), 1.0);
+        let density = density / (NOISE_OXIDE * NOISE_OXIDE);
+        list.flicker(wiring.channel.ends, core.channel.value, density, 1.0);
     }
 
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {

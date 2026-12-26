@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use ohmic_base::Span;
 use ohmic_device::{ModelCard, ParamValue};
-use ohmic_syntax::{Command, Value, Word};
+use ohmic_syntax::{Arg, Command, Group, Value, Word};
 
 use crate::args::{Flat, Positional};
 use crate::code;
@@ -13,7 +13,7 @@ use crate::scope::{ScopeId, Scopes};
 use crate::vendor_model::CardDefaults;
 
 /// Model types and the names they have in other simulators.
-const KINDS: [(&str, &str); 22] = [
+const KINDS: [(&str, &str); 24] = [
     ("d", "d"),
     ("npn", "npn"),
     ("pnp", "pnp"),
@@ -25,6 +25,8 @@ const KINDS: [(&str, &str); 22] = [
     ("vdmosp", "vdmosp"),
     ("njf", "njf"),
     ("pjf", "pjf"),
+    ("nmf", "nmf"),
+    ("pmf", "pmf"),
     ("sw", "sw"),
     ("csw", "csw"),
     ("vswitch", "vswitch"),
@@ -51,10 +53,28 @@ pub(crate) fn is_built_in(kind: &str) -> bool {
 
 /// The name that a `.model` statement defines.
 pub(crate) fn name(command: &Command) -> Option<Word> {
-    match Flat::new(&command.args).positional.next() {
-        Some(Value::Word(word)) => Some(word),
+    first_word(&command.args).flatten().cloned()
+}
+
+/// The first positional value, if it is a word. The outer `None` means that
+/// there are only assignments.
+fn first_word(args: &[Arg]) -> Option<Option<&Word>> {
+    args.iter().find_map(|arg| match arg {
+        Arg::Value(Value::Word(word)) => Some(Some(word)),
+        Arg::Group(Group { name: Some(name), .. }) => Some(Some(name)),
+        Arg::Group(group) => first_word(&group.args),
+        Arg::Value(_) | Arg::Output(..) => Some(None),
+        Arg::Assign(..) => None,
+    })
+}
+
+/// The values that a statement assigns to `name`, those in groups included.
+pub(crate) fn assigned<'a>(args: &'a [Arg], name: &str) -> Option<&'a [Value]> {
+    args.iter().find_map(|arg| match arg {
+        Arg::Assign(key, values) if key.name.text == name => Some(&values[..]),
+        Arg::Group(group) => assigned(&group.args, name),
         _ => None,
-    }
+    })
 }
 
 /// The model statements in use, by the full name of their card.
@@ -222,7 +242,12 @@ impl Scopes {
             self.card_defaults.insert(name.clone(), defaults);
         }
         let kind = built_in.map_or(kind.text, str::to_owned);
-        complete.then_some(ModelCard { name, kind, params, bin: None })
+        if !complete {
+            return None;
+        }
+        self.set_defaults(&kind, &mut params);
+        self.note_defaults(&kind, &params, command.name.span);
+        Some(ModelCard { name, kind, params, bin: None })
     }
 
     /// A word that is not a number, such as `true` or a file name. Code models

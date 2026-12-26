@@ -1,29 +1,66 @@
 //! Load a netlist, run its analyses and sweep it: the public library API.
 //!
-//! [`Session::open`] compiles a netlist. [`Session::run`] streams one analysis
-//! to a sink. [`Session::run_all`] runs everything the netlist asks for,
-//! `.step` included, on several threads:
+//! This is the crate to start with. It reads a SPICE netlist, simulates it and
+//! returns the results as numbers:
 //!
-//! ```no_run
+//! ```
 //! use ohmic_base::CancelToken;
 //! use ohmic_session::{BatchSettings, Session};
 //!
-//! let (session, loaded) = Session::open("filter.cir".as_ref(), &[])?;
+//! let netlist = "Divider\nV1 in 0 9\nR1 in out 2k\nR2 out 0 1k\n\
+//!                .op\n.meas op level find v(out)\n.end\n";
+//! let (session, loaded) = Session::parse("divider.cir".into(), netlist.to_owned(), &[]);
 //! let Some(session) = session else {
 //!     return Err(format!("{:?}", loaded.diagnostics).into());
 //! };
 //! let cancel = CancelToken::default();
 //! for point in session.run_all(&BatchSettings::new(&cancel))? {
-//!     println!("{}: {:?}", point.variation, point.analyses);
+//!     let level = &point.analyses[0].measurements[0];
+//!     assert!((level.value.clone()? - 3.0).abs() < 1e-6);
 //! }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! | To | Use |
+//! | --- | --- |
+//! | Load a file or a text | [`Session::open`], [`Session::parse`] |
+//! | Give it files from memory, limits or a dialect | [`LoadContext`] with [`Session::parse_in`] |
+//! | Run everything and keep the results | [`Session::run_all`] |
+//! | Get every row as soon as it is computed | [`Session::run`] |
+//! | Change a value | [`Session::at`], [`Session::alter`] |
+//! | Run many variants on several cores | [`Session::run_points`] with [`grid`] or [`monte_carlo`] |
+//! | Keep only what `.save` and `.print` name | [`select`] |
+//! | Write a table to a file | [`replay`] with a writer of `ohmic_results` |
+//!
+//! Tables, signals and writers are in the crate `ohmic_results`; errors, messages
+//! and [`CancelToken`](ohmic_base::CancelToken) are in `ohmic_base`.
+//!
+//! The [guide to the library](https://cyberdynecorp.github.io/ohmic/docs/library/) explains all this with
+//! complete programs, and shows how to write a device model.
+
+/// The programs in `docs/library` are tested like those of this crate.
+#[cfg(doctest)]
+mod documentation {
+    #[doc = include_str!("../../../docs/library/README.md")]
+    mod readme {}
+    #[doc = include_str!("../../../docs/library/devices.md")]
+    mod devices {}
+    #[doc = include_str!("../../../docs/library/files.md")]
+    mod files {}
+    #[doc = include_str!("../../../docs/library/loading.md")]
+    mod loading {}
+    #[doc = include_str!("../../../docs/library/running.md")]
+    mod running {}
+    #[doc = include_str!("../../../docs/library/sweeps.md")]
+    mod sweeps {}
+}
 
 mod batch;
 mod derived;
 mod device;
 mod fourier;
 mod measures;
+mod points;
 mod select;
 mod variation;
 
@@ -33,7 +70,8 @@ use std::sync::Arc;
 use derived::DerivedSink;
 pub use ohmic_base::Dialect;
 pub use ohmic_base::Random;
-use ohmic_base::{Diagnostic, SimError, SimResult, SimWarning};
+use ohmic_base::{Diagnostic, Severity, SimError, SimResult, SimWarning, SourceId, Span};
+use ohmic_circuit::code::CIRCUIT_LIMIT;
 use ohmic_circuit::{Deck, StepTarget, TEMPERATURE};
 use ohmic_device::{AnalysisSpec, DcSweep};
 use ohmic_results::{MemorySink, Observer, Progress, Run, Warnings};
@@ -54,7 +92,14 @@ pub use variation::{
     product,
 };
 
-/// A loaded netlist, ready to run. Clones can run on other threads.
+/// An analysis and its place in the netlist, if the netlist asks for it.
+pub type PlacedAnalysis = (Option<usize>, AnalysisSpec);
+
+/// A loaded netlist, ready to run.
+///
+/// It holds the compiled circuit and the text it came from, since a change of a
+/// parameter compiles that again. A clone is independent: it can be altered, and
+/// run on another thread.
 #[derive(Clone)]
 pub struct Session {
     deck: Deck,
@@ -68,10 +113,25 @@ pub struct Session {
     context: LoadContext,
     /// What [`alter`](Self::alter) changed since then.
     altered: Vec<DeviceSetting>,
+    /// See [`Variation::analyses`].
+    only: Option<Vec<usize>>,
+    versions: Arc<Versions>,
+}
+
+/// What `.alter` makes of a netlist.
+#[derive(Default)]
+struct Versions {
+    /// The netlist after each block.
+    altered: Vec<Deck>,
+    /// The kinds of analyses that any of them asks for, or the netlist itself.
+    analyses: Vec<&'static str>,
 }
 
 impl Session {
     /// Reads and compiles the netlist at `path`.
+    ///
+    /// Fails only when the file itself cannot be read. Everything else is as for
+    /// [`parse`](Self::parse).
     pub fn open(
         path: &Path,
         overrides: &[(String, f64)],
@@ -100,6 +160,27 @@ impl Session {
 
     /// Compiles netlist text. There is no session when it has errors; the
     /// diagnostics are in the second value either way.
+    ///
+    /// - `path` need not exist. Messages name it, and files that the netlist
+    ///   includes are looked for in its folder.
+    /// - `overrides` replace values of top-level `.param` statements, by
+    ///   name in lower case. The name `temper` is the temperature of the circuit in
+    ///   degrees Celsius. A name that the netlist does not have is an error.
+    ///
+    /// A `.control` script is not run. It gives a warning, and its lines are in
+    /// [`Loaded::script`].
+    ///
+    /// ```
+    /// use ohmic_session::Session;
+    ///
+    /// let netlist = "Load\n.param r=1k\nV1 a 0 5\nR1 a 0 {r}\n.op\n.end\n".to_owned();
+    /// let (session, _) = Session::parse("load.cir".into(), netlist.clone(), &[]);
+    /// assert!(session.is_some());
+    ///
+    /// let (session, loaded) = Session::parse("load.cir".into(), netlist, &[("q".into(), 2.0)]);
+    /// assert!(session.is_none());
+    /// assert_eq!(loaded.diagnostics[0].message, "the netlist has no parameter `q` to override");
+    /// ```
     #[must_use]
     pub fn parse(
         path: PathBuf,
@@ -153,34 +234,141 @@ impl Session {
         changes: Changes,
         context: LoadContext,
     ) -> (Option<Self>, Loaded) {
+        let (session, mut loaded) = Self::compile_version(source, overrides, changes, context);
+        let session = session.and_then(|session| session.with_versions(&mut loaded));
+        (session, loaded)
+    }
+
+    /// Compiles the netlist after the blocks of `.alter` that `changes` count.
+    fn compile_version(
+        source: Arc<(PathBuf, String)>,
+        overrides: Vec<(String, f64)>,
+        changes: Changes,
+        context: LoadContext,
+    ) -> (Option<Self>, Loaded) {
         let (path, text) = (source.0.clone(), source.1.clone());
         let mut loaded = ohmic_circuit::load_in(path, text, &overrides, &changes, &context);
-        let altered = Vec::new();
         let session = loaded.deck.take().map(|deck| Self {
             deck,
             source,
             overrides,
             changes,
             context,
-            altered,
+            altered: Vec::new(),
+            only: None,
+            versions: Arc::default(),
         });
         (session, loaded)
     }
 
-    /// The analyses the netlist asks for.
+    /// Compiles what every `.alter` makes of the netlist. An error in one of
+    /// them is an error of the netlist, found before anything runs.
+    fn with_versions(mut self, loaded: &mut Loaded) -> Option<Self> {
+        let mut versions = Versions::default();
+        // A script runs its own analyses on the netlist above the blocks.
+        let count = if self.changes.replace_analyses { 0 } else { self.deck.alterations.len() };
+        let mut is_complete = true;
+        // Every version stays in memory, so the limit is for all together.
+        let limit = self.context.limits.elements;
+        let mut elements = self.deck.elements;
+        for alteration in 1..=count {
+            let (version, found) = self.version(alteration, self.overrides.clone());
+            for mut diagnostic in found.diagnostics {
+                let same = |known: &Diagnostic| {
+                    (known.code, known.span) == (diagnostic.code, diagnostic.span)
+                        && known.message == diagnostic.message
+                };
+                if loaded.diagnostics.iter().any(same) {
+                    continue;
+                }
+                // The place may be far away from the block.
+                if diagnostic.severity == Severity::Error && diagnostic.help.is_none() {
+                    diagnostic.help = Some(format!("this comes with `.alter` number {alteration}"));
+                }
+                loaded.diagnostics.push(diagnostic);
+            }
+            if version.is_none() && self.context.cancel.check().is_err() {
+                return None;
+            }
+            is_complete &= version.is_some();
+            elements += version.as_ref().map_or(0, |version| version.deck.elements);
+            if elements > limit {
+                let message = format!(
+                    "the netlist and its `.alter` blocks have more than {limit} elements together"
+                );
+                let start = Span::new(SourceId(0), 0, 0);
+                loaded.diagnostics.push(Diagnostic::error(CIRCUIT_LIMIT, message, start));
+                return None;
+            }
+            versions.altered.extend(version.map(|version| version.deck));
+        }
+        for spec in std::iter::once(&self.deck).chain(&versions.altered).flat_map(|d| &d.analyses) {
+            if !versions.analyses.contains(&spec.name()) {
+                versions.analyses.push(spec.name());
+            }
+        }
+        self.versions = Arc::new(versions);
+        is_complete.then_some(self)
+    }
+
+    /// The netlist after so many `.alter` blocks, compiled with these overrides.
+    fn version(&self, alteration: usize, overrides: Vec<(String, f64)>) -> (Option<Self>, Loaded) {
+        let changes = Changes { alteration, ..self.changes.clone() };
+        let (session, loaded) = Self::compile_version(
+            Arc::clone(&self.source),
+            overrides,
+            changes,
+            self.context.clone(),
+        );
+        let versions = &self.versions;
+        (session.map(|session| Self { versions: Arc::clone(versions), ..session }), loaded)
+    }
+
+    /// The netlist above the first `.alter`, and after each of them.
+    fn decks(&self) -> impl Iterator<Item = &Deck> {
+        std::iter::once(&self.deck).chain(&self.versions.altered)
+    }
+
+    /// The analyses the netlist asks for, in the order written. Pass one of them to
+    /// [`run`](Self::run).
     #[must_use]
     pub fn analyses(&self) -> &[AnalysisSpec] {
         &self.deck.analyses
     }
 
-    /// The compiled netlist.
+    /// The compiled netlist: its circuit, parameters, and the statements that ask
+    /// for results.
     #[must_use]
     pub const fn deck(&self) -> &Deck {
         &self.deck
     }
 
-    /// Runs one analysis. Operating points, `.dc` and `.tran` get a column for
-    /// each output in [`Deck::derived`].
+    /// Runs one analysis and sends its rows to `run.sink` as they are computed.
+    ///
+    /// The `.step`, `.meas` and `.four` statements have no effect here: see
+    /// [`step_points`](Self::step_points), [`measure`](Self::measure) and
+    /// [`fourier`](Self::fourier). When the analysis fails, the sink keeps the rows
+    /// that it got before.
+    ///
+    /// Operating points, `.dc` and `.tran` get a column for each output in
+    /// [`Deck::derived`].
+    ///
+    /// ```
+    /// use ohmic_base::CancelToken;
+    /// use ohmic_results::{MemorySink, Run, Warnings};
+    /// use ohmic_session::Session;
+    ///
+    /// let netlist = "Load\nV1 a 0 5\nR1 a 0 1k\n.dc V1 0 5 1\n.end\n".to_owned();
+    /// let (session, _) = Session::parse("load.cir".into(), netlist, &[]);
+    /// let mut session = session.ok_or("the netlist has errors")?;
+    /// let sweep = session.analyses()[0].clone();
+    ///
+    /// let (mut sink, mut warnings) = (MemorySink::default(), Warnings::default());
+    /// let cancel = CancelToken::default();
+    /// session.run(&sweep, &mut Run { sink: &mut sink, observer: &mut warnings, cancel: &cancel })?;
+    /// assert_eq!(sink.into_tables()[0].rows(), 6);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn run(&mut self, analysis: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
         self.with_derived(analysis, run, |session, run| session.solve(analysis, run))
     }
@@ -231,19 +419,31 @@ impl Session {
     /// netlist can satisfy, without simulating.
     #[must_use]
     pub fn check_measures(&self) -> Vec<Diagnostic> {
-        measures::check(&self.deck)
+        let mut found: Vec<Diagnostic> = Vec::new();
+        for diagnostic in self.decks().flat_map(measures::check) {
+            if !found.contains(&diagnostic) {
+                found.push(diagnostic);
+            }
+        }
+        found
     }
 
     /// Changes a parameter of one device in the compiled circuit.
+    ///
+    /// The value of a resistor, capacitor or inductor is its parameter `r`, `c` or
+    /// `l`, and that of a source `dc`. Names are in lower case, with the path of the
+    /// subcircuit, as in `x1.r2`. A device or parameter that does not exist is an
+    /// error.
     ///
     /// Netlist expressions are not evaluated again: to change a `.param`, load
     /// the netlist with an override or use [`Variation::parameters`]. The
     /// change also holds at the points of a sweep.
     pub fn alter(&mut self, setting: &DeviceSetting) -> SimResult<()> {
         let DeviceSetting { instance, parameter, value } = setting;
+        let value = value * self.deck.size_factor(instance, parameter);
         let circuit = &mut self.deck.circuit;
         for batch in &mut circuit.batches {
-            if batch.set_parameter(instance, parameter, *value)? {
+            if batch.set_parameter(instance, parameter, value)? {
                 // Values derived from temperature may depend on the parameter.
                 batch.set_temperature(&circuit.options)?;
                 self.altered.retain(|old| (&old.instance, &old.parameter) != (instance, parameter));
@@ -254,66 +454,63 @@ impl Session {
         Err(SimError::Request(format!("there is no parameter `{parameter}` on `{instance}`")))
     }
 
-    /// The points that the `.step` statements ask for: a single nominal point
-    /// when there are none. A parameter fixed when loading is not stepped.
-    pub fn step_points(&self) -> SimResult<Vec<Variation>> {
-        self.step_points_except(|name| self.overrides.iter().any(|(given, _)| given == name))
-    }
-
-    /// Like [`step_points`](Self::step_points), without the parameters that are
-    /// `fixed`. The first statement varies fastest.
-    pub fn step_points_except(&self, fixed: impl Fn(&str) -> bool) -> SimResult<Vec<Variation>> {
-        let mut points = vec![Variation::default()];
-        for step in &self.deck.steps {
-            if matches!(&step.target, StepTarget::Parameter(name) if fixed(name)) {
-                continue;
-            }
-            let point = |value: &f64| match &step.target {
-                StepTarget::Parameter(name) => {
-                    Variation::of_parameters(vec![(name.clone(), *value)])
-                }
-                StepTarget::Device { instance, parameter } => Variation::of_device(DeviceSetting {
-                    instance: instance.clone(),
-                    parameter: (*parameter).to_owned(),
-                    value: *value,
-                }),
-            };
-            points = product(&points, &step.values.iter().map(point).collect::<Vec<_>>())?;
-        }
-        Ok(points)
-    }
-
-    /// The session at one point of a sweep. When there are parameters, the
-    /// netlist is compiled again and the second value holds what that found.
+    /// The session at one point of a sweep; this one stays as it is.
+    ///
+    /// When there are parameters, the netlist is compiled again and the second value
+    /// holds what that found. Unlike [`run_points`](Self::run_points), this gives an
+    /// unknown parameter back as an error of the netlist.
     pub fn at(&self, variation: &Variation) -> (SimResult<Self>, Option<Loaded>) {
-        let (mut session, loaded) = if variation.parameters.is_empty() {
-            (self.clone(), None)
-        } else {
+        let current = self.changes.alteration;
+        let alteration = variation.alteration.unwrap_or(current);
+        let (session, loaded) = if !variation.parameters.is_empty() {
             let overrides = variation::merged(&self.overrides, &variation.parameters);
-            let (session, loaded) = Self::compile(
-                Arc::clone(&self.source),
-                overrides,
-                self.changes.clone(),
-                self.context.clone(),
-            );
-            let Some(mut session) = session else {
-                let message = "the netlist has errors at this point".to_owned();
-                return (Err(SimError::Request(message)), Some(loaded));
+            let (session, loaded) = self.version(alteration, overrides);
+            let failure = "the netlist has errors at this point";
+            (session.ok_or(failure), Some(loaded))
+        } else if alteration == current {
+            (Ok(self.clone()), None)
+        } else {
+            let deck = alteration.checked_sub(1).and_then(|block| self.versions.altered.get(block));
+            let changes = Changes { alteration, ..self.changes.clone() };
+            let session = |deck: &Deck| Self {
+                deck: deck.clone(),
+                source: Arc::clone(&self.source),
+                overrides: self.overrides.clone(),
+                changes,
+                context: self.context.clone(),
+                altered: Vec::new(),
+                only: None,
+                versions: Arc::clone(&self.versions),
             };
-            let again = self.altered.iter().try_for_each(|setting| session.alter(setting));
-            if let Err(error) = again {
-                return (Err(error), Some(loaded));
-            }
-            (session, Some(loaded))
+            (deck.map(session).ok_or("the netlist has no such `.alter` block"), None)
         };
-        let altered = variation.devices.iter().try_for_each(|setting| session.alter(setting));
-        (altered.map(|()| session), loaded)
+        let result = session.map_err(|message| SimError::Request(message.to_owned()));
+        let result = result.and_then(|mut session| {
+            // One that is not new has these already.
+            if session.altered.is_empty() {
+                self.altered.iter().try_for_each(|setting| session.alter(setting))?;
+            }
+            session.only.clone_from(&variation.analyses);
+            variation.devices.iter().try_for_each(|setting| session.alter(setting))?;
+            Ok(session)
+        });
+        (result, loaded)
     }
 
-    /// Runs the selected analyses at every `.step` point and keeps all results.
+    /// Runs the selected analyses at every point of the netlist and keeps all results.
+    ///
+    /// Without a sweep there is one point. An analysis that fails has its error in
+    /// [`AnalysisOutcome::error`], and [`PointOutcome::failure`] finds the first one of a
+    /// point. This itself fails only when the request makes no sense, as when
+    /// the netlist asks for no analysis.
+    ///
+    /// For results that may not fit into memory, use
+    /// [`run_points`](Self::run_points) or [`run`](Self::run).
     pub fn run_all(&self, settings: &BatchSettings<'_>) -> SimResult<Vec<PointOutcome>> {
         let mut outcomes = Vec::new();
-        self.run_points(&self.step_points()?, settings, |outcome| {
+        let mut points = self.step_points()?;
+        self.retain_needed(&mut points, settings.analyses)?;
+        self.run_points(&points, settings, |outcome| {
             outcomes.push(outcome);
             Ok(())
         })?;
@@ -328,6 +525,26 @@ impl Session {
     /// delivered with its error and does not stop the others; an error from
     /// `deliver` does. Unknown analyses and parameters are errors before
     /// anything runs.
+    ///
+    /// ```
+    /// use ohmic_base::CancelToken;
+    /// use ohmic_session::{BatchSettings, Session, grid};
+    ///
+    /// let netlist = "Load\n.param r=1k\nV1 a 0 6\nR1 a 0 {r}\n.op\n\
+    ///                .meas op current find i(v1)\n.end\n";
+    /// let (session, _) = Session::parse("load.cir".into(), netlist.to_owned(), &[]);
+    /// let session = session.ok_or("the netlist has errors")?;
+    ///
+    /// let points = grid(&[("r".to_owned(), vec![1e3, 2e3, 3e3])])?;
+    /// let cancel = CancelToken::default();
+    /// let mut currents = Vec::new();
+    /// session.run_points(&points, &BatchSettings::new(&cancel), |outcome| {
+    ///     currents.push(outcome.analyses[0].measurements[0].value.clone());
+    ///     Ok(())
+    /// })?;
+    /// assert!((currents[2].clone()? + 2e-3).abs() < 1e-9);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn run_points(
         &self,
         points: &[Variation],
@@ -352,11 +569,16 @@ impl Session {
 
     /// A parameter that the netlist does not define would change nothing.
     fn check_parameters(&self, points: &[Variation]) -> SimResult<()> {
-        let stepped = |name: &str| {
-            let mut targets = self.deck.steps.iter().map(|step| &step.target);
-            targets.any(|target| matches!(target, StepTarget::Parameter(step) if step == name))
+        let is_stepped = |deck: &Deck, name: &str| {
+            let steps = deck.steps.iter().map(|step| &step.target);
+            let sweeps = deck.sweeps.iter().flat_map(|sweep| &sweep.targets);
+            steps
+                .chain(sweeps)
+                .any(|target| matches!(target, StepTarget::Parameter(step) if step == name))
         };
-        let known = |name: &str| self.deck.parameters.contains_key(name) || stepped(name);
+        let known = |name: &str| {
+            self.decks().any(|deck| deck.parameters.contains_key(name) || is_stepped(deck, name))
+        };
         let mut names = points.iter().flat_map(|point| &point.parameters);
         match names.find(|(name, _)| !known(name)) {
             Some((name, _)) => {
@@ -366,29 +588,60 @@ impl Session {
         }
     }
 
-    /// The analyses with these names, in netlist order. No names means all.
+    /// The analyses with these names, in netlist order. No names means all. At
+    /// a point of a sweep these are the ones that run there.
     pub fn selected(&self, names: &[String]) -> SimResult<Vec<AnalysisSpec>> {
-        let written = &self.deck.analyses;
-        if names.is_empty() {
-            return if written.is_empty() {
-                Err(SimError::Request("the netlist asks for no analysis".to_owned()))
-            } else {
-                Ok(written.clone())
-            };
-        }
-        let mut chosen: Vec<AnalysisSpec> =
-            written.iter().filter(|spec| names.iter().any(|n| n == spec.name())).cloned().collect();
-        for name in names {
-            if chosen.iter().any(|spec| spec.name() == name) {
-                continue;
+        self.check_names(names)?;
+        let runs = |place| self.only.as_ref().is_none_or(|only| is_among(only, place));
+        let chosen = self.chosen_from(&self.deck, names).into_iter();
+        Ok(chosen.filter(|(place, _)| runs(*place)).map(|(_, spec)| spec).collect())
+    }
+
+    /// The analyses with these names, each with its place in the netlist. An
+    /// operating point that the netlist does not ask for has none. There is a
+    /// list for the netlist above the first `.alter`, and one after each.
+    pub fn chosen(&self, names: &[String]) -> SimResult<Vec<Vec<PlacedAnalysis>>> {
+        self.check_names(names)?;
+        Ok(self.decks().map(|deck| self.chosen_from(deck, names)).collect())
+    }
+
+    /// The names of the analyses of the netlist, and of those that only an
+    /// `.alter` block asks for.
+    #[must_use]
+    pub fn analysis_names(&self) -> Vec<&'static str> {
+        let written = self.deck.analyses.iter().map(AnalysisSpec::name);
+        let mut names: Vec<&'static str> = written.collect();
+        for name in &self.versions.analyses {
+            if !names.contains(name) {
+                names.push(name);
             }
-            // The operating point is the one analysis that needs no settings.
-            if name != "op" {
-                return Err(SimError::Request(format!("the netlist has no `.{name}` analysis")));
-            }
-            chosen.insert(0, AnalysisSpec::Op);
         }
-        Ok(chosen)
+        names
+    }
+
+    /// The operating point is the one analysis that needs no settings, so it
+    /// need not be in the netlist.
+    fn check_names(&self, names: &[String]) -> SimResult<()> {
+        let known = &self.versions.analyses;
+        let unknown = names.iter().find(|name| *name != "op" && !known.contains(&name.as_str()));
+        Err(SimError::Request(match unknown {
+            Some(name) => format!("the netlist has no `.{name}` analysis"),
+            None if names.is_empty() && known.is_empty() => {
+                "the netlist asks for no analysis".to_owned()
+            }
+            None => return Ok(()),
+        }))
+    }
+
+    fn chosen_from(&self, deck: &Deck, names: &[String]) -> Vec<PlacedAnalysis> {
+        let is_named = |name: &str| names.iter().any(|named| named == name);
+        let written = deck.analyses.iter().enumerate();
+        let written = written.filter(|(_, spec)| names.is_empty() || is_named(spec.name()));
+        let mut chosen: Vec<_> = written.map(|(place, spec)| (Some(place), spec.clone())).collect();
+        if is_named("op") && !self.versions.analyses.contains(&"op") {
+            chosen.insert(0, (None, AnalysisSpec::Op));
+        }
+        chosen
     }
 
     fn run_point(
@@ -453,6 +706,12 @@ impl Session {
         }
         Ok(())
     }
+}
+
+/// Whether the analysis at `place` is in a list of places. One without a place
+/// runs everywhere.
+fn is_among(places: &[usize], place: Option<usize>) -> bool {
+    place.is_none_or(|place| places.contains(&place))
 }
 
 /// Passes the progress of one analysis on to the observer of its batch, and

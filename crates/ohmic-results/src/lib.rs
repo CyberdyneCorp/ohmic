@@ -4,6 +4,26 @@
 //! [`RawWriter`] and [`CsvWriter`] store them, [`FilterSink`] selects columns
 //! and [`TeeSink`] sends them to several places. [`Signal`] turns a name such
 //! as `vdb(out)` into numbers, and [`Decimator`] thins a long column for display.
+//!
+//! The crate `ohmic_session` makes these tables. This is how to read one:
+//!
+//! ```
+//! use ohmic_results::{Quantity, Signal, Table, TableInfo, Variable, interpolate};
+//!
+//! # let variable = |name: &str, quantity| Variable { name: name.to_owned(), quantity };
+//! # let info = TableInfo {
+//! #     analysis: "tran",
+//! #     title: String::new(),
+//! #     complex: false,
+//! #     variables: vec![variable("time", Quantity::Time), variable("v(out)", Quantity::Voltage)],
+//! # };
+//! # let table = Table { info, columns: vec![vec![0.0, 1.0, 3.0], vec![0.0, 5.0, 9.0]], complete: true };
+//! let time = table.scale().ok_or("this table has no scale")?;
+//! let output = Signal::resolve(&table.info, "v(out)")?.values(&table);
+//! assert_eq!(output, [0.0, 5.0, 9.0]);
+//! assert_eq!(interpolate(&time, &output, 2.0), Some(7.0));
+//! # Ok::<(), String>(())
+//! ```
 
 use ohmic_base::{CancelToken, SimError, SimResult, SimWarning};
 
@@ -39,6 +59,10 @@ pub const SHOOTING: [&str; 3] = ["pss", "pssfreq", "pssinfo"];
 /// two tones, with one tone the waveforms over one period, and the estimated
 /// errors, which are single values.
 pub const BALANCE: [&str; 3] = ["hb", "hbtime", "hberror"];
+
+/// The analysis names of the tables of `.pnoise`: the densities by frequency, and
+/// single values such as the totals.
+pub const PERIODIC_NOISE: [&str; 2] = ["pnoise", "pnoiseinfo"];
 
 /// What a column measures, which sets its unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -114,13 +138,13 @@ pub struct TableInfo {
 impl TableInfo {
     /// Whether the first column is the scale the others depend on. Operating
     /// points, transfer functions, poles and zeros, integrated noise,
-    /// sensitivities at DC and the quality of a periodic state are single points without one.
+    /// sensitivities at DC, and what summarises a periodic state or its noise, are single points without one.
     #[must_use]
     pub fn has_scale(&self) -> bool {
         let Some(first) = self.variables.first() else { return false };
         match self.analysis {
             "op" | "tf" | "pz" | raw::INTEGRATED_NOISE => false,
-            name if name == SHOOTING[2] || name == BALANCE[2] => false,
+            name if [SHOOTING[2], BALANCE[2], PERIODIC_NOISE[1]].contains(&name) => false,
             "sens" => first.quantity == Quantity::Frequency,
             _ => true,
         }
@@ -134,6 +158,7 @@ impl TableInfo {
             name if DISTORTION.contains(&name) => "disto",
             name if SHOOTING.contains(&name) => SHOOTING[0],
             name if BALANCE.contains(&name) => BALANCE[0],
+            name if PERIODIC_NOISE.contains(&name) => PERIODIC_NOISE[0],
             name => name,
         }
     }
@@ -175,7 +200,11 @@ impl TableInfo {
     }
 }
 
-/// Receives rows while an analysis runs.
+/// Receives rows while an analysis runs. An error from any of its functions ends the
+/// analysis, so a sink can also stop one that has shown enough.
+///
+/// The [guide to the library](https://cyberdynecorp.github.io/ohmic/docs/library/running/#rows-while-they-are-computed)
+/// has an example.
 pub trait ResultSink: Send {
     /// Starts a table.
     fn begin(&mut self, info: &TableInfo) -> SimResult<()>;
@@ -278,7 +307,8 @@ impl Observer for Warnings {
     }
 }
 
-/// Where an analysis sends its output and how it can be stopped.
+/// Where an analysis sends its output and how it can be stopped. For results in
+/// memory, take a [`MemorySink`] and [`Warnings`].
 pub struct Run<'a> {
     /// Receives the rows.
     pub sink: &'a mut dyn ResultSink,
@@ -289,6 +319,9 @@ pub struct Run<'a> {
 }
 
 /// A complete or partial table held in memory, stored by column.
+///
+/// [`Signal`] finds a column by a name such as `v(out)` and takes complex values
+/// apart, so that you need not know how they are stored.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Table {
     /// What the columns are.

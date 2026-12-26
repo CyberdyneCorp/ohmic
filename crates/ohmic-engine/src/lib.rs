@@ -7,6 +7,7 @@
 
 mod ac;
 mod batch;
+mod blocks;
 mod breakpoints;
 mod curvature;
 mod dc;
@@ -28,6 +29,7 @@ mod output;
 mod pencil;
 mod pseudo;
 mod pz;
+mod refined;
 mod sens;
 mod solver;
 mod sp;

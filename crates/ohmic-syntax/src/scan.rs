@@ -6,16 +6,12 @@ use ohmic_base::{Diagnostic, Dialect};
 
 use crate::card::Card;
 use crate::code;
-use crate::expr::{Expr, Function, Origin, parse_condition, parse_prefix};
+use crate::expr::{Expr, Function, Origin, Purpose, parse_braced, parse_prefix};
 use crate::statement::{Arg, Definition, Group, Key, Value, Word};
 
 /// How deeply parentheses may nest outside expressions. No statement needs
 /// more than two levels.
 const MAX_GROUPS: usize = 8;
-
-/// Functions that ngspice also reads as a value without braces, as in
-/// `vto=agauss(0.7, 0.1, 3)`.
-const DRAWS: [&str; 5] = ["agauss", "gauss", "aunif", "unif", "limit"];
 
 /// Functions around a node or element that name a signal.
 const SIGNALS: [&str; 19] = [
@@ -23,12 +19,17 @@ const SIGNALS: [&str; 19] = [
     "re", "real", "imag", "vg",
 ];
 
+/// The word before a function of the Laplace variable.
+const LAPLACE: &str = "laplace";
+
 /// A position in the text of a card. It always rests on something other than
 /// space.
 pub(crate) struct Scanner<'a> {
     card: &'a Card,
     at: usize,
     depth: usize,
+    /// What the expressions that come next are for.
+    purpose: Purpose,
     warnings: Vec<Diagnostic>,
 }
 
@@ -36,7 +37,8 @@ type Scanned<T> = Result<T, Diagnostic>;
 
 impl<'a> Scanner<'a> {
     pub(crate) fn new(card: &'a Card, at: usize) -> Self {
-        let mut scanner = Self { card, at, depth: 0, warnings: Vec::new() };
+        let mut scanner =
+            Self { card, at, depth: 0, purpose: Purpose::Value, warnings: Vec::new() };
         scanner.skip_space();
         scanner
     }
@@ -245,18 +247,9 @@ impl<'a> Scanner<'a> {
         if self.at_end() {
             return Err(self.error(code::BAD_ASSIGNMENT, "a value is missing here"));
         }
-        let (expr, end) = parse_prefix(self.card.text(), self.at, &Origin::Card(self.card))?;
+        let origin = Origin::Card(self.card);
+        let (expr, end) = parse_prefix(self.card.text(), self.at, &origin, self.purpose)?;
         self.at = end;
-        Ok(expr)
-    }
-
-    /// One function call, up to its closing parenthesis.
-    fn call(&mut self) -> Scanned<Expr> {
-        let end = self.at + matching(self.rest(), b'(', b')').unwrap_or(self.rest().len());
-        let text = &self.card.text()[..end];
-        let (expr, stop) = parse_prefix(text, self.at, &Origin::Card(self.card))?;
-        self.at = stop;
-        self.skip_space();
         Ok(expr)
     }
 
@@ -265,9 +258,8 @@ impl<'a> Scanner<'a> {
         if self.at_end() {
             return Err(self.error(code::BAD_ASSIGNMENT, "a condition is missing here"));
         }
-        let (expr, end) = parse_condition(self.card.text(), self.at, &Origin::Card(self.card))?;
-        self.at = end;
-        Ok(expr)
+        self.purpose = Purpose::Condition;
+        self.expression()
     }
 
     pub(crate) fn error(&self, code: &'static str, message: &str) -> Diagnostic {
@@ -290,7 +282,12 @@ impl<'a> Scanner<'a> {
                 self.misplaced_equals(&args)?;
                 continue;
             }
-            match self.arg(expressions)? {
+            if follows_laplace(&args) {
+                self.purpose = Purpose::Transfer;
+            }
+            let arg = self.arg(expressions)?;
+            self.purpose = Purpose::Value;
+            match arg {
                 Some(arg) => args.push(arg),
                 None => return Ok(args),
             }
@@ -315,7 +312,7 @@ impl<'a> Scanner<'a> {
     /// nothing.
     fn misplaced_equals(&mut self, args: &[Arg]) -> Scanned<()> {
         if let [.., Arg::Value(Value::Word(table)), Arg::Value(Value::Expr(_))] = args
-            && matches!(&*table.text, "table" | "laplace" | "freq" | "chebyshev")
+            && matches!(&*table.text, "table" | LAPLACE | "freq" | "chebyshev")
         {
             self.take('=');
             return Ok(());
@@ -350,6 +347,9 @@ impl<'a> Scanner<'a> {
 
     fn assignment(&mut self, key: Key, expressions: &[&str]) -> Scanned<Arg> {
         self.expect_equals(&key.name)?;
+        if key.name.text == LAPLACE {
+            self.purpose = Purpose::Transfer;
+        }
         if key.arguments.is_empty() && expressions.contains(&key.name.text.as_str()) {
             let expr = self.expression()?;
             return Ok(Arg::Assign(key, vec![Value::Expr(Arc::new(expr))]));
@@ -361,6 +361,9 @@ impl<'a> Scanner<'a> {
                 self.take(',');
             }
             return Ok(Arg::Assign(key, values));
+        }
+        if let Some(value) = self.grouped_operand() {
+            return Ok(Arg::Assign(key, vec![value]));
         }
         if self.take('(') {
             while !self.take(')') {
@@ -409,6 +412,12 @@ impl<'a> Scanner<'a> {
     fn assigned_value(&mut self, key: &Key) -> Scanned<Value> {
         match self.peek() {
             Some('\'' | '"' | '{') => return self.quoted(),
+            // The inner one of `r=((l+dl)/w)`.
+            Some('(') => {
+                if let Some(value) = self.call_or_product(self.at) {
+                    return Ok(value);
+                }
+            }
             None | Some('=' | ',' | ')') => {
                 let message = format!("`{}` needs a value after its `=`", key.name.text);
                 return Err(self.error(code::BAD_ASSIGNMENT, &message));
@@ -424,9 +433,12 @@ impl<'a> Scanner<'a> {
         // In `level=4(is=1f` the parenthesis starts a group of its own.
         let grouped =
             self.peek() == Some('(') && self.card.dialect().parse_number(&word.text).is_some();
-        if glued && self.peek() == Some('(') && DRAWS.contains(&word.text.as_str()) {
-            self.at = start;
-            return Ok(Value::Expr(Arc::new(self.call()?)));
+        if glued
+            && !grouped
+            && self.peek() == Some('(')
+            && let Some(value) = self.call_or_product(start)
+        {
+            return Ok(value);
         }
         if glued && !grouped && matches!(self.peek(), Some('(' | '{' | '\'' | '"')) {
             return Err(self
@@ -447,6 +459,42 @@ impl<'a> Scanner<'a> {
         let span = self.card.span(start..start + length);
         let expr = Expr::parse_as(self.card.dialect(), text, span).ok()?;
         Some(Value::Expr(Arc::new(expr)))
+    }
+
+    /// Reads `r=rs*(l/w)` or `vto=agauss(0.7, 0.1, 3)` from `start` on, as
+    /// ngspice does: spaces may only stand inside the parentheses. `None` when
+    /// the text is not one expression.
+    fn call_or_product(&mut self, start: usize) -> Option<Value> {
+        let rest = &self.card.text()[start..];
+        let mut depth = 0_usize;
+        let ends_here = |(_, c): &(usize, char)| {
+            match c {
+                '(' => depth += 1,
+                ')' if depth > 0 => depth -= 1,
+                _ => return depth == 0 && ends_word(*c),
+            }
+            false
+        };
+        let length = rest.char_indices().find(ends_here).map_or(rest.len(), |(at, _)| at);
+        let text = &self.card.text()[..start + length];
+        let origin = Origin::Card(self.card);
+        let (expr, stop) = parse_prefix(text, start, &origin, self.purpose).ok()?;
+        if stop < text.len() {
+            return None;
+        }
+        self.at = stop;
+        self.skip_space();
+        Some(Value::Expr(Arc::new(expr)))
+    }
+
+    /// Reads `(l+dl)*rs`, where the parenthesis does not start a list of values.
+    fn grouped_operand(&mut self) -> Option<Value> {
+        if self.peek() != Some('(') {
+            return None;
+        }
+        let after = self.at + matching(self.rest(), b'(', b')')?;
+        let is_operand = self.card.text()[after..].starts_with(|c| "*/%+-^?<>&|".contains(c));
+        is_operand.then(|| self.call_or_product(self.at)).flatten()
     }
 
     fn group(&mut self, name: Option<Word>, start: usize) -> Scanned<Arg> {
@@ -489,7 +537,8 @@ impl<'a> Scanner<'a> {
             // expression from reading on after it.
             let inside = &self.card.text()[..end - 1];
             let origin = Origin::Card(self.card);
-            let (expr, stop) = parse_prefix(inside, open + 1, &origin)?;
+            let parse = if rest.starts_with('{') { parse_braced } else { parse_prefix };
+            let (expr, stop) = parse(inside, open + 1, &origin, self.purpose)?;
             if stop < inside.len() {
                 self.at = stop;
                 return Err(self.error(code::EXPRESSION_SYNTAX, "expected an operator here"));
@@ -543,6 +592,12 @@ impl<'a> Scanner<'a> {
     fn skip_space(&mut self) {
         self.at += self.rest().len() - self.rest().trim_start().len();
     }
+}
+
+/// Whether the next argument is the function in `LAPLACE {input} = {function}`.
+fn follows_laplace(args: &[Arg]) -> bool {
+    matches!(args, [.., Arg::Value(Value::Word(word)), Arg::Value(Value::Expr(_))]
+        if word.text == LAPLACE)
 }
 
 fn ends_word(c: char) -> bool {

@@ -7,7 +7,7 @@ follows the job while it runs, and fetches the results as JSON, CSV or a raw fil
 ohmic serve
 ```
 
-The server listens on `http://127.0.0.1:8088`, which only this computer can reach. Ctrl+C stops it:
+The server listens on `http://127.0.0.1:8088`, which only this computer can reach. `--port 9000` takes another port, and `--port 0` any free one, which the first message names. Ctrl+C stops it:
 running jobs are cancelled, and results are gone, because the server keeps them in memory only.
 
 ## A first job
@@ -198,7 +198,7 @@ The server treats every netlist as if a stranger wrote it.
 | Time that results are kept | 3600 s | `--keep-seconds` |
 | Size of a request | 4096 KiB | `--max-request-kib` |
 | Unknowns of a circuit | 50,000 | `--max-unknowns` |
-| Points of a `.step` sweep | 1000 | `--max-points` |
+| Points of `.step`, `sweep` and `.alter` | 1000 | `--max-points` |
 | Results of one job | 256 MiB | `--max-job-mib` |
 | Results of all jobs | 1024 MiB | `--max-total-mib` |
 

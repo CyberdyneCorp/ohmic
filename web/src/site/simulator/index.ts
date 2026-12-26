@@ -51,6 +51,8 @@ export class SimulatorView {
       button("Examples", () => void this.#examples.show()),
       button("Copy link", async () => this.#copyLink(await this.#bench)),
       button("Keys", () => keys.showModal(), "tools-keys"),
+      // Beside the simulator, so that the circuit stays open.
+      h("a", { class: "button", href: `${import.meta.env.BASE_URL}docs/`, target: "_blank" }, "Docs"),
       this.#liveSwitch(),
       this.#lamp,
       this.#notice,

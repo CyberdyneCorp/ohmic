@@ -13,7 +13,8 @@ fn check(text: &str, code: &str, marked: &str) {
 #[test]
 fn elements() {
     for (text, code, marked) in [
-        ("Z1 a 0 0 mm", "E0601", "Z1"),
+        ("Z1 a 0 0 mm", "E0606", "mm"),
+        ("Y1 a 0 b 0 mm", "E0601", "Y1"),
         ("1a a 0 1", "E0601", "1a"),
         ("R2 a", "E0602", "R2 a"),
         ("R2 a 0", "E0602", "R2 a 0"),
@@ -44,7 +45,7 @@ fn elements() {
         ("B1 a 0 i=v(zz)", "E0615", "v"),
         ("E1 a 0 zz 0 1", "E0615", "zz"),
         ("R1 a 0 2", "E0611", "R1 a 0 1"),
-        ("E1 a 0 laplace {v(a)} {1}", "E0613", "E1 a 0 laplace {v(a)} {1}"),
+        ("E1 a 0 freq {v(a)} {1}", "E0613", "E1 a 0 freq {v(a)} {1}"),
         ("V2 a 0 sound(1 2)", "E0613", "sound"),
         ("V2 a 0 trnoise(0 0 0 0 1)", "W0602", "trnoise"),
         ("V2 a 0 trnoise(1 -1n)", "E0605", "trnoise"),
@@ -57,7 +58,7 @@ fn elements() {
         ("V2 a 0 pwl(0 0 1 0) r=0.5", "E0605", "pwl"),
         ("V2 a 0 pwl(0 0 0 1)", "W0602", "pwl"),
         ("V2 a 0 sffm(0 1 1 5 1)", "W0602", "sffm"),
-        ("C2 a 0 {v(a)}", "E0208", "v"),
+        ("L2 a 0 {v(a)}", "E0208", "v"),
         ("R2 a 0 {v(a)} l=1u", "E0603", "l"),
         ("R2 a 0 {zz}", "E0203", "zz"),
         ("R2 a 0 {1/0}", "E0206", "/"),

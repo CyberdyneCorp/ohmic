@@ -353,11 +353,11 @@ impl DeviceModel for Jfet {
         let drive = vgs.max(vgd) - self.law.threshold;
         let gm = channel.slope[0] + channel.slope[1];
         let beta = self.law.gain * (1.0 + self.law.modulation * vds);
-        let conductance = self.card.noise.conductance(gm, beta, drive, vds);
+        let conductance = self.card.noise.conductance(gm, beta, drive, vds / drive);
         list.white("thermal_channel", self.channel_ends, thermal * conductance);
         let each = (channel.value / self.multiplier).abs();
         let density = self.multiplier * self.card.flicker * each.powf(self.card.flicker_exponent);
-        list.flicker(self.channel_ends, density, 1.0);
+        list.flicker(self.channel_ends, channel.value, density, 1.0);
     }
 
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {

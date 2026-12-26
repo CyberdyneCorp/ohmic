@@ -84,6 +84,12 @@ const ANALYSES: Row[] = [
     ".hb ${1k} ${10}",
   ],
   [
+    "pnoise",
+    ".pnoise v(out[,ref]) [V1] dec|oct|lin points start stop fund= [settle=] [points=] [iterations=] [tolerance=] [harmonic=] [input=] [osc=node] [uic]",
+    "Noise around a periodic steady state, folded from all harmonics, or the phase noise of an oscillator with osc.",
+    ".pnoise v(${out}) dec ${10} ${1k} ${1meg} fund=${1meg}",
+  ],
+  [
     "step",
     ".step [dec|oct] param name start stop increment|points  or  param name list values",
     "Repeats all analyses for several values of a parameter, a source, R, C, L or temp.",
@@ -146,7 +152,7 @@ const FILES: Row[] = [
   [
     "include inc incl",
     ".include file",
-    "Inserts a file. It must be one of the tabs, named by its path.",
+    "Inserts a file. In the simulator of the page it must be one of the tabs, named by its path.",
     ".include ${file}",
   ],
   [
@@ -188,9 +194,18 @@ export const COMMANDS: readonly CommandReference[] = GROUPS.flatMap(([group, row
   }),
 );
 
-/** What Ohmic knows but this page cannot do. Completion does not offer these. */
-const ELSEWHERE: readonly CommandReference[] = (
+/** What only netlists of HSPICE have, or this page cannot do. Completion does not offer these. */
+export const ELSEWHERE: readonly CommandReference[] = (
   [
+    [
+      "data",
+      ".data table parameter ... value ... .enddata",
+      "HSPICE: rows of parameter values, for .tran 1n 1u sweep data=table.",
+      "",
+    ],
+    ["enddata", ".enddata", "Ends a .data table.", ""],
+    ["alter", ".alter [title]", "HSPICE: runs the netlist again with the statements that follow in its place.", ""],
+    ["del", ".del lib file section", "HSPICE: takes back a .lib of the netlist, inside .alter.", ""],
     ["control", ".control ... .endc", "A script. Only the command line program runs scripts, not this page.", ""],
     ["endc", ".endc", "Ends a .control script.", ""],
     [
@@ -234,7 +249,11 @@ export const OPTIONS: [name: string, initial: string, summary: string][] = [
   ["itl4", "100", "Iterations for a time step"],
   ["method", "trap", "Integration method: trap or gear"],
   ["maxord", "2", "Highest order of integration, up to 6 with gear"],
-  ["moscharge", "meyer", "Gate charge of level 1 MOS transistors: meyer or conserving"],
+  ["moscharge", "meyer", "Gate charge of MESFETs and MOS levels 1 to 3: meyer or conserving"],
+  ["scale", "1", "Factor on the sizes of transistors, resistors, capacitors and diodes"],
   ["temp", "27", "Circuit temperature in degrees Celsius"],
   ["tnom", "27", "Temperature at which model parameters hold"],
+  ["wnflag", "0", "With 1, the bin of a BSIM4 transistor follows from w/nf"],
+  ["seed", "1", "What random values start from: a whole number"],
+  ["dialect", "ngspice", "The language of the netlist: ngspice, hspice, pspice or ltspice"],
 ];

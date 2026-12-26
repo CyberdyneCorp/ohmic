@@ -1,0 +1,32 @@
+* MESFETs of both polarities: static, small-signal and noise.
+vd d 0 2
+vg g 0 -0.5 ac 1
+z1 d g 0 mn area=2 m=2
+z2 e g 0 mo
+ve e 0 2
+vx x 0 -2
+vy y 0 0.3
+z3 x y 0 mp
+.model mn nmf vto=-1.3 beta=1m b=0.6 alpha=3 lambda=0.05 cgs=2p cgd=0.5p pb=0.8 is=1e-13 rd=5 rs=3
+.model mo nmf
+.model mp pmf vto=-1.8 beta=2m b=0 lambda=0.02 cgs=1p cgd=0.2p
+*? vg=-0.5 : i(vd) i(ve) i(vx)
+*= -0.001896709 -0.0038793103 0.00468
+*? vd=0.3 vx=-0.3 : i(vd) i(vg) i(vx)
+*= -0.0011453542 6.4187604e-12 0.002209176
+*? vd=-0.4 vx=0.4 ve=-0.4 : i(vd) i(ve) i(vx)
+*= 0.0026460359 0.003481406 -0.0044076271
+*? vg=0.6 : i(vd) i(vg)
+*= -0.0073700521 -0.0035868516
+*? vg=-3 : i(vd) i(vg)
+*= -1.0400125e-11 2.482e-11
+*? temp=125 vg=0.6 : i(vd) i(vg)
+*= -0.0073700521 -0.0035868516
+*? vg=-0.5 ac=1e6 : im(i(vg)) im(i(vd)) re(i(vd))
+*= -5.1745101e-05 1.2928697e-05 -0.0039683069
+*? vg=0.4 vd=0.2 ac=1e6 : im(i(vg)) im(i(vd))
+*= -9.4255135e-05 3.0043578e-05
+*? vg=-1.2 vd=-0.4 ac=1e6 : im(i(vg)) im(i(vd))
+*= -4.7871544e-05 3.2513116e-05
+*? vg=-4 vd=5 ac=1e6 : im(i(vg)) im(i(vd))
+*= -1.2608966e-05 1.2552501e-05

@@ -32,11 +32,12 @@ const REFUSED: &[(&str, &str, &str)] = &[
     ("s1", "s1 a 0 b 0 sm on off\n.model sm sw", "off"),
     ("s1", "s1 a 0 b 0 sm\n.model sm sw ron=0", "ron"),
     ("d1", "d1 a 0", "model"),
-    ("d1", "d1 a 0 dm\n.model dm d level=3", "level"),
+    ("d1", "d1 a 0 dm\n.model dm d level=2", "level"),
     ("d1", "d1 a 0 dm\n.model dm d foo=3", "foo"),
     ("d1", "d1 a 0 dm thermal=1\n.model dm d rth0=3", "thermal"),
     ("d1", "d1 a 0 dm\n.model dm d m=1", "m"),
     ("d1", "d1 a 0 dm\n.model dm d is=0", "is"),
+    ("d1", "d1 a 0 dm\n.model dm d level=3 lm=1u wm=1u", "lm"),
     ("d1", "d1 a 0 dm foo=3\n.model dm d", "foo"),
     ("d1", "d1 a 0 dm temp=2000\n.model dm d", "potential"),
     ("q1", "q1 a b 0 qm\n.model qm d", "npn"),
@@ -49,9 +50,19 @@ const REFUSED: &[(&str, &str, &str)] = &[
     ("j1", "j1 a b 0 jm\n.model jm njf level=2", "level"),
     ("j1", "j1 a b 0 jm\n.model jm njf foo=2", "foo"),
     ("j1", "j1 a b 0 jm foo=1\n.model jm njf", "foo"),
+    ("z1", "z1 a b 0 zm\n.model zm nmf level=2", "level"),
+    ("z1", "z1 a b 0 zm\n.model zm nmf pb=0.4", "pb"),
+    ("z1", "z1 a b 0 zm\n.model zm nmf alpha=0", "alpha"),
+    ("z1", "z1 a b 0 zm\n.model zm njf", "nmf"),
+    ("z1", "z1 a b 0 zm temp=50\n.model zm nmf", "temp"),
     ("m1", "m1 a b 0 0 mm\n.model mm nmos level=7", "8 or 49 for BSIM3, or 14 or 54 for BSIM4"),
     ("m1", "m1 a b 0 0 mm\n.model mm nmos vth0=0.5", "without `level` is level 1"),
     ("m1", "m1 a b 0 0 mm\n.model mm nmos theta=1", "theta"),
+    ("m1", "m1 a b 0 0 mm\n.model mm nmos level=2 tox=0", "tox"),
+    ("m1", "m1 a b 0 0 mm\n.model mm nmos level=2 neff=0", "neff"),
+    ("m1", "m1 a b 0 0 mm\n.model mm nmos level=2 delvto=1", "delvto"),
+    ("m1", "m1 a b 0 0 mm\n.model mm nmos level=3 foo=1", "foo"),
+    ("m1", "m1 a b 0 0 mm w=1u\n.model mm nmos level=3 wd=0.5u", "width"),
     ("m1", "m1 a b 0 0 mm\n.model mm nmos tox=10n nsub=1e9", "nsub"),
     ("m1", "m1 a b 0 0 mm l=1u\n.model mm nmos ld=0.5u", "length"),
     ("m1", "m1 a b 0 0 mm foo=1\n.model mm nmos", "foo"),
@@ -141,4 +152,24 @@ fn parameters_without_an_effect_are_warnings_once_for_each_model() {
         ]
     );
     assert!(warnings[1].message.contains("ratings"), "{}", warnings[1].message);
+}
+
+/// ngspice does not say that these sizes do nothing.
+#[test]
+fn sizes_of_a_diode_that_do_not_count_are_warnings() {
+    for (level, size, expected) in [
+        (1, "w=1u l=1u", &["w", "l"][..]),
+        (3, "w=1u", &["w"]),
+        (3, "l=1u", &["l"]),
+        (3, "w=1u l=1u", &[]),
+        (1, "area=2 pj=1", &[]),
+    ] {
+        let mut deck = Deck::parse(&format!("d1 a 0 dm {size}\n.model dm d level={level}"));
+        let mut warnings = Vec::new();
+        ohmic_models::build(&deck.elements, &Default::default(), &mut deck.layout, &mut warnings)
+            .unwrap();
+        let mut found: Vec<_> = warnings.iter().map(|warning| &*warning.parameter).collect();
+        found.sort_unstable_by_key(|name| expected.iter().position(|known| known == name));
+        assert_eq!(found, expected, "level {level}: {size}");
+    }
 }

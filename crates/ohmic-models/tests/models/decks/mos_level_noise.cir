@@ -1,0 +1,19 @@
+* Noise of the channel of MOS levels 2 and 3, by every flicker law.
+vdd p 0 1 ac 1
+vg g 0 2
+r1 p a 5k noisy=0
+m1 a g 0 0 m1 w=20u l=2u
+r2 p b 5k noisy=0
+m2 b g 0 0 m2 w=20u l=2u
+r3 p c 5k noisy=0
+m3 c g 0 0 m3 w=20u l=2u m=2
+r4 p d 5k noisy=0
+m4 d g 0 0 m4 w=20u l=2u
+.model m1 nmos level=2 vto=0.7 kp=50u gamma=0.6 tox=30n nlev=3 gdsnoi=1.4 kf=1e-26
+.model m2 nmos level=3 vto=0.7 kp=50u gamma=0.6 tox=30n nlev=3 kf=1e-26
+.model m3 nmos level=2 vto=0.7 kp=50u nlev=0 kf=1e-28 tox=30n ld=0.1u
+.model m4 nmos level=3 vto=0.7 kp=50u nlev=1 kf=1e-28 tox=30n ld=0.1u
+*? noise=1e6 : v(a) v(b) v(c) v(d)
+*= 5.4077395e-09 4.4443196e-09 1.661953e-09 1.6936153e-09
+*? noise=100 : v(a) v(b) v(c) v(d)
+*= 1.0600832e-08 9.7429806e-09 1.4393302e-07 7.6763132e-08

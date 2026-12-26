@@ -1,0 +1,139 @@
+# Foundry models
+
+The model libraries of two open PDKs load as they are: SkyWater SKY130 and GlobalFoundries GF180MCU. Their transistors
+are [BSIM4 models in bins](netlist.md#models-in-bins). Ohmic does not contain a PDK. Both can be used under the
+Apache License 2.0; read the licence that comes with yours.
+
+## A library in a netlist
+
+Install the PDK, for instance with [ciel](https://github.com/fossi-foundation/ciel), and name a section of its library,
+which is a corner of the process:
+
+```spice
+Inverter of SKY130
+.lib "/pdk/sky130A/libs.tech/ngspice/sky130.lib.spice" tt
+Xn out in 0   0   sky130_fd_pr__nfet_01v8 w=0.65 l=0.15 ad=0.19 as=0.19 pd=1.88 ps=1.88
+Xp out in vdd vdd sky130_fd_pr__pfet_01v8 w=1    l=0.15 ad=0.29 as=0.29 pd=2.58 ps=2.58
+Vdd vdd 0 1.8
+Vin in 0 0
+.dc Vin 0 1.8 10m
+.end
+```
+
+```spice
+Transistor of GF180MCU
+.include "/pdk/gf180mcuD/libs.tech/ngspice/design.ngspice"
+.lib "/pdk/gf180mcuD/libs.tech/ngspice/sm141064.ngspice" typical
+Xn d g 0 0 nfet_03v3 w=0.85u l=0.28u ad=0.25p as=0.25p pd=2.28u ps=2.28u
+Vd d 0 3.3
+Vg g 0 1
+.op
+.end
+```
+
+- **Transistors are subcircuits**, so their names start with `X`.
+- **Sizes** of SKY130 are in micrometres, because its library sets [`.option scale=1u`](netlist.md#settings). Those of
+  GF180MCU are in metres and need their `u`.
+- **Dialect:** leave the default. The hspice [dialect](dialects.md) reads both libraries too, but starts at 25 °C.
+- **Fingers:** with `nf` above 1, add [`.option wnflag=1`](netlist.md#models-in-bins). The bin then follows from the width of
+  one finger, as in ngspice with `set ngbehavior=hsa`, which the PDKs advise. Without it, transistors with fingers get
+  another bin and wrong currents. The RF transistors of SKY130 have two to eight.
+- **Corners** are `tt ss ff sf fs` for SKY130 and `typical ss ff sf fs` for GF180MCU, which has resistors, capacitors,
+  diodes and bipolar transistors in further sections, such as `res_typical`. `sky130A/libs.tech/combined` has a second
+  library of SKY130, which loads twice as fast. Its models are other ones and give other currents.
+- **Mismatch** is off by default in both.
+- **`efuse` of GF180MCU** is already part of its corners. Naming the section again is an error, because the corners take it
+  from a copy of the file. ngspice ignores the second definition.
+
+## Agreement with ngspice
+
+`tools/compare_pdk.py` runs an installed PDK in Ohmic and ngspice 47:
+
+```sh
+NGSPICE=ngspice-47/bin/ngspice just compare-pdk ~/pdk/sky130A
+```
+
+The largest differences between both, for the 1.8 V transistors of SKY130 and the 3.3 V transistors of GF180MCU:
+
+| | SKY130 | GF180MCU |
+| --- | --- | --- |
+| Transistors at the typical corner | 180 n, 108 p | 16 n, 16 p |
+| Transistors at 5 corners and -40, 27, 125 °C | 6 n, 6 p | 6 n, 6 p |
+| Currents of the terminals, at 5 bias points | 2.6e-4, at 1e-11 A | 2.1e-8 |
+| Conductances | 2.8e-3, switched off; otherwise see below | 2.8e-4 |
+| Capacitances | 9.4e-4 | 6.7e-4 |
+| Noise of the drain current at 1 kHz and 1 GHz | 3.0e-3, at 1 GHz | 3.6e-7 |
+| Drain current on the output curves | 1.9e-6 | 5.5e-10 |
+| Transfer curve of an inverter | 1.4e-6 of the range | 2.0e-6 |
+| Response of an inverter to a pulse | 1.4e-6 of the range | 3.7e-4 |
+| Period of a ring of 11 inverters, at 5 corners | 2.8e-7 | 3.5e-6 |
+
+- **Currents and noise** are relative to their own value, but at least 0.1 pA and 1e-30 A²/Hz.
+- **Conductances and capacitances** are relative to the largest one of the transistor, but at least 0.1 nS and 1 aF. Small
+  ones can be far off relative to themselves, by 1.7 times their value at 5 aF, where ngspice does
+  [not take the exact derivatives](differences-from-ngspice.md#different-results). The program shows these, too.
+- **SKY130** asks for `tnoimod=1`. The 1 mΩ that this [adds](differences-from-ngspice.md#different-results) at source and
+  drain limits conductances to about 3e-13 S, which only shows when a transistor is switched off.
+- **The noise at 1 GHz** differs most for the longest transistors, 45 µm. The substrate resistances of `rbodymod=1` make
+  noise that reaches the drain through its capacitance by the bulk voltage, one of those that ngspice does not take
+  exactly. Without `rbodymod`, a card of our own agrees to 4e-5 at this length.
+
+Two things that this comparison does not contain make single transistors of SKY130 differ. In both, ngspice disagrees
+with itself:
+
+- **`nf` of 3, 6 or 7 with `sa`, `sb` and `sd`:** up to 1.2 % in current, because ngspice
+  [counts a finger too many](differences-from-ngspice.md#different-results).
+- **`m` on `special_nfet_01v8`:** ngspice 47 leaves it out unless a transistor of another type in the netlist has an `m`,
+  too. Ohmic always counts it.
+
+ngspice was started with `set ngbehavior=hsa`, as the PDKs advise. Statistical sections and mismatch were not compared,
+because the random numbers differ.
+
+### Other devices
+
+Each subcircuit of the libraries was also run once in both programs, for an operating point and `.ac` at 1 MHz:
+
+| | SKY130 | GF180MCU |
+| --- | --- | --- |
+| Subcircuits | 372 | 71 |
+| Run in both programs | 144 | 62 |
+| Fail in both: not in the section that was used, or not with the size that was tried | 226 | 9 |
+| Fail only in Ohmic | 2 | 0 |
+
+The currents of a device agree to 1e-3 of its largest one, or to 1e-13 A, except for these, all of which come from
+[differences](differences-from-ngspice.md#different-results) that Ohmic keeps:
+
+- **Diodes of SKY130, and what contains them,** such as `res_generic_pd` and the 20 V transistors: up to 0.8 % in
+  capacitance and 2 % in forward current. The cards have `tref=30` with `tlevc=1`, and no `ns`.
+- **`res_high_po_*` of SKY130:** up to 0.3 % in `.ac`, from the slope of a cube of a negative number.
+- **Bipolar transistors of GF180MCU:** 0.6 to 4.4 % in `.ac`.
+
+These two of SKY130 do not run:
+
+- **`res_high_po`**, the resistor of any width. Its card has parameters of a nonlinear resistor, such as `sw_et`, `p2` and
+  `q2`. ngspice leaves them out with a message and computes a linear one; Ohmic gives an error. The resistors of
+  fixed width, such as `res_high_po_0p35`, work.
+- **`diode_pw2nd` without a size.** Its default area is zero, which is an error. With `a=` it runs.
+
+## Time
+
+One run each, on a desktop computer. The time contains the start of the program and the operating point:
+
+| Library and transistors | Ohmic | ngspice 47 |
+| --- | --- | --- |
+| SKY130, 1 | 0.4 s | 10 s |
+| SKY130, 1000 | 0.9 s | 14 s |
+| SKY130, ring of 11 inverters for 25 ns | 1.1 s | 12 s |
+| GF180MCU, 1 | 0.03 s | 0.04 s |
+| GF180MCU, 1000 | 0.08 s | 0.34 s |
+
+Every SKY130 transistor brings its own copy of all bins of its type. Equal cards are therefore read once: 2000
+transistors need 0.4 GB.
+
+## Other PDKs
+
+**IHP SG13G2** has transistors of type PSP in Verilog-A, without compiled files. They need a compiler for Verilog-A and
+the [OSDI host](compiled-models.md). This has not been tried.
+
+The model files in the source repository of SKY130, `skywater-pdk-libs-sky130_fd_pr`, do not load as a whole: one of them has
+an `include` without its dot. ngspice 47 stops there as well. Installed PDKs have it repaired.

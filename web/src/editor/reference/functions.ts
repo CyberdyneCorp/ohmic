@@ -45,13 +45,21 @@ export const FUNCTIONS: [name: string, syntax: string, summary: string][] = [
   ["le0", "le0(x)", "1 if x is 0 or below"],
 ];
 
+/** Functions that draw a random number when the netlist is read. */
+export const RANDOM_FUNCTIONS: [name: string, syntax: string, summary: string][] = [
+  ["agauss", "agauss(nominal, variation, sigma)", "Gaussian, with a deviation of variation/sigma"],
+  ["gauss", "gauss(nominal, variation, sigma)", "Gaussian, with the variation relative to the nominal value"],
+  ["aunif", "aunif(nominal, variation)", "Even between nominal-variation and nominal+variation"],
+  ["unif", "unif(nominal, variation)", "Even, with the variation relative to the nominal value"],
+];
+
 export const CONSTANTS: [name: string, summary: string][] = [
   ["pi", "3.14159..."],
   ["e", "2.71828..."],
   ["temper", "The circuit temperature in degrees Celsius"],
 ];
 
-const NAMES = new Set(FUNCTIONS.map(([name]) => name));
+const NAMES = new Set([...FUNCTIONS, ...RANDOM_FUNCTIONS].map(([name]) => name));
 
 export function isFunction(name: string): boolean {
   return NAMES.has(name);

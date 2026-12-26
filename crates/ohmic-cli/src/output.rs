@@ -121,7 +121,7 @@ impl DataWriter {
                 // a pipe cannot do, so each table is put together in memory.
                 let mut memory = Cursor::new(Vec::new());
                 let mut raw = RawWriter::new(&mut memory, *encoding);
-                if sweep {
+                if sweep && !variation.is_nominal() {
                     let mut table = table.clone();
                     table.info.title += &format!(" [{variation}]");
                     replay(&table, &mut raw)?;

@@ -279,9 +279,18 @@ impl<'a> NoiseList<'a> {
         self.white(mechanism, ends, 2.0 * CHARGE * current.abs());
     }
 
-    /// Adds noise with density `at_one_hertz / f^exponent`.
-    pub fn flicker(&mut self, ends: [Unknown; 2], at_one_hertz: f64, exponent: f64) {
+    /// Adds noise with density `at_one_hertz / f^exponent`, that of a slow change
+    /// of `current`, which flows from the first of `ends` to the second. If it is
+    /// negative the ends change places, so that the noise turns with it.
+    pub fn flicker(
+        &mut self,
+        [from, to]: [Unknown; 2],
+        current: f64,
+        at_one_hertz: f64,
+        exponent: f64,
+    ) {
         if at_one_hertz > 0.0 {
+            let ends = if current < 0.0 { [to, from] } else { [from, to] };
             self.push("flicker", ends, 0.0, at_one_hertz, exponent);
         }
     }

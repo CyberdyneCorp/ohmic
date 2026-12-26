@@ -35,9 +35,9 @@ from pathlib import Path
 BEHAVIORS = {"pspice": "psa", "ltspice": "lta", "hspice": "hsa"}
 
 
-def read_raw(path):
-    """Return {analysis: (names, columns)} from a binary raw file."""
-    data, plots, at = path.read_bytes(), {}, 0
+def read_plots(path):
+    """Yield (analysis, names, columns) for each plot of a binary raw file."""
+    data, at = path.read_bytes(), 0
     while (end := data.find(b"Binary:\n", at)) >= 0:
         lines = data[at:end].decode().splitlines()
         head = dict(line.split(":", 1) for line in lines if ":" in line and line[0] not in "\t ")
@@ -49,7 +49,14 @@ def read_raw(path):
         flat = struct.unpack(f"<{width * rows * count}d", data[start:at])
         if width == 2:
             flat = [complex(*flat[k : k + 2]) for k in range(0, len(flat), 2)]
-        plots.setdefault(head["Plotname"].split()[0].lower(), (names, [flat[k::count] for k in range(count)]))
+        yield head["Plotname"].split()[0].lower(), names, [flat[k::count] for k in range(count)]
+
+
+def read_raw(path):
+    """Return {analysis: (names, columns)} for the first plot of each analysis."""
+    plots = {}
+    for kind, names, columns in read_plots(path):
+        plots.setdefault(kind, (names, columns))
     return plots
 
 
@@ -227,6 +234,8 @@ def run_deck(source, ohmic, ngspice, folder):
     settled = next((line.split(":", 1)[1].strip() for line in lines if line.startswith("* Settled:")), None)
     if settled:
         return source.name, *steady_error(source, settled, ohmic, ngspice, tempfile.mkdtemp(dir=folder))
+    if any(line.lower().startswith(".pnoise") for line in lines):
+        return source.name, None, "ngspice has no `.pnoise`"
     if any(line.lower().split()[:1] in (["pss"], ["hb"]) for line in lines):
         return source.name, None, "the script needs `pss`, which ngspice lacks"
     requests = (".op", ".dc", ".ac", ".tran", ".noise", ".tf", ".sens", ".pz", ".sp", ".disto")

@@ -20,7 +20,7 @@ pub enum Event {
     Point {
         /// Its number from zero.
         index: usize,
-        /// Such as `r=1000, c=1e-9`. Empty for the netlist as written.
+        /// Such as `r=1e3, c=1e-9`. Empty for the netlist as written.
         label: String,
         /// The parameters that differ from the netlist.
         values: Vec<(String, f64)>,

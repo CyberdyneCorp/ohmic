@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Random, Span, Unknown};
+use ohmic_base::{Diagnostic, Random, Rational, Span, Unknown};
 use ohmic_device::{ModelCard, Options, SizeBin};
 use ohmic_syntax::code as syntax;
 use ohmic_syntax::{
@@ -119,6 +119,9 @@ pub(crate) struct Scopes {
     pub(crate) gmin: f64,
     /// What cards give to their elements, by the full name of the card.
     pub(crate) card_defaults: HashMap<String, CardDefaults>,
+    /// The sizes of bins whose limits are plain numbers. The syntax tree owns
+    /// the statements for as long as this exists.
+    pub(crate) literal_bins: HashMap<*const Command, SizeBin>,
     /// The models being evaluated, to find one that is derived from itself.
     pub(crate) open_models: Vec<(ScopeId, String)>,
     /// What random functions start from.
@@ -154,6 +157,7 @@ impl Scopes {
             dialect: Dialect::default(),
             gmin: Options::default().gmin,
             card_defaults: HashMap::new(),
+            literal_bins: HashMap::new(),
             open_models: Vec::new(),
             seed: Seed::default(),
             stopped: false,
@@ -237,7 +241,8 @@ impl Scopes {
         if !given {
             parameter.state = State::Pending;
         }
-        if replaced {
+        // A block of `.alter` is there to replace.
+        if replaced && self.changes.alteration == 0 {
             let message = if given {
                 format!("this definition of `{}` has no effect; its value is given", name.text)
             } else {
@@ -250,6 +255,7 @@ impl Scopes {
     /// Adds a `.func` definition.
     pub(crate) fn define_function(&mut self, scope: ScopeId, function: &Arc<Function>) {
         let old = self[scope].functions.insert(function.name.clone(), function.clone());
+        let old = old.filter(|_| self.changes.alteration == 0);
         self.check_duplicate(old.map(|old| old.span), "function", &function.name, function.span);
     }
 
@@ -331,6 +337,13 @@ impl Scopes {
     pub(crate) fn eval(&mut self, scope: ScopeId, expr: &Expr) -> Option<f64> {
         self.prepare(scope, expr);
         self.eval_prepared(scope, expr)
+    }
+
+    /// Evaluates an expression whose only variable is `s`. `None` means that the
+    /// reason why it is no transfer function was reported.
+    pub(crate) fn transfer_function(&mut self, scope: ScopeId, expr: &Expr) -> Option<Rational> {
+        self.prepare(scope, expr);
+        self.with_constants(scope, expr, |expr, constants| expr.transfer_function(constants))
     }
 
     /// Whether `expr` depends on voltages, currents or time, itself or through
@@ -493,6 +506,16 @@ impl Scopes {
     }
 
     fn eval_prepared(&mut self, scope: ScopeId, expr: &Expr) -> Option<f64> {
+        self.with_constants(scope, expr, |expr, constants| expr.eval_in(constants))
+    }
+
+    /// Evaluates `expr` with the parameters of `scope` and reports what is wrong.
+    fn with_constants<T>(
+        &mut self,
+        scope: ScopeId,
+        expr: &Expr,
+        evaluate: impl FnOnce(&Expr, &mut dyn Environment) -> Result<T, Diagnostic>,
+    ) -> Option<T> {
         let mut draws = self.draws(scope, expr.span());
         let mut constants = Constants {
             scopes: self,
@@ -501,7 +524,7 @@ impl Scopes {
             used_temperature: false,
             draws: &mut draws,
         };
-        let result = expr.eval_in(&mut constants);
+        let result = evaluate(expr, &mut constants);
         let (failed, used_temperature) = (constants.failed, constants.used_temperature);
         self.used_temperature |= used_temperature;
         draws.errors.into_iter().for_each(|error| self.reports.push(error));

@@ -26,9 +26,13 @@ use ohmic_engine::toolkit::{Point, Stage, StageSolver, is_recoverable};
 
 use super::bundle::Bundle;
 use super::mesh::Mesh;
+use crate::rounding;
 
 /// The share of a step on the diagonal of the formula.
-const DIAGONAL: f64 = 1.0 - FRAC_1_SQRT_2;
+pub(crate) const DIAGONAL: f64 = 1.0 - FRAC_1_SQRT_2;
+
+/// A step this many times longer than the one before starts without currents.
+const MOST_GROWTH: f64 = 1000.0;
 
 /// Where a period starts.
 #[derive(Clone, Debug)]
@@ -147,11 +151,28 @@ pub(super) struct Drift<'a> {
     pub(super) mean: Vec<f64>,
     /// What each step adds, in units of `allowed`.
     pub(super) local: Vec<f64>,
+    /// What rounding does.
+    pub(super) rounding: Rounding,
+}
+
+/// The rounding errors of the charges, gathered along a period.
+pub(super) struct Rounding {
+    /// The sum of the squares for every charge.
+    pub(super) squares: Vec<f64>,
+    /// The error so far, if each has a random sign.
+    pub(super) column: Column,
+    /// The mean magnitude of the error of every unknown. A node may be held at
+    /// the ends of the period only.
+    pub(super) mean: Vec<f64>,
 }
 
 impl<'a> Drift<'a> {
-    pub(super) fn new(along: &'a Trace, column: Column, allowed: Vec<f64>) -> Self {
-        Self { mean: vec![0.0; allowed.len()], local: Vec::new(), along, column, allowed }
+    /// Starts with the errors of the steps and of rounding that a period leaves.
+    pub(super) fn new(along: &'a Trace, start: [Column; 2], allowed: Vec<f64>) -> Self {
+        let zero = vec![0.0; allowed.len()];
+        let [column, rounded] = start;
+        let rounding = Rounding { squares: zero.clone(), column: rounded, mean: zero.clone() };
+        Self { mean: zero, rounding, local: Vec::new(), along, column, allowed }
     }
 }
 
@@ -184,9 +205,9 @@ pub(super) struct Marcher<'a> {
 
 /// The time steps of one period.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Span {
-    pub(super) begin: f64,
-    pub(super) period: f64,
+pub(crate) struct Span {
+    pub(crate) begin: f64,
+    pub(crate) period: f64,
 }
 
 /// One step under way.
@@ -275,7 +296,11 @@ impl<'a> Marcher<'a> {
         let index = trace.points.len();
         let width = mesh.step(index).width;
         let length = width * span.period;
-        let currents = Some(&trace.currents[index][..]).filter(|known| !known.is_empty());
+        // The currents are differences of charges over the step before. If that was
+        // far shorter, their rounding errors would grow with the ratio.
+        let is_sudden = index > 0 && width > MOST_GROWTH * mesh.step(index - 1).width;
+        let currents =
+            Some(&trace.currents[index][..]).filter(|known| !known.is_empty() && !is_sudden);
         let share = DIAGONAL * length;
         let leap = Leap {
             share,
@@ -318,6 +343,7 @@ impl<'a> Marcher<'a> {
         self.second_halves(&leap, &flow, &mut halves, cargo);
         if let Some(drift) = &mut cargo.drift {
             self.add_drift(&leap, mesh, index, drift);
+            self.add_rounding(&leap, (index, width), (&point.x, &charges), drift);
         }
         let currents = flow.iter().map(|value| leap.rate * value).collect();
         trace.points.push(point);
@@ -368,7 +394,7 @@ impl<'a> Marcher<'a> {
         capacitances: &Capacitances,
         cargo: &Cargo<'_>,
     ) -> Vec<Vec<f64>> {
-        let drift = cargo.drift.iter().map(|drift| &drift.column);
+        let drift = cargo.drift.iter().flat_map(|drift| [&drift.column, &drift.rounding.column]);
         let half = |column: &Column| {
             let mut half = column.charges.clone();
             for (row, value) in self.work.iter_mut().enumerate() {
@@ -394,7 +420,8 @@ impl<'a> Marcher<'a> {
         halves: &mut [Vec<f64>],
         cargo: &mut Cargo<'_>,
     ) {
-        let drift = cargo.drift.iter_mut().map(|drift| &mut drift.column);
+        let drift = cargo.drift.iter_mut();
+        let drift = drift.flat_map(|drift| [&mut drift.column, &mut drift.rounding.column]);
         let columns = cargo.bundle.kept.iter_mut().chain(&mut cargo.stretched).chain(drift);
         for (column, half) in columns.zip(halves) {
             for (row, known) in half.iter_mut().enumerate() {
@@ -426,22 +453,63 @@ impl<'a> Marcher<'a> {
             let integral: f64 =
                 nodes.iter().zip(weights).map(|(&node, weight)| weight * currents[node][row]).sum();
             *value = charges[index + 1][row] - charges[index][row] + length * integral;
-            self.work[row] = leap.rate * *value;
         }
+        self.add_defect(leap, &defect, &mut drift.column);
+        let mut local: f64 = 0.0;
+        for row in 1..defect.len() {
+            drift.mean[row] += width * drift.column.x[row].abs();
+            local = local.max(self.work[row].abs() / drift.allowed[row]);
+        }
+        drift.local.push(local);
+    }
+
+    /// Adds what an error of the charges in this step changes at its end. `work`
+    /// then has the change of the solution.
+    fn add_defect(&mut self, leap: &Leap<'_>, defect: &[f64], column: &mut Column) {
+        self.work.iter_mut().zip(defect).for_each(|(value, defect)| *value = leap.rate * defect);
         self.solver.solve_linearised(&mut self.work);
         self.work[0] = 0.0;
-        let column = &mut drift.column;
-        let mut rest = defect.clone();
+        let mut rest = defect.to_vec();
         subtract_product(&self.capacitances, &self.work, &mut rest);
-        let mut local: f64 = 0.0;
         for row in 1..rest.len() {
             column.x[row] += self.work[row];
             column.charges[row] += defect[row] - rest[row];
             column.currents[row] += leap.rate * rest[row];
-            drift.mean[row] += width * column.x[row].abs();
-            local = local.max(self.work[row].abs() / drift.allowed[row]);
         }
-        drift.local.push(local);
+    }
+
+    /// Adds the errors that rounding leaves in the charges after both stages of a
+    /// step. They are as good as random.
+    fn add_rounding(
+        &mut self,
+        leap: &Leap<'_>,
+        (index, width): (usize, f64),
+        (x, charges): (&[f64], &[f64]),
+        drift: &mut Drift<'_>,
+    ) {
+        let conductances = self.solver.conductances();
+        // With more digits, the currents have no such errors.
+        let share = if self.solver.has_more_digits() { 0.0 } else { leap.share };
+        let mut squares = vec![0.0; charges.len()];
+        let slots = self.topology.entries.iter().zip(self.solver.capacitances()).zip(conductances);
+        let mut add = |row: usize, term: f64| squares[row] += 2.0 * (f64::EPSILON * term).powi(2);
+        for ((&(row, column), capacitance), conductance) in slots {
+            let place = (row.index(), column.index());
+            let entry = capacitance.abs() + share * conductance.abs();
+            add(place.0, entry * rounding::factor(self.topology, x, place));
+        }
+        charges.iter().enumerate().for_each(|(row, &charge)| add(row, charge));
+        let Rounding { squares: sums, column, mean } = &mut drift.rounding;
+        sums.iter_mut().zip(&squares).for_each(|(sum, square)| *sum += square);
+        let defect = |(row, square): (usize, &f64)| {
+            rounding::digit(index * squares.len() + row) * square.sqrt()
+        };
+        let defects: Vec<f64> = squares.iter().enumerate().map(defect).collect();
+        self.add_defect(leap, &defects, column);
+        // The currents follow from the charges, and get their errors at once.
+        let rows = column.currents.iter_mut().zip(&defects).skip(1);
+        rows.for_each(|(current, defect)| *current += leap.rate * defect);
+        mean.iter_mut().zip(&column.x).for_each(|(sum, x)| *sum += width * x.abs());
     }
 }
 

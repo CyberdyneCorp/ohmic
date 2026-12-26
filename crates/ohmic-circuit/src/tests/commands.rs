@@ -1,6 +1,6 @@
 use ohmic_device::{
     AnalysisSpec, BalanceRequest, DcSweep, Drive, FrequencySweep, GateChargeModel, Integration,
-    PeriodicRequest, PortSpec, Probe, SweepScale, Tone,
+    PeriodicNoiseRequest, PeriodicRequest, PortSpec, Probe, SweepScale, Tone,
 };
 
 use super::*;
@@ -310,6 +310,87 @@ fn periodic_analyses() {
     assert_eq!(deck.elaborator.requests.analyses, expected);
 }
 
+#[test]
+fn periodic_noise() {
+    let deck = clean(&format!(
+        "{CIRCUIT}.pnoise v(out) V1 dec 10 1 1k fund=1meg\n\
+         .pnoise v(out,in) v1 lin 3 1 3 fund=1k settle=2m points=64 iterations=9\n\
+         + tolerance=1e-5 harmonic=2 input=-1 uic\n\
+         .pnoise v(out) oct 2 1 8 fund=1k osc=in\n\
+         .print pnoise onoise_spectrum onoise_r1 phase_noise"
+    ));
+    let [out, input] = ["out", "in"].map(|name| deck.node(name));
+    let steady = |frequency, output| PeriodicRequest {
+        frequency,
+        settle: 0.0,
+        observed: Probe::Voltage(output),
+        points: 200,
+        harmonics: 1,
+        iterations: 50,
+        tolerance: 1e-3,
+        uic: false,
+    };
+    let sweep = |scale, points, start, stop| FrequencySweep { scale, points, start, stop };
+    let expected = [
+        PeriodicNoiseRequest {
+            output: [out, Unknown::GROUND],
+            source: Some("v1".to_owned()),
+            sweep: sweep(SweepScale::Decade, 10, 1.0, 1e3),
+            harmonic: 0,
+            input_harmonic: 0,
+            oscillator: false,
+            steady: steady(1e6, [out, Unknown::GROUND]),
+        },
+        PeriodicNoiseRequest {
+            output: [out, input],
+            source: Some("v1".to_owned()),
+            sweep: sweep(SweepScale::Linear, 3, 1.0, 3.0),
+            harmonic: 2,
+            input_harmonic: -1,
+            oscillator: false,
+            steady: PeriodicRequest {
+                settle: 2e-3,
+                points: 64,
+                harmonics: 2,
+                iterations: 9,
+                tolerance: 1e-5,
+                uic: true,
+                ..steady(1e3, [out, input])
+            },
+        },
+        PeriodicNoiseRequest {
+            output: [out, Unknown::GROUND],
+            source: None,
+            sweep: sweep(SweepScale::Octave, 2, 1.0, 8.0),
+            harmonic: 1,
+            input_harmonic: 1,
+            oscillator: true,
+            steady: steady(1e3, [input, Unknown::GROUND]),
+        },
+    ];
+    assert_eq!(deck.elaborator.requests.analyses, expected.map(AnalysisSpec::PeriodicNoise));
+}
+
+#[test]
+fn periodic_noise_refuses_what_does_not_fit() {
+    for (rest, code, marked) in [
+        ("v(out) dec 10 1 1k", code::BAD_COMMAND, ".pnoise"),
+        ("v(out) dec 10 1 1k 5 fund=1k", code::BAD_COMMAND, ".pnoise"),
+        ("v(out) dec 10 1 1k fund=1k gain=2", code::BAD_COMMAND, ".pnoise"),
+        ("v(out) dec 10 1 1k fund=1k fund=2k", code::BAD_COMMAND, "fund"),
+        ("v(out) R1 dec 10 1 1k fund=1k", code::BAD_REFERENCE, "R1"),
+        ("v(out) dec 10 1 1k fund=-1", code::BAD_VALUE, "-1"),
+        ("v(out) dec 10 1 1k fund=1k settle=-1", code::BAD_VALUE, "-1"),
+        ("v(out) dec 10 1 1k fund=1k input=1", code::BAD_VALUE, ".pnoise"),
+        ("v(out) V1 dec 10 1 1k fund=1k input=1.5", code::BAD_VALUE, "1.5"),
+        ("v(out) V1 dec 10 1 1k fund=1k osc=out", code::BAD_VALUE, ".pnoise"),
+        ("v(out) dec 10 1 1k fund=1k osc=out harmonic=0", code::BAD_VALUE, ".pnoise"),
+    ] {
+        let found = problems(&format!("{CIRCUIT}.pnoise {rest}"));
+        assert_eq!(found, [(code, marked.to_owned())], "{rest}");
+    }
+}
+
 /// The analysis needs more points than were asked for, and says so.
 #[test]
 fn periodic_analyses_take_enough_points() {
@@ -327,13 +408,17 @@ fn periodic_analyses_take_enough_points() {
 
 #[test]
 fn periodic_analyses_tell_of_another_gate_charge() {
-    let circuit = "V1 g 0 1\nM1 g g 0 0 mn\n.model mn nmos(level=1)\n";
     for (statement, marked) in [(".hb 1k 5", ".hb"), (".pss 1k 1m g 64 6", ".pss")] {
-        let found = problems(&format!("{circuit}{statement}"));
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].0, code::GATE_CHARGE);
-        assert!(marked.ends_with(&found[0].1), "{found:?}");
-        clean(&format!("{circuit}{statement}\n.options moscharge=conserving"));
+        for level in [1, 2, 3] {
+            let circuit = format!("V1 g 0 1\nM1 g g 0 0 mn\n.model mn nmos(level={level})\n");
+            let found = problems(&format!("{circuit}{statement}"));
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].0, code::GATE_CHARGE);
+            assert!(marked.ends_with(&found[0].1), "{found:?}");
+            clean(&format!("{circuit}{statement}\n.options moscharge=conserving"));
+        }
+        let mesfet = format!("V1 g 0 1\nZ1 g g 0 mz\n.model mz nmf\n{statement}");
+        assert_eq!(problems(&mesfet)[0].0, code::GATE_CHARGE);
         for others in
             ["M1 g g 0 mp\n.model mp vdmos", "M1 g g 0 0 mb w=1u l=1u\n.model mb nmos(level=8)"]
         {

@@ -91,12 +91,16 @@ const TITLES: Record<string, string> = {
   pz: "Poles and zeros",
   sp: "S-parameters",
   disto: "Distortion",
+  pnoise: "Periodic noise",
+  pnoiseinfo: "Periodic noise, summary",
 };
 
-function kindOf({ scale, name }: WaveformSet): TableKind {
+function kindOf({ scale, name, waves }: WaveformSet): TableKind {
   if (!scale) return "values";
   if (scale.quantity === "time") return "time";
   if (name === "noise") return "noise";
+  // Phase noise is in decibels, which a logarithmic scale cannot show.
+  if (name === "pnoise") return waves.some((wave) => wave.name === "phase_noise") ? "sweep" : "noise";
   return scale.quantity === "frequency" ? "response" : "sweep";
 }
 

@@ -44,10 +44,10 @@ lint:
 doc-check:
     RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps --all-features
 
-# Run every test, documentation examples included.
+# Run every test, documentation examples included, also after a failure.
 [group('test')]
 test:
-    cargo test --locked --workspace --all-features
+    cargo test --locked --workspace --all-features --no-fail-fast
 
 # Compare every example deck with ngspice, which must be on PATH or named by NGSPICE.
 [group('test')]
@@ -60,6 +60,12 @@ compare-ngspice *args:
 compare-bsim *args:
     cargo build --locked --release -p ohmic-cli
     python3 tools/compare_bsim.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
+
+# Compare the transistors of an installed PDK with ngspice, e.g. `just compare-pdk ~/pdk/sky130A --only ring`.
+[group('test')]
+compare-pdk *args:
+    cargo build --locked --release -p ohmic-cli
+    python3 tools/compare_pdk.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
 # Write and simulate a netlist in the terminal interface, e.g. `just tui examples/rectifier.cir`.
 [group('run')]
@@ -129,9 +135,14 @@ web-test:
 web-e2e: web-build
     cd web && npx playwright install chromium && npm run test:e2e
 
+# Add the API documentation of the crates to web/dist, after `just web-build`.
+[group('web')]
+web-api:
+    npm --prefix web run api
+
 # Everything for the web page, as CI runs it.
 [group('web')]
-web-ci: web-lint web-test web-e2e
+web-ci: web-lint web-test web-e2e web-api
 
 # Everything CI runs, in the order that fails fastest.
 [group('quality')]

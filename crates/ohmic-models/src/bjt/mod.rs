@@ -368,7 +368,7 @@ impl DeviceModel for Bjt {
         list.shot("shot_collector", [inner_collector, inner_emitter], m * collected);
         list.shot("shot_base", [inner_base, inner_emitter], m * controlled);
         let density = m * self.card.flicker * controlled.abs().powf(self.card.flicker_exponent);
-        list.flicker([inner_base, inner_emitter], density, 1.0);
+        list.flicker([inner_base, inner_emitter], controlled, density, 1.0);
     }
 
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {

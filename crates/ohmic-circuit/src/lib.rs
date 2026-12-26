@@ -5,6 +5,7 @@
 //! find in one pass, each with a code from [`code`] or
 //! [`ohmic_syntax::code`].
 
+mod alter;
 mod args;
 mod bind;
 mod bins;
@@ -22,6 +23,7 @@ pub mod outline;
 mod outside;
 mod report;
 mod request;
+mod scale;
 mod scope;
 mod source;
 mod vendor_model;
@@ -34,7 +36,7 @@ use std::sync::Arc;
 use ohmic_base::{Diagnostic, Dialect, Severity, SimError, SourceId, Span};
 use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
-    EventSide, ModelCard, ParamValue,
+    EventSide, ModelCard,
 };
 use ohmic_event::{CodeInstance, LineInstance, LineLaw, Surroundings};
 use ohmic_syntax::{Tree, parse_blocks};
@@ -50,7 +52,7 @@ use report::Reports;
 pub use source::decode;
 
 pub use request::{
-    Derived, DerivedValue, FourierRequest, Save, Step, StepTarget, TEMPERATURE, device_name,
+    Derived, DerivedValue, FourierRequest, Save, Step, StepTarget, Sweep, TEMPERATURE, device_name,
 };
 
 /// Zero degrees Celsius in kelvin.
@@ -61,6 +63,9 @@ const CELSIUS: f64 = 273.15;
 pub struct Deck {
     /// The compiled circuit.
     pub circuit: Circuit,
+    /// How many elements it has, those within subcircuits included. A transfer
+    /// function counts once more for each degree.
+    pub elements: usize,
     /// The analyses in the order written.
     pub analyses: Vec<AnalysisSpec>,
     /// `.meas` statements: the text after the keyword, and where it is.
@@ -73,6 +78,12 @@ pub struct Deck {
     pub fourier: Vec<FourierRequest>,
     /// `.step` statements. The first one varies fastest.
     pub steps: Vec<Step>,
+    /// Sweeps of single analyses. The others run once at every point of
+    /// `steps`.
+    pub sweeps: Vec<Sweep>,
+    /// The titles of the `.alter` blocks of HSPICE, see
+    /// [`Changes::alteration`].
+    pub alterations: Vec<String>,
     /// Top-level parameters after evaluation, for measurements, and the
     /// circuit temperature as [`TEMPERATURE`].
     pub parameters: HashMap<String, f64>,
@@ -83,15 +94,28 @@ pub struct Deck {
     pub uses_temperature: bool,
     /// Whether a source is random over time: `trnoise` or `trrandom`.
     pub has_noise_sources: bool,
+    /// The length that sizes on elements count in, in metres: `.option scale`.
+    pub scale: f64,
     /// The full name of the model of every element that has one.
     pub models: HashMap<String, String>,
-    /// Numbers as the netlist gives them: those of a function such as `pulse`
-    /// under the names of the source and the function, and parameters under
-    /// the full name of a model that is used.
-    pub written: HashMap<(String, String), Vec<f64>>,
     /// The elements of the main circuit as statements, without what their
     /// subcircuits contain. [`outline()`] turns them into what a drawing shows.
     pub main: Vec<MainElement>,
+    /// The cards in use by full name.
+    pub cards: HashMap<String, Arc<ModelCard>>,
+    /// The numbers of a function such as `pulse`, by the names of the source
+    /// and the function.
+    pub waveforms: HashMap<(String, String), Vec<f64>>,
+}
+
+impl Deck {
+    /// Numbers as the netlist gives them: those of a function of a source such
+    /// as `pulse`, or a parameter of a model that is used, by its full name.
+    #[must_use]
+    pub fn written(&self, name: &str, parameter: &str) -> Option<Vec<f64>> {
+        let of_card = || Some(vec![self.cards.get(name)?.params.number(parameter)?]);
+        of_card().or_else(|| self.waveforms.get(&(name.to_owned(), parameter.to_owned())).cloned())
+    }
 }
 
 /// One source text that was read, in [`ohmic_base::SourceId`] order.
@@ -103,10 +127,23 @@ pub struct SourceFile {
     pub text: String,
 }
 
-/// The outcome of loading a netlist.
+/// The outcome of loading a netlist: messages, and the texts that they are about.
+///
+/// The place of a message is a range in one of the texts:
+///
+/// ```
+/// let netlist = "Mistake\nV1 a 0 5\nR1 a 0 1k5\n.op\n.end\n".to_owned();
+/// let loaded = ohmic_circuit::load("mistake.cir".into(), netlist, &[]);
+///
+/// let mistake = &loaded.diagnostics[0];
+/// let source = &loaded.sources[mistake.span.source.0 as usize];
+/// assert_eq!(mistake.span.line_column(&source.text), (3, 8));
+/// assert_eq!(mistake.to_string(), "error[E0202]: `1k5` is neither a number nor a parameter");
+/// ```
 #[derive(Clone)]
 pub struct Loaded {
-    /// The deck, unless there were errors.
+    /// The deck, unless there were errors. In what `ohmic_session` returns it is
+    /// always `None`, because the session has it.
     pub deck: Option<Deck>,
     /// Errors and warnings in source order.
     pub diagnostics: Vec<Diagnostic>,
@@ -151,6 +188,7 @@ pub fn load_in(
     let mut reports = Reports::default();
     let mut sources = source::read(path, text, context, &mut reports);
     let shows_results = sources.shows_results();
+    sources.alter(changes.alteration);
     if changes.replace_analyses {
         sources.remove_analyses();
     }
@@ -227,14 +265,14 @@ fn build(
         LineLaw::Lossy(card) => Some((line.name.clone(), card.name.clone())),
         LineLaw::Lossless { .. } => None,
     };
-    let mut cards = models_with_types(&specs, elaborator);
+    let mut kinds = models_with_types(&specs, elaborator);
     let models = specs
         .iter()
         .filter_map(|spec| Some((spec.name.clone(), spec.model.as_ref()?.name.clone())))
         .chain(elaborator.lines.iter().filter_map(of_line))
         .collect();
-    let mut written = std::mem::take(&mut elaborator.written);
-    written.extend(model_numbers(&specs));
+    let cards = specs.iter().filter_map(|spec| spec.model.as_ref());
+    let cards = cards.map(|card| (card.name.clone(), Arc::clone(card))).collect();
     let mut layout = elaborator.layout.clone();
     let options = elaborator.options.clone();
     let mut warnings = Vec::new();
@@ -267,23 +305,28 @@ fn build(
     });
     let mut main = std::mem::take(&mut elaborator.main);
     for element in &mut main {
-        element.model = cards.remove(&element.name.text);
+        element.model = kinds.remove(&element.name.text);
     }
     Some(Deck {
         circuit,
         main,
+        elements: elaborator.elements.len() + elaborator.states,
         derived,
         analyses: requests.analyses,
         measures: requests.measures,
         saves,
         fourier: requests.fourier,
         steps: requests.steps,
+        sweeps: requests.sweeps,
+        alterations: sources.alterations(),
         parameters,
         dialect: sources.dialect,
         uses_temperature: elaborator.scopes.used_temperature,
         has_noise_sources: elaborator.has_noise_sources,
+        scale: elaborator.scale,
         models,
-        written,
+        cards,
+        waveforms: std::mem::take(&mut elaborator.written),
     })
 }
 
@@ -302,24 +345,6 @@ fn models_with_types(
     };
     let of_lines = elaborator.lines.iter().filter_map(of_line);
     specs.iter().filter_map(of_spec).chain(of_code).chain(of_lines).collect()
-}
-
-/// The numbers that the netlist gives to the models in use, by model and
-/// parameter. Many elements share a model, so each one is read only once.
-fn model_numbers(specs: &[ElementSpec]) -> Vec<((String, String), Vec<f64>)> {
-    let mut seen = HashSet::new();
-    let mut found = Vec::new();
-    for model in specs.iter().filter_map(|spec| spec.model.as_ref()) {
-        if !seen.insert(Arc::as_ptr(model)) {
-            continue;
-        }
-        for (name, value) in model.params.iter() {
-            if let ParamValue::Number(value) = value {
-                found.push(((model.name.clone(), name.to_owned()), vec![*value]));
-            }
-        }
-    }
-    found
 }
 
 /// The outputs that exist. The others get a warning.

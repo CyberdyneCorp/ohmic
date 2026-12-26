@@ -60,7 +60,14 @@ const bsim = {
     readFileSync(join(bsimFolder, file), "utf8").trim(),
   ),
 };
-const all = [ohmic, bsim, ...npmPackages(), ...crates()];
+// `cargo doc` brings its own fonts and scripts, and `npm run api` publishes them.
+const rustdoc = {
+  name: "Fonts and scripts of the API documentation",
+  version: "",
+  license: "MIT OR Apache-2.0, and SIL Open Font License 1.1",
+  texts: ["The folder api/static.files has them, with the file COPYRIGHT and the licence of every font."],
+};
+const all = [ohmic, bsim, rustdoc, ...npmPackages(), ...crates()];
 const missing = all.filter(({ license, texts }) => !license || texts.length === 0);
 if (missing.length > 0) {
   console.error(`no licence text: ${missing.map(({ name }) => name).join(", ")}`);

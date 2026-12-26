@@ -47,6 +47,11 @@ An error leads to its place: a button in the results shows the component, anothe
 
 The values of `.op` are under **Results**. Pictures are saved as PNG and data as CSV.
 
+## Learning and looking up
+
+The [documentation](../index.md) is part of the page. Its netlists have a button **Run** that shows the result below them, and
+one that opens them here. In the netlist editor, **Read more** beside a word leads to its page.
+
 ## Links and storage
 
 **Copy link** packs the whole circuit into the address, up to 8,000 characters. If a drawing

@@ -451,3 +451,57 @@ fn measurements_know_the_new_names() {
     assert!((loss - 20.0 * 0.5f64.log10()).abs() < 1e-3, "{loss}");
     assert!(results[1].value.as_ref().unwrap().abs() > 0.0);
 }
+
+/// The current is the value times the slope of the voltage, as in ngspice.
+#[test]
+fn a_capacitance_can_depend_on_a_voltage() {
+    let source = "V1 a 0 dc 1 ac 1 sin(1 0.5 1meg)\n";
+    let expression = "1n*(1+v(a)*v(a))";
+    for (element, farads) in [
+        (format!("C1 a 0 c='{expression}'"), 2e-9),
+        (format!("C1 a 0 {{{expression}}} m=2"), 4e-9),
+        (format!("X1 a s m=3\n.subckt s a\nC1 a 0 c='{expression}' m=2\n.ends"), 12e-9),
+        ("V2 x 0 2\nC1 a 0 c={1n*(1+v(x))}".to_owned(), 3e-9),
+    ] {
+        let radian = 0.5 / std::f64::consts::PI;
+        let ac = table(&format!("{source}{element}\n.ac lin 1 {radian} {radian}\n"));
+        close(value(&ac, "i(v1)"), [0.0, -farads], 1e-9);
+    }
+    for element in
+        ["C1 a 0 q='1n*pow(v(a),3)'", "X1 a s\n.subckt s a\nC1 a 0 q={0.5n*pow(v(a),3)} m=2\n.ends"]
+    {
+        let radian = 0.5 / std::f64::consts::PI;
+        let ac = table(&format!("{source}{element}\n.ac lin 1 {radian} {radian}\n"));
+        close(value(&ac, "i(v1)"), [0.0, -3e-9], 1e-9);
+    }
+    let wave = table(&format!("{source}C1 a 0 c='{expression}'\n.tran 1n 1u 0 1n\n"));
+    let column = |name: &str| {
+        let index = wave.info.variables.iter().position(|variable| variable.name == name).unwrap();
+        &wave.columns[index]
+    };
+    for (&time, &current) in column("time").iter().zip(column("i(v1)")).skip(20) {
+        let phase = 2e6 * std::f64::consts::PI * time;
+        let volts = 1.0 + 0.5 * phase.sin();
+        let expected = -1e-9 * (1.0 + volts * volts) * 1e6 * std::f64::consts::PI * phase.cos();
+        assert!((current - expected).abs() < 2e-5, "{time}: {current} is not {expected}");
+    }
+}
+
+/// ngspice starts its copy of the voltage at zero, which pulls the node there.
+#[test]
+fn a_varying_capacitor_starts_from_the_given_voltage() {
+    // The time that a capacitor of 1 nF (1 + v) needs from 2 V down to `v` over
+    // 1 kohm is 1 us (ln(2/v) + 2 - v).
+    for value in ["c={1n*(1+v(b))}", "q={1n*(v(b)+v(b)*v(b)/2)}", "q={1n*(3+v(b)+v(b)*v(b)/2)}"] {
+        for place in ["C1 b 0", "X1 b s\n.subckt s b\nC1 b 0"] {
+            let end = if place.starts_with('X') { "\n.ends" } else { "" };
+            let netlist = format!("R1 b 0 1k\n{place} {value}{end}\n.ic v(b)=2\n");
+            let wave = table(&format!("{netlist}.options reltol=1e-5\n.tran 1n 2u uic\n"));
+            let volts = wave.info.variables.iter().position(|v| v.name == "v(b)").unwrap();
+            for (&time, &volts) in wave.columns[0].iter().zip(&wave.columns[volts]).skip(20) {
+                let expected = 1e-6 * ((2.0 / volts).ln() + 2.0 - volts);
+                assert!((time - expected).abs() < 2e-9, "{value}: {volts} V at {time}");
+            }
+        }
+    }
+}
