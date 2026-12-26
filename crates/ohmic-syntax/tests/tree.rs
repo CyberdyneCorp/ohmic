@@ -61,6 +61,7 @@ fn show(args: &[Arg]) -> String {
                 if inside.is_empty() { String::new() } else { format!("[{}]", inside.join(" ")) };
             format!("{}{inside}={}", key.name.text, values.join(","))
         }
+        Arg::Output(_, text) => format!("<{text}>"),
     };
     args.iter().map(show_one).collect::<Vec<_>>().join(" ")
 }
@@ -116,6 +117,30 @@ fn commands_keep_their_text() {
     assert_eq!(commands[0], ("meas", "tran Rise trig v(a) val={x*2} rise=1", String::new()));
     assert_eq!(commands[1], ("save", "v(Out) @m1[gm]", "v[out] @m1[gm]".to_owned()));
     assert_eq!(commands[2].2, "v[a]=1 v[b]=2");
+}
+
+#[test]
+fn outputs_can_be_expressions() {
+    for (text, expected) in [
+        ("tran v(a) V(a,b), vdb(a) v1#branch in", "tran v[a] v[a b] vdb[a] v1#branch in"),
+        ("tran V(g)/10 v(a) - v(b) i(v1)*2", "tran <v(g)/10> <v(a) - v(b)> <i(v1)*2>"),
+        ("tran par('v(a)*3') {V(a)+k} '2*v(b)' 2*v(b)", "tran <v(a)*3> <v(a)+k> <2*v(b)> <2*v(b)>"),
+        (
+            "tran (v(a)+v(b))/2 abs(v(a)) i(v1),-v(a)",
+            "tran <(v(a)+v(b))/2> <abs(v(a))> i[v1] <-v(a)>",
+        ),
+        ("tran v(a) (0,5)", "tran v[a] [0 5]"),
+        ("@m1[gm] db(v(a)) all", "@m1[gm] db[v[a]] all"),
+    ] {
+        for name in ["print", "save", "four"] {
+            match clean(&format!(".{name} {text}")).pop() {
+                Some(Node::Statement(Statement::Command(command))) => {
+                    assert_eq!(show(&command.args), expected, "{text}");
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    }
 }
 
 #[test]

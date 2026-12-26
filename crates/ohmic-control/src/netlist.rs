@@ -166,6 +166,10 @@ impl Simulator for NetlistSimulator {
         self.draw = Draw { seed: Some(seed), run: 0 };
     }
 
+    fn written(&mut self, name: &str, parameter: &str) -> Option<Vec<f64>> {
+        self.circuit_mut().ok()?.written(name, parameter)
+    }
+
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
         self.circuit_mut()?.device(device, quantity)
     }

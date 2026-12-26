@@ -104,6 +104,10 @@ impl Simulator for Notes {
         self.asked.push(format!("seed {seed}"));
     }
 
+    fn written(&mut self, _: &str, parameter: &str) -> Option<Vec<f64>> {
+        (parameter == "pulse").then(|| vec![1.0, 2.0])
+    }
+
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
         if device == "r1" { Ok(vec![5.0]) } else { Err(format!("no {quantity} of {device}")) }
     }

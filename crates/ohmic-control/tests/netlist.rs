@@ -431,3 +431,18 @@ fn two_ports_are_written_for_other_programs() {
         assert!((value - expected / 3.0).abs() < 1e-9, "{rows:?}");
     }
 }
+
+#[test]
+fn waveforms_and_model_parameters_can_be_read() {
+    let circuit = "Written\nv1 1 0 dc 0.25 pulse(-1 2 3m 4u 5u 6m 7m)\nr1 1 0 1\nd1 1 0 dd\n\
+                   .model dd d is={2*temper}f\n.model unused d is=1\n.subckt s a\nd2 a 0 dq\n\
+                   .model dq d(is=2e-14)\n.ends\nx1 1 s\n";
+    let circuit = circuit.replace("}f", "*1e-15}");
+    let script = "op\nlet w = @v1[pulse]\necho = $&length(w)\necho = $&w[2]\n\
+                  alter @v1[pulse] = [ 2 5 11n ]\nlet w = @v1[pulse]\necho = $&length(w)\n\
+                  echo = $&w[1]\necho = $&@dd[is]\naltermod dd is = 3f\necho = $&@dd[is]\n\
+                  echo = $&@x1.dq[is]";
+    let expected = [7.0, 3e-3, 3.0, 5.0, 54e-15, 3e-15, 2e-14];
+    compare(&circuit, script, &expected.map(|value| (value, 1e-9)));
+    assert_eq!(run(&circuit, "op\nprint @v1[sin]\nprint @dd[bv]").1.errors.len(), 2);
+}

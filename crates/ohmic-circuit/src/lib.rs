@@ -28,7 +28,8 @@ use std::path::PathBuf;
 
 use ohmic_base::{Diagnostic, Severity, SimError, SourceId, Span};
 use ohmic_device::{
-    AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EventSide,
+    AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
+    EventSide,
 };
 use ohmic_event::CodeInstance;
 use ohmic_syntax::{Tree, parse_blocks};
@@ -40,7 +41,9 @@ use elaborate::Elaborator;
 use outside::OutsideModels;
 use report::Reports;
 
-pub use request::{FourierRequest, Save, Step, StepTarget, TEMPERATURE};
+pub use request::{
+    Derived, DerivedValue, FourierRequest, Save, Step, StepTarget, TEMPERATURE, device_name,
+};
 
 /// Zero degrees Celsius in kelvin.
 const CELSIUS: f64 = 273.15;
@@ -56,6 +59,8 @@ pub struct Deck {
     pub measures: Vec<(String, Span)>,
     /// `.save`, `.print` and `.plot` variables. Empty means all.
     pub saves: Vec<Save>,
+    /// Outputs among them, and among those of `.four`, to be computed from others.
+    pub derived: Vec<Derived>,
     /// `.four` statements.
     pub fourier: Vec<FourierRequest>,
     /// `.step` statements. The first one varies fastest.
@@ -70,6 +75,10 @@ pub struct Deck {
     pub has_noise_sources: bool,
     /// The full name of the model of every element that has one.
     pub models: HashMap<String, String>,
+    /// Numbers as the netlist gives them: those of a function such as `pulse`
+    /// under the names of the source and the function, and parameters under
+    /// the full name of a model that is used.
+    pub written: HashMap<(String, String), Vec<f64>>,
 }
 
 /// One source text that was read, in [`ohmic_base::SourceId`] order.
@@ -202,6 +211,13 @@ fn build(
         .iter()
         .filter_map(|spec| Some((spec.name.clone(), spec.model.as_ref()?.name.clone())))
         .collect();
+    let mut written = std::mem::take(&mut elaborator.written);
+    for model in specs.iter().filter_map(|spec| spec.model.as_ref()) {
+        let numbers = model.params.iter().map(|(name, _)| (name, model.params.number(name)));
+        written.extend(numbers.filter_map(|(name, value)| {
+            Some(((model.name.clone(), name.to_owned()), vec![value?]))
+        }));
+    }
     let mut layout = elaborator.layout.clone();
     let options = elaborator.options.clone();
     let mut warnings = Vec::new();
@@ -227,18 +243,47 @@ fn build(
         initial_conditions: requests.initial_conditions,
         events,
     };
+    let derived = known(elaborator, &circuit, requests.derived);
+    let mut saves = requests.saves;
+    saves.retain(|save| {
+        !save.signal.starts_with('@') || derived.iter().any(|output| output.name == save.signal)
+    });
     Some(Deck {
         circuit,
+        derived,
         analyses: requests.analyses,
         measures: requests.measures,
-        saves: requests.saves,
+        saves,
         fourier: requests.fourier,
         steps: requests.steps,
         parameters,
         uses_temperature: elaborator.scopes.used_temperature,
         has_noise_sources: elaborator.has_noise_sources,
         models,
+        written,
     })
+}
+
+/// The outputs that exist. The others get a warning.
+fn known(elaborator: &mut Elaborator, circuit: &Circuit, derived: Vec<Derived>) -> Vec<Derived> {
+    let zeros = |count: usize| vec![0.0; count];
+    let topology = &circuit.topology;
+    let (x, state, drives) =
+        (zeros(topology.unknowns.len()), zeros(topology.states), zeros(topology.drives));
+    let cx = EvalContext::of_result(&x, &state, &drives, None, &circuit.options);
+    let mut found = Vec::new();
+    for output in derived {
+        if let DerivedValue::Quantity { device, quantity } = &output.value
+            && !circuit.batches.iter().any(|batch| batch.query(device, quantity, &cx).is_some())
+        {
+            let message =
+                format!("there is no `{quantity}` of a device `{device}`, so this is left out");
+            elaborator.scopes.warn(code::UNKNOWN_OUTPUT, message, output.span);
+            continue;
+        }
+        found.push(output);
+    }
+    found
 }
 
 /// Builds the `A` elements. The outer `None` means that an error was reported.

@@ -2,7 +2,10 @@
 
 use std::fmt;
 
+use std::sync::Arc;
+
 use ohmic_base::Span;
+use ohmic_device::BoundExpression;
 
 /// The name under which overrides and expressions know the circuit
 /// temperature, in degrees Celsius.
@@ -23,6 +26,41 @@ impl Save {
     pub fn applies_to(&self, analysis: &str) -> bool {
         self.analysis.is_none_or(|name| name == analysis)
     }
+}
+
+/// An output that is no unknown of the circuit. Operating points, `.dc` and
+/// `.tran` have a column for each.
+#[derive(Clone, Debug)]
+pub struct Derived {
+    /// The name of the column, such as `@m1[gm]` or `v(a)-v(b)`.
+    pub name: String,
+    /// What it shows.
+    pub value: DerivedValue,
+    /// Where the netlist asks for it first.
+    pub span: Span,
+}
+
+/// How to compute a [`Derived`] output.
+#[derive(Clone, Debug)]
+pub enum DerivedValue {
+    /// A quantity of a device.
+    Quantity {
+        /// The full name of the device.
+        device: String,
+        /// The quantity, such as `gm`.
+        quantity: String,
+    },
+    /// An expression of voltages and currents.
+    Expression(Arc<dyn BoundExpression>),
+}
+
+/// The name of an element without the letter that ngspice puts in front of
+/// the path of one in a subcircuit: `r.x1.r1` is `x1.r1` here.
+#[must_use]
+pub fn device_name(name: &str) -> &str {
+    let Some((letter, rest)) = name.split_once('.') else { return name };
+    let own = rest.rsplit('.').next().unwrap_or(rest);
+    if letter.len() == 1 && rest.contains('.') && own.starts_with(letter) { rest } else { name }
 }
 
 /// What a `.step` statement changes.

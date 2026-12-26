@@ -6,7 +6,7 @@ use std::rc::Rc;
 use ohmic_base::{CancelToken, Severity};
 use ohmic_device::{AnalysisSpec, DcSweep};
 use ohmic_results::{MemorySink, Run, Silent, Table};
-use ohmic_session::{Changes, DeviceSetting, Loaded, Session};
+use ohmic_session::{Changes, DeviceSetting, Loaded, Session, device_name};
 
 use crate::device;
 use crate::lexer::{Line, Place};
@@ -271,14 +271,6 @@ pub fn is_empty(loaded: &Loaded) -> bool {
         && errors.next().is_none()
 }
 
-/// The name without the letter that ngspice puts in front of the path of an
-/// element in a subcircuit: `r.x1.r1` is `x1.r1` here.
-fn device_name(name: &str) -> &str {
-    let Some((letter, rest)) = name.split_once('.') else { return name };
-    let own = rest.rsplit('.').next().unwrap_or(rest);
-    if letter.len() == 1 && rest.contains('.') && own.starts_with(letter) { rest } else { name }
-}
-
 /// The parameter that `alter r1 = 1k` changes.
 fn main_parameter(device: &str) -> Option<&'static str> {
     let own = device.rsplit('.').next().unwrap_or(device);
@@ -461,6 +453,13 @@ impl Circuit {
         self.last = None;
         self.changed();
         self.compile(None).map(|_| ())
+    }
+
+    pub(crate) fn written(&mut self, name: &str, parameter: &str) -> Option<Vec<f64>> {
+        let statement = self.compiled.as_ref().and_then(|(statement, _)| statement.clone());
+        let written = &self.compile(statement.as_deref()).ok()?.deck().written;
+        let parameter = if parameter == "sine" { "sin" } else { parameter };
+        written.get(&(device_name(name).to_owned(), parameter.to_owned())).cloned()
     }
 
     pub(crate) fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {

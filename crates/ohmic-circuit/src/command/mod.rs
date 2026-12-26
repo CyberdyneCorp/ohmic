@@ -15,7 +15,7 @@ use ohmic_syntax::{Command, Statement, Value};
 use crate::args::Flat;
 use crate::code;
 use crate::elaborate::Elaborator;
-use crate::request::{FourierRequest, Save, Step};
+use crate::request::{Derived, FourierRequest, Save, Step};
 use crate::scope::ScopeId;
 
 /// What the netlist asks for besides its elements.
@@ -27,6 +27,8 @@ pub(crate) struct Requests {
     pub(crate) analyses: Vec<AnalysisSpec>,
     pub(crate) measures: Vec<(String, Span)>,
     pub(crate) saves: Vec<Save>,
+    /// What saves and `.four` show besides unknowns.
+    pub(crate) derived: Vec<Derived>,
     pub(crate) fourier: Vec<FourierRequest>,
     pub(crate) steps: Vec<Step>,
     /// Analyses that `.print` and `.four` rely on, and where they say so.

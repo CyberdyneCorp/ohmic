@@ -79,6 +79,10 @@ pub trait Simulator {
     /// that a circuit is built from its netlist.
     fn set_seed(&mut self, seed: u64);
 
+    /// Numbers that the netlist gives: those of the function of a source, such
+    /// as `pulse`, or the parameter of a model.
+    fn written(&mut self, name: &str, parameter: &str) -> Option<Vec<f64>>;
+
     /// A quantity of a device, such as `gm`, at every point of the last
     /// operating point, DC or transient results.
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String>;

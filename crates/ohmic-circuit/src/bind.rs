@@ -46,6 +46,21 @@ impl Elaborator {
     /// Resolves the names in `expr`. Every element must be known. `None` means
     /// that an error was reported or follows from one.
     pub(crate) fn bind(&mut self, scope: ScopeId, expr: &Expr) -> Option<Arc<dyn BoundExpression>> {
+        self.compile(scope, expr).unwrap_or_else(|error| {
+            let is_reference = matches!(error.code, code::UNKNOWN_NODE | code::BAD_REFERENCE);
+            if !(self.incomplete && is_reference) {
+                self.scopes.reports.push(error);
+            }
+            None
+        })
+    }
+
+    /// Like [`bind`](Self::bind), but hands on the error in `expr` itself.
+    pub(crate) fn compile(
+        &mut self,
+        scope: ScopeId,
+        expr: &Expr,
+    ) -> Result<Option<Arc<dyn BoundExpression>>, Diagnostic> {
         self.scopes.prepare(scope, expr);
         let draws = self.scopes.draws(scope, expr.span());
         let mut circuit = Circuit {
@@ -60,18 +75,12 @@ impl Elaborator {
         let Circuit { unknowns, scales, failed, draws, .. } = circuit;
         draws.errors.into_iter().for_each(|error| self.scopes.reports.push(error));
         match result {
-            _ if failed => None,
+            _ if failed => Ok(None),
             Ok(program) => {
                 let scales = scales.iter().any(|scale| *scale != 1.0).then_some(scales);
-                Some(Arc::new(Bound { program, unknowns, scales }))
+                Ok(Some(Arc::new(Bound { program, unknowns, scales })))
             }
-            Err(error) => {
-                let is_reference = matches!(error.code, code::UNKNOWN_NODE | code::BAD_REFERENCE);
-                if !(self.incomplete && is_reference) {
-                    self.scopes.reports.push(error);
-                }
-                None
-            }
+            Err(error) => Err(error),
         }
     }
 }

@@ -16,7 +16,8 @@ These are errors that name the statement, unless noted.
 - MOSFET levels other than 1, and other levels of the diode, bipolar transistor and JFET.
 - Frequency-dependent sources: `laplace`, `freq` and `hertz`.
 - Capacitors and inductors whose value depends on voltages, currents or time, and `ddt()` in expressions.
-- Device quantities such as `@m1[gm]`, and expressions, in `.save` and `.print`. These give a warning.
+- Device quantities such as `@m1[gm]`, and expressions, in `.print ac` and the other small-signal results, and both
+  together, as in `@m1[gm]*2`. These give a warning.
 - The contribution of each device to the noise (the last number of `.noise`). This gives a warning.
 
 ## Stricter
@@ -79,6 +80,7 @@ not row by row.
 | `fft(x)` of complex values | Transforms them | Uses the real parts |
 | `cutout` | Leaves out the last row | Keeps every row up to `cut-tstop` |
 | `unset numdgt` | Keeps the number of digits | Goes back to 6 |
+| `@nm[vto]` of a model that the netlist gives no `vto` | The default | Error |
 | `.save` in the netlist | Limits what scripts see | Scripts see everything |
 | `meas` | Prints also `at=`, `from=` and the like | Prints the value |
 | `goto` to a label further down | Often says that there is no such label | Goes there |
@@ -97,6 +99,8 @@ not row by row.
 - Touchstone files from ports with different impedances are converted to the one the file names. ngspice writes
   the values unchanged.
 - A nested `.dc` has a column for the value of the outer source, which ngspice leaves out.
+- `.print` and `.save` take expressions such as `v(a)-v(b)` as they stand. ngspice needs `par('v(a)-v(b)')`, which works
+  too. An operator after a variable always goes on with the expression: `v(a) -v(b)` is one output.
 - `.print` for an analysis chooses the columns of that analysis only.
 - In a sweep every point is its own plot in the raw file.
 - `.step` and `ohmic sweep` have no counterpart in ngspice, where a script does this.

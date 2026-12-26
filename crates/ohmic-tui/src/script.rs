@@ -165,6 +165,10 @@ impl Simulator for Shown<'_> {
         self.netlist.set_seed(seed);
     }
 
+    fn written(&mut self, name: &str, parameter: &str) -> Option<Vec<f64>> {
+        self.netlist.written(name, parameter)
+    }
+
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
         self.netlist.device(device, quantity)
     }

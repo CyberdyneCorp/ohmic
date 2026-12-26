@@ -20,6 +20,7 @@
 //! ```
 
 mod batch;
+mod derived;
 mod device;
 mod fourier;
 mod measures;
@@ -29,18 +30,20 @@ mod variation;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use derived::DerivedSink;
 pub use ohmic_base::Random;
 use ohmic_base::{Diagnostic, SimError, SimResult};
 use ohmic_circuit::{Deck, StepTarget, TEMPERATURE};
-use ohmic_device::AnalysisSpec;
+use ohmic_device::{AnalysisSpec, DcSweep};
 use ohmic_results::{MemorySink, Observer, Progress, Run};
 
 use device::Solved;
 
 pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
+pub use derived::RowReader;
 pub use fourier::FourierOutcome;
 pub use ohmic_circuit::context::{self, LoadContext, LoadLimits, NetlistFiles};
-pub use ohmic_circuit::{Changes, Loaded, Save, SourceFile};
+pub use ohmic_circuit::{Changes, Loaded, Save, SourceFile, device_name};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
 pub use select::{Selection, replay, select};
@@ -144,8 +147,24 @@ impl Session {
         &self.deck
     }
 
-    /// Runs one analysis.
+    /// Runs one analysis. Operating points, `.dc` and `.tran` get a column for
+    /// each output in [`Deck::derived`].
     pub fn run(&mut self, analysis: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
+        let sweeps: &[DcSweep] = match analysis {
+            AnalysisSpec::Dc(sweeps) => sweeps,
+            AnalysisSpec::Op | AnalysisSpec::Tran { .. } => &[],
+            _ => return self.solve(analysis, run),
+        };
+        if self.deck.derived.is_empty() {
+            return self.solve(analysis, run);
+        }
+        let reader = RowReader::new(self, sweeps);
+        let mut sink = DerivedSink::new(&mut *run.sink, reader);
+        let mut run = Run { sink: &mut sink, observer: &mut *run.observer, cancel: run.cancel };
+        self.solve(analysis, &mut run)
+    }
+
+    fn solve(&mut self, analysis: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
         if let AnalysisSpec::Dc(sweeps) = analysis
             && self.deck.uses_temperature
             && sweeps.iter().any(|sweep| sweep.target == "temp")
