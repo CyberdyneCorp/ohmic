@@ -71,6 +71,10 @@ impl ScriptRun {
             return Ok(After::Stop(SUCCESS));
         }
         let common = &args.common;
+        // Only the CPU runs scripts: `--device gpu` was refused before.
+        if common.device.is_some() && report.simulated {
+            console.note("the script ran its analyses on the CPU");
+        }
         let asked = common.output.is_some()
             || !common.analysis.is_empty()
             || writes_data_to_stdout(common)?;

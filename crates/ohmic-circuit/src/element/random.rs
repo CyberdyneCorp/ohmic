@@ -38,7 +38,8 @@ impl Elaborator {
             numbers.truncate(4);
         }
         // Every source has its own stream, whatever else the netlist holds.
-        let mut random = Random::for_run(hash(&parts.name), self.scopes.changes.noise_run);
+        let mut random =
+            Random::for_run(self.scopes.seed.of_source(&parts.name), self.scopes.changes.noise_run);
         let drawn = if part.keyword.text == "trnoise" {
             noise(&numbers, stop, &mut random)
         } else {
@@ -52,13 +53,6 @@ impl Elaborator {
             }
         }
     }
-}
-
-/// FNV-1a.
-fn hash(text: &str) -> u64 {
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    })
 }
 
 /// How many intervals of `step` cover the time up to `stop`.

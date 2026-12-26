@@ -99,6 +99,89 @@ fn floating_resistor_triangle_is_singular_despite_rounding() {
     assert!(x.iter().all(|x| (x - 1.0).abs() < 1e-5), "{x:?}");
 }
 
+/// The matrix of resistors, given as two nodes and a conductance, with a
+/// leakage from every node to ground.
+fn network(nodes: usize, resistors: &[(usize, usize, f64)], leakage: f64) -> (Pattern, Vec<f64>) {
+    let mut entries: Vec<_> = (0..nodes).map(|node| (node, node, leakage)).collect();
+    for &(a, b, g) in resistors {
+        entries.extend([(a, a, g), (b, b, g), (a, b, -g), (b, a, -g)]);
+    }
+    let pairs: Vec<_> = entries.iter().map(|&(row, column, _)| (row, column)).collect();
+    let (pattern, slots) = Pattern::from_pairs(nodes, &pairs).unwrap();
+    let mut values = vec![0.0; pattern.entry_count()];
+    for (slot, (_, _, value)) in slots.into_iter().zip(entries) {
+        values[slot] += value;
+    }
+    (pattern, values)
+}
+
+/// Checks that the network is singular, with new pivots and with those of the
+/// same network with a leakage, and that this leakage makes it solvable.
+fn check_floating(nodes: usize, resistors: &[(usize, usize, f64)], leakage: f64) {
+    let (pattern, floating) = network(nodes, resistors, 0.0);
+    let (_, leaking) = network(nodes, resistors, leakage);
+    let mut lu = Lu::new(&pattern).unwrap();
+    for pivots in ["new", "reused"] {
+        let result = lu.factor(&floating);
+        assert!(matches!(result, Err(LinalgError::Singular { .. })), "{pivots}: {result:?}");
+        // The failure left no pivots, so these are new.
+        assert_eq!(lu.factor(&leaking), Ok(()), "{pivots}");
+        let mut x = vec![0.0; nodes];
+        x[nodes / 2] = 1e-9;
+        lu.solve(&mut x);
+        let current: f64 = x.iter().map(|x| x * leakage).sum();
+        assert!((current / 1e-9 - 1.0).abs() < 1e-2, "{pivots}: {current} A leave");
+    }
+}
+
+#[test]
+fn floating_resistors_of_unlike_size_are_singular_with_new_pivots() {
+    // What rounding leaves of the last pivot is 1e-9 of its column.
+    check_floating(5, &[(1, 0, 8e-5), (2, 1, 6e-2), (3, 0, 2e-7), (4, 2, 7.0)], 1e-11);
+}
+
+#[test]
+fn floating_resistors_are_singular_with_reused_pivots() {
+    // Found by `a_network_is_singular_only_while_it_floats`. The last of the
+    // reused pivots is 2.2e-10 of its column.
+    let resistors = [
+        (1, 0, 0.9600874877062251),
+        (2, 0, 0.07182884614422581),
+        (3, 1, 0.0025735643536383243),
+        (4, 0, 0.0011886633845786712),
+        (5, 4, 0.0005219421665411109),
+        (6, 1, 0.012679260491951358),
+        (7, 4, 0.0004986765019690198),
+        (8, 1, 0.00010395687572985618),
+        (9, 1, 2.909173717352557e-6),
+        (10, 5, 0.007969130299309443),
+        (11, 1, 0.20066224554230527),
+        (12, 7, 1.0422920423552332e-6),
+    ];
+    check_floating(13, &resistors, 1e-11);
+}
+
+#[test]
+fn a_large_star_with_a_weak_path_to_ground_is_accepted() {
+    // The leakage is lost in most of the sums at the rail, node 0. The voltages
+    // across the resistors are still exact, and simulating needs them.
+    let conductance = |k: usize| 10_f64.powf(-6.0 * (k as f64 * 0.414_214).fract());
+    let resistors: Vec<_> = (1..1000).map(|k| (k, 0, conductance(k))).collect();
+    let (pattern, weak) = network(1000, &resistors, 2e-16);
+    let (_, strong) = network(1000, &resistors, 1e-6);
+    let mut lu = Lu::new(&pattern).unwrap();
+    for pivots in ["new", "reused"] {
+        assert_eq!(lu.factor(&weak), Ok(()), "{pivots}");
+        let mut x = vec![0.0; 1000];
+        x[5] = 1e-3;
+        lu.solve(&mut x);
+        let current = (x[5] - x[0]) * conductance(5);
+        // Node 5 has a thousandth of the leakage.
+        assert!((current / 1e-3 - 0.999).abs() < 1e-3, "{pivots}: {current} A");
+        assert_eq!(lu.factor(&strong), Ok(()));
+    }
+}
+
 #[test]
 fn a_tiny_pivot_without_cancellation_is_accepted() {
     // The unknowns have very different units, but nothing is lost.

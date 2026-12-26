@@ -16,9 +16,8 @@ These are errors that name the statement, unless noted.
 - MOSFET levels other than 1, and other levels of the diode, bipolar transistor and JFET.
 - Frequency-dependent sources: `laplace`, `freq` and `hertz`.
 - Capacitors and inductors whose value depends on voltages, currents or time, and `ddt()` in expressions.
-- Random functions such as `agauss()` in parameters; `ohmic sweep` varies elements at random.
-- Functions whose argument is the name of a node, as in `.func f(n) {v(n)}`.
-- Device quantities such as `@m1[gm]`, and expressions, in `.save` and `.print`. These give a warning.
+- Device quantities such as `@m1[gm]`, and expressions, in `.print ac` and the other small-signal results, and both
+  together, as in `@m1[gm]*2`. These give a warning.
 - The contribution of each device to the noise (the last number of `.noise`). This gives a warning.
 
 ## Stricter
@@ -28,6 +27,8 @@ These are errors that name the statement, unless noted.
 | `1k5` | Reads 1k | Error |
 | Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max`, `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
 | A parenthesis in the middle of a statement that closes nothing | Ignored | Error. At the end of a statement it is a warning, like one that is never closed |
+| `agauss` or `gauss` with a `sigma` of zero or less | The nominal value | Error |
+| `.options seed=random` | A seed from the clock | Error |
 | `--param` or a sweep of a parameter that does not exist | | Error |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |
 
@@ -40,6 +41,10 @@ These are errors that name the statement, unless noted.
 | `dtemp` on a resistor whose value is an expression | Has no effect | Applied |
 | `pwr` of a port in a transient | The voltage can contain that of the source before it in the netlist | Only that of the port |
 | `trnoise`, `trrandom` | Other values in every run | The same values every time `ohmic` runs, other ones in every analysis of a script. At all `.step` points they are the same |
+| `agauss()` and other random functions | Other values in every run, unless `.options seed` is given | The same values every time, from seed 1. The numbers differ from those of ngspice for the same seed |
+| `.func f(n) {v(n)}` called as `f(out)` | Reads the node `n` | Reads the node `out`. Reads `n` when the argument is a value, as in `f(3)`, and there is a node `n` |
+| `limit(x, low, high)` in a parameter | Another number: 4 for `limit(1,1,3)` | `x` kept between `low` and `high`, as in sources |
+| `X1 a s r=5k` where `s` has the default `r=agauss(1k,10,3)` | Ignores the `5k` and draws from the default | `r` is 5k in this instance |
 | Statements after `.end` | Read | Not read, with a warning |
 | Bipolar excess phase `ptf` | Differs between AC and transient | One filter in every analysis |
 | MOS level 1 gate charge | Meyer's capacitances | The same. `.options moscharge=conserving` stops the [drift of floating nodes](accuracy.md#charge-on-floating-mos-gates) |
@@ -76,8 +81,14 @@ not row by row.
 | `fft(x)` of complex values | Transforms them | Uses the real parts |
 | `cutout` | Leaves out the last row | Keeps every row up to `cut-tstop` |
 | `unset numdgt` | Keeps the number of digits | Goes back to 6 |
+| `@nm[vto]` of a model that the netlist gives no `vto` | The default | Error |
 | `.save` in the netlist | Limits what scripts see | Scripts see everything |
 | `meas` | Prints also `at=`, `from=` and the like | Prints the value |
+| `goto` to a label further down | Often says that there is no such label | Goes there |
+| `eprint` | Shows levels with their strength, such as `1s` | Shows the level: `0`, `1` or `U` |
+| `esave` | Chooses the digital nodes to keep | Has no effect: all are kept |
+| `circbyline` without `.end` | Nothing happens | Error |
+| `wrs2p` | Seven digits | All digits |
 | Titles | In lower case | As written |
 
 `==`, `!=`, `&&`, `||` and `**` also work in the expressions of scripts, where ngspice reports an error.
@@ -89,6 +100,8 @@ not row by row.
 - Touchstone files from ports with different impedances are converted to the one the file names. ngspice writes
   the values unchanged.
 - A nested `.dc` has a column for the value of the outer source, which ngspice leaves out.
+- `.print` and `.save` take expressions such as `v(a)-v(b)` as they stand. ngspice needs `par('v(a)-v(b)')`, which works
+  too. An operator after a variable always goes on with the expression: `v(a) -v(b)` is one output.
 - `.print` for an analysis chooses the columns of that analysis only.
 - In a sweep every point is its own plot in the raw file.
 - `.step` and `ohmic sweep` have no counterpart in ngspice, where a script does this.

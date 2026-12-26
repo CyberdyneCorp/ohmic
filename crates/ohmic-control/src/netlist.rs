@@ -1,0 +1,216 @@
+//! The circuits of a script, on the simulator of Ohmic.
+
+use std::path::{Path, PathBuf};
+
+use ohmic_base::CancelToken;
+use ohmic_session::{Loaded, Session};
+
+use crate::lexer::Line;
+use crate::session::{Circuit, Draw, errors, is_empty, script_lines};
+use crate::simulator::{Outcome, Simulator};
+
+/// Runs scripts on the simulator of Ohmic.
+pub struct NetlistSimulator {
+    /// The oldest one comes first.
+    circuits: Vec<Circuit>,
+    current: usize,
+    /// The title of the netlist with the script, which may have no circuit.
+    title: String,
+    /// Every file read so far, those of removed circuits included.
+    files: Vec<PathBuf>,
+    draw: Draw,
+    cancel: CancelToken,
+}
+
+impl NetlistSimulator {
+    /// Prepares a netlist that was read before. `parameters` are the values
+    /// that replaced those of its `.param`.
+    #[must_use]
+    pub fn new(loaded: &Loaded, parameters: &[(String, f64)], cancel: &CancelToken) -> Self {
+        let first = Circuit::new(loaded, parameters, cancel);
+        Self {
+            current: 0,
+            title: first.title(),
+            files: first.files(),
+            circuits: if is_empty(loaded) { Vec::new() } else { vec![first] },
+            draw: Draw::default(),
+            cancel: cancel.clone(),
+        }
+    }
+
+    /// Whether the current netlist asks for results by `.print` or a similar
+    /// statement. Then ngspice runs its analyses after the script.
+    #[must_use]
+    pub fn shows_results(&self) -> bool {
+        self.circuit().is_ok_and(Circuit::shows_results)
+    }
+
+    /// The current circuit with the changes that scripts made, to run the
+    /// analyses of the netlist on it.
+    pub fn session(&self) -> Result<Session, String> {
+        self.circuit()?.session()
+    }
+
+    fn circuit(&self) -> Result<&Circuit, String> {
+        self.circuits.get(self.current).ok_or_else(|| NO_CIRCUIT.to_owned())
+    }
+
+    fn circuit_mut(&mut self) -> Result<&mut Circuit, String> {
+        self.circuits.get_mut(self.current).ok_or_else(|| NO_CIRCUIT.to_owned())
+    }
+
+    /// Adds a circuit and makes it the current one.
+    fn add(&mut self, mut circuit: Circuit) -> Result<(), String> {
+        let draw = self.next_draw();
+        circuit.reset(draw)?;
+        for file in circuit.files() {
+            if !self.files.contains(&file) {
+                self.files.push(file);
+            }
+        }
+        self.leave();
+        self.current = self.circuits.len();
+        self.circuits.push(circuit);
+        Ok(())
+    }
+
+    /// Frees the memory of the current circuit before another one follows.
+    fn leave(&mut self) {
+        if let Ok(circuit) = self.circuit_mut() {
+            circuit.rest();
+        }
+    }
+
+    /// The next set of random values. The first circuit has the first one.
+    const fn next_draw(&mut self) -> Draw {
+        self.draw.run += 1;
+        self.draw
+    }
+
+    fn take(&mut self, session: Option<Session>, loaded: &Loaded) -> Result<Vec<Line>, String> {
+        let script = script_lines(loaded);
+        if session.is_none() {
+            // A file may hold nothing but a script for the present circuit.
+            if !script.is_empty() && is_empty(loaded) {
+                return Ok(script);
+            }
+            return Err(errors(loaded));
+        }
+        self.add(Circuit::new(loaded, &[], &self.cancel))?;
+        Ok(script)
+    }
+}
+
+const NO_CIRCUIT: &str = "there is no circuit";
+
+impl Simulator for NetlistSimulator {
+    fn title(&self) -> String {
+        self.circuit().map_or_else(|_| self.title.clone(), Circuit::title)
+    }
+
+    fn files(&self) -> Vec<PathBuf> {
+        let mut files = self.circuit().map(Circuit::files).unwrap_or_default();
+        let others: Vec<PathBuf> =
+            self.files.iter().filter(|file| !files.contains(file)).cloned().collect();
+        files.extend(others);
+        files
+    }
+
+    fn listing(&self) -> Vec<String> {
+        self.circuit().map(Circuit::listing).unwrap_or_default()
+    }
+
+    fn constants(&mut self) -> Vec<(String, f64)> {
+        self.circuit_mut().map(Circuit::constants).unwrap_or_default()
+    }
+
+    fn run_netlist(&mut self) -> Outcome {
+        self.circuit_mut().map_or_else(Outcome::failed, Circuit::run_netlist)
+    }
+
+    fn analyze(&mut self, statement: &str) -> Outcome {
+        self.circuit_mut().map_or_else(Outcome::failed, |circuit| circuit.analyze(statement))
+    }
+
+    fn alter(
+        &mut self,
+        device: &str,
+        parameter: Option<&str>,
+        values: &[f64],
+    ) -> Result<(), String> {
+        self.circuit_mut()?.alter(device, parameter, values)
+    }
+
+    fn alter_model(&mut self, model: &str, parameter: &str, value: f64) -> Result<(), String> {
+        self.circuit_mut()?.alter_model(model, parameter, value)
+    }
+
+    fn alter_parameter(&mut self, name: &str, value: f64) -> Result<(), String> {
+        self.circuit_mut()?.alter_parameter(name, value)
+    }
+
+    fn alter_subcircuit(&mut self, name: &str, parameter: &str, value: f64) -> Result<(), String> {
+        self.circuit_mut()?.alter_subcircuit(name, parameter, value)
+    }
+
+    fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), String> {
+        self.circuit_mut()?.set_option(name, value)
+    }
+
+    fn reset(&mut self) -> Result<(), String> {
+        let draw = self.next_draw();
+        self.circuit_mut()?.reset(draw)
+    }
+
+    fn set_seed(&mut self, seed: u64) {
+        self.draw = Draw { seed: Some(seed), run: 0 };
+    }
+
+    fn written(&mut self, name: &str, parameter: &str) -> Option<Vec<f64>> {
+        self.circuit_mut().ok()?.written(name, parameter)
+    }
+
+    fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
+        self.circuit_mut()?.device(device, quantity)
+    }
+
+    fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {
+        let text = std::fs::read(path)
+            .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
+        self.load_text(path, String::from_utf8_lossy(&text).into_owned())
+    }
+
+    fn load_text(&mut self, path: &Path, text: String) -> Result<Vec<Line>, String> {
+        let (session, loaded) = Session::parse(path.to_owned(), text, &[]);
+        self.take(session, &loaded)
+            .map_err(|error| format!("`{}` has errors: {error}", path.display()))
+    }
+
+    fn copy_circuit(&mut self) -> Result<(), String> {
+        self.leave();
+        let copy = self.circuit()?.clone();
+        self.add(copy)
+    }
+
+    fn circuits(&self) -> (Vec<String>, usize) {
+        let titles = self.circuits.iter().rev().map(Circuit::title).collect();
+        (titles, self.circuits.len().saturating_sub(self.current + 1))
+    }
+
+    fn choose_circuit(&mut self, index: usize) -> Result<(), String> {
+        let count = self.circuits.len();
+        if index >= count {
+            return Err(format!("there is no circuit {}, only {count}", index + 1));
+        }
+        self.leave();
+        self.current = count - 1 - index;
+        Ok(())
+    }
+
+    fn remove_circuit(&mut self) -> Result<(), String> {
+        self.circuit()?;
+        self.circuits.remove(self.current);
+        self.current = self.circuits.len().saturating_sub(1);
+        Ok(())
+    }
+}

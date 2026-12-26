@@ -161,12 +161,40 @@ impl Simulator for Shown<'_> {
         self.netlist.reset()
     }
 
+    fn set_seed(&mut self, seed: u64) {
+        self.netlist.set_seed(seed);
+    }
+
+    fn written(&mut self, name: &str, parameter: &str) -> Option<Vec<f64>> {
+        self.netlist.written(name, parameter)
+    }
+
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
         self.netlist.device(device, quantity)
     }
 
     fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {
         self.netlist.load(path)
+    }
+
+    fn load_text(&mut self, path: &Path, text: String) -> Result<Vec<Line>, String> {
+        self.netlist.load_text(path, text)
+    }
+
+    fn copy_circuit(&mut self) -> Result<(), String> {
+        self.netlist.copy_circuit()
+    }
+
+    fn circuits(&self) -> (Vec<String>, usize) {
+        self.netlist.circuits()
+    }
+
+    fn choose_circuit(&mut self, index: usize) -> Result<(), String> {
+        self.netlist.choose_circuit(index)
+    }
+
+    fn remove_circuit(&mut self) -> Result<(), String> {
+        self.netlist.remove_circuit()
     }
 }
 

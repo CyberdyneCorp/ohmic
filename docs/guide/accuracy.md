@@ -15,6 +15,7 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `maxord` | 2 | Highest order of integration, up to 6 with `gear` |
 | `moscharge` | `meyer` | Gate charge of level 1 MOS transistors: `meyer` as in ngspice, or `conserving` |
 | `temp`, `tnom` | 27 °C | Circuit temperature, and the temperature at which model parameters hold |
+| `seed` | 1 | What [random values](netlist.md#random-values) start from: a whole number |
 
 The defaults are those of ngspice, which has no `moscharge`. Other ngspice options have no effect and give a warning.
 
@@ -66,5 +67,6 @@ voltage sources and inductors, or two voltage sources in parallel.
 ## Repeatability
 
 The same netlist gives the same bits on the same machine, whatever the number of threads. Random
-runs use a generator of our own (SplitMix64) that depends only on `--seed`. Between platforms, the last digits may
+runs use a generator of our own (SplitMix64) that depends only on `--seed`, or on `.options seed` for functions such
+as `agauss`. Between platforms, the last digits may
 differ, because functions such as `exp` do.

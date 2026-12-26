@@ -16,9 +16,6 @@ ohmic-device.workspace = true
 ohmic-engine.workspace = true
 ohmic-measure.workspace = true
 ohmic-results.workspace = true
-
-# WebAssembly in a browser has no threads.
-[target.'cfg(not(target_family = "wasm"))'.dependencies]
 rayon.workspace = true
 
 [dev-dependencies]

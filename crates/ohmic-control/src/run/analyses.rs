@@ -35,6 +35,9 @@ impl Interpreter<'_> {
     /// they go, and the error is reported.
     fn keep(&mut self, outcome: Outcome) -> Done {
         self.simulated = true;
+        // Scripts read here whether the last analysis failed.
+        let status = f64::from(u8::from(outcome.error.is_some()));
+        self.variables.insert("sim_status".to_owned(), Setting::Number(status));
         if outcome.transient.is_some() {
             self.transient = outcome.transient;
         }

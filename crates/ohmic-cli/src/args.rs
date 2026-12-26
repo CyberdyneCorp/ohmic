@@ -58,6 +58,17 @@ pub(crate) enum Format {
     Touchstone,
 }
 
+/// What does the work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Device {
+    /// The CPU.
+    Cpu,
+    /// A GPU, or an error if there is none.
+    Gpu,
+    /// Whatever benchmarks have shown to be faster.
+    Auto,
+}
+
 /// Options that `run` and `sweep` share.
 #[derive(Debug, Args)]
 pub(crate) struct Common {
@@ -76,6 +87,10 @@ pub(crate) struct Common {
     /// Number of threads for several points; 0 uses every core.
     #[arg(short, long, default_value_t = 0, value_name = "N")]
     pub(crate) jobs: usize,
+    /// What solves the operating points: `cpu`, `gpu`, or `auto`, which is the
+    /// CPU for now. `gpu` needs `op` as the only analysis [default: auto].
+    #[arg(long, value_enum, hide_possible_values = true)]
+    pub(crate) device: Option<Device>,
     /// Print a summary in JSON on standard output instead of text.
     #[arg(long)]
     pub(crate) json: bool,

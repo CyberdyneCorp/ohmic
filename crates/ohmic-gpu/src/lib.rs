@@ -1,4 +1,4 @@
-//! Batched circuit evaluation through WebGPU: Vulkan on NVIDIA and AMD, Metal on Macs.
+//! Batched linear systems on a GPU through WebGPU: Vulkan on NVIDIA and AMD, Metal on Macs.
 //!
 //! - [`list_adapters`] and [`find_adapter`] describe the GPUs of this machine. When there is none
 //!   they say so; nothing here falls back to the CPU in silence.
