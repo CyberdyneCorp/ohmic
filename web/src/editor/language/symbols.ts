@@ -104,7 +104,7 @@ function readHeader(text: string): Subcircuit {
   const parts = words(text).slice(1);
   const [name] = parts;
   const names = parts.slice(1);
-  const stop = names.findIndex(({ text }, at) => text === "params:" || names[at + 1]?.text === "=");
+  const stop = names.findIndex(({ text }, at) => /^(params|optional):$/.test(text) || names[at + 1]?.text === "=");
   const ports = (stop < 0 ? names : names.slice(0, stop)).filter(({ kind }) => kind === "word");
   return {
     name: name?.text ?? "",
@@ -130,6 +130,7 @@ export function positionalWords(text: string): Word[] {
 /** The words of an element that name nodes. */
 export function elementNodes(text: string, models: ReadonlySet<string>): Word[] {
   const element = findElement(text);
+  if (element?.letter === "u" && DIGITAL.test(text)) return digitalNodes(text);
   const positional = positionalWords(text);
   if (!element) return [];
   const count = nodeCount(element.letter, element.nodes, positional, models);
@@ -137,6 +138,19 @@ export function elementNodes(text: string, models: ReadonlySet<string>): Word[] 
     .slice(0, count)
     .map((word) => ({ ...word, text: word.text.replace(/^~/, "") }))
     .filter(({ kind, text }) => kind === "word" && text !== "null" && !text.startsWith("%"));
+}
+
+/** The digital devices of PSpice, by the type after the name. */
+const DIGITAL =
+  /^\S+\s+((buf|inv|n?and|n?or|n?xor)3?a?|(ao|oa)i?|(jk|d)ff(de)?|srff|dltch|pullup|pulldn|dlyline)\b/i;
+
+/** The nodes between the ground node and the models. */
+function digitalNodes(text: string): Word[] {
+  // Blanks in place of the parameters keep the position of every word.
+  const plain = text.replace(/\([^)]*\)/, (parameters) => " ".repeat(parameters.length));
+  const positional = positionalWords(plain);
+  const models = positional[0]?.text.startsWith("pull") ? 1 : 2;
+  return positional.slice(3, -models);
 }
 
 const FORMS = new Set(["value", "poly", "table", "laplace", "vol", "cur"]);

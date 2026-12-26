@@ -44,6 +44,16 @@ const USERS: Record<string, string> = {
   ...{ lcouple: "A1 (a 0) (o 0) x\nR9 o 0 1", capacitoric: "A1 (a 0) x", capacitor: "A1 (a 0) x" },
   ...{ inductoric: "A1 (b 0) x\nR9 a b 1", inductor: "A1 (b 0) x\nR9 a b 1", cmeter: "A1 a o x", lmeter: "A1 a o x" },
 };
+const PSPICE = ".options dialect=pspice";
+const digital = (device: string) => `${PSPICE}\n.model t ugate\n.model i uio\nU1 ${device}`;
+Object.assign(USERS, {
+  ugate: digital("BUF p g $D_HI y x i"),
+  utgate: digital("BUF3 p g $D_HI $D_HI y x i"),
+  ueff: digital("DFF(1) p g $D_HI $D_HI $D_HI $D_HI q $D_NC x i"),
+  ugff: digital("DLTCH(1) p g $D_HI $D_HI $D_HI $D_HI q $D_NC x i"),
+  udly: digital("DLYLINE p g $D_HI y x i"),
+  uio: digital("BUF p g $D_HI y t x"),
+});
 const VALUES: Record<string, string> = {
   ...{ level: "1", inertial_delay: "true", fraction: "false", num_coeff: "[1]", den_coeff: "[1 1]" },
   ...{ int_ic: "[0]", in_gain: "1", in_offset: "0", input_file: "x.txt", tnom: "27", tref: "27" },

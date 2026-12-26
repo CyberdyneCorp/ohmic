@@ -183,6 +183,16 @@ describe("symbols", () => {
     expect([...(symbols.scopes[0]?.nodes ?? [])]).toEqual(["c", "b", "e", "sub", "o", "0", "x", "y", "z"]);
   });
 
+  test("digital devices of PSpice have a type and a supply before their nodes", () => {
+    const text = [
+      ...["t", "U1 NAND(2) $G_DPWR $G_DGND a b y tgate io mntymxdly=1", "U2 INV p g y 2 tgate io"],
+      ...["U3 PULLUP(1) p g z io", ".subckt part i o optional: p=$g_dpwr params: x=1", ".ends"],
+    ].join("\n");
+    const symbols = findSymbols(text, true);
+    expect([...(symbols.scopes[0]?.nodes ?? [])]).toEqual(["a", "b", "y", "2", "z"]);
+    expect(scopesAt(symbols, text.indexOf(".ends"))[0]?.subcircuit?.ports).toEqual(["i", "o"]);
+  });
+
   test("a subcircuit has names of its own", () => {
     const [inner] = scopesAt(symbols, text.indexOf("mid"));
     expect(inner?.subcircuit).toEqual({ name: "amp", ports: ["in", "out"], parameters: ["gain"] });
