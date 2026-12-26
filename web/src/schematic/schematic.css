@@ -325,6 +325,7 @@
 
 .sch-inspector {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   /* Always the same, so that the sheet keeps its size when a part is selected. */
   height: 16rem;
@@ -348,7 +349,7 @@
   align-content: start;
 }
 
-.sch-field.wide {
+.sch-fields .sch-field.wide {
   grid-column: span 2;
 }
 

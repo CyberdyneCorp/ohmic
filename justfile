@@ -100,6 +100,11 @@ web-setup:
 web-build:
     npm --prefix web run build
 
+# Serve the built web page at http://localhost:4173/ohmic/.
+[group('web')]
+web-preview:
+    npm --prefix web run preview
+
 # Lint the WebAssembly interface, which the other checks do not compile.
 [group('web')]
 web-lint:

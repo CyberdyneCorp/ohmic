@@ -43,7 +43,8 @@ const flasher = draw(
   "led-flasher",
   "LED flasher",
   "Two transistors switch each other off in turn, so that the LEDs flash.",
-  [".tran 1m 4"],
+  // With the usual tolerance, steps of 1 ms ring while both transistors conduct.
+  [".options reltol=1e-5", ".tran 1m 4"],
   [
     part("voltage-source", "V1", 0, 4, {
       wave: "pulse",

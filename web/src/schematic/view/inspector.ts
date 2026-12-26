@@ -2,6 +2,7 @@
 
 import type { SchematicComponent, SchematicProblem } from "../../contracts";
 import { h } from "../../dom";
+import { messageText } from "../../message";
 import { definitionOf, isElement, type Parameter } from "../model/catalogue";
 import {
   cleaned,
@@ -93,7 +94,7 @@ export class Inspector {
     // Mistakes in values stand at their field already.
     const others = own.filter(({ message }) => !message.startsWith(`${selected?.name}: `));
     this.#messages.replaceChildren(
-      ...others.map(({ severity, message }) => h("li", { class: severity }, message)),
+      ...others.map(({ severity, message }) => h("li", { class: severity }, ...messageText(message))),
     );
   }
 

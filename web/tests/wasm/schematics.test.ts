@@ -105,7 +105,9 @@ describe("examples", () => {
     for (let row = 1; row < a.length; row++) {
       if (isOn(a, row) !== isOn(a, row - 1)) changes++;
     }
-    expect(changes).toBeGreaterThan(6);
+    // A slow blink, and no ringing between two flashes.
+    expect(changes).toBeGreaterThan(12);
+    expect(changes).toBeLessThan(20);
     const together = a.reduce((sum, _, row) => sum + Number(isOn(a, row) && isOn(b, row)), 0);
     expect(together / a.length).toBeLessThan(0.1);
   });

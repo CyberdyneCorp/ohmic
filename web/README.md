@@ -9,6 +9,7 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 | `simulator` | `SimulatorClient`: workers, stopping, crashes, results put together from events |
 | `editor`, `schematic`, `scope` | The three parts of the bench |
 | `editor/language`, `editor/reference` | The tokenizer, and what the editor knows about statements, elements and models. `tests/wasm/reference.test.ts` checks it against the simulator |
+| `examples` | The drawings and netlists to open, and their window |
 | `workbench` | Connects these parts, and shows measurements and messages |
 | `site` | The page: `page` has its text, `demos` the live examples, `controls` their tube and knobs, `simulator` the full window with panes, `records` recorded results |
 | `styles` | Fonts, colours, spacing, controls. Styles of a part live in its folder |
@@ -26,12 +27,23 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 - `src/contracts/events.ts` repeats `crates/ohmic-wasm/src/event.rs`. Change both together.
 - Saved schematics have a `version`. A change that older ones do not fit needs a new number.
 
+## The workbench
+
+- The drawing makes the netlist. A netlist edited by hand no longer follows the drawing: it runs, both panes
+  say so, and only "Use the drawing" replaces it, after a question.
+- `origins` of a generated netlist names the component of every line. Messages use it to lead to the part.
+- `live.ts` decides whether a change simulates again: only after a first run, with the switch on, and if the last
+  run took at most two seconds.
+- Every run has a number, and the end of a run that a newer one replaced is ignored.
+- Undo belongs to the part with the focus. Ctrl+Enter and Ctrl+. work everywhere. New windows use `src/dialog.ts`,
+  and new keys belong in `site/simulator/keys.ts`.
+
 ## The netlist editor
 
 - Highlighting, completion and hover help are functions of the text alone. What is an error is decided by
   the simulator. When a statement, parameter or function is added in Rust, add it to `editor/reference`.
 - The examples come from `examples/` of the repository. A new deck needs its sentence in
-  `editor/examples/catalogue.ts`; a test fails without it.
+  `src/examples/catalogue.ts`; a test fails without it.
 - The last 12 netlists stay in the local storage of the browser, under `ohmic.drafts`.
 
 ## The schematic editor
@@ -64,7 +76,9 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 - Its text is HTML in `src/site/page`. `scripts/page.ts` puts the files together when the site is built, so
   it can be read before scripts load and without them. The table of speeds comes from `docs/performance.md`.
 - `#/simulator` opens the simulator, which loads only then. `?example=amplifiers/cascode` opens a netlist of
-  `examples`, and `?circuit=...` one that the link itself holds. Links are checked, and never start a simulation.
+  `examples`, and `?circuit=...` one that the link itself holds: JSON,
+  deflated, in base64url, at most 8,000 letters and 1 MB unpacked. `link.ts` checks every field. A small circuit
+  runs by itself for at most 10 seconds, a large one waits for Run.
 - Every live example shows a recorded result first and says so. Those of the browser are made by
   `npm run fixtures`, those of the command line by `npm run record`; `npm run test:wasm` compares both with the
   simulator, except the drawing of the terminal interface and the answers of the server.
