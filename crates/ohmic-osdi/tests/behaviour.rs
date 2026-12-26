@@ -111,6 +111,21 @@ fn parameters_reach_the_model() {
     close(&copies("va_awkward r=2k", ""), 1e3);
 }
 
+/// The last digit of the current through the models is worth more than the 1 pA
+/// that decides the voltage of `a`.
+#[test]
+fn large_currents_do_not_hide_a_leakage() {
+    let session = load(&deck(
+        3,
+        ".model m va_resistor\nN1 a c m r=1.3u\nN2 c d m r=3.1u\nN3 d b m r=7.7u\nV1 a b 1\n\
+         I1 0 a 1p\nR1 a 0 1t\nC1 a 0 1p\n.tran 0.1 20 uic\n",
+    ));
+    // The time constant is 1 s.
+    let table = simulate(&session.unwrap()).unwrap().remove(0);
+    let voltage = *column(&table, "v(a)").last().unwrap();
+    assert!((voltage - 1.0).abs() < 1e-3, "{voltage}");
+}
+
 #[test]
 fn a_parameter_can_change_later_but_not_the_nodes() {
     let body = ".model m va_resistor\n.model d va_diode is=1e-40\nN1 a 0 m\nN2 a 0 d";

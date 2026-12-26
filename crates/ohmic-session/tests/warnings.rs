@@ -240,6 +240,7 @@ fn controlled_sources_list_every_slot_they_use() {
             charge_slopes: &mut vec![0.0; topology.charge_slopes.len()],
             next_state: &mut state.clone(),
             limited: false,
+            details: None,
         };
         batch.eval_controlled(&cx, &mut stamps, &mut |listed, stamps| {
             devices += 1;

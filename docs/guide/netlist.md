@@ -214,7 +214,8 @@ With the word `thermal` the transistor heats itself. The nodes `tj` and `tc` are
 degrees Celsius, as voltages, and their currents are watts. A heat sink of 2 K/W at 40 degrees is a resistor of
 2 ohms from `tc` to a source of 40 V. A circuit can have a second operating point, after thermal runaway. Ohmic
 solves the circuit with every junction held at the temperature of the circuit, and then lets it warm up, so it finds
-the cool one. If it reports hundreds of degrees, it found no cool state on that way. `.nodeset v(tj)=500` holds
+the cool one. If there is none on that way, it ends in the hot one and
+[gives a warning](accuracy.md#thermal-runaway). `.nodeset v(tj)=500` holds
 the junction there instead, which can select the hot state. The example `examples/power_switch.cir` shows a transistor
 that heats itself.
 

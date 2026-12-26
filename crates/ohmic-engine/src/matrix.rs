@@ -74,6 +74,11 @@ impl MatrixMap {
         self.pattern.rows.len()
     }
 
+    /// The slot and the position of every stamp.
+    pub(crate) fn stamps(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.stamps.iter().map(|&(slot, position)| (slot as usize, position as usize))
+    }
+
     /// Writes `G + rate C`.
     pub(crate) fn assemble(&self, g: &[f64], c: &[f64], rate: f64, values: &mut [f64]) {
         values.fill(0.0);

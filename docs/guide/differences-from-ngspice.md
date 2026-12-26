@@ -74,7 +74,7 @@ These are errors that name the statement, unless noted.
 | Bipolar excess phase `ptf` | Differs between AC and transient | One filter in every analysis |
 | MOS level 1 gate charge | Meyer's capacitances | The same. `.options moscharge=conserving` stops the [drift of floating nodes](accuracy.md#charge-on-floating-mos-gates) |
 | `inoise_total` | Too large where the gain changes: 12 % at 10 points per decade behind a single pole, 1.2 % at 100 | The integral of `inoise_spectrum`. `onoise_total` agrees |
-| `.ic` with `uic` on a node with a diode, bipolar transistor, JFET or level 1 MOSFET that has series resistances | Holds inside the device as well | The nodes behind the resistances start at 0 V, so the charge inside the device pulls the given voltage away. BSIM3 and BSIM4 agree with ngspice |
+| `uic` with voltages from `.ic` at a bipolar transistor with `cjs`, or at a `vdmos` | The substrate junction or the body diode starts without charge and pulls the given voltages away | Every charge belongs to the given voltages |
 | `ic=` on a diode with `uic` | Read, but the diode starts from its node voltages | Starts from the given voltage |
 | `adc_bridge` | Reacts at the end of the analog step in which its input passes a threshold, and can skip the unknown level | Finds the time inside the step, and always passes the unknown level |
 | Pulse exactly as long as an inertial delay | Passes or disappears, depending on rounding | Passes |
@@ -118,6 +118,7 @@ These are errors that name the statement, unless noted.
 | Reverse operation of a `vdmos` with `lambda` | The channel generates power beyond `-1/lambda` volts | Its current stops at zero |
 | `dtemp` of a `vdmos` with `thermal` | Has no effect | Raises the ambient behind `rthca`, as `temp` does in both programs |
 | Heat of a `vdmos` | Without that of `rds`; none at all if `rthjc` is not given | With it; `rthjc` is 1 by default |
+| A node held only by a leakage or a small capacitance, behind 1 mΩ or less | The voltage loses digits: 2 % off at 1 mΩ and `gmin` in one test, more below, and then a singular matrix | Correct |
 | `.sens ... ac` | Keeps the operating point, so parameters that act through it are wrong or zero | Includes the shift of the operating point |
 | `.sens` columns | Every parameter of every device; names of parameters to select some | Parameters that are given, sizes and temperatures; select with `.print sens` |
 | `.sens` by the coupling `K` | Wrong scale | Per unit of the coupling factor |

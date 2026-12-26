@@ -3,15 +3,20 @@
 use num_complex::Complex64;
 use ohmic_base::{CancelToken, MatrixSlot, SimResult};
 use ohmic_device::{Circuit, FrequencySweep};
-use ohmic_linalg::SparseLu;
+use ohmic_linalg::{ExtendedComplex, LinalgError, SparseLu};
 use ohmic_results::{Observer, Quantity, Run};
 
 use crate::evaluate::{Conditions, Evaluation, Solution};
+use crate::exact::{Derivatives, ExactSolver, lacks_digits};
 use crate::frequency;
 use crate::newton::{Newton, solver_error};
 use crate::op::Search;
 use crate::output::{self, RowWriter};
 use crate::solver;
+
+/// How much of a voltage the last digit of the matrix entries may decide before
+/// the matrix is factored with more digits. Nothing corrects the solution here.
+const LARGEST_LOSS: f64 = 1e-5;
 
 /// A circuit linearised about its operating point.
 pub(crate) struct Linearised<'a> {
@@ -24,6 +29,13 @@ pub(crate) struct Linearised<'a> {
     /// Holds the derivatives at the operating point.
     newton: Newton,
     solver: Box<dyn SparseLu<Complex64>>,
+    /// Takes over a matrix that the solver refuses, once there has been one.
+    exact: Option<ExactSolver<Complex64, ExtendedComplex>>,
+    /// Whether the present factors are there.
+    is_exact: bool,
+    /// The angular frequency of the last check whether the matrix needs more
+    /// digits, and its answer.
+    checked: Option<(f64, bool)>,
     /// `G + j C`.
     pairs: Vec<Complex64>,
     /// What delays and lines add at the present frequency.
@@ -70,6 +82,9 @@ impl<'a> Linearised<'a> {
             solution,
             conditions,
             solver: solver::prepare(newton.map().pattern())?,
+            exact: None,
+            is_exact: false,
+            checked: None,
             pairs: newton.map().assemble_pairs(&newton.evaluation.g, &newton.evaluation.c),
             values: Vec::with_capacity(newton.map().len()),
             newton,
@@ -104,10 +119,68 @@ impl<'a> Linearised<'a> {
                 self.values[position] += value;
             }
         }
-        self.solver
-            .factor(&self.values)
-            .map_err(|error| solver_error(&self.circuit.topology, error))?;
-        Ok(self.solver.as_mut())
+        let mut result = self.solver.factor(&self.values);
+        if result.is_ok() && self.needs_digits(omega) {
+            result = Err(LinalgError::Singular { column: 0 });
+        }
+        self.is_exact = false;
+        if let Err(LinalgError::Singular { .. }) = result
+            && let Some(second) = self.factor_exactly(omega)
+        {
+            (result, self.is_exact) = (second, true);
+        }
+        result.map_err(|error| solver_error(&self.circuit.topology, error))?;
+        match &mut self.exact {
+            Some(exact) if self.is_exact => Ok(exact),
+            _ => Ok(self.solver.as_mut()),
+        }
+    }
+
+    /// Whether the usual digits are too few for `G`, but not twice as many.
+    pub(crate) fn needs_digits_at_rest(&mut self) -> bool {
+        self.factor(0.0).is_ok() && self.is_exact
+    }
+
+    /// Whether the matrix that has just been factored needs more digits. The
+    /// answer changes slowly with the frequency and is not sought every time.
+    fn needs_digits(&mut self, omega: f64) -> bool {
+        if let Some((near, answer)) = self.checked
+            && (near == omega || near < 2.0 * omega && omega < 2.0 * near)
+        {
+            return answer;
+        }
+        let answer =
+            lacks_digits(self.solver.as_mut(), self.newton.map(), &self.values, LARGEST_LOSS)
+                && self.prepare_exact();
+        self.checked = Some((omega, answer));
+        answer
+    }
+
+    /// Returns whether there is a solver with more digits for this circuit.
+    fn prepare_exact(&mut self) -> bool {
+        if self.exact.is_none() {
+            self.exact = ExactSolver::new(&self.circuit.topology, self.newton.map());
+        }
+        self.exact.is_some()
+    }
+
+    /// Factors the same matrix with more digits. Returns nothing for a circuit
+    /// where that is of no use.
+    fn factor_exactly(&mut self, omega: f64) -> Option<Result<(), LinalgError>> {
+        if !self.prepare_exact() {
+            return None;
+        }
+        let map = self.newton.map();
+        let cx = self.conditions.at(&self.solution, false);
+        let derivatives = Derivatives { circuit: self.circuit, map, cx };
+        let join = |g, c| ExtendedComplex { re: g, im: c * omega.into() };
+        let mut entries = derivatives.entries(join, &mut Vec::new());
+        for &(slot, value) in &self.dispersion {
+            if let Some(position) = map.position(slot) {
+                entries.add(position, value.into());
+            }
+        }
+        Some(self.exact.as_mut()?.factor_entries(map.pattern().size, &entries))
     }
 }
 

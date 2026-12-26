@@ -61,14 +61,18 @@ derivatives `G` and `C`. The engine alone integrates. One evaluation then serves
 DC, transient, AC, noise, pole-zero and harmonic balance. OSDI models use the same form.
 
 **Warnings about results.** What the user should know about a result that is there, such as a part of the circuit
-without a path to ground, is a `SimWarning`. An analysis gives it to `Observer::warning`, once however many points share
+without a path to ground or a junction after thermal runaway, is a `SimWarning`. An analysis gives it to `Observer::warning`, once however many points share
 it, and sessions list it with the outcome of the analysis. Every front end shows it once per run. A new kind of warning
 is a new variant; it holds names and no numbers, which would differ from point to point.
 
 **Linear solver.** A KLU-style solver of our own, written from the published algorithms. Newton
 solves one pattern thousands of times, so reusing the pivot order matters most. In a rough probe
 on synthetic matrices this was 3 to 300 times faster than `faer` on circuit-like patterns, while
-`faer` won one large mesh. `faer` may be added for that case.
+`faer` won one large mesh. `faer` may be added for that case. A matrix that the solver calls singular although every
+node has a path to ground is added up and factored again with numbers of twice the digits, and so is the residual. The
+same happens if a trial shows that rounding decides a voltage: once per operating point, every 16 matrices of a
+transient, and whenever the frequency has doubled. An answer that changes with the last digit of the device values is
+refused even then.
 
 **"Fully in Rust".** No C, C++ or Fortran is compiled or linked by our build. Compiled Verilog-A
 (`.osdi`) files are native code that a user may choose to load.

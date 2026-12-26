@@ -1,7 +1,7 @@
 //! Random matrices, checked against the residual and the dense solver.
 #![allow(clippy::unwrap_used, reason = "clippy exempts test functions, but not their helpers")]
 
-use num_complex::Complex64;
+use num_complex::{Complex64, ComplexFloat};
 use ohmic_linalg::dense::DenseLu;
 use ohmic_linalg::{LinalgError, Lu, Pattern, Scalar, SparseLu, backward_error};
 use proptest::prelude::*;
@@ -11,12 +11,18 @@ use proptest::sample::Index;
 /// with a factor of 4 for the number of terms.
 const TOLERANCE: f64 = 1e-11;
 
+/// The kinds of numbers under test.
+trait Number: Scalar + ComplexFloat<Real = f64> + std::fmt::Debug {}
+
+impl Number for f64 {}
+impl Number for Complex64 {}
+
 struct Matrix<T> {
     pattern: Pattern,
     values: Vec<T>,
 }
 
-impl<T: Scalar> Matrix<T> {
+impl<T: Number> Matrix<T> {
     fn new(size: usize, entries: &[(usize, usize, T)]) -> Self {
         let pairs: Vec<_> = entries.iter().map(|&(row, column, _)| (row, column)).collect();
         let (pattern, slots) = Pattern::from_pairs(size, &pairs).unwrap();
@@ -63,13 +69,13 @@ fn is_singular(error: LinalgError) -> bool {
     matches!(error, LinalgError::Singular { .. })
 }
 
-fn right_hand_side<T: Scalar>(size: usize) -> Vec<T> {
+fn right_hand_side<T: Number>(size: usize) -> Vec<T> {
     (0..size).map(|k| T::from(((k * 37 + 11) % 17) as f64 - 7.5).unwrap()).collect()
 }
 
 /// Largest possible error of each unknown when the equations hold to within
 /// [`TOLERANCE`]: `|A⁻¹|` times the allowed residual.
-fn error_bounds<T: Scalar>(dense: &DenseLu<T>, matrix: &Matrix<T>, x: &[T], b: &[T]) -> Vec<f64> {
+fn error_bounds<T: Number>(dense: &DenseLu<T>, matrix: &Matrix<T>, x: &[T], b: &[T]) -> Vec<f64> {
     let n = matrix.pattern.size;
     let peak = x.iter().map(|x| x.abs()).fold(0.0, f64::max);
     let mut allowed: Vec<f64> = b.iter().map(|b| b.abs()).collect();
@@ -89,10 +95,7 @@ fn error_bounds<T: Scalar>(dense: &DenseLu<T>, matrix: &Matrix<T>, x: &[T], b: &
 
 /// Checks both solves of a factored solver, and the solution itself against
 /// the dense solver as closely as the condition of the matrix permits.
-fn check_solves<T: Scalar + std::fmt::Debug>(
-    lu: &mut Lu<T>,
-    matrix: &Matrix<T>,
-) -> Result<(), TestCaseError> {
+fn check_solves<T: Number>(lu: &mut Lu<T>, matrix: &Matrix<T>) -> Result<(), TestCaseError> {
     let b = right_hand_side::<T>(matrix.pattern.size);
     let mut x = b.clone();
     lu.solve(&mut x);
@@ -113,7 +116,7 @@ fn check_solves<T: Scalar + std::fmt::Debug>(
 }
 
 /// Factors, solves, changes the values and does both again.
-fn check<T: Scalar + std::fmt::Debug>(matrix: &Matrix<T>) -> Result<(), TestCaseError> {
+fn check<T: Number>(matrix: &Matrix<T>) -> Result<(), TestCaseError> {
     let mut lu = Lu::new(&matrix.pattern).unwrap();
     for round in 0..4 {
         // Later rounds move single entries by up to a factor of 1000.
@@ -193,6 +196,46 @@ fn assemble(nodes: usize, elements: &[Placed], leakage: f64) -> Matrix<f64> {
     Matrix::new(size, &entries)
 }
 
+/// A circuit in the frequency domain, with a capacitance pattern of its own on
+/// a subset of the entries.
+fn small_signal(nodes: usize, elements: &[Placed], omega: f64) -> Matrix<Complex64> {
+    let real = assemble(nodes, elements, 1e-6);
+    let entries: Vec<_> = real
+        .entries()
+        .iter()
+        .map(|&(i, j, v)| {
+            let susceptance = if (i + j) % 3 == 0 { omega * 1e-6 * v } else { 0.0 };
+            (i, j, Complex64::new(v, susceptance))
+        })
+        .collect();
+    Matrix::new(real.pattern.size, &entries)
+}
+
+/// A case that proptest found: values for which the pivots just stay within the
+/// growth limit are followed by some for which they exceed it by a factor of 7.
+#[test]
+fn pivots_that_grew_much_get_no_higher_limit() {
+    use Element::{Branch, Conductance, Transconductance};
+    let elements = [
+        (5, 7, Conductance(0.7135481612322176)),
+        (5, 11, Conductance(0.5053258040281173)),
+        (2, 0, Branch(194.82283329955158)),
+        (8, 9, Conductance(7.761328280905806)),
+        (10, 2, Conductance(1.0)),
+        (1, 3, Conductance(1.0)),
+        (9, 10, Transconductance(1.0, 1, 0)),
+        (1, 7, Transconductance(1.0, 0, 8)),
+        (2, 5, Conductance(526.527086740515)),
+        (7, 10, Branch(793.3542070317615)),
+        (11, 9, Branch(367.8289821047376)),
+        (1, 5, Conductance(0.06350122818435235)),
+        (2, 7, Conductance(112.74002057595033)),
+        (9, 2, Conductance(3.868514806167005e-8)),
+        (10, 8, Conductance(250.73343139580774)),
+    ];
+    check(&small_signal(11, &elements, 858_700.529_126_679)).unwrap();
+}
+
 fn permutation(size: usize) -> impl Strategy<Value = Vec<usize>> {
     Just((0..size).collect::<Vec<_>>()).prop_shuffle()
 }
@@ -207,17 +250,7 @@ proptest! {
 
     #[test]
     fn small_signal_circuits((nodes, elements) in circuit(), omega in 1e-3..1e6_f64) {
-        let real = assemble(nodes, &elements, 1e-6);
-        // A capacitance pattern of its own, on a subset of the entries.
-        let entries: Vec<_> = real
-            .entries()
-            .iter()
-            .map(|&(i, j, v)| {
-                let susceptance = if (i + j) % 3 == 0 { omega * 1e-6 * v } else { 0.0 };
-                (i, j, Complex64::new(v, susceptance))
-            })
-            .collect();
-        check(&Matrix::new(real.pattern.size, &entries))?;
+        check(&small_signal(nodes, &elements, omega))?;
     }
 
     #[test]

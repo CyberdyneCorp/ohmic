@@ -35,7 +35,8 @@ pub use event::{EventSide, LevelChange, Restless};
 pub use groups::Groups;
 pub use layout::{ChargeSlot, CircuitLayout, Layout, Topology, UnknownInfo, UnknownKind};
 pub use model::{
-    Batch, DeviceBatch, DeviceModel, EvalContext, InducedNoise, NoiseSource, Port, Stamps, Tunable,
+    Batch, Detail, Details, DeviceBatch, DeviceModel, EvalContext, InducedNoise, NoiseSource, Port,
+    Stamps, Tunable, scatter,
 };
 pub use options::{GateChargeModel, Integration, Options};
 pub use warning::BuildWarning;

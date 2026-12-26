@@ -249,6 +249,9 @@ fn what_cannot_be_done_is_refused() {
     let digital =
         compile("V1 a 0 1\nR1 a 0 1k\nA1 [a] [d] ad\n.model ad adc_bridge(in_low=0.4 in_high=0.6)");
     assert!(prepare(&digital).err().unwrap().to_string().contains("digital"));
+    let lines = "V1 a 0 1\nT1 a 0 b 0 z0=50 td=1n\nO1 b 0 c 0 lossy\nR1 c 0 50\n\
+        .model lossy ltra r=1 l=250n c=100p len=1";
+    assert!(prepare(&compile(lines)).err().unwrap().to_string().contains("transmission lines"));
     let (circuit, _) = case("rc_filter").compile();
     assert!(check_storage(&circuit, 1000).is_ok());
     assert!(check_storage(&circuit, 1 << 27).err().unwrap().to_string().contains("memory"));

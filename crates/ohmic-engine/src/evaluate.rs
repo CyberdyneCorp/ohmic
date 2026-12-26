@@ -1,7 +1,7 @@
 //! Evaluation of all devices at one guess.
 
 use ohmic_base::{SimError, SimResult};
-use ohmic_device::{Circuit, DeviceBatch, EvalContext, Stamps, Topology};
+use ohmic_device::{Circuit, Details, DeviceBatch, EvalContext, Stamps, Topology};
 
 /// A solution with the device state that belongs to it.
 #[derive(Clone, Debug)]
@@ -127,6 +127,18 @@ impl Evaluation {
         self.add(batches, cx);
     }
 
+    /// The same, adding up `f`, `g` and `c` with all digits as well, from the
+    /// zeros in `details`.
+    pub(crate) fn run_in_detail(
+        &mut self,
+        batches: &[Box<dyn DeviceBatch>],
+        cx: &EvalContext<'_>,
+        details: Details<'_>,
+    ) {
+        self.begin(cx.state);
+        self.add_with(batches, cx, Some(details));
+    }
+
     /// Clears the results. `state` is that of the last iteration.
     pub(crate) fn begin(&mut self, state: &[f64]) {
         for array in [&mut self.f, &mut self.flow, &mut self.q, &mut self.g, &mut self.c] {
@@ -138,6 +150,15 @@ impl Evaluation {
 
     /// Adds the contributions of `batches`.
     pub(crate) fn add(&mut self, batches: &[Box<dyn DeviceBatch>], cx: &EvalContext<'_>) {
+        self.add_with(batches, cx, None);
+    }
+
+    fn add_with(
+        &mut self,
+        batches: &[Box<dyn DeviceBatch>],
+        cx: &EvalContext<'_>,
+        mut details: Option<Details<'_>>,
+    ) {
         let (q, charges) = self.q.split_at_mut(self.part.len());
         for batch in batches {
             self.part.fill(0.0);
@@ -150,6 +171,7 @@ impl Evaluation {
                 c: &mut self.c,
                 next_state: &mut self.next_state,
                 limited: self.limited,
+                details: details.as_mut().map(|Details { f, g, c }| Details { f, g, c }),
             };
             batch.eval(cx, &mut stamps);
             self.limited = stamps.limited;
@@ -182,6 +204,7 @@ impl Evaluation {
                 c: &mut self.c,
                 next_state: &mut self.next_state,
                 limited: false,
+                details: None,
             };
             let mut found = Vec::new();
             let is_controlled = batch.eval_controlled(cx, &mut stamps, &mut |slots, stamps| {

@@ -13,6 +13,7 @@ mod dc;
 mod disto;
 mod eigen;
 mod evaluate;
+mod exact;
 mod floating;
 mod frequency;
 mod integrate;

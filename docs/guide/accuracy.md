@@ -33,6 +33,12 @@ The defaults are those of ngspice, which has no `moscharge`. Other ngspice optio
 - The period of an oscillator depends on the time step more than on `reltol`. Half the `max_step` gives about a
   quarter of the error. See [the measurements](../performance.md#the-period-of-oscillators).
 - `gmin` leaks: 1 V across a junction adds 1 pA.
+- Such a leakage can be all that holds a node, for example the source of a cut-off transistor. Behind a resistance of
+  1 mΩ it vanishes in the rounding errors of ordinary numbers. Ohmic then solves the equations with twice the digits, so
+  that the voltage is right however small the resistance is, and however large the currents around it are. This takes
+  longer, but only in circuits that need it. Analyses check whether they need them.
+  `.pz` cannot use them, and gives a warning instead. `.hb` uses them for
+  the operating point only, and usually refuses such a circuit with an error.
 
 ## Transmission lines
 
@@ -140,6 +146,22 @@ A `.tran` or `.ac` that starts from such a point mostly ends with that error, be
   something else. An example is `b1 y 0 i=v(off)*v(y)` at `v(off)=0` together with `e1 o 0 y 0 1`.
 - Every analysis checks the operating point it starts from, and `.tran` with `uic` its starting voltages. A `.dc`
   checks the first point, and each one that could not be found from the point before.
+
+## Thermal runaway
+
+```text
+warning: op: the result is the state after thermal runaway at `tj`: the heat grows faster with the temperature than the
+cooling carries it away; cool better, or reduce the power
+```
+
+A `vdmos` with `thermal` can have a cool and a hot operating point. Ohmic starts with the junctions at the temperature
+of the circuit and lets them warm up. The warning means that the state it followed ended on the way, and that the
+named junctions jumped to a much hotter one. A real circuit would destroy the transistor.
+
+- A hot junction alone gives no warning, however hot, if it got there without a jump. Look at `v(tj)` as well.
+- A state chosen with `.nodeset v(tj)=500` gives none, because it was asked for.
+- The check belongs to the operating point: that of `.op`, the start of other analyses, and each point of a `.dc`. A
+  runaway during a `.tran` shows itself in the curve of `v(tj)` and gives no warning.
 
 ## Repeatability
 

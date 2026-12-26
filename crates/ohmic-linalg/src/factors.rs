@@ -143,7 +143,10 @@ impl<T: Scalar> Factors<T> {
             entries.map(|(&row, &source)| (row as usize, values[source as usize])),
         );
         if !finite {
-            let bad = symbolic.sources.iter().position(|&s| !values[s as usize].is_finite());
+            let bad = symbolic
+                .sources
+                .iter()
+                .position(|&s| !values[s as usize].largest_part().is_finite());
             // The last column that begins at or before the entry holds it.
             let entry = bad.unwrap_or(0);
             return Err(symbolic.entry_starts.partition_point(|&start| start <= entry) - 1);
@@ -175,7 +178,7 @@ impl<T: Scalar> Factors<T> {
                     Pivot::Rejected => false,
                 };
                 if !accepted {
-                    work.fill(T::zero());
+                    work.fill(T::ZERO);
                     return false;
                 }
             }
@@ -198,7 +201,7 @@ impl<T: Scalar> Factors<T> {
     /// whether it is the last one of its block.
     fn eliminate(&mut self, column: usize, work: &mut [T], original: f64, is_last: bool) -> Pivot {
         let mut peak = self.update_column(column, work);
-        let pivot = std::mem::replace(&mut work[column], T::zero());
+        let pivot = std::mem::replace(&mut work[column], T::ZERO);
         let pivot_size = magnitude(pivot);
         let below = self.lower.starts[column]..self.lower.starts[column + 1];
         let rows = &self.lower.rows[below.clone()];
@@ -216,9 +219,9 @@ impl<T: Scalar> Factors<T> {
         self.inverse_pivots[column] = inverse;
         self.lower_peaks[column] = candidates / pivot_size;
         for (&row, value) in rows.iter().zip(&mut self.lower.values[below]) {
-            *value = std::mem::replace(&mut work[row as usize], T::zero()) * inverse;
+            *value = std::mem::replace(&mut work[row as usize], T::ZERO) * inverse;
         }
-        if is_suspicious(pivot_size, peak, is_last) { Pivot::Suspicious } else { Pivot::Clear }
+        if is_suspicious::<T>(pivot_size, peak, is_last) { Pivot::Suspicious } else { Pivot::Clear }
     }
 
     fn pivot_is_noise(&mut self, input: Input<'_, T>, start: usize, column: usize) -> bool {

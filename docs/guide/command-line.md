@@ -75,8 +75,8 @@ A note tells how many each device has solved. A script runs on the CPU; with `--
 a note says so.
 
 - It is an error, with exit code 2, if there is no GPU, if an analysis other than `op` is selected, if the
-  netlist has a script (use `--no-script`), or if the circuit has digital parts, `.nodeset` or more
-  than 64 equations.
+  netlist has a script (use `--no-script`), or if the circuit has digital parts, `.nodeset`,
+  transistors that heat themselves or more than 64 equations.
 - `auto` uses the CPU for now, as no benchmark has shown yet where a GPU is faster.
 - Ctrl+C keeps the results so far, but can lose the last 4,096 points, which are solved together. On
   the CPU it loses only the few points in progress.

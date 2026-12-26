@@ -88,7 +88,7 @@ impl<'a> Search<'a> {
     }
 
     /// Finds the operating point, of the digital part too if there is one, and
-    /// warns of voltages in it that nothing decides.
+    /// warns of voltages in it that nothing decides and of thermal runaway.
     pub(crate) fn solve(
         &self,
         newton: &mut Newton,
@@ -99,6 +99,7 @@ impl<'a> Search<'a> {
         if let Some(warning) = floating::find(self.circuit, &self.conditions, &solution) {
             observer.warning(&warning);
         }
+        thermostat::report(&self.circuit.topology, newton, &solution, observer);
         Ok(solution)
     }
 

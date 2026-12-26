@@ -1,15 +1,17 @@
 //! Newton iteration on the residual of the circuit equations.
 
 use ohmic_base::{CancelToken, SimError, SimResult, Unknown};
-use ohmic_device::{Circuit, EventSide, Topology, UnknownKind};
-use ohmic_linalg::{LinalgError, SparseLu};
+use ohmic_device::{Circuit, Detail, EvalContext, EventSide, Topology, UnknownKind};
+use ohmic_linalg::{Extended, LinalgError, SparseLu};
 use ohmic_results::Work;
 
 use crate::evaluate::{Conditions, Evaluation, Solution};
+use crate::exact::{Checks, Derivatives, Digits, ExactSolver, lacks_digits};
 use crate::linear::LinearParts;
 use crate::matrix::MatrixMap;
 use crate::mixed;
 use crate::solver;
+use crate::thermostat::Runaway;
 
 /// Conductance that holds a node at a fixed voltage. It overrides ordinary
 /// devices but yields to a voltage source on the same node, as in ngspice.
@@ -59,7 +61,34 @@ impl<'a> Problem<'a> {
             pins,
         }
     }
+
+    /// What the devices see at `solution`.
+    fn context<'s>(&'s self, solution: &'s Solution, first: bool) -> EvalContext<'s> {
+        EvalContext {
+            accepted: self.charge.map(|charge| charge.accepted),
+            at_rest: self.charge.is_none(),
+            ..self.conditions.at(solution, first)
+        }
+    }
+
+    /// The factor on the derivatives of the charges.
+    fn rate(&self) -> f64 {
+        self.charge.map_or(0.0, |term| term.rate)
+    }
 }
+
+/// How much of a voltage the last digit of the matrix entries may decide before
+/// the circuit is solved with more digits. The next iteration corrects an error
+/// of this size, as the residual has all its digits.
+const LARGEST_LOSS: f64 = 1e-2;
+/// How far rounding may move a voltage, relative to it, before the circuit is
+/// solved with more digits.
+const LARGEST_ROUNDING: f64 = 1e-9;
+/// The same in volts, for voltages near zero.
+const LARGEST_ROUNDING_AT_ZERO: f64 = 1e-9;
+/// The same in units of `vntol`, if that is more. A tight `vntol` does not count,
+/// because the usual rounding in a circuit of several volts would exceed it.
+const LARGEST_ROUNDING_IN_VNTOL: f64 = 1e-3;
 
 /// `dq/dt = rate * q + history`.
 #[derive(Clone, Copy, Debug)]
@@ -153,8 +182,19 @@ pub(crate) struct Newton {
     pub(crate) work: Work,
     /// The digital part of a mixed circuit, which sets some values.
     pub(crate) events: Option<Box<dyn EventSide>>,
+    /// Junctions that ran away in the last search for an operating point.
+    pub(crate) runaways: Vec<Runaway>,
     map: MatrixMap,
     solver: Box<dyn SparseLu<f64>>,
+    /// Takes over a matrix that the solver refuses, once there has been one.
+    exact: Option<Box<ExactSolver<f64, Extended>>>,
+    /// Whether the present factors are there.
+    is_exact: bool,
+    /// Whether the solver accepts the matrix, but rounding decides its result.
+    is_imprecise: bool,
+    /// Whether the last digits of the present factors matter, once checked.
+    lacks_digits: Option<bool>,
+    checks: Checks,
     values: Vec<f64>,
     /// The values in the present factors, empty when there are none.
     factored: Vec<f64>,
@@ -180,7 +220,13 @@ impl Newton {
             evaluation: Evaluation::new(topology),
             work: Work::default(),
             events,
+            runaways: Vec::new(),
             solver: solver::prepare(map.pattern())?,
+            exact: None,
+            is_exact: false,
+            is_imprecise: false,
+            lacks_digits: None,
+            checks: Checks::default(),
             values: vec![0.0; map.len()],
             factored: Vec::with_capacity(map.len()),
             residual: vec![0.0; topology.unknowns.len()],
@@ -194,6 +240,9 @@ impl Newton {
     /// Prepares for the time steps of a transient analysis, during which no
     /// device value may change.
     pub(crate) fn begin_steps(&mut self, circuit: &Circuit, conditions: &Conditions) {
+        // Where the start needed more digits, a small error in each step adds up.
+        self.is_imprecise |= self.is_exact;
+        self.checks = Checks::default();
         if self.linear {
             self.parts = Some(LinearParts::new(circuit, conditions, &mut self.evaluation));
         }
@@ -209,12 +258,13 @@ impl Newton {
     fn solve_linear(
         &mut self,
         circuit: &Circuit,
-        conditions: &Conditions,
+        problem: &Problem<'_>,
         term: &ChargeTerm<'_>,
         parts: &mut LinearParts,
-        x: &mut [f64],
+        solution: &mut Solution,
     ) -> SimResult<()> {
-        parts.evaluate(&circuit.batches, conditions, x, &mut self.evaluation);
+        let x = &solution.x;
+        parts.evaluate(&circuit.batches, &problem.conditions, x, &mut self.evaluation);
         self.evaluation.check_finite(&circuit.topology)?;
         let Evaluation { f, q, .. } = &self.evaluation;
         let rows = f.iter().zip(q).zip(term.history);
@@ -226,9 +276,16 @@ impl Newton {
         if !keep_factors {
             self.map.assemble(&parts.g, &parts.c, term.rate, &mut self.values);
         }
-        self.compute_update(&circuit.topology, keep_factors)?;
+        self.compute_update(circuit, problem, (solution, false), keep_factors)?;
+        if !keep_factors
+            && !self.is_exact
+            && self.checks.is_due(term.rate)
+            && self.gives_up_rounding(circuit, &solution.x)
+        {
+            return self.solve_linear(circuit, problem, term, parts, solution);
+        }
         parts.factored_rate = Some(term.rate);
-        add(x, &self.residual);
+        add(&mut solution.x, &self.residual);
         parts.add_charges(&self.residual, &mut self.evaluation.q);
         Ok(())
     }
@@ -261,8 +318,7 @@ impl Newton {
         {
             cancel.check()?;
             self.work.iterations += 1;
-            let x = &mut solution.x;
-            let result = self.solve_linear(circuit, &problem.conditions, term, &mut parts, x);
+            let result = self.solve_linear(circuit, problem, term, &mut parts, &mut solution);
             self.parts = Some(parts);
             result?;
             return Ok(Converged { solution, iterations: 1 });
@@ -278,7 +334,10 @@ impl Newton {
             self.linearise(circuit, problem, &solution, first)?;
             // A cold start takes one more iteration, which refines the result.
             if self.linear && !first {
-                self.compute_update(&circuit.topology, false)?;
+                self.compute_update(circuit, problem, (&solution, first), false)?;
+                if self.gives_up_rounding(circuit, &solution.x) {
+                    continue;
+                }
                 add(&mut solution.x, &self.residual);
                 if problem.charge.is_some() {
                     self.advance_charges(&circuit.topology);
@@ -288,9 +347,14 @@ impl Newton {
             let residual = self.worst_residual(circuit);
             let is_exact = iterations > USUAL_ITERATIONS
                 && problem.charge.is_some_and(|term| self.is_rounding(&term, &solution.x));
-            self.compute_update(&circuit.topology, keep_factors)?;
+            self.compute_update(circuit, problem, (&solution, first), keep_factors)?;
             let (arrived, update) = self.take_update(circuit, &mut solution, residual, is_exact);
             if arrived && !first {
+                let is_due = problem.charge.is_none_or(|term| self.checks.is_due(term.rate));
+                if is_due && self.gives_up_rounding(circuit, &solution.x) {
+                    keep_factors = false;
+                    continue;
+                }
                 if self.events.is_some() {
                     mixed::round_levels(&circuit.topology, &mut solution.x);
                 }
@@ -316,7 +380,15 @@ impl Newton {
     /// Solves the equations of the last iteration, linearised, for another right
     /// side. `values` has an entry for ground, which is left alone.
     pub(crate) fn solve_linearised(&mut self, values: &mut [f64]) {
-        self.solver.solve(&mut values[1..]);
+        self.active_solver().solve(&mut values[1..]);
+    }
+
+    /// The solver that holds the present factors.
+    fn active_solver(&mut self) -> &mut dyn SparseLu<f64> {
+        match &mut self.exact {
+            Some(exact) if self.is_exact => exact.as_mut(),
+            _ => self.solver.as_mut(),
+        }
     }
 
     /// Adds the update to the solution, whose residual was `residual`. Returns
@@ -397,14 +469,11 @@ impl Newton {
         solution: &Solution,
         first: bool,
     ) -> SimResult<()> {
-        let mut cx = problem.conditions.at(solution, first);
-        cx.accepted = problem.charge.map(|charge| charge.accepted);
-        cx.at_rest = problem.charge.is_none();
-        self.evaluation.run(&circuit.batches, &cx);
+        self.evaluation.run(&circuit.batches, &problem.context(solution, first));
         self.evaluation.check_finite(&circuit.topology)?;
         let x = &solution.x;
-        let rate = problem.charge.map_or(0.0, |term| term.rate);
-        self.map.assemble(&self.evaluation.g, &self.evaluation.c, rate, &mut self.values);
+        let Evaluation { g, c, .. } = &self.evaluation;
+        self.map.assemble(g, c, problem.rate(), &mut self.values);
 
         self.residual.copy_from_slice(&self.evaluation.f);
         self.scale.copy_from_slice(&self.evaluation.flow);
@@ -412,7 +481,7 @@ impl Newton {
             let sums = self.residual.iter_mut().zip(&mut self.scale);
             let charges = self.evaluation.q.iter().zip(term.history);
             for ((value, scale), (charge, history)) in sums.zip(charges) {
-                let current = rate * charge + history;
+                let current = term.rate * charge + history;
                 *value += current;
                 *scale += current.abs();
             }
@@ -457,22 +526,151 @@ impl Newton {
         self.scale[row] += current.abs();
     }
 
-    /// Solves for the Newton step, which replaces the residual, with new
-    /// factors or those of the last iteration.
-    fn compute_update(&mut self, topology: &Topology, keep_factors: bool) -> SimResult<()> {
+    /// Solves for the Newton step from a guess, which replaces the residual, with
+    /// new factors or those of the last iteration.
+    fn compute_update(
+        &mut self,
+        circuit: &Circuit,
+        problem: &Problem<'_>,
+        guess: (&Solution, bool),
+        keep_factors: bool,
+    ) -> SimResult<()> {
+        let topology = &circuit.topology;
         // A linear circuit keeps its matrix, and factoring is the costly part.
-        if !keep_factors && self.values != self.factored {
+        // Where rounding hides what matters, equal sums do not mean equal matrices.
+        // The residual needs its lost digits too, so old factors are of no use.
+        if self.is_exact || !keep_factors && self.values != self.factored {
             self.factored.clear();
+            self.lacks_digits = None;
             self.work.factorizations += 1;
-            self.solver.factor(&self.values).map_err(|error| solver_error(topology, error))?;
+            let mut result = if self.is_imprecise {
+                Err(LinalgError::Singular { column: 0 })
+            } else {
+                self.solver.factor(&self.values)
+            };
+            self.is_exact = false;
+            if let Err(LinalgError::Singular { .. }) = result
+                && let Some(second) = self.factor_exactly(circuit, problem, guess)
+            {
+                (result, self.is_exact) = (second, true);
+            }
+            result.map_err(|error| solver_error(topology, error))?;
             self.factored.extend_from_slice(&self.values);
         }
         self.residual.iter_mut().for_each(|value| *value = -*value);
-        self.solver.solve(&mut self.residual[1..]);
+        let mut residual = std::mem::take(&mut self.residual);
+        self.active_solver().solve(&mut residual[1..]);
+        self.residual = residual;
         match self.residual.iter().position(|step| !step.is_finite()) {
             Some(row) => Err(SimError::NonFinite { unknown: name(topology, row) }),
             None => Ok(()),
         }
+    }
+
+    /// Whether rounding decides the voltages at `x`: the last digits of the
+    /// matrix, or those of the currents. If there is a solver with more digits
+    /// for this circuit, that one is used from now on.
+    fn gives_up_rounding(&mut self, circuit: &Circuit, x: &[f64]) -> bool {
+        if self.is_exact || !(self.matrix_lacks_digits() || self.currents_lack_digits(circuit, x)) {
+            return false;
+        }
+        self.prepare_exact(circuit);
+        self.is_imprecise = self.exact.is_some();
+        if self.is_imprecise {
+            self.factored.clear();
+        }
+        self.is_imprecise
+    }
+
+    /// Whether the usual digits are enough to solve the matrix and residual
+    /// that were last evaluated, at `solution`, or more of them of no use.
+    pub(crate) fn has_enough_digits(&mut self, circuit: &Circuit, solution: &Solution) -> bool {
+        self.prepare_exact(circuit);
+        if self.exact.is_none() {
+            return true;
+        }
+        if self.solver.factor(&self.values).is_err() {
+            return false;
+        }
+        self.factored.clone_from(&self.values);
+        self.lacks_digits = None;
+        !self.gives_up_rounding(circuit, &solution.x)
+    }
+
+    /// The same factors are checked only once.
+    fn matrix_lacks_digits(&mut self) -> bool {
+        if self.lacks_digits.is_none() {
+            let solver = self.solver.as_mut();
+            self.lacks_digits = Some(lacks_digits(solver, &self.map, &self.factored, LARGEST_LOSS));
+        }
+        self.lacks_digits == Some(true)
+    }
+
+    fn currents_lack_digits(&mut self, circuit: &Circuit, x: &[f64]) -> bool {
+        let topology = &circuit.topology;
+        let is_node = |unknown: usize| topology.unknowns[unknown].kind == UnknownKind::Voltage;
+        self.sample_rounding(x, is_node);
+        self.solver.solve(&mut self.terms[1..]);
+        let floor = LARGEST_ROUNDING_AT_ZERO.max(LARGEST_ROUNDING_IN_VNTOL * circuit.options.vntol);
+        let mut errors = x.iter().zip(&self.terms).enumerate().skip(1);
+        errors
+            .any(|(at, (x, error))| is_node(at) && error.abs() > LARGEST_ROUNDING * x.abs() + floor)
+    }
+
+    /// Writes errors of the size that rounding leaves in the equations at `x`
+    /// to the work space. What flows between two nodes follows from the
+    /// difference of their voltages.
+    fn sample_rounding(&mut self, x: &[f64], is_node: impl Fn(usize) -> bool) {
+        let mut digits = Digits::default();
+        let pattern = self.map.pattern();
+        self.terms.fill(0.0);
+        for (column, places) in pattern.column_starts.windows(2).enumerate() {
+            let column = column + 1;
+            for place in places[0]..places[1] {
+                let row = pattern.rows[place] as usize + 1;
+                let from = if is_node(row) && is_node(column) { x[row] } else { 0.0 };
+                let term = self.values[place] * (x[column] - from);
+                self.terms[row] += f64::EPSILON * digits.next() * term;
+            }
+        }
+    }
+
+    /// Prepares the solver with more digits, if there is one for this circuit.
+    fn prepare_exact(&mut self, circuit: &Circuit) {
+        if self.exact.is_none() {
+            self.exact = ExactSolver::new(&circuit.topology, &self.map).map(Box::new);
+        }
+    }
+
+    /// Factors the matrix at `solution` with more digits, and gives the residual
+    /// those that it lost. Returns nothing for a circuit where that is of no use.
+    fn factor_exactly(
+        &mut self,
+        circuit: &Circuit,
+        problem: &Problem<'_>,
+        (solution, first): (&Solution, bool),
+    ) -> Option<Result<(), LinalgError>> {
+        self.prepare_exact(circuit);
+        let exact = self.exact.as_mut()?;
+        let (map, rate) = (&self.map, problem.rate());
+        let derivatives = Derivatives { circuit, map, cx: problem.context(solution, first) };
+        let mut currents = Vec::new();
+        let mut entries = derivatives.entries(|g, c| g + c * rate.into(), &mut currents);
+        let rounded = self.residual.iter_mut().zip(&self.evaluation.f).zip(&currents);
+        for ((residual, rounded), Detail { sum, lost, .. }) in rounded.skip(1) {
+            *residual += (sum - rounded) + lost;
+        }
+        let mut hold = |node: Unknown, conductance: f64| {
+            if let Some(position) = map.diagonal(node) {
+                entries.add(position, conductance.into());
+            }
+        };
+        problem.pins.iter().for_each(|&(node, _)| hold(node, PIN_CONDUCTANCE));
+        let Thermostat { conductance, junctions } = problem.thermostat;
+        junctions.iter().for_each(|&(node, _)| hold(node, conductance));
+        let shunt = problem.shunt.conductance;
+        map.diagonals().iter().for_each(|&(node, _)| hold(node, shunt));
+        Some(exact.factor_entries(map.pattern().size, &entries))
     }
 
     fn worst_residual(&self, circuit: &Circuit) -> Worst {

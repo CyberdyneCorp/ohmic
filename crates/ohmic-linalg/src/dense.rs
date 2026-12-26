@@ -5,7 +5,7 @@
 //!
 //! [`Lu`]: crate::Lu
 
-use crate::scalar::{magnitude, power_of_two_reciprocal, real, row_peaks};
+use crate::scalar::{magnitude, power_of_two_reciprocal, row_peaks};
 use crate::{LinalgError, Pattern, Scalar};
 
 /// Dense LU factors with complete pivoting.
@@ -32,12 +32,13 @@ impl<T: Scalar> DenseLu<T> {
         if values.len() != expected {
             return Err(LinalgError::WrongLength { expected, found: values.len() });
         }
-        if let Some((_, column, _)) = pattern.triplets(values).find(|entry| !entry.2.is_finite()) {
+        let mut entries = pattern.triplets(values);
+        if let Some((_, column, _)) = entries.find(|entry| !entry.2.largest_part().is_finite()) {
             return Err(LinalgError::NonFinite { column });
         }
         let size = pattern.size;
         let scales = |peaks: &[f64]| -> Vec<T> {
-            peaks.iter().map(|&peak| real(power_of_two_reciprocal(peak))).collect()
+            peaks.iter().map(|&peak| T::from_real(power_of_two_reciprocal(peak))).collect()
         };
         let mut peaks = vec![0.0; size];
         row_peaks(&mut peaks, pattern.triplets(values).map(|(row, _, value)| (row, value)));
@@ -46,7 +47,7 @@ impl<T: Scalar> DenseLu<T> {
         row_peaks(&mut peaks, scaled);
         let column_scale = scales(&peaks);
 
-        let mut factors = vec![T::zero(); size * size];
+        let mut factors = vec![T::ZERO; size * size];
         for (row, column, value) in pattern.triplets(values) {
             factors[row * size + column] = value * row_scale[row] * column_scale[column];
         }
@@ -72,15 +73,15 @@ impl<T: Scalar> DenseLu<T> {
                 first = size;
             }
             // A size that is not a number must fail as well.
-            let regular = size > n as f64 * f64::EPSILON * first;
+            let regular = size > n as f64 * T::EPSILON * first;
             if !regular {
                 return Err(LinalgError::Singular { column: self.columns[column] });
             }
             self.pivot_ratio = size / first;
             self.swap(step, row, column);
-            let pivot = self.factors[step * n + step];
+            let inverse = self.factors[step * n + step].inverse();
             for row in step + 1..n {
-                let factor = self.factors[row * n + step] / pivot;
+                let factor = self.factors[row * n + step] * inverse;
                 self.factors[row * n + step] = factor;
                 for column in step + 1..n {
                     let update = factor * self.factors[step * n + column];
@@ -141,9 +142,9 @@ impl<T: Scalar> DenseLu<T> {
                 let update = self.factors[row * n + column] * y[column];
                 y[row] -= update;
             }
-            y[row] = y[row] / self.factors[row * n + row];
+            y[row] = y[row] * self.factors[row * n + row].inverse();
         }
-        let mut x = vec![T::zero(); n];
+        let mut x = vec![T::ZERO; n];
         for (&column, value) in self.columns.iter().zip(y) {
             x[column] = value * self.column_scale[column];
         }

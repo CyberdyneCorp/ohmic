@@ -205,7 +205,7 @@ impl Wiring {
         let Terminals { drain, gate, source, thermal } = terminals;
         let heat = [thermal.map_or(Unknown::GROUND, |[junction, _]| junction), Unknown::GROUND];
         let mut inner = |outer: Unknown, exists: bool, suffix: &str| {
-            if exists { layout.internal_node(name, suffix) } else { outer }
+            if exists { layout.node_behind(name, suffix, outer) } else { outer }
         };
         let inner_drain = inner(drain, parts.drain, "drain");
         let inner_source = inner(source, parts.source, "source");

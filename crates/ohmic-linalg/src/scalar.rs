@@ -1,18 +1,75 @@
-//! Arithmetic shared by the real and complex solvers.
+//! The usual numbers, and arithmetic shared by the solvers for all kinds.
+
+use num_complex::Complex64;
 
 use crate::Scalar;
 
-/// Converts a real factor. A failed conversion becomes NaN, which the
-/// factorisation then reports; it cannot happen for the types in use.
-pub(crate) fn real<T: Scalar>(value: f64) -> T {
-    T::from(value).unwrap_or_else(|| T::zero() / T::zero())
+impl Scalar for f64 {
+    const ZERO: Self = 0.0;
+    const ONE: Self = 1.0;
+    const EPSILON: f64 = f64::EPSILON;
+
+    fn from_real(value: f64) -> Self {
+        value
+    }
+
+    fn real_part(self) -> f64 {
+        self
+    }
+
+    fn magnitude(self) -> f64 {
+        self.abs()
+    }
+
+    fn largest_part(self) -> f64 {
+        self.abs()
+    }
+
+    fn inverse(self) -> Self {
+        1.0 / self
+    }
+
+    fn scaled(self, factor: f64) -> Self {
+        self * factor
+    }
 }
 
-/// The size used to compare pivots. For complex numbers this is
-/// `|re| + |im|`, which is within a factor of 1.42 of the modulus and avoids
-/// a square root.
+impl Scalar for Complex64 {
+    const ZERO: Self = Self::ZERO;
+    const ONE: Self = Self::ONE;
+    const EPSILON: f64 = f64::EPSILON;
+
+    fn from_real(value: f64) -> Self {
+        value.into()
+    }
+
+    fn real_part(self) -> f64 {
+        self.re
+    }
+
+    fn magnitude(self) -> f64 {
+        self.re.abs() + self.im.abs()
+    }
+
+    fn largest_part(self) -> f64 {
+        larger(self.re.abs(), self.im.abs())
+    }
+
+    fn inverse(self) -> Self {
+        // The textbook formula squares the value, so bring it near one first.
+        let scale = power_of_two_reciprocal(self.largest_part());
+        let near_one = self * scale;
+        near_one.conj() * (scale / near_one.norm_sqr())
+    }
+
+    fn scaled(self, factor: f64) -> Self {
+        self * factor
+    }
+}
+
+/// See [`Scalar::magnitude`].
 pub(crate) fn magnitude<T: Scalar>(value: T) -> f64 {
-    value.l1_norm()
+    value.magnitude()
 }
 
 /// Running maximum that keeps a NaN once it has seen one, unlike `f64::max`.
@@ -52,11 +109,10 @@ pub(crate) fn row_peaks<T: Scalar>(
     let mut check = 0.0;
     for (row, value) in entries {
         let peak = &mut peaks[row];
-        for part in [value.re().abs(), value.im().abs()] {
-            check += part * 0.0;
-            if part > *peak {
-                *peak = part;
-            }
+        let part = value.largest_part();
+        check += part * 0.0;
+        if part > *peak {
+            *peak = part;
         }
     }
     check == 0.0

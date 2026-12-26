@@ -5,7 +5,7 @@
 //! them up by node first touches each entry once.
 
 use ohmic_base::{MatrixSlot, Unknown};
-use ohmic_device::{Layout, Stamps};
+use ohmic_device::{Detail, Layout, Stamps};
 
 use crate::dual::Dual;
 
@@ -129,11 +129,21 @@ impl<const N: usize> Star<N> {
     /// Adds static currents. `polarity` is -1 for the p-type twin of a device.
     pub fn currents(&self, out: &mut Stamps<'_>, polarity: f64, totals: &Totals<N>) {
         self.add(out.f, out.g, polarity, totals);
+        if let Some(details) = &mut out.details {
+            self.describe(details.g, totals);
+            for (node, row) in self.points.iter().zip(&totals.points) {
+                details.f[node.index()].add(polarity * row.flow.value);
+                details.f[self.centre.index()].add(-polarity * row.flow.value);
+            }
+        }
     }
 
     /// Adds charges in the same way.
     pub fn charges(&self, out: &mut Stamps<'_>, polarity: f64, totals: &Totals<N>) {
         self.add(out.q, out.c, polarity, totals);
+        if let Some(details) = &mut out.details {
+            self.describe(details.c, totals);
+        }
     }
 
     /// The two signs of a p-type device cancel in every derivative.
@@ -149,6 +159,22 @@ impl<const N: usize> Star<N> {
             stamp(self.points[at], row, &self.slots[at], self.by_centre[at].index());
         }
         stamp(self.centre, &totals.centre, &self.of_centre, self.corner.index());
+    }
+
+    /// Notes every slope by itself, so that each row adds up to exactly zero.
+    /// The flow at the centre is the opposite of those at the points, so that
+    /// each column does as well.
+    #[cold]
+    fn describe(&self, details: &mut [Detail], totals: &Totals<N>) {
+        for (at, row) in totals.points.iter().enumerate() {
+            for (to, slope) in row.flow.slope.into_iter().enumerate() {
+                let slope = self.sense * slope;
+                details[self.slots[at][to].index()].add(slope);
+                details[self.by_centre[at].index()].add(-slope);
+                details[self.of_centre[to].index()].add(-slope);
+                details[self.corner.index()].add(slope);
+            }
+        }
     }
 }
 
@@ -187,6 +213,7 @@ mod tests {
                 charge_slopes: &mut [],
                 next_state: &mut [],
                 limited: false,
+                details: None,
             });
             (f, q, g, c)
         };

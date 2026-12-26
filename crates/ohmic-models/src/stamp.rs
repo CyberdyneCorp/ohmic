@@ -115,7 +115,8 @@ pub struct Series(Option<Conductance>);
 
 impl Series {
     /// Splits off an internal node named `suffix` when there is a resistance.
-    /// Returns the node on the inner side.
+    /// Returns the node on the inner side, which starts at the voltage of `outer`
+    /// under `uic`.
     pub fn new(
         layout: &mut dyn Layout,
         instance: &str,
@@ -126,7 +127,7 @@ impl Series {
         if !resistive {
             return (Self(None), outer);
         }
-        let inner = layout.internal_node(instance, suffix);
+        let inner = layout.node_behind(instance, suffix, outer);
         (Self(Some(Conductance::new(layout, [outer, inner]))), inner)
     }
 

@@ -7,7 +7,7 @@
 //! has the poles. The zeros stay the same.
 
 use num_complex::Complex64;
-use ohmic_base::{SimError, SimResult, Unknown};
+use ohmic_base::{SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{Circuit, Drive, UnknownKind};
 use ohmic_results::{Quantity, Run, TableInfo};
 
@@ -36,12 +36,15 @@ pub(crate) fn run(
 ) -> SimResult<()> {
     let reject = |message: String| Err(SimError::Request(message));
     check(circuit, transfer)?;
-    let linearised = Linearised::new(circuit, run.observer, run.cancel)?;
+    let mut linearised = Linearised::new(circuit, run.observer, run.cancel)?;
     if let Some(device) = linearised.dispersive() {
         return reject(format!(
             "`.pz` cannot handle a delay or a transmission line, which has no finite number of \
              poles and zeros: `{device}`"
         ));
+    }
+    if linearised.needs_digits_at_rest() {
+        run.observer.warning(&SimWarning::ImprecisePoles);
     }
     let equations = Equations::new(circuit, &linearised);
     let mut found: Vec<(String, Complex64)> = Vec::new();
