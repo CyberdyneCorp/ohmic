@@ -1,4 +1,4 @@
-use ohmic_base::{Severity, SourceId};
+use ohmic_base::{Dialect, Severity, SourceId};
 use ohmic_results::{Quantity, TableInfo, Variable};
 
 use super::*;
@@ -21,7 +21,7 @@ fn run_on(table: &Table, statements: &[&str]) -> (Vec<Measurement>, Vec<Diagnost
     let spanned =
         |text: &&str| ((*text).to_owned(), Span::new(SourceId(0), 100, 100 + text.len() as u32));
     let statements: Vec<_> = statements.iter().map(spanned).collect();
-    evaluate(&statements, table, &HashMap::from([("VDD".to_owned(), 2.0)]))
+    evaluate(&statements, table, &HashMap::from([("VDD".to_owned(), 2.0)]), Dialect::Ngspice)
 }
 
 fn run(statements: &[&str]) -> (Vec<Measurement>, Vec<Diagnostic>) {
@@ -221,7 +221,7 @@ fn empty_and_joined_input_does_not_panic() {
     // A statement joined from several lines is shorter than its span.
     let span = Span::new(SourceId(0), 7, 99);
     let statements = [("tran m avg v(a) form=1".to_owned(), span)];
-    let (_, diagnostics) = evaluate(&statements, &table("tran"), &HashMap::new());
+    let (_, diagnostics) = evaluate(&statements, &table("tran"), &HashMap::new(), Dialect::Ngspice);
     assert_eq!(diagnostics[0].span, span);
 }
 

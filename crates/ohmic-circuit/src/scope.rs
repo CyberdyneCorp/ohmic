@@ -12,13 +12,14 @@ use ohmic_base::{Diagnostic, Random, Span, Unknown};
 use ohmic_device::{ModelCard, SizeBin};
 use ohmic_syntax::code as syntax;
 use ohmic_syntax::{
-    Command, Environment, Expr, Function, Subcircuit, Symbol, Value, Word, parse_number,
+    Command, Dialect, Environment, Expr, Function, Subcircuit, Symbol, Value, Word,
 };
 
 use crate::changes::Changes;
 use crate::code;
 use crate::context::LoadContext;
 use crate::draws::{Draws, Seed};
+use crate::model::ModelTemperature;
 use crate::outside::OutsideModels;
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
@@ -113,6 +114,11 @@ pub(crate) struct Scopes {
     /// The changes of a script that are still to be made.
     pub(crate) changes: Changes,
     pub(crate) context: LoadContext,
+    pub(crate) dialect: Dialect,
+    /// The temperatures that model cards set, by the full name of the card.
+    pub(crate) card_temperatures: HashMap<String, ModelTemperature>,
+    /// The models being evaluated, to find one that is derived from itself.
+    pub(crate) open_models: Vec<(ScopeId, String)>,
     /// What random functions start from.
     pub(crate) seed: Seed,
     /// Whether loading was cancelled and that was reported.
@@ -143,6 +149,9 @@ impl Scopes {
             used_temperature: false,
             changes: Changes::default(),
             context: LoadContext::default(),
+            dialect: Dialect::default(),
+            card_temperatures: HashMap::new(),
+            open_models: Vec::new(),
             seed: Seed::default(),
             stopped: false,
         }
@@ -327,7 +336,7 @@ impl Scopes {
         let (code, message) = match value {
             Value::Expr(expr) => return self.eval(scope, expr),
             Value::Word(word) => {
-                if let Some(number) = parse_number(&word.text) {
+                if let Some(number) = self.dialect.parse_number(&word.text) {
                     return Some(number);
                 }
                 if self.has_parameter(scope, &word.text) {
@@ -354,7 +363,8 @@ impl Scopes {
         match value {
             Value::Expr(_) => true,
             Value::Word(word) => {
-                parse_number(&word.text).is_some() || self.has_parameter(scope, &word.text)
+                self.dialect.parse_number(&word.text).is_some()
+                    || self.has_parameter(scope, &word.text)
             }
             Value::Text(..) => false,
         }

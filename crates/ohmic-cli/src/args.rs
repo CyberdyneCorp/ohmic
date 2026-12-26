@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use ohmic_base::parse_number;
+use ohmic_base::{Dialect, parse_number};
 use ohmic_session::linear_values;
 
 /// A circuit simulator for SPICE netlists.
@@ -95,7 +95,18 @@ pub(crate) struct Common {
     #[arg(long)]
     pub(crate) json: bool,
     #[command(flatten)]
+    pub(crate) language: Language,
+    #[command(flatten)]
     pub(crate) messages: Messages,
+}
+
+/// How the netlist is read.
+#[derive(Clone, Copy, Debug, Args)]
+pub(crate) struct Language {
+    /// The program that the netlist was written for: `ngspice`, `hspice`, `pspice` or
+    /// `ltspice` [default: `.options dialect=...` of the netlist, else ngspice].
+    #[arg(short, long, value_name = "PROGRAM")]
+    pub(crate) dialect: Option<Dialect>,
 }
 
 /// Options about warnings.
@@ -131,6 +142,8 @@ pub(crate) struct CheckArgs {
     /// Replace the value of a top-level `.param`.
     #[arg(short, long, value_name = "NAME=VALUE", value_parser = parse_override)]
     pub(crate) param: Vec<(String, f64)>,
+    #[command(flatten)]
+    pub(crate) language: Language,
     #[command(flatten)]
     pub(crate) messages: Messages,
 }

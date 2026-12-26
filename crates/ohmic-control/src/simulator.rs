@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use ohmic_base::Dialect;
 use ohmic_results::Table;
 
 use crate::lexer::Line;
@@ -89,6 +90,9 @@ pub trait Simulator {
 
     /// Takes the warnings about results computed since the last call.
     fn take_warnings(&mut self) -> Vec<String>;
+
+    /// The dialect of the netlists that are loaded from now on.
+    fn set_dialect(&mut self, dialect: Dialect);
 
     /// Reads the circuit in a file, which becomes the current one. Returns its
     /// script.

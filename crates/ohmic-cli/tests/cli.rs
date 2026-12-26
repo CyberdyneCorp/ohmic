@@ -721,3 +721,42 @@ fn a_script_warns_of_a_floating_part_once() {
     let ran = with_deck(&["run", "-"], &deck);
     assert_eq!(ran.stderr.matches("nothing connects `x`").count(), 1, "{}", ran.stderr);
 }
+
+/// `pwr` tells the dialects apart: it keeps the sign in ngspice.
+const POWER: &str = "power\nR1 a 0 1\nI1 0 a {pwr(-2, 2)}\n.op\n.meas op square param=pwr(-3,2)\n";
+
+#[test]
+fn the_dialect_is_an_option_of_every_command() {
+    for (option, expected) in [("ngspice", -4.0), ("pspice", 4.0), ("LTspice", 4.0)] {
+        let ran = with_deck(&["run", "-", "--dialect", option, "-f", "csv"], POWER);
+        assert_eq!(ran.code, 0, "{}", ran.stderr);
+        assert_eq!(ran.stdout.lines().last().unwrap().parse(), Ok(expected));
+    }
+    // Measurements follow it, too.
+    let measured = with_deck(&["run", "-", "-d", "pspice"], POWER).stdout;
+    assert!(measured.contains("square  9"), "{measured}");
+    let deck = "t\nR1 a 0 {r | 0}\n.param r=2\n.op\n";
+    assert_eq!(with_deck(&["check", "-"], deck).code, 2);
+    assert_eq!(with_deck(&["check", "-", "-d", "pspice"], deck).code, 0);
+    let sweep = ["sweep", "-", "-d", "pspice", "-p", "r=1,2"];
+    assert_eq!(with_deck(&sweep, deck).code, 0);
+    let wrong = with_deck(&["check", "-", "-d", "spice3"], deck);
+    assert_eq!(wrong.code, 2);
+    assert!(wrong.stderr.contains("hspice, pspice or ltspice"), "{}", wrong.stderr);
+}
+
+#[test]
+fn scripts_keep_the_dialect_and_set_that_of_other_netlists() {
+    let other = scratch("power.cir");
+    std::fs::write(&other, POWER).unwrap();
+    let script = format!(
+        ".control\nop\necho first $&v(a)\nset ngbehavior=lta\nsource {other}\nop\n\
+         echo second $&v(a)\nset ngbehavior=all\nsource {other}\nop\necho third $&v(a)\n.endc\n"
+    );
+    let ran = with_deck(&["run", "-", "-d", "pspice"], &format!("{POWER}{script}"));
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let said: Vec<&str> = ran.stdout.lines().filter(|line| line.contains(' ')).collect();
+    for expected in ["first 4", "second 4", "third -4"] {
+        assert!(said.contains(&expected), "{}", ran.stdout);
+    }
+}

@@ -293,6 +293,7 @@ mod tests {
             netlist: "t\nR1 a 0 1\n.op\n".to_owned(),
             files: [].into(),
             parameters: [].into(),
+            dialect: None,
         };
         let job = Job::new("1".into(), None, Vec::new(), Request::new(source, None).unwrap());
         // The panic comes while the record is locked, which is the worst moment.

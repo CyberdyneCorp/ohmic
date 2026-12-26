@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ohmic_base::{CancelToken, Diagnostic, Severity, parse_number};
+use ohmic_base::{CancelToken, Diagnostic, Dialect, Severity, parse_number};
 use ohmic_session::{LoadContext, LoadLimits, Loaded, Session, SourceFile};
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +33,9 @@ pub(crate) struct Source {
     /// Values for top-level `.param` names.
     #[serde(default)]
     pub(crate) parameters: BTreeMap<String, Number>,
+    /// The program the netlist was written for, such as `pspice`.
+    #[serde(default)]
+    pub(crate) dialect: Option<String>,
 }
 
 /// A number, or text such as `4.7k`.
@@ -49,6 +52,7 @@ pub(crate) struct Request {
     text: String,
     parameters: Vec<(String, f64)>,
     files: SentFiles,
+    dialect: Option<Dialect>,
 }
 
 impl Request {
@@ -65,8 +69,9 @@ impl Request {
                 .ok_or_else(|| format!("the parameter `{name}` is not a number"))?;
             parameters.push((name.trim().to_lowercase(), value));
         }
+        let dialect = source.dialect.map(|name| name.parse()).transpose()?;
         let files = SentFiles::new(source.files, library.map(Path::to_owned))?;
-        Ok(Self { text: source.netlist, parameters, files })
+        Ok(Self { text: source.netlist, parameters, files, dialect })
     }
 
     /// Compiles the netlist. There is no session when it has errors.
@@ -78,8 +83,12 @@ impl Request {
             instances: limits.elements,
             step_values: limits.points.saturating_mul(4),
         };
-        let context =
-            LoadContext { files: Arc::new(self.files), limits: sizes, cancel: cancel.clone() };
+        let context = LoadContext {
+            files: Arc::new(self.files),
+            limits: sizes,
+            cancel: cancel.clone(),
+            dialect: self.dialect,
+        };
         let (session, loaded) =
             Session::parse_in(PathBuf::from(NAME), self.text, &self.parameters, context);
         let Loaded { mut diagnostics, sources, script, .. } = loaded;

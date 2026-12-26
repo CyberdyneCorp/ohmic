@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ohmic_base::CancelToken;
+use ohmic_base::{CancelToken, Dialect};
 use ohmic_control::{
     Console, Ending, Interpreter, Line, Outcome, Permissions, Place, Report, Script, Simulator,
 };
@@ -116,6 +116,10 @@ impl Simulator for Notes {
 
     fn take_warnings(&mut self) -> Vec<String> {
         self.trouble.iter().cloned().collect()
+    }
+
+    fn set_dialect(&mut self, dialect: Dialect) {
+        self.asked.push(format!("dialect {dialect}"));
     }
 
     fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {

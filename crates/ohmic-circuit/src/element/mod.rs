@@ -224,9 +224,14 @@ impl Elaborator {
         kind: ElementKind,
         terminals: &[Unknown],
         model: Option<Arc<ModelCard>>,
-        params: ParamSet,
+        mut params: ParamSet,
         link: Link,
     ) -> Option<()> {
+        if let Some(card) = &model
+            && let Some(temperature) = self.scopes.card_temperatures.get(&card.name)
+        {
+            temperature.apply(&card.kind, &mut params);
+        }
         let has_branch = match kind {
             ElementKind::VoltageSource(_)
             | ElementKind::Inductor { .. }

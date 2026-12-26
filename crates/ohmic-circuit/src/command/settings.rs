@@ -1,7 +1,7 @@
 //! `.options`, `.temp` and `.global`.
 
 use ohmic_device::{GateChargeModel, Integration};
-use ohmic_syntax::{Arg, Command, Statement, Value, Word, parse_number};
+use ohmic_syntax::{Arg, Command, Dialect, Statement, Value, Word, parse_number};
 
 use crate::CELSIUS;
 use crate::args::Flat;
@@ -94,6 +94,7 @@ impl Elaborator {
         match option {
             // It was set before any expression was evaluated.
             "seed" => return,
+            "dialect" => return self.check_dialect(name, values),
             "method" | "moscharge" => return self.set_choice(name, values),
             "reltol" | "abstol" | "vntol" | "chgtol" | "trtol" | "gmin" | "itl1" | "itl2"
             | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" => {}
@@ -173,6 +174,28 @@ impl Elaborator {
                     let message = "the option `seed` needs a whole number, such as `seed=5`";
                     self.scopes.error(code::BAD_VALUE, message, name.span);
                 }
+            }
+        }
+    }
+
+    /// Checks `.options dialect=...`, which was obeyed before any statement was read.
+    fn check_dialect(&mut self, name: &Word, values: &[Value]) {
+        let written = match values {
+            [Value::Word(word)] => word.text.parse::<Dialect>(),
+            _ => Err("the option `dialect` needs one name, such as `pspice`".to_owned()),
+        };
+        let used = self.scopes.dialect;
+        match written {
+            Err(message) => self.scopes.error(code::BAD_VALUE, message, name.span),
+            Ok(written) if written == used => {}
+            Ok(written) if self.scopes.context.dialect.is_some() => {
+                let message = format!("the dialect is {used} by request, not {written}");
+                self.scopes.warn(code::OPTION_IGNORED, message, name.span);
+            }
+            Ok(_) => {
+                let message = "`dialect` must stand once in the main netlist, on the same line as \
+                               its `.options`";
+                self.scopes.error(code::BAD_VALUE, message, name.span);
             }
         }
     }

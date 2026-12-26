@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use ohmic_base::{Diagnostic, Span, parse_number};
+use ohmic_base::{Diagnostic, Dialect, Span};
 use ohmic_syntax::Expr;
 
 use crate::code;
@@ -28,12 +28,13 @@ impl From<Diagnostic> for Failure {
 pub(crate) struct Scope {
     values: HashMap<String, f64>,
     failed: Vec<String>,
+    dialect: Dialect,
 }
 
 impl Scope {
-    pub(crate) fn new(parameters: &HashMap<String, f64>) -> Self {
+    pub(crate) fn new(parameters: &HashMap<String, f64>, dialect: Dialect) -> Self {
         let values = parameters.iter().map(|(name, value)| (name.to_lowercase(), *value));
-        Self { values: values.collect(), failed: Vec::new() }
+        Self { values: values.collect(), failed: Vec::new(), dialect }
     }
 
     /// Records the outcome of a statement for those that follow.
@@ -53,10 +54,10 @@ impl Scope {
 
     /// Evaluates an expression over the names in scope.
     pub(crate) fn evaluate(&self, text: &str, span: Span) -> Result<f64, Failure> {
-        if let Some(number) = parse_number(text.trim()) {
+        if let Some(number) = self.dialect.parse_number(text.trim()) {
             return Ok(number);
         }
-        let expression = Expr::parse(text, span)?;
+        let expression = Expr::parse_as(self.dialect, text, span)?;
         if let Some(name) =
             expression.names().map(str::to_lowercase).find(|name| self.failed.contains(name))
         {

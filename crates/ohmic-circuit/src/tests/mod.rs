@@ -7,6 +7,7 @@ mod code_models;
 mod commands;
 mod context;
 mod diagnostics;
+mod dialects;
 mod draws;
 mod elements;
 mod files;
@@ -31,14 +32,14 @@ fn compile(body: &str) -> Compiled {
 }
 
 fn compile_with(body: &str, overrides: &[(&str, f64)]) -> Compiled {
+    compile_in(body, overrides, &LoadContext::default())
+}
+
+fn compile_in(body: &str, overrides: &[(&str, f64)], context: &LoadContext) -> Compiled {
     let text = format!("title\n{body}\n");
     let mut reports = Reports::default();
-    let sources = source::read(
-        PathBuf::from("/nowhere/test.cir"),
-        text.clone(),
-        &LoadContext::default(),
-        &mut reports,
-    );
+    let sources =
+        source::read(PathBuf::from("/nowhere/test.cir"), text.clone(), context, &mut reports);
     let overrides: Vec<_> =
         overrides.iter().map(|&(name, value)| (name.to_owned(), value)).collect();
     let (mut elaborator, parameters) =
@@ -59,13 +60,16 @@ fn clean(body: &str) -> Compiled {
 
 /// The codes and marked text of all diagnostics.
 fn problems(body: &str) -> Vec<(&'static str, String)> {
-    let compiled = compile(body);
-    let marked =
-        |span: Span| compiled.text[span.start as usize..span.end as usize].trim_end().to_owned();
-    compiled.diagnostics.iter().map(|found| (found.code, marked(found.span))).collect()
+    compile(body).problems()
 }
 
 impl Compiled {
+    fn problems(&self) -> Vec<(&'static str, String)> {
+        let marked =
+            |span: Span| self.text[span.start as usize..span.end as usize].trim_end().to_owned();
+        self.diagnostics.iter().map(|found| (found.code, marked(found.span))).collect()
+    }
+
     fn spec(&self, name: &str) -> &ElementSpec {
         let mut specs = self.elaborator.drafts.iter().map(|draft| &draft.spec);
         specs.find(|spec| spec.name == name).unwrap_or_else(|| panic!("no element {name}"))

@@ -53,7 +53,8 @@ impl Session {
         }
         let (mut measurements, mut diagnostics) = (Vec::new(), Vec::new());
         for table in complete().filter(|table| !is_total(table)) {
-            let (values, found) = ohmic_measure::evaluate(&self.deck.measures, table, &known);
+            let (values, found) =
+                ohmic_measure::evaluate(&self.deck.measures, table, &known, self.deck.dialect);
             measurements.extend(values);
             diagnostics.extend(found);
         }
@@ -96,7 +97,7 @@ pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
         if analysis == "noise" && (!requested("noise") || deck.analyses.iter().any(has_totals)) {
             known.extend(TOTALS.map(|name| (name.to_owned(), 1.0)));
         }
-        for diagnostic in ohmic_measure::evaluate(&deck.measures, &table, &known).1 {
+        for diagnostic in ohmic_measure::evaluate(&deck.measures, &table, &known, deck.dialect).1 {
             if !found.contains(&diagnostic) {
                 found.push(diagnostic);
             }

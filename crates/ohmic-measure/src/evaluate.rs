@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
-use ohmic_base::{Diagnostic, Span};
+use ohmic_base::{Diagnostic, Dialect, Span};
 use ohmic_results::{Signal, Table};
 
 use crate::scope::{Failure, Place, Scope};
@@ -40,8 +40,9 @@ pub(crate) fn evaluate(
     statements: &[(String, Span)],
     table: &Table,
     parameters: &HashMap<String, f64>,
+    dialect: Dialect,
 ) -> (Vec<Measurement>, Vec<Diagnostic>) {
-    let mut scope = Scope::new(parameters);
+    let mut scope = Scope::new(parameters, dialect);
     let mut data = Data { table, scale: None };
     let (mut results, mut diagnostics) = (Vec::new(), Vec::new());
     for (text, span) in statements {

@@ -9,7 +9,7 @@ use std::io::{Error, ErrorKind, Read, Result};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use ohmic_base::CancelToken;
+use ohmic_base::{CancelToken, Dialect};
 
 /// Largest file in bytes. This also keeps positions within 32 bits.
 pub(crate) const MAX_BYTES: u64 = 256 << 20;
@@ -125,13 +125,16 @@ pub struct LoadContext {
     pub limits: LoadLimits,
     /// Stops the loading when cancelled, which is then reported as an error.
     pub cancel: CancelToken,
+    /// The program that the netlist was written for. Without one, the netlist
+    /// decides with `.options dialect=...`, or else it is that of ngspice.
+    pub dialect: Option<Dialect>,
 }
 
 /// Reads any file, for netlists of the person who runs the program.
 impl Default for LoadContext {
     fn default() -> Self {
         let cancel = CancelToken::default();
-        Self { files: Arc::new(AnyFile), limits: LoadLimits::default(), cancel }
+        Self { files: Arc::new(AnyFile), limits: LoadLimits::default(), cancel, dialect: None }
     }
 }
 
