@@ -60,12 +60,12 @@ impl Sources {
 
     /// Reads a file that is named relative to the folder of the main netlist.
     pub(crate) fn read_beside(&self, name: &str) -> Result<String, String> {
-        let folder = self.files.first().and_then(|main| main.path.parent());
-        let path = folder.unwrap_or(Path::new("")).join(name);
-        let files = &self.context.files;
-        let bytes = files.locate(&path).and_then(|identity| files.read(&identity));
-        let text = bytes.map_err(|error| error.to_string())?;
-        String::from_utf8(text).map_err(|_| "it is not valid UTF-8 text".to_owned())
+        self.context.read_text(&self.folder().join(name)).map_err(|error| error.to_string())
+    }
+
+    /// The folder of the main netlist.
+    pub(crate) fn folder(&self) -> &Path {
+        self.files.first().and_then(|main| main.path.parent()).unwrap_or(Path::new(""))
     }
 
     /// Adds statements that a script gave, as if they ended the netlist.

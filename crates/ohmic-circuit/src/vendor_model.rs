@@ -101,6 +101,9 @@ impl Scopes {
                 defaults.inductance = self.single_number(scope, name, values);
                 Some(defaults.inductance.is_some())
             }
+            (Dialect::Pspice, "trn", _) => {
+                self.refuses_function(scope, name, values).then_some(false)
+            }
             (Dialect::Ngspice, ..) => None,
             (Dialect::Pspice | Dialect::Hspice, "nmos" | "pmos", "level") => {
                 self.check_level(scope, name, values)
@@ -112,6 +115,30 @@ impl Scopes {
             }
             _ => None,
         }
+    }
+
+    /// Reports `r` and `g` of a line that are functions of the frequency, which
+    /// `PSpice` has for the skin effect and the losses of the dielectric.
+    pub(crate) fn refuses_function(
+        &mut self,
+        scope: ScopeId,
+        name: &Word,
+        values: &[Value],
+    ) -> bool {
+        let is_function = |value: &Value| match value {
+            Value::Expr(expr) => expr.mentions("s"),
+            Value::Word(word) => word.text == "s",
+            Value::Text(..) => false,
+        };
+        let refuses = matches!(&*name.text, "r" | "g")
+            && !self.has_parameter(scope, "s")
+            && values.iter().any(is_function);
+        if refuses {
+            let message =
+                format!("`{}` as a function of the frequency `s` is not supported", name.text);
+            self.error(code::UNSUPPORTED, message, name.span);
+        }
+        refuses
     }
 
     /// Reports the levels of transistors that are another model in this dialect

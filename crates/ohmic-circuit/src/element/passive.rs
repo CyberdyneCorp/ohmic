@@ -7,7 +7,7 @@ use ohmic_device::{ElementKind, Layout as _, ModelCard, ParamSet, ParamValue};
 use ohmic_syntax::expr::Combine;
 use ohmic_syntax::{Expr, Value, Word};
 
-use super::{Accepted, Parts};
+use super::{Accepted, NOTHING, Parts};
 use crate::code;
 use crate::elaborate::Elaborator;
 use crate::link::{Gives, Link};
@@ -43,8 +43,6 @@ const INDUCTOR: Accepted = Accepted {
     lists: &[],
     flags: &[],
 };
-
-const NOTHING: Accepted = Accepted { numbers: &[], lists: &[], flags: &[] };
 
 /// A capacitor that depends on voltages, currents or time.
 enum Varying {

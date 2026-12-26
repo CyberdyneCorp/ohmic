@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Unknown};
+use ohmic_base::{Diagnostic, Dialect, Unknown};
 use ohmic_device::{ElementKind, ElementSpec, Layout as _, ModelCard, ParamSet, ParamValue};
 use ohmic_event::{LineInstance, LineLaw};
 
@@ -80,7 +80,7 @@ impl DiffusiveModel {
 
 impl Elaborator {
     /// What the elements of a line have in common.
-    fn line_info(&self, parts: &Parts<'_>) -> ElementInfo {
+    pub(super) fn line_info(&self, parts: &Parts<'_>) -> ElementInfo {
         ElementInfo {
             span: parts.span,
             letter: parts.letter,
@@ -90,15 +90,32 @@ impl Elaborator {
         }
     }
 
-    /// `tname a b c d z0=... td=...`, or `f=... nl=...` for the delay.
+    /// `tname a b c d z0=... td=...`, or `f=... nl=...` for the delay. In HSPICE
+    /// `l=...` multiplies `td`, and PSpice has losses.
     pub(super) fn lossless_line(&mut self, mut parts: Parts<'_>) -> Option<()> {
         const NAMES: Accepted = Accepted {
             numbers: &["z0", "zo", "td", "f", "nl", "rel", "abs"],
             lists: &["ic"],
             flags: &[],
         };
+        const HSPICE_NAMES: Accepted =
+            Accepted { numbers: &["z0", "zo", "td", "f", "nl", "l"], ..NAMES };
         let nodes = self.nodes(&mut parts)?;
-        let params = self.params(&mut parts, &NAMES)?;
+        let params = match self.scopes.dialect {
+            Dialect::Pspice => return self.pspice_line(parts, nodes),
+            Dialect::Hspice => self.params(&mut parts, &HSPICE_NAMES)?,
+            Dialect::Ngspice | Dialect::Ltspice => self.params(&mut parts, &NAMES)?,
+        };
+        self.ideal_line(parts, nodes, &params)
+    }
+
+    /// A `T` by its impedance and delay.
+    pub(super) fn ideal_line(
+        &mut self,
+        parts: Parts<'_>,
+        nodes: [Unknown; 4],
+        params: &ParamSet,
+    ) -> Option<()> {
         for name in ["rel", "abs"] {
             if params.get(name).is_some() {
                 let message = format!("`{name}` of a line has no effect");
@@ -111,7 +128,8 @@ impl Elaborator {
         };
         let impedance = self.positive(impedance, "z0", parts.span)?;
         let delay = if let Some(delay) = params.number("td") {
-            self.positive(delay, "td", parts.span)?
+            let length = self.positive(params.number("l").unwrap_or(1.0), "l", parts.span)?;
+            length * self.positive(delay, "td", parts.span)?
         } else if let Some(frequency) = params.number("f") {
             let length = params.number("nl").unwrap_or(USUAL_LENGTH);
             let length = self.positive(length, "nl", parts.span)?;
@@ -127,7 +145,7 @@ impl Elaborator {
             ));
             return None;
         };
-        self.finish_line(parts, nodes, LineLaw::Lossless { impedance, delay }, &params)
+        self.finish_line(parts, nodes, LineLaw::Lossless { impedance, delay }, params)
     }
 
     /// `oname a b c d model [ic=...]`.
@@ -154,7 +172,7 @@ impl Elaborator {
         self.finish_line(parts, nodes, LineLaw::Lossy(model), &params)
     }
 
-    fn finish_line(
+    pub(super) fn finish_line(
         &mut self,
         parts: Parts<'_>,
         nodes: [Unknown; 4],
@@ -192,20 +210,40 @@ impl Elaborator {
             self.too_short(&parts);
             return None;
         }
-        let mut nodes = Vec::with_capacity(count - 1);
-        for _ in 1..count {
-            let value = self.next(&mut parts)?;
-            nodes.push(self.terminal(parts.scope, &value)?);
-        }
+        let nodes = self.node_list(&mut parts, count - 1)?;
         let model = self.next_word(&mut parts)?;
         let model = self.scopes.model(parts.scope, &model, &["cpl"])?;
         let params = self.params(&mut parts, &LENGTH)?;
+        self.finish_coupled(parts, nodes, model, params.number("len"))
+    }
+
+    /// The next `count` nodes.
+    pub(super) fn node_list(
+        &mut self,
+        parts: &mut Parts<'_>,
+        count: usize,
+    ) -> Option<Vec<Unknown>> {
+        let node = |_| {
+            let value = self.next(parts)?;
+            self.terminal(parts.scope, &value)
+        };
+        (0..count).map(node).collect()
+    }
+
+    /// Adds coupled lines with a `cpl` card.
+    pub(super) fn finish_coupled(
+        &mut self,
+        parts: Parts<'_>,
+        nodes: Vec<Unknown>,
+        card: Arc<ModelCard>,
+        length: Option<f64>,
+    ) -> Option<()> {
         let info = self.line_info(&parts);
         let line = LineInstance {
             name: parts.name,
             nodes,
-            law: LineLaw::Coupled(model),
-            length: params.number("len"),
+            law: LineLaw::Coupled(card),
+            length,
             start: None,
             copies: info.copies,
         };

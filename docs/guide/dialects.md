@@ -97,11 +97,46 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `AM(amplitude offset fm fc delay)` | Yes | – | – |
 | `PULSE` and `SINE` with a number of cycles | – | – | Error |
 | `T` lines with `Z0` and `TD`, or `F` and `NL` | Yes | Yes | Yes |
-| `T` lines with a length (`L`, `LEN`) or losses | Error | Error | – |
+| `T` lines with a length | Yes: `L` multiplies `TD` | Yes: `LEN` with `R`, `L`, `G`, `C`, also from a `TRN` model | – |
+| `R` and `G` of `T` as functions of `s` | – | Error | – |
+| [Coupled lines](#transmission-lines) | `W` and `U` | `K` between `T` lines, with `LM` and `CM` | – |
+| `W` with `RLGCMODEL`, `RLGCFILE`, or `UMODEL` with `ELEV=2` | Yes; error for `RS`, `GD` and `RSGND` that are not zero; `DELAYOPT` and others that steer the algorithm give a warning | – | – |
+| `W` with `FSMODEL`, `TABLEMODEL`, `SMODEL` | Error | – | – |
+| `U` lines | With `ELEV=2` and `LLEV=0`; `LUMPS` gives a warning, geometry and measured data an error | – | – |
 | `O` and `U` lines with `ltra` and `urc` models | – | – | Yes |
-| `U` lines of HSPICE, `U` digital devices of PSpice | Error | Error | – |
+| `U` digital devices of PSpice | – | Error | – |
 | `Z`: a MESFET in LTspice, an IGBT in PSpice | – | Error | MESFETs. A warning without `beta`, which is 0.1m there and 2.5m here |
 | `B` transistors (GaAs) of PSpice, `NIGBT` models and `A` devices of LTspice | – | Error | Error |
+
+### Transmission lines
+
+All of these become a [`T`, `Y` or `P`](netlist.md#transmission-lines), so they are true lines, not sections, and work in the same analyses.
+
+```spice deck
+Two coupled lines of PSpice
+.options dialect=pspice
+V1 in 0 PULSE(0 1 1n 0.2n 0.2n 10n 20n)
+R1 in a 50
+R2 c 0 50
+R3 b 0 50
+R4 d 0 50
+T1 a 0 b 0 LEN=0.2 R=5 L=.38u G=0 C=100p
+T2 c 0 d 0 LEN=0.2 R=5 L=.33u G=0 C=95p
+K12 T1 T2 LM=.04u CM=6p
+.TRAN 10p 8n
+.END
+```
+
+- **PSpice.** `C` of a line is its capacitance to ground alone, and `CM` that between two lines, whose sign does not matter. Lines that `K`
+  couples must have the same `LEN` and share the node of the return at each end. Together they have the name of the first `K`:
+  `i(k12#i1_2)` is the current into `T2` at the first end. PSpice takes the modes of `L` and `C` also where the losses mix them,
+  and calls that a good approximation for small losses; Ohmic solves the whole equations.
+- **`W`.** The matrices are lower triangles, row by row: `Lo=300n 40n 280n`. Numbers between two conductors are negative in `Co` and `Go`.
+  `ROGND` and `LGND` of the return go into every cell. The file of `RLGCFILE` has the number of conductors and then `Lo`, `Co`, `Ro`,
+  `Go`, `Rs` and `Gd` in this order, where the last ones may be missing.
+- **`U`.** The capacitances and conductances are those between two conductors (`C12`), or to the return (`CR1`), all positive. A `U` counts
+  the skin resistance `R1S` as a constant beside `R1C`, as the manual says, but in a `W` it would grow with the frequency and is an error.
+- **Losses that grow with the frequency** (`Rs`, `Gd`, or functions of `s`) are errors: without them the edges would be too sharp.
 
 ### Models
 

@@ -21,6 +21,8 @@ const SIGNALS: [&str; 19] = [
 
 /// The word before a function of the Laplace variable.
 const LAPLACE: &str = "laplace";
+/// The parameter of a `W` that names a file. A path is no quotient.
+const FILE_OF_MATRICES: &str = "rlgcfile";
 
 /// A position in the text of a card. It always rests on something other than
 /// space.
@@ -409,7 +411,31 @@ impl<'a> Scanner<'a> {
         Ok(Value::Word(Word { text, span }))
     }
 
+    /// The name of a file as it is written, perhaps in quotes.
+    fn file_name(&mut self) -> Option<Value> {
+        let start = self.at;
+        let rest = self.rest();
+        let quote = self.peek().filter(|quote| matches!(quote, '\'' | '"'));
+        let (name, length) = if let Some(quote) = quote {
+            let (name, _) = rest[1..].split_once(quote)?;
+            (name, name.len() + 2)
+        } else {
+            let name = &rest[..word_length(rest)];
+            (name, name.len())
+        };
+        let value = Value::Text(name.to_owned(), self.card.span(start..start + length));
+        (!name.is_empty()).then(|| {
+            self.advance(length);
+            value
+        })
+    }
+
     fn assigned_value(&mut self, key: &Key) -> Scanned<Value> {
+        if key.name.text == FILE_OF_MATRICES
+            && let Some(name) = self.file_name()
+        {
+            return Ok(name);
+        }
         match self.peek() {
             Some('\'' | '"' | '{') => return self.quoted(),
             // The inner one of `r=((l+dl)/w)`.

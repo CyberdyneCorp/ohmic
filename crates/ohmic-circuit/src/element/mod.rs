@@ -2,6 +2,7 @@
 
 mod code_model;
 mod controlled;
+mod hspice_line;
 mod hspice_source;
 mod ideal_diode;
 mod laplace;
@@ -9,7 +10,9 @@ mod line;
 mod outside;
 mod parasitic;
 mod passive;
+mod pspice_line;
 mod random;
+mod rlgc;
 mod semiconductor;
 mod source;
 mod waveform;
@@ -25,6 +28,10 @@ use crate::code;
 use crate::elaborate::{Elaborator, ElementInfo};
 use crate::link::{Gives, Link};
 use crate::scope::ScopeId;
+use hspice_line::is_line;
+use pspice_line::couples_lines;
+
+pub(crate) use pspice_line::LineCoupling;
 
 /// An element being read.
 pub(crate) struct Parts<'a> {
@@ -47,6 +54,8 @@ struct Accepted {
     /// Words without a value, such as `off`.
     flags: &'static [&'static str],
 }
+
+const NOTHING: Accepted = Accepted { numbers: &[], lists: &[], flags: &[] };
 
 impl Elaborator {
     /// Reads an element other than `X`. `None` means that an error was reported.
@@ -74,6 +83,10 @@ impl Elaborator {
                 "the conductors and the return node of one end, the same of the other end, and a \
                  model"
             }
+            'u' if self.scopes.dialect == Dialect::Hspice => {
+                "the conductors and the return node of one end, the same of the other end, a model \
+                 and the length `l`"
+            }
             'u' if !self.has_other(letter) => "three nodes, a model and the length `l`",
             _ => {
                 self.unknown_element(element);
@@ -92,11 +105,13 @@ impl Elaborator {
             'r' => self.resistor(parts),
             'c' => self.capacitor(parts),
             'l' => self.inductor_element(parts),
+            'k' if couples_lines(&parts) => self.line_coupling(parts),
             'k' => self.coupling(parts),
             'v' | 'i' => self.source(parts, element),
             'e' | 'g' => self.voltage_controlled(parts),
             'f' | 'h' => self.current_controlled(parts),
             'b' => self.behavioral(parts),
+            'w' if is_line(&parts) => self.matrix_line(parts),
             's' | 'w' => self.switch(parts),
             'a' => self.code_model(parts),
             'n' => self.outside(parts),
@@ -104,6 +119,7 @@ impl Elaborator {
             'o' => self.lossy_line(parts),
             'y' => self.simple_lossy_line(parts),
             'p' => self.coupled_line(parts),
+            'u' if self.scopes.dialect == Dialect::Hspice => self.modelled_u_line(parts),
             'u' => self.diffusive_line(parts),
             _ => self.semiconductor(parts),
         }
@@ -120,7 +136,6 @@ impl Elaborator {
         let what = match element.letter() {
             'z' if self.scopes.dialect == Dialect::Pspice => "the IGBTs `Z` of PSpice",
             'u' if self.scopes.dialect == Dialect::Pspice => "the digital devices `U` of PSpice",
-            'u' => "the transmission lines `U` of HSPICE",
             letter => {
                 let message = format!("there is no element type `{letter}`");
                 let span = element.name.span;

@@ -224,6 +224,7 @@ fn elaborate(
     elaborator.scopes.seed = Seed::of_script(changes);
     elaborator.scopes.outside = outside;
     elaborator.scopes.context = sources.context.clone();
+    sources.folder().clone_into(&mut elaborator.scopes.folder);
     elaborator.scopes.dialect = sources.dialect;
     let parameters = elaborator.main(&nodes, overrides);
     Ok((elaborator, parameters))

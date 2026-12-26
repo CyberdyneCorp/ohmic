@@ -11,6 +11,7 @@ use ohmic_syntax::{Definition, Element, Node, Statement, Subcircuit, Value, Word
 use crate::args::Flat;
 use crate::code;
 use crate::command::Requests;
+use crate::element::LineCoupling;
 use crate::link::Link;
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
@@ -66,6 +67,8 @@ pub(crate) struct Elaborator {
     pub(crate) drafts: Vec<Draft>,
     pub(crate) code_drafts: Vec<CodeDraft>,
     pub(crate) lines: Vec<LineInstance>,
+    /// The `K` of PSpice between lines.
+    pub(crate) line_couplings: Vec<LineCoupling>,
     /// Branches of the inductors that a `K` names.
     pub(crate) coupled: HashSet<Option<Unknown>>,
     pub(crate) options: Options,
@@ -109,6 +112,7 @@ impl Elaborator {
             drafts: Vec::new(),
             code_drafts: Vec::new(),
             lines: Vec::new(),
+            line_couplings: Vec::new(),
             coupled: HashSet::new(),
             options: Options::default(),
             requests: Requests::default(),
