@@ -11,7 +11,7 @@ use super::hspice_source::limited;
 use super::{Accepted, Parts};
 use crate::code;
 use crate::elaborate::Elaborator;
-use crate::link::Link;
+use crate::link::{Gives, Link};
 
 const VOLTAGE: Accepted = Accepted { numbers: &[], lists: &[], flags: &[] };
 const CURRENT: Accepted = Accepted { numbers: &["m"], lists: &[], flags: &[] };
@@ -109,7 +109,8 @@ impl Elaborator {
             self.multiply(&parts, &mut params)?;
         }
         let ends = self.add_parasitics(&parts, ends, &around, params.number("m"))?;
-        self.add_expression(parts, ends, expr.clone(), current, params)
+        let gives = if current { Gives::Current } else { Gives::Voltage };
+        self.add_expression(parts, ends, expr.clone(), gives, params)
     }
 
     /// The forms of `E` and `G` that become a behavioural source: `value=`,
@@ -167,8 +168,8 @@ impl Elaborator {
         expr: Arc<Expr>,
     ) -> Option<()> {
         let params = self.controlled_params(&mut parts)?;
-        let current = is_current(&parts);
-        self.add_expression(parts, ends, expr, current, params)
+        let gives = if is_current(&parts) { Gives::Current } else { Gives::Voltage };
+        self.add_expression(parts, ends, expr, gives, params)
     }
 
     pub(super) fn add_expression(
@@ -176,10 +177,10 @@ impl Elaborator {
         parts: Parts<'_>,
         ends: [Unknown; 2],
         expr: Arc<Expr>,
-        current: bool,
+        gives: Gives,
         params: ParamSet,
     ) -> Option<()> {
-        let link = Link::Expression { scope: parts.scope, expr, current };
+        let link = Link::Expression { scope: parts.scope, expr, gives };
         // The expression takes the place of this once all elements are known.
         let placeholder = ElementKind::Resistor { value: None };
         self.finish(parts, placeholder, &ends, None, params, link)

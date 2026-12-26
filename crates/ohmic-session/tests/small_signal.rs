@@ -486,3 +486,22 @@ fn a_capacitance_can_depend_on_a_voltage() {
         assert!((current - expected).abs() < 2e-5, "{time}: {current} is not {expected}");
     }
 }
+
+/// ngspice starts its copy of the voltage at zero, which pulls the node there.
+#[test]
+fn a_varying_capacitor_starts_from_the_given_voltage() {
+    // The time that a capacitor of 1 nF (1 + v) needs from 2 V down to `v` over
+    // 1 kohm is 1 us (ln(2/v) + 2 - v).
+    for value in ["c={1n*(1+v(b))}", "q={1n*(v(b)+v(b)*v(b)/2)}", "q={1n*(3+v(b)+v(b)*v(b)/2)}"] {
+        for place in ["C1 b 0", "X1 b s\n.subckt s b\nC1 b 0"] {
+            let end = if place.starts_with('X') { "\n.ends" } else { "" };
+            let netlist = format!("R1 b 0 1k\n{place} {value}{end}\n.ic v(b)=2\n");
+            let wave = table(&format!("{netlist}.options reltol=1e-5\n.tran 1n 2u uic\n"));
+            let volts = wave.info.variables.iter().position(|v| v.name == "v(b)").unwrap();
+            for (&time, &volts) in wave.columns[0].iter().zip(&wave.columns[volts]).skip(20) {
+                let expected = 1e-6 * ((2.0 / volts).ln() + 2.0 - volts);
+                assert!((time - expected).abs() < 2e-9, "{value}: {volts} V at {time}");
+            }
+        }
+    }
+}

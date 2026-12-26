@@ -10,7 +10,7 @@ use ohmic_device::{
     Options, ParamSet, ParamValue,
 };
 
-use crate::behavioral::Behavioral;
+use crate::behavioral::{Behavioral, Gives};
 use crate::bjt::{Bjt, BjtCard};
 use crate::controlled::{Control, Controlled};
 use crate::diode::{self, Diode, DiodeCard};
@@ -312,10 +312,31 @@ impl Builder<'_> {
                 controlled.push(Controlled::voltage(spec, ends, control, *gain, layout)?);
             }
             ElementKind::BehavioralVoltage(expression) => {
-                devices.behavioral.push(Behavioral::new(spec, ends, expression, false, layout)?);
+                devices.behavioral.push(Behavioral::new(
+                    spec,
+                    ends,
+                    expression,
+                    Gives::Voltage,
+                    layout,
+                )?);
             }
             ElementKind::BehavioralCurrent(expression) => {
-                devices.behavioral.push(Behavioral::new(spec, ends, expression, true, layout)?);
+                devices.behavioral.push(Behavioral::new(
+                    spec,
+                    ends,
+                    expression,
+                    Gives::Current,
+                    layout,
+                )?);
+            }
+            ElementKind::BehavioralCharge(expression) => {
+                devices.behavioral.push(Behavioral::new(
+                    spec,
+                    ends,
+                    expression,
+                    Gives::Charge,
+                    layout,
+                )?);
             }
             other => {
                 let message = format!("no device model for {other:?}");

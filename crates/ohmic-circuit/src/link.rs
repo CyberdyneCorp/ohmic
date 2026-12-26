@@ -22,8 +22,16 @@ pub(crate) enum Link {
     Current(ScopeId, Word),
     /// The inductors of a `K`.
     Inductors { scope: ScopeId, names: [Word; 2], coefficient: f64 },
-    /// An expression, which gives a current or else a voltage.
-    Expression { scope: ScopeId, expr: Arc<Expr>, current: bool },
+    /// An expression, and what it gives.
+    Expression { scope: ScopeId, expr: Arc<Expr>, gives: Gives },
+}
+
+/// What the expression of an element stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Gives {
+    Voltage,
+    Current,
+    Charge,
 }
 
 impl Elaborator {
@@ -90,12 +98,12 @@ impl Elaborator {
                     mutual: coefficient * (a * b).sqrt(),
                 };
             }
-            Link::Expression { scope, expr, current } => {
+            Link::Expression { scope, expr, gives } => {
                 let bound = self.bind(scope, &expr)?;
-                draft.spec.kind = if current {
-                    ElementKind::BehavioralCurrent(bound)
-                } else {
-                    ElementKind::BehavioralVoltage(bound)
+                draft.spec.kind = match gives {
+                    Gives::Voltage => ElementKind::BehavioralVoltage(bound),
+                    Gives::Current => ElementKind::BehavioralCurrent(bound),
+                    Gives::Charge => ElementKind::BehavioralCharge(bound),
                 };
             }
         }

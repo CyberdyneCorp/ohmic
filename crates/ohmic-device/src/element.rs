@@ -195,6 +195,8 @@ pub enum ElementKind {
     BehavioralVoltage(Arc<dyn BoundExpression>),
     /// `B` with `i=`.
     BehavioralCurrent(Arc<dyn BoundExpression>),
+    /// `C` with `q=`: the charge on the first terminal, with its opposite on the second.
+    BehavioralCharge(Arc<dyn BoundExpression>),
     /// `S`: switch controlled by `v(control[0]) - v(control[1])`.
     VoltageSwitch { control: [Unknown; 2] },
     /// `W`: switch controlled by a branch current.

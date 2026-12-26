@@ -10,7 +10,7 @@ use ohmic_syntax::{Expr, Value, Word};
 use super::{Accepted, Parts};
 use crate::code;
 use crate::elaborate::Elaborator;
-use crate::link::Link;
+use crate::link::{Gives, Link};
 use crate::scale::to_metres;
 
 const RESISTOR: Accepted = Accepted {
@@ -99,7 +99,7 @@ impl Elaborator {
         let mut params = self.varying_params(&mut parts, &["r", "resistance"])?;
         // The temperature coefficients are those of the resistance.
         params.set("reciproctc", ParamValue::Number(1.0));
-        self.add_expression(parts, ends, Arc::new(current), true, params)
+        self.add_expression(parts, ends, Arc::new(current), Gives::Current, params)
     }
 
     /// A capacitor whose value is an expression. The current is that value
@@ -116,37 +116,34 @@ impl Elaborator {
         let mut names = CAPACITANCE.to_vec();
         names.push(CHARGE);
         let params = self.varying_params(&mut parts, &names)?;
-        let slope = match value {
+        let (expr, gives) = match value {
             Varying::Capacitance(farads) => {
-                self.slope(&parts, across, 1.0)?.combine(Combine::Multiply, farads)
+                let current = self.slope(&parts, across)?.combine(Combine::Multiply, farads);
+                (Arc::new(current), Gives::Current)
             }
-            // The voltage over a picofarad with this charge has a usual size.
-            Varying::Charge(charge) => {
-                let volts = (**charge).clone();
-                let volts = volts.combine(Combine::Divide, &Expr::number(1e-12, charge.span()));
-                self.slope(&parts, volts, 1e-12)?
-            }
+            Varying::Charge(charge) => (Arc::clone(charge), Gives::Charge),
         };
-        self.add_expression(parts, ends, Arc::new(slope), true, params)
+        self.add_expression(parts, ends, expr, gives, params)
     }
 
-    /// The slope of `volts` over time, times `farads`: the current that a
-    /// source of this voltage gives to a capacitor.
-    fn slope(&mut self, parts: &Parts<'_>, volts: Expr, farads: f64) -> Option<Expr> {
+    /// The slope of `volts` over time: the current that charges 1 F to this
+    /// voltage, as a source of 0 V beside it measures.
+    fn slope(&mut self, parts: &Parts<'_>, volts: Expr) -> Option<Expr> {
         let span = volts.span();
-        let copy = self.layout.internal_node(&parts.name, "copy");
-        let across = [copy, Unknown::GROUND];
-        let name = format!("{}#copy", parts.name);
-        let path = &self.scopes[parts.scope].path;
-        let own_name = name.strip_prefix(path.as_str()).unwrap_or(&name).to_owned();
-        let source = Parts { name, letter: 'b', args: Default::default(), ..*parts };
-        self.add_expression(source, across, Arc::new(volts), false, ParamSet::default())?;
-        let copies = Some(self.scopes[parts.scope].multiplier);
-        let kind = ElementKind::Capacitor { value: Some(farads) };
-        self.add_part(parts, 'c', "slope", kind, across, copies)?;
-        // The current of a source counts from its first node through the source.
-        let current = Expr::current(&own_name, span);
-        Some(current.combine(Combine::Multiply, &Expr::number(-1.0, span)))
+        let node = self.layout.internal_node(&parts.name, "slope");
+        // A source carries the current of all copies of its subcircuit.
+        let mut copies = ParamSet::default();
+        copies.set("m", ParamValue::Number(self.scopes[parts.scope].multiplier));
+        let mut part = |suffix: &str, ends, expr, gives, params| {
+            let name = format!("{}#{suffix}", parts.name);
+            let part = Parts { name, letter: 'b', args: Default::default(), ..*parts };
+            self.add_expression(part, ends, Arc::new(expr), gives, params)
+        };
+        let (none, zero) = (ParamSet::default(), Expr::number(0.0, span));
+        part("slope", [node, Unknown::GROUND], zero, Gives::Voltage, none)?;
+        part("charge", [Unknown::GROUND, node], volts, Gives::Charge, copies)?;
+        let own_name = &parts.name[self.scopes[parts.scope].path.len()..];
+        Some(Expr::current(&format!("{own_name}#slope"), span))
     }
 
     /// Reads what follows the nodes of an element with an expression as its
