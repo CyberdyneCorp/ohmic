@@ -19,6 +19,7 @@ import type {
   WorkbenchEvents,
   WorkbenchHandle,
   WorkbenchOptions,
+  WorkbenchPanes,
 } from "../contracts";
 import { EMPTY_NETLIST, emptySchematic, operatingPoint } from "../contracts";
 import { h } from "../dom";
@@ -33,13 +34,31 @@ const CHECK_DELAY = 250;
 export const mountWorkbench: Mount<WorkbenchOptions, WorkbenchHandle> = (element, options) =>
   new Workbench(element, options);
 
+/** The circuit in tabs, beside the oscilloscope and above the readings. */
+function simplePanes(root: HTMLElement): WorkbenchPanes {
+  const tabs = new Tabs("Circuit", { schematic: "Schematic", netlist: "Netlist" });
+  const circuit = h("section", { class: "workbench-circuit", "aria-label": "Circuit" }, tabs.element);
+  const scope = h("section", { class: "workbench-scope", "aria-label": "Oscilloscope" });
+  const readings = h("div", { class: "workbench-readings" });
+  root.append(circuit, scope, readings);
+  return {
+    schematic: tabs.panel("schematic"),
+    netlist: tabs.panel("netlist"),
+    scope,
+    readings,
+    show: (name) => {
+      if (name === "schematic" || name === "netlist") tabs.select(name);
+    },
+  };
+}
+
 class Workbench implements WorkbenchHandle {
   readonly #events = new Emitter<WorkbenchEvents>();
   readonly #options: WorkbenchOptions;
   readonly #root: HTMLElement;
-  readonly #tabs = new Tabs("Circuit", { schematic: "Schematic", netlist: "Netlist" });
+  readonly #panes: WorkbenchPanes;
   readonly #readings = new Readings((place) => {
-    this.#tabs.select("netlist");
+    this.#panes.show("netlist");
     this.#editor.reveal(place);
   });
   readonly #notice = h("div", { class: "workbench-notice", role: "status" });
@@ -52,15 +71,15 @@ class Workbench implements WorkbenchHandle {
 
   constructor(element: HTMLElement, options: WorkbenchOptions) {
     this.#options = options;
-    const screen = h("section", { class: "workbench-scope", "aria-label": "Oscilloscope" });
-    const circuit = h("section", { class: "workbench-circuit", "aria-label": "Circuit" });
-    circuit.append(this.#tabs.element, this.#notice);
-    this.#root = h("div", { class: "workbench panel" }, circuit, screen, this.#readings.element);
-    element.replaceChildren(this.#root);
-    const schematic = emptySchematic();
-    this.#schematic = options.mountSchematic(this.#tabs.panel("schematic"), { document: schematic });
-    this.#editor = options.mountEditor(this.#tabs.panel("netlist"), { document: EMPTY_NETLIST });
-    this.#scope = options.mountScope(screen, {});
+    this.#root = h("div", { class: "workbench panel" });
+    this.#panes = options.panes ?? simplePanes(this.#root);
+    if (!options.panes) element.replaceChildren(this.#root);
+    const drawing = h("div", { class: "workbench-drawing" });
+    this.#panes.schematic.replaceChildren(this.#notice, drawing);
+    this.#panes.readings.replaceChildren(this.#readings.element);
+    this.#schematic = options.mountSchematic(drawing, { document: emptySchematic() });
+    this.#editor = options.mountEditor(this.#panes.netlist, { document: EMPTY_NETLIST });
+    this.#scope = options.mountScope(this.#panes.scope, {});
     this.#connect();
   }
 
@@ -78,6 +97,10 @@ class Workbench implements WorkbenchHandle {
     return { kind: "netlist", netlist: this.#editor.getDocument() };
   }
 
+  getNetlist(): NetlistDocument {
+    return this.#editor.getDocument();
+  }
+
   open(circuit: Circuit, { run = false } = {}): void {
     this.stop();
     this.#scope.setResult(null);
@@ -91,20 +114,22 @@ class Workbench implements WorkbenchHandle {
       this.#setNetlist(circuit.netlist);
     }
     this.#notice.replaceChildren();
-    this.#tabs.select(circuit.kind);
+    this.#panes.show(circuit.kind);
     if (run) this.run();
   }
 
   run(): void {
+    // The end of the simulation before must not look like the end of this one.
+    this.stop();
     const netlist = this.#editor.getDocument();
     const fromDrawing = this.#drawn !== null;
-    this.#editor.setRunning(true);
+    this.#setRunning(true);
     this.#schematic.setOperatingPoint([]);
     const show = (result: SimulationResult) => {
       this.#scope.setResult(result);
       this.#readings.show(result);
       if (result.status === "running") return;
-      this.#editor.setRunning(false);
+      this.#setRunning(false);
       this.#editor.setDiagnostics(result.diagnostics);
       if (fromDrawing) this.#schematic.setOperatingPoint(operatingPoint(result));
       this.#events.emit("result", result);
@@ -121,7 +146,14 @@ class Workbench implements WorkbenchHandle {
     if (this.#timer) clearTimeout(this.#timer);
     for (const part of [this.#schematic, this.#editor, this.#scope]) part.destroy();
     this.#events.clear();
+    this.#notice.remove();
+    this.#readings.element.remove();
     this.#root.remove();
+  }
+
+  #setRunning(running: boolean): void {
+    this.#editor.setRunning(running);
+    this.#events.emit("running", running);
   }
 
   #connect(): void {

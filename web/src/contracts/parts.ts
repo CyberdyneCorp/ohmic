@@ -92,11 +92,23 @@ export interface ScopeHandle extends PartHandle<ScopeEvents> {
 
 // The page around them: src/site
 
+/** Places for the parts of the workbench, for a page that arranges them itself. */
+export interface WorkbenchPanes {
+  schematic: HTMLElement;
+  netlist: HTMLElement;
+  scope: HTMLElement;
+  readings: HTMLElement;
+  /** Brings a place into view, such as the netlist when a message points to it. */
+  show(name: "schematic" | "netlist" | "scope" | "readings"): void;
+}
+
 export interface WorkbenchOptions {
   simulator: Simulator;
   mountEditor: Mount<EditorOptions, EditorHandle>;
   mountSchematic: Mount<SchematicOptions, SchematicHandle>;
   mountScope: Mount<ScopeOptions, ScopeHandle>;
+  /** Without these, the workbench has a simple layout of its own. */
+  panes?: WorkbenchPanes;
 }
 
 /** A circuit to start from: a text, or a drawing that gives the text. */
@@ -107,11 +119,16 @@ export type Circuit =
 export interface WorkbenchEvents {
   /** The circuit changed, for links and storage. */
   change: Circuit;
+  /** The final result of a simulation. */
   result: SimulationResult;
+  /** Whether a simulation runs, whenever that changes. */
+  running: boolean;
 }
 
 export interface WorkbenchHandle extends PartHandle<WorkbenchEvents> {
   getCircuit(): Circuit;
+  /** The text that runs, also when a drawing gave it. */
+  getNetlist(): NetlistDocument;
   /** Replaces the circuit, and runs it if asked to. */
   open(circuit: Circuit, options?: { run?: boolean }): void;
   run(): void;
@@ -119,8 +136,11 @@ export interface WorkbenchHandle extends PartHandle<WorkbenchEvents> {
 }
 
 export interface SiteOptions {
-  /** Mounts the bench. The site chooses where and with which circuit. */
-  mountWorkbench: (element: HTMLElement) => WorkbenchHandle;
+  /** For the examples of the page. */
+  simulator: Simulator;
+  /** Loads the bench and puts it into the panes. The page asks for it only once it is needed. */
+  mountWorkbench: (element: HTMLElement, panes: WorkbenchPanes) => Promise<WorkbenchHandle>;
 }
 
+/** The element already has the text of the page, from `src/site/page`. */
 export type SiteHandle = PartHandle<Record<string, never>>;
