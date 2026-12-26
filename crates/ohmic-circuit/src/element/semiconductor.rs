@@ -148,6 +148,10 @@ impl Elaborator {
             None => accepted,
         };
         let mut params = self.params(&mut parts, &accepted)?;
+        if parts.letter == 'm' && !is_power(&model) && ohmic_bsim::instance_names(&model).is_none()
+        {
+            self.scopes.set_squares(&mut params);
+        }
         if let Some(area) = area {
             if params.get("area").is_some() {
                 let message = "the area is given twice";

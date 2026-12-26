@@ -224,8 +224,12 @@ impl Scopes {
             self.card_defaults.insert(name.clone(), defaults);
         }
         let kind = built_in.map_or(kind.text, str::to_owned);
+        if !complete {
+            return None;
+        }
+        self.set_defaults(&kind, &mut params);
         self.note_defaults(&kind, &params, command.name.span);
-        complete.then_some(ModelCard { name, kind, params, bin: None })
+        Some(ModelCard { name, kind, params, bin: None })
     }
 
     /// A word that is not a number, such as `true` or a file name. Code models
