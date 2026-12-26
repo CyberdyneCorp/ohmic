@@ -129,8 +129,8 @@ D1 out 0  dm
 
 ## Periodic steady state
 
-The statements below are read and checked, but **neither method is written yet**: running one ends with
-"not supported yet". They are listed so that netlists can be prepared.
+These analyses find the state in which a circuit repeats itself, without waiting until it has settled. **Harmonic
+balance is not written yet**: `.hb` is read and checked, but running it ends with "not supported yet".
 
 | Statement | Method |
 | --- | --- |
@@ -147,8 +147,52 @@ The statements below are read and checked, but **neither method is written yet**
 - `points` per period below twice the highest harmonic plus one are raised, with a warning.
 - MOS transistors of level 1 always use the [conserving gate charge](accuracy.md#charge-on-floating-mos-gates) here.
   A warning tells when that differs from `.tran`; `.options moscharge=conserving` makes both the same.
-- Results will be `pss` and `hbtime` (waveforms over one period) and `pssfreq` and `hb` (peak amplitudes by frequency, as complex
-  numbers). These are also the names for `.meas`. For `.print` they are `pss` and `hb`.
+- Results are `pss` (and will be `hbtime`: waveforms over one period), `pssfreq` (and will be `hb`: peak amplitudes by
+  frequency, as complex numbers) and `pssinfo` (quality, below). These are also the names for `.meas`. For `.print`
+  they are `pss` and `hb`.
+
+### Shooting
+
+```spice
+Supply with a slow filter
+V1 in 0 sin(0 12 50)
+D1 in out dm
+C1 out 0 4700u
+R1 out 0 100
+.model dm d(is=1n n=1.8 rs=0.05)
+.pss 50 0 out 200 10
+.meas pss ripple pp v(out)
+.meas pssinfo steady find stable
+.end
+```
+
+`.pss` looks for a state that comes back after one period. It first runs a transient analysis for `settling_time`, which
+only has to bring the circuit near its steady state and may be 0 for driven circuits. An oscillator needs time to
+start, or `uic` with initial values. Time is saved where a circuit settles slowly, as with filters, bias
+networks and resonators. One that settles in a few periods is as fast or faster in `.tran`.
+
+`pssinfo` holds single values:
+
+| Name | Meaning |
+| --- | --- |
+| `frequency` | The fundamental frequency |
+| `error` | Estimated error of the time steps: the most by which an amplitude is off, relative to the largest value of its signal, or that of the frequency |
+| `stable` | 1 if the circuit returns to this state after a small disturbance. With 0, no real circuit and no `.tran` stays in it. 0.5 if a multiplier of an oscillator is too close to 1 to tell |
+| `multiplier1`, ... | How many times larger a small disturbance is after a period, for up to ten kinds of disturbance (Floquet multipliers). |
+| `phase` | Only for an oscillator: the multiplier of its phase. The exact value is 1, and the distance from it tells how good the other multipliers are. A smaller `reltol` or more `points` improve it |
+
+- `points` is the least number of time steps in a period. Corners of waveforms get steps of their own, there are at least 8
+  steps per period of the highest harmonic, and steps are divided until `error` is within `reltol`.
+- `tolerance` limits the last correction of the state, relative to the largest value in the period.
+- A frequency guess that is too low by a whole factor still gives the true fundamental, if it is the true one within the
+  first 24 harmonics.
+- A driven circuit that repeats only after two or more periods has no stable state with the period given, and `stable` is 0
+  then. Ask for a half or a third of the frequency.
+- An ideal inductor across a voltage source keeps any direct current it once had, so there is no single steady state. This
+  is an error; a small series resistance helps. So is an oscillation that dies out.
+- Oscillators with crystals take thousands of periods to settle, which `.pss` saves, but may need more than 50
+  `iterations`. Circuits with a weakly damped resonance far above the fundamental need many steps: use a `reltol` of 1e-3 for them.
+- The effort grows with the number of capacitors and inductors: about 1 s with 400 charges, 15 to 30 s with 1600.
 
 ## Choosing what to keep
 

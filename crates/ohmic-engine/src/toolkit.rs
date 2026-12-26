@@ -7,11 +7,13 @@
 //! None of these functions change the circuit. An analysis that needs other
 //! options, such as tighter tolerances, works on a copy of its own.
 
+use num_complex::Complex64;
 use ohmic_base::{CancelToken, SimError, SimResult};
 use ohmic_device::{Circuit, DeviceBatch, EvalContext, Topology};
 use ohmic_linalg::{LinalgError, Pattern, Scalar, SparseLu};
 use ohmic_results::{Run, TableInfo, Variable};
 
+use crate::eigen::Square;
 use crate::evaluate::{Conditions, Evaluation, Solution};
 use crate::matrix::MatrixMap;
 use crate::newton::{ChargeTerm, Newton, Problem, Start};
@@ -213,6 +215,16 @@ impl Matrix {
     }
 }
 
+/// Every eigenvalue of a square matrix stored by row, in no special order.
+/// Complex ones come in conjugate pairs.
+pub fn eigenvalues(size: usize, cells: &[f64], cancel: &CancelToken) -> SimResult<Vec<Complex64>> {
+    let mut matrix = Square::new(size);
+    for (at, &cell) in cells.iter().enumerate() {
+        matrix.set(at / size, at % size, cell);
+    }
+    matrix.eigenvalues(cancel)
+}
+
 /// Prepares the linear solver that the engine uses.
 pub fn solver<T: Scalar>(pattern: &Pattern) -> SimResult<Box<dyn SparseLu<T>>> {
     solver::prepare(pattern)
@@ -290,6 +302,20 @@ impl<'a> StageSolver<'a> {
     #[must_use]
     pub fn charges(&self) -> &[f64] {
         &self.newton.evaluation.q[..self.circuit.topology.unknowns.len()]
+    }
+
+    /// Derivatives of the charges at the last solution, by matrix slot.
+    #[must_use]
+    pub fn capacitances(&self) -> &[f64] {
+        &self.newton.evaluation.c
+    }
+
+    /// Solves `(G + rate C) x = values` in place with the factors of the last
+    /// stage, which has to have a solution. This tells how that solution moves
+    /// with the history, at the cost of a substitution. The entry of ground,
+    /// the first, is left alone.
+    pub fn solve_linearised(&mut self, values: &mut [f64]) {
+        self.newton.solve_linearised(values);
     }
 }
 

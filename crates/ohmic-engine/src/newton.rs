@@ -302,6 +302,12 @@ impl Newton {
         })
     }
 
+    /// Solves the equations of the last iteration, linearised, for another right
+    /// side. `values` has an entry for ground, which is left alone.
+    pub(crate) fn solve_linearised(&mut self, values: &mut [f64]) {
+        self.solver.solve(&mut values[1..]);
+    }
+
     /// The largest residual when `problem` is evaluated at `solution`. The
     /// ratio is infinite while a device is limited there.
     pub(crate) fn residual_at(

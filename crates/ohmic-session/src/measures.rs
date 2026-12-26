@@ -12,7 +12,7 @@ use ohmic_results::{BALANCE, DISTORTION, SHOOTING, Table, TableInfo};
 use crate::Session;
 
 /// The analysis names a `.meas` statement can start with.
-const ANALYSES: [&str; 18] = [
+const ANALYSES: [&str; 19] = [
     "op",
     "dc",
     "tran",
@@ -29,6 +29,7 @@ const ANALYSES: [&str; 18] = [
     "distoim3",
     "pss",
     "pssfreq",
+    "pssinfo",
     "hb",
     "hbtime",
 ];
@@ -92,7 +93,7 @@ pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
         let info = TableInfo {
             analysis,
             title: String::new(),
-            complex: matches!(analysis, "ac" | "pz" | "sp" | "pssfreq" | "hb")
+            complex: matches!(analysis, "ac" | "pz" | "sp" | "pssfreq" | "pssinfo" | "hb")
                 || DISTORTION.contains(&analysis),
             variables: Vec::new(),
         };

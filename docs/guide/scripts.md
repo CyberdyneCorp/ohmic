@@ -46,7 +46,7 @@ When results go to standard output as data, the text of the script goes to stand
 
 | Subject | Commands |
 | --- | --- |
-| Analyses | `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens`, `pz`, `sp`, `disto` with the arguments of the dot statement; `run`. `pss` and `hb` are read, but [not supported yet](analyses.md#periodic-steady-state) |
+| Analyses | `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens`, `pz`, `sp`, `disto`, `pss` with the arguments of the dot statement; `run`. `hb` is read, but [not supported yet](analyses.md#periodic-steady-state) |
 | Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `altermod r2 r = 2k` (the model of a device), `alterparam x = 2` and `alterparam sub x = 2` for a parameter of a subcircuit (need `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing`, `source file` |
 | Blocks | `if` `else` `end`, `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue` |
 | Variables | `set`, `unset`, `setseed`, `strcmp`, `echo` (`-n` stays on the line) |

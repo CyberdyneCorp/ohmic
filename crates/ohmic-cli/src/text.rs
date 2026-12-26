@@ -60,6 +60,7 @@ fn heading(analysis: &str) -> &str {
         "distoim3" => "Distortion at 2 f1-f2",
         "pss" => "Periodic steady state",
         "pssfreq" => "Periodic steady state, harmonics",
+        "pssinfo" => "Periodic steady state, accuracy and stability",
         "hb" => "Harmonic balance",
         "hbtime" => "Harmonic balance, waveforms",
         "integrated noise" => "Integrated noise",
