@@ -9,6 +9,7 @@ use ohmic_models::kit::device_error;
 use super::card::Card;
 use super::instance::Instance;
 use super::size::Size;
+use crate::version::Bsim4;
 
 /// Conductance in S of a series resistance of zero.
 pub(super) const NO_RESISTANCE: f64 = 1e3;
@@ -84,6 +85,10 @@ impl Diffusion {
         let given = &instance.junctions;
         let gate_edge =
             if card.choices.perimeter_with_gate { size.weff_cj * size.fingers } else { 0.0 };
+        // Version 4.5 also takes a negative extent, as from a perimeter below
+        // the width.
+        let old = card.release == Bsim4::V4_5;
+        let least = if old { f64::NEG_INFINITY } else { 0.0 };
         let one = |side,
                    area: Option<f64>,
                    perimeter: Option<f64>,
@@ -91,7 +96,7 @@ impl Diffusion {
          -> SimResult<Self> {
             let [own_area, own_perimeter] = layout.extent(side, geometry, size.fingers, instance);
             let perimeter = match perimeter {
-                Some(0.0) => 0.0,
+                Some(0.0) if !old => 0.0,
                 Some(perimeter) => perimeter - gate_edge,
                 None => own_perimeter,
             };
@@ -103,8 +108,8 @@ impl Diffusion {
                     .map_err(|message| device_error(name, message))?,
             };
             Ok(Self {
-                area: area.unwrap_or(own_area).max(0.0),
-                perimeter: perimeter.max(0.0),
+                area: area.unwrap_or(own_area).max(least),
+                perimeter: perimeter.max(least),
                 resistance: resistance.max(0.0),
             })
         };

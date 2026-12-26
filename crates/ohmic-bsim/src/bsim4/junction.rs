@@ -12,7 +12,7 @@ use super::card::JunctionCard;
 use super::geometry::Diffusion;
 use super::maths::{LARGEST_EXPONENT, SMALLEST, exp_wide};
 use super::setup::Setup;
-use crate::common::{exp_clamped, exp_continued};
+use crate::common::exp_continued;
 use crate::version::Bsim4;
 
 /// Current without an area in version 4.5, in amperes.
@@ -24,6 +24,8 @@ pub(super) struct Junction {
     diode: Diode,
     traps: [Option<Traps>; 3],
     charges: [Depletion; 3],
+    /// Parts whose extent is below zero, which only version 4.5 allows.
+    negative: [bool; 3],
 }
 
 /// The current by diffusion and breakdown.
@@ -91,6 +93,7 @@ impl Junction {
         Self {
             diode: Diode::new(setup, card, extent),
             traps: Self::traps(setup, card, extent),
+            negative: extent.map(|extent| extent < 0.0),
             charges: std::array::from_fn(|part| {
                 let [by_heat, fall] = setup.card.junction_heating[part];
                 let rise = setup.heating.rise();
@@ -140,7 +143,10 @@ impl Junction {
     /// The charge on the bulk side.
     pub(super) fn charge(&self, volts: f64) -> Dual<1> {
         let [volts] = Dual::variables([volts]);
-        self.charges.iter().fold(Dual::constant(0.0), |sum, part| sum + part.charge(volts))
+        let parts = self.charges.iter().zip(self.negative);
+        // As in ngspice, a negative extent only counts in the forward direction.
+        parts.filter(|(_, negative)| !(*negative && volts.value < 0.0))
+            .fold(Dual::constant(0.0), |sum, (part, _)| sum + part.charge(volts))
     }
 }
 
@@ -197,17 +203,17 @@ impl Diode {
                 if volts.value > forward.voltage {
                     return forward.at(volts);
                 }
-                (exp_clamped(volts / *scale) - 1.0) * *saturation
+                (exp_floored(volts / *scale) - 1.0) * *saturation
             }
             Self::Both { saturation, scale, breakdown, forward, reverse } => {
                 if volts.value > forward.voltage {
                     return forward.at(volts);
                 }
-                let exp = exp_clamped(volts / *scale);
+                let exp = exp_floored(volts / *scale);
                 if volts.value < reverse.voltage {
                     return (exp - 1.0) * reverse.at(volts);
                 }
-                let broken = exp_clamped((volts + breakdown.voltage) / -scale) * breakdown.factor;
+                let broken = exp_floored((volts + breakdown.voltage) / -scale) * breakdown.factor;
                 (exp - broken + (breakdown.at_rest - 1.0)) * *saturation
             }
         }
@@ -252,6 +258,12 @@ impl Breakdown {
         };
         [forward, reverse]
     }
+}
+
+/// `exp(x)`, constant below -34. Straight lines take over long before it
+/// overflows, but in the cold that may be far above 34.
+fn exp_floored(x: Dual<1>) -> Dual<1> {
+    if x.value < -LARGEST_EXPONENT { Dual::constant(SMALLEST) } else { exp_wide(x) }
 }
 
 /// The voltage at which the current is `ratio` times the saturation current,

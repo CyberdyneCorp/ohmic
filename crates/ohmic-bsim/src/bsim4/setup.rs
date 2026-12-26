@@ -99,6 +99,9 @@ impl<'a> Setup<'a> {
         let charge = CHARGE * p.ndep * 1e6;
         let substrate = card.oxide.substrate;
         let thickness = card.oxide.thickness;
+        // Version 4.5 leaves the ratio to the permittivity of silicon dioxide out.
+        let permittivity =
+            if card.release == Bsim4::V4_5 { 1.0 } else { 3.9 * VACUUM / card.oxide.permittivity };
         let mut setup = Self {
             card,
             heating,
@@ -113,7 +116,7 @@ impl<'a> Setup<'a> {
             vbi: nominal_thermal * (p.nsd * p.ndep / (density * density)).ln(),
             depletion: (2.0 * substrate / charge).sqrt() * phi.sqrt(),
             depletion_capacitance: (CHARGE * substrate * p.ndep * 1e6 / 2.0 / phi).sqrt(),
-            litl: (3.0 * 3.9 * VACUUM / card.oxide.permittivity * p.xj * thickness).sqrt(),
+            litl: (3.0 * permittivity * p.xj * thickness).sqrt(),
             vfbsd: 0.0,
             mobility: p.u0,
             velocity: p.vsat,

@@ -217,6 +217,38 @@ const REFERENCES: &[Reference] = &[
         currents: [4.100952e-5, 3.996900e-11, -4.100956e-5, -1.210000e-12],
         charging: [3.061047e-15, 1.166884e-15, 5.750143e-16, 1.360089e-15, 8.915323e-16],
     },
+    Reference {
+        card: "nmos diomod=1 jss=1u",
+        instance: "w=1u l=0.09u ad=1p pd=3u as=1p ps=3u",
+        temp: -55.0,
+        at: [0.1, 0.5, 0.0, 0.75],
+        currents: [1.009682e-6, 0.0, -1.012313e-6, 2.631423e-9],
+        charging: [1.260932e-15, 3.458116e-16, 2.930429e-16, 4.360517e-15, 2.186972e-15],
+    },
+    Reference {
+        card: "nmos diomod=2 bvs=6 xjbvs=1",
+        instance: "w=1u l=0.09u ad=1p pd=3u as=1p ps=3u",
+        temp: -55.0,
+        at: [0.0, 0.5, 0.0, 0.8],
+        currents: [-3.741019e-6, 0.0, -3.741019e-6, 7.482037e-6],
+        charging: [1.425041e-15, 4.787230e-16, 4.100354e-16, 4.559184e-15, 2.555667e-15],
+    },
+    Reference {
+        card: "nmos version=4.5 epsrox=3.12 mobmod=1",
+        instance: "w=2u l=0.09u",
+        temp: 27.0,
+        at: [1.2, 0.9, 0.0, -0.2],
+        currents: [4.233560e-5, 0.0, -4.233560e-5, -1.600000e-12],
+        charging: [2.652476e-15, 1.001074e-15, 4.942688e-16, 1.378076e-15, 9.134711e-16],
+    },
+    Reference {
+        card: "nmos version=4.5 permod=1 jss=1u jsws=1n jsd=1u jswd=1n",
+        instance: "w=2u l=0.09u ad=1p as=1p pd=1u ps=1u",
+        temp: 100.0,
+        at: [0.5, 0.3, 0.0, 0.4],
+        currents: [4.883328e-8, 0.0, -4.883358e-8, 3.000000e-13],
+        charging: [1.993588e-15, 5.561377e-16, 5.535458e-16, 3.931946e-15, 1.987648e-15],
+    },
 ];
 
 /// Card, size, voltages, and the noise of the drain current in A²/Hz at 1 Hz
@@ -272,6 +304,32 @@ fn noise_is_that_of_ngspice() {
                 .sum();
             assert_near(&format!("noise of {more} at {hertz} Hz"), density, *expected, 2e-6, 0.0);
         }
+    }
+}
+
+#[test]
+fn the_channel_induces_noise_in_the_gate() {
+    // The noise of the gate current at 10 GHz in A²/Hz by ngspice 47.
+    for (more, instance, at, expected) in [
+        ("nmos tnoimod=2 rnoia=0.6", "w=2u l=0.09u", [0.7, 0.8, 0.0, 0.0], 6.682079e-26),
+        (
+            "nmos tnoimod=2 rnoib=0.7 tnoib=0.5 rnoic=0.3 tnoic=0.2",
+            "w=2u l=0.09u nf=2",
+            [-0.4, 0.6, 0.0, 0.0],
+            8.781444e-26,
+        ),
+        ("nmos version=4.7 tnoimod=2", "w=2u l=0.09u", [0.05, 0.9, 0.0, 0.0], 5.359636e-26),
+    ] {
+        let sources = Transistor::load(instance, &card(more)).unwrap().noise(at);
+        let density: f64 = sources
+            .iter()
+            .filter_map(|source| source.induced)
+            .map(|induced| {
+                let turn = std::f64::consts::TAU * 1e10 * induced.delay;
+                induced.white * turn * turn / (1.0 + turn * turn)
+            })
+            .sum();
+        assert_near(&format!("gate noise of {more}"), density, expected, 2e-6, 0.0);
     }
 }
 
@@ -393,7 +451,6 @@ fn only_parameters_without_an_effect_give_a_warning() {
         ("nmos version=4.7 mult_i=1 ketac=0.1", "`ketac` has no effect"),
         ("nmos version=4.7 tvoffcv=0.1", "`tvoffcv` has no effect"),
         ("nmos ku0we=0.1", "`ku0we` has no effect"),
-        ("nmos tnoimod=2", "leaves out the noise"),
     ] {
         let found = warnings(more);
         assert!(found.iter().any(|text| text.contains(expected)), "{more}: {found:?}");
