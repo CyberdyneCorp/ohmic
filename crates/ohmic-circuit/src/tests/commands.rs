@@ -1,8 +1,9 @@
 use std::num::NonZeroU32;
 
 use ohmic_device::{
-    AnalysisSpec, BalanceRequest, DcSweep, Drive, FrequencySweep, GateChargeModel, Integration,
-    PeriodicNoiseRequest, PeriodicRequest, PortSpec, Probe, SweepScale, Tone,
+    AnalysisSpec, BalanceRequest, Chart, DcSweep, Drive, FrequencySweep, GateChargeModel,
+    Integration, PeriodicNoiseRequest, PeriodicRequest, PortSpec, Probe, PullRequest, PulledPort,
+    Reflection, Spread, SweepScale, Tone, ToneNoiseRequest,
 };
 
 use super::*;
@@ -392,6 +393,146 @@ fn periodic_noise_refuses_what_does_not_fit() {
         ("v(out) dec 10 1 1k fund=1k osc=out harmonic=0", code::BAD_VALUE, ".pnoise"),
     ] {
         let found = problems(&format!("{CIRCUIT}.pnoise {rest}"));
+        assert_eq!(found, [(code, marked.to_owned())], "{rest}");
+    }
+}
+
+/// A second tone makes it noise around the solution of harmonic balance.
+#[test]
+fn noise_with_two_tones_is_read() {
+    let deck = clean(&format!(
+        "{CIRCUIT}.pnoise v(out) V1 dec 10 1 1k fund=1meg f2=1.1meg harmonics=5 harmonics2=3\n\
+         + order=6 points=64 iterations=9 harmonic=-1 harmonic2=1 input2=1\n\
+         .pnoise v(out) lin 2 1 2 fund=1k f2=3.3k harmonics=4"
+    ));
+    let output = [deck.node("out"), Unknown::GROUND];
+    let tone = |frequency, harmonics| Tone { frequency, harmonics };
+    let expected = [
+        ToneNoiseRequest {
+            output,
+            source: Some("v1".to_owned()),
+            sweep: FrequencySweep { scale: SweepScale::Decade, points: 10, start: 1.0, stop: 1e3 },
+            product: [-1, 1],
+            input_product: [0, 1],
+            steady: BalanceRequest {
+                tones: vec![tone(1e6, 5), tone(1.1e6, 3)],
+                order: 6,
+                points: Some(64),
+                iterations: 9,
+                oscillator: None,
+            },
+        },
+        ToneNoiseRequest {
+            output,
+            source: None,
+            sweep: FrequencySweep { scale: SweepScale::Linear, points: 2, start: 1.0, stop: 2.0 },
+            product: [0, 0],
+            input_product: [0, 0],
+            steady: BalanceRequest {
+                tones: vec![tone(1e3, 4), tone(3.3e3, 4)],
+                order: 4,
+                points: None,
+                iterations: 50,
+                oscillator: None,
+            },
+        },
+    ];
+    assert_eq!(deck.elaborator.requests.analyses, expected.map(AnalysisSpec::ToneNoise));
+}
+
+#[test]
+fn noise_with_two_tones_refuses_what_does_not_fit() {
+    for (rest, code, marked) in [
+        ("f2=2k", code::BAD_COMMAND, ".pnoise"),
+        ("f2=2k harmonics=3 settle=1m", code::BAD_VALUE, "1m"),
+        ("f2=2k harmonics=3 osc=out", code::BAD_VALUE, "out"),
+        ("f2=2k harmonics=3 uic", code::BAD_VALUE, ".pnoise"),
+        ("f2=2k harmonics=3 harmonic=4", code::BAD_VALUE, ".pnoise"),
+        ("f2=2k harmonics=3 harmonic=2 harmonic2=2", code::BAD_VALUE, ".pnoise"),
+        ("f2=2k harmonics=3 input=1", code::BAD_VALUE, ".pnoise"),
+        ("harmonics2=3", code::BAD_COMMAND, ".pnoise"),
+    ] {
+        let found = problems(&format!("{CIRCUIT}.pnoise v(out) dec 10 1 1k fund=1.1k {rest}"));
+        assert_eq!(found, [(code, marked.to_owned())], "{rest}");
+    }
+}
+
+const PORTS: &str = "V1 in 0 portnum 1 z0 50 pwr 1m freq 1k\nR1 in out 1\nVdd d 0 5\n\
+                     R2 d out 1k\nV2 out 0 portnum 2 z0 25\nVgg g 0 1\nR3 g 0 1\n";
+
+#[test]
+fn a_load_pull_is_read() {
+    let deck = clean(&format!(
+        "{PORTS}.loadpull V2 polar 5 0 0.8 9 0 360 fund=1k\n\
+         .loadpull V2 V1 rect 3 -0.5 0.5 2 0 0.5 fund=1k harmonics=4 points=32 iterations=9\n\
+         + pull=source gamma2=(0.9,-20) gamma3=1 gammah=(1,180) other=(1,30) supply=(vdd) search=0\n\
+         .print loadpull pout"
+    ));
+    let spread = |points, start, stop| Spread { points, start, stop };
+    let reflection = |magnitude, degrees| Reflection { magnitude, degrees };
+    let simple = PullRequest {
+        load: "v2".to_owned(),
+        source: None,
+        pulled: PulledPort::Load,
+        chart: Chart::Polar,
+        first: spread(5, 0.0, 0.8),
+        second: spread(9, 0.0, 360.0),
+        frequency: 1e3,
+        harmonics: 10,
+        points: None,
+        iterations: 50,
+        at_harmonics: Vec::new(),
+        beyond: Reflection::default(),
+        other: Reflection::default(),
+        supplies: vec!["vdd".to_owned(), "vgg".to_owned()],
+        search: 1e-3,
+    };
+    let full = PullRequest {
+        source: Some("v1".to_owned()),
+        pulled: PulledPort::Source,
+        chart: Chart::Rectangular,
+        first: spread(3, -0.5, 0.5),
+        second: spread(2, 0.0, 0.5),
+        harmonics: 4,
+        points: Some(32),
+        iterations: 9,
+        at_harmonics: vec![(2, reflection(0.9, -20.0)), (3, reflection(1.0, 0.0))],
+        beyond: reflection(1.0, 180.0),
+        other: reflection(1.0, 30.0),
+        supplies: vec!["vdd".to_owned()],
+        search: 0.0,
+        ..simple.clone()
+    };
+    assert_eq!(deck.elaborator.requests.analyses, [simple, full].map(AnalysisSpec::LoadPull));
+}
+
+#[test]
+fn a_load_pull_refuses_what_does_not_fit() {
+    for (rest, code, marked) in [
+        ("V2 polar 5 0 0.8 9 0 360", code::BAD_COMMAND, ".loadpull"),
+        ("V2 5 0 0.8 9 0 360 fund=1k", code::BAD_COMMAND, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 fund=1k", code::BAD_COMMAND, ".loadpull"),
+        ("polar 5 0 0.8 9 0 360 fund=1k", code::BAD_COMMAND, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k gain=2", code::BAD_COMMAND, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k gamma1=0", code::BAD_COMMAND, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k gamma2=(1,2,3)", code::BAD_COMMAND, ".loadpull"),
+        ("Vdd polar 5 0 0.8 9 0 360 fund=1k", code::BAD_REFERENCE, "Vdd"),
+        ("V2 R1 polar 5 0 0.8 9 0 360 fund=1k", code::BAD_REFERENCE, "R1"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k supply=V1", code::BAD_REFERENCE, "V1"),
+        ("V2 V2 polar 5 0 0.8 9 0 360 fund=1k", code::BAD_VALUE, "V2"),
+        ("V2 polar 1 0 0.8 9 0 360 fund=1k", code::BAD_VALUE, "1"),
+        ("V2 polar 5 0 1.2 9 0 360 fund=1k", code::BAD_VALUE, ".loadpull"),
+        ("V2 V1 polar 5 0 1 9 0 360 fund=1k pull=source", code::BAD_VALUE, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k pull=source", code::BAD_VALUE, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k other=0.5", code::BAD_VALUE, ".loadpull"),
+        ("V2 V1 polar 5 0 0.8 9 0 360 fund=1k other=1", code::BAD_VALUE, ".loadpull"),
+        ("V2 polar 200 0 0.8 200 0 360 fund=1k", code::BAD_VALUE, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k gamma2=1.5", code::BAD_VALUE, "1.5"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k harmonics=3 gamma4=1", code::BAD_VALUE, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k search=1", code::BAD_VALUE, "1"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=-1", code::BAD_VALUE, "-1"),
+    ] {
+        let found = problems(&format!("{PORTS}.loadpull {rest}"));
         assert_eq!(found, [(code, marked.to_owned())], "{rest}");
     }
 }

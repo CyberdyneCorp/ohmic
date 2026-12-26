@@ -1,9 +1,9 @@
-//! `.pss`, `.hb` and `.pnoise`.
+//! `.pss`, `.hb` and `.pnoise`. `.loadpull` is in `pull`.
 
-use ohmic_base::Unknown;
+use ohmic_base::{Span, Unknown};
 use ohmic_device::{
     AnalysisSpec, BalanceRequest, ElementKind, GateChargeModel, ModelCard, PeriodicNoiseRequest,
-    PeriodicRequest, Probe, Tone,
+    PeriodicRequest, Probe, Tone, ToneNoiseRequest,
 };
 use ohmic_syntax::{Command, Value};
 
@@ -19,12 +19,16 @@ const HB_USAGE: &str =
 const PNOISE_USAGE: &str = "v(out) [source] dec|oct|lin points start stop fund=frequency \
                             [settle=...] [points=...] [iterations=...] [tolerance=...] \
                             [harmonic=...] [input=...] [osc=node] [uic]";
+const TONES_USAGE: &str = "v(out) [source] dec|oct|lin points start stop fund=f1 f2=... \
+                           harmonics=... [harmonics2=...] [order=...] [points=...] \
+                           [iterations=...] [harmonic=...] [harmonic2=...] [input=...] \
+                           [input2=...]";
 
 /// Least number of time steps in a period for `.pnoise`, unless given.
 const POINTS: u32 = 200;
 
 /// Iterations of either method, unless given. That of `.pss` is ngspice's.
-const ITERATIONS: u32 = 50;
+pub(super) const ITERATIONS: u32 = 50;
 /// Default of ngspice for the difference between the ends of a period.
 const TOLERANCE: f64 = 1e-3;
 /// Largest count that can be written.
@@ -42,7 +46,8 @@ impl Elaborator {
         }
         let analysis = match command.name.text.as_str() {
             "pss" => AnalysisSpec::PeriodicSteadyState(self.shooting(scope, command)?),
-            "pnoise" => AnalysisSpec::PeriodicNoise(self.periodic_noise(scope, command)?),
+            "pnoise" => self.periodic_noise(scope, command)?,
+            "loadpull" => AnalysisSpec::LoadPull(self.load_pull(scope, command)?),
             _ => AnalysisSpec::HarmonicBalance(self.balance(scope, command)?),
         };
         self.note_gate_charge(command);
@@ -90,11 +95,7 @@ impl Elaborator {
 
     /// `.pnoise v(out[,reference]) [source] dec points start stop fund=...`: the
     /// form of `.noise`, with the settings of the steady state by name.
-    fn periodic_noise(
-        &mut self,
-        scope: ScopeId,
-        command: &Command,
-    ) -> Option<PeriodicNoiseRequest> {
+    fn periodic_noise(&mut self, scope: ScopeId, command: &Command) -> Option<AnalysisSpec> {
         let (output, rest) = self.noise_output(scope, command, PNOISE_USAGE)?;
         let mut flat = Flat::new(rest);
         let uic = take_uic(&mut flat);
@@ -111,6 +112,23 @@ impl Elaborator {
         let sweep = self.frequencies(scope, command, &mut flat.positional)?;
         if flat.positional.len() > 0 {
             return self.bad_periodic_noise(command);
+        }
+        if flat.assigned.iter().any(|(key, _)| key.name.text == "f2") {
+            let steady = BalanceRequest {
+                tones: Vec::new(),
+                order: 0,
+                points: None,
+                iterations: ITERATIONS,
+                oscillator: None,
+            };
+            let (product, input_product) = ([0; 2], [0; 2]);
+            let mut request =
+                ToneNoiseRequest { output, source, sweep, product, input_product, steady };
+            if uic {
+                return self.no_shooting(command, "uic", command.name.span);
+            }
+            self.tone_settings(scope, command, &flat, &mut request)?;
+            return Some(AnalysisSpec::ToneNoise(request));
         }
         let mut request = PeriodicNoiseRequest {
             output,
@@ -131,7 +149,104 @@ impl Elaborator {
             },
         };
         self.noise_settings(scope, command, &flat, &mut request)?;
-        Some(request)
+        Some(AnalysisSpec::PeriodicNoise(request))
+    }
+
+    /// The settings of `.pnoise` with two tones.
+    fn tone_settings(
+        &mut self,
+        scope: ScopeId,
+        command: &Command,
+        flat: &Flat<'_>,
+        request: &mut ToneNoiseRequest,
+    ) -> Option<()> {
+        let mut frequencies = [0.0; 2];
+        let (mut harmonics, mut order, mut points) = ([None; 2], None, None);
+        let mut input = [None; 2];
+        for (name, value) in self.named(command, flat, TONES_USAGE)? {
+            match name {
+                "fund" => frequencies[0] = self.above_zero(scope, value, "the frequency")?,
+                "f2" => frequencies[1] = self.above_zero(scope, value, "the frequency")?,
+                "harmonics" | "harmonics2" => {
+                    harmonics[usize::from(name == "harmonics2")] =
+                        Some(self.count(scope, value, "the number of harmonics", 1)?);
+                }
+                "order" => order = Some(self.count(scope, value, "the order", 1)?),
+                "points" => {
+                    points = Some((self.count(scope, value, "the number of points", 1)?, value));
+                }
+                "iterations" => {
+                    request.steady.iterations =
+                        self.count(scope, value, "the number of iterations", 1)?;
+                }
+                "harmonic" => request.product[0] = self.signed_harmonic(scope, value)?,
+                "harmonic2" => request.product[1] = self.signed_harmonic(scope, value)?,
+                "input" => input[0] = Some(self.signed_harmonic(scope, value)?),
+                "input2" => input[1] = Some(self.signed_harmonic(scope, value)?),
+                "settle" | "tolerance" | "osc" => {
+                    return self.no_shooting(command, name, value.span());
+                }
+                _ => return self.bad_tone_noise(command),
+            }
+        }
+        let (Some(first), true) = (harmonics[0], frequencies[0] > 0.0) else {
+            return self.bad_tone_noise(command);
+        };
+        let counts = [first, harmonics[1].unwrap_or(first)];
+        let tones = frequencies.into_iter().zip(counts);
+        request.steady.tones =
+            tones.map(|(frequency, harmonics)| Tone { frequency, harmonics }).collect();
+        let highest = counts[0].max(counts[1]);
+        request.steady.order = order.unwrap_or(highest);
+        request.steady.points =
+            points.map(|(points, value)| self.enough_points(points, highest, value));
+        if input.iter().any(Option::is_some) && request.source.is_none() {
+            let message = "`input` needs a source that the noise refers to";
+            self.scopes.error(code::BAD_VALUE, message, command.name.span);
+            return None;
+        }
+        request.input_product = match input {
+            [None, None] => request.product,
+            given => given.map(Option::unwrap_or_default),
+        };
+        self.check_products(command, request)
+    }
+
+    /// Reports products that the steady state does not hold.
+    fn check_products(&mut self, command: &Command, request: &ToneNoiseRequest) -> Option<()> {
+        let BalanceRequest { tones, order, .. } = &request.steady;
+        let is_kept = |[a, b]: [i32; 2]| {
+            a.unsigned_abs() <= tones[0].harmonics
+                && b.unsigned_abs() <= tones[1].harmonics
+                && a.unsigned_abs() + b.unsigned_abs() <= *order
+        };
+        let [a, b] = request.product.map(f64::from);
+        let message = if !is_kept(request.product) || !is_kept(request.input_product) {
+            "the product of the output or the input is not among those of the steady state; ask \
+             for more `harmonics`, `harmonics2` or `order`"
+        } else if a * tones[0].frequency + b * tones[1].frequency < 0.0 {
+            "the product of the output lies below zero; change the signs of `harmonic` and \
+             `harmonic2`"
+        } else {
+            return Some(());
+        };
+        self.scopes.error(code::BAD_VALUE, message, command.name.span);
+        None
+    }
+
+    /// Reports a setting that only the search for one period has.
+    fn no_shooting<T>(&mut self, command: &Command, name: &str, span: Span) -> Option<T> {
+        let message = format!(
+            "`{name}` does not go with `f2`: `.{}` then finds the steady state by harmonic balance",
+            command.name.text
+        );
+        self.scopes.error(code::BAD_VALUE, message, span);
+        None
+    }
+
+    fn bad_tone_noise<T>(&mut self, command: &Command) -> Option<T> {
+        self.bad_command(command, TONES_USAGE)?;
+        None
     }
 
     /// The settings of `.pnoise` that have a name.
@@ -196,7 +311,23 @@ impl Elaborator {
         flat: &Flat<'a>,
         usage: &str,
     ) -> Option<Vec<(&'a str, &'a Value)>> {
-        let mut found: Vec<(&str, &Value)> = Vec::new();
+        let single = |(name, values): (&'a str, &'a [Value])| match values {
+            [value] => Some((name, value)),
+            _ => None,
+        };
+        let found: Option<Vec<_>> = self.named_lists(flat)?.into_iter().map(single).collect();
+        if found.is_none() {
+            self.bad_command(command, usage)?;
+        }
+        found
+    }
+
+    /// The settings that are given by name, each only once, with all their values.
+    pub(super) fn named_lists<'a>(
+        &mut self,
+        flat: &Flat<'a>,
+    ) -> Option<Vec<(&'a str, &'a [Value])>> {
+        let mut found: Vec<(&str, &[Value])> = Vec::new();
         for &(key, values) in &flat.assigned {
             let name = key.name.text.as_str();
             if found.iter().any(|(earlier, _)| *earlier == name) {
@@ -204,11 +335,7 @@ impl Elaborator {
                 self.scopes.error(code::BAD_COMMAND, message, key.name.span);
                 return None;
             }
-            let [value] = values else {
-                self.bad_command(command, usage)?;
-                return None;
-            };
-            found.push((name, value));
+            found.push((name, values));
         }
         Some(found)
     }
@@ -321,7 +448,7 @@ impl Elaborator {
         None
     }
 
-    fn above_zero(&mut self, scope: ScopeId, value: &Value, what: &str) -> Option<f64> {
+    pub(super) fn above_zero(&mut self, scope: ScopeId, value: &Value, what: &str) -> Option<f64> {
         let number = self.scopes.number(scope, value)?;
         if number.is_finite() && number > 0.0 {
             return Some(number);
@@ -349,7 +476,7 @@ impl Elaborator {
 
     /// Raises the points of a period to what the harmonics need, as ngspice
     /// does, but says so.
-    fn enough_points(&mut self, points: u32, harmonics: u32, value: &Value) -> u32 {
+    pub(super) fn enough_points(&mut self, points: u32, harmonics: u32, value: &Value) -> u32 {
         let least = 2 * harmonics + 1;
         if points < least {
             let message = format!("harmonic {harmonics} needs {least} points; using these");
