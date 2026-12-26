@@ -71,6 +71,7 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | Other functions | `sign(x,y)`, `db` | `stp`, `m`, `r`, `p`, `img` | `fabs`, `u`, `buf`, `inv`, `round`, `cbrt`, `hypot`, `gauss`, `flat`, `mc` |
 | Names | – | `TEMP`, `VT`, `GMIN` | `temp` |
 | `ddt(x)`; `sdt(x)`, `idt(x, start)` | `ddt` in ngspice; [all](netlist.md#elements) work in every dialect | `ddt`, `sdt` | Yes; a reset as the third argument is an error |
+| Of a complex value in `.print ac` | `db(x)` is in decibels without a sign | `m(x)`, `p(x)` in radians, `r(x)`, `img(x)` | As ngspice |
 | `idtmod`, `delay`, `absdelay` | Error | Error | Error |
 
 ### Elements

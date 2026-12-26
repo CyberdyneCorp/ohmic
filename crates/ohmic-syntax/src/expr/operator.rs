@@ -60,6 +60,8 @@ pub(crate) enum Unary {
     IsAboveHalf,
     /// Twenty times the logarithm of the magnitude.
     Decibel,
+    /// The same with the sign of a real `x`, as HSPICE has it.
+    SignedDecibel,
     /// The angle in radians.
     Phase,
     RealPart,
@@ -156,6 +158,8 @@ impl Unary {
             Self::IsNotPositive => truth(x <= 0.0),
             Self::IsAboveHalf => truth(x > 0.5),
             Self::Decibel => 20.0 * x.abs().log10(),
+            Self::SignedDecibel if x == 0.0 => 0.0,
+            Self::SignedDecibel => Self::Sign.exact(x) * x.abs().log10() * 20.0,
             Self::Phase => 0f64.atan2(x),
             Self::RealPart => x,
             Self::ImaginaryPart => 0.0,
@@ -178,6 +182,7 @@ impl Unary {
             Self::Negate => -1.0,
             Self::RealPart => 1.0,
             Self::Decibel => 20.0 / (LN_10 * away_from_zero(x)),
+            Self::SignedDecibel => 20.0 / (LN_10 * away_from_zero(x.abs())),
             Self::Abs => Self::Sign.exact(x),
             Self::Sqrt => 0.5 / away_from_zero(y),
             Self::Square => 2.0 * x,

@@ -83,14 +83,14 @@ impl ComplexProgram {
 
 /// Whether the function takes a real number from a complex one.
 pub(super) const fn is_part(function: Unary) -> bool {
-    use Unary::{Abs, Decibel, ImaginaryPart, Phase, RealPart};
-    matches!(function, Abs | Decibel | ImaginaryPart | Phase | RealPart)
+    use Unary::{Abs, Decibel, ImaginaryPart, Phase, RealPart, SignedDecibel};
+    matches!(function, Abs | Decibel | SignedDecibel | ImaginaryPart | Phase | RealPart)
 }
 
 fn part(function: Unary, z: Complex64) -> f64 {
     match function {
         Unary::Abs => z.norm(),
-        Unary::Decibel => 20.0 * z.norm().log10(),
+        Unary::Decibel | Unary::SignedDecibel => 20.0 * z.norm().log10(),
         Unary::Phase => z.arg(),
         Unary::RealPart => z.re,
         Unary::ImaginaryPart => z.im,

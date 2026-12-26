@@ -74,6 +74,41 @@ fn expressions_of_small_signals_are_complex() {
 }
 
 #[test]
+fn functions_of_the_dialects_take_parts_of_small_signals() {
+    // The input is 0.5 - 0.5j, and the output -0.3 times that.
+    let decibels = 20.0 * 0.3f64.log10();
+    for (dialect, outputs) in [
+        (
+            "pspice",
+            &[
+                ("m(v(g))", 0.5f64.sqrt()),
+                ("p(v(g))", -std::f64::consts::FRAC_PI_4),
+                ("r(v(g))", 0.5),
+                ("img(v(g))", -0.5),
+                ("db(v(o)/v(g))", decibels),
+            ][..],
+        ),
+        ("hspice", &[("db(v(o)/v(g))", decibels), ("db(@m1[gm]*1)", 20.0 * 3e-4f64.log10())]),
+    ] {
+        let names: Vec<&str> = outputs.iter().map(|(name, _)| *name).collect();
+        let request = format!(".ac lin 1 1k 1k\n.print ac {}", names.join(" "));
+        let table = &run(&format!(".options dialect={dialect}\n{AMPLIFIER}\n{request}"))[0];
+        for (name, expected) in outputs {
+            let found = column(table, name);
+            assert!((found[0] - expected).abs() < 1e-5 && found[1] == 0.0, "{name}: {found:?}");
+        }
+    }
+}
+
+#[test]
+fn decibels_of_hspice_keep_the_sign_of_a_real_number() {
+    let body = ".options dialect=hspice\nV1 a 0 -10\nR1 a 0 1\n.op\n.save db(v(a)*1) db(v(a)+10)";
+    let table = &run(body)[0];
+    assert_eq!(column(table, "db(v(a)*1)"), [-20.0]);
+    assert_eq!(column(table, "db(v(a)+10)"), [0.0]);
+}
+
+#[test]
 fn what_small_signals_do_not_have_is_left_out_with_a_warning() {
     let analyses = ".op\n.ac lin 1 1k 1k\n.noise v(o) v1 lin 1 1k 1k";
     for (output, message) in [
