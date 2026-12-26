@@ -31,4 +31,7 @@ pub struct Changes {
     /// Inductances: the full name of the inductor and its value. Couplings
     /// follow, because their mutual inductance is worked out afterwards.
     pub inductances: Vec<(String, f64)>,
+    /// Parameters of transmission lines: the full name of the line, the
+    /// parameter, its value. See [`Deck::lines`](crate::Deck::lines).
+    pub lines: Vec<(String, String, f64)>,
 }

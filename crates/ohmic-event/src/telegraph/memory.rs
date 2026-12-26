@@ -1,97 +1,101 @@
 //! What a line knows about its past, and the numbers this gives for a step.
 
-use ohmic_base::{DriveSlot, Unknown};
+use ohmic_base::DriveSlot;
 use ohmic_device::Options;
 
+use super::DRIVES;
 use super::kernel::Kernel;
 use super::law::Telegraph;
 use super::tail::{Arrivals, Signals, Tail};
 use super::track::{Tap, Track};
-use super::{DRIVES, LineInstance};
-use crate::bridge::Sense;
+use super::wiring::Probe;
 
 /// The numbers for a step. With the currents in volts, the line obeys
 ///
 /// `v1 = start1 + own i1 + wave v2 + drop i2`
 ///
-/// and the same with its ends exchanged. The slots have the order `start1`,
-/// `start2`, `own`, `wave`, `drop`, where the last three are per ampere for
-/// currents.
+/// and the same with its ends exchanged. The slots of a section have the order
+/// `start1`, `start2`, `own`, `wave`, `drop`, where the last three are per ampere
+/// for currents.
 #[derive(Clone, Debug)]
 pub(crate) struct Memory {
     law: Telegraph,
     kernel: Kernel,
-    voltages: [Sense; 2],
-    branches: [Unknown; 2],
+    tolerances: [f64; 2],
+    /// Equal pieces of a line in a row, or the whole line.
+    sections: Vec<Section>,
+    tail: Option<Tail>,
+}
+
+#[derive(Clone, Debug)]
+struct Section {
+    /// Where to read both voltages, then both currents.
+    probes: [Probe; 4],
     /// Voltage and current at each end, from `ic`.
     given: Option<[f64; 4]>,
     slots: [DriveSlot; DRIVES],
-    tolerances: [f64; 2],
     /// The signals at the start. What follows counts from there.
     rest: Signals,
     /// The voltage that would arrive at each end if nothing changed.
     steady: [f64; 2],
     track: Track,
-    tail: Option<Tail>,
+}
+
+impl Section {
+    fn signals(&self, unit: f64, x: &[f64]) -> Signals {
+        let [v1, v2, i1, i2] = &self.probes;
+        [v1.read(x), v2.read(x), unit * i1.read(x), unit * i2.read(x)]
+    }
+
+    fn deviation(&self, unit: f64, x: &[f64]) -> Signals {
+        let signals = self.signals(unit, x);
+        std::array::from_fn(|k| signals[k] - self.rest[k])
+    }
 }
 
 impl Memory {
-    pub(super) fn new(
-        law: Telegraph,
-        instance: &LineInstance,
-        branches: [Unknown; 2],
-        slots: [DriveSlot; DRIVES],
-        options: &Options,
-    ) -> Self {
-        let kernel = Kernel::new(&law);
-        let [a, b, c, d] = instance.nodes;
+    /// The past of pieces that are made of `law`, without any yet.
+    pub(super) fn new(law: Telegraph, options: &Options) -> Self {
         let tolerances = [options.reltol, options.vntol];
-        Self {
-            law,
-            voltages: [Sense { plus: a, minus: b }, Sense { plus: c, minus: d }],
-            branches,
-            given: instance.start,
-            slots,
-            tolerances,
-            rest: [0.0; 4],
-            steady: [0.0; 2],
-            track: Track::new(kernel.delay, kernel.front, tolerances[0], tolerances[1]),
-            tail: None,
-            kernel,
-        }
+        Self { kernel: Kernel::new(&law), law, tolerances, sections: Vec::new(), tail: None }
     }
 
-    pub(super) const fn slots(&self) -> [DriveSlot; DRIVES] {
-        self.slots
+    pub(super) fn add(
+        &mut self,
+        probes: [Probe; 4],
+        given: Option<[f64; 4]>,
+        slots: [DriveSlot; DRIVES],
+    ) {
+        let track = self.new_track();
+        let section = Section { probes, given, slots, rest: [0.0; 4], steady: [0.0; 2], track };
+        self.sections.push(section);
     }
 
-    fn signals(&self, x: &[f64]) -> Signals {
-        let [v1, v2] = self.voltages.map(|voltage| voltage.read(x));
-        let [i1, i2] = self.branches.map(|branch| self.kernel.unit * x[branch.index()]);
-        [v1, v2, i1, i2]
-    }
-
-    fn deviation(&self, x: &[f64]) -> Signals {
-        let signals = self.signals(x);
-        std::array::from_fn(|k| signals[k] - self.rest[k])
+    fn new_track(&self) -> Track {
+        let [reltol, vntol] = self.tolerances;
+        Track::new(self.kernel.delay, self.kernel.front, reltol, vntol)
     }
 
     /// Starts with a past in which both ends were always as they are now.
     pub(crate) fn begin(&mut self, x: &[f64], uic: bool) {
         let unit = self.kernel.unit;
-        self.rest = match self.given.filter(|_| uic) {
-            Some([v1, i1, v2, i2]) => [v1, v2, unit * i1, unit * i2],
-            None => self.signals(x),
-        };
-        let [v1, v2, i1, i2] = self.rest;
-        self.steady = self.law.steady([v1, v2], [i1 / unit, i2 / unit]);
-        let [reltol, vntol] = self.tolerances;
-        self.track = Track::new(self.kernel.delay, self.kernel.front, reltol, vntol);
-        self.tail = (!self.kernel.is_sharp()).then(|| Tail::new(self.kernel));
+        let track = self.new_track();
+        for section in &mut self.sections {
+            section.rest = match section.given.filter(|_| uic) {
+                Some([v1, i1, v2, i2]) => [v1, v2, unit * i1, unit * i2],
+                None => section.signals(unit, x),
+            };
+            let [v1, v2, i1, i2] = section.rest;
+            section.steady = self.law.steady([v1, v2], [i1 / unit, i2 / unit]);
+            section.track = track.clone();
+        }
+        let tail = || Tail::new(self.kernel, self.sections.len());
+        self.tail = (!self.kernel.is_sharp()).then(tail);
     }
 
     pub(crate) fn next_corner(&self, after: f64) -> f64 {
-        self.track.next_corner(after)
+        let corners = self.sections.iter().map(|section| section.track.next_corner(after));
+        corners.fold(f64::INFINITY, f64::min)
     }
 
     /// Sets the numbers for a step that ends at `time`.
@@ -99,33 +103,47 @@ impl Memory {
         if time <= 0.0 {
             return;
         }
-        let Tap { known, share } = self.track.tap(time);
-        let tail = self.tail.as_ref().map_or_else(Arrivals::default, |tail| tail.arrivals(time));
-        let own = self.kernel.direct + tail.own;
-        let [wave, drop] = tail.far.map(|far| far + share);
-        let start = |end: usize| {
-            let rest =
-                own * self.rest[2 + end] + wave * self.rest[1 - end] + drop * self.rest[3 - end];
-            self.steady[end] + known[end] + tail.known[end] - rest
-        };
-        let unit = self.kernel.unit;
-        let numbers = [start(0), start(1), own * unit, wave, drop * unit];
-        for (slot, number) in self.slots.iter().zip(numbers) {
-            drives[slot.index()] = number;
+        let Arrivals { known, own, far } =
+            self.tail.as_ref().map_or_else(Arrivals::default, |tail| tail.arrivals(time));
+        let (own, unit) = (self.kernel.direct + own, self.kernel.unit);
+        for (index, section) in self.sections.iter().enumerate() {
+            let tail = known.get(index).copied().unwrap_or_default();
+            let Tap { known, share } = section.track.tap(time);
+            let [wave, drop] = far.map(|far| far + share);
+            let rest = &section.rest;
+            let start = |end: usize| {
+                let rest = own * rest[2 + end] + wave * rest[1 - end] + drop * rest[3 - end];
+                section.steady[end] + known[end] + tail[end] - rest
+            };
+            let numbers = [start(0), start(1), own * unit, wave, drop * unit];
+            for (slot, number) in section.slots.iter().zip(numbers) {
+                drives[slot.index()] = number;
+            }
         }
     }
 
     pub(crate) fn inspect(&self, time: f64, x: &[f64]) -> Option<f64> {
-        self.track.inspect(time, self.deviation(x))
+        let unit = self.kernel.unit;
+        let ends = self
+            .sections
+            .iter()
+            .filter_map(|section| section.track.inspect(time, section.deviation(unit, x)));
+        ends.reduce(f64::min)
     }
 
-    pub(crate) const fn longest_step(&self) -> f64 {
-        self.track.longest_step()
+    pub(crate) fn longest_step(&self) -> f64 {
+        let steps = self.sections.iter().map(|section| section.track.longest_step());
+        steps.fold(f64::INFINITY, f64::min)
     }
 
     pub(crate) fn accept(&mut self, time: f64, x: &[f64], corner: bool) {
-        let signals = self.deviation(x);
-        self.track.accept(time, signals, corner);
+        let unit = self.kernel.unit;
+        let signals = self.sections.iter_mut().map(|section| {
+            let signals = section.deviation(unit, x);
+            section.track.accept(time, signals, corner);
+            signals
+        });
+        let signals = signals.collect();
         if let Some(tail) = &mut self.tail {
             tail.accept(time, signals);
         }

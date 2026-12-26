@@ -112,8 +112,8 @@ describe("tokens", () => {
   });
 
   test("statements that do not exist look wrong", () => {
-    expect(styles(".bogus 1\nY1 a b c")[0]).toBe("invalid:.bogus");
-    expect(styles("Y1 a b c")[0]).toBe("invalid:Y1");
+    expect(styles(".bogus 1\n1a a b c")[0]).toBe("invalid:.bogus");
+    expect(styles("1a a b c")[0]).toBe("invalid:1a");
     expect(styles(".model q bogus(a=1)")).toContain("invalid:bogus");
   });
 

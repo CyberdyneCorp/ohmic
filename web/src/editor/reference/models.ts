@@ -594,6 +594,28 @@ export const DEVICE_MODELS: readonly ModelReference[] = [
     `),
   },
   {
+    types: ["txl"],
+    title: "Lossy transmission line, simple form",
+    parameters: read(`
+      length - Length; needed unless the element has len
+      r 0 Series resistance per length
+      l 0 Series inductance per length
+      g 0 Conductance across the line per length
+      c 0 Capacitance across the line per length
+    `),
+  },
+  {
+    types: ["cpl"],
+    title: "Coupled transmission lines",
+    parameters: read(`
+      length - Length; needed unless the element has len
+      r 0 Resistances per length: the matrix from its diagonal to the right, row by row
+      l 0 Inductances per length, in the same order
+      g 0 Conductances per length; negative between two conductors
+      c - Capacitances per length; negative between two conductors
+    `),
+  },
+  {
     types: ["urc"],
     title: "RC line in sections",
     parameters: read(`

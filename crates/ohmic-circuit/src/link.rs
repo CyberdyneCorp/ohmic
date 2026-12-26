@@ -62,6 +62,7 @@ impl Elaborator {
             self.link_code_model(draft);
         }
         self.code_drafts = drafts;
+        self.couple_lines();
     }
 
     /// Finds the voltage sources whose current a code model reads.

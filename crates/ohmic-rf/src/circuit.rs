@@ -1,5 +1,6 @@
 //! Evaluation of a circuit at many time points at once.
 
+use num_complex::Complex64;
 use ohmic_base::{CancelToken, SimError, SimResult, SimWarning};
 use ohmic_device::{Circuit, DeviceBatch};
 use ohmic_engine::toolkit::{Evaluator, Matrix, Point, Surroundings};
@@ -113,6 +114,12 @@ impl PeriodicCircuit {
     #[must_use]
     pub const fn matrix(&self) -> &Matrix {
         &self.matrix
+    }
+
+    /// What transmission lines add to the matrix at an angular frequency, by
+    /// entry of the pattern.
+    pub(crate) fn dispersion(&self, omega: f64) -> Vec<(usize, Complex64)> {
+        self.matrix.dispersion(&self.circuit, &self.near, omega)
     }
 
     /// The time at which the period begins.

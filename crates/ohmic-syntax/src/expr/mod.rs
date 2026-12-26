@@ -281,6 +281,12 @@ impl Expr {
         }
     }
 
+    /// Whether the expression uses this name, in lower case.
+    #[must_use]
+    pub fn mentions(&self, name: &str) -> bool {
+        self.nodes.iter().any(|node| matches!(&node.kind, NodeKind::Name(found) if found == name))
+    }
+
     /// Evaluates an expression of constants and the names that `lookup` knows.
     /// `pi` and `e` are known unless `lookup` redefines them.
     pub fn eval(&self, lookup: impl Fn(&str) -> Option<f64>) -> Result<f64, Diagnostic> {

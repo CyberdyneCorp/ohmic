@@ -6,6 +6,7 @@
 //! them.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Random, Span, Unknown};
@@ -127,6 +128,8 @@ pub(crate) struct Scopes {
     /// The changes of a script that are still to be made.
     pub(crate) changes: Changes,
     pub(crate) context: LoadContext,
+    /// The folder of the main netlist.
+    pub(crate) folder: PathBuf,
     pub(crate) dialect: Dialect,
     /// The option `gmin`, which expressions of `PSpice` can read.
     pub(crate) gmin: f64,
@@ -167,6 +170,7 @@ impl Scopes {
             used_temperature: false,
             changes: Changes::default(),
             context: LoadContext::default(),
+            folder: PathBuf::new(),
             dialect: Dialect::default(),
             gmin: Options::default().gmin,
             card_defaults: HashMap::new(),

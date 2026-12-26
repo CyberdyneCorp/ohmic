@@ -118,7 +118,7 @@ test("every kind of part was measured", () => {
 });
 
 /** Transmission lines and code models, whose currents the simulator does not tell. */
-const SILENT = /^[atou]/i;
+const SILENT = /^[aoptuy]/i;
 const PAGE_DECKS = EXAMPLES.flatMap(([, entries]) => entries.map(({ path, text }) => [path, text] as const));
 
 test.each(PAGE_DECKS)("the currents of %s cancel at every net of its drawing", { timeout: 60_000 }, (_, text) => {

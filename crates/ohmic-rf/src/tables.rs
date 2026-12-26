@@ -37,7 +37,7 @@ pub(crate) fn waveforms(
         run.cancel.check()?;
         row.clear();
         row.push(time);
-        row.extend_from_slice(&point.x[1..]);
+        row.extend_from_slice(&point.x[1..circuit.topology.shown().len()]);
         run.sink.row(&row)?;
     }
     run.sink.end()
@@ -57,7 +57,11 @@ pub(crate) fn spectrum(
         run.cancel.check()?;
         row.clear();
         row.extend([*frequency, 0.0]);
-        row.extend(amplitudes[1..].iter().flat_map(|value| [value.re, value.im]));
+        row.extend(
+            amplitudes[1..circuit.topology.shown().len()]
+                .iter()
+                .flat_map(|value| [value.re, value.im]),
+        );
         run.sink.row(&row)?;
     }
     run.sink.end()

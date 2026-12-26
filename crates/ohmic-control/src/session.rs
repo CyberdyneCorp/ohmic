@@ -374,7 +374,8 @@ impl Circuit {
         if own.starts_with('l') && matches!(parameter, None | Some("l" | "inductance")) {
             return self.alter_inductance(device, value);
         }
-        if own.starts_with('k') {
+        // A `K` between lines makes them one.
+        if own.starts_with('k') && !self.compile(None)?.deck().lines.contains(device) {
             return Err(format!("the coupling `{device}` cannot be changed yet"));
         }
         let parameter = match parameter {

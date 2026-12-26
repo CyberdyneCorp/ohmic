@@ -42,6 +42,12 @@ pub struct Restless(pub Unknown);
 
 /// The event-driven part of a mixed circuit. A new one has not started yet.
 pub trait EventSide: Send + Sync {
+    /// Whether it does nothing but remember for linear devices, whose
+    /// [dispersion](crate::DeviceBatch::dispersion) says the same over frequency.
+    fn is_linear(&self) -> bool {
+        false
+    }
+
     /// Brings the digital part to rest for an operating point with the
     /// solution `x`. Returns whether a drive has changed, so that the analog
     /// part has to be solved again.

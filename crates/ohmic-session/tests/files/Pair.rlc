@@ -1,0 +1,12 @@
+* Two traces and their return, per metre
+2            * conductors
+310n         * Lo
+50n 290n
+* Co
+110p, (-20p 130p)
+* Ro
+6
+1 7
+* Go
+2m
+-1m 3m

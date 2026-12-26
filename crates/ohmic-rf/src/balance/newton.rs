@@ -102,7 +102,7 @@ impl<'a> Balance<'a> {
         }
         Self {
             instants: grid.instants(),
-            linearised: Linearised::new(circuit.matrix().pattern(), Harmonics::new(&grid)),
+            linearised: Linearised::new(circuit, Harmonics::new(&grid)),
             solver: Solver::new(grid.products()),
             samples: Vec::new(),
             rate: Vec::new(),
@@ -205,6 +205,7 @@ impl<'a> Balance<'a> {
         let samples = &self.samples;
         self.linearised.load(samples);
         let (mut residual, charges) = residual(&self.linearised.harmonics, samples);
+        self.linearised.add_dispersion(&mut residual, &state.components);
         self.drives.add(&mut residual, continuation.source_scale);
         if self.held.is_some() {
             for (place, factor) in self.observed(COSINE) {

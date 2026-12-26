@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use ohmic_base::{DriveSlot, SimResult, Unknown};
+use ohmic_base::{CancelToken, DriveSlot, SimResult, Unknown};
 use ohmic_device::{
     Batch, DeviceBatch, DeviceModel, ElementSpec, EventSide, Layout, ModelCard, Options,
 };
@@ -64,6 +64,11 @@ pub struct Surroundings<'a> {
     pub options: &'a Options,
     /// How to read files.
     pub read_file: ReadFile<'a>,
+    /// Stops the work on coupled lines, which can take long.
+    pub cancel: &'a CancelToken,
+    /// How large all lines may be together: their conductors, squared and times
+    /// the sections.
+    pub most_cells: usize,
     /// The digital devices of `PSpice`.
     pub primitives: &'a Primitives,
 }
@@ -115,7 +120,22 @@ pub fn build(
     }
     builder.primitives(surroundings.primitives)?;
     for line in lines {
+        telegraph::create_currents(line, builder.layout);
+    }
+    if !lines.is_empty() {
+        builder.layout.hide_the_rest();
+    }
+    let (mut cells, most) = (0, surroundings.most_cells);
+    for line in lines {
         builder.line(line)?;
+        cells += builder.lines.last().map_or(0, Line::cells);
+        if cells > most {
+            let message = format!(
+                "the lines of the netlist are too large together. Their conductors, squared and \
+                 times the sections, may add up to {most}"
+            );
+            return Err(device_error(&line.name, message));
+        }
     }
     builder.warn_undriven(instances);
     Ok(builder.finish())
@@ -187,14 +207,14 @@ impl Builder<'_> {
     fn line(&mut self, instance: &LineInstance) -> SimResult<()> {
         self.layout.begin_device();
         let initial = &mut self.digital.drives;
-        let (mut line, memory, notes) =
-            telegraph::build(instance, self.layout, self.surroundings.options, |layout| {
-                initial.push(0.0);
-                layout.drive()
-            })?;
+        let how = (self.surroundings.options, self.surroundings.cancel);
+        let (mut line, memories, notes) = telegraph::build(instance, self.layout, how, |layout| {
+            initial.push(0.0);
+            layout.drive()
+        })?;
         line.set_temperature(self.surroundings.options)?;
         self.lines.push(line);
-        self.timers.extend(memory.map(|memory| Timer::Memory(Box::new(memory))));
+        self.timers.extend(memories.into_iter().map(|memory| Timer::Memory(Box::new(memory))));
         self.note(&instance.name, notes);
         Ok(())
     }

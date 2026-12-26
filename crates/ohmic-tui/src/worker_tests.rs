@@ -163,6 +163,26 @@ fn a_file_in_the_middle_of_a_write_is_left_alone() {
 }
 
 #[test]
+fn a_file_that_is_written_while_it_is_read_is_read_again() {
+    let size = std::cell::Cell::new(3);
+    let stamps = || vec![Some((std::time::SystemTime::UNIX_EPOCH, size.get()))];
+    let mut watched = Watched::new(stamps());
+    size.set(5);
+    assert!(watched.poll(stamps, || panic!("read too early")).is_none());
+    // Another program empties the file just before it is read.
+    let emptied = || {
+        size.set(0);
+        Some(Some(String::new()))
+    };
+    assert!(watched.poll(stamps, emptied).is_none());
+    size.set(10);
+    assert!(watched.poll(stamps, || panic!("read too early")).is_none());
+    let change = watched.poll(stamps, || Some(Some("a netlist\n".to_owned()))).unwrap();
+    assert_eq!(change.netlist, Some(Some("a netlist\n".to_owned())));
+    assert!(watched.poll(stamps, || None).is_none());
+}
+
+#[test]
 fn a_changed_file_is_noticed() {
     let file = std::env::temp_dir().join(format!("ohmic-tui-watch-{}.cir", std::process::id()));
     std::fs::write(&file, "one").unwrap();
