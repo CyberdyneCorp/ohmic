@@ -22,16 +22,41 @@ pub enum SimWarning {
         /// How many parts there are besides.
         others: usize,
     },
+    /// Devices whose operating point is the one after thermal runaway.
+    Runaway {
+        /// The nodes that stand for their temperatures, but no more than a
+        /// message can hold.
+        nodes: Vec<String>,
+        /// How many there are besides.
+        others: usize,
+    },
 }
 
 impl SimWarning {
     /// The warning about parts of the circuit that float, given a node of each.
     #[must_use]
-    pub fn floating(mut nodes: Vec<String>) -> Self {
-        let others = nodes.len().saturating_sub(MOST_NAMED);
-        nodes.truncate(MOST_NAMED);
+    pub fn floating(nodes: Vec<String>) -> Self {
+        let (nodes, others) = shorten(nodes);
         Self::Floating { nodes, others }
     }
+
+    /// The warning about thermal runaway, given the node of each junction.
+    #[must_use]
+    pub fn runaway(nodes: Vec<String>) -> Self {
+        let (nodes, others) = shorten(nodes);
+        Self::Runaway { nodes, others }
+    }
+}
+
+/// As many names as a message can hold, and the number of the others.
+fn shorten(mut names: Vec<String>) -> (Vec<String>, usize) {
+    let others = names.len().saturating_sub(MOST_NAMED);
+    names.truncate(MOST_NAMED);
+    (names, others)
+}
+
+fn quoted(names: &[String]) -> String {
+    names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
 }
 
 impl fmt::Display for SimWarning {
@@ -46,8 +71,7 @@ impl fmt::Display for SimWarning {
                          circuit around it are arbitrary; {advice}"
                     );
                 }
-                let names: Vec<String> = nodes.iter().map(|node| format!("`{node}`")).collect();
-                write!(f, "nothing connects {}", names.join(", "))?;
+                write!(f, "nothing connects {}", quoted(nodes))?;
                 if *others > 0 {
                     write!(f, " and {others} more parts of the circuit")?;
                 }
@@ -55,6 +79,17 @@ impl fmt::Display for SimWarning {
                     f,
                     " to ground, so the voltages around each of them are arbitrary; {advice} in \
                      each part"
+                )
+            }
+            Self::Runaway { nodes, others } => {
+                write!(f, "the result is the state after thermal runaway at {}", quoted(nodes))?;
+                if *others > 0 {
+                    write!(f, " and {others} more junctions")?;
+                }
+                write!(
+                    f,
+                    ": the heat grows faster with the temperature than the cooling carries it \
+                     away; cool better, or reduce the power"
                 )
             }
         }
@@ -75,5 +110,10 @@ mod tests {
         let many = text(8);
         assert!(many.contains("`n4` and 3 more parts of the circuit to ground"), "{many}");
         assert!(!many.contains("n5"), "{many}");
+        let hot = SimWarning::runaway((0..6).map(|k| format!("t{k}")).collect()).to_string();
+        assert!(
+            hot.contains("runaway at `t0`, `t1`, `t2`, `t3`, `t4` and 1 more junctions"),
+            "{hot}"
+        );
     }
 }

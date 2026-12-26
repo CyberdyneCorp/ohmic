@@ -11,6 +11,7 @@ use crate::linear::LinearParts;
 use crate::matrix::MatrixMap;
 use crate::mixed;
 use crate::solver;
+use crate::thermostat::Runaway;
 
 /// Conductance that holds a node at a fixed voltage. It overrides ordinary
 /// devices but yields to a voltage source on the same node, as in ngspice.
@@ -168,6 +169,8 @@ pub(crate) struct Newton {
     pub(crate) work: Work,
     /// The digital part of a mixed circuit, which sets some values.
     pub(crate) events: Option<Box<dyn EventSide>>,
+    /// Junctions that ran away in the last search for an operating point.
+    pub(crate) runaways: Vec<Runaway>,
     map: MatrixMap,
     solver: Box<dyn SparseLu<f64>>,
     /// Takes over a matrix that the solver refuses, once there has been one.
@@ -199,6 +202,7 @@ impl Newton {
             evaluation: Evaluation::new(topology),
             work: Work::default(),
             events,
+            runaways: Vec::new(),
             solver: solver::prepare(map.pattern())?,
             exact: None,
             is_exact: false,

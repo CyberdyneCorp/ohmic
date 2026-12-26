@@ -60,7 +60,7 @@ derivatives `G` and `C`. The engine alone integrates. One evaluation then serves
 DC, transient, AC, noise, pole-zero and harmonic balance. OSDI models use the same form.
 
 **Warnings about results.** What the user should know about a result that is there, such as a part of the circuit
-without a path to ground, is a `SimWarning`. An analysis gives it to `Observer::warning`, once however many points share
+without a path to ground or a junction after thermal runaway, is a `SimWarning`. An analysis gives it to `Observer::warning`, once however many points share
 it, and sessions list it with the outcome of the analysis. Every front end shows it once per run. A new kind of warning
 is a new variant; it holds names and no numbers, which would differ from point to point.
 

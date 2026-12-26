@@ -122,6 +122,22 @@ A `.tran` or `.ac` that starts from such a point mostly ends with that error, be
 - Every analysis checks the operating point it starts from, and `.tran` with `uic` its starting voltages. A `.dc`
   checks the first point, and each one that could not be found from the point before.
 
+## Thermal runaway
+
+```text
+warning: op: the result is the state after thermal runaway at `tj`: the heat grows faster with the temperature than the
+cooling carries it away; cool better, or reduce the power
+```
+
+A `vdmos` with `thermal` can have a cool and a hot operating point. Ohmic starts with the junctions at the temperature
+of the circuit and lets them warm up. The warning means that the state it followed ended on the way, and that the
+named junctions jumped to a much hotter one. A real circuit would destroy the transistor.
+
+- A hot junction alone gives no warning, however hot, if it got there without a jump. Look at `v(tj)` as well.
+- A state chosen with `.nodeset v(tj)=500` gives none, because it was asked for.
+- The check belongs to the operating point: that of `.op`, the start of other analyses, and each point of a `.dc`. A
+  runaway during a `.tran` shows itself in the curve of `v(tj)` and gives no warning.
+
 ## Repeatability
 
 The same netlist gives the same bits on the same machine, whatever the number of threads. Random

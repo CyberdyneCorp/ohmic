@@ -2,16 +2,21 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
-use ohmic_base::CancelToken;
-use ohmic_session::{BatchSettings, Session};
+use ohmic_base::{CancelToken, SimWarning};
+use ohmic_session::{AnalysisOutcome, BatchSettings, Session};
 
-/// The first value of each node in the only analysis of a deck.
-fn start<const N: usize>(deck: String, nodes: [&str; N]) -> [f64; N] {
+/// The outcome of the only analysis of a deck.
+fn run(deck: String) -> AnalysisOutcome {
     let (session, loaded) = Session::parse("deck.cir".into(), deck, &[]);
     let session = session.unwrap_or_else(|| panic!("{:?}", loaded.diagnostics));
     let cancel = CancelToken::default();
-    let points = session.run_all(&BatchSettings::new(&cancel)).unwrap();
-    let table = &points[0].analyses[0].tables[0];
+    let mut points = session.run_all(&BatchSettings::new(&cancel)).unwrap();
+    points.remove(0).analyses.remove(0)
+}
+
+/// The first value of each node in the only analysis of a deck.
+fn start<const N: usize>(deck: String, nodes: [&str; N]) -> [f64; N] {
+    let table = &run(deck).tables[0];
     nodes.map(|node| {
         let column = table.info.variables.iter().position(|v| v.name == node).unwrap();
         table.columns[column][0]
@@ -75,14 +80,74 @@ fn an_amplifier_at_rest_does_not_run_away() {
     }
 }
 
+/// The amplifier at a higher voltage and bias. Its junctions stay below 500
+/// degrees Celsius up to an ambient of 51 degrees, where that state ends.
+fn hot_amplifier(ambient: &str, analysis: &str) -> String {
+    amplifier(0.1, analysis)
+        .replace("vp 0 40", "vp 0 75")
+        .replace("vn 0 -40", "vn 0 -75")
+        .replace("rb hi lo 1k", "rb hi lo 2k")
+        .replace("vamb amb 0 25", ambient)
+}
+
+/// The final temperature of a junction, and whether there is a warning.
+fn end(deck: String) -> (f64, bool) {
+    let outcome = run(deck);
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    for warning in &outcome.warnings {
+        let SimWarning::Runaway { nodes, others: 0 } = warning else { panic!("{warning}") };
+        assert_eq!(nodes[..], ["t1", "t2"]);
+    }
+    assert!(outcome.warnings.len() < 2);
+    let table = &outcome.tables[0];
+    let column = table.info.variables.iter().position(|v| v.name == "v(t1)").unwrap();
+    (*table.columns[column].last().unwrap(), !outcome.warnings.is_empty())
+}
+
+#[test]
+fn thermal_runaway_gives_a_warning() {
+    for (ambient, analysis) in [
+        ("vamb amb 0 60", ".op"),
+        ("vamb amb 0 60", ".tran 1u 2u"),
+        // The runaway is between two points, or at the first.
+        ("vamb amb 0 25", ".dc vamb 25 60 5"),
+        ("vamb amb 0 25", ".dc vamb 60 40 -5"),
+    ] {
+        let (celsius, warned) = end(hot_amplifier(ambient, analysis));
+        assert!(celsius > 1000.0 && warned, "{celsius}, {ambient}, {analysis}");
+    }
+}
+
+#[test]
+fn a_hot_junction_that_has_not_run_away_gives_no_warning() {
+    // The digital node is unknown at first, which stands for 60 degrees.
+    let bridge = "a1 [low] [dl] ad\na2 [dl] [amb] da\nv9 low 0 0\n.model ad adc_bridge\n\
+        .model da dac_bridge out_low=25 out_high=30 out_undef=60";
+    for (ambient, analysis, expected) in [
+        ("vamb amb 0 50", ".op", 485.32),
+        // One step of a sweep may well warm the junction by 310 degrees.
+        ("vamb amb 0 25", ".dc vamb 25 50 25", 485.32),
+        (bridge, ".op", 175.15),
+    ] {
+        let (celsius, warned) = end(hot_amplifier(ambient, analysis));
+        assert!((celsius - expected).abs() < 0.1 && !warned, "{celsius}, {warned}, {analysis}");
+    }
+    // This state was asked for.
+    let hot = run(transistor_deck(3.6, ".nodeset v(tj)=800"));
+    assert_eq!(hot.warnings, []);
+}
+
 /// A transistor with a fixed gate voltage.
-fn transistor(gate: f64, extra: &str) -> f64 {
-    let deck = format!(
+fn transistor_deck(gate: f64, extra: &str) -> String {
+    format!(
         "transistor\nvd d 0 50\nvg g 0 {gate}\nm1 d g 0 tj tc mm thermal\nrc tc a 1.4\nva a 0 25\n\
          .model mm vdmos vto=4 kp=5.9 theta=0.015 ksubthres=0.27 rd=61m rs=18m\n\
          + tcvth=-6.5m mu=-1.27 texp0=1.5 rthjc=0.4\n{extra}\n.op\n.end\n"
-    );
-    let [celsius] = start(deck, ["v(tj)"]);
+    )
+}
+
+fn transistor(gate: f64, extra: &str) -> f64 {
+    let [celsius] = start(transistor_deck(gate, extra), ["v(tj)"]);
     celsius
 }
 

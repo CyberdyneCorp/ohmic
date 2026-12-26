@@ -11,6 +11,7 @@ use crate::mixed;
 use crate::newton::{Newton, Problem, Start, is_recoverable};
 use crate::op::Search;
 use crate::output::{self, RowWriter};
+use crate::thermostat;
 
 /// Zero degrees Celsius in kelvin.
 const CELSIUS: f64 = 273.15;
@@ -307,7 +308,13 @@ fn solve_point(
         let start = Start::Moved(guess);
         match newton.solve(circuit, &problem, start, circuit.options.itl2, run.cancel) {
             Err(error) if is_recoverable(&error) => {}
-            other => return mixed::alternate(&search, newton, run.observer, other?.solution),
+            other => {
+                let found = other?.solution;
+                let solution = mixed::alternate(&search, newton, run.observer, found)?;
+                thermostat::compare(&search, newton, run.observer, [near, &solution])?;
+                thermostat::report(&circuit.topology, newton, &solution, run.observer);
+                return Ok(solution);
+            }
         }
     }
     search.solve(newton, run.observer)
