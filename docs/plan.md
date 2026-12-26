@@ -51,6 +51,7 @@ Dependencies point down only.
 | 6 | `ohmic-session` | Load, run, sweep, alter: the public library API |
 | 6 | `ohmic-control` | `.control` scripts |
 | 7 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
+| 7 | `ohmic-wasm` | The simulator as a WebAssembly library, for the page in `web` |
 | later | `ohmic-xspice`, `ohmic-rf`, `ohmic-capi`, `ohmic-py`, `ohmic-cider` | One milestone each |
 
 **Device contract.** A device returns its static current `f`, its charge `q`, and their
