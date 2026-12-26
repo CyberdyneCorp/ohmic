@@ -156,6 +156,36 @@ The shortest wall-clock time of 7 runs:
 ngspice evaluates BSIM transistors on several threads. Ohmic runs one circuit on one thread, so ngspice needs half of
 the time here. The medians are up to 20 % larger and show the same picture.
 
+## Meshes of inductors
+
+Every inductor adds its current as an unknown. At rest its own entry on the diagonal is zero, so it can not be the pivot that
+the order of elimination counts on. In a mesh nearly every pivot then left that order and the factors filled in. Where
+this happens, the solver now takes a second order that suits any pivots. These numbers are apart from the rest: random meshes of
+n x n nodes with R and C from each node to ground, on a machine with other work, the least CPU time of 5 runs, or of 1 where it exceeds 3 s.
+ngspice 47 uses Sparse. A dash means more than 45 s.
+
+| `.op` of a mesh | Entries before | Entries now | Before | Now | ngspice |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| R one way, L the other, 40 x 40 | 1,363,589 | 117,382 | 0.42 s | 0.07 s | 0.36 s |
+| 70 x 70 | not counted | 720,879 | 13.4 s | 0.30 s | 6.8 s |
+| 100 x 100 | not counted | 1,208,949 | – | 0.48 s | 21.5 s |
+| L in every edge, 40 x 40 | 4,227,170 | 175,252 | 8.3 s | 0.16 s | – |
+| 70 x 70 | not counted | 717,706 | – | 1.0 s | – |
+| 100 x 100 | not counted | 1,682,581 | – | 1.9 s | – |
+
+`.ac` with 22 frequencies on the first mesh went from 8.8 to 0.16 s at 40 x 40 and takes 2.2 s at 100 x 100.
+
+- **The second order is a fallback.** It needs up to 2.7 times the entries on meshes that the usual order suits. So
+  the solver tries the usual order first and gives up at twice the entries that this order predicts.
+- **Other circuits** keep their factors: of 244 decks, among them the examples and the circuits above, 236 give the same bytes as before. The
+  other 8 are meshes with inductors. CPU time of the rest is equal within the noise of about 5 %. The analysis takes up to 8 % longer on
+  the smallest circuits, 0.1 to 0.3 µs, and up to 6 % on larger ones, with the same memory.
+- **Tried and dropped:** pairing each inductor with one of its nodes, by a matching or as one step of the order. It needs up to 20 % fewer entries
+  than the second order in the first mesh, but fills in just as before when the inductors form loops, since there are more of them than nodes.
+- **What stays slow:** long transients of L in every edge. 1 ns in steps of 10 ps takes 228 factorisations at 40 x 40. Their
+  pivots are on the diagonal, so the new order plays no part. Meshes with controlled sources between distant nodes fill in
+  under both orders.
+
 ## Parameter sweep
 
 100 values of the load of the common emitter stage, a transient of 10,000 output steps each, the median
