@@ -29,7 +29,7 @@ export function sceneOf(state: State, table: Table, view: ViewName, running: boo
   const chosen = table.curves[state.curve];
   const curve = chosen && curves.includes(chosen) ? chosen : curves[0];
   if (!curve) return null;
-  const channels = withAutomaticGains(channelsOf(state, table), table.curves);
+  const channels = withAutomaticGains(channelsOf(state, table), table);
   const shown = channels.filter(({ on }) => on);
   return { state, table, view, channels, shown, curves, curve, running };
 }
