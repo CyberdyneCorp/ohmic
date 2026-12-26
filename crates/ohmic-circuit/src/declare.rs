@@ -94,8 +94,7 @@ impl Scopes {
             bins.retain(|bin| !is_repeated || *bin != name.text);
             bins.push(name.text.clone());
         }
-        let model =
-            Model { command: Arc::clone(command), card: None, bin: None, binned: None };
+        let model = Model { command: Arc::clone(command), card: None, bin: None, binned: None };
         let old = self[scope].models.insert(name.text.clone(), model);
         let old = old.and_then(|old| crate::model::name(&old.command).map(|name| name.span));
         self.check_duplicate(old, "model", &name.text, name.span);

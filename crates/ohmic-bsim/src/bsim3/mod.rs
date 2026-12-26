@@ -13,7 +13,6 @@ mod noise;
 mod parameters;
 mod size;
 
-
 use ohmic_base::SimResult;
 use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, Options};
 use ohmic_models::kit::{Reader, Shared, push, required_card, terminals};

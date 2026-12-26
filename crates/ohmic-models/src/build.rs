@@ -398,3 +398,34 @@ impl Builder<'_> {
         Vdmos::new(spec, terminals, card, self.options, self.layout)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each instance of a subcircuit has cards of its own, which are the same.
+    #[test]
+    fn equal_cards_are_read_once() {
+        let card = |name: &str, kind: &str, width: f64| {
+            let mut params = ParamSet::default();
+            params.set("w", ParamValue::Number(width));
+            Arc::new(ModelCard { name: name.into(), kind: kind.into(), params, bin: None })
+        };
+        let first = card("x1.n", "nmos", 1.0);
+        let others =
+            [card("x2.n", "nmos", 1.0), card("x3.n", "nmos", 2.0), card("x4.n", "pmos", 1.0)];
+        let mut reads = 0;
+        let mut shared = Shared::default();
+        let mut width = |card: &Arc<ModelCard>| {
+            let read = |card: &ModelCard| {
+                reads += 1;
+                Ok(card.params.number("w"))
+            };
+            *shared.get(card, read).ok().as_deref().unwrap_or(&None)
+        };
+        assert_eq!(width(&first), Some(1.0));
+        assert_eq!(others.each_ref().map(&mut width), [Some(1.0), Some(2.0), Some(1.0)]);
+        assert_eq!(width(&first), Some(1.0));
+        assert_eq!(reads, 3);
+    }
+}

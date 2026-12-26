@@ -468,10 +468,12 @@ impl<'a> Scanner<'a> {
 
     /// Reads `(l+dl)*rs`, where the parenthesis does not start a list of values.
     fn grouped_operand(&mut self) -> Option<Value> {
+        if self.peek() != Some('(') {
+            return None;
+        }
         let after = self.at + matching(self.rest(), b'(', b')')?;
         let is_operand = self.card.text()[after..].starts_with(['*', '/', '+', '-', '^']);
-        let is_group = self.peek() == Some('(') && is_operand;
-        is_group.then(|| self.call_or_product(self.at)).flatten()
+        is_operand.then(|| self.call_or_product(self.at)).flatten()
     }
 
     fn group(&mut self, name: Option<Word>, start: usize) -> Scanned<Arg> {

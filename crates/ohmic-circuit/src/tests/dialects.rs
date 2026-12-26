@@ -319,9 +319,7 @@ fn hspice_lets_parameters_of_the_main_circuit_win() {
     assert_eq!(ohms(".option parhier=global"), [1.0, 1.0]);
     assert_eq!(ohms(".option parhier=local"), [3.0, 2.0]);
     assert_eq!(clean_as(Pspice, &body.replace(".protect\n.unprotect", "")).ohms("x1.r1"), 3.0);
-    for option in ["scale", "scalm"] {
-        assert_eq!(codes_as(Hspice, &format!("R1 a 0 1\n.option {option}=1u")), ["E0605"]);
-    }
+    assert_eq!(codes_as(Hspice, "R1 a 0 1\n.option scalm=1u"), ["E0605"]);
     assert_eq!(codes_as(Hspice, "R1 a 0 1\n.alter\nR1 a 0 2"), ["E0702", "E0611"]);
 }
 

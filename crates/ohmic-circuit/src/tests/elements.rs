@@ -266,17 +266,14 @@ fn every_noise_source_has_its_own_values() {
     assert_ne!(waveform("v1"), waveform("v2"));
 }
 
-/// Reading the parameters again for every element made large netlists slow.
 #[test]
-fn the_numbers_of_a_shared_model_are_read_once() {
-    let mut text = ".model n nmos(vto=0.7 kp=1u)\n.model p pmos(vto=-0.7)\n".to_owned();
-    for at in 0..50 {
-        text += &format!("M{at} d g 0 0 n\nM{at}p d g 0 0 p\n");
-    }
-    let compiled = clean(&text);
-    let specs: Vec<_> = compiled.elaborator.drafts.into_iter().map(|draft| draft.spec).collect();
-    let mut found = model_numbers(&specs);
-    found.sort_by(|a, b| a.0.cmp(&b.0));
-    let entry = |model: &str, name: &str, value| ((model.to_owned(), name.to_owned()), vec![value]);
-    assert_eq!(found, [entry("n", "kp", 1e-6), entry("n", "vto", 0.7), entry("p", "vto", -0.7)]);
+fn numbers_are_found_as_the_netlist_gives_them() {
+    let text = "t\nV1 d 0 pulse(0 1 2n)\nX1 d s\n.subckt s d\nM1 d d 0 0 n\n\
+                .model n nmos(vto=0.7 kp=1u)\n.ends\n.op\n.end\n";
+    let deck = crate::load("t.cir".into(), text.to_owned(), &[]).deck.unwrap();
+    let card = deck.cards.keys().next().unwrap();
+    assert_eq!(deck.written(card, "vto"), Some(vec![0.7]));
+    assert_eq!(deck.written(card, "gamma"), None);
+    assert_eq!(deck.written("v1", "pulse"), Some(vec![0.0, 1.0, 2e-9]));
+    assert_eq!(deck.written("v2", "pulse"), None);
 }

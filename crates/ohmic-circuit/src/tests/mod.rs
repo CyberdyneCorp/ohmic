@@ -11,6 +11,7 @@ mod dialects;
 mod draws;
 mod elements;
 mod files;
+mod scale;
 mod scopes;
 
 use ohmic_base::Unknown;
