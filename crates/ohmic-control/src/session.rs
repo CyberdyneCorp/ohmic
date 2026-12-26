@@ -270,7 +270,7 @@ fn main_parameter(device: &str) -> Option<&'static str> {
         'c' => "capacitance",
         'l' => "inductance",
         'v' | 'i' => "dc",
-        'e' | 'f' | 'g' | 'h' => "gain",
+        'e'..='h' => "gain",
         _ => return None,
     })
 }
