@@ -5,7 +5,7 @@ has a terminal interface built on [Termite](https://github.com/vanedaltro/termit
 netlist and see its waveforms and values beside it, and can serve simulations over HTTP.
 
 The project is young. Today it covers everyday SPICE: `.op`, `.dc`, `.tran`, `.ac`, `.noise`, `.tf`,
-`.sens`, `.pz`, `.disto` and S-parameters, with subcircuits, parameters, measurements, `.control`
+`.sens`, `.pz`, `.disto`, S-parameters and periodic steady states (`.pss`, `.hb`), with subcircuits, parameters, measurements, `.control`
 scripts, digital parts, and diode, BJT, JFET and level 1 MOS models. The [roadmap](docs/plan.md)
 shows what comes next.
 

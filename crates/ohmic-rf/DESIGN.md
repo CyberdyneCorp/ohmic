@@ -217,7 +217,8 @@ it were a charge, is 1e-7 of the current at 1 GHz.
 
 An oscillator adds its frequency as unknown, and as equation that the fundamental of the observed quantity is a cosine.
 
-1. A transient analysis with a small disturbance shows amplitude and frequency. If it is steady, Newton's method follows.
+1. A transient analysis with a small disturbance shows amplitude and frequency. If it is steady, Newton's method follows. If a
+   bias that still settles hides the oscillation, the next step starts from rest at the frequency given.
 2. Otherwise a source holds the fundamental at a given amplitude (Ngoya and others, Int. J. Microwave CAE 5, 1995). The amplitude
    grows from near zero until the source has nothing to add. This takes no longer for a crystal than for a circuit of low quality.
 3. A fundamental that vanished is rejected, as rest is a solution too.
@@ -259,6 +260,50 @@ The error against the number of harmonics falls exponentially, faster for smooth
 | `mos_amplifier` | 9.2e-3 | 4.8e-4 | 2.6e-5 | 1.8e-6 | 3.7e-7 | 7.0e-7 |
 | `lc_oscillator` | 5.5e-2 | 4.4e-3 | 1.3e-4 | 4.6e-6 | 1.8e-6 | 4.9e-6 |
 | `ring_oscillator` | 1.8e-3 | 6.9e-4 | 2.9e-5 | 4.0e-6 | 2.1e-6 | 6.2e-6 |
+
+## Both methods compared
+
+`tests/agreement.rs` compares them on every circuit they share. The table has the largest difference of the first nine harmonics
+of any node or branch, relative to the largest amplitude of that signal. `.hb` has the number of harmonics given, and `.pss`
+1000, 4000 or 16000 steps.
+
+| Circuit | Harmonics | 1000 | 4000 | 16000 |
+| --- | --- | --- | --- | --- |
+| `rc_filter` | 10 | 1.4e-6 | 8.5e-8 | 5.3e-9 |
+| `rlc_filter` | 10 | 1.8e-4 | 1.1e-5 | 7.1e-7 |
+| `square_rc` | 240 | 3.4e-5 | 1.2e-5 | 1.0e-5 |
+| `van_der_pol` | 20 | 3.8e-7 | 3.7e-8 | 9.1e-9 |
+| `rectifier` | 120 | 3.5e-5 | 2.2e-6 | 1.4e-7 |
+| `clipper` | 120 | 1.2e-6 | 2.1e-7 | 1.4e-7 |
+| `mos_amplifier` | 60 | 3.2e-6 | 3.9e-6 | 3.9e-6 |
+| `bipolar_amplifier` | 40 | 4.4e-6 | 2.7e-7 | 1.7e-8 |
+| `lc_oscillator` | 60 | 1.2e-5 | 7.5e-6 | 9.0e-6 |
+| `ring_oscillator` | 60 | 1.0e-5 | 4.2e-6 | 4.0e-6 |
+
+Where more steps do not help, the difference is that of the harmonics left out. The frequencies of the oscillators differ by 1.5e-6
+at most with 1000 steps, and by 2.8e-8 with 16000.
+
+The same for the netlists of `examples`, with 1000 steps and 40 harmonics unless noted:
+
+- All ten amplifiers agree within 2.4e-5.
+- Oscillators: `wien_bridge` 2.8e-7, `cross_coupled_lc` 7.6e-6, `phase_shift` 1.0e-5, `hartley` 3.2e-5, `pierce_crystal` 1.3e-4,
+  `colpitts_crystal` 1.6e-4.
+- Pulses of current need more harmonics. With 200, `clapp` differs by 7.8e-5 and `colpitts` by 5.2e-3, which is what
+  `truncation` says (4.7e-3). With 40, `colpitts` is wrong by 0.58 with a `truncation` of 0.83.
+- `.hb` does not solve `astable` and `armstrong`; `.pss` does.
+
+The `.pss` netlists of ngspice 47:
+
+| Netlist | Result |
+| --- | --- |
+| `colpitt_osc_pss`, also with a script | 3.34353 MHz with its 256 steps, 3.34361 MHz by `.hb`; transients of both programs 3.34360 MHz |
+| `hartley_osc_pss` | 122.329 Hz by both methods and in transients of both programs |
+| `vdp_osc_pss` | Names a node that does not exist, an error. With `gib`: 4.5889 MHz with its 50 steps, 4.59025 MHz by `.hb` |
+| `vackar_osc_pss` | No steady state: both methods end with an error. The oscillation dies out in ngspice too, from 8.0 V after 1 ms to 0.76 V after 12 ms |
+| `ring_osc_pss`, `compl_cross_quad_osc_pss` | Need BSIM4 and name a node that does not exist |
+| `19-nand-ro-IHP_ctrl` | Needs files of a foundry |
+
+There are no netlists for `.hb`.
 
 ## Test circuits
 
