@@ -26,13 +26,30 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 - `src/contracts/events.ts` repeats `crates/ohmic-wasm/src/event.rs`. Change both together.
 - Saved schematics have a `version`. A change that older ones do not fit needs a new number.
 
-## Editor
+## The netlist editor
 
 - Highlighting, completion and hover help are functions of the text alone. What is an error is decided by
   the simulator. When a statement, parameter or function is added in Rust, add it to `editor/reference`.
 - The examples come from `examples/` of the repository. A new deck needs its sentence in
   `editor/examples/catalogue.ts`; a test fails without it.
 - The last 12 netlists stay in the local storage of the browser, under `ohmic.drafts`.
+
+## The schematic editor
+
+- `model` is plain data and pure functions: the catalogue of parts, connectivity, names, statements, checks,
+  and every change of a drawing. `session.ts` holds the tool, the selection and undo. `view` draws, and
+  turns pointers and keys into commands of the session.
+- Places are grid steps. A wire connects what touches it; wires that only cross stay apart. Moving a part
+  keeps its connections where there is room, and a hint tells when a drop would change them.
+- A net is called after its label, or its most telling pin: `x1_out`, `q1_c`, `r1_b`.
+- Probes are components without an element. They become `.save`. The simulator knows currents only of voltage
+  sources and inductors, so a current probe elsewhere puts a source of 0 V, `v_r1`, into the netlist.
+- The op-amp is the subcircuit in `model/models.ts`. It has gain, bandwidth, slew rate, output limits and output
+  resistance; it has no offset, noise or supply current.
+- `examples` has drawings that use every kind of part. `tests/wasm/schematics.test.ts` runs them all.
+- To add a part: its kind in `contracts/schematic.ts`, its data in `model/catalogue.ts`, its statement in
+  `model/elements.ts`, its symbol in `view/symbols.ts`, and an example.
+- The last eight drawings that somebody changed are kept in `localStorage`; `lastDrawing()` gives the newest.
 
 ## Rules
 

@@ -1,0 +1,566 @@
+.sch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  container-type: inline-size;
+}
+
+/* Commands */
+
+.sch-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-1);
+}
+
+.sch-toolbar .button {
+  min-height: 2.25rem;
+  padding: 0 var(--space-3);
+}
+
+.sch-toolbar .button-run {
+  margin-left: auto;
+}
+
+.sch-tool-group {
+  display: flex;
+}
+
+.sch-tool,
+.sch-part-button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--round-control);
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.sch-tool:hover:not([aria-disabled="true"]),
+.sch-part-button:hover {
+  background: var(--panel-raised);
+  border-color: var(--seam);
+}
+
+.sch-tool[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.sch-tool[aria-disabled="true"] {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.sch-icon {
+  width: 1.375rem;
+  height: 1.375rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The bin: a recessed tray, its groups set apart by a gap and a seam. */
+
+.sch-bin {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  background: var(--seam);
+  border: 1px solid var(--seam);
+}
+
+.sch-bin-group {
+  display: flex;
+  flex-grow: 1;
+  padding: 2px;
+  background: var(--panel-recessed);
+}
+
+.sch-part-button {
+  width: 2.375rem;
+  height: 2.375rem;
+  touch-action: pan-x;
+}
+
+.sch-picture {
+  width: 1.75rem;
+  height: 1.75rem;
+  overflow: hidden;
+  color: var(--ink);
+  pointer-events: none;
+}
+
+/* The sheet */
+
+.sch-sheet {
+  position: relative;
+}
+
+.sch-canvas {
+  height: clamp(19rem, 48vh, 36rem);
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.sch-canvas:focus-visible {
+  outline-offset: -3px;
+}
+
+.sch-canvas svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.sch-canvas[data-tool="wire"],
+.sch-canvas[data-tool="area"] {
+  cursor: crosshair;
+}
+
+.sch-canvas[data-tool="place"] {
+  cursor: none;
+}
+
+.sch-zoom {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  display: flex;
+  background: var(--paper);
+  border: 1px solid var(--seam);
+  border-radius: var(--round-control);
+}
+
+.sch-hint {
+  position: absolute;
+  left: var(--space-3);
+  bottom: var(--space-3);
+  max-width: calc(100% - 11.5rem);
+  color: var(--paper-soft);
+  font-size: var(--text-small);
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+.sch-hint.warning {
+  color: var(--warning);
+  font-weight: 700;
+}
+
+/* The drawing. Ten units are one step of the grid. */
+
+.sch-grid-fine,
+.sch-grid-bold {
+  fill: none;
+  stroke: var(--paper-grid);
+  stroke-width: 0.4;
+}
+
+.sch-grid-bold {
+  stroke-width: 1;
+}
+
+.far .sch-grid-fine {
+  display: none;
+}
+
+.sch-lines,
+.sch-body {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sch-body {
+  fill: var(--paper);
+  stroke: none;
+}
+
+.sch-picture .sch-body {
+  fill: none;
+}
+
+/* Every picture in the bin has lines of the same weight, however large its part is. */
+.sch-picture .sch-lines {
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+
+.sch-filled {
+  fill: currentColor;
+}
+
+.sch-wire {
+  stroke: var(--channel-2-panel);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.sch-wire.selected {
+  stroke: var(--focus);
+  stroke-width: 3;
+}
+
+.sch-junction {
+  fill: var(--channel-2-panel);
+}
+
+.sch-canvas text {
+  font-family: var(--font-panel);
+  font-size: 11px;
+  fill: currentColor;
+  stroke: var(--paper);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+.sch-canvas .sch-name {
+  font-weight: 700;
+}
+
+.sch-canvas .sch-value {
+  fill: var(--paper-soft);
+}
+
+.sch-flag {
+  fill: var(--paper);
+  stroke: var(--channel-2-panel);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+.sch-canvas .sch-flag-text,
+.sch-picture .sch-flag-text {
+  fill: var(--channel-2-panel);
+  stroke: none;
+  font: 600 11px var(--font-panel);
+}
+
+.voltage-probe,
+.voltage-probe .sch-value {
+  color: var(--channel-1-panel);
+  fill: var(--channel-1-panel);
+}
+
+.current-probe,
+.current-probe .sch-value {
+  color: var(--channel-4-panel);
+  fill: var(--channel-4-panel);
+}
+
+.sch-canvas .voltage-probe .sch-value {
+  fill: var(--channel-1-panel);
+  font-weight: 600;
+}
+
+.sch-canvas .current-probe .sch-value {
+  fill: var(--channel-4-panel);
+  font-weight: 600;
+}
+
+.sch-selection {
+  fill: var(--paper-select);
+  stroke: var(--focus);
+  stroke-width: 1;
+}
+
+.sch-problem,
+.sch-open {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+.sch-problem {
+  stroke-dasharray: 4 3;
+}
+
+.sch-reading rect {
+  fill: var(--accent);
+}
+
+.sch-canvas .sch-reading text {
+  fill: var(--accent-ink);
+  stroke: none;
+  font: 9.5px var(--font-code);
+}
+
+.sch-overlay {
+  opacity: 0.75;
+}
+
+.sch-cursor {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 1.4;
+}
+
+.sch-box {
+  fill: var(--focus);
+  fill-opacity: 0.1;
+  stroke: var(--focus);
+  stroke-width: 1;
+}
+
+/* Values */
+
+.sch-inspector {
+  display: grid;
+  gap: var(--space-2);
+  min-height: 11rem;
+  align-content: start;
+}
+
+.sch-heading {
+  font-weight: 700;
+  font-size: var(--text-body);
+}
+
+.sch-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: var(--space-2) var(--space-3);
+}
+
+.sch-field {
+  display: grid;
+  align-content: start;
+}
+
+.sch-field.wide {
+  grid-column: span 2;
+}
+
+.sch-field label,
+.sch-analysis label {
+  font-size: var(--text-small);
+}
+
+.sch-field .field {
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0 var(--space-2);
+}
+
+.sch-field input[aria-invalid="true"] {
+  border-color: var(--error);
+  box-shadow: inset 0 0 0 1px var(--error);
+}
+
+.sch-note {
+  min-height: 1.3em;
+  padding-top: 3px;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+  line-height: 1.3;
+}
+
+.sch-note.error {
+  color: var(--error);
+}
+
+.sch-note.warning {
+  color: var(--warning);
+}
+
+.sch-messages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-small);
+}
+
+.sch-analysis {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.sch-directives {
+  width: 100%;
+  padding: var(--space-2);
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.sch-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.sch-chip {
+  min-height: 1.875rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--edge);
+  border-radius: var(--round-control);
+  background: none;
+  font-size: var(--text-small);
+  cursor: pointer;
+}
+
+.sch-chip::before {
+  content: "+ ";
+}
+
+.sch-chip:hover {
+  background: var(--panel-raised);
+}
+
+/* Dialogs */
+
+.sch-dialog {
+  width: min(46rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: var(--space-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--panel-raised);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+}
+
+.sch-dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+.sch-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-4);
+}
+
+.sch-dialog h3 {
+  margin: var(--space-5) 0 var(--space-2);
+}
+
+.sch-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.sch-entries {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  gap: 0 var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sch-entry {
+  display: grid;
+  align-content: start;
+  width: 100%;
+  height: 100%;
+  padding: var(--space-3) var(--space-2);
+  border: 0;
+  border-top: 1px solid var(--seam);
+  background: none;
+  font-size: var(--text-small);
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sch-entry strong {
+  font-size: var(--text-body);
+}
+
+.sch-entry:hover {
+  background: var(--panel);
+}
+
+.sch-notes {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.sch-keys {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  gap: var(--space-1) var(--space-5);
+  margin: 0;
+}
+
+.sch-keys div {
+  display: grid;
+  grid-template-columns: 8rem 1fr;
+}
+
+.sch-keys dt {
+  font-weight: 700;
+}
+
+.sch-keys dd {
+  margin: 0;
+}
+
+/* On a phone: names in the first row, tools across the second. */
+@container (max-width: 30rem) {
+  .sch-tool-group {
+    order: 2;
+    flex: 1 1 auto;
+  }
+
+  .sch-toolbar {
+    column-gap: 0;
+  }
+
+  .sch-toolbar .sch-tool {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 1.75rem;
+  }
+
+  /* Pushes the tools into the second row. */
+  .sch-toolbar::before {
+    content: "";
+    order: 1;
+    flex-basis: 100%;
+    height: 0;
+    margin-top: calc(-1 * var(--space-2));
+  }
+
+  .sch-bin {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .sch-bin-group {
+    flex-shrink: 0;
+  }
+
+  .sch-hint {
+    top: var(--space-2);
+    bottom: auto;
+    max-width: calc(100% - var(--space-5));
+  }
+}
+
+/* Room for fingers. */
+@media (pointer: coarse) {
+  .sch-tool,
+  .sch-part-button {
+    width: 2.625rem;
+    height: 2.625rem;
+  }
+}

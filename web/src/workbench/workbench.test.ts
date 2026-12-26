@@ -37,13 +37,20 @@ const simulator = {
   dispose: vi.fn(),
 } satisfies Simulator;
 
-const text = () => element.querySelector("textarea") as HTMLTextAreaElement;
+const text = () => element.querySelector("textarea:not(.sch-directives)") as HTMLTextAreaElement;
 const press = (name: string) => {
   const buttons = [...element.querySelectorAll("button")];
   const button = buttons.find((button) => button.textContent?.startsWith(name));
   if (!button) throw new Error(`no button ${name}`);
   button.click();
 };
+
+/** Changes the drawing, by its title. */
+function rename(title: string): void {
+  const input = element.querySelector('.sch input[name="title"]') as HTMLInputElement;
+  input.value = title;
+  input.dispatchEvent(new Event("input"));
+}
 
 function type(value: string): void {
   text().value = value;
@@ -69,15 +76,16 @@ afterEach(() => {
 
 test("the netlist follows the drawing until somebody edits it", () => {
   bench.open({ kind: "schematic", schematic: drawing });
-  press("Double");
-  expect(text().value).toContain("R1 n1 n2 2000");
+  expect(text().value).toContain("R1 r1_a r1_b 1000");
+  rename("Heavy load");
+  expect(text().value).toContain("Heavy load");
   expect(bench.getCircuit().kind).toBe("schematic");
   type("Mine\nR1 a 0 5\n.op\n");
   expect(bench.getCircuit().kind).toBe("netlist");
-  press("Double");
+  rename("Light load");
   expect(text().value).toContain("Mine");
   press("Use the drawing");
-  expect(text().value).toContain("R1 n1 n2 4000");
+  expect(text().value).toContain("Light load");
   expect(bench.getCircuit().kind).toBe("schematic");
 });
 

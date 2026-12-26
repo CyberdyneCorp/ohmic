@@ -1,0 +1,55 @@
+/**
+ * Node names that a reader recognises and that stay the same while the drawing
+ * grows: ground is `0`, a label gives its name, and any other net is called
+ * after its most telling pin, such as `x1_out`, `q1_c` or `r1_b`.
+ */
+
+import type { SchematicComponent } from "../../contracts";
+import { definitionOf, isElement } from "./catalogue";
+import { isGroundName, type Net } from "./connectivity";
+import type { PlacedPin } from "./geometry";
+
+/** Pins that name a net, the most telling first. Then any other pin. */
+const TELLING = ["x_out", "v_plus", "v_minus", "q_c", "m_d", "j_d", "q_e", "m_s", "j_s"];
+const NODE_NAME = /^[a-z0-9_]+$/i;
+
+export const isNodeName = (name: string): boolean => NODE_NAME.test(name.trim());
+
+/** The element name as netlist and node names have it. */
+export const elementName = ({ name }: SchematicComponent): string =>
+  name.trim().replace(/[^\w]/g, "_") || "_";
+
+function rank({ component, pin }: PlacedPin): number {
+  const place = TELLING.indexOf(`${definitionOf(component.kind).prefix.toLowerCase()}_${pin}`);
+  return place < 0 ? TELLING.length : place;
+}
+
+export const labelsOf = ({ pins }: Net): SchematicComponent[] =>
+  pins.map(({ component }) => component).filter(({ kind }) => kind === "label");
+
+function ownName(net: Net): string {
+  const labels = labelsOf(net).map(({ name }) => name.trim());
+  const grounded = net.pins.some(({ component }) => component.kind === "ground");
+  if (grounded || labels.some(isGroundName)) return "0";
+  const label = labels.find(isNodeName);
+  if (label) return label.toLowerCase();
+  const pins = net.pins.filter(({ component }) => isElement(component.kind));
+  const [best] = pins.sort((a, b) => rank(a) - rank(b));
+  return best ? `${elementName(best.component)}_${best.pin}`.toLowerCase() : "";
+}
+
+/** A name for every net; empty for those that have no element. */
+export function nameNets(nets: Net[]): Map<Net, string> {
+  const names = new Map<Net, string>();
+  const used = new Set<string>();
+  const labelled = (net: Net) => Number(labelsOf(net).length > 0);
+  // Labels first: a pin name that somebody also uses as a label gives way.
+  for (const net of [...nets].sort((a, b) => labelled(b) - labelled(a))) {
+    const wanted = ownName(net);
+    let name = wanted;
+    for (let count = 2; name !== "" && used.has(name); count++) name = `${wanted}_${count}`;
+    used.add(name);
+    names.set(net, name);
+  }
+  return names;
+}
