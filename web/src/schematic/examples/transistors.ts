@@ -9,7 +9,7 @@ const amplifier = draw(
   [".op", ".tran 2u 5m", ".ac dec 30 10 100meg", ".four 1k v(out)"],
   [
     part("voltage-source", "V1", 0, 8, { wave: "sine", amplitude: "10m", ac: "1" }),
-    part("capacitor", "C1", 6, 8, { value: "4.7u" }),
+    part("capacitor", "C1", 7, 8, { value: "4.7u" }),
     part("resistor", "R1", 11, 0, { value: "47k" }, DOWN),
     part("resistor", "R2", 11, 10, { value: "10k" }, DOWN),
     part("npn", "Q1", 13, 8),
@@ -26,9 +26,9 @@ const amplifier = draw(
     voltage(25, 5),
   ],
   [
-    [0, 8, 6, 8],
+    [0, 8, 7, 8],
     [0, 12, 0, 14, 35, 14, 35, 9],
-    [10, 8, 13, 8],
+    [11, 8, 13, 8],
     [11, 4, 11, 8],
     [11, 8, 11, 10],
     [11, 0, 35, 0, 35, 5],
