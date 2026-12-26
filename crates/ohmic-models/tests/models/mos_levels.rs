@@ -158,7 +158,7 @@ fn parameters_that_need_another_one_are_ignored_with_a_reason() {
     assert_eq!(ignored("d1 a 0", "d ibvl=1u tbv2=1u tikf=1m nbvl=2"), ["ibvl", "tbv2", "tikf"]);
     assert_eq!(ignored("d1 a 0", "d bv=9 nbvl=2"), ["nbvl"]);
     // At 127 °C this `tikf` would leave a knee below zero, if there were a knee.
-    assert_eq!(ignored("d1 a 0 temp=127", "d tikf=-1"), ["tikf"]);
+    assert_eq!(ignored("d1 a 0 x temp=127\nd2 a 0", "d tikf=-1"), ["tikf"]);
     assert_eq!(ignored("q1 a b 0", "npn level=4 vbbe=3 ebbe=2e-5"), ["ebbe"]);
     assert!(ignored("d1 a 0", "d bv=9 ibvl=1u nbvl=2 tbv2=1u ikf=1 tikf=1m").is_empty());
 }
