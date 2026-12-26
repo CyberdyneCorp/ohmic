@@ -30,6 +30,9 @@ The rules are those of `ngspice -b`:
    A `.step` of a parameter replaces the value that `alterparam` gave it.
 4. If neither the script nor the netlist simulates anything, that is an error.
 
+The object of `--json` describes these analyses of the netlist, and not those of the script. With `--json` and no analysis in
+the netlist there is an error and no object; the warnings of the script are on standard error.
+
 `run` inside a script performs the analyses of the netlist once: `.step` does not repeat a script. A command that fails is reported with its
 line and the script goes on. The exit code is then 1, unless `quit` gives another; ngspice returns 0.
 

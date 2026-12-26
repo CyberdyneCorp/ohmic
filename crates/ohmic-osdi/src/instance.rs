@@ -212,6 +212,7 @@ impl Instance {
         self.rows.sort_unstable();
         self.rows.dedup();
         let at = |index: u32| self.nodes[index as usize];
+        layout.begin_device();
         self.slots =
             module.entries.iter().map(|&(row, column)| layout.entry(at(row), at(column))).collect();
         let states: Vec<u32> = (0..module.states).map(|_| layout.state().0).collect();

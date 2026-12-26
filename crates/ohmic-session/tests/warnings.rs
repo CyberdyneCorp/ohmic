@@ -6,6 +6,7 @@
 use std::sync::Mutex;
 
 use ohmic_base::{CancelToken, SimWarning};
+use ohmic_device::{EvalContext, Stamps};
 use ohmic_results::Progress;
 use ohmic_session::{BatchObserver, BatchSettings, PointOutcome, Session};
 
@@ -55,6 +56,25 @@ fn parts_without_a_path_to_ground_are_named() {
         // A source that only looks at the difference does not hold the part.
         ("i1 x y 1m\nr1 x y 1k\ne1 o 0 x y 10\nr2 o 0 1k", &["x"]),
         ("cx x y 1n\nrx x y 1k", &["x"]),
+        // An ideal transformer, whose sources control each other.
+        ("e1 s1 s2 a 0 2\nf1 a 0 e1 2\nr1 s1 s2 1k", &["s1"]),
+        ("e1 s1 s2 a 0 2\nf1 a 0 e1 2\nr1 s1 s2 1k\nl3 s1 s3 1m\nc3 s3 s2 1n", &["s1"]),
+        // Isolated feedback, with one side at ground and with none.
+        (
+            "i9 0 o 1m\nr9 o 0 1k\ng1 o 0 x y 1m\ng2 x y o 0 1m\nr1 x y 1k\nr2 y z 3k\nr3 z x 7k",
+            &["x"],
+        ),
+        ("i9 u w 1m\nr9 u w 1k\ng1 u w x y 1m\ng2 x y u w 1m\nr1 x y 1k", &["u", "x"]),
+        // Sources that see one part from another, so that both move together.
+        ("r1 x y 1k\nr2 u w 1k\ng1 x u y w 1m", &["x"]),
+        ("i1 x y 1m\nr1 x y 1k\nb1 x y i=1m*v(x,y)^3", &["x"]),
+        // Switched off, and not only at this voltage.
+        ("i1 x y 1m\nr1 x y 1k\nb1 y 0 i=v(off)>0.5?v(y)/1k:0\nr2 off 0 1", &["x"]),
+        ("i1 x y 1m\nr1 x y 1k\nb1 y 0 i=v(off)*v(y)\nr2 off 0 1", &["x"]),
+        (
+            "i1 x y 1m\nr1 x y 1k\nb1 y 0 i=v(off)>0.5?v(y)/1k:0\nv2 off 0 0\ne1 o 0 y 0 1\nr2 o off 1",
+            &["x"],
+        ),
         // Two parts, one of them behind a capacitor from a third node.
         ("i1 x y 1m\nr1 x y 1k\nr2 u w 1k\nc1 w t 1n", &["x", "u"]),
     ] {
@@ -87,6 +107,18 @@ fn circuits_that_ground_holds_in_any_way_are_silent() {
         "e1 x 0 a 0 2\nr1 x y 1k",
         "b1 x 0 i=v(x)*1e-9\nr1 x y 1k",
         "g1 x 0 y 0 1m\ng2 0 y x 0 1m",
+        // Weak sources beside strong conductances, of any kind.
+        "i1 0 x 1p\nrsh x y 1m\nb1 y 0 i=v(y)/50g",
+        "r1 x y 1\nr2 y 0 r={1e14*(1+v(y)*v(y))}",
+        "b2 x y i=v(x,y)*1k\nb1 y 0 i=v(y)/50g",
+        "r1 x y 1m\ng2 x y x y 1k\ng1 y 0 y 0 1f",
+        "r1 x y 1m\ng1 x 0 u 0 1p\ng2 0 u x 0 1p\nr2 u w 1m",
+        "r1 x y 1m\na1 y %id(y 0) leak\n.model leak gain(gain=1e-14)",
+        // A varistor, whose conductance is zero only at 0 V.
+        "r1 x y 1k\nb1 y 0 i=1m*v(y)^3",
+        "r1 x y 1k\nr2 u w 1k\nb1 x u i=v(x,u)^3\nr3 w 0 1k",
+        // The same behind an amplifier.
+        "r1 x y 1k\ne1 o 0 y 0 1\nb1 y 0 i=v(o)^3",
         "g1 0 x o 0 -1m\nr1 x y 1k\ne1 o 0 y 0 10",
         // Transformers with a path of their own.
         "l1 a p 1m\nr1 p 0 1\nl2 s1 s2 1m\nk1 l1 l2 0.9\nr2 s1 s2 50\nr3 s2 0 1meg",
@@ -164,4 +196,43 @@ fn points_of_a_sweep_have_their_own_warnings() {
 fn a_current_that_cannot_return_is_still_an_error() {
     let outcome = run(&format!("{SOURCE}i1 0 x 1m\nr1 x y 1k\n.op")).remove(0).analyses.remove(0);
     assert!(outcome.error.is_some() && outcome.warnings.is_empty(), "{outcome:?}");
+}
+
+#[test]
+fn controlled_sources_list_every_slot_they_use() {
+    let text = "test\nv1 a 0 1\nr1 a b 1k\nc1 b 0 1n\ne1 c d a b 2\ng1 c d a b 1m\nf1 c d v1 2\n\
+                h1 e d v1 2\nb1 c d i=v(a)*v(b)*i(v1)\nb2 f d v=v(a)*v(c)\nr2 c d r={1+v(a)^2}\n\
+                a1 a %vd(g d) gain\na2 [a b] %id(c d) sum\na3 a %vd(h d) low\n.model gain gain(gain=2)\n\
+                .model sum summer(in_gain=[1 2])\n.model low s_xfer(num_coeff=[1 2] den_coeff=[1 3 2])\n\
+                r3 d 0 1k\n.op\n.end\n";
+    let (session, loaded) = Session::parse("deck.cir".into(), text.to_owned(), &[]);
+    let session = session.unwrap_or_else(|| panic!("{:?}", loaded.diagnostics));
+    let circuit = &session.deck().circuit;
+    let topology = &circuit.topology;
+    let x: Vec<f64> = (0..topology.unknowns.len()).map(|k| k as f64 / 8.0).collect();
+    let (state, drives) = (vec![0.0; topology.states], vec![0.0; topology.drives]);
+    let cx = EvalContext::of_result(&x, &state, &drives, None, &circuit.options);
+    let mut devices = 0;
+    for batch in &circuit.batches {
+        let slots = topology.entries.len();
+        let mut stamps = Stamps {
+            f: &mut vec![0.0; x.len()],
+            q: &mut vec![0.0; x.len()],
+            g: &mut vec![0.0; slots],
+            c: &mut vec![0.0; slots],
+            charges: &mut vec![0.0; topology.charges],
+            charge_slopes: &mut vec![0.0; topology.charge_slopes.len()],
+            next_state: &mut state.clone(),
+            limited: false,
+        };
+        batch.eval_controlled(&cx, &mut stamps, &mut |listed, stamps| {
+            devices += 1;
+            for slot in listed {
+                (stamps.g[slot.index()], stamps.c[slot.index()]) = (0.0, 0.0);
+            }
+            let rest = stamps.g.iter().chain(stamps.c.iter()).all(|value| *value == 0.0);
+            assert!(rest, "device {devices}");
+        });
+    }
+    assert_eq!(devices, 10);
 }

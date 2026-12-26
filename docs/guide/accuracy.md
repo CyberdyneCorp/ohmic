@@ -79,7 +79,13 @@ A `.tran` or `.ac` that starts from such a point mostly ends with that error, be
 - The warning depends on the circuit and not on how hard the solution was to find. A resistor of any size,
   a junction, a capacitor, a transistor or a voltage source between the part and ground is a path. So there is no
   warning for a gate that nothing drives, or a node between capacitors, which gets its voltage from their charge.
-- Controlled sources are a path at their output if it is a voltage. An input that only senses a voltage is none.
+- A controlled source is a path at its output if that is a voltage. If it is a current, as in `G`, `F`, a `B` source with
+  `i=` or a resistor given by an expression, it is one if it holds the part: its current must change when
+  all voltages of the part move together. However weak the source is, that counts, but not while it is switched off.
+- An input that only senses the difference of two voltages is no path. So an ideal transformer made of an `E` and an
+  `F` source leaves its secondary side without one.
+- The check can miss a part whose absolute voltage another device senses, if a source into the part also depends on
+  something else. An example is `b1 y 0 i=v(off)*v(y)` at `v(off)=0` together with `e1 o 0 y 0 1`.
 - Every analysis checks the operating point it starts from, and `.tran` with `uic` its starting voltages. A `.dc`
   checks the first point, and each one that could not be found from the point before.
 

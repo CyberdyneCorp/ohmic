@@ -150,6 +150,50 @@ impl Evaluation {
         }
     }
 
+    /// Evaluates every controlled source alone, and passes the derivatives of
+    /// its `f` and of its `q` to `use_device`, by slot. A batch of other devices
+    /// is taken as one.
+    pub(crate) fn separately(
+        &mut self,
+        batches: &[Box<dyn DeviceBatch>],
+        cx: &EvalContext<'_>,
+        mut use_device: impl FnMut(&[(usize, f64)]),
+    ) {
+        for batch in batches {
+            // Clears every array.
+            self.run(&[], cx);
+            let (q, charges) = self.q.split_at_mut(self.part.len());
+            let mut stamps = Stamps {
+                f: &mut self.f,
+                q,
+                charges,
+                charge_slopes: &mut self.charge_slopes,
+                g: &mut self.g,
+                c: &mut self.c,
+                next_state: &mut self.next_state,
+                limited: false,
+            };
+            let mut found = Vec::new();
+            let is_controlled = batch.eval_controlled(cx, &mut stamps, &mut |slots, stamps| {
+                for values in [&mut *stamps.g, &mut *stamps.c] {
+                    // A slot that is listed twice is zero the second time.
+                    let taken = slots.iter().map(|slot| slot.index());
+                    found.extend(taken.map(|slot| (slot, std::mem::take(&mut values[slot]))));
+                    use_device(&found);
+                    found.clear();
+                }
+            });
+            if !is_controlled {
+                self.run(std::slice::from_ref(batch), cx);
+                for values in [&self.g, &self.c] {
+                    found.extend(values.iter().copied().enumerate());
+                    use_device(&found);
+                    found.clear();
+                }
+            }
+        }
+    }
+
     /// Evaluates at a fixed solution until the state of every device has
     /// caught up with it, so that charges and derivatives belong to exactly
     /// that solution. Updates the state in `solution`.

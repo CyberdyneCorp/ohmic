@@ -86,7 +86,7 @@ pub(crate) fn run(
         let (solution, charge) = initial_state(circuit, &mut newton)?;
         // The time steps leave open what an operating point would.
         let conditions = Conditions::new(circuit, true);
-        if let Some(warning) = floating::find(circuit, &mut newton, &conditions, &solution) {
+        if let Some(warning) = floating::find(circuit, &conditions, &solution) {
             run.observer.warning(&warning);
         }
         (solution, charge)

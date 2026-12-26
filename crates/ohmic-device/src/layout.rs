@@ -4,6 +4,8 @@ use std::collections::HashMap;
 
 use ohmic_base::{DriveSlot, MatrixSlot, StateSlot, Unknown};
 
+use crate::Groups;
+
 /// What an unknown measures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnknownKind {
@@ -34,6 +36,11 @@ pub struct ChargeSlot {
 
 /// The only way a device can create unknowns, matrix entries and state.
 pub trait Layout {
+    /// Says that a new device begins. Whatever follows belongs to it, so that
+    /// [`Topology::connected`] can tell a path through one device from two
+    /// sources that control each other.
+    fn begin_device(&mut self);
+
     /// Creates a node inside a device, named `instance#suffix`.
     fn internal_node(&mut self, instance: &str, suffix: &str) -> Unknown;
 
@@ -79,9 +86,10 @@ pub struct Topology {
     pub charge_slopes: Vec<(usize, [Unknown; 2])>,
     /// Number of values that the event side sets.
     pub drives: usize,
-    /// The unknowns that are connected to ground: devices asked for an entry
-    /// in the row of ground and in its column. Neither has a matrix slot.
-    pub grounded: Vec<Unknown>,
+    /// For each unknown the first one it is connected with, which is ground if
+    /// there is a path to it. Two unknowns are connected if one device asked
+    /// for an entry in the equation of each for the other.
+    pub connected: Vec<Unknown>,
 }
 
 /// The [`Layout`] used to build circuits.
@@ -91,9 +99,9 @@ pub struct CircuitLayout {
     nodes: HashMap<String, Unknown>,
     branches: HashMap<String, Unknown>,
     slots: HashMap<(Unknown, Unknown), MatrixSlot>,
-    /// For each unknown, whether an entry in the row and in the column of
-    /// ground was asked for.
-    ground_entries: Vec<[bool; 2]>,
+    /// The entries that the present device asked for, those of ground included.
+    asked: Vec<(Unknown, Unknown)>,
+    groups: Groups,
 }
 
 impl Default for CircuitLayout {
@@ -115,12 +123,13 @@ impl CircuitLayout {
                 charges: 0,
                 charge_slopes: Vec::new(),
                 drives: 0,
-                grounded: Vec::new(),
+                connected: Vec::new(),
             },
             nodes: HashMap::from([("0".to_owned(), Unknown::GROUND)]),
             branches: HashMap::new(),
             slots: HashMap::new(),
-            ground_entries: vec![[false; 2]],
+            asked: Vec::new(),
+            groups: Groups::new(1),
         }
     }
 
@@ -142,23 +151,41 @@ impl CircuitLayout {
     /// The structure built so far.
     #[must_use]
     pub fn finish(mut self) -> Topology {
-        let entries = (0..).zip(&self.ground_entries);
-        self.topology.grounded = entries
-            .filter(|(_, [in_row, in_column])| *in_row && *in_column)
-            .map(|(index, _)| Unknown(index))
-            .collect();
+        self.connect();
+        let unknowns = 0..self.topology.unknowns.len();
+        self.topology.connected =
+            unknowns.map(|unknown| Unknown(self.groups.of(unknown) as u32)).collect();
         self.topology
+    }
+
+    /// Joins the unknowns that the present device connects, and forgets it.
+    fn connect(&mut self) {
+        self.asked.sort_unstable();
+        let is_branch =
+            |unknown: Unknown| self.topology.unknowns[unknown.index()].kind == UnknownKind::Current;
+        for &(row, column) in self.asked.iter().filter(|(row, column)| row < column) {
+            // Two coupled inductors share a flux and no current.
+            let is_coupling = is_branch(row) && is_branch(column);
+            if !is_coupling && self.asked.binary_search(&(column, row)).is_ok() {
+                self.groups.join(row.index(), column.index());
+            }
+        }
+        self.asked.clear();
     }
 
     fn push(&mut self, name: String, kind: UnknownKind) -> Unknown {
         let unknown = Unknown(self.topology.unknowns.len() as u32);
         self.topology.unknowns.push(UnknownInfo { name, kind });
-        self.ground_entries.push([false; 2]);
+        self.groups.push();
         unknown
     }
 }
 
 impl Layout for CircuitLayout {
+    fn begin_device(&mut self) {
+        self.connect();
+    }
+
     fn internal_node(&mut self, instance: &str, suffix: &str) -> Unknown {
         self.node(&format!("{instance}#{suffix}"))
     }
@@ -173,12 +200,8 @@ impl Layout for CircuitLayout {
     }
 
     fn entry(&mut self, row: Unknown, column: Unknown) -> MatrixSlot {
+        self.asked.push((row, column));
         if row.is_ground() || column.is_ground() {
-            if !column.is_ground() {
-                self.ground_entries[column.index()][0] = true;
-            } else if !row.is_ground() {
-                self.ground_entries[row.index()][1] = true;
-            }
             return MatrixSlot::DISCARD;
         }
         let next = MatrixSlot(self.topology.entries.len() as u32);
@@ -229,16 +252,30 @@ mod tests {
     }
 
     #[test]
-    fn only_entries_on_both_sides_connect_to_ground() {
+    fn a_device_connects_what_has_entries_on_both_sides() {
         let mut layout = CircuitLayout::new();
-        let [a, b, c] = ["a", "b", "c"].map(|name| layout.node(name));
-        layout.entry(a, Unknown::GROUND);
-        // Such as a source to ground that `b` controls.
-        layout.entry(Unknown::GROUND, b);
-        layout.entry(Unknown::GROUND, c);
-        layout.entry(c, Unknown::GROUND);
-        layout.entry(Unknown::GROUND, Unknown::GROUND);
-        assert_eq!(layout.finish().grounded, [c]);
+        let [a, b, c, d, e] = ["a", "b", "c", "d", "e"].map(|name| layout.node(name));
+        let mut device = |entries: &[(Unknown, Unknown)]| {
+            layout.begin_device();
+            for &(row, column) in entries {
+                layout.entry(row, column);
+            }
+        };
+        // Two sources to ground that control each other.
+        device(&[(a, b), (a, Unknown::GROUND), (Unknown::GROUND, b)]);
+        device(&[(b, a), (b, Unknown::GROUND), (Unknown::GROUND, a)]);
+        device(&[(Unknown::GROUND, c), (c, Unknown::GROUND), (Unknown::GROUND, Unknown::GROUND)]);
+        device(&[(e, d), (d, e)]);
+        assert_eq!(layout.finish().connected, [Unknown::GROUND, a, b, Unknown::GROUND, d, d]);
+    }
+
+    #[test]
+    fn coupled_branches_are_not_connected() {
+        let mut layout = CircuitLayout::new();
+        let [a, b] = ["l1", "l2"].map(|name| layout.branch(name));
+        layout.entry(a, b);
+        layout.entry(b, a);
+        assert_eq!(layout.finish().connected, [Unknown::GROUND, a, b]);
     }
 
     #[test]

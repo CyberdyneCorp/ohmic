@@ -177,8 +177,8 @@ impl<'a> Member<'a> {
             return None;
         }
         self.active = false;
-        let Self { circuit, newton, conditions, solution, .. } = self;
-        let warning = floating::find(circuit, newton, conditions, solution);
+        let Self { circuit, conditions, solution, .. } = self;
+        let warning = floating::find(circuit, conditions, solution);
         Some(OperatingPoint { x: std::mem::take(&mut solution.x), warning })
     }
 }
