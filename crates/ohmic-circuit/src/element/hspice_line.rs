@@ -82,7 +82,7 @@ impl Elaborator {
     pub(super) fn modelled_u_line(&mut self, mut parts: Parts<'_>) -> Option<()> {
         const NAMES: Accepted = Accepted { numbers: &["l", "lumps"], ..NOTHING };
         let count = parts.args.positional.len();
-        if count < 5 || count % 2 == 0 {
+        if count < 5 || count.is_multiple_of(2) {
             self.too_short(&parts);
             return None;
         }
