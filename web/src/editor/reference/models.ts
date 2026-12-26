@@ -276,7 +276,8 @@ const STORAGE = `
   fall_delay 1n Further delay to 0
 `;
 
-export const MODELS: readonly ModelReference[] = [
+/** Models of elements with a letter of their own. */
+export const DEVICE_MODELS: readonly ModelReference[] = [
   { types: ["d"], title: "Junction diode", parameters: DIODE },
   { types: ["npn", "pnp"], title: "Bipolar transistor, Gummel-Poon", parameters: BIPOLAR },
   { types: ["njf", "pjf"], title: "JFET, Shichman-Hodges", parameters: JFET },
@@ -391,6 +392,10 @@ export const MODELS: readonly ModelReference[] = [
       tnom,tref - Temperature at which the parameters hold
     `),
   },
+];
+
+/** Models of `A` elements. */
+export const CODE_MODELS: readonly ModelReference[] = [
   {
     types: ["d_buffer", "d_inverter", "d_and", "d_nand", "d_or", "d_nor", "d_xor", "d_xnor"],
     title: "Digital gate",
@@ -755,6 +760,8 @@ export const MODELS: readonly ModelReference[] = [
     `),
   },
 ];
+
+export const MODELS: readonly ModelReference[] = [...DEVICE_MODELS, ...CODE_MODELS];
 
 const BY_TYPE = new Map(MODELS.flatMap((model) => model.types.map((type) => [type, model] as const)));
 

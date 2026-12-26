@@ -228,3 +228,30 @@ fn describe(plan: &Plan, report: &mut CheckReport) {
     };
     report.signals = unknowns.map(|info| signal(info.kind, &info.name)).collect();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `docs/library/web-pages.md` lists the defaults for whoever uses the module.
+    #[test]
+    fn the_documentation_has_the_default_limits() {
+        let page = include_str!("../../../docs/library/web-pages.md");
+        let written = |name: &str| {
+            let row =
+                page.lines().find(|line| line.starts_with(&format!("| `{name}` | "))).unwrap();
+            row.split(" | ").nth(1).unwrap().replace(',', "").parse::<usize>().unwrap()
+        };
+        let Limits { elements, unknowns, sweep_points, analysis_points, values } =
+            Limits::default();
+        for (name, value) in [
+            ("elements", elements),
+            ("unknowns", unknowns),
+            ("sweepPoints", sweep_points),
+            ("analysisPoints", analysis_points),
+            ("values", values),
+        ] {
+            assert_eq!(written(name), value, "{name}");
+        }
+    }
+}

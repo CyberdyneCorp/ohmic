@@ -81,6 +81,21 @@ impl Signal {
     /// `v(gnd)` are zero, a bare node name is its voltage, and `v1#branch` is
     /// `i(v1)`. `vm vdb vp vr vi`, the same with `i`, and `mag db ph re im`
     /// around a signal need a complex table. The error is a sentence.
+    ///
+    /// ```
+    /// # use ohmic_results::{Quantity, Table, TableInfo, Variable};
+    /// use ohmic_results::Signal;
+    ///
+    /// # let names = ["time", "v(a)", "v(b)"];
+    /// # let variables = names.map(|n| Variable { name: n.to_owned(), quantity: Quantity::Other });
+    /// # let (title, variables) = (String::new(), variables.to_vec());
+    /// # let info = TableInfo { analysis: "tran", title, complex: false, variables };
+    /// # let table = Table { info, columns: vec![vec![0.0], vec![5.0], vec![2.0]], complete: true };
+    /// let difference = Signal::resolve(&table.info, "v(a,b)")?;
+    /// assert_eq!(difference.values(&table), [3.0]);
+    /// assert!(Signal::resolve(&table.info, "v(c)").is_err());
+    /// # Ok::<(), String>(())
+    /// ```
     pub fn resolve(info: &TableInfo, name: &str) -> Result<Self, String> {
         let wanted = normalize(name);
         if wanted.is_empty() {

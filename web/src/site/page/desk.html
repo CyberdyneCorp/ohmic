@@ -9,7 +9,7 @@
     <figcaption>
       <h3>Terminal interface</h3>
       <p><code>ohmic tui</code> opens a netlist beside its results. F5 simulates; the mouse, or a few keys, zoom, move cursors and switch panes. This is its real output for <code>examples/rectifier.cir</code>, recorded and drawn as text.</p>
-      <p><a href="https://github.com/CyberdyneCorp/ohmic/blob/main/docs/guide/terminal-interface.md">All its keys</a></p>
+      <p><a href="docs/guide/terminal-interface/">All its keys</a></p>
     </figcaption>
   </figure>
 
@@ -17,7 +17,7 @@
     <div>
       <h3>Scripts</h3>
       <p>A netlist can carry a <code>.control</code> script in the command language of ngspice: loops, conditions, vectors, functions, plots in memory, files. This one tries three loads.</p>
-      <p><a href="https://github.com/CyberdyneCorp/ohmic/blob/main/docs/guide/scripts.md">Commands and rules</a></p>
+      <p><a href="docs/guide/scripts/">Commands and rules</a></p>
     </div>
     <pre class="deck" data-deck tabindex="0" aria-label="Netlist with a script"><!-- @text examples/script_load_sweep.cir from=V1 --></pre>
     <pre class="shell" tabindex="0" aria-label="Recorded output"><code><b>$ ohmic run examples/script_load_sweep.cir</b>
@@ -30,7 +30,7 @@
       <h3>Simulation server</h3>
       <p><code>ohmic serve</code> runs netlists that other programs send over HTTP: as jobs with progress, live rows, and results as JSON, CSV or raw files. It treats every netlist as if a stranger wrote it, with limits on time, size and memory, and access to no files but those you name.</p>
       <p>Recorded from a real server: a job, its state, its measurement and a few of its rows.</p>
-      <p><a href="https://github.com/CyberdyneCorp/ohmic/blob/main/docs/guide/server.md">Requests and limits</a></p>
+      <p><a href="docs/guide/server/">Requests and limits</a></p>
     </div>
   </div>
 
@@ -39,7 +39,7 @@
       <h3>Compiled Verilog-A models</h3>
       <p>A build with <code>--features osdi</code> loads device models that OpenVAF compiled from Verilog-A, through the OSDI interface 0.3 or 0.4, and uses them in every analysis.</p>
       <p>This part is new. It is tested with small models written for that purpose, which ngspice loads with the same results, but not yet with files made by OpenVAF. Such a file is a native program with your rights, so load only what you trust.</p>
-      <p><a href="https://github.com/CyberdyneCorp/ohmic/blob/main/docs/guide/compiled-models.md">Use and limits</a></p>
+      <p><a href="docs/guide/compiled-models/">Use and limits</a></p>
     </div>
     <pre class="deck" data-deck tabindex="0" aria-label="Netlist with a compiled model">Resistor from Verilog-A
 .osdi "models/my_resistor.osdi"

@@ -17,4 +17,7 @@ Ohmic simulates electronic circuits described by SPICE netlists.
 13. [Netlists for HSPICE, PSpice and LTspice](dialects.md)
 14. [Differences from ngspice](differences-from-ngspice.md)
 
+The [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/) has every statement, element, model and option in short, to look up.
+Who is new to SPICE starts with the [tutorial](../tutorial/README.md).
+
 The [examples](../../examples) are small netlists that state the result to expect and why.
