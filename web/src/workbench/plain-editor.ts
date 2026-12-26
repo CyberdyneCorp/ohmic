@@ -7,7 +7,7 @@ import { Emitter } from "../emitter";
 export const mountPlainEditor: Mount<EditorOptions, EditorHandle> = (element, options) => {
   const events = new Emitter<EditorEvents>();
   let { files } = options.document;
-  const text = h("textarea");
+  const text = h("textarea", { class: "plain" });
   text.value = options.document.text;
   const getDocument = () => ({ text: text.value, files });
   text.addEventListener("input", () => events.emit("change", getDocument()));

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expectGoodPage, open, run, scope as pane, setNetlist, show, status } from "./helpers";
 
 const CLIPPED = `Clipped sine
 V1 in 0 sin(0 5 1k)
@@ -26,13 +26,12 @@ C2 out 0 15.9p
 `;
 
 async function simulate(page: Page, text: string): Promise<Locator> {
-  await page.goto("./");
-  await page.getByRole("tab", { name: "Netlist" }).click();
-  await page.getByRole("textbox", { name: "Netlist" }).fill(text);
-  await page.getByRole("button", { name: "Run", exact: true }).click();
-  const status = page.getByRole("region", { name: "Readings" }).getByRole("status");
-  await expect(status).toHaveText("Finished");
-  return page.getByRole("region", { name: "Oscilloscope" });
+  await open(page);
+  await setNetlist(page, text);
+  await run(page);
+  await expect(status(page)).toHaveText("Finished");
+  await show(page, "Oscilloscope");
+  return pane(page);
 }
 
 const press = (scope: Locator, name: string) =>
@@ -170,9 +169,6 @@ test("every view fits and passes the accessibility rules", async ({ page }) => {
   for (const view of ["Time", "Spectrum", "Spectrogram", "XY"]) {
     await press(scope, view);
     await expect(scope.locator("canvas")).toHaveAttribute("aria-label", new RegExp(view));
-    const width = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-    expect(width).toBeLessThanOrEqual(0);
-    const { violations } = await new AxeBuilder({ page }).include(".workbench-scope").analyze();
-    expect(violations.map(({ id, nodes }) => [view, id, nodes.map(({ html }) => html)])).toEqual([]);
+    await expectGoodPage(page);
   }
 });

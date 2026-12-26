@@ -197,6 +197,7 @@ describe("problems", () => {
     expect(generateNetlist(emptySchematic())).toEqual({
       text: "Untitled circuit\n\n\n.end\n",
       nodes: {},
+      origins: [null, null],
       problems: [],
     });
   });

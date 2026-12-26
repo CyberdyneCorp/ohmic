@@ -35,7 +35,9 @@ export class Menu {
     this.#button.setAttribute("aria-expanded", String(isOpen));
     this.#list.hidden = !isOpen;
     this.#list.replaceChildren(...(isOpen ? this.#items().map((item) => this.#row(item)) : []));
-    if (isOpen) this.#buttons()[0]?.focus();
+    if (!isOpen) return;
+    this.#buttons()[0]?.focus();
+    this.#list.scrollIntoView({ block: "nearest" });
   }
 
   #row({ label, key, action }: MenuItem): HTMLElement {

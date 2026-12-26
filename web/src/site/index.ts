@@ -4,7 +4,7 @@
  * simulator, which loads when somebody opens it.
  */
 
-import type { Mount, NetlistDocument, SiteHandle, SiteOptions } from "../contracts";
+import type { Circuit, Mount, SiteHandle, SiteOptions } from "../contracts";
 import { mountDemos } from "./demos";
 import { SimulationQueue } from "./demos/queue";
 import { parseRoute } from "./router";
@@ -19,7 +19,7 @@ export const mountSite: Mount<SiteOptions, SiteHandle> = (element, { simulator, 
   const page = element.querySelector<HTMLElement>("#page") ?? element;
   let view: Promise<SimulatorView> | null = null;
   /** What a link on the page wants to open, on its way to the simulator. */
-  let chosen: NetlistDocument | null = null;
+  let chosen: Circuit | null = null;
 
   const openView = async () => {
     const { SimulatorView } = await import("./simulator");
@@ -41,11 +41,11 @@ export const mountSite: Mount<SiteOptions, SiteHandle> = (element, { simulator, 
       return;
     }
     queue.pause();
-    const netlist = chosen;
+    const circuit = chosen;
     chosen = null;
     view ??= openView();
     const opened = await view;
-    if (netlist) await opened.open({ kind: "netlist", netlist });
+    if (circuit) await opened.open(circuit);
     else await opened.follow(route.options);
   };
 
@@ -54,7 +54,7 @@ export const mountSite: Mount<SiteOptions, SiteHandle> = (element, { simulator, 
   mountDemos(page, {
     queue,
     open: (netlist) => {
-      chosen = netlist;
+      chosen = { kind: "netlist", netlist };
     },
     onDestroy: (end) => endings.push(end),
   });

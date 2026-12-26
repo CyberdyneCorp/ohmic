@@ -2,6 +2,7 @@
 
 import type { SchematicDocument } from "../../contracts";
 import { emptySchematic } from "../../contracts";
+import { createDialog, entryList, keyTable } from "../../dialog";
 import { h } from "../../dom";
 import { SCHEMATIC_EXAMPLES } from "../examples";
 import { ReadError, parseSchematic } from "../model/read";
@@ -11,27 +12,9 @@ import { PART_KEYS } from "./bin";
 
 const MOST_BYTES = 5_000_000;
 
-function createDialog(title: string, ...content: HTMLElement[]): HTMLDialogElement {
-  const close = h("button", { class: "button", type: "button" }, "Close");
-  const heading = h("div", { class: "sch-dialog-head" }, h("h2", {}, title), close);
-  const dialog = h("dialog", { class: "sch-dialog", "aria-label": title }, heading, ...content);
-  close.addEventListener("click", () => dialog.close());
-  dialog.addEventListener("click", (event) => {
-    // A click on the backdrop has the dialog itself as its target.
-    if (event.target === dialog) dialog.close();
-  });
-  return dialog;
-}
-
 export interface DrawingsActions {
   current(): SchematicDocument;
   open(document: SchematicDocument): void;
-}
-
-function entry(title: string, about: string, open: () => void): HTMLElement {
-  const button = h("button", { class: "sch-entry", type: "button" }, h("strong", {}, title), about);
-  button.addEventListener("click", open);
-  return h("li", {}, button);
 }
 
 export function createDrawings({ current, open }: DrawingsActions): {
@@ -70,20 +53,20 @@ export function createDrawings({ current, open }: DrawingsActions): {
     action("Save to a file", () => save(current())),
     file,
   );
-  const examples = SCHEMATIC_EXAMPLES.map(({ document, about }) =>
-    entry(document.title, about, () => choose(document)),
-  );
-  const list = h("ul", { class: "sch-entries" }, ...examples);
+  const examples = SCHEMATIC_EXAMPLES.map(({ document, about }) => ({
+    ...{ title: document.title, about, choose: () => choose(document) },
+  }));
+  const list = entryList(examples);
   const dialog = createDialog("Drawings", actions, message, recent, h("h3", {}, "Examples"), list);
   const showRecent = () => {
     const drafts = loadDrafts().map(({ document, saved }) => {
       const parts = document.components.length;
       const about = `${new Date(saved).toLocaleString()}, ${parts} ${parts === 1 ? "part" : "parts"}`;
-      return entry(document.title, about, () => choose(document));
+      return { title: document.title, about, choose: () => choose(document) };
     });
     const title = h("h3", {}, "Yours, saved in this browser");
     recent.replaceChildren(
-      ...(drafts.length > 0 ? [title, h("ul", { class: "sch-entries" }, ...drafts)] : []),
+      ...(drafts.length > 0 ? [title, entryList(drafts)] : []),
     );
   };
   return {
@@ -145,18 +128,12 @@ export function createHelp(): HTMLDialogElement {
     const key = PART_KEYS[kind];
     return key ? [[key, title]] : [];
   });
-  const table = (rows: [string, string][]) =>
-    h(
-      "dl",
-      { class: "sch-keys" },
-      ...rows.map(([keys, action]) => h("div", {}, h("dt", {}, keys), h("dd", {}, action))),
-    );
   return createDialog(
     "Drawing circuits",
     h("ul", { class: "sch-notes" }, ...NOTES.map((note) => h("li", {}, note))),
     h("h3", {}, "Keys on the sheet"),
-    table(EDITING),
+    keyTable(EDITING),
     h("h3", {}, "Keys for parts"),
-    table(parts),
+    keyTable(parts),
   );
 }

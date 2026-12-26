@@ -47,13 +47,13 @@ test("quotes are doubled", () => {
   expect(tableCsv({ title: "", head: ['a"b'], rows: [["1,2"]] })).toBe('"a""b"\n"1,2"\n');
 });
 
-test("messages of included files lead there too", async () => {
+test("messages lead to their place", async () => {
   const places: unknown[] = [];
-  const panel = new Readings((place) => places.push(place));
+  const panel = new Readings((place) => [{ text: "There", follow: () => places.push(place) }]);
   const place = { file: "a.lib", from: 1, to: 2, line: 3, column: 1 };
   const diagnostic = { severity: "error", code: "E1", message: "no", hint: null, place } as const;
   panel.show({ ...(await loadFixture("failed")), diagnostics: [diagnostic] });
-  const button = [...panel.element.querySelectorAll("button")].find((b) => b.textContent === "a.lib, line 3");
+  const button = [...panel.element.querySelectorAll("button")].find((b) => b.textContent === "There");
   button?.click();
   expect(places).toEqual([place]);
 });

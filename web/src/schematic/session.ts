@@ -156,6 +156,15 @@ export class Session {
     this.#view();
   }
 
+  /** Selects a component and goes there. */
+  show(id: string): void {
+    const component = this.document.components.find((one) => one.id === id);
+    if (!component) return;
+    this.setTool({ kind: "select" });
+    this.#cursor = centreOf(component);
+    this.select([id]);
+  }
+
   toggle(id: string): void {
     const next = new Set(this.#selection);
     if (!next.delete(id)) next.add(id);
@@ -174,8 +183,7 @@ export class Session {
     const from = index < 0 && by < 0 ? 0 : index;
     const next = components[(from + by + components.length) % components.length];
     if (!next) return;
-    this.#cursor = centreOf(next);
-    this.select([next.id]);
+    this.show(next.id);
   }
 
   // Tools

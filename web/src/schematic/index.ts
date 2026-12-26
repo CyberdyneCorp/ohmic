@@ -8,6 +8,7 @@ import type {
   SchematicEvents,
   SchematicHandle,
   SchematicOptions,
+  SchematicProblem,
 } from "../contracts";
 import { h } from "../dom";
 import { Emitter } from "../emitter";
@@ -23,6 +24,7 @@ import { createDrawings, createHelp } from "./view/dialogs";
 import { Inspector } from "./view/inspector";
 import { listenToKeys } from "./view/keyboard";
 import { PointerInput } from "./view/pointer";
+import type { Viewport } from "./view/viewport";
 import { createToolbar, iconButton, type Toolbar } from "./view/toolbar";
 import "./schematic.css";
 
@@ -60,11 +62,13 @@ class SchematicEditor implements SchematicHandle {
   #circuit: Circuit;
   #netlist: GeneratedNetlist;
   #operating: OperatingValue[] = [];
+  /** From the simulator, about the drawing as it is now. */
+  #reported: SchematicProblem[] = [];
   #draft = newDraftId();
   #timer: ReturnType<typeof setTimeout> | null = null;
   #frame: number | null = null;
-  /** The whole drawing should be shown as soon as the sheet has a size. */
-  #wantsFit = true;
+  /** Where the drawing was after it was last fitted. While it is still there, it follows the size. */
+  #fitted: Viewport["transform"] | null = null;
   #byKeyboard = false;
 
   constructor(element: HTMLElement, options: SchematicOptions) {
@@ -79,11 +83,7 @@ class SchematicEditor implements SchematicHandle {
       open: (document) => this.#openByUser(document),
     });
     const help = createHelp();
-    const run = () => this.#events.emit("run", undefined);
-    this.#toolbar = createToolbar(this.#session, {
-      drawings: () => drawings.show(),
-      run,
-    });
+    this.#toolbar = createToolbar(this.#session, () => drawings.show());
     this.#root = h(
       "div",
       { class: "sch" },
@@ -103,7 +103,7 @@ class SchematicEditor implements SchematicHandle {
     );
     element.replaceChildren(this.#root);
     listenToKeys(this.#canvas.element, this.#session, {
-      run,
+      run: () => this.#events.emit("run", undefined),
       help: () => help.showModal(),
       fit: () => this.#fit(),
       zoom: (factor) => this.#zoom(factor),
@@ -113,7 +113,7 @@ class SchematicEditor implements SchematicHandle {
       holdSpace: (held) => this.#pointer.holdSpace(held),
     });
     this.#listen();
-    this.#resize = new ResizeObserver(() => this.#wantsFit && this.#fit());
+    this.#resize = new ResizeObserver(() => this.#fitAgain());
     this.#resize.observe(this.#canvas.element);
     window.addEventListener("pagehide", this.#saveNow);
     this.#fit();
@@ -134,7 +134,7 @@ class SchematicEditor implements SchematicHandle {
   setDocument(document: SchematicDocument): void {
     this.#saveNow();
     this.#draft = newDraftId();
-    this.#operating = [];
+    this.#forgetResults();
     this.#session.open(completed(document));
     this.#read();
     this.#fit();
@@ -147,6 +147,19 @@ class SchematicEditor implements SchematicHandle {
   setOperatingPoint(values: OperatingValue[]): void {
     this.#operating = values;
     this.#refreshSoon();
+  }
+
+  setProblems(problems: SchematicProblem[]): void {
+    this.#reported = problems;
+    this.#refreshSoon();
+  }
+
+  reveal(component: string): void {
+    this.#session.show(component);
+    this.#canvas.element.focus({ preventScroll: true });
+    this.#followCursor();
+    this.#refresh();
+    this.#inspector.element.scrollIntoView({ block: "nearest" });
   }
 
   destroy(): void {
@@ -167,11 +180,11 @@ class SchematicEditor implements SchematicHandle {
     });
     events.on("probe", (signal) => this.#events.emit("probe", { signal }));
     events.on("edit", () => {
-      this.#operating = [];
+      this.#forgetResults();
       this.#read();
       this.#saveSoon();
       const { document } = this.#session;
-      this.#events.emit("change", { document, netlist: this.#netlist });
+      this.#events.emit("change", { document, netlist: this.#netlist, isOther: false });
     });
     for (const type of ["pointerdown", "pointermove"] as const) {
       this.#canvas.element.addEventListener(type, () => {
@@ -189,7 +202,7 @@ class SchematicEditor implements SchematicHandle {
   #openByUser(document: SchematicDocument): void {
     this.setDocument(document);
     const { document: opened } = this.#session;
-    this.#events.emit("change", { document: opened, netlist: this.#netlist });
+    this.#events.emit("change", { document: opened, netlist: this.#netlist, isOther: true });
     this.#canvas.element.focus({ preventScroll: true });
   }
 
@@ -268,8 +281,15 @@ class SchematicEditor implements SchematicHandle {
   }
 
   #fit(): void {
-    this.#wantsFit = this.#canvas.element.clientWidth === 0;
     this.#canvas.fit(this.#circuit);
+    this.#fitted = { ...this.#canvas.viewport.transform };
+  }
+
+  /** Fits again after a change of size, unless somebody moved or zoomed the drawing. */
+  #fitAgain(): void {
+    const { x, y, scale } = this.#canvas.viewport.transform;
+    const { x: left, y: top, scale: size } = this.#fitted ?? { x, y, scale };
+    if (x === left && y === top && scale === size) this.#fit();
   }
 
   #zoom(factor: number): void {
@@ -304,6 +324,18 @@ class SchematicEditor implements SchematicHandle {
     session.select(hit ? [hit.id] : []);
   }
 
+  #forgetResults(): void {
+    this.#operating = [];
+    this.#reported = [];
+  }
+
+  /** What is wrong with the drawing, and what only the simulator noticed. */
+  get #problems(): SchematicProblem[] {
+    const { problems } = this.#netlist;
+    const known = new Set(problems.map(({ component }) => component));
+    return [...problems, ...this.#reported.filter(({ component }) => !known.has(component))];
+  }
+
   #read(): void {
     this.#circuit = readCircuit(this.#session.document);
     this.#netlist = netlistOf(this.#circuit);
@@ -320,7 +352,7 @@ class SchematicEditor implements SchematicHandle {
     const session = this.#session;
     const isDragged = session.visible !== session.document;
     const circuit = isDragged ? readCircuit(session.visible) : this.#circuit;
-    const problems = isDragged ? [] : this.#netlist.problems;
+    const problems = isDragged ? [] : this.#problems;
     this.#canvas.draw(circuit, problems, session.selection, this.#operating);
     const { tool } = session;
     const isSeen = this.#pointer.isOver || this.#byKeyboard;
@@ -332,7 +364,7 @@ class SchematicEditor implements SchematicHandle {
     });
     this.#canvas.element.dataset["tool"] = tool.kind;
     this.#toolbar.refresh();
-    this.#inspector.refresh(this.#netlist.problems);
+    this.#inspector.refresh(this.#problems);
     const hint = isDragged && session.rewires ? REWIRES : hintFor(tool, session.document);
     this.#hint.classList.toggle("warning", hint === REWIRES);
     if (this.#hint.textContent !== hint) this.#hint.textContent = hint;

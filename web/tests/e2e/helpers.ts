@@ -17,11 +17,33 @@ export async function open(page: Page, address = "./#/simulator"): Promise<() =>
   return () => expect(problems).toEqual([]);
 }
 
-/** In a narrow window, tabs show one part at a time. */
+/** Brings a part into view: tabs in a narrow window, panes that open in a wide one. */
 export async function show(page: Page, part: string): Promise<void> {
+  await loaded(page);
+  const tab = page.getByRole("tab", { name: part, exact: true });
+  if (await tab.isVisible()) return tab.click();
+  const pane = page.locator(".pane-fold").getByText(part, { exact: true });
+  if ((await pane.getAttribute("aria-expanded")) === "false") await pane.click();
+}
+
+/** The first circuit is there and its simulation is over. */
+export async function loaded(page: Page): Promise<void> {
   await expect(page.getByRole("button", { name: "Run the circuit" })).toBeEnabled();
-  const tab = page.getByRole("tab", { name: part });
-  if (await tab.isVisible()) await tab.click();
+  await expect(page.locator(".tools .lamp")).not.toHaveText("Loading");
+  await expect(page.locator(".sch-part, .cm-line:not(:empty)").first()).toBeAttached();
+}
+
+/** The netlist as text. Lines outside the window are not in the page, so it has to be short. */
+export async function netlist(page: Page): Promise<string> {
+  const lines = await page.locator(".cm-line").allTextContents();
+  return lines.join("\n");
+}
+
+/** Opens an example of the tool bar. */
+export async function openExample(page: Page, name: string): Promise<void> {
+  await loaded(page);
+  await page.locator(".tools").getByRole("button", { name: "Examples" }).click();
+  await page.getByRole("dialog", { name: "Examples" }).getByRole("button", { name }).first().click();
 }
 
 export async function setNetlist(page: Page, text: string): Promise<void> {
@@ -30,6 +52,8 @@ export async function setNetlist(page: Page, text: string): Promise<void> {
 }
 
 export const run = (page: Page) => page.getByRole("button", { name: "Run the circuit" }).click();
+export const lamp = (page: Page) => page.locator(".tools .lamp");
+export const scope = (page: Page) => page.locator('[data-pane="scope"]');
 export const readings = (page: Page) => page.locator(".readings");
 export const status = (page: Page) => readings(page).locator("[role=status]");
 

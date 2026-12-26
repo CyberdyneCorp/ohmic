@@ -1,19 +1,25 @@
 /**
- * The bench: puts the schematic, the netlist and the oscilloscope side by side
- * and connects them with the simulator.
+ * The bench: connects the schematic, the netlist, the oscilloscope and the
+ * readings with the simulator.
  *
- * The netlist is what runs. While it is as the drawing gave it, it follows the
- * drawing. Once somebody edits it, changes of the drawing no longer replace it
- * by themselves: a notice offers that instead, so no text is ever lost.
+ * The netlist is what runs. It follows the drawing while its text is the one
+ * that the drawing gives. Once somebody edits it, changes of the drawing no
+ * longer replace it: a note offers that instead, so no text is ever lost.
  */
 
 import type {
+  BenchStatus,
+  CheckReport,
   Circuit,
+  Diagnostic,
   EditorHandle,
   GeneratedNetlist,
-  Mount,
   NetlistDocument,
+  Place,
+  RunOptions,
+  SchematicEvents,
   SchematicHandle,
+  SchematicProblem,
   ScopeHandle,
   SimulationResult,
   WorkbenchEvents,
@@ -24,61 +30,55 @@ import type {
 import { EMPTY_NETLIST, emptySchematic, operatingPoint } from "../contracts";
 import { h } from "../dom";
 import { Emitter } from "../emitter";
-import { Readings } from "./readings";
-import { Tabs } from "./tabs";
+import { Live } from "./live";
+import { type Link, Readings } from "./readings";
+import { statusOf } from "./status";
 import "./workbench.css";
 
-/** Milliseconds without typing after which the netlist is checked. */
-const CHECK_DELAY = 250;
+/** Milliseconds without a change after which the netlist is checked, and run again. */
+const CHECK_DELAY = 300;
+/** Milliseconds for which a simulation that started by itself leaves the old results. */
+const QUIET = 300;
 
-export const mountWorkbench: Mount<WorkbenchOptions, WorkbenchHandle> = (element, options) =>
-  new Workbench(element, options);
-
-/** The circuit in tabs, beside the oscilloscope and above the readings. */
-function simplePanes(root: HTMLElement): WorkbenchPanes {
-  const tabs = new Tabs("Circuit", { schematic: "Schematic", netlist: "Netlist" });
-  const circuit = h("section", { class: "workbench-circuit", "aria-label": "Circuit" }, tabs.element);
-  const scope = h("section", { class: "workbench-scope", "aria-label": "Oscilloscope" });
-  const readings = h("div", { class: "workbench-readings" });
-  root.append(circuit, scope, readings);
-  return {
-    schematic: tabs.panel("schematic"),
-    netlist: tabs.panel("netlist"),
-    scope,
-    readings,
-    show: (name) => {
-      if (name === "schematic" || name === "netlist") tabs.select(name);
-    },
-  };
-}
+/** Unlike the other parts, it fills several places: the panes in its options. */
+export const mountWorkbench = (options: WorkbenchOptions): WorkbenchHandle => new Workbench(options);
 
 class Workbench implements WorkbenchHandle {
   readonly #events = new Emitter<WorkbenchEvents>();
   readonly #options: WorkbenchOptions;
-  readonly #root: HTMLElement;
   readonly #panes: WorkbenchPanes;
-  readonly #readings = new Readings((place) => {
-    this.#panes.show("netlist");
-    this.#editor.reveal(place);
-  });
-  readonly #notice = h("div", { class: "workbench-notice", role: "status" });
+  readonly #readings = new Readings((place) => this.#linksTo(place));
+  readonly #drawingNote = h("div", { class: "workbench-note", role: "status" });
+  readonly #netlistNote = h("div", { class: "workbench-note", role: "status" });
   readonly #schematic: SchematicHandle;
   readonly #editor: EditorHandle;
   readonly #scope: ScopeHandle;
-  /** The netlist that the drawing gave, while the text is still the same. */
-  #drawn: string | null = null;
-  #timer: ReturnType<typeof setTimeout> | null = null;
+  readonly #live = new Live();
 
-  constructor(element: HTMLElement, options: WorkbenchOptions) {
+  /** Whether the netlist is the one of the drawing. */
+  #follows = false;
+  /** Whether somebody changed the netlist by hand. */
+  #isEdited = false;
+  /** Counts the changes of the netlist and its files. */
+  #version = 0;
+  /** The version that ran last, and its simulation. */
+  #ran = -1;
+  #run = 0;
+  #isRunning = false;
+  #result: SimulationResult | null = null;
+  #timer: ReturnType<typeof setTimeout> | null = null;
+  #limit: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(options: WorkbenchOptions) {
     this.#options = options;
-    this.#root = h("div", { class: "workbench panel" });
-    this.#panes = options.panes ?? simplePanes(this.#root);
-    if (!options.panes) element.replaceChildren(this.#root);
-    const drawing = h("div", { class: "workbench-drawing" });
-    this.#panes.schematic.replaceChildren(this.#notice, drawing);
+    this.#panes = options.panes;
+    const drawing = h("div", { class: "workbench-part" });
+    const netlist = h("div", { class: "workbench-part" });
+    this.#panes.schematic.replaceChildren(this.#drawingNote, drawing);
+    this.#panes.netlist.replaceChildren(this.#netlistNote, netlist);
     this.#panes.readings.replaceChildren(this.#readings.element);
     this.#schematic = options.mountSchematic(drawing, { document: emptySchematic() });
-    this.#editor = options.mountEditor(this.#panes.netlist, { document: EMPTY_NETLIST });
+    this.#editor = options.mountEditor(netlist, { document: EMPTY_NETLIST });
     this.#scope = options.mountScope(this.#panes.scope, {});
     this.#connect();
   }
@@ -91,121 +91,267 @@ class Workbench implements WorkbenchHandle {
   }
 
   getCircuit(): Circuit {
-    if (this.#drawn !== null) {
-      return { kind: "schematic", schematic: this.#schematic.getDocument() };
-    }
-    return { kind: "netlist", netlist: this.#editor.getDocument() };
+    const schematic = this.#schematic.getDocument();
+    const netlist = this.#editor.getDocument();
+    if (this.#follows) return { kind: "schematic", schematic, files: netlist.files };
+    const circuit: Circuit = { kind: "netlist", netlist };
+    if (this.#isEdited) circuit.isEdited = true;
+    return this.#hasDrawing ? { ...circuit, schematic } : circuit;
   }
 
   getNetlist(): NetlistDocument {
     return this.#editor.getDocument();
   }
 
-  open(circuit: Circuit, { run = false } = {}): void {
-    this.stop();
-    this.#scope.setResult(null);
-    this.#readings.clear();
-    if (circuit.kind === "schematic") {
-      this.#schematic.setDocument(circuit.schematic);
-      this.#takeDrawing(this.#schematic.getNetlist());
-    } else {
-      this.#schematic.setDocument(emptySchematic());
-      this.#drawn = null;
-      this.#setNetlist(circuit.netlist);
-    }
-    this.#notice.replaceChildren();
-    this.#panes.show(circuit.kind);
-    if (run) this.run();
+  hasEdits(): boolean {
+    return this.#isEdited;
   }
 
-  run(): void {
-    // The end of the simulation before must not look like the end of this one.
-    this.stop();
-    const netlist = this.#editor.getDocument();
-    const fromDrawing = this.#drawn !== null;
-    this.#setRunning(true);
-    this.#schematic.setOperatingPoint([]);
-    const show = (result: SimulationResult) => {
-      this.#scope.setResult(result);
-      this.#readings.show(result);
-      if (result.status === "running") return;
-      this.#setRunning(false);
-      this.#editor.setDiagnostics(result.diagnostics);
-      if (fromDrawing) this.#schematic.setOperatingPoint(operatingPoint(result));
-      this.#events.emit("result", result);
-    };
-    void this.#options.simulator.run({ netlist }, show);
+  open(circuit: Circuit, { run = false, ...options }: { run?: boolean } & RunOptions = {}): void {
+    this.#clear();
+    this.#schematic.setDocument(circuit.schematic ?? emptySchematic());
+    if (circuit.kind === "schematic") {
+      this.#follow(this.#schematic.getNetlist(), circuit.files ?? {});
+    } else {
+      this.#follows = false;
+      this.#isEdited = circuit.isEdited ?? false;
+      this.#setNetlist(circuit.netlist);
+    }
+    this.#showNotes();
+    this.#panes.show(circuit.kind);
+    if (run) this.run(options);
+  }
+
+  run({ atMost }: RunOptions = {}): void {
+    this.#start(false);
+    if (atMost === undefined) return;
+    this.#limit = setTimeout(() => {
+      this.stop();
+      const text = `Stopped after ${atMost / 1000} s. Press Run to let it finish.`;
+      this.#say({ state: "ready", text });
+    }, atMost);
   }
 
   stop(): void {
+    this.#live.halt();
     this.#options.simulator.stop();
+  }
+
+  setLive(isLive: boolean): void {
+    this.#live.isOn = isLive;
+    if (isLive && this.#ran !== this.#version) this.#checkSoon();
   }
 
   destroy(): void {
     this.stop();
-    if (this.#timer) clearTimeout(this.#timer);
+    for (const timer of [this.#timer, this.#limit]) if (timer) clearTimeout(timer);
     for (const part of [this.#schematic, this.#editor, this.#scope]) part.destroy();
     this.#events.clear();
-    this.#notice.remove();
-    this.#readings.element.remove();
-    this.#root.remove();
-  }
-
-  #setRunning(running: boolean): void {
-    this.#editor.setRunning(running);
-    this.#events.emit("running", running);
+    const { schematic, netlist, readings } = this.#panes;
+    for (const pane of [schematic, netlist, readings]) pane.replaceChildren();
   }
 
   #connect(): void {
-    this.#editor.on("change", (netlist) => {
-      if (netlist.text !== this.#drawn) this.#drawn = null;
-      this.#checkSoon();
-      this.#events.emit("change", this.getCircuit());
-    });
+    this.#editor.on("change", (netlist) => this.#edited(netlist));
     this.#editor.on("run", () => this.run());
-    this.#editor.on("stop", () => this.stop());
     this.#schematic.on("run", () => this.run());
     this.#schematic.on("probe", ({ signal }) => this.#scope.showSignal(signal));
-    this.#schematic.on("change", ({ netlist }) => {
-      if (this.#drawn === null) return this.#offer(netlist);
-      this.#takeDrawing(netlist);
-      this.#events.emit("change", this.getCircuit());
-    });
+    this.#schematic.on("change", (change) => this.#drawn(change));
   }
 
-  #takeDrawing(netlist: GeneratedNetlist): void {
-    this.#drawn = netlist.text;
-    this.#setNetlist({ text: netlist.text, files: this.#editor.getDocument().files });
-    this.#notice.replaceChildren(
-      ...netlist.problems.map(({ severity, message }) => h("p", { class: severity }, message)),
-    );
+  // The drawing and the netlist
+
+  get #hasDrawing(): boolean {
+    return this.#schematic.getDocument().components.length > 0;
   }
 
-  /** Asks before the drawing replaces a netlist that somebody edited. */
-  #offer(netlist: GeneratedNetlist): void {
-    const replace = h("button", { class: "button", type: "button" }, "Use the drawing");
-    replace.addEventListener("click", () => {
-      this.#takeDrawing(netlist);
-      this.#events.emit("change", this.getCircuit());
-    });
-    const text = "The netlist was edited by hand, so it no longer follows the drawing.";
-    this.#notice.replaceChildren(h("p", {}, text), replace);
+  #edited(netlist: NetlistDocument): void {
+    // Undoing every edit makes it follow the drawing again.
+    this.#follows = this.#hasDrawing && netlist.text === this.#schematic.getNetlist().text;
+    this.#isEdited = !this.#follows || Object.keys(netlist.files).length > 0;
+    this.#changed();
+  }
+
+  #drawn({ netlist, isOther }: SchematicEvents["change"]): void {
+    if (this.#follows || (isOther && !this.#isEdited)) {
+      if (isOther) this.#clear();
+      this.#follow(netlist, isOther ? {} : this.#editor.getDocument().files);
+    }
+    this.#showNotes();
+    this.#events.emit("change", this.getCircuit());
+  }
+
+  #changed(): void {
+    this.#version++;
+    this.#showNotes();
+    this.#checkSoon();
+    this.#events.emit("change", this.getCircuit());
+  }
+
+  #follow({ text }: GeneratedNetlist, files: Record<string, string>): void {
+    this.#follows = true;
+    this.#isEdited = false;
+    this.#setNetlist({ text, files });
   }
 
   #setNetlist(netlist: NetlistDocument): void {
     this.#editor.setDocument(netlist);
+    this.#version++;
     this.#checkSoon();
+  }
+
+  /** Says which of the two counts, and offers to go back to the drawing. */
+  #showNotes(): void {
+    const isApart = !this.#follows && this.#hasDrawing;
+    this.#drawingNote.replaceChildren(
+      ...(isApart ? this.#offer("The netlist was edited by hand, and it runs instead of this drawing.") : []),
+    );
+    const following = "This text comes from the drawing. Edits here do not change the drawing.";
+    const apart = "Edited by hand. This text runs, and the drawing does not show the edits.";
+    this.#netlistNote.replaceChildren(
+      ...(this.#follows ? [h("p", {}, following)] : isApart ? this.#offer(apart) : []),
+    );
+  }
+
+  #offer(text: string): HTMLElement[] {
+    const button = h("button", { class: "button", type: "button" }, "Use the drawing");
+    button.addEventListener("click", () => {
+      this.#follow(this.#schematic.getNetlist(), this.#editor.getDocument().files);
+      this.#showNotes();
+      this.#events.emit("change", this.getCircuit());
+      const kept = h("p", {}, "The drawing gives the netlist again. Your text is kept: see File, Restore.");
+      this.#netlistNote.replaceChildren(kept);
+    });
+    return [h("p", {}, text), button];
+  }
+
+  // Checking and running
+
+  /** Forgets everything about the circuit before. */
+  #clear(): void {
+    this.#run++;
+    this.stop();
+    this.#isRunning = false;
+    this.#result = null;
+    this.#scope.setResult(null);
+    this.#readings.clear();
+    this.#say({ state: "ready", text: "Ready" });
   }
 
   #checkSoon(): void {
     if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = setTimeout(async () => {
-      const netlist = this.#editor.getDocument();
-      const report = await this.#options.simulator.check({ netlist });
-      // The text may have changed since, and the places with it.
-      if (report && this.#editor.getDocument().text === netlist.text) {
-        this.#editor.setReport(report);
-      }
-    }, CHECK_DELAY);
+    this.#timer = setTimeout(() => void this.#check(), CHECK_DELAY);
   }
+
+  async #check(): Promise<void> {
+    const version = this.#version;
+    const report = await this.#options.simulator.check({ netlist: this.#editor.getDocument() });
+    // The text may have changed since, and the places with it.
+    if (!report || version !== this.#version) return;
+    this.#editor.setReport(report);
+    // A result that belongs to this text says more.
+    if (version === this.#ran) return;
+    this.#showProblems(report.diagnostics);
+    this.#readings.showMessages(report.diagnostics);
+    if (report.runnable && this.#live.isDue(performance.now())) this.#start(true);
+    else this.#sayChanged(report);
+  }
+
+  #sayChanged({ diagnostics }: CheckReport): void {
+    if (this.#isRunning) return;
+    const errors = diagnostics.filter(({ severity }) => severity === "error").length;
+    if (errors > 0) this.#say({ state: "error", text: errors === 1 ? "1 error" : `${errors} errors` });
+    else if (this.#result) this.#say({ state: "changed", text: "Changed. Press Run." });
+    else this.#say({ state: "ready", text: "Ready" });
+  }
+
+  #start(isByItself: boolean): void {
+    if (this.#limit) clearTimeout(this.#limit);
+    // The end of the simulation before must not look like the end of this one.
+    const run = ++this.#run;
+    const start = performance.now();
+    this.#options.simulator.stop();
+    this.#ran = this.#version;
+    this.#live.started(start);
+    this.#isRunning = true;
+    this.#editor.setRunning(true);
+    if (!isByItself) this.#say({ state: "running", text: "Running" });
+    const show = (result: SimulationResult) => {
+      if (run !== this.#run) return;
+      const time = performance.now() - start;
+      if (result.status !== "running") return this.#finish(result, time);
+      if (isByItself && time < QUIET) return;
+      this.#say({ state: "running", text: "Running" });
+      this.#scope.setResult(result);
+      this.#readings.show(result);
+    };
+    void this.#options.simulator.run({ netlist: this.#editor.getDocument() }, show);
+  }
+
+  #finish(result: SimulationResult, time: number): void {
+    if (this.#limit) clearTimeout(this.#limit);
+    this.#live.ended(performance.now());
+    this.#scope.setResult(result);
+    for (const signal of newlyRequested(result, this.#result)) this.#scope.showSignal(signal);
+    this.#result = result;
+    this.#isRunning = false;
+    this.#editor.setRunning(false);
+    this.#editor.setDiagnostics(result.diagnostics);
+    const isCurrent = this.#ran === this.#version;
+    this.#readings.show(result);
+    if (isCurrent) {
+      this.#showProblems(result.diagnostics);
+      if (this.#follows) this.#schematic.setOperatingPoint(operatingPoint(result));
+    }
+    this.#say(isCurrent ? statusOf(result, time) : { state: "changed", text: "Changed. Press Run." });
+    this.#events.emit("result", result);
+  }
+
+  #say(status: BenchStatus): void {
+    this.#events.emit("status", status);
+  }
+
+  // From messages to what they are about
+
+  /** The component that wrote the line of a message, while the netlist follows the drawing. */
+  #componentAt(place: Place | null): string | null {
+    if (!this.#follows || !place || place.file !== null) return null;
+    return this.#schematic.getNetlist().origins[place.line - 1] ?? null;
+  }
+
+  #showProblems(diagnostics: Diagnostic[]): void {
+    const problems = diagnostics.flatMap(({ severity, message, place }): SchematicProblem[] => {
+      const component = this.#componentAt(place);
+      return component === null ? [] : [{ severity, message, component }];
+    });
+    this.#schematic.setProblems(problems);
+  }
+
+  #linksTo(place: Place): Link[] {
+    const where = `${place.file ? `${place.file}, line` : "Line"} ${place.line}`;
+    const line: Link = {
+      text: where,
+      follow: () => {
+        this.#panes.show("netlist");
+        this.#editor.reveal(place);
+      },
+    };
+    const id = this.#componentAt(place);
+    const component = this.#schematic.getDocument().components.find((one) => one.id === id);
+    if (!component) return [line];
+    const follow = () => {
+      this.#panes.show("schematic");
+      this.#schematic.reveal(component.id);
+    };
+    return [{ text: component.name, follow }, line];
+  }
+}
+
+/** Signals that a probe or `.save` asks for since the last result. */
+function newlyRequested(result: SimulationResult, before: SimulationResult | null): string[] {
+  if (!before) return [];
+  const names = ({ sets }: SimulationResult) =>
+    new Set(sets.flatMap(({ waves }) => waves.filter(({ requested }) => requested).map(({ name }) => name)));
+  const known = names(before);
+  return [...names(result)].filter((name) => !known.has(name));
 }

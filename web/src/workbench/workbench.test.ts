@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { SchematicDocument, SimulationResult, Simulator, WorkbenchHandle } from "../contracts";
+import type {
+  BenchStatus,
+  CheckReport,
+  Diagnostic,
+  SchematicDocument,
+  SimulationResult,
+  Simulator,
+  WorkbenchHandle,
+} from "../contracts";
+import { h } from "../dom";
 import { loadFixture } from "../fixtures";
-import { mountSchematic } from "../schematic";
+import { mountSchematic, SCHEMATIC_EXAMPLES } from "../schematic";
 import { mountScope } from "../scope";
 import { mountWorkbench } from "./index";
 import { mountPlainEditor } from "./plain-editor";
@@ -11,106 +20,281 @@ const drawing: SchematicDocument = {
   title: "Load",
   components: [
     {
-      id: "a",
-      kind: "resistor",
-      name: "R1",
-      at: { x: 0, y: 0 },
-      rotation: 0,
-      mirrored: false,
-      values: { value: "1000" },
+      ...{ id: "a", kind: "resistor", name: "R1", at: { x: 0, y: 0 } },
+      ...{ rotation: 0, mirrored: false, values: { value: "1000" } },
     },
   ],
   wires: [],
   directives: ".op",
 };
+const divider = { kind: "netlist", netlist: { text: "Mine\nR1 a 0 5\n.op\n", files: {} } } as const;
+const fine: CheckReport = {
+  ...{ title: "", diagnostics: [], runnable: true, analyses: [], points: 1, signals: [], requested: [] },
+};
 
 let element: HTMLElement;
 let bench: WorkbenchHandle;
 let answer: SimulationResult;
+let report: CheckReport;
+let status: BenchStatus | null;
+let shown: string[];
+/** Gives the answer. Until then, the simulation runs. */
+let finish: (result?: SimulationResult) => void;
+let isSlow: boolean;
+
 const simulator = {
-  check: vi.fn(async () => null),
-  run: vi.fn(async (_request, onUpdate) => {
-    onUpdate?.(answer);
-    return answer;
+  check: vi.fn(async () => report),
+  run: vi.fn((_request, onUpdate) => {
+    const ending = new Promise<SimulationResult>((resolve) => {
+      finish = (result = answer) => {
+        finish = () => {};
+        onUpdate?.(result);
+        resolve(result);
+      };
+    });
+    if (!isSlow) finish();
+    return ending;
   }),
-  stop: vi.fn(),
+  stop: vi.fn(() => finish({ ...answer, status: "stopped" })),
   dispose: vi.fn(),
 } satisfies Simulator;
 
-const text = () => element.querySelector("textarea:not(.sch-directives)") as HTMLTextAreaElement;
-const press = (name: string) => {
-  const buttons = [...element.querySelectorAll("button")];
+const text = () => element.querySelector("textarea.plain") as HTMLTextAreaElement;
+const part = (name: string) => element.querySelector(`.${name}`) as HTMLElement;
+const press = (name: string, where = element) => {
+  const buttons = [...where.querySelectorAll("button")];
   const button = buttons.find((button) => button.textContent?.startsWith(name));
   if (!button) throw new Error(`no button ${name}`);
   button.click();
 };
-
-/** Changes the drawing, by its title. */
-function rename(title: string): void {
-  const input = element.querySelector('.sch input[name="title"]') as HTMLInputElement;
-  input.value = title;
-  input.dispatchEvent(new Event("input"));
-}
 
 function type(value: string): void {
   text().value = value;
   text().dispatchEvent(new Event("input"));
 }
 
+/** Changes the value of the only part. */
+function draw(value: string): void {
+  const canvas = element.querySelector(".sch-canvas");
+  canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "." }));
+  vi.advanceTimersByTime(50);
+  const field = element.querySelector<HTMLInputElement>('.sch [name="value"]');
+  if (!field) throw new Error("the part has no field");
+  field.value = value;
+  field.dispatchEvent(new Event("input"));
+}
+
+/** Long enough for a check and what follows it. */
+const pause = () => vi.advanceTimersByTimeAsync(400);
+
 beforeEach(async () => {
+  localStorage.clear();
+  answer = await loadFixture("failed");
   vi.useFakeTimers();
   vi.clearAllMocks();
-  answer = await loadFixture("failed");
-  element = document.createElement("div");
+  report = fine;
+  finish = () => {};
+  isSlow = false;
+  shown = [];
+  element = h("div");
   document.body.append(element);
-  bench = mountWorkbench(element, {
-    ...{ simulator, mountSchematic, mountScope },
-    mountEditor: mountPlainEditor,
+  const pane = (name: string) => {
+    const place = h("div", { class: name });
+    element.append(place);
+    return place;
+  };
+  bench = mountWorkbench({
+    ...{ simulator, mountSchematic, mountScope, mountEditor: mountPlainEditor },
+    panes: {
+      ...{ schematic: pane("schematic"), netlist: pane("netlist"), scope: pane("scope-pane") },
+      readings: pane("readings-pane"),
+      show: (name) => shown.push(name),
+    },
+  });
+  bench.on("status", (now) => {
+    status = now;
   });
 });
 
 afterEach(() => {
   bench.destroy();
-  expect(element.childElementCount).toBe(0);
+  for (const pane of element.children) expect(pane.childElementCount).toBe(0);
+  element.remove();
+  vi.useRealTimers();
 });
 
 test("the netlist follows the drawing until somebody edits it", () => {
   bench.open({ kind: "schematic", schematic: drawing });
-  expect(text().value).toContain("R1 r1_a r1_b 1000");
-  rename("Heavy load");
-  expect(text().value).toContain("Heavy load");
+  expect(part("netlist").textContent).toContain("Edits here do not change the drawing");
+  draw("2k");
+  expect(text().value).toContain("R1 r1_a r1_b 2k");
   expect(bench.getCircuit().kind).toBe("schematic");
+  expect(bench.hasEdits()).toBe(false);
+
   type("Mine\nR1 a 0 5\n.op\n");
-  expect(bench.getCircuit().kind).toBe("netlist");
-  rename("Light load");
+  expect(bench.hasEdits()).toBe(true);
+  draw("3k");
   expect(text().value).toContain("Mine");
+  expect(part("schematic").textContent).toContain("runs instead of this drawing");
+  // Both are kept, for links and for the next visit.
+  expect(bench.getCircuit()).toMatchObject({
+    ...{ kind: "netlist", netlist: { text: "Mine\nR1 a 0 5\n.op\n" }, isEdited: true },
+    schematic: { components: [{ values: { value: "3k" } }] },
+  });
+
   press("Use the drawing");
-  expect(text().value).toContain("Light load");
+  expect(text().value).toContain("R1 r1_a r1_b 3k");
   expect(bench.getCircuit().kind).toBe("schematic");
 });
 
-test("a netlist is checked once after typing", () => {
+test("undoing all edits makes the netlist follow the drawing again", () => {
+  bench.open({ kind: "schematic", schematic: drawing });
+  const before = text().value;
+  type(`${before}*`);
+  type(before);
+  expect(bench.hasEdits()).toBe(false);
+  draw("2k");
+  expect(text().value).toContain("2k");
+});
+
+test("drawing beside a netlist does not replace it, and opening a drawing does", () => {
+  bench.open(divider);
+  part("schematic").querySelector<HTMLElement>(".sch-canvas")?.dispatchEvent(new KeyboardEvent("keydown", { key: "g" }));
+  part("schematic").querySelector<HTMLElement>(".sch-canvas")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  expect(bench.getCircuit().schematic?.components).toHaveLength(1);
+  expect(text().value).toBe(divider.netlist.text);
+  const example = SCHEMATIC_EXAMPLES[0]?.document.title ?? "";
+  press(example, part("schematic"));
+  expect(text().value).toContain(example);
+
+  type("Mine");
+  press(example, part("schematic"));
+  expect(text().value).toBe("Mine");
+});
+
+test("a netlist is checked once after typing", async () => {
   type("a");
   type("ab");
-  vi.advanceTimersByTime(1000);
+  await pause();
   expect(simulator.check).toHaveBeenCalledTimes(1);
+  expect(simulator.run).not.toHaveBeenCalled();
+});
+
+test("a circuit that ran is simulated again after a change", async () => {
+  bench.open(divider, { run: true });
+  await pause();
+  expect(simulator.run).toHaveBeenCalledTimes(1);
+  type("Mine\nR1 a 0 6\n.op\n");
+  type("Mine\nR1 a 0 60\n.op\n");
+  await pause();
+  expect(simulator.run).toHaveBeenCalledTimes(2);
+  expect(simulator.run.mock.lastCall?.[0].netlist.text).toContain("60");
+
+  report = { ...fine, runnable: false, diagnostics: [message(2)] };
+  type("Mine\nR1 a 0 x\n.op\n");
+  await pause();
+  expect(status).toEqual({ state: "error", text: "1 error" });
+  expect(part("readings-pane").textContent).toContain("is wrong");
+  report = fine;
+  bench.setLive(false);
+  type("Mine\nR1 a 0 7\n.op\n");
+  await pause();
+  expect(status?.state).toBe("changed");
+  expect(simulator.run).toHaveBeenCalledTimes(2);
+  bench.setLive(true);
+  await pause();
+  expect(simulator.run).toHaveBeenCalledTimes(3);
+});
+
+test("a long simulation goes on when the circuit changes, and can be stopped", async () => {
+  isSlow = true;
+  bench.open(divider, { run: true });
+  await vi.advanceTimersByTimeAsync(3000);
+  type("Mine\nR1 a 0 6\n.op\n");
+  await pause();
+  expect(simulator.run).toHaveBeenCalledTimes(1);
+  expect(status?.state).toBe("running");
+  bench.stop();
+  expect(status?.state).toBe("changed");
+  type("Mine\nR1 a 0 8\n.op\n");
+  await pause();
+  expect(simulator.run).toHaveBeenCalledTimes(1);
+});
+
+test("a simulation with a limit is stopped, and says so", async () => {
+  isSlow = true;
+  bench.open(divider, { run: true, atMost: 5000 });
+  await vi.advanceTimersByTimeAsync(5100);
+  expect(status).toMatchObject({ state: "ready", text: expect.stringContaining("Stopped after 5 s") });
+});
+
+test("the end of an older simulation does not count", () => {
+  isSlow = true;
+  const results = vi.fn();
+  bench.on("result", results);
+  bench.open(divider, { run: true });
+  bench.run();
+  expect(results).not.toHaveBeenCalled();
+  finish();
+  expect(results).toHaveBeenCalledTimes(1);
 });
 
 test("a run shows waveforms and values", async () => {
+  vi.useRealTimers();
   answer = await loadFixture("rc-step");
   bench.run();
   expect(element.querySelectorAll(".scope-trace").length).toBeGreaterThan(0);
   expect(element.querySelector(".readings")?.textContent).toContain("thalf693.2 µ");
 });
 
+test("a signal that is asked for later comes to the screen", async () => {
+  vi.useRealTimers();
+  const full = await loadFixture("rc-step");
+  const asking = (wanted: string[]) => ({
+    ...full,
+    sets: full.sets.map((set) => ({
+      ...set,
+      waves: set.waves.map((wave) => ({ ...wave, requested: wanted.includes(wave.name) })),
+    })),
+  });
+  const names = full.sets.flatMap(({ waves }) => waves.map(({ name }) => name));
+  const [first = "", second = ""] = names;
+  const traces = () => [...element.querySelectorAll(".scope-trace")].map(({ textContent }) => textContent);
+  answer = asking([first]);
+  bench.run();
+  expect(traces()).toEqual([first]);
+  answer = { ...asking([first, second]), run: full.run + 1 };
+  bench.run();
+  expect(traces()).toEqual([first, second]);
+});
+
+const message = (line: number, text = "is wrong"): Diagnostic => ({
+  ...{ severity: "error", code: "E1", message: text, hint: null },
+  place: { file: null, from: 2, to: 4, line, column: 1 },
+});
+
 test("messages are text and lead to their line", () => {
-  const place = { file: null, from: 2, to: 4, line: 2, column: 1 };
-  const message = "<img src=x onerror=alert(1)>";
-  const diagnostic = { severity: "error", code: "E1", message, hint: null, place } as const;
-  answer = { ...answer, diagnostics: [diagnostic] };
+  const hostile = "<img src=x onerror=alert(1)>";
+  answer = { ...answer, diagnostics: [message(2, hostile)] };
   bench.open({ kind: "netlist", netlist: { text: "abcdefg", files: {} } }, { run: true });
   expect(element.querySelector("img")).toBeNull();
-  expect(element.textContent).toContain(message);
+  expect(element.textContent).toContain(hostile);
   press("Line 2");
   expect([text().selectionStart, text().selectionEnd]).toEqual([2, 4]);
+  expect(shown.at(-1)).toBe("netlist");
+});
+
+test("messages about a drawing lead to the component and mark it", () => {
+  // V1, R1 and C1 follow the title and an empty line, and then the statements.
+  answer = { ...answer, diagnostics: [message(4), message(7)] };
+  const schematic = SCHEMATIC_EXAMPLES.find(({ id }) => id === "rc-low-pass")?.document ?? drawing;
+  bench.open({ kind: "schematic", schematic }, { run: true });
+  vi.advanceTimersByTime(50);
+  expect(element.querySelector(".sch-problem")).not.toBeNull();
+  expect(part("readings-pane").textContent).toContain("Line 7");
+  press("R1", part("readings-pane"));
+  vi.advanceTimersByTime(50);
+  expect(shown.at(-1)).toBe("schematic");
+  expect(element.querySelector(".sch-part.selected")).not.toBeNull();
+  expect(part("schematic").textContent).toContain("is wrong");
 });

@@ -83,7 +83,7 @@ test("an example opens in the simulator, and the way back leads to the page", as
   await page.getByRole("link", { name: "Edit this circuit" }).click();
   await expect(status(page)).toHaveText("Finished");
   await show(page, "Netlist");
-  await expect(page.getByRole("textbox", { name: "Netlist" })).toHaveValue(/resonant circuit ring/);
+  await expect(page.locator(".cm-line").first()).toContainText("resonant circuit ring");
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Ohmic", level: 1 })).toBeVisible();
   await expect(page.locator(".simulator")).toBeHidden();

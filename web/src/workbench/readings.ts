@@ -1,6 +1,6 @@
 /** Everything about a simulation that is not a waveform, and results as files. */
 
-import type { Place, SimulationResult } from "../contracts";
+import type { Diagnostic, Place, SimulationResult } from "../contracts";
 import { h } from "../dom";
 import { messageText } from "../message";
 import { setName, tableCsv, waveformCsv } from "./readings/csv";
@@ -15,6 +15,12 @@ const STATUS: Record<SimulationResult["status"], string> = {
   crashed: "The simulator failed and was started again",
 };
 
+/** A button that leads from a message to what it is about. */
+export interface Link {
+  text: string;
+  follow(): void;
+}
+
 /** What can be saved, by the name in the list. */
 type Export = { name: string; text: () => string[] };
 
@@ -27,11 +33,11 @@ export class Readings {
   readonly #choice = h("select", { class: "field", "aria-label": "Results to save" });
   readonly #save = h("button", { class: "button", type: "button" }, "Save as CSV");
   readonly #export = h("div", { class: "readings-export", hidden: true }, this.#choice, this.#save);
-  readonly #reveal: (place: Place) => void;
+  readonly #linksTo: (place: Place) => Link[];
   #exports: Export[] = [];
 
-  constructor(reveal: (place: Place) => void) {
-    this.#reveal = reveal;
+  constructor(linksTo: (place: Place) => Link[]) {
+    this.#linksTo = linksTo;
     this.#save.addEventListener("click", () => {
       const chosen = this.#exports[this.#choice.selectedIndex];
       if (chosen) saveCsv(chosen.name, chosen.text());
@@ -60,10 +66,16 @@ export class Readings {
     this.#meter.hidden = result.status !== "running";
     this.#meter.value = result.progress.fraction;
     if (result.status === "running") return;
-    this.#messages.replaceChildren(...this.#diagnostics(result), ...failures(result));
+    this.showMessages(result.diagnostics);
+    this.#messages.append(...failures(result));
     const tables = readings(result);
     this.#values.replaceChildren(...tables.map(tableElement));
     this.#offer(exportsOf(result, tables));
+  }
+
+  /** Replaces the messages alone, as after a check. */
+  showMessages(diagnostics: Diagnostic[]): void {
+    this.#messages.replaceChildren(...diagnostics.map((diagnostic) => this.#message(diagnostic)));
   }
 
   #offer(exports: Export[]): void {
@@ -74,16 +86,15 @@ export class Readings {
     if (exports.some(({ name }) => name === chosen)) this.#choice.value = chosen;
   }
 
-  #diagnostics({ diagnostics }: SimulationResult): HTMLElement[] {
-    return diagnostics.map(({ severity, message, hint, place }) => {
-      const item = h("li", { class: severity }, ...messageText(hint ? `${message}: ${hint}` : message));
-      if (!place) return item;
-      const where = `${place.file ? `${place.file}, line` : "Line"} ${place.line}`;
-      const show = h("button", { class: "button", type: "button" }, where);
-      show.addEventListener("click", () => this.#reveal(place));
-      item.prepend(show, " ");
-      return item;
+  #message({ severity, message, hint, place }: Diagnostic): HTMLElement {
+    const item = h("li", { class: severity }, ...messageText(hint ? `${message}: ${hint}` : message));
+    const buttons = (place ? this.#linksTo(place) : []).map(({ text, follow }) => {
+      const button = h("button", { class: "button", type: "button" }, text);
+      button.addEventListener("click", follow);
+      return button;
     });
+    item.prepend(...buttons.flatMap((button) => [button, " "]));
+    return item;
   }
 }
 

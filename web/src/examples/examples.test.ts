@@ -5,7 +5,7 @@ import { ELSEWHERE, EXAMPLE_GROUPS } from "./catalogue";
 import { DECKS, EXAMPLES } from "./decks";
 
 test("every deck of the repository is explained", () => {
-  const folder = join(import.meta.dirname, "../../../../examples");
+  const folder = join(import.meta.dirname, "../../../examples");
   const decks = readdirSync(folder, { recursive: true }).map(String).filter((name) => name.endsWith(".cir"));
   const explained = EXAMPLE_GROUPS.flatMap(([, entries]) => entries.map(([path]) => path));
   expect([...explained, ...Object.keys(ELSEWHERE)].sort()).toEqual(decks.sort());

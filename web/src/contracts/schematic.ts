@@ -115,6 +115,8 @@ export interface GeneratedNetlist {
   text: string;
   /** The node name at every pin, by `SchematicComponent.id` and pin name. */
   nodes: Record<string, Record<string, string>>;
+  /** What each line of the text comes from, by `SchematicComponent.id`; `null` for the others. */
+  origins: (string | null)[];
   /** What is wrong with the drawing, such as an open pin. */
   problems: SchematicProblem[];
 }

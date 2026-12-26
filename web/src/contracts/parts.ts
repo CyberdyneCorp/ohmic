@@ -7,7 +7,7 @@
 
 import type { NetlistDocument } from "./netlist";
 import type { CheckReport, Diagnostic, OperatingValue, Place, SimulationResult } from "./results";
-import type { GeneratedNetlist, SchematicDocument } from "./schematic";
+import type { GeneratedNetlist, SchematicDocument, SchematicProblem } from "./schematic";
 import type { Simulator } from "./simulator";
 
 /** The events of a part, by name, with what they carry. */
@@ -32,8 +32,8 @@ export interface EditorOptions {
 export interface EditorEvents {
   /** The user changed the text or a file. Not sent for `setDocument`. */
   change: NetlistDocument;
+  /** Asked for with the keyboard. */
   run: undefined;
-  stop: undefined;
 }
 
 export interface EditorHandle extends PartHandle<EditorEvents> {
@@ -43,6 +43,7 @@ export interface EditorHandle extends PartHandle<EditorEvents> {
   setReport(report: CheckReport): void;
   /** Marks messages from a simulation as well. */
   setDiagnostics(diagnostics: Diagnostic[]): void;
+  /** Tells that the current text runs from now on, or that it ended. */
   setRunning(running: boolean): void;
   /** Selects and shows a place. */
   reveal(place: Place): void;
@@ -57,7 +58,12 @@ export interface SchematicOptions {
 
 export interface SchematicEvents {
   /** The user changed the drawing. Not sent for `setDocument`. */
-  change: { document: SchematicDocument; netlist: GeneratedNetlist };
+  change: {
+    document: SchematicDocument;
+    netlist: GeneratedNetlist;
+    /** Whether another drawing was opened, and not this one edited. */
+    isOther: boolean;
+  };
   /** The user pointed the probe at a node or a component: `v(n1)`, `i(v1)`. */
   probe: { signal: string };
   run: undefined;
@@ -69,6 +75,10 @@ export interface SchematicHandle extends PartHandle<SchematicEvents> {
   getNetlist(): GeneratedNetlist;
   /** Shows voltages and currents in the drawing; an empty list hides them. */
   setOperatingPoint(values: OperatingValue[]): void;
+  /** Marks what the simulator says about components, until the next change. */
+  setProblems(problems: SchematicProblem[]): void;
+  /** Selects and shows a component. */
+  reveal(component: string): void;
 }
 
 // The oscilloscope: src/scope
@@ -83,7 +93,8 @@ export interface ScopeEvents {
 export interface ScopeHandle extends PartHandle<ScopeEvents> {
   /**
    * Shows a result, or nothing. Updates of the same `run` keep the settings of
-   * the screen, and a new run keeps those that still make sense.
+   * the screen, and a new run keeps those that still make sense. Nothing
+   * (`null`) forgets the settings as well, for another circuit.
    */
   setResult(result: SimulationResult | null): void;
   /** Adds a signal to the screen, if the result has it. */
@@ -107,39 +118,62 @@ export interface WorkbenchOptions {
   mountEditor: Mount<EditorOptions, EditorHandle>;
   mountSchematic: Mount<SchematicOptions, SchematicHandle>;
   mountScope: Mount<ScopeOptions, ScopeHandle>;
-  /** Without these, the workbench has a simple layout of its own. */
-  panes?: WorkbenchPanes;
+  panes: WorkbenchPanes;
 }
 
-/** A circuit to start from: a text, or a drawing that gives the text. */
+/**
+ * A circuit to start from: a drawing that gives the text, with the files that
+ * it includes, or a text. A text that began as a drawing keeps it beside it.
+ */
 export type Circuit =
-  | { kind: "netlist"; netlist: NetlistDocument }
-  | { kind: "schematic"; schematic: SchematicDocument };
+  | {
+      kind: "netlist";
+      netlist: NetlistDocument;
+      schematic?: SchematicDocument;
+      /** Whether somebody typed it here, so that it is not replaced without asking. */
+      isEdited?: boolean;
+    }
+  | { kind: "schematic"; schematic: SchematicDocument; files?: Record<string, string> };
+
+/** What the bench does, for a lamp beside the Run button. */
+export interface BenchStatus {
+  /** `changed`: the results on the screen belong to an older circuit. */
+  state: "ready" | "running" | "done" | "changed" | "error";
+  text: string;
+}
+
+export interface RunOptions {
+  /** Milliseconds after which the simulation is stopped. */
+  atMost?: number;
+}
 
 export interface WorkbenchEvents {
   /** The circuit changed, for links and storage. */
   change: Circuit;
   /** The final result of a simulation. */
   result: SimulationResult;
-  /** Whether a simulation runs, whenever that changes. */
-  running: boolean;
+  status: BenchStatus;
 }
 
 export interface WorkbenchHandle extends PartHandle<WorkbenchEvents> {
   getCircuit(): Circuit;
   /** The text that runs, also when a drawing gave it. */
   getNetlist(): NetlistDocument;
+  /** Whether the netlist has changes by hand that opening another circuit would replace. */
+  hasEdits(): boolean;
   /** Replaces the circuit, and runs it if asked to. */
-  open(circuit: Circuit, options?: { run?: boolean }): void;
-  run(): void;
+  open(circuit: Circuit, options?: { run?: boolean } & RunOptions): void;
+  run(options?: RunOptions): void;
   stop(): void;
+  /** Whether a circuit that has run is simulated again after every change. */
+  setLive(isLive: boolean): void;
 }
 
 export interface SiteOptions {
   /** For the examples of the page. */
   simulator: Simulator;
   /** Loads the bench and puts it into the panes. The page asks for it only once it is needed. */
-  mountWorkbench: (element: HTMLElement, panes: WorkbenchPanes) => Promise<WorkbenchHandle>;
+  mountWorkbench: (panes: WorkbenchPanes) => Promise<WorkbenchHandle>;
 }
 
 /** The element already has the text of the page, from `src/site/page`. */

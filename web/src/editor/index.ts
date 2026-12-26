@@ -1,6 +1,6 @@
 /**
  * The netlist editor: CodeMirror 6 with the language of Ohmic, a tab for every
- * file, the messages of the simulator, and the examples of the repository.
+ * file, and the messages of the simulator.
  */
 
 import type { ChangeSet } from "@codemirror/state";
@@ -18,7 +18,6 @@ import { h } from "../dom";
 import { Emitter } from "../emitter";
 import { Edits, mergeDiagnostics } from "./diagnostics";
 import "./editor.css";
-import { ExampleDialog } from "./examples/dialog";
 import { type Draft, Drafts } from "./files/drafts";
 import { NameForm } from "./files/name-form";
 import { fileNameFromTitle, placeFiles } from "./files/names";
@@ -45,10 +44,7 @@ class NetlistEditor implements EditorHandle {
   readonly #guide = h("div", { class: "editor-guide" });
   readonly #saved = h("span", { class: "editor-saved", role: "status" });
   readonly #problems = new Problems((diagnostic) => this.#showProblem(diagnostic));
-  readonly #examples: ExampleDialog;
   readonly #picker = h("input", { type: "file", multiple: true, hidden: true, "aria-label": "Files" });
-  readonly #run = h("button", { class: "button button-run", type: "button" }, "Run");
-  readonly #stop = h("button", { class: "button button-stop", type: "button" }, "Stop");
 
   readonly #drafts = new Drafts();
   /** Edits of one document replace each other in the drafts. */
@@ -74,25 +70,25 @@ class NetlistEditor implements EditorHandle {
       onSelect: (file) => this.#select(file),
       onAdd: () => this.#addFile(),
     });
-    this.#examples = new ExampleDialog(({ text }) => {
-      this.#open({ text, files: {} });
-      this.#events.emit("run", undefined);
-    });
+    const menu = new Menu("File", () => this.#fileCommands());
     this.#root = h(
       "div",
       { class: "editor" },
-      this.#toolbar(),
       this.#notice,
-      h("div", { class: "editor-sheet" }, this.#tabs.element, this.#nameForm.element, paper),
+      h(
+        "div",
+        { class: "editor-sheet" },
+        h("div", { class: "editor-bar" }, this.#tabs.element, menu.element),
+        this.#nameForm.element,
+        paper,
+      ),
       h("div", { class: "editor-foot" }, this.#guide, this.#saved),
       this.#problems.element,
-      this.#examples.element,
       this.#picker,
     );
     this.#connect();
     element.replaceChildren(this.#root);
     this.setDocument(options.document);
-    this.#offerDraft();
   }
 
   on<Name extends keyof EditorEvents>(
@@ -132,7 +128,6 @@ class NetlistEditor implements EditorHandle {
   }
 
   setRunning(running: boolean): void {
-    this.#stop.disabled = !running;
     if (!running) return;
     this.#sinceRun.clear();
     this.#isEditedSinceRun = false;
@@ -155,19 +150,7 @@ class NetlistEditor implements EditorHandle {
     this.#root.remove();
   }
 
-  #toolbar(): HTMLElement {
-    const examples = h("button", { class: "button", type: "button" }, "Examples");
-    examples.addEventListener("click", () => void this.#examples.show());
-    const file = new Menu("File", () => this.#fileCommands());
-    this.#run.title = "Ctrl+Enter";
-    this.#run.setAttribute("aria-keyshortcuts", "Control+Enter");
-    this.#stop.disabled = true;
-    return h("div", { class: "editor-bar" }, this.#run, this.#stop, examples, file.element);
-  }
-
   #connect(): void {
-    this.#run.addEventListener("click", () => this.#events.emit("run", undefined));
-    this.#stop.addEventListener("click", () => this.#events.emit("stop", undefined));
     this.#picker.addEventListener("change", () => {
       void this.#read([...(this.#picker.files ?? [])]);
       this.#picker.value = "";
@@ -308,18 +291,6 @@ class NetlistEditor implements EditorHandle {
     const document = this.getDocument();
     const isSaved = this.#drafts.save({ id: this.#draft, time: Date.now(), document });
     this.#saved.textContent = isSaved ? "Kept in this browser" : "This browser keeps nothing";
-  }
-
-  /** After a visit that ended with a netlist typed by hand. */
-  #offerDraft(): void {
-    const [draft] = this.#drafts.list();
-    if (!draft) return;
-    const restore = h("button", { class: "button", type: "button" }, "Restore");
-    const dismiss = h("button", { class: "button", type: "button" }, "Not now");
-    restore.addEventListener("click", () => this.#open(draft.document));
-    dismiss.addEventListener("click", () => this.#notice.replaceChildren());
-    const text = `Your last netlist is still here: ${draftTitle(draft)}, ${draftTime(draft)}.`;
-    this.#notice.replaceChildren(h("p", {}, text), restore, dismiss);
   }
 
   #showDiagnostics(): void {

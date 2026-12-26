@@ -4,11 +4,6 @@ import { h } from "../../dom";
 import type { Session } from "../session";
 import { icon, type IconName } from "./icons";
 
-export interface ToolbarActions {
-  drawings(): void;
-  run(): void;
-}
-
 type State = "disabled" | "pressed" | null;
 
 interface Command {
@@ -110,7 +105,7 @@ export function iconButton(name: IconName, title: string, key?: string): HTMLBut
   return button;
 }
 
-export function createToolbar(session: Session, actions: ToolbarActions): Toolbar {
+export function createToolbar(session: Session, showDrawings: () => void): Toolbar {
   const refreshers: (() => void)[] = [];
   const groups = commandsOf(session).map((commands) => {
     const buttons = commands.map(({ icon: name, title, key, run, state }) => {
@@ -129,19 +124,12 @@ export function createToolbar(session: Session, actions: ToolbarActions): Toolba
     return h("div", { class: "sch-tool-group" }, ...buttons);
   });
   const drawings = h("button", { class: "button", type: "button" }, "Drawings");
-  drawings.addEventListener("click", actions.drawings);
-  const run = h(
-    "button",
-    { class: "button button-run", type: "button", title: "Run (Ctrl+Enter)" },
-    "Run",
-  );
-  run.addEventListener("click", actions.run);
+  drawings.addEventListener("click", showDrawings);
   const element = h(
     "div",
     { class: "sch-toolbar", role: "group", "aria-label": "Drawing commands" },
     drawings,
     ...groups,
-    run,
   );
   return { element, refresh: () => refreshers.forEach((refresh) => refresh()) };
 }

@@ -15,7 +15,7 @@ export interface Layout {
   collapsed: PaneName[];
 }
 
-export const INITIAL_LAYOUT: Layout = { columns: 0.45, rows: [0.55, 0.68], collapsed: [] };
+export const INITIAL_LAYOUT: Layout = { columns: 0.45, rows: [0.55, 0.72], collapsed: [] };
 
 const LEAST = 0.15;
 

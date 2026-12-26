@@ -40,7 +40,18 @@
   overflow: auto;
 }
 
-.pane h2 {
+/* Notes keep their height, and the part takes the rest. */
+.pane:is([data-pane="schematic"], [data-pane="netlist"]) .pane-body {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+/* The screen of the oscilloscope fits the height of its pane. */
+.pane[data-pane="scope"] .pane-body {
+  container-type: size;
+}
+
+.pane > h2 {
   font-size: var(--text-small);
 }
 
@@ -79,7 +90,7 @@
 }
 
 @media (min-width: 56rem) {
-  .pane-closed .pane-body {
+  .pane.pane-closed[data-pane] .pane-body {
     display: none;
   }
 }
@@ -158,7 +169,7 @@
 
   .splitter,
   .pane:not(.pane-current),
-  .pane h2 {
+  .pane > h2 {
     display: none;
   }
 

@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { expectGoodPage, open, readings, run, setNetlist, show, status } from "./helpers";
+import { expectGoodPage, lamp, netlist, open, readings, run, setNetlist, show, status } from "./helpers";
 
 test("a circuit is simulated in the page", async ({ page }) => {
   const check = await open(page);
   await show(page, "Netlist");
   await run(page);
   await expect(status(page)).toHaveText("Finished");
-  await expect(readings(page)).toContainText("peak");
+  await expect(readings(page)).toContainText("t63");
   await expect(page.locator('[data-pane="scope"]')).toContainText("v(out)");
   check();
 });
@@ -41,22 +41,25 @@ test("the simulator fits its width and passes the accessibility rules", async ({
   await expectGoodPage(page);
 });
 
-test("a link carries a circuit, and opening it does not run it", async ({ page, context }) => {
+test("a link carries a circuit, and a small one runs", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await open(page);
   await setNetlist(page, "From a link\nV1 a 0 1\nR1 a 0 1k\n.op\n");
+  // The editor has taken the text once its result is there.
+  await expect(readings(page)).toContainText("-1.000 m");
   await page.getByRole("button", { name: "Copy link" }).click();
   await expect(page.locator(".tools-notice")).toContainText("copied");
   const link = await page.evaluate(() => navigator.clipboard.readText());
-  await setNetlist(page, "Another\n");
-  await page.goto(link);
-  await expect(page.locator(".tools-notice")).toContainText("came with the link");
-  await expect(page.getByRole("textbox", { name: "Netlist" })).toHaveValue(/^From a link/);
-  await expect(status(page)).toHaveText("Ready");
+  const other = await context.newPage();
+  await other.goto(link);
+  await expect(other.locator(".tools-notice")).toContainText("came with the link");
+  await expect.poll(() => netlist(other)).toBe("From a link\nV1 a 0 1\nR1 a 0 1k\n.op\n");
+  await expect(status(other)).toHaveText("Finished");
 });
 
 test("an example opens and runs", async ({ page }) => {
   const check = await open(page, "./#/simulator?example=amplifiers/cascode");
+  await expect(lamp(page)).toHaveText(/^Finished in/);
   await expect(status(page)).toHaveText("Finished");
   check();
 });
@@ -66,7 +69,7 @@ test("the circuit is still there after the page is loaded again", async ({ page 
   await setNetlist(page, "Kept\nR1 a 0 1k\n");
   await page.waitForTimeout(800);
   await page.reload();
-  await expect(page.getByRole("textbox", { name: "Netlist" })).toHaveValue(/^Kept/);
+  await expect(page.locator(".cm-line").first()).toHaveText("Kept");
 });
 
 test("panes fold and move", async ({ page, isMobile }) => {
@@ -75,6 +78,7 @@ test("panes fold and move", async ({ page, isMobile }) => {
   const width = async () => (await page.locator('[data-pane="scope"]').boundingBox())?.width ?? 0;
   const before = await width();
   const splitter = page.getByRole("separator", { name: "Width of the circuit" });
+  await show(page, "Netlist");
   await splitter.focus();
   await page.keyboard.press("ArrowLeft");
   expect(await width()).toBeGreaterThan(before);

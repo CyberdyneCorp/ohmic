@@ -37,7 +37,9 @@ export class Panes {
   readonly #splitters: { element: HTMLElement; share: () => number; panes: PaneName[] }[] = [];
   readonly #wide = matchMedia(WIDE);
   readonly #listener = () => this.#show();
-  #layout: Layout = parseLayout(load("layout")) ?? INITIAL_LAYOUT;
+  /** What somebody arranged. Until then, the panes follow the circuit. */
+  #own = parseLayout(load("layout"));
+  #layout: Layout = this.#own ?? INITIAL_LAYOUT;
   #current: PaneName = "schematic";
 
   constructor() {
@@ -91,6 +93,13 @@ export class Panes {
   show(name: PaneName): void {
     this.#current = name;
     if (this.#layout.collapsed.includes(name)) this.#layout = toggle(this.#layout, name);
+    this.#show();
+  }
+
+  /** Gives the room to the drawing or to the text, unless somebody arranged the panes. */
+  favour(kind: "schematic" | "netlist"): void {
+    if (this.#own) return;
+    this.#layout = { ...INITIAL_LAYOUT, collapsed: [kind === "schematic" ? "netlist" : "schematic"] };
     this.#show();
   }
 
@@ -161,6 +170,7 @@ export class Panes {
   }
 
   #changed(): void {
+    this.#own = this.#layout;
     save("layout", this.#layout);
     this.#show();
   }

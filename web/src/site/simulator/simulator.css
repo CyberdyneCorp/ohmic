@@ -18,8 +18,19 @@
   min-width: 5.5rem;
 }
 
-.tools .field {
-  max-width: 14rem;
+.tools-live {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2rem;
+  font-size: var(--text-small);
+  cursor: pointer;
+}
+
+.tools-live input {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--accent);
 }
 
 .tools-notice {
@@ -39,8 +50,7 @@
     font-size: var(--text-small);
   }
 
-  .tools .button,
-  .tools .field {
+  .tools .button {
     padding-inline: var(--space-2);
   }
 
@@ -48,9 +58,8 @@
     min-width: 3.75rem;
   }
 
-  .tools .field {
-    flex: 1 1 4rem;
-    max-width: none;
-    min-width: 0;
+  /* A phone has no keys. */
+  .tools-keys {
+    display: none;
   }
 }

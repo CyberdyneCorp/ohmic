@@ -100,7 +100,7 @@ export function netlistOf(circuit: Circuit): GeneratedNetlist {
     if (measured.has(key)) continue;
     const inner = `${elementName(component)}_${pin}_i`.toLowerCase();
     measured.set(key, inner);
-    statements.elements.push(`${source} ${nodes[component.id]?.[pin] ?? ""} ${inner} 0`);
+    statements.add(`${source} ${nodes[component.id]?.[pin] ?? ""} ${inner} 0`, component.id);
   }
   for (const component of document.components) {
     const node = (pin: string) =>
@@ -112,6 +112,7 @@ export function netlistOf(circuit: Circuit): GeneratedNetlist {
   const directives = document.directives.trim();
   const settings = directives === "" ? save : [directives, ...save];
   const title = document.title.replace(/\s+/g, " ").trim() || "Untitled circuit";
-  const lines = [title, "", ...statements.lines(), "", ...settings, ".end", ""];
-  return { text: lines.join("\n"), nodes, problems };
+  const text = [title, "", ...statements.lines(), "", ...settings, ".end", ""].join("\n");
+  // The title and an empty line stand before the elements.
+  return { text, nodes, origins: [null, null, ...statements.origins()], problems };
 }

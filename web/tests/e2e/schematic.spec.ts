@@ -3,15 +3,15 @@
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expectGoodPage, netlist, open, run, show, status } from "./helpers";
 
 const sheet = (page: Page): Locator => page.getByRole("application", { name: "Drawing" });
 const part = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const status = (page: Page) => page.getByRole("region", { name: "Readings" }).getByRole("status");
 /** Pixels for one step of the grid in an empty drawing. */
 const STEP = 15;
 
 async function openDrawing(page: Page, name: string): Promise<void> {
-  await page.getByRole("tab", { name: "Schematic" }).click();
+  await show(page, "Schematic");
   await part(page, "Drawings").click();
   const dialog = page.getByRole("dialog", { name: "Drawings" });
   await dialog.getByRole("button", { name }).last().click();
@@ -42,18 +42,8 @@ async function drag(page: Page, from: [number, number], to: [number, number]): P
   await page.mouse.up();
 }
 
-async function netlist(page: Page): Promise<string> {
-  await page.getByRole("tab", { name: "Netlist" }).click();
-  const box = page.getByRole("textbox", { name: "Netlist" });
-  const text = await box.evaluate((element) =>
-    element instanceof HTMLTextAreaElement ? element.value : (element as HTMLElement).innerText,
-  );
-  await page.getByRole("tab", { name: "Schematic" }).click();
-  return text;
-}
-
 test.beforeEach(async ({ page }) => {
-  await page.goto("./");
+  await open(page);
   await openDrawing(page, "New drawing");
 });
 
@@ -82,7 +72,7 @@ test.describe("with a mouse", () => {
     expect(text).toContain("R1 v1_plus mid 1k");
     expect(text).toContain("R2 mid 0 1k");
     expect(text).toContain(".save v(mid)");
-    await part(page, "Run").click();
+    await run(page);
     await expect(status(page)).toHaveText("Finished");
     await expect(sheet(page).locator(".sch-reading")).toHaveText("5.00 V");
     await expect(sheet(page).locator(".voltage-probe")).toContainText("2.50 V");
@@ -264,6 +254,6 @@ test("the editor passes the accessibility rules", async ({ page }) => {
   await page.keyboard.press("Escape");
   await part(page, "Drawings").click();
   await scan();
-  const width = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  expect(width).toBeLessThanOrEqual(0);
+  await page.keyboard.press("Escape");
+  await expectGoodPage(page);
 });

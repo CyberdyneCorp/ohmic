@@ -1,8 +1,17 @@
 .sch {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  /* The sheet takes what the commands, the bin and the values leave. */
+  grid-template-rows: max-content max-content minmax(15rem, 1fr) max-content;
   gap: var(--space-2);
   container-type: inline-size;
+}
+
+/* Fingers need a larger sheet; the values are below it. */
+@media (max-width: 56rem) {
+  .sch {
+    grid-template-rows: max-content max-content minmax(19rem, 1fr) max-content;
+  }
 }
 
 /* Commands */
@@ -17,10 +26,6 @@
 .sch-toolbar .button {
   min-height: 2.25rem;
   padding: 0 var(--space-3);
-}
-
-.sch-toolbar .button-run {
-  margin-left: auto;
 }
 
 .sch-tool-group {
@@ -102,10 +107,11 @@
 
 .sch-sheet {
   position: relative;
+  display: grid;
 }
 
 .sch-canvas {
-  height: clamp(19rem, 48vh, 36rem);
+  min-height: 0;
   overflow: hidden;
   touch-action: none;
   user-select: none;
@@ -320,8 +326,10 @@
 .sch-inspector {
   display: grid;
   gap: var(--space-2);
-  min-height: 11rem;
+  /* Always the same, so that the sheet keeps its size when a part is selected. */
+  height: 16rem;
   align-content: start;
+  overflow-y: auto;
 }
 
 .sch-heading {
@@ -385,6 +393,7 @@
 
 .sch-analysis {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
 }
 
@@ -421,70 +430,10 @@
   background: var(--panel-raised);
 }
 
-/* Dialogs */
-
-.sch-dialog {
-  width: min(46rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 2rem);
-  padding: var(--space-5);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: var(--panel-raised);
-  color: var(--ink);
-  border: 1px solid var(--edge);
-}
-
-.sch-dialog::backdrop {
-  background: rgb(0 0 0 / 50%);
-}
-
-.sch-dialog-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-4);
-}
-
-.sch-dialog h3 {
-  margin: var(--space-5) 0 var(--space-2);
-}
-
 .sch-dialog-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-
-.sch-entries {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
-  gap: 0 var(--space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.sch-entry {
-  display: grid;
-  align-content: start;
-  width: 100%;
-  height: 100%;
-  padding: var(--space-3) var(--space-2);
-  border: 0;
-  border-top: 1px solid var(--seam);
-  background: none;
-  font-size: var(--text-small);
-  line-height: 1.4;
-  text-align: left;
-  cursor: pointer;
-}
-
-.sch-entry strong {
-  font-size: var(--text-body);
-}
-
-.sch-entry:hover {
-  background: var(--panel);
 }
 
 .sch-notes {
@@ -492,26 +441,6 @@
   gap: var(--space-1);
   margin: 0;
   padding-left: 1.2em;
-}
-
-.sch-keys {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
-  gap: var(--space-1) var(--space-5);
-  margin: 0;
-}
-
-.sch-keys div {
-  display: grid;
-  grid-template-columns: 8rem 1fr;
-}
-
-.sch-keys dt {
-  font-weight: 700;
-}
-
-.sch-keys dd {
-  margin: 0;
 }
 
 /* On a phone: names in the first row, tools across the second. */

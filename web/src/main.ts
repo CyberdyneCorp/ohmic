@@ -9,14 +9,14 @@ if (!app) throw new Error("the page has no #app");
 const simulator = new SimulatorClient();
 
 /** The bench is large, and many visitors only read the page. */
-const loadWorkbench: SiteOptions["mountWorkbench"] = async (element, panes) => {
+const loadWorkbench: SiteOptions["mountWorkbench"] = async (panes) => {
   const [{ mountWorkbench }, { mountEditor }, { mountSchematic }, { mountScope }] = await Promise.all([
     import("./workbench"),
     import("./editor"),
     import("./schematic"),
     import("./scope"),
   ]);
-  return mountWorkbench(element, { simulator, panes, mountEditor, mountSchematic, mountScope });
+  return mountWorkbench({ simulator, panes, mountEditor, mountSchematic, mountScope });
 };
 
 mountSite(app, { simulator, mountWorkbench: loadWorkbench });

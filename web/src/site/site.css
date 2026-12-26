@@ -111,7 +111,15 @@ symbol circle {
   background: var(--channel-1);
 }
 
-.lamp[data-state="live"]::before {
+.lamp:is([data-state="running"], [data-state="changed"])::before {
+  background: var(--channel-1);
+}
+
+.lamp[data-state="error"]::before {
+  background: var(--error);
+}
+
+.lamp:is([data-state="live"], [data-state="done"])::before {
   background: var(--channel-2);
 }
 

@@ -11,10 +11,16 @@ const LEAST_RESISTANCE = 1e-3;
 
 /** Collects the parts of a netlist. Equal models are written once. */
 export class Statements {
-  readonly elements: string[] = [];
-  readonly #models = new Map<string, string>();
+  readonly #elements: string[] = [];
+  readonly #owners: string[] = [];
+  readonly #models = new Map<string, { name: string; line: string; owner: string }>();
   readonly #counts = new Map<string, number>();
   #opamp = false;
+
+  add(line: string, component: string): void {
+    this.#elements.push(line);
+    this.#owners.push(component);
+  }
 
   /** The name of the model of a component. */
   model(component: SchematicComponent): string {
@@ -23,11 +29,11 @@ export class Statements {
     const { kind } = component;
     const card = CARDS[kind]?.((key) => read(component, key)) ?? "";
     const known = this.#models.get(`${kind} ${card}`);
-    if (known) return known.split(" ", 1)[0] ?? "";
+    if (known) return known.name;
     const count = (this.#counts.get(kind) ?? 0) + 1;
     this.#counts.set(kind, count);
     const name = `${kind}_${count}`;
-    this.#models.set(`${kind} ${card}`, `${name} ${card}`);
+    this.#models.set(`${kind} ${card}`, { name, line: `.model ${name} ${card}`, owner: component.id });
     return name;
   }
 
@@ -36,8 +42,13 @@ export class Statements {
   }
 
   lines(): string[] {
-    const models = [...this.#models.values()].map((model) => `.model ${model}`);
-    return [...this.elements, ...models, ...(this.#opamp ? [OPAMP] : [])];
+    const models = [...this.#models.values()].map(({ line }) => line);
+    return [...this.#elements, ...models, ...(this.#opamp ? [OPAMP] : [])];
+  }
+
+  /** The component of each line, up to those that belong to none. */
+  origins(): string[] {
+    return [...this.#owners, ...[...this.#models.values()].map(({ owner }) => owner)];
   }
 }
 
@@ -58,7 +69,7 @@ export function addStatements(
   const name = elementName(component);
   const nodes = pins.map((pin) => node(pin.name)).join(" ");
   const value = (key: string) => read(component, key);
-  const add = (line: string) => to.elements.push(line.trimEnd());
+  const add = (line: string) => to.add(line.trimEnd(), component.id);
   switch (kind) {
     case "resistor":
       return void add(`${name} ${nodes} ${value("value")}`);

@@ -33,9 +33,8 @@
 
 .scope-screen {
   position: relative;
-  aspect-ratio: 10 / 7;
-  min-height: 20rem;
-  max-height: 80vh;
+  /* The switches and the knobs of the channels are visible beside it. */
+  height: clamp(15rem, 100cqh - 17rem, min(80cqw, 40rem));
   width: 100%;
   overflow: hidden;
   border-radius: calc(var(--round-screen) - 6px);
@@ -102,7 +101,9 @@
 }
 
 .scope-switch .button {
-  padding: 0 var(--space-3);
+  min-height: 2.25rem;
+  padding: 0 0.6rem;
+  font-size: var(--text-small);
   border-radius: 0;
   margin-left: -1px;
 }

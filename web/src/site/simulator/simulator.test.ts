@@ -1,15 +1,18 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Circuit, WorkbenchEvents, WorkbenchHandle } from "../../contracts";
+import { emptySchematic } from "../../contracts";
 import { Emitter } from "../../emitter";
-import { EXAMPLES } from "./examples";
+import { findDeck } from "../../examples/decks";
+import { SCHEMATIC_EXAMPLES } from "../../schematic";
 import { SimulatorView } from "./index";
 import { INITIAL_LAYOUT, parseLayout, toggle, tracks } from "./layout";
-import { checkCircuit, decodeCircuit, encodeCircuit } from "./link";
+import { checkCircuit, decodeCircuit, encodeCircuit, isSmall, MOST_LINK, packCircuit } from "./link";
 import { Panes } from "./panes";
-import { rcCircuit } from "./start";
 
 const netlist: Circuit = { kind: "netlist", netlist: { text: "Grüße\nR1 a 0 1k\n", files: { "a.inc": "x" } } };
-const schematic: Circuit = { kind: "schematic", schematic: rcCircuit };
+const rcCircuit = SCHEMATIC_EXAMPLES[0]?.document ?? emptySchematic();
+const schematic: Circuit = { kind: "schematic", schematic: rcCircuit, files: { "a.inc": "x" } };
+const both: Circuit = { ...netlist, schematic: rcCircuit };
 
 beforeEach(() => {
   localStorage.clear();
@@ -17,7 +20,7 @@ beforeEach(() => {
 });
 
 test("circuits survive a link", async () => {
-  for (const circuit of [netlist, schematic]) {
+  for (const circuit of [netlist, schematic, both]) {
     const text = await encodeCircuit(circuit);
     expect(text).toMatch(/^[\w-]+$/);
     expect(await decodeCircuit(text)).toEqual(circuit);
@@ -79,18 +82,46 @@ test("splitters move by keyboard, and the layout is kept", () => {
   again.destroy();
 });
 
-test("the examples of the repository are offered, but no scripts", () => {
-  expect(EXAMPLES.length).toBeGreaterThan(25);
-  expect(EXAMPLES.map(({ name }) => name)).toContain("amplifiers/cascode");
-  expect(EXAMPLES.map(({ name }) => name)).not.toContain("script_load_sweep");
+test("a link leaves out the drawing, or gives up, when it would be too long", async () => {
+  // Digits that do not repeat hardly become smaller.
+  const noise = (length: number) => Array.from({ length }, (_, i) => Math.sin(i).toString(36).slice(3, 9)).join("");
+  const large: Circuit = { ...both, schematic: { ...rcCircuit, directives: noise(3000) } };
+  const text = (await packCircuit(large)) ?? "";
+  expect(text.length).toBeLessThanOrEqual(MOST_LINK);
+  expect(await decodeCircuit(text)).toEqual(netlist);
+  expect(await packCircuit({ kind: "netlist", netlist: { text: noise(3000), files: {} } })).toBeNull();
+  expect(await decodeCircuit((await packCircuit({ ...both, isEdited: true })) ?? "")).toEqual(both);
 });
 
-function fakeBench() {
+test("examples have addresses, but scripts have none", () => {
+  expect(findDeck("amplifiers/cascode")).toContain("ascode");
+  expect(findDeck("script_load_sweep")).toBeNull();
+  expect(findDeck("../Cargo")).toBeNull();
+  expect(SCHEMATIC_EXAMPLES.filter(({ id }) => findDeck(id) !== null)).toEqual([]);
+});
+
+test("the panes follow the circuit until somebody arranges them", () => {
+  const panes = new Panes();
+  const closed = () =>
+    [...panes.element.querySelectorAll<HTMLElement>(".pane-closed")].map(({ dataset }) => dataset["pane"]);
+  panes.favour("schematic");
+  expect(closed()).toEqual(["netlist"]);
+  panes.favour("netlist");
+  expect(closed()).toEqual(["schematic"]);
+  panes.element.querySelector<HTMLElement>("#pane-schematic-title")?.click();
+  panes.favour("schematic");
+  expect(closed()).toEqual([]);
+  panes.destroy();
+});
+
+function fakeBench({ hasEdits = false } = {}) {
   const events = new Emitter<WorkbenchEvents>();
   const bench = {
     on: events.on.bind(events),
     open: vi.fn(),
     run: vi.fn(),
+    hasEdits: () => hasEdits,
+    setLive: vi.fn(),
     stop: vi.fn(),
     destroy: vi.fn(),
     getCircuit: () => netlist,
@@ -99,14 +130,17 @@ function fakeBench() {
   return { bench, events };
 }
 
-test("a circuit from a link opens but does not run", async () => {
+test("only a small circuit from a link runs, and not for ever", async () => {
   const { bench } = fakeBench();
   const view = new SimulatorView(async () => bench);
   await view.follow(new URLSearchParams({ circuit: await encodeCircuit(netlist) }));
-  expect(bench.open).toHaveBeenCalledExactlyOnceWith(netlist);
-  expect(bench.run).not.toHaveBeenCalled();
+  expect(bench.open).toHaveBeenCalledExactlyOnceWith(netlist, { run: true, atMost: 10_000 });
   await view.follow(new URLSearchParams());
   expect(bench.open).toHaveBeenCalledTimes(1);
+  const large: Circuit = { kind: "netlist", netlist: { text: "* note\n".repeat(2000), files: {} } };
+  expect(isSmall(large)).toBe(false);
+  await view.follow(new URLSearchParams({ circuit: await encodeCircuit(large) }));
+  expect(bench.open).toHaveBeenLastCalledWith(large, { run: false });
   view.destroy();
 });
 
@@ -115,15 +149,34 @@ test("the last circuit comes back, and a broken link says so", async () => {
   const { bench, events } = fakeBench();
   const view = new SimulatorView(async () => bench);
   await view.follow(new URLSearchParams({ circuit: "abc" }));
-  expect(bench.open).toHaveBeenCalledExactlyOnceWith(netlist);
+  expect(bench.open).toHaveBeenCalledExactlyOnceWith(netlist, { run: false });
   const button = view.element.querySelector(".button-run");
-  events.emit("running", true);
+  events.emit("status", { state: "running", text: "Running" });
   expect(button?.textContent).toBe("Stop");
+  view.destroy();
+});
+
+test("edits by hand are only replaced after a question", async () => {
+  const { bench } = fakeBench({ hasEdits: true });
+  const view = new SimulatorView(async () => bench);
+  await view.follow(new URLSearchParams({ example: "divider" }));
+  expect(bench.open).toHaveBeenCalledTimes(1);
+  const answer = async (name: string) => {
+    const opened = view.open(schematic);
+    await vi.waitFor(() => expect(document.querySelector("body > dialog")).not.toBeNull());
+    const buttons = [...document.querySelectorAll<HTMLElement>("body > dialog button")];
+    buttons.find(({ textContent }) => textContent === name)?.click();
+    await opened;
+  };
+  await answer("Keep my netlist");
+  expect(bench.open).toHaveBeenCalledTimes(1);
+  await answer("Open the other circuit");
+  expect(bench.open).toHaveBeenLastCalledWith(schematic, { run: true });
   view.destroy();
 });
 
 test("a bench that cannot be loaded gives a message", async () => {
   const view = new SimulatorView(() => Promise.reject(new Error("offline")));
   await new Promise((done) => setTimeout(done));
-  expect(view.element.querySelector("[role=status]")?.textContent).toContain("could not be loaded");
+  expect(view.element.querySelector(".tools-notice")?.textContent).toContain("could not be loaded");
 });

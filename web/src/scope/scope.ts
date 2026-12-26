@@ -96,6 +96,7 @@ export class Scope implements ScopeHandle, Desk {
     // Large results take a while to draw. The page stays quick when some are skipped;
     // the last one is no longer running, so it always arrives.
     if (same && result.status === "running" && performance.now() < this.#restUntil) return;
+    if (!result) this.#state = firstState();
     this.#result = result;
     this.#tables = result ? tablesOf(result).filter(({ curves }) => curves.length > 0) : [];
     this.#show();

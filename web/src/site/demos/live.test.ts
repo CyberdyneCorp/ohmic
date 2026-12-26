@@ -12,6 +12,8 @@ let queue: SimulationQueue;
 let good: SimulationResult;
 const show = vi.fn();
 
+/** Loading a recording takes as long as it takes. */
+const recorded = () => vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1), 5000);
 const settle = () => new Promise((done) => setTimeout(done, 20));
 
 beforeEach(async () => {
@@ -61,8 +63,7 @@ test("a pause stops the simulation, which runs again afterwards", async () => {
 test("a recording is shown first, and says so", async () => {
   const example = live();
   void example.run("deck", "ringing");
-  await settle();
-  expect(show).toHaveBeenCalledTimes(1);
+  await recorded();
   expect(example.status.dataset["state"]).toBe("recorded");
   running[0]?.end(good);
   await settle();
@@ -92,10 +93,10 @@ test("when the simulator cannot be loaded, the recording stays and the reason is
 test("a result of the example before is not shown any more", async () => {
   const example = live();
   void example.run("first", "ringing");
-  await settle();
+  await recorded();
   show.mockClear();
   void example.run("second", "clipping");
-  await settle();
+  await recorded();
   show.mockClear();
   running[0]?.end(good);
   await settle();

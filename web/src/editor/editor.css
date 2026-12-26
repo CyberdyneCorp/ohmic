@@ -1,6 +1,7 @@
 .editor {
   position: relative;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--space-3);
 }
 
@@ -12,13 +13,14 @@
 .editor-bar {
   position: relative;
   display: flex;
-  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
   gap: var(--space-2);
 }
 
-/* Commands about files stay apart from those that run. */
-.editor-bar > :nth-child(3) {
-  margin-left: auto;
+.editor-bar .button {
+  min-height: 2.25rem;
+  margin-bottom: var(--space-1);
 }
 
 .menu-list {
@@ -85,7 +87,18 @@
 
 /* Tabs are cut from the same paper as the text. */
 .editor-sheet {
+  display: flex;
+  flex: 1 0 14rem;
+  flex-direction: column;
   min-width: 0;
+}
+
+/* The text takes what the tabs leave. */
+.editor-paper {
+  display: grid;
+  flex: 1 1 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
 }
 
 .editor-files {
@@ -176,7 +189,7 @@
 }
 
 .editor-paper .cm-editor {
-  height: clamp(18rem, 58vh, 38rem);
+  min-height: 0;
   color: var(--paper-ink);
 }
 
@@ -547,101 +560,8 @@
   color: var(--ink);
 }
 
-/* The window with the examples. */
-.examples {
-  width: min(44rem, calc(100vw - 2 * var(--space-4)));
-  height: min(46rem, calc(100dvh - 2 * var(--space-4)));
-  padding: 0;
-  border: 1px solid var(--edge);
-}
-
-.examples[open] {
-  display: grid;
-  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
-}
-
-.examples::backdrop {
-  background: rgb(0 0 0 / 45%);
-}
-
-.examples-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--seam);
-}
-
-.examples-bar h2 {
-  font-size: var(--text-body);
-}
-
-.examples-bar .field {
-  flex: 1;
-  min-width: 0;
-}
-
-.examples-list {
-  padding: 0 var(--space-4) var(--space-4);
-  overflow-y: auto;
-}
-
-.examples-list h3 {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  padding: var(--space-4) 0 var(--space-2);
-  background: var(--panel);
-}
-
-.examples-list ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.examples-item {
-  display: grid;
-  gap: 2px;
-  width: 100%;
-  padding: var(--space-2);
-  border: 0;
-  border-top: 1px solid var(--seam);
-  background: none;
-  text-align: left;
-  cursor: pointer;
-}
-
-.examples-item:hover,
-.examples-item:focus-visible {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-
-.examples-item:focus-visible {
-  outline-offset: -3px;
-}
-
-.examples-title {
-  font-weight: 600;
-}
-
-.examples-summary {
-  font-size: var(--text-small);
-}
-
-.examples-note {
-  padding-top: var(--space-4);
-  color: var(--ink-soft);
-  font-size: var(--text-small);
-}
-
 /* Last, so that it wins over the rules above. */
 @media (max-width: 30rem) {
-  .editor-bar .button {
-    padding: 0 var(--space-3);
-  }
-
   .editor-paper .cm-panel.cm-search {
     grid-template-columns: minmax(0, 1fr) auto auto;
     column-gap: var(--space-1);
