@@ -129,8 +129,8 @@ const ROWS: Row[] = [
   [
     "b",
     "Expression source",
-    "B1 + - v={expression}  or  i={expression}",
-    "The expression can read v(a), v(a,b), i(Vname), time and temper.",
+    "B1 + - v={expression}  or  B1 from to i={expression}",
+    "The expression can read v(a), v(a,b), i(Vname), time and temper. With i=, m= puts equal sources in parallel.",
     "B${1} ${out} 0 v={${v(in)*2}}",
     2,
     "",

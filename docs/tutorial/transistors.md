@@ -39,8 +39,7 @@ their pictures.
 ## The operating point
 
 A transistor conducts only when its base is about 0.7 V above its emitter. A signal of a few
-millivolts cannot do that. So resistors hold the transistor
-half open while there is no signal. This is called **bias**.
+millivolts cannot do that. So resistors make the transistor conduct a little all the time, also without a signal. This is called **bias**.
 
 **By hand:** `R1` and `R2` divide 12 V to 12 · 10 / 57 = 2.1 V. The emitter follows 0.7 V below, at
 1.4 V, so 1.4 mA flow through
@@ -80,8 +79,7 @@ is **distortion**, and only `.tran` shows it. [Lesson 12](noise-and-distortion.m
 
 ## Try it
 
-- Raise the signal to `sin(0 50m 1k)`. The output is squeezed at the top, below 12 V, and cut off at
-  the bottom, where the transistor is fully open.
+- Raise the signal to `sin(0 50m 1k)`. The output is squeezed at the top, below 12 V, and cut off at the bottom, where the transistor conducts as much as it can.
 - Change `bf` to 100, as if you had taken another transistor of the same type. The operating point
   hardly moves: `v(c)` is
   5.76 V<!-- = op v(c) with .model small npn(is=10f bf=100 vaf=80 cje=8p cjc=4p tf=400p) -->. That is the

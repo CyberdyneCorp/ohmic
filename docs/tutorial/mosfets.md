@@ -30,7 +30,8 @@ M1  d g 0 0 n w=2u l=1u
   chip.
 - `.step` repeats the analysis for four gate voltages. [Lesson 11](sweeps.md) returns to it.
 
-Each curve first rises steeply and then becomes nearly flat. The flat part is called **saturation**.
+`VDS` delivers the current, so `i(vds)` is negative and the picture stands on its head. Write `.print dc -i(vds)` to turn it
+over. The current of each curve first grows steeply and then becomes nearly constant. The flat part is called **saturation**.
 By hand, the current there is
 `kp`/2 · `w`/`l` · (V(gate) − `vto`)² · (1 + `lambda` · V(drain)). For a gate at 1.5 V and a drain
 at 3 V, this is

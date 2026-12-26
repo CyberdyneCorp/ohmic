@@ -33,7 +33,7 @@ D1 a 0 dsmall
 
 ### What to look at
 
-The current of the source is negative, as always when it delivers. Up to about 0.5 V there is almost
+The current of the source is negative, as always when it delivers, so the curve goes down. Up to about 0.5 V there is almost
 none. Then it grows faster and faster:
 −1.41 mA<!-- = at600 --> at 0.6 V and −11.5 mA<!-- = at700 --> at 0.7 V.
 
@@ -48,8 +48,8 @@ The simulation needs 584 mV<!-- = v1 --> for 1 mA and 693 mV<!-- = v10 --> for 1
 109 mV more. The other 5 mV fall across `rs`, the resistance of the
 silicon and the wires: 0.5 Ω · 9 mA.
 
-For estimates this means: **a silicon diode that conducts has about 0.6 V to 0.7 V**, whatever the
-current is.
+For estimates this means: **a silicon diode that conducts a few milliamperes has about 0.6 V to 0.7 V**.
+Even a large change of the current moves this only a little.
 
 ## In a circuit
 

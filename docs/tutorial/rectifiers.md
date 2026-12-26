@@ -49,7 +49,7 @@ period is over.
 
 Add `i(v1)` to the line of `.print`. The diode has to deliver in a short moment what the load uses
 in 20 ms. Its current peaks reach
-1.5 A, eighteen times the mean (`peak` is −1.47 A<!-- = peak -->). At switching on, with an empty
+1.5 A, more than seventeen times the mean (`peak` is −1.47 A<!-- = peak -->). At switching on, with an empty
 capacitor, it is even more: `start` is −3.08 A<!-- = start -->.
 Diodes and transformers fail when somebody forgets this.
 

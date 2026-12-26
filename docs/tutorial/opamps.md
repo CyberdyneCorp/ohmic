@@ -103,7 +103,7 @@ it should be 20 V, but it ends flat at 12.0 V<!-- = top point 2 -->. This is cal
 ## Try it
 
 - Write `gain=1k` behind `opamp` in the line of the first `X1`. How far is the output from 1 V now?
-- Remove `R1` of the first circuit and set `R2` to 1. The output follows the input exactly. What is
+- Remove `R1` of the first circuit and set `R2` to 1. The output follows the input almost exactly. What is
   such a *voltage follower* good for?
 
 ## Question

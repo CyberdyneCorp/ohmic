@@ -75,12 +75,14 @@ A letter right after a number scales it:
 | `n` | 10⁻⁹ |
 | `p` | 10⁻¹² |
 | `f` | 10⁻¹⁵ |
+| `a` | 10⁻¹⁸ |
 
 What follows is a unit for the reader, and SPICE ignores it: `3.3kOhm` is `3.3k`. `1e3` works as
-well. Two traps follow from this:
+well. No space may stand between the number and its letter. Two traps follow from this:
 
 - **`M` means milli, not mega**, because case does not matter. One megohm is `1meg`.
-- **`1F` is not a farad** but a femtofarad: the letter counts as `f`. Write `1` for one farad.
+- **`1F` is not a farad, and `1A` is not an ampere**: the letters count as `f` and `a`, which makes a femtofarad
+  and an attoampere. Write `1`. Other units, such as `V`, `H` and `Hz`, are harmless.
 
 See what the first trap does:
 

@@ -8,6 +8,7 @@ import { readDecks } from "../../scripts/docs/claims";
 import { codeHtml } from "../../scripts/docs/highlight";
 import { pageHtml } from "../../scripts/docs/layout";
 import { render } from "../../scripts/docs/markdown";
+import { codeBlocks } from "../../scripts/docs/programs";
 import { buildSite, listedLinks, type Site } from "../../scripts/docs/site";
 import { explainStatement } from "../editor/hover";
 import { referenceAddress } from "../editor/reference/address";
@@ -77,6 +78,21 @@ test("programs in the library pages are tested", () => {
   const files = readdirSync(folder).filter((file) => readFileSync(join(folder, file), "utf8").includes("```rust"));
   expect(files.length).toBeGreaterThan(0);
   expect(files.filter((file) => !session.includes(`docs/library/${file}")`))).toEqual([]);
+});
+
+test("a library page names every crate that its programs need", () => {
+  const read = (file: string) => readFileSync(join(root, "docs/library", file), "utf8");
+  const needed = (text: string) => [...text.matchAll(/^```toml\n([\s\S]*?)^```$/gm)].map(([, toml]) => toml).join();
+  const first = needed(read("README.md"));
+  for (const file of readdirSync(join(root, "docs/library")).filter((file) => file.endsWith(".md"))) {
+    const known = first + needed(read(file));
+    for (const { language, text } of codeBlocks(read(file))) {
+      if (language !== "rust") continue;
+      for (const [, name = ""] of text.matchAll(/\b(ohmic_\w+)::/g)) {
+        expect(known, `${file} uses ${name}`).toContain(`${name.replaceAll("_", "-")} = {`);
+      }
+    }
+  }
 });
 
 test("anchors are those of GitHub", () => {

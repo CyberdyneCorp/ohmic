@@ -222,7 +222,8 @@ R2 a 0 1k tc1=4m m=2
 | MOSFET, level 1 | `id ig ib is ibs ibd vgs vds vbs vbd vth vdsat gm gds gmbs gbs gbd cgs cgd cgb cbs cbd rd rs p w l ad as pd ps nrd nrs m temp` |
 | Power MOSFET | `id ig is idio vgs vds vth gm gds cgs cgd cds qgs qgd qdio rd rs p m temp` |
 
-`p` is the power that the device takes up, in watts. Names that begin with `g` are conductances, and those that begin with `c` capacitances. A device in a
+`p` is the power that the device takes up, in watts. `r` of a resistor, `c` of a capacitor and `l` of an inductor are the values
+before `temp`, `dtemp` and their coefficients change them. Names that begin with `g` are conductances, and those that begin with `c` capacitances. A device in a
 subcircuit is `@x1.r1[i]`. A quantity without a value, such as `ac` of a resistor that has none, is left out with a warning.
 
 ```spice deck

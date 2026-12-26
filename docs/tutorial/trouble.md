@@ -46,8 +46,9 @@ error: op: the circuit has no unique solution at `a`
 At an operating point, no current flows through a capacitor. So the 1 mA has nowhere to go, and
 there is no voltage at `a` that satisfies the equations. The usual causes of this message:
 
-- a node without a path for direct current to ground, as here. A large resistor to ground, such as
-  1 GΩ, gives it one;
+- a node without a path for direct current to ground, as here. A large resistor to ground, such as 1 GΩ, gives it one.
+  Look at the result, though: here it would be 1.0 MV<!-- = op v(a) adding R1 a 0 1g -->, because the real mistake is a current
+  that has nowhere to go;
 - a voltage source across a coil, or in parallel with another voltage source. A small resistor in
   series helps.
 

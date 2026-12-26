@@ -132,13 +132,25 @@ that it does not know, it says so and stops. It never leaves something out in si
 
 ## Question
 
-A library for HSPICE sets `.param x='2**3^2'`. Why does it matter which dialect you choose?
+Here is a value from somebody else's library:
+
+```spice deck
+One line with two meanings
+.options dialect=hspice
+.param x='6^3'
+V1 a 0 {x}
+R1 a 0 1k
+.op
+.end
+```
+
+`v(a)` is 216 V<!-- = op v(a) -->. What is it with `dialect=pspice`, and which one is right?
 
 <details>
 <summary>Answer</summary>
 
-In HSPICE both `**` and `^` are powers. In PSpice `^` is an exclusive "or", so the same text gives
-another number there, or none. Nothing in the netlist
-tells which was meant, so only you can know it.
+It is 0 V<!-- = op v(a) with .options dialect=pspice -->. For HSPICE Ohmic reads `^` as a power, 6 · 6 · 6. For PSpice it is the exclusive "or", which asks
+whether exactly one side is true. Every number but 0 counts as true, so both sides are, and the answer is no, or 0. Nothing in
+the netlist tells which was meant. Only you can know which program it was written for.
 
 </details>

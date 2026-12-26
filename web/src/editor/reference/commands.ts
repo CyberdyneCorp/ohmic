@@ -146,7 +146,7 @@ const FILES: Row[] = [
   [
     "include inc incl",
     ".include file",
-    "Inserts a file. It must be one of the tabs, named by its path.",
+    "Inserts a file. In the simulator of the page it must be one of the tabs, named by its path.",
     ".include ${file}",
   ],
   [

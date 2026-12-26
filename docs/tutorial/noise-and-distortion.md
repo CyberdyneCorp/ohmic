@@ -71,7 +71,7 @@ waveform at 200 places in each period, so the longest step in
   symmetry: the lower half of the wave is a mirror image of the upper one. When you see even
   harmonics,
   something is not symmetrical.
-- The **total harmonic distortion** puts all harmonics together and compares them with the first:
+- The **total harmonic distortion** puts the second to the ninth harmonic together and compares them with the first:
   17.8 %<!-- = thd v(out) -->.
 
 ## Try it

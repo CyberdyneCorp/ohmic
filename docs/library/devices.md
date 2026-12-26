@@ -29,6 +29,13 @@ subtracted from `b`. Its derivatives go into four places of the matrix, one for 
 
 ## The program
 
+Besides the crates of the [first program](README.md#add-it-to-a-project), it needs the one with the interface of devices:
+
+```toml
+[dependencies]
+ohmic-device = { git = "https://github.com/CyberdyneCorp/ohmic" }
+```
+
 A netlist reaches models from outside through three traits:
 
 - `DeviceModel` is one device. Only its name and `eval`, which adds the four parts, are required.

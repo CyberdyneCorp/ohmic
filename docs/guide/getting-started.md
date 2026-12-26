@@ -1,6 +1,14 @@
 # Getting started
 
-Build the program with `cargo build --release`. It is then at `target/release/ohmic`.
+The [simulator on the web page](https://cyberdynecorp.github.io/ohmic/#/simulator) needs no installation. For the program `ohmic` you need
+[Rust](https://www.rust-lang.org/tools/install) 1.88 or later and git. There are no finished programs to download. This fetches the source, then builds
+and installs the program, which takes some minutes:
+
+```sh
+git clone https://github.com/CyberdyneCorp/ohmic
+cd ohmic
+cargo install --locked --path crates/ohmic-cli
+```
 
 Save this as `filter.cir`:
 
