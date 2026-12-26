@@ -12,7 +12,7 @@ use crate::code;
 use crate::scope::{ScopeId, Scopes};
 
 /// Model types and the names they have in other simulators.
-const KINDS: [(&str, &str); 18] = [
+const KINDS: [(&str, &str); 20] = [
     ("d", "d"),
     ("npn", "npn"),
     ("pnp", "pnp"),
@@ -32,6 +32,8 @@ const KINDS: [(&str, &str); 18] = [
     ("cap", "c"),
     ("l", "l"),
     ("ind", "l"),
+    ("ltra", "ltra"),
+    ("urc", "urc"),
 ];
 
 /// Whether a built-in model has this type.
@@ -143,12 +145,19 @@ impl Scopes {
         }
         let built_in = built_in.map(|known| channel(&kind.text, known, &mut flat.positional));
         let mut complete = true;
+        let mut params = ParamSet::default();
         for extra in flat.positional {
+            // Words such as `nocontrol`. The model says what it makes of them.
+            if let Value::Word(word) = &extra
+                && built_in == Some("ltra")
+            {
+                params.set(word.text.clone(), ParamValue::Number(1.0));
+                continue;
+            }
             complete = false;
             let message = "a model parameter is written as `name=value`";
             self.error(code::TRAILING_TEXT, message, extra.span());
         }
-        let mut params = ParamSet::default();
         for (key, values) in flat.assigned {
             let name = &key.name.text;
             if !key.arguments.is_empty() {

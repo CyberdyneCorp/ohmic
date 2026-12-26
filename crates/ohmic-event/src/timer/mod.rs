@@ -1,5 +1,5 @@
 //! Analog models that need to know when something happens: oscillators with
-//! corners, `oneshot` and `delay`.
+//! corners, `oneshot`, `delay` and transmission lines.
 //!
 //! They are an [`EventSide`] like the digital part, because that lets them set
 //! values and end time steps where a corner is.
@@ -19,6 +19,7 @@ pub(crate) use pulse::{Clock, Pulse, PulseShape};
 
 use crate::bridge::Ramp;
 use crate::side::Digital;
+use crate::telegraph::Memory;
 
 /// Heads for a level at a given time.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -87,17 +88,20 @@ pub(crate) enum Timer {
     Margin(Margin),
     Pulse(Pulse),
     Line(Line),
+    /// The past of a transmission line.
+    Memory(Box<Memory>),
 }
 
 impl Timer {
     /// Goes to the state at time zero, where the solution is `x`.
-    fn begin(&mut self, x: &[f64]) {
+    fn begin(&mut self, x: &[f64], uic: bool) {
         match self {
             Self::Phase(phase) => phase.begin(),
             Self::Margin(margin) => margin.begin(x),
             Self::Square(square) => square.begin(),
             Self::Pulse(pulse) => pulse.begin(x),
             Self::Line(line) => line.begin(x),
+            Self::Memory(memory) => memory.begin(x, uic),
         }
     }
 
@@ -107,6 +111,7 @@ impl Timer {
             Self::Square(square) => square.next_corner(after),
             Self::Pulse(pulse) => pulse.next_corner(after),
             Self::Line(line) => line.next_corner(after),
+            Self::Memory(memory) => memory.next_corner(after),
         }
     }
 
@@ -116,6 +121,7 @@ impl Timer {
             Self::Square(square) => square.write(time, drives),
             Self::Pulse(pulse) => pulse.write(time, drives),
             Self::Line(line) => line.write(time, drives),
+            Self::Memory(memory) => memory.write(time, drives),
         }
     }
 
@@ -128,17 +134,19 @@ impl Timer {
             Self::Square(square) => square.inspect(start, time, x),
             Self::Pulse(pulse) => pulse.inspect(start, time, x),
             Self::Line(_) => None,
+            Self::Memory(memory) => memory.inspect(time, x),
         }
     }
 
     /// Returns whether the equations change at `time`.
-    fn accept(&mut self, start: f64, time: f64, x: &[f64]) -> bool {
+    fn accept(&mut self, start: f64, time: f64, x: &[f64], corner: bool) -> bool {
         match self {
             Self::Margin(margin) => return margin.accept(x),
             Self::Phase(phase) => phase.accept(x),
             Self::Square(square) => square.accept(time, x),
             Self::Pulse(pulse) => pulse.accept(start, time, x),
             Self::Line(line) => line.accept(time, x),
+            Self::Memory(memory) => memory.accept(time, x, corner),
         }
         false
     }
@@ -165,7 +173,7 @@ impl EventSide for Timed {
     fn settle(&mut self, x: &[f64]) -> Result<bool, Restless> {
         self.time = 0.0;
         for timer in &mut self.timers {
-            timer.begin(x);
+            timer.begin(x, false);
             timer.write(0.0, &mut self.drives);
         }
         // At rest a timer does not depend on the solution, or the equations do
@@ -179,7 +187,7 @@ impl EventSide for Timed {
             digital.begin(x, uic);
         }
         for timer in &mut self.timers {
-            timer.begin(x);
+            timer.begin(x, uic);
         }
     }
 
@@ -222,10 +230,18 @@ impl EventSide for Timed {
             is_corner |= digital.accept(time, x, corner);
         }
         for timer in &mut self.timers {
-            is_corner |= timer.accept(self.time, time, x);
+            is_corner |= timer.accept(self.time, time, x, corner);
         }
         self.time = time;
         is_corner
+    }
+
+    fn longest_step(&self) -> f64 {
+        let steps = self.timers.iter().map(|timer| match timer {
+            Timer::Memory(memory) => memory.longest_step(),
+            _ => f64::INFINITY,
+        });
+        steps.fold(f64::INFINITY, f64::min)
     }
 
     fn changes(&self) -> &[LevelChange] {

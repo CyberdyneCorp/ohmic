@@ -13,6 +13,8 @@
 //!   all others from the formulas in `law`, with the curves in `smooth`.
 //! - `timer` has the analog models that need to know when something happens, and
 //!   joins them with the digital part.
+//! - `telegraph` has the transmission lines, which are not code models but need
+//!   the same sense of time.
 //! - `side` connects all of this with the engine through
 //!   [`EventSide`](ohmic_device::EventSide).
 
@@ -30,6 +32,7 @@ mod noise;
 mod params;
 mod side;
 mod smooth;
+mod telegraph;
 mod timer;
 mod timing;
 mod transfer;
@@ -37,3 +40,4 @@ mod transfer;
 pub use build::{Built, CodeInstance, ReadFile, SizeOf, Surroundings, build};
 pub use catalogue::{Connection, PortInfo, PortKind, models, ports};
 pub use logic::{Level, State, Strength};
+pub use telegraph::{LineInstance, LineLaw};
