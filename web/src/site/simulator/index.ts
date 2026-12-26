@@ -31,17 +31,21 @@ export class SimulatorView {
   readonly #examples = new ExampleDialog((circuit) => void this.open(circuit));
   readonly #bench: Promise<WorkbenchHandle>;
   #timer: ReturnType<typeof setTimeout> | null = null;
+  /** Changed, and not kept yet. */
+  #unsaved: Circuit | null = null;
   #opened = false;
   #isRunning = false;
-  /** On a phone, the result of a run that somebody asked for comes to the front. */
+  /** The result of a run that somebody asked for comes to the front, where it is not visible. */
   #bringsResult = false;
 
   constructor(mountWorkbench: SiteOptions["mountWorkbench"]) {
     const keys = createKeys();
     this.#bench = mountWorkbench(this.#panes.contract);
+    const skip = button("Skip to the circuit", () => this.#panes.focusCircuit(), "skip");
     const tools = h(
       "header",
       { class: "tools" },
+      skip,
       h("a", { class: "bar-name", href: "#top" }, "Ohmic"),
       this.#run,
       button("Examples", () => void this.#examples.show()),
@@ -96,7 +100,8 @@ export class SimulatorView {
   }
 
   destroy(): void {
-    if (this.#timer) clearTimeout(this.#timer);
+    this.#keepNow();
+    removeEventListener("pagehide", this.#keepNow);
     removeEventListener("keydown", this.#key);
     void this.#bench.then((bench) => bench.destroy());
     this.#panes.destroy();
@@ -126,16 +131,18 @@ export class SimulatorView {
     this.#showStatus({ state: "ready", text: "Ready" });
     this.#run.addEventListener("click", () => this.#runOrStop(bench));
     addEventListener("keydown", this.#key);
+    addEventListener("pagehide", this.#keepNow);
     bench.on("status", (status) => this.#showStatus(status));
     bench.on("result", (result) => {
       // Without waveforms, or with messages only, the numbers are the result.
       const hasWaves = result.sets.some(({ scale, length }) => scale !== null && length > 1);
-      if (this.#panes.narrow && this.#bringsResult && !hasWaves) this.#panes.show("readings");
+      if (this.#bringsResult && !hasWaves) this.#panes.show("readings");
       this.#bringsResult = false;
     });
     bench.on("change", (circuit) => {
       if (this.#timer) clearTimeout(this.#timer);
-      this.#timer = setTimeout(() => this.#keep(circuit), SAVE_DELAY);
+      this.#unsaved = circuit;
+      this.#timer = setTimeout(this.#keepNow, SAVE_DELAY);
     });
   }
 
@@ -184,9 +191,15 @@ export class SimulatorView {
     return h("label", { class: "tools-live" }, box, "Run after changes");
   }
 
+  /** Keeps the last change, if there is one: after a pause, or when the page is left. */
+  readonly #keepNow = (): void => {
+    if (this.#unsaved) this.#keep(this.#unsaved);
+  };
+
   #keep(circuit: Circuit): void {
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = null;
+    this.#unsaved = null;
     if (!save("circuit", circuit)) this.#say(NOT_KEPT);
   }
 

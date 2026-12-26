@@ -98,7 +98,7 @@ export class Scope implements ScopeHandle, Desk {
     if (same && result.status === "running" && performance.now() < this.#restUntil) return;
     if (!result) this.#state = firstState();
     this.#result = result;
-    this.#tables = result ? tablesOf(result).filter(({ curves }) => curves.length > 0) : [];
+    this.#tables = result ? tablesOf(result).filter(isShown) : [];
     this.#show();
   }
 
@@ -174,7 +174,10 @@ export class Scope implements ScopeHandle, Desk {
     const { cursors: all } = this.#state;
     const cursors = scene && [Boolean(all.time), Boolean(all[scene.view])];
     const signals = scene?.table.signals.length;
-    const shape = JSON.stringify([tables, scene?.table.key, scene?.view, channels, steps, cursors, signals]);
+    const { on: triggered } = this.#state.trigger;
+    const shape = JSON.stringify([
+      ...[tables, scene?.table.key, scene?.view, channels, steps, cursors, signals, triggered],
+    ]);
     if (shape === this.#shape) return;
     this.#shape = shape;
     const focus = placeOf(this.#root, document.activeElement);
@@ -435,6 +438,9 @@ export class Scope implements ScopeHandle, Desk {
   }
 }
 
+/** An operating point has no axis, and the page shows its values beside the scope. */
+const isShown = ({ key, curves }: Table): boolean => curves.length > 0 && !/^op\b/.test(key);
+
 function shownIn(channels: Channel[], name: string): Channel[] {
   const has = channels.some(({ source }) => sourceName(source) === name);
   if (!has) return added(channels, { kind: "signal", name });
@@ -446,6 +452,9 @@ function shownIn(channels: Channel[], name: string): Channel[] {
 function emptyText(result: SimulationResult | null, scene: Scene | null): string {
   if (!result) return "Run a circuit to see its signals here.";
   if (result.status === "running") return "Waiting for the first points.";
+  if (!scene && result.sets.some(({ name, length }) => name === "op" && length > 0)) {
+    return "An operating point has no waveforms. Its values are under Results.";
+  }
   if (!scene) return "This run gave no waveforms.";
   if (scene.shown.length === 0) return "All channels are off.";
   return "There is nothing to draw in this view. It needs more points, or another channel.";

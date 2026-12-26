@@ -104,13 +104,20 @@ test("the panes follow the circuit until somebody arranges them", () => {
   const panes = new Panes();
   const closed = () =>
     [...panes.element.querySelectorAll<HTMLElement>(".pane-closed")].map(({ dataset }) => dataset["pane"]);
+  vi.stubGlobal("innerHeight", 900);
   panes.favour("schematic");
   expect(closed()).toEqual(["netlist"]);
   panes.favour("netlist");
   expect(closed()).toEqual(["schematic"]);
+  vi.stubGlobal("innerHeight", 640);
+  panes.favour("schematic");
+  expect(closed()).toEqual(["netlist", "readings"]);
+  vi.stubGlobal("innerHeight", 900);
+  panes.favour("netlist");
   panes.element.querySelector<HTMLElement>("#pane-schematic-title")?.click();
   panes.favour("schematic");
   expect(closed()).toEqual([]);
+  vi.unstubAllGlobals();
   panes.destroy();
 });
 
@@ -153,6 +160,17 @@ test("the last circuit comes back, and a broken link says so", async () => {
   const button = view.element.querySelector(".button-run");
   events.emit("status", { state: "running", text: "Running" });
   expect(button?.textContent).toBe("Stop");
+  view.destroy();
+});
+
+test("a change is kept when the page is left before the pause is over", async () => {
+  const { bench, events } = fakeBench();
+  const view = new SimulatorView(async () => bench);
+  await view.follow(new URLSearchParams({ example: "divider" }));
+  events.emit("change", schematic);
+  expect(localStorage.getItem("ohmic.circuit")).toContain('"kind":"netlist"');
+  dispatchEvent(new Event("pagehide"));
+  expect(JSON.parse(localStorage.getItem("ohmic.circuit") ?? "")).toEqual(schematic);
   view.destroy();
 });
 

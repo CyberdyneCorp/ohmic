@@ -72,6 +72,22 @@ textarea {
   white-space: nowrap;
 }
 
+/* Visible once the keyboard reaches it, which is before everything else. */
+.skip:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+#page:focus {
+  outline: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

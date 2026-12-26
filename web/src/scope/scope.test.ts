@@ -122,8 +122,11 @@ test("maths channels are added with a sign and a unit", async () => {
 
 test("the trigger works by keys", async () => {
   scope.setResult(await loadFixture("rectifier"));
-  expect(knob("Level").getAttribute("aria-disabled")).toBe("true");
+  // Until it is on, its other controls leave their room to the screen.
+  expect(knob("Level")).toBeNull();
+  button("On").focus();
   button("On").click();
+  expect(document.activeElement).toBe(button("On"));
   expect(knob("Edge number").getAttribute("aria-valuetext")).toBe("1 of 4");
   key(knob("Edge number"), "ArrowRight");
   expect(knob("Edge number").getAttribute("aria-valuetext")).toBe("2 of 4");
@@ -156,6 +159,19 @@ test("tables without an axis show their values, complex ones too", async () => {
   scope.setResult({ ...result, sets: result.sets.map((set) => ({ ...set, scale: null })) });
   settle();
   expect(text()).toContain("−1.000 k − 2.000 kj");
+});
+
+test("an operating point is left to the results beside the scope", async () => {
+  const point = resultOf("op", seconds([0]), [wave("v(a)", [5])]);
+  const sets = point.sets.map((set) => ({ ...set, scale: null }));
+  scope.setResult({ ...point, sets });
+  settle();
+  expect(text()).toContain("Its values are under Results");
+  expect(element.querySelector("table")).toBeNull();
+  const both = await loadFixture("rc-step");
+  scope.setResult({ ...both, sets: [...sets, ...both.sets] });
+  settle();
+  expect(text()).not.toContain("Operating point");
 });
 
 test("names from a netlist are text", () => {

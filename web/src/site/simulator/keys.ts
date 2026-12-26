@@ -14,6 +14,7 @@ export function createKeys(): HTMLDialogElement {
       ["Ctrl+Y, Ctrl+Shift+Z", "Redo"],
       ["Ctrl+C, X, V", "Copy, cut, paste"],
       ["Esc", "Close a window, a menu or a list"],
+      ["Tab", "Go to the next control; arrow keys go along a row of tools"],
     ]),
     h("h3", {}, "Schematic"),
     keyTable([

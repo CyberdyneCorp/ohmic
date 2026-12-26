@@ -180,6 +180,29 @@ test("a netlist is checked once after typing", async () => {
   expect(simulator.run).not.toHaveBeenCalled();
 });
 
+test("an unfinished drawing is no mistake", async () => {
+  const diagnostic = { hint: null, place: null };
+  const empty: Diagnostic = { ...diagnostic, severity: "error", code: "E0616", message: "no elements" };
+  report = { ...fine, runnable: false, diagnostics: [empty] };
+  bench.open({ kind: "schematic", schematic: { ...drawing, components: [], directives: "" } });
+  await pause();
+  expect(status).toEqual({ state: "ready", text: "Empty drawing" });
+  expect(part("readings-pane").textContent).not.toContain("no elements");
+
+  const unasked: Diagnostic = { ...diagnostic, severity: "warning", code: "W1101", message: "no analysis" };
+  report = { ...fine, runnable: false, diagnostics: [unasked] };
+  bench.open({ kind: "schematic", schematic: { ...drawing, directives: "" } });
+  await pause();
+  expect(status).toEqual({ state: "ready", text: "No analysis yet" });
+  expect(part("readings-pane").textContent).toContain("no analysis");
+
+  // An empty text is not a drawing that somebody begins.
+  report = { ...fine, runnable: false, diagnostics: [empty] };
+  bench.open({ kind: "netlist", netlist: { text: "", files: {} } });
+  await pause();
+  expect(status).toMatchObject({ state: "error" });
+});
+
 test("a circuit that ran is simulated again after a change", async () => {
   bench.open(divider, { run: true });
   await pause();

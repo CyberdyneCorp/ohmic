@@ -5,7 +5,7 @@
 
 import { h } from "../../dom";
 import type { WorkbenchPanes } from "../../contracts";
-import { clampShare, COLUMNS, INITIAL_LAYOUT, type Layout, type PaneName, PANES, parseLayout, toggle, tracks } from "./layout";
+import { clampShare, COLUMNS, INITIAL_LAYOUT, type Layout, layoutFor, type PaneName, PANES, parseLayout, toggle, tracks } from "./layout";
 import { load, save } from "./store";
 import "./panes.css";
 
@@ -96,10 +96,20 @@ export class Panes {
     this.#show();
   }
 
+  /** Puts the focus on the sheet, or into the text while that is open instead. */
+  focusCircuit(): void {
+    const { collapsed } = this.#layout;
+    const isText = this.narrow ? this.#current === "netlist" : collapsed.includes("schematic");
+    const name = isText && !(collapsed.includes("netlist") && !this.narrow) ? "netlist" : "schematic";
+    this.show(name);
+    const inside = name === "netlist" ? "[role=textbox]" : "[role=application]";
+    this.#panes[name].body.querySelector<HTMLElement>(inside)?.focus();
+  }
+
   /** Gives the room to the drawing or to the text, unless somebody arranged the panes. */
   favour(kind: "schematic" | "netlist"): void {
     if (this.#own) return;
-    this.#layout = { ...INITIAL_LAYOUT, collapsed: [kind === "schematic" ? "netlist" : "schematic"] };
+    this.#layout = layoutFor(kind, innerHeight);
     this.#show();
   }
 

@@ -17,6 +17,15 @@ export interface Layout {
 
 export const INITIAL_LAYOUT: Layout = { columns: 0.45, rows: [0.55, 0.72], collapsed: [] };
 
+/** Pixels of the window below which the controls of the oscilloscope need the room of the results. */
+const LOW = 800;
+
+/** Where nobody arranged the panes: only one form of the circuit is open, the one that it has. */
+export function layoutFor(kind: "schematic" | "netlist", height: number): Layout {
+  const other = kind === "schematic" ? "netlist" : "schematic";
+  return { ...INITIAL_LAYOUT, collapsed: height < LOW ? [other, "readings"] : [other] };
+}
+
 const LEAST = 0.15;
 
 export const clampShare = (share: number): number => Math.min(Math.max(share, LEAST), 1 - LEAST);

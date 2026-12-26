@@ -245,9 +245,10 @@ class Workbench implements WorkbenchHandle {
 
   async #check(): Promise<void> {
     const version = this.#version;
-    const report = await this.#options.simulator.check({ netlist: this.#editor.getDocument() });
+    const checked = await this.#options.simulator.check({ netlist: this.#editor.getDocument() });
     // The text may have changed since, and the places with it.
-    if (!report || version !== this.#version) return;
+    if (!checked || version !== this.#version) return;
+    const report = this.#isBlank ? { ...checked, diagnostics: [] } : checked;
     this.#editor.setReport(report);
     // A result that belongs to this text says more.
     if (version === this.#ran) return;
@@ -257,12 +258,19 @@ class Workbench implements WorkbenchHandle {
     else this.#sayChanged(report);
   }
 
-  #sayChanged({ diagnostics }: CheckReport): void {
+  /** Whether there is only an empty sheet. That is a start, and no mistake. */
+  get #isBlank(): boolean {
+    const { components, directives } = this.#schematic.getDocument();
+    return this.#follows && components.length === 0 && directives.trim() === "";
+  }
+
+  #sayChanged({ diagnostics, runnable }: CheckReport): void {
     if (this.#isRunning) return;
+    if (this.#isBlank) return this.#say({ state: "ready", text: "Empty drawing" });
     const errors = diagnostics.filter(({ severity }) => severity === "error").length;
     if (errors > 0) this.#say({ state: "error", text: errors === 1 ? "1 error" : `${errors} errors` });
     else if (this.#result) this.#say({ state: "changed", text: "Changed. Press Run." });
-    else this.#say({ state: "ready", text: "Ready" });
+    else this.#say({ state: "ready", text: runnable ? "Ready" : "No analysis yet" });
   }
 
   #start(isByItself: boolean): void {

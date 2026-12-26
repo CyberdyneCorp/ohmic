@@ -19,6 +19,10 @@ import {
 const sheet = (page: Page) => page.getByRole("application", { name: "Drawing" });
 const field = (page: Page, name: string) => page.getByRole("textbox", { name });
 
+/** The drawing shows a change in the next frame. */
+const nextFrame = (page: Page) =>
+  page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
 /** Selects a part of the first drawing with the keyboard, which works on every screen. */
 async function select(page: Page, name: string): Promise<void> {
   await show(page, "Schematic");
@@ -53,7 +57,11 @@ test("probes choose the channels of the oscilloscope", async ({ page }) => {
   await select(page, "V1");
   // The probe on the output is the last part.
   const probe = page.locator(".sch-part.selected.voltage-probe").filter({ hasText: "v(out)" });
-  for (let step = 0; step < 12 && (await probe.count()) === 0; step++) await page.keyboard.press(".");
+  for (let step = 0; step < 12 && (await probe.count()) === 0; step++) {
+    await page.keyboard.press(".");
+    await nextFrame(page);
+  }
+  await expect(probe).toHaveCount(1);
   await page.keyboard.press("Delete");
   await expect(channels).toHaveText(["v(in)"]);
   await page.keyboard.press("Control+z");
@@ -149,6 +157,54 @@ test("damaged links and hostile names do no harm", async ({ page }) => {
   await expect(lamp(page)).toHaveAttribute("data-state", "error");
   await expect(page.locator(".cm-line").first()).toHaveText(hostile);
   expect(await page.locator("img").count()).toBe(0);
+  check();
+});
+
+test("no id in a link reaches the objects of the page", async ({ page }) => {
+  const part = { rotation: 0, mirrored: false, values: {} };
+  const components = [
+    { ...part, id: "__proto__", kind: "njf", name: "J1", at: { x: 0, y: 0 } },
+    { ...part, id: "g", kind: "ground", name: "0", at: { x: 3, y: 2 } },
+    { ...part, id: "r", kind: "resistor", name: "R1", at: { x: 0, y: 0 } },
+  ];
+  const schematic = { version: 1, title: "x", directives: ".op", wires: [], components };
+  const check = await open(page, linkTo({ kind: "schematic", files: {}, schematic }));
+  // On a phone the values come to the front when the run is over.
+  await expect(lamp(page)).toHaveText(/^Finished in/);
+  await show(page, "Schematic");
+  await expect(sheet(page).locator(".sch-part")).toHaveCount(3);
+  await expect(page.locator(".tools-notice")).toContainText("came with the link");
+  const leaked = await page.evaluate(() => Object.keys(Object.getPrototypeOf({})));
+  expect(leaked).toEqual([]);
+  check();
+});
+
+test("a script in a netlist gives no warning of the editor", async ({ page }) => {
+  const check = await open(page);
+  await setNetlist(page, "Script\nR1 a 0 1k\n.control\nrun\nprint v(a) all\n.endc\n.end\n");
+  await expect(lamp(page)).toHaveText("1 error");
+  check();
+});
+
+test("an edit just before a reload is not lost", async ({ page }) => {
+  await open(page);
+  await setNetlist(page, "Quick\nR1 a 0 1k\n.op\n");
+  await page.reload();
+  await expect.poll(() => netlist(page)).toContain("Quick");
+});
+
+test("a new drawing is a start and no error", async ({ page }) => {
+  const check = await open(page);
+  await show(page, "Schematic");
+  await page.getByRole("button", { name: "Drawings", exact: true }).click();
+  await page.getByRole("button", { name: "New drawing" }).click();
+  await expect(lamp(page)).toHaveText("Empty drawing");
+  await expect(lamp(page)).toHaveAttribute("data-state", "ready");
+  await expect(readings(page)).not.toContainText("no elements");
+  await sheet(page).focus();
+  for (const key of ["4", "Enter", "Escape", "Escape"]) await page.keyboard.press(key);
+  await expect(lamp(page)).toHaveText("No analysis yet");
+  await expect(lamp(page)).toHaveAttribute("data-state", "ready");
   check();
 });
 

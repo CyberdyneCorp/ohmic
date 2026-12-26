@@ -81,21 +81,23 @@ function trigger(desk: Desk): Control {
   const now = () => desk.state().trigger;
   const on = () => now().on;
   const found = () => triggerOf(desk.scene());
+  const main = toggle({
+    text: "On",
+    get: on,
+    set(value) {
+      set({ on: value, event: 0 });
+      desk.change({ ranges: { ...desk.state().ranges, time: value ? firstSweep(desk) : null } });
+    },
+  });
+  // The others do nothing without it, and leave their room to the screen.
+  if (!on()) return group("Trigger", [main]);
   return group("Trigger", [
-    toggle({
-      text: "On",
-      get: on,
-      set(value) {
-        set({ on: value, event: 0 });
-        desk.change({ ranges: { ...desk.state().ranges, time: value ? firstSweep(desk) : null } });
-      },
-    }),
+    main,
     choice({
       label: "Channel",
       options: channelOptions(desk.scene()),
       get: () => String(pick(desk.scene(), now().channel)?.id ?? ""),
       set: (id) => set({ channel: Number(id), level: null, event: 0 }),
-      enabled: on,
     }),
     choice({
       label: "Edge",
@@ -105,7 +107,6 @@ function trigger(desk: Desk): Control {
       ],
       get: () => (now().rising ? "rising" : "falling"),
       set: (edge) => set({ rising: edge === "rising", event: 0 }),
-      enabled: on,
     }),
     knob({
       label: "Level",
@@ -124,7 +125,6 @@ function trigger(desk: Desk): Control {
         const unit = trigger && desk.scene().curve.values(trigger.channel.source)?.unit;
         return trigger ? engineering(trigger.level, unit ?? "", 3) : "off";
       },
-      enabled: on,
     }),
     knob({
       label: "Edge number",
@@ -140,7 +140,6 @@ function trigger(desk: Desk): Control {
         if (!trigger) return "off";
         return trigger.edges.length > 0 ? `${trigger.event + 1} of ${trigger.edges.length}` : "none";
       },
-      enabled: on,
     }),
   ]);
 }
