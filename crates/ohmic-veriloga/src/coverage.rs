@@ -341,7 +341,10 @@ fn models(folder: &Path, found: &mut Vec<PathBuf>) {
 
 #[test]
 fn published_models_are_complete() {
-    let Some(folder) = std::env::var_os("OHMIC_VERILOGA_MODELS") else { return };
+    let Some(folder) = std::env::var_os("OHMIC_VERILOGA_MODELS") else {
+        eprintln!("skipped: OHMIC_VERILOGA_MODELS names no folder with models");
+        return;
+    };
     let mut found = Vec::new();
     models(Path::new(&folder), &mut found);
     assert!(!found.is_empty());

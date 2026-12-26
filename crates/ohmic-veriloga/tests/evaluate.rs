@@ -103,7 +103,7 @@ fn whole_and_real_numbers_follow_the_standard() {
         ("max(1, 2.5) + min(3, 4)", 5.5),
         ("abs(-3) / 2", 1.0),
         ("pow(2, -1)", 0.5),
-        ("2 ** -1", 0.0),
+        ("2 ** -1", 0.5),
         ("ln(exp(2)) + log(100)", 4.0),
         ("floor(-1.5) + ceil(1.2)", 0.0),
         ("hypot(3, 4) + $sqrt(16)", 9.0),
@@ -209,6 +209,25 @@ fn the_last_kind_of_contribution_wins() {
     assert_eq!((drive.value.still.value, drive.value.still.slope(flow)), (0.125, 1.0));
     let uses = module.branches[0].uses;
     assert!(uses.drives_flow && uses.drives_potential && uses.reads_flow && uses.reads_potential);
+}
+
+#[test]
+fn noise_does_not_open_a_shorted_branch() {
+    let cases = [
+        ("V(a, c) <+ 0; I(c, a) <+ -2 * white_noise(1) / 3;", true, 0),
+        ("V(a, c) <+ 0; I(a, c) <+ white_noise(1) + 0;", false, 1),
+        ("I(a, c) <+ 1; V(a, c) <+ white_noise(1);", true, 1),
+    ];
+    for (body, is_potential, sources) in cases {
+        let library = model(&format!("analog begin {body} end"));
+        let outcome = run(&library.modules[0], &[], &[]);
+        let drive = &outcome.drives[0];
+        assert_eq!(
+            (drive.is_potential, drive.value.noise.len()),
+            (is_potential, sources),
+            "{body}"
+        );
+    }
 }
 
 #[test]

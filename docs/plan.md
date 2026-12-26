@@ -50,6 +50,7 @@ Dependencies point down only.
 | 6 | `ohmic-measure` | `.meas`, Fourier, vector maths |
 | 2 | `ohmic-event` | Digital parts and bridges |
 | 3 | `ohmic-osdi` | Compiled Verilog-A models, an optional feature |
+| 3 | `ohmic-veriloga` | Verilog-A models from source text: so far checked and evaluated by a slow reference, not yet by a circuit |
 | 7 | `ohmic-session` | Load, run, sweep, alter: the public library API |
 | 7 | `ohmic-control` | `.control` scripts |
 | 8 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
@@ -59,6 +60,13 @@ Dependencies point down only.
 **Device contract.** A device returns its static current `f`, its charge `q`, and their
 derivatives `G` and `C`. The engine alone integrates. One evaluation then serves operating point,
 DC, transient, AC, noise, pole-zero and harmonic balance. OSDI models use the same form.
+
+**Verilog-A.** `ohmic-veriloga` is a compiler of our own for the compact-model part of the Verilog-AMS standard 2.4,
+in safe Rust, so that it also works in the browser. Models will then come from their source text and not from machine
+code, and the OSDI host will go. The preprocessor, parser and checker are done, and so is the checked form that the
+later stages use: BSIM4, PSP103 with its variants, JUNCAP200, MOSVAR, R3, VBIC 1.3 and EKV 2.6 pass without an error.
+Derivatives, the fast evaluation and `.hdl "file.va"` in a netlist are still missing. The
+[design](../crates/ohmic-veriloga/DESIGN.md) describes all stages.
 
 **Warnings about results.** What the user should know about a result that is there, such as a part of the circuit
 without a path to ground or a junction after thermal runaway, is a `SimWarning`. An analysis gives it to `Observer::warning`, once however many points share

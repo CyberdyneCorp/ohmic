@@ -57,11 +57,16 @@ impl Checker<'_> {
             let problem = Problem::unsupported(place, format!("the operator `{}`", sign.text()));
             return Err(problem.with_help("use `==` or `!=`").into());
         };
-        let (left, right) = (self.expression(left)?, self.expression(right)?);
+        let (mut left, right) = (self.expression(left)?, self.expression(right)?);
         let (operation, left, right, value_type) = match operator {
             Operator::Arithmetic(operation) => {
                 self.number(left)?;
                 self.number(right)?;
+                if operation == Binary::Power {
+                    // The standard does not say what two whole numbers give. A real
+                    // result keeps `10 ** -3` from being zero.
+                    left = self.convert(left, Type::Real)?;
+                }
                 let (left, right, value_type) = self.unify(left, right)?;
                 (operation, left, right, value_type)
             }

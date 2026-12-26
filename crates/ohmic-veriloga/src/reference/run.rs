@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::{
     Constraint, Device, Drive, Dual, Integral, NoisePower, Number, Outcome, Point, Stopped,
-    Unknown, VOLT_PER_KELVIN, Value,
+    Unknown, Value,
 };
 use crate::form::{
     Analysis, Binary, Event, ExprId, ExprKind, FunctionId, Math, Module, NoiseId, Passed, Piece,
@@ -132,9 +132,13 @@ impl<'a> Run<'a> {
                 let value = self.eval(*value)?;
                 self.assign(*target, value)?;
             }
-            StmtKind::Contribute { branch, is_potential, value } => {
+            StmtKind::Contribute { branch, is_potential, is_noise, value } => {
                 let value = self.number(*value)?;
                 let known = self.out.drives.iter_mut().find(|drive| drive.branch == *branch);
+                let is_driven = known.as_ref().is_some_and(|known| known.is_potential);
+                if is_driven && !is_potential && *is_noise {
+                    return Ok(());
+                }
                 let drive = Drive { branch: *branch, is_potential: *is_potential, value };
                 match known {
                     Some(known) if known.is_potential == *is_potential => {
@@ -347,9 +351,11 @@ impl<'a> Run<'a> {
             }
             ExprKind::IsConnected(node) => Cell::Integer(self.point.connected[node.index()].into()),
             ExprKind::Temperature => Cell::real(self.point.temperature),
-            ExprKind::ThermalVoltage(None) => Cell::real(self.point.temperature * VOLT_PER_KELVIN),
+            ExprKind::ThermalVoltage(None) => {
+                Cell::real(self.point.temperature * self.point.volt_per_kelvin)
+            }
             ExprKind::ThermalVoltage(Some(temperature)) => {
-                let factor = Dual::constant(VOLT_PER_KELVIN);
+                let factor = Dual::constant(self.point.volt_per_kelvin);
                 let voltage = self.plain(*temperature)?.binary(Binary::Multiply, &factor);
                 Cell::Real(voltage.unwrap_or_default().into())
             }
@@ -519,7 +525,6 @@ fn whole(operation: Binary, a: i32, b: i32) -> Option<i32> {
         Binary::Multiply => a.wrapping_mul(b),
         Binary::Divide if b != 0 => a.wrapping_div(b),
         Binary::Remainder if b != 0 => a.wrapping_rem(b),
-        Binary::Power => return numbers::power(a, b),
         Binary::Minimum => a.min(b),
         Binary::Maximum => a.max(b),
         Binary::BitAnd => a & b,

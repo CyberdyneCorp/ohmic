@@ -2,7 +2,7 @@
 
 use super::builtin::{self, Builtin};
 use super::{Checker, Part};
-use crate::form::{Event, ExprId, ExprKind, Piece, PrintKind, Stmt, StmtKind, Type, Unary};
+use crate::form::{Binary, Event, ExprId, ExprKind, Piece, PrintKind, Stmt, StmtKind, Type, Unary};
 use crate::problem::{Checked, Problem, code};
 use crate::source::Place;
 use crate::tree::{self, Arm, NodeId, NodeKind, Statement, StatementKind, Word};
@@ -111,7 +111,23 @@ impl Checker<'_> {
             let place = self.module.expr(value).place;
             value = self.add(ExprKind::Unary(Unary::Negate, value), Type::Real, place);
         }
-        Ok(StmtKind::Contribute { branch, is_potential, value })
+        let is_noise = self.is_noise(value);
+        Ok(StmtKind::Contribute { branch, is_potential, is_noise, value })
+    }
+
+    fn is_noise(&self, id: ExprId) -> bool {
+        match self.module.expr(id).kind {
+            ExprKind::Noise(_) => true,
+            ExprKind::Unary(Unary::Negate, value) => self.is_noise(value),
+            ExprKind::Binary(Binary::Add | Binary::Subtract, left, right) => {
+                self.is_noise(left) && self.is_noise(right)
+            }
+            ExprKind::Binary(Binary::Multiply, left, right) => {
+                self.is_noise(left) || self.is_noise(right)
+            }
+            ExprKind::Binary(Binary::Divide, left, _) => self.is_noise(left),
+            _ => false,
+        }
     }
 
     /// The branch that a contribution goes to.

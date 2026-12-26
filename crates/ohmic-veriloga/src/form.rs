@@ -564,7 +564,7 @@ pub enum Binary {
     Divide,
     /// Real or whole numbers. It has the sign of the first one.
     Remainder,
-    /// Real numbers, or whole ones as in [`crate::numbers::power`].
+    /// Real numbers.
     Power,
     /// Real or whole numbers.
     Minimum,
@@ -705,11 +705,17 @@ pub enum StmtKind {
     /// Adds a real value to the potential or flow of a branch. A contribution to the
     /// one discards earlier contributions to the other. A branch with none has flow
     /// zero.
+    ///
+    /// There is one exception, which published models rely on: a flow that is noise
+    /// alone does nothing if the branch has a potential contribution. It would not
+    /// change the potential, and must not open the branch.
     Contribute {
         /// The branch.
         branch: BranchId,
         /// The value goes to its potential, not to its flow.
         is_potential: bool,
+        /// The value is a sum of noise sources with factors, and nothing else.
+        is_noise: bool,
         /// The value.
         value: ExprId,
     },

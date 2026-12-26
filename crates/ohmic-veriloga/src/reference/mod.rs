@@ -86,6 +86,8 @@ pub struct Point {
     pub values: Vec<f64>,
     /// In kelvin.
     pub temperature: f64,
+    /// The thermal voltage over the temperature.
+    pub volt_per_kelvin: f64,
     /// In seconds.
     pub time: f64,
     /// Parallel devices.
@@ -300,6 +302,7 @@ impl<'a> Device<'a> {
         Point {
             values: vec![0.0; unknowns],
             temperature: 300.15,
+            volt_per_kelvin: VOLT_PER_KELVIN,
             time: 0.0,
             multiplier: 1.0,
             connected: vec![true; module.terminals],
