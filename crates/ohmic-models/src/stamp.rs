@@ -181,6 +181,11 @@ impl VoltageBranch {
     pub(crate) fn voltage(&self, cx: &EvalContext<'_>) -> f64 {
         cx.across(self.ends[0], self.ends[1])
     }
+
+    /// The matrix slots it adds to.
+    pub(crate) fn slots(&self) -> [MatrixSlot; 4] {
+        self.slots.map(|(slot, _)| slot)
+    }
 }
 
 /// The controlling voltages of a nonlinear device and their values in the last iteration.

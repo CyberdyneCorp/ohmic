@@ -174,6 +174,10 @@ impl Simulator for NetlistSimulator {
         self.circuit_mut()?.device(device, quantity)
     }
 
+    fn take_warnings(&mut self) -> Vec<String> {
+        self.circuit_mut().map(Circuit::take_warnings).unwrap_or_default()
+    }
+
     fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {
         let text = std::fs::read(path)
             .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;

@@ -238,6 +238,14 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
         false
     }
 
+    /// Every matrix slot of the device, if equations may depend on unknowns
+    /// that it does not connect them with, as in a controlled source. Whether
+    /// such a device holds a voltage is found from its own derivatives. Others
+    /// return nothing. All instances of a type must agree.
+    fn controlled_slots(&self) -> Vec<MatrixSlot> {
+        Vec::new()
+    }
+
     /// Adds small-signal excitation to the right-hand side of `A x = rhs`.
     fn ac_excitation(&self, _rhs: &mut [Complex64]) {}
 
@@ -292,6 +300,17 @@ pub trait DeviceBatch: Send + Sync {
     }
     /// Whether this holds for every device; see [`DeviceModel::is_proportional`].
     fn is_proportional(&self) -> bool {
+        false
+    }
+    /// Evaluates devices with [`DeviceModel::controlled_slots`] one after the
+    /// other. After each one, `take` gets these slots and has to set them back
+    /// to zero. Returns false when the batch has no such devices.
+    fn eval_controlled(
+        &self,
+        _cx: &EvalContext<'_>,
+        _out: &mut Stamps<'_>,
+        _take: &mut dyn FnMut(Vec<MatrixSlot>, &mut Stamps<'_>),
+    ) -> bool {
         false
     }
     /// See [`DeviceModel::ac_excitation`].
@@ -353,6 +372,23 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
 
     fn is_proportional(&self) -> bool {
         self.0.iter().all(DeviceModel::is_proportional)
+    }
+
+    fn eval_controlled(
+        &self,
+        cx: &EvalContext<'_>,
+        out: &mut Stamps<'_>,
+        take: &mut dyn FnMut(Vec<MatrixSlot>, &mut Stamps<'_>),
+    ) -> bool {
+        for device in &self.0 {
+            let slots = device.controlled_slots();
+            if slots.is_empty() {
+                return false;
+            }
+            device.eval(cx, out);
+            take(slots, out);
+        }
+        true
     }
 
     fn ac_excitation(&self, rhs: &mut [Complex64]) {

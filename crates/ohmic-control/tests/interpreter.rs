@@ -14,6 +14,8 @@ use ohmic_results::{Quantity, Table, TableInfo, Variable};
 #[derive(Default)]
 struct Notes {
     asked: Vec<String>,
+    /// What every analysis warns of.
+    trouble: Option<String>,
     deck: PathBuf,
 }
 
@@ -110,6 +112,10 @@ impl Simulator for Notes {
 
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
         if device == "r1" { Ok(vec![5.0]) } else { Err(format!("no {quantity} of {device}")) }
+    }
+
+    fn take_warnings(&mut self) -> Vec<String> {
+        self.trouble.iter().cloned().collect()
     }
 
     fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {
@@ -297,6 +303,14 @@ fn results_become_plots_and_print_shows_the_scale() {
     assert!(shown.out.contains("3\t3.000000e+00\t9.000000e+00\t\n"), "{}", shown.out);
     let end = "out[2] = 4.000000e+00\n@r1[i] = 5.000000e+00\ntran2 const tran1 tran2\ntran1 9\n";
     assert!(shown.out.ends_with(end), "{}", shown.out);
+}
+
+#[test]
+fn a_warning_about_results_appears_once() {
+    let mut notes = Notes { trouble: Some("`a` floats".to_owned()), ..Notes::default() };
+    let text = "foreach x 1 2 3\ntran 1 3\nend\nprint @r1[i]\nop";
+    let (report, shown) = run_on(&mut notes, text, Permissions::default());
+    assert_eq!((report.errors, &shown.warnings[..]), (0, &["`a` floats".to_owned()][..]));
 }
 
 #[test]

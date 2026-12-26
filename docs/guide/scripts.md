@@ -30,6 +30,9 @@ The rules are those of `ngspice -b`:
    A `.step` of a parameter replaces the value that `alterparam` gave it.
 4. If neither the script nor the netlist simulates anything, that is an error.
 
+The object of `--json` describes these analyses of the netlist, and not those of the script. With `--json` and no analysis in
+the netlist there is an error and no object; the warnings of the script are on standard error.
+
 `run` inside a script performs the analyses of the netlist once: `.step` does not repeat a script. A command that fails is reported with its
 line and the script goes on. The exit code is then 1, unless `quit` gives another; ngspice returns 0.
 
@@ -100,6 +103,9 @@ echo between $&vecmin(level) and $&vecmax(level) V
 `mc_source` does the same as `reset`, but keeps the old circuit until `remcirc` removes it.
 
 ## Variables and vectors
+
+A warning about results, such as [voltages that nothing decides](accuracy.md#parts-without-a-path-to-ground), is
+shown once in a script, however many analyses give it.
 
 `$sim_status` is 1 after an analysis that failed, and otherwise 0. `$name` is the value of a variable made by `set`. `$name[2]` is one word of a list, `$#name` their
 number, and `$?name` is 1 if the variable exists. `$&name` is the value of a vector or an

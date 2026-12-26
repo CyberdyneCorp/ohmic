@@ -169,6 +169,7 @@ struct Builder<'a> {
 
 impl Builder<'_> {
     fn add(&mut self, spec: &ElementSpec, devices: &mut Devices) -> SimResult<()> {
+        self.layout.begin_device();
         match &spec.kind {
             ElementKind::Resistor { value } => devices.resistors.push(self.resistor(spec, *value)?),
             ElementKind::Capacitor { value } => {

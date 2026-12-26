@@ -1,6 +1,6 @@
 //! Builds circuits and runs them.
 
-use ohmic_base::{CancelToken, SimError, Unknown};
+use ohmic_base::{CancelToken, SimError, SimWarning, Unknown};
 use ohmic_device::{
     AnalysisSpec, Batch, Circuit, CircuitLayout, DeviceBatch, DeviceModel, FrequencySweep, Options,
     SweepScale,
@@ -71,6 +71,7 @@ pub(crate) struct Outcome {
     pub(crate) fallbacks: Vec<&'static str>,
     pub(crate) fractions: Vec<f64>,
     pub(crate) work: Option<Work>,
+    pub(crate) warnings: Vec<SimWarning>,
 }
 
 #[derive(Default)]
@@ -78,6 +79,7 @@ struct Recorder {
     fallbacks: Vec<&'static str>,
     fractions: Vec<f64>,
     work: Option<Work>,
+    warnings: Vec<SimWarning>,
 }
 
 impl Observer for Recorder {
@@ -88,6 +90,10 @@ impl Observer for Recorder {
             Progress::Finished(work) => self.work = Some(*work),
             _ => {}
         }
+    }
+
+    fn warning(&mut self, warning: &SimWarning) {
+        self.warnings.push(warning.clone());
     }
 }
 
@@ -110,6 +116,7 @@ pub(crate) fn simulate(
         fallbacks: recorder.fallbacks,
         fractions: recorder.fractions,
         work: recorder.work,
+        warnings: recorder.warnings,
     }
 }
 

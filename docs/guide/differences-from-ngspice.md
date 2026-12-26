@@ -31,6 +31,7 @@ These are errors that name the statement, unless noted.
 | `.options seed=random` | A seed from the clock | Error |
 | `--param` or a sweep of a parameter that does not exist | | Error |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |
+| A part of the circuit without a path to ground | An answer, at best with messages that a matrix is singular | An answer with a [warning](accuracy.md#parts-without-a-path-to-ground) that names a node, or an error |
 
 ## Different results
 

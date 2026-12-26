@@ -2,7 +2,7 @@
 
 use ohmic_base::CancelToken;
 use ohmic_device::{AnalysisSpec, DcSweep};
-use ohmic_results::{MemorySink, Run, Silent, Table};
+use ohmic_results::{MemorySink, Run, Table, Warnings};
 use ohmic_session::{RowReader, Session};
 
 /// Solves the operating point, for quantities asked for before any results
@@ -10,9 +10,10 @@ use ohmic_session::{RowReader, Session};
 pub(crate) fn operating_point(
     session: &mut Session,
     cancel: &CancelToken,
+    warnings: &mut Warnings,
 ) -> Result<Table, String> {
     let mut sink = MemorySink::default();
-    let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel };
+    let mut run = Run { sink: &mut sink, observer: warnings, cancel };
     session.run(&AnalysisSpec::Op, &mut run).map_err(|error| error.to_string())?;
     sink.into_tables().pop().ok_or_else(|| "the operating point gave no results".to_owned())
 }

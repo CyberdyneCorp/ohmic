@@ -1,8 +1,10 @@
 //! Runs a netlist point after point and tells the host about it.
 
-use ohmic_base::{CancelToken, Diagnostic, Severity, SimError, SimResult, SourceId, Span};
+use ohmic_base::{
+    CancelToken, Diagnostic, Severity, SimError, SimResult, SimWarning, SourceId, Span,
+};
 use ohmic_device::AnalysisSpec;
-use ohmic_results::{Observer, Progress, Run, Table};
+use ohmic_results::{Observer, Progress, Run, Table, Warnings};
 use ohmic_session::{Save, Session, SourceFile, Variation};
 
 use crate::compile::{Compiled, Plan, Request, compile};
@@ -12,6 +14,9 @@ use crate::sink::{Ledger, PATIENCE, PageSink};
 
 /// `.save` names something that no table has.
 const NOT_FOUND: &str = "W1102";
+
+/// An analysis gave a result, and a warning about it.
+const DOUBTFUL: &str = "W1103";
 
 /// The program around a simulation. It is asked from inside of analyses, so it
 /// must answer quickly.
@@ -60,9 +65,14 @@ fn missing(plan: &Plan, ledger: &Ledger) -> Vec<Message> {
             Some(analysis) => format!("the {analysis} results have no `{}`", save.signal.trim()),
             None => format!("the results have no `{}`", save.signal.trim()),
         };
-        Message::general(&Diagnostic::warning(NOT_FOUND, message, Span::new(SourceId(0), 0, 0)))
+        warning(NOT_FOUND, message)
     };
     lost.map(message).collect()
+}
+
+/// A warning that belongs to no particular text.
+fn warning(code: &'static str, message: String) -> Message {
+    Message::general(&Diagnostic::warning(code, message, Span::new(SourceId(0), 0, 0)))
 }
 
 struct Runner<'a> {
@@ -112,8 +122,14 @@ impl Runner<'_> {
         let (saves, keep) =
             (deck.saves.clone(), !deck.measures.is_empty() || !deck.fourier.is_empty());
         let mut sink = PageSink::new(self.host, &mut self.ledger, &saves, (point, analysis), keep);
-        let mut watcher =
-            Watcher { host: self.host, point, analysis, fraction: 0.0, reported: f64::MIN };
+        let mut watcher = Watcher {
+            host: self.host,
+            point,
+            analysis,
+            fraction: 0.0,
+            reported: f64::MIN,
+            warnings: Warnings::default(),
+        };
         let result = check_points(spec, self.analysis_points).and_then(|()| {
             let cancel = CancelToken::default();
             session.run(spec, &mut Run { sink: &mut sink, observer: &mut watcher, cancel: &cancel })
@@ -122,7 +138,9 @@ impl Runner<'_> {
         if self.ledger.refused {
             return result;
         }
-        let (measurements, diagnostics) = session.measure(&tables);
+        let (measurements, malformed) = session.measure(&tables);
+        let doubts = watcher.warnings.0.iter().map(|found| warning(DOUBTFUL, found.to_string()));
+        let diagnostics = doubts.chain(messages(&malformed, sources)).collect();
         let complete = tables.iter().filter(|table: &&Table| table.complete);
         let fourier = complete.flat_map(|table| session.fourier(table));
         self.host.emit(Event::AnalysisEnd {
@@ -130,19 +148,20 @@ impl Runner<'_> {
             analysis,
             measurements: measurements.into_iter().map(Into::into).collect(),
             fourier: fourier.map(Into::into).collect(),
-            diagnostics: messages(&diagnostics, sources),
+            diagnostics,
             error: result.err().as_ref().map(SimError::to_string),
         })
     }
 }
 
-/// Passes progress on, but not at every step.
+/// Passes progress on, but not at every step, and keeps the warnings.
 struct Watcher<'a> {
     host: &'a dyn Host,
     point: usize,
     analysis: usize,
     fraction: f64,
     reported: f64,
+    warnings: Warnings,
 }
 
 impl Observer for Watcher<'_> {
@@ -161,5 +180,9 @@ impl Observer for Watcher<'_> {
         let Self { point, analysis, fraction, .. } = *self;
         // A page that refuses this will refuse the rows too, which ends the run.
         let _refused = self.host.emit(Event::Progress { point, analysis, fraction, fallback });
+    }
+
+    fn warning(&mut self, warning: &SimWarning) {
+        self.warnings.warning(warning);
     }
 }

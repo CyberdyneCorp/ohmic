@@ -64,6 +64,31 @@ solution. Try these, in this order:
 "The circuit has no unique solution" usually means a node without a DC path to ground, a loop of
 voltage sources and inductors, or two voltage sources in parallel.
 
+## Parts without a path to ground
+
+```text
+warning: op: nothing connects `x` to ground, so the voltages of the part of the circuit around it are
+arbitrary; add a large resistor to ground
+```
+
+Voltages count from ground. If nothing leads from a part of the circuit to ground, such as the secondary side of a
+transformer, only the differences between its voltages mean something. Ohmic often still finds an
+answer, as ngspice does, and then gives this warning. When it finds none, "no unique solution" is an error.
+A `.tran` or `.ac` that starts from such a point mostly ends with that error, because its own equations are open too.
+
+- The warning depends on the circuit and not on how hard the solution was to find. A resistor of any size,
+  a junction, a capacitor, a transistor or a voltage source between the part and ground is a path. So there is no
+  warning for a gate that nothing drives, or a node between capacitors, which gets its voltage from their charge.
+- A controlled source is a path at its output if that is a voltage. If it is a current, as in `G`, `F`, a `B` source with
+  `i=` or a resistor given by an expression, it is one if it holds the part: its current must change when
+  all voltages of the part move together. However weak the source is, that counts, but not while it is switched off.
+- An input that only senses the difference of two voltages is no path. So an ideal transformer made of an `E` and an
+  `F` source leaves its secondary side without one.
+- The check can miss a part whose absolute voltage another device senses, if a source into the part also depends on
+  something else. An example is `b1 y 0 i=v(off)*v(y)` at `v(off)=0` together with `e1 o 0 y 0 1`.
+- Every analysis checks the operating point it starts from, and `.tran` with `uic` its starting voltages. A `.dc`
+  checks the first point, and each one that could not be found from the point before.
+
 ## Repeatability
 
 The same netlist gives the same bits on the same machine, whatever the number of threads. Random

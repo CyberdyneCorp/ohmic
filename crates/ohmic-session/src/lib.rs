@@ -32,10 +32,10 @@ use std::sync::Arc;
 
 use derived::DerivedSink;
 pub use ohmic_base::Random;
-use ohmic_base::{Diagnostic, SimError, SimResult};
+use ohmic_base::{Diagnostic, SimError, SimResult, SimWarning};
 use ohmic_circuit::{Deck, StepTarget, TEMPERATURE};
 use ohmic_device::{AnalysisSpec, DcSweep};
-use ohmic_results::{MemorySink, Observer, Progress, Run};
+use ohmic_results::{MemorySink, Observer, Progress, Run, Warnings};
 
 use device::Solved;
 
@@ -381,8 +381,12 @@ impl Session {
         for spec in self.selected(settings.analyses)? {
             settings.cancel.check()?;
             let mut sink = MemorySink::default();
-            let mut observer =
-                PointObserver { settings, point: outcome.index, analysis: spec.name() };
+            let mut observer = PointObserver {
+                settings,
+                point: outcome.index,
+                analysis: spec.name(),
+                warnings: Warnings::default(),
+            };
             let mut run = Run { sink: &mut sink, observer: &mut observer, cancel: settings.cancel };
             let solved = solved.as_ref().filter(|_| matches!(spec, AnalysisSpec::Op));
             let result = match solved {
@@ -408,6 +412,7 @@ impl Session {
                 tables,
                 measurements,
                 fourier,
+                warnings: observer.warnings.0,
                 error,
             });
         }
@@ -415,16 +420,22 @@ impl Session {
     }
 }
 
-/// Passes the progress of one analysis on to the observer of its batch.
+/// Passes the progress of one analysis on to the observer of its batch, and
+/// keeps the warnings for the outcome.
 struct PointObserver<'a> {
     settings: &'a BatchSettings<'a>,
     point: usize,
     analysis: &'static str,
+    warnings: Warnings,
 }
 
 impl Observer for PointObserver<'_> {
     fn progress(&mut self, progress: &Progress) {
         self.settings.observer.progress(self.point, self.analysis, progress);
+    }
+
+    fn warning(&mut self, warning: &SimWarning) {
+        self.warnings.warning(warning);
     }
 }
 

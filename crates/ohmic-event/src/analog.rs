@@ -80,7 +80,7 @@ pub(crate) struct Output {
     rows: Vec<(Unknown, f64)>,
     /// Entries of the branch: its current in both nodes, then their voltages
     /// in its own equation.
-    branch: [MatrixSlot; 4],
+    pub(crate) branch: [MatrixSlot; 4],
 }
 
 impl Output {
@@ -139,6 +139,7 @@ impl Block {
         inputs: Vec<Sense>,
         terminal: Terminal,
     ) -> Self {
+        layout.begin_device();
         let output = Output::new(layout, terminal);
         let mut slots = Vec::with_capacity(inputs.len() * output.rows.len());
         for input in &inputs {
@@ -153,6 +154,10 @@ impl Block {
 impl DeviceModel for Block {
     fn name(&self) -> &str {
         &self.name
+    }
+
+    fn controlled_slots(&self) -> Vec<MatrixSlot> {
+        self.output.branch.iter().chain(self.slots.iter().flatten()).copied().collect()
     }
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {

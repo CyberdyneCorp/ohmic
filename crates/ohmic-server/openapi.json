@@ -1320,6 +1320,30 @@
        "$ref": "#/components/schemas/Diagnostic"
       }
      },
+     "warnings": {
+      "type": "array",
+      "description": "What to know about the results. Each one is listed once, with the first point and analysis that gave it.",
+      "items": {
+       "type": "object",
+       "properties": {
+        "message": {
+         "type": "string"
+        },
+        "point": {
+         "type": "integer",
+         "minimum": 1
+        },
+        "analysis": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "message",
+        "point",
+        "analysis"
+       ]
+      }
+     },
      "failures": {
       "type": "array",
       "items": {
@@ -1365,6 +1389,7 @@
      "run_seconds",
      "progress",
      "diagnostics",
+     "warnings",
      "failures",
      "tables"
     ]
