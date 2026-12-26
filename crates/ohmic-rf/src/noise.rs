@@ -25,7 +25,7 @@ mod tests;
 use std::f64::consts::{PI, TAU};
 
 use num_complex::Complex64;
-use ohmic_base::{SimError, SimResult};
+use ohmic_base::{SimError, SimResult, SimWarning};
 use ohmic_device::{Circuit, PeriodicNoiseRequest};
 use ohmic_engine::toolkit::{frequencies, input_pattern, power_law_area};
 use ohmic_results::{Progress, Run};
@@ -43,6 +43,9 @@ const SLOWEST: f64 = 1e-3;
 /// A `reltol` below this only makes the steady state more accurate. No measurement
 /// of noise tells the difference.
 const FINEST: f64 = 1e-4;
+/// The noise at the output may be this many times that of the phase, or less than
+/// it by the same factor, without a warning.
+const MOST_BESIDE_PHASE: f64 = 1.1;
 /// Smallest squared gain used to refer noise to the input, as in `.noise`.
 const SMALLEST_GAIN: f64 = 1e-20;
 
@@ -81,6 +84,9 @@ pub struct Phase {
     pub amplitude: f64,
     /// The harmonic.
     pub harmonic: u32,
+    /// The last offset up to which this is nearly all noise at the output, or 0
+    /// if it is not at the first one.
+    pub limit: f64,
 }
 
 impl Phase {
@@ -134,6 +140,9 @@ pub fn solve(
     let task = Task { output, input, request, fundamental: steady.orbit.frequency };
     let tolerance = circuit.options.reltol.max(FINEST);
     let mut levels = Levels::new(&cycle, task, tolerance, run.cancel)?;
+    if let Some(unknown) = levels.jump.clone() {
+        run.observer.warning(&SimWarning::Jump { unknown });
+    }
     if request.oscillator {
         oscillator(&mut levels, &steady, offsets, run)
     } else {
@@ -226,7 +235,11 @@ fn oscillator(
     let amplitude = (row[request.output[0].index()] - row[request.output[1].index()]).norm();
     let found = levels.phase(&offsets)?;
     let carrier = f64::from(harmonic) * fundamental;
+    let power = 0.5 * amplitude * amplitude;
     let (mut parts, mut relative) = (Vec::<Vec<f64>>::new(), Vec::new());
+    // What the phase would add if the line had no width.
+    let mut sides = Vec::new();
+    let mut is_wide = false;
     for (offset, diffusions) in offsets.iter().zip(&found.parts) {
         check_densities(diffusions, levels, *offset)?;
         // The densities have one side, the diffusion counts both.
@@ -234,13 +247,21 @@ fn oscillator(
         let corner = PI * carrier * carrier * diffusion;
         let factor = carrier * carrier / (corner * corner + offset * offset);
         relative.push(factor * diffusion);
-        let power = 0.5 * amplitude * amplitude;
+        sides.push(power * diffusion * (carrier / offset).powi(2));
+        is_wide |= corner > *offset && diffusion > 2.0 * found.white;
         parts.push(diffusions.iter().map(|part| power * factor * 0.5 * part).collect());
     }
     if relative.iter().any(|value| !value.is_finite()) {
         return Err(SimError::Request(
             "`.pnoise`: at the offset zero there is only the oscillation itself".to_owned(),
         ));
+    }
+    if is_wide {
+        run.observer.warning(&SimWarning::WideLine);
+    }
+    let limit = phase_limit(levels, &offsets, &sides, found.drift)?;
+    if offsets.last().is_some_and(|last| limit < *last) {
+        run.observer.warning(&SimWarning::BesidePhase);
     }
     let names = levels.names();
     run.observer.progress(&Progress::Fraction(1.0));
@@ -252,8 +273,45 @@ fn oscillator(
         frequencies: offsets,
         error: found.error,
         totals: None,
-        phase: Some(Phase { relative, diffusion: found.white, amplitude, harmonic }),
+        phase: Some(Phase { relative, diffusion: found.white, amplitude, harmonic, limit }),
     })
+}
+
+/// The last offset up to which the phase noise in `sides` is nearly all there
+/// is. The noise of amplitudes and of later stages takes over with the distance
+/// from the harmonic, so that the end is found by bisection. It may also cancel
+/// some of the phase noise, as both have the same origin.
+///
+/// The equations for driven circuits have all of it. Next to the harmonic they
+/// give too little if their steps lose the phase by the share `drift` in a period.
+fn phase_limit(
+    levels: &mut Levels<'_>,
+    offsets: &[f64],
+    sides: &[f64],
+    drift: f64,
+) -> SimResult<f64> {
+    let fundamental = levels.task.fundamental;
+    let slowest = slowest(offsets, fundamental);
+    let mut differs = |at: usize| match levels.total(offsets[at], slowest) {
+        Ok(total) => {
+            let is_clear = TAU * offsets[at] > 10.0 * drift * fundamental;
+            let is_less = is_clear && MOST_BESIDE_PHASE * total < sides[at];
+            Ok(is_less || total > MOST_BESIDE_PHASE * sides[at])
+        }
+        Err(SimError::Cancelled) => Err(SimError::Cancelled),
+        // Too close to the harmonic for these equations.
+        Err(_) => Ok(false),
+    };
+    let Some(last) = offsets.len().checked_sub(1) else { return Ok(0.0) };
+    if !differs(last)? {
+        return Ok(offsets[last]);
+    }
+    let (mut within, mut beyond) = (0, last);
+    while within < beyond {
+        let middle = usize::midpoint(within, beyond);
+        if differs(middle)? { beyond = middle } else { within = middle + 1 }
+    }
+    Ok(beyond.checked_sub(1).map_or(0.0, |at| offsets[at]))
 }
 
 /// The frequency below which flicker noise does not grow further: that of the

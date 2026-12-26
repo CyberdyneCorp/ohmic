@@ -391,16 +391,29 @@ fundamental, and is constant where the circuit is, which makes `.pnoise` equal t
 stage sees the noise in between. Thermodynamics tells how much is missing. The noise that resistors add while `p^T C p` falls
 is `2 k T` times the fall. So a step in which a large part of this is lost is divided.
 
+An edge without a charge, such as that of a comparator in an expression, does not matter to the steady state and may lie within
+one of its steps. `Cycle::resolved` divides steps until none takes an unknown through more than a fifth of its swing. What still
+moves that far in 1e-9 of the period is a jump, and gives a warning.
+
 **Oscillators.** For `w = 0` and no output the equations have one periodic solution, the perturbation projection vector. Its
-product with `dq/dt` is 1 at all times, and the drift of this product shows which steps are too long. That matters: with it, 1200
-steps of an astable multivibrator leave an error of 0.05 %, and without it 42 000 steps one of 0.4 %. The variance of the
-time shift grows by `c`, the mean of `p^2 a^2` with densities counted on both sides of zero. The spectrum next to harmonic `h` is
+product with `dq/dt` is 1 at all times, and the drift of this product shows which steps are too long. That matters: with it,
+1200 steps of an astable multivibrator leave an error of 0.05 %, and without it 42 000 steps one of 0.4 %. The vector must also
+come back after a period. If it does not, on any steps, something jumps at a moment that noise shifts, and the analysis fails.
+GMRES needs the vector in units of its own size: otherwise a slow amplitude, as in a crystal oscillator, passes for the phase.
+The variance of the time shift grows by `c`, the mean of `p^2 a^2` with densities counted on both sides of zero. The spectrum
+next to harmonic `h` is
 
 ```text
 L(f) = (h f0)^2 c / ((pi (h f0)^2 c)^2 + f^2)
 ```
 
 Flicker noise adds to `c` a part that depends on `f` (Demir, ICCAD 1998).
+
+The equations for driven circuits have the noise of the amplitude and of later stages as well. `phase_limit` uses them to find
+the offset up to which the phase is nearly all. The output is turned by the harmonic for this, since the error of the steps
+would otherwise move the resonance by about 1e-4 of the fundamental.
+
+**Flicker noise.** `NoiseSource::from` is the end that the present current enters, so that its path changes sign with it.
 
 `tests/noise.rs` compares with theory, `noise/tests.rs` the phase noise with the equations for driven circuits close to the harmonic.
 Comparisons with noise in transient analyses, by scripts outside the repository:

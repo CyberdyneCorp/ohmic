@@ -38,6 +38,18 @@ pub enum SimWarning {
         /// The unknown that it acts on.
         unknown: String,
     },
+    /// At some offsets the noise of an oscillator is not that of its phase, which
+    /// is all that the analysis gives.
+    BesidePhase,
+    /// The offsets of phase noise begin within the line that flicker noise makes,
+    /// where its formula does not hold.
+    WideLine,
+    /// Noise around a periodic state does not count what noise does to the moment
+    /// of a jump.
+    Jump {
+        /// The unknown that jumps.
+        unknown: String,
+    },
     /// Harmonic balance is not exact enough.
     Balance {
         /// The unknown with the largest error.
@@ -177,6 +189,21 @@ impl fmt::Display for SimWarning {
                      away; cool better, or reduce the power"
                 )
             }
+            Self::Jump { unknown } => write!(
+                f,
+                "`{unknown}` jumps within the period. If a voltage or current decides when, the \
+                 result lacks the noise that shifts this moment; a steep but smooth slope, such as \
+                 that of `tanh`, has it"
+            ),
+            Self::WideLine => f.write_str(
+                "flicker noise makes the spectral line of the oscillator wider than the smallest \
+                 offsets; the phase noise there is wrong, and holds only well beyond the line",
+            ),
+            Self::BesidePhase => f.write_str(
+                "at the larger offsets the phase does not explain the noise of this oscillator: \
+                 noise of the amplitude and of what follows the oscillator is left out. The value \
+                 `limit` of `pnoiseinfo` is the last offset without this",
+            ),
             Self::ImprecisePoles => f.write_str(
                 "poles and zeros at low frequencies may be wrong: a leakage or a small \
                  capacitance that holds a node is lost to rounding beside a small resistance; \

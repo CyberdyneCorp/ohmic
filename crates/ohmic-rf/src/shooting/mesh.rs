@@ -153,12 +153,17 @@ impl Mesh {
             let wanted = MARGIN * excess.sqrt() * (error / largest).cbrt();
             wanted.ceil().clamp(fewest, MOST_PIECES)
         };
-        let mut steps = Vec::with_capacity(2 * self.steps.len());
-        for (step, &error) in self.steps.iter().zip(local) {
-            let count = pieces(error);
-            let width = step.width / count;
+        let pieces: Vec<usize> = local.iter().map(|&error| pieces(error) as usize).collect();
+        self.split(&pieces)
+    }
+
+    /// Divides each step into equal `pieces`, of which there is at least one.
+    pub(super) fn split(&self, pieces: &[usize]) -> Self {
+        let mut steps = Vec::with_capacity(pieces.iter().sum());
+        for (step, &count) in self.steps.iter().zip(pieces) {
+            let width = step.width / count as f64;
             let first = steps.len();
-            steps.extend((0..count as usize).map(|_| Step { width, at_corner: false }));
+            steps.extend((0..count).map(|_| Step { width, at_corner: false }));
             steps[first].at_corner = step.at_corner;
         }
         Self { steps }
@@ -237,6 +242,18 @@ mod tests {
         assert_eq!(fine.len(), 5 + 3 + 1 + 5 * 3);
         assert!(fine.step(0).at_corner && fine.step(12).at_corner && !fine.step(1).at_corner);
         assert_eq!(mesh.refined(&local, 9.0, 2.0).len(), 5 + 3 + 2 + 5 * 3);
+    }
+
+    #[test]
+    fn splitting_keeps_the_corners() {
+        let mesh = Mesh::new(&[0.5], 8);
+        let fine = mesh.split(&[1, 1, 1, 1, 3, 1, 1, 1]);
+        assert_eq!(fine.len(), 10);
+        assert_eq!(fine.starts()[..5], mesh.starts()[..5]);
+        let corners = |mesh: &Mesh| mesh.steps.iter().filter(|step| step.at_corner).count();
+        assert_eq!(corners(&fine), corners(&mesh));
+        assert!(fine.step(4).at_corner && !fine.step(5).at_corner);
+        assert!((ends(&fine).last().unwrap() - 1.0).abs() < 1e-14);
     }
 
     #[test]

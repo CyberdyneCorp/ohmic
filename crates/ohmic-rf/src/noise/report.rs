@@ -84,6 +84,7 @@ pub(super) fn summary(
             ("diffusion", Quantity::Time, phase.diffusion),
             ("linewidth", Quantity::Frequency, phase.linewidth(found.fundamental)),
             ("jitter", Quantity::Time, phase.jitter(found.fundamental)),
+            ("limit", Quantity::Frequency, phase.limit),
         ]);
     }
     let names = values.iter().map(|(name, quantity, _)| ((*name).to_owned(), *quantity));

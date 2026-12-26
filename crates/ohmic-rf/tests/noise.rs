@@ -5,9 +5,9 @@
 use std::f64::consts::{PI, TAU};
 
 use num_complex::Complex64;
-use ohmic_base::{CancelToken, SimResult};
+use ohmic_base::{CancelToken, SimResult, SimWarning};
 use ohmic_device::{AnalysisSpec, Circuit};
-use ohmic_results::{MemorySink, Run, Silent, Table};
+use ohmic_results::{MemorySink, Observer, Progress, Run, Silent, Table};
 use ohmic_rf::noise::{PeriodicNoise, solve};
 
 const BOLTZMANN: f64 = 1.380_649e-23;
@@ -236,6 +236,24 @@ fn what_does_not_fit_is_refused() {
     }
 }
 
+/// The noise with the warnings about it.
+fn with_warnings(netlist: &str) -> (SimResult<PeriodicNoise>, Vec<SimWarning>) {
+    struct Log(Vec<SimWarning>);
+    impl Observer for Log {
+        fn progress(&mut self, _progress: &Progress) {}
+        fn warning(&mut self, warning: &SimWarning) {
+            self.0.push(warning.clone());
+        }
+    }
+    let (circuit, analyses) = load(netlist);
+    let AnalysisSpec::PeriodicNoise(request) = &analyses[0] else { panic!("not `.pnoise`") };
+    let cancel = CancelToken::default();
+    let (mut sink, mut log) = (MemorySink::default(), Log(Vec::new()));
+    let mut run = Run { sink: &mut sink, observer: &mut log, cancel: &cancel };
+    let found = solve(&circuit, request, &mut run);
+    (found, log.0)
+}
+
 /// Flicker noise is a slow change of a resistance. An alternating current turns
 /// it into noise beside the harmonic, with a quarter of the density that a direct
 /// current of the same peak gives, and into none at low frequencies.
@@ -274,4 +292,85 @@ fn flicker_noise_of_a_channel_turns_with_the_current() {
         // The channel is not quite the same in both directions.
         close(found.output[0], found.output[1], 0.06);
     }
+}
+
+/// A slow ramp with the noise `k T / C` crosses the threshold of a comparator,
+/// which adds a pulse of the height 1 and the width `noise / slope` at each of
+/// two edges. Here the edges take 1e-4 of the period and have no charge, so that
+/// the steady state does not need steps within them.
+#[test]
+fn noise_shifts_the_edges_of_a_comparator() {
+    let netlist = |output: &str| {
+        format!(
+            "V1 s 0 pulse(-1 1 0 0.5m 0.499999m 1n 1m)\nR1 s a 1meg\nC1 a 0 1p\n\
+             B1 out 0 v={output}\n.pnoise v(out) lin 1 10 10 fund=1k"
+        )
+    };
+    let (found, warnings) = with_warnings(&netlist("0.5+0.5*tanh((v(a)-0.2)*1e5)"));
+    let shift = BOLTZMANN * KELVIN / 1e-12 / 4000.0_f64.powi(2);
+    close(found.unwrap().output[0], 2.0 * 1e3 * 2.0 * shift, 5e-3);
+    assert_eq!(warnings, []);
+    // The derivative of a jump is zero before and after it.
+    let (_, warnings) = with_warnings(&netlist("if(v(a)>0.2,1,0)"));
+    assert_eq!(warnings, [SimWarning::Jump { unknown: "out".to_owned() }]);
+}
+
+/// The amplitude of a crystal takes thousands of periods to come back. Its phase
+/// noise is `k T R / (L I 2 pi f)^2`, with the peak `I` of the current.
+#[test]
+fn a_slow_amplitude_is_not_taken_for_the_phase() {
+    let found = found(
+        "Lm a x 10.132m ic=10m\nCm x y 25f\nRm y 0 20\n\
+         B1 a 0 v=-40*i(B1)+0.26666667meg*i(B1)^3\n\
+         .pnoise v(y) lin 1 10 10 fund=10meg settle=0.3u osc=y uic",
+    )
+    .unwrap();
+    let swing = 10.132e-3 * 10e-3 * TAU * 10.0;
+    close(found.phase.unwrap().relative[0], BOLTZMANN * KELVIN * 20.0 / swing.powi(2), 5e-3);
+}
+
+/// A resistor behind the oscillator adds noise that the phase knows nothing of.
+#[test]
+fn a_warning_tells_where_the_phase_is_not_all() {
+    let netlist = |resistance: &str| {
+        format!(
+            "{TANK}E1 b 0 a 0 1\nR2 b c {resistance}\n\
+             .pnoise v(c) dec 1 100 100k fund=5meg settle=20u osc=a uic"
+        )
+    };
+    let (found, warnings) = with_warnings(&netlist("10k"));
+    // 4 k T R2 = 1.66e-16, and 5.25e-14 V²/Hz of phase noise at 1 kHz.
+    assert_eq!(found.unwrap().phase.unwrap().limit.round(), 1e3);
+    assert_eq!(warnings, [SimWarning::BesidePhase]);
+    let (found, warnings) = with_warnings(&netlist("1").replace("100k", "10k"));
+    assert_eq!(found.unwrap().phase.unwrap().limit.round(), 1e4);
+    assert_eq!(warnings, []);
+}
+
+/// Flicker noise of the diode makes a line of more than 1 kHz.
+#[test]
+fn offsets_within_the_line_give_a_warning() {
+    let oscillator = "L1 a 0 1u\nC1 a 0 1n ic=1\nR1 a 0 100\n\
+         B1 a 0 i=-30m*v(a)+4m*v(a)^2+10m*v(a)^3\nD1 a k dm\nR2 k 0 500\nC2 k 0 200p\n";
+    for (strength, warnings) in [("1e-11", vec![]), ("1e-2", vec![SimWarning::WideLine])] {
+        let (found, given) = with_warnings(&format!(
+            "{oscillator}.model dm d(is=1e-14 kf={strength})\n\
+             .pnoise v(a) lin 1 1k 1k fund=5meg settle=20u osc=a uic"
+        ));
+        assert!(found.is_ok(), "{found:?}");
+        assert_eq!(given, warnings, "{strength}");
+    }
+}
+
+/// What decides when this oscillator switches has no derivative.
+#[test]
+fn an_oscillator_that_jumps_is_refused() {
+    let (found, _) = with_warnings(
+        "V1 vdd 0 5\nR1 vdd c 10k\nC1 c 0 10n ic=0\n\
+         B1 s 0 v=if(v(c)>5*(2-v(q))/3,1,0)\nR2 s q 100\nC2 q 0 1n ic=0\n\
+         S1 c low q 0 sw\nR3 low 0 1k\n.model sw vswitch(ron=5 roff=10meg von=0.7 voff=0.3)\n\
+         .pnoise v(c) lin 1 10 10 fund=5k settle=0.9m osc=c uic",
+    );
+    let message = found.unwrap_err().to_string();
+    assert!(message.contains("something jumps"), "{message}");
 }

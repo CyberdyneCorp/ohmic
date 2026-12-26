@@ -16,6 +16,8 @@
 //! is L-stable (Alexander, SIAM J. Numer. Anal. 14, 1977). The end of the period
 //! follows from the start by GMRES (Telichevesky, Kundert and White, DAC 1996).
 
+use std::f64::consts::TAU;
+
 use num_complex::Complex64;
 use ohmic_base::{CancelToken, SimError, SimResult};
 use ohmic_device::Topology;
@@ -40,6 +42,19 @@ const PHASE_ITERATIONS: usize = 20;
 const PHASE_CHANGE: f64 = 1e-8;
 /// How much of a transfer the last digit of a matrix may decide.
 const LARGEST_LOSS: f64 = 1e-5;
+
+/// What is observed: a combination of the unknowns, times `e^(-j 2 pi k f0 t)`
+/// with `k` in `turns`.
+///
+/// To observe `f + k f0` one may look at this frequency, or turn the output by `k`
+/// and look at `f`. Without turns, a circuit at rest has a transfer that does
+/// not change with time. With them, long steps do not shift the resonance of an
+/// oscillator, next to which the first way needs very short ones.
+#[derive(Clone, Copy)]
+pub(super) struct Observed<'a> {
+    pub(super) output: &'a [Complex64],
+    pub(super) turns: u32,
+}
 
 /// Solves the adjoint equations on one set of steps.
 pub(super) struct Adjoint {
@@ -66,17 +81,17 @@ impl Adjoint {
         samples: &Samples,
         topology: &Topology,
         omega: f64,
-        output: &[Complex64],
+        observed: Observed<'_>,
         cancel: &CancelToken,
     ) -> SimResult<Vec<Vec<Complex64>>> {
         self.factor(samples, topology, omega, cancel)?;
         let mut run = Backwards { samples, solvers: &mut self.solvers, cancel };
-        let zero = vec![Complex64::ZERO; output.len()];
-        let first = run.period(&zero, Some(output))?;
+        let zero = vec![Complex64::ZERO; observed.output.len()];
+        let first = run.period(&zero, Some(observed))?;
         let sizes = sizes(&first);
         let mut end = last(first);
         run.close(&mut end, &sizes)?;
-        run.period(&end, Some(output))
+        run.period(&end, Some(observed))
     }
 
     /// The perturbation projection vector of an oscillator at each stage: by how
@@ -84,13 +99,14 @@ impl Adjoint {
     /// and Roychowdhury, IEEE Trans. CAS I 47, 2000).
     ///
     /// It solves the equations at frequency zero without an output. Its product
-    /// with the rates of the charges is 1 at any time.
+    /// with the rates of the charges is 1 at any time. The second value is how much
+    /// this product changes over the period on these steps, as a share.
     pub(super) fn phase(
         &mut self,
         samples: &Samples,
         topology: &Topology,
         cancel: &CancelToken,
-    ) -> SimResult<Vec<Vec<Complex64>>> {
+    ) -> SimResult<(Vec<Vec<Complex64>>, f64)> {
         self.factor(samples, topology, 0.0, cancel)?;
         let mut run = Backwards { samples, solvers: &mut self.solvers, cancel };
         let flow = &samples.stages[START].flow;
@@ -98,17 +114,20 @@ impl Adjoint {
         // of what else is in this guess dies out.
         let guess: Vec<Complex64> = flow.iter().map(|&rate| rate.into()).collect();
         let first = run.period(&guess, None)?;
-        let sizes = sizes(&first);
+        let mut sizes = sizes(&first);
         let mut vector = last(first);
-        normalise(&mut vector, flow)?;
+        let product = normalise(&mut vector, flow)?;
+        // In other units the condition on the product would hide the rest of the
+        // equations, and a slow change of the amplitude would pass for the phase.
+        sizes.iter_mut().for_each(|size| *size /= product);
         for _ in 0..PHASE_ITERATIONS {
-            let next = run.fixed(&vector, flow, &sizes)?;
+            let (next, drift) = run.fixed(&vector, flow, &sizes)?;
             let change = apart(&next, &vector, &sizes);
             vector = next;
             if change <= PHASE_CHANGE {
                 let mut course = run.period(&vector, None)?;
                 scale_to_rates(&mut course, samples)?;
-                return Ok(course);
+                return Ok((course, drift));
             }
         }
         Err(no_solution())
@@ -152,17 +171,17 @@ impl Backwards<'_> {
     fn period(
         &mut self,
         end: &[Complex64],
-        output: Option<&[Complex64]>,
+        observed: Option<Observed<'_>>,
     ) -> SimResult<Vec<Vec<Complex64>>> {
         let mut course = vec![Vec::new(); self.samples.stages.len()];
         let mut now = end.to_vec();
         for step in (0..self.samples.mesh.len()).rev() {
             self.cancel.check()?;
-            let inner = self.stage(2 * step, &now, output);
+            let inner = self.stage(2 * step, &now, observed);
             let share = (1.0 - DIAGONAL) / DIAGONAL;
             let base: Vec<Complex64> =
                 now.iter().zip(&inner).map(|(now, inner)| now + (inner - now) * share).collect();
-            now = self.stage(2 * step + 1, &base, output);
+            now = self.stage(2 * step + 1, &base, observed);
             course[2 * step] = inner;
             course[2 * step + 1].clone_from(&now);
         }
@@ -174,13 +193,14 @@ impl Backwards<'_> {
         &mut self,
         index: usize,
         base: &[Complex64],
-        output: Option<&[Complex64]>,
+        observed: Option<Observed<'_>>,
     ) -> Vec<Complex64> {
         let stage = &self.samples.stages[index];
         let mut values = charge_product(self.samples, index, base);
         values.iter_mut().for_each(|value| *value *= stage.rate);
-        if let Some(output) = output {
-            values.iter_mut().zip(output).for_each(|(value, output)| *value += output);
+        if let Some(Observed { output, turns }) = observed {
+            let turn = Complex64::cis(-TAU * (f64::from(turns) * stage.turn).fract());
+            values.iter_mut().zip(output).for_each(|(value, output)| *value += output * turn);
         }
         self.solvers[index].solve_transpose(&mut values);
         values
@@ -197,13 +217,14 @@ impl Backwards<'_> {
     }
 
     /// One step of Newton's method for the vector that a period leaves as it is
-    /// but for a factor near 1, with the product with `flow` equal to 1.
+    /// but for a factor near 1, with the product with `flow` equal to 1. Also
+    /// returns how far this factor is from 1.
     fn fixed(
         &mut self,
         near: &[Complex64],
         flow: &[f64],
         sizes: &[f64],
-    ) -> SimResult<Vec<Complex64>> {
+    ) -> SimResult<(Vec<Complex64>, f64)> {
         let apply = |run: &mut Self, vector: &[Complex64]| -> SimResult<Vec<Complex64>> {
             let (inner, excess) = vector.split_at(near.len());
             let after = last(run.period(inner, None)?);
@@ -217,8 +238,8 @@ impl Backwards<'_> {
         vector.push(Complex64::ONE);
         let sizes: Vec<f64> = sizes.iter().copied().chain([1.0]).collect();
         self.solve(&mut vector, &sizes, apply)?;
-        vector.pop();
-        Ok(vector)
+        let excess = vector.pop().map_or(0.0, |excess| excess.norm());
+        Ok((vector, excess))
     }
 
     /// Solves equations known by their product with a vector, by GMRES in the
@@ -308,13 +329,14 @@ fn along(vector: &[Complex64], flow: &[f64]) -> Complex64 {
     vector.iter().zip(flow).map(|(value, flow)| value * flow).sum()
 }
 
-fn normalise(vector: &mut [Complex64], flow: &[f64]) -> SimResult<()> {
+/// Makes the product with the rates of the charges 1. Returns what it was.
+fn normalise(vector: &mut [Complex64], flow: &[f64]) -> SimResult<f64> {
     let product = along(vector, flow);
     if !(product.norm() > 0.0 && product.is_finite()) {
         return Err(no_solution());
     }
     vector.iter_mut().for_each(|value| *value /= product);
-    Ok(())
+    Ok(product.norm())
 }
 
 /// Makes the mean product with the rates of the charges 1. The errors of the

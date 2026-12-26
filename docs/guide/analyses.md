@@ -328,6 +328,7 @@ The table `pnoiseinfo` has single values, for `.meas pnoiseinfo j find jitter` a
 | `diffusion` | The mean square of the shift in time that white noise adds in each second, in seconds |
 | `linewidth` | Full width of the spectral line at half its height, from white noise |
 | `jitter` | Standard deviation of the length of one period, from white noise |
+| `limit` | The last offset up to which the noise power at the output is that of the phase within 10 %; 0 if there is none |
 
 - `.print pnoise` and `.meas pnoise` name these columns.
 - A circuit whose bias does not change gives exactly `.noise`. The density is the mean over the period: noise that is stronger at
@@ -340,8 +341,11 @@ The table `pnoiseinfo` has single values, for `.meas pnoiseinfo j find jitter` a
   than the smallest offset if this is less, counts as coming from there. The sum would have no limit at a harmonic otherwise.
 - For an oscillator only the phase counts, by the method of Demir, Mehrotra and Roychowdhury. This holds next to the harmonic,
   not at offsets near the fundamental or beyond the width of the resonance, where noise of the amplitude and noise that is added
-  behind the oscillator are as large. White noise makes a line of finite height. Flicker noise is treated as in Demir's
-  extension to colored noise, which holds at offsets well above the width of the line.
+  behind the oscillator are as large. A warning tells when `stop` is beyond the value `limit`. White noise makes a line of
+  finite height. Flicker noise is treated as in Demir's extension to colored noise, which holds at offsets well above the width
+  of the line. A warning tells when `start` is within it.
+- What jumps at a moment that a voltage decides, such as `if(v(a)>1,1,0)`, has no derivative that shows how noise shifts this
+  moment. `.pnoise` gives a warning if something jumps, and an error if an oscillation depends on it. Use a steep `tanh` instead.
 - What `.pss` refuses is refused here too.
 - Relaxation oscillators take many more steps than `.pss` does: how noise shifts an edge is decided while the circuit switches.
 

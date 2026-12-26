@@ -26,11 +26,11 @@ mod system;
 
 use num_complex::Complex64;
 use ohmic_base::{CancelToken, SimError, SimResult};
-use ohmic_device::{Circuit, PeriodicRequest};
+use ohmic_device::{Circuit, PeriodicRequest, Topology};
 use ohmic_engine::toolkit::{Evaluator, Point, Surroundings, is_recoverable};
 use ohmic_results::{Progress, Run};
 
-pub(crate) use self::cycle::Cycle;
+pub(crate) use self::cycle::{Cycle, Resolved};
 use self::mesh::Mesh;
 use self::pass::{Cargo, Column, Drift, Marcher, Origin, Rounding, Sizes, Span, Trace};
 use self::settle::{Settled, Watch, probed};
@@ -159,7 +159,7 @@ pub(crate) fn find(
         if found.excess <= 1.0 {
             let steady = shooter.finish(&found, run)?;
             let Shooter { span, origin, mesh, .. } = shooter;
-            return Ok((steady, Cycle::new(tight, span, origin, mesh)));
+            return Ok((steady, Cycle::new(tight, span, origin, mesh, accuracy)));
         }
         refinements += 1;
         shooter.refine(&found, refinements)?;
@@ -527,19 +527,8 @@ impl<'a> Shooter<'a> {
 
     /// Shortens the steps of an oscillator where a waveform has an edge.
     fn follow(&mut self, trace: &Trace) {
-        let values = |unknown: usize| trace.points.iter().map(move |point| point.x[unknown]);
-        let mut moves = vec![0.0; trace.points.len()];
-        for (unknown, info) in self.circuit.topology.unknowns.iter().enumerate().skip(1) {
-            let least = values(unknown).fold(f64::INFINITY, f64::min);
-            let most = values(unknown).fold(f64::NEG_INFINITY, f64::max);
-            // A smaller swing is none.
-            let floor = self.accuracy.of_unknown(info.kind, least.abs().max(most.abs()));
-            let swing = (most - least).max(10.0 * floor);
-            let before = values(unknown).next_back().into_iter().chain(values(unknown));
-            for (moved, (value, before)) in moves.iter_mut().zip(values(unknown).zip(before)) {
-                *moved = f64::max(*moved, (value - before).abs() / swing);
-            }
-        }
+        let moves = moves(&self.circuit.topology, &self.accuracy, &trace.points);
+        let moves: Vec<f64> = moves.into_iter().map(|(moved, _)| moved).collect();
         let mesh = self.mesh.following(&moves, self.points);
         let is_affordable = settings::check_storage(self.circuit, mesh.len()).is_ok();
         if is_affordable && mesh.len() <= MOST_STEPS {
@@ -748,6 +737,28 @@ fn died_out() -> SimError {
          for longer to see whether the circuit oscillates"
             .to_owned(),
     )
+}
+
+/// How far each step of a period takes an unknown, as a share of its swing, and
+/// the unknown that moves the most. `points` has the ends of the steps.
+fn moves(topology: &Topology, accuracy: &Tolerances, points: &[Point]) -> Vec<(f64, usize)> {
+    let values = |unknown: usize| points.iter().map(move |point| point.x[unknown]);
+    let mut moves = vec![(0.0, 0); points.len()];
+    for (unknown, info) in topology.unknowns.iter().enumerate().skip(1) {
+        let least = values(unknown).fold(f64::INFINITY, f64::min);
+        let most = values(unknown).fold(f64::NEG_INFINITY, f64::max);
+        // A smaller swing is none.
+        let floor = accuracy.of_unknown(info.kind, least.abs().max(most.abs()));
+        let swing = (most - least).max(10.0 * floor);
+        let before = values(unknown).next_back().into_iter().chain(values(unknown));
+        for (largest, (value, before)) in moves.iter_mut().zip(values(unknown).zip(before)) {
+            let moved = (value - before).abs() / swing;
+            if moved > largest.0 {
+                *largest = (moved, unknown);
+            }
+        }
+    }
+    moves
 }
 
 /// The charge at the end of a period less that at its start.
