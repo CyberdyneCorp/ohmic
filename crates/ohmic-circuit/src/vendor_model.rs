@@ -68,7 +68,31 @@ impl ModelTemperature {
     }
 }
 
+/// Raises the breakdown voltage of a diode by a share per kelvin, as `tbv1` of
+/// `PSpice` and `LTspice` does. That of ngspice lowers it by volts, or by a share
+/// with `tlev=1`.
+fn raise_breakdown(params: &mut ParamSet, share: f64) {
+    params.set("tcv", ParamValue::Number(-share));
+    params.set("tlev", ParamValue::Number(1.0));
+}
+
 impl Scopes {
+    /// Sets a parameter that a script changes, with its meaning in this dialect.
+    pub(crate) fn change_parameter(
+        &self,
+        kind: Option<&str>,
+        name: String,
+        value: f64,
+        params: &mut ParamSet,
+    ) {
+        match (self.dialect, kind, name.as_str()) {
+            (Dialect::Pspice | Dialect::Ltspice, Some("d"), "tbv1") => {
+                raise_breakdown(params, value);
+            }
+            _ => params.set(name, ParamValue::Number(value)),
+        }
+    }
+
     /// Reads a parameter that means something else than in ngspice. Returns
     /// `None` for any other, and whether it was free of errors.
     pub(crate) fn vendor_parameter(
@@ -102,11 +126,8 @@ impl Scopes {
                 Some(defaults.inductance.is_some())
             }
             (Dialect::Pspice | Dialect::Ltspice, "d", "tbv1") => {
-                // A positive one raises the voltage by a share, where that of
-                // ngspice lowers it by volts, or by a share with `tlev=1`.
                 let share = self.single_number(scope, name, values);
-                params.set("tcv", ParamValue::Number(-share.unwrap_or(0.0)));
-                params.set("tlev", ParamValue::Number(1.0));
+                raise_breakdown(params, share.unwrap_or(0.0));
                 Some(share.is_some())
             }
             (Dialect::Ngspice, ..) => None,
