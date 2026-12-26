@@ -572,6 +572,9 @@ fn mistakes_are_named() {
         format!("P1 a b 0 c d 0 m\n.model m cpl({})", model.replace("1p 0 1p", "1p 0.1p 1p"));
     let (_, messages) = load(&format!("{}\n.op", three("1", &positive))).unwrap();
     assert!(messages.iter().any(|text| text.contains("counts as negative")), "{messages:?}");
+    let positive = format!("P1 a b 0 c d 0 m\n.model m cpl({model} g=1m 0.1m 1m)");
+    let (_, messages) = load(&format!("{}\n.op", three("1", &positive))).unwrap();
+    assert!(messages.iter().any(|text| text.contains("the conductance between")), "{messages:?}");
 }
 
 /// Two conductors with losses far above their impedance. `.ac` is exact, and at

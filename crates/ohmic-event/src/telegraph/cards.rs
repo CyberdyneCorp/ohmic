@@ -89,17 +89,24 @@ pub(super) fn coupled(
         conductance: total("g")?,
         capacitance: total("c")?,
     };
-    let is_wrong = |&(i, j): &(usize, usize)| i < j && totals.capacitance.at(i, j) > 0.0;
-    let pairs = (0..size * size).map(|index| (index / size, index % size));
-    if let Some((i, j)) = pairs.into_iter().find(is_wrong) {
+    warn_of_sign(&mut reader, "c", "capacitance", &totals.capacitance);
+    warn_of_sign(&mut reader, "g", "conductance", &totals.conductance);
+    Ok((totals, length, reader.finish()?))
+}
+
+/// Tells of the usual mistake in matrices whose numbers beside the diagonal
+/// belong to a part between two conductors.
+fn warn_of_sign(reader: &mut Reader<'_>, name: &str, what: &str, matrix: &Matrix<f64>) {
+    let size = matrix.size();
+    let mut pairs = (0..size).flat_map(|i| (i + 1..size).map(move |j| (i, j)));
+    if let Some((i, j)) = pairs.find(|&(i, j)| matrix.at(i, j) > 0.0) {
         reader.warn(&format!(
-            "`c` is positive between the conductors {} and {}, but in this matrix the capacitance \
+            "`{name}` is positive between the conductors {} and {}, but in this matrix the {what} \
              between two conductors counts as negative",
             i + 1,
             j + 1
         ));
     }
-    Ok((totals, length, reader.finish()?))
 }
 
 /// Reads a symmetric matrix from its upper triangle, row by row. It is zero if it
