@@ -247,3 +247,25 @@ fn word_soup_never_panics_or_disappears() {
         assert_eq!(results.len() + errors, 1, "{text}");
     }
 }
+
+#[test]
+fn ltspice_leaves_out_signs() {
+    let table = table("tran");
+    let run = |text: &str, dialect| {
+        let span = Span::new(SourceId(0), 0, text.len() as u32);
+        evaluate(&[(text.to_owned(), span)], &table, &HashMap::new(), dialect)
+    };
+    for (text, expected) in [
+        ("tran m pp v(a) FROM 0.5 TO 1.5", 1.0),
+        ("tran m find v(b) AT 2", 1.0),
+        ("tran m TRIG v(a)=1 RISE=1 TARG v(a) = 1 FALL 2", 3.0),
+        ("tran m trig at=0.25 targ v(a) val=1 rise=2", 2.25),
+        ("tran m when v(a)=1 fall=last", 3.5),
+        ("tran m PARAM 2*3", 6.0),
+    ] {
+        let (results, diagnostics) = run(text, Dialect::Ltspice);
+        assert!(diagnostics.is_empty(), "{text}: {diagnostics:?}");
+        assert_eq!(results[0].value, Ok(expected), "{text}");
+    }
+    assert!(!run("tran m pp v(a) FROM 0 TO 1", Dialect::Ngspice).1.is_empty());
+}

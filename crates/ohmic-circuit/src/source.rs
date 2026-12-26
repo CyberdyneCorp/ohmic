@@ -374,7 +374,11 @@ impl Reader<'_> {
         };
         let path = self.folder(file).join(name);
         let files = self.sources.context.files.clone();
-        let identity = match files.locate(&path) {
+        let any_case = || match self.sources.dialect {
+            Dialect::Ngspice => None,
+            _ => files.locate_any_case(&path),
+        };
+        let identity = match files.locate(&path).or_else(|error| any_case().ok_or(error)) {
             Ok(identity) => identity,
             Err(error) => return self.unreadable(&path, &error.to_string(), argument.span),
         };
@@ -415,10 +419,17 @@ fn written_dialect(text: &str) -> Option<Dialect> {
     })
 }
 
+/// The mark that DOS puts behind a text, Ctrl-Z.
+const END_OF_FILE: u8 = 0x1a;
+
 /// The text of a file. Netlists of Windows programs may be in UTF-16, or in
 /// Latin-1, where `\u{b5}` is one byte.
 #[must_use]
-pub fn decode(bytes: Vec<u8>) -> String {
+pub fn decode(mut bytes: Vec<u8>) -> String {
+    // Old programs mark the end of a file with this character.
+    if bytes.last() == Some(&END_OF_FILE) {
+        bytes.pop();
+    }
     let wide = |rest: &[u8], unit: fn([u8; 2]) -> u16| {
         let units: Vec<u16> = rest.as_chunks().0.iter().map(|&pair| unit(pair)).collect();
         String::from_utf16_lossy(&units)

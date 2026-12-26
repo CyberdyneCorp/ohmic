@@ -135,6 +135,12 @@ impl Elaborator {
             }
             params.set("area", ParamValue::Number(area));
         }
+        let sizes = self.scopes.card_sizes.get(&model.name).copied().unwrap_or_default();
+        for (name, size) in ["l", "w"].into_iter().zip(sizes) {
+            if let Some(size) = size.filter(|_| params.get(name).is_none()) {
+                params.set(name, ParamValue::Number(size));
+            }
+        }
         self.multiply(&parts, &mut params)?;
         self.finish(parts, kind, &terminals, Some(model), params, Link::None)
     }

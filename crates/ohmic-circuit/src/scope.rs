@@ -117,6 +117,9 @@ pub(crate) struct Scopes {
     pub(crate) dialect: Dialect,
     /// The temperatures that model cards set, by the full name of the card.
     pub(crate) card_temperatures: HashMap<String, ModelTemperature>,
+    /// Length and width of transistors that a card of another program sets,
+    /// by the full name of the card.
+    pub(crate) card_sizes: HashMap<String, [Option<f64>; 2]>,
     /// The models being evaluated, to find one that is derived from itself.
     pub(crate) open_models: Vec<(ScopeId, String)>,
     /// What random functions start from.
@@ -151,6 +154,7 @@ impl Scopes {
             context: LoadContext::default(),
             dialect: Dialect::default(),
             card_temperatures: HashMap::new(),
+            card_sizes: HashMap::new(),
             open_models: Vec::new(),
             seed: Seed::default(),
             stopped: false,

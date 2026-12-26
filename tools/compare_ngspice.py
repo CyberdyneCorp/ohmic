@@ -25,6 +25,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
+# The settings of ngspice that read a whole deck in another dialect.
+BEHAVIORS = {"pspice": "psa", "ltspice": "lta", "hspice": "hsa"}
+
+
 def read_raw(path):
     """Return {analysis: (names, columns)} from a binary raw file."""
     data, plots, at = path.read_bytes(), {}, 0
@@ -139,6 +143,14 @@ def script_error(source, ohmic, ngspice, folder):
     return [("script", len(ours), worst, place)], ""
 
 
+def follow_dialect(lines, folder):
+    """Set ngspice to the dialect that `.options dialect=` names in the deck."""
+    named = (re.match(r"\.opt\w*\s.*\bdialect\s*=\s*(\w+)", line.lower()) for line in lines)
+    dialect = next((found[1] for found in named if found), None)
+    if dialect in BEHAVIORS:
+        (Path(folder) / ".spiceinit").write_text(f"set ngbehavior={BEHAVIORS[dialect]}\n")
+
+
 def run_deck(source, ohmic, ngspice, folder):
     # Without output filters both programs report every signal.
     hidden = (".save", ".print", ".plot")
@@ -148,6 +160,7 @@ def run_deck(source, ohmic, ngspice, folder):
         return source.name, *script_error(source.resolve(), ohmic, ngspice, folder)
     # Decks in different directories may share a name.
     folder = tempfile.mkdtemp(dir=folder)
+    follow_dialect(lines, folder)
     deck = Path(folder) / source.name
     deck.write_text("\n".join(line for line in lines if not line.lower().startswith(hidden)) + "\n")
     outputs = []

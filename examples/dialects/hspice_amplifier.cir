@@ -1,0 +1,20 @@
+Limited amplifier in the words of HSPICE
+* Expressions stand in quotes, X means mega, and sources name their kind.
+.options dialect=hspice
+.option parhier=local
+.param gain='-2**3' vlim=2.5
+.subckt amp in out gain=1 vlim=1
+rin in 0 1x
+e1 a 0 vcvs in 0 'gain' max='vlim' min='0-vlim' $ clips at both limits
+rout a out 'pow(10, 2)'
+cout out 0 1n
+.ends
+vin in 0 sin(0 0.5 10k)
+x1 in out amp gain='gain' vlim='vlim'
+g1 out 0 vccs out 0 1m
+.protect
+.tran 0.5u 200u
+.unprotect
+.meas tran top max v(out)
+.meas tran bottom min v(out)
+.end

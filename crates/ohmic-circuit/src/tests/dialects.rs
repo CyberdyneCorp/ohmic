@@ -84,7 +84,8 @@ fn files_may_be_in_latin_1_or_utf_16() {
     let wide = |bytes: fn(u16) -> [u8; 2]| -> Vec<u8> {
         std::iter::once(0xfeff).chain(text.encode_utf16()).flat_map(bytes).collect()
     };
-    for bytes in [latin, wide(u16::to_le_bytes), wide(u16::to_be_bytes), text.into()] {
+    let ended = [text.as_bytes(), &[0x1a]].concat();
+    for bytes in [ended, latin, wide(u16::to_le_bytes), wide(u16::to_be_bytes), text.into()] {
         fs::write(folder.path().join("part.inc"), bytes).unwrap();
         let (cards, problems, _) = folder.read_as(None, ".include part.inc");
         assert_eq!((cards, problems.len()), (vec!["C1 a 0 3\u{b5}F".to_owned()], 0));
@@ -310,4 +311,22 @@ fn hspice_lets_parameters_of_the_main_circuit_win() {
     assert_eq!(clean_as(Pspice, &body.replace(".protect\n.unprotect", "")).ohms("x1.r1"), 3.0);
     assert_eq!(codes_as(Hspice, "R1 a 0 1\n.option scale=1u"), ["E0605"]);
     assert_eq!(codes_as(Hspice, "R1 a 0 1\n.alter\nR1 a 0 2"), ["E0702", "E0611"]);
+}
+
+#[test]
+fn files_are_found_in_any_case_outside_ngspice() {
+    let folder = Folder::new(&[("Part.LIB", "R1 a 0 1\n")]);
+    let main = ".include part.lib";
+    assert_eq!(folder.read_as(Some(Pspice), main).0, ["R1 a 0 1"]);
+    assert_eq!(folder.read_as(None, main).1[0].code, "E0401");
+}
+
+#[test]
+fn transistor_models_may_set_a_size() {
+    let body = "M1 a b 0 0 m W=3u\nM2 a b 0 0 n\nR1 b 0 1
+                .model m NMOS(L=2u W=4u)\n.model n AKO:m NMOS(W=5u)";
+    let compiled = clean_as(Pspice, body);
+    let sizes =
+        ["m1", "m2"].map(|name| ["l", "w"].map(|size| compiled.spec(name).params.number(size)));
+    assert_eq!(sizes, [[Some(2e-6), Some(3e-6)], [Some(2e-6), Some(5e-6)]]);
 }

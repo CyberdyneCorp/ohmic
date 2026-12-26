@@ -26,6 +26,13 @@ pub trait NetlistFiles: Debug + Send + Sync {
     /// paths to one file must give the same.
     fn locate(&self, path: &Path) -> Result<PathBuf>;
 
+    /// Finds a file whose name differs from that of `path` only by upper and
+    /// lower case, as programs on Windows do. By default there is none.
+    fn locate_any_case(&self, path: &Path) -> Option<PathBuf> {
+        let _ = path;
+        None
+    }
+
     /// Reads a file that [`locate`](Self::locate) found.
     fn read(&self, identity: &Path) -> Result<Vec<u8>>;
 
@@ -42,6 +49,19 @@ pub struct AnyFile;
 impl NetlistFiles for AnyFile {
     fn locate(&self, path: &Path) -> Result<PathBuf> {
         path.canonicalize()
+    }
+
+    fn locate_any_case(&self, path: &Path) -> Option<PathBuf> {
+        let (folder, name) = (path.parent()?, path.file_name()?);
+        let folder = if folder.as_os_str().is_empty() { Path::new(".") } else { folder };
+        let mut found: Vec<_> = std::fs::read_dir(folder)
+            .ok()?
+            .filter_map(|entry| Some(entry.ok()?.path()))
+            .filter(|other| other.file_name().is_some_and(|other| other.eq_ignore_ascii_case(name)))
+            .collect();
+        // The order in a folder is not fixed.
+        found.sort();
+        found.first()?.canonicalize().ok()
     }
 
     fn read(&self, identity: &Path) -> Result<Vec<u8>> {

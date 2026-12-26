@@ -160,6 +160,10 @@ impl Scopes {
         let full_name = format!("{}{name}", self[scope].path);
         let mut temperature =
             base.as_ref().and_then(|base| self.card_temperatures.get(&base.name).copied());
+        let mut sizes = base
+            .as_ref()
+            .and_then(|base| self.card_sizes.get(&base.name).copied())
+            .unwrap_or_default();
         for (key, values) in flat.assigned {
             let name = &key.name.text;
             if built_in.is_some() && name.starts_with("t_") && key.arguments.is_empty() {
@@ -171,6 +175,13 @@ impl Scopes {
                     Some(other) => temperature = Some(other),
                     None => complete = false,
                 }
+            } else if matches!(built_in, Some("nmos" | "pmos"))
+                && matches!(name.as_str(), "l" | "w")
+                && self.dialect != Dialect::Ngspice
+            {
+                let size = self.single_number(scope, &key.name, values);
+                complete &= size.is_some();
+                sizes[usize::from(name == "w")] = size;
             } else if !key.arguments.is_empty() {
                 complete = false;
                 let message = format!("`{name}(...)` is not a model parameter");
@@ -200,6 +211,9 @@ impl Scopes {
         let of_this = |change: &mut (String, String, f64)| change.0 == name;
         for (_, parameter, value) in self.changes.models.extract_if(.., of_this) {
             params.set(parameter, ParamValue::Number(value));
+        }
+        if sizes != [None; 2] {
+            self.card_sizes.insert(name.clone(), sizes);
         }
         self.card_temperatures.extend(temperature.map(|temperature| (name.clone(), temperature)));
         let kind = built_in.map_or(kind.text, str::to_owned);
@@ -290,6 +304,16 @@ impl Scopes {
         }
     }
 
+    /// The one number that `name` must have.
+    fn single_number(&mut self, scope: ScopeId, name: &Word, values: &[Value]) -> Option<f64> {
+        if let [value] = values {
+            return self.number(scope, value);
+        }
+        let message = format!("`{}` takes one value", name.text);
+        self.error(code::BAD_VALUE, message, name.span);
+        None
+    }
+
     /// Reads `t_measured`, `t_abs`, `t_rel_global` or `t_rel_local`. `base` is
     /// the temperature of the model that this one is derived from.
     fn model_temperature(
@@ -299,12 +323,7 @@ impl Scopes {
         values: &[Value],
         base: Option<ModelTemperature>,
     ) -> Option<ModelTemperature> {
-        let [value] = values else {
-            let message = format!("`{}` takes one value", name.text);
-            self.error(code::BAD_VALUE, message, name.span);
-            return None;
-        };
-        let number = self.number(scope, value)?;
+        let number = self.single_number(scope, name, values)?;
         match (name.text.as_str(), base) {
             ("t_measured", _) => Some(ModelTemperature::Nominal(number)),
             ("t_abs", _) => Some(ModelTemperature::Fixed(number)),

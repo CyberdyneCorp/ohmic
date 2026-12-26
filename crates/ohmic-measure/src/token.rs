@@ -27,6 +27,32 @@ impl<'a> Token<'a> {
     }
 }
 
+/// Words that `LTspice` puts before a value without an equal sign.
+const ASSIGNED: [&str; 9] = ["from", "to", "td", "at", "val", "rise", "fall", "cross", "param"];
+
+/// Writes out what `LTspice` lets a statement leave out: the equal sign in
+/// `from 1m`, and `val` in `trig v(a)=1`.
+pub(crate) fn complete(tokens: Vec<Token<'_>>) -> Vec<Token<'_>> {
+    let mut full: Vec<Token<'_>> = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        let is_equal = token.text == "=";
+        let before = |back: usize, words: &[&str]| {
+            let earlier = full.len().checked_sub(back).map(|index| full[index]);
+            earlier.is_some_and(|earlier| words.iter().any(|word| earlier.is(word)))
+        };
+        let added = if !is_equal && before(1, &ASSIGNED) {
+            Some("=")
+        } else if is_equal && before(2, &["trig", "targ"]) && !before(1, &["at"]) {
+            Some("val")
+        } else {
+            None
+        };
+        full.extend(added.map(|text| Token { text, start: token.start }));
+        full.push(token);
+    }
+    full
+}
+
 /// Splits at white space, commas and equal signs that are outside
 /// parentheses, braces and quotes. The error is a sentence.
 pub(crate) fn tokenize(text: &str) -> Result<Vec<Token<'_>>, String> {
