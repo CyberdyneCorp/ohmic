@@ -9,7 +9,7 @@
 //! rounding error, and one that falls below its bound is taken as zero.
 
 use num_complex::Complex64;
-use ohmic_base::{CancelToken, SimResult};
+use ohmic_base::{CancelToken, SimError, SimResult};
 
 use crate::eigen::Square;
 
@@ -175,6 +175,10 @@ impl Pencil {
         let direct = self.quotient().eigenvalues(cancel)?;
         let mut roots = vec![Complex64::ZERO; at_zero];
         roots.extend(combine(inverse, direct).into_iter().map(|root| root * self.unit));
+        if roots.iter().any(|root| !root.is_finite()) {
+            let message = "a pole or zero is not finite; is a resistance almost zero?";
+            return Err(SimError::Request(message.to_owned()));
+        }
         Ok(Ok(roots))
     }
 

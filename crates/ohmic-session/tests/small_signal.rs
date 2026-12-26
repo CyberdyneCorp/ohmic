@@ -359,6 +359,15 @@ fn a_vanishing_charge_does_not_change_the_poles() {
     close(value(&with, "zero(1)"), [-5e7, 0.0], 1e-3);
 }
 
+/// An absurd resistance overflows. No pole at infinity may appear as a result.
+#[test]
+fn infinite_poles_are_an_error() {
+    let circuit = "Vc c 0 3\nVin b1 0 0.8 ac 1\nRb b1 b 100\nQ1 c b 0 q\n\
+                   .model q npn(re=1e-300 cje=1p cjc=1p rb=10)\n.pz b1 0 b 0 vol pz\n";
+    let message = run(circuit, &[]).unwrap_err();
+    assert!(message.contains("not finite"), "{message}");
+}
+
 #[test]
 fn impossible_pole_requests_say_why() {
     let circuit = "V1 in 0 1\nR1 in a 1k\nC1 a 0 1n\nR2 b 0 1k\n";
