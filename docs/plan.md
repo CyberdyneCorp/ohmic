@@ -123,7 +123,11 @@ S-parameters and Touchstone files of M4, scripts and `.tf .sens .pz .disto` of M
 digital models and the continuous analog code models of M6.
 
 **BSIM.** Inverters and ring oscillators with cards of our own [match ngspice](guide/accuracy.md#bsim-transistors).
-The same with the cards of an open PDK, which M3 asks for, has not been tried. The HSPICE dialect is missing.
+The same with the cards of an open PDK, which M3 asks for, has not been tried.
+
+**Dialects.** Netlists for HSPICE, PSpice and LTspice are read as far as the devices exist. A
+[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gaps are Laplace
+sources, transmission lines, digital `U` devices, and `.alter` and `.data`.
 
 **Server.** `ohmic-server` answers HTTP requests over the session API. A netlist from the network is
 not trusted: file access goes through one trait, `NetlistFiles`, and compiling as well as simulating
@@ -215,7 +219,7 @@ they stay out of distributions until their origin is confirmed.
 | Risk | Response |
 | --- | --- |
 | A GPU compiler reorders paired arithmetic | Prove it before building on it; otherwise single precision with CPU refinement |
-| Vendor-dialect parity has no end | Publish a parity table; every row needs a deck |
+| Vendor-dialect parity has no end | A [parity table](guide/dialects.md); every row that says yes has a test |
 | Interfaces frozen too early | Prove them with a diode, a capacitor and MOS1 before fanning out |
 | BSIM with automatic derivatives is slow | [Measured](performance.md#bsim-transistors): as fast as ngspice on one thread, up to 2 times slower than its 8 threads |
 | Model licences | Record source and terms for each model; never copy the GPL or LGPL parts of ngspice |

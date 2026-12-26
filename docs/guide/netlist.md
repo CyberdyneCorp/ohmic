@@ -3,6 +3,9 @@
 A netlist is a text file. Case does not matter. Anything Ohmic does not support is reported, never
 skipped in silence: what would change the result is an error, and what has no effect is a warning.
 
+This page describes the language of ngspice, which is the default. Netlists for HSPICE, PSpice and LTspice
+have [dialects](dialects.md) of their own.
+
 ## Lines
 
 | Form | Meaning |
@@ -138,8 +141,13 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | `nmos`, `pmos` | Shichman-Hodges, level 1, which is also the default, and [BSIM3 and BSIM4](#bsim3-and-bsim4) |
 | `vdmos`, `vdmosn`, `vdmosp` | [Vertical power MOSFET](#power-mosfets) with its body diode |
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
+| `vswitch`, `iswitch` | Switches of PSpice for `S` and `W`, whose resistance moves smoothly from `roff` (1e6) at `voff` (0) to `ron` (1) at `von` (1). `ioff` (0) and `ion` (1m) for `W` |
 | `r`, `c`, `l` | Passive elements with geometry and temperature coefficients |
 | `d_inverter`, `adc_bridge`, `gain`, ... | Code models for `A` elements; see [digital parts](mixed-signal.md) |
+
+`.model q2 ako:q1 npn (bf=50)` makes a copy of the model `q1` with some values changed. A card can also set the
+temperature of its elements, unless they set their own: `t_abs` in degrees, `t_rel_global` as the distance from the
+circuit, or `t_rel_local` as that from the `ako` model. `t_measured` is another name for `tnom`.
 
 Another level, or a parameter that the model does not have, is an error that names it. Ratings (`..._max`),
 `rth0`, `cth0` and data sheet entries such as `mfg` or `vceo` have no effect and give a warning.

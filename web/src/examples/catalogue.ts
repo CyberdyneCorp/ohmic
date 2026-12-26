@@ -3,7 +3,7 @@
  * `examples/`; a test checks that every deck has a line here.
  */
 
-export type ExampleGroup = "First steps" | "Devices" | "Analyses" | "Amplifiers" | "Oscillators";
+export type ExampleGroup = "First steps" | "Devices" | "Analyses" | "Amplifiers" | "Oscillators" | "Other dialects";
 
 type Entry = [path: string, summary: string];
 
@@ -74,6 +74,14 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["oscillators/bsim4_ring.cir", "A ring of inverters with BSIM4 transistors."],
       ["oscillators/pierce_crystal.cir", "A CMOS inverter with a 10 MHz crystal, as in every microcontroller."],
       ["oscillators/colpitts_crystal.cir", "The crystal takes the place of the coil."],
+      ["oscillators/pspice_relaxation.cir", "A netlist for PSpice: a smooth switch discharges a capacitor."],
+    ],
+  ],
+  [
+    "Other dialects",
+    [
+      ["dialects/ltspice_rectifier.cir", "A netlist for LTspice: ideal diodes and a capacitor with parasitics."],
+      ["dialects/hspice_amplifier.cir", "A netlist for HSPICE: a controlled source that clips."],
     ],
   ],
 ];

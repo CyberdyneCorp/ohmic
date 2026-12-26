@@ -265,6 +265,26 @@ export const MODELS: readonly ModelReference[] = [
     `),
   },
   {
+    types: ["vswitch"],
+    title: "Voltage-controlled switch without steps, of PSpice",
+    parameters: read(`
+      von 1 Control voltage when closed
+      voff 0 Control voltage when open
+      ron 1 Resistance when closed
+      roff 1e6 Resistance when open
+    `),
+  },
+  {
+    types: ["iswitch"],
+    title: "Current-controlled switch without steps, of PSpice",
+    parameters: read(`
+      ion 1m Control current when closed
+      ioff 0 Control current when open
+      ron 1 Resistance when closed
+      roff 1e6 Resistance when open
+    `),
+  },
+  {
     types: ["r", "res"],
     title: "Resistor",
     parameters: read(`
