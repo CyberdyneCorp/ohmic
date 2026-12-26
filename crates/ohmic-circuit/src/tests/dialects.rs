@@ -330,7 +330,10 @@ fn files_are_found_in_any_case_outside_ngspice() {
     let folder = Folder::new(&[("Part.LIB", "R1 a 0 1\n")]);
     let main = ".include part.lib";
     assert_eq!(folder.read_as(Some(Pspice), main).0, ["R1 a 0 1"]);
-    assert_eq!(folder.read_as(None, main).1[0].code, "E0401");
+    // The file system of a Mac finds it in any case by itself.
+    if !folder.path().join("part.lib").exists() {
+        assert_eq!(folder.read_as(None, main).1[0].code, "E0401");
+    }
 }
 
 #[test]
