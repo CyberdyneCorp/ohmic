@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use ohmic_base::{CancelToken, Diagnostic, SimError, SimResult};
 use ohmic_circuit::SourceFile;
 use ohmic_device::AnalysisSpec;
+use ohmic_engine::DenseSolver;
 use ohmic_measure::Measurement;
 use ohmic_results::{Progress, Table};
 use rayon::prelude::*;
@@ -37,13 +38,17 @@ pub struct BatchSettings<'a> {
     pub cancel: &'a CancelToken,
     /// Receives progress.
     pub observer: &'a dyn BatchObserver,
+    /// Solves the linear systems of operating points, many points at a time.
+    /// Only `op` may then be selected. A point that it cannot solve runs in the
+    /// ordinary way, and [`AnalysisOutcome::device`] tells them apart.
+    pub solver: Option<&'a dyn DenseSolver>,
 }
 
 impl<'a> BatchSettings<'a> {
     /// Runs every analysis on every core and reports no progress.
     #[must_use]
     pub const fn new(cancel: &'a CancelToken) -> Self {
-        Self { jobs: 0, analyses: &[], cancel, observer: &() }
+        Self { jobs: 0, analyses: &[], cancel, observer: &(), solver: None }
     }
 }
 
@@ -52,6 +57,9 @@ impl<'a> BatchSettings<'a> {
 pub struct AnalysisOutcome {
     /// The analysis.
     pub spec: AnalysisSpec,
+    /// The device that solved its linear systems, if not the CPU. The CPU has
+    /// evaluated the circuit elements and checked the result in either case.
+    pub device: Option<String>,
     /// Its tables. The last one is partial when the analysis failed.
     pub tables: Vec<Table>,
     /// The `.meas` results that apply to it.
@@ -105,6 +113,12 @@ impl PointOutcome {
 /// hold more results in memory; fewer would leave threads waiting more often.
 const POINTS_PER_THREAD: usize = 8;
 
+/// Starts `jobs` worker threads, or one for each core if that is zero.
+pub(crate) fn pool(jobs: usize) -> SimResult<rayon::ThreadPool> {
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(jobs).build();
+    pool.map_err(|error| SimError::Request(format!("cannot start worker threads: {error}")))
+}
+
 /// Computes every point with `work` and passes the outcomes to `deliver` in
 /// order. Stops at the first error of `deliver`.
 pub(crate) fn execute(
@@ -113,10 +127,7 @@ pub(crate) fn execute(
     work: impl Fn(usize, &Variation) -> PointOutcome + Sync,
     mut deliver: impl FnMut(PointOutcome) -> SimResult<()>,
 ) -> SimResult<()> {
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(settings.jobs)
-        .build()
-        .map_err(|error| SimError::Request(format!("cannot start worker threads: {error}")))?;
+    let pool = pool(settings.jobs)?;
     let done = AtomicUsize::new(0);
     let compute = |(index, variation): (usize, &Variation)| {
         if let Err(error) = settings.cancel.check() {

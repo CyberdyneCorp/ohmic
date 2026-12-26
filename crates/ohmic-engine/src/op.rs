@@ -32,9 +32,14 @@ const SMALLEST_SOURCE_STEP: f64 = 1e-7;
 pub(crate) fn run(circuit: &Circuit, run: &mut Run<'_>) -> SimResult<()> {
     let mut newton = Newton::new(circuit)?;
     let solution = Search::new(circuit, false, run.cancel).solve(&mut newton, run.observer)?;
+    write(circuit, &solution.x, run)
+}
+
+/// Writes the table of an operating point.
+pub(crate) fn write(circuit: &Circuit, x: &[f64], run: &mut Run<'_>) -> SimResult<()> {
     run.sink.begin(&output::table(circuit, "op", false, None))?;
     let mut writer = RowWriter::default();
-    writer.real(run, None, &solution.x)?;
+    writer.real(run, None, x)?;
     writer.progress(run, 1.0);
     run.sink.end()
 }

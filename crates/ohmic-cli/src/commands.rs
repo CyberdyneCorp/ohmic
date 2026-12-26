@@ -142,8 +142,13 @@ fn simulate(
     let scattering = scattering.filter(|name| *name == "sp" && is_selected(name)).count();
     output::check_touchstone(common, scattering * points.len())?;
     let progress = console.progress();
-    let settings =
-        BatchSettings { jobs: common.jobs, analyses: &analyses, cancel, observer: &progress };
+    let settings = BatchSettings {
+        jobs: common.jobs,
+        analyses: &analyses,
+        cancel,
+        observer: &progress,
+        solver: None,
+    };
     let sweep = !matches!(points, [only] if only.is_nominal());
     let mut report = Report::new(
         common,

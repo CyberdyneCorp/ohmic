@@ -20,6 +20,7 @@
 //! ```
 
 mod batch;
+mod device;
 mod fourier;
 mod measures;
 mod select;
@@ -34,10 +35,13 @@ use ohmic_circuit::{Deck, StepTarget, TEMPERATURE};
 use ohmic_device::AnalysisSpec;
 use ohmic_results::{MemorySink, Observer, Progress, Run};
 
+use device::Solved;
+
 pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
 pub use fourier::FourierOutcome;
 pub use ohmic_circuit::context::{self, LoadContext, LoadLimits, NetlistFiles};
 pub use ohmic_circuit::{Changes, Loaded, Save, SourceFile};
+pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
 pub use select::{Selection, replay, select};
 pub use variation::{
@@ -266,6 +270,10 @@ impl Session {
         deliver: impl FnMut(PointOutcome) -> SimResult<()>,
     ) -> SimResult<()> {
         self.check_request(points, settings.analyses)?;
+        if let Some(solver) = settings.solver {
+            self.check_solver(settings.analyses)?;
+            return self.run_on_solver(points, settings, solver, deliver);
+        }
         let work = |index: usize, variation: &Variation| self.run_point(index, variation, settings);
         batch::execute(points, settings, work, deliver)
     }
@@ -324,22 +332,20 @@ impl Session {
         variation: &Variation,
         settings: &BatchSettings<'_>,
     ) -> PointOutcome {
-        let mut outcome = PointOutcome::new(index, variation.clone());
-        let (session, loaded) = self.at(variation);
-        if let Some(loaded) = loaded {
-            (outcome.diagnostics, outcome.sources) = (loaded.diagnostics, loaded.sources);
-        }
-        if let Err(error) = session.and_then(|s| s.run_selected(settings, &mut outcome)) {
+        let (session, mut outcome) = self.prepare(index, variation);
+        if let Err(error) = session.and_then(|s| s.run_selected(settings, None, &mut outcome)) {
             outcome.error = Some(error);
         }
         outcome
     }
 
     /// Runs the selected analyses in turn. One failure does not stop the
-    /// others, since a `.tran` may fail where an `.ac` works.
+    /// others, since a `.tran` may fail where an `.ac` works. An operating point
+    /// that is `solved` already is only written.
     fn run_selected(
         mut self,
         settings: &BatchSettings<'_>,
+        solved: Option<Solved<'_>>,
         outcome: &mut PointOutcome,
     ) -> SimResult<()> {
         for spec in self.selected(settings.analyses)? {
@@ -348,7 +354,15 @@ impl Session {
             let mut observer =
                 PointObserver { settings, point: outcome.index, analysis: spec.name() };
             let mut run = Run { sink: &mut sink, observer: &mut observer, cancel: settings.cancel };
-            let error = self.run(&spec, &mut run).err();
+            let solved = solved.as_ref().filter(|_| matches!(spec, AnalysisSpec::Op));
+            let result = match solved {
+                Some(Solved { point, .. }) => {
+                    ohmic_engine::write_operating_point(&self.deck.circuit, point, &mut run)
+                }
+                None => self.run(&spec, &mut run),
+            };
+            let device = solved.map(|solved| solved.device.to_owned());
+            let error = result.err();
             let tables = sink.into_tables();
             let (measurements, diagnostics) = self.measure(&tables);
             for diagnostic in diagnostics {
@@ -358,7 +372,14 @@ impl Session {
             }
             let complete = tables.iter().filter(|table| table.complete);
             let fourier = complete.flat_map(|table| self.fourier(table)).collect();
-            outcome.analyses.push(AnalysisOutcome { spec, tables, measurements, fourier, error });
+            outcome.analyses.push(AnalysisOutcome {
+                spec,
+                device,
+                tables,
+                measurements,
+                fourier,
+                error,
+            });
         }
         Ok(())
     }
