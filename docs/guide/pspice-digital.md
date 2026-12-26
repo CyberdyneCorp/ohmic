@@ -159,6 +159,12 @@ those that disagree are weaker by at least `DIGOVRDRV` (3); otherwise the node i
   instead. `DLYLINE` passes every pulse.
 - Towards an unknown level the shortest possible delay counts, and away from one the longest.
 
+## Results
+
+A digital node is a column like a voltage, `v(q)`, with 0, 1 and 0.5 for an unknown level or a node that nothing drives.
+The table has a row before and after each change. `D(q)` in `.PRINT`, `.PLOT` and `.SAVE` is the same column, and
+`.PRINT/DGTLCHG` the same as `.PRINT`. In measurements write `v(q)`. The page shows digital signals below each other.
+
 A supply such as `$G_DPWR` that only digital parts name is not a node of the circuit. In a timing model -1 means that a
 delay is not known, as if it were left out.
 
@@ -176,5 +182,23 @@ delay is not known, as if it were left out.
 | `N` and `O` that read or write files | Yes | An error |
 | Crossing found by an `O` | To `TIMESTEP` (1 ns) | To a thousandth of that |
 
+## Differences from ngspice
+
+With `set ngbehavior=psa`, ngspice 47 turns `U` devices inside a subcircuit into its own gates. A clocked circuit of
+gates, tristate gates, a `DFF`, a `JKFF` and a `DLTCH` with 600 random changes of its inputs gave the same levels in both
+programs, and the same times when both delays of a device are equal and the 1 ns of the first row is allowed for.
+
+| Subject | ngspice 47 | Ohmic |
+| --- | --- | --- |
+| Delays of flip-flops and latches | One, the mean of those to 1 and to 0, and 1 ns more | Each its own |
+| Delays of tristate gates | One for all changes | Six |
+| Start of flip-flops | 0 | Unknown, unless `DIGINITSTATE` says 0 or 1 |
+| `SRFF` with both inputs high | Both outputs unknown | Both high, and unknown once the gate closes, as in the reference guide |
+| A clock that goes from 0 through unknown to 1 | An edge | The flip-flop becomes unknown if the edge would change it |
+| `STIM` | Not known | Yes |
+| `LOGICEXP`, `PINDLY` | Yes | An error |
+| Pins on analog nodes | Its own automatic bridges, 3.3 V without a resistance unless told otherwise | The interfaces of the I/O model, 5 V with its resistances |
+
 The rules come from the PSpice Reference Guide, second online edition, and the PSpice User's Guide, second edition, both
-of 31 May 2000. PSpice itself was not run.
+of 31 May 2000. PSpice itself was not run, so only the comparison
+with ngspice above checks them against another program.

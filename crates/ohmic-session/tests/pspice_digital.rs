@@ -521,3 +521,73 @@ fn a_supply_that_is_not_used_is_no_node() {
     ));
     assert_close(at(&table, "v(y)", 30.0 * NS), 3.0, 0.01, "the high level");
 }
+
+#[test]
+fn digital_nodes_are_printed() {
+    let deck = format!(
+        ".model io uio()\nU1 STIM(2,11) {SUPPLY} a b io 0 00 5n 1X\nV1 c 0 1\nR1 c 0 1\n\
+         .tran 1n 10n\n"
+    );
+    let (session, messages) = load(&format!("{deck}.print tran D(a) v(c)\n.print/dgtlchg tran b"));
+    assert!(messages.is_empty(), "{messages:?}");
+    let names: Vec<&str> = session.deck().saves.iter().map(|save| save.signal.as_str()).collect();
+    assert_eq!(names, ["v(a)", "v(c)", "v(b)"]);
+    let table = simulate(&session);
+    assert_eq!(
+        (history(&table, "v(a)"), history(&table, "v(b)")),
+        ("0 50:1".into(), "0 50:X".into())
+    );
+    let (_, messages) = load(&format!("{deck}.print tran D(c) D(x)"));
+    let expected = ["the node `c` is analog", "there is no node `x`"];
+    for (message, expected) in messages.iter().zip(expected) {
+        assert!(message.starts_with(expected), "{message}");
+    }
+    assert_eq!(messages.len(), 2, "{messages:?}");
+}
+
+/// What `eprint` of ngspice 47 shows for the circuit below.
+const NGSPICE: [(&str, &str); 7] = [
+    ("y1", "0 230:1 670:0 830:1 1150:0 1430:1"),
+    ("y2", "0 330:1 670:0 980:1 1230:0 1530:1"),
+    ("y3", "1 350:0 980:1 1550:0"),
+    ("y4", "1 250:0 430:1 850:0 1130:1 1450:0 1730:1"),
+    ("q1", "0 880:1 1480:0"),
+    ("q2", "0 480:1 1780:0"),
+    ("q3", "0 280:1 880:0 1480:1"),
+];
+
+/// ngspice turns the devices into its own. Its flip-flops and latches then take
+/// the mean of both delays and 1 ns more, so both are equal here, and all delays
+/// of `e` and `l` were 1 ns shorter there.
+#[test]
+fn a_circuit_does_what_ngspice_does() {
+    let sources: String = [
+        ("a", "0 0 30n 0 30.001n 1 95n 1 95.001n 0 150n 0 150.001n 1"),
+        ("b", "0 1 62n 1 62.001n 0 118n 0 118.001n 1"),
+        ("clk", "0 0 20n 0 20.001n 1 40n 1 40.001n 0 80n 0 80.001n 1 110n 1 110.001n 0 140n 0 140.001n 1 170n 1 170.001n 0"),
+        ("r", "0 0 10n 0 10.001n 1"),
+    ]
+    .iter()
+    .map(|(name, points)| format!("V{name} a{name} 0 PWL({points})\nR{name} a{name} 0 1k\n"))
+    .collect();
+    let table = run(&format!(
+        "{sources}\
+         A1 [aa ab aclk ar] [a b clk r] bridge\n\
+         .model bridge adc_bridge(in_low=0.5 in_high=0.5 rise_delay=1p fall_delay=1p)\n\
+         .subckt dut a b clk r y1 y2 y3 y4 q1 q2 q3\n\
+         U1 AO(2,2) $G_DPWR $G_DGND a b clk r y1 g io\n\
+         U2 NXOR $G_DPWR $G_DGND a b y2 g io\n\
+         U3 INVA(2) $G_DPWR $G_DGND a clk y3 y4 g io\n\
+         U4 DFF(1) $G_DPWR $G_DGND $D_HI r clk a q1 $D_NC e io\n\
+         U5 JKFF(1) $G_DPWR $G_DGND $D_HI r clk a b q2 $D_NC e io\n\
+         U6 DLTCH(1) $G_DPWR $G_DGND $D_HI r clk b q3 $D_NC l io\n\
+         .model g ugate(tplhTY=3n tphlTY=5n)\n\
+         .model e ueff(tpclkqlhTY=8n tpclkqhlTY=8n tppcqlhTY=4n tppcqhlTY=4n)\n\
+         .model l ugff(tpgqlhTY=8n tpgqhlTY=8n tpdqlhTY=6n tpdqhlTY=6n tppcqlhTY=4n tppcqhlTY=4n)\n\
+         .model io uio()\n.ends\n\
+         X1 a b clk r y1 y2 y3 y4 q1 q2 q3 dut\n.tran 0.5n 200n"
+    ));
+    for (node, expected) in NGSPICE {
+        assert_eq!(history(&table, &format!("v({node})")), expected, "{node}");
+    }
+}
