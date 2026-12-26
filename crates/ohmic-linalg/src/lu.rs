@@ -10,8 +10,8 @@ use crate::{LinalgError, Pattern, PatternError, Scalar, SparseLu};
 const GROWTH_SLACK: f64 = 10.0;
 
 /// How many times the entries that the first order promises the factors may have
-/// before the solver turns to an order that does not depend on the pivots. The
-/// second order needs up to 3 times the entries where the first keeps its promise.
+/// before the solver tries an order that does not depend on the pivots. That one
+/// needs up to 3 times the entries where the first keeps its promise.
 const FILL_LIMIT: usize = 2;
 
 /// Counters that show how the solver is doing.
@@ -41,7 +41,7 @@ pub struct LuStats {
 /// The ordering expects pivots on the diagonal. Values can rule these out in
 /// many places, for example where every inductor is a short circuit. If the
 /// factors then become much larger than expected, the solver computes a second
-/// ordering, which suits any pivots, and keeps it for the next such matrix.
+/// ordering, which suits any pivots, and takes it if its factors are smaller.
 ///
 /// A pivot counts as zero, and the matrix as singular, when it is not larger
 /// than the rounding error of the terms that formed it. Rows are scaled first,
@@ -95,9 +95,11 @@ impl Orders {
         self.any.as_ref().filter(|_| self.uses_any).unwrap_or(&self.diagonal)
     }
 
-    fn switch_to_any(&mut self) {
-        self.any.get_or_insert_with(|| self.diagonal.for_any_pivots());
-        self.uses_any = true;
+    fn select(&mut self, uses_any: bool) {
+        self.uses_any = uses_any;
+        if uses_any {
+            self.any.get_or_insert_with(|| self.diagonal.for_any_pivots());
+        }
     }
 }
 
@@ -216,31 +218,50 @@ impl<T: Scalar> Solver<T> {
         }
     }
 
-    /// Factors in the order for diagonal pivots, or in the other one if that
-    /// becomes too full. If preferring the diagonal makes the factors grow too
-    /// much, the largest pivots are taken. Leaves `work` zero.
+    /// Tries both orders with the same limit on the entries, and doubles it
+    /// while neither fits. So the second order is only taken where the first
+    /// has more entries.
     fn choose_pivots(&mut self, values: &[T], work: &mut [T]) -> Result<f64, Failure> {
-        self.orders.uses_any = false;
-        let mut limits = Limits {
-            threshold: PIVOT_THRESHOLD,
-            entries: FILL_LIMIT * self.orders.diagonal.expected_entries,
-        };
+        let mut limit = self.orders.diagonal.expected_entries.saturating_mul(FILL_LIMIT);
         loop {
-            let input = Input { symbolic: self.orders.current(), values };
+            for uses_any in [false, true] {
+                self.orders.select(uses_any);
+                let result = self.factor_within(limit, values, work);
+                if !matches!(result, Err(Failure::TooFull(_))) {
+                    return result;
+                }
+            }
+            limit = limit.saturating_mul(2);
+        }
+    }
+
+    /// Factors in the current order with at most `entries` entries. The first
+    /// order needs the diagonal, so smaller pivots will do unless they make the
+    /// factors grow too much. The second gains nothing from them and always takes
+    /// the largest, which loses fewer digits. Leaves `work` zero.
+    fn factor_within(
+        &mut self,
+        entries: usize,
+        values: &[T],
+        work: &mut [T],
+    ) -> Result<f64, Failure> {
+        let input = Input { symbolic: self.orders.current(), values };
+        let mut attempt = |threshold| {
+            let limits = Limits { threshold, entries };
             let result = self.elimination.factor(input, limits, &mut self.factors, work);
             if result.is_err() {
                 work.fill(T::ZERO);
             }
-            match result {
-                Ok(growth) if growth <= GROWTH_LIMIT => return result,
-                Err(Failure::TooFull(_)) if !self.orders.uses_any => {
-                    self.orders.switch_to_any();
-                    limits.entries = usize::MAX;
-                }
-                _ if limits.threshold < 1.0 => limits.threshold = 1.0,
-                _ => return result,
+            result
+        };
+        if !self.orders.uses_any {
+            match attempt(PIVOT_THRESHOLD) {
+                Ok(growth) if growth > GROWTH_LIMIT => {}
+                Err(Failure::Singular(_) | Failure::Overflow(_)) => {}
+                result => return result,
             }
         }
+        attempt(1.0)
     }
 }
 
@@ -295,6 +316,61 @@ impl<T: Scalar> SparseLu<T> for Lu<T> {
                 work.fill(T::ZERO);
             }
             None => rhs.fill(T::from_real(f64::NAN)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A chain of nodes with a small leakage to ground, each tied to one of a few
+    /// rails. The links are branches, and one of every `nth` is almost a short circuit.
+    fn rails(nodes: usize, rails: usize, nth: usize) -> (Pattern, Vec<f64>) {
+        let mut entries: Vec<_> = (0..nodes).map(|a| (a, a, 1e-3)).collect();
+        let to_rail = (rails..nodes).map(|a| (a * a % 101 % rails, a));
+        let links = to_rail.chain((rails + 1..nodes).map(|a| (a - 1, a)));
+        for (branch, (a, b)) in links.enumerate() {
+            let i = nodes + branch;
+            entries.extend([(a, i, 1.0), (b, i, -1.0), (i, a, 1.0), (i, b, -1.0)]);
+            entries.push((i, i, if branch % nth == 0 { -1e-7 } else { -1.0 }));
+        }
+        let size = 3 * nodes - 2 * rails - 1;
+        let pairs: Vec<_> = entries.iter().map(|&(row, column, _)| (row, column)).collect();
+        let (pattern, slots) = Pattern::from_pairs(size, &pairs).unwrap();
+        let mut values = vec![0.0; pattern.entry_count()];
+        for (slot, (_, _, value)) in slots.into_iter().zip(entries) {
+            values[slot] += value;
+        }
+        (pattern, values)
+    }
+
+    /// Entries of the factors in one order without a limit.
+    fn entries_in_order(lu: &mut Lu<f64>, uses_any: bool, values: &[f64]) -> usize {
+        let State::Ready(solver) = &mut lu.state else { panic!("a singular pattern") };
+        solver.orders.select(uses_any);
+        solver.factor_within(usize::MAX, values, &mut lu.work).unwrap();
+        solver.has_pivots = true;
+        lu.stats().factor_entries
+    }
+
+    #[test]
+    fn the_second_order_is_only_taken_where_it_has_fewer_entries() {
+        // The limit that the first order exceeds lies far below what the second needs.
+        let (pattern, values) = rails(200, 12, 2);
+        let mut lu = Lu::new(&pattern).unwrap();
+        let [first, second] = [false, true].map(|any| entries_in_order(&mut lu, any, &values));
+        let State::Ready(solver) = &lu.state else { panic!("a singular pattern") };
+        let limit = FILL_LIMIT * solver.orders.diagonal.expected_entries + pattern.size;
+        assert!(limit < first && 2 * first < second, "{limit} {first} {second}");
+        for nth in [1, 2, 3, 200] {
+            let (pattern, values) = rails(200, 12, nth);
+            let mut lu = Lu::new(&pattern).unwrap();
+            let first = entries_in_order(&mut lu, false, &values);
+            lu.forget_pivots();
+            lu.factor(&values).unwrap();
+            let chosen = lu.stats().factor_entries;
+            assert!(chosen <= first, "{nth}: {chosen} against {first}");
         }
     }
 }

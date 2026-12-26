@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "clippy exempts test functions, but not their helpers")]
 
 use num_complex::Complex64;
-use ohmic_linalg::{LinalgError, Lu, Pattern, Scalar, SparseLu, backward_error};
+use ohmic_linalg::{Extended, LinalgError, Lu, Pattern, Scalar, SparseLu, backward_error};
 
 /// A square mesh of nodes with a leakage from each to ground.
 #[derive(Clone, Copy)]
@@ -147,4 +147,22 @@ fn values_that_are_not_finite_name_their_column_in_either_order() {
         bad[pattern.column_starts[column]] = f64::NAN;
         assert_eq!(lu.factor(&bad), Err(LinalgError::NonFinite { column }));
     }
+}
+
+#[test]
+fn loops_of_small_resistances_keep_the_digits() {
+    let mesh = Mesh { side: 16, only_branches: true, leakage: 0.01, impedance: 1e-9 };
+    let (pattern, values) = mesh.matrix();
+    let mut lu = Lu::new(&pattern).unwrap();
+    lu.factor(&values).unwrap();
+    let mut exact = Lu::new(&pattern).unwrap();
+    exact.factor(&values.iter().map(|&v| Extended::from(v)).collect::<Vec<_>>()).unwrap();
+    let mut x: Vec<f64> = (0..pattern.size).map(|k| (k as f64 * 0.618_034).fract()).collect();
+    let mut y: Vec<_> = x.iter().map(|&v| Extended::from(v)).collect();
+    lu.solve(&mut x);
+    exact.solve(&mut y);
+    let largest = y.iter().map(|v| v.magnitude()).fold(0.0, f64::max);
+    let error = x.iter().zip(&y).map(|(a, b)| (a - f64::from(*b)).abs()).fold(0.0, f64::max);
+    // It was 1e-5 while the second order also preferred the diagonal.
+    assert!(error < 1e-10 * largest, "{error:e} of {largest:e}");
 }
