@@ -10,13 +10,15 @@ const simulator = new SimulatorClient();
 
 /** The bench is large, and many visitors only read the page. */
 const loadWorkbench: SiteOptions["mountWorkbench"] = async (panes) => {
-  const [{ mountWorkbench }, { mountEditor }, { mountSchematic }, { mountScope }] = await Promise.all([
+  const [workbench, { mountEditor }, { mountSchematic }, { mountScope }, drafting] = await Promise.all([
     import("./workbench"),
     import("./editor"),
     import("./schematic"),
     import("./scope"),
+    import("./drafting"),
   ]);
-  return mountWorkbench({ simulator, panes, mountEditor, mountSchematic, mountScope });
+  const parts = { mountEditor, mountSchematic, mountScope };
+  return workbench.mountWorkbench({ simulator, drawNetlist: drafting.createDraftsman(), panes, ...parts });
 };
 
 mountSite(app, { simulator, mountWorkbench: loadWorkbench });

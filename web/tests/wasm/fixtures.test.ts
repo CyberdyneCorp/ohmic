@@ -80,7 +80,8 @@ function compare(name: string, value: unknown): void {
 }
 
 test.for(FIXTURE_NAMES)("%s", (name) => {
-  const result = simulate(DECKS[name]);
+  const { currents, ...result } = simulate(DECKS[name]);
+  expect(currents).toEqual([]);
   expect(result.status).toBe(name === "failed" ? "failed" : "done");
   compare(name, result);
 });

@@ -1,5 +1,7 @@
 //! `.op`, `.dc`, `.tran`, `.ac` and `.noise`.
 
+use std::num::NonZeroU32;
+
 use ohmic_base::{Dialect, Span, Unknown};
 use ohmic_device::{AnalysisSpec, DcSweep, FrequencySweep, SweepScale};
 use ohmic_syntax::{Arg, Command, Value, Word};
@@ -306,14 +308,16 @@ impl Elaborator {
             Some(sweep) => sweep,
             None => self.frequencies(scope, command, &mut flat.positional)?,
         };
-        // The points per summary only thin out a listing that is not made here.
-        if let Some(points) = flat.positional.next() {
-            self.scopes.number(scope, &points)?;
-            let message = "the number of points per summary has no effect";
-            self.scopes.warn(code::COMMAND_IGNORED, message, points.span());
-        }
+        let summary = match flat.positional.next() {
+            Some(points) => self.count(scope, &points, "the number of points per summary", 0)?,
+            None => 0,
+        };
+        // PSpice and HSPICE only thin out a listing, and the results are complete.
+        let is_listing = matches!(self.scopes.dialect, Dialect::Pspice | Dialect::Hspice);
+        let summary = if is_listing { summary.min(1) } else { summary };
         self.no_more(&flat)?;
-        Some(AnalysisSpec::Noise { output: nodes, source: source.text, sweep })
+        let summary = NonZeroU32::new(summary);
+        Some(AnalysisSpec::Noise { output: nodes, source: source.text, sweep, summary })
     }
 
     /// The `v(out[,reference])` that `.noise` and `.pnoise` begin with, and the

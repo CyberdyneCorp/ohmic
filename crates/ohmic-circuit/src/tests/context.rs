@@ -80,6 +80,12 @@ fn limits_and_cancellation_stop_the_loading() {
     let steps = "R1 a 0 1\nR2 a 0 1\n.step r1 1 3 1\n.step r2 1 3 1";
     assert_eq!(codes(steps, &context), [code::BAD_VALUE]);
 
+    // Functions that double the derivatives, whose cost grows with the square.
+    let doubling: String =
+        (1..14).map(|i| format!(".func f{i}(x)={{f{}(x)+f{0}(x+{i}*{i})}}\n", i - 1)).collect();
+    let many = format!(".func f0(x)={{ddt(x)}}\n{doubling}R1 a 0 1\nB1 a 0 v={{f13(v(a))}}");
+    assert_eq!(codes(&many, &LoadContext::default()), [ohmic_syntax::code::TOO_COMPLEX]);
+
     let context = LoadContext::default();
     context.cancel.cancel();
     assert_eq!(codes(".param a=1 b={a}\nR1 a 0 {b}", &context), [code::LOADING_STOPPED]);

@@ -43,7 +43,7 @@ test("only what has the form of a circuit is accepted", () => {
   for (const wrong of [
     null,
     { kind: "netlist", netlist: { text: 1, files: {} } },
-    changed({ version: 2 }),
+    changed({ version: 3 }),
     changed({ components: [{ ...component, kind: "toString" }] }),
     changed({ components: [{ ...component, rotation: 45 }] }),
     changed({ wires: [{ id: "w", from: { x: 0.5, y: 0 }, to: { x: 1, y: 0 } }] }),

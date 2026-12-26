@@ -68,6 +68,7 @@ pub fn prepare(circuit: &Circuit) -> SimResult<Circuit> {
         };
         return Err(SimError::Request(message.to_owned()));
     }
+    ohmic_engine::toolkit::forbid_frequency(circuit, "a periodic steady state")?;
     ohmic_engine::toolkit::validate(circuit)?;
     let mut copy = circuit.clone();
     if copy.options.gate_charge != GateChargeModel::Conserving {

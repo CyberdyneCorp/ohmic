@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Dialect, Rational, Span, Unknown};
+use ohmic_base::{Dialect, Span, Unknown};
 use ohmic_device::{ElementKind, ParamSet};
 use ohmic_syntax::expr::Combine;
-use ohmic_syntax::{Expr, Value, Word};
+use ohmic_syntax::{Expr, Value};
 
 use super::hspice_source::limited;
 use super::{Accepted, Parts};
@@ -28,6 +28,10 @@ impl Elaborator {
     pub(super) fn voltage_controlled(&mut self, mut parts: Parts<'_>) -> Option<()> {
         let ends = self.nodes(&mut parts)?;
         self.source_kind(&mut parts)?;
+        let mut parts = match self.table_over_frequency(parts, ends)? {
+            Ok(()) => return Some(()),
+            Err(parts) => parts,
+        };
         let limits = self.output_limits(&mut parts)?;
         if let Some((input, function)) = self.filter_form(&mut parts)? {
             if limits.is_some() {
@@ -55,6 +59,7 @@ impl Elaborator {
             return self.filter(parts, ends, Arc::new(input), function);
         }
         if let (Some(limits), Some(input)) = (limits, Self::control_expression(&parts, &control)) {
+            self.note_control(&parts, &control);
             let gain = self.gain(&mut parts)?;
             return self.behavioral_source(parts, ends, limited(&input, gain, limits));
         }
@@ -131,8 +136,10 @@ impl Elaborator {
         }
         let ends = self.add_parasitics(&parts, ends, &around, params.number("m"))?;
         let gives = if current { Gives::Current } else { Gives::Voltage };
-        let link = Link::Expression { scope: parts.scope, expr: expr.clone(), gives, function };
-        self.finish_expression(parts, ends, params, link)
+        match function {
+            Some(function) => self.filtered(parts, ends, params, (expr.clone(), gives), function),
+            None => self.add_expression(parts, ends, expr.clone(), gives, params),
+        }
     }
 
     /// The forms of `E` and `G` that become a behavioural source: `value=`,
@@ -157,27 +164,13 @@ impl Elaborator {
                 }
             }
             Some("table") => self.table(parts).map(|expr| Some(Arc::new(expr))),
-            Some(form @ ("freq" | "chebyshev" | "and" | "nand" | "or" | "nor")) => {
+            Some(form @ ("chebyshev" | "and" | "nand" | "or" | "nor")) => {
                 let message = format!("the `{form}` form of this source is not supported");
                 self.scopes.error(code::UNSUPPORTED, message, parts.span);
                 None
             }
             _ => Some(None),
         }
-    }
-
-    /// `E` or `G` with a transfer function.
-    fn filter(
-        &mut self,
-        mut parts: Parts<'_>,
-        ends: [Unknown; 2],
-        expr: Arc<Expr>,
-        function: Arc<Rational>,
-    ) -> Option<()> {
-        let params = self.controlled_params(&mut parts)?;
-        let gives = if is_current(&parts) { Gives::Current } else { Gives::Voltage };
-        let link = Link::Expression { scope: parts.scope, expr, gives, function: Some(function) };
-        self.finish_expression(parts, ends, params, link)
     }
 
     /// Reads the gain as a value or as `gain=value`.
@@ -188,7 +181,7 @@ impl Elaborator {
         self.next_number(parts)
     }
 
-    fn controlled_params(&mut self, parts: &mut Parts<'_>) -> Option<ParamSet> {
+    pub(super) fn controlled_params(&mut self, parts: &mut Parts<'_>) -> Option<ParamSet> {
         if !is_current(parts) {
             return self.params(parts, &VOLTAGE);
         }
@@ -216,11 +209,11 @@ impl Elaborator {
         gives: Gives,
         params: ParamSet,
     ) -> Option<()> {
-        let link = Link::Expression { scope: parts.scope, expr, gives, function: None };
+        let link = Link::Expression { scope: parts.scope, expr, gives, filter: None };
         self.finish_expression(parts, ends, params, link)
     }
 
-    fn finish_expression(
+    pub(super) fn finish_expression(
         &mut self,
         parts: Parts<'_>,
         ends: [Unknown; 2],
@@ -256,6 +249,7 @@ impl Elaborator {
             return Some(None);
         }
         let Some((_, values)) = self.take(parts, &["table"]) else { return Some(None) };
+        self.note_control(parts, control);
         let input = Self::control_expression(parts, control)?;
         let numbers: Vec<_> =
             values.iter().map(|value| self.scopes.number(parts.scope, value)).collect();
@@ -265,7 +259,16 @@ impl Elaborator {
         Some(Some(Arc::new(table)))
     }
 
-    fn remaining_numbers(&mut self, parts: &mut Parts<'_>) -> Option<Vec<f64>> {
+    /// Notes the controlling nodes of an element that becomes an expression.
+    fn note_control(&mut self, parts: &Parts<'_>, control: &[Value]) {
+        for value in control {
+            if let Value::Word(word) = value {
+                self.note_node(parts.scope, word);
+            }
+        }
+    }
+
+    pub(super) fn remaining_numbers(&mut self, parts: &mut Parts<'_>) -> Option<Vec<f64>> {
         let values = std::mem::take(&mut parts.args.positional);
         let numbers: Vec<_> = values.map(|value| self.scopes.number(parts.scope, &value)).collect();
         numbers.into_iter().collect()
@@ -301,23 +304,25 @@ impl Elaborator {
 
     /// One controlling voltage or current of a polynomial.
     fn control(&mut self, parts: &mut Parts<'_>) -> Option<Expr> {
-        let Word { text: first, span } = self.next_word(parts)?;
+        let first = self.next_word(parts)?;
         if matches!(parts.letter, 'f' | 'h') {
-            return Some(Expr::current(&first, span));
+            return Some(Expr::current(&first.text, first.span));
         }
-        let Word { text: second, .. } = self.next_word(parts)?;
-        Some(Expr::voltage(&first, &second, span))
+        let second = self.next_word(parts)?;
+        self.note_node(parts.scope, &first);
+        self.note_node(parts.scope, &second);
+        Some(Expr::voltage(&first.text, &second.text, first.span))
     }
 }
 
 /// Whether the output of `E`, `F`, `G` or `H` is a current.
-fn is_current(parts: &Parts<'_>) -> bool {
+pub(super) fn is_current(parts: &Parts<'_>) -> bool {
     matches!(parts.letter, 'f' | 'g')
 }
 
 /// Builds `p0 + p1 x1 + ... + pn xn + p(n+1) x1 x1 + p(n+2) x1 x2 + ...`, the
 /// order of SPICE2: by degree, and within a degree by the first factor.
-fn sum_of_terms(controls: &[Expr], coefficients: &[f64], span: Span) -> Expr {
+pub(super) fn sum_of_terms(controls: &[Expr], coefficients: &[f64], span: Span) -> Expr {
     let mut sum = Expr::number(coefficients[0], span);
     // The factors of the present term, as indices that never decrease.
     let mut factors: Vec<usize> = Vec::new();

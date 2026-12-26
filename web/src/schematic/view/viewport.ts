@@ -5,6 +5,8 @@ import type { Box } from "../model/geometry";
 
 /** Pixels for one grid step. */
 const SCALES = { least: 5, usual: 15, most: 48 };
+/** The least that shows all of a large drawing. Nobody can read it, but see where to look closer. */
+const OVERVIEW = 1;
 const MARGIN = 2.5;
 
 export class Viewport {
@@ -33,7 +35,8 @@ export class Viewport {
   /** Changes the size and keeps the point at `x`,`y` where it is. */
   zoom(factor: number, x: number, y: number): void {
     const fixed = this.toGrid(x, y);
-    this.#scale = Math.min(Math.max(this.#scale * factor, SCALES.least), SCALES.most);
+    const least = Math.min(SCALES.least, this.#scale);
+    this.#scale = Math.min(Math.max(this.#scale * factor, least), SCALES.most);
     this.#x = x - fixed.x * this.#scale;
     this.#y = y - fixed.y * this.#scale;
   }
@@ -43,7 +46,7 @@ export class Viewport {
     const { left, top, right, bottom } = box ?? { left: 0, top: 0, right: 0, bottom: 0 };
     const across = width / (right - left + 2 * MARGIN);
     const down = height / (bottom - top + 2 * MARGIN);
-    this.#scale = Math.max(Math.min(across, down, SCALES.usual * 1.3), SCALES.least);
+    this.#scale = Math.max(Math.min(across, down, SCALES.usual * 1.3), OVERVIEW);
     this.#x = width / 2 - ((left + right) / 2) * this.#scale;
     this.#y = height / 2 - ((top + bottom) / 2) * this.#scale;
   }

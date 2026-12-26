@@ -2,13 +2,11 @@
 
 import type { GridPoint, SchematicComponent, SchematicProblem, SchematicWire } from "../../contracts";
 import { svg } from "../../dom";
-import { type Box, bodyOf, pinsOf, toDrawing } from "../model/geometry";
-import { LINE, placesForWords, type Words } from "./labels";
+import { type Box, bodyOf, pinsOf } from "../model/geometry";
+import { drawBlock } from "./block";
+import { directionOf, flagWidth, LINE, placesForWords, type Words } from "./labels";
+import { probeWords } from "./probes";
 import { symbolOf, UNIT } from "./symbols";
-
-/** The width of a letter compared with its height, near enough to draw around text. */
-const LETTER = 0.58;
-const FLAG_TEXT = 11;
 
 function placement({ at, rotation, mirrored }: SchematicComponent): string {
   const mirror = mirrored ? " scale(-1 1)" : "";
@@ -16,6 +14,7 @@ function placement({ at, rotation, mirrored }: SchematicComponent): string {
 }
 
 export function drawSymbol(component: SchematicComponent): SVGGElement {
+  if (component.kind === "block") return drawBlock(component);
   const { lines, filled, body } = symbolOf(component.kind);
   const group = svg("g", { transform: placement(component) });
   if (body) group.append(svg("path", { class: "sch-body", d: body }));
@@ -24,7 +23,7 @@ export function drawSymbol(component: SchematicComponent): SVGGElement {
   return group;
 }
 
-const drawWords = ({ text, x, y, anchor, strong }: Words): SVGTextElement =>
+const drawWords = ({ text, x, y, anchor, strong, signal = "" }: Words): SVGTextElement =>
   svg(
     "text",
     {
@@ -33,34 +32,10 @@ const drawWords = ({ text, x, y, anchor, strong }: Words): SVGTextElement =>
       y: y * UNIT,
       "text-anchor": anchor,
       "dominant-baseline": "central",
+      "data-signal": signal !== "" && signal,
     },
     text,
   );
-
-/** The four ways in which a flag can point, after turning and mirroring. */
-function directionOf({ rotation, mirrored }: SchematicComponent): "right" | "left" | "up" | "down" {
-  if (rotation === 90) return "down";
-  if (rotation === 270) return "up";
-  return (rotation === 180) !== mirrored ? "left" : "right";
-}
-
-const flagWidth = (name: string): number => Math.max(name.length, 1) * FLAG_TEXT * LETTER + 8;
-
-/** The room that a flag takes, in grid steps. */
-export function flagBox(component: SchematicComponent): Box {
-  const { at, name } = component;
-  const width = flagWidth(name);
-  const [left, top, right, bottom] = {
-    right: [0, -8, 6 + width, 8],
-    left: [-6 - width, -8, 0, 8],
-    up: [-width / 2, -22, width / 2, 0],
-    down: [-width / 2, 0, width / 2, 22],
-  }[directionOf(component)] as [number, number, number, number];
-  return {
-    ...{ left: at.x + left / UNIT, right: at.x + right / UNIT },
-    ...{ top: at.y + top / UNIT, bottom: at.y + bottom / UNIT },
-  };
-}
 
 /** A flag with the name of a net, always upright. */
 function drawFlag(component: SchematicComponent): SVGGElement {
@@ -100,20 +75,6 @@ function drawFlag(component: SchematicComponent): SVGGElement {
   return group;
 }
 
-/** What a probe measures, beside its head. */
-export function probeWords(component: SchematicComponent, signal: string): Words {
-  const isVoltage = component.kind === "voltage-probe";
-  const head = toDrawing(isVoltage ? { x: 1.9, y: -1.9 } : { x: 1.4, y: -1.1 }, component);
-  const isRight = head.x > component.at.x;
-  return {
-    text: signal,
-    x: head.x + (isRight ? 0.2 : -0.2),
-    y: head.y,
-    anchor: isRight ? "start" : "end",
-    strong: false,
-  };
-}
-
 /** The signal, and below it the value if it is known. */
 function drawProbe(component: SchematicComponent, signal: string, value: string): SVGGElement {
   const words = probeWords(component, signal);
@@ -122,7 +83,7 @@ function drawProbe(component: SchematicComponent, signal: string, value: string)
       ? [words]
       : [
           { ...words, y: words.y - LINE },
-          { ...words, text: value },
+          { ...words, text: value, signal },
         ];
   return svg("g", { class: component.kind }, drawSymbol(component), ...lines.map(drawWords));
 }
@@ -198,12 +159,27 @@ export function readingBox(text: string, { x, y }: GridPoint): Box {
 }
 
 /** A small plate with a voltage, over a place in the drawing. */
-export function drawReading(text: string, { x, y }: GridPoint): SVGGElement {
+export function drawReading(text: string, signal: string, { x, y }: GridPoint): SVGGElement {
   const width = readingWidth(text);
   return svg(
     "g",
     { class: "sch-reading", transform: `translate(${x * UNIT} ${y * UNIT})` },
     svg("rect", { x: -width / 2, y: -6.5, width, height: 13, rx: 2 }),
-    svg("text", { "text-anchor": "middle", "dominant-baseline": "central", y: 0.5 }, text),
+    svg(
+      "text",
+      { ...{ "text-anchor": "middle", "dominant-baseline": "central" }, y: 0.5, "data-signal": signal },
+      text,
+    ),
   );
+}
+
+/** Changes a value in its place, which is much quicker than to draw everything again. */
+export function writeValue(element: Element, text: string): void {
+  if (element.textContent === text) return;
+  element.textContent = text;
+  const plate = element.previousElementSibling;
+  if (plate?.tagName !== "rect") return;
+  const width = readingWidth(text);
+  plate.setAttribute("x", String(-width / 2));
+  plate.setAttribute("width", String(width));
 }

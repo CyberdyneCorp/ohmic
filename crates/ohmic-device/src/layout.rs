@@ -57,6 +57,11 @@ pub trait Layout {
         inner
     }
 
+    /// Says that the equation of the unknown `y` is `y - dx/dt = 0`, and that no
+    /// other device adds to it. The trapezoidal rule would let the error of one step
+    /// in `y` alternate forever. The engine takes another formula if it `is_damped`.
+    fn derivative(&mut self, unknown: Unknown, is_damped: bool);
+
     /// The branch current of an element. Any element may ask for the branch of
     /// another, before or after that element is set up.
     fn branch(&mut self, instance: &str) -> Unknown;
@@ -105,6 +110,9 @@ pub struct Topology {
     pub drives: usize,
     /// Internal nodes that start at the voltage of another node under `uic`.
     pub start_like: Vec<(Unknown, Unknown)>,
+    /// The unknowns that are the [derivative](Layout::derivative) of something, and
+    /// whether each is damped.
+    pub derivatives: Vec<(Unknown, bool)>,
     /// For each unknown the first one it is connected with, which is ground if
     /// there is a path to it. Two unknowns are connected if one device asked
     /// for an entry in the equation of each for the other.
@@ -155,6 +163,7 @@ impl CircuitLayout {
                 charge_slopes: Vec::new(),
                 drives: 0,
                 start_like: Vec::new(),
+                derivatives: Vec::new(),
                 connected: Vec::new(),
                 hidden: 0,
             },
@@ -228,6 +237,10 @@ impl Layout for CircuitLayout {
 
     fn start_like(&mut self, inner: Unknown, outer: Unknown) {
         self.topology.start_like.push((inner, outer));
+    }
+
+    fn derivative(&mut self, unknown: Unknown, is_damped: bool) {
+        self.topology.derivatives.push((unknown, is_damped));
     }
 
     fn branch(&mut self, instance: &str) -> Unknown {

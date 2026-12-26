@@ -4,6 +4,7 @@ use ohmic_base::{CancelToken, SimError, SimResult, Unknown};
 use ohmic_device::{Circuit, UnknownKind};
 use ohmic_results::{Observer, Progress, Run};
 
+use crate::currents::Currents;
 use crate::evaluate::{Conditions, Solution};
 use crate::floating;
 use crate::mixed;
@@ -33,15 +34,27 @@ const SMALLEST_SOURCE_STEP: f64 = 1e-7;
 /// Runs `.op`.
 pub(crate) fn run(circuit: &Circuit, run: &mut Run<'_>) -> SimResult<()> {
     let mut newton = Newton::new(circuit)?;
-    let solution = Search::new(circuit, false, run.cancel).solve(&mut newton, run.observer)?;
-    write(circuit, &solution.x, run)
+    let search = Search::new(circuit, false, run.cancel);
+    let solution = search.solve(&mut newton, run.observer)?;
+    let currents = Currents::new(circuit).and_then(|mut currents| {
+        currents.at_rest(&search.conditions, &solution).ok().map(|()| currents)
+    });
+    write(circuit, &solution.x, currents.as_ref(), run)
 }
 
 /// Writes the table of an operating point.
-pub(crate) fn write(circuit: &Circuit, x: &[f64], run: &mut Run<'_>) -> SimResult<()> {
+pub(crate) fn write(
+    circuit: &Circuit,
+    x: &[f64],
+    currents: Option<&Currents<'_>>,
+    run: &mut Run<'_>,
+) -> SimResult<()> {
     run.sink.begin(&output::table(circuit, "op", false, None))?;
     let mut writer = RowWriter::of_unknowns(circuit);
     writer.real(run, None, x)?;
+    if let Some(currents) = currents {
+        currents.write(run, 0.0)?;
+    }
     writer.progress(run, 1.0);
     run.sink.end()
 }

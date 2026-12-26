@@ -126,8 +126,9 @@ M0 and M1 are done. The terminal interface also edits netlists beside their resu
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the OSDI host, BSIM3, BSIM4 and binning of M3,
 S-parameters, Touchstone files, PSS and HB of M4 and the periodic noise of M7 ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
 digital models and the continuous analog code models of M6.
-Of the remaining devices of M7, MOS levels 2 and 3, the MESFET `Z` of Statz and the transmission lines `T`, `O`, `Y`, `P` and `U` are
-done; MOS levels 6 and 9, and the other levels of `J` and `Z` are open.
+Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
+Parker and Skellern and the transmission lines `T`, `O`, `Y`, `P` and `U` are done; the other levels of `Z`
+are open. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
 
 **Transmission lines.** A line is two linear equations between its voltages and currents. At rest and for small signals their
 factors follow from the telegraph equations at one frequency, through `DeviceModel::dispersion`. In a transient,
@@ -141,21 +142,52 @@ the theorem of Bosma. `.hb` takes the same terms at every product; `.pss` and `.
 of finite size. A changed parameter compiles the netlist again, since the memory depends on it. The lines of PSpice and HSPICE become these; the skin effect and the losses of the dielectric are
 missing, as they need a kernel of their own.
 
-**Classic transistors.** The levels 1 to 3 differ in the equations of the channel alone, one module each, and share junctions, series
+**Classic transistors.** The levels 1 to 3 and 6 differ in the equations of the channel alone, one module each, and share junctions, series
 resistances, gate charge and noise. They were written from the published descriptions and from measurements of the ngspice program. A
-further level needs a new variant of `Channel`. The same gate charge could serve the MOS levels 6 and 9.
+further level needs a new variant of `Channel`. Level 9 has no equations of its own: ngspice gives the results of level 3.
+
+**VBIC.** The bipolar transistor of level 4 and 9 was written from the published descriptions by McAndrew and others, who call the model
+public domain, and from measurements of the ngspice program. Seven controls, six voltages and the temperature, carry the
+derivatives; each branch keeps the few that it depends on. The derivation of the reach-through parameter `vrt` was not found outside
+published code, so it is an error.
+
+**Vendor cards.** A survey of 52,473 diode and 21,883 bipolar cards in a public collection counted the parameter names that Ohmic did
+not know. The frequent ones with a published meaning now act: quasi-saturation (`rco`, 252 cards), `ibvl`, `nbvl`, `tikf` and `tbv2`. Still
+errors are the breakdown of LTspice transistors (`bvcbo`, `bvbe` and others, 21 cards), whose equations are not published in its help, and
+`xcjc2` and `xcjs`.
+
+**Parker and Skellern.** The JFET of level 2 follows the equations in the PSpice manual. The averages behind drain lag and heat are
+unknowns of the circuit with `x + τ dx/dt = target`, so `.ac`, `.noise`, `.tran` and the steady-state analyses need no code for
+them. ngspice settled what the manual leaves open or states otherwise: three signs and two defaults.
 
 **BSIM.** Inverters and ring oscillators with cards of our own [match ngspice](guide/accuracy.md#bsim-transistors).
 The unchanged libraries of SKY130 and GF180MCU load as well. All bins of their 1.8 V and 3.3 V transistors, an inverter and a
 ring oscillator [match ngspice](guide/pdk.md#agreement-with-ngspice), which M3 asks for. IHP SG13G2 needs its PSP models as
 compiled Verilog-A and has not been tried.
 
+**Digital devices of PSpice.** The gates, flip-flops and latches `U` [run on the event engine](guide/pspice-digital.md) of the
+XSPICE models, with their own strengths, delays and rules for unknown levels. Where a pin is on an analog node, the
+subcircuit that the I/O model names goes in between, or a simple one of our own. A stimulus is a small program with its
+loops, not a table of edges. They were written from the manuals of 2000.
+The PSpice A/D Reference Guide of version 16.5 forbids the use of its contents for like products, so nothing comes from it.
+
 **Dialects.** Netlists for HSPICE, PSpice and LTspice are read as far as the devices exist. A
-[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gap is digital
-`U` devices of PSpice.
+[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gap is the digital
+primitives `LOGICEXP` and `PINDLY`, which most digital libraries of PSpice need.
 Transfer functions become states with charges, scaled by the Newton polygon of the denominator, so that every
-analysis takes them as it takes a capacitor. Functions that are no ratio of polynomials, such as `exp(-s)`, would need
-a convolution and are errors.
+analysis takes them as it takes a capacitor. A factor `exp(-s*T)` is a line without losses between two sources. Other
+functions of `s`, and tables over frequency in `.tran`, would need a convolution with a response that nothing makes causal, and
+are errors. For small signals, tables and `hertz` add to the entries of `G + j omega C` through `DeviceModel::dispersion`.
+
+**Expressions with a memory.** `ddt` and `idt` in the expression of an element become unknowns with equations of their
+own, `y - dx/dt = 0` and `dy/dt - x = 0`, so that only the engine integrates. The trapezoidal rule has no damping for
+the first kind, whose result is the rate itself, so these rows alone have the backward differentiation of second
+order. Capacitors and inductors whose value is an expression rest on them; those with a charge or flux are charges
+themselves.
+
+**Outputs.** What `.save` and `.print` compute is a program with the unknowns and device quantities as inputs. Small signals
+use the same program with complex numbers. Whether every step has a complex value is decided once, when the netlist is read, so
+that a function of real numbers is refused and not applied to a real part.
 
 **Server.** `ohmic-server` answers HTTP requests over the session API. A netlist from the network is
 not trusted: file access goes through one trait, `NetlistFiles`, and compiling as well as simulating
@@ -165,7 +197,12 @@ client, plain HTTP passes proxies, and a client can continue after a break.
 **Web page.** `ohmic-wasm` compiles the session API to WebAssembly, and `web` puts a schematic editor, a netlist
 editor and an oscilloscope around it. GitHub Pages serves it as static files and cannot send the headers that shared
 memory needs, so there is one thread: a simulation runs in a worker, and stopping it ends the worker. The page has no
-scripts, sweeps on several cores or compiled models. Every example deck is compared with the native program.
+scripts, sweeps on several cores or compiled models. The editor also draws netlists: the compiler takes a netlist
+apart, and the page places and wires the parts; a second reading of the drawing checks that nothing changed.
+Every example deck is compared with the native program.
+The drawing can show its currents as moving charges. For this the engine reports the current into every terminal when
+`LoadContext::terminal_currents` asks for it: a second set of the devices, in which every terminal is a node of its own,
+is evaluated once more at each finished point. The results stay the same bit for bit, and no source of 0 V is added.
 `.github/workflows/pages.yml` tests the page for every pull request and publishes it from `main`.
 
 ### Coverage of the ngspice examples
@@ -189,7 +226,7 @@ About 30 decks moved to the third row because the first message was about someth
 | Digital libraries and nodes that are digital and analog. ngspice refuses 19 of them | 21 |
 | Models that are not defined under their own name, most of them binned BSIM models | 19 |
 | `shell`, which is off by default | 9 |
-| `ddt()` in expressions, and `agauss()`, which exists since then | 4 |
+| `ddt()` in expressions, and `agauss()`. Both exist since then | 4 |
 
 A deck can count in several rows. Both tables are from before BSIM3, BSIM4 and models in bins existed here, so
 the rows that name them are too high now. The survey has not been repeated.

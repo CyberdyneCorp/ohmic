@@ -552,3 +552,12 @@ fn periodic_analyses_of_the_netlist_do_not_run_with_a_command() {
         assert_eq!((shown.out.trim(), shown.errors.len()), ("const op1", 0), "{statement}");
     }
 }
+
+/// `tbv1` of LTspice raises the breakdown voltage by a share, wherever it is set.
+#[test]
+fn an_altered_parameter_keeps_the_meaning_of_the_dialect() {
+    let circuit = "Zener\nI1 0 k 1m\nD1 0 k dm\n.model dm d(bv=10 ibv=1m tbv1=1m)\n.temp 127\n\
+                   .options dialect=ltspice\n";
+    let script = "op\necho = $&v(k)\naltermod dm tbv1 = 2m\nop\necho = $&v(k)";
+    compare(circuit, script, &[(11.0, 1e-5), (12.0, 1e-5)]);
+}

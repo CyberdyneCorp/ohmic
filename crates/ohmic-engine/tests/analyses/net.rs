@@ -46,6 +46,7 @@ impl Net {
             nodesets: self.nodesets.clone(),
             initial_conditions: self.initial_conditions.clone(),
             events: None,
+            detached: None,
         }
     }
 

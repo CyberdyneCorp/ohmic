@@ -44,6 +44,7 @@ fn circuit(currents: &[f64], saturation: f64) -> Circuit {
         nodesets: Vec::new(),
         initial_conditions: Vec::new(),
         events: None,
+        detached: None,
     }
 }
 

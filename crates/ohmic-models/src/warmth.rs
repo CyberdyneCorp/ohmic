@@ -1,4 +1,4 @@
-//! The temperature laws of the model, with their slope by the temperature.
+//! Temperature laws with their slope by the temperature.
 //!
 //! They are those of [`Heating`](crate::physics::Heating). A transistor that
 //! heats itself needs the derivatives as well, because its temperature is an
@@ -10,52 +10,64 @@ use crate::physics::{EXPANSION, REFERENCE, band_gap, thermal_voltage};
 /// Least value of a factor that grows or falls in proportion to temperature.
 const LEAST_FACTOR: f64 = 1e-3;
 
+/// Temperatures between which a transistor that heats itself follows its
+/// laws, in kelvin. Newton iteration may ask for any.
+const RANGE: [f64; 2] = [100.0, 5000.0];
+
+/// A temperature in the range where the laws of a transistor that heats itself
+/// hold. `slope` is the derivative by the control that stands for it.
+pub(crate) fn within_range(kelvin: f64, slope: f64) -> Dual<1> {
+    let [least, most] = RANGE;
+    let clamped = kelvin.clamp(least, most);
+    Dual { value: clamped, slope: [if clamped == kelvin { slope } else { 0.0 }] }
+}
+
 /// The temperature of a transistor and that of its parameters, in kelvin.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Warmth {
-    pub(super) nominal: f64,
+pub(crate) struct Warmth {
+    pub(crate) nominal: f64,
     /// The slope is by the control that stands for the temperature.
-    pub(super) actual: Dual<1>,
+    pub(crate) actual: Dual<1>,
 }
 
 impl Warmth {
-    pub(super) fn rise(self) -> Dual<1> {
+    pub(crate) fn rise(self) -> Dual<1> {
         self.actual - self.nominal
     }
 
-    fn ratio(self) -> Dual<1> {
+    pub(crate) fn ratio(self) -> Dual<1> {
         self.actual / self.nominal
     }
 
     /// The temperature ratio raised to `exponent`.
-    pub(super) fn power(self, exponent: f64) -> Dual<1> {
+    pub(crate) fn power(self, exponent: f64) -> Dual<1> {
         self.ratio().powf(exponent)
     }
 
     /// The factor `1 + first ΔT + second ΔT²`, which stays above zero.
-    pub(super) fn polynomial(self, [first, second]: [f64; 2]) -> Dual<1> {
+    pub(crate) fn polynomial(self, [first, second]: [f64; 2]) -> Dual<1> {
         let factor = self.rise() * (self.rise() * second + first) + 1.0;
         if factor.value > LEAST_FACTOR { factor } else { Dual::constant(LEAST_FACTOR) }
     }
 
-    pub(super) fn thermal_voltage(self) -> Dual<1> {
+    pub(crate) fn thermal_voltage(self) -> Dual<1> {
         self.actual * thermal_voltage(1.0)
     }
 
     /// Logarithm of the growth of a saturation current.
-    pub(super) fn saturation_log(self, energy: f64, exponent: f64) -> Dual<1> {
+    pub(crate) fn saturation_log(self, energy: f64, exponent: f64) -> Dual<1> {
         (self.ratio() - 1.0) * energy / self.thermal_voltage() + self.ratio().ln() * exponent
     }
 
     /// Built-in potential of a junction that has `phi` at the nominal temperature.
-    pub(super) fn potential(self, phi: f64) -> Dual<1> {
+    pub(crate) fn potential(self, phi: f64) -> Dual<1> {
         let ratio = self.ratio();
         ratio * (phi - band_gap(self.nominal)) + gap(self.actual)
             - self.thermal_voltage() * ratio.ln() * 3.0
     }
 
     /// Growth of the zero-bias capacitance of that junction.
-    pub(super) fn capacitance(self, phi: f64, grading: f64) -> Dual<1> {
+    pub(crate) fn capacitance(self, phi: f64, grading: f64) -> Dual<1> {
         let at = |kelvin: f64| Self { actual: Dual::constant(kelvin), ..self };
         let reference = at(REFERENCE).potential(phi).value;
         let factor = |warmth: Self| {

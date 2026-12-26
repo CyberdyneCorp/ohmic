@@ -73,7 +73,12 @@ fn a_singular_frequency_names_the_node() {
 
 fn noise(net: &mut Net, source: &str, output: [&str; 2]) -> AnalysisSpec {
     let output = net.nodes(output);
-    AnalysisSpec::Noise { output, source: source.to_owned(), sweep: decades(5, 1.0, 1e8) }
+    AnalysisSpec::Noise {
+        output,
+        source: source.to_owned(),
+        sweep: decades(5, 1.0, 1e8),
+        summary: None,
+    }
 }
 
 const KELVIN: f64 = 300.15;
@@ -158,7 +163,8 @@ fn totals_are_the_integral_of_the_densities() {
         c,
     );
     let output = net.nodes(["out", "0"]);
-    let spec = |sweep| AnalysisSpec::Noise { output, source: "v1".to_owned(), sweep };
+    let spec =
+        |sweep| AnalysisSpec::Noise { output, source: "v1".to_owned(), sweep, summary: None };
     let totals = net.run(&spec(decades(100, 1.0, bandwidth))).integrated.unwrap();
     assert_eq!(totals.info.analysis, "integrated noise");
     let kinds: Vec<_> = totals.info.variables.iter().map(|v| (&*v.name, v.quantity)).collect();
@@ -181,7 +187,7 @@ fn flicker_and_white_noise_add_up_exactly_on_a_coarse_grid() {
     net.add(resistor).current("i1", ["0", "a"], 1e-3, 0.0);
     let output = net.nodes(["a", "0"]);
     let sweep = decades(1, 1.0, 1e5);
-    let spec = AnalysisSpec::Noise { output, source: "i1".to_owned(), sweep };
+    let spec = AnalysisSpec::Noise { output, source: "i1".to_owned(), sweep, summary: None };
     let totals = net.run(&spec).integrated.unwrap();
     assert_eq!(totals.info.variables[1].quantity, Quantity::Current);
     let power = 4.0 * BOLTZMANN * KELVIN / 2e3 * (1e5 - 1.0) + 1e-20 * 1e5f64.ln();

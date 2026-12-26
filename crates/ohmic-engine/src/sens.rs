@@ -83,6 +83,7 @@ fn over_frequency(
     frequencies: &[f64],
     run: &mut Run<'_>,
 ) -> SimResult<()> {
+    crate::toolkit::forbid_frequency(circuit, "`.sens` over frequency")?;
     let mut at_dc = Linearised::at_dc(circuit, run.observer, run.cancel)?;
     let mut prober = Prober::new(&at_dc);
     let mut dc_solver = at_dc.factor(0.0)?;

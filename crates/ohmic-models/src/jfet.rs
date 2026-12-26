@@ -62,7 +62,9 @@ impl JfetCard {
         check_kind(instance, card, &["njf", "pjf"])?;
         let mut reader = Reader::model(instance, card);
         let r = &mut reader;
-        r.choice(&["level"], &[1])?;
+        // Level 2 is the model of Parker and Skellern, which `build` tells apart. It
+        // is only here to be named by the message about other levels.
+        r.choice(&["level"], &[1, 2])?;
         let gain_exponent = r.or(&["bex"], 0.0)?;
         let gain_law = match r.number(&["betatce"])? {
             Some(percent) => GainLaw::Percent(percent),

@@ -4,7 +4,14 @@
  * `tests/wasm` check that both agree. Parts of the page use `results.ts` instead.
  */
 
-import type { CheckReport, Diagnostic, FourierResult, Measurement, Quantity } from "./results";
+import type {
+  CheckReport,
+  Diagnostic,
+  FourierResult,
+  Measurement,
+  Quantity,
+  TerminalCurrents,
+} from "./results";
 
 export interface EventColumn {
   real: Float64Array;
@@ -41,6 +48,7 @@ export type SimulationEvent =
       variables: EventVariable[];
     }
   | { type: "rows"; table: number; count: number; columns: EventColumn[] }
+  | ({ type: "currents" } & TerminalCurrents)
   | { type: "table-end"; table: number; complete: boolean }
   | {
       type: "analysis-end";

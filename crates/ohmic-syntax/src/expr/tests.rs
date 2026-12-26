@@ -80,7 +80,7 @@ impl Environment for Probes {
 fn run(text: &str, inputs: &[f64]) -> (f64, Vec<f64>) {
     let program = parse(text).unwrap().compile(&mut Probes::default()).unwrap();
     let mut derivatives = vec![f64::NAN; inputs.len()];
-    let inputs = Inputs { values: inputs, time: 0.0, temperature: 27.0 };
+    let inputs = Inputs { values: inputs, time: 0.0, temperature: 27.0, frequency: 0.0 };
     let value = program.eval_with_derivatives(&inputs, &mut derivatives);
     assert_eq!(value.to_bits(), program.eval(&inputs).to_bits());
     (value, derivatives)
@@ -182,7 +182,8 @@ fn errors_have_codes_and_places() {
         ("exp(1000)", "E0206"),
         ("(-8)^0.5", "E0206"),
         ("v(a)", "E0208"),
-        ("ddt(1)", "E0209"),
+        ("idt(1)", "E0209"),
+        ("ddt(1, 2)", "E0205"),
     ] {
         assert_eq!(code(text), expected, "{text}");
     }
@@ -330,7 +331,7 @@ fn time_temperature_and_repeated_probes() {
     assert!(program.uses_time() && program.uses_temperature());
     assert_eq!(program.constant(), None);
     let mut slopes = [0.0; 3];
-    let inputs = Inputs { values: &[2.0, 5.0, 10.0], time: 1.0, temperature: 27.0 };
+    let inputs = Inputs { values: &[2.0, 5.0, 10.0], time: 1.0, temperature: 27.0, frequency: 0.0 };
     assert_eq!(program.eval_with_derivatives(&inputs, &mut slopes), 1.0 + 54.0 - 30.0);
     assert_eq!(slopes, [37.0, -10.0, -3.0]);
 }

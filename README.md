@@ -9,7 +9,8 @@ waveforms and spectrum. The page has the simulator inside, compiled to WebAssemb
 
 The project is young. Today it covers everyday SPICE: `.op`, `.dc`, `.tran`, `.ac`, `.noise`, `.tf`,
 `.sens`, `.pz`, `.disto`, S-parameters and periodic steady states with their noise (`.pss`, `.hb`, `.pnoise`), with subcircuits, parameters, measurements, `.control`
-scripts, digital parts, and models of diodes, BJTs, JFETs, MESFETs, power MOSFETs and MOSFETs: levels 1 to 3,
+scripts, digital parts, and models of diodes, BJTs (Gummel-Poon and VBIC), JFETs, MESFETs, power MOSFETs and
+MOSFETs: levels 1 to 3, 6 and 9,
 [BSIM3 and BSIM4](docs/guide/netlist.md#bsim3-and-bsim4), the latter two also in bins, as the open PDKs
 [SKY130 and GF180MCU](docs/guide/pdk.md) have them. The
 [roadmap](docs/plan.md) shows what comes next.
@@ -26,6 +27,9 @@ ohmic serve
 
 | Read | For |
 | --- | --- |
+| [Documentation as a web page](https://cyberdynecorp.github.io/ohmic/docs/) | Everything below, with circuits that run and a search |
+| [Tutorial](docs/tutorial/README.md) | Learning SPICE from the beginning |
+| [Library](docs/library/README.md) | Simulating from your own program |
 | [User guide](docs/guide/README.md) | Netlists, analyses, command line, terminal interface |
 | [Simulation server](docs/guide/server.md) | Running simulations from other programs |
 | [Differences from ngspice](docs/guide/differences-from-ngspice.md) | What to expect when moving a deck |

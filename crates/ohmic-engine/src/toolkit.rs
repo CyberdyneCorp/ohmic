@@ -125,6 +125,19 @@ impl Surroundings {
     }
 }
 
+/// Fails for a device that is only known by its response to each frequency.
+/// `analysis` is the subject of the message.
+pub fn forbid_frequency(circuit: &Circuit, analysis: &str) -> SimResult<()> {
+    match circuit.batches.iter().find_map(|batch| batch.needs_frequency()) {
+        Some(name) => Err(SimError::Request(format!(
+            "`{name}` is given by its response to each frequency, with `freq` or `hertz`, which \
+             {analysis} cannot use: the values between and beyond the given ones decide whether \
+             the response would come before its cause; write it as `laplace {{input}} = {{function}}`"
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// The noise generators at one time, as strong as they are there.
 ///
 /// Fails for a device whose noise follows no power law of the frequency, or whose

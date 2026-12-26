@@ -70,7 +70,9 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `agauss`, `gauss`, `aunif`, `unif`, `limit(nominal, variation)` | The nominal value | – | `gauss(x)` is random |
 | Other functions | `sign(x,y)`, `db` | `stp`, `m`, `r`, `p`, `img` | `fabs`, `u`, `buf`, `inv`, `round`, `cbrt`, `hypot`, `gauss`, `flat`, `mc` |
 | Names | – | `TEMP`, `VT`, `GMIN` | `temp` |
-| `ddt`, `sdt`, `idt`, `delay`, `absdelay` | Error | Error | Error |
+| `ddt(x)`; `sdt(x)`, `idt(x, start)` | `ddt` in ngspice; [all](netlist.md#elements) work in every dialect | `ddt`, `sdt` | Yes; a reset as the third argument is an error |
+| Of a complex value in `.print ac` | `db(x)` is in decibels without a sign | `m(x)`, `p(x)` in radians, `r(x)`, `img(x)` | As ngspice |
+| `idtmod`, `delay`, `absdelay` | Error | Error | Error |
 
 ### Elements
 
@@ -84,13 +86,20 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `Laplace=function of s` after the controls of `E` and `G`, or in `B` | – | – | Yes; `window`, `nfft` and `mtol` give a warning |
 | `LAPLACE in+ in- k0 k1 ... / d0 d1 ...` and `POLE in+ in- a az1 fz1 ... / b ap1 fp1 ...` | Yes, also `SCALE`; `MAXF` and `DELF` give a warning, `TC1`, `TC2`, `max` and `min` an error | – | – |
 | `^` in a function of `s` | Power | Power | Power |
-| `FREQ`, `CHEBYSHEV` | Error | Error | Error |
+| `FREQ {expression} = [MAG\|DB] [RAD\|DEG] [R_I] (f,m,p) ... [DELAY=t]`, a [table over frequency](netlist.md#sources-over-frequency) | – | Yes; an error in `.tran` | The same |
+| `FREQ in+ in- f1,a1,p1 ...` | Yes, with `SCALE`; an error in `.tran`. `DELF`, `MAXF`, `LEVEL` give a warning | – | – |
+| `HERTZ` in expressions | Yes | Yes | Yes |
+| `exp(-s*T)` as a factor in a function of `s` | – | Yes | Yes |
+| `CHEBYSHEV` | Error | Error | Error |
 | `Rser`, `Lser`, `RLshunt`, `Rpar`, `Cpar` of `C` | – | – | Yes |
 | `Rser`, `Rpar`, `Cpar` of `L`; `Rser`, `Cpar` of `V`; `Rpar` of a `B` current | – | – | Yes |
 | `V=`, `Irms=`, `mfg=`, `tol=` and other data of a part | – | – | Warning |
 | `R=expression` that varies, without braces | – | – | Yes |
-| `Q=` and `Flux=`, magnetic cores | – | – | Error |
+| `Q=` and `Flux=` with `x` as the voltage or current of the element | – | – | Yes |
+| Magnetic cores, `Hc= Bs= Br= ...` | – | – | Error |
+| `C1 a b POLY c0 c1 ...`, `L1 a b POLY l0 l1 ...`: the value is `c0 + c1 x + ...` of the voltage or current | Yes | – | – |
 | Value of an `R`, `C` or `L` model as a factor | – | Yes | – |
+| `VC1`, `VC2` of `C` models and `IL1`, `IL2` of `L` models | – | Yes; no coupling with `K` then | – |
 | `[name]` as the substrate of `Q` | – | Yes | – |
 | Fourth node of a power MOSFET, equal to its source | – | – | Yes |
 | `PWL` with relative times, `+1u` | – | Yes | Yes |
@@ -104,7 +113,9 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `W` with `FSMODEL`, `TABLEMODEL`, `SMODEL` | Error | – | – |
 | `U` lines | With `ELEV=2` and `LLEV=0`; `LUMPS` gives a warning, geometry and measured data an error | – | – |
 | `O` and `U` lines with `ltra` and `urc` models | – | – | Yes |
-| `U` digital devices of PSpice | – | Error | – |
+| `U` [digital devices](pspice-digital.md) of PSpice, `$D_HI` and the like | – | Gates, flip-flops, latches, pull-ups, delay lines and `STIM` | – |
+| `N` and `O` of PSpice, and interfaces between digital and analog nodes | – | [Yes](pspice-digital.md#digital-and-analog-nodes-together) | – |
+| `OPTIONAL:` ports of a `.subckt` | – | Yes | – |
 | `Z`: a MESFET in LTspice, an IGBT in PSpice | – | Error | MESFETs. A warning without `beta`, which is 0.1m there and 2.5m here |
 | `B` transistors (GaAs) of PSpice, `NIGBT` models and `A` devices of LTspice | – | Error | Error |
 
@@ -153,7 +164,12 @@ K12 T1 T2 LM=.04u CM=6p
 | `L` and `W` on the card of a MOSFET | Yes | Yes | Yes |
 | Bin of a BSIM4 transistor by the width of one finger, `wnflag=1` | The default | – | – |
 | MOSFET levels 2 and 3 | Yes, [with other equations in places](#mosfet-levels-2-and-3) | Yes | Yes |
-| `RG`, `RB`, `RDS`, `N`, `TT`, `JSSW`, `PBSW`, `WD` of MOSFET levels 1 to 3 | – | Yes | Yes |
+| `RG`, `RB`, `RDS`, `N`, `TT`, `JSSW`, `PBSW`, `WD` of MOSFET levels 1 to 3, 6 and 9 | – | Yes | Yes |
+| `TBV1` of a diode: raises `BV` by a share per kelvin, where ngspice lowers it by volts | – | Yes | Yes |
+| `NPN` and `PNP` of level 4 and 9: [VBIC](netlist.md#vbic) | Yes | Error | Yes |
+| `NJF` and `PJF` of level 2: [Parker and Skellern](netlist.md#jfets-of-level-2) | Error | Yes | Yes |
+| MOSFET level [6](netlist.md#mos-level-6), by Sakurai and Newton | Error | Error | Yes |
+| MOSFET level 9, the same as 3 | Error | Error | Error |
 | Other MOSFET levels, except BSIM3 and BSIM4 | Error; also 8 and 14 | Error; also 8 | Error |
 
 ### MOSFET levels 2 and 3
@@ -199,11 +215,12 @@ holds for level 1, too.
 | `.probe`, `.backanno`, `.wave` | Warning | Warning | Warning |
 | `.four frequency harmonics v(out)` | – | Yes | Yes; the number of periods may follow, but not -1 |
 | `.noise v(out) V1` with the frequencies of the first `.ac` | Yes | Yes | – |
+| Last number of `.noise`: [the noise of each element](analyses.md#noise-of-each-element) | At every frequency | At every frequency | At every so many, as in ngspice |
 | `.mc`, `.wcase`, `.savebias`, `.four` as `.fourier` | – | Error | – |
 
 ## Good to know
 
-- **PSpice.** `OPTIONAL:` and `TEXT:` of a `.subckt` are errors. A `T_ABS` of -273 °C on a resistor, which libraries use
+- **PSpice.** `TEXT:` of a `.subckt` is an error. A `T_ABS` of -273 °C on a resistor, which libraries use
   to silence it, turns off its noise.
 - **LTspice** adds 1 mΩ and a damping to every inductor. Ohmic adds only what the netlist gives. The parasitic parts
   are elements of their own, such as `c1#rser`, and `i(l1)` is the current of the inductance alone.

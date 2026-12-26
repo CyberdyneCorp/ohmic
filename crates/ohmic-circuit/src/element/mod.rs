@@ -2,6 +2,7 @@
 
 mod code_model;
 mod controlled;
+mod digital;
 mod hspice_line;
 mod hspice_source;
 mod ideal_diode;
@@ -12,9 +13,11 @@ mod parasitic;
 mod passive;
 mod pspice_line;
 mod random;
+mod response;
 mod rlgc;
 mod semiconductor;
 mod source;
+mod varying;
 mod waveform;
 
 use std::sync::Arc;
@@ -32,6 +35,8 @@ use hspice_line::is_line;
 use pspice_line::couples_lines;
 
 pub(crate) use pspice_line::LineCoupling;
+
+pub(crate) use digital::{Digital, is_supply};
 
 /// An element being read.
 pub(crate) struct Parts<'a> {
@@ -69,13 +74,17 @@ impl Elaborator {
             'f' | 'h' => "two nodes, a voltage source and a gain",
             'b' => "two nodes and `v=expression` or `i=expression`",
             'd' => "two nodes and a model",
-            'q' => "three or four nodes and a model",
+            'q' => "three to five nodes and a model",
             'j' => "three nodes and a model",
             'z' if !self.has_other(letter) => "three nodes and a model",
             'm' => "four nodes and a model, or three nodes and a `vdmos` model",
             's' => "two nodes, two controlling nodes and a model",
             'w' => "two nodes, a voltage source and a model",
             'a' => "its ports and a model",
+            'n' if self.scopes.dialect == Dialect::Pspice => {
+                "a node, the low and the high node, a `dinput` model, `dgtlnet=` with a digital \
+                 node, and an I/O model"
+            }
             'n' => "nodes and a model from a compiled library",
             't' => "four nodes, `z0`, and `td` or `f`",
             'o' | 'y' => "four nodes and a model",
@@ -87,12 +96,18 @@ impl Elaborator {
                 "the conductors and the return node of one end, the same of the other end, a model \
                  and the length `l`"
             }
+            'u' if self.scopes.dialect == Dialect::Pspice => {
+                "a type, a power and a ground node, its nodes and its models"
+            }
             'u' if !self.has_other(letter) => "three nodes, a model and the length `l`",
             _ => {
                 self.unknown_element(element);
                 return None;
             }
         };
+        if letter == 'u' && self.scopes.dialect == Dialect::Pspice {
+            return self.digital_device(scope, element, usage);
+        }
         let parts = Parts {
             scope,
             span: element.span,
@@ -114,8 +129,10 @@ impl Elaborator {
             'w' if is_line(&parts) => self.matrix_line(parts),
             's' | 'w' => self.switch(parts),
             'a' => self.code_model(parts),
+            'n' if self.is_digital_input(&parts) => self.digital_input(parts),
             'n' => self.outside(parts),
             't' => self.lossless_line(parts),
+            'o' if self.is_digital_output(&parts) => self.digital_output(parts),
             'o' => self.lossy_line(parts),
             'y' => self.simple_lossy_line(parts),
             'p' => self.coupled_line(parts),
@@ -135,7 +152,6 @@ impl Elaborator {
     fn unknown_element(&mut self, element: &Element) {
         let what = match element.letter() {
             'z' if self.scopes.dialect == Dialect::Pspice => "the IGBTs `Z` of PSpice",
-            'u' if self.scopes.dialect == Dialect::Pspice => "the digital devices `U` of PSpice",
             letter => {
                 let message = format!("there is no element type `{letter}`");
                 let span = element.name.span;
@@ -306,7 +322,7 @@ impl Elaborator {
             | ElementKind::Inductor { .. }
             | ElementKind::Vcvs { .. }
             | ElementKind::Ccvs { .. } => true,
-            _ => matches!(link, Link::Expression { gives: Gives::Voltage, .. }),
+            _ => matches!(link, Link::Expression { gives: Gives::Voltage | Gives::Flux, .. }),
         };
         let info = ElementInfo {
             span: parts.span,

@@ -22,7 +22,9 @@
 
 mod argument;
 mod compile;
+mod complex;
 mod dialect;
+mod memory;
 mod operator;
 mod parser;
 mod program;
@@ -34,8 +36,11 @@ use std::sync::Arc;
 use ohmic_base::{Diagnostic, Dialect, Span};
 
 pub use compile::{Environment, Probe, Symbol};
+pub use complex::ComplexProgram;
+pub use memory::{Memory, SLOPE, no_memory};
 pub(crate) use parser::{Origin, Purpose, parse_braced, parse_prefix};
 pub use program::{Inputs, Program};
+pub use rational::TransferFunction;
 
 /// A parsed expression.
 ///
@@ -69,6 +74,8 @@ enum NodeKind {
     Voltage(String, Option<String>),
     /// `i(element)`.
     Current(String),
+    /// `@device[quantity]`.
+    Quantity(String, String),
     Unary(operator::Unary, NodeId),
     Binary(operator::Binary, NodeId, NodeId),
     Ternary(NodeId, NodeId, NodeId),
@@ -139,6 +146,12 @@ impl Expr {
         Self::leaf(NodeKind::Current(element.to_owned()), span)
     }
 
+    /// A quantity of a device.
+    #[must_use]
+    pub fn quantity(device: &str, quantity: &str, span: Span) -> Self {
+        Self::leaf(NodeKind::Quantity(device.to_owned(), quantity.to_owned()), span)
+    }
+
     /// Joins two expressions with an operator. Parts that were not parsed have
     /// no dialect of their own and take that of the other.
     #[must_use]
@@ -155,6 +168,34 @@ impl Expr {
         let kind = NodeKind::Binary(operator, left, self.nodes.len() - 1);
         self.nodes.push(Node { kind, span });
         self
+    }
+
+    /// The expression with `other` in the place of the variable `name`.
+    #[must_use]
+    pub fn replaced(&self, name: &str, other: &Self) -> Self {
+        self.with_other(other, |kind| matches!(kind, NodeKind::Name(found) if found == name))
+    }
+
+    /// The expression with `other` in the place of the current of `element`.
+    #[must_use]
+    pub fn replaced_current(&self, element: &str, other: &Self) -> Self {
+        self.with_other(other, |kind| matches!(kind, NodeKind::Current(found) if found == element))
+    }
+
+    /// The expression with `other` in the place of the leaves that `is_replaced` names.
+    fn with_other(&self, other: &Self, is_replaced: impl Fn(&NodeKind) -> bool) -> Self {
+        let mut nodes: Vec<Node> = Vec::with_capacity(self.nodes.len());
+        let mut places: Vec<NodeId> = Vec::with_capacity(self.nodes.len());
+        for node in &self.nodes {
+            if is_replaced(&node.kind) {
+                let offset = nodes.len();
+                nodes.extend(other.nodes.iter().map(|node| node.shifted(offset)));
+            } else {
+                nodes.push(node.moved(|id| places[id]));
+            }
+            places.push(nodes.len() - 1);
+        }
+        Self { nodes, dialect: self.dialect }
     }
 
     /// A call of the function `name`.
@@ -216,11 +257,28 @@ impl Expr {
         })
     }
 
-    /// Whether the expression reads a voltage or current itself.
+    /// Whether the expression reads a voltage, a current or a quantity of a
+    /// device itself.
     #[must_use]
     pub fn has_probes(&self) -> bool {
-        let is_probe = |kind: &_| matches!(kind, NodeKind::Voltage(..) | NodeKind::Current(_));
-        self.nodes.iter().any(|node| is_probe(&node.kind))
+        self.nodes.iter().any(|node| node.is_probe())
+    }
+
+    /// Whether the expression is only a voltage, a current, a quantity of a
+    /// device or a part of one, such as `vdb(a)` and `ph(v(a,b))`.
+    pub(crate) fn is_signal(&self) -> bool {
+        match &self.nodes[..] {
+            [node] => node.is_probe(),
+            [node, Node { kind: NodeKind::Unary(function, 0), .. }] => {
+                node.is_probe() && complex::is_part(*function)
+            }
+            [node, Node { kind: NodeKind::Call(name, _), .. }] => {
+                node.is_probe()
+                    && !matches!(node.kind, NodeKind::Quantity(..))
+                    && operator::Unary::part(name).is_some()
+            }
+            _ => false,
+        }
     }
 
     /// Whether the expression uses this name, in lower case.
@@ -256,13 +314,22 @@ fn common(parts: [Dialect; 2]) -> Dialect {
 }
 
 impl Node {
+    fn is_probe(&self) -> bool {
+        matches!(self.kind, NodeKind::Voltage(..) | NodeKind::Current(_) | NodeKind::Quantity(..))
+    }
+
     fn shifted(&self, offset: usize) -> Self {
+        self.moved(|id| id + offset)
+    }
+
+    /// The same node with other places for its operands.
+    fn moved(&self, place: impl Fn(NodeId) -> NodeId) -> Self {
         let kind = match &self.kind {
-            NodeKind::Unary(operator, a) => NodeKind::Unary(*operator, a + offset),
-            NodeKind::Binary(operator, a, b) => NodeKind::Binary(*operator, a + offset, b + offset),
-            NodeKind::Ternary(a, b, c) => NodeKind::Ternary(a + offset, b + offset, c + offset),
+            NodeKind::Unary(operator, a) => NodeKind::Unary(*operator, place(*a)),
+            NodeKind::Binary(operator, a, b) => NodeKind::Binary(*operator, place(*a), place(*b)),
+            NodeKind::Ternary(a, b, c) => NodeKind::Ternary(place(*a), place(*b), place(*c)),
             NodeKind::Call(name, arguments) => {
-                NodeKind::Call(name.clone(), arguments.iter().map(|id| id + offset).collect())
+                NodeKind::Call(name.clone(), arguments.iter().map(|id| place(*id)).collect())
             }
             leaf => leaf.clone(),
         };

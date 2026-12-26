@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Rational, Span, Unknown};
-use ohmic_device::{ElementKind, ParamValue};
+use ohmic_base::{Diagnostic, Dialect, Rational, Span, Unknown};
+use ohmic_device::{ElementKind, FrequencyTable, ParamValue};
 use ohmic_event::Connection;
 use ohmic_syntax::{Expr, Word};
 
@@ -22,8 +22,17 @@ pub(crate) enum Link {
     Current(ScopeId, Word),
     /// The inductors of a `K`.
     Inductors { scope: ScopeId, names: [Word; 2], coefficient: f64 },
-    /// An expression, and what it gives, perhaps after a function of `s`.
-    Expression { scope: ScopeId, expr: Arc<Expr>, gives: Gives, function: Option<Arc<Rational>> },
+    /// An expression, and what it gives, perhaps after a filter.
+    Expression { scope: ScopeId, expr: Arc<Expr>, gives: Gives, filter: Option<Filter> },
+}
+
+/// What a source does with its expression.
+#[derive(Clone, Debug)]
+pub(crate) enum Filter {
+    /// A function of `s`.
+    Laplace(Arc<Rational>),
+    /// A table over frequency.
+    Table(Arc<FrequencyTable>),
 }
 
 /// What the expression of an element stands for.
@@ -32,15 +41,21 @@ pub(crate) enum Gives {
     Voltage,
     Current,
     Charge,
+    Flux,
 }
 
 impl Elaborator {
     pub(crate) fn link_elements(&mut self) {
         let mut drafts = std::mem::take(&mut self.drafts);
         for draft in &mut drafts {
+            if self.aborted || self.scopes.is_stopped() {
+                break;
+            }
             // Failures were reported, and errors prevent the use of the result.
             let _ = self.link(draft);
         }
+        // Those that expressions with a memory have added.
+        drafts.append(&mut self.drafts);
         self.drafts = drafts;
         let mut drafts = std::mem::take(&mut self.code_drafts);
         for draft in &mut drafts {
@@ -72,7 +87,8 @@ impl Elaborator {
             Link::Nodes(nodes) => {
                 for (node, word) in nodes {
                     if self.digital.contains_key(&node) {
-                        self.scopes.reports.push(digital_voltage(word.span));
+                        let error = digital_voltage(self.scopes.dialect, word.span);
+                        self.scopes.reports.push(error);
                     } else if !node.is_ground() && !self.connected.contains(&node) {
                         let message = format!("no element connects to the node `{}`", word.text);
                         self.missing(Diagnostic::error(code::UNKNOWN_NODE, message, word.span));
@@ -99,15 +115,20 @@ impl Elaborator {
                     mutual: coefficient * (a * b).sqrt(),
                 };
             }
-            Link::Expression { scope, expr, gives, function } => {
-                let input = self.bind(scope, &expr)?;
-                draft.spec.kind = match (function, gives) {
-                    (Some(function), _) => {
-                        ElementKind::Laplace { input, function, current: gives == Gives::Current }
+            Link::Expression { scope, expr, gives, filter } => {
+                let input = self.bind(scope, &expr, &draft.spec)?;
+                let current = gives == Gives::Current;
+                draft.spec.kind = match (filter, gives) {
+                    (Some(Filter::Laplace(function)), _) => {
+                        ElementKind::Laplace { input, function, current }
+                    }
+                    (Some(Filter::Table(table)), _) => {
+                        ElementKind::Response { input, table, current }
                     }
                     (None, Gives::Voltage) => ElementKind::BehavioralVoltage(input),
                     (None, Gives::Current) => ElementKind::BehavioralCurrent(input),
                     (None, Gives::Charge) => ElementKind::BehavioralCharge(input),
+                    (None, Gives::Flux) => ElementKind::BehavioralFlux(input),
                 };
             }
         }
@@ -152,8 +173,10 @@ impl Elaborator {
             Some(ElementInfo { branch: Some(branch), inductance: Some(value), .. }) => {
                 return Some((*branch, *value));
             }
-            Some(_) => {
-                let message = format!("`{}` is not an inductor", word.text);
+            Some(info) => {
+                let what =
+                    if info.letter == 'l' { "not a linear inductor" } else { "not an inductor" };
+                let message = format!("`{}` is {what}", word.text);
                 self.scopes.error(code::BAD_REFERENCE, message, word.span);
             }
             None => {
@@ -194,7 +217,11 @@ impl Elaborator {
 }
 
 /// The error for the use of a digital node as a voltage.
-pub(crate) fn digital_voltage(span: Span) -> Diagnostic {
-    Diagnostic::error(code::WRONG_PORTS, "a digital node has no voltage", span)
-        .with_help("get one with a `dac_bridge`")
+pub(crate) fn digital_voltage(dialect: Dialect, span: Span) -> Diagnostic {
+    let help = if dialect == Dialect::Pspice {
+        "it gets one when an analog element is connected to it, such as `R1 node 0 1G`"
+    } else {
+        "get one with a `dac_bridge`"
+    };
+    Diagnostic::error(code::WRONG_PORTS, "a digital node has no voltage", span).with_help(help)
 }

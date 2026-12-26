@@ -1,8 +1,10 @@
 //! A compiled circuit and the analyses requested for it.
 
+use std::num::NonZeroU32;
+
 use ohmic_base::Unknown;
 
-use crate::{DeviceBatch, EventSide, Options, Topology};
+use crate::{Detached, DeviceBatch, EventSide, Options, Topology};
 
 /// A circuit the engine can solve.
 #[derive(Clone)]
@@ -21,6 +23,9 @@ pub struct Circuit {
     pub initial_conditions: Vec<(Unknown, f64)>,
     /// The digital part, if there is one. Analyses work on copies of it.
     pub events: Option<Box<dyn EventSide>>,
+    /// The same devices apart from each other, if somebody wants to know the
+    /// current into every terminal. A change of a device belongs into both.
+    pub detached: Option<Box<Detached>>,
 }
 
 /// How the points of a frequency sweep are spread.
@@ -91,6 +96,8 @@ pub enum AnalysisSpec {
         source: String,
         /// Frequencies.
         sweep: FrequencySweep,
+        /// Asks for what each element adds, at every so many frequencies.
+        summary: Option<NonZeroU32>,
     },
     /// `.tf`: small-signal gain, input and output resistance at DC.
     TransferFunction {

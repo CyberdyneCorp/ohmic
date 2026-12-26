@@ -365,15 +365,25 @@ fn offsets_within_the_line_give_a_warning() {
     }
 }
 
-/// What decides when this oscillator switches has no derivative.
+/// What decides when this oscillator switches has no derivative. The search for the
+/// period does not know this either, so it finds the period in some of these
+/// circuits only. None of them may give a result.
 #[test]
 fn an_oscillator_that_jumps_is_refused() {
-    let (found, _) = with_warnings(
-        "V1 vdd 0 5\nR1 vdd c 10k\nC1 c 0 10n ic=0\n\
-         B1 s 0 v=if(v(c)>5*(2-v(q))/3,1,0)\nR2 s q 100\nC2 q 0 1n ic=0\n\
-         S1 c low q 0 sw\nR3 low 0 1k\n.model sw vswitch(ron=5 roff=10meg von=0.7 voff=0.3)\n\
-         .pnoise v(c) lin 1 10 10 fund=5k settle=0.9m osc=c uic",
-    );
-    let message = found.unwrap_err().to_string();
-    assert!(message.contains("something jumps"), "{message}");
+    let refusal = |capacitance: f64| {
+        let (found, _) = with_warnings(&format!(
+            "V1 vdd 0 5\nR1 vdd c 10k\nC1 c 0 {capacitance}n ic=0\n\
+             B1 s 0 v=if(v(c)>5*(2-v(q))/3,1,0)\nR2 s q 100\nC2 q 0 10n ic=0\n\
+             S1 c low q 0 sw\nR3 low 0 1k\n.model sw vswitch(ron=5 roff=10meg von=0.7 voff=0.3)\n\
+             .pnoise v(c) lin 1 10 10 fund=5k settle=0.9m osc=c uic"
+        ));
+        found.unwrap_err().to_string()
+    };
+    let is_told = (0..16).any(|step| {
+        let message = refusal(10.0 + 0.01 * f64::from(step));
+        let is_told = message.contains("something jumps");
+        assert!(is_told || message.contains("did not converge"), "{message}");
+        is_told
+    });
+    assert!(is_told);
 }

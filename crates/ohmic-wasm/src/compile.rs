@@ -39,6 +39,9 @@ pub struct Request {
     pub analyses: Vec<String>,
     /// What the netlist may use up.
     pub limits: Limits,
+    /// Whether to report the current into every terminal at the first point of
+    /// the sweep, for `op` and `tran`.
+    pub currents: bool,
 }
 
 /// What one simulation may use up.
@@ -92,11 +95,17 @@ pub(crate) struct Plan {
 /// netlist does not ask for, but the page does, has no place.
 pub(crate) type Slot = Option<Option<usize>>;
 
-pub(crate) fn compile(request: &Request) -> Compiled {
-    let files = match checked_files(request) {
-        Ok(files) => files,
-        Err(message) => return refused(&message),
-    };
+/// A netlist that was read, with everything that is wrong with it.
+pub(crate) struct Read {
+    /// Absent when the netlist has errors.
+    pub(crate) session: Option<Session>,
+    pub(crate) diagnostics: Vec<Diagnostic>,
+    pub(crate) sources: Vec<SourceFile>,
+}
+
+/// Reads the netlist of a request. The error is about the request itself.
+pub(crate) fn read(request: &Request) -> Result<Read, String> {
+    let files = checked_files(request)?;
     let Limits { elements, sweep_points, .. } = request.limits;
     let limits = LoadLimits {
         statements: elements.saturating_mul(4),
@@ -105,7 +114,9 @@ pub(crate) fn compile(request: &Request) -> Compiled {
         instances: elements,
         step_values: sweep_points.saturating_mul(4),
     };
-    let context = LoadContext { files: Arc::new(files), limits, ..LoadContext::default() };
+    let terminal_currents = request.currents;
+    let context =
+        LoadContext { files: Arc::new(files), limits, terminal_currents, ..LoadContext::default() };
     let given = request.parameters.iter();
     let overrides: Vec<(String, f64)> =
         given.map(|(name, value)| (name.trim().to_lowercase(), *value)).collect();
@@ -120,6 +131,14 @@ pub(crate) fn compile(request: &Request) -> Compiled {
         diagnostics.retain(|found| found.code != SCRIPT_SKIPPED);
         diagnostics.push(refusal.with_help(help));
     }
+    Ok(Read { session, diagnostics, sources })
+}
+
+pub(crate) fn compile(request: &Request) -> Compiled {
+    let Read { session, mut diagnostics, sources } = match read(request) {
+        Ok(read) => read,
+        Err(message) => return refused(&message),
+    };
     let mut general = None;
     let plan = session.and_then(|session| {
         diagnostics.extend(session.check_measures());
@@ -144,8 +163,12 @@ fn checked_files(request: &Request) -> Result<PageFiles, String> {
 }
 
 /// A message about something that is not in the netlist.
+pub(crate) fn refusal(message: &str) -> Message {
+    Message::general(&general(Diagnostic::error, BAD_REQUEST, message))
+}
+
 fn refused(message: &str) -> Compiled {
-    let message = Message::general(&general(Diagnostic::error, BAD_REQUEST, message));
+    let message = refusal(message);
     let report = CheckReport { diagnostics: vec![message], ..CheckReport::default() };
     Compiled { plan: None, sources: Vec::new(), report }
 }
@@ -227,4 +250,31 @@ fn describe(plan: &Plan, report: &mut CheckReport) {
         UnknownKind::Voltage | UnknownKind::Digital => format!("v({name})"),
     };
     report.signals = unknowns.map(|info| signal(info.kind, &info.name)).collect();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `docs/library/web-pages.md` lists the defaults for whoever uses the module.
+    #[test]
+    fn the_documentation_has_the_default_limits() {
+        let page = include_str!("../../../docs/library/web-pages.md");
+        let written = |name: &str| {
+            let row =
+                page.lines().find(|line| line.starts_with(&format!("| `{name}` | "))).unwrap();
+            row.split(" | ").nth(1).unwrap().replace(',', "").parse::<usize>().unwrap()
+        };
+        let Limits { elements, unknowns, sweep_points, analysis_points, values } =
+            Limits::default();
+        for (name, value) in [
+            ("elements", elements),
+            ("unknowns", unknowns),
+            ("sweepPoints", sweep_points),
+            ("analysisPoints", analysis_points),
+            ("values", values),
+        ] {
+            assert_eq!(written(name), value, "{name}");
+        }
+    }
 }

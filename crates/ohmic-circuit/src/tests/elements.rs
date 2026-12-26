@@ -231,6 +231,18 @@ fn power_transistors_have_three_nodes_or_five() {
 }
 
 #[test]
+fn a_bipolar_transistor_can_have_a_node_for_its_temperature() {
+    let deck = clean(
+        ".model qv npn(level=9 rth=100)\nQ1 c b 0 s t qv 2\nQ2 c b 0 s qv\nQ3 c b 0 qv\n\
+         R1 c b 1\nR2 s t 1\nR3 b 0 1\nR4 s 0 1",
+    );
+    assert_eq!(deck.terminals("q1"), ["c", "b", "0", "s", "t"]);
+    assert_eq!(show(&deck.spec("q1").params), "area=2");
+    assert_eq!(deck.terminals("q2"), ["c", "b", "0", "s"]);
+    assert_eq!(deck.terminals("q3"), ["c", "b", "0"]);
+}
+
+#[test]
 fn a_node_may_share_the_name_of_a_model() {
     let deck = clean(".model sub d\n.model q npn\nQ1 c b 0 sub q\nR1 c b 1\nR2 sub b 1");
     assert_eq!(deck.terminals("q1"), ["c", "b", "0", "sub"]);

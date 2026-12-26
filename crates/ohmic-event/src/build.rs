@@ -9,14 +9,16 @@ use ohmic_device::{
 };
 
 use crate::analog::{Block, Law, Shown, Terminal};
-use crate::bridge::{Adc, Dac, Ramp, Sense, Thresholds};
+use crate::bridge::{Adc, Curve, Dac, Ramp, Scale, Sense, Slope, Thresholds};
 use crate::catalogue::Connection;
 use crate::cell::Cell;
 use crate::kernel::Input;
-use crate::logic::Level;
+use crate::logic::{Level, State};
 use crate::model::{Function, Gate, Model, Pattern, Storage, Trigger};
 use crate::noise::Noise;
 use crate::params::{Reader, device_error};
+use crate::primitive::{Primitives, Resistance};
+use crate::ranges::Held;
 use crate::side::{self, Digital};
 use crate::telegraph::{self, Line, LineInstance};
 use crate::timer::{Timed, Timer};
@@ -24,6 +26,8 @@ use crate::timing::Timing;
 use crate::transfer::Transfer;
 
 mod analog;
+mod interface;
+mod primitive;
 
 /// An `A` element. The connections fit [`ports`](crate::ports): the compiler
 /// of the netlist has checked their number and whether they are digital.
@@ -65,6 +69,8 @@ pub struct Surroundings<'a> {
     /// How large all lines may be together: their conductors, squared and times
     /// the sections.
     pub most_cells: usize,
+    /// The digital devices of `PSpice`.
+    pub primitives: &'a Primitives,
 }
 
 /// What the `A` elements and the lines of a circuit become.
@@ -92,6 +98,7 @@ pub fn build(
         nodes: HashMap::new(),
         timers: Vec::new(),
         blocks: Vec::new(),
+        resistances: Vec::new(),
         cells: Vec::new(),
         transfers: Vec::new(),
         noises: Vec::new(),
@@ -100,16 +107,18 @@ pub fn build(
         warnings: Vec::new(),
     };
     // Digital nodes come first, so that they are together among the drives.
+    builder.primitive_nodes(surroundings.primitives);
     for instance in instances {
         for connection in instance.ports.iter().flatten() {
             if let Connection::Digital { node, .. } = connection {
-                builder.digital_node(*node);
+                builder.digital_node(*node, State::INITIAL);
             }
         }
     }
     for instance in instances {
         builder.add(instance)?;
     }
+    builder.primitives(surroundings.primitives)?;
     for line in lines {
         telegraph::create_currents(line, builder.layout);
     }
@@ -140,6 +149,7 @@ struct Builder<'a> {
     nodes: HashMap<Unknown, usize>,
     timers: Vec<Timer>,
     blocks: Vec<Block>,
+    resistances: Vec<Resistance>,
     cells: Vec<Cell>,
     transfers: Vec<Transfer>,
     noises: Vec<Noise>,
@@ -156,14 +166,15 @@ impl Builder<'_> {
         self.layout.drive()
     }
 
-    fn digital_node(&mut self, node: Unknown) {
+    /// Adds a digital node that is `idle` without a driver.
+    fn digital_node(&mut self, node: Unknown, idle: State) {
         if self.nodes.contains_key(&node) {
             return;
         }
         let slot = self.drive(0.0);
         let entry = self.layout.entry(node, node);
         self.names.push(Shown { node, slot, entry });
-        self.nodes.insert(node, self.digital.kernel.add_node());
+        self.nodes.insert(node, self.digital.kernel.add_node(idle));
         self.digital.nodes.push(side::Shown { unknown: node, slot });
     }
 
@@ -270,7 +281,7 @@ impl Builder<'_> {
             Model::Gate(_) => 1,
             Model::Tristate(_) => 2,
             Model::Storage(_) => 4,
-            Model::Pattern(_) => 0,
+            Model::Pattern(_) | Model::Logic(_) | Model::Flop(_) | Model::Stimulus(..) => 0,
         };
         let (inputs, outputs) = instance.ports.split_at(inputs);
         let connect = |builder: &Self, ports: &[Vec<Connection>]| -> SimResult<Vec<_>> {
@@ -353,9 +364,15 @@ impl Builder<'_> {
             let input = self.sense(&instance.name, &format!("in{index}"), input)?;
             let output = self.input(&instance.name, output)?;
             let driver = self.digital.kernel.add_driver(output.node, output.inverted);
-            let thresholds = Thresholds { low, high };
-            let level = Level::Zero;
-            self.digital.adcs.push(Adc { input, driver, thresholds, timing, value: 0.0, level });
+            self.digital.adcs.push(Adc {
+                input: input.into(),
+                driver,
+                scale: Scale::Thresholds(Thresholds { low, high }),
+                timing,
+                drive: None,
+                value: 0.0,
+                held: Held::at(Level::Zero),
+            });
         }
         Ok(())
     }
@@ -392,11 +409,7 @@ impl Builder<'_> {
             self.digital.dacs.push(Dac {
                 inputs: nodes,
                 slot,
-                low,
-                high,
-                undefined,
-                rise,
-                fall,
+                curve: Curve::Slope(Slope { low, high, undefined, rise, fall }),
                 ramp: Ramp::constant(low),
             });
             let name = if outputs.len() == 1 {
@@ -419,8 +432,10 @@ impl Builder<'_> {
                 let index = self.nodes[node];
                 if !self.digital.kernel.is_driven(index) && known.insert(index) {
                     let name = self.layout.name(*node);
+                    let level = self.digital.kernel.state(index).level;
+                    let level = if level == Level::Unknown { "unknown" } else { "0" };
                     let message =
-                        format!("nothing drives the digital node `{name}`, so it stays 0");
+                        format!("nothing drives the digital node `{name}`, so it stays {level}");
                     self.warnings.push((instance.name.clone(), message));
                 }
             }
@@ -436,6 +451,7 @@ impl Builder<'_> {
         let mut batches = Vec::new();
         add(&mut batches, self.names);
         add(&mut batches, self.blocks);
+        add(&mut batches, self.resistances);
         add(&mut batches, self.cells);
         add(&mut batches, self.transfers);
         add(&mut batches, self.noises);

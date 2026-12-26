@@ -23,6 +23,7 @@ export function createKeys(): HTMLDialogElement {
       ["Del", "Delete"],
       [", and .", "Select the part before or after"],
       ["Enter", "Edit the values of the selected part"],
+      ["C", "Show or hide the moving charges"],
       ["?", "All keys of the sheet, and the keys for parts"],
     ]),
     h("h3", {}, "Netlist"),

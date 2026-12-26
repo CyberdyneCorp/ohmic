@@ -6,9 +6,10 @@
 //! linear amplifier spoils a plain limit on the largest voltage: its output
 //! moves far while the junction it listens to hardly moves at all. The steps
 //! to try therefore reach from the largest voltage of all to the largest one
-//! that the matrix depends on.
+//! that the matrix depends on. The derivative of a voltage by time is no voltage: at
+//! 1 MHz it is some million times as large.
 
-use ohmic_device::{Circuit, UnknownKind};
+use ohmic_device::{Circuit, UnknownInfo, UnknownKind};
 
 use crate::evaluate::{Conditions, Evaluation, Solution};
 
@@ -68,6 +69,8 @@ impl MatrixChange {
 pub(crate) struct Curvature {
     /// Whether the matrix changes with each unknown.
     bends: Vec<bool>,
+    /// Which unknowns are voltages.
+    voltages: Vec<bool>,
     center: Evaluation,
 }
 
@@ -89,7 +92,10 @@ impl Curvature {
                 bends[column.index()] |= !same;
             }
         }
-        Self { bends, center: reference }
+        let is_voltage = |info: &UnknownInfo| info.kind == UnknownKind::Voltage;
+        let mut voltages: Vec<bool> = topology.unknowns.iter().map(is_voltage).collect();
+        topology.derivatives.iter().for_each(|(slope, _)| voltages[slope.index()] = false);
+        Self { bends, voltages, center: reference }
     }
 
     /// A derivative of the matrix along `direction`, or `None` if that is zero.
@@ -113,15 +119,15 @@ impl Curvature {
             change
         };
         let largest = |bending: bool, voltage: bool| {
-            let unknowns = circuit.topology.unknowns.iter().zip(&self.bends);
+            let unknowns = self.voltages.iter().zip(&self.bends);
             let sizes = direction.iter().zip(unknowns).skip(1);
             sizes
-                .filter(|(_, (info, bends))| {
-                    (**bends || !bending) && (!voltage || info.kind == UnknownKind::Voltage)
+                .filter(|(_, (is_voltage, bends))| {
+                    (**bends || !bending) && (**is_voltage || !voltage)
                 })
                 .fold(0.0_f64, |largest, (value, _)| largest.max(value.abs()))
         };
-        // Currents count only where there is no voltage.
+        // Currents and the like count only where there is no voltage.
         let either = |bending| match largest(bending, true) {
             0.0 => largest(bending, false),
             volts => volts,

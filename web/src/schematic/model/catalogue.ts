@@ -25,13 +25,21 @@ export type Rule =
   | "points"
   /** Any waveform, as SPICE writes it. */
   | "waveform"
-  /** The name of a model, or nothing. */
-  | "model";
+  /** The name of a model or element, or nothing. */
+  | "model"
+  /** Anything that the simulator reads. */
+  | "text"
+  /** The pins of a block: see `block.ts`. */
+  | "pins";
 
 export interface Parameter extends ParameterDefinition {
   rule: Rule;
   /** May be left empty. */
   optional?: boolean;
+  /** May be left empty while another parameter is not. */
+  unless?: string;
+  /** Used only while there is no own model. */
+  ofCard?: boolean;
   /** Shown and used only while another parameter has this value. */
   when?: { key: string; is: string };
 }
@@ -59,6 +67,7 @@ const DIODE = [pin("anode", 0, 0), pin("cathode", 4, 0)];
 const FLAT: Box = { left: 0, top: -0.8, right: 4, bottom: 0.8 };
 const ROUND: Box = { left: 0, top: -1, right: 4, bottom: 1 };
 const TRANSISTOR: Box = { left: 0, top: -2, right: 3.6, bottom: 2 };
+const FOUR: Box = { left: 0, top: -2, right: 4, bottom: 2 };
 const POINT: Box = { left: -0.4, top: -0.4, right: 0.4, bottom: 0.4 };
 
 const WAVES = ["DC", "sine", "pulse", "pwl", "custom"];
@@ -85,39 +94,46 @@ function sourceParameters(unit: string, value: string): Parameter[] {
   ];
 }
 
+const more = parameter("more", "Other parameters", "", "", "text", { optional: true });
 const model = parameter("model", "Own .model name", "", "", "model", { optional: true });
+
+/** The values of a card that the editor writes, or the name of an own one, and what follows it. */
+const modelled = (card: Parameter[]): Parameter[] => [
+  ...card.map((one) => ({ ...one, ofCard: true })),
+  model,
+  more,
+];
+
 const diodeRest = [
   parameter("rs", "Series resistance", "Ω", "0.5", "not-negative"),
   parameter("cjo", "Capacitance at 0 V", "F", "4p", "not-negative"),
   parameter("tt", "Transit time", "s", "10n", "not-negative"),
-  model,
 ];
-const bipolar = [
+const bipolar = modelled([
   parameter("bf", "Current gain", "", "200"),
   parameter("is", "Saturation current", "A", "10f"),
   parameter("vaf", "Early voltage", "V", "80"),
   parameter("cje", "Emitter capacitance", "F", "8p", "not-negative"),
   parameter("cjc", "Collector capacitance", "F", "4p", "not-negative"),
   parameter("tf", "Transit time", "s", "400p", "not-negative"),
-  model,
-];
+]);
 const mosfet = (threshold: string, kp: string) => [
-  parameter("w", "Channel width", "m", "100u"),
-  parameter("l", "Channel length", "m", "1u"),
+  parameter("w", "Channel width", "m", "100u", "positive", { unless: "model" }),
+  parameter("l", "Channel length", "m", "1u", "positive", { unless: "model" }),
+  ...modelled([
   parameter("vto", "Threshold voltage", "V", threshold, "number"),
   parameter("kp", "Transconductance", "A/V²", kp),
   parameter("lambda", "Channel modulation", "1/V", "0.02", "not-negative"),
   parameter("cgo", "Gate overlap", "F/m", "300p", "not-negative"),
-  model,
+  ]),
 ];
-const jfet = [
+const jfet = modelled([
   parameter("vto", "Pinch-off voltage", "V", "-2", "number"),
   parameter("beta", "Transconductance", "A/V²", "1m"),
   parameter("lambda", "Channel modulation", "1/V", "0.01", "not-negative"),
   parameter("cgs", "Gate-source capacitance", "F", "4p", "not-negative"),
   parameter("cgd", "Gate-drain capacitance", "F", "2p", "not-negative"),
-  model,
-];
+]);
 
 type Shape = Pick<Definition, "pins" | "parameters" | "body"> & { rotation?: Rotation };
 
@@ -155,7 +171,10 @@ const WIRING = [
 const PASSIVE = [
   define("resistor", "passive", "Resistor", "R", {
     pins: TWO,
-    parameters: [parameter("value", "Resistance", "Ω", "1k", "not-negative")],
+    parameters: [
+      parameter("value", "Resistance", "Ω", "1k", "not-negative", { unless: "more" }),
+      more,
+    ],
     body: FLAT,
   }),
   define("potentiometer", "passive", "Potentiometer", "RV", {
@@ -169,16 +188,18 @@ const PASSIVE = [
   define("capacitor", "passive", "Capacitor", "C", {
     pins: TWO,
     parameters: [
-      parameter("value", "Capacitance", "F", "100n"),
+      parameter("value", "Capacitance", "F", "100n", "positive", { unless: "more" }),
       parameter("ic", "Initial voltage", "V", "", "number", { optional: true }),
+      more,
     ],
     body: FLAT,
   }),
   define("inductor", "passive", "Inductor", "L", {
     pins: TWO,
     parameters: [
-      parameter("value", "Inductance", "H", "1m"),
+      parameter("value", "Inductance", "H", "1m", "positive", { unless: "more" }),
       parameter("ic", "Initial current", "A", "", "number", { optional: true }),
+      more,
     ],
     body: FLAT,
   }),
@@ -188,17 +209,19 @@ const PASSIVE = [
       parameter("primary", "Primary", "H", "10m"),
       parameter("secondary", "Secondary", "H", "10m"),
       parameter("coupling", "Coupling, 0 to 1", "", "0.99"),
+      parameter("first", "Name of the primary", "", "", "model", { optional: true }),
+      parameter("second", "Name of the secondary", "", "", "model", { optional: true }),
     ],
     body: { left: 0, top: 0, right: 4, bottom: 4 },
   }),
   define("switch", "passive", "Switch", "S", {
     pins: [pin("a", 0, 0), pin("b", 4, 0), pin("on", 1, 2), pin("ref", 3, 2)],
-    parameters: [
+    parameters: modelled([
       parameter("vt", "Threshold", "V", "2.5", "number"),
       parameter("vh", "Hysteresis", "V", "0.5", "not-negative"),
       parameter("ron", "Resistance when on", "Ω", "10m"),
       parameter("roff", "Resistance when off", "Ω", "10meg"),
-    ],
+    ]),
     body: { left: 0, top: -1, right: 4, bottom: 2 },
   }),
 ];
@@ -221,29 +244,29 @@ const SOURCES = [
 const SEMICONDUCTORS = [
   define("diode", "semiconductors", "Diode", "D", {
     pins: DIODE,
-    parameters: [
+    parameters: modelled([
       parameter("is", "Saturation current", "A", "2.5n"),
       parameter("n", "Emission coefficient", "", "1.75"),
       ...diodeRest,
-    ],
+    ]),
     body: FLAT,
   }),
   define("zener", "semiconductors", "Zener diode", "D", {
     pins: DIODE,
-    parameters: [
+    parameters: modelled([
       parameter("bv", "Zener voltage", "V", "5.1"),
       parameter("ibv", "At a current of", "A", "5m"),
       ...diodeRest,
-    ],
+    ]),
     body: FLAT,
   }),
   define("led", "semiconductors", "LED", "D", {
     pins: DIODE,
-    parameters: [
+    parameters: modelled([
       parameter("vf", "Forward voltage", "V", "2"),
       parameter("if", "At a current of", "A", "20m"),
       ...diodeRest,
-    ],
+    ]),
     body: { left: 0, top: -1.8, right: 4, bottom: 0.8 },
   }),
   define("npn", "semiconductors", "NPN transistor", "Q", {
@@ -265,6 +288,16 @@ const SEMICONDUCTORS = [
     pins: [pin("d", 3, 2), pin("g", 0, 0), pin("s", 3, -2)],
     parameters: mosfet("-1", "40u"),
     body: TRANSISTOR,
+  }),
+  define("nmos-body", "semiconductors", "N-channel MOSFET with a body pin", "M", {
+    pins: [pin("d", 3, -2), pin("g", 0, 0), pin("s", 3, 2), pin("b", 4, 0)],
+    parameters: mosfet("1", "100u"),
+    body: FOUR,
+  }),
+  define("pmos-body", "semiconductors", "P-channel MOSFET with a body pin", "M", {
+    pins: [pin("d", 3, 2), pin("g", 0, 0), pin("s", 3, -2), pin("b", 4, 0)],
+    parameters: mosfet("-1", "40u"),
+    body: FOUR,
   }),
   define("njf", "semiconductors", "N-channel JFET", "J", {
     pins: [pin("d", 3, -2), pin("g", 0, 0), pin("s", 3, 2)],
@@ -293,12 +326,27 @@ const AMPLIFIERS = [
   }),
 ];
 
+const BLOCKS = [
+  define("block", "blocks", "Any other element", "E", {
+    // Those of its first values. `block.ts` gives the real ones.
+    pins: [],
+    parameters: [
+      parameter("statement", "Statement, with $1 for the first pin", "", "$3 $4 $1 $2 10", "text"),
+      parameter("pins", "Pins: left | right | top | bottom", "", "in+ in- | out+ out-", "pins", {
+        optional: true,
+      }),
+    ],
+    body: { left: 0, top: -1, right: 6, bottom: 3 },
+  }),
+];
+
 export const CATALOGUE = [
   ...WIRING,
   ...PASSIVE,
   ...SOURCES,
   ...SEMICONDUCTORS,
   ...AMPLIFIERS,
+  ...BLOCKS,
 ] satisfies ComponentCatalogue;
 
 const byKind = new Map(CATALOGUE.map((definition) => [definition.kind, definition]));

@@ -39,6 +39,7 @@ pub(crate) fn run(
     ratio: Option<f64>,
     run: &mut Run<'_>,
 ) -> SimResult<()> {
+    crate::toolkit::forbid_frequency(circuit, "`.disto`")?;
     let frequencies = frequency::points(sweep, true)?;
     if ratio.is_some_and(|ratio| !(ratio > 0.0 && ratio < 1.0)) {
         let message = "the ratio of the frequencies of `.disto` must lie between 0 and 1";

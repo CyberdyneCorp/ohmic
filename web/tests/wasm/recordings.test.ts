@@ -29,7 +29,7 @@ const MOST_ROWS = 700;
 beforeAll(loadWasm);
 
 /** Keeps what the page shows: the requested signals, in fewer rows and five digits. */
-function thin(name: string, result: SimulationResult): SimulationResult {
+function thin(name: string, { currents: _none, ...result }: SimulationResult): Omit<SimulationResult, "currents"> {
   // The checks only read measurements and single values.
   const shown = result.sets.filter(({ length }) => !name.startsWith("check-") || length === 1);
   const sets = shown.map((set) => {

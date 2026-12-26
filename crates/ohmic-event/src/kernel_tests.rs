@@ -4,6 +4,7 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::model::{Function, Gate, Pattern, Storage, Trigger};
+use crate::primitive::{Action, Command, Drive, Logic, LogicOutput, Signal, Stimulus, Time, Wire};
 
 const NS: f64 = 1e-9;
 
@@ -18,7 +19,7 @@ impl Net {
     fn node(&mut self, name: &str) -> usize {
         self.names.iter().position(|known| known == name).unwrap_or_else(|| {
             self.names.push(name.to_owned());
-            self.kernel.add_node()
+            self.kernel.add_node(State::INITIAL)
         })
     }
 
@@ -281,7 +282,119 @@ fn busy(changes: &[(u32, bool)]) -> Net {
     net.add(gate(Function::Xor, false, timing(0.4, 0.9, true)), "q c l", "x");
     net.add(Model::Tristate(Timing::same(0.7 * NS, true)), "x c", "bus");
     net.add(Model::Tristate(Timing::same(0.3 * NS, false)), "l ~q", "bus");
+    net.add(tristate(switching(1.1, 0.8, 0.3)), "x l", "line");
+    net.add(tristate(switching(0.2, 1.3, f64::INFINITY)), "q c", "line");
     net
+}
+
+/// The delays of an output of `PSpice` in nanoseconds: on, off, and the shortest
+/// pulse that shows.
+fn switching(on: f64, off: f64, narrowest: f64) -> Switching {
+    let (on, off) = (on * NS, off * NS);
+    Switching {
+        rise: on,
+        fall: on,
+        high_to_off: off,
+        low_to_off: off,
+        off_to_high: on,
+        off_to_low: on,
+        inertial: true,
+        narrowest: narrowest * NS,
+    }
+}
+
+/// A buffer of `PSpice` with the inputs `in` and `enable`.
+fn tristate(switching: Switching) -> Model {
+    let drive = Drive { high: 40, low: 41 };
+    let output = LogicOutput { source: Wire::Input(0), drive, switching };
+    Model::Logic(Logic { steps: Vec::new(), outputs: vec![output], enable: Some(1) }.into())
+}
+
+/// Pulses of 1, 3 and 1 ns through a delay of 4 ns.
+#[test]
+fn a_pulse_that_is_a_little_too_short_makes_the_output_unknown() {
+    let pulses =
+        [(0.0, "0s 1s"), (10.0, "1s 1s"), (11.0, "0s 1s"), (20.0, "1s 1s"), (23.0, "0s 1s")];
+    let mut net = Net::default();
+    net.play("a on", &pulses);
+    net.add(tristate(switching(4.0, 4.0, f64::INFINITY)), "a on", "y");
+    net.add(tristate(switching(4.0, 4.0, 2.0)), "a on", "marked");
+    net.add(tristate(switching(0.5, 0.5, 2.0)), "a on", "fast");
+    assert_eq!(net.history("y"), "0s");
+    assert_eq!(net.history("marked"), "0s 2400:Us 2700:0s");
+    assert_eq!(net.history("fast"), "0s 1050:1s 1150:0s 2050:1s 2350:0s");
+}
+
+/// The end of a pulse can arrive before its start, or with it. The output shows
+/// even then that there was one, and goes on with its usual delays.
+#[test]
+fn the_end_of_a_pulse_may_overtake_its_start() {
+    let pulses = [
+        (0.0, "0s 1s"),
+        (10.0, "1s 1s"),
+        (12.0, "0s 1s"),
+        (20.0, "1s 1s"),
+        (23.0, "0s 1s"),
+        (30.0, "1s 1s"),
+        (40.0, "0s 1s"),
+    ];
+    let mut net = Net::default();
+    net.play("a on", &pulses);
+    let slow = Switching { fall: 1.0 * NS, ..switching(4.0, 4.0, 2.0) };
+    net.add(tristate(slow), "a on", "y");
+    assert_eq!(net.history("y"), "0s 1300:Us 1400:0s 2400:Us 2400:0s 3400:1s 4100:0s");
+}
+
+/// Two pulses at an output that is off when it is one. It may be zero at any
+/// time from the first one on, and then has the strength of a zero.
+#[test]
+fn an_unknown_output_is_as_strong_as_the_level_it_may_have() {
+    let pulses = [(0.0, "1s 1s"), (10.0, "0s 1s"), (13.0, "1s 1s"), (16.0, "0s 1s")];
+    let mut net = Net::default();
+    net.play("a on", &pulses);
+    let slow = Switching { rise: 50.0 * NS, fall: 8.0 * NS, ..switching(8.0, 8.0, 2.0) };
+    let output =
+        LogicOutput { source: Wire::Input(0), drive: Drive { high: 0, low: 63 }, switching: slow };
+    let gate = Logic { steps: Vec::new(), outputs: vec![output], enable: Some(1) };
+    net.add(Model::Logic(gate.into()), "a on", "y");
+    assert_eq!(net.history("y"), "Uz 1800:Us 6300:0s");
+}
+
+/// A level that is not known on the way to another one is no pulse, however short
+/// it is. With a delay of 4 ns, all from 30 to 33 ns is one.
+#[test]
+fn the_time_of_a_slow_edge_passes_through() {
+    use Level::{Falling, One, Rising, Unknown, Zero};
+    let edge = [(10.0, Rising), (11.0, One), (20.0, Falling), (22.0, Zero)];
+    let pulse = [(30.0, Rising), (31.0, One), (32.0, Falling), (33.0, Zero)];
+    let lost = [(40.0, One), (42.0, Unknown), (45.0, One)];
+    let commands = [(0.0, Zero)].iter().chain(&edge).chain(&pulse).chain(&lost);
+    let commands = commands.map(|&(time, level)| {
+        Command::Timed(Time::At(time * NS), Action::Set(vec![Signal::Level(level)]))
+    });
+    let stimulus = Stimulus::new(1, commands.collect());
+    let mut net = Net::default();
+    net.add(Model::Stimulus(stimulus.into(), Drive { high: 63, low: 63 }), "", "a");
+    net.play("on", &[(0.0, "1s")]);
+    net.add(tristate(switching(4.0, 4.0, f64::INFINITY)), "a on", "y");
+    assert_eq!(net.history("y"), "0s 1400:Rs 1500:1s 2400:Fs 2600:0s 4400:Us 4900:1s");
+}
+
+/// Two outputs share a bus with a weak pull-up. They overlap from 20 to 25 ns.
+#[test]
+fn a_bus_goes_to_the_strongest_driver() {
+    let mut net = Net::default();
+    net.play("a", &[(0.0, "0s"), (15.0, "1s")]);
+    net.play("one", &[(0.0, "1s"), (10.0, "0s"), (20.0, "1s")]);
+    net.play("two", &[(0.0, "0s"), (25.0, "1s")]);
+    net.play("low", &[(0.0, "0s")]);
+    net.add(tristate(switching(1.0, 2.0, f64::INFINITY)), "a one", "bus");
+    net.add(tristate(switching(1.0, 2.0, f64::INFINITY)), "low two", "bus");
+    assert_eq!(net.history("bus"), "0s 1200:Uz 2100:1s 2600:Us");
+    let bus = net.node("bus");
+    let weak = State { level: Level::One, strength: Strength::Drive(5) };
+    net.kernel.add_fresh_driver(bus, weak);
+    assert_eq!(net.history("bus"), "0s 1200:1r 2100:1s 2600:Us");
 }
 
 /// Every change of every node from now up to `limit`.

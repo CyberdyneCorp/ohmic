@@ -2,12 +2,12 @@
 
 use ohmic_base::SimResult;
 
-use super::temperature::Warmth;
 use crate::dual::Dual;
 use crate::junction::{Depletion, diffusion, exponential};
 use crate::limit;
 use crate::params::Reader;
 use crate::physics::{Heating, critical_voltage, require_potential};
+use crate::warmth::Warmth;
 
 /// Least built-in potential in volts. Self-heating can take the junction to
 /// temperatures where the law for it falls below zero.

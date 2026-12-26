@@ -5,28 +5,40 @@ import { engineering } from "../units";
 import { firstWord, readLines, type Statement, sourceOffset, type Word, words } from "./language/lines";
 import { parseNumber } from "./language/number";
 import { documentSymbols } from "./language/symbols";
-import { findCommand, OPTIONS } from "./reference/commands";
+import { type ReferencePage, referenceAddress } from "./reference/address";
+import { type CommandReference, findCommand, OPTIONS } from "./reference/commands";
 import { findElement, SOURCE_WORDS, WAVEFORMS } from "./reference/elements";
-import { FUNCTIONS } from "./reference/functions";
-import { findModel, findParameter } from "./reference/models";
+import { FUNCTIONS, RANDOM_FUNCTIONS } from "./reference/functions";
+import { CODE_MODELS, findModel, findParameter, type ModelReference } from "./reference/models";
 
 export interface Explanation {
   title: string;
   /** How it is written, or an empty text. */
   syntax: string;
   text: string;
+  /** The page of the documentation about it, if there is one. */
+  address?: string;
 }
+
+const commandPage = ({ group }: CommandReference): ReferencePage =>
+  group === "Analyses" ? "analyses" : "statements";
+
+const modelAddress = (model: ModelReference): string =>
+  referenceAddress(CODE_MODELS.includes(model) ? "code-models" : "models", model.title);
 
 /** What a dot statement or an element is, by its first word. */
 export function explainStatement(keyword: string): Explanation | null {
   if (keyword.startsWith(".")) {
     const command = findCommand(keyword.slice(1));
-    return command
-      ? { title: `.${command.name}`, syntax: command.syntax, text: command.summary }
-      : null;
+    if (!command) return null;
+    const title = `.${command.name}`;
+    const address = referenceAddress(commandPage(command), title);
+    return { title, syntax: command.syntax, text: command.summary, address };
   }
   const element = findElement(keyword);
-  return element ? { title: element.title, syntax: element.syntax, text: element.summary } : null;
+  if (!element) return null;
+  const { title, syntax, summary } = element;
+  return { title, syntax, text: summary, address: referenceAddress("elements", title) };
 }
 
 export interface HoverResult extends Explanation {
@@ -110,24 +122,26 @@ function explainNumber(text: string): Explanation | null {
 
 function explainModelWord(text: string, statement: Statement): Explanation | null {
   const type = words(statement.text)[2]?.text ?? "";
-  const model = findModel(type);
+  const model = findModel(type, statement.text);
   if (!model) return null;
-  if (text === type) return { title: model.title, syntax: `.model name ${type}(...)`, text: "" };
+  const address = modelAddress(model);
+  if (text === type) return { title: model.title, syntax: `.model name ${type}(...)`, text: "", address };
   const parameter = findParameter(model, text);
   if (!parameter) return null;
   const initial = parameter.initial ? `Default ${parameter.initial}.` : "";
-  return { title: parameter.name, syntax: "", text: `${parameter.summary}. ${initial}`.trim() };
+  return { title: parameter.name, syntax: "", text: `${parameter.summary}. ${initial}`.trim(), address };
 }
 
 function explainOption(text: string): Explanation | null {
   const [name, initial, summary] = OPTIONS.find(([known]) => known === text) ?? [];
-  return name ? { title: name, syntax: "", text: `${summary}. Default ${initial}.` } : null;
+  if (!name) return null;
+  return { title: name, syntax: "", text: `${summary}. Default ${initial}.`, address: referenceAddress("options") };
 }
 
 function explainSourceWord(text: string): Explanation | null {
   const [name, syntax = "", summary = ""] =
     [...WAVEFORMS, ...SOURCE_WORDS].find(([known]) => known === text) ?? [];
-  return name ? { title: name, syntax, text: `${summary}.` } : null;
+  return name ? { title: name, syntax, text: `${summary}.`, address: referenceAddress("sources") } : null;
 }
 
 /** Names that the netlist or its files define. */
@@ -147,14 +161,17 @@ function explainName(
     }
   }
   if (keyword.startsWith(".")) return null;
-  const type = all.flatMap(({ scopes }) => scopes.map(({ models }) => models.get(text))).find(Boolean);
-  const title = type && findModel(type)?.title;
-  return title ? { title, syntax: `.model ${text} ${type}(...)`, text: "" } : null;
+  const scope = all.flatMap(({ scopes }) => scopes).find(({ models }) => models.has(text));
+  const type = scope?.models.get(text);
+  const model = type ? findModel(type, scope?.cards.get(text)) : undefined;
+  if (!model) return null;
+  return { title: model.title, syntax: `.model ${text} ${type}(...)`, text: "", address: modelAddress(model) };
 }
 
 function explainFunction(text: string): Explanation | null {
-  const [name, syntax = "", summary = ""] = FUNCTIONS.find(([known]) => known === text) ?? [];
-  return name ? { title: name, syntax, text: `${summary}.` } : null;
+  const [name, syntax = "", summary = ""] =
+    [...FUNCTIONS, ...RANDOM_FUNCTIONS].find(([known]) => known === text) ?? [];
+  return name ? { title: name, syntax, text: `${summary}.`, address: referenceAddress("functions") } : null;
 }
 
 /** The statement at the cursor, also from its continuation lines. */

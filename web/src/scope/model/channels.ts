@@ -30,7 +30,7 @@ export interface Channel {
 
 const FIRST_GAIN: Gain = { automatic: true, perDivision: 1, position: 0 };
 
-/** The requested signals, or some voltages of named nodes that change. */
+/** The requested signals, or some voltages and digital levels of named nodes that change. */
 export function firstChannels({ signals, curves }: Table): Channel[] {
   const requested = signals.filter((signal) => signal.requested);
   // Waves that change tell so within a few points, which matters for large results.
@@ -44,9 +44,11 @@ export function firstChannels({ signals, curves }: Table): Channel[] {
   const useful = lively.length > 0 ? lively : signals;
   const outside = useful.filter(({ name }) => !name.includes("#"));
   const voltages = outside.filter(({ quantity }) => quantity === "voltage");
-  const plenty = voltages.length > 0 ? voltages : outside.length > 0 ? outside : useful;
+  const levels = outside.filter(({ quantity }) => quantity === "logic");
+  const nodes = [...voltages.slice(0, FIRST_CHANNELS), ...levels.slice(0, FIRST_CHANNELS)];
+  const plenty = nodes.length > 0 ? nodes : (outside.length > 0 ? outside : useful).slice(0, FIRST_CHANNELS);
   const chosen =
-    requested.length > 0 ? requested.slice(0, MOST_CHANNELS) : plenty.slice(0, FIRST_CHANNELS);
+    requested.length > 0 ? requested.slice(0, MOST_CHANNELS) : plenty;
   return chosen.reduce<Channel[]>((all, { name }) => added(all, { kind: "signal", name }), []);
 }
 
@@ -103,14 +105,28 @@ export function gainFor([low, high]: Range): Gain {
   }
 }
 
+/** The scale of one of `count` digital signals, which lie below each other from the top. */
+export function laneFor(index: number, count: number): Gain {
+  const perDivision = count <= ROWS / 2.5 ? 0.5 : 1;
+  const pitch = Math.min(ROWS / count, 1.25 / perDivision);
+  // Zero is at the bottom of the lane. A quarter of a division stays free at the top.
+  return { automatic: true, perDivision, position: ROWS / 2 - 0.2 - 1 / perDivision - index * pitch };
+}
+
 /**
  * Scales for the channels that follow their signals. Channels with the same
  * unit share one, so that they can be compared, unless one would become tiny.
+ * Digital signals would hide each other, so each has a lane of its own.
  */
-export function withAutomaticGains(channels: Channel[], curves: readonly Curve[]): Channel[] {
+export function withAutomaticGains(channels: Channel[], { signals, curves }: Table): Channel[] {
   const ranges = new Map(channels.map(({ id, source }) => [id, rangeOf(source, curves)]));
   const unit = ({ source }: Channel) => curves[0]?.values(source)?.unit ?? "";
+  const isLevel = ({ source }: Channel) =>
+    source.kind === "signal" && signals.find(({ name }) => name === source.name)?.quantity === "logic";
+  const lanes = channels.filter((channel) => channel.on && channel.gain.automatic && isLevel(channel));
   return channels.map((channel) => {
+    const lane = lanes.indexOf(channel);
+    if (lane >= 0) return { ...channel, gain: laneFor(lane, lanes.length) };
     const own = ranges.get(channel.id);
     if (!channel.gain.automatic || !own) return channel;
     const shared = channels

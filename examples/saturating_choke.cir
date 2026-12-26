@@ -1,0 +1,19 @@
+Choke that saturates
+* The inductance falls as the current grows: L(i) = 1 mH / (1 + (i/2)^2).
+* Its flux is 2 mWb * atan(i/2), and a constant voltage makes the flux grow
+* evenly. The integral of the power is the energy in the choke.
+*
+* Expected after 200 us at 10 V, when the flux is 2 mWb:
+*   current = 2 tan(1)              = 3.1148 A; without saturation it would be 2 A
+*   energy  = 2 mJ * ln(1 + tan(1)^2) = 2.4625 mJ
+*
+* Try: ohmic run examples/saturating_choke.cir
+
+V1  in  0   10
+L1  in  0   l={1m/(1 + (i(L1)/2)^2)}
+B1  joules 0 v=idt(v(in)*i(L1))
+
+.tran 1u 200u uic
+.meas tran current find i(L1) at=200u
+.meas tran energy  find v(joules) at=200u
+.end

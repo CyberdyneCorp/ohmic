@@ -16,7 +16,7 @@ import {
 } from "./language/symbols";
 import { ANALYSIS_NAMES, COMMANDS, OPTIONS } from "./reference/commands";
 import { ELEMENTS, findElement, SOURCE_WORDS, WAVEFORMS } from "./reference/elements";
-import { CONSTANTS, FUNCTIONS } from "./reference/functions";
+import { CONSTANTS, FUNCTIONS, RANDOM_FUNCTIONS } from "./reference/functions";
 import { findModel, MODELS } from "./reference/models";
 
 export interface Suggestions {
@@ -133,7 +133,7 @@ function expressionWords(known: Known): Completion[] {
   return [
     ...known.parameters(),
     ...[...known.functions()].map((name) => call(name, `${name}(...)`, "Defined by .func")),
-    ...FUNCTIONS.map(([name, syntax, summary]) => call(name, syntax, summary)),
+    ...[...FUNCTIONS, ...RANDOM_FUNCTIONS].map(([name, syntax, summary]) => call(name, syntax, summary)),
     ...CONSTANTS.map(([name, detail]) => ({ label: name, type: "constant", detail })),
     call("v", "v(node)", "Voltage of a node"),
     call("i", "i(source)", "Current of a source or inductor"),
@@ -250,15 +250,15 @@ function stepArguments({ parts }: Before, known: Known): Completion[] {
   return [word("list", "Values one by one")];
 }
 
-function modelArguments({ parts }: Before, known: Known): Completion[] {
+function modelArguments({ text, parts }: Before, known: Known): Completion[] {
   if (parts.length === 1) return [];
   if (parts.length === 2) {
-    return MODELS.flatMap(({ types, title }) =>
+    return MODELS.filter(({ levels }) => !levels).flatMap(({ types, title }) =>
       types.map((type) => ({ label: type, type: "type", detail: title, apply: `${type}(` })),
     );
   }
   if (parts.at(-1)?.text === "=") return known.parameters();
-  const model = findModel(parts[2]?.text ?? "");
+  const model = findModel(parts[2]?.text ?? "", text);
   const given = givenNames(parts);
   const free = model?.parameters.filter((p) => ![p.name, ...p.aliases].some((name) => given.has(name)));
   return (free ?? []).map(({ name, initial, summary }) =>

@@ -14,6 +14,8 @@ export interface ParameterReference {
 
 export interface ModelReference {
   types: string[];
+  /** The values of `level` that select it, when the types have another model without them. */
+  levels?: string[];
   title: string;
   parameters: ParameterReference[];
 }
@@ -27,6 +29,46 @@ function read(text: string): ParameterReference[] {
     return { name, aliases, initial: initial === "-" ? "" : initial, summary: summary.join(" ") };
   });
 }
+
+/** Lines of `name meaning` for the times of a digital device, each with a
+ * minimum, a typical and a largest value. */
+function times(text: string): ParameterReference[] {
+  const values = [["mn", "at least"], ["ty", "typical"], ["mx", "at most"]];
+  return text
+    .trim()
+    .split("\n")
+    .flatMap((line) => {
+      const [name = "", ...summary] = line.trim().split(/\s+/);
+      return values.map(([ending, value]) => ({
+        name: `${name}${ending}`,
+        aliases: [],
+        initial: "",
+        summary: `${summary.join(" ")}, ${value}`,
+      }));
+    });
+}
+
+/** The states of a `dinput` or `doutput` model that are listed. There can be 20. */
+const STATES = 6;
+
+/** The lines once for each number, which replaces the `-` in a name or follows it. */
+function numbered(count: number, text: string, first = 0): string {
+  const lines = text.trim().split("\n");
+  const numbers = Array.from({ length: count }, (_, at) => at + first);
+  return numbers
+    .flatMap((number) => lines.map((line) => line.trim().replace(/^([a-z]+)-?([a-z]*)/, `$1${number}$2`)))
+    .join("\n");
+}
+
+const GATE_TIMES = `
+  tplh Delay from low to high
+  tphl Delay from high to low
+`;
+const PRESET_TIMES = `
+  tppcqlh Delay from preset or clear to an output that goes high
+  tppcqhl Delay from preset or clear to an output that goes low
+  twpcl Shortest preset or clear pulse, which is not checked
+`;
 
 const DIODE = read(`
   is,js 1e-14 Saturation current in amperes
@@ -58,6 +100,10 @@ const DIODE = read(`
   trs,trs1 0 Temperature coefficient of rs
   trs2 0 Quadratic temperature coefficient of rs
   tcv,tbv1 0 Temperature coefficient of bv
+  tbv2 0 Quadratic temperature coefficient of bv
+  tikf 0 Temperature coefficient of ikf
+  ibvl 0 Current at bv of a slower rise before the breakdown
+  nbvl 1 Emission coefficient of that rise
   jtun 0 Tunnelling current
   ntun 30 Emission coefficient of tunnelling
   tnom,tref - Temperature at which the parameters hold
@@ -83,6 +129,14 @@ const BIPOLAR = read(`
   irb 0 Current at which the base resistance is halfway
   re 0 Emitter resistance
   rc 0 Collector resistance
+  rco 0 Resistance of the epitaxial collector, for quasi-saturation; 0 means none
+  vo 10 Voltage at which the current through rco saturates
+  gamma 1e-11 Doping of the epitaxial collector
+  qco 0 Charge of the epitaxial collector
+  quasimod 0 1 lets rco, vo and gamma follow the temperature
+  vg 1.206 Band gap for gamma with quasimod=1
+  cn 2.42 Temperature exponent of rco with quasimod=1; 2.2 for pnp
+  d 0.87 Temperature exponent of the drift velocity with quasimod=1; 0.52 for pnp
   cje 0 Base-emitter capacitance
   vje,pe 0.75 Base-emitter potential
   mje,me 0.33 Base-emitter grading coefficient
@@ -109,6 +163,115 @@ const BIPOLAR = read(`
   af 1 Flicker noise exponent
   tnom,tref - Temperature at which the parameters hold
   level 1 Only 1
+  level 1 1; 4 or 9 is VBIC, which has other parameters
+`);
+
+const VBIC = read(`
+  level 1 4 or 9 for this model
+  is 1e-16 Transport saturation current
+  nf 1 Forward emission coefficient
+  nr 1 Reverse emission coefficient
+  isrr 1 Ratio of the reverse to the forward transport saturation current
+  ibei 1e-18 Ideal base-emitter saturation current
+  nei 1 Emission coefficient of ibei
+  iben 0 Non-ideal base-emitter saturation current
+  nen 2 Emission coefficient of iben
+  wbe 1 Share of the base-emitter junction at the inner base
+  ibci 1e-16 Ideal base-collector saturation current
+  nci 1 Emission coefficient of ibci
+  ibcn 0 Non-ideal base-collector saturation current
+  ncn 2 Emission coefficient of ibcn
+  vef 0 Forward Early voltage; 0 means none
+  ver 0 Reverse Early voltage; 0 means none
+  ikf 0 Knee of high forward current; 0 means none
+  ikr 0 Knee of high reverse current; 0 means none
+  nkf 0.5 Exponent of the high current knee
+  qbm 0 Base charge: 0 as in VBIC, 1 as in Gummel-Poon
+  rcx 0 Outer collector resistance
+  rci 0 Epitaxial collector resistance
+  vo,v0 0 Voltage at which the drift in the collector saturates; 0 means never
+  gamm 0 Doping of the epitaxial collector
+  hrcf 1 Factor of the epitaxial current at high voltages
+  qco,qc0 0 Charge of the epitaxial collector
+  rbx 0 Outer base resistance
+  rbi 0 Inner base resistance
+  re 0 Emitter resistance
+  rs 0 Substrate resistance
+  rbp 0 Base resistance of the parasitic transistor
+  isp 0 Transport saturation current of the parasitic transistor
+  wsp 1 Share of isp that the outer base controls
+  nfp 1 Emission coefficient of isp
+  ibeip 0 Ideal parasitic base-emitter saturation current
+  ibenp 0 Non-ideal parasitic base-emitter saturation current
+  ibcip 0 Ideal parasitic base-collector saturation current
+  ncip 1 Emission coefficient of ibcip
+  ibcnp 0 Non-ideal parasitic base-collector saturation current
+  ncnp 2 Emission coefficient of ibcnp
+  ikp 0 Knee of high parasitic current; 0 means none
+  avc1 0 First avalanche parameter, in 1/V; 0 means no avalanche
+  avc2 0 Second avalanche parameter
+  vbbe 0 Breakdown voltage of the base-emitter junction; 0 means none
+  nbbe 1 Emission coefficient of that breakdown
+  ibbe 1u Current at vbbe
+  cje 0 Base-emitter capacitance
+  pe 0.75 Base-emitter potential
+  me 0.33 Base-emitter grading coefficient
+  aje -0.5 Smoothness of the base-emitter capacitance; a line above fc unless positive
+  cjc 0 Base-collector capacitance
+  pc 0.75 Base-collector potential
+  mc 0.33 Base-collector grading coefficient
+  ajc -0.5 Smoothness of the base-collector capacitance
+  cjep 0 Outer base-collector capacitance
+  cjcp 0 Substrate capacitance
+  ps 0.75 Substrate potential
+  ms 0.33 Substrate grading coefficient
+  ajs -0.5 Smoothness of the substrate capacitance
+  fc 0.9 Where the forward capacitance bends
+  cbeo,cbe0 0 Fixed base-emitter capacitance
+  cbco,cbc0 0 Fixed base-collector capacitance
+  ccso 0 Fixed collector-substrate capacitance
+  tf 0 Forward transit time
+  qtf 0 How tf depends on the width of the base
+  xtf 0 How tf depends on bias
+  vtf 0 Voltage at which tf changes; 0 means none
+  itf 0 Current at which tf changes
+  tr 0 Reverse transit time
+  td 0 Delay of the forward current, for excess phase
+  rth 0 Thermal resistance in K/W; it needs the fifth node
+  cth 0 Thermal capacitance in J/K
+  selft 1 0 turns off self-heating
+  kfn 0 Flicker noise coefficient
+  afn 1 Flicker noise exponent of the current
+  bfn 1 Flicker noise exponent of the frequency
+  tnom,tref - Temperature at which the parameters hold
+  dtemp 0 Kelvin above the temperature of the circuit
+  ea 1.12 Activation energy of is in electronvolts
+  eap 1.12 Activation energy of isp
+  eaie 1.12 Activation energy of ibei
+  eaic 1.12 Activation energy of ibci and ibeip
+  eais 1.12 Activation energy of ibcip
+  eane 1.12 Activation energy of iben
+  eanc 1.12 Activation energy of ibcn and ibenp
+  eans 1.12 Activation energy of ibcnp
+  dear 0 Activation energy of isrr
+  xis 3 Temperature exponent of is
+  xii 3 Temperature exponent of the ideal base currents
+  xin 3 Temperature exponent of the non-ideal base currents
+  xisr 0 Temperature exponent of isrr
+  xikf 0 Temperature exponent of ikf
+  xvo,xv0 0 Temperature exponent of vo
+  xrcx,xrc 0 Temperature exponent of rcx
+  xrci 0 Temperature exponent of rci
+  xrbx,xrb 0 Temperature exponent of rbx
+  xrbi 0 Temperature exponent of rbi
+  xre 0 Temperature exponent of re
+  xrs 0 Temperature exponent of rs
+  xrbp 0 Temperature exponent of rbp
+  tnf 0 Temperature coefficient of nf and nr
+  tavc 0 Temperature coefficient of avc2
+  tvbbe1 0 Linear temperature coefficient of vbbe
+  tvbbe2 0 Quadratic temperature coefficient of vbbe
+  tnbbe 0 Temperature coefficient of nbbe
 `);
 
 const JFET = read(`
@@ -131,7 +294,49 @@ const JFET = read(`
   kf 0 Flicker noise coefficient
   af 1 Flicker noise exponent
   tnom - Temperature at which the parameters hold
-  level 1 Only 1
+  level 1 1; 2 is the model of Parker and Skellern, which has other parameters
+`);
+
+const PARKER = read(`
+  level 1 2 for this model
+  vto,vt0 -2 Threshold voltage
+  beta 1e-4 Transconductance factor
+  lambda 0 Channel length modulation in 1/V
+  q 2 Power law of the saturated current, at least 1
+  p 2 Power law of the resistive region
+  vst 0 Width of the exponential region below threshold; 0 means none
+  mvst 0 How vst grows with the drain voltage, in 1/V
+  xi 1000 Saturation voltage factor
+  mxi 0 How the saturation voltage changes with the gate voltage
+  z 1 How gradually the current saturates
+  lfgam 0 Feedback of the drain when it changes slowly
+  lfg1 0 How the gate voltage changes lfgam
+  lfg2 0 How the drain voltage changes lfgam
+  hfgam - Feedback of the drain for fast changes; as lfgam if not given
+  hfg1 0 How the gate voltage changes hfgam
+  hfg2 0 How the drain voltage changes hfgam
+  hfeta 0 Feedback of the gate for fast changes
+  hfe1 0 How the drain voltage changes hfeta
+  hfe2 0 How the gate voltage changes hfeta
+  taug 0 Relaxation time of the feedback
+  delta 0 Loss of current by the power, in 1/W
+  taud 0 Relaxation time of that loss
+  vbi,pb 1 Gate junction potential
+  is 1e-14 Gate saturation current
+  n 1 Gate emission coefficient
+  ibd 0 Breakdown current of the gate
+  vbd 1 Breakdown potential of the gate
+  cgs 0 Gate-source capacitance
+  cgd 0 Gate-drain capacitance
+  cds 0 Drain-source capacitance
+  acgam 0 How the drain voltage moves the gate charge
+  xc 0 Share of the gate capacitance left after pinch-off
+  fc 0.5 Where the forward capacitance becomes a line
+  rd 0 Drain resistance
+  rs 0 Source resistance
+  kf 0 Flicker noise coefficient
+  af 1 Flicker noise exponent
+  tnom - Temperature at which the parameters hold
 `);
 
 const MESFET = read(`
@@ -204,8 +409,58 @@ const MOSFET = read(`
   af 1 Flicker noise exponent
   nlev 2 Which noise equations hold, 0 to 3
   tnom - Temperature at which the parameters hold
-  level 1 Shichman-Hodges, 2 geometry-based, 3 semi-empirical; 8 or 49 is BSIM3, 14 or 54 is BSIM4; their other parameters are not listed here
+  level 1 Shichman-Hodges, 2 geometry-based, 3 or 9 semi-empirical, 6 Sakurai-Newton; 8 or 49 is BSIM3, 14 or 54 is BSIM4; their other parameters are not listed here
   version - Version of the BSIM equations, such as 3.3 or 4.8
+`);
+
+const POWER_LAW = read(`
+  level 1 6 for this model
+  vto,vt0 - Threshold voltage
+  kc 5e-5 Saturation current of a square channel at 1 V above the threshold; from uo and tox if there is a tox
+  nc 1 Exponent of the saturation current
+  kv 2 Saturation voltage at 1 V above the threshold
+  nv 0.5 Exponent of the saturation voltage
+  gamma - Body effect in square root of V
+  phi - Surface potential in volts
+  gamma1 0 Threshold per volt between source and bulk
+  sigma 0 Loss of threshold per volt of the drain
+  lambda 0 Slope of the current with the drain voltage in 1/V
+  lambda0 - The same; it counts before lambda
+  lambda1 0 Added to that slope per volt between source and bulk
+  tox - Oxide thickness in metres; gates have no capacitance without it
+  uo,u0 600 Mobility in cm²/Vs
+  nsub - Substrate doping per cm³
+  nss 0 Surface states per cm²
+  tpg 1 Gate material: 1, 0 or -1
+  ld 0 Lateral diffusion in metres
+  wd 0 Lateral diffusion at each side of the width
+  rd - Drain resistance
+  rs - Source resistance
+  rsh - Sheet resistance of drain and source
+  rg 0 Gate resistance
+  rb 0 Bulk resistance
+  rds 0 Resistance beside the channel; 0 means none
+  is 1e-14 Bulk junction saturation current
+  js 0 Bulk junction current per m²
+  jssw 0 Sidewall junction current per metre
+  n 1 Emission coefficient of the bulk junctions
+  tt 0 Transit time of the bulk junctions
+  cbd - Bulk-drain capacitance
+  cbs - Bulk-source capacitance
+  cj 0 Bulk junction capacitance per m²
+  mj 0.5 Grading coefficient of cj
+  cjsw 0 Sidewall capacitance per metre
+  mjsw 0.5 Grading coefficient of cjsw
+  pb 0.8 Bulk junction potential
+  pbsw - Potential of the sidewall; pb by default
+  cgso 0 Gate-source overlap capacitance per metre
+  cgdo 0 Gate-drain overlap capacitance per metre
+  cgbo 0 Gate-bulk overlap capacitance per metre
+  fc 0.5 Where the forward capacitance becomes a line
+  kf 0 Flicker noise coefficient
+  af 1 Flicker noise exponent
+  nlev 2 Which flicker noise equation holds, 0 to 2
+  tnom - Temperature at which the parameters hold
 `);
 
 const POWER_MOSFET = read(`
@@ -276,12 +531,16 @@ const STORAGE = `
   fall_delay 1n Further delay to 0
 `;
 
-export const MODELS: readonly ModelReference[] = [
+/** Models of elements with a letter of their own. */
+export const DEVICE_MODELS: readonly ModelReference[] = [
   { types: ["d"], title: "Junction diode", parameters: DIODE },
   { types: ["npn", "pnp"], title: "Bipolar transistor, Gummel-Poon", parameters: BIPOLAR },
+  { types: ["npn", "pnp"], levels: ["4", "9"], title: "Bipolar transistor, VBIC", parameters: VBIC },
   { types: ["njf", "pjf"], title: "JFET, Shichman-Hodges", parameters: JFET },
+  { types: ["njf", "pjf"], levels: ["2"], title: "JFET, Parker-Skellern", parameters: PARKER },
   { types: ["nmf", "pmf"], title: "MESFET, Statz", parameters: MESFET },
-  { types: ["nmos", "pmos"], title: "MOSFET, levels 1 to 3", parameters: MOSFET },
+  { types: ["nmos", "pmos"], title: "MOSFET, levels 1 to 3 and 9", parameters: MOSFET },
+  { types: ["nmos", "pmos"], levels: ["6"], title: "MOSFET, Sakurai-Newton", parameters: POWER_LAW },
   { types: ["vdmos", "vdmosn", "vdmosp"], title: "Vertical power MOSFET", parameters: POWER_MOSFET },
   {
     types: ["sw"],
@@ -368,6 +627,99 @@ export const MODELS: readonly ModelReference[] = [
       rsperl 0 Series resistance of the diodes per metre
     `),
   },
+  { types: ["ugate"], title: "Delays of digital gates of PSpice", parameters: times(GATE_TIMES) },
+  {
+    types: ["utgate"],
+    title: "Delays of tristate gates of PSpice",
+    parameters: times(`${GATE_TIMES.trimEnd()}
+      tphz Delay from high to off
+      tplz Delay from low to off
+      tpzh Delay from off to high
+      tpzl Delay from off to low
+    `),
+  },
+  {
+    types: ["ueff"],
+    title: "Delays of flip-flops of PSpice",
+    parameters: times(`
+      tpclkqlh Delay from the clock to an output that goes high
+      tpclkqhl Delay from the clock to an output that goes low
+      ${PRESET_TIMES.trim()}
+      tsudclk Setup time of the data, which is not checked
+      thdclk Hold time of the data, which is not checked
+      tsupcclkh Setup time of preset and clear, which is not checked
+      twclkl Shortest low clock, which is not checked
+      twclkh Shortest high clock, which is not checked
+      tsuceclk Setup time of the clock enable, which is not checked
+      thceclk Hold time of the clock enable, which is not checked
+    `),
+  },
+  {
+    types: ["ugff"],
+    title: "Delays of latches of PSpice",
+    parameters: times(`
+      tpdqlh Delay from the data to an output that goes high
+      tpdqhl Delay from the data to an output that goes low
+      tpgqlh Delay from the gate to an output that goes high
+      tpgqhl Delay from the gate to an output that goes low
+      ${PRESET_TIMES.trim()}
+      tsudg Setup time of the data, which is not checked
+      thdg Hold time of the data, which is not checked
+      tsupcgh Setup time of preset and clear, which is not checked
+      twgh Shortest high gate, which is not checked
+    `),
+  },
+  { types: ["udly"], title: "Delay of a digital delay line of PSpice", parameters: times("dly Delay") },
+  {
+    types: ["uio"],
+    title: "Inputs and outputs of digital devices of PSpice",
+    parameters: read(`
+      drvh 50 Output resistance when high; a lower one wins on a shared node
+      drvl 50 Output resistance when low
+      drvz 250k Output resistance when off, on an analog node
+      inld 0 Capacitance of an input
+      outld 0 Capacitance of an output
+      tpwrt - Shortest pulse that makes an output unknown; as the delay by default
+      ${numbered(4, `
+        atod atoddefault Subcircuit at an input on an analog node, for this interface level
+        dtoa dtoadefault Subcircuit at an output on an analog node, for this interface level
+        tswlh 0 Time that a rising output needs in the subcircuit; its delay is as much shorter
+        tswhl 0 The same for a falling output
+      `, 1)}
+      digpower digifpwr Subcircuit of the supply
+      inr 30k Resistance of an input, for nodes that store charge
+      tstoremn 1m Storage time from which on a node stores charge, which is not simulated
+    `),
+  },
+  {
+    types: ["dinput"],
+    title: "Digital input of PSpice: from a digital to an analog node",
+    parameters: read(`
+      clo 0 Capacitance to the low node
+      chi 0 Capacitance to the high node
+      ${numbered(STATES, `
+        s-name - Name of the state: 0, 1, X, R, F or Z
+        s-tsw 0 Time to reach the resistances of the state
+        s-rlo - Resistance to the low node
+        s-rhi - Resistance to the high node
+      `)}
+    `),
+  },
+  {
+    types: ["doutput"],
+    title: "Digital output of PSpice: from an analog to a digital node",
+    parameters: read(`
+      rload - Resistance between the nodes; 1/gmin by default
+      cload 0 Capacitance between the nodes
+      timestep 1n Accuracy of the times at which the state changes
+      sxname - State outside of all ranges; the nearest one by default
+      ${numbered(STATES, `
+        s-name - Name of the state: 0, 1, X, R, F or Z
+        s-vlo - Lowest voltage of the state
+        s-vhi - Highest voltage of the state
+      `)}
+    `),
+  },
   {
     types: ["r", "res"],
     title: "Resistor",
@@ -413,6 +765,10 @@ export const MODELS: readonly ModelReference[] = [
       tnom,tref - Temperature at which the parameters hold
     `),
   },
+];
+
+/** Models of `A` elements. */
+export const CODE_MODELS: readonly ModelReference[] = [
   {
     types: ["d_buffer", "d_inverter", "d_and", "d_nand", "d_or", "d_nor", "d_xor", "d_xnor"],
     title: "Digital gate",
@@ -778,10 +1134,20 @@ export const MODELS: readonly ModelReference[] = [
   },
 ];
 
-const BY_TYPE = new Map(MODELS.flatMap((model) => model.types.map((type) => [type, model] as const)));
+export const MODELS: readonly ModelReference[] = [...DEVICE_MODELS, ...CODE_MODELS];
 
-export function findModel(type: string): ModelReference | undefined {
-  return BY_TYPE.get(type.toLowerCase());
+/** By the type, followed by the level where that matters. */
+const BY_TYPE = new Map(
+  MODELS.flatMap((model) =>
+    model.types.flatMap((type) => (model.levels ?? [""]).map((level) => [`${type} ${level}`, model] as const)),
+  ),
+);
+
+/** The model of a type. `card` is the text of a `.model` statement, whose level can select another one. */
+export function findModel(type: string, card = ""): ModelReference | undefined {
+  const known = type.toLowerCase();
+  const level = /\blevel\s*=\s*(\d+)/i.exec(card)?.[1];
+  return BY_TYPE.get(`${known} ${level}`) ?? BY_TYPE.get(`${known} `);
 }
 
 export function findParameter(model: ModelReference, name: string): ParameterReference | undefined {

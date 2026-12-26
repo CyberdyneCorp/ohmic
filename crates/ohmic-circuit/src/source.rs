@@ -109,7 +109,9 @@ impl Sources {
     pub(crate) fn shows_results(&self) -> bool {
         const SHOWING: [&str; 8] =
             [".print", ".plot", ".meas", ".measure", ".four", ".fourier", ".op", ".tf"];
-        self.cards().any(|card| SHOWING.contains(&card.keyword().as_str()))
+        let is_showing = |keyword: &str| SHOWING.contains(&keyword);
+        // `.print/dgtlchg` of PSpice is a `.print`.
+        self.cards().any(|card| card.keyword().split('/').next().is_some_and(is_showing))
     }
 }
 
