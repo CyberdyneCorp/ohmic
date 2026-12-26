@@ -269,6 +269,9 @@ a power in watts. Without this node there is no self-heating, which gives a warn
 [thermal runaway](accuracy.md#thermal-runaway) of a power MOSFET can happen here, too. The example `examples/hot_bipolar.cir`
 compares a transistor with and without self-heating.
 
+Give `avc2` together with `avc1`. Without it the avalanche has a gain of about `avc1` times the reverse voltage of the junction;
+above a gain of one a circuit can have several solutions, of which one is reported.
+
 `vrt`, the depletion of the whole collector, is an error unless it is zero. `ebbe`, which follows from `vbbe` and `nbbe`, `vers`,
 `vref` and ratings such as `bvce` have no effect and give a warning; `vers=1.2` does not.
 
