@@ -1,11 +1,12 @@
 # Learn SPICE
 
-This course starts from nothing and ends with you simulating your own circuits. It has 16 short lessons, and every
-circuit in them runs on the page. You need to know what voltage, current and resistance are, and no more.
+This course starts from nothing and ends with you simulating your own circuits. It has 16 short lessons, and the
+circuits in them run on the page, except for the two scripts of lesson 15. You need to know what voltage, current and
+resistance are, and no more.
 
 ## How a lesson works
 
-Each lesson has a goal, a circuit, something to look at, something to change, and a question at the end with its
+Most lessons have a goal, a circuit, something to look at, something to change, and a question at the end with its
 answer folded away.
 
 - **Run** below a netlist simulates it and shows the result there. The simulator runs in your browser, and nothing is
