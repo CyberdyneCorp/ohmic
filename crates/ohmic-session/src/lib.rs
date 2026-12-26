@@ -24,6 +24,16 @@
 mod documentation {
     #[doc = include_str!("../../../docs/library/README.md")]
     mod readme {}
+    #[doc = include_str!("../../../docs/library/devices.md")]
+    mod devices {}
+    #[doc = include_str!("../../../docs/library/files.md")]
+    mod files {}
+    #[doc = include_str!("../../../docs/library/loading.md")]
+    mod loading {}
+    #[doc = include_str!("../../../docs/library/running.md")]
+    mod running {}
+    #[doc = include_str!("../../../docs/library/sweeps.md")]
+    mod sweeps {}
 }
 
 mod batch;

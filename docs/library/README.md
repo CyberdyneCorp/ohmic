@@ -3,6 +3,9 @@
 Ohmic is made of Rust crates, and its command line program is only one user of them. Your own program can load a netlist, run
 it and read the results as numbers.
 
+A **netlist** is the text that describes a circuit. If you have never written one, start with the
+[tutorial](../tutorial/README.md).
+
 ## Add it to a project
 
 The crates are not on crates.io. Take them from the repository:
@@ -11,10 +14,28 @@ The crates are not on crates.io. Take them from the repository:
 [dependencies]
 ohmic-base = { git = "https://github.com/CyberdyneCorp/ohmic" }
 ohmic-session = { git = "https://github.com/CyberdyneCorp/ohmic" }
+ohmic-results = { git = "https://github.com/CyberdyneCorp/ohmic" }
 ```
 
-They need Rust 1.88 or later. The interface is young and may change with every version, so name a commit with
-`rev = "..."` in a project that must keep building.
+They need Rust 1.88 or later, and neither a C compiler nor other libraries. The interface is young and may change with every
+version, so name a commit with `rev = "..."`, the same one for each crate, in a project that must keep building.
+
+Simulations are many times slower in a debug build. Use `cargo run --release` for anything but small circuits.
+
+## Which crate to use
+
+| You want to | Crate |
+| --- | --- |
+| Load, run and sweep netlists | `ohmic-session`. Start here |
+| Stop a simulation, handle errors and messages | `ohmic-base` |
+| Read waveforms by name, write and read files | `ohmic-results` |
+| Write a [device model](devices.md) | `ohmic-device`, and `ohmic-models` for its tools |
+| Run `.control` [scripts](../guide/scripts.md) | `ohmic-control` |
+| Put the [HTTP server](../guide/server.md) into your program | `ohmic-server` |
+| Load [compiled Verilog-A models](../guide/compiled-models.md) | `ohmic-osdi`, which contains `unsafe` code |
+
+The other crates do the work behind these: `ohmic-syntax` reads text, `ohmic-circuit` makes a circuit of it, `ohmic-engine` and
+`ohmic-rf` solve it, and `ohmic-measure` takes the measurements. You rarely name them yourself.
 
 ## A first program
 
@@ -56,9 +77,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   single one without a sweep.
 - `CancelToken` can stop a simulation from another thread.
 
+Every program on these pages is complete. The tests of Ohmic compile and run each one, so the numbers after `assert` are
+results of this version.
+
 ## Pages
 
-- [API](https://cyberdynecorp.github.io/ohmic/docs/library/api/): every public type and function of the crates.
+1. [Loading netlists](loading.md): from text, files or memory, with parameters, limits and messages
+2. [Running and reading results](running.md): waveforms, measurements, warnings, errors, progress and stopping
+3. [Sweeps](sweeps.md): many variants of a circuit, on several cores
+4. [Result files](files.md): CSV, raw files and Touchstone
+5. [Your own device model](devices.md): equations of a new part, written in Rust
+6. [Python and other languages](other-languages.md): the command line and the HTTP server
+7. [Your own web page](web-pages.md): the WebAssembly module
+8. [API](https://cyberdynecorp.github.io/ohmic/docs/library/api/): every public type and function of the crates
 
-Programs in other languages can use the [simulation server](../guide/server.md) over HTTP, or start the
-[command line program](../guide/command-line.md) with `--json`. There is no interface for C or Python yet.
+## What is missing
+
+- There is no package for Python, and no interface for C or C++. [Other languages](other-languages.md) start the program or use the
+  server.
+- There is no builder for circuits. A program that makes circuits writes netlist text, as with `format!`.
+- One simulation in the time domain runs on one thread, except for parts of `.pss` and `.hb`. Several cores help with
+  [sweeps](sweeps.md).
