@@ -354,3 +354,32 @@ test("turning the currents on runs the circuit once more if they are missing", a
   await pause();
   expect(simulator.run.mock.calls.length).toBe(runs + 1);
 });
+
+test("a long simulation does not run again by itself for the currents", async () => {
+  answer = { ...(await loadFixture("rc-step")), status: "done" };
+  bench.open({ kind: "schematic", schematic: drawing });
+  currentsButton().click();
+  isSlow = true;
+  bench.run();
+  await vi.advanceTimersByTimeAsync(3000);
+  finish();
+  await pause();
+  const runs = simulator.run.mock.calls.length;
+  currentsButton().click();
+  await pause();
+  expect(simulator.run.mock.calls.length).toBe(runs);
+  expect(part("sch-flow-bar").textContent).toContain("Run the circuit to see them");
+});
+
+test("the drawing no longer says that the netlist is another one when it is not", async () => {
+  bench.open({ kind: "schematic", schematic: drawing });
+  bench.setLive(false);
+  const own = text().value;
+  type(`${own}* mine`);
+  expect(part("sch-flow-bar").textContent).toContain("does not come from this drawing");
+  type(own);
+  expect(part("sch-flow-bar").textContent).not.toContain("does not come from this drawing");
+  type(`${own}* mine`);
+  press("Use the drawing");
+  expect(part("sch-flow-bar").textContent).toContain("Run the circuit to see its currents.");
+});

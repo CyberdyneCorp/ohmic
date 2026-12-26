@@ -69,6 +69,8 @@ class Workbench implements WorkbenchHandle {
   #isRunning = false;
   /** Whether the last simulation was asked for the currents of the drawing. */
   #hasCurrents = false;
+  /** Whether the drawing was told that the netlist is another one. */
+  #isApart = false;
   #result: SimulationResult | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #limit: ReturnType<typeof setTimeout> | null = null;
@@ -199,6 +201,7 @@ class Workbench implements WorkbenchHandle {
     this.#follows = true;
     this.#isEdited = false;
     this.#setNetlist({ text, files });
+    this.#showCurrents();
   }
 
   #setNetlist(netlist: NetlistDocument): void {
@@ -327,13 +330,20 @@ class Workbench implements WorkbenchHandle {
 
   /** Moves charges in the drawing, while the last result is one of it. */
   #showCurrents(): void {
-    if (!this.#follows) return this.#schematic.showCurrents(null, BY_HAND);
+    const wasApart = this.#isApart;
+    this.#isApart = !this.#follows;
+    if (this.#isApart) return this.#schematic.showCurrents(null, BY_HAND);
+    if (wasApart) this.#schematic.showCurrents(null);
     const result = this.#result;
     if (!result || this.#isRunning || this.#ran !== this.#version) return;
     this.#schematic.showCurrents(result);
     const isMissing = this.#schematic.wantsCurrents() && !this.#hasCurrents;
     const isMoving = result.analyses.some(({ name }) => name === "tran" || name === "op");
-    if (isMissing && isMoving && result.status === "done") this.#start(true);
+    if (!isMissing || !isMoving || result.status !== "done") return;
+    // A long simulation is not worth losing: it starts again only with Run.
+    if (!this.#live.isQuick(performance.now())) return;
+    this.#schematic.showCurrents(null, "Waiting for the currents.");
+    this.#start(true);
   }
 
   #say(status: BenchStatus): void {

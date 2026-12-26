@@ -274,9 +274,10 @@ class SchematicEditor implements SchematicHandle {
   #createFlow(): Flow {
     const flow = new Flow(this.#canvas.viewport, () => this.#canvas.size, {
       turned: (isOn) => {
-        this.#news.textContent = isOn ? flow.reason : "";
-        this.#toolbar.refresh();
+        // Whoever listens may give another reason.
         this.#events.emit("currents", { wanted: isOn });
+        this.#news.textContent = flow.reason;
+        this.#toolbar.refresh();
       },
       values: () => this.#showValues(),
       time: (time) => this.#events.emit("time", { time }),
@@ -418,7 +419,7 @@ class SchematicEditor implements SchematicHandle {
     this.#flow.setMoved(isDragged);
     const values = this.#operating.length > 0 ? this.#operating : this.#probed;
     this.#canvas.draw(circuit, problems, session.selection, values);
-    if (this.#isTimed && !isDragged) this.#canvas.writeValues(this.#flow.valueOf);
+    if (this.#isTimed) this.#canvas.writeValues(this.#flow.valueOf);
     const { tool } = session;
     const isSeen = this.#pointer.isOver || this.#byKeyboard;
     this.#canvas.drawOverlay({
