@@ -14,6 +14,7 @@
     "dev": "vite",
     "check": "tsc",
     "build": "npm run wasm && npm run licences && npm run check && vite build",
+    "api": "node --experimental-strip-types --no-warnings scripts/api.ts",
     "preview": "vite preview",
     "test": "vitest run --project unit",
     "test:watch": "vitest --project unit",
@@ -41,6 +42,7 @@
     "@types/node": "22.20.8",
     "binaryen": "134.0.0",
     "happy-dom": "21.0.4",
+    "marked": "18.4.4",
     "typescript": "7.1.2",
     "vite": "8.4.6",
     "vitest": "5.1.2"

@@ -1,0 +1,170 @@
+/** Turns one Markdown file into the text of a page, its headings, and what the search knows about it. */
+
+import { Marked, type Token, type Tokens } from "marked";
+import { slugger } from "../../src/docs/slug.ts";
+import { encodeCircuit } from "../../src/site/simulator/link.ts";
+import { escape } from "../html.ts";
+import { BASE } from "./address.ts";
+import { codeHtml, isShell, netlistHtml } from "./highlight.ts";
+
+export interface Heading {
+  depth: number;
+  text: string;
+  anchor: string;
+}
+
+/** The text below one heading, for the search. */
+export interface Section {
+  /** Empty for the text above the first heading that is not the title. */
+  heading: string;
+  anchor: string;
+  text: string;
+}
+
+export interface Content {
+  title: string;
+  html: string;
+  headings: Heading[];
+  sections: Section[];
+  /** The first paragraph. */
+  summary: string;
+}
+
+/** Knows where links lead, and reads pictures. */
+export interface Surroundings {
+  /** The address for the `href` of a link, or an error if it leads nowhere. */
+  link(href: string): string;
+  /** The text of an SVG file beside the page. */
+  picture(href: string): string;
+}
+
+/** Marks a whole netlist that runs. GitHub only looks at the first word. */
+export const DECK = "spice deck";
+
+/** Whether the page can run a netlist: scripts and compiled models need the program. */
+export const runsHere = (netlist: string): boolean => !/^\s*\.(control|osdi|pre_osdi)\b/im.test(netlist);
+
+/** A token as text without marks. */
+export function plain(token: Token): string {
+  if (token.type === "html") return "";
+  if (token.type === "br" || token.type === "space") return " ";
+  if (token.type === "table") {
+    const { header, rows } = token as Tokens.Table;
+    return [header, ...rows].map((row) => row.map(({ tokens }) => plainAll(tokens)).join(" ")).join(" ");
+  }
+  if (token.type === "list") return (token as Tokens.List).items.map((item) => plainAll(item.tokens)).join(" ");
+  const parts = "tokens" in token ? token.tokens : undefined;
+  if (parts) return plainAll(parts);
+  return "text" in token ? String(token.text) : "";
+}
+
+const plainAll = (tokens: Token[]): string => tokens.map(plain).join("");
+
+const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
+
+function readSections(tokens: Token[], headings: Heading[]): Section[] {
+  const sections: Section[] = [{ heading: "", anchor: "", text: "" }];
+  const [, ...below] = headings;
+  for (const token of tokens) {
+    if (token.type === "heading" && token["depth"] > 1) {
+      const heading = below.shift();
+      if (heading) sections.push({ heading: heading.text, anchor: heading.anchor, text: "" });
+    } else if (token.type !== "heading") {
+      const section = sections.at(-1);
+      if (section) section.text = tidy(`${section.text} ${plain(token)}`);
+    }
+  }
+  return sections;
+}
+
+const NO_SCRIPTS = '<p class="circuit-note">Only the program on your computer runs this netlist, not this page.</p>';
+
+/** A netlist with a link to the simulator. `src/docs/circuits.ts` adds the buttons to run and change it. */
+async function circuitHtml(text: string): Promise<string> {
+  const title = escape(text.split("\n", 1)[0] ?? "");
+  const netlist = `<pre class="deck" tabindex="0" aria-label="Netlist: ${title}"><code>${netlistHtml(text, true)}</code></pre>`;
+  if (!runsHere(text)) return `<figure class="circuit">${netlist}<div class="circuit-bar">${NO_SCRIPTS}</div></figure>`;
+  const circuit = await encodeCircuit({ kind: "netlist", netlist: { text: `${text}\n`, files: {} } });
+  const link = `<a class="button" href="${BASE}#/simulator?circuit=${circuit}">Open in the simulator</a>`;
+  return `<figure class="circuit" data-circuit>${netlist}<div class="circuit-bar">${link}</div></figure>`;
+}
+
+function codeBlock(text: string, language: string): string {
+  if (language === "spice") {
+    return `<pre class="deck" tabindex="0" aria-label="Lines of a netlist"><code>${netlistHtml(text, false)}</code></pre>`;
+  }
+  const [name, label] = isShell(language) ? ["shell", "Terminal"] : ["code", "Code"];
+  return `<pre class="${name}" tabindex="0" aria-label="${label}"><code>${codeHtml(text, language)}</code></pre>`;
+}
+
+/** Drawings go into the page itself, so that `currentColor` follows its colours. */
+function drawing(svg: string, description: string): string {
+  if (/<(script|foreignObject|style)\b|\son\w+=|href=/i.test(svg)) {
+    throw new Error("a drawing must not have scripts, styles or links");
+  }
+  const label = `role="img" aria-label="${escape(description)}"`;
+  return svg.slice(svg.indexOf("<svg")).trim().replace("<svg", `<svg class="drawing" ${label}`);
+}
+
+export async function render(markdown: string, surroundings: Surroundings): Promise<Content> {
+  const anchor = slugger();
+  const headings: Heading[] = [];
+  const circuits = new Map<string, string>();
+  let tables = 0;
+  const parser = new Marked({ gfm: true });
+  const tokens = parser.lexer(markdown);
+  await Promise.all(
+    parser.walkTokens(tokens, async (token) => {
+      if (token.type === "code" && token["lang"] === DECK) circuits.set(token["text"], await circuitHtml(token["text"]));
+    }),
+  );
+  parser.use({
+    renderer: {
+      heading({ tokens, depth }) {
+        const text = tidy(plainAll(tokens));
+        const id = anchor(text);
+        headings.push({ depth, text, anchor: id });
+        return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
+      },
+      code({ text, lang = "" }) {
+        return lang === DECK ? (circuits.get(text) ?? "") : codeBlock(text, lang);
+      },
+      table({ header, rows }) {
+        const cell = ({ tokens, align }: Tokens.TableCell, tag: string, scope = "") => {
+          const side = align === "right" || align === "center" ? ` class="${align}"` : "";
+          return `<${tag}${scope}${side}>${this.parser.parseInline(tokens)}</${tag}>`;
+        };
+        const head = header.map((one) => (one.text === "" ? "<td></td>" : cell(one, "th", ' scope="col"'))).join("");
+        const body = rows.map(([name, ...others]) => {
+          const values = others.map((one) => cell(one, "td")).join("");
+          return `<tr>${name ? cell(name, "th", ' scope="row"') : ""}${values}</tr>`;
+        });
+        tables += 1;
+        const label = escape(`Table ${tables}: ${headings.at(-1)?.text ?? ""}`);
+        return (
+          `<div class="table-scroll" tabindex="0" role="region" aria-label="${label}"><table>` +
+          `<thead><tr>${head}</tr></thead><tbody>${body.join("\n")}</tbody></table></div>\n`
+        );
+      },
+      link({ href, tokens }) {
+        return `<a href="${escape(surroundings.link(href))}">${this.parser.parseInline(tokens)}</a>`;
+      },
+      image({ href, text }) {
+        return drawing(surroundings.picture(href), text);
+      },
+      html({ text }) {
+        if (/^\s*(<!--[\s\S]*?-->\s*)+$/.test(text)) return "";
+        throw new Error(`HTML in Markdown is not supported: ${text.trim()}`);
+      },
+    },
+  });
+  const html = parser.parser(tokens);
+  const first = tokens.find(({ type }) => type === "paragraph");
+  return {
+    title: headings[0]?.text ?? "",
+    html,
+    headings,
+    sections: readSections(tokens, headings),
+    summary: first ? tidy(plain(first)) : "",
+  };
+}
