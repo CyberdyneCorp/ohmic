@@ -1,0 +1,27 @@
+Envelope of a modulated wave with code models
+* sine makes a 5 kHz carrier, mult modulates it with 250 Hz, pwl takes the
+* absolute value and s_xfer keeps the slow part.
+*
+* Expected:
+*   mean of a rectified sine = 2 / pi of its peak, so v(env) swings between
+*   0.637 * 0.5 = 0.32 V and 0.637 * 1.5 = 0.95 V, with a small ripple
+*
+* Try: ohmic run examples/envelope_detector.cir
+
+V1  level 0  1
+V2  audio 0  dc 0 ac 1 sin(1 0.5 250)
+A1  level carrier            oscillator
+A2  [carrier audio] signal   modulator
+A3  signal size              rectifier
+A4  size env                 filter
+R1  env 0  1k
+
+.model oscillator sine(cntl_array=[0 1] freq_array=[0 5k])
+.model modulator  mult
+.model rectifier  pwl(x_array=[-10 0 10] y_array=[10 0 10] input_domain=1m)
+.model filter     s_xfer(num_coeff=[1] den_coeff=[1 1.414 1] denormalized_freq=6.283k)
+
+.tran 1u 10m 0 0.5u
+.meas tran high max v(env) from=4m
+.meas tran low  min v(env) from=4m
+.end

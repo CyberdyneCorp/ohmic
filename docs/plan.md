@@ -119,7 +119,7 @@ Rules for the GPU path:
 M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2 and
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the OSDI host of M3,
 S-parameters and Touchstone files of M4, scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
-digital models of M6.
+digital models and the continuous analog code models of M6.
 
 **Server.** `ohmic-server` answers HTTP requests over the session API. A netlist from the network is
 not trusted: file access goes through one trait, `NetlistFiles`, and compiling as well as simulating
