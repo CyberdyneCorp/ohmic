@@ -237,7 +237,8 @@ impl Scopes {
         if !given {
             parameter.state = State::Pending;
         }
-        if replaced {
+        // A block of `.alter` is there to replace.
+        if replaced && self.changes.alteration == 0 {
             let message = if given {
                 format!("this definition of `{}` has no effect; its value is given", name.text)
             } else {
@@ -250,6 +251,7 @@ impl Scopes {
     /// Adds a `.func` definition.
     pub(crate) fn define_function(&mut self, scope: ScopeId, function: &Arc<Function>) {
         let old = self[scope].functions.insert(function.name.clone(), function.clone());
+        let old = old.filter(|_| self.changes.alteration == 0);
         self.check_duplicate(old.map(|old| old.span), "function", &function.name, function.span);
     }
 

@@ -58,6 +58,11 @@ const LISTING: [&str; 4] = ["protect", "prot", "unprotect", "unprot"];
 /// The analyses that a `.meas` can name.
 const MEASURED: [&str; 9] = ["op", "dc", "ac", "tran", "noise", "tf", "sens", "pz", "sp"];
 
+/// Whether a `.meas` can start with this word, and its name comes second.
+pub(crate) fn is_measured(word: &str) -> bool {
+    MEASURED.contains(&word) || word.starts_with("disto")
+}
+
 impl Elaborator {
     /// Takes note of a statement, or reports that it is not known.
     pub(crate) fn command(&mut self, scope: ScopeId, command: &Command) {
@@ -135,7 +140,7 @@ impl Elaborator {
         let Some(last) = self.requests.analyses.last() else { return };
         for (text, _) in &mut self.requests.measures {
             let first = text.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
-            if !MEASURED.contains(&first.as_str()) && !first.starts_with("disto") {
+            if !is_measured(&first) {
                 *text = format!("{} {text}", last.name());
             }
         }
@@ -168,6 +173,7 @@ impl Elaborator {
         if flat.assigned.is_empty() || flat.positional.len() > 0 {
             return self.bad_command(command, "v(node)=value ...");
         }
+        let is_altered = self.scopes.changes.alteration > 0;
         for (key, values) in flat.assigned {
             let ("v", [node], [value]) = (key.name.text.as_str(), &key.arguments[..], values)
             else {
@@ -183,9 +189,15 @@ impl Elaborator {
                 }
                 Ok(unknown) if command.name.text == "ic" => {
                     self.requests.initial_voltages.get_or_insert(command.name.span);
-                    self.requests.initial_conditions.push((unknown, value));
+                    let known = &mut self.requests.initial_conditions;
+                    known.retain(|(node, _)| !is_altered || *node != unknown);
+                    known.push((unknown, value));
                 }
-                Ok(unknown) => self.requests.nodesets.push((unknown, value)),
+                Ok(unknown) => {
+                    let known = &mut self.requests.nodesets;
+                    known.retain(|(node, _)| !is_altered || *node != unknown);
+                    known.push((unknown, value));
+                }
                 Err(_) => {
                     let message = format!("there is no node `{}`; this has no effect", node.text);
                     self.scopes.warn(code::UNKNOWN_INITIAL_NODE, message, node.span);

@@ -5,6 +5,7 @@
 //! find in one pass, each with a code from [`code`] or
 //! [`ohmic_syntax::code`].
 
+mod alter;
 mod args;
 mod bind;
 mod bins;
@@ -74,6 +75,9 @@ pub struct Deck {
     /// Sweeps of single analyses. The others run once at every point of
     /// `steps`.
     pub sweeps: Vec<Sweep>,
+    /// The titles of the `.alter` blocks of HSPICE, see
+    /// [`Changes::alteration`].
+    pub alterations: Vec<String>,
     /// Top-level parameters after evaluation, for measurements, and the
     /// circuit temperature as [`TEMPERATURE`].
     pub parameters: HashMap<String, f64>,
@@ -149,6 +153,7 @@ pub fn load_in(
     let mut reports = Reports::default();
     let mut sources = source::read(path, text, context, &mut reports);
     let shows_results = sources.shows_results();
+    sources.alter(changes.alteration);
     if changes.replace_analyses {
         sources.remove_analyses();
     }
@@ -271,6 +276,7 @@ fn build(
         fourier: requests.fourier,
         steps: requests.steps,
         sweeps: requests.sweeps,
+        alterations: sources.alterations(),
         parameters,
         dialect: sources.dialect,
         uses_temperature: elaborator.scopes.used_temperature,

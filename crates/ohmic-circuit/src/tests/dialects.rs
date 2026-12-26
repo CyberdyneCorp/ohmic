@@ -389,7 +389,7 @@ fn hspice_lets_parameters_of_the_main_circuit_win() {
     for option in ["scale", "scalm"] {
         assert_eq!(codes_as(Hspice, &format!("R1 a 0 1\n.option {option}=1u")), ["E0605"]);
     }
-    assert_eq!(codes_as(Hspice, "R1 a 0 1\n.alter\nR1 a 0 2"), ["E0702", "E0611"]);
+    assert_eq!(codes_as(Pspice, "R1 a 0 1\n.alter\nR1 a 0 2"), ["E0702", "E0611"]);
 }
 
 #[test]
@@ -481,7 +481,7 @@ fn what_is_not_supported_is_named() {
         (Hspice, ".tran 1n 2n sweep monte=5", "monte"),
         (Hspice, ".tran data=set", "data"),
         (Pspice, ".data set x", ".data"),
-        (Hspice, ".alter", ".alter"),
+        (Pspice, ".alter", ".alter"),
         (Hspice, ".lib part.lib", ".lib"),
         (Pspice, "U1 INV(1) a b c d e f", "digital devices `U`"),
         (Pspice, "T1 a 0 b 0 LEN=1 R=1 L=1u C=1n", "len"),
