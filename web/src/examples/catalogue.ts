@@ -100,6 +100,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
     [
       ["dialects/ltspice_rectifier.cir", "A netlist for LTspice: ideal diodes and a capacitor with parasitics."],
       ["dialects/hspice_amplifier.cir", "A netlist for HSPICE: a controlled source that clips."],
+      ["dialects/pspice_loop.cir", "A netlist for PSpice: a control loop made of transfer functions."],
     ],
   ],
 ];

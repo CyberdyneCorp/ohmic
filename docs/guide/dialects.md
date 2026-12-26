@@ -80,7 +80,11 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `OPAMP`, `DELAY`, `VCR`, `VCCAP`, `PWL`, ... in `E` and `G` | Error | – | – |
 | `VALUE={...}`, `TABLE {...} = (x,y) ...` | – | Yes | Yes |
 | `table=(x,y, ...)` after the controls of `E` and `G` | – | – | Yes |
-| `LAPLACE`, `FREQ`, `CHEBYSHEV` | – | Error | Error |
+| `LAPLACE {expression} = {function of s}`, for [ratios of polynomials](netlist.md#transfer-functions) | – | Yes | Yes |
+| `Laplace=function of s` after the controls of `E` and `G`, or in `B` | – | – | Yes; `window`, `nfft` and `mtol` give a warning |
+| `LAPLACE in+ in- k0 k1 ... / d0 d1 ...` and `POLE in+ in- a az1 fz1 ... / b ap1 fp1 ...` | Yes, also `SCALE`; `MAXF` and `DELF` give a warning, `TC1`, `TC2`, `max` and `min` an error | – | – |
+| `^` in a function of `s` | Power | Power | Power |
+| `FREQ`, `CHEBYSHEV` | Error | Error | Error |
 | `Rser`, `Lser`, `RLshunt`, `Rpar`, `Cpar` of `C` | – | – | Yes |
 | `Rser`, `Rpar`, `Cpar` of `L`; `Rser`, `Cpar` of `V`; `Rpar` of a `B` current | – | – | Yes |
 | `V=`, `Irms=`, `mfg=`, `tol=` and other data of a part | – | – | Warning |

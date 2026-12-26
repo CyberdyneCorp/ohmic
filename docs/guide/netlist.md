@@ -112,11 +112,39 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Compiled Verilog-A model | `N1 nodes model [name=value ...]` |
 | Subcircuit | `X1 nodes name [parameter=value]` |
 
-`E` and `G` also take `value={expression}`, `poly(n)` and `table {expression} (x,y) ...`. Expressions of
+`E` and `G` also take `value={expression}`, `poly(n)`, `table {expression} (x,y) ...` and
+`laplace {expression} = {function}`, a [transfer function](#transfer-functions). Expressions of
 sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time` and `temper`.
 
 Branch currents are `i(name)` for voltage sources and inductors. They count current that enters the first
 node, so a supply that delivers current shows a negative one.
+
+## Transfer functions
+
+`laplace {expression} = {function}` gives `E` or `G` an output that is a function of the Laplace variable `s` times
+the expression. The words of [other programs](dialects.md#elements) for it work in their dialects.
+
+```spice deck
+A filter and its response to a step
+.param f0=10k q=2 w0={2*pi*f0}
+.func biquad(s) {1/(1 + s/(q*w0) + (s/w0)^2)}
+V1 in 0 ac 1 pulse(0 1 10u 1u 1u 1 1)
+E1 out 0 laplace {v(in)} = {biquad(s)*(1 + s/(3*w0))}
+R1 out 0 1k
+.tran 1u 500u
+.ac dec 20 100 1meg
+.end
+```
+
+- The function is a ratio of polynomials: `+`, `-`, `*`, `/` and whole powers of `s`, up to degree 100, with parameters
+  and functions of `.func`. `^` is a power here in every dialect. Anything else, such as `exp(-s)`, is an error, and so
+  is a numerator of higher degree than the denominator.
+- It becomes differential equations that the simulator solves with the circuit, in every analysis. Nothing is sampled
+  and there is no window to choose. Its states are listed as voltages such as `v(e1#s0_0)`.
+- Keep a function of high order in factors. Multiplied out, its poles depend on the last digits of the coefficients.
+- At the operating point the source has the value of the function at `s=0`. With a pole there, as in `1/s`, the output
+  is only determined inside a feedback loop. Otherwise the circuit has no unique solution, which is an error. Use
+  `.tran ... uic`, or a pole near zero such as `1/(s+1m)`.
 
 ## Waveforms
 
