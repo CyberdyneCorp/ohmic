@@ -61,7 +61,7 @@ const DIODE = read(`
   jtun 0 Tunnelling current
   ntun 30 Emission coefficient of tunnelling
   tnom,tref - Temperature at which the parameters hold
-  level 1 Only 1
+  level 1 1 or 3; at level 3 the w and l of the element give area and perimeter
 `);
 
 const BIPOLAR = read(`

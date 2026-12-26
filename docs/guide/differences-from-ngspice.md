@@ -15,9 +15,10 @@ These are errors that name the statement, unless noted.
 - `N` elements, unless Ohmic is built to load [compiled Verilog-A models](compiled-models.md). That
   page also lists what differs from ngspice there.
 - MOSFET levels other than 1 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
-  [power MOSFETs](netlist.md#power-mosfets), and other levels of the diode, bipolar transistor and JFET.
+  [power MOSFETs](netlist.md#power-mosfets), and other levels of the bipolar transistor and JFET.
+  Diodes have levels 1 and 3, the latter without `lm lp wm wp xm xp xom xoi xw`.
 - Frequency-dependent sources: `laplace`, `freq` and `hertz`.
-- Capacitors and inductors whose value depends on voltages, currents or time, and `ddt()` in expressions.
+- Inductors whose value depends on voltages, currents or time, capacitors given by a charge `q=`, and `ddt()` in expressions.
 - Device quantities such as `@m1[gm]`, and expressions, in `.print ac` and the other small-signal results, and both
   together, as in `@m1[gm]*2`. These give a warning.
 - The contribution of each device to the noise (the last number of `.noise`). This gives a warning.
@@ -38,6 +39,7 @@ These are errors that name the statement, unless noted.
 | `alter` of `l` or `w` of a transistor with a [binned model](netlist.md#models-in-bins) | Changes to another bin, or goes on without a fitting one | Error when the size leaves the bin |
 | `agauss` or `gauss` with a `sigma` of zero or less | The nominal value | Error |
 | `.options seed=random` | A seed from the clock | Error |
+| Two definitions of a subcircuit or model with one name | Takes the first, for subcircuits with a warning | Error. The same place in a file read twice is fine |
 | `--param` or a sweep of a parameter that does not exist | | Error |
 | Netlists for PSpice, LTspice and HSPICE | `set ngbehavior=...` rewrites their text, for one file with `ps`, for all with `psa` | One [dialect](dialects.md) for the netlist and all its files. `ngbehavior` in a script chooses that of netlists it loads |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |
@@ -51,7 +53,11 @@ These are errors that name the statement, unless noted.
 | `.hb` | Not in release 47 | [Harmonic balance](analyses.md#periodic-steady-state) for one or two tones and for oscillators |
 | `.param` in a branch of `.if` that is not taken | Still applies | Has no effect |
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
-| `dtemp` on a resistor whose value is an expression | Has no effect | Applied |
+| `dtemp`, `tc1` and `tc2` on a resistor or capacitor whose value is an expression | Have no effect | Applied |
+| `m` on a capacitor whose value is an expression | Makes the current far too small | That of `m` capacitors |
+| Model beside an expression that varies, as in `R1 a b mod r={1k*(1+v(a))} w=1u` | Has no effect | The same, with a warning |
+| `m` on a level 3 diode with `w` and `l` | Counts twice | Counts once |
+| `.ac` of bipolar transistors, seen with `nkf` | Conductances not exactly the derivatives of its currents: up to 4 % off for those of GF180MCU | The derivatives |
 | `pwr` of a port in a transient | The voltage can contain that of the source before it in the netlist | Only that of the port |
 | `temp` and `dtemp` of a BSIM transistor | BSIM4 reads `dtemp` and does not use it; the others are errors | Applied |
 | Element parameters such as `l`, `w`, `ad` or `nrd` on the card of a MOSFET | Defaults for the elements that do not give them. `m` has no effect | No effect, with a warning on a BSIM card; an error at level 1 |

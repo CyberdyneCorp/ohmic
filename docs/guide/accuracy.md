@@ -86,7 +86,8 @@ of a value at any terminal, with everything below 0.1 pA, 0.1 pS, 0.01 aF and 1e
 - **Whole circuits:** the example inverters agree with ngspice to 6e-4 of the signal range, and the periods of the
   ring oscillators to 6e-6.
 
-`tools/compare_bsim.py` repeats the comparison.
+`tools/compare_bsim.py` repeats the comparison. [Foundry models](pdk.md#agreement-with-ngspice) has the same for the
+transistors of two open PDKs.
 
 ## Very tight tolerances
 

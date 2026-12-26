@@ -133,7 +133,8 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `.ic` in `.op`, `.ac` and the like | Warning: only `.tran` holds it | Warning | – |
 | `.param temp=50` | – | Error; use `.temp` | Error; use `.temp` |
 | `.option parhier` | Yes; `global` is the default | – | – |
-| `.option scale` or `scalm` other than 1 | Error | – | – |
+| `.option scale`, the [unit of sizes](netlist.md#settings) | Yes | Yes | Yes |
+| `.option scalm` other than 1 | Error | – | – |
 | `.protect`, `.unprotect` | Yes | – | – |
 | `.probe`, `.backanno`, `.wave` | Warning | Warning | Warning |
 | `.mc`, `.wcase`, `.savebias`, `.four` as `.fourier` | – | Error | – |

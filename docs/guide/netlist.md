@@ -23,7 +23,8 @@ Suffixes scale a number: `t` 1e12, `g` 1e9, `meg` 1e6, `k` 1e3, `m` 1e-3, `mil` 
 `p` 1e-12, `f` 1e-15, `a` 1e-18. **`m` and `M` are milli; mega is `meg`.** Letters after the suffix are units and
 have no effect: `10uF`, `5V`. A digit after the suffix, as in `4k7`, is an error.
 
-An expression stands in braces or single quotes and works wherever a number does: `{2*r}`, `'2*r'`.
+An expression stands in braces or single quotes and works wherever a number does: `{2*r}`, `'2*r'`. After an `=` it
+needs neither when it has no spaces: `r=rs*(l+dl)/w`, `r=max(a,b)*2`.
 
 - Operators, tightest first: `^` and `**` (grouping from the left); unary `-` `+` `!`; `*` `/` `%`; `+` `-`; `<` `<=` `>` `>=`;
   `==` `!=`; `&&`; `||`; `a ? b : c`.
@@ -42,7 +43,7 @@ An expression stands in braces or single quotes and works wherever a number does
 | `unif(nominal, variation)` | The same, with the variation relative to the nominal value |
 | `limit(nominal, variation)` | One of the two ends. With three arguments, `limit(x, low, high)` keeps `x` in a range |
 
-They work in every expression, and also without braces after an `=`: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
+They work in every expression: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
 
 - Every subcircuit instance has its own values. As in ngspice, so has every use of a parameter whose definition
   calls one of these functions: after `.param r=agauss(1k,10,3)`, two resistors of `{r}` differ. After
@@ -91,7 +92,7 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Element | Syntax |
 | --- | --- |
 | Resistor | `R1 a b value [tc1= tc2= temp= m=]`. The value may be an expression of voltages, currents and `time`; then the resistor has no noise |
-| Capacitor | `C1 a b value [ic=]` |
+| Capacitor | `C1 a b value [ic=]`. The value may be an expression of voltages, currents and `time`; then the current is that value times the slope of the voltage |
 | Inductor | `L1 a b value [ic=]` |
 | Coupling | `K1 L1 L2 k`, with `k` from -1 to 1 |
 | Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms] [pwr watts] [freq hertz]]`. With `portnum` it is a [port](analyses.md#s-parameters) |
@@ -100,7 +101,7 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Current-controlled current, voltage | `F1 from to Vname gain`, `H1 + - Vname gain` |
 | Expression source | `B1 + - v={expression}` or `i={expression}` |
 | Switch | `S1 a b c+ c- model`, `W1 a b Vname model` |
-| Diode | `D1 anode cathode model [area]` |
+| Diode | `D1 anode cathode model [area] [pj=]`; at level 3 also `w= l=`, which together give area and perimeter |
 | Bipolar transistor | `Q1 c b e [substrate] model [area]` |
 | JFET | `J1 d g s model [area]` |
 | MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]`; more for [BSIM](#bsim3-and-bsim4) |
@@ -138,7 +139,7 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 
 | Type | Model |
 | --- | --- |
-| `d` | Junction diode, level 1 |
+| `d` | Junction diode, level 1 or 3. Level 3 has no metal and polysilicon capacitances |
 | `npn`, `pnp` | Gummel-Poon, level 1 |
 | `njf`, `pjf` | Shichman-Hodges, level 1 |
 | `nmos`, `pmos` | Shichman-Hodges, level 1, which is also the default, and [BSIM3 and BSIM4](#bsim3-and-bsim4) |
@@ -284,13 +285,14 @@ The rules are those of ngspice. The part after the last point is a number. A car
 which belong to the bin and reach 1 nm further. Of several bins that fit, the last one in the netlist is
 taken. A model named `nch` itself goes first, and the innermost subcircuit that has either decides. The
 width is the whole `w`; with `.options wnflag=1` or `wnflag=1` on the element, a BSIM4 transistor uses `w/nf`.
-No bin for the size is an error.
+No bin for the size is an error. [Foundry models](pdk.md) shows how to use the libraries of open PDKs.
 
 ## Settings
 
 | Statement | Meaning |
 | --- | --- |
 | `.options name=value ...` | See [accuracy](accuracy.md) |
+| `.options scale=1u` | Factor on `l w pd ps sa sb sd sc` and, squared, `ad as` of MOSFETs, and on `l w` of resistors, capacitors and diodes. The last one in the netlist holds for all of it. Model cards, default sizes and `area` stay as they are; `alter` scales like the netlist |
 | `.temp 85` | Circuit temperature in degrees Celsius |
 | `.nodeset v(a)=1` | First guess for the operating point |
 | `.ic v(a)=1` | Voltage held while a transient finds its starting point, or with `uic` the voltage at time zero |

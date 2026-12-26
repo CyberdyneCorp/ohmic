@@ -235,6 +235,7 @@ export const OPTIONS: [name: string, initial: string, summary: string][] = [
   ["method", "trap", "Integration method: trap or gear"],
   ["maxord", "2", "Highest order of integration, up to 6 with gear"],
   ["moscharge", "meyer", "Gate charge of level 1 MOS transistors: meyer or conserving"],
+  ["scale", "1", "Factor on the sizes of transistors, resistors, capacitors and diodes"],
   ["temp", "27", "Circuit temperature in degrees Celsius"],
   ["tnom", "27", "Temperature at which model parameters hold"],
 ];
