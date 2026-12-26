@@ -231,3 +231,19 @@ pub(crate) fn test_card(kind: &str, values: &[(&str, f64)]) -> ModelCard {
     }
     ModelCard { name: "m".to_owned(), kind: kind.to_owned(), params, bin: None }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_has_each_known_name_once() {
+        let card = test_card("d_test", &[("other", 1.0)]);
+        let mut reader = Reader::new("a1", &card);
+        for _ in 0..2 {
+            assert_eq!(reader.known_duration("delay").unwrap(), None);
+        }
+        let message = reader.finish().unwrap_err().to_string();
+        assert!(message.ends_with("no parameter `other`; it has `delay`"), "{message}");
+    }
+}

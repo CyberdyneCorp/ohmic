@@ -169,19 +169,19 @@ fn data_at_an_unknown_clock_take_the_delay_of_the_clock() {
     assert_eq!(history(&table, "v(qb)"), "1 270:X");
 }
 
-/// An output that is as good as off when it is one still has the delays of a gate.
-/// The second pulse is over before its start arrives.
+/// An output that is as good as off when it is one still comes to rest, and has
+/// the delays of a gate. The first pulse is over before its start arrives.
 #[test]
 fn an_open_collector_marks_a_short_pulse() {
-    let deck = signals(&[("a", &[10.0, 13.0, 14.0, 30.0])]);
     let table = run(&format!(
-        "{deck}\
+        ".options dialect=pspice\n.model io uio()\n\
          .model oc uio(drvh=1meg drvl=50 tpwrt=1n)\n\
-         .model slow ugate(tplhty=1n tphlty=9n)\n\
-         U1 INV $G_DPWR $G_DGND a y slow oc\n\
+         .model slow ugate(tplhty=3n tphlty=9n)\n\
+         U1 STIM(1,1) {SUPPLY} a io 0 0 10n 1 13n 0 15n 1 30n 0\n\
+         U2 INV {SUPPLY} a y slow oc\n\
          .tran 1n 60n"
     ));
-    assert_eq!(history(&table, "v(y)"), "X 230:0 310:X");
+    assert_eq!(history(&table, "v(y)"), "X 240:0 330:X");
 }
 
 /// Outputs with an open collector are off when they are one, and need a resistor
