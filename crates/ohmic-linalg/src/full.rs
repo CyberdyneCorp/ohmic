@@ -23,6 +23,17 @@ pub(crate) enum Failure {
     Singular(usize),
     /// The elimination overflowed at this column position.
     Overflow(usize),
+    /// The factors became larger than allowed at this column position.
+    TooFull(usize),
+}
+
+/// What a pivoting factorisation may do.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Limits {
+    /// Smallest pivot, relative to the largest candidate of its column.
+    pub(crate) threshold: f64,
+    /// Most entries of `L` and `U` together, without the diagonal.
+    pub(crate) entries: usize,
 }
 
 /// State of a pivoting factorisation, kept to reuse its memory.
@@ -81,14 +92,14 @@ impl<T: Scalar> Elimination<T> {
         }
     }
 
-    /// Factors the matrix and chooses new pivots, each at least `threshold`
-    /// times the largest candidate. Returns the largest growth of a column.
+    /// Factors the matrix and chooses new pivots within `limits`. Returns the
+    /// largest growth of a column.
     ///
     /// `work` must be zero, and is left zero on success.
     pub(crate) fn factor(
         &mut self,
         input: Input<'_, T>,
-        threshold: f64,
+        limits: Limits,
         factors: &mut Factors<T>,
         work: &mut [T],
     ) -> Result<f64, Failure> {
@@ -115,7 +126,11 @@ impl<T: Scalar> Elimination<T> {
             let block = range[0]..range[1];
             for column in block.clone() {
                 let position = (&block, column);
-                growth = larger(growth, self.column(input, position, threshold, factors, work)?);
+                let peak = self.column(input, position, limits.threshold, factors, work)?;
+                growth = larger(growth, peak);
+                if factors.lower.rows.len() + factors.upper.rows.len() > limits.entries {
+                    return Err(Failure::TooFull(column));
+                }
             }
             self.finish_block(block, factors);
         }
@@ -372,6 +387,7 @@ mod tests {
             inside_starts: pattern.column_starts[..pattern.size].to_vec(),
             sources: (0..narrow(pattern.entry_count())).collect(),
             entry_rows: pattern.rows.clone(),
+            expected_entries: 0,
         }
     }
 
@@ -382,7 +398,8 @@ mod tests {
         factors.rescale(&symbolic, &values).unwrap();
         let input = Input { symbolic: &symbolic, values: &values };
         let mut work = vec![0.0; size];
-        Elimination::new(size).factor(input, threshold, &mut factors, &mut work)
+        let limits = Limits { threshold, entries: usize::MAX };
+        Elimination::new(size).factor(input, limits, &mut factors, &mut work)
     }
 
     #[test]

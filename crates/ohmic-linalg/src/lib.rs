@@ -13,6 +13,11 @@
 //! 5. Later factorisations replay the stored pattern and pivots without
 //!    searching, as long as they stay accurate.
 //!
+//! Step 3 expects pivots on the diagonal. If the values rule out so many of
+//! them that the factors fill in, step 4 also tries columns ordered by the
+//! pattern of `AᵀA`, which bounds the fill for any pivots (George and Ng 1987),
+//! and takes that order only if its factors are smaller.
+//!
 //! ```
 //! use ohmic_linalg::{Lu, Pattern, SparseLu};
 //!

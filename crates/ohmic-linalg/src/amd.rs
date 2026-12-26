@@ -4,29 +4,62 @@
 //! The graph is kept as a quotient graph. An eliminated node becomes an
 //! *element* whose members form a clique, so storage never grows beyond the
 //! input. Nodes with the same neighbours are merged and eliminated together.
+//!
+//! The same elimination orders columns for unknown row exchanges. Whatever
+//! rows become pivots, the factors of `A` fit into the pattern of the Cholesky
+//! factor of `AᵀA` (A. George and E. Ng, SIAM J. Sci. Stat. Comput. 8(6),
+//! 1987). In the graph of `AᵀA` every row of `A` is a clique, so rows can start
+//! as elements and the product is never formed.
 
 use crate::pattern::{NONE, narrow};
+
+/// An elimination order and what it costs.
+#[derive(Debug)]
+pub(crate) struct Ordering {
+    /// The node to eliminate at each step.
+    pub(crate) nodes: Vec<u32>,
+    /// Entries below the diagonal of the Cholesky factor, with every node that
+    /// was set aside as dense counted as connected to all others.
+    pub(crate) entries: usize,
+}
 
 /// Orders the nodes of an undirected graph to keep elimination fill low.
 ///
 /// `neighbours[i]` lists each neighbour of `i` once, without `i`, and the lists
-/// are symmetric. The result gives the node to eliminate at each step.
-pub(crate) fn minimum_degree(neighbours: Vec<Vec<u32>>) -> Vec<u32> {
-    let size = neighbours.len();
+/// are symmetric.
+pub(crate) fn minimum_degree(neighbours: Vec<Vec<u32>>) -> Ordering {
     let dense = dense_nodes(&neighbours);
-    let mut graph = Quotient::new(neighbours, &dense);
-    while let Some(pivot) = graph.degrees.pop_minimum() {
-        graph.eliminate(pivot);
+    let elements = vec![Vec::new(); neighbours.len()];
+    Quotient::new(neighbours, elements, Vec::new(), &dense).order(dense)
+}
+
+/// Orders the columns of a square matrix so that fill stays low for any choice
+/// of pivot rows. `rows` lists the columns of each row once.
+pub(crate) fn minimum_column_degree(mut rows: Vec<Vec<u32>>) -> Ordering {
+    let size = rows.len();
+    // A row that touches most columns would make every order look the same.
+    let limit = dense_limit(size);
+    for row in rows.iter_mut().filter(|row| row.len() > limit) {
+        *row = Vec::new();
     }
-    graph.order.extend(dense);
-    debug_assert_eq!(graph.order.len(), size);
-    graph.order
+    let mut elements = vec![Vec::new(); size];
+    for (row, columns) in rows.iter().enumerate() {
+        for &column in columns {
+            elements[column as usize].push(narrow(size + row));
+        }
+    }
+    let dense = dense_nodes(&elements);
+    Quotient::new(vec![Vec::new(); size], elements, rows, &dense).order(dense)
+}
+
+fn dense_limit(size: usize) -> usize {
+    (100 * size).isqrt().max(16)
 }
 
 /// Nodes such as supply rails, which touch so many others that updating them
 /// at every step costs more than eliminating them last, by rising degree.
 fn dense_nodes(neighbours: &[Vec<u32>]) -> Vec<u32> {
-    let limit = (100 * neighbours.len()).isqrt().max(16);
+    let limit = dense_limit(neighbours.len());
     let mut dense: Vec<u32> =
         (0..narrow(neighbours.len())).filter(|&i| neighbours[i as usize].len() > limit).collect();
     dense.sort_by_key(|&i| neighbours[i as usize].len());
@@ -59,42 +92,72 @@ struct Quotient {
     /// Total weight of live variables.
     remaining: usize,
     order: Vec<u32>,
+    /// Entries of the Cholesky factor so far.
+    entries: usize,
 }
 
 impl Quotient {
-    fn new(mut neighbours: Vec<Vec<u32>>, dense: &[u32]) -> Self {
-        let size = neighbours.len();
+    /// Starts from the edges in `variables` and from `cliques`. Clique `k` is
+    /// element `size + k` in the lists of `elements`.
+    fn new(
+        mut variables: Vec<Vec<u32>>,
+        mut elements: Vec<Vec<u32>>,
+        mut cliques: Vec<Vec<u32>>,
+        dense: &[u32],
+    ) -> Self {
+        let size = variables.len();
+        let total = size + cliques.len();
         let mut weight = vec![1; size];
         for &node in dense {
             weight[node as usize] = 0;
+            variables[node as usize] = Vec::new();
+            elements[node as usize] = Vec::new();
         }
+        for list in variables.iter_mut().chain(&mut cliques) {
+            list.retain(|&other| weight[other as usize] > 0);
+        }
+        let mut element_weight = vec![0; size];
+        element_weight.extend(cliques.iter().map(Vec::len));
         let mut degrees = DegreeLists::new(size);
         let mut degree = vec![0; size];
-        for node in 0..size {
-            if weight[node] == 0 {
-                neighbours[node] = Vec::new();
-                continue;
-            }
-            neighbours[node].retain(|&other| weight[other as usize] > 0);
-            degree[node] = neighbours[node].len();
+        for node in (0..size).filter(|&node| weight[node] > 0) {
+            let covered = elements[node].iter().map(|&e| element_weight[e as usize] - 1);
+            let bound = variables[node].len() + covered.sum::<usize>();
+            degree[node] = bound.min(size - 1);
             degrees.insert(narrow(node), degree[node]);
         }
+        weight.resize(total, 0);
+        variables.append(&mut cliques);
+        elements.resize(total, Vec::new());
         Self {
             weight,
-            variables: neighbours,
-            elements: vec![Vec::new(); size],
-            element_weight: vec![0; size],
+            variables,
+            elements,
+            element_weight,
             degree,
             degrees,
-            outside: vec![0; size],
-            outside_for: vec![NONE; size],
-            mark: vec![0; size],
+            outside: vec![0; total],
+            outside_for: vec![NONE; total],
+            mark: vec![0; total],
             tag: 0,
             next_merged: vec![NONE; size],
             last_merged: (0..narrow(size)).collect(),
             remaining: size - dense.len(),
             order: Vec::with_capacity(size),
+            entries: 0,
         }
+    }
+
+    /// Eliminates everything, with the nodes set aside in `dense` last.
+    fn order(mut self, dense: Vec<u32>) -> Ordering {
+        while let Some(pivot) = self.degrees.pop_minimum() {
+            self.eliminate(pivot);
+        }
+        let size = self.degree.len();
+        self.entries += dense.len() * size;
+        self.order.extend(dense);
+        debug_assert_eq!(self.order.len(), size);
+        Ordering { nodes: self.order, entries: self.entries }
     }
 
     fn eliminate(&mut self, pivot: u32) {
@@ -119,7 +182,8 @@ impl Quotient {
         }
         self.element_weight[pivot as usize] = front;
         self.variables[pivot as usize] = members;
-        self.emit(pivot);
+        let width = self.emit(pivot);
+        self.entries += width * front + width * (width - 1) / 2;
     }
 
     /// Forms the new element: every live neighbour of the pivot, taken out of
@@ -240,12 +304,16 @@ impl Quotient {
         self.last_merged[into as usize] = self.last_merged[from as usize];
     }
 
-    fn emit(&mut self, pivot: u32) {
+    /// Appends a pivot and the nodes merged into it to the order, and returns
+    /// how many they are.
+    fn emit(&mut self, pivot: u32) -> usize {
+        let before = self.order.len();
         let mut node = pivot;
         while node != NONE {
             self.order.push(node);
             node = self.next_merged[node as usize];
         }
+        self.order.len() - before
     }
 }
 
@@ -357,20 +425,20 @@ mod tests {
     #[test]
     fn trees_and_stars_have_no_fill() {
         let tree = graph(200, (1..200).map(|k| (k, (k * 7919) % k)));
-        assert_eq!(fill(&tree, &minimum_degree(tree.clone())), 0);
+        assert_eq!(fill(&tree, &minimum_degree(tree.clone()).nodes), 0);
         // The hub exceeds the dense limit and must come last.
         let star = graph(500, (1..500).map(|k| (0, k)));
-        let order = minimum_degree(star.clone());
+        let order = minimum_degree(star.clone()).nodes;
         assert_eq!(order[499], 0);
         assert_eq!(fill(&star, &order), 0);
     }
 
     #[test]
     fn cliques_and_empty_graphs() {
-        assert!(minimum_degree(Vec::new()).is_empty());
-        assert_eq!(fill(&graph(5, []), &minimum_degree(graph(5, []))), 0);
+        assert!(minimum_degree(Vec::new()).nodes.is_empty());
+        assert_eq!(fill(&graph(5, []), &minimum_degree(graph(5, [])).nodes), 0);
         let clique = graph(12, (0..12).flat_map(|a| (0..a).map(move |b| (a, b))));
-        assert_eq!(fill(&clique, &minimum_degree(clique.clone())), 0);
+        assert_eq!(fill(&clique, &minimum_degree(clique.clone()).nodes), 0);
     }
 
     #[test]
@@ -378,7 +446,7 @@ mod tests {
         let grid = grid(30);
         let natural: Vec<u32> = (0..900).collect();
         let (ordered, natural) =
-            (fill(&grid, &minimum_degree(grid.clone())), fill(&grid, &natural));
+            (fill(&grid, &minimum_degree(grid.clone()).nodes), fill(&grid, &natural));
         assert!(3 * ordered < natural, "{ordered} against {natural}");
     }
 
@@ -400,6 +468,39 @@ mod tests {
         order
     }
 
+    /// The graph of `AᵀA` for a matrix given by the columns of each row.
+    fn product(rows: &[Vec<u32>]) -> Vec<Vec<u32>> {
+        let pairs = |row: &Vec<u32>| {
+            let row = row.clone();
+            row.clone().into_iter().flat_map(move |a| row.clone().into_iter().map(move |b| (a, b)))
+        };
+        graph(rows.len(), rows.iter().flat_map(pairs).map(|(a, b)| (a as usize, b as usize)))
+    }
+
+    fn cholesky_entries(neighbours: &[Vec<u32>], order: &[u32]) -> usize {
+        fill(neighbours, order) + neighbours.iter().map(Vec::len).sum::<usize>() / 2
+    }
+
+    #[test]
+    fn a_rail_is_the_last_column() {
+        // A chain of nodes that all connect to node 0, by its row and column.
+        let size = 2000;
+        let mut rows: Vec<Vec<u32>> =
+            (1..size - 1).map(|k| vec![0, k - 1, k, k + 1]).map(sorted).collect();
+        rows.push(vec![0, size - 2, size - 1]);
+        rows.push((0..size).collect());
+        let order = minimum_column_degree(rows);
+        assert_eq!(order.nodes[size as usize - 1], 0);
+        // Two neighbours for each node of the chain, and the rail.
+        assert!(order.entries <= 3 * size as usize, "{}", order.entries);
+    }
+
+    fn sorted(mut list: Vec<u32>) -> Vec<u32> {
+        list.sort_unstable();
+        list.dedup();
+        list
+    }
+
     proptest! {
         #[test]
         fn fill_is_close_to_exact_minimum_degree(
@@ -407,9 +508,31 @@ mod tests {
                 .prop_flat_map(|n| (Just(n), prop::collection::vec((0..n, 0..n), 0..3 * n)))
         ) {
             let graph = graph(n, edges);
-            let approximate = fill(&graph, &minimum_degree(graph.clone()));
+            let approximate = fill(&graph, &minimum_degree(graph.clone()).nodes);
             let exact = fill(&graph, &exact_minimum_degree(&graph));
             prop_assert!(approximate <= exact + exact / 2 + 20, "{approximate} against {exact}");
+        }
+
+        #[test]
+        fn predicted_entries_are_those_of_the_factor(
+            (n, edges) in (1..60_usize)
+                .prop_flat_map(|n| (Just(n), prop::collection::vec((0..n, 0..n), 0..3 * n)))
+        ) {
+            let graph = graph(n, edges.iter().copied());
+            let order = minimum_degree(graph.clone());
+            prop_assert_eq!(order.entries, cholesky_entries(&graph, &order.nodes));
+
+            let mut rows: Vec<Vec<u32>> = (0..narrow(n)).map(|k| vec![k]).collect();
+            for (row, column) in edges {
+                rows[row].push(narrow(column));
+            }
+            let rows: Vec<_> = rows.into_iter().map(sorted).collect();
+            let product = product(&rows);
+            let order = minimum_column_degree(rows);
+            let entries = cholesky_entries(&product, &order.nodes);
+            prop_assert_eq!(order.entries, entries);
+            let exact = cholesky_entries(&product, &exact_minimum_degree(&product));
+            prop_assert!(entries <= exact + exact / 2 + 20, "{entries} against {exact}");
         }
     }
 }
