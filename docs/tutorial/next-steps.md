@@ -88,10 +88,9 @@ Read on: [mixed-signal circuits](../guide/mixed-signal.md).
 
 ## What Ohmic does not have
 
-Do not search for these, because they are not there: coupled transmission lines, `ddt()` in expressions, and MOSFET
-models other than levels 1 to 3, BSIM3, BSIM4 and power MOSFETs. The
-[plan](../plan.md) tells what may come, and [differences from ngspice](../guide/differences-from-ngspice.md) has the
-whole list.
+Do not search for these, because they are not there: coupled transmission lines, and MOSFET models other than levels 1
+to 3, BSIM3, BSIM4 and power MOSFETs. The [plan](../plan.md) tells what may come, and
+[differences from ngspice](../guide/differences-from-ngspice.md) has the whole list.
 
 ## How to go on
 

@@ -1,4 +1,5 @@
-//! `C`, `L` and `K`: linear storage elements.
+//! `C`, `L` and `K`: storage elements, which are linear unless a model of `PSpice`
+//! says otherwise.
 
 use ohmic_base::{MatrixSlot, SimResult, Unknown};
 use ohmic_device::{
@@ -24,6 +25,7 @@ pub(crate) struct CapacitorModel {
     first: f64,
     second: f64,
     tnom: Option<f64>,
+    curve: Curve,
 }
 
 impl CapacitorModel {
@@ -49,6 +51,7 @@ impl CapacitorModel {
             first: reader.or(&["tc1"], 0.0)?,
             second: reader.or(&["tc2"], 0.0)?,
             tnom: reader.number(&["tnom", "tref"])?.map(|celsius| celsius + CELSIUS),
+            curve: Curve::read(&mut reader, ["vc1", "vc2"])?,
         };
         reader.choice(&["level"], &[1])?;
         reader.finish(&[])?;
@@ -56,7 +59,36 @@ impl CapacitorModel {
     }
 }
 
-/// A linear capacitor.
+/// How a value depends on the voltage of a capacitor or on the current of an
+/// inductor, `x`: with the factor `1 + first x + second x^2`. This is the rule of
+/// the reference guide of `PSpice` for its models `CAP` and `IND`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Curve {
+    first: f64,
+    second: f64,
+}
+
+impl Curve {
+    fn read(reader: &mut Reader<'_>, names: [&'static str; 2]) -> SimResult<Self> {
+        let [first, second] = names;
+        Ok(Self { first: reader.or(&[first], 0.0)?, second: reader.or(&[second], 0.0)? })
+    }
+
+    fn is_straight(self) -> bool {
+        self == Self::default()
+    }
+
+    /// The charge or flux for a value of one, with its derivative by `x`.
+    fn content(self, x: f64) -> Dual<1> {
+        let Self { first, second } = self;
+        Dual {
+            value: x * (1.0 + x * (first / 2.0 + x * second / 3.0)),
+            slope: [1.0 + x * (first + x * second)],
+        }
+    }
+}
+
+/// A capacitor.
 #[derive(Clone, Debug)]
 pub(crate) struct Capacitor {
     name: String,
@@ -184,6 +216,10 @@ impl Capacitor {
         Ok(model.per_area * length * width + model.per_edge * 2.0 * (length + width))
     }
 
+    fn curve(&self) -> Curve {
+        self.model.as_ref().map_or_else(Curve::default, |model| model.curve)
+    }
+
     fn refresh(&mut self) -> SimResult<()> {
         let (tnom, first, second) =
             self.model.as_ref().map_or((None, 0.0, 0.0), |m| (m.tnom, m.first, m.second));
@@ -199,11 +235,11 @@ impl DeviceModel for Capacitor {
     }
 
     fn is_linear(&self) -> bool {
-        true
+        self.curve().is_straight()
     }
 
     fn is_proportional(&self) -> bool {
-        true
+        self.is_linear()
     }
 
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
@@ -214,7 +250,7 @@ impl DeviceModel for Capacitor {
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         let given = self.trim.initial.filter(|_| cx.from_initial_conditions);
         let voltage = given.unwrap_or_else(|| cx.across(self.ends[0], self.ends[1]));
-        let charge = Dual { value: self.farads * voltage, slope: [self.farads] };
+        let charge = self.curve().content(voltage) * self.farads;
         self.flow.charge(out, 1.0, charge);
     }
 
@@ -251,7 +287,7 @@ impl DeviceModel for Capacitor {
         match name {
             "c" | "cap" | "capacitance" => self.nominal().ok(),
             "v" => Some(voltage),
-            "q" => Some(self.farads * voltage),
+            "q" => Some(self.farads * self.curve().content(voltage).value),
             _ => self.trim.query(name),
         }
     }
@@ -266,6 +302,7 @@ struct Inductance {
     model_first: f64,
     model_second: f64,
     tnom: Option<f64>,
+    curve: Curve,
 }
 
 impl Inductance {
@@ -281,6 +318,7 @@ impl Inductance {
             model_first: 0.0,
             model_second: 0.0,
             tnom: None,
+            curve: Curve::default(),
         };
         if let Some(card) = &spec.model {
             check_kind(&spec.name, card, &["l"])?;
@@ -288,6 +326,7 @@ impl Inductance {
             inductance.model_first = reader.or(&["tc1"], 0.0)?;
             inductance.model_second = reader.or(&["tc2"], 0.0)?;
             inductance.tnom = reader.number(&["tnom", "tref"])?.map(|celsius| celsius + CELSIUS);
+            inductance.curve = Curve::read(&mut reader, ["il1", "il2"])?;
             reader.finish(&["ind", "csect", "dia", "length", "nt", "mu"])?;
         }
         Ok(inductance)
@@ -301,7 +340,7 @@ impl Inductance {
     }
 }
 
-/// A linear inductor. Its branch equation is `v - d(L i)/dt = 0`.
+/// An inductor. Its branch equation is `v - d(L i)/dt = 0`.
 #[derive(Clone, Debug)]
 pub(crate) struct Inductor {
     inductance: Inductance,
@@ -330,6 +369,20 @@ impl Inductor {
         self.henries
     }
 
+    /// The flux with its derivative by the current, of which each of `m`
+    /// inductors in parallel has a part.
+    fn flux(&self, current: f64) -> Dual<1> {
+        let Inductance { curve, trim, .. } = &self.inductance;
+        if curve.is_straight() {
+            return Dual { value: self.henries * current, slope: [self.henries] };
+        }
+        let one = curve.content(current / trim.multiplier);
+        Dual {
+            value: self.henries * trim.multiplier * one.value,
+            slope: [self.henries * one.slope[0]],
+        }
+    }
+
     fn refresh(&mut self) -> SimResult<()> {
         self.henries = self.inductance.nominal * self.inductance.factor()?;
         Ok(())
@@ -342,11 +395,11 @@ impl DeviceModel for Inductor {
     }
 
     fn is_linear(&self) -> bool {
-        true
+        self.inductance.curve.is_straight()
     }
 
     fn is_proportional(&self) -> bool {
-        true
+        self.is_linear()
     }
 
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
@@ -356,8 +409,9 @@ impl DeviceModel for Inductor {
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         self.branch.stamp(cx, out);
-        out.add_q(self.branch.current, -self.henries * cx.at(self.branch.current));
-        out.add_c(self.diagonal, -self.henries);
+        let flux = self.flux(cx.at(self.branch.current));
+        out.add_q(self.branch.current, -flux.value);
+        out.add_c(self.diagonal, -flux.slope[0]);
     }
 
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
@@ -384,7 +438,7 @@ impl DeviceModel for Inductor {
             "l" | "inductance" => Some(self.inductance.nominal),
             "i" => Some(current),
             "v" => Some(self.branch.voltage(cx)),
-            "flux" => Some(self.henries * current),
+            "flux" => Some(self.flux(current).value),
             _ => self.inductance.trim.query(name),
         }
     }
@@ -458,7 +512,15 @@ fn winding(
         if let ElementKind::Inductor { value } = element.kind
             && layout.branch(&element.name) == branch
         {
-            return Inductance::read(element, value);
+            let inductance = Inductance::read(element, value)?;
+            if !inductance.curve.is_straight() {
+                let message = format!(
+                    "`{}` has an inductance that depends on its current, so it cannot be coupled",
+                    element.name
+                );
+                return Err(device_error(&spec.name, message));
+            }
+            return Ok(inductance);
         }
     }
     Err(device_error(&spec.name, "a coupled branch does not belong to an inductor"))

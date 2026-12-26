@@ -109,7 +109,7 @@ lists the parameters of each.
 | --- | --- |
 | Resistor | `R1 a b value [tc1= tc2= temp= m=]`. The value may be an expression of voltages, currents and `time`; then the resistor has no noise |
 | Capacitor | `C1 a b value [ic=]`. The value may be an expression of voltages, currents and `time`; then the current is that value times the slope of the voltage. `C1 a b q={expression}` gives the charge instead |
-| Inductor | `L1 a b value [ic=]` |
+| Inductor | `L1 a b value [ic=]`. The value may be an expression, too; then the voltage is that value times the slope of the current. `L1 a b flux={expression}` gives the flux instead. With `m=`, `i(L1)` in the expression of `L1` is the current of one of the copies. An inductor with an expression cannot be coupled |
 | Coupling | `K1 L1 L2 k`, with `k` from -1 to 1 |
 | Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms] [pwr watts] [freq hertz]]`. With `portnum` it is a [port](analyses.md#s-parameters). `distof1` and `distof2`, each with a magnitude and a phase, are the tones of [`.disto`](analyses.md#distortion) |
 | Current source | `I1 from to ...`, with the current flowing through the source from the first node to the second |
@@ -130,7 +130,24 @@ lists the parameters of each.
 | Compiled Verilog-A model | `N1 nodes model [name=value ...]` |
 | Subcircuit | `X1 nodes name [parameter=value]` |
 
-Expressions of sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time` and `temper`.
+Expressions of sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time`, `temper` and [`hertz`](#sources-over-frequency).
+
+They can also remember the past:
+
+| Function | Value | At an operating point |
+| --- | --- | --- |
+| `ddt(x)` | The derivative of `x` by time | 0 |
+| `idt(x[, start])`, `sdt(x[, start])` | The integral of `x` over time | `start`, a constant, or 0 |
+
+- Each becomes an unknown of the circuit with a name such as `v(b1#ddt1)`, which the time step control watches and every
+  analysis sees: in `.ac`, `ddt(x)` is `s x` and `idt(x)` is `x/s`.
+- They work wherever an expression belongs to an element: sources, and the values of `R`, `C` and `L`. In `.param`,
+  `.print` and `.meas` they are an error, and so are a third argument, the reset of LTspice, and `idtmod`.
+- `ddt` of a step is as high as the step is steep, and its first value after a corner of the waveform is a mean over one
+  step. In `.tran`, `ddt` always uses Gear's method, also under `method=trap`: the trapezoidal rule would oscillate around
+  the derivative after every corner. So a resonator made of `ddt` slowly loses amplitude, as with
+  [`method=gear`](accuracy.md). A `C` or `L` with an expression for its value, `q=` or `flux=` does not.
+- Under `uic`, `idt` starts from `start`, while a source that shows it reads 0 at time zero, as every node without `.ic`.
 
 Branch currents are `i(name)` for voltage sources and inductors. They count current that enters the first
 node, so a supply that delivers current shows a negative one.
@@ -144,6 +161,7 @@ node, so a supply that delivers current shows a negative one.
 | `E1 + - value={expression}` | The expression. `vol=` for `E` and `cur=` for `G` mean the same |
 | `E1 + - table {expression} (x1,y1) (x2,y2) ...` | Straight lines between the points, and the last value beyond them |
 | `E1 + - laplace {expression} = {function}` | A [transfer function](#transfer-functions) times the expression |
+| `E1 + - freq {expression} = (f,dB,degrees) ...` | A [table over frequency](#sources-over-frequency) times the expression |
 | `E1 + - poly(n) a1 b1 ... p0 p1 p2 ...` | A polynomial of `n` voltages, each between two nodes |
 
 `F` and `H` take `poly(n) V1 V2 ... p0 p1 ...` with currents of voltage sources. The coefficients of a polynomial of `x` and `y` belong to
@@ -261,7 +279,7 @@ R1 out 0 1k
 ```
 
 - The function is a ratio of polynomials: `+`, `-`, `*`, `/` and whole powers of `s`, up to degree 100, with parameters
-  and functions of `.func`. `^` is a power here in every dialect. Anything else, such as `exp(-s)`, is an error, and so
+  and functions of `.func`. `^` is a power here in every dialect. A factor `exp(-s*T)` is a delay by `T`, see below. Anything else is an error, and so
   is a numerator of higher degree than the denominator.
 - It becomes differential equations that the simulator solves with the circuit, in every analysis. Nothing is sampled
   and there is no window to choose. Its states are listed as voltages such as `v(e1#s0_0)`.
@@ -271,6 +289,29 @@ R1 out 0 1k
 - At the operating point the source has the value of the function at `s=0`. With a pole there, as in `1/s`, the output
   is only determined inside a feedback loop. Otherwise the circuit has no unique solution, which is an error. Use
   `.tran ... uic`, or a pole near zero such as `1/(s+1m)`.
+
+A delay `exp(-s*T)` is that of a [line without losses](#transmission-lines) behind the ratio, so it works in `.tran` as well as in
+the analyses over frequency, but not in `.pz`, `.pnoise`, `.pss` and `.hb`. It has to be a factor of the whole function: a sum of
+terms with different delays, such as `(1-exp(-s*T))/(s*T)`, is an error. One source for each term does the same where the terms
+have no pole at `s = 0`.
+
+## Sources over frequency
+
+`E1 + - freq {expression} = (f1,dB,degrees) (f2,dB,degrees) ...` multiplies small signals by a table. `G` does the same with a
+current.
+
+- Between two rows the decibels follow a straight line over the logarithm of the frequency, and the phase one over the frequency.
+  From a row at 0 Hz, or next to a magnitude of zero, the magnitude itself follows a straight line over the frequency.
+- Outside the table the output is zero, as in PSpice. An operating point takes the gain at 0 Hz, so give a row there.
+- The words `mag`, `rad` and `r_i` before the rows stand for plain magnitudes, radians, and real and imaginary parts.
+  `delay=t` adds a delay.
+
+In expressions of elements, also of `R`, `C` and `L`, `hertz` is the frequency of the small signals: `R1 a b {1k*sqrt(1+hertz/1meg)}`
+is a wire with a skin effect. It is 0 at an operating point.
+
+Both work in `.ac`, `.noise`, `.sp` and at operating points. In `.tran`, `.pss`, `.hb`, `.disto`, `.pz` and `.sens ... ac` they are an
+error. A table says nothing about the frequencies between and beyond its rows, and most tables and most uses of `hertz` have no
+response in time that begins after its cause. Use `laplace` with a function of `s` there.
 
 ## Waveforms
 

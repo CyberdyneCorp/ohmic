@@ -38,6 +38,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["rc_line.cir", "A long wire on a chip, as an exact line and as sections of resistors and capacitors."],
       ["mixed_oscillator.cir", "A digital trigger, an inverter and a flip-flop around an analog RC."],
       ["envelope_detector.cir", "Code models make, modulate and rectify a carrier, and find its envelope."],
+      ["saturating_choke.cir", "An inductor whose value falls with its current, and the energy in it by idt()."],
       ["saturating_transformer.cir", "Two windings on an iron core that saturates, from magnetic code models."],
     ],
   ],

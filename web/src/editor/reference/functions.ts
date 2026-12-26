@@ -37,6 +37,9 @@ export const FUNCTIONS: [name: string, syntax: string, summary: string][] = [
   ["if", "if(condition, yes, no)", "One of two values"],
   ["table", "table(x, x1, y1, x2, y2, ...)", "Straight lines between points"],
   ["pwl", "pwl(x, x1, y1, x2, y2, ...)", "Straight lines between points"],
+  ["ddt", "ddt(x)", "The derivative by time, in expressions of elements"],
+  ["idt", "idt(x, start)", "The integral over time, in expressions of elements. sdt is the same"],
+  ["sdt", "sdt(x, start)", "The integral over time, in expressions of elements"],
   ["eq0", "eq0(x)", "1 if x is 0"],
   ["ne0", "ne0(x)", "1 if x is not 0"],
   ["gt0", "gt0(x)", "1 if x is above 0"],
@@ -56,6 +59,7 @@ export const RANDOM_FUNCTIONS: [name: string, syntax: string, summary: string][]
 export const CONSTANTS: [name: string, summary: string][] = [
   ["pi", "3.14159..."],
   ["e", "2.71828..."],
+  ["hertz", "The frequency of small signals in .ac, .noise and .sp; 0 at an operating point"],
   ["temper", "The circuit temperature in degrees Celsius"],
 ];
 

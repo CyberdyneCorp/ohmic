@@ -207,6 +207,25 @@ v_b1_0 g b1p 0
 b1 b1p 0 i={1m*v(out)^2}
 ";
 
+/// Integrals and derivatives, whose own devices are no elements of the netlist.
+const MEMORIES: &str = "expressions that remember
+v1 in 0 pulse(0 1 100n 50n 50n 1u 2u)
+v_r1_0 in r1p 0
+r1 r1p b 100
+v_l1_0 b l1p 0
+l1 l1p c {1u*(1+0.2*i(l1)^2)}
+v_l2_0 c l2p 0
+l2 l2p out flux={2u*i(l2)-0.1u*i(l2)^3}
+v_c1_0 out c1p 0
+c1 c1p 0 {1n*(1+0.1*v(out))}
+v_b1_0 out b1p 0
+b1 b1p 0 i={0.2n*ddt(v(out)) + 1k*idt(v(out)*1u)}
+r3 out 0 1k
+v_r2_0 f r2p 0
+r2 r2p 0 1k
+e1 f 0 value={1u*ddt(v(out))}
+";
+
 const VENDOR: &str = "transistors of vendor libraries
 vdd vdd 0 5
 vin in 0 pulse(0 5 10n 5n 5n 100n 200n)
@@ -278,6 +297,7 @@ fn currents_agree_with_sources_in_series() {
         (TRANSISTORS, 9, [".op", ".tran 100n 30u", ".tran 100n 30u uic"]),
         (FIELD_EFFECT, 13, [".op", ".tran 1n 400n", ".tran 1n 400n 100n"]),
         (FUNCTIONS, 8, [".op", ".tran 50n 20u", ".tran 50n 20u uic"]),
+        (MEMORIES, 6, [".op", ".tran 5n 4u", ".tran 5n 4u uic"]),
         (VENDOR, 13, [".op", ".tran 1n 400n", ".tran 1n 400n uic"]),
     ] {
         for analysis in analyses {
@@ -287,6 +307,14 @@ fn currents_agree_with_sources_in_series() {
             }
         }
     }
+}
+
+#[test]
+fn only_elements_of_the_netlist_have_terminals() {
+    let session = load(&format!("{MEMORIES}.op\n.end\n"), true);
+    let terminals = &session.deck().circuit.detached.as_ref().unwrap().terminals;
+    let helper = terminals.iter().find(|terminal| terminal.element.contains('#'));
+    assert!(helper.is_none(), "{helper:?}");
 }
 
 #[test]
@@ -305,6 +333,7 @@ fn the_currents_into_a_node_cancel() {
         (FIELD_EFFECT, ".tran 1n 4u"),
         (AMPLIFIERS, ".tran 10u 30m"),
         (FUNCTIONS, ".tran 50n 100u"),
+        (MEMORIES, ".tran 5n 20u"),
         (VENDOR, ".tran 1n 1u"),
     ] {
         let worst = worst_node(&format!("{deck}{analysis}\n.end\n"));

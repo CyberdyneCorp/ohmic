@@ -13,7 +13,7 @@ use ohmic_device::Topology;
 use ohmic_results::Observer;
 
 use crate::evaluate::Solution;
-use crate::newton::{Newton, Problem, Start, Thermostat, is_recoverable, name};
+use crate::newton::{Held, Newton, Problem, Start, is_recoverable, name};
 use crate::op::Search;
 
 /// The conductance that holds a junction at first, in watts per kelvin.
@@ -52,7 +52,7 @@ pub(crate) fn solve(
     if junctions.is_empty() {
         return Ok(None);
     }
-    let thermostat = Thermostat { conductance: FIRST, junctions: &junctions };
+    let thermostat = Held { conductance: FIRST, nodes: &junctions };
     let held = Problem { thermostat, ..*problem };
     let mut near = match search.solve_by_any_method(newton, observer, &held) {
         Err(error) if is_recoverable(&error) => return Ok(None),
@@ -147,17 +147,16 @@ fn release(
     let mut factor = WIDEST_FACTOR;
     while thermostat.conductance > 0.0 {
         let weaker = thermostat.conductance / factor;
-        let next =
-            Thermostat { conductance: if weaker < LAST { 0.0 } else { weaker }, ..thermostat };
+        let next = Held { conductance: if weaker < LAST { 0.0 } else { weaker }, ..thermostat };
         let problem = Problem { thermostat: next, ..*held };
         let start = Start::Warm(near);
         let result = newton.solve(search.circuit, &problem, start, limit, search.cancel);
         let is_closest = factor < CLOSEST_FACTOR;
         match result {
             // However small the step, the state may end here: a real runaway.
-            Ok(found) if is_closest || is_near(next.junctions, near, &found.solution) => {
+            Ok(found) if is_closest || is_near(next.nodes, near, &found.solution) => {
                 if is_closest {
-                    newton.runaways.extend(hotter(next.junctions, near, &found.solution));
+                    newton.runaways.extend(hotter(next.nodes, near, &found.solution));
                 }
                 *near = found.solution;
                 thermostat = next;

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use ohmic_base::{Diagnostic, Dialect, Random, Span};
 
 use super::argument::{Actual, Arguments};
+use super::memory::{Memory, no_memory};
 use super::operator::{self, Binary, Unary};
 use super::program::{Program, Step, StepId, Table};
 use super::random::Draw;
@@ -31,6 +32,8 @@ pub enum Symbol {
     Time,
     /// The temperature in degrees Celsius.
     Temperature,
+    /// The frequency of small signals in hertz.
+    Frequency,
 }
 
 /// What an expression can read from the circuit.
@@ -60,9 +63,39 @@ pub trait Environment {
         Err(probe_error("a current", span))
     }
 
+    /// A quantity of a device, such as `@m1[gm]`. By default this is an error.
+    fn quantity(
+        &mut self,
+        _device: &str,
+        _quantity: &str,
+        span: Span,
+    ) -> Result<Symbol, Diagnostic> {
+        let message = "quantities of devices are only known in outputs, such as those of `.save`";
+        Err(Diagnostic::error(code::PROBE_NOT_ALLOWED, message, span))
+    }
+
+    /// Whether this is an output, where `mag`, `db`, `ph`, `re` and `im` give the
+    /// parts of a small signal.
+    fn is_output(&self) -> bool {
+        false
+    }
+
     /// Whether there is a node or an element of this name.
     fn has_probe(&self, _probe: Probe, _name: &str) -> bool {
         false
+    }
+
+    /// A quantity that remembers `argument`, for the function `name`. By
+    /// default this is an error. The inputs of `argument` are those that the
+    /// environment has given so far.
+    fn remember(
+        &mut self,
+        name: &str,
+        _memory: Memory,
+        _argument: Program,
+        span: Span,
+    ) -> Result<Symbol, Diagnostic> {
+        Err(no_memory(name, span))
     }
 
     /// Where random functions such as `agauss` take their numbers from. By
@@ -105,7 +138,7 @@ pub(super) enum Operand {
 
 pub(super) struct Compiler<'a> {
     pub(super) environment: &'a mut dyn Environment,
-    steps: Vec<Step>,
+    pub(super) steps: Vec<Step>,
     work: usize,
     calls: usize,
 }
@@ -113,13 +146,19 @@ pub(super) struct Compiler<'a> {
 pub(super) type Compiled = Result<Operand, Diagnostic>;
 
 impl Compiler<'_> {
-    /// Compiles `expr`, in which `arguments` stand for other expressions.
-    fn expression(&mut self, expr: &Expr, arguments: Arguments<'_>) -> Compiled {
-        self.work += expr.nodes.len();
+    /// Fails when the expression as a whole takes too much work.
+    pub(super) fn count_work(&mut self, work: usize, span: Span) -> Result<(), Diagnostic> {
+        self.work += work;
         if self.work > MAX_WORK {
             let message = "this expression is too large once its functions are inserted";
-            return Err(Diagnostic::error(code::TOO_COMPLEX, message, expr.span()));
+            return Err(Diagnostic::error(code::TOO_COMPLEX, message, span));
         }
+        Ok(())
+    }
+
+    /// Compiles `expr`, in which `arguments` stand for other expressions.
+    fn expression(&mut self, expr: &Expr, arguments: Arguments<'_>) -> Compiled {
+        self.count_work(expr.nodes.len(), expr.span())?;
         let mut done: Vec<Operand> = Vec::with_capacity(expr.nodes.len());
         // Names without a value. As the argument of a function they may name a node.
         let mut unresolved: Vec<(NodeId, Diagnostic)> = Vec::new();
@@ -142,6 +181,10 @@ impl Compiler<'_> {
                 }
                 NodeKind::Current(element) => {
                     let symbol = self.probe(Probe::Current, element, arguments, node.span)?;
+                    self.symbol(symbol)
+                }
+                NodeKind::Quantity(device, quantity) => {
+                    let symbol = self.environment.quantity(device, quantity, node.span)?;
                     self.symbol(symbol)
                 }
                 NodeKind::Unary(function, a) => self.unary(*function, get(*a), node.span),
@@ -191,7 +234,7 @@ impl Compiler<'_> {
             "pi" => return Ok(Operand::Constant(std::f64::consts::PI)),
             "e" => return Ok(Operand::Constant(std::f64::consts::E)),
             "time" | "temper" => format!("`{name}` cannot be used here"),
-            "hertz" => "`hertz` is not supported: expressions cannot depend on frequency".into(),
+            "hertz" => "`hertz` is only known in the expression of an element".into(),
             _ => format!("`{name}` has no value here"),
         };
         Err(Diagnostic::error(code::UNKNOWN_NAME, message, span))
@@ -218,6 +261,7 @@ impl Compiler<'_> {
             Symbol::Input(index) => self.push(Step::Input(index)),
             Symbol::Time => self.push(Step::Time),
             Symbol::Temperature => self.push(Step::Temperature),
+            Symbol::Frequency => self.push(Step::Frequency),
         }
     }
 
@@ -269,7 +313,11 @@ impl Compiler<'_> {
         if let Some(draw) = Draw::from_name(name, arguments.len()) {
             return self.draw(draw, name, &arguments, span);
         }
-        if let Some(function) = Unary::from_name(name) {
+        if let Some(result) = self.memory_call(name, &arguments, span) {
+            return result;
+        }
+        let part = Unary::part(name).filter(|_| self.environment.is_output());
+        if let Some(function) = part.or_else(|| Unary::from_name(name)) {
             let [a] = exactly(name, arguments, span)?;
             return Ok(self.unary(function, a, span));
         }

@@ -23,6 +23,7 @@
 
 use std::sync::Arc;
 
+use num_complex::Complex64;
 use ohmic_base::rational::{Polynomial, product};
 use ohmic_base::{MatrixSlot, Rational, SimResult, Unknown};
 use ohmic_device::{
@@ -334,6 +335,18 @@ impl DeviceModel for Laplace {
             out.add_c(entry.slot, entry.value);
         }
         self.input.stamp(cx, out, self.temperature.ambient, 1.0);
+    }
+
+    fn dispersion(&self, cx: &EvalContext<'_>, omega: f64, out: &mut Vec<(MatrixSlot, Complex64)>) {
+        self.input.disperse_evenly(cx, self.temperature.ambient, omega, (1.0, false), out);
+    }
+
+    fn is_dispersive(&self, _cx: &EvalContext<'_>) -> bool {
+        self.input.has_frequency()
+    }
+
+    fn needs_frequency(&self) -> bool {
+        self.input.has_frequency()
     }
 
     fn query(&self, name: &str, cx: &EvalContext<'_>) -> Option<f64> {

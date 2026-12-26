@@ -54,6 +54,8 @@ pub(crate) enum Purpose {
     Condition,
     /// A function of the Laplace variable, where `^` is a power in every dialect.
     Transfer,
+    /// An output, where `vdb(out)` and the like are parts of a signal.
+    Output,
 }
 
 /// Parses all of `text`.
@@ -189,7 +191,9 @@ impl<'a> Parser<'a> {
     fn own_operators(&self) -> dialect::Operators {
         match self.purpose {
             Purpose::Transfer => &[],
-            Purpose::Value | Purpose::Condition => dialect::operators(self.dialect),
+            Purpose::Value | Purpose::Condition | Purpose::Output => {
+                dialect::operators(self.dialect)
+            }
         }
     }
 
@@ -298,8 +302,22 @@ impl<'a> Parser<'a> {
         let name = self.rest()[..length].to_ascii_lowercase();
         let span = self.origin.span(start..start + length);
         self.advance(length);
+        if let Some(device) = name.strip_prefix('@')
+            && self.take("[")
+        {
+            let length = word_length(self.rest());
+            let quantity = self.rest()[..length].to_ascii_lowercase();
+            self.advance(length);
+            self.expect("]")?;
+            return Ok(self.push(NodeKind::Quantity(device.to_owned(), quantity), span));
+        }
         if !self.take("(") {
             return Ok(self.push(NodeKind::Name(name), span));
+        }
+        if self.purpose == Purpose::Output
+            && let Some(part) = self.part_of_probe(&name, span)?
+        {
+            return Ok(part);
         }
         match name.as_str() {
             "v" => {
@@ -318,6 +336,28 @@ impl<'a> Parser<'a> {
                 Ok(self.push(NodeKind::Call(name, arguments), span))
             }
         }
+    }
+
+    /// The rest of `vdb(out)`, `vm(a,b)` or `ip(v1)`, if `name` begins one.
+    fn part_of_probe(&mut self, name: &str, span: Span) -> Result<Option<NodeId>, Diagnostic> {
+        let letters = name.strip_prefix(['v', 'i']);
+        let Some(part) = letters.and_then(Unary::part_of_probe) else { return Ok(None) };
+        let start = self.at;
+        let first = self.circuit_name()?;
+        if name == "im" && self.peek() == Some('(') {
+            // `im(v(a))` is the imaginary part, but `im(v1)` the magnitude.
+            self.at = start;
+            return Ok(None);
+        }
+        let probe = if name.starts_with('i') {
+            NodeKind::Current(first)
+        } else {
+            let second = if self.take(",") { Some(self.circuit_name()?) } else { None };
+            NodeKind::Voltage(first, second)
+        };
+        self.expect(")")?;
+        let probe = self.push(probe, span);
+        Ok(Some(self.push(NodeKind::Unary(part, probe), span)))
     }
 
     fn arguments(&mut self) -> Result<Vec<NodeId>, Diagnostic> {

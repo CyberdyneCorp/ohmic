@@ -4,7 +4,8 @@ use std::collections::HashMap;
 
 use ohmic_base::Unknown;
 use ohmic_device::{
-    Circuit, CircuitLayout, Detached, ElementSpec, Options, Terminal, Topology, UnknownKind,
+    Circuit, CircuitLayout, Detached, ElementKind, ElementSpec, Options, Terminal, Topology,
+    UnknownKind,
 };
 
 use crate::outside::OutsideModels;
@@ -83,8 +84,13 @@ fn added_by_devices(
 
 /// The terminals of the main circuit, from the elements at any depth.
 fn terminals(source: &Source<'_>, detached: &[ElementSpec]) -> Vec<Terminal> {
-    let is_inside = |spec: &ElementSpec| spec.name.contains('.');
-    let elements = detached.iter().filter(|spec| !is_inside(spec)).flat_map(|spec| {
+    // What decides a `ddt` or `idt` is no element of the netlist.
+    let is_shown = |spec: &&ElementSpec| {
+        let is_helper =
+            matches!(spec.kind, ElementKind::Derivative(_) | ElementKind::Integral { .. });
+        !is_helper && !spec.name.contains('.')
+    };
+    let elements = detached.iter().filter(is_shown).flat_map(|spec| {
         spec.terminals.iter().enumerate().map(|(index, &node)| Terminal {
             element: spec.name.clone(),
             index,

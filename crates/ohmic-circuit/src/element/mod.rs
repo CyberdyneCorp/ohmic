@@ -10,8 +10,10 @@ mod outside;
 mod parasitic;
 mod passive;
 mod random;
+mod response;
 mod semiconductor;
 mod source;
+mod varying;
 mod waveform;
 
 use std::sync::Arc;
@@ -261,7 +263,7 @@ impl Elaborator {
             | ElementKind::Inductor { .. }
             | ElementKind::Vcvs { .. }
             | ElementKind::Ccvs { .. } => true,
-            _ => matches!(link, Link::Expression { gives: Gives::Voltage, .. }),
+            _ => matches!(link, Link::Expression { gives: Gives::Voltage | Gives::Flux, .. }),
         };
         let info = ElementInfo {
             span: parts.span,

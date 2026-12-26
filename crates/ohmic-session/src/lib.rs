@@ -67,7 +67,7 @@ mod variation;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use derived::DerivedSink;
+use derived::{DerivedSink, SmallSignalSink};
 pub use ohmic_base::Dialect;
 pub use ohmic_base::Random;
 use ohmic_base::{Diagnostic, Severity, SimError, SimResult, SimWarning, SourceId, Span};
@@ -350,8 +350,8 @@ impl Session {
     /// [`fourier`](Self::fourier). When the analysis fails, the sink keeps the rows
     /// that it got before.
     ///
-    /// Operating points, `.dc` and `.tran` get a column for each output in
-    /// [`Deck::derived`].
+    /// The results get a column for each output in [`Deck::derived`] that has a
+    /// value in this analysis.
     ///
     /// ```
     /// use ohmic_base::CancelToken;
@@ -381,14 +381,21 @@ impl Session {
         run: &mut Run<'_>,
         work: impl FnOnce(&mut Self, &mut Run<'_>) -> SimResult<()>,
     ) -> SimResult<()> {
-        let sweeps: &[DcSweep] = match analysis {
-            AnalysisSpec::Dc(sweeps) => sweeps,
-            AnalysisSpec::Op | AnalysisSpec::Tran { .. } => &[],
-            _ => return work(self, run),
-        };
         if self.deck.derived.is_empty() {
             return work(self, run);
         }
+        let sweeps: &[DcSweep] = match analysis {
+            AnalysisSpec::Dc(sweeps) => sweeps,
+            AnalysisSpec::Op | AnalysisSpec::Tran { .. } => &[],
+            AnalysisSpec::Ac(_) | AnalysisSpec::Distortion { .. } | AnalysisSpec::Noise { .. } => {
+                let Run { sink, observer, cancel } = run;
+                let sink = SmallSignalSink::new(&mut **sink, self, analysis, cancel)?;
+                let Some(mut sink) = sink else { return work(self, run) };
+                let mut run = Run { sink: &mut sink, observer: &mut **observer, cancel };
+                return work(self, &mut run);
+            }
+            _ => return work(self, run),
+        };
         let reader = RowReader::new(self, sweeps);
         let mut sink = DerivedSink::new(&mut *run.sink, reader);
         let mut run = Run { sink: &mut sink, observer: &mut *run.observer, cancel: run.cancel };
