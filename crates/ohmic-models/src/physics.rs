@@ -6,11 +6,11 @@ use ohmic_device::Options;
 use crate::params::{Reader, device_error};
 
 /// Elementary charge in coulombs (SI, exact).
-pub(crate) const CHARGE: f64 = 1.602_176_634e-19;
+pub const CHARGE: f64 = 1.602_176_634e-19;
 /// Boltzmann constant in joules per kelvin (SI, exact).
-pub(crate) const BOLTZMANN: f64 = 1.380_649e-23;
+pub const BOLTZMANN: f64 = 1.380_649e-23;
 /// Zero degrees Celsius in kelvin.
-pub(crate) const CELSIUS: f64 = 273.15;
+pub const CELSIUS: f64 = 273.15;
 /// Permittivity of vacuum in farads per metre.
 pub(crate) const VACUUM_PERMITTIVITY: f64 = 8.854_187_812_8e-12;
 /// Permittivity of silicon dioxide in farads per metre.
@@ -21,7 +21,7 @@ const REFERENCE: f64 = 27.0 + CELSIUS;
 const EXPANSION: f64 = 4e-4;
 
 /// `kT/q` in volts.
-pub(crate) fn thermal_voltage(kelvin: f64) -> f64 {
+pub fn thermal_voltage(kelvin: f64) -> f64 {
     BOLTZMANN / CHARGE * kelvin
 }
 
@@ -43,37 +43,37 @@ pub(crate) fn critical_voltage(scale: f64, saturation: f64) -> f64 {
 
 /// The step from the temperature where parameters were measured to the device's own.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Heating {
+pub struct Heating {
     /// Temperature the parameters refer to, in kelvin.
-    pub(crate) nominal: f64,
+    pub nominal: f64,
     /// Device temperature in kelvin.
-    pub(crate) actual: f64,
+    pub actual: f64,
 }
 
 impl Heating {
     /// Temperature rise in kelvin.
-    pub(crate) fn rise(self) -> f64 {
+    pub fn rise(self) -> f64 {
         self.actual - self.nominal
     }
 
     /// Ratio of device to nominal temperature.
-    pub(crate) fn ratio(self) -> f64 {
+    pub fn ratio(self) -> f64 {
         self.actual / self.nominal
     }
 
     /// The factor `1 + first ΔT + second ΔT²`.
-    pub(crate) fn polynomial(self, first: f64, second: f64) -> f64 {
+    pub fn polynomial(self, first: f64, second: f64) -> f64 {
         1.0 + self.rise() * (first + self.rise() * second)
     }
 
     /// Built-in potential at the device temperature, for silicon.
-    pub(crate) fn potential(self, nominal: f64) -> f64 {
+    pub fn potential(self, nominal: f64) -> f64 {
         potential_at(nominal, self.nominal, self.actual)
     }
 
     /// Zero-bias capacitance at the device temperature. SPICE states the law relative to
     /// 27 °C, so a value measured elsewhere is first brought there.
-    pub(crate) fn capacitance(self, nominal: f64, potential: f64, grading: f64) -> f64 {
+    pub fn capacitance(self, nominal: f64, potential: f64, grading: f64) -> f64 {
         let at_reference = potential_at(potential, self.nominal, REFERENCE);
         let factor = |kelvin: f64| {
             let shift = potential_at(potential, self.nominal, kelvin) / at_reference - 1.0;
@@ -84,12 +84,12 @@ impl Heating {
 
     /// Logarithm of the growth of a saturation current with activation energy
     /// `eg` and temperature exponent `xti`, for an emission coefficient of 1.
-    pub(crate) fn saturation_log(self, eg: f64, xti: f64) -> f64 {
+    pub fn saturation_log(self, eg: f64, xti: f64) -> f64 {
         (self.ratio() - 1.0) * eg / thermal_voltage(self.actual) + xti * self.ratio().ln()
     }
 
     /// Growth of a saturation current that follows the silicon band gap alone.
-    pub(crate) fn band_gap_factor(self) -> f64 {
+    pub fn band_gap_factor(self) -> f64 {
         let exponent = |kelvin: f64| band_gap(kelvin) / thermal_voltage(kelvin);
         (exponent(self.nominal) - exponent(self.actual)).exp()
     }
@@ -103,18 +103,18 @@ fn potential_at(phi: f64, from: f64, to: f64) -> f64 {
 
 /// The `temp` and `dtemp` parameters of an instance, with the circuit temperatures.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct InstanceTemperature {
+pub struct InstanceTemperature {
     own: Option<f64>,
     offset: f64,
     /// Circuit temperature in kelvin.
-    pub(crate) ambient: f64,
+    pub ambient: f64,
     /// Default of `tnom` in kelvin.
-    pub(crate) nominal: f64,
+    pub nominal: f64,
 }
 
 impl InstanceTemperature {
     /// Reads `temp` (Celsius) and `dtemp`.
-    pub(crate) fn read(reader: &mut Reader<'_>) -> SimResult<Self> {
+    pub fn read(reader: &mut Reader<'_>) -> SimResult<Self> {
         let own = reader.number(&["temp"])?.map(|celsius| celsius + CELSIUS);
         let offset = reader.number(&["dtemp"])?;
         if own.is_some() && offset.is_some() {
@@ -124,14 +124,14 @@ impl InstanceTemperature {
     }
 
     /// Takes over the circuit temperatures.
-    pub(crate) fn update(&mut self, name: &str, options: &Options) -> SimResult<()> {
+    pub fn update(&mut self, name: &str, options: &Options) -> SimResult<()> {
         self.ambient = options.temperature;
         self.nominal = options.nominal_temperature;
         self.heating(name, None).map(|_| ())
     }
 
     /// Changes `temp` or `dtemp`. Returns false for any other name.
-    pub(crate) fn set(&mut self, parameter: &str, value: f64) -> bool {
+    pub fn set(&mut self, parameter: &str, value: f64) -> bool {
         match parameter {
             "temp" => self.own = Some(value + CELSIUS),
             "dtemp" => (self.own, self.offset) = (None, value),
@@ -141,12 +141,12 @@ impl InstanceTemperature {
     }
 
     /// Device temperature in kelvin.
-    pub(crate) fn kelvin(&self) -> f64 {
+    pub fn kelvin(&self) -> f64 {
         self.own.unwrap_or(self.ambient + self.offset)
     }
 
     /// The step from `tnom`, or the circuit's nominal temperature, to the device.
-    pub(crate) fn heating(&self, name: &str, tnom: Option<f64>) -> SimResult<Heating> {
+    pub fn heating(&self, name: &str, tnom: Option<f64>) -> SimResult<Heating> {
         let heating = Heating { nominal: tnom.unwrap_or(self.nominal), actual: self.kelvin() };
         for kelvin in [heating.nominal, heating.actual] {
             if !(kelvin > 0.0 && kelvin.is_finite()) {
@@ -158,7 +158,7 @@ impl InstanceTemperature {
     }
 
     /// Power density `4kT` of the thermal noise current of one siemens.
-    pub(crate) fn thermal_noise(&self) -> f64 {
+    pub fn thermal_noise(&self) -> f64 {
         4.0 * BOLTZMANN * self.kelvin()
     }
 }

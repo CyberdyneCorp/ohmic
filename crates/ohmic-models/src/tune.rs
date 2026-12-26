@@ -14,7 +14,7 @@ const MODEL_PREFIX: char = ':';
 /// A parsed model card that remembers what was written, so that one of its
 /// parameters can be changed for one instance.
 #[derive(Debug)]
-pub(crate) struct Written<T> {
+pub struct Written<T> {
     parsed: Arc<T>,
     source: Arc<ModelCard>,
 }
@@ -34,13 +34,19 @@ impl<T> Deref for Written<T> {
 }
 
 impl<T> Written<T> {
-    pub(crate) fn new(parsed: Arc<T>, source: Arc<ModelCard>) -> Self {
+    /// `parsed` as read from `source`.
+    pub fn new(parsed: Arc<T>, source: Arc<ModelCard>) -> Self {
         Self { parsed, source }
+    }
+
+    /// The card as written.
+    pub fn card(&self) -> &ModelCard {
+        &self.source
     }
 
     /// Changes the parameter `name`, which starts with a colon. Returns false
     /// when it does not or when the card does not give that parameter.
-    pub(crate) fn change(
+    pub fn change(
         &mut self,
         name: &str,
         value: f64,
@@ -59,7 +65,7 @@ impl<T> Written<T> {
 
     /// The numbers the card gives. Zero is left out: for most parameters it
     /// stands for "none", so that a small value would mean something else.
-    pub(crate) fn tunables(&self) -> impl Iterator<Item = Tunable> + '_ {
+    pub fn tunables(&self) -> impl Iterator<Item = Tunable> + '_ {
         self.source.params.iter().filter_map(|(name, value)| match value {
             ParamValue::Number(value) if *value != 0.0 => {
                 Some(Tunable::new(format!("{MODEL_PREFIX}{name}"), *value))
@@ -70,13 +76,13 @@ impl<T> Written<T> {
 }
 
 /// The multiplier, unless it is the one every element has.
-pub(crate) fn multiplier(value: f64) -> Option<Tunable> {
+pub fn multiplier(value: f64) -> Option<Tunable> {
     (value != 1.0).then(|| Tunable::new("m", value))
 }
 
 /// Fails when a change would need an internal node that the circuit was built
 /// without, or would leave one unused.
-pub(crate) fn same_nodes(instance: &str, name: &str, unchanged: bool) -> SimResult<()> {
+pub fn same_nodes(instance: &str, name: &str, unchanged: bool) -> SimResult<()> {
     if unchanged {
         return Ok(());
     }

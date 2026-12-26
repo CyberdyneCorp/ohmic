@@ -49,7 +49,7 @@ pub fn build(
 }
 
 /// Warns about the parameters among `params` that have no effect.
-fn note_ignored(
+pub fn note_ignored(
     spec: &ElementSpec,
     model: Option<&String>,
     params: &ParamSet,
@@ -67,7 +67,7 @@ fn note_ignored(
 }
 
 /// Parsed models, shared by the elements that name the same card.
-struct Shared<T>(HashMap<*const ModelCard, Arc<T>>);
+pub struct Shared<T>(HashMap<*const ModelCard, Arc<T>>);
 
 impl<T> Default for Shared<T> {
     fn default() -> Self {
@@ -76,7 +76,8 @@ impl<T> Default for Shared<T> {
 }
 
 impl<T> Shared<T> {
-    fn get(
+    /// The parsed form of `card`, which `read` makes the first time.
+    pub fn get(
         &mut self,
         card: &Arc<ModelCard>,
         read: impl FnOnce(&ModelCard) -> SimResult<T>,
@@ -138,7 +139,7 @@ impl Devices {
 }
 
 /// Sets the temperature of `devices` and appends them, unless there are none.
-fn push<M: DeviceModel>(
+pub fn push<M: DeviceModel>(
     batches: &mut Vec<Box<dyn DeviceBatch>>,
     mut devices: Vec<M>,
     options: &Options,
@@ -153,7 +154,7 @@ fn push<M: DeviceModel>(
 }
 
 /// The first `N` terminals of `spec`, which must have no others.
-fn terminals<const N: usize>(spec: &ElementSpec) -> SimResult<[Unknown; N]> {
+pub fn terminals<const N: usize>(spec: &ElementSpec) -> SimResult<[Unknown; N]> {
     <[Unknown; N]>::try_from(spec.terminals.as_slice()).map_err(|_| {
         let message = format!("this element has {N} terminals, not {}", spec.terminals.len());
         device_error(&spec.name, message)

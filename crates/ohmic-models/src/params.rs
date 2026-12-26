@@ -24,12 +24,12 @@ pub fn is_informational(name: &str) -> bool {
 }
 
 /// An error that names the element.
-pub(crate) fn device_error(instance: &str, message: impl Into<String>) -> SimError {
+pub fn device_error(instance: &str, message: impl Into<String>) -> SimError {
     SimError::Device { instance: instance.to_owned(), message: message.into() }
 }
 
 /// Reads one [`ParamSet`] and remembers which names were asked for.
-pub(crate) struct Reader<'a> {
+pub struct Reader<'a> {
     instance: &'a str,
     model: Option<&'a str>,
     params: &'a ParamSet,
@@ -38,17 +38,17 @@ pub(crate) struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     /// Reads the instance parameters of `spec`.
-    pub(crate) fn instance(spec: &'a ElementSpec) -> Self {
+    pub fn instance(spec: &'a ElementSpec) -> Self {
         Self { instance: &spec.name, model: None, params: &spec.params, known: Vec::new() }
     }
 
     /// Reads the parameters of `card` on behalf of the element `instance`.
-    pub(crate) fn model(instance: &'a str, card: &'a ModelCard) -> Self {
+    pub fn model(instance: &'a str, card: &'a ModelCard) -> Self {
         Self { instance, model: Some(&card.name), params: &card.params, known: Vec::new() }
     }
 
     /// An error that names the element and, when reading one, the model.
-    pub(crate) fn error(&self, message: impl std::fmt::Display) -> SimError {
+    pub fn error(&self, message: impl std::fmt::Display) -> SimError {
         match self.model {
             Some(model) => device_error(self.instance, format!("model `{model}`: {message}")),
             None => device_error(self.instance, message.to_string()),
@@ -62,7 +62,7 @@ impl<'a> Reader<'a> {
     }
 
     /// A finite number, if given.
-    pub(crate) fn number(&mut self, names: &[&'static str]) -> SimResult<Option<f64>> {
+    pub fn number(&mut self, names: &[&'static str]) -> SimResult<Option<f64>> {
         match self.find(names) {
             None => Ok(None),
             Some((_, ParamValue::Number(value))) if value.is_finite() => Ok(Some(*value)),
@@ -74,35 +74,31 @@ impl<'a> Reader<'a> {
     }
 
     /// A number, or `default`.
-    pub(crate) fn or(&mut self, names: &[&'static str], default: f64) -> SimResult<f64> {
+    pub fn or(&mut self, names: &[&'static str], default: f64) -> SimResult<f64> {
         Ok(self.number(names)?.unwrap_or(default))
     }
 
     /// A number above zero, or `default`.
-    pub(crate) fn positive(&mut self, names: &[&'static str], default: f64) -> SimResult<f64> {
+    pub fn positive(&mut self, names: &[&'static str], default: f64) -> SimResult<f64> {
         let value = self.or(names, default)?;
         self.require(names, value > 0.0, value, "greater than zero").map(|()| value)
     }
 
     /// A number that is zero or more, or `default`.
-    pub(crate) fn magnitude(&mut self, names: &[&'static str], default: f64) -> SimResult<f64> {
+    pub fn magnitude(&mut self, names: &[&'static str], default: f64) -> SimResult<f64> {
         let value = self.or(names, default)?;
         self.require(names, value >= 0.0, value, "zero or more").map(|()| value)
     }
 
     /// A number in `0.0..1.0`, or `default`: grading and forward-bias coefficients.
-    pub(crate) fn fraction(&mut self, names: &[&'static str], default: f64) -> SimResult<f64> {
+    pub fn fraction(&mut self, names: &[&'static str], default: f64) -> SimResult<f64> {
         let value = self.or(names, default)?;
         self.require(names, (0.0..1.0).contains(&value), value, "at least 0 and below 1")?;
         Ok(value)
     }
 
     /// One of the whole numbers in `allowed`, the first of which is the default.
-    pub(crate) fn choice(
-        &mut self,
-        names: &[&'static str],
-        allowed: &'static [i32],
-    ) -> SimResult<i32> {
+    pub fn choice(&mut self, names: &[&'static str], allowed: &'static [i32]) -> SimResult<i32> {
         let Some(value) = self.number(names)? else {
             return Ok(allowed.first().copied().unwrap_or_default());
         };
@@ -116,7 +112,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Whether a flag such as `off` is set.
-    pub(crate) fn flag(&mut self, name: &'static str) -> SimResult<bool> {
+    pub fn flag(&mut self, name: &'static str) -> SimResult<bool> {
         match self.find(&[name]) {
             None => Ok(false),
             Some((_, ParamValue::Number(value))) => Ok(*value != 0.0),
@@ -132,7 +128,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Up to `most` numbers, for parameters such as `ic=0.6,5`.
-    pub(crate) fn list(&mut self, name: &'static str, most: usize) -> SimResult<Vec<f64>> {
+    pub fn list(&mut self, name: &'static str, most: usize) -> SimResult<Vec<f64>> {
         let values = match self.find(&[name]) {
             None => return Ok(Vec::new()),
             Some((_, ParamValue::Number(value))) => vec![*value],
@@ -155,10 +151,17 @@ impl<'a> Reader<'a> {
         Err(self.error(format!("`{}` = {value} must be {rule}", names[0])))
     }
 
+    /// The parameters that were not asked for, for a model that only warns
+    /// about them. Those without an effect are not among them.
+    pub fn leftover(&self) -> Vec<&'a str> {
+        let names = self.params.iter().map(|(name, _)| name);
+        names.filter(|name| !is_informational(name) && !self.known.contains(name)).collect()
+    }
+
     /// Fails if any parameter was not asked for. Names in `unsupported` are
     /// known to SPICE and get a message that says so. Parameters without an
     /// effect pass, because [`crate::build`] warns about them.
-    pub(crate) fn finish(self, unsupported: &[&str]) -> SimResult<()> {
+    pub fn finish(self, unsupported: &[&str]) -> SimResult<()> {
         debug_assert!(!self.known.iter().any(|name| is_informational(name)), "this one is used");
         for (name, _) in self.params.iter() {
             if is_informational(name) {
@@ -176,7 +179,7 @@ impl<'a> Reader<'a> {
 }
 
 /// The model card of an element that cannot do without one.
-pub(crate) fn required_card<'a>(
+pub fn required_card<'a>(
     spec: &'a ElementSpec,
     kinds: &[&str],
 ) -> SimResult<&'a std::sync::Arc<ModelCard>> {
@@ -213,7 +216,7 @@ pub(crate) fn forbid_card(spec: &ElementSpec) -> SimResult<()> {
 }
 
 /// Checks a value given to `set_parameter`.
-pub(crate) fn finite(instance: &str, parameter: &str, value: f64) -> SimResult<f64> {
+pub fn finite(instance: &str, parameter: &str, value: f64) -> SimResult<f64> {
     if value.is_finite() {
         return Ok(value);
     }
@@ -221,7 +224,7 @@ pub(crate) fn finite(instance: &str, parameter: &str, value: f64) -> SimResult<f
 }
 
 /// Checks a size or multiplier given to `set_parameter`.
-pub(crate) fn above_zero(instance: &str, parameter: &str, value: f64) -> SimResult<f64> {
+pub fn above_zero(instance: &str, parameter: &str, value: f64) -> SimResult<f64> {
     if finite(instance, parameter, value)? > 0.0 {
         return Ok(value);
     }
@@ -229,7 +232,7 @@ pub(crate) fn above_zero(instance: &str, parameter: &str, value: f64) -> SimResu
 }
 
 /// Checks an area, perimeter or similar given to `set_parameter`.
-pub(crate) fn not_negative(instance: &str, parameter: &str, value: f64) -> SimResult<f64> {
+pub fn not_negative(instance: &str, parameter: &str, value: f64) -> SimResult<f64> {
     if finite(instance, parameter, value)? >= 0.0 {
         return Ok(value);
     }

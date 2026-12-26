@@ -23,6 +23,9 @@ const ALUMINIUM: f64 = 3.2;
 /// Oxide thickness that flicker noise assumes when `tox` is not given.
 const NOISE_OXIDE: f64 = 1e-7;
 
+/// The levels whose models are in another crate, for messages.
+const OTHER_LEVELS: &str = "8 or 49 for BSIM3, or 14 or 54 for BSIM4";
+
 /// Geometry of an instance, in metres and square metres.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Geometry {
@@ -77,9 +80,10 @@ impl MosCard {
     pub(crate) fn read(instance: &str, card: &ModelCard, nominal: f64) -> SimResult<Self> {
         check_kind(instance, card, &["nmos", "pmos"])?;
         let polarity = if card.kind == "nmos" { 1.0 } else { -1.0 };
+        let has_level = card.params.get("level").is_some();
         let mut reader = Reader::model(instance, card);
         let r = &mut reader;
-        r.choice(&["level"], &[1])?;
+        check_level(r)?;
         let tnom = r.number(&["tnom"])?.map(|celsius| celsius + CELSIUS);
         let oxide = match r.magnitude(&["tox"], 0.0)? {
             0.0 => None,
@@ -125,6 +129,11 @@ impl MosCard {
                 coefficient: r.or(&["gdsnoi"], 1.0)?,
             },
         };
+        if let (Some(name), false) = (reader.leftover().first(), has_level) {
+            return Err(reader.error(format!(
+                "unknown parameter `{name}`; a card without `level` is level 1, use {OTHER_LEVELS}"
+            )));
+        }
         reader.finish(&[])?;
         Ok(card)
     }
@@ -240,6 +249,15 @@ impl MosCard {
             junction(self.drain_capacitance, geometry.drain_area, geometry.drain_perimeter),
         ])
     }
+}
+
+/// Fails for any level that has no model.
+fn check_level(reader: &mut Reader<'_>) -> SimResult<()> {
+    let level = reader.or(&["level"], 1.0)?;
+    if level == 1.0 {
+        return Ok(());
+    }
+    Err(reader.error(format!("`level` = {level} is not supported; use 1, {OTHER_LEVELS}")))
 }
 
 /// A number that is zero or more, if given.
