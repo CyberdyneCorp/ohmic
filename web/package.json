@@ -19,7 +19,9 @@
     "test:watch": "vitest --project unit",
     "test:wasm": "vitest run --project wasm",
     "test:e2e": "playwright test",
-    "fixtures": "UPDATE_FIXTURES=1 vitest run --project wasm fixtures"
+    "record": "node scripts/record-native.mjs",
+    "preview-image": "node scripts/preview-image.mjs",
+    "fixtures": "UPDATE_FIXTURES=1 vitest run --project wasm fixtures recordings"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",

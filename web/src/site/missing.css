@@ -1,0 +1,41 @@
+.missing {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  align-items: center;
+  gap: var(--space-6);
+  max-width: 64rem;
+  min-height: 100svh;
+  margin: 0 auto;
+  padding: var(--space-5);
+}
+
+.missing div {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.missing svg {
+  display: block;
+  width: 100%;
+  border-width: 12px;
+  border-radius: 26px;
+}
+
+.missing-grid {
+  stroke: var(--graticule);
+}
+
+.missing-axis {
+  stroke: var(--graticule-axis);
+}
+
+.missing-glow {
+  stroke: var(--channel-2);
+  stroke-width: 9;
+  opacity: 0.2;
+}
+
+.missing-trace {
+  stroke: var(--channel-2);
+  stroke-width: 2;
+}

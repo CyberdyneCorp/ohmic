@@ -1,4 +1,4 @@
-import type { SchematicComponent, SchematicDocument } from "../contracts";
+import type { SchematicComponent, SchematicDocument } from "../../contracts";
 
 type Part = Pick<SchematicComponent, "kind" | "name" | "at" | "values" | "rotation">;
 

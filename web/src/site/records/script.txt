@@ -1,0 +1,7 @@
+bandwidth           =  1.59162e+05
+load 1k gives 5 V and 159.162 kHz
+bandwidth           =  1.06113e+05
+load 3k gives 7.5 V and 106.113 kHz
+bandwidth           =  8.84314e+04
+load 9k gives 9 V and 88.4314 kHz
+the best is 9 V

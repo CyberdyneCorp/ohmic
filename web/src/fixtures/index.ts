@@ -4,7 +4,8 @@
  * `tests/wasm/fixtures.test.ts` names. Numbers have 9 digits.
  */
 
-import type { CheckReport, SimulationResult, Waveform, WaveformSet } from "../contracts";
+import type { CheckReport, SimulationResult } from "../contracts";
+import { restore, type StoredResult } from "./stored";
 
 /** The files of the results. They are loaded only when asked for. */
 const RESULTS = {
@@ -32,36 +33,8 @@ export type FixtureName = keyof typeof RESULTS;
 
 export const FIXTURE_NAMES = Object.keys(RESULTS) as FixtureName[];
 
-type StoredWaveform = Omit<Waveform, "real" | "imaginary"> & {
-  real: (number | null)[];
-  imaginary: (number | null)[] | null;
-};
-
-/** JSON has no NaN, so it is stored as `null`. */
-const column = (values: (number | null)[]) => Float64Array.from(values, (value) => value ?? NaN);
-
-function waveform(stored: StoredWaveform): Waveform {
-  const { real, imaginary } = stored;
-  return { ...stored, real: column(real), imaginary: imaginary && column(imaginary) };
-}
-
-type StoredSet = Omit<WaveformSet, "scale" | "outer" | "waves"> & {
-  scale: StoredWaveform | null;
-  outer: StoredWaveform[];
-  waves: StoredWaveform[];
-};
-
-export type StoredResult = Omit<SimulationResult, "sets"> & { sets: StoredSet[] };
-
 export async function loadFixture(name: FixtureName): Promise<SimulationResult> {
-  const stored = (await RESULTS[name]()).default as unknown as StoredResult;
-  const sets = stored.sets.map((set) => ({
-    ...set,
-    scale: set.scale && waveform(set.scale),
-    outer: set.outer.map(waveform),
-    waves: set.waves.map(waveform),
-  }));
-  return { ...stored, sets };
+  return restore((await RESULTS[name]()).default as unknown as StoredResult);
 }
 
 /** A netlist with mistakes, one of them in an included file, and its report. */

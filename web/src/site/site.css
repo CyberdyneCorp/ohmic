@@ -1,13 +1,166 @@
-.site {
-  max-width: 90rem;
-  margin: 0 auto;
-  padding: var(--space-4);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
+/* The page as a whole, and pieces that several of its chapters use. */
+@import "./styles/instrument.css";
+@import "./styles/chapters.css";
+@import "./styles/desk.css";
+@import "./styles/facts.css";
+
+.symbols {
+  position: absolute;
+  width: 0;
+  height: 0;
 }
 
-.site-title {
-  font-size: var(--text-display);
+/* `use` copies a symbol without what is around it. */
+symbol path,
+symbol circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* One document holds the page and the simulator; the address chooses. */
+[data-view="simulator"] .site,
+.simulator {
+  display: none;
+}
+
+[data-view="simulator"] .simulator {
+  display: grid;
+}
+
+.site {
+  max-width: 86rem;
+  margin: 0 auto;
+  padding: 0 clamp(var(--space-3), 2.5vw, var(--space-6)) var(--space-6);
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  padding: var(--space-3) 0;
+}
+
+.bar a:not(.button) {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.bar a:not(.button):hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+
+.bar .bar-name,
+.tools .bar-name {
+  color: var(--ink);
+  font-size: var(--text-lead);
   font-weight: 800;
+  text-decoration: none;
+}
+
+.bar nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  margin-right: auto;
+}
+
+@media (max-width: 56rem) {
+  .bar nav {
+    display: none;
+  }
+
+  .bar .bar-name {
+    margin-right: auto;
+  }
+}
+
+.demo-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+}
+
+.lamp {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+
+.lamp::before {
+  flex: none;
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  background: var(--panel-recessed);
+  content: "";
+}
+
+.lamp[data-state="recorded"]::before {
+  background: var(--channel-1);
+}
+
+.lamp[data-state="live"]::before {
+  background: var(--channel-2);
+}
+
+/* What a shell shows. */
+.shell {
+  margin: 0;
+  padding: var(--space-4);
+  overflow-x: auto;
+  background: var(--screen-edge);
+  color: var(--screen-ink);
+  font-size: var(--text-small);
+  line-height: 1.55;
+}
+
+.shell code {
+  font-size: inherit;
+}
+
+.shell b {
+  color: var(--channel-1);
+}
+
+.shell:focus-visible {
+  outline-offset: -4px;
+  outline-color: var(--screen-focus);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.foot {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-7);
+  padding-top: var(--space-5);
+  border-top: 2px solid var(--ink);
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+
+.noscript {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: var(--space-5);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }

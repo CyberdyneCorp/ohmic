@@ -1,16 +1,22 @@
-import { mountEditor } from "./editor";
-import { mountSchematic } from "./schematic";
-import { mountScope } from "./scope";
+import "./styles/index.css";
+import type { SiteOptions } from "./contracts";
 import { SimulatorClient } from "./simulator";
 import { mountSite } from "./site";
-import "./styles/index.css";
-import { mountWorkbench } from "./workbench";
 
 const app = document.querySelector<HTMLElement>("#app");
 if (!app) throw new Error("the page has no #app");
 
 const simulator = new SimulatorClient();
-mountSite(app, {
-  mountWorkbench: (element) =>
-    mountWorkbench(element, { simulator, mountEditor, mountSchematic, mountScope }),
-});
+
+/** The bench is large, and many visitors only read the page. */
+const loadWorkbench: SiteOptions["mountWorkbench"] = async (element, panes) => {
+  const [{ mountWorkbench }, { mountEditor }, { mountSchematic }, { mountScope }] = await Promise.all([
+    import("./workbench"),
+    import("./editor"),
+    import("./schematic"),
+    import("./scope"),
+  ]);
+  return mountWorkbench(element, { simulator, panes, mountEditor, mountSchematic, mountScope });
+};
+
+mountSite(app, { simulator, mountWorkbench: loadWorkbench });
