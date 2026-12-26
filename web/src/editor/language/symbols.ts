@@ -139,7 +139,7 @@ export function elementNodes(text: string, models: ReadonlySet<string>): Word[] 
     .filter(({ kind, text }) => kind === "word" && text !== "null" && !text.startsWith("%"));
 }
 
-const FORMS = new Set(["value", "poly", "table", "vol", "cur"]);
+const FORMS = new Set(["value", "poly", "table", "laplace", "vol", "cur"]);
 
 function nodeCount(
   letter: string,

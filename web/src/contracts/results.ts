@@ -34,7 +34,7 @@ export interface CheckReport {
   runnable: boolean;
   /** In the order in which they run. */
   analyses: { name: AnalysisName }[];
-  /** Points of the `.step` sweep; 1 without one. */
+  /** Points of `.step` and `sweep`; 1 without them. */
   points: number;
   /** Every voltage and current of the circuit, such as `v(out)`. */
   signals: string[];
@@ -135,7 +135,7 @@ export interface AnalysisResult {
   error: string | null;
 }
 
-/** One point of a `.step` sweep, or the only one. */
+/** One point of a sweep, or the only one. */
 export interface PointResult {
   index: number;
   /** Such as `r=1e3, c=1e-9`; empty for the netlist as written. */
@@ -143,7 +143,10 @@ export interface PointResult {
   values: { name: string; value: number }[];
   /** Why no analysis could run here. */
   error: string | null;
-  /** One for each finished entry of `SimulationResult.analyses`. */
+  /**
+   * One for each finished entry of `SimulationResult.analyses`. It is empty for
+   * an analysis that does not run here, as when `sweep` is for another one.
+   */
   analyses: AnalysisResult[];
 }
 

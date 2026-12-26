@@ -120,6 +120,7 @@ impl Parser {
             }
             b'd' => (ElementKind::Diode, 3),
             b'j' => (ElementKind::Jfet, 4),
+            b'z' => (ElementKind::Mesfet, 4),
             // A power MOSFET has three nodes, or five with `thermal`.
             b'm' => {
                 let model = (4..=6).find(|&at| self.models.contains_key(words[at]));
@@ -135,9 +136,11 @@ impl Parser {
         let (kind, used) = self.kind(words);
         let nodes = match kind {
             ElementKind::Coupling { .. } => 0,
-            ElementKind::Diode | ElementKind::Bjt | ElementKind::Jfet | ElementKind::Mosfet => {
-                used - 1
-            }
+            ElementKind::Diode
+            | ElementKind::Bjt
+            | ElementKind::Jfet
+            | ElementKind::Mesfet
+            | ElementKind::Mosfet => used - 1,
             _ => 2,
         };
         let terminals: Vec<Unknown> =

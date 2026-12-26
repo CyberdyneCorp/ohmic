@@ -11,6 +11,7 @@ use ohmic_syntax::expr::Combine::{Add, Multiply};
 use super::{Accepted, Parts};
 use crate::code;
 use crate::elaborate::Elaborator;
+use crate::link::Gives;
 
 /// Any of these makes a diode ideal.
 const MARKS: [&str; 5] = ["ron", "roff", "vfwd", "vrev", "rrev"];
@@ -93,7 +94,7 @@ impl Elaborator {
             let back = backward.current(reverse, span).combine(Multiply, &Expr::number(-1.0, span));
             current = current.combine(Add, &back);
         }
-        self.add_expression(parts, ends, Arc::new(current), true, params)
+        self.add_expression(parts, ends, Arc::new(current), Gives::Current, params)
     }
 
     /// The conductance of the open diode, and its bends forward and backward.

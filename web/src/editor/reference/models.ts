@@ -61,7 +61,7 @@ const DIODE = read(`
   jtun 0 Tunnelling current
   ntun 30 Emission coefficient of tunnelling
   tnom,tref - Temperature at which the parameters hold
-  level 1 Only 1
+  level 1 1 or 3; at level 3 the w and l of the element give area and perimeter
 `);
 
 const BIPOLAR = read(`
@@ -134,21 +134,55 @@ const JFET = read(`
   level 1 Only 1
 `);
 
+const MESFET = read(`
+  vto,vt0 -2 Threshold voltage; the same sign for both types
+  beta 2.5e-3 Transconductance factor in A/V²
+  b 0.3 Loss of transconductance at a high gate voltage in 1/V
+  alpha 2 Steepness below saturation in 1/V
+  lambda 0 Channel length modulation in 1/V
+  rd 0 Drain resistance
+  rs 0 Source resistance
+  cgs 0 Gate-source capacitance
+  cgd 0 Gate-drain capacitance
+  pb 1 Gate junction potential, above 0.5 V
+  is 1e-14 Gate saturation current
+  kf 0 Flicker noise coefficient
+  af 1 Flicker noise exponent
+  level 1 Only 1
+`);
+
 const MOSFET = read(`
   vto,vt0 - Threshold voltage
   kp 2e-5 Transconductance factor in A/V²
   gamma - Body effect in square root of V
   phi - Surface potential in volts
-  lambda 0 Channel length modulation in 1/V
-  tox - Oxide thickness in metres; gates have no capacitance without it
+  lambda 0 Channel length modulation in 1/V, at levels 1 and 2
+  tox - Oxide thickness in metres; at level 1, gates have no capacitance without it
   uo,u0 600 Mobility in cm²/Vs
   nsub - Substrate doping per cm³
   nss 0 Surface states per cm²
   tpg 1 Gate material: 1, 0 or -1
   ld 0 Lateral diffusion in metres
+  wd 0 Lateral diffusion at each side of the width
   rd - Drain resistance
   rs - Source resistance
   rsh - Sheet resistance of drain and source
+  rg 0 Gate resistance
+  rb 0 Bulk resistance
+  rds 0 Resistance beside the channel; 0 means none
+  delta 0 Levels 2 and 3: threshold of narrow channels
+  xj 0 Levels 2 and 3: depth of drain and source in metres
+  nfs 0 Levels 2 and 3: fast surface states per cm², for the current below threshold
+  vmax 0 Levels 2 and 3: highest drift velocity in m/s; 0 means no limit
+  ucrit 1e4 Level 2: field in V/cm above which the mobility falls
+  uexp 0 Level 2: exponent of that loss
+  neff 1 Level 2: factor on the doping at the end of the channel
+  theta 0 Level 3: loss of mobility with gate voltage in 1/V
+  eta 0 Level 3: loss of threshold with drain voltage
+  kappa 0.2 Level 3: shortening of the channel in saturation
+  xl 0 Level 3: added to the length in metres
+  xw 0 Level 3: added to the width in metres
+  delvto,delvt0 0 Level 3: added to the threshold
   is 1e-14 Bulk junction saturation current
   js 0 Bulk junction current per m²
   cbd - Bulk-drain capacitance
@@ -156,8 +190,12 @@ const MOSFET = read(`
   cj 0 Bulk junction capacitance per m²
   mj 0.5 Grading coefficient of cj
   cjsw 0 Sidewall capacitance per metre
-  mjsw 0.5 Grading coefficient of cjsw
+  mjsw 0.5 Grading coefficient of cjsw; 0.33 at levels 2 and 3
   pb 0.8 Bulk junction potential
+  pbsw - Potential of the sidewall; pb by default
+  jssw 0 Sidewall junction current per metre
+  n 1 Emission coefficient of the bulk junctions
+  tt 0 Transit time of the bulk junctions
   cgso 0 Gate-source overlap capacitance per metre
   cgdo 0 Gate-drain overlap capacitance per metre
   cgbo 0 Gate-bulk overlap capacitance per metre
@@ -166,7 +204,7 @@ const MOSFET = read(`
   af 1 Flicker noise exponent
   nlev 2 Which noise equations hold, 0 to 3
   tnom - Temperature at which the parameters hold
-  level 1 8 or 49 is BSIM3, 14 or 54 is BSIM4; their other parameters are not listed here
+  level 1 Shichman-Hodges, 2 geometry-based, 3 semi-empirical; 8 or 49 is BSIM3, 14 or 54 is BSIM4; their other parameters are not listed here
   version - Version of the BSIM equations, such as 3.3 or 4.8
 `);
 
@@ -242,7 +280,8 @@ export const MODELS: readonly ModelReference[] = [
   { types: ["d"], title: "Junction diode", parameters: DIODE },
   { types: ["npn", "pnp"], title: "Bipolar transistor, Gummel-Poon", parameters: BIPOLAR },
   { types: ["njf", "pjf"], title: "JFET, Shichman-Hodges", parameters: JFET },
-  { types: ["nmos", "pmos"], title: "MOSFET, Shichman-Hodges", parameters: MOSFET },
+  { types: ["nmf", "pmf"], title: "MESFET, Statz", parameters: MESFET },
+  { types: ["nmos", "pmos"], title: "MOSFET, levels 1 to 3", parameters: MOSFET },
   { types: ["vdmos", "vdmosn", "vdmosp"], title: "Vertical power MOSFET", parameters: POWER_MOSFET },
   {
     types: ["sw"],

@@ -54,7 +54,7 @@ pub fn simulate(request: &Request, host: &dyn Host) -> SimResult<()> {
 /// Reports requests that no table could satisfy. An analysis that failed before
 /// its first table reports that itself, and says nothing about the signals.
 fn missing(plan: &Plan, ledger: &Ledger) -> Vec<Message> {
-    let runs = |save: &Save| plan.analyses.iter().any(|spec| save.applies_to(spec.name()));
+    let runs = |save: &Save| plan.analyses.iter().any(|name| save.applies_to(name));
     let saves = plan.session.deck().saves.iter().zip(&ledger.found);
     let lost = saves.filter(|(save, found)| match found {
         Some(found) => !found,
@@ -104,10 +104,34 @@ impl Runner<'_> {
         })?;
         let Ok(mut session) = session else { return Ok(()) };
         let sources = loaded.map_or_else(|| self.sources.to_vec(), |loaded| loaded.sources);
-        for (analysis, spec) in self.plan.analyses.iter().enumerate() {
-            self.analysis(&mut session, &sources, (index, analysis), spec)?;
+        let places = self.plan.places.get(variation.alteration.unwrap_or(0));
+        for (analysis, slot) in places.into_iter().flatten().enumerate() {
+            let place = slot.filter(|place| variation.runs(*place));
+            let written = session.analyses();
+            let spec = match place {
+                Some(None) => Some(AnalysisSpec::Op),
+                Some(Some(place)) => written.get(place).cloned(),
+                None => None,
+            };
+            match spec {
+                Some(spec) => self.analysis(&mut session, &sources, (index, analysis), &spec)?,
+                None => self.skip(index, analysis)?,
+            }
         }
         Ok(())
+    }
+
+    /// Tells the page that an analysis has nothing at this point, so that it
+    /// finds the others by their position.
+    fn skip(&self, point: usize, analysis: usize) -> SimResult<()> {
+        self.host.emit(Event::AnalysisEnd {
+            point,
+            analysis,
+            measurements: Vec::new(),
+            fourier: Vec::new(),
+            diagnostics: Vec::new(),
+            error: None,
+        })
     }
 
     /// Runs one analysis. If it fails, the others still run.

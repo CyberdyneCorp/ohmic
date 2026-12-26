@@ -80,10 +80,11 @@ impl ScriptRun {
             || writes_data_to_stdout(common)?;
         let follows =
             report.ending == Ending::Finished && (asked || self.simulator.shows_results());
-        let has_steps = |session: Session| !session.deck().steps.is_empty();
+        let has_steps = |session: Session| session.point_count() > 1;
         if report.simulated && !follows && self.simulator.session().is_ok_and(has_steps) {
             console.warning(
-                "`.step` has no effect here: the script ran once, with the values in the netlist",
+                "the sweep of the netlist has no effect here: the script ran once, with the \
+                 values as written",
             );
         }
         let failed = if report.errors > 0 {
@@ -112,7 +113,7 @@ impl ScriptRun {
             );
             return Ok(After::Stop(SIMULATION));
         }
-        if self.simulator.session().is_ok_and(|session| !session.analyses().is_empty()) {
+        if self.simulator.session().is_ok_and(|session| session.selected(&[]).is_ok()) {
             console.note(
                 "only the script ran, as in ngspice: the netlist asks for no results of its own \
                  analyses with `.print`, `.plot`, `.meas` or `.op`; `--analysis` runs them too",

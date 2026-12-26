@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use ohmic_base::CancelToken;
 use ohmic_results::{MemorySink, Run, Silent, Table};
-use ohmic_session::Session;
+use ohmic_session::{BatchSettings, Session};
 
 /// Runs the only analysis of a netlist in `dialect`.
 fn run(dialect: &str, body: &str) -> Table {
@@ -115,4 +115,35 @@ fn amplitude_modulation_of_hspice_follows_its_formula() {
         let after = (time - 1e-3).max(0.0);
         close(volts, 3.0 * (2.0 + (turn * 100.0 * after).sin()) * (turn * 1000.0 * after).sin());
     }
+}
+
+#[test]
+fn four_finds_as_many_harmonics_as_asked() {
+    // The harmonics of a triangle fall as 1/n^2, and 250 need more than the
+    // usual 200 points in a period.
+    let text = "t\n.options dialect=pspice\nV1 a 0 PULSE(-1 1 0 0.5m 0.5m 1n 1m)\nR1 a 0 1\n\
+                .TRAN 2u 3m 0 2u\n.FOUR 1k 250 V(a)\n.end\n";
+    let (session, loaded) = Session::parse(PathBuf::from("test.cir"), text.to_owned(), &[]);
+    assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+    let cancel = CancelToken::default();
+    let points = session.unwrap().run_all(&BatchSettings::new(&cancel)).unwrap();
+    let found = points[0].analyses[0].fourier[0].result.as_ref().unwrap();
+    assert_eq!(found.harmonics.len(), 250);
+    for order in [1, 3, 21] {
+        let expected = 8.0 / (std::f64::consts::PI * order as f64).powi(2);
+        let magnitude = found.harmonics[order - 1].magnitude;
+        assert!((magnitude / expected - 1.0).abs() < 2e-3, "{order}: {magnitude} {expected}");
+    }
+}
+
+#[test]
+fn noise_runs_at_the_frequencies_of_ac() {
+    let body = "V1 a 0 AC 1\nR1 a b 1k\nR2 b 0 1k\n.NOISE V(b) V1 10\n.AC DEC 1 1 100";
+    let table = run("pspice", body);
+    let frequencies = column(&table, "frequency");
+    assert_eq!(frequencies.len(), 3);
+    close(frequencies[2], 100.0);
+    // Both resistors in parallel, at 27 degrees.
+    let expected = (4.0 * 1.380_649e-23 * 300.15 * 500.0_f64).sqrt();
+    close(1e9 * column(&table, "onoise_spectrum")[0], 1e9 * expected);
 }

@@ -23,7 +23,8 @@ Suffixes scale a number: `t` 1e12, `g` 1e9, `meg` 1e6, `k` 1e3, `m` 1e-3, `mil` 
 `p` 1e-12, `f` 1e-15, `a` 1e-18. **`m` and `M` are milli; mega is `meg`.** Letters after the suffix are units and
 have no effect: `10uF`, `5V`. A digit after the suffix, as in `4k7`, is an error.
 
-An expression stands in braces or single quotes and works wherever a number does: `{2*r}`, `'2*r'`.
+An expression stands in braces or single quotes and works wherever a number does: `{2*r}`, `'2*r'`. After an `=` it
+needs neither when it has no spaces: `r=rs*(l+dl)/w`, `r=max(a,b)*2`.
 
 - Operators, tightest first: `^` and `**` (grouping from the left); unary `-` `+` `!`; `*` `/` `%`; `+` `-`; `<` `<=` `>` `>=`;
   `==` `!=`; `&&`; `||`; `a ? b : c`.
@@ -42,7 +43,7 @@ An expression stands in braces or single quotes and works wherever a number does
 | `unif(nominal, variation)` | The same, with the variation relative to the nominal value |
 | `limit(nominal, variation)` | One of the two ends. With three arguments, `limit(x, low, high)` keeps `x` in a range |
 
-They work in every expression, and also without braces after an `=`: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
+They work in every expression: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
 
 - Every subcircuit instance has its own values. As in ngspice, so has every use of a parameter whose definition
   calls one of these functions: after `.param r=agauss(1k,10,3)`, two resistors of `{r}` differ. After
@@ -91,7 +92,7 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Element | Syntax |
 | --- | --- |
 | Resistor | `R1 a b value [tc1= tc2= temp= m=]`. The value may be an expression of voltages, currents and `time`; then the resistor has no noise |
-| Capacitor | `C1 a b value [ic=]` |
+| Capacitor | `C1 a b value [ic=]`. The value may be an expression of voltages, currents and `time`; then the current is that value times the slope of the voltage. `C1 a b q={expression}` gives the charge instead |
 | Inductor | `L1 a b value [ic=]` |
 | Coupling | `K1 L1 L2 k`, with `k` from -1 to 1 |
 | Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms] [pwr watts] [freq hertz]]`. With `portnum` it is a [port](analyses.md#s-parameters) |
@@ -100,10 +101,11 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Current-controlled current, voltage | `F1 from to Vname gain`, `H1 + - Vname gain` |
 | Expression source | `B1 + - v={expression}` or `i={expression}` |
 | Switch | `S1 a b c+ c- model`, `W1 a b Vname model` |
-| Diode | `D1 anode cathode model [area]` |
+| Diode | `D1 anode cathode model [area] [pj=]`; at level 3 also `w= l=`, which together give area and perimeter |
 | Bipolar transistor | `Q1 c b e [substrate] model [area]` |
 | JFET | `J1 d g s model [area]` |
-| MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]`; more for [BSIM](#bsim3-and-bsim4) |
+| MESFET | `Z1 d g s model [area] [m= off ic=vds,vgs]` |
+| MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]`; with [levels 1 to 3](#mos-levels-1-to-3), and more for [BSIM](#bsim3-and-bsim4) |
 | Power MOSFET | `M1 d g s model [m= temp= dtemp= off ic=vds,vgs]`, or `M1 d g s tj tc model thermal`; see [VDMOS](#power-mosfets) |
 | Lossless transmission line | `T1 a b c d z0= td=`, or `z0= f= [nl=]`, `[ic=v1,i1,v2,i2]`; see [lines](#transmission-lines) |
 | Lossy transmission line | `O1 a b c d model [ic=v1,i1,v2,i2]` |
@@ -112,11 +114,41 @@ The first letter of the name gives the type. Square brackets mark optional parts
 | Compiled Verilog-A model | `N1 nodes model [name=value ...]` |
 | Subcircuit | `X1 nodes name [parameter=value]` |
 
-`E` and `G` also take `value={expression}`, `poly(n)` and `table {expression} (x,y) ...`. Expressions of
+`E` and `G` also take `value={expression}`, `poly(n)`, `table {expression} (x,y) ...` and
+`laplace {expression} = {function}`, a [transfer function](#transfer-functions). Expressions of
 sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time` and `temper`.
 
 Branch currents are `i(name)` for voltage sources and inductors. They count current that enters the first
 node, so a supply that delivers current shows a negative one.
+
+## Transfer functions
+
+`laplace {expression} = {function}` gives `E` or `G` an output that is a function of the Laplace variable `s` times
+the expression. The words of [other programs](dialects.md#elements) for it work in their dialects.
+
+```spice deck
+A filter and its response to a step
+.param f0=10k q=2 w0={2*pi*f0}
+.func biquad(s) {1/(1 + s/(q*w0) + (s/w0)^2)}
+V1 in 0 ac 1 pulse(0 1 10u 1u 1u 1 1)
+E1 out 0 laplace {v(in)} = {biquad(s)*(1 + s/(3*w0))}
+R1 out 0 1k
+.tran 1u 500u
+.ac dec 20 100 1meg
+.end
+```
+
+- The function is a ratio of polynomials: `+`, `-`, `*`, `/` and whole powers of `s`, up to degree 100, with parameters
+  and functions of `.func`. `^` is a power here in every dialect. Anything else, such as `exp(-s)`, is an error, and so
+  is a numerator of higher degree than the denominator.
+- It becomes differential equations that the simulator solves with the circuit, in every analysis. Nothing is sampled
+  and there is no window to choose. Its states are listed as voltages such as `v(e1#s0_0)`.
+- Keep a function of high order in factors. Multiplied out, its poles depend on the last digits of the coefficients.
+  A sum of many fractions is multiplied out too. When its coefficients leave the range of numbers, which is an error,
+  spread the sum over several `G` sources in parallel.
+- At the operating point the source has the value of the function at `s=0`. With a pole there, as in `1/s`, the output
+  is only determined inside a feedback loop. Otherwise the circuit has no unique solution, which is an error. Use
+  `.tran ... uic`, or a pole near zero such as `1/(s+1m)`.
 
 ## Waveforms
 
@@ -138,10 +170,11 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 
 | Type | Model |
 | --- | --- |
-| `d` | Junction diode, level 1 |
+| `d` | Junction diode, level 1 or 3. Level 3 has no metal and polysilicon capacitances |
 | `npn`, `pnp` | Gummel-Poon, level 1 |
 | `njf`, `pjf` | Shichman-Hodges, level 1 |
-| `nmos`, `pmos` | Shichman-Hodges, level 1, which is also the default, and [BSIM3 and BSIM4](#bsim3-and-bsim4) |
+| `nmf`, `pmf` | [MESFET](#mesfets) of Statz, level 1 |
+| `nmos`, `pmos` | [Levels 1 to 3](#mos-levels-1-to-3), of which 1 is the default, and [BSIM3 and BSIM4](#bsim3-and-bsim4) |
 | `vdmos`, `vdmosn`, `vdmosp` | [Vertical power MOSFET](#power-mosfets) with its body diode |
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
 | `vswitch`, `iswitch` | Switches of PSpice for `S` and `W`, whose resistance moves smoothly from `roff` (1e6) at `voff` (0) to `ron` (1) at `von` (1). `ioff` (0) and `ion` (1m) for `W` |
@@ -184,6 +217,61 @@ In `.tran`, `ic` counts with `uic` and gives voltage and current at both ends, a
 without `ic` starts from its node voltages. A step ends where an edge arrives, and may be longer than the delay. How
 accurate lines are is a matter of `reltol`; see [accuracy](accuracy.md#transmission-lines). `.pz` cannot handle
 `T`, and `O` only with `r` and `g` alone; use `U` there. `Y` and `P` are not supported.
+
+### MOS levels 1 to 3
+
+```spice
+M1 d g s b nch w=3u l=1u ad=9p as=9p pd=12u ps=12u
+.model nch nmos(level=3 vto=0.8 tox=20n nsub=3e16 uo=550 theta=0.06 vmax=1.6e5
++ eta=0.02 kappa=0.4 xj=0.2u ld=0.05u nfs=2e11 cgso=0.2n cgdo=0.2n cj=0.3m)
+```
+
+| `level` | Channel |
+| --- | --- |
+| 1 | Square law of Shichman and Hodges |
+| 2 | Bulk charge along the channel, after Vladimirescu and Liu |
+| 3 | Semi-empirical, for short channels, after the same authors. The level of most vendor libraries |
+
+| Parameters (default) | Level | Meaning |
+| --- | --- | --- |
+| `vto`, `kp`, `gamma`, `phi` | all | Threshold, transconductance, body effect and surface potential. Without them, `tox`, `uo` (600), `nsub`, `nss` and `tpg` decide |
+| `lambda` | 1, 2 | Channel-length modulation. Without it, level 2 works it out from `nsub` |
+| `tox` | all | Oxide thickness; 0.1 um at levels 2 and 3. At level 1, no `tox` means no gate capacitance |
+| `delta`, `xj` | 2, 3 | Threshold of narrow and of short channels |
+| `nfs` | 2, 3 | Fast surface states. They turn on the current below threshold |
+| `vmax` | 2, 3 | Highest drift velocity, in m/s |
+| `ucrit` (1e4), `uexp`, `neff` (1) | 2 | Mobility loss with gate voltage, and charge of the channel end |
+| `theta`, `eta`, `kappa` (0.2) | 3 | Mobility loss with gate voltage, threshold loss with drain voltage, shortening in saturation |
+| `ld`, `wd` | all | Lateral diffusion, at both ends of the length and both sides of the width |
+| `xl`, `xw`, `delvto` | 3 | Corrections of length, width and threshold |
+| `rd`, `rs`, `rsh`, `rg`, `rb`, `rds` | all | Resistances in series, and `rds` beside the channel. Zero leaves them out |
+| `is`, `js`, `jssw`, `n`, `tt`, `cbd`, `cbs`, `cj`, `cjsw`, `mj`, `mjsw`, `pb`, `pbsw`, `fc` | all | Junctions to the bulk |
+| `cgso`, `cgdo`, `cgbo` | all | Overlaps of the gate |
+| `kf`, `af`, `nlev` (2), `gdsnoi` | all | Noise |
+
+A parameter of another of these levels, and `utra`, has no effect and gives a warning. The gate charge depends on the
+analysis; see [accuracy](accuracy.md#gate-charge). The example `examples/level3_inverter.cir` uses level 3.
+
+### MESFETs
+
+```spice
+Z1 d g s fet 2
+.model fet nmf(vto=-1.5 beta=20m b=0.4 alpha=2.5 lambda=0.06 rd=1 rs=1 cgs=0.6p cgd=0.05p pb=0.8)
+```
+
+The model of Statz and others (1987) for GaAs transistors. `pmf` is the p-channel type; `vto` has the same sign in both,
+and is negative when the transistor conducts without a gate voltage.
+
+| Parameters (default) | Meaning |
+| --- | --- |
+| `vto` (-2), `beta` (2.5m), `b` (0.3), `alpha` (2), `lambda` | Threshold, transconductance, its loss at a high gate voltage, start of saturation, channel-length modulation |
+| `rd`, `rs` | Series resistances |
+| `cgs`, `cgd`, `pb` (1) | Gate capacitances and junction potential. `pb` must exceed 0.5 V, where the capacitance stops growing |
+| `is` (1e-14) | Gate junctions |
+| `kf`, `af` | Flicker noise |
+
+As in ngspice, the model has no temperature behaviour except for the noise, and `temp` on the element is an error. `fc` has no effect
+and gives a warning.
 
 ### Power MOSFETs
 
@@ -284,13 +372,15 @@ The rules are those of ngspice. The part after the last point is a number. A car
 which belong to the bin and reach 1 nm further. Of several bins that fit, the last one in the netlist is
 taken. A model named `nch` itself goes first, and the innermost subcircuit that has either decides. The
 width is the whole `w`; with `.options wnflag=1` or `wnflag=1` on the element, a BSIM4 transistor uses `w/nf`.
-No bin for the size is an error.
+That is the default of the hspice [dialect](dialects.md).
+No bin for the size is an error. [Foundry models](pdk.md) shows how to use the libraries of open PDKs.
 
 ## Settings
 
 | Statement | Meaning |
 | --- | --- |
 | `.options name=value ...` | See [accuracy](accuracy.md) |
+| `.options scale=1u` | Factor on `l w pd ps sa sb sd sc` and, squared, `ad as` of MOSFETs, and on `l w` of resistors, capacitors and diodes. The last one in the netlist holds for all of it. Model cards, default sizes and `area` stay as they are; `alter` scales like the netlist |
 | `.temp 85` | Circuit temperature in degrees Celsius |
 | `.nodeset v(a)=1` | First guess for the operating point |
 | `.ic v(a)=1` | Voltage held while a transient finds its starting point, or with `uic` the voltage at time zero |

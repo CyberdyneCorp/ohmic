@@ -17,6 +17,8 @@ pub const GLUED_EXPRESSION: &str = "E0105";
 pub const BAD_ASSIGNMENT: &str = "E0106";
 /// A statement lacks its name or its arguments are malformed.
 pub const MALFORMED_STATEMENT: &str = "E0107";
+/// A `.data` block has no `.enddata`.
+pub const UNCLOSED_TABLE: &str = "E0108";
 /// A `.control` script was found; scripts are not run.
 pub const SCRIPT_SKIPPED: &str = "W0101";
 /// Statements follow `.end` and are not read.
@@ -46,6 +48,8 @@ pub const TOO_COMPLEX: &str = "E0207";
 pub const PROBE_NOT_ALLOWED: &str = "E0208";
 /// A known function that is not implemented.
 pub const UNSUPPORTED_FUNCTION: &str = "E0209";
+/// A function of `s` is not a ratio of polynomials.
+pub const NOT_RATIONAL: &str = "E0210";
 
 /// A `.subckt` or `.if` is never closed.
 pub const UNCLOSED_BLOCK: &str = "E0301";

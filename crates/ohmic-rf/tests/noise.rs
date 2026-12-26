@@ -275,7 +275,10 @@ fn flicker_noise_of_a_channel_turns_with_the_current() {
         "M1 a g 0 b nm w=10u l=1u\n.model nm nmos(vto=0.7 kp=100u kf=1e-22 tox=20n)",
         "M1 a g 0 b nm w=10u l=1u\n.model nm nmos(level=8 version=3.3 noimod=2)",
         "M1 a g 0 b nm w=10u l=1u\n.model nm nmos(level=14 version=4.8 fnoimod=1)",
+        "M1 a g 0 b nm w=10u l=1u\n.model nm nmos(level=2 vto=0.7 kp=100u kf=1e-22 tox=20n)",
+        "M1 a g 0 b nm w=10u l=1u\n.model nm nmos(level=3 vto=0.7 kp=100u kf=1e-22 tox=20n)",
         "J1 a 0 0 nj\n.model nj njf(vto=-2 beta=1m kf=1e-13)",
+        "Z1 a 0 0 nz\n.model nz nmf(vto=-2 beta=1m kf=1e-13)",
     ] {
         let found = found(&format!(
             "I1 0 a sin(0 5u 1meg)\nVg g 0 3\nVb b 0 -1\nRg g 0 1k\nRb b 0 1k\n{device}\n\

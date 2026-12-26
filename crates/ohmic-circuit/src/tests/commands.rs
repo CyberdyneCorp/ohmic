@@ -408,13 +408,17 @@ fn periodic_analyses_take_enough_points() {
 
 #[test]
 fn periodic_analyses_tell_of_another_gate_charge() {
-    let circuit = "V1 g 0 1\nM1 g g 0 0 mn\n.model mn nmos(level=1)\n";
     for (statement, marked) in [(".hb 1k 5", ".hb"), (".pss 1k 1m g 64 6", ".pss")] {
-        let found = problems(&format!("{circuit}{statement}"));
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].0, code::GATE_CHARGE);
-        assert!(marked.ends_with(&found[0].1), "{found:?}");
-        clean(&format!("{circuit}{statement}\n.options moscharge=conserving"));
+        for level in [1, 2, 3] {
+            let circuit = format!("V1 g 0 1\nM1 g g 0 0 mn\n.model mn nmos(level={level})\n");
+            let found = problems(&format!("{circuit}{statement}"));
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].0, code::GATE_CHARGE);
+            assert!(marked.ends_with(&found[0].1), "{found:?}");
+            clean(&format!("{circuit}{statement}\n.options moscharge=conserving"));
+        }
+        let mesfet = format!("V1 g 0 1\nZ1 g g 0 mz\n.model mz nmf\n{statement}");
+        assert_eq!(problems(&mesfet)[0].0, code::GATE_CHARGE);
         for others in
             ["M1 g g 0 mp\n.model mp vdmos", "M1 g g 0 0 mb w=1u l=1u\n.model mb nmos(level=8)"]
         {

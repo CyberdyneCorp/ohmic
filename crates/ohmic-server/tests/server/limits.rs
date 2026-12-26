@@ -52,14 +52,25 @@ fn slow_to_compile() -> String {
     netlist + ".op\n.end\n"
 }
 
+/// Many versions of a netlist with few elements but many statements.
+fn slow_to_alter() -> String {
+    let mut netlist = "t\n.options dialect=hspice\nR1 a 0 1\n".to_owned();
+    for k in 0..5_000 {
+        netlist += &format!(".param p{k}=1\n");
+    }
+    netlist + ".op\n" + &".alter\n.param p0=2\n".repeat(900) + ".end\n"
+}
+
 #[test]
 fn compiling_can_be_stopped_too() {
     let server = Running::limited(|limits| limits.run_time = Duration::from_millis(500));
-    let start = Instant::now();
-    let status = server.finish(&server.submit(&json!({ "netlist": slow_to_compile() })));
-    assert_eq!(status["state"], "failed", "{status}");
-    assert!(status["error"].as_str().unwrap().contains("longer"), "{status}");
-    assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+    for netlist in [slow_to_compile(), slow_to_alter()] {
+        let start = Instant::now();
+        let status = server.finish(&server.submit(&json!({ "netlist": netlist })));
+        assert_eq!(status["state"], "failed", "{status}");
+        assert!(status["error"].as_str().unwrap().contains("longer"), "{status}");
+        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+    }
 }
 
 #[test]
@@ -117,6 +128,13 @@ fn large_circuits_and_sweeps_are_refused() {
     assert!(problems(sweep).contains("25 points"));
     let sweep = "t\nR1 a 0 1\nV1 a 0 1\n.step r1 1 1000000 1\n.op\n";
     assert!(problems(sweep).contains("more than 40 values"));
+    // Each version is small enough, but all of them stay in memory.
+    let resistors: String = (0..300).map(|k| format!("R{k} a 0 1\n")).collect();
+    let versions = format!(
+        "t\n.options dialect=hspice\nV1 a 0 1\n{resistors}.op\n{}",
+        ".alter\nV1 a 0 2\n".repeat(5)
+    );
+    assert!(problems(&versions).contains("more than 1000 elements together"));
     let files = json!({ "a": ".include b\n.include b\n", "b": ".include c\n.include c\n",
         "c": "R1 a 0 1\n".repeat(900) });
     let checked = server

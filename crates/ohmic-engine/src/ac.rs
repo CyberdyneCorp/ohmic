@@ -12,6 +12,7 @@ use crate::frequency;
 use crate::newton::{Newton, solver_error};
 use crate::op::Search;
 use crate::output::{self, RowWriter};
+use crate::refined::Refined;
 use crate::solver;
 
 /// How much of a voltage the last digit of the matrix entries may decide before
@@ -105,7 +106,7 @@ impl<'a> Linearised<'a> {
 
     /// Factors `G + j omega C`, with what delays and lines add to it, and
     /// returns the solver for it.
-    pub(crate) fn factor(&mut self, frequency: f64) -> SimResult<&mut dyn SparseLu<Complex64>> {
+    pub(crate) fn factor(&mut self, frequency: f64) -> SimResult<Refined<'_>> {
         let omega = std::f64::consts::TAU * frequency;
         self.values.clear();
         self.values.extend(self.pairs.iter().map(|pair| Complex64::new(pair.re, omega * pair.im)));
@@ -130,10 +131,13 @@ impl<'a> Linearised<'a> {
             (result, self.is_exact) = (second, true);
         }
         result.map_err(|error| solver_error(&self.circuit.topology, error))?;
-        match &mut self.exact {
-            Some(exact) if self.is_exact => Ok(exact),
-            _ => Ok(self.solver.as_mut()),
-        }
+        Ok(match &mut self.exact {
+            Some(exact) if self.is_exact => Refined { solver: exact, matrix: None },
+            _ => Refined {
+                solver: self.solver.as_mut(),
+                matrix: Some((self.newton.map().pattern(), &self.values)),
+            },
+        })
     }
 
     /// Whether the usual digits are too few for `G`, but not twice as many.

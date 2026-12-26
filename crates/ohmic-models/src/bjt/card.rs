@@ -180,6 +180,10 @@ impl BjtCard {
             flicker: r.magnitude(&["kf"], 0.0)?,
             flicker_exponent: r.or(&["af"], 1.0)?,
         };
+        // The band gap only counts with `tlev=2`, which is refused above.
+        for gap in ["gap1", "gap2"] {
+            reader.number(&[gap])?;
+        }
         reader.finish(UNSUPPORTED)?;
         Ok(card)
     }
@@ -228,7 +232,8 @@ fn transport(r: &mut Reader<'_>) -> SimResult<(Junction, Drift, Option<[f64; 2]>
     };
     let reverse_emission = drift(r, r_positive(&["nr"], 1.0), &["tnr1"], "tnr2")?;
     let split = match (r.number(&["ibe"])?, r.number(&["ibc"])?) {
-        (None, None) => None,
+        // One that is zero counts as not given.
+        (None, None) | (Some(0.0), None) | (None, Some(0.0)) => None,
         (Some(be), Some(bc)) if be > 0.0 && bc > 0.0 => Some([be, bc]),
         _ => return Err(r.error("`ibe` and `ibc` must both be given and be greater than zero")),
     };
