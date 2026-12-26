@@ -147,7 +147,11 @@ X1 clk clr en a b COUNT2
 .end
 ```
 
-This run warns that `x1.en` was stable for only 10 ns when the clock rose at 350 ns.
+The enable changes 10 ns before a rising edge, so the run warns:
+
+```text output
+warning: tran: `x1.ulimits` at 350 ns: `x1.en` was stable for 10 ns before `x1.clk` rose, but the setup time is 20 ns
+```
 
 ### Logic expressions
 
