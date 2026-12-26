@@ -95,9 +95,10 @@ standard error is a terminal. Colour is used only there too, and not when `NO_CO
 `.save`, `.print` and `.plot` choose the columns. With `-o` the text report is still printed. An
 output file is replaced without asking, but never when it is the netlist itself.
 
-The JSON object has the members `deck`, `title`, `diagnostics`, `status` and `points`. `status` is
+The JSON object has the members `deck`, `title`, `diagnostics`, `warnings`, `status` and `points`. `status` is
 `ok`, `failed`, `invalid` or `interrupted`. When the netlist is invalid, `title` is left out and `points` is
-empty. Each point has its `parameters` (with stepped elements), `corner` and `error`, and for each analysis the
+empty. `diagnostics` are about the netlist, `warnings` about the results: each has a `message` and the first `point`
+and `analysis` that gave it. Like the text on standard error it appears once, however many points share it. Each point has its `parameters` (with stepped elements), `corner` and `error`, and for each analysis the
 `device` that solved it, the `tables`, the `values` of single-point results, the `measurements` and the `fourier` results of `.four`. A number that is infinite or undefined is
 `null`.
 

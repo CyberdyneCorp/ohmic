@@ -87,6 +87,9 @@ pub trait Simulator {
     /// operating point, DC or transient results.
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String>;
 
+    /// Takes the warnings about results computed since the last call.
+    fn take_warnings(&mut self) -> Vec<String>;
+
     /// Reads the circuit in a file, which becomes the current one. Returns its
     /// script.
     fn load(&mut self, path: &Path) -> Result<Vec<Line>, String>;

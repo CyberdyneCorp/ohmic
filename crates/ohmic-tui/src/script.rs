@@ -173,6 +173,13 @@ impl Simulator for Shown<'_> {
         self.netlist.device(device, quantity)
     }
 
+    fn take_warnings(&mut self) -> Vec<String> {
+        let mut warnings = self.netlist.take_warnings();
+        // The analyses that may follow the script need not repeat them.
+        warnings.retain(|warning| self.reporter.is_new(warning));
+        warnings
+    }
+
     fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {
         self.netlist.load(path)
     }

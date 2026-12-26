@@ -5,7 +5,7 @@
 //! and [`TeeSink`] sends them to several places. [`Signal`] turns a name such
 //! as `vdb(out)` into numbers, and [`Decimator`] thins a long column for display.
 
-use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_base::{CancelToken, SimError, SimResult, SimWarning};
 
 pub mod csv;
 pub mod decimate;
@@ -238,19 +238,39 @@ pub struct Work {
 pub trait Observer: Send {
     /// Called as the analysis advances.
     fn progress(&mut self, _progress: &Progress) {}
+
+    /// Called with something the user should know about the result. One
+    /// analysis reports each warning once, however many points it has.
+    ///
+    /// There is no default, so that no observer loses warnings by accident.
+    fn warning(&mut self, warning: &SimWarning);
 }
 
-/// An observer that ignores everything.
+/// An observer that ignores everything, warnings included.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Silent;
 
-impl Observer for Silent {}
+impl Observer for Silent {
+    fn warning(&mut self, _warning: &SimWarning) {}
+}
+
+/// An observer that keeps the warnings, each one once, and ignores the rest.
+#[derive(Clone, Debug, Default)]
+pub struct Warnings(pub Vec<SimWarning>);
+
+impl Observer for Warnings {
+    fn warning(&mut self, warning: &SimWarning) {
+        if !self.0.contains(warning) {
+            self.0.push(warning.clone());
+        }
+    }
+}
 
 /// Where an analysis sends its output and how it can be stopped.
 pub struct Run<'a> {
     /// Receives the rows.
     pub sink: &'a mut dyn ResultSink,
-    /// Receives progress.
+    /// Receives progress and warnings.
     pub observer: &'a mut dyn Observer,
     /// Stops the analysis when cancelled.
     pub cancel: &'a CancelToken,

@@ -18,6 +18,8 @@ you save, except what a [script](#scripts) writes.
    The results of `.meas` stand below the scope, or only on their own tab when the window is low.
 4. If there is an error, its line is marked and the cursor goes there. F8 goes to the next message.
    The marks follow their lines while you edit, and update on the next run.
+   Warnings about the results, such as a part of the circuit without a path to ground, are counted in the
+   title line and are the last messages of the list.
 5. Press Ctrl+S to save.
 
 In a window of 110 columns or more the netlist stands beside the results, and `h` hides it. In a

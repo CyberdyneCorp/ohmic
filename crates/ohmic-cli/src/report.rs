@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 
-use ohmic_base::{Diagnostic, SimError, SimResult};
+use ohmic_base::{Diagnostic, SimError, SimResult, SimWarning};
 use ohmic_results::Table;
 use ohmic_session::{AnalysisOutcome, PointOutcome, Save, SourceFile, Variation, select};
 
@@ -36,6 +36,9 @@ pub(crate) struct Report<'a> {
     /// Diagnostics shown so far: every point of a sweep repeats most of them.
     shown: Vec<Diagnostic>,
     unsaved: Vec<String>,
+    /// Warnings about results, and those of them for `--json`.
+    warned: Vec<SimWarning>,
+    warnings: Vec<Json>,
     cancelled: bool,
     invalid: bool,
 }
@@ -78,6 +81,8 @@ impl<'a> Report<'a> {
             rows: Vec::new(),
             shown,
             unsaved: Vec::new(),
+            warned: Vec::new(),
+            warnings: Vec::new(),
             cancelled: false,
             invalid: false,
         })
@@ -195,6 +200,7 @@ impl<'a> Report<'a> {
                 self.console.error(&format!("{place}{analysis}{error}"));
             }
         }
+        self.show_warnings(outcome, &place);
         for measurement in outcome.analyses.iter().flat_map(|analysis| &analysis.measurements) {
             if let Err(reason) = &measurement.value {
                 let name = &measurement.name;
@@ -204,6 +210,22 @@ impl<'a> Report<'a> {
         for four in outcome.analyses.iter().flat_map(|analysis| &analysis.fourier) {
             if let Err(reason) = &four.result {
                 self.console.warning(&format!("{place}.four {}: {reason}", four.signal));
+            }
+        }
+    }
+
+    /// Prints the warnings about results. One that several analyses or points
+    /// share appears once, with the first of them.
+    fn show_warnings(&mut self, outcome: &PointOutcome, place: &str) {
+        for analysis in &outcome.analyses {
+            for warning in &analysis.warnings {
+                if self.warned.contains(warning) {
+                    continue;
+                }
+                let name = analysis.spec.name();
+                self.console.warning_once(&format!("{place}{name}: "), &warning.to_string());
+                self.warnings.push(summary::warning(outcome.index, name, warning));
+                self.warned.push(warning.clone());
             }
         }
     }
@@ -238,6 +260,7 @@ impl<'a> Report<'a> {
             let mut members = head;
             let diagnostics = summary::diagnostics(&self.shown, self.sources);
             members.push(("diagnostics".to_owned(), diagnostics));
+            members.push(("warnings".to_owned(), Json::List(self.warnings)));
             members.push(("status".to_owned(), summary::status(code).into()));
             members.push(("points".to_owned(), Json::List(points)));
             writeln!(std::io::stdout(), "{}", Json::Object(members))?;

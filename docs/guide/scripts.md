@@ -101,6 +101,9 @@ echo between $&vecmin(level) and $&vecmax(level) V
 
 ## Variables and vectors
 
+A warning about results, such as [voltages that nothing decides](accuracy.md#parts-without-a-path-to-ground), is
+shown once in a script, however many analyses give it.
+
 `$sim_status` is 1 after an analysis that failed, and otherwise 0. `$name` is the value of a variable made by `set`. `$name[2]` is one word of a list, `$#name` their
 number, and `$?name` is 1 if the variable exists. `$&name` is the value of a vector or an
 expression: `$&v(out)`, `$&vecmax(v(out))`. Of complex values it is the real part. `{$name}` separates a name from the text after it.

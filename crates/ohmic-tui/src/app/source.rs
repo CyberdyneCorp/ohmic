@@ -88,9 +88,21 @@ impl SourceView {
         }
     }
 
+    /// Adds a warning about results, which has no place in the text either.
+    pub(crate) fn warn(&mut self, text: String) {
+        self.messages.push(Message { severity: Severity::Warning, text, help: None, place: None });
+    }
+
     /// How many messages have this severity.
     pub(crate) fn count(&self, severity: Severity) -> usize {
         self.messages.iter().filter(|message| message.severity == severity).count()
+    }
+
+    /// How many warnings are about results and not about the netlist.
+    pub(crate) fn result_warnings(&self) -> usize {
+        let is_one =
+            |message: &&Message| message.severity == Severity::Warning && message.place.is_none();
+        self.messages.iter().filter(is_one).count()
     }
 
     /// The message after or before the selected one, going round at the ends.

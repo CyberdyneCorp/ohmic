@@ -46,6 +46,7 @@ impl Interpreter<'_> {
             self.reduce(&mut plot);
             self.plots.add(plot);
         }
+        self.warn_of_results();
         outcome.error.map_or(Ok(()), Err)
     }
 

@@ -107,6 +107,8 @@ pub struct Interpreter<'a> {
     target: String,
     /// The lines of `circbyline` so far.
     typed: String,
+    /// Warnings about results that were shown. A loop would repeat them.
+    warned: Vec<String>,
 }
 
 impl<'a> Interpreter<'a> {
@@ -138,6 +140,7 @@ impl<'a> Interpreter<'a> {
             labels: Vec::new(),
             target: String::new(),
             typed: String::new(),
+            warned: Vec::new(),
         };
         interpreter.take_constants();
         interpreter
@@ -177,6 +180,16 @@ impl<'a> Interpreter<'a> {
 
     fn warn(&mut self, message: &str) {
         self.console.warning(message);
+    }
+
+    /// Shows what the simulator warned of, each warning once in a script.
+    fn warn_of_results(&mut self) {
+        for warning in self.simulator.take_warnings() {
+            if !self.warned.contains(&warning) {
+                self.console.warning(&warning);
+                self.warned.push(warning);
+            }
+        }
     }
 
     fn print(&mut self, text: &str) {

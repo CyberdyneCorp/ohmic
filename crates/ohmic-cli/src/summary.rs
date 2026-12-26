@@ -1,6 +1,6 @@
 //! Reduces outcomes to a few values, for JSON and for the table of a sweep.
 
-use ohmic_base::{Diagnostic, Severity};
+use ohmic_base::{Diagnostic, Severity, SimWarning};
 use ohmic_session::{
     AnalysisOutcome, Fourier, FourierOutcome, Harmonic, Measurement, PointOutcome, SourceFile,
 };
@@ -141,6 +141,16 @@ fn fourier(outcome: &FourierOutcome) -> Json {
         ("thd_percent", distortion.map_or(Json::Null, Json::Number)),
         ("harmonics", Json::List(harmonics.iter().map(harmonic).collect())),
         ("error", Json::optional(result.err())),
+    ])
+}
+
+/// One entry of the `warnings` member: the first point, counted from 0, and
+/// analysis with this warning.
+pub(crate) fn warning(point: usize, analysis: &str, warning: &SimWarning) -> Json {
+    Json::object([
+        ("message", Json::optional(Some(warning))),
+        ("point", (point + 1).into()),
+        ("analysis", analysis.into()),
     ])
 }
 

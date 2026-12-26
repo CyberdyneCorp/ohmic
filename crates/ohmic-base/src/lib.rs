@@ -7,9 +7,11 @@ pub mod error;
 pub mod id;
 pub mod number;
 pub mod random;
+pub mod warning;
 
 pub use diagnostic::{Diagnostic, Severity, SourceId, Span};
 pub use error::{CancelToken, SimError, SimResult};
 pub use id::{DriveSlot, MatrixSlot, StateSlot, Unknown};
 pub use number::parse_number;
 pub use random::Random;
+pub use warning::SimWarning;
