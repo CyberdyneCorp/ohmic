@@ -142,6 +142,8 @@ R1 out 0 1k
 - It becomes differential equations that the simulator solves with the circuit, in every analysis. Nothing is sampled
   and there is no window to choose. Its states are listed as voltages such as `v(e1#s0_0)`.
 - Keep a function of high order in factors. Multiplied out, its poles depend on the last digits of the coefficients.
+  A sum of many fractions is multiplied out too. When its coefficients leave the range of numbers, which is an error,
+  spread the sum over several `G` sources in parallel.
 - At the operating point the source has the value of the function at `s=0`. With a pole there, as in `1/s`, the output
   is only determined inside a feedback loop. Otherwise the circuit has no unique solution, which is an error. Use
   `.tran ... uic`, or a pole near zero such as `1/(s+1m)`.
