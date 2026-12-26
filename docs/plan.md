@@ -88,8 +88,8 @@ One backend, `ohmic-gpu`, uses `wgpu`: Vulkan on NVIDIA and AMD, Metal on Macs. 
 - Plain WGSL does not promise that anywhere. On two software Vulkan drivers it broke the pairs,
   and on Metal `wgpu` leaves fast-math on.
 - Our shaders therefore guard every rounded result with a value the compiler cannot predict. This
-  is exact on both software drivers. **It still has to be proved on real GPUs**, with the probe
-  described in [gpu.md](gpu.md).
+  is exact on both software drivers, on an NVIDIA and on an Intel GPU. **It still has to be proved on
+  AMD and Apple GPUs**, with the probe described in [gpu.md](gpu.md).
 
 Rules for the GPU path:
 
@@ -110,7 +110,8 @@ Rules for the GPU path:
 | **M6 Mixed-signal** | Event engine, digital and analog code models | XSPICE example decks match |
 | **M7 Full ngspice list** | C API, periodic noise and quasi-periodic RF, remaining models, CIDER | Parity table has no open row |
 
-M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2, the OSDI host of M3,
+M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2 and
+batches of operating points whose linear systems a GPU solves, with `--device gpu`, the OSDI host of M3,
 S-parameters and Touchstone files of M4, scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
 digital models of M6.
 

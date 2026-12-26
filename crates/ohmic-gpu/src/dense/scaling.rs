@@ -55,7 +55,7 @@ fn exponent(values: impl Iterator<Item = f64>) -> i32 {
 }
 
 /// `x` times 2^`k`, in steps so that no factor overflows.
-fn times_power(mut x: f64, mut k: i32) -> f64 {
+pub(super) fn times_power(mut x: f64, mut k: i32) -> f64 {
     while k != 0 {
         let step = k.clamp(-1000, 1000);
         x *= f64::from(step).exp2();

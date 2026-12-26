@@ -21,6 +21,7 @@ deck is `-`. Numbers take SPICE suffixes, such as `4.7k`.
 | `-o`, `--output FILE` | Write results to a file |
 | `-f`, `--format FORMAT` | `table`, `csv`, `raw`, `raw-ascii` or `touchstone`. The default follows the extension of the file: `.csv`, `.raw`, `.txt`, or `.s2p` with the number of ports; without a file it is `table` |
 | `-j`, `--jobs N` | Threads for several points. 0, the default, uses every core |
+| `--device DEVICE` | `cpu`, `gpu` or `auto`, the default; see [below](#operating-points-on-a-gpu) |
 | `--json` | Print a summary as JSON in place of the text report |
 | `-q`, `--quiet` | Hide warnings, notes and progress |
 | `--strict` | Treat warnings as failures, and show them even with `--quiet` |
@@ -58,6 +59,27 @@ ohmic sweep examples/monte_carlo_filter.cir --monte-carlo 500 --vary r=gauss:1% 
 The text report has one line for each point, with the operating point, noise totals, measurements
 and the distortion from `.four`, and for random runs a table of statistics.
 
+## Operating points on a GPU
+
+```text
+ohmic sweep amplifier.cir --monte-carlo 10000 --vary r=gauss:1% --analysis op --device gpu
+```
+
+`--device gpu` solves the linear systems of many operating points at once on a GPU, through Vulkan or
+Metal. The CPU evaluates the circuit elements and checks every result, and solves again the points that fail.
+A note tells how many each device has solved. A script runs on the CPU; with `--device cpu` or `auto`
+a note says so.
+
+- It is an error, with exit code 2, if there is no GPU, if an analysis other than `op` is selected, if the
+  netlist has a script (use `--no-script`), or if the circuit has digital parts, `.nodeset` or more
+  than 64 equations.
+- `auto` uses the CPU for now, as no benchmark has shown yet where a GPU is faster.
+- Ctrl+C keeps the results so far, but can lose the last 4,096 points, which are solved together. On
+  the CPU it loses only the few points in progress.
+- Results agree with those of the CPU within the tolerances of `.options`, not in every digit.
+
+[GPU batches](../gpu.md) explains the method and lists the tested GPUs.
+
 ## Output
 
 Results go to standard output and messages to standard error. A progress line appears only when
@@ -76,7 +98,7 @@ output file is replaced without asking, but never when it is the netlist itself.
 The JSON object has the members `deck`, `title`, `diagnostics`, `status` and `points`. `status` is
 `ok`, `failed`, `invalid` or `interrupted`. When the netlist is invalid, `title` is left out and `points` is
 empty. Each point has its `parameters` (with stepped elements), `corner` and `error`, and for each analysis the
-`tables`, the `values` of single-point results, the `measurements` and the `fourier` results of `.four`. A number that is infinite or undefined is
+`device` that solved it, the `tables`, the `values` of single-point results, the `measurements` and the `fourier` results of `.four`. A number that is infinite or undefined is
 `null`.
 
 ## Exit codes
