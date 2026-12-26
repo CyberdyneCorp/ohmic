@@ -444,6 +444,35 @@ Rc c 0 25
     assert_close(at(&table, "v(c)", 0.5e-9), (2.0 + 0.5) / 3.0, 1e-5);
 }
 
+/// Pieces of a line in a row are the whole line, also when each is much shorter
+/// than the edge and a stub follows them.
+#[test]
+fn lines_in_a_row_are_one_line() {
+    let circuit = |lines: &str| {
+        run(&format!(
+            "V1 a 0 pulse(0 1 0.5n 0.3n 0.3n 5n)
+Rs a b 20
+{lines}
+T9 c 0 e 0 z0=70 td=0.4n
+Re e 0 1k
+Rl c 0 200
+Cl c 0 1p
+.model whole ltra(r=5 l=50n g=0.2m c=20p len=2)
+.model part ltra(r=5 l=50n g=0.2m c=20p len=0.5)
+.options reltol=1e-4
+.tran 0.05n 20n"
+        ))
+    };
+    let whole = circuit("O1 b 0 c 0 whole");
+    let parts = circuit("O1 b 0 x 0 part\nO2 x 0 y 0 part\nO3 y 0 z 0 part\nO4 z 0 c 0 part");
+    for time in 1..40 {
+        let time = f64::from(time) * 0.5e-9;
+        for name in ["v(b)", "v(c)", "v(e)"] {
+            assert_close(at(&parts, name, time), at(&whole, name, time), 5e-4);
+        }
+    }
+}
+
 /// A switch makes the voltage jump. Its steps get as short as they may, and
 /// again when the jump arrives.
 #[test]
@@ -487,6 +516,19 @@ Rl c 0 50";
     assert!((phasor(&table, "i(v1)") - expected).norm() < 1e-9);
     // With a voltage the current would grow for ever.
     assert!(try_run("V1 a 0 1\nT1 a 0 0 0 z0=50 td=1n\n.op").is_err());
+}
+
+/// A batch of operating points for a GPU has no place for memories.
+#[test]
+fn batches_on_another_device_refuse_lines() {
+    let circuit = |line: &str| {
+        let (session, _) = load(&format!("V1 a 0 1\n{line}\nR1 b 0 1k\n.op")).unwrap();
+        session.check_solver(&[]).map_err(|error| error.to_string())
+    };
+    for line in ["T1 a 0 b 0 z0=50 td=1n", "O1 a 0 b 0 o\n.model o ltra(r=1 c=1p len=1)"] {
+        assert!(circuit(line).unwrap_err().contains("such as delays and lines"), "{line}");
+    }
+    assert_eq!(circuit("U1 a b 0 u l=1\n.model u urc(rperl=100 cperl=1p)"), Ok(()));
 }
 
 /// Four lines of a quarter of a wave in a ring share the power between two
@@ -564,6 +606,24 @@ Rl c 0 80
             let density = column(&noise, "onoise_spectrum")[0].powi(2);
             assert_close(density / (THERMAL * impedance), 1.0, 1e-6);
         }
+    }
+}
+
+/// At its own temperature a passive part adds as much noise as it takes power
+/// away: `F = (1 - |s22|^2) / |s21|^2`.
+#[test]
+fn lossy_lines_have_the_noise_figure_of_their_loss() {
+    for model in ["r=30 l=50n c=20p len=2", "r=30 l=50n g=1m c=20p len=2", "r=100 c=20p len=2"] {
+        let table = run(&format!(
+            "V1 a 0 0 portnum 1 z0 50
+V2 b 0 0 portnum 2 z0 50
+O1 a 0 b 0 o
+.model o ltra({model})
+.sp lin 1 330meg 330meg 1"
+        ));
+        let [passed, reflected, figure] = ["s_2_1", "s_2_2", "nf"].map(|name| phasor(&table, name));
+        let expected = (1.0 - reflected.norm_sqr()) / passed.norm_sqr();
+        assert_close(figure.re, 10.0 * expected.log10(), 1e-9);
     }
 }
 
