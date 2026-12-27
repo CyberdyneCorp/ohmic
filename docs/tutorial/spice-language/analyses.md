@@ -35,17 +35,18 @@ C1 out 0   1u
 ```
 
 `.ac` finds the corner at 159 Hz<!-- = corner -->, `.tran` has 63.2 %<!-- = tau --> after one time constant, and the
-noise sums up to 64.1 nV<!-- = total -->. By hand it is √(kT/C) = 64.4 nV over all frequencies, and the statement stops
-at 100 kHz and begins at 1 Hz.
+noise sums up to 64.1 nV<!-- = total -->. By hand it is √(kT/C) = 64.4 nV over all frequencies, and the statement
+stops at 100 kHz and begins at 1 Hz.
 
 ## Numbers of `.tran`
 
 `.tran 10u 5m 1m 1u` has a step of 10 us, ends at 5 ms, shows nothing before 1 ms, and never makes a step longer than
 1 us.
 
-The first number does *not* set the steps of the simulator, which chooses its own. It is a hint for their length. If a
-curve has corners where it should be smooth, give the **fourth** number. If a circuit has to settle first, use the
-third: the simulation still begins at 0.
+The simulator chooses its own steps, short where something happens. The first number only limits them: none is longer,
+and none is longer than a fiftieth of the time shown. The **fourth** number takes the place of this limit. Give it if
+a curve has corners where it should be smooth. If a circuit has to settle first, use the third: the simulation still
+begins at 0, and only the results before that time are left out.
 
 ## Where it starts
 

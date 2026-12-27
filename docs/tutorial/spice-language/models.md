@@ -126,7 +126,7 @@ A model from a vendor looks like this one:
 - `MFG` and similar words are notes for people. Ohmic says in a warning that they have no effect.
 - `BV` tells that somebody thought about the breakdown. Look for what is *not* there: without `CJO` and `TT`, the
   vendor did not describe the speed.
-- Two files with the same name for a model are an error in Ohmic. Other programs take the first or the last one.
+- Two models of the same name are an error in Ohmic. Other programs take the first or the last one.
 
 What comes as a `.subckt` in place of a `.model` is for the [next lesson](structure.md). How to test a downloaded part
 is lesson 14 of Learn SPICE, [Models of vendors](../other-netlists.md).

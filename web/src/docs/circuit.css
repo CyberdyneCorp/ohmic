@@ -13,6 +13,7 @@
 }
 
 .docs article .circuit :is(.deck, .code) {
+  margin: 0;
   border: 0;
   border-bottom: 1px solid var(--edge);
 }
