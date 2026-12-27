@@ -139,7 +139,7 @@ test("every circuit of the tutorial runs, and those made to fail say why", async
   const check = await open(page, "docs/tutorial/");
   const links = page.locator("article ol li > a:first-child, article ol li > p > a:first-child");
   const lessons = await links.evaluateAll((all) => all.map((link) => (link as HTMLAnchorElement).href));
-  expect(lessons.length).toBe(34);
+  expect(lessons.length).toBe(40);
   const failed: string[] = [];
   for (const address of lessons) {
     await page.goto(address);
@@ -151,7 +151,10 @@ test("every circuit of the tutorial runs, and those made to fail say why", async
       if (status !== "Finished") failed.push(address.split("/").at(-2) ?? "");
     }
   }
-  expect(failed).toEqual(["trouble", "trouble", "trouble", "trouble", "dialects", "first-module", "failing-models"]);
+  expect(failed).toEqual([
+    ...["trouble", "trouble", "trouble", "trouble", "dialects", "first-module", "failing-models"],
+    ...["mixed-modules", "mixed-faults", "mixed-faults", "mixed-faults"],
+  ]);
   check();
 });
 

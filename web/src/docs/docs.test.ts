@@ -45,7 +45,8 @@ describe("the site", () => {
     expect(language?.[0]).toBe("tutorial/spice-language/form");
     expect(language).toHaveLength(6);
     expect(verilog?.[0]).toBe("tutorial/verilog-ams/first-module");
-    expect(verilog).toHaveLength(6);
+    expect(verilog?.[6]).toBe("tutorial/verilog-ams/mixed-simulation");
+    expect(verilog).toHaveLength(12);
   });
 
   test("the main page links to pages and headings that exist", () => {

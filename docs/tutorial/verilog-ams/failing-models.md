@@ -165,4 +165,5 @@ none, change the circuit or the model.
 
 </details>
 
-The list of everything that a model may use is in the [guide](../../guide/verilog-a.md#what-a-model-may-use).
+The list of everything that a model may use is in the [guide](../../guide/verilog-a.md#what-a-model-may-use). This is the end
+of the analog half of the course. The [next lesson](mixed-simulation.md) adds logic.

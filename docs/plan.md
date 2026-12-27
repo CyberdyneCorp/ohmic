@@ -162,7 +162,8 @@ meeting of events and time steps. The steps, each useful on its own:
    `absdelta`, `final_step`, `ac_stim`, the `zi_` filters, and models that keep values in `.pss`, `.hb`, `.pnoise` and `.sens`.
 3. Modules with analog and digital parts, disciplines, and connect modules that are inserted where the two meet. Done
    ([guide](guide/verilog-ams.md), [design](../crates/ohmic-verilog/MIXED.md)). With `examples/mixed_converter.cir` the goal of the
-   milestone is reached: all 256 codes are right, natively and with the WebAssembly file under Node.js; the example also runs in the browser. Open: access to drivers, `paramset` and names in other modules.
+   milestone is reached: all 256 codes are right, natively and with the WebAssembly file under Node.js; the example also runs in the browser. Six lessons of the
+   [tutorial](tutorial/README.md#analog-and-digital-together) teach it. Open: access to drivers, `paramset` and names in other modules.
 4. Real numbers on nets: `wreal`, then the real nettypes of SystemVerilog.
 5. VCD files, and buses in the scope and the terminal interface. Done: `$dumpvars` and its companions, `ohmic run -o x.vcd`, `eprvcd`,
    the server, Python and the page write dumps ([guide](guide/command-line.md#value-change-dumps)). `d_source` reads them as a stimulus, as it reads its tables.
