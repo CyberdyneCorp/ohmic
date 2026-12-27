@@ -203,8 +203,7 @@ impl Scopes {
         let built_in = built_in(&kind.text);
         self.drop_replaced(built_in, &mut flat);
         if built_in.is_none() && !is_code_model && !self.is_from_file(&kind.text) {
-            let message = format!("the model type `{}` is not supported", kind.text);
-            self.missing_model(message, kind.span);
+            self.missing_model(unsupported(&kind.text), kind.span);
             return None;
         }
         let built_in = built_in.map(|known| channel(&kind.text, known, &mut flat.positional));
@@ -336,4 +335,18 @@ fn release(name: &str, values: &[Value]) -> Option<String> {
     let [Value::Word(word)] = values else { return None };
     let is_release = name == "version" && word.text.starts_with(|c: char| c.is_ascii_digit());
     is_release.then(|| word.text.clone())
+}
+
+/// Says that there is no such type of model, and why for the code models of ngspice
+/// that run a program.
+fn unsupported(kind: &str) -> String {
+    let reason = if kind.eq_ignore_ascii_case("d_process") {
+        ": it starts another program, which Ohmic never does for a netlist"
+    } else if kind.eq_ignore_ascii_case("d_cosim") {
+        ": it loads machine code, which Ohmic never does for a netlist; \
+         `.hdl \"file.v\"` and an `N` element read the Verilog source"
+    } else {
+        ""
+    };
+    format!("the model type `{kind}` is not supported{reason}")
 }

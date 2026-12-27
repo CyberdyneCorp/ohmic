@@ -824,3 +824,12 @@ fn a_polynomial_takes_the_order_of_spice2() {
         load(&format!("{circuit}A1 %vd[1 0] %vd(o 0) m\n.model m spice2poly(coef=[1])\n.op"));
     assert!(error.map(|_| ()).unwrap_err()[0].contains("at least two values"));
 }
+
+#[test]
+fn models_that_run_programs_say_why_they_are_missing() {
+    for (name, expected) in [("d_process", "another program"), ("d_cosim", "machine code")] {
+        let found = load(&format!("V1 a 0 1\nR1 a 0 1\n.model m {name}(x=1)\nA1 [d] c [e] m\n.op"));
+        let found = found.map(|_| ()).unwrap_err();
+        assert!(found.iter().any(|message| message.contains(expected)), "{found:?}");
+    }
+}
