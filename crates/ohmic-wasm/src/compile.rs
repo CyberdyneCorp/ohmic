@@ -113,6 +113,7 @@ pub(crate) fn read(request: &Request) -> Result<Read, String> {
         elements,
         instances: elements,
         step_values: sweep_points.saturating_mul(4),
+        repeated_bytes: 1 << 25,
     };
     let terminal_currents = request.currents;
     let context =

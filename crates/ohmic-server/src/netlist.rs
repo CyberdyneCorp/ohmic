@@ -82,6 +82,7 @@ impl Request {
             elements: limits.elements,
             instances: limits.elements,
             step_values: limits.points.saturating_mul(4),
+            repeated_bytes: 1 << 25,
         };
         let context = LoadContext {
             files: Arc::new(self.files),
