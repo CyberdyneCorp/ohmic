@@ -299,3 +299,41 @@ fn a_digital_module_without_an_end_or_of_any_size_does_not_hold_the_server() {
         assert_eq!(status["state"], state, "{body}: {status}");
     }
 }
+
+#[test]
+fn a_mixed_module_without_an_end_or_of_any_size_does_not_hold_the_server() {
+    let server = Running::limited(|limits| limits.run_time = Duration::from_secs(5));
+    let run = |body: &str| {
+        let module = format!(
+            "`include \"disciplines.vams\"\n`timescale 1ns/1ps\nmodule leaf(inout a); electrical a; \
+             analog I(a) <+ V(a); endmodule\nmodule own(inout a, output y);\nelectrical a; reg y; \
+             integer n; real x; genvar g;\ninitial y = 0;\n{body}\nendmodule\n"
+        );
+        let netlist = "t\n.hdl m.vams\nV1 a 0 5\nN1 a y own\n.tran 1n 10n\n.end\n";
+        let job = json!({ "netlist": netlist, "files": { "m.vams": module } });
+        server.finish(&server.submit(&job))
+    };
+    let status = run("analog I(a) <+ V(a) + y; initial #2 $display(\"%g V\", V(a));");
+    assert_eq!(status["texts"], json!(["5 V"]), "{status}");
+    for (body, state) in [
+        ("analog n = n + 1; always @(n) y = ~y; analog I(a) <+ y;", "failed"),
+        ("analog I(a) <+ y; always @(posedge y) while (1) ;", "done"),
+        ("analog I(a) <+ y; initial #1 while (1) ;", "failed"),
+        (
+            "reg z; initial #1 z = 1; always @(n) z = ~z; analog @(posedge z or negedge z) n = n + 1;",
+            "failed",
+        ),
+        ("analog begin x = 0; while (V(a) < 1e9 + y) x = x + 1; I(a) <+ x; end", "failed"),
+        ("electrical [100000000:0] v; analog V(v[1]) <+ y;", "invalid"),
+        (
+            "generate for (g = 0; g < 100000000; g = g + 1) begin : b leaf l(a); end endgenerate",
+            "invalid",
+        ),
+        ("analog for (g = 0; g < 100000000; g = g + 1) I(a) <+ g * y;", "invalid"),
+    ] {
+        let start = Instant::now();
+        let status = run(body);
+        assert_eq!(status["state"], state, "{body}: {status}");
+        assert!(start.elapsed() < Duration::from_secs(60), "{body}: {:?}", start.elapsed());
+    }
+}

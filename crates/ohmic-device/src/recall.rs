@@ -51,6 +51,10 @@ pub trait Recall: Send + Sync {
     /// says that it is a corner for another reason.
     fn accept(&mut self, cx: &EvalContext<'_>, corner: bool, spacing: f64) -> bool;
 
+    /// Follows numbers that the digital half of a device has changed at the point that was
+    /// accepted last. They are among the drives in `cx`.
+    fn hear(&mut self, _cx: &EvalContext<'_>, _spacing: f64) {}
+
     /// Goes on from `drives`, which another one had for the same devices with other
     /// parameters.
     fn resume(&mut self, drives: &[f64]);

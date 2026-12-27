@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ohmic_base::CancelToken;
-use ohmic_base::vcd::Reader;
+use ohmic_base::vcd::{Reader, Value};
 use ohmic_verilog::{FileText, Library, Limits, Machine, Notice};
 use ohmic_veriloga::{NoFiles, Options};
 
@@ -59,7 +59,10 @@ fn changes(text: &str) -> BTreeMap<String, Vec<(u64, String)>> {
         let time = change.time * scale;
         let named = names.iter().zip(&mut found).filter(|(name, _)| name.signal == change.signal);
         for (name, history) in named {
-            let value = change.value.padded(name.width).unwrap();
+            let value = match change.value {
+                Value::Real(value) => value.to_string(),
+                bits @ Value::Bits(_) => bits.padded(name.width).unwrap(),
+            };
             // The last value of a point of time counts.
             history.pop_if(|(known, _)| *known == time);
             if history.last().is_none_or(|(_, known)| *known != value) {
@@ -89,6 +92,8 @@ fn files_hold_the_same_changes_as_those_of_icarus_verilog() {
     assert!(parts > 100, "{parts}");
     let lists = same_as_icarus(include_str!("dumps/lists.v"), include_str!("dumps/lists.vcd"));
     assert!(lists > 50, "{lists}");
+    let reals = same_as_icarus(include_str!("dumps/reals.v"), include_str!("dumps/reals.vcd"));
+    assert_eq!(reals, 14);
 }
 
 #[test]

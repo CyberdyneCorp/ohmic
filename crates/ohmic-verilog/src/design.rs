@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use ohmic_base::vcd::Declaration;
-use ohmic_veriloga::Place;
+use ohmic_veriloga::{Models, Place};
 
 use crate::bits::{Bits, limbs};
 use crate::tree::{Binary, CaseKind, Edge, NetKind, Strengths, Unary};
@@ -47,6 +47,8 @@ pub(crate) enum Node {
     /// The same with another width; the flag says whether the sign fills new bits.
     Resize(ExprId, bool),
     Call(FunctionId, Box<[ExprId]>),
+    /// Something with real numbers, which are vectors of 64 bits.
+    Real(RealOp, Box<[ExprId]>),
     /// The time, in units of so many steps of the precision.
     Time(u64),
     /// A buffer with an enable.
@@ -56,6 +58,20 @@ pub(crate) enum Node {
         active: bool,
         inverts: bool,
     },
+}
+
+/// An operation with real numbers.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum RealOp {
+    /// The number that a vector stands for, with a sign or without. Unknown bits count as 0.
+    OfBits(bool),
+    /// The nearest whole number as a vector.
+    Round,
+    One(fn(f64) -> f64),
+    Two(fn(f64, f64) -> f64),
+    Test(fn(f64, f64) -> bool),
+    /// The time, in units of so many steps of the precision.
+    Time(f64),
 }
 
 #[derive(Clone, Debug)]
@@ -143,6 +159,8 @@ pub(crate) struct Signal {
     pub(crate) fill: Fill,
     /// Whether it is a net, and of which kind.
     pub(crate) net: Option<NetKind>,
+    /// Whether it holds real numbers.
+    pub(crate) is_real: bool,
     pub(crate) watches: Vec<Watch>,
     /// All drivers of a net where several compete for a bit.
     pub(crate) rivals: Vec<DriverId>,
@@ -343,9 +361,7 @@ pub(crate) enum Piece {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Shown {
     Vector(ExprId),
-    Real(f64),
-    /// The time as a real number, in units of so many steps.
-    RealTime(u64),
+    Real(ExprId),
 }
 
 /// The letter behind the percent sign and what stands between them.
@@ -388,6 +404,59 @@ pub(crate) struct Port {
     pub(crate) is_output: bool,
 }
 
+/// A port that the netlist connects.
+#[derive(Clone, Debug)]
+pub(crate) enum Connection {
+    /// The number of a digital port.
+    Port(usize),
+    /// Terminals of the analog half, from the left bit of the port.
+    Nodes { name: String, first: usize, count: usize },
+}
+
+/// A hidden pin at a node of the analog half.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Joint {
+    /// The path of the port that is there.
+    pub name: String,
+    /// The number of the terminal.
+    pub terminal: usize,
+}
+
+/// What a node of the netlist is connected to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    /// The pin with this number.
+    Pin(usize),
+    /// The terminal of the analog half with this number.
+    Terminal(usize),
+}
+
+/// A number that the analog half of the module sets.
+#[derive(Clone, Debug)]
+pub struct Heard {
+    /// The variable of the analog half, and which of its elements.
+    pub variable: String,
+    /// See above.
+    pub element: u32,
+    pub(crate) signal: SignalId,
+    pub(crate) start: u32,
+    pub(crate) width: u32,
+    pub(crate) is_real: bool,
+    /// It counts events, so a change of it is one.
+    pub(crate) is_event: bool,
+}
+
+/// A number that the analog half reads.
+#[derive(Clone, Debug)]
+pub struct Told {
+    /// The variable of the analog half, and which of its elements.
+    pub variable: String,
+    /// See above.
+    pub element: u32,
+    pub(crate) value: ExprId,
+    pub(crate) is_real: bool,
+}
+
 /// A module that is ready to run. Everything that changes is in a [`Machine`](crate::Machine).
 #[derive(Clone, Debug, Default)]
 pub struct Design {
@@ -408,6 +477,16 @@ pub struct Design {
     pub(crate) drivers: Vec<Driver>,
     pub(crate) functions: Vec<Function>,
     pub(crate) ports: Vec<Port>,
+    pub(crate) heard: Vec<Heard>,
+    pub(crate) told: Vec<Told>,
+    /// The ports for the netlist, in their order.
+    pub(crate) connections: Vec<Connection>,
+    /// Where nodes of the analog half meet pins that the netlist does not see. These pins come
+    /// after all others.
+    pub(crate) joints: Vec<Joint>,
+    /// The analog half, and how many terminals it has.
+    pub(crate) models: Option<Arc<Models>>,
+    pub(crate) terminals: usize,
     pub(crate) dumps: Vec<Dump>,
     /// Calculations at one point of time.
     pub(crate) most_work: u64,
@@ -429,7 +508,7 @@ impl Design {
         let limb = self.limbs as u32;
         self.limbs += limbs(width);
         let (watches, rivals) = (Vec::new(), Vec::new());
-        self.signals.push(Signal { limb, width, fill, net, watches, rivals });
+        self.signals.push(Signal { limb, width, fill, net, is_real: false, watches, rivals });
         SignalId(self.signals.len() as u32 - 1)
     }
 
@@ -454,7 +533,7 @@ impl Design {
         let is_outside = |signal: SignalId| inside.is_none_or(|(_, first)| signal.0 < first);
         let node = &self.expr(id).node;
         let mut found = match node {
-            Node::Time(_) => true,
+            Node::Time(_) | Node::Real(RealOp::Time(_), _) => true,
             Node::Signal(signal) => is_outside(*signal),
             Node::Read(location) => is_outside(location.signal),
             Node::Call(function, _) if inside.is_some_and(|(own, _)| own == *function) => false,
@@ -498,10 +577,60 @@ impl Design {
         self.parts
     }
 
+    /// The numbers that come from the analog half.
+    #[must_use]
+    pub fn heard(&self) -> &[Heard] {
+        &self.heard
+    }
+
+    /// The numbers for the analog half.
+    #[must_use]
+    pub fn told(&self) -> &[Told] {
+        &self.told
+    }
+
     /// The step of time as a power of ten of a second.
     #[must_use]
     pub const fn precision(&self) -> i32 {
         self.precision
+    }
+
+    /// Every bit of every port that the netlist connects, in the order of the ports and the
+    /// highest bit of a vector first: the name of the port, and what is behind it.
+    pub fn ends(&self) -> impl Iterator<Item = (&str, End)> {
+        let mut pin = 0;
+        self.connections.iter().flat_map(move |connection| {
+            let (name, count, first) = match connection {
+                Connection::Nodes { name, first, count } => (name, *count, End::Terminal(*first)),
+                Connection::Port(index) => {
+                    let port = &self.ports[*index];
+                    pin += port.width as usize;
+                    (&port.name, port.width as usize, End::Pin(pin - port.width as usize))
+                }
+            };
+            (0..count).map(move |at| match first {
+                End::Pin(first) => (name.as_str(), End::Pin(first + at)),
+                End::Terminal(first) => (name.as_str(), End::Terminal(first + at)),
+            })
+        })
+    }
+
+    /// What the last pins of [`Design::pins`] are joined to, in their order.
+    #[must_use]
+    pub fn joints(&self) -> &[Joint] {
+        &self.joints
+    }
+
+    /// The analog half, if there is one.
+    #[must_use]
+    pub const fn models(&self) -> Option<&Arc<Models>> {
+        self.models.as_ref()
+    }
+
+    /// How many terminals the analog half has.
+    #[must_use]
+    pub const fn terminals(&self) -> usize {
+        self.terminals
     }
 
     /// The vectors among the ports: the name, the first and the last pin, and the numbers of the
@@ -549,7 +678,7 @@ impl Op {
             Self::Wait(Delay::Scaled(delay, _)) => visit(*delay),
             Self::Display(message) => {
                 for piece in &message.pieces {
-                    if let Piece::Value(Shown::Vector(id), _) = piece {
+                    if let Piece::Value(Shown::Vector(id) | Shown::Real(id), _) = piece {
                         visit(*id);
                     }
                 }
@@ -568,7 +697,9 @@ fn for_each_operand(node: &Node, mut visit: impl FnMut(ExprId)) {
         Node::Unary(_, value) | Node::Repeat(value, _) | Node::Resize(value, _) => visit(*value),
         Node::Binary(_, a, b, _) => [a, b].into_iter().for_each(|id| visit(*id)),
         Node::Conditional(all) => all.iter().for_each(|id| visit(*id)),
-        Node::Concat(all) | Node::Call(_, all) => all.iter().for_each(|id| visit(*id)),
+        Node::Concat(all) | Node::Call(_, all) | Node::Real(_, all) => {
+            all.iter().for_each(|id| visit(*id))
+        }
         Node::Switched { data, enable, .. } => [data, enable].into_iter().for_each(|id| visit(*id)),
     }
 }

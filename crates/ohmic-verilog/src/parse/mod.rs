@@ -2,6 +2,7 @@
 
 mod declaration;
 mod expression;
+mod mixed;
 mod module;
 mod statement;
 mod words;
@@ -11,7 +12,9 @@ use ohmic_veriloga::{Place, Problem, code};
 
 use crate::limits::NESTING;
 use crate::problem::Checked;
-use crate::tree::{Expr, Module, Timescale, Word};
+use crate::tree::{EventTerm, Expr, File, Timescale, Word};
+use mixed::Known;
+pub(crate) use mixed::{is_analog_event, is_mixed};
 use words::{is_reserved, scale};
 
 /// What a file without `` `timescale `` counts in: 1 ns, with a precision of 1 ps. The standard leaves
@@ -19,14 +22,50 @@ use words::{is_reserved, scale};
 const USUAL: Timescale = Timescale { unit: -9, precision: -12 };
 
 /// Reads all modules of a file. `tokens` ends with [`Kind::End`].
-pub(crate) fn parse(tokens: Vec<Token>) -> Checked<Vec<Module>> {
+/// Whether each discipline of a file is continuous.
+type Disciplines = std::collections::HashMap<std::sync::Arc<str>, bool>;
+
+pub(crate) fn parse(tokens: Vec<Token>, is_mixed: bool) -> Checked<(File, Disciplines)> {
     let (tokens, settings) = without_directives(tokens)?;
-    let mut parser = Parser { tokens, settings, at: 0, nesting: 0 };
-    let mut modules = Vec::new();
-    while *parser.kind() != Kind::End {
-        modules.push(parser.module()?);
+    let known = is_mixed.then(Known::default);
+    let mut parser = Parser { tokens, settings, at: 0, nesting: 0, known };
+    if is_mixed {
+        let file = parser.mixed_file()?;
+        return Ok((file, parser.known.map(|known| known.disciplines).unwrap_or_default()));
     }
-    Ok(modules)
+    let mut file = File::default();
+    while *parser.kind() != Kind::End {
+        file.modules.push(parser.module()?);
+    }
+    Ok((file, Disciplines::new()))
+}
+
+/// Reads a piece of digital text that stands in analog code. `tokens` ends with [`Kind::End`].
+fn piece<T>(tokens: Vec<Token>, read: impl FnOnce(&mut Parser) -> Checked<T>) -> Checked<T> {
+    let known = Some(Known::default());
+    let mut parser = Parser { tokens, settings: vec![START], at: 0, nesting: 0, known };
+    let found = read(&mut parser)?;
+    if *parser.kind() == Kind::End { Ok(found) } else { Err(parser.expected("an operator")) }
+}
+
+/// An expression in analog code that the digital half has to work out.
+pub(crate) fn expression(tokens: Vec<Token>) -> Checked<Expr> {
+    piece(tokens, Parser::expression)
+}
+
+/// How many tokens the analog statement at the start of a text has.
+pub(crate) fn statement_length(tokens: &[Token]) -> Checked<usize> {
+    let place = tokens.last().map_or(ohmic_veriloga::Place::START, |token| token.place);
+    let tokens = tokens.iter().cloned().chain([Token { kind: Kind::End, place }]).collect();
+    let known = Some(Known::default());
+    let mut parser = Parser { tokens, settings: vec![START], at: 0, nesting: 0, known };
+    parser.skip_statement()?;
+    Ok(parser.at)
+}
+
+/// One term of an event control in analog code that the digital half has to watch.
+pub(crate) fn event(tokens: Vec<Token>) -> Checked<EventTerm> {
+    piece(tokens, Parser::event_term)
 }
 
 /// What directives say about the modules that follow.
@@ -46,6 +85,8 @@ struct Parser {
     settings: Vec<Setting>,
     at: usize,
     nesting: usize,
+    /// What Verilog-AMS adds, if the file is written in that.
+    known: Option<Known>,
 }
 
 /// Takes the directives out of the text.
@@ -173,7 +214,7 @@ impl Parser {
     fn name(&mut self) -> Checked<Word> {
         let text = match self.kind() {
             Kind::Escaped(text) => text.clone(),
-            Kind::Word(text) if !is_reserved(text) => text.clone(),
+            Kind::Word(text) if !self.is_reserved(text) => text.clone(),
             Kind::Word(text) => {
                 let message = format!("`{text}` is a reserved word");
                 return Err(Problem::error(code::SYNTAX, self.place(), message).into());
@@ -188,11 +229,15 @@ impl Parser {
         Ok(word)
     }
 
+    fn is_reserved(&self, word: &str) -> bool {
+        is_reserved(word) || self.known.is_some() && mixed::is_reserved(word)
+    }
+
     /// Whether a name comes next.
     fn is_name(&self) -> bool {
         match self.kind() {
             Kind::Escaped(_) => true,
-            Kind::Word(text) => !is_reserved(text),
+            Kind::Word(text) => !self.is_reserved(text),
             _ => false,
         }
     }

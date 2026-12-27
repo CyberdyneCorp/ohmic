@@ -5,7 +5,7 @@ use ohmic_veriloga::{Place, Problem, code};
 
 use super::Parser;
 use crate::limits::HEIGHT;
-use crate::number::parse as parse_number;
+use crate::number::{Literal, parse as parse_number};
 use crate::problem::Checked;
 use crate::tree::{Binary, Choice, Expr, ExprKind, Unary, Word};
 
@@ -112,6 +112,9 @@ impl Parser {
     }
 
     fn primary(&mut self) -> Checked<Expr> {
+        if let Some(probe) = self.probe()? {
+            return Ok(probe);
+        }
         let place = self.place();
         match self.kind().clone() {
             Kind::Number(text) => self.number(&text),
@@ -157,7 +160,9 @@ impl Parser {
             text.push_str(digits);
             self.at += 1;
         }
-        let literal = parse_number(&text)
+        let scaled = self.known.as_ref().and_then(|_| scaled(&text)).map(Ok);
+        let literal = scaled
+            .unwrap_or_else(|| parse_number(&text))
             .map_err(|message| Problem::error(code::BAD_TEXT, place, message))?;
         self.node(ExprKind::Number(literal), place, 0)
     }
@@ -228,6 +233,7 @@ impl Parser {
 
     /// The brackets after a name.
     fn choices(&mut self, word: Word) -> Checked<Expr> {
+        self.note_use(&word);
         let place = word.place;
         let mut choices = Vec::new();
         let mut below = 0;
@@ -260,6 +266,31 @@ impl Parser {
         let word = self.name()?;
         self.choices(word)
     }
+}
+
+/// A number with a scale factor, as `1.5u`, which only Verilog-AMS has.
+fn scaled(text: &str) -> Option<Literal> {
+    const FACTORS: [(char, i32); 11] = [
+        ('T', 12),
+        ('G', 9),
+        ('M', 6),
+        ('K', 3),
+        ('k', 3),
+        ('m', -3),
+        ('u', -6),
+        ('n', -9),
+        ('p', -12),
+        ('f', -15),
+        ('a', -18),
+    ];
+    let last = text.chars().next_back()?;
+    let (_, power) = FACTORS.iter().find(|(letter, _)| *letter == last)?;
+    let digits = text[..text.len() - 1].replace('_', "");
+    if !digits.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return None;
+    }
+    // Read as one number, so that `1n` is the nearest one to 1e-9.
+    format!("{digits}e{power}").parse().ok().map(Literal::Real)
 }
 
 fn highest(list: &[Expr]) -> u16 {

@@ -1,4 +1,4 @@
-//! The modules of digital Verilog from the files that a netlist names with `.hdl`.
+//! The modules of digital Verilog and Verilog-AMS from the files that a netlist names with `.hdl`.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -35,6 +35,11 @@ impl ModuleFile {
 /// Whether the name of a file says that it has digital Verilog.
 pub(crate) fn is_digital(name: &str) -> bool {
     Path::new(name).extension().is_some_and(|extension| extension.eq_ignore_ascii_case("v"))
+}
+
+/// Whether a file may have modules with digital parts beside the analog ones.
+pub(crate) fn is_mixed(name: &str) -> bool {
+    Path::new(name).extension().is_some_and(|extension| extension.eq_ignore_ascii_case("vams"))
 }
 
 /// A module: its file, and its name as it is written there.

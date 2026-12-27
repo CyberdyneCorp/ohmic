@@ -179,6 +179,17 @@ impl Store {
         changed
     }
 
+    /// The change from zero to the present value.
+    pub(super) fn change_from_zero(&self, signal: &Signal) -> Changed {
+        let mut changed = Changed::default();
+        for (index, limb) in self.whole(signal).iter().enumerate() {
+            if limb != Limb::ZERO {
+                changed.push(index as u32, Limb::ZERO);
+            }
+        }
+        changed
+    }
+
     /// Gives a signal the value that it has without any assignment.
     pub(super) fn clear(&mut self, signal: &Signal) {
         let fill = Bits::filled(signal.width, filling(signal.fill));

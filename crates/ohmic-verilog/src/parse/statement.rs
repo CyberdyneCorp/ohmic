@@ -225,26 +225,34 @@ impl Parser {
         }
         if !self.accept("(") {
             let name = self.name()?;
+            self.note_use(&name);
             let (kind, place) = (ExprKind::Name(name.clone(), Vec::new()), name.place);
             let value = Expr { kind, place, height: 1 };
             return Ok(Timing::Events(vec![EventTerm { edge: Edge::Any, value }]));
         }
         let mut terms = Vec::new();
         loop {
-            let edge = if self.accept_word("posedge") {
-                Edge::Rising
-            } else if self.accept_word("negedge") {
-                Edge::Falling
-            } else {
-                Edge::Any
-            };
-            terms.push(EventTerm { edge, value: self.expression()? });
+            terms.push(self.event_term()?);
             if !self.accept(",") && !self.accept_word("or") {
                 break;
             }
         }
         self.expect(")")?;
         Ok(Timing::Events(terms))
+    }
+
+    pub(super) fn event_term(&mut self) -> Checked<EventTerm> {
+        if let Some(value) = self.analog_event()? {
+            return Ok(EventTerm { edge: Edge::Any, value });
+        }
+        let edge = if self.accept_word("posedge") {
+            Edge::Rising
+        } else if self.accept_word("negedge") {
+            Edge::Falling
+        } else {
+            Edge::Any
+        };
+        Ok(EventTerm { edge, value: self.expression()? })
     }
 
     /// One delay: a number, a name, or an expression in parentheses.

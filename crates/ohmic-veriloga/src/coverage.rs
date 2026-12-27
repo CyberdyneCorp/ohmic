@@ -270,6 +270,7 @@ fn count_stmt(stmt: &Stmt, add: &mut dyn FnMut(&'static str)) {
                     Event::Cross { .. } => add("cross"),
                     Event::Above { .. } => add("above"),
                     Event::Timer { .. } => add("timer"),
+                    Event::Change(_) => add("a change of"),
                 }
             }
         }

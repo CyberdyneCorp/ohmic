@@ -3,12 +3,15 @@
 use ohmic_veriloga::{Place, Problem, code};
 
 use super::Elaborator;
-use super::scope::{Extent, ScopeId, Symbol};
+use super::scope::{Extent, ScopeId};
 use crate::bits::Bits;
 use crate::design::{Delay, Delays, Design, ExprId};
 use crate::limits::WIDEST;
 use crate::problem::Checked;
-use crate::tree::{Binary, Expr, ExprKind, Range, Unary};
+use crate::tree::{Expr, Range};
+
+/// The longest delay, in steps of the precision.
+const MOST_STEPS: u64 = 1_000_000_000_000_000_000;
 
 /// The value of a parameter.
 #[derive(Clone, Debug, PartialEq)]
@@ -80,53 +83,6 @@ impl Elaborator<'_> {
         })
     }
 
-    /// The value of an expression as a real number.
-    pub(super) fn real_constant(&mut self, scope: ScopeId, expr: &Expr) -> Checked<f64> {
-        if !self.size(scope, expr)?.is_real {
-            let (bits, signed) = self.constant_bits(scope, expr)?;
-            return Ok(bits.to_f64(signed).unwrap_or(0.0));
-        }
-        let value = match &expr.kind {
-            ExprKind::Number(crate::number::Literal::Real(value)) => *value,
-            ExprKind::Name(word, _) => match self.find(scope, &word.text) {
-                Some((_, Symbol::Parameter(Value::Real(value)))) => *value,
-                _ => return Err(Self::unknown_name(word)),
-            },
-            ExprKind::Unary(Unary::Minus, value) => -self.real_constant(scope, value)?,
-            ExprKind::Unary(Unary::Plus, value) => self.real_constant(scope, value)?,
-            ExprKind::Binary(operator, operands) => {
-                let a = self.real_constant(scope, &operands[0])?;
-                let b = self.real_constant(scope, &operands[1])?;
-                match operator {
-                    Binary::Add => a + b,
-                    Binary::Subtract => a - b,
-                    Binary::Multiply => a * b,
-                    Binary::Divide => a / b,
-                    Binary::Power => a.powf(b),
-                    _ => return Err(Self::not_for_reals(expr.place)),
-                }
-            }
-            ExprKind::Conditional(parts) => {
-                let index = if self.is_true(scope, &parts[0])? { 1 } else { 2 };
-                self.real_constant(scope, &parts[index])?
-            }
-            ExprKind::System(_, arguments) if arguments.len() == 1 => {
-                self.real_constant(scope, &arguments[0])?
-            }
-            _ => return Err(Self::not_for_reals(expr.place)),
-        };
-        if !value.is_finite() {
-            let message = "this number has no finite value";
-            return Err(Problem::error(code::BAD_CONSTANT, expr.place, message).into());
-        }
-        Ok(value)
-    }
-
-    fn not_for_reals(place: Place) -> Box<Problem> {
-        let message = "this operator does not take real numbers";
-        Problem::error(code::WRONG_TYPE, place, message).into()
-    }
-
     /// The two ends of a vector or an array.
     pub(super) fn extent(&mut self, scope: ScopeId, range: &Range) -> Checked<Extent> {
         let extent = Extent {
@@ -168,11 +124,14 @@ impl Elaborator<'_> {
             let scale = self.scope(scope).timescale;
             let step = 10_u64.pow(scale.precision.abs_diff(self.exponent).min(19));
             // Rounded to the precision of the module.
-            let steps = (self.real_constant(scope, expr)? * (unit / step) as f64).round();
-            if (0.0..1e18).contains(&(steps * step as f64)) {
-                return Ok(Delay::Fixed(steps as u64 * step));
+            let steps = self.real_delay(scope, expr, (unit / step) as f64)?;
+            if !self.design.reads_nothing(steps) {
+                return Ok(Delay::Scaled(steps, step));
             }
-            return Err(Self::bad_delay(expr.place));
+            let steps = self.value_of(steps, expr.place)?.to_i64(true);
+            let steps = steps.and_then(|steps| u64::try_from(steps).ok()?.checked_mul(step));
+            let steps = steps.filter(|steps| *steps < MOST_STEPS);
+            return steps.map(Delay::Fixed).ok_or_else(|| Self::bad_delay(expr.place));
         }
         let id = self.alone(scope, expr)?;
         if self.design.reads_nothing(id) {

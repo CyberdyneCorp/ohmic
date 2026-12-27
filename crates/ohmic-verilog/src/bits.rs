@@ -256,6 +256,22 @@ impl Bits {
         Some(limbs.iter().rev().fold(0.0, |sum, limb| sum * scale + limb.value as f64))
     }
 
+    /// The same with 0 for each unknown bit, as the standard converts to real numbers.
+    pub(crate) fn settled(&self) -> Self {
+        let known = |limb: Limb| Limb { value: limb.value & !limb.unknown, unknown: 0 };
+        Self::from_limbs(self.width(), self.iter().map(known))
+    }
+
+    /// The 64 bits of a real number.
+    pub(crate) fn real(value: f64) -> Self {
+        Self::number(64, value.to_bits())
+    }
+
+    /// The real number that the bits are, or 0 if one is not known.
+    pub(crate) fn to_real(&self) -> f64 {
+        self.to_u64().map_or(0.0, f64::from_bits)
+    }
+
     /// A real number, rounded to the nearest whole one.
     pub(crate) fn from_f64(width: u32, value: f64) -> Self {
         let mut magnitude = value.abs().round();

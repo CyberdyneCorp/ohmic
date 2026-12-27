@@ -7,12 +7,15 @@ use super::Parser;
 use super::words::{net, strength};
 use crate::problem::Checked;
 use crate::tree::{
-    Declaration, Declared, Direction, Expr, Kind, NetKind, Range, Strength, Strengths, Type, Word,
+    Declaration, Declared, Direction, Kind, NetKind, Preset, Range, Strength, Strengths, Type,
 };
 
 impl Parser {
     /// A declaration without its semicolon, if there is one here.
     pub(super) fn declaration(&mut self) -> Checked<Option<Declaration>> {
+        if self.discipline().is_some() {
+            return self.signals().map(Some);
+        }
         let Token::Word(word) = self.kind().clone() else { return Ok(None) };
         Ok(Some(match &*word {
             "parameter" | "localparam" => self.parameters(&*word == "localparam")?,
@@ -20,10 +23,9 @@ impl Parser {
                 self.at += 1;
                 Declaration::Genvar(self.list(Self::name)?)
             }
-            "input" | "output" | "inout" | "reg" | "integer" | "time" | "event" => {
-                self.signals()?
-            }
-            "real" | "realtime" | "trireg" | "uwire" | "specparam" => return self.unsupported(),
+            "input" | "output" | "inout" | "reg" | "integer" | "time" | "event" | "real"
+            | "realtime" => self.signals()?,
+            "trireg" | "uwire" | "specparam" => return self.unsupported(),
             word if net(word).is_some() => self.signals()?,
             _ => return Ok(None),
         }))
@@ -46,13 +48,19 @@ impl Parser {
                 "integer" => Some(Kind::Integer),
                 "time" => Some(Kind::Time),
                 "event" => Some(Kind::Event),
-                "real" | "realtime" => return self.unsupported(),
+                "real" | "realtime" => Some(Kind::Real),
                 word => net(word).map(Kind::Net),
             },
             _ => None,
         };
         self.at += usize::from(kind.is_some());
-        Ok(Type { kind, signed: false, range: None })
+        let mut discipline = None;
+        if let Some(is_continuous) = self.discipline()
+            && matches!(kind, None | Some(Kind::Net(_)))
+        {
+            discipline = Some((self.name()?.text, is_continuous));
+        }
+        Ok(Type { kind, signed: false, range: None, discipline })
     }
 
     /// `signed [7:0]`
@@ -61,6 +69,9 @@ impl Parser {
             && (self.is_word("vectored") || self.is_word("scalared"))
         {
             self.at += 1;
+        }
+        if kind.kind == Some(Kind::Real) {
+            return Ok(kind);
         }
         kind.signed = self.accept_word("signed");
         if self.is_sign("[") {
@@ -147,10 +158,6 @@ impl Parser {
     }
 
     pub(super) fn parameter_type(&mut self) -> Checked<Type> {
-        // The type of `real` parameters follows from their values.
-        if self.accept_word("real") || self.accept_word("realtime") {
-            return Ok(Type { kind: None, signed: false, range: None });
-        }
         let kind = self.signal_type()?;
         if matches!(kind.kind, Some(Kind::Net(_) | Kind::Reg | Kind::Event)) {
             self.at -= 1;
@@ -159,9 +166,10 @@ impl Parser {
         self.vector(kind)
     }
 
-    pub(super) fn parameter(&mut self) -> Checked<(Word, Expr)> {
+    pub(super) fn parameter(&mut self) -> Checked<Preset> {
         let name = self.name()?;
         self.expect("=")?;
-        Ok((name, self.typical()?))
+        let value = self.typical()?;
+        Ok(Preset { name, value, allowed: self.allowed_values()? })
     }
 }

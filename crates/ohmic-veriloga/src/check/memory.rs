@@ -68,7 +68,9 @@ impl Checker<'_> {
     /// Warns of variables that were read before they were set, unless they keep their value.
     pub(super) fn warn_of_lost_values(&mut self) {
         for (variable, place) in std::mem::take(&mut self.memory.lost) {
-            if self.memory.kept.contains(&variable) {
+            let is_kept = self.memory.kept.contains(&variable)
+                || self.module.variables[variable.index()].border.is_some();
+            if is_kept {
                 continue;
             }
             let name = &self.module.variables[variable.index()].name;

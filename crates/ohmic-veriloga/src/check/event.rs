@@ -2,6 +2,7 @@
 
 use super::Checker;
 use super::builtin::{self, Builtin};
+use crate::border::CHANGE;
 use crate::form::{Event, ExprId, Tolerances, Type};
 use crate::problem::{Checked, Problem, code, warn};
 use crate::source::Place;
@@ -61,6 +62,10 @@ impl Checker<'_> {
                     tolerance: self.optional(time.as_ref())?,
                     enable: self.enable(enable)?,
                 }
+            }
+            CHANGE => {
+                let [value] = self.with_gaps(word, arguments, 1)?;
+                Event::Change(self.given(value, word)?)
             }
             _ if matches!(builtin::find(text), Some(Builtin::Event)) => {
                 let what = format!("the event `{text}`, which belongs into digital blocks,");

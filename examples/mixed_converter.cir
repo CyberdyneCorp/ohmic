@@ -1,0 +1,47 @@
+Converter with analog and digital Verilog-AMS and a SPICE capacitor array
+* mixed_converter.vams has the comparator, the logic and an output that shows the result.
+* While `sample` is high, Chold follows the input and the capacitors C7 to C0 are empty.
+* Then the logic drives their lower ends, so that `level` has 5 V * code / 256, and the
+* comparator says for one bit after the other whether the input is higher.
+*
+* A sample is taken every microsecond, for the first time at 50.5 ns, and shows as a
+* voltage at `out` 900 ns later.
+*
+* Expected: code = floor(256 v / 5) with v = 2.5 + 2 sin(2 pi 20 kHz t). The sample at
+* 12.0505 us has v = 4.49681 V, which is code 230. Then v(out) = 5 V * 230 / 256 = 4.49219 V.
+*
+* Try: ohmic run examples/mixed_converter.cir
+
+.hdl "mixed_converter.vams"
+
+Vclk clk 0 pulse(0 5 50n 1n 1n 49n 100n)
+Vin  in  0 sin(2.5 2 20k)
+
+* Sample and hold
+S1    in    hold sample 0 closed
+S2    level 0    sample 0 closed
+Chold hold  0 5p
+.model closed sw(vt=2.5 vh=0.5 ron=100 roff=1T)
+
+* The converter with the capacitors at its pins
+X1    clk hold level out sample digital
+
+.subckt digital clk hold level out sample
+N1 clk hold level out sample [d7 d6 d5 d4 d3 d2 d1 d0] converter bits=8
+
+* Weighted capacitors
+C7   level d7 1.28p
+C6   level d6 0.64p
+C5   level d5 0.32p
+C4   level d4 0.16p
+C3   level d3 80f
+C2   level d2 40f
+C1   level d1 20f
+C0   level d0 10f
+Cend level 0  10f
+.ends
+
+.tran 10n 50u
+.meas tran sampled find v(out) at=13.5u
+.save v(in) v(hold) v(level) v(out)
+.end
