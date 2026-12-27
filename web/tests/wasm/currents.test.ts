@@ -178,7 +178,7 @@ function isSilentInside(instance: string, text: string): boolean {
 }
 
 /** What makes a `W` a line of HSPICE and not a switch. */
-const MATRICES = /\b(rlgcmodel|rlgcfile|umodel)\s*=/i;
+const MATRICES = /\b(rlgcmodel|rlgcfile|umodel|tablemodel)\s*=/i;
 const isSilent = (
   { name, values }: SchematicDocument["components"][number],
   text: string,

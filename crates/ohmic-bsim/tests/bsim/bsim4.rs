@@ -454,7 +454,7 @@ fn only_parameters_without_an_effect_give_a_warning() {
 
 #[test]
 fn a_replaced_value_is_told() {
-    let base = "nmos version=4.8 rgatemod=1 igcmod=1 wpemod=1 k1=0.4";
+    let base = "nmos version=4.8 rgatemod=1 igcmod=1 wpemod=1";
     let size = "w=1u l=0.1u as=1p ps=4u";
     let warnings =
         |size: &str, more: &str| Transistor::warnings(size, &card(&format!("{base} {more}")));

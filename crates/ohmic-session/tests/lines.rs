@@ -538,6 +538,18 @@ fn loops_of_lossless_lines_work_in_all_analyses() {
         let expected = load / (50.0 + load);
         assert_close(column(&run(".op"), "v(b)")[0], expected, 1e-12);
         assert_close(column(&run(".tf v(b) V1"), "transfer_function")[0], expected, 1e-12);
+        // The current of each line is the limit of low frequencies.
+        let (rest, slow) = (run(".op"), run(".ac lin 1 1k 1k"));
+        let names: Vec<_> =
+            ["t1#i1", "t2#i1", "t3#i1", "t4#i1", "t5#i1", "p1#i1_1", "p1#i1_2", "p2#i1_1"]
+                .map(|name| format!("i({name})"))
+                .into_iter()
+                .filter(|name| rest.info.variables.iter().any(|known| known.name == *name))
+                .collect();
+        assert!(!names.is_empty());
+        for name in names {
+            assert_close(column(&rest, &name)[0], phasor(&slow, &name).re, 1e-8);
+        }
         let sensitivity = run(".sens v(b)");
         let slope = 50.0 / (50.0 + load).powi(2) * (load / 50.0).powi(2);
         assert_close(column(&sensitivity, "r2")[0], slope, 1e-9);
