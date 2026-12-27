@@ -1,31 +1,43 @@
-/** Files with models in Verilog-A, beside the netlist that reads them with `.hdl`. */
+/** Files in Verilog-A and in digital Verilog, beside the netlist that reads them with `.hdl`. */
 
 import { StreamLanguage, type StringStream } from "@codemirror/language";
 import type { Tag } from "@lezer/highlight";
 
-/** Whether a file is Verilog-A by its name. Nothing in it is a statement of a netlist. */
-export const isVerilog = (file: string | null): boolean => /\.(va|vams)$/i.test(file ?? "");
+/** Whether a file is in one of the two languages by its name. Nothing in it is a statement of a netlist. */
+export const isVerilog = (file: string | null): boolean => /\.(v|va|vams)$/i.test(file ?? "");
 
-const KEYWORDS = new Set(
-  (
-    "aliasparam analog begin branch case default electrical else end endcase endfunction endmodule exclude for from " +
-    "function ground if inf inout input integer localparam module output parameter real repeat string while"
-  ).split(" "),
-);
+/** Whether a file is in digital Verilog. The simulator looks at the ending as well. */
+export const isDigital = (file: string | null): boolean => /\.v$/i.test(file ?? "");
 
-function word(stream: StringStream): string | null {
+const SHARED =
+  "begin case default else end endcase endfunction endmodule for function if inout input integer localparam module " +
+  "output parameter repeat while";
+const ANALOG = "aliasparam analog branch electrical exclude from ground inf real string";
+const DIGITAL =
+  "always and assign automatic buf bufif0 bufif1 casex casez disable edge endgenerate endtask event forever generate " +
+  "genvar highz0 highz1 initial nand negedge nor not notif0 notif1 or posedge pull0 pull1 pulldown pullup reg signed " +
+  "strong0 strong1 supply0 supply1 task time tri tri0 tri1 triand trior wait wand weak0 weak1 wire wor xnor xor";
+
+const words = (...lists: string[]) => new Set(lists.join(" ").split(" "));
+const KEYWORDS = { analog: words(SHARED, ANALOG), digital: words(SHARED, DIGITAL) };
+type Kind = keyof typeof KEYWORDS;
+
+function word(stream: StringStream, kind: Kind): string | null {
+  // A size may stand before, as in 4'b10xz. It is a number of its own.
+  if (kind === "digital" && stream.match(/^'s?[bodh]\s*[\da-fxz?_]+/i)) return "number";
+  if (kind === "digital" && stream.match(/^\d[\d_]*(\.\d+)?/)) return "number";
   if (stream.match(/^\d+(\.\d+)?(e[+-]?\d+|[TGMKkmunpfa])?/i)) return "number";
   if (stream.match(/^"([^"\\]|\\.)*"?/)) return "string";
   if (stream.match(/^[`$][a-z_]\w*/i)) return "command";
-  if (stream.match(/^[a-z_]\w*/i)) return KEYWORDS.has(stream.current()) ? "keyword" : "name";
+  if (stream.match(/^[a-z_]\w*/i)) return KEYWORDS[kind].has(stream.current()) ? "keyword" : "name";
   stream.next();
   return null;
 }
 
 /** Colours alone: the compiler tells about mistakes. `tags` are those of the netlist. */
-export const verilogLanguage = (tags: Record<string, Tag>) =>
+export const verilogLanguage = (tags: Record<string, Tag>, kind: Kind) =>
   StreamLanguage.define<{ inComment: boolean }>({
-    name: "verilog-a",
+    name: kind === "analog" ? "verilog-a" : "verilog",
     tokenTable: tags,
     languageData: { commentTokens: { line: "//", block: { open: "/*", close: "*/" } } },
     startState: () => ({ inComment: false }),
@@ -40,6 +52,6 @@ export const verilogLanguage = (tags: Record<string, Tag>) =>
         stream.skipToEnd();
         return "comment";
       }
-      return word(stream);
+      return word(stream, kind);
     },
   });

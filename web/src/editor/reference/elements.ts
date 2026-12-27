@@ -288,9 +288,9 @@ const ROWS: Row[] = [
   ],
   [
     "n",
-    "Verilog-A model",
+    "Verilog-A model or Verilog module",
     "N1 nodes model [name=value ...]",
-    "A device whose model is written in Verilog-A, in a file that .hdl reads. Its parameters are those of the module.",
+    "A part written in Verilog-A or digital Verilog, in a file that .hdl reads. Its parameters are those of the module. A digital module takes one node for each bit, the highest first, and vhigh and vlow for its levels.",
     "N${1} ${a} ${b} ${model}",
     null,
     "",

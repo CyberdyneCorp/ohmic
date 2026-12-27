@@ -70,6 +70,11 @@ test("damaged drafts are left out", () => {
   expect(new Drafts(storage as unknown as Storage).list()).toEqual([]);
 });
 
+test("a digital module is no netlist either", () => {
+  const files = { "logic.v": "module logic(a);\n.include missing.inc\nendmodule\n" };
+  expect(missingFiles({ text: 't\n.hdl "logic.v"\n.hdl other.v\n', files })).toEqual(["other.v"]);
+});
+
 test("a model in Verilog-A is a file of its own kind", () => {
   const text = 't\n.hdl "models/res.va"\nN1 a 0 m\n.model m res\n';
   const model = "module res(p, n);\n.include never.lib\nendmodule\n";
