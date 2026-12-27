@@ -12,7 +12,7 @@ use crate::design::{
 use crate::parse;
 use crate::problem::Checked;
 use crate::tree::{
-    Assignment, Binary, CaseItem, CaseKind, Edge, EventTerm, Expr, ExprKind, Statement,
+    Assignment, Binary, CaseItem, CaseKind, Edge, EventTerm, Expr, ExprKind, NetKind, Statement,
     StatementKind, Timing, Word,
 };
 
@@ -324,6 +324,15 @@ impl Elaborator<'_> {
             self.term(site, Term::Change, &[signal]);
             return Ok(());
         }
+        if let ExprKind::Name(word, _) = &value.kind
+            && matches!(&*word.text, "initial_step" | "final_step")
+            && self.find(scope, &word.text).is_none()
+        {
+            let message = format!("`{}` is an event of analog blocks", word.text);
+            return Err(Problem::error(code::WRONG_KIND, word.place, message)
+                .with_help("digital code has `initial` for the start")
+                .into());
+        }
         if let ExprKind::Probe(tokens) = &value.kind
             && tokens.first().is_some_and(|token| parse::is_analog_event(&token.kind))
         {
@@ -358,7 +367,11 @@ impl Elaborator<'_> {
                 if reads.is_empty() {
                     self.warn(place, "this never changes, so nothing goes on here");
                 }
-                let last = self.signal(u64::from(width), Fill::Unknown, None, place)?;
+                // Nets with real numbers begin with 0.
+                let is_number = |id: &SignalId| self.design.signal(*id).net == Some(NetKind::Real);
+                let has_numbers = is_real && !reads.is_empty() && reads.iter().all(is_number);
+                let fill = if has_numbers { Fill::Zero } else { Fill::Unknown };
+                let last = self.signal(u64::from(width), fill, None, place)?;
                 self.term(site, Term::Edge { edge, value: id, last }, &reads);
             }
         }

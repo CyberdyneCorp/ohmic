@@ -345,7 +345,10 @@ fn a_variable_belongs_to_one_half() {
 fn wrong_modules_have_messages_with_a_place() {
     let head = "module m(a, d); inout a; output d; electrical a; reg d; initial d = 0;\n";
     let cases = [
-        ("wreal w;", "`wreal`, a net with a real number, is not supported own.vams:4:1"),
+        (
+            "wreal w; analog w = 1;",
+            "analog code sets `w`, and only a `real` or an `integer` can be set there own.vams:4:7",
+        ),
         (
             "always #1 d = a;",
             "`a` is not a digital signal; `V(...)` reads an analog net own.vams:4:15",

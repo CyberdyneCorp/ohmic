@@ -7,6 +7,9 @@ mod module;
 mod statement;
 mod words;
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use ohmic_veriloga::text::{Kind, Token};
 use ohmic_veriloga::{Place, Problem, code};
 
@@ -23,27 +26,30 @@ const USUAL: Timescale = Timescale { unit: -9, precision: -12 };
 
 /// Reads all modules of a file. `tokens` ends with [`Kind::End`].
 /// Whether each discipline of a file is continuous.
-type Disciplines = std::collections::HashMap<std::sync::Arc<str>, bool>;
+type Disciplines = std::collections::HashMap<Arc<str>, bool>;
 
 pub(crate) fn parse(tokens: Vec<Token>, is_mixed: bool) -> Checked<(File, Disciplines)> {
     let (tokens, settings) = without_directives(tokens)?;
     let known = is_mixed.then(Known::default);
-    let mut parser = Parser { tokens, settings, at: 0, nesting: 0, known };
+    let net_types = HashSet::new();
+    let mut parser = Parser { tokens, settings, at: 0, nesting: 0, known, net_types };
     if is_mixed {
         let file = parser.mixed_file()?;
         return Ok((file, parser.known.map(|known| known.disciplines).unwrap_or_default()));
     }
     let mut file = File::default();
     while *parser.kind() != Kind::End {
-        file.modules.push(parser.module()?);
+        if !parser.net_type()? {
+            file.modules.push(parser.module()?);
+        }
     }
     Ok((file, Disciplines::new()))
 }
 
 /// Reads a piece of digital text that stands in analog code. `tokens` ends with [`Kind::End`].
 fn piece<T>(tokens: Vec<Token>, read: impl FnOnce(&mut Parser) -> Checked<T>) -> Checked<T> {
-    let known = Some(Known::default());
-    let mut parser = Parser { tokens, settings: vec![START], at: 0, nesting: 0, known };
+    let (known, net_types) = (Some(Known::default()), HashSet::new());
+    let mut parser = Parser { tokens, settings: vec![START], at: 0, nesting: 0, known, net_types };
     let found = read(&mut parser)?;
     if *parser.kind() == Kind::End { Ok(found) } else { Err(parser.expected("an operator")) }
 }
@@ -57,8 +63,8 @@ pub(crate) fn expression(tokens: Vec<Token>) -> Checked<Expr> {
 pub(crate) fn statement_length(tokens: &[Token]) -> Checked<usize> {
     let place = tokens.last().map_or(ohmic_veriloga::Place::START, |token| token.place);
     let tokens = tokens.iter().cloned().chain([Token { kind: Kind::End, place }]).collect();
-    let known = Some(Known::default());
-    let mut parser = Parser { tokens, settings: vec![START], at: 0, nesting: 0, known };
+    let (known, net_types) = (Some(Known::default()), HashSet::new());
+    let mut parser = Parser { tokens, settings: vec![START], at: 0, nesting: 0, known, net_types };
     parser.skip_statement()?;
     Ok(parser.at)
 }
@@ -87,6 +93,8 @@ struct Parser {
     nesting: usize,
     /// What Verilog-AMS adds, if the file is written in that.
     known: Option<Known>,
+    /// The names that `nettype` gives to nets with real numbers.
+    net_types: HashSet<Arc<str>>,
 }
 
 /// Takes the directives out of the text.

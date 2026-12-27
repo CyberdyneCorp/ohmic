@@ -8,7 +8,7 @@ use std::sync::Arc;
 use ohmic_base::vcd::Declaration;
 use ohmic_veriloga::{Models, Place};
 
-use crate::bits::{Bits, limbs};
+use crate::bits::{Bits, LIMB, limbs};
 use crate::tree::{Binary, CaseKind, Edge, NetKind, Strengths, Unary};
 
 /// Makes a type of indices into one of the lists of a [`Design`].
@@ -282,6 +282,7 @@ pub(crate) struct Driver {
     pub(crate) start: u32,
     pub(crate) width: u32,
     pub(crate) strengths: Strengths,
+    pub(crate) place: Place,
     /// Its own value, if the net has others that it competes with.
     pub(crate) own: Option<SignalId>,
     /// Whether the netlist outside is the driver.
@@ -402,6 +403,15 @@ pub(crate) struct Port {
     /// The drivers for what comes from outside, a strong one and a weaker one.
     pub(crate) inputs: Vec<DriverId>,
     pub(crate) is_output: bool,
+    /// Whether it has real numbers, each on a pin of its own.
+    pub(crate) is_real: bool,
+}
+
+impl Port {
+    /// How many pins it has.
+    pub(crate) const fn pins(&self) -> u32 {
+        if self.is_real { self.width / LIMB } else { self.width }
+    }
 }
 
 /// A port that the netlist connects.
@@ -475,6 +485,8 @@ pub struct Design {
     pub(crate) sites: Vec<Site>,
     pub(crate) assigns: Vec<Assign>,
     pub(crate) drivers: Vec<Driver>,
+    /// The nets with real numbers whose drivers take turns.
+    pub(crate) contested: Vec<SignalId>,
     pub(crate) functions: Vec<Function>,
     pub(crate) ports: Vec<Port>,
     pub(crate) heard: Vec<Heard>,
@@ -604,8 +616,9 @@ impl Design {
                 Connection::Nodes { name, first, count } => (name, *count, End::Terminal(*first)),
                 Connection::Port(index) => {
                     let port = &self.ports[*index];
-                    pin += port.width as usize;
-                    (&port.name, port.width as usize, End::Pin(pin - port.width as usize))
+                    let count = port.pins() as usize;
+                    pin += count;
+                    (&port.name, count, End::Pin(pin - count))
                 }
             };
             (0..count).map(move |at| match first {
@@ -639,8 +652,8 @@ impl Design {
         let mut end = 0;
         self.ports.iter().filter_map(move |port| {
             let start = end;
-            end += port.width as usize;
-            let range = port.range.filter(|_| port.width > 1)?;
+            end += port.pins() as usize;
+            let range = port.range.filter(|_| port.pins() > 1 && !port.is_real)?;
             Some((&*port.name, start..end, range))
         })
     }
@@ -649,9 +662,10 @@ impl Design {
     /// bit of a vector first.
     pub fn pins(&self) -> impl Iterator<Item = Pin<'_>> {
         self.ports.iter().flat_map(|port| {
-            (0..port.width).rev().map(move |bit| Pin {
+            (0..port.pins()).rev().map(move |bit| Pin {
                 port: &port.name,
-                bit: (port.width > 1).then_some(bit),
+                bit: (port.pins() > 1).then_some(bit),
+                is_real: port.is_real,
                 is_input: !port.inputs.is_empty(),
                 is_output: port.is_output,
             })
@@ -711,6 +725,8 @@ pub struct Pin<'a> {
     pub port: &'a str,
     /// Its place in the port, if that has several bits, counted from the lowest one.
     pub bit: Option<u32>,
+    /// Whether it has a real number instead of a level.
+    pub is_real: bool,
     /// Whether it reads its node.
     pub is_input: bool,
     /// Whether it drives its node.

@@ -148,7 +148,7 @@ fn mistakes_have_a_place_and_a_reason() {
         ("real x; always @(posedge x) r = 1;", "VA011", "no edges"),
         ("initial r = $sqrt(1, 2);", "VA012", "takes 1"),
         ("task t(output integer a); a = 1; endtask real x; initial t(x);", "VA007", "a result of"),
-        ("sub s(r); endmodule module sub(input x); real x;", "VA007", "a real number as a port"),
+        ("sub s(r); endmodule module sub(input x); real x;", "VA010", "`$itor`"),
         ("initial #(-1) r = 1;", "VA015", "negative"),
         ("generate for (g = 0; g < 2; g = g + 1) wire x; endgenerate", "VA008", "no `g`"),
         ("sub s(.a(r), .a(r)); endmodule module sub(input a);", "VA012", "twice"),
@@ -333,4 +333,75 @@ fn directives_and_included_files_work_as_in_verilog_a() {
     let text = "`define LEVEL 1'b1\n`define W 8\nmodule m; wire y; sub s(y); reg [7:0] v = `W'd5;\n\
         `ifdef __OHMIC__\ninitial #1 $display(\"%b %d\", y, v);\n`endif\nendmodule\n`include \"sub.v\"\n";
     assert_eq!(run_with(text, Limits::default(), &files), Ok("1   5;".into()));
+}
+
+/// Items for a module with a few nets that have real numbers. They begin in line 3.
+fn numbers(items: &str) -> Result<String, String> {
+    run(&format!(
+        "`timescale 1ns/1ps\nmodule m; wreal a; wreal [1:0] two; wreal list [0:2]; wire w; reg r; real x;\n\
+         {items}\nendmodule"
+    ))
+}
+
+#[test]
+fn wrong_nets_with_real_numbers_are_named() {
+    for (text, code, part) in [
+        ("assign a = 1.0; assign a = 2.0;", "VA010 3", "one driver"),
+        ("assign #(1, 2) a = x;", "VA011 3", "one delay"),
+        ("assign (weak0, weak1) a = x;", "VA011 3", "strength"),
+        ("wreal signed s;", "VA006 3", "have a sign"),
+        ("initial a = 1.0;", "VA010 3", "a net"),
+        ("assign w = a[3];", "VA010 3", "fewer brackets"),
+        ("assign two = 1.0;", "VA010 3", "an index"),
+        ("assign two[2] = 1.0;", "VA015 3", "inside"),
+        ("always @(posedge a) r = 1;", "VA011 3", "no edges"),
+        ("initial r = a == `wrealZState;", "VA011 3", "nothing is equal"),
+        ("and (a, r, r);", "VA012 3", "single bits"),
+        ("sub s(a); endmodule module sub(input [3:0] v);", "VA010 3", "has 4 real numbers"),
+        ("sub s(r); endmodule module sub(input wreal v);", "VA010 3", "`$itor`"),
+        ("sub s(w); endmodule module sub(inout wreal v); assign v = 1.0;", "", ""),
+        ("sub s(two); endmodule module sub(input wreal v);", "VA010 3", "this has 2"),
+        ("sub s(a); endmodule module sub(input wreal [1:0] v);", "VA010 3", "has 2 real numbers"),
+        ("initial r = $port_connected(q);", "VA010 3", "a port of this module"),
+        ("initial r = $port_connected(1);", "VA010 3", "the name of a port"),
+        ("always @(initial_step) r = 1;", "VA010 3", "analog blocks"),
+        ("nettype real power with sum; power p;", "VA007 3", "own function"),
+        ("interconnect i;", "VA007 3", "`interconnect`"),
+    ] {
+        let result = numbers(text);
+        match code {
+            "" => assert!(result.is_ok(), "{text}: {result:?}"),
+            _ => fails(result, code, part),
+        }
+    }
+    let far =
+        "assign a = r ? 1.0 : `wrealZState; assign a = 2.0; initial begin r = 0; #1 r = 1; end";
+    fails(numbers(far), "fault 3", "two drivers");
+}
+
+#[test]
+fn nets_with_real_numbers_follow_the_manual() {
+    // Without a driver it is 0, and `wire` becomes a number at a port that has one.
+    let wire = "half h(x, w); half k(w, a); initial begin x = 3; #1 $display(\"%g %g %g\", w, a, list[1]); end\n\
+        endmodule module half(input wreal i, output wreal o); assign o = i / 2;";
+    assert_eq!(numbers(wire), Ok("1.5 0.75 0;".into()));
+    // The leftmost number of a range is the first one in a list of ports.
+    let vector = "assign two[1] = 1.5; assign two[0] = x; diff d(two, a); initial begin x = 1; #1 $display(\"%g\", a); end\n\
+        endmodule module diff(input wreal [0:1] i, output wreal o); assign o = i[0] - i[1];";
+    assert_eq!(numbers(vector), Ok("0.5;".into()));
+    // Drivers take turns, and what is no number stays none in calculations.
+    let turns = "assign a = r ? 1.0 : `wrealZState; assign a = r === 1'b0 ? 2.0 : `wrealZState;\n\
+        always @(a) $display(\"%0t %g %b %b %g\", $realtime, a, a === `wrealZState, a !== 2.0, a + 1);\n\
+        initial begin #1 r = 0; #1 r = 1; #1 r = 1'bx; end";
+    let expected = "0 z 1 1 x;1000 2 0 0 3;2000 1 0 1 2;3000 z 1 1 x;";
+    assert_eq!(numbers(turns), Ok(expected.into()));
+    let unknown =
+        "assign a = `wrealXState; initial #1 $display(\"%f %b %b %b\", a, a === a, a == a, a < 1);";
+    assert_eq!(numbers(unknown), Ok("x 1 0 0;".into()));
+    // By order or by name, and also for ports that have levels.
+    let connected = "sub s(r, ); sub t(.q(r)); endmodule module sub(input p, input q);\n\
+        initial $display(\"%b%b\", $port_connected(p), $port_connected(q));";
+    assert_eq!(numbers(connected), Ok("10;01;".into()));
+    let nettype = "nettype real volt; volt v; assign v = 2.5; initial #1 $display(\"%g\", v);";
+    assert_eq!(numbers(nettype), Ok("2.5;".into()));
 }

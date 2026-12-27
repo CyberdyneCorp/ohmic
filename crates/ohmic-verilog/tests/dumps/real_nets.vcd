@@ -1,0 +1,49 @@
+$version
+	Icarus Verilog
+$end
+$timescale
+	1ns
+$end
+$scope module top $end
+$var real 1 ! net $end
+$var real 1 " r $end
+$var real 1 # twice $end
+$scope module d $end
+$var real 1 $ a $end
+$var real 1 % y $end
+$upscope $end
+$upscope $end
+$enddefinitions $end
+$comment Show the parameter values. $end
+$dumpall
+$end
+#0
+$dumpvars
+r0 %
+r0 $
+r0 #
+r0.75 "
+r0 !
+$end
+#2
+r1.5 #
+r1.5 %
+r0.75 !
+r0.75 $
+#5
+r-1e-07 "
+#7
+r-2e-07 #
+r-2e-07 %
+r-1e-07 !
+r-1e-07 $
+#10
+r1000000000 "
+#11
+r3 "
+#13
+r6 #
+r6 %
+r3 !
+r3 $
+#16

@@ -260,7 +260,7 @@ impl Elaborator {
                     self.scopes.error(code::WRONG_PORTS, message, first.span);
                     return None;
                 }
-                self.event_node(node, kind == PortKind::Real, &first)?;
+                self.event_node(node, kind == PortKind::Real, first.span)?;
                 if kind == PortKind::Real {
                     Connection::Real { node, inverted }
                 } else {
@@ -294,18 +294,18 @@ impl Elaborator {
     }
 
     /// Notes a node of the digital part, which has a level or a number.
-    fn event_node(&mut self, node: Unknown, is_number: bool, word: &Word) -> Option<()> {
+    pub(super) fn event_node(&mut self, node: Unknown, is_number: bool, span: Span) -> Option<()> {
         let is_known = self.digital.contains_key(&node);
         if is_known && self.numbers.contains(&node) != is_number {
             let message = format!(
                 "the node `{}` has a level at one device and a real number at another; connect the \
                  two with a `d_to_real`",
-                word.text
+                self.layout_name(node)
             );
-            self.scopes.error(code::WRONG_PORTS, message, word.span);
+            self.scopes.error(code::WRONG_PORTS, message, span);
             return None;
         }
-        self.digital.entry(node).or_insert(word.span);
+        self.digital.entry(node).or_insert(span);
         if is_number {
             self.numbers.insert(node);
         }

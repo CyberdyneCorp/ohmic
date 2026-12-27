@@ -50,6 +50,9 @@ impl Elaborator<'_> {
         value: ExprId,
         place: Place,
     ) -> Checked<()> {
+        if self.goal_of(target, place)?.is_real {
+            Self::number_drive(drive, place)?;
+        }
         let mut drivers = Vec::new();
         let mut low = target.width;
         for part in &target.parts {
@@ -58,7 +61,8 @@ impl Elaborator<'_> {
                 let message = "the place of a net that is driven must be constant and inside of it";
                 return Err(Problem::error(code::BAD_CONSTANT, place, message).into());
             };
-            let id = self.driver(part.signal, start, part.width, drive.strengths, false);
+            let part = (part.signal, start, part.width);
+            let id = self.driver(part, drive.strengths, place, false);
             drivers.push((id, low));
         }
         let delays = match self.delays(scope, drive.delays)? {
@@ -79,6 +83,20 @@ impl Elaborator<'_> {
         Ok(())
     }
 
+    /// The driver of a real number has no strength, and the manual does not say when one of
+    /// several delays counts.
+    fn number_drive(drive: &Drive<'_>, place: Place) -> Checked<()> {
+        if drive.strengths != Strengths::STRONG {
+            let message = "the driver of a net with a real number has no strength";
+            return Err(Problem::error(code::WRONG_TYPE, place, message).into());
+        }
+        if drive.delays.len() > 1 {
+            let message = "a real number has one delay, as it does not rise or fall like a level";
+            return Err(Problem::error(code::WRONG_TYPE, drive.delays[1].place, message).into());
+        }
+        Ok(())
+    }
+
     /// Notes that somebody wants to know when `signal` changes.
     pub(super) fn watch(&mut self, signal: SignalId, watch: Watch) {
         let watches = &mut self.design.signals[signal.index()].watches;
@@ -90,13 +108,12 @@ impl Elaborator<'_> {
 
     pub(super) fn driver(
         &mut self,
-        net: SignalId,
-        start: u32,
-        width: u32,
+        (net, start, width): (SignalId, u32, u32),
         strengths: Strengths,
+        place: Place,
         is_outside: bool,
     ) -> DriverId {
-        let driver = Driver { net, start, width, strengths, own: None, is_outside };
+        let driver = Driver { net, start, width, strengths, place, own: None, is_outside };
         self.design.drivers.push(driver);
         DriverId(self.design.drivers.len() as u32 - 1)
     }
@@ -183,8 +200,14 @@ impl Elaborator<'_> {
                 let (a, b) = (of(&pair[0]), of(&pair[1]));
                 a.start + a.width > b.start
             });
+            let is_number = self.design.signal(net).net == Some(NetKind::Real);
+            if is_number && overlap && !self.has_open_numbers {
+                self.two_drivers(&drivers);
+                continue;
+            }
             let is_plain = drivers.iter().all(|id| of(id).strengths == Strengths::STRONG);
-            if self.design.signal(net).net == Some(NetKind::Wire) && is_plain && !overlap {
+            let is_simple = is_number || self.design.signal(net).net == Some(NetKind::Wire);
+            if is_simple && is_plain && !overlap {
                 continue;
             }
             for id in &drivers {
@@ -195,6 +218,24 @@ impl Elaborator<'_> {
                 }
             }
             self.design.signals[net.index()].rivals = drivers;
+            if is_number {
+                self.design.contested.push(net);
+            }
         }
+    }
+
+    /// LRM 2.4, 6.5.3: a net with a real number has one driver.
+    fn two_drivers(&mut self, drivers: &[DriverId]) {
+        let of = |id: &DriverId| &self.design.drivers[id.index()];
+        let pairs = drivers.windows(2);
+        let mut pairs =
+            pairs.filter(|pair| of(&pair[0]).start + of(&pair[0]).width > of(&pair[1]).start);
+        let second = pairs.next().map_or(Place::START, |pair| {
+            let later = pair[0].max(pair[1]);
+            of(&later).place
+        });
+        let message = "a net with a real number has one driver, and this is a second one";
+        let help = "drivers can take turns if all others give `` `wrealZState ``";
+        self.report(Problem::error(code::WRONG_KIND, second, message).with_help(help));
     }
 }

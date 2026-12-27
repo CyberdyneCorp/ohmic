@@ -28,7 +28,7 @@ use crate::bits::{Bit, Bits, limbs};
 use crate::design::{AssignId, Design, ExprId, Fill, Message, SignalId, SiteId, Term, Watch};
 use crate::limits::{TEXT, WAITING};
 use crate::operate::edges;
-use crate::tree::{Edge, Strength};
+use crate::tree::{Edge, NetKind, Strength};
 use dump::{Control, Dumper};
 use store::{Changed, Store};
 
@@ -36,22 +36,59 @@ use store::{Changed, Store};
 const WORK_BETWEEN_LOOKS: u64 = 1 << 16;
 
 /// What a pin gets from outside.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Input {
-    /// The level. A node that nothing drives is [`Bit::Open`].
-    pub bit: Bit,
-    /// Whether it comes only through a resistor or from an analog node, so that a strong driver
-    /// inside wins. This matters for an `inout` port.
-    pub is_weak: bool,
+#[derive(Clone, Copy, Debug)]
+pub enum Input {
+    /// A level.
+    Level {
+        /// The level. A node that nothing drives is [`Bit::Open`].
+        bit: Bit,
+        /// Whether it comes only through a resistor or from an analog node, so that a strong driver
+        /// inside wins. This matters for an `inout` port.
+        is_weak: bool,
+    },
+    /// The number for a pin with [`Pin::is_real`](crate::Pin::is_real).
+    Number(f64),
 }
 
 /// What a pin gives.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Output {
-    /// The level.
-    pub bit: Bit,
-    /// How strongly the pin has this level.
-    pub strength: Strength,
+#[derive(Clone, Copy, Debug)]
+pub enum Output {
+    /// A level.
+    Level {
+        /// The level.
+        bit: Bit,
+        /// How strongly the pin has this level.
+        strength: Strength,
+    },
+    /// The number of a pin with [`Pin::is_real`](crate::Pin::is_real), or no number (NaN) if it
+    /// is not known or the module leaves the pin open.
+    Number(f64),
+}
+
+/// Numbers are the same if all of their bits are, also those that are no number.
+impl PartialEq for Input {
+    fn eq(&self, other: &Self) -> bool {
+        match (*self, *other) {
+            (Self::Level { bit, is_weak }, Self::Level { bit: other, is_weak: weak }) => {
+                (bit, is_weak) == (other, weak)
+            }
+            (Self::Number(a), Self::Number(b)) => a.to_bits() == b.to_bits(),
+            _ => false,
+        }
+    }
+}
+
+/// The same for what a pin gives.
+impl PartialEq for Output {
+    fn eq(&self, other: &Self) -> bool {
+        match (*self, *other) {
+            (Self::Level { bit, strength }, Self::Level { bit: other, strength: rival }) => {
+                (bit, strength) == (other, rival)
+            }
+            (Self::Number(a), Self::Number(b)) => a.to_bits() == b.to_bits(),
+            _ => false,
+        }
+    }
 }
 
 /// Something that a module says.
@@ -503,6 +540,7 @@ impl State {
         for message in std::mem::take(&mut self.postponed) {
             self.display(design, &message);
         }
+        self.check_drivers(design);
         let texts = self.dump.end_instant(design, &self.store, self.now);
         self.notices.extend(texts);
         if let Some((message, place)) = self.fault.clone() {
@@ -624,7 +662,14 @@ impl State {
         });
         watched
             .filter_map(|id| {
-                let changed = self.store.first_change(design.signal(id));
+                let signal = design.signal(id);
+                let is_number = signal.net == Some(NetKind::Real);
+                let changed = if is_number {
+                    // These begin with 0.
+                    self.store.change_from_zero(signal)
+                } else {
+                    self.store.first_change(signal)
+                };
                 (!changed.is_empty()).then_some((id, changed))
             })
             .collect()

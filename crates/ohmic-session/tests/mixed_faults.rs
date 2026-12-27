@@ -13,6 +13,7 @@ use proptest::prelude::*;
 const PARTS: &str = include_str!("verilog/parts.vams");
 const CONVERTER: &str = include_str!("../../../examples/mixed_converter.vams");
 const RULES: &str = include_str!("verilog/rules.vams");
+const NUMBERS: &str = include_str!("verilog/real_nets.vams");
 
 /// One file, whatever its name.
 #[derive(Debug)]
@@ -63,10 +64,11 @@ fn the_files_run_as_they_are() {
     }
 }
 
-const FILES: [(&str, &[(&str, usize)]); 3] = [
+const FILES: [(&str, &[(&str, usize)]); 4] = [
     (PARTS, &[("sampler", 7), ("chain", 4), ("ladder", 6)]),
     (CONVERTER, &[("converter", 13), ("comparator", 4)]),
     (RULES, &[("m", 4)]),
+    (NUMBERS, &[("gain", 2), ("hold", 3), ("track", 3), ("around", 2), ("follow", 2)]),
 ];
 
 const PIECES: &[&str] = &[
@@ -175,6 +177,13 @@ const PIECES: &[&str] = &[
     "domain",
     "discrete",
     "wreal",
+    "`wrealZState",
+    "`wrealXState",
+    "nettype real",
+    "absdelta(V(a), 0.1)",
+    "$port_connected",
+    "electrical",
+    "real",
     "\\x ",
     ".",
     "\"%d\"",
