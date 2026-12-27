@@ -55,6 +55,12 @@ compare-ngspice *args:
     cargo build --locked --release -p ohmic-cli
     python3 tools/compare_ngspice.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
+# Compare netlists of others, also with scripts, with ngspice, e.g. `just compare-decks ngspice-47/examples/filters/*.cir`.
+[group('test')]
+compare-decks *args:
+    cargo build --locked --release -p ohmic-cli
+    python3 tools/compare_decks.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
+
 # Compare the BSIM models with ngspice, e.g. `just compare-bsim ngspice-47/tests/bsim4 --filter nmos`.
 [group('test')]
 compare-bsim *args:
