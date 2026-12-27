@@ -182,7 +182,7 @@ impl Simulator for NetlistSimulator {
         self.circuit_mut()?.alter_subcircuit(name, parameter, value)
     }
 
-    fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), String> {
+    fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<Option<String>, String> {
         self.circuit_mut()?.set_option(name, value)
     }
 

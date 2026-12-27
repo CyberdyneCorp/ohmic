@@ -23,7 +23,7 @@ impl Interpreter<'_> {
                 self.warn(
                     "`auto_bridge_...` has no effect: digital and analog parts meet at the usual bridges",
                 );
-                Ok(())
+                self.set(text)
             }
             // Nothing else that `pre_set` could change here is used while a netlist is read.
             "set" | "setcs" | "pre_set" => self.set(text),
@@ -112,7 +112,7 @@ impl Interpreter<'_> {
         }
         if OPTIONS.contains(&name) {
             let value = (value != Setting::Flag).then(|| exact(&value));
-            self.simulator.set_option(name, value.as_deref())?;
+            self.simulator_option(name, value.as_deref())?;
         }
         self.variables.insert(name.to_owned(), value);
         Ok(())
@@ -151,9 +151,16 @@ impl Interpreter<'_> {
         while !rest.is_empty() {
             let (name, value, after) = assignment(rest)?;
             let given = (value != Setting::Flag).then(|| exact(&value));
-            self.simulator.set_option(name, given.as_deref())?;
+            self.simulator_option(name, given.as_deref())?;
             self.variables.insert(name.to_owned(), value);
             rest = after;
+        }
+        Ok(())
+    }
+
+    fn simulator_option(&mut self, name: &str, value: Option<&str>) -> Done {
+        if let Some(warning) = self.simulator.set_option(name, value)? {
+            self.warn(&warning);
         }
         Ok(())
     }

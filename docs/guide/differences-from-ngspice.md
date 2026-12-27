@@ -252,7 +252,8 @@ not row by row.
 | `log10` of a complex number | The imaginary part is that of `ln` | Both parts divided by ln 10 |
 | `unwrap` with `units=degrees` | The first value stays in radians | Degrees |
 | `ifft(fft(x))` | Mixes in an imaginary part | `x`, as real numbers |
-| `fft(x)` of complex values | Transforms them | Uses the real parts |
+| `mtimeavg(x)` | Not a mean: a constant 1 gave 1.4 with the usual window, and 2.2 with half of it | The mean over the window |
+| `psd` | Its total counts the window: 1.5 times too much for white noise with the usual one | The density of the signal. It agrees without a window |
 | `cutout` | Leaves out the last row | Keeps every row up to `cut-tstop` |
 | `unset numdgt` | Keeps the number of digits | Goes back to 6 |
 | `@nm[vto]` of a model that the netlist gives no `vto` | The default | Error |

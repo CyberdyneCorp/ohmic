@@ -54,10 +54,10 @@ When results go to standard output as data, the text of the script goes to stand
 | Several circuits | `source file` and `circbyline line` add one, `setcirc` lists them and `setcirc 2` chooses one, `remcirc` removes the current one, `mc_source` builds it once more |
 | Blocks | `if` `else` `end`, `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue`, `label name`, `goto name` |
 | Variables | `set`, `unset`, `setseed`, `strcmp`, `echo` (`-n` stays on the line) |
-| Vectors | `let`, `unlet`, `print`, `print line`, `print col`, `display`, `compose` (`start= stop=` with `step=`, `lin=`, `log=`, `dec=` or `oct=`; `gauss= mean= sd=`; `unif= mean= span=`), `reshape`, `transpose`, `setscale`, `settype` |
+| Vectors | `let`, `unlet`, `remzerovec` (removes vectors without values), `print`, `print line`, `print col`, `display`, `compose` (`start= stop=` with `step=`, `lin=`, `log=`, `dec=` or `oct=`; `gauss= mean= sd=`; `unif= mean= span=`), `reshape`, `transpose`, `setscale`, `settype` |
 | Functions | `define f(a,b) a+b`, `undefine` |
-| Plots | `setplot`, `destroy`, `linearize`, `fft`, `cutout` (the transient between the vectors `cut-tstart` and `cut-tstop`) |
-| Measurements | `meas` with the arguments of `.meas` (`meas sp` measures the spectra of `fft`, `pss` and `hb`), `fourier 1k v(out)` |
+| Plots | `setplot`, `destroy`, `linearize`, `fft`, `psd 5 v(out)` (the power density in V²/Hz, smoothed over 5 frequencies; it prints the total, too), `cutout` (the transient between the vectors `cut-tstart` and `cut-tstop`) |
+| Measurements | `meas` with the arguments of `.meas` (`meas sp` measures the spectra of `fft`, `pss` and `hb`; expressions as in `print` work without quotes), `fourier 1k v(out)` |
 | Digital nodes | `eprint a b`: their levels after every change; `edisplay`: how often each one changes; `eprvcd a b > file.vcd`: for waveform viewers. Analog nodes in it have a value at every change of a digital one, or with `-a` at every time step. `-t 1p` sets the time unit, in which only the last value counts; without it a femtosecond |
 | Files | `wrs2p file`: the vectors `s_1_1` to `s_2_2` as a Touchstone file; `write`, `wrdata`, `load`, `cd`, `getcwd`; `print` and `echo` take `> file` and `>> file` |
 | End | `quit`, `exit` |
@@ -137,6 +137,8 @@ the netlist gives to a model.
 - Functions of each value: `abs mag ph cph db re im conj j sqrt exp ln log log10 sin cos tan sinh cosh tanh atan atanh
   floor ceil nint pos unwrap`. `log` is the natural logarithm.
 - Functions of the whole vector: `length mean stddev norm avg vecmin vecmax vecd m3avg sortorder deriv integ
-  interpolate group_delay fft ifft`. `ifft(fft(x))` gives `x` back as long as the plot of `x` is the current one.
+  interpolate group_delay mtimeavg fft ifft`. `ifft(fft(x))` gives `x` back as long as the plot of `x` is the current one.
+  `fft` of a complex vector has the negative frequencies after the positive ones. `mtimeavg` is the mean over the time
+  `set mtimeavgwindow=` around each point, or a twentieth of the results.
 - New vectors: `vector(n) unitvec(n) cvector(n) rnd sunif sgauss exponential poisson`.
 - `vm(x) vp(x) vdb(x) vr(x) vi(x)` as in `.print`, also with two nodes, and `vg(x)` for the group delay.

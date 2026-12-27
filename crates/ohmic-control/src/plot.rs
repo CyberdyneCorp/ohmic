@@ -30,7 +30,7 @@ pub(crate) struct Plot {
 }
 
 /// Long names of plots, with the analysis in [`TableInfo`] and the short name.
-const KINDS: [(&str, &str, &str); 27] = [
+const KINDS: [(&str, &str, &str); 28] = [
     ("Operating Point", "op", "op"),
     ("DC transfer characteristic", "dc", "dc"),
     ("Transient Analysis", "tran", "tran"),
@@ -56,7 +56,8 @@ const KINDS: [(&str, &str, &str); 27] = [
     ("Periodic Noise Summary", PERIODIC_NOISE[1], "pnoise"),
     ("Load Pull", LOAD_PULL[0], "loadpull"),
     ("Optimum of Load Pull", LOAD_PULL[1], "loadpull"),
-    ("Fft Spectrum", "ac", "fft"),
+    ("Spectrum", "ac", "sp"),
+    ("PSD", "ac", "sp"),
     ("unknown", "unknown", "unknown"),
 ];
 

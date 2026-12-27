@@ -214,7 +214,8 @@ impl Circuit {
             ORDER.iter().position(|name| *name == analysis.name()).unwrap_or(ORDER.len())
         });
         if analyses.is_empty() {
-            return Outcome::failed("the netlist asks for no analysis");
+            self.news.push("the netlist asks for no analysis, so `run` has no effect".to_owned());
+            return Outcome::default();
         }
         let mut outcome = Outcome::default();
         let mut sweeps = Vec::new();
@@ -493,7 +494,12 @@ impl Circuit {
         result
     }
 
-    pub(crate) fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), String> {
+    /// Changes an option for all analyses to come. Returns the warning about one without effect.
+    pub(crate) fn set_option(
+        &mut self,
+        name: &str,
+        value: Option<&str>,
+    ) -> Result<Option<String>, String> {
         let value = value.map(|value| format!("={value}")).unwrap_or_default();
         let statement = format!(".options {name}{value}");
         // Compiling the statement alone tells whether it means anything.
@@ -501,13 +507,15 @@ impl Circuit {
         let text = "option\nr1 a 0 1\n".to_owned();
         let (_, loaded) = Session::parse_changed(PathBuf::new(), text, &[], &check);
         if let Some(problem) = loaded.diagnostics.first() {
-            return Err(problem.message.clone());
+            let message = problem.message.clone();
+            let is_error = problem.severity == Severity::Error;
+            return if is_error { Err(message) } else { Ok(Some(message)) };
         }
         let prefix = format!(".options {name}=");
         self.options.retain(|known| *known != statement && !known.starts_with(&prefix));
         self.options.push(statement);
         self.changed();
-        Ok(())
+        Ok(None)
     }
 
     pub(crate) fn reset(&mut self, draw: Draw) -> Result<(), String> {

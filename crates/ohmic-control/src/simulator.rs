@@ -67,8 +67,9 @@ pub trait Simulator {
     /// [`reset`](Self::reset).
     fn alter_subcircuit(&mut self, name: &str, parameter: &str, value: f64) -> Result<(), String>;
 
-    /// Changes a simulator option such as `reltol`.
-    fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), String>;
+    /// Changes a simulator option such as `reltol`. Returns what there is to say about one that
+    /// has no effect.
+    fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<Option<String>, String>;
 
     /// Builds the circuit again from the netlist, without the changes made by
     /// [`alter`](Self::alter), [`alter_model`](Self::alter_model) and
