@@ -265,6 +265,7 @@ not row by row.
 | `cutout` | Leaves out the last row | Keeps every row up to `cut-tstop` |
 | `unset numdgt` | Keeps the number of digits | Goes back to 6 |
 | `@nm[vto]` of a model that the netlist gives no `vto` | The default | Error |
+| `$?batchmode` | 1 with the option `-b` | 0, so that a script which asks for it runs its analyses |
 | `.save` in the netlist | Limits what scripts see | Scripts see everything |
 | `meas` | Prints also `at=`, `from=` and the like | Prints the value |
 | `goto` to a label further down | Often says that there is no such label | Goes there |

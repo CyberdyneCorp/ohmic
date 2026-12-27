@@ -459,6 +459,8 @@ fn compose_spaces_values_like_ngspice() {
     for (command, expected) in [
         ("start=-3 stop=4 lin=3", "-3 0.5 4\n"),
         ("start = -3 stop = 4 lin = 3 step = 1", "-3 0.5 4\n"),
+        ("start=1 step=2 lin=4", "1 3 5 7\n"),
+        ("stop=7 step=2 lin=4", "1 3 5 7\n"),
         ("start=0 stop=1 step=0.25", "0 0.25 0.5 0.75 1\n"),
         ("dec=1 start=0.1 stop=100", "0.1 1 10 100\n"),
         ("oct=1 start=1 stop=8", "1 2 4 8\n"),

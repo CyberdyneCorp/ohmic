@@ -64,12 +64,19 @@ impl Interpreter<'_> {
             };
             return self.store(name, real(values));
         }
-        let (start, stop) = match (part("center"), part("span")) {
-            (Some(center), Some(span)) => (center - span / 2.0, center + span / 2.0),
-            _ => (part("start").unwrap_or(0.0), part("stop").ok_or(usage)?),
+        // The distance of the ends, where a step and a number of values give it.
+        let reach = part("step").zip(part("lin")).map(|(step, count)| step * (count.floor() - 1.0));
+        let (start, stop) = match (part("center"), part("span"), part("start"), part("stop")) {
+            (Some(center), Some(span), ..) => (center - span / 2.0, center + span / 2.0),
+            (.., Some(start), None) => (start, start + reach.ok_or(usage)?),
+            (.., None, Some(stop)) => (reach.map_or(0.0, |reach| stop - reach), stop),
+            (.., Some(start), Some(stop)) => (start, stop),
+            _ => return Err(usage.to_owned()),
         };
-        if part("step").is_some() && part("lin").is_some() {
-            self.warn("`step=` has no effect beside `lin=`");
+        let both_ends =
+            part("center").is_some() || part("start").is_some() && part("stop").is_some();
+        if reach.is_some() && both_ends {
+            self.warn("`step=` has no effect beside `lin=` and both ends");
         }
         let values = spaced_values(name, start, stop, &part)?.ok_or(usage)?;
         self.store(name, real(values))
