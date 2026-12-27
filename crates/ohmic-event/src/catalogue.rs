@@ -171,6 +171,13 @@ const METER: &[PortInfo] =
     &[port("in", &[PortKind::Voltage, PortKind::VoltageDifference]), output("out")];
 const CAPACITOR: &[PortInfo] = &[port("cap", &[PortKind::ResistanceDifference])];
 const INDUCTOR: &[PortInfo] = &[conductance("ind")];
+/// What `seegen` can read.
+const CONTROL: [PortKind; 4] = [
+    PortKind::Voltage,
+    PortKind::VoltageDifference,
+    PortKind::Current,
+    PortKind::CurrentDifference,
+];
 /// `spice2poly` has nodes in pairs, as the sources of SPICE2.
 const POLYNOMIAL: &[PortInfo] = &[
     list(port(
@@ -280,6 +287,14 @@ const MODELS: &[(&str, &[PortInfo])] = &[
     (
         "oneshot",
         &[input("clk"), optional(input("cntl_in")), optional(input("clear")), output("out")],
+    ),
+    (
+        "seegen",
+        &[
+            optional(port("ctrl", &CONTROL)),
+            optional(port("mon", &[PortKind::Voltage])),
+            list(port("out", &[PortKind::Current, PortKind::CurrentDifference])),
+        ],
     ),
     ("astate", FUNCTION),
     ("xfer", FUNCTION),

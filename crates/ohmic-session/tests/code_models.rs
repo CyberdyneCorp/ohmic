@@ -788,6 +788,25 @@ R2 b 0 1k
     }
 }
 
+/// The values of ngspice 47: i = I0 (exp(-t / tfall) - exp(-t / trise)).
+#[test]
+fn a_particle_strikes_the_ports_in_turn() {
+    let circuit = "R1 a 0 1k\nR2 b 0 1k\nR3 mon 0 1k\n";
+    let table = run(&format!(
+        "{circuit}A1 null mon [a b] m\n.model m seegen(tdelay=1n tperiod=5n inull=2m)\n.tran 10p 14n"
+    ));
+    let shape = |time: f64| 2.0 * ((-time / 500e-12).exp() - (-time / 20e-12).exp());
+    for (time, first, second) in
+        [(0.9e-9, 0.0, 0.0), (1.1e-9, 1.0, 0.0), (6.1e-9, 0.0, 1.0), (11.1e-9, 0.0, 0.0)]
+    {
+        assert_close(at(&table, "v(a)", time).abs(), first * shape(0.1e-9), 5e-3);
+        assert_close(at(&table, "v(b)", time).abs(), second * shape(0.1e-9), 5e-3);
+        assert_close(at(&table, "v(mon)", time), (first + second) * shape(0.1e-9) / 1e3, 5e-6);
+    }
+    let error = load(&format!("{circuit}A1 null mon [a b] m\n.model m seegen()\n.op"));
+    assert!(error.map(|_| ()).unwrap_err()[0].contains("`tperiod` is 0"));
+}
+
 /// The values of ngspice 47.
 #[test]
 fn a_polynomial_takes_the_order_of_spice2() {
