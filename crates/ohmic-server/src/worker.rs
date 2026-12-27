@@ -88,6 +88,7 @@ fn run_points(store: &Store, job: &Arc<Job>, session: &Session) -> SimResult<()>
     job.update(|record| {
         record.title.clone_from(&session.deck().circuit.title);
         record.saves.clone_from(&session.deck().saves);
+        record.buses.clone_from(&session.deck().buses);
         record.progress.points = points.len();
     });
     for (index, variation) in points.iter().enumerate() {

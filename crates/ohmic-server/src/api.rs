@@ -14,12 +14,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, get, post};
 use axum::{Json, Router, middleware};
 use futures_util::{Stream, stream};
-use ohmic_base::CancelToken;
+use ohmic_base::{BusSpec, CancelToken};
+use ohmic_results::{Bus, Signal, TableInfo, VcdOptions, analog_columns};
 use ohmic_session::{Fourier, FourierOutcome, Harmonic, Measurement};
 use serde::{Deserialize, Serialize};
 
 use crate::App;
-use crate::encode::{ColumnInfo, Format, Pieces, Selected, pieces};
+use crate::encode::{ColumnInfo, Format, Pieces, Selected, dump, pieces};
 use crate::error::{ApiError, ApiResult};
 use crate::events::{END, Position, Wish, events};
 use crate::guard::guard;
@@ -292,6 +293,23 @@ struct TableEntry {
     /// Whether rows are still being added.
     running: bool,
     columns: Vec<ColumnInfo>,
+    /// The vectors at the pins of Verilog modules.
+    buses: Vec<BusInfo>,
+}
+
+/// Columns that are the bits of one number.
+#[derive(Serialize)]
+struct BusInfo {
+    name: String,
+    /// The columns, the highest bit first.
+    bits: Vec<String>,
+}
+
+impl BusInfo {
+    fn of(bus: &Bus, info: &TableInfo) -> Self {
+        let bits = bus.columns.iter().map(|column| info.variables[*column].name.clone());
+        Self { name: bus.name.clone(), bits: bits.collect() }
+    }
 }
 
 async fn tables(State(app): Shared, Path(id): Path<String>) -> ApiResult<Json<TableList>> {
@@ -311,6 +329,10 @@ async fn tables(State(app): Shared, Path(id): Path<String>) -> ApiResult<Json<Ta
             complete: stored.table.complete,
             running: !stored.closed,
             columns: resolve(info, &[]).unwrap_or_default().iter().map(ColumnInfo::of).collect(),
+            buses: Bus::known(&record.buses, info)
+                .iter()
+                .map(|bus| BusInfo::of(bus, info))
+                .collect(),
         }
     };
     Ok(Json(TableList { tables: record.tables.iter().enumerate().map(entry).collect() }))
@@ -327,6 +349,43 @@ struct TableQuery {
     from: Option<f64>,
     to: Option<f64>,
     points: Option<usize>,
+    /// Bits to show as one signal in a value change dump, with semicolons between the buses.
+    bus: Option<String>,
+}
+
+/// Most buses in one request.
+const MOST_BUSES: usize = 100;
+
+impl TableQuery {
+    /// What a value change dump of the table shows: every digital signal at all times, and the
+    /// analog ones that `signals` names.
+    fn dump_options(&self, info: &TableInfo, known: &[BusSpec]) -> Result<VcdOptions, String> {
+        if self.from.is_some() || self.to.is_some() || self.points.is_some() {
+            return Err("`from`, `to` and `points` do not work with `format=vcd`".to_owned());
+        }
+        let mut buses = Bus::known(known, info);
+        let asked: Vec<&str> = self.bus.iter().flat_map(|list| list.split(';')).collect();
+        if asked.len() > MOST_BUSES {
+            return Err(format!("`bus` can have {MOST_BUSES} buses"));
+        }
+        for text in asked {
+            buses.push(Bus::parse(text, info)?);
+        }
+        let names = self.signals.as_deref().map(split_names).unwrap_or_default();
+        let analog = if names.iter().any(|name| name.eq_ignore_ascii_case("all")) {
+            analog_columns(info)
+        } else {
+            let column = |signal: Signal| {
+                let name = &signal.variable.name;
+                signal.as_column().ok_or_else(|| {
+                    format!("`{name}` is not one signal, and `format=vcd` takes no others")
+                })
+            };
+            let signals = names.iter().map(|name| Signal::resolve(info, name).and_then(column));
+            signals.collect::<Result<_, _>>()?
+        };
+        Ok(VcdOptions { buses, analog, ..VcdOptions::default() })
+    }
 }
 
 async fn table(
@@ -336,7 +395,7 @@ async fn table(
 ) -> ApiResult<Response> {
     let Query(query) = query?;
     let job = find(&app, &id)?;
-    let (stored, saves, title) = {
+    let (stored, saves, buses, title) = {
         let record = job.read();
         let stored = record.tables.get(number).ok_or_else(|| ApiError::not_found("table"))?;
         if !stored.closed {
@@ -348,11 +407,19 @@ async fn table(
         if let Some(variation) = variation.filter(|variation| !variation.is_nominal()) {
             title += &format!(" [{variation}]");
         }
-        (stored.table.clone(), record.saves.clone(), title)
+        (stored.table.clone(), record.saves.clone(), record.buses.clone(), title)
     };
     let format = query.format;
     // Long tables take a moment to search, which must not hold up others.
     let prepared = tokio::task::spawn_blocking(move || -> ApiResult<Box<dyn Pieces>> {
+        if format == Format::Vcd {
+            let options = query.dump_options(&stored.info, &buses);
+            let options = options.map_err(ApiError::bad_request)?;
+            return dump(stored, &options).map_err(|e| ApiError::bad_request(e.to_string()));
+        }
+        if query.bus.is_some() {
+            return Err(ApiError::bad_request("`bus` works only with `format=vcd`"));
+        }
         let mut names = match &query.signals {
             Some(list) => split_names(list),
             None => saved(&stored.info, &saves),

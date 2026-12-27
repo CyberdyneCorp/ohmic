@@ -1,6 +1,6 @@
 //! Signals that are read together as one number.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use ohmic_base::BusSpec;
@@ -27,11 +27,19 @@ pub struct Bus {
 }
 
 impl Bus {
-    /// A bus of the circuit in a table, or `None` if one of its bits is not there.
+    /// The buses of a circuit that a table has all bits of.
     #[must_use]
-    pub fn of(spec: &BusSpec, info: &TableInfo) -> Option<Self> {
-        let columns = spec.nodes.iter().map(|node| column(info, node)).collect::<Option<_>>()?;
-        Some(Self { name: spec.name.clone(), range: Some(spec.range), columns, threshold: None })
+    pub fn known(specs: &[BusSpec], info: &TableInfo) -> Vec<Self> {
+        if specs.is_empty() {
+            return Vec::new();
+        }
+        let nodes = Nodes::of(info);
+        let bus = |spec: &BusSpec| {
+            let columns = spec.nodes.iter().map(|node| nodes.find(node)).collect::<Option<_>>()?;
+            let (name, range) = (spec.name.clone(), Some(spec.range));
+            Some(Self { name, range, columns, threshold: None })
+        };
+        specs.iter().filter_map(bus).collect()
     }
 
     /// Reads what a user writes: `d[7:0]` for the nodes `d[7]` to `d[0]`, which can also be called
@@ -51,15 +59,16 @@ impl Bus {
             Some(_) => return Err(format!("`{text}` has no name before `=`")),
             None => (None, rest.trim()),
         };
+        let known = Nodes::of(info);
         let mut columns = Vec::new();
         let mut range = None;
         let parts: Vec<&str> = nodes.split(',').map(str::trim).collect();
         for part in &parts {
             if let Some((base, left, right)) = split_range(part) {
-                columns.extend(bits_of(info, base, left, right)?);
+                columns.extend(bits_of(&known, base, left, right)?);
                 range = (parts.len() == 1).then_some((left, right));
             } else {
-                let found = column(info, part);
+                let found = known.find(part);
                 columns.push(found.ok_or_else(|| format!("there is no node `{part}`"))?);
             }
         }
@@ -107,14 +116,25 @@ impl Bus {
     }
 }
 
-/// The column of a node, by the name of the node or of the column.
-fn column(info: &TableInfo, node: &str) -> Option<usize> {
-    let is_it = |name: &str| {
-        let inside = name.strip_prefix("v(").and_then(|name| name.strip_suffix(')'));
-        name.eq_ignore_ascii_case(node)
-            || inside.is_some_and(|inside| inside.eq_ignore_ascii_case(node))
-    };
-    info.variables.iter().position(|variable| is_it(&variable.name))
+/// The columns of a table by the names of their nodes, and by their own.
+struct Nodes(HashMap<String, usize>);
+
+impl Nodes {
+    fn of(info: &TableInfo) -> Self {
+        let mut columns = HashMap::with_capacity(2 * info.variables.len());
+        for (index, variable) in info.variables.iter().enumerate() {
+            let name = variable.name.to_ascii_lowercase();
+            if let Some(node) = name.strip_prefix("v(").and_then(|name| name.strip_suffix(')')) {
+                columns.entry(node.to_owned()).or_insert(index);
+            }
+            columns.entry(name).or_insert(index);
+        }
+        Self(columns)
+    }
+
+    fn find(&self, node: &str) -> Option<usize> {
+        self.0.get(&node.to_ascii_lowercase()).copied()
+    }
 }
 
 /// Takes `d[7:0]` or `d<7:0>` apart.
@@ -129,7 +149,7 @@ fn split_range(text: &str) -> Option<(&str, i64, i64)> {
 }
 
 /// The columns of numbered nodes, in whatever way the netlist writes the number.
-fn bits_of(info: &TableInfo, base: &str, left: i64, right: i64) -> Result<Vec<usize>, String> {
+fn bits_of(nodes: &Nodes, base: &str, left: i64, right: i64) -> Result<Vec<usize>, String> {
     let count = left.abs_diff(right);
     if count >= WIDEST as u64 {
         return Err(format!("a bus has at most {WIDEST} bits"));
@@ -143,7 +163,7 @@ fn bits_of(info: &TableInfo, base: &str, left: i64, right: i64) -> Result<Vec<us
         |base, number| format!("{base}{number}"),
     ];
     let find = |style: &fn(&str, i64) -> String| {
-        numbers.iter().map(|number| column(info, &style(base, *number))).collect::<Option<Vec<_>>>()
+        numbers.iter().map(|number| nodes.find(&style(base, *number))).collect::<Option<Vec<_>>>()
     };
     styles.iter().find_map(find).ok_or_else(|| {
         format!("there are no nodes `{base}{left}` to `{base}{right}`, `{base}[{left}]` and so on")

@@ -69,12 +69,13 @@ impl VcdWriter {
         for bus in &options.buses {
             plan.add_bus(table, bus);
         }
+        let analog: HashSet<usize> = options.analog.iter().copied().collect();
         for (column, variable) in info.variables.iter().enumerate().skip(1) {
             match variable.quantity {
                 Quantity::Logic if plan.in_buses.contains(&column) => {}
                 Quantity::Logic => plan.add_node(table, column),
                 Quantity::Number => plan.add_number(table, column, true),
-                _ if options.analog.contains(&column) => plan.add_number(table, column, false),
+                _ if analog.contains(&column) => plan.add_number(table, column, false),
                 _ => {}
             }
         }

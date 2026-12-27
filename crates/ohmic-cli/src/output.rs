@@ -121,7 +121,7 @@ impl VcdSignals {
     /// ones.
     fn options(&self, table: &Table) -> SimResult<VcdOptions> {
         let info = &table.info;
-        let mut buses: Vec<Bus> = self.known.iter().filter_map(|bus| Bus::of(bus, info)).collect();
+        let mut buses = Bus::known(&self.known, info);
         for text in &self.asked {
             buses.push(Bus::parse(text, info).map_err(SimError::Request)?);
         }

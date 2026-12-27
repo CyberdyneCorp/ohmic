@@ -508,7 +508,7 @@ impl Session {
     /// The buses of the circuit that a table has all bits of.
     #[must_use]
     pub fn buses_in(&self, info: &TableInfo) -> Vec<Bus> {
-        self.deck.buses.iter().filter_map(|bus| Bus::of(bus, info)).collect()
+        Bus::known(&self.deck.buses, info)
     }
 
     /// Describes the table of a transient analysis before there is one, to find mistakes in the
