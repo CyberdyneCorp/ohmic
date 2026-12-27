@@ -53,8 +53,18 @@ pub(crate) struct Axis {
     /// The value is that of the first unknown less that of the second one. Ground is
     /// nothing.
     pub(crate) ends: [Option<Unknown>; 2],
+    /// The same as the model names them for `ddx`: joined nodes may still be two here.
+    pub(crate) names: [Option<Unknown>; 2],
     /// The value without a limit and the limited one, if the model limits it.
     pub(crate) limit: Option<[Id; 2]>,
+}
+
+impl Axis {
+    /// Whether it lies between joined nodes. Its value is zero and no equation has it,
+    /// but `ddx` may ask how something would change with it.
+    pub(crate) fn is_short(&self) -> bool {
+        self.ends[0] == self.ends[1]
+    }
 }
 
 /// An unknown of the equations of a device.
@@ -182,7 +192,10 @@ pub(crate) struct Tracer<'a> {
     /// Within `@(initial_step)` or `analog initial`.
     is_setup: bool,
     parameters: Vec<Vec<Cell>>,
+    /// Axes by their names.
     axes: HashMap<[Option<Unknown>; 2], u32>,
+    /// Nodes that keep their name although they are joined with others.
+    named: Vec<bool>,
     limits: HashMap<(Id, Vec<Id>), (Limiting, Id)>,
     extras: HashMap<Extra, u32>,
     /// How often an expression or noise source has been used.
@@ -229,6 +242,7 @@ impl<'a> Tracer<'a> {
             is_setup: false,
             parameters: Vec::new(),
             axes: HashMap::new(),
+            named: structure.map_or(Vec::new(), |structure| structure.named(module)),
             limits: HashMap::new(),
             extras: extras.iter().copied().zip(0..).collect(),
             uses: HashMap::new(),

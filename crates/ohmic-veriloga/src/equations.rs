@@ -126,6 +126,9 @@ impl Builder<'_> {
         for (row, sum) in &self.sums {
             for (index, axis) in self.trace.axes.iter().enumerate() {
                 let graph = &self.trace.graph;
+                if axis.is_short() {
+                    continue;
+                }
                 if [sum.still, sum.charge].iter().any(|part| graph.depends(*part, index as u32)) {
                     pattern.extend(axis.ends.iter().flatten().map(|column| (*row, *column)));
                 }
@@ -195,7 +198,7 @@ impl Builder<'_> {
             return self.graph().negate(value);
         }
         let axis = find(ends).unwrap_or_else(|| {
-            self.trace.axes.push(crate::trace::Axis { ends, limit: None });
+            self.trace.axes.push(crate::trace::Axis { ends, names: ends, limit: None });
             self.trace.axes.len() - 1
         });
         self.graph().live(Source::Axis(axis as u32))
@@ -397,6 +400,9 @@ impl Builder<'_> {
             let mut corrected = parts;
             for axis in 0..self.trace.axes.len() as u32 {
                 let found = self.trace.axes[axis as usize].clone();
+                if found.is_short() {
+                    continue;
+                }
                 let graph = &mut self.trace.graph;
                 let slopes = parts.map(|part| graph.derive(part, axis));
                 if graph.len() > largest {
@@ -451,6 +457,9 @@ impl Builder<'_> {
             let mut corrected = charge;
             for axis in 0..self.trace.axes.len() as u32 {
                 let found = self.trace.axes[axis as usize].clone();
+                if found.is_short() {
+                    continue;
+                }
                 let graph = &mut self.trace.graph;
                 let slope = graph.derive(charge, axis);
                 if slope == Id::ZERO {

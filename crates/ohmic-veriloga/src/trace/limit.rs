@@ -4,7 +4,7 @@
 //! *SPICE2*, 1975, with the later treatment of negative voltages), as in
 //! `ohmic_models::limit`, here written with the values of a graph.
 
-use super::{Axis, Cell, Tracer};
+use super::{Cell, Tracer};
 use crate::form::{ExprId, Limiting};
 use crate::graph::{Graph, Id, Node, Operation, Source};
 use crate::problem::{Checked, Problem, code};
@@ -32,7 +32,7 @@ impl Tracer<'_> {
             // Two joined nodes have no voltage to limit.
             _ => return Ok(plain),
         };
-        if matches!(method, Limiting::Any(_)) {
+        if matches!(method, Limiting::Any(_)) || self.out.axes[axis as usize].is_short() {
             return Ok(plain);
         }
         let key = (plain, numbers.clone());
@@ -41,9 +41,12 @@ impl Tracer<'_> {
         {
             return Ok(*limited);
         }
-        let [high, low] = self.out.axes[axis as usize].ends;
-        let ends = if is_turned { [low, high] } else { [high, low] };
-        let own = self.new_axis(Axis { ends, limit: None });
+        let mut own = self.out.axes[axis as usize].clone();
+        if is_turned {
+            own.ends.reverse();
+            own.names.reverse();
+        }
+        let own = self.new_axis(own);
         let last = self.graph().live(Source::Last(own));
         let limited = self.limited_value(value, method, [plain, last], &numbers)?;
         let may_limit = self.graph().live(Source::Limiting);

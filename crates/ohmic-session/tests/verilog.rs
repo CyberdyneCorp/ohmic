@@ -503,6 +503,23 @@ fn parameters_may_be_lists_and_texts_and_have_limits() {
     }
 }
 
+/// BSIM-SOI takes `gmbs` for its noise from a body that it ties to the source.
+#[test]
+fn a_derivative_keeps_joined_nodes_apart() {
+    let own = module(
+        "electrical b, e; real i, by_b, by_n, by_e;",
+        "V(b, n) <+ 0;
+         V(e) <+ 0;
+         i = 1m * V(p, n) + 3m * $limit(V(b, n), \"pnjlim\", 25m, 0.6) + 5m * V(e);
+         by_b = ddx(i, V(b));
+         by_n = ddx(i, V(n));
+         by_e = ddx(i, V(e));
+         I(p, n) <+ i + by_b + 10 * by_n + 100 * by_e;",
+    );
+    let outcome = run_one(&own, &format!("{OWN}V1 a 0 1\n.op"));
+    assert_close(last(&outcome, "i(v1)"), -(1e-3 + 1e-3 + 3e-3 - 40e-3 + 500e-3), 1e-9);
+}
+
 #[test]
 fn terminals_may_be_left_open() {
     let own = "`include \"disciplines.vams\"\nmodule own(a, b, t);\ninout a, b, t;\n\

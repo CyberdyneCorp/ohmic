@@ -5,7 +5,7 @@
 
 use ohmic_device::Groups;
 
-use crate::form::{BranchId, ExprId, Module, NodeId, NoiseId};
+use crate::form::{BranchId, ExprId, ExprKind, Module, NodeId, NoiseId, Quantity};
 use crate::graph::Id;
 use crate::trace::{Subject, Trace, drive};
 
@@ -114,6 +114,18 @@ impl Structure {
                 self.extras.push(Extra::Noise(source.key.0, source.key.1));
             }
         }
+    }
+
+    /// For each node whether it is joined with one that a `ddx` names. Such nodes stay
+    /// apart there: a derivative by one of them keeps the potentials of the others.
+    pub(crate) fn named(&self, module: &Module) -> Vec<bool> {
+        let mut roots = Vec::new();
+        for expr in &module.exprs {
+            if let ExprKind::PartialDerivative { by: Quantity::Potential(node), .. } = expr.kind {
+                roots.push(self.roots[node.index()]);
+            }
+        }
+        self.roots.iter().map(|root| roots.contains(root)).collect()
     }
 
     /// Whether a noise source has an unknown.
