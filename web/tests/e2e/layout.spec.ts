@@ -61,8 +61,8 @@ for (const [width, height] of [
     await open(page);
     await expect(lamp(page)).toHaveText(/^Finished in/);
     const controls = pane(page, "scope").locator(".scope-channel, .scope-group");
-    await expect(controls).toHaveCount(4 + 1);
-    // The last one holds the choice of more channels, and may be below.
+    await expect(controls).toHaveCount(4 + 2);
+    // The last two hold the choice of more channels and the bits of a bus, and may be below.
     for (const control of (await controls.all()).slice(0, 4)) {
       await expectInside(control, pane(page, "scope"));
     }
