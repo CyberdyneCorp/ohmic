@@ -263,8 +263,8 @@ impl Interpreter<'_> {
 /// The vectors with the scale of their plot in front.
 fn with_scale(plot: &Plot, mut vectors: Vec<Vector>) -> Vec<Vector> {
     if let Some(scale) = plot.scale().filter(|_| plot.simulated || plot.vectors.len() > 1) {
-        // A shorter scale could not describe the values.
-        if vectors.iter().all(|vector| vector.len() == scale.len()) {
+        // A shorter scale could not describe the values. Shorter vectors repeat their last one.
+        if vectors.iter().all(|vector| vector.len() <= scale.len()) {
             let name = |vector: &Vector| {
                 let name = stored_name(&vector.name);
                 let own = name.strip_prefix(&format!("{}.", plot.id)).map(ToOwned::to_owned);

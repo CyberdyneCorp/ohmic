@@ -425,6 +425,16 @@ fn vectors_of_two_plots_are_written_apart() {
 }
 
 #[test]
+fn the_scale_comes_first_also_beside_shorter_vectors() {
+    let raw = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("short.raw").display().to_string();
+    let shown = output(&format!(
+        "tran 1 3\nlet a = 7\nwrite {raw} v(out) a\nload {raw}\nprint line time[2] v(out)[2] a[2]"
+    ));
+    assert!(shown.contains("time[2] = 2.0"), "{shown}");
+    assert!(shown.contains("a[2] = 7.0"), "{shown}");
+}
+
+#[test]
 fn an_endless_loop_can_be_interrupted() {
     let (mut notes, mut shown) = (Notes::default(), Shown::default());
     let cancel = CancelToken::default();
