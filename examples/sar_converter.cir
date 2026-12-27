@@ -14,14 +14,25 @@ Successive approximation converter with its logic in Verilog
 * Try: ohmic run examples/sar_converter.cir
 
 .hdl "sar_converter.v"
-N1 clk above sample [d7 d6 d5 d4 d3 d2 d1 d0] [r7 r6 r5 r4 r3 r2 r1 r0] sar bits=8
 
-Vin  in  0 sin(2.5 2 20k)
 Vclk clk 0 pulse(0 5 50n 1n 1n 49n 100n)
+Vin  in  0 sin(2.5 2 20k)
 
 * Sample and hold
 S1    in   hold sample 0 closed
 Chold hold 0 5p
+
+* The logic with the capacitors and resistors at its pins
+X1   clk above sample dac out digital
+S2   dac 0 sample 0 closed
+Cout out 0 0.1p
+.model closed sw(vt=2.5 vh=0.5 ron=100 roff=1T)
+
+* Comparator
+Bcompare above 0 v=2.5+2.5*tanh(5k*(v(hold)-v(dac)))
+
+.subckt digital clk above sample dac out
+N1 clk above sample [d7 d6 d5 d4 d3 d2 d1 d0] [r7 r6 r5 r4 r3 r2 r1 r0] sar bits=8
 
 * Weighted capacitors
 C7   dac d7 1.28p
@@ -33,11 +44,6 @@ C2   dac d2 40f
 C1   dac d1 20f
 C0   dac d0 10f
 Cend dac 0  10f
-S2   dac 0  sample 0 closed
-.model closed sw(vt=2.5 vh=0.5 ron=100 roff=1T)
-
-* Comparator
-Bcompare above 0 v=2.5+2.5*tanh(5k*(v(hold)-v(dac)))
 
 * The result as a voltage again
 R7 out r7 10k
@@ -48,7 +54,7 @@ R3 out r3 160k
 R2 out r2 320k
 R1 out r1 640k
 R0 out r0 1.28Meg
-Cout out 0 0.1p
+.ends
 
 .tran 10n 50u
 .meas tran sampled find v(out) at=13.5u
