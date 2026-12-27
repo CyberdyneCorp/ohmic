@@ -15,6 +15,7 @@ pub mod id;
 pub mod number;
 pub mod random;
 pub mod rational;
+pub mod vcd;
 pub mod warning;
 
 pub use diagnostic::{Diagnostic, Severity, SourceId, Span};

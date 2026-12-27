@@ -1,0 +1,31 @@
+$date Sun Dec 27 10:54:14  2026 $end
+$version ohmic 0.1.0 $end
+$timescale 1 fs $end
+$var wire 1 ! d $end
+$var wire 1 " en $end
+$var wire 1 # out $end
+$enddefinitions $end
+$dumpvars
+1!
+1"
+1#
+$end
+#10000000
+0"
+#20000000
+0!
+#21000000
+0#
+#30000000
+1"
+#40000000
+x!
+0"
+#41000000
+x#
+#50000000
+1"
+#60000000
+1!
+#61000000
+1#
