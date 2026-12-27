@@ -13,6 +13,10 @@ use crate::problem::{Problem, code};
 use crate::settings::Given;
 use crate::trace::Subject;
 
+/// The most variants that are kept, as each device looks through them. All together they
+/// are also no larger than those of one circuit may be.
+const VARIANTS: usize = 64;
+
 /// A module of a compiled file.
 ///
 /// Circuits are built again and again in sweeps, so the programs stay here.
@@ -131,13 +135,11 @@ impl Model {
             })
     }
 
-    /// Keeps programs for the next circuit. There is room for as many as one circuit may
-    /// have, and the oldest ones go first.
+    /// Keeps programs for the next circuit, if there is room.
     fn keep(&self, made: &Arc<Variant>, variants: &mut Vec<Arc<Variant>>) {
-        variants.push(Arc::clone(made));
-        let mut work: usize = variants.iter().map(|one| one.work).sum();
-        while work > self.largest && variants.len() > 1 {
-            work -= variants.remove(0).work;
+        let work: usize = variants.iter().map(|one| one.work).sum();
+        if variants.len() < VARIANTS && work + made.work <= self.largest {
+            variants.push(Arc::clone(made));
         }
     }
 
@@ -176,4 +178,36 @@ pub(super) fn fixed_numbers(options: &Options, kelvin: f64, multiplier: f64) -> 
         options.vntol,
         options.abstol,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{NoFiles, compile};
+
+    /// What stays from devices with loops of 1 to `count` passes.
+    fn kept(largest: usize, count: u32) -> (usize, usize) {
+        let text = "`include \"disciplines.vams\"\nmodule m(p, n);\ninout p, n;\nelectrical p, n;\n\
+                    parameter integer k = 1;\nreal x;\nanalog begin x = 0;\n\
+                    repeat (k) x = x + sin(V(p, n) + x);\nI(p, n) <+ x; end\nendmodule\n";
+        let library = compile("m.va", text, &NoFiles, &crate::Options::default()).unwrap();
+        let model = Model::new(Arc::new(library), 0, largest);
+        for passes in 1..=count {
+            let mut params = ParamSet::default();
+            params.set("k", ParamValue::Number(f64::from(passes)));
+            let card = ModelCard { name: "c".into(), kind: "m".into(), params, bin: None };
+            let given = model.card(&card).unwrap().given;
+            let fixed = fixed_numbers(&Options::default(), 300.0, 1.0);
+            model.variant(&mut given.subject(fixed, 2, 1_000_000)).unwrap();
+        }
+        let variants = model.variants.lock().unwrap();
+        (variants.len(), variants.iter().map(|one| one.work).sum())
+    }
+
+    #[test]
+    fn a_model_keeps_no_more_programs_than_one_circuit_may_have() {
+        let (count, work) = kept(5_000, 40);
+        assert!((2..40).contains(&count) && work <= 5_000, "{count} with {work}");
+        assert_eq!(kept(usize::MAX, 70).0, VARIANTS);
+    }
 }

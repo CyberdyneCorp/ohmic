@@ -141,8 +141,8 @@ includes and 100 texts inside each other, 128 levels of statements and parenthes
 levels of calls, 20 errors and 100 warnings, and 300 characters per message. So all walks may recurse; the
 deepest model fits into the 2 MB stack of a test in a debug build. `Limits::values` bounds the nodes of the graphs, and
 with them the steps that following a model takes, for all new variants of a circuit together, whatever file they come from:
-4 million, and 1 million on the server and in the browser. That is enough for about 100 and 25 variants of PSP103. As many
-stay in the cache of a model. Between two devices, the build looks whether it was cancelled.
+4 million, and 1 million on the server and in the browser. That is enough for about 100 and 25 variants of PSP103. A model keeps
+64 variants for the next circuit, and no more values than one circuit may have. Between two devices, the build looks whether it was cancelled.
 
 ## Tests
 
