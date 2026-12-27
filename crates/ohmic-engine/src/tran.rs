@@ -154,10 +154,7 @@ pub(crate) fn run_to_end(
     };
     let mut writer = RowWriter::of_unknowns(circuit);
     let mut rows = EventRows::new(&circuit.topology, &march.solution.x);
-    let openings = |march: &March<'_>| {
-        march.newton.events.as_ref().map_or_else(Vec::new, |events| events.openings().to_vec())
-    };
-    EventRows::write_openings(run, &writer, window.start, &openings(&march))?;
+    march.write_openings(run, &writer, window.start)?;
     // Under `uic` the nodes do not agree with the device charges until the first
     // step has been solved, so a row at time zero would show wrong voltages.
     if window.start <= 0.0 && !uic {
@@ -170,7 +167,7 @@ pub(crate) fn run_to_end(
         march.advance(&breakpoints, run)?;
         let time = march.stepper.time();
         march.report_violations(run);
-        EventRows::write_openings(run, &writer, window.start, &openings(&march))?;
+        march.write_openings(run, &writer, window.start)?;
         let changes = march.newton.events.as_ref().map_or(&[][..], |events| events.changes());
         let point = (time, &march.solution.x[..]);
         rows.write(run, &mut writer, window.start, point, changes)?;
@@ -421,6 +418,12 @@ impl March<'_> {
             }
         }
         Verdict::Accept { step: merit.0, order: best }
+    }
+
+    /// Writes which digital nodes have opened or closed, from the time `start` on.
+    fn write_openings(&self, run: &mut Run<'_>, writer: &RowWriter, start: f64) -> SimResult<()> {
+        let openings = self.newton.events.as_ref().map_or(&[][..], |events| events.openings());
+        EventRows::write_openings(run, writer, start, openings)
     }
 
     /// Warns about each digital limit that the last step violated.
