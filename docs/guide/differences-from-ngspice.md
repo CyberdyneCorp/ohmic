@@ -41,7 +41,7 @@ These are errors that name the statement, unless noted.
 | `alter` of `l` or `w` of a transistor with a [binned model](netlist.md#models-in-bins) | Changes to another bin, or goes on without a fitting one | Error when the size leaves the bin |
 | `agauss` or `gauss` with a negative `sigma` | The nominal value | Error |
 | `.options seed=random` | A seed from the clock | Error |
-| A parameter given twice in one statement, as in `D1 a 0 d area=1 area=2` | The last value, silently | The last value, with a warning |
+| A parameter given twice in one statement, as in `D1 a 0 d area=1 area=2`, or a node given twice in `.ic` or `.nodeset` | The last value, silently | The last value, with a warning |
 | Two definitions of a subcircuit or model with one name | Takes the first, for subcircuits with a warning | Error. The same place in a file read twice is fine |
 | `--param` or a sweep of a parameter that does not exist | | Error |
 | Events in Verilog-A | OpenVAF refuses `cross`, `above`, `timer`, `transition`, `slew` and `last_crossing`. It compiles `absdelay`, but ngspice then has no delay, in `.tran` and `.ac` | [All of them work](verilog-a.md#events-and-waveforms) |

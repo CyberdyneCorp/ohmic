@@ -566,6 +566,31 @@ fn loops_of_lossless_lines_work_in_all_analyses() {
     assert_close(column(&table, "i(t2#i1)")[0], -10e-3 * 50.0 / 190.0, 1e-12);
 }
 
+/// The lines of a pair without a ground nearby return through a second conductor.
+#[test]
+fn loops_with_a_return_of_their_own_have_an_answer() {
+    let circuit = "V1 in 0 1 ac 1\nR1 in a 50\nR2 b 0 50\nR3 c 0 50\nR4 d 0 50\n\
+                   T1 a c b d z0=50 td=1n\nT2 b d a c z0=100 td=1n\n";
+    let run = |analysis: &str| run(&format!("{circuit}{analysis}"));
+    // 1 V drives 5 mA through the four resistors.
+    assert_close(column(&run(".tf v(b) V1"), "transfer_function")[0], 0.25, 1e-12);
+    let (rest, slow) = (run(".op"), run(".ac lin 1 1k 1k"));
+    for (name, expected) in [("i(t1#i1)", 1e-2 / 3.0), ("i(t2#i1)", -5e-3 / 3.0)] {
+        assert_close(column(&rest, name)[0], expected, 1e-12);
+        assert_close(phasor(&slow, name).re, expected, 1e-8);
+    }
+}
+
+/// Inductors and sources are no lines, so their loops stay open. The message helps.
+#[test]
+fn a_loop_with_other_elements_says_what_helps() {
+    let circuit = "V1 in 0 1\nR1 in a 50\nR2 b 0 50\nT1 a 0 b 0 z0=50 td=1n\n.tf v(b) V1\n";
+    let error = try_run(&format!("{circuit}L1 a b 1n")).unwrap_err().to_string();
+    assert!(error.contains("`t1#i1`") && error.contains("put 1 mohm into the ring"), "{error}");
+    let table = run(&format!("{circuit}L1 a c 1n\nR3 c b 1m"));
+    assert_close(column(&table, "transfer_function")[0], 0.5, 1e-9);
+}
+
 /// A batch of operating points for a GPU has no place for memories.
 #[test]
 fn batches_on_another_device_refuse_lines() {

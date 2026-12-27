@@ -203,6 +203,7 @@ R2 b 0 50
   parentheses can be left out. `DATAFILE=name` reads the same numbers from a file.
 - `SPACING=NONUNIFORM` or `POI` puts the frequency in front of each matrix. `LIN`, the default, goes from `FSTART` in steps of `DF` or up to
   `FSTOP`, `LOG` from `FSTART` to `FSTOP`, and `DEC` and `OCT` with `NI` points in each decade or octave. `DC` is the matrix at zero.
+  A warning names those of these parameters that do not count.
 - **Small signals**, which are `.ac`, `.sp`, `.noise` and `.hb`, have exactly the values of the table at its points. Between two points lies a
   straight line over the frequency. HSPICE also has steps, and they are its default; its manual does not say where they lie, and IBIS-ISS
   advises against them. Below the first point its value counts, with a warning. Beyond the last point the value of `INFINITY` counts; without

@@ -19,18 +19,22 @@ use super::Line;
 /// Most wires in all loops together. A larger mesh stays without a unique solution.
 const MOST_WIRES: usize = 1_000_000;
 
-/// A conductor from one node to another one. Its current returns at both ends through
-/// the same node, or through the ground.
+/// The node of a conductor at one end and that of its return. At rest a line holds the
+/// voltages between them equal at both ends. If the return is the same node there, that
+/// holds for the conductor alone, whose return then stands as the ground.
+type Port = [Unknown; 2];
+
+/// A conductor from one end to the other one.
 #[derive(Clone, Copy)]
 struct Wire {
     line: usize,
     conductor: usize,
-    ends: [Unknown; 2],
+    ends: [Port; 2],
 }
 
-/// The way from a node to the root of its tree: the next node, the wire to it, and
-/// whether the wire begins at this node.
-type Step = (Unknown, usize, bool);
+/// The way from a port to the root of its tree: the next port, the wire to it, and
+/// whether the wire begins at this port.
+type Step = (Port, usize, bool);
 
 /// Completes the equations of all closed loops.
 pub(crate) fn close(lines: &mut [Line], layout: &mut dyn Layout) {
@@ -54,9 +58,13 @@ fn wires(lines: &[Line]) -> Vec<Wire> {
     let mut found = Vec::new();
     for (line, wires) in lines.iter().map(Line::wires).enumerate() {
         for (conductor, &[near, near_return, far, far_return]) in wires.iter().enumerate() {
-            if near_return == far_return {
-                found.push(Wire { line, conductor, ends: [near, far] });
-            }
+            let returns = if near_return == far_return {
+                [Unknown::GROUND; 2]
+            } else {
+                [near_return, far_return]
+            };
+            let ends = [[near, returns[0]], [far, returns[1]]];
+            found.push(Wire { line, conductor, ends });
         }
     }
     found
@@ -65,11 +73,11 @@ fn wires(lines: &[Line]) -> Vec<Wire> {
 /// One loop for each wire that closes one, which comes first. The others are the
 /// shortest way back, with a sign for those that lead the other way.
 fn rings(wires: &[Wire], left: &mut usize) -> Vec<Vec<(usize, f64)>> {
-    let mut at: HashMap<Unknown, Vec<usize>> = HashMap::new();
+    let mut at: HashMap<Port, Vec<usize>> = HashMap::new();
     for (index, wire) in wires.iter().enumerate() {
         wire.ends.iter().for_each(|end| at.entry(*end).or_default().push(index));
     }
-    let mut steps: HashMap<Unknown, (usize, Option<Step>)> = HashMap::new();
+    let mut steps: HashMap<Port, (usize, Option<Step>)> = HashMap::new();
     let mut is_used = vec![false; wires.len()];
     let mut closing = Vec::new();
     // Each tree grows by whole levels, so that the ways are short.
@@ -79,17 +87,17 @@ fn rings(wires: &[Wire], left: &mut usize) -> Vec<Vec<(usize, f64)>> {
         }
         steps.insert(first, (0, None));
         let mut open = VecDeque::from([first]);
-        while let Some(node) = open.pop_front() {
-            let level = steps[&node].0;
-            for &index in &at[&node] {
+        while let Some(port) = open.pop_front() {
+            let level = steps[&port].0;
+            for &index in &at[&port] {
                 if std::mem::replace(&mut is_used[index], true) {
                     continue;
                 }
                 let [near, far] = wires[index].ends;
-                let begins_there = near != node;
+                let begins_there = near != port;
                 let next = if begins_there { near } else { far };
                 if let Entry::Vacant(place) = steps.entry(next) {
-                    place.insert((level + 1, Some((node, index, begins_there))));
+                    place.insert((level + 1, Some((port, index, begins_there))));
                     open.push_back(next);
                 } else {
                     closing.push(index);
@@ -108,18 +116,18 @@ fn rings(wires: &[Wire], left: &mut usize) -> Vec<Vec<(usize, f64)>> {
 /// The wire `index`, and the way from its far end back to its near one.
 fn ring(
     index: usize,
-    [near, far]: [Unknown; 2],
-    steps: &HashMap<Unknown, (usize, Option<Step>)>,
+    [near, far]: [Port; 2],
+    steps: &HashMap<Port, (usize, Option<Step>)>,
 ) -> Vec<(usize, f64)> {
     let mut ring = vec![(index, 1.0)];
     // Both ends go up until they meet.
     let (mut from, mut to) = (far, near);
     while from != to {
         let goes_first = steps[&from].0 >= steps[&to].0;
-        let node = if goes_first { &mut from } else { &mut to };
-        let Some((next, wire, begins_here)) = steps[node].1 else { break };
+        let port = if goes_first { &mut from } else { &mut to };
+        let Some((next, wire, begins_here)) = steps[port].1 else { break };
         ring.push((wire, if begins_here == goes_first { 1.0 } else { -1.0 }));
-        *node = next;
+        *port = next;
     }
     ring
 }
