@@ -120,7 +120,7 @@ const JOINS: [(char, Join); 3] = [('|', Join::Or), ('^', Join::Xor), ('&', Join:
 type Parsed<T> = Result<T, Diagnostic>;
 
 /// Splits a card into its arguments and its sections. `None` if it is no device
-/// that has sections, or has none.
+/// that has sections, or has none. A section with an unknown name counts as well.
 pub(crate) fn split(card: &Card) -> Option<(Card, usize)> {
     let mut words = card.text().split(|c: char| c.is_whitespace() || c == '(');
     let kind = words.by_ref().skip(1).find(|word| !word.is_empty())?;
@@ -129,7 +129,8 @@ pub(crate) fn split(card: &Card) -> Option<(Card, usize)> {
     }
     let text = card.text();
     let starts = text.char_indices().filter(|&(at, _)| {
-        text[..at].ends_with(|c: char| c.is_whitespace()) && section_length(&text[at..]).is_some()
+        text[..at].ends_with(|c: char| c.is_whitespace())
+            && (section_length(&text[at..]).is_some() || unknown_length(&text[at..]).is_some())
     });
     let start = starts.map(|(at, _)| at).next()?;
     Some((card.before(start), start))
@@ -140,6 +141,14 @@ fn section_length(text: &str) -> Option<usize> {
     let length = text.find(|c: char| !(c.is_ascii_alphabetic() || c == '_'))?;
     let is_section = SECTIONS.iter().any(|name| text[..length].eq_ignore_ascii_case(name));
     (is_section && text[length..].trim_start().starts_with(':')).then_some(length)
+}
+
+/// The length of a word that looks like the begin of a section, because a colon and
+/// a space follow. No node has such a name.
+fn unknown_length(text: &str) -> Option<usize> {
+    let length = text.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))?;
+    let after = text[length..].trim_start().strip_prefix(':')?;
+    (length > 0 && !after.starts_with(|c: char| !c.is_whitespace())).then_some(length)
 }
 
 /// Reads the sections of `card` from `start` on.
@@ -159,6 +168,12 @@ pub(crate) fn sections(card: &Card, start: usize) -> Parsed<Vec<Section>> {
             _ => Content::Limit(Box::new(parser.limit()?)),
         };
         sections.push(Section { name, content });
+    }
+    if let Some(length) = unknown_length(parser.rest()) {
+        let name = parser.take_word(length);
+        let message =
+            format!("there is no section `{}:`, only `{}:`", name.text, SECTIONS.join(":`, `"));
+        return Err(Diagnostic::error(code::EXPRESSION_SYNTAX, message, name.span));
     }
     Ok(sections)
 }
