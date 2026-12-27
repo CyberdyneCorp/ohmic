@@ -1,20 +1,61 @@
 /**
  * A smooth surface through the values on a grid. Each cell between four known
  * points is a cubic Hermite patch, whose slopes come from the neighbours. A cell
- * that lacks one of its points stays empty.
+ * that lacks one of its points stays empty, and so do all cells when the points
+ * are too few to determine a surface.
  */
 
-import { type Lattice, stepsTo } from "./lattice";
+import { type Lattice, placeAt, stepsTo } from "./lattice";
 import type { Point } from "./smith";
 
 export interface Surface {
   lattice: Lattice;
+  /** Whether the points tell enough for values between them. */
+  isDetermined: boolean;
   /** The value at a place in steps from the first corner; NaN where nothing is known. */
   at(i: number, j: number): number;
 }
 
 /** Distances in steps below which a place is on a point or on the edge. */
 const NEAR = 1e-6;
+
+function pointsOf(lattice: Lattice): Point[] {
+  const { points, v } = lattice;
+  const places = Array.from(points, (point, at) => (point < 0 ? null : placeAt(lattice, Math.floor(at / v.count), at % v.count)));
+  return places.filter((place) => place !== null);
+}
+
+/** What must be left of a term, on average, when those before it are taken out. All terms are at most 1. */
+const INDEPENDENT = 1e-6;
+
+/**
+ * Whether the points of a grid determine a surface with a top, `a + b x + c y + d x² + e x y + f y²`. They do not
+ * when all lie on one conic, such as a circle or two lines, as any five points do. Adding that conic to the
+ * surface then changes no value at the points, but moves the lines between them.
+ */
+export function isDetermined(lattice: Lattice): boolean {
+  const places = pointsOf(lattice);
+  const scaled = (values: number[]) => {
+    const low = values.reduce((least, value) => Math.min(least, value), Infinity);
+    const high = values.reduce((most, value) => Math.max(most, value), -Infinity);
+    return values.map((value) => (high > low ? (2 * value - low - high) / (high - low) : 0));
+  };
+  const [x, y] = [scaled(places.map(({ re }) => re)), scaled(places.map(({ im }) => im))];
+  const terms = [x.map(() => 1), x, y, x.map((a) => a * a), x.map((a, i) => a * y[i]!), y.map((b) => b * b)];
+  const dot = (a: number[], b: number[]) => a.reduce((sum, value, i) => sum + value * b[i]!, 0);
+  // Gram and Schmidt: what each term has beyond those before it.
+  const known: number[][] = [];
+  for (const term of terms) {
+    const rest = known.reduce((rest, one) => {
+      const share = dot(rest, one);
+      return rest.map((value, i) => value - share * one[i]!);
+    }, term);
+    const size = Math.sqrt(dot(rest, rest));
+    if (!(size > INDEPENDENT * Math.sqrt(places.length))) return false;
+    known.push(rest.map((value) => value / size));
+  }
+  return true;
+}
 
 /** The slope in the middle, for one step, from values up to two steps away. */
 function slope(at: (offset: number) => number): number {
@@ -57,11 +98,12 @@ export function surfaceOf(lattice: Lattice, values: Float64Array): Surface {
   const low = known.reduce((least, value) => Math.min(least, value), Infinity);
   const high = known.reduce((most, value) => Math.max(most, value), -Infinity);
   const lastColumn = closed ? width : width - 1;
+  const isKnown = isDetermined(lattice);
 
   function at(i: number, j: number): number {
     const [nodeI, nodeJ] = [Math.round(i), Math.round(j)];
     if (Math.abs(i - nodeI) < NEAR && Math.abs(j - nodeJ) < NEAR) return nodeAt(nodes, nodeI, nodeJ);
-    if (i < -NEAR || j < -NEAR || i > u.count - 1 + NEAR || j > lastColumn + NEAR) return NaN;
+    if (!isKnown || i < -NEAR || j < -NEAR || i > u.count - 1 + NEAR || j > lastColumn + NEAR) return NaN;
     const row = Math.max(0, Math.min(u.count - 2, Math.floor(i)));
     const column = Math.max(0, Math.min(lastColumn - 1, Math.floor(j)));
     const [s, t] = [i - row, j - column];
@@ -82,7 +124,7 @@ export function surfaceOf(lattice: Lattice, values: Float64Array): Surface {
     );
     return Math.max(low, Math.min(high, value));
   }
-  return { lattice, at };
+  return { lattice, isDetermined: isKnown, at };
 }
 
 export function valueOn({ lattice, at }: Surface, place: Point): number {

@@ -34,6 +34,7 @@ needs a name in `state.ts`, a function in `views/index.ts` and its controls in `
   grid with steps of 0.1 and 15 degrees, circles of constant mismatch have centres and radii within 0.004, with 0.05
   and 7.5 degrees within 0.0006, and on a rectangular one with 0.1 within 0.001. Lines on which no point was solved
   show in the numbers of the points: neighbours that are not next to each other in the count have a hole between them. Lines missing
-  at the end of a grid only make it smaller.
+  at the end of a grid only make it smaller. Between points that all lie on one conic there is no surface: the conic could be added
+  to it without a change at the points. `isDetermined` finds that from the rank of the six terms of a quadratic surface.
 - **Margins** take the gain T of a loop whose closed gain has 1 + T below. Of several crossings, the one with
   the smallest margin counts.

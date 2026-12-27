@@ -4,7 +4,7 @@ import type { WaveformSet } from "../../contracts";
 import { contoursAt, levelsFor, type Line, type Samples, samplesOf } from "../dsp/contours";
 import { emptyPlaces, type Lattice, latticeOf } from "../dsp/lattice";
 import { fromPolar, type Point, rereferenced } from "../dsp/smith";
-import { surfaceOf, valueOn } from "../dsp/surface";
+import { isDetermined, surfaceOf, valueOn } from "../dsp/surface";
 import type { Curve, Table } from "./curves";
 import type { Scene } from "./scene";
 
@@ -112,12 +112,21 @@ export function contoursOf(scene: Scene, quantity: Quantity): { step: number; co
   const values = curves.flatMap((curve) => [...shownValues(curve, quantity)]);
   const { step, levels } = levelsFor(values, state.smith.steps[quantity.unit === "%" ? "percent" : "decibel"]);
   const samples = samplesFor(curve, quantity);
-  if (!samples) return { step, contours: [] };
+  if (!samples?.surface.isDetermined) return { step, contours: [] };
   const contours = levels.map((level) => {
     const lines = curve.once(`contour ${quantity.column} ${level} ${failuresOf(curve)}`, () => contoursAt(samples, linear(quantity, level)));
     return { level, lines };
   });
   return { step, contours };
+}
+
+/** Why no line between the points of a step would be honest, or `null` when there can be some. */
+export function withoutContours(curve: Curve): string | null {
+  const lattice = gridOf(curve);
+  if (!lattice) return "the points are not on a polar or rectangular grid";
+  return curve.once(`determined ${failuresOf(curve)}`, () => isDetermined(lattice))
+    ? null
+    : "the points are too few, or all lie on one circle or on two lines, so that many different surfaces fit them";
 }
 
 /** A value of the table `loadpullinfo` that belongs to a step. */
