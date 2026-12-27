@@ -293,6 +293,7 @@ impl Machine {
         state.queued = vec![false; design.assigns.len()];
         state.told = Told::Assignments;
         state.set_up(design, 0);
+        state.arm(design);
         state.set_inputs(design, inputs);
         state.set_heard(design, &self.heard, false);
         state.delayed_nets(design);
@@ -589,6 +590,19 @@ impl State {
             let rest = self.line.split_off(end + 1);
             self.line.truncate(end);
             self.notices.push(Notice::Text(std::mem::replace(&mut self.line, rest)));
+        }
+    }
+
+    /// Notes the first values of events that watch an expression of real numbers. An expression
+    /// with levels begins as `x`.
+    fn arm(&mut self, design: &Design) {
+        for term in design.sites.iter().flat_map(|site| &site.terms) {
+            let Term::Edge { value, last, .. } = *term else { continue };
+            let last = design.signal(last);
+            if last.fill == Fill::Zero {
+                let first = self.eval(design, value);
+                self.store.write(last, 0, &first);
+            }
         }
     }
 

@@ -12,7 +12,7 @@ use crate::design::{
 use crate::parse;
 use crate::problem::Checked;
 use crate::tree::{
-    Assignment, Binary, CaseItem, CaseKind, Edge, EventTerm, Expr, ExprKind, NetKind, Statement,
+    Assignment, Binary, CaseItem, CaseKind, Edge, EventTerm, Expr, ExprKind, Statement,
     StatementKind, Timing, Word,
 };
 
@@ -367,9 +367,9 @@ impl Elaborator<'_> {
                 if reads.is_empty() {
                     self.warn(place, "this never changes, so nothing goes on here");
                 }
-                // Nets with real numbers begin with 0.
-                let is_number = |id: &SignalId| self.design.signal(*id).net == Some(NetKind::Real);
-                let has_numbers = is_real && !reads.is_empty() && reads.iter().all(is_number);
+                // Real numbers begin with 0, so the value at the start is known. See `State::arm`.
+                let is_number = |id: &SignalId| self.design.signal(*id).is_real;
+                let has_numbers = !reads.is_empty() && reads.iter().all(is_number);
                 let fill = if has_numbers { Fill::Zero } else { Fill::Unknown };
                 let last = self.signal(u64::from(width), fill, None, place)?;
                 self.term(site, Term::Edge { edge, value: id, last }, &reads);

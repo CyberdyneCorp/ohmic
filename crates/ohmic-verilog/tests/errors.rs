@@ -404,4 +404,13 @@ fn nets_with_real_numbers_follow_the_manual() {
     assert_eq!(numbers(connected), Ok("10;01;".into()));
     let nettype = "nettype real volt; volt v; assign v = 2.5; initial #1 $display(\"%g\", v);";
     assert_eq!(numbers(nettype), Ok("2.5;".into()));
+    // An event sees its expression change from what it is with 0. Icarus Verilog agrees from 1 ns on.
+    let events = "assign a = x; always @(1 - a) $display(\"%0t %g\", $time, a);\n\
+        always @(a > 0.5) $display(\"%0t any\", $time); always @(negedge (x > 0.5)) $display(\"%0t down\", $time);\n\
+        initial begin #1 x = 1; #1 x = 0; #1 x = 0.2; end";
+    let expected = ["1000 1", "1000 any", "2000 0", "2000 any", "2000 down", "3000 0.2"];
+    let found = numbers(events).unwrap();
+    let mut found: Vec<&str> = found.split_terminator(';').collect();
+    found.sort_unstable();
+    assert_eq!(found, expected);
 }
