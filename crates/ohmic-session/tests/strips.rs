@@ -183,6 +183,25 @@ fn a_ring_of_strips_has_an_operating_point() {
     }
 }
 
+/// A loop of wires leaves open how the current divides, but not the voltages.
+#[test]
+fn a_ring_of_strips_without_a_delay_works_over_time() {
+    let mut circuit = "V1 s 0 dc 1 sin(1 1 1g)\nRs s a 50\nRb b 0 50\nRc c 0 50\n".to_owned();
+    for (index, (near, far)) in [("a", "b"), ("b", "c"), ("c", "a")].iter().enumerate() {
+        circuit += &format!("A{index} %hd({near} 0) %hd({far} 0) %vd({near} 0) %vd({far} 0) m\n");
+    }
+    circuit += ".model m mlin()\n";
+    let table = run(&format!("{circuit}.tran 1p 0.25n"));
+    for name in ["v(a)", "v(b)", "v(c)"] {
+        assert_close(at(&table, name, 0.25e-9), 2.0 / 3.0, 1e-6);
+    }
+    for model in ["mlin()", "mlin(tranmodel=1)"] {
+        let circuit = circuit.replace("mlin()", model);
+        let table = run(&format!("{circuit}.hb 1g 3"));
+        assert_close(column(&table, "v(b)")[0], 1.0 / 3.0, 1e-6);
+    }
+}
+
 /// Everything at one temperature has the noise of the real part of its impedance.
 #[test]
 fn strips_in_equilibrium_have_thermal_noise() {
@@ -235,6 +254,9 @@ fn mistakes_are_named() {
         (ONE, "mlin(er=0.5)", "it is at least 1"),
         (ONE, "mlin(w=0)", "greater than zero"),
         (ONE, "mlin(t=-1u)", "must not be negative"),
+        // The formula of the impedance takes the power of a negative number here.
+        (ONE, "mlin(er=1.03)", "only for an effective permittivity above 1.021"),
+        (TWO, "cpmlin(er=1.03)", "only for an effective permittivity above 1.021"),
         (ONE, "tline(z=0)", "greater than zero"),
         (ONE, "tline(td=1n)", "no parameter `td`"),
         (TWO, "cpmlin(model=2)", "no formulas for two strips"),
@@ -247,6 +269,15 @@ fn mistakes_are_named() {
     let crossed = ONE.replace("%vd(a 0) %vd(b 0)", "%vd(b 0) %vd(a 0)");
     let found = load(&format!("{crossed}.model m tline()\n.op")).map(|_| ()).unwrap_err();
     assert!(found[0].contains("the same nodes in the same order"), "{found:?}");
+}
+
+/// In air there is nothing to disperse, and other formulas know light substrates.
+#[test]
+fn strips_on_light_substrates_have_an_impedance() {
+    for model in ["mlin(er=1)", "mlin(er=1.03 disp=3)", "mlin(er=1.05)"] {
+        let table = run(&format!("{ONE}.model m {model}\n.ac lin 3 1g 41g"));
+        assert!(column(&table, "v(b)").iter().all(|part| part.is_finite()), "{model}");
+    }
 }
 
 #[test]

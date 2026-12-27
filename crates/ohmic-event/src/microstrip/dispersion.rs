@@ -225,6 +225,12 @@ impl Powers {
             / (1.0 + 10.0 * sixth)
     }
 
+    /// Whether the formula has a value for a strip with this permittivity at rest.
+    /// `offset` only counts for substrates that slow the wave much more.
+    pub(super) fn cover(rest: f64) -> bool {
+        0.9408 * rest > 0.9603
+    }
+
     /// The impedance over that at rest, for these effective permittivities.
     pub(super) fn ratio(&self, effective: f64, rest: f64, rise: f64) -> f64 {
         let above = 0.9408 * effective.powf(rise) - 0.9603;

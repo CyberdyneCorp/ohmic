@@ -46,9 +46,19 @@ pub(crate) struct Line {
     exact: Option<Exact>,
 }
 
+/// Where time passes without a memory of it, a strip has this resistance for each
+/// henry, far too little to show. It divides the currents of a closed loop of strips
+/// as their inductances do while the circuit comes to rest.
+const LOOP: f64 = 100.0;
+
 /// Whether the memories have set numbers for this moment.
 const fn has_past(cx: &EvalContext<'_>) -> bool {
-    cx.transient && cx.time > 0.0 && !cx.drives.is_empty()
+    is_moving(cx) && !cx.drives.is_empty()
+}
+
+/// Whether time passes.
+const fn is_moving(cx: &EvalContext<'_>) -> bool {
+    cx.transient && cx.time > 0.0
 }
 
 /// A line with one conductor inside another one.
@@ -128,6 +138,10 @@ impl Thread {
                 let [first, second, own, wave, drop] = slots.map(|slot| cx.drives[slot.index()]);
                 let rows = [[1.0, -wave, -own, -drop], [-wave, 1.0, -drop, -own]];
                 (rows, [first, second])
+            }
+            _ if self.guide.is_some() && is_moving(cx) => {
+                let law = Telegraph { resistance: LOOP * self.law.inductance, ..self.law };
+                (law.rows(0.0).map(|row| row.map(|factor| factor.re)), [0.0; 2])
             }
             _ => (self.at_rest(), [0.0; 2]),
         }

@@ -6,9 +6,9 @@ use std::sync::Arc;
 use ohmic_base::SimResult;
 
 use super::coupled::CoupledLaw;
-use super::dispersion::Dispersion;
+use super::dispersion::{Dispersion, Powers};
 use super::open::OpenEnd;
-use super::{Microstrip, Mode, Pair, PairDispersion, StripLaw, Substrate};
+use super::{Microstrip, Mode, Pair, PairDispersion, Static, StripLaw, Substrate};
 use crate::params::Reader;
 
 /// `mlin` without its `tranmodel`.
@@ -30,10 +30,26 @@ fn single(reader: &mut Reader<'_>, length: f64) -> SimResult<Microstrip> {
     let dispersion = reader.choice("disp", Dispersion::ALL.map(Ok))?;
     let width = reader.positive("w", 1e-3)?;
     let strip = Microstrip::new((law, dispersion), substrate(reader)?, [width, length]);
-    if strip.strip.rest.is_real() {
-        return Ok(strip);
+    if !strip.strip.rest.is_real() {
+        return reader.error("the formulas give no impedance for strips of these sizes");
     }
-    reader.error("the formulas give no impedance for strips of these sizes")
+    if dispersion == Dispersion::Kirschning {
+        check_range(reader, strip.substrate.permittivity, strip.strip.rest)?;
+    }
+    Ok(strip)
+}
+
+/// Refuses strips on a substrate that slows waves too little for the impedance of
+/// Kirschning and Jansen.
+fn check_range(reader: &Reader<'_>, permittivity: f64, rest: Static) -> SimResult<()> {
+    if permittivity <= rest.effective || Powers::cover(rest.effective) {
+        return Ok(());
+    }
+    reader.error(format!(
+        "with `disp=0` the impedance of Kirschning and Jansen has a value only for an effective \
+         permittivity above 1.021, and this strip has {:.4}; use another `disp`",
+        rest.effective
+    ))
 }
 
 /// The even and the odd wave of `cpmlin` without its `tranmodel`.
@@ -58,8 +74,11 @@ pub(crate) fn pair(reader: &mut Reader<'_>) -> SimResult<[Mode; 2]> {
     let sizes =
         [reader.positive("w", 1e-3)?, reader.positive("s", 1e-3)?, reader.positive("l", 1.0)?];
     let pair = Arc::new(Pair::new((law, dispersion), substrate(reader)?, sizes));
-    if !pair.rest.iter().all(super::Static::is_real) {
+    if !pair.rest.iter().all(Static::is_real) {
         return reader.error("the formulas give no impedance for strips of these sizes");
+    }
+    if dispersion == PairDispersion::Kirschning {
+        check_range(reader, pair.substrate.permittivity, pair.alone)?;
     }
     Ok([0, 1].map(|index| Mode { pair: Arc::clone(&pair), index }))
 }
