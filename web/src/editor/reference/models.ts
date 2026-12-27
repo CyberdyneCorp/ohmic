@@ -1091,8 +1091,11 @@ export const CODE_MODELS: readonly ModelReference[] = [
   },
   {
     types: ["d_source"],
-    title: "Digital signals from a table",
-    parameters: read(`input_file source.txt File with the table`),
+    title: "Digital signals from a table or a value change dump",
+    parameters: read(`
+      input_file source.txt File with the table, or the VCD file
+      signals - Names to play from a VCD file, as in "bench.clk bench.d[3:0]"
+    `),
   },
   {
     types: ["adc_bridge"],

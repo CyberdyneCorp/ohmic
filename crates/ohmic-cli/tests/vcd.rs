@@ -108,3 +108,18 @@ fn what_does_not_fit_is_refused_before_the_run() {
         assert!(messages.contains(part), "{messages}");
     }
 }
+
+#[test]
+fn a_dump_plays_again_in_another_circuit() {
+    let (code, messages, first) = ohmic("vcd_first", HOLD, HOLD_DECK, &[]);
+    assert_eq!(code, 0, "{messages}");
+    let deck = "Again\nA1 [b1 b0] src\nR1 x 0 1k\n\
+                .model src d_source(input_file=\"own.v\" signals=\"n1.q\")\n.tran 1n 50n\n.end\n";
+    let (code, messages, again) = ohmic("vcd_again", &first, deck, &["--bus", "b[1:0]"]);
+    assert_eq!(code, 0, "{messages}");
+    assert_eq!(values(&again, "circuit.b"), values(&first, "n1.q"));
+    let wrong = deck.replace("n1.q", "n1.p");
+    let (code, messages, _) = ohmic("vcd_again", &first, &wrong, &["--bus", "b[1:0]"]);
+    assert_eq!(code, 2);
+    assert!(messages.contains("the file has no signal `n1.p`"), "{messages}");
+}
