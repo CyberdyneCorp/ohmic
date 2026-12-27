@@ -100,7 +100,11 @@ class Row {
     this.#range.addEventListener("focus", begin);
     this.#range.addEventListener("input", () => {
       const { slider } = this.#shown;
-      this.#session.slide(slider, writeNumber(valueAt(slider, Number(this.#range.value))), this.#gesture);
+      const text = writeNumber(valueAt(slider, Number(this.#range.value)));
+      // Whatever somebody typed before counts no longer, a mistake neither.
+      this.#complain(null);
+      this.#value.value = text;
+      this.#session.slide(slider, text, this.#gesture);
     });
     // `change` does not come when the slider is back where it began.
     for (const name of ["change", "pointerup", "pointercancel", "blur"]) {

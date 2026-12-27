@@ -194,6 +194,17 @@ test("an exact value stretches the range of its slider", () => {
   expect(editor.getDocument().sliders).toMatchObject([{ low: 33, high: 1e6 }]);
 });
 
+test("moving a slider ends a mistake in its field", () => {
+  addSlider();
+  const field = element.querySelector<HTMLInputElement>(".slider-value") as HTMLInputElement;
+  field.value = "abc";
+  field.dispatchEvent(new Event("change"));
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  slide(200);
+  expect([field.value, field.getAttribute("aria-invalid")]).toEqual(["3.3k", "false"]);
+  expect(element.querySelector(".slider-mistake")?.textContent).toBe("");
+});
+
 test("the range of a slider can be changed, and the slider removed", () => {
   addSlider();
   element.querySelector<HTMLElement>(".slider-more")?.click();
