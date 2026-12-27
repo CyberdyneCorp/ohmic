@@ -230,6 +230,12 @@ describe("files in the text", () => {
 });
 
 describe("numbers in the text", () => {
+  test("a number of another circuit comes with the files of that one", () => {
+    const [a, b] = ["a", "b"].map((name) => `\`\`\`verilog file=${name}.v\n// ${name}\n\`\`\`\n\`\`\`spice deck\nt\n.hdl "${name}.v"\n\`\`\`\n`);
+    const decks = readDecks(`${a}${b}1 V<!-- = top --> 2 V<!-- = circuit 1: top -->\n`);
+    expect(decks[1]?.claims.map(({ files }) => Object.keys(files))).toEqual([["b.v"], ["a.v"]]);
+  });
+
   const claims = (text: string) => readDecks(`\`\`\`spice deck\nt\n\`\`\`\n${text}`)[0]?.claims ?? [];
 
   test.each([

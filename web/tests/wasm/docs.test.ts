@@ -52,7 +52,7 @@ describe("netlists that the page can run", () => {
     if (!shown.some((line) => line.startsWith("error"))) expect(result.status).toBe("done");
     const changed = new Map([[netlist, result]]);
     for (const claim of claims) {
-      const own = changed.get(claim.netlist) ?? simulate(claim.netlist, { files });
+      const own = changed.get(claim.netlist) ?? simulate(claim.netlist, { files: claim.files });
       changed.set(claim.netlist, own);
       check(claim, own);
     }

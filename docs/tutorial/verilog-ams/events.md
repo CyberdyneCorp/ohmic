@@ -134,7 +134,7 @@ table.
 
 - Raise the disturbance `V2` in steps of 0.1 V. Its peaks go up and down by twice its amplitude. Once this is more
   than the hysteresis of 1 V, `out` flutters too.
-- Make `C1` of the modulator twice as large. The ripple halves to 53 mV<!-- = circuit 2: ripple with C1 out 0 200n -->, but the output follows the control more
+- Make `C1` of the modulator twice as large. The ripple halves to 54 mV<!-- = circuit 2: ripple with C1 out 0 200n -->, but the output follows the control more
   slowly. With ten times as much it never arrives before the control changes, and `ripple` measures the way there.
 - Set the control voltage to 1.2. What does the gate do, and why?
 
