@@ -9,8 +9,8 @@ use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ohmic_base::CancelToken;
-use ohmic_results::Table;
+use ohmic_base::{CancelToken, SimResult};
+use ohmic_results::{MemorySink, ResultSink, Run, Silent, Table, TableInfo};
 use ohmic_session::{
     AnalysisOutcome, BatchSettings, LoadContext, Loaded, NetlistFiles, PointOutcome, Session,
 };
@@ -464,8 +464,9 @@ fn harmonic_balance_takes_a_delay_and_nothing_else() {
     }
     let found = failure("", &deck.replace(".hb 1meg 5", ".pss 1meg 0 a 64 5"));
     assert!(found.contains("`absdelay`") && found.contains("`.hb` does"), "{found}");
-    let noise = ".pnoise v(a) 1meg 5 dec 1 1k 1k";
-    assert!(run("", &format!("{clock}.op")).len() == 1, "{noise}");
+    let noise = ".pnoise v(a) lin 1 1k 1k fund=1meg";
+    let found = failure("", &format!("{clock}{noise}"));
+    assert!(found.contains("`n1`") && found.contains("`cross`"), "{found}");
 }
 
 #[test]
@@ -639,4 +640,94 @@ fn models_that_remember_work_beside_digital_parts_and_lines() {
     assert_all(&passes(&table, "v(out)", 0.5, 1.0), &[4.6e-6], 5e-9);
     assert_all(&passes(&table, "v(b)", 0.5, -1.0), &[1.61e-6, 7.61e-6], 1e-8);
     assert_all(&passes(&table, "v(far)", 0.5, 1.0), &[1.7e-6, 7.7e-6], 2e-9);
+}
+
+#[test]
+fn currents_into_terminals_see_what_is_kept() {
+    #[derive(Default)]
+    struct Kept(MemorySink, Vec<(f64, Vec<f64>)>);
+    impl ResultSink for Kept {
+        fn begin(&mut self, info: &TableInfo) -> SimResult<()> {
+            self.0.begin(info)
+        }
+        fn row(&mut self, row: &[f64]) -> SimResult<()> {
+            self.0.row(row)
+        }
+        fn terminal_currents(&mut self, at: f64, currents: &[f64]) -> SimResult<()> {
+            self.1.push((at, currents.to_vec()));
+            Ok(())
+        }
+        fn end(&mut self) -> SimResult<()> {
+            self.0.end()
+        }
+    }
+    let own = module(
+        "integer n;",
+        "@(timer(1u, 1u)) n = n + 1;\nI(a, b) <+ 1m * transition(n, 0.3u, 0.2u);",
+    );
+    let files = Arc::new(Memory([(PathBuf::from("own.va"), own)].into()));
+    let context = LoadContext { files, terminal_currents: true, ..LoadContext::default() };
+    let text = "test\n.hdl own.va\n.model own m\nV1 a 0 1\nN1 a 0 own\n.tran 0.1u 5u\n.end\n";
+    let (session, _) = Session::parse_in("deck.cir".into(), text.to_owned(), &[], context);
+    let mut session = session.unwrap();
+    let terminals = &session.deck().circuit.detached.as_ref().unwrap().terminals;
+    let into =
+        terminals.iter().position(|terminal| terminal.element == "n1" && terminal.index == 0);
+    let into = into.unwrap();
+    let spec = session.analyses()[0].clone();
+    let (mut kept, cancel) = (Kept::default(), CancelToken::default());
+    let mut run = Run { sink: &mut kept, observer: &mut Silent, cancel: &cancel };
+    session.run(&spec, &mut run).unwrap();
+    let Kept(memory, currents) = kept;
+    let table = memory.into_tables().remove(0);
+    let source = column(&table, "i(v1)");
+    assert_eq!(source.len(), currents.len());
+    for (source, (_, all)) in source.iter().zip(&currents) {
+        assert_near(all[into], -source, 1e-9);
+    }
+    assert_near(last(&table, "i(v1)"), -4e-3, 1e-9);
+}
+
+/// Each point of a sweep begins anew, on any number of threads.
+#[test]
+fn points_of_a_batch_do_not_share_what_is_kept() {
+    let deck = ".param w=0.2\nV1 in 0 {w}\nN1 in out p\n.model p modulator\nR1 out 0 1k\n\
+                .step param w list 0.2 0.4 0.6 0.8\n.tran 0.2u 95u";
+    let points = run("", deck);
+    assert_eq!(points.len(), 4);
+    for (point, width) in points.iter().zip([0.2, 0.4, 0.6, 0.8]) {
+        let table = &point.analyses[0].tables[0];
+        assert_near(area(table, "v(out)", 10e-6, 90e-6), width * 80e-6, 1e-9);
+    }
+}
+
+/// A second run and a reload begin anew as well.
+#[test]
+fn a_run_leaves_nothing_behind() {
+    let own = module("integer n;", "@(timer(0, 1u)) n = n + 1;\nV(b) <+ n;");
+    let session = load(&own, "N1 0 b own\n.tran 0.1u 3.5u").0.unwrap();
+    let cancel = CancelToken::default();
+    let settings = BatchSettings::new(&cancel);
+    let [first, second] = [(); 2].map(|()| session.run_all(&settings).unwrap().remove(0));
+    let [first, second] =
+        [first, second].map(|mut point| point.analyses.remove(0).tables.remove(0));
+    assert_eq!(first.columns, second.columns);
+    assert_eq!(last(&first, "v(b)"), 4.0);
+}
+
+#[test]
+fn too_much_that_waits_stops_the_analysis() {
+    let own = module("integer n;", "@(timer(0, 1n)) n = !n;\nV(b) <+ transition(n, 1, 0.1n);");
+    let found = failure(&own, "N1 0 b own\n.tran 1u 1m");
+    assert!(found.contains("n1") && found.contains("transition"), "{found}");
+}
+
+#[test]
+fn a_default_transition_time_is_not_silently_ignored() {
+    let own = module("", "V(b) <+ transition(V(a) > 0.5);");
+    let found = problems(&format!("`default_transition 1n\n{own}"));
+    assert!(
+        found.len() == 1 && found[0].contains("`default_transition has no effect"),
+        "{found:?}"
+    );
 }

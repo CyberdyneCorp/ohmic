@@ -92,12 +92,12 @@ impl Edges {
 
     /// The first corner after a time, or infinity.
     pub(super) fn next_corner(&self, after: f64) -> f64 {
+        let is_ahead = |corner: &f64| *corner > after;
+        // They wait in the order of their times.
         let waiting = self.waiting.iter().filter(|change| change.has_corners);
-        let end = Some(self.edge).filter(|edge| edge.has_corners).map(|edge| edge.end);
-        let corners = waiting.map(|change| change.time).chain(end);
-        let mut corners = corners.filter(|corner| *corner > after);
-        let first = corners.next().unwrap_or(f64::INFINITY);
-        corners.fold(first, f64::min)
+        let next = waiting.map(|change| change.time).find(is_ahead);
+        let end = self.edge.has_corners.then_some(self.edge.end).filter(is_ahead);
+        next.unwrap_or(f64::INFINITY).min(end.unwrap_or(f64::INFINITY))
     }
 
     /// Takes the input at a point: its level, the delay, and the times of a rise and a
