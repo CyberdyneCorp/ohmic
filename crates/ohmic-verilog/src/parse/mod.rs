@@ -11,7 +11,7 @@ use ohmic_veriloga::{Place, Problem, code};
 
 use crate::limits::NESTING;
 use crate::problem::Checked;
-use crate::tree::{Module, Timescale, Word};
+use crate::tree::{Expr, Module, Timescale, Word};
 use words::{is_reserved, scale};
 
 /// What a file without `` `timescale `` counts in: 1 ns, with a precision of 1 ps. The standard leaves
@@ -204,6 +204,22 @@ impl Parser {
             list.push(item(self)?);
         }
         Ok(list)
+    }
+
+    /// Reads the labels of one item of a `case`, or none for its `default`, which stands there once.
+    fn labels(&mut self, has_default: &mut bool) -> Checked<Vec<Expr>> {
+        let place = self.place();
+        if !self.accept_word("default") {
+            let labels = self.list(Self::expression)?;
+            self.expect(":")?;
+            return Ok(labels);
+        }
+        self.accept(":");
+        if std::mem::replace(has_default, true) {
+            let message = "a `case` has one `default` at most";
+            return Err(Problem::error(code::SYNTAX, place, message).into());
+        }
+        Ok(Vec::new())
     }
 
     /// Runs `read` one level deeper, and fails if that is too deep.

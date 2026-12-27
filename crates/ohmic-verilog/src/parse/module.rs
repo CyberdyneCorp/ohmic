@@ -307,15 +307,9 @@ impl Parser {
             return Ok(Item::If { condition: value, yes, no });
         }
         let mut items = Vec::new();
+        let mut has_default = false;
         while !self.accept_word("endcase") {
-            let labels = if self.accept_word("default") {
-                self.accept(":");
-                Vec::new()
-            } else {
-                let labels = self.list(Self::expression)?;
-                self.expect(":")?;
-                labels
-            };
+            let labels = self.labels(&mut has_default)?;
             items.push((labels, self.generate_block()?));
         }
         Ok(Item::Case { value, items })

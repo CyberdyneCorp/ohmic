@@ -108,6 +108,13 @@ fn what_is_missing_is_named() {
 fn mistakes_have_a_place_and_a_reason() {
     for (text, code, part) in [
         ("initial q = 1;", "VA008", "no `q`"),
+        ("wire (strong0, pull1) a, b = 1;", "VA006", "`a` has a strength"),
+        (
+            "initial case (r) default: r = 1; 1: r = 0; default r = 0; endcase",
+            "VA006",
+            "one `default`",
+        ),
+        ("if (1) case (1) default: wire a; default: wire b; endcase", "VA006", "one `default`"),
         ("initial w = 1;", "VA010", "a net"),
         ("assign r = 1;", "VA010", "a variable"),
         ("reg r;", "VA009", "twice"),

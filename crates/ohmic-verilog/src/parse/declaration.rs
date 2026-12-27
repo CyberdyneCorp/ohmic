@@ -86,6 +86,12 @@ impl Parser {
         let kind = self.vector(kind)?;
         let delays = if is_net { self.delays()? } else { Vec::new() };
         let names = self.list(Self::declared)?;
+        if strengths.is_some()
+            && let Some(idle) = names.iter().find(|declared| declared.value.is_none())
+        {
+            let message = format!("`{}` has a strength, but no value", idle.name.text);
+            return Err(Problem::error(code::SYNTAX, idle.name.place, message).into());
+        }
         let strengths = strengths.unwrap_or(match kind.kind {
             Some(Kind::Net(NetKind::Supply(_))) => {
                 Strengths { zero: Strength::Supply, one: Strength::Supply }
