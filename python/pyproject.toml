@@ -1,0 +1,48 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "ohmic"
+description = "Simulate electronic circuits written as SPICE netlists"
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY.md", "licenses/**/*"]
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26"]
+dynamic = ["version"]
+keywords = ["spice", "circuit", "simulation", "electronics"]
+classifiers = [
+  # Nothing with this classifier can be uploaded to PyPI by mistake.
+  "Private :: Do Not Upload",
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Rust",
+  "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
+  "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+plot = ["matplotlib>=3.8"]
+
+[project.urls]
+Documentation = "https://cyberdynecorp.github.io/ohmic/docs/library/python/"
+Source = "https://github.com/CyberdyneCorp/ohmic"
+
+# `pip install --group test` or `uv sync` installs these.
+[dependency-groups]
+test = ["matplotlib>=3.8", "mypy>=1.18", "pytest>=8"]
+
+[tool.maturin]
+module-name = "ohmic._ohmic"
+python-source = "package"
+strip = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["error"]
+
+[tool.mypy]
+strict = true
+files = ["package", "tests"]

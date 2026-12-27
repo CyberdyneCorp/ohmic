@@ -1,0 +1,290 @@
+"""The compiled part of the package `ohmic`."""
+
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from os import PathLike
+from typing import Any, Literal, SupportsFloat, SupportsIndex, TypeAlias, final
+
+import numpy as np
+from numpy.typing import NDArray
+
+__all__ = ["Analysis", "Circuit", "Diagnostic", "Fourier", "Result", "Table", "__version__"]
+
+__version__: str
+
+# A number, or text with a SPICE suffix such as '4.7k'.
+_Number: TypeAlias = SupportsFloat | SupportsIndex | str
+_Path: TypeAlias = str | PathLike[str]
+_Dialect: TypeAlias = Literal["ngspice", "hspice", "pspice", "ltspice"]
+_Spacing: TypeAlias = Literal["dec", "oct", "lin"]
+_Progress: TypeAlias = Callable[[float], object]
+_Floats: TypeAlias = NDArray[np.float64]
+
+@final
+class Circuit:
+    """A circuit that was read from a netlist.
+
+    Circuit(text) reads the text of a netlist, and Circuit.open(path) a file. A circuit never
+    changes, so several threads can use it: with_values() and with_analyses() return new ones.
+
+    params gives values to .param statements, and dialect is ngspice, hspice, pspice or ltspice.
+    path is the name of the text in messages, and included files are looked for in its folder.
+    """
+    def __new__(
+        cls,
+        text: str,
+        *,
+        params: Mapping[str, _Number] | None = None,
+        dialect: _Dialect | None = None,
+        path: _Path | None = None,
+    ) -> Circuit: ...
+    @staticmethod
+    def open(
+        path: _Path,
+        *,
+        params: Mapping[str, _Number] | None = None,
+        dialect: _Dialect | None = None,
+    ) -> Circuit:
+        """Read the netlist in a file."""
+    @property
+    def title(self) -> str:
+        """The first line of the netlist."""
+    @property
+    def dialect(self) -> _Dialect:
+        """The program whose language the netlist is read in."""
+    @property
+    def analyses(self) -> tuple[str, ...]:
+        """The names of the analyses that the netlist asks for, such as 'tran'."""
+    @property
+    def parameters(self) -> dict[str, float]:
+        """The values of all .param statements. 'temper' is the temperature in degrees Celsius."""
+    @property
+    def diagnostics(self) -> tuple[Diagnostic, ...]:
+        """The warnings about the netlist."""
+    def with_values(
+        self, values: Mapping[str, _Number] | None = None, /, **named: _Number
+    ) -> Circuit:
+        """Return this circuit with other values.
+
+        A name such as 'r' is a .param, and everything computed from it follows. 'r2[r]' or
+        'x1.m1[w]' is a value of one device, which is faster, as the netlist is not compiled again.
+        """
+    def with_analyses(self, analyses: str | Iterable[str]) -> Circuit:
+        """Return this circuit with other analyses.
+
+        analyses is text such as '.tran 1u 1m', with one statement on each line, or a list of texts.
+        """
+    def run(
+        self,
+        analyses: str | Iterable[str] | None = None,
+        *,
+        signals: Iterable[str] | None = None,
+        progress: _Progress | None = None,
+        check: bool = True,
+    ) -> Result:
+        """Run analyses and return their results.
+
+        Without analyses, all of the netlist run. A name such as 'tran' chooses those of the netlist
+        with this name, and text such as '.tran 1u 1m' takes their place, one on each line.
+        'op' works for every netlist. For a netlist with .step, use sweep().
+
+        signals names the signals to keep; without it, all are kept. progress is called with the
+        part that is done, from 0 to 1, a few times each second. An exception from it stops the
+        run. If an analysis fails there is a SimulationError, or with check=False the result has
+        its message in error.
+        """
+    def sweep(
+        self,
+        values: Mapping[str, Iterable[_Number]] | Iterable[Mapping[str, _Number]] | None = None,
+        analyses: str | Iterable[str] | None = None,
+        *,
+        signals: Iterable[str] | None = None,
+        jobs: int = 0,
+        progress: _Progress | None = None,
+        check: bool = True,
+    ) -> list[Result]:
+        """Run analyses for many values, on several cores, and return a list of results.
+
+        values is a mapping such as {'r': [1e3, 2e3], 'c': [1e-9, 2e-9]}, for all combinations with
+        the first name varying fastest, or a list of mappings such as [{'r': 1e3, 'c': 1e-9}],
+        one for each result. Names are those of with_values(). The .step statements of the netlist
+        multiply the points, except for a parameter in values. Without values they are the sweep.
+
+        jobs is the number of threads, and 0 means one for each core. The rest is as for run().
+        """
+    def op(self) -> Analysis:
+        """Compute the operating point."""
+    def dc(self, source: str, start: _Number, stop: _Number, step: _Number) -> Analysis:
+        """Sweep the voltage or current of a source, or a resistor."""
+    def ac(self, spacing: _Spacing, points: int, start: _Number, stop: _Number) -> Analysis:
+        """Compute the response to small signals over frequency.
+
+        spacing is 'dec' or 'oct' with the points of each decade or octave, or 'lin' with all points.
+        """
+    def tran(
+        self,
+        step: _Number,
+        stop: _Number,
+        start: _Number | None = None,
+        max_step: _Number | None = None,
+        *,
+        uic: bool = False,
+    ) -> Analysis:
+        """Compute waveforms over time.
+
+        The arguments have the order of .tran. step is the interval of interest: the simulator chooses
+        its own steps, at most max_step. With uic=True it starts from the given initial conditions
+        in place of the operating point.
+        """
+    def noise(
+        self,
+        output: str,
+        source: str,
+        spacing: _Spacing,
+        points: int,
+        start: _Number,
+        stop: _Number,
+    ) -> Analysis:
+        """Compute the noise of an output such as 'v(out)' over frequency.
+
+        source is the input that inoise_spectrum refers to. The rest is as for ac().
+        """
+
+@final
+class Result:
+    """The results of one circuit: its analyses, by name or by number.
+
+    result['tran'] is the transient analysis, and result[0] the first analysis.
+    """
+    @property
+    def values(self) -> dict[str, float]:
+        """The values that differ from the circuit, such as {'r': 1000.0}."""
+    @property
+    def name(self) -> str | None:
+        """The title of an .alter block, or None."""
+    @property
+    def error(self) -> str | None:
+        """Why there are no analyses, or None."""
+    def __getitem__(self, key: str | int, /) -> Analysis: ...
+    def __iter__(self) -> Iterator[Analysis]: ...
+    def __len__(self) -> int: ...
+
+@final
+class Analysis:
+    """The results of one analysis: signals by name, measurements and more.
+
+    analysis['v(out)'] finds a signal as a Table does. Most analyses have one table, and a signal that is
+    in several has to be taken from one of tables.
+    """
+    @property
+    def name(self) -> str:
+        """The name of the statement, such as 'tran'."""
+    @property
+    def tables(self) -> dict[str, Table]:
+        """The tables by name, such as 'noise' and 'integrated noise'."""
+    @property
+    def measurements(self) -> dict[str, float]:
+        """The results of .meas by name. One without a value is nan, and a warning says why."""
+    @property
+    def fourier(self) -> tuple[Fourier, ...]:
+        """The results of .four, in the order of the netlist."""
+    @property
+    def messages(self) -> tuple[str, ...]:
+        """What the models of devices write, such as with $strobe in Verilog-A."""
+    @property
+    def error(self) -> str | None:
+        """Why the analysis stopped early, or None."""
+    @property
+    def scale(self) -> _Floats | None:
+        """The time, frequency or swept value that the signals depend on, or None for single values."""
+    def keys(self) -> list[str]:
+        """Return the names of the signals of all tables."""
+    def unit(self, signal: str) -> str:
+        """Return the unit of a signal, such as 'V', or an empty text if it has none."""
+    # Real or complex numbers, as the analysis has them.
+    def __getitem__(self, signal: str, /) -> NDArray[Any]: ...
+    def __contains__(self, signal: str, /) -> bool: ...
+    def __iter__(self) -> Iterator[str]: ...
+    def __len__(self) -> int: ...
+
+@final
+class Table:
+    """The signals of an analysis by name, as read-only arrays.
+
+    table['v(out)'] is an array with one value for each value of scale, or a single number (an array
+    without dimensions) if there is no scale. Results of small signals are complex. The case of names
+    does not matter, and they are those of .print: 'v(a,b)' is a difference, and 'vdb(out)',
+    'vm(out)' and 'vp(out)' are decibels, magnitude and phase in radians. '@m1[gm]' is a value
+    of a device, in results of op, dc and tran.
+    """
+    @property
+    def name(self) -> str:
+        """What the table holds, such as 'tran'. Some analyses have several, as noise has
+        'noise' and 'integrated noise'.
+        """
+    @property
+    def complete(self) -> bool:
+        """Whether the analysis reached its end."""
+    @property
+    def scale(self) -> _Floats | None:
+        """The time, frequency or swept value that the signals depend on, or None for single values."""
+    def keys(self) -> list[str]:
+        """Return the names of the signals. The scale comes first."""
+    def unit(self, signal: str) -> str:
+        """Return the unit of a signal, such as 'V', or an empty text if it has none."""
+    # Real or complex numbers, as the analysis has them.
+    def __getitem__(self, signal: str, /) -> NDArray[Any]: ...
+    def __contains__(self, signal: str, /) -> bool: ...
+    def __iter__(self) -> Iterator[str]: ...
+    def __len__(self) -> int: ...
+
+@final
+class Fourier:
+    """The harmonics of a signal from a .four statement."""
+    @property
+    def signal(self) -> str:
+        """The signal, such as 'v(out)'."""
+    @property
+    def frequency(self) -> float:
+        """The frequency of the fundamental in hertz."""
+    @property
+    def dc(self) -> float:
+        """The mean value."""
+    @property
+    def frequencies(self) -> _Floats:
+        """The frequencies of the harmonics in hertz, from the fundamental up."""
+    @property
+    def magnitudes(self) -> _Floats:
+        """The amplitudes, in the unit of the signal."""
+    @property
+    def phases(self) -> _Floats:
+        """The phases in degrees."""
+    @property
+    def thd(self) -> float | None:
+        """The total harmonic distortion in percent, or None without a fundamental."""
+
+@final
+class Diagnostic:
+    """A message about a place in a netlist."""
+    def __eq__(self, other: object, /) -> bool: ...
+    def __hash__(self) -> int: ...
+    @property
+    def severity(self) -> Literal["error", "warning"]:
+        """`error` or `warning`."""
+    @property
+    def code(self) -> str:
+        """A code that stays the same between versions, such as `E0202`."""
+    @property
+    def message(self) -> str:
+        """What is wrong."""
+    @property
+    def path(self) -> str:
+        """The file, or the name that the text was given."""
+    @property
+    def line(self) -> int:
+        """The line, from 1."""
+    @property
+    def column(self) -> int:
+        """The column, from 1."""
+    @property
+    def help(self) -> str | None:
+        """How to correct it, if that is known."""

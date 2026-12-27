@@ -1,0 +1,51 @@
+# The Python package has a workspace and a lock file of its own, so that
+# nothing in the workspace above needs Python.
+[workspace]
+
+[package]
+name = "ohmic-python"
+description = "Python interface of the circuit simulator Ohmic"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "_ohmic"
+crate-type = ["cdylib"]
+# Python loads this library. Its tests are in `tests`, most of them in Python.
+test = false
+doctest = false
+
+[dependencies]
+num-complex = "0.4"
+numpy = "0.30"
+ohmic-base = { path = "../crates/ohmic-base" }
+ohmic-circuit = { path = "../crates/ohmic-circuit" }
+ohmic-device = { path = "../crates/ohmic-device" }
+ohmic-results = { path = "../crates/ohmic-results" }
+ohmic-session = { path = "../crates/ohmic-session" }
+# One module for every Python from 3.11 on.
+pyo3 = { version = "0.30", features = ["abi3-py311"] }
+
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+too_many_lines = "warn"
+cognitive_complexity = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
