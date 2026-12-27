@@ -26,6 +26,7 @@ pub mod reference;
 mod settings;
 mod source;
 mod structure;
+pub mod text;
 mod token;
 mod trace;
 mod tree;
