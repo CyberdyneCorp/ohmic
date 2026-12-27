@@ -20,8 +20,10 @@ const DEEPEST: u32 = 12;
 /// A table begins at this share of the time in which nothing special happens.
 const BEGIN: f64 = 0.004;
 /// It begins at the latest and ends after these shares of the delay, for steps
-/// that are much shorter or much longer than that.
-const RANGE: [f64; 2] = [1e-6, 1e7];
+/// that are much shorter or much longer than that. A line of a few centimetres in
+/// an analysis of seconds has seen 1e11 delays, and a decade costs less than a
+/// millisecond.
+const RANGE: [f64; 2] = [1e-10, 1e15];
 
 /// An interval of time, and Chebyshev coefficients of `N` functions there.
 #[derive(Clone, Debug)]
@@ -201,6 +203,32 @@ mod tests {
     use super::super::law::Telegraph;
     use super::*;
 
+    /// A line that is short beside the analysis, or long beside its steps, still
+    /// finds its answers in the table.
+    #[test]
+    fn a_table_covers_short_and_long_analyses() {
+        for growth in [
+            Growth { skin: 1e-3, leak: 0.0, cutoff: 1e13 },
+            Growth { skin: 0.0, leak: 1.2e-13, cutoff: 1e13 },
+        ] {
+            let line = Telegraph {
+                resistance: 0.0,
+                inductance: 2.5e-9,
+                conductance: 0.0,
+                capacitance: 1e-12,
+                growth,
+            };
+            let waves = Waves::new(&line);
+            let table = Table::new(waves, waves.arrival(), 50e-12);
+            for t in [1e-19, 1e-3, 1.0, 1e4] {
+                let is_there = table.own_curve().cell(t).is_some();
+                assert!(is_there && table.far_curve().cell(t).is_some(), "{t} {growth:?}");
+                let exact = waves.own(t);
+                assert!((table.own(t) - exact).abs() <= 1e-7 * exact.abs(), "{t} {growth:?}");
+            }
+        }
+    }
+
     /// The table has the answers of the direct inversion, also outside its range.
     #[test]
     fn a_table_replaces_the_inversion() {
@@ -222,7 +250,7 @@ mod tests {
             let near = |found: f64, exact: f64, scale: f64| {
                 assert!((found - exact).abs() <= 1e-7 * scale, "{found} {exact} {growth:?}");
             };
-            for exponent in -20..=20 {
+            for exponent in -23..=34 {
                 let t = 5e-9 * 10.0_f64.powf(0.47 * f64::from(exponent));
                 let exact = waves.own(t);
                 near(table.own(t), exact, exact.abs());
