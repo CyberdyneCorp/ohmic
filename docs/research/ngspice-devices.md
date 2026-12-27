@@ -1,5 +1,7 @@
 # ngspice devices and extensions: inventory
 
+A record from December 2026, before the first code of Ohmic, and not updated since. The [plan](../plan.md) has the present state.
+
 Source: `<ref>/ngspice`, commit `69fd6d47` (2026-12-21, NEWS top entry "Ngspice-47", CMake reports 47+). Paths below are relative to that tree. RustSpice coverage is in the RustSpice audits, not here.
 
 How to read this document:

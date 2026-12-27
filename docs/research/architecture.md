@@ -1,5 +1,7 @@
 # Architecture proposal
 
+A record from December 2026, before the first code of Ohmic, and not updated since. The [plan](../plan.md) has the present state.
+
 Sources audited, read-only: RustSpice `c4bbb8b`, RustEDA `95662d0`, ngspice `69fd6d4`, Termite `5e58a69`.
 `RS/` = `<ref>/RustSpice/crates/`, `NG/` = `<ref>/ngspice/src/`, `TM/` = `<ref>/termite/`, `ED/` = `<ref>/RustEDA/apps/`.
 Crate names use the placeholder prefix `sim-`; the product name is an open user decision.
