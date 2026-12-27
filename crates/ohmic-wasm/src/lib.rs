@@ -26,8 +26,8 @@ mod sink;
 
 pub use compile::{Limits, Request};
 pub use event::{
-    AnalysisInfo, CheckReport, Column, Event, FourierReport, HarmonicReport, MeasurementReport,
-    Message, Place, TerminalInfo, VariableInfo,
+    AnalysisInfo, BusInfo, CheckReport, Column, Event, FourierReport, HarmonicReport,
+    MeasurementReport, Message, Opening, Place, TerminalInfo, VariableInfo,
 };
 pub use outline::{ElementText, HiddenElement, NodeText, Outline, outline};
 pub use run::{Host, simulate};

@@ -58,6 +58,15 @@ pub enum Event {
         outer_sweeps: usize,
         /// The columns.
         variables: Vec<VariableInfo>,
+        /// The vectors at the pins of Verilog modules.
+        buses: Vec<BusInfo>,
+    },
+    /// Digital nodes that begin or end to be open, the state `z`, before the next rows arrive.
+    Openings {
+        /// The number of the table.
+        table: usize,
+        /// The nodes.
+        nodes: Vec<Opening>,
     },
     /// More rows of a table.
     Rows {
@@ -111,6 +120,26 @@ pub enum Event {
         /// Requests that no table could satisfy.
         diagnostics: Vec<Message>,
     },
+}
+
+/// Columns that are the bits of one number.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct BusInfo {
+    /// Such as `x1.n1.result`.
+    pub name: String,
+    /// The numbers of the first and the last bit.
+    pub range: Option<(i64, i64)>,
+    /// The names of the columns, the highest bit first.
+    pub bits: Vec<String>,
+}
+
+/// When a digital node is open.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Opening {
+    /// The place of its column in the table.
+    pub column: usize,
+    /// The times at which it opens and closes in turn. They go on from the event before.
+    pub times: Vec<f64>,
 }
 
 /// A terminal of an element or subcircuit instance of the main circuit.
@@ -298,6 +327,7 @@ impl VariableInfo {
             Quantity::Voltage => "voltage",
             Quantity::Current => "current",
             Quantity::Logic => "logic",
+            Quantity::Number => "number",
             Quantity::Temperature => "temperature",
             Quantity::NoiseDensity => "noise-density",
             _ => "other",
