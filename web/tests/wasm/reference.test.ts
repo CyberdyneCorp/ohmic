@@ -40,6 +40,15 @@ const USERS: Record<string, string> = {
   ...{ climit: "A1 a a 0 o x", ilimit: "A1 a a 0 o x", pwl: "A1 a o x", hyst: "A1 a o x", slew: "A1 a o x" },
   ...{ multi_input_pwl: "A1 [a 0 a 0] (o 0) x", int: "A1 a o x", d_dt: "A1 a o x", delay: "A1 a o a x" },
   "delay delay": "A1 a o null x",
+  ...{ d_jkff: "A1 i j c null null o null x", d_srff: "A1 i j c null null o null x" },
+  ...{ d_tff: "A1 i j null null o null x", d_srlatch: "A1 i j c null null o null x" },
+  ...{ d_pullup: "A1 o x", d_pulldown: "A1 o x", d_open_c: "A1 i o x", d_open_e: "A1 i o x", d_fdiv: "A1 i o x" },
+  ...{ d_genlut: "A1 [i] [o] x", d_state: "A1 [i] c null [o] x", d_ram: "A1 [i] [o] [j] w [s] x" },
+  ...{ d_osc: "A1 a o x", d_pwm: "A1 a o x", d_to_real: "A1 i null o x", real_delay: "A1 i c o x" },
+  ...{ real_gain: "A1 i o x", real_to_v: "A1 i o x" },
+  ...{ astate: "A1 a o x", pwlts: "A1 o x", filesource: "A1 [o] x", xfer: "A1 a o x" },
+  ...{ table2d: "A1 a a o x\nR9 o 0 1", table3d: "A1 a a a o x\nR9 o 0 1", ota: "A1 (a 0) a x" },
+  ...{ potentiometer: "A1 a b 0 x\nR9 b 0 1", memristor: "A1 (a 0) x", sidiode: "A1 (a 0) x" },
   ...{ sine: "A1 a o x", triangle: "A1 a o x", square: "A1 a o x", oneshot: "A1 a null null o x" },
   ...{ aswitch: "A1 a (a 0) x", pswitch: "A1 (a 0) (a 0) x", zener: "A1 (a 0) x", core: "A1 (a 0) x" },
   ...{ lcouple: "A1 (a 0) (o 0) x\nR9 o 0 1", capacitoric: "A1 (a 0) x", capacitor: "A1 (a 0) x" },
@@ -64,6 +73,10 @@ const VALUES: Record<string, string> = {
   ...{ int_ic: "[0]", in_gain: "1", in_offset: "0", input_file: "x.txt", tnom: "27", tref: "27" },
   ...{ mode: "1", model: '"or"', log: "true", limit: "true", has_delay_cnt: "true" },
   ...{ pos_edge_trig: "true", retrig: "true", x: "[0 1]", y: "[0 1]" },
+  ...{ table_values: '"01"', state_file: "states.txt", div_factor: "3", high_cycles: "1", i_count: "1" },
+  ...{ reset_state: "0", select_value: "1", astate_no: "1", rinit: "3k", timescale: "2" },
+  ...{ table: "[1 1 0]", span: "3", offset: "1", amploffset: "1", amplscale: "1", timerelative: "true" },
+  ...{ amplstep: "true", r_i: "true", db: "true", rad: "true", noise_programmatic: "true" },
   ...{ pb: "0.8", ld: "1u", wd: "1u", xl: "1u", xw: "1u", tpg: "1", nlev: "2", qbm: "1", xcjc: "0.5", ic: "0", nsub: "1e15", version: "3.3" },
 };
 
@@ -74,6 +87,9 @@ const NEEDED: Record<string, string[]> = {
   limit: ["out_lower_limit=0", "out_upper_limit=1"],
   s_xfer: ["num_coeff=[1]", "den_coeff=[1 1]"],
   d_source: ["input_file=x.txt"],
+  ...{ d_lut: ['table_values="0111"'], d_genlut: ['table_values="01"'], d_state: ["state_file=states.txt"] },
+  ...{ pwlts: ["x_array=[0 1]", "y_array=[0 1]"], filesource: ["file=wave.txt"], xfer: ["table=[1 1 0]"] },
+  ...{ table2d: ["file=grid.txt"], table3d: ["file=cube.txt"] },
   pwl: ["x_array=[0 1]", "y_array=[0 1]"],
   multi_input_pwl: ["x=[0 1]", "y=[0 1]"],
   zener: ["v_breakdown=5"],
@@ -101,7 +117,10 @@ const TOGETHER: Record<string, Together[]> = {
   ...{ vdmos: POWER_MOSFET, vdmosn: POWER_MOSFET, vdmosp: POWER_MOSFET },
   ...{ nmos: MOSFET, pmos: MOSFET, d: DIODE, npn: BIPOLAR, pnp: BIPOLAR },
 };
-const FILES = { "x.txt": "0 0s\n" };
+const FILES = {
+  ...{ "x.txt": "0 0s\n", "states.txt": "0 0s 0 -> 0\n 1 -> 0\n", "wave.txt": "0 0\n1 1\n" },
+  ...{ "grid.txt": "2 2 0 1 0 1 1 2 3 4", "cube.txt": "2 2 2 0 1 0 1 0 1 1 2 3 4 5 6 7 8" },
+};
 
 describe("model parameters", () => {
   const cases = MODELS.flatMap(({ types, levels = [""], parameters }) => {

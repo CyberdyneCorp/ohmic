@@ -2,8 +2,11 @@
 //! evaluates.
 
 pub(crate) mod arithmetic;
+pub(crate) mod diode;
 pub(crate) mod dynamic;
+pub(crate) mod grid;
 pub(crate) mod memory;
 pub(crate) mod supply;
 pub(crate) mod switch;
+pub(crate) mod variable;
 pub(crate) mod zener;

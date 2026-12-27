@@ -1,0 +1,42 @@
+Dividers, open outputs, tables and state machines
+v1 z 0 0
+r1 z 0 1
+asrc1 [clk] clocks
+.model clocks d_source(input_file="clock.txt")
+a1 clk by2 two
+a2 clk by3 three
+a3 clk by5 five
+a4 clk by5b fiveb
+.model two d_fdiv(rise_delay=2n fall_delay=1n)
+.model three d_fdiv(div_factor=3)
+.model five d_fdiv(div_factor=5 high_cycles=3 i_count=4)
+.model fiveb d_fdiv(div_factor=5 high_cycles=2 i_count=8)
+asrc2 [a b] levels
+.model levels d_source(input_file="gates.txt")
+a5 a wired collector
+a6 b wired collector
+a7 wired up
+a8 a either emitter
+a9 b either emitter
+a10 either down
+.model collector d_open_c(open_delay=3n fall_delay=2n)
+.model emitter d_open_e(open_delay=3n rise_delay=2n)
+.model up d_pullup
+.model down d_pulldown
+a11 [a b] table lut
+a12 [~a b] [~t1 t2] tables
+.model lut d_lut(table_values="01X1" rise_delay=3n fall_delay=2n)
+.model tables d_genlut(table_values="0001x010" rise_delay=[3n 4n] fall_delay=[2n])
+asrc3 [d e f] slow
+.model slow d_source(input_file="delays.txt")
+a13 [d e f] [u1 u2 u3] delays
+.model delays d_genlut(table_values="011111110111111101111111" rise_delay=[3n 4n]
++                      fall_delay=[2n] input_delay=[5n 10n])
+asrc4 [up c r] steps
+.model steps d_source(input_file="machine.txt")
+a14 [up] c r [q0 q1] counter
+a15 [up] c null [p0 p1] free
+.model counter d_state(state_file="states.txt" clk_delay=2n reset_delay=3n reset_state=2)
+.model free d_state(state_file="states.txt")
+.tran 1n 600n
+.end

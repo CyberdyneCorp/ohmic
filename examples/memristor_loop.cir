@@ -1,0 +1,17 @@
+The pinched loop of a memristor
+* A voltage above 1.2 V moves the resistance, up when it is positive and down
+* when it is negative. Current against voltage is a loop that always passes
+* through zero, on a steeper line after each negative half.
+*
+* Sources: D. Biolek, M. Di Ventra and Y. V. Pershin, "Reliable SPICE
+* Simulations of Memristors, Memcapacitors and Meminductors", 2013.
+
+V1 a 0 sin(0 2 10)
+A1 %gd a 0 device
+.model device memristor(rmin=1k rmax=10k rinit=5k alpha=0 beta=5e5 vt=1.2)
+
+.tran 50u 300m
+* At 1 V on the way up the resistance is still low, and later it is at its end.
+.meas tran before find i(V1) when v(a)=1 rise=3
+.meas tran after  find i(V1) when v(a)=1 fall=3
+.end

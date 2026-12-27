@@ -791,6 +791,110 @@ export const CODE_MODELS: readonly ModelReference[] = [
       enable_delay 1n Delay from enable${STORAGE}`),
   },
   {
+    types: ["d_jkff", "d_tff", "d_srff"],
+    title: "JK, toggle and SR flip-flop",
+    parameters: read(`clk_delay 1n Delay from the clock${STORAGE}`),
+  },
+  {
+    types: ["d_srlatch"],
+    title: "SR latch",
+    parameters: read(`
+      sr_delay 1n Delay from s and r
+      enable_delay 1n Delay from enable${STORAGE}`),
+  },
+  { types: ["d_pullup", "d_pulldown"], title: "Weak 1 or 0 on a digital node", parameters: [] },
+  {
+    types: ["d_open_c"],
+    title: "Buffer with an open collector",
+    parameters: read(`
+      open_delay 1n Delay until the output lets go
+      fall_delay 1n Delay to 0
+      inertial_delay false Whether shorter pulses disappear
+    `),
+  },
+  {
+    types: ["d_open_e"],
+    title: "Buffer with an open emitter",
+    parameters: read(`
+      rise_delay 1n Delay to 1
+      open_delay 1n Delay until the output lets go
+      inertial_delay false Whether shorter pulses disappear
+    `),
+  },
+  {
+    types: ["d_fdiv"],
+    title: "Frequency divider",
+    parameters: read(`
+      div_factor 2 Periods of the input for one of the output
+      high_cycles 1 Periods of the input for which the output is 1
+      i_count 0 Edges counted at the start
+      rise_delay 1n Delay to 1
+      fall_delay 1n Delay to 0
+    `),
+  },
+  {
+    types: ["d_lut"],
+    title: "Table for one digital output",
+    parameters: read(`
+      table_values - Text with 0, 1 or X for each combination, the first input counting least; needed
+      rise_delay 1n Delay to 1
+      fall_delay 1n Delay to 0
+    `),
+  },
+  {
+    types: ["d_genlut"],
+    title: "Table for several digital outputs",
+    parameters: read(`
+      table_values - Text with 0, 1, X or Z for all combinations of the first output, then of the next; needed
+      rise_delay 1n Delay of each output to 1, as a list
+      fall_delay 1n Delay of each output to 0, as a list
+      input_delay 0 Further delay of each input, as a list
+    `),
+  },
+  {
+    types: ["d_state"],
+    title: "State machine from a file",
+    parameters: read(`
+      state_file state.txt File with the states
+      reset_state 0 State at the start and after a reset
+      clk_delay 1n Delay from the clock
+      reset_delay 1n Delay from the reset
+    `),
+  },
+  {
+    types: ["d_ram"],
+    title: "Memory with an address",
+    parameters: read(`
+      select_value 1 Number on the select lines at which it works
+      ic 2 Level of all bits at the start: 0, 1, or 2 for unknown
+      read_delay 100n Delay to the outputs
+    `),
+  },
+  {
+    types: ["d_osc"],
+    title: "Digital oscillator that an input tunes",
+    parameters: read(`
+      cntl_array [0,1] Inputs of the frequency table
+      freq_array [1meg,2meg] Frequencies for these inputs
+      duty_cycle 0.5 Share of the period in which it is 1
+      init_phase 0 Phase at the start in degrees
+      rise_delay 1n Delay to 1
+      fall_delay 1n Delay to 0
+    `),
+  },
+  {
+    types: ["d_pwm"],
+    title: "Digital pulses whose width an input sets",
+    parameters: read(`
+      cntl_array [-1,1] Inputs of the duty cycle table
+      dc_array [0,1] Duty cycles for these inputs
+      frequency 1meg Frequency
+      init_phase 0 Phase at the start in degrees
+      rise_delay 1n Delay to 1
+      fall_delay 1n Delay to 0
+    `),
+  },
+  {
     types: ["d_source"],
     title: "Digital signals from a table",
     parameters: read(`input_file source.txt File with the table`),
@@ -814,6 +918,41 @@ export const CODE_MODELS: readonly ModelReference[] = [
       out_undef - Voltage for unknown, halfway without it
       t_rise 1n Time from low to high
       t_fall 1n Time from high to low
+    `),
+  },
+  {
+    types: ["d_to_real"],
+    title: "From digital levels to real numbers",
+    parameters: read(`
+      zero 0 Number for 0
+      one 1 Number for 1
+      delay 1n Delay
+    `),
+  },
+  {
+    types: ["real_delay"],
+    title: "Real number held from clock to clock",
+    parameters: read(`
+      delay 1n Delay from the clock
+    `),
+  },
+  {
+    types: ["real_gain"],
+    title: "Amplifier for real numbers",
+    parameters: read(`
+      in_offset 0 Offset added to the input
+      gain 1 Gain
+      out_offset 0 Offset added to the output
+      delay 1n Delay
+      ic 0 Output at the start
+    `),
+  },
+  {
+    types: ["real_to_v"],
+    title: "From real numbers to voltages",
+    parameters: read(`
+      gain 1 Volts for each one of the number
+      transition_time 1n Time that a change takes
     `),
   },
   {
@@ -1039,6 +1178,121 @@ export const CODE_MODELS: readonly ModelReference[] = [
       rise_time 1n Time from low to high
       fall_delay 1n Delay to the fall
       fall_time 1n Time from high to low
+    `),
+  },
+  {
+    types: ["astate"],
+    title: "Input some time steps ago",
+    parameters: read(`
+      astate_no 1 Number of time steps, from 0 to 3
+    `),
+  },
+  {
+    types: ["pwlts"],
+    title: "Source of straight lines over time",
+    parameters: read(`
+      x_array - Times as a list, rising
+      y_array - Outputs at these times, as a list
+      input_domain 0.01 How far from a point the corner is rounded
+      fraction true Whether input_domain is a share of the shorter line
+      limit false Whether the output stays level beyond the ends
+    `),
+  },
+  {
+    types: ["filesource"],
+    title: "Waveforms from a file",
+    parameters: read(`
+      file filesource.txt File with a time and a value for each output in a line
+      timeoffset 0 Offset added to the time
+      timescale 1 Factor of the time
+      timerelative false Whether the file has the time since the line before
+      amplstep false Whether the output stays until the next time
+      amploffset 0 Offset of each output, as a list
+      amplscale 1 Factor of each output, as a list
+    `),
+  },
+  {
+    types: ["xfer"],
+    title: "Response from a table over frequency",
+    parameters: read(`
+      table - Frequency and a pair of numbers for each point, as a list
+      file - Touchstone file to use instead
+      r_i false Whether a pair is a real and an imaginary part
+      db true Whether the magnitude is in decibels
+      rad false Whether the phase is in radians
+      span 3 Numbers in a row
+      offset 1 Place of the pair in the row
+    `),
+  },
+  {
+    types: ["table2d"],
+    title: "Table with two inputs",
+    parameters: read(`
+      file 2D-table-model.txt File with the table
+      offset 0 Offset added to the output
+      gain 1 Factor of the table
+    `),
+  },
+  {
+    types: ["table3d"],
+    title: "Table with three inputs",
+    parameters: read(`
+      file 3D-table-model.txt File with the table
+      offset 0 Offset added to the output
+      gain 1 Factor of the table
+    `),
+  },
+  {
+    types: ["ota"],
+    title: "Transconductance amplifier with noise",
+    parameters: read(`
+      gm 1m Transconductance
+      rout 1e12 Output resistance
+      rin 1e12 Input resistance
+      en 0 Input voltage noise, in V per root of Hz
+      enk 0 Frequency below which its flicker noise dominates
+      in_noise 0 Input current noise, in A per root of Hz
+      ink 0 Frequency below which its flicker noise dominates
+      incm 0 Noise current from each input to ground, in A per root of Hz
+      incmk 0 Frequency below which its flicker noise dominates
+      noise_programmatic true Whether it makes noise
+    `),
+  },
+  {
+    types: ["potentiometer"],
+    title: "Potentiometer",
+    parameters: read(`
+      position 0.5 Place of the wiper, from 0 to 1
+      r 100k Resistance between the ends
+      log false Whether the part from r0 falls by equal factors
+      log_multiplier 1 Powers of ten that it falls by
+    `),
+  },
+  {
+    types: ["memristor"],
+    title: "Memristor",
+    parameters: read(`
+      rmin 10 Smallest resistance
+      rmax 10k Largest resistance
+      rinit 7k Resistance at the start
+      alpha 0 Ohms per volt and second below the threshold
+      beta 1 Ohms per volt and second beyond it
+      vt 0 Threshold voltage
+    `),
+  },
+  {
+    types: ["sidiode"],
+    title: "Diode of straight lines",
+    parameters: read(`
+      ron 1 Resistance when on
+      roff - Resistance when off; ron without it
+      vfwd 0 Voltage from which it is on
+      vrev - Breakdown voltage; none without it
+      rrev - Resistance in breakdown; ron without it
+      epsilon 0 Voltage over which it turns on
+      revepsilon 0 Voltage over which the breakdown begins
+      ilimit - Largest current
+      revilimit - Largest current in breakdown
     `),
   },
   {

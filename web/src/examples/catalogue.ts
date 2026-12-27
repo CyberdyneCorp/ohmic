@@ -44,6 +44,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["mixed_oscillator.cir", "A digital trigger, an inverter and a flip-flop around an analog RC."],
       ["envelope_detector.cir", "Code models make, modulate and rectify a carrier, and find its envelope."],
       ["saturating_choke.cir", "An inductor whose value falls with its current, and the energy in it by idt()."],
+      ["memristor_loop.cir", "A resistance that its voltage moves, and the pinched loop of its current."],
       ["saturating_transformer.cir", "Two windings on an iron core that saturates, from magnetic code models."],
     ],
   ],

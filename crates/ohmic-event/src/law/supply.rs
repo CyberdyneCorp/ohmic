@@ -1,10 +1,42 @@
-//! `ilimit`: an amplifier that draws its output current from its supplies.
+//! Amplifiers with a current at each port: `ilimit`, which draws it from its
+//! supplies, and `ota`.
 
 use ohmic_base::SimResult;
 
 use crate::cell::{At, Law, Rows};
 use crate::params::Reader;
 use crate::smooth::{Limited, Range, blend, limit, positive_part, round_off};
+
+/// `ota`: a transconductance with an input and an output resistance. The columns
+/// are the voltages of both ports, and the rows their currents.
+#[derive(Clone, Debug)]
+pub(crate) struct Transconductor {
+    pub(crate) gain: f64,
+    input: f64,
+    output: f64,
+}
+
+impl Transconductor {
+    pub(crate) fn read(reader: &mut Reader<'_>) -> SimResult<Self> {
+        Ok(Self {
+            gain: reader.positive("gm", 1e-3)?,
+            input: 1.0 / reader.positive("rin", 1e12)?,
+            output: 1.0 / reader.positive("rout", 1e12)?,
+        })
+    }
+}
+
+impl Law for Transconductor {
+    fn eval(&self, at: &At<'_>, out: &mut Rows<'_>) {
+        let (input, output) = (at.columns[0], at.columns[1]);
+        out.value(0, self.input * input);
+        out.slope(0, 0, self.input);
+        // A positive input draws current out of the first node of the output.
+        out.value(1, self.gain * input + self.output * output);
+        out.slope(1, 0, self.gain);
+        out.slope(1, 1, self.output);
+    }
+}
 
 /// The columns are the input and the voltages of the positive supply, the
 /// negative supply and the output. The rows are the currents into the last three.

@@ -31,24 +31,28 @@ A5 [a ~b]  pulse gate
 | --- | --- |
 | `a` | One node |
 | `[a b c]` | A list, for ports that take several nodes |
-| `~a` | A digital node, inverted |
+| `~a` | A digital node, inverted; for a real number, its negative |
 | `null` | A port left open, where the table allows it |
 | `%v a`, `%vd(a b)` | The voltage of a node, or between two |
 | `%i a`, `%id(a b)` | A current from the node through the device to ground, or to the second node |
 | `%vnam v1` | An input that reads the current of a voltage source |
 | `%g a`, `%gd(a b)` | A port that reads the voltage to ground, or between two nodes, and sets the current there |
 | `%h a`, `%hd(a b)` | A port that reads the current and sets the voltage |
+| `%real a` | A node with a [real number](#real-numbers); the ports that take one need no `%` |
 
 A `%` applies up to the end of its port. Without one, digital ports use digital nodes and analog ports use
 voltages; where the tables name another type, that one is the default.
 
 A subcircuit with a multiplier, as in `X1 a cell m=2`, cannot contain a port of the types `%i`, `%id`, `%g`, `%gd`,
 `%h` or `%hd`. This is an error, since the current would have to be multiplied. It leaves out `aswitch`, `pswitch`,
-`ilimit`, `zener`, `lcouple`, `core`, `capacitoric` and `inductoric`, which always have such a port. Write several `X`
-elements instead.
+`ilimit`, `ota`, `zener`, `sidiode`, `potentiometer`, `memristor`, `lcouple`, `core`, `capacitoric` and `inductoric`,
+which always have such a port. Write several `X` elements instead.
 
 A node is digital or analog, never both. To connect the two sides use an `adc_bridge` or `dac_bridge`.
 Expressions cannot read digital nodes.
+
+Files that a model names are searched beside the netlist, like included ones. Most models keep a copy of their own, so what
+they read of the same files beyond the first time may be 1 GiB in all, and 32 MiB in a web page or on a server.
 
 ## Digital nodes
 
@@ -67,14 +71,26 @@ are two rows with the same time. `.meas` works with `val=0.5` or, to skip unknow
 | `d_and`, `d_nand`, `d_or`, `d_nor`, `d_xor`, `d_xnor` | [in], out | `inertial_delay` |
 | `d_tristate` | in, enable, out | `inertial_delay` |
 | `d_dff` | data, clk, set, reset, out, inverted out | `ic`: 0, 1, or 2 for unknown |
+| `d_tff` | t, clk, set, reset, out, inverted out | `ic`. With 1 at `t` the clock inverts it |
+| `d_jkff`, `d_srff` | j, k or s, r, then clk, set, reset, out, inverted out | `ic` |
 | `d_dlatch` | data, enable, set, reset, out, inverted out | `ic` |
+| `d_srlatch` | s, r, enable, set, reset, out, inverted out | `ic` |
+| `d_open_c`, `d_open_e` | in, out | Drives only 0, or only 1, and otherwise lets go. `inertial_delay` |
+| `d_pullup`, `d_pulldown` | out | A resistive 1 or 0, which any strong output overrides |
+| `d_fdiv` | in, out | `div_factor` 2 clocks for one period, `high_cycles` 1 of them high, `i_count` 0 edges at the start |
+| `d_lut` | [in], out | `table_values`: a letter for each combination, as in `"0110"` |
+| `d_genlut` | [in], [out] | The same for several outputs, one after the other |
+| `d_state` | [in], clk, reset, [out] | `state_file`, `reset_state` 0 |
+| `d_ram` | [data in], [data out], [address], write enable, [select] | `select_value` 1, `ic` 2 |
 | `d_source` | [out] | `input_file`: name of a table |
+| `d_osc` | cntl_in, out | A clock that a voltage tunes, with `duty_cycle` and `init_phase` in degrees |
+| `d_pwm` | cntl_in, out | A clock of a fixed `frequency` whose duty cycle a voltage sets |
 
-The set, reset and output ports of `d_dff` and `d_dlatch` can be `null`.
+Set, reset and the outputs of flip-flops and latches can be `null`, as can the inputs and the reset of `d_state`.
 
 All delays are 1 ns unless given, and at least 1 ps. Gates have `rise_delay` and `fall_delay`, a tristate buffer
-has `delay`. Flip-flops and latches add these to `clk_delay`, `data_delay`, `enable_delay`, `set_delay` or
-`reset_delay`, depending on what caused the change. With `inertial_delay=true` a pulse shorter than the delay
+has `delay`, and an open output `open_delay` for letting go. Flip-flops and latches add these to `clk_delay`,
+`data_delay`, `sr_delay`, `enable_delay`, `set_delay` or `reset_delay`, depending on what caused the change. With `inertial_delay=true` a pulse shorter than the delay
 disappears, and one exactly as long as the delay passes; otherwise all pulses pass.
 
 A `d_source` file has one line per time, with a state for each output. The path is relative to the netlist.
@@ -88,6 +104,53 @@ A `d_source` file has one line per time, with a state for each output. The path 
 
 The letters are `s`, `r`, `z` and `u` for the four strengths.
 
+### Tables, state machines and memories
+
+- In `d_lut` and `d_genlut` the first input counts least: the letters stand for `00`, `10`, `01`, `11` of two inputs.
+  `X` is an unknown level and, in `d_genlut`, `Z` an output that does not drive. An input that is not known makes the
+  output unknown. A table has up to 20 inputs. `d_genlut` takes lists for `rise_delay`, `fall_delay` and `input_delay`,
+  one value for each output or input; the last one also holds for those that are missing.
+- A `state_file` starts each state with its number, the states of all outputs, and the first way out: the inputs and,
+  after a word such as `->`, the next state. Lines with further ways out have only the inputs and the next state. `x`
+  fits any level. When no way fits, the state stays.
+
+  ```text
+  * state  outputs  input    next
+  0        0s 0s    0     -> 0
+                    1     -> 1
+  1        1s 0s    x     -> 0
+  ```
+
+- A `d_ram` works while the number on its select lines, the first one counting least, is `select_value`; otherwise its
+  outputs let go. It writes while the write enable is 1 and shows what it holds after `read_delay`, 100 ns. An address
+  that is not known gives unknown data. `ic` is the content at the start: 0, 1, or 2 for unknown. A memory has up to
+  2^24 bits, and all of a netlist together 2^26.
+
+### Digital clocks
+
+`d_osc` follows its input through `cntl_array` and `freq_array`, as the [analog oscillators](#oscillators-and-pulses) do,
+and `d_pwm` through `cntl_array` and `dc_array`. In each period the output is 0 first and then 1 for the duty cycle.
+
+```spice deck
+Pulse width modulation and a clock divider
+V1 in 0 sin(0.5 0.3 5k)
+A1 in     pwm    modulator
+A2 [pwm]  [out]  driver
+R1 out filtered 2k
+C1 filtered 0 10n
+V2 tune 0 0.5
+A3 tune   clock  oscillator
+A4 clock  third  divider
+.model modulator  d_pwm(frequency=1meg cntl_array=[0 1] dc_array=[0 1])
+.model driver     dac_bridge(out_low=0 out_high=3)
+.model oscillator d_osc(cntl_array=[0 1] freq_array=[1meg 3meg])
+.model divider    d_fdiv(div_factor=3)
+.tran 20n 400u
+.meas tran mean avg v(filtered) from=200u to=400u
+.meas tran period trig v(third) val=0.5 rise=2 targ v(third) val=0.5 rise=3
+.end
+```
+
 ## Bridges
 
 | Model | Ports | Parameters |
@@ -97,13 +160,32 @@ The letters are `s`, `r`, `z` and `u` for the four strengths.
 
 - An `adc_bridge` gives 0 at or below `in_low`, 1 at or above `in_high`, and unknown in between. With `in_low`
   above `in_high` it has hysteresis: 1 from `in_low` up, 0 from `in_high` down, and no change in between.
+- An `adc_bridge` with one input and several outputs, up to 32, gives a number. It divides the range from `in_low` to
+  `in_high` into equal parts, and the first output counts most. A fast input passes through every number.
 - A `dac_bridge` moves in a straight line, at the slope that takes it from one end to the other within `t_rise` or
   `t_fall`. With several inputs and one output it converts a number whose first input counts most.
+
+### Real numbers
+
+Between these models a node carries a number instead of a level. It costs no analog time steps, like a level. When
+several outputs share such a node, their numbers add up, and `~` at a port changes the sign.
+
+| Model | Ports | Output |
+| --- | --- | --- |
+| `d_to_real` | in, enable, out | `zero` or `one`, half way between them for an unknown level, and 0 unless `enable` is 1. `enable` can be `null` |
+| `real_delay` | in, clk, out | The input at the last rising clock, and 0 before the first one |
+| `real_gain` | in, out | `gain * (in + in_offset) + out_offset`, and `ic` at the start |
+| `real_to_v` | in, out | A voltage or current, `gain` times the number. It takes `transition_time` for each change |
+
+The first three have a `delay` of 1 ns. A node has a level or a number, never both. In results it is `v(name)` too, and
+the commands `eprint`, `edisplay` and `eprvcd` of a [script](scripts.md) show it.
 
 ## Analog models
 
 Inputs take `%v`, `%vd`, `%i`, `%id` or `%vnam`, and outputs `%v`, `%vd`, `%i` or `%id`, unless a type is named.
-All models work in every analysis. For small signals each has the slope that it has at the operating point.
+All models work in every analysis, with two exceptions: `xfer` has no `.tran`, and [periodic steady
+states](analyses.md#periodic-steady-state) refuse those that remember the past. For small signals each has the slope that
+it has at the operating point.
 
 ### Arithmetic
 
@@ -117,9 +199,14 @@ All models work in every analysis. For small signals each has the slope that it 
 | `climit` | in, cntl_upper, cntl_lower, out | The same between `cntl_lower + lower_delta` and `cntl_upper - upper_delta` |
 | `pwl` | in, out | Straight lines through the points `x_array` and `y_array`, with corners rounded within `input_domain`. Beyond the ends the last line goes on, or stays level with `limit=true` |
 | `multi_input_pwl` | [in] `%vd`, out `%vd` | A table `x`, `y` for the smallest input with `model="and"`, or the largest with `"or"`. `"nand"` and `"nor"` read the values of `y` from the last to the first |
+| `table2d` | inx, iny, out `%i` | `gain` times a value from a [table](#tables-and-waveforms-in-files), plus `offset` |
+| `table3d` | inx, iny, inz, out `%i` | The same with three inputs |
 
 With `fraction=true` a range is a share: of the distance between the limits, of `den_lower_limit`, or of the shorter
 line at a corner. This is the default for `pwl`, `hyst` and `core`.
+
+Between the points of `table2d` and `table3d` the output is linear along each axis, and its derivatives are those of just
+this function. Beyond the ends of an axis it stays level.
 
 `gain` can make noise. `noise_voltage` is added to a voltage output and `noise_current` flows into the input, both
 per square root of a hertz. Their power grows by `1 + (noise_corner / f)^noise_exponent` towards low frequencies.
@@ -134,6 +221,8 @@ per square root of a hertz. Their power grows by `1 + (noise_corner / f)^noise_e
 | `d_dt` | in, out | `gain` times the rate of change, plus `out_offset`, between such limits |
 | `s_xfer` | in, out | `gain * (in + in_offset)` times the ratio of two polynomials in `s` |
 | `delay` | in, out, cntrl | The input `delay` seconds ago |
+| `astate` | in, out | The input `astate_no` time steps ago, from 0 to 3. For small signals it is the input |
+| `xfer` | in, out | The input times a response from a table over frequency |
 
 - `s_xfer` takes `num_coeff=[...]` and `den_coeff=[...]`, highest power first. `s` is divided by
   `denormalized_freq`, in radians per second.
@@ -144,8 +233,51 @@ per square root of a hertz. Their power grows by `1 + (noise_corner / f)^noise_e
 - A `delay` with `has_delay_cnt=true` goes from `delmin` to `delmax` while `cntrl` goes from 0 to 1. Without `delmax`
   it takes the stop time of `.tran`, or of the `tran` that a [script](scripts.md) runs; `.op` and `.dc` need neither.
   Without `has_delay_cnt` the port `cntrl` can be left out. `.pz` rejects a `delay`.
+- `xfer` takes rows of a frequency and a pair of numbers, from the list `table` or the Touchstone file `file`. A pair is a
+  magnitude in decibels and a phase in degrees. `db=false` takes the magnitude itself, `rad=true` radians, and `r_i=true`
+  a real and an imaginary part; a file says this itself, with the unit of its frequency. In files with more columns,
+  `span` is the length of a row and `offset` the place of the pair in it. Between two rows the real and the imaginary
+  part follow straight lines. Below the first row and above the last one they stay. An operating point uses the real part at
+  0 Hz. `.tran` and periodic steady states are an error, as such a table does not say what happens in time.
 - `d_dt` can ring from step to step after a sharp bend of its input, as the current of a capacitor does.
   `.options method=gear` stops that.
+
+### Tables and waveforms in files
+
+| Model | Ports | Output |
+| --- | --- | --- |
+| `pwlts` | out | Straight lines through times `x_array` and values `y_array`, rounded like `pwl`. Beyond the ends the last line goes on, or stays level with `limit=true` |
+| `filesource` | [out] | A waveform for each output from `file` |
+
+A `filesource` file has a time and a value for each output in a line. `#` and `;` begin a comment.
+
+```text
+# time  first  second
+0       0      1
+1u      0.5    1      ; and so on
+2u      -0.2   0
+```
+
+`timerelative=true` takes the time since the line before. `timescale` and `timeoffset` apply to the time, and the lists
+`amplscale` and `amploffset` to each output. The output follows straight lines, or stays until the next time with
+`amplstep=true`. Before the first time and after the last one it stays at the first and the last value. A file
+has up to 2^21 numbers.
+
+The file of `table2d` has the number of columns, the number of rows, the positions of the columns, those of the rows, and
+then the values row by row. Positions rise. Lines that begin with `*` are comments. That of `table3d` has three sizes and three
+lists of positions, and then such a table for each position of `inz`. A table has up to 2^22 values. Models that name
+the same file share it.
+
+```text
+* columns and rows
+3 2
+* inx, then iny
+0 1 2
+0 5
+* values
+0 1 2
+0 3 6
+```
 
 ### Oscillators and pulses
 
@@ -170,11 +302,24 @@ waits for a falling clock. With `retrig=true` a clock edge during the pulse star
 | `aswitch` | cntl_in, out `%gd` | A resistor from `r_off` at `cntl_off` to `r_on` at `cntl_on`. The resistance changes by equal factors, or in a straight line with `log=false`. It goes on beyond both ends unless `limit=true` |
 | `pswitch` | cntl_in `%gd` or `%g`, out `%gd` | The same on a smooth curve that ends at both ends, with an input resistance `r_cntl_in` |
 | `ilimit` | in, pos_pwr, neg_pwr, out `%g` or `%gd` | An amplifier. Its output stays between the two supplies, has the resistance `r_out_source` or `r_out_sink`, gives at most `i_limit_source` or takes `i_limit_sink`, and draws this current from the supply. The supplies can be `null` |
+| `ota` | inp `%gd`, out `%g` or `%gd` | A transconductance `gm` with the resistances `rin` and `rout`. A positive input draws current out of the first node of the output |
 | `zener` | z `%gd` | A diode with the breakdown voltage `v_breakdown` |
+| `sidiode` | ds `%gd` | A diode of straight lines: the resistance `roff`, `ron` from `vfwd` up, and `rrev` beyond the breakdown at `vrev` |
+| `potentiometer` | r0, wiper, r1, all `%g` | The resistance `r`, of which the share `position` lies between r0 and the wiper. With `log=true` that part is `r * 10^(-position * log_multiplier)` |
+| `memristor` | memris `%gd` | A resistance between `rmin` and `rmax` that its voltage moves |
 | `lcouple` | l `%hd` or `%h`, mmf_out `%hd` | A winding with `num_turns`. The voltage at `mmf_out` is the magnetomotive force, and the current there the flux |
 | `core` | mc `%gd` or `%g` | A piece of iron between two such nodes: a table `h_array`, `b_array` with `area` and `length`, or with `mode=2` the curve of `hyst` |
 | `capacitoric`, `inductoric` | cap `%hd`, ind `%gd` | `c` or `l`, which holds `ic` at the operating point |
 | `cmeter`, `lmeter` | in, out | The sum of all capacitors at a node, or the inductance of all inductors there in parallel, times `gain` |
+
+- An `ota` makes noise: `en` is a voltage at its input, `in_noise` a current through it, and `incm` a current from each of
+  its nodes to ground, all per square root of a hertz. The power of each grows by `1 + corner / f` towards low
+  frequencies, with the corners `enk`, `ink` and `incmk`. `noise_programmatic=false` turns it off.
+- In a `sidiode` the slope changes within `epsilon` above `vfwd` and within `revepsilon` beyond `vrev`. The currents bend
+  towards `ilimit` and `revilimit` without a jump in the slope. Without `roff` or `rrev` the resistance is `ron`.
+- A `memristor` starts with `rinit`, also for `.dc` and small signals. A positive voltage raises the resistance by `alpha`
+  ohms per volt and second up to the threshold `vt` and by `beta` beyond it, a negative one lowers it. The model is that of
+  D. Biolek, M. Di Ventra and Y. V. Pershin (Radioengineering 22, 2013).
 
 `cmeter` and `lmeter` count capacitors and inductors, also behind voltage sources of 0 V, before the analysis starts.
 They see what the simulation uses: the value with its model, `scale`, `m` and the temperature. They do not follow a
@@ -198,8 +343,8 @@ R2 out 0 100
 
 ## Timing
 
-Analog time steps end where the output of a `dac_bridge`, `square`, `triangle` or `oneshot` has a corner, where one comes
-out of a `delay`, and where an `int` reaches its limit. The time at which an input
+Analog time steps end where the output of a `dac_bridge`, `real_to_v`, `pwlts`, `filesource`, `square`, `triangle` or
+`oneshot` has a corner, where one comes out of a `delay`, and where an `int` or a `memristor` reaches its limit. The time at which an input
 passes a threshold is found inside the step, so it does not depend on the step size beyond the accuracy of the
 waveform itself. Digital events that reach no bridge cost no analog steps.
 

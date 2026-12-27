@@ -13,8 +13,9 @@ impl Compiled {
         let show = |connection: &Connection| {
             let name = |node: &Unknown| self.node_name(*node).to_owned();
             match connection {
-                Connection::Digital { node, inverted: true } => format!("~{}", name(node)),
-                Connection::Digital { node, .. } => name(node),
+                Connection::Digital { node, inverted } | Connection::Real { node, inverted } => {
+                    format!("{}{}", if *inverted { "~" } else { "" }, name(node))
+                }
                 Connection::Voltage([a, b]) => format!("v({},{})", name(a), name(b)),
                 Connection::Current([a, b]) => format!("i({},{})", name(a), name(b)),
                 Connection::Branch(_) => "branch".to_owned(),
@@ -36,6 +37,9 @@ const MODELS: &str = ".model and d_and(rise_delay=1n input_load=1p)
 .model sw aswitch
 .model wind lcouple
 .model shot oneshot
+.model amount real_gain
+.model convert d_to_real
+.model apply real_to_v
 ";
 
 #[test]
@@ -52,6 +56,9 @@ A7 a %g null null %gd a b amp
 A8 a (a b) sw
 A9 %h a %hd b c wind
 A10 %vd a b null %i c %id b 0 shot
+A11 ~x %real y amount
+A12 d null x convert
+A13 y %vd b 0 apply
 R1 o b 1
 "
     ));
@@ -64,6 +71,9 @@ R1 o b 1
     assert_eq!(compiled.ports("a7"), "v(a,0) |  |  | g(a,b)");
     assert_eq!(compiled.ports("a8"), "v(a,0) | g(a,b)");
     assert_eq!(compiled.ports("a9"), "h(a,0) | h(b,c)");
+    assert_eq!(compiled.ports("a11"), "~x | y");
+    assert_eq!(compiled.ports("a12"), "d |  | x");
+    assert_eq!(compiled.ports("a13"), "y | v(b,0)");
     assert_eq!(compiled.ports("a10"), "v(a,b) |  | i(c,0) | i(b,0)");
 }
 
@@ -108,6 +118,10 @@ fn mistakes_are_located() {
         ("A1 a 0 %v b 0 wind", "E0609", "%v"),
         ("X1 a cell m=2\n.subckt cell x\nA1 x (x 0) sw\n.ends", "E0613", "A1 x (x 0) sw"),
         ("A1", "E0602", "A1"),
+        ("A1 d null x convert\nA2 [x e] q and", "E0609", "x"),
+        ("A1 d null x convert\nR1 x 0 1", "E0609", "x"),
+        ("A1 %d x y amount", "E0609", "%d"),
+        ("A1 x 0 amount", "E0609", "0"),
         ("A1 [d e] q bad\n.model bad d_nothing", "E0607", "d_nothing"),
     ] {
         let found = problems(&format!("{MODELS}V1 a 0 1\n{line}\n"));

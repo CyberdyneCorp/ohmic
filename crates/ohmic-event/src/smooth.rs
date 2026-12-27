@@ -208,6 +208,18 @@ impl Curve {
         Self::new(&x, &y, Corners::Sharp, flat)
     }
 
+    /// The position of the first point.
+    pub(crate) fn start(&self) -> f64 {
+        self.points[0][0]
+    }
+
+    /// The first place after `x` where the slope changes or begins to.
+    pub(crate) fn next_corner(&self, x: f64) -> Option<f64> {
+        let index = self.points.partition_point(|[at, _, width]| at + width <= x);
+        let [at, _, width] = self.points.get(index)?;
+        [at - width, at + width].into_iter().find(|&corner| corner > x)
+    }
+
     /// The value at `x` and the slope there.
     pub(crate) fn at(&self, x: f64) -> (f64, f64) {
         // The first point whose corner, or the line before it, contains `x`.
@@ -284,6 +296,10 @@ mod tests {
         assert_close(flat.at(1.0).0, 1.05);
         assert_close(flat.at(3.0).0, 4.8);
         assert_close(flat.at(9.0).0, 5.0);
+        assert_eq!([-1.0, 0.0, 1.0, 3.0].map(|x| sharp.next_corner(x)), {
+            [Some(0.0), Some(1.0), Some(3.0), None]
+        });
+        assert_eq!([0.0, 0.5, 1.0].map(|x| flat.next_corner(x)), [Some(0.2), Some(0.8), Some(1.2)]);
         for x in [-0.3, -0.1, 0.1, 0.5, 0.9, 1.1, 2.0, 2.7, 3.3, 3.5] {
             assert_close(slope(|x| flat.at(x).0, x), flat.at(x).1);
         }

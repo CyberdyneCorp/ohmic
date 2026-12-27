@@ -130,8 +130,8 @@ impl Surroundings {
 pub fn forbid_frequency(circuit: &Circuit, analysis: &str) -> SimResult<()> {
     match circuit.batches.iter().find_map(|batch| batch.needs_frequency()) {
         Some(name) => Err(SimError::Request(format!(
-            "`{name}` is given by its response to each frequency, with `freq` or `hertz`, which \
-             {analysis} cannot use: the values between and beyond the given ones decide whether \
+            "`{name}` is given by its response to each frequency, with `freq`, `hertz` or an \
+             `xfer`, which {analysis} cannot use: the values between and beyond the given ones decide whether \
              the response would come before its cause; write it as `laplace {{input}} = {{function}}`"
         ))),
         None => Ok(()),

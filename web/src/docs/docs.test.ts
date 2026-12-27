@@ -59,6 +59,18 @@ describe("the site", () => {
     expect(addresses.filter((address) => !anchors.has(address ?? ""))).toEqual([]);
   });
 
+  test("no row of a table is left outside of it", () => {
+    // A blank line ends a table, and the rows after it become a paragraph.
+    const files = readdirSync(join(root, "docs"), { recursive: true }).map(String);
+    const stray = files.filter((file) => file.endsWith(".md")).flatMap((file) => {
+      const lines = readFileSync(join(root, "docs", file), "utf8").split("\n");
+      const isLost = (line: string, at: number) =>
+        line.startsWith("| ") && !lines[at - 1]?.startsWith("|") && !/^\|\s*:?-/.test(lines[at + 1] ?? "");
+      return lines.filter(isLost).map((line) => `${file}: ${line}`);
+    });
+    expect(stray).toEqual([]);
+  });
+
   test("a page has its title, its place and its neighbours", () => {
     const page = site.pages.find(({ path }) => path === "guide/netlist");
     if (!page) throw new Error("no page");

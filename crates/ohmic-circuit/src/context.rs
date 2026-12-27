@@ -124,6 +124,9 @@ pub struct LoadLimits {
     pub instances: usize,
     /// Values of all `.step` statements together.
     pub step_values: usize,
+    /// Bytes that code models read from files, without the first time for each
+    /// file. Every model keeps its own copy of most files.
+    pub repeated_bytes: usize,
 }
 
 /// Room for the largest circuits that fit into the memory of one computer.
@@ -135,6 +138,7 @@ impl Default for LoadLimits {
             elements: 5_000_000,
             instances: 2_000_000,
             step_values: 10_000_000,
+            repeated_bytes: 1 << 30,
         }
     }
 }

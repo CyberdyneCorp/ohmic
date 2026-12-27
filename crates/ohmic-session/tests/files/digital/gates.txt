@@ -1,0 +1,9 @@
+0 0s 0s
+20n 1s 0s
+40n 0s 1s
+60n 1s 1s
+80n Us 1s
+100n 1s 1s
+120n 0s 0s
+140n 1s 1s
+160n 0s Uz

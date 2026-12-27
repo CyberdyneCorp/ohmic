@@ -34,6 +34,9 @@ pub(crate) fn table(
         UnknownKind::Digital => {
             Variable { name: format!("v({})", info.name), quantity: Quantity::Logic }
         }
+        UnknownKind::Number => {
+            Variable { name: format!("v({})", info.name), quantity: Quantity::Number }
+        }
         UnknownKind::Current => {
             Variable { name: format!("i({})", info.name), quantity: Quantity::Current }
         }

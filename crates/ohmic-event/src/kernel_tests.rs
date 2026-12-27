@@ -3,7 +3,7 @@
 use proptest::prelude::*;
 
 use super::*;
-use crate::model::{Function, Gate, Pattern, Storage, Trigger};
+use crate::model::{Data, Function, Gate, Pattern, Storage, Trigger};
 use crate::primitive::{Action, Command, Drive, Logic, LogicOutput, Signal, Stimulus, Time, Wire};
 
 const NS: f64 = 1e-9;
@@ -164,6 +164,7 @@ fn a_tristate_buffer_delays_level_and_strength_separately() {
 
 fn storage(trigger: Trigger, initial: Level) -> Model {
     Model::Storage(Storage {
+        data: Data::Next,
         trigger,
         initial,
         data_delay: 1.0 * NS,

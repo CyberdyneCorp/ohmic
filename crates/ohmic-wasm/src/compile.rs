@@ -113,6 +113,7 @@ pub(crate) fn read(request: &Request) -> Result<Read, String> {
         elements,
         instances: elements,
         step_values: sweep_points.saturating_mul(4),
+        repeated_bytes: 1 << 25,
     };
     let terminal_currents = request.currents;
     let context =
@@ -247,7 +248,7 @@ fn describe(plan: &Plan, report: &mut CheckReport) {
     let unknowns = deck.circuit.topology.shown().iter().skip(1);
     let signal = |kind, name| match kind {
         UnknownKind::Current => format!("i({name})"),
-        UnknownKind::Voltage | UnknownKind::Digital => format!("v({name})"),
+        _ => format!("v({name})"),
     };
     report.signals = unknowns.map(|info| signal(info.kind, &info.name)).collect();
 }

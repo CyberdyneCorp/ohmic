@@ -168,8 +168,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 For a netlist that you do not trust, use a `LoadContext` with all of these:
 
 - `files` of your own, as above, that refuse compiled models.
-- `limits` for the numbers of statements, elements, includes and `.step` values. They bound what loading costs, not how long a
-  simulation takes.
+- `limits` for the numbers of statements, elements, includes and `.step` values, and for how much code models read again
+  from the same files. They bound what loading costs, not how long a simulation takes.
 - A copy of a `CancelToken` in `cancel`, which ends loading when it takes too long. Another one ends the
   [simulation](running.md#stop-a-simulation).
 

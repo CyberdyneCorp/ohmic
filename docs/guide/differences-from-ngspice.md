@@ -7,9 +7,9 @@ Most netlists for the supported elements and analyses run unchanged. This page l
 These are errors that name the statement, unless noted.
 
 - In [scripts](scripts.md): drawing, text in backquotes, and less common commands.
-- XSPICE code models other than those in [digital parts](mixed-signal.md), such as `astate`, `file_source`, `memristor`,
-  `ota`, `potentiometer`, `pwlts`, `sidiode`, `xfer`, the tables, and all that work with real numbers instead of
-  levels; and an `adc_bridge` with one input and several outputs.
+- These XSPICE code models: `bidi_bridge`; the lines `tline`, `cpline`, `mlin`, `cpmlin` and `msopen`; `d_process` and
+  `d_cosim`, which run other programs; `seegen`; and `spice2poly`, for which there is `poly` of `E` and `G`.
+  `xfer` works in every analysis but `.tran` and periodic steady states. Ohmic has the [others](mixed-signal.md).
 - `.sens` by the matrices of a coupled line `P`, which gives a warning.
 - `N` elements, unless Ohmic is built to load [compiled Verilog-A models](compiled-models.md). That
   page also lists what differs from ngspice there.
@@ -141,6 +141,27 @@ These are errors that name the statement, unless noted.
 | `oneshot`, `square`, `triangle` | Corners lie at the ends of time steps | Corners lie where they belong |
 | `core` with `mode=2` | Needs the table, too | Does not |
 | Code models with a memory | Go on from the state after the previous analysis in the netlist | Start anew in every analysis |
+| `d_osc` and `d_pwm` | Ignore `rise_delay` and `fall_delay`. Start with an unknown level. With a moving control the edges drift: one that belongs at 2.40 us came at 2.08 us | Apply both delays, as the manual says. Start with the level that `init_phase` gives. Edges come where the phase puts them |
+| `d_pwm` with a duty cycle near 0 or 1 | Stays between 0.01 and 0.99 | Goes from 0 to 1, where the output is constant |
+| `d_ram` | Does not write at time zero, shows an unknown state until then, and drives its outputs while it is written even if not selected | Writes, and shows what it holds, from the start. Drives its outputs only when selected |
+| `d_state` that leads to a state without a line | Goes on with zeros | Error |
+| `d_lut` and `d_genlut` with too few entries or other letters | Accepted | Error |
+| `d_fdiv` with a negative `i_count` | 0 | Error |
+| `d_genlut` at `Z` when nothing else drives the node | Shows mostly 0 | Unknown |
+| `adc_bridge` with one input and several outputs | Can skip numbers when the input is fast | Passes through all of them |
+| `real_gain` | Leaves `ic` after twice its delay | After its delay |
+| `real_to_v` | Comes close along a curve | Moves in a straight line within `transition_time` |
+| `table2d`, `table3d` | Derivatives of a smoother curve than the output follows, so `.ac` differs from a small step. A table with 4 x 3 points crashed | Derivatives of the output itself. Tables from 2 x 2 points on |
+| `filesource` | Before the first time the values of the second line, after the last time 0. `amplscale` and `amploffset` are needed | The first and the last values. They are 1 and 0 when not given |
+| `sidiode` with a limit of the current | The slope drops where the bend towards the limit begins, though the manual asks for a smooth one | The slope has no jump |
+| `sidiode` with `epsilon` and no `ilimit` | The current jumps at the end of the bend | No jump |
+| `sidiode` without `roff` | 1 ohm | `ron`, as the manual says |
+| `xfer` with a Touchstone file | Takes all frequencies for hertz | Uses the unit that the file names |
+| `xfer` in `.tran` | Goes on with the gain of the operating point, with a message | Error |
+| `astate` in small-signal analyses | No output | The input |
+| `astate` with 2 or 3 steps | Is 0 in the first steps | Has the value of time zero |
+| `memristor` at `rmin` and `rmax` | Goes slightly beyond | Stops there |
+| `ota` with `rin` or `rout` of zero | No operating point | Error |
 | `d_dff` and `d_dlatch` when set or reset becomes unknown while the other is active | Repeats its output without `rise_delay`, which can bring a change forward | Nothing changes |
 | `O` with `g` beside `c` | Error | Simulated |
 | Noise of `O` | None | The thermal noise of `r` and `g` |

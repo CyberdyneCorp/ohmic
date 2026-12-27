@@ -451,7 +451,8 @@ fn build_code_models(
     let lines = std::mem::take(&mut elaborator.lines);
     let primitives = elaborator.primitives.take();
     let no_primitives = Primitives::default();
-    let read = |name: &str| sources.read_beside(name);
+    let repeats = RefCell::new(source::Repeats::new(elaborator.scopes.context.limits));
+    let read = |name: &str| repeats.borrow_mut().count(sources.read_beside(name)?);
     let is_meter = |instance: &CodeInstance| matches!(&*instance.model.kind, "cmeter" | "lmeter");
     // What these find may depend on the temperature.
     elaborator.scopes.used_temperature |= instances.iter().any(is_meter);

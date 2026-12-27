@@ -219,7 +219,8 @@
   overflow-wrap: anywhere;
 }
 
-.docs article > :is(p, ul, ol) code {
+.docs article > :is(p, ul, ol) :not(pre) > code,
+.docs article > p > code {
   padding: 0.08em 0.3em;
   border-radius: 3px;
   background: var(--panel-raised);

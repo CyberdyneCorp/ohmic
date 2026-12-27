@@ -177,7 +177,8 @@ every impedance at a port.
   was active before and changes again later, such as a supply that is switched off. The next kick of an oscillator needs none.
   Only the corners of `pulse`, `pwl`, `exp` and the delay of `sin` tell; a step made by an expression in `time` can escape.
 - `trnoise` and `trrandom` never repeat, so they are an error with these analyses.
-- Digital parts, bridges and code models with a memory such as `delay` are an error too.
+- Digital parts, bridges and code models that remember the past are an error too: `astate`, `delay`, `int` with limits,
+  `memristor`, `oneshot`, `square` and `triangle`. So is `xfer`, which only says what happens at each frequency.
 - `.hb` takes transmission lines as `.ac` does, without any error of time steps, but finds no oscillation with them. In `.pss` and `.pnoise`
   they are an error. The line `U` consists of resistors and capacitors and works everywhere.
 - `f2` adds a second tone, which need not have a common period with the first. Products `a f1 + b f2` are kept up

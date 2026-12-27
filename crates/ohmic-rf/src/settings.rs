@@ -34,7 +34,7 @@ impl Tolerances {
     #[must_use]
     pub fn of_unknown(&self, kind: UnknownKind, size: f64) -> f64 {
         let floor = match kind {
-            UnknownKind::Voltage | UnknownKind::Digital => self.voltage,
+            UnknownKind::Voltage | UnknownKind::Digital | UnknownKind::Number => self.voltage,
             UnknownKind::Current => self.current,
         };
         self.relative * size + floor
@@ -46,7 +46,7 @@ impl Tolerances {
     #[must_use]
     pub fn of_equation(&self, kind: UnknownKind, flow: f64) -> f64 {
         let floor = match kind {
-            UnknownKind::Voltage | UnknownKind::Digital => self.current,
+            UnknownKind::Voltage | UnknownKind::Digital | UnknownKind::Number => self.current,
             UnknownKind::Current => self.voltage,
         };
         self.relative * flow + floor
@@ -64,7 +64,8 @@ pub fn prepare(circuit: &Circuit) -> SimResult<Circuit> {
             "`.pss` and `.pnoise` do not support transmission lines; `.hb` does"
         } else {
             "`.pss`, `.pnoise` and `.hb` do not support digital parts, bridges and code models \
-             with a memory such as `delay`"
+             that remember the past: `astate`, `delay`, `int` with limits, `memristor`, `oneshot`, \
+             `square` and `triangle`"
         };
         return Err(SimError::Request(message.to_owned()));
     }
