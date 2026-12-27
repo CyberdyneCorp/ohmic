@@ -148,3 +148,13 @@ test("the names of the analyses have room in their buttons", async ({ page }) =>
   );
   expect(Math.min(...gaps)).toBeGreaterThanOrEqual(5);
 });
+
+test("a narrow window leaves room to search the examples", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await open(page);
+  await page.locator(".tools").getByRole("button", { name: "Examples" }).click();
+  const dialog = page.getByRole("dialog", { name: "Examples" });
+  const field = await boxOf(dialog.getByRole("searchbox", { name: "Search the examples" }));
+  expect(field.width).toBeGreaterThan(200);
+  await expectInside(dialog.getByRole("button", { name: "Close", exact: true }), dialog);
+});

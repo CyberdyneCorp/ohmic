@@ -7,6 +7,18 @@
   min-width: 0;
 }
 
+/* Beside the title and the button, a narrow window leaves no room to read what is typed. */
+@media (max-width: 30rem) {
+  .examples .dialog-head {
+    flex-wrap: wrap;
+  }
+
+  .examples .dialog-head .field {
+    flex-basis: 100%;
+    order: 1;
+  }
+}
+
 .examples .dialog-body {
   padding-top: 0;
 }
