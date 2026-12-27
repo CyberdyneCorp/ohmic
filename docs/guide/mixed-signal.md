@@ -3,7 +3,7 @@
 `A` elements bring digital gates, bridges between digital and analog nodes, and analog blocks. Names,
 ports and parameters are those of XSPICE in ngspice. The [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/code-models/) lists
 all parameters with their defaults. The digital devices `U` of PSpice have [a page of their own](pspice-digital.md),
-and so have [modules in Verilog](verilog.md).
+and so have [modules in Verilog](verilog.md) and [those with analog and digital parts](verilog-ams.md).
 
 ```spice deck
 An RC delay between two gates

@@ -46,6 +46,8 @@ struct Device {
     variant: Arc<Variant>,
     /// Where its slots are among all drives.
     first: usize,
+    /// So many of its first slots belong to the digital half, and are not in use here.
+    outside: usize,
     slots: Vec<f64>,
     watches: Vec<Watch>,
     /// Which events have happened at the present point.
@@ -85,6 +87,7 @@ impl Recorder {
             Some(Device {
                 variant: Arc::clone(&group.variant),
                 first: instance.memory,
+                outside: group.variant.memory.as_ref().map_or(0, |plan| plan.outside),
                 slots,
                 watches: vec![Watch::default(); watches],
                 fired: vec![false; watches],
@@ -188,9 +191,7 @@ impl Recorder {
             if let Some(before) = plan.before {
                 device.slots[before] = time;
             }
-            for (slot, value) in device.slots.iter().enumerate() {
-                drives[device.first + slot] = *value;
-            }
+            device.publish(drives);
         }
         [has_changed, jumps]
     }
@@ -236,6 +237,31 @@ impl Recorder {
                 break (results, happens, jumps);
             }
         }
+    }
+
+    /// Lets events and edges follow a point. Returns the results after that, whether
+    /// something began, and whether the equations jump.
+    fn follow(
+        &mut self,
+        cx: &EvalContext<'_>,
+        drives: &mut [f64],
+        solved: Results,
+        spacing: f64,
+    ) -> (Results, bool, bool) {
+        let (later, mut turns, mut jumps) = self.act(cx, drives, solved, spacing);
+        for (device, results) in self.devices.iter_mut().zip(&later) {
+            device.end_events(cx.time, spacing);
+            let Some(plan) = device.variant.memory.as_deref() else { continue };
+            for (planned, edges) in plan.edges.iter().zip(&mut device.edges) {
+                let first = planned.values.start;
+                let input = std::array::from_fn(|at| results[first + at]);
+                if edges.accept(cx.time, input) {
+                    turns = true;
+                    jumps |= edges.is_jump(spacing);
+                }
+            }
+        }
+        (later, turns, jumps)
     }
 
     /// Reports devices that never come to an end, or remember too much.
@@ -303,8 +329,9 @@ impl Device {
             let values = watched(plan, index, results);
             let side = &mut self.slots[planned.slot + 1];
             let has_happened = cx.drives[self.first + planned.slot] != 0.0;
+            watch.is_awaited = !has_happened;
             let is_next = !has_happened
-                && planned.kind == WatchKind::Above
+                && matches!(planned.kind, WatchKind::Above | WatchKind::Change)
                 && watch.is_due_at_rest(planned.kind, *side, &values, cx.transient);
             goes_on |= has_happened || is_next;
             // No timer is due at an operating point again.
@@ -346,10 +373,16 @@ impl Device {
         self.last_event = time;
     }
 
+    /// Shows what the device keeps, but for the slots that the digital half sets.
+    fn publish(&self, drives: &mut [f64]) {
+        let drives = &mut drives[self.first..self.first + self.slots.len()];
+        drives[self.outside..].copy_from_slice(&self.slots[self.outside..]);
+    }
+
     /// The numbers that depend on time, as slots.
     fn write(&self, time: f64, drives: &mut [f64]) {
+        self.publish(drives);
         let drives = &mut drives[self.first..self.first + self.slots.len()];
-        drives.copy_from_slice(&self.slots);
         let Some(plan) = self.variant.memory.as_deref() else { return };
         for (planned, edges) in plan.edges.iter().zip(&self.edges) {
             drives[planned.slot] = edges.level(time);
@@ -493,20 +526,7 @@ impl Recall for Recorder {
     fn accept(&mut self, cx: &EvalContext<'_>, corner: bool, spacing: f64) -> bool {
         let mut drives = cx.drives.to_vec();
         let solved = self.look(cx);
-        let (later, happens, mut jumps) = self.act(cx, &mut drives, solved.clone(), spacing);
-        let mut turns = happens;
-        for (device, results) in self.devices.iter_mut().zip(&later) {
-            device.end_events(cx.time, spacing);
-            let Some(plan) = device.variant.memory.as_deref() else { continue };
-            for (planned, edges) in plan.edges.iter().zip(&mut device.edges) {
-                let first = planned.values.start;
-                let input = std::array::from_fn(|at| results[first + at]);
-                if edges.accept(cx.time, input) {
-                    turns = true;
-                    jumps |= edges.is_jump(spacing);
-                }
-            }
-        }
+        let (later, mut turns, jumps) = self.follow(cx, &mut drives, solved.clone(), spacing);
         turns |= std::mem::replace(&mut self.has_jumped, jumps);
         let is_corner = corner || turns;
         for ((device, solved), later) in self.devices.iter_mut().zip(&solved).zip(&later) {
@@ -515,6 +535,18 @@ impl Recall for Recorder {
         }
         self.check_bounds();
         turns
+    }
+
+    fn hear(&mut self, cx: &EvalContext<'_>, spacing: f64) {
+        let mut drives = cx.drives.to_vec();
+        let results = self.look(cx);
+        let (later, ..) = self.follow(cx, &mut drives, results, spacing);
+        for (device, later) in self.devices.iter_mut().zip(&later) {
+            device.note_sides(later, (cx.time, spacing), true);
+        }
+        // Equations may read the new numbers directly.
+        self.has_jumped = true;
+        self.check_bounds();
     }
 
     fn resume(&mut self, drives: &[f64]) {

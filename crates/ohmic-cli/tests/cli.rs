@@ -181,6 +181,8 @@ fn examples_of_transistor_models_give_the_results_they_state() {
         // By hand: the control voltage times 12 V * 2 / 2.01.
         ("pulse_modulator", "low", 3.283_582, 1e-4),
         ("pulse_modulator", "high", 5.970_149, 1e-4),
+        // The code of 2.5 V + 2 V sin(2 pi 20 kHz 12.0505 us) is 230, and 5 V * 230 / 256.
+        ("mixed_converter", "sampled", 4.492_187_5, 1e-6),
         // 0.5^1.2, and ngspice: 609.731 ps and 620.338 ps.
         ("power_law_inverter", "share", 0.435_275, 1e-5),
         ("power_law_inverter", "tphl", 609.731e-12, 1e-4),

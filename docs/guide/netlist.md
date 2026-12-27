@@ -83,7 +83,7 @@ They work in every expression: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
 | `.if (cond)` ... `.elseif (cond)` ... `.else` ... `.endif` | Conditional lines. A branch not taken has no effect at all. In a condition `=` means `==` |
 | `.include file` | Inserts a file. Relative paths start at the file that contains the line |
 | `.lib file section` | Inserts the part of a file from `.lib section` to `.endl` |
-| `.hdl file [define=NAME=value ...]` | Reads [models in Verilog-A](verilog-a.md), or [digital modules](verilog.md) from a file that ends in `.v` |
+| `.hdl file [define=NAME=value ...]` | Reads [models in Verilog-A](verilog-a.md), [digital modules](verilog.md) from a file that ends in `.v`, or [modules with both parts](verilog-ams.md) from one that ends in `.vams` |
 | `.global node ...` | Nodes that are the same inside every subcircuit |
 
 A node or element inside a subcircuit is named by its path: node `out` of `X1` is `x1.out`.
@@ -134,7 +134,7 @@ lists the parameters of each.
 | Lossy transmission line, simple form | `Y1 a b c d model [len=]` |
 | RC line in sections | `U1 a b common model l= [n=]` |
 | Digital device, bridge or code model | `A1 ports model`; see [digital parts](mixed-signal.md) |
-| Model in Verilog-A, or digital module in [Verilog](verilog.md) | `N1 nodes model [name=value ...]` |
+| Model in Verilog-A, digital module in [Verilog](verilog.md), or module with [both parts](verilog-ams.md) | `N1 nodes model [name=value ...]` |
 | Subcircuit | `X1 nodes name [parameter=value]` |
 
 Expressions of sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time`, `temper` and [`hertz`](#sources-over-frequency).

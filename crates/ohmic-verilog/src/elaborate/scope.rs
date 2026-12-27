@@ -43,6 +43,8 @@ pub(super) enum Role {
     Variable,
     /// It can only be read: a variable of the module around this one.
     ReadOnly,
+    /// It can only be read: analog code sets it.
+    Analog,
 }
 
 /// A signal, or a part of one, under a name.
@@ -64,9 +66,22 @@ impl View {
     }
 }
 
+/// An analog net.
+#[derive(Clone, Debug)]
+pub(super) struct Net {
+    /// What the flat module calls its nodes, from the left.
+    pub(super) nodes: Arc<[Arc<str>]>,
+    pub(super) vector: Option<Extent>,
+    pub(super) discipline: Arc<str>,
+}
+
 #[derive(Clone)]
 pub(super) enum Symbol {
     Signal(View),
+    /// An analog net.
+    Node(Net),
+    /// An analog function or a branch, with its name in the flat module.
+    Analog(Arc<str>),
     Event(SignalId),
     Parameter(Value),
     Genvar,
@@ -90,6 +105,12 @@ pub(super) struct Scope {
     pub(super) ports: HashSet<Arc<str>>,
     /// Counts the generated parts, for the names of their blocks.
     pub(super) generated: usize,
+    /// The number of the module in its file.
+    pub(super) module: usize,
+    /// The parameters that got a value from outside.
+    pub(super) given: HashSet<Arc<str>>,
+    /// The variables that analog code sets.
+    pub(super) assigned: HashMap<Arc<str>, Place>,
 }
 
 impl Elaborator<'_> {
@@ -114,6 +135,9 @@ impl Elaborator<'_> {
             has_implicit_nets: around.has_implicit_nets,
             ports: HashSet::new(),
             generated: 0,
+            module: around.module,
+            given: HashSet::new(),
+            assigned: HashMap::new(),
         };
         self.scopes.push(scope);
         Ok(ScopeId(self.scopes.len() - 1))
@@ -169,6 +193,10 @@ impl Elaborator<'_> {
     pub(super) fn view(&self, scope: ScopeId, word: &Word) -> Checked<View> {
         match self.find(scope, &word.text) {
             Some((_, Symbol::Signal(view))) => Ok(view.clone()),
+            Some((_, Symbol::Node(_))) => {
+                let what = "a digital signal; `V(...)` reads an analog net";
+                Err(Self::wrong_kind(word.place, &word.text, what))
+            }
             Some(_) => Err(Self::wrong_kind(word.place, &word.text, "a signal")),
             None => Err(Self::unknown_name(word)),
         }

@@ -1,8 +1,10 @@
 //! What the text says, before anything has a meaning.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use ohmic_veriloga::Place;
+use ohmic_veriloga::text::Token;
 
 use crate::number::Literal;
 
@@ -38,6 +40,9 @@ pub(crate) enum ExprKind {
     Call(Word, Vec<Expr>),
     /// `$name(...)`
     System(Word, Vec<Expr>),
+    /// `V(a, b)` or another value of the analog half, as it is written. In an event control also
+    /// an event of it.
+    Probe(Arc<[Token]>),
 }
 
 /// What stands in brackets after a name.
@@ -208,6 +213,8 @@ pub(crate) enum Kind {
     Integer,
     /// `time`
     Time,
+    /// `real` and `realtime`
+    Real,
     Event,
 }
 
@@ -218,6 +225,8 @@ pub(crate) struct Type {
     pub(crate) kind: Option<Kind>,
     pub(crate) signed: bool,
     pub(crate) range: Option<Range>,
+    /// The discipline of a net in Verilog-AMS, and whether that is a continuous one.
+    pub(crate) discipline: Option<(Arc<str>, bool)>,
 }
 
 /// One declared name.
@@ -263,6 +272,15 @@ impl Strengths {
     pub(crate) const STRONG: Self = Self { zero: Strength::Strong, one: Strength::Strong };
 }
 
+/// A parameter with its value.
+#[derive(Clone, Debug)]
+pub(crate) struct Preset {
+    pub(crate) name: Word,
+    pub(crate) value: Expr,
+    /// `from (0:inf)` and the like, for the analog compiler.
+    pub(crate) allowed: Arc<[Token]>,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Declaration {
     Signals {
@@ -276,7 +294,7 @@ pub(crate) enum Declaration {
     Parameters {
         is_local: bool,
         kind: Type,
-        values: Vec<(Word, Expr)>,
+        values: Vec<Preset>,
     },
     Genvar(Vec<Word>),
 }
@@ -320,6 +338,8 @@ pub(crate) enum Item {
         delays: Vec<Expr>,
         assignments: Vec<Assignment>,
     },
+    /// Something that only the analog compiler reads.
+    Analog(Analog),
     Always(Statement),
     Initial(Statement),
     Function(Arc<Routine>),
@@ -388,4 +408,58 @@ pub(crate) struct Module {
     pub(crate) timescale: Timescale,
     /// Whether an unknown name in a connection becomes a wire.
     pub(crate) has_implicit_nets: bool,
+    /// The names in its digital code. Nets with them are digital, if no discipline says more.
+    pub(crate) used: HashSet<Arc<str>>,
+    /// Whether it is a `connectmodule`.
+    pub(crate) connects: bool,
+}
+
+/// Analog code of a module, as it is written.
+#[derive(Clone, Debug)]
+pub(crate) struct Analog {
+    pub(crate) kind: AnalogKind,
+    pub(crate) tokens: Arc<[Token]>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum AnalogKind {
+    /// `analog ...` or `analog initial ...`
+    Block,
+    Function(Word),
+    Branch(Vec<Word>),
+    Ground,
+}
+
+/// What a file has beside its modules. All of it belongs to Verilog-AMS.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct File {
+    pub(crate) modules: Vec<Module>,
+    /// Natures and disciplines, as they are written.
+    pub(crate) kinds: Vec<Token>,
+    pub(crate) has_rules: bool,
+    pub(crate) connects: Vec<Connect>,
+    pub(crate) resolves: Vec<Resolve>,
+}
+
+/// `connect module ...;`
+#[derive(Clone, Debug)]
+pub(crate) struct Connect {
+    pub(crate) module: Word,
+    pub(crate) is_split: bool,
+    pub(crate) parameters: Connections,
+    pub(crate) ends: Option<ConnectEnds>,
+}
+
+/// The disciplines and directions that a rule gives to the ports of its module.
+#[derive(Clone, Debug)]
+pub(crate) struct ConnectEnds {
+    pub(crate) directions: Option<[Direction; 2]>,
+    pub(crate) disciplines: [Arc<str>; 2],
+}
+
+/// `connect a, b resolveto c;`, or `exclude` in place of a discipline.
+#[derive(Clone, Debug)]
+pub(crate) struct Resolve {
+    pub(crate) disciplines: Vec<Arc<str>>,
+    pub(crate) to: Option<Arc<str>>,
 }

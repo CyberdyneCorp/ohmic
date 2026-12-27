@@ -16,8 +16,7 @@ impl State {
                             let bits = self.eval(design, id);
                             vector(&bits, design.expr(id).signed, *format)
                         }
-                        Shown::Real(value) => real(value, *format),
-                        Shown::RealTime(unit) => real(self.now as f64 / unit as f64, *format),
+                        Shown::Real(id) => real(self.eval(design, id).to_real(), *format),
                     };
                     text.push_str(&part);
                 }

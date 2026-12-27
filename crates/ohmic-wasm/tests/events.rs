@@ -117,7 +117,9 @@ fn bits<'a>(values: impl IntoIterator<Item = &'a f64>) -> Vec<u64> {
 fn models_beside(path: &Path, text: &str) -> BTreeMap<String, String> {
     let beside = path.parent().unwrap().read_dir().unwrap().map(|entry| entry.unwrap().path());
     beside
-        .filter(|path| path.extension().is_some_and(|kind| kind == "va" || kind == "v"))
+        .filter(|path| {
+            path.extension().is_some_and(|kind| ["va", "v", "vams"].iter().any(|one| kind == *one))
+        })
         .map(|path| (path.file_name().unwrap().to_str().unwrap().to_owned(), path))
         .filter(|(name, _)| text.contains(&format!("\"{name}\"")))
         .map(|(name, path)| (name, std::fs::read_to_string(path).unwrap()))

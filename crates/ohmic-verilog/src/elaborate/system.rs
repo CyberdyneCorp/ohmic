@@ -74,13 +74,8 @@ impl Elaborator<'_> {
     }
 
     fn shown(&mut self, scope: ScopeId, expr: &Expr) -> Checked<Shown> {
-        if let ExprKind::System(word, _) = &expr.kind
-            && &*word.text == "$realtime"
-        {
-            return Ok(Shown::RealTime(self.unit(scope)));
-        }
         if self.size(scope, expr)?.is_real {
-            return self.real_constant(scope, expr).map(Shown::Real);
+            return self.real(scope, expr).map(Shown::Real);
         }
         self.alone(scope, expr).map(Shown::Vector)
     }

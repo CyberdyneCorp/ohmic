@@ -10,6 +10,7 @@
 //! - `format` the texts of `$display`,
 //! - `dump` the file of `$dumpvars`.
 
+mod border;
 mod dump;
 mod eval;
 mod format;
@@ -84,6 +85,8 @@ pub struct FileText {
 pub struct Machine {
     design: Arc<Design>,
     state: State,
+    /// The numbers of the analog half that it got last.
+    heard: Vec<f64>,
     /// What was there before the present step, except for the store.
     saved: Option<Box<Saved>>,
 }
@@ -227,7 +230,8 @@ impl Machine {
     /// Prepares an instance. [`Machine::start`] has to follow.
     #[must_use]
     pub fn new(design: Arc<Design>) -> Self {
-        Self { design, state: State::new(CancelToken::default()), saved: None }
+        let heard = vec![0.0; design.heard.len()];
+        Self { design, state: State::new(CancelToken::default()), heard, saved: None }
     }
 
     /// Lets `token` stop the machine.
@@ -253,6 +257,7 @@ impl Machine {
         state.told = Told::Assignments;
         state.set_up(design, 0);
         state.set_inputs(design, inputs);
+        state.set_heard(design, &self.heard, false);
         state.delayed_nets(design);
         for index in 0..design.assigns.len() as u32 {
             state.queue_assign(AssignId(index));
@@ -269,6 +274,8 @@ impl Machine {
             let has_edges = design.signal(signal).net.is_some();
             state.notify(design, signal, &changed, has_edges);
         }
+        state.notify_heard(design);
+        state.set_heard(design, &self.heard, true);
         state.settle(design);
         state.end_instant(design);
         state.store.commit();
@@ -299,6 +306,9 @@ impl Machine {
         }
         state.now = state.now.max(tick);
         state.set_inputs(design, inputs);
+        for events in [false, true] {
+            state.set_heard(design, &self.heard, events);
+        }
         state.settle(design);
         state.end_instant(design);
     }

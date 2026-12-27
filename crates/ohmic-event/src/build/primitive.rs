@@ -3,10 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use ohmic_base::SimResult;
+use ohmic_base::{DriveSlot, SimResult};
 
 use super::Builder;
-use crate::kernel::{Input, Pin};
+use crate::kernel::{Border, Input, Pin};
 use crate::logic::State;
 use crate::model::Model;
 use crate::params::{Reader, device_error};
@@ -97,14 +97,14 @@ impl Builder<'_> {
         self.warn_storage(&placed, &common);
         self.warn_floating(&placed, &common);
         for module in &primitives.modules {
-            self.module(module, &common);
+            self.module(module, &common)?;
         }
         self.warn_undriven_inputs(primitives, &common.open);
         Ok(())
     }
 
     /// Adds a Verilog module.
-    fn module(&mut self, module: &VerilogInstance, common: &Common<'_>) {
+    fn module(&mut self, module: &VerilogInstance, common: &Common<'_>) -> SimResult<()> {
         let mut pins = Vec::with_capacity(module.pins.len());
         for pin in &module.pins {
             let reads = pin.reads.map(|node| self.nodes[&node]);
@@ -116,7 +116,31 @@ impl Builder<'_> {
             pins.push(Pin { reads, driver, hears_itself });
         }
         let (name, design) = (module.name.clone(), Arc::clone(&module.design));
-        self.digital.kernel.add_module(name, (design, Arc::clone(&module.sources)), pins);
+        let heard = design.heard().iter().map(|number| (&number.variable, number.element));
+        let told = design.told().iter().map(|number| (&number.variable, number.element));
+        let border = Border {
+            heard: heard.map(|number| self.number(&name, number)).collect::<SimResult<_>>()?,
+            told: told.map(|number| self.number(&name, number)).collect::<SimResult<_>>()?,
+        };
+        let source = (design, Arc::clone(&module.sources));
+        self.digital.kernel.add_module(name, source, pins, border);
+        Ok(())
+    }
+
+    /// The drive with a variable of the analog half of a module.
+    fn number(
+        &mut self,
+        module: &str,
+        (variable, element): (&String, u32),
+    ) -> SimResult<DriveSlot> {
+        let Some(first) = self.layout.shared(module, variable) else {
+            let message = format!("its analog half has no variable `{variable}`");
+            return Err(device_error(module, message));
+        };
+        let slot = DriveSlot(first.0 + element);
+        let count = self.digital.drives.len().max(slot.index() + 1);
+        self.digital.drives.resize(count, 0.0);
+        Ok(slot)
     }
 
     fn primitive(&mut self, placed: &Placed<'_>, common: &Common<'_>) -> SimResult<()> {

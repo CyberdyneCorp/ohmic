@@ -9,7 +9,8 @@
 use std::collections::BTreeSet;
 
 use super::{Cell, Event as Happening, Part, Tracer};
-use crate::form::{Event, ExprId, PrintKind, Stmt, Transition, Type, VariableId};
+use crate::border::UNKNOWN;
+use crate::form::{Event, ExprId, PrintKind, Side, Stmt, Target, Transition, Type, VariableId};
 use crate::graph::{Id, Node, Operation, Source};
 use crate::problem::{Checked, Problem, code};
 use crate::source::Place;
@@ -40,6 +41,8 @@ pub(crate) enum WatchKind {
     Above,
     /// The values are the start, the period, a tolerance, what enables it, and nothing.
     Timer,
+    /// The value is a number from the digital half, whose change is the event.
+    Change,
 }
 
 /// How many values a [`Watch`] has.
@@ -90,6 +93,10 @@ pub(crate) const PAST: u32 = 4;
 pub(crate) struct Memory {
     /// How many slots there are.
     pub(crate) slots: u32,
+    /// So many of the first ones belong to the digital half.
+    pub(crate) outside: u32,
+    /// The variables that both halves use, with the first slot of each.
+    pub(crate) exchanged: Vec<(VariableId, u32)>,
     /// A slot that is 1 at the first point.
     pub(crate) first: Option<u32>,
     /// A slot with the time of the last accepted point.
@@ -134,13 +141,63 @@ impl Tracer<'_> {
         self.slot(slot)
     }
 
+    /// Reserves slots for the variables that the digital half sets, before all others.
+    pub(super) fn hear_variables(&mut self) {
+        for (index, variable) in self.module.variables.iter().enumerate() {
+            if variable.border != Some(Side::Outside) {
+                continue;
+            }
+            let id = VariableId::new(index);
+            let slot = self.out.memory.reserve(self.cells_of_variable(id).len() as u32);
+            self.out.memory.exchanged.push((id, slot));
+            self.out.memory.outside = self.out.memory.slots;
+        }
+    }
+
+    /// The number of the digital half that is read here, if it is one. The simulation ends if
+    /// the number is not known.
+    pub(super) fn outside_number(&mut self, target: Target, place: Place) -> Checked<Option<Cell>> {
+        let known = &self.module.variables[target.variable.index()];
+        if known.border != Some(Side::Outside) {
+            return Ok(None);
+        }
+        let slots = &self.out.memory.exchanged;
+        let first = slots.iter().find(|(variable, _)| *variable == target.variable);
+        let Some((_, first)) = first.copied() else { return Ok(None) };
+        let raw = if let (Some(item), Some(elements)) = (target.item, known.elements) {
+            let slots = first..first + elements.count as u32;
+            let numbers: Vec<Cell> = slots.map(|slot| Cell::Whole(self.slot(slot))).collect();
+            let number =
+                self.element(item, elements, Type::Integer, |_, at| numbers[at].clone())?;
+            let Cell::Whole(number) = number else { return Ok(None) };
+            number
+        } else {
+            self.slot(first)
+        };
+        let mark = self.graph().literal(UNKNOWN);
+        let is_unknown = self.graph().binary(Operation::Equal, raw, mark);
+        let name = known.name.trim_end_matches("[]");
+        let message = format!("`{name}` has bits here that are `x` or `z`");
+        self.mistake(is_unknown, place, message);
+        let value = self.graph().select(is_unknown, Id::ZERO, raw);
+        Ok(Some(if known.value_type == Type::Integer {
+            Cell::Whole(value)
+        } else {
+            Cell::real(value)
+        }))
+    }
+
     /// Lets the variables that are kept begin with what they had at the last point.
     pub(super) fn keep_variables(&mut self) -> Checked<()> {
         let module = self.module;
         for (index, variable) in module.variables.iter().enumerate() {
             if self.kept[index] {
-                let cells = self.cells_of_variable(VariableId::new(index));
-                self.keep_cells(cells, variable.place)?;
+                let id = VariableId::new(index);
+                if variable.border.is_some() {
+                    let next = self.out.memory.slots;
+                    self.out.memory.exchanged.push((id, next));
+                }
+                self.keep_cells(self.cells_of_variable(id), variable.place)?;
             }
         }
         Ok(())
@@ -380,6 +437,10 @@ impl Tracer<'_> {
                     Id::ZERO,
                 ],
             ),
+            Event::Change(value) => {
+                let value = self.real_number(*value)?;
+                (WatchKind::Change, [value, Id::ZERO, Id::ZERO, Id::ZERO, Id::ZERO])
+            }
             Event::InitialStep(_) | Event::FinalStep(_) => return Ok(Id::ZERO),
         };
         let slot = self.out.memory.reserve(2);

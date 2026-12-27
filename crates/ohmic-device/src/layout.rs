@@ -90,6 +90,15 @@ pub trait Layout {
     /// Creates one value that the event side sets.
     fn drive(&mut self) -> DriveSlot;
 
+    /// Says that the drives from `first` on have a variable of a device, for a digital part of
+    /// the same device that is created later.
+    fn share(&mut self, _instance: &str, _variable: &str, _first: DriveSlot) {}
+
+    /// The first drive of such a variable.
+    fn shared(&self, _instance: &str, _variable: &str) -> Option<DriveSlot> {
+        None
+    }
+
     /// The name of an unknown, for messages.
     fn name(&self, unknown: Unknown) -> &str;
 }
@@ -138,6 +147,8 @@ pub struct CircuitLayout {
     nodes: HashMap<String, Unknown>,
     branches: HashMap<String, Unknown>,
     slots: HashMap<(Unknown, Unknown), MatrixSlot>,
+    /// Drives by the names of a device and of its variable.
+    shared: HashMap<(String, String), DriveSlot>,
     /// The entries that the present device asked for, those of ground included.
     asked: Vec<(Unknown, Unknown)>,
     groups: Groups,
@@ -172,6 +183,7 @@ impl CircuitLayout {
             nodes: HashMap::from([("0".to_owned(), Unknown::GROUND)]),
             branches: HashMap::new(),
             slots: HashMap::new(),
+            shared: HashMap::new(),
             asked: Vec::new(),
             groups: Groups::new(1),
             first_hidden: None,
@@ -292,6 +304,14 @@ impl Layout for CircuitLayout {
     fn drive(&mut self) -> DriveSlot {
         self.topology.drives += 1;
         DriveSlot(self.topology.drives as u32 - 1)
+    }
+
+    fn share(&mut self, instance: &str, variable: &str, first: DriveSlot) {
+        self.shared.insert((instance.to_owned(), variable.to_owned()), first);
+    }
+
+    fn shared(&self, instance: &str, variable: &str) -> Option<DriveSlot> {
+        self.shared.get(&(instance.to_owned(), variable.to_owned())).copied()
     }
 
     fn name(&self, unknown: Unknown) -> &str {

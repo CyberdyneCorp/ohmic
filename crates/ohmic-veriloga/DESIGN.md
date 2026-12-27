@@ -173,16 +173,10 @@ not happen, so kept values are constants. That is not true for `.sens` and the p
 **Hostile models.** 100,000 events with less than 1e-5 of the longest step between them, a million waiting edges and 4 million points of delays in
 the devices of a batch end the analysis. An event that causes itself through a node needs about 1.5e-6 of that step.
 
-**What step 3 needs from this step** (modules with analog and digital parts):
-
-- Analog events are found and located. Digital code that waits for `cross` or `above` must be scheduled in `ohmic-event` at the time of
-  `accept`, in the same delta cycle as the outputs of bridges.
-- The other way, `@(posedge clk)` in an analog block needs an event flag that a digital signal sets. The flag can be a slot as here, and
-  `mixed::Events` must then ask the digital part before the recalls accept a point.
-- An analog block that reads a digital variable reads a slot, like a kept variable, but the digital side writes it. A jump of it must be a corner.
-- Kept variables are numbers. Four-state values that both sides see need a rule for `x` and `z`.
-- Both sides must agree on one order at one time. Now the digital part and each device act once per point, and the second hears of the first at the next one.
-- `absdelta` belongs to that step, as its main use is digital code that samples an analog value.
+**A digital half.** `ohmic-verilog` makes one flat module of tokens from the analog parts of a mixed module, and `compile_tokens` reads it. `Border`
+names the variables that the digital half sets, which get slots like kept ones but are never written here, and those that it reads. The events of
+the digital half are counters: a watch of the kind `Change` fires when one has another value. Markers named `PART` keep the unnamed branches of
+instances apart. The rest is in `crates/ohmic-verilog/MIXED.md`. `absdelta` is still missing.
 
 **Messages.** The engine asks for `remarks` at finished points. Those of `$error` and `$fatal` that follow from parameters refuse the device while
 the netlist is loaded.

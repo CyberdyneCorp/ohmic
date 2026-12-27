@@ -14,6 +14,7 @@ mod statement;
 
 use std::collections::{HashMap, HashSet};
 
+use crate::border::Border;
 use crate::form::{
     BranchId, DisciplineId, ExprId, FunctionId, Module, NodeId, ParameterId, VariableId,
 };
@@ -29,6 +30,7 @@ pub(crate) fn check(
     tree: &Tree,
     names: &Names,
     limits: &Limits,
+    border: &Border,
     problems: &mut Vec<Problem>,
 ) -> Vec<Module> {
     let disciplines = Disciplines::read(tree, names, problems);
@@ -39,8 +41,13 @@ pub(crate) fn check(
         if !known.insert(module.name.name) {
             problems.push(*taken(module.name, names));
         }
-        let mut checker =
-            Checker::new(tree, names, &disciplines, module, &mut elements, &mut *problems);
+        let mut checker = Checker::new(
+            (tree, names, border),
+            &disciplines,
+            module,
+            &mut elements,
+            &mut *problems,
+        );
         checker.module(module);
         modules.push(checker.module);
     }
@@ -111,6 +118,7 @@ struct Scope {
 struct Checker<'a> {
     tree: &'a Tree,
     names: &'a Names,
+    border: &'a Border,
     disciplines: &'a Disciplines,
     problems: &'a mut Vec<Problem>,
     /// Elements of arrays that may still be declared.
@@ -121,7 +129,9 @@ struct Checker<'a> {
     /// Entries of [`Module::disciplines`] by name.
     used: HashMap<Name, DisciplineId>,
     /// Unnamed branches by their nodes, in the order of their first use.
-    pairs: HashMap<(Option<NodeId>, Option<NodeId>), BranchId>,
+    pairs: HashMap<access::Pair, BranchId>,
+    /// The instance that the present statements belong to, in a module that was made of several.
+    owner: Option<Name>,
     part: Part,
     in_loop: bool,
     within: Within,
@@ -130,8 +140,7 @@ struct Checker<'a> {
 
 impl<'a> Checker<'a> {
     fn new(
-        tree: &'a Tree,
-        names: &'a Names,
+        (tree, names, border): (&'a Tree, &'a Names, &'a Border),
         disciplines: &'a Disciplines,
         module: &tree::Module,
         elements: &'a mut usize,
@@ -152,6 +161,7 @@ impl<'a> Checker<'a> {
             exprs: Vec::new(),
             initial: Vec::new(),
             analog: Vec::new(),
+            sources: None,
         };
         Self {
             tree,
@@ -163,10 +173,12 @@ impl<'a> Checker<'a> {
             scopes: vec![Scope::default()],
             used: HashMap::new(),
             pairs: HashMap::new(),
+            owner: None,
             part: Part::Constant,
             in_loop: false,
             within: Within::Block,
             memory: memory::Memory::default(),
+            border,
         }
     }
 

@@ -47,6 +47,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["rc_line.cir", "A long wire on a chip, as an exact line and as sections of resistors and capacitors."],
       ["mixed_oscillator.cir", "A digital trigger, an inverter and a flip-flop around an analog RC."],
       ["sar_converter.cir", "An analog-to-digital converter: its logic is a module in Verilog, the rest is analog."],
+      ["mixed_converter.cir", "A converter whose comparator, logic and output are modules with analog and digital parts."],
       ["envelope_detector.cir", "Code models make, modulate and rectify a carrier, and find its envelope."],
       ["saturating_choke.cir", "An inductor whose value falls with its current, and the energy in it by idt()."],
       ["memristor_loop.cir", "A resistance that its voltage moves, and the pinched loop of its current."],

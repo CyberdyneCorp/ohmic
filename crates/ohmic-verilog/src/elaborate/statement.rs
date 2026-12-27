@@ -9,6 +9,7 @@ use crate::design::{
     Case, Code, Design, Element, ExprId, Fill, Location, Node, Op, SignalId, Site, SiteId, Target,
     Term, Watch,
 };
+use crate::parse;
 use crate::problem::Checked;
 use crate::tree::{
     Assignment, Binary, CaseItem, CaseKind, Edge, EventTerm, Expr, ExprKind, Statement,
@@ -134,7 +135,8 @@ impl Elaborator<'_> {
         place: Place,
     ) -> Checked<()> {
         let target = self.target(scope, &assignment.target, Role::Variable)?;
-        let value = self.for_target(scope, &assignment.value, target.width)?;
+        let goal = self.goal_of(&target, place)?;
+        let value = self.for_target(scope, &assignment.value, goal)?;
         let target = Box::new(target);
         if !is_blocking {
             self.no_function(place, "a non-blocking assignment")?;
@@ -283,7 +285,7 @@ impl Elaborator<'_> {
         reads.iter().for_each(|signal| self.watch(*signal, watch));
     }
 
-    fn wait(&mut self, scope: ScopeId, timing: &Timing, place: Place) -> Checked<()> {
+    pub(super) fn wait(&mut self, scope: ScopeId, timing: &Timing, place: Place) -> Checked<()> {
         match timing {
             Timing::Delay(delay) => {
                 self.no_function(place, "a delay")?;
@@ -322,7 +324,19 @@ impl Elaborator<'_> {
             self.term(site, Term::Change, &[signal]);
             return Ok(());
         }
-        let id = self.alone(scope, value)?;
+        if let ExprKind::Probe(tokens) = &value.kind
+            && tokens.first().is_some_and(|token| parse::is_analog_event(&token.kind))
+        {
+            let signal = self.analog_event(scope, tokens)?;
+            self.term(site, Term::Change, &[signal]);
+            return Ok(());
+        }
+        let is_real = self.size(scope, value)?.is_real;
+        if is_real && edge != Edge::Any {
+            let message = "a real number has no edges";
+            return Err(Problem::error(code::WRONG_TYPE, value.place, message).into());
+        }
+        let id = if is_real { self.real(scope, value)? } else { self.alone(scope, value)? };
         let expr = self.design.expr(id);
         let (width, place) = (expr.width, value.place);
         let bit = match &expr.node {

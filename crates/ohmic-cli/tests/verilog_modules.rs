@@ -5,9 +5,11 @@
 use std::path::Path;
 use std::process::Command;
 
-/// The first blocks of the guide in Verilog, for the netlist, and for what it prints.
-fn guide() -> [String; 3] {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/verilog.md");
+use ohmic_base::vcd::{Reader, Value};
+
+/// The first blocks of a page in Verilog, for the netlist, and for what it prints.
+fn page(name: &str) -> [String; 3] {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide").join(name);
     let text = std::fs::read_to_string(path).unwrap();
     ["verilog", "spice", "text"].map(|language| {
         let (_, block) = text.split_once(&format!("```{language}\n")).unwrap();
@@ -15,11 +17,16 @@ fn guide() -> [String; 3] {
     })
 }
 
-/// Runs a netlist beside `counter.v`. Returns the exit code and what it prints.
+fn guide() -> [String; 3] {
+    page("verilog.md")
+}
+
+/// Runs a netlist beside the module that it names. Returns the exit code and what it prints.
 fn ohmic(folder: &str, module: &str, deck: &str) -> (i32, String, String) {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(folder);
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("counter.v"), module).unwrap();
+    let file = if deck.contains("charger.vams") { "charger.vams" } else { "counter.v" };
+    std::fs::write(folder.join(file), module).unwrap();
     std::fs::write(folder.join("deck.cir"), deck).unwrap();
     let mut program = Command::new(env!("CARGO_BIN_EXE_ohmic"));
     let output = program.args(["run", "deck.cir"]).current_dir(folder).output().unwrap();
@@ -31,6 +38,14 @@ fn ohmic(folder: &str, module: &str, deck: &str) -> (i32, String, String) {
 fn the_example_of_the_guide_prints_what_it_says() {
     let [module, deck, expected] = guide();
     let (code, stdout, stderr) = ohmic("verilog_guide", &module, &deck);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(format!("{stderr}{stdout}").trim_end(), expected.trim_end());
+}
+
+#[test]
+fn the_example_with_both_halves_prints_what_the_guide_says() {
+    let [module, deck, expected] = page("verilog-ams.md");
+    let (code, stdout, stderr) = ohmic("mixed_guide", &module, &deck);
     assert_eq!(code, 0, "{stderr}");
     assert_eq!(format!("{stderr}{stdout}").trim_end(), expected.trim_end());
 }
@@ -74,7 +89,7 @@ fn a_module_writes_a_value_change_dump() {
     assert_eq!(code, 0);
     assert!(!stderr.contains("warning"), "{stderr}");
     let text = std::fs::read_to_string(written("verilog_dump", "counter.vcd")).unwrap();
-    let mut reader = ohmic_base::vcd::Reader::new(&text).unwrap();
+    let mut reader = Reader::new(&text).unwrap();
     let q = reader.names().iter().find(|name| name.path == "counter.q").unwrap().clone();
     assert_eq!(q.range, Some((1, 0)));
     let is_count = |change: &ohmic_base::vcd::Change<'_>| change.signal == q.signal;
@@ -127,5 +142,45 @@ fn a_module_cannot_overwrite_the_netlist() {
         assert!(stderr.contains(&format!("the file `{file}` is not written: ")), "{stderr}");
         assert_eq!(std::fs::read_to_string(written(folder, "deck.cir")).unwrap(), deck);
         assert_eq!(std::fs::read_to_string(written(folder, "counter.v")).unwrap(), module);
+    }
+}
+
+/// The file of `$dumpvars` also has what only the analog half uses, with the times of its changes.
+#[test]
+fn a_dump_holds_the_variables_of_both_halves() {
+    let module = "`include \"disciplines.vams\"\n`timescale 1ns/1ps\n\
+        module charger(a, d); inout a; electrical a; output d; reg d; real held, twice; integer count;\n\
+        analog begin @(timer(10n, 20n)) begin held = V(a); count = count + 1; end I(a) <+ 0; end\n\
+        initial begin $dumpfile(\"both.vcd\"); $dumpvars; d = 0; twice = 0; end\n\
+        always #25 begin d = ~d; twice = 2 * held; end\nendmodule\n";
+    let deck =
+        "both\n.hdl charger.vams\nV1 a 0 pwl(0 0 100n 1)\nN1 a d charger\n.tran 1n 59n\n.end\n";
+    let (code, _, stderr) = ohmic("mixed_dump", module, deck);
+    assert_eq!(code, 0, "{stderr}");
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("mixed_dump/both.vcd");
+    let text = std::fs::read_to_string(file).unwrap();
+    let mut reader = Reader::new(&text).unwrap();
+    let names = reader.names().to_vec();
+    let mut found: Vec<(String, u64, f64)> = Vec::new();
+    for change in reader.by_ref() {
+        let change = change.unwrap();
+        let name = names.iter().find(|name| name.signal == change.signal).unwrap();
+        let value = match change.value {
+            Value::Real(value) => value,
+            Value::Bits(bits) => u32::from_str_radix(bits, 2).unwrap().into(),
+        };
+        found.push((name.path.clone(), change.time, value));
+    }
+    for (name, expected) in [
+        ("charger.held", [(0, 0.0), (10_000, 0.1), (30_000, 0.3), (50_000, 0.5)].as_slice()),
+        ("charger.count", &[(0, 0.0), (10_000, 1.0), (30_000, 2.0), (50_000, 3.0)]),
+        ("charger.twice", &[(0, 0.0), (25_000, 0.2), (50_000, 1.0)]),
+        ("charger.d", &[(0, 0.0), (25_000, 1.0), (50_000, 0.0)]),
+    ] {
+        let own: Vec<_> = found.iter().filter(|(path, ..)| path == name).collect();
+        assert_eq!(own.len(), expected.len(), "{name}: {own:?}");
+        for ((_, time, value), (at, wanted)) in own.into_iter().zip(expected) {
+            assert!(time == at && (value - wanted).abs() < 1e-9, "{name}: {time} {value}");
+        }
     }
 }

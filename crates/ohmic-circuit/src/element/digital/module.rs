@@ -14,7 +14,7 @@ use ohmic_syntax::Word;
 
 use super::interface::Interface;
 use super::{Digital, Place};
-use crate::elaborate::{Elaborator, ElementInfo};
+use crate::elaborate::Elaborator;
 use crate::scope::ScopeId;
 
 /// The supply behind the pins on analog nodes.
@@ -70,20 +70,18 @@ impl Digital {
 }
 
 impl Elaborator {
-    /// Enters a module, as [`add_digital`](Self::add_digital) does with a device.
+    /// Enters a module, as [`add_digital`](Self::add_digital) does with a device. Its name is
+    /// known already.
     pub(in crate::element) fn add_module(
         &mut self,
         module: VerilogInstance,
-        info: ElementInfo,
+        span: Span,
         scope: ScopeId,
         supply: Supply,
-    ) -> Option<()> {
+    ) {
         self.states += module.pins.len() / super::PINS_PER_ELEMENT;
-        let span = info.span;
-        self.register(info, &module.name)?;
         self.primitives.modules.push(module);
         self.primitives.module_places.push(ModulePlace { scope, span, supply });
-        Some(())
     }
 
     /// Gives every pin on an analog node its interface.

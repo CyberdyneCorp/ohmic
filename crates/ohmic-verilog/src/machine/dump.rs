@@ -164,7 +164,7 @@ impl Dumper {
                 let Dumped { start, width, .. } = self.signals[*number];
                 let value = after.extract(start, width);
                 if value != before.extract(start, width) {
-                    push(text, &value, *number);
+                    push(text, &value, *number, design.signal(*signal).is_real);
                 }
             }
         }
@@ -186,7 +186,7 @@ impl Dumper {
             } else {
                 store.read(design.signal(*signal), *start, *width)
             };
-            push(text, &value, number);
+            push(text, &value, number, design.signal(*signal).is_real);
         }
         text.push_str("$end\n");
     }
@@ -210,7 +210,7 @@ impl Dumper {
     }
 }
 
-fn push(text: &mut String, value: &Bits, number: usize) {
+fn push(text: &mut String, value: &Bits, number: usize, is_real: bool) {
     let state = |bit: u32| match value.bit(bit) {
         Bit::Zero => '0',
         Bit::One => '1',
@@ -218,6 +218,11 @@ fn push(text: &mut String, value: &Bits, number: usize) {
         Bit::Open => 'z',
     };
     let code = vcd::code(number);
+    if is_real {
+        // While the file is switched off there is no number, as in the files of Icarus Verilog.
+        let value = if value.to_u64().is_some() { value.to_real() } else { f64::NAN };
+        return vcd::push_real(text, value, &code);
+    }
     if value.width() == 1 {
         vcd::push_bit(text, state(0), &code);
     } else {

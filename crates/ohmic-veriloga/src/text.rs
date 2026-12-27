@@ -63,11 +63,30 @@ pub fn read(
     files: &dyn SourceFiles,
     options: &Options,
 ) -> Result<Text, Box<Failure>> {
+    read_as(Language::Digital, (name, text), files, options)
+}
+
+/// The same for Verilog-AMS, with analog and digital parts.
+pub fn read_mixed(
+    name: &str,
+    text: &str,
+    files: &dyn SourceFiles,
+    options: &Options,
+) -> Result<Text, Box<Failure>> {
+    read_as(Language::Mixed, (name, text), files, options)
+}
+
+fn read_as(
+    language: Language,
+    (name, text): (&str, &str),
+    files: &dyn SourceFiles,
+    options: &Options,
+) -> Result<Text, Box<Failure>> {
     let mut names = Names::new();
     let mut sources = Sources::default();
     let mut warnings = Vec::new();
     let preprocessor = Preprocessor::new(files, options, &mut names, &mut sources, &mut warnings)
-        .reading(Language::Digital);
+        .reading(language);
     let tokens = preprocessor.run(name, text, &options.defines).and_then(|lexemes| {
         let tokens = lexemes.iter().map(|lexeme| token(lexeme, &names, &sources));
         tokens.collect::<Checked<Vec<Token>>>()
