@@ -64,6 +64,10 @@ const GATE_TIMES = `
   tplh Delay from low to high
   tphl Delay from high to low
 `;
+const ADDRESS_TIMES = `
+  tpadh Delay from the address to an output that goes high
+  tpadl Delay from the address to an output that goes low
+`;
 const PRESET_TIMES = `
   tppcqlh Delay from preset or clear to an output that goes high
   tppcqhl Delay from preset or clear to an output that goes low
@@ -792,6 +796,60 @@ export const DEVICE_MODELS: readonly ModelReference[] = [
     `),
   },
   { types: ["udly"], title: "Delay of a digital delay line of PSpice", parameters: times("dly Delay") },
+  {
+    types: ["urom"],
+    title: "Delays of ROM, a memory of PSpice",
+    parameters: times(`${ADDRESS_TIMES.trimEnd()}
+      tpedh Delay from the enable to an output that goes high
+      tpedl Delay from the enable to an output that goes low
+      tpedhz Delay from the enable to off, from high
+      tpedlz Delay from the enable to off, from low
+    `),
+  },
+  {
+    types: ["uram", "urwm"],
+    title: "Delays and limits of RAM, a memory of PSpice",
+    parameters: times(`${ADDRESS_TIMES.trimEnd()}
+      tperdh Delay from the read enable to an output that goes high
+      tperdl Delay from the read enable to an output that goes low
+      tperdhz Delay from the read enable to off, from high
+      tperdlz Delay from the read enable to off, from low
+      tsuaew Setup time of the address before the write enable rises
+      thaew Hold time of the address after the write enable falls
+      tsudew Setup time of the data before the write enable rises
+      thdew Hold time of the data after the write enable falls
+      twewh Shortest high write enable
+      twewl Shortest low write enable
+    `),
+  },
+  {
+    types: ["upld"],
+    title: "Delays and fuses of logic arrays of PSpice",
+    parameters: [
+      ...times(GATE_TIMES),
+      ...read(`
+        offset 0 Fuse of the first input in a JEDEC file
+        compoffset 1 Fuse of its complement
+        inscale - Fuses from one input to the next: 1, or 2 with complements
+        outscale - Fuses from one output to the next: as many as columns
+      `),
+    ],
+  },
+  {
+    types: ["uadc"],
+    title: "Times of ADC, a converter of PSpice",
+    parameters: times(`
+      tpcs Delay from convert to the status
+      tpsd Delay from the status to valid data
+      tpds Delay from valid data to the end of the status
+    `),
+  },
+  {
+    types: ["udac"],
+    title: "Time of DAC, a converter of PSpice",
+    parameters: times("tsw Time until the output has its new voltage; 10n without any"),
+  },
+  { types: ["ubtg"], title: "Transfer gates NBTG and PBTG of PSpice, without parameters", parameters: [] },
   {
     types: ["uio"],
     title: "Inputs and outputs of digital devices of PSpice",

@@ -118,6 +118,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["dialects/pspice_counter.cir", "Digital devices of PSpice: a stimulus, two flip-flops and a gate that drives a filter."],
       ["dialects/pspice_igbt_clamp.cir", "An IGBT of PSpice turns an inductive load off, and a tail of current stays."],
       ["dialects/pspice_gaas_amplifier.cir", "The transistor B of PSpice, with the TriQuint model."],
+      ["dialects/pspice_waveform.cir", "A sine from a table: a counter, a ROM and a converter of PSpice, and a filter."],
     ],
   ],
 ];

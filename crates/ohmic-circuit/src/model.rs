@@ -14,7 +14,7 @@ use crate::scope::{ScopeId, Scopes};
 use crate::vendor_model::CardDefaults;
 
 /// Model types and the names they have in other simulators.
-const KINDS: [(&str, &str); 39] = [
+const KINDS: [(&str, &str); 46] = [
     ("d", "d"),
     ("npn", "npn"),
     ("pnp", "pnp"),
@@ -53,6 +53,13 @@ const KINDS: [(&str, &str); 39] = [
     ("ueff", "ueff"),
     ("ugff", "ugff"),
     ("udly", "udly"),
+    ("urom", "urom"),
+    ("uram", "uram"),
+    ("urwm", "uram"),
+    ("upld", "upld"),
+    ("uadc", "uadc"),
+    ("udac", "udac"),
+    ("ubtg", "ubtg"),
     ("uio", "uio"),
     ("dinput", "dinput"),
     ("doutput", "doutput"),

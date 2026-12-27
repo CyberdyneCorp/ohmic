@@ -120,6 +120,10 @@ fn examples_give_the_results_they_state() {
         ("dialects/pspice_igbt_clamp", "decay", (-1.0_f64).exp(), 2e-3),
         ("dialects/pspice_gaas_amplifier", "gain", 7.563, 1e-3),
         ("dialects/pspice_gaas_amplifier", "corner", 4.604e9, 1e-3),
+        ("dialects/pspice_waveform", "period", 10e-6, 1e-4),
+        ("dialects/pspice_waveform", "swing", 4.6875, 1e-4),
+        ("dialects/pspice_waveform", "mean", 2.5, 1e-3),
+        ("dialects/pspice_waveform", "wave", 4.49, 5e-3),
         // Transient analyses of ngspice 47 until the circuits have settled:
         // 10.5390 V, 1.32377 V, 11.2095 MHz, 4.47294 V and 3.95126 V.
         ("periodic/slow_bias", "swing", 10.539, 1e-4),

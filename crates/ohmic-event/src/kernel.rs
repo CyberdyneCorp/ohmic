@@ -14,6 +14,8 @@ use std::collections::BinaryHeap;
 use crate::logic::{Level, State, Strength};
 use crate::model::{Context, Memory, Model, Post, When};
 use crate::params::SHORTEST;
+use crate::primitive::Drive;
+use crate::switch::{Group, Switch};
 use crate::timing::{Switching, Timing};
 
 /// Events closer than this share of the time are simultaneous: sums of the
@@ -58,6 +60,10 @@ struct Node {
     drivers: Vec<usize>,
     /// Instances that react to it.
     readers: Vec<usize>,
+    /// The nodes that switches can join with it, and its place among them.
+    group: Option<(usize, usize)>,
+    /// The groups with switches that it controls.
+    steers: Vec<usize>,
 }
 
 /// An input of an instance.
@@ -127,6 +133,7 @@ pub(crate) struct Kernel {
     nodes: Vec<Node>,
     drivers: Vec<Driver>,
     instances: Vec<Instance>,
+    groups: Vec<Group>,
     queue: BinaryHeap<Entry>,
     undo: Vec<Undo>,
     /// Nodes that the last call of [`Kernel::step`] changed.
@@ -145,6 +152,7 @@ impl Default for Kernel {
             nodes: Vec::new(),
             drivers: Vec::new(),
             instances: Vec::new(),
+            groups: Vec::new(),
             queue: BinaryHeap::new(),
             undo: Vec::new(),
             changed: Vec::new(),
@@ -158,8 +166,54 @@ impl Default for Kernel {
 impl Kernel {
     /// Adds a node without connections, which is `idle` until it gets one.
     pub(crate) fn add_node(&mut self, idle: State) -> usize {
-        self.nodes.push(Node { state: idle, idle, drivers: Vec::new(), readers: Vec::new() });
+        self.nodes.push(Node {
+            state: idle,
+            idle,
+            drivers: Vec::new(),
+            readers: Vec::new(),
+            group: None,
+            steers: Vec::new(),
+        });
         self.nodes.len() - 1
+    }
+
+    /// Adds a switch between two different nodes.
+    pub(crate) fn add_switch(&mut self, control: usize, ends: [usize; 2], most: Drive) {
+        let [first, second] = ends.map(|end| self.group_of(end));
+        let size = |group: usize| self.groups[group].nodes.len();
+        // A long chain takes too much time if its larger part moves each time.
+        let (kept, moved) =
+            if size(first) < size(second) { (second, first) } else { (first, second) };
+        if kept != moved {
+            self.absorb(kept, moved);
+        }
+        let ends = ends.map(|end| self.nodes[end].group.map_or(0, |(_, place)| place));
+        self.nodes[control].steers.push(kept);
+        self.groups[kept].switches.push(Switch { control, ends, most });
+    }
+
+    /// Moves all of one group to the end of another one.
+    fn absorb(&mut self, kept: usize, moved: usize) {
+        let moved = std::mem::take(&mut self.groups[moved]);
+        let group = &mut self.groups[kept];
+        let start = group.nodes.len();
+        for (place, &node) in moved.nodes.iter().enumerate() {
+            self.nodes[node].group = Some((kept, start + place));
+        }
+        group.nodes.extend(moved.nodes);
+        for switch in moved.switches {
+            self.nodes[switch.control].steers.push(kept);
+            group.switches.push(Switch { ends: switch.ends.map(|end| start + end), ..switch });
+        }
+    }
+
+    /// The group of a node, which has only this one if there was none.
+    fn group_of(&mut self, node: usize) -> usize {
+        let (group, _) = *self.nodes[node].group.get_or_insert_with(|| {
+            self.groups.push(Group { nodes: vec![node], switches: Vec::new() });
+            (self.groups.len() - 1, 0)
+        });
+        group
     }
 
     /// Connects an output to `node`.
@@ -219,9 +273,11 @@ impl Kernel {
         State::contest(nodes.iter().map(|&node| self.state(node)), self.overdrive)
     }
 
-    /// Whether anything drives `node`.
+    /// Whether anything drives `node`, perhaps through switches.
     pub(crate) fn is_driven(&self, node: usize) -> bool {
-        !self.nodes[node].drivers.is_empty()
+        let group = self.nodes[node].group.map(|(group, _)| &self.groups[group].nodes[..]);
+        let nodes = group.unwrap_or(std::slice::from_ref(&node));
+        nodes.iter().any(|&node| !self.nodes[node].drivers.is_empty())
     }
 
     /// Nodes that the last [`step`](Self::step) or [`settle`](Self::settle)
@@ -283,7 +339,7 @@ impl Kernel {
                     let Some(driver) = self.instances[index].outputs[post.output] else { continue };
                     self.drivers[driver].state = self.drivers[driver].wanted(post.state);
                     let node = self.drivers[driver].node;
-                    if self.nodes[node].drivers.len() > 1 {
+                    if self.nodes[node].drivers.len() > 1 || self.nodes[node].group.is_some() {
                         continue;
                     }
                     // An output too weak to drive its node leaves another state there.
@@ -306,14 +362,35 @@ impl Kernel {
     /// Resolves every node. Returns one that changed.
     fn resolve_all(&mut self) -> Option<usize> {
         let mut changed = None;
-        for node in 0..self.nodes.len() {
-            let state = self.resolved(node);
-            if self.nodes[node].state != state {
-                self.nodes[node].state = state;
-                changed = Some(node);
+        let mut set = |node: &mut Node, state, index| {
+            if node.state != state {
+                node.state = state;
+                changed = Some(index);
+            }
+        };
+        for index in 0..self.nodes.len() {
+            if self.nodes[index].group.is_none() {
+                let state = self.resolved(index);
+                set(&mut self.nodes[index], state, index);
+            }
+        }
+        for group in 0..self.groups.len() {
+            for (index, state) in self.resolved_group(group) {
+                set(&mut self.nodes[index], state, index);
             }
         }
         changed
+    }
+
+    /// What the drivers of a group produce together at each of its nodes.
+    fn resolved_group(&self, group: usize) -> Vec<(usize, State)> {
+        let group = &self.groups[group];
+        let drivers = group.nodes.iter().enumerate().flat_map(|(place, &node)| {
+            let drivers = self.nodes[node].drivers.iter();
+            drivers.map(move |&driver| (place, self.drivers[driver].state))
+        });
+        let states = group.resolve(drivers, |node| self.nodes[node].state.level, self.overdrive);
+        group.nodes.iter().copied().zip(states).collect()
     }
 
     /// What the drivers of a node produce together.
@@ -416,13 +493,25 @@ impl Kernel {
         self.changed.clear();
         touched.sort_unstable();
         touched.dedup();
+        let mut groups = Vec::new();
+        let mut states = Vec::with_capacity(touched.len());
         for node in touched {
-            let state = self.resolved(node);
-            if state != self.nodes[node].state {
-                self.undo.push(Undo::Node(node, self.nodes[node].state));
-                self.nodes[node].state = state;
-                self.changed.push(node);
-                runs.extend_from_slice(&self.nodes[node].readers);
+            groups.extend_from_slice(&self.nodes[node].steers);
+            match self.nodes[node].group {
+                Some((group, _)) => groups.push(group),
+                None => states.push((node, self.resolved(node))),
+            }
+        }
+        groups.sort_unstable();
+        groups.dedup();
+        // The nodes that control switches have a delay of their own, so that they are
+        // never in a group.
+        for &(node, state) in &states {
+            self.change(node, state, &mut runs);
+        }
+        for group in groups {
+            for (node, state) in self.resolved_group(group) {
+                self.change(node, state, &mut runs);
             }
         }
         runs.sort_unstable();
@@ -442,6 +531,16 @@ impl Kernel {
             }
         }
         Some(time)
+    }
+
+    /// Gives a node a new state, and notes who reads it.
+    fn change(&mut self, node: usize, state: State, runs: &mut Vec<usize>) {
+        if state != self.nodes[node].state {
+            self.undo.push(Undo::Node(node, self.nodes[node].state));
+            self.nodes[node].state = state;
+            self.changed.push(node);
+            runs.extend_from_slice(&self.nodes[node].readers);
+        }
     }
 
     fn remember(&mut self, index: usize) {

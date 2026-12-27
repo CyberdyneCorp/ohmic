@@ -119,6 +119,16 @@ test("every kind of part was measured", () => {
 
 /** Transmission lines and code models, whose currents the simulator does not tell. */
 const SILENT = /^[aoptuy]/i;
+/** Whether an instance contains such a part, by the last word of its line. */
+function isSilentInside(instance: string, text: string): boolean {
+  const lines = text.split("\n").map((line) => line.toLowerCase());
+  const name = lines.find((line) => line.startsWith(`${instance.toLowerCase()} `))?.trim().split(/\s+/).at(-1);
+  const start = lines.findIndex((line) => name !== undefined && line.startsWith(`.subckt ${name} `));
+  if (start < 0) return false;
+  const body = lines.slice(start + 1);
+  return body.slice(0, body.findIndex((line) => line.startsWith(".ends"))).some((line) => SILENT.test(line));
+}
+
 const PAGE_DECKS = EXAMPLES.flatMap(([, entries]) => entries.map(({ path, text }) => [path, text] as const));
 
 test.each(PAGE_DECKS)("the currents of %s cancel at every net of its drawing", { timeout: 60_000 }, (_, text) => {
@@ -131,6 +141,7 @@ test.each(PAGE_DECKS)("the currents of %s cancel at every net of its drawing", {
   const open = circuit.nets.filter((net) => !recording.isBalanced(pinsOfNet(net, live)));
   // Models inside of a subcircuit can have a connection with ground.
   const isExplained = (net: (typeof open)[number]) =>
-    circuit.names.get(net) === "0" || net.pins.some(({ component }) => SILENT.test(component.name));
+    circuit.names.get(net) === "0" ||
+    net.pins.some(({ component: { name } }) => SILENT.test(name) || isSilentInside(name, text));
   expect(open.filter((net) => !isExplained(net)).map((net) => circuit.names.get(net))).toEqual([]);
 });

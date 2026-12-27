@@ -7,9 +7,11 @@
 //!   make of them.
 //! - `kernel` has the event queue. It can undo everything after the last
 //!   accepted time, because the engine may reject the step that led there.
+//! - `switch` joins digital nodes, as the transfer gates of `PSpice` do.
 //! - `model` has the digital devices, `bridge` the way from and to the analog
 //!   part, `quantizer` a converter with several bits, and `clock` the digital
 //!   oscillators with an analog control.
+//! - `converter` samples voltages for the converters of `PSpice`.
 //! - `reals` has the nodes with real numbers instead of levels.
 //! - `primitive` has the digital devices `U` of `PSpice`, which use the same
 //!   kernel.
@@ -30,6 +32,7 @@ mod build;
 mod catalogue;
 mod cell;
 mod clock;
+mod converter;
 mod kernel;
 mod law;
 mod logic;
@@ -44,6 +47,7 @@ mod reals;
 mod side;
 mod smooth;
 mod spectrum;
+mod switch;
 mod telegraph;
 mod timer;
 mod timing;
@@ -58,6 +62,6 @@ pub use primitive::{Action, Command, Comparison, Fault, Rounds, Signal, Stimulus
 pub use primitive::{Behavior, Check, CheckKind, Path, Phase, Rule, Side, Step, Test, Wire};
 pub use primitive::{
     DelayChoice, DigitalInput, DigitalOptions, DigitalOutput, HALF_WAY, Primitive, Primitives,
-    Reference, Shape,
+    Program, Reference, Shape,
 };
 pub use telegraph::{LineInstance, LineLaw};

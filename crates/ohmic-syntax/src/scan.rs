@@ -15,8 +15,10 @@ const MAX_GROUPS: usize = 8;
 
 /// The word before a function of the Laplace variable.
 const LAPLACE: &str = "laplace";
-/// The parameter of a `W` that names a file. A path is no quotient.
+/// The parameter of a `W` that names a file.
 const FILE_OF_MATRICES: &str = "rlgcfile";
+/// That of a digital device `U` of `PSpice`.
+const FILE_OF_DIGITAL: &str = "file";
 
 /// A position in the text of a card. It always rests on something other than
 /// space.
@@ -426,8 +428,15 @@ impl<'a> Scanner<'a> {
         })
     }
 
+    /// Whether a parameter is the name of a file. A path is no quotient.
+    fn names_file(&self, key: &Key) -> bool {
+        let is_digital =
+            self.card.dialect() == Dialect::Pspice && self.card.keyword().starts_with('u');
+        key.name.text == FILE_OF_MATRICES || is_digital && key.name.text == FILE_OF_DIGITAL
+    }
+
     fn assigned_value(&mut self, key: &Key) -> Scanned<Value> {
-        if key.name.text == FILE_OF_MATRICES
+        if self.names_file(key)
             && let Some(name) = self.file_name()
         {
             return Ok(name);

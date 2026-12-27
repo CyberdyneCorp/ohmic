@@ -15,8 +15,8 @@ use crate::model::{
 use crate::params::{Reader, device_error};
 use crate::timing::Timing;
 
-/// Most bits of all `d_ram` of a netlist.
-const MOST_MEMORY: usize = 1 << 26;
+/// Most bits of all memories of a netlist.
+pub(super) const MOST_MEMORY: usize = 1 << 26;
 
 /// Which ports are the inputs of a device, in its order, and which its outputs.
 type Wiring = (&'static [usize], &'static [usize]);
