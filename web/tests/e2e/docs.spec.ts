@@ -74,6 +74,28 @@ test("a circuit opens in the simulator, as written and as changed", async ({ pag
 /** Digits that do not compress, so that no address can hold them. */
 const LONG = `Long\n${Array.from({ length: 1500 }, (_, i) => `* ${Math.sin(i)}`).join("\n")}\nV1 a 0 1\nR1 a 0 7k\n.op`;
 
+test("a file beside a netlist can be changed, and goes along to the simulator", async ({ page }) => {
+  const check = await open(page, "docs/tutorial/verilog-ams/first-module/");
+  const file = page.locator("[data-file='resistor.va']");
+  await button(page, "Run").click();
+  await expect(circuit(page).getByRole("row", { name: /v\(out\)/ })).toContainText("3.000 V");
+  await file.getByRole("button", { name: "Change" }).click();
+  const field = file.getByRole("textbox", { name: "File resistor.va" });
+  await field.fill((await field.inputValue()).replace("V(p, n) / r", "V(p, n) / (2 * r)"));
+  await field.press("ControlOrMeta+Enter");
+  await expect(circuit(page).getByRole("row", { name: /v\(out\)/ })).toContainText("4.500 V");
+  await expectGoodPage(page);
+  await circuit(page).getByRole("link", { name: "Open in the simulator" }).click();
+  await expect(status(page)).toHaveText("Finished");
+  // A narrow page turns to the results once, which may be after the first click.
+  await expect(async () => {
+    await show(page, "Netlist");
+    await page.getByRole("tab", { name: "resistor.va" }).click({ timeout: 1000 });
+    expect(await netlist(page)).toContain("V(p, n) / (2 * r)");
+  }).toPass();
+  check();
+});
+
 test("a circuit too long for an address opens too", async ({ page }) => {
   const check = await open(page, "docs/");
   await button(page, "Change").click();
@@ -115,12 +137,13 @@ test("every circuit of the tutorial runs, and those made to fail say why", async
   test.skip(isMobile, "the same scripts as on a large screen");
   test.setTimeout(240_000);
   const check = await open(page, "docs/tutorial/");
-  const links = page.locator("article ol a");
+  const links = page.locator("article ol li > a:first-child, article ol li > p > a:first-child");
   const lessons = await links.evaluateAll((all) => all.map((link) => (link as HTMLAnchorElement).href));
-  expect(lessons.length).toBe(16);
+  expect(lessons.length).toBe(34);
   const failed: string[] = [];
   for (const address of lessons) {
     await page.goto(address);
+    for (const answer of await page.locator("article details > summary").all()) await answer.click();
     for (const [index, figure] of (await page.locator("[data-circuit]").all()).entries()) {
       await button(page, "Run", index).click();
       await expect(button(page, "Run", index)).toBeVisible({ timeout: 30_000 });
@@ -128,7 +151,7 @@ test("every circuit of the tutorial runs, and those made to fail say why", async
       if (status !== "Finished") failed.push(address.split("/").at(-2) ?? "");
     }
   }
-  expect(failed).toEqual(["trouble", "trouble", "trouble", "trouble", "other-netlists"]);
+  expect(failed).toEqual(["trouble", "trouble", "trouble", "trouble", "dialects", "first-module", "failing-models"]);
   check();
 });
 
@@ -180,7 +203,7 @@ test("the main page leads to the documentation, and back", async ({ page }) => {
 });
 
 test("every page is accessible and fits, and its links answer", async ({ page, request }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(360_000);
   const check = await open(page, "docs/");
   const links = page.locator(".docs-menu a");
   const pages = await links.evaluateAll((all) => all.map((link) => (link as HTMLAnchorElement).href));

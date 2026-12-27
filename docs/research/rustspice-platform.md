@@ -1,5 +1,7 @@
 # RustSpice platform audit: backends, bindings, tests, health
 
+A record from December 2026, before the first code of Ohmic, and not updated since. The [plan](../plan.md) has the present state.
+
 Source: `<ref>/RustSpice` @ `c4bbb8b` (62 commits, one author). Host: Linux x86_64, 4 shared cores, no GPU, no `ngspice`, no macOS.
 Toolchain: the pinned `1.100.0` (`rust-toolchain.toml`), installed in an isolated `RUSTUP_HOME`. Paths below are relative to the repo; `crates/` prefix omitted where obvious.
 Evidence labels: **ran** = executed here; **read** = established from source only; **claimed** = repo docs only, not verified here.

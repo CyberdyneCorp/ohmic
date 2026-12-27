@@ -125,6 +125,6 @@ itself for at most 10 seconds; a large one waits for **Run**. The browser rememb
 
 ## What only the program does
 
-Scripts (`.control`), Monte Carlo sweeps, the [terminal interface](terminal-interface.md) and the
+Scripts (`.control`), Monte Carlo sweeps, runs on a GPU, the [terminal interface](terminal-interface.md) and the
 [server](server.md) need the program on your computer. The
 browser uses one processor core, and a circuit has to fit into the memory of the page.

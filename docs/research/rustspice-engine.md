@@ -1,5 +1,7 @@
 # RustSpice engine audit: devices and numerics
 
+A record from December 2026, before the first code of Ohmic, and not updated since. The [plan](../plan.md) has the present state.
+
 Source: <ref>/RustSpice at c4bbb8b, about 90k lines of Rust (edition 2021). Paths are relative to `crates/`; `core/` = `rustspice-core/src/`, `solver/` = `rustspice-solver/src/`, `cpu/` = `rustspice-backend-cpu/src/`.
 
 Status words: **implemented**, **partial** (runs, with named gaps), **stub** (placeholder), **absent**.

@@ -14,8 +14,9 @@ const SCRIPT =
   "as async await break case catch class const continue else export extends false finally for from function if import in interface let new null of return switch this throw true try type undefined while";
 const PYTHON =
   "and as assert break class continue def del elif else except False finally for from if import in is lambda None not or pass raise return True try while with yield";
+/** Of digital Verilog and of Verilog-A. */
 const VERILOG =
-  "always assign begin case default else end endcase endfunction endmodule endtask for function if initial inout input integer localparam module negedge output parameter posedge reg repeat signed task while wire";
+  "always analog assign begin branch case default electrical else end endcase endfunction endmodule endtask exclude for from function if inf initial inout input integer localparam module negedge or output parameter posedge real reg repeat signed task while wire";
 
 const SLASHES = /\/\/[^\n]*|\/\*[\s\S]*?\*\//;
 const HASH = /#[^\n]*/;

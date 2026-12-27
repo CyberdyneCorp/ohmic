@@ -29,7 +29,7 @@ Some statements have a second name with the same meaning:
 | `.meas` | `.measure` |
 
 `.width`, `.probe`, `.backanno` and `.wave` have no effect and give a warning. `.fft`, `.fourier`, `.mc`, `.wcase`, `.data`, `.alter`, `.del`,
-`.lin`, `.ako` and `.savebias` ask for something that Ohmic cannot do, so they are errors. For a Fourier analysis use `.four`, and for
+`.lin`, `.ako` and `.savebias` ask for something that Ohmic cannot do, so they are errors; `.data`, `.alter` and `.del` work in [netlists for HSPICE](analyses.md#tables-and-sweeps-of-hspice). For a Fourier analysis use `.four`, and for
 random variations [`ohmic sweep`](command-line.md#sweeps) or a [script](scripts.md#random-circuits).
 
 If an element, an instance, a model or `.options` gives a parameter twice, or `.ic` or `.nodeset` a node, the last value counts, and a warning
