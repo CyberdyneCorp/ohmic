@@ -26,6 +26,7 @@ test("every part of the bin is visible at once", async ({ page, isMobile }) => {
   await open(page);
   await show(page, "Schematic");
   const bin = page.getByRole("toolbar", { name: "Parts" });
+  if (isMobile) await page.getByRole("button", { name: "All parts" }).click();
   const parts = await bin.getByRole("button").all();
   expect(parts).toHaveLength(34);
   for (const part of parts) await expectInside(part, bin);

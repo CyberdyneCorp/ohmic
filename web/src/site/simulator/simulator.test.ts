@@ -7,6 +7,7 @@ import { SCHEMATIC_EXAMPLES } from "../../schematic";
 import { SimulatorView } from "./index";
 import { INITIAL_LAYOUT, parseLayout, toggle, tracks } from "./layout";
 import { checkCircuit, decodeCircuit, encodeCircuit, HANDED_OVER, isSmall, MOST_LINK, packCircuit } from "./link";
+import { createMenu } from "./menu";
 import { Panes } from "./panes";
 
 const netlist: Circuit = { kind: "netlist", netlist: { text: "Grüße\nR1 a 0 1k\n", files: { "a.inc": "x" } } };
@@ -215,4 +216,27 @@ test("a bench that cannot be loaded gives a message", async () => {
   const view = new SimulatorView(() => Promise.reject(new Error("offline")));
   await new Promise((done) => setTimeout(done));
   expect(view.element.querySelector(".tools-notice")?.textContent).toContain("could not be loaded");
+});
+
+test("the menu closes after a command, with Escape and beside it, but not after a switch", () => {
+  const command = Object.assign(document.createElement("button"), { type: "button" });
+  const box = Object.assign(document.createElement("input"), { type: "checkbox" });
+  const menu = createMenu(command, box);
+  document.body.append(menu);
+  const more = menu.querySelector<HTMLButtonElement>(".tools-more")!;
+  const isOpen = () => more.getAttribute("aria-expanded") === "true";
+  more.click();
+  box.click();
+  expect(isOpen()).toBe(true);
+  command.focus();
+  command.click();
+  expect([isOpen(), document.activeElement === more]).toEqual([false, true]);
+  more.click();
+  box.focus();
+  box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect([isOpen(), document.activeElement === more]).toEqual([false, true]);
+  more.click();
+  document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  expect(isOpen()).toBe(false);
+  menu.remove();
 });

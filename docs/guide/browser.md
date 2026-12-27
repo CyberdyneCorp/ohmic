@@ -19,6 +19,14 @@ current. Netlists can use every part of the [netlist reference](netlist.md) and 
 After the first run, a changed value simulates again after a short pause, unless the last run took longer
 than two seconds. The switch **Run after changes** turns this off.
 
+## On a phone
+
+One tab at a time shows the drawing, the netlist, the oscilloscope or the results. **Run** opens the oscilloscope, and sliders stay below every tab.
+
+- **More** has the other commands: **Copy link**, **Docs**, **Start page** and the switch **Run after changes**.
+- The rows with commands, parts and views move sideways; a row that fades at its end has more. The button beside the parts shows all of them at once.
+- Knobs, measurements and the values of a part are below the screen and the sheet. Turn the phone on its side for a wide waveform.
+
 ## Sliders
 
 Select a part and press the slider button beside a value, such as a resistance, the voltage of a source or the position of a

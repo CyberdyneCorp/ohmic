@@ -46,8 +46,8 @@
   grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
 }
 
-/* The screen of the oscilloscope fits the height of its pane. */
-.pane[data-pane="scope"] .pane-body {
+/* The screen of the oscilloscope fits the height of its pane, and on a phone the sheet does. */
+.pane:is([data-pane="schematic"], [data-pane="scope"]) .pane-body {
   container-type: size;
 }
 
@@ -143,6 +143,9 @@
   .panes-tabs {
     display: grid;
     grid-template-columns: repeat(4, auto);
+    min-width: 0;
+    overflow: auto hidden;
+    scrollbar-width: none;
     border-bottom: 1px solid var(--edge);
   }
 
@@ -181,5 +184,9 @@
 
   .pane {
     grid-template-rows: minmax(0, 1fr);
+  }
+
+  .pane-body {
+    padding: var(--space-2);
   }
 }

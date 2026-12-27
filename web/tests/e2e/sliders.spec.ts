@@ -1,7 +1,7 @@
 /** Sliders for values, with the circuit running while they move. */
 
 import { expect, type Page, test } from "@playwright/test";
-import { expectGoodPage, lamp, netlist, open, readings, scope, show } from "./helpers";
+import { expectGoodPage, lamp, netlist, open, readings, scope, show, showCommands } from "./helpers";
 
 const sheet = (page: Page) => page.getByRole("application", { name: "Drawing" });
 const panel = (page: Page) => page.getByRole("region", { name: "Sliders" });
@@ -94,6 +94,7 @@ test("sliders are part of a copied link", async ({ page, context }) => {
 });
 
 async function copyLink(page: Page): Promise<void> {
+  await showCommands(page);
   await page.getByRole("button", { name: "Copy link" }).click();
   await expect(page.locator(".tools-notice")).not.toBeEmpty();
 }

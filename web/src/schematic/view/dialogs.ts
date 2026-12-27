@@ -117,6 +117,7 @@ const NOTES = [
   "Drag a part from the bin, or click it and then the sheet. Hold Shift to place several.",
   "Fingers: one moves parts and the sheet, two zoom.",
   "Wires connect where an end touches a pin or another wire. A dot shows it. Wires that only cross stay apart.",
+  "On a phone the rows of commands and parts move sideways. The button beside the parts shows all of them.",
   "Labels with the same name are connected, and the name is the one in the netlist.",
   "Probes choose what the oscilloscope shows. A current probe counts the current into the pin.",
   "After a run, charges move along the wires in the direction of the current. Ten times the current looks 1.6 times as fast, so that small currents stay visible; True speeds are in proportion.",

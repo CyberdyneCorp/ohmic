@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expectGoodPage, lamp, netlist, open, readings, run, setNetlist, show, status } from "./helpers";
+import { expectGoodPage, lamp, netlist, open, readings, run, setNetlist, show, showCommands, status } from "./helpers";
 
 test("a circuit is simulated in the page", async ({ page }) => {
   const check = await open(page);
@@ -47,6 +47,7 @@ test("a link carries a circuit, and a small one runs", async ({ page, context })
   await setNetlist(page, "From a link\nV1 a 0 1\nR1 a 0 1k\n.op\n");
   // The editor has taken the text once its result is there.
   await expect(readings(page)).toContainText("-1.000 m");
+  await showCommands(page);
   await page.getByRole("button", { name: "Copy link" }).click();
   await expect(page.locator(".tools-notice")).toContainText("copied");
   const link = await page.evaluate(() => navigator.clipboard.readText());

@@ -96,6 +96,8 @@ export class Panes {
     this.#current = name;
     if (this.#layout.collapsed.includes(name)) this.#layout = toggle(this.#layout, name);
     this.#show();
+    // Large text makes the row of tabs wider than a phone.
+    this.#panes[name].tab.scrollIntoView?.({ block: "nearest", inline: "center" });
   }
 
   /** Puts the focus on the sheet, or into the text while that is open instead. */

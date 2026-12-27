@@ -128,8 +128,31 @@
   border-radius: 3px;
 }
 
+/* A phone: one line, in which the settings move sideways. A warning keeps its own. */
+@media (max-width: 40rem), (max-width: 55.99rem) and (max-height: 30rem) {
+  .sch-flow-run {
+    flex-basis: 12.5rem;
+    min-width: min(100%, 12.5rem);
+  }
+
+  .sch-flow-settings {
+    flex: 1 1 7rem;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .sch-flow-settings > * {
+    flex: none;
+  }
+
+  .sch-flow-settings :focus-visible {
+    outline-offset: -3px;
+  }
+}
+
 @media (pointer: coarse) {
   .sch-flow-bar .field {
-    min-height: 2.5rem;
+    min-height: 2.75rem;
   }
 }

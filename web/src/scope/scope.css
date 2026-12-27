@@ -491,9 +491,9 @@
 }
 
 @media (max-width: 40rem) {
+  /* The tops of the knobs stay visible, and show that there is more below. */
   .scope-screen {
-    aspect-ratio: auto;
-    height: 21rem;
+    height: clamp(14rem, 100cqh - 6.5rem, 36rem);
   }
 
   /* A round chart uses all of the width. */
@@ -544,4 +544,40 @@
 .scope-comparison [role="status"] {
   color: var(--ink-soft);
   font-size: var(--text-small);
+}
+
+/* A phone, upright or on its side: one row of switches, which moves sideways. */
+@media (max-width: 40rem), (max-width: 55.99rem) and (max-height: 30rem) {
+  .scope {
+    gap: var(--space-2);
+  }
+
+  .scope-screen {
+    height: clamp(12.5rem, 100cqh - 6.5rem, 36rem);
+  }
+
+  .scope-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .scope-switch {
+    flex: none;
+  }
+
+  .scope-switch:last-child {
+    margin-left: 0;
+  }
+
+  .scope-switch .button:focus-visible {
+    outline-offset: -3px;
+  }
+}
+
+/* Room for fingers. */
+@media (pointer: coarse) {
+  .scope-switch .button {
+    min-height: 2.75rem;
+  }
 }

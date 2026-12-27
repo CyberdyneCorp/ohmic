@@ -86,6 +86,8 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 - `model/analyses.ts` writes the statements of the buttons for analyses, with nets and sources of the drawing,
   or says what the drawing still needs.
 - A tool bar is one stop of the Tab key; arrows move inside it (`view/roving.ts`).
+- On a phone the commands and the bin are one row each that moves sideways, and `view/bin.ts` has a button that opens all of the bin
+  over the sheet. A finger that goes along the row moves it; one that goes down takes the part.
 - `examples` has drawings that use every kind of part. `tests/wasm/schematics.test.ts` runs them all.
 - To add a part: its kind in `contracts/schematic.ts`, its data in `model/catalogue.ts`, its statement in
   `model/elements.ts`, its symbol in `view/symbols.ts`, and an example.
@@ -180,6 +182,9 @@ circuit and the results.
   `npm run fixtures`, those of the command line by `npm run record`; `npm run test:wasm` compares both with the
   simulator, except the drawing of the terminal interface and the answers of the server.
 - The workbench puts its parts into the panes that it gets. A part fills a box of a definite size.
+- In a window below 56 rem the simulator shows one pane at a time, and `simulator/menu.ts` puts the commands after "Examples" behind a button.
+  The markup is the same in a wide window. Phones, upright (up to 40 rem wide) or on their side (up to 30 rem high), get rows that move
+  sideways, so that the waveform and the sheet fill their pane; `tests/e2e/phone.spec.ts` measures it. Targets for fingers have 44 px.
 
 ## The documentation
 
