@@ -1,0 +1,94 @@
+// Models that wait for events and shape waveforms, for the tests.
+`include "disciplines.vams"
+
+// A comparator with hysteresis.
+module comparator(in, out);
+  inout in, out;
+  electrical in, out;
+  parameter real high = 0.5, low = -0.5, edge = 10n;
+  (* desc = "Output" *) integer up;
+  analog begin
+    @(above(V(in) - high)) up = 1;
+    @(cross(V(in) - low, -1)) up = 0;
+    V(out) <+ transition(up, 0, edge);
+  end
+endmodule
+
+// Takes the input at each rising edge of the clock.
+module sampler(in, clk, out);
+  inout in, clk, out;
+  electrical in, clk, out;
+  parameter real threshold = 0.5;
+  real held;
+  analog begin
+    @(initial_step or cross(V(clk) - threshold, +1)) held = V(in);
+    V(out) <+ held;
+  end
+endmodule
+
+// Pulses whose width follows the input, from 0 to 1.
+module modulator(in, out);
+  inout in, out;
+  electrical in, out;
+  parameter real period = 10u, edge = 10n;
+  real begins;
+  integer on;
+  analog begin
+    @(timer(0, period)) begin
+      begins = $abstime;
+      on = 1;
+    end
+    @(cross(V(in) - ($abstime - begins) / period, -1)) on = 0;
+    V(out) <+ transition(on, 0, edge);
+  end
+endmodule
+
+// A square wave with a frequency that follows the input.
+module oscillator(in, out);
+  inout in, out;
+  electrical in, out;
+  parameter real gain = 1M, edge = 10n;
+  real turn = 0.5;
+  integer level;
+  analog begin
+    @(cross(idt(gain * V(in), 0) - turn, +1)) begin
+      turn = turn + 0.5;
+      level = !level;
+    end
+    V(out) <+ transition(level, 0, edge);
+  end
+endmodule
+
+// Phase detector: up from the edge of one input to that of the other.
+module detector(a, b, out);
+  inout a, b, out;
+  electrical a, b, out;
+  parameter real edge = 1n;
+  integer state;
+  analog begin
+    @(cross(V(a) - 0.5, +1)) if (state < 1) state = state + 1;
+    @(cross(V(b) - 0.5, +1)) if (state > -1) state = state - 1;
+    V(out) <+ transition(state, 0, edge);
+  end
+endmodule
+
+module late(in, out);
+  inout in, out;
+  electrical in, out;
+  parameter real td = 1u;
+  analog V(out) <+ absdelay(V(in), td);
+endmodule
+
+module slope(in, out);
+  inout in, out;
+  electrical in, out;
+  parameter real up = 1, down = -1;
+  analog V(out) <+ slew(V(in), up, down);
+endmodule
+
+module steps(in, out);
+  inout in, out;
+  electrical in, out;
+  parameter real td = 0, rise = 0, fall = 0;
+  analog V(out) <+ transition(V(in) > 0.5 ? 1 : 0, td, rise, fall);
+endmodule

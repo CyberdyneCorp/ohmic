@@ -1,0 +1,34 @@
+Buck converter with a pulse width modulator in Verilog-A
+* The model stands in pulse_modulator.va, beside this netlist. A timer begins
+* each pulse, and the crossing of a ramp with the control voltage ends it, so
+* the share of the time in which the gate is on is the control voltage.
+*
+* Two switches of 10 milliohm, here a controlled source with a resistor, connect
+* the choke to 12 V while the gate is on and to ground while it is off. The load
+* has 2 ohm:
+*   v(out) = control * 12 V * 2 / 2.01
+*
+* Expected: 3.28 V on average for a control of 0.275, and 5.97 V after it has
+* risen to 0.5. The current of the choke rises and falls by
+* (12 V - v(out)) * 0.5 * 5 us / 22 uH = 0.68 A then.
+*
+* Try: ohmic run examples/pulse_modulator.cir
+
+.hdl "pulse_modulator.va"
+.model pwm pulse_modulator period=5u edge=20n
+
+Vcontrol control 0 pwl(0 0.275 2m 0.275 2.01m 0.5)
+N1       control gate ramp pwm
+
+Eswitches x  0   gate 0 12
+Rswitches x  sw  10m
+L1        sw out 22u
+C1        out 0  47u
+Rload     out 0  2
+
+.tran 0.5u 4m 0 0.5u
+.meas tran low    avg v(out) from=1.95m to=2m
+.meas tran high   avg v(out) from=3.95m to=4m
+.meas tran ripple pp  i(l1)  from=3.95m to=4m
+.save v(control) v(ramp) v(gate) v(sw) v(out) i(l1)
+.end

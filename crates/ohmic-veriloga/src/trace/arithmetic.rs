@@ -34,7 +34,8 @@ impl Tracer<'_> {
                 extra
             }
             (None, None) => {
-                let what = "an output variable with a time derivative";
+                let what =
+                    "an output variable, or one that keeps its value, with a time derivative";
                 return Err(Box::new(Problem::unsupported(place, what)));
             }
         };

@@ -1,0 +1,31 @@
+// Turns a voltage from 0 to 1 into the width of pulses. A timer begins each
+// pulse. It ends where a ramp from 0 to 1 over the period reaches the input.
+
+`include "disciplines.vams"
+
+module pulse_modulator(control, gate, ramp);
+    input control;
+    output gate, ramp;
+    electrical control, gate, ramp;
+
+    parameter real period = 5u from (0:inf);   // s
+    parameter real edge = 20n from (0:inf);    // s, of the gate
+
+    // Events set these, so they keep their values between them.
+    real begins;
+    integer on;
+    real share;
+
+    analog begin
+        @(timer(0, period)) begin
+            begins = $abstime;
+            on = V(control) > 0;
+        end
+        share = ($abstime - begins) / period;
+        @(cross(share - V(control), +1))
+            on = 0;
+
+        V(ramp) <+ share;
+        V(gate) <+ transition(on, 0, edge);
+    end
+endmodule

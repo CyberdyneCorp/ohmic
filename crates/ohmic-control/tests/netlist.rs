@@ -602,17 +602,42 @@ fn an_altered_parameter_keeps_the_meaning_of_the_dialect() {
     compare(circuit, script, &[(11.0, 1e-5), (12.0, 1e-5)]);
 }
 
-/// Files for a test, in a folder of their own.
-fn circuit_with_model(folder: &str) -> String {
+/// A model in a file, in a folder of its own.
+fn model_file(folder: &str, model: &str) -> String {
     let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(folder);
     std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("part.va");
+    std::fs::write(&file, model).unwrap();
+    file.display().to_string()
+}
+
+fn circuit_with_model(folder: &str) -> String {
     let model = "`include \"disciplines.vams\"\nmodule part(p, n);\ninout p, n;\n\
                  electrical p, n, i;\nparameter real r = 1k;\nparameter real rs = 0;\n\
                  analog begin\nI(p, i) <+ V(p, i) / r;\nif (rs > 0) I(i, n) <+ V(i, n) / rs;\n\
                  else V(i, n) <+ 0;\nend\nendmodule\n";
-    std::fs::write(folder.join("part.va"), model).unwrap();
-    let file = folder.join("part.va");
-    format!("t\n.hdl \"{}\"\n.model m part\nI1 0 a 1m\nN1 a 0 m\n", file.display())
+    let file = model_file(folder, model);
+    format!("t\n.hdl \"{file}\"\n.model m part\nI1 0 a 1m\nN1 a 0 m\n")
+}
+
+/// Every analysis begins anew, with the parameters that hold then.
+#[test]
+fn an_altered_model_with_events_forgets_the_last_analysis() {
+    let model = "`include \"disciplines.vams\"\nmodule part(p, n);\ninout p, n;\n\
+                 electrical p, n;\nparameter real from = 0.5;\ninteger count = 1;\nanalog begin\n\
+                 @(cross(V(p) - from, +1)) count = count + 1;\n\
+                 @(above($temperature - 330)) count = count + 10;\n\
+                 V(n) <+ count;\nend\nendmodule\n";
+    let file = model_file("control_events", model);
+    let circuit =
+        format!("t\n.hdl \"{file}\"\n.model m part\nV1 a 0 sin(0 1 100k)\nN1 a b m\nR1 b 0 1k\n");
+    let last = "echo = $&v(b)[length(v(b))-1]";
+    let script = format!(
+        "tran 0.1u 20u\n{last}\nalter n1 from = 2\ntran 0.1u 20u\n{last}\n\
+         alter n1 from = 0.2\ntran 0.1u 30u\n{last}\ndc temp 27 77 25\n{last}\nop\n{last}"
+    );
+    let exact = [3.0, 1.0, 4.0, 11.0, 1.0].map(|value| (value, 0.0));
+    compare(&circuit, &script, &exact);
 }
 
 #[test]

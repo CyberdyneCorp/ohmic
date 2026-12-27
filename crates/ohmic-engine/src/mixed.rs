@@ -1,13 +1,15 @@
-//! What the engine does for circuits with a digital part.
+//! What the engine does for circuits with parts that remember something: a digital part,
+//! behind [`EventSide`], and devices that remember by themselves, behind [`Recall`].
 //!
-//! The digital part itself is behind [`EventSide`]. [`Newton`] owns it, as
-//! every solution depends on the values it sets.
+//! [`Newton`] owns them, as every solution depends on the values that they set.
 
 use ohmic_base::{CancelToken, SimError, SimResult};
-use ohmic_device::{Circuit, EventSide, LevelChange, Restless, Topology, UnknownKind};
+use ohmic_device::{
+    Circuit, EvalContext, EventSide, LevelChange, Recall, Remark, Restless, Topology, UnknownKind,
+};
 use ohmic_results::{Observer, Run};
 
-use crate::evaluate::Solution;
+use crate::evaluate::{Conditions, Solution};
 use crate::newton::{Newton, Problem, Start, is_recoverable, name};
 use crate::op::Search;
 use crate::output::RowWriter;
@@ -15,22 +17,150 @@ use crate::output::RowWriter;
 /// Rounds of the operating point beyond those that a signal needs to pass
 /// every bridge.
 const SPARE_ROUNDS: usize = 10;
+/// Events that may follow each other at an operating point.
+const MOST_EVENTS: usize = 1000;
 
-/// A copy of the digital part, at rest with every analog value at zero. From now on
-/// `cancel` stops it.
-pub(crate) fn prepare(
-    circuit: &Circuit,
-    cancel: &CancelToken,
-) -> SimResult<Option<Box<dyn EventSide>>> {
-    let mut events = circuit.events.clone();
-    if let Some(events) = &mut events {
+/// Everything in a circuit that remembers. One [analysis](prepare) has its own.
+pub(crate) struct Events {
+    digital: Option<Box<dyn EventSide>>,
+    recalls: Vec<Box<dyn Recall>>,
+    drives: Vec<f64>,
+}
+
+/// Prepares what remembers, if there is anything, with the digital part at rest where
+/// every analog value is zero. From now on `cancel` stops that.
+pub(crate) fn prepare(circuit: &Circuit, cancel: &CancelToken) -> SimResult<Option<Events>> {
+    let mut digital = circuit.events.clone();
+    if let Some(events) = &mut digital {
         let nothing = vec![0.0; circuit.topology.unknowns.len()];
         events.heed(cancel);
         let result = events.settle(&nothing);
         cancel.check()?;
         result.map_err(|node| restless(circuit, node))?;
     }
-    Ok(events)
+    let recalls = circuit.recalls();
+    if digital.is_none() && recalls.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(Events { digital, recalls, drives: vec![0.0; circuit.topology.drives] }))
+}
+
+impl Events {
+    /// Takes the devices as they are now in `circuit`, whose values have changed. They
+    /// remember what they did before.
+    pub(crate) fn renew(&mut self, circuit: &Circuit) {
+        if self.recalls.is_empty() {
+            return;
+        }
+        self.drives(0.0);
+        self.recalls = circuit.recalls();
+        self.recalls.iter_mut().for_each(|recall| recall.resume(&self.drives));
+    }
+
+    /// The drives at a time up to the end of the present step.
+    pub(crate) fn drives(&mut self, time: f64) -> &[f64] {
+        if let Some(digital) = &mut self.digital {
+            let drives = digital.drives(time);
+            self.drives[..drives.len()].copy_from_slice(drives);
+        }
+        self.recalls.iter().for_each(|recall| recall.write(time, &mut self.drives));
+        &self.drives
+    }
+
+    /// Lets everything follow an operating point. Returns whether a drive has changed.
+    pub(crate) fn settle(&mut self, cx: &EvalContext<'_>) -> Result<bool, Restless> {
+        let mut has_changed = match &mut self.digital {
+            Some(digital) => digital.settle(cx.x)?,
+            None => false,
+        };
+        for recall in &mut self.recalls {
+            has_changed |= recall.settle(cx);
+        }
+        Ok(has_changed)
+    }
+
+    /// Makes an operating point permanent, and brings its drives up to date. Returns
+    /// whether it has to be solved again.
+    pub(crate) fn conclude(&mut self, conditions: &Conditions, solution: &mut Solution) -> bool {
+        let cx = conditions.at(solution, false);
+        let mut goes_on = false;
+        for recall in &mut self.recalls {
+            goes_on |= recall.conclude(&cx);
+        }
+        solution.drives.copy_from_slice(self.drives(0.0));
+        goes_on
+    }
+
+    /// Starts a transient analysis at an operating point, or with `uic` at given voltages.
+    pub(crate) fn begin(&mut self, cx: &EvalContext<'_>, uic: bool) {
+        if let Some(digital) = &mut self.digital {
+            digital.begin(cx.x, uic);
+        }
+        self.recalls.iter_mut().for_each(|recall| recall.begin(cx));
+    }
+
+    /// See [`EventSide::next_corner`].
+    pub(crate) fn next_corner(&self, after: f64) -> f64 {
+        let digital = self.digital.iter().map(|digital| digital.next_corner(after));
+        let recalls = self.recalls.iter().map(|recall| recall.next_corner(after));
+        digital.chain(recalls).fold(f64::INFINITY, f64::min)
+    }
+
+    /// See [`EventSide::advance`].
+    pub(crate) fn advance(&mut self, target: f64, spacing: f64) -> Option<f64> {
+        self.digital.as_mut()?.advance(target, spacing)
+    }
+
+    /// See [`EventSide::inspect`].
+    pub(crate) fn inspect(&self, cx: &EvalContext<'_>, spacing: f64) -> Option<f64> {
+        let digital = self.digital.iter().filter_map(|digital| digital.inspect(cx.time, cx.x));
+        let recalls = self.recalls.iter().filter_map(|recall| recall.inspect(cx, spacing));
+        digital.chain(recalls).reduce(f64::min)
+    }
+
+    /// See [`EventSide::accept`].
+    pub(crate) fn accept(&mut self, cx: &EvalContext<'_>, corner: bool, spacing: f64) -> bool {
+        let digital = self.digital.as_mut();
+        let mut turns = digital.is_some_and(|digital| digital.accept(cx.time, cx.x, corner));
+        for recall in &mut self.recalls {
+            turns |= recall.accept(cx, corner || turns, spacing);
+        }
+        turns
+    }
+
+    /// See [`EventSide::longest_step`].
+    pub(crate) fn longest_step(&self) -> f64 {
+        self.digital.as_ref().map_or(f64::INFINITY, |digital| digital.longest_step())
+    }
+
+    /// See [`EventSide::changes`].
+    pub(crate) fn changes(&self) -> &[LevelChange] {
+        self.digital.as_ref().map_or(&[], |digital| digital.changes())
+    }
+
+    /// See [`EventSide::violations`].
+    pub(crate) fn violations(&self) -> &[String] {
+        self.digital.as_ref().map_or(&[], |digital| digital.violations())
+    }
+
+    /// What was said since the last call.
+    pub(crate) fn take_remarks(&mut self) -> Vec<Remark> {
+        let digital = self.digital.iter_mut().flat_map(|digital| digital.take_remarks());
+        let recalls = self.recalls.iter_mut().flat_map(|recall| recall.take_remarks());
+        digital.chain(recalls).collect()
+    }
+}
+
+/// Fails for devices whose variables keep values: they change by jumps, and how a
+/// parameter moves them is not known. `analysis` is the subject of the message.
+pub(crate) fn forbid_kept_values(circuit: &Circuit, analysis: &str) -> SimResult<()> {
+    match circuit.recalls().iter().find(|recall| recall.keeps_values()) {
+        Some(recall) => Err(SimError::Request(format!(
+            "{analysis} does not support `{}`, whose model keeps values that it sets at events",
+            recall.name()
+        ))),
+        None => Ok(()),
+    }
 }
 
 pub(crate) fn restless(circuit: &Circuit, Restless(node): Restless) -> SimError {
@@ -38,9 +168,46 @@ pub(crate) fn restless(circuit: &Circuit, Restless(node): Restless) -> SimError 
     SimError::Request(format!("the digital node `{node}` does not come to rest"))
 }
 
+/// Finds the operating point of everything, starting from the analog `solution`: until
+/// the digital part rests and no event is left.
+pub(crate) fn come_to_rest(
+    search: &Search<'_>,
+    newton: &mut Newton,
+    observer: &mut dyn Observer,
+    mut solution: Solution,
+) -> SimResult<Solution> {
+    for _ in 0..MOST_EVENTS {
+        solution = alternate(search, newton, observer, solution)?;
+        let Some(events) = &mut newton.events else { return Ok(solution) };
+        if !events.conclude(&search.conditions, &mut solution) {
+            return Ok(solution);
+        }
+        solution = again(search, newton, observer, &solution)?;
+    }
+    let message = "no operating point was found: events such as `above` follow each other there \
+                   without end";
+    Err(SimError::Request(message.to_owned()))
+}
+
+/// Solves the analog part again with new drives.
+fn again(
+    search: &Search<'_>,
+    newton: &mut Newton,
+    observer: &mut dyn Observer,
+    near: &Solution,
+) -> SimResult<Solution> {
+    let circuit = search.circuit;
+    let problem = Problem::at_rest(search.conditions, search.held);
+    let start = Start::Warm(near);
+    match newton.solve(circuit, &problem, start, circuit.options.itl1, search.cancel) {
+        Err(error) if is_recoverable(&error) => search.solve_analog(newton, observer),
+        other => Ok(other?.solution),
+    }
+}
+
 /// Solves the analog and the digital part in turn, starting from the analog
 /// `solution`, until neither changes the other.
-pub(crate) fn alternate(
+fn alternate(
     search: &Search<'_>,
     newton: &mut Newton,
     observer: &mut dyn Observer,
@@ -49,18 +216,12 @@ pub(crate) fn alternate(
     let circuit = search.circuit;
     for _ in 0..SPARE_ROUNDS + 2 * circuit.topology.drives {
         let Some(events) = &mut newton.events else { return Ok(solution) };
-        let result = events.settle(&solution.x);
+        let result = events.settle(&search.conditions.at(&solution, false));
         search.cancel.check()?;
         if !result.map_err(|node| restless(circuit, node))? {
             return Ok(solution);
         }
-        let problem = Problem::at_rest(search.conditions, search.held);
-        let start = Start::Warm(&solution);
-        solution = match newton.solve(circuit, &problem, start, circuit.options.itl1, search.cancel)
-        {
-            Err(error) if is_recoverable(&error) => search.solve_analog(newton, observer)?,
-            other => other?.solution,
-        };
+        solution = again(search, newton, observer, &solution)?;
     }
     Err(SimError::Request(
         "no operating point was found: the digital and the analog part keep changing each other. \

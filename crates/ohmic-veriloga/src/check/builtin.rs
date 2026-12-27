@@ -28,6 +28,10 @@ pub(super) enum Builtin {
         has_poles: bool,
     },
     Analysis,
+    Transition,
+    Slew,
+    Delay,
+    LastCrossing,
     /// Part of the standard, but not of this compiler.
     Unsupported,
     /// Only stands in `@(...)`.
@@ -54,8 +58,11 @@ pub(super) fn find(name: &str) -> Option<Builtin> {
         "laplace_nd" => Builtin::Laplace { has_zeros: false, has_poles: false },
         "analysis" => Builtin::Analysis,
         "limexp" => Builtin::Math(Math::LimitedExponential),
-        "absdelay" | "transition" | "slew" | "last_crossing" | "ac_stim" | "zi_zp" | "zi_zd"
-        | "zi_np" | "zi_nd" => Builtin::Unsupported,
+        "absdelay" => Builtin::Delay,
+        "transition" => Builtin::Transition,
+        "slew" => Builtin::Slew,
+        "last_crossing" => Builtin::LastCrossing,
+        "ac_stim" | "zi_zp" | "zi_zd" | "zi_np" | "zi_nd" => Builtin::Unsupported,
         "cross" | "above" | "absdelta" | "timer" | "initial_step" | "final_step" => Builtin::Event,
         _ => return math(name),
     })

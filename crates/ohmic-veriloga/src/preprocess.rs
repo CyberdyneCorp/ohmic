@@ -323,6 +323,15 @@ impl<'a> Preprocessor<'a> {
             | "endcelldefine"
             | "nounconnected_drive"
             | "end_keywords" => Ok(()),
+            "default_transition" if self.language == Language::Analog => {
+                let message = "`default_transition has no effect; a `transition` without times \
+                               changes within the next time step";
+                let help = "give each `transition` its rise and fall time";
+                let problem = Problem::warning(code::NO_EFFECT, at.place, message);
+                warn(self.warnings, problem.with_help(help));
+                while reader.next_on_line().is_some() {}
+                Ok(())
+            }
             "timescale" | "default_nettype" | "default_transition" | "unconnected_drive"
             | "begin_keywords" | "line" | "pragma" => {
                 let message = match self.language {

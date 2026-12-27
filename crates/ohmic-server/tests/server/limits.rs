@@ -263,6 +263,23 @@ fn a_loop_that_ends_at_no_voltage_is_stopped() {
 }
 
 #[test]
+fn a_model_with_events_counts_and_stops_when_it_never_rests() {
+    let server = Running::new();
+    let run = |events: &str| {
+        let body = format!("analog begin\n{events}\nI(p, n) <+ V(p, n) / 1k - k * 1m;\nend");
+        let mut job = with_model(&body);
+        job["netlist"] = json!("t\n.hdl m.va\n.model m own\nN1 a 0 m\n.tran 0.1u 5.5u\n.end\n");
+        server.finish(&server.submit(&job))
+    };
+    let status = run("@(timer(1u, 1u)) begin k = k + 1; $strobe(\"%d at %g\", k, V(p, n)); end");
+    assert_eq!(status["state"], "done", "{status}");
+    assert_eq!(status["texts"], json!(["1 at 0", "2 at 1", "3 at 2", "4 at 3", "5 at 4"]));
+    let status = run("@(timer(1u)) k = 1;\n@(cross(V(p, n) - 0.5)) k = !k;");
+    assert_eq!(status["state"], "failed", "{status}");
+    assert!(status.to_string().contains("almost no time in between"), "{status}");
+}
+
+#[test]
 fn a_digital_module_without_an_end_or_of_any_size_does_not_hold_the_server() {
     let server = Running::new();
     let run = |body: &str| {

@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::form::{Binary, Expr, ExprKind, Math, Module, Stmt, StmtKind, Unary};
+use crate::form::{Binary, Event, Expr, ExprKind, Math, Module, Stmt, StmtKind, Unary};
 use crate::names::{Names, keyword};
 use crate::preprocess::Preprocessor;
 use crate::token::{Lexeme, Sign, Token};
@@ -99,6 +99,13 @@ const WORDS: &[&str] = &[
     "$stop",
     "$bound_step",
     "$discontinuity",
+    "transition",
+    "slew",
+    "absdelay",
+    "last_crossing",
+    "cross",
+    "above",
+    "timer",
 ];
 
 /// The parts of the text that belong to modules, without attributes.
@@ -216,6 +223,10 @@ fn count_expr(expr: &Expr, add: &mut dyn FnMut(&'static str)) {
         ExprKind::TimeDerivative { .. } => add("ddt"),
         ExprKind::TimeIntegral(_) => add("idt"),
         ExprKind::Laplace(_) => add("laplace"),
+        ExprKind::Transition(_) => add("transition"),
+        ExprKind::Slew { .. } => add("slew"),
+        ExprKind::Delay { .. } => add("absdelay"),
+        ExprKind::LastCrossing { .. } => add("last_crossing"),
         ExprKind::PartialDerivative { .. } => {
             add("ddx");
             add("access");
@@ -251,7 +262,17 @@ fn count_stmt(stmt: &Stmt, add: &mut dyn FnMut(&'static str)) {
         StmtKind::Case { .. } => add("case"),
         StmtKind::Loop { .. } => add("loop"),
         StmtKind::Repeat(..) => add("repeat"),
-        StmtKind::At(..) => add("@"),
+        StmtKind::At(events, _) => {
+            add("@");
+            for event in events {
+                match event {
+                    Event::InitialStep(_) | Event::FinalStep(_) => {}
+                    Event::Cross { .. } => add("cross"),
+                    Event::Above { .. } => add("above"),
+                    Event::Timer { .. } => add("timer"),
+                }
+            }
+        }
         StmtKind::Print(..) => add("print"),
         StmtKind::Finish { is_stop, .. } => add(if *is_stop { "$stop" } else { "$finish" }),
         StmtKind::BoundStep(_) => add("$bound_step"),

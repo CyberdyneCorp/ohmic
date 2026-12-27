@@ -25,6 +25,9 @@ pub(crate) enum Extra {
     Noise(NoiseId, u32),
     /// A state of a filter, by the use and the order of the derivative.
     State(ExprId, u32, u32),
+    /// The input, 0, or the output, 1, of a delay. The number before tells apart several
+    /// uses.
+    Delay(ExprId, u32, u32),
 }
 
 /// The unknowns of a device.

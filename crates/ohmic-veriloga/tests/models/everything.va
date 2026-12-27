@@ -57,7 +57,7 @@ module everything #(parameter real head = 1.0) (d, g, s, b, dt);
     (* desc = "Resistance", units = "Ohm", multiplicity = "divide" *) real ron;
     real vgs, vds, vov, qg, gm, temp, table_[last:0];
     real start = 0.25;
-    integer i, flag, bits;
+    integer i, flag, bits, crossings;
     string message;
 
     analog function real clip;
@@ -139,6 +139,12 @@ module everything #(parameter real head = 1.0) (d, g, s, b, dt);
             $warning("w"); $error("e"); $fatal(1, "f");
             $finish(0); $stop;
         end
+        @(cross(vgs - 1, +1, 1n, , mode > 0) or above(vds), timer(1n, 1u)) begin
+            crossings = crossings + 1;
+            $strobe("%d", crossings);
+        end
+        I(b_noi) <+ transition(crossings, 1n, , 1n) + slew(vgs, 1k, -2k);
+        I(b_noi) <+ absdelay(vgs, 1n, 2n) + 0 * last_crossing(vgs, 1);
         $bound_step(1n + head * twice);
         $discontinuity(-1);
     end

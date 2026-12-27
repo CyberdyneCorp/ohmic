@@ -211,6 +211,8 @@ impl<'a> Run<'a> {
         let (is_now, analyses) = match event {
             Event::InitialStep(analyses) => (self.point.is_first, analyses),
             Event::FinalStep(analyses) => (self.point.is_last, analyses),
+            // At one point alone nothing changes.
+            Event::Cross { .. } | Event::Above { .. } | Event::Timer { .. } => return false,
         };
         is_now && (analyses.is_empty() || self.runs(analyses))
     }
@@ -335,6 +337,10 @@ impl<'a> Run<'a> {
             | ExprKind::TimeDerivative { .. }
             | ExprKind::TimeIntegral(_)
             | ExprKind::Laplace(_)
+            | ExprKind::Transition(_)
+            | ExprKind::Slew { .. }
+            | ExprKind::Delay { .. }
+            | ExprKind::LastCrossing { .. }
             | ExprKind::Noise(_)
             | ExprKind::Limit { .. } => Cell::Real(self.dynamic(id)?),
             _ => self.environment(id)?,
@@ -415,6 +421,12 @@ impl<'a> Run<'a> {
                     _ => self.unknown(Unknown::Integral(id)).into(),
                 }
             }
+            // The same as in an operating point.
+            ExprKind::Transition(transition) => self.plain(transition.value)?.into(),
+            ExprKind::Slew { value, .. } | ExprKind::Delay { value, .. } => {
+                self.plain(*value)?.into()
+            }
+            ExprKind::LastCrossing { .. } => Dual::constant(-1.0).into(),
             ExprKind::Noise(source) => {
                 self.noise_power(*source)?;
                 Number { noise: vec![(*source, 1.0)], ..Number::default() }

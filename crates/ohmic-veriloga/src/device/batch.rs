@@ -6,8 +6,8 @@ use num_complex::Complex64;
 use ohmic_base::{MatrixSlot, SimResult, Unknown as Place};
 use ohmic_device::outside::Allowance;
 use ohmic_device::{
-    DeviceBatch, ElementSpec, EvalContext, Layout, NoiseSource, Options, ParamValue, Remark,
-    RemarkKind, Stamps, Tunable,
+    DeviceBatch, ElementSpec, EvalContext, Layout, NoiseSource, Options, ParamValue, Recall,
+    Remark, RemarkKind, Stamps, Tunable,
 };
 use ohmic_models::kit::{CELSIUS, device_error};
 
@@ -16,6 +16,7 @@ use super::instance::Instance;
 use super::lanes::{Group, Purpose};
 use super::model::{Card, Model};
 use super::names::Named;
+use super::recall::Recorder;
 use super::variant::Occasion;
 use crate::form::{Multiplicity, PrintKind, Spectrum};
 use crate::graph::Shape;
@@ -28,9 +29,9 @@ const SAME: f64 = 1e-12;
 #[derive(Clone, Debug)]
 pub(crate) struct ModelBatch {
     model: Arc<Model>,
-    options: Options,
-    instances: Vec<Instance>,
-    groups: Vec<Group>,
+    pub(super) options: Options,
+    pub(super) instances: Vec<Instance>,
+    pub(super) groups: Vec<Group>,
 }
 
 /// A device with its variant and its table of fixed numbers.
@@ -75,7 +76,7 @@ impl ModelBatch {
     }
 
     /// Runs a program of every group for all devices, or for one.
-    fn run(
+    pub(super) fn run(
         &self,
         only: Option<usize>,
         (cx, purpose): (&EvalContext<'_>, Purpose),
@@ -108,6 +109,26 @@ impl ModelBatch {
         let prepared = instances.map(|instance| instance.setup(model, options, &mut left));
         self.groups = group(prepared.collect::<SimResult<_>>()?);
         Ok(())
+    }
+
+    /// Calls `visit` for each `absdelay`, with the place of its derivative and the delay.
+    fn each_delay<'a>(
+        &'a self,
+        cx: &EvalContext<'_>,
+        visit: &mut dyn FnMut(&'a Instance, usize, f64),
+    ) {
+        for group in &self.groups {
+            let Some(plan) = &group.variant.memory else { continue };
+            if plan.pasts.is_empty() {
+                continue;
+            }
+            let instances = (&self.instances[..], None);
+            group.run(&plan.program, instances, (cx, Purpose::default()), &mut |index, read| {
+                for past in &plan.pasts {
+                    visit(&self.instances[index], past.entry, read(past.delay));
+                }
+            });
+        }
     }
 
     fn find(&self, instance: &str) -> Option<usize> {
@@ -188,6 +209,10 @@ impl ModelBatch {
             Some(Named::Multiplier) => Some(instance.multiplier()),
             Some(Named::Output(id)) => {
                 let place = group.variant.output_names.iter().position(|known| *known == id)?;
+                if group.variant.recalling[place] {
+                    // Nobody has written down what the device remembered at that point.
+                    return None;
+                }
                 let mut value = None;
                 self.run(
                     Some(index),
@@ -294,20 +319,21 @@ fn interpolate(points: &[f64], frequency: f64, is_logarithmic: bool) -> f64 {
     p0 + (p1 - p0) * (frequency - f0) / (f1 - f0)
 }
 
-/// What a device says, from the results of the program for events.
-fn remarks(
-    variant: &Variant,
+/// What a device says on some occasions, from the results of their program.
+pub(super) fn remarks(
+    occasions: &[(usize, Occasion)],
     instance: &Instance,
     read: &dyn Fn(usize) -> f64,
     out: &mut Vec<Remark>,
 ) {
     let mut longest: Option<f64> = None;
-    for (number, (condition, occasion)) in variant.occasions.iter().enumerate() {
+    for (number, (condition, occasion)) in occasions.iter().enumerate() {
         if read(*condition) == 0.0 {
             continue;
         }
         let kind = match occasion {
             Occasion::Finish => RemarkKind::Finish,
+            Occasion::Turn => RemarkKind::Turn(number),
             Occasion::BoundStep(place) => {
                 let step = read(*place);
                 longest = Some(longest.map_or(step, |longest| longest.min(step)));
@@ -347,6 +373,28 @@ impl DeviceBatch for ModelBatch {
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         self.evaluate(None, cx, out);
+    }
+
+    fn recall(&self) -> Option<Box<dyn Recall>> {
+        Recorder::new(self).map(|recorder| Box::new(recorder) as _)
+    }
+
+    /// A delay turns the phase of what goes through it.
+    fn dispersion(&self, cx: &EvalContext<'_>, omega: f64, out: &mut Vec<(MatrixSlot, Complex64)>) {
+        self.each_delay(cx, &mut |instance, entry, delay| {
+            let factor = Complex64::from_polar(1.0, -omega * delay);
+            out.push((instance.slots[entry], Complex64::ONE - factor));
+        });
+    }
+
+    fn dispersive(&self, cx: &EvalContext<'_>) -> Option<&str> {
+        let mut found = None;
+        self.each_delay(cx, &mut |instance, _, delay| {
+            if delay != 0.0 {
+                found.get_or_insert(instance.name.as_str());
+            }
+        });
+        found
     }
 
     fn is_linear(&self) -> bool {
@@ -434,7 +482,7 @@ impl DeviceBatch for ModelBatch {
             (cx, purpose),
             |variant| &variant.events,
             |variant, instance, read| {
-                remarks(variant, instance, read, &mut found);
+                remarks(&variant.occasions, instance, read, &mut found);
             },
         );
         out.append(&mut found);

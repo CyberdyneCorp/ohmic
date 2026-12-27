@@ -6,7 +6,7 @@ use super::builtin::{self, Builtin};
 use super::{Checker, Entity, Part};
 use crate::form::{
     Analysis, ExprId, ExprKind, FunctionId, Laplace, Limiting, Math, NoiseId, NoiseSource, Passed,
-    Polynomial, Spectrum, Target, TimeIntegral, Type,
+    Polynomial, Spectrum, Target, TimeIntegral, Transition, Type,
 };
 use crate::problem::{Checked, Problem, code, warn};
 use crate::source::Place;
@@ -213,6 +213,39 @@ impl Checker<'_> {
                     tolerance: self.tolerance(values.get(4))?,
                 }))
             }
+            Builtin::Transition => {
+                let [value, delay, rise, fall, tolerance] = self.with_gaps(name, arguments, 1)?;
+                ExprKind::Transition(Box::new(Transition {
+                    value: self.given(value, name)?,
+                    delay: self.optional(delay.as_ref())?,
+                    rise: self.optional(rise.as_ref())?,
+                    fall: self.optional(fall.as_ref())?,
+                    tolerance: self.optional(tolerance.as_ref())?,
+                }))
+            }
+            Builtin::Slew => {
+                let [value, rise, fall] = self.with_gaps(name, arguments, 1)?;
+                ExprKind::Slew {
+                    value: self.given(value, name)?,
+                    rise: self.optional(rise.as_ref())?,
+                    fall: self.optional(fall.as_ref())?,
+                }
+            }
+            Builtin::Delay => {
+                let [value, delay, longest] = self.with_gaps(name, arguments, 2)?;
+                ExprKind::Delay {
+                    value: self.given(value, name)?,
+                    delay: self.given(delay, name)?,
+                    longest: self.optional(longest.as_ref())?,
+                }
+            }
+            Builtin::LastCrossing => {
+                let [value, direction] = self.with_gaps(name, arguments, 1)?;
+                ExprKind::LastCrossing {
+                    value: self.given(value, name)?,
+                    direction: self.side(direction)?,
+                }
+            }
             Builtin::Laplace { has_zeros, has_poles } => {
                 self.laplace(name, arguments, has_zeros, has_poles)?
             }
@@ -221,12 +254,12 @@ impl Checker<'_> {
         Ok(self.add(kind, Type::Real, place))
     }
 
-    fn optional(&mut self, value: Option<&NodeId>) -> Checked<Option<ExprId>> {
+    pub(super) fn optional(&mut self, value: Option<&NodeId>) -> Checked<Option<ExprId>> {
         value.map(|value| self.expression_as(*value, Type::Real)).transpose()
     }
 
     /// A tolerance as a number or by the name of a nature.
-    fn tolerance(&mut self, value: Option<&NodeId>) -> Checked<Option<ExprId>> {
+    pub(super) fn tolerance(&mut self, value: Option<&NodeId>) -> Checked<Option<ExprId>> {
         let Some(value) = value else { return Ok(None) };
         let node = self.tree.node(*value);
         if let NodeKind::Name(name) = node.kind
