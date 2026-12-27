@@ -1,0 +1,266 @@
+//! From the modules of a file to one [`Design`]: names get their meaning, parameters their
+//! values, and the hierarchy is written out.
+//!
+//! - `scope` finds names, `declare` enters them.
+//! - `module` goes through the items of a module and places the modules inside it.
+//! - `drive` has what drives nets: assignments, gates and pins.
+//! - `expression`, `constant` and `location` turn expressions into nodes of the design.
+//! - `statement`, `routine` and `system` turn procedures into steps.
+
+mod constant;
+mod declare;
+mod drive;
+mod expression;
+mod location;
+mod module;
+mod routine;
+mod scope;
+mod statement;
+mod system;
+
+use std::sync::Arc;
+
+use ohmic_base::{CancelToken, Severity};
+use ohmic_veriloga::{Place, Problem, SourceFiles, code};
+
+use crate::bits::Bits;
+use crate::design::{Code, Design, Expr, ExprId, Fill, Node, SignalId};
+use crate::limits::{LEVELS, Limits};
+use crate::machine::Evaluator;
+use crate::problem::Checked;
+use crate::tree::{Module, NetKind};
+use scope::Scope;
+
+pub(crate) use constant::Value;
+pub(crate) use module::declarations;
+
+/// Errors that are collected before the compiler gives up, and warnings that are kept.
+const MOST_PROBLEMS: usize = 20;
+/// Between so many parts the compiler looks whether it was stopped.
+const PARTS_BETWEEN_LOOKS: usize = 1 << 12;
+
+/// What the elaborator works with.
+pub(crate) struct Surroundings<'a> {
+    pub(crate) modules: &'a [Module],
+    /// The name of the file with the modules.
+    pub(crate) name: &'a str,
+    /// The files that `$readmemh` can read.
+    pub(crate) files: &'a dyn SourceFiles,
+    pub(crate) limits: Limits,
+    pub(crate) cancel: &'a CancelToken,
+}
+
+/// Writes out the module `index` with the values of some of its parameters.
+pub(crate) fn elaborate(
+    around: &Surroundings<'_>,
+    index: usize,
+    parameters: Vec<(String, Value)>,
+) -> Result<(Design, Vec<Problem>), Vec<Problem>> {
+    let module = &around.modules[index];
+    let design = Design {
+        name: module.name.text.to_string(),
+        most_work: around.limits.work,
+        ..Design::default()
+    };
+    let mut elaborator = Elaborator {
+        around,
+        design,
+        scopes: Vec::new(),
+        problems: Vec::new(),
+        is_stopped: false,
+        parts: 0,
+        bits: 0,
+        depth: 0,
+        level: 0,
+        evaluator: Evaluator::new(around.cancel),
+        exponent: module::finest(around.modules, index),
+        code: Code::default(),
+        blocks: Vec::new(),
+        routine: None,
+        locals: Vec::new(),
+    };
+    elaborator.design.precision = elaborator.exponent;
+    elaborator.top(module, parameters);
+    let is_error = |problem: &Problem| problem.severity == Severity::Error;
+    if !elaborator.problems.iter().any(is_error) {
+        elaborator.finish_nets();
+    }
+    if elaborator.problems.iter().any(is_error) {
+        return Err(elaborator.problems);
+    }
+    elaborator.design.bits = elaborator.bits;
+    elaborator.design.parts = elaborator.parts;
+    Ok((elaborator.design, elaborator.problems))
+}
+
+/// A block or task that `disable` can leave, with the jumps that wait for its end.
+struct Leave {
+    name: Arc<str>,
+    jumps: Vec<usize>,
+}
+
+/// The function or task whose text is being read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Routine {
+    Function,
+    Task,
+}
+
+struct Elaborator<'a> {
+    around: &'a Surroundings<'a>,
+    design: Design,
+    scopes: Vec<Scope>,
+    problems: Vec<Problem>,
+    /// Set when a limit is reached or somebody stopped the work.
+    is_stopped: bool,
+    parts: usize,
+    bits: usize,
+    /// How many instances, tasks and functions lie around the present place.
+    depth: usize,
+    /// How many statements and expressions lie around it, those that use the present function too.
+    level: usize,
+    evaluator: Evaluator,
+    /// The precision of time, as a power of ten.
+    exponent: i32,
+    /// The steps of the present process.
+    code: Code,
+    blocks: Vec<Leave>,
+    routine: Option<Routine>,
+    /// The signals that the present function has declared.
+    locals: Vec<SignalId>,
+}
+
+impl Elaborator<'_> {
+    /// Keeps a problem and goes on with the next item.
+    fn report(&mut self, problem: Problem) {
+        let is_known = self
+            .problems
+            .iter()
+            .any(|known| known.message == problem.message && known.place == problem.place);
+        if is_known {
+            return;
+        }
+        if self.problems.len() < MOST_PROBLEMS || self.is_stopped {
+            self.is_stopped |=
+                self.problems.len() + 1 >= MOST_PROBLEMS && problem.severity == Severity::Error;
+            self.problems.push(problem);
+        }
+    }
+
+    fn check(&mut self, result: Checked<()>) {
+        if let Err(problem) = result {
+            self.report(*problem);
+        }
+    }
+
+    fn warn(&mut self, place: Place, message: impl Into<String>) {
+        self.report(Problem::warning(code::NO_EFFECT, place, message));
+    }
+
+    /// Counts a part of the design, and fails when there are too many.
+    fn count(&mut self, parts: usize, place: Place) -> Checked<()> {
+        let looks = self.parts / PARTS_BETWEEN_LOOKS;
+        self.parts = self.parts.saturating_add(parts);
+        if self.parts / PARTS_BETWEEN_LOOKS > looks && self.around.cancel.check().is_err() {
+            self.is_stopped = true;
+            return Err(Problem::error(code::TOO_LARGE, place, "the loading was stopped").into());
+        }
+        if self.parts <= self.around.limits.parts {
+            return Ok(());
+        }
+        self.is_stopped = true;
+        let message = format!(
+            "the module grows beyond {} statements, operators and instances",
+            self.around.limits.parts
+        );
+        Err(Problem::error(code::TOO_LARGE, place, message).into())
+    }
+
+    /// Counts a text that the design keeps, or a name in the hierarchy. The source has it once, but
+    /// what is generated may have it many times.
+    fn count_text(&mut self, length: usize, place: Place) -> Checked<()> {
+        self.count(length / 64, place)
+    }
+
+    /// Adds a signal of `width` bits.
+    fn signal(
+        &mut self,
+        width: u64,
+        fill: Fill,
+        net: Option<NetKind>,
+        place: Place,
+    ) -> Checked<SignalId> {
+        self.count(1, place)?;
+        let most = self.around.limits.bits;
+        let total = usize::try_from(width).unwrap_or(usize::MAX).saturating_add(self.bits);
+        let width = u32::try_from(width).ok().filter(|_| total <= most);
+        let Some(width) = width else {
+            let message =
+                format!("the signals and memories of the module have more than {most} bits");
+            return Err(Problem::error(code::TOO_LARGE, place, message).into());
+        };
+        self.bits = total;
+        let id = self.design.add_signal(width, fill, net);
+        self.locals.push(id);
+        Ok(id)
+    }
+
+    /// Adds an expression.
+    fn node(&mut self, node: Node, width: u32, signed: bool, place: Place) -> Checked<ExprId> {
+        self.count(1, place)?;
+        let height = self.design.height_of(&node);
+        self.design.exprs.push(Expr { node, width, signed, height });
+        Ok(ExprId(self.design.exprs.len() as u32 - 1))
+    }
+
+    fn constant(&mut self, bits: Bits, signed: bool, place: Place) -> Checked<ExprId> {
+        let width = bits.width();
+        // A wide one takes as much memory as several other parts.
+        self.count(width as usize / 256, place)?;
+        self.node(Node::Constant(bits), width, signed, place)
+    }
+
+    fn known(&self, id: ExprId) -> Option<&Bits> {
+        match &self.design.expr(id).node {
+            Node::Constant(bits) => Some(bits),
+            _ => None,
+        }
+    }
+
+    /// Runs `work` for a statement or expression inside the present one.
+    fn inside<T>(
+        &mut self,
+        place: Place,
+        work: impl FnOnce(&mut Self) -> Checked<T>,
+    ) -> Checked<T> {
+        if self.level >= LEVELS {
+            let message = "statements, expressions and the functions and tasks in them lie too deep in \
+                           each other";
+            return Err(Problem::error(code::TOO_LARGE, place, message).into());
+        }
+        self.level += 1;
+        let result = work(self);
+        self.level -= 1;
+        result
+    }
+
+    /// Runs `work` one level deeper in the hierarchy.
+    fn deeper<T>(
+        &mut self,
+        place: Place,
+        work: impl FnOnce(&mut Self) -> Checked<T>,
+    ) -> Checked<T> {
+        if self.depth >= crate::limits::HIERARCHY {
+            let message = format!(
+                "modules, tasks and functions lie more than {} deep in each other; does one contain \
+                 itself?",
+                crate::limits::HIERARCHY
+            );
+            return Err(Problem::error(code::TOO_LARGE, place, message).into());
+        }
+        self.depth += 1;
+        let result = work(self);
+        self.depth -= 1;
+        result
+    }
+}

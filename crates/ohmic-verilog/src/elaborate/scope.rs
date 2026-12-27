@@ -1,0 +1,176 @@
+//! Names and what they mean.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use ohmic_veriloga::{Place, Problem, code};
+
+use super::{Elaborator, Value};
+use crate::design::{FunctionId, SignalId};
+use crate::problem::Checked;
+use crate::tree::{Routine, Timescale, Word};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ScopeId(pub(super) usize);
+
+/// The two ends of a vector or an array, as they are written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Extent {
+    pub(super) left: i64,
+    pub(super) right: i64,
+}
+
+impl Extent {
+    /// One bit without brackets.
+    pub(super) const BIT: Self = Self { left: 0, right: 0 };
+
+    pub(super) const fn count(self) -> u64 {
+        self.left.abs_diff(self.right) + 1
+    }
+
+    /// Whether the numbers fall from left to right, as in `[7:0]`.
+    pub(super) const fn falls(self) -> bool {
+        self.left >= self.right
+    }
+}
+
+/// What a signal is to the statements that use it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Role {
+    /// Something drives it.
+    Net,
+    /// Procedures assign to it.
+    Variable,
+    /// It can only be read: a variable of the module around this one.
+    ReadOnly,
+}
+
+/// A signal, or a part of one, under a name.
+#[derive(Clone, Debug)]
+pub(super) struct View {
+    pub(super) signal: SignalId,
+    pub(super) start: u32,
+    /// The brackets of the vector, if it has any.
+    pub(super) vector: Option<Extent>,
+    pub(super) arrays: Vec<Extent>,
+    pub(super) signed: bool,
+    pub(super) role: Role,
+}
+
+impl View {
+    /// The width of the vector, without the arrays.
+    pub(super) fn width(&self) -> u32 {
+        self.vector.unwrap_or(Extent::BIT).count() as u32
+    }
+}
+
+#[derive(Clone)]
+pub(super) enum Symbol {
+    Signal(View),
+    Event(SignalId),
+    Parameter(Value),
+    Genvar,
+    /// A function, and its number after its first use.
+    Function(Arc<Routine>, Option<FunctionId>),
+    /// A task, and after its first use the scope of its variables unless it is automatic.
+    Task(Arc<Routine>, Option<ScopeId>),
+    /// A block with variables of its own, or an instance.
+    Block(ScopeId, Place),
+}
+
+/// A module, a block, a function or a task.
+pub(super) struct Scope {
+    pub(super) parent: Option<ScopeId>,
+    pub(super) names: HashMap<Arc<str>, Symbol>,
+    /// What `%m` writes.
+    pub(super) path: String,
+    pub(super) timescale: Timescale,
+    pub(super) has_implicit_nets: bool,
+    /// The names that are ports.
+    pub(super) ports: HashSet<Arc<str>>,
+    /// Counts the generated parts, for the names of their blocks.
+    pub(super) generated: usize,
+}
+
+impl Elaborator<'_> {
+    pub(super) fn scope(&self, id: ScopeId) -> &Scope {
+        &self.scopes[id.0]
+    }
+
+    /// Adds a scope inside `parent`.
+    pub(super) fn inner_scope(
+        &mut self,
+        parent: ScopeId,
+        name: &str,
+        place: Place,
+    ) -> Checked<ScopeId> {
+        self.count_text(self.scope(parent).path.len() + name.len(), place)?;
+        let around = self.scope(parent);
+        let scope = Scope {
+            parent: Some(parent),
+            names: HashMap::new(),
+            path: format!("{}.{name}", around.path),
+            timescale: around.timescale,
+            has_implicit_nets: around.has_implicit_nets,
+            ports: HashSet::new(),
+            generated: 0,
+        };
+        self.scopes.push(scope);
+        Ok(ScopeId(self.scopes.len() - 1))
+    }
+
+    /// Enters a name, which must be new in this scope.
+    pub(super) fn enter(&mut self, scope: ScopeId, word: &Word, symbol: Symbol) -> Checked<()> {
+        let names = &mut self.scopes[scope.0].names;
+        if names.contains_key(&word.text) {
+            let message = format!("`{}` is declared twice", word.text);
+            return Err(Problem::error(code::NAME_TAKEN, word.place, message).into());
+        }
+        names.insert(word.text.clone(), symbol);
+        Ok(())
+    }
+
+    /// The scope that has the name, and what it means there.
+    pub(super) fn find(&self, scope: ScopeId, name: &str) -> Option<(ScopeId, &Symbol)> {
+        let mut at = Some(scope);
+        while let Some(id) = at {
+            if let Some(symbol) = self.scope(id).names.get(name) {
+                return Some((id, symbol));
+            }
+            at = self.scope(id).parent;
+        }
+        None
+    }
+
+    /// The scope and the text of a routine, past variables of the same name.
+    pub(super) fn find_routine(&self, scope: ScopeId, word: &Word) -> Checked<(ScopeId, Symbol)> {
+        let mut at = Some(scope);
+        while let Some((id, symbol)) = at.and_then(|id| self.find(id, &word.text)) {
+            if matches!(symbol, Symbol::Function(..) | Symbol::Task(..)) {
+                return Ok((id, symbol.clone()));
+            }
+            at = self.scope(id).parent;
+        }
+        let message = format!("there is no function or task `{}` here", word.text);
+        Err(Problem::error(code::UNKNOWN_NAME, word.place, message).into())
+    }
+
+    pub(super) fn unknown_name(word: &Word) -> Box<Problem> {
+        let message = format!("there is no `{}` here", word.text);
+        Problem::error(code::UNKNOWN_NAME, word.place, message).into()
+    }
+
+    pub(super) fn wrong_kind(place: Place, name: &str, wanted: &str) -> Box<Problem> {
+        let message = format!("`{name}` is not {wanted}");
+        Problem::error(code::WRONG_KIND, place, message).into()
+    }
+
+    /// The signal behind a name.
+    pub(super) fn view(&self, scope: ScopeId, word: &Word) -> Checked<View> {
+        match self.find(scope, &word.text) {
+            Some((_, Symbol::Signal(view))) => Ok(view.clone()),
+            Some(_) => Err(Self::wrong_kind(word.place, &word.text, "a signal")),
+            None => Err(Self::unknown_name(word)),
+        }
+    }
+}

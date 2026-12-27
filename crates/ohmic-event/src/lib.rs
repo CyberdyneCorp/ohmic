@@ -6,7 +6,8 @@
 //! - `logic` has the states of a digital node and what several drivers
 //!   make of them.
 //! - `kernel` has the event queue. It can undo everything after the last
-//!   accepted time, because the engine may reject the step that led there.
+//!   accepted time, because the engine may reject the step that led there. Its part `modules`
+//!   runs the modules of digital Verilog.
 //! - `switch` joins digital nodes, as the transfer gates of `PSpice` do.
 //! - `model` has the digital devices, `bridge` the way from and to the analog
 //!   part, `quantizer` a converter with several bits, and `clock` the digital
@@ -62,6 +63,6 @@ pub use primitive::{Action, Command, Comparison, Fault, Rounds, Signal, Stimulus
 pub use primitive::{Behavior, Check, CheckKind, Path, Phase, Rule, Side, Step, Test, Wire};
 pub use primitive::{
     DelayChoice, DigitalInput, DigitalOptions, DigitalOutput, HALF_WAY, Primitive, Primitives,
-    Program, Reference, Shape,
+    Program, Reference, Shape, VerilogInstance, VerilogPin,
 };
 pub use telegraph::{LineInstance, LineLaw};

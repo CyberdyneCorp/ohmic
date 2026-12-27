@@ -105,7 +105,7 @@ impl Parser<'_> {
             Token::Sign(sign) => format!("`{}`", sign.text()),
             Token::Text(_) => "a text".to_owned(),
             Token::Integer(_) | Token::Real(_) => "a number".to_owned(),
-            Token::Flawed(_) | Token::End => "the end of the file".to_owned(),
+            Token::Flawed(_) | Token::LineEnd | Token::End => "the end of the file".to_owned(),
         };
         let message = format!("expected {what}, found {found}");
         Problem::error(code::SYNTAX, self.place(), message).into()

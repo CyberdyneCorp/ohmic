@@ -133,6 +133,28 @@ test("digital signals lie below each other", () => {
   }
 });
 
+test("digital signals lie above the voltages and not over them", () => {
+  const level = { quantity: "logic", unit: "", requested: true } as const;
+  const analog = [[0, 5], [-3, 4], [5, 5], [-5, -5], [0, 0], [3.299, 3.301], [-1e-6, 5e-6]];
+  for (const count of [1, 2, 3, 4, 5]) {
+    for (const values of analog) {
+      const digital = Array.from({ length: count }, (_, index) => wave(`v(d${index})`, [0, 1], level));
+      const waves = [wave("v(a)", values, { requested: true }), ...digital];
+      const table = tablesOf(resultOf("tran", seconds([0, 1]), waves))[0]!;
+      const [voltage, ...lanes] = withAutomaticGains(firstChannels(table), table).map(({ gain }) => gain);
+      const places = values.map((value) => value / voltage!.perDivision + voltage!.position);
+      let ceiling = 4;
+      for (const { perDivision, position } of lanes) {
+        expect(position + 1 / perDivision).toBeLessThan(ceiling);
+        ceiling = position;
+      }
+      expect(Math.max(...places)).toBeLessThan(ceiling);
+      expect(Math.min(...places)).toBeGreaterThan(-4);
+      if (values[0] !== values[1]) expect(Math.abs(places[1]! - places[0]!)).toBeGreaterThan(1);
+    }
+  }
+});
+
 test("voltages and digital levels both come up", () => {
   const level = { quantity: "logic", unit: "" } as const;
   const waves = [wave("v(q)", [0, 1], level), wave("v(out)", [0, 5]), wave("v(x)", [1, 1], level)];

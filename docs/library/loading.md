@@ -164,7 +164,8 @@ For a netlist that you do not trust, use a `LoadContext` with all of these:
 
 - `files` of your own, as above.
 - `limits` for the numbers of statements, elements, includes and `.step` values, for how much code models read again from
-  the same files, and for models in Verilog-A in `models`. They bound what loading costs, not how long a simulation takes.
+  the same files, for models in Verilog-A in `models`, and for
+  [digital modules](../guide/verilog.md#bounds) in `modules`. They bound what loading costs, not how long a simulation takes.
 - A copy of a `CancelToken` in `cancel`, which ends loading when it takes too long. Another one ends the
   [simulation](running.md#stop-a-simulation).
 

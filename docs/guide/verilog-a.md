@@ -56,7 +56,7 @@ Operating point
   @n1[g]    1.99337m
 ```
 
-- `.hdl file` reads all modules of a file. A relative path starts at the file that contains the line. As with
+- `.hdl file` reads all modules of a file. One that ends in `.v` is [digital Verilog](verilog.md). A relative path starts at the file that contains the line. As with
   `.include`, an `.if` around the line has no effect.
 - `.model name module` sets parameters of the module called `module`.
 - `N1 nodes model [name=value ...]` places one. Terminals left out at the end are not connected.

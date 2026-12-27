@@ -3,7 +3,7 @@
 import type { NetlistDocument } from "../contracts";
 import { ELSEWHERE, EXAMPLE_GROUPS, type ExampleGroup } from "./catalogue";
 
-const files = import.meta.glob<string>("../../../examples/**/*.{cir,va}", {
+const files = import.meta.glob<string>("../../../examples/**/*.{cir,v,va}", {
   query: "?raw",
   import: "default",
   eager: true,

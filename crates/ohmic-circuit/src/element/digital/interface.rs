@@ -47,15 +47,15 @@ pub(super) struct Powered {
 type Found = (ScopeId, Arc<Subcircuit>);
 
 /// The interface for one pin.
-struct Interface<'a> {
-    place: &'a Place,
-    io: &'a Arc<ModelCard>,
-    analog: Unknown,
-    digital: Unknown,
+pub(super) struct Interface<'a> {
+    pub(super) place: &'a Place,
+    pub(super) io: &'a Arc<ModelCard>,
+    pub(super) analog: Unknown,
+    pub(super) digital: Unknown,
     /// The power and the ground node.
-    supply: [Unknown; 2],
+    pub(super) supply: [Unknown; 2],
     /// The name of the new digital node, which the new elements share.
-    name: String,
+    pub(super) name: String,
 }
 
 impl Elaborator {
@@ -243,7 +243,7 @@ impl Elaborator {
     }
 
     /// An interface of our own from digital to analog.
-    fn own_output(&mut self, new: Interface<'_>) {
+    pub(super) fn own_output(&mut self, new: Interface<'_>) {
         let [power, ground] = new.supply;
         self.own_part(&new, 'n', "outld");
         let copies = self.copies(new.place);
@@ -259,7 +259,7 @@ impl Elaborator {
     }
 
     /// The same from analog to digital.
-    fn own_input(&mut self, new: Interface<'_>) {
+    pub(super) fn own_input(&mut self, new: Interface<'_>) {
         let [power, ground] = new.supply;
         self.own_part(&new, 'o', "inld");
         let copies = self.copies(new.place);
@@ -304,7 +304,7 @@ impl Elaborator {
 
     /// A digital node called like the analog one with `$atod` or `$dtoa`, and
     /// a number from the second one on. The netlist may have such names itself.
-    fn new_digital_node(&mut self, analog: Unknown, kind: &str) -> (Unknown, String) {
+    pub(super) fn new_digital_node(&mut self, analog: Unknown, kind: &str) -> (Unknown, String) {
         let base = format!("{}${kind}", self.layout_name(analog));
         let number = self.primitives.interfaces.entry(base.clone()).or_insert(0);
         let name = loop {

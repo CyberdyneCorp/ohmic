@@ -1,11 +1,13 @@
 /** What the editor suggests and explains must exist in the simulator. */
 
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
 import { ANALYSIS_NAMES, COMMANDS, OPTIONS } from "../../src/editor/reference/commands";
 import { ELEMENTS, SOURCE_WORDS, WAVEFORMS } from "../../src/editor/reference/elements";
 import { CONSTANTS, FUNCTIONS, RANDOM_FUNCTIONS } from "../../src/editor/reference/functions";
 import { MODELS } from "../../src/editor/reference/models";
-import { loadWasm, simulate } from "./load";
+import { loadWasm, root, simulate } from "./load";
 
 beforeAll(async () => {
   await loadWasm();
@@ -57,7 +59,7 @@ const USERS: Record<string, string> = {
 const PSPICE = ".options dialect=pspice";
 const digital = (device: string) => `${PSPICE}\n.model t ugate\n.model i uio\nU1 ${device}`;
 const states = (values: string) =>
-  ["0", "1", "x", "r", "f", "z"].map((name, at) => `s${at}name=${name} ${values.replaceAll("s-", `s${at}`)}`);
+  ["0", "1", "x", "r", "f", "z"].flatMap((name, at) => [`s${at}name=${name}`, ...values.replaceAll("s-", `s${at}`).split(" ")]);
 Object.assign(USERS, {
   ugate: digital("BUF p g $D_HI y x i"),
   utgate: digital("BUF3 p g $D_HI $D_HI y x i"),
@@ -87,7 +89,19 @@ const VALUES: Record<string, string> = {
   ...{ table: "[1 1 0]", span: "3", offset: "1", amploffset: "1", amplscale: "1", timerelative: "true" },
   ...{ amplstep: "true", r_i: "true", db: "true", rad: "true", noise_programmatic: "true" },
   ...{ pb: "0.8", ld: "1u", wd: "1u", xl: "1u", xw: "1u", tpg: "1", nlev: "2", qbm: "1", xcjc: "0.5", ic: "0", nsub: "1e15", version: "3.3" },
+  ...{ q: "2", agd: "1e-6", wb: "9e-5", nb: "1e14", mun: "1000", "urc k": "2", den_domain: "1e-12" },
+  ...{ cntl_array: "[0 1]", freq_array: "[1 2]", dc_array: "[0.1 0.9]", pw_array: "[1u 2u]", x_array: "[0 1]", y_array: "[0 1]" },
 };
+for (const name of ["r", "l", "g", "c", "rs"]) VALUES[`cpl ${name}`] = "1 0 1";
+for (const name of ["atod", "dtoa"]) for (const at of [1, 2, 3, 4]) VALUES[`${name}${at}`] = "part";
+["0", "1", "x", "r", "f", "z"].forEach((state, at) => (VALUES[`s${at}name`] = state));
+Object.assign(VALUES, {
+  ...{ "txl gd": "1e-15", "cpl gd": "1e-15 0 1e-15", narrow: "1n", short: "1n" },
+  ...{ digpower: "part", sxname: "x", "d_lut table_values": '"0111"', "memristor rmax": "20k" },
+  ...{ "summer in_gain": "[1 1]", "summer in_offset": "[0 0]", "mult in_gain": "[1 1]", "mult in_offset": "[0 0]" },
+  ...{ h_array: "[0 1]", b_array: "[0 1]", file: '"wave.txt"', "xfer file": '"response.txt"' },
+  ...{ "table2d file": '"grid.txt"', "table3d file": '"cube.txt"' },
+});
 
 /** What a card must have before the simulator looks at the rest. */
 const NEEDED: Record<string, string[]> = {
@@ -103,8 +117,8 @@ const NEEDED: Record<string, string[]> = {
   multi_input_pwl: ["x=[0 1]", "y=[0 1]"],
   zener: ["v_breakdown=5"],
   ltra: ["r=1", "c=1p", "len=1"],
-  txl: ["r=1", "c=1p", "length=1"],
-  cpl: ["r=1 0 1", "c=1p 0 1p", "length=1"],
+  txl: ["r=1", "l=1n", "c=1p", "length=1"],
+  cpl: ["r=1 0 1", "l=1n 0 1n", "c=1p 0 1p", "length=1"],
   core: ["h_array=[0 1]", "b_array=[0 1]", "area=1", "length=1"],
   ...{ capacitoric: ["c=1"], capacitor: ["c=1"], inductoric: ["l=1"], inductor: ["l=1"] },
 };
@@ -118,6 +132,8 @@ const MOSFET: Together[] = [
 ];
 const DIODE: Together[] = [[["tbv2", "tikf", "ibvl", "nbvl"], ["bv=9", "ikf=1", "ibvl=1u"]]];
 const BIPOLAR: Together[] = [[["vo", "gamma", "qco", "quasimod", "vg", "cn", "d"], ["rco=1", "quasimod=1"]]];
+const LIMITS: Together[] = [[["out_lower_limit", "out_upper_limit"], ["out_lower_limit=0", "out_upper_limit=1"]]];
+const SIZE: Together[] = [[["narrow", "short"], ["cj=1"]]];
 /** Those of a VBIC transistor count at its level only, and some with its temperature node. */
 const VBIC_HEAT = ["rth", "cth", "selft"];
 const TOGETHER: Record<string, Together[]> = {
@@ -127,6 +143,8 @@ const TOGETHER: Record<string, Together[]> = {
     [["alphatce", "gammatc", "vbitc", "cgstce", "cgdtce"], ["level=5"]],
   ],
   core: [[["in_low", "in_high", "hyst", "out_lower_limit", "out_upper_limit"], ["mode=2"]]],
+  xfer: [[["file"], []]],
+  ...{ int: LIMITS, d_dt: LIMITS, c: SIZE, cap: SIZE },
   delay: [[["delmin", "delmax"], ["has_delay_cnt=true"]]],
   ...{ vdmos: POWER_MOSFET, vdmosn: POWER_MOSFET, vdmosp: POWER_MOSFET },
   ...{ nmos: MOSFET, pmos: MOSFET, d: DIODE, npn: BIPOLAR, pnp: BIPOLAR },
@@ -136,13 +154,16 @@ module part(p, n); inout p, n; electrical p, n; analog I(p, n) <+ V(p, n); endmo
 `;
 const FILES = {
   "part.va": PART,
-  ...{ "x.txt": "0 0s\n", "states.txt": "0 0s 0 -> 0\n 1 -> 0\n", "wave.txt": "0 0\n1 1\n" },
-  ...{ "grid.txt": "2 2 0 1 0 1 1 2 3 4", "cube.txt": "2 2 2 0 1 0 1 0 1 1 2 3 4 5 6 7 8" },
+  "gate.v": "module gate(input a, output y); assign y = ~a; endmodule\n",
+  ...{ "x.txt": "0 0s\n", "states.txt": "0 0s 0 -> 0\n 1 -> 0\n", "wave.txt": "0 0\n1 1\n", "response.txt": "1 1 0\n" },
+  ...{ "rom.hex": ":0100000001FE\n:00000001FF\n", "grid.txt": "2 2 0 1 0 1 1 2 3 4", "cube.txt": "2 2 2 0 1 0 1 0 1 1 2 3 4 5 6 7 8" },
 };
 
 describe("model parameters", () => {
   const cases = MODELS.flatMap(({ types, levels = [""], parameters }) => {
-    const names = parameters.flatMap(({ name, aliases }) => [name, ...aliases]);
+    // Some that PSpice checks have no effect, and the reference says so.
+    const checked = parameters.filter(({ summary }) => !summary.includes("not checked"));
+    const names = checked.flatMap(({ name, aliases }) => [name, ...aliases]);
     return types.flatMap((type) => levels.map((level) => [type, level, names] as const));
   });
   test.each(cases)("%s %s", (type, level, names) => {
@@ -157,38 +178,96 @@ describe("model parameters", () => {
       return messages(...BIAS, user, `.model x ${type}(${[...needed, parameter].join(" ")})`);
     };
     expect(said("bogus=1")).toMatch(UNKNOWN);
-    const value = (name: string) => (name === "level" && level) || VALUES[name] || "0.4";
-    const wrong = names.filter((name) => UNKNOWN.test(said(`${name}=${value(name)}`)));
+    const value = (name: string) => (name === "level" && level) || VALUES[`${type} ${name}`] || VALUES[name] || "0.4";
+    // Some elements say something without any parameter, such as that nothing drives a port.
+    const usual = said("");
+    const wrong = names.flatMap((name) => {
+      const message = said(`${name}=${value(name)}`);
+      return message === "" || message === usual ? [] : [`${name}: ${message}`];
+    });
     expect(wrong).toEqual([]);
   });
 });
 
-test.each(ELEMENTS.filter(({ parameters }) => parameters.length > 0))(
-  "parameters of $title",
-  ({ letter, parameters }) => {
-    const cards: Record<string, string> = {
-      ...{ r: "R2 a 0 1", c: "C2 a 0 1", l: "L2 a b 1", i: "I2 a 0 1", e: "E2 b 0 a 0 1", g: "G2 b 0 a 0 1" },
-      ...{ f: "F2 b 0 V1 1", b: "B2 b 0 v=1", d: "D2 a 0 x", q: "Q2 a a 0 x", j: "J2 a 0 0 x" },
-      z: "Z2 a 0 0 x",
-      m: "M2 a a 0 0 x",
-      ...{ t: "T2 a 0 b 0 z0=50 td=1n", o: "O2 a 0 b 0 x", u: "U2 a b 0 x l=1" },
-      ...{ y: "Y2 a 0 b 0 x", p: "P2 a b 0 c d 0 x" },
-      n: ".hdl part.va\nN2 a 0 x",
-    };
-    const type = {
-      ...{ d: "d", q: "npn", j: "njf", z: "nmf", m: "nmos", o: "ltra(r=1 c=1p len=1)", u: "urc" },
-      n: "part",
-      ...{ y: "txl(r=1 c=1p length=1)", p: "cpl(r=1 0 1 c=1p 0 1p length=1)" },
-    }[letter];
-    const model = type ? [`.model x ${type}`] : [];
-    const said = (text: string) => messages(...BIAS, "R3 b 0 1", `${cards[letter]} ${text}`, ...model);
-    expect(said("bogus=1")).toMatch(UNKNOWN);
-    // These give the value itself, so the card above cannot take them too.
-    const values = new Set(["value", "v", "i"]);
-    const others = parameters.filter((name) => !values.has(name));
-    expect(others.filter((name) => UNKNOWN.test(said(`${name}=1`)))).toEqual([]);
-  },
-);
+/** Ways to write each element, so that every parameter of its own fits one of them, which stands in place of `$`. */
+const PINS = `${PSPICE}\n.model t ugate\n.model i uio\n.model o urom`;
+const BUFFER = `${PINS}\nU1 BUF p g $D_HI y t i`;
+const FORMS: Record<string, string[]> = {
+  Resistor: ["R2 a 0 1 $", "R2 a 0 $"],
+  Capacitor: ["C2 a 0 1 $", "C2 a 0 $"],
+  Inductor: ["L2 a b 1 $", "L2 a b $", "L2 a b 1 x $\n.model x l"],
+  "Coupled inductors": ["L2 a b 1\nL3 c 0 1\nR4 c 0 1\nK2 L2 L3 0.5 $"],
+  "Voltage source": ["V2 b 0 1 $"],
+  "Current source": ["I2 b 0 1 $"],
+  "Voltage-controlled voltage source": ["E2 b 0 a 0 1 $", "E2 b 0 a 0 $", "E2 b 0 $"],
+  "Voltage-controlled current source": ["G2 b 0 a 0 1 $", "G2 b 0 a 0 $", "G2 b 0 $"],
+  "Current-controlled current source": ["F2 b 0 V1 1 $", "F2 b 0 V1 $"],
+  "Current-controlled voltage source": ["H2 b 0 V1 1 $", "H2 b 0 V1 $"],
+  "Expression source, or GaAs transistor of PSpice": [
+    ...["B2 b 0 v=1 $", "B2 b 0 i=1 $", "B2 b 0 $", `${PSPICE}\nB2 a 0 0 x $\n.model x gasfet`],
+  ],
+  "Voltage-controlled switch": ["S2 a b a 0 x $\n.model x sw"],
+  "Current-controlled switch": ["W2 a b V1 x $\n.model x csw"],
+  Diode: ["D2 a 0 x $\n.model x d", "D2 a 0 x w=1u l=1u $\n.model x d(level=3)"],
+  "Bipolar transistor": ["Q2 a a 0 x $\n.model x npn", "Q2 a a 0 x $\n.model x npn(level=4)"],
+  JFET: ["J2 a 0 0 x $\n.model x njf", "J2 a 0 0 x $\n.model x njf(level=2)"],
+  "MESFET, or IGBT of PSpice and LTspice": ["Z2 a 0 0 x $\n.model x nmf", `${PSPICE}\nZ2 a 0 0 x $\n.model x nigbt`],
+  MOSFET: [
+    ...["", "(level=8)", "(level=14)"].map((level) => `M2 a a 0 0 x $\n.model x nmos${level}`),
+    "M2 a a 0 x $\n.model x vdmos",
+  ],
+  "Lossless transmission line": ["T2 a 0 b 0 z0=50 $", "T2 a 0 b 0 td=1n $", "T2 a 0 b 0 z0=50 f=1g $"],
+  "Lossy transmission line, or digital output of PSpice": [
+    "O2 a 0 b 0 x $\n.model x ltra(r=1 c=1p len=1)",
+    `${PINS}\nO2 a 0 x $\n.model x doutput(${states("s-vlo=0 s-vhi=1").join(" ")})`,
+  ],
+  "Lossy transmission line, simple form": ["Y2 a 0 b 0 x $\n.model x txl(r=1 c=1p length=1)"],
+  "Coupled transmission lines": ["P2 a b 0 c d 0 x $\n.model x cpl(r=1 0 1 c=1p 0 1p length=1)"],
+  "Digital input of PSpice": [
+    ...["$", "dgtlnet=y i $"].map((end) => `${BUFFER}\nN2 a 0 b x ${end}\n.model x dinput(${states("s-rlo=1 s-rhi=1").join(" ")})`),
+  ],
+  "RC line in sections, or digital device of PSpice": [
+    ...["U2 a b 0 x $\n.model x urc", "U2 a b 0 x l=1 $\n.model x urc", `${BUFFER} $`],
+    ...["1) p g $D_HI $D_HI z", "8) p g $D_HI $D_HI z7 z6 z5 z4 z3 z2 z1 z0"].map((pins) => `${PINS}\nU2 ROM(1,${pins} o i $`),
+  ],
+  "Verilog-A model or Verilog module": [".hdl part.va\nN2 a 0 x $\n.model x part", ".hdl gate.v\nN2 a c gate $\nR4 c 0 1k"],
+};
+const ELEMENT_VALUES: Record<string, string> = {
+  ...{ value: "{v(a)}", vol: "{v(a)}", cur: "{v(a)}", v: "{v(a)}", i: "{v(a)}", q: "{v(a)}", flux: "{i(L2)}" },
+  ...{ dgtlnet: "y i", data: "B$01$", file: "rom.hex", is: "0", agd: "1e-6", wb: "9e-5" },
+};
+/** Accepted, but not offered, by the letter of the element: other names for the value, for `noisy` and `dtemp`,
+ * `tc=1,2` for both coefficients, and the words of `SOURCE_WORDS`. */
+const OTHER_NAMES: Record<string, string> = {
+  ...{ r: "r resistance noise tc", c: "c cap capacitance tc", l: "l inductance tc", e: "vol", g: "cur" },
+  ...{ v: "ac portnum", i: "ac", n: "dt" },
+};
+/** Every short text in quotes in the simulator, which has all names that an element may read. */
+function namesInSource(): string[] {
+  const crates = ["circuit", "device", "models", "bsim", "event"].map((name) => join(root, `crates/ohmic-${name}/src`));
+  const files = crates.flatMap((crate) =>
+    readdirSync(crate, { recursive: true }).map((name) => join(crate, String(name))).filter((name) => name.endsWith(".rs")),
+  );
+  const names = files.flatMap((file) => [...readFileSync(file, "utf8").matchAll(/"([a-z][a-z\d_]*)"/g)]);
+  return [...new Set(names.map(([, name = ""]) => name))];
+}
+
+describe("parameters of elements", () => {
+  const candidates = namesInSource();
+  const cases = ELEMENTS.filter(({ letter }) => letter !== "x" && letter !== "a");
+  test.each(cases)("$title", ({ letter, title, parameters }) => {
+    const accepted = (name: string) =>
+      FORMS[title]!.some((form) => {
+        const card = form.replace(/ \$(?!D_)/, () => ` ${name}=${ELEMENT_VALUES[name] ?? "1"}`);
+        return messages(...BIAS, "R3 b 0 1", card) === "";
+      });
+    expect(accepted("bogus")).toBe(false);
+    const known = new Set([...parameters, ...(OTHER_NAMES[letter] ?? "").split(" ")]);
+    const unknown = candidates.filter((name) => !known.has(name));
+    expect(parameters.filter((name) => !accepted(name))).toEqual([]);
+    expect(unknown.filter(accepted)).toEqual([]);
+  });
+});
 
 test("statements", () => {
   const known = (name: string) => !/there is no statement|not supported/.test(messages(`.${name} x`, ".op"));

@@ -1,0 +1,331 @@
+//! What is wrong or missing is an error with its place, and what has no end stops.
+
+#![allow(clippy::unwrap_used, clippy::panic, reason = "a failure should stop the test")]
+
+use std::sync::Arc;
+
+use ohmic_base::CancelToken;
+use ohmic_verilog::{Library, Limits, Machine, Notice};
+use ohmic_veriloga::{IncludedFile, NoFiles, Options, SourceFiles};
+
+/// Files that a test has.
+#[derive(Debug)]
+struct Files(&'static [(&'static str, &'static str)]);
+
+impl SourceFiles for Files {
+    fn read(&self, path: &str, _from: &str) -> Result<Option<IncludedFile>, String> {
+        let found = self.0.iter().find(|(name, _)| *name == path);
+        Ok(found.map(|(name, text)| IncludedFile { name: (*name).into(), text: (*text).into() }))
+    }
+}
+
+/// Builds the first module of a text and runs it for a while: the texts that it writes, or the first
+/// problem as `code line: message`.
+fn run_with(text: &str, limits: Limits, files: &dyn SourceFiles) -> Result<String, String> {
+    let line = |problem: &ohmic_veriloga::Problem| {
+        let line = problem.place.span.line_column(text).0;
+        format!("{} {line}: {}", problem.code, problem.message)
+    };
+    let library = Library::parse("test.v", text, files, &Options::default())
+        .map_err(|failure| line(failure.problems.last().unwrap()))?;
+    let module = library.modules().next().unwrap().to_owned();
+    let (design, _) = library.build(&module, &[], files, limits, &CancelToken::default()).map_err(
+        |problems| {
+            let is_error = |p: &&ohmic_veriloga::Problem| p.severity == ohmic_base::Severity::Error;
+            line(problems.iter().find(is_error).unwrap())
+        },
+    )?;
+    let mut machine = Machine::new(Arc::new(design));
+    machine.start(&[]);
+    let mut out = String::new();
+    for _ in 0..1000 {
+        for notice in machine.take_notices() {
+            match notice {
+                Notice::Text(text) => out.push_str(&(text + ";")),
+                Notice::Finish => return Ok(out),
+                Notice::Fault(message, place) => {
+                    let line = place.span.line_column(text).0;
+                    return Err(format!("fault {line}: {message}"));
+                }
+            }
+        }
+        let Some(tick) = machine.next() else { break };
+        machine.run(tick, &[]);
+        machine.commit();
+    }
+    Ok(out)
+}
+
+fn run(text: &str) -> Result<String, String> {
+    run_with(text, Limits { bits: 1 << 22, parts: 100_000, work: 1_000_000 }, &NoFiles)
+}
+
+/// Runs `items` in a module with some signals. The items begin in line 3.
+fn items(items: &str) -> Result<String, String> {
+    run(&format!(
+        "module m;\nreg r; reg [7:0] v; wire w; wire [7:0] u; integer i;\n{items}\nendmodule"
+    ))
+}
+
+#[track_caller]
+fn fails(result: Result<String, String>, code: &str, part: &str) {
+    match result {
+        Ok(out) => panic!("this should fail with `{part}`: {out}"),
+        Err(message) => assert!(message.starts_with(code) && message.contains(part), "{message}"),
+    }
+}
+
+#[test]
+fn what_is_missing_is_named() {
+    for (text, name) in [
+        ("initial fork r = 1; join", "`fork`"),
+        ("initial force w = 1;", "`force`"),
+        ("initial assign r = 1;", "`assign`"),
+        ("real x;", "`real`"),
+        ("trireg t;", "`trireg`"),
+        ("defparam a.b = 1;", "`defparam`"),
+        ("specify endspecify", "`specify`"),
+        ("nmos (w, r, r);", "`nmos`"),
+        ("initial $monitor(r);", "`$monitor`"),
+        ("initial i = $random;", "`$random`"),
+        ("initial $fopen(\"x\");", "`$fopen`"),
+        ("initial r = top.x;", "a name in another scope"),
+        ("initial r <= @(w) 1;", "an event on the right side"),
+        ("initial r = repeat (3) @(w) 1;", "`repeat`"),
+        ("wire #3 d;", "a delay in the declaration of a net"),
+        ("other o[3:0](w);", "an array of instances"),
+        ("initial begin : a r = 0; end initial disable a;", "`disable`"),
+        ("initial $display(\"%v\", w);", "`%v`"),
+        ("initial r = v > 0 ? $realtime : 0;", "`$realtime`"),
+    ] {
+        fails(items(text), "VA007 3", name);
+    }
+    fails(run("primitive p(o, a); endprimitive"), "VA007 1", "`primitive`");
+    fails(run("`unconnected_drive pull1\nmodule m; endmodule"), "VA007 1", "unconnected_drive");
+}
+
+#[test]
+fn mistakes_have_a_place_and_a_reason() {
+    for (text, code, part) in [
+        ("initial q = 1;", "VA008", "no `q`"),
+        ("wire (strong0, pull1) a, b = 1;", "VA006", "`a` has a strength"),
+        (
+            "initial case (r) default: r = 1; 1: r = 0; default r = 0; endcase",
+            "VA006",
+            "one `default`",
+        ),
+        ("if (1) case (1) default: wire a; default: wire b; endcase", "VA006", "one `default`"),
+        ("initial w = 1;", "VA010", "a net"),
+        ("assign r = 1;", "VA010", "a variable"),
+        ("reg r;", "VA009", "twice"),
+        ("initial r = 1", "VA006", "expected `;`"),
+        ("initial r = ;", "VA006", "an expression"),
+        ("wire begin;", "VA006", "reserved"),
+        ("foo f(r);", "VA008", "no module `foo`"),
+        ("initial foo(r);", "VA008", "no function or task"),
+        ("reg [r:0] x;", "VA015", "constant"),
+        ("reg [70000:0] x;", "VA005", "65536"),
+        ("initial v[1:3] = 0;", "VA015", "wrong way"),
+        ("initial r[0] = 1;", "VA010", "fewer brackets"),
+        ("reg [3:0] m [0:3]; initial v = m;", "VA010", "array"),
+        ("initial v = {3, r};", "VA011", "needs a width"),
+        ("initial v = {0{r}};", "VA015", "repeated"),
+        ("initial v = 4'b12;", "VA001", "digits"),
+        ("initial $display(\"%d\");", "VA012", "no argument"),
+        ("initial $display(\"%\", r);", "VA012", "format"),
+        ("function f(input a); f = b; endfunction initial r = f(1);", "VA008", "no `b`"),
+        ("function f(input a); f = a; endfunction initial r = f(1, 2);", "VA012", "takes 1"),
+        (
+            "function f(input a); begin #1 f = a; end endfunction initial r = f(1);",
+            "VA013",
+            "delay",
+        ),
+        ("and (w);", "VA012", "connections"),
+        ("assign u[9] = 1;", "VA015", "inside"),
+        ("initial r = 1.5 % 2;", "VA011", "real numbers"),
+        ("initial i = i * 1.5;", "VA015", "constant"),
+        ("initial #(-1) r = 1;", "VA015", "negative"),
+        ("generate for (g = 0; g < 2; g = g + 1) wire x; endgenerate", "VA008", "no `g`"),
+        ("sub s(.a(r), .a(r)); endmodule module sub(input a);", "VA012", "twice"),
+        ("sub s(.b(r)); endmodule module sub(input a);", "VA012", "no port"),
+        ("sub s(r, r); endmodule module sub(input a);", "VA012", "1 ports"),
+        ("sub #(.B(1)) s(r); endmodule module sub(input a);", "VA008", "no parameter"),
+        ("sub s(r); endmodule module sub(output a); assign a = 0;", "VA010", "a variable"),
+        ("sub s(v); endmodule module sub(inout a);", "VA010", "inout"),
+        ("sub s(w); endmodule module sub(a);", "VA006", "no direction"),
+    ] {
+        fails(items(text), code, part);
+    }
+    fails(run("module m; endmodule module m; endmodule"), "VA009", "twice");
+    fails(run("`timescale 1ns/1us\nmodule m; endmodule"), "VA002 1", "1ns/1ps");
+    fails(run("module m; assign x[1] = 1; endmodule"), "VA008", "no `x`");
+    fails(
+        run("`default_nettype none\nmodule m; wire a; not (b, a); endmodule"),
+        "VA008 2",
+        "no `b`",
+    );
+    fails(run("module m;"), "VA006", "end of the file");
+}
+
+#[test]
+fn models_without_an_end_are_stopped() {
+    for text in [
+        "always r = 1;",
+        "initial forever v = v + 1;",
+        "initial begin r = 0; #1 r = 1; while (r) i = 1; end",
+        "initial begin #1 r = 0; end always @(r) r <= #0 !r;",
+        "reg a = 0, b = 0; always @(a) b = #0 ~a; always @(b) a = #0 b; initial #1 a = 1;",
+        "always #0 r = 1;",
+        "function f(input a); while (1) f = a; endfunction initial r = f(1);",
+    ] {
+        let text = format!("module m;\nreg r; reg [7:0] v; wire w; integer i;\n{text}\nendmodule");
+        let limits = Limits { work: 100_000, ..Limits::default() };
+        fails(run_with(&text, limits, &NoFiles), "fault", "does not come to rest");
+    }
+    let endless = "function automatic f(input a); f = f(a); endfunction initial r = f(1);";
+    fails(items(endless), "fault 3", "too often");
+    fails(items("initial forever $display(\"%h\", 4000'b0);"), "fault 3", "text");
+    let constant = "function f(input a); while (1) f = a; endfunction localparam P = f(1);";
+    fails(items(constant), "VA005 3", "rest");
+    // Those that wait for a signal are work as well, though they do nothing.
+    let many = "genvar g; for (g = 0; g < 1000; g = g + 1) always @(r) ; \
+                initial begin r = 0; repeat (2000) r = ~r; end";
+    fails(items(many), "fault 3", "does not come to rest");
+}
+
+#[test]
+fn what_waits_for_a_later_time_is_bounded() {
+    let text = "reg [65535:0] q; initial repeat (2000) q <= #1000 0;";
+    fails(items(text), "fault 3", "wait at the same time");
+    let text = "reg [65535:0] q; initial repeat (2000) q <= 0;";
+    fails(items(text), "fault 3", "wait at the same time");
+    // What has happened waits no longer.
+    let text = "reg [65535:0] q; initial repeat (500) begin repeat (10) q <= #1 0; #2; end";
+    assert_eq!(items(text), Ok(String::new()));
+}
+
+#[test]
+fn constants_beside_a_large_memory_take_no_time() {
+    let start = std::time::Instant::now();
+    let text = "reg [31:0] m [0:4194303]; genvar g; function integer f(input integer a); f = a; endfunction\n\
+                for (g = 0; g < 1000; g = g + 1) begin localparam P = f(g); end";
+    let text = format!("module m;\n{text}\nendmodule");
+    assert_eq!(run_with(&text, Limits::default(), &NoFiles), Ok(String::new()));
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+}
+
+#[test]
+fn modules_that_are_too_large_are_refused() {
+    for (text, part) in [
+        ("reg [1023:0] m [0:1048575];", "bits"),
+        ("reg [7:0] m [0:2147483647][0:2147483647];", "bits"),
+        ("genvar g; for (g = 0; g < 1000000; g = g + 1) not (w, r);", "beyond"),
+        ("genvar g; for (g = 0; g >= 0; g = g) wire x;", "beyond"),
+        ("task t; t; endtask initial t;", "deep"),
+        ("m x();", "deep"),
+        ("initial v = {40000{2'b1}};", "65536"),
+        ("wire [9999:0] a = 10000'd3 * 10000'd4;", "4096"),
+    ] {
+        fails(items(text), "VA005", part);
+    }
+    let long = "n".repeat(64_000);
+    let names = format!("genvar g; for (g = 0; g < 3000; g = g + 1) begin : {long} reg a; end");
+    fails(items(&names), "VA005 3", "beyond");
+    let wide = "genvar g; for (g = 0; g < 2000; g = g + 1) assign w = ^{65536{1'b1}};";
+    fails(items(wide), "VA005 3", "beyond");
+    // Functions that call each other lie deeper than any of them alone.
+    let chain = |count: usize| {
+        let functions = (1..=count).map(|at| {
+            let (sum, below) = (" + a".repeat(200), at - 1);
+            format!("function f{at}(input a); f{at} = f{below}(a){sum}; endfunction\n")
+        });
+        let functions: String = functions.collect();
+        format!("function f0(input a); f0 = a; endfunction\n{functions}initial r = f{count}(1);")
+    };
+    assert_eq!(items(&chain(3)), Ok(String::new()));
+    fails(items(&chain(20)), "VA005", "too deep in each other");
+    // Two copies of a task in each make a million.
+    let mut text = "task t0; r = 1; endtask\n".to_owned();
+    for level in 1..30 {
+        let below = level - 1;
+        text += &format!("task t{level}; begin t{below}; t{below}; end endtask\n");
+    }
+    fails(items(&(text + "initial t29;")), "VA005", "beyond");
+    let sum = |count: usize| format!("initial v = r{};", " + r".repeat(count));
+    assert_eq!(items(&sum(390)), Ok(String::new()));
+    fails(items(&sum(1000)), "VA005 3", "in a row");
+    let deep = |count: usize| format!("initial v = {}r{};", "(".repeat(count), ")".repeat(count));
+    assert_eq!(items(&deep(40)), Ok(String::new()));
+    fails(items(&deep(100_000)), "VA005 3", "nested");
+    fails(items(&format!("initial {} r = 1;", "if (r) ".repeat(100_000))), "VA005 3", "nested");
+    fails(items(&format!("initial r = {} r;", "~".repeat(100_000))), "VA005 3", "nested");
+}
+
+#[test]
+fn work_can_be_cancelled() {
+    let token = CancelToken::default();
+    let text = "module m; reg r; always r = 1; endmodule";
+    let library = Library::parse("test.v", text, &NoFiles, &Options::default()).unwrap();
+    let build = |token: &CancelToken, text: &str| {
+        let library = Library::parse("test.v", text, &NoFiles, &Options::default()).unwrap();
+        library.build("m", &[], &NoFiles, Limits::default(), token).map_err(|p| p[0].clone())
+    };
+    let (design, _) =
+        library.build("m", &[], &NoFiles, Limits::default(), &token).unwrap_or_else(|_| panic!());
+    let mut machine = Machine::new(Arc::new(design));
+    machine.heed(&token);
+    token.cancel();
+    machine.start(&[]);
+    let notices = machine.take_notices();
+    assert!(
+        matches!(&notices[..], [Notice::Fault(message, _)] if message.contains("was stopped")),
+        "{notices:?}"
+    );
+    let large = "module m; genvar g; for (g = 0; g < 100000; g = g + 1) wire x; endmodule";
+    assert!(build(&token, large).unwrap_err().message.contains("stopped"));
+}
+
+#[test]
+fn a_memory_is_read_from_a_file() {
+    let files = Files(&[
+        ("rom.hex", "0a 0b // two\n@4 ff x1"),
+        ("bits.txt", "1010_1010 @3 11"),
+        ("bad.hex", "0a hello"),
+    ]);
+    let limits = Limits::default();
+    let text = |file: &str, more: &str, task: &str| {
+        format!(
+            "module m; reg [7:0] rom [0:7]; initial begin {task}(\"{file}\", rom{more}); \
+             $display(\"%h%h%h%h%h%h\", rom[0], rom[1], rom[2], rom[3], rom[4], rom[5]); end endmodule"
+        )
+    };
+    let read = |file, more, task| run_with(&text(file, more, task), limits, &files);
+    assert_eq!(read("rom.hex", "", "$readmemh"), Ok("0a0bxxxxffx1;".into()));
+    assert_eq!(read("bits.txt", "", "$readmemb"), Ok("aaxxxx03xxxx;".into()));
+    assert_eq!(read("bits.txt", ", 2, 5", "$readmemb"), Ok("xxxxaa03xxxx;".into()));
+    fails(read("bad.hex", "", "$readmemh"), "VA003", "`hello` is not a number");
+    fails(read("none.hex", "", "$readmemh"), "VA003", "no file");
+    fails(read("rom.hex", ", 0, 3", "$readmemh"), "VA003", "address 4");
+}
+
+#[test]
+fn wide_words_of_a_file_count() {
+    let files = Files(&[("wide.hex", "0 1 2 3 4 5 6 7 8 9 a b c d e f")]);
+    let limits = Limits { parts: 10_000, ..Limits::default() };
+    let load = |count: usize| {
+        let load = "$readmemh(\"wide.hex\", m); ".repeat(count);
+        let text =
+            format!("module m;\nreg [65535:0] m [0:15];\ninitial begin {load} end\nendmodule");
+        run_with(&text, limits, &files)
+    };
+    assert_eq!(load(2), Ok(String::new()));
+    fails(load(5), "VA005 3", "beyond");
+}
+
+#[test]
+fn directives_and_included_files_work_as_in_verilog_a() {
+    let files = Files(&[("sub.v", "module sub(output y); assign y = `LEVEL; endmodule")]);
+    let text = "`define LEVEL 1'b1\n`define W 8\nmodule m; wire y; sub s(y); reg [7:0] v = `W'd5;\n\
+        `ifdef __OHMIC__\ninitial #1 $display(\"%b %d\", y, v);\n`endif\nendmodule\n`include \"sub.v\"\n";
+    assert_eq!(run_with(text, Limits::default(), &files), Ok("1   5;".into()));
+}

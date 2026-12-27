@@ -143,6 +143,7 @@ dependencies = [
  "ohmic-event",
  "ohmic-models",
  "ohmic-syntax",
+ "ohmic-verilog",
  "ohmic-veriloga",
 ]
 
@@ -173,6 +174,7 @@ dependencies = [
  "num-complex",
  "ohmic-base",
  "ohmic-device",
+ "ohmic-verilog",
 ]
 
 [[package]]
@@ -256,6 +258,14 @@ version = "0.1.0"
 dependencies = [
  "num-complex",
  "ohmic-base",
+]
+
+[[package]]
+name = "ohmic-verilog"
+version = "0.1.0"
+dependencies = [
+ "ohmic-base",
+ "ohmic-veriloga",
 ]
 
 [[package]]

@@ -133,6 +133,11 @@ describe("Markdown", () => {
     expect(await decodeCircuit(packed)).toEqual({ kind: "netlist", netlist: { text: `${netlist}\n`, files: {} } });
   });
 
+  test("a netlist that no link can hold stops the build", async () => {
+    const noise = Array.from({ length: 3000 }, (_, i) => `* ${Math.sin(i)}`).join("\n");
+    await expect(render(`# T\n\n\`\`\`spice deck\nLong\n${noise}\n\`\`\`\n`, nowhere)).rejects.toThrow("too long for a link: Long");
+  });
+
   test("a netlist with a script cannot run in the page", async () => {
     const { html } = await render("# T\n\n```spice deck\nt\n.control\nop\n.endc\n```\n", nowhere);
     expect(html).not.toContain("data-circuit");

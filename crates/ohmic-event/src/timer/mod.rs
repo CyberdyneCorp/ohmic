@@ -10,8 +10,8 @@ mod oscillator;
 mod pulse;
 mod steps;
 
-use ohmic_base::DriveSlot;
-use ohmic_device::{EventSide, LevelChange, Restless};
+use ohmic_base::{CancelToken, DriveSlot};
+use ohmic_device::{EventSide, LevelChange, Remark, Restless};
 
 pub(crate) use line::Line;
 pub(crate) use margin::Margin;
@@ -256,6 +256,14 @@ impl EventSide for Timed {
 
     fn changes(&self) -> &[LevelChange] {
         self.digital.as_ref().map_or(&[], Digital::changes)
+    }
+
+    fn heed(&mut self, token: &CancelToken) {
+        self.digital.iter_mut().for_each(|digital| digital.heed(token));
+    }
+
+    fn take_remarks(&mut self) -> Vec<Remark> {
+        self.digital.as_mut().map(Digital::take_remarks).unwrap_or_default()
     }
 
     fn violations(&self) -> &[String] {

@@ -45,7 +45,7 @@ pub struct Place {
 
 impl Place {
     /// The beginning of the file that was compiled.
-    pub(crate) const START: Self = Self::new(Span::new(SourceId(0), 0, 0));
+    pub const START: Self = Self::new(Span::new(SourceId(0), 0, 0));
 
     /// A place outside of any macro.
     pub(crate) const fn new(span: Span) -> Self {
@@ -53,7 +53,8 @@ impl Place {
     }
 
     /// From the start of this place to the end of `last`, if both are in one text.
-    pub(crate) fn to(self, last: Self) -> Self {
+    #[must_use]
+    pub fn to(self, last: Self) -> Self {
         let together = self.expansion == last.expansion && self.span.source == last.span.source;
         if together && last.span.end >= self.span.start {
             Self { span: Span { end: last.span.end, ..self.span }, ..self }

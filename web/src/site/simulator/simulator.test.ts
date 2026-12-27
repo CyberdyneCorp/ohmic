@@ -6,7 +6,7 @@ import { findDeck } from "../../examples/decks";
 import { SCHEMATIC_EXAMPLES } from "../../schematic";
 import { SimulatorView } from "./index";
 import { INITIAL_LAYOUT, parseLayout, toggle, tracks } from "./layout";
-import { checkCircuit, decodeCircuit, encodeCircuit, isSmall, MOST_LINK, packCircuit } from "./link";
+import { checkCircuit, decodeCircuit, encodeCircuit, HANDED_OVER, isSmall, MOST_LINK, packCircuit } from "./link";
 import { Panes } from "./panes";
 
 const netlist: Circuit = { kind: "netlist", netlist: { text: "Grüße\nR1 a 0 1k\n", files: { "a.inc": "x" } } };
@@ -34,6 +34,7 @@ test("links that are cut off, foreign or too large are refused", async () => {
   }
   const bomb: Circuit = { kind: "netlist", netlist: { text: "a".repeat(2_000_000), files: {} } };
   expect(await decodeCircuit(await encodeCircuit(bomb))).toBeNull();
+  expect(await packCircuit(bomb)).toBeNull();
 });
 
 test("only what has the form of a circuit is accepted", () => {
@@ -97,6 +98,7 @@ test("examples have addresses, but scripts have none", () => {
   expect(findDeck("amplifiers/cascode")?.text).toContain("ascode");
   expect(findDeck("amplifiers/cascode")?.files).toEqual({});
   expect(findDeck("varistor")?.files["varistor.va"]).toContain("module varistor(p, n);");
+  expect(findDeck("sar_converter")?.files["sar_converter.v"]).toContain("module sar ");
   expect(findDeck("script_load_sweep")).toBeNull();
   expect(findDeck("../Cargo")).toBeNull();
   expect(SCHEMATIC_EXAMPLES.filter(({ id }) => findDeck(id) !== null)).toEqual([]);
@@ -150,6 +152,20 @@ test("only a small circuit from a link runs, and not for ever", async () => {
   expect(isSmall(large)).toBe(false);
   await view.follow(new URLSearchParams({ circuit: await encodeCircuit(large) }));
   expect(bench.open).toHaveBeenLastCalledWith(large, { run: false });
+  view.destroy();
+});
+
+test("a circuit from the documentation is taken once, whatever its size", async () => {
+  const { bench } = fakeBench();
+  const view = new SimulatorView(async () => bench);
+  const large: Circuit = { kind: "netlist", netlist: { text: "* note\n".repeat(200_000), files: {} } };
+  localStorage.setItem(`ohmic.${HANDED_OVER}`, JSON.stringify(large));
+  await view.follow(new URLSearchParams({ [HANDED_OVER]: "" }));
+  expect(bench.open).toHaveBeenCalledExactlyOnceWith(large, { run: false });
+  expect(localStorage.getItem(`ohmic.${HANDED_OVER}`)).toBeNull();
+  await view.follow(new URLSearchParams({ [HANDED_OVER]: "" }));
+  expect(bench.open).toHaveBeenCalledTimes(1);
+  expect(view.element.querySelector(".tools-notice")?.textContent).toContain("no longer there");
   view.destroy();
 });
 

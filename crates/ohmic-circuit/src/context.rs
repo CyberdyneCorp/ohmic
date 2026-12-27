@@ -12,6 +12,7 @@ use std::sync::Arc;
 use ohmic_base::{CancelToken, Dialect};
 use ohmic_device::outside::Allowance;
 
+pub use ohmic_verilog::Limits as ModuleLimits;
 pub use ohmic_veriloga::Limits as ModelLimits;
 
 pub use crate::verilog::ModelCache;
@@ -124,11 +125,16 @@ pub struct LoadLimits {
     pub instances: usize,
     /// Values of all `.step` statements together.
     pub step_values: usize,
-    /// How large the models in each Verilog-A file may be.
+    /// How large the models in each Verilog-A file may be. A file with digital Verilog may
+    /// have as much text.
     pub models: ModelLimits,
+    /// How large all modules of digital Verilog may be together once they are written out,
+    /// and how long one of them may work at one point of time.
+    pub modules: ModuleLimits,
     /// Bytes that code models read from files, without the first time for each
     /// file. Every model keeps its own copy of most files. Those that digital
-    /// devices of `PSpice` read again have the same limit, counted apart.
+    /// devices of `PSpice` read again have the same limit, counted apart, and so has all
+    /// that digital Verilog reads with `$readmemh`.
     pub repeated_bytes: usize,
 }
 
@@ -142,6 +148,7 @@ impl Default for LoadLimits {
             instances: 2_000_000,
             step_values: 10_000_000,
             models: ModelLimits::default(),
+            modules: ModuleLimits::default(),
             repeated_bytes: 1 << 30,
         }
     }
@@ -172,7 +179,7 @@ pub struct LoadContext {
     /// Whether to prepare for reporting the current into every terminal. This
     /// takes one more evaluation of the devices for every time point.
     pub terminal_currents: bool,
-    /// The Verilog-A files that were compiled before. Clones of a context share them.
+    /// The Verilog files that were compiled before. Clones of a context share them.
     pub models: ModelCache,
 }
 

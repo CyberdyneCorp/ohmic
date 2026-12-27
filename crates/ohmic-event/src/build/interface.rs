@@ -114,7 +114,7 @@ impl Builder<'_> {
         Ok(())
     }
 
-    /// Notes `N` devices whose digital node nothing drives.
+    /// Notes `N` devices and Verilog modules whose digital node nothing drives.
     pub(super) fn warn_undriven_inputs(&mut self, primitives: &Primitives, open: &BTreeSet<usize>) {
         for input in &primitives.inputs {
             let node = self.nodes[&input.net];
@@ -123,6 +123,20 @@ impl Builder<'_> {
                 let message =
                     format!("nothing drives the digital node `{name}`, so its level is unknown");
                 self.warnings.push((input.name.clone(), message));
+            }
+        }
+        let mut known = BTreeSet::new();
+        for module in &primitives.modules {
+            for node in module.pins.iter().filter_map(|pin| pin.reads) {
+                let index = self.nodes[&node];
+                if !self.digital.kernel.is_driven(index)
+                    && !open.contains(&index)
+                    && known.insert(node)
+                {
+                    let name = self.layout.name(node);
+                    let message = format!("nothing drives the digital node `{name}`, so it is `z`");
+                    self.warnings.push((module.name.clone(), message));
+                }
             }
         }
     }

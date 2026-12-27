@@ -23,7 +23,9 @@
 //!    [`longest_step`](EventSide::longest_step) may limit the next step. A step that is rejected for any reason
 //!    needs no call: the next `advance` undoes it.
 
-use ohmic_base::Unknown;
+use ohmic_base::{CancelToken, Unknown};
+
+use crate::Remark;
 
 /// A node of the event side that has changed.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,6 +95,18 @@ pub trait EventSide: Send + Sync {
 
     /// What changed during the last step, in the order of time.
     fn changes(&self) -> &[LevelChange];
+
+    /// Lets `token` stop the work inside a call. Whatever happens then has no
+    /// meaning, so the caller asks the token afterwards.
+    fn heed(&mut self, token: &CancelToken) {
+        let _ = token;
+    }
+
+    /// What the digital devices have said since the last call. Only called at
+    /// rest or after [`accept`](Self::accept).
+    fn take_remarks(&mut self) -> Vec<Remark> {
+        Vec::new()
+    }
 
     /// Messages about signals that did not keep the limits of a digital part
     /// during the last step.

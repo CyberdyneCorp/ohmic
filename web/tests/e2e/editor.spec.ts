@@ -201,6 +201,16 @@ test("an example brings its model in Verilog-A", async ({ page }) => {
   await expect(readings(page)).toContainText("704.1");
 });
 
+test("an example brings its module in Verilog", async ({ page }) => {
+  await openExample(page, "Successive approximation converter");
+  await show(page, "Netlist");
+  await expect(page.getByRole("tab", { name: "sar_converter.v" })).toBeVisible();
+  await run(page);
+  await finished(page);
+  await show(page, "Results");
+  await expect(readings(page)).toContainText("4.508");
+});
+
 test("results are saved as CSV", async ({ page }) => {
   await write(page, "RC\nV1 a 0 sin(0 1 1k)\nR1 a b 1k\nC1 b 0 1u\n.tran 10u 1m\n.four 1k v(b)\n");
   await run(page);

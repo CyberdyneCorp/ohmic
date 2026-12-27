@@ -29,6 +29,7 @@ use std::sync::Arc;
 
 use ohmic_base::Unknown;
 use ohmic_device::ModelCard;
+use ohmic_verilog::{Design, Sources};
 
 use crate::logic::{Level, State, Strength};
 
@@ -150,11 +151,36 @@ impl DigitalOptions {
     }
 }
 
-/// All `U` devices of a circuit.
+/// A module of digital Verilog in the netlist.
+#[derive(Clone, Debug)]
+pub struct VerilogInstance {
+    /// The element name, with its subcircuit path.
+    pub name: String,
+    /// The module with its parameters. Instances may share it.
+    pub design: Arc<Design>,
+    /// The texts that its messages are about.
+    pub sources: Arc<Sources>,
+    /// The nodes of its pins, in the order of [`Design::pins`].
+    pub pins: Vec<VerilogPin>,
+}
+
+/// The digital nodes of a pin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VerilogPin {
+    /// The one that it reads. For an `inout` pin on an analog node it is another
+    /// one than that which it drives.
+    pub reads: Option<Unknown>,
+    /// The one that it drives.
+    pub drives: Option<Unknown>,
+}
+
+/// All `U` devices and Verilog modules of a circuit.
 #[derive(Clone, Debug, Default)]
 pub struct Primitives {
     /// The devices.
     pub devices: Vec<Primitive>,
+    /// The Verilog modules.
+    pub modules: Vec<VerilogInstance>,
     /// The `N` devices, from digital to analog.
     pub inputs: Vec<DigitalInput>,
     /// The `O` devices, from analog to digital.

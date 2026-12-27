@@ -71,7 +71,7 @@ impl<'a> Linearised<'a> {
         observer: &mut dyn Observer,
         cancel: &CancelToken,
     ) -> SimResult<Self> {
-        let mut newton = Newton::new(circuit)?;
+        let mut newton = Newton::stoppable(circuit, cancel)?;
         let search = Search::new(circuit, false, cancel);
         let mut solution = search.solve(&mut newton, observer)?;
         newton.evaluation.settle(circuit, &search.conditions, &mut solution)?;

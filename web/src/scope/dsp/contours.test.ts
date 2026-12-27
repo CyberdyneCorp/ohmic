@@ -198,6 +198,28 @@ test("one ring, one line, one point and scattered points have no contours", () =
   expect(latticeOf([])).toBeNull();
 });
 
+/** A circle, or a pair of lines, has no share in the values at the points, so lines between them would be guesses. */
+test.each([
+  ["one ring of four angles, which is a square too", polarGrid([0.5], [45, 135, 225, 315]), false],
+  ["one ring of eight angles", polarGrid([0.5], steps(8, 0, 315)), false],
+  ["four angles with a center", polarGrid([0, 0.5], [45, 135, 225, 315]), false],
+  ["four angles at many magnitudes", polarGrid(steps(6, 0, 1), steps(4, 0, 270)), false],
+  ["two rows of a rectangle", squareGrid([0, 0.1], steps(9, -0.4, 0.4)), false],
+  ["five angles with a center", polarGrid([0, 0.5], steps(5, 0, 288)), true],
+  ["two rings of five angles", polarGrid([0.3, 0.6], steps(5, 0, 288)), true],
+  ["a square of three by three", squareGrid(steps(3, -0.5, 0.5), steps(3, -0.5, 0.5)), true],
+  ["a small part of a large grid", squareGrid(steps(3, 0.5, 0.502), steps(3, 0.3, 0.301)), true],
+  ["a narrow sector", polarGrid(steps(3, 0.5, 0.6), steps(3, 40, 44)), true],
+])("contours of %s", (_, places, isHonest) => {
+  const surface = surfaceOf(latticeOf(places)!, Float64Array.from(places, match));
+  expect(surface.isDetermined).toBe(isHonest);
+  const values = places.map(match);
+  const middle = (Math.min(...values) + Math.max(...values)) / 2;
+  expect(contoursAt(samplesOf(surface), middle).length > 0).toBe(isHonest);
+  // The points themselves keep their values.
+  expect(valueOn(surface, places.at(-1)!)).toBeCloseTo(values.at(-1)!, 9);
+});
+
 test("a saddle keeps its two lines apart", () => {
   const places = squareGrid(steps(8, -0.35, 0.35), steps(8, -0.35, 0.35));
   const samples = samplesAt(places, ({ re, im }) => re * im);

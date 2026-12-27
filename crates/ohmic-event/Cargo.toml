@@ -13,6 +13,8 @@ workspace = true
 num-complex.workspace = true
 ohmic-base.workspace = true
 ohmic-device.workspace = true
+ohmic-verilog.workspace = true
 
 [dev-dependencies]
+ohmic-veriloga.workspace = true
 proptest.workspace = true

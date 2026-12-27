@@ -53,7 +53,7 @@ pub fn validate(circuit: &Circuit) -> SimResult<()> {
 /// Nothing is written to `run.sink`.
 pub fn operating_point(circuit: &Circuit, transient: bool, run: &mut Run<'_>) -> SimResult<Point> {
     validate(circuit)?;
-    let mut newton = Newton::new(circuit)?;
+    let mut newton = Newton::stoppable(circuit, run.cancel)?;
     let search = Search::new(circuit, transient, run.cancel);
     Ok(search.solve(&mut newton, run.observer)?.into())
 }

@@ -3,7 +3,7 @@
 //! The digital part itself is behind [`EventSide`]. [`Newton`] owns it, as
 //! every solution depends on the values it sets.
 
-use ohmic_base::{SimError, SimResult};
+use ohmic_base::{CancelToken, SimError, SimResult};
 use ohmic_device::{Circuit, EventSide, LevelChange, Restless, Topology, UnknownKind};
 use ohmic_results::{Observer, Run};
 
@@ -16,12 +16,19 @@ use crate::output::RowWriter;
 /// every bridge.
 const SPARE_ROUNDS: usize = 10;
 
-/// A copy of the digital part, at rest with every analog value at zero.
-pub(crate) fn prepare(circuit: &Circuit) -> SimResult<Option<Box<dyn EventSide>>> {
+/// A copy of the digital part, at rest with every analog value at zero. From now on
+/// `cancel` stops it.
+pub(crate) fn prepare(
+    circuit: &Circuit,
+    cancel: &CancelToken,
+) -> SimResult<Option<Box<dyn EventSide>>> {
     let mut events = circuit.events.clone();
     if let Some(events) = &mut events {
         let nothing = vec![0.0; circuit.topology.unknowns.len()];
-        events.settle(&nothing).map_err(|node| restless(circuit, node))?;
+        events.heed(cancel);
+        let result = events.settle(&nothing);
+        cancel.check()?;
+        result.map_err(|node| restless(circuit, node))?;
     }
     Ok(events)
 }
@@ -42,7 +49,9 @@ pub(crate) fn alternate(
     let circuit = search.circuit;
     for _ in 0..SPARE_ROUNDS + 2 * circuit.topology.drives {
         let Some(events) = &mut newton.events else { return Ok(solution) };
-        if !events.settle(&solution.x).map_err(|node| restless(circuit, node))? {
+        let result = events.settle(&solution.x);
+        search.cancel.check()?;
+        if !result.map_err(|node| restless(circuit, node))? {
             return Ok(solution);
         }
         let problem = Problem::at_rest(search.conditions, search.held);

@@ -147,7 +147,7 @@ results `vdb(out)`, `vm(out)` and `vp(out)` are decibels, magnitude and phase in
 | `measurements` | The results of `.meas` by name. One without a value is `nan`, and a warning says why |
 | `fourier` | The results of `.four`, each with `signal`, `frequency`, `dc`, `frequencies`, `magnitudes`, `phases` in degrees and `thd` in percent |
 | `tables` | The parts of an analysis that has several, by name. `.noise` has `noise` and `integrated noise`. A signal that is in more than one has to be taken from here, as in `pss.tables["pssfreq"]["v(out)"]` |
-| `messages` | What models in Verilog-A write |
+| `messages` | What models in Verilog-A and modules in Verilog write |
 
 - The time steps are not even: they are short where voltages change fast. `numpy.interp(even_times, tran.scale, tran["v(out)"])` reads
   between them, for example before an FFT.

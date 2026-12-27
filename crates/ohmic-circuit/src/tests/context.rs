@@ -105,7 +105,7 @@ fn building_models_stops_when_loading_is_cancelled() {
         model: Some(Arc::new(card)),
         params: ohmic_device::ParamSet::default(),
     };
-    let library = library.unwrap().models;
+    let library = library.unwrap().contents;
     let options = ohmic_device::Options::default();
     let elements = [element];
     let mut build = || {

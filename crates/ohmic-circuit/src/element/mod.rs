@@ -18,6 +18,7 @@ mod rlgc;
 mod semiconductor;
 mod source;
 mod varying;
+mod verilog;
 mod waveform;
 
 use std::sync::Arc;
@@ -88,7 +89,7 @@ impl Elaborator {
                 "a node, the low and the high node, a `dinput` model, `dgtlnet=` with a digital \
                  node, and an I/O model"
             }
-            'n' => "nodes and a model from a compiled library",
+            'n' => "nodes and a model from a file of `.hdl`",
             't' => "four nodes, `z0`, and `td` or `f`",
             'o' | 'y' => "four nodes and a model",
             'p' => {
@@ -134,8 +135,7 @@ impl Elaborator {
             'w' if is_line(&parts) => self.matrix_line(parts),
             's' | 'w' => self.switch(parts),
             'a' => self.code_model(parts),
-            'n' if self.is_digital_input(&parts) => self.digital_input(parts),
-            'n' => self.outside(parts),
+            'n' => self.file_element(parts),
             't' => self.lossless_line(parts),
             'o' if self.is_digital_output(&parts) => self.digital_output(parts),
             'o' => self.lossy_line(parts),

@@ -261,3 +261,24 @@ fn a_loop_that_ends_at_no_voltage_is_stopped() {
     assert!(status["error"].as_str().unwrap().contains("longer"), "{status}");
     assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
 }
+
+#[test]
+fn a_digital_module_without_an_end_or_of_any_size_does_not_hold_the_server() {
+    let server = Running::new();
+    let run = |body: &str| {
+        let module = format!("module own(input a, output y);\n{body}\nendmodule\n");
+        let netlist = "t\n.hdl m.v\nV1 a 0 5\nN1 a y own\nR1 y 0 1k\n.op\n.end\n";
+        server.finish(&server.submit(&json!({ "netlist": netlist, "files": { "m.v": module } })))
+    };
+    let status = run("assign y = ~a; initial #0 $display(\"%b\", y);");
+    assert_eq!(status["texts"], json!(["0"]), "{status}");
+    for (body, state) in [
+        ("always @(a) while (1) ;", "failed"),
+        ("reg r; initial begin r = 0; while (1) r = ~r; end", "failed"),
+        ("always ;", "failed"),
+        ("reg [7:0] big [0:100000000];", "invalid"),
+    ] {
+        let status = run(body);
+        assert_eq!(status["state"], state, "{body}: {status}");
+    }
+}

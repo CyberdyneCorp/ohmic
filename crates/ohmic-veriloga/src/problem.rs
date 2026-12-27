@@ -66,7 +66,7 @@ pub struct Problem {
 
 impl Problem {
     /// Creates an error.
-    pub(crate) fn error(code: &'static str, place: Place, message: impl Into<String>) -> Self {
+    pub fn error(code: &'static str, place: Place, message: impl Into<String>) -> Self {
         let mut message = message.into();
         // A name in the message may be as long as the file.
         if let Some((end, _)) = message.char_indices().nth(LONGEST) {
@@ -77,17 +77,17 @@ impl Problem {
     }
 
     /// Creates a warning.
-    pub(crate) fn warning(code: &'static str, place: Place, message: impl Into<String>) -> Self {
+    pub fn warning(code: &'static str, place: Place, message: impl Into<String>) -> Self {
         Self { severity: Severity::Warning, ..Self::error(code, place, message) }
     }
 
     /// Says that a known part of the language is missing here.
-    pub(crate) fn unsupported(place: Place, what: impl std::fmt::Display) -> Self {
+    pub fn unsupported(place: Place, what: impl std::fmt::Display) -> Self {
         Self::error(code::UNSUPPORTED, place, format!("{what} is not supported"))
     }
 
     /// Adds advice.
-    pub(crate) fn with_help(self, help: impl Into<String>) -> Self {
+    pub fn with_help(self, help: impl Into<String>) -> Self {
         Self { help: Some(help.into().chars().take(LONGEST).collect()), ..self }
     }
 

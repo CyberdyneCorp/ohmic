@@ -1,7 +1,7 @@
 //! The digital part of a mixed circuit as the engine sees it.
 
-use ohmic_base::{DriveSlot, Unknown};
-use ohmic_device::{EventSide, LevelChange, Restless};
+use ohmic_base::{CancelToken, DriveSlot, Unknown};
+use ohmic_device::{EventSide, LevelChange, Remark, Restless};
 
 use crate::bridge::{Adc, Dac, Ramp};
 use crate::clock::Clock;
@@ -211,7 +211,7 @@ impl EventSide for Digital {
                 return if ends_early { Some(end) } else { corner.or(near_end.then_some(target)) };
             };
             times += 1;
-            let disturbed = self.follow(time, target) || is_bridged;
+            let disturbed = self.follow(time, target) || is_bridged || self.kernel.has_ended();
             if times >= MOST_TIMES && time > start && time < target - spacing {
                 return Some(time);
             }
@@ -290,6 +290,14 @@ impl EventSide for Digital {
 
     fn changes(&self) -> &[LevelChange] {
         &self.changes
+    }
+
+    fn heed(&mut self, token: &CancelToken) {
+        self.kernel.heed(token);
+    }
+
+    fn take_remarks(&mut self) -> Vec<Remark> {
+        self.kernel.take_remarks()
     }
 
     fn violations(&self) -> &[String] {

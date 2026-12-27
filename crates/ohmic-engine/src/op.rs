@@ -34,7 +34,7 @@ const SMALLEST_SOURCE_STEP: f64 = 1e-7;
 
 /// Runs `.op`.
 pub(crate) fn run(circuit: &Circuit, run: &mut Run<'_>) -> SimResult<()> {
-    let mut newton = Newton::new(circuit)?;
+    let mut newton = Newton::stoppable(circuit, run.cancel)?;
     let search = Search::new(circuit, false, run.cancel);
     let solution = search.solve(&mut newton, run.observer)?;
     let currents = Currents::new(circuit).and_then(|mut currents| {
@@ -119,7 +119,9 @@ impl<'a> Search<'a> {
         }
         thermostat::report(&self.circuit.topology, newton, &solution, observer);
         if self.hears {
-            Listener::default().hear(self.circuit, &self.conditions, &solution, observer)?;
+            let events = newton.events.as_mut();
+            let mut listener = Listener::default();
+            listener.hear(self.circuit, events, &self.conditions, &solution, observer)?;
         }
         Ok(solution)
     }
