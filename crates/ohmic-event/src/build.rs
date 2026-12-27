@@ -157,6 +157,7 @@ pub fn build(
             return Err(device_error(&line.name, message));
         }
     }
+    telegraph::close(&mut builder.lines, builder.layout);
     builder.warn_undriven(instances);
     Ok(builder.finish())
 }

@@ -17,6 +17,7 @@
 //! - `sampled` has lines from tables over the frequency, and `foster` finds the closest
 //!   line that has an answer over time.
 //! - `guide` has lines whose impedance and delay follow the frequency.
+//! - `ring` says how a direct current divides in a loop of lines without losses.
 //! - `wiring` connects all of this with the unknowns of the circuit, and `device`
 //!   puts the numbers into its equations.
 
@@ -34,6 +35,7 @@ mod lumps;
 mod matrix;
 mod memory;
 mod modes;
+mod ring;
 mod sampled;
 mod scatter;
 mod table;
@@ -56,6 +58,7 @@ use lumps::{Kind, Link, Lumps};
 pub(crate) use memory::Memory;
 use memory::Waves;
 use modes::{Plan, Totals};
+pub(crate) use ring::close;
 use sampled::Model;
 pub use sampled::{LineTable, LineTables};
 use tuning::Tuning;

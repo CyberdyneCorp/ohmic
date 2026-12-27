@@ -45,6 +45,9 @@ pub(super) struct Strand {
     pub(super) probes: [Probe; 4],
     /// How many terms at the end of both voltages are proportional to the length.
     pub(super) drops: [usize; 2],
+    /// The weights of all conductors in the voltages and in the currents, if the line
+    /// has one section.
+    pub(super) weights: [Vec<f64>; 2],
 }
 
 /// Everything between the terminals.
@@ -52,6 +55,9 @@ pub(super) struct Strand {
 pub(super) struct Wiring {
     /// The currents of the conductors in the equations of the terminals.
     pub(super) terminals: Vec<Stamp>,
+    /// The nodes of each conductor: its own and that of the return at the near end, then
+    /// the same at the far end.
+    pub(super) conductors: Vec<[Unknown; 4]>,
     /// The sums of currents between sections.
     pub(super) joints: Vec<Stamp>,
     /// The conductances that modes share, which are proportional to the length.
@@ -99,8 +105,14 @@ pub(super) fn single(
         wiring.lead(layout, branch, [pair[0], pair[1]], copies);
         Probe(vec![(pair[0], 1.0), (pair[1], -1.0)])
     });
+    wiring.conductors.push([nodes[0], nodes[1], nodes[2], nodes[3]]);
     let [i1, i2] = rows.map(|branch| Probe(vec![(branch, 1.0)]));
-    wiring.strands.push(Strand { rows, probes: [v1, v2, i1, i2], drops: [0; 2] });
+    wiring.strands.push(Strand {
+        rows,
+        probes: [v1, v2, i1, i2],
+        drops: [0; 2],
+        weights: [vec![1.0], vec![1.0]],
+    });
     wiring
 }
 
@@ -117,6 +129,9 @@ pub(super) fn pair(layout: &mut dyn Layout, name: &str, nodes: [[Unknown; 2]; 4]
     });
     let ends: Vec<_> = ends.collect();
     let [near, far, second_near, second_far] = [ends[0], ends[1], ends[2], ends[3]];
+    for ([a, b], [c, d]) in [(near.0, far.0), (second_near.0, second_far.0)] {
+        wiring.conductors.push([a, b, c, d]);
+    }
     for sign in [1.0, -1.0] {
         let share = FRAC_1_SQRT_2;
         let voltage = |[a, b]: [[Unknown; 2]; 2]| {
@@ -135,6 +150,7 @@ pub(super) fn pair(layout: &mut dyn Layout, name: &str, nodes: [[Unknown; 2]; 4]
                 current([far.1, second_far.1]),
             ],
             drops: [0; 2],
+            weights: [(); 2].map(|()| vec![share, sign * share]),
         });
     }
     wiring
@@ -161,6 +177,9 @@ pub(super) fn several(
         wiring.leak(layout, &plan.modes, nodes, share);
         wiring.changing_leak((layout, name), &plan.modes, (end, nodes), share);
     }
+    let (near, far) = nodes.split_at(count + 1);
+    let conductors = (0..count).map(|k| [near[k], near[count], far[k], far[count]]);
+    wiring.conductors.extend(conductors);
     let mut left = (wiring.currents[0].clone(), wiring.ends[0].clone());
     for section in 1..plan.sections {
         let share = 1.0 / plan.sections as f64;
@@ -345,6 +364,9 @@ impl Wiring {
                 rows: [rows1[mode], rows2[mode]],
                 probes: [first.0, second.0, side1[1][mode].clone(), side2[1][mode].clone()],
                 drops: [first.1, second.1],
+                weights: [&plan.modes.voltages, &plan.modes.currents].map(|modes| {
+                    if plan.sections == 1 { modes.row(mode).to_vec() } else { Vec::new() }
+                }),
             });
         }
     }

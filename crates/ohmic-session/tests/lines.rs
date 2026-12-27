@@ -518,6 +518,42 @@ Rl c 0 50";
     assert!(try_run("V1 a 0 1\nT1 a 0 0 0 z0=50 td=1n\n.op").is_err());
 }
 
+/// The analyses that linearize a circuit at rest, or start there, have the same answer.
+#[test]
+fn loops_of_lossless_lines_work_in_all_analyses() {
+    let ends = "V1 in 0 1 ac 1 sin(1 1 100meg)\nR1 in a 50\nR2 b 0 50\nR3 c 0 100\n";
+    let parallel = "T1 a 0 b 0 z0=50 td=1n\nT2 b 0 a 0 z0=70 td=2n\nT3 b 0 c 0 z0=50 td=1n";
+    // Two rings that share a side, beside a line that belongs to none.
+    let rings = "T1 a 0 b 0 z0=50 td=1n\nT2 c 0 b 0 z0=70 td=2n\nT3 a 0 c 0 z0=60 td=1n\n\
+                 T4 d 0 a 0 z0=40 td=1n\nT5 b 0 d 0 z0=90 td=3n\nT6 d 0 e 0 z0=50 td=1n\nR4 e 0 1k";
+    let coupled = "P1 a c 0 b b 0 m\nP2 a c 0 b b 0 m len=2\n\
+                   .model m cpl c=100p -10p 120p l=300n 50n 250n length=1 r=0 0 0";
+    let model = "A1 %hd(a 0) %hd(b 0) %hd(b 0) %hd(c 0) %vd(a 0) %vd(b 0) %vd(b 0) %vd(c 0) m\n\
+                 T1 a 0 c 0 z0=50 td=1n\n.model m cpline(l=0.1 ze=70 zo=40 ere=2 ero=2)";
+    for lines in [parallel, rings, coupled, model] {
+        let run = |analysis: &str| run(&format!("{ends}{lines}\n{analysis}"));
+        let mut loads = vec![50.0, 100.0];
+        loads.extend(lines.contains("R4").then_some(1000.0));
+        let load = 1.0 / loads.iter().map(|ohms| 1.0 / ohms).sum::<f64>();
+        let expected = load / (50.0 + load);
+        assert_close(column(&run(".op"), "v(b)")[0], expected, 1e-12);
+        assert_close(column(&run(".tf v(b) V1"), "transfer_function")[0], expected, 1e-12);
+        let sensitivity = run(".sens v(b)");
+        let slope = 50.0 / (50.0 + load).powi(2) * (load / 50.0).powi(2);
+        assert_close(column(&sensitivity, "r2")[0], slope, 1e-9);
+        let periodic = run(".hb 100meg 3");
+        let small = phasor(&run(".ac lin 1 100meg 100meg"), "v(b)");
+        // The first row is the mean, the second one the wave.
+        let found = column(&periodic, "v(b)");
+        assert_close(found[0], expected, 1e-9);
+        assert_close(found[2].hypot(found[3]), small.norm(), 1e-9);
+    }
+    // 50 nH beside 140 nH, in the other direction, share 10 mA.
+    let table = run(&format!("{ends}{}\n.op", parallel.replace("\nT3 b 0 c 0 z0=50 td=1n", "")));
+    assert_close(column(&table, "i(t1#i1)")[0], 10e-3 * 140.0 / 190.0, 1e-12);
+    assert_close(column(&table, "i(t2#i1)")[0], -10e-3 * 50.0 / 190.0, 1e-12);
+}
+
 /// A batch of operating points for a GPU has no place for memories.
 #[test]
 fn batches_on_another_device_refuse_lines() {

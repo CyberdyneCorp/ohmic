@@ -182,6 +182,11 @@ of one kernel. Small signals use that exact matrix, which doubling a very short 
 the theorem of Bosma. `.hb` takes the same terms at every product; `.pss` and `.pnoise` refuse lines, as the past of a line is no state
 of finite size. A changed parameter compiles the netlist again, since the memory depends on it. The lines of PSpice and HSPICE become these.
 
+Lines without losses are wires at rest. In a closed loop of them one equation follows from the others, so the sum of the fluxes around the
+loop goes into it (`ring`): the voltages in the equations of a loop add up to zero, which leaves the flux as the only thing that can
+solve them, and no voltage changes. A resistance in proportion to the inductance, as the strips have over time, would also do, but it
+hides a short circuit across a voltage source.
+
 **Microstrip.** The code models `mlin` and `cpmlin` give an impedance, a delay and a loss that depend on the frequency. At each
 frequency that is a line with `R/L = G/C`, so `R = aZ`, `L = ZT`, `G = a/Z` and `C = T/Z` lead to the same telegraph equations, stamps
 and noise as every other line. Two equal strips are an even and an odd wave. `msopen` is a capacitance that depends on the frequency.

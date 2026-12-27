@@ -34,6 +34,8 @@ pub(crate) struct Line {
     tuning: Tuning,
     /// The currents at the terminals.
     terminals: Vec<Stamp>,
+    /// See [`Wiring::conductors`].
+    conductors: Vec<[Unknown; 4]>,
     /// See [`Wiring::joints`].
     joints: Vec<Stamp>,
     /// See [`Wiring::lumps`].
@@ -42,6 +44,9 @@ pub(crate) struct Line {
     threads: Vec<Thread>,
     /// Shared losses that depend on the past.
     links: Vec<Link>,
+    /// Fluxes in the equations of loops at rest, each with its thread. See
+    /// [`ring`](super::ring).
+    fluxes: Vec<(usize, Stamp)>,
     /// For small signals, in place of the threads if they are not exact.
     exact: Option<Exact>,
 }
@@ -76,6 +81,8 @@ pub(super) struct Thread {
     /// What the line is for small signals, if that depends on their frequency in
     /// another way than `law` has it.
     guide: Option<Arc<dyn Guide>>,
+    /// See [`Strand::weights`].
+    weights: [Vec<f64>; 2],
 }
 
 impl Thread {
@@ -85,13 +92,13 @@ impl Thread {
         strand: &Strand,
         drives: Option<[DriveSlot; DRIVES]>,
     ) -> Self {
-        let Strand { rows, probes, drops } = strand.clone();
+        let Strand { rows, probes, drops, weights } = strand.clone();
         let entries = rows.map(|row| {
             let unknowns = probes.iter().flat_map(|probe| &probe.0);
             unknowns.map(|&(column, _)| layout.entry(row, column)).collect()
         });
         let law = law.clone();
-        Self { law, rows, probes, drops, drives, entries, guide: None }
+        Self { law, rows, probes, drops, drives, entries, guide: None, weights }
     }
 
     /// The same line with another law for small signals.
@@ -205,10 +212,12 @@ impl Line {
             temperature: Options::default().temperature,
             tuning,
             terminals: wiring.terminals,
+            conductors: wiring.conductors,
             joints: wiring.joints,
             lumps: wiring.lumps,
             threads,
             links: Vec::new(),
+            fluxes: Vec::new(),
             exact,
         }
     }
@@ -221,6 +230,61 @@ impl Line {
     pub(crate) fn cells(&self) -> usize {
         // The threads of all modes in all sections, times the conductors.
         self.threads.len() * self.terminals.len() / 4
+    }
+
+    /// The conductors of a line that is nothing but wires at rest. See
+    /// [`Wiring::conductors`].
+    pub(super) fn wires(&self) -> &[[Unknown; 4]] {
+        let is_wire = |thread: &Thread| {
+            thread.law.resistance == 0.0 && thread.weights[0].len() == self.conductors.len()
+        };
+        if self.links.is_empty() && self.threads.iter().all(is_wire) {
+            &self.conductors
+        } else {
+            &[]
+        }
+    }
+
+    /// The time that the slowest mode needs.
+    pub(super) fn duration(&self) -> f64 {
+        let of_thread = |thread: &Thread| thread.law.storage().iter().product::<f64>().sqrt();
+        self.threads.iter().map(of_thread).fold(0.0, f64::max)
+    }
+
+    /// The equations that hold both ends of a conductor at one voltage, with weights
+    /// that add something to its equation only.
+    pub(super) fn equations(&self, conductor: usize) -> impl Iterator<Item = (Unknown, f64)> {
+        self.threads.iter().map(move |thread| (thread.rows[0], thread.weights[0][conductor]))
+    }
+
+    /// Adds `factor` times the flux of a conductor to an equation at rest.
+    pub(super) fn add_flux(
+        &mut self,
+        layout: &mut dyn Layout,
+        row: Unknown,
+        conductor: usize,
+        factor: f64,
+    ) {
+        for (index, thread) in self.threads.iter().enumerate() {
+            let factor = factor * thread.weights[1][conductor];
+            let [_, _, near, far] = &thread.probes;
+            // At rest one current is the other one, but for the leakage.
+            for (Probe(terms), share) in [(near, 0.5), (far, -0.5)] {
+                self.fluxes.extend(terms.iter().filter(|_| factor != 0.0).map(|&(column, w)| {
+                    let slot = layout.entry(row, column);
+                    let stamp = Stamp { row, column, slot, factor: factor * share * w };
+                    (index, stamp)
+                }));
+            }
+        }
+    }
+
+    /// Those of [`add_flux`](Self::add_flux), with their numbers.
+    fn fluxes(&self) -> impl Iterator<Item = (&Stamp, f64)> {
+        let number = |(thread, stamp): &'_ (usize, Stamp)| {
+            self.threads[*thread].law.inductance * stamp.factor
+        };
+        self.fluxes.iter().map(move |flux| (&flux.1, number(flux)))
     }
 
     fn stamps(&self) -> impl Iterator<Item = &Stamp> {
@@ -262,7 +326,8 @@ impl DeviceModel for Line {
         let threads = self.threads.iter().flat_map(|thread| thread.entries.iter().flatten());
         let exact = self.exact.iter().flat_map(Exact::slots);
         let links = self.links.iter().flat_map(|link| &link.entries);
-        stamps.chain(threads.chain(links).copied()).chain(exact).collect()
+        let fluxes = self.fluxes.iter().map(|(_, stamp)| stamp.slot);
+        stamps.chain(threads.chain(links).copied()).chain(exact).chain(fluxes).collect()
     }
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
@@ -275,6 +340,11 @@ impl DeviceModel for Line {
         }
         if has_past(cx) {
             self.links.iter().for_each(|link| link.eval(cx, out));
+        } else {
+            for (stamp, factor) in self.fluxes() {
+                out.add_f(stamp.row, factor * cx.at(stamp.column));
+                out.add_g(stamp.slot, factor);
+            }
         }
     }
 
@@ -291,6 +361,7 @@ impl DeviceModel for Line {
             Some(exact) => exact.dispersion(omega, self.sections(), out),
             None => self.threads.iter().for_each(|thread| thread.dispersion(omega, out)),
         }
+        out.extend(self.fluxes().map(|(stamp, factor)| (stamp.slot, (-factor).into())));
     }
 
     /// Changes the equations at rest and for small signals only.
