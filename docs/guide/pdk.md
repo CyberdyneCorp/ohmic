@@ -132,8 +132,8 @@ transistors need 0.4 GB.
 
 ## Other PDKs
 
-**IHP SG13G2** has transistors of type PSP in Verilog-A, without compiled files. They need a compiler for Verilog-A and
-the [OSDI host](compiled-models.md). This has not been tried.
+**IHP SG13G2** has its models in Verilog-A: PSP103, VBIC 1.3, R3, MOSVAR and two capacitors. Ohmic [reads them](verilog-a.md) with
+`.hdl`, and they agree with ngspice one by one. The libraries of the kit itself have not been tried.
 
 The model files in the source repository of SKY130, `skywater-pdk-libs-sky130_fd_pr`, do not load as a whole: one of them has
 an `include` without its dot. ngspice 47 stops there as well. Installed PDKs have it repaired.

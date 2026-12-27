@@ -32,7 +32,7 @@ Simulations are many times slower in a debug build. Use `cargo run --release` fo
 | Write a [device model](devices.md) | `ohmic-device`, and `ohmic-models` for its tools |
 | Run `.control` [scripts](../guide/scripts.md) | `ohmic-control` |
 | Put the [HTTP server](../guide/server.md) into your program | `ohmic-server` |
-| Load [compiled Verilog-A models](../guide/compiled-models.md) | `ohmic-osdi`, which contains `unsafe` code |
+| Compile [Verilog-A](../guide/verilog-a.md) without a netlist | `ohmic-veriloga` |
 
 The other crates do the work behind these: `ohmic-syntax` reads text, `ohmic-circuit` makes a circuit of it, `ohmic-engine` and
 `ohmic-rf` solve it, and `ohmic-measure` takes the measurements. You rarely name them yourself.

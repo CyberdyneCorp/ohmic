@@ -78,3 +78,17 @@ fn mistakes_are_shown_where_they_are() {
     assert!(stderr.contains("m.va:12:30"), "{stderr}");
     assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
 }
+
+#[test]
+fn the_guide_shows_what_its_example_gives() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/verilog-a.md");
+    let guide = std::fs::read_to_string(path).unwrap();
+    let mut blocks = guide.split("\n```").skip(1).step_by(2).map(|block| {
+        let (_, text) = block.split_once('\n').unwrap();
+        text.to_owned()
+    });
+    let [model, deck, output] = [(); 3].map(|()| blocks.next().unwrap());
+    let deck = deck.replace("square_diode.va", "m.va");
+    let (code, stdout, stderr) = ohmic("run", "va_guide", [&model, &deck]);
+    assert_eq!((code, stdout.trim_end(), stderr.as_str()), (0, output.trim_end(), ""));
+}

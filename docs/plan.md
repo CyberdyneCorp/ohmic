@@ -10,7 +10,7 @@ that is easier to trust and change. The [source audits](research/README.md) hold
 | --- | --- | --- | --- |
 | Dot-commands | subset; refuses `.tf .sens .pz .disto` | 66 | Order by how often real decks need them |
 | Script commands | only `pre_osdi` | 150 (79 core) | Own milestone |
-| Device models | MOS1 near complete, others partial | 57 directories, about 463,000 lines | Native core set; the rest through OSDI |
+| Device models | MOS1 near complete, others partial | 57 directories, about 463,000 lines | Native core set; the rest in Verilog-A |
 | Mixed-signal | none | 81 XSPICE code models | Own milestone |
 | RF | HB, PSS, S-parameters, load-pull | the same and more | After AC and transient are stable |
 | GPU | batched DC only (Metal, CUDA) | none | One WebGPU backend |
@@ -49,8 +49,7 @@ Dependencies point down only.
 | 6 | `ohmic-rf` | Periodic steady state by shooting and by harmonic balance |
 | 6 | `ohmic-measure` | `.meas`, Fourier, vector maths |
 | 2 | `ohmic-event` | Digital parts and bridges |
-| 3 | `ohmic-osdi` | Compiled Verilog-A models, an optional feature |
-| 3 | `ohmic-veriloga` | Verilog-A models from source text: so far checked and evaluated by a slow reference, not yet by a circuit |
+| 3 | `ohmic-veriloga` | Verilog-A models from source text, compiled to programs over batches of devices |
 | 7 | `ohmic-session` | Load, run, sweep, alter: the public library API |
 | 7 | `ohmic-control` | `.control` scripts |
 | 8 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
@@ -59,13 +58,13 @@ Dependencies point down only.
 
 **Device contract.** A device returns its static current `f`, its charge `q`, and their
 derivatives `G` and `C`. The engine alone integrates. One evaluation then serves operating point,
-DC, transient, AC, noise, pole-zero and harmonic balance. OSDI models use the same form.
+DC, transient, AC, noise, pole-zero and harmonic balance. Models in Verilog-A use the same form.
 
 **Verilog-A.** `ohmic-veriloga` is a compiler of our own for the compact-model part of the Verilog-AMS standard 2.4,
-in safe Rust, so that it also works in the browser. Models will then come from their source text and not from machine
-code, and the OSDI host will go. The preprocessor, parser and checker are done, and so is the checked form that the
-later stages use: BSIM4, PSP103 with its variants, JUNCAP200, MOSVAR, R3, VBIC 1.3 and EKV 2.6 pass without an error.
-Derivatives, the fast evaluation and `.hdl "file.va"` in a netlist are still missing. The
+in safe Rust, so that it also works in the browser. Models come from their source text with `.hdl "file.va"`, and compiled `.osdi` files are refused, as they are machine
+code from others. BSIM4, PSP103 with its variants, JUNCAP200, MOSVAR, R3, VBIC 1.3 and EKV 2.6 [agree with
+ngspice](guide/verilog-a.md#checked-models). For each set of parameters that decides the structure of a device, the compiler makes one program over
+batches of devices. It is plain data, so that machine code or a shader could be made of it later. The
 [design](../crates/ohmic-veriloga/DESIGN.md) describes all stages.
 
 **Warnings about results.** What the user should know about a result that is there, such as a part of the circuit
@@ -82,8 +81,8 @@ same happens if a trial shows that rounding decides a voltage: once per operatin
 transient, and whenever the frequency has doubled. An answer that changes with the last digit of the device values is
 refused even then.
 
-**"Fully in Rust".** No C, C++ or Fortran is compiled or linked by our build. Compiled Verilog-A
-(`.osdi`) files are native code that a user may choose to load.
+**"Fully in Rust".** No C, C++ or Fortran is compiled or linked by our build. Models in Verilog-A become
+programs that Ohmic interprets, never machine code from outside.
 
 **Terminal interface.** Layout, tables, editor, palette and themes come from Termite. Its chart
 redraws every sample and is not a waveform viewer, so we build `WaveView` on Termite's custom widget
@@ -124,14 +123,14 @@ Rules for the GPU path:
 | **M0 Foundation** | Crates, frozen interfaces, `justfile`, CI, one slice from text to raw file | R, C, diode and sources run `.op`, `.dc`, `.tran`, `.ac` |
 | **M1 Everyday SPICE** | Subcircuits, parameters, includes, R C L K V I E F G H B D Q J M(1) S W, `.noise`, `.meas`, raw and CSV files, CLI, TUI, multi-core sweeps | Reference decks match ngspice within stated tolerance |
 | **M2 GPU sweeps** | Strict-arithmetic proof on Metal, Vulkan and Metal batches of operating points, cost model | Same answers as the CPU on an NVIDIA, an AMD and an Apple GPU |
-| **M3 Foundry models** | OSDI host, BSIM3 and BSIM4, HSPICE dialect, binning | Open PDK inverter and ring oscillator match ngspice |
+| **M3 Foundry models** | Verilog-A, BSIM3 and BSIM4, HSPICE dialect, binning | Open PDK inverter and ring oscillator match ngspice |
 | **M4 RustSpice parity** | S-parameters, Touchstone, HB, PSS, load-pull, adjoints, Python | Every working RustSpice feature has a passing deck |
 | **M5 Scripts** | `.control`, 79 core commands, vector functions, `.tf .sens .pz .disto`, PSpice and LTspice dialects | ngspice regression decks run |
 | **M6 Mixed-signal** | Event engine, digital and analog code models | XSPICE example decks match |
 | **M7 Full ngspice list** | C API, periodic noise and quasi-periodic RF, remaining models, CIDER | Parity table has no open row |
 
 M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2 and
-batches of operating points whose linear systems a GPU solves, with `--device gpu`, the OSDI host, BSIM3, BSIM4 and binning of M3,
+batches of operating points whose linear systems a GPU solves, with `--device gpu`, the Verilog-A compiler, BSIM3, BSIM4 and binning of M3,
 S-parameters, Touchstone files, PSS and HB of M4 and the periodic noise of M7 ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
 digital models and the continuous analog code models of M6.
 Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
@@ -165,8 +164,8 @@ them. ngspice settled what the manual leaves open or states otherwise: three sig
 
 **BSIM.** Inverters and ring oscillators with cards of our own [match ngspice](guide/accuracy.md#bsim-transistors).
 The unchanged libraries of SKY130 and GF180MCU load as well. All bins of their 1.8 V and 3.3 V transistors, an inverter and a
-ring oscillator [match ngspice](guide/pdk.md#agreement-with-ngspice), which M3 asks for. IHP SG13G2 needs its PSP models as
-compiled Verilog-A and has not been tried.
+ring oscillator [match ngspice](guide/pdk.md#agreement-with-ngspice), which M3 asks for. The models of IHP SG13G2 are
+read from Verilog-A; its libraries have not been tried.
 
 **Digital devices of PSpice.** The gates, flip-flops and latches `U` [run on the event engine](guide/pspice-digital.md) of the
 XSPICE models, with their own strengths, delays and rules for unknown levels. Where a pin is on an analog node, the
@@ -217,7 +216,7 @@ ends without an error. The numbers that newly running decks print were compared 
 | --- | --- | --- |
 | Runs | 65 | 104 |
 | Stopped after 12 s, as is ngspice | 1 | 2 |
-| Needs a model that is missing (BSIM, HiSIM, SOI, compiled Verilog-A, ...) or a missing file | 167 | 197 |
+| Needs a model that is missing (BSIM, HiSIM, SOI, Verilog-A at that time, ...) or a missing file | 167 | 197 |
 | Refused for another reason | 211 | 141 |
 
 About 30 decks moved to the third row because the first message was about something else. The largest reasons in the last row:
@@ -265,7 +264,7 @@ not edit the same files.
 | Web page | `wasm`, `web` | after M1 |
 | Command line and docs | `session`, `cli`, `docs` | M1 |
 | GPU | `gpu` | M2 |
-| Mixed-signal, scripts, compiled models | `event`, `control`, `osdi` | M3 to M6 |
+| Mixed-signal, scripts, Verilog-A | `event`, `control`, `veriloga` | M3 to M6 |
 | Later | `xspice`, `rf` | M4 to M7 |
 
 ## Testing
@@ -298,7 +297,7 @@ they stay out of distributions until their origin is confirmed.
 | --- | --- |
 | Name | `ohmic` |
 | Licence | MIT OR Apache-2.0, as in Termite |
-| Load compiled Verilog-A models | Yes, as an optional feature |
+| Load compiled Verilog-A models | No. Their source is compiled by our own `ohmic-veriloga` |
 | BSIM3 and BSIM4 | Derived from Berkeley's code under its terms, all in `ohmic-bsim` |
 | HiSIM licence terms, which a direct translation may inherit | Verilog-A route until reviewed |
 | CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER last; the others left out |

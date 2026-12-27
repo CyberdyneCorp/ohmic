@@ -287,7 +287,7 @@ The two functions work for any device without state.
 | Have noise | `noise`, which lists currents with their density |
 | Show quantities as `@n1[gm]` | `query` |
 | Have corners in time, as sources do | `next_breakpoint` |
-| Hold steep curves in check, such as an exponential | A limited voltage, state from `layout.state()`, and `Stamps::limited` |
+| Hold steep curves in check, such as an exponential | A limited voltage, state from `layout.state()`, and `Stamps::limited`; or `is_unlimited`, which makes the engine take shorter steps |
 | Keep the time steps short enough for its charge | `layout.charge(...)` and `Stamps::store`, in addition to `add_q` |
 
 An exponential without a limit grows beyond every number in a few iterations. `ohmic_models::limit::junction` is the usual rule for a

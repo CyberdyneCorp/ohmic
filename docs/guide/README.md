@@ -11,7 +11,7 @@ Ohmic simulates electronic circuits described by SPICE netlists.
 7. [Terminal interface](terminal-interface.md)
 8. [Accuracy and tolerances](accuracy.md)
 9. [Foundry models](pdk.md)
-10. [Compiled Verilog-A models](compiled-models.md)
+10. [Models in Verilog-A](verilog-a.md)
 11. [Simulation server](server.md)
 12. [Simulator in the browser](browser.md)
 13. [Netlists for HSPICE, PSpice and LTspice](dialects.md)

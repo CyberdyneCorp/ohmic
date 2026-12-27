@@ -17,9 +17,10 @@ is marked below.
 | Names, types and rules; tree to form | `check` | done |
 | The form | `form` | done, meant to stay |
 | Slow evaluation of the form, as reference | `reference` | done |
-| Simplification, derivatives, separation by what a value depends on | | missing |
-| Program with registers, over batches of devices | | missing |
-| `DeviceModel` of Ohmic, `.hdl` in netlists | | missing |
+| Following a model for one device: a graph of values with derivatives | `trace`, `graph` | done |
+| Unknowns, equations, node collapse | `structure`, `equations` | done |
+| Programs with registers, over batches of devices | `program` | done |
+| Devices of Ohmic, for `.hdl` in netlists (`ohmic_circuit::verilog`) | `device` | done |
 
 `compile` runs the first three. It gives a `Library` of modules with warnings, or a `Failure` with all errors. The
 grammar stops at its first mistake; the checker collects up to 20.
@@ -35,7 +36,7 @@ does not have is taken from the built-in ones: `constants.vams` and `disciplines
 
 **Macros.** `__VAMS_ENABLE__`, `__VAMS_COMPACT_MODELING__` and `__OHMIC__` exist. A caller can define more. Some
 models have code for one simulator only: VBIC 1.3 of the IHP kit uses `$limit` only if `__NGSPICE__` is defined.
-`.hdl` should have a way to define macros.
+`define=` of `.hdl` defines macros.
 
 ## The form
 
@@ -71,66 +72,65 @@ arrays with several dimensions or as arguments, random numbers, files, tables fr
 - Whole numbers wrap around at 32 bits.
 - A backslash with blanks after it still joins two lines, and a nature may lack the semicolon behind its name.
   Published models need both.
-- `$vt` and `` `P_K / `P_Q `` differ in the sixth digit, depending on which measurement of the constants is taken. The
-  evaluator has the ratio as an input. A device should take the constants of the other models of Ohmic.
+- `$vt` and `` `P_K / `P_Q `` differ in the sixth digit, depending on which measurement of the constants is taken. A device
+  takes the constants of the other models of Ohmic for `$vt`, and a model gets those of the standard from its macros.
+- A branch whose flow is read, but that nothing drives, is a short circuit: the flow probe of 5.4.2.1.
 - The type of a parameter without one is that of its default value. The form marks it (`is_type_declared`), since a
   fraction for `parameter x = 1` must become an error, not a rounded value.
 
-## What later stages need to know
+## From the form to a device
 
-**Derivatives** are not in the form, except `ddx`, which the model asks for. The next stage should add, for every
-assignment to a real variable, assignments to its derivatives by the unknowns it depends on, and simplify afterwards. Unknowns are
-`Quantity`: node potentials and the flows of branches whose flow is read (`uses.reads_flow`). A branch potential has
-the slopes 1 and -1. `ddx` in a contribution needs second derivatives. `reference::Dual` has the rules, checked
-against differences. A slope of zero stays zero, also where the function is infinitely steep, as `sqrt` at 0.
+**Following a model** (`trace`). The parameters and the temperature of the device are known, so conditions on them are decided, loops over them
+unrolled and functions written out. Each value becomes a node of a graph, in which equal values exist once. There are
+literals, values that are fixed for a device, and live ones, which depend on the solution or on time. Every decision that
+rests on a fixed value is noted as a guard. Another device for which all guards hold uses the same graph
+with fixed numbers of its own; for others, a new one is made. Such a `Variant` stays with the model. Two transistors
+that differ in width share one, but if `rdsmod` differs they do not.
 
-**Charges.** `ddt(q)` puts q into the part under the time derivative. The value of a real expression is
-`still + d(charge)/dt + noise`. Sums and factors that do not depend on the solution keep this shape, and
-variables may carry it. A factor that depends on the solution does not: `x * ddt(q)` needs an unknown `u` with the
-equation `u = d(q)/dt`. The evaluator refuses it. None of the published models needed it at the points that were
-tried.
+If a condition is live, both sides are followed, and the results are chosen by the condition.
 
-**Integrals.** `idt(x, y0)` is an unknown y of its own with `dy/dt = x`. In an operating point y is `y0` if it is
-there; without it the equation is `x = 0`. PSP103 with nine internal charges works in this way.
+**Structure.** The model is followed three times. The first time shows what each branch does, and with it which nodes are one and which flows, derivatives
+and filters need an unknown. The second time, no product disappears because of a zero, so that it finds all places in
+the matrix that another device or a later value of a parameter may need. The third gives the values.
+A new value of a parameter in a sweep must need the same unknowns; otherwise it is an error.
 
-**Noise.** Each source is an entry of `Module::noise` with its power, and `ExprKind::Noise` is its value, which is
-zero except in noise analysis. The factor with which it reaches a branch is found as for the charge. One source that
-reaches two branches is correlated between them.
+**Values** of real expressions have the form `still + d(charge)/dt + noise`. Sums, and factors that do not depend on the
+solution, keep it. For anything else, such as `x * ddt(q)`, there is an unknown `u` with the equation `u = d(q)/dt`. `idt(x, y0)` is
+an unknown y with `dy/dt = x`; in an operating point y is `y0`, and without that the equation is `x = 0`.
+One noise source that reaches two branches gets an unknown too, so that both parts are correlated.
 
-**Switches and collapse.** What a branch does is decided by the last contributions that run. Nothing in the form says
-which nodes collapse; it follows from it. When the conditions around the contributions depend only on parameters
-and temperature, the kind of each branch is known before the solution. A branch whose potential is then a constant
-zero, whose flow nobody reads, joins its nodes. If a condition depends on the solution, the branch
-needs an unknown flow, with the equation `V = value` or `I = value`. A branch that is read but never driven has flow zero.
+**Switches.** If a live condition decides whether a branch has a potential or a flow, its flow is an unknown, and the
+condition chooses the equation. If parameters decide, and the potential is a constant zero whose flow nobody
+reads, the nodes are one.
 
-**Dependence.** Values depend on constants, parameters, the temperature and `$mfactor`, or on the solution and time. The first
-kinds should move out of the evaluation. In BSIM4 nearly all of that stands under `@(initial_step)`; in PSP103 and VBIC
-it stands freely.
+**Derivatives** (`graph::derive`) are values of the same graph, so they can be derived again, as `ddx` inside a contribution
+needs. A slope of zero stays zero, also where the function is infinitely steep, as `sqrt` at 0.
 
-**Events.** The body of `initial_step` holds setup. A device has no memory of variables between evaluations, so the setup
-must be done whenever parameters or the temperature change, and its results kept with the device. Variables that
-are read before they are set in an evaluation have their initial value. A model that counts evaluations in a variable
-does not work; that should become a warning when the dependences are known. `final_step` runs at the last point.
+**Programs** (`program`). What is fixed is calculated once per device and kept in a table. The rest becomes a list of steps on
+registers. A register holds one number for each of 8, 4 or 1 devices. What only one side of a choice needs stands in a block that is skipped if no
+device takes that side; so a division behind a condition does no harm, as its result is not chosen. A loop whose end depends
+on the solution repeats until all lanes are done, at most 5 million steps in all. There are separate programs for time steps, points
+at rest, noise, output variables and messages. All are plain data without pointers, so that machine code
+or a shader could be made of them.
 
-**Limits.** `$limit` returns its first value at the solution. `Limiting` has the method, and a function of the model
-gets the new and the last value.
+**No memory.** Variables that are read before they are set have their initial value in each evaluation. The checker warns if such a
+variable is set later in the text, and that `final_step` never comes. The body of `initial_step` belongs to the fixed values, but its
+messages come only at the first point.
 
-**Messages.** `Print` has parts of text and formats (`print::Format` writes them). `$strobe` belongs to accepted points.
-`$error` and `$fatal` in the setup should refuse the device.
+**Limits of voltages.** `$limit` keeps the last value in the state of the device. The equations are linearised at the limited value and expressed at
+the real one, as the contract of devices asks. A curved model without `$limit` says so by `is_unlimited`, and the
+engine then takes shorter steps. `limexp` goes on as its tangent beyond an exponent of 80.
 
-**Programs over batches.** The plan is a list of instructions on registers, where each register holds one number per
-device, in the way of `DeviceBatch`. Conditions on parameters are resolved when the program is made, one program per
-set of outcomes. Conditions on the solution become a choice between two values if both sides are cheap and safe, or
-else a mask. Loops whose end depends on the solution are rare and may run per device. The program must stay
-free of pointers and closures, so that machine code or a shader can be made from it later.
+**Messages.** The engine asks for `remarks` at finished points. Those of `$error` and `$fatal` that follow from parameters refuse the device while
+the netlist is loaded.
 
 ## Limits against hostile text
 
 `Limits` bounds bytes, files, tokens (which also counts the work of macros) and elements of arrays. Fixed are: 32
 includes and 100 texts inside each other, 128 levels of statements and parentheses, 512 operators that depend on each other, 64
 levels of calls, 20 errors and 100 warnings, and 300 characters per message. So all walks may recurse; the
-deepest model fits into the 2 MB stack of a test in a debug build. Whoever evaluates a model needs a bound for
-loops, as `reference` has.
+deepest model fits into the 2 MB stack of a test in a debug build. `Limits::values` bounds the nodes of the graphs, for
+all new variants of a circuit together: 4 million, and 1 million on the server and in the browser. PSP103 and BSIM4 fit.
 
 ## Tests
 
@@ -141,16 +141,28 @@ loops, as `reference` has.
 - `src/coverage.rs`: counts every operator, function and statement in the text after the preprocessor and in the form,
   which must agree, for `tests/models/everything.va`. With `OHMIC_VERILOGA_MODELS=folder` it does the same for
   all models in that folder. Published models are not in this repository.
+- `src/device/against_reference.rs`: values and derivatives of the programs against `reference`, and derivatives against
+  differences, with random parameters, temperatures and voltages.
+- `crates/ohmic-session/tests/verilog.rs`: resistor, capacitor, inductors, diode and MOS level 1 in Verilog-A against the
+  built-in ones in every analysis, and what else a netlist can do with models.
 - `cargo run -p ohmic-veriloga --example check -- [-DNAME] file.va` shows what is in a model.
 
-The evaluator was compared once with ngspice 47, which loaded the same models compiled by OpenVAF: direct currents,
-and conductances and charges at 1 MHz, at 27 °C for all and at -40, 85 and 125 °C for some.
+## Agreement
 
-| Model | Largest relative difference |
-| --- | --- |
-| EKV 2.6, JUNCAP200, PSP103, PSP103 with self-heating or internal charges, R3 | 1e-10 |
-| BSIM4 with `rdsmod` 0 and 1 and `rgatemod` 0, 1 and 3 | 4e-9 |
-| VBIC 1.3 | 3e-8 for currents and charges; small conductances only to the rounding of ngspice |
-| MOSVAR | 2e-12 for charges; its direct current is zero |
+The programs against the reference, at 60 to 90 points per model, relative to the terms of each sum: BSIM4 7e-10, PSP103
+and its variants 4e-7, the others below 2e-13. The slopes differ from measured ones by more than 1e-4 at 5 of 855 points, all
+in PSP103.
 
-Noise, transients, the CMOM capacitors and BSIM4 with `rbodymod=1` were not compared.
+The [guide](../../docs/guide/verilog-a.md#checked-models) has the comparison of whole circuits with ngspice 47.
+
+## Speed
+
+Chains of inverters over 2 ns with 420 points, one thread of a shared machine, against ngspice 47 with the same models as
+machine code. Times are for the whole run:
+
+| Circuit | Ohmic | ngspice |
+| --- | --- | --- |
+| 200 transistors, BSIM4 | 0.45 to 0.48 s | 0.55 to 0.56 s |
+| 1000 transistors, BSIM4 | 2.0 to 2.9 s | 3.2 to 3.9 s |
+| 200 transistors, PSP103 | 1.3 to 1.7 s | 0.7 to 0.9 s |
+| 1000 transistors, PSP103 | 7.4 to 8.9 s | 4.1 to 5.0 s |
