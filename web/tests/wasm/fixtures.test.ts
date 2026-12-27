@@ -30,6 +30,21 @@ C1 out 0 100n
 .end
 `;
 
+const PULL = `Load-pull of an ideal transistor at three supplies
+.param vcc=5
+V1 in 0 portnum 1 z0 50 pwr 20m freq 1g
+Rin in 0 50
+Bd d 0 i=0.1*(1+v(in))+10*(max(v(d)-{2*vcc},0)+min(v(d),0))
+Lc vdd d 1m
+Cout d out 1m
+Vdd vdd 0 {vcc}
+V2 out 0 portnum 2 z0 50
+.step param vcc list 5 6 7
+* Three iterations are too few for some points.
+.loadpull V2 V1 polar 6 0 1 18 0 340 fund=1g harmonics=5 iterations=3 search=0
+.end
+`;
+
 const DECKS: Record<FixtureName, string> = {
   "rc-step": example("rc_step.cir"),
   rectifier: example("rectifier.cir"),
@@ -39,6 +54,9 @@ const DECKS: Record<FixtureName, string> = {
   noise: example("noise.cir"),
   "transistor-curves": CURVES,
   "step-sweep": SWEEP,
+  "load-pull": readFileSync(join(root, "examples/periodic/load_pull.cir"), "utf8"),
+  "load-pull-steps": PULL,
+  ports: example("filter_ports.cir"),
   failed: "Two sources that disagree\nV1 a 0 1\nV2 a 0 2\nR1 a 0 1k\n.op\n.end\n",
 };
 
