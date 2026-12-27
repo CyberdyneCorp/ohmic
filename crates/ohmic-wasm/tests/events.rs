@@ -468,3 +468,38 @@ fn digital_modules_are_bounded() {
     let events = format!("{:?}", run("last=10000000"));
     assert!(events.contains("more than 67108864 bits"), "{events}");
 }
+
+#[test]
+fn vectors_of_modules_and_open_nodes_reach_the_page() {
+    let module = "`timescale 1ns/1ps\nmodule hold(input [1:0] d, input en, output [1:0] q);\n\
+                  assign #1 q = en ? d : 2'bzz;\nendmodule\n";
+    let netlist = "Three states\n.hdl hold.v\nVe en 0 pulse(0 5 10n 1p 1p 20n)\nV1 d1 0 5\n\
+                   N1 [d1 0] en [q1 q0] hold\n.tran 1n 50n\n.end\n";
+    let files = BTreeMap::from([("hold.v".to_owned(), module.to_owned())]);
+    let events = run_with(&Request { files, ..request(netlist) }, 1.0);
+    assert_eq!(errors(&events), [""; 0]);
+    let table = events.iter().find_map(|event| match event {
+        Event::Table { buses, variables, .. } => Some((buses, variables)),
+        _ => None,
+    });
+    let (buses, variables) = table.unwrap();
+    let bus = buses.iter().find(|bus| bus.name == "n1.q").unwrap();
+    assert_eq!(
+        (bus.range, &bus.bits[..]),
+        (Some((1, 0)), &["v(q1)", "v(q0)"].map(String::from)[..])
+    );
+    let column = variables.iter().position(|variable| variable.name == "v(q1)").unwrap();
+    let nodes = events.iter().filter_map(|event| match event {
+        Event::Openings { nodes, .. } => Some(nodes),
+        _ => None,
+    });
+    let times: Vec<f64> = nodes
+        .flatten()
+        .filter(|node| node.column == column)
+        .flat_map(|n| n.times.clone())
+        .collect();
+    assert_eq!(times.len(), 3, "{times:?}");
+    for (time, expected) in times.iter().zip([1e-9, 11e-9, 31e-9]) {
+        assert!((time - expected).abs() < 0.1e-9, "{times:?}");
+    }
+}

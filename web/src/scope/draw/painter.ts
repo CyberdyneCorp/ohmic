@@ -14,6 +14,7 @@ import {
   type Plot,
   type Trace,
 } from "../views/plot";
+import { paintDigital } from "./digital";
 import { imageOf } from "./image";
 import {
   CHARACTER,
@@ -131,7 +132,10 @@ export class Painter {
       const rect = layout.panes[index]!;
       this.#within(rect, () => {
         this.#levels(pane, rect);
-        for (const trace of pane.traces) this.#trace(trace, pane, axis, rect, ratio);
+        for (const trace of pane.traces) {
+          if (trace.digital && trace.gain) this.#digital(trace, pane, axis, rect);
+          else this.#trace(trace, pane, axis, rect, ratio);
+        }
       });
       this.#marks(pane, axis, rect);
       if (divided) this.#grounds(pane, rect);
@@ -240,6 +244,14 @@ export class Painter {
       }
     }
     this.#stroke(path, trace);
+  }
+
+  #digital(trace: Trace, pane: Pane, axis: Axis, rect: Rect): void {
+    const height = heightOf(pane, trace);
+    const at = (value: number) => rect.top + rect.height * (1 - height(value));
+    const lane = { left: rect.left, right: rect.left + rect.width, low: at(0), high: at(1) };
+    const stroke = (path: Path2D) => this.#stroke(path, trace);
+    paintDigital(this.#context, this.#theme, trace, axis, lane, stroke);
   }
 
   /** A trace with its glow. */

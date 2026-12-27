@@ -8,7 +8,7 @@
 //! The crate `ohmic_session` makes these tables. This is how to read one:
 //!
 //! ```
-//! use ohmic_results::{Quantity, Signal, Table, TableInfo, Variable, interpolate};
+//! use ohmic_results::{Openings, Quantity, Signal, Table, TableInfo, Variable, interpolate};
 //!
 //! # let variable = |name: &str, quantity| Variable { name: name.to_owned(), quantity };
 //! # let info = TableInfo {
@@ -17,7 +17,7 @@
 //! #     complex: false,
 //! #     variables: vec![variable("time", Quantity::Time), variable("v(out)", Quantity::Voltage)],
 //! # };
-//! # let table = Table { info, columns: vec![vec![0.0, 1.0, 3.0], vec![0.0, 5.0, 9.0]], complete: true };
+//! # let table = Table { info, columns: vec![vec![0.0, 1.0, 3.0], vec![0.0, 5.0, 9.0]], complete: true, openings: Openings::default() };
 //! let time = table.scale().ok_or("this table has no scale")?;
 //! let output = Signal::resolve(&table.info, "v(out)")?.values(&table);
 //! assert_eq!(output, [0.0, 5.0, 9.0]);
@@ -25,27 +25,36 @@
 //! # Ok::<(), String>(())
 //! ```
 
+pub use ohmic_base::BusSpec;
 use ohmic_base::{CancelToken, SimError, SimResult, SimWarning};
 
+pub mod bus;
 pub mod csv;
 pub mod decimate;
 pub mod filter;
 pub mod format;
 pub mod lookup;
+pub mod openings;
 pub mod raw;
 pub mod signal;
+pub mod states;
 pub mod tee;
 pub mod touchstone;
+pub mod vcd;
 
+pub use bus::{Bus, Radix};
 pub use csv::CsvWriter;
 pub use decimate::{AxisScale, Bucket, Decimator, Trace, View};
 pub use filter::{FilterSink, Missing};
 pub use format::{engineering, engineering_with_unit};
 pub use lookup::{interpolate, monotonic_runs, nearest};
+pub use openings::Openings;
 pub use raw::{RawEncoding, RawError, RawPlot, RawWriter, read_raw, write_raw_table};
 pub use signal::{Part, Signal};
+pub use states::{BitChange, BusTrace, States};
 pub use tee::TeeSink;
 pub use touchstone::write_touchstone;
+pub use vcd::{VcdOptions, VcdWriter, analog_columns, write_vcd};
 
 /// The analysis names of the tables of `.disto`: second and third harmonic of
 /// one tone, then the products of two at `f1+f2`, `f1-f2` and `2 f1-f2`.
@@ -230,6 +239,14 @@ pub trait ResultSink: Send {
         Ok(())
     }
 
+    /// Learns that nothing drives a digital node from `at` on, or that something does again.
+    /// `column` is that of the node. Before the first call every node counts as driven. The calls
+    /// come in the order of time, ahead of the rows after their time. Most sinks have no use for
+    /// them.
+    fn opening(&mut self, _at: f64, _column: usize, _is_open: bool) -> SimResult<()> {
+        Ok(())
+    }
+
     /// Ends the table. It is not called when the analysis fails, so rows
     /// already received stay readable as a partial result.
     fn end(&mut self) -> SimResult<()>;
@@ -248,6 +265,10 @@ impl<S: ResultSink + ?Sized> ResultSink for &mut S {
         (**self).terminal_currents(at, currents)
     }
 
+    fn opening(&mut self, at: f64, column: usize, is_open: bool) -> SimResult<()> {
+        (**self).opening(at, column, is_open)
+    }
+
     fn end(&mut self) -> SimResult<()> {
         (**self).end()
     }
@@ -264,6 +285,10 @@ impl<S: ResultSink + ?Sized> ResultSink for Box<S> {
 
     fn terminal_currents(&mut self, at: f64, currents: &[f64]) -> SimResult<()> {
         (**self).terminal_currents(at, currents)
+    }
+
+    fn opening(&mut self, at: f64, column: usize, is_open: bool) -> SimResult<()> {
+        (**self).opening(at, column, is_open)
     }
 
     fn end(&mut self) -> SimResult<()> {
@@ -313,6 +338,29 @@ pub trait Observer: Send {
     ///
     /// There is no default, so that no observer loses warnings by accident.
     fn warning(&mut self, warning: &SimWarning);
+
+    /// Takes the next part of a file that a model writes, as with `$dumpvars` in Verilog. A
+    /// refusal is half a sentence that says why. The user gets it as a warning, and nothing more
+    /// of this file follows. Usually nothing is written, because a netlist names the file.
+    fn file(&mut self, _part: &FilePart<'_>) -> Result<(), String> {
+        Err(NO_FILES.to_owned())
+    }
+}
+
+/// Why files of models are not written unless a program takes them.
+pub const NO_FILES: &str = "no files are written here that a netlist names";
+
+/// A part of a file that a model writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FilePart<'a> {
+    /// The element with the model.
+    pub instance: &'a str,
+    /// The name that the model gives the file. Do not trust it.
+    pub name: &'a str,
+    /// Whether the file begins here.
+    pub is_first: bool,
+    /// What to add to the file.
+    pub text: &'a str,
 }
 
 /// An observer that ignores everything, warnings included.
@@ -380,6 +428,8 @@ pub struct Table {
     pub columns: Vec<Vec<f64>>,
     /// Whether the analysis finished.
     pub complete: bool,
+    /// When digital nodes are open. Files of numbers have no place for this.
+    pub openings: Openings,
 }
 
 impl Table {
@@ -452,7 +502,12 @@ impl ResultSink for MemorySink {
     fn begin(&mut self, info: &TableInfo) -> SimResult<()> {
         self.sort_rows();
         let columns = vec![Vec::new(); info.variables.len()];
-        self.tables.push(Table { info: info.clone(), columns, complete: false });
+        self.tables.push(Table {
+            info: info.clone(),
+            columns,
+            complete: false,
+            openings: Openings::default(),
+        });
         Ok(())
     }
 
@@ -464,6 +519,13 @@ impl ResultSink for MemorySink {
         self.rows.extend_from_slice(row);
         if self.rows.len() >= GATHERED_VALUES {
             self.sort_rows();
+        }
+        Ok(())
+    }
+
+    fn opening(&mut self, at: f64, column: usize, is_open: bool) -> SimResult<()> {
+        if let Some(table) = self.tables.last_mut() {
+            table.openings.set(column, at, is_open);
         }
         Ok(())
     }

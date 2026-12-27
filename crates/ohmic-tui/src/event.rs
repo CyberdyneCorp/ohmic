@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use ohmic_base::Diagnostic;
-use ohmic_results::TableInfo;
+use ohmic_results::{BusSpec, TableInfo};
 use ohmic_session::{Save, SourceFile};
 
 /// The outcome of one `.meas` statement, or a value from `.four`: its name, and its value or a reason.
@@ -20,6 +20,8 @@ pub(crate) enum Event {
         diagnostics: Vec<Diagnostic>,
         /// The signals the netlist asks to save.
         saves: Vec<Save>,
+        /// The vectors of its digital modules.
+        buses: Vec<BusSpec>,
         /// Whether there is something to simulate.
         ready: bool,
     },
@@ -36,6 +38,8 @@ pub(crate) enum Event {
     },
     /// Complete rows of the current table, one after the other.
     Rows(Vec<f64>),
+    /// Nothing drives the digital node of a column from this time on, or something does again.
+    Opening { at: f64, column: usize, is_open: bool },
     /// The current table is complete.
     End,
     /// The share of the current analysis that is done.

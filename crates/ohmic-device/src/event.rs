@@ -39,6 +39,17 @@ pub struct LevelChange {
     pub level: f64,
 }
 
+/// A digital node that nothing drives any more, or that something drives again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Opening {
+    /// When.
+    pub time: f64,
+    /// The node.
+    pub node: Unknown,
+    /// Whether nothing drives it from now on.
+    pub is_open: bool,
+}
+
 /// A digital node that finds no state of rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Restless(pub Unknown);
@@ -107,6 +118,12 @@ pub trait EventSide: Send + Sync {
 
     /// What changed during the last step, in the order of time.
     fn changes(&self) -> &[LevelChange];
+
+    /// The nodes that opened or closed during the last step, in the order of time. After
+    /// [`begin`](Self::begin) those that are open at the start.
+    fn openings(&self) -> &[Opening] {
+        &[]
+    }
 
     /// Lets `token` stop the work inside a call. Whatever happens then has no
     /// meaning, so the caller asks the token afterwards.

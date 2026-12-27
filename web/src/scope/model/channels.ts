@@ -1,14 +1,18 @@
 /** The channels of the instrument, and how they start out. */
 
 import type { Waveform } from "../../contracts";
+import { sourceOf } from "./bus";
 import type { Curve, Source, Table } from "./curves";
 import { extremesOf } from "../dsp/decimate";
+import type { Radix } from "../dsp/states";
 import { nextStep, roundUp } from "../dsp/ticks";
 
 /** As many as there are colours. */
 export const MOST_CHANNELS = 6;
 /** How many come up when the netlist does not say which signals matter. */
 const FIRST_CHANNELS = 3;
+/** How many buses come up beside the signals that it names. */
+const FIRST_BUSES = 2;
 export const ROWS = 8;
 
 /** How values become divisions of the screen: `value / perDivision + position`. */
@@ -26,12 +30,19 @@ export interface Channel {
   source: Source;
   on: boolean;
   gain: Gain;
+  /** How the numbers of a bus are written. */
+  radix: Radix;
+  /** Whether the bits of a bus have lanes of their own below it. */
+  open: boolean;
 }
 
 const FIRST_GAIN: Gain = { automatic: true, perDivision: 1, position: 0 };
 
-/** The requested signals, or some voltages and digital levels of named nodes that change. */
-export function firstChannels({ signals, curves }: Table): Channel[] {
+/**
+ * The requested signals, or some voltages, buses and digital levels of named nodes that change.
+ * Buses of modules come up beside requested signals too, which cannot name them.
+ */
+export function firstChannels({ signals, buses, curves }: Table): Channel[] {
   const requested = signals.filter((signal) => signal.requested);
   // Waves that change tell so within a few points, which matters for large results.
   const changes = ({ name }: Waveform) =>
@@ -45,12 +56,18 @@ export function firstChannels({ signals, curves }: Table): Channel[] {
   const outside = useful.filter(({ name }) => !name.includes("#"));
   const voltages = outside.filter(({ quantity }) => quantity === "voltage");
   const levels = outside.filter(({ quantity }) => quantity === "logic");
-  const nodes = [...voltages.slice(0, FIRST_CHANNELS), ...levels.slice(0, FIRST_CHANNELS)];
-  const plenty = nodes.length > 0 ? nodes : (outside.length > 0 ? outside : useful).slice(0, FIRST_CHANNELS);
-  const chosen =
-    requested.length > 0 ? requested.slice(0, MOST_CHANNELS) : plenty;
-  return chosen.reduce<Channel[]>((all, { name }) => added(all, { kind: "signal", name }), []);
+  const switching = new Set(useful.map(({ name }) => name));
+  const active = buses.filter(({ bits }) => bits.some((name) => switching.has(name)));
+  const inBuses = new Set(active.flatMap(({ bits }) => bits));
+  const digital = [...active.map(sourceOf), ...levels.filter(({ name }) => !inBuses.has(name)).map(signalOf)];
+  const nodes = [...voltages.slice(0, FIRST_CHANNELS).map(signalOf), ...digital.slice(0, FIRST_CHANNELS)];
+  const plenty = nodes.length > 0 ? nodes : (outside.length > 0 ? outside : useful).slice(0, FIRST_CHANNELS).map(signalOf);
+  const asked = [...requested.map(signalOf), ...active.slice(0, FIRST_BUSES).map(sourceOf)];
+  const chosen = requested.length > 0 ? asked.slice(0, MOST_CHANNELS) : plenty;
+  return chosen.reduce<Channel[]>(added, []);
 }
+
+const signalOf = ({ name }: Waveform): Source => ({ kind: "signal", name });
 
 /** With one more channel; the last one makes room when all are in use. */
 export function added(channels: Channel[], source: Source): Channel[] {
@@ -58,15 +75,16 @@ export function added(channels: Channel[], source: Source): Channel[] {
   const used = new Set(kept.map(({ id }) => id));
   let id = 1;
   while (used.has(id)) id++;
-  const channel: Channel = { id, source, on: true, gain: FIRST_GAIN };
+  const channel: Channel = { id, source, on: true, gain: FIRST_GAIN, radix: "hexadecimal", open: false };
   return [...kept, channel].sort((a, b) => a.id - b.id);
 }
 
 /** Those whose signals still exist, or fresh ones when none does. */
 export function keptChannels(channels: Channel[], table: Table): Channel[] {
   const names = new Set(table.signals.map(({ name }) => name));
-  const exists = ({ source }: Channel) =>
-    source.kind === "signal" ? names.has(source.name) : names.has(source.a) && names.has(source.b);
+  const parts = (source: Source) =>
+    source.kind === "signal" ? [source.name] : source.kind === "bus" ? source.bits : [source.a, source.b];
+  const exists = ({ source }: Channel) => parts(source).every((name) => names.has(name));
   const kept = channels.filter(exists);
   return kept.length > 0 ? kept : firstChannels(table);
 }
@@ -114,9 +132,23 @@ export function gainFor([low, high]: Range, top = ROWS / 2): Gain {
 /** From one lane to the next, in heights of a level. */
 const PITCH = 1.25;
 
-/** The scale of `count` digital signals in the upper `rows` divisions. */
-const laneScale = (count: number, rows: number): number =>
-  [0.5, 1].find((perDivision) => (count * PITCH) / perDivision <= rows) ?? 2;
+/** The scale of `count` digital signals in the upper `rows` divisions, which many of them fill. */
+function laneScale(count: number, rows: number): number {
+  const needed = (count * PITCH) / rows;
+  return [0.5, 1].find((perDivision) => needed <= perDivision) ?? Math.ceil(4 * needed) / 4;
+}
+
+/** The divisions for digital signals beside others: half of them, or more for many. */
+const rowsBeside = (count: number): number => Math.max(ROWS / 2, Math.min(5.5, (count * PITCH) / 2.5));
+
+/** How many lanes a channel takes: one, and one for each bit of an open bus. */
+export const lanesOf = ({ source, open }: Channel): number => (source.kind === "bus" && open ? 1 + source.bits.length : 1);
+
+/** The scale of a bit of an open bus, by its place from the highest one. It moves with the bus. */
+export const bitGain = ({ gain }: Channel, place: number): Gain => ({
+  ...gain,
+  position: gain.position - ((place + 1) * PITCH) / gain.perDivision,
+});
 
 /** The scale of one of `count` digital signals, which lie below each other from the top. */
 function laneFor(index: number, count: number, rows: number): Gain {
@@ -130,20 +162,25 @@ function laneFor(index: number, count: number, rows: number): Gain {
  * Scales for the channels that follow their signals. Channels with the same
  * unit share one, so that they can be compared, unless one would become tiny.
  * Digital signals would hide each other, so each has a lane of its own, in the
- * upper half where there are other signals, which then stay below the lanes.
+ * upper part where there are other signals, which then stay below the lanes.
  */
 export function withAutomaticGains(channels: Channel[], { signals, curves }: Table): Channel[] {
   const ranges = new Map(channels.map(({ id, source }) => [id, rangeOf(source, curves)]));
   const unit = ({ source }: Channel) => curves[0]?.values(source)?.unit ?? "";
   const isLevel = ({ source }: Channel) =>
+    source.kind === "bus" ||
     source.kind === "signal" && signals.find(({ name }) => name === source.name)?.quantity === "logic";
   const lanes = channels.filter((channel) => channel.on && channel.gain.automatic && isLevel(channel));
   const isAlone = channels.every((channel) => !channel.on || isLevel(channel));
-  const rows = isAlone ? ROWS : ROWS / 2;
-  const top = ROWS / 2 - (lanes.length * PITCH) / laneScale(lanes.length, rows);
+  const count = lanes.reduce((sum, channel) => sum + lanesOf(channel), 0);
+  const rows = isAlone ? ROWS : rowsBeside(count);
+  const top = ROWS / 2 - (count * PITCH) / laneScale(count, rows);
   return channels.map((channel) => {
     const lane = lanes.indexOf(channel);
-    if (lane >= 0) return { ...channel, gain: laneFor(lane, lanes.length, rows) };
+    if (lane >= 0) {
+      const above = lanes.slice(0, lane).reduce((sum, channel) => sum + lanesOf(channel), 0);
+      return { ...channel, gain: laneFor(above, count, rows) };
+    }
     const own = ranges.get(channel.id);
     if (!channel.gain.automatic || !own) return channel;
     const shared = channels

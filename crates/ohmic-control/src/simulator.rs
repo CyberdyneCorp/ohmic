@@ -94,6 +94,12 @@ pub trait Simulator {
         Vec::new()
     }
 
+    /// Where the files are that models write from now on.
+    fn set_directory(&mut self, _directory: &Path) {}
+
+    /// Files that models must not overwrite, besides those of the circuits.
+    fn protect(&mut self, _files: &[PathBuf]) {}
+
     /// Takes the warnings about results computed since the last call.
     fn take_warnings(&mut self) -> Vec<String>;
 

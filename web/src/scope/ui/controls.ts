@@ -5,7 +5,7 @@ import { extremesOf } from "../dsp/decimate";
 import { nextStep } from "../dsp/ticks";
 import type { WindowName } from "../dsp/windows";
 import { type Axis, limited, type Range, shareAt, valueAtShare } from "../model/axis";
-import { extent, nameOf, pick, pickOutput, type Scene } from "../model/scene";
+import { extent, nameOf, pick, pickOutput, type Scene, withValues } from "../model/scene";
 import { chosenQuantities, quantitiesIn } from "../model/pull";
 import type { SpectrumRange, SpectrumScale, State, ViewName } from "../model/state";
 import { horizontalChannel } from "../views/plane";
@@ -39,7 +39,7 @@ export function controlsFor(view: ViewName, desk: Desk): Control[] {
 }
 
 const channelOptions = (scene: Scene) =>
-  scene.shown.map((channel) => [String(channel.id), nameOf(scene, channel)] as const);
+  withValues(scene).shown.map((channel) => [String(channel.id), nameOf(scene, channel)] as const);
 
 /** Changes one of the groups of settings in the state. */
 const setter =
@@ -100,7 +100,7 @@ function trigger(desk: Desk): Control {
     choice({
       label: "Channel",
       options: channelOptions(desk.scene()),
-      get: () => String(pick(desk.scene(), now().channel)?.id ?? ""),
+      get: () => String(pick(withValues(desk.scene()), now().channel)?.id ?? ""),
       set: (id) => set({ channel: Number(id), level: null, event: 0 }),
     }),
     choice({

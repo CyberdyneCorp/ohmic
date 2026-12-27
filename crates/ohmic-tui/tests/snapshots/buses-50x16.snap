@@ -1,0 +1,53 @@
+termite snapshot v1 50x16
+-- text
+| Ohmic  demo                        saved results |
+| 1 tran                                           |
+|    V   ━ v(out)                                  |
+|     │              A   ┊                 ┊⣀⣀⡠⠤⠤⠒⠒|
+|     │              │   ┊        ⣀⣀⡠⠤⠤⠒⠒⠊⠉⠉       |
+|     │              │  ⣀⣀⡠⠤⠤⠖⠒⠊⠉⠉         ┊       |
+|     │       ⣀⣀⡠⠤⠤⠒⠒◆⠉⠉ ┊                 ┊       |
+|    0┤⠤⠤⠒⠒⠊⠉⠉┈┈┈┈┈┈┈│┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈|
+|      ▸ ━ q                                binary |
+|    q│░░░ xx ░░░░╳══A01 ═══╳═══ 10 ═══╳─── zz ────|
+|     │              │   ┊                 ┊       |
+|  [1]│░░░░░░░░░░░│▁▁▁▁▁▁▁▁▁│▔▔▔▔▔▔▔▔▔▔│───────────|
+|     │              │   ┊                 ┊       |
+|  [0]│░░░░░░░░░░░│▔▔▔▔▔▔▔▔▔│▁▁▁▁▁▁▁▁▁▁│───────────|
+|      0                 5               10 s      |
+| + - ←→ zoom, move  f fit  a b cursors            |
+-- styles
+|AAAAAAABCCCCBBBBBBBBBBBBBBBBBBBBBBBBCCCCCCCCCCCCCB|
+|DDDDDDDDBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|EEEEFEGGHHEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE|
+|EEEEEIEEEEEEEEEEEEEEAEEEJEEEEEEEEEEEEEEEEEJKKKKKKK|
+|EEEEEIEEEEEEEEEEEEEELEEEJEEEEEEEEKKKKKKKKKKEEEEEEE|
+|EEEEEIEEEEEEEEEEEEEELEEKKKKKKKKKKEEEEEEEEEJEEEEEEE|
+|EEEEEIEEEEEEEKKKKKKKMKKEJEEEEEEEEEEEEEEEEEJEEEEEEE|
+|EEEEFIKKKKKKKJJJJJJJLJJJJJJJJJJJJJJJJJJJJJJJJJJJJJ|
+|EEEEEEGGNNDEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEFFFFFFE|
+|EEEEFIOOOEEEEOOOOOOOAEEEOOOOOOOEEEEOOOOOOOEEEEOOOO|
+|EEEEEIEEEEEEEEEEEEEELEEEJEEEEEEEEEEEEEEEEEJEEEEEEE|
+|EEFFFIOOOOOOOOOOOOOOPOOOOOOOOOOOOOOOOOOOOOOOOOOOOO|
+|EEEEEIEEEEEEEEEEEEEELEEEJEEEEEEEEEEEEEEEEEJEEEEEEE|
+|EEFFFIOOOOOOOOOOOOOOPOOOOOOOOOOOOOOOOOOOOOOOOOOOOO|
+|EEEEEEFEEEEEEEEEEEEEEEEEFEEEEEEEEEEEEEEEFFFFEEEEEE|
+|BQQQQQQBCCCCCCCCCCBBQBCCCBBQQQBCCCCCCCBBBBBBBBBBBB|
+-- legend
+A fg=#ffffff bg=#1b64be bold
+B fg=#191919 bg=#f0f0f0
+C fg=#606060 bg=#f0f0f0
+D fg=#191919 bg=#ffffff bold
+E fg=#191919 bg=#ffffff
+F fg=#606060 bg=#ffffff
+G fg=#1b64be bg=#ffffff bold
+H fg=#257de0 bg=#ffffff bold
+I fg=#9a9a9a bg=#ffffff
+J fg=#dcdcdc bg=#ffffff
+K fg=#257de0 bg=#ffffff
+L fg=#404040 bg=#ffffff
+M fg=#257de0 bg=#cce3fd
+N fg=#f47230 bg=#ffffff bold
+O fg=#f47230 bg=#ffffff
+P fg=#f47230 bg=#cce3fd
+Q fg=#1b64be bg=#f0f0f0 bold

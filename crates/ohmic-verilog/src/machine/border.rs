@@ -9,12 +9,13 @@ use crate::design::{Design, Heard};
 impl Machine {
     /// Gives the numbers of the analog half, in the order of [`Design::heard`]. The next
     /// [`Machine::start`] or [`Machine::run`] sees them. Returns whether that is worth a run: a
-    /// number has changed that something waits for.
+    /// number has changed that something waits for or that belongs into a file of `$dumpvars`.
     pub fn hear(&mut self, numbers: &[f64]) -> bool {
         let links = self.design.heard.iter().zip(&self.heard).zip(numbers);
-        let is_awaited = links
-            .filter(|((_, old), new)| old != new)
-            .any(|((link, _), _)| !self.design.signal(link.signal).watches.is_empty());
+        let is_awaited = links.filter(|((_, old), new)| old != new).any(|((link, _), _)| {
+            let has_watch = !self.design.signal(link.signal).watches.is_empty();
+            has_watch || self.state.dump.watches(link.signal)
+        });
         self.heard.clear();
         self.heard.extend_from_slice(numbers);
         is_awaited

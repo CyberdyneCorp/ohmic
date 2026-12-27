@@ -8,7 +8,7 @@ use termite::{InteractionInput, KeySymbol, Size, assert_snapshot};
 
 use super::*;
 use crate::event::Event;
-use crate::fixture::{ac_table, op_table, tran_table};
+use crate::fixture::{ac_table, bus_table, op_table, tran_table};
 
 /// Types `keys` into `app` at a size and compares the frame.
 fn check(mut app: App, (columns, rows): (u16, u16), keys: &str, name: &str) {
@@ -75,6 +75,7 @@ fn a_netlist_with_messages() {
             Diagnostic::warning("W0002", "node `in` has only one connection", at("in")),
         ],
         saves: Vec::new(),
+        buses: Vec::new(),
         ready: false,
     });
     app.receive(Event::Finished { elapsed: Duration::from_millis(1), cancelled: false });
@@ -90,6 +91,7 @@ fn a_run_in_progress() {
         sources: vec![SourceFile { path: "/work/rc.cir".into(), text: "RC\n".to_owned() }],
         diagnostics: Vec::new(),
         saves: vec![Save { analysis: None, signal: "v(out)".to_owned() }],
+        buses: Vec::new(),
         ready: true,
     });
     app.receive(Event::Begin { label: "tran".to_owned(), info: table.info.clone() });
@@ -103,4 +105,16 @@ fn a_run_in_progress() {
     });
     app.receive(Event::Finished { elapsed: Duration::from_millis(1), cancelled: false });
     check(app, (130, 30), "", "split-130x30");
+}
+
+#[test]
+fn buses_with_their_bits() {
+    let mut app = App::from_tables("demo", vec![bus_table()]);
+    let dataset = &mut app.datasets[0];
+    dataset.group("q[1:0]").unwrap();
+    dataset.wave.unfold(&dataset.data, 4).unwrap();
+    check(app.clone(), (100, 24), "ab", "buses-100x24");
+    check(app.clone(), (80, 14), "gq[7:0]", "group-80x14");
+    app.focus = Focus::Plot;
+    check(app.with_appearance(Appearance::Light), (50, 16), "pddda", "buses-50x16");
 }

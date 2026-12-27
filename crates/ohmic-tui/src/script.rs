@@ -101,6 +101,9 @@ impl Shown<'_> {
             table.columns.iter().flat_map(move |column| &column[row * width..(row + 1) * width])
         };
         self.reporter.send(Event::Rows((0..rows / width).flat_map(row).copied().collect()))?;
+        for (at, column, is_open) in table.openings.in_order() {
+            self.reporter.send(Event::Opening { at, column, is_open })?;
+        }
         self.reporter.send(Event::End)
     }
 }
@@ -112,6 +115,14 @@ impl Simulator for Shown<'_> {
 
     fn files(&self) -> Vec<PathBuf> {
         self.netlist.files()
+    }
+
+    fn set_directory(&mut self, directory: &Path) {
+        self.netlist.set_directory(directory);
+    }
+
+    fn protect(&mut self, files: &[PathBuf]) {
+        self.netlist.protect(files);
     }
 
     fn listing(&self) -> Vec<String> {

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{CancelToken, SimResult};
+use ohmic_base::{BusSpec, CancelToken, SimResult};
 use ohmic_circuit::StepTarget;
 use ohmic_session::{
     BatchSettings, MAX_POINTS, PointOutcome, Save, Session, Variation, product, select,
@@ -187,11 +187,12 @@ pub(crate) fn run_points(
             warn_simulation(py, &format!("no result has the signal `{}`", save.signal))?;
         }
     }
+    let vectors: Arc<[BusSpec]> = session.deck().buses.as_slice().into();
     let results = outcomes.into_iter().map(|outcome| {
         // Values of devices need every unknown.
         let is_whole = options.signals.is_empty();
         let origin = is_whole.then(|| Origin::new(Arc::clone(session), outcome.variation.clone()));
-        Py::new(py, Result::new(py, outcome, origin.map(Arc::new))?)
+        Py::new(py, Result::new(py, outcome, origin.map(Arc::new), &vectors)?)
     });
     let results = results.collect::<PyResult<Vec<_>>>()?;
     match failed.filter(|_| options.check) {

@@ -210,7 +210,7 @@ fn find<'a, T>(pairs: &'a [(String, T)], name: &str) -> Option<&'a T> {
 
 #[cfg(test)]
 mod tests {
-    use ohmic_results::{TableInfo, Variable};
+    use ohmic_results::{Openings, TableInfo, Variable};
 
     use super::*;
 
@@ -227,6 +227,7 @@ mod tests {
             info: TableInfo { analysis, title: "t".to_owned(), complex, variables },
             columns: columns.iter().map(|(_, _, values)| values.to_vec()).collect(),
             complete: true,
+            openings: Openings::default(),
         }
     }
 

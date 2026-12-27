@@ -77,7 +77,7 @@ use ohmic_base::{
 use ohmic_circuit::code::CIRCUIT_LIMIT;
 use ohmic_circuit::{Deck, Parsed, StepTarget, TEMPERATURE};
 use ohmic_device::{AnalysisSpec, DcSweep};
-use ohmic_results::{MemorySink, Notes, Observer, Progress, Run};
+use ohmic_results::{Bus, FilePart, MemorySink, Notes, Observer, Progress, Run, TableInfo};
 
 use device::Solved;
 
@@ -505,6 +505,19 @@ impl Session {
         self.at(&Variation::of_parameters(vec![(TEMPERATURE.to_owned(), celsius)])).0
     }
 
+    /// The buses of the circuit that a table has all bits of.
+    #[must_use]
+    pub fn buses_in(&self, info: &TableInfo) -> Vec<Bus> {
+        Bus::known(&self.deck.buses, info)
+    }
+
+    /// Describes the table of a transient analysis before there is one, to find mistakes in the
+    /// names of signals. Outputs that the netlist derives from others are not in it.
+    #[must_use]
+    pub fn transient_table(&self) -> TableInfo {
+        ohmic_engine::transient_table(&self.deck.circuit)
+    }
+
     /// Finds `.meas` statements that are malformed or that no analysis in the
     /// netlist can satisfy, without simulating.
     #[must_use]
@@ -856,6 +869,10 @@ impl Observer for PointObserver<'_> {
 
     fn warning(&mut self, warning: &SimWarning) {
         self.notes.warning(warning);
+    }
+
+    fn file(&mut self, part: &FilePart<'_>) -> Result<(), String> {
+        self.settings.observer.file(self.point, part)
     }
 }
 

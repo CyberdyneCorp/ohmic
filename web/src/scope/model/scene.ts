@@ -13,7 +13,7 @@ export interface Scene {
   view: ViewName;
   /** Every channel, with scales. */
   channels: Channel[];
-  /** The channels that are on. */
+  /** The channels that are on. A bus shows only against time. */
   shown: Channel[];
   /** The steps that are not hidden. */
   curves: Curve[];
@@ -30,7 +30,7 @@ export function sceneOf(state: State, table: Table, view: ViewName, running: boo
   const curve = chosen && curves.includes(chosen) ? chosen : curves[0];
   if (!curve) return null;
   const channels = withAutomaticGains(channelsOf(state, table), table);
-  const shown = channels.filter(({ on }) => on);
+  const shown = channels.filter(({ on, source }) => on && (view === "time" || source.kind !== "bus"));
   return { state, table, view, channels, shown, curves, curve, running };
 }
 
@@ -40,6 +40,12 @@ export const channelsOf = (state: State, table: Table): Channel[] =>
 
 export const nameOf = ({ table }: Scene, { source }: Channel): string =>
   sourceName(source, table.kind === "time" ? "t" : "x");
+
+/** The channels with a waveform, which buses have not. */
+export const withValues = (scene: Scene): Scene => ({
+  ...scene,
+  shown: scene.shown.filter(({ source }) => source.kind !== "bus"),
+});
 
 /** The chosen channel, or the first one that is on. */
 export const pick = ({ shown }: Scene, id: number | null): Channel | undefined =>

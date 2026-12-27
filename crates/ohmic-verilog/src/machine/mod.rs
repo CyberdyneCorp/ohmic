@@ -7,9 +7,11 @@
 //! - `step` the steps of procedures,
 //! - `net` assignments, drivers and pins,
 //! - `store` the memory of all signals, with its undo,
-//! - `format` the texts of `$display`.
+//! - `format` the texts of `$display`,
+//! - `dump` the file of `$dumpvars`.
 
 mod border;
+mod dump;
 mod eval;
 mod format;
 mod net;
@@ -27,6 +29,7 @@ use crate::design::{AssignId, Design, ExprId, Fill, Message, SignalId, SiteId, T
 use crate::limits::{TEXT, WAITING};
 use crate::operate::edges;
 use crate::tree::{Edge, Strength};
+use dump::{Control, Dumper};
 use store::{Changed, Store};
 
 /// Between so many calculations the machine looks whether it was stopped.
@@ -56,10 +59,25 @@ pub struct Output {
 pub enum Notice {
     /// A line of `$display` and its relatives.
     Text(String),
+    /// A task that has no effect.
+    Warning(String),
+    /// The next part of the file of `$dumpfile`.
+    File(FileText),
     /// `$finish` or `$stop`
     Finish,
     /// The module cannot go on. It keeps its outputs from here on.
     Fault(String, Place),
+}
+
+/// A part of a file that a module writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileText {
+    /// The name that the module gives it.
+    pub name: Arc<str>,
+    /// Whether this is the beginning.
+    pub is_first: bool,
+    /// What comes next.
+    pub text: String,
 }
 
 /// One instance of a design.
@@ -83,6 +101,7 @@ struct Saved {
     notices: usize,
     is_over: bool,
     waiting: usize,
+    dump: Control,
 }
 
 /// Something that will happen.
@@ -167,6 +186,7 @@ struct State {
     /// The height of the functions that are being evaluated.
     height: u32,
     cancel: CancelToken,
+    dump: Dumper,
 }
 
 /// Calculates constants while a design is written out. Functions need the signals of the design, so
@@ -367,6 +387,7 @@ impl State {
             next_look: WORK_BETWEEN_LOOKS,
             height: 0,
             cancel,
+            dump: Dumper::default(),
         }
     }
 
@@ -379,6 +400,7 @@ impl State {
             notices: self.notices.len(),
             is_over: self.is_over,
             waiting: self.waiting,
+            dump: self.dump.control.clone(),
         }
     }
 
@@ -391,6 +413,7 @@ impl State {
         self.notices.truncate(saved.notices);
         self.is_over = saved.is_over;
         self.waiting = saved.waiting;
+        self.dump.control = saved.dump;
         self.fault = None;
     }
 
@@ -480,6 +503,8 @@ impl State {
         for message in std::mem::take(&mut self.postponed) {
             self.display(design, &message);
         }
+        let texts = self.dump.end_instant(design, &self.store, self.now);
+        self.notices.extend(texts);
         if let Some((message, place)) = self.fault.clone() {
             self.notices.push(Notice::Fault(message, place));
             self.is_over = true;
@@ -537,6 +562,9 @@ impl State {
 
     /// Changes bits of a signal, and tells everybody who waits for that.
     fn write(&mut self, design: &Design, signal: SignalId, start: u32, bits: &Bits) {
+        if self.dump.watches(signal) {
+            self.dump.touch(design, &self.store, signal);
+        }
         let changed = self.store.write(design.signal(signal), start, bits);
         if self.told != Told::Nobody
             && !changed.is_empty()

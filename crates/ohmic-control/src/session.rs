@@ -3,13 +3,14 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use ohmic_base::{CancelToken, Diagnostic, Severity};
+use ohmic_base::{CancelToken, Diagnostic, Severity, SimWarning};
 use ohmic_device::{AnalysisSpec, DcSweep};
-use ohmic_results::{MemorySink, Notes, Run, Table};
+use ohmic_results::{FilePart, MemorySink, Notes, Observer, Progress, Run, Table};
 use ohmic_session::{Changes, DeviceSetting, Dialect, LoadContext, Loaded, Session, device_name};
 
 use crate::device;
 use crate::lexer::{Line, Place};
+use crate::model_files::ModelFiles;
 use crate::simulator::Outcome;
 
 /// The code of the warning that a script is not run.
@@ -194,7 +195,7 @@ impl Circuit {
     }
 
     /// Runs the analyses that are part of the compiled netlist.
-    fn run(&mut self, statement: Option<&str>) -> Outcome {
+    fn run(&mut self, statement: Option<&str>, files: &mut ModelFiles) -> Outcome {
         self.last = None;
         if self.was_random {
             // The next analysis takes new random values.
@@ -202,7 +203,7 @@ impl Circuit {
             self.changed();
         }
         let cancel = self.cancel.clone();
-        let mut notes = Notes::default();
+        let mut scribe = Scribe { notes: Notes::default(), files };
         let session = match self.compile(statement) {
             Ok(session) => session,
             Err(error) => return Outcome::failed(error),
@@ -219,7 +220,7 @@ impl Circuit {
         let mut sweeps = Vec::new();
         for analysis in analyses {
             let mut sink = MemorySink::default();
-            let mut run = Run { sink: &mut sink, observer: &mut notes, cancel: &cancel };
+            let mut run = Run { sink: &mut sink, observer: &mut scribe, cancel: &cancel };
             let result = session.run(&analysis, &mut run);
             if let AnalysisSpec::Tran { step, start, stop, .. } = analysis {
                 outcome.transient = Some([step, start, stop]);
@@ -235,7 +236,7 @@ impl Circuit {
             }
         }
         self.was_random = is_random;
-        self.notes = notes;
+        self.notes = scribe.notes;
         let usable = |table: &&Table| {
             matches!(table.info.analysis, "op" | "dc" | "tran") && table.rows() > 0
         };
@@ -279,6 +280,26 @@ impl Circuit {
     /// Forgets the compiled circuit, because it is no longer right.
     fn changed(&mut self) {
         self.compiled = None;
+    }
+}
+
+/// Keeps what an analysis says, and writes the files of its models.
+struct Scribe<'a> {
+    notes: Notes,
+    files: &'a mut ModelFiles,
+}
+
+impl Observer for Scribe<'_> {
+    fn progress(&mut self, progress: &Progress) {
+        self.notes.progress(progress);
+    }
+
+    fn warning(&mut self, warning: &SimWarning) {
+        self.notes.warning(warning);
+    }
+
+    fn file(&mut self, part: &FilePart<'_>) -> Result<(), String> {
+        self.files.take(part)
     }
 }
 
@@ -363,12 +384,12 @@ impl Circuit {
             .collect()
     }
 
-    pub(crate) fn run_netlist(&mut self) -> Outcome {
-        self.run(None)
+    pub(crate) fn run_netlist(&mut self, files: &mut ModelFiles) -> Outcome {
+        self.run(None, files)
     }
 
-    pub(crate) fn analyze(&mut self, statement: &str) -> Outcome {
-        self.run(Some(statement))
+    pub(crate) fn analyze(&mut self, statement: &str, files: &mut ModelFiles) -> Outcome {
+        self.run(Some(statement), files)
     }
 
     pub(crate) fn alter(

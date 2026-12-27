@@ -64,6 +64,11 @@ impl RowWriter {
         Self { shown: circuit.topology.shown().len(), ..Self::default() }
     }
 
+    /// Whether the table has a column for the unknown with this number.
+    pub(crate) const fn shows(&self, unknown: usize) -> bool {
+        unknown < self.shown
+    }
+
     /// Sends the leading columns, such as the scale, and the unknowns but ground.
     pub(crate) fn real(
         &mut self,

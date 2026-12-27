@@ -281,7 +281,8 @@ impl Elaborator<'_> {
         self.node(Node::Signal(signal), 64, true, place)
     }
 
-    /// Notes which variables of the analog half digital code reads.
+    /// Notes which variables of the analog half digital code or a file of `$dumpvars` reads. The
+    /// signals of these files have to be known.
     pub(super) fn finish_heard(&mut self) {
         let mut read = vec![false; self.design.signals.len()];
         for expr in &self.design.exprs {
@@ -290,6 +291,9 @@ impl Elaborator<'_> {
                 Node::Read(location) => read[location.signal.index()] = true,
                 _ => {}
             }
+        }
+        for dumped in self.design.dumps.iter().flat_map(|dump| &dump.signals) {
+            read[dumped.signal.index()] = true;
         }
         let mut owned: Vec<_> = self.owned.iter().filter(|(id, _)| read[id.index()]).collect();
         owned.sort_by_key(|(id, _)| **id);

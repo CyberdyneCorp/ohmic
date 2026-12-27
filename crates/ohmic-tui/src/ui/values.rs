@@ -12,6 +12,7 @@ use crate::event::Measured;
 use crate::format::with_unit;
 use crate::theme::Theme;
 use crate::wave::data::{Component, unit};
+use crate::wave::lanes::reading;
 use crate::wave::scene::width;
 
 /// Significant digits of every value.
@@ -127,6 +128,15 @@ pub(crate) fn draw_samples(dataset: &Dataset, area: Rect, buffer: &mut Buffer, t
         write_right(buffer, right, header.y, &title, CellStyle::new().bold());
         let (values, unit) = match key {
             None => (data.x(), data.unit(0, Component::Magnitude)),
+            Some(key) if data.bus(key.0).is_some() => {
+                let visible = data.x().iter().skip(dataset.top).take(usize::from(body.height));
+                for (y, at) in (body.y..).zip(visible) {
+                    let text = reading(data, *key, None, *at).unwrap_or_default();
+                    let text = truncate(&text, COLUMN as usize - 1);
+                    write_right(buffer, right, y, &text, CellStyle::new());
+                }
+                continue;
+            }
             Some(key) => match data.series(*key) {
                 Some((values, _)) => (values, data.unit(key.0, key.1)),
                 None => continue,

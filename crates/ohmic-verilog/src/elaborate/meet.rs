@@ -239,6 +239,7 @@ impl<'a> Elaborator<'a> {
             width: view.width(),
             inputs,
             is_output: meeting.to_analog,
+            range: None,
         });
         for (at, node) in nodes.iter().enumerate() {
             let terminal = self.terminal(node);

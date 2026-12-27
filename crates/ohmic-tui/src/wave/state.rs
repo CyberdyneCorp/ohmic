@@ -1,12 +1,18 @@
 //! What the user chose to see of a table: traces, panes, ranges and cursors.
 
-use ohmic_results::Quantity;
+use std::collections::HashSet;
+
+use ohmic_results::{Quantity, Radix};
 
 use super::axis::{Axis, Scale};
-use super::data::{Component, WaveData};
+use super::data::{Component, Kind, WaveData};
+use super::lanes::lanes;
 
 /// How many traces a new view shows at first.
 const FIRST_TRACES: usize = 4;
+
+/// How many buses it shows beside them.
+const FIRST_BUSES: usize = 2;
 
 /// Space left above and below traces when a pane fits them, as a share.
 const HEADROOM: f64 = 0.05;
@@ -14,17 +20,30 @@ const HEADROOM: f64 = 0.05;
 /// How many distinct trace colours a theme has.
 pub(crate) const COLORS: usize = 8;
 
-/// One plot. All its traces share a unit, so one y axis fits them.
+/// One plot. All its traces share a unit, so one y axis fits them, or are buses in rows.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Pane {
-    /// What the traces measure.
-    pub(crate) quantity: Quantity,
+    /// What the traces are.
+    pub(crate) kind: Kind,
     /// Which number of each value is drawn.
     pub(crate) component: Component,
     /// The variables drawn, in the order they were added.
     pub(crate) traces: Vec<usize>,
     /// The y range the user chose, or `None` to fit the visible traces.
     pub(crate) y: Option<Axis>,
+    /// The first visible row of a pane with buses.
+    pub(crate) first: usize,
+}
+
+impl Pane {
+    const fn new(kind: Kind, component: Component) -> Self {
+        Self { kind, component, traces: Vec::new(), y: None, first: 0 }
+    }
+
+    /// Whether the traces of another pane could stand here too. Buses take the radix of their pane.
+    fn is_like(&self, other: &Self) -> bool {
+        self.kind == other.kind && (self.component == other.component || self.kind == Kind::Bus)
+    }
 }
 
 /// One of the two measurement cursors.
@@ -66,6 +85,8 @@ pub(crate) struct WaveState {
     pub(crate) drag: Option<(Drag, bool)>,
     /// The variable drawn on top.
     pub(crate) highlight: Option<usize>,
+    /// The buses whose bits show.
+    open: HashSet<usize>,
     /// The colour of each variable that was ever shown.
     colors: Vec<(usize, usize)>,
 }
@@ -92,10 +113,11 @@ impl WaveState {
             let voltage = |v: &usize| *v >= results && data.quantity(*v) == Quantity::Voltage;
             first = data.signals().filter(voltage).collect();
         }
-        if first.is_empty() {
+        let buses: Vec<usize> = data.buses().map(|(bus, _)| bus).take(FIRST_BUSES).collect();
+        if first.is_empty() && buses.is_empty() {
             first = data.signals().collect();
         }
-        for variable in first.into_iter().take(FIRST_TRACES) {
+        for variable in first.into_iter().take(FIRST_TRACES).chain(buses) {
             state.toggle(data, variable);
         }
         state.focus = 0;
@@ -113,6 +135,7 @@ impl WaveState {
         state.highlight = self.highlight.and_then(find);
         state.colors =
             self.colors.iter().filter_map(|(v, color)| Some((find(*v)?, *color))).collect();
+        state.open = self.open.iter().filter_map(|variable| find(*variable)).collect();
         for pane in &mut state.panes {
             pane.traces = pane.traces.iter().filter_map(|v| find(*v)).collect();
         }
@@ -129,6 +152,37 @@ impl WaveState {
         self.panes.iter().any(|pane| pane.traces.contains(&variable))
     }
 
+    /// Whether a bus shows its bits.
+    pub(crate) fn is_open(&self, variable: usize) -> bool {
+        self.open.contains(&variable)
+    }
+
+    /// Shows the bits of a bus below it, or hides them.
+    pub(crate) fn unfold(&mut self, data: &WaveData, variable: usize) -> Result<(), &'static str> {
+        if data.bus(variable).is_none() {
+            return Err("Select a bus to see its bits; g makes one of signals");
+        }
+        if !self.open.remove(&variable) {
+            self.open.insert(variable);
+            if !self.shows(variable) {
+                self.toggle(data, variable);
+            }
+        }
+        Ok(())
+    }
+
+    /// Moves through the rows of a pane with buses. Others have none.
+    pub(crate) fn scroll_lanes(&mut self, data: &WaveData, rows: i64) -> bool {
+        let focus = self.focus;
+        let Some(count) = self.panes.get(focus).map(|pane| lanes(data, self, pane).len()) else {
+            return false;
+        };
+        let pane = &mut self.panes[focus];
+        let first = i64::try_from(pane.first).unwrap_or(0) + rows;
+        pane.first = usize::try_from(first).unwrap_or(0).min(count.saturating_sub(1));
+        pane.kind == Kind::Bus
+    }
+
     /// The colour number of a variable, if it was ever shown.
     pub(crate) fn color(&self, variable: usize) -> Option<usize> {
         self.colors.iter().find(|(v, _)| *v == variable).map(|(_, color)| *color)
@@ -143,24 +197,23 @@ impl WaveState {
             self.tidy();
             return;
         }
-        let quantity = data.quantity(variable);
-        if !self.panes.iter().any(|pane| pane.quantity == quantity) {
-            let components: &[Component] = match (data.is_complex(), quantity) {
+        let kind = data.kind(variable);
+        if !self.panes.iter().any(|pane| pane.kind == kind) {
+            let components: &[Component] = match (data.is_complex(), kind) {
+                (_, Kind::Bus) => &[Component::Bus(Radix::Hexadecimal)],
                 (true, _) => &[Component::Decibel, Component::Phase],
                 (false, _) => &[Component::Magnitude],
             };
-            for component in components {
-                self.panes.push(Pane {
-                    quantity,
-                    component: *component,
-                    traces: Vec::new(),
-                    y: None,
-                });
-            }
+            self.panes.extend(components.iter().map(|component| Pane::new(kind, *component)));
         }
         self.assign_color(variable);
-        for component in Component::choices(true) {
-            let fits = |pane: &Pane| pane.quantity == quantity && pane.component == *component;
+        let wanted = match kind {
+            Kind::Bus => &[Component::Bus(Radix::Hexadecimal)],
+            Kind::Of(_) => Component::choices(true),
+        };
+        for component in wanted {
+            let wanted = Pane::new(kind, *component);
+            let fits = |pane: &Pane| pane.is_like(&wanted);
             let target = match self.panes.get(self.focus) {
                 Some(pane) if fits(pane) => Some(self.focus),
                 _ => self.panes.iter().position(fits),
@@ -209,9 +262,9 @@ impl WaveState {
             },
         };
         let source = &self.panes[from];
-        let (quantity, component, alone) =
-            (source.quantity, source.component, source.traces.len() == 1);
-        let alike = |pane: &Pane| pane.quantity == quantity && pane.component == component;
+        let alone = source.traces.len() == 1;
+        let new = Pane::new(source.kind, source.component);
+        let alike = |pane: &Pane| pane.is_like(&new);
         let next = (from + 1..self.panes.len()).find(|index| alike(&self.panes[*index]));
         let target = match next {
             Some(index) => index,
@@ -220,8 +273,7 @@ impl WaveState {
                 _ => return,
             },
             None => {
-                let pane = Pane { quantity, component, traces: Vec::new(), y: None };
-                self.panes.insert(from + 1, pane);
+                self.panes.insert(from + 1, new);
                 from + 1
             }
         };
@@ -233,9 +285,14 @@ impl WaveState {
         self.tidy();
     }
 
-    /// Shows the next component in the focused pane.
+    /// Shows the next component in the focused pane, or the next way to write numbers of buses.
     pub(crate) fn cycle_component(&mut self, data: &WaveData) {
         if let Some(pane) = self.panes.get_mut(self.focus) {
+            if let Component::Bus(radix) = pane.component {
+                let at = Radix::ALL.iter().position(|known| *known == radix).unwrap_or(0);
+                pane.component = Component::Bus(Radix::ALL[(at + 1) % Radix::ALL.len()]);
+                return;
+            }
             let choices = Component::choices(data.is_complex());
             let at = choices.iter().position(|c| *c == pane.component).unwrap_or(0);
             pane.component = choices[(at + 1) % choices.len()];
@@ -398,7 +455,11 @@ impl WaveState {
     pub(crate) fn prepare(&self, data: &mut WaveData) {
         for pane in &self.panes {
             for variable in &pane.traces {
-                data.prepare(*variable, pane.component);
+                if pane.kind == Kind::Bus {
+                    data.prepare_bus(*variable, self.is_open(*variable));
+                } else {
+                    data.prepare(*variable, pane.component);
+                }
             }
         }
     }

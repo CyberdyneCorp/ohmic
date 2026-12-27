@@ -2,9 +2,10 @@
 
 use std::collections::HashMap;
 
-use ohmic_results::{Quantity, Table, TableInfo};
+use ohmic_results::{Bus, Openings, Quantity, Radix, Table, TableInfo};
 
 use super::axis::{Axis, Scale};
+use super::bus::BusData;
 use crate::decimate::{Pyramid, Run, Runs, first_from};
 use crate::format::Unit;
 
@@ -21,6 +22,8 @@ pub(crate) enum Component {
     Real,
     /// The imaginary part.
     Imaginary,
+    /// The number of a bus, written like this.
+    Bus(Radix),
 }
 
 impl Component {
@@ -42,7 +45,13 @@ impl Component {
             Self::Phase => "phase",
             Self::Real => "real",
             Self::Imaginary => "imaginary",
+            Self::Bus(radix) => radix.name(),
         }
+    }
+
+    /// How the numbers of buses are written.
+    pub(crate) const fn radix(self) -> Option<Radix> {
+        if let Self::Bus(radix) = self { Some(radix) } else { None }
     }
 
     fn of(self, re: f64, im: f64) -> f64 {
@@ -50,7 +59,7 @@ impl Component {
             Self::Magnitude => re.hypot(im),
             Self::Decibel => 20.0 * re.hypot(im).log10(),
             Self::Phase => im.atan2(re).to_degrees(),
-            Self::Real => re,
+            Self::Real | Self::Bus(_) => re,
             Self::Imaginary => im,
         }
     }
@@ -68,6 +77,15 @@ pub(crate) const fn unit(quantity: Quantity) -> Unit {
         Quantity::NoiseDensity => Unit::Scaled("/√Hz"),
         _ => Unit::Scaled(""),
     }
+}
+
+/// What signals must share to stand in one pane, and below one heading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// They measure the same thing.
+    Of(Quantity),
+    /// They are buses.
+    Bus,
 }
 
 /// A column prepared for drawing.
@@ -88,13 +106,15 @@ pub(crate) struct WaveData {
     smallest_positive: Option<f64>,
     runs: Runs,
     series: HashMap<(usize, Component), Series>,
+    /// Their variables come after those of the table.
+    buses: Vec<BusData>,
 }
 
 impl WaveData {
     /// An empty table about to receive rows.
     pub(crate) fn new(info: TableInfo) -> Self {
         let columns = vec![Vec::new(); info.variables.len()];
-        Self::from_table(Table { info, columns, complete: false })
+        Self::from_table(Table { info, columns, complete: false, openings: Openings::default() })
     }
 
     /// Wraps a table. Columns that are missing or shorter than others limit
@@ -107,6 +127,7 @@ impl WaveData {
             smallest_positive: None,
             runs: Runs::default(),
             series: HashMap::new(),
+            buses: Vec::new(),
         };
         data.update_scale(0);
         data
@@ -134,6 +155,47 @@ impl WaveData {
             }
         }
         self.update_scale(before);
+    }
+
+    /// Notes when nothing drives a digital node.
+    pub(crate) fn set_opening(&mut self, at: f64, column: usize, is_open: bool) {
+        self.table.openings.set(column, at, is_open);
+    }
+
+    /// Adds a bus and gives its variable. `written` is what the user made it of. A bus with the
+    /// name of a signal takes no place of its own.
+    pub(crate) fn add_bus(&mut self, bus: Bus, written: Option<String>) -> usize {
+        let is_same = |variable: &usize| self.name(*variable).eq_ignore_ascii_case(&bus.name);
+        if let Some(known) = self.signals().find(is_same) {
+            return known;
+        }
+        self.buses.push(BusData::new(bus, written));
+        self.table.info.variables.len() + self.buses.len() - 1
+    }
+
+    /// The buses, each with its variable.
+    pub(crate) fn buses(&self) -> impl Iterator<Item = (usize, &BusData)> {
+        (self.table.info.variables.len()..).zip(&self.buses)
+    }
+
+    /// The bus that a variable stands for, if it is one.
+    pub(crate) fn bus(&self, variable: usize) -> Option<&BusData> {
+        self.buses.get(variable.checked_sub(self.table.info.variables.len())?)
+    }
+
+    /// Reads the values of a bus, and those of its bits if it is open.
+    pub(crate) fn prepare_bus(&mut self, variable: usize, is_open: bool) {
+        let place = variable.checked_sub(self.table.info.variables.len());
+        if let Some(bus) = place.and_then(|place| self.buses.get_mut(place)) {
+            bus.prepare(&self.table, is_open);
+        }
+    }
+
+    /// The states of a bus, or of its bit at a place, at a time within the table.
+    pub(crate) fn states_at(&self, variable: usize, bit: Option<usize>, at: f64) -> Option<&[u8]> {
+        let trace = self.bus(variable)?.trace(bit)?;
+        self.x().last().filter(|end| at <= **end)?;
+        Some(trace.states(trace.at(at)?))
     }
 
     /// Marks the table as finished.
@@ -168,14 +230,17 @@ impl WaveData {
         self.table.columns.iter().map(Vec::len).min().unwrap_or(0) / self.width()
     }
 
-    /// The variables that can be drawn: all but the scale.
+    /// The variables that can be drawn: all but the scale, and then the buses.
     pub(crate) fn signals(&self) -> std::ops::Range<usize> {
-        usize::from(!self.is_point())..self.table.info.variables.len()
+        usize::from(!self.is_point())..self.table.info.variables.len() + self.buses.len()
     }
 
     /// The name of a variable.
     pub(crate) fn name(&self, variable: usize) -> &str {
-        self.table.info.variables.get(variable).map_or("", |variable| &variable.name)
+        match (self.table.info.variables.get(variable), self.bus(variable)) {
+            (Some(variable), _) => &variable.name,
+            (None, bus) => bus.map_or("", |bus| &bus.bus.name),
+        }
     }
 
     /// What a variable measures.
@@ -183,11 +248,17 @@ impl WaveData {
         self.table.info.variables.get(variable).map_or(Quantity::Other, |found| found.quantity)
     }
 
+    /// What a variable must share with others to stand beside them.
+    pub(crate) fn kind(&self, variable: usize) -> Kind {
+        if self.bus(variable).is_some() { Kind::Bus } else { Kind::Of(self.quantity(variable)) }
+    }
+
     /// The unit of a component of a variable.
     pub(crate) fn unit(&self, variable: usize, component: Component) -> Unit {
         match component {
             Component::Decibel => Unit::Plain("dB"),
             Component::Phase => Unit::Plain("°"),
+            Component::Bus(_) => Unit::Plain(""),
             _ => unit(self.quantity(variable)),
         }
     }

@@ -6,13 +6,15 @@
 //! - `drive` has what drives nets: assignments, gates and pins.
 //! - `expression`, `constant` and `location` turn expressions into nodes of the design.
 //! - `analog`, `border`, `nets`, `meet` and `flat` have the analog half of a mixed module.
-//! - `statement`, `routine` and `system` turn procedures into steps.
+//! - `statement`, `routine` and `system` turn procedures into steps, and `dump` finds the signals
+//!   of `$dumpvars`.
 
 mod analog;
 mod border;
 mod constant;
 mod declare;
 mod drive;
+mod dump;
 mod expression;
 mod flat;
 mod location;
@@ -107,6 +109,7 @@ pub(crate) fn elaborate(
         meetings: Vec::new(),
         disciplines: HashMap::new(),
         digital_disciplines: HashMap::new(),
+        dumps: Vec::new(),
     };
     elaborator.design.precision = elaborator.exponent;
     let flat = flat_name(module, &parameters);
@@ -115,6 +118,8 @@ pub(crate) fn elaborate(
     let is_error = |problem: &Problem| problem.severity == Severity::Error;
     if !elaborator.problems.iter().any(is_error) {
         elaborator.finish_nets();
+        let result = elaborator.finish_dumps();
+        elaborator.check(result);
         elaborator.finish_heard();
         elaborator.finish_half(&flat, module.name.place);
     }
@@ -184,6 +189,8 @@ struct Elaborator<'a> {
     disciplines: HashMap<(usize, Arc<str>), Option<Arc<str>>>,
     /// The discipline of digital nets that name one.
     digital_disciplines: HashMap<SignalId, Arc<str>>,
+    /// What the tasks `$dumpvars` ask for, by their numbers.
+    dumps: Vec<dump::DumpRequest>,
 }
 
 impl Elaborator<'_> {

@@ -1,5 +1,7 @@
 //! What a device says or asks for at a finished point of an analysis.
 
+use std::sync::Arc;
+
 /// Something that a device says or wants at a point.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Remark {
@@ -16,6 +18,15 @@ pub enum RemarkKind {
     Text(String),
     /// The same, but only if it is not the text that came last under this number.
     Change(usize, String),
+    /// The next part of a file that the model writes.
+    File {
+        /// The name that the model gives it.
+        name: Arc<str>,
+        /// Whether the file begins here.
+        is_first: bool,
+        /// What to add to it.
+        text: String,
+    },
     /// Something that may be wrong.
     Warning(String),
     /// Something is so wrong that the analysis has to end.

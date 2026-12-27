@@ -1,6 +1,7 @@
 /** Controls that show a part of the state and change it. */
 
 import { h } from "../../dom";
+import { parseNumber } from "../model/number";
 
 export interface Control {
   element: HTMLElement;
@@ -61,33 +62,6 @@ export function action(text: string, press: () => void, enabled?: () => boolean)
   };
 }
 
-const FACTORS: Record<string, number> = {
-  f: 1e-15,
-  p: 1e-12,
-  n: 1e-9,
-  u: 1e-6,
-  µ: 1e-6,
-  m: 1e-3,
-  "": 1,
-  k: 1e3,
-  meg: 1e6,
-  g: 1e9,
-  t: 1e12,
-};
-
-/**
- * A number such as `4.7k` or `2meg`; a unit may follow. Unlike in netlists, a
- * capital `M` is mega: these are frequencies, and nobody means millihertz.
- */
-export function parseNumber(text: string): number | null {
-  const match = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(meg|[fpnuµmkgt]?)(?:hz|v|a|s)?$/i.exec(
-    text.trim(),
-  );
-  if (!match) return null;
-  const prefix = match[2]!;
-  return Number(match[1]) * (prefix === "M" ? 1e6 : FACTORS[prefix.toLowerCase()]!);
-}
-
 export interface NumberOptions {
   label: string;
   /** Shown while nothing is typed. */
@@ -131,5 +105,53 @@ export function group(title: string, controls: Control[], more = ""): Control {
   return {
     element: h("fieldset", { class: `scope-group ${more}`.trim() }, name, row),
     refresh: () => controls.forEach((control) => control.refresh()),
+  };
+}
+
+export interface EntryOptions {
+  label: string;
+  /** An example of what to write. */
+  example: string;
+  /** The text of the button. */
+  action: string;
+  get(): string;
+  set(text: string): void;
+  /** Takes the text, or gives a sentence for a mistake. */
+  enter(text: string): string | null;
+}
+
+let entries = 0;
+
+/** A text with a button, and with a message below for a mistake. */
+export function entry(about: EntryOptions): Control {
+  const { label, example, get, set, enter } = about;
+  const id = `scope-entry-${++entries}`;
+  const input = h("input", {
+    class: "field",
+    autocomplete: "off",
+    autocapitalize: "off",
+    spellcheck: "false",
+    placeholder: example,
+    "aria-describedby": id,
+  });
+  const mistake = h("p", { class: "scope-mistake", id, role: "status" });
+  const complain = (message: string | null) => {
+    mistake.textContent = message ?? "";
+    if (message) input.setAttribute("aria-invalid", "true");
+    else input.removeAttribute("aria-invalid");
+  };
+  input.addEventListener("input", () => {
+    set(input.value);
+    complain(null);
+  });
+  const press = () => complain(enter(input.value));
+  input.addEventListener("keydown", (event) => event.key === "Enter" && press());
+  const button = action(about.action, press);
+  const field = h("label", { class: "scope-field" }, h("span", {}, label), input);
+  return {
+    element: h("div", { class: "scope-entry" }, field, button.element, mistake),
+    refresh() {
+      if (document.activeElement !== input) input.value = get();
+    },
   };
 }

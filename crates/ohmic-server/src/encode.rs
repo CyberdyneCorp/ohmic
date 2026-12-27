@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use ohmic_base::SimResult;
 use ohmic_results::{
     CsvWriter, FilterSink, Missing, Part, RawEncoding, RawWriter, ResultSink, Signal, Table,
+    VcdOptions, VcdWriter,
 };
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +27,8 @@ pub(crate) enum Format {
     Csv,
     /// The binary format of ngspice.
     Raw,
+    /// A value change dump.
+    Vcd,
 }
 
 impl Format {
@@ -34,6 +37,7 @@ impl Format {
             Self::Json => "application/json",
             Self::Csv => "text/csv; charset=utf-8",
             Self::Raw => "application/octet-stream",
+            Self::Vcd => "text/plain; charset=utf-8",
         }
     }
 }
@@ -70,6 +74,7 @@ pub(crate) trait Pieces: Send {
 pub(crate) fn pieces(selected: Selected, format: Format) -> SimResult<Box<dyn Pieces>> {
     let buffer = Buffer::default();
     let sink: Box<dyn ResultSink> = match format {
+        Format::Vcd => return dump(selected.table, &VcdOptions::default()),
         Format::Json => {
             return Ok(Box::new(JsonPieces { selected, column: 0, at: 0, done: false }));
         }
@@ -86,6 +91,23 @@ pub(crate) fn pieces(selected: Selected, format: Format) -> SimResult<Box<dyn Pi
     info.title.clone_from(&selected.title);
     sink.begin(&info)?;
     Ok(Box::new(RowPieces { selected, sink, buffer, at: 0, done: false }))
+}
+
+/// Starts to write a value change dump.
+pub(crate) fn dump(table: Arc<Table>, options: &VcdOptions) -> SimResult<Box<dyn Pieces>> {
+    let writer = VcdWriter::new(&table, options)?;
+    Ok(Box::new(DumpPieces { table, writer }))
+}
+
+struct DumpPieces {
+    table: Arc<Table>,
+    writer: VcdWriter,
+}
+
+impl Pieces for DumpPieces {
+    fn next(&mut self) -> SimResult<Option<Vec<u8>>> {
+        Ok(self.writer.next_piece(&self.table).map(String::into_bytes))
+    }
 }
 
 /// Bytes on their way from a writer to the client.

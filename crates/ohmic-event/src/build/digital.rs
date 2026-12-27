@@ -90,8 +90,13 @@ impl Builder<'_> {
             "d_source" => {
                 reader.ignore(&["input_load"]);
                 let outputs = count(0);
+                let signals = reader.text("signals", "")?;
                 let pattern = self.file(instance, reader, "input_file", "source.txt", |text| {
-                    Pattern::parse(text, outputs)
+                    if signals.is_empty() {
+                        Pattern::parse(text, outputs)
+                    } else {
+                        Pattern::from_dump(text, &signals, outputs)
+                    }
                 })?;
                 (Model::Pattern(Arc::new(pattern)), (&[], &[0]))
             }

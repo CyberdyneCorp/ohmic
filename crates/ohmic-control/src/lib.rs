@@ -10,6 +10,7 @@ mod date;
 mod device;
 mod expr;
 mod lexer;
+mod model_files;
 mod netlist;
 mod number;
 mod plot;
@@ -22,6 +23,7 @@ mod value;
 mod variables;
 
 pub use lexer::{Line, Place};
+pub use model_files::ModelFiles;
 pub use netlist::NetlistSimulator;
 pub use run::{Ending, Interpreter, Permissions, Report};
 pub use session::{SCRIPT_SKIPPED, is_empty, script_lines};

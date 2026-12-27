@@ -257,6 +257,7 @@ not row by row.
 | `goto` to a label further down | Often says that there is no such label | Goes there |
 | `eprint` | Shows levels with their strength, such as `1s` | Shows the level: `0`, `1` or `U` |
 | `esave` | Chooses the digital nodes to keep | Has no effect: all are kept |
+| `eprvcd` | The state again when only its strength changes | Changes of the level only, and the same with `z` for a node that nothing drives |
 | `circbyline` without `.end` | Nothing happens | Error |
 | `wrs2p` | Seven digits | All digits |
 | Titles | In lower case | As written |

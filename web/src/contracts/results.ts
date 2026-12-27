@@ -64,6 +64,8 @@ export type Quantity =
   | "voltage"
   | "current"
   | "logic"
+  /** A number on a digital node. */
+  | "number"
   | "temperature"
   | "noise-density"
   | "other";
@@ -81,6 +83,21 @@ export interface Waveform {
   imaginary: Float64Array | null;
   /** Whether `.save`, `.print` or `.plot` names it: show these first. */
   requested: boolean;
+  /**
+   * For a digital node that nothing drives at times, the state `z`: when that begins and
+   * ends in turn. Its values are then the level that is left.
+   */
+  openings?: Float64Array;
+}
+
+/** Digital nodes that are the bits of one number, as at a pin of a Verilog module. */
+export interface Bus {
+  /** Such as `x1.n1.result`. */
+  name: string;
+  /** The numbers of the first and the last bit, if they have some. */
+  range: readonly [first: number, last: number] | null;
+  /** The names of the waveforms, the highest bit first. */
+  bits: readonly string[];
 }
 
 /**
@@ -104,6 +121,8 @@ export interface WaveformSet {
   /** The values of the outer sweeps of a nested `.dc`, row by row. */
   outer: Waveform[];
   waves: Waveform[];
+  /** Left out when there are none. */
+  buses?: readonly Bus[];
   length: number;
   complete: boolean;
 }

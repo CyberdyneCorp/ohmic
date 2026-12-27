@@ -1,11 +1,13 @@
 //! Sends the rows of a running analysis to the page, many at a time.
 
-use ohmic_base::{SimError, SimResult};
-use ohmic_results::{MemorySink, Part, ResultSink, Signal, Table, TableInfo};
+use std::collections::{BTreeMap, BTreeSet};
+
+use ohmic_base::{BusSpec, SimError, SimResult};
+use ohmic_results::{Bus, MemorySink, Part, ResultSink, Signal, Table, TableInfo};
 use ohmic_session::Save;
 
 use crate::currents::CurrentLog;
-use crate::event::{Column, Event, VariableInfo};
+use crate::event::{BusInfo, Column, Event, Opening, VariableInfo};
 use crate::run::Host;
 
 /// Longest time in milliseconds that rows are held back.
@@ -45,16 +47,24 @@ impl Ledger {
     }
 }
 
+/// For each column when it opens and closes.
+type Openings = BTreeMap<usize, Vec<f64>>;
+
 /// Turns the rows of one analysis into events.
 pub(crate) struct PageSink<'a> {
     host: &'a dyn Host,
     ledger: &'a mut Ledger,
     saves: &'a [Save],
+    buses: &'a [BusSpec],
     point: usize,
     analysis: usize,
     /// The columns, then the signals of `.save` that are no columns.
     signals: Vec<Signal>,
     waiting: Vec<Column>,
+    /// Changes of open nodes that wait: when and which column.
+    openings: Openings,
+    /// The columns that are open now.
+    open: BTreeSet<usize>,
     count: usize,
     sent: f64,
     is_open: bool,
@@ -68,7 +78,7 @@ impl<'a> PageSink<'a> {
     pub(crate) fn new(
         host: &'a dyn Host,
         ledger: &'a mut Ledger,
-        saves: &'a [Save],
+        (saves, buses): (&'a [Save], &'a [BusSpec]),
         (point, analysis): (usize, usize),
         keep: bool,
         currents: Option<CurrentLog>,
@@ -77,10 +87,13 @@ impl<'a> PageSink<'a> {
             host,
             ledger,
             saves,
+            buses,
             point,
             analysis,
             signals: Vec::new(),
             waiting: Vec::new(),
+            openings: BTreeMap::new(),
+            open: BTreeSet::new(),
             count: 0,
             sent: host.now(),
             is_open: false,
@@ -139,6 +152,11 @@ impl<'a> PageSink<'a> {
 
     fn flush(&mut self) -> SimResult<()> {
         self.sent = self.host.now();
+        if !self.openings.is_empty() {
+            let nodes = std::mem::take(&mut self.openings).into_iter();
+            let nodes = nodes.map(|(column, times)| Opening { column, times }).collect();
+            self.emit(Event::Openings { table: self.ledger.tables - 1, nodes })?;
+        }
         if self.count == 0 {
             return Ok(());
         }
@@ -168,6 +186,7 @@ impl<'a> PageSink<'a> {
 impl ResultSink for PageSink<'_> {
     fn begin(&mut self, info: &TableInfo) -> SimResult<()> {
         self.close(false)?;
+        self.open.clear();
         let variables = self.choose(info);
         self.ledger.take(variables.len() * COLUMN_COST)?;
         let column = |index| Column {
@@ -176,6 +195,12 @@ impl ResultSink for PageSink<'_> {
         };
         self.waiting = (0..variables.len()).map(column).collect();
         let has_scale = info.has_scale();
+        let buses = Bus::known(self.buses, info).into_iter().map(|bus| BusInfo {
+            name: bus.name,
+            range: bus.range,
+            bits: bus.columns.iter().map(|at| info.variables[*at].name.clone()).collect(),
+        });
+        let buses = buses.collect();
         self.emit(Event::Table {
             table: self.ledger.tables,
             point: self.point,
@@ -185,6 +210,7 @@ impl ResultSink for PageSink<'_> {
             has_scale,
             outer_sweeps: info.point_columns().saturating_sub(1),
             variables,
+            buses,
         })?;
         self.ledger.tables += 1;
         self.is_open = true;
@@ -214,6 +240,15 @@ impl ResultSink for PageSink<'_> {
             self.flush()?;
         }
         Ok(())
+    }
+
+    fn opening(&mut self, at: f64, column: usize, is_open: bool) -> SimResult<()> {
+        let is_new = if is_open { self.open.insert(column) } else { self.open.remove(&column) };
+        if is_new {
+            self.ledger.take(1)?;
+            self.openings.entry(column).or_default().push(at);
+        }
+        self.memory.as_mut().map_or(Ok(()), |memory| memory.opening(at, column, is_open))
     }
 
     fn terminal_currents(&mut self, at: f64, currents: &[f64]) -> SimResult<()> {

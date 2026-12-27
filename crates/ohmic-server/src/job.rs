@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use ohmic_base::CancelToken;
+use ohmic_base::{BusSpec, CancelToken};
 use ohmic_results::Table;
 use ohmic_session::{FourierOutcome, Measurement, Save, Variation};
 use serde::Serialize;
@@ -112,6 +112,8 @@ pub(crate) struct Record {
     pub(crate) tables: Vec<StoredTable>,
     /// What the netlist asks to keep, which is the default selection.
     pub(crate) saves: Vec<Save>,
+    /// The vectors at the pins of Verilog modules.
+    pub(crate) buses: Vec<BusSpec>,
     /// What there is to know about the results, each only once.
     pub(crate) warnings: Vec<Warning>,
     /// What the models of devices wrote, up to a limit.
@@ -153,6 +155,7 @@ impl Job {
             points: Vec::new(),
             tables: Vec::new(),
             saves: Vec::new(),
+            buses: Vec::new(),
             warnings: Vec::new(),
             texts: Vec::new(),
         };

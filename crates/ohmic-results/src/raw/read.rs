@@ -4,7 +4,7 @@
 use std::io::{BufRead, Read};
 
 use super::{RawError, analysis_name, quantity};
-use crate::{Quantity, Table, TableInfo, Variable};
+use crate::{Openings, Quantity, Table, TableInfo, Variable};
 
 /// The longest header line and the longest number that are accepted.
 const LINE_LIMIT: u64 = 1 << 20;
@@ -306,7 +306,7 @@ fn finish_plot<R: BufRead>(
         options: header.options,
         dimensions: header.dimensions,
         variables: raw,
-        table: Table { info, columns, complete: true },
+        table: Table { info, columns, complete: true, openings: Openings::default() },
     })
 }
 

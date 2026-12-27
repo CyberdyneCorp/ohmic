@@ -83,7 +83,7 @@ are two rows with the same time. `.meas` works with `val=0.5` or, to skip unknow
 | `d_genlut` | [in], [out] | The same for several outputs, one after the other |
 | `d_state` | [in], clk, reset, [out] | `state_file`, `reset_state` 0 |
 | `d_ram` | [data in], [data out], [address], write enable, [select] | `select_value` 1, `ic` 2 |
-| `d_source` | [out] | `input_file`: name of a table |
+| `d_source` | [out] | `input_file`: name of a table, or of a value change dump with `signals` |
 | `d_osc` | cntl_in, out | A clock that a voltage tunes, with `duty_cycle` and `init_phase` in degrees |
 | `d_pwm` | cntl_in, out | A clock of a fixed `frequency` whose duty cycle a voltage sets |
 
@@ -104,6 +104,18 @@ A `d_source` file has one line per time, with a state for each output. The path 
 ```
 
 The letters are `s`, `r`, `z` and `u` for the four strengths.
+
+With `signals` the file is a value change dump (VCD), as other simulators and Ohmic [write](command-line.md#value-change-dumps) it. The names
+stand one after the other, with their scopes. A vector takes one output for each bit, the highest first, and `[3:0]` or `[2]` behind
+its name chooses among them:
+
+```spice
+A1 [clk d3 d2 d1 d0] stimulus
+.model stimulus d_source(input_file="bench.vcd" signals="bench.clk bench.data[3:0]")
+```
+
+`x` is a strong unknown level, and `z` drives nothing. Every change comes at the time that the file gives.
+Before the first one the outputs are unknown. Real numbers cannot be played.
 
 ### Tables, state machines and memories
 
@@ -199,7 +211,7 @@ several outputs share such a node, their numbers add up, and `~` at a port chang
 | `real_to_v` | in, out | A voltage or current, `gain` times the number. It takes `transition_time` for each change |
 
 The first three have a `delay` of 1 ns. A node has a level or a number, never both. In results it is `v(name)` too, and
-the commands `eprint`, `edisplay` and `eprvcd` of a [script](scripts.md) show it.
+the commands `eprint`, `edisplay` and `eprvcd` of a [script](scripts.md) and [VCD files](command-line.md#value-change-dumps) show it.
 
 ## Analog models
 

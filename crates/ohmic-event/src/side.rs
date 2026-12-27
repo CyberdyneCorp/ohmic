@@ -1,7 +1,7 @@
 //! The digital part of a mixed circuit as the engine sees it.
 
 use ohmic_base::{CancelToken, DriveSlot, Unknown};
-use ohmic_device::{EventSide, LevelChange, Remark, Restless};
+use ohmic_device::{EventSide, LevelChange, Opening, Remark, Restless};
 
 use crate::bridge::{Adc, Dac, Ramp};
 use crate::clock::Clock;
@@ -43,6 +43,9 @@ pub(crate) struct Digital {
     pub(crate) undo: Vec<(usize, Ramp)>,
     /// Changes of level since that time.
     pub(crate) changes: Vec<LevelChange>,
+    /// Which nodes nothing drives, and what has changed about it since that time.
+    pub(crate) open: Vec<bool>,
+    pub(crate) openings: Vec<Opening>,
     /// Messages about limits that signals did not keep in the last step.
     pub(crate) violations: Vec<String>,
     /// How many of them there were in this analysis.
@@ -71,7 +74,13 @@ impl Digital {
     fn follow(&mut self, time: f64, end: f64) -> bool {
         let shown = self.nodes.len();
         for &node in self.kernel.changed().iter().filter(|node| **node < shown) {
-            let level = self.kernel.state(node).level.value();
+            let state = self.kernel.state(node);
+            let is_open = state.strength.rank() == 0;
+            if std::mem::replace(&mut self.open[node], is_open) != is_open {
+                let node = self.nodes[node].unknown;
+                self.openings.push(Opening { time: time.min(end), node, is_open });
+            }
+            let level = state.level.value();
             let drive = &mut self.drives[self.nodes[node].slot.index()];
             if *drive != level {
                 *drive = level;
@@ -131,8 +140,11 @@ impl Digital {
     }
 
     fn show_levels(&mut self) {
+        self.open.clear();
         for (index, node) in self.nodes.iter().enumerate() {
-            self.drives[node.slot.index()] = self.kernel.state(index).level.value();
+            let state = self.kernel.state(index);
+            self.open.push(state.strength.rank() == 0);
+            self.drives[node.slot.index()] = state.level.value();
         }
         self.reals.show(&mut self.drives);
     }
@@ -187,6 +199,11 @@ impl EventSide for Digital {
             converter.begin(x, &self.kernel);
         }
         self.reals.begin(&self.kernel);
+        let is_open = |(index, _): &(usize, &Shown)| self.kernel.state(*index).strength.rank() == 0;
+        let open = self.nodes.iter().enumerate().filter(is_open);
+        self.openings = open
+            .map(|(_, node)| Opening { time: 0.0, node: node.unknown, is_open: true })
+            .collect();
     }
 
     fn next_corner(&self, after: f64) -> f64 {
@@ -208,6 +225,7 @@ impl EventSide for Digital {
         self.converters.iter_mut().for_each(Converter::rollback);
         self.spacing = spacing;
         self.changes.clear();
+        self.openings.clear();
         self.show_levels();
         let start = self.time + spacing;
         let mut corner = None;
@@ -314,6 +332,10 @@ impl EventSide for Digital {
 
     fn changes(&self) -> &[LevelChange] {
         &self.changes
+    }
+
+    fn openings(&self) -> &[Opening] {
+        &self.openings
     }
 
     fn heed(&mut self, token: &CancelToken) {

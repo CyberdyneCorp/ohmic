@@ -43,7 +43,7 @@ pub use element::{
     BoundExpression, ElementKind, ElementSpec, ExpressionInputs, ModelCard, ParamSet, ParamValue,
     PortSpec, SizeBin, SourceSpec, Waveform,
 };
-pub use event::{EventSide, LevelChange, Restless};
+pub use event::{EventSide, LevelChange, Opening, Restless};
 pub use groups::Groups;
 pub use layout::{ChargeSlot, CircuitLayout, Layout, Topology, UnknownInfo, UnknownKind};
 pub use model::{
