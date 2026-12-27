@@ -463,6 +463,7 @@ The models `txl` and `cpl` have three parameters that ngspice does not know. Wit
 - `r + rs sqrt(f)` as its resistance, for the skin effect. `rs` is in ohms per root of hertz.
 - `g + gd f / sqrt(1 + (f / fgd)^2)` as its conductance, for the losses of a dielectric. `gd` is in siemens per hertz. A loss
   tangent of 0.02 is `gd = 0.02 * 2 pi * c`. `fgd` is 1e13 Hz by default, so that `gd f` is right to 1e-4 up to 100 GHz.
+  Other values are from 1e-30 to 1e30.
 
 In `cpl` both `rs` and `gd` are matrices like `r` and `g`, and `fgd` is one number. Lines with `rs` or `gd` need `l` and `c`.
 
@@ -479,6 +480,9 @@ A line cannot answer before it is asked, so a loss that changes with the frequen
 All analyses use this one law. A constant capacitance beside `gd f`, as in the formula of the HSPICE manual, would let a pulse arrive before its time, and
 `.ac` and `.tran` would not agree. The difference is small: over 1 to 10 GHz the delay shrinks by 1.5 % for a loss tangent of 0.02. If `gd` is so large that
 no capacitance remains at `fgd`, that is an error; with the usual `fgd` this happens at a loss tangent of about 0.16. A smaller `fgd` allows more.
+
+The skin effect forgets slowly: what is left of a change falls like `1 / sqrt(t)`. A `.tran` therefore comes close to a periodic state only after
+many periods, where `.hb` finds it at once.
 
 Both losses have thermal noise. See [accuracy](accuracy.md#transmission-lines) for what was measured.
 

@@ -78,12 +78,15 @@ against the inverse Laplace transform:
 - **Losses that grow with the frequency** were compared with the inverse Laplace transform of their exact law. For edges of 0.2 ns on a line of 5 ns
   between 30 ohms and 200 ohms with 3 pF, `rs` from 1e-5 to 1e-2, loss tangents of 0.02 and 0.1 and both together, the usual `reltol` left at most
   7e-4 V in 1 V, and 1e-5 left 8e-5 V, but 3e-4 V for a moment after a corner, as without these losses. Three different wires whose losses mix
-  the modes stayed within 6e-4 V. A step on a line with a small skin effect becomes `erfc(a / (2 sqrt(t)))` with
+  the modes stayed within 6e-4 V. On 56 lines with two to five wires, random losses and badly matched ends, the usual `reltol` left at most 2e-3 V,
+  but 4e-3 V on two of them, with edges of a tenth and a quarter of the delay; 1e-4 left 5e-4 V. A step on a line with a small skin effect becomes `erfc(a / (2 sqrt(t)))` with
   `a = rs len / (2 Z0 sqrt(pi))`; the simulation differs from that by what the formula neglects.
   A ladder of 400 sections in ngspice 47, with resistors and inductors for the skin effect and resistors and capacitors for the dielectric, comes to
-  within 3.5e-3, 5e-4 and 9e-4 V for the skin effect, the dielectric and both, and closer with every doubling of its sections.
+  within 3.5e-3, 5e-4 and 9e-4 V for the skin effect, the dielectric and both, and closer with every doubling of its sections. For two
+  coupled wires with both losses, 25, 50 and 100 sections came within 1.2e-2, 6e-3 and 2.2e-3 V.
 - **Their time** per point does not grow with the length of the analysis. A line with `rs` and `gd` took about 100 us for each point, twice that of a line with
-  `r` alone, from 5,000 to 340,000 points. Three wires whose losses mix the modes took 600 us in place of 50 us. The first use of a line takes about 15 ms for a table.
+  `r` alone, from 5,000 to 340,000 points. Three wires whose losses mix the modes took 600 us in place of 50 us. A line of 50 ps takes
+  as long for a point after 100 s as after 1 us. The first use of a line takes about 20 ms for a table.
 - **Sections** cost time: three such wires in 16 sections take about a second for 3000 points, and 64 sections four seconds.
 - **Every lossy line** keeps all points that have not arrived at the other end. Many thousand points during one delay take time
   that grows with their square.

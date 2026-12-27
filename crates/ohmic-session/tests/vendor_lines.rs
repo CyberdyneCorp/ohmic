@@ -242,6 +242,11 @@ fn mistakes_are_named() {
         (of_w("Lo=1u Co=1n Rs=-1m"), "`rs` must not have a negative eigenvalue"),
         (of_w("Lo=1u Co=1n Gd=-1f"), "`gd` must not have a negative eigenvalue"),
         (of_w("Lo=1u Co=1n Gd=1n"), "`gd` is too large for `c`"),
+        // Of the capacitance 1e-8 would be left.
+        (of_w("Lo=1u Co=1n Gd=0.99657866n"), "`gd` is too large for `c`"),
+        (pspice("Y1 a 0 b 0 m LEN=1\n.model m TXL L=1u C=1n GD=0.99657866n"), "`gd` is too large"),
+        (pspice("Y1 a 0 b 0 m LEN=1\n.model m TXL L=1u C=1n GD=1f FGD=1e200"), "`fgd` is 1e200"),
+        (pspice("Y1 a 0 b 0 m LEN=1\n.model m TXL L=1u C=1n GD=1f FGD=-1"), "`fgd` is -1"),
         (of_w("Lo=1u Co=1n Gd=1f wp=3"), "`wp`, which makes `gd` a single relaxation"),
         (of_w("Co=1n Rs=1m"), "`rs` or `gd` needs `l`"),
         (of_w("Lo=1u 2u 3u Co=1n"), "has 3 values, but 1 conductors need 1"),

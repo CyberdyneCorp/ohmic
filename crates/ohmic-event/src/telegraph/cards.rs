@@ -45,12 +45,26 @@ fn length(reader: &mut Reader<'_>, name: &'static str, own: Option<f64>) -> SimR
     reader.error(format!("`{name}` is {length}, but it must be greater than zero"))
 }
 
+/// The least and the largest `fgd`, far from what numbers can hold.
+const CUTOFFS: [f64; 2] = [1e-30, 1e30];
+/// This share of the capacitance must be left at the highest frequencies, or
+/// rounding decides how large it is.
+const LEAST_CAPACITANCE: f64 = 1e-6;
+
 /// `fgd`, where zero stands for none.
 fn cutoff(reader: &mut Reader<'_>) -> SimResult<f64> {
     match reader.number("fgd", 0.0)? {
         0.0 => Ok(USUAL_CUTOFF),
-        value if value > 0.0 => Ok(value),
-        value => reader.error(format!("`fgd` is {value}, but it must not be negative")),
+        value if value < 0.0 => {
+            reader.error(format!("`fgd` is {value}, but it must not be negative"))
+        }
+        value if (CUTOFFS[0]..=CUTOFFS[1]).contains(&value) => Ok(value),
+        value => {
+            let [least, most] = CUTOFFS;
+            reader.error(format!(
+                "`fgd` is {value:e}, but it must be zero or between {least:e} and {most:e}"
+            ))
+        }
     }
 }
 
@@ -96,7 +110,7 @@ pub(super) fn single(
         );
     }
     let law = Telegraph::from_nominal(&nominal);
-    if nominal.capacitance > 0.0 && law.capacitance <= 0.0 {
+    if nominal.growth.leak > 0.0 && law.capacitance <= LEAST_CAPACITANCE * nominal.capacitance {
         return too_lossy(&reader);
     }
     if is_ltra {
@@ -126,7 +140,8 @@ pub(super) fn coupled(
             return reader.error("a line with `rs` or `gd` needs `l` and `c`");
         }
         capacitance = nominal.plus(-growth::storage(cutoff), &leak);
-        if nominal.root().is_some() && capacitance.root().is_none() {
+        let least = capacitance.plus(-LEAST_CAPACITANCE, &nominal);
+        if nominal.root().is_some() && least.root().is_none() {
             return too_lossy(&reader);
         }
     }
