@@ -189,7 +189,9 @@ The server treats every netlist as if a stranger wrote it.
   and let nobody you do not trust write to it.
 - **Scripts.** A netlist with `.control` is refused, because scripts can write files and start programs.
 - **Models in Verilog-A.** `.hdl` finds the same files. A device may need at most 1,000,000 values, and
-  all devices with programs of their own together. That is enough for BSIM4 and PSP.
+  all devices with programs of their own together. That is enough for BSIM4, PSP and the
+  [other open models](verilog-a.md#checked-models), but not for some forty transistors of BSIM-BULK, BSIM-SOI 101 or
+  PSP104 with charges that all choose other options.
 
 | Limit | Default | Option |
 | --- | --- | --- |

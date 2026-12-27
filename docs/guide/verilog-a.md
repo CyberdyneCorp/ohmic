@@ -169,10 +169,59 @@ Circuits of the same transistors:
 | BSIM4 | 1.5e-6 | 6.8e-6 | 3.0e-6 |
 | PSP103 and its variants | 1.4e-6 | 2.4e-7 | 1.8e-5 |
 
-With steps of 2 ps instead of 0.5 ps the pulses differ by up to 1.3e-3, so what is left comes from the time steps. The
+With steps of 2 ps instead of 0.5 ps the pulses of these three differ by up to 1.3e-3, so what is left comes from the time steps. The
 transistors of [IHP SG13G2](pdk.md#ihp-sg13g2) were compared with the cards of the foundry.
 
-Where the programs differ, or both are surprising:
+### Open models of the Compact Model Coalition
+
+These also run from their unchanged source. Each page gives the file without registration:
+
+| Model | Version | Source | License | Load it with | Module, terminals |
+| --- | --- | --- | --- | --- | --- |
+| BSIM-BULK | 107.2.1 | [UC Berkeley](https://bsim.berkeley.edu/models/bsimbulk/) | ECL-2.0 | `.hdl "bsimbulk.va"` | `bsimbulk`, d g s b t |
+| BSIM-CMG | 112.1.0 | [UC Berkeley](https://bsim.berkeley.edu/models/bsimcmg/) | ECL-2.0 | `.hdl "bsimcmg.va"` | `bsimcmg_va`, d g s e t |
+| BSIM-IMG | 103.1.0 | [UC Berkeley](https://bsim.berkeley.edu/models/bsimimg/) | ECL-2.0 | `.hdl "bsimimg.va"` | `bsimimg`, d fg s bg t |
+| BSIM-SOI | 4.7.1 | [UC Berkeley](https://bsim.berkeley.edu/models/bsimsoi/) | Berkeley's own | `.hdl "bsimsoi.va"` | `bsimsoi`, d g s e p b t |
+| BSIM-SOI, symmetric | 101.0.0 | [UC Berkeley](https://bsim.berkeley.edu/models/bsimsoi/) | ECL-2.0 | `.hdl "bsimsoi.va"` | `bsimsoi`, d g s e b t |
+| PSP | 104.0.0 | [CEA-Leti](https://www.cea.fr/cea-tech/leti/pspsupport) | of NXP and CEA-Leti | `.hdl "psp104.va"` | `psp104va`, d g s b |
+| L-UTSOI | 102.7.0 | [CEA-Leti](https://www.cea.fr/cea-tech/leti/l-utsoisupport) | ECL-2.0 | `.hdl "L_UTSOI_102.va"` | `l_utsoi`, d g s b t |
+| HICUM/L2 | 2.34 | [TU Dresden](https://www.iee.et.tu-dresden.de/iee/eb/hic_new/hic_source.html) | in the file | `.hdl "hicumL2V2p34.va"` | `hic2_full`, c b e s t |
+| MEXTRAM | 505.2.0 | [Auburn University](https://www.eng.auburn.edu/~niuguof/mextram/) | of NXP, TU Delft and Auburn | `.hdl "bjt505.va"` | `bjt505_va`, c b e s |
+| ASM-HEMT | 101.0.0 | [IIT Kanpur](https://www.iitk.ac.in/asm/) | ECL-2.0 | `.hdl "asmhemt.va"` | `asmhemt`, d g s b t |
+| MVSG-RF | 1.0.0 | [nanoHUB](https://nanohub.org/publications/14) | NEEDS | `.hdl "mvsg_rf.va"` | `mvsg_rf_1_0_0`, d g s |
+
+The terminal t is the temperature: left out, it heats up by itself. The other files of PSP, L-UTSOI and MEXTRAM add charges that lag behind (`psp104_nqs.va`, `L_UTSOI_102_nqs.va`), self-heating
+(`psp104t.va`, `bjt505t.va`) or leave out the substrate (`bjtd505.va`). `type=-1` in `.model` makes the p or pnp device. The two
+files of BSIM-SOI have the same module name, so a netlist can load only one of them.
+
+They were compared in the same way, over the options of each model. The currents of all of them agree within 1 pA or a relative
+error of 4e-7:
+
+| Model | Devices | Conductances | Capacitances | Noise | Pulse at an inverter or amplifier | Period of a ring oscillator |
+| --- | --- | --- | --- | --- | --- | --- |
+| BSIM-BULK | 180 | 2.2e-6 | 6.9e-14 | 3.1e-14 | 2.6e-5 | 3.7e-5 |
+| BSIM-CMG | 114 | 2.8e-8 | 3.4e-12 | 7.2e-13 | 1.3e-7 | 6.6e-7 |
+| BSIM-IMG | 66 | 3.5e-8 | 2.6e-11 | 8.9e-13 | 2.1e-4 | 1.1e-5 |
+| BSIM-SOI 4.7 | 126 | 7.1e-6 | 3.5e-10 | 9.2e-14 | 1.0e-4 | 3.5e-4 |
+| BSIM-SOI 101 | 114 | 2.3e-4 | 7.7e-6 | 6.9e-14 | 4.8e-5 | 3.9e-4 |
+| PSP104 | 246 | 5.0e-4 | 2.2e-13 | 1.6e-12 | 7.7e-5 | 8.6e-7 |
+| L-UTSOI | 90 | 3.9e-11 | 1.6e-9 | 2.8e-9 | 7.1e-5 | 3.2e-8 |
+| HICUM/L2 | 42 | 2.8e-7 | 3.7e-11 | 4.1e-11 | 3.3e-6 | |
+| MEXTRAM | 60 | 5.6e-7 | 4.1e-12 | 1.5e-11 | 8.2e-4 | |
+| ASM-HEMT | 24 | 3.3e-6 | 1.6e-9 | 3.4e-7 | 1.6e-5 | |
+| MVSG-RF | 48 | 5.1e-4 | by `.ac` only | none in the model | 6.8e-7 | |
+
+The transfer curves agree within 4e-6 and the gain over frequency within 3e-10. Self-heating is among the devices of every model
+but MVSG-RF, where it is part of the first card. The conductances of BSIM-SOI are rounding in ngspice; those of PSP104 with `cf`
+and MVSG-RF come from differences of currents, for the reasons below.
+
+Not checked, because the source needs a registration, a questionnaire or a member of the coalition: HiSIM2, HiSIM_HV, HICUM/L0,
+HICUM/L2 from 2.4 on, MVSG_CMC, and the newest versions of PSP (104.1), L-UTSOI (102.9), MEXTRAM (from 505.3) and ASM-HEMT
+(from 101.4). The checked cards are our own; none is that of a real process.
+
+### Where the programs differ
+
+Or where both are surprising:
 
 - **Several devices with `m`:** the noise of VBIC with `m=3` is nine times that of one device in ngspice. Ohmic gives
   three times, like three devices side by side.
@@ -187,6 +236,21 @@ Where the programs differ, or both are surprising:
   model and this file.
 - **BSIM4 with `rbodymod=1`** cannot be solved, by ngspice neither: noise sources in that file short-circuit the
   resistors of the substrate.
+
+- **PSP104 with `cf`** (or `cfl`): the conductances that ngspice shows differ by up to 4 % from the slopes of its own
+  currents, and so do its capacitances by up to 7 % and its `.ac`. Those of Ohmic are the slopes.
+- **BSIM-BULK with `tnoimod=1`:** the noise that reaches the drain over the charge at the gate is missing in ngspice: up to 22 %
+  at 1 GHz in a reversed transistor. A model of ten lines, whose noise follows by hand, shows the same.
+- **MVSG-RF:** ngspice often takes a false operating point for true, with no or twice the current and internal nodes at 170 V. A
+  `.dc` sweep from 0 V brings it to Ohmic's values.
+- **BSIM-SOI with a body contact:** ngspice finds no operating point of version 101 with `bodymod=1` or `2`, so these were not
+  compared. In version 4.7, `rbodymod=1` needs the contact `p` in ngspice.
+- **MEXTRAM without substrate:** ngspice comes to Ohmic's response to a pulse as its steps become shorter, from 5e-3 at
+  0.5 ps to 8e-4 at 0.02 ps.
+- **L-UTSOI with charges:** ngspice crashes in the ring oscillator. Ohmic gives 1938 ps, and 1937 ps without these charges.
+- **PSP104 with charges** needs `.options reltol=1e-4` or `method=gear` in chains of fast inverters. Otherwise the trapezoidal
+  rule lets the charges of the channel change their sign, and the steps become too short to come to an end. ngspice stops
+  with an error there from two transistors on.
 
 ## Speed
 
@@ -204,6 +268,17 @@ the program and the compilation of the model, which ngspice had done before:
 | BSIM4 in Verilog-A, 1000 | 2.0 s | 2.2 s |
 | BSIM4 in Verilog-A, 4000 | 5.3 s | 8.3 s |
 | Built-in BSIM4, 4000 | 3.4 s | 5.3 s |
+| BSIM-BULK, only loading and `.op` of 1 transistor | 0.03 s | below 0.01 s |
+| BSIM-BULK, 1000 | 3.9 s | 31 s |
+| BSIM-CMG, 1000 | 3.1 s | 9.6 s |
+| BSIM-IMG, 1000 | 7.2 s | 28 s |
+| BSIM-SOI 4.7, 100 | 0.19 s | 2.3 s |
+| BSIM-SOI 101, 100 | 0.42 s | 1.8 s |
+| PSP104, 1000 | 3.8 s | 3.9 s |
+| L-UTSOI, 1000 | 9.4 s | 8.7 s |
+
+Loading takes longest for L-UTSOI, with 0.15 s; the bipolar transistors and those of gallium nitride take below 0.05 s. A circuit
+of 1000 transistors needed at most 90 MB in Ohmic and 25 MB in ngspice. OpenVAF compiles these models once in 0.3 to 49 s.
 
 Equal transistors are evaluated in groups of eight, so that circuits with a few transistors of many kinds gain less.
 
