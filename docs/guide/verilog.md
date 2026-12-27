@@ -181,4 +181,5 @@ Interpreting costs time. Best of three runs without analog parts on one core of 
 | Adders made of single gates | 0.90 s | 3.53 s |
 | Small processor | 0.25 s | 0.37 s |
 
-In a circuit, the analog side usually takes most of the time: each edge at a bridge needs its own time steps.
+In a circuit, every edge at a bridge also needs time steps of the analog side. `examples/sar_converter.cir` has 500 clock periods,
+and takes 31,839 time points and about 0.25 s.
