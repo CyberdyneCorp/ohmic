@@ -131,15 +131,18 @@ fn capacitances_of_a_blocking_transistor() {
 }
 
 /// Hefner and Diebolt, figure 9: the curves of the model at 10 V, read from the
-/// print to about 0.1 A. Their model also reduces the mobility by collisions
-/// between carriers and counts the carriers in the depletion layer, for which the
-/// guide has no parameters. The currents here are 7 % to 17 % lower.
+/// print to about 0.1 A. With the defaults of the guide the currents are 8 % to 16 %
+/// lower. A threshold 0.2 V lower brings them to the print. The effects that only
+/// the paper has, collisions between carriers and their charge in the depletion
+/// layer, raise the current by 3 % at most.
 #[test]
 fn output_curves_are_near_the_published_ones() {
     for (vge, amperes) in [(6.0, 1.6), (7.0, 3.6), (8.0, 6.2), (9.0, 9.1)] {
         let (circuit, at) = at_work(10.0, vge, "", "", 27.0);
         let ratio = circuit.query(&at, "z1", "ic").unwrap() / amperes;
         assert!((0.83..0.94).contains(&ratio), "{ratio} at {vge} V");
+        let (circuit, at) = at_work(10.0, vge, "", "vt=4.5", 27.0);
+        assert_close(circuit.query(&at, "z1", "ic").unwrap(), amperes, 0.06);
     }
 }
 

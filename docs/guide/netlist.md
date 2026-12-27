@@ -626,7 +626,8 @@ All have `vto` (-2.5), `beta` (0.1), `vbi` (1), `is` (1e-14), `n` (1), `cgs`, `c
 
 - **Gate charge.** The guide gives capacitances. The charges here have them as the slopes of the whole gate charge and depend on the
   voltages alone, so no charge gets lost; the drain and the source share the charge under the gate.
-- **`vmax`** must be below `vbi`. **`rg`** is not divided by `area`, only by `m`.
+- **`vmax`** must be below `vbi`, which at levels 2 and 3 falls as the device gets hot: 0.65 V at 27 °C are 0.44 V at 125 °C, so there the
+  default of 0.5 V is an error. **`rg`** is not divided by `area`, only by `m`.
 - **`tau`** delays the channel current by the filter that `ptf` uses in a bipolar transistor. The guide has no equation for it.
 - **Level 4** has the signs that the guide prints for `lfg2`, `hfg2` and `hfe1`. They are the opposite of those of the JFET, which
   follows ngspice.
@@ -660,7 +661,8 @@ lowers the resistance of the base and, after the gate has turned the MOSFET off,
 - **Sources.** The PSpice Reference Guide of 31 May 2000 leaves out the resistance of the base, the voltage of the emitter junction,
   the multiplication and the temperature. These come from Hefner and Diebolt, IEEE Transactions on Power Electronics 9 (1994),
   and Hefner, IEEE Transactions on Industry Applications 30 (1994). [Agreement](accuracy.md#devices-of-pspice) tells how well it fits.
-- **Breakdown** comes well below the voltage of the junction, 5.34e13 `bvf` / `nb`^0.75 V, because the base is open. Beyond it, an
+- **Breakdown** comes well below the voltage of the junction, 5.34e13 `bvf` / `nb`^0.75 V, because the base is open, and lower still
+  when the depletion layer reaches through a base that is thin (`wb`) or lightly doped (`nb`). Beyond it, an
   operating point needs a resistance in series; one straight from a voltage source may not be found.
 - **`cgs`** counts for `area` less `agd`, which fits the example of the paper.
 - **Charge.** Where the guide gives a capacitance that depends on the stored charge, the charge here is a function of both, so that no

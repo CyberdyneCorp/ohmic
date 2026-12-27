@@ -175,15 +175,18 @@ compared with it. Two levels of the GaAs transistor have a counterpart in ngspic
 with the signs and defaults of that. On 250 random cards each, at 27 °C and without series resistances, drain currents and the
 capacitance of the gate agree within 5e-9. The other levels were checked against the printed equations, over temperature, too.
 
-The IGBT with the default parameters was held against the figures of Hefner and Diebolt (1994), whose device these parameters describe:
+The IGBT with the default parameters of the guide was held against the figures of Hefner and Diebolt (1994), whose device is much like it:
 
 | | Published model | Ohmic |
 | --- | --- | --- |
 | Current at 10 V, gate at 6, 7, 8 and 9 V | 1.6, 3.6, 6.2, 9.1 A | 1.34, 3.24, 5.59, 8.35 A |
+| The same with `vt=4.5` in place of 4.7 V | 1.6, 3.6, 6.2, 9.1 A | 1.68, 3.68, 6.11, 8.94 A |
 | Peak voltage when 10 A turn off behind 80 uH, 0.1, 1, 2 and 3 kΩ at the gate | 402, 392, 372, 352 V | 392, 388, 372, 353 V |
 
-The published values are read from print. The currents are 8 to 16 % lower here; the paper counts effects for which the PSpice guide has no
-parameters. Steady gain, time constant of the tail and blocking capacitances follow the closed forms within 1 %.
+The published values are read from print. The currents are 8 to 16 % lower here, as much as a threshold 0.2 V lower would make up for. The
+table of parameters in the paper has 5.0 V, which fits its figure even less, so the two cannot be compared more closely. The paper also counts
+the scattering between carriers and their charge in the depletion layer, for which the PSpice guide has no parameters. Solving the published
+equations with and without these two gives 0.4 to 3 % more current at these points. Steady gain, time constant of the tail and blocking capacitances follow the closed forms within 1 %.
 
 ## Gate charge
 
