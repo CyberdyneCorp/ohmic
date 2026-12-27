@@ -157,6 +157,9 @@ fn examples_of_transistor_models_give_the_results_they_state() {
         ("quasi_saturation", "epi_low", 16.4845e-3, 1e-5),
         ("quasi_saturation", "plain_high", 95.3471e-3, 1e-5),
         ("quasi_saturation", "epi_high", 66.8483e-3, 1e-5),
+        // By hand: (2000 V - v) / 2 ohm = 1 mA ((v - 0.05 i) / 430 V)^30.
+        ("varistor", "clamp", 704.114, 1e-4),
+        ("varistor", "through", -647.943, 1e-5),
         // 0.5^1.2, and ngspice: 609.731 ps and 620.338 ps.
         ("power_law_inverter", "share", 0.435_275, 1e-5),
         ("power_law_inverter", "tphl", 609.731e-12, 1e-4),

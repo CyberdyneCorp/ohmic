@@ -1,7 +1,7 @@
 /** Netlists become drawings, and those the same netlists again, in the real simulator. */
 
 import { beforeAll, describe, expect, test } from "vitest";
-import type { ElementText, NetlistOutline, SchematicDocument, SimulationResult } from "../../src/contracts";
+import type { ElementText, NetlistDocument, NetlistOutline, SchematicDocument, SimulationResult } from "../../src/contracts";
 import { EXAMPLES } from "../../src/examples/decks";
 import { SCHEMATIC_EXAMPLES } from "../../src/schematic/examples";
 import { drawOutline } from "../../src/schematic/layout";
@@ -18,7 +18,8 @@ beforeAll(async () => {
   wasm = await loadWasm();
 });
 
-const outlineOf = (text: string): NetlistOutline => wasm.outline(request(text));
+type Files = NetlistDocument["files"];
+const outlineOf = (text: string, files: Files = {}): NetlistOutline => wasm.outline(request(text, { files }));
 
 /** What an element says, whatever the order of its options and the spaces. */
 function meaning({ name, pieces, nodes, model }: ElementText): string {
@@ -49,17 +50,18 @@ interface Options {
   old?: SchematicDocument;
   /** Random circuits may be nonsense, such as a source with both ends together. */
   isRandom?: boolean;
+  files?: Files;
 }
 
 /** Draws a netlist and returns the netlist of the drawing. */
-function thereAndBack(text: string, { old, isRandom = false }: Options = {}): string {
-  const before = outlineOf(text);
+function thereAndBack(text: string, { old, isRandom = false, files }: Options = {}): string {
+  const before = outlineOf(text, files);
   expect(before.diagnostics.filter(({ severity }) => severity === "error")).toEqual([]);
   const { document } = drawOutline(before, old);
   expect(withoutIds(parseSchematic(JSON.stringify(document)))).toEqual(withoutIds(document));
   const { text: again, problems } = generateNetlist(document);
   if (!isRandom) expect(problems.filter(({ severity }) => severity === "error")).toEqual([]);
-  const after = outlineOf(again);
+  const after = outlineOf(again, files);
   expect(after.title).toBe(before.title);
   expect(after.elements.map(meaning).sort()).toEqual(before.elements.map(meaning).sort());
   expect(statements(after).sort()).toEqual(statements(before).sort());
@@ -94,12 +96,12 @@ function compare(before: SimulationResult, after: SimulationResult): void {
   });
 }
 
-const PAGE_DECKS = EXAMPLES.flatMap(([, entries]) => entries.map(({ path, text }) => [path, text] as const));
+const PAGE_DECKS = EXAMPLES.flatMap(([, entries]) => entries.map(({ path, netlist }) => [path, netlist] as const));
 
 describe("the examples of the page", () => {
-  test.each(PAGE_DECKS)("%s stays the same circuit", { timeout: 120_000 }, (_, text) => {
-    const again = thereAndBack(text);
-    compare(simulate(text), simulate(again));
+  test.each(PAGE_DECKS)("%s stays the same circuit", { timeout: 120_000 }, (_, { text, files }) => {
+    const again = thereAndBack(text, { files });
+    compare(simulate(text, { files }), simulate(again, { files }));
   });
 });
 
@@ -193,8 +195,8 @@ describe("random circuits", () => {
 });
 
 describe("drawings", () => {
-  test.each(PAGE_DECKS)("nothing covers anything in %s", { timeout: 60_000 }, (_, text) => {
-    const { document } = drawOutline(outlineOf(text));
+  test.each(PAGE_DECKS)("nothing covers anything in %s", { timeout: 60_000 }, (_, { text, files }) => {
+    const { document } = drawOutline(outlineOf(text, files));
     expect(findCollisions(document).map(({ names }) => names.join(" on "))).toEqual([]);
   });
 });

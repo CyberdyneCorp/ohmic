@@ -172,6 +172,35 @@ test("files are opened, dropped and saved", async ({ page }) => {
   expect(await readFile(await download.path(), "utf8")).toBe(DIVIDER);
 });
 
+test("a model in Verilog-A is dropped beside the netlist that names it", async ({ page }) => {
+  await write(page, 'Own model\n.hdl "double.va"\n.model m double\nI1 0 a 1m\nN1 a 0 m r=3k\n.op\n.end\n');
+  const data = await page.evaluateHandle(() => {
+    const lines = [
+      ...['`include "disciplines.vams"', "module double(p, n);", "inout p, n; electrical p, n;"],
+      ...["parameter real r = 1k;", "analog V(p, n) <+ 2 * r * I(p, n);", "endmodule", ""],
+    ];
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([lines.join("\n")], "double.va"));
+    return transfer;
+  });
+  await page.locator(".cm-content").dispatchEvent("drop", { dataTransfer: data });
+  await expect(page.getByRole("tab", { name: "double.va" })).toHaveAttribute("aria-selected", "true");
+  await run(page);
+  await finished(page);
+  await show(page, "Results");
+  await expect(readings(page).getByRole("region", { name: "Operating point" })).toContainText("6.000");
+});
+
+test("an example brings its model in Verilog-A", async ({ page }) => {
+  await openExample(page, "Varistor in Verilog-A");
+  await show(page, "Netlist");
+  await expect(page.getByRole("tab", { name: "varistor.va" })).toBeVisible();
+  await run(page);
+  await finished(page);
+  await show(page, "Results");
+  await expect(readings(page)).toContainText("704.1");
+});
+
 test("results are saved as CSV", async ({ page }) => {
   await write(page, "RC\nV1 a 0 sin(0 1 1k)\nR1 a b 1k\nC1 b 0 1u\n.tran 10u 1m\n.four 1k v(b)\n");
   await run(page);

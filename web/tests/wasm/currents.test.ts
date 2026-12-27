@@ -20,7 +20,8 @@ beforeAll(async () => {
   wasm = await loadWasm();
 });
 
-const drawn = (netlist: string): SchematicDocument => drawOutline(wasm.outline(request(netlist))).document;
+const drawn = (netlist: string, files = {}): SchematicDocument =>
+  drawOutline(wasm.outline(request(netlist, { files }))).document;
 
 /** A probe at every pin, which is a source of 0 V in the netlist. */
 function probed(document: SchematicDocument): SchematicDocument {
@@ -119,11 +120,11 @@ test("every kind of part was measured", () => {
 
 /** Transmission lines and code models, whose currents the simulator does not tell. */
 const SILENT = /^[atou]/i;
-const PAGE_DECKS = EXAMPLES.flatMap(([, entries]) => entries.map(({ path, text }) => [path, text] as const));
+const PAGE_DECKS = EXAMPLES.flatMap(([, entries]) => entries.map(({ path, netlist }) => [path, netlist] as const));
 
-test.each(PAGE_DECKS)("the currents of %s cancel at every net of its drawing", { timeout: 60_000 }, (_, text) => {
-  const circuit = readCircuit(drawn(text));
-  const found = findCurrents(simulate(netlistOf(circuit).text, { currents: true }));
+test.each(PAGE_DECKS)("the currents of %s cancel at every net of its drawing", { timeout: 60_000 }, (_, { text, files }) => {
+  const circuit = readCircuit(drawn(text, files));
+  const found = findCurrents(simulate(netlistOf(circuit).text, { currents: true, files }));
   if ("reason" in found) return expect(text).not.toMatch(/^\.(tran|op)\b/im);
   const live = livePins(circuit);
   const pins = live.map(({ terminals }) => terminals);

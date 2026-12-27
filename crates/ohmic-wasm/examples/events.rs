@@ -1,7 +1,9 @@
 //! Prints every event of a netlist as one line of JSON:
 //! `cargo run -p ohmic-wasm --example events -- examples/rc_step.cir`.
+//! Further arguments are files beside the netlist that it reads.
 //! The tests of the WebAssembly file compare its events with these.
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -24,8 +26,13 @@ impl Host for Printer {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = std::env::args().nth(1).ok_or("expected the path of a netlist")?;
-    let request = Request { netlist: std::fs::read_to_string(path)?, ..Request::default() };
+    let mut paths = std::env::args().skip(1).map(PathBuf::from);
+    let path = paths.next().ok_or("expected the path of a netlist")?;
+    let mut request = Request { netlist: std::fs::read_to_string(path)?, ..Request::default() };
+    for path in paths {
+        let name = path.file_name().ok_or("expected the path of a file")?;
+        request.files.insert(name.to_string_lossy().into_owned(), std::fs::read_to_string(&path)?);
+    }
     simulate(&request, &Printer(Instant::now(), Mutex::new(std::io::stdout())))?;
     Ok(())
 }

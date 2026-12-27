@@ -77,9 +77,9 @@ const shape = (result: SimulationResult) => ({
   })),
 });
 
-test.for(decks())("$name", ({ name, path, text }) => {
-  const found = simulate(text);
-  const right = simulateNatively(path);
+test.for(decks())("$name", ({ name, path, text, files }) => {
+  const found = simulate(text, { files });
+  const right = simulateNatively(path, Object.keys(files));
   expect(shape(found)).toEqual(shape(right));
   found.sets.forEach((set, number) => {
     const other = right.sets[number];
