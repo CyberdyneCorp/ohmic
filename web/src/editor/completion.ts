@@ -205,6 +205,8 @@ const PULL_ARGUMENTS = [
   word("rect", "Real, then imaginary part"),
   assign("fund", "frequency", "The fundamental"),
   assign("harmonics", "count", "The highest harmonic"),
+  assign("points", "count", "Least number of times per period"),
+  assign("iterations", "count", "Limit on the iterations at each impedance"),
   assign("pull", "port", "load or source: the port that is pulled"),
   assign("gamma2", "(magnitude,degrees)", "Reflection coefficient at the second harmonic"),
   assign("gammah", "(magnitude,degrees)", "Reflection coefficient at the other harmonics"),
