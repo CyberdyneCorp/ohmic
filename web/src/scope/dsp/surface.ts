@@ -29,6 +29,9 @@ function slope(at: (offset: number) => number): number {
 
 /** From `a` to `b`, with their slopes. */
 function hermite(a: number, slopeA: number, b: number, slopeB: number, t: number): number {
+  // On a point the other one does not count, even if nothing is known there.
+  if (t === 0) return a;
+  if (t === 1) return b;
   const [rest, both] = [1 - t, t * (1 - t)];
   return a * rest * rest * (1 + 2 * t) + b * t * t * (3 - 2 * t) + both * (slopeA * rest - slopeB * t);
 }

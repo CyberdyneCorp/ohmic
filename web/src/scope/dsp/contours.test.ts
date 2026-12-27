@@ -113,6 +113,50 @@ test("a whole line of missing points is a hole and not a wider cell", () => {
   expect(valueOn(surface, { re: -0.08, im: 0.02 })).toBeCloseTo(match({ re: -0.08, im: 0.02 }), 3);
 });
 
+/** Leaves out some points of a grid, and says what the simulator tells of them. */
+function solved(all: Point[], isSolved: (place: Point) => boolean) {
+  const numbers = all.flatMap((place, i) => (isSolved(place) ? [i + 1] : []));
+  const places = numbers.map((number) => all[number - 1]!);
+  return { places, lattice: latticeOf(places, numbers, all.length - places.length)! };
+}
+const sizeIn = (step: number) => (place: Point) => Math.round(Math.hypot(place.re, place.im) / step);
+
+test("lines without any solution leave holes also where every second one is missing", () => {
+  const all = polarGrid(steps(5, 0, 1), steps(12, 0, 330));
+  const rings = solved(all, (place) => sizeIn(0.25)(place) % 2 === 0);
+  expect(rings.lattice).toMatchObject({ u: { count: 5 }, v: { count: 12 } });
+  expect(emptyPlaces(rings.lattice)).toHaveLength(24);
+  expect(contoursAt(samplesOf(surfaceOf(rings.lattice, Float64Array.from(rings.places, match))), 0.5)).toEqual([]);
+
+  const angle = ({ re, im }: Point) => Math.round(Math.atan2(im, re) / (Math.PI / 6) + 12) % 12;
+  const spokes = solved(all, (place) => sizeIn(0.25)(place) === 0 || angle(place) % 2 === 0);
+  expect(spokes.lattice).toMatchObject({ closed: true, u: { count: 5 }, v: { count: 12 } });
+  expect(emptyPlaces(spokes.lattice)).toHaveLength(24);
+
+  const square = squareGrid(steps(7, -0.6, 0.6), steps(5, -0.4, 0.4));
+  const columns = solved(square, ({ re }) => Math.round(re / 0.2 + 3) % 3 === 0);
+  expect(columns.lattice).toMatchObject({ polar: false, u: { count: 7 }, v: { count: 5 } });
+  expect(emptyPlaces(columns.lattice)).toHaveLength(20);
+});
+
+test("lines without a solution at the end of the grid make it smaller, not finer", () => {
+  const all = polarGrid(steps(3, 0, 1), steps(12, 0, 330));
+  const { places, lattice } = solved(all, (place) => sizeIn(0.5)(place) < 2);
+  expect(lattice).toMatchObject({ u: { count: 2, step: 0.5 }, v: { count: 12 } });
+  const surface = surfaceOf(lattice, Float64Array.from(places, () => 1));
+  expect(valueOn(surface, fromPolar(0.3, 50))).toBe(1);
+});
+
+test("a hole takes nothing from the cells beyond its neighbours", () => {
+  // Above and below the hole, both edges of the next cells belong to them.
+  const all = squareGrid(steps(7, -0.3, 0.3), steps(7, -0.3, 0.3));
+  const { places, lattice } = solved(all, ({ re, im }) => Math.hypot(re, im) > 0.01);
+  const surface = surfaceOf(lattice, Float64Array.from(places, ({ im }) => im));
+  for (const i of [2, 4]) expect(surface.at(i, 3.5)).toBeCloseTo(0.05, 12);
+  const [line] = contoursAt(samplesOf(surface), 0.05).filter(({ x }) => Math.min(...x) < -0.2);
+  expect(Math.max(...line!.x)).toBeCloseTo(-0.1, 9);
+});
+
 test("parts of a circle and of the plane stay parts", () => {
   const sector = polarGrid(steps(4, 0.2, 0.8), steps(7, -60, 60));
   const lattice = latticeOf(sector)!;

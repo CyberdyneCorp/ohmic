@@ -27,6 +27,19 @@ const SAME = 1e-7;
 /** Degrees between neighbours beyond which nothing is known of what lies between them. */
 const WIDEST = 120;
 const MOST_PLACES = 1e6;
+/** Up to this many times closer, lines are looked for that have no point at all. */
+const MOST_FINER = 4;
+
+/** How many times closer the lines are than those with points. */
+interface Finer {
+  u: number;
+  v: number;
+}
+
+function divided<Kind extends Steps & { closed?: boolean }>(steps: Kind, by: number): Kind {
+  const { step, count, closed } = steps;
+  return { ...steps, step: step / by, count: closed ? count * by : (count - 1) * by + 1 };
+}
 
 function distinct(values: number[], same: number): number[] {
   const sorted = [...values].sort((a, b) => a - b);
@@ -70,10 +83,12 @@ function anglesThrough(degrees: number[]): (Steps & { closed: boolean }) | null 
   return null;
 }
 
-function rectangular(places: Point[]): Lattice | null {
-  const u = stepsThrough(distinct(places.map(({ re }) => re), SAME));
-  const v = stepsThrough(distinct(places.map(({ im }) => im), SAME));
-  if (!u || !v || u.count * v.count > MOST_PLACES) return null;
+function rectangular(places: Point[], finer: Finer): Lattice | null {
+  const across = stepsThrough(distinct(places.map(({ re }) => re), SAME));
+  const down = stepsThrough(distinct(places.map(({ im }) => im), SAME));
+  if (!across || !down) return null;
+  const [u, v] = [divided(across, finer.u), divided(down, finer.v)];
+  if (u.count * v.count > MOST_PLACES) return null;
   const points = new Int32Array(u.count * v.count).fill(-1);
   places.forEach(({ re, im }, point) => {
     points[nearest(u, re) * v.count + nearest(v, im)] = point;
@@ -81,12 +96,14 @@ function rectangular(places: Point[]): Lattice | null {
   return { polar: false, u, v, closed: false, points };
 }
 
-function polar(places: Point[]): Lattice | null {
+function polar(places: Point[], finer: Finer): Lattice | null {
   const all = places.map(toPolar);
-  const u = stepsThrough(distinct(all.map(({ magnitude }) => magnitude), SAME));
+  const sizes = stepsThrough(distinct(all.map(({ magnitude }) => magnitude), SAME));
   const around = all.filter(({ magnitude }) => magnitude > SAME);
-  const v = anglesThrough(around.map(({ degrees }) => degrees));
-  if (!u || !v || u.count * v.count > MOST_PLACES || (v.count > 1 && v.step > WIDEST)) return null;
+  const angles = anglesThrough(around.map(({ degrees }) => degrees));
+  if (!sizes || !angles) return null;
+  const [u, v] = [divided(sizes, finer.u), divided(angles, finer.v)];
+  if (u.count * v.count > MOST_PLACES || (v.count > 1 && v.step > WIDEST)) return null;
   const points = new Int32Array(u.count * v.count).fill(-1);
   all.forEach(({ magnitude, degrees }, point) => {
     // The center has every angle.
@@ -104,13 +121,40 @@ function angleFrom({ first, step }: Steps, degrees: number): number {
   return first + (beyond > 360 - OFF * step ? beyond - 360 : beyond);
 }
 
-/** The grid with fewer empty places, or `null` when the points are on none. */
-export function latticeOf(places: Point[]): Lattice | null {
-  const found = [rectangular(places), polar(places)].filter((lattice) => lattice !== null);
-  return found.reduce<Lattice | null>(
-    (best, next) => (best && best.points.length <= next.points.length ? best : next),
-    null,
-  );
+/**
+ * The grid with fewer empty places, or `null` when the points are on none.
+ *
+ * `numbers` are those of the points in the order of the whole grid, `v` fastest, and `failed` tells how many
+ * points are missing. They show lines of the grid on which no point was solved.
+ */
+export function latticeOf(places: Point[], numbers?: ArrayLike<number>, failed = 0): Lattice | null {
+  const [square, round] = [rectangular(places, { u: 1, v: 1 }), polar(places, { u: 1, v: 1 })];
+  const isRound = round !== null && !(square && square.points.length <= round.points.length);
+  const widest = isRound ? round : square;
+  if (!widest || !numbers || failed === 0) return widest;
+  const finer = (u: number, v: number) => (isRound ? polar : rectangular)(places, { u, v });
+  const v = finerAlong(widest, numbers);
+  const start = finer(1, v);
+  const between = numbers[places.length - 1]! - numbers[0]! + 1 - places.length;
+  if (!start || start.u.count === 1 || start.v.count === 1) return start;
+  if (between <= emptyPlaces(start).length) return start;
+  // As many lines as the missing numbers can fill. Those before the first point and after the last one are not
+  // among them, so a corner may be missing from the count.
+  const more = Array.from({ length: MOST_FINER - 1 }, (_, i) => finer(i + 2, v)).filter((lattice) => lattice !== null);
+  const fits = (most: number) => (lattice: Lattice) => emptyPlaces(lattice).length <= most;
+  return more.findLast(fits(between)) ?? more.find(fits(failed)) ?? start;
+}
+
+/** How many steps of the grid lie between points that seem to be neighbours on a line. */
+function finerAlong({ points, v }: Lattice, numbers: ArrayLike<number>): number {
+  let least = Infinity;
+  points.forEach((point, at) => {
+    const next = (at + 1) % v.count === 0 ? -1 : points[at + 1]!;
+    // The center is one point for all angles.
+    if (point < 0 || next < 0 || next === point) return;
+    least = Math.min(least, Math.abs(numbers[next]! - numbers[point]!));
+  });
+  return Number.isFinite(least) ? least : 1;
 }
 
 /** Where a place in steps from the first corner lies on the chart. */

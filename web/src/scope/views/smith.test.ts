@@ -3,7 +3,7 @@ import type { SimulationResult, WaveformSet } from "../../contracts";
 import { loadFixture } from "../../fixtures";
 import { csvOf } from "../export";
 import { tablesOf } from "../model/curves";
-import { chosenQuantities, optimumOf, QUANTITIES, referenceOf, valueAtPlace } from "../model/pull";
+import { chosenQuantities, holesOf, optimumOf, QUANTITIES, referenceOf, valueAtPlace } from "../model/pull";
 import { firstState, type SmithState } from "../model/state";
 import { resultOf, sceneFrom, wave } from "../testing";
 import { resultsOf } from "../ui/results";
@@ -107,6 +107,22 @@ test("points that did not converge have no value around them", async () => {
   expect(readChart(scene, plot, plot.holes[0]!).values).toEqual(["–", "–"]);
 });
 
+test("a source-pull that never asks for the rim still marks what failed", () => {
+  const steps = Array.from({ length: 11 }, (_, i) => (i - 5) / 5);
+  const inside = steps.flatMap((re) => steps.map((im) => [re, im] as const)).filter(([re, im]) => Math.hypot(re, im) < 1 - 1e-9);
+  const isGone = (i: number) => inside[i]![0] === 0.2 && inside[i]![1] === 0.4;
+  const numbers = inside.map((_, i) => i + 1).filter((number) => !isGone(number - 1));
+  const at = (part: 0 | 1) => numbers.map((number) => inside[number - 1]![part]);
+  const scene = sceneFrom(
+    resultOf("loadpull", plain("point", numbers), [
+      plain("re", at(0)),
+      plain("im", at(1)),
+      plain("pout_dbm", at(0)),
+    ]),
+  );
+  expect(holesOf(scene.curve)).toEqual([{ re: expect.closeTo(0.2, 9), im: expect.closeTo(0.4, 9) }]);
+});
+
 /** A load-pull whose power is `1 - |Γ|²` milliwatts, 0 at the rim. */
 function matched(): SimulationResult {
   const ring = (size: number) =>
@@ -129,6 +145,17 @@ test("an open end has its place, no power, and values up to it", () => {
   expect(read).toEqual({ place: ["1.000 ∠ 0.0°", "open (∞)"], values: ["−∞ dBm"] });
   expect(valueAtPlace(scene.curve, POWER!, { re: 0.9, im: 0 })).toBeCloseTo(10 * Math.log10(0.19), 6);
   expect(readChart(scene, plot, { re: 1.05, im: 0 }).values).toEqual(["–"]);
+});
+
+test("rings without any solution are holes, also before the table of the best places is there", () => {
+  const all = matched();
+  const [set] = all.sets;
+  // Rings of 0.25 and 0.75: the points 2 to 13 and 26 to 37.
+  const isKept = (_: number, i: number) => i === 0 || Math.floor((i - 1) / 12) % 2 === 1;
+  const waves = set!.waves.map((wave) => ({ ...wave, real: wave.real.filter(isKept) }));
+  const scene = sceneFrom(resultOf("loadpull", { ...set!.scale!, real: set!.scale!.real.filter(isKept) }, waves));
+  expect(holesOf(scene.curve)).toHaveLength(24);
+  expect(valueAtPlace(scene.curve, POWER!, { re: 0.3, im: 0.1 })).toBeNaN();
 });
 
 test("a single load is a chart with one point", () => {

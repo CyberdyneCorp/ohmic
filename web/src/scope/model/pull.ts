@@ -64,20 +64,31 @@ export function placesOf(curve: Curve): Point[] {
   });
 }
 
-const gridOf = (curve: Curve): Lattice | null => curve.once("lattice", () => latticeOf(placesOf(curve)));
+/** How many points have no solution, also while the table that tells it is still missing. */
+export function failuresOf(curve: Curve): number {
+  const { x } = curve;
+  return summary(curve, "failed") ?? (x.length > 0 ? x[x.length - 1]! - x[0]! + 1 - x.length : 0);
+}
+
+function gridOf(curve: Curve): Lattice | null {
+  const failed = failuresOf(curve);
+  return curve.once(`lattice ${failed}`, () => latticeOf(placesOf(curve), curve.x, failed));
+}
 
 /** Places inside the grid for which no solution was found, as far as the grid tells them. */
 export function holesOf(curve: Curve): Point[] {
-  const empty = curve.once("empty places", () => {
+  const failed = failuresOf(curve);
+  return curve.once(`empty places ${failed}`, () => {
     const lattice = gridOf(curve);
-    return lattice ? emptyPlaces(lattice) : [];
+    const empty = lattice ? emptyPlaces(lattice) : [];
+    // A source-pull leaves out the rim. With still more empty places, others were never asked for either.
+    const inside = empty.filter(({ re, im }) => Math.hypot(re, im) < 1 - 1e-9);
+    return [empty, inside].find(({ length }) => length <= failed) ?? [];
   });
-  // With more empty places than failures, some were never asked for, such as the rim in a source-pull.
-  return empty.length <= (summary(curve, "failed") ?? 0) ? empty : [];
 }
 
 function samplesFor(curve: Curve, quantity: Quantity): Samples | null {
-  return curve.once(`samples ${quantity.column}`, () => {
+  return curve.once(`samples ${quantity.column} ${failuresOf(curve)}`, () => {
     const lattice = gridOf(curve);
     const values = shownValues(curve, quantity).map((value) => linear(quantity, value));
     return lattice && samplesOf(surfaceOf(lattice, values));
@@ -103,7 +114,7 @@ export function contoursOf(scene: Scene, quantity: Quantity): { step: number; co
   const samples = samplesFor(curve, quantity);
   if (!samples) return { step, contours: [] };
   const contours = levels.map((level) => {
-    const lines = curve.once(`contour ${quantity.column} ${level}`, () => contoursAt(samples, linear(quantity, level)));
+    const lines = curve.once(`contour ${quantity.column} ${level} ${failuresOf(curve)}`, () => contoursAt(samples, linear(quantity, level)));
     return { level, lines };
   });
   return { step, contours };

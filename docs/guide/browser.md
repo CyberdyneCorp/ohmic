@@ -80,8 +80,10 @@ The results of [`.loadpull`](analyses.md#load-pull) open as a Smith chart around
   drag it on the chart, or turn **Magnitude** and **Angle** with the arrow keys.
 - Between four neighbouring points of the grid the values follow a smooth surface through them, powers and gains in
   watts and not in decibels. It never goes beyond the highest and the lowest solved point, so at a sharp optimum between points it reads less than the table.
-- A point without a solution is a cross, and the cells around it stay empty. So do places between the grid and the rim: a
-  rectangular grid ends there in steps, a polar one up to magnitude 1 does not. A grid with a single magnitude or angle has points but no lines.
+- A point without a solution is a cross, and the cells around it stay empty. Whole lines without a solution at the end of the grid only
+  make it smaller; the text below still counts their points.
+- Places between the grid and the rim stay empty too: a rectangular grid ends there in steps, a polar one up to magnitude 1 does not.
+  A grid with a single magnitude or angle has points but no lines.
 - With `.step`, the contours are those of the measured step. Small symbols show how the best places of the other steps move, and all
   steps have the same levels.
 - PNG saves the chart, and CSV the solved points of the steps on the screen.
