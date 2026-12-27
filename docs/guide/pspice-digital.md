@@ -196,7 +196,7 @@ VREF ref 0 5
 UADC ADC(3) $G_DPWR $G_DGND  in ref 0  conv status over b2 b1 b0  TADC IO
 UDAC DAC(3) $G_DPWR $G_DGND  out ref 0  b2 b1 b0  TDAC IO
 UCLK STIM(1,1) $G_DPWR $G_DGND  conv  IO  0s 0  REPEAT FOREVER  +20ns 1  +30ns 0  ENDREPEAT
-.model TADC UADC(TPCSTY=2n TPSDTY=10n TPDSTY=5n)
+.model TADC UADC(TPSDTY=10n TPDSTY=5n)
 .model TDAC UDAC(TSWTY=3n)
 .model IO UIO()
 .tran 1n 2u
