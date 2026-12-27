@@ -53,8 +53,7 @@ models have code for one simulator only: VBIC 1.3 of the IHP kit uses `$limit` o
   `` `timescale ``, is a warning. Attributes other than `desc`, `units`, `type` and `multiplicity` are ignored, as the
   standard wants.
 
-**Not supported**, each refused by its name: `transition`, `slew`, `absdelay`, `last_crossing`, `ac_stim`, the `zi_`
-filters, the events `cross`, `above`, `timer`, modules inside modules, `genvar` and generated parts, vectors of nodes,
+**Not supported**, each refused by its name: `ac_stim`, the `zi_` filters, the event `absdelta`, modules inside modules, `genvar` and generated parts, vectors of nodes,
 arrays with several dimensions or as arguments, random numbers, files, tables from files, names in other scopes,
 `paramset`, and everything digital.
 
@@ -125,13 +124,62 @@ a list of registers, which saves most of the time for choosing what to do. A pro
 part of that sum. There are separate programs for time steps, points at rest, noise, output variables and messages.
 All are plain data without pointers, so that machine code or a shader could be made of them.
 
-**No memory.** Variables that are read before they are set have their initial value in each evaluation. The checker warns if such a
-variable is set later in the text, and that `final_step` never comes. The body of `initial_step` belongs to the fixed values, but its
-messages come only at the first point.
+**No memory by default.** Variables that no event sets and that are read before they are set have their initial value in each evaluation.
+The checker warns if such a variable is set later in the text, and that `final_step` never comes. The body of an `initial_step` that
+follows from parameters belongs to the fixed values, but its messages come only at the first point. One that reads the solution or the time is
+an event like the others.
 
 **Limits of voltages.** `$limit` keeps the last value in the state of the device. The equations are linearised at the limited value and expressed at
 the real one, as the contract of devices asks. A curved model without `$limit` says so by `is_unlimited`, and the
 engine then takes shorter steps. `limexp` goes on as its tangent beyond an exponent of 80.
+
+## Memory and events
+
+The contract of devices says that evaluation has no side effects, that a device does not integrate, and that the engine owns time.
+All three still hold. What a device remembers are numbers in its own **slots** among the drives of the circuit, beside those of
+the digital part. In the graph a slot is `Source::Memory(k)`, a constant during Newton's method. `Source::Moving` is 1 at points of a transient after
+its start and chooses between `x` and a waveform.
+
+**The compiler** (`trace/memory.rs`) turns each use into slots and equations. `cross`, `above` and `timer` are a flag that says whether the event
+happens now, and a *watch*, a list of values that the device calculates at finished points: the expression, tolerances and enable.
+A kept variable is a slot for its value and a watch for the value after the statements have run. `transition` and `slew` read the straight line of the present
+edge from slots; `slew` finds its end by hidden crossings. `absdelay` has an unknown for its input, and reads its past from a parabola. A
+`first_look` over the model finds the kept variables, because an event late in the text makes a variable kept at its beginning.
+Every point must see each of them, so a condition on the solution around them is an error.
+
+**The device** (`device/recall.rs`) is a `Recall`, a trait of `ohmic-device`. The engine calls it only between points:
+
+| Call | When | Does |
+| --- | --- | --- |
+| `begin`, `settle`, `conclude` | operating point, points of `.dc` | acts on `above` and `initial_step` until nothing changes |
+| `next_corner` | before a step | the next timer, edge or late corner of a delay |
+| `write` | before each attempt at a step | puts the past at that time into the slots |
+| `inspect` | after a solved step | the time of a crossing that lies too far back; the engine takes the step back and ends it there |
+| `accept` | when the step stands | runs the model again with the flags of the events set, stores the results |
+| `resume` | after another analysis has used the slots | restores them |
+
+Only `accept` changes what is remembered, so a rejected step or an iteration cannot leave a trace. Events that cause others are run at the same
+point, each once. `mixed::Events` in the engine joins all recalls with the digital part and takes the earliest corner of all.
+
+**Times.** A crossing is located by a parabola or a line through the last points, and the step ends a little after it. The default
+`time_tol` is 1e-6 of the longest step. Corners closer than 1e-10 of it are one. A timer counts its periods from its start, so many of
+them do not drift. A new value counts from the next point, one such distance later: a jump is a very steep line, not two values at one time.
+
+**Small signals.** `transition` and `slew` have the gain 1, `absdelay` has `exp(-j w t)`, through `dispersion` as the transmission lines. Events do
+not happen, so kept values are constants. That is not true for `.sens` and the periodic analyses: these refuse.
+
+**Hostile models.** 100,000 events without time in between, 100,000 waiting edges in one `transition` and 4 million points in one `absdelay` end the analysis.
+
+**What step 3 needs from this step** (modules with analog and digital parts):
+
+- Analog events are found and located. Digital code that waits for `cross` or `above` must be scheduled in `ohmic-event` at the time of
+  `accept`, in the same delta cycle as the outputs of bridges.
+- The other way, `@(posedge clk)` in an analog block needs an event flag that a digital signal sets. The flag can be a slot as here, and
+  `mixed::Events` must then ask the digital part before the recalls accept a point.
+- An analog block that reads a digital variable reads a slot, like a kept variable, but the digital side writes it. A jump of it must be a corner.
+- Kept variables are numbers. Four-state values that both sides see need a rule for `x` and `z`.
+- Both sides must agree on one order at one time. Now the digital part and each device act once per point, and the second hears of the first at the next one.
+- `absdelta` belongs to that step, as its main use is digital code that samples an analog value.
 
 **Messages.** The engine asks for `remarks` at finished points. Those of `$error` and `$fatal` that follow from parameters refuse the device while
 the netlist is loaded.
@@ -157,6 +205,8 @@ with them the steps that following a model takes, for all new variants of a circ
   all models in that folder. Published models are not in this repository.
 - `src/device/against_reference.rs`: values and derivatives of the programs against `reference`, and derivatives against
   differences, with random parameters, temperatures and voltages.
+- `crates/ohmic-session/tests/verilog_events.rs`: times of crossings, areas of pulses, delays and small signals by hand or against
+  SPICE elements, a comparator, a sampler, a modulator, an oscillator and a phase detector, and what every analysis says.
 - `crates/ohmic-session/tests/verilog.rs`: resistor, capacitor, inductors, diode and MOS level 1 in Verilog-A against the
   built-in ones in every analysis, and what else a netlist can do with models.
 - `cargo run -p ohmic-veriloga --example check -- [-DNAME] file.va` shows what is in a model.
