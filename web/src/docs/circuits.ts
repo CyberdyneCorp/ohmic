@@ -1,9 +1,10 @@
 /** Adds buttons to the netlists of a page. The simulator loads when one of them runs for the first time. */
 
-import type { Circuit as Content } from "../contracts";
+import type { Circuit as Content, NetlistDocument } from "../contracts";
 import { h } from "../dom";
 import { simulatorAddress } from "../site/router";
 import type { Bench } from "./bench";
+import { Editable } from "./editable";
 
 let loading: Promise<Bench> | null = null;
 
@@ -17,42 +18,77 @@ function loadBench(): Promise<Bench> {
 }
 
 export function mountCircuits(page: Document): void {
-  for (const figure of page.querySelectorAll<HTMLElement>("[data-circuit]")) new Circuit(figure);
+  const sources = [...page.querySelectorAll<HTMLElement>("[data-file]")].map((figure) => new Source(figure));
+  for (const figure of page.querySelectorAll<HTMLElement>("[data-circuit]")) {
+    const names = figure.dataset["circuit"]?.split(" ") ?? [];
+    const circuit = new Circuit(figure, sources.filter(({ name }) => names.includes(name)));
+    for (const source of circuit.sources) source.readers.push(circuit);
+  }
+}
+
+/** Ctrl+Enter in a field runs what belongs to it. */
+function onRunKey(figure: HTMLElement, run: () => void): void {
+  figure.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+    event.preventDefault();
+    run();
+  });
+}
+
+/** A file, such as a model in Verilog-A, that netlists of the page read. */
+class Source {
+  readonly name: string;
+  readonly readers: Circuit[] = [];
+  readonly #block: Editable;
+
+  constructor(figure: HTMLElement) {
+    this.name = figure.dataset["file"] ?? "";
+    this.#block = new Editable(figure.querySelector("pre") as HTMLElement);
+    const note = h("p", { class: "circuit-note" }, "Netlists on this page read this file.");
+    figure.append(h("div", { class: "circuit-bar" }, this.#block.button, note));
+    onRunKey(figure, () => this.readers[0]?.start());
+  }
+
+  get text(): string {
+    return this.#block.text;
+  }
+
+  get isChanged(): boolean {
+    return this.#block.isChanged;
+  }
 }
 
 class Circuit {
-  readonly #figure: HTMLElement;
-  readonly #deck: HTMLElement;
+  readonly sources: Source[];
+  readonly #deck: Editable;
   readonly #link: HTMLAnchorElement;
-  /** As the page was written. */
-  readonly #original: { text: string; address: string };
+  /** The address of the circuit as the page was written. */
+  readonly #address: string;
   readonly #run = h("button", { class: "button button-run", type: "button" }, "Run");
-  readonly #edit = h("button", { class: "button", type: "button" }, "Change");
   readonly #note = h("p", { class: "circuit-note", role: "status" });
   readonly #result = h("div", { class: "circuit-result", role: "group", "aria-label": "Result", hidden: true });
-  #field: HTMLTextAreaElement | null = null;
   #isRunning = false;
 
-  constructor(figure: HTMLElement) {
-    this.#figure = figure;
-    this.#deck = figure.querySelector(".deck") as HTMLElement;
+  constructor(figure: HTMLElement, sources: Source[]) {
+    this.sources = sources;
+    this.#deck = new Editable(figure.querySelector(".deck") as HTMLElement);
     this.#link = figure.querySelector("a") as HTMLAnchorElement;
-    this.#original = { text: this.#deck.textContent ?? "", address: this.#link.href };
-    this.#link.before(this.#run, this.#edit);
+    this.#address = this.#link.href;
+    this.#link.before(this.#run, this.#deck.button);
     this.#link.after(this.#note);
     figure.append(this.#result);
     this.#run.addEventListener("click", () => void this.#runOrStop());
-    this.#edit.addEventListener("click", () => this.#editOrRestore());
     this.#link.addEventListener("click", (event) => void this.#open(event));
-    figure.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || this.#isRunning) return;
-      event.preventDefault();
-      void this.#runOrStop();
-    });
+    onRunKey(figure, () => this.start());
   }
 
-  get #text(): string {
-    return this.#field?.value ?? this.#original.text;
+  start(): void {
+    if (!this.#isRunning) void this.#runOrStop();
+  }
+
+  get #netlist(): NetlistDocument {
+    const files = Object.fromEntries(this.sources.map(({ name, text }) => [name, text]));
+    return { text: this.#deck.text, files };
   }
 
   async #runOrStop(): Promise<void> {
@@ -61,7 +97,7 @@ class Circuit {
     try {
       const bench = await loadBench();
       this.#result.hidden = false;
-      await bench.run(this.#text, this.#result);
+      await bench.run(this.#netlist, this.#result);
     } catch {
       this.#result.hidden = false;
       this.#result.replaceChildren(
@@ -79,31 +115,11 @@ class Circuit {
     this.#run.classList.toggle("button-run", !isRunning);
   }
 
-  /** Puts the netlist into a field, or the original one back. */
-  #editOrRestore(): void {
-    if (this.#field) {
-      this.#field.replaceWith(this.#deck);
-      this.#field = null;
-      this.#edit.textContent = "Change";
-      return;
-    }
-    const { text } = this.#original;
-    const label = this.#figure.querySelector(".deck")?.getAttribute("aria-label") ?? "Netlist";
-    this.#field = h("textarea", {
-      ...{ class: "deck deck-field", "aria-label": label, rows: text.split("\n").length },
-      ...{ spellcheck: "false", autocapitalize: "off", autocomplete: "off", wrap: "off" },
-    });
-    this.#field.value = text.replace(/\n$/, "");
-    this.#deck.replaceWith(this.#field);
-    this.#edit.textContent = "Undo changes";
-    this.#field.focus();
-  }
-
   /** The address holds the netlist as written, so a changed one needs its own. */
   async #open(event: MouseEvent): Promise<void> {
     this.#note.textContent = "";
-    if (this.#text.trimEnd() === this.#original.text.trimEnd()) {
-      this.#link.href = this.#original.address;
+    if (![this.#deck, ...this.sources].some(({ isChanged }) => isChanged)) {
+      this.#link.href = this.#address;
       return;
     }
     event.preventDefault();
@@ -119,7 +135,8 @@ class Circuit {
       import("../site/simulator/link"),
       import("../site/simulator/store"),
     ]);
-    const circuit: Content = { kind: "netlist", netlist: { text: `${this.#text}\n`, files: {} } };
+    const { text, files } = this.#netlist;
+    const circuit: Content = { kind: "netlist", netlist: { text: `${text}\n`, files } };
     const packed = await packCircuit(circuit);
     if (packed) return this.#follow({ circuit: packed });
     // Too long for an address. The simulator is on the same server, so it sees what the browser keeps for this page.

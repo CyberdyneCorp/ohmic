@@ -5,6 +5,7 @@
  */
 
 import type { SimulationResult } from "../../src/contracts";
+import { type Files, filesFor, readFiles } from "./files.ts";
 import { DECK, OUTPUT } from "./markdown.ts";
 
 export interface Claim {
@@ -24,6 +25,8 @@ export interface Claim {
 export interface Deck {
   line: number;
   netlist: string;
+  /** The files of the page that the netlist reads. */
+  files: Files;
   /** The lines that the text shows of what the program prints for this netlist. */
   output: string[];
   claims: Claim[];
@@ -42,10 +45,11 @@ const NUMBER =
 /** Every netlist that the documentation marks as complete, with what the text below says about it. */
 export function readDecks(markdown: string): Deck[] {
   const decks: Deck[] = [];
+  const all = readFiles(markdown);
   for (const match of markdown.matchAll(PIECE)) {
     const line = markdown.slice(0, match.index).split("\n").length;
     const { netlist, output, query } = match.groups ?? {};
-    if (netlist !== undefined) decks.push({ line, netlist, output: [], claims: [] });
+    if (netlist !== undefined) decks.push({ line, netlist, files: filesFor(netlist, all), output: [], claims: [] });
     const deck = decks.at(-1);
     if (!deck) throw new Error(`line ${line}: there is no netlist above \`${query ?? OUTPUT}\``);
     if (output !== undefined) deck.output.push(...output.split("\n").filter((line) => line.trim() !== ""));

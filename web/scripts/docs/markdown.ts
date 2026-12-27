@@ -5,6 +5,7 @@ import { slugger } from "../../src/docs/slug.ts";
 import { packCircuit } from "../../src/site/simulator/link.ts";
 import { escape } from "../html.ts";
 import { BASE } from "./address.ts";
+import { type Files, fileName, filesFor, readFiles } from "./files.ts";
 import { codeHtml, isShell, netlistHtml } from "./highlight.ts";
 
 export interface Heading {
@@ -43,8 +44,12 @@ export const DECK = "spice deck";
 /** Marks what the program prints for the netlist above. */
 export const OUTPUT = "text output";
 
-/** Whether the page can run a netlist: scripts need the program, and models their file. */
-export const runsHere = (netlist: string): boolean => !/^\s*\.(control|hdl)\b/im.test(netlist);
+/** Whether the page can run a netlist with these files: scripts need the program, and models their file. */
+export function runsHere(netlist: string, files: Files): boolean {
+  if (/^\s*\.control\b/im.test(netlist)) return false;
+  const models = [...netlist.matchAll(/^\s*\.hdl\s+"?([^"\s]+)/gim)];
+  return models.every(([, name = ""]) => name in files);
+}
 
 /** A token as text without marks. */
 export function plain(token: Token): string {
@@ -82,17 +87,29 @@ function readSections(tokens: Token[], headings: Heading[]): Section[] {
 const NO_SCRIPTS = '<p class="circuit-note">Only the program on your computer runs this netlist, not this page.</p>';
 
 /** A netlist with a link to the simulator. `src/docs/circuits.ts` adds the buttons to run and change it. */
-async function circuitHtml(text: string): Promise<string> {
+async function circuitHtml(text: string, all: Files): Promise<string> {
+  const files = filesFor(text, all);
   const title = escape(text.split("\n", 1)[0] ?? "");
   const netlist = `<pre class="deck" tabindex="0" aria-label="Netlist: ${title}"><code>${netlistHtml(text, true)}</code></pre>`;
-  if (!runsHere(text)) return `<figure class="circuit">${netlist}<div class="circuit-bar">${NO_SCRIPTS}</div></figure>`;
-  const circuit = await packCircuit({ kind: "netlist", netlist: { text: `${text}\n`, files: {} } });
+  if (!runsHere(text, files)) return `<figure class="circuit">${netlist}<div class="circuit-bar">${NO_SCRIPTS}</div></figure>`;
+  const circuit = await packCircuit({ kind: "netlist", netlist: { text: `${text}\n`, files } });
   if (circuit === null) throw new Error(`this netlist is too long for a link: ${title}`);
   const link = `<a class="button" href="${BASE}#/simulator?circuit=${circuit}">Open in the simulator</a>`;
-  return `<figure class="circuit" data-circuit>${netlist}<div class="circuit-bar">${link}</div></figure>`;
+  return `<figure class="circuit" data-circuit="${Object.keys(files).join(" ")}">${netlist}<div class="circuit-bar">${link}</div></figure>`;
+}
+
+/** A file that netlists of the page read. `src/docs/circuits.ts` adds the button to change it. */
+function fileHtml(name: string, text: string, language: string): string {
+  const code = language === "spice" ? netlistHtml(text, false) : codeHtml(text, language);
+  return (
+    `<figure class="circuit" data-file="${name}"><figcaption>${name}</figcaption>` +
+    `<pre class="${language === "spice" ? "deck" : "code"}" tabindex="0" aria-label="File ${name}"><code>${code}</code></pre></figure>`
+  );
 }
 
 function codeBlock(text: string, language: string): string {
+  const file = fileName(language);
+  if (file !== null) return fileHtml(file, text, language.split(" ", 1)[0] ?? "");
   if (language === "spice") {
     return `<pre class="deck" tabindex="0" aria-label="Lines of a netlist"><code>${netlistHtml(text, false)}</code></pre>`;
   }
@@ -134,13 +151,14 @@ export async function render(markdown: string, surroundings: Surroundings): Prom
   const anchor = slugger();
   const headings: Heading[] = [];
   const circuits = new Map<string, string>();
+  const files = readFiles(markdown);
   let tables = 0;
   const parser = new Marked({ gfm: true });
   const tokens = parser.lexer(markdown);
   await Promise.all(
     parser.walkTokens(tokens, async (token) => {
       if (token.type === "text" && !token["tokens"]) token["text"] = keepUnits(token["text"]);
-      if (token.type === "code" && token["lang"] === DECK) circuits.set(token["text"], await circuitHtml(token["text"]));
+      if (token.type === "code" && token["lang"] === DECK) circuits.set(token["text"], await circuitHtml(token["text"], files));
     }),
   );
   parser.use({
