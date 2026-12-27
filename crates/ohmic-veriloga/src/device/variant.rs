@@ -129,7 +129,9 @@ impl Variant {
         };
         let entries = equations.entries.iter().map(|one| entry((one.row, one.column))).collect();
         let memory = MemoryPlan::new(&equations, &pattern, &mut table).map(Box::new);
-        let recalling = trace.outputs.iter().map(|(_, id)| graph.recalls(*id)).collect();
+        // The search takes long for large models, most of which remember nothing.
+        let recalls = |id| memory.is_some() && graph.recalls(id);
+        let recalling = trace.outputs.iter().map(|(_, id)| recalls(*id)).collect();
         let unsettled = trace.unsettled;
         let rows = equations.rows.iter().flat_map(|row| [row.still, row.charge]);
         let shape = if unsettled == Id::ZERO { graph.shape(rows) } else { Shape::Curved };
