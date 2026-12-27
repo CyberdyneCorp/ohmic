@@ -57,6 +57,15 @@ const DECKS: &[(&str, &str)] = &[
     ("simple nmf", "z1 a b c zm\n.model zm nmf"),
     ("full nmf", "z1 a b c zm area=2 m=2\n.model zm nmf vto=-1.3 beta=1m b=0.6 alpha=3 lambda=0.05 rd=20 rs=10 cgs=2p cgd=1p pb=0.8 is=1e-13"),
     ("full pmf", "z1 a b c zm\n.model zm pmf vto=-0.4 beta=1m b=0 lambda=0.02 cgs=2p cgd=1p rs=10"),
+    ("simple gasfet", "b1 a b c bm\n.model bm gasfet"),
+    ("full curtice", "b1 a b c bm area=2 m=2 temp=70\n.model bm gasfet level=1 vto=-1.3 beta=1m alpha=3 lambda=0.05 vbi=0.8 m=0.4 fc=0.6 rd=20 rs=10 rg=5 cgs=2p cgd=1p cds=0.1p is=1e-13 n=1.1 eg=1.3 xti=2 vtotc=-1m betatce=-0.3 trd1=1m trs1=2m trg1=3m"),
+    ("late curtice", "b1 a b c bm\n.model bm gasfet vto=-1.3 beta=1m tau=5p cgs=1p"),
+    ("full statz gasfet", "b1 a b c bm area=2 m=2 temp=70\n.model bm gasfet level=2 vto=-1.3 beta=1m b=0.6 alpha=3 lambda=0.05 vbi=0.8 vdelta=0.3 vmax=0.4 m=0.4 rd=20 rs=10 rg=5 cgs=2p cgd=1p cds=0.1p is=1e-13 n=1.1 eg=1.3 xti=2 vtotc=-1m betatce=-0.3 trd1=1m trs1=2m trg1=3m"),
+    ("full tom", "b1 a b c bm area=2 m=2 temp=70\n.model bm gasfet level=3 vto=-1.3 beta=1m alpha=3 q=2.2 gamma=0.05 delta=0.2 btrk=1m dvt=0.05 dvtt=0.02 vbi=0.8 rd=20 rs=10 rg=5 cgs=2p cgd=1p cds=0.1p is=1e-13 n=1.1 eg=1.3 xti=2 vtotc=-1m betatce=-0.3 trd1=1m trs1=2m trg1=3m"),
+    ("full tom2", "b1 a b c bm area=2 m=2 temp=70\n.model bm gasfet level=5 vto=-0.7 beta=1m alpha=3 q=2.2 gamma=0.05 delta=0.2 ng=1.5 nd=0.2 vbi=0.8 alphatce=0.1 gammatc=1m cgstce=1m cgdtce=2m vbitc=-1m rd=20 rs=10 rg=5 cgs=2p cgd=1p cds=0.1p is=1e-13 n=1.1 eg=1.3 xti=2 vtotc=-1m betatce=-0.3 trd1=1m trs1=2m trg1=3m"),
+    ("full parker gasfet", "b1 a b c bm area=2 m=2 temp=70\n.model bm gasfet level=4 vto=-1.5 beta=1m lambda=0.02 vst=0.06 mvst=0.1 mxi=0.2 xi=5 p=2.2 q=1.9 delta=2 lfgam=0.05 lfg1=0.01 lfg2=0.01 hfgam=0.03 hfeta=0.02 hfe1=0.01 taug=1u taud=1u ibd=1n acgam=0.05 xc=0.2 rd=20 rs=10 rg=5 cgs=2p cgd=1p cds=0.1p is=1e-13 n=1.1 eg=1.3 xti=2 vtotc=-1m betatce=-0.3 trd1=1m trs1=2m trg1=3m"),
+    ("simple igbt", "z1 a b c zm\n.model zm nigbt"),
+    ("low igbt", "z1 a b c zm area=0.2 agd=0.08 m=2 temp=70\n.model zm nigbt vt=0.2 kf=1.3 theta=0.1 vtd=0.5 tau=0.5u wb=80u jsne=1e-12 nb=1e14 bvf=0.02 bvn=3"),
     ("simple nmos", "m1 a b c d mm\n.model mm nmos vto=0.6"),
     ("full nmos", "m1 a b c d mm w=20u l=2u ad=40p as=30p pd=20u ps=15u m=2 temp=80\n.model mm nmos vto=0.7 kp=50u gamma=0.5 phi=0.7 lambda=0.03 rd=30 rs=20 tox=20n cgso=0.2n cgdo=0.3n cgbo=0.1n cj=0.2m cjsw=0.3n js=1u ld=0.1u"),
     ("full pmos", "m1 a b c d mm w=20u l=2u ad=40p as=30p\n.model mm pmos vto=-0.7 gamma=0.5 lambda=0.03 tox=20n nsub=1e16 rsh=10 cbd=0.1p cbs=0.2p cgso=0.2n"),
@@ -278,11 +287,11 @@ fn only_linear_devices_say_that_they_are() {
 
 fn check(name: &str) {
     let circuit = Circuit::new(&text(name));
-    // The resistance of the base, of a drain in quasi-saturation and of a hot
+    // The resistance of the base, also that of an IGBT, of a drain in quasi-saturation and of a hot
     // lead multiplies an unlimited voltage, and so does a smooth switch; their
     // products are not affine. A temperature rise is not held only when it is
     // the first guess, zero, which the bias points often have.
-    let affine = name != "smooth switch"
+    let affine = !["smooth switch", "simple igbt", "low igbt"].contains(&name)
         && !["rb=", "rbi=", "rq=", "rth="].iter().any(|parameter| text(name).contains(parameter));
     let config = ProptestConfig { cases: 300, failure_persistence: None, ..Default::default() };
     proptest!(config, |(first in bias(), second in bias())| {
@@ -313,6 +322,31 @@ fn corners_within_reach_of_a_difference_are_no_mistakes() {
         let mut x = [0.0, 1.0, 0.0, level + 0.5 * STEP, 0.0];
         avoid_jumps(&circuit, &mut x);
         derivatives_match(&circuit, &x).unwrap();
+    }
+}
+
+/// The random points above seldom reach the voltages at which an IGBT works.
+#[test]
+fn derivatives_of_an_igbt_at_work() {
+    for (celsius, model) in [(27.0, ""), (125.0, "bvf=0.4"), (-40.0, "tau=0.3u jsne=1e-12")] {
+        let circuit = Circuit::at(&format!("z1 a b 0 zm\n.model zm nigbt {model}"), celsius);
+        let places = ["a", "b", "z1#emitter", "z1#base"].map(|name| circuit.index(name));
+        for [vce, vge, vbe, vds] in [
+            [1.4, 15.0, 1.3, 0.55],
+            [10.0, 9.0, 9.5, 8.8],
+            [300.0, 12.0, 299.0, 298.3],
+            [600.0, 6.0, 599.9, 599.3],
+            [900.0, -5.0, 900.0, 899.7],
+            [3000.0, 0.0, 3000.0, 2999.5],
+            [-20.0, 10.0, -20.0, 0.0],
+        ] {
+            let mut x = vec![0.0; circuit.size()];
+            for (place, value) in places.into_iter().zip([vce, vge, vbe, vds]) {
+                x[place] = value;
+            }
+            derivatives_match(&circuit, &x).unwrap();
+            conserves(&circuit, &x, STATIC).unwrap();
+        }
     }
 }
 
@@ -404,6 +438,15 @@ conformance! {
     simple_nmf: "simple nmf",
     full_nmf: "full nmf",
     full_pmf: "full pmf",
+    simple_gasfet: "simple gasfet",
+    full_curtice: "full curtice",
+    late_curtice: "late curtice",
+    full_statz_gasfet: "full statz gasfet",
+    full_tom: "full tom",
+    full_tom2: "full tom2",
+    full_parker_gasfet: "full parker gasfet",
+    simple_igbt: "simple igbt",
+    low_igbt: "low igbt",
     simple_nmos: "simple nmos",
     full_nmos: "full nmos",
     full_pmos: "full pmos",

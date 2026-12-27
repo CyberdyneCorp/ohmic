@@ -6,9 +6,13 @@
 //!   SPICE*, IEEE Transactions on Microwave Theory and Techniques 45, 1997.
 //! - The *PSpice Reference Guide* of Cadence, which prints the equations of the
 //!   same model (GaAsFET, level 4).
-//! - What the ngspice program computes. The signs of `lfg2`, `hfg2` and `hfe1` and
+//! - What the ngspice program computes for `J`. The signs of `lfg2`, `hfg2` and `hfe1` and
 //!   the defaults of `z` (1) and `hfgam` (`lfgam`) are its own, not those of the
 //!   guide.
+//!
+//! A `B` of `PSpice` with a card of type `gasfet` at level 4 has the signs and
+//! defaults of the guide, a gate resistance, more temperature coefficients and
+//! always the conserving gate charge.
 //!
 //! The drain and the gate act back on the drive with one strength when they change
 //! slowly and with another when they change quickly. Each takes the difference to
@@ -53,8 +57,8 @@ pub(crate) struct Parker {
     /// Initial `vds` and `vgs`.
     initial: [Option<f64>; 2],
     temperature: InstanceTemperature,
-    drain: Series,
-    source: Series,
+    /// Those of drain, source and gate.
+    leads: [Series; 3],
     channel_ends: [Unknown; 2],
     /// `vgs`, `vgd`, their averages at the source end and the drain end, and the
     /// loss of current by heat.
@@ -94,11 +98,12 @@ impl Parker {
         let mut temperature = InstanceTemperature::read(&mut reader)?;
         reader.finish(&[])?;
         temperature.update(&spec.name, options)?;
-        let law = card.at(&spec.name, &temperature, area * multiplier)?;
+        let law = card.at(&spec.name, &temperature, area, multiplier)?;
         let name = &spec.name;
-        let [has_drain, has_source, relaxes, heat_relaxes] = card.parts();
+        let [has_drain, has_source, relaxes, heat_relaxes, has_gate] = card.parts();
         let (drain, inner_drain) = Series::new(layout, name, "drain", drain, has_drain);
         let (source, inner_source) = Series::new(layout, name, "source", source, has_source);
+        let (gate_lead, gate) = Series::new(layout, name, "gate", gate, has_gate);
         let mut unknown = |wanted: bool, suffix: &str| {
             if wanted { layout.internal_node(name, suffix) } else { Unknown::GROUND }
         };
@@ -116,8 +121,7 @@ impl Parker {
             off,
             initial,
             temperature,
-            drain,
-            source,
+            leads: [drain, source, gate_lead],
             channel_ends,
             controls: Controls::new(layout, pairs, card.polarity),
             channel: Flow::new(layout, channel_ends, &pairs),
@@ -126,7 +130,7 @@ impl Parker {
             nodes: Star::reversed(layout, gate, [inner_source, inner_drain]),
             stored: std::array::from_fn(|_| layout.charge(&gates)),
             charges: GateCharges::new(layout),
-            gate_model: options.gate_charge,
+            gate_model: gate_model(&card, options),
             drain_source: Flow::storing(layout, channel_ends, &[channel_ends]),
             law,
             card,
@@ -134,7 +138,7 @@ impl Parker {
     }
 
     fn refresh(&mut self) -> SimResult<()> {
-        self.law = self.card.at(&self.name, &self.temperature, self.area * self.multiplier)?;
+        self.law = self.card.at(&self.name, &self.temperature, self.area, self.multiplier)?;
         Ok(())
     }
 
@@ -230,13 +234,18 @@ impl Parker {
     }
 }
 
+/// The gate charge of a card, which may leave no choice.
+fn gate_model(card: &ParkerCard, options: &Options) -> GateChargeModel {
+    if card.conserves { GateChargeModel::Conserving } else { options.gate_charge }
+}
+
 impl DeviceModel for Parker {
     fn name(&self) -> &str {
         &self.name
     }
 
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
-        self.gate_model = options.gate_charge;
+        self.gate_model = gate_model(&self.card, options);
         self.temperature.update(&self.name, options)?;
         self.refresh()
     }
@@ -251,19 +260,20 @@ impl DeviceModel for Parker {
         );
         self.stamp_channel(out, &bias);
         self.stamp_gate(cx, out, &bias);
-        self.drain.stamp(cx, out, self.law.drain_conductance);
-        self.source.stamp(cx, out, self.law.source_conductance);
+        for (lead, siemens) in self.leads.iter().zip(self.law.conductances) {
+            lead.stamp(cx, out, siemens);
+        }
     }
 
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {
         let channel = self.law.at_rest(self.voltages(cx));
         let thermal = self.temperature.thermal_noise();
         let mut list = NoiseList::new(&self.name, out);
-        if let Some(ends) = self.drain.ends() {
-            list.white("thermal_rd", ends, thermal * self.law.drain_conductance);
-        }
-        if let Some(ends) = self.source.ends() {
-            list.white("thermal_rs", ends, thermal * self.law.source_conductance);
+        let leads = ["thermal_rd", "thermal_rs", "thermal_rg"].into_iter().zip(&self.leads);
+        for ((mechanism, lead), siemens) in leads.zip(self.law.conductances) {
+            if let Some(ends) = lead.ends() {
+                list.white(mechanism, ends, thermal * siemens);
+            }
         }
         let gm = channel.slope[SOURCE] + channel.slope[DRAIN];
         list.white("thermal_channel", self.channel_ends, thermal * 2.0 / 3.0 * gm.abs());

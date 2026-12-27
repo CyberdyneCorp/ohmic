@@ -1,4 +1,5 @@
-//! The delay of the transport current of a bipolar transistor.
+//! The delay of the transport current of a bipolar transistor, and of the
+//! channel current of a GaAs transistor.
 
 use ohmic_base::{MatrixSlot, Unknown};
 use ohmic_device::{EvalContext, Layout, Stamps};

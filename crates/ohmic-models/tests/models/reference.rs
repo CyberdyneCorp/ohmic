@@ -99,6 +99,59 @@ fn compare(deck: &str, tolerance: f64) {
     assert!(worst > 0.0, "the deck compared nothing");
 }
 
+/// The GaAs transistor `B` of PSpice has no counterpart in ngspice, but level 2 has
+/// the equations of its `Z` and level 4 those of its `J` of level 2. So the values
+/// of these hold for it, too, where the parameters mean the same.
+#[test]
+fn a_gasfet_is_the_mesfet_or_the_parker_transistor_of_ngspice() {
+    let statz = include_str!("decks/mesfet.cir")
+        .replace("\nz1 ", "\nb1 ")
+        .replace("\nz2 ", "\nb2 ")
+        .replace("mn nmf ", "mn gasfet level=2 ")
+        .replace(" pb=0.8", " vbi=0.8")
+        .replace("mo nmf", "mo gasfet level=2 vto=-2 beta=2.5m");
+    // A `Z` of ngspice ignores the temperature. The parts of the gate charge at drain
+    // and source differ in a small signal, but not their sum.
+    let is_part = |request: &str, probe: &str| request.contains("ac=") && probe.contains("(vd)");
+    compare(&keep(&statz, |r, p| !r.contains("temp=") && !is_part(r, p)), TOLERANCE);
+    let parker = include_str!("decks/parker.cir")
+        .replace("j1", "b1")
+        .replace("njf level=2", "gasfet level=4 eg=1.332")
+        .replace("lfg2=0.008", "lfg2=-0.008")
+        .replace("hfg2=0.015", "hfg2=-0.015")
+        .replace("hfe1=0.006", "hfe1=-0.006");
+    // `eg` is by `n = 1.2` here. Behind the lead resistances the parts matter, but
+    // little at a low frequency and without a gate current.
+    let has_part = |request: &str, probe: &str| {
+        request.contains("ac=")
+            && (!request.contains("ac=3e5") || request.contains("vg=0.72") || probe != "im(i(vg))")
+    };
+    compare(&keep(&parker, |r, p| !has_part(r, p)), TOLERANCE);
+}
+
+/// The deck with only the values that `wanted` accepts by request and expression.
+fn keep(deck: &str, wanted: impl Fn(&str, &str) -> bool) -> String {
+    let mut lines = deck.lines();
+    let mut kept = String::new();
+    while let Some(line) = lines.next() {
+        let Some((request, probes)) = line.split_once(" : ").filter(|_| line.starts_with("*?"))
+        else {
+            kept.push_str(line);
+            kept.push('\n');
+            continue;
+        };
+        let values = lines.next().and_then(|line| line.strip_prefix("*= ")).unwrap();
+        let pairs = probes.split_whitespace().zip(values.split_whitespace());
+        let (probes, values): (Vec<_>, Vec<_>) =
+            pairs.filter(|(probe, _)| wanted(request, probe)).unzip();
+        if !probes.is_empty() {
+            let (probes, values) = (probes.join(" "), values.join(" "));
+            kept.push_str(&format!("{request} : {probes}\n*= {values}\n"));
+        }
+    }
+    kept
+}
+
 macro_rules! references {
     ($($name:ident: $tolerance:expr,)*) => {
         $(
