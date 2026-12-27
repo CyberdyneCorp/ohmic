@@ -28,13 +28,14 @@ pub mod layout;
 pub mod model;
 pub mod options;
 pub mod outside;
+mod pull;
 pub mod remark;
 mod response;
 pub mod warning;
 
 pub use circuit::{
     AnalysisSpec, BalanceRequest, Circuit, DcSweep, Drive, FrequencySweep, PeriodicNoiseRequest,
-    PeriodicRequest, Probe, SweepScale, Tone,
+    PeriodicRequest, Probe, SweepScale, Tone, ToneNoiseRequest,
 };
 pub use detached::{Detached, Terminal};
 pub use element::{
@@ -49,6 +50,7 @@ pub use model::{
     Stamps, Tunable, scatter,
 };
 pub use options::{GateChargeModel, Integration, Options};
+pub use pull::{Chart, PullRequest, PulledPort, Reflection, Spread};
 pub use remark::{Remark, RemarkKind};
 pub use response::{FrequencyTable, ResponseFormat};
 pub use warning::BuildWarning;

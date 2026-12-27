@@ -9,19 +9,22 @@ use crate::analog::{self, Block, Output, Terminal};
 use crate::bridge::Sense;
 use crate::catalogue::Connection;
 use crate::cell::{Cell, Law, Row};
+use crate::clock::{self, Duty};
 use crate::law::arithmetic::{Between, Product, Quotient, Selected, Table};
+use crate::law::diode::SimpleDiode;
 use crate::law::dynamic::{
     DelayTime, Differentiator, Integrator, Oscillator, Shape, Store, Tap, Tuning, Winding,
 };
-use crate::law::memory::{Hysteresis, Slew};
-use crate::law::supply::LimitedAmplifier;
+use crate::law::memory::{Earlier, Hysteresis, Slew};
+use crate::law::supply::{LimitedAmplifier, Transconductor};
 use crate::law::switch::Switch;
+use crate::law::variable::{Memristor, Potentiometer};
 use crate::law::zener::Zener;
 use crate::meter;
 use crate::noise::Noise;
 use crate::params::{Reader, device_error};
 use crate::smooth::{Corners, Curve};
-use crate::timer::{Clock, Line, Margin, Phase, Pulse, PulseShape, Square, Timer};
+use crate::timer::{Clock, Line, Margin, Phase, Pulse, PulseShape, Square, Steps, Timer};
 use crate::transfer::{self, Transfer};
 
 const NOWHERE: Sense = Sense { plus: Unknown::GROUND, minus: Unknown::GROUND };
@@ -67,6 +70,21 @@ impl Builder<'_> {
                 let law = Arc::new(Winding { turns: reader.number("num_turns", 1.0)? });
                 self.function(instance, law, 0..2, 0..2)
             }
+            "ota" => self.transconductor(instance, reader),
+            "potentiometer" => {
+                let law = Arc::new(Potentiometer::read(reader)?);
+                self.function(instance, law, 0..3, 0..3)
+            }
+            "sidiode" => {
+                let law = Arc::new(SimpleDiode::read(reader)?);
+                self.function(instance, law, 0..1, 0..1)
+            }
+            "memristor" => self.memristor(instance, reader),
+            "astate" => self.earlier(instance, reader),
+            "pwlts" | "filesource" => self.waves(instance, reader),
+            "table2d" => self.grid(instance, reader, 2),
+            "table3d" => self.grid(instance, reader, 3),
+            "xfer" => self.filter(instance, reader),
             _ => {
                 let law = law(instance, reader)?;
                 let output = instance.ports.len() - 1;
@@ -77,7 +95,7 @@ impl Builder<'_> {
 
     /// Adds a law whose columns are the ports `inputs` and whose rows are the
     /// ports `outputs`.
-    fn function(
+    pub(super) fn function(
         &mut self,
         instance: &CodeInstance,
         law: Arc<dyn Law>,
@@ -133,12 +151,16 @@ impl Builder<'_> {
     }
 
     /// The same for a port that is never open.
-    fn input_of(&mut self, instance: &CodeInstance, port: usize) -> SimResult<Sense> {
+    pub(super) fn input_of(&mut self, instance: &CodeInstance, port: usize) -> SimResult<Sense> {
         Ok(self.input_at(instance, port)?.unwrap_or(NOWHERE))
     }
 
     /// The output at a port that has one connection.
-    fn output_at(&mut self, instance: &CodeInstance, port: usize) -> SimResult<Terminal> {
+    pub(super) fn output_at(
+        &mut self,
+        instance: &CodeInstance,
+        port: usize,
+    ) -> SimResult<Terminal> {
         match instance.ports[port].first() {
             Some(connection) => self.terminal(&instance.name, connection),
             None => Ok(Terminal { ends: [Unknown::GROUND; 2], branch: None }),
@@ -211,6 +233,56 @@ impl Builder<'_> {
         Ok(Row::Output(Output::new(self.layout, terminal)))
     }
 
+    /// `ota` with its noise.
+    fn transconductor(
+        &mut self,
+        instance: &CodeInstance,
+        reader: &mut Reader<'_>,
+    ) -> SimResult<()> {
+        let law = Transconductor::read(reader)?;
+        let (Some(&Connection::Conductance(input)), Some(&Connection::Conductance(output))) =
+            (instance.ports[0].first(), instance.ports[1].first())
+        else {
+            return Ok(());
+        };
+        let name = &instance.name;
+        let noise = Noise::read_transconductor(reader, name, input, output, law.gain)?;
+        self.noises.extend(noise);
+        self.function(instance, Arc::new(law), 0..2, 0..2)
+    }
+
+    /// `memristor`, which has an unknown of its own.
+    fn memristor(&mut self, instance: &CodeInstance, reader: &mut Reader<'_>) -> SimResult<()> {
+        let law = Arc::new(Memristor::read(reader)?);
+        let voltage = self.input_of(instance, 0)?;
+        let place = self.layout.internal_node(&instance.name, "place");
+        self.timers.push(Timer::Margin(Margin::new(place, Memristor::ENDS)));
+        let rows = vec![self.output_row(instance, 0)?, Row::Equation(place)];
+        self.cell(instance, law, vec![voltage, alone(place)], rows, Vec::new());
+        Ok(())
+    }
+
+    /// `astate`.
+    fn earlier(&mut self, instance: &CodeInstance, reader: &mut Reader<'_>) -> SimResult<()> {
+        let steps = reader.number("astate_no", 1.0)?;
+        if ![0.0, 1.0, 2.0, 3.0].contains(&steps) {
+            return reader.error(format!("`astate_no` is 0, 1, 2 or 3, not {steps}"));
+        }
+        let input = self.input_of(instance, 0)?;
+        if steps == 0.0 {
+            let law = analog::Law::Sum { terms: vec![(0.0, 1.0)], out_gain: 1.0, out_offset: 0.0 };
+            let terminal = self.output_at(instance, 1)?;
+            let name = instance.name.clone();
+            self.blocks.push(Block::new(self.layout, name, law, vec![input], terminal));
+            return Ok(());
+        }
+        let slot = self.drive(0.0);
+        self.timers.push(Timer::Steps(Steps::new(input, steps as usize, slot)));
+        let rows = vec![self.output_row(instance, 1)?];
+        self.cell(instance, Arc::new(Earlier), vec![input], rows, vec![slot]);
+        Ok(())
+    }
+
     /// `ilimit`, whose supplies may be open.
     fn amplifier(&mut self, instance: &CodeInstance, reader: &mut Reader<'_>) -> SimResult<()> {
         let supplies = [1, 2].map(|port| !instance.ports[port].is_empty());
@@ -251,7 +323,7 @@ impl Builder<'_> {
     /// `sine`, `triangle` and `square`.
     fn oscillator(&mut self, instance: &CodeInstance, reader: &mut Reader<'_>) -> SimResult<()> {
         let kind = instance.model.kind.as_str();
-        let tuning = Tuning::read(reader)?;
+        let tuning = Tuning::read(reader, [1e3, 2e3])?;
         let (low, high) = levels(reader, -1.0)?;
         let duty = if kind == "sine" { 0.5 } else { reader.number("duty_cycle", 0.5)? };
         if !(duty > 0.0 && duty < 1.0) {
@@ -287,8 +359,44 @@ impl Builder<'_> {
         Ok(())
     }
 
+    /// `d_osc`, whose phase is an unknown, and `d_pwm`.
+    pub(super) fn clock(
+        &mut self,
+        instance: &CodeInstance,
+        reader: &mut Reader<'_>,
+    ) -> SimResult<()> {
+        let input = self.input_of(instance, 0)?;
+        let (phase, duty) = if instance.model.kind == "d_osc" {
+            let duty = reader.number("duty_cycle", 0.5)?;
+            if !(duty > 0.0 && duty < 1.0) {
+                return reader
+                    .error(format!("`duty_cycle` is {duty}, but it must lie between 0 and 1"));
+            }
+            let tuning = Tuning::read(reader, [1e6, 2e6])?;
+            let phase = self.layout.internal_node(&instance.name, "phase");
+            let law = Arc::new(Oscillator { tuning, shape: Shape::None, low: 0.0, high: 1.0 });
+            let columns = vec![input, alone(phase)];
+            self.cell(instance, law, columns, vec![Row::Equation(phase)], Vec::new());
+            (clock::Phase::Integral(alone(phase)), Duty::Fixed(duty))
+        } else {
+            let names = ["cntl_array", "dc_array"];
+            let default = Some([[-1.0, 1.0], [0.0, 1.0]]);
+            let curve = Curve::read(reader, names, default, Corners::Sharp, false)?;
+            let frequency = reader.positive("frequency", 1e6)?;
+            (clock::Phase::Steady(frequency), Duty::Controlled(input, curve))
+        };
+        let degrees = reader.number("init_phase", 0.0)?;
+        let timing = reader.timing(false)?;
+        let Some(Connection::Digital { node, inverted }) = instance.ports[1].first() else {
+            return Ok(());
+        };
+        let driver = self.digital.kernel.add_driver(self.nodes[node], *inverted);
+        self.digital.clocks.push(clock::Clock::new(phase, degrees, duty, driver, timing));
+        Ok(())
+    }
+
     /// An output whose value a timer sets.
-    fn driven_output(
+    pub(super) fn driven_output(
         &mut self,
         instance: &CodeInstance,
         port: usize,

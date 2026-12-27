@@ -9,6 +9,7 @@
 //! lower case. Problems never stop the reading: each becomes a diagnostic with
 //! a code from [`code`], and the statement that has it is left out.
 
+pub mod behavior;
 pub mod card;
 pub mod code;
 pub mod expr;
@@ -18,8 +19,8 @@ pub mod tree;
 
 pub use card::{Card, Cards, split_cards};
 pub use expr::{
-    ComplexProgram, Environment, Expr, Function, Inputs, Memory, Probe, Program, Symbol,
-    TransferFunction,
+    ComplexProgram, Environment, Expr, Function, GrowingLoss, Inputs, Memory, Probe, Program,
+    Symbol, TransferFunction,
 };
 pub use ohmic_base::{Dialect, parse_number};
 pub use statement::{Arg, Command, Definition, Element, Group, Key, Statement, Value, Word};

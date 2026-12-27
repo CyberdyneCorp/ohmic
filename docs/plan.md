@@ -75,7 +75,9 @@ is a new variant; it holds names and no numbers, which would differ from point t
 **Linear solver.** A KLU-style solver of our own, written from the published algorithms. Newton
 solves one pattern thousands of times, so reusing the pivot order matters most. In a rough probe
 on synthetic matrices this was 3 to 300 times faster than `faer` on circuit-like patterns, while
-`faer` won one large mesh. `faer` may be added for that case. A matrix that the solver calls singular although every
+`faer` won one large mesh. `faer` may be added for that case. The order of elimination counts on diagonal pivots. Where the
+values forbid them, as in a mesh of inductors at rest, the factors fill in; at twice the predicted entries the solver also
+tries an order of the columns that suits any pivots, and takes it only if it has fewer entries ([numbers](performance.md#meshes-of-inductors)). A matrix that the solver calls singular although every
 node has a path to ground is added up and factored again with numbers of twice the digits, and so is the residual. The
 same happens if a trial shows that rounding decides a voltage: once per operating point, every 16 matrices of a
 transient, and whenever the frequency has doubled. An answer that changes with the last digit of the device values is
@@ -128,21 +130,48 @@ Rules for the GPU path:
 | **M5 Scripts** | `.control`, 79 core commands, vector functions, `.tf .sens .pz .disto`, PSpice and LTspice dialects | ngspice regression decks run |
 | **M6 Mixed-signal** | Event engine, digital and analog code models | XSPICE example decks match |
 | **M7 Full ngspice list** | C API, periodic noise and quasi-periodic RF, remaining models, CIDER | Parity table has no open row |
+| **M8 Verilog-AMS** | Digital Verilog, modules with analog and digital parts, connect modules, `wreal` | An 8-bit SAR converter of Verilog logic, a Verilog-A comparator and a SPICE capacitor array gives the right codes, also in the browser |
 
 M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2 and
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the Verilog-A compiler, BSIM3, BSIM4 and binning of M3,
-S-parameters, Touchstone files, PSS and HB of M4 and the periodic noise of M7 ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with common
-digital models and the continuous analog code models of M6.
+S-parameters, Touchstone files, PSS, HB and load-pull of M4, with contours on a Smith chart in the browser, and the periodic noise of M7, also with two tones ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with
+71 of the 81 code models of M6. Open are `bidi_bridge`, the microstrip and coupled lines (`tline`, `cpline`, `mlin`, `cpmlin`,
+`msopen`), the models that run other programs (`d_process`, `d_cosim`), `seegen` and `spice2poly`.
 Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
-Parker and Skellern and the transmission lines `T`, `O` and `U` are done; `Y`, `P` and the other levels of `Z`
+Parker and Skellern and the transmission lines `T`, `O`, `Y`, `P` and `U` are done; the other levels of `Z`
 are open. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
+
+**Verilog-AMS (M8, not started).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
+It builds on the Verilog-A compiler of M3, for the syntax and the analog blocks, and on `ohmic-event`, for the time queue and the
+meeting of events and time steps. The steps, each useful on its own:
+
+1. Digital Verilog: four-state values, vectors, `assign`, `always`, `initial`, delays, non-blocking assignments and hierarchy, as a
+   part of a SPICE netlist. Reference: the output of Icarus Verilog.
+2. Events and waveforms in analog blocks: `cross`, `above`, `timer`, `transition`, `slew` and `absdelay`.
+3. Modules with analog and digital parts, disciplines, and connect modules that are inserted where the two meet.
+4. Real numbers on nets: `wreal`, then the real nettypes of SystemVerilog.
+5. VCD files, and buses in the scope and the terminal interface.
+
+The source is the Verilog-AMS Language Reference Manual 2.4 of Accellera with the Verilog standard it extends. Other simulators
+serve for comparison only. The sources of RSpice, which has such a compiler, are not read or copied: its license reserves modified copies.
 
 **Transmission lines.** A line is two linear equations between its voltages and currents. At rest and for small signals their
 factors follow from the telegraph equations at one frequency, through `DeviceModel::dispersion`. In a transient,
 `ohmic-event` keeps the waveforms and sets the factors as drives, like the output of a digital bridge: the device
 still does not integrate, and the engine knows nothing about lines. The model comes from the tables of Laplace transforms
 for the telegraph equations and from recursive convolution with joined pieces of the past, not from the source of ngspice.
-Coupled lines could use the same parts, with one mode for each conductor.
+Coupled lines use the same parts, with one mode for each conductor. Where losses mix the modes, there are equal sections with lumps
+between them (Strang splitting), as many as a comparison with the exact scattering matrix asks for; all sections share the values
+of one kernel. Small signals use that exact matrix, which doubling a very short piece gives, and their noise follows from
+the theorem of Bosma. `.hb` takes the same terms at every product; `.pss` and `.pnoise` refuse lines, as the past of a line is no state
+of finite size. A changed parameter compiles the netlist again, since the memory depends on it. The lines of PSpice and HSPICE become these.
+
+The skin effect is `rs sqrt(s / pi)`. The losses of a dielectric are a sum of relaxations in closed form whose real part is the law
+of the HSPICE manual, so one causal law serves every analysis. Their responses have no closed form: a numerical inverse Laplace
+transform on a parabola through the saddle point (Weideman and Trefethen, Math. Comp. 76, 2007) fills a table of polynomials
+over the logarithm of time, and the recursive convolution stays as it was, so that a step costs the same at any time. What the modes share sits in the lumps
+between the sections, as relaxations with one state each. Single relaxations (`WP`), other functions of `s` in PSpice, and tables or
+S-parameters of a `W` are still errors.
 
 **Classic transistors.** The levels 1 to 3 and 6 differ in the equations of the channel alone, one module each, and share junctions, series
 resistances, gate charge and noise. They were written from the published descriptions and from measurements of the ngspice program. A
@@ -170,12 +199,15 @@ SG13G2 [does so too](guide/pdk.md#ihp-sg13g2), with its models in Verilog-A.
 **Digital devices of PSpice.** The gates, flip-flops and latches `U` [run on the event engine](guide/pspice-digital.md) of the
 XSPICE models, with their own strengths, delays and rules for unknown levels. Where a pin is on an analog node, the
 subcircuit that the I/O model names goes in between, or a simple one of our own. A stimulus is a small program with its
-loops, not a table of edges. They were written from the manuals of 2000.
+loops, not a table of edges. The parts of digital libraries are [expressions, delays from pin to pin and
+limits](guide/pspice-digital.md#parts-of-a-library): each device is one model on the event engine, whose names are resolved when
+the netlist is read. Violated limits are warnings of the analysis; hazards are not followed to other parts. All of this
+was written from the manuals of 2000.
 The PSpice A/D Reference Guide of version 16.5 forbids the use of its contents for like products, so nothing comes from it.
 
 **Dialects.** Netlists for HSPICE, PSpice and LTspice are read as far as the devices exist. A
-[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gap is lines with losses
-in the words of HSPICE and PSpice.
+[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gaps are the
+IGBT `Z` and the GaAs transistor `B` of PSpice.
 Transfer functions become states with charges, scaled by the Newton polygon of the denominator, so that every
 analysis takes them as it takes a capacitor. A factor `exp(-s*T)` is a line without losses between two sources. Other
 functions of `s`, and tables over frequency in `.tran`, would need a convolution with a response that nothing makes causal, and
@@ -224,7 +256,7 @@ About 30 decks moved to the third row because the first message was about someth
 | Reason | Decks |
 | --- | --- |
 | The script simulates nothing. ngspice reports an error for 25 of them, too | 28 |
-| Commands that Ohmic lacks: `osdi_bind`, `pss` (since added), load-pull and others. `circbyline`, `label` and more exist since then | 27 |
+| Commands that Ohmic lacks: `osdi_bind`, `pss` and load-pull (both since added) and others. `circbyline`, `label` and more exist since then | 27 |
 | Digital libraries and nodes that are digital and analog. ngspice refuses 19 of them | 21 |
 | Models that are not defined under their own name, most of them binned BSIM models | 19 |
 | `shell`, which is off by default | 9 |

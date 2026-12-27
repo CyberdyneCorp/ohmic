@@ -129,8 +129,9 @@ Read on: [models in Verilog-A](../guide/verilog-a.md).
 
 ## What Ohmic does not have
 
-Do not search for these, because they are not there: coupled transmission lines, and MOSFET models other than levels 1
-to 3, 6 and 9, BSIM3, BSIM4 and power MOSFETs. The [plan](../plan.md) tells what may come, and
+Do not search for these, because they are not there: transmission lines from measured
+S-parameters or tables over the frequency, and MOSFET models other than levels 1 to 3, 6 and 9, BSIM3, BSIM4 and power
+MOSFETs. The [plan](../plan.md) tells what may come, and
 [differences from ngspice](../guide/differences-from-ngspice.md) has the whole list.
 
 ## How to go on

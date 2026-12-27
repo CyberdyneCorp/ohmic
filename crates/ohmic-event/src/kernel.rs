@@ -18,7 +18,7 @@ use crate::timing::{Switching, Timing};
 
 /// Events closer than this share of the time are simultaneous: sums of the
 /// same delays in a different order differ by rounding.
-const SIMULTANEOUS: f64 = 16.0 * f64::EPSILON;
+pub(crate) const SIMULTANEOUS: f64 = 16.0 * f64::EPSILON;
 
 /// The time `delay` after `now`. It is always later, however small the delay is.
 pub(crate) fn later(now: f64, delay: f64) -> f64 {
@@ -131,6 +131,8 @@ pub(crate) struct Kernel {
     undo: Vec<Undo>,
     /// Nodes that the last call of [`Kernel::step`] changed.
     changed: Vec<usize>,
+    /// Messages about limits that were not kept since the last committed time.
+    violations: Vec<String>,
     /// Storage reused by every instant.
     posts: Vec<Post>,
     levels: Vec<Level>,
@@ -146,6 +148,7 @@ impl Default for Kernel {
             queue: BinaryHeap::new(),
             undo: Vec::new(),
             changed: Vec::new(),
+            violations: Vec::new(),
             posts: Vec::new(),
             levels: Vec::new(),
         }
@@ -227,6 +230,11 @@ impl Kernel {
         &self.changed
     }
 
+    /// Forgets which nodes the last step changed.
+    pub(crate) fn clear_changed(&mut self) {
+        self.changed.clear();
+    }
+
     /// Sets an output at rest.
     pub(crate) fn force(&mut self, driver: usize, state: State) {
         self.drivers[driver].state = self.drivers[driver].wanted(state);
@@ -265,7 +273,8 @@ impl Kernel {
         let mut restless = self.resolve_all();
         // Even against the order of the instances, a change passes one of them
         // per round. More rounds let loops find a state that holds itself.
-        for _ in 0..2 * self.instances.len() + 8 {
+        // A device with many outputs may be such a loop on its own.
+        for _ in 0..2 * self.instances.len().max(self.drivers.len()) + 8 {
             let mut changed = None;
             for index in 0..self.instances.len() {
                 self.evaluate(index, None);
@@ -331,13 +340,15 @@ impl Kernel {
         self.commit();
     }
 
-    /// Makes everything so far permanent.
-    pub(crate) fn commit(&mut self) {
+    /// Makes everything so far permanent. Returns the messages about it.
+    pub(crate) fn commit(&mut self) -> Vec<String> {
         self.undo.clear();
+        std::mem::take(&mut self.violations)
     }
 
     /// Returns to the last [`commit`](Self::commit).
     pub(crate) fn rollback(&mut self) {
+        self.violations.clear();
         while let Some(undo) = self.undo.pop() {
             match undo {
                 Undo::Node(index, state) => self.nodes[index].state = state,
@@ -464,7 +475,8 @@ impl Kernel {
         self.read_inputs(index);
         let instance = &mut self.instances[index];
         let context = Context { time, inputs: &self.levels };
-        instance.model.run(&context, &mut instance.memory, &mut self.posts);
+        let (posts, violations) = (&mut self.posts, &mut self.violations);
+        instance.model.run(&context, &mut instance.memory, posts, violations);
     }
 
     /// Schedules a change that is caused at `now`, unless the driver is

@@ -6,8 +6,10 @@ import { nextStep } from "../dsp/ticks";
 import type { WindowName } from "../dsp/windows";
 import { type Axis, limited, type Range, shareAt, valueAtShare } from "../model/axis";
 import { extent, nameOf, pick, pickOutput, type Scene } from "../model/scene";
+import { chosenQuantities, quantitiesIn } from "../model/pull";
 import type { SpectrumRange, SpectrumScale, State, ViewName } from "../model/state";
 import { horizontalChannel } from "../views/plane";
+import { isPull } from "../views/smith";
 import { timeAxis, triggerOf } from "../views/time";
 import type { Desk } from "./desk";
 import { choice, type Control, group, numberField, toggle } from "./fields";
@@ -29,6 +31,8 @@ export function controlsFor(view: ViewName, desk: Desk): Control[] {
       return [response(desk, true)];
     case "nyquist":
       return [response(desk, false)];
+    case "smith":
+      return [...(isPull(desk.scene()) ? [contours(desk)] : []), ...marker(desk)];
     default:
       return [];
   }
@@ -39,7 +43,7 @@ const channelOptions = (scene: Scene) =>
 
 /** Changes one of the groups of settings in the state. */
 const setter =
-  <Key extends "trigger" | "spectrum" | "spectrogram" | "response">(desk: Desk, key: Key) =>
+  <Key extends "trigger" | "spectrum" | "spectrogram" | "response" | "smith">(desk: Desk, key: Key) =>
   (part: Partial<State[Key]>) =>
     desk.change({ [key]: { ...desk.state()[key], ...part } } as Partial<State>);
 
@@ -335,11 +339,63 @@ function response(desk: Desk, bode: boolean): Control {
   ]);
 }
 
+function contours(desk: Desk): Control {
+  const set = setter(desk, "smith");
+  const now = () => desk.state().smith;
+  const quantities = quantitiesIn(desk.scene().table).map(({ column, title }) => [column, title] as const);
+  const chosen = (index: 0 | 1) => chosenQuantities(desk.scene())[index]?.column ?? "";
+  const steps = (key: "decibel" | "percent", label: string, unit: string, sizes: number[]) =>
+    choice({
+      label,
+      options: [["", "Automatic"], ...numbers(sizes, (size) => `${size} ${unit}`)] as [string, string][],
+      get: () => String(now().steps[key] ?? ""),
+      set: (size) => set({ steps: { ...now().steps, [key]: size === "" ? null : Number(size) } }),
+    });
+  return group("Contours", [
+    choice({ label: "Solid lines", options: quantities, get: () => chosen(0), set: (first) => set({ first }) }),
+    choice({
+      label: "Dashed lines",
+      options: [["", "None"], ...quantities] as [string, string][],
+      get: () => chosen(1),
+      set: (second) => set({ second }),
+    }),
+    steps("decibel", "Decibel steps", "dB", [0.1, 0.2, 0.5, 1, 2, 3, 5, 10]),
+    steps("percent", "Percent steps", "%", [0.5, 1, 2, 5, 10, 20]),
+    toggle({ text: "Points", get: () => now().points, set: (points) => set({ points }) }),
+  ]);
+}
+
+/** Moves the marker by hundredths and degrees, for keys and fine places. */
+function marker(desk: Desk): Control[] {
+  const set = setter(desk, "smith");
+  const now = () => desk.state().smith.marker ?? { magnitude: 0, degrees: 0 };
+  if (!desk.state().smith.marker) return [];
+  const magnitude = knob({
+    label: "Magnitude",
+    turn(direction) {
+      const next = Math.round(100 * now().magnitude + direction) / 100;
+      set({ marker: { ...now(), magnitude: Math.max(0, Math.min(1, next)) } });
+    },
+    value: () => now().magnitude,
+    text: () => now().magnitude.toFixed(3),
+  });
+  const angle = knob({
+    label: "Angle",
+    turn(direction) {
+      const next = Math.round(now().degrees) + direction;
+      set({ marker: { ...now(), degrees: next > 180 ? next - 360 : next <= -180 ? next + 360 : next } });
+    },
+    value: () => now().degrees,
+    text: () => `${now().degrees.toFixed(1)}°`,
+  });
+  return [group("Marker", [magnitude, angle])];
+}
+
 /** Moves the cursors in hundredths of the screen, for keys and fine places. */
 export function cursorControls(desk: Desk): Control[] {
   const { view } = desk.scene();
   const now = () => desk.state().cursors[view];
-  if (!now() || view === "xy" || view === "nyquist") return [];
+  if (!now() || ["xy", "nyquist", "smith"].includes(view)) return [];
   const cursor = (index: 0 | 1) =>
     knob({
       label: `Cursor ${"AB"[index]}`,

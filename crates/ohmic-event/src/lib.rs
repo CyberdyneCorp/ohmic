@@ -8,11 +8,15 @@
 //! - `kernel` has the event queue. It can undo everything after the last
 //!   accepted time, because the engine may reject the step that led there.
 //! - `model` has the digital devices, `bridge` the way from and to the analog
-//!   part.
+//!   part, `quantizer` a converter with several bits, and `clock` the digital
+//!   oscillators with an analog control.
+//! - `reals` has the nodes with real numbers instead of levels.
 //! - `primitive` has the digital devices `U` of `PSpice`, which use the same
 //!   kernel.
-//! - `analog` and `transfer` have the simplest analog models. `cell` evaluates
-//!   all others from the formulas in `law`, with the curves in `smooth`.
+//! - `analog` and `transfer` have the simplest analog models, `wave` those that
+//!   play a waveform, and `spectrum` the one that is a table over frequency.
+//!   `cell` evaluates all others from the formulas in `law`, with the curves in
+//!   `smooth`.
 //! - `timer` has the analog models that need to know when something happens, and
 //!   joins them with the digital part.
 //! - `telegraph` has the transmission lines, which are not code models but need
@@ -25,6 +29,7 @@ mod bridge;
 mod build;
 mod catalogue;
 mod cell;
+mod clock;
 mod kernel;
 mod law;
 mod logic;
@@ -33,18 +38,24 @@ mod model;
 mod noise;
 mod params;
 mod primitive;
+mod quantizer;
 mod ranges;
+mod reals;
 mod side;
 mod smooth;
+mod spectrum;
 mod telegraph;
 mod timer;
 mod timing;
 mod transfer;
+mod wave;
 
 pub use build::{Built, CodeInstance, ReadFile, SizeOf, Surroundings, build};
 pub use catalogue::{Connection, PortInfo, PortKind, models, ports};
 pub use logic::{Level, State, Strength};
+pub use model::Function;
 pub use primitive::{Action, Command, Comparison, Fault, Rounds, Signal, Stimulus, Time};
+pub use primitive::{Behavior, Check, CheckKind, Path, Phase, Rule, Side, Step, Test, Wire};
 pub use primitive::{
     DelayChoice, DigitalInput, DigitalOptions, DigitalOutput, HALF_WAY, Primitive, Primitives,
     Reference, Shape,

@@ -9,9 +9,12 @@
 //! - `(1 + P) (i1 + i2) = Y (1 - P) / theta (v1 + v2)`
 //!
 //! These have no pole at any frequency, are independent of each other also at
-//! rest and without losses, and stay finite however strong the losses are.
+//! rest and without losses, and stay finite however strong the losses are. Losses
+//! that [grow](super::growth) with the frequency are more terms of `Z` and `Y`.
 
 use num_complex::Complex64;
+
+use super::growth::{self, Growth};
 
 /// Below this `(1 - exp(-theta)) / theta` is found by its series.
 const SMALL: f64 = 0.1;
@@ -25,8 +28,10 @@ pub(super) struct Telegraph {
     pub(super) inductance: f64,
     /// Siemens.
     pub(super) conductance: f64,
-    /// Farads.
+    /// Farads. With losses of the dielectric, those at the highest frequencies.
     pub(super) capacitance: f64,
+    /// Losses that grow with the frequency.
+    pub(super) growth: Growth,
 }
 
 /// The two equations at one frequency. For `v1`, `v2`, `i1` and `i2` with these
@@ -36,7 +41,29 @@ pub(super) type Rows<T> = [[T; 4]; 2];
 impl Telegraph {
     pub(super) fn lossless(impedance: f64, delay: f64) -> Self {
         let (inductance, capacitance) = (impedance * delay, delay / impedance);
-        Self { resistance: 0.0, inductance, conductance: 0.0, capacitance }
+        Self { resistance: 0.0, inductance, conductance: 0.0, capacitance, growth: Growth::NONE }
+    }
+
+    /// One of `sections` equal pieces.
+    pub(super) fn shortened(&self, sections: f64) -> Self {
+        Self {
+            resistance: self.resistance / sections,
+            inductance: self.inductance / sections,
+            conductance: self.conductance / sections,
+            capacitance: self.capacitance / sections,
+            growth: self.growth.scaled(1.0 / sections),
+        }
+    }
+
+    /// Between the capacitance at the highest frequencies, which this type has,
+    /// and the nominal one, which users give.
+    pub(super) fn with_nominal_capacitance(&self) -> Self {
+        Self { capacitance: self.capacitance + self.growth.storage(), ..*self }
+    }
+
+    /// The way back.
+    pub(super) fn from_nominal(nominal: &Self) -> Self {
+        Self { capacitance: nominal.capacitance - nominal.growth.storage(), ..*nominal }
     }
 
     /// Whether the line changes with time.
@@ -46,7 +73,9 @@ impl Telegraph {
 
     /// Whether the response over time is known for this mixture.
     pub(super) const fn is_supported(&self) -> bool {
-        if self.capacitance > 0.0 {
+        if !self.growth.is_none() {
+            self.capacitance > 0.0 && self.inductance > 0.0
+        } else if self.capacitance > 0.0 {
             self.inductance > 0.0 || self.resistance > 0.0
         } else {
             self.inductance == 0.0 && self.resistance > 0.0 && self.conductance > 0.0
@@ -56,7 +85,7 @@ impl Telegraph {
     /// Whether the currents at rest must cancel, with an impedance that has no
     /// limit at rest.
     pub(super) const fn blocks_even_current(&self) -> bool {
-        self.conductance == 0.0 && self.resistance > 0.0
+        self.conductance == 0.0 && (self.resistance > 0.0 || !self.growth.is_none())
     }
 
     /// What the two equations hold while the line comes to rest: the flux by the
@@ -104,8 +133,13 @@ impl Telegraph {
     }
 
     fn modes(&self, omega: f64) -> Modes {
-        let series = Complex64::new(self.resistance, omega * self.inductance);
-        let shunt = Complex64::new(self.conductance, omega * self.capacitance);
+        let mut series = Complex64::new(self.resistance, omega * self.inductance);
+        let mut shunt = Complex64::new(self.conductance, omega * self.capacitance);
+        if !self.growth.is_none() && omega != 0.0 {
+            let s = Complex64::new(0.0, omega);
+            series += self.growth.skin * growth::skin(s);
+            shunt += self.growth.leak * growth::polarization(s, self.growth.cutoff);
+        }
         let theta = series.sqrt() * shunt.sqrt();
         let part = decline(theta);
         Modes { both: 1.0 + (-theta).exp(), series: series * part, shunt: shunt * part }
@@ -132,13 +166,65 @@ fn decline(theta: Complex64) -> Complex64 {
 mod tests {
     use super::*;
 
-    const LINES: [Telegraph; 6] = [
-        Telegraph { resistance: 0.0, inductance: 2.0, conductance: 0.0, capacitance: 0.5 },
-        Telegraph { resistance: 3.0, inductance: 2.0, conductance: 0.0, capacitance: 0.5 },
-        Telegraph { resistance: 3.0, inductance: 2.0, conductance: 0.7, capacitance: 0.5 },
-        Telegraph { resistance: 3.0, inductance: 0.0, conductance: 0.0, capacitance: 0.5 },
-        Telegraph { resistance: 3.0, inductance: 0.0, conductance: 0.7, capacitance: 0.0 },
-        Telegraph { resistance: 1e-6, inductance: 2.0, conductance: 1e-6, capacitance: 0.5 },
+    const GROWTH: Growth = Growth { skin: 0.4, leak: 0.3, cutoff: 2.0 };
+
+    const LINES: [Telegraph; 8] = [
+        Telegraph {
+            resistance: 0.0,
+            inductance: 2.0,
+            conductance: 0.0,
+            capacitance: 0.5,
+            growth: Growth::NONE,
+        },
+        Telegraph {
+            resistance: 3.0,
+            inductance: 2.0,
+            conductance: 0.0,
+            capacitance: 0.5,
+            growth: Growth::NONE,
+        },
+        Telegraph {
+            resistance: 3.0,
+            inductance: 2.0,
+            conductance: 0.7,
+            capacitance: 0.5,
+            growth: Growth::NONE,
+        },
+        Telegraph {
+            resistance: 3.0,
+            inductance: 0.0,
+            conductance: 0.0,
+            capacitance: 0.5,
+            growth: Growth::NONE,
+        },
+        Telegraph {
+            resistance: 3.0,
+            inductance: 0.0,
+            conductance: 0.7,
+            capacitance: 0.0,
+            growth: Growth::NONE,
+        },
+        Telegraph {
+            resistance: 1e-6,
+            inductance: 2.0,
+            conductance: 1e-6,
+            capacitance: 0.5,
+            growth: Growth::NONE,
+        },
+        Telegraph {
+            resistance: 0.0,
+            inductance: 2.0,
+            conductance: 0.0,
+            capacitance: 0.5,
+            growth: GROWTH,
+        },
+        Telegraph {
+            resistance: 3.0,
+            inductance: 2.0,
+            conductance: 0.7,
+            capacitance: 0.5,
+            growth: GROWTH,
+        },
     ];
 
     /// The equations agree with the usual form `v1 = A v2 - B i2`,
@@ -147,8 +233,15 @@ mod tests {
     fn rows_are_those_of_the_chain_matrix() {
         for line in LINES {
             for omega in [1e-3, 0.1, 1.0, 7.0] {
-                let z = Complex64::new(line.resistance, omega * line.inductance);
-                let y = Complex64::new(line.conductance, omega * line.capacitance);
+                let s = Complex64::new(0.0, omega);
+                let Growth { skin, leak, cutoff } = line.growth;
+                let f = omega / std::f64::consts::TAU;
+                let z = line.resistance
+                    + s * line.inductance
+                    + skin * f.sqrt() * Complex64::new(1.0, 1.0);
+                let y = line.conductance
+                    + s * line.capacitance
+                    + leak * growth::polarization(s, cutoff);
                 let theta = (z * y).sqrt();
                 let (a, sine) = (theta.cosh(), theta.sinh() / theta);
                 for (v2, i2) in [(1.0, 0.0), (0.0, 1.0), (0.3, -2.0)] {
@@ -169,8 +262,13 @@ mod tests {
 
     #[test]
     fn strong_losses_leave_two_separate_ends() {
-        let line =
-            Telegraph { resistance: 1e9, inductance: 0.0, conductance: 0.0, capacitance: 1e9 };
+        let line = Telegraph {
+            resistance: 1e9,
+            inductance: 0.0,
+            conductance: 0.0,
+            capacitance: 1e9,
+            growth: Growth::NONE,
+        };
         let [odd, even] = line.rows(1.0);
         let impedance = Complex64::new(0.0, 1.0).sqrt().inv();
         assert!((odd[0] - 1.0).norm() < 1e-12 && (odd[2] + impedance).norm() < 1e-12);

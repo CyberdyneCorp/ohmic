@@ -116,6 +116,7 @@ pub(crate) fn read(request: &Request) -> Result<Read, String> {
         instances: elements,
         step_values: sweep_points.saturating_mul(4),
         models: ModelLimits { values: MODEL_VALUES, ..ModelLimits::default() },
+        repeated_bytes: 1 << 25,
     };
     let terminal_currents = request.currents;
     let context =
@@ -247,10 +248,10 @@ fn describe(plan: &Plan, report: &mut CheckReport) {
     report.points = plan.points.len();
     report.requested = deck.saves.iter().map(|save| save.signal.clone()).collect();
     // The first unknown is ground.
-    let unknowns = deck.circuit.topology.unknowns.iter().skip(1);
+    let unknowns = deck.circuit.topology.shown().iter().skip(1);
     let signal = |kind, name| match kind {
         UnknownKind::Current => format!("i({name})"),
-        UnknownKind::Voltage | UnknownKind::Digital => format!("v({name})"),
+        _ => format!("v({name})"),
     };
     report.signals = unknowns.map(|info| signal(info.kind, &info.name)).collect();
 }

@@ -1,6 +1,7 @@
 //! Reads the netlist with its includes and library sections.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use ohmic_syntax::{Card, split_cards};
 use crate::SourceFile;
 use crate::alter::{Block, Place};
 use crate::code;
-use crate::context::{LoadContext, MAX_BYTES};
+use crate::context::{LoadContext, LoadLimits, MAX_BYTES};
 use crate::outside::ModelFile;
 use crate::report::Reports;
 use crate::verilog;
@@ -41,6 +42,37 @@ pub(crate) struct Sources {
     pub(crate) dialect: Dialect,
 }
 
+/// Counts how much code models read again and again. One file can have many
+/// names, so its contents tell whether it is known.
+pub(crate) struct Repeats {
+    known: HashSet<u64>,
+    bytes: usize,
+    limit: usize,
+}
+
+impl Repeats {
+    pub(crate) fn new(limits: LoadLimits) -> Self {
+        Self { known: HashSet::new(), bytes: 0, limit: limits.repeated_bytes }
+    }
+
+    /// Returns the text of a file, unless there have been too many.
+    pub(crate) fn count(&mut self, text: String) -> Result<String, String> {
+        let mut hasher = DefaultHasher::new();
+        text.hash(&mut hasher);
+        if !self.known.insert(hasher.finish()) {
+            self.bytes = self.bytes.saturating_add(text.len());
+        }
+        if self.bytes <= self.limit {
+            return Ok(text);
+        }
+        Err(format!(
+            "code models read the same files too often; beyond the first time that may be {} bytes \
+             in all",
+            self.limit
+        ))
+    }
+}
+
 impl Sources {
     /// The statements in order.
     pub(crate) fn cards(&self) -> impl Iterator<Item = &Card> {
@@ -65,12 +97,12 @@ impl Sources {
 
     /// Reads a file that is named relative to the folder of the main netlist.
     pub(crate) fn read_beside(&self, name: &str) -> Result<String, String> {
-        let folder = self.files.first().and_then(|main| main.path.parent());
-        let path = folder.unwrap_or(Path::new("")).join(name);
-        let files = &self.context.files;
-        let bytes = files.locate(&path).and_then(|identity| files.read(&identity));
-        let text = bytes.map_err(|error| error.to_string())?;
-        String::from_utf8(text).map_err(|_| "it is not valid UTF-8 text".to_owned())
+        self.context.read_text(&self.folder().join(name)).map_err(|error| error.to_string())
+    }
+
+    /// The folder of the main netlist.
+    pub(crate) fn folder(&self) -> &Path {
+        self.files.first().and_then(|main| main.path.parent()).unwrap_or(Path::new(""))
     }
 
     /// Adds statements that a script gave, as if they ended the netlist.

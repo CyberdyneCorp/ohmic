@@ -7,11 +7,10 @@ Most netlists for the supported elements and analyses run unchanged. This page l
 These are errors that name the statement, unless noted.
 
 - In [scripts](scripts.md): drawing, text in backquotes, and less common commands.
-- XSPICE code models other than those in [digital parts](mixed-signal.md), such as `astate`, `file_source`, `memristor`,
-  `ota`, `potentiometer`, `pwlts`, `sidiode`, `xfer`, the tables, and all that work with real numbers instead of
-  levels; and an `adc_bridge` with one input and several outputs.
-- Elements `Y` and `P` ([transmission lines](netlist.md#transmission-lines), of which `T`, `O` and `U` work).
-- `alter` and `.sens` by the parameters of `T` and `O`. `alter` gives an error, and `.sens` has no column for them.
+- These XSPICE code models: `bidi_bridge`; the lines `tline`, `cpline`, `mlin`, `cpmlin` and `msopen`; `d_process` and
+  `d_cosim`, which run other programs; `seegen`; and `spice2poly`, for which there is `poly` of `E` and `G`.
+  `xfer` works in every analysis but `.tran` and periodic steady states. Ohmic has the [others](mixed-signal.md).
+- `.sens` by the matrices of a coupled line `P`, which gives a warning.
 - `.osdi` and `pre_osdi`, which load compiled models. `.hdl` reads [models in Verilog-A](verilog-a.md) from their source, for
   the same `N` elements.
 - MOSFET levels other than 1 to 3, 6 and 9 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
@@ -20,8 +19,8 @@ These are errors that name the statement, unless noted.
   Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
   be zero.
 - [Transfer functions](netlist.md#transfer-functions) other than ratios of polynomials with a delay.
-- Device quantities such as `@m1[gm]`, and expressions, in the results of `.tf`, `.sens`, `.pz`, `.sp`, `.pss`, `.hb` and
-  `.pnoise`, and expressions of noise results, as in `onoise_spectrum*2`. These give a warning.
+- Device quantities such as `@m1[gm]`, and expressions, in the results of `.tf`, `.sens`, `.pz`, `.sp`, `.pss`, `.hb`,
+  `.pnoise` and `.loadpull`, and expressions of noise results, as in `onoise_spectrum*2`. These give a warning.
 
 ## Stricter
 
@@ -51,7 +50,8 @@ These are errors that name the statement, unless noted.
 | --- | --- | --- |
 | `.pss` | Only in builds with `--enable-pss`, and only for oscillators. Goes on with a transient until the ends of the period nearly meet, and may then report a wrong frequency | Newton's method, also for driven circuits, with an error estimate and [stability](analyses.md#shooting). Amplitudes are complex, not magnitudes. An unknown node is an error |
 | `.hb` | Not in release 47 | [Harmonic balance](analyses.md#periodic-steady-state) for one or two tones and for oscillators |
-| `.pnoise` | Not in release 47 | [Noise around a periodic steady state](analyses.md#noise-around-a-steady-state), and phase noise of oscillators. The form of the statement is that of `.noise` with further settings by name, and not that of another simulator |
+| `.pnoise` | Not in release 47 | [Noise around a periodic steady state](analyses.md#noise-around-a-steady-state), and phase noise of oscillators. The form of the statement is that of `.noise` with further settings by name, and not that of another simulator. With `f2` it covers [two tones](analyses.md#noise-with-two-tones) |
+| `.loadpull` | No such statement | [Load-pull and source-pull](analyses.md#load-pull) by harmonic balance, in a form of its own. The browser draws its [contours](browser.md#contours-of-a-load-pull) |
 | `.param` in a branch of `.if` that is not taken | Still applies | Has no effect |
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
 | `dtemp`, `tc1` and `tc2` on a resistor, capacitor or inductor whose value is an expression | Have no effect | Applied |
@@ -141,10 +141,39 @@ These are errors that name the statement, unless noted.
 | `oneshot`, `square`, `triangle` | Corners lie at the ends of time steps | Corners lie where they belong |
 | `core` with `mode=2` | Needs the table, too | Does not |
 | Code models with a memory | Go on from the state after the previous analysis in the netlist | Start anew in every analysis |
+| `d_osc` and `d_pwm` | Ignore `rise_delay` and `fall_delay`. Start with an unknown level. With a moving control the edges drift: one that belongs at 2.40 us came at 2.08 us | Apply both delays, as the manual says. Start with the level that `init_phase` gives. Edges come where the phase puts them |
+| `d_pwm` with a duty cycle near 0 or 1 | Stays between 0.01 and 0.99 | Goes from 0 to 1, where the output is constant |
+| `d_ram` | Does not write at time zero, shows an unknown state until then, and drives its outputs while it is written even if not selected | Writes, and shows what it holds, from the start. Drives its outputs only when selected |
+| `d_state` that leads to a state without a line | Goes on with zeros | Error |
+| `d_lut` and `d_genlut` with too few entries or other letters | Accepted | Error |
+| `d_fdiv` with a negative `i_count` | 0 | Error |
+| `d_genlut` at `Z` when nothing else drives the node | Shows mostly 0 | Unknown |
+| `adc_bridge` with one input and several outputs | Can skip numbers when the input is fast | Passes through all of them |
+| `real_gain` | Leaves `ic` after twice its delay | After its delay |
+| `real_to_v` | Comes close along a curve | Moves in a straight line within `transition_time` |
+| `table2d`, `table3d` | Derivatives of a smoother curve than the output follows, so `.ac` differs from a small step. A table with 4 x 3 points crashed | Derivatives of the output itself. Tables from 2 x 2 points on |
+| `filesource` | Before the first time the values of the second line, after the last time 0. `amplscale` and `amploffset` are needed | The first and the last values. They are 1 and 0 when not given |
+| `sidiode` with a limit of the current | The slope drops where the bend towards the limit begins, though the manual asks for a smooth one | The slope has no jump |
+| `sidiode` with `epsilon` and no `ilimit` | The current jumps at the end of the bend | No jump |
+| `sidiode` without `roff` | 1 ohm | `ron`, as the manual says |
+| `xfer` with a Touchstone file | Takes all frequencies for hertz | Uses the unit that the file names |
+| `xfer` in `.tran` | Goes on with the gain of the operating point, with a message | Error |
+| `astate` in small-signal analyses | No output | The input |
+| `astate` with 2 or 3 steps | Is 0 in the first steps | Has the value of time zero |
+| `memristor` at `rmin` and `rmax` | Goes slightly beyond | Stops there |
+| `ota` with `rin` or `rout` of zero | No operating point | Error |
 | `d_dff` and `d_dlatch` when set or reset becomes unknown while the other is active | Repeats its output without `rise_delay`, which can bring a change forward | Nothing changes |
 | `O` with `g` beside `c` | Error | Simulated |
 | Noise of `O` | None | The thermal noise of `r` and `g` |
 | `ic` of `O` with `uic` | The voltage at each end starts from its own `v` and the current of the other end | The wave that arrives is that of the other end, as in `T` |
+| `Y` and `P` in `.ac` | `Y` acts like its resistance at rest, and `P` has no answer | The exact line |
+| `P` in `.op` | ngspice 47 crashed on a simple deck | Works |
+| Noise of `Y` and `P` | None | The thermal noise of `r` and `g` |
+| Waveforms of `Y` and `P` | An approximation by a few exponentials; [off by up to 0.6 V in 1 V](accuracy.md#transmission-lines) with strong losses | The telegraph equations |
+| `rs`, `gd` and `fgd` of `txl` and `cpl` | Unknown | [Losses that grow with the frequency](netlist.md#losses-that-grow-with-the-frequency) |
+| Return nodes of `Y` and `P` | Ignored | Carry the current back, as in `T` and `O` |
+| `r`, `l` or `g` missing in `txl` and `cpl` | Error | Zero |
+| Currents of `Y` and `P` | `y1#branch1`, `i(p1)` | `i(y1#i1)`, `i(p1#i1_2)` |
 | `.ic` with `uic` on the nodes of a `T` | The line starts at 0 V | The line starts from these voltages |
 | Direct current in a loop of lines without `r` | Shared by `z0` | Shared by `z0 td`, the inductance of each line, as in a loop of inductors. The node voltages agree |
 | Shorted `T` across a voltage source that is not 0 V at rest | A current of about 1e10 A | Error |

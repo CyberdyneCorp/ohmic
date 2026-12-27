@@ -72,7 +72,7 @@ const FILES = new Set([".include", ".inc", ".incl", ".lib", ".endl", ".hdl"]);
 const SIGNAL = /^[vi](m|db|p|r|i)?$/;
 const COMMAND_WORDS = new Set(
   (
-    "dec oct lin list param uic cur vol pol zer pz op dc ac tran noise tf sens sp disto pss hb pnoise all trig targ find " +
+    "dec oct lin list param uic cur vol pol zer pz op dc ac tran noise tf sens sp disto pss hb pnoise loadpull polar rect all trig targ find " +
     "when deriv avg rms integ min max pp min_at max_at at val rise fall cross last from to td"
   ).split(" "),
 );

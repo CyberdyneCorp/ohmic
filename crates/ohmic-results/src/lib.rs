@@ -64,6 +64,11 @@ pub const BALANCE: [&str; 3] = ["hb", "hbtime", "hberror"];
 /// single values such as the totals.
 pub const PERIODIC_NOISE: [&str; 2] = ["pnoise", "pnoiseinfo"];
 
+/// The analysis names of the tables of `.loadpull`: powers, gains, efficiencies
+/// and currents by impedance, and the best values with their impedances, which are
+/// single values.
+pub const LOAD_PULL: [&str; 2] = ["loadpull", "loadpullinfo"];
+
 /// What a column measures, which sets its unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -78,6 +83,8 @@ pub enum Quantity {
     Current,
     /// The level of a digital node: 0, 1, or 0.5 when it is not known.
     Logic,
+    /// The number of a node of the digital part that has no level.
+    Number,
     /// Degrees Celsius.
     Temperature,
     /// Volts or amperes per square root of hertz.
@@ -98,7 +105,7 @@ impl Quantity {
             Self::Current => "A",
             Self::Temperature => "\u{b0}C",
             Self::NoiseDensity => "/\u{221a}Hz",
-            Self::Logic | Self::Other => "",
+            Self::Logic | Self::Number | Self::Other => "",
         }
     }
 }
@@ -138,13 +145,15 @@ pub struct TableInfo {
 impl TableInfo {
     /// Whether the first column is the scale the others depend on. Operating
     /// points, transfer functions, poles and zeros, integrated noise,
-    /// sensitivities at DC, and what summarises a periodic state or its noise, are single points without one.
+    /// sensitivities at DC, and what summarises a periodic state, its noise or a load-pull, are single points without one.
     #[must_use]
     pub fn has_scale(&self) -> bool {
         let Some(first) = self.variables.first() else { return false };
         match self.analysis {
             "op" | "tf" | "pz" | raw::INTEGRATED_NOISE => false,
-            name if [SHOOTING[2], BALANCE[2], PERIODIC_NOISE[1]].contains(&name) => false,
+            name if [SHOOTING[2], BALANCE[2], PERIODIC_NOISE[1], LOAD_PULL[1]].contains(&name) => {
+                false
+            }
             "sens" => first.quantity == Quantity::Frequency,
             _ => true,
         }
@@ -159,6 +168,7 @@ impl TableInfo {
             name if SHOOTING.contains(&name) => SHOOTING[0],
             name if BALANCE.contains(&name) => BALANCE[0],
             name if PERIODIC_NOISE.contains(&name) => PERIODIC_NOISE[0],
+            name if LOAD_PULL.contains(&name) => LOAD_PULL[0],
             name => name,
         }
     }

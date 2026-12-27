@@ -1,5 +1,5 @@
 //! Analog models that need to know when something happens: oscillators with
-//! corners, `oneshot`, `delay` and transmission lines.
+//! corners, `oneshot`, `delay`, `astate` and transmission lines.
 //!
 //! They are an [`EventSide`] like the digital part, because that lets them set
 //! values and end time steps where a corner is.
@@ -8,6 +8,7 @@ mod line;
 mod margin;
 mod oscillator;
 mod pulse;
+mod steps;
 
 use ohmic_base::DriveSlot;
 use ohmic_device::{EventSide, LevelChange, Restless};
@@ -16,6 +17,7 @@ pub(crate) use line::Line;
 pub(crate) use margin::Margin;
 pub(crate) use oscillator::{Phase, Square};
 pub(crate) use pulse::{Clock, Pulse, PulseShape};
+pub(crate) use steps::Steps;
 
 use crate::bridge::Ramp;
 use crate::side::Digital;
@@ -88,6 +90,7 @@ pub(crate) enum Timer {
     Margin(Margin),
     Pulse(Pulse),
     Line(Line),
+    Steps(Steps),
     /// The past of a transmission line.
     Memory(Box<Memory>),
 }
@@ -101,13 +104,14 @@ impl Timer {
             Self::Square(square) => square.begin(),
             Self::Pulse(pulse) => pulse.begin(x),
             Self::Line(line) => line.begin(x),
+            Self::Steps(steps) => steps.begin(x),
             Self::Memory(memory) => memory.begin(x, uic),
         }
     }
 
     fn next_corner(&self, after: f64) -> f64 {
         match self {
-            Self::Phase(_) | Self::Margin(_) => f64::INFINITY,
+            Self::Phase(_) | Self::Margin(_) | Self::Steps(_) => f64::INFINITY,
             Self::Square(square) => square.next_corner(after),
             Self::Pulse(pulse) => pulse.next_corner(after),
             Self::Line(line) => line.next_corner(after),
@@ -121,6 +125,7 @@ impl Timer {
             Self::Square(square) => square.write(time, drives),
             Self::Pulse(pulse) => pulse.write(time, drives),
             Self::Line(line) => line.write(time, drives),
+            Self::Steps(steps) => steps.write(drives),
             Self::Memory(memory) => memory.write(time, drives),
         }
     }
@@ -133,7 +138,7 @@ impl Timer {
             Self::Margin(margin) => margin.inspect(start, time, x),
             Self::Square(square) => square.inspect(start, time, x),
             Self::Pulse(pulse) => pulse.inspect(start, time, x),
-            Self::Line(_) => None,
+            Self::Line(_) | Self::Steps(_) => None,
             Self::Memory(memory) => memory.inspect(time, x),
         }
     }
@@ -146,6 +151,7 @@ impl Timer {
             Self::Square(square) => square.accept(time, x),
             Self::Pulse(pulse) => pulse.accept(start, time, x),
             Self::Line(line) => line.accept(time, x),
+            Self::Steps(steps) => steps.accept(x),
             Self::Memory(memory) => memory.accept(time, x, corner),
         }
         false
@@ -170,6 +176,10 @@ impl Timed {
 }
 
 impl EventSide for Timed {
+    fn is_linear(&self) -> bool {
+        self.digital.is_none() && self.timers.iter().all(|timer| matches!(timer, Timer::Memory(_)))
+    }
+
     fn settle(&mut self, x: &[f64]) -> Result<bool, Restless> {
         self.time = 0.0;
         for timer in &mut self.timers {
@@ -246,6 +256,10 @@ impl EventSide for Timed {
 
     fn changes(&self) -> &[LevelChange] {
         self.digital.as_ref().map_or(&[], Digital::changes)
+    }
+
+    fn violations(&self) -> &[String] {
+        self.digital.as_ref().map_or(&[], Digital::violations)
     }
 
     fn clone_box(&self) -> Box<dyn EventSide> {

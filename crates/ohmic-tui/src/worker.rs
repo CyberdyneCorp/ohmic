@@ -121,11 +121,8 @@ impl Runner {
             let mut watched = Watched::new(stamps(&files));
             while stop.check().is_ok() {
                 std::thread::sleep(WATCH_EVERY);
-                let Some(changed) = watched.look(stamps(&files)) else { continue };
-                let change = FileChange {
-                    netlist: files.first().filter(|_| changed.netlist).and_then(read),
-                    includes: changed.includes,
-                };
+                let text = || files.first().and_then(read);
+                let Some(change) = watched.poll(|| stamps(&files), text) else { continue };
                 if stop.check().is_err() || reporter.send(Event::FileChanged(change)).is_err() {
                     return;
                 }
@@ -161,6 +158,26 @@ struct Changed {
 impl Watched {
     fn new(now: Vec<Stamp>) -> Self {
         Self { reported: now.clone(), last: now }
+    }
+
+    /// Looks at the files and reads the netlist if it changed. A file that is
+    /// written again in the meantime waits for a later look, as what was read
+    /// may be empty or half of it.
+    fn poll(
+        &mut self,
+        stamps: impl Fn() -> Vec<Stamp>,
+        text: impl FnOnce() -> Option<Option<String>>,
+    ) -> Option<FileChange> {
+        let before = self.reported.clone();
+        let changed = self.look(stamps())?;
+        let netlist = if changed.netlist { text() } else { None };
+        let now = stamps();
+        if now != self.last {
+            self.reported = before;
+            self.last = now;
+            return None;
+        }
+        Some(FileChange { netlist, includes: changed.includes })
     }
 
     /// Tells of a change once two looks in a row find the same. Many programs
@@ -266,6 +283,7 @@ impl ResultSink for BatchSink<'_> {
             "hbtime" => " waveforms",
             "hberror" => " errors",
             "pnoiseinfo" => " summary",
+            "loadpullinfo" => " optimum",
             _ => "",
         };
         let label = format!("{}{extra}", self.label);

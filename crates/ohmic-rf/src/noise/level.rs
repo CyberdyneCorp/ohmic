@@ -120,7 +120,7 @@ impl Level {
         let Self { samples, adjoint } = self;
         let circuit = cycle.circuit();
         let (course, drift) = adjoint.phase(samples, &circuit.topology, cancel)?;
-        let slowest = super::slowest(offsets, task.fundamental);
+        let slowest = super::slowest(offsets, [task.fundamental]);
         let errors = phase_errors(samples, &course);
         let at = |&output: &f64| {
             let folding = Folding { output, fundamental: task.fundamental, harmonic: 0, slowest };

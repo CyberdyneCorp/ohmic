@@ -107,19 +107,31 @@ impl Direct {
         let capacitances = transform.coefficients(&linearised.capacitances);
         let (size, times) = (transform.components(), transform.times());
         let omegas = &linearised.harmonics.omegas;
+        let mut dispersion = vec![Complex64::ZERO; circuit.entry_count() * omegas.len()];
+        for (product, entries) in linearised.dispersion.iter().enumerate() {
+            for (place, value) in entries {
+                dispersion[place.entry * omegas.len() + product] += value;
+            }
+        }
         let couplings = Couplings::new(&self.products, |product| transform.place(product));
         self.values.clear();
         for column in 0..circuit.size {
             for component in 0..size {
                 for entry in circuit.column_starts[column]..circuit.column_starts[column + 1] {
+                    let first = self.values.len();
+                    let product = component.div_ceil(2);
+                    let added = dispersion[entry * omegas.len() + product];
                     if let Some(at) = linearised.varying[entry] {
                         let conductance = &conductances[at * times..][..times];
                         let capacitance = &capacitances[at * times..][..times];
                         let block = (conductance, capacitance, &omegas[..]);
                         couplings.push_column(component, block, &mut self.values);
+                        add_own(component, added, &mut self.values[first + own(component).start..]);
                     } else {
-                        let omega = omegas[component.div_ceil(2)];
-                        push_own(component, linearised.means[entry], omega, &mut self.values);
+                        let [current, charge] = linearised.means[entry];
+                        self.values.extend(own(component).map(|_| 0.0));
+                        let value = Complex64::new(current, omegas[product] * charge);
+                        add_own(component, value + added, &mut self.values[first..]);
                     }
                 }
                 let at = column * size + component;
@@ -143,13 +155,19 @@ const fn own(component: usize) -> std::ops::Range<usize> {
     first..first + 2
 }
 
-/// The column of an entry that does not vary.
-fn push_own(component: usize, [current, charge]: [f64; 2], omega: f64, values: &mut Vec<f64>) {
-    let reactive = omega * charge;
+/// Adds a factor of a product to the column of one of its components, whose rows
+/// are the components of the same product.
+fn add_own(component: usize, factor: Complex64, rows: &mut [f64]) {
     match component {
-        0 => values.push(current),
-        real if real % 2 == 1 => values.extend([current, reactive]),
-        _ => values.extend([-reactive, current]),
+        0 => rows[0] += factor.re,
+        real if real % 2 == 1 => {
+            rows[0] += factor.re;
+            rows[1] += factor.im;
+        }
+        _ => {
+            rows[0] -= factor.im;
+            rows[1] += factor.re;
+        }
     }
 }
 

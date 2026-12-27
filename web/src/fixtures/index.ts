@@ -25,6 +25,12 @@ const RESULTS = {
   "transistor-curves": () => import("./transistor-curves.json"),
   /** `.tran` and `.ac` at the three points of a `.step`. */
   "step-sweep": () => import("./step-sweep.json"),
+  /** `.loadpull` of a bipolar amplifier on a rectangular grid, which gives two tables. */
+  "load-pull": () => import("./load-pull.json"),
+  /** `.loadpull` on a polar grid up to the rim, at three steps. Some points did not converge. */
+  "load-pull-steps": () => import("./load-pull-steps.json"),
+  /** `.sp` of a filter with two ports. */
+  ports: () => import("./ports.json"),
   /** Voltage sources that contradict each other. */
   failed: () => import("./failed.json"),
 };

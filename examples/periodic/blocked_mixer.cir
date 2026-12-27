@@ -1,0 +1,31 @@
+Noise figure of a mixer beside a strong signal
+* A bipolar transistor mixes the band at 910 MHz down to 10 MHz with an
+* oscillator of 900 MHz. A strong signal at 940 MHz, the blocker, uses up the
+* bias current and folds more noise onto the output.
+*
+* Expected: the noise figure `nf` rises from 11.5 dB to 16.6 dB with the blocker.
+*
+* Try: ohmic run examples/periodic/blocked_mixer.cir
+* The input is the source `Vs` at the product f1 + 10 MHz, and 290 K the
+* temperature of its resistance `Rs` by definition.
+
+.param blocker=1m
+Vs s 0 sin(0 {blocker} 940meg)
+Rs s x 50
+Cin x b 100p
+Vlo lo 0 sin(0 0.15 900meg)
+Clo lo e 100p
+Re e 0 200
+Vbb bias 0 1.2
+Rbb bias b 2k
+Vcc vcc 0 3
+Q1 c b e mixer
+.model mixer npn(is=1e-16 bf=100 vaf=60 rb=20 re=1 rc=5 cje=0.3p cjc=0.1p tf=8p)
+Rc vcc c 300
+Cc c 0 20p
+
+.pnoise v(c) Vs lin 1 10meg 10meg fund=900meg f2=940meg harmonics=8 harmonics2=5 input=1
+.step param blocker list 1m 30m 100m 200m
+.meas pnoise noise find inoise_spectrum at=10meg
+.meas pnoise nf param='10*log10(noise^2/(4*1.380649e-23*290*50))'
+.end

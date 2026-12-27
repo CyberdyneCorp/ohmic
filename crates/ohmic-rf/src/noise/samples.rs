@@ -29,11 +29,11 @@ pub(super) struct Stage {
 }
 
 /// A noise generator over the period.
-pub(super) struct Generator {
+pub(crate) struct Generator {
     /// The element and the mechanism, such as `q1.shot_base`.
-    pub(super) name: String,
+    pub(crate) name: String,
     /// What it does at each stage. Nothing where it is silent.
-    pub(super) at: Vec<Option<NoiseSource>>,
+    pub(crate) at: Vec<Option<NoiseSource>>,
 }
 
 /// Everything about the circuit on one set of steps.
@@ -109,7 +109,7 @@ impl Look<'_> {
 
 /// Finds the same generator in the lists of all times. Devices leave out those
 /// that are silent. If a name comes up twice in a list, the order tells.
-fn sort(lists: Vec<Vec<NoiseSource>>) -> Vec<Generator> {
+pub(crate) fn sort(lists: Vec<Vec<NoiseSource>>) -> Vec<Generator> {
     let count = lists.len();
     let mut generators: Vec<Generator> = Vec::new();
     let mut known: HashMap<(String, usize), usize> = HashMap::new();
@@ -130,7 +130,7 @@ fn sort(lists: Vec<Vec<NoiseSource>>) -> Vec<Generator> {
 
 /// What reaches the output from a current that flows from one node to another,
 /// given by the transfer from every unknown but ground.
-pub(super) fn transfer(adjoint: &[Complex64], [from, to]: [ohmic_base::Unknown; 2]) -> Complex64 {
+pub(crate) fn transfer(adjoint: &[Complex64], [from, to]: [ohmic_base::Unknown; 2]) -> Complex64 {
     let value = |node: ohmic_base::Unknown| match node.index() {
         0 => Complex64::ZERO,
         at => adjoint[at - 1],

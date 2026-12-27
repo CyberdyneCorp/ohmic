@@ -20,6 +20,7 @@ mod draws;
 mod elaborate;
 mod element;
 mod link;
+mod matrices;
 mod memory;
 mod model;
 pub mod outline;
@@ -47,7 +48,7 @@ use ohmic_syntax::{Tree, parse_blocks};
 pub use changes::Changes;
 pub use context::{LoadContext, LoadLimits, ModelCache, ModelLimits, NetlistFiles};
 use draws::Seed;
-use elaborate::Elaborator;
+use elaborate::{Elaborator, ElementInfo};
 pub use outline::{MainElement, Outline, outline};
 use outside::OutsideModels;
 use report::Reports;
@@ -66,8 +67,8 @@ pub struct Deck {
     /// The compiled circuit.
     pub circuit: Circuit,
     /// How many elements it has, those within subcircuits included. A transfer
-    /// function counts once more for each degree, and a digital device for each
-    /// eight nodes.
+    /// function counts once more for each degree, a digital device for each
+    /// eight nodes, and its expressions for each 64 terms.
     pub elements: usize,
     /// The analyses in the order written.
     pub analyses: Vec<AnalysisSpec>,
@@ -101,6 +102,9 @@ pub struct Deck {
     pub scale: f64,
     /// The full name of the model of every element that has one.
     pub models: HashMap<String, String>,
+    /// The full names of all transmission lines. Their parameters change by
+    /// [`Changes::lines`] and another compilation.
+    pub lines: HashSet<String>,
     /// The elements of the main circuit as statements, without what their
     /// subcircuits contain. [`outline()`] turns them into what a drawing shows.
     pub main: Vec<MainElement>,
@@ -244,9 +248,19 @@ fn elaborate(
     elaborator.scopes.seed = Seed::of_script(changes);
     elaborator.scopes.outside = outside;
     elaborator.scopes.context = sources.context.clone();
+    sources.folder().clone_into(&mut elaborator.scopes.folder);
     elaborator.scopes.dialect = sources.dialect;
     let parameters = elaborator.main(&nodes, overrides);
     Ok((elaborator, parameters))
+}
+
+/// Whether there are elements and no errors.
+fn is_complete(elaborator: &mut Elaborator) -> bool {
+    if elaborator.elements.is_empty() && !elaborator.scopes.reports.has_errors() {
+        let start = Span::new(SourceId(0), 0, 0);
+        elaborator.scopes.error(code::EMPTY_CIRCUIT, "the netlist has no elements", start);
+    }
+    !elaborator.scopes.reports.has_errors()
 }
 
 /// Hands the elements to the device models, unless there were errors.
@@ -255,11 +269,7 @@ fn build(
     sources: &source::Sources,
     parameters: HashMap<String, f64>,
 ) -> Option<Deck> {
-    if elaborator.elements.is_empty() && !elaborator.scopes.reports.has_errors() {
-        let start = Span::new(SourceId(0), 0, 0);
-        elaborator.scopes.error(code::EMPTY_CIRCUIT, "the netlist has no elements", start);
-    }
-    if elaborator.scopes.reports.has_errors() {
+    if !is_complete(elaborator) {
         return None;
     }
     let drafts = std::mem::take(&mut elaborator.drafts);
@@ -267,6 +277,7 @@ fn build(
         drafts.into_iter().map(|draft| (draft.spec, draft.ports)).unzip();
     let main = main_elements(&specs, elaborator);
     let models = model_names(&specs, &elaborator.lines);
+    let lines = lines(elaborator);
     let cards = cards_in_use(&specs);
     let mut layout = elaborator.layout.clone();
     let options = elaborator.options.clone();
@@ -331,9 +342,36 @@ fn build(
         has_noise_sources: elaborator.has_noise_sources,
         scale: elaborator.scale,
         models,
+        lines,
         cards,
         waveforms: std::mem::take(&mut elaborator.written),
     })
+}
+
+/// The names of all lines, those that others contain included. Also says what
+/// `.sens` leaves out.
+fn lines(elaborator: &mut Elaborator) -> HashSet<String> {
+    let is_sensitivity =
+        |analysis: &AnalysisSpec| matches!(analysis, AnalysisSpec::Sensitivity { .. });
+    if elaborator.requests.analyses.iter().any(is_sensitivity) {
+        for line in &elaborator.lines {
+            if matches!(line.law, LineLaw::Coupled(_)) {
+                let message = format!(
+                    "`.sens` has a column for the length of `{}`, but none for its matrices",
+                    line.name
+                );
+                let span = elaborator.elements[&line.name].span;
+                elaborator.scopes.warn(code::INFORMATION_IGNORED, message, span);
+            }
+        }
+    }
+    let of_letter = |(name, info): (&String, &ElementInfo)| {
+        // What a `U` contains has its name before a `#`.
+        let is_line = matches!(info.letter, 't' | 'o' | 'y' | 'p' | 'u') && !name.contains('#');
+        is_line.then(|| name.clone())
+    };
+    let named = elaborator.elements.iter().filter_map(of_letter);
+    named.chain(elaborator.lines.iter().map(|line| line.name.clone())).collect()
 }
 
 fn cards_in_use(specs: &[ElementSpec]) -> HashMap<String, Arc<ModelCard>> {
@@ -344,10 +382,7 @@ fn cards_in_use(specs: &[ElementSpec]) -> HashMap<String, Arc<ModelCard>> {
 /// The name of the model of every element that has one.
 fn model_names(specs: &[ElementSpec], lines: &[LineInstance]) -> HashMap<String, String> {
     let of_spec = |spec: &ElementSpec| Some((spec.name.clone(), spec.model.as_ref()?.name.clone()));
-    let of_line = |line: &LineInstance| match &line.law {
-        LineLaw::Lossy(card) => Some((line.name.clone(), card.name.clone())),
-        LineLaw::Lossless { .. } => None,
-    };
+    let of_line = |line: &LineInstance| Some((line.name.clone(), line.law.card()?.name.clone()));
     specs.iter().filter_map(of_spec).chain(lines.iter().filter_map(of_line)).collect()
 }
 
@@ -370,9 +405,10 @@ fn models_with_types(
     let of_spec = |spec: &ElementSpec| Some((spec.name.clone(), of_card(spec.model.as_ref()?)));
     let of_code = elaborator.code_drafts.iter().map(|draft| &draft.instance);
     let of_code = of_code.map(|instance| (instance.name.clone(), of_card(&instance.model)));
-    let of_line = |line: &LineInstance| match &line.law {
-        LineLaw::Lossy(card) => Some((line.name.clone(), of_card(card))),
-        LineLaw::Lossless { .. } => None,
+    let of_line = |line: &LineInstance| {
+        // A line that gives its values itself has a card of its own name.
+        let card = line.law.card().filter(|card| card.name != line.name)?;
+        Some((line.name.clone(), of_card(card)))
     };
     let of_lines = elaborator.lines.iter().filter_map(of_line);
     specs.iter().filter_map(of_spec).chain(of_code).chain(of_lines).collect()
@@ -423,7 +459,8 @@ fn build_code_models(
     let lines = std::mem::take(&mut elaborator.lines);
     let primitives = elaborator.primitives.take();
     let no_primitives = Primitives::default();
-    let read = |name: &str| sources.read_beside(name);
+    let repeats = RefCell::new(source::Repeats::new(elaborator.scopes.context.limits));
+    let read = |name: &str| repeats.borrow_mut().count(sources.read_beside(name)?);
     let is_meter = |instance: &CodeInstance| matches!(&*instance.model.kind, "cmeter" | "lmeter");
     // What these find may depend on the temperature.
     elaborator.scopes.used_temperature |= instances.iter().any(is_meter);
@@ -444,6 +481,8 @@ fn build_code_models(
         always_at_rest: analyses.iter().all(is_at_rest),
         options: &options,
         read_file: &read,
+        cancel: &elaborator.scopes.context.cancel.clone(),
+        most_cells: elaborator.scopes.context.limits.elements,
         primitives: &primitives,
     };
     match ohmic_event::build(&instances, &lines, layout, surroundings) {
@@ -455,6 +494,7 @@ fn build_code_models(
             }
             Some(built.events)
         }
+        Err(SimError::Cancelled) if elaborator.scopes.is_stopped() => None,
         Err(first) => {
             let alone =
                 |instances: &[CodeInstance], lines: &[LineInstance], primitives: &Primitives| {

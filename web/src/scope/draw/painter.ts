@@ -4,9 +4,20 @@ import { thin } from "../dsp/decimate";
 import { linearTicks, logTicks } from "../dsp/ticks";
 import { type Axis, shareAt, valueAtShare } from "../model/axis";
 import { ROWS } from "../model/channels";
-import type { ImagePlot, LinesPlot, Mark, Pane, PlanePlot, Plot, Trace } from "../views/plot";
+import {
+  type ImagePlot,
+  isFlat,
+  type LinesPlot,
+  type Mark,
+  type Pane,
+  type PlanePlot,
+  type Plot,
+  type Trace,
+} from "../views/plot";
 import { imageOf } from "./image";
-import { CHARACTER, FONT_SIZE, heightOf, label, type Layout, layoutOf, type Rect } from "./layout";
+import { CHARACTER, FONT_SIZE, heightOf, label, type Layout, layoutOf, planeScale, type Rect } from "./layout";
+import { plate, within, write } from "./pen";
+import { type ChartOverlay, paintSmith } from "./smith";
 import { type Theme, traceColour } from "./theme";
 
 export const COLUMNS = 10;
@@ -19,7 +30,7 @@ export interface Size {
 }
 
 /** What changes while the pointer moves, drawn above the plot. */
-export interface Overlay {
+export interface Overlay extends ChartOverlay {
   cursors: [number, number] | null;
   /** The place under the pointer on the horizontal axis. */
   hover: number | null;
@@ -49,8 +60,10 @@ export class Painter {
     this.#legend(plot, texts, layout);
     if (plot.kind === "lines") this.#lines(plot, layout, ratio);
     else if (plot.kind === "plane") this.#plane(plot, layout);
-    else this.#image(plot, layout);
-    if (plot.kind !== "plane") this.#overlay(plot.axis, layout.area, overlay);
+    else if (plot.kind === "smith") {
+      paintSmith(context, this.#theme, plot, layout, overlay, (trace, x, y) => this.#curve(trace, x, y));
+    } else this.#image(plot, layout);
+    if (!isFlat(plot)) this.#overlay(plot.axis, layout.area, overlay);
     return layout;
   }
 
@@ -64,9 +77,7 @@ export class Painter {
   }
 
   #text(text: string, x: number, y: number, align: CanvasTextAlign = "left"): void {
-    this.#context.textAlign = align;
-    this.#context.textBaseline = "middle";
-    this.#context.fillText(text, x, y);
+    write(this.#context, text, x, y, align);
   }
 
   /** Straight lines on whole pixels: x or y, from and to. */
@@ -89,13 +100,7 @@ export class Painter {
   }
 
   #within(rect: Rect, draw: () => void): void {
-    const context = this.#context;
-    context.save();
-    context.beginPath();
-    context.rect(rect.left, rect.top - 1, rect.width, rect.height + 2);
-    context.clip();
-    draw();
-    context.restore();
+    within(this.#context, rect, draw);
   }
 
   // Curves over an axis
@@ -181,16 +186,8 @@ export class Painter {
     this.#plate(text, left + width - 6 - text.length * CHARACTER, top + 13, this.#theme.ink);
   }
 
-  /** Text on the colour of the screen, so that lines do not cross it. */
   #plate(text: string, x: number, y: number, colour: string, align: "left" | "center" = "left") {
-    const width = text.length * CHARACTER + 6;
-    const left = align === "left" ? x - 3 : x - width / 2;
-    this.#context.globalAlpha = 0.8;
-    this.#context.fillStyle = this.#theme.screen;
-    this.#context.fillRect(left, y - 8, width, 16);
-    this.#context.globalAlpha = 1;
-    this.#context.fillStyle = colour;
-    this.#text(text, x, y, align);
+    plate(this.#context, this.#theme, text, x, y, colour, align);
   }
 
   #axisLabels(axis: Axis, rect: Rect): void {
@@ -477,23 +474,4 @@ export function axisTicks(axis: Axis, size: number): { minor: number[]; major: n
   const { low, high, origin } = axis;
   const ticks = linearTicks(low - origin, high - origin, count);
   return { minor: [], major: ticks.map((value) => value + origin) };
-}
-
-/** The scales of a plane. Square ones show more in one direction than asked for. */
-export function planeScale({ box, square }: PlanePlot, { left, top, width, height }: Rect) {
-  let [across, down] = [box.x, box.y];
-  if (square) {
-    const unit = Math.max((across[1] - across[0]) / width, (down[1] - down[0]) / height);
-    const around = ([low, high]: readonly [number, number], size: number) => {
-      const middle = (low + high) / 2;
-      return [middle - (unit * size) / 2, middle + (unit * size) / 2] as const;
-    };
-    [across, down] = [around(across, width), around(down, height)];
-  }
-  const x = (value: number) => left + (width * (value - across[0])) / (across[1] - across[0]);
-  const y = (value: number) => top + height * (1 - (value - down[0]) / (down[1] - down[0]));
-  return [
-    { at: x, range: across },
-    { at: y, range: down },
-  ] as const;
 }

@@ -15,6 +15,8 @@ pub enum UnknownKind {
     Current,
     /// The level of a digital node, which the event side dictates.
     Digital,
+    /// The number of a node of the event side that has no level.
+    Number,
 }
 
 /// Name and kind of one unknown.
@@ -70,6 +72,10 @@ pub trait Layout {
     /// `column`. Asking twice gives the same slot.
     fn entry(&mut self, row: Unknown, column: Unknown) -> MatrixSlot;
 
+    /// Says that no result shows the unknowns that are created from now on. They
+    /// belong to the method of a device, not to the circuit.
+    fn hide_the_rest(&mut self);
+
     /// Creates one value of per-iteration state.
     fn state(&mut self) -> StateSlot;
 
@@ -113,6 +119,16 @@ pub struct Topology {
     /// there is a path to it. Two unknowns are connected if one device asked
     /// for an entry in the equation of each for the other.
     pub connected: Vec<Unknown>,
+    /// How many of the last unknowns no result shows.
+    pub hidden: usize,
+}
+
+impl Topology {
+    /// The unknowns that results show, ground included. They come first.
+    #[must_use]
+    pub fn shown(&self) -> &[UnknownInfo] {
+        &self.unknowns[..self.unknowns.len() - self.hidden]
+    }
 }
 
 /// The [`Layout`] used to build circuits.
@@ -125,6 +141,8 @@ pub struct CircuitLayout {
     /// The entries that the present device asked for, those of ground included.
     asked: Vec<(Unknown, Unknown)>,
     groups: Groups,
+    /// The first unknown that no result shows, if there are any.
+    first_hidden: Option<usize>,
 }
 
 impl Default for CircuitLayout {
@@ -149,12 +167,14 @@ impl CircuitLayout {
                 start_like: Vec::new(),
                 derivatives: Vec::new(),
                 connected: Vec::new(),
+                hidden: 0,
             },
             nodes: HashMap::from([("0".to_owned(), Unknown::GROUND)]),
             branches: HashMap::new(),
             slots: HashMap::new(),
             asked: Vec::new(),
             groups: Groups::new(1),
+            first_hidden: None,
         }
     }
 
@@ -173,6 +193,11 @@ impl CircuitLayout {
         self.topology.unknowns[node.index()].kind = UnknownKind::Digital;
     }
 
+    /// Turns a node into one of the event side that has a number.
+    pub fn make_number(&mut self, node: Unknown) {
+        self.topology.unknowns[node.index()].kind = UnknownKind::Number;
+    }
+
     /// The structure built so far.
     #[must_use]
     pub fn finish(mut self) -> Topology {
@@ -180,6 +205,8 @@ impl CircuitLayout {
         let unknowns = 0..self.topology.unknowns.len();
         self.topology.connected =
             unknowns.map(|unknown| Unknown(self.groups.of(unknown) as u32)).collect();
+        let count = self.topology.unknowns.len();
+        self.topology.hidden = count - self.first_hidden.unwrap_or(count);
         self.topology
     }
 
@@ -243,6 +270,10 @@ impl Layout for CircuitLayout {
             self.topology.entries.push((row, column));
         }
         slot
+    }
+
+    fn hide_the_rest(&mut self) {
+        self.first_hidden.get_or_insert(self.topology.unknowns.len());
     }
 
     fn state(&mut self) -> StateSlot {

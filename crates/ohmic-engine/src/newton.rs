@@ -719,7 +719,7 @@ impl Newton {
                 UnknownKind::Voltage => options.abstol,
                 UnknownKind::Current => options.vntol,
                 // The level is given, so one iteration is exact.
-                UnknownKind::Digital => continue,
+                UnknownKind::Digital | UnknownKind::Number => continue,
             };
             worst.compare(self.residual[row].abs(), options.reltol * self.scale[row] + floor, row);
         }
@@ -756,7 +756,7 @@ impl Newton {
             let floor = match info.kind {
                 UnknownKind::Voltage => options.vntol,
                 UnknownKind::Current => options.abstol,
-                UnknownKind::Digital => continue,
+                UnknownKind::Digital | UnknownKind::Number => continue,
             };
             let step = self.residual[row];
             let magnitude = x[row].abs().max((x[row] + step).abs());

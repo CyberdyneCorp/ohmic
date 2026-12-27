@@ -157,7 +157,7 @@ function mathsChoice(desk: Desk): Control {
       enabled: () => key === "a" || !isSingle(draft.operation),
     });
   // Over frequencies, slopes and areas of a response have no use here.
-  const useful = OPERATIONS.filter(([name]) => table.kind !== "response" || !isSingle(name));
+  const useful = OPERATIONS.filter(([name]) => !["response", "ports"].includes(table.kind) || !isSingle(name));
   const controls = [
     choice({
       label: "Maths",

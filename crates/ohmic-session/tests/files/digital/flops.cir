@@ -1,0 +1,18 @@
+Flip-flops and latches with random inputs
+v1 z 0 0
+r1 z 0 1
+asrc [a b c s r] stimulus
+.model stimulus d_source(input_file="flops.txt")
+a1 a b c s r q1 n1 jk
+a2 a c s r q2 n2 toggle
+a3 a b c s r q3 n3 pair
+a4 a b c s r q4 n4 latch
+a5 a b c null null q5 n5 jk
+a6 a b c null null q6 n6 latch
+.model jk d_jkff(clk_delay=2n set_delay=3n reset_delay=4n ic=1 rise_delay=1n fall_delay=2n)
+.model toggle d_tff(clk_delay=2n set_delay=3n reset_delay=4n ic=2 rise_delay=1n fall_delay=2n)
+.model pair d_srff(clk_delay=2n set_delay=3n reset_delay=4n rise_delay=1n fall_delay=2n)
+.model latch d_srlatch(sr_delay=2n enable_delay=1.5n set_delay=3n reset_delay=4n
++                      rise_delay=1n fall_delay=2n)
+.tran 1n 3100n
+.end

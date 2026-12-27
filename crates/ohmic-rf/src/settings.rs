@@ -34,7 +34,7 @@ impl Tolerances {
     #[must_use]
     pub fn of_unknown(&self, kind: UnknownKind, size: f64) -> f64 {
         let floor = match kind {
-            UnknownKind::Voltage | UnknownKind::Digital => self.voltage,
+            UnknownKind::Voltage | UnknownKind::Digital | UnknownKind::Number => self.voltage,
             UnknownKind::Current => self.current,
         };
         self.relative * size + floor
@@ -46,7 +46,7 @@ impl Tolerances {
     #[must_use]
     pub fn of_equation(&self, kind: UnknownKind, flow: f64) -> f64 {
         let floor = match kind {
-            UnknownKind::Voltage | UnknownKind::Digital => self.current,
+            UnknownKind::Voltage | UnknownKind::Digital | UnknownKind::Number => self.current,
             UnknownKind::Current => self.voltage,
         };
         self.relative * flow + floor
@@ -57,12 +57,16 @@ impl Tolerances {
 ///
 /// Meyer's gate charge depends on the path of the voltages, so it need not
 /// return to its start after a period. The copy uses the charge that depends on
-/// the present voltages alone. Circuits with parts
-/// that have events are refused.
+/// the present voltages alone. Circuits with parts that have events are refused.
 pub fn prepare(circuit: &Circuit) -> SimResult<Circuit> {
-    if circuit.events.is_some() {
-        let message = "`.pss` and `.hb` do not support digital parts, bridges, code models with \
-                       a memory such as `delay`, and transmission lines";
+    if let Some(events) = &circuit.events {
+        let message = if events.is_linear() {
+            "`.pss` and `.pnoise` do not support transmission lines; `.hb` does"
+        } else {
+            "`.pss`, `.pnoise` and `.hb` do not support digital parts, bridges and code models \
+             that remember the past: `astate`, `delay`, `int` with limits, `memristor`, `oneshot`, \
+             `square` and `triangle`"
+        };
         return Err(SimError::Request(message.to_owned()));
     }
     ohmic_engine::toolkit::forbid_frequency(circuit, "a periodic steady state")?;
@@ -75,6 +79,16 @@ pub fn prepare(circuit: &Circuit) -> SimResult<Circuit> {
         }
     }
     Ok(copy)
+}
+
+/// The same for harmonic balance, which has no use for the past of transmission
+/// lines: the frequency says all about them. Returns whether there are any.
+pub fn prepare_balance(circuit: &Circuit) -> SimResult<(Circuit, bool)> {
+    let has_lines = circuit.events.as_ref().is_some_and(|events| events.is_linear());
+    if !has_lines {
+        return Ok((prepare(circuit)?, false));
+    }
+    Ok((prepare(&Circuit { events: None, ..circuit.clone() })?, true))
 }
 
 /// The same circuit with the tolerances for steps inside a period.

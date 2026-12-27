@@ -1,7 +1,7 @@
 //! The tables of `.pnoise`.
 
 use ohmic_base::SimResult;
-use ohmic_device::{Circuit, PeriodicNoiseRequest, UnknownKind};
+use ohmic_device::{Circuit, UnknownKind};
 use ohmic_results::{PERIODIC_NOISE, Quantity, Run, TableInfo, Variable};
 
 use super::PeriodicNoise;
@@ -19,7 +19,7 @@ fn begin(
 
 /// Writes the densities by the offset from the harmonic: their sum, that sum
 /// referred to the input, the phase noise in dBc/Hz, and the part of each element.
-pub(super) fn densities(
+pub(crate) fn densities(
     circuit: &Circuit,
     found: &PeriodicNoise,
     run: &mut Run<'_>,
@@ -58,22 +58,23 @@ fn roots(densities: &[f64]) -> Vec<f64> {
 
 /// Writes a single point: the fundamental, the estimated error, the totals over
 /// the frequencies, and for an oscillator what its white noise does to the phase.
-pub(super) fn summary(
+pub(crate) fn summary(
     circuit: &Circuit,
     found: &PeriodicNoise,
-    request: &PeriodicNoiseRequest,
+    source: Option<&str>,
     run: &mut Run<'_>,
 ) -> SimResult<()> {
     let mut values = vec![
         ("frequency", Quantity::Frequency, found.fundamental),
         ("error", Quantity::Other, found.error),
     ];
+    values.extend(found.second.map(|second| ("frequency2", Quantity::Frequency, second)));
     if let Some([output, input]) = found.totals {
         values.push(("onoise_total", Quantity::Voltage, output.max(0.0).sqrt()));
-        if let Some(source) = &request.source {
+        if let Some(source) = source {
             let mut unknowns = circuit.topology.unknowns.iter();
             let has_branch =
-                unknowns.any(|info| info.kind == UnknownKind::Current && info.name == *source);
+                unknowns.any(|info| info.kind == UnknownKind::Current && info.name == source);
             let quantity = if has_branch { Quantity::Voltage } else { Quantity::Current };
             values.push(("inoise_total", quantity, input.max(0.0).sqrt()));
         }

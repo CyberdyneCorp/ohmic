@@ -10,13 +10,15 @@ export interface Gestures {
   /** A factor below 1 shows less. */
   zoom(factor: number, x: number, y: number): void;
   fit(): void;
-  /** Which cursor is within `reach` of `x`, if one is. */
-  cursorAt(x: number, reach: number): 0 | 1 | null;
-  placeCursor(cursor: 0 | 1, x: number): void;
-  hover(x: number | null): void;
+  /** Which cursor, or the marker as 0, is within `reach` of a place, if one is. */
+  cursorAt(place: Point, reach: Point): 0 | 1 | null;
+  placeCursor(cursor: 0 | 1, place: Point): void;
+  /** A press without a drag. */
+  press(place: Point): void;
+  hover(place: Point | null): void;
 }
 
-interface Point {
+export interface Point {
   x: number;
   y: number;
 }
@@ -24,10 +26,15 @@ interface Point {
 const WHEEL = 0.0015;
 /** Pixels around a cursor that still take it. */
 const REACH = { mouse: 7, touch: 22 };
+/** Pixels that a finger may slip while it presses. */
+const SLIP = 5;
 
 export function listen(element: HTMLElement, gestures: Gestures): void {
   const pointers = new Map<number, Point>();
   let cursor: 0 | 1 | null = null;
+  /** Where the only pointer went down, until it moves away. */
+  let pressed: { x: number; y: number } | null = null;
+  const reachIn = ({ width, height }: Rect, pixels: number): Point => ({ x: pixels / width, y: pixels / height });
 
   const shareOf = ({ clientX, clientY }: MouseEvent): (Point & { area: Rect }) | null => {
     const area = gestures.area();
@@ -46,7 +53,8 @@ export function listen(element: HTMLElement, gestures: Gestures): void {
     element.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, place);
     const reach = event.pointerType === "mouse" ? REACH.mouse : REACH.touch;
-    cursor = pointers.size === 1 ? gestures.cursorAt(place.x, reach / place.area.width) : null;
+    cursor = pointers.size === 1 ? gestures.cursorAt(place, reachIn(place.area, reach)) : null;
+    pressed = pointers.size === 1 && cursor === null ? { x: event.clientX, y: event.clientY } : null;
     gestures.hover(null);
   });
 
@@ -55,17 +63,20 @@ export function listen(element: HTMLElement, gestures: Gestures): void {
     if (!place) return;
     const before = pointers.get(event.pointerId);
     if (!before) {
-      const near = gestures.cursorAt(place.x, REACH.mouse / place.area.width);
+      const near = gestures.cursorAt(place, reachIn(place.area, REACH.mouse));
       element.classList.toggle("scope-near-cursor", near !== null);
       const inside = place.x >= 0 && place.x <= 1 && place.y >= 0 && place.y <= 1;
-      gestures.hover(inside && event.pointerType === "mouse" ? place.x : null);
+      gestures.hover(inside && event.pointerType === "mouse" ? place : null);
       return;
     }
-    if (cursor !== null) gestures.placeCursor(cursor, Math.max(0, Math.min(1, place.x)));
+    if (pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > SLIP) pressed = null;
+    if (cursor !== null) gestures.placeCursor(cursor, inside(place));
     else if (pointers.size === 1) gestures.move(before.x - place.x, before.y - place.y);
     else pinch([...pointers].find(([id]) => id !== event.pointerId)?.[1], before, place);
     pointers.set(event.pointerId, place);
   });
+
+  const inside = ({ x, y }: Point): Point => ({ x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) });
 
   /** The middle between two fingers moves the picture, their distance zooms it. */
   function pinch(other: Point | undefined, before: Point, now: Point): void {
@@ -79,8 +90,18 @@ export function listen(element: HTMLElement, gestures: Gestures): void {
     pointers.delete(event.pointerId);
     cursor = null;
   };
-  element.addEventListener("pointerup", release);
-  element.addEventListener("pointercancel", release);
+  element.addEventListener("pointerup", (event) => {
+    const place = pressed && shareOf(event);
+    pressed = null;
+    release(event);
+    if (place) gestures.press(place);
+  });
+  element.addEventListener("pointercancel", (event) => {
+    pressed = null;
+    release(event);
+  });
+  // A finger on a cursor moves that, and does not scroll the page.
+  element.addEventListener("touchstart", (event) => cursor !== null && event.preventDefault(), { passive: false });
   element.addEventListener("pointerleave", () => gestures.hover(null));
   element.addEventListener("dblclick", () => gestures.fit());
 

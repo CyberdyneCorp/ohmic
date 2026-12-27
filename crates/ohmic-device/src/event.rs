@@ -25,14 +25,15 @@
 
 use ohmic_base::Unknown;
 
-/// A digital node that has changed its level.
+/// A node of the event side that has changed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LevelChange {
     /// When, in seconds.
     pub time: f64,
     /// The unknown that shows the level in results.
     pub node: Unknown,
-    /// The new level: 0, 1, or 0.5 when it is not known.
+    /// The new level: 0, 1, or 0.5 when it is not known. For a node with a number
+    /// it is that.
     pub level: f64,
 }
 
@@ -42,6 +43,12 @@ pub struct Restless(pub Unknown);
 
 /// The event-driven part of a mixed circuit. A new one has not started yet.
 pub trait EventSide: Send + Sync {
+    /// Whether it does nothing but remember for linear devices, whose
+    /// [dispersion](crate::DeviceBatch::dispersion) says the same over frequency.
+    fn is_linear(&self) -> bool {
+        false
+    }
+
     /// Brings the digital part to rest for an operating point with the
     /// solution `x`. Returns whether a drive has changed, so that the analog
     /// part has to be solved again.
@@ -86,6 +93,12 @@ pub trait EventSide: Send + Sync {
 
     /// What changed during the last step, in the order of time.
     fn changes(&self) -> &[LevelChange];
+
+    /// Messages about signals that did not keep the limits of a digital part
+    /// during the last step.
+    fn violations(&self) -> &[String] {
+        &[]
+    }
 
     /// Copies the whole state, so that sweeps can run on several threads.
     fn clone_box(&self) -> Box<dyn EventSide>;

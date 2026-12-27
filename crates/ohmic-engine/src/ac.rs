@@ -199,14 +199,13 @@ pub(crate) fn run(circuit: &Circuit, sweep: &FrequencySweep, run: &mut Run<'_>) 
 
     let scale = output::scale("frequency", Quantity::Frequency);
     run.sink.begin(&output::table(circuit, "ac", true, Some(scale)))?;
-    let mut writer = RowWriter::default();
-    let mut response = Vec::with_capacity(excitation.len());
+    let mut writer = RowWriter::of_unknowns(circuit);
+    let mut response = excitation.clone();
     for (index, &frequency) in frequencies.iter().enumerate() {
         run.cancel.check()?;
-        response.clear();
-        response.extend_from_slice(&excitation[1..]);
-        linearised.factor(frequency)?.solve(&mut response);
-        writer.complex(run, frequency, &response)?;
+        response.copy_from_slice(&excitation);
+        linearised.factor(frequency)?.solve(&mut response[1..]);
+        writer.response(run, frequency, &response)?;
         writer.progress(run, (index + 1) as f64 / frequencies.len() as f64);
     }
     run.sink.end()

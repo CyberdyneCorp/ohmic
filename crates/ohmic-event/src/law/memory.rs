@@ -68,6 +68,22 @@ impl Law for Hysteresis {
     }
 }
 
+/// `astate`: the input some time steps ago, which the event side remembers. At
+/// rest, and for small signals, there are no steps and the output is the input.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Earlier;
+
+impl Law for Earlier {
+    fn eval(&self, at: &At<'_>, out: &mut Rows<'_>) {
+        if at.is_rest() {
+            out.value(0, at.columns[0]);
+            out.slope(0, 0, 1.0);
+        } else {
+            out.value(0, at.drive(0));
+        }
+    }
+}
+
 /// `slew`: follows the input no faster than two slopes allow. It remembers its
 /// output and the time.
 #[derive(Clone, Debug)]

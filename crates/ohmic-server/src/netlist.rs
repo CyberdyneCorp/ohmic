@@ -87,6 +87,7 @@ impl Request {
             instances: limits.elements,
             step_values: limits.points.saturating_mul(4),
             models: ModelLimits { values: MODEL_VALUES, ..ModelLimits::default() },
+            repeated_bytes: 1 << 25,
         };
         let context = LoadContext {
             files: Arc::new(self.files),

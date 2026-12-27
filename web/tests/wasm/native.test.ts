@@ -34,7 +34,7 @@ const isSteep = (deck: string) => deck === "power_switch.cir";
 const hasFreePhase = (deck: string, set: string) =>
   deck === "periodic/tuned_oscillator.cir" && set === "pss";
 /** Estimates of errors, made of rounding where a result is good. `.meas` compares the rest of these tables. */
-const isQuality = (set: string) => ["pssinfo", "hberror", "pnoiseinfo"].includes(set);
+const isQuality = (set: string) => ["pssinfo", "hberror", "pnoiseinfo", "loadpullinfo"].includes(set);
 
 function largest(values: Float64Array): number {
   return values.reduce((most, value) => (value === value ? Math.max(most, Math.abs(value)) : most), 0);

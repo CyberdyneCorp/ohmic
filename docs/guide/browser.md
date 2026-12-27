@@ -61,9 +61,35 @@ drawing them. They leave the sheet at the label of the net; a net without a labe
 | Spectrum | Level over frequency with a choice of window, scale and averages, and marked harmonics |
 | Spectrogram | How the spectrum changes with time |
 | XY | One channel over another |
-| Bode, Nyquist | Results of `.ac` |
+| Bode, Nyquist | Results of `.ac` and `.sp` |
+| Smith chart | [Contours of a load-pull](#contours-of-a-load-pull), and the reflections `s_1_1`, `s_2_2`, ... of `.sp` over frequency |
+| Curves | Swept values, and the columns of `.loadpull` by the number of the point |
 
 The values of `.op` are under **Results**. Pictures are saved as PNG and data as CSV.
+
+### Contours of a load-pull
+
+The results of [`.loadpull`](analyses.md#load-pull) open as a Smith chart around the `z0` of the pulled port, as in the example
+"Load-pull of a bipolar amplifier".
+
+- Solid lines belong to one quantity and dashed lines to another: output power, transducer gain, power gain, efficiency or power-added
+  efficiency. They lie at round levels in steps that you can choose, and at most the 12 highest are drawn.
+- Dots are the points that were solved. The filled diamond and the open square are the best places from `loadpullinfo`, with their
+  reflection coefficient and impedance in the table below. Without that table the best point of the grid counts.
+- The pointer reads the reflection coefficient, the impedance and both quantities. **Marker** does the same at a place that stays: press or
+  drag it on the chart, or turn **Magnitude** and **Angle** with the arrow keys.
+- Between four neighbouring points of the grid the values follow a smooth surface through them, powers and gains in
+  watts and not in decibels. It never goes beyond the highest and the lowest solved point, so at a sharp optimum between points it reads less than the table.
+- A point without a solution is a cross, and the cells around it stay empty. Whole lines without a solution at the end of the grid only
+  make it smaller; the text below still counts their points.
+- Places between the grid and the rim stay empty too: a rectangular grid ends there in steps, a polar one up to magnitude 1 does not.
+  A grid with a single magnitude or angle has points but no lines.
+- With `.step`, the contours are those of the measured step. Small symbols show how the best places of the other steps move, and all
+  steps have the same levels.
+- PNG saves the chart, and CSV the solved points of the steps on the screen.
+
+For `.sp`, the numbers on the chart are multiples of the `z0` of the port, which the results do not contain. The dots are the first and
+the last frequency, and the pointer names the frequency of the nearest point.
 
 ## Learning and looking up
 

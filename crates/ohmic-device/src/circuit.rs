@@ -4,7 +4,7 @@ use std::num::NonZeroU32;
 
 use ohmic_base::Unknown;
 
-use crate::{Detached, DeviceBatch, EventSide, Options, Topology};
+use crate::{Detached, DeviceBatch, EventSide, Options, PullRequest, Topology};
 
 /// A circuit the engine can solve.
 #[derive(Clone)]
@@ -147,6 +147,10 @@ pub enum AnalysisSpec {
     HarmonicBalance(BalanceRequest),
     /// `.pnoise`: the noise around a periodic steady state.
     PeriodicNoise(PeriodicNoiseRequest),
+    /// `.pnoise` with `f2`: the noise around a steady state of two tones.
+    ToneNoise(ToneNoiseRequest),
+    /// `.loadpull`: harmonic balance for many impedances at a port.
+    LoadPull(PullRequest),
 }
 
 /// The settings of `.pss`.
@@ -220,6 +224,25 @@ pub struct PeriodicNoiseRequest {
     pub steady: PeriodicRequest,
 }
 
+/// The settings of `.pnoise` with two tones.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToneNoiseRequest {
+    /// The output voltage is measured from the first node to the second.
+    pub output: [Unknown; 2],
+    /// The source the input noise refers to, if any.
+    pub source: Option<String>,
+    /// Frequencies, counted from the products below.
+    pub sweep: FrequencySweep,
+    /// The output is observed next to the product `a f1 + b f2`, given by `a`
+    /// and `b`.
+    pub product: [i32; 2],
+    /// The same for the input signal. The product may lie below zero, for a
+    /// signal below its mirror image.
+    pub input_product: [i32; 2],
+    /// How to find the steady state.
+    pub steady: BalanceRequest,
+}
+
 /// A quantity that an analysis observes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Probe {
@@ -256,7 +279,8 @@ impl AnalysisSpec {
             Self::Distortion { .. } => "disto",
             Self::PeriodicSteadyState(_) => "pss",
             Self::HarmonicBalance(_) => "hb",
-            Self::PeriodicNoise(_) => "pnoise",
+            Self::PeriodicNoise(_) | Self::ToneNoise(_) => "pnoise",
+            Self::LoadPull(_) => "loadpull",
         }
     }
 }

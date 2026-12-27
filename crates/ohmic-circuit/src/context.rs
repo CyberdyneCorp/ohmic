@@ -126,6 +126,9 @@ pub struct LoadLimits {
     pub step_values: usize,
     /// How large the models in each Verilog-A file may be.
     pub models: ModelLimits,
+    /// Bytes that code models read from files, without the first time for each
+    /// file. Every model keeps its own copy of most files.
+    pub repeated_bytes: usize,
 }
 
 /// Room for the largest circuits that fit into the memory of one computer.
@@ -138,6 +141,7 @@ impl Default for LoadLimits {
             instances: 2_000_000,
             step_values: 10_000_000,
             models: ModelLimits::default(),
+            repeated_bytes: 1 << 30,
         }
     }
 }
@@ -175,6 +179,14 @@ impl LoadContext {
     /// What building the models of one circuit may take.
     pub(crate) fn allowance(&self) -> Allowance {
         Allowance { cancel: self.cancel.clone(), values: self.limits.models.values }
+    }
+}
+
+impl LoadContext {
+    /// Reads a whole file. The error says why that is not possible.
+    pub(crate) fn read_text(&self, path: &Path) -> Result<String> {
+        let bytes = self.files.read(&self.files.locate(path)?)?;
+        String::from_utf8(bytes).map_err(|_| Error::other("it is not valid UTF-8 text"))
     }
 }
 

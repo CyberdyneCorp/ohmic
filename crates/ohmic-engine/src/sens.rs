@@ -8,11 +8,12 @@
 //! the derivative of `w·y` is `l·(db/dp - dA/dp y)`. The matrix changes with
 //! the parameter itself and with the operating point that the parameter moves.
 //! Both changes are found once; each frequency then costs one factorisation
-//! and two solves.
+//! and two solves. Only what a line adds to the matrix differs from frequency to
+//! frequency in its own way.
 
 use num_complex::Complex64;
-use ohmic_base::{SimError, SimResult};
-use ohmic_device::{Circuit, DeviceBatch, FrequencySweep, Probe, Tunable};
+use ohmic_base::{SimError, SimResult, Unknown};
+use ohmic_device::{Circuit, DeviceBatch, EvalContext, FrequencySweep, Probe, Tunable};
 use ohmic_results::{Quantity, Run, TableInfo, Variable};
 
 use crate::ac::Linearised;
@@ -97,6 +98,8 @@ fn over_frequency(
     check_any(&varied)?;
 
     let mut linearised = Linearised::new(circuit, run.observer, run.cancel)?;
+    let (solution, conditions) = (linearised.solution.clone(), linearised.conditions);
+    let cx = conditions.at(&solution, false);
     let mut excitation = vec![Complex64::ZERO; circuit.topology.unknowns.len()];
     for batch in &circuit.batches {
         batch.ac_excitation(&mut excitation);
@@ -115,7 +118,7 @@ fn over_frequency(
         let omega = std::f64::consts::TAU * frequency;
         let row: Vec<Complex64> = varied
             .iter()
-            .map(|(_, change)| change.of_response(circuit, omega, &adjoint, &response))
+            .map(|(_, change)| change.of_response(circuit, &cx, omega, &adjoint, &response))
             .collect();
         writer.complex(run, frequency, &row)?;
         writer.progress(run, (index + 1) as f64 / frequencies.len() as f64);
@@ -174,7 +177,7 @@ fn unit(circuit: &Circuit, weights: &[(usize, f64)]) -> Vec<Complex64> {
 }
 
 /// How the equations change with one parameter, without the zeros.
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct Change {
     /// `df/dp` by equation.
     f: Vec<(usize, f64)>,
@@ -182,6 +185,38 @@ struct Change {
     matrix: Vec<(usize, f64, f64)>,
     /// `db/dp` by equation.
     excitation: Vec<(usize, Complex64)>,
+    /// For devices whose equations are no polynomials of the frequency.
+    dispersion: Option<Dispersion>,
+}
+
+/// A dispersive device at two values of a parameter, and one over their
+/// distance.
+struct Dispersion {
+    sides: [Box<dyn DeviceBatch>; 2],
+    scale: f64,
+}
+
+impl Dispersion {
+    /// `l·(dA/dp y)` for the part of the matrix beside `G + j omega C`.
+    fn of_response(
+        &self,
+        cx: &EvalContext<'_>,
+        entries: &[(Unknown, Unknown)],
+        omega: f64,
+        adjoint: &[Complex64],
+        response: &[Complex64],
+    ) -> Complex64 {
+        let [low, high] = [0, 1].map(|side: usize| {
+            let mut added = Vec::new();
+            self.sides[side].dispersion(cx, omega, &mut added);
+            let products = added.into_iter().map(|(slot, value)| {
+                let (row, column) = entries[slot.index()];
+                adjoint[row.index()] * value * response[column.index()]
+            });
+            products.sum::<Complex64>()
+        });
+        (high - low) * self.scale
+    }
 }
 
 impl Change {
@@ -189,6 +224,7 @@ impl Change {
     fn of_response(
         &self,
         circuit: &Circuit,
+        cx: &EvalContext<'_>,
         omega: f64,
         adjoint: &[Complex64],
         response: &[Complex64],
@@ -199,7 +235,10 @@ impl Change {
             let (row, column) = entries[slot];
             adjoint[row.index()] * Complex64::new(g, omega * c) * response[column.index()]
         });
-        direct - through_matrix.sum::<Complex64>()
+        let beside = self.dispersion.as_ref().map_or(Complex64::ZERO, |dispersion| {
+            dispersion.of_response(cx, entries, omega, adjoint, response)
+        });
+        direct - through_matrix.sum::<Complex64>() - beside
     }
 }
 
@@ -274,6 +313,11 @@ impl<'a> Prober<'a> {
             .filter(|(_, (low, high))| low != high)
             .map(|(row, (low, high))| (row, (high - low) * scale))
             .collect();
+        let cx = self.ac.at(&self.solution, false);
+        if below[0].dispersive(&cx).is_some() || above[0].dispersive(&cx).is_some() {
+            let ([below], [above]) = (below, above);
+            change.dispersion = Some(Dispersion { sides: [below, above], scale });
+        }
         Ok(Some(change))
     }
 

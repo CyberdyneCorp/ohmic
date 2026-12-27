@@ -22,6 +22,8 @@ pub struct RowReader {
     /// The values of the sweeps in the last row.
     swept: Vec<f64>,
     x: Vec<f64>,
+    /// How many unknowns a row has, ground included.
+    shown: usize,
     state: Vec<f64>,
     drives: Vec<f64>,
     time: Option<f64>,
@@ -35,6 +37,7 @@ impl RowReader {
         let topology = &session.deck().circuit.topology;
         Self {
             x: vec![0.0; topology.unknowns.len()],
+            shown: topology.shown().len(),
             state: vec![0.0; topology.states],
             drives: vec![0.0; topology.drives],
             session: session.clone(),
@@ -45,7 +48,7 @@ impl RowReader {
     }
 
     /// Goes to a row: `point` says which one it is, by its time or the values
-    /// of the sweeps, and `unknowns` are the values of all unknowns but ground.
+    /// of the sweeps, and `unknowns` are the values of the unknowns but ground.
     /// What follows them does not matter.
     pub fn go_to(
         &mut self,
@@ -62,7 +65,7 @@ impl RowReader {
         self.swept = point.to_vec();
         self.time = is_transient.then(|| point.first().copied().unwrap_or_default());
         let mut unknowns = unknowns.into_iter();
-        for value in &mut self.x[1..] {
+        for value in &mut self.x[1..self.shown] {
             *value = unknowns.next().ok_or_else(|| {
                 SimError::Request("the results do not belong to this circuit".to_owned())
             })?;

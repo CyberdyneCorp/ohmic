@@ -17,6 +17,7 @@ has an example of each to run.
 | `.disto dec\|oct\|lin points start stop [f2/f1]` | Harmonics of one tone, or the products of two |
 | `.pss`, `.hb` | The [periodic steady state](#periodic-steady-state) |
 | `.pnoise v(out[,ref]) [V1] dec\|oct\|lin points start stop fund=...` | [Noise around a periodic steady state](#noise-around-a-steady-state), and phase noise |
+| `.loadpull load [source] polar\|rect points start stop points start stop fund=...` | [Load-pull and source-pull](#load-pull): power, gain and efficiency by the impedance at a port |
 
 - `points` counts per decade or octave, or in total for `lin`.
 - In `.tran`, the simulator chooses its own time steps, never longer than `max_step`. The default is the
@@ -59,7 +60,9 @@ onoise_q1` chooses a column, and `.meas noise share param='onoise_total_q1/onois
 
 - `r1`, `c1`, `l1`, `k1`, `v1`, `i1` for the value of the element; `v1_acmag` and `v1_acphase` (per degree) in AC;
 - `m1_w`, `q1_area` or `r1_tc1` for a parameter of the element;
-- `d1:is` for a parameter of its model, changed for this element alone.
+- `d1:is` for a parameter of its model, changed for this element alone;
+- `t1_z0`, `t1_td`, `o1:r`, `y1_len` or `y1:c` for a transmission line. A coupled line `P` has a column for its length, but none for its
+  matrices, and a warning says so.
 
 The list has the values of the elements, sizes, temperature where it matters, and the parameters written in a
 model card. A model parameter left at its default, or given as zero, is not listed; write its value to see it.
@@ -161,7 +164,8 @@ These analyses find the state in which a circuit repeats itself, without waiting
 | `.pss frequency settling_time node points harmonics [iterations [tolerance]] [uic]` | Shooting |
 | `.hb f1 harmonics [points [iterations]] [f2=... [harmonics2=...] [order=...]] [osc=node]` | Harmonic balance |
 
-[`.pnoise`](#noise-around-a-steady-state) finds the noise around such a state.
+[`.pnoise`](#noise-around-a-steady-state) finds the noise around such a state, and [`.loadpull`](#load-pull) such a state for
+every impedance at a port.
 
 - `.pss` has the form of ngspice. As there, `harmonics` counts the constant part: 6 means up to the fifth. In `.hb`
   it is the highest harmonic. `iterations` is 50 unless given, and `tolerance` 1e-3.
@@ -173,8 +177,10 @@ These analyses find the state in which a circuit repeats itself, without waiting
   was active before and changes again later, such as a supply that is switched off. The next kick of an oscillator needs none.
   Only the corners of `pulse`, `pwl`, `exp` and the delay of `sin` tell; a step made by an expression in `time` can escape.
 - `trnoise` and `trrandom` never repeat, so they are an error with these analyses.
-- Digital parts, bridges, code models with a memory such as `delay`, and the transmission lines `T` and `O` are an error too.
-  The line `U` consists of resistors and capacitors and works.
+- Digital parts, bridges and code models that remember the past are an error too: `astate`, `delay`, `int` with limits,
+  `memristor`, `oneshot`, `square` and `triangle`. So is `xfer`, which only says what happens at each frequency.
+- `.hb` takes transmission lines as `.ac` does, without any error of time steps, but finds no oscillation with them. In `.pss` and `.pnoise`
+  they are an error. The line `U` consists of resistors and capacitors and works everywhere.
 - `f2` adds a second tone, which need not have a common period with the first. Products `a f1 + b f2` are kept up
   to `harmonics` of the first tone, `harmonics2` of the second, and `order` for the sum of both numbers.
 - `points` per period below twice the highest harmonic plus one are raised, with a warning.
@@ -370,6 +376,111 @@ The table `pnoiseinfo` has single values, for `.meas pnoiseinfo j find jitter` a
   moment. `.pnoise` gives a warning if something jumps, and an error if an oscillation depends on it. Use a steep `tanh` instead.
 - What `.pss` refuses is refused here too.
 - Relaxation oscillators take many more steps than `.pss` does: how noise shifts an edge is decided while the circuit switches.
+
+#### Noise with two tones
+
+With `f2` the steady state comes from harmonic balance, as `.hb` finds it. Noise then reaches the output from all products
+`a f1 + b f2` of both tones. This gives the noise of a mixer whose input has a strong signal beside the wanted one:
+
+```text
+.pnoise v(out[,ref]) [V1] dec|oct|lin points start stop fund=f1 f2=... harmonics=...
++       [harmonics2=...] [order=...] [points=...] [iterations=50]
++       [harmonic=0] [harmonic2=0] [input=...] [input2=...]
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `f2`, `harmonics`, `harmonics2`, `order`, `points=`, `iterations` | As in `.hb`. They also say which products convert noise |
+| `harmonic`, `harmonic2` | The output is at `harmonic f1 + harmonic2 f2` plus the offset |
+| `input`, `input2` | The same for the input. If only one is given, the other is 0; without both, the input is at the product of the output |
+
+[`examples/periodic/blocked_mixer.cir`](../../examples/periodic/blocked_mixer.cir) computes a noise figure from `inoise_spectrum`. With a
+source resistance of `Rs` in the circuit it is `10 log10(inoise^2 / (4 k 290 Rs))`, for a single sideband. The impedance `z0` of a
+port has no noise in Ohmic outside `.sp`, so put a resistor there.
+
+- The tables are the same. `pnoiseinfo` has both frequencies, `frequency` and `frequency2`. Its `error` is the change of the noise power at the
+  first and last offset if noise is converted by half as many harmonics again. A warning tells when this is above 1 %. With slowly falling
+  harmonics the true error is about twice that. The error of the steady state itself is that of `.hb`, with its warnings.
+- `settle`, `tolerance`, `osc` and `uic` belong to the other method and are an error here.
+- Whether the steady state is stable is not checked.
+- If both tones and the output have a common period, `.pnoise` with one tone at the common divisor gives the same by the other method.
+- Transmission lines are an error, as with one tone.
+
+### Load-pull
+
+A power amplifier does not give its largest power into the conjugate of its output impedance, and the best load for the
+efficiency is yet another one. `.loadpull` measures like a tuner on the bench: it sets the reflection coefficient at a port to every point of
+a grid on the Smith chart, and finds the steady state for each by harmonic balance.
+
+```text
+.loadpull load [source] polar|rect points start stop points start stop fund=frequency
++         [pull=load|source] [harmonics=10] [points=...] [iterations=50]
++         [gamma2=(magnitude,degrees)] ... [gammah=(magnitude,degrees)] [other=(magnitude,degrees)]
++         [supply=(source,...)] [search=1e-3]
+```
+
+```spice deck
+Load line of an ideal transistor
+V1 in 0 portnum 1 z0 50 pwr 20m freq 1g
+Rin in 0 50
+Bd d 0 i=0.1*(1+v(in))+10*(max(v(d)-10,0)+min(v(d),0))
+Lc vdd d 1m
+Cout d out 1m
+Vdd vdd 0 5
+V2 out 0 portnum 2 z0 50
+.loadpull V2 V1 polar 7 0 0.6 12 0 330 fund=1g harmonics=40 gammah=(1,180)
+.meas loadpullinfo best find efficiency_max
+.end
+```
+
+With 5 V and 0.1 A of bias the best load is 50 ohms, and the efficiency 50 %. With less resistance the current limits the power, with more the voltage.
+
+| Setting | Meaning |
+| --- | --- |
+| `load`, `source` | Voltage sources with `portnum`, whose `z0` is the reference of the reflection coefficient. The load has no signal of its own. The source has one at `fund`, by `pwr` and `freq` or `sin`; without it there is no gain |
+| `polar` | The first three numbers are the magnitude, the second three the phase in degrees |
+| `rect` | They are the real and the imaginary part. Points outside the unit circle are left out |
+| `fund`, `harmonics`, `points=`, `iterations` | The frequency and the settings of `.hb`. There is one tone |
+| `pull` | Which port gets the points of the grid: `load` unless given |
+| `gamma2`, `gamma3`, ... | The reflection coefficient of that port at this harmonic, for all points |
+| `gammah` | That of all harmonics without a value of their own. 0 unless given, which is `z0`; `(1,180)` is a short circuit |
+| `other` | The reflection coefficient of the other port at the fundamental, 0 unless given. Its harmonics always see `z0` |
+| `supply` | The sources whose power counts for the efficiency: all voltage sources that are no ports unless given |
+| `search` | The last step of the search for the best points; 0 for the best points of the grid only |
+
+The table `loadpull` has one row for each point, with the scale `point`, the number in the grid. The second coordinate varies fastest.
+
+| Column | Meaning |
+| --- | --- |
+| `mag`, `deg`, `re`, `im` | The reflection coefficient. `re` and `im` are the place on the Smith chart, for contours, which the [browser](browser.md#contours-of-a-load-pull) draws |
+| `r`, `x` | The impedance in ohms. That of an open end, `(1,0)`, is infinite |
+| `pout`, `pout_dbm` | Mean power into the load at the fundamental, in watts and dBm |
+| `pin` | Mean power that the source gives to the circuit at the fundamental |
+| `gain` | Transducer gain in dB: `pout` over the power that the source could give, `pavs` |
+| `power_gain` | `pout` over `pin` in dB |
+| `pdc` | Power from the supplies |
+| `efficiency` | Drain or collector efficiency in percent, `pout` over `pdc` |
+| `pae` | Power-added efficiency in percent, `pout - pin` over `pdc` |
+| `idc_vdd`, ... | The direct current out of each supply |
+| `error` | The estimated error of the amplitudes, as in [`hberror`](#harmonic-balance-are-there-enough-harmonics) |
+
+The table `loadpullinfo` has single values, for `.meas loadpullinfo best find pae_max`: `points`, `failed`, `frequency`, `z0`, `pavs`, and
+for each of `pout`, `power_gain`, `efficiency` and `pae` the best value with the ending `_max` and its place with `_mag`, `_deg`, `_re`, `_im`, `_r`
+and `_x`. `_edge` is 1 if the best place is at the end of the grid, so that there may be a better one beyond.
+
+- The best places are steady states of their own, not interpolated ones. From the best point of the grid a search goes in eight directions, with
+  steps that halve down to `search`. It finds one maximum, that around the best point of the grid. It does not leave the grid but follows its
+  ends, so with a single magnitude it goes along that circle, and with a single phase along that line.
+- At zero frequency a port keeps `z0`. Put a bias tee, a coil and a capacitor, between a transistor and the port, as on the bench.
+- With `pull=source` the tuner has no losses: the power that the source could give stays the same at every point. This holds at each harmonic
+  that the source has.
+- Every point starts from its nearest neighbour closer to a match, and from places in between if that is too far. Points without a
+  solution are left out and named in a warning; their numbers are missing in `point`, and `failed` counts them.
+- Points are solved on several cores, with the same digits for any number of them.
+- `pwr` of a port is a peak power, as in ngspice. `pavs` is the mean, half of that.
+- A negative `pin` means that the circuit sends power back. It may then oscillate with another source, `power_gain` has no value, and
+  its largest value next to such points means nothing. As with `.hb`, the stability of a solution is not checked.
+- What current sources, controlled sources and ports give does not count as `pdc`. Feed a transistor from a voltage source, not by `dc` of a port.
 
 ## Choosing what to keep
 

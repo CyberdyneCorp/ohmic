@@ -106,14 +106,68 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `AM(amplitude offset fm fc delay)` | Yes | – | – |
 | `PULSE` and `SINE` with a number of cycles | – | – | Error |
 | `T` lines with `Z0` and `TD`, or `F` and `NL` | Yes | Yes | Yes |
-| `T` lines with a length (`L`, `LEN`) or losses | Error | Error | – |
+| `T` lines with a length | Yes: `L` multiplies `TD` | Yes: `LEN` with `R`, `L`, `G`, `C`, also from a `TRN` model | – |
+| `R` and `G` of `T` as [functions of `s`](#transmission-lines) | – | `sqrt(s)` in `R` and `abs(s)` in `G`, with constants; others are errors | – |
+| [Coupled lines](#transmission-lines) | `W` and `U` | `K` between `T` lines, with `LM` and `CM` | – |
+| `W` with `RLGCMODEL`, `RLGCFILE`, or `UMODEL` with `ELEV=2` | Yes, also `RS`, `GD`, `RSGND`, `FGD` and `SCALE_RS`; error for `WP` with `GD`; `DELAYOPT`, `INCLUDERSIMAG=NO` and `INCLUDEGDIMAG=NO` give a warning | – | – |
+| `W` with `FSMODEL`, `TABLEMODEL`, `SMODEL` | Error | – | – |
+| `U` lines | With `ELEV=2` and `LLEV=0`; `LUMPS` gives a warning, geometry and measured data an error | – | – |
 | `O` and `U` lines with `ltra` and `urc` models | – | – | Yes |
-| `U` lines of HSPICE | Error | – | – |
-| `U` [digital devices](pspice-digital.md) of PSpice, `$D_HI` and the like | – | Gates, flip-flops, latches, pull-ups, delay lines and `STIM` | – |
+| `U` [digital devices](pspice-digital.md) of PSpice, `$D_HI` and the like | – | Gates, flip-flops, latches, pull-ups, delay lines, `STIM`, `LOGICEXP`, `PINDLY` and `CONSTRAINT` | – |
 | `N` and `O` of PSpice, and interfaces between digital and analog nodes | – | [Yes](pspice-digital.md#digital-and-analog-nodes-together) | – |
 | `OPTIONAL:` ports of a `.subckt` | – | Yes | – |
 | `Z`: a MESFET in LTspice, an IGBT in PSpice | – | Error | MESFETs. A warning without `beta`, which is 0.1m there and 2.5m here |
 | `B` transistors (GaAs) of PSpice, `NIGBT` models and `A` devices of LTspice | – | Error | Error |
+
+### Transmission lines
+
+All of these become a [`T`, `Y` or `P`](netlist.md#transmission-lines), so they are true lines, not sections, and work in the same analyses.
+
+```spice deck
+Two coupled lines of PSpice
+.options dialect=pspice
+V1 in 0 PULSE(0 1 1n 0.2n 0.2n 10n 20n)
+R1 in a 50
+R2 c 0 50
+R3 b 0 50
+R4 d 0 50
+T1 a 0 b 0 LEN=0.2 R=5 L=.38u G=0 C=100p
+T2 c 0 d 0 LEN=0.2 R=5 L=.33u G=0 C=95p
+K12 T1 T2 LM=.04u CM=6p
+.TRAN 10p 8n
+.END
+```
+
+- **PSpice.** `C` of a line is its capacitance to ground alone, and `CM` that between two lines, whose sign does not matter. Lines that `K`
+  couples must have the same `LEN` and share the node of the return at each end. Together they have the name of the first `K`:
+  `i(k12#i1_2)` is the current into `T2` at the first end. PSpice takes the modes of `L` and `C` also where the losses mix them,
+  and calls that a good approximation for small losses; Ohmic solves the whole equations.
+- **`W`.** The matrices are lower triangles, row by row: `Lo=300n 40n 280n`. Numbers between two conductors are negative in `Co` and `Go`.
+  `ROGND` and `LGND` of the return go into every cell. The file of `RLGCFILE` has the number of conductors and then `Lo`, `Co`, `Ro`,
+  `Go`, `Rs` and `Gd` in this order, where the last ones may be missing.
+- **`U`.** The capacitances and conductances are those between two conductors (`C12`), or to the return (`CR1`), all positive. A `U` counts
+  the skin resistance `R1S` as a constant beside `R1C`, as the manual says, but in a `W` it is `Rs`, which grows with the frequency.
+- **Losses that grow with the frequency** follow [one causal law](netlist.md#losses-that-grow-with-the-frequency) in all analyses.
+  - `Rs` of a `W` is the skin effect of the HSPICE manual, `Rs sqrt(f) (1 + j)`, which is `INCLUDERSIMAG=YES`, the default there.
+    `RSGND` goes into every cell of `Rs`.
+  - `Gd` gives the conductance `Gd f / sqrt(1 + (f / fgd)^2)` of the manual. The manual itself says that this law alone is not
+    causal. Here `Co` therefore falls slowly with the frequency, and the given value holds at 1 GHz. HSPICE keeps `Co`
+    constant, unless `INCLUDEGDIMAG=YES` lets it fit a causal law. That fit takes no `fgd`, but Ohmic takes it in both cases.
+  - `WP` makes `Gd` a single relaxation, in other units, and is an error.
+  - In PSpice, `R` can be `r0 + r1*sqrt(k*s)` and `G` can be `g0 + g1*abs(k*s)`. The guide of PSpice allows any function of `s`, but
+    Ohmic takes only these. In `abs(s)` it sees `2 pi f`, and adds the capacitance that belongs to it as for `Gd`; `C` holds at 1 GHz.
+
+```spice deck
+A trace of HSPICE with skin effect and losses of the board
+.options dialect=hspice
+V1 in 0 PWL(0 0 1n 0 1.05n 1)
+R1 in a 50
+W1 a 0 b 0 RLGCMODEL=trace N=1 L=0.3
+R2 b 0 50
+.MODEL trace W MODELTYPE=RLGC N=1 Lo=333n Co=133p Ro=5 Rs=1m Gd=16.7p
+.TRAN 10p 6n
+.END
+```
 
 ### Models
 

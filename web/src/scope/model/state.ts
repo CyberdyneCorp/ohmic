@@ -13,6 +13,7 @@ export type ViewName =
   | "bode"
   | "nyquist"
   | "sweep"
+  | "smith"
   | "noise"
   | "values";
 
@@ -20,8 +21,10 @@ export type ViewName =
 export const VIEWS: Record<TableKind, readonly [ViewName, ...ViewName[]]> = {
   time: ["time", "spectrum", "spectrogram", "xy"],
   response: ["bode", "nyquist"],
+  ports: ["bode", "nyquist", "smith"],
   noise: ["noise"],
   sweep: ["sweep", "xy"],
+  pull: ["smith", "sweep", "xy"],
   values: ["values"],
 };
 
@@ -33,6 +36,7 @@ export const VIEW_TITLES: Record<ViewName, string> = {
   bode: "Bode",
   nyquist: "Nyquist",
   sweep: "Curves",
+  smith: "Smith chart",
   noise: "Density",
   values: "Values",
 };
@@ -92,6 +96,18 @@ export interface ResponseState {
   mirrored: boolean;
 }
 
+export interface SmithState {
+  /** Columns of the table `loadpull` with contours. An empty second one is none. */
+  first: string;
+  second: string;
+  /** Between levels, or `null` for a size that suits the values. */
+  steps: { decibel: number | null; percent: number | null };
+  /** Whether the points of the grid are shown. */
+  points: boolean;
+  /** Where values are read, as a reflection coefficient in degrees. */
+  marker: { magnitude: number; degrees: number } | null;
+}
+
 export interface Box {
   x: Range;
   y: Range;
@@ -113,6 +129,7 @@ export interface State {
   spectrum: SpectrumState;
   spectrogram: SpectrogramState;
   response: ResponseState;
+  smith: SmithState;
   /** The channel along the horizontal axis of the XY view. */
   xyChannel: number | null;
   /** Labels of the steps that are not shown. */
@@ -146,6 +163,13 @@ export function firstState(): State {
     },
     spectrogram: { size: null, log: false, depth: 80, share: 1 },
     response: { loop: null, inverted: false, delay: false, mirrored: true },
+    smith: {
+      first: "pout_dbm",
+      second: "efficiency",
+      steps: { decibel: null, percent: null },
+      points: true,
+      marker: null,
+    },
     xyChannel: null,
     hiddenCurves: new Set(),
     curve: 0,

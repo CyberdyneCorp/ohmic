@@ -11,8 +11,9 @@ use crate::logic::State;
 use crate::model::Model;
 use crate::params::{Reader, device_error};
 use crate::primitive::{
-    Data, DigitalOptions, Drive, Flop, FlopOutput, Gates, IoModel, Load, Logic, LogicOutput, Part,
-    Primitive, Primitives, Rules, Step, Trigger, Wire, flop_delays, gate_delays, line_delay,
+    Behavior, Checks, Data, DigitalOptions, Drive, Flop, FlopOutput, Gates, IoModel, Load, Logic,
+    LogicOutput, Part, PathOutput, Paths, Primitive, Primitives, Rules, Step, Trigger, Wire,
+    flop_delays, gate_delays, line_delay,
 };
 
 /// A device with its I/O model.
@@ -107,6 +108,9 @@ impl Builder<'_> {
             self.place(model, Vec::new(), &placed.outputs, common);
             return Ok(());
         }
+        if let Some(behavior) = &device.behavior {
+            return self.behavior(placed, common, (behavior, drive), rules);
+        }
         let Some(card) = &device.timing else {
             if let Part::Pull { level, .. } = device.shape.part {
                 for output in &placed.outputs {
@@ -123,7 +127,10 @@ impl Builder<'_> {
             Part::Flops { trigger, data, .. } => {
                 self.flops(placed, common, (trigger, data, drive), (&mut reader, rules))
             }
+            // These have no timing model.
             Part::Pull { .. } | Part::Stimulus { .. } => Ok(()),
+            // These have a behavior.
+            Part::Expressions { .. } | Part::Paths { .. } | Part::Checks { .. } => Ok(()),
             Part::DelayLine => {
                 let switching = line_delay(&mut reader, rules)?;
                 let switching = switching(placed.load(common, 0), None);
@@ -170,6 +177,55 @@ impl Builder<'_> {
             let outputs = vec![LogicOutput { source, drive, switching }];
             let logic = Logic { steps: steps.clone(), outputs, enable };
             self.place(Model::Logic(Arc::new(logic)), nodes, &[*output], common);
+        }
+        Ok(())
+    }
+
+    /// The expressions, the paths and the limits of a behavioral device are a
+    /// digital device each.
+    fn behavior(
+        &mut self,
+        placed: &Placed<'_>,
+        common: &Common<'_>,
+        (behavior, drive): (&Behavior, Drive),
+        rules: Rules<'_>,
+    ) -> SimResult<()> {
+        let device = placed.device;
+        let narrowest = placed.io.narrowest;
+        if let Some(card) = &device.timing {
+            let mut reader = Reader::new(&device.name, card);
+            let switching = gate_delays(&mut reader, rules, false)?;
+            let outputs = behavior.sources.iter().enumerate().map(|(index, &source)| {
+                let switching = switching(placed.load(common, index), narrowest);
+                LogicOutput { source, drive, switching }
+            });
+            let (steps, outputs) = (behavior.steps.clone(), outputs.collect());
+            let model = Model::Logic(Arc::new(Logic { steps, outputs, enable: None }));
+            self.place(model, placed.inputs.clone(), &placed.outputs, common);
+            self.note(&device.name, reader.finish()?);
+        }
+        if !behavior.paths.is_empty() {
+            let outputs = behavior.paths.iter().enumerate();
+            let outputs = outputs
+                .map(|(index, &path)| PathOutput { path, load: placed.load(common, index) })
+                .collect();
+            let delays = behavior.rules.iter().map(|rule| rule.map(&|delay| rules.pick(*delay)));
+            let (tests, rules) = (behavior.tests.clone(), delays.collect());
+            let paths = Paths { tests, rules, outputs, drive, narrowest };
+            let model = Model::Paths(Arc::new(paths));
+            self.place(model, placed.inputs.clone(), &placed.outputs, common);
+        }
+        if !behavior.checks.is_empty() {
+            let inputs = &device.nodes[..placed.inputs.len()];
+            // Pins on an analog node have one of their own, `clk$atod` for `clk`.
+            let written = |name: &str| name.split("$atod").next().unwrap_or(name).to_owned();
+            let checks = Checks {
+                name: device.name.clone(),
+                nodes: inputs.iter().map(|node| written(self.layout.name(*node))).collect(),
+                tests: behavior.tests.clone(),
+                checks: behavior.checks.clone(),
+            };
+            self.place(Model::Checks(Arc::new(checks)), placed.inputs.clone(), &[], common);
         }
         Ok(())
     }
@@ -225,8 +281,8 @@ impl Builder<'_> {
         }
         let switched: BTreeMap<usize, bool> =
             placed.iter().fold(BTreeMap::new(), |mut all, one| {
-                for &node in &one.outputs {
-                    *all.entry(node).or_insert(true) &= one.device.shape.can_switch_off();
+                for (output, &node) in one.outputs.iter().enumerate() {
+                    *all.entry(node).or_insert(true) &= one.device.can_switch_off(output);
                 }
                 all
             });

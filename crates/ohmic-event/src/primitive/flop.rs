@@ -123,7 +123,7 @@ impl Flop {
         let inputs = context.inputs;
         let controls = self.trigger.controls();
         let (&[preset, clear, clock, ..], data) = (inputs, &inputs[controls..]) else { return };
-        let [old_preset, old_clear, old_clock, _] = memory.seen;
+        let [old_preset, old_clear, old_clock, ..] = memory.seen;
         let (held, coming) = match context.time {
             None => (self.initial, None),
             Some(_) => (memory.held, memory.coming),

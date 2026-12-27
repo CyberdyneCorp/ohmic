@@ -6,14 +6,15 @@
 //! them.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Random, Span, Unknown};
 use ohmic_device::{ModelCard, Options, SizeBin};
 use ohmic_syntax::code as syntax;
 use ohmic_syntax::{
-    Command, Dialect, Environment, Expr, Function, Subcircuit, Symbol, TransferFunction, Value,
-    Word,
+    Command, Dialect, Environment, Expr, Function, GrowingLoss, Subcircuit, Symbol,
+    TransferFunction, Value, Word,
 };
 
 use crate::changes::Changes;
@@ -127,6 +128,8 @@ pub(crate) struct Scopes {
     /// The changes of a script that are still to be made.
     pub(crate) changes: Changes,
     pub(crate) context: LoadContext,
+    /// The folder of the main netlist.
+    pub(crate) folder: PathBuf,
     pub(crate) dialect: Dialect,
     /// The option `gmin`, which expressions of `PSpice` can read.
     pub(crate) gmin: f64,
@@ -167,6 +170,7 @@ impl Scopes {
             used_temperature: false,
             changes: Changes::default(),
             context: LoadContext::default(),
+            folder: PathBuf::new(),
             dialect: Dialect::default(),
             gmin: Options::default().gmin,
             card_defaults: HashMap::new(),
@@ -361,6 +365,13 @@ impl Scopes {
     ) -> Option<TransferFunction> {
         self.prepare(scope, expr);
         self.with_constants(scope, expr, |expr, constants| expr.transfer_function(constants))
+    }
+
+    /// Evaluates a loss of a line that depends on `s`. `None` means that the reason
+    /// why it is not supported was reported.
+    pub(crate) fn growing_loss(&mut self, scope: ScopeId, expr: &Expr) -> Option<GrowingLoss> {
+        self.prepare(scope, expr);
+        self.with_constants(scope, expr, |expr, constants| expr.growing_loss(constants))
     }
 
     /// Whether `expr` depends on voltages, currents or time, itself or through

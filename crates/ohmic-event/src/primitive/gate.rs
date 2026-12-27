@@ -7,19 +7,24 @@ use crate::timing::Switching;
 
 /// Where an operand comes from.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Wire {
+pub enum Wire {
     /// An input of the device.
     Input(usize),
     /// The result of an earlier step.
     Step(usize),
+    /// A constant.
+    Level(Level),
 }
 
 /// One gate inside the device.
 #[derive(Clone, Debug)]
-pub(crate) struct Step {
-    pub(crate) function: Function,
-    pub(crate) inverted: bool,
-    pub(crate) operands: Vec<Wire>,
+pub struct Step {
+    /// How it combines its operands.
+    pub function: Function,
+    /// Whether its result is inverted.
+    pub inverted: bool,
+    /// Its inputs.
+    pub operands: Vec<Wire>,
 }
 
 /// One output.
@@ -46,6 +51,7 @@ impl Logic {
         let level = |results: &[Level], wire: &Wire| match *wire {
             Wire::Input(index) => inputs[index],
             Wire::Step(index) => results[index],
+            Wire::Level(level) => level,
         };
         for step in &self.steps {
             let operands = step.operands.iter().map(|wire| level(&results, wire));

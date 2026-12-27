@@ -131,8 +131,8 @@ impl Surroundings {
 pub fn forbid_frequency(circuit: &Circuit, analysis: &str) -> SimResult<()> {
     match circuit.batches.iter().find_map(|batch| batch.needs_frequency()) {
         Some(name) => Err(SimError::Request(format!(
-            "`{name}` is given by its response to each frequency, with `freq` or `hertz`, which \
-             {analysis} cannot use: the values between and beyond the given ones decide whether \
+            "`{name}` is given by its response to each frequency, with `freq`, `hertz` or an \
+             `xfer`, which {analysis} cannot use: the values between and beyond the given ones decide whether \
              the response would come before its cause; write it as `laplace {{input}} = {{function}}`"
         ))),
         None => Ok(()),
@@ -282,6 +282,18 @@ impl Matrix {
     /// Writes `G + rate C`, given by matrix slot, in the order of the pattern.
     pub fn assemble(&self, g: &[f64], c: &[f64], rate: f64, values: &mut [f64]) {
         self.0.assemble(g, c, rate, values);
+    }
+
+    /// What transmission lines add to the matrix at an angular frequency, each
+    /// with its place in the order of the pattern.
+    #[must_use]
+    pub fn dispersion(&self, circuit: &Circuit, x: &[f64], omega: f64) -> Vec<(usize, Complex64)> {
+        let state = vec![0.0; circuit.topology.states];
+        let cx = Surroundings::new(circuit, 0.0).at(x, &state);
+        let mut added = Vec::new();
+        circuit.batches.iter().for_each(|batch| batch.dispersion(&cx, omega, &mut added));
+        let place = |(slot, value)| Some((self.0.position(slot)?, value));
+        added.into_iter().filter_map(place).collect()
     }
 }
 

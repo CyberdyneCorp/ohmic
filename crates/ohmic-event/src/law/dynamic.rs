@@ -208,9 +208,10 @@ impl Law for Store {
 pub(crate) struct Tuning(Curve);
 
 impl Tuning {
-    pub(crate) fn read(reader: &mut Reader<'_>) -> SimResult<Self> {
+    /// The frequencies are the defaults at the inputs 0 and 1.
+    pub(crate) fn read(reader: &mut Reader<'_>, frequencies: [f64; 2]) -> SimResult<Self> {
         let names = ["cntl_array", "freq_array"];
-        let default = Some([[0.0, 1.0], [1e3, 2e3]]);
+        let default = Some([[0.0, 1.0], frequencies]);
         Ok(Self(Curve::read(reader, names, default, Corners::Sharp, false)?))
     }
 }

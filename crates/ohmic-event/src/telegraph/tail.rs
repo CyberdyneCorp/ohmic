@@ -1,14 +1,19 @@
 //! The response of a lossy line to everything that happened before.
 //!
-//! The waveforms are straight lines between the points of the analysis, and
-//! their convolution with the [`Kernel`] is integrated piece by piece. The older
+//! The waveforms are straight lines between the points of the analysis, or
+//! parabolas where the wave may arrive almost as sharp as it was sent, and their
+//! convolution with the [`Kernel`] is integrated piece by piece. The older
 //! a piece is, the less the kernel changes during it, so old pieces are joined:
 //! of each only the integrals of the waveform times 1, `x` and `x^2` are kept.
 //! They give the convolution with any parabola exactly. So the number of pieces
 //! grows with the logarithm of the time, apart from those that have not arrived
 //! at the other end and therefore must stay as they are.
+//!
+//! The equal sections of a line share one past: the kernel, whose values cost the
+//! most time, is the same for all of them.
 
 use super::kernel::{Kernel, nodes};
+use super::track::Arch;
 
 /// The length of a joined piece as a share of its age. The error is of the
 /// fourth order for smooth waveforms.
@@ -18,149 +23,223 @@ const RESOLUTION: f64 = 0.1;
 /// unit of the kernel.
 pub(super) type Signals = [f64; 4];
 
+/// Integrals of each signal times 1, `x` and `x^2`, where `x` goes from -1 at the
+/// beginning to 1 at the end.
+type Moments = [Signals; 3];
+
 /// Part of the waveforms.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Piece {
     from: f64,
     to: f64,
-    /// Integrals of each signal times 1, `x` and `x^2`, where `x` goes from -1
-    /// at the beginning to 1 at the end.
-    moments: [Signals; 3],
-    /// Whether the waveforms are more than straight lines.
+    /// For each section.
+    moments: Vec<Moments>,
+    /// Whether the piece is more than one step.
     joined: bool,
 }
 
+/// What `known` gets from `signals` with these factors for `own`, `wave` and `drop`.
+fn add_known(known: &mut [f64; 2], [own, wave, drop]: [f64; 3], signals: &Signals) {
+    for (end, known) in known.iter_mut().enumerate() {
+        *known += own * signals[2 + end] + wave * signals[1 - end] + drop * signals[3 - end];
+    }
+}
+
 impl Piece {
-    fn line(from: f64, to: f64, first: Signals, last: Signals) -> Self {
+    fn line(from: f64, to: f64, first: &[Signals], last: &[Signals]) -> Self {
         let length = to - from;
-        let mean = std::array::from_fn(|k| length * f64::midpoint(first[k], last[k]));
-        let slope = std::array::from_fn(|k| length * (last[k] - first[k]) / 6.0);
-        Self { from, to, moments: [mean, slope, mean.map(|mean| mean / 3.0)], joined: false }
+        let moments = first.iter().zip(last).map(|(first, last)| {
+            let mean = std::array::from_fn(|k| length * f64::midpoint(first[k], last[k]));
+            let slope = std::array::from_fn(|k| length * (last[k] - first[k]) / 6.0);
+            [mean, slope, mean.map(|mean: f64| mean / 3.0)]
+        });
+        Self { from, to, moments: moments.collect(), joined: false }
     }
 
-    /// The value of signal `k` at `time`, for a straight line.
-    fn value(&self, k: usize, time: f64) -> f64 {
-        let length = self.to - self.from;
-        let x = (2.0 * time - self.from - self.to) / length;
-        3.0f64.mul_add(self.moments[1][k] * x, self.moments[0][k]) / length
-    }
-
-    fn join(&self, next: &Self) -> Self {
-        let (from, to) = (self.from, next.to);
-        let mut moments = [Signals::default(); 3];
-        for part in [self, next] {
-            // The `x` of the part is `shift + scale x` in the whole.
-            let shift = (part.from - from - (to - part.to)) / (to - from);
-            let scale = (part.to - part.from) / (to - from);
-            let [m0, m1, m2] = &part.moments;
-            for k in 0..4 {
-                moments[0][k] += m0[k];
-                moments[1][k] += shift * m0[k] + scale * m1[k];
-                moments[2][k] +=
-                    shift * shift * m0[k] + 2.0 * shift * scale * m1[k] + scale * scale * m2[k];
+    /// Bends the lines to parabolas, which are higher by this much in the middle.
+    fn arch(&mut self, arches: &[Signals]) {
+        // Integrals of `1 - x^2` times 1 and `x^2`.
+        let [mean, square] = [2.0 / 3.0, 2.0 / 15.0].map(|share| share * (self.to - self.from));
+        for (moments, arches) in self.moments.iter_mut().zip(arches) {
+            for (k, arch) in arches.iter().enumerate() {
+                moments[0][k] += mean * arch;
+                moments[2][k] += square * arch;
             }
         }
-        Self { from, to, moments, joined: true }
     }
 
-    /// Three times, and the weight that each signal has there.
-    fn samples(&self) -> [(f64, Signals); 3] {
-        let [m0, m1, m2] = &self.moments;
+    /// Makes `next`, which follows, a part of this piece.
+    fn join(&mut self, next: &Self) {
+        let (from, to) = (self.from, next.to);
+        // The `x` of a part is `shift + scale x` in the whole.
+        let [first, second] = [&*self, next].map(|part| {
+            let shift = (part.from - from - (to - part.to)) / (to - from);
+            (shift, (part.to - part.from) / (to - from))
+        });
+        for (own, next) in self.moments.iter_mut().zip(&next.moments) {
+            let mut moments = [Signals::default(); 3];
+            for ((shift, scale), [m0, m1, m2]) in [(first, &*own), (second, next)] {
+                for k in 0..4 {
+                    moments[0][k] += m0[k];
+                    moments[1][k] += shift * m0[k] + scale * m1[k];
+                    moments[2][k] +=
+                        shift * shift * m0[k] + 2.0 * shift * scale * m1[k] + scale * scale * m2[k];
+                }
+            }
+            *own = moments;
+        }
+        (self.to, self.joined) = (to, true);
+    }
+
+    /// Three times, and for each the factors of the moments in the weight that a
+    /// signal has there.
+    fn samples(&self) -> [(f64, [f64; 3]); 3] {
         let middle = f64::midpoint(self.from, self.to);
-        [
-            (self.from, std::array::from_fn(|k| (m2[k] - m1[k]) / 2.0)),
-            (middle, std::array::from_fn(|k| m0[k] - m2[k])),
-            (self.to, std::array::from_fn(|k| (m2[k] + m1[k]) / 2.0)),
-        ]
+        [(self.from, [0.0, -0.5, 0.5]), (middle, [1.0, 0.0, -1.0]), (self.to, [0.0, 0.5, 0.5])]
     }
 }
 
 /// What arrives at each end, apart from the sharp pulses.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Arrivals {
-    /// The part that is known, in volts.
-    pub(super) known: [f64; 2],
+    /// The part that is known, in volts, for each section.
+    pub(super) known: Vec<[f64; 2]>,
     /// The factor on the new current of the same end.
     pub(super) own: f64,
     /// The factors on the new voltage and current of the other end.
     pub(super) far: [f64; 2],
+    /// The factors on the arches of both, which arrive in the step that sends
+    /// them if it is longer than the delay. They are zero for kernels without
+    /// parabolas.
+    pub(super) arch: [f64; 2],
 }
 
-/// The past of a lossy line.
+impl Arrivals {
+    /// What arrives at each end of a section, and the factors on the new voltage
+    /// and current of the other end, if the present step has this arch.
+    pub(super) fn of_section(&self, index: usize, arch: &Arch) -> ([f64; 2], [f64; 2]) {
+        let mut known = self.known.get(index).copied().unwrap_or_default();
+        if self.arch == [0.0; 2] {
+            return (known, self.far);
+        }
+        let [wave, drop] = self.arch;
+        add_known(&mut known, [0.0, wave, drop], &arch.known);
+        (known, [0, 1].map(|k| arch.share.mul_add(self.arch[k], self.far[k])))
+    }
+}
+
+/// The past of a lossy line, or of all sections of one.
 #[derive(Clone, Debug)]
 pub(super) struct Tail {
     kernel: Kernel,
     pieces: Vec<Piece>,
     /// The last point.
     time: f64,
-    last: Signals,
+    last: Vec<Signals>,
 }
 
 impl Tail {
-    /// A line that has been at rest, with all signals zero.
-    pub(super) const fn new(kernel: Kernel) -> Self {
-        Self { kernel, pieces: Vec::new(), time: 0.0, last: [0.0; 4] }
+    /// Sections that have been at rest, with all signals zero.
+    pub(super) fn new(kernel: Kernel, sections: usize) -> Self {
+        Self { kernel, pieces: Vec::new(), time: 0.0, last: vec![[0.0; 4]; sections] }
     }
 
     /// What arrives at `time`, which is after the last point.
     pub(super) fn arrivals(&self, time: f64) -> Arrivals {
-        let mut sum = Arrivals::default();
+        let mut known = vec![[0.0; 2]; self.last.len()];
         for piece in &self.pieces {
-            if piece.joined {
-                for (place, weights) in piece.samples() {
-                    let own = self.kernel.own(time - place);
-                    let [wave, drop] = self.kernel.far(time - place - self.kernel.delay);
-                    for (end, known) in sum.known.iter_mut().enumerate() {
-                        *known += own * weights[2 + end]
-                            + wave * weights[1 - end]
-                            + drop * weights[3 - end];
-                    }
+            let factors = self.factors(time, piece);
+            for (known, moments) in known.iter_mut().zip(&piece.moments) {
+                for (factors, moment) in factors.iter().zip(moments) {
+                    add_known(known, *factors, moment);
                 }
-            } else {
-                self.add_line(time, piece.from, piece.to, |_, place, factors| {
-                    let [own, wave, drop] = factors;
-                    for (end, known) in sum.known.iter_mut().enumerate() {
-                        *known += own * piece.value(2 + end, place)
-                            + wave * piece.value(1 - end, place)
-                            + drop * piece.value(3 - end, place);
-                    }
-                });
             }
         }
-        self.add_line(time, self.time, time, |share, _, [own, wave, drop]| {
-            for (end, known) in sum.known.iter_mut().enumerate() {
-                let rest = own * self.last[2 + end]
-                    + wave * self.last[1 - end]
-                    + drop * self.last[3 - end];
-                *known += (1.0 - share) * rest;
+        let (mut own, mut far, mut arch) = (0.0, [0.0; 2], [0.0; 2]);
+        let height = if self.kernel.takes_parabolas() { 4.0 } else { 0.0 };
+        self.add_line(time, self.time, time, |share, factors| {
+            let before = factors.map(|factor| (1.0 - share) * factor);
+            for (known, last) in known.iter_mut().zip(&self.last) {
+                add_known(known, before, last);
             }
-            sum.own += share * own;
-            sum.far[0] += share * wave;
-            sum.far[1] += share * drop;
+            own += share * factors[0];
+            far[0] += share * factors[1];
+            far[1] += share * factors[2];
+            let height = height * share * (1.0 - share);
+            arch[0] += height * factors[1];
+            arch[1] += height * factors[2];
         });
-        sum
+        Arrivals { known, own, far, arch }
+    }
+
+    /// For each moment of a piece the factors of `own`, `wave` and `drop` in what
+    /// arrives at `time`.
+    fn factors(&self, time: f64, piece: &Piece) -> [[f64; 3]; 3] {
+        let mut sums = [[0.0; 3]; 3];
+        let mut add = |kernels: [f64; 3], weights: [f64; 3]| {
+            for (sums, weight) in sums.iter_mut().zip(weights) {
+                sums.iter_mut().zip(kernels).for_each(|(sum, kernel)| *sum += weight * kernel);
+            }
+        };
+        if piece.joined {
+            for (place, weights) in piece.samples() {
+                let [wave, drop] = self.kernel.far(time - place - self.kernel.delay);
+                add([self.kernel.own(time - place), wave, drop], weights);
+            }
+        } else {
+            // A straight line follows from its mean and its slope, and a parabola
+            // from its three polynomials of Legendre.
+            let share_of_mean = 1.0 / (piece.to - piece.from);
+            let has_arches = self.kernel.takes_parabolas();
+            self.add_line(time, piece.from, piece.to, |share, kernels| {
+                let x = 2.0 * share - 1.0;
+                if has_arches {
+                    let second = 1.5f64.mul_add(x * x, -0.5);
+                    let weights = [2.5f64.mul_add(-second, 1.0), 3.0 * x, 7.5 * second];
+                    add(kernels, weights.map(|weight| weight * share_of_mean));
+                } else {
+                    add(kernels, [share_of_mean, 3.0 * x * share_of_mean, 0.0]);
+                }
+            });
+        }
+        sums
     }
 
     /// Integrates over a straight line between two times. `add` gets places by
-    /// their share of the way and their time, and the factors for `own`, `wave`
-    /// and `drop` there.
-    fn add_line(&self, now: f64, from: f64, to: f64, mut add: impl FnMut(f64, f64, [f64; 3])) {
-        let Kernel { delay, own_scale, far_scale, .. } = self.kernel;
+    /// their share of the way, and the factors for `own`, `wave` and `drop` there.
+    fn add_line(&self, now: f64, from: f64, to: f64, mut add: impl FnMut(f64, [f64; 3])) {
+        let delay = self.kernel.delay;
         let length = to - from;
-        nodes(now - to, now - from, own_scale, |age, weight| {
-            let place = now - age;
-            add((place - from) / length, place, [weight * self.kernel.own(age), 0.0, 0.0]);
-        });
+        nodes(
+            now - to,
+            now - from,
+            |age| self.kernel.own_end(age),
+            |age, weight| {
+                let place = now - age;
+                add((place - from) / length, [weight * self.kernel.own(age), 0.0, 0.0]);
+            },
+        );
         let ages = [now - to - delay, now - from - delay].map(|age| age.max(0.0));
-        nodes(ages[0], ages[1], far_scale, |after, weight| {
-            let place = now - delay - after;
-            let [wave, drop] = self.kernel.far(after);
-            add((place - from) / length, place, [0.0, weight * wave, weight * drop]);
-        });
+        nodes(
+            ages[0],
+            ages[1],
+            |after| self.kernel.far_end(after),
+            |after, weight| {
+                let place = now - delay - after;
+                let [wave, drop] = self.kernel.far(after);
+                add((place - from) / length, [0.0, weight * wave, weight * drop]);
+            },
+        );
     }
 
-    pub(super) fn accept(&mut self, time: f64, signals: Signals) {
-        self.pieces.push(Piece::line(self.time, time, self.last, signals));
+    /// `arches` are those of [`Track`](super::track::Track), which only count for
+    /// some kernels.
+    pub(super) fn accept(&mut self, time: f64, signals: Vec<Signals>, arches: &[Signals]) {
+        let mut piece = Piece::line(self.time, time, &self.last, &signals);
+        if self.kernel.takes_parabolas() {
+            piece.arch(arches);
+        }
+        self.pieces.push(piece);
         (self.time, self.last) = (time, signals);
         self.join_old_ones();
     }
@@ -170,13 +249,14 @@ impl Tail {
         let old = self.pieces.partition_point(|piece| piece.to <= arriving);
         let mut kept = 0;
         for index in 1..old {
-            let (before, next) = (self.pieces[kept], self.pieces[index]);
+            let (before, rest) = self.pieces.split_at_mut(index);
+            let (last, next) = (&mut before[kept], &mut rest[0]);
             let longest = RESOLUTION * self.kernel.age(arriving - next.to);
-            if next.to - before.from <= longest {
-                self.pieces[kept] = before.join(&next);
+            if next.to - last.from <= longest {
+                last.join(next);
             } else {
                 kept += 1;
-                self.pieces[kept] = next;
+                self.pieces.swap(kept, index);
             }
         }
         self.pieces.drain((kept + 1).min(old)..old);
@@ -185,13 +265,49 @@ impl Tail {
 
 #[cfg(test)]
 mod tests {
+    use super::super::growth::Growth;
     use super::super::law::Telegraph;
     use super::*;
 
-    const LINES: [Telegraph; 3] = [
-        Telegraph { resistance: 0.5, inductance: 2.0, conductance: 0.0, capacitance: 0.5 },
-        Telegraph { resistance: 30.0, inductance: 2.0, conductance: 0.1, capacitance: 0.5 },
-        Telegraph { resistance: 3.0, inductance: 0.0, conductance: 0.0, capacitance: 0.5 },
+    const SKIN: Growth = Growth { skin: 0.3, ..Growth::NONE };
+    const BOTH: Growth = Growth { skin: 0.02, leak: 0.03, cutoff: 1e6 };
+
+    const LINES: [Telegraph; 5] = [
+        Telegraph {
+            resistance: 0.0,
+            inductance: 2.0,
+            conductance: 0.0,
+            capacitance: 0.5,
+            growth: SKIN,
+        },
+        Telegraph {
+            resistance: 0.5,
+            inductance: 2.0,
+            conductance: 0.1,
+            capacitance: 0.5,
+            growth: BOTH,
+        },
+        Telegraph {
+            resistance: 0.5,
+            inductance: 2.0,
+            conductance: 0.0,
+            capacitance: 0.5,
+            growth: Growth::NONE,
+        },
+        Telegraph {
+            resistance: 30.0,
+            inductance: 2.0,
+            conductance: 0.1,
+            capacitance: 0.5,
+            growth: Growth::NONE,
+        },
+        Telegraph {
+            resistance: 3.0,
+            inductance: 0.0,
+            conductance: 0.0,
+            capacitance: 0.5,
+            growth: Growth::NONE,
+        },
     ];
 
     fn signals(time: f64) -> Signals {
@@ -205,18 +321,18 @@ mod tests {
     fn joined_pieces_change_little() {
         for line in LINES {
             let kernel = Kernel::new(&line);
-            let mut tail = Tail::new(kernel);
+            let mut tail = Tail::new(kernel.clone(), 1);
             let mut plain = Vec::new();
             for step in 0..4000 {
                 let (from, to) = (f64::from(step) * 0.02, f64::from(step + 1) * 0.02);
-                tail.accept(to, signals(to));
-                plain.push(Piece::line(from, to, signals(from), signals(to)));
+                tail.accept(to, vec![signals(to)], &[]);
+                plain.push(Piece::line(from, to, &[signals(from)], &[signals(to)]));
             }
             assert!(tail.pieces.len() < 400, "{}", tail.pieces.len());
             let exact = Tail { pieces: plain, ..tail.clone() };
             let (found, expected) = (tail.arrivals(80.03), exact.arrivals(80.03));
             assert_eq!((found.own, found.far), (expected.own, expected.far));
-            for (found, expected) in found.known.iter().zip(expected.known) {
+            for (found, expected) in found.known[0].iter().zip(expected.known[0]) {
                 assert!((found - expected).abs() < 1e-5, "{found} {expected} for {line:?}");
             }
         }
@@ -226,16 +342,16 @@ mod tests {
     #[test]
     fn a_step_gives_what_it_stands_for() {
         for line in LINES {
-            let mut tail = Tail::new(Kernel::new(&line));
-            tail.accept(0.8, signals(0.8));
-            tail.accept(1.0, signals(1.0));
+            let mut tail = Tail::new(Kernel::new(&line), 1);
+            tail.accept(0.8, vec![signals(0.8)], &[]);
+            tail.accept(1.0, vec![signals(1.0)], &[]);
             let (time, new) = (2.6, [0.3, -0.4, 2.0, 1.0]);
-            let Arrivals { known, own, far } = tail.arrivals(time);
-            tail.accept(time, new);
+            let Arrivals { known, own, far, .. } = tail.arrivals(time);
+            tail.accept(time, vec![new], &[]);
             // An end of the last piece just before `time` changes nothing.
-            let later = tail.arrivals(time + 1e-12).known;
+            let later = tail.arrivals(time + 1e-12).known[0];
             let expected = [0, 1].map(|end| {
-                known[end] + own * new[2 + end] + far[0] * new[1 - end] + far[1] * new[3 - end]
+                known[0][end] + own * new[2 + end] + far[0] * new[1 - end] + far[1] * new[3 - end]
             });
             for (later, expected) in later.iter().zip(expected) {
                 assert!((later - expected).abs() < 1e-5, "{later} {expected}");

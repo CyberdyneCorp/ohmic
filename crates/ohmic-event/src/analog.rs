@@ -119,6 +119,13 @@ pub(crate) struct Block {
 }
 
 impl Block {
+    /// The entries that say how the output follows the inputs, with their signs.
+    pub(crate) fn gains(&self) -> impl Iterator<Item = (MatrixSlot, f64)> + '_ {
+        let rows = self.output.rows.iter().cycle();
+        let pairs = self.slots.iter().zip(rows);
+        pairs.flat_map(|(slots, (_, sign))| [(slots[0], *sign), (slots[1], -sign)])
+    }
+
     pub(crate) fn new(
         layout: &mut dyn Layout,
         name: String,

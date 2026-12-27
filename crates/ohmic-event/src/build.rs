@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use ohmic_base::{DriveSlot, SimResult, Unknown};
+use ohmic_base::{CancelToken, DriveSlot, SimResult, Unknown};
 use ohmic_device::{
     Batch, DeviceBatch, DeviceModel, ElementSpec, EventSide, Layout, ModelCard, Options,
 };
@@ -12,22 +12,26 @@ use crate::analog::{Block, Law, Shown, Terminal};
 use crate::bridge::{Adc, Curve, Dac, Ramp, Scale, Sense, Slope, Thresholds};
 use crate::catalogue::Connection;
 use crate::cell::Cell;
-use crate::kernel::Input;
+use crate::law::grid::Grid;
 use crate::logic::{Level, State};
-use crate::model::{Function, Gate, Model, Pattern, Storage, Trigger};
 use crate::noise::Noise;
 use crate::params::{Reader, device_error};
 use crate::primitive::{Primitives, Resistance};
+use crate::quantizer::{Bit, MOST_BITS};
 use crate::ranges::Held;
 use crate::side::{self, Digital};
+use crate::spectrum::Filter;
 use crate::telegraph::{self, Line, LineInstance};
 use crate::timer::{Timed, Timer};
-use crate::timing::Timing;
 use crate::transfer::Transfer;
+use crate::wave::Waves;
 
 mod analog;
+mod digital;
 mod interface;
 mod primitive;
+mod real;
+mod table;
 
 /// An `A` element. The connections fit [`ports`](crate::ports): the compiler
 /// of the netlist has checked their number and whether they are digital.
@@ -64,6 +68,11 @@ pub struct Surroundings<'a> {
     pub options: &'a Options,
     /// How to read files.
     pub read_file: ReadFile<'a>,
+    /// Stops the work on coupled lines, which can take long.
+    pub cancel: &'a CancelToken,
+    /// How large all lines may be together: their conductors, squared and times
+    /// the sections.
+    pub most_cells: usize,
     /// The digital devices of `PSpice`.
     pub primitives: &'a Primitives,
 }
@@ -91,12 +100,17 @@ pub fn build(
         surroundings,
         digital: Digital::default(),
         nodes: HashMap::new(),
+        real_nodes: HashMap::new(),
         timers: Vec::new(),
         blocks: Vec::new(),
         resistances: Vec::new(),
         cells: Vec::new(),
         transfers: Vec::new(),
         noises: Vec::new(),
+        waves: Vec::new(),
+        filters: Vec::new(),
+        grids: HashMap::new(),
+        memory_bits: 0,
         lines: Vec::new(),
         names: Vec::new(),
         warnings: Vec::new(),
@@ -105,8 +119,10 @@ pub fn build(
     builder.primitive_nodes(surroundings.primitives);
     for instance in instances {
         for connection in instance.ports.iter().flatten() {
-            if let Connection::Digital { node, .. } = connection {
-                builder.digital_node(*node, State::INITIAL);
+            match connection {
+                Connection::Digital { node, .. } => builder.digital_node(*node, State::INITIAL),
+                Connection::Real { node, .. } => builder.real_node(*node),
+                _ => {}
             }
         }
     }
@@ -115,7 +131,22 @@ pub fn build(
     }
     builder.primitives(surroundings.primitives)?;
     for line in lines {
+        telegraph::create_currents(line, builder.layout);
+    }
+    if !lines.is_empty() {
+        builder.layout.hide_the_rest();
+    }
+    let (mut cells, most) = (0, surroundings.most_cells);
+    for line in lines {
         builder.line(line)?;
+        cells += builder.lines.last().map_or(0, Line::cells);
+        if cells > most {
+            let message = format!(
+                "the lines of the netlist are too large together. Their conductors, squared and \
+                 times the sections, may add up to {most}"
+            );
+            return Err(device_error(&line.name, message));
+        }
     }
     builder.warn_undriven(instances);
     Ok(builder.finish())
@@ -127,12 +158,20 @@ struct Builder<'a> {
     digital: Digital,
     /// Digital nodes by their unknown.
     nodes: HashMap<Unknown, usize>,
+    /// The same for those with real numbers.
+    real_nodes: HashMap<Unknown, usize>,
     timers: Vec<Timer>,
     blocks: Vec<Block>,
     resistances: Vec<Resistance>,
     cells: Vec<Cell>,
     transfers: Vec<Transfer>,
     noises: Vec<Noise>,
+    waves: Vec<Waves>,
+    filters: Vec<Filter>,
+    /// Tables by their file and the number of axes.
+    grids: HashMap<(String, usize), Arc<Grid>>,
+    /// The size of all `d_ram` together.
+    memory_bits: usize,
     lines: Vec<Line>,
     names: Vec<Shown>,
     warnings: Vec<(String, String)>,
@@ -151,11 +190,25 @@ impl Builder<'_> {
         if self.nodes.contains_key(&node) {
             return;
         }
+        let shown = self.shown(node);
+        self.digital.nodes.push(shown);
+        self.nodes.insert(node, self.digital.kernel.add_node(idle));
+    }
+
+    fn real_node(&mut self, node: Unknown) {
+        if !self.real_nodes.contains_key(&node) {
+            let shown = self.shown(node);
+            self.real_nodes.insert(node, self.digital.reals.nodes.len());
+            self.digital.reals.nodes.push(shown);
+        }
+    }
+
+    /// Lets the analog equations show a node of the event side.
+    fn shown(&mut self, node: Unknown) -> side::Shown {
         let slot = self.drive(0.0);
         let entry = self.layout.entry(node, node);
         self.names.push(Shown { node, slot, entry });
-        self.nodes.insert(node, self.digital.kernel.add_node(idle));
-        self.digital.nodes.push(side::Shown { unknown: node, slot });
+        side::Shown { unknown: node, slot }
     }
 
     fn add(&mut self, instance: &CodeInstance) -> SimResult<()> {
@@ -164,9 +217,12 @@ impl Builder<'_> {
         match instance.model.kind.as_str() {
             "adc_bridge" => self.adc(instance, &mut reader)?,
             "dac_bridge" => self.dac(instance, &mut reader)?,
+            "d_to_real" | "real_delay" | "real_gain" | "real_to_v" => {
+                self.real(instance, &mut reader)?;
+            }
+            "d_osc" | "d_pwm" => self.clock(instance, &mut reader)?,
             kind if kind.starts_with("d_") && kind != "d_dt" => {
-                let model = self.model(instance, &mut reader)?;
-                self.network(instance, model)?;
+                self.digital(instance, &mut reader)?;
             }
             _ => self.analog(instance, &mut reader)?,
         }
@@ -187,103 +243,15 @@ impl Builder<'_> {
     fn line(&mut self, instance: &LineInstance) -> SimResult<()> {
         self.layout.begin_device();
         let initial = &mut self.digital.drives;
-        let (mut line, memory, notes) =
-            telegraph::build(instance, self.layout, self.surroundings.options, |layout| {
-                initial.push(0.0);
-                layout.drive()
-            })?;
+        let how = (self.surroundings.options, self.surroundings.cancel);
+        let (mut line, memories, notes) = telegraph::build(instance, self.layout, how, |layout| {
+            initial.push(0.0);
+            layout.drive()
+        })?;
         line.set_temperature(self.surroundings.options)?;
         self.lines.push(line);
-        self.timers.extend(memory.map(|memory| Timer::Memory(Box::new(memory))));
+        self.timers.extend(memories.into_iter().map(|memory| Timer::Memory(Box::new(memory))));
         self.note(&instance.name, notes);
-        Ok(())
-    }
-
-    /// The digital device of an instance.
-    fn model(&self, instance: &CodeInstance, reader: &mut Reader<'_>) -> SimResult<Model> {
-        let gate = |function, inverted, reader: &mut Reader<'_>| {
-            let inertial = reader.flag("inertial_delay")?;
-            let timing = reader.timing(inertial)?;
-            reader.ignore(&["input_load", "family"]);
-            let inputs = instance.ports[0].len();
-            if inputs < 2 && !matches!(instance.model.kind.as_str(), "d_buffer" | "d_inverter") {
-                return Err(device_error(&instance.name, "a gate needs at least two inputs"));
-            }
-            Ok(Model::Gate(Gate { function, inverted, timing }))
-        };
-        match instance.model.kind.as_str() {
-            "d_buffer" => gate(Function::Or, false, reader),
-            "d_inverter" => gate(Function::Or, true, reader),
-            "d_and" => gate(Function::And, false, reader),
-            "d_nand" => gate(Function::And, true, reader),
-            "d_or" => gate(Function::Or, false, reader),
-            "d_nor" => gate(Function::Or, true, reader),
-            "d_xor" => gate(Function::Xor, false, reader),
-            "d_xnor" => gate(Function::Xor, true, reader),
-            "d_tristate" => {
-                let inertial = reader.flag("inertial_delay")?;
-                let delay = reader.delay("delay")?;
-                reader.ignore(&["input_load", "enable_load", "family"]);
-                Ok(Model::Tristate(Timing::same(delay, inertial)))
-            }
-            "d_dff" => storage(Trigger::Edge, reader),
-            "d_dlatch" => storage(Trigger::Level, reader),
-            "d_source" => {
-                let file = reader.text("input_file", "source.txt")?;
-                reader.ignore(&["input_load"]);
-                let outputs = instance.ports[0].len();
-                let pattern = (self.surroundings.read_file)(&file)
-                    .and_then(|text| Pattern::parse(&text, outputs))
-                    .map_err(|error| {
-                        device_error(&instance.name, format!("the file `{file}`: {error}"))
-                    })?;
-                Ok(Model::Pattern(Arc::new(pattern)))
-            }
-            kind => {
-                let message = format!("the code model `{kind}` is not supported");
-                Err(device_error(&instance.name, message))
-            }
-        }
-    }
-
-    fn input(&self, instance: &str, connection: &Connection) -> SimResult<Input> {
-        match connection {
-            Connection::Digital { node, inverted } => {
-                Ok(Input { node: self.nodes[node], inverted: *inverted })
-            }
-            _ => Err(device_error(instance, "a digital port needs a digital node")),
-        }
-    }
-
-    /// Adds a digital device, whose outputs are the ports after its inputs.
-    fn network(&mut self, instance: &CodeInstance, model: Model) -> SimResult<()> {
-        let inputs = match model {
-            Model::Gate(_) => 1,
-            Model::Tristate(_) => 2,
-            Model::Storage(_) => 4,
-            Model::Pattern(_) | Model::Logic(_) | Model::Flop(_) | Model::Stimulus(..) => 0,
-        };
-        let (inputs, outputs) = instance.ports.split_at(inputs);
-        let connect = |builder: &Self, ports: &[Vec<Connection>]| -> SimResult<Vec<_>> {
-            let mut connections = Vec::new();
-            for port in ports {
-                if port.is_empty() {
-                    connections.push(None);
-                }
-                for connection in port {
-                    connections.push(Some(builder.input(&instance.name, connection)?));
-                }
-            }
-            Ok(connections)
-        };
-        let inputs = connect(self, inputs)?;
-        let outputs = connect(self, outputs)?;
-        let kernel = &mut self.digital.kernel;
-        let outputs = outputs
-            .into_iter()
-            .map(|output| output.map(|output| kernel.add_driver(output.node, output.inverted)))
-            .collect();
-        kernel.add_instance(model, inputs, outputs);
         Ok(())
     }
 
@@ -307,7 +275,7 @@ impl Builder<'_> {
                 ));
                 Ok(Sense { plus: branch, minus: Unknown::GROUND })
             }
-            Connection::Digital { .. } => {
+            Connection::Digital { .. } | Connection::Real { .. } => {
                 Err(device_error(instance, "an analog input needs an analog node"))
             }
         }
@@ -322,7 +290,7 @@ impl Builder<'_> {
             Connection::Current(ends) | Connection::Conductance(ends) => {
                 Ok(Terminal { ends, branch: None })
             }
-            Connection::Branch(_) | Connection::Digital { .. } => {
+            Connection::Branch(_) | Connection::Digital { .. } | Connection::Real { .. } => {
                 Err(device_error(name, "an analog output needs `%v`, `%vd`, `%i` or `%id`"))
             }
         }
@@ -333,21 +301,39 @@ impl Builder<'_> {
         let timing = reader.timing(false)?;
         reader.ignore(&["family"]);
         let [inputs, outputs] = &instance.ports[..] else { return Ok(()) };
-        if inputs.len() != outputs.len() {
-            let (inputs, outputs) = (inputs.len(), outputs.len());
+        let (channels, bits) = (inputs.len(), outputs.len());
+        let is_number = channels == 1 && bits > 1;
+        if channels != bits && !is_number {
             let message = format!(
-                "{inputs} inputs do not fit {outputs} outputs; each output needs an input of its own"
+                "{channels} inputs do not fit {bits} outputs; use one output for each input, or \
+                 one input for all"
             );
             return Err(device_error(&instance.name, message));
         }
-        for (index, (input, output)) in inputs.iter().zip(outputs).enumerate() {
-            let input = self.sense(&instance.name, &format!("in{index}"), input)?;
+        if is_number && (bits > MOST_BITS || low == high) {
+            let message = format!(
+                "a converter to a number has up to {MOST_BITS} outputs, not {bits}, and `in_low` \
+                 differs from `in_high`"
+            );
+            return Err(device_error(&instance.name, message));
+        }
+        let mut senses = Vec::with_capacity(channels);
+        for (index, input) in inputs.iter().enumerate() {
+            senses.push(self.sense(&instance.name, &format!("in{index}"), input)?);
+        }
+        for (index, output) in outputs.iter().enumerate() {
             let output = self.input(&instance.name, output)?;
             let driver = self.digital.kernel.add_driver(output.node, output.inverted);
+            // The first output counts most.
+            let scale = if is_number {
+                Scale::Bit(Bit { low, high, bits, place: bits - 1 - index })
+            } else {
+                Scale::Thresholds(Thresholds { low, high })
+            };
             self.digital.adcs.push(Adc {
-                input: input.into(),
+                input: senses[if is_number { 0 } else { index }].into(),
                 driver,
-                scale: Scale::Thresholds(Thresholds { low, high }),
+                scale,
                 timing,
                 drive: None,
                 value: 0.0,
@@ -408,12 +394,25 @@ impl Builder<'_> {
         let mut known = BTreeSet::new();
         for instance in instances {
             for connection in instance.ports.iter().flatten() {
-                let Connection::Digital { node, .. } = connection else { continue };
-                let index = self.nodes[node];
-                if !self.digital.kernel.is_driven(index) && known.insert(index) {
+                let (node, level) = match connection {
+                    Connection::Digital { node, .. } => {
+                        let index = self.nodes[node];
+                        if self.digital.kernel.is_driven(index) {
+                            continue;
+                        }
+                        let level = self.digital.kernel.state(index).level;
+                        (node, if level == Level::Unknown { "unknown" } else { "0" })
+                    }
+                    Connection::Real { node, .. } => {
+                        if self.digital.reals.is_driven(self.real_nodes[node]) {
+                            continue;
+                        }
+                        (node, "0")
+                    }
+                    _ => continue,
+                };
+                if known.insert(*node) {
                     let name = self.layout.name(*node);
-                    let level = self.digital.kernel.state(index).level;
-                    let level = if level == Level::Unknown { "unknown" } else { "0" };
                     let message =
                         format!("nothing drives the digital node `{name}`, so it stays {level}");
                     self.warnings.push((instance.name.clone(), message));
@@ -435,9 +434,12 @@ impl Builder<'_> {
         add(&mut batches, self.cells);
         add(&mut batches, self.transfers);
         add(&mut batches, self.noises);
+        add(&mut batches, self.waves);
+        add(&mut batches, self.filters);
         add(&mut batches, self.lines);
         let drives = self.digital.drives.len();
-        let digital = (!self.nodes.is_empty()).then_some(self.digital);
+        let digital =
+            (!(self.nodes.is_empty() && self.real_nodes.is_empty())).then_some(self.digital);
         let events: Option<Box<dyn EventSide>> = if self.timers.is_empty() {
             digital.map(|digital| Box::new(digital) as _)
         } else {
@@ -445,23 +447,4 @@ impl Builder<'_> {
         };
         Built { batches, events, warnings: self.warnings }
     }
-}
-
-fn storage(trigger: Trigger, reader: &mut Reader<'_>) -> SimResult<Model> {
-    let (data_delay, control_delay) = match trigger {
-        Trigger::Edge => (0.0, reader.delay("clk_delay")?),
-        Trigger::Level => (reader.delay("data_delay")?, reader.delay("enable_delay")?),
-    };
-    let storage = Storage {
-        trigger,
-        initial: reader.level("ic")?,
-        data_delay,
-        control_delay,
-        set_delay: reader.delay("set_delay")?,
-        reset_delay: reader.delay("reset_delay")?,
-        timing: reader.timing(false)?,
-    };
-    let control_load = if trigger == Trigger::Edge { "clk_load" } else { "enable_load" };
-    reader.ignore(&["data_load", control_load, "set_load", "reset_load"]);
-    Ok(Model::Storage(storage))
 }

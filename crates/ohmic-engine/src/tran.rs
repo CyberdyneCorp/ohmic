@@ -1,6 +1,6 @@
 //! Transient analysis.
 
-use ohmic_base::{SimError, SimResult, Unknown};
+use ohmic_base::{SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{Circuit, Integration, Options, UnknownKind};
 use ohmic_results::{Progress, Quantity, Run};
 
@@ -134,12 +134,7 @@ pub(crate) fn run_to_end(
     let extra = uic.then_some(window.step);
     let spacing = CORNER_SPACING * limits.shortest;
     let breakpoints = Breakpoints::new(circuit, window.stop, extra, spacing);
-    let derivatives = &circuit.topology.derivatives;
-    let derivatives: Vec<_> = derivatives
-        .iter()
-        .filter(|(_, is_damped)| *is_damped)
-        .map(|(row, _)| (*row, 0.0))
-        .collect();
+    let derivatives = damped_derivatives(circuit);
     let mut march = March {
         history: History::new(&solution.x, &charge, window.longest),
         formula: Formula::new(
@@ -157,7 +152,7 @@ pub(crate) fn run_to_end(
         currents,
         listener,
     };
-    let mut writer = RowWriter::default();
+    let mut writer = RowWriter::of_unknowns(circuit);
     let mut rows = EventRows::new(&circuit.topology, &march.solution.x);
     // Under `uic` the nodes do not agree with the device charges until the first
     // step has been solved, so a row at time zero would show wrong voltages.
@@ -170,6 +165,7 @@ pub(crate) fn run_to_end(
     while march.stepper.time() < window.stop && !has_ended {
         march.advance(&breakpoints, run)?;
         let time = march.stepper.time();
+        march.report_violations(run);
         let changes = march.newton.events.as_ref().map_or(&[][..], |events| events.changes());
         let point = (time, &march.solution.x[..]);
         rows.write(run, &mut writer, window.start, point, changes)?;
@@ -182,6 +178,12 @@ pub(crate) fn run_to_end(
     run.observer.progress(&Progress::Finished(march.newton.work));
     run.sink.end()?;
     Ok(march.solution)
+}
+
+/// The unknowns with an equation of a derivative, for [`March`].
+fn damped_derivatives(circuit: &Circuit) -> Vec<(Unknown, f64)> {
+    let derivatives = circuit.topology.derivatives.iter();
+    derivatives.filter(|(_, is_damped)| *is_damped).map(|(row, _)| (*row, 0.0)).collect()
 }
 
 /// The state at time zero under `uic`: node voltages from `.ic`, inductor
@@ -402,6 +404,14 @@ impl March<'_> {
             }
         }
         Verdict::Accept { step: merit.0, order: best }
+    }
+
+    /// Warns about each digital limit that the last step violated.
+    fn report_violations(&self, run: &mut Run<'_>) {
+        let violations = self.newton.events.as_ref().map_or(&[][..], |events| events.violations());
+        for message in violations {
+            run.observer.warning(&SimWarning::Violation { message: message.clone() });
+        }
     }
 
     fn write_currents(&self, run: &mut Run<'_>) -> SimResult<()> {

@@ -20,19 +20,22 @@ pub(crate) fn has_branch(circuit: &Circuit, instance: &str) -> bool {
     unknowns.any(|info| info.kind == UnknownKind::Current && info.name == instance)
 }
 
-/// Describes a table with every unknown of the circuit after `leading` columns.
+/// Describes a table with the unknowns that the circuit shows after `leading` columns.
 pub(crate) fn table(
     circuit: &Circuit,
     analysis: &'static str,
     complex: bool,
     leading: impl IntoIterator<Item = Variable>,
 ) -> TableInfo {
-    let unknowns = circuit.topology.unknowns.iter().skip(1).map(|info| match info.kind {
+    let unknowns = circuit.topology.shown().iter().skip(1).map(|info| match info.kind {
         UnknownKind::Voltage => {
             Variable { name: format!("v({})", info.name), quantity: Quantity::Voltage }
         }
         UnknownKind::Digital => {
             Variable { name: format!("v({})", info.name), quantity: Quantity::Logic }
+        }
+        UnknownKind::Number => {
+            Variable { name: format!("v({})", info.name), quantity: Quantity::Number }
         }
         UnknownKind::Current => {
             Variable { name: format!("i({})", info.name), quantity: Quantity::Current }
@@ -50,11 +53,18 @@ pub(crate) fn table(
 #[derive(Debug, Default)]
 pub(crate) struct RowWriter {
     row: Vec<f64>,
+    /// Leaves out the unknowns from this one on.
+    shown: usize,
     reported: f64,
 }
 
 impl RowWriter {
-    /// Sends the leading columns, such as the scale, and every unknown except ground.
+    /// For a table that [`table`] describes.
+    pub(crate) fn of_unknowns(circuit: &Circuit) -> Self {
+        Self { shown: circuit.topology.shown().len(), ..Self::default() }
+    }
+
+    /// Sends the leading columns, such as the scale, and the unknowns but ground.
     pub(crate) fn real(
         &mut self,
         run: &mut Run<'_>,
@@ -63,11 +73,21 @@ impl RowWriter {
     ) -> SimResult<()> {
         self.row.clear();
         self.row.extend(leading);
-        self.row.extend_from_slice(&x[1..]);
+        self.row.extend_from_slice(&x[1..self.shown]);
         run.sink.row(&self.row)
     }
 
-    /// Sends a frequency and one complex value per equation.
+    /// Sends a frequency and the unknowns, whose first one is ground.
+    pub(crate) fn response(
+        &mut self,
+        run: &mut Run<'_>,
+        frequency: f64,
+        values: &[Complex64],
+    ) -> SimResult<()> {
+        self.complex(run, frequency, &values[1..self.shown])
+    }
+
+    /// Sends a frequency and complex values.
     pub(crate) fn complex(
         &mut self,
         run: &mut Run<'_>,

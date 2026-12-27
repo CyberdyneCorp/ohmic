@@ -3,9 +3,11 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The outcome of one run of `ohmic`.
 struct Ran {
@@ -74,7 +76,7 @@ const DIVIDER: &str = "divider\n.param r=1k\nV1 in 0 10\nR1 in out {r}\nR2 out 0
 /// The values each example states in its comments.
 #[test]
 fn examples_give_the_results_they_state() {
-    for (deck, name, expected, relative) in [
+    examples_give(&[
         ("rc_step", "vtau", 0.632_120_6, 1e-3),
         ("rc_step", "thalf", 693.147e-6, 1e-3),
         ("rc_step", "trise", 2.197_22e-3, 1e-3),
@@ -97,6 +99,11 @@ fn examples_give_the_results_they_state() {
         ("line_reflections", "peak", 5.0 / 3.0, 1e-4),
         ("line_reflections", "dip", 5.0 / 9.0, 2e-4),
         ("line_reflections", "delay", 1e-9, 1e-5),
+        ("crosstalk", "near_end", 25.126e-3, 1e-3),
+        ("crosstalk", "far_end", -112.753e-3, 1e-3),
+        // -12.36 dB for small losses. The impedance is not quite 50 ohms.
+        ("lossy_trace", "loss_5g", -12.4498, 1e-3),
+        ("lossy_trace", "one_bit", 0.2417, 3e-3),
         // The first terms of the series for an open line, and 1 / cosh.
         ("rc_line", "t50", 378.748e-12, 5e-4),
         ("rc_line", "t90", 1.031_105e-9, 5e-4),
@@ -144,14 +151,12 @@ fn examples_give_the_results_they_state() {
         ("saturating_transformer", "vpeak", 2.5107, 2e-3),
         ("saturating_choke", "current", 3.1148, 1e-4),
         ("saturating_choke", "energy", 2.4625e-3, 1e-4),
-    ] {
-        example_gives(deck, name, expected, relative);
-    }
+    ]);
 }
 
 #[test]
 fn examples_of_transistor_models_give_the_results_they_state() {
-    for (deck, name, expected, relative) in [
+    examples_give(&[
         // ngspice: 80.1532 mA, 16.4845 mA, 95.3471 mA and 66.8483 mA.
         ("quasi_saturation", "plain_low", 80.1532e-3, 1e-5),
         ("quasi_saturation", "epi_low", 16.4845e-3, 1e-5),
@@ -174,16 +179,35 @@ fn examples_of_transistor_models_give_the_results_they_state() {
         ("drain_lag", "later", -17.8887e-3, 1e-3),
         ("drain_lag", "slow", -1.689_87e-3, 1e-3),
         ("drain_lag", "fast", -0.753_672e-3, 1e-3),
-    ] {
-        example_gives(deck, name, expected, relative);
-    }
+    ]);
 }
 
+/// Checks measurements of examples: the deck, the name, the value and the largest
+/// relative error. Runs each deck once, a few at a time.
 #[track_caller]
-fn example_gives(deck: &str, name: &str, expected: f64, relative: f64) {
-    let ran = ohmic(&["run", &format!("examples/{deck}.cir"), "--json", "--strict"]);
-    assert_eq!(ran.code, 0, "{deck}: {}", ran.stderr);
-    close(name, measured(&ran.stdout, name), expected, relative);
+fn examples_give(expected: &[(&str, &str, f64, f64)]) {
+    let mut decks: Vec<&str> = expected.iter().map(|&(deck, ..)| deck).collect();
+    decks.dedup();
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let ours = std::iter::from_fn(|| decks.get(next.fetch_add(1, Ordering::Relaxed)));
+        let run = |deck: &&str| {
+            (
+                deck.to_string(),
+                ohmic(&["run", &format!("examples/{deck}.cir"), "--json", "--strict"]),
+            )
+        };
+        ours.map(run).collect::<Vec<_>>()
+    };
+    let ran: HashMap<String, Ran> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..4).map(|_| scope.spawn(work)).collect();
+        threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
+    });
+    for &(deck, name, value, relative) in expected {
+        let ran = &ran[deck];
+        assert_eq!(ran.code, 0, "{deck}: {}", ran.stderr);
+        close(name, measured(&ran.stdout, name), value, relative);
+    }
 }
 
 #[test]
@@ -226,6 +250,35 @@ fn periodic_steady_states_go_to_raw_files() {
     let ran = ohmic(&["run", "examples/periodic/slow_bias.cir", "-a", "hb", "-f", "csv"]);
     assert_eq!(ran.code, 0, "{}", ran.stderr);
     assert!(ran.stdout.starts_with("frequency,re(v(c)),im(v(c)),"), "{}", &ran.stdout[..80]);
+}
+
+/// Both tables of `.loadpull`, and a measurement of each.
+#[test]
+fn a_load_pull_goes_to_files_and_measurements() {
+    let deck = scratch("pull.cir");
+    let netlist = "pull\nV1 in 0 portnum 1 z0 50 pwr 10m freq 1g\nR1 in 0 50\nE1 s 0 in 0 4\n\
+                   Rs s out 30\nV2 out 0 portnum 2 z0 50\n\
+                   .loadpull V2 V1 rect 5 -0.8 0 3 -0.2 0.2 fund=1g harmonics=2\n\
+                   .print loadpull pout\n.meas loadpull top max pout\n\
+                   .meas loadpullinfo best find pout_r\n.end\n";
+    std::fs::write(&deck, netlist).unwrap();
+    let path = scratch("pull.raw");
+    let ran = ohmic(&["run", &deck, "-o", &path, "--strict"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let plots = ohmic_results::read_raw(&std::fs::read(&path).unwrap()[..]).unwrap();
+    let found: Vec<(&str, usize)> =
+        plots.iter().map(|plot| (plot.table.info.analysis, plot.table.rows())).collect();
+    assert_eq!(found, [("loadpull", 15), ("loadpullinfo", 1)]);
+    assert!(plots[0].table.info.has_scale() && !plots[1].table.info.has_scale());
+    let word = |name: &str| {
+        let line = ran.stdout.lines().find(|line| line.trim_start().starts_with(name)).unwrap();
+        line.split_whitespace().last().unwrap().to_owned()
+    };
+    // 1 V at the input, 4 times that behind 30 ohms, but not on the grid.
+    assert!(word("top").starts_with("33.") && word("top").ends_with('m'), "{}", ran.stdout);
+    close("best load", word("best").parse().unwrap(), 30.0, 0.01);
+    let ran = ohmic(&["run", &deck, "-a", "loadpull", "-f", "csv"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
 }
 
 /// Ten harmonics cannot show a pulse of half a percent of the period.

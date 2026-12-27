@@ -173,6 +173,26 @@ fn every_file_comes_from_the_context() {
     assert_eq!(codes("R1 a 0 1\n.osdi x.osdi", &context), [code::OUTSIDE_LIBRARY]);
 }
 
+/// Every model keeps its own copy of a file, which may be large.
+#[test]
+fn files_can_be_read_again_up_to_a_limit() {
+    let wave = "0 1\n1 2\n";
+    let files = ["a.txt", "b.txt"].map(|name| (PathBuf::from(name), wave));
+    let files = Arc::new(Memory { files: files.into(), ..Memory::default() });
+    let limits = LoadLimits { repeated_bytes: 2 * wave.len(), ..LoadLimits::default() };
+    let context = LoadContext { files, limits, ..LoadContext::default() };
+    let model = |name: &str| format!(".model {name} filesource(file=\"{name}.txt\")\n");
+    let sources = |count: usize| -> String {
+        let source = |i| format!("A{i} [n{i}] {}\nR{i} n{i} 0 1\n", ["a", "b"][i % 2]);
+        (0..count).map(source).chain(["a", "b"].map(model)).collect()
+    };
+    assert_eq!(codes(&sources(3), &context), [""; 0]);
+    // Another name for the same contents does not help.
+    assert_eq!(codes(&sources(4), &context), [code::REJECTED_ELEMENT; 2]);
+    let roomy = LoadContext { limits: LoadLimits::default(), ..context };
+    assert_eq!(codes(&sources(4), &roomy), [""; 0]);
+}
+
 #[test]
 fn limits_and_cancellation_stop_the_loading() {
     let limits = LoadLimits { elements: 3, instances: 2, step_values: 5, ..LoadLimits::default() };
@@ -184,6 +204,10 @@ fn limits_and_cancellation_stop_the_loading() {
     let filter = |degree| format!("E1 a 0 laplace {{1}} = {{1/(1+s)^{degree}}}\nR1 a 0 1");
     assert_eq!(codes(&filter(1), &context), [""; 0]);
     assert_eq!(codes(&filter(3), &context), [code::CIRCUIT_LIMIT]);
+    let lossless = "P1 a b 0 a b 0 m\n.model m cpl c=1p 0 2p l=1n 0 1n length=1\nR1 a 0 1";
+    assert_eq!(codes(lossless, &LoadContext::default()), [""; 0]);
+    // It counts as the square of two conductors.
+    assert_eq!(codes(lossless, &context).len(), 1);
     let steps = "R1 a 0 1\nR2 a 0 1\n.step r1 1 3 1\n.step r2 1 3 1";
     assert_eq!(codes(steps, &context), [code::BAD_VALUE]);
 

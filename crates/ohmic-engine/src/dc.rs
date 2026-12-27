@@ -63,7 +63,7 @@ impl Trail {
             let floor = match info.kind {
                 UnknownKind::Voltage => options.vntol,
                 UnknownKind::Current => options.abstol,
-                UnknownKind::Digital => return false,
+                UnknownKind::Digital | UnknownKind::Number => return false,
             };
             let (change, before) = (a[row] - b[row], b[row] - c[row]);
             (change - before).abs()
@@ -219,7 +219,7 @@ pub(crate) fn run(
     let total = axes.iter().map(|axis| axis.count as f64).product::<f64>();
 
     let mut newton = Newton::new(&circuit)?;
-    let mut writer = RowWriter::default();
+    let mut writer = RowWriter::of_unknowns(&circuit);
     let mut indices = vec![0; axes.len()];
     let mut near: Option<Solution> = None;
     let mut trail = Trail::default();

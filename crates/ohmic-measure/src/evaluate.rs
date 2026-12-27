@@ -13,7 +13,7 @@ use crate::wave::{Position, ROUNDING, Scale, Summary};
 use crate::{Measurement, code};
 
 /// The analyses a statement can name.
-const ANALYSES: [&str; 22] = [
+const ANALYSES: [&str; 24] = [
     "op",
     "dc",
     "ac",
@@ -36,13 +36,16 @@ const ANALYSES: [&str; 22] = [
     "hberror",
     "pnoise",
     "pnoiseinfo",
+    "loadpull",
+    "loadpullinfo",
 ];
 
 /// `find` needs a place on the scale, if there is one.
 const NO_PLACE: &str = "`at` or `when` is missing";
 
 /// Analyses with results that may be a single point.
-const POINTS: [&str; 7] = ["op", "tf", "sens", "pz", "pssinfo", "hberror", "pnoiseinfo"];
+const POINTS: [&str; 8] =
+    ["op", "tf", "sens", "pz", "pssinfo", "hberror", "pnoiseinfo", "loadpullinfo"];
 
 pub(crate) fn evaluate(
     statements: &[(String, Span)],

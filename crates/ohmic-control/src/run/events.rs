@@ -37,10 +37,11 @@ impl Interpreter<'_> {
         let plot = self.plots.current();
         let mut list = format!("List of event nodes in plot {}\n", plot.id);
         list += "    node name           : type , number of events\n\n";
-        for node in plot.vectors.iter().filter(|vector| is_digital(vector)) {
+        for node in plot.vectors.iter().filter(|vector| is_event(vector)) {
             let values = node.data.reals();
             let events = 1 + values.windows(2).filter(|pair| pair[0] != pair[1]).count();
-            let _ = writeln!(list, "    {:<20}: d    ,{events:>6}", node.name);
+            let kind = if is_digital(node) { "d" } else { "real" };
+            let _ = writeln!(list, "    {:<20}: {kind:<5},{events:>6}", node.name);
         }
         list
     }
@@ -59,6 +60,11 @@ impl Interpreter<'_> {
     }
 }
 
+/// Whether it belongs to the digital part, with a level or a number.
+fn is_event(vector: &Vector) -> bool {
+    is_digital(vector) || vector.quantity == Quantity::Number
+}
+
 fn is_digital(vector: &Vector) -> bool {
     vector.quantity == Quantity::Logic
 }
@@ -66,7 +72,7 @@ fn is_digital(vector: &Vector) -> bool {
 fn node(plot: &Plot, name: &str, any_kind: bool, rows: usize) -> Result<Vector, String> {
     let found = plot.position(name).map(|at| &plot.vectors[at]);
     let vector = found.ok_or_else(|| format!("there is no node `{name}`"))?;
-    if !(any_kind || is_digital(vector)) {
+    if !(any_kind || is_event(vector)) {
         return Err(format!("`{name}` is not a digital node"));
     }
     if vector.len() != rows || vector.data.is_complex() {
@@ -99,10 +105,14 @@ fn table(times: &[f64], nodes: &[Vector]) -> String {
         let _ = writeln!(text, "{}", node.name);
     }
     text.push_str("\n\n");
-    for (time, levels) in changes(times, nodes) {
+    for (time, values) in changes(times, nodes) {
         text += &scientific(time, 9);
-        for level in levels {
-            let _ = write!(text, "    {}", letter(level, 'U'));
+        for (node, value) in nodes.iter().zip(values) {
+            let _ = if is_digital(node) {
+                write!(text, "    {}", letter(value, 'U'))
+            } else {
+                write!(text, "    {}", scientific(value, 6))
+            };
         }
         text.push('\n');
     }

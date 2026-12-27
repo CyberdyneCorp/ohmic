@@ -88,6 +88,18 @@ fn altered_circuits_have_the_operating_points_of_ngspice() {
 }
 
 #[test]
+fn altered_lines_have_the_response_of_ngspice() {
+    let circuit = "lines\nV1 in 0 dc 1 ac 1\nR1 in a 30\nT1 a 0 b 0 z0=50 td=1n\nR2 b 0 70\n\
+                   O1 b 0 c 0 lo\nR3 c 0 40\n.model lo ltra r=5 l=250n c=100p len=1\n.end\n";
+    let show = "ac lin 1 170meg 170meg\necho = $&vm(c)\n";
+    let script = format!(
+        "{show}alter t1 z0 = 80\n{show}alter @t1[td] = 2n\n{show}altermod lo r = 20\n{show}"
+    );
+    let expected = [3.778_566_055_4e-1, 2.954_825_065_4e-1, 2.921_707_822_3e-1, 2.522_430_380_7e-1];
+    compare(circuit, &script, &expected.map(|value| (value, 1e-9)));
+}
+
+#[test]
 fn sweeps_and_their_functions_agree_with_ngspice() {
     let script = "alterparam rl = 1k\nreset\ndc v1 0 2 0.5\necho = $&vecmax(v(out))\necho = $&mean(v(out))\n\
                   echo = $&stddev(v(out))\nac dec 5 1k 10meg\necho = $&vdb(out)[10]\n\
@@ -461,6 +473,18 @@ fn changes_of_digital_nodes_are_listed() {
 }
 
 #[test]
+fn real_nodes_are_listed_with_their_numbers() {
+    let circuit =
+        format!("{DIGITAL}a4 da null x num\n.model num d_to_real(zero=-1.5 one=4 delay=0.2n)\n");
+    let (_, shown) = run(&circuit, "tran 0.1n 5n\neprint x db\nedisplay\neprvcd x");
+    assert_eq!(shown.errors, [""; 0]);
+    assert!(shown.out.contains("0.000000000e+00    -1.500000e+00    1\n"), "{}", shown.out);
+    assert!(shown.out.contains("    4.000000e+00    0\n"), "{}", shown.out);
+    assert!(shown.out.contains("    x                   : real ,     3\n"), "{}", shown.out);
+    assert!(shown.out.contains("$var real 1 ! x $end\n"), "{}", shown.out);
+}
+
+#[test]
 fn waveform_viewers_get_a_value_change_dump() {
     let (_, shown) = run(DIGITAL, "tran 0.1n 3n\neprvcd da ob");
     assert_eq!(shown.errors, [""; 0]);
@@ -539,6 +563,18 @@ fn periodic_analyses_of_the_netlist_do_not_run_with_a_command() {
         let (_, shown) = run(&circuit, "op\necho $plots");
         assert_eq!((shown.out.trim(), shown.errors.len()), ("const op1", 0), "{statement}");
     }
+}
+
+/// The points stay the current plot, and the best ones follow. The source gives
+/// 5 mW, which is 0.71 V at the input, and behind 25 ohms 2.5 mW are left.
+#[test]
+fn a_script_pulls_a_load() {
+    let circuit = "pull\nV1 in 0 portnum 1 z0 50 pwr 10m freq 1g\nR1 in 0 50\nE1 s 0 in 0 1\n\
+                   Rs s out 25\nV2 out 0 portnum 2 z0 50\n";
+    let script = "loadpull v2 v1 rect 3 -0.5 0.1666666666666667 3 -0.2 0.2 fund=1g harmonics=2\n\
+                  echo $plots\necho = $&length(pout)\necho = $&loadpull2.points\n\
+                  echo = $&loadpull2.pout_max\necho = $&loadpull2.pavs";
+    compare(circuit, script, &[(9.0, 0.0), (9.0, 0.0), (2.5e-3, 1e-4), (5e-3, 1e-9)]);
 }
 
 /// `tbv1` of LTspice raises the breakdown voltage by a share, wherever it is set.
