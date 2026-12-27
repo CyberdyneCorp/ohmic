@@ -68,6 +68,14 @@ impl Store {
         let lines = &context.inputs[2..];
         if context.time.is_some() {
             let falls = rising_edge(!old, !now);
+            if let Some(before) = before.as_deref()
+                && now != Level::Zero
+                && falls == Level::Unknown
+                && before != lines
+            {
+                // It may have fallen right now, before the lines changed.
+                self.store(Arc::make_mut(cells), before, false);
+            }
             // Lines may change as soon as it has fallen, so the old ones count.
             let lines = before.as_deref().filter(|_| now == Level::Zero).unwrap_or(lines);
             if falls != Level::Zero {
@@ -246,6 +254,9 @@ mod tests {
         assert_eq!(ram("1000 1X00 1000"), "0 0 0");
         assert_eq!(ram("1000 1X00 1X01 1000 1010"), "0 0 X X 1");
         assert_eq!(ram("1001 11X1 10X1 1000 1010"), "0 X X X 1");
+        // The address changes together with the write enable, so both words may be new.
+        assert_eq!(ram("1001 1101 1X10 1000 1010"), "0 0 X X X");
+        assert_eq!(ram("1010 1110 1X01 1010"), "1 1 X X");
         // A slow edge ends for certain, unless the data change meanwhile.
         assert_eq!(ram("1001 1101 1F01 1001"), "0 0 X 1");
         assert_eq!(ram("1001 1101 1F01 1F00 1000"), "0 0 X X X");
