@@ -1,6 +1,7 @@
 # Digital Verilog in Ohmic
 
 This note says what was chosen, and why. What users can write is in `docs/guide/verilog.md`.
+Modules with analog and digital parts have a note of their own, `MIXED.md`.
 
 ## Sources
 
@@ -14,9 +15,9 @@ to compare with. Nobody read the source of another compiler.
     N1 clk [q3 q2 q1 q0] counter width=4
 
 These are the statements that Verilog-A already has, so there is one way to use a model from a
-file. A later module with analog and digital parts comes from the same `.hdl` and is placed by the
-same `N`. The extension decides which compiler reads the file: `.v` is digital Verilog, everything
-else is Verilog-A as before. The two languages differ in reserved words and in how numbers look
+file. A module with analog and digital parts comes from the same `.hdl` and is placed by the
+same `N`. The extension decides which compiler reads the file: `.v` is digital Verilog, `.vams` may
+have both, and everything else is Verilog-A as before. The two languages differ in reserved words and in how numbers look
 (`1n`, `4'b1x0z`), so guessing from the text would give poor messages.
 
 `crates/ohmic-circuit/src/modules.rs` keeps the files, `element/verilog.rs` reads the element, and

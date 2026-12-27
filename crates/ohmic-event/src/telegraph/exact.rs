@@ -8,12 +8,15 @@
 //! systems", 1967). The equations are combined so that their noise does not
 //! depend on one another.
 
+use std::f64::consts::TAU;
+
 use num_complex::Complex64;
 use ohmic_base::{MatrixSlot, Unknown};
 use ohmic_device::Layout;
 
 use super::matrix::Matrix;
-use super::modes::Totals;
+use super::modes::{Modes, Totals};
+use super::sampled::Sampled;
 use super::scatter::Scattering;
 use super::wiring::{Probe, Wiring};
 
@@ -22,11 +25,31 @@ type Complex = Matrix<Complex64>;
 /// Losses below this share of a wave are rounding.
 const NO_LOSS: f64 = 1e-13;
 
+/// What the equations follow from.
+#[derive(Clone, Debug)]
+pub(super) enum Source {
+    /// The totals as the modes see them.
+    Law(Totals),
+    /// Tables, and the modes.
+    Tables(Sampled, Modes),
+}
+
+impl Source {
+    fn scattering(&self, omega: f64) -> Scattering {
+        match self {
+            Self::Law(totals) => Scattering::of_line(totals, omega, 1.0),
+            Self::Tables(sampled, modes) => {
+                let totals = sampled.totals((omega / TAU).abs());
+                Scattering::of_line(&totals.seen_by(modes), omega, 1.0)
+            }
+        }
+    }
+}
+
 /// See the module.
 #[derive(Clone, Debug)]
 pub(super) struct Exact {
-    /// The totals as the modes see them.
-    totals: Totals,
+    source: Source,
     /// The equations of the currents at the first end take opposite waves, and
     /// those at the second end equal ones.
     rows: [Vec<Unknown>; 2],
@@ -47,14 +70,14 @@ struct Equations {
 }
 
 impl Exact {
-    pub(super) fn new(layout: &mut dyn Layout, totals: Totals, wiring: &Wiring) -> Self {
+    pub(super) fn new(layout: &mut dyn Layout, source: Source, wiring: &Wiring) -> Self {
         let mut entries = |row: &Unknown| {
             let probes = wiring.ends.iter().flatten().flatten().flat_map(|probe| &probe.0);
             probes.map(|&(column, _)| layout.entry(*row, column)).collect()
         };
         let slots = [0, 1].map(|kind| wiring.currents[kind].iter().map(&mut entries).collect());
         Self {
-            totals,
+            source,
             rows: wiring.currents.clone(),
             ends: wiring.ends.clone(),
             entries: slots,
@@ -67,7 +90,7 @@ impl Exact {
     }
 
     fn equations(&self, omega: f64) -> [Equations; 2] {
-        let Scattering { odd, even } = Scattering::of_line(&self.totals, omega, 1.0);
+        let Scattering { odd, even } = self.source.scattering(omega);
         [odd, even].map(|reflected| {
             let one = Complex::identity(reflected.size());
             let (combine, noise) = independent(&reflected);
@@ -81,7 +104,10 @@ impl Exact {
 
     /// The same line at `factor` times its length.
     pub(super) fn stretch(&mut self, factor: f64) {
-        self.totals = self.totals.scaled(factor);
+        match &mut self.source {
+            Source::Law(totals) => *totals = totals.scaled(factor),
+            Source::Tables(sampled, _) => sampled.stretch(factor),
+        }
     }
 
     /// The equations in place of those of the sections, which put nothing else

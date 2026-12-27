@@ -8,12 +8,16 @@
 //! (Weideman and Trefethen, "Parabolic and hyperbolic contours for computing the
 //! Bromwich integral", Math. Comp. 76, 2007). It crosses the real axis where the
 //! integrand is smallest, so that nothing cancels before a wave arrives.
+//!
+//! A single strong relaxation at `-p` makes the wave grow without bound beside that
+//! place. The path then is the wider parabola `s = m (1 + 2 j k u - u^2)`: with
+//! `4 k^2 m > p` the relaxation only ever weakens the integrand.
 
 use std::f64::consts::{PI, TAU};
 
 use num_complex::Complex64;
 
-use super::growth::{Growth, relaxation};
+use super::growth::{Growth, Relaxation, relaxation};
 use super::law::Telegraph;
 
 /// A line whose sharp front is weaker than `exp(-FAINT)` has none.
@@ -30,10 +34,12 @@ const LONGEST_STEP: f64 = 0.2;
 const BELL_STEP: f64 = 0.5;
 /// Steps of the logarithm of `s` for derivatives.
 const SMALL: f64 = 1e-3;
-const MOST_TERMS: u32 = 4000;
+const MOST_TERMS: u32 = 40_000;
+/// An integrand may grow by the exponential of this beside a relaxation.
+const GROWTH: f64 = 5.0;
 
 /// The propagation of a line, as rates per second.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Waves {
     /// The delay of the highest frequencies.
     delay: f64,
@@ -43,6 +49,16 @@ pub(super) struct Waves {
     shunt: [f64; 2],
     /// `2 pi fgd`.
     corner: f64,
+    /// More terms, over `L` and over `C`.
+    relaxations: [Vec<Relaxation<f64>>; 2],
+    /// Each `p` of these terms, with the loss in nepers that all terms from `p` on
+    /// could take away from a wave near `-p`.
+    strong: Vec<[f64; 2]>,
+}
+
+/// What the terms add to the impedance over `s L`, or the admittance over `s C`.
+fn relaxed(terms: &[Relaxation<f64>], s: Complex64) -> Complex64 {
+    terms.iter().map(|term| term.size / (s + term.rate)).sum()
 }
 
 /// How a wave arrives.
@@ -58,13 +74,28 @@ pub(super) struct Arrival {
 
 impl Waves {
     pub(super) fn new(line: &Telegraph) -> Self {
-        let Telegraph { resistance, inductance, conductance, capacitance, growth } = *line;
-        let Growth { skin, leak, cutoff } = growth;
+        let Telegraph { resistance, inductance, conductance, capacitance, .. } = *line;
+        let Growth { skin, leak, cutoff, .. } = line.growth;
+        let [series, shunt] = line.growth.scaled(1.0 / inductance).relaxations;
+        let shunt = shunt.into_iter().map(|term| {
+            let size = term.size * inductance / capacitance;
+            Relaxation { size, ..term }
+        });
+        let delay = (inductance * capacitance).sqrt();
+        let relaxations: [Vec<_>; 2] = [series, shunt.collect()];
+        let all = || relaxations.iter().flatten();
+        let beyond = |rate: f64| {
+            let later = all().filter(|term| term.rate >= rate);
+            rate * later.map(|term| delay / 2.0 * term.size / term.rate).sum::<f64>()
+        };
+        let strong = all().map(|term| [term.rate, beyond(term.rate)]).collect();
         Self {
-            delay: (inductance * capacitance).sqrt(),
+            delay,
             series: [resistance / inductance, skin / (PI.sqrt() * inductance)],
             shunt: [conductance / capacitance, leak * cutoff / capacitance],
             corner: TAU * cutoff,
+            relaxations,
+            strong,
         }
     }
 
@@ -74,9 +105,10 @@ impl Waves {
         let root = |x: Complex64| x / ((1.0 + x).sqrt() + 1.0);
         let [resistance, skin] = self.series;
         let [conductance, leak] = self.shunt;
-        let series = root(resistance / s + skin / s.sqrt());
+        let [more_series, more_shunt] = &self.relaxations;
+        let series = root(resistance / s + skin / s.sqrt() + relaxed(more_series, s));
         let dielectric = relaxation(s / self.corner) * (leak / self.corner);
-        let shunt = root(conductance / s + dielectric);
+        let shunt = root(conductance / s + dielectric + relaxed(more_shunt, s));
         [self.delay * s * (series + shunt + series * shunt), (series - shunt) / (1.0 + shunt)]
     }
 
@@ -87,11 +119,10 @@ impl Waves {
 
     /// How a pulse arrives at the other end.
     pub(super) fn arrival(&self) -> Arrival {
-        let [resistance, skin] = self.series;
-        let [conductance, leak] = self.shunt;
-        let limit = self.delay / 2.0 * (resistance + conductance + leak);
-        if skin == 0.0 && limit < FAINT {
-            let scale = 0.01 / (self.corner + resistance + conductance + leak);
+        let losses = self.largest_losses();
+        let limit = self.delay / 2.0 * losses;
+        if self.series[1] == 0.0 && limit < FAINT {
+            let scale = 0.01 / (self.corner_rate() + losses);
             return Arrival { shift: 0.0, front: (-limit).exp(), scale };
         }
         // By Chernoff's bound less than `exp(s t - loss)` arrives before `t`, for
@@ -103,20 +134,35 @@ impl Waves {
 
     /// In this time after a cause, `own` changes like a root alone.
     pub(super) fn own_scale(&self) -> f64 {
-        let [resistance, skin] = self.series;
-        let [conductance, leak] = self.shunt;
-        0.01 / (resistance + skin * skin + conductance + leak + self.corner_rate())
+        let skin = self.series[1];
+        0.01 / (skin * skin + self.largest_losses() + self.corner_rate())
     }
 
-    /// The dielectric reacts this fast, if it has losses.
-    const fn corner_rate(&self) -> f64 {
-        if self.shunt[1] > 0.0 { self.corner } else { 0.0 }
+    /// `R / L + G / C` at the highest frequencies, without the skin effect.
+    fn largest_losses(&self) -> f64 {
+        let more: f64 = self.relaxations.iter().flatten().map(|term| term.size).sum();
+        self.series[0] + self.shunt.iter().sum::<f64>() + more
+    }
+
+    /// The losses that change with the frequency react this fast, if there are any.
+    fn corner_rate(&self) -> f64 {
+        let corner = if self.shunt[1] > 0.0 { self.corner } else { 0.0 };
+        self.relaxations.iter().flatten().fold(corner, |rate, term| rate.max(term.rate))
     }
 
     /// `own` of the [kernel](super::kernel) at the time `t`.
     pub(super) fn own(&self, t: f64) -> f64 {
-        let [value] = invert(t, |s| s * t, |s| [self.at(s)[1] * (s * t).exp()]);
+        let [value] = invert(t, |s| s * t, |_| 1.0, |s| [self.at(s)[1] * (s * t).exp()]);
         value
+    }
+
+    /// How much wider than usual the path must be that crosses the axis at `middle`.
+    fn width(&self, middle: f64, time: f64) -> f64 {
+        let needed = |[rate, loss]: &[f64; 2]| {
+            let share = loss / rate.mul_add(time, GROWTH);
+            (rate / (4.0 * middle)).sqrt() * share.min(1.0)
+        };
+        self.strong.iter().map(needed).fold(1.0, f64::max)
     }
 
     /// `wave` and `drop` at the time `after` the arrival.
@@ -125,6 +171,7 @@ impl Waves {
         invert(
             time,
             |s| s * time - self.at(s.into())[0].re,
+            |middle| self.width(middle, time),
             |s| {
                 let [loss, impedance] = self.at(s);
                 let exponential = (s * time - loss).exp();
@@ -164,9 +211,11 @@ fn rising_root(start: f64, function: impl Fn(f64) -> f64) -> f64 {
 
 /// The inverse Laplace transform at the time `t`. `exponent` is the logarithm
 /// of what changes fast in `values`, on the positive axis, where it is convex.
+/// `width` is that of the path for a place where it crosses the axis.
 fn invert<const N: usize>(
     t: f64,
     exponent: impl Fn(f64) -> f64,
+    width: impl Fn(f64) -> f64,
     values: impl Fn(Complex64) -> [Complex64; N],
 ) -> [f64; N] {
     let real = |x: f64| exponent(x.exp());
@@ -178,14 +227,16 @@ fn invert<const N: usize>(
     }
     // The size of the integrand falls like `exp(-bend u^2)` at first.
     let second = (real(x + SMALL) - 2.0 * real(x) + real(x - SMALL)) / (SMALL * SMALL);
-    let bend = (2.0 * second - slope(x)).max(1.0);
-    let step = LONGEST_STEP.min(BELL_STEP / bend.sqrt());
     let middle = x.exp();
+    let width = width(middle);
+    let bend = (2.0 * width * width * (second - slope(x)) + slope(x)).max(1.0);
+    let step = (LONGEST_STEP / width).min(BELL_STEP / bend.sqrt());
     let mut sums = [0.0; N];
     let (mut largest, mut quiet) = (0.0_f64, 0);
     for k in 0..MOST_TERMS {
-        let turn = Complex64::new(1.0, step * f64::from(k));
-        let s = middle * turn * turn;
+        let u = step * f64::from(k);
+        let turn = Complex64::new(width, u);
+        let s = middle * Complex64::new(1.0 - u * u, 2.0 * width * u);
         let weight = if k == 0 { 0.5 } else { 1.0 };
         let mut size = 0.0_f64;
         for (sum, value) in sums.iter_mut().zip(values(s)) {
@@ -211,7 +262,7 @@ mod tests {
         inductance: 250e-9,
         conductance: 0.0,
         capacitance: 100e-12,
-        growth: Growth { skin: 1e-5, ..Growth::NONE },
+        growth: Growth::new(1e-5, 0.0, 1e13),
     };
 
     /// With a weak skin effect, `theta = s T + a sqrt(s)`, whose pulse is the

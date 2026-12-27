@@ -13,9 +13,9 @@ use std::f64::consts::TAU;
 use num_complex::Complex64;
 use ohmic_base::{CancelToken, SimResult};
 
-use super::growth;
+use super::growth::{self, Relaxation};
 use super::matrix::{Matrix, larger};
-use super::modes::{Modes, Totals};
+use super::modes::{Modes, Relaxations, Totals};
 
 type Complex = Matrix<Complex64>;
 
@@ -46,9 +46,14 @@ fn reflection(a: &Complex, b: &Complex, reference: f64) -> Complex {
     a.plus(1.0, b).solve(&b.plus(-1.0, &a))
 }
 
-/// The impedance of the skin effect and the admittance of the dielectric, where
+/// The impedance and the admittance of all losses that grow with the frequency, where
 /// they are not zero.
-fn growing([skin, leak]: [&Matrix<f64>; 2], cutoff: f64, omega: f64) -> [Option<Complex>; 2] {
+fn growing(
+    [skin, leak]: [&Matrix<f64>; 2],
+    cutoff: f64,
+    relaxations: &Relaxations,
+    omega: f64,
+) -> [Option<Complex>; 2] {
     let s = Complex64::new(0.0, omega);
     let times = |matrix: &Matrix<f64>, factor: fn(Complex64, f64) -> Complex64| {
         (omega != 0.0 && !matrix.is_zero()).then(|| {
@@ -56,7 +61,18 @@ fn growing([skin, leak]: [&Matrix<f64>; 2], cutoff: f64, omega: f64) -> [Option<
             Complex::new(matrix.size(), |i, j| factor * matrix.at(i, j))
         })
     };
-    [times(skin, |s, _| growth::skin(s)), times(leak, growth::polarization)]
+    let [skin, leak] = [times(skin, |s, _| growth::skin(s)), times(leak, growth::polarization)];
+    let with = |first: Option<Complex>, terms: &[Relaxation<Matrix<f64>>]| {
+        let terms = if omega == 0.0 { &[] } else { terms };
+        terms.iter().fold(first, |sum, term| {
+            let share = s / (s + term.rate);
+            Some(Complex::new(term.size.size(), |i, j| {
+                let others = sum.as_ref().map_or(Complex64::ZERO, |sum| sum.at(i, j));
+                others + share * term.size.at(i, j)
+            }))
+        })
+    };
+    [with(skin, &relaxations[0]), with(leak, &relaxations[1])]
 }
 
 impl Scattering {
@@ -75,7 +91,7 @@ impl Scattering {
     fn telegraph(seen: &Totals, omega: f64) -> [Complex; 2] {
         let series = Complex::joined(&seen.resistance, omega, &seen.inductance);
         let shunt = Complex::joined(&seen.conductance, omega, &seen.capacitance);
-        let [skin, leak] = growing([&seen.skin, &seen.leak], seen.cutoff, omega);
+        let [skin, leak] = growing([&seen.skin, &seen.leak], seen.cutoff, &seen.relaxations, omega);
         [(series, skin), (shunt, leak)].map(|(constant, growing)| match growing {
             Some(growing) => constant.plus(1.0, &growing),
             None => constant,
@@ -119,7 +135,8 @@ impl Scattering {
             let half = Complex::new(matrix.size(), |i, j| (share * matrix.at(i, j)).into());
             growing.map_or_else(|| half.clone(), |growing| half.plus(share, &growing))
         };
-        let [skin, leak] = growing([&modes.skin, &modes.leak], modes.cutoff, omega);
+        let [skin, leak] =
+            growing([&modes.skin, &modes.leak], modes.cutoff, &modes.relaxations, omega);
         let (series, shunt) = (half(&modes.series, skin), half(&modes.shunt, leak));
         // `rows` hold `a u + b i = 0` with the factors of the first end.
         let end = |rows: &[[Complex64; 4]]| {
@@ -138,7 +155,7 @@ impl Scattering {
 }
 
 /// Where [`errors`] looks: angular frequencies from zero on.
-fn frequencies(line: &Totals) -> Vec<f64> {
+pub(super) fn frequencies(line: &Totals) -> Vec<f64> {
     let turn = |index: u32, per_decade: f64| 10.0_f64.powf(f64::from(index) / per_decade);
     let first = LOWEST / line.duration();
     // Strong losses make a line slow, and what it does at rest counts as well.
@@ -153,12 +170,24 @@ fn frequencies(line: &Totals) -> Vec<f64> {
 fn impedance(line: &Totals, omega: f64) -> f64 {
     let size = |loss: f64, storage: &Matrix<f64>| loss.hypot(omega * storage.trace());
     let frequency = omega / TAU;
-    let resistance = line.resistance.trace() + frequency.sqrt() * line.skin.trace();
-    let conductance = line.conductance.trace() + frequency * line.leak.trace();
+    let [more_resistance, more_conductance] = line.relaxations.each_ref().map(|terms| {
+        let real = |rate: f64| 1.0 / (1.0 + (rate / omega).powi(2));
+        terms.iter().map(|term| real(term.rate) * term.size.trace()).sum::<f64>()
+    });
+    let resistance =
+        line.resistance.trace() + frequency.sqrt() * line.skin.trace() + more_resistance;
+    let conductance = line.conductance.trace() + frequency * line.leak.trace() + more_conductance;
     let series = size(resistance, &line.inductance);
     let impedance = (series / size(conductance, &line.capacitance)).sqrt();
     // At rest a line may have losses of one kind only, or none.
     if impedance.is_normal() { impedance } else { 1.0 }
+}
+
+/// How much the waves of two lines differ at one frequency, as a share of a step.
+pub(super) fn difference(line: &Totals, other: &Totals, omega: f64) -> f64 {
+    let reference = impedance(other, omega);
+    let waves = [line, other].map(|line| Scattering::of_line(line, omega, reference));
+    waves[0].distance(&waves[1]) / (omega * other.duration()).max(1.0)
 }
 
 /// The errors of 1, 2, 4 and so on sections. They are the largest difference of
@@ -210,6 +239,7 @@ mod tests {
             skin: symmetric(0.3, 0.1),
             leak: symmetric(0.2, -0.05),
             cutoff: 0.7,
+            relaxations: Relaxations::default(),
         };
         let totals = pair([0.6, 0.1], [2.0, 0.7], [0.1, -0.02], [0.9, -0.2]);
         for omega in [1e-3, 0.4, 3.0, 57.0] {
@@ -221,7 +251,7 @@ mod tests {
                     inductance: 2.0 + sign * 0.7,
                     conductance: 0.1 - sign * 0.02,
                     capacitance: 0.9 - sign * 0.2,
-                    growth: Growth { skin: 0.3 + sign * 0.1, leak: 0.2 - sign * 0.05, cutoff: 0.7 },
+                    growth: Growth::new(0.3 + sign * 0.1, 0.2 - sign * 0.05, 0.7),
                 };
                 for (matrix, row) in [&odd, &even].into_iter().zip(mode.rows(omega)) {
                     let found = matrix.at(0, 0) + sign * matrix.at(0, 1);

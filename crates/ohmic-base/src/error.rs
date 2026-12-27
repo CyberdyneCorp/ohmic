@@ -50,11 +50,24 @@ pub enum SimError {
     Io(std::io::Error),
 }
 
+/// What helps when nothing says how a direct current divides.
+const HELP_WITH_LINES: &str = ". If this transmission line is in a ring with inductors, voltage \
+                               sources or other lines, put 1 mohm into the ring";
+
+/// Whether an unknown has the name of a current of a transmission line: `t1#i2` or, with
+/// several conductors, `p1#i2_3`.
+fn is_current_of_line(unknown: &str) -> bool {
+    unknown.rsplit_once('#').is_some_and(|(_, label)| {
+        ["i1", "i2"].contains(&label.split_once('_').map_or(label, |(end, _)| end))
+    })
+}
+
 impl fmt::Display for SimError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Singular { unknown } => {
-                write!(f, "the circuit has no unique solution at `{unknown}`")
+                write!(f, "the circuit has no unique solution at `{unknown}`")?;
+                if is_current_of_line(unknown) { f.write_str(HELP_WITH_LINES) } else { Ok(()) }
             }
             Self::NonFinite { unknown } => write!(f, "the value at `{unknown}` is not finite"),
             Self::NoConvergence { iterations, worst } => {

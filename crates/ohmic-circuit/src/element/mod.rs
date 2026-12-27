@@ -8,6 +8,7 @@ mod hspice_source;
 mod ideal_diode;
 mod laplace;
 mod line;
+mod line_table;
 mod outside;
 mod parasitic;
 mod passive;
@@ -118,7 +119,7 @@ impl Elaborator {
             span: element.span,
             letter,
             name: format!("{}{}", self.scopes[scope].path, element.name.text),
-            args: Flat::new(&element.args),
+            args: self.scopes.arguments(&element.args),
             usage,
         };
         match letter {

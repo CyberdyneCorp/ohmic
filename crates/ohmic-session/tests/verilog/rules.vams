@@ -1,0 +1,29 @@
+`include "disciplines.vams"
+`timescale 1ns/1ps
+connectmodule d2a(d, a); input d; output a; logic d; electrical a;
+    parameter real vhi = 5, vlo = 0, tr = 1n, ro = 100;
+    electrical s;
+    real level;
+    analog begin
+        if (d === 1'b1) level = vhi; else if (d === 1'b0) level = vlo;
+        V(s) <+ transition(level, 0, tr);
+        I(s, a) <+ V(s, a) / ro;
+    end
+endmodule
+connectmodule a2d(a, d); input a; output d; electrical a; logic d; reg d;
+    parameter real vth = 2.5, rin = 1M;
+    initial d = V(a) > vth;
+    always @(cross(V(a) - vth, 1)) d = 1;
+    always @(cross(V(a) - vth, -1)) d = 0;
+    analog I(a) <+ V(a) / rin;
+endmodule
+connectrules rules;
+    connect d2a merged #(.vhi(1.2), .ro(1k));
+    connect a2d merged #(.vth(0.6), .rin(10k));
+endconnectrules
+module inv(a, y); input a; output y; wire a, y; assign #2 y = ~a; endmodule
+module m(in, out, k); input in; output [1:0] out; inout k; wire in; wire [1:0] out; electrical k;
+    inv i2(in, k);
+    inv i3(k, out[0]);
+    inv i4(k, out[1]);
+endmodule

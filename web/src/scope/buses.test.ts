@@ -280,3 +280,13 @@ test("knobs say small values without an exponent", () => {
   expect(values.map(Number)).toContain(4e-10);
   expect(values.filter((value) => !/^-?\d+(\.\d+)?$/.test(value))).toEqual([]);
 });
+
+test.each([
+  [9, "1 fs"],
+  [9.1, "10 fs"],
+  [91, "100 fs"],
+])("a dump of %d s counts in %s", (stop, tick) => {
+  const curve = { x: [0, stop], series: new Map() } as unknown as Parameters<typeof vcdOf>[0];
+  const text = vcdOf(curve, { buses: [], nodes: [], analog: [] }).join("");
+  expect(text).toContain(`$timescale ${tick} $end`);
+});

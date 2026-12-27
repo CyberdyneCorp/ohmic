@@ -85,11 +85,11 @@ pub(crate) fn guided(
         };
         let law = wave.law();
         if has_delay {
-            let (built, memory) = thread(layout, options, &mut drive, law, [strand], None);
+            let (built, memory) = thread(layout, options, &mut drive, &law, [strand], None);
             threads.extend(built.into_iter().map(|thread| thread.guided(guide.clone())));
             memories.extend(memory);
         } else {
-            threads.push(super::Thread::new(layout, law, strand, None).guided(guide));
+            threads.push(super::Thread::new(layout, &law, strand, None).guided(guide));
         }
     }
     (Line::new((name, 1.0), wiring, threads, None, Tuning::none()), memories)

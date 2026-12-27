@@ -157,7 +157,7 @@ impl Elaborator {
             span: element.span,
             letter: 'u',
             name: format!("{}{}", self.scopes[scope].path, element.name.text),
-            args: Flat::new(&args),
+            args: self.scopes.arguments(&args),
             usage,
         };
         let choice = self.delay_choice(&mut parts)?;

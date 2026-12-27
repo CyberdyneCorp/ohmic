@@ -14,7 +14,7 @@ use crate::scope::{ScopeId, Scopes};
 use crate::vendor_model::CardDefaults;
 
 /// Model types and the names they have in other simulators.
-const KINDS: [(&str, &str); 46] = [
+const KINDS: [(&str, &str); 47] = [
     ("d", "d"),
     ("npn", "npn"),
     ("pnp", "pnp"),
@@ -47,6 +47,8 @@ const KINDS: [(&str, &str); 46] = [
     ("trn", "trn"),
     ("u", "u"),
     ("w", "w"),
+    // The tables that a `w` names.
+    ("sp", "sp"),
     // The timing and I/O models of the digital devices of PSpice.
     ("ugate", "ugate"),
     ("utgate", "utgate"),
@@ -209,9 +211,11 @@ impl Scopes {
         let built_in = built_in.map(|known| channel(&kind.text, known, &mut flat.positional));
         // The models with names among their parameters.
         let has_words =
-            is_code_model || matches!(built_in, Some("uio" | "dinput" | "doutput" | "w"));
+            is_code_model || matches!(built_in, Some("uio" | "dinput" | "doutput" | "w" | "sp"));
         let lists = matrices::lists(built_in, &command.args);
         matrices::replace(&mut flat, &lists);
+        self.keep_last(&mut flat.assigned);
+        self.count_numbers(&flat);
         let mut params = base.as_ref().map(|base| base.params.clone()).unwrap_or_default();
         let mut complete = self.bare_words(built_in, flat.positional, &mut params);
         let full_name = format!("{}{name}", self[scope].path);

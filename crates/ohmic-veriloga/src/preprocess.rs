@@ -24,12 +24,14 @@ pub(crate) enum Language {
     Analog,
     /// Digital Verilog, where some directives matter to the compiler.
     Digital,
+    /// Verilog-AMS, which has both.
+    Mixed,
 }
 
 impl Language {
     /// See [`PREDEFINED`]. Digital Verilog has only our own one.
     fn predefined(self) -> &'static [&'static str] {
-        if self == Self::Analog { &PREDEFINED } else { &PREDEFINED[2..] }
+        if self == Self::Digital { &PREDEFINED[2..] } else { &PREDEFINED }
     }
 }
 
@@ -297,7 +299,7 @@ impl<'a> Preprocessor<'a> {
         let word = self.names.text(name).to_owned();
         match word.as_str() {
             "timescale" | "default_nettype" | "resetall" | "unconnected_drive"
-                if self.language == Language::Digital =>
+                if self.language != Language::Analog =>
             {
                 self.out.push(at);
                 while let Some(lexeme) = reader.next_on_line() {
@@ -323,7 +325,7 @@ impl<'a> Preprocessor<'a> {
             | "endcelldefine"
             | "nounconnected_drive"
             | "end_keywords" => Ok(()),
-            "default_transition" if self.language == Language::Analog => {
+            "default_transition" if self.language != Language::Digital => {
                 let message = "`default_transition has no effect; a `transition` without times \
                                changes within the next time step";
                 let help = "give each `transition` its rise and fall time";
@@ -336,7 +338,7 @@ impl<'a> Preprocessor<'a> {
             | "begin_keywords" | "line" | "pragma" => {
                 let message = match self.language {
                     Language::Analog => format!("`{word} has no effect on analog models"),
-                    Language::Digital => format!("`{word} has no effect"),
+                    _ => format!("`{word} has no effect"),
                 };
                 warn(self.warnings, Problem::warning(code::NO_EFFECT, at.place, message));
                 while reader.next_on_line().is_some() {}

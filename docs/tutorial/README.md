@@ -107,5 +107,6 @@ first six lessons of Learn SPICE:
 6. [When a model fails](verilog-ams/failing-models.md): messages, jumps, checks, and published models
 
 The digital part of Verilog-AMS is Verilog, which [lesson 18](verilog.md) of Learn SPICE introduces. Ohmic runs analog
-modules and digital modules side by side in one netlist. Both kinds of statements in one module do not work. All that
-works is in the guides to [Verilog-A](../guide/verilog-a.md) and [Verilog](../guide/verilog.md).
+modules and digital modules side by side in one netlist, and [modules with both kinds of statements](../guide/verilog-ams.md).
+All that works is in the guides to [Verilog-A](../guide/verilog-a.md), [Verilog](../guide/verilog.md) and
+[Verilog-AMS](../guide/verilog-ams.md).

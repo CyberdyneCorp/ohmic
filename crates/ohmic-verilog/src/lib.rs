@@ -1,4 +1,4 @@
-//! Digital Verilog, IEEE 1364-2005, for modules in a netlist.
+//! Digital Verilog, IEEE 1364-2005, and modules of Verilog-AMS, for a netlist.
 //!
 //! [`Library::parse`] reads a file, [`Library::build`] writes one module out with everything inside
 //! it, and a [`Machine`] runs that. `DESIGN.md` beside this crate has the reasons for its design.
@@ -15,13 +15,14 @@ mod problem;
 mod strength;
 mod tree;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use ohmic_base::CancelToken;
 use ohmic_veriloga::{Failure, Problem, code, text};
 
 pub use bits::Bit;
-pub use design::{Design, Pin};
+pub use design::{Design, End, Heard, Joint, Pin, Told};
 pub use limits::Limits;
 pub use machine::{FileText, Input, Machine, Notice, Output};
 pub use ohmic_veriloga::{Options, SourceFiles, Sources};
@@ -29,13 +30,17 @@ pub use tree::Strength;
 
 use bits::Bits;
 use elaborate::{Surroundings, Value, elaborate};
-use tree::{Declaration, Module};
+use tree::{Declaration, File};
 
 /// The modules of a file.
 #[derive(Clone, Debug)]
 pub struct Library {
     name: String,
-    modules: Arc<[Module]>,
+    file: Arc<File>,
+    /// Whether each discipline is continuous.
+    disciplines: HashMap<Arc<str>, bool>,
+    is_mixed: bool,
+    limits: ohmic_veriloga::Limits,
     /// The texts that problems refer to.
     pub sources: Sources,
     /// What the preprocessor warns about.
@@ -51,8 +56,33 @@ impl Library {
         files: &dyn SourceFiles,
         options: &Options,
     ) -> Result<Self, Box<Failure>> {
-        let text::Text { tokens, sources, warnings } = text::read(name, text, files, options)?;
-        let modules = parse::parse(tokens).and_then(|modules| {
+        let read = text::read(name, text, files, options)?;
+        Self::from_text(name, read, false, options)
+    }
+
+    /// Reads a file with Verilog-AMS, if it has more than modules of Verilog-A.
+    pub fn parse_mixed(
+        name: &str,
+        text: &str,
+        files: &dyn SourceFiles,
+        options: &Options,
+    ) -> Result<Option<Self>, Box<Failure>> {
+        let read = text::read_mixed(name, text, files, options)?;
+        if !parse::is_mixed(&read.tokens) {
+            return Ok(None);
+        }
+        Self::from_text(name, read, true, options).map(Some)
+    }
+
+    fn from_text(
+        name: &str,
+        read: text::Text,
+        is_mixed: bool,
+        options: &Options,
+    ) -> Result<Self, Box<Failure>> {
+        let text::Text { tokens, sources, warnings } = read;
+        let file = parse::parse(tokens, is_mixed).and_then(|(file, disciplines)| {
+            let modules = &file.modules;
             for (index, module) in modules.iter().enumerate() {
                 if modules[..index].iter().any(|other| other.name.text == module.name.text) {
                     let message = format!("the module `{}` is declared twice", module.name.text);
@@ -60,11 +90,12 @@ impl Library {
                     return Err(Problem::error(code::NAME_TAKEN, place, message).into());
                 }
             }
-            Ok(modules)
+            Ok((file, disciplines))
         });
-        match modules {
-            Ok(modules) => {
-                Ok(Self { name: name.to_owned(), modules: modules.into(), sources, warnings })
+        match file {
+            Ok((file, disciplines)) => {
+                let (name, file, limits) = (name.to_owned(), Arc::new(file), options.limits);
+                Ok(Self { name, file, disciplines, is_mixed, limits, sources, warnings })
             }
             Err(problem) => {
                 let problems = warnings.into_iter().chain([*problem]).collect();
@@ -75,12 +106,13 @@ impl Library {
 
     /// The names of the modules, in the order of the file.
     pub fn modules(&self) -> impl Iterator<Item = &str> {
-        self.modules.iter().map(|module| &*module.name.text)
+        let modules = self.file.modules.iter().filter(|module| !module.connects);
+        modules.map(|module| &*module.name.text)
     }
 
     /// The parameters of a module that a netlist can set.
     pub fn parameters(&self, module: &str) -> impl Iterator<Item = &str> {
-        let module = self.modules.iter().find(|known| *known.name.text == *module);
+        let module = self.file.modules.iter().find(|known| *known.name.text == *module);
         let items = module.map_or(&[][..], |module| &module.items);
         elaborate::declarations(items)
             .filter_map(|declaration| match declaration {
@@ -88,7 +120,7 @@ impl Library {
                 _ => None,
             })
             .flatten()
-            .map(|(word, _)| &*word.text)
+            .map(|preset| &*preset.name.text)
     }
 
     /// Writes out a module with values for its parameters. A parameter is found whatever the case of
@@ -102,13 +134,27 @@ impl Library {
         limits: Limits,
         cancel: &CancelToken,
     ) -> Result<(Design, Vec<Problem>), Vec<Problem>> {
-        let Some(index) = self.modules().position(|name| name == module) else {
+        let modules = &self.file.modules;
+        let Some(index) = modules.iter().position(|known| *known.name.text == *module) else {
             let message = format!("there is no module `{module}`");
             let place = ohmic_veriloga::Place::START;
             return Err(vec![Problem::error(code::UNKNOWN_NAME, place, message)]);
         };
-        let around =
-            Surroundings { modules: &self.modules, name: &self.name, files, limits, cancel };
+        let around = Surroundings {
+            modules,
+            is_mixed: self.is_mixed,
+            disciplines: &self.file.kinds,
+            kinds: &self.disciplines,
+            has_rules: self.file.has_rules,
+            connects: &self.file.connects,
+            resolves: &self.file.resolves,
+            sources: &self.sources,
+            models: &self.limits,
+            name: &self.name,
+            files,
+            limits,
+            cancel,
+        };
         let values = parameters.iter().map(|(name, value)| (name.clone(), parameter(*value)));
         elaborate(&around, index, values.collect())
     }

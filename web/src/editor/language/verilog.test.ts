@@ -1,6 +1,6 @@
 import { highlightTree, tagHighlighter, tags } from "@lezer/highlight";
 import { expect, test } from "vitest";
-import { isDigital, isVerilog, verilogLanguage } from "./verilog";
+import { isVerilog, type Kind, kindOf, verilogLanguage } from "./verilog";
 
 const TAGS = { number: tags.number, string: tags.string, command: tags.meta, keyword: tags.keyword, name: tags.name };
 const classes = tagHighlighter(
@@ -8,7 +8,7 @@ const classes = tagHighlighter(
 );
 
 /** The pieces of a text as `style:text`. */
-function styles(kind: "analog" | "digital", text: string): string[] {
+function styles(kind: Kind, text: string): string[] {
   const found: string[] = [];
   const tree = verilogLanguage(TAGS, kind).parser.parse(text);
   highlightTree(tree, classes, (from, to, style) => found.push(`${style}:${text.slice(from, to)}`));
@@ -17,7 +17,7 @@ function styles(kind: "analog" | "digital", text: string): string[] {
 
 test("files are known by their ending", () => {
   expect(["a.v", "b/A.V", "a.va", "a.vams", "a.lib", null].map(isVerilog)).toEqual([true, true, true, true, false, false]);
-  expect(["a.v", "a.va", null].map(isDigital)).toEqual([true, false, false]);
+  expect(["a.v", "A.V", "a.va", "a.vams"].map(kindOf)).toEqual(["digital", "digital", "analog", "mixed"]);
 });
 
 test("the two languages differ in words and numbers", () => {
@@ -28,5 +28,14 @@ test("the two languages differ in words and numbers", () => {
   expect(styles("analog", "electrical always 1n")).toEqual(["keyword:electrical", "name:always", "number:1n"]);
   expect(styles("digital", '`define A $display("x")')).toEqual([
     ...["command:`define", "name:A", "command:$display", 'string:"x"'],
+  ]);
+});
+
+test("a file with both halves has the words and numbers of both", () => {
+  expect(styles("mixed", "analog V(a) <+ d === 1'b1 ? 1.5n : 0;")).toEqual([
+    ...["keyword:analog", "name:V", "name:a", "name:d", "number:1'b1", "number:1.5n", "number:0"],
+  ]);
+  expect(styles("mixed", "electrical always connectrules merged")).toEqual([
+    ...["keyword:electrical", "keyword:always", "keyword:connectrules", "keyword:merged"],
   ]);
 });

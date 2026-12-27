@@ -84,6 +84,14 @@ against the inverse Laplace transform:
   A ladder of 400 sections in ngspice 47, with resistors and inductors for the skin effect and resistors and capacitors for the dielectric, comes to
   within 3.5e-3, 5e-4 and 9e-4 V for the skin effect, the dielectric and both, and closer with every doubling of its sections. For two
   coupled wires with both losses, 25, 50 and 100 sections came within 1.2e-2, 6e-3 and 2.2e-3 V.
+- **Lines from tables** were compared with the exact law that the tables were taken from. At the points of the tables small signals and noise agree within 1e-8.
+  Over time, with ten points for each decade from 100 kHz to 40 GHz, one wire of 0.3 m and three wires with skin effect and losses of the dielectric, between
+  badly matched ends, stayed within 4e-4 V of the line with `RLGCMODEL` in 1 V at the usual `reltol`, and within 6e-5 V at 1e-5.
+  Lines with 8, 16 and 32 conductors stayed within 6e-4, 3e-4 and 1.2e-3 V. A table that begins at 100 MHz left 6e-4 V, one point for each
+  decade 2.3e-3 V, and a table that ends at 2 GHz for an edge of 50 ps 6e-3 V. A round copper wire of 0.1 mm, whose exact answer comes from Bessel functions and
+  an inverse Laplace transform, stayed within 1e-3 V of 0.94 V, also with the twelve points of the
+  [example](https://github.com/cyberdynecorp/ohmic/blob/main/examples/dialects/hspice_line_table.cir). A table that is not causal, with a constant capacitance beside a loss tangent of 0.02, moved the
+  edge by up to 0.14 V, and gets a warning. Finding the line took 0.05 s for one wire and 2.6 s for 32 wires and 16 s for 64 wires with 44 points.
 - **Their time** per point does not grow with the length of the analysis. A line with `rs` and `gd` took about 100 us for each point, twice that of a line with
   `r` alone, from 5,000 to 340,000 points. Three wires whose losses mix the modes took 600 us in place of 50 us. A line of 50 ps takes
   as long for a point after 100 s as after 1 us. The first use of a line takes about 20 ms for a table.

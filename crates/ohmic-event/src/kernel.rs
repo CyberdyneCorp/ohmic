@@ -20,7 +20,7 @@ use crate::primitive::Drive;
 use crate::switch::{Group, Switch};
 use crate::timing::{Switching, Timing};
 use modules::Module;
-pub(crate) use modules::{FIRM, Pin};
+pub(crate) use modules::{Border, FIRM, Pin};
 
 /// Events closer than this share of the time are simultaneous: sums of the
 /// same delays in a different order differ by rounding.
@@ -143,8 +143,10 @@ pub(crate) struct Kernel {
     modules: Vec<Module>,
     /// The modules that did something since the last committed time.
     tried: Vec<usize>,
-    /// See [`Kernel::has_ended`].
-    has_ended: bool,
+    /// Numbers for an analog half, kept to save memory.
+    numbers: Vec<f64>,
+    /// See [`Kernel::has_to_stop`].
+    has_to_stop: bool,
     groups: Vec<Group>,
     queue: BinaryHeap<Entry>,
     undo: Vec<Undo>,
@@ -167,7 +169,8 @@ impl Default for Kernel {
             instances: Vec::new(),
             modules: Vec::new(),
             tried: Vec::new(),
-            has_ended: false,
+            numbers: Vec::new(),
+            has_to_stop: false,
             groups: Vec::new(),
             queue: BinaryHeap::new(),
             undo: Vec::new(),
@@ -312,7 +315,7 @@ impl Kernel {
 
     /// Forgets which nodes the last step changed.
     pub(crate) fn clear_changed(&mut self) {
-        self.has_ended = false;
+        self.has_to_stop = false;
         self.changed.clear();
     }
 
@@ -526,7 +529,7 @@ impl Kernel {
     pub(crate) fn step(&mut self, limit: f64) -> Option<f64> {
         let time = self.next_time().filter(|&time| time <= limit)?;
         let last = time + SIMULTANEOUS * time;
-        self.has_ended = false;
+        self.has_to_stop = false;
         let mut runs = Vec::new();
         let mut roused = Vec::new();
         let mut touched = Vec::new();
@@ -594,6 +597,10 @@ impl Kernel {
         roused.sort_unstable();
         roused.dedup();
         for index in roused {
+            if self.modules[index].is_mixed() {
+                self.wait_for_point(index);
+                continue;
+            }
             self.run_module(index, time);
         }
         Some(time)

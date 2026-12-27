@@ -197,7 +197,7 @@ The server treats every netlist as if a stranger wrote it.
   all devices with programs of their own together. That is enough for BSIM4, PSP and the
   [other open models](verilog-a.md#checked-models), but not for some forty transistors of BSIM-BULK, BSIM-SOI 101 or
   PSP104 with charges that all choose other options.
-- **Digital Verilog.** Files that end in `.v`, and those that they read with `$readmemh`, are found in the same way. Sizes, and the
+- **Digital and mixed Verilog.** Files that end in `.v` or `.vams`, and those that they read with `$readmemh`, are found in the same way. Sizes, and the
   work at one point of time, have [bounds](verilog.md#bounds).
 
 | Limit | Default | Option |
@@ -209,6 +209,7 @@ The server treats every netlist as if a stranger wrote it.
 | Size of a request | 4096 KiB | `--max-request-kib` |
 | Unknowns of a circuit | 50,000 | `--max-unknowns` |
 | Points of `.step`, `sweep` and `.alter` | 1000 | `--max-points` |
+| Numbers in all tables of the elements: waveforms, `table`, tables of lines. Every copy of a subcircuit counts, and lists of up to 100 numbers do not | 4,000,000 | – |
 | Results of one job | 256 MiB | `--max-job-mib` |
 | Results of all jobs | 1024 MiB | `--max-total-mib` |
 

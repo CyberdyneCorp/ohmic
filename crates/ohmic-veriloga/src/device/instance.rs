@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use ohmic_base::{MatrixSlot, SimResult, StateSlot, Unknown as Place};
+use ohmic_base::{DriveSlot, MatrixSlot, SimResult, StateSlot, Unknown as Place};
 use ohmic_device::outside::COPIES;
 use ohmic_device::{ChargeSlot, ElementSpec, Layout, Options, ParamValue, Tunable};
 use ohmic_models::kit::{CELSIUS, device_error};
@@ -216,6 +216,10 @@ impl Instance {
         for slot in 0..slots {
             let drive = layout.drive().index();
             self.memory = drive - slot;
+        }
+        for (variable, slot) in variant.memory.iter().flat_map(|memory| &memory.exchanged) {
+            let name = &module.variables[variable.index()].name;
+            layout.share(&self.name, name, DriveSlot((self.memory + slot) as u32));
         }
         variant.rates.iter().for_each(|row| layout.derivative(at(*row), true));
         self.laid = Some(Arc::clone(variant));

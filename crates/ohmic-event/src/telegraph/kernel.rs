@@ -282,7 +282,7 @@ mod tests {
         leak: f64,
         cutoff: f64,
     ) -> Telegraph {
-        let growth = Growth { skin, leak, cutoff };
+        let growth = Growth::new(skin, leak, cutoff);
         Telegraph { resistance, inductance: 2.0, conductance, capacitance: 0.5, growth }
     }
 
@@ -292,7 +292,7 @@ mod tests {
         for line in LINES {
             let kernel = Kernel::new(&line);
             for s in [0.2, 1.0, 5.0] {
-                let Growth { skin, leak, cutoff } = line.growth;
+                let Growth { skin, leak, cutoff, .. } = line.growth;
                 let series =
                     line.resistance + s * line.inductance + skin * growth::skin(s.into()).re;
                 let shunt = line.conductance

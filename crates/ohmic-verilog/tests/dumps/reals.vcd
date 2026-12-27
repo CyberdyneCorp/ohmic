@@ -1,0 +1,48 @@
+$version
+	Icarus Verilog
+$end
+$timescale
+	1ns
+$end
+$scope module top $end
+$var reg 4 ! count [3:0] $end
+$var real 1 " level $end
+$var real 1 # moment $end
+$upscope $end
+$enddefinitions $end
+$comment Show the parameter values. $end
+$dumpall
+$end
+#0
+$dumpvars
+r0 #
+r0.1 "
+b0 !
+$end
+#5
+b11 !
+r0.3333333333333333 "
+#10
+r10 #
+r2.5e-21 "
+#15
+$dumpoff
+rNaN #
+rNaN "
+bx !
+$end
+#25
+$dumpon
+r10 #
+r7 "
+b11 !
+$end
+#30
+r-2.5e+30 "
+#31
+$dumpall
+r10 #
+r-2.5e+30 "
+b11 !
+$end
+#36

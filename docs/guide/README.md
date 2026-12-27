@@ -13,11 +13,12 @@ Ohmic simulates electronic circuits described by SPICE netlists.
 9. [Foundry models](pdk.md)
 10. [Models in Verilog-A](verilog-a.md)
 11. [Digital modules in Verilog](verilog.md)
-12. [Simulation server](server.md)
-13. [Simulator in the browser](browser.md)
-14. [Netlists for HSPICE, PSpice and LTspice](dialects.md)
-15. [Digital devices of PSpice](pspice-digital.md)
-16. [Differences from ngspice](differences-from-ngspice.md)
+12. [Modules with analog and digital parts](verilog-ams.md)
+13. [Simulation server](server.md)
+14. [Simulator in the browser](browser.md)
+15. [Netlists for HSPICE, PSpice and LTspice](dialects.md)
+16. [Digital devices of PSpice](pspice-digital.md)
+17. [Differences from ngspice](differences-from-ngspice.md)
 
 The [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/) has every statement, element, model and option in short, to look up.
 Who is new to SPICE starts with the [tutorial](../tutorial/README.md).

@@ -50,7 +50,7 @@ Dependencies point down only.
 | 6 | `ohmic-measure` | `.meas`, Fourier, vector maths |
 | 2 | `ohmic-event` | Digital parts, bridges, code models of XSPICE, and the past of transmission lines |
 | 3 | `ohmic-veriloga` | Verilog-A models from source text, compiled to programs over batches of devices |
-| 3 | `ohmic-verilog` | Digital Verilog from source text, run by a machine that `ohmic-event` keeps in step |
+| 3 | `ohmic-verilog` | Digital Verilog, and modules with analog and digital parts, from source text; run by a machine that `ohmic-event` keeps in step |
 | 7 | `ohmic-session` | Load, run, sweep, alter: the public library API |
 | 7 | `ohmic-control` | `.control` scripts |
 | 8 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
@@ -150,7 +150,7 @@ are open. BSIM-BULK, BSIM-CMG, BSIM-IMG, BSIM-SOI, PSP104, L-UTSOI, HICUM/L2, ME
 published Verilog-A source ([what was checked](guide/verilog-a.md#open-models-of-the-compact-model-coalition)). HiSIM2, HiSIM_HV and
 MVSG_CMC are open, because their source needs a registration. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
 
-**Verilog-AMS (M8, steps 1, 2 and 5 done).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
+**Verilog-AMS (M8, steps 1 to 3 and 5 done).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
 It builds on the Verilog-A compiler of M3, for the syntax and the analog blocks, and on `ohmic-event`, for the time queue and the
 meeting of events and time steps. The steps, each useful on its own:
 
@@ -160,13 +160,15 @@ meeting of events and time steps. The steps, each useful on its own:
 2. Events and waveforms in analog blocks: `cross`, `above`, `timer`, `transition`, `slew`, `absdelay` and `last_crossing`. Done
    ([guide](guide/verilog-a.md#events-and-waveforms), [design](../crates/ohmic-veriloga/DESIGN.md#memory-and-events)). Open:
    `absdelta`, `final_step`, `ac_stim`, the `zi_` filters, and models that keep values in `.pss`, `.hb`, `.pnoise` and `.sens`.
-3. Modules with analog and digital parts, disciplines, and connect modules that are inserted where the two meet.
+3. Modules with analog and digital parts, disciplines, and connect modules that are inserted where the two meet. Done
+   ([guide](guide/verilog-ams.md), [design](../crates/ohmic-verilog/MIXED.md)). With `examples/mixed_converter.cir` the goal of the
+   milestone is reached: all 256 codes are right, natively and with the WebAssembly file under Node.js; the example also runs in the browser. Open: access to drivers, `paramset` and names in other modules.
 4. Real numbers on nets: `wreal`, then the real nettypes of SystemVerilog.
 5. VCD files, and buses in the scope and the terminal interface. Done: `$dumpvars` and its companions, `ohmic run -o x.vcd`, `eprvcd`,
    the server, Python and the page write dumps ([guide](guide/command-line.md#value-change-dumps)). `d_source` reads them as a stimulus, as it reads its tables.
    Reference: the dumps of Icarus Verilog, with the same changes of every signal. Buses are the vectors of modules, or bits that the
-   user names. Missing: buses of signals inside a module that are at no pin (they are in the file of `$dumpvars`), real
-   variables, and dumps of several points of a sweep.
+   user names. Missing: buses of signals inside a module that are at no pin (they are in the file of `$dumpvars`), and dumps
+   of several points of a sweep.
 
 The source is the Verilog-AMS Language Reference Manual 2.4 of Accellera with the Verilog standard it extends. Other simulators
 serve for comparison only. The sources of RSpice, which has such a compiler, are not read or copied: its license reserves modified copies.
@@ -182,6 +184,11 @@ of one kernel. Small signals use that exact matrix, which doubling a very short 
 the theorem of Bosma. `.hb` takes the same terms at every product; `.pss` and `.pnoise` refuse lines, as the past of a line is no state
 of finite size. A changed parameter compiles the netlist again, since the memory depends on it. The lines of PSpice and HSPICE become these.
 
+Lines without losses are wires at rest. In a closed loop of them one equation follows from the others, so the sum of the fluxes around the
+loop goes into it (`ring`): the voltages in the equations of a loop add up to zero, which leaves the flux as the only thing that can
+solve them, and no voltage changes. A resistance in proportion to the inductance, as the strips have over time, would also do, but it
+hides a short circuit across a voltage source.
+
 **Microstrip.** The code models `mlin` and `cpmlin` give an impedance, a delay and a loss that depend on the frequency. At each
 frequency that is a line with `R/L = G/C`, so `R = aZ`, `L = ZT`, `G = a/Z` and `C = T/Z` lead to the same telegraph equations, stamps
 and noise as every other line. Two equal strips are an even and an odd wave. `msopen` is a capacitance that depends on the frequency.
@@ -195,8 +202,15 @@ The skin effect is `rs sqrt(s / pi)`. The losses of a dielectric are a sum of re
 of the HSPICE manual, so one causal law serves every analysis. Their responses have no closed form: a numerical inverse Laplace
 transform on a parabola through the saddle point (Weideman and Trefethen, Math. Comp. 76, 2007) fills a table of polynomials
 over the logarithm of time, and the recursive convolution stays as it was, so that a step costs the same at any time. What the modes share sits in the lumps
-between the sections, as relaxations with one state each. Single relaxations (`WP`), other functions of `s` in PSpice, and tables or
-S-parameters of a `W` are still errors.
+between the sections, as relaxations with one state each. Single relaxations (`WP`), other functions of `s` in PSpice, and
+S-parameters of a `W` are still errors, and so is `FSMODEL`, whose field solver no public document defines completely.
+
+Tables of a `W` over the frequency are read as the HSPICE Signal Integrity User Guide A-2007.12 and IBIS-ISS 1.0 describe them. Small signals use the
+table itself with the exact matrix. Over time a table needs a causal line, and vector fitting (Gustavsen and Semlyen, IEEE Trans. Power Delivery
+14, 1999) can give an active one. So the rates of the relaxations lie on a fixed grid, and least squares with matrices that must not have negative
+eigenvalues (Foster 1924 for the form; Boyd and others 2011 for the method) gives their sizes: one minimum, and passive whatever
+the table says. The relaxations are further singularities on the negative real axis for the inverse transform, which stays as it was but for a wider parabola
+beside a strong one.
 
 **Classic transistors.** The levels 1 to 3 and 6 differ in the equations of the channel alone, one module each, and share junctions, series
 resistances, gate charge and noise. They were written from the published descriptions and from measurements of the ngspice program. A

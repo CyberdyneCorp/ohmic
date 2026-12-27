@@ -24,6 +24,8 @@ fn elements() {
         ("B1 a 0 v=1 i=1", "E0602", "B1 a 0 v=1 i=1"),
         ("R2 a 0 1 foo=2", "E0603", "foo"),
         ("D1 a 0 dm w=1 vt=2", "E0603", "vt"),
+        ("J1 a 0 0 jm icvds=1\n.model jm njf", "E0603", "icvds"),
+        ("J1 a 0 0 jm icvgs=1\n.model jm njf", "E0603", "icvgs"),
         ("V2 a 0 1 m=2", "E0603", "m"),
         ("R2 a 0 1 2", "E0604", "2"),
         ("V2 a 0 1 2", "E0604", "V2"),
@@ -392,4 +394,49 @@ fn periodic_statements() {
     ] {
         check(text, code, marked);
     }
+}
+
+/// ngspice takes the last value without a word.
+#[test]
+fn a_parameter_given_twice_is_reported_everywhere() {
+    for (text, marked) in [
+        ("R2 a 0 1 tc1=1m tc1=2m", "tc1"),
+        ("R2 a 0 tc1=1m r=1 r=2", "r"),
+        ("D1 a 0 dm area=1 m=2 area=3", "area"),
+        ("X1 a 0 sub w=2 w=3", "w"),
+        ("X1 a 0 sub m=2 m=3", "m"),
+        ("D1 a 0 dn\n.model dn d(is=1f is=2f)", "is"),
+        ("V2 b 0 pwl(0 0 1 1) td=1 td=2\nR2 b 0 1", "td"),
+        (".options reltol=1e-4 reltol=1e-5", "reltol"),
+        ("A1 a b am\nR2 b 0 1\n.model am gain(gain=1 gain=2)", "gain"),
+        (".ic v(b)=1 v(b)=2\nR2 b 0 1\n.tran 1n 2n", "b"),
+        (".nodeset v(b)=1\n.nodeset v(b)=2\nR2 b 0 1", "b"),
+    ] {
+        check(text, "W0604", marked);
+    }
+    let compiled = compile("V1 a 0 1\nR1 a 0 5 tc1=1 m=2 m=3 tc1=4");
+    assert_eq!(show(&compiled.spec("r1").params), "m=3 tc1=4");
+    // Two values for one node would act together.
+    let compiled = compile("R1 b 0 1\n.ic v(b)=1 v(b)=2\n.nodeset v(b)=3\n.nodeset v(b)=4");
+    let b = compiled.node("b");
+    let requests = compiled.elaborator.requests;
+    assert_eq!(requests.initial_conditions, [(b, 2.0)]);
+    assert_eq!(requests.nodesets, [(b, 4.0)]);
+}
+
+/// The places of the nodes in all copies are the same.
+#[test]
+fn nodes_that_are_digital_and_analog_are_reported_in_order() {
+    let copies: String = (0..12).map(|k| format!("X{k} a s\n")).collect();
+    let text = format!(
+        "V1 a 0 1\n{copies}.subckt s a\nA1 [a a] [q r] ad\n.model ad adc_bridge\nR1 q 0 1\n\
+         R2 r 0 1\n.ends"
+    );
+    let found: Vec<_> = compile(&text).diagnostics.into_iter().map(|one| one.message).collect();
+    let names = ["q", "r"].map(|node| (0..12).map(move |k| format!("x{k}.{node}")));
+    let expected = names.into_iter().flatten();
+    let expected: Vec<_> = expected
+        .map(|name| format!("the node `{name}` is digital here but analog elsewhere"))
+        .collect();
+    assert_eq!(found, expected);
 }

@@ -20,7 +20,7 @@ others wrote.
 
 ## What Ohmic does not have
 
-- Transmission lines from measured S-parameters, or from tables over the frequency.
+- Transmission lines from measured S-parameters. [Tables over the frequency](../guide/dialects.md#lines-from-tables) work.
 - MOSFET models other than levels 1 to 3, 6 and 9, BSIM3, BSIM4 and power MOSFETs, except as Verilog-A.
 - Drawings of other programs, such as `.asc` of LTspice. Export the netlist there.
 - Encrypted models of vendors.

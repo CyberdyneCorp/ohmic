@@ -168,6 +168,9 @@ const DUMP = "$timescale 1 ns $end\n$var wire 2 ! d $end\n$enddefinitions $end\n
 const FILES = {
   "bits.vcd": DUMP,
   "part.va": PART,
+  "both.vams": `\`include "disciplines.vams"
+module both(a, y); input a; output y; electrical a; reg y; initial y = 0; analog I(a) <+ V(a); endmodule
+`,
   "gate.v": "module gate(input a, output y); assign y = ~a; endmodule\n",
   ...{ "x.txt": "0 0s\n", "states.txt": "0 0s 0 -> 0\n 1 -> 0\n", "wave.txt": "0 0\n1 1\n", "response.txt": "1 1 0\n" },
   ...{ "rom.hex": ":0100000001FE\n:00000001FF\n", "grid.txt": "2 2 0 1 0 1 1 2 3 4", "cube.txt": "2 2 2 0 1 0 1 0 1 1 2 3 4 5 6 7 8" },
@@ -222,7 +225,7 @@ const FORMS: Record<string, string[]> = {
   ],
   "Voltage-controlled switch": ["S2 a b a 0 x $\n.model x sw"],
   "Current-controlled switch": ["W2 a b V1 x $\n.model x csw"],
-  Diode: ["D2 a 0 x $\n.model x d", "D2 a 0 x w=1u l=1u $\n.model x d(level=3)"],
+  Diode: ["D2 a 0 x $\n.model x d", ...["w=1u l=1u", "w=1u", "l=1u"].map((size) => `D2 a 0 x ${size} $\n.model x d(level=3)`)],
   "Bipolar transistor": ["Q2 a a 0 x $\n.model x npn", "Q2 a a 0 x $\n.model x npn(level=4)"],
   JFET: ["J2 a 0 0 x $\n.model x njf", "J2 a 0 0 x $\n.model x njf(level=2)"],
   "MESFET, or IGBT of PSpice and LTspice": ["Z2 a 0 0 x $\n.model x nmf", `${PSPICE}\nZ2 a 0 0 x $\n.model x nigbt`],
@@ -244,7 +247,7 @@ const FORMS: Record<string, string[]> = {
     ...["U2 a b 0 x $\n.model x urc", "U2 a b 0 x l=1 $\n.model x urc", `${BUFFER} $`],
     ...["1) p g $D_HI $D_HI z", "8) p g $D_HI $D_HI z7 z6 z5 z4 z3 z2 z1 z0"].map((pins) => `${PINS}\nU2 ROM(1,${pins} o i $`),
   ],
-  "Verilog-A model or Verilog module": [".hdl part.va\nN2 a 0 x $\n.model x part", ".hdl gate.v\nN2 a c gate $\nR4 c 0 1k"],
+  "Verilog-A model or Verilog module": [".hdl part.va\nN2 a 0 x $\n.model x part", ".hdl gate.v\nN2 a c gate $\nR4 c 0 1k", ".hdl both.vams\nN2 a c both $\nR4 c 0 1k"],
 };
 const ELEMENT_VALUES: Record<string, string> = {
   ...{ value: "{v(a)}", vol: "{v(a)}", cur: "{v(a)}", v: "{v(a)}", i: "{v(a)}", q: "{v(a)}", flux: "{i(L2)}" },

@@ -14,7 +14,7 @@ use crate::SourceFile;
 use crate::alter::{Block, Place};
 use crate::code;
 use crate::context::{LoadContext, LoadLimits, MAX_BYTES};
-use crate::modules::{ModuleFile, is_digital};
+use crate::modules::{ModuleFile, is_digital, is_mixed};
 use crate::outside::ModelFile;
 use crate::report::Reports;
 use crate::verilog;
@@ -533,6 +533,9 @@ impl Reader<'_> {
             }
             return;
         }
+        if is_mixed(&name.text) && !self.mixed(file, name, (&path, &defines)) {
+            return;
+        }
         if self.sources.libraries.iter().any(|known| known.is(&path, &defines)) {
             return;
         }
@@ -583,12 +586,42 @@ impl Reader<'_> {
             Ok(compiled) => compiled.contents,
             Err(messages) => return self.show(&messages),
         };
+        self.add_modules(library, path, defines);
+    }
+
+    fn add_modules(
+        &mut self,
+        library: Arc<ohmic_verilog::Library>,
+        path: PathBuf,
+        defines: Vec<(String, String)>,
+    ) {
         let first = self.sources.files.len();
         let mut warnings = verilog::diagnostics(&library.warnings, &library.sources);
         verilog::move_after(&mut warnings, first);
         self.add_texts(&verilog::texts(&library.sources));
         warnings.into_iter().for_each(|warning| self.reports.push(warning));
         self.sources.modules.push(ModuleFile { path, defines, library, first });
+    }
+
+    /// Reads a file of Verilog-AMS. Returns whether the compiler for Verilog-A has to read it.
+    fn mixed(
+        &mut self,
+        file: usize,
+        name: &Argument,
+        (path, defines): (&Path, &[(String, String)]),
+    ) -> bool {
+        if self.sources.modules.iter().any(|known| known.is(path, defines)) {
+            return false;
+        }
+        let Some((found, text)) = self.text_of(file, name) else { return false };
+        match verilog::load_mixed(&found, text, defines.to_vec(), &self.sources.context) {
+            Ok(None) => return true,
+            Ok(Some(library)) => {
+                self.add_modules(library, path.to_owned(), defines.to_vec());
+            }
+            Err(messages) => self.show(&messages),
+        }
+        false
     }
 
     /// Finds and reads a file for a compiler.

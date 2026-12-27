@@ -124,6 +124,11 @@ impl Parser<'_> {
             items.push(Item::Ports(direction, names));
             return Ok(());
         }
+        if self.names.text(name) == crate::PART {
+            self.advance();
+            items.push(Item::Part(self.word()?.name));
+            return self.expect(Sign::Semicolon);
+        }
         match name {
             keyword::GROUND => {
                 self.advance();

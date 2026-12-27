@@ -32,6 +32,9 @@ Some statements have a second name with the same meaning:
 `.lin`, `.ako` and `.savebias` ask for something that Ohmic cannot do, so they are errors; `.data`, `.alter` and `.del` work in [netlists for HSPICE](analyses.md#tables-and-sweeps-of-hspice). For a Fourier analysis use `.four`, and for
 random variations [`ohmic sweep`](command-line.md#sweeps) or a [script](scripts.md#random-circuits).
 
+If an element, an instance, a model or `.options` gives a parameter twice, or `.ic` or `.nodeset` a node, the last value counts, and a warning
+says so.
+
 ## Numbers and expressions
 
 Suffixes scale a number: `t` 1e12, `g` 1e9, `meg` 1e6, `k` 1e3, `m` 1e-3, `mil` 25.4e-6, `u` 1e-6, `n` 1e-9,
@@ -80,7 +83,7 @@ They work in every expression: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
 | `.if (cond)` ... `.elseif (cond)` ... `.else` ... `.endif` | Conditional lines. A branch not taken has no effect at all. In a condition `=` means `==` |
 | `.include file` | Inserts a file. Relative paths start at the file that contains the line |
 | `.lib file section` | Inserts the part of a file from `.lib section` to `.endl` |
-| `.hdl file [define=NAME=value ...]` | Reads [models in Verilog-A](verilog-a.md), or [digital modules](verilog.md) from a file that ends in `.v` |
+| `.hdl file [define=NAME=value ...]` | Reads [models in Verilog-A](verilog-a.md), [digital modules](verilog.md) from a file that ends in `.v`, or [modules with both parts](verilog-ams.md) from one that ends in `.vams` |
 | `.global node ...` | Nodes that are the same inside every subcircuit |
 
 A node or element inside a subcircuit is named by its path: node `out` of `X1` is `x1.out`.
@@ -131,7 +134,7 @@ lists the parameters of each.
 | Lossy transmission line, simple form | `Y1 a b c d model [len=]` |
 | RC line in sections | `U1 a b common model l= [n=]` |
 | Digital device, bridge or code model | `A1 ports model`; see [digital parts](mixed-signal.md) |
-| Model in Verilog-A, or digital module in [Verilog](verilog.md) | `N1 nodes model [name=value ...]` |
+| Model in Verilog-A, digital module in [Verilog](verilog.md), or module with [both parts](verilog-ams.md) | `N1 nodes model [name=value ...]` |
 | Subcircuit | `X1 nodes name [parameter=value]` |
 
 Expressions of sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time`, `temper` and [`hertz`](#sources-over-frequency).
@@ -423,7 +426,9 @@ P1 a1 a2 0 b1 b2 0 pair len=0.15
 `T`, `O` and `Y` join the pair of nodes `a b` with the pair `c d`. Only the voltage inside each pair counts, so each end
 needs its own path to ground. Their currents are `i(t1#i1)` and `i(t1#i2)`, into the first node of each pair.
 At an operating point a line without `r` is a wire. Lines in a ring or side by side then share the current like
-inductors of `z0 td`.
+inductors of `z0 td`, which is what remains of `.ac` at ever lower frequencies. `.tf`, `.sens` and `.hb` do the same. If an inductor
+or a voltage source is in the ring too, or a line that returns through a second node beside one that returns through the ground, these analyses can find
+no unique solution. The message then names a line of the ring: put 1 mΩ into it.
 
 - **`T`** has no losses. Its delay is `td`, or that of `nl` wavelengths at the frequency `f`; `nl` is 0.25 by default.
 - **`O`** takes `r`, `l`, `g` and `c` per length and the length `len` from a model `ltra`, in any unit of length. It

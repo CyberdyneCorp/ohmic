@@ -69,4 +69,4 @@ pub use primitive::{
     DelayChoice, DigitalInput, DigitalOptions, DigitalOutput, HALF_WAY, Primitive, Primitives,
     Program, Reference, Shape, VerilogInstance, VerilogPin,
 };
-pub use telegraph::{LineInstance, LineLaw};
+pub use telegraph::{LineInstance, LineLaw, LineTable, LineTables};

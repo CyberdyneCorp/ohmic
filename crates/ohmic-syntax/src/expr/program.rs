@@ -100,6 +100,16 @@ impl Program {
         Self { steps: kept }
     }
 
+    /// How many steps there are, with the numbers in tables.
+    #[must_use]
+    pub fn size(&self) -> usize {
+        let of_table = |step: &Step| match step {
+            Step::Table(table, _) => 2 * table.points.len(),
+            _ => 0,
+        };
+        self.steps.len() + self.steps.iter().map(of_table).sum::<usize>()
+    }
+
     /// The inputs that the value depends on, in rising order.
     #[must_use]
     pub fn used_inputs(&self) -> Vec<usize> {
