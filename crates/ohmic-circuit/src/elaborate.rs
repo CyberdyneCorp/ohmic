@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Dialect, Span, Unknown};
 use ohmic_device::{CircuitLayout, ElementSpec, Layout as _, Options};
-use ohmic_event::{CodeInstance, LineInstance};
+use ohmic_event::{CodeInstance, LineInstance, LineTables};
 use ohmic_syntax::{Definition, Element, Node, Statement, Subcircuit, Value, Word};
 
 use crate::args::Flat;
@@ -75,6 +75,8 @@ pub(crate) struct Elaborator {
     pub(crate) drafts: Vec<Draft>,
     pub(crate) code_drafts: Vec<CodeDraft>,
     pub(crate) lines: Vec<LineInstance>,
+    /// The tables of lines, by the name of their model and the number of conductors.
+    pub(crate) line_tables: HashMap<(String, usize), Arc<LineTables>>,
     /// The `K` of PSpice between lines.
     pub(crate) line_couplings: Vec<LineCoupling>,
     /// The digital devices of `PSpice`.
@@ -129,6 +131,7 @@ impl Elaborator {
             drafts: Vec::new(),
             code_drafts: Vec::new(),
             lines: Vec::new(),
+            line_tables: HashMap::new(),
             line_couplings: Vec::new(),
             primitives: Digital::default(),
             coupled: HashSet::new(),

@@ -147,6 +147,8 @@ pub(crate) struct Scopes {
     pub(crate) seed: Seed,
     /// Whether loading was cancelled and that was reported.
     stopped: bool,
+    /// Numbers in the tables of all elements so far.
+    table_values: usize,
 }
 
 impl std::ops::Index<ScopeId> for Scopes {
@@ -182,6 +184,7 @@ impl Scopes {
             open_models: Vec::new(),
             seed: Seed::default(),
             stopped: false,
+            table_values: 0,
         }
     }
 
@@ -194,6 +197,22 @@ impl Scopes {
             self.error(code::LOADING_STOPPED, "loading the netlist was stopped", start);
         }
         self.stopped
+    }
+
+    /// Counts the numbers in a table of an element. `None` means that there are more
+    /// than the limits allow, which is reported once.
+    pub(crate) fn count_values(&mut self, count: usize, span: Span) -> Option<()> {
+        let limit = self.context.limits.table_values;
+        let is_new = self.table_values <= limit;
+        self.table_values = self.table_values.saturating_add(count);
+        if self.table_values <= limit {
+            return Some(());
+        }
+        if is_new {
+            let message = format!("the tables of all elements have more than {limit} numbers");
+            self.error(code::CIRCUIT_LIMIT, message, span);
+        }
+        None
     }
 
     pub(crate) fn add(&mut self, scope: Scope) -> ScopeId {

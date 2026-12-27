@@ -8,8 +8,9 @@
 
 use std::sync::Arc;
 
-use ohmic_base::Span;
+use ohmic_base::{Diagnostic, Span};
 use ohmic_device::{ModelCard, ParamValue};
+use ohmic_event::LineLaw;
 use ohmic_syntax::{Key, Value, Word};
 
 use super::rlgc::{Rlgc, Symmetric, count};
@@ -18,9 +19,9 @@ use crate::code;
 use crate::elaborate::Elaborator;
 
 /// Where a `W` can have its matrices.
-const SOURCES: [&str; 3] = ["rlgcmodel", "rlgcfile", "umodel"];
+const SOURCES: [&str; 4] = ["rlgcmodel", "rlgcfile", "umodel", "tablemodel"];
 /// Other sources in HSPICE.
-const OTHER_SOURCES: [&str; 3] = ["fsmodel", "tablemodel", "smodel"];
+const OTHER_SOURCES: [&str; 2] = ["fsmodel", "smodel"];
 /// The most conductors of a `U`, which has names for each of them.
 const MOST_OF_U: usize = 5;
 
@@ -39,7 +40,9 @@ impl Elaborator {
         const NAMES: Accepted = Accepted { numbers: &["n", "l", "fgd", "scale_rs"], ..NOTHING };
         if let Some((key, _)) = self.take(&mut parts, &OTHER_SOURCES) {
             let message = format!("`{}` of a line is not supported", key.name.text);
-            self.scopes.error(code::UNSUPPORTED, message, key.name.span);
+            let help = "give its matrices with `rlgcmodel` or, over the frequency, `tablemodel`";
+            let found = Diagnostic::error(code::UNSUPPORTED, message, key.name.span);
+            self.scopes.reports.push(found.with_help(help));
             return None;
         }
         self.steering(&mut parts);
@@ -54,6 +57,14 @@ impl Elaborator {
         let size = nodes.len() / 2 - 1;
         self.check_size(params.number("n"), size, parts.span)?;
         let length = self.length(params.number("l"), parts.span)?;
+        if key.name.text == "tablemodel" {
+            for name in ["fgd", "scale_rs"].into_iter().filter(|name| params.get(name).is_some()) {
+                let message = format!("`{name}` has no effect on a line from tables");
+                self.scopes.warn(code::INFORMATION_IGNORED, message, parts.span);
+            }
+            let tables = self.line_tables(parts.scope, key, values, size)?;
+            return self.finish_several(parts, nodes, LineLaw::Sampled(tables), Some(length));
+        }
         let (mut matrices, name) = match (key.name.text.as_str(), values) {
             ("rlgcfile", [Value::Text(name, span)]) => {
                 (self.matrix_file(name, size, *span)?, name.clone())
@@ -74,7 +85,8 @@ impl Elaborator {
         };
         matrices.cutoff = params.number("fgd").unwrap_or(0.0);
         matrices.skin.scale(params.number("scale_rs").unwrap_or(1.0));
-        self.finish_coupled(parts, nodes, Arc::new(matrices.card(&name)), Some(length))
+        let law = LineLaw::Coupled(Arc::new(matrices.card(&name)));
+        self.finish_several(parts, nodes, law, Some(length))
     }
 
     /// Reads the parameters that steer the algorithm of HSPICE, or choose laws
@@ -113,7 +125,8 @@ impl Elaborator {
         }
         let length = self.length(params.number("l"), parts.span)?;
         let matrices = self.branch_model(&card, nodes.len() / 2 - 1, &word, true)?;
-        self.finish_coupled(parts, nodes, Arc::new(matrices.card(&card.name)), Some(length))
+        let law = LineLaw::Coupled(Arc::new(matrices.card(&card.name)));
+        self.finish_several(parts, nodes, law, Some(length))
     }
 
     fn length(&mut self, length: Option<f64>, span: Span) -> Option<f64> {
@@ -125,7 +138,7 @@ impl Elaborator {
     }
 
     /// Compares a number of conductors that is given with that of the element.
-    fn check_size(&mut self, given: Option<f64>, size: usize, span: Span) -> Option<()> {
+    pub(super) fn check_size(&mut self, given: Option<f64>, size: usize, span: Span) -> Option<()> {
         match given {
             Some(given) if given != size as f64 => {
                 let message =
@@ -138,7 +151,7 @@ impl Elaborator {
     }
 
     /// Reports a mistake in a model or a file.
-    fn bad_model<T>(&mut self, message: impl Into<String>, span: Span) -> Option<T> {
+    pub(super) fn bad_model<T>(&mut self, message: impl Into<String>, span: Span) -> Option<T> {
         self.scopes.error(code::REJECTED_ELEMENT, message, span);
         None
     }
@@ -203,9 +216,8 @@ impl Elaborator {
         matrix
     }
 
-    /// Reads the number of conductors and then the matrices `lo`, `co`, `ro`,
-    /// `go`, `rs` and `gd`, of which the last ones may be missing.
-    fn matrix_file(&mut self, name: &str, size: usize, span: Span) -> Option<Rlgc> {
+    /// Reads a file that has nothing but numbers and comments after a `*`.
+    pub(super) fn numbers_of_file(&mut self, name: &str, span: Span) -> Option<Vec<f64>> {
         let path = self.scopes.folder.join(name);
         let text = match self.scopes.context.read_text(&path) {
             Ok(text) => text,
@@ -225,6 +237,13 @@ impl Elaborator {
             };
             values.push(number);
         }
+        Some(values)
+    }
+
+    /// Reads the number of conductors and then the matrices `lo`, `co`, `ro`,
+    /// `go`, `rs` and `gd`, of which the last ones may be missing.
+    fn matrix_file(&mut self, name: &str, size: usize, span: Span) -> Option<Rlgc> {
+        let values = self.numbers_of_file(name, span)?;
         self.check_size(values.first().copied().or(Some(0.0)), size, span)?;
         let cells = &values[1..];
         let each = count(size);

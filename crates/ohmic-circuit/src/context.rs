@@ -125,6 +125,10 @@ pub struct LoadLimits {
     pub instances: usize,
     /// Values of all `.step` statements together.
     pub step_values: usize,
+    /// Numbers in the tables of all elements together: the points of waveforms, of tables
+    /// in expressions and over the frequency, and of lines. They count again for every
+    /// copy of a subcircuit.
+    pub table_values: usize,
     /// How large the models in each Verilog-A file may be. A file with digital Verilog may
     /// have as much text.
     pub models: ModelLimits,
@@ -147,6 +151,7 @@ impl Default for LoadLimits {
             elements: 5_000_000,
             instances: 2_000_000,
             step_values: 10_000_000,
+            table_values: 500_000_000,
             models: ModelLimits::default(),
             modules: ModuleLimits::default(),
             repeated_bytes: 1 << 30,
