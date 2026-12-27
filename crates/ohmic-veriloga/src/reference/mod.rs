@@ -15,6 +15,8 @@ mod run;
 use std::fmt;
 use std::sync::Arc;
 
+use ohmic_models::kit::{BOLTZMANN, CHARGE};
+
 pub use number::{Dual, Number};
 
 use crate::form::{
@@ -24,9 +26,9 @@ use crate::form::{
 use crate::source::Place;
 use run::{Cell, Run};
 
-/// Boltzmann constant over the charge of the electron, from the default values of
-/// `constants.vams`, for `$vt`.
-pub const VOLT_PER_KELVIN: f64 = 1.380_650_3e-23 / 1.602_176_462e-19;
+/// Boltzmann constant over the charge of the electron, for `$vt`, as in the other
+/// models of Ohmic.
+pub const VOLT_PER_KELVIN: f64 = BOLTZMANN / CHARGE;
 
 /// A value of a parameter, variable or setting.
 #[derive(Clone, Debug, PartialEq)]

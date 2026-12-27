@@ -17,7 +17,7 @@ type Counts = BTreeMap<&'static str, usize>;
 
 /// Files next to the one that includes them.
 #[derive(Debug)]
-struct Folder;
+pub(crate) struct Folder;
 
 impl SourceFiles for Folder {
     fn read(&self, path: &str, from: &str) -> Result<Option<IncludedFile>, String> {
@@ -26,7 +26,7 @@ impl SourceFiles for Folder {
     }
 }
 
-fn read(path: &Path) -> Option<String> {
+pub(crate) fn read(path: &Path) -> Option<String> {
     std::fs::read(path).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -325,7 +325,7 @@ fn the_form_has_everything_that_the_text_has() {
 }
 
 /// Models in the folder and below that contain a module themselves.
-fn models(folder: &Path, found: &mut Vec<PathBuf>) {
+pub(crate) fn models(folder: &Path, found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {

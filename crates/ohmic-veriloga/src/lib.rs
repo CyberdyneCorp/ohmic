@@ -7,7 +7,11 @@
 mod check;
 #[cfg(test)]
 mod coverage;
+mod device;
+mod environment;
+mod equations;
 pub mod form;
+mod graph;
 mod lexer;
 mod library;
 mod limits;
@@ -17,9 +21,13 @@ mod parse;
 mod preprocess;
 pub mod print;
 mod problem;
+mod program;
 pub mod reference;
+mod settings;
 mod source;
+mod structure;
 mod token;
+mod trace;
 mod tree;
 
 use std::fmt;
@@ -28,6 +36,7 @@ use names::Names;
 use ohmic_base::Severity;
 use preprocess::Preprocessor;
 
+pub use device::Models;
 pub use form::{Library, Module};
 pub use limits::Limits;
 pub use problem::{Problem, code};

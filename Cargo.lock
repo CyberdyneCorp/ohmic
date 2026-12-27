@@ -1366,7 +1366,10 @@ dependencies = [
 name = "ohmic-veriloga"
 version = "0.1.0"
 dependencies = [
+ "num-complex",
  "ohmic-base",
+ "ohmic-device",
+ "ohmic-models",
  "proptest",
 ]
 

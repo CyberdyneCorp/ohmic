@@ -13,11 +13,20 @@ pub struct Limits {
     pub tokens: usize,
     /// Elements of all arrays together.
     pub elements: usize,
+    /// Values that a device may calculate, and all devices of a circuit together that
+    /// need programs of their own.
+    pub values: usize,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { bytes: 16 << 20, files: 1000, tokens: 3_000_000, elements: 1 << 20 }
+        Self {
+            bytes: 16 << 20,
+            files: 1000,
+            tokens: 3_000_000,
+            elements: 1 << 20,
+            values: 4_000_000,
+        }
     }
 }
 

@@ -40,6 +40,8 @@ pub mod code {
     pub const BAD_DISCIPLINE: &str = "VA014";
     /// A value that must be known when the model is compiled, or is out of range.
     pub const BAD_CONSTANT: &str = "VA015";
+    /// A device whose parameters or voltages the model refuses, or cannot handle.
+    pub const BAD_VALUE: &str = "VA016";
     /// A directive or statement without effect in Ohmic.
     pub const NO_EFFECT: &str = "VA101";
 }

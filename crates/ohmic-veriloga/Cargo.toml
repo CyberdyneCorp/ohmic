@@ -11,6 +11,9 @@ workspace = true
 
 [dependencies]
 ohmic-base.workspace = true
+ohmic-device.workspace = true
+ohmic-models.workspace = true
+num-complex.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

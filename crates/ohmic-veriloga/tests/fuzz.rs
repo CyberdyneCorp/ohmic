@@ -10,7 +10,8 @@ const EVERYTHING: &str = include_str!("models/everything.va");
 /// Compiles with small limits, and checks that it is over soon and that every message
 /// can be shown.
 fn survive(text: &str) {
-    let limits = Limits { bytes: 1 << 20, files: 20, tokens: 100_000, elements: 1000 };
+    let limits =
+        Limits { bytes: 1 << 20, files: 20, tokens: 100_000, elements: 1000, values: 100_000 };
     let options = Options { limits, ..Options::default() };
     let start = Instant::now();
     let problems = match compile("fuzz.va", text, &NoFiles, &options) {
