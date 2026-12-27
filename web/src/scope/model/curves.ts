@@ -123,7 +123,7 @@ export function tablesOf(result: SimulationResult): Table[] {
     }
     const title = (TITLES[set.name] ?? capital(set.name)) + (nth > 1 ? ` ${nth}` : "");
     const { scale, waves: signals } = set;
-    tables.set(key, { key, title, kind: kindOf(set), signals, scale, curves, sets: [set] });
+    tables.set(key, { key, title, kind: kindOf(set), signals, scale, curves: [...curves], sets: [set] });
   }
   return [...tables.values()];
 }
