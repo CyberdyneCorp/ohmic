@@ -1,5 +1,6 @@
 """Value change dumps."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -74,5 +75,6 @@ def test_real_numbers_on_nets_are_columns_and_real_variables(tmp_path: Path) -> 
     path = tmp_path / "steps.vcd"
     table.write_vcd(path)
     lines = path.read_text().splitlines()
-    assert any(line.startswith("$var real 64 ") and line.endswith(" y $end") for line in lines)
-    assert [line.split()[0] for line in lines if line.startswith("r")] == ["r0.25", "r1.75", "r-0.5"]
+    [code] = [line.split()[3] for line in lines if re.match(r"\$var real 64 \S+ y \$end", line)]
+    values_of_y = [line.split()[0] for line in lines if re.fullmatch(rf"r\S+ {re.escape(code)}", line)]
+    assert values_of_y == ["r0.25", "r1.75", "r-0.5"]
