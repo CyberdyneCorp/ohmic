@@ -208,7 +208,7 @@ desktop computer).
 | Subject | Rule |
 | --- | --- |
 | Declaration | `wreal a;`, `wreal a = 2 * b;`, `input wreal a`, `output wreal a`. `wire real a` and ports that are `real` mean the same |
-| Several numbers | `wreal [1:0] a;` and `wreal a [0:1];` are both arrays of numbers. A port takes one node for each, the left one first |
+| Several numbers | `wreal [1:0] a;` and `wreal a [0:1];` are both arrays of numbers. A port is written the first way, and takes one node for each number, the left one first |
 | Value | 0 until a driver gives another one. `always @(a)` waits for a change; `posedge` is an error |
 | Drivers | One: `assign`, with one delay at most, or an output. A second one is an error, as in the manual (6.5.3) |
 | `wire` | A `wire` at a `wreal` port becomes a `wreal`, through any number of modules (3.7). Other kinds of nets, and levels at such a port, are errors |
