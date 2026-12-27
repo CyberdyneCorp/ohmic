@@ -15,6 +15,10 @@ these tokens are collected with the names of their instance in front (`x1.gain`)
 one goes to the analog compiler, which gets tokens in place of text. The tokens keep their places, so messages of both compilers
 point into the file.
 
+On the way the tokens are rewritten: parameters become numbers, `genvar` loops are unrolled, digital expressions become outside variables,
+and `$realtime` becomes `$abstime` in the unit of the module. `$param_given` is a number too. A marker in front of the code of each instance
+(`PART`) keeps unnamed branches apart: two instances that contribute a voltage and a current to the same two nodes stay two branches.
+
 Why flat? The analog compiler knows no hierarchy, and Newton's method gains nothing from one. Nets that meet are one node by their
 name, so no matrix has more unknowns than needed. The digital side is flat already.
 
@@ -34,6 +38,8 @@ Both halves meet in numbers only. Each number has a slot among the drives of the
 - **Events.** `@(posedge d)` in analog code waits for a counter that the digital half raises, and `@(cross(...))` in digital code for
   one that the analog half raises. The word in front of the parentheses chooses the half, so no other rule is needed.
 
+Variables of the analog half are 0 for the digital one until it hears of them (LRM 3.2), and the change to their first value wakes what waits for it.
+
 Each variable belongs to the half that assigns it (LRM 7.2.2 and 7.3). An assignment in the other half is an error with both places.
 
 ## Time
@@ -50,7 +56,9 @@ Values that changed count from the next point. The point is a corner, so the cha
 happens before a step is accepted, so a rejected step cannot leave a trace. Halves that keep waking each other at one time end the
 simulation with an error. The clocks differ: digital code sees the last tick before the point, and `$abstime` the time itself.
 
-At an operating point both halves alternate until nothing changes, as LRM 8.4 asks.
+At an operating point both halves alternate until nothing changes, as LRM 8.4 asks. The digital one starts again in each round with the newest
+numbers of the analog one. On the way it may count edges that are none in the end, so the analog half looks at counters only when everything else rests.
+The price is that a chain of events which crosses the border several times at time zero shows only its last state.
 
 ## Where a digital port meets an analog net
 
@@ -59,7 +67,9 @@ If it only connects instances, it is analog when one of the ports is (LRM 7.4, b
 
 Pins of the element meet the nodes of the netlist through the bridges that digital modules have: `vhigh`, `vlow`, thresholds, 50 ohms.
 Inside the hierarchy, without `connectrules`, the same bridges are used: the analog net and the digital signal both get a hidden pin.
-So the numbers are equal by construction. With `connectrules`, the matching connect module is placed there as one more instance.
+So the numbers are equal by construction. With `connectrules`, the matching connect module is placed there as one more instance:
+one for all digital ports of one kind at a net if the rule is `merged`, else one for each port. A net with ports in both directions gets one for each
+port in any case, since a shared digital side would let the ports hear themselves.
 
 ## What is left out
 

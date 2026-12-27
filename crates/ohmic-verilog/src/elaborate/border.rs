@@ -233,7 +233,10 @@ impl Elaborator<'_> {
         let id = self.ask_analog(scope, tokens, true)?;
         match self.design.expr(id).node {
             Node::Signal(signal) => Ok(signal),
-            _ => Err(Problem::unsupported(Place::START, "this event").into()),
+            _ => {
+                let place = tokens.first().map_or(Place::START, |token| token.place);
+                Err(Problem::unsupported(place, "this event").into())
+            }
         }
     }
 

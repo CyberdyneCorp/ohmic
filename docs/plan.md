@@ -50,7 +50,7 @@ Dependencies point down only.
 | 6 | `ohmic-measure` | `.meas`, Fourier, vector maths |
 | 2 | `ohmic-event` | Digital parts and bridges |
 | 3 | `ohmic-veriloga` | Verilog-A models from source text, compiled to programs over batches of devices |
-| 3 | `ohmic-verilog` | Digital Verilog from source text, run by a machine that `ohmic-event` keeps in step |
+| 3 | `ohmic-verilog` | Digital Verilog, and modules with analog and digital parts, from source text; run by a machine that `ohmic-event` keeps in step |
 | 7 | `ohmic-session` | Load, run, sweep, alter: the public library API |
 | 7 | `ohmic-control` | `.control` scripts |
 | 8 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
@@ -150,7 +150,7 @@ are open. BSIM-BULK, BSIM-CMG, BSIM-IMG, BSIM-SOI, PSP104, L-UTSOI, HICUM/L2, ME
 published Verilog-A source ([what was checked](guide/verilog-a.md#open-models-of-the-compact-model-coalition)). HiSIM2, HiSIM_HV and
 MVSG_CMC are open, because their source needs a registration. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
 
-**Verilog-AMS (M8, steps 1 and 2 done).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
+**Verilog-AMS (M8, steps 1 to 3 done).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
 It builds on the Verilog-A compiler of M3, for the syntax and the analog blocks, and on `ohmic-event`, for the time queue and the
 meeting of events and time steps. The steps, each useful on its own:
 
@@ -160,7 +160,9 @@ meeting of events and time steps. The steps, each useful on its own:
 2. Events and waveforms in analog blocks: `cross`, `above`, `timer`, `transition`, `slew`, `absdelay` and `last_crossing`. Done
    ([guide](guide/verilog-a.md#events-and-waveforms), [design](../crates/ohmic-veriloga/DESIGN.md#memory-and-events)). Open:
    `absdelta`, `final_step`, `ac_stim`, the `zi_` filters, and models that keep values in `.pss`, `.hb`, `.pnoise` and `.sens`.
-3. Modules with analog and digital parts, disciplines, and connect modules that are inserted where the two meet.
+3. Modules with analog and digital parts, disciplines, and connect modules that are inserted where the two meet. Done
+   ([guide](guide/verilog-ams.md), [design](../crates/ohmic-verilog/MIXED.md)). With `examples/mixed_converter.cir` the goal of the
+   milestone is reached: all 256 codes are right, also in the browser. Open: access to drivers, `paramset` and names in other modules.
 4. Real numbers on nets: `wreal`, then the real nettypes of SystemVerilog.
 5. VCD files, and buses in the scope and the terminal interface.
 

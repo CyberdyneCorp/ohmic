@@ -4,8 +4,8 @@ The digital part of a circuit can be written in Verilog, the language of IEEE 13
 between SPICE elements, and both run in one simulation. Ohmic reads the source text and needs no other program. This works
 on the command line, on the [server](server.md) and in the [browser](browser.md).
 
-Modules with analog equations are written in [Verilog-A](verilog-a.md), in files of their own. One module with both kinds of
-statements does not work yet.
+Modules with analog equations are written in [Verilog-A](verilog-a.md), and those with both kinds of statements in
+[Verilog-AMS](verilog-ams.md), in files that end in `.vams`.
 
 ## Use
 
@@ -61,8 +61,8 @@ Measurements
   two  2.49533
 ```
 
-- `.hdl file` reads all modules of a file. The ending `.v` says that it is digital Verilog; every other file is read as
-  Verilog-A. Relative paths, `.if` and `define=` work as for [Verilog-A](verilog-a.md#files-and-macros).
+- `.hdl file` reads all modules of a file. The ending `.v` says that it is digital Verilog, and `.vams` that it may have
+  [analog and digital parts](verilog-ams.md); every other file is read as Verilog-A. Relative paths, `.if` and `define=` work as for [Verilog-A](verilog-a.md#files-and-macros).
 - `N1 nodes module [name=value ...]` places a module and sets its parameters. `.model name module name=value ...` gives a
   set of parameters a name, which can then stand in place of the module.
 - There is one node for each bit, in the order of the ports. The highest bit of a vector comes first, as in Verilog.
@@ -166,7 +166,7 @@ Icarus Verilog 12 served to compare, run as a program. `tools/compare_iverilog.p
 
 | Comparison | Result |
 | --- | --- |
-| 29 modules kept with the tests: counters, shift registers, a UART, a small processor, memories, races, random ones | The same text |
+| 31 modules kept with the tests: counters, shift registers, a UART, a small processor, memories, races, random ones | The same text |
 | 2700 random modules with expressions of all operators, widths and signs, and small state machines | The same text for 2698 |
 
 The two others shift: Icarus Verilog cuts an amount of more than 32 bits, and forgets an unknown bit above those that are shown.
