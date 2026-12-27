@@ -20,7 +20,8 @@ use crate::trace::Unknown;
 use crate::{Options, compile, coverage};
 
 const GMIN: f64 = 1e-12;
-const LARGEST: usize = 4_000_000;
+/// As on the server and in the browser.
+const LARGEST: usize = 1_000_000;
 
 /// The position of an additional unknown.
 fn extra(variant: &Variant, wanted: Extra) -> Option<usize> {
@@ -193,8 +194,14 @@ fn fixed_numbers(point: &Point) -> [f64; FIXED] {
     [point.temperature, point.multiplier, 27.0, 1e-3, 1e-6, 1e-12]
 }
 
-/// Compares one point. Returns the largest difference, relative to what is summed.
-fn compare(module: &Module, device: &Device<'_>, given: &Given, dice: &mut Dice) -> Option<f64> {
+/// Compares one point. Returns the largest difference to the reference, relative to what
+/// is summed, and the [error of the slopes](slope_error).
+fn compare(
+    module: &Module,
+    device: &Device<'_>,
+    given: &Given,
+    dice: &mut Dice,
+) -> Option<[f64; 2]> {
     let mut point = device.point();
     point.temperature = dice.between(240.0, 400.0);
     point.analyses = vec![Analysis::Transient];
@@ -248,8 +255,51 @@ fn compare(module: &Module, device: &Device<'_>, given: &Given, dice: &mut Dice)
     let sums = judge.sums;
     let table = variant.table(&subject).unwrap();
     assert!(variant.refused(&table).is_none());
-    let results = run(&variant.main, &variant, &table, &point, &x);
-    Some(difference(module, &variant, &sums, &results))
+    let at = |x: &[f64]| run(&variant.main, &variant, &table, &point, x);
+    let results = at(&x);
+    let slope = slope_error(&variant, &at, &x, dice);
+    Some([difference(module, &variant, &sums, &results), slope])
+}
+
+/// Compares the derivatives with the difference between two points close by, in a direction
+/// at random. Returns the largest difference, relative to the terms of the equation.
+fn slope_error(
+    variant: &Variant,
+    at: &dyn Fn(&[f64]) -> Vec<f64>,
+    x: &[f64],
+    dice: &mut Dice,
+) -> f64 {
+    const STEP: f64 = 1e-5;
+    let order = &variant.order;
+    let direction: Vec<f64> = x.iter().map(|_| dice.between(-1.0, 1.0)).collect();
+    let moved = |by: f64| -> Vec<f64> {
+        at(&x.iter().zip(&direction).map(|(x, along)| x + by * along).collect::<Vec<_>>())
+    };
+    let (middle, before, after) = (at(x), moved(-STEP), moved(STEP));
+    let slopes = order.f.len();
+    let charges = slopes + order.g.len() + 2 * order.limits + usize::from(order.has_unsettled);
+    let parts =
+        [(0, &order.f, slopes, &order.g), (charges, &order.q, charges + order.q.len(), &order.c)];
+    let mut worst = 0.0;
+    for (first, rows, slopes, entries) in parts {
+        for (index, row) in rows.iter().enumerate() {
+            let [mut sum, mut size] = [0.0, 0.0];
+            for (entry, slope) in entries.iter().zip(&middle[slopes..]) {
+                let (of, column) = variant.pattern[variant.entries[*entry]];
+                if of == *row {
+                    sum += slope * direction[column];
+                    size += (slope * direction[column]).abs();
+                }
+            }
+            let value = first + index;
+            let measured = (after[value] - before[value]) / (2.0 * STEP);
+            // The last digits of the values limit what a difference can tell.
+            let rounding = 1e-15 * middle[value].abs().max(1e-12) / STEP;
+            let error = (measured - sum).abs() / (size + 1e6 * rounding + 1e-20);
+            worst = f64::max(worst, error);
+        }
+    }
+    worst
 }
 
 fn difference(module: &Module, variant: &Variant, sums: &Sums, results: &[f64]) -> f64 {
@@ -339,10 +389,12 @@ fn choices(module: &Module, parameter: &Parameter) -> Option<(f64, f64)> {
     (high - low < 10.0).then_some((low, high))
 }
 
-/// Compares a module with many cards at many points.
-fn compare_module(module: &Module, cards: usize) -> (usize, f64) {
+/// Compares a module with many cards at many points. Returns the number of points, the
+/// largest difference, and how many points have slopes that are 1e-4 or more from the
+/// measured ones. A few have: a model may have a kink or a very sharp bend there.
+fn compare_module(module: &Module, cards: usize) -> (usize, f64, usize) {
     let mut dice = Dice(7);
-    let (mut count, mut worst) = (0, 0.0_f64);
+    let (mut count, mut worst, mut bent) = (0, 0.0_f64, 0);
     for round in 0..cards {
         let share = [0.0, 0.1, 0.4][round % 3];
         let card = random_card(module, &mut dice, share);
@@ -361,22 +413,29 @@ fn compare_module(module: &Module, cards: usize) -> (usize, f64) {
             given.set(module, *id, &[number]);
         }
         for _ in 0..3 {
-            if let Some(error) = compare(module, &device, &given, &mut dice) {
+            if let Some([error, slope]) = compare(module, &device, &given, &mut dice) {
                 assert!(error < 1e-6, "{} with {named:?}: {error:e}", module.name);
                 worst = worst.max(error);
                 count += 1;
+                bent += usize::from(slope > 1e-4);
             }
         }
     }
-    (count, worst)
+    (count, worst, bent)
 }
 
 #[test]
-fn small_models_agree_with_the_reference() {
-    let text = include_str!("../../tests/models/everything.va");
-    let library = compile("everything.va", text, &crate::NoFiles, &Options::default()).unwrap();
-    for module in &library.modules {
-        eprintln!("{}: {:?}", module.name, compare_module(module, 30));
+fn small_models_agree_with_the_reference_and_with_differences() {
+    let parts = include_str!("../../../ohmic-session/tests/verilog/parts.va");
+    let mos = include_str!("../../../ohmic-session/tests/verilog/mos.va");
+    for text in [parts, mos] {
+        let library = compile("own.va", text, &crate::NoFiles, &Options::default()).unwrap();
+        for module in &library.modules {
+            let (count, worst, bent) = compare_module(module, 30);
+            eprintln!("{}: {count} points, {worst:.1e}, {bent} bent", module.name);
+            assert!(count >= 60, "{}: only {count} points", module.name);
+            assert!(bent <= count / 20, "{}: {bent} of {count} slopes differ", module.name);
+        }
     }
 }
 
@@ -393,8 +452,9 @@ fn published_models_agree_with_the_reference() {
         let name = path.display().to_string();
         let library = compile(&name, &text, &coverage::Folder, &Options::default()).unwrap();
         for module in &library.modules {
-            let (count, worst) = compare_module(module, 30);
-            eprintln!("{}: {count} points, {worst:.1e}", module.name);
+            let (count, worst, bent) = compare_module(module, 30);
+            eprintln!("{}: {count} points, {worst:.1e}, {bent} bent", module.name);
+            assert!(bent <= count / 10, "{}: {bent} of {count} slopes differ", module.name);
         }
     }
 }

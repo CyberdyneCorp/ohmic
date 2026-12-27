@@ -5,7 +5,7 @@
 
 use std::f64::consts::LN_10;
 
-use super::{Graph, Id, Node, Operation, Source};
+use super::{Graph, Id, LARGEST_EXPONENT, Node, Operation, Source};
 
 impl Graph {
     /// The derivative of a value by an axis, while all other axes stay as they are.
@@ -121,7 +121,7 @@ impl Graph {
                 self.multiply(dx, slope)
             }
             Operation::LimitedSlope => {
-                let limit = self.literal(80.0);
+                let limit = self.literal(LARGEST_EXPONENT);
                 let is_exact = self.binary(Operation::Less, x, limit);
                 let slope = self.select(is_exact, y, Id::ZERO);
                 self.multiply(dx, slope)

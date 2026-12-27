@@ -3,7 +3,7 @@
 use super::{FIXED, Operand, Program, Repeat, Step};
 
 /// The most steps of all loops of a run together. After them the results are not numbers.
-const WORK: usize = 50_000_000;
+const WORK: usize = 5_000_000;
 
 /// The registers of a program, with `N` lanes each.
 #[derive(Clone, Debug, Default)]

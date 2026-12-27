@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 
 pub(crate) use linear::Shape;
 pub(crate) use loops::{Loop, LoopId};
-pub(crate) use operation::Operation;
+pub(crate) use operation::{LARGEST_EXPONENT, Operation};
 
 /// A value in a [`Graph`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

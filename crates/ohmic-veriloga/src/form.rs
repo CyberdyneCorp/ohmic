@@ -631,7 +631,7 @@ pub enum Math {
     Absolute,
     /// `exp`
     Exponential,
-    /// `limexp`, which is `exp` at the solution and may grow more slowly before
+    /// `limexp`, which is `exp` up to an exponent of 80, and then goes on as its tangent
     LimitedExponential,
     /// `ln`
     Logarithm,

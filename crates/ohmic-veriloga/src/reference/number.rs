@@ -1,6 +1,7 @@
 //! Real numbers with their derivatives.
 
 use crate::form::{Binary, Math, NoiseId};
+use crate::graph::LARGEST_EXPONENT;
 
 /// A value and how fast it changes with every unknown.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -44,7 +45,11 @@ impl Dual {
         let x = self.value;
         let (value, slope) = match function {
             Math::Absolute => (x.abs(), if x < 0.0 { -1.0 } else { 1.0 }),
-            Math::Exponential | Math::LimitedExponential => (x.exp(), x.exp()),
+            Math::Exponential => (x.exp(), x.exp()),
+            Math::LimitedExponential => {
+                let slope = x.min(LARGEST_EXPONENT).exp();
+                (slope * (1.0 + (x - LARGEST_EXPONENT).max(0.0)), slope)
+            }
             Math::Logarithm => (x.ln(), 1.0 / x),
             Math::Logarithm10 => (x.log10(), 1.0 / (x * std::f64::consts::LN_10)),
             Math::SquareRoot => (x.sqrt(), 0.5 / x.sqrt()),

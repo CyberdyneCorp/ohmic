@@ -6,7 +6,7 @@
 use crate::numbers;
 
 /// From here on `limexp` grows in a straight line.
-const LARGEST_EXPONENT: f64 = 80.0;
+pub(crate) const LARGEST_EXPONENT: f64 = 80.0;
 
 /// Defines the operations once, for single numbers and for one number per device.
 macro_rules! operations {
