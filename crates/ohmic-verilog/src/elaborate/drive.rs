@@ -33,7 +33,11 @@ impl Elaborator<'_> {
     ) -> Checked<()> {
         self.implicit_net(scope, &assignment.target)?;
         let target = self.target(scope, &assignment.target, Role::Net)?;
-        let value = self.for_target(scope, &assignment.value, target.width)?;
+        let value = self.for_target(
+            scope,
+            &assignment.value,
+            self.goal_of(&target, assignment.target.place)?,
+        )?;
         self.drive(scope, drive, &target, value, assignment.target.place)
     }
 

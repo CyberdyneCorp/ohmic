@@ -134,7 +134,8 @@ impl Elaborator<'_> {
         place: Place,
     ) -> Checked<()> {
         let target = self.target(scope, &assignment.target, Role::Variable)?;
-        let value = self.for_target(scope, &assignment.value, target.width)?;
+        let goal = self.goal_of(&target, place)?;
+        let value = self.for_target(scope, &assignment.value, goal)?;
         let target = Box::new(target);
         if !is_blocking {
             self.no_function(place, "a non-blocking assignment")?;
@@ -322,7 +323,12 @@ impl Elaborator<'_> {
             self.term(site, Term::Change, &[signal]);
             return Ok(());
         }
-        let id = self.alone(scope, value)?;
+        let is_real = self.size(scope, value)?.is_real;
+        if is_real && edge != Edge::Any {
+            let message = "a real number has no edges";
+            return Err(Problem::error(code::WRONG_TYPE, value.place, message).into());
+        }
+        let id = if is_real { self.real(scope, value)? } else { self.alone(scope, value)? };
         let expr = self.design.expr(id);
         let (width, place) = (expr.width, value.place);
         let bit = match &expr.node {

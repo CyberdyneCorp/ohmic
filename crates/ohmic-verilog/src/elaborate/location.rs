@@ -25,6 +25,7 @@ impl Elaborator<'_> {
 
     /// The brackets that belong to the vector, after those of the arrays.
     pub(super) fn vector_choices<'c>(
+        &self,
         view: &View,
         word: &Word,
         choices: &'c [Choice],
@@ -35,7 +36,8 @@ impl Elaborator<'_> {
             return Err(Problem::error(code::WRONG_KIND, word.place, message).into());
         }
         let rest = &choices[arrays..];
-        if rest.len() > 1 || !rest.is_empty() && view.vector.is_none() {
+        let has_bits = view.vector.is_some() && !self.is_real(view.signal);
+        if rest.len() > 1 || !rest.is_empty() && !has_bits {
             return Err(Self::too_many_choices(word));
         }
         Ok(rest)
@@ -105,7 +107,7 @@ impl Elaborator<'_> {
         word: &Word,
         choices: &[Choice],
     ) -> Checked<Location> {
-        let of_vector = Self::vector_choices(view, word, choices)?;
+        let of_vector = self.vector_choices(view, word, choices)?;
         let vector = view.width();
         let part = match of_vector.first() {
             Some(choice) => self.part(scope, view.vector.unwrap_or(Extent::BIT), choice)?,

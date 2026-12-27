@@ -20,10 +20,9 @@ impl Parser {
                 self.at += 1;
                 Declaration::Genvar(self.list(Self::name)?)
             }
-            "input" | "output" | "inout" | "reg" | "integer" | "time" | "event" => {
-                self.signals()?
-            }
-            "real" | "realtime" | "trireg" | "uwire" | "specparam" => return self.unsupported(),
+            "input" | "output" | "inout" | "reg" | "integer" | "time" | "event" | "real"
+            | "realtime" => self.signals()?,
+            "trireg" | "uwire" | "specparam" => return self.unsupported(),
             word if net(word).is_some() => self.signals()?,
             _ => return Ok(None),
         }))
@@ -46,7 +45,7 @@ impl Parser {
                 "integer" => Some(Kind::Integer),
                 "time" => Some(Kind::Time),
                 "event" => Some(Kind::Event),
-                "real" | "realtime" => return self.unsupported(),
+                "real" | "realtime" => Some(Kind::Real),
                 word => net(word).map(Kind::Net),
             },
             _ => None,
@@ -61,6 +60,9 @@ impl Parser {
             && (self.is_word("vectored") || self.is_word("scalared"))
         {
             self.at += 1;
+        }
+        if kind.kind == Some(Kind::Real) {
+            return Ok(kind);
         }
         kind.signed = self.accept_word("signed");
         if self.is_sign("[") {
@@ -147,10 +149,6 @@ impl Parser {
     }
 
     pub(super) fn parameter_type(&mut self) -> Checked<Type> {
-        // The type of `real` parameters follows from their values.
-        if self.accept_word("real") || self.accept_word("realtime") {
-            return Ok(Type { kind: None, signed: false, range: None });
-        }
         let kind = self.signal_type()?;
         if matches!(kind.kind, Some(Kind::Net(_) | Kind::Reg | Kind::Event)) {
             self.at -= 1;

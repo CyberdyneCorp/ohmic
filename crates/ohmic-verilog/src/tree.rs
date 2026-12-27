@@ -208,6 +208,8 @@ pub(crate) enum Kind {
     Integer,
     /// `time`
     Time,
+    /// `real` and `realtime`
+    Real,
     Event,
 }
 

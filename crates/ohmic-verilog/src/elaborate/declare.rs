@@ -38,7 +38,9 @@ impl Shape {
 
     const fn fill(&self) -> Fill {
         match self.kind {
-            Kind::Net(NetKind::Pulled(false) | NetKind::Supply(false)) | Kind::Event => Fill::Zero,
+            Kind::Net(NetKind::Pulled(false) | NetKind::Supply(false))
+            | Kind::Event
+            | Kind::Real => Fill::Zero,
             Kind::Net(NetKind::Pulled(true) | NetKind::Supply(true)) => Fill::One,
             Kind::Net(_) => Fill::Open,
             _ => Fill::Unknown,
@@ -55,6 +57,7 @@ impl Elaborator<'_> {
     ) -> Checked<(bool, Option<Extent>)> {
         Ok(match kind.kind {
             Some(Kind::Integer) => (true, Some(Extent { left: i64::from(INTEGER) - 1, right: 0 })),
+            Some(Kind::Real) => (true, Some(Extent { left: 63, right: 0 })),
             Some(Kind::Time) => (false, Some(Extent { left: 63, right: 0 })),
             _ => (kind.signed, self.vector_extent(scope, kind.range.as_ref())?),
         })
@@ -76,6 +79,10 @@ impl Elaborator<'_> {
             };
             let value = match value {
                 value if !has_type => value,
+                Value::Bits(bits, own) if kind.kind == Some(Kind::Real) => {
+                    Value::Real(bits.settled().to_f64(own).unwrap_or(0.0))
+                }
+                Value::Real(value) if kind.kind == Some(Kind::Real) => Value::Real(value),
                 Value::Bits(bits, own) => {
                     let width = vector.map_or(bits.width(), |vector| vector.count() as u32);
                     Value::Bits(bits.resized(width, own), signed)
@@ -101,6 +108,7 @@ impl Elaborator<'_> {
             _ => None,
         };
         let signal = self.signal(width, shape.fill(), net, place)?;
+        self.design.signals[signal.index()].is_real = shape.kind == Kind::Real;
         Ok(View {
             signal,
             start: 0,
@@ -147,7 +155,7 @@ impl Elaborator<'_> {
             let message = format!("`{}` cannot have a value here", declared.name.text);
             return Err(Problem::error(code::NOT_HERE, value.place, message).into());
         }
-        let id = self.for_target(scope, value, view.width())?;
+        let id = self.for_target(scope, value, self.goal(view))?;
         let target = Self::whole_target(view);
         self.design.setup.push(Op::Assign(Box::new(target), id), value.place);
         Ok(())
@@ -235,7 +243,9 @@ impl Elaborator<'_> {
             let message = format!("the port `{}` is declared twice", word.text);
             return Err(Problem::error(code::NAME_TAKEN, word.place, message).into());
         }
-        if vector != known.vector && !matches!(kind.kind, Some(Kind::Integer | Kind::Time)) {
+        if vector != known.vector
+            && !matches!(kind.kind, Some(Kind::Integer | Kind::Time | Kind::Real))
+        {
             let message = format!("the two declarations of `{}` have different ranges", word.text);
             return Err(Problem::error(code::WRONG_KIND, word.place, message).into());
         }

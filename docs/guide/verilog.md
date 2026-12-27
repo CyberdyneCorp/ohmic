@@ -117,9 +117,9 @@ Digital strengths count between modules. Other digital devices know three of the
 
 | Subject | Supported |
 | --- | --- |
-| Data | `wire`, `tri`, `tri0`, `tri1`, `wand`, `wor`, `triand`, `trior`, `supply0`, `supply1`, `reg`, `integer`, `time`, `event`; vectors, signed ones too; memories with several dimensions |
+| Data | `wire`, `tri`, `tri0`, `tri1`, `wand`, `wor`, `triand`, `trior`, `supply0`, `supply1`, `reg`, `integer`, `time`, `real`, `realtime`, `event`; vectors, signed ones too; memories with several dimensions |
 | Constants | `parameter`, `localparam`, `` `define ``; overriding by name and by order |
-| Expressions | All operators of the standard, with its rules for widths and signs; bit and part selects, also `[a +: 4]`; concatenation, `$signed`, `$unsigned`, `$time`, `$stime`; `$clog2` of a constant |
+| Expressions | All operators of the standard, with its rules for widths and signs; bit and part selects, also `[a +: 4]`; concatenation, `$signed`, `$unsigned`, `$time`, `$stime`, `$realtime`; `$clog2` of a constant; `$rtoi`, `$itor`, `$realtobits`, `$bitstoreal`, and the functions for real numbers from `$ln` to `$atanh` |
 | Drivers | `assign` and gates with strengths and delays: `and` `nand` `or` `nor` `xor` `xnor` `buf` `not` `bufif0` `bufif1` `notif0` `notif1` `pullup` `pulldown` |
 | Processes | `initial`, `always`, `begin`, `if`, `case`, `casez`, `casex`, `for`, `while`, `repeat`, `forever`, `wait`, `->`, `disable` of an enclosing block or task |
 | Assignments | `=` and `<=`, with a delay before and after the sign |
@@ -133,13 +133,12 @@ A file for `$readmemh` is searched beside the Verilog file.
 
 These are errors that name the statement and its place:
 
-- `real` and `realtime`, `trireg`, `uwire`, `defparam`, `specify`, user-defined primitives, `config`, switches such as `nmos` and
+- Ports that are `real`, `trireg`, `uwire`, `defparam`, `specify`, user-defined primitives, `config`, switches such as `nmos` and
   `tran`, and names in another scope such as `top.part.q`.
 - `fork`, `force`, `release`, and `assign` and `deassign` inside a process.
 - `repeat` or an event between `<=` and its value. `= @(posedge clk) d` works.
 - Arrays of instances, and arrays, expressions or parts of a signal as a port.
-- `$monitor`, `$random`, files such as `$fopen`, and the formats `%u`, `%v` and `%z`. `$realtime` works only as an argument
-  of `$display`.
+- `$monitor`, `$random`, files such as `$fopen`, and the formats `%u`, `%v` and `%z`.
 - SystemVerilog, such as `logic` and `always_ff`.
 
 `$dumpfile` and `$dumpvars` have no effect and give a warning, as the simulator keeps the nodes. To see a signal inside a

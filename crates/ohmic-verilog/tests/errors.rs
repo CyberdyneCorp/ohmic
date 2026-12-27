@@ -81,7 +81,6 @@ fn what_is_missing_is_named() {
         ("initial fork r = 1; join", "`fork`"),
         ("initial force w = 1;", "`force`"),
         ("initial assign r = 1;", "`assign`"),
-        ("real x;", "`real`"),
         ("trireg t;", "`trireg`"),
         ("defparam a.b = 1;", "`defparam`"),
         ("specify endspecify", "`specify`"),
@@ -96,7 +95,6 @@ fn what_is_missing_is_named() {
         ("other o[3:0](w);", "an array of instances"),
         ("initial begin : a r = 0; end initial disable a;", "`disable`"),
         ("initial $display(\"%v\", w);", "`%v`"),
-        ("initial r = v > 0 ? $realtime : 0;", "`$realtime`"),
     ] {
         fails(items(text), "VA007 3", name);
     }
@@ -142,8 +140,14 @@ fn mistakes_have_a_place_and_a_reason() {
         ),
         ("and (w);", "VA012", "connections"),
         ("assign u[9] = 1;", "VA015", "inside"),
-        ("initial r = 1.5 % 2;", "VA011", "real numbers"),
-        ("initial i = i * 1.5;", "VA015", "constant"),
+        ("initial r = 1.5 & 2;", "VA011", "real numbers"),
+        ("wire [1.5 * i:0] q;", "VA015", "constant"),
+        ("real x; initial v = {x, r};", "VA011", "a real number"),
+        ("real x; initial r = x[3];", "VA010", "fewer brackets"),
+        ("real x; always @(posedge x) r = 1;", "VA011", "no edges"),
+        ("initial r = $sqrt(1, 2);", "VA012", "takes 1"),
+        ("task t(output integer a); a = 1; endtask real x; initial t(x);", "VA007", "a result of"),
+        ("sub s(r); endmodule module sub(input x); real x;", "VA007", "a real number as a port"),
         ("initial #(-1) r = 1;", "VA015", "negative"),
         ("generate for (g = 0; g < 2; g = g + 1) wire x; endgenerate", "VA008", "no `g`"),
         ("sub s(.a(r), .a(r)); endmodule module sub(input a);", "VA012", "twice"),

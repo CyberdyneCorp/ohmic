@@ -46,6 +46,8 @@ pub(crate) enum Node {
     /// The same with another width; the flag says whether the sign fills new bits.
     Resize(ExprId, bool),
     Call(FunctionId, Box<[ExprId]>),
+    /// Something with real numbers, which are vectors of 64 bits.
+    Real(RealOp, Box<[ExprId]>),
     /// The time, in units of so many steps of the precision.
     Time(u64),
     /// A buffer with an enable.
@@ -55,6 +57,20 @@ pub(crate) enum Node {
         active: bool,
         inverts: bool,
     },
+}
+
+/// An operation with real numbers.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum RealOp {
+    /// The number that a vector stands for, with a sign or without. Unknown bits count as 0.
+    OfBits(bool),
+    /// The nearest whole number as a vector.
+    Round,
+    One(fn(f64) -> f64),
+    Two(fn(f64, f64) -> f64),
+    Test(fn(f64, f64) -> bool),
+    /// The time, in units of so many steps of the precision.
+    Time(f64),
 }
 
 #[derive(Clone, Debug)]
@@ -142,6 +158,8 @@ pub(crate) struct Signal {
     pub(crate) fill: Fill,
     /// Whether it is a net, and of which kind.
     pub(crate) net: Option<NetKind>,
+    /// Whether it holds real numbers.
+    pub(crate) is_real: bool,
     pub(crate) watches: Vec<Watch>,
     /// All drivers of a net where several compete for a bit.
     pub(crate) rivals: Vec<DriverId>,
@@ -310,9 +328,7 @@ pub(crate) enum Piece {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Shown {
     Vector(ExprId),
-    Real(f64),
-    /// The time as a real number, in units of so many steps.
-    RealTime(u64),
+    Real(ExprId),
 }
 
 /// The letter behind the percent sign and what stands between them.
@@ -393,7 +409,7 @@ impl Design {
         let limb = self.limbs as u32;
         self.limbs += limbs(width);
         let (watches, rivals) = (Vec::new(), Vec::new());
-        self.signals.push(Signal { limb, width, fill, net, watches, rivals });
+        self.signals.push(Signal { limb, width, fill, net, is_real: false, watches, rivals });
         SignalId(self.signals.len() as u32 - 1)
     }
 
@@ -418,7 +434,7 @@ impl Design {
         let is_outside = |signal: SignalId| inside.is_none_or(|(_, first)| signal.0 < first);
         let node = &self.expr(id).node;
         let mut found = match node {
-            Node::Time(_) => true,
+            Node::Time(_) | Node::Real(RealOp::Time(_), _) => true,
             Node::Signal(signal) => is_outside(*signal),
             Node::Read(location) => is_outside(location.signal),
             Node::Call(function, _) if inside.is_some_and(|(own, _)| own == *function) => false,
@@ -501,7 +517,7 @@ impl Op {
             Self::Wait(Delay::Scaled(delay, _)) => visit(*delay),
             Self::Display(message) => {
                 for piece in &message.pieces {
-                    if let Piece::Value(Shown::Vector(id), _) = piece {
+                    if let Piece::Value(Shown::Vector(id) | Shown::Real(id), _) = piece {
                         visit(*id);
                     }
                 }
@@ -520,7 +536,9 @@ fn for_each_operand(node: &Node, mut visit: impl FnMut(ExprId)) {
         Node::Unary(_, value) | Node::Repeat(value, _) | Node::Resize(value, _) => visit(*value),
         Node::Binary(_, a, b, _) => [a, b].into_iter().for_each(|id| visit(*id)),
         Node::Conditional(all) => all.iter().for_each(|id| visit(*id)),
-        Node::Concat(all) | Node::Call(_, all) => all.iter().for_each(|id| visit(*id)),
+        Node::Concat(all) | Node::Call(_, all) | Node::Real(_, all) => {
+            all.iter().for_each(|id| visit(*id))
+        }
         Node::Switched { data, enable, .. } => [data, enable].into_iter().for_each(|id| visit(*id)),
     }
 }

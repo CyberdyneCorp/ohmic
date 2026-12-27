@@ -5,10 +5,11 @@
 
 use ohmic_veriloga::{Place, Problem, code};
 
+use super::real::Goal;
 use super::scope::{ScopeId, Symbol};
 use super::{Elaborator, Value};
 use crate::bits::{Bit, Bits};
-use crate::design::{ExprId, Node};
+use crate::design::{ExprId, Node, RealOp};
 use crate::limits::{WIDEST, WIDEST_PRODUCT};
 use crate::number::{INTEGER, Literal};
 use crate::operate;
@@ -35,7 +36,7 @@ impl Size {
         Self { width, signed, is_real: false }
     }
 
-    const REAL: Self = Self { width: INTEGER, signed: true, is_real: true };
+    pub(super) const REAL: Self = Self { width: INTEGER, signed: true, is_real: true };
 
     /// The size for two operands that belong together.
     pub(super) fn with(self, other: Self) -> Self {
@@ -124,9 +125,17 @@ impl Elaborator<'_> {
                 let count = self.repeat_count(scope, count)?;
                 self.total_width(scope, parts, count, expr.place)
             }
-            ExprKind::Call(word, _) => {
+            ExprKind::Call(word, arguments) => {
+                if !self.is_user_function(scope, word)
+                    && let Some(size) = self.math_size(scope, word, arguments)?
+                {
+                    return Ok(size);
+                }
                 let id = self.function(scope, word)?;
                 let result = self.design.functions[id.index()].result;
+                if self.is_real(result) {
+                    return Ok(Size::REAL);
+                }
                 let signed = self.design.functions[id.index()].signed;
                 Ok(Size::vector(self.design.signal(result).width, signed))
             }
@@ -159,9 +168,10 @@ impl Elaborator<'_> {
             };
         }
         let view = self.view(scope, word)?;
-        let choices = Self::vector_choices(&view, word, choices)?;
+        let choices = self.vector_choices(&view, word, choices)?;
         match choices.first() {
             Some(choice) => self.choice_width(scope, choice).map(Size::plain),
+            None if self.is_real(view.signal) => Ok(Size::REAL),
             None => Ok(Size::vector(view.width(), view.signed)),
         }
     }
@@ -185,8 +195,7 @@ impl Elaborator<'_> {
     pub(super) fn vector_size(&mut self, scope: ScopeId, expr: &Expr) -> Checked<Size> {
         let size = self.size(scope, expr)?;
         if size.is_real {
-            let message = "a real number cannot stand here";
-            return Err(Problem::error(code::WRONG_TYPE, expr.place, message).into());
+            return Err(Self::no_vector(expr.place));
         }
         Ok(size)
     }
@@ -211,20 +220,22 @@ impl Elaborator<'_> {
         match (&*word.text, arguments) {
             ("$signed", [value]) => Ok(Size { signed: true, ..self.vector_size(scope, value)? }),
             ("$unsigned", [value]) => Ok(Size { signed: false, ..self.vector_size(scope, value)? }),
-            ("$clog2" | "$rtoi", [_]) => Ok(Size::vector(INTEGER, true)),
-            ("$itor", [_]) => Ok(Size::REAL),
-            ("$time", []) => Ok(Size::plain(64)),
+            ("$clog2" | "$rtoi", [_]) => Ok(Size::WHOLE),
+            ("$itor" | "$bitstoreal", [_]) | ("$realtime" | "$abstime", []) => Ok(Size::REAL),
+            ("$time", []) | ("$realtobits", [_]) => Ok(Size::TIME),
             ("$stime", []) => Ok(Size::plain(INTEGER)),
-            ("$signed" | "$unsigned" | "$clog2" | "$rtoi" | "$itor" | "$time" | "$stime", _) => {
+            (
+                "$signed" | "$unsigned" | "$clog2" | "$rtoi" | "$itor" | "$time" | "$stime"
+                | "$realtime" | "$abstime" | "$bitstoreal" | "$realtobits",
+                _,
+            ) => {
                 let message = format!("`{}` has another number of arguments", word.text);
                 Err(Problem::error(code::BAD_ARGUMENTS, word.place, message).into())
             }
-            ("$realtime", _) => Err(Problem::unsupported(
-                word.place,
-                "`$realtime` anywhere but as an argument of `$display`",
-            )
-            .into()),
-            (name, _) => Err(Problem::unsupported(word.place, format!("`{name}`")).into()),
+            (name, _) => match self.math_size(scope, word, arguments)? {
+                Some(size) if name.starts_with('$') => Ok(size),
+                _ => Err(Problem::unsupported(word.place, format!("`{name}`")).into()),
+            },
         }
     }
 
@@ -236,7 +247,7 @@ impl Elaborator<'_> {
     }
 
     /// The same bits with another sign.
-    fn with_sign(&mut self, id: ExprId, signed: bool, place: Place) -> Checked<ExprId> {
+    pub(super) fn with_sign(&mut self, id: ExprId, signed: bool, place: Place) -> Checked<ExprId> {
         let same = self.design.expr(id);
         if same.signed == signed {
             return Ok(id);
@@ -245,22 +256,22 @@ impl Elaborator<'_> {
         self.node(node, width, signed, place)
     }
 
-    /// An expression whose truth matters. Only a real constant has to be looked at first.
+    /// An expression whose truth matters.
     pub(super) fn condition(&mut self, scope: ScopeId, expr: &Expr) -> Checked<ExprId> {
+        if self.size(scope, expr)?.is_real {
+            return self.real_truth(scope, expr);
+        }
         self.alone(scope, expr)
     }
 
-    /// A value for a target of `width` bits.
-    pub(super) fn for_target(
-        &mut self,
-        scope: ScopeId,
-        expr: &Expr,
-        width: u32,
-    ) -> Checked<ExprId> {
-        let size = self.size(scope, expr)?;
+    /// A value for a target.
+    pub(super) fn for_target(&mut self, scope: ScopeId, expr: &Expr, to: Goal) -> Checked<ExprId> {
+        if to.is_real {
+            return self.real(scope, expr);
+        }
+        let (size, width) = (self.size(scope, expr)?, to.width);
         if size.is_real {
-            let value = self.real_constant(scope, expr)?;
-            return self.constant(Bits::from_f64(width, value), true, expr.place);
+            return self.whole(scope, expr, width, false);
         }
         let value = self.lower(scope, expr, Size { width: size.width.max(width), ..size })?;
         self.resized(value, width, size.signed, expr.place)
@@ -292,8 +303,7 @@ impl Elaborator<'_> {
     fn lower_inside(&mut self, scope: ScopeId, expr: &Expr, to: Size) -> Checked<ExprId> {
         let place = expr.place;
         if to.is_real {
-            let message = "calculations with real numbers need constants";
-            return Err(Problem::error(code::UNSUPPORTED, place, message).into());
+            return self.real(scope, expr);
         }
         let own = match &expr.kind {
             ExprKind::Unary(operator @ (Unary::Plus | Unary::Minus | Unary::Invert), value) => {
@@ -301,7 +311,10 @@ impl Elaborator<'_> {
                 return self.unary(*operator, value, place);
             }
             ExprKind::Unary(operator, value) => {
-                let value = self.alone(scope, value)?;
+                let value = match operator {
+                    Unary::Not => self.condition(scope, value)?,
+                    _ => self.alone(scope, value)?,
+                };
                 self.unary(*operator, value, place)?
             }
             ExprKind::Binary(operator, operands) => match class(*operator) {
@@ -364,7 +377,13 @@ impl Elaborator<'_> {
                 }
                 self.folded(Node::Repeat(part, count), width, false, place)
             }
-            ExprKind::Call(word, arguments) => self.call(scope, word, arguments, place),
+            ExprKind::Call(word, arguments) if self.is_user_function(scope, word) => {
+                self.call(scope, word, arguments, place)
+            }
+            ExprKind::Call(word, arguments) => {
+                let size = self.size(scope, expr)?;
+                self.math_value(scope, word, arguments, size)
+            }
             ExprKind::System(word, arguments) => self.system_value(scope, word, arguments, place),
             // The others are lowered with the size of their surroundings.
             _ => Err(Problem::unsupported(place, "this expression").into()),
@@ -387,17 +406,7 @@ impl Elaborator<'_> {
     ) -> Checked<ExprId> {
         let size = self.size(scope, &operands[0])?.with(self.size(scope, &operands[1])?);
         if size.is_real {
-            let a = self.real_constant(scope, &operands[0])?;
-            let b = self.real_constant(scope, &operands[1])?;
-            let is_true = match operator {
-                Binary::Equal | Binary::Same => a == b,
-                Binary::NotEqual | Binary::NotSame => a != b,
-                Binary::Less => a < b,
-                Binary::LessEqual => a <= b,
-                Binary::Greater => a > b,
-                _ => a >= b,
-            };
-            return self.constant(Bits::flag(is_true), false, place);
+            return self.real_comparison(scope, operator, operands, place);
         }
         let a = self.lower(scope, &operands[0], size)?;
         let b = self.lower(scope, &operands[1], size)?;
@@ -464,6 +473,10 @@ impl Elaborator<'_> {
     ) -> Checked<ExprId> {
         let is_known = match &node {
             Node::Binary(_, a, b, _) => self.known(*a).is_some() && self.known(*b).is_some(),
+            Node::Real(op, parts) => {
+                !matches!(op, RealOp::Time(_))
+                    && parts.iter().all(|part| self.known(*part).is_some())
+            }
             Node::Concat(parts) => parts.iter().all(|part| self.known(*part).is_some()),
             Node::Repeat(part, _) => self.known(*part).is_some(),
             _ => false,
@@ -497,10 +510,8 @@ impl Elaborator<'_> {
                 };
                 self.constant(result, true, place)
             }
-            ("$rtoi", [value]) => {
-                let value = self.real_constant(scope, value)?.trunc();
-                self.constant(Bits::from_f64(INTEGER, value), true, place)
-            }
+            ("$rtoi", [value]) => self.whole(scope, value, INTEGER, true),
+            ("$realtobits", [value]) => self.real_bits(scope, value),
             ("$time" | "$stime", _) => {
                 let factor = self.unit(scope);
                 let time = self.node(Node::Time(factor), 64, false, place)?;

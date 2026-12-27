@@ -4,7 +4,7 @@ use ohmic_veriloga::Place;
 
 use super::State;
 use crate::bits::{Bits, Limb, limbs};
-use crate::design::{Design, ExprId, FunctionId, Location, Node};
+use crate::design::{Design, ExprId, FunctionId, Location, Node, RealOp};
 use crate::limits::CALL_HEIGHT;
 use crate::operate;
 use crate::tree::Binary;
@@ -49,12 +49,32 @@ impl State {
             }
             Node::Resize(value, signed) => self.eval(design, *value).resized(expr.width, *signed),
             Node::Call(function, arguments) => self.call(design, *function, arguments),
+            Node::Real(op, operands) => self.real(design, *op, operands, expr.width),
             Node::Time(unit) => Bits::number(64, self.now_in(*unit)),
             Node::Switched { data, enable, active, inverts } => {
                 let data = self.eval(design, *data);
                 let enable = self.eval(design, *enable);
                 operate::switched(&data, &enable, *active, *inverts)
             }
+        }
+    }
+
+    fn real(&mut self, design: &Design, op: RealOp, operands: &[ExprId], width: u32) -> Bits {
+        let mut values = [const { None }; 2];
+        for (value, operand) in values.iter_mut().zip(operands) {
+            *value = Some(self.eval(design, *operand));
+        }
+        let number = |at: usize| values[at].as_ref().map_or(0.0, Bits::to_real);
+        match op {
+            RealOp::OfBits(signed) => {
+                let value = values[0].as_ref().and_then(|bits| bits.settled().to_f64(signed));
+                Bits::real(value.unwrap_or(0.0))
+            }
+            RealOp::Round => Bits::from_f64(width, number(0)),
+            RealOp::One(calculate) => Bits::real(calculate(number(0))),
+            RealOp::Two(calculate) => Bits::real(calculate(number(0), number(1))),
+            RealOp::Test(holds) => Bits::flag(holds(number(0), number(1))),
+            RealOp::Time(unit) => Bits::real(self.now as f64 / unit),
         }
     }
 

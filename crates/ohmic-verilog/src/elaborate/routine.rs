@@ -8,6 +8,7 @@ use std::sync::Arc;
 use ohmic_veriloga::{Place, Problem, code};
 
 use super::declare::{PortType, Shape};
+use super::real::Goal;
 use super::scope::{Role, ScopeId, Symbol, View};
 use super::{Elaborator, Leave, Routine as RoutineKind};
 use crate::design::{Code, CodeId, ExprId, Function, FunctionId, Node, Op};
@@ -43,7 +44,8 @@ impl Elaborator<'_> {
             return Err(Problem::error(code::SYNTAX, place, message).into());
         }
         let (signed, vector) = self.vector_of(scope, &routine.kind)?;
-        let shape = Shape { kind: Kind::Reg, signed, vector, arrays: Vec::new() };
+        let kind = if routine.kind.kind == Some(Kind::Real) { Kind::Real } else { Kind::Reg };
+        let shape = Shape { kind, signed, vector, arrays: Vec::new() };
         let result = self.shaped(&shape, place)?;
         self.enter(scope, &routine.name, Symbol::Signal(result.clone()))?;
         self.design.codes.push(Code::default());
@@ -173,8 +175,9 @@ impl Elaborator<'_> {
         }
         let mut values = Vec::new();
         for (signal, argument) in function.arguments.iter().zip(arguments) {
-            let width = self.design.signal(*signal).width;
-            values.push(self.for_target(scope, argument, width)?);
+            let signal = self.design.signal(*signal);
+            let goal = Goal { width: signal.width, is_real: signal.is_real };
+            values.push(self.for_target(scope, argument, goal)?);
         }
         let width = self.design.signal(function.result).width;
         self.node(Node::Call(id, values.into()), width, function.signed, place)
@@ -228,7 +231,7 @@ impl Elaborator<'_> {
         for ((direction, word), argument) in ports.into_iter().zip(arguments) {
             let view = self.view(scope, word)?;
             if direction != Direction::Output {
-                let value = self.for_target(caller, argument, view.width())?;
+                let value = self.for_target(caller, argument, self.goal(&view))?;
                 let target = Self::whole_target(&view);
                 self.code.push(Op::Assign(Box::new(target), value), argument.place);
             }
@@ -243,6 +246,11 @@ impl Elaborator<'_> {
         written?;
         for (view, argument) in results {
             let target = self.target(caller, argument, Role::Variable)?;
+            let goal = self.goal_of(&target, argument.place)?;
+            if goal.is_real != self.is_real(view.signal) {
+                let what = "a result of a task that changes between real and whole numbers";
+                return Err(Problem::unsupported(argument.place, what).into());
+            }
             let node = Node::Signal(view.signal);
             let value = self.node(node, view.width(), view.signed, argument.place)?;
             let value = self.resized(value, target.width, view.signed, argument.place)?;

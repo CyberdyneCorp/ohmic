@@ -130,6 +130,11 @@ impl<'a> Elaborator<'a> {
     }
 
     fn own_port(&mut self, scope: ScopeId, word: &Word, port: &PortType) -> Checked<View> {
+        if port.kind == Kind::Real {
+            return Err(Problem::unsupported(word.place, "a real number as a port")
+                .with_help("send its bits with `$realtobits`, or its value over an analog net")
+                .into());
+        }
         let shape =
             Shape { kind: port.kind, signed: port.signed, vector: port.vector, arrays: Vec::new() };
         let view = self.shaped(&shape, word.place)?;
@@ -227,7 +232,7 @@ impl<'a> Elaborator<'a> {
                         Some(value) if is_net && view.arrays.is_empty() => {
                             let drive = Drive { strengths: *strengths, delays };
                             let target = Self::whole_target(&view);
-                            let value = self.for_target(scope, value, target.width)?;
+                            let value = self.for_target(scope, value, self.goal(&view))?;
                             self.drive(scope, &drive, &target, value, declared.name.place)?;
                         }
                         None if !delays.is_empty() => {
@@ -435,7 +440,7 @@ impl<'a> Elaborator<'a> {
                 return Err(Self::wrong_kind(word.place, &word.text, "a net, as an input must be"));
             }
             self.warn_of_width(outer, word, port, expr)?;
-            let value = self.for_target(outer, expr, own.width())?;
+            let value = self.for_target(outer, expr, self.goal(&own))?;
             return self.drive(outer, &Drive::PLAIN, &inside, value, expr.place);
         }
         let target = self.target(outer, expr, Role::Net)?;
