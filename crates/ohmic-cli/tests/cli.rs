@@ -116,6 +116,10 @@ fn examples_give_the_results_they_state() {
         ("mixed_oscillator", "halved", 292.1691e-9, 2e-4),
         ("dialects/pspice_counter", "width", 104e-9, 5e-4),
         ("dialects/pspice_counter", "mean", 1.3, 5e-4),
+        ("dialects/pspice_igbt_clamp", "ipeak", 9.9, 2e-3),
+        ("dialects/pspice_igbt_clamp", "decay", (-1.0_f64).exp(), 2e-3),
+        ("dialects/pspice_gaas_amplifier", "gain", 7.563, 1e-3),
+        ("dialects/pspice_gaas_amplifier", "corner", 4.604e9, 1e-3),
         // Transient analyses of ngspice 47 until the circuits have settled:
         // 10.5390 V, 1.32377 V, 11.2095 MHz, 4.47294 V and 3.95126 V.
         ("periodic/slow_bias", "swing", 10.539, 1e-4),

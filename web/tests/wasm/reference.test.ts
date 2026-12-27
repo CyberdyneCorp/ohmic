@@ -65,6 +65,8 @@ Object.assign(USERS, {
   ugff: digital("DLTCH(1) p g $D_HI $D_HI $D_HI $D_HI q $D_NC x i"),
   udly: digital("DLYLINE p g $D_HI y x i"),
   uio: digital("BUF p g $D_HI y t x"),
+  gasfet: `${PSPICE}\nB1 a 0 0 x`,
+  nigbt: `${PSPICE}\nZ1 a 0 0 x`,
   dinput: digital("BUF p g $D_HI y t i\nN1 a 0 b x dgtlnet=y i\nR9 b 0 1"),
   doutput: digital("BUF p g y z t i\nO1 a 0 x dgtlnet=y i"),
 });
@@ -112,6 +114,11 @@ const BIPOLAR: Together[] = [[["vo", "gamma", "qco", "quasimod", "vg", "cn", "d"
 /** Those of a VBIC transistor count at its level only, and some with its temperature node. */
 const VBIC_HEAT = ["rth", "cth", "selft"];
 const TOGETHER: Record<string, Together[]> = {
+  gasfet: [
+    [["b", "vdelta", "vmax"], ["level=2"]],
+    [["q", "gamma", "delta", "dvt", "dvtt", "btrk", "ng", "nd"], ["level=5"]],
+    [["alphatce", "gammatc", "vbitc", "cgstce", "cgdtce"], ["level=5"]],
+  ],
   core: [[["in_low", "in_high", "hyst", "out_lower_limit", "out_upper_limit"], ["mode=2"]]],
   delay: [[["delmin", "delmax"], ["has_delay_cnt=true"]]],
   ...{ vdmos: POWER_MOSFET, vdmosn: POWER_MOSFET, vdmosp: POWER_MOSFET },

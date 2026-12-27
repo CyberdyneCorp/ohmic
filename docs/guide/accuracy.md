@@ -168,6 +168,23 @@ solution, points where the results of ngspice contradict each other, or a case o
 One of the 5 has a solution in ngspice. An emitter-coupled pair agrees within 3.3e-3 of the signal range in
 `.tran`, 3e-6 in `.ac` and 4e-4 in `.dc`.
 
+### Devices of PSpice
+
+No PSpice was available, so the [GaAs transistor](netlist.md#gaas-transistors-of-pspice) and the [IGBT](netlist.md#igbts) were not
+compared with it. Two levels of the GaAs transistor have a counterpart in ngspice 47: level 2 its `Z`, and level 4 its JFET of level 2,
+with the signs and defaults of that. On 250 random cards each, at 27 °C and without series resistances, drain currents and the
+capacitance of the gate agree within 5e-9. The other levels were checked against the printed equations, over temperature, too.
+
+The IGBT with the default parameters was held against the figures of Hefner and Diebolt (1994), whose device these parameters describe:
+
+| | Published model | Ohmic |
+| --- | --- | --- |
+| Current at 10 V, gate at 6, 7, 8 and 9 V | 1.6, 3.6, 6.2, 9.1 A | 1.34, 3.24, 5.59, 8.35 A |
+| Peak voltage when 10 A turn off behind 80 uH, 0.1, 1, 2 and 3 kΩ at the gate | 402, 392, 372, 352 V | 392, 388, 372, 353 V |
+
+The published values are read from print. The currents are 8 to 16 % lower here; the paper counts effects for which the PSpice guide has no
+parameters. Steady gain, time constant of the tail and blocking capacitances follow the closed forms within 1 %.
+
 ## Gate charge
 
 | Analysis | MOS levels 1 to 3, 6 and 9 | MESFET |

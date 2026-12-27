@@ -131,7 +131,7 @@ S-parameters, Touchstone files, PSS, HB and load-pull of M4, with contours on a 
 71 of the 81 code models of M6. Open are `bidi_bridge`, the microstrip and coupled lines (`tline`, `cpline`, `mlin`, `cpmlin`,
 `msopen`), the models that run other programs (`d_process`, `d_cosim`), `seegen` and `spice2poly`.
 Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
-Parker and Skellern and the transmission lines `T`, `O`, `Y`, `P` and `U` are done; the other levels of `Z`
+Parker and Skellern, the IGBT and the GaAs transistor of PSpice and the transmission lines `T`, `O`, `Y`, `P` and `U` are done; the other levels of `Z`
 are open. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
 
 **Verilog-AMS (M8, not started).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
@@ -177,6 +177,11 @@ errors are the breakdown of LTspice transistors (`bvcbo`, `bvbe` and others, 21 
 **Parker and Skellern.** The JFET of level 2 follows the equations in the PSpice manual. The averages behind drain lag and heat are
 unknowns of the circuit with `x + τ dx/dt = target`, so `.ac`, `.noise`, `.tran` and the steady-state analyses need no code for
 them. ngspice settled what the manual leaves open or states otherwise: three signs and two defaults.
+
+**Devices of PSpice.** The IGBT `Z` and the GaAs transistor `B` follow the PSpice Reference Guide of 31 May 2000. For the IGBT it gives only a part
+of the equations; the others are in the papers of Hefner, mostly public on the pages of NIST. Level 2 of `B` shares the equations of the MESFET,
+level 4 those of Parker and Skellern. Open are TOM-3 (level 6), which this guide does not have, the p-channel IGBT and the
+current below threshold of LTspice, whose equations its help does not give, and a comparison with PSpice itself.
 
 **BSIM.** Inverters and ring oscillators with cards of our own [match ngspice](guide/accuracy.md#bsim-transistors).
 The unchanged libraries of SKY130 and GF180MCU load as well. All bins of their 1.8 V and 3.3 V transistors, an inverter and a

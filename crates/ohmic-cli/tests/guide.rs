@@ -40,6 +40,11 @@ fn elements(name: &str) -> &'static [&'static str] {
             &["j1 a a 0 m @\n.model m njf", "j1 a a 0 m @\n.model m njf(level=2)"]
         }
         "MESFET" => &["z1 a a 0 m @\n.model m nmf"],
+        "IGBT" => &["z1 a a 0 m @\n.model m nigbt(area=2 tau=1e5)\n.options dialect=pspice"],
+        "GaAs transistor of PSpice" => &[
+            "b1 a a 0 m @\n.model m gasfet\n.options dialect=pspice",
+            "b1 a a 0 m @\n.model m gasfet(level=4)\n.options dialect=pspice",
+        ],
         "MOSFET, levels 1 to 3, 6 and 9" => &[
             "m1 a a 0 0 m @\n.model m nmos",
             "m1 a a 0 0 m @\n.model m nmos(level=2)",
@@ -71,7 +76,7 @@ fn run(element: &str, request: &str) -> Result<(), String> {
 #[test]
 fn elements_take_the_parameters_of_the_guide() {
     let rows = rows("Parameters of elements");
-    assert_eq!(rows.len(), 12);
+    assert_eq!(rows.len(), 14);
     for (element, names) in rows {
         for (statement, name) in
             elements(&element).iter().flat_map(|e| names.iter().map(move |n| (e, n)))
@@ -87,11 +92,11 @@ fn elements_take_the_parameters_of_the_guide() {
 #[test]
 fn devices_have_the_quantities_of_the_guide() {
     let rows = rows("Quantities of devices");
-    assert_eq!(rows.len(), 14);
+    assert_eq!(rows.len(), 16);
     for (element, names) in rows {
         // Those that have a value only when the element gives one.
         let given = ["ac", "ic"].iter().filter(|name| names.iter().any(|n| n == *name));
-        let given = if element == "Bipolar transistor" {
+        let given = if matches!(element.as_str(), "Bipolar transistor" | "IGBT") {
             String::new()
         } else {
             given.map(|name| format!("{name}=1 ")).collect()

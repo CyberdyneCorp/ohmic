@@ -116,6 +116,8 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["dialects/hspice_corners.cir", "A netlist for HSPICE: a table of corners with .data, and changes with .alter."],
       ["dialects/pspice_loop.cir", "A netlist for PSpice: a control loop made of transfer functions."],
       ["dialects/pspice_counter.cir", "Digital devices of PSpice: a stimulus, two flip-flops and a gate that drives a filter."],
+      ["dialects/pspice_igbt_clamp.cir", "An IGBT of PSpice turns an inductive load off, and a tail of current stays."],
+      ["dialects/pspice_gaas_amplifier.cir", "The transistor B of PSpice, with the TriQuint model."],
     ],
   ],
 ];
