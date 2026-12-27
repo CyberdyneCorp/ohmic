@@ -15,6 +15,7 @@ use super::{Accepted, NOTHING, Parts};
 use crate::code;
 use crate::elaborate::Elaborator;
 use crate::scope::ScopeId;
+use crate::vendor_model::{GROWING_CONDUCTANCE, GROWING_RESISTANCE};
 
 /// What makes a line one with losses.
 const PER_LENGTH: [&str; 5] = ["len", "r", "l", "g", "c"];
@@ -52,7 +53,8 @@ impl Elaborator {
             let word = self.next_word(&mut parts)?;
             let card = self.scopes.model(parts.scope, &word, &["trn"])?;
             for (name, value) in card.params.iter() {
-                if !NAMES.numbers.contains(&name) && !NAMES.lists.contains(&name) {
+                let is_growing = [GROWING_RESISTANCE, GROWING_CONDUCTANCE].contains(&name);
+                if !is_growing && !NAMES.numbers.contains(&name) && !NAMES.lists.contains(&name) {
                     let message = format!("the model type `trn` has no parameter `{name}`");
                     self.scopes.error(code::UNKNOWN_PARAMETER, message, word.span);
                     return None;
@@ -64,12 +66,13 @@ impl Elaborator {
             let length = self.next_number(&mut parts)?;
             params.set("len", ParamValue::Number(length));
         }
-        let assigned = &parts.args.assigned;
-        if assigned
-            .iter()
-            .any(|(key, values)| self.scopes.refuses_function(parts.scope, &key.name, values))
-        {
-            return None;
+        for (key, values) in std::mem::take(&mut parts.args.assigned) {
+            let scope = parts.scope;
+            match self.scopes.set_growing_loss(scope, &key.name, values, &mut params) {
+                None => parts.args.assigned.push((key, values)),
+                Some(true) => {}
+                Some(false) => return None,
+            }
         }
         let own = self.params(&mut parts, &NAMES)?;
         for (name, value) in own.iter() {
@@ -96,6 +99,11 @@ impl Elaborator {
         };
         for name in &PER_LENGTH[1..] {
             card.params.set(*name, ParamValue::Number(params.number(name).unwrap_or(0.0)));
+        }
+        for (name, growing) in [("rs", GROWING_RESISTANCE), ("gd", GROWING_CONDUCTANCE)] {
+            if let Some(value) = params.number(growing).filter(|&value| value != 0.0) {
+                card.params.set(name, ParamValue::Number(value));
+            }
         }
         self.finish_line(parts, nodes, LineLaw::Lossy(Arc::new(card)), &params)
     }
@@ -202,6 +210,8 @@ impl Elaborator {
             matrices.inductance.add(i, i, own("l"));
             matrices.conductance.add(i, i, own("g"));
             matrices.capacitance.add(i, i, own("c"));
+            matrices.skin.add(i, i, own("rs"));
+            matrices.leak.add(i, i, own("gd"));
         }
         for (pair, coupling) in ours() {
             let place = |index| members.iter().position(|member| *member == index);
