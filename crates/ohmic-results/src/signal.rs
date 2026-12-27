@@ -164,8 +164,11 @@ impl Signal {
         })
     }
 
-    /// Subtracts the operands and takes the wanted part.
-    fn combine(&self, cell: impl Fn(usize) -> [f64; 2]) -> [f64; 2] {
+    /// The value for results that are stored in another way than a [`Table`]: `cell`
+    /// gives the real and the imaginary part in a column. The answer is as from
+    /// [`at`](Self::at).
+    #[must_use]
+    pub fn combine(&self, cell: impl Fn(usize) -> [f64; 2]) -> [f64; 2] {
         let [re, im] = self.plus.map_or([0.0; 2], &cell);
         let [re, im] = match self.minus.map(&cell) {
             Some([minus_re, minus_im]) => [re - minus_re, im - minus_im],
@@ -327,6 +330,9 @@ mod tests {
         assert_eq!(at("ip(v1)"), [-std::f64::consts::FRAC_PI_2, 0.0]);
         assert!((at("db(v(out))")[0] - 13.979_400_086_720_377).abs() < 1e-12);
         assert_eq!(at("vdb(out)"), at("db(v(out))"));
+        let signal = Signal::resolve(&info(true), "v(out,x1.b)").unwrap();
+        let elsewhere = |column: usize| [row[column * 2], row[column * 2 + 1]];
+        assert_eq!(signal.combine(elsewhere), [0.0, 4.0]);
     }
 
     #[test]

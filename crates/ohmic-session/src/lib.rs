@@ -28,6 +28,7 @@
 //! | Run everything and keep the results | [`Session::run_all`] |
 //! | Get every row as soon as it is computed | [`Session::run`] |
 //! | Change a value | [`Session::at`], [`Session::alter`] |
+//! | Change values or analyses for good | [`Session::reload`] |
 //! | Run many variants on several cores | [`Session::run_points`] with [`grid`] or [`monte_carlo`] |
 //! | Keep only what `.save` and `.print` name | [`select`] |
 //! | Write a table to a file | [`replay`] with a writer of `ohmic_results` |
@@ -70,7 +71,9 @@ use std::sync::Arc;
 use derived::{DerivedSink, SmallSignalSink};
 pub use ohmic_base::Dialect;
 pub use ohmic_base::Random;
-use ohmic_base::{Diagnostic, Severity, SimError, SimResult, SimWarning, SourceId, Span};
+use ohmic_base::{
+    CancelToken, Diagnostic, Severity, SimError, SimResult, SimWarning, SourceId, Span,
+};
 use ohmic_circuit::code::CIRCUIT_LIMIT;
 use ohmic_circuit::{Deck, StepTarget, TEMPERATURE};
 use ohmic_device::{AnalysisSpec, DcSweep};
@@ -311,6 +314,56 @@ impl Session {
         }
         self.versions = Arc::new(versions);
         is_complete.then_some(self)
+    }
+
+    /// The session with other values of parameters, and with other analyses if
+    /// there are `statements` such as `.tran 1u 1m`. This one stays as it is.
+    ///
+    /// Unlike [`at`](Self::at), which gives one point of a sweep, this compiles the `.alter`
+    /// blocks again too, so that the new session can be swept in turn. With `statements` only the
+    /// netlist above the first block counts. They also take the place of those that a script added.
+    /// Altered devices stay altered.
+    ///
+    /// `cancel` stops the compiling, now and whenever a sweep of the new session compiles.
+    ///
+    /// ```
+    /// use ohmic_base::CancelToken;
+    /// use ohmic_session::Session;
+    ///
+    /// let netlist = "Load\n.param r=1k\nV1 a 0 5\nR1 a 0 {r}\n.op\n.end\n".to_owned();
+    /// let (session, _) = Session::parse("load.cir".into(), netlist, &[]);
+    /// let session = session.ok_or("the netlist has errors")?;
+    ///
+    /// let sweep = [".dc V1 0 5 1".to_owned()];
+    /// let values = [("r".to_owned(), 2e3)];
+    /// let (changed, _) = session.reload(&values, Some(&sweep), &CancelToken::default());
+    /// let changed = changed?;
+    /// assert_eq!(changed.analysis_names(), ["dc"]);
+    /// assert_eq!(changed.deck().parameters["r"], 2e3);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn reload(
+        &self,
+        parameters: &[(String, f64)],
+        statements: Option<&[String]>,
+        cancel: &CancelToken,
+    ) -> (SimResult<Self>, Loaded) {
+        let overrides = variation::merged(&self.overrides, parameters);
+        let mut changes = self.changes.clone();
+        if let Some(statements) = statements {
+            changes.replace_analyses = true;
+            changes.statements = statements.to_vec();
+        }
+        let context = LoadContext { cancel: cancel.clone(), ..self.context.clone() };
+        let (session, loaded) =
+            Self::compile(Arc::clone(&self.source), overrides, changes, context);
+        let session =
+            session.ok_or_else(|| SimError::Request("the changed netlist has errors".to_owned()));
+        let altered = session.and_then(|mut session| {
+            self.altered.iter().try_for_each(|setting| session.alter(setting))?;
+            Ok(session)
+        });
+        (altered, loaded)
     }
 
     /// The netlist after so many `.alter` blocks, compiled with these overrides.

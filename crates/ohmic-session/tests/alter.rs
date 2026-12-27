@@ -107,6 +107,42 @@ fn a_given_parameter_and_an_altered_device_hold_in_every_block() {
 }
 
 #[test]
+fn a_reloaded_session_has_the_values_in_every_block() {
+    let mut session = session(&format!("{DIVIDER}.alter\nV1 a 0 2\n"));
+    let setting = ohmic_session::DeviceSetting {
+        instance: "r1".to_owned(),
+        parameter: "r".to_owned(),
+        value: 2e3,
+    };
+    session.alter(&setting).unwrap();
+    let cancel = CancelToken::default();
+    let ends = |session: &Session| -> Vec<f64> {
+        run(session, &[]).into_iter().map(|(_, values)| values[0].1).collect()
+    };
+    let close = |found: Vec<f64>, expected: &[f64]| {
+        let is_close = found.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-9);
+        assert!(found.len() == expected.len() && is_close, "{found:?} {expected:?}");
+    };
+
+    let given = [("load".to_owned(), 6e3)];
+    let heavier = session.reload(&given, None, &cancel).0.unwrap();
+    close(ends(&heavier), &[0.75, 1.5]);
+    // What is left out stays as it is.
+    let sweep = [".dc V1 0 4 1".to_owned()];
+    let swept = heavier.reload(&[], Some(&sweep), &cancel).0.unwrap();
+    close(ends(&swept), &[3.0]);
+    let again = swept.reload(&[], Some(&[".dc V1 0 8 1".to_owned()]), &cancel).0.unwrap();
+    close(ends(&again), &[6.0]);
+    close(ends(&session), &[1.0 / 3.0, 2.0 / 3.0]);
+
+    let (wrong, loaded) = session.reload(&[("lod".to_owned(), 1.0)], None, &cancel);
+    assert!(wrong.is_err() && loaded.diagnostics[0].message.contains("`lod`"));
+    cancel.cancel();
+    assert!(session.reload(&given, None, &cancel).0.is_err());
+    close(ends(&session), &[1.0 / 3.0, 2.0 / 3.0]);
+}
+
+#[test]
 fn an_error_in_a_block_is_found_before_anything_runs() {
     let (session, loaded) = load(&format!("{DIVIDER}.alter\nR2 b 0 'other'\n.alter\n.op"), &[]);
     assert!(session.is_none());

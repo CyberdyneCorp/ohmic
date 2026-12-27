@@ -137,6 +137,7 @@ impl Sources {
                     | ".pss"
                     | ".hb"
                     | ".pnoise"
+                    | ".loadpull"
             )
         });
     }
