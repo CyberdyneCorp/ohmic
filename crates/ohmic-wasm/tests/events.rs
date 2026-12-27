@@ -113,11 +113,23 @@ fn bits<'a>(values: impl IntoIterator<Item = &'a f64>) -> Vec<u64> {
     values.into_iter().map(|value| value.to_bits()).collect()
 }
 
+/// The models that stand beside a deck and are named in it.
+fn models_beside(path: &Path, text: &str) -> BTreeMap<String, String> {
+    let beside = path.parent().unwrap().read_dir().unwrap().map(|entry| entry.unwrap().path());
+    beside
+        .filter(|path| path.extension().is_some_and(|kind| kind == "va"))
+        .map(|path| (path.file_name().unwrap().to_str().unwrap().to_owned(), path))
+        .filter(|(name, _)| text.contains(&format!("\"{name}\"")))
+        .map(|(name, path)| (name, std::fs::read_to_string(path).unwrap()))
+        .collect()
+}
+
 /// Runs a deck both ways and compares everything exactly.
 fn compare(path: &Path) {
     let name = path.display();
     let text = std::fs::read_to_string(path).unwrap();
-    let events = run(&text);
+    let files = models_beside(path, &text);
+    let events = run_with(&Request { files, ..request(&text) }, 1.0);
     let (session, _) = Session::parse(path.to_owned(), text, &[]);
     let cancel = CancelToken::default();
     let expected = session.unwrap().run_all(&BatchSettings::new(&cancel)).unwrap();
@@ -419,4 +431,20 @@ fn currents_come_only_when_asked_for_and_at_the_first_point() {
     assert_eq!(times, &[0.0]);
     let r2 = terminals.iter().position(|one| one.element == "r2" && one.index == 0).unwrap();
     assert!((values[r2] - 5e-3).abs() < 1e-8);
+}
+
+#[test]
+fn models_in_verilog_a_work_and_their_texts_belong_to_the_analysis() {
+    let model = "`include \"disciplines.vams\"\nmodule part(p, n);\ninout p, n;\n\
+                 electrical p, n;\nanalog begin\nI(p, n) <+ V(p, n) / 1k;\n\
+                 $strobe(\"%g V\", V(p, n));\nend\nendmodule\n";
+    let files = BTreeMap::from([("lib/part.va".to_owned(), model.to_owned())]);
+    let netlist = "t\n.hdl lib/part.va\n.model m part\nI1 0 a 1m\nN1 a 0 m\n.op\n";
+    let events = run_with(&Request { files, ..request(netlist) }, 1.0);
+    let texts = events.iter().find_map(|event| match event {
+        Event::AnalysisEnd { texts, error: None, .. } => Some(texts.clone()),
+        _ => None,
+    });
+    assert_eq!(texts, Some(vec!["1 V".to_owned()]));
+    assert_eq!(tables(&events)[0].columns.len(), 1);
 }

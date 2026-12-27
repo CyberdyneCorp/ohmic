@@ -58,8 +58,8 @@ pub struct Sample {
     pub limited: bool,
 }
 
-/// One thread's share of the work, with devices of its own: a compiled model
-/// serves one thread at a time.
+/// One thread's share of the work, with devices of its own, as a batch may serve only
+/// one thread at a time.
 struct Worker {
     parts: Parts,
     evaluator: Evaluator,

@@ -3,10 +3,14 @@
 
 Name the folder of a PDK, which is not part of this project: `sky130A` of
 SkyWater SKY130 or `gf180mcuD` of GlobalFoundries GF180MCU, as open_pdks
-installs them. Its model library is used as it is. ngspice is a development
-tool only: name it with NGSPICE or have it on PATH.
+installs them, or `ihp-sg13g2` of the IHP Open PDK. Its model library is used as it
+is. ngspice is a development tool only: name it with NGSPICE or have it on PATH.
 
-    bins       one transistor of each bin at the typical corner and 27 degrees
+The models of IHP are in Verilog-A. Ohmic reads their source. ngspice needs them
+compiled in `libs.tech/ngspice/osdi`, by the script of the PDK for this.
+
+    bins       one transistor of each bin at the typical corner and 27 degrees, or, if
+               one card is for all sizes, of a grid of sizes
     fingers    some of these sizes four times as wide, with four fingers
     corners    some of these sizes at every corner, at -40, 27 and 125 degrees
     curves     output curves of one transistor of each type, as a `.dc` sweep
@@ -24,6 +28,7 @@ derivatives, which makes the small ones differ.
 """
 
 import argparse
+import itertools
 import math
 import os
 import re
@@ -40,6 +45,8 @@ from compare_bsim import PINS, Refused, worst_error
 from compare_ngspice import canonical, interpolate, oscillation, read_plots
 
 TIGHT = ".options reltol=1e-6 abstol=1e-16 vntol=1e-10 gmin=1e-20"
+# With smaller tolerances ngspice finds no operating point for some compiled models.
+LESS_TIGHT = ".options reltol=1e-6 abstol=1e-12 vntol=1e-8 gmin=1e-20"
 TEMPERATURES = (-40, 27, 125)
 LEAST = {"g": 1e-10, "c": 1e-18}
 DIFFUSION = 0.29  # length of source and drain in micrometres
@@ -57,6 +64,10 @@ class Pdk:
     supply: float
     unit: str  # what turns micrometres into the sizes that the library takes
     inverter: tuple  # length, then the widths of both transistors, in micrometres
+    sizes: tuple = ()  # lengths and widths, where the models have no bins
+    fingers: str = "nf"  # the parameter for the number of fingers
+    source: str = ""  # models in Verilog-A
+    compiled: str = ""  # the same for ngspice
 
 
 PDKS = (
@@ -82,6 +93,36 @@ PDKS = (
         "u",
         (0.28, 0.85, 1.7),
     ),
+    Pdk(
+        "SG13G2",
+        "libs.tech/ngspice/models/cornerMOSlv.lib",
+        "",
+        "",
+        ("mos_tt", "mos_ss", "mos_ff", "mos_sf", "mos_fs"),
+        {"n": "sg13_lv_nmos", "p": "sg13_lv_pmos"},
+        1.2,
+        "u",
+        (0.13, 0.74, 1.12),
+        ((0.13, 0.2, 0.5, 2, 10), (0.15, 0.35, 1, 3, 10)),
+        "ng",
+        "libs.tech/verilog-a/psp103/psp103.va",
+        "libs.tech/ngspice/osdi/psp103.osdi",
+    ),
+    Pdk(
+        "SG13G2, 3.3 V",
+        "libs.tech/ngspice/models/cornerMOShv.lib",
+        "",
+        "",
+        ("mos_tt", "mos_ss", "mos_ff", "mos_sf", "mos_fs"),
+        {"n": "sg13_hv_nmos", "p": "sg13_hv_pmos"},
+        3.3,
+        "u",
+        (0.45, 1, 2),
+        ((0.45, 0.7, 2, 10), (0.3, 1, 3, 10)),
+        "ng",
+        "libs.tech/verilog-a/psp103/psp103.va",
+        "libs.tech/ngspice/osdi/psp103.osdi",
+    ),
 )
 
 
@@ -91,8 +132,14 @@ class Bench:
     def __init__(self, pdk, root, programs, folder):
         self.pdk, self.root, self.programs, self.folder = pdk, root, programs, folder
 
-    def deck(self, corner, lines, temperature=27, title="PDK"):
+    @property
+    def tight(self):
+        return LESS_TIGHT if self.pdk.compiled else TIGHT
+
+    def deck(self, program, corner, lines, temperature=27, title="PDK"):
         head = [title]
+        if self.pdk.source and program == "ohmic":
+            head.append(f'.hdl "{self.root / self.pdk.source}"')
         if self.pdk.include:
             head.append(f'.include "{self.root / self.pdk.include}"')
         head.append(f'.lib "{self.root / self.pdk.library}" {corner}')
@@ -105,7 +152,12 @@ class Bench:
         source, out = folder / "deck.cir", folder / "out.raw"
         source.write_text(deck)
         # What the PDKs advise for ngspice.
-        (folder / ".spiceinit").write_text("set ngbehavior=hsa\nset skywaterpdk\nset ng_nomodcheck\n")
+        settings = ["set ngbehavior=hsa", "set skywaterpdk", "set ng_nomodcheck"]
+        if self.pdk.compiled:
+            # Without `optran` ngspice takes a short transient for an operating point when
+            # its iterations fail, and charges that still move spoil the currents.
+            settings = [f"osdi '{self.root / self.pdk.compiled}'", "optran 1 1 1 0 0 0"]
+        (folder / ".spiceinit").write_text("\n".join([*settings, ""]))
         path = self.programs[program]
         command = [path, "run", "-q", "-o", out, source] if program == "ohmic" else [path, "-b", "-r", out, source]
         start = time.perf_counter()
@@ -123,11 +175,13 @@ class Bench:
         area = f"{DIFFUSION * width:.6g}{'p' if unit else ''}"
         edge = f"{2 * (DIFFUSION + width):.6g}{unit}"
         size = f"l={length:.6g}{unit} w={width:.6g}{unit} ad={area} as={area} pd={edge} ps={edge}"
-        size += f" nf={fingers}" if fingers > 1 else ""
+        size += f" {self.pdk.fingers}={fingers}" if fingers > 1 else ""
         return f"x{name} {{}} {{}} {{}} {{}} {self.pdk.devices[polarity]} {size}"
 
     def bins(self, polarity):
         """The middle of each bin in micrometres, as the cards of the typical corner give them."""
+        if self.pdk.sizes:
+            return sorted(itertools.product(*self.pdk.sizes))
         device = self.pdk.devices[polarity]
         wanted = re.compile(rf"\.model\s+{re.escape(device)}(__model)?\.\d+\s", re.I)
         text = (self.root / self.pdk.cards.format(device=device)).read_text(errors="replace")
@@ -168,13 +222,13 @@ def single_transistors(bench, corner, temperature, polarity, sizes):
     return errors
 
 
-def matrix_error(ours, theirs):
+def matrix_error(ours, theirs, least=LEAST):
     """The largest difference of a conductance and a capacitance, over the largest of the transistor."""
     worst = {}
     for at, (own, reference) in enumerate(zip(ours, theirs)):
-        for kind, least in LEAST.items():
+        for kind, smallest in least.items():
             names = [name for name in reference if name[0] == kind]
-            size = max(least, *(abs(reference[name]) for name in names))
+            size = max(smallest, *(abs(reference[name]) for name in names))
             found = max((abs(own[name] - reference[name]) / size, f"{name} row {at + 1}") for name in names)
             worst[kind] = max(worst.get(kind, (0.0, "")), found)
     return worst
@@ -185,21 +239,21 @@ def place(bench, at, polarity, size):
 
 
 def currents(bench, program, corner, temperature, polarity, cases):
-    lines = [TIGHT, ".op"]
+    lines = [bench.tight, ".op"]
     for at, (size, point) in enumerate(cases):
         lines += [place(bench, at, polarity, size), *sources(at, point)]
-    [signals], _ = bench.run(program, bench.deck(corner, lines, temperature))
+    [signals], _ = bench.run(program, bench.deck(program, corner, lines, temperature))
     return [{f"i({pin})": -signals[f"i(v{pin}{at})"][0] for pin in PINS} for at in range(len(cases))]
 
 
 def admittances(bench, program, corner, temperature, polarity, cases):
     """Conductances and capacitances, as currents into the terminals per volt."""
     frequency = 1 / (2 * math.pi)
-    lines = [TIGHT, f".ac lin 1 {frequency:.17g} {frequency:.17g}"]
+    lines = [bench.tight, f".ac lin 1 {frequency:.17g} {frequency:.17g}"]
     copies = [(size, point, pin) for size, point in cases for pin in PINS]
     for at, (size, point, excited) in enumerate(copies):
         lines += [place(bench, at, polarity, size), *sources(at, point, excited)]
-    plots, _ = bench.run(program, bench.deck(corner, lines, temperature))
+    plots, _ = bench.run(program, bench.deck(program, corner, lines, temperature))
     signals = next(plot for plot in plots if "frequency" in plot)
     rows = []
     for at in range(len(cases)):
@@ -215,11 +269,11 @@ def admittances(bench, program, corner, temperature, polarity, cases):
 
 def noises(bench, program, corner, temperature, polarity, cases):
     """Noise density of the drain current at 1 kHz and 1 GHz, in A^2/Hz."""
-    lines = [TIGHT]
+    lines = [bench.tight]
     for at, (size, point) in enumerate(cases):
         lines += [place(bench, at, polarity, size), *sources(at, point, "g"), f"h{at} out{at} 0 vd{at} 1"]
         lines.append(f".noise v(out{at}) vg{at} lin 2 1k 1g")
-    plots, _ = bench.run(program, bench.deck(corner, lines, temperature))
+    plots, _ = bench.run(program, bench.deck(program, corner, lines, temperature))
     densities = [plot["onoise_spectrum"] for plot in plots if "onoise_spectrum" in plot]
     if program == "ngspice":  # which starts with the last analysis of a deck
         densities.reverse()
@@ -233,11 +287,18 @@ def spread(items, count):
     return [items[round(k * (len(items) - 1) / (count - 1))] for k in range(count)]
 
 
+def split(bench, sizes):
+    """What one circuit can hold: ngspice does not solve many compiled models together."""
+    at_once = 1 if bench.pdk.compiled else 30
+    return [sizes[k : k + at_once] for k in range(0, len(sizes), at_once)]
+
+
 def compare_bins(bench):
     for polarity in bench.pdk.devices:
         sizes = bench.bins(polarity)
-        parts = [sizes[k : k + 30] for k in range(0, len(sizes), 30)]
-        yield f"{polarity} {len(sizes)} bins", [
+        parts = split(bench, sizes)
+        kind = "sizes" if bench.pdk.sizes else "bins"
+        yield f"{polarity} {len(sizes)} {kind}", [
             lambda part=part: single_transistors(bench, bench.pdk.corners[0], 27, polarity, part) for part in parts
         ]
 
@@ -246,7 +307,8 @@ def compare_fingers(bench):
     for polarity in bench.pdk.devices:
         sizes = [(length, 4 * width, 4) for length, width in spread(bench.bins(polarity), 12)]
         yield f"{polarity} 4 fingers", [
-            lambda sizes=sizes, polarity=polarity: single_transistors(bench, bench.pdk.corners[0], 27, polarity, sizes)
+            lambda part=part, polarity=polarity: single_transistors(bench, bench.pdk.corners[0], 27, polarity, part)
+            for part in split(bench, sizes)
         ]
 
 
@@ -255,8 +317,11 @@ def compare_corners(bench):
         sizes = spread(bench.bins(polarity), 6)
         for corner in bench.pdk.corners:
             yield f"{polarity} {corner}", [
-                lambda corner=corner, celsius=celsius: single_transistors(bench, corner, celsius, polarity, sizes)
+                lambda corner=corner, celsius=celsius, part=part: single_transistors(
+                    bench, corner, celsius, polarity, part
+                )
                 for celsius in TEMPERATURES
+                for part in split(bench, sizes)
             ]
 
 
@@ -272,8 +337,8 @@ def shared_error(ours, theirs, axis, names):
 
 
 def both(bench, lines, corner=None):
-    deck = bench.deck(corner or bench.pdk.corners[0], lines)
-    return [bench.run(program, deck) for program in ("ohmic", "ngspice")]
+    corner = corner or bench.pdk.corners[0]
+    return [bench.run(program, bench.deck(program, corner, lines)) for program in ("ohmic", "ngspice")]
 
 
 def curves(bench, polarity):
@@ -389,12 +454,28 @@ def report(name, errors, limit):
     return good
 
 
-def find_pdk(root):
-    for pdk in PDKS:
-        if (root / pdk.library).exists():
-            return pdk
+def find_libraries(root):
+    found = [pdk for pdk in PDKS if (root / pdk.library).exists()]
+    if found:
+        return found
     names = ", ".join(pdk.library for pdk in PDKS)
     sys.exit(f"{root} is not the folder of a known PDK: it has none of {names}")
+
+
+def compare(bench, parts, jobs, limit):
+    """Compare one library. Returns how much failed."""
+    failed = 0
+    for part in parts:
+        # Times mean something only when nothing else runs.
+        with ThreadPoolExecutor(1 if part in ("ring", "load") else jobs) as pool:
+            for name, tasks in PARTS[part](bench):
+                try:
+                    found = merge(pool.map(lambda task: task(), tasks))
+                    failed += not report(name, found, limit)
+                except Refused as reason:
+                    failed += 1
+                    print(f"FAIL  {name:28} {reason}", flush=True)
+    return failed
 
 
 def main():
@@ -413,17 +494,9 @@ def main():
     programs = {"ohmic": str(Path(args.ohmic).resolve()), "ngspice": str(Path(ngspice).resolve())}
     failed = 0
     with tempfile.TemporaryDirectory() as folder:
-        bench = Bench(find_pdk(root), root, programs, folder)
-        for part in args.only:
-            # Times mean something only when nothing else runs.
-            with ThreadPoolExecutor(1 if part in ("ring", "load") else args.jobs) as pool:
-                for name, tasks in PARTS[part](bench):
-                    try:
-                        found = merge(pool.map(lambda task: task(), tasks))
-                        failed += not report(name, found, args.limit)
-                    except Refused as reason:
-                        failed += 1
-                        print(f"FAIL  {name:28} {reason}", flush=True)
+        for pdk in find_libraries(root):
+            print(pdk.name)
+            failed += compare(Bench(pdk, root, programs, folder), args.only, args.jobs, args.limit)
     print(f"{failed} failed")
     return 1 if failed else 0
 

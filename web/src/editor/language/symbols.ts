@@ -2,6 +2,7 @@
 
 import type { NetlistDocument } from "../../contracts";
 import { findElement } from "../reference/elements";
+import { isVerilog } from "./verilog";
 import { readLines, type Statement, type Word, words } from "./lines";
 
 export interface Subcircuit {
@@ -196,7 +197,7 @@ export function documentSymbols(
   const others = new Map<string | null, Symbols>();
   if (edited !== null) others.set(null, findSymbols(text, true));
   for (const [name, content] of Object.entries(files)) {
-    if (name !== edited) others.set(name, findSymbols(content, false));
+    if (name !== edited && !isVerilog(name)) others.set(name, findSymbols(content, false));
   }
   const own = findSymbols(edited === null ? text : (files[edited] ?? ""), edited === null);
   return { own, others };

@@ -43,8 +43,8 @@ export const DECK = "spice deck";
 /** Marks what the program prints for the netlist above. */
 export const OUTPUT = "text output";
 
-/** Whether the page can run a netlist: scripts and compiled models need the program. */
-export const runsHere = (netlist: string): boolean => !/^\s*\.(control|osdi|pre_osdi)\b/im.test(netlist);
+/** Whether the page can run a netlist: scripts need the program, and models their file. */
+export const runsHere = (netlist: string): boolean => !/^\s*\.(control|hdl)\b/im.test(netlist);
 
 /** A token as text without marks. */
 export function plain(token: Token): string {

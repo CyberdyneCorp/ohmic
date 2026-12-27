@@ -279,6 +279,8 @@ pub enum Progress {
     Fraction(f64),
     /// Plain Newton iteration failed and this fallback is being tried.
     Fallback(&'static str),
+    /// The model of a device writes this text.
+    Text(String),
     /// A transient analysis has finished, with this much work.
     Finished(Work),
 }
@@ -330,6 +332,28 @@ impl Observer for Warnings {
         if !self.0.contains(warning) {
             self.0.push(warning.clone());
         }
+    }
+}
+
+/// An observer that keeps the warnings, each one once, and the texts that the models of
+/// devices write.
+#[derive(Clone, Debug, Default)]
+pub struct Notes {
+    /// The warnings.
+    pub warnings: Warnings,
+    /// The texts in the order written.
+    pub texts: Vec<String>,
+}
+
+impl Observer for Notes {
+    fn progress(&mut self, progress: &Progress) {
+        if let Progress::Text(text) = progress {
+            self.texts.push(text.clone());
+        }
+    }
+
+    fn warning(&mut self, warning: &SimWarning) {
+        self.warnings.warning(warning);
     }
 }
 

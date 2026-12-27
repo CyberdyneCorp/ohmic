@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use ohmic_base::{SimError, SimResult};
 use ohmic_circuit::{Loaded, load};
-use ohmic_device::outside::{COPIES, ModelHost, ModelLibrary, install};
+use ohmic_device::outside::{Allowance, COPIES, ModelHost, ModelLibrary, install};
 use ohmic_device::{DeviceBatch, ElementSpec, Layout, Options, ParamValue};
 
 /// Offers the models that the name of a file lists, separated by `+`.
@@ -19,12 +19,15 @@ struct FakeLibrary(Vec<String>);
 static BUILT: Mutex<Vec<ElementSpec>> = Mutex::new(Vec::new());
 
 impl ModelHost for FakeHost {
-    fn open(&self, path: &Path) -> Result<Arc<dyn ModelLibrary>, String> {
+    fn open(&self, path: &Path) -> Result<Option<Arc<dyn ModelLibrary>>, String> {
         let name = path.file_name().unwrap().to_str().unwrap();
+        if name.contains('.') {
+            return Ok(None);
+        }
         if name == "broken" {
             return Err("it is broken".to_owned());
         }
-        Ok(Arc::new(FakeLibrary(name.split('+').map(str::to_owned).collect())))
+        Ok(Some(Arc::new(FakeLibrary(name.split('+').map(str::to_owned).collect()))))
     }
 }
 
@@ -38,6 +41,7 @@ impl ModelLibrary for FakeLibrary {
         elements: &[ElementSpec],
         _: &Options,
         _: &mut dyn Layout,
+        _: &mut Allowance,
     ) -> SimResult<Vec<Box<dyn DeviceBatch>>> {
         BUILT.lock().unwrap().extend_from_slice(elements);
         match elements.iter().find(|spec| spec.name == "nbad") {
@@ -63,7 +67,7 @@ fn problems(body: &str) -> Vec<String> {
 
 #[test]
 fn elements_reach_the_library_with_all_their_parameters() {
-    let body = ".osdi \"alpha+beta\" gamma\n.model one Alpha size=2 mode=\"fast\"\n\
+    let body = ".hdl \"alpha+beta\"\n.hdl gamma\n.model one Alpha size=2 mode=\"fast\"\n\
                 .model two gamma\n.subckt cell x\nNsub x y 0 one m=2\n.ends\nXc a cell m=3\n\
                 Nfirst a b c d two any={1+1} list=(1,2)\nR1 a 0 1\n.op";
     let loaded = compile(body);
@@ -88,21 +92,21 @@ fn elements_reach_the_library_with_all_their_parameters() {
 #[test]
 fn problems_with_files_are_reported_at_the_statement() {
     let circuit = "R1 a 0 1\nN1 a 0 m\n.model m other\n.op";
-    let broken = problems(&format!(".osdi broken\n{circuit}"));
+    let broken = problems(&format!(".hdl broken\n{circuit}"));
     assert_eq!(broken, ["E0406 cannot load `/nowhere/broken`: it is broken"]);
-    let twice = problems(".osdi one 'one+two'\nR1 a 0 1\n.op");
+    let twice = problems(".hdl one\n.hdl 'one+two'\nR1 a 0 1\n.op");
     assert_eq!(twice, ["E0406 `/nowhere/one+two` has the model `one`, as another file does"]);
-    assert_eq!(problems(".osdi one one\nR1 a 0 1\n.op"), [""; 0]);
-    let hidden = problems(".osdi npn\nR1 a 0 1\n.op");
+    assert_eq!(problems(".hdl one\n.hdl one\nR1 a 0 1\n.op"), [""; 0]);
+    let hidden = problems(".hdl npn\nR1 a 0 1\n.op");
     assert_eq!(hidden, ["W0402 the model `npn` of `/nowhere/npn` is hidden by the built-in one"]);
-    let nameless = problems(".osdi\nR1 a 0 1\n.op");
+    let nameless = problems(".hdl\nR1 a 0 1\n.op");
     assert_eq!(nameless.len(), 1, "{nameless:?}");
 }
 
 /// `N` is a digital input in PSpice, but with a library it can be both.
 #[test]
 fn compiled_models_work_in_the_dialect_of_pspice() {
-    let body = ".options dialect=pspice\n.osdi delta\n.model m delta\n.model io uio()\n\
+    let body = ".options dialect=pspice\n.hdl delta\n.model m delta\n.model io uio()\n\
                 .model in dinput(s0name=0 s0rlo=1 s0rhi=1 s1name=1 s1rlo=1 s1rhi=1 \
                 s2name=X s2rlo=1 s2rhi=1 s3name=R s3rlo=1 s3rhi=1 s4name=F s4rlo=1 s4rhi=1 \
                 s5name=Z s5rlo=1 s5rhi=1)\n\
@@ -113,8 +117,7 @@ fn compiled_models_work_in_the_dialect_of_pspice() {
 
 #[test]
 fn wrong_elements_are_reported() {
-    let of =
-        |element: &str| problems(&format!(".osdi one\n.model m one\n{element}\nR1 a 0 1\n.op"));
+    let of = |element: &str| problems(&format!(".hdl one\n.model m one\n{element}\nR1 a 0 1\n.op"));
     for (element, part) in [
         ("N1 a 0 other", "other"),
         ("N1 m", "E0602"),
@@ -126,5 +129,8 @@ fn wrong_elements_are_reported() {
         assert!(found.len() == 1 && found[0].contains(part), "{element}: {found:?}");
     }
     let unloaded = problems(".model m d\nN1 a 0 m\nR1 a 0 1\n.op");
-    assert!(unloaded[0].contains("needs a compiled model, and none is loaded"), "{unloaded:?}");
+    assert!(
+        unloaded[0].contains("needs a model from a file, and `.hdl` names none"),
+        "{unloaded:?}"
+    );
 }

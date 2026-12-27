@@ -53,7 +53,7 @@
       <li><b>Library</b><span><code>session</code> load, run, sweep, alter <code>control</code> scripts</span></li>
       <li><b>Measurements</b><span><code>measure</code> .meas, Fourier, vector maths</span></li>
       <li><b>Engine</b><span><code>engine</code> Newton, integration, analyses</span></li>
-      <li><b>Circuit</b><span><code>circuit</code> parameters, subcircuits <code>osdi</code> compiled models</span></li>
+      <li><b>Circuit</b><span><code>circuit</code> parameters, subcircuits <code>veriloga</code> models in Verilog-A</span></li>
       <li><b>Devices</b><span><code>models</code> built-in devices <code>event</code> digital parts</span></li>
       <li><b>Tools</b><span><code>syntax</code> parser <code>linalg</code> sparse LU <code>results</code> tables, files <code>device</code> the device trait</span></li>
       <li><b>Base</b><span><code>base</code> identifiers, messages, numbers</span></li>
@@ -75,7 +75,7 @@
     <li data-state="done"><b>Foundation</b><span class="state">Done</span><p>One path from text to raw file, for R, C, diode and sources.</p></li>
     <li data-state="done"><b>Everyday SPICE</b><span class="state">Done</span><p>Subcircuits, parameters, transistors, noise, measurements, command line, terminal interface, multi-core sweeps.</p></li>
     <li data-state="part"><b>GPU sweeps</b><span class="state">In part</span><p>The command line can solve batches of operating points on a GPU. Other analyses run on the CPU, and AMD and Apple GPUs have not been tested.</p></li>
-    <li data-state="part"><b>Foundry models</b><span class="state">In part</span><p>BSIM3, BSIM4, models in bins, and compiled Verilog-A models. The libraries of the open PDKs SKY130 and GF180MCU load unchanged.</p></li>
+    <li data-state="part"><b>Foundry models</b><span class="state">In part</span><p>BSIM3, BSIM4, models in bins, and any model in Verilog-A, such as PSP103, from its source. The libraries of the open PDKs SKY130 and GF180MCU load unchanged.</p></li>
     <li data-state="part"><b>RF</b><span class="state">In part</span><p>S-parameters, Touchstone files, periodic steady state by shooting and harmonic balance, the noise around it, and load-pull. Oscillators with a second tone are missing.</p></li>
     <li data-state="part"><b>Scripts</b><span class="state">In part</span><p>The command language of ngspice with <code>.tf .sens .pz .disto</code>. Netlists of HSPICE, PSpice and LTspice load where Ohmic has what they ask for.</p></li>
     <li data-state="part"><b>Mixed signal</b><span class="state">In part</span><p>The event engine, bridges, common digital models, the continuous analog code models, and the gates, flip-flops, memories, converters, stimuli and interfaces of PSpice. Other code models are missing.</p></li>

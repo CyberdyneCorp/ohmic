@@ -50,6 +50,13 @@ pub enum SimWarning {
         /// The unknown that jumps.
         unknown: String,
     },
+    /// The model of a device warns of something.
+    Model {
+        /// The element.
+        instance: String,
+        /// What the model says.
+        message: String,
+    },
     /// Points of a load-pull without a steady state.
     LeftOut {
         /// Their reflection coefficients, but no more than a message can hold.
@@ -223,6 +230,7 @@ impl fmt::Display for SimWarning {
                  result lacks the noise that shifts this moment; a steep but smooth slope, such as \
                  that of `tanh`, has it"
             ),
+            Self::Model { instance, message } => write!(f, "`{instance}`: {message}"),
             Self::WideLine => f.write_str(
                 "flicker noise makes the spectral line of the oscillator wider than the smallest \
                  offsets; the phase noise there is wrong, and holds only well beyond the line",

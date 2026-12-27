@@ -36,8 +36,8 @@ export class ExampleDialog {
       this.#entry(document.title, about, { kind: "schematic", schematic: document }),
     );
     const decks = EXAMPLES.map(([group, examples]) => {
-      const entries = examples.map(({ title, summary, text }) =>
-        this.#entry(title, summary, { kind: "netlist", netlist: { text, files: {} } }),
+      const entries = examples.map(({ title, summary, netlist }) =>
+        this.#entry(title, summary, { kind: "netlist", netlist }),
       );
       return section(`Netlists: ${group.toLowerCase()}`, entries);
     });

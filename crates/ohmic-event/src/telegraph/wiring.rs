@@ -7,6 +7,7 @@
 use ohmic_base::{MatrixSlot, Unknown};
 use ohmic_device::Layout;
 
+use super::lumps::{Channel, Kind, Term, terms};
 use super::modes::{Modes, Plan};
 
 /// A weighted sum of unknowns.
@@ -55,7 +56,9 @@ pub(super) struct Wiring {
     pub(super) lumps: Vec<Stamp>,
     /// First all modes of the first section, then those of the next.
     pub(super) strands: Vec<Strand>,
-    /// The unknowns between sections.
+    /// Shared losses that depend on the past.
+    pub(super) channels: Vec<Channel>,
+    /// The unknowns between sections, and the outputs of the channels.
     pub(super) inner: Vec<Unknown>,
     /// For each end, the voltages and the currents of all modes there.
     pub(super) ends: [[Vec<Probe>; 2]; 2],
@@ -116,17 +119,19 @@ pub(super) fn several(
             wiring.lead(layout, branch, [node, nodes[count]], copies);
         }
         wiring.ends[end] = wiring.modes_at(&plan.modes, nodes, end);
-        wiring.leak(layout, &plan.modes, nodes, copies / (2.0 * plan.sections as f64));
+        let share = copies / (2.0 * plan.sections as f64);
+        wiring.leak(layout, &plan.modes, nodes, share);
+        wiring.leak_of_dielectric((layout, name), &plan.modes, (end, nodes), share);
     }
     let mut left = (wiring.currents[0].clone(), wiring.ends[0].clone());
     for section in 1..plan.sections {
         let share = 1.0 / plan.sections as f64;
         let [right, next] = wiring.boundary(layout, name, section, &plan.modes, share);
-        wiring.section(plan, &left, &right);
+        wiring.section((layout, name), plan, &left, &right);
         left = next;
     }
     let right = (wiring.currents[1].clone(), wiring.ends[1].clone());
-    wiring.section(plan, &left, &right);
+    wiring.section((layout, name), plan, &left, &right);
     wiring
 }
 
@@ -179,6 +184,45 @@ impl Wiring {
         }
     }
 
+    /// Creates a channel and returns its output.
+    fn channel(
+        &mut self,
+        (layout, name): (&mut dyn Layout, &str),
+        kind: Kind,
+        weights: &[f64],
+        inputs: &[Probe],
+    ) -> Unknown {
+        let mut input = Probe::default();
+        weights.iter().zip(inputs).for_each(|(&weight, probe)| input.add(weight, probe));
+        let output = layout.branch(&format!("{name}#w{}", self.channels.len() + 1));
+        let slot = layout.entry(output, output);
+        self.joints.push(Stamp { row: output, column: output, slot, factor: 1.0 });
+        self.inner.push(output);
+        self.channels.push(Channel { kind, output, input });
+        output
+    }
+
+    /// The same as [`leak`](Self::leak) for the losses of the dielectric.
+    fn leak_of_dielectric(
+        &mut self,
+        (layout, name): (&mut dyn Layout, &str),
+        modes: &Modes,
+        (end, nodes): (usize, &[Unknown]),
+        share: f64,
+    ) {
+        for term in terms(&modes.leak) {
+            let voltages = self.ends[end][0].clone();
+            let column = self.channel((layout, name), Kind::Dielectric, &term.input, &voltages);
+            // The voltage of the common node is the last term of a mode.
+            for (place, &row) in nodes.iter().enumerate() {
+                let of_mode = voltages.iter().map(|probe| probe.0[place].1);
+                let weight: f64 = term.output.iter().zip(of_mode).map(|(q, w)| q * w).sum();
+                let slot = layout.entry(row, column);
+                self.lumps.push(Stamp { row, column, slot, factor: share * weight });
+            }
+        }
+    }
+
     /// The unknowns between two sections, as the side on which one ends and
     /// that on which the next begins. Each has a `share` of the common losses.
     fn boundary(
@@ -212,6 +256,14 @@ impl Wiring {
         let alone = |unknowns: &[Unknown]| -> Vec<_> {
             unknowns.iter().map(|&unknown| Probe(vec![(unknown, 1.0)])).collect()
         };
+        for term in terms(&modes.leak) {
+            let inputs = alone(&voltages);
+            let column = self.channel((layout, name), Kind::Dielectric, &term.input, &inputs);
+            for (&row, weight) in voltages.iter().zip(&term.output) {
+                let slot = layout.entry(row, column);
+                self.lumps.push(Stamp { row, column, slot, factor: share * weight });
+            }
+        }
         sides.map(|currents| {
             let probes = [alone(&voltages), alone(&currents)];
             (currents, probes)
@@ -220,12 +272,27 @@ impl Wiring {
 
     /// The modes of one section, behind half of the common resistances of the
     /// section at both ends.
-    fn section(&mut self, plan: &Plan, left: &(Vec<Unknown>, Side), right: &(Vec<Unknown>, Side)) {
+    fn section(
+        &mut self,
+        (layout, name): (&mut dyn Layout, &str),
+        plan: &Plan,
+        left: &(Vec<Unknown>, Side),
+        right: &(Vec<Unknown>, Side),
+    ) {
         let half = 0.5 / plan.sections as f64;
-        let behind = |mode: usize, [voltages, currents]: &Side| {
+        let skins = terms(&plan.modes.skin);
+        let [near, far] = [left, right].map(|(_, [_, currents])| {
+            let output =
+                |term: &Term| self.channel((&mut *layout, name), Kind::Skin, &term.input, currents);
+            skins.iter().map(output).collect::<Vec<_>>()
+        });
+        let behind = |mode: usize, [voltages, currents]: &Side, skin_drops: &[Unknown]| {
             let mut drop = Probe::default();
             for (current, &resistance) in currents.iter().zip(plan.modes.series.row(mode)) {
                 drop.add(-half * resistance, current);
+            }
+            for (&output, term) in skin_drops.iter().zip(&skins) {
+                drop.0.push((output, -half * term.output[mode]));
             }
             let mut probe = voltages[mode].clone();
             probe.0.extend(&drop.0);
@@ -233,7 +300,7 @@ impl Wiring {
         };
         for mode in 0..plan.modes.laws.len() {
             let ((rows1, side1), (rows2, side2)) = (left, right);
-            let (first, second) = (behind(mode, side1), behind(mode, side2));
+            let (first, second) = (behind(mode, side1, &near), behind(mode, side2, &far));
             self.strands.push(Strand {
                 rows: [rows1[mode], rows2[mode]],
                 probes: [first.0, second.0, side1[1][mode].clone(), side2[1][mode].clone()],

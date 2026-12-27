@@ -48,10 +48,6 @@ impl NetlistFiles for PageFiles {
         let missing = || Error::new(ErrorKind::NotFound, "this page has no such file");
         text.map(|text| text.clone().into_bytes()).ok_or_else(missing)
     }
-
-    fn allows_compiled_models(&self) -> bool {
-        false
-    }
 }
 
 #[cfg(test)]

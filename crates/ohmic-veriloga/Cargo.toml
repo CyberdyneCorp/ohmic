@@ -1,0 +1,19 @@
+[package]
+name = "ohmic-veriloga"
+description = "Compiles Verilog-A compact models from source text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+ohmic-device.workspace = true
+ohmic-models.workspace = true
+num-complex.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

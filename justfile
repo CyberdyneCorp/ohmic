@@ -67,6 +67,12 @@ compare-pdk *args:
     cargo build --locked --release -p ohmic-cli
     python3 tools/compare_pdk.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
+# Compare published models in Verilog-A with ngspice: `just compare-verilog models/ compiled/ --model psp`.
+[group('test')]
+compare-verilog *args:
+    cargo build --locked --release -p ohmic-cli
+    python3 tools/compare_verilog.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
+
 # Write and simulate a netlist in the terminal interface, e.g. `just tui examples/rectifier.cir`.
 [group('run')]
 tui *deck:

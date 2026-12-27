@@ -1172,6 +1172,7 @@ dependencies = [
  "ohmic-event",
  "ohmic-models",
  "ohmic-syntax",
+ "ohmic-veriloga",
 ]
 
 [[package]]
@@ -1184,7 +1185,6 @@ dependencies = [
  "ohmic-control",
  "ohmic-device",
  "ohmic-gpu",
- "ohmic-osdi",
  "ohmic-results",
  "ohmic-server",
  "ohmic-session",
@@ -1274,19 +1274,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ohmic-osdi"
-version = "0.1.0"
-dependencies = [
- "libloading",
- "num-complex",
- "ohmic-base",
- "ohmic-device",
- "ohmic-models",
- "ohmic-results",
- "ohmic-session",
-]
-
-[[package]]
 name = "ohmic-results"
 version = "0.1.0"
 dependencies = [
@@ -1360,6 +1347,17 @@ dependencies = [
  "ohmic-results",
  "ohmic-session",
  "termite-tui",
+]
+
+[[package]]
+name = "ohmic-veriloga"
+version = "0.1.0"
+dependencies = [
+ "num-complex",
+ "ohmic-base",
+ "ohmic-device",
+ "ohmic-models",
+ "proptest",
 ]
 
 [[package]]

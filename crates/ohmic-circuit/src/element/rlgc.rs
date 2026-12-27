@@ -25,6 +25,10 @@ impl Symmetric {
         (cells.len() == count(size)).then(|| Self { size, cells: cells.to_vec() })
     }
 
+    pub(super) const fn size(&self) -> usize {
+        self.size
+    }
+
     pub(super) fn is_zero(&self) -> bool {
         self.cells.iter().all(|&cell| cell == 0.0)
     }
@@ -47,6 +51,10 @@ impl Symmetric {
         self.cells.iter_mut().for_each(|cell| *cell += value);
     }
 
+    pub(super) fn scale(&mut self, factor: f64) {
+        self.cells.iter_mut().for_each(|cell| *cell *= factor);
+    }
+
     /// The upper triangle, row by row, as `cpl` has it.
     fn upper(&self) -> Vec<f64> {
         let rows = 0..self.size;
@@ -54,13 +62,19 @@ impl Symmetric {
     }
 }
 
-/// The four matrices per unit of length.
+/// The matrices per unit of length.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Rlgc {
     pub(super) resistance: Symmetric,
     pub(super) inductance: Symmetric,
     pub(super) conductance: Symmetric,
     pub(super) capacitance: Symmetric,
+    /// `rs`, in ohms per square root of a hertz.
+    pub(super) skin: Symmetric,
+    /// `gd`, in siemens per hertz.
+    pub(super) leak: Symmetric,
+    /// `fgd`, the frequency in hertz up to which `gd` counts, or zero.
+    pub(super) cutoff: f64,
 }
 
 impl Rlgc {
@@ -70,7 +84,10 @@ impl Rlgc {
             resistance: zero.clone(),
             inductance: zero.clone(),
             conductance: zero.clone(),
-            capacitance: zero,
+            capacitance: zero.clone(),
+            skin: zero.clone(),
+            leak: zero,
+            cutoff: 0.0,
         }
     }
 
@@ -84,6 +101,14 @@ impl Rlgc {
             ("c", &self.capacitance),
         ] {
             params.set(name, ParamValue::List(matrix.upper()));
+        }
+        for (name, matrix) in [("rs", &self.skin), ("gd", &self.leak)] {
+            if !matrix.is_zero() {
+                params.set(name, ParamValue::List(matrix.upper()));
+            }
+        }
+        if self.cutoff != 0.0 {
+            params.set("fgd", ParamValue::Number(self.cutoff));
         }
         ModelCard { name: name.to_owned(), kind: "cpl".to_owned(), params, bin: None }
     }

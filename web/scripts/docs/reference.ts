@@ -11,7 +11,6 @@ import {
   WITHOUT_EFFECT,
 } from "../../src/editor/reference/commands.ts";
 import {
-  COMPILED_ELEMENT,
   type ElementReference,
   ELEMENTS,
   SOURCE_WORDS,
@@ -71,13 +70,13 @@ const GUIDE: Record<string, string> = {
   ".subckt": "netlist.md#definitions",
   ".model": "netlist.md#models",
   ".control": "scripts.md",
-  ".osdi": "compiled-models.md",
+  ".hdl": "verilog-a.md",
   t: "netlist.md#transmission-lines",
   o: "netlist.md#transmission-lines",
   u: "netlist.md#transmission-lines",
   m: "netlist.md#bsim3-and-bsim4",
   a: "mixed-signal.md",
-  n: "compiled-models.md",
+  n: "verilog-a.md",
   nmos: "netlist.md#mos-levels-1-to-3-and-9",
   "nmos 6": "netlist.md#mos-level-6",
   "npn 4": "netlist.md#vbic",
@@ -162,7 +161,7 @@ function elementSection(element: ElementReference): string {
 }
 
 function elements(): string {
-  const all = [...ELEMENTS, COMPILED_ELEMENT].sort((a, b) => a.letter.localeCompare(b.letter));
+  const all = [...ELEMENTS].sort((a, b) => a.letter.localeCompare(b.letter));
   const rows = all.map(({ letter, title }) => [`**${letter.toUpperCase()}**`, `[${title}](#${slug(title)})`]);
   return page(
     "# Elements",

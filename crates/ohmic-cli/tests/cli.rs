@@ -101,6 +101,9 @@ fn examples_give_the_results_they_state() {
         ("line_reflections", "delay", 1e-9, 1e-5),
         ("crosstalk", "near_end", 25.126e-3, 1e-3),
         ("crosstalk", "far_end", -112.753e-3, 1e-3),
+        // -12.36 dB for small losses. The impedance is not quite 50 ohms.
+        ("lossy_trace", "loss_5g", -12.4498, 1e-3),
+        ("lossy_trace", "one_bit", 0.2417, 3e-3),
         // The first terms of the series for an open line, and 1 / cosh.
         ("rc_line", "t50", 378.748e-12, 5e-4),
         ("rc_line", "t90", 1.031_105e-9, 5e-4),
@@ -167,6 +170,9 @@ fn examples_of_transistor_models_give_the_results_they_state() {
         ("quasi_saturation", "epi_low", 16.4845e-3, 1e-5),
         ("quasi_saturation", "plain_high", 95.3471e-3, 1e-5),
         ("quasi_saturation", "epi_high", 66.8483e-3, 1e-5),
+        // By hand: (2000 V - v) / 2 ohm = 1 mA ((v - 0.05 i) / 430 V)^30.
+        ("varistor", "clamp", 704.114, 1e-4),
+        ("varistor", "through", -647.943, 1e-5),
         // 0.5^1.2, and ngspice: 609.731 ps and 620.338 ps.
         ("power_law_inverter", "share", 0.435_275, 1e-5),
         ("power_law_inverter", "tphl", 609.731e-12, 1e-4),

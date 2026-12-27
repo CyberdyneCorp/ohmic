@@ -39,7 +39,15 @@ fn amplitude(table: &Table, name: &str, row: usize) -> Complex64 {
 #[test]
 fn tones_have_the_small_signal_response() {
     let source = "V1 in x dc 0.5 ac 1 sin(0.5 1 130meg)\nV2 x 0 sin(0 1 170meg)\n";
-    let circuit = format!("{source}{ENDS}{LINES}");
+    let growing = LINES.replace("cpl r=9", "cpl rs=2m 0 9m gd=2p -1p 9p r=9");
+    assert_ne!(growing, LINES);
+    for lines in [LINES, &growing] {
+        assert_tones(&format!("{source}{ENDS}{lines}"));
+    }
+}
+
+#[track_caller]
+fn assert_tones(circuit: &str) {
     let found = run(&format!("{circuit}.hb 130meg 2 f2=170meg harmonics2=2")).unwrap();
     let rest = run(&format!("{circuit}.op")).unwrap();
     let frequencies = column(&found[0], "frequency");

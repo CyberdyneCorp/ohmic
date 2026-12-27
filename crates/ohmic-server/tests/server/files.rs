@@ -82,8 +82,7 @@ fn no_statement_reaches_a_file_outside() {
         ".lib '@' tt",
         "A1 [d] src\n.model src d_source(input_file='@')\nA2 [d] [x] dac\n\
          .model dac dac_bridge\nR2 x 0 1",
-        ".osdi '@'",
-        ".pre_osdi '@'",
+        ".hdl '@'",
     ];
     for server in [Running::new(), with_library(&disk.library())] {
         for name in names {

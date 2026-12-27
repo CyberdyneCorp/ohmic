@@ -6,11 +6,12 @@ use ohmic_base::{SimError, SimResult};
 use ohmic_device::{Circuit, DcSweep, UnknownKind};
 use ohmic_results::{Quantity, Run, Variable, outer_sweep_name};
 
-use crate::evaluate::Solution;
+use crate::evaluate::{Conditions, Solution};
 use crate::mixed;
 use crate::newton::{Newton, Problem, Start, is_recoverable};
 use crate::op::Search;
 use crate::output::{self, RowWriter};
+use crate::remarks::Listener;
 use crate::thermostat;
 
 /// Zero degrees Celsius in kelvin.
@@ -222,6 +223,7 @@ pub(crate) fn run(
     let mut indices = vec![0; axes.len()];
     let mut near: Option<Solution> = None;
     let mut trail = Trail::default();
+    let mut listener = Listener::default();
     let mut done = 0.0;
     let everything = axes.len();
     set(&mut circuit, &axes, &indices, everything, recompile)?;
@@ -236,6 +238,10 @@ pub(crate) fn run(
         writer.real(run, point, &solution.x)?;
         done += 1.0;
         writer.progress(run, done / total);
+        let conditions = Conditions::new(&circuit, false);
+        if listener.hear(&circuit, &conditions, &solution, run.observer)?.end {
+            break;
+        }
 
         let Some(changed) = advance(&mut indices, &axes) else { break };
         set(&mut circuit, &axes, &indices, changed + 1, recompile)?;
@@ -300,7 +306,8 @@ fn solve_point(
     trail: &Trail,
     run: &mut Run<'_>,
 ) -> SimResult<Solution> {
-    let search = Search::new(circuit, false, run.cancel);
+    let mut search = Search::new(circuit, false, run.cancel);
+    search.hears = false;
     if let Some(near) = near {
         let problem = Problem::at_rest(search.conditions, &[]);
         let mut guess = near.clone();

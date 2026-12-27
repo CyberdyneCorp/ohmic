@@ -52,7 +52,7 @@ needs neither when it has no spaces: `r=rs*(l+dl)/w`, `r=max(a,b)*2`.
 
 | Function | Value |
 | --- | --- |
-| `agauss(nominal, variation, sigma)` | Gaussian with a deviation of `variation/sigma` |
+| `agauss(nominal, variation, sigma)` | Gaussian with a deviation of `variation/sigma`. With a `sigma` of zero always the nominal value |
 | `gauss(nominal, variation, sigma)` | The same, with the variation relative to the nominal value |
 | `aunif(nominal, variation)` | Even between `nominal-variation` and `nominal+variation` |
 | `unif(nominal, variation)` | The same, with the variation relative to the nominal value |
@@ -80,7 +80,7 @@ They work in every expression: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
 | `.if (cond)` ... `.elseif (cond)` ... `.else` ... `.endif` | Conditional lines. A branch not taken has no effect at all. In a condition `=` means `==` |
 | `.include file` | Inserts a file. Relative paths start at the file that contains the line |
 | `.lib file section` | Inserts the part of a file from `.lib section` to `.endl` |
-| `.osdi file ...` | Loads [compiled Verilog-A models](compiled-models.md), in a build that can |
+| `.hdl file [define=NAME=value ...]` | Reads [models in Verilog-A](verilog-a.md) |
 | `.global node ...` | Nodes that are the same inside every subcircuit |
 
 A node or element inside a subcircuit is named by its path: node `out` of `X1` is `x1.out`.
@@ -131,7 +131,7 @@ lists the parameters of each.
 | Lossy transmission line, simple form | `Y1 a b c d model [len=]` |
 | RC line in sections | `U1 a b common model l= [n=]` |
 | Digital device, bridge or code model | `A1 ports model`; see [digital parts](mixed-signal.md) |
-| Compiled Verilog-A model | `N1 nodes model [name=value ...]` |
+| Model in Verilog-A | `N1 nodes model [name=value ...]` |
 | Subcircuit | `X1 nodes name [parameter=value]` |
 
 Expressions of sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time`, `temper` and [`hertz`](#sources-over-frequency).
@@ -428,9 +428,9 @@ inductors of `z0 td`.
 - **`T`** has no losses. Its delay is `td`, or that of `nl` wavelengths at the frequency `f`; `nl` is 0.25 by default.
 - **`O`** takes `r`, `l`, `g` and `c` per length and the length `len` from a model `ltra`, in any unit of length. It
   needs `c` with `l`, `r` or both, or `r` and `g` alone; `g` can join any of these. It is the exact solution for
-  constant losses, without sections. Losses that grow with the frequency are not modelled. Its losses have thermal noise.
+  constant losses, without sections. For losses that grow with the frequency take `Y`. Its losses have thermal noise.
 - **`Y`** is the same line as `O` with other names: a model `txl` with `r`, `l`, `g`, `c` and `length`, which `len` on the
-  element replaces.
+  element replaces. It can also have [losses that grow](#losses-that-grow-with-the-frequency).
 - **`P`** has any number of conductors, first those at one end and the node through which their currents return,
   then the same at the other end. The model `cpl` holds symmetric matrices, each from its diagonal to the right, row by row:
   `r11 r12 ... r22 ...`, so three numbers for two conductors and six for three. In `c` and `g` the numbers between two conductors are
@@ -452,6 +452,47 @@ pairs, without losses, for equal wires in one material, and for `r` and `c` alon
 and `.op` use up to 64 equal sections, as many as `reltol` asks for. Results do not show the voltages between them.
 A warning tells when 64 are too few, and how large the error can be; badly matched ends make it a few times larger. `.ac`, `.noise`, `.sp` and `.hb` are exact for every line.
 A `P` has at most 64 conductors. The time to load it grows with their cube: about 6 s for 32.
+
+#### Losses that grow with the frequency
+
+```spice deck
+Skin effect and losses of the dielectric
+V1 in 0 pwl(0 0 1n 0 1.05n 1) ac 1
+R1 in a 50
+Y1 a 0 b 0 trace len=0.3
+R2 b 0 50
+.model trace txl r=5 l=333n c=133p rs=1m gd=16.7p length=1
+.tran 10p 6n
+.end
+```
+
+The models `txl` and `cpl` have three parameters that ngspice does not know. With `f` in hertz, a line has per length
+
+- `r + rs sqrt(f)` as its resistance, for the skin effect. `rs` is in ohms per root of hertz.
+- `g + gd f / sqrt(1 + (f / fgd)^2)` as its conductance, for the losses of a dielectric. `gd` is in siemens per hertz. A loss
+  tangent of 0.02 is `gd = 0.02 * 2 pi * c`. `fgd` is 1e13 Hz by default, so that `gd f` is right to 1e-4 up to 100 GHz.
+  Other values are from 1e-30 to 1e30.
+
+In `cpl` both `rs` and `gd` are matrices like `r` and `g`, and `fgd` is one number. Lines with `rs` or `gd` need `l` and `c`.
+
+A line cannot answer before it is asked, so a loss that changes with the frequency brings a reactance with it:
+
+- **`rs`** adds the impedance `rs sqrt(f) (1 + j)`, which is `rs sqrt(s / pi)`. The internal inductance `rs / (2 pi sqrt(f))` comes on
+  top of `l`, which is the inductance at high frequencies.
+- **`gd`** makes the capacitance fall by `gd * 0.233` for every decade of the frequency below `fgd`: by 2.9 % of `c` for a loss tangent
+  of 0.02. `c` is the value at **1 GHz**. The manuals leave open where it holds. If yours was measured at another
+  frequency `f0`, add `gd * 0.233 * log10(f0 / 1e9)`.
+  The law is a sum of relaxations with rates up to `2 pi fgd`, close to that of Djordjevic, Biljic, Likar-Smiljanic and Sarkar
+  (IEEE Trans. EMC 43, 2001), and its real part is exactly that above.
+
+All analyses use this one law. A constant capacitance beside `gd f`, as in the formula of the HSPICE manual, would let a pulse arrive before its time, and
+`.ac` and `.tran` would not agree. The difference is small: over 1 to 10 GHz the delay shrinks by 1.5 % for a loss tangent of 0.02. If `gd` is so large that
+no capacitance remains at `fgd`, that is an error; with the usual `fgd` this happens at a loss tangent of about 0.16. A smaller `fgd` allows more.
+
+The skin effect forgets slowly: what is left of a change falls like `1 / sqrt(t)`. A `.tran` therefore comes close to a periodic state only after
+many periods, where `.hb` finds it at once.
+
+Both losses have thermal noise. See [accuracy](accuracy.md#transmission-lines) for what was measured.
 
 ### VBIC
 

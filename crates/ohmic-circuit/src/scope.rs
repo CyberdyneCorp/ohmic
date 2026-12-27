@@ -13,8 +13,8 @@ use ohmic_base::{Diagnostic, Random, Span, Unknown};
 use ohmic_device::{ModelCard, Options, SizeBin};
 use ohmic_syntax::code as syntax;
 use ohmic_syntax::{
-    Command, Dialect, Environment, Expr, Function, Subcircuit, Symbol, TransferFunction, Value,
-    Word,
+    Command, Dialect, Environment, Expr, Function, GrowingLoss, Subcircuit, Symbol,
+    TransferFunction, Value, Word,
 };
 
 use crate::changes::Changes;
@@ -365,6 +365,13 @@ impl Scopes {
     ) -> Option<TransferFunction> {
         self.prepare(scope, expr);
         self.with_constants(scope, expr, |expr, constants| expr.transfer_function(constants))
+    }
+
+    /// Evaluates a loss of a line that depends on `s`. `None` means that the reason
+    /// why it is not supported was reported.
+    pub(crate) fn growing_loss(&mut self, scope: ScopeId, expr: &Expr) -> Option<GrowingLoss> {
+        self.prepare(scope, expr);
+        self.with_constants(scope, expr, |expr, constants| expr.growing_loss(constants))
     }
 
     /// Whether `expr` depends on voltages, currents or time, itself or through

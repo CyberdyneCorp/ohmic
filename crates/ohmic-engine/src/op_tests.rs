@@ -1,3 +1,5 @@
+use std::sync::{Arc, Mutex};
+
 use ohmic_base::MatrixSlot;
 use ohmic_device::{Batch, CircuitLayout, DeviceModel, EvalContext, Layout, Options, Stamps};
 
@@ -127,4 +129,49 @@ fn a_junction_runs_away_only_where_its_cool_state_ends() {
     assert!((heated(60.0, None) - 85.8142).abs() < 0.001, "{}", heated(60.0, None));
     assert!((heated(80.0, None) - 605.0).abs() < 0.1, "{}", heated(80.0, None));
     assert!((heated(60.0, Some(600.0)) - 585.0).abs() < 0.1, "a guess selects the hot state");
+}
+
+/// A current of 1 mA into 1 megohm, by a device without limits of its own. It remembers
+/// at which voltages it was evaluated.
+#[derive(Clone)]
+struct Unlimited {
+    node: Unknown,
+    slot: MatrixSlot,
+    seen: Arc<Mutex<Vec<f64>>>,
+}
+
+impl DeviceModel for Unlimited {
+    fn name(&self) -> &str {
+        "unlimited"
+    }
+    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        let voltage = cx.at(self.node);
+        self.seen.lock().unwrap().push(voltage);
+        out.add_f(self.node, 1e-6 * voltage - 1e-3);
+        out.add_g(self.slot, 1e-6);
+    }
+    fn is_unlimited(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn voltages_grow_slowly_where_devices_have_no_limits() {
+    let mut layout = CircuitLayout::new();
+    let node = layout.node("a");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let device = Unlimited { node, slot: layout.entry(node, node), seen: Arc::clone(&seen) };
+    let circuit = Circuit {
+        topology: layout.finish(),
+        batches: vec![Box::new(Batch(vec![device]))],
+        ..circuit()
+    };
+    let cancel = CancelToken::default();
+    let search = Search::new(&circuit, false, &cancel);
+    let mut newton = Newton::new(&circuit).unwrap();
+    let problem = Problem::at_rest(search.conditions, &[]);
+    let found = search.solve_cold(&mut newton, &problem, circuit.options.itl1).unwrap();
+    assert!((found.solution.x[node.index()] - 1000.0).abs() < 1e-6);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen[..8], [0.0, 10.0, 20.0, 40.0, 80.0, 160.0, 320.0, 640.0]);
 }

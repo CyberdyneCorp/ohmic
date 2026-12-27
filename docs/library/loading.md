@@ -95,7 +95,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Files from memory
 
-`.include` and `.lib` read files. By default these are any files that your program may read. An implementation of `NetlistFiles`
+`.include`, `.lib` and `.hdl` read files. By default these are any files that your program may read. An implementation of `NetlistFiles`
 replaces the file system, for example with texts that came over a network or are built into the program:
 
 ```rust
@@ -121,11 +121,6 @@ impl NetlistFiles for Memory {
     fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
         let text = self.0.get(path).ok_or(Error::new(ErrorKind::NotFound, "no such file"))?;
         Ok(text.clone().into_bytes())
-    }
-
-    // `.osdi` would load machine code.
-    fn allows_compiled_models(&self) -> bool {
-        false
     }
 }
 
@@ -167,9 +162,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 For a netlist that you do not trust, use a `LoadContext` with all of these:
 
-- `files` of your own, as above, that refuse compiled models.
-- `limits` for the numbers of statements, elements, includes and `.step` values, and for how much code models read again
-  from the same files. They bound what loading costs, not how long a simulation takes.
+- `files` of your own, as above.
+- `limits` for the numbers of statements, elements, includes and `.step` values, for how much code models read again from
+  the same files, and for models in Verilog-A in `models`. They bound what loading costs, not how long a simulation takes.
 - A copy of a `CancelToken` in `cancel`, which ends loading when it takes too long. Another one ends the
   [simulation](running.md#stop-a-simulation).
 

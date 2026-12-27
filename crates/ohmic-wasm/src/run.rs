@@ -4,7 +4,7 @@ use ohmic_base::{
     CancelToken, Diagnostic, Severity, SimError, SimResult, SimWarning, SourceId, Span,
 };
 use ohmic_device::AnalysisSpec;
-use ohmic_results::{Observer, Progress, Run, Table, Warnings};
+use ohmic_results::{Notes, Observer, Progress, Run, Table};
 use ohmic_session::{Save, Session, SourceFile, Variation};
 
 use crate::compile::{Compiled, Plan, Request, compile};
@@ -131,6 +131,7 @@ impl Runner<'_> {
             measurements: Vec::new(),
             fourier: Vec::new(),
             diagnostics: Vec::new(),
+            texts: Vec::new(),
             error: None,
         })
     }
@@ -156,7 +157,7 @@ impl Runner<'_> {
             analysis,
             fraction: 0.0,
             reported: f64::MIN,
-            warnings: Warnings::default(),
+            notes: Notes::default(),
         };
         let result = check_points(spec, self.analysis_points).and_then(|()| {
             let cancel = CancelToken::default();
@@ -167,7 +168,8 @@ impl Runner<'_> {
             return result;
         }
         let (measurements, malformed) = session.measure(&tables);
-        let doubts = watcher.warnings.0.iter().map(|found| warning(DOUBTFUL, found.to_string()));
+        let doubts =
+            watcher.notes.warnings.0.iter().map(|found| warning(DOUBTFUL, found.to_string()));
         let diagnostics = doubts.chain(messages(&malformed, sources)).collect();
         let complete = tables.iter().filter(|table: &&Table| table.complete);
         let fourier = complete.flat_map(|table| session.fourier(table));
@@ -177,23 +179,25 @@ impl Runner<'_> {
             measurements: measurements.into_iter().map(Into::into).collect(),
             fourier: fourier.map(Into::into).collect(),
             diagnostics,
+            texts: watcher.notes.texts,
             error: result.err().as_ref().map(SimError::to_string),
         })
     }
 }
 
-/// Passes progress on, but not at every step, and keeps the warnings.
+/// Passes progress on, but not at every step, and keeps the warnings and texts.
 struct Watcher<'a> {
     host: &'a dyn Host,
     point: usize,
     analysis: usize,
     fraction: f64,
     reported: f64,
-    warnings: Warnings,
+    notes: Notes,
 }
 
 impl Observer for Watcher<'_> {
     fn progress(&mut self, progress: &Progress) {
+        self.notes.progress(progress);
         let mut fallback = None;
         match progress {
             Progress::Fraction(fraction) => self.fraction = *fraction,
@@ -211,6 +215,6 @@ impl Observer for Watcher<'_> {
     }
 
     fn warning(&mut self, warning: &SimWarning) {
-        self.warnings.warning(warning);
+        self.notes.warning(warning);
     }
 }

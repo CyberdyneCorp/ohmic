@@ -18,7 +18,7 @@ npm --prefix web run wasm
 ls web/src/wasm
 ```
 
-Copy two of these files next to your page: `ohmic_wasm.js` and `ohmic_wasm_bg.wasm`. The second one has 3.8 MB, or 1.5 MB when your
+Copy two of these files next to your page: `ohmic_wasm.js` and `ohmic_wasm_bg.wasm`. The second one has 4.5 MB, or 1.8 MB when your
 server compresses it with gzip.
 
 ## Functions
@@ -147,7 +147,7 @@ Each event is an object with a `type`:
 | `table` | A table begins: its number, name and `variables` |
 | `rows` | More rows of a table. Each column has `real` and, for complex results, `imaginary`, both a `Float64Array` |
 | `table-end` | A table ends. After an error `complete` is false |
-| `analysis-end` | `measurements` of `.meas`, results of `.four`, warnings and the `error`, if any |
+| `analysis-end` | `measurements` of `.meas`, results of `.four`, warnings, `texts` that models in Verilog-A wrote, and the `error`, if any |
 | `finished` | The end |
 
 All members are in [`web/src/contracts/events.ts`](../../web/src/contracts/events.ts), which has types for TypeScript. The types that come with
@@ -200,7 +200,8 @@ On a computer of your own, the [program](other-languages.md) is the better choic
 
 - **One thread.** The points of a sweep run one after the other.
 - **No stop button** inside the module. End the worker, as the page above does. What it computed until then has already arrived.
-- **No scripts and no compiled models.** `.control` and `.osdi` are errors. Files are only those of the request.
+- **No scripts.** `.control` is an error. Files for `.include`, `.lib` and `.hdl` are only those of the request.
+- **Models in Verilog-A** need at most 1,000,000 values, all kinds of devices together.
 - **Memory.** The module has at most the 4 GB that WebAssembly can address, and a phone may give it less. So a request has limits, which `limits` can change:
 
 | Member of `limits` | Default | Counts |

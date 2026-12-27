@@ -131,7 +131,11 @@ const TOGETHER: Record<string, Together[]> = {
   ...{ vdmos: POWER_MOSFET, vdmosn: POWER_MOSFET, vdmosp: POWER_MOSFET },
   ...{ nmos: MOSFET, pmos: MOSFET, d: DIODE, npn: BIPOLAR, pnp: BIPOLAR },
 };
+const PART = `\`include "disciplines.vams"
+module part(p, n); inout p, n; electrical p, n; analog I(p, n) <+ V(p, n); endmodule
+`;
 const FILES = {
+  "part.va": PART,
   ...{ "x.txt": "0 0s\n", "states.txt": "0 0s 0 -> 0\n 1 -> 0\n", "wave.txt": "0 0\n1 1\n" },
   ...{ "grid.txt": "2 2 0 1 0 1 1 2 3 4", "cube.txt": "2 2 2 0 1 0 1 0 1 1 2 3 4 5 6 7 8" },
 };
@@ -169,9 +173,11 @@ test.each(ELEMENTS.filter(({ parameters }) => parameters.length > 0))(
       m: "M2 a a 0 0 x",
       ...{ t: "T2 a 0 b 0 z0=50 td=1n", o: "O2 a 0 b 0 x", u: "U2 a b 0 x l=1" },
       ...{ y: "Y2 a 0 b 0 x", p: "P2 a b 0 c d 0 x" },
+      n: ".hdl part.va\nN2 a 0 x",
     };
     const type = {
       ...{ d: "d", q: "npn", j: "njf", z: "nmf", m: "nmos", o: "ltra(r=1 c=1p len=1)", u: "urc" },
+      n: "part",
       ...{ y: "txl(r=1 c=1p length=1)", p: "cpl(r=1 0 1 c=1p 0 1p length=1)" },
     }[letter];
     const model = type ? [`.model x ${type}`] : [];

@@ -203,3 +203,61 @@ fn a_waveform_with_countless_corners_can_be_stopped() {
     let status = server.finish(&server.submit(&json!({ "netlist": netlist })));
     assert!(["done", "failed"].contains(&status["state"].as_str().unwrap()), "{status}");
 }
+
+/// A netlist with a device whose model has this body. The model stands in `m.va`.
+fn with_model(body: &str) -> serde_json::Value {
+    let model = format!(
+        "`include \"disciplines.vams\"\nmodule own(p, n);\ninout p, n;\nelectrical p, n;\n\
+         real x, y;\ninteger i, j, k;\n{body}\nendmodule\n"
+    );
+    let netlist = "t\n.hdl m.va\n.model m own\nN1 a 0 m\nI1 0 a 1m\n.op\n.end\n";
+    json!({ "netlist": netlist, "files": { "m.va": model } })
+}
+
+#[test]
+fn a_model_in_verilog_a_runs_and_its_texts_come_with_the_job() {
+    let server = Running::new();
+    let body = "analog begin I(p, n) <+ V(p, n) / 1k; $strobe(\"%g V\", V(p, n)); end";
+    let status = server.finish(&server.submit(&with_model(body)));
+    assert_eq!(status["state"], "done", "{status}");
+    assert_eq!(status["texts"], json!(["1 V"]));
+}
+
+#[test]
+fn a_model_with_endless_work_does_not_hold_the_server() {
+    let nested = "for (i = 0; i < 1000000; i = i + 1) for (j = 0; j < 1000000; j = j + 1)";
+    let functions: String = (1..40)
+        .map(|at| {
+            format!(
+                "analog function real f{at}; input a; real a; f{at} = f{0}(a) * f{0}(a + 1);\n\
+                 endfunction\n",
+                at - 1
+            )
+        })
+        .collect();
+    let first = "analog function real f0; input a; real a; f0 = sin(a);\nendfunction\n";
+    let bodies = [
+        format!("analog begin {nested} x = x + 1; I(p, n) <+ x; end"),
+        format!("analog begin {nested} x = x + sin(V(p, n) + j); I(p, n) <+ x; end"),
+        "analog begin while (1) x = x + 1; I(p, n) <+ x; end".to_owned(),
+        "analog begin repeat (2000000000) x = x + 1; I(p, n) <+ x; end".to_owned(),
+        format!("{first}{functions}analog I(p, n) <+ f39(V(p, n));"),
+        "real big[0:100000000]; analog I(p, n) <+ big[0];".to_owned(),
+    ];
+    let server = Running::new();
+    for body in &bodies {
+        let status = server.finish(&server.submit(&with_model(body)));
+        assert_eq!(status["state"], "invalid", "{body}: {status}");
+    }
+}
+
+#[test]
+fn a_loop_that_ends_at_no_voltage_is_stopped() {
+    let server = Running::limited(|limits| limits.run_time = Duration::from_millis(500));
+    let body = "analog begin x = 0; while (V(p, n) < 1e9) x = x + 1; I(p, n) <+ x; end";
+    let start = Instant::now();
+    let status = server.finish(&server.submit(&with_model(body)));
+    assert_eq!(status["state"], "failed", "{status}");
+    assert!(status["error"].as_str().unwrap().contains("longer"), "{status}");
+    assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
+}

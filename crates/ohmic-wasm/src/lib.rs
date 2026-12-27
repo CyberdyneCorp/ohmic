@@ -10,8 +10,8 @@
 //! the module `browser`, which exists for WebAssembly alone, knows JavaScript.
 //!
 //! A netlist in a page may come from a link, so it is not trusted: it includes
-//! only files that came with the [`Request`], runs no scripts, loads no
-//! compiled models, and [`Limits`] bound its size.
+//! only files that came with the [`Request`], runs no scripts,
+//! and [`Limits`] bound its size.
 
 #[cfg(target_family = "wasm")]
 mod browser;

@@ -46,7 +46,7 @@ use ohmic_event::{CodeInstance, LineInstance, LineLaw, Primitives, Surroundings}
 use ohmic_syntax::{Tree, parse_blocks};
 
 pub use changes::Changes;
-pub use context::{LoadContext, LoadLimits, NetlistFiles};
+pub use context::{LoadContext, LoadLimits, ModelCache, ModelLimits, NetlistFiles};
 use draws::Seed;
 use elaborate::{Elaborator, ElementInfo};
 pub use outline::{MainElement, Outline, outline};
@@ -242,7 +242,7 @@ fn elaborate(
     if misplaced {
         return Err(reports);
     }
-    let outside = OutsideModels::open(&sources.libraries, &sources.context, &mut reports);
+    let outside = OutsideModels::new(&sources.libraries, &mut reports);
     let mut elaborator = Elaborator::new(reports, incomplete);
     elaborator.scopes.changes = changes.clone();
     elaborator.scopes.seed = Seed::of_script(changes);
@@ -254,17 +254,22 @@ fn elaborate(
     Ok((elaborator, parameters))
 }
 
+/// Whether there are elements and no errors.
+fn is_complete(elaborator: &mut Elaborator) -> bool {
+    if elaborator.elements.is_empty() && !elaborator.scopes.reports.has_errors() {
+        let start = Span::new(SourceId(0), 0, 0);
+        elaborator.scopes.error(code::EMPTY_CIRCUIT, "the netlist has no elements", start);
+    }
+    !elaborator.scopes.reports.has_errors()
+}
+
 /// Hands the elements to the device models, unless there were errors.
 fn build(
     elaborator: &mut Elaborator,
     sources: &source::Sources,
     parameters: HashMap<String, f64>,
 ) -> Option<Deck> {
-    if elaborator.elements.is_empty() && !elaborator.scopes.reports.has_errors() {
-        let start = Span::new(SourceId(0), 0, 0);
-        elaborator.scopes.error(code::EMPTY_CIRCUIT, "the netlist has no elements", start);
-    }
-    if elaborator.scopes.reports.has_errors() {
+    if !is_complete(elaborator) {
         return None;
     }
     let drafts = std::mem::take(&mut elaborator.drafts);
@@ -278,7 +283,9 @@ fn build(
     let options = elaborator.options.clone();
     let mut warnings = Vec::new();
     let outside = elaborator.scopes.outside.clone();
-    let mut batches = match outside.build(&specs, &options, &mut layout, &mut warnings) {
+    let mut allowance = elaborator.scopes.context.allowance();
+    let built = outside.build(&specs, &options, &mut layout, &mut allowance, &mut warnings);
+    let mut batches = match built {
         Ok(batches) => {
             warn(elaborator, &warnings);
             batches
@@ -291,6 +298,7 @@ fn build(
     let events = build_code_models(elaborator, sources, &specs, &mut layout, &mut batches)?;
     let requests = std::mem::take(&mut elaborator.requests);
     let topology = layout.finish();
+    let context = &elaborator.scopes.context;
     let detached = detach::Source {
         specs: &specs,
         main: &main,
@@ -300,8 +308,8 @@ fn build(
         options: &options,
         outside: &outside,
         topology: &topology,
+        context,
     };
-    let context = &elaborator.scopes.context;
     let detached = context.terminal_currents.then(|| detach::detach(&detached)).flatten();
     let circuit = Circuit {
         title: requests.title.unwrap_or_else(|| sources.title.clone()),
@@ -538,28 +546,38 @@ fn warn(elaborator: &mut Elaborator, warnings: &[BuildWarning]) {
 }
 
 /// Reports the errors of the device models at the elements they name. The
-/// models stop at the first one, so each element is tried alone. A mistake in a
-/// model is reported only at the first element that uses it.
+/// models stop at the first one, so each element is tried alone, as long as all of them
+/// together take no more work than a circuit may. A mistake in a model is reported only
+/// at the first element that uses it.
 fn reject(elaborator: &mut Elaborator, specs: &[ElementSpec], first: &SimError) {
     let mut layout = std::mem::take(&mut elaborator.layout);
     let outside = elaborator.scopes.outside.clone();
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
+    let mut allowance = elaborator.scopes.context.allowance();
     for spec in specs {
+        if elaborator.scopes.is_stopped() {
+            return;
+        }
         let one = std::slice::from_ref(spec);
-        let result = outside.build(one, &elaborator.options, &mut layout, &mut warnings);
+        let options = &elaborator.options;
+        let result = outside.build(one, options, &mut layout, &mut allowance, &mut warnings);
         errors.extend(result.err());
+        if allowance.values == 0 {
+            break;
+        }
     }
     report_devices(elaborator, errors, first);
     warn(elaborator, &warnings);
 }
 
-/// Reports errors at the elements they name, and equal ones only once. When
-/// none of them names an element, reports `first`.
+/// Reports errors at the elements they name, and equal ones only once. Without any, an
+/// element is wrong only together with others, and `first` tells which.
 fn report_devices(elaborator: &mut Elaborator, errors: Vec<SimError>, first: &SimError) {
     let mut seen = HashSet::new();
-    for error in errors {
-        let SimError::Device { instance, message } = &error else { continue };
+    let joint = errors.is_empty().then_some(first);
+    for error in errors.iter().chain(joint) {
+        let SimError::Device { instance, message } = error else { continue };
         if let Some(element) = elaborator.elements.get(instance)
             && seen.insert(message.clone())
         {
@@ -575,3 +593,4 @@ fn report_devices(elaborator: &mut Elaborator, errors: Vec<SimError>, first: &Si
 
 #[cfg(test)]
 mod tests;
+mod verilog;

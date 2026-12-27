@@ -3,7 +3,7 @@
 use num_complex::Complex64;
 use ohmic_base::{MatrixSlot, SimResult, StateSlot, Unknown};
 
-use crate::{ChargeSlot, Options};
+use crate::{ChargeSlot, Options, Remark};
 
 /// Everything a device may read during an evaluation.
 #[derive(Clone, Copy, Debug)]
@@ -320,6 +320,12 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
         false
     }
 
+    /// Whether the device has steep curves and evaluates them at any voltage, without a
+    /// limit of its own. The engine then takes smaller steps on the way to a solution.
+    fn is_unlimited(&self) -> bool {
+        false
+    }
+
     /// Whether, besides being linear, `f` and `q` are zero when all unknowns
     /// are, and never depend on time. This is so for anything but a source,
     /// and lets a transient analysis evaluate the device only once.
@@ -426,6 +432,10 @@ pub trait DeviceBatch: Send + Sync {
     fn is_proportional(&self) -> bool {
         false
     }
+    /// Whether this holds for some device; see [`DeviceModel::is_unlimited`].
+    fn is_unlimited(&self) -> bool {
+        false
+    }
     /// Evaluates devices with [`DeviceModel::controlled_slots`] one after the
     /// other. After each one, `take` gets these slots and has to set them back
     /// to zero. Returns false when the batch has no such devices.
@@ -492,6 +502,14 @@ pub trait DeviceBatch: Send + Sync {
     fn junctions(&self) -> Vec<(Unknown, f64)> {
         Vec::new()
     }
+    /// What devices say at the finished point in `cx`, which `is_first` in its analysis
+    /// or not. Every point of an operating point analysis, a sweep or a transient
+    /// analysis is asked once, in order.
+    fn remarks(&self, _cx: &EvalContext<'_>, _is_first: bool, _out: &mut Vec<Remark>) {}
+    /// Whether [`remarks`](Self::remarks) can ever add anything.
+    fn has_remarks(&self) -> bool {
+        false
+    }
     /// See [`DeviceModel::query`].
     fn query(&self, instance: &str, name: &str, cx: &EvalContext<'_>) -> Option<f64>;
     /// Copies the batch, so that sweeps can run on several threads.
@@ -519,6 +537,10 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
 
     fn is_linear(&self) -> bool {
         self.0.iter().all(DeviceModel::is_linear)
+    }
+
+    fn is_unlimited(&self) -> bool {
+        self.0.iter().any(DeviceModel::is_unlimited)
     }
 
     fn is_proportional(&self) -> bool {

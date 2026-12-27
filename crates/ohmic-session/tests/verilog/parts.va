@@ -1,0 +1,99 @@
+// The simplest devices, with the equations of the built-in ones.
+`include "constants.vams"
+`include "disciplines.vams"
+
+module va_resistor(p, n);
+    inout p, n;
+    electrical p, n;
+    parameter real r = 1k from (0:inf);
+    parameter real tc1 = 0;
+    parameter real tnom = 27;
+    (* desc = "Dissipated power", units = "W", multiplicity = "multiply" *) real power;
+    real g;
+    analog begin
+        g = 1 / (r * (1 + tc1 * ($temperature - tnom - `P_CELSIUS0)));
+        I(p, n) <+ g * V(p, n);
+        I(p, n) <+ white_noise(4 * `P_K * $temperature * g, "thermal");
+        power = g * V(p, n) * V(p, n);
+    end
+endmodule
+
+module va_capacitor(p, n);
+    inout p, n;
+    electrical p, n;
+    parameter real c = 1p from [0:inf);
+    analog I(p, n) <+ ddt(c * V(p, n));
+endmodule
+
+module va_inductor(p, n);
+    inout p, n;
+    electrical p, n;
+    parameter real l = 1u from [0:inf);
+    analog V(p, n) <+ ddt(l * I(p, n));
+endmodule
+
+// The same with an own node for the flux.
+module va_coil(p, n);
+    inout p, n;
+    electrical p, n, i;
+    parameter real l = 1u from (0:inf);
+    analog begin
+        I(i) <+ -V(p, n);
+        I(i) <+ ddt(l * V(i));
+        I(p, n) <+ V(i);
+    end
+endmodule
+
+module va_diode(a, c);
+    inout a, c;
+    electrical a, c, i;
+    branch (a, i) series;
+    branch (i, c) junction;
+    parameter real is = 1e-14 from (0:inf);
+    parameter real n = 1 from (0:inf);
+    parameter real rs = 0 from [0:inf);
+    parameter real cjo = 0 from [0:inf);
+    parameter real vj = 1 from (0:inf);
+    parameter real m = 0.5 from (0:0.9];
+    parameter real fc = 0.5 from (0:0.95];
+    parameter real tt = 0 from [0:inf);
+    parameter real kf = 0 from [0:inf);
+    parameter real af = 1 from (0:inf);
+    parameter real eg = 1.11 from [0:inf);
+    parameter real xti = 3;
+    parameter real tnom = 27;
+    (* desc = "Current of the junction", units = "A", multiplicity = "multiply" *) real id;
+    (* desc = "Conductance of the junction", units = "S", multiplicity = "multiply" *) real gd;
+    real vt, vcrit, v, charge, knee, root, ratio, isat;
+    analog begin
+        vt = n * $vt;
+        ratio = $temperature / (tnom + `P_CELSIUS0);
+        isat = is * exp((ratio - 1) * eg / vt) * pow(ratio, xti / n);
+        vcrit = vt * ln(vt / (sqrt(2) * isat));
+        v = $limit(V(junction), "pnjlim", vt, vcrit);
+        if (v < -3 * vt)
+            id = -isat * (1 + pow(3 * vt / (`M_E * v), 3));
+        else
+            id = isat * (limexp(v / vt) - 1);
+        gd = ddx(id, V(i));
+        I(junction) <+ id + $simparam("gmin") * v;
+
+        knee = fc * vj;
+        if (v < knee)
+            charge = cjo * vj / (1 - m) * (1 - pow(1 - v / vj, 1 - m));
+        else begin
+            root = cjo * pow(1 - fc, -m);
+            charge = cjo * vj / (1 - m) * (1 - pow(1 - fc, 1 - m))
+                + root * (v - knee) + root * m / (vj * (1 - fc)) * (v - knee) * (v - knee) / 2;
+        end
+        I(junction) <+ ddt(charge + tt * id);
+
+        I(junction) <+ white_noise(2 * `P_Q * abs(id), "id");
+        I(junction) <+ flicker_noise(kf * pow(abs(id), af), 1, "flicker");
+        if (rs > 0) begin
+            I(series) <+ V(series) / rs;
+            I(series) <+ white_noise(4 * `P_K * $temperature / rs, "rs");
+        end else
+            V(series) <+ 0;
+    end
+endmodule

@@ -85,18 +85,6 @@ impl Console {
         }
     }
 
-    /// Shows what compiled Verilog-A models have printed since the last call.
-    pub(crate) fn model_messages(&mut self) {
-        #[cfg(feature = "osdi")]
-        for message in ohmic_osdi::take_messages() {
-            if message.is_warning {
-                self.warning(&message.text);
-            } else {
-                self.note(&message.text);
-            }
-        }
-    }
-
     /// Whether `--strict` turns the warnings so far into a failure.
     pub(crate) const fn strict_failure(&self) -> bool {
         self.strict && self.warnings > 0

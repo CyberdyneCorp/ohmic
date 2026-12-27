@@ -6,6 +6,7 @@
 import { type Completion, type CompletionSource, snippetCompletion } from "@codemirror/autocomplete";
 import type { NetlistDocument } from "../contracts";
 import { commentStart, isCommentLine, readLines, type Word, words } from "./language/lines";
+import { isVerilog } from "./language/verilog";
 import {
   type DocumentSymbols,
   documentSymbols,
@@ -43,6 +44,7 @@ interface Before {
 }
 
 export function suggest({ document, file, position, signals }: Place): Suggestions | null {
+  if (isVerilog(file)) return null;
   const text = file === null ? document.text : (document.files[file] ?? "");
   const before = statementBefore(text, position, file === null);
   if (!before) return null;
@@ -245,6 +247,7 @@ const COMMAND_ARGUMENTS: Record<string, CommandArguments> = {
   nodeset: () => SIGNALS.slice(0, 1),
   global: (_before, known) => known.nodes(),
   include: ({ parts }, known) => (parts.length === 1 ? known.files() : []),
+  hdl: ({ parts }, known) => (parts.length === 1 ? known.files() : []),
   lib: ({ parts }, known) => (parts.length === 1 ? known.files() : known.sections(parts[1]?.text ?? "")),
 };
 const SAME: Record<string, string> = {

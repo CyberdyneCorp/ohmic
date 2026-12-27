@@ -101,6 +101,8 @@ pub enum Event {
         fourier: Vec<FourierReport>,
         /// Warnings about the result, and malformed `.meas` statements.
         diagnostics: Vec<Message>,
+        /// What the models of devices wrote, such as with `$strobe` in Verilog-A.
+        texts: Vec<String>,
         /// Why it stopped early.
         error: Option<String>,
     },

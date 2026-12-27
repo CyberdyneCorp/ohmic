@@ -23,6 +23,12 @@ const PIN_CONDUCTANCE: f64 = 1e10;
 /// where rounding errors of large currents exceed `abstol`.
 const NEGLIGIBLE_UPDATE: f64 = 1e-2;
 
+/// The longest step of a voltage in one iteration where devices have no limits of their
+/// own, unless there are larger voltages in the circuit. Far from the solution, an update
+/// of a chain of amplifiers grows with each of them. At a voltage beyond all reason, a
+/// slope can be so steep that no update is large, and that looks like a solution.
+const LONGEST_STEP: f64 = 10.0;
+
 /// After an update within this share of its tolerance, the next one uses the
 /// same factors. The matrix has then changed by so little that a new
 /// factorisation would alter only digits far below the tolerance.
@@ -213,6 +219,8 @@ pub(crate) struct Newton {
     terms: Vec<f64>,
     /// Whether every equation is linear.
     linear: bool,
+    /// Whether some device relies on [`LONGEST_STEP`].
+    is_unlimited: bool,
     /// The constant parts of a linear circuit in transient analysis.
     parts: Option<LinearParts>,
 }
@@ -225,6 +233,7 @@ impl Newton {
         let events = mixed::prepare(circuit)?;
         Ok(Self {
             linear: events.is_none() && circuit.batches.iter().all(|batch| batch.is_linear()),
+            is_unlimited: circuit.batches.iter().any(|batch| batch.is_unlimited()),
             evaluation: Evaluation::new(topology),
             work: Work::default(),
             events,
@@ -409,11 +418,29 @@ impl Newton {
         is_exact: bool,
     ) -> (bool, Worst) {
         let update = self.worst_update(circuit, &solution.x);
+        let is_shorter = self.is_unlimited && self.shorten_update(circuit, &solution.x);
         add(&mut solution.x, &self.residual);
         solution.state.copy_from_slice(&self.evaluation.next_state);
         let settled = is_exact
             || update.ratio <= 1.0 && (residual.ratio <= 1.0 || update.ratio <= NEGLIGIBLE_UPDATE);
-        (settled && !self.evaluation.limited, update)
+        (settled && !self.evaluation.limited && !is_shorter, update)
+    }
+
+    /// Shortens the update until no voltage changes by more than [`LONGEST_STEP`] or the
+    /// largest voltage at `x`. Returns whether that was necessary.
+    fn shorten_update(&mut self, circuit: &Circuit, x: &[f64]) -> bool {
+        let unknowns = &circuit.topology.unknowns;
+        let largest = |values: &[f64]| {
+            let nodes = values.iter().zip(unknowns).skip(1);
+            let voltages = nodes.filter(|(_, info)| info.kind == UnknownKind::Voltage);
+            voltages.fold(0.0, |largest: f64, (value, _)| largest.max(value.abs()))
+        };
+        let (longest, step) = (largest(x).max(LONGEST_STEP), largest(&self.residual));
+        if step <= longest {
+            return false;
+        }
+        self.residual.iter_mut().for_each(|value| *value *= longest / step);
+        true
     }
 
     /// The first half of an iteration whose linear system is solved elsewhere:

@@ -727,7 +727,10 @@ export const DEVICE_MODELS: readonly ModelReference[] = [
       r 0 Series resistance per length
       l 0 Series inductance per length
       g 0 Conductance across the line per length
-      c 0 Capacitance across the line per length
+      c 0 Capacitance across the line per length; with gd, at 1 GHz
+      rs 0 Skin effect per length: the resistance grows by rs*sqrt(f), in ohm/sqrt(Hz)
+      gd 0 Losses of the dielectric per length: the conductance grows by gd*f, in S/Hz
+      fgd 1e13 Frequency above which the conductance stops growing
     `),
   },
   {
@@ -739,6 +742,9 @@ export const DEVICE_MODELS: readonly ModelReference[] = [
       l 0 Inductances per length, in the same order
       g 0 Conductances per length; negative between two conductors
       c - Capacitances per length; negative between two conductors
+      rs 0 Skin effect per length, times sqrt(f), in the same order
+      gd 0 Losses of the dielectric per length, times f; negative between two conductors
+      fgd 1e13 Frequency above which the conductances stop growing
     `),
   },
   {

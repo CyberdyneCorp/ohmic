@@ -49,6 +49,8 @@ export interface LineState {
   readonly expression: boolean;
   /** Whether the netlist chose the dialect of another program. */
   readonly foreign: boolean;
+  /** Whether `.hdl` read modules, whose names can stand in `.model`. */
+  readonly modules: boolean;
 }
 
 /** The colours know the language of ngspice only, so in others nothing looks wrong. */
@@ -57,7 +59,7 @@ const FOREIGN = /^\s*\.opt\w*\s(?:.*\s)?dialect\s*=\s*(?:hspice|pspice|ltspice)\
 export function startState(hasTitle: boolean): LineState {
   return {
     ...{ title: hasTitle, mode: "statements", keyword: "" },
-    ...{ count: 0, open: "", expression: false, foreign: false },
+    ...{ count: 0, open: "", expression: false, foreign: false, modules: false },
   };
 }
 
@@ -65,7 +67,7 @@ const SOURCES = new Set([...SOURCE_WORDS, ...WAVEFORMS].map(([name]) => name).co
 const CONSTANT_NAMES = new Set(CONSTANTS.map(([name]) => name).concat("time"));
 const DEFINING = new Set([".param", ".params", ".parameters", ".csparam", ".func"]);
 const CONDITIONS = new Set([".if", ".elseif"]);
-const FILES = new Set([".include", ".inc", ".incl", ".lib", ".endl", ".osdi", ".pre_osdi"]);
+const FILES = new Set([".include", ".inc", ".incl", ".lib", ".endl", ".hdl"]);
 /** Voltages and currents, and parts of them. */
 const SIGNAL = /^[vi](m|db|p|r|i)?$/;
 const COMMAND_WORDS = new Set(
@@ -161,6 +163,7 @@ class Lexer {
     const keyword = text.toLowerCase();
     Object.assign(this.state, { keyword, count: 0, open: "" });
     this.state.expression = DEFINING.has(keyword) || CONDITIONS.has(keyword);
+    this.state.modules ||= keyword === ".hdl";
     this.#push(text.length || 1, startStyle(keyword));
   }
 
@@ -193,7 +196,8 @@ class Lexer {
     const isValue = this.#line.slice(0, this.#at).trimEnd().endsWith("=");
     if (isValue) return parseNumber(word) ? "number" : "text";
     if (this.#line[end] === "(" && SIGNAL.test(word)) return this.#startSignal();
-    const { keyword, count } = this.state;
+    const { keyword, count, modules } = this.state;
+    if (modules && keyword === ".model" && count === 1 && !findModel(word)) return "name";
     return keyword.startsWith(".")
       ? commandArgument(keyword, word, count)
       : elementArgument(keyword, word, count);

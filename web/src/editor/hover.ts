@@ -3,6 +3,7 @@
 import type { NetlistDocument } from "../contracts";
 import { engineering } from "../units";
 import { firstWord, readLines, type Statement, sourceOffset, type Word, words } from "./language/lines";
+import { isVerilog } from "./language/verilog";
 import { parseNumber } from "./language/number";
 import { documentSymbols } from "./language/symbols";
 import { type ReferencePage, referenceAddress } from "./reference/address";
@@ -51,6 +52,7 @@ export function explainAt(
   file: string | null,
   position: number,
 ): HoverResult | null {
+  if (isVerilog(file)) return null;
   const text = file === null ? document.text : (document.files[file] ?? "");
   const { statements, scripts, end } = readLines(text, file === null);
   const line = text.slice(text.lastIndexOf("\n", position - 1) + 1).split("\n", 1)[0] ?? "";

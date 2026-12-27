@@ -10,6 +10,11 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use ohmic_base::{CancelToken, Dialect};
+use ohmic_device::outside::Allowance;
+
+pub use ohmic_veriloga::Limits as ModelLimits;
+
+pub use crate::verilog::ModelCache;
 
 /// Largest file in bytes. This also keeps positions within 32 bits.
 pub(crate) const MAX_BYTES: u64 = 256 << 20;
@@ -18,7 +23,7 @@ pub(crate) const MAX_BYTES: u64 = 256 << 20;
 const LONGEST_NAME: usize = 512;
 
 /// Finds and reads every file that a netlist names: includes, library
-/// sections and the tables of digital sources. The errors are shown to
+/// sections, Verilog-A models and the tables of digital sources. The errors are shown to
 /// whoever wrote the netlist.
 ///
 /// The [guide to the library](https://cyberdynecorp.github.io/ohmic/docs/library/loading/#files-from-memory)
@@ -38,11 +43,6 @@ pub trait NetlistFiles: Debug + Send + Sync {
 
     /// Reads a file that [`locate`](Self::locate) found.
     fn read(&self, identity: &Path) -> Result<Vec<u8>>;
-
-    /// Whether `.osdi` may load compiled models, which run as native code.
-    fn allows_compiled_models(&self) -> bool {
-        true
-    }
 }
 
 /// Every file that the program itself may read.
@@ -124,6 +124,8 @@ pub struct LoadLimits {
     pub instances: usize,
     /// Values of all `.step` statements together.
     pub step_values: usize,
+    /// How large the models in each Verilog-A file may be.
+    pub models: ModelLimits,
     /// Bytes that code models read from files, without the first time for each
     /// file. Every model keeps its own copy of most files. Those that digital
     /// devices of `PSpice` read again have the same limit, counted apart.
@@ -139,6 +141,7 @@ impl Default for LoadLimits {
             elements: 5_000_000,
             instances: 2_000_000,
             step_values: 10_000_000,
+            models: ModelLimits::default(),
             repeated_bytes: 1 << 30,
         }
     }
@@ -169,6 +172,15 @@ pub struct LoadContext {
     /// Whether to prepare for reporting the current into every terminal. This
     /// takes one more evaluation of the devices for every time point.
     pub terminal_currents: bool,
+    /// The Verilog-A files that were compiled before. Clones of a context share them.
+    pub models: ModelCache,
+}
+
+impl LoadContext {
+    /// What building the models of one circuit may take.
+    pub(crate) fn allowance(&self) -> Allowance {
+        Allowance { cancel: self.cancel.clone(), values: self.limits.models.values }
+    }
 }
 
 impl LoadContext {
@@ -189,6 +201,7 @@ impl Default for LoadContext {
             cancel,
             dialect: None,
             terminal_currents: false,
+            models: ModelCache::default(),
         }
     }
 }

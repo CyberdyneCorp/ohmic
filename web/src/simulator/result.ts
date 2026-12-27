@@ -163,8 +163,8 @@ export class ResultBuilder {
         break;
       }
       case "analysis-end": {
-        const { measurements, fourier, error } = event;
-        this.#endAnalysis(event.point, { measurements, fourier, error });
+        const { measurements, fourier, texts, error } = event;
+        this.#endAnalysis(event.point, { measurements, fourier, texts, error });
         this.#report(event.diagnostics);
         this.#advance(event.point, event.analysis, 1, null);
         break;
