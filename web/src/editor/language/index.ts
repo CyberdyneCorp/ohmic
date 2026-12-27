@@ -16,7 +16,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import { Tag } from "@lezer/highlight";
 import { foldableBlocks } from "./folding";
 import { type LineState, startState, type Token, type TokenStyle, tokenizeLine } from "./tokenizer";
-import { isDigital, isVerilog, verilogLanguage } from "./verilog";
+import { isVerilog, kindOf, verilogLanguage } from "./verilog";
 
 const STYLES = [
   ...["title", "comment", "command", "invalid", "element", "node", "number", "name"],
@@ -67,8 +67,11 @@ function parser(hasTitle: boolean): StreamParser<StreamState> {
 
 const netlist = StreamLanguage.define(parser(true));
 const included = StreamLanguage.define(parser(false));
-const verilogA = verilogLanguage(TAGS, "analog");
-const verilog = verilogLanguage(TAGS, "digital");
+const verilog = {
+  analog: verilogLanguage(TAGS, "analog"),
+  digital: verilogLanguage(TAGS, "digital"),
+  mixed: verilogLanguage(TAGS, "mixed"),
+};
 
 function folding(hasTitle: boolean): Extension {
   const known = new WeakMap<Text, Map<number, { from: number; to: number }>>();
@@ -100,7 +103,7 @@ export function languageOf(file: string | null): Extension {
     keymap.of(foldKeymap),
   ];
   return [
-    isVerilog(file) ? (isDigital(file) ? verilog : verilogA) : [hasTitle ? netlist : included, blocks],
+    isVerilog(file) ? verilog[kindOf(file)] : [hasTitle ? netlist : included, blocks],
     syntaxHighlighting(highlighting),
     bracketMatching(),
     EditorView.contentAttributes.of({ autocapitalize: "off", autocorrect: "off", spellcheck: "false" }),

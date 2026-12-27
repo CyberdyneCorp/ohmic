@@ -23,6 +23,10 @@ S2    level 0    sample 0 closed
 Chold hold  0 5p
 .model closed sw(vt=2.5 vh=0.5 ron=100 roff=1T)
 
+* The converter with the capacitors at its pins
+X1    clk hold level out sample digital
+
+.subckt digital clk hold level out sample
 N1 clk hold level out sample [d7 d6 d5 d4 d3 d2 d1 d0] converter bits=8
 
 * Weighted capacitors
@@ -35,6 +39,7 @@ C2   level d2 40f
 C1   level d1 20f
 C0   level d0 10f
 Cend level 0  10f
+.ends
 
 .tran 10n 50u
 .meas tran sampled find v(out) at=13.5u
