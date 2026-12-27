@@ -244,6 +244,9 @@ impl Elaborator {
         shape: &Shape,
     ) -> Option<()> {
         let &[signal, reference, ground] = analog else { return Some(()) };
+        if self.options.gmin == 0.0 {
+            return Some(());
+        }
         let ohms = 1.0 / self.options.gmin;
         let input = (shape.outputs() > 0).then_some(("rin", signal));
         for (label, node) in input.into_iter().chain([("rref", reference)]) {

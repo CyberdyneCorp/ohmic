@@ -263,3 +263,10 @@ fn codes_agree_with_ngspice() {
         assert_eq!((code, level("v(over)", time) == 1.0), (f64::from(expected), over == '1'));
     }
 }
+
+/// The resistors of 1/`GMIN` are open then.
+#[test]
+fn converters_work_without_gmin() {
+    let table = run(&format!(".options gmin=0\n{}", adc("5.2", "0 0 100n 1")));
+    assert_eq!(history(&table, "v(b2)"), "X 1300:1");
+}
