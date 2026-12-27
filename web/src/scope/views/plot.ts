@@ -2,6 +2,7 @@
 
 import type { Axis, Range } from "../model/axis";
 import type { Point } from "../dsp/smith";
+import type { BusTrace, Radix } from "../dsp/states";
 import type { Channel, Gain } from "../model/channels";
 import type { Curve } from "../model/curves";
 import type { Contour } from "../model/pull";
@@ -23,6 +24,15 @@ export interface Trace {
   /** Whether it is the step that measurements refer to. */
   strong: boolean;
   dashed?: boolean;
+  /** For a bus or a digital signal: its states, which are drawn in place of the points. */
+  digital?: Digital;
+}
+
+export interface Digital {
+  states: BusTrace;
+  radix: Radix;
+  /** The name of a bit of an open bus, for its own lane. */
+  bit?: string;
 }
 
 /** A named place on a trace, such as a harmonic. */
@@ -154,7 +164,7 @@ export interface SmithPlot {
 /** The part of a file that belongs to one step. */
 export interface Block {
   step: string;
-  columns: { name: string; values: ArrayLike<number> }[];
+  columns: { name: string; values: ArrayLike<number | string> }[];
 }
 
 export type Plot = LinesPlot | PlanePlot | ImagePlot | SmithPlot;
@@ -168,6 +178,7 @@ export interface Column {
   x: Float64Array;
   y: Float64Array;
   unit: string;
+  digital?: Digital;
 }
 
 /** The traces of all channels and steps for which `of` gives something. */

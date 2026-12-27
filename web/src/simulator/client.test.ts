@@ -58,6 +58,7 @@ function begin(worker: FakeWorker): void {
     complex: false,
     hasScale: true,
     outerSweeps: 0,
+    buses: [],
     variables: [
       { ...variable, name: "time" },
       { ...variable, name: "v(a)" },

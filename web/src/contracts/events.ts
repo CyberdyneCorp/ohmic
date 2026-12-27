@@ -5,6 +5,7 @@
  */
 
 import type {
+  Bus,
   CheckReport,
   Diagnostic,
   FourierResult,
@@ -46,7 +47,9 @@ export type SimulationEvent =
       hasScale: boolean;
       outerSweeps: number;
       variables: EventVariable[];
+      buses: Bus[];
     }
+  | { type: "openings"; table: number; nodes: { column: number; times: number[] }[] }
   | { type: "rows"; table: number; count: number; columns: EventColumn[] }
   | ({ type: "currents" } & TerminalCurrents)
   | { type: "table-end"; table: number; complete: boolean }

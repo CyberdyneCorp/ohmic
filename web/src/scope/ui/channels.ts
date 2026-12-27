@@ -3,6 +3,8 @@
 import { h } from "../../dom";
 import { engineering } from "../../units";
 import { isSingle, type MathsOperation } from "../dsp/maths";
+import type { Radix } from "../dsp/states";
+import { parseBus, sourceOf } from "../model/bus";
 import {
   added,
   type Channel,
@@ -14,7 +16,7 @@ import {
 import { sourceName, type Source } from "../model/curves";
 import { nameOf } from "../model/scene";
 import type { Desk } from "./desk";
-import { action, choice, type Control, group } from "./fields";
+import { action, choice, type Control, entry, group, toggle } from "./fields";
 import { knob } from "./knob";
 
 export function channelStrip(desk: Desk): Control {
@@ -26,7 +28,11 @@ export function channelStrip(desk: Desk): Control {
   };
 }
 
-export const moreChannels = (desk: Desk): Control[] => [signalChoice(desk), mathsChoice(desk)];
+export const moreChannels = (desk: Desk): Control[] => [
+  signalChoice(desk),
+  ...(desk.scene().view === "time" ? [busEntry(desk)] : []),
+  mathsChoice(desk),
+];
 
 function setChannels(desk: Desk, channels: Channel[]): void {
   const { state, table } = desk.scene();
@@ -45,7 +51,7 @@ function channelModule(desk: Desk, { id, source }: Channel, knobs: boolean): Con
     "button",
     { class: "scope-channel-name", type: "button", title: `Switch ${name} on or off` },
     h("span", { class: "scope-channel-number", "aria-hidden": "true" }, String(id)),
-    h("span", { class: "scope-trace" }, name),
+    h("span", { class: "scope-trace" }, ...name.split(/(?<=\.)/).flatMap((part) => [part, h("wbr")])),
   );
   title.addEventListener("click", () => put({ on: !now()?.on }));
   const remove = h("button", { class: "scope-remove", type: "button" }, "×");
@@ -56,7 +62,10 @@ function channelModule(desk: Desk, { id, source }: Channel, knobs: boolean): Con
       desk.scene().channels.filter((channel) => channel.id !== id),
     ),
   );
-  const controls = knobs ? gainKnobs(desk, name, now, (gain) => put({ gain })) : [];
+  const controls = [
+    ...(source.kind === "bus" ? [busControls(desk, name, now, put)] : []),
+    ...(knobs ? gainKnobs(desk, name, now, (gain) => put({ gain })) : []),
+  ];
   const element = h(
     "div",
     { class: "scope-channel", "data-channel": id, role: "group", "aria-label": `Channel ${id}` },
@@ -69,6 +78,42 @@ function channelModule(desk: Desk, { id, source }: Channel, knobs: boolean): Con
       title.setAttribute("aria-pressed", String(now()?.on ?? false));
       controls.forEach((control) => control.refresh());
     },
+  };
+}
+
+const RADIXES: [Radix, string][] = [
+  ["hexadecimal", "Hexadecimal"],
+  ["unsigned", "Unsigned"],
+  ["signed", "Signed"],
+  ["binary", "Binary"],
+];
+
+/** How the values of a bus are written, and whether its bits show below it. */
+function busControls(
+  desk: Desk,
+  name: string,
+  now: () => Channel | undefined,
+  put: (part: Partial<Channel>) => void,
+): Control {
+  const isTime = () => desk.scene().view === "time";
+  const radix = choice({
+    label: "Values",
+    options: RADIXES,
+    get: () => now()?.radix ?? "hexadecimal",
+    set: (radix) => put({ radix }),
+    enabled: isTime,
+  });
+  radix.element.querySelector("select")!.setAttribute("aria-label", `Values of ${name}`);
+  const bits = toggle({
+    text: "Bits",
+    get: () => now()?.open ?? false,
+    set: (open) => put({ open }),
+    enabled: isTime,
+  });
+  bits.element.setAttribute("aria-label", `Bits of ${name}`);
+  return {
+    element: h("div", { class: "scope-channel-bus" }, radix.element, bits.element),
+    refresh: () => [radix, bits].forEach((control) => control.refresh()),
   };
 }
 
@@ -109,15 +154,47 @@ function gainKnobs(
 function signalChoice(desk: Desk): Control {
   const { channels, table } = desk.scene();
   const used = new Set(channels.map((channel) => nameOf(desk.scene(), channel)));
-  const free = table.signals.filter(({ name }) => !used.has(name));
-  const options = [["", "Choose a signal"], ...free.map(({ name }) => [name, name])];
+  const buses = table.buses.map((bus) => [bus.name, `${bus.name}, ${bus.bits.length} bits`, sourceOf(bus)] as const);
+  const signals = table.signals.map(({ name }) => [name, name, { kind: "signal", name } as Source] as const);
+  const free = [...buses, ...signals].filter(([name]) => !used.has(name));
   return choice({
     label: "Add a channel",
-    options: options as [string, string][],
+    options: [["", "Choose a signal"], ...free.map(([name, text]) => [name, text] as const)],
     get: () => "",
-    set: (name) => name && setChannels(desk, added(desk.scene().channels, { kind: "signal", name })),
+    set(chosen) {
+      const source = free.find(([name]) => name === chosen)?.[2];
+      if (source) setChannels(desk, added(desk.scene().channels, source));
+    },
     enabled: () => free.length > 0 && desk.scene().channels.length < MOST_CHANNELS,
   });
+}
+
+/** What was typed last. It stays while other controls are made again. */
+let written = "";
+
+/** Groups signals to a bus. */
+function busEntry(desk: Desk): Control {
+  return group("Bus of your own", [
+    entry({
+      label: "Bits, the highest first",
+      example: "d[7:0]  or  sum=c,s1,s0",
+      action: "Show",
+      get: () => written,
+      set: (text) => (written = text),
+      enter(text) {
+        const { channels, table } = desk.scene();
+        if (channels.length >= MOST_CHANNELS) return `All ${MOST_CHANNELS} channels are in use. Remove one first.`;
+        const source = parseBus(text, table.signals);
+        if (typeof source === "string") return source;
+        if (channels.some((channel) => sourceName(channel.source) === source.name)) {
+          return `A channel is called “${source.name}” already. Write another name and = in front.`;
+        }
+        written = "";
+        setChannels(desk, added(channels, source));
+        return null;
+      },
+    }),
+  ]);
 }
 
 const OPERATIONS: [MathsOperation, string][] = [

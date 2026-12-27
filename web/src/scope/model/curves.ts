@@ -1,20 +1,27 @@
 /** The tables of a result, put together so that one signal is one family of curves. */
 
-import type { SimulationResult, Waveform, WaveformSet } from "../../contracts";
+import type { Bus, SimulationResult, Waveform, WaveformSet } from "../../contracts";
 import { type Operand, combine, type MathsOperation, isSingle, unitOf } from "../dsp/maths";
 import { engineering } from "../../units";
+import { extremesOf } from "../dsp/decimate";
+import { bitTrace, type BusTrace, busTrace } from "../dsp/states";
+import type { BusSource } from "./bus";
 import { hasPlaces } from "./pull";
 
-/** What a channel shows: a signal, or something calculated from one or two. */
+/** Below this difference between the voltages of all bits nothing counts as switching. */
+const SMALLEST_SWING = 1e-3;
+
+/** What a channel shows: a signal, a bus, or something calculated from one or two signals. */
 export type Source =
   | { kind: "signal"; name: string }
+  | BusSource
   | { kind: "maths"; operation: MathsOperation; a: string; b: string };
 
 const SIGNS = { sum: "+", difference: "−", product: "×", ratio: "÷" };
 
 /** A name for people, which is also unique. */
 export function sourceName(source: Source, scale = "t"): string {
-  if (source.kind === "signal") return source.name;
+  if (source.kind !== "maths") return source.name;
   const { operation, a, b } = source;
   if (operation === "derivative") return `d ${a} / d${scale}`;
   if (operation === "integral") return `∫ ${a} d${scale}`;
@@ -45,8 +52,9 @@ export class Curve {
     return this.#known.get(key) as Value;
   }
 
-  /** The values of a channel, or `null` when a signal is missing. */
+  /** The values of a channel, or `null` when a signal is missing, and for a bus. */
   values(source: Source): Operand | null {
+    if (source.kind === "bus") return null;
     return this.once(`values ${sourceName(source)}`, () => {
       if (source.kind === "signal") return this.#column(source.name);
       const a = this.#column(source.a);
@@ -57,8 +65,53 @@ export class Curve {
     });
   }
 
+  /** What a bus or a digital node shows when, or `null` for other sources. */
+  states(source: Source): BusTrace | null {
+    if (source.kind === "bus") {
+      const threshold = this.threshold(source);
+      const key = `states ${threshold} ${source.bits.join(" ")}`;
+      return this.once(key, () => {
+        const bits = source.bits.map((name) => this.bit(name, threshold));
+        return bits.every((bit) => bit !== null) ? busTrace(bits) : null;
+      });
+    }
+    if (source.kind !== "signal" || this.#wave(source.name)?.quantity !== "logic") return null;
+    return this.bit(source.name, 0);
+  }
+
+  /** The states of one signal. The threshold is for one on an analog node. */
+  bit(name: string, threshold: number): BusTrace | null {
+    return this.once(`bit ${threshold} ${name}`, () => {
+      const wave = this.#wave(name);
+      const values = this.#column(name)?.real;
+      if (!wave || !values) return null;
+      const isDigital = wave.quantity === "logic";
+      return bitTrace(this.x, { values, threshold: isDigital ? null : threshold, openings: wave.openings ?? null });
+    });
+  }
+
+  /** Where the bits of a bus are divided when nobody says it. */
+  threshold({ threshold, bits }: BusSource): number {
+    return threshold ?? this.#middle(bits);
+  }
+
+  /** Half way between the lowest and the highest voltage of all bits, of which 0 V is one. */
+  #middle(bits: readonly string[]): number {
+    let [low, high] = [0, 0];
+    for (const name of bits) {
+      const values = this.#wave(name)?.quantity === "logic" ? null : this.#column(name)?.real;
+      if (!values) continue;
+      const [from, to] = extremesOf(values).of(0, values.length);
+      [low, high] = [Math.min(low, from), Math.max(high, to)];
+    }
+    // Without a signal everything is 0.
+    return high - low < SMALLEST_SWING ? SMALLEST_SWING : (low + high) / 2;
+  }
+
+  readonly #wave = (name: string): Waveform | undefined => this.#set.waves.find((wave) => wave.name === name);
+
   #column(name: string): Operand | null {
-    const wave = this.#set.waves.find((wave) => wave.name === name);
+    const wave = this.#wave(name);
     if (!wave) return null;
     const [first, last] = this.#rows;
     return {
@@ -78,6 +131,8 @@ export interface Table {
   title: string;
   kind: TableKind;
   signals: Waveform[];
+  /** The vectors of Verilog modules. */
+  buses: readonly Bus[];
   scale: Waveform | null;
   curves: Curve[];
   sets: WaveformSet[];
@@ -129,8 +184,8 @@ export function tablesOf(result: SimulationResult): Table[] {
       continue;
     }
     const title = (TITLES[set.name] ?? capital(set.name)) + (nth > 1 ? ` ${nth}` : "");
-    const { scale, waves: signals } = set;
-    tables.set(key, { key, title, kind: kindOf(set), signals, scale, curves: [...curves], sets: [set] });
+    const { scale, waves: signals, buses = [] } = set;
+    tables.set(key, { key, title, kind: kindOf(set), signals, buses, scale, curves: [...curves], sets: [set] });
   }
   return [...tables.values()];
 }
