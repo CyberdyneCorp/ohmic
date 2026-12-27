@@ -126,7 +126,7 @@ Rules for the GPU path:
 
 M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2 and
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the OSDI host, BSIM3, BSIM4 and binning of M3,
-S-parameters, Touchstone files, PSS, HB and load-pull of M4 and the periodic noise of M7, also with two tones ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with
+S-parameters, Touchstone files, PSS, HB and load-pull of M4, with contours on a Smith chart in the browser, and the periodic noise of M7, also with two tones ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with
 71 of the 81 code models of M6. Open are `bidi_bridge`, the microstrip and coupled lines (`tline`, `cpline`, `mlin`, `cpmlin`,
 `msopen`), the models that run other programs (`d_process`, `d_cosim`), `seegen` and `spice2poly`.
 Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of

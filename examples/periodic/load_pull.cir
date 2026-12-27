@@ -8,7 +8,7 @@ Load-pull of a bipolar amplifier
 *
 * Try: ohmic run examples/periodic/load_pull.cir
 *      ohmic run examples/periodic/load_pull.cir -o pull.csv
-* Lines of equal `pout` over `re` and `im` are the contours on the Smith chart.
+* The simulator in the browser draws the contours on a Smith chart.
 
 V1 in 0 portnum 1 z0 50 pwr 20m freq 1g
 Cin in x 100p
