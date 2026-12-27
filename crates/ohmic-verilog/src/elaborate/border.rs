@@ -202,6 +202,7 @@ impl Elaborator<'_> {
         }
         let mut view = self.shaped(shape, place)?;
         view.role = Role::Analog;
+        self.design.signals[view.signal.index()].fill = Fill::Zero;
         let flat: Arc<str> = self.flat(scope, &word_.text).into();
         self.declare_flat(&flat, shape.kind == Type::Real, &shape.arrays, place);
         if let Some(value) = &declared.value {

@@ -40,8 +40,9 @@ fn load(own: &str, text: String) -> (Option<Session>, Loaded) {
     let files = [
         ("parts.vams", PARTS.to_owned()),
         ("own.vams", format!("{HEAD}{own}")),
+        ("mixed_converter.vams", CONVERTER.to_owned()),
         // The input of the comparator takes one part in 2500 from the capacitors.
-        ("mixed_converter.vams", CONVERTER.replace("c = 1f", "c = 0")),
+        ("ideal.vams", CONVERTER.replace("c = 1f", "c = 0")),
         ("inv.v", inverter.to_owned()),
     ];
     let files = files.map(|(name, text)| (PathBuf::from(name), text));
@@ -259,6 +260,55 @@ fn rules_that_do_not_fit() {
     assert_eq!(problems(&missing), ["there is no `connectmodule a3d` own.vams:22:13"]);
 }
 
+/// A rule for ports in both directions, one with other disciplines than its module, and one that
+/// chooses the discipline of a net.
+#[test]
+fn rules_choose_by_direction_and_discipline() {
+    let own = "\
+discipline low domain discrete; enddiscipline
+discipline high domain discrete; enddiscipline
+discipline volts potential Voltage; flow Current; enddiscipline
+connectmodule drive(d, a); input d; output a; logic d; electrical a;
+    parameter real v = 5;
+    analog V(a) <+ d ? v : 0;
+endmodule
+connectmodule pair(d, a); inout d; inout a; logic d; electrical a; reg d;
+    parameter real r = 1k;
+    initial d = V(a) > 1;
+    analog I(a) <+ V(a) / r;
+endmodule
+connectrules rules;
+    connect drive #(1) input low, output electrical;
+    connect drive split #(.v(3)) input high, output electrical;
+    connect pair;
+    connect electrical, volts resolveto electrical;
+endconnectrules
+module one(output y); wire y; LOW y; assign y = 1; endmodule
+module two(output y); wire y; high y; assign y = 1; endmodule
+module both(inout p, output seen); wire p, seen; logic p; assign seen = p; endmodule
+module r1(inout x); electrical x; analog I(x) <+ V(x) / 1k; endmodule
+module r2(inout x); volts x; analog I(x) <+ V(x) / 1k; endmodule
+module m(a, d, seen); inout a, d; output seen; electrical a, d; wire middle;
+    one i1(.y(a)); two i2(.y(d));
+    both i3(a, seen);
+    r1 i4(middle); r2 i5(middle);
+    analog I(a, middle) <+ V(a, middle) / 1k;
+endmodule";
+    let deck = ".hdl own.vams\nV1 a 0 0\nR1 d 0 1k\nN1 b d s m\nR2 b 0 1k\n.op";
+    let outcome = run(&own.replace("LOW", "low"), deck);
+    let volts = ["v(b)", "v(d)"].map(|name| last(&outcome, name));
+    assert_eq!(volts, [1.0, 3.0]);
+    // Two loads of 1 kilohm at one net, behind 1 kilohm.
+    let wrong = own
+        .replace("LOW", "low")
+        .replace(", volts resolveto electrical", " volts resolveto exclude");
+    let found = problems_of(&load(&wrong, format!("t\n{deck}\n.end\n")).1);
+    assert!(found[0].contains("`electrical` and `volts` meet at `middle`"), "{found:?}");
+    let none = own.replace("LOW", "logic");
+    let found = problems_of(&load(&none, format!("t\n{deck}\n.end\n")).1);
+    assert!(found[0].contains("joins `logic` and `electrical` at `i1.y`"), "{found:?}");
+}
+
 #[test]
 fn a_variable_belongs_to_one_half() {
     let own = "module m(a, d); inout a; output d; electrical a; reg d; real x;\n\
@@ -349,6 +399,41 @@ fn both_halves_come_to_rest_at_an_operating_point() {
     assert_close(column(&ac.tables[0], "v(a)")[0], 0.5, 1e-9);
 }
 
+/// The other half sees a change from zero to the operating point, and none if it is zero.
+#[test]
+fn what_analog_code_sets_begins_with_zero() {
+    let own = "module m(a, d); inout a; output d; electrical a; reg d; integer n; real x;\n\
+        initial begin d = 0; #1 d = 1; end\n\
+        always @(n) begin $display(\"n %0d at %0t\", n, $time); d = 0; end\n\
+        always @(V(a)) $display(\"a %g\", V(a));\nalways @(x) $display(\"x %g\", x);\n\
+        analog begin @(posedge d) n = n + 1; x = 2 * V(a); end endmodule";
+    let deck = ".hdl own.vams\nVa a 0 VOLTS\nN1 a d m\n.tran 1n 10n";
+    assert_eq!(run(own, &deck.replace("VOLTS", "0")).texts, ["n 1 at 1000"]);
+    let found = run(own, &deck.replace("VOLTS", "3")).texts;
+    assert_eq!(found, ["a 3", "x 6", "n 1 at 1000"]);
+}
+
+/// 1 mA/V^2 behind 1 kilohm at 1 V: v = (sqrt(5) - 1) / 2, and 1 / sqrt(5) for small signals.
+#[test]
+fn small_signal_analyses_take_the_analog_half() {
+    let own = "module m(a, d); inout a; output d; electrical a; reg d; initial d = 0;\n\
+        always @(cross(V(a) - 10)) d = 1;\n\
+        analog I(a) <+ 1m * V(a) * V(a) + ddt(1n * V(a)) + 1m * d; endmodule";
+    let run = |lines: &str| {
+        let deck = format!(".hdl own.vams\nR1 a b 1k\nN1 a d m\nVb b 0 1 ac 1 distof1 1\n{lines}");
+        run(own, &deck)
+    };
+    let small = 1.0 / 5_f64.sqrt();
+    assert_close(last(&run(".op"), "v(a)"), (5_f64.sqrt() - 1.0) / 2.0, 1e-9);
+    assert_close(last(&run(".tf v(a) vb"), "transfer_function"), small, 1e-6);
+    // At 1 mHz the capacitor does nothing. The curvature gives g v^2 / (2 * 5^0.5 mS).
+    let distortion = run(".disto lin 1 1m 1m");
+    assert_close(column(&distortion.tables[0], "v(a)")[0].abs(), small.powi(3) / 2.0, 1e-6);
+    let poles = run(".pz b 0 a 0 vol pol");
+    let pole = column(&poles.tables[0], "pole(1)")[0];
+    assert!((pole / -(5_f64.sqrt() * 1e6) - 1.0).abs() < 1e-6, "{pole}");
+}
+
 #[test]
 fn analyses_that_cannot_take_events_say_so() {
     let own = "module m(a, d); inout a; output d; electrical a; reg d; initial d = 0;\n\
@@ -361,8 +446,9 @@ fn analyses_that_cannot_take_events_say_so() {
 }
 
 /// Converts what `source` gives for some microseconds from `first`, and returns the codes.
-fn codes(source: &str, count: usize) -> Vec<u32> {
+fn codes(file: &str, source: &str, count: usize) -> Vec<u32> {
     let deck = CONVERTER_DECK.replace("Vin  in  0 sin(2.5 2 20k)", source);
+    let deck = deck.replace(".hdl \"mixed_converter.vams\"", &format!(".hdl {file}"));
     let deck = deck.replace(".tran 10n 50u", &format!(".tran 10n {count}u"));
     let deck: String = deck
         .lines()
@@ -380,7 +466,10 @@ fn codes(source: &str, count: usize) -> Vec<u32> {
 /// The converter gives every code in the middle of its step.
 fn convert_all(first: u32) {
     let source = format!("Bin in 0 v=5*({first}+floor(time/1u)+0.5)/256");
-    assert_eq!(codes(&source, 32), (first..first + 32).collect::<Vec<u32>>());
+    assert_eq!(
+        codes("mixed_converter.vams", &source, 32),
+        (first..first + 32).collect::<Vec<u32>>()
+    );
 }
 
 macro_rules! ranges {
@@ -412,7 +501,7 @@ fn codes_change_where_they_should() {
             expected.push(code);
         }
     }
-    assert_eq!(codes(&(source + ")"), expected.len()), expected);
+    assert_eq!(codes("ideal.vams", &(source + ")"), expected.len()), expected);
 }
 
 /// Runs the digital half of a module that Icarus Verilog has run with a stimulus, here with a

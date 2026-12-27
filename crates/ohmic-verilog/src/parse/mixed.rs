@@ -384,7 +384,9 @@ impl Parser {
         while !self.accept_word("endconnectrules") {
             self.expect_word("connect")?;
             let name = self.name()?;
-            if self.is_sign(",") || self.is_word("resolveto") {
+            let rest = self.tokens[self.at..].iter().map(|token| &token.kind);
+            let mut rest = rest.take_while(|kind| !matches!(kind, Kind::Sign(";")));
+            if rest.any(|kind| matches!(kind, Kind::Word(word) if **word == *"resolveto")) {
                 file.resolves.push(self.resolution(name)?);
                 continue;
             }
@@ -396,10 +398,11 @@ impl Parser {
     /// `connect a, b resolveto c;` after its first name.
     fn resolution(&mut self, first: Word) -> Checked<Resolve> {
         let mut disciplines = vec![first.text];
-        while self.accept(",") {
+        // The manual has the commas in its syntax, but not in its examples.
+        while !self.accept_word("resolveto") {
+            self.accept(",");
             disciplines.push(self.name()?.text);
         }
-        self.expect_word("resolveto")?;
         let is_excluded = self.accept_word("exclude");
         let to = if is_excluded { None } else { Some(self.name()?.text) };
         self.expect(";")?;

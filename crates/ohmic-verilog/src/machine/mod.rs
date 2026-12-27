@@ -254,6 +254,7 @@ impl Machine {
             let has_edges = design.signal(signal).net.is_some();
             state.notify(design, signal, &changed, has_edges);
         }
+        state.notify_heard(design);
         state.set_heard(design, &self.heard, true);
         state.settle(design);
         state.end_instant(design);

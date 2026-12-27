@@ -51,4 +51,14 @@ impl State {
             self.write(design, *signal, *start, &bits);
         }
     }
+
+    /// Wakes the processes that wait for values of the analog half, which begin with zero.
+    pub(super) fn notify_heard(&mut self, design: &Design) {
+        for link in design.heard.iter().filter(|link| !link.is_event) {
+            let changed = self.store.change_from_zero(design.signal(link.signal));
+            if !changed.is_empty() {
+                self.notify(design, link.signal, &changed, true);
+            }
+        }
+    }
 }
