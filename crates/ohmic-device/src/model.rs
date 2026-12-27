@@ -318,6 +318,12 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
         false
     }
 
+    /// Whether the device has steep curves and evaluates them at any voltage, without a
+    /// limit of its own. The engine then takes smaller steps on the way to a solution.
+    fn is_unlimited(&self) -> bool {
+        false
+    }
+
     /// Whether, besides being linear, `f` and `q` are zero when all unknowns
     /// are, and never depend on time. This is so for anything but a source,
     /// and lets a transient analysis evaluate the device only once.
@@ -424,6 +430,10 @@ pub trait DeviceBatch: Send + Sync {
     fn is_proportional(&self) -> bool {
         false
     }
+    /// Whether this holds for some device; see [`DeviceModel::is_unlimited`].
+    fn is_unlimited(&self) -> bool {
+        false
+    }
     /// Evaluates devices with [`DeviceModel::controlled_slots`] one after the
     /// other. After each one, `take` gets these slots and has to set them back
     /// to zero. Returns false when the batch has no such devices.
@@ -525,6 +535,10 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
 
     fn is_linear(&self) -> bool {
         self.0.iter().all(DeviceModel::is_linear)
+    }
+
+    fn is_unlimited(&self) -> bool {
+        self.0.iter().any(DeviceModel::is_unlimited)
     }
 
     fn is_proportional(&self) -> bool {

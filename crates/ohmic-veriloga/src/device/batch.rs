@@ -354,6 +354,13 @@ impl DeviceBatch for ModelBatch {
         self.groups.iter().all(|group| group.variant.shape <= Shape::Proportional)
     }
 
+    /// So it is without `$limit` in the model.
+    fn is_unlimited(&self) -> bool {
+        let is_unlimited =
+            |variant: &Variant| variant.shape == Shape::Curved && variant.order.limits == 0;
+        self.groups.iter().any(|group| is_unlimited(&group.variant))
+    }
+
     /// Any model may be a controlled source.
     fn eval_controlled(
         &self,
