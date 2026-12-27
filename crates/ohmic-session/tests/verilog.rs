@@ -266,6 +266,37 @@ fn copies_multiply_currents_and_what_is_measured() {
     assert_eq!(last(&outcome, "@n9[tc1]"), 0.0);
 }
 
+#[test]
+fn parallel_devices_have_independent_noise() {
+    let models = ".hdl parts.va\n.model dm va_diode kf=1e-15\nV1 a 0 0.6 ac 1\n";
+    let noise = |devices: &str| {
+        let deck = format!("{models}{devices}\nH1 out 0 V1 1\n.noise v(out) V1 dec 1 1 1e6");
+        let outcome = run_one("", &deck);
+        assert!(outcome.error.is_none(), "{:?}", outcome.error);
+        column(&outcome.tables[0], "onoise_spectrum").to_vec()
+    };
+    let [counted, listed] = [noise("N1 a 0 dm m=2"), noise("N1 a 0 dm\nN2 a 0 dm")];
+    assert!(counted.len() >= 7 && counted.iter().all(|value| *value > 0.0));
+    counted.iter().zip(&listed).for_each(|(a, b)| assert_close(*a, *b, 1e-9));
+}
+
+/// The grading coefficient of a diode is `m` as well, but only its model can set it.
+#[test]
+fn m_at_an_element_counts_devices_unless_the_module_declares_it_for_elements() {
+    let deck = ".hdl parts.va\n.model dm va_diode m=0.4 cjo=1p\nV1 a 0 0.6\nV2 b 0 0.6\n\
+                N1 a 0 dm\nN2 b 0 dm m=3\n.save i(v1) i(v2) @n2[m]\n.op";
+    let outcome = run_one("", deck);
+    assert_close(last(&outcome, "i(v2)"), 3.0 * last(&outcome, "i(v1)"), 1e-9);
+    assert_eq!(last(&outcome, "@n2[m]"), 3.0);
+
+    for (attribute, expected) in [("", -3e-3), ("(* type=\"instance\" *) ", -4e-3)] {
+        let declaration = format!("{attribute}parameter real m = 0;");
+        let own = module(&declaration, "I(p, n) <+ m * V(p, n) / 1k;");
+        let outcome = run_one(&own, ".hdl own.va\n.model m own\nN1 a 0 m m=3\nV1 a 0 1\n.op");
+        assert_close(last(&outcome, "i(v1)"), expected, 1e-9);
+    }
+}
+
 /// A model around some statements between two nodes, with a conductance that keeps the
 /// matrix regular.
 fn module(declarations: &str, body: &str) -> String {

@@ -90,7 +90,7 @@ impl Instance {
         name: &str,
         value: &ParamValue,
     ) -> Result<bool, String> {
-        match model.names.find(name.trim_start_matches(':'))? {
+        match model.names.find_at_element(name)? {
             Some(Named::Parameter(id)) => {
                 // This only checks the value.
                 assign(&mut Given::new(model.module()), model.module(), id, name, value)?;
@@ -144,7 +144,7 @@ impl Instance {
         let (changed, own): (Vec<_>, Vec<_>) =
             self.params.iter().partition(|(name, _)| name.starts_with(':'));
         for (name, value) in changed.into_iter().chain(own) {
-            let named = model.names.find(name.trim_start_matches(':')).map_err(error)?;
+            let named = model.names.find_at_element(name).map_err(error)?;
             if let Some(Named::Parameter(id)) = named {
                 assign(&mut given, module, id, name, value).map_err(error)?;
             }
@@ -295,7 +295,7 @@ impl Instance {
     /// The real parameters that somebody gave, but for zeros, which often mean "none".
     pub(super) fn tunables(&self, model: &Model) -> Vec<Tunable> {
         let is_real = |name: &str| {
-            let found = model.names.find(name.trim_start_matches(':'));
+            let found = model.names.find_at_element(name);
             matches!(found, Ok(Some(Named::Parameter(id)))
                 if model.module().parameters[id.index()].value_type == Type::Real)
         };

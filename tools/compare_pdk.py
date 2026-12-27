@@ -222,13 +222,13 @@ def single_transistors(bench, corner, temperature, polarity, sizes):
     return errors
 
 
-def matrix_error(ours, theirs):
+def matrix_error(ours, theirs, least=LEAST):
     """The largest difference of a conductance and a capacitance, over the largest of the transistor."""
     worst = {}
     for at, (own, reference) in enumerate(zip(ours, theirs)):
-        for kind, least in LEAST.items():
+        for kind, smallest in least.items():
             names = [name for name in reference if name[0] == kind]
-            size = max(least, *(abs(reference[name]) for name in names))
+            size = max(smallest, *(abs(reference[name]) for name in names))
             found = max((abs(own[name] - reference[name]) / size, f"{name} row {at + 1}") for name in names)
             worst[kind] = max(worst.get(kind, (0.0, "")), found)
     return worst

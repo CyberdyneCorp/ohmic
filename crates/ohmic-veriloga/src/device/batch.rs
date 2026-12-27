@@ -176,7 +176,7 @@ impl ModelBatch {
     fn read(&self, index: usize, name: &str, cx: &EvalContext<'_>) -> Option<f64> {
         let instance = &self.instances[index];
         let group = self.groups.iter().find(|group| group.has(index))?;
-        match self.model.names.find(name).ok()? {
+        match self.model.names.find_at_element(name).ok()? {
             Some(Named::Parameter(id)) => {
                 let places = &group.variant.parameters[id.index()];
                 // A list or text is no number.
