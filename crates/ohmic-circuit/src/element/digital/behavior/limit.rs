@@ -82,7 +82,7 @@ impl Compiler<'_> {
         }
         self.affects(limit)?;
         let most = given.get("errorlimit").map(|most| most as usize).filter(|most| *most > 0);
-        let usual = self.elaborator.primitives.options.violations;
+        let usual = self.elaborator.primitives.options.shared.violations;
         let most = if given.get("errorlimit").is_some() { most } else { usual };
         let message = limit.message.clone().unwrap_or_default();
         self.behavior.checks.push(Check { kind, when, message, most });

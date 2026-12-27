@@ -17,17 +17,17 @@ use crate::primitive::{
 };
 
 /// A device with its I/O model.
-struct Placed<'a> {
-    device: &'a Primitive,
-    io: IoModel,
+pub(super) struct Placed<'a> {
+    pub(super) device: &'a Primitive,
+    pub(super) io: IoModel,
     /// The digital nodes of its inputs and outputs.
-    inputs: Vec<usize>,
-    outputs: Vec<usize>,
+    pub(super) inputs: Vec<usize>,
+    pub(super) outputs: Vec<usize>,
 }
 
 /// What all devices share.
-struct Common<'a> {
-    options: &'a DigitalOptions,
+pub(super) struct Common<'a> {
+    pub(super) options: &'a DigitalOptions,
     /// Capacitance by digital node.
     loads: HashMap<usize, f64>,
     /// Nodes that take no output.
@@ -36,7 +36,7 @@ struct Common<'a> {
 }
 
 impl Placed<'_> {
-    fn load(&self, common: &Common<'_>, output: usize) -> Load {
+    pub(super) fn load(&self, common: &Common<'_>, output: usize) -> Load {
         // The capacitance of an analog node is a part of the analog circuit.
         if let Some(Some([rise, fall])) = self.device.leads.get(output) {
             return Load { rise: -rise, fall: -fall };
@@ -127,6 +127,13 @@ impl Builder<'_> {
             Part::Flops { trigger, data, .. } => {
                 self.flops(placed, common, (trigger, data, drive), (&mut reader, rules))
             }
+            Part::Memory { lines, is_writable, .. } => {
+                self.memory(placed, common, (lines, is_writable, drive), (&mut reader, rules))
+            }
+            Part::Array(array) => self.array(placed, common, (array, drive), (&mut reader, rules)),
+            Part::ToDigital { .. } | Part::ToAnalog { .. } | Part::Transfer { .. } => {
+                Err(device_error(&device.name, "this digital device is not supported"))
+            }
             // These have no timing model.
             Part::Pull { .. } | Part::Stimulus { .. } => Ok(()),
             // These have a behavior.
@@ -216,18 +223,23 @@ impl Builder<'_> {
             self.place(model, placed.inputs.clone(), &placed.outputs, common);
         }
         if !behavior.checks.is_empty() {
-            let inputs = &device.nodes[..placed.inputs.len()];
-            // Pins on an analog node have one of their own, `clk$atod` for `clk`.
-            let written = |name: &str| name.split("$atod").next().unwrap_or(name).to_owned();
             let checks = Checks {
                 name: device.name.clone(),
-                nodes: inputs.iter().map(|node| written(self.layout.name(*node))).collect(),
+                nodes: self.names_of_inputs(placed),
                 tests: behavior.tests.clone(),
                 checks: behavior.checks.clone(),
             };
             self.place(Model::Checks(Arc::new(checks)), placed.inputs.clone(), &[], common);
         }
         Ok(())
+    }
+
+    /// The names of the inputs for messages.
+    pub(super) fn names_of_inputs(&self, placed: &Placed<'_>) -> Vec<String> {
+        // Pins on an analog node have one of their own, `clk$atod` for `clk`.
+        let written = |name: &str| name.split("$atod").next().unwrap_or(name).to_owned();
+        let inputs = &placed.device.nodes[..placed.inputs.len()];
+        inputs.iter().map(|node| written(self.layout.name(*node))).collect()
     }
 
     /// One digital device for each bit.
@@ -258,7 +270,13 @@ impl Builder<'_> {
     }
 
     /// Adds a device to the network.
-    fn place(&mut self, model: Model, inputs: Vec<usize>, outputs: &[usize], common: &Common<'_>) {
+    pub(super) fn place(
+        &mut self,
+        model: Model,
+        inputs: Vec<usize>,
+        outputs: &[usize],
+        common: &Common<'_>,
+    ) {
         let kernel = &mut self.digital.kernel;
         let connect = |&node: &usize| {
             (!common.open.contains(&node)).then(|| kernel.add_fresh_driver(node, State::UNKNOWN))

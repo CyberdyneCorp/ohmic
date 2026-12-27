@@ -29,6 +29,7 @@ use crate::wave::Waves;
 mod analog;
 mod digital;
 mod interface;
+mod memory;
 mod primitive;
 mod real;
 mod table;
@@ -170,7 +171,7 @@ struct Builder<'a> {
     filters: Vec<Filter>,
     /// Tables by their file and the number of axes.
     grids: HashMap<(String, usize), Arc<Grid>>,
-    /// The size of all `d_ram` together.
+    /// The size of all memories together.
     memory_bits: usize,
     lines: Vec<Line>,
     names: Vec<Shown>,

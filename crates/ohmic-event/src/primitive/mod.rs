@@ -8,6 +8,7 @@
 //! - `shape` knows the types and their nodes.
 //! - `card` reads the timing and I/O models.
 //! - `gate` and `flop` are the devices themselves.
+//! - `memory` has those that store words.
 //! - `behavior` has the conditions of behavioral devices, `path` their delays
 //!   and `check` their limits.
 //! - `stimulus` plays signals.
@@ -19,6 +20,7 @@ mod check;
 mod flop;
 mod gate;
 mod interface;
+mod memory;
 mod path;
 mod shape;
 mod stimulus;
@@ -32,17 +34,21 @@ use crate::logic::{Level, State, Strength};
 
 pub(crate) use behavior::Record;
 pub use behavior::{Behavior, Path, Phase, Rule, Side, Test};
-pub(crate) use card::{IoModel, Load, Rules, flop_delays, gate_delays, line_delay};
-pub(crate) use check::Checks;
+pub(crate) use card::{
+    IoModel, Load, Rules, conversion_times, flop_delays, gate_delays, line_delay, memory_delays,
+    memory_limits, settling_time,
+};
 pub use check::{Check, CheckKind};
+pub(crate) use check::{Checks, Shown};
 pub(crate) use flop::{Data, Flop, FlopOutput, Trigger};
 pub(crate) use gate::{Logic, LogicOutput};
 pub use gate::{Step, Wire};
 pub(crate) use interface::Resistance;
 pub use interface::{DigitalInput, DigitalOutput, HALF_WAY, Reference};
+pub(crate) use memory::{Store, limits};
 pub(crate) use path::{PathOutput, Paths};
-pub use shape::Shape;
-pub(crate) use shape::{Gates, Part};
+pub(crate) use shape::{Array, Gates, Part};
+pub use shape::{Program, Shape};
 pub(crate) use stimulus::Player;
 pub use stimulus::{Action, Command, Comparison, Fault, Rounds, Signal, Stimulus, Time};
 
@@ -78,6 +84,13 @@ pub struct Primitive {
     pub stimulus: Option<Arc<Stimulus>>,
     /// What a behavioral device says.
     pub behavior: Option<Arc<Behavior>>,
+    /// The analog nodes of a converter: its input or output, the reference and the
+    /// ground of both.
+    pub analog: Vec<Unknown>,
+    /// What a memory holds at the start, word by word, or which inputs each gate
+    /// of a logic array has, gate by gate. The first bit of a word is that of the
+    /// first output. Without it nothing is known or connected.
+    pub contents: Option<Arc<[Level]>>,
     /// For each output that drives an analog node, how long the voltage takes
     /// to follow a rising and a falling edge. The delays are as much shorter.
     pub leads: Vec<Option<[f64; 2]>>,
@@ -107,6 +120,9 @@ pub struct DigitalOptions {
     pub weakest: f64,
     /// How much stronger the winner on a node must be: `DIGOVRDRV`.
     pub overdrive: u8,
+    /// How many violations of a limit are reported: `DIGERRDEFAULT`. `None` is no
+    /// limit.
+    pub violations: Option<usize>,
 }
 
 impl Default for DigitalOptions {
@@ -118,6 +134,7 @@ impl Default for DigitalOptions {
             strongest: 2.0,
             weakest: 20e3,
             overdrive: 3,
+            violations: Some(20),
         }
     }
 }

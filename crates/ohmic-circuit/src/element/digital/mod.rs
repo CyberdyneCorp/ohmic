@@ -6,11 +6,16 @@
 //!
 //! - `behavior` reads the sections of `LOGICEXP`, `PINDLY` and `CONSTRAINT`.
 //! - `bridge` reads `N` and `O`, the devices between digital and analog nodes.
-//! - `stimulus` reads the commands of `STIM`.
+//! - `stimulus` reads the commands of `STIM`, `file_stimulus` the file of `FSTIM`.
+//! - `contents` reads the data of memories and logic arrays, with the files in
+//!   `formats`.
 //! - `interface` adds such devices where a pin of a `U` is on an analog node.
 
 mod behavior;
 mod bridge;
+mod contents;
+mod file_stimulus;
+mod formats;
 mod interface;
 mod stimulus;
 
@@ -56,6 +61,7 @@ pub(crate) struct Digital {
     /// How many digital nodes got their names from the same analog one.
     interfaces: HashMap<String, usize>,
     open: Vec<Unknown>,
+    supplies: contents::Supplies,
 }
 
 /// What a device needs where one of its pins is on an analog node.
@@ -76,14 +82,12 @@ struct Options {
     choice: DelayChoice,
     /// The interfaces of devices without `IO_LEVEL`.
     level: u8,
-    /// How many violations of a limit without `ERRORLIMIT` are reported.
-    violations: Option<usize>,
 }
 
 impl Default for Options {
     fn default() -> Self {
         let (shared, choice) = (DigitalOptions::default(), DelayChoice::Typical);
-        Self { shared, choice, level: 1, violations: Some(20) }
+        Self { shared, choice, level: 1 }
     }
 }
 
@@ -132,39 +136,31 @@ impl Elaborator {
             return self.stimulus(scope, element);
         }
         let (shape, args) = self.digital_type(scope, element, usage)?;
+        if shape.is_stimulus() {
+            return self.file_stimulus(scope, element, (shape, args));
+        }
+        let (args, data) = self.cut_data(args)?;
         let mut parts = Parts {
             scope,
             span: element.span,
             letter: 'u',
             name: format!("{}{}", self.scopes[scope].path, element.name.text),
-            args: Flat::new(args),
+            args: Flat::new(&args),
             usage,
         };
         let choice = self.delay_choice(&mut parts)?;
         let level = self.interface_level(&mut parts)?;
-        if let Some((key, _)) = parts.args.assigned.first() {
-            let message = format!("a digital device has no parameter `{}`", key.name.text);
-            self.scopes.error(code::UNKNOWN_PARAMETER, message, key.name.span);
-            return None;
-        }
-        let nodes = shape.inputs() + shape.outputs();
-        let models = 1 + usize::from(shape.timing().is_some());
-        if parts.args.positional.len() != 2 + nodes + models {
-            let found = parts.args.positional.len();
-            let timing = if models == 2 { "a timing model and " } else { "" };
-            let message = format!(
-                "this device needs a power and a ground node, {} inputs, {} outputs, {timing}an \
-                 I/O model, so {} names, but there are {found}",
-                shape.inputs(),
-                shape.outputs(),
-                2 + nodes + models,
-            );
-            self.scopes.error(code::WRONG_PORTS, message, element.span);
-            return None;
-        }
+        let file = match shape.program() {
+            Some(_) => self.file_of_device(&mut parts)?,
+            None => None,
+        };
+        self.no_parameter_left(&parts)?;
+        self.count_names(&parts, &shape)?;
         // The supply is not a node of the circuit before something needs it.
         let supply = [self.next_word(&mut parts)?, self.next_word(&mut parts)?];
         self.note_supply(scope, &supply);
+        let analog = self.analog_terminals(&mut parts, &shape)?;
+        let nodes = shape.inputs() + shape.outputs();
         let names = (0..nodes).filter_map(|index| parts.args.positional.word(index));
         let names: Vec<String> = names.map(str::to_owned).collect();
         let nodes = self.digital_terminals(&mut parts, &shape)?;
@@ -173,6 +169,8 @@ impl Elaborator {
             None => None,
         };
         let io = self.digital_model(&mut parts, "uio")?;
+        let contents = self.contents(&parts, &shape, (data, file, timing.as_deref()))?;
+        self.converter_loads(&parts, &analog, &shape)?;
         let device = Primitive {
             name: parts.name,
             shape,
@@ -183,9 +181,74 @@ impl Elaborator {
             copies: self.scopes[scope].multiplier,
             stimulus: None,
             behavior: self.behavior(scope, element, &shape, &names)?,
+            analog,
+            contents,
             leads: vec![None; shape.outputs()],
         };
         self.add_digital(device, Place { scope, span: element.span, supply, level })
+    }
+
+    /// Reports a parameter that the device does not have.
+    fn no_parameter_left(&mut self, parts: &Parts<'_>) -> Option<()> {
+        let Some((key, _)) = parts.args.assigned.first() else { return Some(()) };
+        let message = format!("a digital device has no parameter `{}`", key.name.text);
+        self.scopes.error(code::UNKNOWN_PARAMETER, message, key.name.span);
+        None
+    }
+
+    /// Checks that there are as many nodes and models as the type needs.
+    fn count_names(&mut self, parts: &Parts<'_>, shape: &Shape) -> Option<()> {
+        let models = 1 + usize::from(shape.timing().is_some());
+        let expected = 2 + shape.analog() + shape.inputs() + shape.outputs() + models;
+        let found = parts.args.positional.len();
+        if found == expected {
+            return Some(());
+        }
+        let timing = if models == 2 { "a timing model and " } else { "" };
+        let analog = if shape.analog() > 0 {
+            "an analog node with its reference and its ground, "
+        } else {
+            ""
+        };
+        let message = format!(
+            "this device needs a power and a ground node, {analog}{} inputs, {} outputs, {timing}an \
+             I/O model, so {expected} names, but there are {found}",
+            shape.inputs(),
+            shape.outputs(),
+        );
+        self.scopes.error(code::WRONG_PORTS, message, parts.span);
+        None
+    }
+
+    /// The analog nodes of a converter.
+    fn analog_terminals(&mut self, parts: &mut Parts<'_>, shape: &Shape) -> Option<Vec<Unknown>> {
+        let signal = if shape.outputs() > 0 { "in" } else { "out" };
+        let mut nodes = Vec::with_capacity(shape.analog());
+        for port in [signal, "ref", "gnd"].into_iter().take(shape.analog()) {
+            let word = self.next_word(parts)?;
+            nodes.push(self.terminal(parts.scope, &Value::Word(word))?);
+            self.name_ports(parts.scope, port);
+        }
+        self.connected.extend(&nodes);
+        Some(nodes)
+    }
+
+    /// The resistors of a converter, which keep its nodes from floating: from
+    /// the reference to the ground, and from an input to it.
+    fn converter_loads(
+        &mut self,
+        parts: &Parts<'_>,
+        analog: &[Unknown],
+        shape: &Shape,
+    ) -> Option<()> {
+        let &[signal, reference, ground] = analog else { return Some(()) };
+        let ohms = 1.0 / self.options.gmin;
+        let input = (shape.outputs() > 0).then_some(("rin", signal));
+        for (label, node) in input.into_iter().chain([("rref", reference)]) {
+            let kind = ElementKind::Resistor { value: Some(ohms) };
+            self.part_of(parts, label, kind, [node, ground])?;
+        }
+        Some(())
     }
 
     fn add_digital(&mut self, device: Primitive, place: Place) -> Option<()> {
@@ -465,7 +528,7 @@ impl Elaborator {
                 set(&mut shared.maximum_scale, number >= 1.0, "this must be 1 or more")
             }
             "digerrdefault" => {
-                options.violations = Some(number as usize).filter(|most| *most > 0);
+                shared.violations = Some(number as usize).filter(|most| *most > 0);
                 let is_good = number >= 0.0 && number.fract() == 0.0;
                 is_good.then_some(()).ok_or("this is a whole number from 0")
             }

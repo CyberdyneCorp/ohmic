@@ -58,6 +58,6 @@ pub use primitive::{Action, Command, Comparison, Fault, Rounds, Signal, Stimulus
 pub use primitive::{Behavior, Check, CheckKind, Path, Phase, Rule, Side, Step, Test, Wire};
 pub use primitive::{
     DelayChoice, DigitalInput, DigitalOptions, DigitalOutput, HALF_WAY, Primitive, Primitives,
-    Reference, Shape,
+    Program, Reference, Shape,
 };
 pub use telegraph::{LineInstance, LineLaw};

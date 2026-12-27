@@ -19,16 +19,26 @@ pub(crate) struct Cells {
 }
 
 impl Cells {
-    fn new(bits: usize, initial: Level) -> Self {
+    pub(crate) fn new(bits: usize, initial: Level) -> Self {
         let page = Arc::new([initial; PAGE]);
         Self { pages: vec![page; bits.div_ceil(PAGE)] }
     }
 
-    fn get(&self, index: usize) -> Level {
+    /// Cells with these levels.
+    pub(crate) fn of(levels: &[Level]) -> Self {
+        let page = |levels: &[Level]| {
+            let mut page = [Level::Unknown; PAGE];
+            page[..levels.len()].copy_from_slice(levels);
+            Arc::new(page)
+        };
+        Self { pages: levels.chunks(PAGE).map(page).collect() }
+    }
+
+    pub(crate) fn get(&self, index: usize) -> Level {
         self.pages[index / PAGE][index % PAGE]
     }
 
-    fn set(&mut self, index: usize, level: Level) {
+    pub(crate) fn set(&mut self, index: usize, level: Level) {
         if self.get(index) != level {
             Arc::make_mut(&mut self.pages[index / PAGE])[index % PAGE] = level;
         }
