@@ -1,0 +1,523 @@
+//! Runs a design.
+//!
+//! Everything that changes is in [`State`]. Its parts:
+//!
+//! - this file has the events of one point of time and their order,
+//! - `eval` the values of expressions, and functions,
+//! - `step` the steps of procedures,
+//! - `net` assignments, drivers and pins,
+//! - `store` the memory of all signals, with its undo,
+//! - `format` the texts of `$display`.
+
+mod eval;
+mod format;
+mod net;
+mod step;
+mod store;
+
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
+
+use ohmic_base::CancelToken;
+use ohmic_veriloga::Place;
+
+use crate::bits::{Bit, Bits};
+use crate::design::{AssignId, Design, ExprId, Message, SignalId, SiteId, Term, Watch};
+use crate::limits::TEXT;
+use crate::operate::edges;
+use crate::tree::{Edge, Strength};
+use store::{Changed, Store};
+
+/// Between so many calculations the machine looks whether it was stopped.
+const WORK_BETWEEN_LOOKS: u64 = 1 << 16;
+
+/// What a pin gets from outside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Input {
+    /// The level. A node that nothing drives is [`Bit::Open`].
+    pub bit: Bit,
+    /// Whether it comes only from a resistor, so that a strong driver inside wins. This matters for
+    /// an `inout` port.
+    pub is_weak: bool,
+}
+
+/// What a pin gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Output {
+    /// The level.
+    pub bit: Bit,
+    /// How strongly the pin has this level.
+    pub strength: Strength,
+}
+
+/// Something that a module says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Notice {
+    /// A line of `$display` and its relatives.
+    Text(String),
+    /// `$finish` or `$stop`
+    Finish,
+    /// The module cannot go on. It keeps its outputs from here on.
+    Fault(String, Place),
+}
+
+/// One instance of a design.
+#[derive(Clone, Debug)]
+pub struct Machine {
+    design: Arc<Design>,
+    state: State,
+    /// What was there before the present step, except for the store.
+    saved: Option<Box<Saved>>,
+}
+
+/// The part of the state that is copied, because it is small.
+#[derive(Clone, Debug, Default)]
+struct Saved {
+    now: u64,
+    future: BTreeMap<u64, Vec<Event>>,
+    threads: Vec<Thread>,
+    line: String,
+    notices: usize,
+    is_over: bool,
+}
+
+/// Something that will happen.
+#[derive(Clone, Debug)]
+enum Event {
+    /// A process goes on.
+    Resume(u32),
+    /// The value of a continuous assignment has to be calculated.
+    Assign(AssignId),
+    /// The value of a delayed assignment arrives, unless it has changed its mind since.
+    Drive(AssignId, u64),
+    /// A non-blocking assignment.
+    Write(Write),
+}
+
+#[derive(Clone, Debug)]
+struct Write {
+    signal: SignalId,
+    start: u32,
+    bits: Bits,
+}
+
+/// A process.
+#[derive(Clone, Copy, Debug)]
+struct Thread {
+    /// Its next step.
+    at: u32,
+    waits_at: Option<SiteId>,
+}
+
+#[derive(Clone, Debug)]
+struct State {
+    store: Store,
+    now: u64,
+    active: VecDeque<Event>,
+    /// After `#0`.
+    inactive: Vec<Event>,
+    later: Vec<Write>,
+    postponed: Vec<Arc<Message>>,
+    future: BTreeMap<u64, Vec<Event>>,
+    threads: Vec<Thread>,
+    /// The assignments that are among the active events.
+    queued: Vec<bool>,
+    notices: Vec<Notice>,
+    /// What `$write` has begun.
+    line: String,
+    /// Bytes written at this point of time.
+    written: usize,
+    /// Whether processes do not get to know of changes, before they have started.
+    is_silent: bool,
+    is_over: bool,
+    fault: Option<(String, Place)>,
+    work: u64,
+    next_look: u64,
+    /// The height of the functions that are being evaluated.
+    height: u32,
+    cancel: CancelToken,
+}
+
+/// The value of an expression that depends on no signal.
+pub(crate) fn evaluate(design: &Design, id: ExprId, cancel: &CancelToken) -> Result<Bits, String> {
+    let mut state = State::new(cancel.clone());
+    if design.calls(id) {
+        state.store = Store::new(design);
+        state.is_silent = true;
+        state.set_up(design);
+    }
+    let bits = state.eval(design, id);
+    match state.fault {
+        Some((message, _)) => Err(message),
+        None => Ok(bits),
+    }
+}
+
+impl Machine {
+    /// Prepares an instance. [`Machine::start`] has to follow.
+    #[must_use]
+    pub fn new(design: Arc<Design>) -> Self {
+        Self { design, state: State::new(CancelToken::default()), saved: None }
+    }
+
+    /// Lets `token` stop the machine.
+    pub fn heed(&mut self, token: &CancelToken) {
+        self.state.cancel = token.clone();
+    }
+
+    /// What runs.
+    #[must_use]
+    pub fn design(&self) -> &Design {
+        &self.design
+    }
+
+    /// Begins anew at time zero. There is one input for each pin, in the order of
+    /// [`Design::pins`]; those of outputs have no meaning.
+    pub fn start(&mut self, inputs: &[Input]) {
+        let design = &*self.design;
+        let state = &mut self.state;
+        *state = State::new(state.cancel.clone());
+        self.saved = None;
+        state.store = Store::new(design);
+        state.queued = vec![false; design.assigns.len()];
+        state.is_silent = true;
+        state.set_up(design);
+        state.set_inputs(design, inputs);
+        state.delayed_nets(design);
+        for index in 0..design.assigns.len() as u32 {
+            state.queue_assign(AssignId(index));
+        }
+        state.settle(design);
+        let first = state.first_changes(design);
+        state.is_silent = false;
+        state.threads = vec![Thread { at: 0, waits_at: None }; design.processes.len()];
+        for index in 0..design.processes.len() as u32 {
+            state.run_process(design, index);
+        }
+        for (signal, changed) in first {
+            // A value in a declaration is no edge, as in Icarus Verilog.
+            let has_edges = design.signal(signal).net.is_some();
+            state.notify(design, signal, &changed, has_edges);
+        }
+        state.settle(design);
+        state.end_instant(design);
+        state.store.commit();
+    }
+
+    /// Runs up to `tick`, where the inputs become `inputs`. Ticks are steps of
+    /// [`Design::precision`], and never go back.
+    pub fn run(&mut self, tick: u64, inputs: &[Input]) {
+        let design = &*self.design;
+        let state = &mut self.state;
+        if self.saved.is_none() {
+            self.saved = Some(Box::new(state.save()));
+        }
+        while let Some((&at, _)) = state.future.first_key_value()
+            && at <= tick
+            && !state.is_over
+        {
+            state.now = at;
+            state.release(at);
+            if at == tick {
+                break;
+            }
+            state.settle(design);
+            state.end_instant(design);
+        }
+        if state.is_over {
+            return;
+        }
+        state.now = state.now.max(tick);
+        state.set_inputs(design, inputs);
+        state.settle(design);
+        state.end_instant(design);
+    }
+
+    /// The present time.
+    #[must_use]
+    pub const fn now(&self) -> u64 {
+        self.state.now
+    }
+
+    /// When something happens without a change of the inputs.
+    #[must_use]
+    pub fn next(&self) -> Option<u64> {
+        if self.state.is_over {
+            return None;
+        }
+        self.state.future.first_key_value().map(|(tick, _)| *tick)
+    }
+
+    /// Whether the module has ended the simulation, or cannot go on.
+    #[must_use]
+    pub const fn is_over(&self) -> bool {
+        self.state.is_over
+    }
+
+    /// The level of every pin, in the order of [`Design::pins`].
+    pub fn outputs(&self, outputs: &mut Vec<Output>) {
+        outputs.clear();
+        for port in &self.design.ports {
+            self.state.outputs(&self.design, port, outputs);
+        }
+    }
+
+    /// Makes everything since the last call final.
+    pub fn commit(&mut self) {
+        self.state.store.commit();
+        self.saved = None;
+    }
+
+    /// Goes back to the last [`Machine::commit`].
+    pub fn rollback(&mut self) {
+        if let Some(saved) = self.saved.take() {
+            self.state.restore(*saved);
+        }
+    }
+
+    /// Takes what the module has said. It is final only after [`Machine::commit`].
+    pub fn take_notices(&mut self) -> Vec<Notice> {
+        if let Some(saved) = &mut self.saved {
+            saved.notices = 0;
+        }
+        std::mem::take(&mut self.state.notices)
+    }
+}
+
+impl State {
+    fn new(cancel: CancelToken) -> Self {
+        Self {
+            store: Store::default(),
+            now: 0,
+            active: VecDeque::new(),
+            inactive: Vec::new(),
+            later: Vec::new(),
+            postponed: Vec::new(),
+            future: BTreeMap::new(),
+            threads: Vec::new(),
+            queued: Vec::new(),
+            notices: Vec::new(),
+            line: String::new(),
+            written: 0,
+            is_silent: false,
+            is_over: false,
+            fault: None,
+            work: 0,
+            next_look: WORK_BETWEEN_LOOKS,
+            height: 0,
+            cancel,
+        }
+    }
+
+    fn save(&self) -> Saved {
+        Saved {
+            now: self.now,
+            future: self.future.clone(),
+            threads: self.threads.clone(),
+            line: self.line.clone(),
+            notices: self.notices.len(),
+            is_over: self.is_over,
+        }
+    }
+
+    fn restore(&mut self, saved: Saved) {
+        self.store.rollback();
+        self.now = saved.now;
+        self.future = saved.future;
+        self.threads = saved.threads;
+        self.line = saved.line;
+        self.notices.truncate(saved.notices);
+        self.is_over = saved.is_over;
+        self.fault = None;
+    }
+
+    /// Counts work. A model without an end has used it up at some time.
+    fn count(&mut self, design: &Design, work: u64, place: Place) {
+        self.work += work;
+        if self.work < self.next_look {
+            return;
+        }
+        self.next_look = self.work + WORK_BETWEEN_LOOKS;
+        if self.cancel.check().is_err() {
+            self.fail("the simulation was stopped", place);
+        } else if self.work > design.most_work {
+            let message =
+                "the module does not come to rest at this time; is there a loop without delay?";
+            self.fail(message, place);
+        }
+    }
+
+    fn fail(&mut self, message: impl Into<String>, place: Place) {
+        if self.fault.is_none() {
+            self.fault = Some((message.into(), place));
+        }
+    }
+
+    /// Moves the events of a point of time to the active ones.
+    fn release(&mut self, tick: u64) {
+        for event in self.future.remove(&tick).unwrap_or_default() {
+            match event {
+                Event::Write(write) => self.later.push(write),
+                event => self.active.push_back(event),
+            }
+        }
+    }
+
+    /// Lets an event happen after so many ticks.
+    fn schedule(&mut self, ticks: u64, event: Event) {
+        let Some(at) = self.now.checked_add(ticks) else { return };
+        match (ticks, event) {
+            (0, Event::Write(write)) => self.later.push(write),
+            (0, event) => self.inactive.push(event),
+            (_, event) => self.future.entry(at).or_default().push(event),
+        }
+    }
+
+    /// Runs everything that happens now, by the regions of chapter 11 of the standard.
+    fn settle(&mut self, design: &Design) {
+        while self.fault.is_none() {
+            if let Some(event) = self.active.pop_front() {
+                self.happen(design, event);
+            } else if !self.inactive.is_empty() {
+                self.active.extend(self.inactive.drain(..));
+            } else if !self.later.is_empty() {
+                for write in std::mem::take(&mut self.later) {
+                    self.write(design, write.signal, write.start, &write.bits);
+                }
+            } else {
+                return;
+            }
+        }
+    }
+
+    fn happen(&mut self, design: &Design, event: Event) {
+        match event {
+            Event::Resume(process) => self.run_process(design, process),
+            Event::Assign(id) => {
+                self.queued[id.index()] = false;
+                self.run_assign(design, id);
+            }
+            Event::Drive(id, count) => self.arrive(design, id, count),
+            Event::Write(write) => self.write(design, write.signal, write.start, &write.bits),
+        }
+    }
+
+    /// Ends a point of time: `$strobe` shows the last values, and the work starts at 0 again.
+    fn end_instant(&mut self, design: &Design) {
+        for message in std::mem::take(&mut self.postponed) {
+            self.display(design, &message);
+        }
+        if let Some((message, place)) = self.fault.clone() {
+            self.notices.push(Notice::Fault(message, place));
+            self.is_over = true;
+        }
+        if self.is_over {
+            // Nothing goes on after `$finish` or a fault.
+            self.active.clear();
+            self.inactive.clear();
+            self.later.clear();
+            self.future.clear();
+            self.queued.fill(false);
+            self.flush_line();
+        }
+        self.work = 0;
+        self.written = 0;
+        self.next_look = WORK_BETWEEN_LOOKS;
+    }
+
+    fn flush_line(&mut self) {
+        if !self.line.is_empty() {
+            self.notices.push(Notice::Text(std::mem::take(&mut self.line)));
+        }
+    }
+
+    /// Writes a text of a display task.
+    fn display(&mut self, design: &Design, message: &Message) {
+        let text = self.text(design, message);
+        self.written += text.len() + 1;
+        if self.written > TEXT {
+            self.fail("the module writes too much text at one time", Place::START);
+            return;
+        }
+        self.line.push_str(&text);
+        if message.ends_line || self.line.len() > TEXT {
+            self.notices.push(Notice::Text(std::mem::take(&mut self.line)));
+        }
+    }
+
+    fn queue_assign(&mut self, id: AssignId) {
+        if !std::mem::replace(&mut self.queued[id.index()], true) {
+            self.active.push_back(Event::Assign(id));
+        }
+    }
+
+    /// Changes bits of a signal, and tells everybody who waits for that.
+    fn write(&mut self, design: &Design, signal: SignalId, start: u32, bits: &Bits) {
+        let changed = self.store.write(design.signal(signal), start, bits);
+        if !changed.is_empty() && !design.signal(signal).watches.is_empty() {
+            self.notify(design, signal, &changed, true);
+        }
+    }
+
+    /// `has_edges` says whether the change can be a rising or falling edge.
+    fn notify(&mut self, design: &Design, signal: SignalId, changed: &Changed, has_edges: bool) {
+        for watch in &design.signal(signal).watches {
+            match *watch {
+                Watch::Assign(id) => self.queue_assign(id),
+                Watch::Site(..) if self.is_silent => {}
+                Watch::Site(id, term) => {
+                    let site = &design.sites[id.index()];
+                    let is_hit = match site.terms[term as usize] {
+                        Term::Change => true,
+                        Term::Bit(edge, bit) => {
+                            let now = self.store.bit(design.signal(signal), bit);
+                            let before = changed.before(bit);
+                            (has_edges || edge == Edge::Any)
+                                && before.is_some_and(|before| is_edge(edge, before, now))
+                        }
+                        Term::Edge { edge, value, last } => {
+                            let now = self.eval(design, value);
+                            let before = self.store.whole(design.signal(last));
+                            self.store.write(design.signal(last), 0, &now);
+                            if edge == Edge::Any {
+                                before != now
+                            } else {
+                                has_edges && is_edge(edge, before.bit(0), now.bit(0))
+                            }
+                        }
+                    };
+                    let thread = &mut self.threads[site.process as usize];
+                    if is_hit && thread.waits_at == Some(id) {
+                        thread.waits_at = None;
+                        self.active.push_back(Event::Resume(site.process));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The signals that have a value before the processes start. For them this looks like a change
+    /// from `x`.
+    fn first_changes(&self, design: &Design) -> Vec<(SignalId, Changed)> {
+        let ids = (0..design.signals.len() as u32).map(SignalId);
+        let watched = ids.filter(|id| {
+            let watches = &design.signal(*id).watches;
+            watches.iter().any(|watch| matches!(watch, Watch::Site(..)))
+        });
+        watched
+            .filter_map(|id| {
+                let changed = self.store.first_change(design.signal(id));
+                (!changed.is_empty()).then_some((id, changed))
+            })
+            .collect()
+    }
+}
+
+fn is_edge(edge: Edge, before: Bit, now: Bit) -> bool {
+    let (rises, falls) = edges(before, now);
+    match edge {
+        Edge::Any => before != now,
+        Edge::Rising => rises,
+        Edge::Falling => falls,
+    }
+}

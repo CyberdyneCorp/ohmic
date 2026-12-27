@@ -1,0 +1,73 @@
+//! Runs a module without ports and prints what it writes, like `iverilog` and `vvp` do.
+//!
+//!     cargo run --release -p ohmic-verilog --example vrun -- file.v [module]
+//!
+//! `tools/compare_iverilog.py` compares the two.
+
+#![allow(clippy::print_stdout, reason = "this is what the program is for")]
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use ohmic_base::CancelToken;
+use ohmic_verilog::{Library, Limits, Machine, Notice};
+use ohmic_veriloga::{IncludedFile, Options, SourceFiles};
+
+/// Files beside the one that asks for them.
+#[derive(Debug)]
+struct Beside;
+
+impl SourceFiles for Beside {
+    fn read(&self, path: &str, from: &str) -> Result<Option<IncludedFile>, String> {
+        let path = Path::new(from).parent().unwrap_or(Path::new("")).join(path);
+        let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+        Ok(Some(IncludedFile { name: path.display().to_string(), text }))
+    }
+}
+
+fn run(path: &str, module: Option<&str>) -> Result<(), String> {
+    let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}\n"))?;
+    let library = Library::parse(path, &text, &Beside, &Options::default())
+        .map_err(|failure| failure.to_string())?;
+    let last = library.modules().last().unwrap_or_default().to_owned();
+    let module = module.unwrap_or(&last);
+    let limits = Limits { work: 2_000_000_000, ..Limits::default() };
+    let built = library.build(module, &[], &Beside, limits, &CancelToken::default());
+    let (design, warnings) = built.map_err(|problems| {
+        problems.iter().map(|problem| problem.render(&library.sources)).collect::<String>()
+    })?;
+    for warning in warnings {
+        eprint!("{}", warning.render(&library.sources));
+    }
+    let mut machine = Machine::new(Arc::new(design));
+    machine.start(&[]);
+    let mut is_over = false;
+    loop {
+        for notice in machine.take_notices() {
+            match notice {
+                Notice::Text(text) => println!("{text}"),
+                Notice::Finish => is_over = true,
+                Notice::Fault(message, _) => return Err(format!("{message}\n")),
+            }
+        }
+        let Some(tick) = machine.next().filter(|_| !is_over) else { return Ok(()) };
+        machine.run(tick, &[]);
+        machine.commit();
+    }
+}
+
+fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let Some(path) = arguments.first() else {
+        eprintln!("usage: vrun file.v [module]");
+        return ExitCode::FAILURE;
+    };
+    match run(path, arguments.get(1).map(String::as_str)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprint!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}

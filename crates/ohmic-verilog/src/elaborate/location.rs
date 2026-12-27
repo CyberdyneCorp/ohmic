@@ -1,0 +1,313 @@
+//! Which bits of which signal a name with brackets means.
+
+use ohmic_veriloga::{Place, Problem, code};
+
+use super::scope::{Extent, Role, ScopeId, Symbol, View};
+use super::{Elaborator, Value};
+use crate::bits::{Bits, Limb};
+use crate::design::{Element, ExprId, Location, Node, Target};
+use crate::limits::WIDEST;
+use crate::problem::Checked;
+use crate::tree::{Choice, Expr, ExprKind, Word};
+
+/// Bits inside a vector: the lowest one is `shift`, plus or minus an index.
+struct Part {
+    shift: i64,
+    select: Option<(ExprId, bool)>,
+    width: u32,
+}
+
+impl Elaborator<'_> {
+    pub(super) fn too_many_choices(word: &Word) -> Box<Problem> {
+        let message = format!("`{}` has fewer brackets in its declaration", word.text);
+        Problem::error(code::WRONG_KIND, word.place, message).into()
+    }
+
+    /// The brackets that belong to the vector, after those of the arrays.
+    pub(super) fn vector_choices<'c>(
+        view: &View,
+        word: &Word,
+        choices: &'c [Choice],
+    ) -> Checked<&'c [Choice]> {
+        let arrays = view.arrays.len();
+        if choices.len() < arrays {
+            let message = format!("`{}` is an array, and needs an index for each range", word.text);
+            return Err(Problem::error(code::WRONG_KIND, word.place, message).into());
+        }
+        let rest = &choices[arrays..];
+        if rest.len() > 1 || !rest.is_empty() && view.vector.is_none() {
+            return Err(Self::too_many_choices(word));
+        }
+        Ok(rest)
+    }
+
+    /// How many bits are chosen.
+    pub(super) fn choice_width(&mut self, scope: ScopeId, choice: &Choice) -> Checked<u32> {
+        let (count, place) = match choice {
+            Choice::One(_) => return Ok(1),
+            Choice::Range(left, right) => {
+                let (a, b) =
+                    (self.whole_constant(scope, left)?, self.whole_constant(scope, right)?);
+                (a.abs_diff(b).saturating_add(1), left.place)
+            }
+            Choice::Up(_, width) | Choice::Down(_, width) => {
+                let width = self.whole_constant(scope, width)?;
+                (u64::try_from(width).unwrap_or(0), choice.place())
+            }
+        };
+        let count = u32::try_from(count).ok().filter(|count| (1..=WIDEST).contains(count));
+        count.ok_or_else(|| {
+            let message = format!("a part has 1 to {WIDEST} bits");
+            Problem::error(code::BAD_CONSTANT, place, message).into()
+        })
+    }
+
+    /// Where a choice lies in a vector.
+    fn part(&mut self, scope: ScopeId, extent: Extent, choice: &Choice) -> Checked<Part> {
+        let width = self.choice_width(scope, choice)?;
+        let beyond = i64::from(width) - 1;
+        let falls = extent.falls();
+        let index = match choice {
+            Choice::Range(left, right) => {
+                let (a, b) =
+                    (self.whole_constant(scope, left)?, self.whole_constant(scope, right)?);
+                if a != b && (a > b) != falls {
+                    let message = "the ends of this part are the wrong way round";
+                    return Err(Problem::error(code::BAD_CONSTANT, left.place, message).into());
+                }
+                let shift = if falls { b - extent.right } else { extent.right - b };
+                return Ok(Part { shift, select: None, width });
+            }
+            Choice::One(index) | Choice::Up(index, _) | Choice::Down(index, _) => index,
+        };
+        // How far the lowest bit is from the one at the index.
+        let below = match (choice, falls) {
+            (Choice::Up(..), false) | (Choice::Down(..), true) => beyond,
+            _ => 0,
+        };
+        let shift = if falls { -extent.right - below } else { extent.right - below };
+        let id = self.alone(scope, index)?;
+        let signed = self.design.expr(id).signed;
+        if let Some(value) = self.known(id).and_then(|bits| bits.to_i64(signed))
+            && value.unsigned_abs() < 1 << 40
+        {
+            let shift = if falls { shift + value } else { shift - value };
+            return Ok(Part { shift, select: None, width });
+        }
+        Ok(Part { shift, select: Some((id, !falls)), width })
+    }
+
+    /// The bits that a name with brackets means.
+    pub(super) fn location(
+        &mut self,
+        scope: ScopeId,
+        view: &View,
+        word: &Word,
+        choices: &[Choice],
+    ) -> Checked<Location> {
+        let of_vector = Self::vector_choices(view, word, choices)?;
+        let vector = view.width();
+        let part = match of_vector.first() {
+            Some(choice) => self.part(scope, view.vector.unwrap_or(Extent::BIT), choice)?,
+            None => Part { shift: 0, select: None, width: vector },
+        };
+        let mut location = Location {
+            signal: view.signal,
+            start: view.start,
+            elements: Vec::new(),
+            vector,
+            shift: part.shift,
+            select: part.select,
+            width: part.width,
+        };
+        let mut stride = view.arrays.iter().map(|array| array.count()).product::<u64>();
+        for (array, choice) in view.arrays.iter().zip(choices) {
+            stride /= array.count();
+            let Choice::One(index) = choice else {
+                let message = "a part of an array cannot be used at once";
+                return Err(Problem::unsupported(choice.place(), message).into());
+            };
+            let id = self.alone(scope, index)?;
+            let element = Element {
+                index: id,
+                first: array.left,
+                falls: array.falls(),
+                count: array.count() as u32,
+                stride: stride as u32 * vector,
+            };
+            let signed = self.design.expr(id).signed;
+            let known = self.known(id).and_then(|bits| element.place(bits, signed));
+            match known {
+                Some(offset) => location.start += offset,
+                None => location.elements.push(element),
+            }
+        }
+        Ok(location)
+    }
+
+    /// The value of a name.
+    pub(super) fn read(
+        &mut self,
+        scope: ScopeId,
+        word: &Word,
+        choices: &[Choice],
+        place: Place,
+    ) -> Checked<ExprId> {
+        match self.find(scope, &word.text) {
+            Some((_, Symbol::Parameter(Value::Bits(bits, signed)))) => {
+                let (bits, signed) = (bits.clone(), *signed);
+                return self.read_parameter(scope, word, bits, signed, choices);
+            }
+            Some((_, Symbol::Genvar)) => {
+                let message = format!("`{}` has a value only in a generated loop", word.text);
+                return Err(Problem::error(code::NOT_HERE, place, message).into());
+            }
+            _ => {}
+        }
+        let view = self.view(scope, word)?;
+        let location = self.location(scope, &view, word, choices)?;
+        let (width, signed) = (location.width, view.signed && choices.len() == view.arrays.len());
+        let whole = self.design.signal(location.signal).width == width;
+        if whole && location.fixed() == Some(0) {
+            return self.node(Node::Signal(location.signal), width, signed, place);
+        }
+        self.node(Node::Read(Box::new(location)), width, signed, place)
+    }
+
+    fn read_parameter(
+        &mut self,
+        scope: ScopeId,
+        word: &Word,
+        bits: Bits,
+        signed: bool,
+        choices: &[Choice],
+    ) -> Checked<ExprId> {
+        let choice = match choices {
+            [] => return self.constant(bits, signed, word.place),
+            [choice] => choice,
+            _ => return Err(Self::too_many_choices(word)),
+        };
+        // Parameters are vectors that end with bit 0.
+        let extent = Extent { left: i64::from(bits.width()) - 1, right: 0 };
+        let part = self.part(scope, extent, choice)?;
+        if part.select.is_none() {
+            // Bits outside of the parameter are unknown.
+            let mut wide = Bits::filled(part.width, Limb::X);
+            for index in 0..part.width {
+                if let Ok(from) = u32::try_from(part.shift + i64::from(index)) {
+                    wide.set_bit(index, bits.bit(from));
+                }
+            }
+            return self.constant(wide, false, word.place);
+        }
+        let Part { shift, select: Some((index, _)), width } = part else {
+            return Err(Self::too_many_choices(word));
+        };
+        self.shifted_parameter(bits, index, shift, width, word.place)
+    }
+
+    /// A part of a parameter at a place that depends on a signal. The parameter becomes a signal
+    /// that nothing changes.
+    fn shifted_parameter(
+        &mut self,
+        bits: Bits,
+        index: ExprId,
+        shift: i64,
+        width: u32,
+        place: Place,
+    ) -> Checked<ExprId> {
+        let signal = self.fixed_signal(bits, place)?;
+        let location = Location {
+            signal,
+            start: 0,
+            elements: Vec::new(),
+            vector: self.design.signal(signal).width,
+            shift,
+            select: Some((index, false)),
+            width,
+        };
+        self.node(Node::Read(Box::new(location)), width, false, place)
+    }
+
+    /// The bits that an assignment changes. `role` says what may be assigned to.
+    pub(super) fn target(&mut self, scope: ScopeId, expr: &Expr, role: Role) -> Checked<Target> {
+        let mut target = Target { parts: Vec::new(), width: 0 };
+        self.target_parts(scope, expr, role, &mut target)?;
+        Ok(target)
+    }
+
+    fn target_parts(
+        &mut self,
+        scope: ScopeId,
+        expr: &Expr,
+        role: Role,
+        target: &mut Target,
+    ) -> Checked<()> {
+        match &expr.kind {
+            ExprKind::Concat(parts) => {
+                parts.iter().try_for_each(|part| self.target_parts(scope, part, role, target))
+            }
+            ExprKind::Name(word, choices) => {
+                let view = self.view(scope, word)?;
+                if view.role != role {
+                    return Err(Self::wrong_role(word, view.role));
+                }
+                let location = self.location(scope, &view, word, choices)?;
+                target.width += location.width;
+                target.parts.push(location);
+                if target.width > WIDEST {
+                    let message = format!("an assignment has at most {WIDEST} bits");
+                    return Err(Problem::error(code::TOO_LARGE, expr.place, message).into());
+                }
+                Ok(())
+            }
+            _ => {
+                let message = "only signals, their parts, and these in braces can be assigned to";
+                Err(Problem::error(code::WRONG_KIND, expr.place, message).into())
+            }
+        }
+    }
+
+    fn wrong_role(word: &Word, role: Role) -> Box<Problem> {
+        let name = &word.text;
+        let (message, help) = match role {
+            Role::Net => (
+                format!("`{name}` is a net, and a procedure cannot assign to it"),
+                "declare it as `reg`, or use `assign`",
+            ),
+            Role::Variable => (
+                format!("`{name}` is a variable, and nothing but a procedure can assign to it"),
+                "declare it as `wire`",
+            ),
+            Role::ReadOnly => {
+                (format!("`{name}` is an input of this module"), "make the port an output")
+            }
+        };
+        Problem::error(code::WRONG_KIND, word.place, message).with_help(help).into()
+    }
+}
+
+impl Choice {
+    fn place(&self) -> Place {
+        match self {
+            Self::One(index)
+            | Self::Range(index, _)
+            | Self::Up(index, _)
+            | Self::Down(index, _) => index.place,
+        }
+    }
+}
+
+impl Element {
+    /// How many bits after the first element the chosen one begins, if there is one.
+    pub(crate) fn place(&self, index: &Bits, signed: bool) -> Option<u32> {
+        let index = index.to_i64(signed)?;
+        let distance = if self.falls {
+            self.first.checked_sub(index)?
+        } else {
+            index.checked_sub(self.first)?
+        };
+        let distance = u32::try_from(distance).ok().filter(|distance| *distance < self.count)?;
+        Some(distance * self.stride)
+    }
+}

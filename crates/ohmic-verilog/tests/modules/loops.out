@@ -1,0 +1,33 @@
+2,4,6,
+rrr
+nnnn
+0 1 2 4 5 left at 6
+ayy ayy byy -yy -.v -.. -.v -.. -.w -zw -.. -zz -.w -zw -.v -zz 
+2
+3
+33
+2
+0 0 0
+3 1 0
+5 gone
+5 1 1
+6 edge
+6 s 3
+9 0 1
+9 s 4
+10 back
+at once
+10 0 0
+10 edge
+10 s 3
+15 1 0
+18 edge
+21 0 0
+21 s 3
+27 1 0
+30 edge
+33 0 0
+33 s 3
+39 1 0
+sums 16
+42 edge

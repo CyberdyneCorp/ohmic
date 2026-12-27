@@ -1,0 +1,203 @@
+//! Texts with values. Where the standard says little, the texts are those of Icarus Verilog.
+
+use super::State;
+use crate::bits::{Bit, Bits, Limb};
+use crate::design::{Design, Format, Message, Piece, Shown, Style};
+
+impl State {
+    pub(super) fn text(&mut self, design: &Design, message: &Message) -> String {
+        let mut text = String::new();
+        for piece in &message.pieces {
+            match piece {
+                Piece::Text(part) => text.push_str(part),
+                Piece::Value(shown, format) => {
+                    let part = match *shown {
+                        Shown::Vector(id) => {
+                            let bits = self.eval(design, id);
+                            vector(&bits, design.expr(id).signed, *format)
+                        }
+                        Shown::Real(value) => real(value, *format),
+                        Shown::RealTime(unit) => real(self.now as f64 / unit as f64, *format),
+                    };
+                    text.push_str(&part);
+                }
+            }
+        }
+        text
+    }
+}
+
+fn vector(bits: &Bits, signed: bool, format: Format) -> String {
+    let digits =
+        |each: u32| (0..bits.width().div_ceil(each)).rev().map(move |at| digit(bits, at, each));
+    let text: String = match format.style {
+        Style::Binary => digits(1).collect(),
+        Style::Octal => digits(3).collect(),
+        Style::Hexadecimal => digits(4).collect(),
+        Style::Decimal => decimal(bits, signed),
+        Style::Time(unit) => return time(bits, unit, format),
+        Style::Character => {
+            let code = bits.extract(0, 8).to_u64().unwrap_or(0);
+            return char::from(code as u8).to_string();
+        }
+        Style::Text => return characters(bits, format),
+        Style::Real(_) => return real(bits.to_f64(signed).unwrap_or(0.0), format),
+    };
+    let width = format.width.unwrap_or(if format.style == Style::Decimal {
+        decimal_width(bits.width(), signed)
+    } else {
+        0
+    });
+    if format.width == Some(0) && format.style != Style::Decimal {
+        let short = text.trim_start_matches('0');
+        return if short.is_empty() { "0".to_owned() } else { short.to_owned() };
+    }
+    pad(&text, width, format, if format.fills_with_zeros { '0' } else { ' ' })
+}
+
+fn pad(text: &str, width: usize, format: Format, fill: char) -> String {
+    let missing = width.saturating_sub(text.chars().count());
+    if format.is_left {
+        return format!("{text}{}", " ".repeat(missing));
+    }
+    let fill: String = std::iter::repeat_n(fill, missing).collect();
+    match text.strip_prefix('-').filter(|_| fill.starts_with('0')) {
+        Some(digits) => format!("-{fill}{digits}"),
+        None => format!("{fill}{text}"),
+    }
+}
+
+/// One digit of a base of `each` bits: small letters when all its bits are unknown, capital ones
+/// when only some are.
+fn digit(bits: &Bits, at: u32, each: u32) -> char {
+    let count = each.min(bits.width() - at * each);
+    let part = bits.extract(at * each, count);
+    if let Some(value) = part.to_u64() {
+        return char::from_digit(value as u32, 16).unwrap_or('?');
+    }
+    unknown_letter(&part)
+}
+
+fn unknown_letter(bits: &Bits) -> char {
+    let count = |bit: Bit| (0..bits.width()).filter(|at| bits.bit(*at) == bit).count();
+    let (unknown, open) = (count(Bit::Unknown), count(Bit::Open));
+    let width = bits.width() as usize;
+    match (unknown, open) {
+        (all, _) if all == width => 'x',
+        (_, all) if all == width => 'z',
+        (0, _) => 'Z',
+        _ => 'X',
+    }
+}
+
+fn decimal(bits: &Bits, signed: bool) -> String {
+    if !bits.is_known() {
+        return unknown_letter(bits).to_string();
+    }
+    if signed && bits.is_negative() {
+        return format!("-{}", decimal(&bits.negated(), false));
+    }
+    if let Some(value) = bits.to_u64() {
+        return value.to_string();
+    }
+    // Nine digits at a time, from the lowest.
+    let mut limbs: Vec<u64> = bits.iter().map(|limb: Limb| limb.value).collect();
+    let mut parts = Vec::new();
+    while limbs.iter().any(|limb| *limb != 0) {
+        let mut rest = 0_u128;
+        for limb in limbs.iter_mut().rev() {
+            let value = rest << 64 | u128::from(*limb);
+            *limb = (value / 1_000_000_000) as u64;
+            rest = value % 1_000_000_000;
+        }
+        while limbs.last() == Some(&0) {
+            limbs.pop();
+        }
+        parts.push(rest);
+    }
+    let mut text = parts.pop().unwrap_or(0).to_string();
+    for part in parts.iter().rev() {
+        text.push_str(&format!("{part:09}"));
+    }
+    text
+}
+
+/// The characters of the greatest number of so many bits.
+fn decimal_width(width: u32, signed: bool) -> usize {
+    if width == 1 {
+        return 1;
+    }
+    let bits = if signed { width - 1 } else { width };
+    let digits = (f64::from(bits) * 2_f64.log10()).floor() as usize + 1;
+    digits + usize::from(signed)
+}
+
+fn characters(bits: &Bits, format: Format) -> String {
+    let count = bits.width().div_ceil(8);
+    let codes = (0..count).rev().map(|at| bits.extract(at * 8, 8).to_u64().unwrap_or(0) as u8);
+    let mut text = String::new();
+    for code in codes {
+        match code {
+            0 if !text.trim_start().is_empty() => text.push(' '),
+            0 if format.width != Some(0) => text.push(' '),
+            0 => {}
+            code => text.push(char::from(code)),
+        }
+    }
+    pad(&text, format.width.unwrap_or(0), format, ' ')
+}
+
+/// `%t` shows the time in steps of the precision.
+fn time(bits: &Bits, unit: u64, format: Format) -> String {
+    let wide = bits.resized(bits.width().max(64) + 64, false);
+    let steps = wide.times(&Bits::number(wide.width(), unit));
+    pad(&decimal(&steps, false), format.width.unwrap_or(20), format, ' ')
+}
+
+fn real(value: f64, format: Format) -> String {
+    let digits = format.digits.unwrap_or(6);
+    let text = match format.style {
+        Style::Real('e') => exponential(value, digits),
+        Style::Real('f') => format!("{value:.digits$}"),
+        Style::Real('g') => general(value, digits.max(1), true),
+        // Without a format.
+        Style::Real(_) => general(value, 6, false),
+        Style::Time(unit) => {
+            let steps = format!("{:.0}", (value * unit as f64).round());
+            return pad(&steps, format.width.unwrap_or(20), format, ' ');
+        }
+        // Other formats show the nearest whole number.
+        _ => format!("{:.0}", value.round()),
+    };
+    pad(&text, format.width.unwrap_or(0), format, ' ')
+}
+
+/// Like C: the exponent has a sign and two digits at least.
+fn exponential(value: f64, digits: usize) -> String {
+    let text = format!("{value:.digits$e}");
+    let Some((mantissa, exponent)) = text.split_once('e') else { return text };
+    let (sign, exponent) = exponent.strip_prefix('-').map_or(('+', exponent), |rest| ('-', rest));
+    format!("{mantissa}e{sign}{exponent:0>2}")
+}
+
+/// `%g`: whichever form is shorter, perhaps without zeros at the end.
+fn general(value: f64, digits: usize, is_short: bool) -> String {
+    let text = exponential(value, digits - 1);
+    let exponent = text.split_once('e').and_then(|(_, exponent)| exponent.parse::<i32>().ok());
+    let short = |text: &str| {
+        if is_short && text.contains('.') {
+            text.trim_end_matches('0').trim_end_matches('.').to_owned()
+        } else {
+            text.to_owned()
+        }
+    };
+    match exponent {
+        Some(exponent) if (-4..digits as i32).contains(&exponent) => {
+            short(&format!("{value:.*}", (digits as i32 - 1 - exponent) as usize))
+        }
+        _ => match text.split_once('e') {
+            Some((mantissa, exponent)) => format!("{}e{exponent}", short(mantissa)),
+            None => text,
+        },
+    }
+}

@@ -1,0 +1,490 @@
+//! A module with everything inside it, written out for one instance in a netlist.
+//!
+//! There are no names and no hierarchy any more. All values lie in numbered signals; arrays are
+//! signals with their elements one after the other. A statement is a list of steps with jumps.
+
+use std::sync::Arc;
+
+use ohmic_veriloga::Place;
+
+use crate::bits::{Bits, limbs};
+use crate::tree::{Binary, CaseKind, Edge, NetKind, Strengths, Unary};
+
+/// Makes a type of indices into one of the lists of a [`Design`].
+macro_rules! index {
+    ($($name:ident)*) => {
+        $(
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+            pub(crate) struct $name(pub(crate) u32);
+
+            impl $name {
+                pub(crate) const fn index(self) -> usize {
+                    self.0 as usize
+                }
+            }
+        )*
+    };
+}
+
+index! { SignalId ExprId CodeId SiteId AssignId DriverId FunctionId }
+
+/// What an expression calculates. Operands have the width that the operation needs.
+#[derive(Clone, Debug)]
+pub(crate) enum Node {
+    Constant(Bits),
+    /// A whole signal.
+    Signal(SignalId),
+    Read(Box<Location>),
+    Unary(Unary, ExprId),
+    /// The operands have one width, except for shifts and powers. The flag says whether they are
+    /// signed.
+    Binary(Binary, ExprId, ExprId, bool),
+    Conditional([ExprId; 3]),
+    /// The highest part first.
+    Concat(Box<[ExprId]>),
+    Repeat(ExprId, u32),
+    /// The same with another width; the flag says whether the sign fills new bits.
+    Resize(ExprId, bool),
+    Call(FunctionId, Box<[ExprId]>),
+    /// The time, in units of so many steps of the precision.
+    Time(u64),
+    /// A buffer with an enable.
+    Switched {
+        data: ExprId,
+        enable: ExprId,
+        active: bool,
+        inverts: bool,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Expr {
+    pub(crate) node: Node,
+    pub(crate) width: u32,
+    pub(crate) signed: bool,
+    /// The number of nodes below each other.
+    pub(crate) height: u32,
+}
+
+/// An index into an array.
+#[derive(Clone, Debug)]
+pub(crate) struct Element {
+    pub(crate) index: ExprId,
+    /// The index of the first element in the signal.
+    pub(crate) first: i64,
+    /// Whether indices fall from there on.
+    pub(crate) falls: bool,
+    pub(crate) count: u32,
+    /// The distance of two elements, in bits.
+    pub(crate) stride: u32,
+}
+
+/// Bits of a signal, whose place may depend on values.
+#[derive(Clone, Debug)]
+pub(crate) struct Location {
+    pub(crate) signal: SignalId,
+    /// Where the vector begins, or the first one of an array.
+    pub(crate) start: u32,
+    pub(crate) elements: Vec<Element>,
+    /// The width of the vector. Bits beyond it are unknown, and cannot be written.
+    pub(crate) vector: u32,
+    /// The lowest bit of the part inside the vector: this, and an index to add or to subtract.
+    pub(crate) shift: i64,
+    pub(crate) select: Option<(ExprId, bool)>,
+    pub(crate) width: u32,
+}
+
+impl Location {
+    /// The first bit in the signal, if that is known and the whole part lies in the vector.
+    pub(crate) fn fixed(&self) -> Option<u32> {
+        let is_inside =
+            self.shift >= 0 && self.shift + i64::from(self.width) <= i64::from(self.vector);
+        (self.elements.is_empty() && self.select.is_none() && is_inside)
+            .then(|| self.start + self.shift as u32)
+    }
+}
+
+/// Where an assignment writes: the highest part first.
+#[derive(Clone, Debug)]
+pub(crate) struct Target {
+    pub(crate) parts: Vec<Location>,
+    pub(crate) width: u32,
+}
+
+/// What a signal is before anything has set it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fill {
+    Zero,
+    One,
+    Unknown,
+    Open,
+}
+
+/// Who has to know when a signal changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Watch {
+    Assign(AssignId),
+    /// A term of a place where a process waits.
+    Site(SiteId, u32),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Signal {
+    /// Its first limb in the store.
+    pub(crate) limb: u32,
+    pub(crate) width: u32,
+    pub(crate) fill: Fill,
+    /// Whether it is a net, and of which kind.
+    pub(crate) net: Option<NetKind>,
+    pub(crate) watches: Vec<Watch>,
+    /// All drivers of a net where several compete for a bit.
+    pub(crate) rivals: Vec<DriverId>,
+}
+
+/// One step of a process, function or initial value.
+#[derive(Clone, Debug)]
+pub(crate) enum Op {
+    Assign(Box<Target>, ExprId),
+    /// A non-blocking assignment, perhaps with a delay.
+    Later(Box<Target>, ExprId, Option<Delay>),
+    Jump(u32),
+    /// Jumps unless the condition is true.
+    Unless(ExprId, u32),
+    Case(Box<Case>),
+    Wait(Delay),
+    /// Waits until something happens.
+    Await(SiteId),
+    /// Lets a named event happen.
+    Trigger(SignalId),
+    Display(Arc<Message>),
+    /// Ends the simulation.
+    Finish,
+    Load(Arc<Contents>),
+    /// The end of a function, or of a process that runs once.
+    End,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Case {
+    pub(crate) kind: CaseKind,
+    pub(crate) subject: ExprId,
+    /// The labels, and where to go on.
+    pub(crate) items: Vec<(ExprId, u32)>,
+    pub(crate) other: u32,
+}
+
+/// A time to wait, in steps of the precision.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Delay {
+    Fixed(u64),
+    /// A value times so many steps.
+    Scaled(ExprId, u64),
+}
+
+/// The delays of a continuous assignment.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Delays {
+    pub(crate) rise: Delay,
+    pub(crate) fall: Delay,
+    /// Without one it is the shorter of the others.
+    pub(crate) off: Option<Delay>,
+}
+
+/// A list of steps with their places in the text.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Code {
+    pub(crate) ops: Vec<Op>,
+    pub(crate) places: Vec<Place>,
+}
+
+impl Code {
+    /// Adds a step and returns its number.
+    pub(crate) fn push(&mut self, op: Op, place: Place) -> usize {
+        self.ops.push(op);
+        self.places.push(place);
+        self.ops.len() - 1
+    }
+
+    /// The number of the next step.
+    pub(crate) fn next(&self) -> u32 {
+        self.ops.len() as u32
+    }
+
+    /// Lets the jump at `op` go to the next step.
+    pub(crate) fn land(&mut self, op: usize) {
+        let next = self.next();
+        if let Some(Op::Jump(to) | Op::Unless(_, to)) = self.ops.get_mut(op) {
+            *to = next;
+        }
+    }
+}
+
+/// One term of an event control.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Term {
+    /// Any change of the signal itself.
+    Change,
+    /// An edge of one bit of it.
+    Bit(Edge, u32),
+    /// A change of an expression, whose last value is kept in a signal.
+    Edge { edge: Edge, value: ExprId, last: SignalId },
+}
+
+/// A place where a process waits for events. Tasks are written out for every use, so each belongs
+/// to one process.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Site {
+    pub(crate) process: u32,
+    pub(crate) terms: Vec<Term>,
+}
+
+/// A continuous assignment, or a gate.
+#[derive(Clone, Debug)]
+pub(crate) struct Assign {
+    pub(crate) value: ExprId,
+    /// The driver, and the lowest bit of the value that it gets.
+    pub(crate) drivers: Vec<(DriverId, u32)>,
+    /// The delays, the signal with the value that is on its way, and the one that counts changes of mind.
+    pub(crate) delays: Option<(Delays, SignalId, SignalId)>,
+    pub(crate) place: Place,
+}
+
+/// What gives a value to a part of a net.
+#[derive(Clone, Debug)]
+pub(crate) struct Driver {
+    pub(crate) net: SignalId,
+    pub(crate) start: u32,
+    pub(crate) width: u32,
+    pub(crate) strengths: Strengths,
+    /// Its own value, if the net has others that it competes with.
+    pub(crate) own: Option<SignalId>,
+    /// Whether the netlist outside is the driver.
+    pub(crate) is_outside: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Function {
+    pub(crate) arguments: Vec<SignalId>,
+    pub(crate) result: SignalId,
+    pub(crate) signed: bool,
+    /// All its variables, if it is automatic and gets them anew for every call.
+    pub(crate) locals: Option<Vec<SignalId>>,
+    pub(crate) code: CodeId,
+    /// How deep its expressions are.
+    pub(crate) height: u32,
+}
+
+/// The words that `$readmemh` puts into an array.
+#[derive(Clone, Debug)]
+pub(crate) struct Contents {
+    pub(crate) signal: SignalId,
+    /// The first bit and the value of each word.
+    pub(crate) words: Vec<(u32, Bits)>,
+}
+
+/// What a display task writes.
+#[derive(Clone, Debug)]
+pub(crate) struct Message {
+    pub(crate) pieces: Vec<Piece>,
+    /// Whether the line ends.
+    pub(crate) ends_line: bool,
+    /// Whether it shows the values at the end of the present time.
+    pub(crate) waits: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Piece {
+    Text(String),
+    Value(Shown, Format),
+}
+
+/// A value in a text.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Shown {
+    Vector(ExprId),
+    Real(f64),
+    /// The time as a real number, in units of so many steps.
+    RealTime(u64),
+}
+
+/// The letter behind the percent sign and what stands between them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Format {
+    pub(crate) style: Style,
+    /// The least number of characters, or that of the greatest value.
+    pub(crate) width: Option<usize>,
+    /// Digits behind the point of a real number.
+    pub(crate) digits: Option<usize>,
+    pub(crate) is_left: bool,
+    pub(crate) fills_with_zeros: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Style {
+    Decimal,
+    Binary,
+    Octal,
+    Hexadecimal,
+    Character,
+    Text,
+    /// Steps of the precision in the unit of the module.
+    Time(u64),
+    /// `e`, `f` or `g`, or a blank for numbers without a format.
+    Real(char),
+}
+
+/// A port of the module that a netlist places.
+#[derive(Clone, Debug)]
+pub(crate) struct Port {
+    pub(crate) name: String,
+    pub(crate) signal: SignalId,
+    pub(crate) start: u32,
+    pub(crate) width: u32,
+    /// The drivers for what comes from outside, a strong one and a weaker one.
+    pub(crate) inputs: Vec<DriverId>,
+    pub(crate) is_output: bool,
+}
+
+/// A module that is ready to run. Everything that changes is in a [`Machine`](crate::Machine).
+#[derive(Clone, Debug, Default)]
+pub struct Design {
+    pub(crate) name: String,
+    /// The precision of time, as a power of ten of a second.
+    pub(crate) precision: i32,
+    pub(crate) signals: Vec<Signal>,
+    /// The size of the store.
+    pub(crate) limbs: usize,
+    pub(crate) exprs: Vec<Expr>,
+    pub(crate) codes: Vec<Code>,
+    /// The code of every process, in the order of the text.
+    pub(crate) processes: Vec<CodeId>,
+    /// The initial values in declarations, which come before all processes.
+    pub(crate) setup: Code,
+    pub(crate) sites: Vec<Site>,
+    pub(crate) assigns: Vec<Assign>,
+    pub(crate) drivers: Vec<Driver>,
+    pub(crate) functions: Vec<Function>,
+    pub(crate) ports: Vec<Port>,
+    /// Calculations at one point of time.
+    pub(crate) most_work: u64,
+}
+
+impl Design {
+    pub(crate) fn signal(&self, id: SignalId) -> &Signal {
+        &self.signals[id.index()]
+    }
+
+    pub(crate) fn expr(&self, id: ExprId) -> &Expr {
+        &self.exprs[id.index()]
+    }
+
+    /// Enters a signal. The caller counts its bits.
+    pub(crate) fn add_signal(&mut self, width: u32, fill: Fill, net: Option<NetKind>) -> SignalId {
+        let limb = self.limbs as u32;
+        self.limbs += limbs(width);
+        let (watches, rivals) = (Vec::new(), Vec::new());
+        self.signals.push(Signal { limb, width, fill, net, watches, rivals });
+        SignalId(self.signals.len() as u32 - 1)
+    }
+
+    /// Everything that `id` reads. Functions count with their arguments alone.
+    pub(crate) fn reads(&self, id: ExprId, found: &mut Vec<SignalId>) {
+        match &self.expr(id).node {
+            Node::Signal(signal) => found.push(*signal),
+            Node::Read(location) => found.push(location.signal),
+            _ => {}
+        }
+        for_each_operand(&self.expr(id).node, |operand| self.reads(operand, found));
+    }
+
+    /// Whether an expression is the same at all times.
+    pub(crate) fn reads_nothing(&self, id: ExprId) -> bool {
+        let mut found = Vec::new();
+        self.reads(id, &mut found);
+        found.is_empty() && !self.reads_time(id)
+    }
+
+    fn reads_time(&self, id: ExprId) -> bool {
+        let node = &self.expr(id).node;
+        let mut found = matches!(node, Node::Time(_));
+        for_each_operand(node, |operand| found |= self.reads_time(operand));
+        found
+    }
+
+    /// Whether an expression uses a function.
+    pub(crate) fn calls(&self, id: ExprId) -> bool {
+        let node = &self.expr(id).node;
+        let mut found = matches!(node, Node::Call(..));
+        for_each_operand(node, |operand| found |= self.calls(operand));
+        found
+    }
+
+    /// How many nodes lie below each other in an expression with this node on top.
+    pub(crate) fn height_of(&self, node: &Node) -> u32 {
+        let mut height = 0;
+        for_each_operand(node, |operand| height = height.max(self.expr(operand).height));
+        height + 1
+    }
+
+    /// The signals that decide which bits a location means.
+    pub(crate) fn reads_of_place(&self, location: &Location, found: &mut Vec<SignalId>) {
+        location.elements.iter().for_each(|element| self.reads(element.index, found));
+        if let Some((index, _)) = location.select {
+            self.reads(index, found);
+        }
+    }
+
+    /// The name of the module.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The step of time as a power of ten of a second.
+    #[must_use]
+    pub const fn precision(&self) -> i32 {
+        self.precision
+    }
+
+    /// The pins for the netlist: every bit of every port, in the order of the ports and the highest
+    /// bit of a vector first.
+    pub fn pins(&self) -> impl Iterator<Item = Pin<'_>> {
+        self.ports.iter().flat_map(|port| {
+            (0..port.width).rev().map(move |bit| Pin {
+                port: &port.name,
+                bit: (port.width > 1).then_some(bit),
+                is_input: !port.inputs.is_empty(),
+                is_output: port.is_output,
+            })
+        })
+    }
+}
+
+/// Goes through the operands of a node.
+fn for_each_operand(node: &Node, mut visit: impl FnMut(ExprId)) {
+    match node {
+        Node::Constant(_) | Node::Time(_) | Node::Signal(_) => {}
+        Node::Read(location) => {
+            location.elements.iter().for_each(|element| visit(element.index));
+            location.select.iter().for_each(|(index, _)| visit(*index));
+        }
+        Node::Unary(_, value) | Node::Repeat(value, _) | Node::Resize(value, _) => visit(*value),
+        Node::Binary(_, a, b, _) => [a, b].into_iter().for_each(|id| visit(*id)),
+        Node::Conditional(all) => all.iter().for_each(|id| visit(*id)),
+        Node::Concat(all) | Node::Call(_, all) => all.iter().for_each(|id| visit(*id)),
+        Node::Switched { data, enable, .. } => [data, enable].into_iter().for_each(|id| visit(*id)),
+    }
+}
+
+/// One bit of a port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pin<'a> {
+    /// The name of the port.
+    pub port: &'a str,
+    /// Its place in the port, if that has several bits, counted from the lowest one.
+    pub bit: Option<u32>,
+    /// Whether it reads its node.
+    pub is_input: bool,
+    /// Whether it drives its node.
+    pub is_output: bool,
+}

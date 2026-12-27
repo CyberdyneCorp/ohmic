@@ -1,0 +1,339 @@
+//! Modules and their items.
+
+use std::sync::Arc;
+
+use ohmic_veriloga::text::Kind as Token;
+use ohmic_veriloga::{Problem, code};
+
+use super::words::gate;
+use super::{Parser, START};
+use crate::problem::Checked;
+use crate::tree::{
+    Block, Connections, Declaration, Declared, Direction, Expr, ExprKind, Gate, Instance, Item,
+    Kind, Module, Routine, Strengths, Type, Word,
+};
+
+impl Parser {
+    pub(super) fn module(&mut self) -> Checked<Module> {
+        self.attributes()?;
+        if !self.accept_word("module") && !self.accept_word("macromodule") {
+            return match self.kind() {
+                Token::Word(word) if matches!(&**word, "primitive" | "config" | "library") => {
+                    self.unsupported()
+                }
+                _ => Err(self.expected("`module`")),
+            };
+        }
+        let setting = self.settings.iter().rev().find(|setting| setting.from < self.at);
+        let setting = *setting.unwrap_or(&START);
+        let name = self.name()?;
+        let mut items = Vec::new();
+        if self.accept("#") {
+            self.header_parameters(&mut items)?;
+        }
+        let ports = if self.accept("(") { self.ports(&mut items)? } else { Vec::new() };
+        self.expect(";")?;
+        while !self.accept_word("endmodule") {
+            self.item(&mut items)?;
+        }
+        Ok(Module {
+            name,
+            ports,
+            items,
+            timescale: setting.timescale,
+            has_implicit_nets: setting.has_implicit_nets,
+        })
+    }
+
+    /// `#(parameter A = 1, B = 2)`
+    fn header_parameters(&mut self, items: &mut Vec<Item>) -> Checked<()> {
+        self.expect("(")?;
+        loop {
+            self.expect_word("parameter")?;
+            let kind = self.parameter_type()?;
+            let mut values = vec![self.parameter()?];
+            while self.is_sign(",")
+                && !matches!(self.ahead(1), Token::Word(word) if &**word == "parameter")
+            {
+                self.at += 1;
+                values.push(self.parameter()?);
+            }
+            items.push(Item::Declaration(Declaration::Parameters {
+                is_local: false,
+                kind,
+                values,
+            }));
+            if !self.accept(",") {
+                return self.expect(")");
+            }
+        }
+    }
+
+    /// The ports in either style: names alone, or with their declarations.
+    fn ports(&mut self, items: &mut Vec<Item>) -> Checked<Vec<Word>> {
+        let mut ports = Vec::new();
+        if self.accept(")") {
+            return Ok(ports);
+        }
+        let mut last: Option<(Direction, Type)> = None;
+        loop {
+            self.attributes()?;
+            if let Some(direction) = self.direction() {
+                let kind = self.signal_type()?;
+                last = Some((direction, self.vector(kind)?));
+            }
+            if self.is_sign(".") || self.is_sign("{") {
+                return Err(Problem::unsupported(self.place(), "an expression as a port").into());
+            }
+            let name = self.name()?;
+            ports.push(name.clone());
+            if let Some((direction, kind)) = &last {
+                let value = if self.accept("=") { Some(self.expression()?) } else { None };
+                items.push(Item::Declaration(Declaration::Signals {
+                    direction: Some(*direction),
+                    kind: kind.clone(),
+                    names: vec![Declared { name, array: Vec::new(), value }],
+                    strengths: Strengths::STRONG,
+                    delays: Vec::new(),
+                }));
+            } else if self.is_sign("[") {
+                return Err(
+                    Problem::unsupported(self.place(), "a part of a signal as a port").into()
+                );
+            }
+            if !self.accept(",") {
+                self.expect(")")?;
+                return Ok(ports);
+            }
+        }
+    }
+
+    /// Reads one item. A stray `;` is none.
+    fn item(&mut self, items: &mut Vec<Item>) -> Checked<()> {
+        self.attributes()?;
+        if self.accept(";") {
+            return Ok(());
+        }
+        if let Some(declaration) = self.declaration()? {
+            self.expect(";")?;
+            items.push(Item::Declaration(declaration));
+            return Ok(());
+        }
+        let word = match self.kind() {
+            Token::Word(word) => word.clone(),
+            Token::Escaped(_) => return self.instances(items),
+            _ => return Err(self.expected("a part of a module, or `endmodule`")),
+        };
+        if let Some(gate) = gate(&word) {
+            self.at += 1;
+            items.push(self.gates(gate)?);
+            return Ok(());
+        }
+        match &*word {
+            "assign" => items.push(self.continuous()?),
+            "always" => {
+                self.at += 1;
+                items.push(Item::Always(self.statement()?));
+            }
+            "initial" => {
+                self.at += 1;
+                items.push(Item::Initial(self.statement()?));
+            }
+            "function" => items.push(self.function()?),
+            "task" => items.push(self.task()?),
+            "generate" => {
+                self.at += 1;
+                while !self.accept_word("endgenerate") {
+                    self.nested(|parser| parser.item(items))?;
+                }
+            }
+            "for" | "if" | "case" => items.push(self.nested(|parser| parser.generated(&word))?),
+            "begin" => items.push(Item::Block(self.generate_block()?)),
+            "defparam" | "specify" | "alias" => return self.unsupported(),
+            _ if self.is_name() => return self.instances(items),
+            _ => return self.unsupported(),
+        }
+        Ok(())
+    }
+
+    fn continuous(&mut self) -> Checked<Item> {
+        self.at += 1;
+        let strengths = self.strengths()?.unwrap_or(Strengths::STRONG);
+        let delays = self.delays()?;
+        let assignments = self.list(Self::assignment)?;
+        self.expect(";")?;
+        Ok(Item::Assign { strengths, delays, assignments })
+    }
+
+    fn gates(&mut self, gate: Gate) -> Checked<Item> {
+        let strengths = self.strengths()?;
+        let usual = if matches!(gate, Gate::Pull(_)) {
+            Strengths { zero: crate::tree::Strength::Pull, one: crate::tree::Strength::Pull }
+        } else {
+            Strengths::STRONG
+        };
+        let delays = self.delays()?;
+        let instances = self.list(|parser| {
+            let place = parser.place();
+            if parser.is_name() {
+                parser.name()?;
+                parser.no_instance_array()?;
+            }
+            parser.expect("(")?;
+            let ends = parser.list(Self::expression)?;
+            parser.expect(")")?;
+            Ok((place, ends))
+        })?;
+        self.expect(";")?;
+        Ok(Item::Gates { gate, strengths: strengths.unwrap_or(usual), delays, instances })
+    }
+
+    fn no_instance_array(&self) -> Checked<()> {
+        if self.is_sign("[") {
+            return Err(Problem::unsupported(self.place(), "an array of instances")
+                .with_help("use a `for` with a `genvar`")
+                .into());
+        }
+        Ok(())
+    }
+
+    fn instances(&mut self, items: &mut Vec<Item>) -> Checked<()> {
+        let module = self.name()?;
+        let parameters = if self.accept("#") {
+            self.expect("(")?;
+            self.connections()?
+        } else {
+            Connections::Ordered(Vec::new())
+        };
+        let instances = self.list(|parser| {
+            let name = parser.name()?;
+            parser.no_instance_array()?;
+            parser.expect("(")?;
+            Ok(Instance { name, connections: parser.connections()? })
+        })?;
+        self.expect(";")?;
+        items.push(Item::Instances { module, parameters, instances });
+        Ok(())
+    }
+
+    /// `a, b` or `.x(a), .y(b)`, up to the closing parenthesis.
+    fn connections(&mut self) -> Checked<Connections> {
+        if self.accept(")") {
+            return Ok(Connections::Ordered(Vec::new()));
+        }
+        self.attributes()?;
+        if self.is_sign(".") {
+            let named = self.list(|parser| {
+                parser.attributes()?;
+                parser.expect(".")?;
+                let name = parser.name()?;
+                parser.expect("(")?;
+                let value = if parser.is_sign(")") { None } else { Some(parser.expression()?) };
+                parser.expect(")")?;
+                Ok((name, value))
+            })?;
+            self.expect(")")?;
+            return Ok(Connections::Named(named));
+        }
+        let ordered = self.list(|parser| {
+            let is_empty = parser.is_sign(",") || parser.is_sign(")");
+            if is_empty { Ok(None) } else { parser.expression().map(Some) }
+        })?;
+        self.expect(")")?;
+        Ok(Connections::Ordered(ordered))
+    }
+
+    fn function(&mut self) -> Checked<Item> {
+        self.at += 1;
+        let is_automatic = self.accept_word("automatic");
+        let kind = self.parameter_type()?;
+        let routine = self.routine(is_automatic, kind, "endfunction")?;
+        Ok(Item::Function(Arc::new(routine)))
+    }
+
+    fn task(&mut self) -> Checked<Item> {
+        self.at += 1;
+        let is_automatic = self.accept_word("automatic");
+        let kind = Type { kind: Some(Kind::Reg), signed: false, range: None };
+        Ok(Item::Task(Arc::new(self.routine(is_automatic, kind, "endtask")?)))
+    }
+
+    fn routine(&mut self, is_automatic: bool, kind: Type, end: &str) -> Checked<Routine> {
+        let name = self.name()?;
+        let mut items = Vec::new();
+        if self.accept("(") {
+            self.ports(&mut items)?;
+        }
+        self.expect(";")?;
+        let mut declarations: Vec<Declaration> = items
+            .into_iter()
+            .filter_map(|item| match item {
+                Item::Declaration(declaration) => Some(declaration),
+                _ => None,
+            })
+            .collect();
+        declarations.extend(self.local_declarations()?);
+        let mut body = Vec::new();
+        while !self.accept_word(end) {
+            body.push(self.statement()?);
+        }
+        Ok(Routine { name, is_automatic, kind, declarations, body })
+    }
+
+    /// `for`, `if` and `case` outside of procedures.
+    fn generated(&mut self, word: &str) -> Checked<Item> {
+        self.at += 1;
+        self.expect("(")?;
+        if word == "for" {
+            let first = self.assignment()?;
+            let ExprKind::Name(variable, _) = first.target.kind else {
+                let message = "the variable of a generated loop is a `genvar`";
+                return Err(Problem::error(code::SYNTAX, first.target.place, message).into());
+            };
+            self.expect(";")?;
+            let condition = self.expression()?;
+            self.expect(";")?;
+            let next = self.assignment()?;
+            self.expect(")")?;
+            let body = self.generate_block()?;
+            return Ok(Item::For { variable, first: first.value, condition, next, body });
+        }
+        let value: Expr = self.expression()?;
+        self.expect(")")?;
+        if word == "if" {
+            let yes = self.generate_block()?;
+            let no =
+                if self.accept_word("else") { self.generate_block()? } else { Block::default() };
+            return Ok(Item::If { condition: value, yes, no });
+        }
+        let mut items = Vec::new();
+        while !self.accept_word("endcase") {
+            let labels = if self.accept_word("default") {
+                self.accept(":");
+                Vec::new()
+            } else {
+                let labels = self.list(Self::expression)?;
+                self.expect(":")?;
+                labels
+            };
+            items.push((labels, self.generate_block()?));
+        }
+        Ok(Item::Case { value, items })
+    }
+
+    /// `begin : name ... end`, or one item alone.
+    fn generate_block(&mut self) -> Checked<Block> {
+        let mut block = Block::default();
+        if !self.accept_word("begin") {
+            self.nested(|parser| parser.item(&mut block.items))?;
+            return Ok(block);
+        }
+        if self.accept(":") {
+            block.name = Some(self.name()?);
+        }
+        while !self.accept_word("end") {
+            self.nested(|parser| parser.item(&mut block.items))?;
+        }
+        Ok(block)
+    }
+}
