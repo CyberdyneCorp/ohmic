@@ -53,6 +53,7 @@ impl Builder<'_> {
             "sine" | "triangle" | "square" => self.oscillator(instance, reader),
             "oneshot" => self.pulse(instance, reader),
             "seegen" => self.strikes(instance, reader),
+            "msopen" => self.open_end(instance, reader),
             "cmeter" | "lmeter" => self.meter(instance, reader),
             "capacitoric" | "capacitor" => self.store(instance, reader, false),
             "inductoric" | "inductor" => self.store(instance, reader, true),

@@ -14,6 +14,7 @@ use crate::catalogue::Connection;
 use crate::cell::Cell;
 use crate::law::grid::Grid;
 use crate::logic::{Level, State};
+use crate::microstrip::End;
 use crate::noise::Noise;
 use crate::params::{Reader, device_error};
 use crate::primitive::{Primitives, Resistance};
@@ -30,6 +31,7 @@ mod analog;
 mod converter;
 mod digital;
 mod interface;
+mod line;
 mod memory;
 mod primitive;
 mod real;
@@ -65,6 +67,8 @@ pub struct Surroundings<'a> {
     pub size_of: SizeOf<'a>,
     /// The end of the longest transient analysis, if there is one.
     pub stop_time: Option<f64>,
+    /// Whether an analysis follows the circuit through time.
+    pub has_time: bool,
     /// Whether every analysis is at rest, where no delay has an effect.
     pub always_at_rest: bool,
     /// The accuracy that the past of a line needs, and the temperature.
@@ -115,6 +119,7 @@ pub fn build(
         grids: HashMap::new(),
         memory_bits: 0,
         lines: Vec::new(),
+        ends: Vec::new(),
         names: Vec::new(),
         warnings: Vec::new(),
     };
@@ -176,6 +181,7 @@ struct Builder<'a> {
     /// The size of all memories together.
     memory_bits: usize,
     lines: Vec<Line>,
+    ends: Vec<End>,
     names: Vec<Shown>,
     warnings: Vec<(String, String)>,
 }
@@ -220,6 +226,7 @@ impl Builder<'_> {
         match instance.model.kind.as_str() {
             "adc_bridge" => self.adc(instance, &mut reader)?,
             "dac_bridge" => self.dac(instance, &mut reader)?,
+            "tline" | "cpline" | "mlin" | "cpmlin" => self.guide(instance, &mut reader)?,
             "d_to_real" | "real_delay" | "real_gain" | "real_to_v" => {
                 self.real(instance, &mut reader)?;
             }
@@ -252,10 +259,14 @@ impl Builder<'_> {
             layout.drive()
         })?;
         line.set_temperature(self.surroundings.options)?;
-        self.lines.push(line);
-        self.timers.extend(memories.into_iter().map(|memory| Timer::Memory(Box::new(memory))));
+        self.add_line(line, memories);
         self.note(&instance.name, notes);
         Ok(())
+    }
+
+    fn add_line(&mut self, line: Line, memories: Vec<telegraph::Memory>) {
+        self.lines.push(line);
+        self.timers.extend(memories.into_iter().map(|memory| Timer::Memory(Box::new(memory))));
     }
 
     /// Reads a quantity. A current needs a branch without resistance.
@@ -440,6 +451,7 @@ impl Builder<'_> {
         add(&mut batches, self.waves);
         add(&mut batches, self.filters);
         add(&mut batches, self.lines);
+        add(&mut batches, self.ends);
         let drives = self.digital.drives.len();
         let digital =
             (!(self.nodes.is_empty() && self.real_nodes.is_empty())).then_some(self.digital);

@@ -22,8 +22,10 @@
 //!   `smooth`.
 //! - `timer` has the analog models that need to know when something happens, and
 //!   joins them with the digital part.
-//! - `telegraph` has the transmission lines, which are not code models but need
+//! - `telegraph` has the transmission lines. Most are no code models, but they need
 //!   the same sense of time.
+//! - `microstrip` has the formulas for strips on a substrate. They set the
+//!   impedances and delays of such lines.
 //! - `side` connects all of this with the engine through
 //!   [`EventSide`](ohmic_device::EventSide).
 
@@ -38,6 +40,7 @@ mod kernel;
 mod law;
 mod logic;
 mod meter;
+mod microstrip;
 mod model;
 mod noise;
 mod params;

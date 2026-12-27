@@ -1,11 +1,15 @@
 //! The equations of a transmission line in the circuit.
 
+use std::f64::consts::TAU;
+use std::sync::Arc;
+
 use num_complex::Complex64;
 use ohmic_base::{DriveSlot, MatrixSlot, SimResult, Unknown};
 use ohmic_device::{DeviceModel, EvalContext, Layout, NoiseSource, Options, Stamps, Tunable};
 
 use super::DRIVES;
 use super::exact::Exact;
+use super::guide::Guide;
 use super::law::{Rows, Telegraph};
 use super::lumps::Link;
 use super::tuning::{Tuned, Tuning};
@@ -59,6 +63,9 @@ pub(super) struct Thread {
     drives: Option<[DriveSlot; DRIVES]>,
     /// In both equations, the entries of all unknowns of all probes.
     entries: [Vec<MatrixSlot>; 2],
+    /// What the line is for small signals, if that depends on their frequency in
+    /// another way than `law` has it.
+    guide: Option<Arc<dyn Guide>>,
 }
 
 impl Thread {
@@ -73,7 +80,25 @@ impl Thread {
             let unknowns = probes.iter().flat_map(|probe| &probe.0);
             unknowns.map(|&(column, _)| layout.entry(row, column)).collect()
         });
-        Self { law, rows, probes, drops, drives, entries }
+        Self { law, rows, probes, drops, drives, entries, guide: None }
+    }
+
+    /// The same line with another law for small signals.
+    pub(super) fn guided(self, guide: Option<Arc<dyn Guide>>) -> Self {
+        Self { guide, ..self }
+    }
+
+    /// What the line is for small signals of the angular frequency `omega`.
+    fn law_at(&self, omega: f64) -> Telegraph {
+        match &self.guide {
+            Some(guide) if omega != 0.0 => guide.wave((omega / TAU).abs()).law(),
+            _ => self.law,
+        }
+    }
+
+    /// Whether the line is more than a resistance.
+    fn is_reactive(&self) -> bool {
+        self.drives.is_some() || self.guide.is_some()
     }
 
     /// Makes the piece longer by this factor.
@@ -137,14 +162,14 @@ impl Thread {
         }
         // Charges change at time zero only on the way to an operating point.
         let settles = cx.accepted.is_some() && cx.time == 0.0;
-        if settles && self.drives.is_some() {
+        if settles && self.is_reactive() {
             self.store(values, out);
         }
     }
 
     /// Adds what the frequency changes in both equations.
     fn dispersion(&self, omega: f64, out: &mut Vec<(MatrixSlot, Complex64)>) {
-        let rows = self.law.rows(omega).into_iter().zip(self.at_rest());
+        let rows = self.law_at(omega).rows(omega).into_iter().zip(self.at_rest());
         for (index, (row, rest)) in rows.enumerate() {
             out.extend(self.spread(index, std::array::from_fn(|k| row[k] - rest[k])));
         }
@@ -198,7 +223,7 @@ impl Line {
     }
 
     fn is_reactive(&self) -> bool {
-        self.threads.iter().any(|thread| thread.drives.is_some())
+        self.threads.iter().any(Thread::is_reactive)
     }
 }
 
@@ -279,12 +304,13 @@ impl DeviceModel for Line {
     /// parallel share a voltage, so their errors average out.
     fn noise_at(&self, _cx: &EvalContext<'_>, frequency: f64, out: &mut Vec<NoiseSource>) {
         let thermal = 4.0 * BOLTZMANN * self.temperature / self.copies;
-        let omega = std::f64::consts::TAU * frequency;
+        let omega = TAU * frequency;
         let sources: Vec<(Unknown, f64)> = match &self.exact {
             Some(exact) => exact.noise(omega, thermal),
             None => {
-                let of_thread =
-                    |thread: &Thread| thread.rows.into_iter().zip(thread.law.noise(omega, thermal));
+                let of_thread = |thread: &Thread| {
+                    thread.rows.into_iter().zip(thread.law_at(omega).noise(omega, thermal))
+                };
                 self.threads.iter().flat_map(of_thread).collect()
             }
         };

@@ -139,6 +139,16 @@ const fn conductance(name: &'static str) -> PortInfo {
     port(name, &[PortKind::ConductanceDifference])
 }
 
+/// Two nodes with a voltage that depends on their current.
+const fn resistance(name: &'static str) -> PortInfo {
+    port(name, &[PortKind::ResistanceDifference])
+}
+
+/// Two nodes whose voltage is read.
+const fn difference(name: &'static str) -> PortInfo {
+    port(name, &[PortKind::VoltageDifference])
+}
+
 /// Two nodes, or one and ground, with such a current.
 const fn either_conductance(name: &'static str) -> PortInfo {
     port(name, &[PortKind::ConductanceDifference, PortKind::Conductance])
@@ -177,6 +187,21 @@ const CONTROL: [PortKind; 4] = [
     PortKind::VoltageDifference,
     PortKind::Current,
     PortKind::CurrentDifference,
+];
+/// Both ends of a line, each with a second port that measures its voltage.
+const LINE: &[PortInfo] =
+    &[resistance("in"), resistance("out"), difference("V1sens"), difference("V2sens")];
+/// The near and the far end of the first line, the far and the near end of the
+/// second one, and the ports that measure there.
+const PAIR: &[PortInfo] = &[
+    resistance("p1"),
+    resistance("p2"),
+    resistance("p3"),
+    resistance("p4"),
+    difference("p1s"),
+    difference("p2s"),
+    difference("p3s"),
+    difference("p4s"),
 ];
 /// `spice2poly` has nodes in pairs, as the sources of SPICE2.
 const POLYNOMIAL: &[PortInfo] = &[
@@ -329,6 +354,11 @@ const MODELS: &[(&str, &[PortInfo])] = &[
     ("capacitor", CAPACITOR),
     ("inductoric", INDUCTOR),
     ("inductor", INDUCTOR),
+    ("tline", LINE),
+    ("cpline", PAIR),
+    ("mlin", LINE),
+    ("cpmlin", PAIR),
+    ("msopen", &[conductance("p1")]),
     ("cmeter", METER),
     ("lmeter", METER),
 ];
