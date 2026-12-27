@@ -82,7 +82,7 @@ The results of [`.loadpull`](analyses.md#load-pull) open as a Smith chart around
   drag it on the chart, or turn **Magnitude** and **Angle** with the arrow keys.
 - Between four neighbouring points of the grid the values follow a smooth surface through them, powers and gains in
   watts and not in decibels. It never goes beyond the highest and the lowest solved point, so at a sharp optimum between points it reads less than the table.
-- A point without a solution is a cross, and the cells around it stay empty. Whole lines without a solution at the end of the grid only
+- A point without a solution is a cross, and the cells around it stay empty. If no whole cell is left, there are no lines, and the text below says so. Whole lines without a solution at the end of the grid only
   make it smaller; the text below still counts their points.
 - Places between the grid and the rim stay empty too: a rectangular grid ends there in steps, a polar one up to magnitude 1 does not.
 - There are no lines, and no values between the points, where all points lie on one circle or on two straight lines: a single ring, or

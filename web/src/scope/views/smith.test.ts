@@ -186,6 +186,20 @@ test("a ring of four angles has no contours, and the reason is told", () => {
   expect(resultsOf(whole, plotOf(whole)).remarks).toEqual([]);
 });
 
+test("a grid whose cells all have a hole has no contours, and the reason is told", () => {
+  // Every second point of a grid of five by five was solved.
+  const numbers = Array.from({ length: 13 }, (_, i) => 2 * i);
+  const [re, im] = [numbers.map((n) => (Math.floor(n / 5) - 2) / 5), numbers.map((n) => ((n % 5) - 2) / 5)];
+  const waves = [plain("re", re), plain("im", im), plain("pout_dbm", numbers.map((n) => 10 + (n % 7)))];
+  const scene = sceneFrom(resultOf("loadpull", plain("point", numbers.map((n) => n + 1)), waves));
+  const plot = plotOf(scene) as SmithPlot;
+  expect(plot.holes).toHaveLength(12);
+  expect(plot.sets[0]!.contours.flatMap(({ lines }) => lines)).toEqual([]);
+  const remarks = resultsOf(scene, plot).remarks.join();
+  expect(remarks).toContain("There are no contours: every cell of the grid lacks a point at one of its corners.");
+  expect(remarks).not.toContain("are enough");
+});
+
 test("files have the points of every step on the screen", async () => {
   const scene = sceneFrom(await loadFixture("load-pull-steps"), { hiddenCurves: new Set(["vcc=6"]) });
   const lines = csvOf(plotOf(scene)!, scene.table).trimEnd().split("\n");

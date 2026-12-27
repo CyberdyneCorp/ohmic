@@ -48,12 +48,7 @@ function addPull(scene: Scene, tables: HTMLElement[], remarks: string[]): void {
     remarks.push(`${reason ? "Points" : "The contours"} are those of the step ${curve.label}. Small symbols are the best places of the others.`);
   }
   // More points may still come.
-  if (reason && quantities.length > 0 && !scene.running) {
-    remarks.push(
-      `There are no contours: ${reason}. Three values in each direction of a rectangle are enough, ` +
-        "or five angles with two magnitudes, one of which can be 0.",
-    );
-  }
+  if (reason && quantities.length > 0 && !scene.running) remarks.push(`There are no contours: ${reason}`);
   const failed = summary(curve, "failed");
   if (failed) {
     const crossed = holesOf(curve).length;
