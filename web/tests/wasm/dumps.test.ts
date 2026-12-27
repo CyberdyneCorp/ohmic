@@ -100,5 +100,5 @@ test("real numbers on nets", () => {
   const { codes, steps } = compare(join(root, "examples/sigma_delta.cir"), ["sigma_delta.vams"]);
   expect(codes).toContain("circuit real 64 stream");
   const changes = [...steps.values()].flat().filter((change) => change.startsWith("circuit real 64 stream = "));
-  expect(new Set(changes.map((change) => Math.abs(Number(change.split("= ")[1]))))).toEqual(new Set([0, 1]));
+  expect(new Set(changes.map((change) => change.split("= ")[1]))).toEqual(new Set(["-1", "1"]));
 });
