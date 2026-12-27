@@ -50,7 +50,8 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 
 - Highlighting, completion and hover help are functions of the text alone. What is an error is decided by
   the simulator. When a statement, parameter or function is added in Rust, add it to `editor/reference`: the reference pages of
-  the documentation are made from it too.
+  the documentation are made from it too. `npm run test:wasm` gives every parameter there to the simulator, which must take it without a
+  message, and tries all short texts of the Rust sources on every element to find parameters that the reference lacks.
 - The examples come from `examples/` of the repository. A new deck needs its sentence in
   `src/examples/catalogue.ts`; a test fails without it.
 - The last 12 netlists stay in the local storage of the browser, under `ohmic.drafts`.
