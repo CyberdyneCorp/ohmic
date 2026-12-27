@@ -22,6 +22,7 @@ use crate::code;
 use crate::context::LoadContext;
 use crate::detach::Port;
 use crate::draws::{Draws, Seed};
+use crate::modules::Modules;
 use crate::outside::OutsideModels;
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
@@ -121,6 +122,8 @@ pub(crate) struct Scopes {
     pub(crate) reports: Reports,
     /// Models from files.
     pub(crate) outside: OutsideModels,
+    /// Modules of digital Verilog from files.
+    pub(crate) modules: Modules,
     /// Circuit temperature in degrees Celsius, once it is known.
     pub(crate) temperature: Option<f64>,
     /// Whether an expression used the temperature as a constant.
@@ -166,6 +169,7 @@ impl Scopes {
             list: Vec::new(),
             reports,
             outside: OutsideModels::default(),
+            modules: Modules::default(),
             temperature: None,
             used_temperature: false,
             changes: Changes::default(),

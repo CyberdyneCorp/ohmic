@@ -9,6 +9,7 @@
 //! - `stimulus` reads the commands of `STIM`, `file_stimulus` the file of `FSTIM`.
 //! - `contents` reads the data of memories and logic arrays, with the files in
 //!   `formats`.
+//! - `module` has the modules of digital Verilog, which `N` places in any dialect.
 //! - `interface` adds such devices where a pin of a `U` is on an analog node, and
 //!   `transfer` replaces a transfer gate there.
 
@@ -18,6 +19,7 @@ mod contents;
 mod file_stimulus;
 mod formats;
 mod interface;
+mod module;
 mod stimulus;
 mod transfer;
 
@@ -30,6 +32,7 @@ use ohmic_device::{
 };
 use ohmic_event::{
     DelayChoice, DigitalInput, DigitalOptions, DigitalOutput, Level, Primitive, Primitives, Shape,
+    VerilogInstance,
 };
 use ohmic_syntax::{Arg, Element, Group, Value, Word};
 
@@ -39,6 +42,9 @@ use crate::code;
 use crate::elaborate::{Elaborator, ElementInfo};
 use crate::link::Link;
 use crate::scope::ScopeId;
+
+use module::ModulePlace;
+pub(super) use module::Supply;
 
 /// Digital nodes whose level never changes.
 const CONSTANTS: [(&str, Level); 3] =
@@ -56,6 +62,9 @@ pub(crate) struct Digital {
     devices: Vec<Primitive>,
     /// Where each of the devices is.
     places: Vec<Place>,
+    /// The Verilog modules.
+    modules: Vec<VerilogInstance>,
+    module_places: Vec<ModulePlace>,
     inputs: Vec<DigitalInput>,
     outputs: Vec<DigitalOutput>,
     options: Options,
@@ -98,6 +107,7 @@ impl Digital {
     pub(crate) fn take(&mut self) -> Primitives {
         Primitives {
             devices: std::mem::take(&mut self.devices),
+            modules: std::mem::take(&mut self.modules),
             inputs: std::mem::take(&mut self.inputs),
             outputs: std::mem::take(&mut self.outputs),
             constants: std::mem::take(&mut self.constants),
@@ -409,6 +419,7 @@ impl Elaborator {
         self.named.clear();
         self.connect_controls();
         self.warn_of_weak_supply();
+        self.add_module_interfaces();
         let is_complete = self.add_interfaces();
         self.usual_supplies();
         for (name, level) in CONSTANTS {
@@ -422,6 +433,7 @@ impl Elaborator {
                 self.digital.entry(*node).or_insert(place.span);
             }
         }
+        self.mark_module_nodes();
         // These cannot be analog, even if no device uses them.
         for (node, _) in &self.primitives.constants {
             if self.connected.contains(node) {
@@ -456,7 +468,9 @@ impl Elaborator {
     /// The controlling nodes of `E`, `G` and `S` are pins of analog elements, too.
     fn connect_controls(&mut self) {
         let pins = self.primitives.devices.iter().flat_map(|device| &device.nodes);
-        let pins: HashSet<Unknown> = pins.copied().collect();
+        let of_modules = self.primitives.modules.iter().flat_map(|module| &module.pins);
+        let of_modules = of_modules.flat_map(|pin| [pin.reads, pin.drives]).flatten();
+        let pins: HashSet<Unknown> = pins.copied().chain(of_modules).collect();
         for draft in &self.drafts {
             if let Link::Nodes(controls) = &draft.link {
                 let controls = controls.iter().map(|(node, _)| node);

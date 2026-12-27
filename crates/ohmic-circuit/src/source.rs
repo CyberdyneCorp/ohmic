@@ -14,6 +14,7 @@ use crate::SourceFile;
 use crate::alter::{Block, Place};
 use crate::code;
 use crate::context::{LoadContext, LoadLimits, MAX_BYTES};
+use crate::modules::{ModuleFile, is_digital};
 use crate::outside::ModelFile;
 use crate::report::Reports;
 use crate::verilog;
@@ -34,6 +35,8 @@ pub(crate) struct Sources {
     pub(crate) script: Vec<(String, Span)>,
     /// The files with models, in the order of their statements.
     pub(crate) libraries: Vec<ModelFile>,
+    /// The files with digital Verilog.
+    pub(crate) modules: Vec<ModuleFile>,
     contents: Vec<Contents>,
     order: Vec<Place>,
     /// The `.alter` blocks of HSPICE.
@@ -183,6 +186,7 @@ pub(crate) fn read(
             title: String::new(),
             script: Vec::new(),
             libraries: Vec::new(),
+            modules: Vec::new(),
             contents: Vec::new(),
             order: Vec::new(),
             blocks: Vec::new(),
@@ -522,6 +526,12 @@ impl Reader<'_> {
             return self.error(code::LOADING_STOPPED, "the loading was stopped", whole);
         }
         let path = self.folder(file).join(&name.text);
+        if is_digital(&name.text) {
+            if !self.sources.modules.iter().any(|known| known.is(&path, &defines)) {
+                self.modules(file, name, (path, defines));
+            }
+            return;
+        }
         if self.sources.libraries.iter().any(|known| known.is(&path, &defines)) {
             return;
         }
@@ -548,25 +558,61 @@ impl Reader<'_> {
         name: &Argument,
         defines: &[(String, String)],
     ) -> Option<Arc<dyn ModelLibrary>> {
-        let (path, identity) = self.locate(file, name)?;
-        let bytes = match self.sources.context.files.read(&identity) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                self.unreadable(&path, &error.to_string(), name.span);
-                return None;
-            }
-        };
-        let compiled = verilog::load(&path, decode(bytes), defines.to_vec(), &self.sources.context);
+        let (path, text) = self.text_of(file, name)?;
+        let compiled = verilog::load(&path, text, defines.to_vec(), &self.sources.context);
         let (messages, models) = match compiled {
-            Ok(compiled) => (compiled.messages, Some(compiled.models as Arc<dyn ModelLibrary>)),
+            Ok(compiled) => (compiled.messages, Some(compiled.contents as Arc<dyn ModelLibrary>)),
             Err(messages) => (messages, None),
         };
+        self.show(&messages);
+        models
+    }
+
+    /// Reads the modules of a file with digital Verilog. What is wrong in one of them
+    /// shows only when an element uses it, so the texts of the file stay at hand.
+    fn modules(
+        &mut self,
+        file: usize,
+        name: &Argument,
+        (path, defines): (PathBuf, Vec<(String, String)>),
+    ) {
+        let Some((found, text)) = self.text_of(file, name) else { return };
+        let context = &self.sources.context;
+        let library = match verilog::load_modules(&found, text, defines.clone(), context) {
+            Ok(compiled) => compiled.contents,
+            Err(messages) => return self.show(&messages),
+        };
+        let first = self.sources.files.len();
+        let mut warnings = verilog::diagnostics(&library.warnings, &library.sources);
+        verilog::move_after(&mut warnings, first);
+        self.add_texts(&verilog::texts(&library.sources));
+        warnings.into_iter().for_each(|warning| self.reports.push(warning));
+        self.sources.modules.push(ModuleFile { path, defines, library, first });
+    }
+
+    /// Finds and reads a file for a compiler.
+    fn text_of(&mut self, file: usize, name: &Argument) -> Option<(PathBuf, String)> {
+        let (path, identity) = self.locate(file, name)?;
+        match self.sources.context.files.read(&identity) {
+            Ok(bytes) => Some((path, decode(bytes))),
+            Err(error) => {
+                self.unreadable(&path, &error.to_string(), name.span);
+                None
+            }
+        }
+    }
+
+    /// Reports what a compiler says, with the texts that it is about.
+    fn show(&mut self, messages: &verilog::Messages) {
         let (diagnostics, texts) = messages.after(self.sources.files.len());
+        self.add_texts(texts);
+        diagnostics.into_iter().for_each(|diagnostic| self.reports.push(diagnostic));
+    }
+
+    fn add_texts(&mut self, texts: &[SourceFile]) {
         self.sources.files.extend_from_slice(texts);
         // Every file has contents.
         self.sources.contents.resize_with(self.sources.files.len(), Contents::default);
-        diagnostics.into_iter().for_each(|diagnostic| self.reports.push(diagnostic));
-        models
     }
 
     /// `.osdi` of ngspice names models that a compiler has made into machine code.
