@@ -50,7 +50,7 @@ impl Session {
         solver: &dyn DenseSolver,
         mut deliver: impl FnMut(PointOutcome) -> SimResult<()>,
     ) -> SimResult<()> {
-        let pool = batch::pool(settings.jobs)?;
+        let pool = batch::pool(settings.jobs, points.len())?;
         let done = AtomicUsize::new(0);
         let finished = || {
             let done = done.fetch_add(1, Ordering::Relaxed) + 1;
