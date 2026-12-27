@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Dialect, Span};
 
+use crate::behavior::{self, Section};
 use crate::card::Card;
 use crate::code;
 use crate::expr::{Expr, Function};
@@ -95,6 +96,8 @@ pub struct Element {
     pub name: Word,
     /// Everything after the name.
     pub args: Vec<Arg>,
+    /// The sections of a behavioral digital device of `PSpice`.
+    pub sections: Vec<Section>,
     /// The whole statement.
     pub span: Span,
 }
@@ -219,6 +222,11 @@ pub(crate) fn parse_statement(
 }
 
 fn element(card: &Card, warnings: &mut Vec<Diagnostic>) -> Result<Element, Diagnostic> {
+    let is_digital = card.dialect() == Dialect::Pspice && card.text().starts_with(['u', 'U']);
+    if let Some((args, start)) = is_digital.then(|| behavior::split(card)).flatten() {
+        let sections = behavior::sections(card, start)?;
+        return Ok(Element { sections, span: card.whole(), ..element(&args, warnings)? });
+    }
     let mut scanner = Scanner::new(card, 0);
     let Some(name) = scanner.word() else {
         let message = "a statement starts with an element name or a dot";
@@ -238,5 +246,5 @@ fn element(card: &Card, warnings: &mut Vec<Diagnostic>) -> Result<Element, Diagn
     };
     let args = scanner.args(expressions)?;
     warnings.append(&mut scanner.take_warnings());
-    Ok(Element { name, args, span: card.whole() })
+    Ok(Element { name, args, sections: Vec::new(), span: card.whole() })
 }

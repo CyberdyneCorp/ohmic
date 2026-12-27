@@ -57,6 +57,11 @@ pub enum SimWarning {
         /// How many there are besides.
         others: usize,
     },
+    /// The signals of a digital part do not keep one of its limits.
+    Violation {
+        /// The device, the time and the limit.
+        message: String,
+    },
     /// Harmonic balance is not exact enough.
     Balance {
         /// The unknown with the largest error.
@@ -172,6 +177,7 @@ impl fmt::Display for SimWarning {
                 "the source that acts on `{unknown}` changes again after the period analysed; the \
                  result holds until then"
             ),
+            Self::Violation { message } => f.write_str(message),
             Self::Balance { unknown, lack } => lack.describe(unknown, f),
             Self::Floating { nodes, others } => {
                 let advice = "add a large resistor to ground";

@@ -93,6 +93,12 @@ pub trait EventSide: Send + Sync {
     /// What changed during the last step, in the order of time.
     fn changes(&self) -> &[LevelChange];
 
+    /// Messages about signals that did not keep the limits of a digital part
+    /// during the last step.
+    fn violations(&self) -> &[String] {
+        &[]
+    }
+
     /// Copies the whole state, so that sweeps can run on several threads.
     fn clone_box(&self) -> Box<dyn EventSide>;
 }
