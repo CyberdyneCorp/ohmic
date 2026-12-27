@@ -189,7 +189,7 @@ the subcircuit that the I/O model names goes in between, or a simple one of our 
 its loops, not a table of edges. The parts of digital libraries are [expressions, delays from pin to pin and
 limits](guide/pspice-digital.md#parts-of-a-library): each device is one model on the event engine, whose names are
 resolved when the netlist is read. Violated limits are warnings of the analysis; hazards are not followed to other
-parts. Memories keep their bits in the packed cells of `d_ram`, and an unknown address stands for all words that it may
+parts. Memories keep their bits in the same pages as `d_ram`, and an unknown address stands for all words that it may
 mean. The converters take part in the steps of the analog side: an `ADC` samples while the status waits, and a `DAC` is
 a bridge with straight lines. Transfer gates make groups of nodes that are resolved together, in the way of switch-level
 simulation (Bryant, 1984); on an analog node they become analog switches. All of this was written from the manuals of

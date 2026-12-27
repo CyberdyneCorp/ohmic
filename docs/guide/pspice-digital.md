@@ -122,7 +122,7 @@ HEX(A3 A2 A1 A0) OCT(B2 B1 B0)
   that of the line above is an error.
 - `SIGNAMES` comes last and gives the signals of the first nodes. Every node after them takes the signal with its own
   name. Upper and lower case are the same.
-- Several devices can play one file. It is found from the folder of the main netlist, as all files of digital devices
+- Several devices can play one file. Every line counts as an element of the netlist, and more with over 64 nodes. It is found from the folder of the main netlist, as all files of digital devices
   are.
 
 ## Memories and logic arrays
@@ -218,8 +218,8 @@ the old to the new value at once.
 **`DAC`.** The output is a voltage source of V(reference) times the number over 2^n. After each change it moves in a
 straight line and reaches the new value after `TSW`, 10 ns unless it is given. An unknown bit counts half.
 
-Both have a resistor of 1/`GMIN` from the reference to the ground, and an `ADC` one from its input as well. A converter
-has up to 32 bits.
+Both have a resistor of 1/`GMIN` from the reference to the ground, and an `ADC` one from its input as well, unless `GMIN`
+is 0. A converter has up to 32 bits.
 
 ## Transfer gates
 
@@ -488,6 +488,7 @@ were compared, as long as all rules of an output have the same delay.
 | `SRFF` with both inputs high | Both outputs unknown | Both high, and unknown once the gate closes, as in the reference guide |
 | A clock that goes from 0 through unknown to 1 | An edge | The flip-flop becomes unknown if the edge would change it. `R` instead of unknown is an edge |
 | `STIM` | Not known | Yes |
+| Memories, logic arrays, converters, transfer gates, `FSTIM` | An error, which also ends the translation of all other `U` in the subcircuit | Yes |
 | Delays of `PINDLY` | One for each output, made from all rules and used for every change | The rule that fits each change |
 | `$G_DPWR` as the supply of a `LOGICEXP` or `PINDLY` | An error. A port with another name works | Yes |
 | `'1` in a logic expression | An error, and `1` is a node | Constants |
@@ -495,5 +496,6 @@ were compared, as long as all rules of an output have the same delay.
 | Pins on analog nodes | Its own automatic bridges, 3.3 V without a resistance unless told otherwise | The interfaces of the I/O model, 5 V with its resistances |
 
 The rules come from the PSpice Reference Guide, second online edition, and the PSpice User's Guide, second edition, both
-of 31 May 2000. PSpice itself was not run, so only the comparison with ngspice above checks them against another
-program.
+of 31 May 2000. PSpice itself was not run, so only comparisons with ngspice check them against another program: the one
+above, and for logic arrays, `ADC` and `DAC` circuits of gates, bridges and sources that do the same. `ROM`, `RAM`, `FSTIM` and
+the transfer gates were not compared with any other program.
