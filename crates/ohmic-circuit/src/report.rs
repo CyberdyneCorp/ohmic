@@ -21,7 +21,7 @@ const MISSING: [&str; 8] = [
 
 /// Diagnostics without repetitions: a mistake inside a subcircuit is reported
 /// once, however often the subcircuit is used.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Reports {
     list: Vec<Diagnostic>,
     seen: HashSet<(Span, &'static str, String)>,

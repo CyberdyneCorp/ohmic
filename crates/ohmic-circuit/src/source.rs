@@ -96,8 +96,8 @@ impl Sources {
     }
 
     /// Reads a file that is named relative to the folder of the main netlist.
-    pub(crate) fn read_beside(&self, name: &str) -> Result<String, String> {
-        self.context.read_text(&self.folder().join(name)).map_err(|error| error.to_string())
+    pub(crate) fn read_beside(&self, name: &str, context: &LoadContext) -> Result<String, String> {
+        context.read_text(&self.folder().join(name)).map_err(|error| error.to_string())
     }
 
     /// The folder of the main netlist.
@@ -137,6 +137,7 @@ impl Sources {
                     | ".pss"
                     | ".hb"
                     | ".pnoise"
+                    | ".loadpull"
             )
         });
     }
