@@ -117,9 +117,9 @@ Digital strengths count between modules. Other digital devices know three of the
 
 | Subject | Supported |
 | --- | --- |
-| Data | `wire`, `tri`, `tri0`, `tri1`, `wand`, `wor`, `triand`, `trior`, `supply0`, `supply1`, `reg`, `integer`, `time`, `real`, `realtime`, `event`; vectors, signed ones too; memories with several dimensions |
+| Data | `wire`, `tri`, `tri0`, `tri1`, `wand`, `wor`, `triand`, `trior`, `supply0`, `supply1`, `reg`, `integer`, `time`, `real`, `realtime`, `event`, [`wreal`](verilog-ams.md#nets-with-real-numbers); vectors, signed ones too; memories with several dimensions |
 | Constants | `parameter`, `localparam`, `` `define ``; overriding by name and by order |
-| Expressions | All operators of the standard, with its rules for widths and signs; bit and part selects, also `[a +: 4]`; concatenation, `$signed`, `$unsigned`, `$time`, `$stime`, `$realtime`; `$clog2` of a constant; `$rtoi`, `$itor`, `$realtobits`, `$bitstoreal`, and the functions for real numbers from `$ln` to `$atanh` |
+| Expressions | All operators of the standard, with its rules for widths and signs; bit and part selects, also `[a +: 4]`; concatenation, `$signed`, `$unsigned`, `$time`, `$stime`, `$realtime`; `$clog2` of a constant; `$rtoi`, `$itor`, `$realtobits`, `$bitstoreal`, and the functions for real numbers from `$ln` to `$atanh`; `$port_connected` |
 | Drivers | `assign` and gates with strengths and delays: `and` `nand` `or` `nor` `xor` `xnor` `buf` `not` `bufif0` `bufif1` `notif0` `notif1` `pullup` `pulldown` |
 | Processes | `initial`, `always`, `begin`, `if`, `case`, `casez`, `casex`, `for`, `while`, `repeat`, `forever`, `wait`, `->`, `disable` of an enclosing block or task |
 | Assignments | `=` and `<=`, with a delay before and after the sign |
@@ -133,7 +133,7 @@ A file for `$readmemh` is searched beside the Verilog file.
 
 These are errors that name the statement and its place:
 
-- Ports that are `real`, `trireg`, `uwire`, `defparam`, `specify`, user-defined primitives, `config`, switches such as `nmos` and
+- `trireg`, `uwire`, `defparam`, `specify`, user-defined primitives, `config`, switches such as `nmos` and
   `tran`, and names in another scope such as `top.part.q`.
 - `fork`, `force`, `release`, and `assign` and `deassign` inside a process.
 - `repeat` or an event between `<=` and its value. `= @(posedge clk) d` works.
@@ -183,14 +183,15 @@ Icarus Verilog 12 served to compare, run as a program. `tools/compare_iverilog.p
 
 | Comparison | Result |
 | --- | --- |
-| 31 modules kept with the tests: counters, shift registers, a UART, a small processor, memories, races, random ones | The same text |
+| 32 modules kept with the tests: counters, shift registers, a UART, a small processor, memories, races, nets with real numbers, random ones | The same text |
 | 2700 random modules with expressions of all operators, widths and signs, and small state machines | The same text for 2698 |
 
 The two others shift: Icarus Verilog cuts an amount of more than 32 bits, and forgets an unknown bit above those that are shown.
 Quotients of numbers with more than 64 bits, which Icarus Verilog also gets wrong at times, were compared with Python: 400 of 400 agree.
 
 Other differences, where Ohmic follows the standard: `repeat` with an unknown count does nothing, `c ? a : z` with an unknown `c`
-combines both values bit by bit. Unknown digits in hexadecimal are `x` if the whole digit is unknown, else `X`.
+combines both values bit by bit. A `wire` between two `wreal` ports carries the number, as the manual of Verilog-AMS says; Icarus
+Verilog keeps one bit of it. `always @(a)` with a `wreal` that begins with 0 does not run at time 0, and in Icarus Verilog it sometimes does. Unknown digits in hexadecimal are `x` if the whole digit is unknown, else `X`.
 
 Two things are simpler here than in the standard. A driver of `x` with two different strengths, and a `bufif1` or its relatives with
 an unknown control, count as `x` with the greater strength; the standard has ranges of strength, by which a stronger driver may still
