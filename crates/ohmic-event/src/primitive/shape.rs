@@ -2,11 +2,14 @@
 
 use crate::logic::Level;
 use crate::model::Function;
+use crate::quantizer::MOST_BITS;
 
 use super::{Data, Trigger};
 
 /// Most inputs of one gate, and most gates or bits of one device.
 const LARGEST: f64 = 4096.0;
+/// Most bits that a memory or a logic array may have.
+const MOST_CONTENTS: usize = 1 << 24;
 
 /// Gates that share a device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +63,70 @@ pub(crate) enum Part {
     Checks {
         inputs: usize,
     },
+    /// `ROM`, or `RAM` if one can write to it.
+    Memory {
+        lines: usize,
+        width: usize,
+        is_writable: bool,
+    },
+    Array(Array),
+    /// `ADC`
+    ToDigital {
+        bits: usize,
+    },
+    /// `DAC`
+    ToAnalog {
+        bits: usize,
+    },
+    /// `NBTG` or `PBTG`: joins two nodes while its gate has this level.
+    Transfer {
+        closed: Level,
+    },
+}
+
+/// A programmable logic array: gates that each have some of the inputs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Array {
+    pub(crate) function: Function,
+    pub(crate) inverted: bool,
+    pub(crate) inputs: usize,
+    pub(crate) outputs: usize,
+    /// Whether a gate can have the complement of each input, too.
+    pub(crate) has_complements: bool,
+}
+
+/// What `DATA` or a file has to fill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Program {
+    /// A memory with so many words of so many bits.
+    Words {
+        /// The number of words.
+        count: usize,
+        /// The bits of each.
+        width: usize,
+    },
+    /// The connections of a logic array.
+    Connections {
+        /// The inputs of the array.
+        inputs: usize,
+        /// Its gates, one for each output.
+        gates: usize,
+        /// Whether the complement of each input follows it.
+        has_complements: bool,
+    },
+}
+
+impl Program {
+    /// The number of bits.
+    #[must_use]
+    pub const fn bits(&self) -> usize {
+        match *self {
+            Self::Words { count, width } => count * width,
+            Self::Connections { inputs, gates, has_complements } => {
+                (inputs << has_complements as usize) * gates
+            }
+        }
+    }
 }
 
 /// A type of `U` device with its parameters, such as `NAND(3)`.
@@ -67,12 +134,6 @@ pub(crate) enum Part {
 pub struct Shape {
     pub(crate) part: Part,
 }
-
-/// Types of the manual that do not exist here.
-const MISSING: [&str; 19] = [
-    "nbtg", "pbtg", "pland", "plor", "plxor", "plnand", "plnor", "plnxor", "plandc", "plorc",
-    "plxorc", "plnandc", "plnorc", "plnxorc", "rom", "ram", "adc", "dac", "fstim",
-];
 
 impl Shape {
     /// A stimulus for `width` nodes.
@@ -128,13 +189,25 @@ impl Shape {
                 Part::Expressions { inputs, outputs }
             }
             "pindly" => paths(params)?,
+            "rom" | "ram" => {
+                let [lines, width] = count(&["number of address lines", "number of outputs"])?;
+                memory(lines, width, name == "ram")?
+            }
+            "adc" => Part::ToDigital { bits: converter(count(&["number of bits"])?[0])? },
+            "dac" => Part::ToAnalog { bits: converter(count(&["number of bits"])?[0])? },
+            "nbtg" | "pbtg" => {
+                count(&[])?;
+                Part::Transfer { closed: if name == "nbtg" { Level::One } else { Level::Zero } }
+            }
+            "fstim" => Part::Stimulus { width: count(&["number of outputs"])?[0] },
+            _ if name.starts_with("pl") && array(name).is_some() => {
+                let [inputs, outputs] = count(&["number of inputs", "number of outputs"])?;
+                sized_array(name, inputs, outputs)?
+            }
             _ => match gates(name) {
                 Some((gates, params)) => {
                     let [first, second] = count(params)?;
                     Part::Gates(gates.sized(first, second))
-                }
-                None if MISSING.contains(&name) => {
-                    return Err(format!("the digital device `{name}` is not supported"));
                 }
                 None => return Err(format!("there is no digital device `{name}`")),
             },
@@ -152,6 +225,55 @@ impl Shape {
             Part::DelayLine => 1,
             Part::Expressions { inputs, .. } | Part::Checks { inputs } => inputs,
             Part::Paths { paths, enables, references } => paths + enables + references,
+            Part::Memory { lines, width, is_writable } => {
+                if is_writable {
+                    2 + lines + width
+                } else {
+                    1 + lines
+                }
+            }
+            Part::Array(array) => array.inputs,
+            Part::ToDigital { .. } | Part::Transfer { .. } => 1,
+            Part::ToAnalog { bits } => bits,
+        }
+    }
+
+    /// The number of analog nodes, which come before the inputs.
+    #[must_use]
+    pub const fn analog(&self) -> usize {
+        match self.part {
+            Part::ToDigital { .. } | Part::ToAnalog { .. } => 3,
+            _ => 0,
+        }
+    }
+
+    /// Whether it joins its two outputs instead of driving them.
+    #[must_use]
+    pub const fn is_transfer(&self) -> bool {
+        matches!(self.part, Part::Transfer { .. })
+    }
+
+    /// Whether that happens when its gate is one, and not when it is zero.
+    #[must_use]
+    pub const fn closes_at_one(&self) -> bool {
+        matches!(self.part, Part::Transfer { closed: Level::One })
+    }
+
+    /// Whether it plays signals from a file.
+    #[must_use]
+    pub const fn is_stimulus(&self) -> bool {
+        matches!(self.part, Part::Stimulus { .. })
+    }
+
+    /// What `DATA` or a file has to fill, if there is anything.
+    #[must_use]
+    pub const fn program(&self) -> Option<Program> {
+        match self.part {
+            Part::Memory { lines, width, .. } => Some(Program::Words { count: 1 << lines, width }),
+            Part::Array(Array { inputs, outputs, has_complements, .. }) => {
+                Some(Program::Connections { inputs, gates: outputs, has_complements })
+            }
+            _ => None,
         }
     }
 
@@ -187,13 +309,22 @@ impl Shape {
             Part::Stimulus { width } => width,
             Part::Expressions { outputs, .. } => outputs,
             Part::Paths { paths, .. } => paths,
-            Part::Checks { .. } => 0,
+            Part::Checks { .. } | Part::ToAnalog { .. } => 0,
+            Part::Memory { width, .. } => width,
+            Part::Array(array) => array.outputs,
+            // The status and the range come first.
+            Part::ToDigital { bits } => 2 + bits,
+            Part::Transfer { .. } => 2,
         }
     }
 
     /// Whether it can stop driving its outputs.
     pub(crate) const fn can_switch_off(&self) -> bool {
-        matches!(self.part, Part::Gates(gates) if gates.has_enable)
+        match self.part {
+            Part::Gates(gates) => gates.has_enable,
+            Part::Memory { .. } | Part::Transfer { .. } => true,
+            _ => false,
+        }
     }
 
     /// The type of its timing model, if it has one.
@@ -209,6 +340,12 @@ impl Shape {
             | Part::Paths { .. }
             | Part::Checks { .. } => None,
             Part::DelayLine => Some("udly"),
+            Part::Memory { is_writable: false, .. } => Some("urom"),
+            Part::Memory { is_writable: true, .. } => Some("uram"),
+            Part::Array(_) => Some("upld"),
+            Part::ToDigital { .. } => Some("uadc"),
+            Part::ToAnalog { .. } => Some("udac"),
+            Part::Transfer { .. } => Some("ubtg"),
         }
     }
 }
@@ -223,6 +360,56 @@ impl Gates {
             Self { count: first, ..self }
         }
     }
+}
+
+/// The size of a converter.
+fn converter(bits: usize) -> Result<usize, String> {
+    if bits <= MOST_BITS {
+        return Ok(bits);
+    }
+    Err(format!("a converter has up to {MOST_BITS} bits, not {bits}"))
+}
+
+fn memory(lines: usize, width: usize, is_writable: bool) -> Result<Part, String> {
+    // A shift would drop bits, above all where `usize` has only 32 of them.
+    let words = u32::try_from(lines).ok().and_then(|lines| 1_usize.checked_shl(lines));
+    let bits = words.and_then(|words| words.checked_mul(width));
+    if bits.is_some_and(|bits| bits <= MOST_CONTENTS) {
+        return Ok(Part::Memory { lines, width, is_writable });
+    }
+    Err(format!(
+        "{lines} address lines and {width} outputs need too much memory; it may have \
+         {MOST_CONTENTS} bits"
+    ))
+}
+
+/// The gates of the logic array called `name`: `pl`, the gate, and `c` with
+/// complements.
+fn array(name: &str) -> Option<(Function, bool, bool)> {
+    let gate = name.strip_prefix("pl")?;
+    let plain = gate.strip_suffix('c');
+    let (function, inverted) = match plain.unwrap_or(gate) {
+        "and" => (Function::And, false),
+        "nand" => (Function::And, true),
+        "or" => (Function::Or, false),
+        "nor" => (Function::Or, true),
+        "xor" => (Function::Xor, false),
+        "nxor" => (Function::Xor, true),
+        _ => return None,
+    };
+    Some((function, inverted, plain.is_some()))
+}
+
+fn sized_array(name: &str, inputs: usize, outputs: usize) -> Result<Part, String> {
+    let Some((function, inverted, has_complements)) = array(name) else {
+        return Err(format!("there is no digital device `{name}`"));
+    };
+    let array = Array { function, inverted, inputs, outputs, has_complements };
+    let shape = Shape { part: Part::Array(array) };
+    if shape.program().is_some_and(|program| program.bits() > MOST_CONTENTS) {
+        return Err(format!("a logic array has up to {MOST_CONTENTS} connections"));
+    }
+    Ok(shape.part)
 }
 
 /// A `PINDLY`, which may have no enables and no references.
@@ -290,7 +477,7 @@ mod tests {
 
     /// Names, the values of the parameters, then inputs, outputs and the timing
     /// model.
-    const NODES: [(&str, &[f64], usize, usize, &str); 26] = [
+    const NODES: [(&str, &[f64], usize, usize, &str); 34] = [
         ("buf inv", &[], 1, 1, "ugate"),
         ("bufa inva", &[4.0], 4, 4, "ugate"),
         ("buf3 inv3", &[], 2, 1, "utgate"),
@@ -317,6 +504,14 @@ mod tests {
         ("logicexp", &[14.0, 8.0], 14, 8, "ugate"),
         ("pindly", &[3.0, 1.0, 2.0], 6, 3, ""),
         ("constraint", &[4.0], 4, 0, ""),
+        ("rom", &[5.0, 8.0], 6, 8, "urom"),
+        ("ram", &[5.0, 8.0], 15, 8, "uram"),
+        ("pland plor plxor plnand plnor plnxor", &[3.0, 8.0], 3, 8, "upld"),
+        ("plandc plorc plxorc plnandc plnorc plnxorc", &[3.0, 8.0], 3, 8, "upld"),
+        ("adc", &[4.0], 1, 6, "uadc"),
+        ("dac", &[4.0], 4, 0, "udac"),
+        ("nbtg pbtg", &[], 1, 2, "ubtg"),
+        ("fstim", &[3.0], 0, 3, ""),
     ];
 
     #[test]
@@ -331,12 +526,31 @@ mod tests {
     }
 
     #[test]
+    fn programs_have_a_size() {
+        let bits = |name: &str, params: &[f64]| {
+            Shape::new(name, params).unwrap().program().map(|program| program.bits())
+        };
+        assert_eq!(bits("rom", &[8.0, 8.0]), Some(2048));
+        assert_eq!(bits("ram", &[24.0, 1.0]), Some(1 << 24));
+        assert_eq!(bits("plor", &[3.0, 8.0]), Some(24));
+        assert_eq!(bits("plorc", &[3.0, 8.0]), Some(48));
+        assert_eq!(bits("inv", &[]), None);
+    }
+
+    #[test]
     fn mistakes_have_reasons() {
         let error = |name: &str, params: &[f64]| Shape::new(name, params).unwrap_err();
         for name in ["", "a", "3", "ao3", "aoa", "bufi", "andi", "gate", "an"] {
             assert!(error(name, &[]).contains("there is no"), "{name}: {}", error(name, &[]));
         }
-        assert!(error("ram", &[8.0, 8.0]).contains("not supported"));
+        for name in ["pl", "plc", "plbuf", "plandcc"] {
+            assert!(error(name, &[1.0, 1.0]).contains("there is no"), "{name}");
+        }
+        for size in [[25.0, 1.0], [24.0, 2.0], [4096.0, 4096.0]] {
+            assert!(error("ram", &size).contains("too much memory"), "{size:?}");
+        }
+        assert!(error("plandc", &[4096.0, 4096.0]).contains("connections"));
+        assert!(error("adc", &[33.0]).contains("up to 32 bits"));
         assert_eq!(error("inv", &[1.0]), "`inv` has no parameters");
         assert!(error("pindly", &[1.0, 0.0]).contains("number of references"));
         assert!(error("pindly", &[0.0, 0.0, 1.0]).contains("the first one from 1"));

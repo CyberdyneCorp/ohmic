@@ -16,7 +16,7 @@ use ohmic_device::{
 };
 
 use law::MesfetLaw;
-pub(crate) use law::{MesfetCard, why_ignored};
+pub(crate) use law::{MesfetCard, StatzLayer, knee, statz, why_ignored};
 
 use crate::dual::Dual;
 use crate::gate_layer::{GateCharges, GateLayer};

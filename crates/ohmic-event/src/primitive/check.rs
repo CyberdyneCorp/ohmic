@@ -62,6 +62,14 @@ pub enum CheckKind {
     },
     /// `GENERAL`: the condition itself is the violation.
     General,
+    /// Inputs that may not change while another one is high, as those of a `RAM`
+    /// during a write.
+    Stable {
+        /// The other input.
+        during: usize,
+        /// The inputs that must be stable.
+        data: Vec<usize>,
+    },
 }
 
 /// How far a check has come.
@@ -88,7 +96,7 @@ pub(crate) struct Checks {
 }
 
 /// A time for a message, in the unit that suits it.
-struct Shown(f64);
+pub(crate) struct Shown(pub(crate) f64);
 
 impl fmt::Display for Shown {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -213,6 +221,19 @@ impl Checks {
                         Shown(limit.1)
                     ));
                 }
+            }
+            CheckKind::Stable { during, ref data } => {
+                let gate = &seen[during];
+                if gate.is_new || gate.level != Level::One {
+                    return;
+                }
+                let changed = data.iter().filter(|&&node| seen[node].is_new);
+                messages.extend(changed.map(|&node| {
+                    format!(
+                        "`{}` changed while `{}` was high",
+                        self.nodes[node], self.nodes[during]
+                    )
+                }));
             }
             CheckKind::General => {
                 // An input can also get only another strength.

@@ -28,10 +28,19 @@ const USUAL_POWER: &str = "digifpwr";
 
 /// A pin on an analog node.
 #[derive(Clone, Copy)]
-struct Pin {
-    device: usize,
+pub(super) struct Pin {
+    pub(super) device: usize,
     /// Its place among the nodes of the device.
-    index: usize,
+    pub(super) index: usize,
+}
+
+/// What was done for the supplies.
+#[derive(Default)]
+pub(super) struct Powered {
+    /// The subcircuits that feed them.
+    subcircuits: HashSet<String>,
+    /// Missing subcircuits with a warning.
+    pub(super) reported: HashSet<String>,
 }
 
 /// A subcircuit and the scope in which it is defined.
@@ -53,10 +62,12 @@ impl Elaborator {
     /// Gives every pin on an analog node its interface. Returns false after an
     /// error that leaves pins without one.
     pub(super) fn add_interfaces(&mut self) -> bool {
-        let mut reported = HashSet::new();
-        let mut powered = HashSet::new();
+        let mut powered = Powered::default();
         // An interface can contain digital devices of its own.
         for _ in 0..MOST_ROUNDS {
+            if !self.replace_transfers(&mut powered) {
+                return false;
+            }
             let pins = self.analog_pins();
             if pins.is_empty() {
                 return true;
@@ -64,17 +75,9 @@ impl Elaborator {
             if self.is_aborted() || self.scopes.is_stopped() {
                 return false;
             }
-            let mut fed = self.fed_nodes();
-            let mut supplies = Vec::new();
-            for pin in &pins {
-                supplies.push(self.power(*pin, &mut fed, (&mut powered, &mut reported)));
-            }
-            self.usual_supplies();
-            if !self.is_powered(&pins, &supplies) {
-                return false;
-            }
+            let Some(supplies) = self.powers(&pins, &mut powered) else { return false };
             for (pin, supply) in pins.into_iter().zip(supplies) {
-                self.add_interface(pin, supply, &mut reported);
+                self.add_interface(pin, supply, &mut powered.reported);
             }
         }
         if let Some(pin) = self.analog_pins().first() {
@@ -90,13 +93,34 @@ impl Elaborator {
         true
     }
 
-    fn analog_pins(&self) -> Vec<Pin> {
+    /// The supply nodes of the devices of these pins, or nothing if one of them has
+    /// no voltage, which was reported.
+    pub(super) fn powers(
+        &mut self,
+        pins: &[Pin],
+        powered: &mut Powered,
+    ) -> Option<Vec<[Unknown; 2]>> {
+        let mut fed = self.fed_nodes();
+        let mut supplies = Vec::new();
+        for pin in pins {
+            supplies.push(self.power(*pin, &mut fed, powered));
+        }
+        self.usual_supplies();
+        self.is_powered(pins, &supplies).then_some(supplies)
+    }
+
+    /// The nodes of constants and of open pins, which are never analog.
+    pub(super) fn special_nodes(&self) -> Vec<Unknown> {
         let names = CONSTANTS.iter().map(|(name, _)| *name).chain([OPEN]);
-        let special: Vec<_> = names.filter_map(|name| self.nodes.get(name)).collect();
+        names.filter_map(|name| self.nodes.get(name).copied()).collect()
+    }
+
+    fn analog_pins(&self) -> Vec<Pin> {
+        let special = self.special_nodes();
         let mut pins = Vec::new();
         for (device, primitive) in self.primitives.devices.iter().enumerate() {
             for (index, node) in primitive.nodes.iter().enumerate() {
-                if node.is_ground() || self.connected.contains(node) && !special.contains(&node) {
+                if node.is_ground() || self.connected.contains(node) && !special.contains(node) {
                     pins.push(Pin { device, index });
                 }
             }
@@ -130,7 +154,7 @@ impl Elaborator {
         &mut self,
         pin: Pin,
         fed: &mut HashSet<Unknown>,
-        (powered, reported): (&mut HashSet<String>, &mut HashSet<String>),
+        powered: &mut Powered,
     ) -> [Unknown; 2] {
         let place = self.primitives.places[pin.device].clone();
         let io = Arc::clone(&self.primitives.devices[pin.device].io);
@@ -140,14 +164,16 @@ impl Elaborator {
             return nodes;
         }
         let (name, is_given) = named(&io, "digpower", USUAL_POWER);
-        if powered.contains(&name) {
+        if powered.subcircuits.contains(&name) {
             return nodes;
         }
-        if let Some(found) = self.interface_subcircuit(&place, &io, (&name, is_given), reported) {
+        let found =
+            self.interface_subcircuit(&place, &io, (&name, is_given), &mut powered.reported);
+        if let Some(found) = found {
             self.insert(&place, &format!("x${name}"), found, (&[Unknown::GROUND], &[]), 1.0);
             *fed = self.fed_nodes();
         }
-        powered.insert(name);
+        powered.subcircuits.insert(name);
         nodes
     }
 
@@ -293,7 +319,7 @@ impl Elaborator {
 
     /// The subcircuit that the I/O model names. A missing one is worth a warning
     /// if the model asks for it.
-    fn interface_subcircuit(
+    pub(super) fn interface_subcircuit(
         &mut self,
         place: &Place,
         io: &ModelCard,
@@ -314,7 +340,7 @@ impl Elaborator {
 
     /// Adds an instance of a subcircuit to the main circuit. It gets those of
     /// the `values` that are its parameters.
-    fn insert(
+    pub(super) fn insert(
         &mut self,
         place: &Place,
         name: &str,
@@ -354,7 +380,7 @@ impl Elaborator {
 }
 
 /// The subcircuit that a parameter names, and whether the model gives it.
-fn named(io: &ModelCard, parameter: &str, usual: &str) -> (String, bool) {
+pub(super) fn named(io: &ModelCard, parameter: &str, usual: &str) -> (String, bool) {
     match io.params.get(parameter) {
         Some(ParamValue::Text(name)) => {
             let name = name.to_ascii_lowercase();

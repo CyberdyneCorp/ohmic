@@ -14,6 +14,8 @@ use crate::behavioral::{Behavioral, Gives};
 use crate::bjt::{self, Bjt, BjtCard};
 use crate::controlled::{Control, Controlled};
 use crate::diode::{self, Diode, DiodeCard};
+use crate::gasfet::{self, Gasfet, GasfetCard};
+use crate::igbt::{self, Igbt, IgbtCard};
 use crate::jfet::{Jfet, JfetCard};
 use crate::laplace::Laplace;
 use crate::memory::Memory;
@@ -98,10 +100,12 @@ pub fn note_ignored(
                 (ElementKind::Diode, Some(_)) => diode::why_ignored_on_card(card, name),
                 (ElementKind::Bjt, Some(_)) if is_vbic(card) => vbic::why_ignored(spec, card, name),
                 (ElementKind::Bjt, Some(_)) => bjt::why_ignored(card, name),
-                (ElementKind::Jfet, Some(_)) if is_parker(card) => parker::why_ignored(name),
+                (ElementKind::Jfet, Some(_)) if is_parker(card) => parker::why_ignored(card, name),
                 (ElementKind::Mosfet, Some(_)) if is_vdmos(spec) => vdmos::why_ignored(card, name),
                 (ElementKind::Mosfet, Some(_)) => mosfet::why_ignored(card, name),
                 (ElementKind::Mesfet, Some(_)) => mesfet::why_ignored(name),
+                (ElementKind::Gasfet, Some(_)) => gasfet::why_ignored(card, name),
+                (ElementKind::Igbt, Some(_)) => igbt::why_ignored(name),
                 _ => None,
             }
         };
@@ -191,6 +195,8 @@ struct Cards {
     jfets: Shared<JfetCard>,
     parkers: Shared<ParkerCard>,
     mesfets: Shared<MesfetCard>,
+    gasfets: Shared<GasfetCard>,
+    igbts: Shared<IgbtCard>,
     mosfets: Shared<MosCard>,
     vdmos: Shared<VdmosCard>,
 }
@@ -216,6 +222,8 @@ struct Devices {
     jfets: Vec<Jfet>,
     parkers: Vec<Parker>,
     mesfets: Vec<Mesfet>,
+    gasfets: Vec<Gasfet>,
+    igbts: Vec<Igbt>,
     mosfets: Vec<Mosfet>,
     vdmos: Vec<Vdmos>,
 }
@@ -241,6 +249,8 @@ impl Devices {
         push(&mut batches, self.jfets, options)?;
         push(&mut batches, self.parkers, options)?;
         push(&mut batches, self.mesfets, options)?;
+        push(&mut batches, self.gasfets, options)?;
+        push(&mut batches, self.igbts, options)?;
         push(&mut batches, self.mosfets, options)?;
         push(&mut batches, self.vdmos, options)?;
         Ok(batches)
@@ -312,11 +322,15 @@ impl Builder<'_> {
                 devices.vbics.push(self.vbic(spec)?);
             }
             ElementKind::Bjt => devices.bjts.push(self.bjt(spec)?),
-            ElementKind::Jfet if spec.model.as_deref().is_some_and(is_parker) => {
+            ElementKind::Jfet | ElementKind::Gasfet
+                if spec.model.as_deref().is_some_and(is_parker) =>
+            {
                 devices.parkers.push(self.parker(spec)?);
             }
             ElementKind::Jfet => devices.jfets.push(self.jfet(spec)?),
             ElementKind::Mesfet => devices.mesfets.push(self.mesfet(spec)?),
+            ElementKind::Gasfet => devices.gasfets.push(self.gasfet(spec)?),
+            ElementKind::Igbt => devices.igbts.push(self.igbt(spec)?),
             ElementKind::Mosfet if is_vdmos(spec) => devices.vdmos.push(self.vdmos(spec)?),
             ElementKind::Mosfet => devices.mosfets.push(self.mosfet(spec)?),
             _ => self.source(spec, devices)?,
@@ -465,8 +479,24 @@ impl Builder<'_> {
         Mesfet::new(spec, terminals(spec)?, card, self.options, self.layout)
     }
 
+    fn gasfet(&mut self, spec: &ElementSpec) -> SimResult<Gasfet> {
+        let card = required_card(spec, &[gasfet::KIND])?;
+        let card = self.cards.gasfets.get(card, |card| GasfetCard::read(&spec.name, card))?;
+        Gasfet::new(spec, terminals(spec)?, card, self.options, self.layout)
+    }
+
+    fn igbt(&mut self, spec: &ElementSpec) -> SimResult<Igbt> {
+        let card = required_card(spec, &["nigbt"])?;
+        let card = self.cards.igbts.get(card, |card| IgbtCard::read(&spec.name, card))?;
+        Igbt::new(spec, terminals(spec)?, card, self.options, self.layout)
+    }
+
     fn parker(&mut self, spec: &ElementSpec) -> SimResult<Parker> {
-        let card = required_card(spec, &["njf", "pjf"])?;
+        let kinds: &[&str] = match spec.kind {
+            ElementKind::Gasfet => &[gasfet::KIND],
+            _ => &["njf", "pjf"],
+        };
+        let card = required_card(spec, kinds)?;
         let card = self.cards.parkers.get(card, |card| ParkerCard::read(&spec.name, card))?;
         Parker::new(spec, terminals(spec)?, card, self.options, self.layout)
     }

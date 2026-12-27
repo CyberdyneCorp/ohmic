@@ -27,11 +27,14 @@ use crate::transfer::Transfer;
 use crate::wave::Waves;
 
 mod analog;
+mod converter;
 mod digital;
 mod interface;
+mod memory;
 mod primitive;
 mod real;
 mod table;
+mod transfer;
 
 /// An `A` element. The connections fit [`ports`](crate::ports): the compiler
 /// of the netlist has checked their number and whether they are digital.
@@ -170,7 +173,7 @@ struct Builder<'a> {
     filters: Vec<Filter>,
     /// Tables by their file and the number of axes.
     grids: HashMap<(String, usize), Arc<Grid>>,
-    /// The size of all `d_ram` together.
+    /// The size of all memories together.
     memory_bits: usize,
     lines: Vec<Line>,
     names: Vec<Shown>,

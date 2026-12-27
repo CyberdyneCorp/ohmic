@@ -64,6 +64,10 @@ const GATE_TIMES = `
   tplh Delay from low to high
   tphl Delay from high to low
 `;
+const ADDRESS_TIMES = `
+  tpadh Delay from the address to an output that goes high
+  tpadl Delay from the address to an output that goes low
+`;
 const PRESET_TIMES = `
   tppcqlh Delay from preset or clear to an output that goes high
   tppcqhl Delay from preset or clear to an output that goes low
@@ -356,6 +360,125 @@ const MESFET = read(`
   level 1 Only 1
 `);
 
+const GASFET = read(`
+  level 1 1 is Curtice, 2 Statz, 3 TOM, 4 Parker and Skellern, 5 TOM-2
+  vto -2.5 Threshold voltage
+  beta 0.1 Transconductance factor
+  alpha 2 Steepness below saturation in 1/V, not at level 4
+  lambda 0 Channel length modulation in 1/V, at levels 1, 2 and 4
+  b 0.3 Loss of transconductance at a high gate voltage in 1/V, at level 2
+  q 2 Power law of the current, at least 1, from level 3
+  gamma 0 How the drain voltage lowers the threshold, at levels 3 and 5
+  delta 0 Loss of current by the power in 1/W, from level 3
+  dvt 0 Shift of the threshold, at levels 3 and 5
+  dvtt 0 Another shift of the threshold, at levels 3 and 5
+  btrk 0 How beta follows these shifts, at levels 3 and 5
+  ng 0 Width of the region below threshold in units of kT/q, at level 5
+  nd 0 How ng grows with the drain voltage, at level 5
+  tau 0 Delay of the channel current, not at level 4
+  m 0.5 Grading of the gate junctions, at levels 1 to 3
+  vdelta 0.2 Volts over which the gate charge vanishes, at levels 2, 3 and 5
+  vmax 0.5 Voltage above which the gate capacitance stays constant, below vbi
+  vbi 1 Gate junction potential
+  is 1e-14 Gate saturation current
+  n 1 Gate emission coefficient
+  cgs 0 Gate-source capacitance
+  cgd 0 Gate-drain capacitance
+  cds 0 Drain-source capacitance
+  fc 0.5 Where the forward capacitance becomes a line, at levels 1 and 4
+  rd 0 Drain resistance
+  rs 0 Source resistance
+  rg 0 Gate resistance
+  eg 1.11 Energy gap in electronvolts
+  xti 0 Temperature exponent of is
+  vtotc 0 Temperature coefficient of vto in volts per degree
+  betatce 0 Temperature coefficient of beta in percent per degree
+  trd1 0 Temperature coefficient of rd
+  trs1 0 Temperature coefficient of rs
+  trg1 0 Temperature coefficient of rg
+  kf 0 Flicker noise coefficient
+  af 1 Flicker noise exponent
+  tnom - Temperature at which the parameters hold
+  alphatce 0 Temperature coefficient of alpha in percent per degree, at level 5
+  gammatc 0 Temperature coefficient of gamma, at level 5
+  vbitc 0 Temperature coefficient of vbi, at level 5
+  cgstce 0 Temperature coefficient of cgs, at level 5
+  cgdtce 0 Temperature coefficient of cgd, at level 5
+`);
+
+const GASFET_PARKER = read(`
+  level 1 4 for this model
+  vto -2.5 Threshold voltage
+  beta 0.1 Transconductance factor
+  lambda 0 Channel length modulation in 1/V
+  q 2 Power law of the saturated current, at least 1
+  p 2 Power law of the resistive region
+  vst 0 Width of the exponential region below threshold; 0 means none
+  mvst 0 How vst grows with the drain voltage, in 1/V
+  xi 1000 Saturation voltage factor
+  mxi 0 How the saturation voltage changes with the gate voltage
+  z 0.5 How gradually the current saturates
+  lfgam 0 Feedback of the drain when it changes slowly
+  lfg1 0 How the gate voltage changes lfgam
+  lfg2 0 How the drain voltage changes lfgam; the sign is not that of njf
+  hfgam 0 Feedback of the drain for fast changes
+  hfg1 0 How the gate voltage changes hfgam
+  hfg2 0 How the drain voltage changes hfgam; the sign is not that of njf
+  hfeta 0 Feedback of the gate for fast changes
+  hfe1 0 How the drain voltage changes hfeta; the sign is not that of njf
+  hfe2 0 How the gate voltage changes hfeta
+  taug 0 Relaxation time of the feedback
+  delta 0 Loss of current by the power, in 1/W
+  taud 0 Relaxation time of that loss
+  ibd 0 Breakdown current of the gate
+  vbd 1 Breakdown potential of the gate
+  acgam 0 How the drain voltage moves the gate charge
+  xc 0 Share of the gate capacitance left after pinch-off
+  vbi 1 Gate junction potential
+  is 1e-14 Gate saturation current
+  n 1 Gate emission coefficient
+  cgs 0 Gate-source capacitance
+  cgd 0 Gate-drain capacitance
+  cds 0 Drain-source capacitance
+  fc 0.5 Where the forward capacitance becomes a line, at levels 1 and 4
+  rd 0 Drain resistance
+  rs 0 Source resistance
+  rg 0 Gate resistance
+  eg 1.11 Energy gap in electronvolts
+  xti 0 Temperature exponent of is
+  vtotc 0 Temperature coefficient of vto in volts per degree
+  betatce 0 Temperature coefficient of beta in percent per degree
+  trd1 0 Temperature coefficient of rd
+  trs1 0 Temperature coefficient of rs
+  trg1 0 Temperature coefficient of rg
+  kf 0 Flicker noise coefficient
+  af 1 Flicker noise exponent
+  tnom - Temperature at which the parameters hold
+`);
+
+const IGBT = read(`
+  area 1e-5 Area of the device in square metres
+  agd 5e-6 Area below the gate in square metres, less than area
+  wb 9e-5 Width of the base in metres
+  nb 2e14 Doping of the base per cubic centimetre
+  tau 7.1e-6 Lifetime of the carriers in the base
+  kp 0.38 Transconductance of the MOSFET in A/V²
+  kf 1 Factor on the drain voltage below saturation
+  theta 0.02 Loss of transconductance with gate drive in 1/V
+  vt 4.7 Threshold voltage
+  vtd 1e-3 Voltage at which the region below the gate depletes
+  cgs 1.24e-8 Gate-emitter capacitance in farads per square centimetre
+  coxd 3.5e-8 Oxide capacitance below the gate in farads per square centimetre
+  jsne 6.5e-13 Saturation current density of the emitter in amperes per square centimetre
+  mun 1500 Mobility of electrons in cm²/Vs
+  mup 450 Mobility of holes in cm²/Vs
+  bvf 1 Factor on the breakdown voltage
+  bvn 4 Exponent of the avalanche multiplication
+  kfn 0 Flicker noise coefficient
+  afn 1 Flicker noise exponent
+  tnom - Temperature at which the parameters hold
+`);
+
 const MOSFET = read(`
   vto,vt0 - Threshold voltage
   kp 2e-5 Transconductance factor in A/V²
@@ -539,6 +662,9 @@ export const DEVICE_MODELS: readonly ModelReference[] = [
   { types: ["njf", "pjf"], title: "JFET, Shichman-Hodges", parameters: JFET },
   { types: ["njf", "pjf"], levels: ["2"], title: "JFET, Parker-Skellern", parameters: PARKER },
   { types: ["nmf", "pmf"], title: "MESFET, Statz", parameters: MESFET },
+  { types: ["gasfet"], title: "GaAs transistor of PSpice, Curtice to TOM-2", parameters: GASFET },
+  { types: ["gasfet"], levels: ["4"], title: "GaAs transistor of PSpice, Parker-Skellern", parameters: GASFET_PARKER },
+  { types: ["nigbt"], title: "IGBT, Hefner", parameters: IGBT },
   { types: ["nmos", "pmos"], title: "MOSFET, levels 1 to 3 and 9", parameters: MOSFET },
   { types: ["nmos", "pmos"], levels: ["6"], title: "MOSFET, Sakurai-Newton", parameters: POWER_LAW },
   { types: ["vdmos", "vdmosn", "vdmosp"], title: "Vertical power MOSFET", parameters: POWER_MOSFET },
@@ -676,6 +802,60 @@ export const DEVICE_MODELS: readonly ModelReference[] = [
     `),
   },
   { types: ["udly"], title: "Delay of a digital delay line of PSpice", parameters: times("dly Delay") },
+  {
+    types: ["urom"],
+    title: "Delays of ROM, a memory of PSpice",
+    parameters: times(`${ADDRESS_TIMES.trimEnd()}
+      tpedh Delay from the enable to an output that goes high
+      tpedl Delay from the enable to an output that goes low
+      tpedhz Delay from the enable to off, from high
+      tpedlz Delay from the enable to off, from low
+    `),
+  },
+  {
+    types: ["uram", "urwm"],
+    title: "Delays and limits of RAM, a memory of PSpice",
+    parameters: times(`${ADDRESS_TIMES.trimEnd()}
+      tperdh Delay from the read enable to an output that goes high
+      tperdl Delay from the read enable to an output that goes low
+      tperdhz Delay from the read enable to off, from high
+      tperdlz Delay from the read enable to off, from low
+      tsuaew Setup time of the address before the write enable rises
+      thaew Hold time of the address after the write enable falls
+      tsudew Setup time of the data before the write enable rises
+      thdew Hold time of the data after the write enable falls
+      twewh Shortest high write enable
+      twewl Shortest low write enable
+    `),
+  },
+  {
+    types: ["upld"],
+    title: "Delays and fuses of logic arrays of PSpice",
+    parameters: [
+      ...times(GATE_TIMES),
+      ...read(`
+        offset 0 Fuse of the first input in a JEDEC file
+        compoffset 1 Fuse of its complement
+        inscale - Fuses from one input to the next: 1, or 2 with complements
+        outscale - Fuses from one output to the next: as many as columns
+      `),
+    ],
+  },
+  {
+    types: ["uadc"],
+    title: "Times of ADC, a converter of PSpice",
+    parameters: times(`
+      tpcs Delay from convert to the status
+      tpsd Delay from the status to valid data
+      tpds Delay from valid data to the end of the status
+    `),
+  },
+  {
+    types: ["udac"],
+    title: "Time of DAC, a converter of PSpice",
+    parameters: times("tsw Time until the output has its new voltage; 10n without any"),
+  },
+  { types: ["ubtg"], title: "Transfer gates NBTG and PBTG of PSpice, without parameters", parameters: [] },
   {
     types: ["uio"],
     title: "Inputs and outputs of digital devices of PSpice",

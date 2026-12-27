@@ -1,0 +1,37 @@
+Double pulse on an IGBT with a clamped inductive load
+* The first pulse brings the current of L1 to 10 A. The IGBT then turns off, the
+* diode takes the current over, and the voltage rises to that of the supply. The
+* second pulse turns it on into the full current.
+*
+* The channel stops at once, but the charge in the wide base of the bipolar part
+* leaves only by recombination. So a tail of current stays, with the time constant
+* TAU = 0.8 us, and burns power at the full voltage:
+*   ipeak   300 V / 300 uH * 10 us = 10 A, less 1 % for the voltage of the IGBT
+*   vpeak   a diode drop above 300 V
+*   decay   exp(-1) = 0.368: the current left after another 0.8 us
+*
+* With the trapezoidal rule the current of the tail would swing from step to step
+* between two sources of voltage, the supply and the diode. Gear's method has no
+* such ripple.
+*
+* ngspice has no IGBT, so it cannot run this deck.
+.options dialect=pspice method=gear
+
+VCC  supply 0 300
+L1   supply c 300u
+D1   c supply FREEWHEEL
+VGG  drive 0 PULSE(0 15 1u 50n 50n 10u 16u)
+RG   drive g 22
+ZQ1  c g 0 SWITCH  AREA=2E-5 AGD=1E-5 TAU=0.8u
+
+.model SWITCH    NIGBT(KP=1.2 VT=4.7 KF=1 WB=90u JSNE=0 BVF=2)
+.model FREEWHEEL D(IS=1n N=1.6 RS=20m CJO=150p TT=20n)
+
+.tran 20n 22u 0 20n
+.save v(c) v(g) i(L1) @zq1[ic]
+.meas tran ipeak FIND i(L1) AT=11u
+.meas tran vpeak MAX v(c)
+.meas tran first FIND @zq1[ic] AT=13u
+.meas tran second FIND @zq1[ic] AT=13.8u
+.meas tran decay PARAM='second/first'
+.end

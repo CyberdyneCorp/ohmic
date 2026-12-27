@@ -47,11 +47,12 @@ analyses have nothing to show. With `.step` you see the first point.
 the base current of a transistor and the current of its supply are both visible. Choose **True speeds** to compare
 currents by eye. Charges that hardly move are faint.
 
-The button **Show currents**, or the key C on the sheet, turns this off and on, and the browser remembers it. It
-starts off if your system asks for less motion. Wires that form a loop share the current by their length. The op-amp has no
-supply pins, so its output current comes from inside of it. A part that is a box shows its currents outside only. The
-currents of transmission lines and digital parts are not known, nor those of parts that you add as statements instead of
-drawing them. They leave the sheet at the label of the net; a net without a label then shows no charges, and a note says so.
+The button **Show currents**, or the key C on the sheet, turns this off and on, and the browser remembers it. It starts off
+if your system asks for less motion. Wires that form a loop share the current by their length. The op-amp has no supply
+pins, so its output current comes from inside of it. A part that is a box shows its currents outside only. The currents of
+transmission lines and digital parts are not known, also inside of a box, nor those of parts that you add as statements
+instead of drawing them. They leave the sheet at the label of the net; a net without a label then shows no charges, and a
+note says so.
 
 ## Oscilloscope
 

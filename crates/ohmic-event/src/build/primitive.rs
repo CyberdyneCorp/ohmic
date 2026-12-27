@@ -17,26 +17,26 @@ use crate::primitive::{
 };
 
 /// A device with its I/O model.
-struct Placed<'a> {
-    device: &'a Primitive,
-    io: IoModel,
+pub(super) struct Placed<'a> {
+    pub(super) device: &'a Primitive,
+    pub(super) io: IoModel,
     /// The digital nodes of its inputs and outputs.
-    inputs: Vec<usize>,
-    outputs: Vec<usize>,
+    pub(super) inputs: Vec<usize>,
+    pub(super) outputs: Vec<usize>,
 }
 
 /// What all devices share.
-struct Common<'a> {
-    options: &'a DigitalOptions,
+pub(super) struct Common<'a> {
+    pub(super) options: &'a DigitalOptions,
     /// Capacitance by digital node.
     loads: HashMap<usize, f64>,
     /// Nodes that take no output.
-    open: BTreeSet<usize>,
-    constants: BTreeSet<usize>,
+    pub(super) open: BTreeSet<usize>,
+    pub(super) constants: BTreeSet<usize>,
 }
 
 impl Placed<'_> {
-    fn load(&self, common: &Common<'_>, output: usize) -> Load {
+    pub(super) fn load(&self, common: &Common<'_>, output: usize) -> Load {
         // The capacitance of an analog node is a part of the analog circuit.
         if let Some(Some([rise, fall])) = self.device.leads.get(output) {
             return Load { rise: -rise, fall: -fall };
@@ -46,12 +46,14 @@ impl Placed<'_> {
 }
 
 impl Builder<'_> {
-    /// Enters the nodes of all devices.
+    /// Enters the nodes of all devices, and those with a constant level or without a
+    /// connection, which may be left over from a transfer gate that became analog.
     pub(super) fn primitive_nodes(&mut self, primitives: &Primitives) {
         let nodes = primitives.devices.iter().flat_map(|device| &device.nodes);
         let inputs = primitives.inputs.iter().map(|input| &input.net);
         let outputs = primitives.outputs.iter().map(|output| &output.net);
-        for node in nodes.chain(inputs).chain(outputs) {
+        let constants = primitives.constants.iter().map(|(node, _)| node);
+        for node in nodes.chain(inputs).chain(outputs).chain(constants).chain(&primitives.open) {
             self.digital_node(*node, State::FLOATING);
         }
     }
@@ -97,7 +99,8 @@ impl Builder<'_> {
 
     fn primitive(&mut self, placed: &Placed<'_>, common: &Common<'_>) -> SimResult<()> {
         let device = placed.device;
-        if placed.outputs.iter().any(|node| common.constants.contains(node)) {
+        let is_constant = |node: &usize| common.constants.contains(node);
+        if !device.shape.is_transfer() && placed.outputs.iter().any(is_constant) {
             let message = "an output is connected to a node with a constant level";
             return Err(device_error(&device.name, message));
         }
@@ -126,6 +129,18 @@ impl Builder<'_> {
             Part::Gates(gates) => self.gates(placed, common, (gates, drive), (&mut reader, rules)),
             Part::Flops { trigger, data, .. } => {
                 self.flops(placed, common, (trigger, data, drive), (&mut reader, rules))
+            }
+            Part::Memory { lines, is_writable, .. } => {
+                self.memory(placed, common, (lines, is_writable, drive), (&mut reader, rules))
+            }
+            Part::Array(array) => self.array(placed, common, (array, drive), (&mut reader, rules)),
+            Part::ToDigital { bits } => {
+                self.analog_to_digital(placed, common, (bits, drive), (&mut reader, rules))
+            }
+            Part::ToAnalog { .. } => self.digital_to_analog(placed, (&mut reader, rules)),
+            Part::Transfer { closed } => {
+                self.transfer_gate(placed, common, (closed, drive));
+                Ok(())
             }
             // These have no timing model.
             Part::Pull { .. } | Part::Stimulus { .. } => Ok(()),
@@ -216,18 +231,23 @@ impl Builder<'_> {
             self.place(model, placed.inputs.clone(), &placed.outputs, common);
         }
         if !behavior.checks.is_empty() {
-            let inputs = &device.nodes[..placed.inputs.len()];
-            // Pins on an analog node have one of their own, `clk$atod` for `clk`.
-            let written = |name: &str| name.split("$atod").next().unwrap_or(name).to_owned();
             let checks = Checks {
                 name: device.name.clone(),
-                nodes: inputs.iter().map(|node| written(self.layout.name(*node))).collect(),
+                nodes: self.names_of_inputs(placed),
                 tests: behavior.tests.clone(),
                 checks: behavior.checks.clone(),
             };
             self.place(Model::Checks(Arc::new(checks)), placed.inputs.clone(), &[], common);
         }
         Ok(())
+    }
+
+    /// The names of the inputs for messages.
+    pub(super) fn names_of_inputs(&self, placed: &Placed<'_>) -> Vec<String> {
+        // Pins on an analog node have one of their own, `clk$atod` for `clk`.
+        let written = |name: &str| name.split("$atod").next().unwrap_or(name).to_owned();
+        let inputs = &placed.device.nodes[..placed.inputs.len()];
+        inputs.iter().map(|node| written(self.layout.name(*node))).collect()
     }
 
     /// One digital device for each bit.
@@ -258,7 +278,13 @@ impl Builder<'_> {
     }
 
     /// Adds a device to the network.
-    fn place(&mut self, model: Model, inputs: Vec<usize>, outputs: &[usize], common: &Common<'_>) {
+    pub(super) fn place(
+        &mut self,
+        model: Model,
+        inputs: Vec<usize>,
+        outputs: &[usize],
+        common: &Common<'_>,
+    ) {
         let kernel = &mut self.digital.kernel;
         let connect = |&node: &usize| {
             (!common.open.contains(&node)).then(|| kernel.add_fresh_driver(node, State::UNKNOWN))

@@ -143,7 +143,7 @@ fn mistakes_are_reported() {
         ("U1 NAND(2) p g a b t io", "E0609", "so 7 names, but there are 6"),
         ("U1 INV p g a b c t io", "E0609", "so 6 names"),
         ("U1 GATE p g a b t io", "E0601", "there is no digital device `gate`"),
-        ("U1 RAM(8,8) p g a b t io", "E0601", "not supported"),
+        ("U1 RAM(8,8) p g a b t io", "E0609", "18 inputs, 8 outputs"),
         ("U1 INV(2) p g a b t io", "E0601", "no parameters"),
         ("U1 INV p g a b f io", "E0607", "needs `ugate`"),
         ("U1 INV p g a b none io", "E0606", "not defined"),

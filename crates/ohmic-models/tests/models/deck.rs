@@ -120,7 +120,9 @@ impl Parser {
             }
             b'd' => (ElementKind::Diode, 3),
             b'j' => (ElementKind::Jfet, 4),
+            b'z' if self.models[words[4]].kind == "nigbt" => (ElementKind::Igbt, 4),
             b'z' => (ElementKind::Mesfet, 4),
+            b'b' => (ElementKind::Gasfet, 4),
             // A power MOSFET has three nodes, or five with `thermal`.
             b'm' => {
                 let model = (4..=6).find(|&at| self.models.contains_key(words[at]));
@@ -143,6 +145,8 @@ impl Parser {
             | ElementKind::Bjt
             | ElementKind::Jfet
             | ElementKind::Mesfet
+            | ElementKind::Gasfet
+            | ElementKind::Igbt
             | ElementKind::Mosfet => used - 1,
             _ => 2,
         };

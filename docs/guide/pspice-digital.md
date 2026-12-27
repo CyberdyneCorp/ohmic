@@ -42,6 +42,13 @@ CLOAD half 0 50p
 | `LOGICEXP(n,m)` | n inputs, m outputs | `UGATE`; see [parts of a library](#parts-of-a-library) |
 | `PINDLY(p,e,r)` | p inputs, e enables, r reference nodes, p outputs | none; see [delays](#delays-from-pin-to-pin) |
 | `CONSTRAINT(n)` | n inputs | none; see [limits](#limits) |
+| `ROM(a,n)` | enable, a address lines, n outputs | `UROM`; see [memories](#memories-and-logic-arrays) |
+| `RAM(a,n)` | read enable, write enable, a address lines, n data to write, n outputs | `URAM` or `URWM` |
+| `PLAND(n,m)`, `PLNAND`, `PLOR`, `PLNOR`, `PLXOR`, `PLNXOR`, and the same with a `C` at the end | n inputs, m outputs | `UPLD` |
+| `ADC(n)` | analog input, reference and ground, then convert, status, over-range, n outputs | `UADC`; see [converters](#converters) |
+| `DAC(n)` | analog output, reference and ground, then n inputs | `UDAC` |
+| `NBTG`, `PBTG` | gate, two ends of the channel | `UBTG`; see [transfer gates](#transfer-gates) |
+| `FSTIM(n)` | n outputs | none; see [stimuli](#a-stimulus-from-a-file) |
 
 Preset and clear are active when they are 0. A `DFF` takes its data when the clock rises, a `JKFF` when it falls.
 When preset and clear are both active, or s and r of an open latch, both outputs are 1, and unknown once both let go.
@@ -50,8 +57,7 @@ When preset and clear are both active, or s and r of an open latch, both outputs
 same in every subcircuit, as does every name that begins with `$G_`. An `OPTIONAL:` port of a `.subckt` takes the node
 after its `=` when an instance leaves it out.
 
-These types are errors that name them: `NBTG`, `PBTG`, `PLAND` and the other logic arrays, `ROM`, `RAM`, `ADC`, `DAC`,
-`FSTIM`.
+In a group of address lines, data or bits the first node is the highest bit.
 
 ## Stimuli
 
@@ -92,6 +98,144 @@ becomes the distance from the command before it. A time that has passed when its
 than 1 ps, are errors. Before the first command the nodes are unknown.
 
 Commands from a `FILE=` and a `STIMULUS=` from `.STIMULUS` are errors.
+
+### A stimulus from a file
+
+`Uname FSTIM(n) power ground nodes... io-model FILE="name" [IO_LEVEL=n] [SIGNAMES= names...]`
+
+The file has a list of signals, an empty line, and then a line for each time:
+
+```text
+* Comments begin with * or ;
+TIMESCALE=10ns
+Clock, Reset
+HEX(A3 A2 A1 A0) OCT(B2 B1 B0)
+
+0    00 F 7
+1    10 4 X      ; at 10 ns
++ 3  1Z 4 0      ; at 40 ns
+```
+
+- Names stand apart by commas or spaces. `OCT` with three names and `HEX` with four make one digit of them, and every
+  other signal has a digit of its own. Digits and letters are those of `STIM`. Blanks between them have no meaning.
+- `TIMESCALE`, on a line of its own, multiplies all times. A time with a `+` counts from the line above. A time before
+  that of the line above is an error.
+- `SIGNAMES` comes last and gives the signals of the first nodes. Every node after them takes the signal with its own
+  name. Upper and lower case are the same.
+- Several devices can play one file. Every line counts as an element of the netlist, and more with over 64 nodes. It is found from the folder of the main netlist, as all files of digital devices
+  are.
+
+## Memories and logic arrays
+
+```spice deck
+A table of squares, a memory and a decoder
+.options dialect=pspice
+UROM ROM(3,6) $G_DPWR $G_DGND  $D_HI  a2 a1 a0  q5 q4 q3 q2 q1 q0  ROMT IO
++ DATA=O$ 00 01 04 11   ; the squares of 0 to 3
++         20 31 44 61 $ ; and of 4 to 7
+URAM RAM(1,2) $G_DPWR $G_DGND  $D_HI write  a0  a2 a1  r1 r0  RAMT IO
+UDEC PLANDC(2,3) $G_DPWR $G_DGND  a1 a0  y0 y1 y2  PLDT IO
++ DATA=B$
+*    a1 a0
++    01 01               ; y0 when both are 0
++    01 10               ; y1 when a1 is 0 and a0 is 1
++    10 00 $             ; y2 when a1 is 1
+USTIM STIM(4,1111) $G_DPWR $G_DGND  a2 a1 a0 write  IO
++ 0ns 0000  100ns 1100  120ns 1101  180ns 1100  300ns 1010
+.model ROMT UROM(TPADHTY=40n TPADLTY=40n)
+.model RAMT URAM(TPADHTY=30n TPADLTY=30n TSUDEWTY=10n TWEWHTY=50n)
+.model PLDT UPLD(TPLHTY=10n TPHLTY=10n)
+.model IO UIO()
+.tran 1n 400n
+.end
+```
+
+**A memory** drives its outputs while the enable is 1 and leaves them alone while it is 0. A `RAM` takes the data when
+the write enable falls, and new data appear at the outputs then. What it holds at the start is unknown without `DATA` or
+`FILE`.
+
+- An unknown address line leaves the words that it could mean: a bit is known if it is the same in all of them. With
+  more than 8 unknown lines every bit is unknown.
+- A write that is not certain, since the write enable or an address line is unknown, leaves each bit known only if the
+  old and the new one are the same in every word that may be meant. With more than 8 unknown address lines the whole
+  memory is unknown.
+- `TSUAEW` and `TSUDEW` are the setup times of address and data before the write enable rises, `THAEW` and `THDEW` the
+  hold times after it falls, and `TWEWH` and `TWEWL` the shortest pulses. Violations are warnings, as for the
+  [limits](#limits) of a `CONSTRAINT`; the write happens nevertheless. When the address or the data have such a time, a
+  change of them while the write enable is high is a violation, too.
+
+**A logic array** has a gate of the same kind for each output, and its contents say which inputs the gate has. With a
+`C` at the end of the type there is the complement of each input after the input itself. An `AND` and an `OR` without
+inputs are 1 and 0.
+
+`DATA=` has `B$`, `O$` or `X$` for binary, octal or hexadecimal digits, then the digits with blanks and new lines as
+they fit, and a `$` at the end. They are one row of bits: for a memory the word at address 0 from its first output on,
+then the next word; for a logic array the connections of the first output, where 1 connects, then those of the next one.
+An octal digit is always three bits, also where a word has another width. Bits of the last digit that are too many must
+be 0. If digits are missing, a warning says so, and the rest is unknown in a memory and not connected in an array.
+
+`FILE="name"` reads a file in place of `DATA`.
+
+- For a memory it is an Intel hex file with a byte for each address, and the memory has 8 outputs. PSpice does not say
+  how bytes become words of another width, so that is an error. Addresses without data are unknown, and data beyond the
+  last address or a wrong check sum are errors.
+- For a logic array it is a JEDEC file. The fuse of an input is at `OFFSET` (0), or `COMPOFFSET` (1) for its complement,
+  plus `INSCALE` (1, or 2 with complements) for each input and `OUTSCALE` (the number of columns) for each output before
+  it. These are parameters of the timing model. A fuse that is 0 connects, as the standard JESD3 has it, which is the
+  opposite of `DATA`; PSpice does not say how it reads them. A wrong check sum of the fuses is a warning.
+
+A memory or an array has up to 2^24 bits, and all of them together, with those of `d_ram`, up to 2^26.
+
+## Converters
+
+```spice deck
+A sine to three bits and back
+.options dialect=pspice
+VIN  in  0 SIN(2.5 2.4 1meg)
+VREF ref 0 5
+UADC ADC(3) $G_DPWR $G_DGND  in ref 0  conv status over b2 b1 b0  TADC IO
+UDAC DAC(3) $G_DPWR $G_DGND  out ref 0  b2 b1 b0  TDAC IO
+UCLK STIM(1,1) $G_DPWR $G_DGND  conv  IO  0s 0  REPEAT FOREVER  +20ns 1  +30ns 0  ENDREPEAT
+.model TADC UADC(TPSDTY=10n TPDSTY=5n)
+.model TDAC UDAC(TSWTY=3n)
+.model IO UIO()
+.tran 1n 2u
+.end
+```
+
+**`ADC`.** A conversion begins when convert rises. After `TPCS` the status rises, and the data and the over-range output
+become unknown. They are valid `TPSD` later, and the status falls after `TPDS` more. If `TPSD` is zero, the data go from
+the old to the new value at once.
+
+- The result is the integer nearest to V(input)/V(reference) times 2^n. Below 0 all bits are 0 and above 2^n - 1 all are
+  1, and the over-range output is 1 in both cases.
+- The converter samples from the start of the edge, `R` included, until the status rises. If the input or the reference
+  move so far in this time that there are several results, the highest bit that differs among them and all bits below it
+  are unknown, with a warning. So are all of them if the reference may be zero.
+- A rising edge during a conversion has no effect, with a warning. PSpice does not say what happens then.
+- Before the first conversion, and so in `.op` and `.dc`, the data are unknown.
+
+**`DAC`.** The output is a voltage source of V(reference) times the number over 2^n. After each change it moves in a
+straight line and reaches the new value after `TSW`, 10 ns unless it is given. An unknown bit counts half.
+
+Both have a resistor of 1/`GMIN` from the reference to the ground, and an `ADC` one from its input as well, unless `GMIN`
+is 0. A converter has up to 32 bits.
+
+## Transfer gates
+
+`NBTG` joins the two ends of its channel while its gate is 1, and `PBTG` while it is 0. A level passes in both
+directions and through any number of gates, with the strength of its output, but no more than `DRVH` or `DRVL` of the
+I/O model of the gate allow. At every node the strongest level wins as [below](#levels-and-strengths), and only the
+winner goes on. An unknown gate makes a node unknown unless its level is the same in both cases. The gates have no
+delay. A node that nothing drives is unknown at once: the charge that PSpice keeps there is not simulated, and a warning
+says so if the I/O models ask for it.
+
+When one end of the channel is on an analog node, the gate becomes an analog switch, and so do all others that its
+channel leads to. The subcircuit `DTOAn` of its I/O model takes its place, with the nodes gate, first end, second end,
+power and ground and the parameters `DRVL`, `DRVH`, `INLD` and `OUTLD`. Without one Ohmic has the elements of the
+example in the reference guide: a `vswitch` of (`DRVL` + `DRVH`)/2 when closed and 1 MΩ when open, which begins to close
+at 0.9 V and is closed at 1.2 V between gate and ground, or power and gate for a `PBTG`, and capacitors of 0.1 pF beside
+`OUTLD` and `INLD`.
 
 ## Parts of a library
 
@@ -281,11 +425,17 @@ those that disagree are weaker by at least `DIGOVRDRV` (3); otherwise the node i
 | `UEFF` | `TPCLKQLH`, `TPCLKQHL`, `TPPCQLH`, `TPPCQHL` |
 | `UGFF` | `TPGQLH`, `TPGQHL`, `TPDQLH`, `TPDQHL`, `TPPCQLH`, `TPPCQHL` |
 | `UDLY` | `DLY` |
+| `UROM`, `URAM` | `TPADH`, `TPADL` after the address, `TPEDH`, `TPEDL`, `TPEDHZ`, `TPEDLZ` after the enable of a `ROM`, `TPERDH`, `TPERDL`, `TPERDHZ`, `TPERDLZ` after the read enable of a `RAM` |
+| `UPLD` | `TPLH`, `TPHL` |
+| `UADC`, `UDAC` | `TPCS`, `TPSD`, `TPDS`; `TSW` |
 
 - `MNTYMXDLY`, or `.options DIGMNTYMX` for devices with 0 or without it, selects 1 the minimum, 2 the typical (the
   default) or 3 the maximum. The worst case of all delays, 4, is an error.
 - A missing minimum is `DIGMNTYSCALE` (0.4) times the typical delay, and a missing maximum `DIGTYMXSCALE` (1.6) times. A
   missing typical delay is the mean of the two, or follows from the one that is given. Without any the delay is zero.
+- The setup times, hold times and widths of a `RAM` are filled in otherwise: a missing minimum is zero, a missing
+  maximum is the typical value or else the minimum, and a missing typical value is the mean of the two.
+- The output of a `RAM` that changes because of a write has the delays after the address.
 - The capacitances `INLD` of all inputs and `OUTLD` of all outputs on a node, times the resistance of the output and
   ln 2, are added to every delay that is not zero.
 - A pulse shorter than the delay disappears. If it is at least `TPWRT` of the I/O model long, the output becomes unknown
@@ -309,12 +459,13 @@ delay is not known, as if it were left out.
 | --- | --- | --- |
 | Smallest step of time | 1/`DIGFREQ`, usually 0.1 ns | None. `DIGFREQ` has no effect |
 | Zero delay | No time passes | 1 ps, as for the XSPICE models |
-| Setup, hold and pulse widths of the timing models | Reported when they are violated | Not checked. A model that gives any leaves a warning |
+| Setup, hold and pulse widths of the timing models | Reported when they are violated | Only those of a `RAM`. A model of a flip-flop or latch that gives any leaves a warning |
 | Ambiguity between the minimum and maximum delays | With `MNTYMXDLY=4` | An error |
 | Report of a violated limit | At the end of the clock cycle | At once |
 | `AFFECTS` of a limit | A hazard follows the outputs and is reported where it is stored | Not followed, whether or not `AFFECTS` is given. `AFFECTS` and `AFFECTS_ALL` leave a warning |
 | `DIGERRLIMIT` | Ends the run after so many violations | No effect, with a warning |
-| `TEXT:` of a `.subckt` | Names of files | An error |
+| `TEXT:` of a `.subckt`, and names of files between vertical bars | Names of files | An error |
+| Files for memories without 8 outputs | Read | An error, see [memories](#memories-and-logic-arrays) |
 | Nodes that keep their charge when all outputs are off (`TSTOREMN`) | The level fades | Unknown at once, with a warning |
 | Interfaces when the netlist lacks the libraries | An error | Simple ones, see above |
 | A state that the model of an `N` lacks | The simulation stops | `X` stands for `R`, `F` and `Z`, with a warning. 0, 1 and `X` must exist |
@@ -337,6 +488,7 @@ were compared, as long as all rules of an output have the same delay.
 | `SRFF` with both inputs high | Both outputs unknown | Both high, and unknown once the gate closes, as in the reference guide |
 | A clock that goes from 0 through unknown to 1 | An edge | The flip-flop becomes unknown if the edge would change it. `R` instead of unknown is an edge |
 | `STIM` | Not known | Yes |
+| Memories, logic arrays, converters, transfer gates, `FSTIM` | An error, which also ends the translation of all other `U` in the subcircuit | Yes |
 | Delays of `PINDLY` | One for each output, made from all rules and used for every change | The rule that fits each change |
 | `$G_DPWR` as the supply of a `LOGICEXP` or `PINDLY` | An error. A port with another name works | Yes |
 | `'1` in a logic expression | An error, and `1` is a node | Constants |
@@ -344,5 +496,6 @@ were compared, as long as all rules of an output have the same delay.
 | Pins on analog nodes | Its own automatic bridges, 3.3 V without a resistance unless told otherwise | The interfaces of the I/O model, 5 V with its resistances |
 
 The rules come from the PSpice Reference Guide, second online edition, and the PSpice User's Guide, second edition, both
-of 31 May 2000. PSpice itself was not run, so only the comparison with ngspice above checks them against another
-program.
+of 31 May 2000. PSpice itself was not run, so only comparisons with ngspice check them against another program: the one
+above, and for logic arrays, `ADC` and `DAC` circuits of gates, bridges and sources that do the same. `ROM`, `RAM`, `FSTIM` and
+the transfer gates were not compared with any other program.

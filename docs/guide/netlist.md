@@ -116,11 +116,13 @@ lists the parameters of each.
 | Voltage-controlled voltage, current | `E1 + - c+ c- gain`, `G1 from to c+ c- gain` |
 | Current-controlled current, voltage | `F1 from to Vname gain`, `H1 + - Vname gain` |
 | Expression source | `B1 + - v={expression}` or `i={expression}` |
+| GaAs transistor of PSpice | `B1 d g s model [area] [m= temp= dtemp=]`, in [netlists for PSpice](dialects.md) only; see [GASFET](#gaas-transistors-of-pspice) |
 | Switch | `S1 a b c+ c- model [on\|off]`, `W1 a b Vname model [on\|off]`. The last word is the state it starts from, which counts between the two thresholds |
 | Diode | `D1 anode cathode model [area] [pj=]`; at level 3 also `w= l=`, which together give area and perimeter |
 | Bipolar transistor | `Q1 c b e [substrate [temperature]] model [area]` |
 | JFET | `J1 d g s model [area]` |
 | MESFET | `Z1 d g s model [area] [m= off ic=vds,vgs]` |
+| IGBT | `Z1 c g e model [area= wb= agd= kp= tau= m= off temp= dtemp=]`, in [netlists for PSpice and LTspice](dialects.md) only; see [IGBTs](#igbts) |
 | MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]`; with [levels 1 to 3 and 9](#mos-levels-1-to-3-and-9), [level 6](#mos-level-6), and more for [BSIM](#bsim3-and-bsim4) |
 | Power MOSFET | `M1 d g s model [m= temp= dtemp= off ic=vds,vgs]`, or `M1 d g s tj tc model thermal`; see [VDMOS](#power-mosfets) |
 | Lossless transmission line | `T1 a b c d z0= td=`, or `z0= f= [nl=]`, `[ic=v1,i1,v2,i2]`; see [lines](#transmission-lines) |
@@ -202,6 +204,8 @@ Besides what the table of elements shows, these can follow as `name=value`:
 | Bipolar transistor, VBIC | `area m temp dtemp icvbe icvce` |
 | JFET, levels 1 and 2 | `area m temp dtemp` |
 | MESFET | `area m icvds icvgs` |
+| GaAs transistor of PSpice | `area m temp dtemp` |
+| IGBT | `area wb agd kp tau m temp dtemp` |
 | MOSFET, levels 1 to 3, 6 and 9 | `w l ad as pd ps nrd nrs m temp dtemp icvds icvgs icvbs` |
 
 - **`m`** is the number of equal elements in parallel. **`scale`** multiplies the value of a passive element.
@@ -246,6 +250,8 @@ R2 a 0 1k tc1=4m m=2
 | Bipolar transistor, VBIC | `ic ib ie is vbe vbc vce gm go gpi gmu gx cbe cbex cbc cbcx cbep cbcp p area m temp` |
 | JFET, levels 1 and 2 | `vgs vgd vds id ig is igs igd gm gds ggs ggd cgs cgd p area m temp` |
 | MESFET | `vgs vgd vds id ig is igs igd gm gds ggs ggd cgs cgd p area m` |
+| GaAs transistor of PSpice | `vgs vgd vds id ig is igs igd gm gds cgs cgd p area m temp` |
+| IGBT | `vce vge vds veb ic ig ie imos icss ibss imult gm rb qeb cge cgc cds ccer p area wb agd kp tau m temp` |
 | MOSFET, levels 1 to 3, 6 and 9 | `id ig ib is ibs ibd vgs vds vbs vbd vth vdsat gm gds gmbs gbs gbd cgs cgd cgb cbs cbd rd rs p w l ad as pd ps nrd nrs m temp` |
 | Power MOSFET | `id ig is idio vgs vds vth gm gds cgs cgd cds qgs qgd qdio rd rs p m temp` |
 
@@ -341,6 +347,8 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | `npn`, `pnp` | Gummel-Poon, level 1, with [quasi-saturation](#quasi-saturation), and [VBIC](#vbic), level 4 or 9 |
 | `njf`, `pjf` | Shichman-Hodges, level 1, and [Parker-Skellern](#jfets-of-level-2), level 2 |
 | `nmf`, `pmf` | [MESFET](#mesfets) of Statz, level 1 |
+| `gasfet` | [GaAs transistor](#gaas-transistors-of-pspice) of PSpice, levels 1 to 5 |
+| `nigbt` | [IGBT](#igbts) of PSpice and LTspice, after Hefner |
 | `nmos`, `pmos` | [Levels 1 to 3 and 9](#mos-levels-1-to-3-and-9), of which 1 is the default, [level 6](#mos-level-6), and [BSIM3 and BSIM4](#bsim3-and-bsim4) |
 | `vdmos`, `vdmosn`, `vdmosp` | [Vertical power MOSFET](#power-mosfets) with its body diode |
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
@@ -635,6 +643,75 @@ and is negative when the transistor conducts without a gate voltage.
 
 As in ngspice, the model has no temperature behaviour except for the noise, and `temp` on the element is an error. `fc` has no effect
 and gives a warning.
+
+### GaAs transistors of PSpice
+
+```spice
+.options dialect=pspice
+B1 d g s fet 2
+.model fet GASFET(LEVEL=3 VTO=-1.4 BETA=22m ALPHA=2.8 GAMMA=0.03 DELTA=0.1 Q=1.9 VBI=0.8 CGS=0.6p CGD=0.05p RG=2)
+```
+
+The equations are those of the PSpice Reference Guide of 31 May 2000. All levels are n-channel. The number after the model is `area`.
+
+| Level | Model | Parameters of its own (default) |
+| --- | --- | --- |
+| 1, the default | Curtice | `alpha` (2), `lambda`, `m` (0.5), `fc` (0.5), `tau` |
+| 2 | Statz, as the [MESFET](#mesfets) | `alpha`, `b` (0.3), `lambda`, `m`, `tau`, `vdelta` (0.2), `vmax` (0.5) |
+| 3 | TriQuint, TOM | `alpha`, `gamma`, `delta`, `q` (2), `m`, `tau`, `vdelta`, `vmax`, and `btrk`, `dvt`, `dvtt` |
+| 4 | Parker and Skellern, as the [JFET of level 2](#jfets-of-level-2) | Those of the JFET, with `z` (0.5) and `hfgam` (0) |
+| 5 | TriQuint, TOM-2 | As level 3 without `m`, and `ng`, `nd`, `alphatce`, `gammatc`, `vbitc`, `cgstce`, `cgdtce` |
+
+All have `vto` (-2.5), `beta` (0.1), `vbi` (1), `is` (1e-14), `n` (1), `cgs`, `cgd`, `cds`, `rd`, `rs`, `rg`, `eg` (1.11), `xti` (0), `vtotc`,
+`betatce`, `trd1`, `trs1`, `trg1`, `kf`, `af` (1) and `tnom`. A parameter of another level has no effect and gives a warning.
+
+- **Gate charge.** The guide gives capacitances. The charges here have them as the slopes of the whole gate charge and depend on the
+  voltages alone, so no charge gets lost; the drain and the source share the charge under the gate.
+- **`vmax`** must be below `vbi`, which at levels 2 and 3 falls as the device gets hot: 0.65 V at 27 °C are 0.44 V at 125 °C, so there the
+  default of 0.5 V is an error. **`rg`** is not divided by `area`, only by `m`.
+- **`tau`** delays the channel current by the filter that `ptf` uses in a bipolar transistor. The guide has no equation for it.
+- **Level 4** has the signs that the guide prints for `lfg2`, `hfg2` and `hfe1`. They are the opposite of those of the JFET, which
+  follows ngspice.
+- **Level 5.** In one of three places the guide prints another sign for `gamma`. Here the drain voltage lowers the threshold, as in level 3.
+- **TOM-3** is not in this guide, so level 6 is an error.
+
+### IGBTs
+
+```spice
+.options dialect=pspice
+Z1 c g e sw AREA=20u AGD=10u
+.model sw NIGBT(VT=4.5 KP=1.2 TAU=0.8u)
+```
+
+The model of Hefner, in netlists for PSpice and LTspice: a MOSFET feeds the wide base of a pnp transistor, whose stored charge
+lowers the resistance of the base and, after the gate has turned the MOSFET off, leaves as a tail of current. There are only n-channel types.
+
+| Parameters (default) | Meaning |
+| --- | --- |
+| `area` (1e-5), `agd` (5e-6) | Area of the device, and of its part below the gate, in m² |
+| `wb` (9e-5), `nb` (2e14) | Width of the base in m, and its doping per cm³. They set the blocking voltage |
+| `tau` (7.1u) | Lifetime of the carriers in the base: the time constant of the tail |
+| `vt` (4.7), `kp` (0.38), `kf` (1), `theta` (0.02) | MOSFET: threshold, transconductance, factor on the drain voltage below saturation, loss with gate drive |
+| `cgs` (1.24e-8), `coxd` (3.5e-8), `vtd` (1m) | Gate capacitances to emitter and collector in F/cm², and the voltage at which the silicon below the gate depletes |
+| `jsne` (6.5e-13), `mun` (1500), `mup` (450) | Injection into the emitter in A/cm², mobilities in cm²/Vs |
+| `bvf` (1), `bvn` (4) | Factor on the breakdown voltage, exponent of the multiplication |
+| `kfn`, `afn` (1), `tnom` | Flicker noise as in LTspice, temperature |
+
+`area`, `agd`, `wb`, `kp` and `tau` on the element replace those of the model. The area of LTspice, a bare number after the model, counts as `area=`.
+
+- **Sources.** The PSpice Reference Guide of 31 May 2000 leaves out the resistance of the base, the voltage of the emitter junction,
+  the multiplication and the temperature. These come from Hefner and Diebolt, IEEE Transactions on Power Electronics 9 (1994),
+  and Hefner, IEEE Transactions on Industry Applications 30 (1994). [Agreement](accuracy.md#devices-of-pspice) tells how well it fits.
+- **Breakdown** comes well below the voltage of the junction, 5.34e13 `bvf` / `nb`^0.75 V, because the base is open, and lower still
+  when the depletion layer reaches through a base that is thin (`wb`) or lightly doped (`nb`). Beyond it, an
+  operating point needs a resistance in series; one straight from a voltage source may not be found.
+- **`cgs`** counts for `area` less `agd`, which fits the example of the paper.
+- **Charge.** Where the guide gives a capacitance that depends on the stored charge, the charge here is a function of both, so that no
+  charge gets lost. This lowers the start of the tail against the papers: by 2 % at 300 V with the default `tau`, by about 40 % with 0.3 us.
+- **Not here,** as the guide has no parameters for them: the lower mobility at high carrier densities, and a body diode. For a device with a diode
+  add one, as vendors do. There is no current below `vt`: `subthres` of LTspice gives a warning.
+- **A ripple** of the current from step to step can come with a hard clamp between voltage sources, as the trapezoidal rule has it.
+  `.options method=gear` avoids it. The example `examples/dialects/pspice_igbt_clamp.cir` does so.
 
 ### Power MOSFETs
 

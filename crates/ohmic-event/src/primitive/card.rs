@@ -47,6 +47,43 @@ impl Rules<'_> {
         }
         Ok(self.pick(values))
     }
+
+    /// Reads a time that is a limit and no delay. Those that are missing do not
+    /// follow from the others by a factor.
+    fn limit(&self, reader: &mut Reader<'_>, names: Names) -> SimResult<f64> {
+        let [minimum, typical, maximum] = names.map(|name| reader.known_duration(name));
+        let (minimum, typical, maximum) = (minimum?, typical?, maximum?);
+        let least = minimum.unwrap_or(0.0);
+        let most = maximum.or(typical).unwrap_or(least);
+        Ok(match self.choice {
+            DelayChoice::Minimum => least,
+            DelayChoice::Typical => typical.unwrap_or(f64::midpoint(least, most)),
+            DelayChoice::Maximum => most,
+        })
+    }
+}
+
+/// The limits of a `RAM`, in seconds. Zero is no limit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Limits {
+    /// How long the address must be stable before the write enable rises and
+    /// after it falls.
+    pub(crate) address: [f64; 2],
+    /// The same for the data.
+    pub(crate) data: [f64; 2],
+    /// How long the write enable must be low and high.
+    pub(crate) widths: [f64; 2],
+}
+
+/// The delays of a converter to digital, in seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ConversionTimes {
+    /// From the start of a conversion to the status.
+    pub(crate) status: f64,
+    /// From there to the data.
+    pub(crate) data: f64,
+    /// From there to the end of the status.
+    pub(crate) end: f64,
 }
 
 /// What the network adds to the delays of one output.
@@ -142,6 +179,63 @@ pub(crate) fn flop_delays(
         reader.warn("setup times, hold times and pulse widths are not checked");
     }
     Ok(move |load, narrowest| raw.map(|[rise, fall]| plain(rise, fall, load, narrowest)))
+}
+
+/// Reads the delays of a model of type `urom`, or `uram` for a memory that one
+/// can write to.
+pub(crate) fn memory_delays(
+    reader: &mut Reader<'_>,
+    rules: Rules<'_>,
+    is_writable: bool,
+) -> SimResult<impl Fn(Load, Option<f64>) -> Switching + use<>> {
+    let address = names!["tpadh", "tpadl"];
+    let enable = if is_writable {
+        names!["tperdhz", "tperdlz", "tperdh", "tperdl"]
+    } else {
+        names!["tpedhz", "tpedlz", "tpedh", "tpedl"]
+    };
+    let mut raw = [0.0; 6];
+    for (delay, names) in raw.iter_mut().zip(address.into_iter().chain(enable)) {
+        *delay = rules.delay(reader, names)?;
+    }
+    Ok(move |load, narrowest| switching(raw, load, narrowest))
+}
+
+/// Reads the limits of a model of type `uram`.
+pub(crate) fn memory_limits(reader: &mut Reader<'_>, rules: Rules<'_>) -> SimResult<Limits> {
+    let mut pair = |names: [Names; 2]| -> SimResult<[f64; 2]> {
+        Ok([rules.limit(reader, names[0])?, rules.limit(reader, names[1])?])
+    };
+    Ok(Limits {
+        address: pair(names!["tsuaew", "thaew"])?,
+        data: pair(names!["tsudew", "thdew"])?,
+        widths: pair(names!["twewl", "twewh"])?,
+    })
+}
+
+/// Reads a model of type `uadc`.
+pub(crate) fn conversion_times(
+    reader: &mut Reader<'_>,
+    rules: Rules<'_>,
+) -> SimResult<ConversionTimes> {
+    let [status, data, end] = names!["tpcs", "tpsd", "tpds"];
+    Ok(ConversionTimes {
+        status: rules.delay(reader, status)?,
+        data: rules.delay(reader, data)?,
+        end: rules.delay(reader, end)?,
+    })
+}
+
+/// Reads a model of type `udac`: how long the output takes to follow.
+pub(crate) fn settling_time(reader: &mut Reader<'_>, rules: Rules<'_>) -> SimResult<f64> {
+    /// What applies when the model gives none of the three.
+    const USUAL: f64 = 10e-9;
+    let [names] = names!["tsw"];
+    let mut is_known = false;
+    for name in names {
+        is_known |= reader.known_duration(name)?.is_some();
+    }
+    Ok(if is_known { rules.delay(reader, names)? } else { USUAL }.max(SHORTEST))
 }
 
 /// Reads a model of type `udly`.

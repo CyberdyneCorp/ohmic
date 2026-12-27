@@ -491,7 +491,8 @@ impl Elaborator {
             if self.states > 0 {
                 found = found.with_help(
                     "a transfer function counts once more for each degree, a digital device for each \
-                     eight nodes, and its expressions for each 64 terms",
+                     eight nodes, its expressions for each 64 terms, a logic array for each 64 \
+                     connections and a memory for each 1024 bits",
                 );
             }
             self.scopes.reports.push(found);

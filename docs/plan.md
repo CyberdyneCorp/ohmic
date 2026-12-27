@@ -144,7 +144,7 @@ S-parameters, Touchstone files, PSS, HB, load-pull and the Python package of M4,
 71 of the 81 code models of M6. Open are `bidi_bridge`, the microstrip and coupled lines (`tline`, `cpline`, `mlin`, `cpmlin`,
 `msopen`), the models that run other programs (`d_process`, `d_cosim`), `seegen` and `spice2poly`.
 Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
-Parker and Skellern and the transmission lines `T`, `O`, `Y`, `P` and `U` are done; the other levels of `Z`
+Parker and Skellern, the IGBT and the GaAs transistor of PSpice and the transmission lines `T`, `O`, `Y`, `P` and `U` are done; the other levels of `Z`
 are open. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
 
 **Verilog-AMS (M8, not started).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
@@ -197,23 +197,31 @@ errors are the breakdown of LTspice transistors (`bvcbo`, `bvbe` and others, 21 
 unknowns of the circuit with `x + τ dx/dt = target`, so `.ac`, `.noise`, `.tran` and the steady-state analyses need no code for
 them. ngspice settled what the manual leaves open or states otherwise: three signs and two defaults.
 
+**Devices of PSpice.** The IGBT `Z` and the GaAs transistor `B` follow the PSpice Reference Guide of 31 May 2000. For the IGBT it gives only a part
+of the equations; the others are in the papers of Hefner, mostly public on the pages of NIST. Level 2 of `B` shares the equations of the MESFET,
+level 4 those of Parker and Skellern. Open are TOM-3 (level 6), which this guide does not have, the p-channel IGBT and the
+current below threshold of LTspice, whose equations its help does not give, and a comparison with PSpice itself.
+
 **BSIM.** Inverters and ring oscillators with cards of our own [match ngspice](guide/accuracy.md#bsim-transistors).
 The unchanged libraries of SKY130 and GF180MCU load as well. All bins of their 1.8 V and 3.3 V transistors, an inverter and a
 ring oscillator [match ngspice](guide/pdk.md#agreement-with-ngspice), which M3 asks for. The library of IHP
 SG13G2 [does so too](guide/pdk.md#ihp-sg13g2), with its models in Verilog-A.
 
-**Digital devices of PSpice.** The gates, flip-flops and latches `U` [run on the event engine](guide/pspice-digital.md) of the
-XSPICE models, with their own strengths, delays and rules for unknown levels. Where a pin is on an analog node, the
-subcircuit that the I/O model names goes in between, or a simple one of our own. A stimulus is a small program with its
-loops, not a table of edges. The parts of digital libraries are [expressions, delays from pin to pin and
-limits](guide/pspice-digital.md#parts-of-a-library): each device is one model on the event engine, whose names are resolved when
-the netlist is read. Violated limits are warnings of the analysis; hazards are not followed to other parts. All of this
-was written from the manuals of 2000.
-The PSpice A/D Reference Guide of version 16.5 forbids the use of its contents for like products, so nothing comes from it.
+**Digital devices of PSpice.** The gates, flip-flops and latches `U` [run on the event engine](guide/pspice-digital.md)
+of the XSPICE models, with their own strengths, delays and rules for unknown levels. Where a pin is on an analog node,
+the subcircuit that the I/O model names goes in between, or a simple one of our own. A stimulus is a small program with
+its loops, not a table of edges. The parts of digital libraries are [expressions, delays from pin to pin and
+limits](guide/pspice-digital.md#parts-of-a-library): each device is one model on the event engine, whose names are
+resolved when the netlist is read. Violated limits are warnings of the analysis; hazards are not followed to other
+parts. Memories keep their bits in the same pages as `d_ram`, and an unknown address stands for all words that it may
+mean. The converters take part in the steps of the analog side: an `ADC` samples while the status waits, and a `DAC` is
+a bridge with straight lines. Transfer gates make groups of nodes that are resolved together, in the way of switch-level
+simulation (Bryant, 1984); on an analog node they become analog switches. All of this was written from the manuals of
+2000. The PSpice A/D Reference Guide of version 16.5 forbids the use of its contents for like products, so nothing comes
+from it.
 
 **Dialects.** Netlists for HSPICE, PSpice and LTspice are read as far as the devices exist. A
-[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gaps are the
-IGBT `Z` and the GaAs transistor `B` of PSpice.
+[parity table](guide/dialects.md) lists what works, each row with a test, and names what does not.
 Transfer functions become states with charges, scaled by the Newton polygon of the denominator, so that every
 analysis takes them as it takes a capacitor. A factor `exp(-s*T)` is a line without losses between two sources. Other
 functions of `s`, and tables over frequency in `.tran`, would need a convolution with a response that nothing makes causal, and
