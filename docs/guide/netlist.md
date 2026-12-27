@@ -199,7 +199,7 @@ Besides what the table of elements shows, these can follow as `name=value`:
 | Expression source `v=` | `tc1 tc2 temp dtemp` |
 | Expression source `i=` | `tc1 tc2 temp dtemp m` |
 | `I`, `F`, `G` | `m` |
-| Diode | `area pj m temp dtemp ic`, at level 3 also `w l` |
+| Diode | `area pj m temp dtemp ic` |
 | Bipolar transistor | `area areab areac m temp dtemp icvbe icvce` |
 | Bipolar transistor, VBIC | `area m temp dtemp icvbe icvce` |
 | JFET, levels 1 and 2 | `area m temp dtemp` |
