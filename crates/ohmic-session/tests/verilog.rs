@@ -520,6 +520,18 @@ fn a_derivative_keeps_joined_nodes_apart() {
     assert_close(last(&outcome, "i(v1)"), -(1e-3 + 1e-3 + 3e-3 - 40e-3 + 500e-3), 1e-9);
 }
 
+/// A circuit without curves takes its steps with constant matrices.
+#[test]
+fn a_straight_model_with_a_constant_part_keeps_its_current_in_time() {
+    let own = module("", "I(p, n) <+ 1m * V(p, n) + 5m + ddt(1p * V(p, n) + 3p);");
+    let deck = format!("{OWN}V1 b 0 2\nR1 b a 1k\n.tran 1n 5n");
+    let outcome = run_one(&own, &deck);
+    // (2 V - v) / 1 kohm = (1 mS + 1 mS) v + 5 mA
+    assert_close(last(&outcome, "v(a)"), -1.0, 1e-9);
+    let own = module("", "I(p, n) <+ 5m * (1 + $abstime / 1n);");
+    assert_close(last(&run_one(&own, &deck), "v(a)"), (2.0 - 30.0) / 2.0, 1e-9);
+}
+
 #[test]
 fn terminals_may_be_left_open() {
     let own = "`include \"disciplines.vams\"\nmodule own(a, b, t);\ninout a, b, t;\n\
@@ -531,8 +543,6 @@ fn terminals_may_be_left_open() {
     assert!(found[0].contains("3 terminals, but 4 nodes are given"), "{found:?}");
 }
 
-/// A sweep of the netlist and one of a script change parameters of models. Where nodes
-/// come and go, only the netlist can do that.
 #[test]
 fn parameters_can_be_swept_and_altered() {
     let deck = ".hdl parts.va\n.param ohms=1\n.model dm va_diode rs={ohms}\nI1 0 a 10m\n\
