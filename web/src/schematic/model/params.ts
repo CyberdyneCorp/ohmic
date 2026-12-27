@@ -12,6 +12,8 @@ export interface Param {
 }
 
 const VALUE = /([a-z_]\w*)(\s*=\s*)('[^']*'|"[^"]*"|\{[^}]*\}|[^\s,;]+)/gi;
+/** What may follow a value: another parameter, a comment or the end. Else it is only the start of an expression, as in `2 * 3`. */
+const BEHIND = /^(?:[ \t,]|\n[ \t]*\+)*(?:$|\n(?![ \t]*\+)|;|\$|\/\/|[a-z_]\w*(?:\([^()]*\))?\s*=)/i;
 /** Inside of these, a name has another meaning, or its value may not count. */
 const OPENS = /^\s*\.(subckt|if)\b/i;
 const CLOSES = /^\s*\.(ends|endif)\b/i;
@@ -36,7 +38,8 @@ export function paramsIn(directives: string): Param[] {
     if (isParam && depth === 0 && !/^\s*\*/.test(line)) {
       for (const match of line.slice(0, lengthOf(line)).matchAll(VALUE)) {
         const [, name = "", sign = "", text = ""] = match;
-        found.push({ name: lowerName(name), text, start: start + match.index + name.length + sign.length });
+        const at = start + match.index + name.length + sign.length;
+        if (BEHIND.test(directives.slice(at + text.length))) found.push({ name: lowerName(name), text, start: at });
       }
     }
     start += line.length + 1;

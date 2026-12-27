@@ -60,6 +60,14 @@ test("parameters are found where their value can be changed", () => {
   expect(paramsIn(".param a=1\n.param A=2")).toEqual([]);
 });
 
+test("a value that goes on is no number", () => {
+  const of = (text: string) => paramsIn(text).map(({ name, text: value }) => `${name} ${value}`);
+  for (const text of [".param x=2 * 3", ".param x = 2 + 3", ".param x=2\n+ * 3", ".param x=(2 * 3)"]) expect(of(text)).toEqual([]);
+  expect(of(".param x=2 * 3 y=1")).toEqual(["y 1"]);
+  expect(of(".param x=2, y=3\n+ z=4 f(a)=2*a\n.op")).toEqual(["x 2", "y 3", "z 4"]);
+  expect(of(".param x=2 ; two\n.param y=3 $ three")).toEqual(["x 2", "y 3"]);
+});
+
 test("ranges suit the value", () => {
   const range = (component: string | null, key: string) => {
     const target = targetOf(document, { component, key });
