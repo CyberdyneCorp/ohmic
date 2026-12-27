@@ -44,7 +44,7 @@ fn ringing(points: usize) -> Table {
 /// A bus of eight bits that counts, as transient results have it: two rows for each change.
 fn counting(changes: usize) -> Table {
     const BITS: usize = 8;
-    let mut columns = vec![Vec::with_capacity(2 * changes); BITS + 1];
+    let mut columns = vec![Vec::new(); BITS + 1];
     for row in 1..=2 * changes {
         columns[0].push(row.div_ceil(2) as f64 * 1e-9);
         for bit in 0..BITS {
