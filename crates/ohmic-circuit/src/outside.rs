@@ -1,48 +1,53 @@
-//! Models from files that the netlist names with `.osdi`.
+//! Models from the files that a netlist names with `.hdl`.
 
-use std::path::PathBuf;
+use std::fmt;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, SimResult, Span};
-use ohmic_device::outside::{self, ModelLibrary};
+use ohmic_device::outside::{Allowance, ModelLibrary};
 use ohmic_device::{BuildWarning, DeviceBatch, ElementKind, ElementSpec, Layout, Options};
 
 use crate::code;
-use crate::context::LoadContext;
 use crate::model::is_built_in;
 use crate::report::Reports;
 
-/// A file that the netlist asks for.
-#[derive(Clone, Debug)]
-pub(crate) struct Request {
+/// A file with models, which are ready to use.
+#[derive(Clone)]
+pub(crate) struct ModelFile {
     pub(crate) path: PathBuf,
+    /// The macros that the netlist defines for it.
+    pub(crate) defines: Vec<(String, String)>,
+    pub(crate) library: Arc<dyn ModelLibrary>,
+    /// Where the netlist names it.
     pub(crate) span: Span,
 }
 
-/// The open files.
+impl fmt::Debug for ModelFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("ModelFile").field(&self.path).finish()
+    }
+}
+
+impl ModelFile {
+    /// Whether it is this file, read in the same way.
+    pub(crate) fn is(&self, path: &Path, defines: &[(String, String)]) -> bool {
+        self.path == path && self.defines == defines
+    }
+}
+
+/// The models of all files.
 #[derive(Clone, Default)]
 pub(crate) struct OutsideModels {
     libraries: Vec<Arc<dyn ModelLibrary>>,
 }
 
 impl OutsideModels {
-    /// Opens every file once. Failures are reported at the statement.
-    pub(crate) fn open(requests: &[Request], context: &LoadContext, reports: &mut Reports) -> Self {
+    /// Puts the files together. Names that collide are reported at the statement.
+    pub(crate) fn new(files: &[ModelFile], reports: &mut Reports) -> Self {
         let mut models = Self::default();
-        let mut seen: Vec<PathBuf> = Vec::new();
-        if let (Some(first), false) = (requests.first(), context.files.allows_compiled_models()) {
-            let message = "compiled models are not allowed here";
-            reports.ignore_missing_names = true;
-            reports.push(Diagnostic::error(code::OUTSIDE_LIBRARY, message, first.span));
-            return models;
-        }
-        for Request { path, span } in requests {
-            let identity = path.canonicalize().unwrap_or_else(|_| path.clone());
-            if seen.contains(&identity) {
-                continue;
-            }
-            seen.push(identity);
-            if let Err(error) = models.add(path, *span, reports) {
+        for file in files {
+            if let Err(error) = models.add(file, reports) {
                 // Its models would only be reported as missing.
                 reports.ignore_missing_names = true;
                 reports.push(error);
@@ -51,32 +56,25 @@ impl OutsideModels {
         models
     }
 
-    fn add(
-        &mut self,
-        path: &std::path::Path,
-        span: Span,
-        reports: &mut Reports,
-    ) -> Result<(), Diagnostic> {
-        let shown = path.display();
-        let refuse = |message| Diagnostic::error(code::OUTSIDE_LIBRARY, message, span);
-        let Some(host) = outside::host() else {
-            let message = "this build cannot load compiled Verilog-A models".to_owned();
-            return Err(refuse(message).with_help("build it with `--features osdi`"));
-        };
-        let library =
-            host.open(path).map_err(|error| refuse(format!("cannot load `{shown}`: {error}")))?;
-        for kind in library.kinds() {
-            if self.has(&kind) {
-                let message = format!("`{shown}` has the model `{kind}`, as another file does");
-                return Err(refuse(message));
-            }
-            if is_built_in(&kind) {
+    fn add(&mut self, file: &ModelFile, reports: &mut Reports) -> Result<(), Diagnostic> {
+        let shown = file.path.display();
+        let kinds = file.library.kinds();
+        for (index, kind) in kinds.iter().enumerate() {
+            let problem = if self.has(kind) {
+                format!("`{shown}` has the model `{kind}`, as another file does")
+            } else if kinds[..index].contains(kind) {
+                format!("`{shown}` has two models `{kind}`, but netlists ignore upper case")
+            } else if is_built_in(kind) {
                 let message =
                     format!("the model `{kind}` of `{shown}` is hidden by the built-in one");
-                reports.push(Diagnostic::warning(code::HIDDEN_MODEL, message, span));
-            }
+                reports.push(Diagnostic::warning(code::HIDDEN_MODEL, message, file.span));
+                continue;
+            } else {
+                continue;
+            };
+            return Err(Diagnostic::error(code::OUTSIDE_LIBRARY, problem, file.span));
         }
-        self.libraries.push(library);
+        self.libraries.push(Arc::clone(&file.library));
         Ok(())
     }
 
@@ -97,6 +95,7 @@ impl OutsideModels {
         elements: &[ElementSpec],
         options: &Options,
         layout: &mut dyn Layout,
+        allowance: &mut Allowance,
         warnings: &mut Vec<BuildWarning>,
     ) -> SimResult<Vec<Box<dyn DeviceBatch>>> {
         let is_outside = |spec: &ElementSpec| matches!(spec.kind, ElementKind::Outside);
@@ -117,7 +116,8 @@ impl OutsideModels {
                 spec.model.as_ref().is_some_and(|card| kinds.contains(&card.kind))
             };
             let elements: Vec<ElementSpec> = outside.iter().filter(own).cloned().collect();
-            batches.extend(library.build(&elements, options, layout)?);
+            batches.extend(library.build(&elements, options, layout, allowance)?);
+            warnings.extend(library.remarks(&elements));
         }
         Ok(batches)
     }

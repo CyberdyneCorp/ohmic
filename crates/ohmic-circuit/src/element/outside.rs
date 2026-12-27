@@ -16,7 +16,7 @@ impl Elaborator {
     pub(super) fn outside(&mut self, mut parts: Parts<'_>) -> Option<()> {
         let kinds = self.scopes.outside.kinds();
         if kinds.is_empty() {
-            let message = "an `N` element needs a compiled model, and none is loaded";
+            let message = "an `N` element needs a model from a file, and `.hdl` names none";
             self.scopes.missing_model(message, parts.span);
             return None;
         }

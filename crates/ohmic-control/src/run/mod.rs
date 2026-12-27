@@ -182,8 +182,12 @@ impl<'a> Interpreter<'a> {
         self.console.warning(message);
     }
 
-    /// Shows what the simulator warned of, each warning once in a script.
+    /// Shows what models wrote and what the simulator warned of, each warning once in a
+    /// script.
     fn warn_of_results(&mut self) {
+        for text in self.simulator.take_texts() {
+            self.print(&format!("{text}\n"));
+        }
         for warning in self.simulator.take_warnings() {
             if !self.warned.contains(&warning) {
                 self.console.warning(&warning);
@@ -459,7 +463,7 @@ impl<'a> Interpreter<'a> {
     fn known_but_unsupported(&mut self, keyword: &str) -> Option<Done> {
         const DRAWING: [&str; 7] =
             ["plot", "iplot", "gnuplot", "pyplot", "hardcopy", "asciiplot", "xgraph"];
-        const UNSUPPORTED: [&str; 22] = [
+        const UNSUPPORTED: [&str; 20] = [
             "ac_analysis",
             "alias",
             "aspice",
@@ -471,8 +475,6 @@ impl<'a> Interpreter<'a> {
             "history",
             "inventory",
             "iprint",
-            "osdi",
-            "pre_osdi",
             "psd",
             "resume",
             "show",
@@ -488,6 +490,12 @@ impl<'a> Interpreter<'a> {
                 "`{keyword}` is not drawn here; `ohmic tui` shows the waveforms of a netlist"
             ));
             return Some(Ok(()));
+        }
+        if matches!(keyword, "osdi" | "pre_osdi") {
+            return Some(Err(format!(
+                "`{keyword}` loads compiled code, which Ohmic does not run; give the Verilog-A \
+                 source of the model with `.hdl \"file.va\"` in the netlist"
+            )));
         }
         let known = UNSUPPORTED.contains(&keyword);
         known.then(|| Err(format!("the command `{keyword}` of ngspice is not supported")))

@@ -1,0 +1,27 @@
+// A metal oxide varistor: nearly open below its nominal voltage, and a short
+// circuit for surges above it. Its current grows with a high power of the voltage.
+
+`include "disciplines.vams"
+
+module varistor(p, n);
+    inout p, n;
+    electrical p, n, i;
+
+    parameter real v1m = 430 from (0:inf);     // Voltage at 1 mA, V
+    parameter real alpha = 30 from [1:inf);    // Steepness
+    parameter real rs = 0.05 from (0:inf);     // Resistance of the grains, ohm
+    parameter real c = 500p from [0:inf);      // Capacitance, F
+
+    (* desc = "Power turned into heat", units = "W" *) real power;
+    real v, current;
+
+    analog begin
+        v = V(i, n);
+        current = 1m * pow(abs(v) / v1m, alpha);
+        if (v < 0)
+            current = -current;
+        power = V(p, n) * current;
+        I(p, i) <+ V(p, i) / rs;
+        I(i, n) <+ current + ddt(c * v);
+    end
+endmodule

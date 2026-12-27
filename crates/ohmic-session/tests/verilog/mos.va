@@ -1,0 +1,66 @@
+// The MOS transistor of Shichman and Hodges, level 1 of SPICE.
+`include "constants.vams"
+`include "disciplines.vams"
+
+module va_mos1(d, g, s, b);
+    inout d, g, s, b;
+    electrical d, g, s, b;
+    parameter real w = 100u from (0:inf);
+    parameter real l = 100u from (0:inf);
+    parameter integer type = 1 from [-1:1] exclude 0;
+    parameter real vto = 0;
+    parameter real kp = 2e-5 from (0:inf);
+    parameter real gamma = 0 from [0:inf);
+    parameter real phi = 0.6 from (0:inf);
+    parameter real lambda = 0 from [0:inf);
+    parameter real is = 1e-14 from (0:inf);
+    parameter real cgso = 0 from [0:inf);
+    parameter real cgdo = 0 from [0:inf);
+    parameter real cgbo = 0 from [0:inf);
+    (* desc = "Transconductance", units = "S", multiplicity = "multiply" *) real gm;
+    (* desc = "Drain current", units = "A", multiplicity = "multiply" *) real id;
+    (* desc = "Threshold voltage", units = "V" *) real von;
+    real vgs, vds, vbs, vbd, beta, back, vov, mode, vt, slope;
+
+    analog function real bulk;
+        input v, is, vt;
+        real v, is, vt;
+        begin
+            if (v < -3 * vt)
+                bulk = -is * (1 + pow(3 * vt / (`M_E * v), 3));
+            else
+                bulk = is * (exp(min(v / vt, 150)) - 1);
+        end
+    endfunction
+
+    analog begin
+        vt = $vt;
+        vbs = type * V(b, s);
+        vbd = type * V(b, d);
+        mode = type * V(d, s) >= 0 ? 1 : -1;
+        vds = mode * type * V(d, s);
+        vgs = mode > 0 ? type * V(g, s) : type * V(g, d);
+        back = mode > 0 ? vbs : vbd;
+        if (back <= 0)
+            slope = sqrt(phi - back);
+        else
+            slope = max(sqrt(phi) - back / (2 * sqrt(phi)), 0);
+        von = vto - gamma * sqrt(phi) + gamma * slope;
+        vov = vgs - von;
+        beta = kp * w / l * (1 + lambda * vds);
+        if (vov <= 0)
+            id = 0;
+        else if (vov <= vds)
+            id = beta * vov * vov / 2;
+        else
+            id = beta * vds * (vov - vds / 2);
+        gm = ddx(id, V(g));
+        I(d, s) <+ type * mode * id;
+        I(b, s) <+ type * (bulk(vbs, is, vt) + $simparam("gmin") * vbs);
+        I(b, d) <+ type * (bulk(vbd, is, vt) + $simparam("gmin") * vbd);
+        I(g, s) <+ ddt(cgso * w * V(g, s));
+        I(g, d) <+ ddt(cgdo * w * V(g, d));
+        I(g, b) <+ ddt(cgbo * l * V(g, b));
+        I(d, s) <+ white_noise(8 * `P_K * $temperature * abs(gm) / 3, "id");
+    end
+endmodule

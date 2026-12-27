@@ -7,6 +7,7 @@ use ohmic_device::{
     Circuit, CircuitLayout, Detached, ElementSpec, Options, Terminal, Topology, UnknownKind,
 };
 
+use crate::context::LoadContext;
 use crate::outline::MainElement;
 use crate::outside::OutsideModels;
 
@@ -28,6 +29,7 @@ pub(crate) struct Source<'a> {
     pub(crate) outside: &'a OutsideModels,
     /// The structure of the compiled circuit.
     pub(crate) topology: &'a Topology,
+    pub(crate) context: &'a LoadContext,
 }
 
 /// Builds every element again, with nodes of its own. Nothing comes back when
@@ -45,8 +47,10 @@ pub(crate) fn detach(source: &Source<'_>) -> Option<Detached> {
         }
     }
     // These warnings are known from the circuit itself.
+    let mut allowance = source.context.allowance();
     let batches =
-        source.outside.build(&specs, source.options, &mut layout, &mut Vec::new()).ok()?;
+        source.outside.build(&specs, source.options, &mut layout, &mut allowance, &mut Vec::new());
+    let batches = batches.ok()?;
     let topology = layout.finish();
     if topology.states > source.topology.states {
         return None;

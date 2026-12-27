@@ -7,13 +7,15 @@ use std::sync::Arc;
 use ohmic_base::{Diagnostic, SimError, SourceId, Span};
 use ohmic_device::UnknownKind;
 use ohmic_session::{
-    LoadContext, LoadLimits, Loaded, PlacedAnalysis, Session, SourceFile, Variation,
+    LoadContext, LoadLimits, Loaded, ModelLimits, PlacedAnalysis, Session, SourceFile, Variation,
 };
 use serde::Deserialize;
 
 use crate::event::{AnalysisInfo, CheckReport, Message, messages};
 use crate::files::{NETLIST, PageFiles};
 
+/// Values that a Verilog-A model may calculate. Real models take a fraction of this.
+const MODEL_VALUES: usize = 1_000_000;
 /// Scripts can do more than a page allows.
 const SCRIPT_REFUSED: &str = "E1101";
 /// The warning about a script that [`SCRIPT_REFUSED`] replaces.
@@ -113,6 +115,7 @@ pub(crate) fn read(request: &Request) -> Result<Read, String> {
         elements,
         instances: elements,
         step_values: sweep_points.saturating_mul(4),
+        models: ModelLimits { values: MODEL_VALUES, ..ModelLimits::default() },
         repeated_bytes: 1 << 25,
     };
     let terminal_currents = request.currents;

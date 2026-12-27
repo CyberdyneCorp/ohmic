@@ -1,0 +1,179 @@
+# Design of the Verilog-A compiler
+
+A compact model in Verilog-A becomes a device of Ohmic: from its source text, in safe Rust, without a
+C compiler or LLVM, on the command line, in the server and in the browser.
+
+The sources are the Verilog-AMS Language Reference Manual 2.4 (Accellera, 2014), above all chapters 3 to 5, 9 and
+10 and annexes C and D, and IEEE 1364-2005 for the preprocessor. No code or internal document of another compiler
+was read. OpenVAF was only run, as a black box, to make models for ngspice; what was learned from its results
+is marked below.
+
+## Stages
+
+| Stage | Module | State |
+| --- | --- | --- |
+| Text to tokens; macros, includes, conditions | `lexer`, `preprocess`, `library` | done |
+| Tokens to a syntax tree | `parse`, `tree` | done |
+| Names, types and rules; tree to form | `check` | done |
+| The form | `form` | done, meant to stay |
+| Slow evaluation of the form, as reference | `reference` | done |
+| Following a model for one device: a graph of values with derivatives | `trace`, `graph` | done |
+| Unknowns, equations, node collapse | `structure`, `equations` | done |
+| Programs with registers, over batches of devices | `program` | done |
+| Devices of Ohmic, for `.hdl` in netlists (`ohmic_circuit::verilog`) | `device` | done |
+
+`compile` runs the first three. It gives a `Library` of modules with warnings, or a `Failure` with all errors. The
+grammar stops at its first mistake; the checker collects up to 20.
+
+**Places.** Every token has a place: a stretch of a file and the use of a macro that brought it here.
+A use has a place itself, so a message can show the line in the file, then every macro and include on the way. An
+argument of a macro keeps the place where it was written. Expressions and statements of the form keep their places,
+so later stages can report errors in the same way (`Problem::render`).
+
+**Included files** come from a `SourceFiles` that the caller provides, which decides what may be read. A file that it
+does not have is taken from the built-in ones: `constants.vams` and `disciplines.vams`, and `constants.h`,
+`disciplines.h` and `discipline.h` for older models. Both are our own text with the names and values of annex D.
+
+**Macros.** `__VAMS_ENABLE__`, `__VAMS_COMPACT_MODELING__` and `__OHMIC__` exist. A caller can define more. Some
+models have code for one simulator only: VBIC 1.3 of the IHP kit uses `$limit` only if `__NGSPICE__` is defined.
+`define=` of `.hdl` defines macros.
+
+## The form
+
+`form.rs` documents every part. The principles:
+
+- No syntax. Names are indices, a `for` is a loop with a step, blocks are gone, and `V(b, a)` is the negative of the
+  one branch between `a` and `b`. Ground is no node.
+- Types are explicit. The two operands of an operation have the same type. Conversions are operations. Conditions are
+  whole numbers; a real condition is compared with zero.
+- Expressions are one flat list per module, operands before users. Each belongs to one place in the statements. It
+  must be evaluated only when its statement runs, because of short circuits, side effects of functions and divisions
+  behind a condition.
+- Nothing is dropped. What the compiler does not know is an error with its name. What cannot matter, such as
+  `` `timescale ``, is a warning. Attributes other than `desc`, `units`, `type` and `multiplicity` are ignored, as the
+  standard wants.
+
+**Not supported**, each refused by its name: `transition`, `slew`, `absdelay`, `last_crossing`, `ac_stim`, the `zi_`
+filters, the events `cross`, `above`, `timer`, modules inside modules, `genvar` and generated parts, vectors of nodes,
+arrays with several dimensions or as arguments, random numbers, files, tables from files, names in other scopes,
+`paramset`, and everything digital.
+
+### Decisions where the standard is open or models differ
+
+- `**` always has a real result. The standard gives no type for two whole numbers; a whole one would turn
+  `10 ** -3` into 0. OpenVAF was seen to do the same.
+- A flow contribution that is noise alone does nothing if the branch has a potential contribution. By the letter of
+  5.6.5 it would discard the potential and open the branch. BSIM4 has `V(d, di) <+ 0` and later
+  `I(di, d) <+ white_noise(...)`, and works only in this way. The opposite case follows the standard: a
+  potential of noise alone discards an earlier flow. BSIM4 with `rbodymod=1` does that and shorts its substrate network;
+  the matrix of ngspice with the OSDI model is singular there too.
+- OpenVAF was also seen to keep `V(a, b) <+ 0` if a flow with a value follows. That is not done here: the last
+  kind of contribution wins, as in the standard.
+- Whole numbers wrap around at 32 bits.
+- A backslash with blanks after it still joins two lines, and a nature may lack the semicolon behind its name.
+  Published models need both.
+- `$vt` and `` `P_K / `P_Q `` differ in the sixth digit, depending on which measurement of the constants is taken. A device
+  takes the constants of the other models of Ohmic for `$vt`, and a model gets those of the standard from its macros.
+- A branch whose flow is read, but that nothing drives, is a short circuit: the flow probe of 5.4.2.1.
+- A parameter declared as `integer` rounds a fraction, as 3.4.1 asks, and the netlist gets a warning. The cards of the
+  IHP kit have `level=103.6`. The type of a parameter without a declared one is that of its default value. There a
+  fraction for `parameter x = 1` is an error, since the standard would make the parameter real.
+- A negative power of noise counts as positive, and turns the source of flicker noise around. PSP has that when its drain
+  and source change places. The standard does not say; ngspice was measured to do the same.
+
+## From the form to a device
+
+**Following a model** (`trace`). The parameters and the temperature of the device are known, so conditions on them are decided, loops over them
+unrolled and functions written out. Each value becomes a node of a graph, in which equal values exist once. There are
+literals, values that are fixed for a device, and live ones, which depend on the solution or on time. Every decision that
+rests on a fixed value is noted as a guard. Another device for which all guards hold uses the same graph
+with fixed numbers of its own; for others, a new one is made. Such a `Variant` stays with the model. Two transistors
+that differ in width share one, but if `rdsmod` differs they do not.
+
+If a condition is live, both sides are followed, and the results are chosen by the condition.
+
+**Structure.** The model is followed three times. The first time shows what each branch does, and with it which nodes are one and which flows, derivatives
+and filters need an unknown. The second time, no product disappears because of a zero, so that it finds all places in
+the matrix that another device or a later value of a parameter may need. The third gives the values.
+A new value of a parameter in a sweep must need the same unknowns; otherwise it is an error.
+
+**Values** of real expressions have the form `still + d(charge)/dt + noise`. Sums, and factors that do not depend on the
+solution, keep it. For anything else, such as `x * ddt(q)`, there is an unknown `u` with the equation `u = d(q)/dt`. `idt(x, y0)` is
+an unknown y with `dy/dt = x`; in an operating point y is `y0`, and without that the equation is `x = 0`.
+One noise source that reaches two branches gets an unknown too, so that both parts are correlated.
+
+**Switches.** If a live condition decides whether a branch has a potential or a flow, its flow is an unknown, and the
+condition chooses the equation. If parameters decide, and the potential is a constant zero whose flow nobody
+reads, the nodes are one.
+
+**Derivatives** (`graph::derive`) are values of the same graph, so they can be derived again, as `ddx` inside a contribution
+needs. A slope of zero stays zero, also where the function is infinitely steep, as `sqrt` at 0.
+
+If two or more unknowns reach a value only through one earlier value, its slope by that value is made once and
+multiplied by the slopes of the earlier one. Such a chain stops at two kinds of operation, because a product of 0 and
+a slope that is not a number would appear where the plain derivative has a zero: at a choice with a side that depends
+on no unknown, whose other side may be undefined, and at functions that can be infinitely steep.
+
+**Programs** (`program`). What is fixed is calculated once per device and kept in a table. The rest becomes a list of
+steps on registers. A register holds one number for each of 8, 4 or 1 devices. What only one side of a choice needs
+stands in a block that is skipped if no device takes that side; so a division behind a condition does no harm, as its
+result is not chosen. A loop whose end depends on the solution repeats until all lanes are done, at most 5 million
+calculations in all, and once a loop had no end, the other devices do not begin theirs. Steps are ordered so that equal operations follow each other, and a run of them is one instruction with
+a list of registers, which saves most of the time for choosing what to do. A product that only one sum uses becomes
+part of that sum. There are separate programs for time steps, points at rest, noise, output variables and messages.
+All are plain data without pointers, so that machine code or a shader could be made of them.
+
+**No memory.** Variables that are read before they are set have their initial value in each evaluation. The checker warns if such a
+variable is set later in the text, and that `final_step` never comes. The body of `initial_step` belongs to the fixed values, but its
+messages come only at the first point.
+
+**Limits of voltages.** `$limit` keeps the last value in the state of the device. The equations are linearised at the limited value and expressed at
+the real one, as the contract of devices asks. A curved model without `$limit` says so by `is_unlimited`, and the
+engine then takes shorter steps. `limexp` goes on as its tangent beyond an exponent of 80.
+
+**Messages.** The engine asks for `remarks` at finished points. Those of `$error` and `$fatal` that follow from parameters refuse the device while
+the netlist is loaded.
+
+## Limits against hostile text
+
+`Limits` bounds bytes, files, tokens (which also counts the work of macros) and elements of arrays. Fixed are: 32
+includes and 100 texts inside each other, 128 levels of statements and parentheses, 512 operators that depend on each other, 64
+levels of calls, 20 errors and 100 warnings, and 300 characters per message. So all walks may recurse; the
+deepest model fits into the 2 MB stack of a test in a debug build. `Limits::values` bounds the nodes of the graphs, and
+with them the steps that following a model takes, for all new variants of a circuit together, whatever file they come from:
+4 million, and 1 million on the server and in the browser. That is enough for about 100 and 25 variants of PSP103. A model keeps
+64 variants for the next circuit, and no more values than one circuit may have. Between two devices, the build looks whether it was cancelled.
+
+## Tests
+
+- `tests/evaluate.rs`: small models with values worked out by hand.
+- `tests/errors.rs`: the text of errors with macros and includes, the code of every kind of mistake, names of all that is
+  refused, and the limits.
+- `tests/fuzz.rs`: random text, words in any order and a changed complete model.
+- `src/coverage.rs`: counts every operator, function and statement in the text after the preprocessor and in the form,
+  which must agree, for `tests/models/everything.va`. With `OHMIC_VERILOGA_MODELS=folder` it does the same for
+  all models in that folder. Published models are not in this repository.
+- `src/device/against_reference.rs`: values and derivatives of the programs against `reference`, and derivatives against
+  differences, with random parameters, temperatures and voltages.
+- `crates/ohmic-session/tests/verilog.rs`: resistor, capacitor, inductors, diode and MOS level 1 in Verilog-A against the
+  built-in ones in every analysis, and what else a netlist can do with models.
+- `cargo run -p ohmic-veriloga --example check -- [-DNAME] file.va` shows what is in a model.
+
+## Agreement
+
+The programs against the reference, at 60 to 90 points per model, relative to the terms of each sum: BSIM4 7e-10,
+PSP103 and its variants 4e-7, the others below 2e-13. The slopes differ from measured ones by more than 1e-4 at 5 of
+855 points, all in PSP103. There the measurement is at fault: with a step of 1e-4 V it agrees, and with ever smaller
+steps it scatters more, as rounding of some 1e-17 A in the currents explains.
+
+The [guide](../../docs/guide/verilog-a.md#checked-models) has the comparison of single devices and circuits with ngspice 47.
+
+## Speed
+
+The [guide](../../docs/guide/verilog-a.md#speed) compares the times with those of ngspice 47. The program of PSP103
+for time steps has about 3000 operations in 1250 instructions and takes 12 us for eight devices; that of BSIM4 takes
+4.7 us. In a chain of 1000 transistors with PSP103, three quarters of the time go into the program and an eighth into
+gathering voltages and adding to the matrix.
+
+Lanes of 16 gave the same time per device as 8. Loading one PSP103 transistor takes about 0.1 s, of which 20 ms are for the
+preprocessor and 50 to 70 ms for the graph and the programs of each variant.

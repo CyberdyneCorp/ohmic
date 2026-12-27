@@ -11,11 +11,11 @@ pub const UNKNOWN_SECTION: &str = "E0403";
 pub const INCLUDE_LIMIT: &str = "E0404";
 /// An `.include`, `.lib` or `.endl` is malformed or has no partner.
 pub const BAD_INCLUDE: &str = "E0405";
-/// A file with compiled models cannot be loaded.
+/// Models from a file cannot be used.
 pub const OUTSIDE_LIBRARY: &str = "E0406";
 /// Library sections that only `.lib file section` reads.
 pub const SECTIONS_SKIPPED: &str = "W0401";
-/// A compiled model has the name of a built-in model type.
+/// A model from a file has the name of a built-in model type.
 pub const HIDDEN_MODEL: &str = "W0402";
 
 /// Parameters depend on each other in a circle.

@@ -370,9 +370,13 @@ impl Compiler<'_> {
             }
         }
         let [nominal, variation, sigma] = numbers;
-        if sigma <= 0.0 {
-            let message = format!("the sigma of `{name}` is {sigma}, but it must be above zero");
+        if sigma < 0.0 {
+            let message = format!("the sigma of `{name}` is {sigma}, but it must not be negative");
             return Err(Diagnostic::error(code::BAD_ARGUMENTS, message, span));
+        }
+        if sigma == 0.0 {
+            // Libraries switch their mismatch off in this way.
+            return Ok(finite(nominal, span));
         }
         let Some(random) = self.environment.random() else {
             let message = format!("the function `{name}` is not supported here");

@@ -36,13 +36,13 @@
 
   <div class="verilog">
     <div>
-      <h3>Compiled Verilog-A models</h3>
-      <p>A build with <code>--features osdi</code> loads device models that OpenVAF compiled from Verilog-A, through the OSDI interface 0.3 or 0.4, and uses them in every analysis.</p>
-      <p>This part is new. It is tested with small models written for that purpose, which ngspice loads with the same results, but not yet with files made by OpenVAF. Such a file is a native program with your rights, so load only what you trust.</p>
-      <p><a href="docs/guide/compiled-models/">Use and limits</a></p>
+      <h3>Models in Verilog-A</h3>
+      <p>Most published transistor models come in Verilog-A. Ohmic compiles that text by itself, here in the page as well as in the program, and uses the model in every analysis.</p>
+      <p>BSIM4, PSP103, VBIC, EKV and others agree with ngspice, which needs them compiled to machine code before.</p>
+      <p><a href="docs/guide/verilog-a/">Use and limits</a></p>
     </div>
-    <pre class="deck" data-deck tabindex="0" aria-label="Netlist with a compiled model">Resistor from Verilog-A
-.osdi "models/my_resistor.osdi"
+    <pre class="deck" data-deck tabindex="0" aria-label="Netlist with a model in Verilog-A">Resistor from Verilog-A
+.hdl "models/my_resistor.va"
 .model fast my_resistor r=1k
 V1 in 0 1
 N1 in 0 fast r=2k

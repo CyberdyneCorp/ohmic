@@ -115,6 +115,7 @@ describe("tokens", () => {
     expect(styles(".bogus 1\n1a a b c")[0]).toBe("invalid:.bogus");
     expect(styles("1a a b c")[0]).toBe("invalid:1a");
     expect(styles(".model q bogus(a=1)")).toContain("invalid:bogus");
+    expect(styles('.hdl "part.va"\n.model q part(a=1)')).toContain("name:part");
   });
 
   test("nothing looks wrong in the dialect of another program", () => {

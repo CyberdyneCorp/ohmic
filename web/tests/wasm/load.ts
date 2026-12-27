@@ -35,15 +35,29 @@ export function simulate(netlist: string, more: Partial<WasmRequest> = {}): Simu
   return collect(events);
 }
 
+interface Deck {
+  name: string;
+  path: string;
+  text: string;
+  /** What stands beside the deck and is named in it. */
+  files: Record<string, string>;
+}
+
 /** Every deck in `examples` and its folders, but the ones with scripts. */
-export function decks(): { name: string; path: string; text: string }[] {
+export function decks(): Deck[] {
   return readdirSync(examples, { recursive: true })
     .map(String)
     .filter((name) => name.endsWith(".cir"))
     .map((name) => ({ name, path: join(examples, name) }))
     .map((deck) => ({ ...deck, text: readFileSync(deck.path, "utf8") }))
+    .map((deck) => ({ ...deck, files: filesBeside(deck.path, deck.text) }))
     .filter(({ text }) => !text.includes(".control"))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function filesBeside(path: string, text: string): Record<string, string> {
+  const names = readdirSync(dirname(path)).filter((name) => name.endsWith(".va") && text.includes(`"${name}"`));
+  return Object.fromEntries(names.map((name) => [name, readFileSync(join(dirname(path), name), "utf8")]));
 }
 
 export function example(name: string): string {
@@ -56,10 +70,10 @@ export function buildNative(): void {
 }
 
 /** The result of the same crate, compiled for this computer. */
-export function simulateNatively(path: string): SimulationResult {
+export function simulateNatively(path: string, files: readonly string[] = []): SimulationResult {
   const target = process.env["CARGO_TARGET_DIR"] ?? join(root, "target");
   const program = join(target, "release/examples/events");
-  const output = execFileSync(program, [path], { maxBuffer: 2 ** 30 }).toString();
+  const output = execFileSync(program, [path, ...files.map((name) => join(dirname(path), name))], { maxBuffer: 2 ** 30 }).toString();
   const lines = output.split("\n").filter((line) => line !== "");
   return collect(lines.map((line) => withArrays(JSON.parse(line))));
 }

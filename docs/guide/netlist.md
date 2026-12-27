@@ -52,7 +52,7 @@ needs neither when it has no spaces: `r=rs*(l+dl)/w`, `r=max(a,b)*2`.
 
 | Function | Value |
 | --- | --- |
-| `agauss(nominal, variation, sigma)` | Gaussian with a deviation of `variation/sigma` |
+| `agauss(nominal, variation, sigma)` | Gaussian with a deviation of `variation/sigma`. With a `sigma` of zero always the nominal value |
 | `gauss(nominal, variation, sigma)` | The same, with the variation relative to the nominal value |
 | `aunif(nominal, variation)` | Even between `nominal-variation` and `nominal+variation` |
 | `unif(nominal, variation)` | The same, with the variation relative to the nominal value |
@@ -80,7 +80,7 @@ They work in every expression: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
 | `.if (cond)` ... `.elseif (cond)` ... `.else` ... `.endif` | Conditional lines. A branch not taken has no effect at all. In a condition `=` means `==` |
 | `.include file` | Inserts a file. Relative paths start at the file that contains the line |
 | `.lib file section` | Inserts the part of a file from `.lib section` to `.endl` |
-| `.osdi file ...` | Loads [compiled Verilog-A models](compiled-models.md), in a build that can |
+| `.hdl file [define=NAME=value ...]` | Reads [models in Verilog-A](verilog-a.md) |
 | `.global node ...` | Nodes that are the same inside every subcircuit |
 
 A node or element inside a subcircuit is named by its path: node `out` of `X1` is `x1.out`.
@@ -129,7 +129,7 @@ lists the parameters of each.
 | Lossy transmission line, simple form | `Y1 a b c d model [len=]` |
 | RC line in sections | `U1 a b common model l= [n=]` |
 | Digital device, bridge or code model | `A1 ports model`; see [digital parts](mixed-signal.md) |
-| Compiled Verilog-A model | `N1 nodes model [name=value ...]` |
+| Model in Verilog-A | `N1 nodes model [name=value ...]` |
 | Subcircuit | `X1 nodes name [parameter=value]` |
 
 Expressions of sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time`, `temper` and [`hertz`](#sources-over-frequency).

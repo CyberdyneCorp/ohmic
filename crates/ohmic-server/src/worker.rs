@@ -154,6 +154,9 @@ fn run_point(
     Ok(())
 }
 
+/// Texts of models that a job keeps.
+const MOST_TEXTS: usize = 200;
+
 /// Passes progress on, but not at every time step, and warnings.
 struct Watcher<'a> {
     job: &'a Job,
@@ -172,6 +175,11 @@ impl Observer for Watcher<'_> {
             Progress::Fallback(name) => {
                 self.job.update(|record| record.progress.fallback = Some(name));
             }
+            Progress::Text(text) => self.job.update(|record| match record.texts.len() {
+                ..MOST_TEXTS => record.texts.push(text.clone()),
+                MOST_TEXTS => record.texts.push("there are more texts, which are left out".into()),
+                _ => {}
+            }),
             _ => {}
         }
     }

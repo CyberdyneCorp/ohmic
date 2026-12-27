@@ -1,0 +1,26 @@
+Varistor in Verilog-A against a surge on the mains
+* The model stands in varistor.va, beside this netlist. Its current is
+* 1 mA (v / v1m)^alpha, in series with a small resistance.
+*
+* A surge of 2 kV comes through 2 ohm. Without protection the load would see
+* nearly all of it. The varistor holds the voltage where both agree:
+*   (2000 - v) / 2 = 1 mA ((v - 0.05 i) / 430)^30
+*
+* Expected: v = 704.11 V at a current of 647.94 A, from this equation.
+*
+* Try: ohmic run examples/varistor.cir
+
+.hdl "varistor.va"
+.model mov varistor v1m=430 alpha=30 rs=0.05 c=500p
+
+Vsurge in  0 dc 0 pulse(0 2000 1u 1u 1u 20u)
+Rline  in  load 2
+N1     load 0 mov
+Rload  load 0 100k
+
+.tran 50n 30u 0 50n
+.meas tran clamp   max v(load)
+.meas tran through find i(vsurge) at=10u
+.meas tran heat    max @n1[power]
+.save v(in) v(load) i(vsurge) @n1[power]
+.end

@@ -11,8 +11,8 @@ These are errors that name the statement, unless noted.
   `d_cosim`, which run other programs; `seegen`; and `spice2poly`, for which there is `poly` of `E` and `G`.
   `xfer` works in every analysis but `.tran` and periodic steady states. Ohmic has the [others](mixed-signal.md).
 - `.sens` by the matrices of a coupled line `P`, which gives a warning.
-- `N` elements, unless Ohmic is built to load [compiled Verilog-A models](compiled-models.md). That
-  page also lists what differs from ngspice there.
+- `.osdi` and `pre_osdi`, which load compiled models. `.hdl` reads [models in Verilog-A](verilog-a.md) from their source, for
+  the same `N` elements.
 - MOSFET levels other than 1 to 3, 6 and 9 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
   [power MOSFETs](netlist.md#power-mosfets), levels of the bipolar transistor other than 1 and [VBIC](netlist.md#vbic), and
   levels of the JFET other than 1 and 2 and of the MESFET other than 1.
@@ -36,7 +36,7 @@ These are errors that name the statement, unless noted.
 | BSIM4 option that the version does not have, such as `mobmod=4` in 4.7 | The default value, with a message | Error |
 | BSIM4 `nf` above 100000 | Accepted. With `sa` and `sb` the time grows with `nf` | Error |
 | `alter` of `l` or `w` of a transistor with a [binned model](netlist.md#models-in-bins) | Changes to another bin, or goes on without a fitting one | Error when the size leaves the bin |
-| `agauss` or `gauss` with a `sigma` of zero or less | The nominal value | Error |
+| `agauss` or `gauss` with a negative `sigma` | The nominal value | Error |
 | `.options seed=random` | A seed from the clock | Error |
 | Two definitions of a subcircuit or model with one name | Takes the first, for subcircuits with a warning | Error. The same place in a file read twice is fine |
 | `--param` or a sweep of a parameter that does not exist | | Error |

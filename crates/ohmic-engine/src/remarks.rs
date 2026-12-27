@@ -1,0 +1,116 @@
+//! Passes on what devices say at the points of an analysis, and does what they ask for.
+
+use std::collections::HashMap;
+
+use ohmic_base::{SimError, SimResult, SimWarning};
+use ohmic_device::{Circuit, Remark, RemarkKind};
+use ohmic_results::{Observer, Progress};
+
+use crate::evaluate::{Conditions, Solution};
+
+/// Texts that one analysis passes on. Models may write one at every time step.
+const MOST_TEXTS: usize = 1000;
+
+/// Characters of a text that are passed on.
+const LONGEST_TEXT: usize = 1000;
+
+/// What the devices want at a point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Wishes {
+    /// The analysis can end here.
+    pub(crate) end: bool,
+    /// The longest next time step, in seconds.
+    pub(crate) longest_step: f64,
+}
+
+/// Hears the devices at every point of one analysis.
+#[derive(Debug, Default)]
+pub(crate) struct Listener {
+    /// Texts and wishes to end belong to a part of a larger analysis and are dropped.
+    is_deaf: bool,
+    has_begun: bool,
+    texts: usize,
+    warnings: usize,
+    /// The last text of each device that writes one only when it changes.
+    last: HashMap<(String, usize), String>,
+}
+
+impl Listener {
+    /// For a transient analysis within another analysis, which repeats many points.
+    pub(crate) fn deaf() -> Self {
+        Self { is_deaf: true, ..Self::default() }
+    }
+
+    /// Asks all devices at a solution. An error of a device ends the analysis.
+    pub(crate) fn hear(
+        &mut self,
+        circuit: &Circuit,
+        conditions: &Conditions,
+        solution: &Solution,
+        observer: &mut dyn Observer,
+    ) -> SimResult<Wishes> {
+        let mut remarks = Vec::new();
+        for batch in circuit.batches.iter().filter(|batch| batch.has_remarks()) {
+            batch.remarks(&conditions.at(solution, false), !self.has_begun, &mut remarks);
+        }
+        self.has_begun = true;
+        let mut wishes = Wishes { end: false, longest_step: f64::INFINITY };
+        for Remark { instance, kind } in remarks {
+            match kind {
+                RemarkKind::Text(text) => self.say(&text, observer),
+                RemarkKind::Change(number, text) => {
+                    let last = self.last.entry((instance, number)).or_default();
+                    if *last != text {
+                        last.clone_from(&text);
+                        self.say(&text, observer);
+                    }
+                }
+                RemarkKind::Warning(message) => {
+                    if self.warnings < MOST_TEXTS {
+                        self.warnings += 1;
+                        let message = shortened(&message);
+                        observer.warning(&SimWarning::Model { instance, message });
+                    }
+                }
+                RemarkKind::Error(message) => return Err(SimError::Device { instance, message }),
+                RemarkKind::Finish if self.is_deaf => {}
+                RemarkKind::Finish => {
+                    self.say(&format!("{instance}: the model ends the analysis"), observer);
+                    wishes.end = true;
+                }
+                RemarkKind::LongestStep(step) if step > 0.0 => {
+                    wishes.longest_step = wishes.longest_step.min(step);
+                }
+                RemarkKind::LongestStep(step) => {
+                    let message = format!("the model asks for time steps of {step} s");
+                    return Err(SimError::Device { instance, message });
+                }
+            }
+        }
+        Ok(wishes)
+    }
+
+    fn say(&mut self, text: &str, observer: &mut dyn Observer) {
+        if self.is_deaf || self.texts > MOST_TEXTS {
+            return;
+        }
+        self.texts += 1;
+        let text = if self.texts > MOST_TEXTS {
+            format!(
+                "the models of this analysis wrote more than {MOST_TEXTS} texts; no more follow"
+            )
+        } else {
+            shortened(text)
+        };
+        observer.progress(&Progress::Text(text));
+    }
+}
+
+/// A text without the end of its line, and without what is too long to be read.
+fn shortened(text: &str) -> String {
+    let text = text.trim_end_matches('\n');
+    match text.char_indices().nth(LONGEST_TEXT) {
+        Some((end, _)) => format!("{}...", &text[..end]),
+        None => text.to_owned(),
+    }
+}

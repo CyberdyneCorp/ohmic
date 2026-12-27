@@ -248,8 +248,8 @@ exist, a warning says so.
 - `$G_DPWR` and `$G_DGND` are at 5 V and 0 V, through the sources `v$g_dpwr` and `v$g_dgnd`, unless voltage sources
   of the netlist tie them to ground. A pull-up resistor to `$G_DPWR` is a load. Any other supply node needs a voltage from the netlist.
 
-The elements inside interfaces are `N` and `O`. An `N` without `DGTLNET=` can also be a device from a [compiled
-library](compiled-models.md) if one is loaded.
+The elements inside interfaces are `N` and `O`. An `N` without `DGTLNET=` can also be a device of a
+[model in Verilog-A](verilog-a.md).
 
 - `Nname node low high model DGTLNET=digital-node io-model [IS=state]` drives an analog node through two resistors. Its
   model, of type `DINPUT`, has for each state `SnNAME` (`0`, `1`, `X`, `R`, `F` or `Z`, with n from 0 to 19), the

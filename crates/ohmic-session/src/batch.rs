@@ -88,6 +88,8 @@ pub struct AnalysisOutcome {
     /// What there is to know about the results, each only once. Points of a
     /// sweep that have the same warning all list it.
     pub warnings: Vec<SimWarning>,
+    /// What the models of devices write, such as with `$strobe` in Verilog-A.
+    pub texts: Vec<String>,
     /// Why it stopped early, if it did.
     pub error: Option<SimError>,
 }

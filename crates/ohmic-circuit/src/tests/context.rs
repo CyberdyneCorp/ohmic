@@ -6,7 +6,122 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use super::*;
-use crate::{LoadLimits, NetlistFiles};
+use crate::{LoadLimits, ModelCache, NetlistFiles, verilog};
+
+/// Files that change between two loads.
+#[derive(Debug)]
+struct Changing(Mutex<HashMap<PathBuf, String>>);
+
+impl NetlistFiles for Changing {
+    fn locate(&self, path: &Path) -> Result<PathBuf> {
+        let known = self.0.lock().unwrap().contains_key(path);
+        known.then(|| path.to_owned()).ok_or_else(|| Error::from(ErrorKind::NotFound))
+    }
+
+    fn read(&self, identity: &Path) -> Result<Vec<u8>> {
+        Ok(self.0.lock().unwrap()[identity].clone().into_bytes())
+    }
+}
+
+#[test]
+fn a_verilog_a_file_is_compiled_again_when_a_file_that_it_includes_changes() {
+    let model = "`include \"disciplines.vams\"\n`include \"body.inc\"\n";
+    let body = "module part(p, n);\ninout p, n;\nelectrical p, n;\n\
+                analog I(p, n) <+ V(p, n);\nendmodule\n";
+    let files = [("va/part.va", model), ("va/body.inc", body)];
+    let files = files.map(|(path, text)| (PathBuf::from(path), text.to_owned()));
+    let files = Arc::new(Changing(Mutex::new(files.into())));
+    let context = LoadContext { files: files.clone(), ..LoadContext::default() };
+    let netlist = ".hdl va/part.va\n.model m part\nN1 a 0 m\nI1 0 a 1";
+    for _ in 0..2 {
+        assert_eq!(codes(netlist, &context), [""; 0]);
+    }
+    let renamed = body.replace("module part", "module other");
+    files.0.lock().unwrap().insert("va/body.inc".into(), renamed);
+    assert_eq!(codes(netlist, &context).len(), 1);
+    assert_eq!(codes(&netlist.replace("m part", "m other"), &context), [""; 0]);
+    files.0.lock().unwrap().remove(Path::new("va/body.inc"));
+    assert_eq!(codes(netlist, &context)[0], "VA003");
+}
+
+/// Two modules that are followed anew for each value of `k`, with many steps but few values.
+fn busy(names: [&str; 2]) -> String {
+    let module = |name| {
+        format!(
+            "module {name}(p, n);\ninout p, n;\nelectrical p, n;\nparameter integer k = 0;\n\
+             real x;\nanalog begin repeat (4000) x = 1; repeat (k) x = x + V(p, n);\n\
+             I(p, n) <+ x; end\nendmodule\n"
+        )
+    };
+    format!("`include \"disciplines.vams\"\n{}", names.map(module).concat())
+}
+
+#[test]
+fn all_devices_of_a_circuit_share_the_work_that_models_may_take() {
+    let files = [("a.va", busy(["a1", "a2"])), ("b.va", busy(["b1", "b2"]))];
+    let files = files.map(|(path, text)| (PathBuf::from(path), text));
+    let files = Arc::new(Changing(Mutex::new(files.into())));
+    let mut limits = LoadLimits::default();
+    limits.models.values = 10_000;
+    let context = LoadContext { files, limits, ..LoadContext::default() };
+    let head = ".hdl a.va\n.hdl b.va\n.model a1 a1\n.model a2 a2\n.model b1 b1\nI1 0 a 1";
+    let equal = format!("{head}\nN1 a 0 a1 k=1\nN2 a 0 a1 k=1\nN3 a 0 a1 k=1\nN4 a 0 a1 k=1");
+    assert_eq!(codes(&equal, &context), [""; 0]);
+    for third in ["a1 k=3", "a2", "b1"] {
+        let context = LoadContext { models: ModelCache::default(), ..context.clone() };
+        let netlist = format!("{head}\nN1 a 0 a1 k=1\nN2 a 0 a1 k=2\nN3 a 0 {third}");
+        let loaded = load_in(
+            "main.cir".into(),
+            format!("t\n{netlist}\n"),
+            &[],
+            &Changes::default(),
+            &context,
+        );
+        let [problem] = &loaded.diagnostics[..] else { panic!("{:?}", loaded.diagnostics) };
+        assert_eq!(problem.code, code::REJECTED_ELEMENT);
+        assert!(problem.message.starts_with("n3: the model takes too much work"), "{problem:?}");
+        // Alone it would be right, but it is the element to look at.
+        let line = problem.span.line_column(&loaded.sources[0].text).0;
+        assert_eq!(line, 10);
+    }
+}
+
+#[test]
+fn building_models_stops_when_loading_is_cancelled() {
+    let context = LoadContext::default();
+    let library = verilog::load(Path::new("a.va"), busy(["a1", "a2"]), Vec::new(), &context);
+    let mut allowance = context.allowance();
+    let mut layout = ohmic_device::CircuitLayout::new();
+    let card = ohmic_device::ModelCard {
+        name: "m".into(),
+        kind: "a1".into(),
+        params: ohmic_device::ParamSet::default(),
+        bin: None,
+    };
+    let element = ohmic_device::ElementSpec {
+        name: "n1".into(),
+        kind: ohmic_device::ElementKind::Outside,
+        terminals: Vec::new(),
+        model: Some(Arc::new(card)),
+        params: ohmic_device::ParamSet::default(),
+    };
+    let library = library.unwrap().models;
+    let options = ohmic_device::Options::default();
+    let elements = [element];
+    let mut build = || {
+        let built = ohmic_device::outside::ModelLibrary::build(
+            &*library,
+            &elements,
+            &options,
+            &mut layout,
+            &mut allowance,
+        );
+        built.err().map(|error| error.to_string())
+    };
+    assert_eq!(build(), None);
+    context.cancel.cancel();
+    assert_eq!(build(), Some("cancelled".to_owned()));
+}
 
 /// Files in memory, with a record of what was asked for.
 #[derive(Debug, Default)]
@@ -24,10 +139,6 @@ impl NetlistFiles for Memory {
 
     fn read(&self, identity: &Path) -> Result<Vec<u8>> {
         Ok(self.files[identity].as_bytes().to_vec())
-    }
-
-    fn allows_compiled_models(&self) -> bool {
-        false
     }
 }
 

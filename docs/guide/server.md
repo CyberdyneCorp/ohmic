@@ -59,7 +59,7 @@ Tables that a failed or cancelled job finished stay available. The last one then
 | `POST /v1/check` | Errors and warnings with file, line and column, without running |
 | `POST /v1/jobs` | Submits a netlist |
 | `GET /v1/jobs` | Every job, the newest first |
-| `GET /v1/jobs/{id}` | State, progress, diagnostics, warnings about results, and failures |
+| `GET /v1/jobs/{id}` | State, progress, diagnostics, warnings about results, `texts` that models wrote, and failures |
 | `POST /v1/jobs/{id}/cancel` | Stops the job and keeps its results so far |
 | `DELETE /v1/jobs/{id}` | Stops the job and forgets it |
 | `GET /v1/jobs/{id}/tables` | The tables with their columns, one for each analysis and sweep point |
@@ -183,12 +183,13 @@ A web page may use the server when you name its origin: `--allow-origin https://
 
 The server treats every netlist as if a stranger wrote it.
 
-- **Files.** `.include`, `.lib` and `input_file` of digital sources find only the `files` of the
+- **Files.** `.include`, `.lib`, `.hdl` and `input_file` of digital sources find only the `files` of the
   request, and those in the folder you name with `--library`. Absolute paths, `..` and symbolic links are
   refused. Everyone who may use the server can read what is in that folder, so keep only models there,
   and let nobody you do not trust write to it.
 - **Scripts.** A netlist with `.control` is refused, because scripts can write files and start programs.
-- **Compiled models.** `.osdi` and `.pre_osdi` are refused, because they load machine code.
+- **Models in Verilog-A.** `.hdl` finds the same files. A device may need at most 1,000,000 values, and
+  all devices with programs of their own together. That is enough for BSIM4 and PSP.
 
 | Limit | Default | Option |
 | --- | --- | --- |

@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ohmic_base::{CancelToken, Diagnostic, Dialect, Severity, parse_number};
-use ohmic_session::{LoadContext, LoadLimits, Loaded, Session, SourceFile};
+use ohmic_session::{
+    LoadContext, LoadLimits, Loaded, ModelCache, ModelLimits, Session, SourceFile,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::config::Limits;
@@ -13,6 +15,8 @@ use crate::files::SentFiles;
 
 /// What messages call the netlist itself.
 const NAME: &str = "netlist.cir";
+/// Values that a Verilog-A model may calculate. Real models take a fraction of this.
+const MODEL_VALUES: usize = 1_000_000;
 /// Most messages in one answer.
 const MOST_MESSAGES: usize = 200;
 
@@ -82,6 +86,7 @@ impl Request {
             elements: limits.elements,
             instances: limits.elements,
             step_values: limits.points.saturating_mul(4),
+            models: ModelLimits { values: MODEL_VALUES, ..ModelLimits::default() },
             repeated_bytes: 1 << 25,
         };
         let context = LoadContext {
@@ -90,6 +95,7 @@ impl Request {
             cancel: cancel.clone(),
             dialect: self.dialect,
             terminal_currents: false,
+            models: ModelCache::default(),
         };
         let (session, loaded) =
             Session::parse_in(PathBuf::from(NAME), self.text, &self.parameters, context);

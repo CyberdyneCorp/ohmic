@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use ohmic_base::{CancelToken, Severity};
 use ohmic_device::{AnalysisSpec, DcSweep};
-use ohmic_results::{MemorySink, Run, Table, Warnings};
+use ohmic_results::{MemorySink, Notes, Run, Table};
 use ohmic_session::{Changes, DeviceSetting, Dialect, LoadContext, Loaded, Session, device_name};
 
 use crate::device;
@@ -70,7 +70,7 @@ pub(crate) struct Circuit {
     /// made them.
     last: Option<(Table, Vec<DcSweep>)>,
     /// What the analyses warned of and nobody has read yet.
-    warnings: Warnings,
+    notes: Notes,
     cancel: CancelToken,
 }
 
@@ -117,7 +117,7 @@ impl Circuit {
             settings: Vec::new(),
             compiled: None,
             last: None,
-            warnings: Warnings::default(),
+            notes: Notes::default(),
             cancel: cancel.clone(),
         }
     }
@@ -182,7 +182,7 @@ impl Circuit {
             self.changed();
         }
         let cancel = self.cancel.clone();
-        let mut warnings = Warnings::default();
+        let mut notes = Notes::default();
         let session = match self.compile(statement) {
             Ok(session) => session,
             Err(error) => return Outcome::failed(error),
@@ -199,7 +199,7 @@ impl Circuit {
         let mut sweeps = Vec::new();
         for analysis in analyses {
             let mut sink = MemorySink::default();
-            let mut run = Run { sink: &mut sink, observer: &mut warnings, cancel: &cancel };
+            let mut run = Run { sink: &mut sink, observer: &mut notes, cancel: &cancel };
             let result = session.run(&analysis, &mut run);
             if let AnalysisSpec::Tran { step, start, stop, .. } = analysis {
                 outcome.transient = Some([step, start, stop]);
@@ -215,7 +215,7 @@ impl Circuit {
             }
         }
         self.was_random = is_random;
-        self.warnings = warnings;
+        self.notes = notes;
         let usable = |table: &&Table| {
             matches!(table.info.analysis, "op" | "dc" | "tran") && table.rows() > 0
         };
@@ -495,23 +495,27 @@ impl Circuit {
         let cancel = self.cancel.clone();
         let statement = self.compiled.as_ref().and_then(|(statement, _)| statement.clone());
         let session = self.compile(statement.as_deref())?;
-        let mut warnings = Warnings::default();
+        let mut notes = Notes::default();
         let results = match last {
             Some(last) => Ok(last),
-            None => device::operating_point(session, &cancel, &mut warnings)
+            None => device::operating_point(session, &cancel, &mut notes)
                 .map(|table| (table, Vec::new())),
         };
         let found = results.map(|(table, sweeps)| {
             let values = device::quantity(session, &sweeps, &device, quantity, &table);
             (values, (table, sweeps))
         });
-        self.warnings = warnings;
+        self.notes = notes;
         let (values, last) = found?;
         self.last = Some(last);
         values
     }
 
+    pub(crate) fn take_texts(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notes.texts)
+    }
+
     pub(crate) fn take_warnings(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.warnings).0.iter().map(ToString::to_string).collect()
+        std::mem::take(&mut self.notes.warnings).0.iter().map(ToString::to_string).collect()
     }
 }

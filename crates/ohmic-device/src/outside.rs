@@ -1,32 +1,43 @@
-//! The hook for device models that come from outside this program.
+//! The hook for device models that are no part of this program.
 //!
-//! A front end may [`install`] one host. A netlist names files that the host
-//! opens, and each file offers models for `N` elements. Without a host such a
-//! netlist is refused, and nothing else changes.
+//! A netlist names models with `.hdl name`, for use by `N` elements. A front end may
+//! [`install`] one host with models of its own, written in Rust. The host is asked for
+//! every name first. What it does not know is the path of a Verilog-A file, which
+//! `ohmic_circuit` compiles.
 //!
-//! `ohmic_osdi` installs a host that loads compiled Verilog-A files. A host need not
-//! read files: one that knows models written in Rust can take the path as a name.
-//! The [guide to the library](https://cyberdynecorp.github.io/ohmic/docs/library/devices/) has one.
+//! The [guide to the library](https://cyberdynecorp.github.io/ohmic/docs/library/devices/)
+//! has an example of a host.
 
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
-use ohmic_base::SimResult;
+use ohmic_base::{CancelToken, SimResult};
 
-use crate::{DeviceBatch, ElementSpec, Layout, Options};
+use crate::{BuildWarning, DeviceBatch, ElementSpec, Layout, Options};
 
 /// The parameter under which an element inside subcircuits with `m` gets the
 /// number of copies that they stand for. A netlist cannot write this name, as
 /// `$` begins a comment, so it never collides with an `m` of the model itself.
 pub const COPIES: &str = "$mfactor";
 
-/// Opens files that hold device models.
+/// Has device models of its own.
 pub trait ModelHost: Send + Sync {
-    /// Opens the file at `path`, or says why that is not possible.
-    fn open(&self, path: &Path) -> Result<Arc<dyn ModelLibrary>, String>;
+    /// Gives the models that a netlist calls `path`, which was joined to the folder of
+    /// the netlist. Without a value it is not a name of this host, but that of a file.
+    /// An error says why the models cannot be used.
+    fn open(&self, path: &Path) -> Result<Option<Arc<dyn ModelLibrary>>, String>;
 }
 
-/// The models of one file.
+/// What building the models of one circuit may still take, for all libraries together.
+#[derive(Clone, Debug)]
+pub struct Allowance {
+    /// Checked between devices.
+    pub cancel: CancelToken,
+    /// Values that models may calculate, which bounds the size of programs made for them.
+    pub values: usize,
+}
+
+/// Models that belong together, such as those of one file.
 pub trait ModelLibrary: Send + Sync {
     /// The types that a `.model` statement can name, in lower case.
     fn kinds(&self) -> Vec<String>;
@@ -39,11 +50,17 @@ pub trait ModelLibrary: Send + Sync {
         elements: &[ElementSpec],
         options: &Options,
         layout: &mut dyn Layout,
+        allowance: &mut Allowance,
     ) -> SimResult<Vec<Box<dyn DeviceBatch>>>;
+
+    /// What the user should know about the parameters of elements that could be built.
+    fn remarks(&self, _elements: &[ElementSpec]) -> Vec<BuildWarning> {
+        Vec::new()
+    }
 }
 
-/// One host for the whole process: native code that has been loaded belongs to
-/// the process too, and netlists are compiled again on many threads in a sweep.
+/// One host for the whole process, since netlists are compiled again on many threads in
+/// a sweep.
 static HOST: OnceLock<Box<dyn ModelHost>> = OnceLock::new();
 
 /// Sets the host. Returns false, and changes nothing, when there is one already.

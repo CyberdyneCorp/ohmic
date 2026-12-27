@@ -1,6 +1,6 @@
 # Where to go next
 
-You know the tools that solve most problems. This last lesson shows three that you may need one day, each with one
+You know the tools that solve most problems. This last lesson shows four that you may need one day, each with one
 circuit, and where to read on.
 
 ## A steady state without the wait
@@ -85,6 +85,47 @@ clock. So `q0` has twice the period of the clock, 4.00 us<!-- = period0 -->, and
 8.00 us<!-- = period1 -->. `null` stands for an input that is not used, here set and reset.
 
 Read on: [mixed-signal circuits](../guide/mixed-signal.md).
+
+## A model of your own
+
+If no model fits your part, write one. **Verilog-A** is the language for it, and Ohmic reads it as it is. This file,
+`varistor.va`, describes a varistor, which is nearly open below its nominal voltage and conducts surges above it:
+
+```text
+`include "disciplines.vams"
+
+module varistor(p, n);
+    inout p, n;
+    electrical p, n;
+    parameter real v1m = 430 from (0:inf);     // Voltage at 1 mA
+    parameter real alpha = 30 from [1:inf);    // Steepness
+    parameter real c = 500p from [0:inf);
+    real v, current;
+    analog begin
+        v = V(p, n);
+        current = 1m * pow(abs(v) / v1m, alpha);
+        if (v < 0)
+            current = -current;
+        I(p, n) <+ current + ddt(c * v);
+    end
+endmodule
+```
+
+A module has terminals, parameters with their allowed ranges, and an `analog` block that calculates. `<+` adds a current
+between two nodes, and `ddt` is the derivative with respect to time, here of the charge. You never write a time step or
+a derivative for the solver. A netlist names the file with `.hdl`, and places the module with the letter `N`:
+
+```spice
+.hdl "varistor.va"
+.model mov varistor v1m=430
+N1 load 0 mov
+```
+
+The circuits on this page consist of one file, so this one cannot run here. In the
+[simulator](https://cyberdynecorp.github.io/ohmic/#/simulator), open the example "Varistor in Verilog-A against a surge on the mains".
+It adds a resistance in series to this model, and holds a surge of 2 kV at 704 V.
+
+Read on: [models in Verilog-A](../guide/verilog-a.md).
 
 ## What Ohmic does not have
 

@@ -18,6 +18,7 @@ use crate::evaluate::{Conditions, Evaluation, Solution};
 use crate::matrix::MatrixMap;
 use crate::newton::{ChargeTerm, Newton, Problem, Start};
 use crate::op::Search;
+use crate::remarks::Listener;
 use crate::{exact, newton, output, solver, tran};
 
 pub use crate::noise::{input_pattern, power_law_area};
@@ -78,7 +79,7 @@ pub fn transient(circuit: &Circuit, range: &TimeRange, run: &mut Run<'_>) -> Sim
     validate(circuit)?;
     let TimeRange { step, stop, start, max_step, uic } = *range;
     let window = tran::Window::new(step, stop, start, max_step)?;
-    Ok(tran::run_to_end(circuit, &window, uic, run)?.into())
+    Ok(tran::run_to_end(circuit, &window, uic, Listener::deaf(), run)?.into())
 }
 
 /// What surrounds the devices in an evaluation besides the unknowns. Sources

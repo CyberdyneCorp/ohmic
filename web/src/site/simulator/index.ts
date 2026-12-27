@@ -241,6 +241,6 @@ async function findExample(name: string): Promise<Circuit | null> {
   ]);
   const drawing = SCHEMATIC_EXAMPLES.find(({ id }) => id === name);
   if (drawing) return { kind: "schematic", schematic: drawing.document };
-  const text = findDeck(name);
-  return text === null ? null : { kind: "netlist", netlist: { text, files: {} } };
+  const netlist = findDeck(name);
+  return netlist && { kind: "netlist", netlist };
 }
