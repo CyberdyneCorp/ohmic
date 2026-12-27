@@ -7,7 +7,7 @@
 | `dsp` | Signal processing on plain arrays. It knows nothing of the page |
 | `model` | The settings (`state.ts`), curves of a result, channels, axes. A `Scene` is a table with its settings |
 | `views` | One function for each view, from a scene to a `Plot`: what to draw, as data |
-| `draw` | The painter, which draws any `Plot` on a canvas |
+| `draw` | The painter, which draws any `Plot` on a canvas. A name too long for the legend loses its middle, not its scale |
 | `ui` | Knobs, choices, tables, pointer and keys |
 
 `scope.ts` connects them: a control changes the state, the state gives a scene, the scene a plot. A new view
