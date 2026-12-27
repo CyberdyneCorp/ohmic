@@ -18,6 +18,9 @@ use crate::{Failure, Library, Limits, check, parse};
 /// parentheses. No text can have a name with a blank.
 pub const CHANGE: &str = "a change of";
 
+/// The same for `absdelta`, which is for digital code only, so that no analog block can have it.
+pub const MOVED: &str = "a move of";
+
 /// A module inside of the module begins: this, its name and a semicolon. Statements up to the
 /// next one of these have unnamed branches of their own.
 pub const PART: &str = "a part";
