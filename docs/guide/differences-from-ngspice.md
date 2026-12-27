@@ -14,9 +14,10 @@ These are errors that name the statement, unless noted.
 - `.sens` by the matrices of a coupled line `P`, which gives a warning.
 - `.osdi` and `pre_osdi`, which load compiled models. `.hdl` reads [models in Verilog-A](verilog-a.md) from their source, for
   the same `N` elements.
-- MOSFET levels other than 1 to 3, 6 and 9 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
+- Built-in MOSFET levels other than 1 to 3, 6 and 9 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
   [power MOSFETs](netlist.md#power-mosfets), levels of the bipolar transistor other than 1 and [VBIC](netlist.md#vbic), and
-  levels of the JFET other than 1 and 2 and of the MESFET other than 1. In the other direction, ngspice has neither the
+  levels of the JFET other than 1 and 2 and of the MESFET other than 1. BSIM-SOI, HICUM and [other open
+  models](verilog-a.md#open-models-of-the-compact-model-coalition) run from their Verilog-A source; HiSIM was not tried. In the other direction, ngspice has neither the
   [IGBT](netlist.md#igbts) nor the [GaAs transistor `B`](netlist.md#gaas-transistors-of-pspice) of PSpice, which Ohmic has.
   Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
   be zero.

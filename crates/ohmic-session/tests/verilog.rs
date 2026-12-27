@@ -503,6 +503,48 @@ fn parameters_may_be_lists_and_texts_and_have_limits() {
     }
 }
 
+/// BSIM-SOI takes `gmbs` for its noise from a body that it ties to the source.
+#[test]
+fn a_derivative_keeps_joined_nodes_apart() {
+    let own = module(
+        "electrical b, e; real i, by_b, by_n, by_e;",
+        "V(b, n) <+ 0;
+         V(e) <+ 0;
+         i = 1m * V(p, n) + 3m * $limit(V(b, n), \"pnjlim\", 25m, 0.6) + 5m * V(e);
+         by_b = ddx(i, V(b));
+         by_n = ddx(i, V(n));
+         by_e = ddx(i, V(e));
+         I(p, n) <+ i + by_b + 10 * by_n + 100 * by_e;",
+    );
+    let outcome = run_one(&own, &format!("{OWN}V1 a 0 1\n.op"));
+    assert_close(last(&outcome, "i(v1)"), -(1e-3 + 1e-3 + 3e-3 - 40e-3 + 500e-3), 1e-9);
+}
+
+/// Nodes that nothing but a short between them holds are no unknowns, also if `ddx` names them.
+#[test]
+fn a_derivative_by_a_joined_pair_without_currents_needs_no_unknown() {
+    let own = module(
+        "electrical x, y; real i;",
+        "V(x, y) <+ 0;
+         i = 1m * V(p, n) + 2m * V(x, y);
+         I(p, n) <+ i + ddx(i, V(x));",
+    );
+    let outcome = run_one(&own, &format!("{OWN}V1 a 0 1\n.tran 1n 5n"));
+    assert_close(last(&outcome, "i(v1)"), -(1e-3 + 1e-3 + 2e-3), 1e-9);
+}
+
+/// A circuit without curves takes its steps with constant matrices.
+#[test]
+fn a_straight_model_with_a_constant_part_keeps_its_current_in_time() {
+    let own = module("", "I(p, n) <+ 1m * V(p, n) + 5m + ddt(1p * V(p, n) + 3p);");
+    let deck = format!("{OWN}V1 b 0 2\nR1 b a 1k\n.tran 1n 5n");
+    let outcome = run_one(&own, &deck);
+    // (2 V - v) / 1 kohm = (1 mS + 1 mS) v + 5 mA
+    assert_close(last(&outcome, "v(a)"), -1.0, 1e-9);
+    let own = module("", "I(p, n) <+ 5m * (1 + $abstime / 1n);");
+    assert_close(last(&run_one(&own, &deck), "v(a)"), (2.0 - 30.0) / 2.0, 1e-9);
+}
+
 #[test]
 fn terminals_may_be_left_open() {
     let own = "`include \"disciplines.vams\"\nmodule own(a, b, t);\ninout a, b, t;\n\
@@ -516,6 +558,19 @@ fn terminals_may_be_left_open() {
 
 /// A sweep of the netlist and one of a script change parameters of models. Where nodes
 /// come and go, only the netlist can do that.
+/// BSIM-SOI has an option that makes another terminal the temperature.
+#[test]
+fn an_open_terminal_that_an_option_leaves_alone_stays_at_zero() {
+    let own = module(
+        "electrical t; parameter integer uses = 1;",
+        "if (uses) I(t) <+ V(t) - V(p, n) * V(p, n);",
+    );
+    for (uses, expected) in [(1, 4.0), (0, 0.0)] {
+        let deck = format!("{OWN}+ uses={uses}\nV1 a 0 2\n.tran 1n 5n");
+        assert_close(last(&run_one(&own, &deck), "v(n1#t)"), expected, 1e-9);
+    }
+}
+
 #[test]
 fn parameters_can_be_swept_and_altered() {
     let deck = ".hdl parts.va\n.param ohms=1\n.model dm va_diode rs={ohms}\nI1 0 a 10m\n\

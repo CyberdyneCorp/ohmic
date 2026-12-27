@@ -225,6 +225,11 @@ fn compare(
         (Err(_), Err(_)) => return None,
         (Err(problem), Ok(_)) => panic!("{}: {}", module.name, problem.message),
     };
+    // The reference has no unknown for the noise of a source or for a derivative by time.
+    let is_known = |extra: &Extra| matches!(extra, Extra::Flow(_) | Extra::Integral(..));
+    if !variant.structure.extras.iter().all(is_known) {
+        return None;
+    }
     // Nodes that are one have one potential.
     let mut potential = Vec::new();
     for (index, _) in module.nodes.iter().enumerate() {
@@ -253,6 +258,11 @@ fn compare(
         })
         .collect();
     let sums = judge.sums;
+    // The programs leave out a product with a fixed zero. The reference does not, and has no
+    // number if the other factor is none, as in a transistor without a channel.
+    if sums.parts.values().any(|[value, _]| value.is_nan()) {
+        return None;
+    }
     let table = variant.table(&subject).unwrap();
     assert!(variant.refused(&table).is_none());
     let at = |x: &[f64]| run(&variant.main, &variant, &table, &point, x);

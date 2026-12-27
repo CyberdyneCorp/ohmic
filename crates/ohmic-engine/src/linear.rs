@@ -57,6 +57,10 @@ impl Product {
     }
 }
 
+fn difference(values: &[f64], others: &[f64]) -> Vec<f64> {
+    values.iter().zip(others).map(|(value, other)| value - other).collect()
+}
+
 /// The constant parts of a linear circuit.
 #[derive(Debug)]
 pub(crate) struct LinearParts {
@@ -90,9 +94,12 @@ impl LinearParts {
             *value = if info.kind == UnknownKind::Voltage { 1.0 } else { 0.0 };
         }
         let conditions = Conditions { source_scale: 0.0, ..*conditions };
+        // The scale does not reach a constant current or charge in a model of the user.
+        evaluation.run(&circuit.batches, &conditions.at(&zero, false));
+        let [f, q] = [evaluation.f.clone(), evaluation.q.clone()];
         evaluation.run(&circuit.batches, &conditions.at(&one, false));
-        let currents = Product::new(topology, &evaluation.g, &evaluation.f);
-        let mut charges = Product::new(topology, &evaluation.c, &evaluation.q);
+        let currents = Product::new(topology, &evaluation.g, &difference(&evaluation.f, &f));
+        let mut charges = Product::new(topology, &evaluation.c, &difference(&evaluation.q, &q));
         let first = topology.unknowns.len();
         let reported = topology.charge_slopes.iter().zip(&evaluation.charge_slopes);
         charges.0.extend(reported.map(|(&(charge, [plus, minus]), &factor)| Term {

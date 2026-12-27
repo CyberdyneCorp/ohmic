@@ -56,15 +56,20 @@ impl Tracer<'_> {
     }
 
     /// The node that stands for this one, or nothing for ground.
-    pub(super) fn root(&self, node: Option<NodeId>) -> Option<Unknown> {
-        let node = node?;
+    fn root(&self, node: NodeId) -> Option<Unknown> {
         let root = self.structure.map_or(Some(node), |known| known.roots[node.index()]);
         root.map(Unknown::Node)
     }
 
+    /// The same, but a node that `ddx` tells apart stands for itself.
+    fn name(&self, node: NodeId) -> Option<Unknown> {
+        let is_named = self.named.get(node.index()).copied().unwrap_or(true);
+        if is_named { Some(Unknown::Node(node)) } else { self.root(node) }
+    }
+
     /// The difference of two unknowns, one axis for both directions.
-    pub(super) fn axis(&mut self, ends: [Option<Unknown>; 2]) -> Id {
-        let [high, low] = ends;
+    pub(super) fn axis(&mut self, names: [Option<Unknown>; 2]) -> Id {
+        let [high, low] = names;
         if high == low {
             return Id::ZERO;
         }
@@ -72,11 +77,15 @@ impl Tracer<'_> {
             let turned = self.graph().live(Source::Axis(axis));
             return self.graph().negate(turned);
         }
-        let axis = match self.axes.get(&ends) {
+        let axis = match self.axes.get(&names) {
             Some(axis) => *axis,
             None => {
-                let axis = self.new_axis(Axis { ends, limit: None });
-                self.axes.insert(ends, axis);
+                let ends = names.map(|name| match name? {
+                    Unknown::Node(node) => self.root(node),
+                    extra @ Unknown::Extra(_) => Some(extra),
+                });
+                let axis = self.new_axis(Axis { ends, names, limit: None });
+                self.axes.insert(names, axis);
                 axis
             }
         };
@@ -90,7 +99,7 @@ impl Tracer<'_> {
 
     fn potential(&mut self, branch: BranchId) -> Id {
         let branch = &self.module.branches[branch.index()];
-        self.axis([self.root(branch.high), self.root(branch.low)])
+        self.axis([branch.high, branch.low].map(|node| self.name(node?)))
     }
 
     fn flow(&mut self, branch: BranchId, place: Place) -> Checked<Id> {
@@ -103,7 +112,7 @@ impl Tracer<'_> {
 
     fn partial(&mut self, value: Id, by: Quantity) -> Id {
         let unknown = match by {
-            Quantity::Potential(node) => self.root(Some(node)),
+            Quantity::Potential(node) => self.name(node),
             Quantity::Flow(branch) => {
                 self.extras.get(&Extra::Flow(branch)).map(|extra| Unknown::Extra(*extra))
             }
@@ -113,7 +122,7 @@ impl Tracer<'_> {
             return sum;
         }
         for axis in 0..self.out.axes.len() as u32 {
-            let [high, low] = self.out.axes[axis as usize].ends;
+            let [high, low] = self.out.axes[axis as usize].names;
             if high != unknown && low != unknown {
                 continue;
             }

@@ -64,8 +64,8 @@ DC, transient, AC, noise, pole-zero and harmonic balance. Models in Verilog-A us
 
 **Verilog-A.** `ohmic-veriloga` is a compiler of our own for the compact-model part of the Verilog-AMS standard 2.4,
 in safe Rust, so that it also works in the browser. Models come from their source text with `.hdl "file.va"`, and compiled `.osdi` files are refused, as they are machine
-code from others. BSIM4, PSP103 with its variants, JUNCAP200, MOSVAR, R3, VBIC 1.3 and EKV 2.6 [agree with
-ngspice](guide/verilog-a.md#checked-models). For each set of parameters that decides the structure of a device, the compiler makes one program over
+code from others. BSIM4, PSP103 with its variants, JUNCAP200, MOSVAR, R3, VBIC 1.3, EKV 2.6 and the open models of the Compact Model
+Coalition [agree with ngspice](guide/verilog-a.md#checked-models). For each set of parameters that decides the structure of a device, the compiler makes one program over
 batches of devices. It is plain data, so that machine code or a shader could be made of it later. The
 [design](../crates/ohmic-veriloga/DESIGN.md) describes all stages.
 
@@ -146,7 +146,9 @@ S-parameters, Touchstone files, PSS, HB, load-pull and the Python package of M4,
 errors that say so.
 Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
 Parker and Skellern, the IGBT and the GaAs transistor of PSpice and the transmission lines `T`, `O`, `Y`, `P` and `U` are done; the other levels of `Z`
-are open. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
+are open. BSIM-BULK, BSIM-CMG, BSIM-IMG, BSIM-SOI, PSP104, L-UTSOI, HICUM/L2, MEXTRAM, ASM-HEMT and MVSG-RF run from their
+published Verilog-A source ([what was checked](guide/verilog-a.md#open-models-of-the-compact-model-coalition)). HiSIM2, HiSIM_HV and
+MVSG_CMC are open, because their source needs a registration. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
 
 **Verilog-AMS (M8, step 1 done).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
 It builds on the Verilog-A compiler of M3, for the syntax and the analog blocks, and on `ohmic-event`, for the time queue and the
@@ -356,5 +358,5 @@ they stay out of distributions until their origin is confirmed.
 | Licence | MIT OR Apache-2.0, as in Termite |
 | Load compiled Verilog-A models | No. Their source is compiled by our own `ohmic-veriloga` |
 | BSIM3 and BSIM4 | Derived from Berkeley's code under its terms, all in `ohmic-bsim` |
-| HiSIM licence terms, which a direct translation may inherit | Verilog-A route until reviewed |
+| HiSIM licence terms, which a direct translation may inherit | Verilog-A route. The source needs a registration, so it was not tried |
 | CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER last; the others left out |
