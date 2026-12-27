@@ -173,6 +173,8 @@ These are errors that name the statement, unless noted.
 | `cpmlin` with `disp=0` | The even impedance grows up to three times as fast as published: by 33 % instead of 15 % up to 20 GHz for these sizes with `h` of 1 mm. The cause is not known | As published by Kirschning and Jansen |
 | Thickness `t` in the impedance of `cpmlin` | Left out with `model=0`, and counted in parts of the formula with `model=1`: 1 to 7 % too much | The wider strips of Jansen, throughout |
 | `bidi_bridge` with slow `t_rise` or `t_fall` | The current moves in a line and can overshoot: 8.2 V behind a bridge of 3.3 V with 20 ns, 10 kΩ and 1 pF. A released node falls at once | The current that the bridge can give moves in a line, so the node stays within the levels. A released node holds until that is less than its load. With the usual 1 ns both agree within 0.8 ns |
+| `bidi_bridge` that leads to the analog side only, at a digital node that nothing drives | Pulls weakly to `out_low` | Lets go if `dir` says so. With `direction=0` it pulls weakly to both sides, and a warning names the node |
+| `mlin`, `cpmlin` and `msopen` with `disp=0` and an effective permittivity below 1.021 | Values up to some frequency, then none | Error |
 | `bidi_bridge` at an unknown level, with `drive_high` above `drive_low` | Pulls up like a strong 1 | Pulls to the middle, as with equal currents |
 | `memristor` at `rmin` and `rmax` | Goes slightly beyond | Stops there |
 | `ota` with `rin` or `rout` of zero | No operating point | Error |

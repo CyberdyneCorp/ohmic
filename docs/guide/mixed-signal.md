@@ -174,12 +174,13 @@ channels as nodes in its lists.
 
 - Towards the digital side it is an `adc_bridge` with `in_low` 0.1, `in_high` 0.9, `rise_delay` and `fall_delay`. `strength` 0
   drives strongly, 1 resistively, and 2 not at all.
-- Towards the analog side it pulls to `out_low` 0 or `out_high` 3.3 while *other* outputs drive the digital node. A strong
+- Towards the analog side it pulls to `out_low` 0 or `out_high` 3.3 while *other* outputs drive the digital node, and lets go when
+  there is none. A strong
   level pulls through `r_stl` or `r_sth`, 20 ohms, with at most `drive_low` or `drive_high`, 20 mA. A resistive one pulls through `r_low`
   or `r_high`, 10 kΩ, and an unknown one to both sides at once. High impedance lets go. `t_rise` and `t_fall`, 1 ns, are
   the times to turn these currents on and off.
-- `dir` takes a digital node for each channel: 0 leads to the analog side only, 1 to the digital side only, unknown to both. A
-  channel without such a node, or with `null`, works in both directions. `direction` 0 or 1 sets this for all channels and
+- `dir` takes a digital node for each channel: 0 leads to the analog side only, 1 to the digital side only, unknown to both. Without
+  this list, or with `null` in its place, every channel works in both directions. `direction` 0 or 1 sets this for all channels and
   `dir` has no effect then; 2 leaves it to `dir`.
 - `input_load` and `smooth` have no effect, with a warning.
 
@@ -402,7 +403,8 @@ R1 p1 p2 1m
 ```
 
 All strips take `er`, `h` and the thickness `t` of the metal. Its resistivity `rho` with the roughness `d`, and the loss tangent `tand` of the
-substrate give the losses, by Hammerstad and Jensen; `t=0` means a metal without losses. Lengths are in metres. These numbers choose the formulas:
+substrate give the losses, by Hammerstad and Jensen; `t=0` means a metal without losses. Lengths are in metres. With `disp=0` the
+effective permittivity must exceed 1.021, which excludes some foams: below it the published impedance has no value. These numbers choose the formulas:
 
 | Value | `model` of `mlin` | `disp` of `mlin` |
 | --- | --- | --- |
@@ -423,9 +425,13 @@ of `disp` leave the waves the same at every frequency, with a warning. `msopen` 
 | `.op`, `.dc` | A wire, or the resistance of the losses | A wire | Open |
 | `.ac`, `.sp`, `.noise`, `.hb` | The line, with its thermal noise | The strip at each frequency, with the thermal noise of its losses | The capacitance |
 | `.tran` | The line with its losses | A wire. With `tranmodel=1` a line without losses, with the values at the lowest frequencies. A warning says so | Open, with a warning |
-| `.pss`, `.pnoise` | Error, as for every line | As in `.tran`; an error with `tranmodel=1` | Open, with a warning |
+| `.pss` | Error, as for every line | As in `.tran`; an error with `tranmodel=1` | Open, with a warning |
+| `.pnoise` | Error | Error | Error |
 | `.disto`, `.sens ... ac` | The line at each frequency | The strip at each frequency | The capacitance |
 | `.pz` | Error, as for every line | Error | Error |
+
+In a closed loop of lines without losses, such as the ring of a branch-line coupler, nothing says how the direct current divides. `.tf` and `.sens`
+at rest are then an error, for `tline` and `cpline` `.hb` too, and `.pss` can be one. A resistor of 1 mΩ in the loop helps.
 
 ## Timing
 
