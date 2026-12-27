@@ -114,11 +114,15 @@ impl Elaborator {
                     for value in values {
                         let Value::Word(word) = value else { return self.bad_pull(command) };
                         self.check_supply(word)?;
+                        if request.supplies.contains(&word.text) {
+                            return self.given_twice(&word.text, word.span);
+                        }
                         request.supplies.push(word.text.clone());
                     }
                 }
                 _ => {
-                    let harmonic = name.strip_prefix("gamma").and_then(|text| text.parse().ok());
+                    let number = name.strip_prefix("gamma").filter(|text| !text.starts_with('0'));
+                    let harmonic = number.and_then(|text| text.parse().ok());
                     let Some(harmonic @ 2..) = harmonic else { return self.bad_pull(command) };
                     let value = self.reflection(scope, command, values)?;
                     request.at_harmonics.push((harmonic, value));

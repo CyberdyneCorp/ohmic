@@ -322,6 +322,11 @@ impl Elaborator {
         found
     }
 
+    pub(super) fn given_twice<T>(&mut self, name: &str, span: Span) -> Option<T> {
+        self.scopes.error(code::BAD_COMMAND, format!("`{name}` is given twice"), span);
+        None
+    }
+
     /// The settings that are given by name, each only once, with all their values.
     pub(super) fn named_lists<'a>(
         &mut self,
@@ -331,9 +336,7 @@ impl Elaborator {
         for &(key, values) in &flat.assigned {
             let name = key.name.text.as_str();
             if found.iter().any(|(earlier, _)| *earlier == name) {
-                let message = format!("`{name}` is given twice");
-                self.scopes.error(code::BAD_COMMAND, message, key.name.span);
-                return None;
+                return self.given_twice(name, key.name.span);
             }
             found.push((name, values));
         }

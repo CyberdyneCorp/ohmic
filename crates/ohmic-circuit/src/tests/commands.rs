@@ -516,6 +516,8 @@ fn a_load_pull_refuses_what_does_not_fit() {
         ("V2 polar 5 0 0.8 9 0 360 fund=1k gain=2", code::BAD_COMMAND, ".loadpull"),
         ("V2 polar 5 0 0.8 9 0 360 fund=1k gamma1=0", code::BAD_COMMAND, ".loadpull"),
         ("V2 polar 5 0 0.8 9 0 360 fund=1k gamma2=(1,2,3)", code::BAD_COMMAND, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k gamma2=1 gamma02=0", code::BAD_COMMAND, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k supply=(vdd,Vdd)", code::BAD_COMMAND, "Vdd"),
         ("Vdd polar 5 0 0.8 9 0 360 fund=1k", code::BAD_REFERENCE, "Vdd"),
         ("V2 R1 polar 5 0 0.8 9 0 360 fund=1k", code::BAD_REFERENCE, "R1"),
         ("V2 polar 5 0 0.8 9 0 360 fund=1k supply=V1", code::BAD_REFERENCE, "V1"),
