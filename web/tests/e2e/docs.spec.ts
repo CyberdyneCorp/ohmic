@@ -74,6 +74,24 @@ test("a circuit opens in the simulator, as written and as changed", async ({ pag
 /** Digits that do not compress, so that no address can hold them. */
 const LONG = `Long\n${Array.from({ length: 1500 }, (_, i) => `* ${Math.sin(i)}`).join("\n")}\nV1 a 0 1\nR1 a 0 7k\n.op`;
 
+test("a file beside a netlist can be changed, and goes along to the simulator", async ({ page }) => {
+  const check = await open(page, "docs/tutorial/verilog-ams/first-module/");
+  const file = page.locator("[data-file='resistor.va']");
+  await button(page, "Run").click();
+  await expect(circuit(page).getByRole("row", { name: /v\(out\)/ })).toContainText("3.000 V");
+  await file.getByRole("button", { name: "Change" }).click();
+  const field = file.getByRole("textbox", { name: "File resistor.va" });
+  await field.fill((await field.inputValue()).replace("V(p, n) / r", "V(p, n) / (2 * r)"));
+  await field.press("ControlOrMeta+Enter");
+  await expect(circuit(page).getByRole("row", { name: /v\(out\)/ })).toContainText("4.500 V");
+  await expectGoodPage(page);
+  await circuit(page).getByRole("link", { name: "Open in the simulator" }).click();
+  await expect(status(page)).toHaveText("Finished");
+  await show(page, "Netlist");
+  await expect(page.getByText("resistor.va").first()).toBeVisible();
+  check();
+});
+
 test("a circuit too long for an address opens too", async ({ page }) => {
   const check = await open(page, "docs/");
   await button(page, "Change").click();
@@ -115,9 +133,9 @@ test("every circuit of the tutorial runs, and those made to fail say why", async
   test.skip(isMobile, "the same scripts as on a large screen");
   test.setTimeout(240_000);
   const check = await open(page, "docs/tutorial/");
-  const links = page.locator("article ol a");
+  const links = page.locator("article ol li > a:first-child, article ol li > p > a:first-child");
   const lessons = await links.evaluateAll((all) => all.map((link) => (link as HTMLAnchorElement).href));
-  expect(lessons.length).toBe(16);
+  expect(lessons.length).toBe(34);
   const failed: string[] = [];
   for (const address of lessons) {
     await page.goto(address);
@@ -128,7 +146,7 @@ test("every circuit of the tutorial runs, and those made to fail say why", async
       if (status !== "Finished") failed.push(address.split("/").at(-2) ?? "");
     }
   }
-  expect(failed).toEqual(["trouble", "trouble", "trouble", "trouble", "other-netlists"]);
+  expect(failed).toEqual(["trouble", "trouble", "trouble", "trouble", "dialects", "first-module", "failing-models"]);
   check();
 });
 

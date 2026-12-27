@@ -10,14 +10,15 @@ import { picture } from "../../scripts/docs/drawings/picture";
 import { differences } from "../../scripts/docs/drawings/same";
 
 const folder = join(root, "docs/tutorial");
-const lessons = readdirSync(folder)
+const lessons = readdirSync(folder, { recursive: true })
+  .map(String)
   .filter((file) => file.endsWith(".md"))
   .map((file) => readFileSync(join(folder, file), "utf8"));
 
 /** The first netlist after the picture. */
 function netlistOf(file: string): string {
-  const text = lessons.find((text) => text.includes(`](${file}.svg)`)) ?? "";
-  const below = text.slice(text.indexOf(`](${file}.svg)`));
+  const text = lessons.find((text) => text.includes(`${file}.svg)`)) ?? "";
+  const below = text.slice(text.indexOf(`${file}.svg)`));
   return below.split(`\`\`\`${DECK}\n`)[1]?.split("```")[0] ?? "";
 }
 

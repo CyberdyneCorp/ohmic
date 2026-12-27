@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
 import { root } from "../../scripts/docs/address";
 import { readDecks } from "../../scripts/docs/claims";
+import { fileName, filesFor, readFiles } from "../../scripts/docs/files";
 import { codeHtml } from "../../scripts/docs/highlight";
 import { pageHtml } from "../../scripts/docs/layout";
-import { render } from "../../scripts/docs/markdown";
+import { render, runsHere } from "../../scripts/docs/markdown";
 import { codeBlocks } from "../../scripts/docs/programs";
 import { buildSite, listedLinks, type Site } from "../../scripts/docs/site";
 import { explainStatement } from "../editor/hover";
@@ -30,8 +31,21 @@ describe("the site", () => {
 
   test("every link leads somewhere, and every page is listed", () => {
     expect(site.problems).toEqual([]);
-    expect(site.parts.map(({ name }) => name)).toEqual(["Tutorial", "Guide", "Reference", "Library", "Project"]);
+    expect(site.parts.map(({ name }) => name)).toEqual([
+      ...["Learn SPICE", "The SPICE language", "Verilog-A and Verilog-AMS"],
+      ...["Guide", "Reference", "Library", "Project"],
+    ]);
     expect(new Set(site.pages.map(({ path }) => path)).size).toBe(site.pages.length);
+  });
+
+  test("each course of the tutorial has its lessons, in the order of its list", () => {
+    const [learn, language, verilog] = site.parts.map(({ pages }) => pages.map(({ path }) => path));
+    expect(learn?.slice(0, 2)).toEqual(["tutorial", "tutorial/first-circuit"]);
+    expect(learn?.at(-1)).toBe("tutorial/next-steps");
+    expect(language?.[0]).toBe("tutorial/spice-language/form");
+    expect(language).toHaveLength(6);
+    expect(verilog?.[0]).toBe("tutorial/verilog-ams/first-module");
+    expect(verilog).toHaveLength(6);
   });
 
   test("the main page links to pages and headings that exist", () => {
@@ -133,6 +147,17 @@ describe("Markdown", () => {
     expect(await decodeCircuit(packed)).toEqual({ kind: "netlist", netlist: { text: `${netlist}\n`, files: {} } });
   });
 
+  test("a netlist takes the files of its page along", async () => {
+    const file = "module r(a, b);\nendmodule\n";
+    const text = `# T\n\n\`\`\`verilog file=r.va\n${file}\`\`\`\n\n\`\`\`spice deck\nt\n.hdl "r.va"\n.op\n\`\`\`\n`;
+    const { html } = await render(text, nowhere);
+    document.body.innerHTML = html;
+    expect(document.querySelector("[data-file='r.va'] pre")?.textContent).toBe(file.trimEnd());
+    expect(document.querySelector<HTMLElement>("[data-circuit]")?.dataset["circuit"]).toBe("r.va");
+    const [, packed = ""] = /circuit=(.+)$/.exec(document.querySelector("a")?.getAttribute("href") ?? "") ?? [];
+    expect(await decodeCircuit(packed)).toMatchObject({ netlist: { files: { "r.va": file } } });
+  });
+
   test("a netlist that no link can hold stops the build", async () => {
     const noise = Array.from({ length: 3000 }, (_, i) => `* ${Math.sin(i)}`).join("\n");
     await expect(render(`# T\n\n\`\`\`spice deck\nLong\n${noise}\n\`\`\`\n`, nowhere)).rejects.toThrow("too long for a link: Long");
@@ -177,6 +202,30 @@ describe("Markdown", () => {
     expect(document.querySelector(".code-string")?.textContent).toBe('"x // <y>"');
     expect(document.querySelector(".code-comment")?.textContent).toBe("// it's");
     expect(() => codeHtml("", "cobol")).toThrow("cobol");
+  });
+});
+
+describe("files in the text", () => {
+  const files = { "a.va": "`include \"b.inc\"\n", "b.inc": "real x;\n", "xa.va": "", "c.lib": "* c\n" };
+
+  test("a block names its file, once", () => {
+    expect(fileName("verilog file=a.va")).toBe("a.va");
+    expect(fileName("verilog")).toBeNull();
+    expect(() => fileName("verilog file=../a.va")).toThrow("no name for a file");
+    const block = "```spice file=c.lib\n* c\n```\n";
+    expect(readFiles(`# T\n\n${block}`)).toEqual({ "c.lib": "* c\n" });
+    expect(() => readFiles(block + block)).toThrow("two files called c.lib");
+  });
+
+  test("a netlist gets the files it names, and those that they name", () => {
+    expect(Object.keys(filesFor('t\n.hdl "a.va"', files))).toEqual(["a.va", "b.inc"]);
+    expect(Object.keys(filesFor("t\n.include C.LIB", files))).toEqual(["c.lib"]);
+    expect(filesFor("t\n.op", files)).toEqual({});
+  });
+
+  test("a netlist whose module is not on the page needs the program", () => {
+    expect(runsHere('t\n.hdl "a.va"', files)).toBe(true);
+    expect(runsHere('t\n.hdl "d.va"', files)).toBe(false);
   });
 });
 
