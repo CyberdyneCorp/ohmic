@@ -703,8 +703,8 @@ pub enum StmtKind {
     /// Changes a variable. The value has its type.
     Assign(Target, ExprId),
     /// Adds a real value to the potential or flow of a branch. A contribution to the
-    /// one discards earlier contributions to the other. A branch with none has flow
-    /// zero.
+    /// one discards earlier contributions to the other. A branch with none
+    /// is open, or a short circuit if its flow is read.
     ///
     /// There is one exception, which published models rely on: a flow that is noise
     /// alone does nothing if the branch has a potential contribution. It would not

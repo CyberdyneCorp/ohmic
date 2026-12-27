@@ -515,6 +515,10 @@ module own(a);
     end
 endmodule";
     let found = problems(own, ".hdl own.va\n.model m own\nV1 a 0 1\nN1 a m\n.op");
+    let own = own.replace("n = n + 1", "n = 1 + 0 * $limit(V(a), \"mylim\", 1)");
+    let more = problems(&own, ".hdl own.va\n.model m own\nV1 a 0 1\nN1 a m\n.op");
+    let limit = "VA101 `$limit` knows no method `mylim`, so nothing is limited own.va:13:34";
+    assert_eq!(more[0], limit);
     let expected = [
         "VA101 `n` does not keep its value from one evaluation to the next own.va:13:13",
         "VA101 `final_step` never comes, so this has no effect own.va:15:11",

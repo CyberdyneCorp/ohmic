@@ -513,13 +513,20 @@ impl Checker<'_> {
     }
 
     /// The method of `$limit`, which gets so many more values.
-    fn limiting(&self, method: NodeId, count: usize) -> Checked<Limiting> {
+    fn limiting(&mut self, method: NodeId, count: usize) -> Checked<Limiting> {
         let node = self.tree.node(method);
         let (method, needed) = match node.kind {
             NodeKind::Text(text) => match self.names.text(text) {
                 "pnjlim" => (Limiting::Junction, 2),
                 "fetlim" => (Limiting::Gate, 1),
-                other => return Ok(Limiting::Any(Some(other.into()))),
+                other => {
+                    let message =
+                        format!("`$limit` knows no method `{other}`, so nothing is limited");
+                    let problem = Problem::warning(code::NO_EFFECT, node.place, message)
+                        .with_help("the methods are pnjlim, fetlim and functions of the model");
+                    warn(self.problems, problem);
+                    return Ok(Limiting::Any(Some(other.into())));
+                }
             },
             NodeKind::Name(name) => {
                 let word = Word { name, place: node.place };
