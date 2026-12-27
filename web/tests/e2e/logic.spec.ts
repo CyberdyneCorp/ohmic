@@ -1,7 +1,7 @@
 /** Gates and blocks with Verilog in the drawing. */
 
 import { expect, type Page, test } from "@playwright/test";
-import { expectGoodPage, lamp, netlist, open, openExample, readings, scope, show } from "./helpers";
+import { expectGoodPage, lamp, netlist, open, openExample, readings, run, scope, show } from "./helpers";
 
 const sheet = (page: Page) => page.getByRole("application", { name: "Drawing" });
 
@@ -48,6 +48,8 @@ test("a file of Verilog gives a block its pins and its name", async ({ page }) =
   await (await chooser).setFiles({ name: "gray code.v", mimeType: "text/plain", buffer: Buffer.from(text) });
   await expect(page.getByRole("textbox", { name: "File", exact: true })).toHaveValue("gray_code.v");
   await expect(page.getByRole("textbox", { name: "Module", exact: true })).toHaveValue("gray");
+  // It only runs by itself if the first run was quick, which a busy machine does not grant.
+  await run(page);
   await expect(lamp(page)).toHaveText(/^Finished in/);
   await show(page, "Netlist");
   await expect(page.getByRole("tab", { name: "gray_code.v" })).toBeVisible();
@@ -74,6 +76,8 @@ test("gates stay gates when the netlist becomes a drawing", async ({ page }) => 
   // Only boxes write the names of their pins.
   await expect(sheet(page).locator(".sch-part")).not.toHaveCount(0);
   await expect(sheet(page).locator(".sch-pin")).toHaveCount(0);
+  // It only runs by itself if the first run was quick, which a busy machine does not grant.
+  await run(page);
   await expect(lamp(page)).toHaveText(/^Finished in/);
   check();
 });
