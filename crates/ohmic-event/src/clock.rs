@@ -12,6 +12,10 @@ use crate::timing::Timing;
 /// A pulse shorter than this, in periods, is none.
 const SHORTEST_PULSE: f64 = 1e-9;
 
+/// More changes than the last three periods of a step can have: the output rises
+/// once in each, and each ends.
+const MOST_CHANGES: usize = 8;
+
 /// What counts the periods.
 #[derive(Clone, Debug)]
 pub(crate) enum Phase {
@@ -162,7 +166,9 @@ impl Clock {
         // Of a step that could not be cut only the last periods matter.
         self.held.period = self.held.period.max(way.phase[1].floor() - 2.0);
         let (mut share, mut edges) = (0.0, Vec::new());
-        while let Some((at, next)) = way.next(share, self.held) {
+        // Adding one to a very large number of periods does not change it.
+        for _ in 0..MOST_CHANGES {
+            let Some((at, next)) = way.next(share, self.held) else { break };
             if next.is_high != self.held.is_high {
                 edges.push(self.edge([start, end], at, next.is_high));
             }
@@ -212,6 +218,14 @@ mod tests {
             }
             assert!(found.len() >= expected.len() && found.len() <= expected.len() + 1);
         }
+    }
+
+    #[test]
+    fn a_frequency_beyond_the_accuracy_of_numbers_does_not_hang() {
+        let timing = Timing::same(0.01, false);
+        let mut clock = Clock::new(Phase::Steady(1e25), 0.0, Duty::Fixed(0.5), 0, timing);
+        clock.rest(&[]);
+        assert!(clock.accept(0.0, 1.0, &[]).len() <= MOST_CHANGES);
     }
 
     /// The duty grows by a tenth per period, so that the output rises where the
