@@ -57,3 +57,14 @@ test("messages lead to their place", async () => {
   button?.click();
   expect(places).toEqual([place]);
 });
+
+test("what a model wrote stands among the notes", async () => {
+  const panel = new Readings(() => []);
+  const result = await loadFixture("rc-step");
+  const points = result.points.map((point) => ({
+    ...point,
+    analyses: point.analyses.map((analysis) => ({ ...analysis, texts: ["too warm"] })),
+  }));
+  panel.show({ ...result, points });
+  expect(panel.element.querySelector(".readings-messages")?.textContent).toBe("too warm");
+});

@@ -69,3 +69,12 @@ test("damaged drafts are left out", () => {
   storage.value = "{";
   expect(new Drafts(storage as unknown as Storage).list()).toEqual([]);
 });
+
+test("a model in Verilog-A is a file of its own kind", () => {
+  const text = 't\n.hdl "models/res.va"\nN1 a 0 m\n.model m res\n';
+  const model = "module res(p, n);\n.include never.lib\nendmodule\n";
+  expect(missingFiles({ text, files: {} })).toEqual(["models/res.va"]);
+  const next = placeFiles([{ name: "res.va", text: model }], { text, files: {} });
+  expect(next.files).toEqual({ "models/res.va": model });
+  expect(missingFiles(next)).toEqual([]);
+});

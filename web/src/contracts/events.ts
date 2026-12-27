@@ -57,6 +57,8 @@ export type SimulationEvent =
       measurements: Measurement[];
       fourier: FourierResult[];
       diagnostics: Diagnostic[];
+      /** What models in Verilog-A wrote, as with `$strobe`. */
+      texts: string[];
       error: string | null;
     }
   | { type: "finished"; diagnostics: Diagnostic[] };

@@ -65,7 +65,7 @@ const SOURCES = new Set([...SOURCE_WORDS, ...WAVEFORMS].map(([name]) => name).co
 const CONSTANT_NAMES = new Set(CONSTANTS.map(([name]) => name).concat("time"));
 const DEFINING = new Set([".param", ".params", ".parameters", ".csparam", ".func"]);
 const CONDITIONS = new Set([".if", ".elseif"]);
-const FILES = new Set([".include", ".inc", ".incl", ".lib", ".endl", ".osdi", ".pre_osdi"]);
+const FILES = new Set([".include", ".inc", ".incl", ".lib", ".endl", ".hdl"]);
 /** Voltages and currents, and parts of them. */
 const SIGNAL = /^[vi](m|db|p|r|i)?$/;
 const COMMAND_WORDS = new Set(

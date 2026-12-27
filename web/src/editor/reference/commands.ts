@@ -161,6 +161,12 @@ const FILES: Row[] = [
     "Inserts the part of a file between .lib section and .endl.",
     ".lib ${file} ${section}",
   ],
+  [
+    "hdl",
+    ".hdl file [define=NAME=value ...]",
+    "Reads models in Verilog-A for N elements. In the simulator of the page the file must be one of the tabs.",
+    ".hdl ${file}",
+  ],
   ["endl", ".endl [section]", "Ends a library section.", ".endl"],
   ["end", ".end", "Ends the netlist. Later statements are not read.", ".end"],
 ];
@@ -208,12 +214,6 @@ export const ELSEWHERE: readonly CommandReference[] = (
     ["del", ".del lib file section", "HSPICE: takes back a .lib of the netlist, inside .alter.", ""],
     ["control", ".control ... .endc", "A script. Only the command line program runs scripts, not this page.", ""],
     ["endc", ".endc", "Ends a .control script.", ""],
-    [
-      "osdi pre_osdi",
-      ".osdi file ...",
-      "Loads compiled Verilog-A models. This needs the command line program.",
-      "",
-    ],
   ] satisfies Row[]
 ).map(([names = "", syntax = "", summary = "", template = ""]) => {
   const [name = "", ...aliases] = names.split(" ");

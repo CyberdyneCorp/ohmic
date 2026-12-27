@@ -27,7 +27,7 @@ import type { NetlistDocument } from "../contracts";
 import { h } from "../dom";
 import { completionSource } from "./completion";
 import { type Explanation, explainAt } from "./hover";
-import { netlistLanguage } from "./language";
+import { languageOf } from "./language";
 
 /** Buttons of the page start with a capital. */
 const PHRASES = {
@@ -76,7 +76,7 @@ export function setup({ file, document, signals, run }: SetupOptions): Extension
       ]),
     ),
     lineNumbers(),
-    netlistLanguage(file === null),
+    languageOf(file),
     history(),
     drawSelection(),
     dropCursor(),

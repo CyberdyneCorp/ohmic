@@ -98,7 +98,10 @@ const TOGETHER: Record<string, Together[]> = {
   ...{ vdmos: POWER_MOSFET, vdmosn: POWER_MOSFET, vdmosp: POWER_MOSFET },
   ...{ nmos: MOSFET, pmos: MOSFET, d: DIODE, npn: BIPOLAR, pnp: BIPOLAR },
 };
-const FILES = { "x.txt": "0 0s\n" };
+const PART = `\`include "disciplines.vams"
+module part(p, n); inout p, n; electrical p, n; analog I(p, n) <+ V(p, n); endmodule
+`;
+const FILES = { "x.txt": "0 0s\n", "part.va": PART };
 
 describe("model parameters", () => {
   const cases = MODELS.flatMap(({ types, levels = [""], parameters }) => {
@@ -132,8 +135,9 @@ test.each(ELEMENTS.filter(({ parameters }) => parameters.length > 0))(
       z: "Z2 a 0 0 x",
       m: "M2 a a 0 0 x",
       ...{ t: "T2 a 0 b 0 z0=50 td=1n", o: "O2 a 0 b 0 x", u: "U2 a b 0 x l=1" },
+      n: ".hdl part.va\nN2 a 0 x",
     };
-    const type = { d: "d", q: "npn", j: "njf", z: "nmf", m: "nmos", o: "ltra(r=1 c=1p len=1)", u: "urc" }[letter];
+    const type = { d: "d", q: "npn", j: "njf", z: "nmf", m: "nmos", o: "ltra(r=1 c=1p len=1)", u: "urc", n: "part" }[letter];
     const model = type ? [`.model x ${type}`] : [];
     const said = (text: string) => messages(...BIAS, "R3 b 0 1", `${cards[letter]} ${text}`, ...model);
     expect(said("bogus=1")).toMatch(UNKNOWN);

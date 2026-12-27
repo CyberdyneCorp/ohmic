@@ -72,9 +72,10 @@ test("the status follows from the events", () => {
   invalid.add({ ...loaded, runnable: false } as SimulationEvent);
   expect(invalid.finish().status).toBe("invalid");
   const failed = new ResultBuilder(1);
-  const end = { point: 0, analysis: 0, measurements: [], fourier: [], diagnostics: [] };
+  const end = { point: 0, analysis: 0, measurements: [], fourier: [], diagnostics: [], texts: ["1 V"] };
   for (const event of [loaded, point(0)]) failed.add(event);
   failed.add({ type: "analysis-end", ...end, error: "no convergence" });
   expect(failed.finish().status).toBe("failed");
   expect(failed.finish("stopped").status).toBe("failed");
+  expect(failed.snapshot().points[0]?.analyses[0]?.texts).toEqual(["1 V"]);
 });

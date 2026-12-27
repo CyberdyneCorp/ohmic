@@ -266,6 +266,16 @@ const ROWS: Row[] = [
     "d_buffer d_inverter d_and d_nand d_or d_nor d_xor d_xnor d_tristate d_dff d_dlatch d_source adc_bridge dac_bridge gain summer limit s_xfer",
     "",
   ],
+  [
+    "n",
+    "Verilog-A model",
+    "N1 nodes model [name=value ...]",
+    "A device whose model is written in Verilog-A, in a file that .hdl reads. Its parameters are those of the module.",
+    "N${1} ${a} ${b} ${model}",
+    null,
+    "",
+    "m temp dtemp",
+  ],
 ];
 
 const list = (text: string) => text.split(" ").filter(Boolean);
@@ -278,19 +288,7 @@ export const ELEMENTS: readonly ElementReference[] = ROWS.map(
   }),
 );
 
-/** What Ohmic knows but this page cannot do. Completion does not offer it. */
-export const COMPILED_ELEMENT: ElementReference = {
-  letter: "n",
-  title: "Compiled Verilog-A model",
-  syntax: "N1 nodes model [name=value ...]",
-  summary: "A device from a file that .osdi loads. Only a build of the command line program with the feature osdi can.",
-  template: "",
-  nodes: null,
-  models: [],
-  parameters: [],
-};
-
-const BY_LETTER = new Map([...ELEMENTS, COMPILED_ELEMENT].map((element) => [element.letter, element]));
+const BY_LETTER = new Map(ELEMENTS.map((element) => [element.letter, element]));
 
 /** Finds an element by its name, such as `R1`. */
 export function findElement(name: string): ElementReference | undefined {

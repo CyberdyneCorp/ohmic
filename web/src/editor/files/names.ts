@@ -1,7 +1,8 @@
-/** Names of files that `.include` and `.lib` can use. */
+/** Names of files that `.include`, `.hdl` and `.lib` can use. */
 
 import type { NetlistDocument } from "../../contracts";
 import { readLines, words } from "../language/lines";
+import { isVerilog } from "../language/verilog";
 
 /** What the simulator calls the netlist itself. */
 const RESERVED = "netlist.cir";
@@ -22,7 +23,9 @@ export function nameProblem(name: string, taken: string[]): string | null {
 export function missingFiles({ text, files }: NetlistDocument): string[] {
   const sources: [string, boolean][] = [
     [text, true],
-    ...Object.values(files).map((content): [string, boolean] => [content, false]),
+    ...Object.entries(files)
+      .filter(([name]) => !isVerilog(name))
+      .map(([, content]): [string, boolean] => [content, false]),
   ];
   const wanted = sources.flatMap(([content, hasTitle]) => includedNames(content, hasTitle));
   return [...new Set(wanted)].filter((name) => !Object.hasOwn(files, name));
@@ -30,7 +33,7 @@ export function missingFiles({ text, files }: NetlistDocument): string[] {
 
 function includedNames(text: string, hasTitle: boolean): string[] {
   return readLines(text, hasTitle).statements.flatMap(({ keyword, text }) => {
-    const least = { ".include": 2, ".inc": 2, ".incl": 2, ".lib": 3 }[keyword];
+    const least = { ".include": 2, ".inc": 2, ".incl": 2, ".hdl": 2, ".lib": 3 }[keyword];
     // `words` gives names in lower case, but the case of a file matters.
     const parts = words(text).filter(({ kind }) => kind !== "symbol");
     const path = parts[1];

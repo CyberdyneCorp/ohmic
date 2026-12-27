@@ -88,3 +88,11 @@ describe("completion", () => {
     }
   });
 });
+
+test("a file in Verilog-A is not read as a netlist", () => {
+  const files = { "res.va": "module res(p, n);\nR1 never 0 1\n.model wrong npn\nendmodule\n" };
+  expect(at(".hdl |", files).labels).toEqual(["res.va"]);
+  expect(at("Q1 a b c |", files).labels).toEqual(["qn"]);
+  expect(at("R1 |", files).labels).not.toContain("never");
+  expect(suggest({ document: { text: HEAD, files }, file: "res.va", position: 3, signals: [] })).toBeNull();
+});

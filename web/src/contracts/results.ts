@@ -147,6 +147,8 @@ export interface FourierResult {
 export interface AnalysisResult {
   measurements: Measurement[];
   fourier: FourierResult[];
+  /** What models in Verilog-A wrote, as with `$strobe`. */
+  texts: string[];
   /** Why it stopped early. What it had computed until then is kept. */
   error: string | null;
 }

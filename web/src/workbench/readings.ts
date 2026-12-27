@@ -67,7 +67,7 @@ export class Readings {
     this.#meter.value = result.progress.fraction;
     if (result.status === "running") return;
     this.showMessages(result.diagnostics);
-    this.#messages.append(...failures(result));
+    this.#messages.append(...failures(result), ...texts(result));
     const tables = readings(result);
     this.#values.replaceChildren(...tables.map(tableElement));
     this.#offer(exportsOf(result, tables));
@@ -97,6 +97,10 @@ export class Readings {
     return item;
   }
 }
+
+/** What models in Verilog-A wrote. */
+const texts = ({ points }: SimulationResult): HTMLElement[] =>
+  points.flatMap(({ analyses }) => analyses.flatMap(({ texts }) => texts.map((text) => h("li", {}, text))));
 
 function failures({ points, analyses }: SimulationResult): HTMLElement[] {
   const line = (label: string, error: string | null) =>
