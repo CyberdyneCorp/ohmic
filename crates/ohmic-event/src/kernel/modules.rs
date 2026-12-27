@@ -181,10 +181,12 @@ impl Kernel {
         }
     }
 
-    /// The state of a node if `driver` were not there.
+    /// The state of a node if `driver` were not there. Nothing is heard from a node
+    /// without another one.
     fn without(&self, node: usize, driver: usize) -> State {
         let others = |id: &usize| *id != driver;
         match self.nodes[node].group {
+            None if !self.nodes[node].drivers.iter().any(others) => State::FLOATING,
             None => self.resolved_from(node, others),
             Some((group, _)) => {
                 let states = self.resolved_group_from(group, others);

@@ -379,6 +379,21 @@ C1 a 0 1p
     assert!(end.abs() < 1e-3, "{end}");
 }
 
+/// The values of ngspice 47: a digital node that others only read does not pull the
+/// analog node, whatever level the bridge finds there.
+#[test]
+fn a_two_way_bridge_does_not_hear_itself() {
+    for (level, inverted) in [(0.0, 1.0), (0.5, 0.5), (3.3, 0.0)] {
+        let text = format!(
+            "{TWO_WAYS}V1 s 0 {level}\nR1 s a 100k\nAi d e inv\n.model inv d_inverter()\n\
+             .op\n.tran 1n 20n\n.end\n"
+        );
+        let table = run(&text);
+        assert_close(column(&table, "v(a)")[0], level, 1e-6);
+        assert_close(column(&table, "v(e)")[0], inverted, 1e-9);
+    }
+}
+
 /// Two bridges on one digital node carry a level from one analog side to the other
 /// and do not hold it by themselves at the operating point.
 #[test]
