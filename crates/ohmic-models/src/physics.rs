@@ -82,6 +82,13 @@ impl Heating {
         nominal * factor(self.actual) / factor(self.nominal)
     }
 
+    /// Zero-bias capacitance at the device temperature by the law of `PSpice`, which
+    /// is relative to the nominal temperature.
+    pub fn capacitance_from_nominal(self, nominal: f64, potential: f64, grading: f64) -> f64 {
+        let shift = 1.0 - self.potential(potential) / potential;
+        nominal * (1.0 + grading * (EXPANSION * self.rise() + shift))
+    }
+
     /// Logarithm of the growth of a saturation current with activation energy
     /// `eg` and temperature exponent `xti`, for an emission coefficient of 1.
     pub fn saturation_log(self, eg: f64, xti: f64) -> f64 {

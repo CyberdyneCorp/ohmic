@@ -236,7 +236,7 @@ impl Parker {
 
 /// The gate charge of a card, which may leave no choice.
 fn gate_model(card: &ParkerCard, options: &Options) -> GateChargeModel {
-    if card.conserves { GateChargeModel::Conserving } else { options.gate_charge }
+    if card.is_gallium { GateChargeModel::Conserving } else { options.gate_charge }
 }
 
 impl DeviceModel for Parker {

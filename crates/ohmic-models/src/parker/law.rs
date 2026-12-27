@@ -92,9 +92,9 @@ pub(crate) struct ParkerCard {
     /// `rg`, which only `gasfet` has.
     gate_resistance: f64,
     warming: Warming,
-    /// Whether the two parts of the gate charge follow from the voltages, whatever
-    /// the options say.
-    pub(super) conserves: bool,
+    /// Whether the card is one of `PSpice`. Then the two parts of the gate charge
+    /// follow from the voltages, whatever the options say.
+    pub(super) is_gallium: bool,
     tnom: Option<f64>,
     pub(super) flicker: f64,
     pub(super) flicker_exponent: f64,
@@ -199,7 +199,7 @@ impl ParkerCard {
             source_resistance: r.magnitude(&["rs"], 0.0)?,
             gate_resistance,
             warming,
-            conserves: is_gallium,
+            is_gallium,
             tnom: r.number(&["tnom"])?.map(|celsius| celsius + CELSIUS),
             flicker: r.magnitude(&["kf"], 0.0)?,
             flicker_exponent: r.or(&["af"], 1.0)?,
@@ -263,7 +263,9 @@ impl ParkerCard {
         height: f64,
         size: f64,
     ) -> ModifiedLayer {
-        let capacitance = |zero: f64| heating.capacitance(zero, self.potential, GRADING) * size;
+        let hot =
+            if self.is_gallium { Heating::capacitance_from_nominal } else { Heating::capacitance };
+        let capacitance = |zero: f64| hot(heating, zero, self.potential, GRADING) * size;
         let xi = self.channel.saturation[0];
         ModifiedLayer {
             source: Depletion::new(

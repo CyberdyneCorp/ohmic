@@ -7,9 +7,7 @@ use super::law::{Channel, GasfetLaw, GateLaw};
 use crate::junction::Depletion;
 use crate::mesfet::StatzLayer;
 use crate::params::{Reader, check_kind, device_error};
-use crate::physics::{
-    CELSIUS, EXPANSION, Heating, critical_voltage, require_potential, thermal_voltage,
-};
+use crate::physics::{CELSIUS, Heating, critical_voltage, require_potential, thermal_voltage};
 
 /// The type of the model card.
 pub(crate) const KIND: &str = "gasfet";
@@ -307,10 +305,8 @@ impl GasfetCard {
             let factors = [1.0 + source_heat * rise, 1.0 + drain_heat * rise];
             (self.potential + shift, factors, gate.largest + shift)
         } else {
-            let potential = heating.potential(self.potential);
-            let shift = 1.0 - potential / self.potential;
-            let factor = 1.0 + gate.grading * (EXPANSION * rise + shift);
-            (potential, [factor; 2], gate.largest)
+            let factor = heating.capacitance_from_nominal(1.0, self.potential, gate.grading);
+            (heating.potential(self.potential), [factor; 2], gate.largest)
         };
         let potential = require_potential(name, "the gate potential", potential)?;
         let [source, drain] = [gate.source * factors[0] * size, gate.drain * factors[1] * size];

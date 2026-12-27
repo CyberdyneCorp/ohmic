@@ -156,6 +156,17 @@ fn a_hot_transistor_follows_the_guide() {
     let (circuit, at) = at_work(4.0, -9.0, "", "level=5 cgd=1p cgdtce=2m", 127.0);
     assert_close(circuit.query(&at, "b1", "cgd").unwrap() * 1e12, 1.2, 1e-2);
 
+    // The capacitances of level 4 change from `tnom` on, whatever that is. Without
+    // `cgs` the charge of the drain side is half of `cgd` at 0 V.
+    let gap = |kelvin: f64| 1.16 - 7.02e-4 * kelvin * kelvin / (kelvin + 1108.0);
+    let (cold, warm) = (373.15, 400.15);
+    let ratio = warm / cold;
+    let potential =
+        ratio * (0.9 - gap(cold)) + gap(warm) - 3.0 * THERMAL * warm / 300.15 * ratio.ln();
+    let factor = 1.0 + 0.5 * (4e-4 * (warm - cold) + 1.0 - potential / 0.9);
+    let (circuit, at) = at_work(0.0, -1.0, "", "level=4 vbi=0.9 cgd=2p tnom=100", 127.0);
+    assert_close(circuit.query(&at, "b1", "cgd").unwrap() * 1e12, factor, 1e-6);
+
     let forward = |celsius| {
         let (circuit, at) = at_work(0.0, 0.4, "", "n=1.2 eg=1.4 xti=2", celsius);
         circuit.query(&at, "b1", "igs").unwrap() - 0.4e-12
