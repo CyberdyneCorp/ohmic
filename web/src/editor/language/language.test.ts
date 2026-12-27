@@ -203,6 +203,17 @@ describe("symbols", () => {
     expect([...(symbols.scopes[0]?.nodes ?? [])]).toEqual(["a", "b", "y", "en", "clk", "out", "d"]);
   });
 
+  test("contents and files of digital devices name no nodes", () => {
+    const text = [
+      ...["t", "U1 ROM(1,2) p g en a q1 q0 t io DATA=X$ 1 2", "+ 3 $", "U2 PLXORC(1,1) p g a y t io FILE=\"f.jed\""],
+      ...["U3 FSTIM(2) p g c1 c2 io FILE=\"f.stm\" SIGNAMES= x1 x2", "U4 DAC(1) p g out ref 0 q0 t io"],
+      ...["U5 NBTG p g en s d t io", ".end"],
+    ].join("\n");
+    const symbols = findSymbols(text, true);
+    const expected = ["en", "a", "q1", "q0", "y", "c1", "c2", "out", "ref", "0", "s", "d"];
+    expect([...(symbols.scopes[0]?.nodes ?? [])]).toEqual(expected);
+  });
+
   test("a subcircuit has names of its own", () => {
     const [inner] = scopesAt(symbols, text.indexOf("mid"));
     expect(inner?.subcircuit).toEqual({ name: "amp", ports: ["in", "out"], parameters: ["gain"] });

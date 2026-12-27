@@ -401,6 +401,39 @@ fn arrays_agree_with_gates() {
     }
 }
 
+/// Every word of four inputs through arrays with three gates each. The levels were
+/// recorded with ngspice 47, where `d_and` and the like with the same inputs, some
+/// inverted, stand for the arrays.
+#[test]
+fn arrays_agree_with_ngspice() {
+    const NGSPICE: [(&str, [&str; 3]); 6] = [
+        ("PLANDC", ["0000000011110000", "0100010000000000", "0000000000000010"]),
+        ("PLNANDC", ["1111111100001111", "1011101111111111", "1111111111111101"]),
+        ("PLORC", ["1111000011111111", "1111111111011101", "1011111111111111"]),
+        ("PLNORC", ["0000111100000000", "0000000000100010", "0100000000000000"]),
+        ("PLXORC", ["1111000000001111", "0110011010011001", "1001011001101001"]),
+        ("PLNXORC", ["0000111111110000", "1001100101100110", "0110100110010110"]),
+    ];
+    let words: Vec<String> = (0..16).map(|word| format!("{word:04b}")).collect();
+    let mut deck = format!("{MODELS}{}", stimulus(&names("a", 4), 20, &words));
+    for (kind, _) in NGSPICE {
+        let _ = writeln!(
+            deck,
+            "U{kind} {kind}(4, 3) $G_DPWR $G_DGND a3 a2 a1 a0 {kind}0 {kind}1 {kind}2 pld io\n\
+             + DATA=B$ 10010000 01000110 10101001 $"
+        );
+    }
+    let table = run(&format!("{deck}.tran 100n 320n"));
+    for (kind, outputs) in NGSPICE {
+        for (output, expected) in outputs.iter().enumerate() {
+            let node = [format!("{}{output}", kind.to_lowercase())];
+            let found: String =
+                (0..16).map(|word| levels(&table, &node, f64::from(word) * 20.0 + 15.0)).collect();
+            assert_eq!(found, *expected, "{kind} {output}");
+        }
+    }
+}
+
 /// With nothing connected a gate has the value of no inputs.
 #[test]
 fn an_array_can_be_empty() {

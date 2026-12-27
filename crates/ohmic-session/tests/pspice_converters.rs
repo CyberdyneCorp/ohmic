@@ -236,3 +236,30 @@ fn converters_need_analog_and_digital_nodes() {
         [105.0, 120.0, 150.0].iter().map(|time| at(&table, "v(stat)", *time)).collect();
     assert!(times[0] < 0.1 && times[1] > 4.5 && times[2] < 0.1, "{times:?}");
 }
+
+/// A sine beyond both ends of the range. The numbers and the flags were recorded with
+/// ngspice 47 from `floor(v(in)/5*64 + 0.5)`, limited to 0 and 63, at the edges.
+#[test]
+fn codes_agree_with_ngspice() {
+    const CODES: [u32; 40] = [
+        34, 41, 48, 54, 59, 63, 63, 63, 63, 63, 63, 62, 57, 52, 45, 38, 31, 24, 17, 11, 5, 1, 0, 0,
+        0, 0, 0, 1, 6, 11, 18, 25, 32, 39, 46, 52, 58, 63, 63, 63,
+    ];
+    const OVER: &str = "0000011111100000000000111110000000000011";
+    let table = run(&format!(
+        "{MODELS}Vin in 0 sin(2.5 2.9 310k)\nVref ref 0 5\n.model fast uadc(tpsdty=5n)\n\
+         U1 ADC(6) $G_DPWR $G_DGND in ref 0 conv $D_NC over b5 b4 b3 b2 b1 b0 fast io\n\
+         U2 STIM(1, 1) $G_DPWR $G_DGND conv io 0 0 REPEAT FOREVER +25n 1 +75n 0 ENDREPEAT\n\
+         .tran 1n 4u 0 1n"
+    ));
+    let level = |name: &str, time: f64| {
+        let times = column(&table, "time");
+        column(&table, name)[times.partition_point(|&other| other <= time * NS) - 1]
+    };
+    for (index, (expected, over)) in CODES.into_iter().zip(OVER.chars()).enumerate() {
+        let time = 100.0 * index as f64 + 40.0;
+        let code: f64 =
+            (0..6).map(|bit| level(&format!("v(b{bit})"), time) * f64::from(1 << bit)).sum();
+        assert_eq!((code, level("v(over)", time) == 1.0), (f64::from(expected), over == '1'));
+    }
+}

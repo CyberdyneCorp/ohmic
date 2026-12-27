@@ -116,6 +116,10 @@ fn examples_give_the_results_they_state() {
         ("mixed_oscillator", "halved", 292.1691e-9, 2e-4),
         ("dialects/pspice_counter", "width", 104e-9, 5e-4),
         ("dialects/pspice_counter", "mean", 1.3, 5e-4),
+        ("dialects/pspice_waveform", "period", 10e-6, 1e-4),
+        ("dialects/pspice_waveform", "swing", 4.6875, 1e-4),
+        ("dialects/pspice_waveform", "mean", 2.5, 1e-3),
+        ("dialects/pspice_waveform", "wave", 4.49, 5e-3),
         // Transient analyses of ngspice 47 until the circuits have settled:
         // 10.5390 V, 1.32377 V, 11.2095 MHz, 4.47294 V and 3.95126 V.
         ("periodic/slow_bias", "swing", 10.539, 1e-4),

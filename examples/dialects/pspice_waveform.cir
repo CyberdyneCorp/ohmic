@@ -1,0 +1,70 @@
+Sine from a table: a ROM and a DAC of PSpice behind a counter
+* A clock of 3.2 MHz drives a counter of five bits. It is the address of a ROM with
+* one period of a sine in 32 words, 128 + 120 sin(2 pi k / 32), and a converter
+* makes a voltage of each word. R1 C1 and R2 C2 smooth the steps.
+*
+*   period  10 us = 32 / 3.2 MHz
+*   swing   4.6875 V = 5 V * (248 - 8) / 256 at the converter
+*   mean    2.5 V = 5 V * 128 / 256
+* The filter leaves 88 % of the sine of 100 kHz: a corner of 1 / (2 pi 100 ohm 3.3 nF)
+* and one of 1 / (2 pi 10 kohm 33 pF), both at 482 kHz, with nearly no load of the
+* second one on the first take 1 + (100/482)^2 = 1.043 each, and the steps 0.2 %.
+*   wave    4.49 V = 4.6875 V * 0.998 / 1.043, and a little more for what is
+*           left of the steps
+* ngspice knows neither ROM nor DAC, so it cannot run this deck.
+.options dialect=pspice
+
+UCLK STIM(1,1) $G_DPWR $G_DGND  clk  IO_CMOS
++ 0s 0
++ REPEAT FOREVER
++   +156.25ns 1
++   +156.25ns 0
++ ENDREPEAT
+UCLR STIM(1,1) $G_DPWR $G_DGND  clear  IO_CMOS  0s 0  20ns 1
+
+* The next state of the counter, and its flip-flops
+UNEXT LOGICEXP(5,5) $G_DPWR $G_DGND
++ a4 a3 a2 a1 a0  n4 n3 n2 n1 n0
++ T_GATE IO_CMOS
++ LOGIC:
++   n0 = { ~a0 }
++   n1 = { a1 ^ a0 }
++   n2 = { a2 ^ (a1 & a0) }
++   c3 = { a2 & a1 & a0 }
++   n3 = { a3 ^ c3 }
++   n4 = { a4 ^ (a3 & c3) }
+UCNT DFF(5) $G_DPWR $G_DGND  $D_HI clear clk
++ n4 n3 n2 n1 n0  a4 a3 a2 a1 a0  $D_NC $D_NC $D_NC $D_NC $D_NC
++ T_FF IO_CMOS
+
+* The data are words of eight bits, the highest bit first
+UROM ROM(5,8) $G_DPWR $G_DGND  $D_HI
++ a4 a3 a2 a1 a0  d7 d6 d5 d4 d3 d2 d1 d0
++ T_ROM IO_CMOS
++ DATA=X$
++   80 97 AE C3 D5 E4 EF F6   ; 0 to 7
++   F8 F6 EF E4 D5 C3 AE 97   ; 8 to 15
++   80 69 52 3D 2B 1C 11 0A   ; 16 to 23
++   08 0A 11 1C 2B 3D 52 69   ; 24 to 31
++ $
+
+UDAC DAC(8) $G_DPWR $G_DGND  steps ref 0  d7 d6 d5 d4 d3 d2 d1 d0  T_DAC IO_CMOS
+VREF ref 0 5
+R1 steps mid 100
+C1 mid 0 3.3n
+R2 mid out 10k
+C2 out 0 33p
+
+.model T_GATE  UGATE(TPLHTY=5n TPHLTY=5n)
+.model T_FF    UEFF(TPCLKQLHTY=10n TPCLKQHLTY=10n TPPCQHLTY=12n)
+.model T_ROM   UROM(TPADHTY=30n TPADLTY=30n)
+.model T_DAC   UDAC(TSWTY=20n)
+.model IO_CMOS UIO(DRVH=50 DRVL=50)
+
+.tran 20n 40u
+.print tran v(clk) v(a4) v(d7) v(steps) v(out)
+.meas tran period TRIG V(steps) VAL=2.45 RISE=2 TARG V(steps) VAL=2.45 RISE=3
+.meas tran swing PP V(steps) FROM=10u TO=40u
+.meas tran mean AVG V(out) FROM=20u TO=40u
+.meas tran wave PP V(out) FROM=20u TO=40u
+.end
