@@ -6,7 +6,7 @@ import { isLogic } from "../model/logic";
 import type { Circuit } from "../model/netlist";
 import { parseNumber, valueOf } from "../model/values";
 
-/** By the name of the node. Parts at one node have the same levels, or the simulator refuses them. */
+/** By the name of the node. Where parts with other levels meet, those of the last one count. */
 export function levelsOf({ document, nodes }: Circuit): Map<string, readonly [low: number, high: number]> {
   const levels = new Map<string, readonly [number, number]>();
   for (const component of document.components) {
