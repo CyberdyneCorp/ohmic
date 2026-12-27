@@ -106,7 +106,7 @@ for (const name of ["atod", "dtoa"]) for (const at of [1, 2, 3, 4]) VALUES[`${na
 ["0", "1", "x", "r", "f", "z"].forEach((state, at) => (VALUES[`s${at}name`] = state));
 Object.assign(VALUES, {
   ...{ "txl gd": "1e-15", "cpl gd": "1e-15 0 1e-15", narrow: "1n", short: "1n" },
-  ...{ digpower: "part", sxname: "x", "d_lut table_values": '"0111"', "memristor rmax": "20k" },
+  ...{ digpower: "part", sxname: "x", "d_lut table_values": '"0111"', signals: '"d[1]"', "memristor rmax": "20k" },
   ...{ "summer in_gain": "[1 1]", "summer in_offset": "[0 0]", "mult in_gain": "[1 1]", "mult in_offset": "[0 0]" },
   ...{ h_array: "[0 1]", b_array: "[0 1]", file: '"wave.txt"', "xfer file": '"response.txt"' },
   ...{ "table2d file": '"grid.txt"', "table3d file": '"cube.txt"' },
@@ -154,6 +154,7 @@ const TOGETHER: Record<string, Together[]> = {
   ],
   core: [[["in_low", "in_high", "hyst", "out_lower_limit", "out_upper_limit"], ["mode=2"]]],
   xfer: [[["file"], []]],
+  d_source: [[["signals"], ["input_file=bits.vcd"]]],
   seegen: [[["scaling", "scdelay"], ["scaling=[1]", "scdelay=[1n]"]]],
   ...{ int: LIMITS, d_dt: LIMITS, c: SIZE, cap: SIZE },
   delay: [[["delmin", "delmax"], ["has_delay_cnt=true"]]],
@@ -163,7 +164,9 @@ const TOGETHER: Record<string, Together[]> = {
 const PART = `\`include "disciplines.vams"
 module part(p, n); inout p, n; electrical p, n; analog I(p, n) <+ V(p, n); endmodule
 `;
+const DUMP = "$timescale 1 ns $end\n$var wire 2 ! d $end\n$enddefinitions $end\n#0\nb0 !\n#5\nb10 !\n";
 const FILES = {
+  "bits.vcd": DUMP,
   "part.va": PART,
   "gate.v": "module gate(input a, output y); assign y = ~a; endmodule\n",
   ...{ "x.txt": "0 0s\n", "states.txt": "0 0s 0 -> 0\n 1 -> 0\n", "wave.txt": "0 0\n1 1\n", "response.txt": "1 1 0\n" },
