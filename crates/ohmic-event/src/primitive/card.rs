@@ -25,7 +25,7 @@ pub(crate) struct Rules<'a> {
 
 impl Rules<'_> {
     /// Fills in the values that are missing and picks one.
-    fn pick(&self, [minimum, typical, maximum]: [Option<f64>; 3]) -> f64 {
+    pub(crate) fn pick(&self, [minimum, typical, maximum]: [Option<f64>; 3]) -> f64 {
         let (low, high) = (self.options.minimum_scale, self.options.maximum_scale);
         let typical = typical.unwrap_or(match (minimum, maximum) {
             (Some(minimum), Some(maximum)) => f64::midpoint(minimum, maximum),
@@ -79,6 +79,11 @@ fn switching(raw: [f64; 6], load: Load, narrowest: Option<f64>) -> Switching {
 fn plain(rise: f64, fall: f64, load: Load, narrowest: Option<f64>) -> Switching {
     // One too weak to drive its node looks as if it was off.
     switching([rise, fall, fall, rise, rise, fall], load, narrowest)
+}
+
+/// The same delay for every change, as a rule of `PINDLY` gives it.
+pub(crate) fn constant(delay: f64, load: Load, narrowest: Option<f64>) -> Switching {
+    switching([delay; 6], load, narrowest)
 }
 
 /// Reads a model of type `ugate`, or `utgate` for outputs that can be off.

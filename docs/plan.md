@@ -170,12 +170,15 @@ compiled Verilog-A and has not been tried.
 **Digital devices of PSpice.** The gates, flip-flops and latches `U` [run on the event engine](guide/pspice-digital.md) of the
 XSPICE models, with their own strengths, delays and rules for unknown levels. Where a pin is on an analog node, the
 subcircuit that the I/O model names goes in between, or a simple one of our own. A stimulus is a small program with its
-loops, not a table of edges. They were written from the manuals of 2000.
+loops, not a table of edges. The parts of digital libraries are [expressions, delays from pin to pin and
+limits](guide/pspice-digital.md#parts-of-a-library): each device is one model on the event engine, whose names are resolved when
+the netlist is read. Violated limits are warnings of the analysis; hazards are not followed to other parts. All of this
+was written from the manuals of 2000.
 The PSpice A/D Reference Guide of version 16.5 forbids the use of its contents for like products, so nothing comes from it.
 
 **Dialects.** Netlists for HSPICE, PSpice and LTspice are read as far as the devices exist. A
-[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gap is the digital
-primitives `LOGICEXP` and `PINDLY`, which most digital libraries of PSpice need.
+[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gaps are the
+IGBT `Z` and the GaAs transistor `B` of PSpice, and losses of lines that grow with the frequency.
 Transfer functions become states with charges, scaled by the Newton polygon of the denominator, so that every
 analysis takes them as it takes a capacitor. A factor `exp(-s*T)` is a line without losses between two sources. Other
 functions of `s`, and tables over frequency in `.tran`, would need a convolution with a response that nothing makes causal, and

@@ -1,6 +1,6 @@
 //! Transient analysis.
 
-use ohmic_base::{SimError, SimResult, Unknown};
+use ohmic_base::{SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{Circuit, Integration, Options, UnknownKind};
 use ohmic_results::{Progress, Quantity, Run};
 
@@ -165,6 +165,7 @@ pub(crate) fn run_to_end(
     while march.stepper.time() < window.stop {
         march.advance(&breakpoints, run)?;
         let time = march.stepper.time();
+        march.report_violations(run);
         let changes = march.newton.events.as_ref().map_or(&[][..], |events| events.changes());
         let point = (time, &march.solution.x[..]);
         rows.write(run, &mut writer, window.start, point, changes)?;
@@ -385,6 +386,14 @@ impl March<'_> {
             }
         }
         Verdict::Accept { step: merit.0, order: best }
+    }
+
+    /// Warns about each digital limit that the last step violated.
+    fn report_violations(&self, run: &mut Run<'_>) {
+        let violations = self.newton.events.as_ref().map_or(&[][..], |events| events.violations());
+        for message in violations {
+            run.observer.warning(&SimWarning::Violation { message: message.clone() });
+        }
     }
 
     fn write_currents(&self, run: &mut Run<'_>) -> SimResult<()> {

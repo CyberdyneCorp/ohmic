@@ -30,6 +30,10 @@ pub(crate) struct Digital {
     pub(crate) undo: Vec<(usize, Ramp)>,
     /// Changes of level since that time.
     pub(crate) changes: Vec<LevelChange>,
+    /// Messages about limits that signals did not keep in the last step.
+    pub(crate) violations: Vec<String>,
+    /// How many of them there were in this analysis.
+    pub(crate) reported: usize,
 }
 
 impl Digital {
@@ -74,6 +78,8 @@ impl Digital {
 /// Times with events that one step may pass. What they change is kept until the
 /// step is accepted, and the engine can only be cancelled between steps.
 const MOST_TIMES: usize = 10_000;
+/// Messages about violated limits in one analysis. More would hide the others.
+const MOST_VIOLATIONS: usize = 1000;
 
 impl EventSide for Digital {
     fn settle(&mut self, x: &[f64]) -> Result<bool, Restless> {
@@ -97,6 +103,8 @@ impl EventSide for Digital {
 
     fn begin(&mut self, x: &[f64], _uic: bool) {
         self.time = 0.0;
+        self.reported = 0;
+        self.violations.clear();
         for adc in &mut self.adcs {
             adc.value = adc.input.read(x);
         }
@@ -176,7 +184,15 @@ impl EventSide for Digital {
             adc.value = value;
             adc.watch(&self.kernel);
         }
-        self.kernel.commit();
+        self.violations = self.kernel.commit();
+        let room = MOST_VIOLATIONS - self.reported;
+        if self.violations.len() >= room {
+            self.violations.truncate(room);
+            if let Some(last) = self.violations.last_mut() {
+                last.push_str(" (more violations than this are not reported)");
+            }
+        }
+        self.reported += self.violations.len();
         self.undo.clear();
         self.time = time;
         false
@@ -184,6 +200,10 @@ impl EventSide for Digital {
 
     fn changes(&self) -> &[LevelChange] {
         &self.changes
+    }
+
+    fn violations(&self) -> &[String] {
+        &self.violations
     }
 
     fn clone_box(&self) -> Box<dyn EventSide> {

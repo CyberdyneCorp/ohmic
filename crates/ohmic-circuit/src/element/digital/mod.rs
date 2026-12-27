@@ -4,10 +4,12 @@
 //! [mntymxdly=n] [io_level=n]`. The devices themselves are in `ohmic_event`,
 //! which also names the sources.
 //!
+//! - `behavior` reads the sections of `LOGICEXP`, `PINDLY` and `CONSTRAINT`.
 //! - `bridge` reads `N` and `O`, the devices between digital and analog nodes.
 //! - `stimulus` reads the commands of `STIM`.
 //! - `interface` adds such devices where a pin of a `U` is on an analog node.
 
+mod behavior;
 mod bridge;
 mod interface;
 mod stimulus;
@@ -74,11 +76,14 @@ struct Options {
     choice: DelayChoice,
     /// The interfaces of devices without `IO_LEVEL`.
     level: u8,
+    /// How many violations of a limit without `ERRORLIMIT` are reported.
+    violations: Option<usize>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { shared: DigitalOptions::default(), choice: DelayChoice::Typical, level: 1 }
+        let (shared, choice) = (DigitalOptions::default(), DelayChoice::Typical);
+        Self { shared, choice, level: 1, violations: Some(20) }
     }
 }
 
@@ -160,15 +165,26 @@ impl Elaborator {
         // The supply is not a node of the circuit before something needs it.
         let supply = [self.next_word(&mut parts)?, self.next_word(&mut parts)?];
         self.note_supply(scope, &supply);
+        let names = (0..nodes).filter_map(|index| parts.args.positional.word(index));
+        let names: Vec<String> = names.map(str::to_owned).collect();
         let nodes = self.digital_terminals(&mut parts, &shape)?;
         let timing = match shape.timing() {
             Some(kind) => Some(self.digital_model(&mut parts, kind)?),
             None => None,
         };
         let io = self.digital_model(&mut parts, "uio")?;
-        let (name, leads) = (parts.name, vec![None; shape.outputs()]);
-        let (stimulus, copies) = (None, self.scopes[scope].multiplier);
-        let device = Primitive { name, shape, nodes, timing, io, choice, copies, stimulus, leads };
+        let device = Primitive {
+            name: parts.name,
+            shape,
+            nodes,
+            timing,
+            io,
+            choice,
+            copies: self.scopes[scope].multiplier,
+            stimulus: None,
+            behavior: self.behavior(scope, element, &shape, &names)?,
+            leads: vec![None; shape.outputs()],
+        };
         self.add_digital(device, Place { scope, span: element.span, supply, level })
     }
 
@@ -421,7 +437,7 @@ impl Elaborator {
     /// Sets one of the options that begin with `DIG`.
     pub(crate) fn set_digital_option(&mut self, scope: ScopeId, name: &Word, values: &[Value]) {
         let option = name.text.as_str();
-        if matches!(option, "digerrdefault" | "digerrlimit" | "digfreq") {
+        if matches!(option, "digerrlimit" | "digfreq") {
             let message = format!("the option `{option}` has no effect here");
             return self.scopes.warn(code::OPTION_IGNORED, message, name.span);
         }
@@ -447,6 +463,11 @@ impl Elaborator {
             }
             "digtymxscale" => {
                 set(&mut shared.maximum_scale, number >= 1.0, "this must be 1 or more")
+            }
+            "digerrdefault" => {
+                options.violations = Some(number as usize).filter(|most| *most > 0);
+                let is_good = number >= 0.0 && number.fract() == 0.0;
+                is_good.then_some(()).ok_or("this is a whole number from 0")
             }
             "digdrvf" => set(&mut shared.strongest, number > 0.0, "this must be above zero"),
             "digdrvz" => set(&mut shared.weakest, number > 0.0, "this must be above zero"),

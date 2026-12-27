@@ -1,7 +1,7 @@
 //! `U` devices of `PSpice`.
 
 use ohmic_device::ElementKind;
-use ohmic_event::{DelayChoice, Level, Primitive, Shape};
+use ohmic_event::{DelayChoice, Level, Path, Primitive, Rule, Shape};
 
 use super::*;
 
@@ -143,7 +143,7 @@ fn mistakes_are_reported() {
         ("U1 NAND(2) p g a b t io", "E0609", "so 7 names, but there are 6"),
         ("U1 INV p g a b c t io", "E0609", "so 6 names"),
         ("U1 GATE p g a b t io", "E0601", "there is no digital device `gate`"),
-        ("U1 LOGICEXP(1,1) p g a b t io", "E0601", "not supported"),
+        ("U1 RAM(8,8) p g a b t io", "E0601", "not supported"),
         ("U1 INV(2) p g a b t io", "E0601", "no parameters"),
         ("U1 INV p g a b f io", "E0607", "needs `ugate`"),
         ("U1 INV p g a b none io", "E0606", "not defined"),
@@ -196,6 +196,9 @@ fn mistakes_are_reported() {
         (".options DIGMNTYMX=4", "E0605", "worst case"),
         (".options DIGTYMXSCALE=0.5", "E0605", "1 or more"),
         (".options DIGIOLVL=0", "E0605", "1 to 4"),
+        (".options DIGERRLIMIT=1", "W0703", "no effect"),
+        (".options DIGERRDEFAULT=-1", "E0605", "whole number"),
+        (".options DIGERRDEFAULT=0.5", "E0605", "whole number"),
         (".options DIGFREQ=1", "W0703", "no effect"),
         (".options DIGNOTHING=1", "W0702", "no option"),
     ] {
@@ -203,6 +206,97 @@ fn mistakes_are_reported() {
         assert_eq!(found, code, "{body}: {message}");
         assert!(message.contains(text), "{body}: {message}");
     }
+}
+
+#[test]
+fn mistakes_in_sections_are_reported() {
+    let logic = "U1 LOGICEXP(2,1) p g a b y t io";
+    let delay = "U1 PINDLY(1,1,1) p g a en ref y io";
+    let limit = "U1 CONSTRAINT(2) p g a b io";
+    let good = "PINDLY: y = {DELAY(1n,2n,3n)}";
+    for (device, sections, code, text) in [
+        (logic, "", "E0602", "needs a section `LOGIC:`"),
+        (delay, "", "E0602", "`PINDLY:` or `TRISTATE:`"),
+        (limit, "", "E0602", "`SETUP_HOLD:`"),
+        (limit, "BOOLEAN: c = {TRUE}", "E0602", "`SETUP_HOLD:`"),
+        (logic, "PINDLY: y = {DELAY(1n,2n,3n)}", "E0603", "no section `pindly:`"),
+        (delay, "LOGIC: y = {a}", "E0603", "no section `logic:`"),
+        (limit, good, "E0603", "no section `pindly:`"),
+        (logic, "LOGIC: c = {a}", "E0602", "nothing is assigned to the output `y`"),
+        (logic, "LOGIC: y = {c} c = {a}", "E0610", "`c` is no input"),
+        (logic, "LOGIC: y = {a} y = {b}", "E0605", "already has an expression"),
+        (logic, "LOGIC: a = {b} y = {a}", "E0605", "`a` is an input"),
+        (logic, "LOGIC: y = {a == '1}", "E0605", "only the operators"),
+        (logic, "LOGIC: y = {changed(a, 0)}", "E0605", "only the operators"),
+        (delay, "PINDLY: a = {DELAY(1n,2n,3n)}", "E0609", "`a` is no output"),
+        (delay, "PINDLY: y, y = {DELAY(1n,2n,3n)}", "E0609", "already has a delay"),
+        (delay, "PINDLY: y = {DELAY(-2,2n,3n)}", "E0605", "must not be negative"),
+        (delay, "BOOLEAN: c = {TRUE}", "E0602", "nothing is assigned"),
+        (delay, "BOOLEAN: a = {TRUE}", "E0605", "`a` is a node"),
+        (delay, "BOOLEAN: c = {a}", "E0605", "not a condition"),
+        (delay, "BOOLEAN: c = {a == TRUE}", "E0605", "another level"),
+        (delay, "BOOLEAN: c = {CHANGES(a,0)}", "E0610", "no function `changes`"),
+        (delay, "BOOLEAN: c = {CHANGED(y,0)}", "E0609", "`y` is no input"),
+        (delay, "BOOLEAN: c = {CHANGED(a,-1n)}", "E0605", "must not be negative"),
+        (delay, "PINDLY: y = {CASE(TRN_LL, DELAY(1,1,1), DELAY(1,1,1))}", "E0610", "`trn_ll`"),
+        (delay, "TRISTATE: ENABLE HI ref y = {DELAY(1,1,1)}", "E0609", "not one of the enable"),
+        (delay, "TRISTATE: ENABLE HI y y = {DELAY(1,1,1)}", "E0609", "`y` is no input"),
+        (limit, "WIDTH: NODE = a", "E0602", "at least one of `min_lo`"),
+        (limit, "WIDTH: MIN_HI = 1n", "E0602", "needs `NODE = node`"),
+        (limit, "WIDTH: DATA(1) = a MIN_HI = 1n", "E0602", "needs `NODE = node`"),
+        (limit, "WIDTH: NODE = c MIN_HI = 1n", "E0609", "`c` is no input"),
+        (limit, "WIDTH: NODE = a MAX_HI = 1n", "E0603", "no value `max_hi`"),
+        (limit, "WIDTH: NODE = a MIN_HI = -1n", "E0605", "must not be negative"),
+        (limit, "WIDTH: NODE = a MIN_HI = 1n CLOCK LH = b", "E0603", "has no clock"),
+        (limit, "WIDTH: NODE = a MIN_HI = 1n ERRORLIMIT = 0.5", "E0605", "whole number"),
+        (limit, "WIDTH: NODE = a MIN_HI = 1n AFFECTS_ALL", "E0603", "only a `pindly`"),
+        (limit, "WIDTH: NODE = a MIN_HI = 1n WHEN {TRN_LH}", "E0605", "means nothing here"),
+        (limit, "SETUP_HOLD: DATA(1) = a SETUPTIME = 1n", "E0602", "needs `CLOCK LH"),
+        (limit, "SETUP_HOLD: CLOCK LH = a SETUPTIME = 1n", "E0602", "needs `DATA(n)"),
+        (limit, "GENERAL: WHEN {TRUE}", "E0602", "`MESSAGE = "),
+        (limit, "GENERAL: MESSAGE = \"x\"", "E0602", "needs `WHEN"),
+        (limit, "GENERAL: NODE = a WHEN {TRUE} MESSAGE = \"x\"", "E0603", "has no `node`"),
+    ] {
+        let (found, message) = problem(&format!("{device}\n+ {sections}"));
+        assert_eq!(found, code, "{sections}: {message}");
+        assert!(message.contains(text), "{sections}: {message}");
+    }
+    let affected = format!("{delay} {good} WIDTH: NODE = a MIN_HI = 1n AFFECTS(1) = a");
+    assert_eq!(problem(&affected).0, "E0609");
+}
+
+/// Sections see the names of a subcircuit, and its parameters give their
+/// numbers.
+#[test]
+fn a_behavior_belongs_to_its_subcircuit() {
+    let mut compiled = clean_digital(
+        ".subckt part in oe out params: t=3n\n\
+         U1 PINDLY(1,1,0) $G_DPWR $G_DGND in oe out io MNTYMXDLY=3\n\
+         + TRISTATE: ENABLE LO = oe\n\
+         + out = { DELAY(-1, {t}, 2*t) }\n.ends\nX1 a b c part params: t=5n",
+    );
+    let device = compiled.devices().remove(0);
+    assert_eq!(compiled.names(&device), ["a", "b", "c"]);
+    let behavior = device.behavior.unwrap();
+    assert_eq!(behavior.paths, [Path { enable: Some((1, false)), rule: 0 }]);
+    assert_eq!(behavior.rules[0], Rule::Delay([None, Some(5e-9), Some(1e-8)]));
+}
+
+/// The conditions of a rule run for each output, so they count, too.
+#[test]
+fn many_conditions_count_as_elements() {
+    let part = |conditions: usize| {
+        let term = " | a == '1".repeat(conditions);
+        let body = format!(
+            "{MODELS}U1 PINDLY(1,0,0) p g a b io BOOLEAN: c = {{TRUE{term}}}\n\
+             + PINDLY: b = {{CASE(c, DELAY(1n,1n,1n), DELAY(2n,2n,2n))}}\nR1 x 0 1"
+        );
+        let limits = LoadLimits { elements: 100, ..LoadLimits::default() };
+        let dialect = Some(Dialect::Pspice);
+        let context = LoadContext { dialect, limits, ..LoadContext::default() };
+        compile_in(&body, &[], &context).diagnostics.len()
+    };
+    assert_eq!((part(6000), part(7000)), (0, 1));
 }
 
 /// In the other dialects the letter means a line, and the names are ordinary.

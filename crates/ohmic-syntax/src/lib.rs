@@ -9,6 +9,7 @@
 //! lower case. Problems never stop the reading: each becomes a diagnostic with
 //! a code from [`code`], and the statement that has it is left out.
 
+pub mod behavior;
 pub mod card;
 pub mod code;
 pub mod expr;

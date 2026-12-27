@@ -24,6 +24,13 @@ impl Card {
         &self.text
     }
 
+    /// The part of the statement before `end`.
+    pub(crate) fn before(&self, end: usize) -> Self {
+        let text = self.text[..end].trim_end().to_owned();
+        let pieces = self.pieces.iter().filter(|piece| piece.0 <= text.len()).copied().collect();
+        Self { text, pieces, ..*self }
+    }
+
     /// The dialect that the statement is written in.
     #[must_use]
     pub fn dialect(&self) -> Dialect {
@@ -296,6 +303,8 @@ fn strip_comment(line: &str, dialect: Dialect) -> &str {
             // `$` is legal inside names, so it only starts a comment after a space.
             b'$' => spaced && !only_semicolon,
             b'/' if !only_semicolon => bytes.get(at + 1) == Some(&b'/') && (spaced || !is_path),
+            // In PSpice an apostrophe can stand before a level, as in `'0`.
+            b'\'' if dialect == Dialect::Pspice => false,
             quote @ (b'\'' | b'"') => {
                 // A quote that is not closed on this line is an ordinary character.
                 let rest = &bytes[at + 1..];
