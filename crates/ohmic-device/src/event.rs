@@ -87,6 +87,18 @@ pub trait EventSide: Send + Sync {
     /// `corner` says that the step ends at a corner for any other reason.
     fn accept(&mut self, time: f64, x: &[f64], corner: bool) -> bool;
 
+    /// Lets digital parts of devices that also have an analog one follow the point that was
+    /// accepted last, at `time`. They read the numbers of their other half in `drives`, and set
+    /// their own ones there. Returns whether one has changed.
+    fn exchange(&mut self, _time: f64, _drives: &mut [f64]) -> bool {
+        false
+    }
+
+    /// The same at an operating point. Returns whether it has to be solved again.
+    fn exchange_at_rest(&mut self, _drives: &[f64]) -> bool {
+        false
+    }
+
     /// The longest next step that is likely to pass [`inspect`](Self::inspect),
     /// or infinity.
     fn longest_step(&self) -> f64 {

@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::CancelToken;
+use ohmic_base::{CancelToken, DriveSlot};
 use ohmic_device::{Remark, RemarkKind};
 use ohmic_verilog::{self as verilog, Bit, Design, Machine, Notice, Output, Sources};
 
@@ -22,6 +22,8 @@ const ROUNDING: f64 = 1e-3;
 /// resistor in XSPICE.
 const PULL: u8 = 21;
 const WEAK: u8 = 10;
+/// Numbers for the analog half that differ by less are the same at an operating point.
+const NEAR: f64 = 1e-9;
 /// Drivers below this strength count as resistors.
 pub(crate) const FIRM: u8 = 32;
 
@@ -35,6 +37,14 @@ pub(crate) struct Pin {
     pub(crate) hears_itself: bool,
 }
 
+/// The drives with the numbers that a module exchanges with its analog half, in the order of the
+/// design.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Border {
+    pub(crate) heard: Vec<DriveSlot>,
+    pub(crate) told: Vec<DriveSlot>,
+}
+
 /// An instance of a Verilog module.
 #[derive(Clone, Debug)]
 pub(super) struct Module {
@@ -45,6 +55,9 @@ pub(super) struct Module {
     /// Seconds in a tick.
     tick: f64,
     pins: Vec<Pin>,
+    border: Border,
+    /// Whether it has to run at the next accepted point.
+    is_due: bool,
     /// What the machine got last.
     inputs: Vec<verilog::Input>,
     /// When it has something to do on its own.
@@ -56,6 +69,23 @@ pub(super) struct Module {
 }
 
 impl Module {
+    /// Whether it has an analog half, whose numbers are known only at accepted points.
+    pub(super) const fn is_mixed(&self) -> bool {
+        !(self.border.heard.is_empty() && self.border.told.is_empty())
+    }
+
+    /// What it gives to its pins and to its analog half.
+    fn said(&mut self) -> (Vec<Output>, Vec<f64>) {
+        let (mut pins, mut told) = (Vec::new(), Vec::new());
+        self.machine.outputs(&mut pins);
+        self.machine.tell(&mut told);
+        (pins, told)
+    }
+
+    fn numbers(&self, drives: &[f64]) -> Vec<f64> {
+        self.border.heard.iter().map(|slot| drives[slot.index()]).collect()
+    }
+
     fn remember(&mut self) {
         if self.saved.is_none() {
             self.saved = Some((self.inputs.clone(), self.wake));
@@ -120,6 +150,7 @@ impl Kernel {
         name: String,
         (design, sources): (Arc<Design>, Arc<Sources>),
         pins: Vec<Pin>,
+        border: Border,
     ) {
         let index = self.modules.len();
         for node in pins.iter().filter_map(|pin| pin.reads) {
@@ -134,11 +165,18 @@ impl Kernel {
             tick: 10_f64.powi(design.precision()),
             machine: Machine::new(design),
             pins,
+            border,
+            is_due: false,
             inputs: Vec::new(),
             wake: None,
             is_at_rest: false,
             saved: None,
         });
+    }
+
+    /// Whether there is no module.
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.modules.is_empty()
     }
 
     /// Lets `token` stop the modules.
@@ -156,9 +194,10 @@ impl Kernel {
         remarks
     }
 
-    /// Whether a module ended the simulation in the last call of [`Kernel::step`].
-    pub(crate) const fn has_ended(&self) -> bool {
-        self.has_ended
+    /// Whether the last call of [`Kernel::step`] needs a point at its time: a module ended the
+    /// simulation, or waits for one.
+    pub(crate) const fn has_to_stop(&self) -> bool {
+        self.has_to_stop
     }
 
     fn module_inputs(&self, index: usize) -> Vec<verilog::Input> {
@@ -251,16 +290,92 @@ impl Kernel {
             }
             return;
         }
+        self.advance_module(index, time, inputs);
+    }
+
+    /// Runs a module at `time`.
+    fn advance_module(&mut self, index: usize, time: f64, inputs: Vec<verilog::Input>) {
+        let module = &mut self.modules[index];
+        let tick = module.tick_at(time).max(module.machine.now());
         module.remember();
         let was_over = module.machine.is_over();
         module.machine.run(tick, &inputs);
         module.inputs = inputs;
-        self.has_ended |= module.machine.is_over() && !was_over;
+        self.has_to_stop |= module.machine.is_over() && !was_over;
         self.tried.push(index);
         self.wake_module(index);
         let when = When::At(later(time, SHORTEST));
         for (driver, state) in self.module_outputs(index) {
             self.post(driver, time, &Post { output: 0, state, when });
+        }
+    }
+
+    /// Leaves a module with an analog half until the point is known.
+    pub(super) fn wait_for_point(&mut self, index: usize) {
+        self.modules[index].remember();
+        self.modules[index].is_due = true;
+        self.has_to_stop = true;
+        self.tried.push(index);
+    }
+
+    /// Runs the modules with an analog half at a point that was accepted. `drives` are the own
+    /// ones and those of the engine.
+    pub(crate) fn exchange(&mut self, time: f64, drives: [&mut [f64]; 2]) -> bool {
+        let mut has_changed = false;
+        let [own, all] = drives;
+        for index in 0..self.modules.len() {
+            let module = &mut self.modules[index];
+            if !module.is_mixed() {
+                continue;
+            }
+            let numbers = module.numbers(all);
+            let is_awaited = module.machine.hear(&numbers);
+            if !std::mem::take(&mut module.is_due) && !is_awaited {
+                continue;
+            }
+            let inputs = self.module_inputs(index);
+            self.advance_module(index, time, inputs);
+            let module = &mut self.modules[index];
+            module.machine.tell(&mut self.numbers);
+            for (slot, number) in module.border.told.iter().zip(&self.numbers) {
+                has_changed |= all[slot.index()] != *number;
+                all[slot.index()] = *number;
+                own[slot.index()] = *number;
+            }
+        }
+        self.undo.clear();
+        self.commit_modules();
+        has_changed
+    }
+
+    /// Gives the modules the numbers of an operating point. Returns whether one of them does
+    /// something else with them.
+    pub(crate) fn exchange_at_rest(&mut self, drives: &[f64]) -> bool {
+        let mut has_changed = false;
+        for module in self.modules.iter_mut().filter(|module| module.is_mixed()) {
+            let numbers = module.numbers(drives);
+            if module.machine.has_heard(&numbers) {
+                continue;
+            }
+            let before = module.said();
+            module.machine.hear(&numbers);
+            module.machine.start(&module.inputs);
+            let after = module.said();
+            let is_near = |(a, b): (&f64, &f64)| (a - b).abs() <= NEAR * a.abs().max(1e-3);
+            if before.0 != after.0 || !before.1.iter().zip(&after.1).all(is_near) {
+                (module.is_at_rest, has_changed) = (false, true);
+            }
+        }
+        has_changed
+    }
+
+    /// Shows the numbers of all modules for their analog halves.
+    pub(crate) fn tell(&mut self, drives: &mut [f64]) {
+        for module in self.modules.iter_mut().filter(|module| module.is_mixed()) {
+            module.machine.tell(&mut self.numbers);
+            for (slot, number) in module.border.told.iter().zip(&self.numbers) {
+                drives[slot.index()] = *number;
+            }
         }
     }
 
@@ -275,6 +390,7 @@ impl Kernel {
     pub(super) fn rollback_modules(&mut self) {
         for index in self.tried.drain(..) {
             let module = &mut self.modules[index];
+            module.is_due = false;
             let Some((inputs, wake)) = module.saved.take() else { continue };
             module.machine.rollback();
             (module.inputs, module.wake) = (inputs, wake);
@@ -336,7 +452,8 @@ module reader(input line, input value); always @(line) $display(\"line %b\", lin
                 hears_itself: false,
             };
             let pins = design.pins().zip(places).map(pin).collect();
-            kernel.add_module(module.into(), (Arc::new(design), Arc::clone(&sources)), pins);
+            let source = (Arc::new(design), Arc::clone(&sources));
+            kernel.add_module(module.into(), source, pins, Border::default());
         }
         kernel.settle().unwrap();
         kernel.begin();

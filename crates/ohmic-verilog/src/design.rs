@@ -369,6 +369,32 @@ pub(crate) struct Port {
     pub(crate) is_output: bool,
 }
 
+/// A number that the analog half of the module sets.
+#[derive(Clone, Debug)]
+pub struct Heard {
+    /// The variable of the analog half, and which of its elements.
+    pub variable: String,
+    /// See above.
+    pub element: u32,
+    pub(crate) signal: SignalId,
+    pub(crate) start: u32,
+    pub(crate) width: u32,
+    pub(crate) is_real: bool,
+    /// It counts events, so a change of it is one.
+    pub(crate) is_event: bool,
+}
+
+/// A number that the analog half reads.
+#[derive(Clone, Debug)]
+pub struct Told {
+    /// The variable of the analog half, and which of its elements.
+    pub variable: String,
+    /// See above.
+    pub element: u32,
+    pub(crate) value: ExprId,
+    pub(crate) is_real: bool,
+}
+
 /// A module that is ready to run. Everything that changes is in a [`Machine`](crate::Machine).
 #[derive(Clone, Debug, Default)]
 pub struct Design {
@@ -389,6 +415,8 @@ pub struct Design {
     pub(crate) drivers: Vec<Driver>,
     pub(crate) functions: Vec<Function>,
     pub(crate) ports: Vec<Port>,
+    pub(crate) heard: Vec<Heard>,
+    pub(crate) told: Vec<Told>,
     /// Calculations at one point of time.
     pub(crate) most_work: u64,
     pub(crate) bits: usize,
@@ -476,6 +504,18 @@ impl Design {
     #[must_use]
     pub const fn parts(&self) -> usize {
         self.parts
+    }
+
+    /// The numbers that come from the analog half.
+    #[must_use]
+    pub fn heard(&self) -> &[Heard] {
+        &self.heard
+    }
+
+    /// The numbers for the analog half.
+    #[must_use]
+    pub fn told(&self) -> &[Told] {
+        &self.told
     }
 
     /// The step of time as a power of ten of a second.

@@ -21,7 +21,7 @@ use ohmic_base::CancelToken;
 use ohmic_veriloga::{Failure, Problem, code, text};
 
 pub use bits::Bit;
-pub use design::{Design, Pin};
+pub use design::{Design, Heard, Pin, Told};
 pub use limits::Limits;
 pub use machine::{Input, Machine, Notice, Output};
 pub use ohmic_veriloga::{Options, SourceFiles, Sources};

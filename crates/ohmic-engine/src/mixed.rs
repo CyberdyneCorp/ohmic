@@ -5,7 +5,8 @@
 
 use ohmic_base::{CancelToken, SimError, SimResult};
 use ohmic_device::{
-    Circuit, EvalContext, EventSide, LevelChange, Recall, Remark, Restless, Topology, UnknownKind,
+    Circuit, EvalContext, EventSide, LevelChange, Recall, Remark, RemarkKind, Restless, Topology,
+    UnknownKind,
 };
 use ohmic_results::{Observer, Run};
 
@@ -19,12 +20,16 @@ use crate::output::RowWriter;
 const SPARE_ROUNDS: usize = 10;
 /// Events that may follow each other at an operating point.
 const MOST_EVENTS: usize = 1000;
+/// Turns of the halves of mixed modules at one time.
+const MOST_ROUNDS: usize = 10_000;
 
 /// Everything in a circuit that remembers. One [analysis](prepare) has its own.
 pub(crate) struct Events {
     digital: Option<Box<dyn EventSide>>,
     recalls: Vec<Box<dyn Recall>>,
     drives: Vec<f64>,
+    /// What the engine itself has to say about the parts.
+    remarks: Vec<Remark>,
 }
 
 /// Prepares what remembers, if there is anything, with the digital part at rest where
@@ -42,7 +47,8 @@ pub(crate) fn prepare(circuit: &Circuit, cancel: &CancelToken) -> SimResult<Opti
     if digital.is_none() && recalls.is_empty() {
         return Ok(None);
     }
-    Ok(Some(Events { digital, recalls, drives: vec![0.0; circuit.topology.drives] }))
+    let drives = vec![0.0; circuit.topology.drives];
+    Ok(Some(Events { digital, recalls, drives, remarks: Vec::new() }))
 }
 
 impl Events {
@@ -87,7 +93,11 @@ impl Events {
         for recall in &mut self.recalls {
             goes_on |= recall.conclude(&cx);
         }
-        solution.drives.copy_from_slice(self.drives(0.0));
+        self.drives(0.0);
+        if let Some(digital) = &mut self.digital {
+            goes_on |= digital.exchange_at_rest(&self.drives);
+        }
+        solution.drives.copy_from_slice(&self.drives);
         goes_on
     }
 
@@ -125,7 +135,27 @@ impl Events {
         for recall in &mut self.recalls {
             turns |= recall.accept(cx, corner || turns, spacing);
         }
-        turns
+        self.exchange(cx, spacing) || turns
+    }
+
+    /// Lets devices with an analog and a digital half run both in turn at an accepted point,
+    /// until neither changes the other. Returns whether something has changed.
+    fn exchange(&mut self, cx: &EvalContext<'_>, spacing: f64) -> bool {
+        let Some(digital) = &mut self.digital else { return false };
+        for round in 0..MOST_ROUNDS {
+            self.recalls.iter().for_each(|recall| recall.write(cx.time, &mut self.drives));
+            if !digital.exchange(cx.time, &mut self.drives) {
+                return round > 0;
+            }
+            for recall in &mut self.recalls {
+                recall.hear(&EvalContext { drives: &self.drives, ..*cx }, spacing);
+            }
+        }
+        let message =
+            "the analog and the digital half of a module keep waking each other at one time";
+        let instance = self.recalls.first().map_or("", |recall| recall.name()).to_owned();
+        self.remarks.push(Remark { instance, kind: RemarkKind::Error(message.to_owned()) });
+        true
     }
 
     /// See [`EventSide::longest_step`].
@@ -147,7 +177,7 @@ impl Events {
     pub(crate) fn take_remarks(&mut self) -> Vec<Remark> {
         let digital = self.digital.iter_mut().flat_map(|digital| digital.take_remarks());
         let recalls = self.recalls.iter_mut().flat_map(|recall| recall.take_remarks());
-        digital.chain(recalls).collect()
+        digital.chain(recalls).chain(self.remarks.drain(..)).collect()
     }
 }
 
