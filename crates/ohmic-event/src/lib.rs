@@ -7,6 +7,7 @@
 //!   make of them.
 //! - `kernel` has the event queue. It can undo everything after the last
 //!   accepted time, because the engine may reject the step that led there.
+//! - `switch` joins digital nodes, as the transfer gates of `PSpice` do.
 //! - `model` has the digital devices, `bridge` the way from and to the analog
 //!   part, `quantizer` a converter with several bits, and `clock` the digital
 //!   oscillators with an analog control.
@@ -46,6 +47,7 @@ mod reals;
 mod side;
 mod smooth;
 mod spectrum;
+mod switch;
 mod telegraph;
 mod timer;
 mod timing;

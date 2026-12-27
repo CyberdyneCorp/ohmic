@@ -34,6 +34,7 @@ mod memory;
 mod primitive;
 mod real;
 mod table;
+mod transfer;
 
 /// An `A` element. The connections fit [`ports`](crate::ports): the compiler
 /// of the netlist has checked their number and whether they are digital.

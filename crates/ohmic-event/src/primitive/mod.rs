@@ -35,8 +35,8 @@ use crate::logic::{Level, State, Strength};
 pub(crate) use behavior::Record;
 pub use behavior::{Behavior, Path, Phase, Rule, Side, Test};
 pub(crate) use card::{
-    IoModel, Load, Rules, conversion_times, flop_delays, gate_delays, line_delay, memory_delays,
-    memory_limits, settling_time,
+    IoModel, Load, Rules, constant, conversion_times, flop_delays, gate_delays, line_delay,
+    memory_delays, memory_limits, settling_time,
 };
 pub use check::{Check, CheckKind};
 pub(crate) use check::{Checks, Shown};

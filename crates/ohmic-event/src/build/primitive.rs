@@ -32,7 +32,7 @@ pub(super) struct Common<'a> {
     loads: HashMap<usize, f64>,
     /// Nodes that take no output.
     pub(super) open: BTreeSet<usize>,
-    constants: BTreeSet<usize>,
+    pub(super) constants: BTreeSet<usize>,
 }
 
 impl Placed<'_> {
@@ -97,7 +97,8 @@ impl Builder<'_> {
 
     fn primitive(&mut self, placed: &Placed<'_>, common: &Common<'_>) -> SimResult<()> {
         let device = placed.device;
-        if placed.outputs.iter().any(|node| common.constants.contains(node)) {
+        let is_constant = |node: &usize| common.constants.contains(node);
+        if !device.shape.is_transfer() && placed.outputs.iter().any(is_constant) {
             let message = "an output is connected to a node with a constant level";
             return Err(device_error(&device.name, message));
         }
@@ -132,11 +133,12 @@ impl Builder<'_> {
             }
             Part::Array(array) => self.array(placed, common, (array, drive), (&mut reader, rules)),
             Part::ToDigital { bits } => {
-                self.to_digital(placed, common, (bits, drive), (&mut reader, rules))
+                self.analog_to_digital(placed, common, (bits, drive), (&mut reader, rules))
             }
-            Part::ToAnalog { .. } => self.to_analog(placed, (&mut reader, rules)),
-            Part::Transfer { .. } => {
-                Err(device_error(&device.name, "this digital device is not supported"))
+            Part::ToAnalog { .. } => self.digital_to_analog(placed, (&mut reader, rules)),
+            Part::Transfer { closed } => {
+                self.transfer_gate(placed, common, (closed, drive));
+                Ok(())
             }
             // These have no timing model.
             Part::Pull { .. } | Part::Stimulus { .. } => Ok(()),

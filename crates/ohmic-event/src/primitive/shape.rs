@@ -253,6 +253,12 @@ impl Shape {
         matches!(self.part, Part::Transfer { .. })
     }
 
+    /// Whether that happens when its gate is one, and not when it is zero.
+    #[must_use]
+    pub const fn closes_at_one(&self) -> bool {
+        matches!(self.part, Part::Transfer { closed: Level::One })
+    }
+
     /// Whether it plays signals from a file.
     #[must_use]
     pub const fn is_stimulus(&self) -> bool {

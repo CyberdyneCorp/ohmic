@@ -9,7 +9,8 @@
 //! - `stimulus` reads the commands of `STIM`, `file_stimulus` the file of `FSTIM`.
 //! - `contents` reads the data of memories and logic arrays, with the files in
 //!   `formats`.
-//! - `interface` adds such devices where a pin of a `U` is on an analog node.
+//! - `interface` adds such devices where a pin of a `U` is on an analog node, and
+//!   `transfer` replaces a transfer gate there.
 
 mod behavior;
 mod bridge;
@@ -18,6 +19,7 @@ mod file_stimulus;
 mod formats;
 mod interface;
 mod stimulus;
+mod transfer;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

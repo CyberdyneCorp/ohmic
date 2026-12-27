@@ -23,6 +23,9 @@ pub(crate) struct Digital {
     pub(crate) kernel: Kernel,
     /// The digital nodes, in the order of the kernel.
     pub(crate) nodes: Vec<Shown>,
+    /// The kernel has more nodes after these, which no result shows. For each of
+    /// them, the one that a message names in its place.
+    pub(crate) hidden: Vec<usize>,
     pub(crate) adcs: Vec<Adc>,
     pub(crate) clocks: Vec<Clock>,
     pub(crate) dacs: Vec<Dac>,
@@ -65,7 +68,8 @@ impl Digital {
     /// Follows the nodes that changed at `time`. Returns whether that disturbs
     /// an analog output or begins a sample. `end` limits the time shown in results.
     fn follow(&mut self, time: f64, end: f64) -> bool {
-        for &node in self.kernel.changed() {
+        let shown = self.nodes.len();
+        for &node in self.kernel.changed().iter().filter(|node| **node < shown) {
             let level = self.kernel.state(node).level.value();
             let drive = &mut self.drives[self.nodes[node].slot.index()];
             if *drive != level {
@@ -111,6 +115,12 @@ impl Digital {
         ends.filter(|&end| end > time).fold(self.reals.next_ramp_end(time), f64::min)
     }
 
+    /// The error about a node that does not come to rest.
+    fn restless(&self, node: usize) -> Restless {
+        let node = node.checked_sub(self.nodes.len()).map_or(node, |hidden| self.hidden[hidden]);
+        Restless(self.nodes[node].unknown)
+    }
+
     fn show_levels(&mut self) {
         for (index, node) in self.nodes.iter().enumerate() {
             self.drives[node.slot.index()] = self.kernel.state(index).level.value();
@@ -136,7 +146,7 @@ impl EventSide for Digital {
         for clock in &mut self.clocks {
             self.kernel.force(clock.driver, clock.rest(x));
         }
-        self.kernel.settle().map_err(|node| Restless(self.nodes[node].unknown))?;
+        self.kernel.settle().map_err(|node| self.restless(node))?;
         self.adcs.iter_mut().for_each(|adc| adc.watch(&self.kernel));
         self.reals.rest(&self.kernel);
         self.show_levels();

@@ -13,7 +13,7 @@ use crate::primitive::{Drive, Load, Rules, conversion_times, settling_time};
 
 impl Builder<'_> {
     /// `ADC`: samples a share of a voltage when its input rises.
-    pub(super) fn to_digital(
+    pub(super) fn analog_to_digital(
         &mut self,
         placed: &Placed<'_>,
         common: &Common<'_>,
@@ -54,7 +54,7 @@ impl Builder<'_> {
     }
 
     /// `DAC`: a source of a share of the reference voltage.
-    pub(super) fn to_analog(
+    pub(super) fn digital_to_analog(
         &mut self,
         placed: &Placed<'_>,
         (reader, rules): (&mut Reader<'_>, Rules<'_>),
