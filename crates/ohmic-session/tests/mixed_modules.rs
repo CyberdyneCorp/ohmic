@@ -464,6 +464,22 @@ fn both_halves_come_to_rest_at_an_operating_point() {
     assert_close(column(&ac.tables[0], "v(a)")[0], 0.5, 1e-9);
 }
 
+/// Analog code that reads a digital port makes a module mixed, even if it has no digital code.
+#[test]
+fn analog_code_alone_can_read_digital_ports() {
+    let own = "module m(a, d); inout a; input d; electrical a; DECLARED\n\
+        real seen; analog begin CODE V(a) <+ seen; end endmodule";
+    let deck =
+        ".hdl own.vams\nVd d 0 pulse(0 5 10n 1p 1p 20n 40n)\nRa a 0 1k\nN1 a d m\n.tran 1n 20n";
+    let edge = own.replace("DECLARED", "").replace("CODE", "@(posedge d) seen = seen + 3;");
+    let level = own.replace("DECLARED", "logic d;").replace("CODE", "seen = d ? 3 : 0;");
+    for own in [edge, level] {
+        let outcome = run(&own, deck);
+        assert_close(at(&outcome, "v(a)", 5e-9), 0.0, 1e-9);
+        assert_close(at(&outcome, "v(a)", 15e-9), 3.0, 1e-9);
+    }
+}
+
 /// The other half sees a change from zero to the operating point, and none if it is zero.
 #[test]
 fn what_analog_code_sets_begins_with_zero() {

@@ -61,6 +61,9 @@ pub(crate) fn is_mixed(tokens: &[Token]) -> bool {
     (0..tokens.len()).any(|at| match word(at) {
         Some("initial") => at == 0 || word(at - 1) != Some("analog"),
         Some("always" | "assign" | "reg" | "connectmodule" | "connectrules" | "wreal") => true,
+        // Analog code that reads a digital signal. `disciplines.vams` declares the discipline itself.
+        Some("posedge" | "negedge") => true,
+        Some("logic") if at == 0 || word(at - 1) != Some("discipline") => true,
         Some(name) if super::words::net(name).is_some() => true,
         Some(name) if modules.contains(name) && (at == 0 || !is_module(at - 1)) => {
             word(at + 1).is_some()
