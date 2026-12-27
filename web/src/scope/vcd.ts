@@ -132,13 +132,22 @@ interface Track {
   tick: number;
 }
 
+/**
+ * Numbers of digital nodes come out of the solution with the analog ones. What differs by less than
+ * this share of the largest one so far is its rounding, and no event.
+ */
+const ROUNDING = 1e-12;
+
 /** The rows at which a number changes. Of several rows at one time the last one counts. */
-function changedRows(x: Float64Array, values: Float64Array): { times: Float64Array; rows: Uint32Array } {
+function changedRows(x: Float64Array, values: Float64Array, isEvent: boolean): { times: Float64Array; rows: Uint32Array } {
   const [times, rows] = [new Float64Array(x.length), new Uint32Array(x.length)];
-  let length = 0;
+  let [length, largest] = [0, 0];
   for (let row = 0; row < x.length; row++) {
     if (x[row + 1] === x[row]) continue;
-    if (length > 0 && Object.is(values[row], values[rows[length - 1]!])) continue;
+    const [value, last] = [values[row]!, values[rows[Math.max(0, length - 1)]!]!];
+    const isSame = Object.is(value, last) || (isEvent && Math.abs(value - last) <= ROUNDING * largest);
+    if (length > 0 && isSame) continue;
+    largest = Math.max(largest, Math.abs(value));
     times[length] = x[row]!;
     rows[length++] = row;
   }
@@ -248,7 +257,7 @@ export function vcdOf(curve: Curve, { buses, nodes, analog }: DumpContent): stri
   const real = (name: string, isEvent: boolean) => {
     const values = curve.values({ kind: "signal", name })?.real;
     if (!values) return;
-    const { times, rows } = changedRows(curve.x, values);
+    const { times, rows } = changedRows(curve.x, values, isEvent);
     add(name, "real 64", "", { times, isEvent }, (index, code) => realLine(values[rows[index]!]!, code));
   };
   for (const { name, isNumber } of nodes) {

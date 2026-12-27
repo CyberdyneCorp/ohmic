@@ -16,6 +16,10 @@ const TOP: &str = "circuit";
 /// Bytes after which a piece is complete.
 const PIECE: usize = 64 << 10;
 
+/// Numbers of digital nodes come out of the solution with the analog ones. What differs by less than
+/// this share of the largest one so far is its rounding, and no event.
+const ROUNDING: f64 = 1e-12;
+
 /// What a file holds besides the digital nodes.
 #[derive(Clone, Debug, Default)]
 pub struct VcdOptions {
@@ -191,7 +195,16 @@ struct Number {
     value: f64,
     /// Whether it changes at events, of which none may be lost.
     is_event: bool,
+    /// The largest size so far.
+    largest: f64,
     free: u64,
+}
+
+impl Number {
+    fn is_same(&self, value: f64) -> bool {
+        value.to_bits() == self.value.to_bits()
+            || self.is_event && (value - self.value).abs() <= ROUNDING * self.largest
+    }
 }
 
 /// The signals, and what changes at the present tick.
@@ -222,6 +235,7 @@ impl Output {
         }
         for number in &mut self.numbers {
             number.value = table.columns[number.column][row];
+            number.largest = number.value.abs();
             number.free = self.now + 1;
             vcd::push_real(text, number.value, &number.code);
         }
@@ -252,13 +266,14 @@ impl Output {
         for index in 0..self.numbers.len() {
             let number = &self.numbers[index];
             let value = table.columns[number.column].get(row).copied().unwrap_or(f64::NAN);
-            if value.to_bits() == number.value.to_bits() {
+            if number.is_same(value) {
                 continue;
             }
             let free = if self.keeps_all && number.is_event { number.free } else { 0 };
             self.go_to(self.last.max(free), text);
             let number = &mut self.numbers[index];
             (number.value, number.free) = (value, self.now + 1);
+            number.largest = number.largest.max(value.abs());
             vcd::push_real(&mut self.lines, value, &number.code);
         }
     }
@@ -363,7 +378,8 @@ impl Plan {
 
     fn add_number(&mut self, table: &Table, column: usize, is_event: bool) {
         let code = vcd::code(self.names.len());
-        self.output.numbers.push(Number { code, column, value: 0.0, is_event, free: 0 });
+        let (value, largest) = (0.0, 0.0);
+        self.output.numbers.push(Number { code, column, value, is_event, largest, free: 0 });
         self.declare(&table.info.variables[column].name, Kind::Real, 64, None);
     }
 }
@@ -500,6 +516,21 @@ mod tests {
         let tick = Tick::parse("1 ns");
         let text = write(&table, &VcdOptions { tick, ..VcdOptions::default() });
         assert_eq!(changes(&text, "circuit.a"), list(&[(0, "0"), (0, "1")]));
+    }
+
+    #[test]
+    fn the_rounding_of_a_solution_is_no_event() {
+        let values = [2.5, 0.1, 0.1 + 4e-16, 0.0, 1e-16, 0.1];
+        let table = table(&[
+            ("time", Quantity::Time, &[0.0, 1e-15, 2e-15, 3e-15, 4e-15, 5e-15]),
+            ("v(n)", Quantity::Number, &values),
+            ("v(a)", Quantity::Voltage, &values),
+        ]);
+        let options = VcdOptions { analog: vec![2], ..VcdOptions::default() };
+        let text = write(&table, &options);
+        let expected = [(0, "2.5"), (1, "0.1"), (3, "0"), (5, "0.1")];
+        assert_eq!(changes(&text, "circuit.n"), list(&expected));
+        assert_eq!(changes(&text, "circuit.a").len(), 6);
     }
 
     #[test]

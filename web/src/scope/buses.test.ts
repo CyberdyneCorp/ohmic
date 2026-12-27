@@ -171,6 +171,14 @@ r4 #
 `);
 });
 
+test("the rounding of a solution is no event", () => {
+  const values = [2.5, 0.1, 0.1 + 4e-16, 0, 1e-16, 0.1];
+  const result = resultOf("tran", seconds([0, 1, 2, 3, 4, 5]), [wave("v(n)", values, { quantity: "number", unit: "" })]);
+  const scene = sceneFrom(result);
+  const text = vcdOf(scene.curve, contentOf(scene)).join("");
+  expect(text.match(/^r.*(?= !)/gm)).toEqual(["r2.5", "r0.1", "r0", "r0.1"]);
+});
+
 // The controls
 
 let element: HTMLElement;

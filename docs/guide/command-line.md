@@ -119,6 +119,7 @@ ohmic run examples/sar_converter.cir -o sar.vcd --analog --bus both=above,sample
 
 - Every change is at its own time, and subcircuits are scopes. Time counts in femtoseconds, in simulations beyond 2.5 hours
   in ten of them, and so on. A second change of a bit within one count moves to the next, so none is lost.
+- Numbers of [digital nodes](mixed-signal.md) are real numbers. Differences below 1e-12 of the largest one are rounding and left out.
 - Levels are `0`, `1`, `x` for unknown, and `z` while nothing drives the node.
 - Vectors at the pins of [Verilog modules](verilog.md) are vectors. `--bus d[7:0]` makes one of the nodes `d7` to `d0`, and
   `--bus sum=c,s1,s0` of any nodes, the highest bit first. Give the option once for each bus.
