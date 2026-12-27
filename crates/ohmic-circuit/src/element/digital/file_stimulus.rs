@@ -19,8 +19,12 @@ use crate::scope::ScopeId;
 
 /// Most signals of a file. The guide of `PSpice` has 255.
 const MOST_SIGNALS: usize = 4096;
-/// So many values count as one more element.
-const VALUES_PER_ELEMENT: usize = 64;
+/// So many bytes for the commands count as one more element.
+const BYTES_PER_ELEMENT: usize = 64;
+/// About what a command needs beside one byte for each value.
+const BYTES_PER_COMMAND: usize = 64;
+/// Times closer than this share of them are the same, as sums are rounded.
+const SAME_TIME: f64 = 1e-12;
 
 /// The names that a file begins with.
 struct Header {
@@ -71,12 +75,13 @@ impl Elaborator {
         let nodes = self.digital_terminals(&mut parts, &shape)?;
         let io = self.digital_model(&mut parts, "uio")?;
         let text = self.text_of_device(&name, span)?;
-        let commands = read(&text, &names, self.scopes.dialect)
+        let room = self.scopes.context.limits.elements.saturating_sub(self.states);
+        let (commands, size) = read(&text, &names, (self.scopes.dialect, room))
             .map_err(|message| {
                 self.scopes.error(code::BAD_VALUE, format!("`{name}`: {message}"), span);
             })
             .ok()?;
-        self.states += commands.len() * width / VALUES_PER_ELEMENT;
+        self.states += size;
         let device = Primitive {
             name: parts.name,
             shape,
@@ -134,8 +139,15 @@ fn content(line: &str) -> &str {
     if line.starts_with('*') { "" } else { line.split(';').next().unwrap_or("").trim_end() }
 }
 
-/// Reads the signals called `names` from the text of a file.
-fn read(text: &str, names: &[String], dialect: Dialect) -> Result<Vec<Command>, String> {
+/// Reads the signals called `names` from the text of a file. Returns also for how many
+/// elements they count, which are `room` at most: a short file can fill many nodes.
+fn read(
+    text: &str,
+    names: &[String],
+    (dialect, room): (Dialect, usize),
+) -> Result<(Vec<Command>, usize), String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let size = |commands: usize| commands * (BYTES_PER_COMMAND + names.len()) / BYTES_PER_ELEMENT;
     let mut lines = text.lines().enumerate();
     let header = Header::read(&mut lines, dialect)?;
     let mut places = Vec::with_capacity(names.len());
@@ -153,9 +165,10 @@ fn read(text: &str, names: &[String], dialect: Dialect) -> Result<Vec<Command>, 
         }
         let wrong = |what: String| format!("line {}: {what}", index + 1);
         let (time, values) = header.row(&line, now, dialect).map_err(wrong)?;
-        if time < now {
+        if time < now * (1.0 - SAME_TIME) {
             return Err(wrong(format!("the time {time} is before that of the line above, {now}")));
         }
+        let time = time.max(now);
         now = time;
         let values: Vec<Signal> = places.iter().map(|&place| values[place]).collect();
         if last.as_ref() == Some(&values) {
@@ -167,11 +180,15 @@ fn read(text: &str, names: &[String], dialect: Dialect) -> Result<Vec<Command>, 
         }
         last = Some(values.clone());
         commands.push(Command::Timed(Time::At(time), Action::Set(values)));
+        if size(commands.len()) > room {
+            return Err(wrong("the netlist has no room for so many values".to_owned()));
+        }
     }
     if commands.is_empty() {
         return Err("there are no values; an empty line comes between them and the names".into());
     }
-    Ok(commands)
+    let size = size(commands.len());
+    Ok((commands, size))
 }
 
 impl Header {
@@ -281,7 +298,7 @@ mod tests {
     /// The values of the signals after each time in nanoseconds.
     fn play(text: &str, names: &str) -> Result<String, String> {
         let names: Vec<String> = names.split(' ').map(str::to_owned).collect();
-        let commands = read(text, &names, Dialect::Pspice)?;
+        let (commands, _) = read(text, &names, (Dialect::Pspice, 100))?;
         let letter = |signal: &Signal| match signal {
             Signal::Level(Level::Zero) => '0',
             Signal::Level(Level::One) => '1',
@@ -331,6 +348,27 @@ ReadWrite
         let text =
             "* names\n\na OCT(b, c d)\n* no empty line\ne\n\n0 1 7 Z\n0 0 5 0\n+5n RFX\n5n R F 1";
         assert_eq!(play(text, "a b c d e").unwrap(), "0:01010 5:RFFF1");
+    }
+
+    /// 0.1 + 0.2 is more than 0.3 in a computer.
+    #[test]
+    fn sums_of_times_are_rounded() {
+        let text = "\u{feff}a\n\n0 0\n+0.1 1\n+0.2 0\n0.3 X\n5 0";
+        assert_eq!(play(text, "a").unwrap(), "0:0 100000000:1 300000000:X 5000000000:0");
+    }
+
+    /// A short file must not fill the memory through many nodes with one signal.
+    #[test]
+    fn a_file_has_a_limited_size() {
+        let text = |lines: usize| {
+            let row = |line| format!("{line} {}\n", line % 2);
+            "a\n\n".to_owned() + &(0..lines).map(row).collect::<String>()
+        };
+        assert!(play(&text(100), "a").is_err());
+        assert!(play(&text(90), "a").is_ok());
+        let wide = ["a"; 640].join(" ");
+        assert!(play(&text(10), &wide).unwrap_err().contains("line 12: the netlist has no room"));
+        assert!(play(&text(9), &wide).is_ok());
     }
 
     #[test]

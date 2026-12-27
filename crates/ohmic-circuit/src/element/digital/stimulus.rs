@@ -188,8 +188,8 @@ impl Elaborator {
             }
             ("io_level" | "timestep", _) => Some(()),
             ("file", _) => {
-                let message = "commands from a file are not supported; write them here, or use `FSTIM` for a table of times and \
-                               values";
+                let message = "commands from a file are not supported; write them here, or use \
+                               `FSTIM` for a table of times and values";
                 self.scopes.error(code::BAD_VALUE, message, name.span);
                 None
             }
