@@ -14,6 +14,7 @@ use std::collections::BinaryHeap;
 use crate::logic::{Level, State, Strength};
 use crate::model::{Context, Memory, Model, Post, When};
 use crate::params::SHORTEST;
+use crate::primitive::Drive;
 use crate::switch::{Group, Switch};
 use crate::timing::{Switching, Timing};
 
@@ -59,8 +60,8 @@ struct Node {
     drivers: Vec<usize>,
     /// Instances that react to it.
     readers: Vec<usize>,
-    /// The nodes that switches can join with it.
-    group: Option<usize>,
+    /// The nodes that switches can join with it, and its place among them.
+    group: Option<(usize, usize)>,
     /// The groups with switches that it controls.
     steers: Vec<usize>,
 }
@@ -177,31 +178,42 @@ impl Kernel {
     }
 
     /// Adds a switch between two different nodes.
-    pub(crate) fn add_switch(&mut self, switch: Switch) {
-        let [first, second] = switch.ends.map(|end| self.group_of(end));
-        if first != second {
-            let absorbed = std::mem::take(&mut self.groups[second]);
-            for &node in &absorbed.nodes {
-                self.nodes[node].group = Some(first);
-            }
-            for other in &absorbed.switches {
-                self.nodes[other.control].steers.push(first);
-            }
-            let group = &mut self.groups[first];
-            group.nodes.extend(absorbed.nodes);
-            group.switches.extend(absorbed.switches);
-            group.nodes.sort_unstable();
+    pub(crate) fn add_switch(&mut self, control: usize, ends: [usize; 2], most: Drive) {
+        let [first, second] = ends.map(|end| self.group_of(end));
+        let size = |group: usize| self.groups[group].nodes.len();
+        // A long chain takes too much time if its larger part moves each time.
+        let (kept, moved) =
+            if size(first) < size(second) { (second, first) } else { (first, second) };
+        if kept != moved {
+            self.absorb(kept, moved);
         }
-        self.nodes[switch.control].steers.push(first);
-        self.groups[first].switches.push(switch);
+        let ends = ends.map(|end| self.nodes[end].group.map_or(0, |(_, place)| place));
+        self.nodes[control].steers.push(kept);
+        self.groups[kept].switches.push(Switch { control, ends, most });
+    }
+
+    /// Moves all of one group to the end of another one.
+    fn absorb(&mut self, kept: usize, moved: usize) {
+        let moved = std::mem::take(&mut self.groups[moved]);
+        let group = &mut self.groups[kept];
+        let start = group.nodes.len();
+        for (place, &node) in moved.nodes.iter().enumerate() {
+            self.nodes[node].group = Some((kept, start + place));
+        }
+        group.nodes.extend(moved.nodes);
+        for switch in moved.switches {
+            self.nodes[switch.control].steers.push(kept);
+            group.switches.push(Switch { ends: switch.ends.map(|end| start + end), ..switch });
+        }
     }
 
     /// The group of a node, which has only this one if there was none.
     fn group_of(&mut self, node: usize) -> usize {
-        *self.nodes[node].group.get_or_insert_with(|| {
+        let (group, _) = *self.nodes[node].group.get_or_insert_with(|| {
             self.groups.push(Group { nodes: vec![node], switches: Vec::new() });
-            self.groups.len() - 1
-        })
+            (self.groups.len() - 1, 0)
+        });
+        group
     }
 
     /// Connects an output to `node`.
@@ -263,7 +275,7 @@ impl Kernel {
 
     /// Whether anything drives `node`, perhaps through switches.
     pub(crate) fn is_driven(&self, node: usize) -> bool {
-        let group = self.nodes[node].group.map(|group| &self.groups[group].nodes[..]);
+        let group = self.nodes[node].group.map(|(group, _)| &self.groups[group].nodes[..]);
         let nodes = group.unwrap_or(std::slice::from_ref(&node));
         nodes.iter().any(|&node| !self.nodes[node].drivers.is_empty())
     }
@@ -486,7 +498,7 @@ impl Kernel {
         for node in touched {
             groups.extend_from_slice(&self.nodes[node].steers);
             match self.nodes[node].group {
-                Some(group) => groups.push(group),
+                Some((group, _)) => groups.push(group),
                 None => states.push((node, self.resolved(node))),
             }
         }

@@ -9,7 +9,6 @@ use crate::logic::{Level, State};
 use crate::model::Model;
 use crate::params::SHORTEST;
 use crate::primitive::{Drive, Load, Logic, LogicOutput, Wire, constant};
-use crate::switch::Switch;
 
 impl Builder<'_> {
     /// `NBTG` and `PBTG`: joins two nodes while the gate has the level `closed`.
@@ -33,11 +32,7 @@ impl Builder<'_> {
             (false, true) => (vec![(second, false)], first, Some(1)),
             (false, false) => {
                 let control = self.hidden_node(gate);
-                self.digital.kernel.add_switch(Switch {
-                    control,
-                    ends: [first, second],
-                    most: drive,
-                });
+                self.digital.kernel.add_switch(control, [first, second], drive);
                 (Vec::new(), control, None)
             }
         };

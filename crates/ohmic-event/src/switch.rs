@@ -22,6 +22,7 @@ const UNKNOWN: usize = 2;
 pub(crate) struct Switch {
     /// The digital node that closes it with a one.
     pub(crate) control: usize,
+    /// The places of the nodes that it joins in their group.
     pub(crate) ends: [usize; 2],
     /// The strongest zero and one that it passes on.
     pub(crate) most: Drive,
@@ -74,11 +75,9 @@ impl Group {
                 Level::Zero => continue,
                 level => level == Level::One,
             };
-            let places = switch.ends.map(|end| self.nodes.binary_search(&end));
-            if let [Ok(first), Ok(second)] = places {
-                roads[first].push((second, is_certain, switch.most));
-                roads[second].push((first, is_certain, switch.most));
-            }
+            let [first, second] = switch.ends;
+            roads[first].push((second, is_certain, switch.most));
+            roads[second].push((first, is_certain, switch.most));
         }
         let mut signals: BinaryHeap<Signal> = drivers
             .map(|(node, state)| {
