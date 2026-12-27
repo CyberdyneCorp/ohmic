@@ -2,7 +2,7 @@
 
 import { extremesOf } from "../dsp/decimate";
 import type { Range } from "../model/axis";
-import { extent, nameOf, pick, type Scene } from "../model/scene";
+import { wholeExtent, nameOf, pick, type Scene } from "../model/scene";
 import type { Box } from "../model/state";
 import { legendOf, type PlanePlot, type Trace, tracesOf } from "./plot";
 import { timeAxis } from "./time";
@@ -75,6 +75,6 @@ export function xyPlot(scene: Scene): PlanePlot | null {
 /** What the time view shows, or all of a sweep. */
 function partOf(scene: Scene): { low: number; high: number } {
   if (scene.table.kind === "time") return timeAxis(scene);
-  const [low, high] = extent(scene.curves);
+  const [low, high] = wholeExtent(scene);
   return { low, high };
 }

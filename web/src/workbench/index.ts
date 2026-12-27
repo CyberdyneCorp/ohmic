@@ -419,6 +419,7 @@ class Workbench implements WorkbenchHandle {
     // The end of the simulation before must not look like the end of this one.
     const run = ++this.#run;
     const start = performance.now();
+    const name = this.#follows ? this.#schematic.describe() : "";
     this.#options.simulator.stop();
     if (!isSlide && (!isByItself || this.#ran !== this.#version)) this.#scope.holdScales(false);
     this.#ran = this.#version;
@@ -430,10 +431,10 @@ class Workbench implements WorkbenchHandle {
     const show = (result: SimulationResult) => {
       if (run !== this.#run) return;
       const time = performance.now() - start;
-      if (result.status !== "running") return this.#finish(result, time);
+      if (result.status !== "running") return this.#finish(result, time, name);
       if (isByItself && (time < QUIET || this.#slides.isHeld)) return;
       this.#say({ state: "running", text: "Running" });
-      this.#scope.setResult(result);
+      this.#scope.setResult(result, name);
       this.#readings.show(result);
     };
     const currents = this.#follows && this.#schematic.wantsCurrents();
@@ -441,11 +442,11 @@ class Workbench implements WorkbenchHandle {
     void this.#options.simulator.run({ netlist: this.#editor.getDocument(), currents }, show);
   }
 
-  #finish(result: SimulationResult, time: number): void {
+  #finish(result: SimulationResult, time: number, name: string): void {
     if (this.#limit) clearTimeout(this.#limit);
     this.#live.ended(performance.now());
     this.#isRunning = false;
-    this.#scope.setResult(result);
+    this.#scope.setResult(result, name);
     for (const signal of newlyRequested(result, this.#result)) this.#scope.showSignal(signal);
     this.#result = result;
     this.#editor.setRunning(false);

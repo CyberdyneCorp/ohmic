@@ -4,12 +4,12 @@ import { cut } from "../dsp/crossings";
 import { integratedNoise } from "../dsp/response";
 import type { Range } from "../model/axis";
 import { heldSpan, linearScale, logScale } from "../model/fit";
-import { axisFor, extent, nameOf, type Scene } from "../model/scene";
+import { axisFor, wholeExtent, nameOf, type Scene } from "../model/scene";
 import { type Column, legendOf, type LinesPlot, pane, type Trace, tracesOf } from "./plot";
 
 /** One pane for each unit, so that every value can be read from an axis. */
 export function sweepPlot(scene: Scene): LinesPlot {
-  const full = extent(scene.curves);
+  const full = wholeExtent(scene);
   const { scale } = scene.table;
   const title = scale && scale.quantity !== "other" ? `Swept ${scale.quantity}` : "Swept value";
   const axis = axisFor(scene, full, { title, unit: scale?.unit ?? "" });
@@ -43,7 +43,7 @@ function rising(x: Float64Array, y: Float64Array): { x: Float64Array; y: Float64
 }
 
 export function noisePlot(scene: Scene): LinesPlot {
-  const full = extent(scene.curves);
+  const full = wholeExtent(scene);
   const axis = axisFor(scene, full, { title: "Frequency", unit: "Hz", log: full[0] > 0 });
   const traces: Trace[] = tracesOf(scene, (curve, { source }) => {
     const values = curve.values(source);

@@ -20,6 +20,7 @@ import { type Circuit, netlistOf, probedSignals, readCircuit } from "./model/net
 import { readFragment, withWaveform } from "./model/read";
 import { Session, type Tool } from "./session";
 import { newDraftId, saveDraft } from "./storage";
+import { summaryOf } from "./model/sliders";
 import { SliderPanel } from "./view/sliders";
 import { createBin } from "./view/bin";
 import { Canvas } from "./view/canvas";
@@ -193,6 +194,10 @@ class SchematicEditor implements SchematicHandle {
     this.#followCursor();
     this.#refresh();
     this.#inspector.element.scrollIntoView({ block: "nearest" });
+  }
+
+  describe(): string {
+    return summaryOf(this.#session.document);
   }
 
   noteSliders(text: string): void {

@@ -143,6 +143,8 @@ circuit and the results.
 
 ## The oscilloscope
 
+- `model/kept.ts` has the run that others are compared with. `scene.kept` gives its curves, and `tracesOf` puts them behind the others as
+  traces with `kept`. A view needs nothing else, but `wholeExtent` for its axis. The result shares its columns, so that keeping costs nothing until the next run.
 - `model/hold.ts` keeps scales from shrinking while a slider moves. A view asks `scene.hold` before it chooses a scale.
 - `op` has no axis, so the scope leaves it to the results. Other tables without an axis are shown as numbers.
 - The controls of the trigger appear when it is on. At 1366 by 640 and above, all knobs of two channels are visible

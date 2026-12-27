@@ -7,7 +7,7 @@ import type { Radix } from "../dsp/states";
 import { bitName } from "../model/bus";
 import { bitGain, type Channel, ROWS } from "../model/channels";
 import type { Curve } from "../model/curves";
-import { axisFor, extent, pick, type Scene, withValues } from "../model/scene";
+import { axisFor, wholeExtent, pick, type Scene, withValues } from "../model/scene";
 import { engineering } from "../../units";
 import { type Column, legendOf, type LinesPlot, pane, type Trace, tracesOf } from "./plot";
 
@@ -46,7 +46,7 @@ export function originOf(scene: Scene): number {
 export function timeAxis(scene: Scene) {
   const { scale } = scene.table;
   const about = { title: "Time", unit: scale?.unit ?? "s", origin: originOf(scene) };
-  return axisFor({ ...scene, view: "time" }, extent(scene.curves), about);
+  return axisFor({ ...scene, view: "time" }, wholeExtent(scene), about);
 }
 
 /** In the legend, behind the name of a bus. */
@@ -98,7 +98,7 @@ export function timePlot(scene: Scene): LinesPlot {
   };
   const legend = legendOf(scene, scaleText);
   const trigger = triggerOf(scene);
-  const full: Range = extent(scene.curves);
+  const full: Range = wholeExtent(scene);
   return {
     kind: "lines",
     axis,

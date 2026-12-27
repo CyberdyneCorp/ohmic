@@ -102,6 +102,8 @@ export interface SchematicHandle extends PartHandle<SchematicEvents> {
   setProblems(problems: SchematicProblem[]): void;
   /** Selects and shows a component. */
   reveal(component: string): void;
+  /** The values that have a slider, such as `R1 4.7k, C1 100n`; empty without sliders. */
+  describe(): string;
   /** Tells the user something about the sliders; an empty text ends that. */
   noteSliders(text: string): void;
 }
@@ -119,9 +121,10 @@ export interface ScopeHandle extends PartHandle<ScopeEvents> {
   /**
    * Shows a result, or nothing. Updates of the same `run` keep the settings of
    * the screen, and a new run keeps those that still make sense. Nothing
-   * (`null`) forgets the settings as well, for another circuit.
+   * (`null`) forgets the settings as well, for another circuit. `name` tells the result from
+   * others when its curves are kept to compare them.
    */
-  setResult(result: SimulationResult | null): void;
+  setResult(result: SimulationResult | null, name?: string): void;
   /** Adds a signal to the screen, if the result has it. */
   showSignal(name: string): void;
   /**

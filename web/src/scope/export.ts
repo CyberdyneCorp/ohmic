@@ -55,10 +55,17 @@ function curveBlocks(plot: Extract<Plot, { kind: "lines" | "plane" }>, table: Ta
       ? plot.panes.flatMap(({ traces, title }) => traces.map((trace) => ({ trace, title })))
       : plot.traces.filter(({ dashed }) => !dashed).map((trace) => ({ trace, title: "" }));
   const several = plot.kind === "lines" && plot.panes.length > 1;
-  const labels = table.curves.map(({ label }) => label);
-  return labels.flatMap((step) => {
-    const mine = traces.filter(({ trace }) => trace.step === step);
+  // A kept run comes after the present one, as steps with its name.
+  const runs = [undefined, ...new Set(traces.flatMap(({ trace }) => trace.kept ?? []))];
+  const labels = runs.flatMap((kept) => {
+    const steps = new Set(traces.filter(({ trace }) => trace.kept === kept).map(({ trace }) => trace.step));
+    const ordered = kept === undefined ? table.curves.map(({ label }) => label) : [...steps];
+    return ordered.map((step) => ({ kept, step }));
+  });
+  const blocks = labels.flatMap(({ kept, step: label }) => {
+    const mine = traces.filter(({ trace }) => trace.step === label && trace.kept === kept);
     if (mine.length === 0) return [];
+    const step = [kept, label].filter(Boolean).join(", ") || (runs.length > 1 ? "now" : "");
     if (plot.kind === "plane") {
       // Each curve of a plane has its own horizontal values.
       const columns = mine.flatMap(({ trace }) => [
@@ -66,7 +73,7 @@ function curveBlocks(plot: Extract<Plot, { kind: "lines" | "plane" }>, table: Ta
         { name: named(trace.name, trace.unit), values: trace.y },
       ]);
       const { scale } = table;
-      const curve = table.curves.find(({ label }) => label === step);
+      const curve = table.curves.find((one) => one.label === label);
       const whole = scale && curve?.x.length === mine[0]!.trace.x.length;
       const axis = whole ? [{ name: named(scale.name, scale.unit), values: curve.x }] : [];
       return [{ step, columns: [...axis, ...columns] }];
@@ -87,7 +94,17 @@ function curveBlocks(plot: Extract<Plot, { kind: "lines" | "plane" }>, table: Ta
     ]);
     return [{ step, columns }];
   });
+  return blocks.map((block) => (runs.length > 1 ? inOrderOf(blocks[0]!, block) : block));
 }
+
+/** A kept run may lack a signal, whose cells stay empty. */
+const inOrderOf = ({ columns: wanted }: Block, { step, columns }: Block): Block => ({
+  step,
+  columns:
+    columns.length === wanted.length
+      ? columns
+      : wanted.map(({ name }) => columns.find((column) => column.name === name) ?? { name, values: [] }),
+});
 
 /** One row for each spectrum, one column for each frequency. */
 function imageBlock({ times, bins, binWidth, levels, unit }: Extract<Plot, { kind: "image" }>): Block {

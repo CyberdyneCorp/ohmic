@@ -13,6 +13,7 @@ import { added, type Channel } from "./model/channels";
 import { sourceName, type Table, tablesOf } from "./model/curves";
 import { chosenQuantities, optimumOf } from "./model/pull";
 import { follow, type Hold, holding } from "./model/hold";
+import { type Kept, keptOf } from "./model/kept";
 import { channelsOf, nameOf, type Scene, sceneOf } from "./model/scene";
 import { type Box, firstState, type State, VIEW_TITLES, type ViewName, VIEWS } from "./model/state";
 import { channelStrip, moreChannels } from "./ui/channels";
@@ -20,7 +21,8 @@ import { controlsFor, cursorControls, stepControls } from "./ui/controls";
 import type { Desk } from "./ui/desk";
 import type { Control } from "./ui/fields";
 import { type Gestures, listen, type Point as Share } from "./ui/pointer";
-import { chosenTraces, resultsOf, traceReading, valueTables } from "./ui/results";
+import { Comparison } from "./ui/comparison";
+import { chosenTraces, keptBeside, resultsOf, traceReading, valueTables } from "./ui/results";
 import { isFlat, type LinesPlot, type Plot, type SmithPlot } from "./views/plot";
 import { isPull, markerOf, readChart } from "./views/smith";
 import { contentOf, hasDigital, vcdOf } from "./vcd";
@@ -42,6 +44,7 @@ export class Scope implements ScopeHandle, Desk {
   readonly #now = h("div", { class: "scope-now", "aria-hidden": "true", hidden: true });
   readonly #empty = h("p", { class: "scope-empty" });
   readonly #bar = h("div", { class: "scope-bar" });
+  readonly #comparison = new Comparison({ rename: (name) => this.#rename(name), drop: () => this.#drop() });
   readonly #controls = h("div", { class: "scope-controls" });
   readonly #more = h("div", { class: "scope-controls" });
   readonly #values = h("div", { class: "scope-values" });
@@ -58,6 +61,10 @@ export class Scope implements ScopeHandle, Desk {
   #hover: Share | null = null;
   /** The time that the drawing of the circuit shows. */
   #time: number | null = null;
+  /** What tells the result from others, such as the values of sliders. */
+  #name = "";
+  /** The run that others are compared with. */
+  #kept: Kept | null = null;
   /** Whether scales keep still. */
   #hold: Hold = follow;
   /** The controls on the page, and what they were made for. */
@@ -82,6 +89,7 @@ export class Scope implements ScopeHandle, Desk {
       { class: "scope" },
       this.#bar,
       h("div", { class: "screen" }, this.#screen),
+      this.#comparison.element,
       this.#controls,
       this.#values,
       this.#remarks,
@@ -102,12 +110,17 @@ export class Scope implements ScopeHandle, Desk {
     return this.#events.on(name, listener);
   }
 
-  setResult(result: SimulationResult | null): void {
+  setResult(result: SimulationResult | null, name = ""): void {
+    this.#name = name;
     const same = result !== null && result.run === this.#result?.run;
     // Large results take a while to draw. The page stays quick when some are skipped;
     // the last one is no longer running, so it always arrives.
     if (same && result.status === "running" && performance.now() < this.#restUntil) return;
-    if (!result) [this.#state, this.#hold] = [firstState(), follow];
+    if (!result) {
+      [this.#state, this.#hold] = [firstState(), follow];
+      this.#kept = null;
+      this.#comparison.show(null);
+    }
     this.#result = result;
     this.#tables = result ? tablesOf(result).filter(isShown) : [];
     this.#show();
@@ -176,7 +189,7 @@ export class Scope implements ScopeHandle, Desk {
     if (!table) return null;
     const [first] = VIEWS[table.kind];
     const view = this.#state.views[table.kind] ?? first;
-    return sceneOf(this.#state, table, view, this.#result?.status === "running", this.#hold);
+    return sceneOf(this.#state, table, view, this.#result?.status === "running", { hold: this.#hold, kept: this.#kept });
   }
 
   #show(): void {
@@ -251,6 +264,7 @@ export class Scope implements ScopeHandle, Desk {
     const tools = [
       ...(pointers[view] ?? [button("Cursors", cursors, () => this.#toggleCursors())]),
       button("Fit", null, () => this.#fit()),
+      ...(table.kind === "pull" || view === "spectrogram" ? [] : [button("Keep", null, () => this.#keepNow())]),
       button("PNG", null, () => this.#savePicture()),
       button("CSV", null, () => this.#saveValues()),
       ...(view === "time" && hasDigital(scene) ? [button("VCD", null, () => this.#saveChanges())] : []),
@@ -260,6 +274,35 @@ export class Scope implements ScopeHandle, Desk {
       ...(views.length > 1 ? [set("View", views)] : []),
       ...(view === "values" ? [] : [set("Tools", tools)]),
     ];
+  }
+
+  // Comparing
+
+  /** Keeps the curves on the screen behind those of the next runs. */
+  #keepNow(): void {
+    const result = this.#result;
+    if (!result) return;
+    if (result.status === "running") return this.#comparison.say("Wait for the end of the simulation, and keep it then.");
+    const kept = keptOf(result, this.#name || "Reference", (table) => channelsOf(this.#state, table));
+    if (!kept) return this.#comparison.say("These curves have too many points to keep them.");
+    this.#keep(kept);
+  }
+
+  #drop(): void {
+    this.#keep(null);
+    const keep = [...this.#bar.querySelectorAll("button")].find(({ textContent }) => textContent === "Keep");
+    keep?.focus();
+  }
+
+  #rename(name: string): void {
+    if (this.#kept) this.#kept = { ...this.#kept, name };
+    this.#show();
+  }
+
+  #keep(kept: Kept | null): void {
+    this.#kept = kept;
+    this.#comparison.show(kept);
+    this.#show();
   }
 
   /** Tells the page which signals are on the screen, when others are. */
@@ -336,7 +379,11 @@ export class Scope implements ScopeHandle, Desk {
     const traces = chosenTraces(plot).map(({ trace }) => trace);
     return plot.legend.map(({ channel, name }) => {
       const mine = traces.filter((trace) => trace.channel === channel && trace.digital?.bit === undefined);
-      return [name, ...mine.map((trace) => traceReading(trace, at))].join("  ");
+      const both = mine.map((trace) => {
+        const other = keptBeside(plot, trace);
+        return traceReading(trace, at) + (other ? ` (${traceReading(other, at)})` : "");
+      });
+      return [name, ...both].join("  ");
     });
   }
 
@@ -365,7 +412,8 @@ export class Scope implements ScopeHandle, Desk {
     if (!plot || !scene) return "";
     const names = plot.legend.map(({ name }) => name).join(", ");
     const steps = scene.curves.length > 1 ? `, ${scene.curves.length} steps` : "";
-    return `${scene.table.title}, ${VIEW_TITLES[scene.view]}: ${names}${steps}`;
+    const kept = scene.kept && scene.kept.curves.length > 0 ? `, compared with ${scene.kept.name}` : "";
+    return `${scene.table.title}, ${VIEW_TITLES[scene.view]}: ${names}${steps}${kept}`;
   }
 
   /** Measuring can take longer than drawing, so it waits until the picture is still. */

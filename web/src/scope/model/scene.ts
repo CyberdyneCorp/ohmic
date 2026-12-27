@@ -6,6 +6,7 @@ import { type Axis, limited, type Range } from "./axis";
 import { type Channel, keptChannels, withAutomaticGains } from "./channels";
 import { type Curve, sourceName, type Table } from "./curves";
 import { follow, type Hold } from "./hold";
+import { type Kept, matching } from "./kept";
 import type { State, ViewName } from "./state";
 
 export interface Scene {
@@ -22,19 +23,30 @@ export interface Scene {
   curve: Curve;
   /** Whether more points will come, so that costly things can wait. */
   running: boolean;
+  /** Curves of another run that lie behind. */
+  kept: { name: string; curves: Curve[] } | null;
   /** What scales have to show. */
   hold: Hold;
 }
 
-export function sceneOf(state: State, table: Table, view: ViewName, running: boolean, hold = follow): Scene | null {
+/** What a scene takes from other runs. */
+export interface Beside {
+  hold?: Hold;
+  kept?: Kept | null;
+}
+
+export function sceneOf(state: State, table: Table, view: ViewName, running: boolean, { hold = follow, kept = null }: Beside = {}): Scene | null {
   const visible = table.curves.filter(({ label }) => !state.hiddenCurves.has(label));
   const curves = visible.length > 0 ? visible : table.curves;
   const chosen = table.curves[state.curve];
   const curve = chosen && curves.includes(chosen) ? chosen : curves[0];
   if (!curve) return null;
-  const channels = withAutomaticGains(channelsOf(state, table), table, hold);
+  const behind = kept && { name: kept.name, curves: matching(kept, table, curves) };
+  // Scales leave room for the kept curves as well.
+  const both = { ...table, curves: [...table.curves, ...(behind?.curves ?? [])] };
+  const channels = withAutomaticGains(channelsOf(state, table), both, hold);
   const shown = channels.filter(({ on, source }) => on && (view === "time" || source.kind !== "bus"));
-  return { state, table, view, channels, shown, curves, curve, running, hold };
+  return { state, table, view, channels, shown, curves, curve, running, kept: behind, hold };
 }
 
 /** Those that the user set up, or a good start. */
@@ -59,6 +71,9 @@ export const pickOutput = ({ shown }: Scene, id: number | null): Channel | undef
   shown.find((channel) => channel.id === id) ??
   shown.find(({ source }) => /out/.test(sourceName(source))) ??
   shown[shown.length - 1];
+
+/** From the first to the last point of everything that the screen shows. */
+export const wholeExtent = ({ curves, kept }: Scene): Range => extent([...curves, ...(kept?.curves ?? [])]);
 
 /** From the first to the last point of all steps. A sweep may run backwards. */
 export function extent(curves: readonly Curve[]): Range {

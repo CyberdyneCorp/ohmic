@@ -135,6 +135,39 @@
   z-index: 1;
 }
 
+/* The run that others are compared with */
+
+.scope-kept {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-small);
+}
+
+.scope-kept[hidden] {
+  display: none;
+}
+
+/* The same dashes as on the screen. */
+.scope-kept-sample {
+  width: 2.2rem;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--ink) 0 9px, transparent 9px 13px);
+}
+
+.scope-kept .field {
+  flex: 0 1 14rem;
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 0 var(--space-2);
+}
+
+.scope-kept .button {
+  min-height: 2.25rem;
+  padding: 0 var(--space-3);
+}
+
 /* Controls */
 
 .scope-controls {
@@ -501,4 +534,14 @@
 
 .scope-now[hidden] {
   display: none;
+}
+
+/* Without a kept run it takes no room between the screen and the controls. */
+.scope-comparison:not(:has(> :not([hidden], :empty))) {
+  display: none;
+}
+
+.scope-comparison [role="status"] {
+  color: var(--ink-soft);
+  font-size: var(--text-small);
 }

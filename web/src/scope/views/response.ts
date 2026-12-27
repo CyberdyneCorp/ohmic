@@ -13,7 +13,7 @@ import type { Range } from "../model/axis";
 import type { Channel } from "../model/channels";
 import type { Curve } from "../model/curves";
 import { heldSpan, linearScale, phaseScale } from "../model/fit";
-import { axisFor, extent, type Scene } from "../model/scene";
+import { axisFor, wholeExtent, type Scene } from "../model/scene";
 import { boxAround, heldBox, planeBox } from "./plane";
 import type { Column, Level, LinesPlot, Mark, Pane, PlanePlot, Trace } from "./plot";
 import { legendOf, pane, tracesOf } from "./plot";
@@ -87,7 +87,7 @@ const negative = ({ real, imaginary }: Complex): Complex => ({
 });
 
 export function bodePlot(scene: Scene): LinesPlot {
-  const full = extent(scene.curves);
+  const full = wholeExtent(scene);
   const log = isLog(scene, full);
   const axis = axisFor(scene, full, { title: "Frequency", unit: "Hz", log });
   const range: Range = [axis.low, axis.high];
@@ -162,7 +162,7 @@ export function nyquistPlot(scene: Scene): PlanePlot | null {
   const traces = responses(1);
   if (traces.length === 0) return null;
   const critical = loopOf(scene) !== null;
-  const mirror = mirrored ? responses(-1).map((trace) => ({ ...trace, dashed: true })) : [];
+  const mirror = mirrored ? responses(-1).filter(({ kept }) => kept === undefined).map((trace) => ({ ...trace, dashed: true })) : [];
   const all = [...mirror, ...traces];
   const full = heldBox(scene, boxAround(all, critical ? [[-1.2, -0.5], [0.2, 0.5]] : []));
   const unit = commonUnit(traces, "");

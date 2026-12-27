@@ -87,6 +87,19 @@ note says so.
 Digital signals stand below each other at the top of the time view. Voltages and currents on the same screen get the room below them,
 until you turn their knobs. The values of `.op` are under **Results**. Pictures are saved as PNG and data as CSV.
 
+### Comparing runs
+
+**Keep** leaves the curves of the last run on the screen, behind those of the next ones. They are thin and dashed. The line below the screen has
+their name, which you can change, and **Drop** takes them away. A drawing with sliders gives the name: the values that they had. Keeping again
+replaces the curves, so there is one kept run at a time, until you open another circuit.
+
+- This works in the time view, in spectra, for frequency responses and for swept curves, also if the runs have different lengths or time steps, and while a slider moves. A
+  spectrogram, a load-pull and the numbers of a bus show the present run only.
+- Scales and axes leave room for both. With `.step`, a curve belongs to the kept one of the same step.
+- **Cursors** gives three rows for each curve: the value now, the kept one, and their difference (now minus kept). Under the pointer, the kept value stands in brackets.
+- The CSV file has the kept run after the present one, with its name in the column `step`.
+- A kept run has at most 4 million numbers (32 MB). Of a larger one only the channels are kept, and the page says so; if even they are too long, nothing is.
+
 ### Buses
 
 A bus shows several bits as one number over time. The vectors at the pins of [Verilog modules](verilog.md) come up by themselves.

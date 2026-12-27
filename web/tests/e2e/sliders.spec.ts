@@ -97,3 +97,27 @@ async function copyLink(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Copy link" }).click();
   await expect(page.locator(".tools-notice")).not.toBeEmpty();
 }
+
+test("a kept run is compared with one of another value", async ({ page }) => {
+  const check = await open(page);
+  await addSlider(page);
+  await show(page, "Oscilloscope");
+  const view = scope(page);
+  await slider(page, "C1").focus();
+  await page.keyboard.press("End");
+  await expect(readings(page)).not.toContainText("470.4 µ");
+  await view.getByRole("button", { name: "Keep", exact: true }).click();
+  await view.getByRole("button", { name: "Cursors" }).click();
+  await slider(page, "C1").focus();
+  await page.keyboard.press("Home");
+  await expect(view.getByRole("textbox", { name: "Name of the kept curves" })).toHaveValue("C1 4.7u");
+  await expect(view.locator(".scope-values")).toContainText("v(out), C1 4.7u");
+  await expect(view.locator(".scope-values")).toContainText("v(out), difference");
+  await expect(view.getByRole("img")).toHaveAttribute("aria-label", /compared with C1 4.7u/);
+  await expectGoodPage(page);
+  await view.getByRole("button", { name: "AC", exact: true }).click();
+  await expect(view.getByRole("img")).toHaveAttribute("aria-label", /AC, Bode.*compared with/);
+  await view.getByRole("button", { name: "Drop the kept curves" }).click();
+  await expect(view.getByRole("img")).not.toHaveAttribute("aria-label", /compared/);
+  check();
+});
