@@ -53,7 +53,7 @@ fn elements() {
         ("V2 a 0 trnoise(1 -1n)", "E0605", "trnoise"),
         ("V2 a 0 trrandom(7 1n)", "E0605", "trrandom"),
         ("V2 a 0 portnum 1 pwr -1", "E0605", "pwr"),
-        ("V2 a 0 pulse(0 1 0 1 1 1 1 5)", "E0613", "pulse"),
+        ("V2 a 0 pulse(0 1 0 1 1 1 1 5 0)", "E0605", "pulse"),
         ("V2 a 0 pulse(1)", "E0605", "pulse"),
         ("V2 a 0 pwl(1 2 3)", "E0605", "pwl"),
         ("V2 a 0 pwl(2 0 1 0)", "E0605", "pwl"),

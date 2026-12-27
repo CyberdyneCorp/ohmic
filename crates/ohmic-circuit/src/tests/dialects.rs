@@ -590,7 +590,6 @@ fn what_is_not_supported_is_named() {
         (Ltspice, "A1 a 0 0 0 0 b 0 0 BUF", "buf"),
         (Ltspice, "B1 a 0 I=idt(V(a),0,V(a))", "idt"),
         (Ltspice, "B1 a 0 I=delay(V(a),1n)", "delay"),
-        (Ltspice, "I1 a 0 PULSE(0 1 0 1n 1n 1u 2u 10)", "number of pulses"),
         (Ltspice, "I1 a 0 SINE(0 1 1k 0 0 0 10)", "sine"),
         (Ltspice, ".tran 1 startup", "startup"),
         (Ltspice, ".tran 1 steady", "steady"),

@@ -319,7 +319,7 @@ export function findElement(name: string): ElementReference | undefined {
 
 /** The waveforms of `V` and `I`: name, arguments, meaning. */
 export const WAVEFORMS: [name: string, syntax: string, summary: string][] = [
-  ["pulse", "pulse(v1 v2 delay rise fall width period)", "Pulses"],
+  ["pulse", "pulse(v1 v2 delay rise fall width period count)", "Pulses, without an end unless there is a count"],
   ["sin", "sin(offset amplitude frequency delay damping phase)", "A damped sine; the phase is in degrees"],
   ["exp", "exp(v1 v2 delay1 tau1 delay2 tau2)", "Exponential edges"],
   ["pwl", "pwl(t1 v1 t2 v2 ...) [r=] [td=]", "Straight lines between points"],

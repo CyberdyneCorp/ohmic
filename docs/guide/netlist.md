@@ -330,7 +330,7 @@ response in time that begins after its cause. Use `laplace` with a function of `
 
 | Waveform | Arguments |
 | --- | --- |
-| `pulse(v1 v2 td tr tf pw per)` | Pulses |
+| `pulse(v1 v2 td tr tf pw per np)` | Pulses. After `np` periods the source stays at `v1`; without `np`, or with 0, they never end |
 | `sin(vo va freq td theta phase)` | Damped sine; phase in degrees |
 | `exp(v1 v2 td1 tau1 td2 tau2)` | Exponential edges |
 | `pwl(t1 v1 t2 v2 ...) [r=] [td=]` | Straight lines between points |

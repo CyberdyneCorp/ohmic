@@ -85,7 +85,9 @@ fn waveform_defaults_are_those_of_ngspice() {
     // The step is 1 ns and the stop time 2 us.
     let (step, stop) = (1e-9, 2e-6);
     let sin = |freq, phase| Waveform::Sin { vo: 0.0, va: 1.0, freq, td: 0.0, theta: 0.0, phase };
-    let pulse = |tr, tf, pw, per| Waveform::Pulse { v1: 0.0, v2: 5.0, td: 1e-6, tr, tf, pw, per };
+    let pulses =
+        |tr, tf, pw, per, np| Waveform::Pulse { v1: 0.0, v2: 5.0, td: 1e-6, tr, tf, pw, per, np };
+    let pulse = |tr, tf, pw, per| pulses(tr, tf, pw, per, f64::INFINITY);
     for (text, expected) in [
         ("sin(0 1)", sin(1.0 / stop, 0.0)),
         ("sin(0 1 0)", sin(1.0 / stop, 0.0)),
@@ -94,6 +96,8 @@ fn waveform_defaults_are_those_of_ngspice() {
         ("pulse (0, 5, 1u, 0, 0, 0, 0)", pulse(step, step, 0.0, stop)),
         ("PULSE 0 5 1u 2n 3n", pulse(2e-9, 3e-9, 0.0, stop)),
         ("pulse(0 5 1u 2n 3n 4n 5n 0)", pulse(2e-9, 3e-9, 4e-9, 5e-9)),
+        ("pulse(0 5 1u 2n 3n 4n 5n -1)", pulse(2e-9, 3e-9, 4e-9, 5e-9)),
+        ("pulse(0 5 1u 2n 3n 4n 5n 2.5)", pulses(2e-9, 3e-9, 4e-9, 5e-9, 2.5)),
         ("exp(0 1)", exp(step, step, 2.0 * step, step)),
         ("exp(0 1 1u 2u 3u 4u)", exp(1e-6, 2e-6, 3e-6, 4e-6)),
         ("sffm(0 1 1meg 2 10k)", sffm(1e6, 2.0, 1e4)),
