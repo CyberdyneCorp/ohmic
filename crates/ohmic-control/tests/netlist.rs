@@ -553,6 +553,18 @@ fn periodic_analyses_of_the_netlist_do_not_run_with_a_command() {
     }
 }
 
+/// The points stay the current plot, and the best ones follow. The source gives
+/// 5 mW, which is 0.71 V at the input, and behind 25 ohms 2.5 mW are left.
+#[test]
+fn a_script_pulls_a_load() {
+    let circuit = "pull\nV1 in 0 portnum 1 z0 50 pwr 10m freq 1g\nR1 in 0 50\nE1 s 0 in 0 1\n\
+                   Rs s out 25\nV2 out 0 portnum 2 z0 50\n";
+    let script = "loadpull v2 v1 rect 3 -0.5 0.1666666666666667 3 -0.2 0.2 fund=1g harmonics=2\n\
+                  echo $plots\necho = $&length(pout)\necho = $&loadpull2.points\n\
+                  echo = $&loadpull2.pout_max\necho = $&loadpull2.pavs";
+    compare(circuit, script, &[(9.0, 0.0), (9.0, 0.0), (2.5e-3, 1e-4), (5e-3, 1e-9)]);
+}
+
 /// `tbv1` of LTspice raises the breakdown voltage by a share, wherever it is set.
 #[test]
 fn an_altered_parameter_keeps_the_meaning_of_the_dialect() {

@@ -483,7 +483,7 @@ where the current and the voltage limit meet, so a method with derivatives or a 
 | Bipolar amplifier with a coil and a resistor as the load against `.hb` | 1e-6 |
 | The same against 400 ns of ngspice 47, amplitude of the current at three loads | 7e-5, 1.4e-4, 9e-5 |
 
-A point of a bipolar amplifier with 11 unknowns takes 2.1 ms with 10 harmonics and 7.4 ms with 28 on one core of an i9-12900H,
+A point of a bipolar amplifier with about 15 unknowns takes 2.1 ms with 10 harmonics and 7.4 ms with 28 on one core of an i9-12900H,
 its error estimate included. On 8 threads 145 points take 0.08 s and not 0.32 s.
 
 ## Test circuits

@@ -246,6 +246,35 @@ fn periodic_steady_states_go_to_raw_files() {
     assert!(ran.stdout.starts_with("frequency,re(v(c)),im(v(c)),"), "{}", &ran.stdout[..80]);
 }
 
+/// Both tables of `.loadpull`, and a measurement of each.
+#[test]
+fn a_load_pull_goes_to_files_and_measurements() {
+    let deck = scratch("pull.cir");
+    let netlist = "pull\nV1 in 0 portnum 1 z0 50 pwr 10m freq 1g\nR1 in 0 50\nE1 s 0 in 0 4\n\
+                   Rs s out 30\nV2 out 0 portnum 2 z0 50\n\
+                   .loadpull V2 V1 rect 5 -0.8 0 3 -0.2 0.2 fund=1g harmonics=2\n\
+                   .print loadpull pout\n.meas loadpull top max pout\n\
+                   .meas loadpullinfo best find pout_r\n.end\n";
+    std::fs::write(&deck, netlist).unwrap();
+    let path = scratch("pull.raw");
+    let ran = ohmic(&["run", &deck, "-o", &path, "--strict"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let plots = ohmic_results::read_raw(&std::fs::read(&path).unwrap()[..]).unwrap();
+    let found: Vec<(&str, usize)> =
+        plots.iter().map(|plot| (plot.table.info.analysis, plot.table.rows())).collect();
+    assert_eq!(found, [("loadpull", 15), ("loadpullinfo", 1)]);
+    assert!(plots[0].table.info.has_scale() && !plots[1].table.info.has_scale());
+    let word = |name: &str| {
+        let line = ran.stdout.lines().find(|line| line.trim_start().starts_with(name)).unwrap();
+        line.split_whitespace().last().unwrap().to_owned()
+    };
+    // 1 V at the input, 4 times that behind 30 ohms, but not on the grid.
+    assert!(word("top").starts_with("33.") && word("top").ends_with('m'), "{}", ran.stdout);
+    close("best load", word("best").parse().unwrap(), 30.0, 0.01);
+    let ran = ohmic(&["run", &deck, "-a", "loadpull", "-f", "csv"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+}
+
 /// Ten harmonics cannot show a pulse of half a percent of the period.
 #[test]
 fn a_poor_harmonic_balance_has_a_warning() {

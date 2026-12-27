@@ -422,15 +422,17 @@ a grid on the Smith chart, and finds the steady state for each by harmonic balan
 Load line of an ideal transistor
 V1 in 0 portnum 1 z0 50 pwr 20m freq 1g
 Rin in 0 50
-Bd d 0 i=0.1*(1+v(in))+100*(max(v(d)-10,0)+min(v(d),0))
+Bd d 0 i=0.1*(1+v(in))+10*(max(v(d)-10,0)+min(v(d),0))
 Lc vdd d 1m
 Cout d out 1m
 Vdd vdd 0 5
 V2 out 0 portnum 2 z0 50
-.loadpull V2 V1 polar 7 0 0.9 12 0 330 fund=1g harmonics=20 points=512 gammah=(1,180)
+.loadpull V2 V1 polar 7 0 0.6 12 0 330 fund=1g harmonics=40 gammah=(1,180)
 .meas loadpullinfo best find efficiency_max
 .end
 ```
+
+With 5 V and 0.1 A of bias the best load is 50 ohms, and the efficiency 50 %. With less resistance the current limits the power, with more the voltage.
 
 | Setting | Meaning |
 | --- | --- |
