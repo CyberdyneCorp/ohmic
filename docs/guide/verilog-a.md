@@ -61,7 +61,7 @@ Operating point
 - `.model name module` sets parameters of the module called `module`.
 - `N1 nodes model [name=value ...]` places one. Terminals left out at the end are not connected.
 - Names are not case-sensitive. A list is written `name=(1,2,3)`, a text in double quotes.
-- `m` is the multiplier, called `$mfactor` in Verilog-A. `temp` and `dtemp` set the temperature of one element. If a
+- `m` is the multiplier, called `$mfactor` in Verilog-A. `temp` or `dtemp` sets the temperature of one element. If a
   module has a parameter `m` of its own, such as the grading of a junction, set it in `.model`: at an element, `m`
   counts devices unless the module declares it with `(* type="instance" *)`.
 - A parameter of an element can also stand in `.model`, where it is the default.
@@ -115,7 +115,10 @@ files, and everything digital.
 ## What to know
 
 - **No memory.** A variable does not keep its value from one evaluation to the next. A model that counts in a variable gets a
-  warning. State belongs into `ddt` and `idt`.
+  warning. A variable that is set on one side of an `if` only has its initial value on the other side, without a warning.
+  State belongs into `ddt` and `idt`.
+- **The search begins at 0 V.** A model without a finite value there, such as `ln(V(a))`, ends the analysis, and `.nodeset`
+  does not help. Keep the argument away from zero, as in `ln(max(V(a), 1u))`.
 - **Whole numbers.** A fraction for an integer parameter is rounded, with a warning, as the standard asks.
 - **Noise** with a negative power counts with its magnitude, as in ngspice.
 - **Messages** belong to finished points and are shown as notes. An analysis shows at most 1000. A `$warning`

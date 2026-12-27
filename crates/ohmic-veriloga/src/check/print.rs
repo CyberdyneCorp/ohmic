@@ -111,6 +111,7 @@ fn directive(text: &str) -> (Format, Option<char>, &str) {
     let is_left = flags.contains('-');
     let format = Format {
         is_left,
+        sign: ['+', ' '].into_iter().find(|sign| flags.contains(*sign)),
         is_zero_filled: flags.contains('0') && !is_left,
         width: width.unwrap_or(0),
         precision,

@@ -23,7 +23,7 @@ struct Own {
     /// `temp` in kelvin.
     fixed: Option<f64>,
     /// `dtemp`.
-    offset: f64,
+    offset: Option<f64>,
     /// `m`, and the copies of subcircuits around the element.
     multiplier: f64,
 }
@@ -59,7 +59,7 @@ impl Instance {
             let message = format!("`{name}` has {most} terminals, but {connected} nodes are given");
             return Err(device_error(&spec.name, message));
         }
-        let own = Own { fixed: None, offset: 0.0, multiplier: card.multiplier };
+        let own = Own { fixed: None, offset: None, multiplier: card.multiplier };
         let mut instance = Self {
             name: spec.name.clone(),
             card,
@@ -108,7 +108,7 @@ impl Instance {
                     self.own.fixed = Some(value + CELSIUS);
                 }
                 ("dtemp" | "dt", ParamValue::Number(value)) if value.is_finite() => {
-                    self.own.offset = *value;
+                    self.own.offset = Some(*value);
                 }
                 _ => return Ok(false),
             },
@@ -118,7 +118,7 @@ impl Instance {
 
     /// The temperature in kelvin.
     pub(super) fn kelvin(&self, options: &Options) -> f64 {
-        self.own.fixed.unwrap_or(options.temperature) + self.own.offset
+        self.own.fixed.unwrap_or(options.temperature) + self.own.offset.unwrap_or(0.0)
     }
 
     /// The number of parallel devices.
@@ -135,6 +135,9 @@ impl Instance {
         left: &mut usize,
     ) -> SimResult<(Arc<Variant>, Vec<f64>)> {
         let error = |message: String| device_error(&self.name, message);
+        if self.own.fixed.is_some() && self.own.offset.is_some() {
+            return Err(error("give either `temp` or `dtemp`, not both".to_owned()));
+        }
         let kelvin = self.kelvin(options);
         if kelvin.is_nan() || kelvin <= 0.0 {
             return Err(error("its temperature is not above absolute zero".to_owned()));

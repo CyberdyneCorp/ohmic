@@ -244,6 +244,13 @@ fn a_change_of_temperature_acts_like_in_built_in_devices() {
     }
 }
 
+#[test]
+fn an_element_has_one_temperature() {
+    let deck = ".hdl parts.va\n.model dm va_diode\nV1 a 0 0.5\nN1 a 0 dm temp=50 dtemp=10\n.op";
+    let found = problems("", deck);
+    assert_eq!(found, ["E0614 n1: give either `temp` or `dtemp`, not both deck.cir:5:1"]);
+}
+
 /// A supply far above the knee needs `$limit`.
 #[test]
 fn a_limited_junction_converges_from_far_away() {

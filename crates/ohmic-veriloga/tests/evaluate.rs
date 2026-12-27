@@ -365,7 +365,7 @@ fn messages_have_their_values_in_place() {
     let library = model(
         "integer k = 42;
          analog begin
-            $strobe(\"k = %d, %5.2f%%\", k, 1.239, \" then %s\", \"text\", k);
+            $strobe(\"k = %d, %+5.1f%%\", k, 1.239, \" then %s\", \"text\", k);
             $warning(\"%m is hot: %g\", 1e-6);
             if (k > 100) $error(\"no\");
             $finish;
@@ -373,7 +373,7 @@ fn messages_have_their_values_in_place() {
     );
     let outcome = run(&library.modules[0], &[], &[]);
     let expected = [
-        (PrintKind::Strobe, "k = 42,  1.24% then text42".to_owned()),
+        (PrintKind::Strobe, "k = 42,  +1.2% then text42".to_owned()),
         (PrintKind::Warning, "m is hot: 1e-06".to_owned()),
     ];
     assert_eq!(outcome.messages, expected);

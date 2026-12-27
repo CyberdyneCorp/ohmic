@@ -9,6 +9,8 @@ pub struct Format {
     pub style: Style,
     /// Fill up with blanks on the right, not on the left.
     pub is_left: bool,
+    /// What stands before a number that is not negative: `+` or a blank.
+    pub sign: Option<char>,
     /// Fill up with zeros on the left.
     pub is_zero_filled: bool,
     /// The smallest number of characters.
@@ -49,14 +51,14 @@ impl Format {
     /// A format without any extras.
     #[must_use]
     pub const fn plain(style: Style) -> Self {
-        Self { style, is_left: false, is_zero_filled: false, width: 0, precision: None }
+        Self { style, is_left: false, sign: None, is_zero_filled: false, width: 0, precision: None }
     }
 
     /// Writes a whole number. Styles for real numbers convert it.
     #[must_use]
     pub fn integer(&self, value: i32) -> String {
         self.fill(match self.style {
-            Style::Decimal | Style::Text => value.to_string(),
+            Style::Decimal | Style::Text => self.signed(value.to_string()),
             Style::Hexadecimal => format!("{value:x}"),
             Style::Octal => format!("{value:o}"),
             Style::Binary => format!("{value:b}"),
@@ -74,14 +76,22 @@ impl Format {
             return Self { is_zero_filled: false, ..*self }.fill(value.to_string().to_lowercase());
         }
         let precision = self.precision.unwrap_or(6).min(WIDEST);
-        self.fill(match self.style {
+        let text = match self.style {
             Style::Exponent => exponential(value, precision),
             Style::Fixed => format!("{value:.precision$}"),
             Style::General | Style::Text => general(value, precision),
             Style::Engineering => engineering(value, precision),
             Style::Decimal => format!("{:.0}", value.round()),
             _ => return self.integer(crate::numbers::round(value)),
-        })
+        };
+        self.fill(self.signed(text))
+    }
+
+    fn signed(&self, text: String) -> String {
+        match self.sign {
+            Some(sign) if !text.starts_with('-') => format!("{sign}{text}"),
+            _ => text,
+        }
     }
 
     /// Writes a text.
@@ -98,7 +108,7 @@ impl Format {
         } else if self.is_left {
             format!("{text:width$}")
         } else if self.is_zero_filled {
-            let digits = text.trim_start_matches('-');
+            let digits = text.trim_start_matches(['-', '+', ' ']);
             let sign = &text[..text.len() - digits.len()];
             format!("{sign}{}{digits}", "0".repeat(missing))
         } else {
@@ -190,5 +200,8 @@ mod tests {
         assert_eq!(Format { is_zero_filled: true, ..base }.integer(-42), "-0042");
         assert_eq!(Format { width: 0, ..Format::plain(Style::Hexadecimal) }.integer(255), "ff");
         assert_eq!(base.text("ab"), "   ab");
+        let plus = Format { sign: Some('+'), ..base };
+        assert_eq!([plus.integer(42), plus.integer(-42)], ["  +42", "  -42"]);
+        assert_eq!(Format { is_zero_filled: true, ..plus }.integer(42), "+0042");
     }
 }
