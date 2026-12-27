@@ -560,3 +560,17 @@ fn mistakes_in_data_are_reported() {
         run_beside(&[], "U1 ROM(1, 2) $G_DPWR $G_DGND $D_HI $D_LO q1 q0 rom io DATA=O$ 74 $\n.op");
     assert_eq!(messages, [""; 0]);
 }
+
+/// Four memories of `XSPICE` fill the room for all of them.
+#[test]
+fn all_memories_share_their_room() {
+    let address = "$D_LO ".repeat(24);
+    let memories: String = (0..4)
+        .map(|index| format!("A{index} [$D_LO] [q{index}] [{address}] $D_LO [$D_LO] big\n"))
+        .collect();
+    let deck = |more: &str| run_beside(&[], &format!("{memories}.model big d_ram\n{more}\n.op")).1;
+    let messages = deck("U1 PLOR(1, 1) $G_DPWR $G_DGND $D_HI y pld io DATA=B$ 1 $");
+    assert!(messages[0].contains("all memories and logic arrays together"), "{messages:?}");
+    let messages = deck("U1 INV $G_DPWR $G_DGND $D_HI y t io");
+    assert_eq!(messages, [""; 0]);
+}

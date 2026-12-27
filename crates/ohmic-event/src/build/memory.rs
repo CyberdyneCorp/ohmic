@@ -20,6 +20,17 @@ use crate::primitive::{
 const PLACES: [&str; 4] = ["offset", "compoffset", "inscale", "outscale"];
 
 impl Builder<'_> {
+    /// Keeps the bits of all memories and logic arrays within bounds.
+    fn count_memory(&mut self, name: &str, bits: usize) -> SimResult<()> {
+        self.memory_bits += bits;
+        if self.memory_bits <= MOST_MEMORY {
+            return Ok(());
+        }
+        let message =
+            format!("all memories and logic arrays together have up to {MOST_MEMORY} bits");
+        Err(device_error(name, message))
+    }
+
     /// One digital device for a `ROM` or `RAM`, and one for its limits.
     pub(super) fn memory(
         &mut self,
@@ -30,11 +41,7 @@ impl Builder<'_> {
     ) -> SimResult<()> {
         let device = placed.device;
         let width = placed.outputs.len();
-        self.memory_bits += width << lines;
-        if self.memory_bits > MOST_MEMORY {
-            let message = format!("all memories together have up to {MOST_MEMORY} bits");
-            return Err(device_error(&device.name, message));
-        }
+        self.count_memory(&device.name, width << lines)?;
         let switching = memory_delays(reader, rules, is_writable)?;
         let outputs = (0..width)
             .map(|output| switching(placed.load(common, output), placed.io.narrowest))
@@ -72,6 +79,7 @@ impl Builder<'_> {
         let switching = gate_delays(reader, rules, false)?;
         let columns = 1 + usize::from(array.has_complements);
         let row = columns * array.inputs;
+        self.count_memory(&placed.device.name, row * array.outputs)?;
         for (index, output) in placed.outputs.iter().enumerate() {
             let own =
                 placed.device.contents.as_ref().map(|contents| &contents[index * row..][..row]);
