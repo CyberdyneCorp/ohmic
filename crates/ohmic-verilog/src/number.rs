@@ -26,7 +26,9 @@ pub(crate) fn parse(text: &str) -> Result<Literal, String> {
         None if text.contains(['.', 'e', 'E']) => real(&text),
         None => {
             let bits = decimal(&text)?;
-            let bits = if bits.width() < INTEGER { bits.resized(INTEGER, false) } else { bits };
+            // A large one gets room to calculate with it, as in Icarus Verilog.
+            let width = if bits.width() <= INTEGER { INTEGER } else { bits.width().max(64) };
+            let bits = bits.resized(width, false);
             Ok(Literal::Vector { bits, signed: true, sized: false })
         }
     }
@@ -165,7 +167,7 @@ mod tests {
             ("'d 9", "32 00001001"),
             ("4'sd15", "4s! 1111"),
             ("5'dx", "5! xxxxx"),
-            ("4294967296", "34s 00000000"),
+            ("4294967296", "64s 00000000"),
             ("1.5e3", "1500"),
         ] {
             assert_eq!(show(text), expected, "{text}");
