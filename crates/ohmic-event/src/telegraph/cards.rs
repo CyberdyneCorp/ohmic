@@ -4,6 +4,7 @@ use ohmic_base::SimResult;
 use ohmic_device::ModelCard;
 
 use super::LineInstance;
+use super::growth::{self, Growth, USUAL_CUTOFF};
 use super::law::Telegraph;
 use super::matrix::Matrix;
 use super::modes::Totals;
@@ -44,6 +45,23 @@ fn length(reader: &mut Reader<'_>, name: &'static str, own: Option<f64>) -> SimR
     reader.error(format!("`{name}` is {length}, but it must be greater than zero"))
 }
 
+/// `fgd`, where zero stands for none.
+fn cutoff(reader: &mut Reader<'_>) -> SimResult<f64> {
+    match reader.number("fgd", 0.0)? {
+        0.0 => Ok(USUAL_CUTOFF),
+        value if value > 0.0 => Ok(value),
+        value => reader.error(format!("`fgd` is {value}, but it must not be negative")),
+    }
+}
+
+/// The capacitance that is left at the highest frequencies must be positive.
+fn too_lossy<T>(reader: &Reader<'_>) -> SimResult<T> {
+    reader.error(
+        "`gd` is too large for `c`: a dielectric that loses so much power would need more \
+         capacitance than `c` at 1 GHz",
+    )
+}
+
 /// Reads an `ltra` or `txl` card. The second value is the length.
 pub(super) fn single(
     instance: &LineInstance,
@@ -56,17 +74,30 @@ pub(super) fn single(
         value if value >= 0.0 => Ok(value * length),
         value => reader.error(format!("`{name}` is {value}, but it must not be negative")),
     };
-    let law = Telegraph {
+    let nominal = Telegraph {
         resistance: total("r")?,
         inductance: total("l")?,
         conductance: total("g")?,
         capacitance: total("c")?,
+        // `ltra` has no such losses in ngspice, and says so in its manual.
+        growth: if is_ltra {
+            Growth::NONE
+        } else {
+            Growth { skin: total("rs")?, leak: total("gd")?, cutoff: cutoff(&mut reader)? }
+        },
     };
-    if !law.is_supported() {
+    if !nominal.is_supported() {
+        if !nominal.growth.is_none() {
+            return reader.error("a line with `rs` or `gd` needs `l` and `c`");
+        }
         return reader.error(
             "a line needs `c` with `l`, `r` or both, or `r` and `g` alone. `g` can join any of \
              these",
         );
+    }
+    let law = Telegraph::from_nominal(&nominal);
+    if nominal.capacitance > 0.0 && law.capacitance <= 0.0 {
+        return too_lossy(&reader);
     }
     if is_ltra {
         reader.ignore(&STEERING);
@@ -83,14 +114,23 @@ pub(super) fn coupled(
     let size = instance.nodes.len() / 2 - 1;
     let length = length(&mut reader, "length", instance.length)?;
     let mut total = |name| triangle(&mut reader, name, size).map(|matrix| matrix.scaled(length));
-    let totals = Totals {
-        resistance: total("r")?,
-        inductance: total("l")?,
-        conductance: total("g")?,
-        capacitance: total("c")?,
-    };
-    warn_of_sign(&mut reader, "c", "capacitance", &totals.capacitance);
-    warn_of_sign(&mut reader, "g", "conductance", &totals.conductance);
+    let [resistance, inductance, conductance, nominal, skin, leak] =
+        [total("r")?, total("l")?, total("g")?, total("c")?, total("rs")?, total("gd")?];
+    warn_of_sign(&mut reader, "c", "capacitance", &nominal);
+    warn_of_sign(&mut reader, "g", "conductance", &conductance);
+    warn_of_sign(&mut reader, "gd", "conductance", &leak);
+    let cutoff = cutoff(&mut reader)?;
+    let mut capacitance = nominal.clone();
+    if !(skin.is_zero() && leak.is_zero()) {
+        if inductance.is_zero() {
+            return reader.error("a line with `rs` or `gd` needs `l` and `c`");
+        }
+        capacitance = nominal.plus(-growth::storage(cutoff), &leak);
+        if nominal.root().is_some() && capacitance.root().is_none() {
+            return too_lossy(&reader);
+        }
+    }
+    let totals = Totals { resistance, inductance, conductance, capacitance, skin, leak, cutoff };
     Ok((totals, length, reader.finish()?))
 }
 

@@ -7,6 +7,7 @@ use ohmic_device::{DeviceModel, EvalContext, Layout, NoiseSource, Options, Stamp
 use super::DRIVES;
 use super::exact::Exact;
 use super::law::{Rows, Telegraph};
+use super::lumps::Link;
 use super::tuning::{Tuned, Tuning};
 use super::wiring::{Probe, Stamp, Strand, Wiring};
 
@@ -35,8 +36,15 @@ pub(crate) struct Line {
     lumps: Vec<Stamp>,
     /// Each conductor or, if there are several, each mode of each section.
     threads: Vec<Thread>,
+    /// Shared losses that depend on the past.
+    links: Vec<Link>,
     /// For small signals, in place of the threads if they are not exact.
     exact: Option<Exact>,
+}
+
+/// Whether the memories have set numbers for this moment.
+const fn has_past(cx: &EvalContext<'_>) -> bool {
+    cx.transient && cx.time > 0.0 && !cx.drives.is_empty()
 }
 
 /// A line with one conductor inside another one.
@@ -91,7 +99,7 @@ impl Thread {
     /// The factors in both equations, and what is left on the other side.
     fn rows(&self, cx: &EvalContext<'_>) -> (Rows<f64>, [f64; 2]) {
         match self.drives {
-            Some(slots) if cx.transient && cx.time > 0.0 && !cx.drives.is_empty() => {
+            Some(slots) if has_past(cx) => {
                 let [first, second, own, wave, drop] = slots.map(|slot| cx.drives[slot.index()]);
                 let rows = [[1.0, -wave, -own, -drop], [-wave, 1.0, -drop, -own]];
                 (rows, [first, second])
@@ -160,8 +168,13 @@ impl Line {
             joints: wiring.joints,
             lumps: wiring.lumps,
             threads,
+            links: Vec::new(),
             exact,
         }
+    }
+
+    pub(super) fn with_links(self, links: Vec<Link>) -> Self {
+        Self { links, ..self }
     }
 
     /// How large the line is: the square of its conductors for each section.
@@ -208,7 +221,8 @@ impl DeviceModel for Line {
         let stamps = self.stamps().map(|stamp| stamp.slot);
         let threads = self.threads.iter().flat_map(|thread| thread.entries.iter().flatten());
         let exact = self.exact.iter().flat_map(Exact::slots);
-        stamps.chain(threads.copied()).chain(exact).collect()
+        let links = self.links.iter().flat_map(|link| &link.entries);
+        stamps.chain(threads.chain(links).copied()).chain(exact).collect()
     }
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
@@ -218,6 +232,9 @@ impl DeviceModel for Line {
         }
         for thread in &self.threads {
             thread.eval(cx, out);
+        }
+        if has_past(cx) {
+            self.links.iter().for_each(|link| link.eval(cx, out));
         }
     }
 

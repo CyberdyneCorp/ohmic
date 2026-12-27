@@ -91,6 +91,18 @@ struct Lines {
     l: Vec<f64>,
     g: Vec<f64>,
     c: Vec<f64>,
+    /// `rs` and `gd`, if there are any.
+    growing: Option<[Vec<f64>; 2]>,
+}
+
+/// The cut-off without `fgd`.
+const CUTOFF: f64 = 1e13;
+
+/// `gd f` with the capacitance that belongs to it, as a multiple of `gd cutoff`:
+/// a sum of relaxations up to the cut-off, for `z = s / (2 pi cutoff)`.
+fn relaxations(z: Complex64) -> Complex64 {
+    let root = (1.0 - z * z).sqrt();
+    2.0 / PI * z * ((1.0 + root) / z).ln() / root
 }
 
 impl Lines {
@@ -103,13 +115,23 @@ impl Lines {
             l: times(1e-9, [300.0, 80.0, 30.0, 280.0, 90.0, 350.0]),
             g: times(conductance, [1.0, -0.2, 0.0, 1.5, -0.1, 0.8]),
             c: times(1e-12, [110.0, -20.0, -3.0, 130.0, -25.0, 95.0]),
+            growing: None,
         }
+    }
+
+    /// With losses that grow with the frequency, in shares that differ from those
+    /// of the other matrices. The loss tangent is about `tangent`.
+    fn growing(self, skin: f64, tangent: f64) -> Self {
+        let skin = [1.2, 0.2, 0.2, 2.2, 0.2, 1.6].map(|cell| skin * cell);
+        let leak =
+            [110.0, -30.0, -1.0, 60.0, -20.0, 150.0].map(|cell| TAU * tangent * 1e-12 * cell);
+        Self { growing: Some([skin.to_vec(), leak.to_vec()]), ..self }
     }
 
     /// Two equal wires.
     fn pair(r: [f64; 2], l: [f64; 2], g: [f64; 2], c: [f64; 2]) -> Self {
         let [r, l, g, c] = [r, l, g, c].map(|[own, mutual]| vec![own, mutual, own]);
-        Self { count: 2, r, l, g, c }
+        Self { count: 2, r, l, g, c, growing: None }
     }
 
     fn cell(&self, triangle: &[f64], i: usize, j: usize) -> f64 {
@@ -122,14 +144,26 @@ impl Lines {
         let list = |values: &[f64]| {
             values.iter().map(|value| format!("{value:e}")).collect::<Vec<_>>().join(" ")
         };
+        let growing = self.growing.as_ref();
+        let growing = growing.map(|[rs, gd]| format!("\n+ rs={} gd={}", list(rs), list(gd)));
         format!(
-            ".model {name} cpl r={} l={}\n+ g={} c={}\n+ length={}",
+            ".model {name} cpl r={} l={}\n+ g={} c={}\n+ length={}{}",
             list(&self.r),
             list(&self.l),
             list(&self.g),
             list(&self.c),
-            1.0 / pieces
+            1.0 / pieces,
+            growing.unwrap_or_default()
         )
+    }
+
+    /// What `rs` and `gd` add to an impedance and an admittance. The capacitance
+    /// is given at 1 GHz.
+    fn growth(&self, s: Complex64, i: usize, j: usize) -> [Complex64; 2] {
+        let Some([rs, gd]) = &self.growing else { return [Complex64::ZERO; 2] };
+        let nominal = relaxations(Complex64::new(0.0, 1e9 / CUTOFF)).im / (TAU * 1e9);
+        let dielectric = CUTOFF * (relaxations(s / (TAU * CUTOFF)) - nominal * s);
+        [self.cell(rs, i, j) * (s / PI).sqrt(), self.cell(gd, i, j) * dielectric]
     }
 
     /// Takes voltages and currents at the first end to those at the second.
@@ -140,11 +174,13 @@ impl Lines {
         let rate = |i: usize, j: usize| match (i < self.count, j < self.count) {
             (true, false) => {
                 let j = j - self.count;
-                -short * (self.cell(&self.r, i, j) + s * self.cell(&self.l, i, j))
+                let [growth, _] = self.growth(s, i, j);
+                -short * (self.cell(&self.r, i, j) + s * self.cell(&self.l, i, j) + growth)
             }
             (false, true) => {
                 let i = i - self.count;
-                -short * (self.cell(&self.g, i, j) + s * self.cell(&self.c, i, j))
+                let [_, growth] = self.growth(s, i, j);
+                -short * (self.cell(&self.g, i, j) + s * self.cell(&self.c, i, j) + growth)
             }
             _ => Complex64::ZERO,
         };
@@ -231,6 +267,9 @@ fn waveforms_converge_to_the_telegraph_equations() {
         (Lines::uneven(1.0, 1e-4), &[(1e-3, 1e-3), (2e-4, 2e-4)]),
         (Lines::uneven(20.0, 0.0), &[(1e-3, 1e-3)]),
         (diffusive, &[(1e-3, 1e-3), (1e-4, 3e-5)]),
+        (Lines::uneven(0.0, 0.0).growing(1e-4, 0.0), &[(1e-3, 1e-3)]),
+        (Lines::uneven(1.0, 0.0).growing(1e-3, 0.0), &[(1e-3, 3e-4)]),
+        (Lines::uneven(3.0, 1e-4).growing(5e-4, 0.02), &[(1e-3, 1e-3)]),
     ] {
         let edge = 1e-9;
         let transforms: Vec<_> = (0..4000)
@@ -264,9 +303,14 @@ fn waveforms_converge_to_the_telegraph_equations() {
 fn small_signals_follow_the_telegraph_equations() {
     let mut diffusive = Lines::uneven(30.0, 0.0);
     diffusive.l = vec![0.0; 6];
-    for lines in
-        [Lines::uneven(0.0, 0.0), Lines::uneven(3.0, 1e-4), Lines::uneven(300.0, 1e-3), diffusive]
-    {
+    for lines in [
+        Lines::uneven(0.0, 0.0),
+        Lines::uneven(3.0, 1e-4),
+        Lines::uneven(300.0, 1e-3),
+        diffusive,
+        Lines::uneven(0.0, 0.0).growing(1e-3, 0.0),
+        Lines::uneven(3.0, 1e-4).growing(1e-2, 0.03),
+    ] {
         let line = format!("P1 a1 a2 a3 0 b1 b2 b3 0 m\n{}", lines.card("m", 1.0));
         for frequency in [1e3, 1e6, 47e6, 330e6, 2.1e9] {
             let table =
@@ -357,6 +401,7 @@ fn lines_are_reciprocal_and_passive() {
         (Lines::uneven(0.0, 0.0), true),
         (Lines::uneven(5.0, 0.0), false),
         (Lines::uneven(200.0, 1e-3), false),
+        (Lines::uneven(0.0, 0.0).growing(1e-2, 0.03), false),
     ];
     for (lines, is_lossless) in cases {
         for frequency in [1e5, 60e6, 1.3e9] {
@@ -421,6 +466,10 @@ fn lines_in_equilibrium_have_thermal_noise() {
         format!("P1 a1 a2 a3 0 b1 b2 b3 0 m\n{}", Lines::uneven(0.0, 0.0).card("m", 1.0)),
         format!("P1 a1 a2 a3 0 b1 b2 b3 0 m\n{}", Lines::uneven(5.0, 1e-4).card("m", 1.0)),
         format!("P1 a1 a2 a3 0 b1 b2 b3 0 m\n{}", Lines::uneven(300.0, 0.0).card("m", 1.0)),
+        format!(
+            "P1 a1 a2 a3 0 b1 b2 b3 0 m\n{}",
+            Lines::uneven(3.0, 1e-4).growing(1e-3, 0.02).card("m", 1.0)
+        ),
         format!("{doubled}{}\n.ends", Lines::uneven(9.0, 1e-4).card("m", 1.0)),
     ] {
         for frequency in [1e3, 50e6, 330e6] {
@@ -445,6 +494,8 @@ fn rest_stays_rest() {
         Lines::uneven(5.0, 0.0),
         Lines::uneven(5.0, 3e-3),
         Lines::uneven(300.0, 0.0),
+        Lines::uneven(5.0, 3e-3).growing(1e-3, 0.02),
+        Lines::uneven(0.0, 0.0).growing(1e-3, 0.02),
     ] {
         let line = format!("P1 a1 a2 a3 0 b1 b2 b3 0 m\n{}", lines.card("m", 1.0));
         let rest = run(&format!("{}\n.op", three("1", &line)));

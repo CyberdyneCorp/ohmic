@@ -8,9 +8,12 @@
 //! line follow from those of its half, so that doubling a very short piece gives
 //! the exact solution with nothing but products and quotients.
 
+use std::f64::consts::TAU;
+
 use num_complex::Complex64;
 use ohmic_base::{CancelToken, SimResult};
 
+use super::growth;
 use super::matrix::{Matrix, larger};
 use super::modes::{Modes, Totals};
 
@@ -43,6 +46,19 @@ fn reflection(a: &Complex, b: &Complex, reference: f64) -> Complex {
     a.plus(1.0, b).solve(&b.plus(-1.0, &a))
 }
 
+/// The impedance of the skin effect and the admittance of the dielectric, where
+/// they are not zero.
+fn growing([skin, leak]: [&Matrix<f64>; 2], cutoff: f64, omega: f64) -> [Option<Complex>; 2] {
+    let s = Complex64::new(0.0, omega);
+    let times = |matrix: &Matrix<f64>, factor: fn(Complex64, f64) -> Complex64| {
+        (omega != 0.0 && !matrix.is_zero()).then(|| {
+            let factor = factor(s, cutoff);
+            Complex::new(matrix.size(), |i, j| factor * matrix.at(i, j))
+        })
+    };
+    [times(skin, |s, _| growth::skin(s)), times(leak, growth::polarization)]
+}
+
 impl Scattering {
     /// Two of these in a row.
     fn doubled(&self) -> Self {
@@ -55,11 +71,21 @@ impl Scattering {
         Self { odd: returned.plus(-1.0, &passed), even: returned.plus(1.0, &passed) }
     }
 
+    /// `Z` and `Y` of the whole line.
+    fn telegraph(seen: &Totals, omega: f64) -> [Complex; 2] {
+        let series = Complex::joined(&seen.resistance, omega, &seen.inductance);
+        let shunt = Complex::joined(&seen.conductance, omega, &seen.capacitance);
+        let [skin, leak] = growing([&seen.skin, &seen.leak], seen.cutoff, omega);
+        [(series, skin), (shunt, leak)].map(|(constant, growing)| match growing {
+            Some(growing) => constant.plus(1.0, &growing),
+            None => constant,
+        })
+    }
+
     /// The whole line. `seen` has its totals for the modes, and `reference` is in
     /// ohms.
     pub(super) fn of_line(seen: &Totals, omega: f64, reference: f64) -> Self {
-        let series = Complex::joined(&seen.resistance, omega, &seen.inductance);
-        let shunt = Complex::joined(&seen.conductance, omega, &seen.capacitance);
+        let [series, shunt] = Self::telegraph(seen, omega);
         let square = series.times(&shunt);
         let zero = Complex::new(square.size(), |_, _| Complex64::ZERO);
         let largest = square.distance(&zero) * square.size() as f64;
@@ -88,11 +114,13 @@ impl Scattering {
     fn of_section(modes: &Modes, sections: f64, omega: f64, reference: f64) -> Self {
         let rows = modes.laws.iter().map(|law| law.shortened(sections).rows(omega));
         let (odd, even): (Vec<_>, Vec<_>) = rows.map(|[odd, even]| (odd, even)).unzip();
-        let half = |matrix: &Matrix<f64>| {
-            let share = 0.5 / sections;
-            Complex::new(matrix.size(), |i, j| (share * matrix.at(i, j)).into())
+        let share = 0.5 / sections;
+        let half = |matrix: &Matrix<f64>, growing: Option<Complex>| {
+            let half = Complex::new(matrix.size(), |i, j| (share * matrix.at(i, j)).into());
+            growing.map_or_else(|| half.clone(), |growing| half.plus(share, &growing))
         };
-        let (series, shunt) = (half(&modes.series), half(&modes.shunt));
+        let [skin, leak] = growing([&modes.skin, &modes.leak], modes.cutoff, omega);
+        let (series, shunt) = (half(&modes.series, skin), half(&modes.shunt, leak));
         // `rows` hold `a u + b i = 0` with the factors of the first end.
         let end = |rows: &[[Complex64; 4]]| {
             let a = Complex::diagonal(&rows.iter().map(|row| row[0]).collect::<Vec<_>>());
@@ -123,10 +151,12 @@ fn frequencies(line: &Totals) -> Vec<f64> {
 /// The size of the characteristic impedance of the modes. Waves say little about
 /// a line whose impedance is far from their reference.
 fn impedance(line: &Totals, omega: f64) -> f64 {
-    let size =
-        |loss: &Matrix<f64>, storage: &Matrix<f64>| loss.trace().hypot(omega * storage.trace());
-    let series = size(&line.resistance, &line.inductance);
-    let impedance = (series / size(&line.conductance, &line.capacitance)).sqrt();
+    let size = |loss: f64, storage: &Matrix<f64>| loss.hypot(omega * storage.trace());
+    let frequency = omega / TAU;
+    let resistance = line.resistance.trace() + frequency.sqrt() * line.skin.trace();
+    let conductance = line.conductance.trace() + frequency * line.leak.trace();
+    let series = size(resistance, &line.inductance);
+    let impedance = (series / size(conductance, &line.capacitance)).sqrt();
     // At rest a line may have losses of one kind only, or none.
     if impedance.is_normal() { impedance } else { 1.0 }
 }
@@ -160,6 +190,7 @@ pub(super) fn errors(
 
 #[cfg(test)]
 mod tests {
+    use super::super::growth::Growth;
     use super::super::law::Telegraph;
     use super::*;
 
@@ -176,6 +207,9 @@ mod tests {
             inductance: symmetric(l[0], l[1]),
             conductance: symmetric(g[0], g[1]),
             capacitance: symmetric(c[0], c[1]),
+            skin: symmetric(0.3, 0.1),
+            leak: symmetric(0.2, -0.05),
+            cutoff: 0.7,
         };
         let totals = pair([0.6, 0.1], [2.0, 0.7], [0.1, -0.02], [0.9, -0.2]);
         for omega in [1e-3, 0.4, 3.0, 57.0] {
@@ -187,6 +221,7 @@ mod tests {
                     inductance: 2.0 + sign * 0.7,
                     conductance: 0.1 - sign * 0.02,
                     capacitance: 0.9 - sign * 0.2,
+                    growth: Growth { skin: 0.3 + sign * 0.1, leak: 0.2 - sign * 0.05, cutoff: 0.7 },
                 };
                 for (matrix, row) in [&odd, &even].into_iter().zip(mode.rows(omega)) {
                     let found = matrix.at(0, 0) + sign * matrix.at(0, 1);

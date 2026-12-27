@@ -21,6 +21,12 @@ const COUPLED: &str = "P1 a c 0 b d 0 lo len=0.7\n.model lo cpl r=9 1 30 l=300n 
 const PAIR: &str = "P1 a c 0 b d 0 lo\n.model lo cpl r=9 1 9 l=300n 60n 300n\n\
                     + g=4m -1m 4m c=100p -20p 100p length=0.7";
 
+const GROWING: &str = "Y1 a 0 b 0 lo\n\
+                       .model lo txl r=9 l=250n c=100p rs=2m gd=5p length=0.7";
+/// The losses that grow mix the modes.
+const GROWING_PAIR: &str = "P1 a c 0 b d 0 lo\n.model lo cpl r=9 1 9 l=300n 60n 300n\n\
+                            + g=0 0 0 c=100p -20p 100p rs=2m 0 3m gd=5p 0 9p length=0.7";
+
 fn try_load(text: &str) -> (Option<Session>, Vec<String>) {
     let text = format!("lines\n{text}\n.end\n");
     let (session, loaded) = Session::parse("deck.cir".into(), text, &[]);
@@ -144,6 +150,7 @@ fn wrong_changes_are_named_and_change_nothing() {
 fn sensitivities_are_derivatives() {
     let pair = format!("{MORE_ENDS}{PAIR}");
     let coupled = format!("{MORE_ENDS}{COUPLED}");
+    let growing_pair = format!("{MORE_ENDS}{GROWING_PAIR}");
     let hspice = ".options dialect=hspice\nT1 a 0 b 0 z0=50 td=2n l=0.5";
     let pspice = ".options dialect=pspice\nT1 a 0 b 0 len=0.7 r=9 l=250n g=4m c=100p";
     let table = ".options dialect=hspice\nW1 a 0 b 0 n=1 l=0.7 rlgcmodel=lo\n\
@@ -166,6 +173,11 @@ fn sensitivities_are_derivatives() {
         (table, "w1_l", "l=0.7", 0.7),
         (SIMPLE, "y1_len", "len=0.7", 0.7),
         (SIMPLE, "y1:r", "r=9", 9.0),
+        (GROWING, "y1:rs", "rs=2m", 2e-3),
+        (GROWING, "y1:gd", "gd=5p", 5e-12),
+        (GROWING, "y1:c", "c=100p", 100e-12),
+        (GROWING, "y1:length", "length=0.7", 0.7),
+        (&*growing_pair, "p1:length", "length=0.7", 0.7),
         (&*pair, "p1:length", "length=0.7", 0.7),
         (&*coupled, "p1_len", "len=0.7", 0.7),
     ] {
