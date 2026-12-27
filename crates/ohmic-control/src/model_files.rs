@@ -43,17 +43,21 @@ impl ModelFiles {
         file.write_all(part.text.as_bytes()).map_err(|error| error.to_string())
     }
 
-    fn create(&self, path: &Path, instance: &str) -> Result<File, String> {
-        if let Some((owner, _)) = self.open.get(path)
-            && owner != instance
-        {
-            return Err(format!("`{owner}` writes a file with this name"));
+    fn create(&mut self, path: &Path, instance: &str) -> Result<File, String> {
+        let is_same =
+            |known: &&PathBuf| *known == path || is_one_of(path, std::slice::from_ref(*known));
+        if let Some(known) = self.open.keys().find(is_same).cloned() {
+            if let Some((owner, _)) = self.open.get(&known).filter(|(owner, _)| owner != instance) {
+                return Err(format!("`{owner}` writes a file with this name"));
+            }
+            // This writes what is held back, which must not come after the new beginning.
+            self.open.remove(&known);
         }
         if self.open.len() >= MOST_FILES {
             return Err(format!("only {MOST_FILES} files can be open"));
         }
         if is_one_of(path, &self.protected) {
-            return Err("that would destroy the netlist".to_owned());
+            return Err("that would destroy the netlist or the results".to_owned());
         }
         let mut options = OpenOptions::new();
         options.create(true).write(true).truncate(true);
@@ -98,11 +102,17 @@ mod tests {
         assert_eq!(files.take(&part("n1", "x.vcd", true, "a")), Ok(()));
         assert_eq!(files.take(&part("n1", "x.vcd", false, "b")), Ok(()));
         assert!(files.take(&part("n2", "x.vcd", true, "c")).unwrap_err().contains("`n1`"));
+        assert!(files.take(&part("n2", "./x.vcd", true, "c")).unwrap_err().contains("`n1`"));
         assert!(files.take(&part("n2", "./a.cir", true, "c")).unwrap_err().contains("destroy"));
         assert!(files.take(&part("n2", "none/x.vcd", true, "c")).is_err());
         files.finish().unwrap();
         assert_eq!(std::fs::read_to_string(directory.join("x.vcd")).unwrap(), "ab");
         assert_eq!(std::fs::read_to_string(&netlist).unwrap(), "title");
+        // A second analysis of the same run does so too, whatever the first one holds back.
+        files.take(&part("n1", "y.vcd", true, "first")).unwrap();
+        files.take(&part("n1", "y.vcd", true, "2")).unwrap();
+        files.finish().unwrap();
+        assert_eq!(std::fs::read_to_string(directory.join("y.vcd")).unwrap(), "2");
         // The next run begins the file anew.
         files.take(&part("n1", "x.vcd", true, "c")).unwrap();
         files.finish().unwrap();
