@@ -9,12 +9,13 @@ and a few symbols with another meaning. A dialect tells Ohmic to read them as th
 | --- | --- |
 | Command line | `ohmic run -d pspice deck.cir`, or `--dialect pspice`; also for `check` and `sweep` |
 | Netlist | `.options dialect=pspice`, in the main file and on one line |
+| `.spiceinit` in the folder of the netlist | `set ngbehavior=psa`, as for ngspice. A note says that it was found. Nothing else in the file has an effect. Only the command line reads it |
 | Script | `set ngbehavior=psa` before `source`: `ps`, `lt` and `hs`, with or without the `a` |
 | [Server](server.md) | The field `dialect` |
 | Rust | `LoadContext::dialect`, or `Session::open_in` |
 
 The names are `ngspice` (the default), `hspice`, `pspice` and `ltspice`. The command line, the server and Rust win over
-the netlist. The dialect holds for the netlist and every file it includes. A library in another dialect than the
+the netlist, and the netlist wins over `.spiceinit`. The dialect holds for the netlist and every file it includes. A library in another dialect than the
 netlist therefore needs the netlist in its dialect, too; for simple circuits the difference is small.
 
 ```spice deck
@@ -104,7 +105,8 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | Fourth node of a power MOSFET, equal to its source | – | – | Yes |
 | `PWL` with relative times, `+1u` | – | Yes | Yes |
 | `AM(amplitude offset fm fc delay)` | Yes | – | – |
-| `PULSE` and `SINE` with a number of cycles | – | – | Error |
+| `PULSE` with a number of periods | – | – | Yes, as in ngspice |
+| `SINE` with a number of cycles | – | – | Error |
 | `T` lines with `Z0` and `TD`, or `F` and `NL` | Yes | Yes | Yes |
 | `T` lines with a length | Yes: `L` multiplies `TD` | Yes: `LEN` with `R`, `L`, `G`, `C`, also from a `TRN` model | – |
 | `R` and `G` of `T` as [functions of `s`](#transmission-lines) | – | `sqrt(s)` in `R` and `abs(s)` in `G`, with constants; others are errors | – |

@@ -1002,6 +1002,24 @@ fn the_dialect_is_an_option_of_every_command() {
 }
 
 #[test]
+fn the_start_file_of_ngspice_chooses_the_dialect() {
+    let folder = scratch("startup");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(format!("{folder}/.spiceinit"), "* mine\nset ngbehavior=ltpsa\n").unwrap();
+    let last = |text: &str, options: &[&str]| {
+        let deck = format!("{folder}/power.cir");
+        std::fs::write(&deck, text).unwrap();
+        let ran = with_deck(&[&["run", &deck, "-f", "csv"], options].concat(), "");
+        assert_eq!(ran.code, 0, "{}", ran.stderr);
+        (ran.stdout.lines().last().unwrap().parse(), ran.stderr.contains("`.spiceinit`"))
+    };
+    assert_eq!(last(POWER, &[]), (Ok(4.0), true));
+    // The command line and the netlist win.
+    assert_eq!(last(POWER, &["-d", "ngspice"]), (Ok(-4.0), false));
+    assert_eq!(last(&format!("{POWER}.options dialect=ngspice\n"), &[]).0, Ok(-4.0));
+}
+
+#[test]
 fn scripts_keep_the_dialect_and_set_that_of_other_netlists() {
     let other = scratch("power.cir");
     std::fs::write(&other, POWER).unwrap();

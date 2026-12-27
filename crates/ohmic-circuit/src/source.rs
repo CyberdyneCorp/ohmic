@@ -192,7 +192,10 @@ pub(crate) fn read(
             order: Vec::new(),
             blocks: Vec::new(),
             context: context.clone(),
-            dialect: context.dialect.or_else(|| written_dialect(&text)).unwrap_or_default(),
+            dialect: context
+                .dialect
+                .or_else(|| written_dialect(&text))
+                .unwrap_or(context.usual_dialect),
         },
         known: HashMap::new(),
         open: Vec::new(),
