@@ -45,7 +45,9 @@ These are errors that name the statement, unless noted.
 | `agauss` or `gauss` with a negative `sigma` | The nominal value | Error |
 | `.options seed=random` | A seed from the clock | Error |
 | A parameter given twice in one statement, as in `D1 a 0 d area=1 area=2`, or a node given twice in `.ic` or `.nodeset` | The last value, silently | The last value, with a warning |
-| Two definitions of a subcircuit or model with one name | Takes the first, for subcircuits with a warning | Error. The same place in a file read twice is fine |
+| Two models with one name | Takes the first without a message | The same with a warning. An error in the other dialects |
+| Two subcircuits with one name | Takes the first, with a warning | Error. The same place in a file read twice is fine |
+| `.temp` with several values | 27 °C with a warning, even beside `.options temp` | It has no effect, with a warning |
 | `--param` or a sweep of a parameter that does not exist | | Error |
 | Events in Verilog-A | OpenVAF refuses `cross`, `above`, `timer`, `transition`, `slew` and `last_crossing`. It compiles `absdelay`, but ngspice then has no delay, in `.tran` and `.ac` | [All of them work](verilog-a.md#events-and-waveforms) |
 | Verilog logic | `d_cosim` with a library that Verilator or Icarus Verilog has compiled before | `.hdl "file.v"` and an `N` element read the [source](verilog.md); the page lists what of the language is missing |
@@ -86,7 +88,7 @@ These are errors that name the statement, unless noted.
 | `.ac` of bipolar transistors, seen with `nkf` | Conductances not exactly the derivatives of its currents: up to 4 % off for those of GF180MCU | The derivatives |
 | `pwr` of a port in a transient | The voltage can contain that of the source before it in the netlist | Only that of the port |
 | `temp` and `dtemp` of a BSIM transistor | BSIM4 reads `dtemp` and does not use it; the others are errors | Applied |
-| Element parameters such as `l`, `w`, `ad` or `nrd` on the card of a MOSFET | Defaults for the elements that do not give them. `m` has no effect | No effect, with a warning on a BSIM card; an error at levels 1 to 3, 6 and 9 |
+| Element parameters on the card of a MOSFET | Defaults for the elements that do not give them. `m` has no effect | The same for `l`, `w`, `ad`, `as`, `pd`, `nrd` and `nrs`. Others have no effect, with a warning on a BSIM card and an error at levels 1 to 3, 6 and 9 |
 | BSIM3 capacitances and conductances | Not exactly the derivatives of its charges and currents. Mostly the capacitances by the bulk voltage with `capmod` 0 and 3: up to 17 % off for small ones in the test suite of ngspice, and by a factor of 3 on one of 80 random cards | The derivatives |
 | BSIM3 with `noimod` 2 or 3 where the flicker noise of the formula is negative | Too little noise, or not a number | No flicker noise |
 | BSIM3 with `acm=2` and a given `pd` or `ps` below the width | The capacitance of the edge at the gate follows `pbsw` and `mjsw` | It follows `pbswg` and `mjswg`, as for longer edges |
@@ -228,6 +230,7 @@ These are errors that name the statement, unless noted.
 | A node held only by a leakage or a small capacitance, behind 1 mΩ or less | The voltage loses digits: 2 % off at 1 mΩ and `gmin` in one test, more below, and then a singular matrix | Correct |
 | `.sens ... ac` | Keeps the operating point, so parameters that act through it are wrong or zero | Includes the shift of the operating point |
 | `.sens` columns | Every parameter of every device; names of parameters to select some | Parameters that are given, sizes and temperatures; select with `.print sens` |
+| A coupling beyond 1, or inductors with opposite signs | A message | A warning up to 1.1, an error beyond. In `.tran` such a circuit can grow without limit in both |
 | `.sens` by the coupling `K` | Wrong scale | Per unit of the coupling factor |
 | Noise of `.sp` | Without flicker noise | With it, so that the noise figure agrees with `.noise` |
 | Columns of `.sp` | Also node voltages of the last port | Port parameters only |

@@ -181,6 +181,12 @@ impl Elaborator {
             None => accepted,
         };
         let mut params = self.params(&mut parts, &accepted)?;
+        if self.scopes.dialect == Dialect::Ngspice
+            && let Some(defaults) = self.scopes.card_defaults.get(&model.name)
+        {
+            // There `.option scale` counts for the sizes on the card, too.
+            defaults.apply_sizes(&mut params);
+        }
         to_metres(parts.letter, &mut params, self.scale);
         if parts.letter == 'm' && !is_power(&model) && ohmic_bsim::instance_names(&model).is_none()
         {

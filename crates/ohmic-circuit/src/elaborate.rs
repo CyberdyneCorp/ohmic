@@ -217,6 +217,10 @@ impl Elaborator {
             let message = format!("there is no inductor `{inductor}`");
             self.scopes.error(code::UNKNOWN_ELEMENT, message, start);
         }
+        for (coupling, _) in changes.couplings {
+            let message = format!("there is no coupling `{coupling}`");
+            self.scopes.error(code::UNKNOWN_ELEMENT, message, start);
+        }
         for (line, ..) in changes.lines {
             let message = format!("there is no line `{line}`");
             self.scopes.error(code::UNKNOWN_ELEMENT, message, start);

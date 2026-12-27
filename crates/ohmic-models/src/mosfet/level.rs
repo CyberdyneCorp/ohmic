@@ -128,7 +128,7 @@ pub(crate) fn why_ignored(card: &ModelCard, name: &str) -> Option<&'static str> 
     } else if (level == 2.0 || is_empirical) && name == TRANSVERSE {
         Some("SPICE3, ngspice and PSpice do not use it")
     } else if level == 6.0 && UNUSED_POWER.contains(&name) {
-        Some("ngspice reads it, but its level 6 does not use it")
+        Some("level 6 of ngspice does not use it")
     } else {
         None
     }
@@ -137,7 +137,7 @@ pub(crate) fn why_ignored(card: &ModelCard, name: &str) -> Option<&'static str> 
 const ONLY_EMPIRICAL: [&str; 3] = ["eta", "theta", "kappa"];
 const ONLY_DEPLETION: [&str; 3] = ["ucrit", "uexp", "neff"];
 const TRANSVERSE: &str = "utra";
-const UNUSED_POWER: [&str; 2] = ["nvth", "ps"];
+const UNUSED_POWER: [&str; 3] = ["nvth", "ps", "xj"];
 
 /// Parameters of levels 2 and 3 alone.
 #[derive(Clone, Copy, Debug)]

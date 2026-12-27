@@ -245,18 +245,23 @@ impl Circuit {
         outcome
     }
 
-    /// Changes an inductor before the netlist is compiled, so that the mutual
-    /// inductance of its couplings follows.
-    fn alter_inductance(&mut self, device: &str, value: f64) -> Result<(), String> {
+    /// Changes an inductor or a coupling before the netlist is compiled, so that the
+    /// mutual inductances follow.
+    fn alter_magnetics(
+        &mut self,
+        device: &str,
+        value: f64,
+        list: impl Fn(&mut Changes) -> &mut Vec<(String, f64)>,
+    ) -> Result<(), String> {
         if !value.is_finite() {
-            return Err(format!("the inductance of `{device}` cannot be {value}"));
+            return Err(format!("the value of `{device}` cannot be {value}"));
         }
-        let kept = self.changes.inductances.clone();
-        self.changes.inductances.retain(|(name, _)| name != device);
-        self.changes.inductances.push((device.to_owned(), value));
+        let kept = list(&mut self.changes).clone();
+        list(&mut self.changes).retain(|(name, _)| name != device);
+        list(&mut self.changes).push((device.to_owned(), value));
         let result = self.build(None).map(|_| ());
         if result.is_err() {
-            self.changes.inductances = kept;
+            *list(&mut self.changes) = kept;
         }
         self.changed();
         result
@@ -417,11 +422,14 @@ impl Circuit {
         };
         let own = device.rsplit('.').next().unwrap_or(device);
         if own.starts_with('l') && matches!(parameter, None | Some("l" | "inductance")) {
-            return self.alter_inductance(device, value);
+            return self.alter_magnetics(device, value, |changes| &mut changes.inductances);
         }
         // A `K` between lines makes them one.
-        if own.starts_with('k') && !self.compile(None)?.deck().lines.contains(device) {
-            return Err(format!("the coupling `{device}` cannot be changed yet"));
+        if own.starts_with('k')
+            && matches!(parameter, None | Some("k" | "coefficient"))
+            && !self.compile(None)?.deck().lines.contains(device)
+        {
+            return self.alter_magnetics(device, value, |changes| &mut changes.couplings);
         }
         let parameter = match parameter {
             Some("ac") => "acmag",

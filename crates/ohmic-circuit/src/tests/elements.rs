@@ -45,6 +45,17 @@ fn coupled_inductors() {
     assert!((mutual - 1e-3).abs() < 1e-18);
     assert!((coupling("k2#l1#l3").1 + 6e-3).abs() < 1e-17);
     assert!((coupling("k2#l2#l3").1 + 3e-3).abs() < 1e-17);
+    // As ngspice takes them, with a message.
+    for (values, mutual) in [("1m 1m 1.005", 1.005e-3), ("1m -4m 0.5", 1e-3)] {
+        let [a, b, k] = [0, 1, 2].map(|index| values.split(' ').nth(index).unwrap());
+        let text = format!("L1 a 0 {a}\nL2 b 0 {b}\nK1 L1 L2 {k}\nR1 a b 1");
+        let deck = compile(&text);
+        assert_eq!(deck.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), ["W0606"]);
+        let kind = &deck.spec("k1").kind;
+        assert!(
+            matches!(kind, ElementKind::Coupling { mutual: m, .. } if (m - mutual).abs() < 1e-15)
+        );
+    }
 }
 
 fn source(text: &str) -> SourceSpec {

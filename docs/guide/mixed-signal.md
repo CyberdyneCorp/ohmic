@@ -295,7 +295,8 @@ per square root of a hertz. Their power grows by `1 + (noise_corner / f)^noise_e
 | `pwlts` | out | Straight lines through times `x_array` and values `y_array`, rounded like `pwl`. Beyond the ends the last line goes on, or stays level with `limit=true` |
 | `filesource` | [out] | A waveform for each output from `file` |
 
-A `filesource` file has a time and a value for each output in a line. `#` and `;` begin a comment.
+A `filesource` file has a time and a value for each output in a line. `#` and `;` begin a comment, and `*` at the start
+of a line. `amploffset` and `amplscale` have a value for each output; 0 and 1 stand for those that are missing, with a warning.
 
 ```text
 # time  first  second

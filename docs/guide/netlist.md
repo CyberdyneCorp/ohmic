@@ -78,7 +78,7 @@ They work in every expression: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
 | `.param r=1k c={2*r}` | Parameters, in any order |
 | `.csparam x={r*2}` | A parameter that [scripts](scripts.md) see as the vector `x` |
 | `.func f(x)={x*x}` | A function. An argument can also name a node or element, as in `.func gain(a,b)={v(b)/v(a)}` |
-| `.model name type (p=v ...)` | A device model |
+| `.model name type (p=v ...)` | A device model. Of two with one name the first counts, with a warning. The card of a MOSFET can also give `l`, `w`, `ad`, `as`, `pd`, `nrd` and `nrs` for the transistors that do not |
 | `.subckt name ports [p=default]` ... `.ends` | A subcircuit, used as `X1 nodes name p=value`. The word `params:` may stand before the values. `m=3` on the element puts three in parallel |
 | `.if (cond)` ... `.elseif (cond)` ... `.else` ... `.endif` | Conditional lines. A branch not taken has no effect at all. In a condition `=` means `==` |
 | `.include file` | Inserts a file. Relative paths start at the file that contains the line |
@@ -113,7 +113,7 @@ lists the parameters of each.
 | Resistor | `R1 a b value [tc1= tc2= temp= m=]`. The value may be an expression of voltages, currents and `time`; then the resistor has no noise |
 | Capacitor | `C1 a b value [ic=]`. The value may be an expression of voltages, currents and `time`; then the current is that value times the slope of the voltage. `C1 a b q={expression}` gives the charge instead |
 | Inductor | `L1 a b value [ic=]`. The value may be an expression, too; then the voltage is that value times the slope of the current. `L1 a b flux={expression}` gives the flux instead. With `m=`, `i(L1)` in the expression of `L1` is the current of one of the copies. An inductor with an expression cannot be coupled |
-| Coupling | `K1 L1 L2 k`, with `k` from -1 to 1 |
+| Coupling | `K1 L1 L2 k`, with `k` from -1 to 1. Up to 1.1 there is only a warning, for measured values |
 | Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms] [pwr watts] [freq hertz]]`. With `portnum` it is a [port](analyses.md#s-parameters). `distof1` and `distof2`, each with a magnitude and a phase, are the tones of [`.disto`](analyses.md#distortion) |
 | Current source | `I1 from to ...`, with the current flowing through the source from the first node to the second |
 | Voltage-controlled voltage, current | `E1 + - c+ c- gain`, `G1 from to c+ c- gain` |
@@ -826,6 +826,6 @@ No bin for the size is an error. [Foundry models](pdk.md) shows how to use the l
 | --- | --- |
 | `.options name=value ...` | See [accuracy](accuracy.md) and the [list](https://cyberdynecorp.github.io/ohmic/docs/reference/options/) |
 | `.options scale=1u` | Factor on `l w pd ps sa sb sd sc` and, squared, `ad as` of MOSFETs, and on `l w` of resistors, capacitors and diodes. The last one in the netlist holds for all of it. Model cards, default sizes and `area` stay as they are; `alter` scales like the netlist |
-| `.temp 85` | Circuit temperature in degrees Celsius |
+| `.temp 85` | Circuit temperature in degrees Celsius. In the dialect of ngspice a list of several has no effect, with a warning |
 | `.nodeset v(a)=1` | First guess for the operating point |
 | `.ic v(a)=1` | Voltage held while a transient finds its starting point, or with `uic` the voltage at time zero |

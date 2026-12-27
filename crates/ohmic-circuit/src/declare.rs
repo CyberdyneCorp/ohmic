@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use ohmic_base::Dialect;
 use ohmic_syntax::{Command, Conditional, Definition, Node, Statement, Word};
 
 use crate::code;
@@ -87,6 +88,9 @@ impl Scopes {
             let message = "expected `.model name type (parameters)`";
             return self.error(code::BAD_COMMAND, message, command.name.span);
         };
+        if self.dialect == Dialect::Ngspice && self.keeps_first(scope, &name) {
+            return;
+        }
         if let Some(family) = crate::bins::family(&name.text) {
             let is_repeated = self[scope].models.contains_key(&name.text);
             let bins = self[scope].bins.entry(family.to_owned()).or_default();
@@ -98,5 +102,23 @@ impl Scopes {
         let old = self[scope].models.insert(name.text.clone(), model);
         let old = old.and_then(|old| crate::model::name(&old.command).map(|name| name.span));
         self.check_duplicate(old, "model", &name.text, name.span);
+    }
+
+    /// Whether this scope has another model of this name. ngspice takes the first one.
+    fn keeps_first(&mut self, scope: ScopeId, name: &Word) -> bool {
+        let first = self[scope].models.get(&name.text);
+        let Some(first) = first.and_then(|model| crate::model::name(&model.command)) else {
+            return false;
+        };
+        if first.span == name.span {
+            return false;
+        }
+        let message = format!(
+            "the model `{}` is already defined; as in ngspice the first definition counts, and \
+             this one has no effect",
+            name.text
+        );
+        self.warn(code::DEFINITION_IGNORED, message, name.span);
+        true
     }
 }

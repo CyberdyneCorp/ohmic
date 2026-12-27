@@ -383,7 +383,9 @@ fn temperatures_make_a_sweep() {
         assert_eq!(deck.requests.steps[0].target.to_string(), "temper");
         assert!((deck.options.temperature - 233.15).abs() < 1e-9);
     }
-    assert_eq!(codes_as(Ngspice, "R1 a 0 1\n.temp -40 25"), ["E0703"]);
+    // ngspice stays at 27 degrees, even beside another temperature.
+    let list = compile_as(Ngspice, "R1 a 0 1\n.options temp=60\n.temp -40 25");
+    assert_eq!(list.diagnostics[0].code, "W0701");
     assert_eq!(codes_as(Pspice, "R1 a 0 1\n.temp 1 2\n.step temp 1 2 1"), ["E0703"]);
     // A parameter of this name would not heat the devices.
     assert_eq!(codes_as(Ltspice, "R1 a 0 1\n.param temp=50"), ["E0504"]);

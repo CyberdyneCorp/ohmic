@@ -28,6 +28,8 @@ pub const UNKNOWN_OVERRIDE: &str = "E0503";
 pub const RESERVED_NAME: &str = "E0504";
 /// A later `.param` replaces an earlier one.
 pub const PARAMETER_REPLACED: &str = "W0501";
+/// A second definition of a model has no effect.
+pub const DEFINITION_IGNORED: &str = "W0502";
 
 /// An element type that does not exist or is not supported.
 pub const UNKNOWN_ELEMENT: &str = "E0601";
@@ -75,6 +77,8 @@ pub const OTHER_DEFAULT: &str = "W0603";
 pub const REPEATED_PARAMETER: &str = "W0604";
 /// A node that only the ports of subcircuits name.
 pub const UNUSED_NODE: &str = "W0605";
+/// Coupled inductors give more energy than they take.
+pub const GIVES_ENERGY: &str = "W0606";
 
 /// A statement with an unknown keyword.
 pub const UNKNOWN_COMMAND: &str = "E0701";

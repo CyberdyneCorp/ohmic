@@ -254,10 +254,15 @@ impl Elaborator {
         if is_list && self.scopes.dialect != Dialect::Ngspice {
             return self.step_temperature(scope, command, flat);
         }
+        if is_list {
+            let message = "`.temp` takes one temperature; as in ngspice this list has no effect. \
+                           Use `.dc temp` or `.step temp` for several";
+            return self.scopes.warn(code::COMMAND_IGNORED, message, command.name.span);
+        }
         let (Some(value), 0, true) =
             (flat.positional.next(), flat.positional.len(), flat.assigned.is_empty())
         else {
-            let message = "`.temp` takes one temperature; use `.dc temp` for several";
+            let message = "`.temp` takes one temperature";
             return self.scopes.error(code::BAD_COMMAND, message, command.name.span);
         };
         let Some(celsius) = self.scopes.number(scope, &value) else { return };
