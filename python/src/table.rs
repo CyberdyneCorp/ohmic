@@ -119,8 +119,8 @@ impl Table {
     ///
     /// Every change is at its own time, and the vectors of Verilog modules are vectors. signals names
     /// analog ones to add, or 'all'. buses shows bits as one signal: 'd[7:0]', or 'sum=c,s1,s0' with
-    /// the highest bit first. Analog nodes count as 1 above the middle of their range, or above the
-    /// voltage after '@', as in 'd[7:0]@1.2'.
+    /// the highest bit first. Analog nodes count as 1 above the middle of their common range, or above
+    /// the voltage after '@', as in 'd[7:0]@1.2'.
     #[pyo3(signature = (path, *, signals = Vec::new(), buses = Vec::new()))]
     fn write_vcd(
         &self,

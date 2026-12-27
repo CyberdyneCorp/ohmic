@@ -231,9 +231,34 @@ test("a user groups signals, and mistakes are explained", () => {
   enter("nothing[3:0]");
   expect(input.getAttribute("aria-invalid")).toBe("true");
   expect(element.querySelector(".scope-mistake")?.textContent).toContain("no nodes");
+  enter("ready=q1,q0");
+  expect(element.querySelector(".scope-mistake")?.textContent).toContain("A signal is called “ready” already");
   enter("mine=ready,q0");
   expect(labelled("Values of mine")).not.toBeNull();
   expect(tables().at(-1)!.slice(1).map((row) => row[1])).toEqual(["X", "X", "X", "2"]);
+});
+
+test("a bus of voltages can be saved without any digital node", () => {
+  scope.setResult(resultOf("tran", seconds([0, 1, 2]), [wave("v(d1)", [0, 5, 5]), wave("v(d0)", [5, 5, 0])]));
+  const buttons = () => [...element.querySelectorAll("button")].map(({ textContent }) => textContent);
+  expect(buttons()).not.toContain("VCD");
+  const input = [...element.querySelectorAll("label")].find(({ textContent }) => textContent!.startsWith("Bits, the"))!.querySelector("input")!;
+  input.value = "d[1:0]";
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  expect(buttons()).toContain("VCD");
+});
+
+test("the threshold is in the middle of what switches", () => {
+  const threshold = (...values: number[][]) => {
+    const waves = values.map((bit, place) => wave(`v(d${place})`, bit));
+    const [curve] = tablesOf(resultOf("tran", seconds([0, 1]), waves))[0]!.curves;
+    return curve!.threshold({ kind: "bus", name: "d", range: null, bits: waves.map(({ name }) => name), threshold: null });
+  };
+  expect(threshold([0, 5], [5, 5])).toBe(2.5);
+  // Emitter-coupled logic is never near 0 V, and noise on a level is no signal.
+  expect(threshold([-1.7, -0.9])).toBeCloseTo(-1.3);
+  expect(threshold([4.99, 5])).toBe(2.5);
+  expect(threshold([-5, -5])).toBe(-2.5);
 });
 
 test("other views leave buses out", () => {

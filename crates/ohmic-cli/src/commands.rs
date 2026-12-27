@@ -157,7 +157,7 @@ fn simulate(
         points.iter().map(runs).sum()
     };
     output::check_touchstone(common, count("sp"))?;
-    output::check_vcd(common, session, count("tran"))?;
+    output::check_vcd(console, common, session, count("tran"))?;
     if common.device == Some(Device::Gpu) {
         session.check_solver(&analyses)?;
     }

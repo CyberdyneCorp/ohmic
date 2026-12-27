@@ -73,7 +73,7 @@ until you turn their knobs. The values of `.op` are under **Results**. Pictures 
 
 A bus shows several bits as one number over time. The vectors at the pins of [Verilog modules](verilog.md) come up by themselves.
 For others write the bits, the highest first, below the channels: `d[7:0]` for `d7` to `d0`, or `sum=c,s1,s0`. Voltages work too: they
-count as 1 above the middle of their range, or above the voltage after `@`, as in `d[7:0]@1.2`.
+count as 1 above the middle of their common range, or above the voltage after `@`, as in `d[7:0]@1.2`.
 
 - Numbers are hexadecimal, unsigned, signed or binary. `x` is an unknown digit and `z` one that nothing drives. If only
   some bits of a digit are like that, the letter is a capital one.

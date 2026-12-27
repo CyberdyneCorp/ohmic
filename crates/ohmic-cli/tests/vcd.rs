@@ -15,7 +15,10 @@ fn ohmic(name: &str, module: &str, deck: &str, options: &[&str]) -> (i32, String
     std::fs::write(folder.join("own.v"), module).unwrap();
     std::fs::write(folder.join("deck.cir"), deck).unwrap();
     let mut program = Command::new(env!("CARGO_BIN_EXE_ohmic"));
-    program.args(["run", "deck.cir", "-o", "out.vcd"]).args(options).current_dir(&folder);
+    program.args(["run", "deck.cir"]).args(options).current_dir(&folder);
+    if !options.contains(&"-o") {
+        program.args(["-o", "out.vcd"]);
+    }
     let output = program.output().unwrap();
     let text = std::fs::read_to_string(folder.join("out.vcd")).unwrap_or_default();
     let messages = String::from_utf8_lossy(&output.stderr).into_owned();
@@ -91,6 +94,32 @@ fn users_group_bits_and_add_analog_signals() {
     assert_eq!(states, ["10", "11", "10"]);
     assert!((found[1].0 - 2.5e-9).abs() < 1e-13 && (found[2].0 - 6.5e-9).abs() < 1e-13);
     assert!(text.contains(" i(va) $end"), "{text}");
+}
+
+#[test]
+fn a_saved_difference_is_not_left_out_in_silence() {
+    let deck = "Difference\nVa a 0 2\nRa a b 1k\nRb b 0 1k\n\
+                .save v(a,b) v(b)\n.tran 1n 10n\n.end\n";
+    let (code, messages, text) = ohmic("vcd_difference", "", deck, &["--analog"]);
+    assert_eq!(code, 0, "{messages}");
+    assert!(messages.contains("`v(a,b)` is not in the VCD file"), "{messages}");
+    assert!(text.contains(" b $end") && !text.contains(" a $end"), "{text}");
+}
+
+#[test]
+fn a_second_analysis_begins_the_file_of_a_module_anew() {
+    let module = "`timescale 1ns/1ps\nmodule count(input c, output reg [3:0] q);\n\
+                  initial begin q = 0; $dumpfile(\"own.vcd\"); $dumpvars; end\n\
+                  always @(posedge c) q <= q + 1;\nendmodule\n";
+    let deck = "Twice\n.hdl own.v\nVc c 0 pulse(0 5 5n 1n 1n 9n 20n)\n\
+                N1 c [q3 q2 q1 q0] count\n.tran 1n 20u\n.tran 1n 200n\n.end\n";
+    let (code, messages, _) = ohmic("vcd_twice", module, deck, &["-o", "x.csv"]);
+    assert_eq!(code, 0, "{messages}");
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vcd_twice/own.vcd");
+    let text = std::fs::read_to_string(file).unwrap();
+    let found = values(&text, "count.q");
+    assert_eq!(found.len(), 11, "{text}");
+    assert!(found.last().unwrap().0 < 200e-9);
 }
 
 #[test]

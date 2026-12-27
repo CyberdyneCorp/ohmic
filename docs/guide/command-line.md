@@ -122,9 +122,10 @@ ohmic run examples/sar_converter.cir -o sar.vcd --analog --bus both=above,sample
 - Levels are `0`, `1`, `x` for unknown, and `z` while nothing drives the node.
 - Vectors at the pins of [Verilog modules](verilog.md) are vectors. `--bus d[7:0]` makes one of the nodes `d7` to `d0`, and
   `--bus sum=c,s1,s0` of any nodes, the highest bit first. Give the option once for each bus.
-- An analog node in a bus counts as 1 above the middle between its lowest and its highest voltage, or above the voltage after
-  `@`, as in `d[7:0]@1.2`.
+- Analog nodes in a bus count as 1 above the middle between the lowest and the highest voltage of all of them, or above the
+  voltage after `@`, as in `d[7:0]@1.2`. If they differ by less than a tenth, 0 V counts too.
 - `--analog` adds voltages and currents as real numbers with a value for each time step; `.save` chooses among them.
+  A saved difference such as `v(a,b)` is not in the file, and a warning says so.
 - A file holds one `.tran` at one point. Without digital signals, `--bus` or `--analog` there is an error before the simulation.
 
 A module can write its own file with [`$dumpvars`](verilog.md#files-with-the-signals-of-a-module), and a script with

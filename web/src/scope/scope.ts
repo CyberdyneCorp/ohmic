@@ -242,7 +242,7 @@ export class Scope implements ScopeHandle, Desk {
       button("Fit", null, () => this.#fit()),
       button("PNG", null, () => this.#savePicture()),
       button("CSV", null, () => this.#saveValues()),
-      ...(view === "time" && hasDigital(table) ? [button("VCD", null, () => this.#saveChanges())] : []),
+      ...(view === "time" && hasDigital(scene) ? [button("VCD", null, () => this.#saveChanges())] : []),
     ];
     return [
       ...(analyses.length > 1 ? [set("Analysis", analyses)] : []),

@@ -1,5 +1,6 @@
 /** One module for each channel, and the choice of more. */
 
+import type { Waveform } from "../../contracts";
 import { h } from "../../dom";
 import { engineering } from "../../units";
 import { isSingle, type MathsOperation } from "../dsp/maths";
@@ -188,6 +189,10 @@ function busEntry(desk: Desk): Control {
         if (typeof source === "string") return source;
         if (channels.some((channel) => sourceName(channel.source) === source.name)) {
           return `A channel is called “${source.name}” already. Write another name and = in front.`;
+        }
+        const isTaken = ({ name }: Waveform) => [source.name, `v(${source.name})`].includes(name);
+        if (table.signals.some(isTaken)) {
+          return `A signal is called “${source.name}” already. Write another name and = in front.`;
         }
         written = "";
         setChannels(desk, added(channels, source));

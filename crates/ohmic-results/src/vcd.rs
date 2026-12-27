@@ -110,6 +110,13 @@ impl VcdWriter {
                            or for a bus of analog nodes";
             return Err(SimError::Request(message.to_owned()));
         }
+        let mut known = HashSet::new();
+        if let Some(twice) = plan.names.iter().find(|signal| !known.insert(&signal.path)) {
+            let name = twice.path.join(".");
+            let message =
+                format!("two signals would be `{name}`; give a bus a name in front of `=`");
+            return Err(SimError::Request(message));
+        }
         let program = concat!("ohmic ", env!("CARGO_PKG_VERSION"));
         Ok(Self {
             head: vcd::header(&options.date, program, plan.output.tick, &plan.names),
@@ -522,6 +529,11 @@ mod tests {
         let analog =
             table(&[("time", Quantity::Time, &[0.0]), ("v(a)", Quantity::Voltage, &[0.0])]);
         assert!(refused(&analog).unwrap().contains("no digital signals"));
+        let digital = sample();
+        let bus = Bus::parse("x1.q=d1,d0", &digital.info).unwrap();
+        let options = VcdOptions { buses: vec![bus], ..VcdOptions::default() };
+        let message = VcdWriter::new(&digital, &options).unwrap_err().to_string();
+        assert!(message.contains("two signals would be `x1.q`"), "{message}");
         let empty = table(&[("time", Quantity::Time, &[]), ("v(a)", Quantity::Logic, &[])]);
         assert!(write(&empty, &VcdOptions::default()).ends_with("$enddefinitions $end\n"));
     }

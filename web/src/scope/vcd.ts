@@ -5,7 +5,7 @@
 
 import { ONE, ZERO } from "./dsp/states";
 import { type BusSource, sourceOf } from "./model/bus";
-import type { Curve, Table } from "./model/curves";
+import type { Curve } from "./model/curves";
 import type { Scene } from "./model/scene";
 
 /** What a file holds besides the digital nodes that are in no bus. */
@@ -17,8 +17,10 @@ export interface DumpContent {
   analog: string[];
 }
 
-export const hasDigital = ({ signals }: Table): boolean =>
-  signals.some(({ quantity }) => quantity === "logic" || quantity === "number");
+/** Whether there is something for a file: digital nodes, or a bus that the user made of others. */
+export const hasDigital = ({ table, channels }: Scene): boolean =>
+  table.signals.some(({ quantity }) => quantity === "logic" || quantity === "number") ||
+  channels.some(({ source }) => source.kind === "bus");
 
 /** Everything digital, the buses that the user made, and the analog channels that are on. */
 export function contentOf({ table, shown, channels }: Scene): DumpContent {

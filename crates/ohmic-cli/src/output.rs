@@ -7,12 +7,13 @@ use std::path::Path;
 use ohmic_base::{SimError, SimResult};
 use ohmic_results::{
     Bus, BusSpec, CsvWriter, Openings, Quantity, RawEncoding, RawWriter, ResultSink, Signal, Table,
-    Variable, VcdOptions, VcdWriter, analog_columns, touchstone, write_raw_table, write_touchstone,
-    write_vcd,
+    TableInfo, Variable, VcdOptions, VcdWriter, analog_columns, touchstone, write_raw_table,
+    write_touchstone, write_vcd,
 };
 use ohmic_session::{Save, Session, Variation, replay};
 
 use crate::args::{Common, Format};
+use crate::console::Console;
 use crate::failure::Failure;
 
 /// Decides the format: an explicit one, else the file extension, else text.
@@ -71,6 +72,7 @@ pub(crate) fn check_touchstone(common: &Common, tables: usize) -> Result<(), Fai
 /// Refuses a VCD file that would have no signals, or more than one table. `transients` is the
 /// number of transient analyses at all points.
 pub(crate) fn check_vcd(
+    console: &mut Console,
     common: &Common,
     session: &Session,
     transients: usize,
@@ -94,7 +96,11 @@ pub(crate) fn check_vcd(
     let empty = Table { info, columns, complete: true, openings: Openings::default() };
     let signals = VcdSignals::new(common, session);
     let check = || VcdWriter::new(&empty, &signals.options(&empty)?).map(|_| ());
-    check().map_err(|error| Failure::usage(error.to_string()))
+    check().map_err(|error| Failure::usage(error.to_string()))?;
+    for name in signals.left_out(&empty.info) {
+        console.warning(&format!("`{name}` is not in the VCD file, which has only single signals"));
+    }
+    Ok(())
 }
 
 /// What a VCD file shows.
@@ -115,6 +121,15 @@ impl VcdSignals {
             analog: common.analog,
             saves: deck.saves.clone(),
         }
+    }
+
+    /// The saved signals that are no columns, such as differences, if analog ones are asked for.
+    fn left_out(&self, info: &TableInfo) -> Vec<&str> {
+        let saves = self.saves.iter().filter(|save| save.applies_to(info.requested_as()));
+        let is_combined = |name: &&str| {
+            Signal::resolve(info, name).is_ok_and(|signal| signal.as_column().is_none())
+        };
+        saves.map(|save| save.signal.trim()).filter(|_| self.analog).filter(is_combined).collect()
     }
 
     /// The signals in a table that has every column. The save list only chooses among the analog
