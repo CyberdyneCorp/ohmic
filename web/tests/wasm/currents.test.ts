@@ -119,6 +119,10 @@ test("every kind of part was measured", () => {
 
 /** Transmission lines and code models, whose currents the simulator does not tell. */
 const SILENT = /^[aoptuy]/i;
+/** What makes a `W` a line of HSPICE and not a switch. */
+const MATRICES = /\b(rlgcmodel|rlgcfile|umodel)\s*=/i;
+const isSilent = ({ name, values }: SchematicDocument["components"][number]) =>
+  SILENT.test(name) || (/^w/i.test(name) && MATRICES.test(Object.values(values).join(" ")));
 const PAGE_DECKS = EXAMPLES.flatMap(([, entries]) => entries.map(({ path, text }) => [path, text] as const));
 
 test.each(PAGE_DECKS)("the currents of %s cancel at every net of its drawing", { timeout: 60_000 }, (_, text) => {
@@ -131,6 +135,6 @@ test.each(PAGE_DECKS)("the currents of %s cancel at every net of its drawing", {
   const open = circuit.nets.filter((net) => !recording.isBalanced(pinsOfNet(net, live)));
   // Models inside of a subcircuit can have a connection with ground.
   const isExplained = (net: (typeof open)[number]) =>
-    circuit.names.get(net) === "0" || net.pins.some(({ component }) => SILENT.test(component.name));
+    circuit.names.get(net) === "0" || net.pins.some(({ component }) => isSilent(component));
   expect(open.filter((net) => !isExplained(net)).map((net) => circuit.names.get(net))).toEqual([]);
 });
