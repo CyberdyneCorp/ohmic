@@ -110,7 +110,8 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `R` and `G` of `T` as [functions of `s`](#transmission-lines) | – | `sqrt(s)` in `R` and `abs(s)` in `G`, with constants; others are errors | – |
 | [Coupled lines](#transmission-lines) | `W` and `U` | `K` between `T` lines, with `LM` and `CM` | – |
 | `W` with `RLGCMODEL`, `RLGCFILE`, or `UMODEL` with `ELEV=2` | Yes, also `RS`, `GD`, `RSGND`, `FGD` and `SCALE_RS`; error for `WP` with `GD`; `DELAYOPT`, `INCLUDERSIMAG=NO` and `INCLUDEGDIMAG=NO` give a warning | – | – |
-| `W` with `FSMODEL`, `TABLEMODEL`, `SMODEL` | Error | – | – |
+| `W` with `TABLEMODEL`, [tables over the frequency](#lines-from-tables) | Yes, with `VALTYPE=REAL`; a warning for `FITGC=1`, `INTERPOLATION=STEP` or `SPLINE`, and `EXTRAPOLATION=NONE` | – | – |
+| `W` with `FSMODEL`, `SMODEL` | Error | – | – |
 | `U` lines | With `ELEV=2` and `LLEV=0`; `LUMPS` gives a warning, geometry and measured data an error | – | – |
 | `O` and `U` lines with `ltra` and `urc` models | – | – | Yes |
 | `U` [digital devices](pspice-digital.md) of PSpice, `$D_HI` and the like | – | Gates, flip-flops, latches, pull-ups, delay lines, memories, logic arrays, converters, transfer gates, `STIM`, `FSTIM`, `LOGICEXP`, `PINDLY` and `CONSTRAINT` | – |
@@ -170,6 +171,55 @@ R2 b 0 50
 .TRAN 10p 6n
 .END
 ```
+
+### Lines from tables
+
+A field solver or a measurement gives the matrices of a line at some frequencies. `MODELTYPE=TABLE` takes them as they are:
+
+```spice deck
+A line of HSPICE from tables
+.options dialect=hspice
+V1 in 0 AC 1 PWL(0 0 1n 0 1.1n 1)
+R1 in a 50
+W1 a 0 b 0 TABLEMODEL=cable N=1 L=0.3
+R2 b 0 50
+.MODEL cable W MODELTYPE=TABLE N=1 RMODEL=r1 LMODEL=l1 CMODEL=c1
+.MODEL c1 SP N=1 VALTYPE=REAL DATA=(1 100p)
+.MODEL r1 SP N=1 VALTYPE=REAL SPACING=NONUNIFORM DATA=(12
++ (0 2.195) (1meg 2.21) (3meg 2.324) (6meg 2.648)
++ (10meg 3.183) (20meg 4.316) (40meg 5.843) (100meg 8.88)
++ (300meg 14.95) (1g 26.82) (3g 46.04) (10g 83.6))
+.MODEL l1 SP N=1 VALTYPE=REAL SPACING=NONUNIFORM DATA=(12
++ (0 295n) (1meg 294.83n) (3meg 293.54n) (6meg 289.93n)
++ (10meg 284.22n) (20meg 274.01n) (40meg 265.68n) (100meg 258.17n)
++ (300meg 252.62n) (1g 249.18n) (3g 247.41n) (10g 246.32n))
+.AC DEC 10 1meg 1g
+.TRAN 20p 6n
+.END
+```
+
+- `LMODEL` and `CMODEL` are needed, `RMODEL` and `GMODEL` are not. Values are per metre, like those of `RLGCMODEL`.
+- `DATA` has the number of points and then one matrix for each: its lower triangle row by row, or all cells with `MATRIX=NONSYMMETRIC`. The inner
+  parentheses can be left out. `DATAFILE=name` reads the same numbers from a file.
+- `SPACING=NONUNIFORM` or `POI` puts the frequency in front of each matrix. `LIN`, the default, goes from `FSTART` in steps of `DF` or up to
+  `FSTOP`, `LOG` from `FSTART` to `FSTOP`, and `DEC` and `OCT` with `NI` points in each decade or octave. `DC` is the matrix at zero.
+- **Small signals**, which are `.ac`, `.sp`, `.noise` and `.hb`, have exactly the values of the table at its points. Between two points lies a
+  straight line over the frequency. HSPICE also has steps, and they are its default; its manual does not say where they lie, and IBIS-ISS
+  advises against them. Below the first point its value counts, with a warning. Beyond the last point the value of `INFINITY` counts; without
+  one it is the last value, or with `EXTRAPOLATION=LINEAR` the line through the last two points.
+- `.op` and `.dc` take the values at zero frequency.
+- **`.tran`** needs more than a table has. It takes the line that is closest to the tables among those that are causal and passive: the
+  resistance at zero, an inductance, and relaxations whose rates lie on a fixed grid, and the same for the conductance and the capacitance.
+  Such a line never gives more energy than it got. How close it comes stands under [accuracy](accuracy.md#transmission-lines).
+- **Tables that no line has** give a warning with the frequency and the size of the difference. `R` that grows with the frequency needs an `L` that
+  falls, and `G` that grows needs a `C` that falls: with a constant `C` beside a growing `G` there would be an answer before the
+  wave arrives. A matrix with a negative eigenvalue makes energy, and gets a warning of its own. Small signals use such values all the same.
+- A warning that asks for more frequencies means that the straight lines between the points are far from any causal line, mostly below
+  the first point above zero. Four points for each decade, from where `R` begins to grow, are enough.
+- A line can have 64 conductors. The [server](server.md#what-a-netlist-may-do) and the page limit the numbers in all tables together.
+
+`FSMODEL`, which computes a line from its cross-section, is an error, because the manual does not define its field solver completely. So
+is `SMODEL`, a line from S-parameters.
 
 ### Models
 

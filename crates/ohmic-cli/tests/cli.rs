@@ -119,6 +119,9 @@ fn examples_give_the_results_they_state() {
         ("noise", "total", 2.0357e-6, 1e-3),
         ("mixed_oscillator", "period", 146.0846e-9, 2e-4),
         ("mixed_oscillator", "halved", 292.1691e-9, 2e-4),
+        // -6.99946 dB with the Bessel functions, before the table was rounded.
+        ("dialects/hspice_line_table", "loss_1g", -6.9995, 1e-4),
+        ("dialects/hspice_line_table", "at_last", 0.93594, 5e-4),
         ("dialects/pspice_counter", "width", 104e-9, 5e-4),
         ("dialects/pspice_counter", "mean", 1.3, 5e-4),
         ("dialects/pspice_igbt_clamp", "ipeak", 9.9, 2e-3),

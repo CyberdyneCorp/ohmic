@@ -209,6 +209,7 @@ The server treats every netlist as if a stranger wrote it.
 | Size of a request | 4096 KiB | `--max-request-kib` |
 | Unknowns of a circuit | 50,000 | `--max-unknowns` |
 | Points of `.step`, `sweep` and `.alter` | 1000 | `--max-points` |
+| Numbers in all tables of the elements: waveforms, `table`, tables of lines. A subcircuit counts for each instance | 4,000,000 | – |
 | Results of one job | 256 MiB | `--max-job-mib` |
 | Results of all jobs | 1024 MiB | `--max-total-mib` |
 

@@ -1,0 +1,40 @@
+A cable from a table over the frequency
+* The inner wire of a cable is copper, 0.1 mm thick. As the frequency rises, the
+* current moves to its surface, so the resistance grows and the inductance falls. The
+* table has a few values of the formula for a round wire, with Bessel functions; it
+* could also come from a field solver or a measurement.
+*
+* .ac has exactly these values at the frequencies of the table, and straight lines
+* between them. .tran takes the closest line that is causal, since a table alone does
+* not say what comes out when.
+*
+* Theory for 3 m and small losses, with an impedance of 50 ohm:
+* 1 GHz    exp(-3 * 26.8 ohm / (2 * 50 ohm)) = 0.447 or -7.0 dB
+* at last  100 ohm / (100 ohm + 3 * 2.195 ohm) = 0.938 V
+*
+* Try: ohmic tui examples/dialects/hspice_line_table.cir
+
+.options dialect=hspice
+V1 in 0  ac 2 pwl(0 0 1n 0 1.1n 2)
+R1 in a  50
+W1 a 0 b 0 tablemodel=cable n=1 l=3
+R2 b  0  50
+
+* Per metre. A table with one value holds at every frequency.
+.model cable w modeltype=table n=1 rmodel=r_cable lmodel=l_cable cmodel=c_cable
+.model c_cable sp n=1 valtype=real data=(1 100p)
+.model r_cable sp n=1 valtype=real spacing=nonuniform data=( 12
++   (0 2.195) (1meg 2.21) (3meg 2.324) (6meg 2.648)
++   (10meg 3.183) (20meg 4.316) (40meg 5.843) (100meg 8.88)
++   (300meg 14.95) (1g 26.82) (3g 46.04) (10g 83.6) )
+.model l_cable sp n=1 valtype=real spacing=nonuniform data=( 12
++   (0 295n) (1meg 294.83n) (3meg 293.54n) (6meg 289.93n)
++   (10meg 284.22n) (20meg 274.01n) (40meg 265.68n) (100meg 258.17n)
++   (300meg 252.62n) (1g 249.18n) (3g 247.41n) (10g 246.32n) )
+
+.ac dec 20 1meg 10g
+.tran 20p 60n
+.meas ac   loss_1g  find vdb(b) at=1g
+.meas tran delay    when v(b)=0.5 rise=1
+.meas tran at_last  find v(b) at=59n
+.end

@@ -119,6 +119,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["dialects/ltspice_rectifier.cir", "A netlist for LTspice: ideal diodes and a capacitor with parasitics."],
       ["dialects/hspice_amplifier.cir", "A netlist for HSPICE: a controlled source that clips."],
       ["dialects/hspice_corners.cir", "A netlist for HSPICE: a table of corners with .data, and changes with .alter."],
+      ["dialects/hspice_line_table.cir", "A netlist for HSPICE: a cable whose resistance and inductance come from a table."],
       ["dialects/pspice_loop.cir", "A netlist for PSpice: a control loop made of transfer functions."],
       ["dialects/pspice_counter.cir", "Digital devices of PSpice: a stimulus, two flip-flops and a gate that drives a filter."],
       ["dialects/pspice_igbt_clamp.cir", "An IGBT of PSpice turns an inductive load off, and a tail of current stays."],
