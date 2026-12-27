@@ -146,6 +146,7 @@ These are errors that name the statement, unless noted.
 | `d_state` that leads to a state without a line | Goes on with zeros | Error |
 | `d_lut` and `d_genlut` with too few entries or other letters | Accepted | Error |
 | `d_fdiv` with a negative `i_count` | 0 | Error |
+| `d_genlut` at `Z` when nothing else drives the node | Shows mostly 0 | Unknown |
 | `adc_bridge` with one input and several outputs | Can skip numbers when the input is fast | Passes through all of them |
 | `real_gain` | Leaves `ic` after twice its delay | After its delay |
 | `real_to_v` | Comes close along a curve | Moves in a straight line within `transition_time` |

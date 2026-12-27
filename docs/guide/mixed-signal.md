@@ -51,7 +51,8 @@ which always have such a port. Write several `X` elements instead.
 A node is digital or analog, never both. To connect the two sides use an `adc_bridge` or `dac_bridge`.
 Expressions cannot read digital nodes.
 
-Files that a model names are searched beside the netlist, like included ones.
+Files that a model names are searched beside the netlist, like included ones. Most models keep a copy of their own, so what
+they read of the same files beyond the first time may be 1 GiB in all, and 32 MiB in a web page or on a server.
 
 ## Digital nodes
 
@@ -123,7 +124,7 @@ The letters are `s`, `r`, `z` and `u` for the four strengths.
 - A `d_ram` works while the number on its select lines, the first one counting least, is `select_value`; otherwise its
   outputs let go. It writes while the write enable is 1 and shows what it holds after `read_delay`, 100 ns. An address
   that is not known gives unknown data. `ic` is the content at the start: 0, 1, or 2 for unknown. A memory has up to
-  2^24 bits.
+  2^24 bits, and all of a netlist together 2^26.
 
 ### Digital clocks
 
@@ -198,7 +199,6 @@ it has at the operating point.
 | `climit` | in, cntl_upper, cntl_lower, out | The same between `cntl_lower + lower_delta` and `cntl_upper - upper_delta` |
 | `pwl` | in, out | Straight lines through the points `x_array` and `y_array`, with corners rounded within `input_domain`. Beyond the ends the last line goes on, or stays level with `limit=true` |
 | `multi_input_pwl` | [in] `%vd`, out `%vd` | A table `x`, `y` for the smallest input with `model="and"`, or the largest with `"or"`. `"nand"` and `"nor"` read the values of `y` from the last to the first |
-
 | `table2d` | inx, iny, out `%i` | `gain` times a value from a [table](#tables-and-waveforms-in-files), plus `offset` |
 | `table3d` | inx, iny, inz, out `%i` | The same with three inputs |
 
