@@ -1,8 +1,14 @@
 //! Broken text must lead to an error, never to a panic or an endless run.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ohmic_veriloga::{Limits, NoFiles, Options, compile};
+use ohmic_device::outside::ModelLibrary;
+use ohmic_device::{
+    CircuitLayout, DeviceBatch, ElementKind, ElementSpec, EvalContext, ModelCard,
+    Options as DeviceOptions, ParamSet, Stamps, Topology,
+};
+use ohmic_veriloga::{Library, Limits, Models, NoFiles, Options, compile};
 use proptest::prelude::*;
 
 const EVERYTHING: &str = include_str!("models/everything.va");
@@ -16,12 +22,77 @@ fn survive(text: &str) {
     let start = Instant::now();
     let problems = match compile("fuzz.va", text, &NoFiles, &options) {
         Ok(library) => {
-            library.warnings.iter().map(|problem| problem.render(&library.sources)).collect()
+            let shown = library.warnings.iter().map(|problem| problem.render(&library.sources));
+            let shown = shown.collect();
+            build(library, &limits);
+            shown
         }
         Err(why) => why.to_string(),
     };
     assert!(problems.len() < 1 << 20);
     assert!(start.elapsed() < Duration::from_secs(20));
+}
+
+/// Places a device of every module and evaluates it once.
+fn build(library: Library, limits: &Limits) {
+    let terminals: Vec<usize> = library.modules.iter().map(|module| module.terminals).collect();
+    let models = Models::new(library, limits);
+    for (kind, count) in models.kinds().into_iter().zip(terminals) {
+        let mut layout = CircuitLayout::new();
+        let nodes = (0..count).map(|node| layout.node(&format!("n{node}"))).collect();
+        let card = ModelCard { name: "m".into(), kind, params: ParamSet::default(), bin: None };
+        let element = ElementSpec {
+            name: "n1".into(),
+            kind: ElementKind::Outside,
+            terminals: nodes,
+            model: Some(Arc::new(card)),
+            params: ParamSet::default(),
+        };
+        if let Ok(batches) = models.build(&[element], &DeviceOptions::default(), &mut layout) {
+            evaluate(&batches, &layout.finish());
+        }
+    }
+}
+
+/// Evaluates all devices away from zero.
+fn evaluate(batches: &[Box<dyn DeviceBatch>], topology: &Topology) {
+    let (unknowns, slots) = (topology.unknowns.len(), topology.entries.len());
+    let mut x: Vec<f64> = (0..unknowns).map(|index| 0.1 * index as f64).collect();
+    x[0] = 0.0;
+    let state = vec![0.0; topology.states];
+    let cx = EvalContext {
+        x: &x,
+        state: &state,
+        accepted: None,
+        time: 0.0,
+        transient: true,
+        first_iteration: true,
+        from_initial_conditions: false,
+        at_rest: false,
+        small_signal: false,
+        gmin: 1e-12,
+        source_scale: 1.0,
+        drives: &[],
+    };
+    let mut next_state = state.clone();
+    for batch in batches {
+        batch.eval(
+            &cx,
+            &mut Stamps {
+                f: &mut vec![0.0; unknowns],
+                q: &mut vec![0.0; unknowns],
+                charges: &mut vec![0.0; topology.charges],
+                charge_slopes: &mut vec![0.0; topology.charge_slopes.len()],
+                g: &mut vec![0.0; slots],
+                c: &mut vec![0.0; slots],
+                next_state: &mut next_state,
+                limited: false,
+                details: None,
+            },
+        );
+        batch.noise(&cx, &mut Vec::new());
+        batch.remarks(&cx, true, &mut Vec::new());
+    }
 }
 
 /// Splits a text behind every word, number and sign.
@@ -64,7 +135,8 @@ proptest! {
             match kind {
                 0 => words[at] = word,
                 1 => words.insert(at, word),
-                2 => drop(words.remove(at)),
+                2 if words.len() > 1 => drop(words.remove(at)),
+                2 => {}
                 _ => words.truncate(at.max(1)),
             }
         }
