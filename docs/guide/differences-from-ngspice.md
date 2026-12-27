@@ -31,6 +31,9 @@ These are errors that name the statement, unless noted.
 | --- | --- | --- |
 | `1k5` | Reads 1k | Error |
 | Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max`, `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
+| `pre_set auto_bridge_...` and files with bridges for a `family` | Choose other [bridges between digital and analog nodes](mixed-signal.md#ports) | No effect, with a warning: write the bridges as `A` elements |
+| `adc_bridge` and so on at a node that is digital and analog, without a parameter `vcc` | 3.3 V, silently | 3.3 V, with a warning |
+| A node that only the ports of subcircuits name | Left out of the results | 0 V, with a warning |
 | A parenthesis in the middle of a statement that closes nothing | Ignored | Error. At the end of a statement it is a warning, like one that is never closed |
 | `T` without `td` and `f` | A delay of 0.25 ns | Error |
 | `T` with `z0` or `td` of zero or less | Negative values are accepted | Error |

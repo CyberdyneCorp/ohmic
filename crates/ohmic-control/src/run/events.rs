@@ -97,7 +97,13 @@ fn is_digital(vector: &Vector) -> bool {
 }
 
 fn node(plot: &Plot, name: &str, any_kind: bool, rows: usize) -> Result<Vector, String> {
-    let found = plot.position(name).map(|at| &plot.vectors[at]);
+    let named = |name: &str| plot.position(name).map(|at| &plot.vectors[at]);
+    let mut found = named(name);
+    if !any_kind && found.is_some_and(|vector| !is_event(vector)) {
+        // The digital side of an analog node has a name of its own.
+        let sides = ["atod", "dtoa", "bidi"].map(|side| named(&format!("{name}${side}")));
+        found = sides.into_iter().flatten().next().or(found);
+    }
     let vector = found.ok_or_else(|| format!("there is no node `{name}`"))?;
     if !(any_kind || is_event(vector)) {
         return Err(format!("`{name}` is not a digital node"));

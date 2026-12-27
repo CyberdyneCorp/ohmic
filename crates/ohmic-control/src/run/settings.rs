@@ -19,7 +19,13 @@ impl Interpreter<'_> {
     pub(super) fn setting_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
         Some(match keyword {
             "echo" => self.echo(text),
-            // Nothing that `pre_set` could change here is used while a netlist is read.
+            "pre_set" if text.trim_start().starts_with("auto_bridge_") => {
+                self.warn(
+                    "`auto_bridge_...` has no effect: digital and analog parts meet at the usual bridges",
+                );
+                Ok(())
+            }
+            // Nothing else that `pre_set` could change here is used while a netlist is read.
             "set" | "setcs" | "pre_set" => self.set(text),
             "unset" => self.unset(text),
             "setseed" => self.seed(text),

@@ -380,6 +380,9 @@ the parameters of PSpice:
 
 The delays of an output with such a subcircuit are shorter by `TSWLHn` and `TSWHLn`, but not below zero.
 
+The parts of a library name models that come with PSpice in another file. When the netlist lacks one whose name begins with
+`IO_` or `D0_`, a warning says so. The first is then like an empty `UIO` model, and the second has no delays, as in PSpice.
+
 **Without these subcircuits** in the netlist Ohmic has simple ones of its own. If the I/O model names one that does not
 exist, a warning says so.
 

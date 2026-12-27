@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Dialect, Span, Unknown};
-use ohmic_device::{CircuitLayout, ElementSpec, Layout as _, Options};
+use ohmic_device::{CircuitLayout, ElementKind, ElementSpec, Layout as _, Options, ParamSet};
 use ohmic_event::{CodeInstance, LineInstance, LineTables};
 use ohmic_syntax::{Definition, Element, Node, Statement, Subcircuit, Value, Word};
 
@@ -20,6 +20,8 @@ use crate::scope::{Ports, Scope, ScopeId, Scopes};
 
 /// Deepest nesting of subcircuit instances.
 const MAX_DEPTH: usize = 100;
+/// So many names of nodes fit into a message.
+const MOST_NAMES: usize = 8;
 
 /// What other statements may need to know about an element.
 #[derive(Clone, Copy, Debug)]
@@ -198,6 +200,7 @@ impl Elaborator {
         self.finish_digital();
         self.check_digital_nodes();
         self.link_elements();
+        self.hold_unused_nodes();
         self.check_requests();
         self.check_changes(start);
         parameters
@@ -529,6 +532,48 @@ impl Elaborator {
                 self.layout.make_digital(node);
             }
         }
+    }
+
+    /// Holds the nodes at zero that only the ports of subcircuits name, such as a pin without a
+    /// connection inside. Nothing else would decide their voltage. ngspice has no such nodes.
+    fn hold_unused_nodes(&mut self) {
+        let is_unused = |node: &Unknown| {
+            !node.is_ground() && !self.connected.contains(node) && !self.digital.contains_key(node)
+        };
+        let mut unused: Vec<Unknown> = self.nodes.values().copied().filter(is_unused).collect();
+        if unused.is_empty() || self.incomplete || self.scopes.reports.has_errors() {
+            return;
+        }
+        unused.sort_by_key(|node| node.0);
+        unused.dedup();
+        let span = Span::new(ohmic_base::SourceId(0), 0, 0);
+        let mut names = Vec::new();
+        for node in unused {
+            let name = self.layout.name(node).to_owned();
+            let info =
+                ElementInfo { span, letter: 'g', branch: None, inductance: None, copies: 1.0 };
+            let ends = [node, Unknown::GROUND];
+            let spec = ElementSpec {
+                name: format!("{name}#unused"),
+                kind: ElementKind::Vccs { control: ends, gain: 1.0 },
+                terminals: ends.to_vec(),
+                model: None,
+                params: ParamSet::default(),
+            };
+            if self.add(info, spec, Link::None).is_none() {
+                return;
+            }
+            names.push(name);
+        }
+        let ending = if names.len() == 1 { "it stays" } else { "they stay" };
+        let more = names.len().saturating_sub(MOST_NAMES);
+        names.truncate(MOST_NAMES);
+        let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+        let message = format!(
+            "no element is connected to `{}`{more}, so {ending} at 0 V",
+            names.join("`, `")
+        );
+        self.scopes.warn(code::UNUSED_NODE, message, span);
     }
 
     /// The node that `value` names, created on first use.

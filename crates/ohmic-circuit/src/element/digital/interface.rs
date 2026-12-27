@@ -304,7 +304,11 @@ impl Elaborator {
 
     /// A digital node called like the analog one with `$atod` or `$dtoa`, and
     /// a number from the second one on. The netlist may have such names itself.
-    pub(super) fn new_digital_node(&mut self, analog: Unknown, kind: &str) -> (Unknown, String) {
+    pub(in crate::element) fn new_digital_node(
+        &mut self,
+        analog: Unknown,
+        kind: &str,
+    ) -> (Unknown, String) {
         let base = format!("{}${kind}", self.layout_name(analog));
         let number = self.primitives.interfaces.entry(base.clone()).or_insert(0);
         let name = loop {

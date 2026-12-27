@@ -73,6 +73,8 @@ pub const WAVEFORM_ADJUSTED: &str = "W0602";
 pub const OTHER_DEFAULT: &str = "W0603";
 /// One statement gives a parameter more than once.
 pub const REPEATED_PARAMETER: &str = "W0604";
+/// A node that only the ports of subcircuits name.
+pub const UNUSED_NODE: &str = "W0605";
 
 /// A statement with an unknown keyword.
 pub const UNKNOWN_COMMAND: &str = "E0701";
