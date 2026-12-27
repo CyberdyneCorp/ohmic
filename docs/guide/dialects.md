@@ -113,11 +113,13 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `W` with `FSMODEL`, `TABLEMODEL`, `SMODEL` | Error | – | – |
 | `U` lines | With `ELEV=2` and `LLEV=0`; `LUMPS` gives a warning, geometry and measured data an error | – | – |
 | `O` and `U` lines with `ltra` and `urc` models | – | – | Yes |
-| `U` [digital devices](pspice-digital.md) of PSpice, `$D_HI` and the like | – | Gates, flip-flops, latches, pull-ups, delay lines, `STIM`, `LOGICEXP`, `PINDLY` and `CONSTRAINT` | – |
+| `U` [digital devices](pspice-digital.md) of PSpice, `$D_HI` and the like | – | Gates, flip-flops, latches, pull-ups, delay lines, memories, logic arrays, converters, transfer gates, `STIM`, `FSTIM`, `LOGICEXP`, `PINDLY` and `CONSTRAINT` | – |
 | `N` and `O` of PSpice, and interfaces between digital and analog nodes | – | [Yes](pspice-digital.md#digital-and-analog-nodes-together) | – |
 | `OPTIONAL:` ports of a `.subckt` | – | Yes | – |
-| `Z`: a MESFET in LTspice, an IGBT in PSpice | – | Error | MESFETs. A warning without `beta`, which is 0.1m there and 2.5m here |
-| `B` transistors (GaAs) of PSpice, `NIGBT` models and `A` devices of LTspice | – | Error | Error |
+| `Z` with an `NMF` or `PMF` model, a MESFET | – | – | Yes. A warning without `beta`, which is 0.1m there and 2.5m here |
+| `Z` with an `NIGBT` model, an [IGBT](netlist.md#igbts) | – | Yes | Yes; a warning for `subthres`. `PIGBT` is an error |
+| `B` with a `GASFET` model, a [GaAs transistor](netlist.md#gaas-transistors-of-pspice) | – | Levels 1 to 5; 6 (TOM-3) is an error | – |
+| `A` devices of LTspice | – | – | Error |
 
 ### Transmission lines
 
@@ -240,7 +242,8 @@ holds for level 1, too.
 
 ## Good to know
 
-- **PSpice.** `TEXT:` of a `.subckt` is an error. A `T_ABS` of -273 °C on a resistor, which libraries use
+- **PSpice.** `B` is a transistor there. One with `v=` or `i=`, which PSpice does not have, stays an
+  [expression source](netlist.md#elements), because ngspice reads it so among the statements of PSpice. `TEXT:` of a `.subckt` is an error. A `T_ABS` of -273 °C on a resistor, which libraries use
   to silence it, turns off its noise.
 - **LTspice** adds 1 mΩ and a damping to every inductor. Ohmic adds only what the netlist gives. The parasitic parts
   are elements of their own, such as `c1#rser`, and `i(l1)` is the current of the inductance alone.

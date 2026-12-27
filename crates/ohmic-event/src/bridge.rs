@@ -291,6 +291,9 @@ impl Table {
 pub(crate) enum Curve {
     Slope(Slope),
     Table(Table),
+    /// A binary number as a share of the one after the greatest. It takes this
+    /// long for every change.
+    Share(f64),
 }
 
 /// One output of a digital-to-analog bridge.
@@ -325,6 +328,7 @@ impl Dac {
                 let place = table.start.unwrap_or_else(|| Table::place(state(self.inputs[0].0)));
                 table.states[place].0
             }
+            Curve::Share(_) => share(&self.inputs, state),
         };
         self.ramp = Ramp::constant(target);
     }
@@ -339,6 +343,7 @@ impl Dac {
                 (target, slope.duration(from, target))
             }
             Curve::Table(table) => table.states[Table::place(state(self.inputs[0].0))],
+            Curve::Share(duration) => (share(&self.inputs, state), *duration),
         };
         if target == self.ramp.target {
             return false;
@@ -348,23 +353,29 @@ impl Dac {
     }
 }
 
+/// The level of an input.
+fn level(&(node, inverted): &(usize, bool), state: impl Fn(usize) -> State) -> Level {
+    let level = state(node).level;
+    if inverted { !level } else { level }
+}
+
+/// A binary number between 0 and 1. The first input counts one half, and each of
+/// the others half as much as the one before it. One that is unknown counts half.
+fn share(inputs: &[(usize, bool)], state: impl Fn(usize) -> State) -> f64 {
+    inputs.iter().rev().fold(0.0, |sum, input| f64::midpoint(sum, level(input, &state).value()))
+}
+
 impl Slope {
     /// The output that belongs to the levels of the nodes.
     fn target(&self, inputs: &[(usize, bool)], state: impl Fn(usize) -> State) -> f64 {
-        let level = |&(node, inverted): &(usize, bool)| {
-            let level = state(node).level;
-            if inverted { !level } else { level }
-        };
         if let [input] = inputs {
-            return match level(input) {
+            return match level(input, state) {
                 Level::Zero => self.low,
                 Level::One => self.high,
                 _ => self.undefined,
             };
         }
-        // Each input counts half as much as the one before it.
-        let number = |sum: f64, input| (sum + level(input).value()) / 2.0;
-        self.low + (self.high - self.low) * inputs.iter().rev().fold(0.0, number)
+        self.low + (self.high - self.low) * share(inputs, state)
     }
 
     /// The time to go from one output to another.
@@ -405,6 +416,31 @@ mod tests {
         assert_eq!(crossings(&up, 4.0), [(12.5, 2.0, "Us".into()), (15.0, 2.0, "1s".into())]);
         let down = adc(1.0, 2.0, 4.0, Level::One);
         assert_eq!(crossings(&down, 0.0), [(15.0, 3.0, "Us".into()), (17.5, 3.0, "0s".into())]);
+    }
+
+    #[test]
+    fn a_share_takes_the_same_time_for_every_change() {
+        let mut levels = [Level::One, Level::Zero, Level::Zero];
+        let mut dac = Dac {
+            inputs: vec![(0, false), (1, false), (2, false)],
+            slot: DriveSlot(0),
+            curve: Curve::Share(2.0),
+            ramp: Ramp::constant(0.0),
+        };
+        let state = |levels: [Level; 3]| move |node: usize| State::strong(levels[node]);
+        dac.rest(state(levels));
+        assert_eq!(dac.ramp.value(0.0), 4.0 / 8.0);
+        assert!(!dac.follow(1.0, state(levels)));
+        levels[2] = Level::One;
+        assert!(dac.follow(1.0, state(levels)));
+        assert_eq!([1.0, 2.0, 3.0].map(|time| dac.ramp.value(time)), [0.5, 0.5625, 0.625]);
+        // Half way between 0 and 1 for what is not known, from where it was.
+        levels[0] = Level::Unknown;
+        assert!(dac.follow(2.0, state(levels)));
+        assert_eq!([2.0, 4.0].map(|time| dac.ramp.value(time)), [0.5625, 0.375]);
+        // One bit is worth one half.
+        assert_eq!(share(&[(0, false)], state([Level::One; 3])), 0.5);
+        assert_eq!(share(&[(0, false)], state([Level::Unknown; 3])), 0.25);
     }
 
     #[test]

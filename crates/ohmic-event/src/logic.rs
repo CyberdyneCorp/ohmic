@@ -97,6 +97,12 @@ impl Level {
     }
 }
 
+impl From<bool> for Level {
+    fn from(is_one: bool) -> Self {
+        if is_one { Self::One } else { Self::Zero }
+    }
+}
+
 impl Not for Level {
     type Output = Self;
 

@@ -90,6 +90,8 @@ impl MesfetCard {
                 potential: self.potential,
                 threshold: self.threshold,
                 knee: 1.0 / self.steepness,
+                pinch: PINCH_WIDTH,
+                largest: LARGEST_GATE,
             },
             drain_conductance: conductance(self.drain_resistance),
             source_conductance: conductance(self.source_resistance),
@@ -129,10 +131,7 @@ impl MesfetLaw {
         if drive.value <= 0.0 {
             return Dual::constant(0.0);
         }
-        let saturated =
-            drive.square() / (drive * self.tail + 1.0) * (vds * self.modulation + 1.0) * self.gain;
-        let left = 1.0 - vds * (self.steepness / 3.0);
-        if left.value <= 0.0 { saturated } else { saturated * (1.0 - left * left * left) }
+        statz(drive, vds, self.tail, self.modulation) * self.gain * knee(vds * self.steepness)
     }
 
     /// Current of one gate junction, with `gmin`.
@@ -141,16 +140,38 @@ impl MesfetLaw {
     }
 }
 
+/// The saturated current of Statz for a gain of one, above threshold.
+pub(crate) fn statz<const N: usize>(
+    drive: Dual<N>,
+    vds: Dual<N>,
+    tail: f64,
+    modulation: f64,
+) -> Dual<N> {
+    drive.square() / (drive * tail + 1.0) * (vds * modulation + 1.0)
+}
+
+/// The share of the saturated current that flows at `x = alpha vds`: a polynomial
+/// close to the hyperbolic tangent, which reaches one at `x = 3`.
+pub(crate) fn knee<const N: usize>(x: Dual<N>) -> Dual<N> {
+    let left = 1.0 - x * (1.0 / 3.0);
+    if left.value <= 0.0 { Dual::constant(1.0) } else { 1.0 - left * left * left }
+}
+
 /// The depletion layer under the gate.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct StatzLayer {
+pub(crate) struct StatzLayer {
     /// `cgs` and `cgd`: the capacitances of a saturated channel.
-    source: f64,
-    drain: f64,
-    potential: f64,
-    threshold: f64,
+    pub(crate) source: f64,
+    pub(crate) drain: f64,
+    pub(crate) potential: f64,
+    pub(crate) threshold: f64,
     /// Volts of `vds` over which the source and the drain exchange their roles.
-    knee: f64,
+    pub(crate) knee: f64,
+    /// Volts over which the layer reaches the bottom of the channel.
+    pub(crate) pinch: f64,
+    /// Gate voltage above which the capacitance stays constant. It must be below
+    /// the potential.
+    pub(crate) largest: f64,
 }
 
 impl StatzLayer {
@@ -158,12 +179,12 @@ impl StatzLayer {
     fn depletion(&self, v: Dual<2>) -> Dual<2> {
         let root = |v: f64| (1.0 - v / self.potential).sqrt();
         let below = |root: f64| 2.0 * self.potential * (1.0 - root);
-        if v.value < LARGEST_GATE {
+        if v.value < self.largest {
             let root = root(v.value);
             return v.chain(below(root), 1.0 / root);
         }
-        let root = root(LARGEST_GATE);
-        v.chain(below(root) + (v.value - LARGEST_GATE) / root, 1.0 / root)
+        let root = root(self.largest);
+        v.chain(below(root) + (v.value - self.largest) / root, 1.0 / root)
     }
 }
 
@@ -175,7 +196,7 @@ impl GateLayer for StatzLayer {
         // larger one and the threshold.
         let near = (vgs + vgd + apart) * 0.5;
         let drive = near - self.threshold;
-        let width = (drive.square() + PINCH_WIDTH * PINCH_WIDTH).sqrt();
+        let width = (drive.square() + self.pinch * self.pinch).sqrt();
         let open = (near + self.threshold + width) * 0.5;
         self.depletion(open) * self.source + (near - apart) * self.drain
     }
@@ -185,8 +206,15 @@ impl GateLayer for StatzLayer {
 mod tests {
     use super::*;
 
-    const GATE: StatzLayer =
-        StatzLayer { source: 2e-12, drain: 0.5e-12, potential: 0.8, threshold: -1.5, knee: 0.5 };
+    const GATE: StatzLayer = StatzLayer {
+        source: 2e-12,
+        drain: 0.5e-12,
+        potential: 0.8,
+        threshold: -1.5,
+        knee: 0.5,
+        pinch: PINCH_WIDTH,
+        largest: LARGEST_GATE,
+    };
 
     #[test]
     fn capacitances_reach_their_limits() {

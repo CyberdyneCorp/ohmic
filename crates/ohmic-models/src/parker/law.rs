@@ -4,6 +4,7 @@ use ohmic_base::SimResult;
 use ohmic_device::ModelCard;
 
 use crate::dual::Dual;
+use crate::gasfet::{self, Warming, exponential_factor};
 use crate::gate_layer::GateLayer;
 use crate::junction::{Depletion, diffusion, exponential};
 use crate::params::{Reader, check_kind};
@@ -63,7 +64,8 @@ struct Channel {
     loss: f64,
 }
 
-/// Parameters of a `.model` card of type `njf` or `pjf` at level 2.
+/// Parameters of a `.model` card of type `njf` or `pjf` at level 2, or `gasfet`
+/// at level 4.
 #[derive(Debug)]
 pub(crate) struct ParkerCard {
     pub(super) polarity: f64,
@@ -87,6 +89,12 @@ pub(crate) struct ParkerCard {
     fraction: f64,
     pub(super) drain_resistance: f64,
     pub(super) source_resistance: f64,
+    /// `rg`, which only `gasfet` has.
+    gate_resistance: f64,
+    warming: Warming,
+    /// Whether the card is one of `PSpice`. Then the two parts of the gate charge
+    /// follow from the voltages, whatever the options say.
+    pub(super) is_gallium: bool,
     tnom: Option<f64>,
     pub(super) flicker: f64,
     pub(super) flicker_exponent: f64,
@@ -94,35 +102,63 @@ pub(crate) struct ParkerCard {
 
 /// Whether the card is one of this model.
 pub(crate) fn is_parker(card: &ModelCard) -> bool {
-    matches!(card.kind.as_str(), "njf" | "pjf") && card.params.number("level") == Some(2.0)
+    let is_junction = matches!(card.kind.as_str(), "njf" | "pjf");
+    is_junction && card.params.number("level") == Some(2.0) || gasfet::is_parker(card)
 }
 
 /// Why a parameter of the card has no effect.
-pub(crate) fn why_ignored(name: &str) -> Option<&'static str> {
+pub(crate) fn why_ignored(card: &ModelCard, name: &str) -> Option<&'static str> {
+    if card.kind == gasfet::KIND {
+        return gasfet::why_ignored(card, name);
+    }
     (name == "ver").then_some("there is one version of the equations")
 }
 
-fn channel(r: &mut Reader<'_>) -> SimResult<Channel> {
+/// What differs between the cards of ngspice and those of `gasfet`: the signs
+/// of the feedback, and the defaults.
+struct Dialect {
+    /// Signs of `lfg2`, `hfg2` and `hfe1`.
+    signs: [f64; 3],
+    /// Whether `hfgam` is that of `lfgam` when it is not given.
+    follows: bool,
+    threshold: f64,
+    gain: f64,
+    knee: f64,
+}
+
+/// As ngspice computes.
+const JUNCTION: Dialect =
+    Dialect { signs: [1.0, 1.0, -1.0], follows: true, threshold: -2.0, gain: 1e-4, knee: 1.0 };
+/// As the PSpice Reference Guide of 31 May 2000 prints.
+const GALLIUM: Dialect =
+    Dialect { signs: [-1.0, -1.0, 1.0], follows: false, threshold: -2.5, gain: 0.1, knee: 0.5 };
+
+fn channel(r: &mut Reader<'_>, dialect: &Dialect) -> SimResult<Channel> {
+    let [slow_sign, fast_sign, gate_sign] = dialect.signs;
     let slow = r.or(&["lfgam"], 0.0)?;
     let power = r.positive(&["q"], 2.0)?;
     if power < 1.0 {
         return Err(r.error("`q` must be at least 1"));
     }
     Ok(Channel {
-        threshold: r.or(&["vto", "vt0"], -2.0)?,
-        gain: r.magnitude(&["beta"], 1e-4)?,
+        threshold: r.or(&["vto", "vt0"], dialect.threshold)?,
+        gain: r.magnitude(&["beta"], dialect.gain)?,
         modulation: r.magnitude(&["lambda"], 0.0)?,
         power,
         resistive_power: r.positive(&["p"], 2.0)?,
         subthreshold: [r.magnitude(&["vst"], 0.0)?, r.magnitude(&["mvst"], 0.0)?],
         saturation: [r.positive(&["xi"], 1000.0)?, r.magnitude(&["mxi"], 0.0)?],
-        knee: r.positive(&["z"], 1.0)?,
-        slow: Feedback([slow, -r.or(&["lfg1"], 0.0)?, r.or(&["lfg2"], 0.0)?]),
-        fast: Feedback([r.or(&["hfgam"], slow)?, -r.or(&["hfg1"], 0.0)?, r.or(&["hfg2"], 0.0)?]),
+        knee: r.positive(&["z"], dialect.knee)?,
+        slow: Feedback([slow, -r.or(&["lfg1"], 0.0)?, slow_sign * r.or(&["lfg2"], 0.0)?]),
+        fast: Feedback([
+            r.or(&["hfgam"], if dialect.follows { slow } else { 0.0 })?,
+            -r.or(&["hfg1"], 0.0)?,
+            fast_sign * r.or(&["hfg2"], 0.0)?,
+        ]),
         fast_gate: Feedback([
             r.or(&["hfeta"], 0.0)?,
             r.or(&["hfe2"], 0.0)?,
-            -r.or(&["hfe1"], 0.0)?,
+            gate_sign * r.or(&["hfe1"], 0.0)?,
         ]),
         loss: r.magnitude(&["delta"], 0.0)?,
     })
@@ -131,19 +167,27 @@ fn channel(r: &mut Reader<'_>) -> SimResult<Channel> {
 impl ParkerCard {
     /// Reads a model card for `instance`.
     pub(crate) fn read(instance: &str, card: &ModelCard) -> SimResult<Self> {
-        check_kind(instance, card, &["njf", "pjf"])?;
+        check_kind(instance, card, &["njf", "pjf", gasfet::KIND])?;
+        let is_gallium = card.kind == gasfet::KIND;
         let mut reader = Reader::model(instance, card);
         let r = &mut reader;
-        r.choice(&["level"], &[2])?;
-        r.ignore(&["ver"])?;
+        let emission = r.positive(&["n"], 1.0)?;
+        let (channel, gate_resistance, warming) = if is_gallium {
+            gasfet::read_level(r)?;
+            (channel(r, &GALLIUM)?, r.magnitude(&["rg"], 0.0)?, Warming::read(r, emission)?)
+        } else {
+            r.choice(&["level"], &[2])?;
+            r.ignore(&["ver"])?;
+            (channel(r, &JUNCTION)?, 0.0, Warming::gate(GATE_ENERGY))
+        };
         let card = Self {
-            polarity: if card.kind == "njf" { 1.0 } else { -1.0 },
-            channel: channel(r)?,
+            polarity: if card.kind == "pjf" { -1.0 } else { 1.0 },
+            channel,
             relaxation: r.magnitude(&["taug"], 0.0)?,
             heat_relaxation: r.magnitude(&["taud"], 0.0)?,
             potential: r.positive(&["vbi", "pb"], 1.0)?,
             saturation: r.positive(&["is"], 1e-14)?,
-            emission: r.positive(&["n"], 1.0)?,
+            emission,
             breakdown: [r.magnitude(&["ibd"], 0.0)?, r.positive(&["vbd"], 1.0)?],
             gate_source: r.magnitude(&["cgs"], 0.0)?,
             gate_drain: r.magnitude(&["cgd"], 0.0)?,
@@ -153,6 +197,9 @@ impl ParkerCard {
             fraction: r.fraction(&["fc"], 0.5)?,
             drain_resistance: r.magnitude(&["rd"], 0.0)?,
             source_resistance: r.magnitude(&["rs"], 0.0)?,
+            gate_resistance,
+            warming,
+            is_gallium,
             tnom: r.number(&["tnom"])?.map(|celsius| celsius + CELSIUS),
             flicker: r.magnitude(&["kf"], 0.0)?,
             flicker_exponent: r.or(&["af"], 1.0)?,
@@ -162,27 +209,39 @@ impl ParkerCard {
     }
 
     /// Which resistances and relaxation times need a node.
-    pub(super) fn parts(&self) -> [bool; 4] {
-        [self.drain_resistance, self.source_resistance, self.relaxation, self.heat_relaxation]
-            .map(|value| value > 0.0)
+    pub(super) fn parts(&self) -> [bool; 5] {
+        let [drain, source, gate] =
+            [self.drain_resistance, self.source_resistance, self.gate_resistance];
+        [drain, source, self.relaxation, self.heat_relaxation, gate].map(|value| value > 0.0)
     }
 
-    /// The equations of an instance; `size` is the area times the multiplier.
+    /// The equations of an instance.
     pub(super) fn at(
         &self,
         name: &str,
         temperature: &InstanceTemperature,
-        size: f64,
+        area: f64,
+        multiplier: f64,
     ) -> SimResult<ParkerLaw> {
+        let size = area * multiplier;
         let heating = temperature.heating(name, self.tnom)?;
         let thermal = thermal_voltage(heating.actual);
         let potential =
             require_potential(name, "the gate potential", heating.potential(self.potential))?;
-        let height = require_potential(name, "`vbi - vto`", potential - self.channel.threshold)?;
-        let saturation = self.saturation * heating.saturation_log(GATE_ENERGY, 0.0).exp();
-        let conductance = |ohms: f64| if ohms > 0.0 { size / ohms } else { 0.0 };
+        let warming = &self.warming;
+        let rise = heating.rise();
+        let channel = Channel {
+            threshold: self.channel.threshold + warming.threshold * rise,
+            gain: self.channel.gain * exponential_factor(warming.gain, rise),
+            ..self.channel
+        };
+        let height = require_potential(name, "`vbi - vto`", potential - channel.threshold)?;
+        let growth = heating.saturation_log(warming.energy, warming.exponent).exp();
+        let saturation = self.saturation * growth;
+        let ohms = [self.drain_resistance, self.source_resistance, self.gate_resistance];
+        let conductances = warming.conductances(name, ohms, rise, [size, multiplier])?;
         Ok(ParkerLaw {
-            channel: self.channel,
+            channel,
             height,
             size,
             thermal,
@@ -191,14 +250,22 @@ impl ParkerCard {
             saturation: saturation * size,
             scale: thermal * self.emission,
             breakdown: [self.breakdown[0] * size, self.breakdown[1]],
-            gate: self.gate(heating, potential, height, size),
-            drain_conductance: conductance(self.drain_resistance),
-            source_conductance: conductance(self.source_resistance),
+            gate: self.gate(heating, potential, &channel, height, size),
+            conductances,
         })
     }
 
-    fn gate(&self, heating: Heating, potential: f64, height: f64, size: f64) -> ModifiedLayer {
-        let capacitance = |zero: f64| heating.capacitance(zero, self.potential, GRADING) * size;
+    fn gate(
+        &self,
+        heating: Heating,
+        potential: f64,
+        channel: &Channel,
+        height: f64,
+        size: f64,
+    ) -> ModifiedLayer {
+        let hot =
+            if self.is_gallium { Heating::capacitance_from_nominal } else { Heating::capacitance };
+        let capacitance = |zero: f64| hot(heating, zero, self.potential, GRADING) * size;
         let xi = self.channel.saturation[0];
         ModifiedLayer {
             source: Depletion::new(
@@ -208,7 +275,7 @@ impl ParkerCard {
                 self.fraction,
             ),
             drain: capacitance(self.gate_drain),
-            threshold: self.channel.threshold,
+            threshold: channel.threshold,
             knee: 0.5 * height * xi / (xi + 1.0),
             displacement: self.displacement,
             open_share: 1.0 - self.pinched_share,
@@ -239,8 +306,8 @@ pub(super) struct ParkerLaw {
     scale: f64,
     breakdown: [f64; 2],
     pub(super) gate: ModifiedLayer,
-    pub(super) drain_conductance: f64,
-    pub(super) source_conductance: f64,
+    /// Those of the leads of drain, source and gate.
+    pub(super) conductances: [f64; 3],
 }
 
 impl ParkerLaw {

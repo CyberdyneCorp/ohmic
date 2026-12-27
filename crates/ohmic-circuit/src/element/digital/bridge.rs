@@ -148,7 +148,7 @@ impl Elaborator {
     }
 
     /// Adds an element that belongs to the device.
-    fn part_of(
+    pub(super) fn part_of(
         &mut self,
         parts: &Parts<'_>,
         label: &str,

@@ -127,7 +127,8 @@ pub struct LoadLimits {
     /// How large the models in each Verilog-A file may be.
     pub models: ModelLimits,
     /// Bytes that code models read from files, without the first time for each
-    /// file. Every model keeps its own copy of most files.
+    /// file. Every model keeps its own copy of most files. Those that digital
+    /// devices of `PSpice` read again have the same limit, counted apart.
     pub repeated_bytes: usize,
 }
 

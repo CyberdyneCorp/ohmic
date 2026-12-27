@@ -14,6 +14,8 @@ mod conformance;
 mod deck;
 mod errors;
 mod field_effect;
+mod gasfet;
+mod igbt;
 mod mos_levels;
 mod parameters;
 mod reference;

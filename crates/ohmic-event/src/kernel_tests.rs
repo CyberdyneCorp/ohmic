@@ -431,3 +431,25 @@ proptest! {
         prop_assert_eq!(history, record(&mut straight.kernel, time));
     }
 }
+
+/// The smaller group moves, so that a node changes its group only a few times.
+#[test]
+fn a_chain_of_switches_grows_from_both_ends() {
+    const LENGTH: usize = 1000;
+    let most = Drive { high: 63, low: 63 };
+    for backwards in [false, true] {
+        let mut kernel = Kernel::default();
+        let nodes: Vec<usize> = (0..=LENGTH).map(|_| kernel.add_node(State::FLOATING)).collect();
+        let controls: Vec<usize> =
+            (0..LENGTH).map(|_| kernel.add_node(State::strong(Level::One))).collect();
+        for index in 0..LENGTH {
+            let place = if backwards { LENGTH - 1 - index } else { index };
+            kernel.add_switch(controls[place], [nodes[place], nodes[place + 1]], most);
+        }
+        assert!(controls.iter().all(|&control| kernel.nodes[control].steers.len() <= 2));
+        let driver = kernel.add_fresh_driver(nodes[0], State::strong(Level::One));
+        kernel.drivers[driver].state = State::strong(Level::One);
+        kernel.resolve_all();
+        assert_eq!(kernel.state(nodes[LENGTH]).level, Level::One);
+    }
+}

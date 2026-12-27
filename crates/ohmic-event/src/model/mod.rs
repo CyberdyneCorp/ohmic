@@ -12,7 +12,7 @@ mod storage;
 use std::sync::Arc;
 
 use crate::logic::{Level, State, Strength};
-use crate::primitive::{Checks, Drive, Flop, Logic, Paths, Player, Record, Stimulus};
+use crate::primitive::{Checks, Drive, Flop, Logic, Paths, Player, Record, Stimulus, Store};
 use crate::timing::{Switching, Timing};
 
 pub(crate) use divider::Divider;
@@ -53,6 +53,9 @@ pub(crate) struct Memory {
     pub(crate) packed: u64,
     /// What a memory holds.
     pub(crate) cells: Option<Arc<Cells>>,
+    /// The address and data lines of a memory of `PSpice` while its write enable
+    /// was not zero.
+    pub(crate) lines: Option<Arc<[Level]>>,
     /// Where a stimulus is in its program.
     pub(crate) player: Option<Arc<Player>>,
     /// What a behavioral device knows about its inputs.
@@ -71,6 +74,7 @@ impl Memory {
             row: 0,
             packed: 0,
             cells: None,
+            lines: None,
             player: None,
             record: None,
             wake: None,
@@ -135,6 +139,8 @@ pub(crate) enum Model {
     Stimulus(Arc<Stimulus>, Drive),
     /// Buffers of `PSpice` with rules for their delays.
     Paths(Arc<Paths>),
+    /// A `ROM` or `RAM` of `PSpice`.
+    Store(Arc<Store>),
     /// Limits of `PSpice`. It has no outputs.
     Checks(Arc<Checks>),
 }
@@ -165,6 +171,7 @@ impl Model {
             Self::Logic(logic) => logic.run(context.inputs, posts),
             Self::Flop(flop) => flop.run(context, memory, posts),
             Self::Paths(paths) => paths.run(context, memory, posts),
+            Self::Store(store) => store.run(context, memory, posts),
             Self::Checks(checks) => checks.run(context, memory, violations),
             Self::Stimulus(stimulus, drive) => stimulus.run(*drive, context, memory, posts),
         }

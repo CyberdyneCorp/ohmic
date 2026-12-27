@@ -66,7 +66,7 @@ pub struct ModelCard {
     /// Model name.
     pub name: String,
     /// Model type: `d`, `npn`, `pnp`, `nmos`, `pmos`, `vdmosn`, `vdmosp`, `njf`,
-    /// `pjf`, `nmf`, `pmf`, `sw`, `csw`, `r`, `c`, `l`, that of a code model,
+    /// `pjf`, `nmf`, `pmf`, `gasfet`, `nigbt`, `sw`, `csw`, `r`, `c`, `l`, that of a code model,
     /// such as `d_inverter`, or the name of a model from an
     /// [outside library](crate::outside).
     pub kind: String,
@@ -238,6 +238,10 @@ pub enum ElementKind {
     Jfet,
     /// `Z`: drain, gate, source.
     Mesfet,
+    /// `B` of `PSpice`: drain, gate, source.
+    Gasfet,
+    /// `Z` with a model of type `nigbt`: collector, gate, emitter.
+    Igbt,
     /// `M`: drain, gate, source, bulk. With a model of type `vdmosn` or `vdmosp`: drain, gate,
     /// source and optionally the thermal nodes junction and case.
     Mosfet,

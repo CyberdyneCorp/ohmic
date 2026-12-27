@@ -1,0 +1,33 @@
+GaAs amplifier with the transistor B of PSpice
+* In netlists for PSpice, B is a GaAs transistor. This one has the TriQuint model,
+* level 3: GAMMA lowers the threshold as the drain voltage rises, and DELTA lowers
+* the current with the power.
+*
+* Expected: near 12 mA, and a gain of 7.6 dB from the generator to the load. The
+* gate capacitance takes 3 dB of it away at 4.6 GHz.
+*
+* ngspice reads B as another element, so it cannot run this deck.
+.options dialect=pspice
+
+VDD vdd 0 5
+VIN src 0 AC 1 SIN(0 0.1 500MEG)
+RIN src in 50
+CIN in g 100p
+RG  g 0 10k
+B1  d g s FET 1
+RS  s 0 60
+CS  s 0 1n
+RD  vdd d 150
+COUT d out 100p
+RL  out 0 200
+
+.model FET GASFET(LEVEL=3 VTO=-1.4 BETA=22m ALPHA=2.8 GAMMA=0.03 DELTA=0.1 Q=1.9
++ VBI=0.8 CGS=0.6p CGD=0.05p CDS=0.1p RD=1 RS=1 RG=2 TAU=3p)
+
+.op
+.ac dec 20 10MEG 50G
+.tran 5p 6n 0 5p
+.meas ac gain MAX vdb(out)
+.meas ac corner WHEN vdb(out)='gain-3' FALL=1
+.save v(out) v(d) v(s) v(g)
+.end

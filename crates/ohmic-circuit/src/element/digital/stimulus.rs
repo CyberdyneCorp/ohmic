@@ -29,7 +29,7 @@ enum Token<'a> {
 }
 
 /// The columns of a value, each with the number of its bits.
-struct Format(Vec<usize>);
+pub(super) struct Format(pub(super) Vec<usize>);
 
 /// Reads the commands.
 struct Reader<'a> {
@@ -94,6 +94,8 @@ impl Elaborator {
             copies: self.scopes[scope].multiplier,
             stimulus: Some(Arc::new(program)),
             behavior: None,
+            analog: Vec::new(),
+            contents: None,
             leads: vec![None; width],
         };
         self.add_digital(device, Place { scope, span: element.span, supply, level })
@@ -186,7 +188,8 @@ impl Elaborator {
             }
             ("io_level" | "timestep", _) => Some(()),
             ("file", _) => {
-                let message = "commands from a file are not supported; write them here";
+                let message = "commands from a file are not supported; write them here, or use \
+                               `FSTIM` for a table of times and values";
                 self.scopes.error(code::BAD_VALUE, message, name.span);
                 None
             }
@@ -434,7 +437,7 @@ fn tokens(args: &[Arg], skipped: usize) -> Vec<Token<'_>> {
 impl Format {
     /// The signals of a value. A letter that is no digit stands for all bits of
     /// its column.
-    fn signals(&self, text: &str) -> Option<Vec<Signal>> {
+    pub(super) fn signals(&self, text: &str) -> Option<Vec<Signal>> {
         if text.chars().count() != self.0.len() {
             return None;
         }
