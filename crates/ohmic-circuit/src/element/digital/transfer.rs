@@ -13,15 +13,16 @@ use ohmic_device::{ElementKind, ElementSpec, ModelCard, ParamSet, ParamValue};
 use ohmic_event::Primitive;
 
 use super::interface::{Pin, Powered, named};
-use super::{Elaborator, Place};
+use super::{Elaborator, OPEN, Place};
 use crate::elaborate::ElementInfo;
 use crate::link::Link;
+use crate::scope::ScopeId;
 
 /// Where the switch of the guide begins to conduct and where it is closed, in
 /// volts between the gate and the ground, or the power for a `PBTG`.
 const THRESHOLDS: [f64; 2] = [0.9, 1.2];
 /// The resistance of an open switch in ohms.
-const OPEN: f64 = 1e6;
+const OPEN_RESISTANCE: f64 = 1e6;
 /// The capacitance that each node has beside that of the I/O model, in farads.
 const CAPACITANCE: f64 = 1e-13;
 /// The resistance of an output whose I/O model gives none, in ohms.
@@ -81,15 +82,26 @@ impl Elaborator {
         found
     }
 
-    /// The nodes of a gate, with a supply in place of a constant level.
-    fn analog_nodes(&self, device: &Primitive, [power, ground]: [Unknown; 2]) -> Vec<Unknown> {
+    /// The nodes of a gate, with a supply in place of a constant level. An open end gets
+    /// a node of its own, since all of them have the same name.
+    fn analog_nodes(&mut self, device: &Primitive, [power, ground]: [Unknown; 2]) -> Vec<Unknown> {
+        let open = self.nodes.get(OPEN).copied();
+        let own_end = if device.nodes[1..].iter().any(|node| Some(*node) == open) {
+            Some(self.node(ScopeId::MAIN, &format!("{}#open", device.name)))
+        } else {
+            None
+        };
         let constant = |name| self.nodes.get(name).copied();
         let analog = |node: &Unknown| match Some(*node) {
             node if node == constant("$d_hi") => power,
             node if node == constant("$d_lo") => ground,
             _ => *node,
         };
-        device.nodes.iter().map(analog).collect()
+        let mut nodes: Vec<Unknown> = device.nodes.iter().map(analog).collect();
+        for node in nodes.iter_mut().skip(1).filter(|node| Some(**node) == open) {
+            *node = own_end.unwrap_or(*node);
+        }
+        nodes
     }
 
     fn replace_transfer(
@@ -134,7 +146,7 @@ impl Elaborator {
         let mut params = ParamSet::default();
         for (name, value) in [
             ("ron", (low + high) / 2.0 / device.copies),
-            ("roff", OPEN / device.copies),
+            ("roff", OPEN_RESISTANCE / device.copies),
             ("voff", sign * THRESHOLDS[0]),
             ("von", sign * THRESHOLDS[1]),
         ] {

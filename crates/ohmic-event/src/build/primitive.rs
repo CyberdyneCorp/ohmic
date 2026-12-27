@@ -46,12 +46,14 @@ impl Placed<'_> {
 }
 
 impl Builder<'_> {
-    /// Enters the nodes of all devices.
+    /// Enters the nodes of all devices, and those with a constant level or without a
+    /// connection, which may be left over from a transfer gate that became analog.
     pub(super) fn primitive_nodes(&mut self, primitives: &Primitives) {
         let nodes = primitives.devices.iter().flat_map(|device| &device.nodes);
         let inputs = primitives.inputs.iter().map(|input| &input.net);
         let outputs = primitives.outputs.iter().map(|output| &output.net);
-        for node in nodes.chain(inputs).chain(outputs) {
+        let constants = primitives.constants.iter().map(|(node, _)| node);
+        for node in nodes.chain(inputs).chain(outputs).chain(constants).chain(&primitives.open) {
             self.digital_node(*node, State::FLOATING);
         }
     }

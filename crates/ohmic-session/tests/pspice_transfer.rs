@@ -145,3 +145,37 @@ fn a_missing_switch_is_reported() {
     assert!(messages[0].contains("no subcircuit `gone`"), "{messages:?}");
     assert!((column(&simulate(&session), "v(b)")[0] - 3.0 * 1000.0 / 1050.0).abs() < 1e-3);
 }
+
+/// The constant at the gate is no node of the switch, and nothing else needs it here.
+#[test]
+fn an_analog_switch_can_have_a_constant_gate() {
+    let table = run(&format!(
+        "{MODELS}V1 a 0 5\nU1 NBTG $G_DPWR $G_DGND $D_HI a b btg io_btg\nR1 b 0 1.8k\n\
+         U2 PBTG $G_DPWR $G_DGND $D_LO a c btg io_btg\nR2 c 0 1.8k\n.tran 1n 20n"
+    ));
+    for name in ["v(b)", "v(c)"] {
+        assert!((value(&table, name, 15.0) - 4.5).abs() < 1e-3, "{name}");
+    }
+}
+
+/// `$D_NC` is the name of every open end, but they are not joined.
+#[test]
+fn open_ends_of_analog_switches_stay_apart() {
+    let table = run(&format!(
+        "{MODELS}V1 a 0 5\nV2 on 0 5\nU1 NBTG $G_DPWR $G_DGND on a $D_NC btg io_btg\n\
+         U2 NBTG $G_DPWR $G_DGND on $D_NC b btg io_btg\nR1 b 0 1k\n.tran 1n 20n"
+    ));
+    assert!(value(&table, "v(b)", 15.0).abs() < 1e-6);
+}
+
+/// Every gate joins its node to all those before it, whatever the order.
+#[test]
+fn a_long_chain_can_be_written_backwards() {
+    let gate =
+        |index| format!("U{index} NBTG $G_DPWR $G_DGND $D_HI n{index} n{} btg io_btg\n", index + 1);
+    let chain: String = (0..2000).rev().map(gate).collect();
+    let table = run(&format!(
+        "{MODELS}{chain}Us STIM(1, 1) $G_DPWR $G_DGND n0 io 0 0 1n 1\n.save v(n2000)\n.tran 1n 3n"
+    ));
+    assert_eq!(history(&table, "v(n2000)"), "0 10:1");
+}
