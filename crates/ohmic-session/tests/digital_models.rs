@@ -205,6 +205,22 @@ fn numbers_instead_of_levels() {
     }
 }
 
+#[test]
+fn memories_have_a_limit_together() {
+    let address = |ram: usize| (0..24).map(|line| format!("a{ram}_{line} ")).collect::<String>();
+    let rams = |count: usize| {
+        let ram = |i| format!("a{i} [d{i}] [q{i}] [{}] w{i} [s{i}] m\n", address(i));
+        let text = (0..count).map(ram).collect::<String>();
+        format!("t\n{text}.model m d_ram\n.op\n.end\n")
+    };
+    let load = |count| Session::parse("deck.cir".into(), rams(count), &[]);
+    assert!(load(4).0.is_some());
+    let (session, loaded) = load(5);
+    assert!(session.is_none());
+    let found = format!("{:?}", loaded.diagnostics);
+    assert!(found.contains("all memories together have up to 67108864 bits"), "{found}");
+}
+
 /// At rest every device has its starting value.
 #[test]
 fn numbers_at_rest() {

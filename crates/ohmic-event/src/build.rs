@@ -110,6 +110,7 @@ pub fn build(
         waves: Vec::new(),
         filters: Vec::new(),
         grids: HashMap::new(),
+        memory_bits: 0,
         lines: Vec::new(),
         names: Vec::new(),
         warnings: Vec::new(),
@@ -169,6 +170,8 @@ struct Builder<'a> {
     filters: Vec<Filter>,
     /// Tables by their file and the number of axes.
     grids: HashMap<(String, usize), Arc<Grid>>,
+    /// The size of all `d_ram` together.
+    memory_bits: usize,
     lines: Vec<Line>,
     names: Vec<Shown>,
     warnings: Vec<(String, String)>,

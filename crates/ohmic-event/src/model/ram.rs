@@ -63,8 +63,10 @@ impl Ram {
         initial: Level,
         read_delay: f64,
     ) -> Result<Self, String> {
-        let bits = u32::try_from(address_lines).ok().and_then(|lines| width.checked_shl(lines));
-        if address_lines > 24 || bits.is_none_or(|bits| bits > MOST_BITS) {
+        // A shift would drop bits, above all where `usize` has only 32 of them.
+        let words = u32::try_from(address_lines).ok().and_then(|lines| 1_usize.checked_shl(lines));
+        let bits = words.and_then(|words| words.checked_mul(width));
+        if bits.is_none_or(|bits| bits > MOST_BITS) {
             return Err(format!(
                 "{width} data lines and {address_lines} address lines need too much memory; it may \
                  have {MOST_BITS} bits"
@@ -74,11 +76,15 @@ impl Ram {
         Ok(Self { width, address_lines, select_value, initial, timing })
     }
 
+    pub(crate) const fn bits(&self) -> usize {
+        self.width << self.address_lines
+    }
+
     /// Stores the data. At an unknown address it could have been any word, so
     /// all of them are lost.
     fn write(&self, cells: &mut Cells, address: Option<usize>, data: &[Level]) {
         let Some(address) = address else {
-            *cells = Cells::new(self.width << self.address_lines, Level::Unknown);
+            *cells = Cells::new(self.bits(), Level::Unknown);
             return;
         };
         for (bit, level) in data.iter().enumerate() {
@@ -98,7 +104,7 @@ impl Ram {
             // The search for a state of rest begins anew with every run.
             memory.cells = None;
         }
-        let fresh = || Arc::new(Cells::new(self.width << self.address_lines, self.initial));
+        let fresh = || Arc::new(Cells::new(self.bits(), self.initial));
         let cells = memory.cells.get_or_insert_with(fresh);
         if is_selected && is_writing {
             self.write(Arc::make_mut(cells), address, data);
@@ -124,7 +130,7 @@ mod tests {
     fn a_memory_has_a_limit() {
         let ram = |size| Ram::new(size, 1, Level::Zero, 1e-9);
         assert!(ram([1, 24]).is_ok());
-        for size in [[2, 24], [1, 25], [1, 300], [1 << 25, 0]] {
+        for size in [[2, 24], [1, 25], [1, 300], [1 << 25, 0], [usize::MAX, 1]] {
             assert!(ram(size).unwrap_err().contains("too much memory"), "{size:?}");
         }
     }

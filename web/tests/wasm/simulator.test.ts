@@ -30,6 +30,15 @@ test("rows are arrays that can move to another thread", () => {
   expect(column?.real.length).toBe(0);
 });
 
+test("a memory too large for the addresses of WebAssembly is an error", () => {
+  const names = (letter: string, count: number) => Array.from({ length: count }, (_, i) => `${letter}${i}`).join(" ");
+  // Their product is 2^32, which is zero in 32 bits.
+  const ram = `A1 [${names("d", 256)}] [${names("q", 256)}] [${names("a", 24)}] w [s] m`;
+  const report = check(`t\n${ram}\n.model m d_ram\n.op\n`);
+  const errors = report.diagnostics.filter(({ severity }) => severity === "error");
+  expect(errors.map(({ message }) => message).join()).toContain("too much memory");
+});
+
 test("absent values are null and places count UTF-16 units", () => {
   const netlist = "🔌 t\nR1 a 0 oops\n.op\n";
   const report = check(netlist);

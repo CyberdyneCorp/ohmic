@@ -15,6 +15,9 @@ use crate::model::{
 use crate::params::{Reader, device_error};
 use crate::timing::Timing;
 
+/// Most bits of all `d_ram` of a netlist.
+const MOST_MEMORY: usize = 1 << 26;
+
 /// Which ports are the inputs of a device, in its order, and which its outputs.
 type Wiring = (&'static [usize], &'static [usize]);
 
@@ -26,6 +29,13 @@ impl Builder<'_> {
         reader: &mut Reader<'_>,
     ) -> SimResult<()> {
         let (model, wiring) = self.model(instance, reader)?;
+        if let Model::Ram(ram) = &model {
+            self.memory_bits += ram.bits();
+            if self.memory_bits > MOST_MEMORY {
+                let message = format!("all memories together have up to {MOST_MEMORY} bits");
+                return Err(device_error(&instance.name, message));
+            }
+        }
         self.network(instance, model, wiring)
     }
 
