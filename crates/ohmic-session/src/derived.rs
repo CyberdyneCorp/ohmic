@@ -149,6 +149,10 @@ impl ResultSink for DerivedSink<'_> {
         self.inner.terminal_currents(at, currents)
     }
 
+    fn opening(&mut self, at: f64, column: usize, is_open: bool) -> SimResult<()> {
+        self.inner.opening(at, column, is_open)
+    }
+
     fn end(&mut self) -> SimResult<()> {
         self.inner.end()
     }

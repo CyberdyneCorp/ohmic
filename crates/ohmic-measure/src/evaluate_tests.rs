@@ -1,5 +1,5 @@
 use ohmic_base::{Dialect, Severity, SourceId};
-use ohmic_results::{Quantity, TableInfo, Variable};
+use ohmic_results::{Openings, Quantity, TableInfo, Variable};
 
 use super::*;
 
@@ -14,7 +14,7 @@ fn table(analysis: &'static str) -> Table {
     let variables = names.map(|name| Variable { name: name.into(), quantity: Quantity::Voltage });
     let info =
         TableInfo { analysis, title: String::new(), complex: false, variables: variables.into() };
-    Table { info, columns, complete: true }
+    Table { info, columns, complete: true, openings: Openings::default() }
 }
 
 fn run_on(table: &Table, statements: &[&str]) -> (Vec<Measurement>, Vec<Diagnostic>) {

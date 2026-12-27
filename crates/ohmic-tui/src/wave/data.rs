@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use ohmic_results::{Quantity, Table, TableInfo};
+use ohmic_results::{Openings, Quantity, Table, TableInfo};
 
 use super::axis::{Axis, Scale};
 use crate::decimate::{Pyramid, Run, Runs, first_from};
@@ -94,7 +94,7 @@ impl WaveData {
     /// An empty table about to receive rows.
     pub(crate) fn new(info: TableInfo) -> Self {
         let columns = vec![Vec::new(); info.variables.len()];
-        Self::from_table(Table { info, columns, complete: false })
+        Self::from_table(Table { info, columns, complete: false, openings: Openings::default() })
     }
 
     /// Wraps a table. Columns that are missing or shorter than others limit
@@ -134,6 +134,11 @@ impl WaveData {
             }
         }
         self.update_scale(before);
+    }
+
+    /// Notes when nothing drives a digital node.
+    pub(crate) fn set_opening(&mut self, at: f64, column: usize, is_open: bool) {
+        self.table.openings.set(column, at, is_open);
     }
 
     /// Marks the table as finished.

@@ -2,7 +2,7 @@
 
 use ohmic_base::{SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{Circuit, Integration, Options, UnknownKind};
-use ohmic_results::{Progress, Quantity, Run};
+use ohmic_results::{Progress, Run};
 
 use crate::breakpoints::Breakpoints;
 use crate::currents::Currents;
@@ -12,7 +12,7 @@ use crate::integrate::{Candidate, Formula, History, Truncation};
 use crate::mixed::{self, EventRows};
 use crate::newton::{ChargeTerm, Held, Newton, Problem, Start, charge_name, is_recoverable};
 use crate::op::{self, Search};
-use crate::output::{self, RowWriter};
+use crate::output::RowWriter;
 use crate::remarks::Listener;
 use crate::stepper::{Proposal, StepLimits, Stepper};
 
@@ -126,8 +126,7 @@ pub(crate) fn run_to_end(
         events.begin(&solution.x, uic);
     }
 
-    let scale = output::scale("time", Quantity::Time);
-    run.sink.begin(&output::table(circuit, "tran", false, Some(scale)))?;
+    run.sink.begin(&crate::transient_table(circuit))?;
     let limits = window.limits();
     // Starting from given voltages, currents jump at first. ngspice places a
     // corner at the first output step to damp the ringing this causes.
@@ -154,6 +153,10 @@ pub(crate) fn run_to_end(
     };
     let mut writer = RowWriter::of_unknowns(circuit);
     let mut rows = EventRows::new(&circuit.topology, &march.solution.x);
+    let openings = |march: &March<'_>| {
+        march.newton.events.as_ref().map_or_else(Vec::new, |events| events.openings().to_vec())
+    };
+    EventRows::write_openings(run, &writer, window.start, &openings(&march))?;
     // Under `uic` the nodes do not agree with the device charges until the first
     // step has been solved, so a row at time zero would show wrong voltages.
     if window.start <= 0.0 && !uic {
@@ -166,6 +169,7 @@ pub(crate) fn run_to_end(
         march.advance(&breakpoints, run)?;
         let time = march.stepper.time();
         march.report_violations(run);
+        EventRows::write_openings(run, &writer, window.start, &openings(&march))?;
         let changes = march.newton.events.as_ref().map_or(&[][..], |events| events.changes());
         let point = (time, &march.solution.x[..]);
         rows.write(run, &mut writer, window.start, point, changes)?;

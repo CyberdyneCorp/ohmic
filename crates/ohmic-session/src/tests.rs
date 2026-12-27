@@ -67,6 +67,7 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         derived: Vec::new(),
         cards: HashMap::new(),
         waveforms: HashMap::new(),
+        buses: Vec::new(),
         scale: 1.0,
         fourier: Vec::new(),
         steps: vec![step("r", &[1.0, 2.0]), step("c", &[5.0])],

@@ -298,6 +298,13 @@ impl ResultSink for BatchSink<'_> {
         if self.sent.elapsed() >= REPORT_EVERY { self.flush() } else { Ok(()) }
     }
 
+    fn opening(&mut self, at: f64, column: usize, is_open: bool) -> SimResult<()> {
+        if let Some(copy) = &mut self.copy {
+            copy.opening(at, column, is_open)?;
+        }
+        self.reporter.send(Event::Opening { at, column, is_open })
+    }
+
     fn end(&mut self) -> SimResult<()> {
         if let Some(copy) = &mut self.copy {
             copy.end()?;

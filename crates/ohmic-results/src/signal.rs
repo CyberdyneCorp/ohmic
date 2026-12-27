@@ -83,14 +83,14 @@ impl Signal {
     /// around a signal need a complex table. The error is a sentence.
     ///
     /// ```
-    /// # use ohmic_results::{Quantity, Table, TableInfo, Variable};
+    /// # use ohmic_results::{Openings, Quantity, Table, TableInfo, Variable};
     /// use ohmic_results::Signal;
     ///
     /// # let names = ["time", "v(a)", "v(b)"];
     /// # let variables = names.map(|n| Variable { name: n.to_owned(), quantity: Quantity::Other });
     /// # let (title, variables) = (String::new(), variables.to_vec());
     /// # let info = TableInfo { analysis: "tran", title, complex: false, variables };
-    /// # let table = Table { info, columns: vec![vec![0.0], vec![5.0], vec![2.0]], complete: true };
+    /// # let table = Table { info, columns: vec![vec![0.0], vec![5.0], vec![2.0]], complete: true, openings: Openings::default() };
     /// let difference = Signal::resolve(&table.info, "v(a,b)")?;
     /// assert_eq!(difference.values(&table), [3.0]);
     /// assert!(Signal::resolve(&table.info, "v(c)").is_err());
@@ -262,6 +262,8 @@ fn voltage(info: &TableInfo, nodes: &str) -> Option<Signal> {
 
 #[cfg(test)]
 mod tests {
+    use crate::Openings;
+
     use super::*;
 
     fn info(complex: bool) -> TableInfo {
@@ -346,6 +348,7 @@ mod tests {
                 vec![0.0; 4],
             ],
             complete: true,
+            openings: Openings::default(),
         };
         let values = |name| Signal::resolve(&table.info, name).unwrap().values(&table);
         assert_eq!(values("vm(out)"), [5.0, 1.0]);

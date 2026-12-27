@@ -36,6 +36,8 @@ pub(crate) enum Event {
     },
     /// Complete rows of the current table, one after the other.
     Rows(Vec<f64>),
+    /// Nothing drives the digital node of a column from this time on, or something does again.
+    Opening { at: f64, column: usize, is_open: bool },
     /// The current table is complete.
     End,
     /// The share of the current analysis that is done.

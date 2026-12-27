@@ -4,7 +4,7 @@
 //! every solution depends on the values it sets.
 
 use ohmic_base::{CancelToken, SimError, SimResult};
-use ohmic_device::{Circuit, EventSide, LevelChange, Restless, Topology, UnknownKind};
+use ohmic_device::{Circuit, EventSide, LevelChange, Opening, Restless, Topology, UnknownKind};
 use ohmic_results::{Observer, Run};
 
 use crate::evaluate::Solution;
@@ -98,6 +98,23 @@ impl EventRows {
             .map(|(index, _)| index)
             .collect();
         Self { digital, time: 0.0, x: x.to_vec() }
+    }
+
+    /// Says which nodes nothing drives, ahead of the rows. What happens before `start` counts as
+    /// happening there.
+    pub(crate) fn write_openings(
+        run: &mut Run<'_>,
+        writer: &RowWriter,
+        start: f64,
+        openings: &[Opening],
+    ) -> SimResult<()> {
+        // The time takes the place of ground.
+        let shown = openings.iter().filter(|opening| writer.shows(opening.node.index()));
+        for opening in shown {
+            let at = opening.time.max(start);
+            run.sink.opening(at, opening.node.index(), opening.is_open)?;
+        }
+        Ok(())
     }
 
     /// Writes the step that ends at `time` with the solution `x`, but nothing

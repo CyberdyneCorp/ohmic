@@ -149,12 +149,15 @@ fn simulate(
     session.check_request(&points, &analyses)?;
     session.retain_needed(&mut points, &analyses)?;
     let chosen = session.chosen(&analyses)?;
-    let runs = |point: &Variation| {
-        let here = chosen.get(point.alteration.unwrap_or(0)).into_iter().flatten();
-        here.filter(|(place, spec)| spec.name() == "sp" && point.runs(*place)).count()
+    let count = |name: &str| -> usize {
+        let runs = |point: &Variation| {
+            let here = chosen.get(point.alteration.unwrap_or(0)).into_iter().flatten();
+            here.filter(|(place, spec)| spec.name() == name && point.runs(*place)).count()
+        };
+        points.iter().map(runs).sum()
     };
-    let scattering = points.iter().map(runs).sum();
-    output::check_touchstone(common, scattering)?;
+    output::check_touchstone(common, count("sp"))?;
+    output::check_vcd(common, session, count("tran"))?;
     if common.device == Some(Device::Gpu) {
         session.check_solver(&analyses)?;
     }
@@ -174,7 +177,7 @@ fn simulate(
         console,
         &netlist.sources,
         netlist.diagnostics.clone(),
-        &session.deck().saves,
+        session,
         sweep,
     )?;
     let finished = session.run_points(&points, &settings, |outcome| {

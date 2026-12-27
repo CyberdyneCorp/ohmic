@@ -381,6 +381,8 @@ pub(crate) struct Port {
     pub(crate) signal: SignalId,
     pub(crate) start: u32,
     pub(crate) width: u32,
+    /// The numbers of the first and the last bit of a vector.
+    pub(crate) range: Option<(i64, i64)>,
     /// The drivers for what comes from outside, a strong one and a weaker one.
     pub(crate) inputs: Vec<DriverId>,
     pub(crate) is_output: bool,
@@ -500,6 +502,18 @@ impl Design {
     #[must_use]
     pub const fn precision(&self) -> i32 {
         self.precision
+    }
+
+    /// The vectors among the ports: the name, the first and the last pin, and the numbers of the
+    /// first and the last bit.
+    pub fn buses(&self) -> impl Iterator<Item = (&str, std::ops::Range<usize>, (i64, i64))> {
+        let mut end = 0;
+        self.ports.iter().filter_map(move |port| {
+            let start = end;
+            end += port.width as usize;
+            let range = port.range.filter(|_| port.width > 1)?;
+            Some((&*port.name, start..end, range))
+        })
     }
 
     /// The pins for the netlist: every bit of every port, in the order of the ports and the highest

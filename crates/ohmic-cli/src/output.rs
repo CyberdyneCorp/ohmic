@@ -6,10 +6,11 @@ use std::path::Path;
 
 use ohmic_base::{SimError, SimResult};
 use ohmic_results::{
-    CsvWriter, Quantity, RawEncoding, RawWriter, ResultSink, Table, Variable, touchstone,
-    write_raw_table, write_touchstone,
+    Bus, BusSpec, CsvWriter, Openings, Quantity, RawEncoding, RawWriter, ResultSink, Signal, Table,
+    Variable, VcdOptions, VcdWriter, analog_columns, touchstone, write_raw_table, write_touchstone,
+    write_vcd,
 };
-use ohmic_session::{Variation, replay};
+use ohmic_session::{Save, Session, Variation, replay};
 
 use crate::args::{Common, Format};
 use crate::failure::Failure;
@@ -24,6 +25,7 @@ pub(crate) fn format(common: &Common) -> Result<Format, Failure> {
     match extension.as_deref() {
         Some("csv") => Ok(Format::Csv),
         Some("raw") => Ok(Format::Raw),
+        Some("vcd") => Ok(Format::Vcd),
         Some("txt") => Ok(Format::Table),
         Some(extension) if ports_in(extension).is_some() => Ok(Format::Touchstone),
         _ => Err(Failure::usage(format!(
@@ -66,6 +68,76 @@ pub(crate) fn check_touchstone(common: &Common, tables: usize) -> Result<(), Fai
     }))
 }
 
+/// Refuses a VCD file that would have no signals, or more than one table. `transients` is the
+/// number of transient analyses at all points.
+pub(crate) fn check_vcd(
+    common: &Common,
+    session: &Session,
+    transients: usize,
+) -> Result<(), Failure> {
+    if format(common)? != Format::Vcd {
+        return if common.analog || !common.bus.is_empty() {
+            Err(Failure::usage("`--bus` and `--analog` are for a VCD file"))
+        } else {
+            Ok(())
+        };
+    }
+    if transients != 1 {
+        return Err(Failure::usage(if transients == 0 {
+            "the VCD file would be empty because there are no results of `.tran`"
+        } else {
+            "a VCD file holds only one `.tran` analysis at one point; use .csv or .raw"
+        }));
+    }
+    let info = session.transient_table();
+    let columns = vec![Vec::new(); info.variables.len()];
+    let empty = Table { info, columns, complete: true, openings: Openings::default() };
+    let signals = VcdSignals::new(common, session);
+    let check = || VcdWriter::new(&empty, &signals.options(&empty)?).map(|_| ());
+    check().map_err(|error| Failure::usage(error.to_string()))
+}
+
+/// What a VCD file shows.
+pub(crate) struct VcdSignals {
+    /// The buses of the circuit, and those that the user asks for.
+    known: Vec<BusSpec>,
+    asked: Vec<String>,
+    analog: bool,
+    saves: Vec<Save>,
+}
+
+impl VcdSignals {
+    pub(crate) fn new(common: &Common, session: &Session) -> Self {
+        let deck = session.deck();
+        Self {
+            known: deck.buses.clone(),
+            asked: common.bus.clone(),
+            analog: common.analog,
+            saves: deck.saves.clone(),
+        }
+    }
+
+    /// The signals in a table that has every column. The save list only chooses among the analog
+    /// ones.
+    fn options(&self, table: &Table) -> SimResult<VcdOptions> {
+        let info = &table.info;
+        let mut buses: Vec<Bus> = self.known.iter().filter_map(|bus| Bus::of(bus, info)).collect();
+        for text in &self.asked {
+            buses.push(Bus::parse(text, info).map_err(SimError::Request)?);
+        }
+        let mut analog = if self.analog { analog_columns(info) } else { Vec::new() };
+        let saves = self.saves.iter().filter(|save| save.applies_to(info.requested_as()));
+        let saved: Vec<&str> = saves.map(|save| save.signal.trim()).collect();
+        let takes_all = |name: &&str| name.eq_ignore_ascii_case("all");
+        if !saved.is_empty() && !saved.iter().any(takes_all) {
+            let column = |name: &&str| Signal::resolve(info, name).ok()?.as_column();
+            let kept: Vec<usize> = saved.iter().filter_map(column).collect();
+            analog.retain(|column| kept.contains(column));
+        }
+        Ok(VcdOptions { buses, analog, ..VcdOptions::default() })
+    }
+}
+
 fn same_file(a: &Path, b: &Path) -> bool {
     matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
@@ -75,11 +147,16 @@ pub(crate) enum DataWriter {
     Csv(CsvTables),
     Raw { out: Box<dyn Write + Send>, encoding: RawEncoding },
     Touchstone(TouchstoneFile),
+    Vcd { out: Box<dyn Write + Send>, signals: VcdSignals, written: bool },
 }
 
 impl DataWriter {
     /// Creates the writer for `format`, or `None` when it is text.
-    pub(crate) fn create(common: &Common, format: Format) -> Result<Option<Self>, Failure> {
+    pub(crate) fn create(
+        common: &Common,
+        format: Format,
+        session: &Session,
+    ) -> Result<Option<Self>, Failure> {
         let encoding = match format {
             Format::Table => return Ok(None),
             Format::Csv => {
@@ -90,6 +167,10 @@ impl DataWriter {
             }
             Format::Raw => RawEncoding::Binary,
             Format::RawAscii => RawEncoding::Ascii,
+            Format::Vcd => {
+                let signals = VcdSignals::new(common, session);
+                return Ok(Some(Self::Vcd { out: open(common)?, signals, written: false }));
+            }
             Format::Touchstone => return Ok(Some(Self::Touchstone(TouchstoneFile::new(common)?))),
         };
         if format == Format::Raw && common.output.is_none() && std::io::stdout().is_terminal() {
@@ -111,8 +192,8 @@ impl DataWriter {
         match self {
             Self::Csv(csv) if sweep => csv.write(&with_point(table, index, variation)),
             Self::Csv(csv) => csv.write(table),
-            // This format needs every column; see `write_complete`.
-            Self::Touchstone(_) => Ok(()),
+            // These formats need every column; see `write_complete`.
+            Self::Touchstone(_) | Self::Vcd { .. } => Ok(()),
             Self::Raw { out, encoding: RawEncoding::Binary } if !sweep => {
                 write_raw_table(out, table)
             }
@@ -139,6 +220,10 @@ impl DataWriter {
     pub(crate) fn write_complete(&mut self, table: &Table) -> SimResult<()> {
         match self {
             Self::Touchstone(file) if table.info.analysis == "sp" => file.write(table),
+            Self::Vcd { out, signals, written } if table.info.analysis == "tran" => {
+                *written = true;
+                write_vcd(table, &signals.options(table)?, out)
+            }
             _ => Ok(()),
         }
     }
@@ -149,6 +234,11 @@ impl DataWriter {
             Self::Csv(csv) => csv.finish(),
             Self::Raw { out, .. } => Ok(out.flush()?),
             Self::Touchstone(file) => file.finish(),
+            Self::Vcd { written: false, .. } => {
+                let message = "the VCD file is empty because there are no results of `.tran`";
+                Err(SimError::Request(message.to_owned()))
+            }
+            Self::Vcd { out, .. } => Ok(out.flush()?),
         }
     }
 }
@@ -264,7 +354,7 @@ fn with_point(table: &Table, index: usize, variation: &Variation) -> Table {
     }
     let (variables, columns) = columns.into_iter().unzip();
     let info = ohmic_results::TableInfo { variables, complex: false, ..table.info.clone() };
-    Table { info, columns, complete: table.complete }
+    Table { info, columns, complete: table.complete, openings: Openings::default() }
 }
 
 #[cfg(test)]
@@ -299,6 +389,7 @@ mod tests {
             },
             columns: vec![vec![10.0, 0.0], vec![value, -1.0]],
             complete: true,
+            openings: Openings::default(),
         }
     }
 

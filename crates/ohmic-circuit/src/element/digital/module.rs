@@ -4,15 +4,16 @@
 //! `U` devices get without a library. One that drives and reads gets two nodes, so that the module
 //! can tell what the node outside does from its own output.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
-use ohmic_base::{Span, Unknown};
-use ohmic_device::{ModelCard, ParamSet};
+use ohmic_base::{BusSpec, Span, Unknown};
+use ohmic_device::{ModelCard, ParamSet, Topology};
 use ohmic_event::VerilogInstance;
 use ohmic_syntax::Word;
 
-use super::Place;
 use super::interface::Interface;
+use super::{Digital, Place};
 use crate::elaborate::{Elaborator, ElementInfo};
 use crate::scope::ScopeId;
 
@@ -31,6 +32,41 @@ pub(super) struct ModulePlace {
     pub(super) scope: ScopeId,
     pub(super) span: Span,
     supply: Supply,
+}
+
+/// A [`BusSpec`] before the nodes have their final names.
+pub(crate) struct Vector {
+    name: String,
+    range: (i64, i64),
+    nodes: Vec<Unknown>,
+}
+
+impl Vector {
+    pub(crate) fn named(self, topology: &Topology) -> BusSpec {
+        let name = |node: &Unknown| topology.unknowns[node.index()].name.clone();
+        let nodes = self.nodes.iter().map(name).collect();
+        BusSpec { name: self.name, range: self.range, nodes }
+    }
+}
+
+impl Digital {
+    /// The vectors at the pins of modules, each set of nodes once. A pin on an analog node counts
+    /// with the digital node behind it, so the value is what the module reads or drives.
+    pub(crate) fn buses(&self) -> Vec<Vector> {
+        let mut known = HashSet::new();
+        let mut found = Vec::new();
+        for module in &self.modules {
+            for (port, pins, range) in module.design.buses() {
+                let nodes = module.pins[pins].iter().map(|pin| pin.reads.or(pin.drives));
+                let Some(nodes) = nodes.collect::<Option<Vec<Unknown>>>() else { continue };
+                if known.insert(nodes.clone()) {
+                    let name = format!("{}.{port}", module.name);
+                    found.push(Vector { name, range, nodes });
+                }
+            }
+        }
+        found
+    }
 }
 
 impl Elaborator {

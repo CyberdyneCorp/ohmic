@@ -56,6 +56,8 @@ pub(crate) enum Format {
     RawAscii,
     /// S-parameters of `.sp` as a Touchstone 1.1 file.
     Touchstone,
+    /// Digital signals of `.tran` as a value change dump for waveform viewers.
+    Vcd,
 }
 
 /// What does the work.
@@ -77,13 +79,21 @@ pub(crate) struct Common {
     /// Run only these analyses. `op` works for any netlist.
     #[arg(short, long, value_enum, value_delimiter = ',')]
     pub(crate) analysis: Vec<Analysis>,
-    /// Write results to this file. The extension `.csv`, `.raw`
+    /// Write results to this file. The extension `.csv`, `.raw`, `.vcd`
     /// or `.s2p` (with the number of ports) sets the format.
     #[arg(short, long, value_name = "FILE")]
     pub(crate) output: Option<PathBuf>,
     /// Format of the results [default: from the file extension, else table].
     #[arg(short, long, value_enum)]
     pub(crate) format: Option<Format>,
+    /// Bits to show as one signal in a VCD file, the highest first: `d[7:0]` or `sum=c,s1,s0`.
+    /// `@1.2` at the end gives the voltage between 0 and 1 of analog nodes. The vectors of Verilog
+    /// modules are there anyway.
+    #[arg(long, value_name = "BITS")]
+    pub(crate) bus: Vec<String>,
+    /// Put the analog signals into a VCD file too, as real numbers.
+    #[arg(long)]
+    pub(crate) analog: bool,
     /// Number of threads for several points; 0 uses every core.
     #[arg(short, long, default_value_t = 0, value_name = "N")]
     pub(crate) jobs: usize,

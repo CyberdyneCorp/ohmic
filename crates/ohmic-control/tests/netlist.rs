@@ -512,6 +512,41 @@ fn waveform_viewers_get_a_value_change_dump() {
 }
 
 #[test]
+fn a_dump_has_analog_nodes_at_events_or_at_every_time() {
+    let count = |text: &str, code: &str| text.lines().filter(|line| line.ends_with(code)).count();
+    let (_, shown) = run(DIGITAL, "tran 0.1n 3n\neprvcd da ob");
+    let few = count(&shown.out, " \"");
+    let (_, shown) = run(DIGITAL, "tran 0.1n 3n\neprvcd -a -t 10p da ob");
+    assert_eq!(shown.errors, [""; 0]);
+    let many = count(&shown.out, " \"");
+    assert!(few <= count(&shown.out, "!") && many > 2 * few, "{few} {many}");
+    assert!(shown.out.contains("$timescale 10 ps $end\n"), "{}", shown.out);
+    assert!(shown.out.contains("\n#113\nx!\n"), "{}", shown.out);
+    let (_, shown) = run(DIGITAL, "tran 0.1n 3n\neprvcd -t 7 da\neprvcd -b da\neprvcd -t\neprvcd");
+    let expected =
+        ["`7` is no time scale", "no option `-b`", "no option `-t`", "at least one node"];
+    assert_eq!(shown.errors.len(), expected.len(), "{:?}", shown.errors);
+    for (error, part) in shown.errors.iter().zip(expected) {
+        assert!(error.contains(part), "{error}");
+    }
+}
+
+/// ngspice 47 writes `z` for every state of high impedance, whatever its level, and `eprint` shows
+/// the level that is left.
+#[test]
+fn an_open_node_is_z_in_a_dump() {
+    let circuit = "Three states\nVd d 0 pulse(0 5 1n 1p 1p 10n)\nVe e 0 pulse(0 5 3n 1p 1p 2n)\n\
+                   A1 [d e] [dd de] adc\nA2 dd de out tri\n\
+                   .model adc adc_bridge(in_low=2 in_high=3 rise_delay=1p fall_delay=1p)\n\
+                   .model tri d_tristate(delay=0.5n)\n";
+    let (_, shown) = run(circuit, "tran 0.1n 8n\neprvcd de out");
+    assert_eq!(shown.errors, [""; 0]);
+    let states: String =
+        shown.out.lines().filter_map(|line| line.strip_suffix('"')).collect::<Vec<_>>().concat();
+    assert_eq!(states, "z1z", "{}", shown.out);
+}
+
+#[test]
 fn two_ports_are_written_for_other_programs() {
     let folder = std::env::temp_dir().join(format!("ohmic-s2p-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();

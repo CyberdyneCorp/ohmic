@@ -8,6 +8,7 @@
 //!
 //! To load and run a netlist, start with the crate `ohmic_session`.
 
+mod bus;
 pub mod diagnostic;
 mod dialect;
 pub mod error;
@@ -18,6 +19,7 @@ pub mod rational;
 pub mod vcd;
 pub mod warning;
 
+pub use bus::BusSpec;
 pub use diagnostic::{Diagnostic, Severity, SourceId, Span};
 pub use dialect::Dialect;
 pub use error::{CancelToken, SimError, SimResult};

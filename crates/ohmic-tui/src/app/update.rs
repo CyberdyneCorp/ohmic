@@ -182,6 +182,11 @@ impl App {
                     dataset.data.push_rows(&rows);
                 }
             }
+            Event::Opening { at, column, is_open } => {
+                if let Some(dataset) = self.datasets.last_mut() {
+                    dataset.data.set_opening(at, column, is_open);
+                }
+            }
             Event::End => {
                 if let Some(dataset) = self.datasets.last_mut() {
                     dataset.data.finish();

@@ -43,7 +43,7 @@ mod tran;
 
 use ohmic_base::{SimError, SimResult, SimWarning};
 use ohmic_device::{AnalysisSpec, Circuit, DcSweep, FrequencySweep};
-use ohmic_results::{FilePart, Observer, Progress, Run};
+use ohmic_results::{FilePart, Observer, Progress, Quantity, Run, TableInfo};
 
 pub use batch::{
     DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS, OperatingPoint, check_batch,
@@ -117,6 +117,13 @@ pub fn run_dc_with(
     let mut observer = Once { observer: &mut *run.observer, seen: Vec::new() };
     let mut run = Run { sink: &mut *run.sink, observer: &mut observer, cancel: run.cancel };
     dc::run(circuit, sweeps, Some(recompile), &mut run)
+}
+
+/// Describes the table of a transient analysis before there is one, without the outputs that a
+/// netlist derives from others.
+#[must_use]
+pub fn transient_table(circuit: &Circuit) -> TableInfo {
+    output::table(circuit, "tran", false, Some(output::scale("time", Quantity::Time)))
 }
 
 /// Passes everything on, but each warning only once.

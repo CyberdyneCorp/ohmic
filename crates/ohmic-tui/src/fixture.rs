@@ -1,6 +1,6 @@
 //! Synthetic tables for the tests.
 
-use ohmic_results::{Quantity, Table, TableInfo, Variable};
+use ohmic_results::{Openings, Quantity, Table, TableInfo, Variable};
 
 fn variable(name: &str, quantity: Quantity) -> Variable {
     Variable { name: name.to_owned(), quantity }
@@ -21,6 +21,7 @@ pub(crate) fn table(analysis: &'static str, name: &str, x: &[f64], y: &[f64]) ->
         },
         columns: vec![x.to_vec(), y.to_vec()],
         complete: true,
+        openings: Openings::default(),
     }
 }
 
@@ -45,6 +46,7 @@ pub(crate) fn tran_table(points: usize) -> Table {
         },
         columns: vec![time, step, out, current],
         complete: true,
+        openings: Openings::default(),
     }
 }
 
@@ -70,6 +72,7 @@ pub(crate) fn ac_table(points: usize) -> Table {
         },
         columns,
         complete: true,
+        openings: Openings::default(),
     }
 }
 
@@ -91,5 +94,6 @@ pub(crate) fn op_table() -> Table {
         },
         columns: values.iter().map(|(_, value)| vec![*value]).collect(),
         complete: true,
+        openings: Openings::default(),
     }
 }

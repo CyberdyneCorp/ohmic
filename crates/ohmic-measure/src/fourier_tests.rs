@@ -1,6 +1,6 @@
 use std::f64::consts::PI;
 
-use ohmic_results::{Quantity, TableInfo, Variable};
+use ohmic_results::{Openings, Quantity, TableInfo, Variable};
 
 use super::*;
 
@@ -16,7 +16,7 @@ fn table(stop: f64, count: usize, wave: impl Fn(f64) -> f64) -> Table {
             Variable { name: "v(out)".into(), quantity: Quantity::Voltage },
         ],
     };
-    Table { info, columns: vec![time, values], complete: true }
+    Table { info, columns: vec![time, values], complete: true, openings: Openings::default() }
 }
 
 #[test]

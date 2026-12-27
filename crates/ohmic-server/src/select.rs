@@ -169,13 +169,15 @@ fn cut(
 mod tests {
     use ohmic_results::Variable;
 
+    use ohmic_results::Openings;
+
     use super::*;
 
     fn table(scale: Vec<f64>, y: Vec<f64>) -> Table {
         let variable = |name: &str, quantity| Variable { name: name.to_owned(), quantity };
         let variables = vec![variable("time", Quantity::Time), variable("v(a)", Quantity::Voltage)];
         let info = TableInfo { analysis: "tran", title: String::new(), complex: false, variables };
-        Table { info, columns: vec![scale, y], complete: true }
+        Table { info, columns: vec![scale, y], complete: true, openings: Openings::default() }
     }
 
     fn rows(table: &Table, window: Window) -> Option<Vec<usize>> {

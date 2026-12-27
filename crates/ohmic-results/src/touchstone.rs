@@ -163,7 +163,7 @@ fn column<'a>(table: &'a Table, name: &str) -> SimResult<&'a [f64]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Quantity, TableInfo, Variable};
+    use crate::{Openings, Quantity, TableInfo, Variable};
 
     fn table(columns: &[(&str, &[Complex64])]) -> Table {
         let quantity = |name: &str| match name {
@@ -181,6 +181,7 @@ mod tests {
                 .map(|(_, values)| values.iter().flat_map(|value| [value.re, value.im]).collect())
                 .collect(),
             complete: true,
+            openings: Openings::default(),
         }
     }
 

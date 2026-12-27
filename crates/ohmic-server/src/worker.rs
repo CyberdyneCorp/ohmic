@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ohmic_base::{Severity, SimError, SimResult, SimWarning};
-use ohmic_results::{Observer, Progress, ResultSink, Run, Table, TableInfo};
+use ohmic_results::{Observer, Openings, Progress, ResultSink, Run, Table, TableInfo};
 use ohmic_session::{Session, Variation};
 
 use crate::job::{Failure, Job, Point, State, Stop, StoredTable, Warning};
@@ -263,7 +263,12 @@ impl ResultSink for JobSink<'_> {
         self.reserve(info.variables.len() * 8)?;
         self.width = info.row_len();
         let columns = vec![Vec::new(); info.variables.len()];
-        let table = Arc::new(Table { info: info.clone(), columns, complete: false });
+        let table = Arc::new(Table {
+            info: info.clone(),
+            columns,
+            complete: false,
+            openings: Openings::default(),
+        });
         let stored = StoredTable { point: self.point, table, closed: false };
         self.job.update(|record| record.tables.push(stored));
         Ok(())
@@ -277,6 +282,16 @@ impl ResultSink for JobSink<'_> {
         if self.rows.len() >= BATCH || self.added.elapsed() >= PATIENCE {
             self.flush()?;
         }
+        Ok(())
+    }
+
+    fn opening(&mut self, at: f64, column: usize, is_open: bool) -> SimResult<()> {
+        self.reserve(1)?;
+        self.job.update(|record| {
+            if let Some(stored) = record.tables.last_mut() {
+                Arc::make_mut(&mut stored.table).openings.set(column, at, is_open);
+            }
+        });
         Ok(())
     }
 

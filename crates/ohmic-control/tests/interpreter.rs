@@ -8,7 +8,7 @@ use ohmic_base::{CancelToken, Dialect};
 use ohmic_control::{
     Console, Ending, Interpreter, Line, Outcome, Permissions, Place, Report, Script, Simulator,
 };
-use ohmic_results::{Quantity, Table, TableInfo, Variable};
+use ohmic_results::{Openings, Quantity, Table, TableInfo, Variable};
 
 /// A simulator whose every analysis gives `v(out)` = 0, 1, 4, 9 at 0 to 3 s.
 #[derive(Default)]
@@ -33,7 +33,7 @@ impl Notes {
         };
         let columns = vec![vec![0.0, 1.0, 2.0, 3.0], vec![0.0, 1.0, 4.0, 9.0]];
         Outcome {
-            tables: vec![Table { info, columns, complete: true }],
+            tables: vec![Table { info, columns, complete: true, openings: Openings::default() }],
             error: None,
             transient: Some([0.5, 0.0, 3.0]),
         }

@@ -110,6 +110,14 @@ impl<S: ResultSink> ResultSink for FilterSink<S> {
         self.inner.terminal_currents(at, currents)
     }
 
+    fn opening(&mut self, at: f64, column: usize, is_open: bool) -> SimResult<()> {
+        let kept = self.signals.iter().enumerate();
+        for (index, _) in kept.filter(|(_, signal)| signal.as_column() == Some(column)) {
+            self.inner.opening(at, index, is_open)?;
+        }
+        Ok(())
+    }
+
     fn end(&mut self) -> SimResult<()> {
         self.info = None;
         self.inner.end()

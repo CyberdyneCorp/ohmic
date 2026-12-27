@@ -6,7 +6,7 @@
 mod common;
 
 use common::{Case, Harmonic, Settled, case, cases, settle};
-use ohmic_results::{Quantity, Table, TableInfo, Variable};
+use ohmic_results::{Openings, Quantity, Table, TableInfo, Variable};
 
 /// What to print for the nonlinear circuits: signals and highest harmonic.
 const STORED: [(&str, &[&str], u32); 8] = [
@@ -75,6 +75,7 @@ fn answer(case: &Case, factor: f64) -> Table {
         info: TableInfo { analysis: "hb", title: String::new(), complex: true, variables },
         columns,
         complete: true,
+        openings: Openings::default(),
     }
 }
 

@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use ohmic_results::{Quantity, Table, TableInfo, Variable};
+use ohmic_results::{Openings, Quantity, Table, TableInfo, Variable};
 use ohmic_tui::App;
 use termite::immediate::ImmediateTerminal;
 use termite::{InteractionInput, KeySymbol, Size, Theme};
@@ -38,7 +38,7 @@ fn ringing(points: usize) -> Table {
         complex: false,
         variables: variables.to_vec(),
     };
-    Table { info, columns, complete: true }
+    Table { info, columns, complete: true, openings: Openings::default() }
 }
 
 fn key(app: &mut App, character: char) {

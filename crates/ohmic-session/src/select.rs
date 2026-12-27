@@ -22,12 +22,23 @@ pub fn replay(table: &Table, sink: &mut dyn ResultSink) -> SimResult<()> {
     sink.begin(&table.info)?;
     let width = table.info.values_per_cell();
     let mut row = Vec::with_capacity(table.info.row_len());
+    let openings = table.openings.in_order();
+    let mut openings = openings.into_iter().peekable();
     for index in 0..table.rows() {
+        if openings.peek().is_some() {
+            let now = table.columns[0][index * width];
+            while let Some((at, column, is_open)) = openings.next_if(|next| next.0 <= now) {
+                sink.opening(at, column, is_open)?;
+            }
+        }
         row.clear();
         for column in &table.columns {
             row.extend_from_slice(&column[index * width..(index + 1) * width]);
         }
         sink.row(&row)?;
+    }
+    for (at, column, is_open) in openings {
+        sink.opening(at, column, is_open)?;
     }
     sink.end()
 }
@@ -59,7 +70,7 @@ pub fn select(table: &Table, saves: &[Save]) -> SimResult<Selection> {
 
 #[cfg(test)]
 mod tests {
-    use ohmic_results::{Quantity, TableInfo, Variable};
+    use ohmic_results::{Openings, Quantity, TableInfo, Variable};
 
     use super::*;
 
@@ -78,6 +89,7 @@ mod tests {
             },
             columns: vec![vec![0.0, 1.0], vec![3.0, 4.0], vec![5.0, 6.0]],
             complete: false,
+            openings: Openings::default(),
         }
     }
 
