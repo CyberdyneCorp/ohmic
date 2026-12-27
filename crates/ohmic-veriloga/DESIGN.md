@@ -118,7 +118,7 @@ on no unknown, whose other side may be undefined, and at functions that can be i
 steps on registers. A register holds one number for each of 8, 4 or 1 devices. What only one side of a choice needs
 stands in a block that is skipped if no device takes that side; so a division behind a condition does no harm, as its
 result is not chosen. A loop whose end depends on the solution repeats until all lanes are done, at most 5 million
-steps in all. Steps are ordered so that equal operations follow each other, and a run of them is one instruction with
+calculations in all, and once a loop had no end, the other devices do not begin theirs. Steps are ordered so that equal operations follow each other, and a run of them is one instruction with
 a list of registers, which saves most of the time for choosing what to do. A product that only one sum uses becomes
 part of that sum. There are separate programs for time steps, points at rest, noise, output variables and messages.
 All are plain data without pointers, so that machine code or a shader could be made of them.
@@ -139,8 +139,10 @@ the netlist is loaded.
 `Limits` bounds bytes, files, tokens (which also counts the work of macros) and elements of arrays. Fixed are: 32
 includes and 100 texts inside each other, 128 levels of statements and parentheses, 512 operators that depend on each other, 64
 levels of calls, 20 errors and 100 warnings, and 300 characters per message. So all walks may recurse; the
-deepest model fits into the 2 MB stack of a test in a debug build. `Limits::values` bounds the nodes of the graphs, for
-all new variants of a circuit together: 4 million, and 1 million on the server and in the browser. PSP103 and BSIM4 fit.
+deepest model fits into the 2 MB stack of a test in a debug build. `Limits::values` bounds the nodes of the graphs, and
+with them the steps that following a model takes, for all new variants of a circuit together, whatever file they come from:
+4 million, and 1 million on the server and in the browser. That is enough for about 100 and 25 variants of PSP103. As many
+stay in the cache of a model. Between two devices, the build looks whether it was cancelled.
 
 ## Tests
 

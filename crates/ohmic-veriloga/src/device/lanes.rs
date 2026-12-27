@@ -97,6 +97,8 @@ impl Group {
             return;
         }
         let mut scratch = SCRATCH.take();
+        // After a loop without end the evaluation is lost, so others need not try.
+        let mut may_loop = true;
         for block in &self.blocks {
             if only.is_some_and(|only| !block.members.contains(&only)) {
                 continue;
@@ -113,8 +115,9 @@ impl Group {
                 instances,
                 cx,
                 purpose,
+                may_loop,
             };
-            match &block.table {
+            may_loop &= match &block.table {
                 Table::One(table) => work.run(&mut scratch.one, table, &mut take),
                 Table::Four(table) => work.run(&mut scratch.four, table, &mut take),
                 Table::Eight(table) => work.run(&mut scratch.eight, table, &mut take),
@@ -155,6 +158,7 @@ struct Work<'a> {
     instances: &'a [Instance],
     cx: &'a EvalContext<'a>,
     purpose: Purpose,
+    may_loop: bool,
 }
 
 impl Work<'_> {
@@ -163,7 +167,7 @@ impl Work<'_> {
         registers: &mut Registers<N>,
         table: &[[f64; N]],
         take: Take<'_>,
-    ) {
+    ) -> bool {
         let inputs = registers.inputs(self.program).iter_mut();
         for (input, source) in inputs.zip(&self.program.inputs) {
             *input = match source {
@@ -183,10 +187,11 @@ impl Work<'_> {
                 other => [self.shared(*other); N],
             };
         }
-        self.program.run(registers, table);
+        let is_right = self.program.run(registers, table, self.may_loop);
         for (lane, member) in self.members.iter().enumerate() {
             take(*member, &|index| self.program.result(registers, table, index)[lane]);
         }
+        is_right
     }
 
     fn each<const N: usize>(&self, value: impl Fn(&Instance) -> f64) -> [f64; N] {

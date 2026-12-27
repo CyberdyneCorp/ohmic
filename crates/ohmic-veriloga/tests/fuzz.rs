@@ -3,7 +3,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ohmic_device::outside::ModelLibrary;
+use ohmic_base::CancelToken;
+use ohmic_device::outside::{Allowance, ModelLibrary};
 use ohmic_device::{
     CircuitLayout, DeviceBatch, ElementKind, ElementSpec, EvalContext, ModelCard,
     Options as DeviceOptions, ParamSet, Stamps, Topology,
@@ -37,6 +38,7 @@ fn survive(text: &str) {
 fn build(library: Library, limits: &Limits) {
     let terminals: Vec<usize> = library.modules.iter().map(|module| module.terminals).collect();
     let models = Models::new(library, limits);
+    let mut allowance = Allowance { cancel: CancelToken::default(), values: limits.values };
     for (kind, count) in models.kinds().into_iter().zip(terminals) {
         let mut layout = CircuitLayout::new();
         let nodes = (0..count).map(|node| layout.node(&format!("n{node}"))).collect();
@@ -48,7 +50,8 @@ fn build(library: Library, limits: &Limits) {
             model: Some(Arc::new(card)),
             params: ParamSet::default(),
         };
-        if let Ok(batches) = models.build(&[element], &DeviceOptions::default(), &mut layout) {
+        let options = DeviceOptions::default();
+        if let Ok(batches) = models.build(&[element], &options, &mut layout, &mut allowance) {
             evaluate(&batches, &layout.finish());
         }
     }

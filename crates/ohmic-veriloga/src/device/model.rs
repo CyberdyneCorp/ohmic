@@ -9,12 +9,9 @@ use super::Variant;
 use super::names::{Named, Names, assign, rounding};
 use crate::environment::FIXED;
 use crate::form::{Library, Module, NodeId};
-use crate::problem::Problem;
+use crate::problem::{Problem, code};
 use crate::settings::Given;
 use crate::trace::Subject;
-
-/// The most variants that are kept. More are made for each device alone.
-const VARIANTS: usize = 64;
 
 /// A module of a compiled file.
 ///
@@ -104,15 +101,9 @@ impl Model {
         let (variant, table) = match find(&known) {
             Some(found) => found,
             None => {
-                let made = Variant::new(self.module(), subject)
-                    .map_err(|problem| self.describe(&problem))?;
-                subject.largest = subject.largest.saturating_sub(made.work);
-                let made = Arc::new(made);
+                let made = Arc::new(self.make(subject)?);
                 let table = made.table(subject).ok_or("its programs do not fit")?;
-                let mut variants = lock();
-                if variants.len() < VARIANTS {
-                    variants.push(Arc::clone(&made));
-                }
+                self.keep(&made, &mut lock());
                 (made, table)
             }
         };
@@ -122,6 +113,32 @@ impl Model {
             return Err(format!("`{}` is out of its range ({place})", parameter.name));
         }
         Ok((variant, table))
+    }
+
+    /// Makes new programs, and takes what that costs from the allowed values.
+    fn make(&self, subject: &mut Subject) -> Result<Variant, String> {
+        Variant::new(self.module(), subject)
+            .inspect(|made| subject.largest = subject.largest.saturating_sub(made.work))
+            .map_err(|problem| {
+                let mut message = self.describe(&problem);
+                if problem.code == code::TOO_LARGE {
+                    if subject.largest < self.largest {
+                        message.push_str("; the devices before it count too");
+                    }
+                    subject.largest = 0;
+                }
+                message
+            })
+    }
+
+    /// Keeps programs for the next circuit. There is room for as many as one circuit may
+    /// have, and the oldest ones go first.
+    fn keep(&self, made: &Arc<Variant>, variants: &mut Vec<Arc<Variant>>) {
+        variants.push(Arc::clone(made));
+        let mut work: usize = variants.iter().map(|one| one.work).sum();
+        while work > self.largest && variants.len() > 1 {
+            work -= variants.remove(0).work;
+        }
     }
 
     /// A problem in one line, with its place.

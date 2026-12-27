@@ -10,6 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use ohmic_base::{CancelToken, Dialect};
+use ohmic_device::outside::Allowance;
 
 pub use ohmic_veriloga::Limits as ModelLimits;
 
@@ -168,6 +169,13 @@ pub struct LoadContext {
     pub terminal_currents: bool,
     /// The Verilog-A files that were compiled before. Clones of a context share them.
     pub models: ModelCache,
+}
+
+impl LoadContext {
+    /// What building the models of one circuit may take.
+    pub(crate) fn allowance(&self) -> Allowance {
+        Allowance { cancel: self.cancel.clone(), values: self.limits.models.values }
+    }
 }
 
 /// Reads any file, for netlists of the person who runs the program.

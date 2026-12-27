@@ -254,10 +254,20 @@ fn a_model_with_endless_work_does_not_hold_the_server() {
 #[test]
 fn a_loop_that_ends_at_no_voltage_is_stopped() {
     let server = Running::limited(|limits| limits.run_time = Duration::from_millis(500));
-    let body = "analog begin x = 0; while (V(p, n) < 1e9) x = x + 1; I(p, n) <+ x; end";
-    let start = Instant::now();
-    let status = server.finish(&server.submit(&with_model(body)));
-    assert_eq!(status["state"], "failed", "{status}");
-    assert!(status["error"].as_str().unwrap().contains("longer"), "{status}");
-    assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
+    // A pass with thousands of calculations counts for more than a short one.
+    let each = |write: &dyn Fn(usize) -> String| (0..3000).map(write).collect::<String>();
+    let long = format!(
+        "real z{}; analog begin while (V(p, n) < 1e9) begin {} end {} end",
+        each(&|at| format!(", z{at}")),
+        each(&|at| format!("z{at} = z{at} + V(p, n) * {at}.5;")),
+        each(&|at| format!("I(p, n) <+ z{at};")),
+    );
+    let short = "analog begin x = 0; while (V(p, n) < 1e9) x = x + 1; I(p, n) <+ x; end";
+    for body in [short, &long] {
+        let start = Instant::now();
+        let status = server.finish(&server.submit(&with_model(body)));
+        assert_eq!(status["state"], "failed", "{status}");
+        assert!(status["error"].as_str().unwrap().contains("longer"), "{status}");
+        assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
+    }
 }

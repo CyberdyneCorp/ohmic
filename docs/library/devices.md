@@ -48,7 +48,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ohmic_base::{CancelToken, MatrixSlot, SimError, SimResult, Unknown};
-use ohmic_device::outside::{ModelHost, ModelLibrary, install};
+use ohmic_device::outside::{Allowance, ModelHost, ModelLibrary, install};
 use ohmic_device::{
     Batch, DeviceBatch, DeviceModel, ElementSpec, EvalContext, Layout, Options, Stamps,
 };
@@ -138,6 +138,7 @@ impl ModelLibrary for MyParts {
         elements: &[ElementSpec],
         _options: &Options,
         layout: &mut dyn Layout,
+        _allowance: &mut Allowance,
     ) -> SimResult<Vec<Box<dyn DeviceBatch>>> {
         let devices: SimResult<Vec<Clamp>> =
             elements.iter().map(|spec| Clamp::new(spec, layout)).collect();

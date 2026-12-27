@@ -127,7 +127,7 @@ files, and everything digital.
 - **`limexp`** is `exp` up to an exponent of 80. From there it goes on as a straight line.
 - **A model without `$limit`** may lead the search for a solution to absurd voltages. While such a device is in the circuit, no
   voltage changes by more than 10 V in one iteration, or by the largest voltage in the circuit if that is more.
-- **Loops** that run on the solution may take 5 million steps for each evaluation. Then the result is no number, and the
+- **Loops** that run on the solution may do 5 million calculations in each evaluation. Then the result is no number, and the
   analysis fails.
 
 ## Checked models

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use ohmic_base::{SimError, SimResult};
 use ohmic_circuit::{Loaded, load};
-use ohmic_device::outside::{COPIES, ModelHost, ModelLibrary, install};
+use ohmic_device::outside::{Allowance, COPIES, ModelHost, ModelLibrary, install};
 use ohmic_device::{DeviceBatch, ElementSpec, Layout, Options, ParamValue};
 
 /// Offers the models that the name of a file lists, separated by `+`.
@@ -41,6 +41,7 @@ impl ModelLibrary for FakeLibrary {
         elements: &[ElementSpec],
         _: &Options,
         _: &mut dyn Layout,
+        _: &mut Allowance,
     ) -> SimResult<Vec<Box<dyn DeviceBatch>>> {
         BUILT.lock().unwrap().extend_from_slice(elements);
         match elements.iter().find(|spec| spec.name == "nbad") {

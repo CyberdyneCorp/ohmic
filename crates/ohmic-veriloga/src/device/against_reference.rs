@@ -185,7 +185,7 @@ fn run(program: &Program, variant: &Variant, table: &[f64], point: &Point, x: &[
             }
         }; LANES];
     }
-    program.run(&mut registers, &fixed);
+    program.run(&mut registers, &fixed, true);
     let count = program.count();
     (0..count).map(|index| program.result(&registers, &fixed, index)[LANES - 1]).collect()
 }

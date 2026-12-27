@@ -4,7 +4,8 @@ use super::instruction::Instruction;
 use super::{FIXED, Operand, Places, Program, Repeat, Step};
 use crate::graph::Run;
 
-/// The most steps of all loops of a run together. After them the results are not numbers.
+/// The most calculations of all loops of a run together. After them the results are not
+/// numbers.
 const WORK: usize = 5_000_000;
 
 /// The registers of a program, with `N` lanes each.
@@ -26,15 +27,32 @@ struct Machine<'a, const N: usize> {
     program: &'a Program,
     registers: &'a mut [[f64; N]],
     fixed: &'a [[f64; N]],
-    /// Steps that loops may still take.
+    /// Calculations that loops may still do.
     work: usize,
 }
 
 impl Program {
-    /// Calculates the results. The inputs must be in their registers.
-    pub(crate) fn run<const N: usize>(&self, registers: &mut Registers<N>, fixed: &[[f64; N]]) {
-        let mut machine = Machine { program: self, registers: &mut registers.0, fixed, work: WORK };
+    /// Calculates the results. The inputs must be in their registers. Returns false if a
+    /// loop had no end. If `may_loop` is not set, every loop is taken for one of those.
+    pub(crate) fn run<const N: usize>(
+        &self,
+        registers: &mut Registers<N>,
+        fixed: &[[f64; N]],
+        may_loop: bool,
+    ) -> bool {
+        let work = if may_loop { WORK } else { 0 };
+        let mut machine = Machine { program: self, registers: &mut registers.0, fixed, work };
         machine.steps(0, self.steps.len());
+        self.repeats.is_empty() || machine.work > 0
+    }
+
+    /// How many calculations some steps do at most, if loops inside take one pass.
+    fn work(&self, begin: usize, end: usize) -> usize {
+        let of = |step: &Step| match step {
+            Step::Compute { count, .. } => *count as usize,
+            Step::Skip { .. } | Step::Repeat(_) => 1,
+        };
+        self.steps[begin..end].iter().map(of).sum()
     }
 
     /// A result of the last run.
@@ -131,6 +149,7 @@ impl<const N: usize> Machine<'_, N> {
         }
         let middle = begin + repeat.test as usize;
         let end = middle + repeat.body as usize;
+        let work = self.program.work(begin, end).max(1);
         let mut is_running = [true; N];
         loop {
             self.steps(begin, middle);
@@ -145,7 +164,7 @@ impl<const N: usize> Machine<'_, N> {
             for (value, (.., from)) in next.iter_mut().zip(&repeat.carried) {
                 *value = *self.read(*from);
             }
-            self.work = self.work.saturating_sub(end - begin);
+            self.work = self.work.saturating_sub(work);
             let is_endless = self.work == 0;
             for ((register, ..), next) in repeat.carried.iter().zip(&next) {
                 let values = self.registers[*register as usize].iter_mut().zip(next);

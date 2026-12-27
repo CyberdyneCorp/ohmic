@@ -11,7 +11,7 @@
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
-use ohmic_base::SimResult;
+use ohmic_base::{CancelToken, SimResult};
 
 use crate::{BuildWarning, DeviceBatch, ElementSpec, Layout, Options};
 
@@ -28,6 +28,15 @@ pub trait ModelHost: Send + Sync {
     fn open(&self, path: &Path) -> Result<Option<Arc<dyn ModelLibrary>>, String>;
 }
 
+/// What building the models of one circuit may still take, for all libraries together.
+#[derive(Clone, Debug)]
+pub struct Allowance {
+    /// Checked between devices.
+    pub cancel: CancelToken,
+    /// Values that models may calculate, which bounds the size of programs made for them.
+    pub values: usize,
+}
+
 /// Models that belong together, such as those of one file.
 pub trait ModelLibrary: Send + Sync {
     /// The types that a `.model` statement can name, in lower case.
@@ -41,6 +50,7 @@ pub trait ModelLibrary: Send + Sync {
         elements: &[ElementSpec],
         options: &Options,
         layout: &mut dyn Layout,
+        allowance: &mut Allowance,
     ) -> SimResult<Vec<Box<dyn DeviceBatch>>>;
 
     /// What the user should know about the parameters of elements that could be built.

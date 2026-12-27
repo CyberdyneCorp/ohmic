@@ -168,7 +168,7 @@ mod tests {
                 let Source::Axis(axis) = source else { panic!("{source:?}") };
                 *input = axes.map(|axes| axes[*axis as usize]);
             }
-            program.run(&mut registers, &fixed);
+            assert!(program.run(&mut registers, &fixed, true));
             for (lane, axes) in axes.iter().enumerate() {
                 let values = direct(&graph, axes);
                 for (index, root) in roots.iter().enumerate() {

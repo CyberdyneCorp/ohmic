@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, SimResult, Span};
-use ohmic_device::outside::ModelLibrary;
+use ohmic_device::outside::{Allowance, ModelLibrary};
 use ohmic_device::{BuildWarning, DeviceBatch, ElementKind, ElementSpec, Layout, Options};
 
 use crate::code;
@@ -95,6 +95,7 @@ impl OutsideModels {
         elements: &[ElementSpec],
         options: &Options,
         layout: &mut dyn Layout,
+        allowance: &mut Allowance,
         warnings: &mut Vec<BuildWarning>,
     ) -> SimResult<Vec<Box<dyn DeviceBatch>>> {
         let is_outside = |spec: &ElementSpec| matches!(spec.kind, ElementKind::Outside);
@@ -115,7 +116,7 @@ impl OutsideModels {
                 spec.model.as_ref().is_some_and(|card| kinds.contains(&card.kind))
             };
             let elements: Vec<ElementSpec> = outside.iter().filter(own).cloned().collect();
-            batches.extend(library.build(&elements, options, layout)?);
+            batches.extend(library.build(&elements, options, layout, allowance)?);
             warnings.extend(library.remarks(&elements));
         }
         Ok(batches)

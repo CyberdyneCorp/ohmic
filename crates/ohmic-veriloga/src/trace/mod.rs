@@ -135,6 +135,8 @@ pub(crate) enum Part<T = Id> {
 #[derive(Debug)]
 pub(crate) struct Trace {
     pub(crate) graph: Graph,
+    /// How many statements and expressions were carried out.
+    pub(crate) steps: usize,
     pub(crate) axes: Vec<Axis>,
     pub(crate) extras: Vec<Extra>,
     pub(crate) drives: Vec<Drive>,
@@ -185,7 +187,16 @@ pub(crate) struct Tracer<'a> {
     extras: HashMap<Extra, u32>,
     /// How often an expression or noise source has been used.
     uses: HashMap<Extra, u32>,
+    /// The most steps.
     work: usize,
+}
+
+impl Trace {
+    /// How many of the allowed values it takes: those in the graph, or as many as would
+    /// have allowed its steps.
+    pub(crate) fn cost(&self) -> usize {
+        self.graph.len().max(self.steps / WORK)
+    }
 }
 
 impl<'a> Tracer<'a> {
@@ -224,6 +235,7 @@ impl<'a> Tracer<'a> {
             work: subject.largest.saturating_mul(WORK),
             out: Trace {
                 graph,
+                steps: 0,
                 axes: Vec::new(),
                 extras,
                 drives: Vec::new(),
@@ -369,8 +381,8 @@ impl<'a> Tracer<'a> {
 
     /// Counts a step, and refuses to go on if there are too many.
     fn count(&mut self, place: Place) -> Checked<()> {
-        self.work = self.work.saturating_sub(1);
-        if self.work == 0 || self.out.graph.len() > self.subject.largest {
+        self.out.steps += 1;
+        if self.out.steps >= self.work || self.out.graph.len() > self.subject.largest {
             let message = "the model takes too much work for these parameters";
             return Err(Box::new(Problem::error(code::TOO_LARGE, place, message)));
         }

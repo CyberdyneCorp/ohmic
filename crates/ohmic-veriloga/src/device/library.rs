@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use ohmic_base::SimResult;
-use ohmic_device::outside::ModelLibrary;
+use ohmic_device::outside::{Allowance, ModelLibrary};
 use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, ModelCard, Options};
 use ohmic_models::kit::device_error;
 
@@ -39,6 +39,7 @@ impl ModelLibrary for Models {
         elements: &[ElementSpec],
         options: &Options,
         layout: &mut dyn Layout,
+        allowance: &mut Allowance,
     ) -> SimResult<Vec<Box<dyn DeviceBatch>>> {
         let mut batches: Vec<Box<dyn DeviceBatch>> = Vec::new();
         let kinds = self.kinds();
@@ -47,7 +48,7 @@ impl ModelLibrary for Models {
                 |spec: &&ElementSpec| spec.model.as_ref().is_some_and(|card| card.kind == *kind);
             let own: Vec<&ElementSpec> = elements.iter().filter(is_own).collect();
             if !own.is_empty() {
-                let batch = ModelBatch::new(Arc::clone(model), &own, options, layout)?;
+                let batch = ModelBatch::new(Arc::clone(model), &own, options, layout, allowance)?;
                 batches.push(Box::new(batch));
             }
         }

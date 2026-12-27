@@ -70,7 +70,7 @@ pub(crate) struct Equations {
     /// Positions of the unknowns that are nothing but the derivative of a charge.
     pub(crate) rates: Vec<usize>,
     pub(crate) noise: Vec<NoiseFlow>,
-    /// How many values were made to find all this.
+    /// How many of the allowed values it took to find all this.
     pub(crate) work: usize,
     /// Everything else, and the graph with the values.
     pub(crate) trace: Trace,
@@ -81,7 +81,7 @@ impl Equations {
     pub(crate) fn new(module: &Module, subject: &Subject) -> Checked<Self> {
         let first = Tracer::new(module, subject, None, true).run()?;
         let structure = Structure::new(module, subject, &first);
-        let mut work = first.graph.len();
+        let mut work = first.cost();
         drop(first);
         let builder = |keeps_zeros| -> Checked<Builder<'_>> {
             let trace = Tracer::new(module, subject, Some(&structure), keeps_zeros).run()?;
@@ -90,7 +90,7 @@ impl Equations {
         let (pattern, more) = builder(true)?.pattern();
         work += more;
         let mut found = builder(false)?.build(structure.clone(), pattern, subject.largest)?;
-        found.work = work + found.trace.graph.len();
+        found.work = work + found.trace.cost();
         Ok(found)
     }
 }
@@ -131,7 +131,7 @@ impl Builder<'_> {
                 }
             }
         }
-        (pattern, self.trace.graph.len())
+        (pattern, self.trace.cost())
     }
 
     fn build(

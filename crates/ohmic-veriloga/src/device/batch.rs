@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use num_complex::Complex64;
 use ohmic_base::{MatrixSlot, SimResult, Unknown as Place};
+use ohmic_device::outside::Allowance;
 use ohmic_device::{
     DeviceBatch, ElementSpec, EvalContext, Layout, NoiseSource, Options, ParamValue, Remark,
     RemarkKind, Stamps, Tunable,
@@ -42,12 +43,13 @@ impl ModelBatch {
         elements: &[&ElementSpec],
         options: &Options,
         layout: &mut dyn Layout,
+        allowance: &mut Allowance,
     ) -> SimResult<Self> {
         let mut cards: Vec<(*const ohmic_device::ModelCard, Arc<Card>)> = Vec::new();
         let mut instances = Vec::new();
         let mut prepared = Vec::new();
-        let mut left = model.largest;
         for spec in elements {
+            allowance.cancel.check()?;
             let Some(written) = &spec.model else {
                 return Err(device_error(&spec.name, "this element needs a model"));
             };
@@ -63,7 +65,7 @@ impl ModelBatch {
                 }
             };
             let mut instance = Instance::new(&model, card, spec)?;
-            let (variant, table) = instance.setup(&model, options, &mut left)?;
+            let (variant, table) = instance.setup(&model, options, &mut allowance.values)?;
             instance.connect(&model, &variant, &spec.terminals, layout);
             instances.push(instance);
             prepared.push((variant, table));
