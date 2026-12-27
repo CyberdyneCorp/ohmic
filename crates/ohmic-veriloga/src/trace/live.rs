@@ -15,10 +15,6 @@ impl Tracer<'_> {
         let module = self.module;
         let expr = module.expr(id);
         let place = expr.place;
-        if self.is_setup {
-            let what = "a value that depends on the solution or on time in `initial_step`";
-            return Err(Box::new(Problem::unsupported(place, what)));
-        }
         Ok(match &expr.kind {
             ExprKind::Potential(branch) => Cell::real(self.potential(*branch)),
             ExprKind::Flow(branch) => Cell::real(self.flow(*branch, place)?),
@@ -50,6 +46,16 @@ impl Tracer<'_> {
             ExprKind::Laplace(filter) => {
                 self.outside_live_loops(place, "a filter")?;
                 Cell::Real(self.filter(id, filter)?)
+            }
+            ExprKind::Transition(transition) => Cell::real(self.transition(transition, place)?),
+            ExprKind::Slew { value, rise, fall } => {
+                Cell::real(self.slew(*value, [*rise, *fall], place)?)
+            }
+            ExprKind::Delay { value, delay, longest } => {
+                Cell::real(self.delay(id, *value, *delay, *longest)?)
+            }
+            ExprKind::LastCrossing { value, direction } => {
+                Cell::real(self.last_crossing(*value, *direction, place)?)
             }
             _ => return Err(Box::new(Problem::unsupported(place, "this function"))),
         })

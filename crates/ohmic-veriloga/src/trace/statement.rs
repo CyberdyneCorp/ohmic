@@ -2,7 +2,7 @@
 
 use super::{Cell, Event as Happening, Part, Tracer};
 use crate::environment;
-use crate::form::{Analysis, Event, ExprId, Piece, PrintKind, Stmt, StmtKind, Target};
+use crate::form::{Analysis, ExprId, Piece, PrintKind, Stmt, StmtKind, Target};
 use crate::graph::{Id, Operation, Source};
 use crate::problem::{Checked, Problem, code};
 use crate::source::Place;
@@ -68,6 +68,14 @@ impl Tracer<'_> {
                     let is_here = self.graph().binary(Operation::And, path, is_unsettled);
                     let before = self.out.unsettled;
                     self.out.unsettled = self.graph().binary(Operation::Or, before, is_here);
+                }
+                // An event is a corner in any case.
+                let turns = self.graph().binary(Operation::LessEqual, Id::ZERO, order);
+                if turns != Id::ZERO && !self.at_event {
+                    self.outside_live_loops(place, "`$discontinuity`")?;
+                    let path = self.path;
+                    let is_here = self.graph().binary(Operation::And, path, turns);
+                    self.out.events.push((is_here, Happening::Turn));
                 }
             }
         }
@@ -143,28 +151,6 @@ impl Tracer<'_> {
                 Ok(())
             }
         }
-    }
-
-    /// The body of `initial_step` is setup: whatever it calculates is the same at
-    /// every point, so that it is done every time.
-    fn at(&mut self, events: &[Event], body: &[Stmt], place: Place) -> Checked<()> {
-        let mut runs = Id::ZERO;
-        for event in events {
-            let Event::InitialStep(analyses) = event else { continue };
-            let flag = if analyses.is_empty() { Id::ONE } else { self.any_of(analyses) };
-            runs = self.graph().binary(Operation::Or, runs, flag);
-        }
-        if runs == Id::ZERO {
-            return Ok(());
-        }
-        let around = std::mem::replace(&mut self.is_setup, true);
-        let result = if self.graph().decide(runs) == Some(true) {
-            self.statements(body)
-        } else {
-            self.fork(runs, place, |t| t.statements(body), |_| Ok(())).map(|_| ())
-        };
-        self.is_setup = around;
-        result
     }
 
     /// Whether one of these analyses runs.

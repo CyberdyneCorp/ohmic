@@ -184,6 +184,11 @@ impl Work<'_> {
                     let place = place.unwrap_or(0);
                     self.each(|instance| self.cx.state[instance.states[place].index()])
                 }
+                Source::Memory(slot) => self.each(|instance| {
+                    // Without a recall, as in harmonic balance, there is nothing to remember.
+                    let slot = instance.memory + *slot as usize;
+                    self.cx.drives.get(slot).copied().unwrap_or(0.0)
+                }),
                 other => [self.shared(*other); N],
             };
         }
@@ -216,7 +221,10 @@ impl Work<'_> {
             Source::Begin => self.purpose.is_first,
             Source::Starting => cx.from_initial_conditions,
             Source::Analysis(index) => self.is_running(ANALYSES[index as usize]),
-            Source::Axis(_) | Source::Last(_) => false,
+            Source::Moving => {
+                cx.transient && cx.time > 0.0 && !cx.small_signal && !cx.drives.is_empty()
+            }
+            Source::Axis(_) | Source::Last(_) | Source::Memory(_) => false,
         };
         f64::from(u8::from(is_true))
     }

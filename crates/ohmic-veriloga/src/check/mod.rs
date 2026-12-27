@@ -5,6 +5,7 @@ mod builtin;
 mod call;
 mod declaration;
 mod discipline;
+mod event;
 mod expression;
 mod memory;
 mod operator;
@@ -88,6 +89,17 @@ enum Part {
     Function(FunctionId),
 }
 
+/// Where a statement stands besides its [`Part`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Within {
+    /// It runs at every evaluation.
+    Block,
+    /// Only at the first or last point of an analysis.
+    Step,
+    /// At an event that is looked for. Variables keep what they get there.
+    Monitored,
+}
+
 /// Names of the module, or of a block or function in it.
 #[derive(Debug, Default)]
 struct Scope {
@@ -112,7 +124,7 @@ struct Checker<'a> {
     pairs: HashMap<(Option<NodeId>, Option<NodeId>), BranchId>,
     part: Part,
     in_loop: bool,
-    in_event: bool,
+    within: Within,
     memory: memory::Memory,
 }
 
@@ -153,7 +165,7 @@ impl<'a> Checker<'a> {
             pairs: HashMap::new(),
             part: Part::Constant,
             in_loop: false,
-            in_event: false,
+            within: Within::Block,
             memory: memory::Memory::default(),
         }
     }
@@ -235,7 +247,7 @@ impl<'a> Checker<'a> {
     /// Refuses something that has a memory where it would not run every time.
     fn needs_every_time(&self, place: Place, what: &str) -> Checked<()> {
         self.needs_state(place, what)?;
-        let part = match (self.in_loop, self.in_event) {
+        let part = match (self.in_loop, self.within != Within::Block) {
             (true, _) => "in a loop",
             (_, true) => "at an event",
             _ => return Ok(()),

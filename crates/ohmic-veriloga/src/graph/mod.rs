@@ -68,6 +68,10 @@ pub(crate) enum Source {
     Begin,
     /// 1 while charges are found for given initial conditions.
     Starting,
+    /// 1 at a point that follows another one in time, and 0 at rest and for small signals.
+    Moving,
+    /// A number that the device remembers, by its slot.
+    Memory(u32),
     /// 1 during an analysis, by the position in [`crate::environment::ANALYSES`].
     Analysis(u32),
 }
@@ -194,6 +198,29 @@ impl Graph {
     /// Whether the value depends on the solution or on time.
     pub(crate) fn is_live(&self, id: Id) -> bool {
         self.number(id).is_none()
+    }
+
+    /// Whether the value depends on anything that a device remembers.
+    pub(crate) fn recalls(&self, id: Id) -> bool {
+        let (mut waiting, mut known) = (vec![id], HashSet::new());
+        while let Some(id) = waiting.pop() {
+            if !self.is_live(id) || !known.insert(id) {
+                continue;
+            }
+            match self.node(id) {
+                Node::Live(Source::Memory(_) | Source::Moving) => return true,
+                Node::Apply(operation, operands) => {
+                    waiting.extend(&operands[..operation.arity()]);
+                }
+                Node::Limited(_, value) => waiting.push(value),
+                Node::Carried(which, _) | Node::Final(which, _) => {
+                    let around = self.find_loop(which);
+                    waiting.extend(around.carried.iter().flatten().chain([&around.condition]));
+                }
+                _ => {}
+            }
+        }
+        false
     }
 
     /// Whether the value may change with an axis.

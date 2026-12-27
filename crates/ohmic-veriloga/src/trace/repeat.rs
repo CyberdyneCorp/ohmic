@@ -1,7 +1,9 @@
 //! Loops. One that ends by the parameters of the device is unrolled.
 
+use std::collections::BTreeSet;
+
 use super::{Cell, Number, Tracer};
-use crate::form::{ExprId, ExprKind, Stmt, StmtKind, Target};
+use crate::form::{ExprId, ExprKind, Stmt, StmtKind, Target, VariableId};
 use crate::graph::{Id, Operation};
 use crate::problem::{Checked, Problem};
 use crate::source::Place;
@@ -123,21 +125,25 @@ impl Tracer<'_> {
     /// The cells of all variables that a statement can change, but for those of
     /// functions, which begin anew at every call.
     fn changed_cells(&self, stmt: &Stmt) -> Vec<usize> {
-        let mut targets = Vec::new();
-        stmt.walk(&mut |inner| {
-            if let StmtKind::Assign(target, _) = &inner.kind {
-                targets.push(*target);
-            }
-            inner.for_each_expr(&mut |id| self.changed_in(id, &mut targets));
-        });
-        let mut slots = Vec::new();
-        for target in targets {
-            let (start, elements) = self.cells_of(target);
-            slots.extend(start..start + elements.map_or(1, |elements| elements.count));
-        }
+        let changed = self.changed_variables(std::slice::from_ref(stmt));
+        let mut slots: Vec<usize> =
+            changed.into_iter().flat_map(|variable| self.cells_of_variable(variable)).collect();
         slots.sort_unstable();
-        slots.dedup();
         slots
+    }
+
+    /// All variables that statements can change, but for those of functions.
+    pub(super) fn changed_variables(&self, statements: &[Stmt]) -> BTreeSet<VariableId> {
+        let mut targets = Vec::new();
+        for stmt in statements {
+            stmt.walk(&mut |inner| {
+                if let StmtKind::Assign(target, _) = &inner.kind {
+                    targets.push(*target);
+                }
+                inner.for_each_expr(&mut |id| self.changed_in(id, &mut targets));
+            });
+        }
+        targets.into_iter().map(|target| target.variable).collect()
     }
 
     /// Variables that get the results of functions in an expression.

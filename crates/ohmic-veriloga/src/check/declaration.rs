@@ -94,6 +94,7 @@ impl Checker<'_> {
                 _ => {}
             }
         }
+        self.warn_of_lost_values();
     }
 
     /// Finds the terminals and nodes with their disciplines.
