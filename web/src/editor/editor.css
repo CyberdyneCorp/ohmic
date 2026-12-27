@@ -545,6 +545,7 @@
   background: var(--panel-raised);
 }
 
+.editor-messages:focus-visible,
 .editor-messages :focus-visible {
   outline-offset: -3px;
 }

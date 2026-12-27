@@ -7,7 +7,8 @@ import { messageText } from "../message";
 export class Problems {
   readonly element: HTMLElement;
   readonly #summary = h("p", { class: "editor-summary", role: "status" });
-  readonly #list = h("ul", { class: "editor-messages", "aria-label": "Messages" });
+  /** It scrolls, and messages without a place have no button that the keyboard could reach. */
+  readonly #list = h("ul", { class: "editor-messages", "aria-label": "Messages", tabindex: 0 });
   readonly #reveal: (diagnostic: Diagnostic) => void;
 
   constructor(reveal: (diagnostic: Diagnostic) => void) {
