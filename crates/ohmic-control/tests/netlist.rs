@@ -549,3 +549,37 @@ fn an_altered_parameter_keeps_the_meaning_of_the_dialect() {
     let script = "op\necho = $&v(k)\naltermod dm tbv1 = 2m\nop\necho = $&v(k)";
     compare(circuit, script, &[(11.0, 1e-5), (12.0, 1e-5)]);
 }
+
+/// Files for a test, in a folder of their own.
+fn circuit_with_model(folder: &str) -> String {
+    let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let model = "`include \"disciplines.vams\"\nmodule part(p, n);\ninout p, n;\n\
+                 electrical p, n, i;\nparameter real r = 1k;\nparameter real rs = 0;\n\
+                 analog begin\nI(p, i) <+ V(p, i) / r;\nif (rs > 0) I(i, n) <+ V(i, n) / rs;\n\
+                 else V(i, n) <+ 0;\nend\nendmodule\n";
+    std::fs::write(folder.join("part.va"), model).unwrap();
+    let file = folder.join("part.va");
+    format!("t\n.hdl \"{}\"\n.model m part\nI1 0 a 1m\nN1 a 0 m\n", file.display())
+}
+
+#[test]
+fn scripts_change_parameters_of_verilog_a_models() {
+    let circuit = circuit_with_model("control_alter");
+    let script = "op\necho $&v(a)\nalter n1 r = 2k\nop\necho $&v(a)\naltermod m r = 3k\nop\n\
+                  echo $&v(a)";
+    let (_, shown) = run(&circuit, script);
+    assert_eq!(shown.errors, [""; 0]);
+    assert_eq!(shown.out.split_whitespace().collect::<Vec<_>>(), ["1", "2", "2"]);
+    // With a series resistance the device has one more node.
+    let (_, shown) = run(&circuit, "alter n1 rs = 1");
+    assert!(shown.errors[0].contains("only the netlist can do"), "{:?}", shown.errors);
+}
+
+#[test]
+fn loading_machine_code_is_refused_with_advice() {
+    for command in ["pre_osdi part.osdi", "osdi part.osdi"] {
+        let (_, shown) = run(DIODE, command);
+        assert!(shown.errors[0].contains(".hdl"), "{:?}", shown.errors);
+    }
+}

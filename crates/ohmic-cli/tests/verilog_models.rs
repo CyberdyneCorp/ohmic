@@ -1,0 +1,80 @@
+//! Models in Verilog-A on the command line: their texts, exit codes and mistakes.
+
+#![allow(clippy::unwrap_used, reason = "a test fails by panicking")]
+
+use std::path::Path;
+use std::process::Command;
+
+const MODEL: &str = "`include \"disciplines.vams\"
+module va_resistor(p, n);
+    inout p, n;
+    electrical p, n;
+    parameter real r = 1 from (0:inf);
+    parameter integer talk = 0;
+    analog begin
+        if (talk == 1) $strobe(\"%m has %g V\", V(p, n));
+        if (talk == 2) $warning(\"it is warm\");
+        if (talk == 3 && V(p, n) > 0.5) $fatal(1, \"too hot\");
+        if (talk == 4) $fatal(1, \"no such part\");
+        I(p, n) <+ V(p, n) / r;
+    end
+endmodule
+";
+const DECK: &str =
+    "t\n.hdl m.va\n.model m va_resistor r=1k talk=0\nN1 a 0 m\nI1 0 a 1m\n.op\n.end\n";
+
+/// Runs a subcommand on a netlist beside `m.va`. Returns the exit code, standard output
+/// and standard error.
+fn ohmic(command: &str, folder: &str, [model, deck]: [&str; 2]) -> (i32, String, String) {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("m.va"), model).unwrap();
+    std::fs::write(folder.join("deck.cir"), deck).unwrap();
+    let mut program = Command::new(env!("CARGO_BIN_EXE_ohmic"));
+    let output = program.args([command, "deck.cir"]).current_dir(folder).output().unwrap();
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    (output.status.code().unwrap(), text(&output.stdout), text(&output.stderr))
+}
+
+#[test]
+fn texts_and_warnings_of_a_model_are_shown() {
+    let (code, stdout, stderr) = ohmic("run", "va_quiet", [MODEL, DECK]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("v(a)  1 V"), "{stdout}");
+    assert_eq!(stderr, "");
+
+    let (code, _, stderr) = ohmic("run", "va_text", [MODEL, &DECK.replace("talk=0", "talk=1")]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stderr.trim_end(), "note: n1 has 1 V");
+
+    let (code, _, stderr) = ohmic("run", "va_warns", [MODEL, &DECK.replace("talk=0", "talk=2")]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stderr.contains("warning") && stderr.contains("it is warm"), "{stderr}");
+}
+
+#[test]
+fn a_fatal_error_of_a_model_ends_the_run() {
+    let (code, _, stderr) = ohmic("run", "va_fatal", [MODEL, &DECK.replace("talk=0", "talk=3")]);
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stderr.contains("n1") && stderr.contains("too hot"), "{stderr}");
+
+    // One that follows from the parameters is a mistake in the netlist.
+    let (code, _, stderr) = ohmic("run", "va_refuses", [MODEL, &DECK.replace("talk=0", "talk=4")]);
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains("n1: no such part") && stderr.contains("deck.cir:4:1"), "{stderr}");
+}
+
+#[test]
+fn mistakes_are_shown_where_they_are() {
+    let deck = DECK.replace("m.va", "missing.va");
+    let (code, _, stderr) = ohmic("check", "va_missing", [MODEL, &deck]);
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains("deck.cir:2:6"), "{stderr}");
+    assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
+
+    let model = MODEL.replace("V(p, n) / r", "V(p, n) / resistance");
+    let (code, _, stderr) = ohmic("check", "va_mistake", [&model, DECK]);
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains("m.va:12:30"), "{stderr}");
+    assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
+}

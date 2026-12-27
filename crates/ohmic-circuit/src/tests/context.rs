@@ -8,6 +8,42 @@ use std::sync::{Arc, Mutex};
 use super::*;
 use crate::{LoadLimits, NetlistFiles};
 
+/// Files that change between two loads.
+#[derive(Debug)]
+struct Changing(Mutex<HashMap<PathBuf, String>>);
+
+impl NetlistFiles for Changing {
+    fn locate(&self, path: &Path) -> Result<PathBuf> {
+        let known = self.0.lock().unwrap().contains_key(path);
+        known.then(|| path.to_owned()).ok_or_else(|| Error::from(ErrorKind::NotFound))
+    }
+
+    fn read(&self, identity: &Path) -> Result<Vec<u8>> {
+        Ok(self.0.lock().unwrap()[identity].clone().into_bytes())
+    }
+}
+
+#[test]
+fn a_verilog_a_file_is_compiled_again_when_a_file_that_it_includes_changes() {
+    let model = "`include \"disciplines.vams\"\n`include \"body.inc\"\n";
+    let body = "module part(p, n);\ninout p, n;\nelectrical p, n;\n\
+                analog I(p, n) <+ V(p, n);\nendmodule\n";
+    let files = [("va/part.va", model), ("va/body.inc", body)];
+    let files = files.map(|(path, text)| (PathBuf::from(path), text.to_owned()));
+    let files = Arc::new(Changing(Mutex::new(files.into())));
+    let context = LoadContext { files: files.clone(), ..LoadContext::default() };
+    let netlist = ".hdl va/part.va\n.model m part\nN1 a 0 m\nI1 0 a 1";
+    for _ in 0..2 {
+        assert_eq!(codes(netlist, &context), [""; 0]);
+    }
+    let renamed = body.replace("module part", "module other");
+    files.0.lock().unwrap().insert("va/body.inc".into(), renamed);
+    assert_eq!(codes(netlist, &context).len(), 1);
+    assert_eq!(codes(&netlist.replace("m part", "m other"), &context), [""; 0]);
+    files.0.lock().unwrap().remove(Path::new("va/body.inc"));
+    assert_eq!(codes(netlist, &context)[0], "VA003");
+}
+
 /// Files in memory, with a record of what was asked for.
 #[derive(Debug, Default)]
 struct Memory {
