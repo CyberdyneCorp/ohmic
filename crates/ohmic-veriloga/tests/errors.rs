@@ -92,6 +92,11 @@ fn each_mistake_has_its_code() {
         ("parameter real p = q; parameter real q = 1;", code::UNKNOWN_NAME),
         ("real x; real x;", code::NAME_TAKEN),
         ("real a;", code::NAME_TAKEN),
+        ("analog begin : b real x; real x; x = 1; end", code::NAME_TAKEN),
+        ("analog begin : b real x[0:1]; real x; x[0] = 1; end", code::NAME_TAKEN),
+        ("parameter real p = 1; parameter real p = 2; analog I(a) <+ p;", code::NAME_TAKEN),
+        ("branch (a) b; branch (c) b; analog I(b) <+ 1;", code::NAME_TAKEN),
+        ("electrical e; electrical e; analog I(e) <+ V(e);", code::NAME_TAKEN),
         ("analog function real exp; input x; real x; exp = x; endfunction", code::NAME_TAKEN),
         ("analog a = 1;", code::WRONG_KIND),
         ("parameter real p = 1; analog p = 2;", code::WRONG_KIND),
@@ -266,4 +271,18 @@ fn deep_models_are_refused_or_fit_the_stack() {
     assert_eq!(codes, [code::TOO_LARGE]);
     let (codes, _) = problems(&format!("real x; analog x = 1{};", " + 1".repeat(500)));
     assert!(codes.is_empty());
+}
+
+#[test]
+fn a_function_whose_name_is_taken_inside_is_an_error() {
+    for (inside, call) in [
+        ("localparam real f = 1; f = 1;", "f()"),
+        ("input x; real x; localparam real f = 1; f = x;", "f(1)"),
+        ("input f; real f; f = 1;", "f(1)"),
+        ("input f; localparam real f = 1; f = 1;", "f(1)"),
+    ] {
+        let body = format!("analog function real f; {inside} endfunction\nanalog I(a) <+ {call};");
+        let (codes, text) = problems(&body);
+        assert!(codes.contains(&code::NAME_TAKEN), "{body}\n{text}");
+    }
 }

@@ -12,6 +12,7 @@ mod operator;
 mod print;
 mod statement;
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use crate::border::Border;
@@ -210,10 +211,14 @@ impl<'a> Checker<'a> {
     /// Gives a name to something in the innermost scope.
     fn declare(&mut self, word: Word, entity: Entity) -> Checked<()> {
         let Some(scope) = self.scopes.last_mut() else { return Ok(()) };
-        if scope.entities.insert(word.name, entity).is_some() {
-            return Err(taken(word, self.names));
+        match scope.entities.entry(word.name) {
+            // The first one stays: the second one may never be in its list.
+            Entry::Occupied(_) => Err(taken(word, self.names)),
+            Entry::Vacant(free) => {
+                free.insert(entity);
+                Ok(())
+            }
         }
-        Ok(())
     }
 
     /// Finds what a name stands for here.
