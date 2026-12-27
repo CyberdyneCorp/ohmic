@@ -200,7 +200,8 @@ endmodule
 ```
 
 `examples/sigma_delta.cir` has this modulator beside the same one with an operational amplifier, a capacitor and a latch. Each one alone, over 20 ms
-with 20,000 clocks, took 0.7 s with numbers and 3.4 s as a circuit (CPU time, on one core of a shared desktop computer).
+with 20,000 clocks, took 0.3 s with numbers and 2.3 s as a circuit (CPU time, the least of several runs on one core of a shared
+desktop computer).
 
 `.v` files can have such nets as well.
 
