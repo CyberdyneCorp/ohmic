@@ -4,23 +4,32 @@ import type { ElementText, SchematicDocument } from "../../contracts";
 import { definitionOf, EACH_BIT, ONE_PIN } from "../model/catalogue";
 import { lowerName } from "../model/case";
 import { filesIn } from "../model/elements";
-import { GATES_FILE, GATES_TEXT, gateModule, gateOf } from "../model/gates";
+import { delayText, GATES_FILE, GATES_TEXT, gateModule, gateOf } from "../model/gates";
 import { bitNames, LEVELS, logicPins, pairsOf, sourceOf } from "../model/logic";
 import { isExpression, mistakeIn, parseNumber, writeNumber } from "../model/values";
 import { modulesIn } from "../model/verilog";
 import type { Part, Plan, Probe } from "./plan";
 import { firstWord } from "./words";
 
-/** The file and text of each module. */
-export type Modules = ReadonlyMap<string, { file: string; text: string }>;
+interface Source {
+  /** The name of the module as its file has it. */
+  module: string;
+  file: string;
+  text: string;
+}
+
+/** The modules by their names in lower case, because netlists do not tell it from upper case. */
+export type Modules = ReadonlyMap<string, Source>;
 
 /** The modules that the `.hdl` lines of a netlist make known. */
 export function modulesOf(lines: string[], files: Record<string, string>): Modules {
-  const modules = new Map<string, { file: string; text: string }>();
+  const modules = new Map<string, Source>();
   for (const file of filesIn(lines.join("\n"))) {
     const text = Object.hasOwn(files, file) ? files[file] : undefined;
     if (text === undefined || !/^[\w.-]+\.v$/i.test(file)) continue;
-    for (const name of modulesIn(text)) if (!modules.has(name)) modules.set(name, { file, text });
+    for (const module of modulesIn(text)) {
+      if (!modules.has(lowerName(module))) modules.set(lowerName(module), { module, file, text });
+    }
   }
   return modules;
 }
@@ -44,17 +53,20 @@ function tailOf({ name, pieces }: ElementText): string | null {
 /** A gate or a block with its Verilog, or `null` if its ports cannot be read here. */
 export function digitalPart(element: ElementText, modules: Modules): Part | null {
   const [name, rest] = firstWord(tailOf(element) ?? "");
-  const source = modules.get(name);
+  const source = modules.get(lowerName(name));
   const pairs = pairsOf(rest);
   if (!source || !pairs) return null;
-  const gate = source.file === GATES_FILE && source.text === GATES_TEXT ? gatePart(element, name, pairs) : null;
-  return gate ?? modulePart(element, name, source, pairs);
+  const gate = source.file === GATES_FILE && source.text === GATES_TEXT ? gatePart(element, source.module, pairs) : null;
+  return gate ?? modulePart(element, source, pairs);
 }
 
-/** The whole picoseconds of a gate as seconds, as `delayText` made them. */
+/** The whole picoseconds of a gate as seconds, as `delayText` made them; `null` for a number that it would not give again. */
 function secondsOf(delay: string): string | null {
   const value = parseNumber(delay);
-  if (value !== null) return writeNumber(value * 1e-12);
+  if (value !== null) {
+    const seconds = writeNumber(value * 1e-12);
+    return Number(delayText(seconds)) === value ? seconds : null;
+  }
   const [, inner] = /^\{\((.*)\)\*1e12\}$/.exec(delay) ?? [];
   return inner === undefined ? null : `{${inner}}`;
 }
@@ -78,8 +90,7 @@ const nodesOf = ({ nodes }: ElementText, pins: string[]): Record<string, string>
 
 function modulePart(
   element: ElementText,
-  module: string,
-  { file, text }: { file: string; text: string },
+  { module, file, text }: Source,
   pairs: Map<string, string>,
 ): Part | null {
   const others = new Map(pairs);

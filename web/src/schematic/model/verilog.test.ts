@@ -42,6 +42,20 @@ test("macros give widths, and a localparam cannot be set", () => {
   expect(ports(source, "m", [["top", 1]])).toEqual(["in a 6", "out b 1"]);
 });
 
+test("only the branches of `ifdef that count are read", () => {
+  const source = "`ifdef WIDE\nmodule m(input [7:0] a);\n`elsif THIN\nmodule m(input [1:0] a);\n`else\nmodule m(input [3:0] a);\n`endif\nendmodule";
+  expect(ports(source)).toEqual(["in a 4"]);
+  expect(ports(`\`define WIDE\n${source}`)).toEqual(["in a 8"]);
+  expect(ports(`\`define THIN\n${source}`)).toEqual(["in a 2"]);
+  expect(ports(`\`define THIN\n\`undef THIN\n${source}`)).toEqual(["in a 4"]);
+  expect(ports("`ifndef A\n`ifdef B\nmodule n; endmodule\n`endif\n`define A 2\n`endif\nmodule m(input [`A:0] a `ifdef B , b `endif ); endmodule")).toEqual(["in a 3"]);
+});
+
+test("macros can use others, and functions have inputs of their own", () => {
+  const source = "`define W 4\n`define TOP (`W-1)\n`define ME `ME\nmodule m(a, y); function f; input [7:0] a; f = a; endfunction input [`TOP:0] a; output y; endmodule";
+  expect(ports(source)).toEqual(["in a 4", "out y 1"]);
+});
+
 test("says why the pins are not known", () => {
   expect(failure("module a(input x); endmodule module b; endmodule")).toBe("the source has no module m, only a, b");
   expect(failure("")).toBe("the source has no module m");

@@ -4,6 +4,7 @@
  */
 
 import type { ComponentKind, SchematicComponent } from "../../contracts";
+import { lowerName } from "./case";
 import { definitionOf, ONE_PIN } from "./catalogue";
 import { gateModule } from "./gates";
 import { cleaned, parseNumber } from "./numbers";
@@ -70,11 +71,9 @@ function findPins(component: Pick<SchematicComponent, "values">): Found {
 
 function readModule(component: Pick<SchematicComponent, "values">): Module {
   if (read(component, "source").trim() === "") throw new PortError("the source of the module is missing");
-  const numbers = [...(pairsOf(read(component, "more")) ?? [])].flatMap(([key, value]) => {
-    const number = parseNumber(value);
-    return number === null ? [] : [[key, number] as const];
-  });
-  return moduleOf(read(component, "source"), cleaned(read(component, "module")), new Map(numbers));
+  // Netlists do not tell upper from lower case.
+  const given = [...(pairsOf(read(component, "more")) ?? [])].map(([key, value]) => [lowerName(key), parseNumber(value)] as const);
+  return moduleOf(read(component, "source"), cleaned(read(component, "module")), new Map(given));
 }
 
 /** `q3` to `q0` for a vector, the highest bit first as in a statement. */

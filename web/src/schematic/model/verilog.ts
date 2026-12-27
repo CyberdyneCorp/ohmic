@@ -31,22 +31,45 @@ interface Draft {
   body: string;
 }
 
-/** Without comments, strings and attributes, and with the texts of simple macros in their places. */
-function plainText(source: string): string {
-  const macros = new Map<string, string>();
-  const bare = source
+/** Without comments, strings and attributes. */
+const bareText = (source: string): string =>
+  source
     .replace(/"(?:[^"\\\n]|\\.)*"|\/\/[^\n]*|\/\*[^]*?\*\//g, (found) => (found.startsWith('"') ? '""' : " "))
     .replace(/\(\*(?!\s*\))[^]*?\*\)/g, " ");
-  return bare
-    .split("\n")
-    .map((line) => {
-      const [, name = "", text = ""] = /^\s*`define\s+(\w+)(?!\()\s*(.*)$/.exec(line) ?? [];
-      if (name) macros.set(name, text.trim());
-      return /^\s*`(define|undef|timescale|default_nettype|include|resetall|celldefine|endcelldefine)\b/.test(line)
-        ? ""
-        : line.replace(/`(\w+)/g, (whole, used: string) => macros.get(used) ?? whole);
+
+const CONDITION = /(`(?:ifdef|ifndef|elsif)\s+\w+|`(?:else|endif)\b)/;
+/** Macros in macros, which could go on for ever. */
+const DEEPEST = 20;
+
+/** With the texts of simple macros in their places, and only the branches of `ifdef that count. */
+function plainText(source: string): string {
+  const macros = new Map<string, string>();
+  const expand = (text: string, depth = 0): string =>
+    text.replace(/`(\w+)/g, (whole, used: string) => {
+      const macro = macros.get(used);
+      return macro === undefined || depth > DEEPEST ? whole : expand(macro, depth + 1);
+    });
+  const readLine = (line: string): string => {
+    const [, command, name = "", text = ""] = /^\s*`(define|undef)\s+(\w+)\b(?!\()\s*(.*)$/.exec(line) ?? [];
+    if (command === "define") macros.set(name, text.trim());
+    if (command === "undef") macros.delete(name);
+    return /^\s*`(define|undef|timescale|default_nettype|include|resetall|celldefine|endcelldefine)\b/.test(line) ? "" : expand(line);
+  };
+  // For each open condition, whether the present branch counts, and whether one did.
+  const branches: { isOn: boolean; wasOn: boolean }[] = [];
+  const isRead = () => branches.every(({ isOn }) => isOn);
+  return bareText(source)
+    .split(CONDITION)
+    .map((piece) => {
+      const [, command, name = ""] = /^`(ifdef|ifndef|elsif|else|endif)\b\s*(\w*)$/.exec(piece) ?? [];
+      if (!command) return isRead() ? piece.split("\n").map(readLine).join("\n") : "";
+      const wasOn = command.startsWith("if") ? false : (branches.pop()?.wasOn ?? false);
+      if (command === "endif") return " ";
+      const isTrue = command === "else" || macros.has(name) !== (command === "ifndef");
+      branches.push({ isOn: isTrue && !wasOn, wasOn: isTrue || wasOn });
+      return " ";
     })
-    .join("\n");
+    .join("");
 }
 
 /** What stands in the brackets at `start`, and where it goes on behind them. */
@@ -75,7 +98,9 @@ function draftsOf(source: string): Draft[] {
       parameters = take();
     }
     const ports = take();
-    const [body = ""] = text.slice(at).split(/\bendmodule\b/, 1);
+    const [whole = ""] = text.slice(at).split(/\bendmodule\b/, 1);
+    // Functions and tasks have inputs of their own.
+    const body = whole.replace(/\b(function|task)\b[^]*?\bend\1\b/g, " ");
     return { name: found[1] ?? "", parameters, ports, body };
   });
 }
@@ -96,13 +121,16 @@ function listed(text: string): string[] {
   return [...parts, text.slice(start)].map((part) => part.trim()).filter((part) => part !== "");
 }
 
+/** Values of parameters at an element, by their names in lower case; `null` if only the simulator can tell one. */
+export type Given = ReadonlyMap<string, number | null>;
+
 /** The numbers of the parameters, those at the element first. */
-function parametersOf({ parameters, body }: Draft, given: ReadonlyMap<string, number>): Map<string, number> {
+function parametersOf({ parameters, body }: Draft, given: Given): Map<string, number> {
   const names = new Map<string, number>();
   const add = (declaration: string, isFixed: boolean) => {
     const [, name = "", value = ""] = /([a-z_][\w$]*)\s*=([^]*)$/i.exec(declaration) ?? [];
-    const own = isFixed ? undefined : given.get(name);
-    const number = own ?? wholeNumber(value, names);
+    const own = isFixed ? undefined : given.get(name.toLowerCase());
+    const number = own === undefined ? wholeNumber(value, names) : own;
     if (number !== null) names.set(name, number);
   };
   for (const one of listed(parameters)) add(one, /^localparam\b/.test(one));
@@ -150,7 +178,7 @@ function declaredBelow(draft: Draft, names: ReadonlyMap<string, number>): Port[]
 }
 
 /** `given` has the values of parameters at the element. Throws a `PortError`. */
-export function moduleOf(source: string, name: string, given: ReadonlyMap<string, number> = new Map()): Module {
+export function moduleOf(source: string, name: string, given: Given = new Map()): Module {
   const drafts = draftsOf(source);
   const draft = drafts.find((one) => one.name === name);
   if (!draft) {

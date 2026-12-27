@@ -48,17 +48,19 @@ without a drawing has none, an expression such as `{2*r}` cannot have one, and a
 ## Logic
 
 The bin has an inverter, a buffer, AND, NAND, OR, NOR and XOR gates with two inputs, and a D flip-flop. They connect to analog parts
-without anything between: an input is 1 above the middle of the levels, and an output has 50 Ω. Each part has its delay and its levels, 0 V and 5 V
+without anything between: an input is 1 above the middle of the levels, and an output has 50 Ω. Each part has its delay, in whole picoseconds, and its levels, 0 V and 5 V
 at first. Wires between digital parts alone carry 0 and 1 and no voltage. A flip-flop takes `D` when its clock rises; the
 output with a circle is the opposite of `Q`.
 
 **Block with Verilog** is the part marked V. Its source is a field below the sheet, or a file of your computer. The ports of the module
 become the pins: inputs at the left, outputs at the right. They follow while you type. Values for its parameters, such as `bits=8`, go to
-the last field. What the simulator reads of Verilog is in the [guide to Verilog](verilog.md).
+the last field. A parameter that sets the
+width of a port needs a plain number there. What the simulator reads of Verilog is in the [guide to Verilog](verilog.md).
 
 - A vector such as `q[3:0]` has one pin at first, and its wire is thick: a bus. Give it a label, such as `q`, and take its bits with the labels
   `q3` to `q0`, where `q0` is always the lowest. Two buses connect if they have equally many bits. A voltage probe on a bus shows
-  its bits in the oscilloscope, which can also show their number.
+  its bits in the oscilloscope, which can also show their number. Two buses whose names give a bit the same name, such as `a` with 16 bits and `a1`, are
+  refused.
 - **Vectors have** changes that to a pin for each bit.
 - Several blocks can use the same file. Its text is then the same for all of them.
 - The gates write their modules into a file `gates.v`, and blocks write theirs beside it. Both are tabs of the netlist. An edit there counts as an

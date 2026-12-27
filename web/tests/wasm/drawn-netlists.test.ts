@@ -8,6 +8,7 @@ import { drawOutline } from "../../src/schematic/layout";
 import { findCollisions } from "../../src/schematic/layout/measure";
 import { randomNumbers } from "../../src/schematic/layout/place";
 import { wordsOf } from "../../src/schematic/layout/words";
+import { GATES_TEXT } from "../../src/schematic/model/gates";
 import { generateNetlist } from "../../src/schematic/model/netlist";
 import { parseSchematic, readSchematic } from "../../src/schematic/model/read";
 import { loadWasm, request, simulate } from "./load";
@@ -134,6 +135,24 @@ endmodule`;
     expect(problems.filter(({ severity }) => severity === "error")).toEqual([]);
     expect(own).toEqual(files);
     compare(simulate(text, { files }), simulate(again, { files: own }));
+  });
+
+  test("upper case in the netlist does not matter", () => {
+    const text = deck("N1 in 0 in 0 s2 s1 s0 MIX N=3");
+    const four = { "mix.v": source.replace("[n:0] y", "[n-1:0] y") };
+    const { document } = drawOutline(outlineOf(text, four), undefined, four);
+    expect(document.components.find(({ kind }) => kind === "module")?.values).toMatchObject({ module: "mix", more: "N=3" });
+    const { text: again, files: own } = generateNetlist(document);
+    compare(simulate(text, { files: four }), simulate(again, { files: own }));
+  });
+
+  test("a gate keeps its delay to the last digit", () => {
+    const gates = { "gates.v": GATES_TEXT };
+    const delays = ["1500", "1234567", "12345678"];
+    const text = deck(...delays.map((delay, index) => `N${index} in y${index} inverter delay=${delay}`)).replace("mix.v", "gates.v");
+    expect(kindsOf(text, gates)).toEqual(["inverter", "module", "module"]);
+    const again = thereAndBack(text, { files: gates });
+    for (const delay of delays) expect(again).toContain(`delay=${delay}`);
   });
 
   test("a module whose ports cannot be told stays a block, and so do the gates of another file", () => {

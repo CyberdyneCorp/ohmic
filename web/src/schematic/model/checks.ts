@@ -6,12 +6,12 @@ import { prefixOf, shapeOf } from "./block";
 import { definitionOf, isElement } from "./catalogue";
 import { windingsOf } from "./elements";
 import { isBus, isGroundName, type Net, widthOf } from "./connectivity";
-import { GATES_FILE, GATES_TEXT, gateModule } from "./gates";
+import { delayText, GATES_FILE, GATES_TEXT, gateModule } from "./gates";
 import { bitNames, isLogic, logicPins, pairsOf, sourceOf } from "./logic";
 import { elementName, isNodeName, isWord, labelsOf } from "./names";
 import type { PlacedPin } from "./geometry";
 import type { Circuit } from "./netlist";
-import { cleaned, doubtAbout, mistakeOf, parametersInUse, parseNumber, valueOf } from "./values";
+import { cleaned, doubtAbout, mistakeOf, parametersInUse, parseNumber, valueOf, writeNumber } from "./values";
 
 type Severity = SchematicProblem["severity"];
 
@@ -36,11 +36,13 @@ export function findProblems(circuit: Circuit): SchematicProblem[] {
     ...repeatedNames(circuit, elements),
     ...elements.flatMap(badValues),
     ...elements.flatMap(badLimits),
+    ...elements.flatMap(roundedDelay),
     ...badModules(elements),
     ...elements.flatMap((component) => shorted(circuit, component)),
     ...parallelSources(circuit, elements),
     ...openPins(circuit),
     ...badBuses(circuit),
+    ...sharedBits(circuit),
     ...badLabels(circuit),
     ...uselessProbes(circuit),
   ];
@@ -162,6 +164,16 @@ function badLimits(component: SchematicComponent): SchematicProblem[] {
   return [problem("error", message, component)];
 }
 
+/** Gates count whole picoseconds, so that a delay of 0.3 ps would be none. */
+function roundedDelay(component: SchematicComponent): SchematicProblem[] {
+  const delay = definitionOf(component.kind).parameters.find(({ key }) => key === "delay");
+  if (!delay || !gateModule(component.kind)) return [];
+  const text = valueOf(component, delay);
+  const [wanted, given] = [parseNumber(text), Number(delayText(text)) * 1e-12];
+  if (wanted === null || Math.abs(given - wanted) <= 1e-9 * wanted) return [];
+  return [problem("warning", `${component.name}: the delay becomes ${writeNumber(given)}s, because gates count whole picoseconds`, component)];
+}
+
 /** Modules whose pins are not known, and files that would have two texts. */
 function badModules(elements: SchematicComponent[]): SchematicProblem[] {
   const texts = new Map<string, string>();
@@ -197,6 +209,20 @@ function badBuses({ nets }: Circuit): SchematicProblem[] {
       const message = `${name} has ${bits}, and the bus at pin ${wide?.pin} of ${wide?.component.name} has ${width}. A label such as d0 takes the lowest bit of a bus with the label d`;
       return [problem("error", message, component, pin)];
     });
+  });
+}
+
+/** Buses whose names give a bit of both the same name: bit 13 of `a` and bit 3 of `a1` are `a13`. */
+function sharedBits({ nets, names }: Circuit): SchematicProblem[] {
+  const owners = new Map<string, string>();
+  return nets.filter(isBus).flatMap((net) => {
+    const name = names.get(net) ?? "";
+    const bits = bitNames(name, widthOf(net));
+    const shared = bits.find((bit) => owners.has(bit));
+    for (const bit of bits) owners.set(bit, owners.get(bit) ?? name);
+    if (shared === undefined) return [];
+    const message = `The buses ${owners.get(shared)} and ${name} both have a bit ${shared}. Give one of them another name`;
+    return [problem("error", message, labelsOf(net)[0])];
   });
 }
 

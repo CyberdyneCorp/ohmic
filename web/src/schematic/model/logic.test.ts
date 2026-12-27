@@ -40,6 +40,14 @@ describe("gates", () => {
     expect(generateNetlist(document).text.match(/\.hdl/g)).toHaveLength(1);
   });
 
+  test("a delay that is no whole number of picoseconds is told", () => {
+    const about = (delay: string) =>
+      messages(drawing([source, ground(0, 4), part("buffer", "N1", 6, 0, { delay })], loop));
+    expect(about("0.3p")).toEqual(["warning: N1: the delay becomes 0s, because gates count whole picoseconds"]);
+    expect(about("1.5p")).toEqual(["warning: N1: the delay becomes 2ps, because gates count whole picoseconds"]);
+    for (const exact of ["0", "1p", "10n", "4.7n", "1.234567u", "{td}"]) expect(about(exact)).toEqual([]);
+  });
+
   test("an output that nothing needs is no mistake, but an open input is", () => {
     const document = drawing([source, ground(0, 4), part("flipflop", "N1", 6, -2)], loop);
     expect(messages(document)).toEqual(["warning: N1: pin d is open"]);
@@ -51,6 +59,10 @@ describe("blocks with Verilog", () => {
     const names = (values: Record<string, string>) => shapeOf(drawing([counter("N1", 0, 0, values)]).components[0]!).pins.map(({ name, width }) => (width ? `${name}*${width}` : name));
     expect(names({})).toEqual(["clk", "q*4"]);
     expect(names({ more: "bits=2" })).toEqual(["clk", "q*2"]);
+    // Netlists ignore upper case, and only the simulator knows what an expression gives.
+    expect(names({ more: "BITS=2" })).toEqual(["clk", "q*2"]);
+    expect(names({ more: "bits={n}" })).toEqual([]);
+    expect(names({ more: "start={n}" })).toEqual(["clk", "q*4"]);
     expect(names({ vectors: "a pin for each bit" })).toEqual(["clk", "q3", "q2", "q1", "q0"]);
     const both = "module m(input [1:0] a, input a0, output y); endmodule";
     expect(names({ source: both, module: "m", vectors: "a pin for each bit" })).toEqual(["a_1", "a_0", "a0", "y"]);
@@ -87,6 +99,17 @@ describe("blocks with Verilog", () => {
     ]);
     const probe = drawing([source, ground(0, 4), counter(), part("current-probe", "", at.x, at.y)], loop);
     expect(messages(probe)).toContain("error: A current probe cannot measure a bus");
+  });
+
+  test("two buses cannot share a bit by their names", () => {
+    const twice = (second: string) => {
+      const counters = [counter("N1", 6, 0, { more: "bits=16" }), counter("N2", 6, 6, { more: "bits=5" })];
+      const [first, other] = drawing(counters).components.map((one) => pinsOf(one).find(({ pin }) => pin === "q")!.at);
+      const labels = [label("a", first!.x, first!.y), label(second, other!.x, other!.y), label("v1_plus", 6, 6)];
+      return messages(drawing([source, ground(0, 4), ...counters, ...labels], loop)).filter((one) => /both have/.test(one));
+    };
+    expect(twice("a1")).toEqual(["error: The buses a and a1 both have a bit a14. Give one of them another name"]);
+    expect(twice("a2")).toEqual([]);
   });
 
   test("say what is wrong with their source", () => {
