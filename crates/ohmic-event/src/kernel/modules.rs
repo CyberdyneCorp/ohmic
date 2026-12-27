@@ -23,7 +23,7 @@ const ROUNDING: f64 = 1e-3;
 const PULL: u8 = 21;
 const WEAK: u8 = 10;
 /// Drivers below this strength count as resistors.
-const FIRM: u8 = 32;
+pub(crate) const FIRM: u8 = 32;
 
 /// A pin of a module.
 #[derive(Clone, Copy, Debug)]
@@ -166,11 +166,19 @@ impl Kernel {
         let read = |pin: &Pin| match (pin.reads, pin.driver) {
             (None, _) => nothing,
             (Some(node), Some(driver)) if !pin.hears_itself => {
-                input(self.without(node, driver), false)
+                input(self.heard(node, Some(driver)), false)
             }
             (Some(node), _) => input(self.state(node), pin.hears_itself),
         };
         self.modules[index].pins.iter().map(read).collect()
+    }
+
+    /// The state of a node for a device that does not listen to its `own` driver there.
+    pub(crate) fn heard(&self, node: usize, own: Option<usize>) -> State {
+        match own {
+            Some(driver) if self.drivers[driver].node == node => self.without(node, driver),
+            _ => self.state(node),
+        }
     }
 
     /// The state of a node if `driver` were not there.

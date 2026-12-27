@@ -281,6 +281,7 @@ const MODELS: &[(&str, &[PortInfo])] = &[
     ("d_source", &[list(digital("out"))]),
     ("adc_bridge", &[list(input("in")), list(digital("out"))]),
     ("dac_bridge", &[list(digital("in")), list(output("out"))]),
+    ("bidi_bridge", &[list(supply("a")), list(digital("d")), optional(list(digital("dir")))]),
     ("d_to_real", &[digital("in"), optional(digital("enable")), real("out")]),
     ("real_delay", &[real("in"), digital("clk"), real("out")]),
     ("real_gain", &[real("in"), real("out")]),

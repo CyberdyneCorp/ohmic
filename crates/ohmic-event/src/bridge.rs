@@ -2,8 +2,8 @@
 
 use ohmic_base::{DriveSlot, Unknown};
 
-use crate::kernel::Kernel;
-use crate::logic::{Level, State};
+use crate::kernel::{FIRM, Kernel};
+use crate::logic::{Level, State, Strength};
 use crate::primitive::Drive;
 use crate::quantizer::Bit;
 use crate::ranges::{Held, Ranges};
@@ -175,6 +175,15 @@ pub(crate) struct Crossing {
     pub(crate) state: State,
 }
 
+/// How firmly the output of an analog-to-digital bridge drives its node.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Force {
+    /// The same for every level.
+    Even(Strength),
+    /// The strengths of `PSpice`.
+    Ranked(Drive),
+}
+
 /// One channel of an analog-to-digital bridge.
 #[derive(Clone, Debug)]
 pub(crate) struct Adc {
@@ -183,8 +192,10 @@ pub(crate) struct Adc {
     pub(crate) driver: usize,
     pub(crate) scale: Scale,
     pub(crate) timing: Timing,
-    /// The strengths of the output. Without them it is an ordinary one.
-    pub(crate) drive: Option<Drive>,
+    pub(crate) force: Force,
+    /// The digital node whose low level turns the output off, if there is one, and
+    /// whether that is inverted.
+    pub(crate) gate: Option<(usize, bool)>,
     /// The input at the last accepted time.
     pub(crate) value: f64,
     /// The output that belongs to it, without the delay.
@@ -194,7 +205,16 @@ pub(crate) struct Adc {
 impl Adc {
     /// The output for a level.
     pub(crate) fn state(&self, level: Level) -> State {
-        self.drive.map_or(State::strong(level), |drive| drive.state(level))
+        match self.force {
+            Force::Even(strength) => State { level, strength },
+            Force::Ranked(drive) => drive.state(level),
+        }
+    }
+
+    /// The same with regard to the gate.
+    pub(crate) fn gated(&self, state: State, kernel: &Kernel) -> State {
+        let is_off = |gate| level(gate, |node| kernel.state(node)) == Level::Zero;
+        if self.gate.as_ref().is_some_and(is_off) { State::FLOATING } else { state }
     }
 
     /// Looks at the outputs that drive the input.
@@ -291,9 +311,56 @@ impl Table {
 pub(crate) enum Curve {
     Slope(Slope),
     Table(Table),
+    /// How far a part of the output of a `bidi_bridge` is on, and the times that it
+    /// takes to rise and to fall. A second input that is high turns it off.
+    Pull(Pull, [f64; 2]),
     /// A binary number as a share of the one after the greatest. It takes this
     /// long for every change.
     Share(f64),
+}
+
+/// What the output of a `bidi_bridge` can do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pull {
+    Down,
+    Up,
+    /// Both at once, with an unknown result.
+    Disputed,
+    WeaklyDown,
+    WeaklyUp,
+}
+
+impl Pull {
+    pub(crate) const ALL: [Self; 5] =
+        [Self::Down, Self::Up, Self::Disputed, Self::WeaklyDown, Self::WeaklyUp];
+
+    /// 1 if the output does this, and 0 otherwise.
+    fn share(self, inputs: &[(usize, bool)], state: impl Fn(usize) -> State) -> f64 {
+        let (node, inverted) = inputs[0];
+        let driven = if inverted { state(node).inverted() } else { state(node) };
+        let is_input = inputs.get(1).is_some_and(|gate| level(gate, &state) == Level::One);
+        f64::from(u8::from(!is_input && self.is_on(driven)))
+    }
+
+    /// Whether the output does this for a node in this state.
+    fn is_on(self, state: State) -> bool {
+        let is_strong = match state.strength {
+            Strength::HighImpedance | Strength::Drive(0) => return false,
+            Strength::Strong => true,
+            Strength::Resistive | Strength::Undetermined => false,
+            Strength::Drive(rank) => rank >= FIRM,
+        };
+        // A strength that is not known may leave the level to others.
+        let level =
+            if state.strength == Strength::Undetermined { Level::Unknown } else { state.level };
+        match self {
+            Self::Down => is_strong && level == Level::Zero,
+            Self::Up => is_strong && level == Level::One,
+            Self::Disputed => is_strong && !level.is_known(),
+            Self::WeaklyDown => !is_strong && level != Level::One,
+            Self::WeaklyUp => !is_strong && level != Level::Zero,
+        }
+    }
 }
 
 /// One output of a digital-to-analog bridge.
@@ -305,6 +372,9 @@ pub(crate) struct Dac {
     pub(crate) slot: DriveSlot,
     pub(crate) curve: Curve,
     pub(crate) ramp: Ramp,
+    /// A driver of the first input that this output does not listen to, as it
+    /// belongs to the same bridge.
+    pub(crate) own: Option<usize>,
 }
 
 /// An output between two values that moves at a fixed slope.
@@ -328,6 +398,7 @@ impl Dac {
                 let place = table.start.unwrap_or_else(|| Table::place(state(self.inputs[0].0)));
                 table.states[place].0
             }
+            Curve::Pull(pull, _) => pull.share(&self.inputs, state),
             Curve::Share(_) => share(&self.inputs, state),
         };
         self.ramp = Ramp::constant(target);
@@ -343,6 +414,11 @@ impl Dac {
                 (target, slope.duration(from, target))
             }
             Curve::Table(table) => table.states[Table::place(state(self.inputs[0].0))],
+            Curve::Pull(pull, times) => {
+                let target = pull.share(&self.inputs, &state);
+                let is_falling = level(&self.inputs[0], &state) == Level::Zero;
+                (target, times[usize::from(is_falling)] * (target - from).abs())
+            }
             Curve::Share(duration) => (share(&self.inputs, state), *duration),
         };
         if target == self.ramp.target {
@@ -397,7 +473,8 @@ mod tests {
             driver: 0,
             scale: Scale::Thresholds(Thresholds { low, high }),
             timing: Timing { rise: 2.0, fall: 3.0, inertial: false },
-            drive: None,
+            force: Force::Even(Strength::Strong),
+            gate: None,
             value,
             held: Held::at(level),
         }
@@ -426,6 +503,7 @@ mod tests {
             slot: DriveSlot(0),
             curve: Curve::Share(2.0),
             ramp: Ramp::constant(0.0),
+            own: None,
         };
         let state = |levels: [Level; 3]| move |node: usize| State::strong(levels[node]);
         dac.rest(state(levels));
@@ -463,6 +541,7 @@ mod tests {
             slot: DriveSlot(0),
             curve: Curve::Slope(slope),
             ramp: Ramp::constant(1.0),
+            own: None,
         };
         assert!(!dac.follow(0.0, |_| State::strong(Level::Zero)));
         assert!(dac.follow(10.0, |_| State::strong(Level::One)));
@@ -481,6 +560,7 @@ mod tests {
             slot: DriveSlot(0),
             curve: Curve::Table(Table { states, start: None }),
             ramp: Ramp::constant(0.0),
+            own: None,
         };
         dac.rest(|_| State::FLOATING);
         assert_eq!(dac.ramp.value(0.0), 20.0);

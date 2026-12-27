@@ -68,6 +68,7 @@ impl Builder<'_> {
             slot,
             curve: Curve::Share(duration),
             ramp: Ramp::constant(0.0),
+            own: None,
         });
         let branch = Some(self.layout.branch(&device.name));
         let terminal = Terminal { ends: [output, ground], branch };

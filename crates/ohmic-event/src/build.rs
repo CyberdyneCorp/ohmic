@@ -9,11 +9,11 @@ use ohmic_device::{
 };
 
 use crate::analog::{Block, Law, Shown, Terminal};
-use crate::bridge::{Adc, Curve, Dac, Ramp, Scale, Sense, Slope, Thresholds};
+use crate::bridge::{Adc, Curve, Dac, Force, Ramp, Scale, Sense, Slope, Thresholds};
 use crate::catalogue::Connection;
 use crate::cell::Cell;
 use crate::law::grid::Grid;
-use crate::logic::{Level, State};
+use crate::logic::{Level, State, Strength};
 use crate::microstrip::End;
 use crate::noise::Noise;
 use crate::params::{Reader, device_error};
@@ -30,6 +30,7 @@ use crate::wave::Waves;
 mod analog;
 mod converter;
 mod digital;
+mod exchange;
 mod interface;
 mod line;
 mod memory;
@@ -226,6 +227,7 @@ impl Builder<'_> {
         match instance.model.kind.as_str() {
             "adc_bridge" => self.adc(instance, &mut reader)?,
             "dac_bridge" => self.dac(instance, &mut reader)?,
+            "bidi_bridge" => self.exchange(instance, &mut reader)?,
             "tline" | "cpline" | "mlin" | "cpmlin" => self.guide(instance, &mut reader)?,
             "d_to_real" | "real_delay" | "real_gain" | "real_to_v" => {
                 self.real(instance, &mut reader)?;
@@ -349,7 +351,8 @@ impl Builder<'_> {
                 driver,
                 scale,
                 timing,
-                drive: None,
+                force: Force::Even(Strength::Strong),
+                gate: None,
                 value: 0.0,
                 held: Held::at(Level::Zero),
             });
@@ -391,6 +394,7 @@ impl Builder<'_> {
                 slot,
                 curve: Curve::Slope(Slope { low, high, undefined, rise, fall }),
                 ramp: Ramp::constant(low),
+                own: None,
             });
             let name = if outputs.len() == 1 {
                 instance.name.clone()
