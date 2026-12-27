@@ -26,6 +26,7 @@ pub(crate) fn area(app: &App) -> Rect {
         Overlay::Help(_) => super::help::area(app),
         Overlay::Palette(..) => centred(app, 56, MOST_MATCHES + 3),
         Overlay::SaveAs(_) => centred(app, 64, 5),
+        Overlay::Group(..) => centred(app, 72, 5),
         Overlay::Replace(_) | Overlay::Leave => centred(app, 64, 6),
     }
 }
@@ -110,6 +111,27 @@ pub(crate) fn draw_save_as(app: &App, name: &str, buffer: &mut Buffer, theme: &T
     if inner.empty() {
         return;
     }
+    draw_typed(name, "filter.cir", inner, buffer, theme);
+    let keys = Rect::new(inner.x, inner.bottom() - 1, inner.width, 1);
+    draw_keys(&[("Enter", "save"), ("Esc", "cancel")], keys, buffer, theme);
+}
+
+/// Paints the question for the bits of a bus.
+pub(crate) fn draw_group(app: &App, text: &str, mistake: &str, buffer: &mut Buffer, theme: &Theme) {
+    let inner = frame(area(app), "Bits of a bus, the highest first", buffer, theme);
+    if inner.empty() {
+        return;
+    }
+    draw_typed(text, "d[7:0]  or  sum=c,s1,s0", inner, buffer, theme);
+    let room = usize::from(inner.width).saturating_sub(2);
+    let style = CellStyle::new().fg(theme.error);
+    buffer.set_string(inner.x + 1, inner.y + 1, &truncate(mistake, room), style);
+    let keys = Rect::new(inner.x, inner.bottom() - 1, inner.width, 1);
+    draw_keys(&[("Enter", "show"), ("Esc", "cancel")], keys, buffer, theme);
+}
+
+/// Paints a line that is being typed, or an example while it is empty.
+fn draw_typed(name: &str, example: &str, inner: Rect, buffer: &mut Buffer, theme: &Theme) {
     // The end of a long name is what is being typed.
     let room = usize::from(inner.width).saturating_sub(4);
     let extra = name.chars().count().saturating_sub(room);
@@ -118,10 +140,8 @@ pub(crate) fn draw_save_as(app: &App, name: &str, buffer: &mut Buffer, theme: &T
     let x = buffer.set_string(x, inner.y, &shown, CellStyle::new());
     buffer.set_string(x, inner.y, "▏", theme.key());
     if name.is_empty() {
-        buffer.set_string(x + 1, inner.y, "filter.cir", theme.faint());
+        buffer.set_string(x + 1, inner.y, example, theme.faint());
     }
-    let keys = Rect::new(inner.x, inner.bottom() - 1, inner.width, 1);
-    draw_keys(&[("Enter", "save"), ("Esc", "cancel")], keys, buffer, theme);
 }
 
 /// Paints the question whether to replace what a file holds.

@@ -8,7 +8,7 @@ use termite::{InteractionInput, KeySymbol, Modifiers, PointerButton, PointerKind
 
 use super::*;
 use crate::event::{Event, FileChange};
-use crate::fixture::{ac_table, op_table, tran_table};
+use crate::fixture::{ac_table, bus_table, op_table, tran_table};
 use crate::wave::axis::Scale;
 
 /// Drives an app through Termite's pilot, so that every input takes the same
@@ -101,7 +101,13 @@ const DECK: &str = "RC\nR1 a 0 1k\n.op\n";
 
 fn loaded(diagnostics: Vec<Diagnostic>, ready: bool) -> Event {
     let source = SourceFile { path: "rc.cir".into(), text: DECK.to_owned() };
-    Event::Loaded { sources: vec![source], diagnostics, saves: Vec::new(), ready }
+    Event::Loaded {
+        sources: vec![source],
+        diagnostics,
+        saves: Vec::new(),
+        buses: Vec::new(),
+        ready,
+    }
 }
 
 /// The news of a run that produces `table`.
@@ -490,3 +496,98 @@ fn random_input_never_panics() {
 
 #[path = "editing_tests.rs"]
 mod editing;
+
+#[test]
+fn signals_become_a_bus_that_shows_its_bits() {
+    let mut bench = Bench::new(App::from_tables("demo", vec![bus_table()]), 100, 24);
+    bench.keys("gq[2:0]");
+    bench.press(KeySymbol::Enter);
+    assert!(bench.draw().contains("there are no nodes `q2` to `q0`"));
+    bench.press(KeySymbol::Escape);
+    bench.keys("gs=q1,q0");
+    bench.press(KeySymbol::Enter);
+    assert_eq!(bench.shown(), [vec![1], vec![4]]);
+    assert!(bench.draw().contains("\u{2550} 2 \u{2550}"));
+    // The name is taken now.
+    bench.keys("gs=q0,q1");
+    bench.press(KeySymbol::Enter);
+    assert!(bench.draw().contains("exists already"));
+    bench.press(KeySymbol::Escape);
+    bench.keys("upd");
+    assert!(bench.draw().contains("unsigned"));
+    bench.keys("ddab");
+    let screen = bench.draw();
+    let readout = |name: &str| {
+        // The legend above has the name too.
+        let line = screen.lines().rfind(|line| line.contains(&format!("\u{2501} {name} ")));
+        let line = line.unwrap_or_else(|| panic!("no `{name}` in\n{screen}"));
+        let words: Vec<String> = line.split_whitespace().rev().take(3).map(str::to_owned).collect();
+        words.into_iter().rev().collect::<Vec<_>>()
+    };
+    assert_eq!(readout("s"), ["01", "10", "1"]);
+    assert_eq!(readout("s[1]"), ["0", "1", "1"]);
+    bench.keys("v");
+    assert!(bench.draw().contains("zz"), "the samples have the values of the bus");
+    bench.keys("u");
+    assert!(!bench.app.dataset().unwrap().wave.is_open(4));
+}
+
+#[test]
+fn only_a_bus_has_bits_and_only_time_has_buses() {
+    let mut bench = Bench::tables();
+    bench.keys("u");
+    assert!(bench.draw().contains("Select a bus"));
+    bench.keys("2ga=v(out),v(in)");
+    bench.press(KeySymbol::Enter);
+    assert!(bench.draw().contains("Buses need a transient analysis"));
+}
+
+#[test]
+fn buses_of_the_circuit_come_up_and_own_ones_stay() {
+    let mut app = opened();
+    let bus = BusSpec {
+        name: "n1.q".to_owned(),
+        range: (1, 0),
+        nodes: vec!["q1".to_owned(), "q0".to_owned()],
+    };
+    let run = |app: &mut App| {
+        let Event::Loaded { sources, diagnostics, saves, ready, .. } = loaded(Vec::new(), true)
+        else {
+            unreachable!()
+        };
+        let buses = vec![bus.clone()];
+        app.receive(Event::Loaded { sources, diagnostics, saves, buses, ready });
+        let mut news = news("tran", &bus_table());
+        news.insert(2, Event::Opening { at: 9.0, column: 2, is_open: true });
+        news.into_iter().for_each(|event| app.receive(event));
+        app.receive(finished());
+    };
+    run(&mut app);
+    let mut bench = Bench::new(app, 160, 30);
+    bench.keys("h");
+    assert_eq!(bench.shown(), [vec![1], vec![4]]);
+    let dataset = bench.app.datasets.first_mut().unwrap();
+    dataset.group("own=q0,q1").unwrap();
+    dataset.wave.unfold(&dataset.data, 5).unwrap();
+    run(&mut bench.app);
+    let dataset = bench.app.dataset().unwrap();
+    assert_eq!(dataset.data.name(5), "own");
+    assert!(dataset.wave.shows(4) && dataset.wave.shows(5) && dataset.wave.is_open(5));
+    assert_eq!(dataset.selected, Some(5));
+}
+
+#[test]
+fn rows_of_buses_scroll_when_they_do_not_fit() {
+    let mut bench = Bench::new(App::from_tables("demo", vec![bus_table()]), 100, 9);
+    let text = vec!["q0"; 40].join(",");
+    bench.app.datasets[0].group(&format!("w={text}")).unwrap();
+    bench.keys("ou");
+    assert!(bench.draw().contains("(+37 rows)"));
+    bench.app.focus = Focus::Plot;
+    assert!(bench.draw().contains("[39]"));
+    for _ in 0..3 {
+        bench.press(KeySymbol::Down);
+    }
+    let screen = bench.draw();
+    assert!(!screen.contains("[39]") && screen.contains("[37]"), "{screen}");
+}

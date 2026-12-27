@@ -14,7 +14,7 @@ mod update;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use ohmic_results::Table;
+use ohmic_results::{BusSpec, Table};
 use ohmic_session::Save;
 use termite::Rect;
 use termite::immediate::Frame;
@@ -129,6 +129,8 @@ pub(crate) enum Overlay {
     Palette(String, usize),
     /// Asks for a file name; this much was typed.
     SaveAs(String),
+    /// Asks for the bits of a bus: what was typed, and what is wrong with it.
+    Group(String, String),
     /// Asks whether to replace the content of a file.
     Replace(SaveRequest),
     /// Asks what to do with unsaved edits before leaving.
@@ -195,6 +197,8 @@ pub struct App {
     effects: Vec<Effect>,
     /// Signals the netlist asks to save, shown first.
     saves: Vec<Save>,
+    /// The vectors of its digital modules, which tables show as buses.
+    buses: Vec<BusSpec>,
     /// Tables of the previous run, whose views new tables take over.
     previous: Vec<Dataset>,
     /// The label of the tab to open again once it exists.

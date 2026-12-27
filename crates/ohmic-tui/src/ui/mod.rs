@@ -56,6 +56,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame<'_>) {
             overlay::draw_palette(app, query, *selected, buffer, theme);
         }
         Overlay::SaveAs(name) => overlay::draw_save_as(app, name, buffer, theme),
+        Overlay::Group(text, mistake) => overlay::draw_group(app, text, mistake, buffer, theme),
         Overlay::Replace(request) => overlay::draw_replace(app, request, buffer, theme),
         Overlay::Leave => overlay::draw_leave(app, buffer, theme),
     }

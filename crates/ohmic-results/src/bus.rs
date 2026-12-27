@@ -217,6 +217,20 @@ impl Radix {
     }
 }
 
+impl Radix {
+    /// The number of states of up to 120 bits that are all 0 or 1.
+    #[must_use]
+    pub fn number(states: &[u8], is_signed: bool) -> Option<i128> {
+        const MOST: usize = 120;
+        if states.len() > MOST || unclear(states).is_some() {
+            return None;
+        }
+        let number = states.iter().fold(0, |sum, state| 2 * sum + i128::from(*state == b'1'));
+        let is_negative = is_signed && states.first() == Some(&b'1');
+        Some(if is_negative { number - (1 << states.len()) } else { number })
+    }
+}
+
 /// The letter for a digit with a bit that is neither 0 nor 1.
 fn unclear(states: &[u8]) -> Option<char> {
     let count = |wanted: u8| states.iter().filter(|state| **state == wanted).count();
@@ -337,6 +351,10 @@ mod tests {
         assert_eq!(all(b"zzzz1z01"), ["zZ", "Z", "Z", "zzzz1z01"]);
         assert_eq!(all(b"zzzzz"), ["zz", "z", "z", "zzzzz"]);
         assert_eq!(all(b"xxxxx"), ["xx", "x", "x", "xxxxx"]);
+        let number = |states: &[u8]| [false, true].map(|signed| Radix::number(states, signed));
+        assert_eq!(number(b"11111010"), [Some(250), Some(-6)]);
+        assert_eq!(number(b"0101"), [Some(5); 2]);
+        assert_eq!((number(b"0z01"), number(&[b'1'; 121])), ([None; 2], [None; 2]));
         let wide = [&b"1"[..], &[b'0'; 100]].concat();
         assert_eq!(Radix::Unsigned.write(&wide), "1267650600228229401496703205376");
         assert_eq!(Radix::Signed.write(&wide), "-1267650600228229401496703205376");

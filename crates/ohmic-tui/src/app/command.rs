@@ -51,6 +51,10 @@ pub(crate) enum Action {
     MoveTrace,
     /// Selects the next pane.
     NextPane,
+    /// Asks for signals to show as one bus.
+    Group,
+    /// Shows or hides the bits of a bus.
+    Unfold,
     /// Cycles through magnitude, decibels, phase and so on.
     Component,
     /// Switches to a logarithmic x axis and back.
@@ -204,7 +208,9 @@ pub(crate) const COMMANDS: &[Command] = &[
     on(SIGNALS, 'o', "o", "Show only this signal", Action::Solo),
     on(SIGNALS, 'm', "m", "Move the signal to another pane", Action::MoveTrace),
     on(SIGNALS, 'p', "p", "Next pane", Action::NextPane),
-    on(SIGNALS, 'd', "d", "Magnitude, dB, phase of the pane", Action::Component),
+    on(SIGNALS, 'd', "d", "Magnitude, dB, phase or radix of the pane", Action::Component),
+    on(SIGNALS, 'g', "g", "Group signals to a bus", Action::Group),
+    on(SIGNALS, 'u', "u", "Show or hide the bits of the bus", Action::Unfold),
     on(SIGNALS, '/', "/", "Filter the signals", Action::Filter),
     on(SIGNALS, 's', "s", "Show or hide the signal list", Action::Sidebar),
     on(CURSORS, 'a', "a", "Cursor A", Action::CursorA),

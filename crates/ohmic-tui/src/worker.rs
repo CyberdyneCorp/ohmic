@@ -366,14 +366,17 @@ impl Simulator for Netlist {
         // A script can do without a circuit, but not with a wrong one.
         let ready = session.is_some() || script.is_some() && ohmic_control::is_empty(&loaded);
         let silent = !ready && loaded.diagnostics.is_empty();
-        let saves = session.as_ref().map(|session| session.deck().saves.clone());
+        let deck = session.as_ref().map(Session::deck);
+        let (saves, buses) =
+            deck.map(|deck| (deck.saves.clone(), deck.buses.clone())).unwrap_or_default();
         let mut diagnostics =
             if session.is_none() && ready { Vec::new() } else { loaded.diagnostics.clone() };
         diagnostics.extend(session.iter().flat_map(Session::check_measures));
         reporter.send(Event::Loaded {
             sources: loaded.sources.clone(),
             diagnostics,
-            saves: saves.unwrap_or_default(),
+            saves,
+            buses,
             ready,
         })?;
         if !ready {

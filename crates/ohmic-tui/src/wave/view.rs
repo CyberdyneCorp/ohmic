@@ -11,11 +11,13 @@ use termite::{Rect, Size, accessibility::Role};
 use super::axis::Tick;
 use super::canvas::{Canvas, DOTS};
 use super::data::WaveData;
+use super::lanes::{cells, text};
 use super::pointer;
 use super::scene::{PaneScene, Scene, width};
 use super::state::{Drag, Pane, WaveState};
 use crate::decimate::{Curve, Stroke, trace};
 use crate::theme::Theme;
+use crate::ui::truncate;
 
 /// A waveform plot with stacked panes, for one table.
 pub(crate) struct WaveView<'a> {
@@ -43,6 +45,7 @@ impl CustomWidget for WaveView<'_> {
                 self.draw_header(&scene, shown, pane, buffer);
                 self.draw_grid(&scene, shown, buffer);
                 self.draw_traces(&scene, shown, pane, buffer);
+                self.draw_lanes(&scene, shown, pane, buffer);
                 self.draw_cursors(&scene, shown, pane, buffer);
             }
         }
@@ -110,6 +113,9 @@ impl WaveView<'_> {
         let mut note = component.to_owned();
         if hidden > 0 && scene.panes.first().is_some_and(|first| first.index == shown.index) {
             note = format!("{note} (+{hidden} panes)");
+        }
+        if shown.hidden > 0 {
+            note = format!("{note} (+{} rows)", shown.hidden);
         }
         if width(&note) + 12 < usize::from(plot.width) {
             right -= width(&note) as i32 + 1;
@@ -225,6 +231,31 @@ impl WaveView<'_> {
         }
     }
 
+    /// Buses and their bits, one row for each.
+    fn draw_lanes(&self, scene: &Scene, shown: &PaneScene, pane: &Pane, buffer: &mut Buffer) {
+        let plot = shown.plot;
+        let Some(end) = self.data.x().last().copied() else { return };
+        for lane in &shown.lanes {
+            let bus = self.data.bus(lane.variable);
+            let Some(trace) = bus.and_then(|bus| bus.trace(lane.bit)) else { continue };
+            let color = self.theme.trace(self.state.color(lane.variable).unwrap_or(0));
+            let edge = |column: usize| scene.x.value(scene.edge(column));
+            let cells = cells(trace, end, usize::from(plot.width), edge);
+            let radix = pane.component.radix().filter(|_| lane.bit.is_none());
+            for (x, (sign, is_number)) in (plot.x..).zip(text(trace, &cells, radix)) {
+                if sign != ' ' || is_number {
+                    let color = if is_number { self.theme.text } else { color };
+                    let style = CellStyle::new().fg(color);
+                    buffer.set_string(x, lane.row, sign.encode_utf8(&mut [0; 4]), style);
+                }
+            }
+            let room = (plot.x - 1 - shown.header.x).max(0);
+            let label = truncate(&lane.label, room as usize);
+            let x = plot.x - 1 - width(&label) as i32;
+            buffer.set_string(x, lane.row, &label, self.theme.faint());
+        }
+    }
+
     fn paint(&self, canvas: &Canvas, plot: Rect, buffer: &mut Buffer) {
         for row in 0..usize::from(plot.height) {
             for column in 0..usize::from(plot.width) {
@@ -255,7 +286,10 @@ impl WaveView<'_> {
                 let trace = buffer
                     .cell(column, y)
                     .and_then(|cell| cell.symbol().chars().next())
-                    .is_some_and(|symbol| ('\u{2801}'..='\u{28ff}').contains(&symbol));
+                    .is_some_and(|symbol| {
+                        let is_lane = shown.lanes.iter().any(|lane| lane.row == y);
+                        is_lane || ('\u{2801}'..='\u{28ff}').contains(&symbol)
+                    });
                 if trace {
                     let cell = Rect::new(column, y, 1, 1);
                     buffer.set_style(cell, CellStyle::new().bg(self.theme.mark));
@@ -264,6 +298,11 @@ impl WaveView<'_> {
                 }
             }
             let mut flag = plot.y;
+            // It must not hide a digit.
+            let is_free = |row: i32| shown.lanes.iter().all(|lane| lane.row != row);
+            if !is_free(flag) && is_free(plot.bottom() - 1) {
+                flag = plot.bottom() - 1;
+            }
             for variable in &pane.traces {
                 let key = (*variable, pane.component);
                 let row = self.data.value_at(key, x, &scene.x).and_then(|y| shown.row_of(y));

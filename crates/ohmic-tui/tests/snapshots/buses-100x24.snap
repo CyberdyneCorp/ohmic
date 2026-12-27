@@ -1,0 +1,76 @@
+termite snapshot v1 100x24
+-- text
+| Ohmic  demo                                                                          saved results |
+| 1 tran                                                                                             |
+| Voltages             V ▸ ━ v(out)                                                                  |
+| [✓] v(out)            │            ┊            A            ┊           B            ┊    ⢀⣀⣀⣀⠤⠤⠤⠒|
+| Digital levels        │            ┊            │            ┊           │     ⢀⣀⣀⡠⠤⠤⠔⠒⠒⠊⠉⠉⠁      ┊|
+| [ ] v(q1)             │            ┊            │            ┊     ⣀⣀⣀⠤⠤⠤◆⠒⠒⠉⠉⠉⠁      ┊           ┊|
+| [ ] v(q0)             │            ┊            │      ⣀⣀⣀⠤⠤⠤⠖⠒⠒⠉⠉⠉      │            ┊           ┊|
+| Buses                 │            ┊      ⢀⣀⣀⣀⠤⠤◆⠒⠒⠒⠉⠉⠉      ┊           │            ┊           ┊|
+|▌[✓] q                 │       ⢀⣀⣀⡠⠤⠤⠔⠒⠒⠊⠉⠉⠁     │            ┊           │            ┊           ┊|
+|                      0┤⠤⠒⠒⠒⠉⠉⠉⠁┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┈│┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈│┈┈┈┈┈┈┈┈┈┈┈┈┼┈┈┈┈┈┈┈┈┈┈┈┼|
+|                          ━ q                                                           hexadecimal |
+|                      q│░░░░░░░░ x ░░░░░░░░╳═══════ 1 ═══════╳═══════ 2 ════════╳──────── z ────────|
+|                       │            ┊            │            ┊           │            ┊           ┊|
+|                    [1]│░░░░░░░░░░░░░░░░░░░│▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁│▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔│───────────────────|
+|                       │            ┊            │            ┊           │            ┊           ┊|
+|                    [0]│░░░░░░░░░░░░░░░░░░░│▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔│▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁│───────────────────|
+|                       │            ┊            A            ┊           B            ┊           ┊|
+|                        0           2            4            6           8           10        12 s|
+|                                  A 4.0000 s       B 8.0000 s     B−A 4.0000 s  1/Δ 250.00 mHz      |
+|                   ━ v(out)         1.3333 V         2.6667 V         1.3333 V                      |
+|                   ━ q                     1                2                1                      |
+|                   ━ q[1]                  0                1                1                      |
+|                   ━ q[0]                  1                0               -1                      |
+| Space show  + - zoom  f fit  a b cursors  : commands  ? help  q quit                               |
+-- styles
+|AAAAAAABCCCCBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBCCCCCCCCCCCCCB|
+|DDDDDDDDBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|BEEEEEEEEBBBBBBBBBFFFFGFHHIIFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF|
+|BJJJBBBBBBBBBBBBBBFFFFFKFFFFFFFFFFFFLFFFFFFFFFFFFMFFFFFFFFFFFFLFFFFFFFFFFFAFFFFFFFFFFFFLFFFFNNNNNNNN|
+|BEEEEEEEEEEEEEEBBBFFFFFKFFFFFFFFFFFFLFFFFFFFFFFFFOFFFFFFFFFFFFLFFFFFFFFFFFOFFFFFNNNNNNNNNNNNNFFFFFFL|
+|BCCCBCCCCCBBBBBBBBFFFFFKFFFFFFFFFFFFLFFFFFFFFFFFFOFFFFFFFFFFFFLFFFFFNNNNNNPNNNNNNFFFFFFLFFFFFFFFFFFL|
+|BCCCBCCCCCBBBBBBBBFFFFFKFFFFFFFFFFFFLFFFFFFFFFFFFOFFFFFFNNNNNNNNNNNNFFFFFFOFFFFFFFFFFFFLFFFFFFFFFFFL|
+|BEEEEEBBBBBBBBBBBBFFFFFKFFFFFFFFFFFFLFFFFFFNNNNNNPNNNNNNFFFFFFLFFFFFFFFFFFOFFFFFFFFFFFFLFFFFFFFFFFFL|
+|QRRRSSSSSSSSSSSSSSFFFFFKFFFFFFFNNNNNNNNNNNNNFFFFFOFFFFFFFFFFFFLFFFFFFFFFFFOFFFFFFFFFFFFLFFFFFFFFFFFL|
+|BBBBBBBBBBBBBBBBBBFFFFGKNNNNNNNNLLLLLLLLLLLLLLLLLOLLLLLLLLLLLLLLLLLLLLLLLLOLLLLLLLLLLLLLLLLLLLLLLLLL|
+|BBBBBBBBBBBBBBBBBBFFFFFFHHTTDFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFGGGGGGGGGGGF|
+|BBBBBBBBBBBBBBBBBBFFFFGKUUUUUUUUFFFUUUUUUUUUUUUUUVUFFFUUUUUUUUUUUUUUUFFFUUVUUUUUUUUUUUUUUFFFUUUUUUUU|
+|BBBBBBBBBBBBBBBBBBFFFFFKFFFFFFFFFFFFLFFFFFFFFFFFFOFFFFFFFFFFFFLFFFFFFFFFFFOFFFFFFFFFFFFLFFFFFFFFFFFL|
+|BBBBBBBBBBBBBBBBBBFFGGGKUUUUUUUUUUUUUUUUUUUUUUUUUVUUUUUUUUUUUUUUUUUUUUUUUUVUUUUUUUUUUUUUUUUUUUUUUUUU|
+|BBBBBBBBBBBBBBBBBBFFFFFKFFFFFFFFFFFFLFFFFFFFFFFFFOFFFFFFFFFFFFLFFFFFFFFFFFOFFFFFFFFFFFFLFFFFFFFFFFFL|
+|BBBBBBBBBBBBBBBBBBFFGGGKUUUUUUUUUUUUUUUUUUUUUUUUUVUUUUUUUUUUUUUUUUUUUUUUUUVUUUUUUUUUUUUUUUUUUUUUUUUU|
+|BBBBBBBBBBBBBBBBBBFFFFFKFFFFFFFFFFFFLFFFFFFFFFFFFMFFFFFFFFFFFFLFFFFFFFFFFFAFFFFFFFFFFFFLFFFFFFFFFFFL|
+|BBBBBBBBBBBBBBBBBBFFFFFFGFFFFFFFFFFFGFFFFFFFFFFFFGFFFFFFFFFFFFGFFFFFFFFFFFGFFFFFFFFFFFGGFFFFFFFFGGGG|
+|BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBWBBBBBBBBBBBBBBBBWBBBBBBBBBBBBBBWWWBBBBBBBBBBBCCCCCCCCCCCCCCBBBBBB|
+|BBBBBBBBBBBBBBBBBBBJJBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|BBBBBBBBBBBBBBBBBBBXXBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|BBBBBBBBBBBBBBBBBBBXXBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|BBBBBBBBBBBBBBBBBBBXXBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+|BWWWWWBCCCCBBWWWBCCCCBBWBCCCBBWWWBCCCCCCCBBWBCCCCCCCCBBWBCCCCBBWBCCCCBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB|
+-- legend
+A fg=#191919 bg=#6aabf1 bold
+B fg=#efefef bg=#242424
+C fg=#9c9c9c bg=#242424
+D fg=#efefef bg=#191919 bold
+E fg=#9c9c9c bg=#242424 bold
+F fg=#efefef bg=#191919
+G fg=#9c9c9c bg=#191919
+H fg=#6aabf1 bg=#191919 bold
+I fg=#338ced bg=#191919 bold
+J fg=#338ced bg=#242424 bold
+K fg=#5a5a5a bg=#191919
+L fg=#383838 bg=#191919
+M fg=#d0d0d0 bg=#191919 reverse
+N fg=#338ced bg=#191919
+O fg=#d0d0d0 bg=#191919
+P fg=#338ced bg=#333d4a
+Q fg=#6aabf1 bg=#3a3a3a bold
+R fg=#e76624 bg=#3a3a3a bold
+S fg=#efefef bg=#3a3a3a
+T fg=#e76624 bg=#191919 bold
+U fg=#e76624 bg=#191919
+V fg=#e76624 bg=#333d4a
+W fg=#6aabf1 bg=#242424 bold
+X fg=#e76624 bg=#242424 bold

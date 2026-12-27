@@ -1,6 +1,7 @@
 //! Carries out actions and takes in news from the simulation.
 
 use ohmic_base::Severity;
+use ohmic_results::{Bus, Quantity};
 
 use super::command::Action;
 use super::dataset::Dataset;
@@ -127,6 +128,7 @@ impl App {
             _ if point => {
                 self.notice = Some("A single point has no plot".to_owned());
             }
+            Action::Group => self.overlay = Overlay::Group(String::new(), String::new()),
             Action::Sidebar => self.sidebar_hidden = !sidebar_hidden,
             Action::Focus => {
                 self.focus = match self.focus {
@@ -158,10 +160,11 @@ impl App {
     /// Takes in one piece of news from the simulation.
     pub(crate) fn receive(&mut self, event: Event) {
         match event {
-            Event::Loaded { sources, diagnostics, saves, ready } => {
+            Event::Loaded { sources, diagnostics, saves, buses, ready } => {
                 self.source.load(sources, diagnostics);
                 self.select_first_error();
                 self.saves = saves;
+                self.buses = buses;
                 self.stale = !self.datasets.is_empty();
                 self.previous.clear();
                 self.script.clear();
@@ -275,7 +278,7 @@ impl App {
         self.reveal = true;
     }
 
-    fn begin(&mut self, label: String, data: WaveData) {
+    fn begin(&mut self, label: String, mut data: WaveData) {
         if self.stale {
             if let Some(Tab::Data(index)) = self.tab {
                 self.reopen = self.datasets.get(index).map(|dataset| dataset.label.clone());
@@ -294,6 +297,11 @@ impl App {
         let analysis = data.table().info.requested_as();
         let wanted = self.saves.iter().filter(|save| save.applies_to(analysis));
         let wanted: Vec<String> = wanted.map(|save| save.signal.clone()).collect();
+        if data.quantity(0) == Quantity::Time {
+            for bus in Bus::known(&self.buses, &data.table().info) {
+                data.add_bus(bus, None);
+            }
+        }
         let mut dataset = Dataset::new(label.clone(), data, &wanted);
         if let Some(old) = self.previous.iter().find(|old| old.label == label) {
             dataset.inherit(old);
@@ -324,6 +332,7 @@ fn apply_to_plot(dataset: &mut Dataset, action: Action, dots: f64) -> Result<(),
             wave.toggle(data, variable);
             dataset.select(Some(variable));
         }
+        Action::Unfold => wave.unfold(data, chosen?)?,
         Action::Solo => wave.solo(data, chosen?),
         Action::MoveTrace => wave.move_trace(chosen?),
         Action::NextPane if !wave.panes.is_empty() => {

@@ -53,7 +53,13 @@ fn deck(columns: u16) -> Bench {
 
 fn read(text: &str, diagnostics: Vec<Diagnostic>, ready: bool) -> Event {
     let source = SourceFile { path: "rc.cir".into(), text: text.to_owned() };
-    Event::Loaded { sources: vec![source], diagnostics, saves: Vec::new(), ready }
+    Event::Loaded {
+        sources: vec![source],
+        diagnostics,
+        saves: Vec::new(),
+        buses: Vec::new(),
+        ready,
+    }
 }
 
 #[test]
@@ -397,7 +403,13 @@ fn an_included_file_is_shown_but_not_edited() {
     let saves = Vec::new();
     bench.function(5);
     bench.receive([
-        Event::Loaded { sources: sources.into(), diagnostics: vec![error], saves, ready: false },
+        Event::Loaded {
+            sources: sources.into(),
+            diagnostics: vec![error],
+            saves,
+            buses: Vec::new(),
+            ready: false,
+        },
         finished(),
     ]);
     let screen = bench.draw();

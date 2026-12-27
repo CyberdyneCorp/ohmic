@@ -1,6 +1,6 @@
 //! One tab with results.
 
-use ohmic_results::Table;
+use ohmic_results::{Bus, Quantity, Table};
 
 use crate::wave::data::WaveData;
 use crate::wave::state::WaveState;
@@ -39,11 +39,34 @@ impl Dataset {
 
     /// Takes over the view of an earlier table with the same label.
     pub(crate) fn inherit(&mut self, old: &Self) {
+        for (_, bus) in old.data.buses() {
+            let Some(written) = &bus.written else { continue };
+            // The nodes may be gone.
+            if let Ok(bus) = Bus::parse(written, &self.data.table().info) {
+                self.data.add_bus(bus, Some(written.clone()));
+            }
+        }
         self.wave = old.wave.adapted(&old.data, &self.data);
         self.listed = old.listed;
         let name = old.selected.map(|variable| old.data.name(variable));
         let same = self.data.signals().find(|variable| Some(self.data.name(*variable)) == name);
         self.select(same.or(self.selected));
+    }
+
+    /// Makes a bus of what the user wrote, shows it and selects it. A mistake is a sentence.
+    pub(crate) fn group(&mut self, text: &str) -> Result<(), String> {
+        let info = &self.data.table().info;
+        if info.variables.first().is_none_or(|scale| scale.quantity != Quantity::Time) {
+            return Err("Buses need a transient analysis".to_owned());
+        }
+        let bus = Bus::parse(text, info)?;
+        if self.data.signals().any(|v| self.data.name(v).eq_ignore_ascii_case(&bus.name)) {
+            return Err(format!("`{}` exists already; write another name and `=`", bus.name));
+        }
+        let variable = self.data.add_bus(bus, Some(text.to_owned()));
+        self.wave.toggle(&self.data, variable);
+        self.select(Some(variable));
+        Ok(())
     }
 
     /// Selects a variable, which also draws it on top.
@@ -58,13 +81,13 @@ impl Dataset {
         let filter = filter.to_lowercase();
         let mut kinds = Vec::new();
         for variable in self.data.signals() {
-            let quantity = self.data.quantity(variable);
-            if !kinds.contains(&quantity) {
-                kinds.push(quantity);
+            let kind = self.data.kind(variable);
+            if !kinds.contains(&kind) {
+                kinds.push(kind);
             }
         }
         let group =
-            |variable: usize| kinds.iter().position(|kind| *kind == self.data.quantity(variable));
+            |variable: usize| kinds.iter().position(|kind| *kind == self.data.kind(variable));
         let mut found: Vec<usize> = self
             .data
             .signals()
