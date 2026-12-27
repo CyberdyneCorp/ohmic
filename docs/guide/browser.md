@@ -82,7 +82,8 @@ count as 1 above the middle of their common range, or above the voltage after `@
 - The cursors read the numbers. The table below the screen lists the values that are on it, also for a screen reader.
 
 **VCD** saves the digital signals and the buses for waveform viewers, with every change, and the analog channels that are on, as
-real numbers. It is the file of [`ohmic run -o`](command-line.md#value-change-dumps).
+real numbers. It is the file of [`ohmic run -o`](command-line.md#value-change-dumps), except for simulations beyond 9 s: there the page counts time in
+10 fs, and in 100 fs beyond 90 s, where the program keeps 1 fs up to 2.5 hours. A page has fewer digits for whole numbers.
 
 ### Contours of a load-pull
 
