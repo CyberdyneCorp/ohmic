@@ -269,8 +269,8 @@ mod tests {
     use super::super::law::Telegraph;
     use super::*;
 
-    const SKIN: Growth = Growth { skin: 0.3, ..Growth::NONE };
-    const BOTH: Growth = Growth { skin: 0.02, leak: 0.03, cutoff: 1e6 };
+    const SKIN: Growth = Growth::new(0.3, 0.0, 1e13);
+    const BOTH: Growth = Growth::new(0.02, 0.03, 1e6);
 
     const LINES: [Telegraph; 5] = [
         Telegraph {

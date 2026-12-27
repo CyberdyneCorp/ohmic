@@ -81,7 +81,7 @@ pub(super) struct Thread {
 impl Thread {
     pub(super) fn new(
         layout: &mut dyn Layout,
-        law: Telegraph,
+        law: &Telegraph,
         strand: &Strand,
         drives: Option<[DriveSlot; DRIVES]>,
     ) -> Self {
@@ -90,6 +90,7 @@ impl Thread {
             let unknowns = probes.iter().flat_map(|probe| &probe.0);
             unknowns.map(|&(column, _)| layout.entry(row, column)).collect()
         });
+        let law = law.clone();
         Self { law, rows, probes, drops, drives, entries, guide: None }
     }
 
@@ -102,7 +103,7 @@ impl Thread {
     fn law_at(&self, omega: f64) -> Telegraph {
         match &self.guide {
             Some(guide) if omega != 0.0 => guide.wave((omega / TAU).abs()).law(),
-            _ => self.law,
+            _ => self.law.clone(),
         }
     }
 
@@ -140,7 +141,7 @@ impl Thread {
                 (rows, [first, second])
             }
             _ if self.guide.is_some() && is_moving(cx) => {
-                let law = Telegraph { resistance: LOOP * self.law.inductance, ..self.law };
+                let law = Telegraph { resistance: LOOP * self.law.inductance, ..self.law.clone() };
                 (law.rows(0.0).map(|row| row.map(|factor| factor.re)), [0.0; 2])
             }
             _ => (self.at_rest(), [0.0; 2]),
@@ -296,7 +297,9 @@ impl DeviceModel for Line {
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
         match self.tuning.set(name, value) {
             None => return Ok(false),
-            Some(Tuned::Single(law)) => self.threads.iter_mut().for_each(|thread| thread.law = law),
+            Some(Tuned::Single(law)) => {
+                self.threads.iter_mut().for_each(|thread| thread.law = law.clone());
+            }
             Some(Tuned::Longer(factor)) => {
                 self.lumps.iter_mut().for_each(|lump| lump.factor *= factor);
                 self.threads.iter_mut().for_each(|thread| thread.stretch(factor));
