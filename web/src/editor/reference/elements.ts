@@ -296,7 +296,7 @@ const ROWS: Row[] = [
     "N${1} ${a} ${b} ${model}",
     null,
     "",
-    "m temp dtemp",
+    "m temp dtemp vhigh vlow",
   ],
 ];
 
