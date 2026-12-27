@@ -83,8 +83,9 @@ impl Source<'_> {
         Ok(triangles)
     }
 
-    /// The table for `numbers`, which are those of `data` or of a file.
-    fn table(&self, numbers: &[f64]) -> Result<LineTable, String> {
+    /// The table for `numbers`, which are those of `data` or of a file, and the
+    /// parameters that say nothing about it.
+    fn table(&self, numbers: &[f64]) -> Result<(LineTable, Vec<&'static str>), String> {
         let (&points, rest) = numbers.split_first().ok_or("`data` is empty")?;
         let is_square = self.is_square()?;
         let each = if is_square { self.size * self.size } else { count(self.size) };
@@ -106,8 +107,10 @@ impl Source<'_> {
         } else {
             (self.frequencies(spacing, count)?, rest.to_vec())
         };
-        let at_rest = self.list("dc")?;
-        let at_rest = at_rest.filter(|_| frequencies.first().is_none_or(|&first| first > 0.0));
+        let begins_at_rest = frequencies.first() == Some(&0.0);
+        let mut unused = self.unused(spacing);
+        unused.extend((begins_at_rest && self.has("dc")).then_some("dc"));
+        let at_rest = self.list("dc")?.filter(|_| !begins_at_rest);
         let infinity = self.list("infinity")?;
         for (name, cells) in [("dc", at_rest), ("infinity", infinity)] {
             if let Some(cells) = cells.filter(|cells| cells.len() != each) {
@@ -119,7 +122,24 @@ impl Source<'_> {
         let cells: Vec<f64> = at_rest.unwrap_or_default().iter().copied().chain(cells).collect();
         let infinity = infinity.map(|cells| self.triangles(cells)).transpose()?;
         let cells = self.triangles(&cells)?;
-        LineTable::new(self.size, frequencies, &cells, infinity.as_deref(), extends)
+        let table = LineTable::new(self.size, frequencies, &cells, infinity.as_deref(), extends)?;
+        Ok((table, unused))
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.card.params.get(name).is_some()
+    }
+
+    /// The given parameters that do not count with this `spacing`.
+    fn unused(&self, spacing: &str) -> Vec<&'static str> {
+        let names: &[_] = match spacing {
+            "poi" | "nonuniform" => &["fstart", "fstop", "df", "ni"],
+            "log" => &["df", "ni"],
+            "dec" | "oct" => &["df", "fstop"],
+            _ if self.has("df") => &["fstop", "ni"],
+            _ => &["ni"],
+        };
+        names.iter().copied().filter(|name| self.has(name)).collect()
     }
 
     /// The frequencies of a table that does not list them.
@@ -267,7 +287,13 @@ impl Elaborator {
             }
         };
         match source.table(numbers) {
-            Ok(table) => Some(table),
+            Ok((table, unused)) => {
+                for other in unused {
+                    let message = format!("`{other}` of `{name}` has no effect on its frequencies");
+                    self.scopes.warn(code::INFORMATION_IGNORED, message, word.span);
+                }
+                Some(table)
+            }
             Err(message) => self.bad_model(format!("`{name}`: {message}"), word.span),
         }
     }

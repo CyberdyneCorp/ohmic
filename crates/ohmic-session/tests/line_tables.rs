@@ -396,6 +396,20 @@ fn mistakes_are_named() {
     for name in ["interpolation=spline", "extrapolation=none", "fgd", "fitgc"] {
         assert!(notes.iter().any(|note| note.contains(name)), "{name}: {notes:?}");
     }
+    for (rest, unused) in [
+        ("DATA=(1 5) DC=7", &["dc"][..]),
+        ("SPACING=POI FSTART=1 FSTOP=2 DF=3 NI=4 DATA=(1 0 5)", &["fstart", "fstop", "df", "ni"]),
+        ("FSTART=0 FSTOP=9 DF=3 DATA=(2 5 5)", &["fstop"]),
+        ("SPACING=DEC NI=1 FSTART=1k FSTOP=9 DATA=(2 5 5) DC=5", &["fstop"]),
+        ("SPACING=LOG FSTART=1k FSTOP=1meg NI=3 DATA=(2 5 5) DC=5", &["ni"]),
+    ] {
+        let text = with(&format!("VALTYPE=REAL {rest}"));
+        let (_, mut notes) = load(&text, LoadContext::default()).unwrap();
+        notes.retain(|note| note.contains("has no effect on its frequencies"));
+        let named =
+            notes.iter().zip(unused).all(|(note, name)| note.contains(&format!("`{name}`")));
+        assert!(named && notes.len() == unused.len(), "{rest}: {notes:?}");
+    }
 }
 
 /// Every element that uses a table of a server's guest counts, but lines that share a

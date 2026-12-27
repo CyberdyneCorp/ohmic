@@ -409,11 +409,19 @@ fn a_parameter_given_twice_is_reported_everywhere() {
         ("V2 b 0 pwl(0 0 1 1) td=1 td=2\nR2 b 0 1", "td"),
         (".options reltol=1e-4 reltol=1e-5", "reltol"),
         ("A1 a b am\nR2 b 0 1\n.model am gain(gain=1 gain=2)", "gain"),
+        (".ic v(b)=1 v(b)=2\nR2 b 0 1\n.tran 1n 2n", "b"),
+        (".nodeset v(b)=1\n.nodeset v(b)=2\nR2 b 0 1", "b"),
     ] {
         check(text, "W0604", marked);
     }
     let compiled = compile("V1 a 0 1\nR1 a 0 5 tc1=1 m=2 m=3 tc1=4");
     assert_eq!(show(&compiled.spec("r1").params), "m=3 tc1=4");
+    // Two values for one node would act together.
+    let compiled = compile("R1 b 0 1\n.ic v(b)=1 v(b)=2\n.nodeset v(b)=3\n.nodeset v(b)=4");
+    let b = compiled.node("b");
+    let requests = compiled.elaborator.requests;
+    assert_eq!(requests.initial_conditions, [(b, 2.0)]);
+    assert_eq!(requests.nodesets, [(b, 4.0)]);
 }
 
 /// The places of the nodes in all copies are the same.
