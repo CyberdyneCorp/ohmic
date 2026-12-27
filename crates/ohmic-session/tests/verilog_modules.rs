@@ -443,6 +443,30 @@ fn mistakes_have_their_place() {
 }
 
 #[test]
+fn names_that_a_netlist_cannot_tell_apart() {
+    let own = "module m #(parameter W = 1, w = 2) (output y);\nassign y = W;\nendmodule\n\
+               module inverter(input a, output y);\nendmodule\n";
+    let found = problems(own, ".hdl own.v\nN1 a m w=3\nR1 a 0 1k\n.op");
+    let expected = "E0603 the module has several parameters `w`; netlists ignore upper case";
+    assert_eq!(found, [format!("{expected} deck.cir:4:8")]);
+    let found = problems(own, ".hdl own.v\nN1 a b inverter\nR1 b 0 1k\n.op");
+    assert_eq!(found, ["E0606 several files of `.hdl` have a module `inverter` deck.cir:4:8"]);
+}
+
+#[test]
+fn small_signals_and_noise_beside_a_module() {
+    let circuit = "V1 a 0 0 ac 1\nN1 a y not_gate\nR1 y 0 1k";
+    let found = run("", &format!("{circuit}\n.op"));
+    assert_close(last(&found, "v(y)"), 5.0 * 1000.0 / 1050.0, 1e-5);
+    // The module holds its level: nothing passes, and R1 has the 50 ohm of the output beside it.
+    let found = run("", &format!("{circuit}\n.ac dec 1 1 10"));
+    assert!(column(&found.tables[0], "v(y)").iter().all(|part| *part == 0.0));
+    let found = run("", &format!("{circuit}\n.noise v(y) V1 dec 1 1 10"));
+    let expected = (4.0 * 1.380_649e-23 * 300.15 / 1000.0_f64).sqrt() * 1000.0 / 21.0;
+    assert_close(last(&found, "onoise_spectrum"), expected, 1e-4 * expected);
+}
+
+#[test]
 fn an_input_without_a_driver_is_worth_a_warning() {
     let found = problems("", "N1 a b inverter\nR1 c 0 1\n.op");
     assert_eq!(found, ["W0601 nothing drives the digital node `a`, so it is `z` deck.cir:3:1"]);

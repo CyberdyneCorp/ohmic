@@ -101,6 +101,9 @@ impl Elaborator {
                     names.join("`, `")
                 )
             }
+            [first, rest @ ..] if rest.iter().all(|other| other.name == first.name) => {
+                format!("several files of `.hdl` have a module `{}`", first.name)
+            }
             _ => format!(
                 "the files of `.hdl` have several modules `{}`; netlists ignore upper case",
                 named.name
@@ -112,11 +115,13 @@ impl Elaborator {
 
     fn known_parameter(&mut self, module: &ModuleId, name: &str, span: Span) -> Option<()> {
         let is_voltage = VOLTAGES.iter().any(|(known, _)| *known == name);
-        let is_own = self.scopes.modules.has_parameter(module, name);
-        if is_voltage != is_own {
+        let count = self.scopes.modules.count_parameters(module, name);
+        if is_voltage && count == 0 || !is_voltage && count == 1 {
             return Some(());
         }
-        let message = if is_voltage {
+        let message = if count > 1 {
+            format!("the module has several parameters `{name}`; netlists ignore upper case")
+        } else if is_voltage {
             format!(
                 "`{name}` is a voltage of the pins here, so the parameter `{name}` of the module \
                  cannot be set"

@@ -41,7 +41,7 @@ pub(crate) fn is_digital(name: &str) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ModuleId {
     file: usize,
-    name: String,
+    pub(crate) name: String,
 }
 
 /// A module with values for its parameters, by their bits.
@@ -86,10 +86,10 @@ impl Modules {
         all.filter(|module| module.name.eq_ignore_ascii_case(name)).collect()
     }
 
-    /// Whether the module has a parameter of this name.
-    pub(crate) fn has_parameter(&self, module: &ModuleId, name: &str) -> bool {
-        let mut parameters = self.files[module.file].library.parameters(&module.name);
-        parameters.any(|known| known.eq_ignore_ascii_case(name))
+    /// How many parameters of the module a netlist can mean by `name`.
+    pub(crate) fn count_parameters(&self, module: &ModuleId, name: &str) -> usize {
+        let parameters = self.files[module.file].library.parameters(&module.name);
+        parameters.filter(|known| known.eq_ignore_ascii_case(name)).count()
     }
 
     /// The parameters that a netlist can set.
