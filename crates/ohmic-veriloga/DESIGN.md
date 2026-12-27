@@ -107,7 +107,8 @@ condition chooses the equation. If parameters decide, and the potential is a con
 reads, the nodes are one.
 
 **Derivatives** (`graph::derive`) are values of the same graph, so they can be derived again, as `ddx` inside a contribution
-needs. A slope of zero stays zero, also where the function is infinitely steep, as `sqrt` at 0.
+needs. `ddx` by one of several joined nodes keeps the others where they are, as the source says: BSIM-SOI derives by a body
+that it ties to the source. So the axes between such nodes stay, but no equation gets a column from them. A slope of zero stays zero, also where the function is infinitely steep, as `sqrt` at 0.
 
 If two or more unknowns reach a value only through one earlier value, its slope by that value is made once and
 multiplied by the slopes of the earlier one. Such a chain stops at two kinds of operation, because a product of 0 and
@@ -162,7 +163,9 @@ with them the steps that following a model takes, for all new variants of a circ
 ## Agreement
 
 The programs against the reference, at 60 to 90 points per model, relative to the terms of each sum: BSIM4 7e-10,
-PSP103 and its variants 4e-7, the others below 2e-13. The slopes differ from measured ones by more than 1e-4 at 5 of
+PSP103, PSP104 and their variants 4e-7, BSIM-IMG 3e-9, both BSIM-SOI 3e-10, BSIM-BULK 8e-11, the others below 2e-12. In L-UTSOI
+one slope in the equation of its noise misses the limit of 1e-6 of its terms: it is 1e-10 beside others of 0.4, and rounding.
+Devices with unknowns for noise or for `ddt` in a product, as HICUM and MEXTRAM have, cannot be compared in this way. The slopes differ from measured ones by more than 1e-4 at 5 of
 855 points, all in PSP103. There the measurement is at fault: with a step of 1e-4 V it agrees, and with ever smaller
 steps it scatters more, as rounding of some 1e-17 A in the currents explains.
 
