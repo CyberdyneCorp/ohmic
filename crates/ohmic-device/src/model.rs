@@ -3,7 +3,7 @@
 use num_complex::Complex64;
 use ohmic_base::{MatrixSlot, SimResult, StateSlot, Unknown};
 
-use crate::{ChargeSlot, Options, Remark};
+use crate::{ChargeSlot, Options, Recall, Remark};
 
 /// Everything a device may read during an evaluation.
 #[derive(Clone, Copy, Debug)]
@@ -446,6 +446,11 @@ pub trait DeviceBatch: Send + Sync {
         _take: &mut dyn FnMut(Vec<MatrixSlot>, &mut Stamps<'_>),
     ) -> bool {
         false
+    }
+    /// What the devices remember during an analysis, if they do. Each analysis asks for its
+    /// own.
+    fn recall(&self) -> Option<Box<dyn Recall>> {
+        None
     }
     /// See [`DeviceModel::ac_excitation`].
     fn ac_excitation(&self, rhs: &mut [Complex64]);

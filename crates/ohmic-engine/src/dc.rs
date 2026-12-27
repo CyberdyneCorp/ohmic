@@ -246,6 +246,9 @@ pub(crate) fn run(
 
         let Some(changed) = advance(&mut indices, &axes) else { break };
         set(&mut circuit, &axes, &indices, changed + 1, recompile)?;
+        if let Some(events) = &mut newton.events {
+            events.renew(&circuit);
+        }
         // The far end of a sweep is a poor guess for its beginning, and could
         // lead a circuit with several states to a different one.
         near = if changed == 0 {
@@ -318,7 +321,7 @@ fn solve_point(
             Err(error) if is_recoverable(&error) => {}
             other => {
                 let found = other?.solution;
-                let solution = mixed::alternate(&search, newton, run.observer, found)?;
+                let solution = mixed::come_to_rest(&search, newton, run.observer, found)?;
                 thermostat::compare(&search, newton, run.observer, [near, &solution])?;
                 thermostat::report(&circuit.topology, newton, &solution, run.observer);
                 return Ok(solution);

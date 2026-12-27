@@ -123,7 +123,7 @@ pub(crate) fn run_to_end(
     let work = &mut newton.work;
     work.start_iterations = std::mem::take(&mut work.iterations);
     if let Some(events) = &mut newton.events {
-        events.begin(&solution.x, uic);
+        events.begin(&Conditions::new(circuit, true).at(&solution, false), uic);
     }
 
     let scale = output::scale("time", Quantity::Time);
@@ -145,6 +145,7 @@ pub(crate) fn run_to_end(
         rates: Vec::with_capacity(charge.len()),
         stepper: Stepper::new(limits),
         longest: window.longest,
+        spacing,
         circuit,
         newton,
         solution,
@@ -211,8 +212,12 @@ fn initial_state(circuit: &Circuit, newton: &mut Newton) -> SimResult<(Solution,
         }
     }
     if let Some(events) = &mut newton.events {
-        events.settle(&solution.x).map_err(|node| mixed::restless(circuit, node))?;
         solution.drives.copy_from_slice(events.drives(0.0));
+        // Nothing is solved, so events act on what they find in these voltages.
+        let settled = events.settle(&conditions.at(&solution, false));
+        settled.map_err(|node| mixed::restless(circuit, node))?;
+        solution.drives.copy_from_slice(events.drives(0.0));
+        events.conclude(&conditions, &mut solution);
     }
     let charge = newton.evaluation.initial_charges(circuit, &conditions, &mut solution)?;
     Ok((solution, charge))
@@ -232,6 +237,8 @@ struct March<'a> {
     circuit: &'a Circuit,
     /// The longest step allowed.
     longest: f64,
+    /// Corners closer than this to the present step are one.
+    spacing: f64,
     newton: Newton,
     stepper: Stepper,
     history: History,
@@ -259,6 +266,9 @@ impl March<'_> {
         let events = self.newton.events.as_mut();
         let point = &self.solution;
         let wishes = self.listener.hear(self.circuit, events, &conditions, point, run.observer)?;
+        if wishes.turns && time > 0.0 {
+            self.stepper.turn();
+        }
         self.stepper.limit(wishes.longest_step);
         Ok(wishes.end)
     }
@@ -307,8 +317,8 @@ impl March<'_> {
         let time = self.stepper.time();
         let disturbance = events.next_corner(time + breakpoints.spacing_at(time));
         let proposal = self.stepper.propose(breakpoints, disturbance)?;
-        let spacing = breakpoints.spacing_at(proposal.time);
-        Ok(match events.advance(proposal.time, spacing) {
+        self.spacing = breakpoints.spacing_at(proposal.time);
+        Ok(match events.advance(proposal.time, self.spacing) {
             Some(corner) => self.stepper.interrupt(&proposal, corner),
             None => proposal,
         })
@@ -317,8 +327,9 @@ impl March<'_> {
     /// Whether `solution` causes an event whose effect falls inside the step, or
     /// the event side cannot follow it. Then a shorter step is planned.
     fn causes_event(&mut self, proposal: &Proposal, solution: &Solution) -> bool {
-        let events = self.newton.events.as_ref();
-        let end = events.and_then(|events| events.inspect(proposal.time, &solution.x));
+        let Some(events) = &self.newton.events else { return false };
+        let conditions = Conditions { time: proposal.time, ..Conditions::new(self.circuit, true) };
+        let end = events.inspect(&conditions.at(solution, false), self.spacing);
         // The shortest step stands in any case.
         end.is_some_and(|end| self.stepper.reject(end - self.stepper.time(), proposal.order))
     }
@@ -430,7 +441,10 @@ impl March<'_> {
         self.spare = Some(std::mem::replace(&mut self.solution, solution));
         let (mut turns, mut step) = (false, step);
         if let Some(events) = &mut self.newton.events {
-            turns = events.accept(proposal.time, &self.solution.x, proposal.corner);
+            let conditions =
+                Conditions { time: proposal.time, ..Conditions::new(self.circuit, true) };
+            let cx = conditions.at(&self.solution, false);
+            turns = events.accept(&cx, proposal.corner, self.spacing);
             step = step.min(events.longest_step());
         }
         let charge = &mut self.newton.evaluation.q;

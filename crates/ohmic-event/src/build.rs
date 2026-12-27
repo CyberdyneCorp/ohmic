@@ -183,9 +183,11 @@ struct Builder<'a> {
 impl Builder<'_> {
     /// Creates a value that the event side sets and that starts at `initial`.
     fn drive(&mut self, initial: f64) -> DriveSlot {
-        // The slots of a circuit count from zero, and nobody else takes any.
+        // Devices that remember something by themselves may have taken slots before.
+        let slot = self.layout.drive();
+        self.digital.drives.resize(slot.index(), 0.0);
         self.digital.drives.push(initial);
-        self.layout.drive()
+        slot
     }
 
     /// Adds a digital node that is `idle` without a driver.
@@ -248,8 +250,9 @@ impl Builder<'_> {
         let initial = &mut self.digital.drives;
         let how = (self.surroundings.options, self.surroundings.cancel);
         let (mut line, memories, notes) = telegraph::build(instance, self.layout, how, |layout| {
-            initial.push(0.0);
-            layout.drive()
+            let slot = layout.drive();
+            initial.resize(slot.index() + 1, 0.0);
+            slot
         })?;
         line.set_temperature(self.surroundings.options)?;
         self.lines.push(line);

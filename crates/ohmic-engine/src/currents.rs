@@ -126,6 +126,9 @@ impl<'a> Currents<'a> {
         }
         let states = self.solution.state.len();
         self.solution.state.copy_from_slice(&solution.state[..states]);
+        // The slots of devices that remember come first, in the same order.
+        let drives = self.solution.drives.len();
+        self.solution.drives.copy_from_slice(&solution.drives[..drives]);
     }
 
     fn read_charges(&mut self) {

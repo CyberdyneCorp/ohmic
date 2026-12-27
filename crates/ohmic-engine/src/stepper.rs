@@ -165,9 +165,7 @@ impl Stepper {
         self.time = proposal.time;
         self.step = next_step.max(self.limits.shortest);
         if proposal.corner {
-            self.state = State::Corner;
-            self.order = 1;
-            self.smooth_points = 1;
+            self.turn();
         } else {
             self.state = State::Smooth;
             self.order = next_order;
@@ -178,6 +176,13 @@ impl Stepper {
     /// Lets the next step be no longer than this.
     pub(crate) const fn limit(&mut self, longest: f64) {
         self.step = self.step.min(longest.max(self.limits.shortest));
+    }
+
+    /// Makes the last accepted point a corner.
+    pub(crate) const fn turn(&mut self) {
+        self.state = State::Corner;
+        self.order = 1;
+        self.smooth_points = 1;
     }
 
     /// Plans a shorter step from the same point. Returns false when the
