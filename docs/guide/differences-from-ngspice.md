@@ -71,6 +71,7 @@ These are errors that name the statement, unless noted.
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
 | `dtemp`, `tc1` and `tc2` on a resistor, capacitor or inductor whose value is an expression | Have no effect | Applied |
 | `m` on a capacitor whose value is an expression | Makes the current far too small | That of `m` capacitors |
+| An oscillator that nothing starts, such as a ring of equal inverters | Swings up from what its tolerances leave at the operating point | Can rest at the unstable operating point. Start it with `.ic`; the periods then agree |
 | `.ic` with `uic` at a capacitor given by an expression | The node starts at 0 V: the copy of its voltage that ngspice adds starts there | Starts from the given voltage |
 | `ddt(x)` in an expression | A difference that lags by about a step: that of a 1 V sine at 1 kHz was 59 V/s at the crest | The derivative at the time shown |
 | `ddt(x)` in `.ac` and the other small-signal analyses | 0 | `s x` |
@@ -171,6 +172,7 @@ These are errors that name the statement, unless noted.
 | `sidiode` with a limit of the current | The slope drops where the bend towards the limit begins, though the manual asks for a smooth one | The slope has no jump |
 | `sidiode` with `epsilon` and no `ilimit` | The current jumps at the end of the bend | No jump |
 | `sidiode` without `roff` | 1 ohm | `ron`, as the manual says |
+| `E` and `G` with `freq` | Straight lines of the real and the imaginary part between the rows, and the first and the last row outside | As in PSpice: straight lines of the decibels and the phase, and zero outside |
 | `xfer` with a Touchstone file | Takes all frequencies for hertz | Uses the unit that the file names |
 | `xfer` in `.tran` | Goes on with the gain of the operating point, with a message | Error |
 | `astate` in small-signal analyses | No output | The input |

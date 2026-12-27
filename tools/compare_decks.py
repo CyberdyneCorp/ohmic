@@ -110,10 +110,18 @@ def reach(xs, ys, width):
 
 def at(xs, ys, x):
     """The curve at `x`, on a straight line between its points."""
+    if len(xs) < 2:
+        return ys[0]
     k = min(max(bisect.bisect_left(xs, x), 1), len(xs) - 1)
     x0, x1 = xs[k - 1], xs[k]
     share = 1.0 if x1 <= x0 else min(max((x - x0) / (x1 - x0), 0.0), 1.0)
     return ys[k - 1] + (ys[k] - ys[k - 1]) * share
+
+
+def sweeps(xs, ys):
+    """The parts of a curve whose positions go up."""
+    starts = [0, *(k for k in range(1, len(xs)) if xs[k] < xs[k - 1]), len(xs)]
+    return [(xs[a:b], ys[a:b]) for a, b in zip(starts, starts[1:])]
 
 
 def difference(ours, theirs, shift):
@@ -122,12 +130,17 @@ def difference(ours, theirs, shift):
     size = max(map(abs, vs), default=0.0)
     if size == 0.0 or not ys:
         return max(map(abs, ys), default=0.0)
+    if len(vs) < len(us):
+        return max(abs(a - b) for a, b in zip(ys, vs)) / size
     if len(us) < 2 or len(ys) < 2:
         return abs(ys[-1] - vs[-1]) / size
     if any(b < a for curve in (xs, us) for a, b in zip(curve, curve[1:])):
-        # Several sweeps after another: only equal points can be compared.
-        same = len(xs) == len(us)
-        return max(abs(a - b) for a, b in zip(ys, vs)) / size if same else math.inf
+        # Several sweeps, one after another.
+        runs = list(zip(sweeps(xs, ys), sweeps(us, vs), strict=False))
+        matched = len(sweeps(xs, ys)) == len(sweeps(us, vs))
+        return max(max(abs(y - at(*theirs, x)) for x, y in zip(*ours) if x <= theirs[0][-1]) for ours, theirs in runs) / size if matched else math.inf
+    if shift == 0.0 and len(xs) == len(us) and any(a == b for a, b in zip(us, us[1:])):
+        return max(abs(a - b) for a, b in zip(ys, vs)) / size
     if isinstance(vs[0], complex) or isinstance(ys[0], complex) or shift == 0.0:
         return max(abs(y - at(us, vs, x)) for x, y in zip(xs, ys)) / size
     between = reach(us, vs, shift * (us[-1] - us[0]))
@@ -138,6 +151,16 @@ def difference(ours, theirs, shift):
         low, high = between(x)
         worst = max(worst, low - y, y - high)
     return worst / size
+
+
+def without_filling(ours, theirs):
+    """Cut what the programs add to the shorter vectors of a file."""
+    count = len(theirs)
+    if len(ours) != count or not ours[-1]:
+        return ours, theirs
+    while count > 1 and theirs[count - 1] == 0 and ours[count - 1] == ours[count - 2]:
+        count -= 1
+    return ours[:count], theirs[:count]
 
 
 def compare_plot(ours, theirs, shift):
@@ -153,8 +176,7 @@ def compare_plot(ours, theirs, shift):
             continue
         ours = our_columns[index]
         # ngspice fills short vectors up with zeros, and Ohmic with their last value.
-        if len(theirs) > 1 and not any(theirs[1:]) and all(value == ours[0] for value in ours):
-            ours, theirs = ours[:1], theirs[:1]
+        ours, theirs = without_filling(ours, theirs)
         # Below these sizes both programs show what their tolerances leave.
         floor = 1e-6 if not name.startswith("i(") and "#" not in name else 1e-11
         if max(map(abs, theirs), default=0.0) < floor and max(map(abs, ours), default=0.0) < floor:
