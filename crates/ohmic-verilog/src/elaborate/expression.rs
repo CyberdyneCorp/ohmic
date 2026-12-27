@@ -89,6 +89,10 @@ const fn class(operator: Binary) -> Class {
 impl Elaborator<'_> {
     /// The size that an expression has by itself.
     pub(super) fn size(&mut self, scope: ScopeId, expr: &Expr) -> Checked<Size> {
+        self.inside(expr.place, |this| this.size_inside(scope, expr))
+    }
+
+    fn size_inside(&mut self, scope: ScopeId, expr: &Expr) -> Checked<Size> {
         match &expr.kind {
             ExprKind::Number(Literal::Real(_)) => Ok(Size::REAL),
             ExprKind::Number(Literal::Vector { bits, signed, .. }) => {
@@ -282,6 +286,10 @@ impl Elaborator<'_> {
 
     /// Writes an expression with the size `to`, which is at least its own one.
     pub(super) fn lower(&mut self, scope: ScopeId, expr: &Expr, to: Size) -> Checked<ExprId> {
+        self.inside(expr.place, |this| this.lower_inside(scope, expr, to))
+    }
+
+    fn lower_inside(&mut self, scope: ScopeId, expr: &Expr, to: Size) -> Checked<ExprId> {
         let place = expr.place;
         if to.is_real {
             let message = "calculations with real numbers need constants";

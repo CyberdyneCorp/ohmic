@@ -395,6 +395,7 @@ impl<'a> Elaborator<'a> {
         let place = instance.name.place;
         self.count(1, place)?;
         let path = format!("{}.{}", self.scope(outer).path, instance.name.text);
+        self.count_text(path.len(), place)?;
         let scope = self.module_scope(module, path);
         self.enter(outer, &instance.name, Symbol::Block(scope, place))?;
         let ports = self.header(scope, module, &mut given);
@@ -508,7 +509,8 @@ impl<'a> Elaborator<'a> {
                 loop {
                     self.count(1, condition.place)?;
                     let name = self.block_name(scope, body);
-                    let inner = self.inner_scope(scope, &format!("{name}[{value}]"));
+                    let inner =
+                        self.inner_scope(scope, &format!("{name}[{value}]"), condition.place)?;
                     let bits = Bits::number(64, value.cast_unsigned()).resized(INTEGER, true);
                     self.enter(inner, variable, Symbol::Parameter(Value::Bits(bits, true)))?;
                     if self.is_stopped || !self.is_true(inner, condition)? {
@@ -554,7 +556,7 @@ impl<'a> Elaborator<'a> {
 
     fn block(&mut self, scope: ScopeId, block: &'a Block, place: Place) -> Checked<()> {
         let name = self.block_name(scope, block);
-        let inner = self.inner_scope(scope, &name);
+        let inner = self.inner_scope(scope, &name, place)?;
         if let Some(word) = &block.name {
             self.enter(scope, word, Symbol::Block(inner, word.place))?;
         }

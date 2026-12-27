@@ -21,9 +21,9 @@ use std::sync::Arc;
 use ohmic_base::CancelToken;
 use ohmic_veriloga::Place;
 
-use crate::bits::{Bit, Bits};
-use crate::design::{AssignId, Design, ExprId, Message, SignalId, SiteId, Term, Watch};
-use crate::limits::TEXT;
+use crate::bits::{Bit, Bits, limbs};
+use crate::design::{AssignId, Design, ExprId, Fill, Message, SignalId, SiteId, Term, Watch};
+use crate::limits::{TEXT, WAITING};
 use crate::operate::edges;
 use crate::tree::{Edge, Strength};
 use store::{Changed, Store};
@@ -79,6 +79,7 @@ struct Saved {
     line: String,
     notices: usize,
     is_over: bool,
+    waiting: usize,
 }
 
 /// Something that will happen.
@@ -101,6 +102,32 @@ struct Write {
     bits: Bits,
 }
 
+impl Event {
+    /// What it needs of the memory for events, see [`WAITING`].
+    fn weight(&self) -> usize {
+        match self {
+            Self::Write(write) => write.weight(),
+            _ => 1,
+        }
+    }
+}
+
+impl Write {
+    fn weight(&self) -> usize {
+        1 + limbs(self.bits.width())
+    }
+}
+
+/// Who gets to know that a signal has changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Told {
+    /// Nobody, while a constant is calculated.
+    Nobody,
+    /// Continuous assignments, before the processes have started.
+    Assignments,
+    All,
+}
+
 /// A process.
 #[derive(Clone, Copy, Debug)]
 struct Thread {
@@ -119,6 +146,8 @@ struct State {
     later: Vec<Write>,
     postponed: Vec<Arc<Message>>,
     future: BTreeMap<u64, Vec<Event>>,
+    /// The weight of all events in `future` and `later`.
+    waiting: usize,
     threads: Vec<Thread>,
     /// The assignments that are among the active events.
     queued: Vec<bool>,
@@ -127,8 +156,7 @@ struct State {
     line: String,
     /// Bytes written at this point of time.
     written: usize,
-    /// Whether processes do not get to know of changes, before they have started.
-    is_silent: bool,
+    told: Told,
     is_over: bool,
     fault: Option<(String, Place)>,
     work: u64,
@@ -138,18 +166,40 @@ struct State {
     cancel: CancelToken,
 }
 
-/// The value of an expression that depends on no signal.
-pub(crate) fn evaluate(design: &Design, id: ExprId, cancel: &CancelToken) -> Result<Bits, String> {
-    let mut state = State::new(cancel.clone());
-    if design.calls(id) {
-        state.store = Store::new(design);
-        state.is_silent = true;
-        state.set_up(design);
+/// Calculates constants while a design is written out. Functions need the signals of the design, so
+/// this follows as it grows.
+pub(crate) struct Evaluator {
+    state: State,
+    /// How many signals and steps of [`Design::setup`] are known.
+    signals: usize,
+    steps: u32,
+}
+
+impl Evaluator {
+    pub(crate) fn new(cancel: &CancelToken) -> Self {
+        let mut state = State::new(cancel.clone());
+        state.told = Told::Nobody;
+        Self { state, signals: 0, steps: 0 }
     }
-    let bits = state.eval(design, id);
-    match state.fault {
-        Some((message, _)) => Err(message),
-        None => Ok(bits),
+
+    /// The value of an expression that depends on no signal.
+    pub(crate) fn value(&mut self, design: &Design, id: ExprId) -> Result<Bits, String> {
+        if design.calls(id) {
+            self.state.store.extend(design, self.signals);
+            self.signals = design.signals.len();
+            self.state.set_up(design, self.steps);
+            self.steps = design.setup.next();
+            self.state.store.commit();
+        }
+        let bits = self.state.eval(design, id);
+        self.state.store.rollback();
+        self.state.start_work();
+        self.state.notices.clear();
+        self.state.line.clear();
+        match self.state.fault.take() {
+            Some((message, _)) => Err(message),
+            None => Ok(bits),
+        }
     }
 }
 
@@ -180,8 +230,8 @@ impl Machine {
         self.saved = None;
         state.store = Store::new(design);
         state.queued = vec![false; design.assigns.len()];
-        state.is_silent = true;
-        state.set_up(design);
+        state.told = Told::Assignments;
+        state.set_up(design, 0);
         state.set_inputs(design, inputs);
         state.delayed_nets(design);
         for index in 0..design.assigns.len() as u32 {
@@ -189,7 +239,7 @@ impl Machine {
         }
         state.settle(design);
         let first = state.first_changes(design);
-        state.is_silent = false;
+        state.told = Told::All;
         state.threads = vec![Thread { at: 0, waits_at: None }; design.processes.len()];
         for index in 0..design.processes.len() as u32 {
             state.run_process(design, index);
@@ -294,12 +344,13 @@ impl State {
             later: Vec::new(),
             postponed: Vec::new(),
             future: BTreeMap::new(),
+            waiting: 0,
             threads: Vec::new(),
             queued: Vec::new(),
             notices: Vec::new(),
             line: String::new(),
             written: 0,
-            is_silent: false,
+            told: Told::All,
             is_over: false,
             fault: None,
             work: 0,
@@ -317,6 +368,7 @@ impl State {
             line: self.line.clone(),
             notices: self.notices.len(),
             is_over: self.is_over,
+            waiting: self.waiting,
         }
     }
 
@@ -328,6 +380,7 @@ impl State {
         self.line = saved.line;
         self.notices.truncate(saved.notices);
         self.is_over = saved.is_over;
+        self.waiting = saved.waiting;
         self.fault = None;
     }
 
@@ -358,18 +411,27 @@ impl State {
         for event in self.future.remove(&tick).unwrap_or_default() {
             match event {
                 Event::Write(write) => self.later.push(write),
-                event => self.active.push_back(event),
+                event => {
+                    self.waiting -= event.weight();
+                    self.active.push_back(event);
+                }
             }
         }
     }
 
-    /// Lets an event happen after so many ticks.
-    fn schedule(&mut self, ticks: u64, event: Event) {
+    /// Lets an event happen after so many ticks. `place` is what asks for it.
+    fn schedule(&mut self, ticks: u64, event: Event, place: Place) {
         let Some(at) = self.now.checked_add(ticks) else { return };
-        match (ticks, event) {
-            (0, Event::Write(write)) => self.later.push(write),
-            (0, event) => self.inactive.push(event),
-            (_, event) => self.future.entry(at).or_default().push(event),
+        if ticks == 0 && !matches!(event, Event::Write(_)) {
+            return self.inactive.push(event);
+        }
+        if self.waiting + event.weight() > WAITING {
+            return self.fail("too many delayed assignments wait at the same time", place);
+        }
+        self.waiting += event.weight();
+        match event {
+            Event::Write(write) if ticks == 0 => self.later.push(write),
+            event => self.future.entry(at).or_default().push(event),
         }
     }
 
@@ -382,6 +444,7 @@ impl State {
                 self.active.extend(self.inactive.drain(..));
             } else if !self.later.is_empty() {
                 for write in std::mem::take(&mut self.later) {
+                    self.waiting -= write.weight();
                     self.write(design, write.signal, write.start, &write.bits);
                 }
             } else {
@@ -417,9 +480,15 @@ impl State {
             self.inactive.clear();
             self.later.clear();
             self.future.clear();
+            self.waiting = 0;
             self.queued.fill(false);
             self.flush_line();
         }
+        self.start_work();
+    }
+
+    /// Counts anew, for the next point of time.
+    const fn start_work(&mut self) {
         self.work = 0;
         self.written = 0;
         self.next_look = WORK_BETWEEN_LOOKS;
@@ -442,6 +511,11 @@ impl State {
         self.line.push_str(&text);
         if message.ends_line || self.line.len() > TEXT {
             self.notices.push(Notice::Text(std::mem::take(&mut self.line)));
+        } else if let Some(end) = self.line.rfind('\n') {
+            // `$write` ends its lines itself.
+            let rest = self.line.split_off(end + 1);
+            self.line.truncate(end);
+            self.notices.push(Notice::Text(std::mem::replace(&mut self.line, rest)));
         }
     }
 
@@ -454,17 +528,22 @@ impl State {
     /// Changes bits of a signal, and tells everybody who waits for that.
     fn write(&mut self, design: &Design, signal: SignalId, start: u32, bits: &Bits) {
         let changed = self.store.write(design.signal(signal), start, bits);
-        if !changed.is_empty() && !design.signal(signal).watches.is_empty() {
+        if self.told != Told::Nobody
+            && !changed.is_empty()
+            && !design.signal(signal).watches.is_empty()
+        {
             self.notify(design, signal, &changed, true);
         }
     }
 
     /// `has_edges` says whether the change can be a rising or falling edge.
     fn notify(&mut self, design: &Design, signal: SignalId, changed: &Changed, has_edges: bool) {
-        for watch in &design.signal(signal).watches {
+        let watches = &design.signal(signal).watches;
+        self.work += watches.len() as u64;
+        for watch in watches {
             match *watch {
                 Watch::Assign(id) => self.queue_assign(id),
-                Watch::Site(..) if self.is_silent => {}
+                Watch::Site(..) if self.told != Told::All => {}
                 Watch::Site(id, term) => {
                     let site = &design.sites[id.index()];
                     let is_hit = match site.terms[term as usize] {
@@ -497,12 +576,13 @@ impl State {
     }
 
     /// The signals that have a value before the processes start. For them this looks like a change
-    /// from `x`.
+    /// from `x`. Named events have none, and have not happened yet.
     fn first_changes(&self, design: &Design) -> Vec<(SignalId, Changed)> {
         let ids = (0..design.signals.len() as u32).map(SignalId);
         let watched = ids.filter(|id| {
-            let watches = &design.signal(*id).watches;
-            watches.iter().any(|watch| matches!(watch, Watch::Site(..)))
+            let signal = design.signal(*id);
+            let is_event = signal.net.is_none() && signal.fill == Fill::Zero;
+            !is_event && signal.watches.iter().any(|watch| matches!(watch, Watch::Site(..)))
         });
         watched
             .filter_map(|id| {

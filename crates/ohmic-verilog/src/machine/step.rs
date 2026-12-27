@@ -51,9 +51,9 @@ impl State {
         }
     }
 
-    /// Gives variables the values of their declarations.
-    pub(super) fn set_up(&mut self, design: &Design) {
-        for at in 0..design.setup.ops.len() as u32 {
+    /// Gives variables the values of their declarations, from step `first` on.
+    pub(super) fn set_up(&mut self, design: &Design, first: u32) {
+        for at in first..design.setup.next() {
             self.step(design, &design.setup, at, None);
         }
     }
@@ -71,7 +71,7 @@ impl State {
                 let value = self.eval(design, *value);
                 let ticks = delay.map_or(0, |delay| self.ticks(design, delay));
                 self.each_part(design, target, &value, |state, write| {
-                    state.schedule(ticks, Event::Write(write));
+                    state.schedule(ticks, Event::Write(write), place);
                 });
             }
             Op::Jump(to) => return Flow::Goto(*to),
@@ -84,7 +84,7 @@ impl State {
             Op::Wait(delay) => {
                 let ticks = self.ticks(design, *delay);
                 let Some(process) = process else { return Flow::End };
-                self.schedule(ticks, Event::Resume(process));
+                self.schedule(ticks, Event::Resume(process), place);
                 return Flow::Pause;
             }
             Op::Await(site) => return Flow::Await(*site),

@@ -83,7 +83,9 @@ simpler, but costs too much with a memory.
 A file may come from a stranger, so sizes are counted while the module is written out, and work
 while it runs. A loop without delay ends with an error that names its place. A token for
 cancellation is looked at in both phases. Expressions and calls have a greatest depth, because both
-use the stack: a function can call itself about 70 deep.
+use the stack: a function can call itself about 70 deep. While a module is written out, one counter
+of levels runs through statements, expressions and the routines that they use, for the same reason.
+Events that wait for a later time have a bound of their own.
 
 The bits and parts are counted over all modules of a netlist, since a file with one large memory
 could be placed many times. What `$readmemh` reads counts with the files that models read again.

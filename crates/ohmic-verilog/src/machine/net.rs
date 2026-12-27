@@ -25,7 +25,7 @@ impl State {
         let present = self.driven(design, id, value.width());
         if present != value {
             let ticks = self.delay_between(design, delays, &present, &value);
-            self.schedule(ticks, Event::Drive(id, number));
+            self.schedule(ticks, Event::Drive(id, number), assign.place);
         }
     }
 

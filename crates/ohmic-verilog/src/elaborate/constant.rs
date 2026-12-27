@@ -5,9 +5,8 @@ use ohmic_veriloga::{Place, Problem, code};
 use super::Elaborator;
 use super::scope::{Extent, ScopeId, Symbol};
 use crate::bits::Bits;
-use crate::design::{Delay, Delays, ExprId};
+use crate::design::{Delay, Delays, Design, ExprId};
 use crate::limits::WIDEST;
-use crate::machine::evaluate;
 use crate::problem::Checked;
 use crate::tree::{Binary, Expr, ExprKind, Range, Unary};
 
@@ -21,7 +20,7 @@ pub(crate) enum Value {
 
 impl Elaborator<'_> {
     /// The value of a node, which must not depend on a signal.
-    pub(super) fn value_of(&self, id: ExprId, place: Place) -> Checked<Bits> {
+    pub(super) fn value_of(&mut self, id: ExprId, place: Place) -> Checked<Bits> {
         if let Some(bits) = self.known(id) {
             return Ok(bits.clone());
         }
@@ -29,19 +28,26 @@ impl Elaborator<'_> {
             let message = "this must be constant, and depends on a signal";
             return Err(Problem::error(code::BAD_CONSTANT, place, message).into());
         }
-        evaluate(&self.design, id, self.around.cancel)
+        self.evaluator
+            .value(&self.design, id)
             .map_err(|message| Problem::error(code::TOO_LARGE, place, message).into())
+    }
+
+    /// The value of an index, unless a signal or the time decides it.
+    pub(super) fn fixed_index(&mut self, id: ExprId, place: Place) -> Checked<Option<Bits>> {
+        if self.design.reads_nothing(id) { self.value_of(id, place).map(Some) } else { Ok(None) }
     }
 
     /// The value of an expression, and whether it has a sign.
     pub(super) fn constant_bits(&mut self, scope: ScopeId, expr: &Expr) -> Checked<(Bits, bool)> {
-        let before = (self.design.exprs.len(), self.design.functions.len());
+        let others = |design: &Design| (design.functions.len(), design.setup.next());
+        let (count, before) = (self.design.exprs.len(), others(&self.design));
         let id = self.alone(scope, expr)?;
         let signed = self.design.expr(id).signed;
         let bits = self.value_of(id, expr.place)?;
-        // Nothing refers to these nodes, unless a function was written out on the way.
-        if self.design.functions.len() == before.1 {
-            self.design.exprs.truncate(before.0);
+        // Nothing refers to these nodes, unless a function or an initial value came up on the way.
+        if others(&self.design) == before {
+            self.design.exprs.truncate(count);
         }
         Ok((bits, signed))
     }

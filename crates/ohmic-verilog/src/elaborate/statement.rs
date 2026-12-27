@@ -6,8 +6,8 @@ use super::scope::{Role, ScopeId, Symbol};
 use super::{Elaborator, Leave, Routine};
 use crate::bits::Bits;
 use crate::design::{
-    Case, Code, Delay, Design, Element, ExprId, Fill, Location, Node, Op, Piece, Shown, SignalId,
-    Site, SiteId, Target, Term, Watch,
+    Case, Code, Design, Element, ExprId, Fill, Location, Node, Op, SignalId, Site, SiteId, Target,
+    Term, Watch,
 };
 use crate::problem::Checked;
 use crate::tree::{
@@ -22,6 +22,10 @@ impl Elaborator<'_> {
     }
 
     pub(super) fn statement(&mut self, scope: ScopeId, statement: &Statement) -> Checked<()> {
+        self.inside(statement.place, |this| this.statement_inside(scope, statement))
+    }
+
+    fn statement_inside(&mut self, scope: ScopeId, statement: &Statement) -> Checked<()> {
         let place = statement.place;
         match &statement.kind {
             StatementKind::Empty => Ok(()),
@@ -33,7 +37,7 @@ impl Elaborator<'_> {
                     // The second use of the task around it.
                     Some(Symbol::Block(inner, place)) if *place == name.place => *inner,
                     _ => {
-                        let inner = self.inner_scope(scope, &name.text);
+                        let inner = self.inner_scope(scope, &name.text, place)?;
                         self.enter(scope, name, Symbol::Block(inner, name.place))?;
                         self.local_variables(inner, declarations, false)?;
                         inner
@@ -355,7 +359,7 @@ impl Elaborator<'_> {
         self.statement(scope, body)?;
         let mut reads = Vec::new();
         for op in &self.code.ops[start..] {
-            self.design.reads_of_op(op, &mut reads);
+            op.for_each_expr(|id| self.design.reads(id, &mut reads));
         }
         reads.sort_unstable();
         reads.dedup();
@@ -400,68 +404,12 @@ fn whole(signal: SignalId, width: u32) -> Target {
 }
 
 impl Design {
-    /// Everything that a step reads.
-    fn reads_of_op(&self, op: &Op, found: &mut Vec<SignalId>) {
-        let of_delay = |delay: &Delay, found: &mut Vec<_>| {
-            if let Delay::Scaled(id, _) = delay {
-                self.reads(*id, found);
-            }
-        };
-        match op {
-            Op::Assign(target, value) => {
-                self.reads(*value, found);
-                target.parts.iter().for_each(|part| self.reads_of_place(part, found));
-            }
-            Op::Later(target, value, delay) => {
-                self.reads(*value, found);
-                target.parts.iter().for_each(|part| self.reads_of_place(part, found));
-                delay.iter().for_each(|delay| of_delay(delay, found));
-            }
-            Op::Unless(condition, _) => self.reads(*condition, found),
-            Op::Case(case) => {
-                self.reads(case.subject, found);
-                case.items.iter().for_each(|(label, _)| self.reads(*label, found));
-            }
-            Op::Wait(delay) => of_delay(delay, found),
-            Op::Display(message) => {
-                for piece in &message.pieces {
-                    if let Piece::Value(Shown::Vector(id), _) = piece {
-                        self.reads(*id, found);
-                    }
-                }
-            }
-            Op::Jump(_) | Op::Await(_) | Op::Trigger(_) | Op::Finish | Op::Load(_) | Op::End => {}
-        }
-    }
-
     /// The height of the highest expression in a piece of code.
     pub(super) fn height_of_code(&self, code: &Code) -> u32 {
-        let height = |id: &ExprId| self.expr(*id).height;
-        let of_target = |target: &Target| {
-            let of_part = |part: &Location| {
-                let select = part.select.iter().map(|(index, _)| height(index));
-                let elements = part.elements.iter().map(|element| height(&element.index));
-                select.chain(elements).max().unwrap_or(0)
-            };
-            target.parts.iter().map(of_part).max().unwrap_or(0)
-        };
-        let highest = code.ops.iter().map(|op| match op {
-            Op::Assign(target, value) => height(value).max(of_target(target)),
-            Op::Unless(condition, _) => height(condition),
-            Op::Case(case) => {
-                let labels = case.items.iter().map(|(label, _)| height(label)).max();
-                height(&case.subject).max(labels.unwrap_or(0))
-            }
-            Op::Display(message) => {
-                let values = message.pieces.iter().filter_map(|piece| match piece {
-                    Piece::Value(Shown::Vector(id), _) => Some(height(id)),
-                    _ => None,
-                });
-                values.max().unwrap_or(1)
-            }
-            // The others do not stand in functions.
-            _ => 1,
-        });
-        highest.max().unwrap_or(1)
+        let mut highest = 1;
+        for op in &code.ops {
+            op.for_each_expr(|id| highest = highest.max(self.expr(id).height));
+        }
+        highest
     }
 }

@@ -135,15 +135,19 @@ fn decimal_width(width: u32, signed: bool) -> usize {
 fn characters(bits: &Bits, format: Format) -> String {
     let count = bits.width().div_ceil(8);
     let codes = (0..count).rev().map(|at| bits.extract(at * 8, 8).to_u64().unwrap_or(0) as u8);
-    let mut text = String::new();
+    let mut bytes = Vec::new();
     for code in codes {
         match code {
-            0 if !text.trim_start().is_empty() => text.push(' '),
-            0 if format.width != Some(0) => text.push(' '),
+            0 if !bytes.trim_ascii_start().is_empty() || format.width != Some(0) => {
+                bytes.push(b' ')
+            }
             0 => {}
-            code => text.push(char::from(code)),
+            code => bytes.push(code),
         }
     }
+    // The texts of the source are in UTF-8. Other bytes stand for one character each.
+    let text = String::from_utf8(bytes)
+        .unwrap_or_else(|other| other.as_bytes().iter().copied().map(char::from).collect());
     pad(&text, format.width.unwrap_or(0), format, ' ')
 }
 

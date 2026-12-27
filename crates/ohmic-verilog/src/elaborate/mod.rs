@@ -25,7 +25,8 @@ use ohmic_veriloga::{Place, Problem, SourceFiles, code};
 
 use crate::bits::Bits;
 use crate::design::{Code, Design, Expr, ExprId, Fill, Node, SignalId};
-use crate::limits::Limits;
+use crate::limits::{LEVELS, Limits};
+use crate::machine::Evaluator;
 use crate::problem::Checked;
 use crate::tree::{Module, NetKind};
 use scope::Scope;
@@ -70,6 +71,8 @@ pub(crate) fn elaborate(
         parts: 0,
         bits: 0,
         depth: 0,
+        level: 0,
+        evaluator: Evaluator::new(around.cancel),
         exponent: module::finest(around.modules, index),
         code: Code::default(),
         blocks: Vec::new(),
@@ -114,6 +117,9 @@ struct Elaborator<'a> {
     bits: usize,
     /// How many instances, tasks and functions lie around the present place.
     depth: usize,
+    /// How many statements and expressions lie around it, those that use the present function too.
+    level: usize,
+    evaluator: Evaluator,
     /// The precision of time, as a power of ten.
     exponent: i32,
     /// The steps of the present process.
@@ -170,6 +176,12 @@ impl Elaborator<'_> {
         Err(Problem::error(code::TOO_LARGE, place, message).into())
     }
 
+    /// Counts a text that the design keeps, or a name in the hierarchy. The source has it once, but
+    /// what is generated may have it many times.
+    fn count_text(&mut self, length: usize, place: Place) -> Checked<()> {
+        self.count(length / 64, place)
+    }
+
     /// Adds a signal of `width` bits.
     fn signal(
         &mut self,
@@ -203,6 +215,8 @@ impl Elaborator<'_> {
 
     fn constant(&mut self, bits: Bits, signed: bool, place: Place) -> Checked<ExprId> {
         let width = bits.width();
+        // A wide one takes as much memory as several other parts.
+        self.count(width as usize / 256, place)?;
         self.node(Node::Constant(bits), width, signed, place)
     }
 
@@ -211,6 +225,23 @@ impl Elaborator<'_> {
             Node::Constant(bits) => Some(bits),
             _ => None,
         }
+    }
+
+    /// Runs `work` for a statement or expression inside the present one.
+    fn inside<T>(
+        &mut self,
+        place: Place,
+        work: impl FnOnce(&mut Self) -> Checked<T>,
+    ) -> Checked<T> {
+        if self.level >= LEVELS {
+            let message = "statements, expressions and the functions and tasks in them lie too deep in \
+                           each other";
+            return Err(Problem::error(code::TOO_LARGE, place, message).into());
+        }
+        self.level += 1;
+        let result = work(self);
+        self.level -= 1;
+        result
     }
 
     /// Runs `work` one level deeper in the hierarchy.

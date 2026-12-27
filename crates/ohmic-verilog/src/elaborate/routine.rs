@@ -34,7 +34,8 @@ impl Elaborator<'_> {
 
     fn write_function(&mut self, home: ScopeId, routine: &Arc<Routine>) -> Checked<FunctionId> {
         let place = routine.name.place;
-        let scope = self.inner_scope(home, &routine.name.text);
+        let first = self.design.signals.len() as u32;
+        let scope = self.inner_scope(home, &routine.name.text, place)?;
         let formals = self.formals(scope, routine)?;
         if formals.iter().any(|(direction, _)| *direction != Direction::Input) || formals.is_empty()
         {
@@ -54,6 +55,7 @@ impl Elaborator<'_> {
             locals: None,
             code,
             height: CALL,
+            varies: true,
         });
         let id = FunctionId(self.design.functions.len() as u32 - 1);
         // The body may call the function itself.
@@ -68,9 +70,15 @@ impl Elaborator<'_> {
         let body = std::mem::replace(&mut self.code, outer.0);
         (self.blocks, self.routine) = (outer.1, outer.2);
         written?;
+        let mut varies = false;
+        for op in &body.ops {
+            let inside = Some((id, first));
+            op.for_each_expr(|expr| varies = varies || self.design.varies(expr, inside));
+        }
+        let height = self.design.height_of_code(&body) + CALL;
         let function = &mut self.design.functions[id.index()];
         function.locals = routine.is_automatic.then(|| std::mem::take(&mut self.locals));
-        self.design.functions[id.index()].height = self.design.height_of_code(&body) + CALL;
+        (function.height, function.varies) = (height, varies);
         self.design.codes[code.index()] = body;
         Ok(id)
     }
@@ -205,7 +213,7 @@ impl Elaborator<'_> {
         let scope = match shared {
             Some(scope) => scope,
             None => {
-                let scope = self.inner_scope(home, &routine.name.text);
+                let scope = self.inner_scope(home, &routine.name.text, routine.name.place)?;
                 self.formals(scope, routine)?;
                 self.local_variables(scope, &routine.declarations, routine.is_automatic)?;
                 scope

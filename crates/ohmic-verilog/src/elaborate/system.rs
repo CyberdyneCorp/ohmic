@@ -98,6 +98,7 @@ impl Elaborator<'_> {
         pieces: &mut Vec<Piece>,
     ) -> Checked<()> {
         let mut parts = text.split('%');
+        self.count_text(text.len(), place)?;
         pieces.push(Piece::Text(parts.next().unwrap_or_default().to_owned()));
         while let Some(part) = parts.next() {
             if part.is_empty()
@@ -114,6 +115,7 @@ impl Elaborator<'_> {
                     .into());
             };
             if letter == 'm' {
+                self.count_text(self.scope(scope).path.len(), place)?;
                 pieces.push(Piece::Text(format!("{}{rest}", self.scope(scope).path)));
                 continue;
             }
@@ -181,14 +183,15 @@ impl Elaborator<'_> {
             }
         }
         let text = self.read_file(name, file.place)?;
-        let words = words(&text, base, view.width()).map_err(|message| {
-            let message = format!("the file `{name}`: {message}");
-            Problem::error(code::BAD_INCLUDE, file.place, message)
-        })?;
-        self.count(words.len(), task.place)?;
         let mut address = ends[0];
         let mut found = Vec::new();
-        for word in words {
+        let text = without_comments(&text);
+        for word in words(&text, base, view.width()) {
+            let word = word.map_err(|message| {
+                let message = format!("the file `{name}`: {message}");
+                Problem::error(code::BAD_INCLUDE, file.place, message)
+            })?;
+            self.count(1 + view.width() as usize / 256, task.place)?;
             match word {
                 Entry::Address(next) => address = next,
                 Entry::Word(bits) => {
@@ -264,20 +267,18 @@ enum Entry {
     Word(Bits),
 }
 
-/// Reads the words of a memory file: numbers, addresses after `@`, and comments.
-fn words(text: &str, base: char, width: u32) -> Result<Vec<Entry>, String> {
-    let text = without_comments(text);
-    text.split_ascii_whitespace()
-        .map(|word| match word.strip_prefix('@') {
-            Some(address) => i64::from_str_radix(&address.replace('_', ""), 16)
-                .map(Entry::Address)
-                .map_err(|_| format!("`{word}` is not an address")),
-            None => match parse(&format!("{width}'{base}{word}")) {
-                Ok(Literal::Vector { bits, .. }) => Ok(Entry::Word(bits)),
-                _ => Err(format!("`{word}` is not a number")),
-            },
-        })
-        .collect()
+/// Reads the words of a memory file without its comments: numbers, and addresses after `@`.
+fn words(text: &str, base: char, width: u32) -> impl Iterator<Item = Result<Entry, String>> + '_ {
+    let read = move |word: &str| match word.strip_prefix('@') {
+        Some(address) => i64::from_str_radix(&address.replace('_', ""), 16)
+            .map(Entry::Address)
+            .map_err(|_| format!("`{word}` is not an address")),
+        None => match parse(&format!("{width}'{base}{word}")) {
+            Ok(Literal::Vector { bits, .. }) => Ok(Entry::Word(bits)),
+            _ => Err(format!("`{word}` is not a number")),
+        },
+    };
+    text.split_ascii_whitespace().map(read)
 }
 
 fn without_comments(text: &str) -> String {
@@ -318,11 +319,14 @@ mod tests {
     #[test]
     fn files_have_words_addresses_and_comments() {
         let text = "// first\n0f x_1 /* two\nlines */ @10 3";
-        let list = words(text, 'h', 8).unwrap();
+        let read = |text: &str, base| {
+            words(&without_comments(text), base, 8).collect::<Result<Vec<Entry>, String>>()
+        };
+        let list = read(text, 'h').unwrap();
         assert_eq!(list.len(), 4);
         assert!(matches!(list[2], Entry::Address(16)));
         assert!(matches!(&list[0], Entry::Word(bits) if bits.to_u64() == Some(15)));
-        assert!(words("0g", 'h', 8).is_err());
-        assert!(words("2", 'b', 8).is_err());
+        assert!(read("0g", 'h').is_err());
+        assert!(read("2", 'b').is_err());
     }
 }

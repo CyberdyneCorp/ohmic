@@ -58,19 +58,21 @@ const fn filling(fill: Fill) -> Limb {
 
 impl Store {
     pub(super) fn new(design: &Design) -> Self {
-        let mut store = Self {
-            limbs: vec![Limb::ZERO; design.limbs],
-            kept_in: vec![0; design.limbs],
-            period: 1,
-            kept: Vec::new(),
-        };
-        for signal in &design.signals {
-            let start = signal.limb as usize;
-            store.limbs[start..start + limbs(signal.width)].fill(filling(signal.fill));
-            store.limbs[start + limbs(signal.width) - 1] =
+        let mut store = Self { period: 1, ..Self::default() };
+        store.extend(design, 0);
+        store
+    }
+
+    /// Makes room for the signals from number `first` on, which are new.
+    pub(super) fn extend(&mut self, design: &Design, first: usize) {
+        self.limbs.resize(design.limbs, Limb::ZERO);
+        self.kept_in.resize(design.limbs, 0);
+        for signal in &design.signals[first..] {
+            let (start, count) = (signal.limb as usize, limbs(signal.width));
+            self.limbs[start..start + count].fill(filling(signal.fill));
+            self.limbs[start + count - 1] =
                 filling(signal.fill).masked(low_mask((signal.width - 1) % LIMB + 1));
         }
-        store
     }
 
     fn set(&mut self, at: usize, limb: Limb) {

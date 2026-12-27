@@ -88,7 +88,7 @@ impl Elaborator<'_> {
         let shift = if falls { -extent.right - below } else { extent.right - below };
         let id = self.alone(scope, index)?;
         let signed = self.design.expr(id).signed;
-        if let Some(value) = self.known(id).and_then(|bits| bits.to_i64(signed))
+        if let Some(value) = self.fixed_index(id, index.place)?.and_then(|bits| bits.to_i64(signed))
             && value.unsigned_abs() < 1 << 40
         {
             let shift = if falls { shift + value } else { shift - value };
@@ -136,7 +136,8 @@ impl Elaborator<'_> {
                 stride: stride as u32 * vector,
             };
             let signed = self.design.expr(id).signed;
-            let known = self.known(id).and_then(|bits| element.place(bits, signed));
+            let known = self.fixed_index(id, index.place)?;
+            let known = known.and_then(|bits| element.place(&bits, signed));
             match known {
                 Some(offset) => location.start += offset,
                 None => location.elements.push(element),

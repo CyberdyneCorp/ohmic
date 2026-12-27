@@ -102,6 +102,12 @@ impl Location {
         (self.elements.is_empty() && self.select.is_none() && is_inside)
             .then(|| self.start + self.shift as u32)
     }
+
+    /// Goes through the expressions that decide which bits it means.
+    fn for_each_index(&self, visit: &mut impl FnMut(ExprId)) {
+        self.elements.iter().for_each(|element| visit(element.index));
+        self.select.iter().for_each(|(index, _)| visit(*index));
+    }
 }
 
 /// Where an assignment writes: the highest part first.
@@ -272,6 +278,8 @@ pub(crate) struct Function {
     pub(crate) code: CodeId,
     /// How deep its expressions are.
     pub(crate) height: u32,
+    /// Whether more than its arguments may decide its result: a signal outside, or the time.
+    pub(crate) varies: bool,
 }
 
 /// The words that `$readmemh` puts into an array.
@@ -401,15 +409,23 @@ impl Design {
 
     /// Whether an expression is the same at all times.
     pub(crate) fn reads_nothing(&self, id: ExprId) -> bool {
-        let mut found = Vec::new();
-        self.reads(id, &mut found);
-        found.is_empty() && !self.reads_time(id)
+        !self.varies(id, None)
     }
 
-    fn reads_time(&self, id: ExprId) -> bool {
+    /// Whether the value of an expression can change. In a function, its own signals and calls of
+    /// itself do not count: these are the signals from a number on.
+    pub(crate) fn varies(&self, id: ExprId, inside: Option<(FunctionId, u32)>) -> bool {
+        let is_outside = |signal: SignalId| inside.is_none_or(|(_, first)| signal.0 < first);
         let node = &self.expr(id).node;
-        let mut found = matches!(node, Node::Time(_));
-        for_each_operand(node, |operand| found |= self.reads_time(operand));
+        let mut found = match node {
+            Node::Time(_) => true,
+            Node::Signal(signal) => is_outside(*signal),
+            Node::Read(location) => is_outside(location.signal),
+            Node::Call(function, _) if inside.is_some_and(|(own, _)| own == *function) => false,
+            Node::Call(function, _) => self.functions[function.index()].varies,
+            _ => false,
+        };
+        for_each_operand(node, |operand| found = found || self.varies(operand, inside));
         found
     }
 
@@ -426,14 +442,6 @@ impl Design {
         let mut height = 0;
         for_each_operand(node, |operand| height = height.max(self.expr(operand).height));
         height + 1
-    }
-
-    /// The signals that decide which bits a location means.
-    pub(crate) fn reads_of_place(&self, location: &Location, found: &mut Vec<SignalId>) {
-        location.elements.iter().for_each(|element| self.reads(element.index, found));
-        if let Some((index, _)) = location.select {
-            self.reads(index, found);
-        }
     }
 
     /// The name of the module.
@@ -474,14 +482,41 @@ impl Design {
     }
 }
 
+impl Op {
+    /// Goes through the expressions of a step.
+    pub(crate) fn for_each_expr(&self, mut visit: impl FnMut(ExprId)) {
+        match self {
+            Self::Assign(target, value) | Self::Later(target, value, _) => {
+                visit(*value);
+                target.parts.iter().for_each(|part| part.for_each_index(&mut visit));
+                if let Self::Later(_, _, Some(Delay::Scaled(delay, _))) = self {
+                    visit(*delay);
+                }
+            }
+            Self::Unless(condition, _) => visit(*condition),
+            Self::Case(case) => {
+                visit(case.subject);
+                case.items.iter().for_each(|(label, _)| visit(*label));
+            }
+            Self::Wait(Delay::Scaled(delay, _)) => visit(*delay),
+            Self::Display(message) => {
+                for piece in &message.pieces {
+                    if let Piece::Value(Shown::Vector(id), _) = piece {
+                        visit(*id);
+                    }
+                }
+            }
+            Self::Jump(_) | Self::Wait(_) | Self::Await(_) | Self::Trigger(_) => {}
+            Self::Finish | Self::Load(_) | Self::End => {}
+        }
+    }
+}
+
 /// Goes through the operands of a node.
 fn for_each_operand(node: &Node, mut visit: impl FnMut(ExprId)) {
     match node {
         Node::Constant(_) | Node::Time(_) | Node::Signal(_) => {}
-        Node::Read(location) => {
-            location.elements.iter().for_each(|element| visit(element.index));
-            location.select.iter().for_each(|(index, _)| visit(*index));
-        }
+        Node::Read(location) => location.for_each_index(&mut visit),
         Node::Unary(_, value) | Node::Repeat(value, _) | Node::Resize(value, _) => visit(*value),
         Node::Binary(_, a, b, _) => [a, b].into_iter().for_each(|id| visit(*id)),
         Node::Conditional(all) => all.iter().for_each(|id| visit(*id)),

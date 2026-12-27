@@ -187,6 +187,31 @@ fn models_without_an_end_are_stopped() {
     fails(items("initial forever $display(\"%h\", 4000'b0);"), "fault 3", "text");
     let constant = "function f(input a); while (1) f = a; endfunction localparam P = f(1);";
     fails(items(constant), "VA005 3", "rest");
+    // Those that wait for a signal are work as well, though they do nothing.
+    let many = "genvar g; for (g = 0; g < 1000; g = g + 1) always @(r) ; \
+                initial begin r = 0; repeat (2000) r = ~r; end";
+    fails(items(many), "fault 3", "does not come to rest");
+}
+
+#[test]
+fn what_waits_for_a_later_time_is_bounded() {
+    let text = "reg [65535:0] q; initial repeat (2000) q <= #1000 0;";
+    fails(items(text), "fault 3", "wait at the same time");
+    let text = "reg [65535:0] q; initial repeat (2000) q <= 0;";
+    fails(items(text), "fault 3", "wait at the same time");
+    // What has happened waits no longer.
+    let text = "reg [65535:0] q; initial repeat (500) begin repeat (10) q <= #1 0; #2; end";
+    assert_eq!(items(text), Ok(String::new()));
+}
+
+#[test]
+fn constants_beside_a_large_memory_take_no_time() {
+    let start = std::time::Instant::now();
+    let text = "reg [31:0] m [0:4194303]; genvar g; function integer f(input integer a); f = a; endfunction\n\
+                for (g = 0; g < 1000; g = g + 1) begin localparam P = f(g); end";
+    let text = format!("module m;\n{text}\nendmodule");
+    assert_eq!(run_with(&text, Limits::default(), &NoFiles), Ok(String::new()));
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
 }
 
 #[test]
@@ -203,6 +228,22 @@ fn modules_that_are_too_large_are_refused() {
     ] {
         fails(items(text), "VA005", part);
     }
+    let long = "n".repeat(64_000);
+    let names = format!("genvar g; for (g = 0; g < 3000; g = g + 1) begin : {long} reg a; end");
+    fails(items(&names), "VA005 3", "beyond");
+    let wide = "genvar g; for (g = 0; g < 2000; g = g + 1) assign w = ^{65536{1'b1}};";
+    fails(items(wide), "VA005 3", "beyond");
+    // Functions that call each other lie deeper than any of them alone.
+    let chain = |count: usize| {
+        let functions = (1..=count).map(|at| {
+            let (sum, below) = (" + a".repeat(200), at - 1);
+            format!("function f{at}(input a); f{at} = f{below}(a){sum}; endfunction\n")
+        });
+        let functions: String = functions.collect();
+        format!("function f0(input a); f0 = a; endfunction\n{functions}initial r = f{count}(1);")
+    };
+    assert_eq!(items(&chain(3)), Ok(String::new()));
+    fails(items(&chain(20)), "VA005", "too deep in each other");
     // Two copies of a task in each make a million.
     let mut text = "task t0; r = 1; endtask\n".to_owned();
     for level in 1..30 {
@@ -265,6 +306,20 @@ fn a_memory_is_read_from_a_file() {
     fails(read("bad.hex", "", "$readmemh"), "VA003", "`hello` is not a number");
     fails(read("none.hex", "", "$readmemh"), "VA003", "no file");
     fails(read("rom.hex", ", 0, 3", "$readmemh"), "VA003", "address 4");
+}
+
+#[test]
+fn wide_words_of_a_file_count() {
+    let files = Files(&[("wide.hex", "0 1 2 3 4 5 6 7 8 9 a b c d e f")]);
+    let limits = Limits { parts: 10_000, ..Limits::default() };
+    let load = |count: usize| {
+        let load = "$readmemh(\"wide.hex\", m); ".repeat(count);
+        let text =
+            format!("module m;\nreg [65535:0] m [0:15];\ninitial begin {load} end\nendmodule");
+        run_with(&text, limits, &files)
+    };
+    assert_eq!(load(2), Ok(String::new()));
+    fails(load(5), "VA005 3", "beyond");
 }
 
 #[test]

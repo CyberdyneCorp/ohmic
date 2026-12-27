@@ -33,3 +33,9 @@ pub(crate) const HIERARCHY: usize = 50;
 pub(crate) const CALL_HEIGHT: u32 = 1200;
 /// Bytes of texts that a module may write at one point of time.
 pub(crate) const TEXT: usize = 1 << 20;
+/// How much may wait for a later time in one instance: events, and as much again for each 64 bits of
+/// the values that they bring.
+pub(crate) const WAITING: usize = 1 << 20;
+/// How deep statements, expressions and the functions and tasks that they use may lie in each other,
+/// all together. This bounds the stack of the compiler.
+pub(crate) const LEVELS: usize = 700;

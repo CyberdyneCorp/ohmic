@@ -98,7 +98,13 @@ impl Elaborator<'_> {
     }
 
     /// Adds a scope inside `parent`.
-    pub(super) fn inner_scope(&mut self, parent: ScopeId, name: &str) -> ScopeId {
+    pub(super) fn inner_scope(
+        &mut self,
+        parent: ScopeId,
+        name: &str,
+        place: Place,
+    ) -> Checked<ScopeId> {
+        self.count_text(self.scope(parent).path.len() + name.len(), place)?;
         let around = self.scope(parent);
         let scope = Scope {
             parent: Some(parent),
@@ -110,7 +116,7 @@ impl Elaborator<'_> {
             generated: 0,
         };
         self.scopes.push(scope);
-        ScopeId(self.scopes.len() - 1)
+        Ok(ScopeId(self.scopes.len() - 1))
     }
 
     /// Enters a name, which must be new in this scope.
