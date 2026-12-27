@@ -74,14 +74,16 @@ use ohmic_base::{Diagnostic, Severity, SimError, SimResult, SimWarning, SourceId
 use ohmic_circuit::code::CIRCUIT_LIMIT;
 use ohmic_circuit::{Deck, StepTarget, TEMPERATURE};
 use ohmic_device::{AnalysisSpec, DcSweep};
-use ohmic_results::{MemorySink, Observer, Progress, Run, Warnings};
+use ohmic_results::{MemorySink, Notes, Observer, Progress, Run};
 
 use device::Solved;
 
 pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
 pub use derived::RowReader;
 pub use fourier::FourierOutcome;
-pub use ohmic_circuit::context::{self, LoadContext, LoadLimits, NetlistFiles};
+pub use ohmic_circuit::context::{
+    self, LoadContext, LoadLimits, ModelCache, ModelLimits, NetlistFiles,
+};
 pub use ohmic_circuit::outline::{self, outline};
 pub use ohmic_circuit::{Changes, Loaded, Save, SourceFile, decode, device_name};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
@@ -683,7 +685,7 @@ impl Session {
                 settings,
                 point: outcome.index,
                 analysis: spec.name(),
-                warnings: Warnings::default(),
+                notes: Notes::default(),
             };
             let mut run = Run { sink: &mut sink, observer: &mut observer, cancel: settings.cancel };
             let solved = solved.as_ref().filter(|_| matches!(spec, AnalysisSpec::Op));
@@ -710,7 +712,8 @@ impl Session {
                 tables,
                 measurements,
                 fourier,
-                warnings: observer.warnings.0,
+                warnings: observer.notes.warnings.0,
+                texts: observer.notes.texts,
                 error,
             });
         }
@@ -725,21 +728,22 @@ fn is_among(places: &[usize], place: Option<usize>) -> bool {
 }
 
 /// Passes the progress of one analysis on to the observer of its batch, and
-/// keeps the warnings for the outcome.
+/// keeps the warnings and texts for the outcome.
 struct PointObserver<'a> {
     settings: &'a BatchSettings<'a>,
     point: usize,
     analysis: &'static str,
-    warnings: Warnings,
+    notes: Notes,
 }
 
 impl Observer for PointObserver<'_> {
     fn progress(&mut self, progress: &Progress) {
+        self.notes.progress(progress);
         self.settings.observer.progress(self.point, self.analysis, progress);
     }
 
     fn warning(&mut self, warning: &SimWarning) {
-        self.warnings.warning(warning);
+        self.notes.warning(warning);
     }
 }
 

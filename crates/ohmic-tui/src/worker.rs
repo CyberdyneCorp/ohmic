@@ -308,6 +308,9 @@ impl Observer for ProgressReport<'_> {
                 Event::Progress(*share)
             }
             Progress::Fallback(name) => Event::Fallback(name),
+            Progress::Text(text) => {
+                Event::Warning(format!("{}: a model writes: {text}", self.label))
+            }
             // Kinds of news added later do not concern the progress bar.
             _ => return,
         };

@@ -114,6 +114,8 @@ pub(crate) struct Record {
     pub(crate) saves: Vec<Save>,
     /// What there is to know about the results, each only once.
     pub(crate) warnings: Vec<Warning>,
+    /// What the models of devices wrote, up to a limit.
+    pub(crate) texts: Vec<String>,
 }
 
 /// A job. The parts that never change can be read without a lock.
@@ -152,6 +154,7 @@ impl Job {
             tables: Vec::new(),
             saves: Vec::new(),
             warnings: Vec::new(),
+            texts: Vec::new(),
         };
         Self {
             id,
@@ -240,6 +243,7 @@ impl Job {
             progress: record.progress.clone(),
             diagnostics: record.messages.clone(),
             warnings: record.warnings.clone(),
+            texts: record.texts.clone(),
             failures: record.points.iter().enumerate().filter_map(failure).collect(),
             tables: record.tables.len(),
         }
@@ -260,6 +264,7 @@ pub(crate) struct Status {
     progress: Progress,
     diagnostics: Vec<Message>,
     warnings: Vec<Warning>,
+    texts: Vec<String>,
     failures: Vec<PointFailure>,
     tables: usize,
 }

@@ -59,10 +59,6 @@ impl NetlistFiles for SentFiles {
         // The reason could describe the disk of the server, so it is left out.
         read_ordinary(&path).map_err(|_| missing())
     }
-
-    fn allows_compiled_models(&self) -> bool {
-        false
-    }
 }
 
 /// The same words whether a file is absent, unreadable or not a file, so that

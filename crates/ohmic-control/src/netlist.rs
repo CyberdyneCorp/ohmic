@@ -177,6 +177,10 @@ impl Simulator for NetlistSimulator {
         self.circuit_mut()?.device(device, quantity)
     }
 
+    fn take_texts(&mut self) -> Vec<String> {
+        self.circuit_mut().map(Circuit::take_texts).unwrap_or_default()
+    }
+
     fn take_warnings(&mut self) -> Vec<String> {
         self.circuit_mut().map(Circuit::take_warnings).unwrap_or_default()
     }

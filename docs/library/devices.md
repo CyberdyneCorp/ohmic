@@ -40,8 +40,8 @@ A netlist reaches models from outside through three traits:
 
 - `DeviceModel` is one device. Only its name and `eval`, which adds the four parts, are required.
 - `ModelLibrary` names the model types and builds the devices.
-- `ModelHost` finds a library by the name after `.osdi`. That statement usually loads
-  [compiled Verilog-A models](../guide/compiled-models.md); here no file is read. The devices are `N` elements.
+- `ModelHost` finds a library by the name after `.hdl`. That statement usually reads
+  [models in Verilog-A](../guide/verilog-a.md), and still does for every name that the host does not know. The devices are `N` elements.
 
 ```rust
 use std::path::Path;
@@ -122,12 +122,9 @@ struct MyParts;
 
 impl ModelHost for MyParts {
     /// The path starts with the folder of the netlist, so only its end counts.
-    fn open(&self, path: &Path) -> Result<Arc<dyn ModelLibrary>, String> {
-        if path.ends_with("my_parts") {
-            Ok(Arc::new(Self))
-        } else {
-            Err("this program only has `my_parts`".to_owned())
-        }
+    fn open(&self, path: &Path) -> Result<Option<Arc<dyn ModelLibrary>>, String> {
+        let is_known = path.ends_with("my_parts");
+        Ok(is_known.then(|| Arc::new(Self) as Arc<dyn ModelLibrary>))
     }
 }
 
@@ -149,7 +146,7 @@ impl ModelLibrary for MyParts {
 }
 
 const NETLIST: &str = "A source with a clamp
-.osdi my_parts
+.hdl my_parts
 .model small clamp g1=1u g3=1m
 V1 in  0   dc 10 ac 1
 R1 in  out 1k
@@ -299,11 +296,10 @@ them by hand; `Flow` and `Controls`, which fill the matrix and limit voltages; a
 
 ## Limits
 
-- One host serves the whole process, and it cannot be changed. `install` returns false when there is one already. So a program cannot have models of
-  its own and load `.osdi` files at the same time, unless its host passes these files on to `ohmic_osdi::OsdiHost`.
-- The elements have the letter `N`, and `.osdi` must be in the netlist, or in a file that it includes.
+- One host serves the whole process, and it cannot be changed. `install` returns false when there is one already.
+- The host is asked before the file is looked for, whatever `NetlistFiles` allows. A host that reads files itself has to keep to those rules.
+- The elements have the letter `N`, and `.hdl` must be in the netlist, or in a file that it includes.
 - An `m=` of a subcircuit around the element arrives as the parameter `$mfactor`, which `ohmic_device::outside::COPIES` names. The example refuses it, as any
   unknown parameter. A model that takes it multiplies all four parts by it.
-- With an own `NetlistFiles`, `allows_compiled_models` must be true.
 - Neither the program `ohmic` nor the web page knows your model. Only a program that installs it does.
 - This interface is the one that Ohmic uses itself, and it changes when Ohmic needs it to.

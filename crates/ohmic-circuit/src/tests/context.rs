@@ -25,10 +25,6 @@ impl NetlistFiles for Memory {
     fn read(&self, identity: &Path) -> Result<Vec<u8>> {
         Ok(self.files[identity].as_bytes().to_vec())
     }
-
-    fn allows_compiled_models(&self) -> bool {
-        false
-    }
 }
 
 fn codes(netlist: &str, context: &LoadContext) -> Vec<&'static str> {

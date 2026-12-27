@@ -175,6 +175,11 @@ impl Stepper {
         }
     }
 
+    /// Lets the next step be no longer than this.
+    pub(crate) const fn limit(&mut self, longest: f64) {
+        self.step = self.step.min(longest.max(self.limits.shortest));
+    }
+
     /// Plans a shorter step from the same point. Returns false when the
     /// rejected step was already the shortest one allowed.
     pub(crate) fn reject(&mut self, next_step: f64, next_order: u32) -> bool {

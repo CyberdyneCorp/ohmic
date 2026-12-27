@@ -45,7 +45,7 @@ use ohmic_event::{CodeInstance, LineInstance, LineLaw, Primitives, Surroundings}
 use ohmic_syntax::{Tree, parse_blocks};
 
 pub use changes::Changes;
-pub use context::{LoadContext, LoadLimits, NetlistFiles};
+pub use context::{LoadContext, LoadLimits, ModelCache, ModelLimits, NetlistFiles};
 use draws::Seed;
 use elaborate::Elaborator;
 pub use outline::{MainElement, Outline, outline};
@@ -238,7 +238,7 @@ fn elaborate(
     if misplaced {
         return Err(reports);
     }
-    let outside = OutsideModels::open(&sources.libraries, &sources.context, &mut reports);
+    let outside = OutsideModels::new(&sources.libraries, &mut reports);
     let mut elaborator = Elaborator::new(reports, incomplete);
     elaborator.scopes.changes = changes.clone();
     elaborator.scopes.seed = Seed::of_script(changes);
@@ -540,3 +540,4 @@ fn report_devices(elaborator: &mut Elaborator, errors: Vec<SimError>, first: &Si
 
 #[cfg(test)]
 mod tests;
+mod verilog;

@@ -11,6 +11,7 @@ use crate::mixed;
 use crate::newton::{Converged, Newton, Problem, Start, is_recoverable};
 use crate::output::{self, RowWriter};
 use crate::pseudo;
+use crate::remarks::Listener;
 use crate::thermostat;
 
 /// The conductance at which gmin stepping starts, in siemens.
@@ -83,6 +84,9 @@ pub(crate) struct Search<'a> {
     pub(crate) held: &'a [(Unknown, f64)],
     /// Voltages held only until the first convergence.
     guesses: Vec<(Unknown, f64)>,
+    /// Whether the devices may say something at the point. The other analyses hear them
+    /// themselves.
+    pub(crate) hears: bool,
 }
 
 impl<'a> Search<'a> {
@@ -97,7 +101,8 @@ impl<'a> Search<'a> {
         if !guesses.is_empty() {
             guesses.extend_from_slice(held);
         }
-        Self { circuit, cancel, conditions: Conditions::new(circuit, transient), held, guesses }
+        let conditions = Conditions::new(circuit, transient);
+        Self { circuit, cancel, conditions, held, guesses, hears: !transient }
     }
 
     /// Finds the operating point, of the digital part too if there is one, and
@@ -113,6 +118,9 @@ impl<'a> Search<'a> {
             observer.warning(&warning);
         }
         thermostat::report(&self.circuit.topology, newton, &solution, observer);
+        if self.hears {
+            Listener::default().hear(self.circuit, &self.conditions, &solution, observer)?;
+        }
         Ok(solution)
     }
 

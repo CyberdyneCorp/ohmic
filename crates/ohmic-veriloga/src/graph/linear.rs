@@ -9,7 +9,8 @@ pub(crate) enum Shape {
     Zero,
     /// A sum of axes with fixed factors.
     Proportional,
-    /// A sum of axes with factors, and of something else, which do not depend on them.
+    /// A sum of axes with fixed factors, and of something that may change with time but
+    /// does not depend on the axes.
     Linear,
     /// Anything.
     Curved,
@@ -59,7 +60,7 @@ impl Graph {
             Operation::Multiply if of(&b) == None => self.scaled(of(&a), b),
             Operation::Multiply if of(&a) == None => self.scaled(of(&b), a),
             Operation::Divide if of(&b) == None => self.scaled(of(&a), b),
-            Operation::Select if of(&a) == None => match sum(&[(b, of(&b)), (c, of(&c))]) {
+            Operation::Select if !self.is_live(a) => match sum(&[(b, of(&b)), (c, of(&c))]) {
                 Some(shape) => Some(shape.max(Shape::Linear)),
                 None => None,
             },
@@ -70,7 +71,8 @@ impl Graph {
     fn scaled(&self, value: Dependence, factor: Id) -> Dependence {
         match value {
             Dependence::Some(shape) if self.is_live(factor) => {
-                Dependence::Some(shape.max(Shape::Linear))
+                // The engine expects derivatives that never change.
+                Dependence::Some(shape.max(Shape::Curved))
             }
             _ => value,
         }
@@ -101,7 +103,13 @@ mod tests {
         let moving = graph.add(both, time);
         assert_eq!(graph.shape([moving]), Shape::Linear);
         let waving = graph.multiply(x, time);
-        assert_eq!(graph.shape([waving]), Shape::Linear);
+        assert_eq!(graph.shape([waving]), Shape::Curved);
+        // An integral has other equations at rest and in time.
+        let starts = graph.live(Source::Starting);
+        let changing = graph.select(starts, x, time);
+        assert_eq!(graph.shape([changing]), Shape::Curved);
+        let decided = graph.select(fixed, x, y);
+        assert_eq!(graph.shape([decided]), Shape::Proportional);
         let square = graph.multiply(x, x);
         assert_eq!(graph.shape([square]), Shape::Curved);
         let jump = graph.binary(Operation::Less, x, y);

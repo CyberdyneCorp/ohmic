@@ -1354,6 +1354,13 @@
        ]
       }
      },
+     "texts": {
+      "type": "array",
+      "description": "What the models of devices wrote, such as with $strobe in Verilog-A. At most 200 are kept.",
+      "items": {
+       "type": "string"
+      }
+     },
      "failures": {
       "type": "array",
       "items": {
@@ -1400,6 +1407,7 @@
      "progress",
      "diagnostics",
      "warnings",
+     "texts",
      "failures",
      "tables"
     ]

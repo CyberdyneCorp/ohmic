@@ -214,10 +214,13 @@ impl<'a> Report<'a> {
         }
     }
 
-    /// Prints the warnings about results. One that several analyses or points
+    /// Prints what models wrote and the warnings about results. One that several analyses or points
     /// share appears once, with the first of them.
     fn show_warnings(&mut self, outcome: &PointOutcome, place: &str) {
         for analysis in &outcome.analyses {
+            for text in &analysis.texts {
+                self.console.note(&format!("{place}{text}"));
+            }
             for warning in &analysis.warnings {
                 if self.warned.contains(warning) {
                     continue;
@@ -254,7 +257,6 @@ impl<'a> Report<'a> {
         for (device, count) in self.devices.iter().flatten() {
             self.console.note(&format!("finished analyses solved by {device}: {count}"));
         }
-        self.console.model_messages();
         let code = self.exit_code();
         if let Some(points) = self.json {
             let mut members = head;

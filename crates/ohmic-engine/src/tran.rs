@@ -13,6 +13,7 @@ use crate::mixed::{self, EventRows};
 use crate::newton::{ChargeTerm, Held, Newton, Problem, Start, charge_name, is_recoverable};
 use crate::op::{self, Search};
 use crate::output::{self, RowWriter};
+use crate::remarks::Listener;
 use crate::stepper::{Proposal, StepLimits, Stepper};
 
 /// Points an analysis takes at least when no step limit is given.
@@ -82,14 +83,15 @@ pub(crate) fn run(
     uic: bool,
     run: &mut Run<'_>,
 ) -> SimResult<()> {
-    run_to_end(circuit, window, uic, run).map(|_| ())
+    run_to_end(circuit, window, uic, Listener::default(), run).map(|_| ())
 }
 
-/// Runs `.tran` and returns the solution at the stop time.
+/// Runs `.tran` and returns the solution at the stop time, or where a device ended it.
 pub(crate) fn run_to_end(
     circuit: &Circuit,
     window: &Window,
     uic: bool,
+    listener: Listener,
     run: &mut Run<'_>,
 ) -> SimResult<Solution> {
     crate::toolkit::forbid_frequency(circuit, "an analysis in time")?;
@@ -153,6 +155,7 @@ pub(crate) fn run_to_end(
         solution,
         spare: None,
         currents,
+        listener,
     };
     let mut writer = RowWriter::default();
     let mut rows = EventRows::new(&circuit.topology, &march.solution.x);
@@ -162,7 +165,9 @@ pub(crate) fn run_to_end(
         writer.real(run, Some(0.0), &march.solution.x)?;
         march.write_currents(run)?;
     }
-    while march.stepper.time() < window.stop {
+    // Under `uic` the devices speak at the first point that has been solved.
+    let mut has_ended = !uic && march.hear(run)?;
+    while march.stepper.time() < window.stop && !has_ended {
         march.advance(&breakpoints, run)?;
         let time = march.stepper.time();
         let changes = march.newton.events.as_ref().map_or(&[][..], |events| events.changes());
@@ -172,6 +177,7 @@ pub(crate) fn run_to_end(
             march.write_currents(run)?;
         }
         writer.progress(run, time / window.stop);
+        has_ended = march.hear(run)?;
     }
     run.observer.progress(&Progress::Finished(march.newton.work));
     run.sink.end()?;
@@ -239,9 +245,20 @@ struct March<'a> {
     spare: Option<Solution>,
     /// The currents into the terminals at that point, if somebody wants them.
     currents: Option<Currents<'a>>,
+    listener: Listener,
 }
 
 impl March<'_> {
+    /// Lets the devices speak at the last accepted point. Returns whether one of them
+    /// ends the analysis.
+    fn hear(&mut self, run: &mut Run<'_>) -> SimResult<bool> {
+        let time = self.stepper.time();
+        let conditions = Conditions { time, ..Conditions::new(self.circuit, true) };
+        let wishes = self.listener.hear(self.circuit, &conditions, &self.solution, run.observer)?;
+        self.stepper.limit(wishes.longest_step);
+        Ok(wishes.end)
+    }
+
     /// Takes one step, however many attempts that needs.
     fn advance(&mut self, breakpoints: &Breakpoints<'_>, run: &Run<'_>) -> SimResult<()> {
         loop {

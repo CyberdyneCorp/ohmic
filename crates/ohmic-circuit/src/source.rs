@@ -3,17 +3,22 @@
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Dialect, SourceId, Span};
+use ohmic_device::outside::{self, ModelLibrary};
 use ohmic_syntax::{Card, split_cards};
 
 use crate::SourceFile;
 use crate::alter::{Block, Place};
 use crate::code;
 use crate::context::{LoadContext, MAX_BYTES};
-use crate::outside::Request;
+use crate::outside::ModelFile;
 use crate::report::Reports;
+use crate::verilog;
 
+/// What to do instead of loading compiled models.
+const OSDI_HELP: &str = "give the Verilog-A source of the model with `.hdl \"file.va\"`";
 /// Longest chain of files that include each other.
 const MAX_DEPTH: usize = 64;
 /// Most `.alter` blocks. Each one compiles the netlist again before it runs.
@@ -26,8 +31,8 @@ pub(crate) struct Sources {
     pub(crate) title: String,
     /// The lines of every `.control` block, in the order the files are read.
     pub(crate) script: Vec<(String, Span)>,
-    /// Files with compiled models, in the order of their statements.
-    pub(crate) libraries: Vec<Request>,
+    /// The files with models, in the order of their statements.
+    pub(crate) libraries: Vec<ModelFile>,
     contents: Vec<Contents>,
     order: Vec<Place>,
     /// The `.alter` blocks of HSPICE.
@@ -267,7 +272,8 @@ impl Reader<'_> {
             match keyword.as_str() {
                 ".include" | ".inc" | ".incl" => self.include(file, index, false),
                 ".lib" => self.include(file, index, true),
-                ".osdi" | ".pre_osdi" => self.library(file, index),
+                ".hdl" => self.models(file, index),
+                ".osdi" | ".pre_osdi" => self.compiled_models(file, index),
                 ".alter" if is_hspice => self.alteration(file, index),
                 ".del" if is_hspice => self.delete_library(file, index),
                 ".print" | ".plot" | ".save" if !self.sources.blocks.is_empty() => {
@@ -459,18 +465,84 @@ impl Reader<'_> {
             .push(Diagnostic::error(code::UNKNOWN_SECTION, message, section.span).with_help(help));
     }
 
-    /// Takes note of `.osdi file ...`. Like an include, it does not depend on
-    /// the `.if` or `.subckt` around it.
-    fn library(&mut self, file: usize, index: usize) {
+    /// Reads the models of `.hdl file [define=name[=value] ...]`. Like an include, it
+    /// does not depend on the `.if` or `.subckt` around it.
+    fn models(&mut self, file: usize, index: usize) {
         let card = &self.sources.contents[file].cards[index];
-        let (whole, names) = (card.whole(), arguments(card));
-        if names.is_empty() {
-            return self.error(code::BAD_INCLUDE, "expected `.osdi file`", whole);
+        let (whole, words) = (card.whole(), arguments(card));
+        let Some((name, options)) = words.split_first() else {
+            return self.error(code::BAD_INCLUDE, "expected `.hdl file`", whole);
+        };
+        let mut defines = Vec::new();
+        for option in options {
+            let Some(define) = definition(&option.text) else {
+                let message = "after the file, only `define=name` or `define=name=value` may \
+                               follow; all modules of the file are read";
+                return self.error(code::BAD_INCLUDE, message, option.span);
+            };
+            defines.push(define);
         }
-        for name in names {
-            let path = self.folder(file).join(&name.text);
-            self.sources.libraries.push(Request { path, span: name.span });
+        self.includes += 1;
+        if self.includes > self.sources.context.limits.includes {
+            return self.error(code::INCLUDE_LIMIT, "the netlist reads too many files", whole);
         }
+        if self.sources.context.cancel.check().is_err() {
+            return self.error(code::LOADING_STOPPED, "the loading was stopped", whole);
+        }
+        let path = self.folder(file).join(&name.text);
+        if self.sources.libraries.iter().any(|known| known.is(&path, &defines)) {
+            return;
+        }
+        // The program itself may have models of this name.
+        let host = outside::host().and_then(|host| host.open(&path).transpose());
+        let library: Arc<dyn ModelLibrary> = match host {
+            Some(Ok(library)) => library,
+            Some(Err(error)) => {
+                let message = format!("cannot load `{}`: {error}", path.display());
+                return self.error(code::OUTSIDE_LIBRARY, &message, name.span);
+            }
+            None => match self.compile(file, name, &defines) {
+                Some(models) => models,
+                None => return,
+            },
+        };
+        self.sources.libraries.push(ModelFile { path, defines, library, span: name.span });
+    }
+
+    /// Compiles a Verilog-A file. Its messages point into it.
+    fn compile(
+        &mut self,
+        file: usize,
+        name: &Argument,
+        defines: &[(String, String)],
+    ) -> Option<Arc<dyn ModelLibrary>> {
+        let (path, identity) = self.locate(file, name)?;
+        let bytes = match self.sources.context.files.read(&identity) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.unreadable(&path, &error.to_string(), name.span);
+                return None;
+            }
+        };
+        let compiled = verilog::load(&path, decode(bytes), defines.to_vec(), &self.sources.context);
+        let (messages, models) = match compiled {
+            Ok(compiled) => (compiled.messages, Some(compiled.models as Arc<dyn ModelLibrary>)),
+            Err(messages) => (messages, None),
+        };
+        let (diagnostics, texts) = messages.after(self.sources.files.len());
+        self.sources.files.extend_from_slice(texts);
+        // Every file has contents.
+        self.sources.contents.resize_with(self.sources.files.len(), Contents::default);
+        diagnostics.into_iter().for_each(|diagnostic| self.reports.push(diagnostic));
+        models
+    }
+
+    /// `.osdi` of ngspice names models that a compiler has made into machine code.
+    fn compiled_models(&mut self, file: usize, index: usize) {
+        let card = &self.sources.contents[file].cards[index];
+        let message = format!("`{}` loads compiled code, which Ohmic does not run", card.keyword());
+        let diagnostic = Diagnostic::error(code::OUTSIDE_LIBRARY, message, card.whole());
+        self.reports.push(diagnostic.with_help(OSDI_HELP));
     }
 
     /// Where relative paths in `file` start.
@@ -478,8 +550,8 @@ impl Reader<'_> {
         self.sources.files[file].path.parent().unwrap_or(Path::new(""))
     }
 
-    /// Finds or reads the file that `argument` names inside `file`.
-    fn open_file(&mut self, file: usize, argument: &Argument) -> Option<usize> {
+    /// Finds the file that `argument` names inside `file`: its path and its identity.
+    fn locate(&mut self, file: usize, argument: &Argument) -> Option<(PathBuf, PathBuf)> {
         // Other programs run on Windows, too.
         let name = match self.sources.dialect {
             Dialect::Ngspice => argument.text.clone(),
@@ -491,14 +563,22 @@ impl Reader<'_> {
             Dialect::Ngspice => None,
             _ => files.locate_any_case(&path),
         };
-        let identity = match files.locate(&path).or_else(|error| any_case().ok_or(error)) {
-            Ok(identity) => identity,
-            Err(error) => return self.unreadable(&path, &error.to_string(), argument.span),
-        };
+        match files.locate(&path).or_else(|error| any_case().ok_or(error)) {
+            Ok(identity) => Some((path, identity)),
+            Err(error) => {
+                self.unreadable(&path, &error.to_string(), argument.span);
+                None
+            }
+        }
+    }
+
+    /// Finds or reads the file that `argument` names inside `file`.
+    fn open_file(&mut self, file: usize, argument: &Argument) -> Option<usize> {
+        let (path, identity) = self.locate(file, argument)?;
         if let Some(&known) = self.known.get(&identity) {
             return Some(known);
         }
-        match files.read(&identity) {
+        match self.sources.context.files.read(&identity) {
             Ok(bytes) => Some(self.add(path, identity, decode(bytes), false)),
             Err(error) => self.unreadable(&path, &error.to_string(), argument.span),
         }
@@ -559,6 +639,17 @@ pub fn decode(mut bytes: Vec<u8>) -> String {
 struct Argument {
     text: String,
     span: Span,
+}
+
+/// The macro of `define=name` or `define=name=value`, and its text.
+fn definition(text: &str) -> Option<(String, String)> {
+    let (keyword, rest) = text.split_once('=')?;
+    let (name, value) = rest.split_once('=').unwrap_or((rest, ""));
+    let is_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let is_right = keyword.eq_ignore_ascii_case("define")
+        && name.starts_with(|c: char| is_name(c) && !c.is_ascii_digit())
+        && name.chars().all(is_name);
+    is_right.then(|| (name.to_owned(), value.to_owned()))
 }
 
 /// The words after the keyword. File names may be quoted and keep their case.

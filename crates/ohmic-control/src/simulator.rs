@@ -88,6 +88,12 @@ pub trait Simulator {
     /// operating point, DC or transient results.
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String>;
 
+    /// Takes what the models of devices have written since the last call, such as with
+    /// `$strobe` in Verilog-A.
+    fn take_texts(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Takes the warnings about results computed since the last call.
     fn take_warnings(&mut self) -> Vec<String>;
 

@@ -5,8 +5,8 @@
 //! keeps the server from answering.
 //!
 //! A netlist from the network is not trusted. It reads no files but those sent
-//! with it and those in one folder that the operator names, it runs no scripts
-//! and loads no compiled models, and its size and run time are limited. The
+//! with it and those in one folder that the operator names, it runs no scripts,
+//! and its size, that of its models and its run time are limited. The
 //! guide page `docs/guide/server.md` describes the interface.
 
 mod api;

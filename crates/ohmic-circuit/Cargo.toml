@@ -17,3 +17,4 @@ ohmic-device.workspace = true
 ohmic-event.workspace = true
 ohmic-models.workspace = true
 ohmic-bsim.workspace = true
+ohmic-veriloga.workspace = true
