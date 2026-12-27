@@ -113,11 +113,23 @@ fn bits<'a>(values: impl IntoIterator<Item = &'a f64>) -> Vec<u64> {
     values.into_iter().map(|value| value.to_bits()).collect()
 }
 
+/// The models that stand beside a deck and are named in it.
+fn models_beside(path: &Path, text: &str) -> BTreeMap<String, String> {
+    let beside = path.parent().unwrap().read_dir().unwrap().map(|entry| entry.unwrap().path());
+    beside
+        .filter(|path| path.extension().is_some_and(|kind| kind == "va"))
+        .map(|path| (path.file_name().unwrap().to_str().unwrap().to_owned(), path))
+        .filter(|(name, _)| text.contains(&format!("\"{name}\"")))
+        .map(|(name, path)| (name, std::fs::read_to_string(path).unwrap()))
+        .collect()
+}
+
 /// Runs a deck both ways and compares everything exactly.
 fn compare(path: &Path) {
     let name = path.display();
     let text = std::fs::read_to_string(path).unwrap();
-    let events = run(&text);
+    let files = models_beside(path, &text);
+    let events = run_with(&Request { files, ..request(&text) }, 1.0);
     let (session, _) = Session::parse(path.to_owned(), text, &[]);
     let cancel = CancelToken::default();
     let expected = session.unwrap().run_all(&BatchSettings::new(&cancel)).unwrap();
