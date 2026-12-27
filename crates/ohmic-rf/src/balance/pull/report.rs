@@ -5,6 +5,7 @@ use ohmic_base::SimResult;
 use ohmic_device::{Circuit, PullRequest};
 use ohmic_results::{LOAD_PULL, Quantity, Run, TableInfo, Variable};
 
+use super::chart::is_same;
 use super::{Goal, Pulled, Reading};
 
 /// A column with its value for one point.
@@ -27,13 +28,18 @@ fn decibels(ratio: f64) -> f64 {
 
 /// The place in the chart, and the impedance that belongs to it.
 fn place(prefix: &str, reflection: Complex64, reference: f64) -> Vec<Cell> {
-    let impedance = reference * (1.0 + reflection) / (1.0 - reflection);
+    let impedance = if is_same(reflection, Complex64::ONE) {
+        Complex64::new(f64::INFINITY, 0.0)
+    } else {
+        reference * (1.0 + reflection) / (1.0 - reflection)
+    };
     [
         ("mag", reflection.norm()),
         ("deg", reflection.arg().to_degrees()),
         ("re", reflection.re),
         ("im", reflection.im),
-        ("r", impedance.re),
+        // Rounding may leave less than nothing at the rim.
+        ("r", impedance.re.max(0.0)),
         ("x", impedance.im),
     ]
     .map(|(name, value)| (format!("{prefix}{name}"), Quantity::Other, value))

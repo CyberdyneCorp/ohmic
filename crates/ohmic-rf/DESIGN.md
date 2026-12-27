@@ -474,6 +474,7 @@ reflection coefficient moves there in smaller steps. Below a hundredth of the wa
 
 **The optimum.** A compass search from the best point of the grid, in eight directions. The output power of a limited amplifier has a ridge
 where the current and the voltage limit meet, so a method with derivatives or a parabola through neighbours would be wrong there.
+A direction that leads out of the grid ends at the closest place in it, or else a grid of one magnitude or one phase could not be searched.
 
 | Check | Result |
 | --- | --- |

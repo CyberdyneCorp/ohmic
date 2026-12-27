@@ -452,7 +452,7 @@ The table `loadpull` has one row for each point, with the scale `point`, the num
 | Column | Meaning |
 | --- | --- |
 | `mag`, `deg`, `re`, `im` | The reflection coefficient. `re` and `im` are the place on the Smith chart, for contours |
-| `r`, `x` | The impedance in ohms |
+| `r`, `x` | The impedance in ohms. That of an open end, `(1,0)`, is infinite |
 | `pout`, `pout_dbm` | Mean power into the load at the fundamental, in watts and dBm |
 | `pin` | Mean power that the source gives to the circuit at the fundamental |
 | `gain` | Transducer gain in dB: `pout` over the power that the source could give, `pavs` |
@@ -468,16 +468,18 @@ for each of `pout`, `power_gain`, `efficiency` and `pae` the best value with the
 and `_x`. `_edge` is 1 if the best place is at the end of the grid, so that there may be a better one beyond.
 
 - The best places are steady states of their own, not interpolated ones. From the best point of the grid a search goes in eight directions, with
-  steps that halve down to `search`. It finds one maximum, that around the best point of the grid.
+  steps that halve down to `search`. It finds one maximum, that around the best point of the grid. It does not leave the grid but follows its
+  ends, so with a single magnitude it goes along that circle, and with a single phase along that line.
 - At zero frequency a port keeps `z0`. Put a bias tee, a coil and a capacitor, between a transistor and the port, as on the bench.
-- With `pull=source` the tuner has no losses: the power that the source could give stays the same at every point.
+- With `pull=source` the tuner has no losses: the power that the source could give stays the same at every point. This holds at each harmonic
+  that the source has.
 - Every point starts from its nearest neighbour closer to a match, and from places in between if that is too far. Points without a
   solution are left out and named in a warning; their numbers are missing in `point`, and `failed` counts them.
 - Points are solved on several cores, with the same digits for any number of them.
 - `pwr` of a port is a peak power, as in ngspice. `pavs` is the mean, half of that.
 - A negative `pin` means that the circuit sends power back. It may then oscillate with another source, `power_gain` has no value, and
   its largest value next to such points means nothing. As with `.hb`, the stability of a solution is not checked.
-- What current sources and controlled sources give does not count as `pdc`.
+- What current sources, controlled sources and ports give does not count as `pdc`. Feed a transistor from a voltage source, not by `dc` of a port.
 
 ## Choosing what to keep
 

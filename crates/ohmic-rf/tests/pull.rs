@@ -378,6 +378,65 @@ fn an_optimum_at_the_end_of_the_grid_is_marked() {
     assert_eq!((found.available, best.reading.figures.input), (None, None));
 }
 
+/// Along a circle of one magnitude and along a line of one phase, where the
+/// directions of the search all lead away from the grid.
+#[test]
+fn the_search_follows_a_grid_without_width() {
+    let inner = reflection(Complex64::new(20.0, TAU * 1e9 * 5e-9));
+    let power = |place: Complex64| (1.0 - place.norm_sqr()) / (1.0 - inner * place).norm_sqr();
+    let most = |places: &dyn Fn(f64) -> Complex64| {
+        (0..=36_000).map(|at| power(places(f64::from(at) / 36_000.0))).fold(0.0, f64::max)
+    };
+    let circle = |share: f64| Complex64::from_polar(0.3, TAU * share);
+    let line = |share: f64| Complex64::from_polar(0.9 * share, -(110f64.to_radians()));
+    for (grid, expected) in
+        [("1 0.3 0.3 7 0 300", most(&circle)), ("4 0 0.9 1 250 250", most(&line))]
+    {
+        let statement = format!(".loadpull Vl polar {grid} fund=1g harmonics=2");
+        let (found, _) = pull(&format!("{LINEAR}{statement}")).unwrap();
+        let best = optimum(&found, Goal::Output);
+        assert!(best.is_at_edge);
+        close(power(best.reading.reflection), expected, 1e-5);
+    }
+}
+
+/// At a harmonic too, a source behind total reflection has no power to give.
+#[test]
+fn a_source_with_harmonics_loses_them_to_its_reflections() {
+    let deck = "a square wave into the square of a voltage
+V1 in 0 portnum 1 z0 50 pulse(-1 1 0 1p 1p 499p 1n)
+R1 in 0 50
+Vdd d 0 5
+Bd d 0 i=1e-3*v(in)*v(in)
+Vl out 0 portnum 2 z0 50
+.loadpull Vl V1 polar 1 0 0 1 0 0 fund=1g harmonics=30 pull=source search=0";
+    let supply = |more: &str| {
+        let (found, _) = pull(&format!("{deck}{more}")).unwrap();
+        found.points[0].1.figures.supply.unwrap()
+    };
+    // Half a volt, whose fundamental has the share `8 / pi^2` of the power.
+    close(supply(""), 5.0 * 1e-3 * 0.25, 0.02);
+    let share = 8.0 / (TAU / 2.0).powi(2);
+    close(supply(" gammah=(1,0)"), 5.0 * 1e-3 * 0.25 * share, 1e-3);
+}
+
+/// The first harmonic of the source is the second of the request.
+#[test]
+fn rounding_is_no_signal() {
+    let deck = format!("{LINEAR}.loadpull Vl V1 polar 1 0 0 1 0 0 fund=500meg harmonics=4");
+    let error = pull(&deck).unwrap_err().to_string();
+    assert!(error.contains("the source port has no signal"), "{error}");
+}
+
+#[test]
+fn an_open_end_has_an_infinite_impedance() {
+    let statement = ".loadpull Vl V1 polar 2 0 1 4 0 270 fund=1g harmonics=2";
+    let [points, _] = tables(&format!("{LINEAR}{statement}")).try_into().unwrap();
+    let (r, x) = (column(&points, "r"), column(&points, "x"));
+    assert_eq!((r[1], x[1]), (f64::INFINITY, 0.0));
+    assert!(r[2..].iter().all(|&r| (0.0..1e-9).contains(&r)), "{r:?}");
+}
+
 #[test]
 fn a_load_with_a_signal_and_a_source_without_one_are_refused() {
     let statement = "fund=1g harmonics=2";

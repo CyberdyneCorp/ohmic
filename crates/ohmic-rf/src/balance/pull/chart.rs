@@ -15,6 +15,10 @@ fn polar(magnitude: f64, degrees: f64) -> Complex64 {
     Complex64::from_polar(magnitude, degrees.to_radians())
 }
 
+pub(super) fn is_same(one: Complex64, other: Complex64) -> bool {
+    (one - other).norm() <= SAME
+}
+
 /// The part of the chart that a request is about.
 pub(super) struct Region {
     chart: Chart,
@@ -45,7 +49,7 @@ impl Region {
                     Chart::Polar => polar(first, second),
                     Chart::Rectangular => Complex64::new(first, second),
                 };
-                let is_new = points.iter().all(|other| (other - point).norm() > SAME);
+                let is_new = !points.iter().any(|&other| is_same(other, point));
                 if is_new && self.is_passive(point) {
                     points.push(point);
                 }
@@ -63,22 +67,57 @@ impl Region {
     /// grid.
     pub(super) fn contains(&self, point: Complex64) -> bool {
         let within = |value: f64, spread: Spread| {
-            let (least, most) = (spread.start.min(spread.stop), spread.start.max(spread.stop));
+            let [least, most] = ends(spread);
             (least - SAME..=most + SAME).contains(&value)
         };
         let is_inside = match self.chart {
             Chart::Rectangular => within(point.re, self.first) && within(point.im, self.second),
             Chart::Polar => {
-                let turn = point.arg().to_degrees();
-                let first = self.second.start.min(self.second.stop);
-                let turned = first + (turn - first).rem_euclid(360.0);
-                let is_round = span(self.second) + spacing(self.second) >= 360.0 - SAME;
                 let is_center = point.norm() <= SAME;
                 within(point.norm(), self.first)
-                    && (is_round || is_center || within(turned, self.second))
+                    && (self.is_round() || is_center || self.beyond(point) <= SAME)
             }
         };
         is_inside && self.is_passive(point)
+    }
+
+    /// The place at the end of the grid that is closest in its coordinates, or the
+    /// point itself if it is within. A rectangle may still go beyond the rim.
+    pub(super) fn nearest(&self, point: Complex64) -> Complex64 {
+        let held = |value: f64, spread: Spread| {
+            let [least, most] = ends(spread);
+            value.clamp(least, most)
+        };
+        match self.chart {
+            Chart::Rectangular => {
+                Complex64::new(held(point.re, self.first), held(point.im, self.second))
+            }
+            Chart::Polar => {
+                let [first, last] = ends(self.second);
+                let beyond = self.beyond(point);
+                let degrees = if self.is_round() || beyond <= 0.0 {
+                    point.arg().to_degrees()
+                } else if beyond <= 360.0 - (last - first) - beyond {
+                    last
+                } else {
+                    first
+                };
+                polar(held(point.norm(), self.first), degrees)
+            }
+        }
+    }
+
+    /// How many degrees the phase of a point lies behind the last one of the grid.
+    fn beyond(&self, point: Complex64) -> f64 {
+        let [first, last] = ends(self.second);
+        // Rounding must not turn the first phase into a full turn.
+        let turn = (point.arg().to_degrees() - first + SAME).rem_euclid(360.0) - SAME;
+        turn - (last - first)
+    }
+
+    /// Whether the phases go all the way round.
+    fn is_round(&self) -> bool {
+        span(self.second) + spacing(self.second) >= 360.0 - SAME
     }
 
     /// About half the distance of neighbours in the grid at a point.
@@ -99,8 +138,13 @@ fn values(spread: Spread) -> impl Iterator<Item = f64> {
     })
 }
 
+fn ends(spread: Spread) -> [f64; 2] {
+    [spread.start.min(spread.stop), spread.start.max(spread.stop)]
+}
+
 fn span(spread: Spread) -> f64 {
-    (spread.stop - spread.start).abs()
+    let [first, last] = ends(spread);
+    last - first
 }
 
 fn spacing(spread: Spread) -> f64 {
@@ -186,6 +230,28 @@ mod tests {
         {
             assert_eq!(sector.contains(polar(magnitude, degrees)), inside, "{degrees}");
         }
+    }
+
+    #[test]
+    fn beyond_the_grid_the_nearest_end_counts() {
+        let sector = region(Chart::Polar, [3.0, 0.2, 0.8], [5.0, 40.0, -40.0], true);
+        for (from, to) in [
+            ([0.9, 10.0], [0.8, 10.0]),
+            ([0.5, 90.0], [0.5, 40.0]),
+            ([0.1, -170.0], [0.2, -40.0]),
+            ([0.5, 30.0], [0.5, 30.0]),
+        ] {
+            let found = sector.nearest(polar(from[0], from[1]));
+            assert!(is_same(found, polar(to[0], to[1])), "{from:?}: {found}");
+            assert!(sector.contains(found));
+        }
+        // A ray, whose phase is hit with rounding.
+        for degrees in [-20.0, 30.0, 200.0, 359.0] {
+            let ray = region(Chart::Polar, [3.0, 0.0, 0.8], [1.0, degrees, degrees], true);
+            assert!(ray.contains(ray.nearest(polar(0.5, degrees + 10.0))), "{degrees}");
+        }
+        let part = region(Chart::Rectangular, [3.0, -0.5, 0.1], [3.0, 0.0, 0.5], true);
+        assert_eq!(part.nearest(Complex64::new(0.3, -0.2)), Complex64::new(0.1, 0.0));
     }
 
     #[test]

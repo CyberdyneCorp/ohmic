@@ -47,7 +47,7 @@ const DIRECTIONS: usize = 8;
 const MOST_ROUNDS: usize = 200;
 /// An improvement below this share is a matter of the tolerances.
 const NOTICEABLE: f64 = 1e-6;
-/// The largest signal of the load port that is none, as a share of its waves.
+/// The largest signal of a port that is none, as a share of its largest wave.
 const QUIET: f64 = 1e-9;
 /// Shares of the progress up to the end of the first solution and of the grid.
 const STAGES: [f64; 2] = [0.1, 0.8];
@@ -185,8 +185,9 @@ struct Bench<'a> {
     /// The same request for a single steady state.
     balance: BalanceRequest,
     meters: Meters,
-    /// The fundamental of the source, behind its reference impedance.
-    signal: Complex64,
+    /// The source by harmonic from the fundamental on, behind its reference
+    /// impedance.
+    signal: Vec<Complex64>,
     cancel: &'a CancelToken,
 }
 
@@ -214,12 +215,11 @@ impl<'a> Bench<'a> {
         inner.observer = &mut silent;
         let (state, accuracy) = prepared.solve(&balance, &mut inner)?;
         let meters = Meters::new(&mut prepared.circuit, request, run)?;
-        let mut bench =
-            Self { prepared, request, balance, meters, signal: Complex64::ZERO, cancel };
+        let mut bench = Self { prepared, request, balance, meters, signal: Vec::new(), cancel };
         bench.check_load(&state)?;
         if let Some(source) = &bench.meters.source {
-            bench.signal = bench.emitted(source, &state, 1);
-            if bench.signal == Complex64::ZERO {
+            bench.signal = bench.emitted(source, &state);
+            if bench.signal[0] == Complex64::ZERO {
                 let message = "`.loadpull`: the source port has no signal at the frequency given; \
                                add `pwr` and `freq`, or `sin(...)`";
                 return Err(SimError::Request(message.to_owned()));
@@ -241,20 +241,24 @@ impl<'a> Bench<'a> {
         }
     }
 
-    /// The wave that a port sends without any reflection.
-    fn emitted(&self, port: &PortBranch, state: &State, harmonic: usize) -> Complex64 {
-        let [voltage, current] = port.branch.amplitudes(state, self.size(), harmonic);
-        let wave = voltage - port.impedance * current;
-        let size = voltage.norm() + port.impedance * current.norm();
-        if wave.norm() > QUIET * size { wave } else { Complex64::ZERO }
+    /// The waves that a port sends without any reflection, from the fundamental
+    /// on. Those that are only rounding are zero.
+    fn emitted(&self, port: &PortBranch, state: &State) -> Vec<Complex64> {
+        let parts: Vec<[Complex64; 2]> = (0..self.prepared.grid.products().len())
+            .map(|harmonic| port.branch.amplitudes(state, self.size(), harmonic))
+            .map(|[voltage, current]| [voltage, port.impedance * current])
+            .collect();
+        let sizes = parts.iter().map(|[voltage, drop]| voltage.norm() + drop.norm());
+        let least = QUIET * sizes.fold(0.0, f64::max);
+        let waves = parts[1..].iter().map(|[voltage, drop]| voltage - drop);
+        waves.map(|wave| if wave.norm() > least { wave } else { Complex64::ZERO }).collect()
     }
 
     /// A load with a signal of its own is no load.
     fn check_load(&self, state: &State) -> SimResult<()> {
         let tolerance = self.prepared.circuit.circuit().options.vntol;
-        let signals = (1..self.prepared.grid.products().len())
-            .map(|harmonic| self.emitted(&self.meters.load, state, harmonic).norm());
-        if signals.fold(0.0, f64::max) <= tolerance {
+        let signals = self.emitted(&self.meters.load, state);
+        if signals.iter().all(|signal| signal.norm() <= tolerance) {
             return Ok(());
         }
         Err(SimError::Request(format!(
@@ -266,14 +270,14 @@ impl<'a> Bench<'a> {
 
     fn available(&self) -> Option<f64> {
         let source = self.meters.source.as_ref()?;
-        Some(self.signal.norm_sqr() / (8.0 * source.impedance))
+        Some(self.signal.first()?.norm_sqr() / (8.0 * source.impedance))
     }
 
     /// The tuners at a place.
     fn tuners(&self, place: &Place) -> Vec<Tuner> {
         let request = self.request;
         let fixed = |reflection| value(reflection) * place.fixed;
-        let tuner = |port: &PortBranch, source: Complex64, is_pulled: bool| {
+        let tuner = |port: &PortBranch, source: Vec<Complex64>, is_pulled: bool| {
             let own = port.branch.own.map(|entry| (entry, port.impedance));
             let nodes = port.branch.nodes.iter().map(|&(entry, _, factor)| (entry, factor));
             let mut reflections = vec![fixed(request.other)];
@@ -295,8 +299,9 @@ impl<'a> Bench<'a> {
             }
         };
         let is_load = request.pulled == PulledPort::Load;
-        let mut tuners = vec![tuner(&self.meters.load, Complex64::ZERO, is_load)];
-        tuners.extend(self.meters.source.iter().map(|port| tuner(port, self.signal, !is_load)));
+        let mut tuners = vec![tuner(&self.meters.load, Vec::new(), is_load)];
+        let sources = self.meters.source.iter();
+        tuners.extend(sources.map(|port| tuner(port, self.signal.clone(), !is_load)));
         tuners
     }
 
@@ -457,13 +462,16 @@ impl Survey<'_> {
             let mut is_at_edge = false;
             for _ in 0..MOST_ROUNDS {
                 let Some(best) = self.best[at].clone() else { break };
+                let here = best.place.reflection;
                 let around = |k: usize| {
                     let turn = std::f64::consts::TAU * k as f64 / DIRECTIONS as f64;
-                    best.place.reflection + Complex64::from_polar(step, turn)
+                    here + Complex64::from_polar(step, turn)
                 };
                 let mut places: Vec<Complex64> = (0..DIRECTIONS).map(around).collect();
-                places.retain(|&place| region.contains(place));
-                is_at_edge = places.len() < DIRECTIONS;
+                is_at_edge = places.iter().any(|&place| !region.contains(place));
+                // Beyond the ends of the grid the search goes along them.
+                places.iter_mut().for_each(|place| *place = region.nearest(*place));
+                places.retain(|&place| region.contains(place) && !chart::is_same(place, here));
                 if last == 0.0 || step < last {
                     break;
                 }

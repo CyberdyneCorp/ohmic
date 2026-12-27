@@ -24,8 +24,9 @@ pub(crate) struct Tuner {
     /// the wave that arrives.
     pub(crate) arriving: Vec<(usize, f64)>,
     pub(crate) fundamental: f64,
-    /// The fundamental of the source in the port, as it is without the tuner.
-    pub(crate) source: Complex64,
+    /// The source in the port by harmonic, from the fundamental on, as it is
+    /// without the tuner.
+    pub(crate) source: Vec<Complex64>,
     /// The reflection coefficients from the fundamental on.
     pub(crate) reflections: Vec<Complex64>,
     /// That at the harmonics beyond these.
@@ -39,15 +40,22 @@ impl Tuner {
         let harmonic = (omega / (TAU * self.fundamental)).round() as usize;
         let reflection = match harmonic {
             0 => Complex64::ZERO,
-            _ => self.reflections.get(harmonic - 1).copied().unwrap_or(self.beyond),
+            _ => self.reflection(harmonic - 1),
         };
         let entries = self.arriving.iter().filter(move |_| reflection != Complex64::ZERO);
         entries.map(move |&(entry, factor)| (entry, -reflection * factor))
     }
 
-    /// What the source loses, so that it still has the same power to give.
-    pub(crate) fn lost_source(&self) -> Complex64 {
-        let reflection = self.reflections.first().map_or(0.0, |value| value.norm_sqr());
-        self.source * (1.0 - (1.0 - reflection).max(0.0).sqrt())
+    /// What the source loses at each harmonic from the fundamental on, so that it
+    /// still has the same power to give.
+    pub(crate) fn lost_source(&self) -> impl Iterator<Item = Complex64> {
+        self.source.iter().enumerate().map(|(at, source)| {
+            source * (1.0 - (1.0 - self.reflection(at).norm_sqr()).max(0.0).sqrt())
+        })
+    }
+
+    /// The reflection coefficient, counted from the fundamental.
+    fn reflection(&self, at: usize) -> Complex64 {
+        self.reflections.get(at).copied().unwrap_or(self.beyond)
     }
 }
