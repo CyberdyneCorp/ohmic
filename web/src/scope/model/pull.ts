@@ -1,0 +1,168 @@
+/** The results of `.loadpull`: quantities over the Smith chart, and where they are best. */
+
+import type { WaveformSet } from "../../contracts";
+import { contoursAt, levelsFor, type Line, type Samples, samplesOf } from "../dsp/contours";
+import { emptyPlaces, type Lattice, latticeOf } from "../dsp/lattice";
+import { fromPolar, type Point, rereferenced } from "../dsp/smith";
+import { surfaceOf, valueOn } from "../dsp/surface";
+import type { Curve, Table } from "./curves";
+import type { Scene } from "./scene";
+
+export interface Quantity {
+  /** The column of the table `loadpull`. */
+  column: string;
+  title: string;
+  unit: string;
+  /** What names its best place in the table `loadpullinfo`. */
+  best: string;
+}
+
+/** The gain is best where the power is, as the source could always give the same. */
+export const QUANTITIES: readonly Quantity[] = [
+  { column: "pout_dbm", title: "Output power", unit: "dBm", best: "pout" },
+  { column: "gain", title: "Transducer gain", unit: "dB", best: "pout" },
+  { column: "power_gain", title: "Power gain", unit: "dB", best: "power_gain" },
+  { column: "efficiency", title: "Efficiency", unit: "%", best: "efficiency" },
+  { column: "pae", title: "Power-added efficiency", unit: "%", best: "pae" },
+];
+
+/** Whether there are places on the chart; `.save` may have left them out. */
+export const hasPlaces = ({ name, waves }: Pick<WaveformSet, "name" | "waves">): boolean => {
+  const has = (...columns: string[]) => columns.every((column) => waves.some((wave) => wave.name === column));
+  return name === "loadpull" && (has("re", "im") || has("mag", "deg"));
+};
+
+export const quantitiesIn = ({ signals }: Table): Quantity[] =>
+  QUANTITIES.filter(({ column }) => signals.some(({ name }) => name === column));
+
+/** What the settings choose, as far as the table has it: one quantity, two or none. */
+export function chosenQuantities({ table, state }: Scene): Quantity[] {
+  const all = quantitiesIn(table);
+  const { first, second } = state.smith;
+  const one = all.find(({ column }) => column === first) ?? all[0];
+  const other = all.find(({ column }) => column === second);
+  return [one, other === one ? undefined : other].filter((quantity) => quantity !== undefined);
+}
+
+const column = (curve: Curve, name: string): Float64Array | null =>
+  curve.values({ kind: "signal", name })?.real ?? null;
+
+export const shownValues = (curve: Curve, { column: name }: Quantity): Float64Array =>
+  column(curve, name) ?? new Float64Array(0);
+
+/** Between points, powers are followed in watts: they end at 0 at the rim, where decibels have no end. */
+const isLevel = ({ unit }: Quantity) => unit.startsWith("dB");
+const linear = (quantity: Quantity, value: number) => (isLevel(quantity) ? 10 ** (value / 10) : value);
+const shown = (quantity: Quantity, value: number) => (isLevel(quantity) ? 10 * Math.log10(value) : value);
+
+export function placesOf(curve: Curve): Point[] {
+  return curve.once("places", () => {
+    const [re, im] = [column(curve, "re"), column(curve, "im")];
+    if (re && im) return Array.from(re, (value, i) => ({ re: value, im: im[i]! }));
+    const [mag, deg] = [column(curve, "mag"), column(curve, "deg")];
+    return mag && deg ? Array.from(mag, (value, i) => fromPolar(value, deg[i]!)) : [];
+  });
+}
+
+const gridOf = (curve: Curve): Lattice | null => curve.once("lattice", () => latticeOf(placesOf(curve)));
+
+/** Places inside the grid for which no solution was found, as far as the grid tells them. */
+export function holesOf(curve: Curve): Point[] {
+  const empty = curve.once("empty places", () => {
+    const lattice = gridOf(curve);
+    return lattice ? emptyPlaces(lattice) : [];
+  });
+  // With more empty places than failures, some were never asked for, such as the rim in a source-pull.
+  return empty.length <= (summary(curve, "failed") ?? 0) ? empty : [];
+}
+
+function samplesFor(curve: Curve, quantity: Quantity): Samples | null {
+  return curve.once(`samples ${quantity.column}`, () => {
+    const lattice = gridOf(curve);
+    const values = shownValues(curve, quantity).map((value) => linear(quantity, value));
+    return lattice && samplesOf(surfaceOf(lattice, values));
+  });
+}
+
+/** The value at a place, or NaN where the points around it do not tell. */
+export function valueAtPlace(curve: Curve, quantity: Quantity, place: Point): number {
+  const samples = samplesFor(curve, quantity);
+  return samples ? shown(quantity, valueOn(samples.surface, place)) : NaN;
+}
+
+export interface Contour {
+  level: number;
+  lines: Line[];
+}
+
+/** Lines at round levels. All steps on the screen have the same levels. */
+export function contoursOf(scene: Scene, quantity: Quantity): { step: number; contours: Contour[] } {
+  const { curves, curve, state } = scene;
+  const values = curves.flatMap((curve) => [...shownValues(curve, quantity)]);
+  const { step, levels } = levelsFor(values, state.smith.steps[quantity.unit === "%" ? "percent" : "decibel"]);
+  const samples = samplesFor(curve, quantity);
+  if (!samples) return { step, contours: [] };
+  const contours = levels.map((level) => {
+    const lines = curve.once(`contour ${quantity.column} ${level}`, () => contoursAt(samples, linear(quantity, level)));
+    return { level, lines };
+  });
+  return { step, contours };
+}
+
+/** A value of the table `loadpullinfo` that belongs to a step. */
+export function summary(curve: Curve, name: string): number | null {
+  return curve.summary?.waves.find((wave) => wave.name === name)?.real[0] ?? null;
+}
+
+/** The impedance in the middle of the chart, if anything tells. */
+export function referenceOf(curve: Curve): number | null {
+  const given = summary(curve, "z0");
+  if (given !== null) return given;
+  const [r, x] = [column(curve, "r"), column(curve, "x")];
+  return curve.once("reference", () => {
+    // The impedance at any point leads back to it.
+    for (const [i, { re, im }] of placesOf(curve).entries()) {
+      const size = (1 - re) ** 2 + im ** 2;
+      const real = 1 - re ** 2 - im ** 2;
+      if (r && real > 0.01) return Number(((r[i]! * size) / real).toPrecision(9));
+      if (x && Math.abs(im) > 0.01) return Number(((x[i]! * size) / (2 * im)).toPrecision(9));
+    }
+    return null;
+  });
+}
+
+export interface Optimum {
+  value: number;
+  place: Point;
+  /** Whether the search ended at the end of the grid. */
+  isAtEdge: boolean;
+  /** Whether it is a solution of its own, or else the best point of the grid. */
+  isSearched: boolean;
+}
+
+export function optimumOf(curve: Curve, quantity: Quantity): Optimum | null {
+  const { best } = quantity;
+  const [re, im] = [summary(curve, `${best}_re`), summary(curve, `${best}_im`)];
+  const most = summary(curve, `${best}_max`);
+  const available = summary(curve, "pavs");
+  if (re !== null && im !== null && most !== null) {
+    const levels: Record<string, number> = {
+      pout_dbm: 10 * Math.log10(1e3 * most),
+      gain: available === null ? NaN : 10 * Math.log10(most / available),
+    };
+    const value = levels[quantity.column] ?? most;
+    if (Number.isFinite(value)) {
+      return { value, place: { re, im }, isAtEdge: summary(curve, `${best}_edge`) === 1, isSearched: true };
+    }
+  }
+  const values = shownValues(curve, quantity);
+  const highest = values.reduce((most, value) => (value > most ? value : most), -Infinity);
+  const place = placesOf(curve)[values.indexOf(highest)];
+  return place && Number.isFinite(highest) ? { value: highest, place, isAtEdge: false, isSearched: false } : null;
+}
+
+/** The best place of another step, on the chart of the measured one. */
+export function onChartOf(curve: Curve, other: Curve, place: Point): Point {
+  const [to, from] = [referenceOf(curve), referenceOf(other)];
+  return to === null || from === null ? place : rereferenced(place, from, to);
+}

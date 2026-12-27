@@ -9,8 +9,10 @@ import type { Range } from "../model/axis";
 import { nameOf, type Scene } from "../model/scene";
 import type { LinesPlot, Plot, Trace } from "../views/plot";
 import { loopOf } from "../views/response";
+import { isPull } from "../views/smith";
 import { mainSpectrum } from "../views/spectrum";
 import { noiseWithin } from "../views/sweep";
+import { addChart } from "./chart";
 import { WINDOW_TITLES } from "./controls";
 import { dataTable, percent, reading } from "./tables";
 
@@ -24,7 +26,7 @@ export function resultsOf(scene: Scene, plot: Plot | null): Results {
   const remarks: string[] = [];
   const cursors = scene.state.cursors[scene.view];
   if (plot?.kind === "lines" && cursors) tables.push(cursorTable(plot, cursors));
-  if (scene.table.curves.length > 1 && scene.view !== "xy") {
+  if (scene.table.curves.length > 1 && scene.view !== "xy" && !isPull(scene)) {
     remarks.push(`Values are those of the step ${scene.curve.label}.`);
   }
   switch (scene.view) {
@@ -39,6 +41,9 @@ export function resultsOf(scene: Scene, plot: Plot | null): Results {
       break;
     case "nyquist":
       addMargins(scene, tables, remarks);
+      break;
+    case "smith":
+      if (plot?.kind === "smith") addChart(scene, plot, tables, remarks);
       break;
     case "noise":
       if (plot?.kind === "lines") tables.push(noiseTable(scene, plot));

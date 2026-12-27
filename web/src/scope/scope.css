@@ -53,6 +53,16 @@
   cursor: ew-resize;
 }
 
+/* A round chart has no knobs of channels below it, and needs the height. */
+.scope[data-view="smith"] .scope-screen {
+  height: clamp(22rem, 100cqh - 8rem, min(90cqw, 44rem));
+}
+
+/* The marker of a chart moves in all directions. */
+.scope[data-view="smith"] .scope-near-cursor {
+  cursor: move;
+}
+
 .scope-screen canvas {
   position: absolute;
   inset: 0;
@@ -410,6 +420,11 @@
   .scope-screen {
     aspect-ratio: auto;
     height: 21rem;
+  }
+
+  /* A round chart uses all of the width. */
+  .scope[data-view="smith"] .scope-screen {
+    height: min(100cqw + 4rem, 30rem);
   }
 
   .scope-switch .button {

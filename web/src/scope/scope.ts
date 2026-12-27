@@ -3,23 +3,26 @@
 import type { ScopeEvents, ScopeHandle, SimulationResult } from "../contracts";
 import { h } from "../dom";
 import { Emitter } from "../emitter";
-import type { Layout } from "./draw/layout";
-import { type Overlay, Painter, planeScale } from "./draw/painter";
+import { type Layout, planeScale } from "./draw/layout";
+import { type Overlay, Painter } from "./draw/painter";
 import { themeOf } from "./draw/theme";
 import { csvOf, save } from "./export";
+import { type Point, toPolar } from "./dsp/smith";
 import { type Axis, limited, moved, shareAt, valueAtShare, zoomed } from "./model/axis";
 import { added, type Channel } from "./model/channels";
 import { sourceName, type Table, tablesOf } from "./model/curves";
+import { chosenQuantities, optimumOf } from "./model/pull";
 import { channelsOf, nameOf, type Scene, sceneOf } from "./model/scene";
-import { type Box, firstState, type State, VIEW_TITLES, VIEWS } from "./model/state";
+import { type Box, firstState, type State, VIEW_TITLES, type ViewName, VIEWS } from "./model/state";
 import { channelStrip, moreChannels } from "./ui/channels";
 import { controlsFor, cursorControls, stepControls } from "./ui/controls";
 import type { Desk } from "./ui/desk";
 import type { Control } from "./ui/fields";
-import { type Gestures, listen } from "./ui/pointer";
+import { type Gestures, listen, type Point as Share } from "./ui/pointer";
 import { chosenTraces, resultsOf, traceValue, valueTables } from "./ui/results";
 import { reading } from "./ui/tables";
-import type { Plot } from "./views/plot";
+import { isFlat, type LinesPlot, type Plot, type SmithPlot } from "./views/plot";
+import { isPull, markerOf, readChart } from "./views/smith";
 import { plotOf } from "./views";
 
 /** Milliseconds without a change after which values are measured again. */
@@ -50,7 +53,8 @@ export class Scope implements ScopeHandle, Desk {
   #scene: Scene | null = null;
   #plot: Plot | null = null;
   #layout: Layout | null = null;
-  #hover: number | null = null;
+  /** Where the pointer is, in shares of the plot. */
+  #hover: Share | null = null;
   /** The time that the drawing of the circuit shows. */
   #time: number | null = null;
   /** The controls on the page, and what they were made for. */
@@ -143,7 +147,7 @@ export class Scope implements ScopeHandle, Desk {
 
   axis(): Axis | null {
     const plot = this.#plot ?? plotOf(this.scene());
-    return plot && plot.kind !== "plane" ? plot.axis : null;
+    return plot && !isFlat(plot) ? plot.axis : null;
   }
 
   change(part: Partial<State>): void {
@@ -180,8 +184,8 @@ export class Scope implements ScopeHandle, Desk {
     const channels = scene?.channels.map(({ id, on, source }) => [id, on, source]);
     const steps = scene?.table.curves.map(({ label }) => label);
     const tables = this.#tables.map(({ key }) => key);
-    const { cursors: all } = this.#state;
-    const cursors = scene && [Boolean(all.time), Boolean(all[scene.view])];
+    const { cursors: all, smith } = this.#state;
+    const cursors = scene && [Boolean(all.time), Boolean(all[scene.view]), Boolean(smith.marker)];
     const signals = scene?.table.signals.length;
     const { on: triggered } = this.#state.trigger;
     const shape = JSON.stringify([
@@ -189,13 +193,16 @@ export class Scope implements ScopeHandle, Desk {
     ]);
     if (shape === this.#shape) return;
     this.#shape = shape;
+    this.#root.dataset["view"] = scene?.view ?? "";
     const focus = placeOf(this.#root, document.activeElement);
     this.#bar.replaceChildren(...this.#switches());
     const plain = scene && scene.view !== "values";
+    // The contours of a load-pull have a choice of their own.
+    const channeled = plain && !isPull(scene);
     const near = plain
-      ? [channelStrip(this), ...stepControls(this), ...controlsFor(scene.view, this), ...cursorControls(this)]
+      ? [...(channeled ? [channelStrip(this)] : []), ...stepControls(this), ...controlsFor(scene.view, this), ...cursorControls(this)]
       : [];
-    const more = plain ? moreChannels(this) : [];
+    const more = channeled ? moreChannels(this) : [];
     this.#parts = [...near, ...more];
     this.#controls.replaceChildren(...near.map(({ element }) => element));
     this.#more.replaceChildren(...more.map(({ element }) => element));
@@ -224,10 +231,14 @@ export class Scope implements ScopeHandle, Desk {
       ),
     );
     const cursors = Boolean(this.#state.cursors[view]);
+    const marker = Boolean(this.#state.smith.marker);
+    const pointers: Partial<Record<ViewName, HTMLElement[]>> = {
+      xy: [],
+      nyquist: [],
+      smith: [button("Marker", marker, () => this.#toggleMarker())],
+    };
     const tools = [
-      ...(view === "xy" || view === "nyquist"
-        ? []
-        : [button("Cursors", cursors, () => this.#toggleCursors())]),
+      ...(pointers[view] ?? [button("Cursors", cursors, () => this.#toggleCursors())]),
       button("Fit", null, () => this.#fit()),
       button("PNG", null, () => this.#savePicture()),
       button("CSV", null, () => this.#saveValues()),
@@ -289,7 +300,7 @@ export class Scope implements ScopeHandle, Desk {
   #markTime(): void {
     const plot = this.#plot;
     const area = this.#layout?.area;
-    const hasTime = this.#scene?.view === "time" && plot !== null && plot.kind !== "plane";
+    const hasTime = this.#scene?.view === "time" && plot !== null && !isFlat(plot);
     const share = hasTime && this.#time !== null ? shareAt(plot.axis, this.#time) : NaN;
     const isInside = area !== undefined && share >= 0 && share <= 1;
     this.#now.hidden = !isInside;
@@ -302,14 +313,38 @@ export class Scope implements ScopeHandle, Desk {
   #overlay(): Overlay {
     const plot = this.#plot;
     const cursors = this.#scene ? (this.#state.cursors[this.#scene.view] ?? null) : null;
-    if (this.#hover === null || plot?.kind !== "lines") return { cursors, hover: null, legend: null };
-    const at = valueAtShare(plot.axis, this.#hover);
+    const hover = this.#hover;
+    if (plot?.kind === "smith") return { cursors: null, hover: null, ...this.#chartOverlay(plot) };
+    if (hover === null || plot?.kind !== "lines") return { cursors, hover: null, legend: null };
+    const at = valueAtShare(plot.axis, hover.x);
+    return { cursors, hover: at, legend: this.#readings(plot, at) };
+  }
+
+  #readings(plot: LinesPlot, at: number): string[] {
     const traces = chosenTraces(plot).map(({ trace }) => trace);
-    const legend = plot.legend.map(({ channel, name }) => {
+    return plot.legend.map(({ channel, name }) => {
       const mine = traces.filter((trace) => trace.channel === channel);
       return [name, ...mine.map((trace) => reading(traceValue(trace, at), trace.unit))].join("  ");
     });
-    return { cursors, hover: at, legend };
+  }
+
+  /** Reads the chart below the pointer, or else at the marker. */
+  #chartOverlay(plot: SmithPlot): Pick<Overlay, "legend" | "place" | "marker" | "notes"> {
+    const marker = this.#scene && markerOf(this.#scene);
+    const place = this.#hover && this.#placeAt(this.#hover);
+    const read = place ?? marker;
+    if (!read || !this.#scene) return { legend: null };
+    const { values, place: notes } = readChart(this.#scene, plot, read);
+    const legend = plot.legend.map(({ name }, index) => `${name}  ${values[index]}`);
+    return { legend, place, marker, notes };
+  }
+
+  /** The place on a Smith chart at a share of the screen. */
+  #placeAt({ x, y }: Share): Point | null {
+    if (this.#plot?.kind !== "smith" || !this.#layout) return null;
+    const [across, down] = planeScale(this.#plot, this.#layout.area);
+    const at = ([low, high]: readonly [number, number], share: number) => low + (high - low) * share;
+    return { re: at(across.range, x), im: at(down.range, y) };
   }
 
   #description(): string {
@@ -348,11 +383,13 @@ export class Scope implements ScopeHandle, Desk {
       move: (x, y) => this.#move(x, y),
       zoom: (factor, x, y) => this.#zoom(factor, x, y),
       fit: () => this.#fit(),
-      cursorAt: (x, reach) => this.#cursorAt(x, reach),
-      placeCursor: (cursor, x) => this.#placeCursor(cursor, x),
-      hover: (x) => {
-        if (x === this.#hover) return;
-        this.#hover = x;
+      cursorAt: (place, reach) => (this.#markerAt(place, reach) ? 0 : this.#cursorAt(place.x, reach.x)),
+      placeCursor: (cursor, place) =>
+        this.#plot?.kind === "smith" ? this.#placeMarker(place) : this.#placeCursor(cursor, place.x),
+      press: (place) => this.#state.smith.marker && this.#placeMarker(place),
+      hover: (place) => {
+        if (place === this.#hover) return;
+        this.#hover = place;
         this.#drawSoon();
       },
     };
@@ -360,19 +397,19 @@ export class Scope implements ScopeHandle, Desk {
 
   #move(x: number, y: number): void {
     const plot = this.#plot;
-    if (plot?.kind === "plane") return this.#showBox((axis, share) => moved(axis, share), x, y);
+    if (plot && isFlat(plot)) return this.#showBox((axis, share) => moved(axis, share), x, y);
     if (plot && x !== 0) this.#showRange(moved(plot.axis, x));
   }
 
   #zoom(factor: number, x: number, y: number): void {
     const plot = this.#plot;
-    if (plot?.kind === "plane") return this.#showBox((axis, share) => zoomed(axis, factor, share), x, y);
+    if (plot && isFlat(plot)) return this.#showBox((axis, share) => zoomed(axis, factor, share), x, y);
     if (plot) this.#showRange(zoomed(plot.axis, factor, x));
   }
 
   #showRange([from, to]: readonly [number, number]): void {
     const plot = this.#plot;
-    if (!plot || plot.kind === "plane" || !this.#scene) return;
+    if (!plot || isFlat(plot) || !this.#scene) return;
     const { log, origin } = plot.axis;
     const [low, high] = limited([from, to], plot.full, log);
     const range = [low - origin, high - origin] as const;
@@ -381,7 +418,7 @@ export class Scope implements ScopeHandle, Desk {
 
   #showBox(of: (axis: Pick<Axis, "low" | "high" | "log">, share: number) => readonly [number, number], x: number, y: number): void {
     const plot = this.#plot;
-    if (plot?.kind !== "plane" || !this.#layout || !this.#scene) return;
+    if (!plot || !isFlat(plot) || !this.#layout || !this.#scene) return;
     const [across, down] = planeScale(plot, this.#layout.area);
     const axis = ({ range: [low, high] }: { range: readonly [number, number] }) => ({ low, high, log: false });
     const box: Box = {
@@ -409,7 +446,7 @@ export class Scope implements ScopeHandle, Desk {
 
   #toggleCursors(): void {
     const plot = this.#plot ?? (this.#scene && plotOf(this.#scene));
-    if (!this.#scene || !plot || plot.kind === "plane") return;
+    if (!this.#scene || !plot || isFlat(plot)) return;
     const { view } = this.#scene;
     const { axis } = plot;
     const next = this.#state.cursors[view]
@@ -421,7 +458,7 @@ export class Scope implements ScopeHandle, Desk {
   #cursorAt(x: number, reach: number): 0 | 1 | null {
     const plot = this.#plot;
     const cursors = this.#scene && this.#state.cursors[this.#scene.view];
-    if (!cursors || !plot || plot.kind === "plane") return null;
+    if (!cursors || !plot || isFlat(plot)) return null;
     const [a, b] = cursors.map((value) => Math.abs(shareAt(plot.axis, value) - x));
     if (Math.min(a!, b!) > reach) return null;
     return a! <= b! ? 0 : 1;
@@ -430,10 +467,39 @@ export class Scope implements ScopeHandle, Desk {
   #placeCursor(cursor: 0 | 1, x: number): void {
     const plot = this.#plot;
     const cursors = this.#scene && this.#state.cursors[this.#scene.view];
-    if (!this.#scene || !cursors || !plot || plot.kind === "plane") return;
+    if (!this.#scene || !cursors || !plot || isFlat(plot)) return;
     const next: [number, number] = [...cursors];
     next[cursor] = valueAtShare(plot.axis, x);
     this.change({ cursors: { ...this.#state.cursors, [this.#scene.view]: next } });
+  }
+
+  /** The marker starts at the best place of the first quantity, or in the middle. */
+  #toggleMarker(): void {
+    const scene = this.#scene;
+    if (!scene) return;
+    const [first] = isPull(scene) ? chosenQuantities(scene) : [];
+    const start = (first && optimumOf(scene.curve, first)?.place) ?? { re: 0, im: 0 };
+    this.#setMarker(this.#state.smith.marker ? null : start);
+  }
+
+  #setMarker(place: Point | null): void {
+    const marker = place && toPolar(place);
+    if (marker) marker.magnitude = Math.min(1, marker.magnitude);
+    this.change({ smith: { ...this.#state.smith, marker } });
+  }
+
+  #markerAt({ x, y }: Share, reach: Share): boolean {
+    const marker = this.#scene && markerOf(this.#scene);
+    if (!marker || this.#plot?.kind !== "smith" || !this.#layout) return false;
+    const [across, down] = planeScale(this.#plot, this.#layout.area);
+    const share = (value: number, [low, high]: readonly [number, number]) => (value - low) / (high - low);
+    const off = [share(marker.re, across.range) - x, share(marker.im, down.range) - y] as const;
+    return Math.abs(off[0]) <= 2 * reach.x && Math.abs(off[1]) <= 2 * reach.y;
+  }
+
+  #placeMarker(share: Share): void {
+    const place = this.#placeAt(share);
+    if (place) this.#setMarker(place);
   }
 
   // Files
@@ -451,9 +517,18 @@ export class Scope implements ScopeHandle, Desk {
     const { clientWidth: width, clientHeight: height } = this.#screen;
     const ratio = Math.max(2, devicePixelRatio || 1);
     [canvas.width, canvas.height] = [Math.round(width * ratio), Math.round(height * ratio)];
-    const overlay = { ...this.#overlay(), hover: null, legend: null };
+    const overlay = this.#pictureOverlay();
     new Painter(context, themeOf(this.#root)).paint(this.#plot, { width, height, ratio }, overlay);
     canvas.toBlob((picture) => picture && save(this.#fileName("png"), picture));
+  }
+
+  /** Without the pointer, but with cursors and the marker. */
+  #pictureOverlay(): Overlay {
+    const hover = this.#hover;
+    this.#hover = null;
+    const overlay = this.#overlay();
+    this.#hover = hover;
+    return overlay;
   }
 
   #saveValues(): void {

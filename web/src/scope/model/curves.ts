@@ -3,6 +3,7 @@
 import type { SimulationResult, Waveform, WaveformSet } from "../../contracts";
 import { type Operand, combine, type MathsOperation, isSingle, unitOf } from "../dsp/maths";
 import { engineering } from "../../units";
+import { hasPlaces } from "./pull";
 
 /** What a channel shows: a signal, or something calculated from one or two. */
 export type Source =
@@ -25,6 +26,8 @@ export class Curve {
   /** Such as `r=1k`; empty when there is only one. */
   readonly label: string;
   readonly x: Float64Array;
+  /** The single values that the same analysis gave at the same step, if it has a table of them. */
+  summary: WaveformSet | null = null;
   readonly #set: WaveformSet;
   readonly #rows: [first: number, last: number];
   readonly #known = new Map<string, unknown>();
@@ -67,7 +70,7 @@ export class Curve {
 }
 
 /** Decides which views fit. */
-export type TableKind = "time" | "response" | "noise" | "sweep" | "values";
+export type TableKind = "time" | "response" | "ports" | "noise" | "sweep" | "pull" | "values";
 
 export interface Table {
   /** The same in the next run when it asks for the same analyses. */
@@ -97,8 +100,11 @@ const TITLES: Record<string, string> = {
   loadpullinfo: "Load-pull, best impedances",
 };
 
-function kindOf({ scale, name, waves }: WaveformSet): TableKind {
+function kindOf(set: WaveformSet): TableKind {
+  const { scale, name, waves } = set;
   if (!scale) return "values";
+  if (hasPlaces(set)) return "pull";
+  if (name === "sp") return "ports";
   if (scale.quantity === "time") return "time";
   if (name === "noise") return "noise";
   // Phase noise is in decibels, which a logarithmic scale cannot show.
@@ -115,6 +121,7 @@ export function tablesOf(result: SimulationResult): Table[] {
     seen.set(place, nth);
     const key = nth > 1 ? `${set.name} ${nth}` : set.name;
     const curves = curvesOf(set, result.points[set.point]?.label ?? "");
+    if (set.name === "loadpull") for (const curve of curves) curve.summary = summaryOf(result, set);
     const known = tables.get(key);
     if (known) {
       known.curves.push(...curves);
@@ -127,6 +134,9 @@ export function tablesOf(result: SimulationResult): Table[] {
   }
   return [...tables.values()];
 }
+
+const summaryOf = ({ sets }: SimulationResult, { point, analysis }: WaveformSet): WaveformSet | null =>
+  sets.find((set) => set.name === "loadpullinfo" && set.point === point && set.analysis === analysis) ?? null;
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 

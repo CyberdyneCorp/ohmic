@@ -1,21 +1,15 @@
 /** Files of what is on the screen. */
 
 import type { Table } from "./model/curves";
-import type { Plot, Trace } from "./views/plot";
+import type { Block, Plot, Trace } from "./views/plot";
 
 const quoted = (text: string) => (/[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
 
 const named = (name: string, unit: string) => (unit ? `${name} (${unit})` : name);
 
-interface Block {
-  step: string;
-  /** The first column is the axis. */
-  columns: { name: string; values: ArrayLike<number> }[];
-}
-
 /** All points of the visible curves, not only those on the screen, step by step. */
 export function csvOf(plot: Plot, table: Table): string {
-  const blocks = plot.kind === "image" ? [imageBlock(plot)] : curveBlocks(plot, table);
+  const blocks = blocksOf(plot, table);
   const steps = blocks.some(({ step }) => step !== "");
   const [first] = blocks;
   if (!first) return "";
@@ -30,6 +24,11 @@ export function csvOf(plot: Plot, table: Table): string {
   return `${lines.join("\n")}\n`;
 }
 
+function blocksOf(plot: Plot, table: Table): Block[] {
+  if (plot.kind === "smith") return plot.blocks();
+  return plot.kind === "image" ? [imageBlock(plot)] : curveBlocks(plot, table);
+}
+
 const cell = (value: number | undefined) =>
   value === undefined || !Number.isFinite(value) ? "" : String(value);
 
@@ -37,7 +36,7 @@ const cell = (value: number | undefined) =>
 const isSame = (a: Float64Array, b: Float64Array) =>
   a === b || (a.length === b.length && a[1] === b[1] && a[a.length - 1] === b[b.length - 1]);
 
-function curveBlocks(plot: Exclude<Plot, { kind: "image" }>, table: Table): Block[] {
+function curveBlocks(plot: Extract<Plot, { kind: "lines" | "plane" }>, table: Table): Block[] {
   const traces: { trace: Trace; title: string }[] =
     plot.kind === "lines"
       ? plot.panes.flatMap(({ traces, title }) => traces.map((trace) => ({ trace, title })))
