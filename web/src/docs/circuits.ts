@@ -107,6 +107,14 @@ class Circuit {
       return;
     }
     event.preventDefault();
+    try {
+      await this.#openChanged();
+    } catch {
+      this.#note.textContent = "The netlist could not be handed to the simulator. Check the connection.";
+    }
+  }
+
+  async #openChanged(): Promise<void> {
     const [{ HANDED_OVER, packCircuit }, { save }] = await Promise.all([
       import("../site/simulator/link"),
       import("../site/simulator/store"),

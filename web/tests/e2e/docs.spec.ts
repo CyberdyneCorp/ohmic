@@ -102,6 +102,15 @@ test("a circuit that cannot be opened says why", async ({ page }) => {
   await expectGoodPage(page);
 });
 
+test("a changed circuit without a connection says so", async ({ page }) => {
+  await page.route(/\/assets\/link-[^/]*\.js$/, (route) => route.abort());
+  await open(page, "docs/");
+  await button(page, "Change").click();
+  await circuit(page).getByRole("textbox").fill("t\nV1 a 0 1\nR1 a 0 7k\n.op");
+  await circuit(page).getByRole("link", { name: "Open in the simulator" }).click();
+  await expect(circuit(page).getByRole("status")).toContainText("Check the connection");
+});
+
 test("every circuit of the tutorial runs, and those made to fail say why", async ({ page, isMobile }) => {
   test.skip(isMobile, "the same scripts as on a large screen");
   test.setTimeout(240_000);
