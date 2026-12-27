@@ -1,6 +1,6 @@
 //! Reads the netlist with its includes and library sections.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -128,7 +128,7 @@ impl Sources {
         split.diagnostics.into_iter().for_each(|diagnostic| reports.push(diagnostic));
         let places = 0..split.cards.len();
         self.order.extend(places.map(|card| Place { file, card, library: None }));
-        self.contents.push(Contents { cards: split.cards, sections: Vec::new() });
+        self.contents.push(Contents { cards: split.cards, ..Contents::default() });
         self.files.push(SourceFile { path: PathBuf::from("<script>"), text });
     }
 
@@ -177,6 +177,8 @@ fn card<'a>(contents: &'a [Contents], place: &Place) -> &'a Card {
 struct Contents {
     cards: Vec<Card>,
     sections: Vec<Section>,
+    /// The lines of its scripts that are not in [`Sources::script`] yet.
+    script: VecDeque<(String, Span)>,
 }
 
 /// `.lib name` to `.endl`, by card index. The range leaves out both.
@@ -254,9 +256,12 @@ impl Reader<'_> {
         if is_main {
             self.sources.title = split.title;
         }
-        self.sources.script.extend(split.script);
         let sections = self.find_sections(&split.cards);
-        self.sources.contents.push(Contents { cards: split.cards, sections });
+        self.sources.contents.push(Contents {
+            cards: split.cards,
+            sections,
+            script: split.script.into(),
+        });
         self.sources.files.push(SourceFile { path, text });
         self.known.insert(identity, index);
         index
@@ -320,6 +325,8 @@ impl Reader<'_> {
         let limit = self.sources.context.limits.statements;
         let is_hspice = self.sources.dialect == Dialect::Hspice;
         for index in ranges.into_iter().flatten() {
+            let start = self.sources.contents[file].cards[index].whole().start;
+            self.scripts(file, start);
             let keyword = self.sources.contents[file].cards[index].keyword();
             match keyword.as_str() {
                 ".include" | ".inc" | ".incl" => self.include(file, index, false),
@@ -346,7 +353,16 @@ impl Reader<'_> {
                 }
             }
         }
+        self.scripts(file, u32::MAX);
         self.open.pop();
+    }
+
+    /// Adds the lines of scripts in `file` that stand before the byte `end`, so that a
+    /// script of an included file runs at the place of the `.include`.
+    fn scripts(&mut self, file: usize, end: u32) {
+        let waiting = &mut self.sources.contents[file].script;
+        let count = waiting.iter().take_while(|(_, span)| span.start < end).count();
+        self.sources.script.extend(waiting.drain(..count));
     }
 
     /// Where the statements go: into the last `.alter` block if there is one.
