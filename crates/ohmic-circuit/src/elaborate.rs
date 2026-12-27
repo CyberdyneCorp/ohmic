@@ -16,7 +16,7 @@ use crate::link::Link;
 use crate::outline::MainElement;
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
-use crate::scope::{Ports, Scope, ScopeId, Scopes};
+use crate::scope::{Constant, Ports, Scope, ScopeId, Scopes};
 
 /// Deepest nesting of subcircuit instances.
 const MAX_DEPTH: usize = 100;
@@ -165,7 +165,7 @@ impl Elaborator {
         for (name, value) in overrides {
             match name.to_ascii_lowercase().as_str() {
                 TEMPERATURE => temperature = Some(*value),
-                name => self.scopes.give(top, name, *value),
+                name => self.scopes.give(top, name, Constant::Number(*value)),
             }
         }
         let active = self.scopes.declare(top, nodes);
@@ -334,7 +334,7 @@ impl Elaborator {
         name: &str,
         (enclosing, definition): (ScopeId, &Subcircuit),
         mut ports: Ports,
-        given: Vec<(String, f64)>,
+        given: Vec<(String, Constant)>,
         multiplier: f64,
     ) {
         for (port, node) in &definition.optional {
@@ -380,7 +380,7 @@ impl Elaborator {
                 let message = format!("`{}` has no parameter `{name}`", definition.name.text);
                 self.scopes.error(code::UNKNOWN_PARAMETER, message, definition.name.span);
             }
-            self.scopes.give(scope, name, *value);
+            self.scopes.give(scope, name, Constant::Number(*value));
         }
         if self.has_global_parameters {
             self.scopes.follow_callers(scope);
@@ -411,7 +411,7 @@ impl Elaborator {
         caller: ScopeId,
         definition: &Subcircuit,
         assigned: &[(&ohmic_syntax::Key, &[Value])],
-    ) -> Option<(Vec<(String, f64)>, f64)> {
+    ) -> Option<(Vec<(String, Constant)>, f64)> {
         let mut given = Vec::new();
         let mut copies = Some(1.0);
         let mut complete = true;
@@ -432,8 +432,13 @@ impl Elaborator {
                 complete = false;
                 continue;
             };
+            let text = self.scopes.text(caller, value).filter(|_| declared);
+            if let Some(text) = text {
+                given.push((name.clone(), Constant::Text(text)));
+                continue;
+            }
             match self.scopes.number(caller, value) {
-                Some(number) if declared => given.push((name.clone(), number)),
+                Some(number) if declared => given.push((name.clone(), Constant::Number(number))),
                 Some(number) => copies = self.positive(number, name, value.span()),
                 None => complete = false,
             }

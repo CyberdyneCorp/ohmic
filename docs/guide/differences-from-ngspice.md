@@ -46,6 +46,8 @@ These are errors that name the statement, unless noted.
 | `.options seed=random` | A seed from the clock | Error |
 | A parameter given twice in one statement, as in `D1 a 0 d area=1 area=2`, or a node given twice in `.ic` or `.nodeset` | The last value, silently | The last value, with a warning |
 | Two models with one name | Takes the first without a message | The same with a warning. An error in the other dialects |
+| A file whose name differs only in upper and lower case | Not found, unless the name is the text of a parameter, which it turns to lower case | Read, with a warning |
+| Text in a parameter, `.param a="2k"`, within an expression such as `{2*a}` | Error | The number if the text is one, otherwise an error |
 | Two subcircuits with one name | Takes the first, with a warning | Error. The same place in a file read twice is fine |
 | `.temp` with several values | 27 °C with a warning, even beside `.options temp` | It has no effect, with a warning |
 | `--param` or a sweep of a parameter that does not exist | | Error |

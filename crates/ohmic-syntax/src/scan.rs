@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Dialect};
+use ohmic_base::{Diagnostic, Dialect, Span};
 
 use crate::card::Card;
 use crate::code;
@@ -207,7 +207,11 @@ impl<'a> Scanner<'a> {
                 if !is_optional {
                     self.expect_equals(&name)?;
                 }
-                found.push(Definition::Parameter(name, Arc::new(self.expression()?)));
+                let value = match self.text_definition()? {
+                    Some(text) => text,
+                    None => self.expression()?,
+                };
+                found.push(Definition::Parameter(name, Arc::new(value)));
             }
             self.take(',');
         }
@@ -215,6 +219,46 @@ impl<'a> Scanner<'a> {
             return Err(self.error(code::MALFORMED_STATEMENT, "expected `name=value`"));
         }
         Ok(found)
+    }
+
+    /// The value of a parameter of ngspice that is text: `"0110"`, or the texts of others
+    /// as in `first{second}`.
+    fn text_definition(&mut self) -> Scanned<Option<Expr>> {
+        if self.card.dialect() != Dialect::Ngspice {
+            return Ok(None);
+        }
+        if self.peek() == Some('"') {
+            let Value::Text(text, span) = self.quoted()? else { return Ok(None) };
+            return Ok(Some(Expr::text(&text, span)));
+        }
+        let start = self.at;
+        let length = word_length(self.rest());
+        if length == 0 || !self.rest()[length..].starts_with('{') {
+            return Ok(None);
+        }
+        let mut names = Vec::new();
+        while let Some(piece) = self.joined_name() {
+            names.push(piece);
+        }
+        if !self.at_end() && !self.rest().starts_with(ends_word) {
+            return Err(self.error(code::GLUED_EXPRESSION, "a space is missing here"));
+        }
+        let span = self.card.span(start..self.at);
+        self.skip_space();
+        Ok(Some(Expr::join(names, span)))
+    }
+
+    /// The next `name` or `{name}` that no space separates from the one before it.
+    fn joined_name(&mut self) -> Option<(String, Span)> {
+        let is_braced = self.rest().starts_with('{');
+        let start = self.at + usize::from(is_braced);
+        let length = word_length(&self.card.text()[start..]);
+        let end = start + length;
+        if length == 0 || (is_braced && !self.card.text()[end..].starts_with('}')) {
+            return None;
+        }
+        self.at = end + usize::from(is_braced);
+        Some((self.card.text()[start..end].to_ascii_lowercase(), self.card.span(start..end)))
     }
 
     /// `name(arguments) {expression}`, with an optional `=` before the body.

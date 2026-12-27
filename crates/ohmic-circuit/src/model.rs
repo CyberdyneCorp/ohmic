@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ohmic_base::Span;
+use ohmic_base::{Dialect, Span};
 use ohmic_device::{ModelCard, ParamSet, ParamValue};
-use ohmic_syntax::{Arg, Command, Group, Value, Word};
+use ohmic_syntax::{Arg, Command, Group, Key, Value, Word};
 
 use crate::args::{Flat, Positional};
 use crate::code;
@@ -212,6 +212,8 @@ impl Scopes {
         // The models with names among their parameters.
         let has_words =
             is_code_model || matches!(built_in, Some("uio" | "dinput" | "doutput" | "w" | "sp"));
+        let pairs = self.pairs(scope, &mut flat.positional);
+        flat.assigned.extend(pairs.iter().map(|(key, values)| (key, &values[..])));
         let lists = matrices::lists(built_in, &command.args);
         matrices::replace(&mut flat, &lists);
         self.keep_last(&mut flat.assigned);
@@ -251,7 +253,7 @@ impl Scopes {
                 }
             } else if let Some(version) = release(name, values).filter(|_| built_in.is_some()) {
                 params.set(name.clone(), ParamValue::Text(version));
-            } else if let Some(value) = self.word_value(scope, values).filter(|_| has_words) {
+            } else if let Some(value) = self.text_value(scope, values).filter(|_| has_words) {
                 params.set(name.clone(), value);
             } else if let Some(value) = self.parameter_value(scope, values) {
                 params.set(name.clone(), value);
@@ -291,15 +293,57 @@ impl Scopes {
         complete
     }
 
-    /// A word that is not a number, such as `true` or a file name. Code models
-    /// accept these.
-    fn word_value(&self, scope: ScopeId, values: &[Value]) -> Option<ParamValue> {
+    /// The text of a parameter, or a word that is not a number, such as `true` or a file
+    /// name. Code models accept these.
+    fn text_value(&mut self, scope: ScopeId, values: &[Value]) -> Option<ParamValue> {
+        if let [value @ (Value::Word(_) | Value::Expr(_))] = values
+            && let Some(text) = self.text(scope, value)
+        {
+            return Some(self.list_in(&text).unwrap_or_else(|| ParamValue::Text(text.to_string())));
+        }
         match values {
             [value @ Value::Word(word)] if !self.is_numeric(scope, value) => {
                 Some(ParamValue::Text(word.text.clone()))
             }
             _ => None,
         }
+    }
+
+    /// The numbers of a parameter such as `delays="[1n 2n]"`.
+    fn list_in(&self, text: &str) -> Option<ParamValue> {
+        let inside = text.trim().strip_prefix('[')?.strip_suffix(']')?;
+        let words = inside.split([' ', '\t', ',']).filter(|word| !word.is_empty());
+        let numbers = words.map(|word| self.dialect.parse_number(word)).collect::<Option<_>>()?;
+        Some(ParamValue::List(numbers))
+    }
+
+    /// `name value` for `name=value`, which ngspice accepts: takes the pairs out of
+    /// `words`. A word such as `nocontrol` stays when no value follows.
+    fn pairs(&self, scope: ScopeId, words: &mut Positional) -> Vec<(Key, Vec<Value>)> {
+        let mut pairs = Vec::new();
+        if self.dialect != Dialect::Ngspice {
+            return pairs;
+        }
+        let mut rest = Vec::new();
+        let is_value = |value: &Value| match value {
+            Value::Text(..) => true,
+            value => self.is_numeric(scope, value),
+        };
+        while let Some(word) = words.next() {
+            match (word, words.peek(0)) {
+                (Value::Word(name), Some(value))
+                    if self.dialect.parse_number(&name.text).is_none() && is_value(value) =>
+                {
+                    pairs.push((
+                        Key { name, arguments: Vec::new() },
+                        words.next().into_iter().collect(),
+                    ));
+                }
+                (word, _) => rest.push(word),
+            }
+        }
+        words.extend(rest);
+        pairs
     }
 
     /// One number, a list of numbers, or text in double quotes.

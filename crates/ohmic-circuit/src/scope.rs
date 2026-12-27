@@ -13,7 +13,7 @@ use ohmic_base::{Diagnostic, Random, Span, Unknown};
 use ohmic_device::{ModelCard, Options, SizeBin};
 use ohmic_syntax::code as syntax;
 use ohmic_syntax::{
-    Command, Dialect, Environment, Expr, Function, GrowingLoss, Subcircuit, Symbol,
+    Command, Dialect, Environment, Expr, Function, GrowingLoss, Subcircuit, Symbol, TextPart,
     TransferFunction, Value, Word,
 };
 
@@ -41,15 +41,23 @@ impl ScopeId {
     pub(crate) const MAIN: Self = Self(0);
 }
 
+/// What a parameter stands for.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Constant {
+    Number(f64),
+    /// As in `table="0110"` of ngspice.
+    Text(Arc<str>),
+}
+
 /// The value of a parameter.
 #[derive(Clone, Debug)]
 enum State {
     /// Given from outside, by an override or an instance. It cannot be redefined.
-    Given(f64),
+    Given(Constant),
     Pending,
     /// Being evaluated: meeting it again means that there is a circle.
     Active,
-    Known(f64),
+    Known(Constant),
     /// Its error was already reported.
     Failed,
 }
@@ -252,7 +260,7 @@ impl Scopes {
     }
 
     /// Fixes a parameter from outside.
-    pub(crate) fn give(&mut self, scope: ScopeId, name: &str, value: f64) {
+    pub(crate) fn give(&mut self, scope: ScopeId, name: &str, value: Constant) {
         let parameter =
             Parameter { state: State::Given(value), definition: None, is_random: false };
         self[scope].parameters.insert(name.to_owned(), parameter);
@@ -375,7 +383,10 @@ impl Scopes {
         for name in names {
             self.settle(scope, &name);
             let state = self.find_parameter(scope, &name).map(|(_, parameter)| &parameter.state);
-            if let Some(State::Known(value) | State::Given(value)) = state {
+            if let Some(
+                State::Known(Constant::Number(value)) | State::Given(Constant::Number(value)),
+            ) = state
+            {
                 values.insert(name, *value);
             }
         }
@@ -462,8 +473,10 @@ impl Scopes {
         match value {
             Value::Expr(_) => true,
             Value::Word(word) => {
-                self.dialect.parse_number(&word.text).is_some()
+                let is_number = |text: &str| self.dialect.parse_number(text).is_some();
+                is_number(&word.text)
                     || self.has_parameter(scope, &word.text)
+                        && self.text_of(scope, &word.text).is_none_or(|text| is_number(&text))
             }
             Value::Text(..) => false,
         }
@@ -484,7 +497,23 @@ impl Scopes {
             (State::Known(_), Some((expr, _))) if parameter.is_random => {
                 draws.again(expr, |draws| self.drawn(home, expr, draws))
             }
-            (State::Known(value) | State::Given(value), _) => Some(*value),
+            (State::Known(Constant::Number(value)) | State::Given(Constant::Number(value)), _) => {
+                Some(*value)
+            }
+            (
+                State::Known(Constant::Text(text)) | State::Given(Constant::Text(text)),
+                definition,
+            ) => {
+                // ngspice puts the text in the place of the name.
+                let number = self.dialect.parse_number(text);
+                if number.is_none() {
+                    let message = format!("`{name}` is the text `{text}`, but a number is needed");
+                    let start = Span::new(ohmic_base::SourceId(0), 0, 0);
+                    let span = definition.as_ref().map_or(start, |(_, span)| *span);
+                    draws.errors.push(Diagnostic::error(code::BAD_VALUE, message, span));
+                }
+                number
+            }
             _ => None,
         }
     }
@@ -556,8 +585,7 @@ impl Scopes {
                 }
                 State::Active => {
                     // Everything it needs is settled by now.
-                    let state =
-                        self.eval_prepared(scope, &expr).map_or(State::Failed, State::Known);
+                    let state = self.constant(scope, &expr).map_or(State::Failed, State::Known);
                     if let Some(parameter) = self[scope].parameters.get_mut(&name) {
                         parameter.state = state;
                     }
@@ -566,6 +594,68 @@ impl Scopes {
                 State::Given(_) | State::Known(_) | State::Failed => {
                     stack.pop();
                 }
+            }
+        }
+    }
+
+    /// The value or the text of a definition whose names are settled.
+    fn constant(&mut self, scope: ScopeId, expr: &Expr) -> Option<Constant> {
+        let Some(parts) = self.texts(scope, expr) else {
+            return self.eval_prepared(scope, expr).map(Constant::Number);
+        };
+        match parts {
+            Ok(text) => Some(Constant::Text(text.into())),
+            Err(name) => {
+                let message = format!("`{name}` has no text to join");
+                self.error(code::BAD_VALUE, message, expr.span());
+                None
+            }
+        }
+    }
+
+    /// The joined parts of a text, or the name that has no text. `None` means that
+    /// `expr` is no text.
+    fn texts(&self, scope: ScopeId, expr: &Expr) -> Option<Result<String, String>> {
+        let parts = expr.text_parts()?;
+        let mut text = String::new();
+        for part in &parts {
+            match part {
+                TextPart::Literal(literal) => text.push_str(literal),
+                TextPart::Parameter(name) => match self.text_of(scope, name) {
+                    Some(found) => text.push_str(&found),
+                    None if parts.len() == 1 => return None,
+                    None => return Some(Err((*name).to_owned())),
+                },
+            }
+        }
+        Some(Ok(text))
+    }
+
+    /// The text of a parameter that was settled, if it is one.
+    fn text_of(&self, scope: ScopeId, name: &str) -> Option<Arc<str>> {
+        match &self.find_parameter(scope, name)?.1.state {
+            State::Known(Constant::Text(text)) | State::Given(Constant::Text(text)) => {
+                Some(Arc::clone(text))
+            }
+            _ => None,
+        }
+    }
+
+    /// The text that a value of a statement is or names.
+    pub(crate) fn text(&mut self, scope: ScopeId, value: &Value) -> Option<Arc<str>> {
+        match value {
+            Value::Text(text, _) => Some(text.as_str().into()),
+            Value::Word(word) => {
+                self.settle(scope, &word.text);
+                self.text_of(scope, &word.text)
+            }
+            Value::Expr(expr) => {
+                let name = expr.text_parts().and_then(|parts| match parts[..] {
+                    [TextPart::Parameter(name)] => Some(name),
+                    _ => None,
+                })?;
+                self.settle(scope, name);
+                self.text_of(scope, name)
             }
         }
     }

@@ -98,9 +98,21 @@ impl Sources {
         }
     }
 
-    /// Reads a file that is named relative to the folder of the main netlist.
-    pub(crate) fn read_beside(&self, name: &str, context: &LoadContext) -> Result<String, String> {
-        context.read_text(&self.folder().join(name)).map_err(|error| error.to_string())
+    /// Reads a file that is named relative to the folder of the main netlist. Also returns
+    /// a warning if its name has other letters in upper case.
+    pub(crate) fn read_beside(
+        &self,
+        name: &str,
+        context: &LoadContext,
+    ) -> Result<(String, Option<String>), String> {
+        let path = self.folder().join(name);
+        let error = match context.read_text(&path) {
+            Ok(text) => return Ok((text, None)),
+            Err(error) => error.to_string(),
+        };
+        let identity = context.files.locate_any_case(&path).ok_or(error)?;
+        let text = context.read_text(&identity).map_err(|error| error.to_string())?;
+        Ok((text, Some(other_case(name, &identity))))
     }
 
     /// The folder of the main netlist.
@@ -674,17 +686,19 @@ impl Reader<'_> {
         };
         let path = self.folder(file).join(name);
         let files = self.sources.context.files.clone();
-        let any_case = || match self.sources.dialect {
-            Dialect::Ngspice => None,
-            _ => files.locate_any_case(&path),
+        let error = match files.locate(&path) {
+            Ok(identity) => return Some((path, identity)),
+            Err(error) => error,
         };
-        match files.locate(&path).or_else(|error| any_case().ok_or(error)) {
-            Ok(identity) => Some((path, identity)),
-            Err(error) => {
-                self.unreadable(&path, &error.to_string(), argument.span);
-                None
-            }
+        let Some(identity) = files.locate_any_case(&path) else {
+            self.unreadable(&path, &error.to_string(), argument.span);
+            return None;
+        };
+        if self.sources.dialect == Dialect::Ngspice {
+            let message = other_case(&argument.text, &identity);
+            self.reports.push(Diagnostic::warning(code::OTHER_CASE, message, argument.span));
         }
+        Some((path, identity))
     }
 
     /// Finds or reads the file that `argument` names inside `file`.
@@ -787,4 +801,10 @@ fn arguments(card: &Card) -> Vec<Argument> {
         found.push(Argument { text: text[inside.clone()].to_owned(), span: card.span(inside) });
         at = end;
     }
+}
+/// ngspice only finds the exact name where the file system tells the cases apart, but has
+/// the text of a parameter in lower case.
+fn other_case(name: &str, found: &Path) -> String {
+    let found = found.file_name().unwrap_or_default().display();
+    format!("there is no file `{name}`, but `{found}`, which is read instead")
 }

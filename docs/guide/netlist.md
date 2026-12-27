@@ -41,6 +41,11 @@ Suffixes scale a number: `t` 1e12, `g` 1e9, `meg` 1e6, `k` 1e3, `m` 1e-3, `mil` 
 `p` 1e-12, `f` 1e-15, `a` 1e-18. **`m` and `M` are milli; mega is `meg`.** Letters after the suffix are units and
 have no effect: `10uF`, `5V`. A digit after the suffix, as in `4k7`, is an error.
 
+In the dialect of ngspice a parameter can also be text for a code model: `.param and="0001"`. Then
+`table_values=and` or `table_values={and}` has that text, a subcircuit can have it as a parameter
+(`X1 a b o gate table=and`), `both=and{or}` joins the texts of two parameters, and `delays="[1n 2n]"` stands
+for a list of numbers. Where a number is needed, `size="2k"` counts as that number.
+
 An expression stands in braces or single quotes and works wherever a number does: `{2*r}`, `'2*r'`. After an `=` it
 needs neither when it has no spaces: `r=rs*(l+dl)/w`, `r=max(a,b)*2`.
 

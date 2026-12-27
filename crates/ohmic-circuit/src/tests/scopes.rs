@@ -211,3 +211,53 @@ fn an_instance_can_give_a_parameter_of_the_body() {
     let ohms = |name: &str| ["r1", "r2", "r3"].map(|r| deck.ohms(&format!("{name}.{r}")));
     assert_eq!((ohms("x1"), ohms("x2")), ([1.0, 7.0, 14.0], [1.0, 5.0, 10.0]));
 }
+
+/// The parameters of the model of every `A` element.
+fn code_cards(deck: &Compiled) -> Vec<String> {
+    deck.elaborator.code_drafts.iter().map(|draft| show(&draft.instance.model.params)).collect()
+}
+
+#[test]
+fn parameters_can_be_text() {
+    let deck = clean(
+        ".param and=\"0001\" or=\"0111\" both=or{and} again={both} ohms=\"2k\" times=\"[1n 2n]\"\n\
+         .model l1 d_lut table_values=both\nA1 [a b c] o1 l1\nX1 a b o2 gate table=or\n\
+         X2 a b o3 gate table={again} delays=\"[3n 4n]\"\nX3 a b o4 gate\nR1 x 0 {ohms}\n\
+         .subckt gate a b o table=\"0110\" delays={times}\n\
+         .model l d_genlut (input_delay={delays} table_values=table)\nA1 [a b] [o] l\n.ends\n\
+         V1 x 0 1",
+    );
+    assert_eq!(deck.ohms("r1"), 2000.0);
+    let expected = [
+        "table_values=01110001",
+        "input_delay=[3e-9, 4e-9] table_values=01110001",
+        "input_delay=[1e-9, 2e-9] table_values=0110",
+        "input_delay=[1e-9, 2e-9] table_values=0111",
+    ];
+    let mut cards = code_cards(&deck);
+    cards.sort_unstable();
+    let mut expected = expected.map(str::to_owned).to_vec();
+    expected.sort_unstable();
+    assert_eq!(cards, expected);
+}
+
+#[test]
+fn text_is_no_number() {
+    assert_eq!(problems(".param a=\"2*3\"\nR1 x 0 {a}"), [("E0605", "a".to_owned())]);
+    assert_eq!(problems(".param b=2 a=b{b}\nR1 x 0 1")[0].0, "E0605");
+    assert_eq!(problems(".param a=b{c}\nR1 x 0 1")[0].0, "E0605");
+}
+
+#[test]
+fn model_parameters_need_no_equals_sign() {
+    // As in ngspice 47, which takes `=` for a space.
+    let deck = clean(
+        ".model d1 d is 1e-12 n 2\n.model d2 d (n=2 is 1e-12)\nD1 a 0 d1\nD2 a 0 d2\nV1 a 0 1\n\
+         .model l d_lut (rise_delay=5n table_values \"0001\")\nA1 [b c] o l",
+    );
+    for name in ["d1", "d2"] {
+        let params = &deck.spec(name).model.as_ref().unwrap().params;
+        assert_eq!((params.number("is"), params.number("n")), (Some(1e-12), Some(2.0)));
+    }
+    assert_eq!(code_cards(&deck), ["rise_delay=0.000000005 table_values=0001"]);
+}

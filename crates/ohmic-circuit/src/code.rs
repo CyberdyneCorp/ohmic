@@ -17,6 +17,8 @@ pub const OUTSIDE_LIBRARY: &str = "E0406";
 pub const SECTIONS_SKIPPED: &str = "W0401";
 /// A model from a file has the name of a built-in model type.
 pub const HIDDEN_MODEL: &str = "W0402";
+/// A file has the name in upper and lower case that differ from the netlist.
+pub const OTHER_CASE: &str = "W0403";
 
 /// Parameters depend on each other in a circle.
 pub const PARAMETER_CYCLE: &str = "E0501";
