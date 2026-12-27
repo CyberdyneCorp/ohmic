@@ -150,6 +150,32 @@ web-api:
 [group('web')]
 web-ci: web-lint web-test web-e2e web-api
 
+# Lint the Python package, which has a workspace of its own.
+[group('python')]
+python-lint:
+    cargo fmt --all --check --manifest-path python/Cargo.toml
+    cargo clippy --locked --all-targets --manifest-path python/Cargo.toml -- -D warnings
+
+# Build the Python package and install it into python/.venv, with what its tests need.
+[group('python')]
+python-build:
+    python3 -m venv python/.venv
+    python/.venv/bin/pip install --quiet --upgrade pip
+    python/.venv/bin/pip install --quiet --group python/pyproject.toml:test
+    python/.venv/bin/pip install --force-reinstall --no-deps ./python
+
+# Test the Python package: against closed forms, the command line program, and its guide.
+[group('python')]
+python-test: python-build
+    cargo test --locked --manifest-path python/Cargo.toml
+    cargo build --locked --release -p ohmic-cli
+    cd python && .venv/bin/mypy
+    cd python && OHMIC="${CARGO_TARGET_DIR:-../target}/release/ohmic" .venv/bin/pytest
+
+# Everything for the Python package, as CI runs it.
+[group('python')]
+python-ci: python-lint python-test
+
 # Everything CI runs, in the order that fails fastest.
 [group('quality')]
 ci: fmt-check lint test doc-check

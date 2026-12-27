@@ -88,6 +88,7 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
     Session {
         deck,
         source,
+        parsed: Arc::default(),
         overrides,
         changes: Changes::default(),
         only: None,

@@ -25,6 +25,7 @@ mod memory;
 mod model;
 pub mod outline;
 mod outside;
+mod parsed;
 mod report;
 mod request;
 mod scale;
@@ -32,6 +33,7 @@ mod scope;
 mod source;
 mod vendor_model;
 
+use std::borrow::Borrow;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -43,7 +45,7 @@ use ohmic_device::{
     EventSide, ModelCard,
 };
 use ohmic_event::{CodeInstance, LineInstance, LineLaw, Primitives, Surroundings};
-use ohmic_syntax::{Tree, parse_blocks};
+use ohmic_syntax::Tree;
 
 pub use changes::Changes;
 pub use context::{LoadContext, LoadLimits, ModelCache, ModelLimits, NetlistFiles};
@@ -51,6 +53,7 @@ use draws::Seed;
 use elaborate::{Elaborator, ElementInfo};
 pub use outline::{MainElement, Outline, outline};
 use outside::OutsideModels;
+pub use parsed::Parsed;
 use report::Reports;
 
 pub use derived::{Derived, DerivedValue, DeviceQuantity};
@@ -192,53 +195,52 @@ pub fn load_in(
     changes: &Changes,
     context: &LoadContext,
 ) -> Loaded {
-    let mut reports = Reports::default();
-    let mut sources = source::read(path, text, context, &mut reports);
-    let shows_results = sources.shows_results();
-    sources.alter(changes.alteration);
-    if changes.replace_analyses {
-        sources.remove_analyses();
-    }
-    if !changes.statements.is_empty() {
-        sources.append(&changes.statements, &mut reports);
-    }
+    let Parsed { sources, reports, tree, shows_results } =
+        Parsed::read(path, text, changes, context);
+    let (deck, diagnostics) = compile(&sources, reports, tree, overrides, changes, context);
+    let source::Sources { files, script, dialect, .. } = sources;
+    Loaded { deck, diagnostics, sources: files, script, shows_results, dialect }
+}
+
+/// Compiles statements with these values. A `tree` that is given away is freed as soon as possible.
+fn compile(
+    sources: &source::Sources,
+    reports: Reports,
+    tree: impl Borrow<Tree>,
+    overrides: &[(String, f64)],
+    changes: &Changes,
+    context: &LoadContext,
+) -> (Option<Deck>, Vec<Diagnostic>) {
     let is_free = |(name, _): &&(String, f64)| !overrides.iter().any(|(given, _)| given == name);
     let changed = changes.parameters.iter().filter(is_free);
     let overrides: Vec<_> = overrides.iter().chain(changed).cloned().collect();
-    let (deck, reports) = compile(&sources, &overrides, changes, reports);
-    let source::Sources { files, script, dialect, .. } = sources;
-    Loaded { deck, diagnostics: reports.finish(), sources: files, script, shows_results, dialect }
-}
-
-fn compile(
-    sources: &source::Sources,
-    overrides: &[(String, f64)],
-    changes: &Changes,
-    reports: Reports,
-) -> (Option<Deck>, Reports) {
-    match elaborate(sources, overrides, changes, reports) {
+    let resolved = elaborate(sources, reports, tree.borrow(), &overrides, changes, context);
+    drop(tree);
+    match resolved {
         Ok((mut elaborator, parameters)) => {
             let deck = build(&mut elaborator, sources, parameters);
-            (deck, elaborator.scopes.reports)
+            (deck, elaborator.scopes.reports.finish())
         }
-        Err(reports) => (None, reports),
+        Err(reports) => (None, reports.finish()),
     }
 }
 
 /// Resolves every statement. An error means that the blocks do not match.
 fn elaborate(
     sources: &source::Sources,
+    mut reports: Reports,
+    tree: &Tree,
     overrides: &[(String, f64)],
     changes: &Changes,
-    mut reports: Reports,
+    context: &LoadContext,
 ) -> Result<(Elaborator, HashMap<String, f64>), Reports> {
-    let Tree { nodes, diagnostics, lost_definition } = parse_blocks(sources.cards());
+    let Tree { nodes, diagnostics, lost_definition } = tree;
     // When a library cannot be read, everything it defines would be an error.
-    reports.ignore_missing_names = lost_definition || reports.has_errors();
+    reports.ignore_missing_names = *lost_definition || reports.has_errors();
     // With a block left open, the rest of the netlist is in the wrong place.
     let misplaced = diagnostics.iter().any(|diagnostic| diagnostic.code.starts_with("E03"));
     let incomplete = diagnostics.iter().any(|diagnostic| diagnostic.severity == Severity::Error);
-    diagnostics.into_iter().for_each(|diagnostic| reports.push(diagnostic));
+    diagnostics.iter().for_each(|diagnostic| reports.push(diagnostic.clone()));
     if misplaced {
         return Err(reports);
     }
@@ -247,10 +249,10 @@ fn elaborate(
     elaborator.scopes.changes = changes.clone();
     elaborator.scopes.seed = Seed::of_script(changes);
     elaborator.scopes.outside = outside;
-    elaborator.scopes.context = sources.context.clone();
+    elaborator.scopes.context = context.clone();
     sources.folder().clone_into(&mut elaborator.scopes.folder);
     elaborator.scopes.dialect = sources.dialect;
-    let parameters = elaborator.main(&nodes, overrides);
+    let parameters = elaborator.main(nodes, overrides);
     Ok((elaborator, parameters))
 }
 
@@ -460,7 +462,8 @@ fn build_code_models(
     let primitives = elaborator.primitives.take();
     let no_primitives = Primitives::default();
     let repeats = RefCell::new(source::Repeats::new(elaborator.scopes.context.limits));
-    let read = |name: &str| repeats.borrow_mut().count(sources.read_beside(name)?);
+    let context = elaborator.scopes.context.clone();
+    let read = |name: &str| repeats.borrow_mut().count(sources.read_beside(name, &context)?);
     let is_meter = |instance: &CodeInstance| matches!(&*instance.model.kind, "cmeter" | "lmeter");
     // What these find may depend on the temperature.
     elaborator.scopes.used_temperature |= instances.iter().any(is_meter);

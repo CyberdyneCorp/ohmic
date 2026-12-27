@@ -1,7 +1,9 @@
 //! Runs many points on several threads and hands them back in order. WebAssembly
 //! in a browser has no threads, so points run one after another there.
 
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
 use ohmic_base::{CancelToken, Diagnostic, SimError, SimResult, SimWarning};
 use ohmic_circuit::SourceFile;
@@ -138,9 +140,11 @@ impl PointOutcome {
 #[cfg(not(target_family = "wasm"))]
 const POINTS_PER_THREAD: usize = 8;
 
-/// Starts `jobs` worker threads, or one for each core if that is zero.
-pub(crate) fn pool(jobs: usize) -> SimResult<rayon::ThreadPool> {
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(jobs).build();
+/// Starts `jobs` worker threads for so many `points`, or one for each core if that is zero. There
+/// are never more than there are points or cores, as the others would have nothing to do.
+pub(crate) fn pool(jobs: usize, points: usize) -> SimResult<rayon::ThreadPool> {
+    let cores = thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(jobs.min(points.max(cores))).build();
     pool.map_err(|error| SimError::Request(format!("cannot start worker threads: {error}")))
 }
 
@@ -178,7 +182,7 @@ fn on_threads(
     compute: impl Fn((usize, &Variation)) -> PointOutcome + Sync,
     mut deliver: impl FnMut(Vec<PointOutcome>) -> SimResult<()>,
 ) -> SimResult<()> {
-    let pool = pool(jobs)?;
+    let pool = pool(jobs, points.len())?;
     let size = pool.current_num_threads() * POINTS_PER_THREAD;
     for (number, chunk) in points.chunks(size).enumerate() {
         let first = number * size;
@@ -246,6 +250,14 @@ mod tests {
             .unwrap();
             assert_eq!(received, points, "{jobs} jobs");
         }
+    }
+
+    #[test]
+    fn threads_without_work_are_not_started() {
+        let cores = std::thread::available_parallelism().unwrap().get();
+        assert_eq!(pool(100_000, 2).unwrap().current_num_threads(), cores.max(2));
+        assert_eq!(pool(cores + 5, cores + 3).unwrap().current_num_threads(), cores + 3);
+        assert_eq!(pool(1, 9).unwrap().current_num_threads(), 1);
     }
 
     #[test]

@@ -50,6 +50,8 @@ fn a_parameter_given_when_loading_stays() {
     let points = session.run_all(&BatchSettings::new(&cancel)).unwrap();
     assert_eq!(points.len(), 1);
     assert_divides(&points[0], 9e3);
+    // Also while a sweep of something else goes on.
+    assert_eq!(session.step_points_except(|name| name == "other").unwrap().len(), 1);
 }
 
 #[test]
