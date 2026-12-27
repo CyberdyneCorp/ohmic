@@ -65,17 +65,23 @@ export function example(name: string): string {
 }
 
 export function buildNative(): void {
-  const args = ["build", "--locked", "--release", "-p", "ohmic-wasm", "--example", "events"];
+  const args = ["build", "--locked", "--release", "-p", "ohmic-wasm", "--examples"];
   execFileSync("cargo", args, { cwd: root, stdio: "inherit" });
 }
 
 /** The result of the same crate, compiled for this computer. */
 export function simulateNatively(path: string, files: readonly string[] = []): SimulationResult {
-  const target = process.env["CARGO_TARGET_DIR"] ?? join(root, "target");
-  const program = join(target, "release/examples/events");
-  const output = execFileSync(program, [path, ...files.map((name) => join(dirname(path), name))], { maxBuffer: 2 ** 30 }).toString();
+  const output = native("events", [path, ...files.map((name) => join(dirname(path), name))]);
   const lines = output.split("\n").filter((line) => line !== "");
   return collect(lines.map((line) => withArrays(JSON.parse(line))));
+}
+
+/** The value change dump that the other front ends write, with every analog signal. */
+export const dumpNatively = (path: string): string => native("dump", [path]);
+
+function native(example: string, args: string[]): string {
+  const target = process.env["CARGO_TARGET_DIR"] ?? join(root, "target");
+  return execFileSync(join(target, "release/examples", example), args, { maxBuffer: 2 ** 30 }).toString();
 }
 
 function withArrays(event: SimulationEvent): SimulationEvent {
