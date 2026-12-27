@@ -44,6 +44,10 @@ impl Builder<'_> {
             }
             _ => return self.real_to_analog(instance, reader),
         };
+        if let Some(Connection::Real { node, .. }) = instance.ports[output].first() {
+            let label = (instance.name.clone(), self.layout.name(*node).to_owned());
+            self.digital.labels.entry(self.real_nodes[node]).or_insert(label);
+        }
         let output = self.end(instance, output)?;
         self.digital.reals.devices.push(Device { rule, output, delay });
         Ok(())

@@ -188,6 +188,10 @@ fn nets_without_a_number_are_told() {
     let analog = attempt("", "N1 y gaps\nR1 y 0 1k\n.tran 1n 40n");
     let message = analog.analyses[0].error.as_ref().unwrap().to_string();
     assert!(message.contains("`y`") && message.contains("no voltage"), "{message}");
+    // A code model passes the state on under its own name.
+    let passed = run("N1 y gaps\nA1 y z twice\n.model twice real_gain(gain=2)\n.tran 1n 40n");
+    let warnings = format!("{:?}", passed.warnings);
+    assert!(warnings.contains("a1") && warnings.contains("`z`"), "{warnings}");
     let turns = run(&format!("{CLOCK}N1 clk y turns\n.tran 1n 30n"));
     assert_eq!([12e-9, 18e-9].map(|time| at(&turns, "v(y)", time)), [1.0, 2.0]);
 }
