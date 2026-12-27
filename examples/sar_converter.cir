@@ -12,6 +12,9 @@ Successive approximation converter with its logic in Verilog
 * less a part of 250 for the 50 ohm of the outputs.
 *
 * Try: ohmic run examples/sar_converter.cir
+*      ohmic run examples/sar_converter.cir -o sar.vcd     for a waveform viewer
+*      ohmic tui examples/sar_converter.cir
+* `trial` and `result` of the logic show as numbers, in the oscilloscope of the page too.
 
 .hdl "sar_converter.v"
 

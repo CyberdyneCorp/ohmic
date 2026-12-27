@@ -150,7 +150,7 @@ are open. BSIM-BULK, BSIM-CMG, BSIM-IMG, BSIM-SOI, PSP104, L-UTSOI, HICUM/L2, ME
 published Verilog-A source ([what was checked](guide/verilog-a.md#open-models-of-the-compact-model-coalition)). HiSIM2, HiSIM_HV and
 MVSG_CMC are open, because their source needs a registration. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
 
-**Verilog-AMS (M8, step 1 done).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
+**Verilog-AMS (M8, steps 1 and 5 done).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
 It builds on the Verilog-A compiler of M3, for the syntax and the analog blocks, and on `ohmic-event`, for the time queue and the
 meeting of events and time steps. The steps, each useful on its own:
 
@@ -160,7 +160,11 @@ meeting of events and time steps. The steps, each useful on its own:
 2. Events and waveforms in analog blocks: `cross`, `above`, `timer`, `transition`, `slew` and `absdelay`.
 3. Modules with analog and digital parts, disciplines, and connect modules that are inserted where the two meet.
 4. Real numbers on nets: `wreal`, then the real nettypes of SystemVerilog.
-5. VCD files, and buses in the scope and the terminal interface.
+5. VCD files, and buses in the scope and the terminal interface. Done: `$dumpvars` and its companions, `ohmic run -o x.vcd`, `eprvcd`,
+   the server, Python and the page write dumps ([guide](guide/command-line.md#value-change-dumps)). `d_source` reads them as a stimulus, as it reads its tables.
+   Reference: the dumps of Icarus Verilog, with the same changes of every signal. Buses are the vectors of modules, or bits that the
+   user names. Missing: buses of signals inside a module that are at no pin (they are in the file of `$dumpvars`), real
+   variables, and dumps of several points of a sweep.
 
 The source is the Verilog-AMS Language Reference Manual 2.4 of Accellera with the Verilog standard it extends. Other simulators
 serve for comparison only. The sources of RSpice, which has such a compiler, are not read or copied: its license reserves modified copies.

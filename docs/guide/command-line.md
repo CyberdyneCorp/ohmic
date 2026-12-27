@@ -19,7 +19,8 @@ deck is `-`. Numbers take SPICE suffixes, such as `4.7k`.
 | --- | --- |
 | `-a`, `--analysis tran,ac` | Run only these analyses. `op` works for any netlist |
 | `-o`, `--output FILE` | Write results to a file |
-| `-f`, `--format FORMAT` | `table`, `csv`, `raw`, `raw-ascii` or `touchstone`. The default follows the extension of the file: `.csv`, `.raw`, `.txt`, or `.s2p` with the number of ports; without a file it is `table` |
+| `-f`, `--format FORMAT` | `table`, `csv`, `raw`, `raw-ascii`, `touchstone` or `vcd`. The default follows the extension of the file: `.csv`, `.raw`, `.txt`, `.vcd`, or `.s2p` with the number of ports; without a file it is `table` |
+| `--bus BITS`, `--analog` | What a [VCD file](#value-change-dumps) shows besides the digital signals |
 | `-j`, `--jobs N` | Threads for several points. 0, the default, uses every core |
 | `--device DEVICE` | `cpu`, `gpu` or `auto`, the default; see [below](#operating-points-on-a-gpu) |
 | `--json` | Print a summary as JSON in place of the text report |
@@ -95,6 +96,7 @@ standard error is a terminal. Colour is used only there too, and not when `NO_CO
   line separates tables. In a sweep, columns for the point and the values it changes come first, and points
   with the same columns share one header; choose one analysis with `-a` to get a single table.
 - **Raw**: the format of ngspice. Each table is a plot. In a sweep its title names the point.
+- **VCD**: the digital signals of one transient analysis; see [below](#value-change-dumps).
 
 `.save`, `.print` and `.plot` choose the columns. With `-o` the text report is still printed. An
 output file is replaced without asking, but never when it is the netlist itself.
@@ -105,6 +107,28 @@ empty. `diagnostics` are about the netlist, `warnings` about the results: each h
 and `analysis` that gave it. Like the text on standard error it appears once, however many points share it. Each point has its `parameters` (with stepped elements), `corner` and `error`, and for each analysis the
 `device` that solved it, the `tables`, the `values` of single-point results, the `measurements` and the `fourier` results of `.four`. A number that is infinite or undefined is
 `null`.
+
+### Value change dumps
+
+Waveform viewers such as GTKWave open a value change dump (VCD). It has the digital signals of `.tran`:
+
+```text
+ohmic run examples/sar_converter.cir -o sar.vcd
+ohmic run examples/sar_converter.cir -o sar.vcd --analog --bus both=above,sample
+```
+
+- Every change is at its own time, and subcircuits are scopes. Time counts in femtoseconds, in simulations beyond 2.5 hours
+  in ten of them, and so on. A second change of a bit within one count moves to the next, so none is lost.
+- Levels are `0`, `1`, `x` for unknown, and `z` while nothing drives the node.
+- Vectors at the pins of [Verilog modules](verilog.md) are vectors. `--bus d[7:0]` makes one of the nodes `d7` to `d0`, and
+  `--bus sum=c,s1,s0` of any nodes, the highest bit first. Give the option once for each bus.
+- An analog node in a bus counts as 1 above the middle between its lowest and its highest voltage, or above the voltage after
+  `@`, as in `d[7:0]@1.2`.
+- `--analog` adds voltages and currents as real numbers with a value for each time step; `.save` chooses among them.
+- A file holds one `.tran` at one point. Without digital signals, `--bus` or `--analog` there is an error before the simulation.
+
+A module can write its own file with [`$dumpvars`](verilog.md#files-with-the-signals-of-a-module), and a script with
+[`eprvcd`](scripts.md#commands). [`d_source`](mixed-signal.md#digital-models) plays such a file into another circuit.
 
 ## Exit codes
 

@@ -6,6 +6,7 @@ The crate `ohmic-results` writes and reads the files that `ohmic run -o` makes:
 | --- | --- | --- | --- |
 | CSV | `CsvWriter` | Any program | Spreadsheets, scripts |
 | Raw | `RawWriter`, `write_raw_table` | `read_raw` | ngspice, `ohmic plot`, waveform viewers |
+| VCD | `VcdWriter`, `write_vcd` | `ohmic_base::vcd::Reader` | Digital signals for waveform viewers |
 | Touchstone | `write_touchstone` | Not possible yet | S-parameters for other RF programs |
 
 ## A finished table
@@ -103,6 +104,47 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 `RawWriter` goes back to the head of the file at the end, to write the number of rows. It therefore needs a file or something else that can
 `Seek`; a network connection cannot. After a simulation that failed, `finish` leaves a file that can be read, with the rows up to that point.
+
+## Digital signals
+
+`write_vcd` writes a transient table as a value change dump. The vectors of Verilog modules are in the deck, and
+`Bus::parse` makes others:
+
+```rust
+use ohmic_base::CancelToken;
+use ohmic_results::{Bus, BusTrace, Radix, VcdOptions, write_vcd};
+use ohmic_session::{BatchSettings, Session};
+
+const NETLIST: &str = "Two clocks
+V1 a 0 pulse(0 5 5n 1n 1n 9n 20n)
+V2 b 0 pulse(0 5 5n 1n 1n 19n 40n)
+A1 [a b] [q0 q1] input
+.model input adc_bridge(in_low=1 in_high=4)
+.tran 1n 50n
+.end
+";
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let (session, _) = Session::parse("clocks.cir".into(), NETLIST.to_owned(), &[]);
+    let session = session.ok_or("the netlist has errors")?;
+    let cancel = CancelToken::default();
+    let points = session.run_all(&BatchSettings::new(&cancel))?;
+    let table = &points[0].analyses[0].tables[0];
+
+    let options = VcdOptions::choose(&table.info, &session.deck().buses, &["q[1:0]"], &[])?;
+    let mut file = Vec::new();
+    write_vcd(table, &options, &mut file)?;
+    assert!(String::from_utf8(file)?.contains("$var wire 2 ! q [1:0] $end"));
+
+    // The same values without a file.
+    let trace = BusTrace::of(&Bus::parse("q[1:0]", &table.info)?, table);
+    let at = trace.at(20e-9).ok_or("before the first value")?;
+    assert_eq!(Radix::Unsigned.write(trace.states(at)), "2");
+    Ok(())
+}
+```
+
+`VcdWriter` gives the same file piece by piece. `VcdOptions` also takes analog columns and a longer time unit.
 
 ## S-parameters
 

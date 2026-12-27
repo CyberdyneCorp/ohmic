@@ -86,7 +86,7 @@ results of this version.
 1. [Loading netlists](loading.md): from text, files or memory, with parameters, limits and messages
 2. [Running and reading results](running.md): waveforms, measurements, warnings, errors, progress and stopping
 3. [Sweeps](sweeps.md): many variants of a circuit, on several cores
-4. [Result files](files.md): CSV, raw files and Touchstone
+4. [Result files](files.md): CSV, raw files, value change dumps and Touchstone
 5. [Your own device model](devices.md): equations of a new part, written in Rust
 6. [Python](python.md): a package with results as NumPy arrays
 7. [Other languages](other-languages.md): the command line and the HTTP server

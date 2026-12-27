@@ -160,7 +160,7 @@ all, and goes on with instances, named blocks and signals of the module where it
   They say so in a warning.
 
 For the nodes of the circuit, the simulator itself writes such a file: `ohmic run circuit.cir -o waves.vcd`. See
-[the command line](command-line.md).
+[the command line](command-line.md#value-change-dumps).
 
 ## Bounds
 

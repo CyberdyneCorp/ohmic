@@ -211,7 +211,7 @@ several outputs share such a node, their numbers add up, and `~` at a port chang
 | `real_to_v` | in, out | A voltage or current, `gain` times the number. It takes `transition_time` for each change |
 
 The first three have a `delay` of 1 ns. A node has a level or a number, never both. In results it is `v(name)` too, and
-the commands `eprint`, `edisplay` and `eprvcd` of a [script](scripts.md) show it.
+the commands `eprint`, `edisplay` and `eprvcd` of a [script](scripts.md) and [VCD files](command-line.md#value-change-dumps) show it.
 
 ## Analog models
 

@@ -69,6 +69,21 @@ note says so.
 Digital signals stand below each other at the top of the time view. Voltages and currents on the same screen get the room below them,
 until you turn their knobs. The values of `.op` are under **Results**. Pictures are saved as PNG and data as CSV.
 
+### Buses
+
+A bus shows several bits as one number over time. The vectors at the pins of [Verilog modules](verilog.md) come up by themselves.
+For others write the bits, the highest first, below the channels: `d[7:0]` for `d7` to `d0`, or `sum=c,s1,s0`. Voltages work too: they
+count as 1 above the middle of their range, or above the voltage after `@`, as in `d[7:0]@1.2`.
+
+- Numbers are hexadecimal, unsigned, signed or binary. `x` is an unknown digit and `z` one that nothing drives. If only
+  some bits of a digit are like that, the letter is a capital one.
+- **Bits** opens the bus into its bits.
+- Where changes are too close to draw, there is a filled band. Zoom in to see them.
+- The cursors read the numbers. The table below the screen lists the values that are on it, also for a screen reader.
+
+**VCD** saves the digital signals and the buses for waveform viewers, with every change, and the analog channels that are on, as
+real numbers. It is the file of [`ohmic run -o`](command-line.md#value-change-dumps).
+
 ### Contours of a load-pull
 
 The results of [`.loadpull`](analyses.md#load-pull) open as a Smith chart around the `z0` of the pulled port, as in the example
