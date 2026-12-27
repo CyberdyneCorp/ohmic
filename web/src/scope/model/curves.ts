@@ -95,14 +95,20 @@ export class Curve {
     return threshold ?? this.#middle(bits);
   }
 
-  /** Half way between the lowest and the highest voltage of all bits, of which 0 V is one. */
+  /**
+   * Half way between the lowest and the highest voltage of all bits. Bits that differ by less than
+   * a tenth all have one level, and only 0 V beside them can tell which.
+   */
   #middle(bits: readonly string[]): number {
-    let [low, high] = [0, 0];
+    let [low, high] = [Infinity, -Infinity];
     for (const name of bits) {
       const values = this.#wave(name)?.quantity === "logic" ? null : this.#column(name)?.real;
       if (!values) continue;
       const [from, to] = extremesOf(values).of(0, values.length);
       [low, high] = [Math.min(low, from), Math.max(high, to)];
+    }
+    if (!(high - low >= Math.max(Math.abs(low), Math.abs(high)) / 10)) {
+      [low, high] = [Math.min(low, 0), Math.max(high, 0)];
     }
     // Without a signal everything is 0.
     return high - low < SMALLEST_SWING ? SMALLEST_SWING : (low + high) / 2;

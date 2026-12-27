@@ -97,7 +97,8 @@ impl Bus {
         format!("{}[{number}]", self.name)
     }
 
-    /// The voltage that divides 0 and 1 in a table.
+    /// The voltage that divides 0 and 1 in a table. Bits that differ by less than a tenth all have
+    /// one level, and only 0 V beside them can tell which.
     #[must_use]
     pub fn threshold_in(&self, table: &Table) -> f64 {
         if let Some(threshold) = self.threshold {
@@ -110,7 +111,11 @@ impl Bus {
         let values = columns.into_iter().filter_map(|column| table.columns.get(*column)).flatten();
         let (low, high) = values
             .filter(|value| value.is_finite())
-            .fold((0.0_f64, 0.0_f64), |(low, high), value| (low.min(*value), high.max(*value)));
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
+                (low.min(*value), high.max(*value))
+            });
+        let is_switching = high - low >= low.abs().max(high.abs()) / 10.0;
+        let (low, high) = if is_switching { (low, high) } else { (low.min(0.0), high.max(0.0)) };
         // Without a signal everything is 0.
         if high - low < SMALLEST_SWING { SMALLEST_SWING } else { f64::midpoint(low, high) }
     }
@@ -371,6 +376,15 @@ mod tests {
         let mut bus = Bus::parse("d[1:0]", &table(5.0).info).unwrap();
         assert_eq!(bus.threshold_in(&table(5.0)), 2.5);
         assert!(bus.threshold_in(&table(1e-9)) > 1e-9);
+        let levels = |low: f64, high: f64| {
+            let mut table = table(high);
+            table.columns[1] = vec![low, high];
+            bus.threshold_in(&table)
+        };
+        // Emitter-coupled logic is never near 0 V.
+        assert!((levels(-1.7, -0.9) + 1.3).abs() < 1e-12);
+        // Noise on a level is no signal.
+        assert_eq!((levels(4.99, 5.0), levels(-5.0, -5.0)), (2.5, -2.5));
         bus.threshold = Some(1.0);
         assert_eq!(bus.threshold_in(&table(5.0)), 1.0);
     }
