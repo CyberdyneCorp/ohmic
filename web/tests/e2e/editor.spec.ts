@@ -211,6 +211,16 @@ test("an example brings its module in Verilog", async ({ page }) => {
   await expect(readings(page)).toContainText("4.508");
 });
 
+test("an example brings its modules with analog and digital parts", async ({ page }) => {
+  await openExample(page, "Converter with analog and digital Verilog-AMS");
+  await show(page, "Netlist");
+  await expect(page.getByRole("tab", { name: "mixed_converter.vams" })).toBeVisible();
+  await run(page);
+  await finished(page);
+  await show(page, "Results");
+  await expect(readings(page)).toContainText("4.492");
+});
+
 test("results are saved as CSV", async ({ page }) => {
   await write(page, "RC\nV1 a 0 sin(0 1 1k)\nR1 a b 1k\nC1 b 0 1u\n.tran 10u 1m\n.four 1k v(b)\n");
   await run(page);
