@@ -258,6 +258,7 @@ impl Elaborator {
             (Ok(Some(numbers)), None) => numbers,
             (Ok(None), Some(ParamValue::Text(file))) => {
                 of_file = self.numbers_of_file(file, word.span)?;
+                self.scopes.count_values(of_file.len(), word.span)?;
                 &of_file
             }
             _ => {
@@ -265,7 +266,6 @@ impl Elaborator {
                 return self.bad_model(message, word.span);
             }
         };
-        self.scopes.count_values(numbers.len(), word.span)?;
         match source.table(numbers) {
             Ok(table) => Some(table),
             Err(message) => self.bad_model(format!("`{name}`: {message}"), word.span),

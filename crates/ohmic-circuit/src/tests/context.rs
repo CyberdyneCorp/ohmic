@@ -211,6 +211,25 @@ fn limits_and_cancellation_stop_the_loading() {
     let steps = "R1 a 0 1\nR2 a 0 1\n.step r1 1 3 1\n.step r2 1 3 1";
     assert_eq!(codes(steps, &context), [code::BAD_VALUE]);
 
+    let points: String = (0..100).map(|k| format!(", {k}, 1")).collect();
+    for (copied, text) in [
+        ("V1 a 0 pwl(0", points.replace(',', " ") + ")"),
+        ("B1 a 0 v=table(time", points.clone() + ")"),
+        ("B1 a 0 v=f(time)\n.func f(x)={table(x", points.clone() + ")}"),
+        ("R1 a 0 1\nE1 b 0 table {v(a)}=(0 0)", points.replace(", ", " ")),
+        ("R1 a 0 1\nA1 a b m\n.model m pwl(x_array=[-1", points.replace(',', " ") + "])"),
+    ] {
+        let copied = format!("{copied}{text}");
+        let once = LoadLimits { table_values: 700, ..LoadLimits::default() };
+        let context = LoadContext { limits: once, ..LoadContext::default() };
+        let instances = |count| {
+            let instances = (0..count).map(|k| format!("x{k} s\n")).collect::<String>();
+            format!("{instances}.subckt s\nRa a 0 1\n{copied}\n.ends")
+        };
+        let is_full = |count| codes(&instances(count), &context).contains(&code::CIRCUIT_LIMIT);
+        assert!(!is_full(1) && is_full(8), "{copied}: {:?}", codes(&instances(1), &context));
+    }
+
     // Functions that double the derivatives, whose cost grows with the square.
     let doubling: String =
         (1..14).map(|i| format!(".func f{i}(x)={{f{}(x)+f{0}(x+{i}*{i})}}\n", i - 1)).collect();

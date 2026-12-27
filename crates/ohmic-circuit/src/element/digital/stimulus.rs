@@ -52,12 +52,17 @@ impl Elaborator {
     pub(super) fn stimulus(&mut self, scope: ScopeId, element: &Element) -> Option<()> {
         let (format, args) = self.stimulus_type(element)?;
         let width = format.0.iter().sum();
+        let mut flat = Flat::new(args);
+        // Those of the commands are read from `tokens`.
+        flat.assigned.retain(|(key, _)| key.name.text != "label");
+        self.scopes.keep_last(&mut flat.assigned);
+        self.scopes.count_numbers(&flat);
         let mut parts = Parts {
             scope,
             span: element.span,
             letter: 'u',
             name: format!("{}{}", self.scopes[scope].path, element.name.text),
-            args: Flat::new(args),
+            args: flat,
             usage: "a power and a ground node, its nodes, an I/O model and commands",
         };
         let level = self.interface_level(&mut parts)?;

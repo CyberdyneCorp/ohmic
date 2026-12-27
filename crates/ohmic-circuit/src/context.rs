@@ -125,9 +125,9 @@ pub struct LoadLimits {
     pub instances: usize,
     /// Values of all `.step` statements together.
     pub step_values: usize,
-    /// Numbers in the tables of all elements together: the points of waveforms, of tables
-    /// in expressions and over the frequency, and of lines. They count again for every
-    /// copy of a subcircuit.
+    /// Numbers of all elements and models that have more than 100: the points of waveforms,
+    /// of tables in expressions and over the frequency, and of lines. Every copy of a
+    /// subcircuit counts.
     pub table_values: usize,
     /// How large the models in each Verilog-A file may be. A file with digital Verilog may
     /// have as much text.

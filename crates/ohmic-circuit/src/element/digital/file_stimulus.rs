@@ -12,7 +12,6 @@ use ohmic_syntax::{Arg, Element, Value};
 
 use super::stimulus::Format;
 use super::{Parts, Place};
-use crate::args::Flat;
 use crate::code;
 use crate::elaborate::Elaborator;
 use crate::scope::ScopeId;
@@ -48,7 +47,7 @@ impl Elaborator {
             span: element.span,
             letter: 'u',
             name: format!("{}{}", self.scopes[scope].path, element.name.text),
-            args: Flat::new(args),
+            args: self.scopes.arguments(args),
             usage: "a power and a ground node, its nodes, an I/O model and `file=`",
         };
         let level = self.interface_level(&mut parts)?;

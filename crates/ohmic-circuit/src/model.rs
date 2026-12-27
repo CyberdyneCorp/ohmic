@@ -214,6 +214,8 @@ impl Scopes {
             is_code_model || matches!(built_in, Some("uio" | "dinput" | "doutput" | "w" | "sp"));
         let lists = matrices::lists(built_in, &command.args);
         matrices::replace(&mut flat, &lists);
+        self.keep_last(&mut flat.assigned);
+        self.count_numbers(&flat);
         let mut params = base.as_ref().map(|base| base.params.clone()).unwrap_or_default();
         let mut complete = self.bare_words(built_in, flat.positional, &mut params);
         let full_name = format!("{}{name}", self[scope].path);
