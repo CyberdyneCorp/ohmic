@@ -45,8 +45,9 @@ def has_script(path, depth=0):
     return bool(SCRIPT.search(text)) or any(has_script(path.parent / name, depth + 1) for name in INCLUDE.findall(text))
 
 
-def with_writes(path, folder):
+def with_writes(path, folder, tolerances=""):
     """The text of the netlist with commands that write all plots to `folder`."""
+    extra = [f".options {tolerances}"] if tolerances else []
     write = [line.replace("TOP", str(folder)) for line in WRITE]
     lines, is_script = [], False
     for line in path.read_text(encoding="latin-1").splitlines():
@@ -60,7 +61,7 @@ def with_writes(path, folder):
         lines.append(line)
     run = [] if has_script(path) else ["run"]
     closed = [] if not is_script else [".endc"]
-    return "\n".join([*lines, *closed, ".control", *run, *write, ".endc", ".end"]) + "\n"
+    return "\n".join([*lines, *closed, *extra, ".control", *run, *write, ".endc", ".end"]) + "\n"
 
 
 def plots_of(command, deck, options, home):
@@ -71,7 +72,7 @@ def plots_of(command, deck, options, home):
         shutil.copytree(source, folder, symlinks=True)
         copy, out = folder / deck.relative_to(source), Path(top) / "plots"
         out.mkdir()
-        copy.write_text(with_writes(deck, out), encoding="latin-1")
+        copy.write_text(with_writes(deck, out, options.tolerances), encoding="latin-1")
         environment = {"HOME": home, "PATH": home}
         try:
             subprocess.run([*command, copy.name], cwd=copy.parent, env=environment, timeout=options.seconds, stdin=subprocess.DEVNULL, capture_output=True, check=False)
@@ -197,6 +198,7 @@ def main():
     parser.add_argument("--ngspice", default=os.environ.get("NGSPICE") or shutil.which("ngspice"))
     parser.add_argument("--limit", type=float, default=0.01, help="largest error, as a share of the range")
     parser.add_argument("--shift", type=float, default=0.002, help="largest shift of an edge, as a share of the time")
+    parser.add_argument("--tolerances", default="", help="options for both programs, such as 'reltol=1e-6 abstol=1e-15', to see whether a difference shrinks")
     parser.add_argument("--seconds", type=float, default=60, help="time limit for one netlist and program")
     parser.add_argument("--jobs", type=int, default=4)
     options = parser.parse_args()
