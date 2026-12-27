@@ -9,7 +9,7 @@ use std::f64::consts::FRAC_1_SQRT_2;
 use ohmic_base::{MatrixSlot, Unknown};
 use ohmic_device::Layout;
 
-use super::lumps::{Channel, Kind, Term, terms};
+use super::lumps::{Channel, Input, Term, of_series, of_shunt};
 use super::modes::{Modes, Plan};
 
 /// A weighted sum of unknowns.
@@ -45,6 +45,9 @@ pub(super) struct Strand {
     pub(super) probes: [Probe; 4],
     /// How many terms at the end of both voltages are proportional to the length.
     pub(super) drops: [usize; 2],
+    /// The weights of all conductors in the voltages and in the currents, if the line
+    /// has one section.
+    pub(super) weights: [Vec<f64>; 2],
 }
 
 /// Everything between the terminals.
@@ -52,6 +55,9 @@ pub(super) struct Strand {
 pub(super) struct Wiring {
     /// The currents of the conductors in the equations of the terminals.
     pub(super) terminals: Vec<Stamp>,
+    /// The nodes of each conductor: its own and that of the return at the near end, then
+    /// the same at the far end.
+    pub(super) conductors: Vec<[Unknown; 4]>,
     /// The sums of currents between sections.
     pub(super) joints: Vec<Stamp>,
     /// The conductances that modes share, which are proportional to the length.
@@ -99,8 +105,14 @@ pub(super) fn single(
         wiring.lead(layout, branch, [pair[0], pair[1]], copies);
         Probe(vec![(pair[0], 1.0), (pair[1], -1.0)])
     });
+    wiring.conductors.push([nodes[0], nodes[1], nodes[2], nodes[3]]);
     let [i1, i2] = rows.map(|branch| Probe(vec![(branch, 1.0)]));
-    wiring.strands.push(Strand { rows, probes: [v1, v2, i1, i2], drops: [0; 2] });
+    wiring.strands.push(Strand {
+        rows,
+        probes: [v1, v2, i1, i2],
+        drops: [0; 2],
+        weights: [vec![1.0], vec![1.0]],
+    });
     wiring
 }
 
@@ -117,6 +129,9 @@ pub(super) fn pair(layout: &mut dyn Layout, name: &str, nodes: [[Unknown; 2]; 4]
     });
     let ends: Vec<_> = ends.collect();
     let [near, far, second_near, second_far] = [ends[0], ends[1], ends[2], ends[3]];
+    for ([a, b], [c, d]) in [(near.0, far.0), (second_near.0, second_far.0)] {
+        wiring.conductors.push([a, b, c, d]);
+    }
     for sign in [1.0, -1.0] {
         let share = FRAC_1_SQRT_2;
         let voltage = |[a, b]: [[Unknown; 2]; 2]| {
@@ -135,6 +150,7 @@ pub(super) fn pair(layout: &mut dyn Layout, name: &str, nodes: [[Unknown; 2]; 4]
                 current([far.1, second_far.1]),
             ],
             drops: [0; 2],
+            weights: [(); 2].map(|()| vec![share, sign * share]),
         });
     }
     wiring
@@ -159,8 +175,11 @@ pub(super) fn several(
         wiring.ends[end] = wiring.modes_at(&plan.modes, nodes, end);
         let share = copies / (2.0 * plan.sections as f64);
         wiring.leak(layout, &plan.modes, nodes, share);
-        wiring.leak_of_dielectric((layout, name), &plan.modes, (end, nodes), share);
+        wiring.changing_leak((layout, name), &plan.modes, (end, nodes), share);
     }
+    let (near, far) = nodes.split_at(count + 1);
+    let conductors = (0..count).map(|k| [near[k], near[count], far[k], far[count]]);
+    wiring.conductors.extend(conductors);
     let mut left = (wiring.currents[0].clone(), wiring.ends[0].clone());
     for section in 1..plan.sections {
         let share = 1.0 / plan.sections as f64;
@@ -226,31 +245,35 @@ impl Wiring {
     fn channel(
         &mut self,
         (layout, name): (&mut dyn Layout, &str),
-        kind: Kind,
-        weights: &[f64],
-        inputs: &[Probe],
+        term: &Term,
+        modes: &[Probe],
     ) -> Unknown {
-        let mut input = Probe::default();
-        weights.iter().zip(inputs).for_each(|(&weight, probe)| input.add(weight, probe));
+        let input = |(factors, weights): &(Vec<f64>, Option<Vec<f64>>)| {
+            let mut probe = Probe::default();
+            factors.iter().zip(modes).for_each(|(&factor, mode)| probe.add(factor, mode));
+            Input { probe, weights: weights.clone() }
+        };
+        let inputs = term.inputs.iter().map(input).collect();
         let output = layout.branch(&format!("{name}#w{}", self.channels.len() + 1));
         let slot = layout.entry(output, output);
         self.joints.push(Stamp { row: output, column: output, slot, factor: 1.0 });
         self.inner.push(output);
-        self.channels.push(Channel { kind, output, input });
+        self.channels.push(Channel { kind: term.kind, output, inputs });
         output
     }
 
-    /// The same as [`leak`](Self::leak) for the losses of the dielectric.
-    fn leak_of_dielectric(
+    /// The same as [`leak`](Self::leak) for conductances that grow with the
+    /// frequency.
+    fn changing_leak(
         &mut self,
         (layout, name): (&mut dyn Layout, &str),
         modes: &Modes,
         (end, nodes): (usize, &[Unknown]),
         share: f64,
     ) {
-        for term in terms(&modes.leak) {
+        for term in of_shunt(modes) {
             let voltages = self.ends[end][0].clone();
-            let column = self.channel((layout, name), Kind::Dielectric, &term.input, &voltages);
+            let column = self.channel((layout, name), &term, &voltages);
             // The voltage of the common node is the last term of a mode.
             for (place, &row) in nodes.iter().enumerate() {
                 let of_mode = voltages.iter().map(|probe| probe.0[place].1);
@@ -294,9 +317,8 @@ impl Wiring {
         let alone = |unknowns: &[Unknown]| -> Vec<_> {
             unknowns.iter().map(|&unknown| Probe(vec![(unknown, 1.0)])).collect()
         };
-        for term in terms(&modes.leak) {
-            let inputs = alone(&voltages);
-            let column = self.channel((layout, name), Kind::Dielectric, &term.input, &inputs);
+        for term in of_shunt(modes) {
+            let column = self.channel((layout, name), &term, &alone(&voltages));
             for (&row, weight) in voltages.iter().zip(&term.output) {
                 let slot = layout.entry(row, column);
                 self.lumps.push(Stamp { row, column, slot, factor: share * weight });
@@ -318,18 +340,17 @@ impl Wiring {
         right: &(Vec<Unknown>, Side),
     ) {
         let half = 0.5 / plan.sections as f64;
-        let skins = terms(&plan.modes.skin);
+        let losses = of_series(&plan.modes);
         let [near, far] = [left, right].map(|(_, [_, currents])| {
-            let output =
-                |term: &Term| self.channel((&mut *layout, name), Kind::Skin, &term.input, currents);
-            skins.iter().map(output).collect::<Vec<_>>()
+            let output = |term: &Term| self.channel((&mut *layout, name), term, currents);
+            losses.iter().map(output).collect::<Vec<_>>()
         });
-        let behind = |mode: usize, [voltages, currents]: &Side, skin_drops: &[Unknown]| {
+        let behind = |mode: usize, [voltages, currents]: &Side, drops: &[Unknown]| {
             let mut drop = Probe::default();
             for (current, &resistance) in currents.iter().zip(plan.modes.series.row(mode)) {
                 drop.add(-half * resistance, current);
             }
-            for (&output, term) in skin_drops.iter().zip(&skins) {
+            for (&output, term) in drops.iter().zip(&losses) {
                 drop.0.push((output, -half * term.output[mode]));
             }
             let mut probe = voltages[mode].clone();
@@ -343,6 +364,9 @@ impl Wiring {
                 rows: [rows1[mode], rows2[mode]],
                 probes: [first.0, second.0, side1[1][mode].clone(), side2[1][mode].clone()],
                 drops: [first.1, second.1],
+                weights: [&plan.modes.voltages, &plan.modes.currents].map(|modes| {
+                    if plan.sections == 1 { modes.row(mode).to_vec() } else { Vec::new() }
+                }),
             });
         }
     }

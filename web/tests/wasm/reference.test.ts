@@ -225,7 +225,7 @@ const FORMS: Record<string, string[]> = {
   ],
   "Voltage-controlled switch": ["S2 a b a 0 x $\n.model x sw"],
   "Current-controlled switch": ["W2 a b V1 x $\n.model x csw"],
-  Diode: ["D2 a 0 x $\n.model x d", "D2 a 0 x w=1u l=1u $\n.model x d(level=3)"],
+  Diode: ["D2 a 0 x $\n.model x d", ...["w=1u l=1u", "w=1u", "l=1u"].map((size) => `D2 a 0 x ${size} $\n.model x d(level=3)`)],
   "Bipolar transistor": ["Q2 a a 0 x $\n.model x npn", "Q2 a a 0 x $\n.model x npn(level=4)"],
   JFET: ["J2 a 0 0 x $\n.model x njf", "J2 a 0 0 x $\n.model x njf(level=2)"],
   "MESFET, or IGBT of PSpice and LTspice": ["Z2 a 0 0 x $\n.model x nmf", `${PSPICE}\nZ2 a 0 0 x $\n.model x nigbt`],

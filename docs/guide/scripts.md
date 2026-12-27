@@ -38,7 +38,7 @@ line and the script goes on. The exit code is then 1, unless `quit` gives anothe
 
 | Option | Meaning |
 | --- | --- |
-| `--no-script` | Leave the script out |
+| `--no-script` | Leave the script out, and let nothing in the netlist write a file: `$dumpfile` of a Verilog module becomes a warning |
 | `--allow-shell` | Let `shell` and `system` start other programs. Without it they are errors |
 
 `ohmic check` finds `if` and loops without `end`. `ohmic sweep` does not run scripts and says so.

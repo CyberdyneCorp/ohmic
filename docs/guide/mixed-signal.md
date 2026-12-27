@@ -442,8 +442,8 @@ of `disp` leave the waves the same at every frequency, with a warning. `msopen` 
 | `.disto`, `.sens ... ac` | The line at each frequency | The strip at each frequency | The capacitance |
 | `.pz` | Error, as for every line | Error | Error |
 
-In a closed loop of lines without losses, such as the ring of a branch-line coupler, nothing says how the direct current divides. `.tf` and `.sens`
-at rest are then an error, for `tline` and `cpline` `.hb` too, and `.pss` can be one. A resistor of 1 mΩ in the loop helps.
+In a closed loop of lines without losses, such as the ring of a branch-line coupler, a direct current [divides like that in
+inductors](netlist.md#transmission-lines). This holds for `tline`, `cpline`, `mlin` and `cpmlin`, too.
 
 ## Timing
 

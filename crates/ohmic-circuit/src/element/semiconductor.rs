@@ -54,7 +54,7 @@ fn shape(letter: char, dialect: Dialect) -> Shape {
             nodes: (3, 3),
             models: &["njf", "pjf"],
             accepted: Accepted {
-                numbers: &["area", "m", "icvds", "icvgs", "temp", "dtemp"],
+                numbers: &["area", "m", "temp", "dtemp"],
                 lists: &["ic"],
                 flags: &["off"],
             },

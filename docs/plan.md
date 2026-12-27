@@ -184,6 +184,11 @@ of one kernel. Small signals use that exact matrix, which doubling a very short 
 the theorem of Bosma. `.hb` takes the same terms at every product; `.pss` and `.pnoise` refuse lines, as the past of a line is no state
 of finite size. A changed parameter compiles the netlist again, since the memory depends on it. The lines of PSpice and HSPICE become these.
 
+Lines without losses are wires at rest. In a closed loop of them one equation follows from the others, so the sum of the fluxes around the
+loop goes into it (`ring`): the voltages in the equations of a loop add up to zero, which leaves the flux as the only thing that can
+solve them, and no voltage changes. A resistance in proportion to the inductance, as the strips have over time, would also do, but it
+hides a short circuit across a voltage source.
+
 **Microstrip.** The code models `mlin` and `cpmlin` give an impedance, a delay and a loss that depend on the frequency. At each
 frequency that is a line with `R/L = G/C`, so `R = aZ`, `L = ZT`, `G = a/Z` and `C = T/Z` lead to the same telegraph equations, stamps
 and noise as every other line. Two equal strips are an even and an odd wave. `msopen` is a capacitance that depends on the frequency.
@@ -197,8 +202,15 @@ The skin effect is `rs sqrt(s / pi)`. The losses of a dielectric are a sum of re
 of the HSPICE manual, so one causal law serves every analysis. Their responses have no closed form: a numerical inverse Laplace
 transform on a parabola through the saddle point (Weideman and Trefethen, Math. Comp. 76, 2007) fills a table of polynomials
 over the logarithm of time, and the recursive convolution stays as it was, so that a step costs the same at any time. What the modes share sits in the lumps
-between the sections, as relaxations with one state each. Single relaxations (`WP`), other functions of `s` in PSpice, and tables or
-S-parameters of a `W` are still errors.
+between the sections, as relaxations with one state each. Single relaxations (`WP`), other functions of `s` in PSpice, and
+S-parameters of a `W` are still errors, and so is `FSMODEL`, whose field solver no public document defines completely.
+
+Tables of a `W` over the frequency are read as the HSPICE Signal Integrity User Guide A-2007.12 and IBIS-ISS 1.0 describe them. Small signals use the
+table itself with the exact matrix. Over time a table needs a causal line, and vector fitting (Gustavsen and Semlyen, IEEE Trans. Power Delivery
+14, 1999) can give an active one. So the rates of the relaxations lie on a fixed grid, and least squares with matrices that must not have negative
+eigenvalues (Foster 1924 for the form; Boyd and others 2011 for the method) gives their sizes: one minimum, and passive whatever
+the table says. The relaxations are further singularities on the negative real axis for the inverse transform, which stays as it was but for a wider parabola
+beside a strong one.
 
 **Classic transistors.** The levels 1 to 3 and 6 differ in the equations of the channel alone, one module each, and share junctions, series
 resistances, gate charge and noise. They were written from the published descriptions and from measurements of the ngspice program. A

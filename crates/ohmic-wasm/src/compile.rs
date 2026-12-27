@@ -20,6 +20,8 @@ const MODEL_VALUES: usize = 1_000_000;
 /// All modules of digital Verilog together, and their work at one point of time. A small
 /// processor with 64 KiB of memory needs a hundredth of the bits and a thousandth of the parts.
 const MODULES: ModuleLimits = ModuleLimits { bits: 1 << 26, parts: 500_000, work: 20_000_000 };
+/// Numbers in the tables of all elements, about 100 MB. A long waveform has some 10,000.
+const TABLE_VALUES: usize = 4_000_000;
 /// Scripts can do more than a page allows.
 const SCRIPT_REFUSED: &str = "E1101";
 /// The warning about a script that [`SCRIPT_REFUSED`] replaces.
@@ -119,6 +121,7 @@ pub(crate) fn read(request: &Request) -> Result<Read, String> {
         elements,
         instances: elements,
         step_values: sweep_points.saturating_mul(4),
+        table_values: TABLE_VALUES,
         models: ModelLimits { values: MODEL_VALUES, ..ModelLimits::default() },
         modules: MODULES,
         repeated_bytes: 1 << 25,

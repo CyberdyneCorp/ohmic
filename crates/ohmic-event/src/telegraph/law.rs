@@ -20,7 +20,7 @@ use super::growth::{self, Growth};
 const SMALL: f64 = 0.1;
 
 /// A line by its totals from end to end.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Telegraph {
     /// Ohms.
     pub(super) resistance: f64,
@@ -58,12 +58,12 @@ impl Telegraph {
     /// Between the capacitance at the highest frequencies, which this type has,
     /// and the nominal one, which users give.
     pub(super) fn with_nominal_capacitance(&self) -> Self {
-        Self { capacitance: self.capacitance + self.growth.storage(), ..*self }
+        Self { capacitance: self.capacitance + self.growth.storage(), ..self.clone() }
     }
 
     /// The way back.
     pub(super) fn from_nominal(nominal: &Self) -> Self {
-        Self { capacitance: nominal.capacitance - nominal.growth.storage(), ..*nominal }
+        Self { capacitance: nominal.capacitance - nominal.growth.storage(), ..nominal.clone() }
     }
 
     /// Whether the line changes with time.
@@ -139,6 +139,9 @@ impl Telegraph {
             let s = Complex64::new(0.0, omega);
             series += self.growth.skin * growth::skin(s);
             shunt += self.growth.leak * growth::polarization(s, self.growth.cutoff);
+            let [more_series, more_shunt] = &self.growth.relaxations;
+            series += growth::relaxed(more_series, s);
+            shunt += growth::relaxed(more_shunt, s);
         }
         let theta = series.sqrt() * shunt.sqrt();
         let part = decline(theta);
@@ -166,7 +169,7 @@ fn decline(theta: Complex64) -> Complex64 {
 mod tests {
     use super::*;
 
-    const GROWTH: Growth = Growth { skin: 0.4, leak: 0.3, cutoff: 2.0 };
+    const GROWTH: Growth = Growth::new(0.4, 0.3, 2.0);
 
     const LINES: [Telegraph; 8] = [
         Telegraph {
@@ -234,7 +237,7 @@ mod tests {
         for line in LINES {
             for omega in [1e-3, 0.1, 1.0, 7.0] {
                 let s = Complex64::new(0.0, omega);
-                let Growth { skin, leak, cutoff } = line.growth;
+                let Growth { skin, leak, cutoff, .. } = line.growth;
                 let f = omega / std::f64::consts::TAU;
                 let z = line.resistance
                     + s * line.inductance
@@ -300,7 +303,7 @@ mod tests {
     #[test]
     fn noise_at_rest_is_that_of_the_resistance() {
         // (1 + P)(v1 - v2) with 1 + P = 2 has four times the noise of R.
-        let line = LINES[1];
+        let line = &LINES[1];
         let [odd, even] = line.noise(0.0, 1.0);
         assert!((odd / 4.0 - line.resistance).abs() < 1e-12 && even == 0.0, "{odd} {even}");
         assert_eq!(LINES[0].noise(3.0, 1.0).map(|density| density < 1e-12), [true; 2]);

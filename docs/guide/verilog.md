@@ -155,7 +155,7 @@ all, and goes on with instances, named blocks and signals of the module where it
 - Only a transient analysis writes the file. Another run or analysis begins it anew.
 - `ohmic run`, and scripts in the terminal interface, write the file, relative to the present directory. A file of the netlist
   is never overwritten, a second instance cannot take the file of the first, and only the first point of a sweep writes.
-- The server, the browser, the Python package and the results in the terminal interface write no files that a netlist names.
+- `ohmic run --no-script`, the server, the browser, the Python package and the results in the terminal interface write no files that a netlist names.
   They say so in a warning.
 
 For the nodes of the circuit, the simulator itself writes such a file: `ohmic run circuit.cir -o waves.vcd`. See

@@ -222,6 +222,8 @@ fn mistakes_in_sections_are_reported() {
         (logic, "PINDLY: y = {DELAY(1n,2n,3n)}", "E0603", "no section `pindly:`"),
         (delay, "LOGIC: y = {a}", "E0603", "no section `logic:`"),
         (limit, good, "E0603", "no section `pindly:`"),
+        (delay, &format!("MYSEC: b = 3 {good}"), "E0201", "no section `mysec:`"),
+        (delay, "WAIT : y = {DELAY(1n,2n,3n)}", "E0201", "no section `wait:`"),
         (logic, "LOGIC: c = {a}", "E0602", "nothing is assigned to the output `y`"),
         (logic, "LOGIC: y = {c} c = {a}", "E0610", "`c` is no input"),
         (logic, "LOGIC: y = {a} y = {b}", "E0605", "already has an expression"),
@@ -449,4 +451,17 @@ fn an_interface_must_fit() {
     );
     let (code, message) = deck("a d p g", "R2 d 0 1");
     assert!(code == "E0609" && message.contains("even behind its interface"), "{message}");
+}
+
+#[test]
+fn labels_of_a_stimulus_are_no_repeated_parameter() {
+    let text = |commands| {
+        problems(&format!(
+            ".options dialect=pspice\nV1 p 0 5\nU1 STIM(1,1) p 0 a io {commands}\n\
+             .model io uio\nR1 p 0 1"
+        ))
+    };
+    assert_eq!(text("LABEL=x 0n 0 LABEL=y 2n 1"), []);
+    let found = text("TIMESTEP=1n TIMESTEP=2n 0n 0");
+    assert_eq!(found, [("W0604", "TIMESTEP".to_owned())]);
 }

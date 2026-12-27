@@ -195,16 +195,22 @@ impl Elaborator {
                         self.scopes.error(code::BAD_VALUE, message, node.span);
                     }
                 }
-                Ok(unknown) if command.name.text == "ic" => {
-                    self.requests.initial_voltages.get_or_insert(command.name.span);
-                    let known = &mut self.requests.initial_conditions;
-                    known.retain(|(node, _)| !is_altered || *node != unknown);
-                    known.push((unknown, value));
-                }
                 Ok(unknown) => {
-                    let known = &mut self.requests.nodesets;
-                    known.retain(|(node, _)| !is_altered || *node != unknown);
+                    let known = if command.name.text == "ic" {
+                        self.requests.initial_voltages.get_or_insert(command.name.span);
+                        &mut self.requests.initial_conditions
+                    } else {
+                        &mut self.requests.nodesets
+                    };
+                    let count = known.len();
+                    known.retain(|(node, _)| *node != unknown);
+                    let is_repeated = known.len() < count;
                     known.push((unknown, value));
+                    if is_repeated && !is_altered {
+                        let message =
+                            format!("`v({})` is given again; the last value counts", node.text);
+                        self.scopes.warn(code::REPEATED_PARAMETER, message, node.span);
+                    }
                 }
                 Err(_) => {
                     let message = format!("there is no node `{}`; this has no effect", node.text);

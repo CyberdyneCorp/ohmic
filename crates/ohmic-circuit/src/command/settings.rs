@@ -76,6 +76,7 @@ impl Elaborator {
     }
 
     fn set_options(&mut self, scope: ScopeId, command: &Command) {
+        self.scopes.arguments(&command.args);
         for arg in &command.args {
             match arg {
                 Arg::Assign(key, values) if key.arguments.is_empty() => {
