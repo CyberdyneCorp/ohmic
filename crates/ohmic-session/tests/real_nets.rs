@@ -219,6 +219,28 @@ fn absdelta_follows_a_voltage_in_steps() {
 }
 
 #[test]
+fn absdelta_hears_of_a_turn() {
+    let own = "module turn(input electrical a, output wreal y); real s; assign y = s;\n\
+        always @(absdelta(V(a), 0.2, 0, 0.01)) s = V(a); endmodule";
+    let tail = ".hdl own.vams\nN1 a y turn\n.tran 2n 200n 0 2n";
+    // The top may be a point or last for a while, and other modules may look at it twice.
+    for top in ["100n 0.55", "100n 0.55 110n 0.55", "100n 0.55\nVc clk 0 1\nN2 clk a z hold"] {
+        let deck = top.replacen("0.55\n", "0.55 200n 0)\n", 1);
+        let end = if deck.contains(')') { "" } else { " 200n 0)" };
+        let outcome = run_own(own, &format!("Va a 0 pwl(0 0 {deck}{end}\n{tail}"));
+        let highest = column(&outcome.tables[0], "v(y)").iter().copied().fold(0.0, f64::max);
+        assert!(highest > 0.53, "{top}: {highest}");
+    }
+}
+
+#[test]
+fn a_model_statement_names_a_module_like_a_built_in_type() {
+    // `gain` is a code model as well, which `N` cannot mean.
+    let outcome = run("Va a 0 1\n.model g gain k=5 vdelta=0.5\nN1 a y g\nR1 y 0 1k\n.op");
+    assert_eq!(last(&outcome, "v(y)"), 5.0);
+}
+
+#[test]
 fn connect_rules_choose_modules_by_the_kind_of_net() {
     let own = "connectmodule number(input electrical a, output wreal r); real s; assign r = s + 10;\n\
           always @(absdelta(V(a), 0.01)) s = V(a); endmodule\n\
@@ -235,6 +257,7 @@ fn connect_rules_choose_modules_by_the_kind_of_net() {
 fn wrong_uses_in_a_netlist_are_named() {
     for (netlist, part) in [
         ("N1 y [a b] steps\nN2 y z turns", "level at one device and a real number at another"),
+        ("N1 a y gain\nB1 q 0 v=v(y)", "a node with a real number has no voltage"),
         ("N1 a 0 gain", "an output with a real number is on ground"),
         ("N1 a y gain vdelta=-1", "a voltage from 0"),
         ("Vc c 0 1\nN1 c y turns vdelta=1", "this module has none"),

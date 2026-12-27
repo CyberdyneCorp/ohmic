@@ -49,10 +49,11 @@ impl Elaborator {
             None => None,
         };
         let name = card.as_ref().map_or(word, |card| &card.kind).to_owned();
-        if card.is_some() && is_built_in(&name) {
+        let modules = self.scopes.modules.find(&name);
+        // `N` has no built-in types, so a module with the name of one is meant.
+        if card.is_some() && is_built_in(&name) && modules.is_empty() {
             return None;
         }
-        let modules = self.scopes.modules.find(&name);
         // Without any other models, a wrong name is that of a module.
         let is_other = modules.is_empty()
             && (card.is_some()
