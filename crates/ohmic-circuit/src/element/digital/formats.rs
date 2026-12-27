@@ -6,6 +6,7 @@
 /// file has nothing.
 pub(super) fn read_hex(text: &str, bytes: &mut [Option<u8>]) -> Result<(), String> {
     let mut base = 0_usize;
+    let mut is_linear = false;
     for (index, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() {
@@ -24,7 +25,8 @@ pub(super) fn read_hex(text: &str, bytes: &mut [Option<u8>]) -> Result<(), Strin
             (0, data) => {
                 for (place, &byte) in data.iter().enumerate() {
                     // Within a segment the address starts again at zero.
-                    let address = base + ((offset + place) & 0xffff);
+                    let within = offset + place;
+                    let address = base + if is_linear { within } else { within & 0xffff };
                     let Some(cell) = bytes.get_mut(address) else {
                         let message = format!(
                             "there are data for the address {address:#x}, but the last one is \
@@ -37,8 +39,11 @@ pub(super) fn read_hex(text: &str, bytes: &mut [Option<u8>]) -> Result<(), Strin
                 }
             }
             (1, []) => return Ok(()),
-            (2, &[high, low]) => base = usize::from(u16::from_be_bytes([high, low])) << 4,
-            (4, &[high, low]) => base = usize::from(u16::from_be_bytes([high, low])) << 16,
+            (2 | 4, &[high, low]) => {
+                is_linear = *kind == 4;
+                base =
+                    usize::from(u16::from_be_bytes([high, low])) << if is_linear { 16 } else { 4 };
+            }
             // Where a program starts.
             (3 | 5, [_, _, _, _]) => {}
             _ => return Err(wrong("there is no such record")),
@@ -183,6 +188,14 @@ mod tests {
                    :0400000500000000F7\n:00000001FF\nanything";
         let bytes = read(far, 0x1_0002).unwrap();
         assert_eq!((bytes[0x1_0000], bytes[0x1_0001]), (Some(0xaa), Some(0xbb)));
+        // Two bytes from 0xffff on: a linear address goes on, a segment starts again.
+        let across = |kind: &str| {
+            let text = format!("{kind}\n:02FFFF00AABB9B\n:00000001FF");
+            let bytes = read(&text, 0x1_0001).unwrap();
+            [0, 0xffff, 0x1_0000].map(|address| bytes[address])
+        };
+        assert_eq!(across(":020000040000FA"), [None, Some(0xaa), Some(0xbb)]);
+        assert_eq!(across(":020000020000FC"), [Some(0xbb), Some(0xaa), None]);
         for (wrong, why) in [
             (":01000000AA54", "check sum"),
             ("01000000AA55", "begins with `:`"),
