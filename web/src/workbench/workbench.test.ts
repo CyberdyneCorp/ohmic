@@ -18,7 +18,7 @@ import { mountWorkbench } from "./index";
 import { mountPlainEditor } from "./plain-editor";
 
 const drawing: SchematicDocument = {
-  version: 2,
+  version: 3,
   title: "Load",
   components: [
     {
@@ -359,6 +359,45 @@ test("a netlist becomes a drawing, and one undo brings everything back", async (
   undo("y");
   expect(text().value).toContain("R1 r1_a r1_b 5");
   expect(bench.getCircuit().kind).toBe("schematic");
+});
+
+const logic: SchematicDocument = {
+  ...drawing,
+  title: "Logic",
+  components: ["inverter", "module"].map((kind, index) => ({
+    ...{ id: kind, kind: kind as "inverter" | "module", name: `N${index + 1}`, at: { x: 0, y: 6 * index } },
+    ...{ rotation: 0, mirrored: false, values: {} },
+  })),
+};
+
+test("the modules of a drawing are files of its netlist, and not of the circuit", () => {
+  bench.open({ kind: "schematic", schematic: logic, files: { "extra.lib": "* mine" } });
+  expect(Object.keys(bench.getNetlist().files).sort()).toEqual(["counter.v", "extra.lib", "gates.v"]);
+  expect(bench.getCircuit()).toMatchObject({ kind: "schematic", files: { "extra.lib": "* mine" } });
+  expect(bench.getCircuit()).not.toHaveProperty(["files", "gates.v"]);
+  // A drawing without them takes them away again.
+  bench.open({ kind: "schematic", schematic: drawing });
+  expect(bench.getNetlist().files).toEqual({});
+});
+
+test("an edit of a module counts as one of the netlist until it is undone or replaced", () => {
+  bench.open({ kind: "schematic", schematic: logic });
+  const { text: before, files } = bench.getNetlist();
+  const edit = (source: string) => {
+    // The plain editor has no field for files.
+    Object.assign(files, { "counter.v": source });
+    type(before);
+  };
+  const source = files["counter.v"] ?? "";
+  edit("module counter(input clk); endmodule");
+  expect(bench.hasEdits()).toBe(true);
+  expect(part("netlist").textContent).toContain("Edited by hand");
+  edit(source);
+  expect(bench.hasEdits()).toBe(false);
+  edit("module counter(input clk); endmodule");
+  press("Use the drawing", part("netlist"));
+  expect(bench.getNetlist().files["counter.v"]).toContain("Counts the rising edges");
+  expect(bench.hasEdits()).toBe(false);
 });
 
 test("a netlist with an error leaves the drawing as it is", async () => {

@@ -22,17 +22,17 @@ export function namesToLabel(parts: Part[], given: Iterable<string>): Set<string
   const nets = new Map<string, Net>();
   for (const part of parts) {
     const component = componentOf(part, "");
-    for (const { name: pin } of shapeOf(component).pins) {
+    for (const { name: pin, width = 1 } of shapeOf(component).pins) {
       const node = part.nodes[pin] ?? "";
       const net = nets.get(node) ?? { pins: [], wires: [] };
-      net.pins.push({ component, pin, at: component.at });
+      net.pins.push({ component, pin, at: component.at, width });
       nets.set(node, net);
     }
   }
   // A label can take the name that another net had, so this goes on until nothing changes.
   for (;;) {
     const withLabels = [...nets].map(([node, { pins }]): [string, Net] => {
-      const label = { component: labelFor(node), pin: "at", at: { x: 0, y: 0 } };
+      const label = { component: labelFor(node), pin: "at", at: { x: 0, y: 0 }, width: 1 };
       return [node, { pins: labelled.has(node) ? [...pins, label] : [...pins], wires: [] }];
     });
     const names = nameNets(withLabels.map(([, net]) => net));

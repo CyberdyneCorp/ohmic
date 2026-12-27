@@ -8,6 +8,7 @@ import type { ComponentKind, ElementText, NodeText } from "../../contracts";
 import { definitionOf, type Parameter } from "../model/catalogue";
 import { mistakeIn } from "../model/values";
 import type { OwnCard } from "./cards";
+import { digitalPart, type Modules } from "./digital";
 import type { Part } from "./plan";
 import { blockSides, type NamedPin } from "./pins";
 import { firstWord, isKey, wordsOf } from "./words";
@@ -38,7 +39,8 @@ function tailOf({ name, pieces }: ElementText): string | null {
 const named = (element: ElementText, pins: string[]): Record<string, string> =>
   Object.fromEntries(pins.map((pin, index) => [pin, element.nodes[index]?.name ?? ""]));
 
-export function recognise(element: ElementText, cards: OwnCards): Part {
+export function recognise(element: ElementText, cards: OwnCards, modules: Modules): Part {
+  if (/^n/i.test(element.name)) return digitalPart(element, modules) ?? asBlock(element);
   const tail = tailOf(element);
   const found = tail === null ? null : usualPart(element, tail, cards);
   return found ?? asBlock(element);

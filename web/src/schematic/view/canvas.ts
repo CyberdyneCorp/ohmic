@@ -4,7 +4,7 @@ import { lowerName } from "../model/case";
 import type { GridPoint, OperatingValue, SchematicProblem } from "../../contracts";
 import { h, svg } from "../../dom";
 import { engineering } from "../../units";
-import { findJunctions } from "../model/connectivity";
+import { findJunctions, isBus } from "../model/connectivity";
 import { boxOf, type Fragment } from "../model/edit";
 import { type Box, joinBoxes } from "../model/geometry";
 import { type Circuit, probedSignals } from "../model/netlist";
@@ -137,8 +137,9 @@ export class Canvas {
       const known = values.get(signal);
       return known ? engineering(known.value, known.unit, 3) : "";
     };
+    const buses = new Set(circuit.nets.filter(isBus).flatMap((net) => net.wires));
     const wires = document.wires.map((wire) => {
-      const line = drawWire(wire);
+      const line = drawWire(wire, buses.has(wire));
       line.classList.toggle("selected", selection.has(wire.id));
       return line;
     });
@@ -191,9 +192,9 @@ export class Canvas {
   }
 
   drawOverlay({ ghost, wire = [], box, cursor }: Overlay): void {
-    const parts: SVGElement[] = wire.map(drawWire);
+    const parts: SVGElement[] = wire.map((piece) => drawWire(piece));
     if (ghost) {
-      parts.push(...ghost.wires.map(drawWire));
+      parts.push(...ghost.wires.map((piece) => drawWire(piece)));
       parts.push(...ghost.components.map((component) => drawComponent(component)));
     }
     if (box) {
@@ -217,7 +218,9 @@ function signalsOf(circuit: Circuit): Map<string, string> {
   return new Map(
     probes.map((probe) => {
       const alone = { ...circuit, document: { ...circuit.document, components: [probe] } };
-      return [probe.id, probedSignals(alone)[0] ?? ""];
+      // The number of a bus is in the oscilloscope only.
+      const [signal = "", ...others] = probedSignals(alone);
+      return [probe.id, others.length > 0 ? "" : signal];
     }),
   );
 }

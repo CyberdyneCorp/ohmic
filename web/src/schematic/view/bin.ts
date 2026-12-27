@@ -7,7 +7,7 @@ import { newComponent } from "../model/edit";
 import { bodyOf, pinsOf } from "../model/geometry";
 import { drawComponent, drawSymbol } from "./parts";
 import { rove } from "./roving";
-import { UNIT } from "./symbols";
+import { symbolOf, UNIT } from "./symbols";
 
 /** Keys that take a part, by the kind of the part. */
 export const PART_KEYS: Partial<Record<ComponentKind, string>> = {
@@ -44,6 +44,7 @@ const GROUPS = [
   ["sources", "Sources"],
   ["semiconductors", "Semiconductors"],
   ["amplifiers", "Amplifiers"],
+  ["logic", "Logic"],
   ["blocks", "Other elements"],
 ] as const;
 
@@ -106,6 +107,7 @@ const VIEWS: Partial<Record<ComponentKind, string>> = {
   "current-probe": "-7 -16 23 23",
   transformer: "2 2 36 36",
   opamp: "5 -14 42 48",
+  module: "-1 -13 46 36",
 };
 
 /** Two long leads would make the symbol between them small. */
@@ -122,9 +124,16 @@ function viewOf(component: SchematicComponent): string {
   return `${left * UNIT + x} ${top * UNIT + y} ${width} ${height}`;
 }
 
+function drawingFor(component: SchematicComponent): SVGElement {
+  const { kind } = component;
+  if (kind === "label") return drawComponent(component);
+  if (kind === "module") return svg("path", { class: "sch-lines", d: symbolOf(kind).lines });
+  return drawSymbol(component);
+}
+
 function picture(kind: ComponentKind): SVGSVGElement {
   const component: SchematicComponent = { ...newComponent(kind), name: "a" };
-  const drawn = kind === "label" ? drawComponent(component) : drawSymbol(component);
+  const drawn = drawingFor(component);
   // Too small to read, and not the name of the button.
   for (const name of drawn.querySelectorAll(".sch-pin")) name.remove();
   const viewBox = VIEWS[kind] ?? viewOf(component);

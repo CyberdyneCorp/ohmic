@@ -221,6 +221,11 @@
   stroke-linecap: round;
 }
 
+/* A wire for all bits of a vector. */
+.sch-wire.bus {
+  stroke-width: 3.6;
+}
+
 .sch-wire.selected {
   stroke: var(--focus);
   stroke-width: 3;

@@ -102,7 +102,7 @@
 }
 
 /* The canvas draws them in their colours. */
-.sch-canvas:has(.sch-flow:not([hidden])) :is(.sch-wire:not(.selected), .sch-junction) {
+.sch-canvas:has(.sch-flow:not([hidden])) :is(.sch-wire:not(.selected, .bus), .sch-junction) {
   visibility: hidden;
 }
 

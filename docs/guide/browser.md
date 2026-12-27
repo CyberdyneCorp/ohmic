@@ -12,8 +12,8 @@ your own computer: the page sends nothing to a server and loads nothing from oth
 4. Press **Run**, or Ctrl+Enter. **Stop**, or Ctrl+., ends a long simulation.
 
 The sheet has resistors, potentiometers, capacitors, inductors, transformers, switches, voltage and current
-sources, diodes, Zener diodes, LEDs, bipolar transistors, MOSFETs, JFETs, an op-amp, and a box
-for any other element. The op-amp has gain, bandwidth, slew rate and output limits, but no offset, noise or supply
+sources, diodes, Zener diodes, LEDs, bipolar transistors, MOSFETs, JFETs, an op-amp, [gates, a flip-flop and blocks with Verilog](#logic),
+and a box for any other element. The op-amp has gain, bandwidth, slew rate and output limits, but no offset, noise or supply
 current. Netlists can use every part of the [netlist reference](netlist.md) and [digital parts](mixed-signal.md).
 
 After the first run, a changed value simulates again after a short pause, unless the last run took longer
@@ -37,6 +37,27 @@ stays visible beside the waveforms, also on a phone.
 A slider writes the value into the drawing, and with it into the netlist. Sliders are saved with the drawing and are part of a copied link. A netlist
 without a drawing has none, an expression such as `{2*r}` cannot have one, and a parameter that `.step` changes is left out. There is room for 20.
 
+## Logic
+
+The bin has an inverter, a buffer, AND, NAND, OR, NOR and XOR gates with two inputs, and a D flip-flop. They connect to analog parts
+without anything between: an input is 1 above the middle of the levels, and an output has 50 Ω. Each part has its delay and its levels, 0 V and 5 V
+at first. Wires between digital parts alone carry 0 and 1 and no voltage. A flip-flop takes `D` when its clock rises; the
+output with a circle is the opposite of `Q`.
+
+**Block with Verilog** is the part marked V. Its source is a field below the sheet, or a file of your computer. The ports of the module
+become the pins: inputs at the left, outputs at the right. They follow while you type. Values for its parameters, such as `bits=8`, go to
+the last field. What the simulator reads of Verilog is in the [guide to Verilog](verilog.md).
+
+- A vector such as `q[3:0]` has one pin at first, and its wire is thick: a bus. Give it a label, such as `q`, and take its bits with the labels
+  `q3` to `q0`, where `q0` is always the lowest. Two buses connect if they have equally many bits. A voltage probe on a bus shows
+  its bits in the oscilloscope, which can also show their number.
+- **Vectors have** changes that to a pin for each bit.
+- Several blocks can use the same file. Its text is then the same for all of them.
+- The gates write their modules into a file `gates.v`, and blocks write theirs beside it. Both are tabs of the netlist. An edit there counts as an
+  edit of the netlist: **Draw it** brings it into the drawing.
+
+"Counter with LEDs", "Digital-to-analog converter", "Oscillator with gates" and "Four gates compared" are drawings to start from.
+
 ## Drawing and netlist
 
 The drawing writes the netlist, and a netlist can become a drawing. After you edit the text, open a file or choose a
@@ -50,6 +71,10 @@ The drawing has the same elements, values, models, node names and analyses as th
 of its own, such as a subcircuit or a controlled source, becomes a box that keeps its statement. Models, subcircuits,
 `.param` and analyses go to the box below the sheet, and so do comments. Elements inside `.if` or an included file
 are not drawn; a note names them. A netlist with an error is not drawn.
+
+An `N` element whose module stands in a file beside the netlist becomes a block with Verilog, with a pin for each bit. A vector that had one pin in
+the drawing before keeps it, as long as its nodes are still the bits of one bus. If the width of a port cannot be told from its text, because it needs
+a function for example, the element becomes a box, and so does one inside of a subcircuit with its subcircuit.
 
 An error leads to its place: a button in the results shows the component, another the line.
 

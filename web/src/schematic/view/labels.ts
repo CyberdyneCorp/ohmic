@@ -1,7 +1,7 @@
 /** The words beside a symbol: which, and where they do not cover anything. */
 
 import type { GridPoint, SchematicComponent } from "../../contracts";
-import { pinsText, shapeOf, sidesOf, summaryOfBlock } from "../model/block";
+import { isSmall, shapeOf, sidesOfPart, summaryOfBlock } from "../model/block";
 import { definitionOf } from "../model/catalogue";
 import { type Box, bodyOf, overlap } from "../model/geometry";
 import { engineering } from "../../units";
@@ -57,6 +57,8 @@ export function summaryOf(component: SchematicComponent): string {
     case "voltage-source":
     case "current-source":
       return shorten(sourceSummary(read));
+    case "module":
+      return shorten(read("module"));
     default:
       return shorten(read("model"));
   }
@@ -153,7 +155,8 @@ function usualSide(component: SchematicComponent): Side {
       if (upright) return (rotation === 90) !== mirrored ? "left" : "right";
       return rotation === 0 ? "below" : "above";
     case "block":
-      if (shapeOf(component).pins.length !== 2) return besidePins(component);
+    case "module":
+      if (!isSmall(component)) return besidePins(component);
       return upright ? "right" : "around";
     default:
       return upright && shapeOf(component).pins.length === 2 ? "right" : "around";
@@ -162,7 +165,7 @@ function usualSide(component: SchematicComponent): Side {
 
 /** The side of a block without pins, or beside those at its top. */
 function besidePins(component: SchematicComponent): Side {
-  const [, , top, bottom] = sidesOf(pinsText(component));
+  const [, , top, bottom] = sidesOfPart(component);
   if (top.length === 0) return bottom.length === 0 ? "around" : "above";
   return bottom.length === 0 ? "below" : "corner";
 }

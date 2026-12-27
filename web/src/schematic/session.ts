@@ -18,6 +18,7 @@ import {
   remove,
   turnFragment,
   update,
+  withValue,
 } from "./model/edit";
 import { haveSameNets } from "./model/connectivity";
 import { centreOf, samePoint, snap, subtract } from "./model/geometry";
@@ -349,7 +350,14 @@ export class Session {
   }
 
   setValue(id: string, key: string, value: string): void {
-    this.edit(update(this.document, id, { values: { [key]: value } }), `value ${id} ${key}`);
+    this.edit(withValue(this.document, id, key, value), `value ${id} ${key}`);
+  }
+
+  /** Opens a file of Verilog in a block. */
+  setSource(id: string, file: string, text: string): void {
+    const name = file.replace(/[^\w.-]/g, "_").replace(/(\.\w+)?$/, ".v");
+    const named = update(this.document, id, { values: { file: name } });
+    this.edit(withValue(named, id, "source", text), `source ${id}`);
   }
 
   // Sliders

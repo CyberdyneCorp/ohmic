@@ -24,6 +24,7 @@ import {
   subtract,
   turned,
 } from "./geometry";
+import { moduleFor, sourceOf } from "./logic";
 import { addPieces, cutBetween, freshIds, type Piece, tidyWires } from "./wires";
 
 /** Parts that are put into a drawing together. */
@@ -195,6 +196,23 @@ export function update(
       : component,
   );
   return { ...document, components };
+}
+
+/** Sets a value. Blocks that read the same file of Verilog share its text. */
+export function withValue(document: SchematicDocument, id: string, key: string, value: string): SchematicDocument {
+  const changed = update(document, id, { values: { [key]: value } });
+  const own = changed.components.find((component) => component.id === id);
+  if (own?.kind !== "module" || (key !== "source" && key !== "file")) return changed;
+  const { file, text } = sourceOf(own);
+  const others = changed.components.filter((one) => one.kind === "module" && one !== own && sourceOf(one).file === file);
+  const [first] = others;
+  // A part that takes the file of another one also gets what is in it.
+  const source = key === "file" && first ? sourceOf(first).text : text;
+  return [own, ...others].reduce(
+    (so, { id: each, values }) =>
+      update(so, each, { values: { source, module: moduleFor(source, values["module"] ?? "") } }),
+    changed,
+  );
 }
 
 export function boxOf({ components, wires }: Fragment): Box {

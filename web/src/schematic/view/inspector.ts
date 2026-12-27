@@ -14,7 +14,9 @@ import {
   parseNumber,
   valueOf,
 } from "../model/values";
+import { logicPins } from "../model/logic";
 import { paramsIn } from "../model/params";
+import { pinTitle } from "../model/block";
 import { canSlide, isSame, targetOf } from "../model/sliders";
 import { engineering } from "../../units";
 import type { Session } from "../session";
@@ -126,11 +128,41 @@ export class Inspector {
     };
     const write = (text: string) => this.#session.setValue(id, parameter.key, text);
     if (parameter.choices) return choiceField(parameter, read, write);
+    if (parameter.rule === "source") return this.#sourceField(id, parameter, read, write);
     const title = parameter.unit ? `${parameter.label} (${parameter.unit})` : parameter.label;
     const wide = WIDE.has(parameter.rule);
     const note = (text: string) => readingOf(this.#current(id), parameter, text);
     const field = textField(title, parameter.key, read, write, { isFirst, wide, note });
     return canSlide(parameter) ? this.#withSlider(field, id, parameter) : field;
+  }
+
+  /** The text of a file, which can be typed or opened. */
+  #sourceField(id: string, { key, label }: Parameter, read: () => string, write: (text: string) => void): Field {
+    const field = `sch-field-${++fields}`;
+    const area = h("textarea", {
+      ...{ id: field, name: key, class: "field sch-directives", rows: 8, wrap: "off" },
+      ...{ spellcheck: "false", autocapitalize: "off", "aria-describedby": `${field}-note` },
+    });
+    area.addEventListener("input", () => write(area.value));
+    const file = h("input", { type: "file", accept: ".v,.sv,text/plain", hidden: true });
+    file.addEventListener("change", async () => {
+      const [chosen] = file.files ?? [];
+      file.value = "";
+      if (chosen) this.#session.setSource(id, chosen.name, await chosen.text());
+    });
+    const open = h("button", { class: "sch-chip", type: "button" }, "Open a file of Verilog");
+    open.addEventListener("click", () => file.click());
+    const note = h("p", { id: `${field}-note`, class: "sch-note" });
+    const element = h("div", { class: "sch-field wide" }, h("label", { for: field }, label), area, note, open, file);
+    const refresh = () => {
+      keep(area, read());
+      const component = this.#current(id);
+      const { pins, mistake } = component ? logicPins(component) : { pins: [], mistake: null };
+      note.textContent = mistake ?? `Pins: ${pins.map(pinTitle).join(", ")}`;
+      note.className = mistake === null ? "sch-note" : "sch-note error";
+      area.setAttribute("aria-invalid", String(mistake !== null));
+    };
+    return { element, refresh };
   }
 
   /** A button beside the field that gives its value a slider. */

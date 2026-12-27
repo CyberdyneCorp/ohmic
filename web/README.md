@@ -73,6 +73,12 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 - The op-amp is the subcircuit in `model/models.ts`. It has gain, bandwidth, slew rate, output limits and output
   resistance; it has no offset, noise or supply current. Its inner capacitor grows with the ratio of gain to
   bandwidth, so that the resistor beside it stays far below the leakage `gmin` of the simulator.
+- Digital parts become `N` elements. `model/gates.ts` has the modules of the gates, which `GeneratedNetlist.files` carries beside the
+  text; delays are whole picoseconds there, because modules have no real parameters. `model/logic.ts` gives a block with Verilog its
+  pins, and `model/verilog.ts` reads them from the head of the module. The source is a value of the part, so a copied part, a link and a saved
+  drawing are complete.
+- A pin has a `width` if it is that of a bus. Then the name of its net stands for the bits, `q3` to `q0`, only when the statement is
+  written. Labels take single bits because they have the same names; the drawing itself does not connect them.
 - `model/sliders.ts` has the sliders: `SchematicDocument.sliders` keeps the range alone, and the value stays in the part or in the
   `.param`, so that the netlist always agrees. `view/sliders.ts` draws them into an element of the page, outside of the sheet.
 - `view/arrange.ts` finds a place for the words of each part and for the voltages, away from parts, wires and
@@ -87,12 +93,13 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 
 ## From a netlist to a drawing
 
-`schematic/layout` has pure functions. `drawOutline(outline, old)` does it all.
+`schematic/layout` has pure functions. `drawOutline(outline, old, files)` does it all.
 
 1. **Reading.** The simulator compiles the netlist and takes it apart: `outline` of `ohmic-wasm` gives the text of every
    element around its nodes. `recognise.ts` turns it into a part of the catalogue if that writes the same statement
    again. All others become blocks, which keep their statement. `cards.ts` and `merge.ts` find what the editor wrote
-   itself: models, op-amps, potentiometers, transformers, and the sources of 0 V of current probes.
+   itself: models, op-amps, potentiometers, transformers, and the sources of 0 V of current probes. `digital.ts` finds the module of an `N` element in the
+   files; the `.hdl` line goes away with it, as the part writes it again.
 2. **What is kept.** The title, node names (as labels where needed), values as written, and every other line, which
    goes to the statements below the sheet. A comment behind an element moves there and names it. `.save` lines with
    only `v()` and `i()` become probes. Other sources of 0 V stay sources. Elements inside `.if` or an included file
@@ -132,8 +139,9 @@ circuit and the results.
   labels of one name, are one point where current leaves the sheet and comes back.
 - A block has no lines inside: charges enter and leave its box. `placesOf` in `model/block.ts` finds the terminals of its pins.
 - Statements may connect parts that the drawing does not have, and nobody tells the currents of transmission lines and of
-  code models (`T O U A`). Where the currents of the pins of a net do not cancel, the
+  code models and digital modules (`T O U A N`). Where the currents of the pins of a net do not cancel, the
   rest leaves at its label or ground. Without one the wires of the net show no charges, and the bar says so.
+- `levels.ts` gives wires between digital parts the colour of the voltage that their 0 and 1 stand for. A bus keeps its own colour.
 - A new kind of part needs the lines through its symbol in `flow/skeleton.ts`. `tests/wasm/currents.test.ts` compares every
   pin of every kind with a source of 0 V, and checks the sum at every point of all examples.
 - Charges move by what `charges.ts` adds in each frame, never to a computed place, so they do not jump when the

@@ -11,7 +11,7 @@ import type {
   SchematicDocument,
   SchematicWire,
 } from "../../contracts";
-import { pinsText, sidesOf } from "../model/block";
+import { isBox, sidesOfPart } from "../model/block";
 import { isElement } from "../model/catalogue";
 import { findNets } from "../model/connectivity";
 import { addStatements, Statements } from "../model/elements";
@@ -42,7 +42,7 @@ const isMarker = ({ kind }: SchematicComponent): boolean => kind === "ground" ||
 
 /** The pins of a block at each side, however they were typed. */
 const sidesText = (block: SchematicComponent): string =>
-  sidesOf(pinsText(block)).map((side) => side.join(" ")).join("|");
+  sidesOfPart(block).map((side) => side.join(" ")).join("|");
 
 /** Which old component each part is, or `null` if the drawings have too little in common. */
 export function matchParts({ parts }: Plan, old: SchematicDocument): Map<Part, SchematicComponent> | null {
@@ -52,7 +52,7 @@ export function matchParts({ parts }: Plan, old: SchematicDocument): Map<Part, S
   for (const part of parts) {
     const found = byName.get(lowerName(part.name));
     if (!found || found.kind !== part.kind) continue;
-    if (part.kind === "block" && sidesText(found) !== sidesText(componentOf(part, ""))) continue;
+    if (isBox(part.kind) && sidesText(found) !== sidesText(componentOf(part, ""))) continue;
     matches.set(part, found);
   }
   const isSimilar = matches.size > 0 && 2 * matches.size >= parts.length && 2 * matches.size >= elements.length;

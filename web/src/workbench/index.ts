@@ -84,6 +84,8 @@ class Workbench implements WorkbenchHandle {
 
   /** Whether the netlist is the one of the drawing. */
   #follows = false;
+  /** The files that the drawing gave with its netlist. */
+  #ownFiles: Record<string, string> = {};
   /** Whether somebody changed the netlist by hand. */
   #isEdited = false;
   /** The text that was drawn last, for those who undo that. */
@@ -128,7 +130,7 @@ class Workbench implements WorkbenchHandle {
   getCircuit(): Circuit {
     const schematic = this.#schematic.getDocument();
     const netlist = this.#editor.getDocument();
-    if (this.#follows) return { kind: "schematic", schematic, files: netlist.files };
+    if (this.#follows) return { kind: "schematic", schematic, files: this.#otherFiles(netlist) };
     const circuit: Circuit = { kind: "netlist", netlist };
     if (this.#isEdited) circuit.isEdited = true;
     return this.#hasDrawing ? { ...circuit, schematic } : circuit;
@@ -150,6 +152,7 @@ class Workbench implements WorkbenchHandle {
       this.#follow(this.#schematic.getNetlist(), circuit.files ?? {});
     } else {
       this.#follows = false;
+      this.#ownFiles = {};
       this.#isEdited = circuit.isEdited ?? false;
       this.#setNetlist(circuit.netlist);
     }
@@ -207,8 +210,11 @@ class Workbench implements WorkbenchHandle {
 
   #edited(netlist: NetlistDocument): void {
     // Undoing every edit makes it follow the drawing again.
-    this.#follows = this.#hasDrawing && netlist.text === this.#schematic.getNetlist().text;
-    this.#isEdited = !this.#follows || Object.keys(netlist.files).length > 0;
+    const { text, files } = this.#schematic.getNetlist();
+    const hasFiles = Object.entries(files).every(([name, own]) => netlist.files[name] === own);
+    this.#follows = this.#hasDrawing && netlist.text === text && hasFiles;
+    if (this.#follows) this.#ownFiles = files;
+    this.#isEdited = !this.#follows || Object.keys(this.#otherFiles(netlist)).length > 0;
     this.#changed();
   }
 
@@ -217,7 +223,7 @@ class Workbench implements WorkbenchHandle {
     if (this.#comesBack(document)) return;
     if (this.#follows || (isOther && !this.#isEdited)) {
       if (isOther) this.#clear();
-      this.#follow(netlist, isOther ? {} : this.#editor.getDocument().files);
+      this.#follow(netlist, isOther ? {} : this.#otherFiles());
     }
     this.#showNotes();
     this.#events.emit("change", this.getCircuit());
@@ -225,7 +231,7 @@ class Workbench implements WorkbenchHandle {
 
   /** Takes over a value from a moving slider, and simulates at once. */
   #slide(netlist: GeneratedNetlist): void {
-    this.#setNetlist({ text: netlist.text, files: this.#editor.getDocument().files });
+    this.#take(netlist, this.#otherFiles());
     this.#events.emit("change", this.getCircuit());
     if (!this.#live.isOn) return;
     this.#scope.holdScales(true);
@@ -246,10 +252,21 @@ class Workbench implements WorkbenchHandle {
     this.#events.emit("change", this.getCircuit());
   }
 
-  #follow({ text }: GeneratedNetlist, files: Record<string, string>): void {
+  /** Files that somebody added to the netlist, and not the drawing. */
+  #otherFiles({ files } = this.#editor.getDocument()): Record<string, string> {
+    return Object.fromEntries(Object.entries(files).filter(([name]) => !Object.hasOwn(this.#ownFiles, name)));
+  }
+
+  /** Puts the netlist of the drawing, with its files and others, into the editor. */
+  #take({ text, files }: GeneratedNetlist, others: Record<string, string>): void {
+    this.#ownFiles = files;
+    this.#setNetlist({ text, files: { ...others, ...files } });
+  }
+
+  #follow(netlist: GeneratedNetlist, others: Record<string, string>): void {
     this.#follows = true;
     this.#isEdited = false;
-    this.#setNetlist({ text, files });
+    this.#take(netlist, others);
     this.#showCurrents();
   }
 
@@ -306,6 +323,7 @@ class Workbench implements WorkbenchHandle {
       this.#follow(this.#schematic.getNetlist(), netlist.files);
     } else if (document === before && this.#follows) {
       this.#follows = false;
+      this.#ownFiles = {};
       this.#isEdited = isEdited;
       this.#setNetlist(netlist);
     } else {
@@ -354,7 +372,7 @@ class Workbench implements WorkbenchHandle {
     const use = h("button", { class: "button", type: "button" }, "Use the drawing");
     use.title = "Replaces the netlist by that of the drawing";
     use.addEventListener("click", () => {
-      this.#follow(this.#schematic.getNetlist(), this.#editor.getDocument().files);
+      this.#follow(this.#schematic.getNetlist(), this.#otherFiles());
       this.#showNotes();
       this.#events.emit("change", this.getCircuit());
       const kept = h("p", {}, "The drawing gives the netlist again. Your text is kept: see File, Restore.");

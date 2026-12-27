@@ -1,7 +1,7 @@
 /** Schematics and the components that they are made of. */
 
-/** Grows when saved schematics need a conversion. */
-export const SCHEMATIC_VERSION = 2;
+/** Grows when saved schematics need a conversion, or have what older pages cannot read. */
+export const SCHEMATIC_VERSION = 3;
 
 /** Places are whole numbers of grid steps. x goes right, y goes down. */
 export interface GridPoint {
@@ -34,6 +34,15 @@ export type ComponentKind =
   | "njf"
   | "pjf"
   | "opamp"
+  | "inverter"
+  | "buffer"
+  | "and"
+  | "nand"
+  | "or"
+  | "nor"
+  | "xor"
+  | "flipflop"
+  | "module"
   | "block"
   | "voltage-probe"
   | "current-probe";
@@ -99,7 +108,14 @@ export function emptySchematic(): SchematicDocument {
   };
 }
 
-export type ComponentGroup = "wiring" | "passive" | "sources" | "semiconductors" | "amplifiers" | "blocks";
+export type ComponentGroup =
+  | "wiring"
+  | "passive"
+  | "sources"
+  | "semiconductors"
+  | "amplifiers"
+  | "logic"
+  | "blocks";
 
 export interface ParameterDefinition {
   key: string;
@@ -115,6 +131,8 @@ export interface PinDefinition {
   name: string;
   /** From the place of the component, before it is mirrored and turned. */
   at: GridPoint;
+  /** How many bits it stands for, if it is the pin of a bus. */
+  width?: number;
 }
 
 /** One kind of component. The catalogue lists every `ComponentKind` once. */
@@ -125,7 +143,7 @@ export interface ComponentDefinition {
   title: string;
   /** The letter that names in the netlist start with, or an empty text. */
   prefix: string;
-  /** In the order of the netlist statement. Those of a `block` depend on its values. */
+  /** In the order of the netlist statement. Those of `block` and `verilog` depend on the values. */
   pins: PinDefinition[];
   parameters: ParameterDefinition[];
 }
@@ -135,7 +153,9 @@ export type ComponentCatalogue = readonly ComponentDefinition[];
 /** A netlist that a schematic became. */
 export interface GeneratedNetlist {
   text: string;
-  /** The node name at every pin, by `SchematicComponent.id` and pin name. */
+  /** What the text reads: the modules of digital parts, by the name of the file. */
+  files: Record<string, string>;
+  /** The node name at every pin, by `SchematicComponent.id` and pin name. For a bus, it is the name without the numbers of the bits. */
   nodes: Record<string, Record<string, string>>;
   /** What each line of the text comes from, by `SchematicComponent.id`; `null` for the others. */
   origins: (string | null)[];

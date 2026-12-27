@@ -15,8 +15,8 @@ import { isSame, MOST_SLIDERS, mistakeInRange, ROWS, withSliders } from "./slide
 import { isExpression, parseNumber } from "./values";
 import { freshIds, tidyWires } from "./wires";
 
-/** Version 2 added kinds and values, so what version 1 has did not change. */
-const READABLE: readonly unknown[] = [1, SCHEMATIC_VERSION];
+/** Versions 2 and 3 added kinds and values, so what the older ones have did not change. */
+const READABLE: readonly unknown[] = [1, 2, SCHEMATIC_VERSION];
 const LIMITS = {
   components: 20_000,
   wires: 40_000,

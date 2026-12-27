@@ -9,7 +9,7 @@ import { findCollisions } from "../../src/schematic/layout/measure";
 import { randomNumbers } from "../../src/schematic/layout/place";
 import { wordsOf } from "../../src/schematic/layout/words";
 import { generateNetlist } from "../../src/schematic/model/netlist";
-import { parseSchematic } from "../../src/schematic/model/read";
+import { parseSchematic, readSchematic } from "../../src/schematic/model/read";
 import { loadWasm, request, simulate } from "./load";
 
 let wasm: Awaited<ReturnType<typeof loadWasm>>;
@@ -57,11 +57,11 @@ interface Options {
 function thereAndBack(text: string, { old, isRandom = false, files }: Options = {}): string {
   const before = outlineOf(text, files);
   expect(before.diagnostics.filter(({ severity }) => severity === "error")).toEqual([]);
-  const { document } = drawOutline(before, old);
+  const { document } = drawOutline(before, old, files);
   expect(withoutIds(parseSchematic(JSON.stringify(document)))).toEqual(withoutIds(document));
-  const { text: again, problems } = generateNetlist(document);
+  const { text: again, files: own, problems } = generateNetlist(document);
   if (!isRandom) expect(problems.filter(({ severity }) => severity === "error")).toEqual([]);
-  const after = outlineOf(again, files);
+  const after = outlineOf(again, { ...files, ...own });
   expect(after.title).toBe(before.title);
   expect(after.elements.map(meaning).sort()).toEqual(before.elements.map(meaning).sort());
   expect(statements(after).sort()).toEqual(statements(before).sort());
@@ -107,10 +107,68 @@ describe("the examples of the page", () => {
 
 describe("the netlists of drawings", () => {
   test.each(SCHEMATIC_EXAMPLES)("$id gives the same netlist", { timeout: 60_000 }, ({ document }) => {
-    const { text } = generateNetlist(document);
-    const again = thereAndBack(text);
+    const { text, files } = generateNetlist(document);
+    const again = thereAndBack(text, { files });
     const lines = (netlist: string) => netlist.split("\n").filter((line) => line !== "");
     expect(lines(again).sort()).toEqual(lines(text).sort());
+  });
+});
+
+describe("digital parts", () => {
+  const source = `module mix #(parameter n = 2) (input [n-1:0] a, input en, output [n:0] y);
+    assign y = en ? a + 1 : 0;
+endmodule`;
+  const deck = (...lines: string[]) => ["Digital", '.hdl "mix.v"', "V1 in 0 pulse(0 5 1u 1n 1n 1u 2u)", ...lines, "R1 s2 0 1k", ".tran 10n 5u", ".end"].join("\n");
+  const kindsOf = (text: string, files: Files) =>
+    drawOutline(outlineOf(text, files), undefined, files).document.components.flatMap(({ kind, name }) => (/^n/i.test(name) ? [kind] : []));
+  const files = { "mix.v": source };
+
+  test("a module in a file becomes a part with its ports as pins, and back", () => {
+    const text = deck("N1 [0 in] in s2 s1 s0 mix vhigh=3.3", "N2 in 0 in 0 q3 q2 q1 q0 mix n=3", "R2 q0 0 1k");
+    const { document } = drawOutline(outlineOf(text, files), undefined, files);
+    const [first, second] = document.components.filter(({ kind }) => kind === "module");
+    expect(first?.values).toMatchObject({ module: "mix", file: "mix.v", source, vhigh: "3.3", vlow: "0", more: "" });
+    expect(second?.values).toMatchObject({ more: "n=3" });
+    expect(document.directives).not.toContain(".hdl");
+    const { text: again, files: own, problems } = generateNetlist(document);
+    expect(problems.filter(({ severity }) => severity === "error")).toEqual([]);
+    expect(own).toEqual(files);
+    compare(simulate(text, { files }), simulate(again, { files: own }));
+  });
+
+  test("a module whose ports cannot be told stays a block, and so do the gates of another file", () => {
+    const odd = { "mix.v": source.replace("[n-1:0] a", "[wide(n)-1:0] a") };
+    expect(kindsOf(deck("N1 in in in s2 s1 s0 mix"), files)).toEqual(["module"]);
+    const text = deck("N1 in in in s2 s1 s0 mix");
+    const { elements, ...outline } = outlineOf(text, files);
+    const { document } = drawOutline({ ...outline, elements }, undefined, odd);
+    expect(document.components.find(({ name }) => name === "N1")?.kind).toBe("block");
+    expect(document.directives).toContain('.hdl "mix.v"');
+    const own = { "mix.v": "module inverter(input a, output y); assign y = ~a; endmodule" };
+    expect(kindsOf(deck("N1 in s2 inverter"), own)).toEqual(["module"]);
+  });
+
+  test("delays and levels can be expressions", () => {
+    const { values: _, ...inverter } = SCHEMATIC_EXAMPLES.flatMap(({ document }) => document.components).find(({ kind }) => kind === "inverter")!;
+    const parts = [
+      { ...inverter, name: "N1", at: { x: 10, y: 0 }, values: { delay: "{td*2}", vhigh: "5", vlow: "0" } },
+      { ...inverter, id: "v", kind: "voltage-source" as const, name: "V1", at: { x: 0, y: 0 }, rotation: 90 as const, values: { wave: "pulse", delay: "150n", rise: "1n", fall: "1n", width: "1u", period: "2u" } },
+      { ...inverter, id: "g", kind: "ground" as const, name: "0", at: { x: 0, y: 4 }, values: {} },
+      { ...inverter, id: "r", kind: "resistor" as const, name: "R1", at: { x: 14, y: 0 }, values: { value: "1k" } },
+      { ...inverter, id: "h", kind: "ground" as const, name: "0", at: { x: 18, y: 0 }, values: {} },
+      { ...inverter, id: "o", kind: "label" as const, name: "out", at: { x: 14, y: 0 }, values: {} },
+    ];
+    const document = readSchematic({
+      ...{ version: 3, title: "Delay", components: parts, wires: [{ from: { x: 0, y: 0 }, to: { x: 10, y: 0 } }] },
+      directives: ".param td=50n\n.tran 1n 300n\n.meas tran fall when v(out)=2.5 fall=1",
+    });
+    const { text, files: own, problems } = generateNetlist(document);
+    expect(problems).toEqual([]);
+    expect(text).toContain("inverter delay={(td*2)*1e12}");
+    const [measured] = simulate(text, { files: own }).points.flatMap(({ analyses }) => analyses.flatMap(({ measurements }) => measurements));
+    expect(Math.abs((measured?.value ?? NaN) - 250.5e-9)).toBeLessThan(1.5e-9);
+    const drawn = drawOutline(outlineOf(text, own), document, own).document;
+    expect(drawn.components.find(({ kind }) => kind === "inverter")?.values["delay"]).toBe("{td*2}");
   });
 });
 
@@ -196,7 +254,7 @@ describe("random circuits", () => {
 
 describe("drawings", () => {
   test.each(PAGE_DECKS)("nothing covers anything in %s", { timeout: 60_000 }, (_, { text, files }) => {
-    const { document } = drawOutline(outlineOf(text, files));
+    const { document } = drawOutline(outlineOf(text, files), undefined, files);
     expect(findCollisions(document).map(({ names }) => names.join(" on "))).toEqual([]);
   });
 });
@@ -213,7 +271,8 @@ const isElementLine = (line: string, index: number) => index > 0 && /^[a-z]/i.te
 
 describe("changes of a netlist", () => {
   test.each(SCHEMATIC_EXAMPLES)("nothing moves in $id without one", ({ document }) => {
-    const again = drawOutline(outlineOf(generateNetlist(document).text), document);
+    const { text, files } = generateNetlist(document);
+    const again = drawOutline(outlineOf(text, files), document, files);
     expect(again.isChange).toBe(true);
     const placed = ({ components, wires }: SchematicDocument) =>
       [...components, ...wires].map((one) => JSON.stringify({ ...one, id: "", values: {} })).sort();
@@ -221,7 +280,8 @@ describe("changes of a netlist", () => {
   });
 
   test.each(SCHEMATIC_EXAMPLES)("$id keeps its places when lines come and go", { timeout: 60_000 }, ({ document }) => {
-    const lines = generateNetlist(document).text.split("\n");
+    const { text: written, files } = generateNetlist(document);
+    const lines = written.split("\n");
     const wired = lines.find((line, index) => isElementLine(line, index) && / 0( |$)/.test(line)) ?? "";
     const node = wired.split(" ").slice(1, 3).find((name) => name !== "0") ?? "";
     const first = lines.findIndex(isElementLine);
@@ -233,11 +293,11 @@ describe("changes of a netlist", () => {
     ];
     const old = places(document);
     for (const text of versions.map((version) => version.join("\n"))) {
-      const outline = outlineOf(text);
+      const outline = outlineOf(text, files);
       // Without the line, a current that is asked for may not be there.
       if (outline.diagnostics.some(({ severity }) => severity === "error")) continue;
-      thereAndBack(text, { old: document });
-      const { document: changed, isChange } = drawOutline(outline, document);
+      thereAndBack(text, { old: document, files });
+      const { document: changed, isChange } = drawOutline(outline, document, files);
       expect(isChange).toBe(true);
       const moved = [...places(changed)].filter(([name, place]) => {
         const before = old.get(name);
