@@ -403,10 +403,12 @@ impl<'a> Tracer<'a> {
     /// Whether anything can still read the cell: not if it belongs to a function
     /// that has returned.
     fn is_visible(&self, at: usize) -> bool {
+        if at >= self.cells.len() - 3 * self.module.branches.len() {
+            return true;
+        }
         let variable = self.starts.partition_point(|start| *start <= at) - 1;
-        let function = self.module.variables.get(variable).and_then(|variable| variable.function);
-        let is_branch = at >= self.cells.len() - 3 * self.module.branches.len();
-        is_branch || function.is_none_or(|function| self.calls.contains(&function))
+        let function = self.module.variables[variable].function;
+        function.is_none_or(|function| self.calls.contains(&function))
     }
 
     fn graph(&mut self) -> &mut Graph {
