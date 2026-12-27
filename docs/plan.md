@@ -164,8 +164,8 @@ them. ngspice settled what the manual leaves open or states otherwise: three sig
 
 **BSIM.** Inverters and ring oscillators with cards of our own [match ngspice](guide/accuracy.md#bsim-transistors).
 The unchanged libraries of SKY130 and GF180MCU load as well. All bins of their 1.8 V and 3.3 V transistors, an inverter and a
-ring oscillator [match ngspice](guide/pdk.md#agreement-with-ngspice), which M3 asks for. The models of IHP SG13G2 are
-read from Verilog-A; its libraries have not been tried.
+ring oscillator [match ngspice](guide/pdk.md#agreement-with-ngspice), which M3 asks for. The library of IHP
+SG13G2 [does so too](guide/pdk.md#ihp-sg13g2), with its models in Verilog-A.
 
 **Digital devices of PSpice.** The gates, flip-flops and latches `U` [run on the event engine](guide/pspice-digital.md) of the
 XSPICE models, with their own strengths, delays and rules for unknown levels. Where a pin is on an analog node, the

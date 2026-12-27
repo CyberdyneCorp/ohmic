@@ -1,8 +1,9 @@
 # Foundry models
 
-The model libraries of two open PDKs load as they are: SkyWater SKY130 and GlobalFoundries GF180MCU. Their transistors
-are [BSIM4 models in bins](netlist.md#models-in-bins). Ohmic does not contain a PDK. Both can be used under the
-Apache License 2.0; read the licence that comes with yours.
+The model libraries of three open PDKs load as they are: SkyWater SKY130, GlobalFoundries GF180MCU and [IHP
+SG13G2](#ihp-sg13g2). The transistors of the first two are [BSIM4 models in bins](netlist.md#models-in-bins), those of
+the third are PSP103 in Verilog-A. Ohmic does not contain a PDK. All can be used under the Apache License 2.0; read
+the licence that comes with yours.
 
 ## A library in a netlist
 
@@ -115,6 +116,53 @@ These two of SKY130 do not run:
   fixed width, such as `res_high_po_0p35`, work.
 - **`diode_pw2nd` without a size.** Its default area is zero, which is an error. With `a=` it runs.
 
+## IHP SG13G2
+
+The models of IHP's open 130 nm process are in [Verilog-A](verilog-a.md): PSP103, VBIC 1.3, R3, MOSVAR and two capacitors.
+Where ngspice loads compiled `.osdi` files, name their sources with `.hdl`:
+
+```spice
+Inverter of SG13G2
+.hdl "/pdk/ihp-sg13g2/libs.tech/verilog-a/psp103/psp103.va"
+.lib "/pdk/ihp-sg13g2/libs.tech/ngspice/models/cornerMOSlv.lib" mos_tt
+Xn out in 0   0   sg13_lv_nmos w=1u l=0.13u
+Xp out in vdd vdd sg13_lv_pmos w=2u l=0.13u
+Vdd vdd 0 1.2
+Vin in 0 0
+.dc Vin 0 1.2 10m
+.end
+```
+
+- **Corners** are `mos_tt mos_ss mos_ff mos_sf mos_fs`, in `cornerMOSlv.lib` for 1.2 V and `cornerMOShv.lib` for 3.3 V.
+- **A warning** says that `level=103.6` is rounded. ngspice drops the fraction without a word.
+- **Statistical sections** such as `mos_tt_stat` draw random values, the same ones in every run. `ohmic sweep --monte-carlo` draws
+  new ones. They were not compared with ngspice, whose random numbers differ.
+
+The largest differences to ngspice 47, from `tools/compare_pdk.py` and measured as [above](#agreement-with-ngspice):
+
+| | 1.2 V | 3.3 V |
+| --- | --- | --- |
+| Sizes at the typical corner, for each polarity | 25 | 16 |
+| Currents of the terminals | 5.0e-3, at 1.4 pA | 2.8e-4, at 3e-17 A |
+| Conductances | 2.8e-4 | 1.4e-7 |
+| Capacitances | 7.5e-15 | 6.6e-12 |
+| Noise of the drain current at 1 kHz and 1 GHz | 4.0e-11 | 9.0e-11 |
+| Drain current on the output curves | 6.0e-7 | 8.4e-4, at 0.1 pA |
+| Transfer curve of an inverter | 2.9e-4 of the range | 5.0e-4 |
+| Response of an inverter to a pulse | 2.2e-7 of the range | 5.0e-4 |
+| Period of a ring of 11 inverters, at 5 corners | 7.8e-6 | 4.2e-6 |
+
+Other parts of the kit, run once in both programs for an operating point and `.ac`:
+
+- **Agree to 1e-3 or better:** the resistors, RF transistors, varactor, capacitors, Schottky diodes and `pnpMPA`. The standard cells
+  `sg13g2_nand2_1`, `sg13g2_inv_4` and `sg13g2_dfrbp_1` agree within 67 uV.
+- **`npn13G2` and its relatives:** the currents agree to 3.7e-5. In `.ac` they differ by a factor of 2.4, because ngspice takes
+  self-heating with the wrong sign there.
+- **Antenna diodes** differ by up to 3.4e-3 in `.ac`, and the ESD diodes `diodevdd_2kv` and `diodevss_2kv` by 4 % at 2 pA. The
+  causes have not been examined.
+- **Do not run in Ohmic:** `isolbox`, whose diode has the parameter `rsw`, and `diodevdd_4kv` and `diodevss_4kv`, whose diodes
+  have a breakdown voltage or current of zero (`ibv=0`).
+
 ## Time
 
 One run each, on a desktop computer. The time contains the start of the program and the operating point:
@@ -126,14 +174,14 @@ One run each, on a desktop computer. The time contains the start of the program 
 | SKY130, ring of 11 inverters for 25 ns | 1.1 s | 12 s |
 | GF180MCU, 1 | 0.03 s | 0.04 s |
 | GF180MCU, 1000 | 0.08 s | 0.34 s |
+| SG13G2, 1 | 0.13 s | 0.07 s |
+| SG13G2, 1000 | 0.74 s | 1.2 s |
+| SG13G2, ring of 11 inverters | 3.8 to 4.4 s | 1.4 to 1.6 s |
 
 Every SKY130 transistor brings its own copy of all bins of its type. Equal cards are therefore read once: 2000
 transistors need 0.4 GB.
 
 ## Other PDKs
-
-**IHP SG13G2** has its models in Verilog-A: PSP103, VBIC 1.3, R3, MOSVAR and two capacitors. Ohmic [reads them](verilog-a.md) with
-`.hdl`, and they agree with ngspice one by one. The libraries of the kit itself have not been tried.
 
 The model files in the source repository of SKY130, `skywater-pdk-libs-sky130_fd_pr`, do not load as a whole: one of them has
 an `include` without its dot. ngspice 47 stops there as well. Installed PDKs have it repaired.

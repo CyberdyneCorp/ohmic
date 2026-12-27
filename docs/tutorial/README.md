@@ -45,7 +45,7 @@ asked, and only an estimate tells you whether it was the right one.
 13. [When a simulation fails or lies](trouble.md): messages, their causes, and wrong results without a message
 14. [Netlists from elsewhere](other-netlists.md): dialects and the models of vendors
 15. [Scripts](scripts.md): loops and decisions with `.control`
-16. [Where to go next](next-steps.md): steady states, cables, digital parts
+16. [Where to go next](next-steps.md): steady states, cables, digital parts, models of your own
 
 When you look for one fact and not for a lesson, use the [guide](../guide/README.md) or the
 [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/).

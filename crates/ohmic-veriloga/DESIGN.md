@@ -109,12 +109,19 @@ reads, the nodes are one.
 **Derivatives** (`graph::derive`) are values of the same graph, so they can be derived again, as `ddx` inside a contribution
 needs. A slope of zero stays zero, also where the function is infinitely steep, as `sqrt` at 0.
 
-**Programs** (`program`). What is fixed is calculated once per device and kept in a table. The rest becomes a list of steps on
-registers. A register holds one number for each of 8, 4 or 1 devices. What only one side of a choice needs stands in a block that is skipped if no
-device takes that side; so a division behind a condition does no harm, as its result is not chosen. A loop whose end depends
-on the solution repeats until all lanes are done, at most 5 million steps in all. There are separate programs for time steps, points
-at rest, noise, output variables and messages. All are plain data without pointers, so that machine code
-or a shader could be made of them.
+If two or more unknowns reach a value only through one earlier value, its slope by that value is made once and
+multiplied by the slopes of the earlier one. Such a chain stops at two kinds of operation, because a product of 0 and
+a slope that is not a number would appear where the plain derivative has a zero: at a choice with a side that depends
+on no unknown, whose other side may be undefined, and at functions that can be infinitely steep.
+
+**Programs** (`program`). What is fixed is calculated once per device and kept in a table. The rest becomes a list of
+steps on registers. A register holds one number for each of 8, 4 or 1 devices. What only one side of a choice needs
+stands in a block that is skipped if no device takes that side; so a division behind a condition does no harm, as its
+result is not chosen. A loop whose end depends on the solution repeats until all lanes are done, at most 5 million
+steps in all. Steps are ordered so that equal operations follow each other, and a run of them is one instruction with
+a list of registers, which saves most of the time for choosing what to do. A product that only one sum uses becomes
+part of that sum. There are separate programs for time steps, points at rest, noise, output variables and messages.
+All are plain data without pointers, so that machine code or a shader could be made of them.
 
 **No memory.** Variables that are read before they are set have their initial value in each evaluation. The checker warns if such a
 variable is set later in the text, and that `final_step` never comes. The body of `initial_step` belongs to the fixed values, but its
@@ -152,20 +159,19 @@ all new variants of a circuit together: 4 million, and 1 million on the server a
 
 ## Agreement
 
-The programs against the reference, at 60 to 90 points per model, relative to the terms of each sum: BSIM4 7e-10, PSP103
-and its variants 4e-7, the others below 2e-13. The slopes differ from measured ones by more than 1e-4 at 5 of 855 points, all
-in PSP103.
+The programs against the reference, at 60 to 90 points per model, relative to the terms of each sum: BSIM4 7e-10,
+PSP103 and its variants 4e-7, the others below 2e-13. The slopes differ from measured ones by more than 1e-4 at 5 of
+855 points, all in PSP103. There the measurement is at fault: with a step of 1e-4 V it agrees, and with ever smaller
+steps it scatters more, as rounding of some 1e-17 A in the currents explains.
 
-The [guide](../../docs/guide/verilog-a.md#checked-models) has the comparison of whole circuits with ngspice 47.
+The [guide](../../docs/guide/verilog-a.md#checked-models) has the comparison of single devices and circuits with ngspice 47.
 
 ## Speed
 
-Chains of inverters over 2 ns with 420 points, one thread of a shared machine, against ngspice 47 with the same models as
-machine code. Times are for the whole run:
+The [guide](../../docs/guide/verilog-a.md#speed) compares the times with those of ngspice 47. The program of PSP103
+for time steps has about 3000 operations in 1250 instructions and takes 12 us for eight devices; that of BSIM4 takes
+4.7 us. In a chain of 1000 transistors with PSP103, three quarters of the time go into the program and an eighth into
+gathering voltages and adding to the matrix.
 
-| Circuit | Ohmic | ngspice |
-| --- | --- | --- |
-| 200 transistors, BSIM4 | 0.45 to 0.48 s | 0.55 to 0.56 s |
-| 1000 transistors, BSIM4 | 2.0 to 2.9 s | 3.2 to 3.9 s |
-| 200 transistors, PSP103 | 1.3 to 1.7 s | 0.7 to 0.9 s |
-| 1000 transistors, PSP103 | 7.4 to 8.9 s | 4.1 to 5.0 s |
+Lanes of 16 gave the same time per device as 8. Loading one PSP103 transistor takes about 0.1 s, of which 20 ms are for the
+preprocessor and 50 to 70 ms for the graph and the programs of each variant.

@@ -12,7 +12,8 @@ The project is young. Today it covers everyday SPICE: `.op`, `.dc`, `.tran`, `.a
 scripts, digital parts, and models of diodes, BJTs (Gummel-Poon and VBIC), JFETs, MESFETs, power MOSFETs and
 MOSFETs: levels 1 to 3, 6 and 9,
 [BSIM3 and BSIM4](docs/guide/netlist.md#bsim3-and-bsim4), the latter two also in bins, as the open PDKs
-[SKY130 and GF180MCU](docs/guide/pdk.md) have them. The
+[SKY130 and GF180MCU](docs/guide/pdk.md) have them. Models in [Verilog-A](docs/guide/verilog-a.md), such as PSP103 of IHP SG13G2,
+are compiled from their source text. The
 [roadmap](docs/plan.md) shows what comes next.
 
 ```sh

@@ -61,14 +61,18 @@ Operating point
 - `.model name module` sets parameters of the module called `module`.
 - `N1 nodes model [name=value ...]` places one. Terminals left out at the end are not connected.
 - Names are not case-sensitive. A list is written `name=(1,2,3)`, a text in double quotes.
-- `m` is the multiplier, called `$mfactor` in Verilog-A. `temp` and `dtemp` set the temperature of one
-  element. A parameter of the module with one of these names goes first. The `m` of a subcircuit always
-  multiplies the elements inside, whatever `m` means in the module.
+- `m` is the multiplier, called `$mfactor` in Verilog-A. `temp` and `dtemp` set the temperature of one element. If a
+  module has a parameter `m` of its own, such as the grading of a junction, set it in `.model`: at an element, `m`
+  counts devices unless the module declares it with `(* type="instance" *)`.
 - A parameter of an element can also stand in `.model`, where it is the default.
 - Variables of the module with `desc` or `units` are quantities of the device, such as `@n1[g]`.
 - Internal nodes are named `v(n1#node)`, and internal currents `i(n1#flow(branch))`.
 - Scripts can change parameters with `alter` and `altermod`. A value that adds or removes an internal node must stand in the
   netlist.
+
+`examples/varistor.cir` with `examples/varistor.va` is a complete example: a varistor that stops a surge on the mains.
+In the [simulator](https://cyberdynecorp.github.io/ohmic/#/simulator), drop the `.va` file into the page, beside the
+netlist that names it.
 
 A mistake in the model is shown with its line in the `.va` file. If the text comes from a macro, the message says from which.
 
@@ -112,6 +116,8 @@ files, and everything digital.
 
 - **No memory.** A variable does not keep its value from one evaluation to the next. A model that counts in a variable gets a
   warning. State belongs into `ddt` and `idt`.
+- **Whole numbers.** A fraction for an integer parameter is rounded, with a warning, as the standard asks.
+- **Noise** with a negative power counts with its magnitude, as in ngspice.
 - **Messages** belong to finished points and are shown as notes. An analysis shows at most 1000. A `$warning`
   is a warning. `$error` and `$fatal` end the analysis, or refuse the netlist if they follow from parameters alone.
   Of `.pss` and `.hb` only the operating point is heard.
@@ -126,24 +132,77 @@ files, and everything digital.
 
 ## Checked models
 
-These published models were compared with ngspice 47, which loaded them compiled by OpenVAF. Each was in one small
-circuit with `.dc`, `.ac`, `.noise` and `.tran`, with `reltol=1e-6`, except MOSVAR: with that tolerance ngspice finds no operating
-point for it. The columns are the largest differences relative to the largest value.
+`tools/compare_verilog.py` compares these published models with ngspice 47, which loads them compiled by OpenVAF. They
+are not part of Ohmic:
 
-| Model | `.ac` | `.noise` | `.dc` |
+```sh
+NGSPICE=ngspice-47/bin/ngspice just compare-verilog models/ compiled/
+```
+
+Each model ran with cards of our own, in the sizes and polarities that it has and at -40, 27 and 125 °C, at bias points from
+off to strong inversion and reversed. These are the largest differences:
+
+| Model | Devices | Currents | Conductances | Capacitances | Noise |
+| --- | --- | --- | --- | --- | --- |
+| BSIM4 | 90 | below 1 pA | 8.9e-6 | 1.7e-13 | 2.9e-13 |
+| PSP103 | 54 | below 1 pA | 1.0e-12 | 8.7e-15 | 3.0e-14 |
+| PSP103 in bins, `swgeo=2` | 18 | below 1 pA | 5.1e-15 | 5.1e-15 | 6.9e-15 |
+| PSP103 with internal charges, `swnqs` 0, 1 and 5 | 36 | below 1 pA | 1.1e-14 | 9.6e-15 | 3.0e-14 |
+| PSP103 with self-heating | 12 | below 1 pA | 1.1e-12 | 8.5e-13 | 1.1e-12 |
+| EKV 2.6 | 18 | 3.6e-6 | 3.7e-6 | 4.6e-8 | 1.5e-6 |
+| VBIC 1.3, with `__NGSPICE__` | 18 | 2.3e-11 | 2.3e-4 | 8.6e-12 | 2.8e-10 |
+| JUNCAP200 | 18 | below 1 pA | 6.3e-15 | 2.4e-15 | 4.9e-15 |
+| R3 | 36 | below 1 pA | 2.2e-16 | 2.0e-16 | 3.6e-16 |
+| MOSVAR | 24 | below 1 pA | 1.2e-12 | 1.9e-12 | 7.0e-13 |
+| `cap_cmomf`, `cap_cmomi` | 18 | below 1 pA | 2.2e-6, at 1e-12 S | 1.1e-13 | none |
+
+"Below 1 pA" means that all differences were smaller than the tolerance `abstol`, which was 1e-12 or less.
+
+Circuits of the same transistors:
+
+| Model | Transfer curve of an inverter | Its response to a pulse | Period of a ring oscillator |
 | --- | --- | --- | --- |
-| BSIM4, also with `rdsmod=1 rgatemod=1` | 1e-13 | 5e-12 | 3e-7 |
-| PSP103, also with self-heating or internal charges | 1e-13 | 8e-10 | 2e-7 |
-| EKV 2.6 | 5e-9 | 9e-8 | 2e-7 |
-| VBIC 1.3, with `__NGSPICE__` | 2e-8 | 2e-7 | 3e-7 |
-| JUNCAP200 | 7e-14 | 2e-7 | 2e-11 |
-| R3 | 7e-14 | 2e-8 | 6e-13 |
-| MOSVAR | 3e-10 | 2e-7 | 3e-10 |
-| The capacitors `cap_cmomf` and `cap_cmomi` | 2e-12 | 2e-7 | 7e-13 |
+| EKV 2.6 | 9.9e-7 | 8.6e-6 | 3.0e-4 |
+| BSIM4 | 1.5e-6 | 6.8e-6 | 3.0e-6 |
+| PSP103 and its variants | 1.4e-6 | 2.4e-7 | 1.8e-5 |
 
-Waveforms of `.tran` differ by the choice of time steps, with 0.002 ns between points by 6e-5 or less for the four models
-that were tried so. BSIM4 with `rbodymod=1` cannot be solved, by ngspice neither: noise sources
-in that file short-circuit the resistors of the substrate.
+With steps of 2 ps instead of 0.5 ps the pulses differ by up to 1.3e-3, so what is left comes from the time steps. The
+transistors of [IHP SG13G2](pdk.md#ihp-sg13g2) were compared with the cards of the foundry.
+
+Where the programs differ, or both are surprising:
+
+- **Several devices with `m`:** the noise of VBIC with `m=3` is nine times that of one device in ngspice. Ohmic gives
+  three times, like three devices side by side.
+- **Tight `abstol`:** with 1e-15, ngspice finds a wrong operating point for BSIM4 with `rgatemod=3`, with 0.7 mA through a gate. For
+  VBIC and MOSVAR it often finds none.
+- **VBIC in `.tran`:** with `abstol=1e-14`, ngspice stopped in 14 of 24 runs of a switching transistor. Where it
+  finished, it came to Ohmic's result as `reltol` fell from 1e-4 to 1e-8: from 9.7 ps to 1 to 15 fs in the time of an
+  edge. For one step size, Ohmic's own results changed by 1 fs.
+- **PSP103 with `swnqs`:** the first time step of ngspice leaves the operating point by a third of a volt, and comes back.
+- **BSIM4 in Verilog-A is not our built-in BSIM4.** The file differs from Berkeley's code by 1.1 to 1.4 % in the
+  current of our card in strong inversion and by up to 4.6 % in weak inversion. ngspice shows the same between its own
+  model and this file.
+- **BSIM4 with `rbodymod=1`** cannot be solved, by ngspice neither: noise sources in that file short-circuit the
+  resistors of the substrate.
+
+## Speed
+
+Chains of inverters over 2 ns with steps of 5 ps, on one core of a shared desktop computer. The times contain the start of
+the program and the compilation of the model, which ngspice had done before:
+
+| Circuit | Ohmic | ngspice 47 |
+| --- | --- | --- |
+| PSP103, only loading and `.op` of 1 transistor | 0.08 s | 0.004 s |
+| PSP103, 100 transistors | 0.43 s | 0.31 s |
+| PSP103, 1000 | 6.0 s | 4.8 s |
+| PSP103, 4000 | 21 s | 16 s |
+| BSIM4 in Verilog-A, only loading and `.op` of 1 transistor | 0.03 s | 0.003 s |
+| BSIM4 in Verilog-A, 100 transistors | 0.24 s | 0.17 s |
+| BSIM4 in Verilog-A, 1000 | 2.0 s | 2.2 s |
+| BSIM4 in Verilog-A, 4000 | 5.3 s | 8.3 s |
+| Built-in BSIM4, 4000 | 3.4 s | 5.3 s |
+
+Equal transistors are evaluated in groups of eight, so that circuits with a few transistors of many kinds gain less.
 
 ## Compiled models
 
