@@ -731,6 +731,19 @@ fn write_documented_files(text: &str, folder: &Path) {
     }
 }
 
+/// The lesson about dialects says that ngspice runs its regulator, with the same voltages. ngspice 47 stops
+/// at `pi` in a parameter, and takes `limit(x, low, high)` in a source for 0.
+#[test]
+fn the_regulator_of_the_tutorial_is_written_for_ngspice() {
+    let lesson = root().join("docs/tutorial/spice-language/dialects.md");
+    let text = std::fs::read_to_string(lesson).unwrap();
+    let (_, library) = text.split_once("```spice file=parts.lib\n").unwrap();
+    let (library, _) = library.split_once("```").unwrap();
+    for word in ["limit(", "pi*"] {
+        assert!(!library.contains(word), "ngspice does not read `{word}` as Ohmic does");
+    }
+}
+
 /// Every block marked `spice deck` in the documentation is a complete netlist. A block `text output`
 /// right below it, or below the text that follows, shows what the program prints.
 #[test]

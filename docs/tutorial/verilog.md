@@ -152,7 +152,7 @@ alone does not know how fast the capacitor is.
 - Write `count <= 5` in the machine. How low does the voltage fall now?
 - Let the counter count to 9 only: `q <= q == 9 ? 0 : q + 1;`.
 - Take the reset away, with `Vrst rst 0 0` in the first netlist. All bits stay unknown, as in the
-  [last lesson](digital.md#unknown-is-a-level).
+  [last lesson](digital.md#unknown-is-a-level), and an output that is unknown gives 2.5 V<!-- = circuit 1: top with Vrst rst 0 0 -->.
 
 ## Question
 

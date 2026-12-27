@@ -95,7 +95,8 @@ These are errors that name the statement, unless noted.
 | `trnoise`, `trrandom` | Other values in every run | The same values every time `ohmic` runs, other ones in every analysis of a script. At all `.step` points they are the same |
 | `agauss()` and other random functions | Other values in every run, unless `.options seed` is given | The same values every time, from seed 1. The numbers differ from those of ngspice for the same seed |
 | `.func f(n) {v(n)}` called as `f(out)` | Reads the node `n` | Reads the node `out`. Reads `n` when the argument is a value, as in `f(3)`, and there is a node `n` |
-| `limit(x, low, high)` in a parameter | Another number: 4 for `limit(1,1,3)` | `x` kept between `low` and `high`, as in sources |
+| `limit(x, low, high)` | In a parameter another number: 4 for `limit(1,1,3)`. In a `B` source 0, without a message | `x` kept between `low` and `high` |
+| `pi` in a parameter | Not defined, an error. `B` sources know it | 3.14159..., also when no `.param` defines it |
 | `X1 a s r=5k` where `s` has the default `r=agauss(1k,10,3)` | Ignores the `5k` and draws from the default | `r` is 5k in this instance |
 | Statements after `.end` | Read | Not read, with a warning |
 | Bipolar excess phase `ptf` | Differs between AC and transient | One filter in every analysis |

@@ -39,7 +39,8 @@ What you can calculate with:
 | Functions | `sqrt exp ln log10 sin cos tan abs min max int` and [more](../../guide/netlist.md#numbers-and-expressions) |
 | Constants | `pi` and `e` |
 
-A trap: `log` is the *natural* logarithm, as `ln`. For decibels take `log10`.
+Two traps: `log` is the *natural* logarithm, as `ln`. For decibels take `log10`. And ngspice does not know `pi` in a
+parameter. A netlist that has to run there too needs a line `.param pi=3.14159265`.
 
 A parameter is calculated **once**, before the simulation. It cannot contain `v(out)` or `time`. Expressions that
 follow the circuit belong into [`B` sources](elements.md#sources-that-listen).
@@ -70,8 +71,9 @@ X2 b d stage r=100k c=10p
 - `X1 a b stage` places one. The nodes come in the order of the ports, and the name of the subcircuit comes last.
 - `X2` has values of its own.
 
-Nodes and parts inside are **private**. The `out` of `X1` is not the `out` of `X2`. To look at one from outside, write
-the path: `v(x1.out)`, or `@x2.r1[i]` for the current of a resistor. Only node `0` is the same everywhere.
+Nodes and parts inside are **private**. The `out` of `X1` is not the `out` of `X2`. A port is only another name for
+the node outside: the `out` of `X1` is `b`, so look at `v(b)`. For what lies deeper, write the path: `@x2.r1[i]` is the
+current of a resistor, and `v(x2.mid)` would be a node `mid` between two parts. Only node `0` is the same everywhere.
 
 **By hand:** both stages have their corner at 159 kHz, where one filter leaves 0.707. The second stage has a hundred
 times the impedance, so it hardly loads the first: 0.704<!-- = first --> and 0.498<!-- = second -->, nearly 0.707² =

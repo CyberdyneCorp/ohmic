@@ -61,9 +61,7 @@ millionth, `n` for 10⁻⁹ and `p` for 10⁻¹². What follows is a unit for th
 One trap catches everybody: **`M` means milli, not mega**, because case does not matter. One megohm is `1meg`. The course on
 the SPICE language has the [whole list](spice-language/form.md#numbers), with three more traps.
 
-See what this one does:
-
-See what the first trap does:
+See what it does:
 
 ```spice deck
 Two resistors of a megohm, or not

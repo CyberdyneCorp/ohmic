@@ -60,11 +60,12 @@ The dialects are `ngspice`, `hspice`, `pspice` and `ltspice`. These are the diff
 | Expression | `{2*r}` or `'2*r'` | `'2*r'` | `{2*r}` | `{2*r}` |
 | Source that calculates | `B1 a 0 v={...}` | `E1 a 0 vol='...'` | `E1 a 0 VALUE={...}` | `B1 a 0 V=...` |
 | `^` | power | power | exclusive "or" | exclusive "or" |
-| `4k7` | error | error | error | 4.7k |
+| `4k7` | 4k, without a message | – | – | 4.7k |
 | Parameters of a block | `x1 a b block r=1k` | the same | `X1 a b block PARAMS: r=1k` | the same as ngspice |
 | Several values | `.control` with a loop | `.tran ... sweep r 1k 5k 1k` | `.step param r 1k 5k 1k` | `.step param r 1k 5k 1k` |
 
-Ohmic reads most of these words in every dialect. The dialect decides where one sign has *two meanings*. So choose the
+Ohmic reads most of these words in every dialect. It refuses `4k7` in all
+but the last one, so that nobody gets 4k by accident. The dialect decides where one sign has *two meanings*. So choose the
 right one even when there is no error. The [guide](../../guide/dialects.md) has tables of what works, and what does
 not.
 
@@ -97,8 +98,8 @@ This is a file and a netlist as you may find them in a project:
 .param r1=100k
 G1 0 x plus minus {gain/r1}
 R1 x 0 {r1}
-C1 x 0 {1/(2*pi*pole*r1)}
-B1 y 0 v={limit(v(x), 0, v(supply))}
+C1 x 0 {1/(6.2832*pole*r1)}
+B1 y 0 v={min(max(v(x), 0), v(supply))}
 R2 y out 100
 .ends
 ```
@@ -139,8 +140,8 @@ IL  out 0 pulse(0 0.32 1m 1u 1u 1m 4m)
 .end
 ```
 
-**1. The program.** Braces, `.global`, `limit`: nothing here belongs to one of the others alone. The language of
-ngspice fits.
+**1. The program.** Expressions in braces, `.global`, and a `B` source with `v=`: nothing here belongs to one of the
+others alone. The language of ngspice fits, and ngspice itself finds the same voltages.
 
 **2. The purpose.** `.tran` ends at 4 ms. The three `.meas` lines look at `out` *before* an event at 1 ms, at the
 lowest point, and *after* it.
@@ -150,7 +151,8 @@ lowest point, and *after* it.
 100 Ω is 80 mA, just as the comment says.
 
 **4. The blocks.** `erroramp` amplifies a difference. `sense` has two resistors in series from `in` to ground, a
-divider, and an amplifier which compares its middle, `fb`, with `ref`.
+divider, and an amplifier which compares its middle, `fb`, with `ref`. In `erroramp`, `B1` keeps the output between 0 and
+the supply: `max` sets the lower limit, and `min` the upper one.
 
 **5. The way.**
 
@@ -171,7 +173,8 @@ What remains are the names. `rhigh` = 5.1k · (8.2 / 5.1 − 1) = 3.1 kΩ. The a
 
 The output is 8.25 V<!-- = op v(out) -->, and not 8.2 V. Follow the difference backwards: `v(z)` is
 5.13 V<!-- = op v(z) -->. The model says 5.1 V at 5 mA, and here (12 − 5.13) V / 1.2 kΩ = 5.7 mA flow through a diode
-with 5 Ω in series. 5.13 V · 8.2 / 5.1 is 8.25 V. The amplifier does its work, and the reference is the cause.
+with 5 Ω in series. 5.13 V · 8.2 / 5.1 is 8.25 V. The amplifier does its work: the middle of the
+divider, `v(xs.fb)`, is at 5.13 V<!-- = op v(xs.fb) --> too. The reference is the cause.
 
 At the jump of the load, `out` dips to 7.87 V<!-- = dip --> until the amplifier has caught up, and with the heavy load
 it is 8.25 V<!-- = after --> again. A regulator that holds.
@@ -183,7 +186,8 @@ You have now read each line. A netlist of a thousand lines has more blocks, and 
 - Set `heavy=0`, and the jump disappears.
 - Make `CO` 100 uF. The dip is much smaller, but the output now swings a few times before it rests. A slow output and
   a slow amplifier in one loop do that.
-- Change `pole` in `parts.lib` to 30. The amplifier is faster. What does it cost when the load goes away again?
+- Change `pole` in `parts.lib` to 30. The amplifier is faster, and the dip smaller. Zoom in on the
+  first 50 us after the jump to see what that costs.
 
 ## Question
 

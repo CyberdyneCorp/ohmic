@@ -123,13 +123,15 @@ R4 e 0 1k
 - `B1` calculates: 2² + 20 / 10 = 6.0 V<!-- = op v(e) -->.
 
 A `B` source is the easiest way to describe something new, such as the limit of an amplifier:
-`v={limit(100*v(in), -5, 5)}`.
+`v={min(max(100*v(in), -5), 5)}`. Ohmic, PSpice and LTspice also know the shorter `limit(100*v(in), -5, 5)`. ngspice reads
+that as something else, and the source gives 0 V without a message.
 
 ## Try it
 
 - Turn `G1` around: `G1 c 0 a 0 1m`.
 - Let the exponential fall at 2 ms already, with `exp(0 1 1m 0.5m 2m 1m)`. How high does it get?
-- Make a staircase with `pwl`. Two points at the same time are not possible, so give each step an edge of 1 us.
+- Make a staircase with `pwl`. Give each step an edge of 1 us. Two
+  points at the same time are a jump, and a warning advises against it.
 
 ## Question
 

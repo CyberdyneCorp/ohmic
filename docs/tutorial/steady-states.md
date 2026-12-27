@@ -79,8 +79,9 @@ The picture shows lines and not curves: each is one frequency, and its height is
 ## Try it
 
 - Make `C1` of the first circuit ten times larger. The answer comes just as fast.
-- Double `VRF`. The wanted signal doubles. Double `VLO` to an amplitude of 0.8 V at most, and it grows in the same
-  way.
+- Double `VRF`. The wanted signal doubles. Make the amplitude of `VLO` 0.75 V in place of
+  0.5 V, and it grows by the same factor of 1.5, to 15.0 mV<!-- = circuit 2: wanted with VLO lo 0 sin(1.5 0.75 100meg) -->. Above 0.79 V the
+  current is cut off for a moment in each period, and this rule ends.
 - Set `VLO` to `sin(0.7 0.5 100meg)`. Now the current is off for half of the time, and there are many more lines.
 
 ## Question

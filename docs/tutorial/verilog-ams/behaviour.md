@@ -33,9 +33,10 @@ endmodule
 - `V(out) <+ ...` makes the output a **voltage source**. Until now every contribution was a current. One module can do
   both, at different branches.
 - `laplace_nd(x, {1}, {1, a})` is a **filter**. The two lists are the coefficients of a fraction in the variable s,
-  from the constant upwards: here 1 / (1 + a s), a low-pass filter with the corner 1 / (2π a).
+  which stands for j · 2π · frequency, from the constant upwards: here 1 / (1 + a s), a low-pass filter with the corner 1 / (2π a).
 - `limit * tanh(x / limit)` is a straight line for small `x` and flat at ±`limit`.
-- `white_noise(p)` adds noise whose power `p`, in V² per hertz, is the same at all frequencies. The power of
+- **Noise** is a small random voltage. [Lesson 12](../noise-and-distortion.md) of Learn SPICE shows how `.noise` computes
+  it. `white_noise(p)` adds noise whose power `p`, in V² per hertz, is the same at all frequencies. The power of
   `flicker_noise(p, 1)` is `p` at 1 Hz and falls with 1/f. The text is a name for listings.
 
 All three analyses of small and large signals use this one text:

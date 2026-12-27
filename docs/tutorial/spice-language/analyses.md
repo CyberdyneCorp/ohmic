@@ -75,7 +75,7 @@ C2  b 0 1p
 | --- | --- |
 | `.ic v(a)=2.6` | Holds the voltage while the starting point is sought, then lets go |
 | `.nodeset v(a)=5` | Only a first guess. The simulator starts its search there and ends where the circuit is at rest |
-| `uic` behind `.tran` | No operating point at all. Capacitors and coils start with their `ic=`, everything else at 0 |
+| `uic` behind `.tran` | No operating point at all. Capacitors and coils start with their `ic=`, nodes with their `.ic`, and everything else at 0 |
 
 With `.ic`, `a` begins at 2.6 V<!-- = begins --> and a little higher than `b`. The cell decides within nanoseconds,
 and `a` ends at 5.0 V<!-- = ends -->. This is what happens in a memory when it is read.
