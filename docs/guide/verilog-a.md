@@ -190,9 +190,10 @@ These also run from their unchanged source. Each page gives the file without reg
 | ASM-HEMT | 101.0.0 | [IIT Kanpur](https://www.iitk.ac.in/asm/) | ECL-2.0 | `.hdl "asmhemt.va"` | `asmhemt`, d g s b t |
 | MVSG-RF | 1.0.0 | [nanoHUB](https://nanohub.org/publications/14) | NEEDS | `.hdl "mvsg_rf.va"` | `mvsg_rf_1_0_0`, d g s |
 
-The terminal t is the temperature: left out, it heats up by itself. The other files of PSP, L-UTSOI and MEXTRAM add charges that lag behind (`psp104_nqs.va`, `L_UTSOI_102_nqs.va`), self-heating
-(`psp104t.va`, `bjt505t.va`) or leave out the substrate (`bjtd505.va`). `type=-1` in `.model` makes the p or pnp device. The two
-files of BSIM-SOI have the same module name, so a netlist can load only one of them.
+The terminal t is the temperature: left out, it heats up by itself. The other files of PSP, L-UTSOI and MEXTRAM add charges that
+lag behind (`psp104_nqs.va`, `L_UTSOI_102_nqs.va`), self-heating (`psp104t.va`, `bjt505t.va`) or leave out the substrate (`bjtd505.va`). `type=-1` in `.model` makes the p or pnp device. The
+two files of BSIM-SOI have the same module name, and so have the two of L-UTSOI, so a netlist can load only one of each pair.
+MVSG-RF is not the standard of the coalition, MVSG_CMC, but its predecessor from MIT.
 
 They were compared in the same way, over the options of each model. The currents of all of them agree within 1 pA or a relative
 error of 4e-7:
@@ -215,6 +216,18 @@ The transfer curves agree within 4e-6 and the gain over frequency within 3e-10. 
 but MVSG-RF, where it is part of the first card. The conductances of BSIM-SOI are rounding in ngspice; those of PSP104 with `cf`
 and MVSG-RF come from differences of currents, for the reasons below.
 
+Berkeley publishes results of other simulators with some of its models. With their cards and circuits Ohmic gives:
+
+- **BSIM-SOI 101**, the test suite of the coalition for n and p, 384 tests each at up to three temperatures: 377 of each agree
+  within 7e-5, in currents, conductances, capacitances and noise. Almost all have a body contact with `bodymod` 1 or 2. In the
+  other 7 the body floats, and its voltage depends on the `gmin` of the simulator. There Ohmic agrees with ngspice. Errors are
+  relative to each value, but at least 1 fA, 1e-14 S and 1e-20 F.
+- **BSIM-SOI 4.7.1**, the same suite: all 206 tests for n and 135 of 152 for p within 6e-5. The other 17 set the parameter
+  `kuo`, which the model does not have.
+- **BSIM-CMG 110**, an earlier version: the currents of both polarities at -55, 27 and 100 °C, the gain over frequency and the
+  noise agree with HSPICE in all four digits that are printed. The period of a ring oscillator of 17 stages is 106.4 ps, not
+  107.7 ps. With steps of 1 ps, as HSPICE had there, Ohmic gives 107.2 or 108.9 ps, depending on the method.
+
 Not checked, because the source needs a registration, a questionnaire or a member of the coalition: HiSIM2, HiSIM_HV, HICUM/L0,
 HICUM/L2 from 2.4 on, MVSG_CMC, and the newest versions of PSP (104.1), L-UTSOI (102.9), MEXTRAM (from 505.3) and ASM-HEMT
 (from 101.4). The checked cards are our own; none is that of a real process.
@@ -236,15 +249,14 @@ Or where both are surprising:
   model and this file.
 - **BSIM4 with `rbodymod=1`** cannot be solved, by ngspice neither: noise sources in that file short-circuit the
   resistors of the substrate.
-
 - **PSP104 with `cf`** (or `cfl`): the conductances that ngspice shows differ by up to 4 % from the slopes of its own
   currents, and so do its capacitances by up to 7 % and its `.ac`. Those of Ohmic are the slopes.
 - **BSIM-BULK with `tnoimod=1`:** the noise that reaches the drain over the charge at the gate is missing in ngspice: up to 22 %
   at 1 GHz in a reversed transistor. A model of ten lines, whose noise follows by hand, shows the same.
 - **MVSG-RF:** ngspice often takes a false operating point for true, with no or twice the current and internal nodes at 170 V. A
   `.dc` sweep from 0 V brings it to Ohmic's values.
-- **BSIM-SOI with a body contact:** ngspice finds no operating point of version 101 with `bodymod=1` or `2`, so these were not
-  compared. In version 4.7, `rbodymod=1` needs the contact `p` in ngspice.
+- **BSIM-SOI with a body contact:** ngspice finds no operating point of version 101 with `bodymod=1` or `2`. The results of
+  Berkeley above confirm these. In version 4.7, `rbodymod=1` needs the contact `p` in ngspice.
 - **MEXTRAM without substrate:** ngspice comes to Ohmic's response to a pulse as its steps become shorter, from 5e-3 at
   0.5 ps to 8e-4 at 0.02 ps.
 - **L-UTSOI with charges:** ngspice crashes in the ring oscillator. Ohmic gives 1938 ps, and 1937 ps without these charges.

@@ -108,7 +108,8 @@ reads, the nodes are one.
 
 **Derivatives** (`graph::derive`) are values of the same graph, so they can be derived again, as `ddx` inside a contribution
 needs. `ddx` by one of several joined nodes keeps the others where they are, as the source says: BSIM-SOI derives by a body
-that it ties to the source. So the axes between such nodes stay, but no equation gets a column from them. A slope of zero stays zero, also where the function is infinitely steep, as `sqrt` at 0.
+that it ties to the source. So the axes between such nodes stay, but no equation gets a column from them. A node that no
+equation has, such as an open terminal that an option leaves alone, is held at zero. A slope of zero stays zero, also where the function is infinitely steep, as `sqrt` at 0.
 
 If two or more unknowns reach a value only through one earlier value, its slope by that value is made once and
 multiplied by the slopes of the earlier one. Such a chain stops at two kinds of operation, because a product of 0 and
