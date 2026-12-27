@@ -45,7 +45,7 @@ impl Expr {
 }
 
 /// An environment that also knows `s`.
-struct Laplace<'a>(&'a mut dyn Environment);
+pub(super) struct Laplace<'a>(pub(super) &'a mut dyn Environment);
 
 impl Environment for Laplace<'_> {
     fn name(&mut self, name: &str) -> Option<Symbol> {

@@ -19,8 +19,8 @@ pub mod tree;
 
 pub use card::{Card, Cards, split_cards};
 pub use expr::{
-    ComplexProgram, Environment, Expr, Function, Inputs, Memory, Probe, Program, Symbol,
-    TransferFunction,
+    ComplexProgram, Environment, Expr, Function, GrowingLoss, Inputs, Memory, Probe, Program,
+    Symbol, TransferFunction,
 };
 pub use ohmic_base::{Dialect, parse_number};
 pub use statement::{Arg, Command, Definition, Element, Group, Key, Statement, Value, Word};

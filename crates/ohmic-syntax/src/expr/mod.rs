@@ -24,6 +24,7 @@ mod argument;
 mod compile;
 mod complex;
 mod dialect;
+mod growing;
 mod memory;
 mod operator;
 mod parser;
@@ -37,6 +38,7 @@ use ohmic_base::{Diagnostic, Dialect, Span};
 
 pub use compile::{Environment, Probe, Symbol};
 pub use complex::ComplexProgram;
+pub use growing::GrowingLoss;
 pub use memory::{Memory, SLOPE, no_memory};
 pub(crate) use parser::{Origin, Purpose, parse_braced, parse_prefix};
 pub use program::{Inputs, Program};
