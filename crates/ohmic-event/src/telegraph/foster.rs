@@ -218,10 +218,16 @@ impl View<'_> {
     }
 
     /// Asks for the values at these frequencies of both tables.
-    fn problem(&self, places: [&[(f64, f64)]; 2], rates: Vec<f64>) -> Problem {
+    fn problem(
+        &self,
+        places: [&[(f64, f64)]; 2],
+        rates: Vec<f64>,
+        cancel: &CancelToken,
+    ) -> SimResult<Problem> {
         let mut problem = Problem::new(rates, self.scale.size());
         let at_rest = self.seen(self.loss, 0.0);
         for &(frequency, weight) in places[0] {
+            cancel.check()?;
             let [loss, whole] = self.sizes(frequency);
             let weight = weight / (loss + LEAST_LOSS * whole);
             let [mut factors, _] = parts(&problem.rates, TAU * frequency);
@@ -230,6 +236,7 @@ impl View<'_> {
             problem.add(&factors, 0.0, &change.scaled(weight));
         }
         for &(frequency, weight) in places[1] {
+            cancel.check()?;
             let weight = weight / self.sizes(frequency)[1];
             let omega = TAU * frequency;
             let [_, mut factors] = parts(&problem.rates, omega);
@@ -237,7 +244,7 @@ impl View<'_> {
             let wanted = self.seen(self.storage, frequency).scaled(weight * omega);
             problem.add(&factors, weight * omega, &wanted);
         }
-        problem
+        Ok(problem)
     }
 
     /// The best solution whose storage is positive definite, if there is one.
@@ -262,10 +269,16 @@ impl View<'_> {
     }
 
     /// See [`Fit::misfit`].
-    fn misfit(&self, fit: &Fit, places: [&[(f64, f64)]; 2]) -> (f64, f64) {
+    fn misfit(
+        &self,
+        fit: &Fit,
+        places: [&[(f64, f64)]; 2],
+        cancel: &CancelToken,
+    ) -> SimResult<(f64, f64)> {
         let rates: Vec<f64> = fit.relaxations.iter().map(|term| term.rate).collect();
         let mut worst = (0.0, 0.0);
         for &(frequency, _) in places.into_iter().flatten() {
+            cancel.check()?;
             let omega = TAU * frequency;
             let [at_rest, wanted] = [0.0, frequency].map(|place| self.seen(self.loss, place));
             let mut loss = at_rest.plus(-1.0, &wanted);
@@ -282,7 +295,7 @@ impl View<'_> {
                 worst = (error, frequency);
             }
         }
-        worst
+        Ok(worst)
     }
 }
 
@@ -308,7 +321,7 @@ pub(super) fn fit(
         return Ok(Some(fit));
     }
     let view = View { loss, storage, scale };
-    let mut problem = view.problem(places, rates(first, last));
+    let mut problem = view.problem(places, rates(first, last), cancel)?;
     let Some((found, sizes)) = view.solve(&mut problem, cancel)? else { return Ok(None) };
     let terms = problem.rates.iter().zip(sizes).map(|(&rate, size)| Relaxation { rate, size });
     let mut fit = Fit {
@@ -316,7 +329,7 @@ pub(super) fn fit(
         relaxations: terms.filter(|term| term.size.trace() > NEGLIGIBLE * term.rate).collect(),
         misfit: (0.0, 0.0),
     };
-    fit.misfit = view.misfit(&fit, places);
+    fit.misfit = view.misfit(&fit, places, cancel)?;
     fit.storage = back.around(&fit.storage);
     fit.relaxations.iter_mut().for_each(|term| term.size = back.around(&term.size));
     Ok(Some(fit))
@@ -357,6 +370,22 @@ mod tests {
         assert!((found.storage.at(0, 0) / 300e-9 - 1.0).abs() < 1e-2, "{:?}", found.storage);
         let whole: f64 = found.relaxations.iter().map(|term| term.size.at(1, 1)).sum();
         assert!((whole / 30.0 - 1.0).abs() < 0.05, "{whole}");
+    }
+
+    /// A table can have millions of rows, which take seconds.
+    #[test]
+    fn long_tables_can_be_cancelled() {
+        let one = table(&decades(), |_| [1.0, 0.0, 1.0]);
+        let view = View { loss: &one, storage: &one, scale: Matrix::identity(2) };
+        let places = weighted(one.frequencies());
+        let places = [&places[..]; 2];
+        let fit = Fit { storage: Matrix::identity(2), relaxations: Vec::new(), misfit: (0.0, 0.0) };
+        let cancel = CancelToken::default();
+        assert!(view.problem(places, vec![1.0], &cancel).is_ok());
+        assert!(view.misfit(&fit, places, &cancel).is_ok());
+        cancel.cancel();
+        assert!(view.problem(places, vec![1.0], &cancel).is_err());
+        assert!(view.misfit(&fit, places, &cancel).is_err());
     }
 
     /// Whatever the tables say, the line can store energy and take it away, but not
