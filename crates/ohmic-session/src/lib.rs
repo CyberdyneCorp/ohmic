@@ -34,7 +34,7 @@
 //! | Write a table to a file | [`replay`] with a writer of `ohmic_results` |
 //!
 //! Tables, signals and writers are in the crate `ohmic_results`; errors, messages
-//! and [`CancelToken`](ohmic_base::CancelToken) are in `ohmic_base`.
+//! and [`CancelToken`] are in `ohmic_base`.
 //!
 //! The [guide to the library](https://cyberdynecorp.github.io/ohmic/docs/library/) explains all this with
 //! complete programs, and shows how to write a device model.

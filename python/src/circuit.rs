@@ -251,6 +251,7 @@ impl Circuit {
     /// Compute the noise of an output such as 'v(out)' over frequency.
     ///
     /// source is the input that inoise_spectrum refers to. The rest is as for ac().
+    #[expect(clippy::too_many_arguments, reason = "the statement in SPICE has as many")]
     fn noise(
         &self,
         py: Python<'_>,
