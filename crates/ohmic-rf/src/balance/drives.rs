@@ -63,9 +63,10 @@ impl Drives {
         for tuner in circuit.tuners() {
             // The constant part comes first, then the two parts of each harmonic.
             let place = drives.place(tuner.row, transform.components());
-            for (parts, lost) in place[1..].chunks_exact_mut(2).zip(tuner.lost_source()) {
-                parts[0] += lost.re;
-                parts[1] += lost.im;
+            let harmonics = place[1..].as_chunks_mut().0;
+            for ([re, im], lost) in harmonics.iter_mut().zip(tuner.lost_source()) {
+                *re += lost.re;
+                *im += lost.im;
             }
         }
         Ok(drives)
