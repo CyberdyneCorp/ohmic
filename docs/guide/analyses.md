@@ -452,7 +452,7 @@ The table `loadpull` has one row for each point, with the scale `point`, the num
 
 | Column | Meaning |
 | --- | --- |
-| `mag`, `deg`, `re`, `im` | The reflection coefficient. `re` and `im` are the place on the Smith chart, for contours |
+| `mag`, `deg`, `re`, `im` | The reflection coefficient. `re` and `im` are the place on the Smith chart, for contours, which the [browser](browser.md#contours-of-a-load-pull) draws |
 | `r`, `x` | The impedance in ohms. That of an open end, `(1,0)`, is infinite |
 | `pout`, `pout_dbm` | Mean power into the load at the fundamental, in watts and dBm |
 | `pin` | Mean power that the source gives to the circuit at the fundamental |

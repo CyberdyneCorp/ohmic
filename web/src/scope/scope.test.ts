@@ -252,3 +252,30 @@ test("the time of the drawing is marked where the axis shows time", async () => 
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+test("a load-pull has its own controls, tables and marker", async () => {
+  scope.setResult(await loadFixture("load-pull-steps"));
+  settle();
+  expect(text()).toContain("Best places");
+  expect(text()).toContain("10 of 91 points did not converge");
+  expect(text()).toContain("The contours are those of the step vcc=5");
+  expect(element.querySelector(".scope-channel")).toBeNull();
+  select("Dashed lines", "gain");
+  settle();
+  expect(text()).toContain("Transducer gain, vcc=7");
+  button("Marker").click();
+  settle();
+  const magnitude = () => knob("Magnitude").getAttribute("aria-valuetext");
+  expect(knob("Angle").getAttribute("aria-valuetext")).toMatch(/°$/);
+  const before = Number(magnitude());
+  key(knob("Magnitude"), "ArrowUp");
+  expect(Number(magnitude())).toBeCloseTo(Math.round(before * 100) / 100 + 0.01, 6);
+  for (let i = 0; i < 110; i++) key(knob("Magnitude"), "ArrowUp");
+  expect(magnitude()).toBe("1.000");
+  settle();
+  expect(text()).toContain("Reflection coefficient");
+  button("Marker").click();
+  expect(knob("Magnitude")).toBeNull();
+  button("Curves").click();
+  expect(element.querySelector(".scope-channel")).not.toBeNull();
+});
