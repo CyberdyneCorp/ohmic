@@ -139,6 +139,7 @@ impl Elaborator<'_> {
                 let signed = self.design.functions[id.index()].signed;
                 Ok(Size::vector(self.design.signal(result).width, signed))
             }
+            ExprKind::Probe(_) => Ok(Size::REAL),
             ExprKind::System(word, arguments) => self.system_size(scope, word, arguments),
         }
     }

@@ -5,17 +5,18 @@ use std::sync::Arc;
 
 use ohmic_veriloga::{Place, Problem, code};
 
+use super::analog::assigned;
 use super::declare::{PortType, Shape};
 use super::drive::Drive;
 use super::scope::{Extent, Role, Scope, ScopeId, Symbol, View};
 use super::{Elaborator, Value};
 use crate::bits::Bits;
-use crate::design::{Code, CodeId, Node, Op, Port};
+use crate::design::{Code, CodeId, Connection, Node, Op, Port};
 use crate::number::INTEGER;
 use crate::problem::Checked;
 use crate::tree::{
-    Block, Connections, Declaration, Direction, Expr, ExprKind, Instance, Item, Kind, Module,
-    NetKind, Statement, Strengths, Word,
+    Block, Connections, Declaration, Declared, Direction, Expr, ExprKind, Instance, Item, Kind,
+    Module, NetKind, Statement, Strengths, Type, Word,
 };
 
 /// The finest precision among a module and those inside it.
@@ -23,7 +24,8 @@ pub(super) fn finest(modules: &[Module], top: usize) -> i32 {
     let mut found = BTreeSet::from([top]);
     let mut open = vec![top];
     while let Some(index) = open.pop() {
-        for_each_instance(&modules[index].items, &mut |name| {
+        for_each_item(&modules[index].items, &mut |item| {
+            let Item::Instances { module: name, .. } = item else { return };
             let inner = modules.iter().position(|module| module.name.text == name.text);
             if let Some(inner) = inner
                 && found.insert(inner)
@@ -36,25 +38,8 @@ pub(super) fn finest(modules: &[Module], top: usize) -> i32 {
     precisions.min().unwrap_or(modules[top].timescale.precision)
 }
 
-fn for_each_instance(items: &[Item], visit: &mut dyn FnMut(&Word)) {
-    for item in items {
-        match item {
-            Item::Instances { module, .. } => visit(module),
-            Item::For { body, .. } | Item::Block(body) => for_each_instance(&body.items, visit),
-            Item::If { yes, no, .. } => {
-                for_each_instance(&yes.items, visit);
-                for_each_instance(&no.items, visit);
-            }
-            Item::Case { items, .. } => {
-                items.iter().for_each(|(_, body)| for_each_instance(&body.items, visit));
-            }
-            _ => {}
-        }
-    }
-}
-
 /// Values for parameters, with a note of those that were used.
-struct Given {
+pub(super) struct Given {
     values: Vec<(Arc<str>, Value, Place)>,
     /// Whether the case of letters counts. In a netlist it does not.
     is_exact: bool,
@@ -71,7 +56,7 @@ impl Given {
 }
 
 impl<'a> Elaborator<'a> {
-    fn module_scope(&mut self, module: &Module, path: String) -> ScopeId {
+    pub(super) fn module_scope(&mut self, module: &Module, path: String) -> ScopeId {
         self.scopes.push(Scope {
             parent: None,
             names: HashMap::new(),
@@ -80,13 +65,22 @@ impl<'a> Elaborator<'a> {
             has_implicit_nets: module.has_implicit_nets,
             ports: HashSet::new(),
             generated: 0,
+            module: 0,
+            given: HashSet::new(),
+            assigned: HashMap::new(),
         });
         ScopeId(self.scopes.len() - 1)
     }
 
     /// Writes out the module that the netlist places.
-    pub(super) fn top(&mut self, module: &'a Module, parameters: Vec<(String, Value)>) {
+    pub(super) fn top(
+        &mut self,
+        module: &'a Module,
+        number: usize,
+        parameters: Vec<(String, Value)>,
+    ) {
         let scope = self.module_scope(module, module.name.text.to_string());
+        self.scopes[scope.0].module = number;
         let values =
             parameters.into_iter().map(|(name, value)| (name.into(), value, module.name.place));
         let mut given = Given { values: values.collect(), is_exact: false };
@@ -102,6 +96,15 @@ impl<'a> Elaborator<'a> {
 
     /// Creates a port of the module in the netlist.
     fn outer_port(&mut self, scope: ScopeId, word: &Word, port: &PortType) -> Checked<()> {
+        if let Some(discipline) = self.port_discipline(scope, word, port)? {
+            let net = self.new_net(scope, word, port.vector, discipline)?;
+            let first = self.half.terminals.len();
+            self.half.terminals.extend(net.nodes.iter().cloned());
+            let (name, count) = (word.text.to_string(), net.nodes.len());
+            self.design.connections.push(Connection::Nodes { name, first, count });
+            return self.enter(scope, word, Symbol::Node(net));
+        }
+        self.design.connections.push(Connection::Port(self.design.ports.len()));
         let view = self.own_port(scope, word, port)?;
         let drivers = match port.direction {
             Direction::Output => 0,
@@ -129,7 +132,12 @@ impl<'a> Elaborator<'a> {
         Ok(())
     }
 
-    fn own_port(&mut self, scope: ScopeId, word: &Word, port: &PortType) -> Checked<View> {
+    pub(super) fn own_port(
+        &mut self,
+        scope: ScopeId,
+        word: &Word,
+        port: &PortType,
+    ) -> Checked<View> {
         if port.kind == Kind::Real {
             return Err(Problem::unsupported(word.place, "a real number as a port")
                 .with_help("send its bits with `$realtobits`, or its value over an analog net")
@@ -138,12 +146,13 @@ impl<'a> Elaborator<'a> {
         let shape =
             Shape { kind: port.kind, signed: port.signed, vector: port.vector, arrays: Vec::new() };
         let view = self.shaped(&shape, word.place)?;
+        self.note_discipline(&view, port.discipline.as_ref());
         self.enter(scope, word, Symbol::Signal(view.clone()))?;
         Ok(view)
     }
 
     /// Enters functions, tasks and parameters, and finds the types of the ports.
-    fn header(
+    pub(super) fn header(
         &mut self,
         scope: ScopeId,
         module: &'a Module,
@@ -188,8 +197,18 @@ impl<'a> Elaborator<'a> {
         }
     }
 
+    fn note_discipline(&mut self, view: &View, discipline: Option<&(Arc<str>, bool)>) {
+        if let Some((name, false)) = discipline {
+            self.digital_disciplines.insert(view.signal, name.clone());
+        }
+    }
+
     /// Everything in a module or generated block, after its parameters and ports.
-    fn body(&mut self, scope: ScopeId, items: &'a [Item]) {
+    pub(super) fn body(&mut self, scope: ScopeId, items: &'a [Item]) {
+        if self.around.is_mixed {
+            self.scopes[scope.0].assigned = assigned(items);
+            self.analog_names(scope, items);
+        }
         for declaration in declarations(items) {
             let result = self.declaration(scope, declaration);
             self.check(result);
@@ -197,7 +216,8 @@ impl<'a> Elaborator<'a> {
         self.implicit_nets(scope, items);
         // Icarus Verilog starts the processes inside before those outside.
         type Step<'a> = fn(&mut Elaborator<'a>, ScopeId, &'a Item) -> Checked<()>;
-        let steps: [Step<'a>; 4] = [Self::generated, Self::instances, Self::driven, Self::process];
+        let steps: [Step<'a>; 5] =
+            [Self::analog, Self::generated, Self::instances, Self::driven, Self::process];
         for step in steps {
             self.scopes[scope.0].generated = 0;
             for item in items {
@@ -218,6 +238,9 @@ impl<'a> Elaborator<'a> {
             }
             Declaration::Signals { direction, kind, names, strengths, delays } => {
                 for declared in names {
+                    if direction.is_none() && self.analog_net(scope, kind, declared)? {
+                        continue;
+                    }
                     let known = self.scope(scope).names.get(&declared.name.text);
                     let view = match known {
                         // Ports exist already, and may be declared once more.
@@ -225,8 +248,12 @@ impl<'a> Elaborator<'a> {
                             view.clone()
                         }
                         _ if direction.is_some() => continue,
-                        _ => self.declare(scope, kind, declared)?,
+                        _ => match self.declare(scope, kind, declared)? {
+                            Some(view) => view,
+                            None => continue,
+                        },
                     };
+                    self.note_discipline(&view, kind.discipline.as_ref());
                     let is_net = matches!(kind.kind, Some(Kind::Net(_)));
                     match &declared.value {
                         Some(value) if is_net && view.arrays.is_empty() => {
@@ -247,6 +274,28 @@ impl<'a> Elaborator<'a> {
                 Ok(())
             }
         }
+    }
+
+    /// Declares a net as an analog one, if it is that.
+    fn analog_net(&mut self, scope: ScopeId, kind: &Type, declared: &Declared) -> Checked<bool> {
+        let word = &declared.name;
+        let is_known = matches!(self.scope(scope).names.get(&word.text), Some(Symbol::Node(_)));
+        let discipline = self.net_discipline(scope, kind, word)?;
+        if discipline.is_none() && !is_known {
+            return Ok(false);
+        }
+        if !declared.array.is_empty() || declared.value.is_some() {
+            let what = "an array of analog nets, or one with a first value,";
+            return Err(Problem::unsupported(word.place, what).into());
+        }
+        if !(is_known && self.is_port(scope, word))
+            && let Some(discipline) = discipline
+        {
+            let vector = self.vector_extent(scope, kind.range.as_ref())?;
+            let net = self.new_net(scope, word, vector, discipline)?;
+            self.enter(scope, word, Symbol::Node(net))?;
+        }
+        Ok(true)
     }
 
     fn is_port(&self, scope: ScopeId, word: &Word) -> bool {
@@ -291,6 +340,11 @@ impl<'a> Elaborator<'a> {
             {
                 if !self.scope(scope).has_implicit_nets {
                     return Err(Self::unknown_name(word));
+                }
+                let module = self.scope(scope).module;
+                if let Some(discipline) = self.discipline_of(module, &word.text, word.place)? {
+                    let net = self.new_net(scope, word, None, discipline)?;
+                    return self.enter(scope, word, Symbol::Node(net));
                 }
                 let kind = Kind::Net(NetKind::Wire);
                 let shape = Shape { kind, signed: false, vector: None, arrays: Vec::new() };
@@ -341,8 +395,9 @@ impl<'a> Elaborator<'a> {
     fn instances(&mut self, scope: ScopeId, item: &'a Item) -> Checked<()> {
         let Item::Instances { module: word, parameters, instances } = item else { return Ok(()) };
         let around = self.around;
-        let Some(module) = around.modules.iter().find(|module| module.name.text == word.text)
-        else {
+        let found = around.modules.iter().enumerate();
+        let mut found = found.filter(|(_, module)| module.name.text == word.text);
+        let Some((number, module)) = found.next() else {
             let message = format!("there is no module `{}` in this file", word.text);
             return Err(Problem::error(code::UNKNOWN_NAME, word.place, message)
                 .with_help("the file with it can be read with `include")
@@ -351,13 +406,13 @@ impl<'a> Elaborator<'a> {
         for instance in instances {
             let given = self.overrides(scope, module, parameters)?;
             let place = instance.name.place;
-            self.deeper(place, |this| this.instance(scope, module, instance, given))?;
+            self.deeper(place, |this| this.instance(scope, (number, module), instance, given))?;
         }
         Ok(())
     }
 
     /// The values that an instance gives to parameters.
-    fn overrides(
+    pub(super) fn overrides(
         &mut self,
         scope: ScopeId,
         module: &Module,
@@ -377,7 +432,7 @@ impl<'a> Elaborator<'a> {
                         Declaration::Parameters { is_local: false, values, .. } => Some(values),
                         _ => None,
                     });
-                let mut names = names.flatten().map(|(word, _)| word.text.clone());
+                let mut names = names.flatten().map(|preset| preset.name.text.clone());
                 for expr in list.iter().flatten() {
                     let Some(name) = names.next() else {
                         let message = format!("`{}` has fewer parameters", module.name.text);
@@ -393,7 +448,7 @@ impl<'a> Elaborator<'a> {
     fn instance(
         &mut self,
         outer: ScopeId,
-        module: &'a Module,
+        (number, module): (usize, &'a Module),
         instance: &'a Instance,
         mut given: Given,
     ) -> Checked<()> {
@@ -402,6 +457,7 @@ impl<'a> Elaborator<'a> {
         let path = format!("{}.{}", self.scope(outer).path, instance.name.text);
         self.count_text(path.len(), place)?;
         let scope = self.module_scope(module, path);
+        self.scopes[scope.0].module = number;
         self.enter(outer, &instance.name, Symbol::Block(scope, place))?;
         let ports = self.header(scope, module, &mut given);
         let connected = connected(module, instance)?;
@@ -425,6 +481,9 @@ impl<'a> Elaborator<'a> {
         port: &PortType,
         expr: Option<&Expr>,
     ) -> Checked<()> {
+        if self.connect_analog((outer, inner), word, port, expr)? {
+            return Ok(());
+        }
         let Some(expr) = expr else { return self.own_port(inner, word, port).map(drop) };
         if let Some(view) = self.shared(outer, port, expr)? {
             return self.enter(inner, word, Symbol::Signal(view));
@@ -585,8 +644,29 @@ pub(crate) fn declarations(items: &[Item]) -> impl Iterator<Item = &Declaration>
     })
 }
 
+/// Goes through all items, those in generated blocks too.
+pub(super) fn for_each_item<'a>(items: &'a [Item], visit: &mut dyn FnMut(&'a Item)) {
+    for item in items {
+        visit(item);
+        match item {
+            Item::For { body, .. } | Item::Block(body) => for_each_item(&body.items, visit),
+            Item::If { yes, no, .. } => {
+                for_each_item(&yes.items, visit);
+                for_each_item(&no.items, visit);
+            }
+            Item::Case { items, .. } => {
+                items.iter().for_each(|(_, body)| for_each_item(&body.items, visit));
+            }
+            _ => {}
+        }
+    }
+}
+
 /// What an instance connects to each port of the module.
-fn connected<'a>(module: &Module, instance: &'a Instance) -> Checked<Vec<Option<&'a Expr>>> {
+pub(super) fn connected<'a>(
+    module: &Module,
+    instance: &'a Instance,
+) -> Checked<Vec<Option<&'a Expr>>> {
     let wrong = |place: Place, message: String| -> Box<Problem> {
         Problem::error(code::BAD_ARGUMENTS, place, message).into()
     };

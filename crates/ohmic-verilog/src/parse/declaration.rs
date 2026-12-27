@@ -7,12 +7,15 @@ use super::Parser;
 use super::words::{net, strength};
 use crate::problem::Checked;
 use crate::tree::{
-    Declaration, Declared, Direction, Expr, Kind, NetKind, Range, Strength, Strengths, Type, Word,
+    Declaration, Declared, Direction, Kind, NetKind, Preset, Range, Strength, Strengths, Type,
 };
 
 impl Parser {
     /// A declaration without its semicolon, if there is one here.
     pub(super) fn declaration(&mut self) -> Checked<Option<Declaration>> {
+        if self.discipline().is_some() {
+            return self.signals().map(Some);
+        }
         let Token::Word(word) = self.kind().clone() else { return Ok(None) };
         Ok(Some(match &*word {
             "parameter" | "localparam" => self.parameters(&*word == "localparam")?,
@@ -51,7 +54,13 @@ impl Parser {
             _ => None,
         };
         self.at += usize::from(kind.is_some());
-        Ok(Type { kind, signed: false, range: None })
+        let mut discipline = None;
+        if let Some(is_continuous) = self.discipline()
+            && matches!(kind, None | Some(Kind::Net(_)))
+        {
+            discipline = Some((self.name()?.text, is_continuous));
+        }
+        Ok(Type { kind, signed: false, range: None, discipline })
     }
 
     /// `signed [7:0]`
@@ -157,9 +166,10 @@ impl Parser {
         self.vector(kind)
     }
 
-    pub(super) fn parameter(&mut self) -> Checked<(Word, Expr)> {
+    pub(super) fn parameter(&mut self) -> Checked<Preset> {
         let name = self.name()?;
         self.expect("=")?;
-        Ok((name, self.typical()?))
+        let value = self.typical()?;
+        Ok(Preset { name, value, allowed: self.allowed_values()? })
     }
 }

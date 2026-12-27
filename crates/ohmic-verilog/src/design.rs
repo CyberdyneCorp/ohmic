@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use ohmic_veriloga::Place;
+use ohmic_veriloga::{Models, Place};
 
 use crate::bits::{Bits, limbs};
 use crate::tree::{Binary, CaseKind, Edge, NetKind, Strengths, Unary};
@@ -369,6 +369,33 @@ pub(crate) struct Port {
     pub(crate) is_output: bool,
 }
 
+/// A port that the netlist connects.
+#[derive(Clone, Debug)]
+pub(crate) enum Connection {
+    /// The number of a digital port.
+    Port(usize),
+    /// Terminals of the analog half, from the left bit of the port.
+    Nodes { name: String, first: usize, count: usize },
+}
+
+/// A hidden pin at a node of the analog half.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Joint {
+    /// The path of the port that is there.
+    pub name: String,
+    /// The number of the terminal.
+    pub terminal: usize,
+}
+
+/// What a node of the netlist is connected to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    /// The pin with this number.
+    Pin(usize),
+    /// The terminal of the analog half with this number.
+    Terminal(usize),
+}
+
 /// A number that the analog half of the module sets.
 #[derive(Clone, Debug)]
 pub struct Heard {
@@ -417,6 +444,14 @@ pub struct Design {
     pub(crate) ports: Vec<Port>,
     pub(crate) heard: Vec<Heard>,
     pub(crate) told: Vec<Told>,
+    /// The ports for the netlist, in their order.
+    pub(crate) connections: Vec<Connection>,
+    /// Where nodes of the analog half meet pins that the netlist does not see. These pins come
+    /// after all others.
+    pub(crate) joints: Vec<Joint>,
+    /// The analog half, and how many terminals it has.
+    pub(crate) models: Option<Arc<Models>>,
+    pub(crate) terminals: usize,
     /// Calculations at one point of time.
     pub(crate) most_work: u64,
     pub(crate) bits: usize,
@@ -522,6 +557,44 @@ impl Design {
     #[must_use]
     pub const fn precision(&self) -> i32 {
         self.precision
+    }
+
+    /// Every bit of every port that the netlist connects, in the order of the ports and the
+    /// highest bit of a vector first: the name of the port, and what is behind it.
+    pub fn ends(&self) -> impl Iterator<Item = (&str, End)> {
+        let mut pin = 0;
+        self.connections.iter().flat_map(move |connection| {
+            let (name, count, first) = match connection {
+                Connection::Nodes { name, first, count } => (name, *count, End::Terminal(*first)),
+                Connection::Port(index) => {
+                    let port = &self.ports[*index];
+                    pin += port.width as usize;
+                    (&port.name, port.width as usize, End::Pin(pin - port.width as usize))
+                }
+            };
+            (0..count).map(move |at| match first {
+                End::Pin(first) => (name.as_str(), End::Pin(first + at)),
+                End::Terminal(first) => (name.as_str(), End::Terminal(first + at)),
+            })
+        })
+    }
+
+    /// What the last pins of [`Design::pins`] are joined to, in their order.
+    #[must_use]
+    pub fn joints(&self) -> &[Joint] {
+        &self.joints
+    }
+
+    /// The analog half, if there is one.
+    #[must_use]
+    pub const fn models(&self) -> Option<&Arc<Models>> {
+        self.models.as_ref()
+    }
+
+    /// How many terminals the analog half has.
+    #[must_use]
+    pub const fn terminals(&self) -> usize {
+        self.terminals
     }
 
     /// The pins for the netlist: every bit of every port, in the order of the ports and the highest

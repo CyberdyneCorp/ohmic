@@ -1,4 +1,5 @@
-//! Reads the files of `.hdl`: Verilog-A, and digital Verilog if the name ends in `.v`.
+//! Reads the files of `.hdl`: Verilog-A, digital Verilog if the name ends in `.v`, and
+//! Verilog-AMS if it ends in `.vams`.
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -24,6 +25,8 @@ const KEPT: usize = 64;
 pub struct ModelCache {
     models: Kept<Models>,
     modules: Kept<Library>,
+    /// Files of Verilog-AMS. Those that have only Verilog-A are `None`, and among `models`.
+    mixed: Kept<Option<Arc<Library>>>,
 }
 
 /// The files of one language.
@@ -178,6 +181,22 @@ pub(crate) fn load_modules(
         // The messages wait for the texts, which the netlist shows in any case.
         Library::parse(name, text, files, options).map(|library| (library, Messages::default()))
     })
+}
+
+/// The same for a file with modules of Verilog-AMS. The contents are `None` if the compiler for
+/// Verilog-A reads all of it.
+pub(crate) fn load_mixed(
+    path: &Path,
+    text: String,
+    defines: Vec<(String, String)>,
+    context: &LoadContext,
+) -> Result<Option<Arc<Library>>, Messages> {
+    let key = Key { path: path.to_owned(), text, defines, limits: context.limits.models };
+    let loaded = context.models.mixed.load(key, context, |name, text, files, options| {
+        let library = Library::parse_mixed(name, text, files, options)?;
+        Ok((library.map(Arc::new), Messages::default()))
+    });
+    loaded.map(|loaded| (*loaded.contents).clone())
 }
 
 impl<T> Kept<T> {

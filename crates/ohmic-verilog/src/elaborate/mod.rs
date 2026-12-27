@@ -5,31 +5,41 @@
 //! - `module` goes through the items of a module and places the modules inside it.
 //! - `drive` has what drives nets: assignments, gates and pins.
 //! - `expression`, `constant` and `location` turn expressions into nodes of the design.
+//! - `analog`, `border`, `nets`, `meet` and `flat` have the analog half of a mixed module.
 //! - `statement`, `routine` and `system` turn procedures into steps.
 
+mod analog;
+mod border;
 mod constant;
 mod declare;
 mod drive;
 mod expression;
+mod flat;
 mod location;
+mod meet;
 mod module;
+mod nets;
 mod real;
 mod routine;
 mod scope;
 mod statement;
 mod system;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use ohmic_base::{CancelToken, Severity};
-use ohmic_veriloga::{Place, Problem, SourceFiles, code};
+use ohmic_veriloga::text::Token;
+use ohmic_veriloga::{Place, Problem, SourceFiles, Sources, code};
 
 use crate::bits::Bits;
 use crate::design::{Code, Design, Expr, ExprId, Fill, Node, SignalId};
 use crate::limits::{LEVELS, Limits};
 use crate::machine::Evaluator;
 use crate::problem::Checked;
-use crate::tree::{Module, NetKind};
+use crate::tree::{Connect, Module, NetKind, Resolve};
+use analog::Half;
+use meet::Meeting;
 use scope::Scope;
 
 pub(crate) use constant::Value;
@@ -43,6 +53,18 @@ const PARTS_BETWEEN_LOOKS: usize = 1 << 12;
 /// What the elaborator works with.
 pub(crate) struct Surroundings<'a> {
     pub(crate) modules: &'a [Module],
+    /// Whether the file is written in Verilog-AMS.
+    pub(crate) is_mixed: bool,
+    /// Its natures and disciplines, and which of the disciplines are continuous.
+    pub(crate) disciplines: &'a [Token],
+    pub(crate) kinds: &'a HashMap<Arc<str>, bool>,
+    pub(crate) has_rules: bool,
+    pub(crate) connects: &'a [Connect],
+    pub(crate) resolves: &'a [Resolve],
+    /// The texts of the file.
+    pub(crate) sources: &'a Sources,
+    /// What the analog compiler may do.
+    pub(crate) models: &'a ohmic_veriloga::Limits,
     /// The name of the file with the modules.
     pub(crate) name: &'a str,
     /// The files that `$readmemh` can read.
@@ -79,12 +101,22 @@ pub(crate) fn elaborate(
         blocks: Vec::new(),
         routine: None,
         locals: Vec::new(),
+        half: Half::default(),
+        owned: HashMap::new(),
+        probes: HashMap::new(),
+        meetings: Vec::new(),
+        disciplines: HashMap::new(),
+        digital_disciplines: HashMap::new(),
     };
     elaborator.design.precision = elaborator.exponent;
-    elaborator.top(module, parameters);
+    let flat = flat_name(module, &parameters);
+    elaborator.top(module, index, parameters);
+    elaborator.join_halves();
     let is_error = |problem: &Problem| problem.severity == Severity::Error;
     if !elaborator.problems.iter().any(is_error) {
         elaborator.finish_nets();
+        elaborator.finish_heard();
+        elaborator.finish_half(&flat, module.name.place);
     }
     if elaborator.problems.iter().any(is_error) {
         return Err(elaborator.problems);
@@ -92,6 +124,18 @@ pub(crate) fn elaborate(
     elaborator.design.bits = elaborator.bits;
     elaborator.design.parts = elaborator.parts;
     Ok((elaborator.design, elaborator.problems))
+}
+
+/// A name for the analog half that no other values of the parameters have.
+fn flat_name(module: &Module, parameters: &[(String, Value)]) -> String {
+    let values = parameters.iter().map(|(name, value)| match value {
+        Value::Real(value) => format!("{name}={value:e}"),
+        Value::Bits(bits, signed) => {
+            format!("{name}={:e}", bits.to_f64(*signed).unwrap_or_default())
+        }
+    });
+    let values: Vec<String> = values.collect();
+    format!("{} ({})", module.name.text, values.join(" "))
 }
 
 /// A block or task that `disable` can leave, with the jumps that wait for its end.
@@ -129,6 +173,17 @@ struct Elaborator<'a> {
     routine: Option<Routine>,
     /// The signals that the present function has declared.
     locals: Vec<SignalId>,
+    half: Half,
+    /// The variables that analog code sets: their names there, and whether the indices fall.
+    owned: HashMap<SignalId, (Arc<str>, bool)>,
+    /// The signals with the values of probes and the counts of analog events.
+    probes: HashMap<Arc<str>, SignalId>,
+    /// Where analog and digital nets meet.
+    meetings: Vec<Meeting>,
+    /// The continuous discipline of a net in a module, if it has one.
+    disciplines: HashMap<(usize, Arc<str>), Option<Arc<str>>>,
+    /// The discipline of digital nets that name one.
+    digital_disciplines: HashMap<SignalId, Arc<str>>,
 }
 
 impl Elaborator<'_> {

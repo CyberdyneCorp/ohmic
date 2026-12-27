@@ -9,6 +9,7 @@ use crate::design::{
     Case, Code, Design, Element, ExprId, Fill, Location, Node, Op, SignalId, Site, SiteId, Target,
     Term, Watch,
 };
+use crate::parse;
 use crate::problem::Checked;
 use crate::tree::{
     Assignment, Binary, CaseItem, CaseKind, Edge, EventTerm, Expr, ExprKind, Statement,
@@ -284,7 +285,7 @@ impl Elaborator<'_> {
         reads.iter().for_each(|signal| self.watch(*signal, watch));
     }
 
-    fn wait(&mut self, scope: ScopeId, timing: &Timing, place: Place) -> Checked<()> {
+    pub(super) fn wait(&mut self, scope: ScopeId, timing: &Timing, place: Place) -> Checked<()> {
         match timing {
             Timing::Delay(delay) => {
                 self.no_function(place, "a delay")?;
@@ -320,6 +321,13 @@ impl Elaborator<'_> {
             if edge != Edge::Any || !choices.is_empty() {
                 return Err(Self::wrong_kind(word.place, &word.text, "a signal with edges"));
             }
+            self.term(site, Term::Change, &[signal]);
+            return Ok(());
+        }
+        if let ExprKind::Probe(tokens) = &value.kind
+            && tokens.first().is_some_and(|token| parse::is_analog_event(&token.kind))
+        {
+            let signal = self.analog_event(scope, tokens)?;
             self.term(site, Term::Change, &[signal]);
             return Ok(());
         }

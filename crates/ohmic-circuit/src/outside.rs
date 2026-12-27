@@ -40,6 +40,8 @@ impl ModelFile {
 #[derive(Clone, Default)]
 pub(crate) struct OutsideModels {
     libraries: Vec<Arc<dyn ModelLibrary>>,
+    /// The analog halves of mixed modules, which no netlist can name.
+    halves: Vec<Arc<dyn ModelLibrary>>,
 }
 
 impl OutsideModels {
@@ -78,6 +80,15 @@ impl OutsideModels {
         Ok(())
     }
 
+    /// Adds the analog half of a mixed module, and returns the type of its model.
+    pub(crate) fn add_half(&mut self, half: Arc<dyn ModelLibrary>) -> String {
+        let kind = half.kinds().into_iter().next().unwrap_or_default();
+        if !self.halves.iter().any(|known| known.kinds().contains(&kind)) {
+            self.halves.push(half);
+        }
+        kind
+    }
+
     /// Whether some file has models of this type.
     pub(crate) fn has(&self, kind: &str) -> bool {
         self.kinds().iter().any(|known| known == kind)
@@ -110,7 +121,7 @@ impl OutsideModels {
         let (bsim, built_in): (Vec<_>, Vec<_>) = rest.into_iter().partition(is_bsim);
         let mut batches = ohmic_models::build(&built_in, options, layout, warnings)?;
         batches.extend(ohmic_bsim::build(&bsim, options, layout, warnings)?);
-        for library in &self.libraries {
+        for library in self.libraries.iter().chain(&self.halves) {
             let kinds = library.kinds();
             let own = |spec: &&ElementSpec| {
                 spec.model.as_ref().is_some_and(|card| kinds.contains(&card.kind))

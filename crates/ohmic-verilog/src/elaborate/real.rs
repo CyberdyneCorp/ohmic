@@ -216,6 +216,7 @@ impl Elaborator<'_> {
                 }
                 _ => self.read(scope, word, choices, place),
             },
+            ExprKind::Probe(tokens) => self.probe(scope, tokens),
             ExprKind::Unary(Unary::Plus, value) => self.real(scope, value),
             ExprKind::Unary(Unary::Minus, value) => {
                 let value = self.real(scope, value)?;

@@ -90,7 +90,8 @@ impl Elaborator<'_> {
         let ports = self.port_types(scope, routine.declarations.iter());
         let mut formals = Vec::new();
         for word in formal_names(routine) {
-            let Some(PortType { direction, kind, signed, vector }) = ports.get(&word.text).cloned()
+            let Some(PortType { direction, kind, signed, vector, .. }) =
+                ports.get(&word.text).cloned()
             else {
                 continue;
             };
@@ -147,7 +148,9 @@ impl Elaborator<'_> {
                             let what = "a value in the declaration of an automatic variable";
                             return Err(Problem::unsupported(declared.name.place, what).into());
                         }
-                        self.initial_value(scope, &view, declared)?;
+                        if let Some(view) = view {
+                            self.initial_value(scope, &view, declared)?;
+                        }
                     }
                 }
                 Declaration::Signals { .. } => {}

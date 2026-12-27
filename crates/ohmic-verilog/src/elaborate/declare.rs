@@ -11,7 +11,7 @@ use crate::bits::Bits;
 use crate::design::{Fill, Op, SignalId, Target};
 use crate::number::INTEGER;
 use crate::problem::Checked;
-use crate::tree::{Declaration, Declared, Direction, Expr, Kind, NetKind, Range, Type, Word};
+use crate::tree::{Declaration, Declared, Direction, Kind, NetKind, Preset, Range, Type, Word};
 
 /// What the declarations of a port say together. A port may be declared as `output` and again as `reg`.
 #[derive(Clone, Debug)]
@@ -20,6 +20,8 @@ pub(super) struct PortType {
     pub(super) kind: Kind,
     pub(super) signed: bool,
     pub(super) vector: Option<Extent>,
+    /// Its discipline, if one is given, and whether that is continuous.
+    pub(super) discipline: Option<(Arc<str>, bool)>,
 }
 
 /// What a signal is declared as.
@@ -67,14 +69,18 @@ impl Elaborator<'_> {
         &mut self,
         scope: ScopeId,
         kind: &Type,
-        values: &[(Word, Expr)],
+        values: &[Preset],
         mut given: impl FnMut(&Word) -> Option<Value>,
     ) -> Checked<()> {
         let (signed, vector) = self.vector_of(scope, kind)?;
         let has_type = vector.is_some() || kind.signed || kind.kind.is_some();
-        for (word, expr) in values {
+        for preset in values {
+            let Preset { name: word, value: expr, .. } = preset;
             let value = match given(word) {
-                Some(value) => value,
+                Some(value) => {
+                    self.scopes[scope.0].given.insert(word.text.clone());
+                    value
+                }
                 None => self.value(scope, expr)?,
             };
             let value = match value {
@@ -92,6 +98,7 @@ impl Elaborator<'_> {
                     Value::Bits(Bits::from_f64(width, value), signed)
                 }
             };
+            self.limit_parameter(scope, preset, &value)?;
             self.enter(scope, word, Symbol::Parameter(value))?;
         }
         Ok(())
@@ -119,13 +126,13 @@ impl Elaborator<'_> {
         })
     }
 
-    /// Declares a name with its own signal.
+    /// Declares a name with its own signal, unless it belongs to analog code.
     pub(super) fn declare(
         &mut self,
         scope: ScopeId,
         kind: &Type,
         declared: &Declared,
-    ) -> Checked<View> {
+    ) -> Checked<Option<View>> {
         let (signed, vector) = self.vector_of(scope, kind)?;
         let arrays = declared.array.iter().map(|range: &Range| self.extent(scope, range));
         let arrays = arrays.collect::<Checked<Vec<Extent>>>()?;
@@ -134,13 +141,16 @@ impl Elaborator<'_> {
             return Err(Problem::unsupported(declared.name.place, "an array of events").into());
         }
         let shape = Shape { kind, signed, vector, arrays };
+        if self.scope(scope).assigned.contains_key(&declared.name.text) {
+            return self.analog_variable(scope, &shape, declared).map(|()| None);
+        }
         let view = self.shaped(&shape, declared.name.place)?;
         let symbol = match kind {
             Kind::Event => Symbol::Event(view.signal),
             _ => Symbol::Signal(view.clone()),
         };
         self.enter(scope, &declared.name, symbol)?;
-        Ok(view)
+        Ok(Some(view))
     }
 
     /// Gives a variable the value of its declaration, before all processes.
@@ -235,6 +245,7 @@ impl Elaborator<'_> {
                 kind: kind.kind.unwrap_or(Kind::Net(NetKind::Wire)),
                 signed,
                 vector,
+                discipline: kind.discipline.clone(),
             };
             ports.insert(word.text.clone(), port);
             return Ok(());
@@ -249,6 +260,7 @@ impl Elaborator<'_> {
             let message = format!("the two declarations of `{}` have different ranges", word.text);
             return Err(Problem::error(code::WRONG_KIND, word.place, message).into());
         }
+        known.discipline = kind.discipline.clone().or(known.discipline.take());
         known.kind = kind.kind.unwrap_or(known.kind);
         known.signed |= signed;
         known.vector = vector;
