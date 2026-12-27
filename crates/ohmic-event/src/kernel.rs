@@ -8,6 +8,8 @@
 //! Work beyond the last committed time is on trial. Each change is preceded by
 //! a note of the old value, and [`Kernel::rollback`] puts the old values back.
 
+mod modules;
+
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
@@ -17,6 +19,8 @@ use crate::params::SHORTEST;
 use crate::primitive::Drive;
 use crate::switch::{Group, Switch};
 use crate::timing::{Switching, Timing};
+use modules::Module;
+pub(crate) use modules::Pin;
 
 /// Events closer than this share of the time are simultaneous: sums of the
 /// same delays in a different order differ by rounding.
@@ -60,6 +64,8 @@ struct Node {
     drivers: Vec<usize>,
     /// Instances that react to it.
     readers: Vec<usize>,
+    /// Modules that react to its drivers.
+    listeners: Vec<usize>,
     /// The nodes that switches can join with it, and its place among them.
     group: Option<(usize, usize)>,
     /// The groups with switches that it controls.
@@ -89,6 +95,7 @@ struct Instance {
 enum Actor {
     Driver(usize),
     Instance(usize),
+    Module(usize),
 }
 
 /// An entry of the queue. It only says where to look: it counts if the actor
@@ -133,6 +140,11 @@ pub(crate) struct Kernel {
     nodes: Vec<Node>,
     drivers: Vec<Driver>,
     instances: Vec<Instance>,
+    modules: Vec<Module>,
+    /// The modules that did something since the last committed time.
+    tried: Vec<usize>,
+    /// See [`Kernel::has_ended`].
+    has_ended: bool,
     groups: Vec<Group>,
     queue: BinaryHeap<Entry>,
     undo: Vec<Undo>,
@@ -143,6 +155,7 @@ pub(crate) struct Kernel {
     /// Storage reused by every instant.
     posts: Vec<Post>,
     levels: Vec<Level>,
+    outputs: Vec<ohmic_verilog::Output>,
 }
 
 impl Default for Kernel {
@@ -152,6 +165,9 @@ impl Default for Kernel {
             nodes: Vec::new(),
             drivers: Vec::new(),
             instances: Vec::new(),
+            modules: Vec::new(),
+            tried: Vec::new(),
+            has_ended: false,
             groups: Vec::new(),
             queue: BinaryHeap::new(),
             undo: Vec::new(),
@@ -159,6 +175,7 @@ impl Default for Kernel {
             violations: Vec::new(),
             posts: Vec::new(),
             levels: Vec::new(),
+            outputs: Vec::new(),
         }
     }
 }
@@ -171,6 +188,7 @@ impl Kernel {
             idle,
             drivers: Vec::new(),
             readers: Vec::new(),
+            listeners: Vec::new(),
             group: None,
             steers: Vec::new(),
         });
@@ -239,6 +257,12 @@ impl Kernel {
         })
     }
 
+    /// Connects the output of a module, which drives nothing before that has started.
+    pub(crate) fn add_open_driver(&mut self, node: usize) -> usize {
+        let (state, pending) = (State::FLOATING, Vec::new());
+        self.connect(Driver { node, inverted: false, state, initial: None, pending })
+    }
+
     fn connect(&mut self, driver: Driver) -> usize {
         let index = self.drivers.len();
         self.nodes[driver.node].drivers.push(index);
@@ -288,6 +312,7 @@ impl Kernel {
 
     /// Forgets which nodes the last step changed.
     pub(crate) fn clear_changed(&mut self) {
+        self.has_ended = false;
         self.changed.clear();
     }
 
@@ -330,26 +355,19 @@ impl Kernel {
         // Even against the order of the instances, a change passes one of them
         // per round. More rounds let loops find a state that holds itself.
         // A device with many outputs may be such a loop on its own.
-        for _ in 0..2 * self.instances.len().max(self.drivers.len()) + 8 {
+        for _ in 0..2 * (self.instances.len() + self.modules.len()).max(self.drivers.len()) + 8 {
             let mut changed = None;
             for index in 0..self.instances.len() {
                 self.evaluate(index, None);
                 let mut posts = std::mem::take(&mut self.posts);
                 for post in posts.drain(..) {
                     let Some(driver) = self.instances[index].outputs[post.output] else { continue };
-                    self.drivers[driver].state = self.drivers[driver].wanted(post.state);
-                    let node = self.drivers[driver].node;
-                    if self.nodes[node].drivers.len() > 1 || self.nodes[node].group.is_some() {
-                        continue;
-                    }
-                    // An output too weak to drive its node leaves another state there.
-                    let state = self.resolved(node);
-                    if self.nodes[node].state != state {
-                        self.nodes[node].state = state;
-                        changed = Some(node);
-                    }
+                    changed = self.set_driver(driver, post.state).or(changed);
                 }
                 self.posts = posts;
+            }
+            for index in 0..self.modules.len() {
+                changed = self.rest_module(index).or(changed);
             }
             restless = self.resolve_all().or(changed);
             if restless.is_none() {
@@ -357,6 +375,21 @@ impl Kernel {
             }
         }
         restless.map_or(Ok(()), Err)
+    }
+
+    /// Sets an output while the network comes to rest. Returns its node if that has
+    /// no other driver and changes at once.
+    fn set_driver(&mut self, driver: usize, state: State) -> Option<usize> {
+        self.drivers[driver].state = self.drivers[driver].wanted(state);
+        let node = self.drivers[driver].node;
+        if self.nodes[node].drivers.len() > 1 || self.nodes[node].group.is_some() {
+            return None;
+        }
+        // An output too weak to drive its node leaves another state there.
+        let state = self.resolved(node);
+        let has_changed = self.nodes[node].state != state;
+        self.nodes[node].state = state;
+        has_changed.then_some(node)
     }
 
     /// Resolves every node. Returns one that changed.
@@ -384,9 +417,19 @@ impl Kernel {
 
     /// What the drivers of a group produce together at each of its nodes.
     fn resolved_group(&self, group: usize) -> Vec<(usize, State)> {
+        self.resolved_group_from(group, |_| true)
+    }
+
+    /// The same for some of the drivers.
+    fn resolved_group_from(
+        &self,
+        group: usize,
+        counts: impl Fn(&usize) -> bool,
+    ) -> Vec<(usize, State)> {
         let group = &self.groups[group];
+        let counts = &counts;
         let drivers = group.nodes.iter().enumerate().flat_map(|(place, &node)| {
-            let drivers = self.nodes[node].drivers.iter();
+            let drivers = self.nodes[node].drivers.iter().filter(move |id| counts(id));
             drivers.map(move |&driver| (place, self.drivers[driver].state))
         });
         let states = group.resolve(drivers, |node| self.nodes[node].state.level, self.overdrive);
@@ -395,8 +438,14 @@ impl Kernel {
 
     /// What the drivers of a node produce together.
     fn resolved(&self, node: usize) -> State {
+        self.resolved_from(node, |_| true)
+    }
+
+    /// The same for some of the drivers.
+    fn resolved_from(&self, node: usize, counts: impl Fn(&usize) -> bool + Clone) -> State {
         let node = &self.nodes[node];
-        let drivers = node.drivers.iter().map(|&driver| self.drivers[driver].state);
+        let drivers = node.drivers.iter().filter(|id| counts(id));
+        let drivers = drivers.map(|&driver| self.drivers[driver].state);
         if drivers.clone().any(|state| matches!(state.strength, Strength::Drive(_))) {
             State::contest(drivers, self.overdrive)
         } else {
@@ -414,18 +463,21 @@ impl Kernel {
                 self.queue.push(Entry { time, actor: Actor::Instance(index) });
             }
         }
+        self.begin_modules();
         self.commit();
     }
 
     /// Makes everything so far permanent. Returns the messages about it.
     pub(crate) fn commit(&mut self) -> Vec<String> {
         self.undo.clear();
+        self.commit_modules();
         std::mem::take(&mut self.violations)
     }
 
     /// Returns to the last [`commit`](Self::commit).
     pub(crate) fn rollback(&mut self) {
         self.violations.clear();
+        self.rollback_modules();
         while let Some(undo) = self.undo.pop() {
             match undo {
                 Undo::Node(index, state) => self.nodes[index].state = state,
@@ -452,6 +504,7 @@ impl Kernel {
             let due = match entry.actor {
                 Actor::Driver(index) => self.drivers[index].pending.first().map(|next| next.time),
                 Actor::Instance(index) => self.instances[index].memory.wake,
+                Actor::Module(index) => self.modules[index].wake,
             };
             if due == Some(entry.time) {
                 return due;
@@ -473,7 +526,9 @@ impl Kernel {
     pub(crate) fn step(&mut self, limit: f64) -> Option<f64> {
         let time = self.next_time().filter(|&time| time <= limit)?;
         let last = time + SIMULTANEOUS * time;
+        self.has_ended = false;
         let mut runs = Vec::new();
+        let mut roused = Vec::new();
         let mut touched = Vec::new();
         while let Some(next) = self.next_time().filter(|&next| next <= last) {
             let Some(Entry { actor, .. }) = self.queue.pop() else { break };
@@ -488,6 +543,10 @@ impl Kernel {
                     self.instances[index].memory.wake = None;
                     runs.push(index);
                 }
+                Actor::Module(index) => {
+                    self.rouse_module(index);
+                    roused.push(index);
+                }
             }
         }
         self.changed.clear();
@@ -497,6 +556,7 @@ impl Kernel {
         let mut states = Vec::with_capacity(touched.len());
         for node in touched {
             groups.extend_from_slice(&self.nodes[node].steers);
+            roused.extend_from_slice(&self.nodes[node].listeners);
             match self.nodes[node].group {
                 Some((group, _)) => groups.push(group),
                 None => states.push((node, self.resolved(node))),
@@ -511,6 +571,7 @@ impl Kernel {
         }
         for group in groups {
             for (node, state) in self.resolved_group(group) {
+                roused.extend_from_slice(&self.nodes[node].listeners);
                 self.change(node, state, &mut runs);
             }
         }
@@ -529,6 +590,11 @@ impl Kernel {
             if let Some(wake) = self.instances[index].memory.wake {
                 self.queue.push(Entry { time: wake, actor: Actor::Instance(index) });
             }
+        }
+        roused.sort_unstable();
+        roused.dedup();
+        for index in roused {
+            self.run_module(index, time);
         }
         Some(time)
     }

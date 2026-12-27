@@ -112,8 +112,8 @@ impl<'a> Elaborator<'a> {
         if drivers > 0 && view.role != Role::Net {
             return Err(Self::wrong_kind(word.place, &word.text, "a net, as an input must be"));
         }
-        let pull = crate::tree::Strength::Pull;
-        let strengths = [Strengths::STRONG, Strengths { zero: pull, one: pull }];
+        let weak = crate::tree::Strength::Outside;
+        let strengths = [Strengths::STRONG, Strengths { zero: weak, one: weak }];
         let inputs = strengths[..drivers]
             .iter()
             .map(|strengths| self.driver(view.signal, 0, view.width(), *strengths, true))
@@ -571,7 +571,7 @@ impl<'a> Elaborator<'a> {
     }
 }
 
-fn declarations(items: &[Item]) -> impl Iterator<Item = &Declaration> {
+pub(crate) fn declarations(items: &[Item]) -> impl Iterator<Item = &Declaration> {
     items.iter().filter_map(|item| match item {
         Item::Declaration(declaration) => Some(declaration),
         _ => None,

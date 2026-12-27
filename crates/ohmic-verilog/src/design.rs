@@ -367,6 +367,8 @@ pub struct Design {
     pub(crate) ports: Vec<Port>,
     /// Calculations at one point of time.
     pub(crate) most_work: u64,
+    pub(crate) bits: usize,
+    pub(crate) parts: usize,
 }
 
 impl Design {
@@ -438,6 +440,18 @@ impl Design {
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Bits of all signals and memories, of which every instance has its own copy.
+    #[must_use]
+    pub const fn bits(&self) -> usize {
+        self.bits
+    }
+
+    /// Statements, operators and instances, as [`Limits`](crate::Limits) counts them.
+    #[must_use]
+    pub const fn parts(&self) -> usize {
+        self.parts
     }
 
     /// The step of time as a power of ten of a second.

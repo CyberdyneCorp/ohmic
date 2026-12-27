@@ -170,8 +170,7 @@ impl Joined {
                 .masked(low_mask(1))],
         )
         .bit(0);
-        let levels =
-            [Strength::Open, Strength::Weak, Strength::Pull, Strength::Strong, Strength::Supply];
+        let levels = Strength::ALL;
         let found =
             levels.into_iter().zip(self.strengths).rev().find(|(_, bits)| bits >> index & 1 == 1);
         Output { bit, strength: found.map_or(Strength::Open, |(strength, _)| strength) }

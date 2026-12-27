@@ -245,10 +245,18 @@ pub enum Strength {
     Weak,
     /// `pull0` and `pull1`, as a resistor to a supply does.
     Pull,
+    /// What reaches a pin from outside through a resistor or an analog node. It wins over
+    /// resistors inside, and an output of the module wins over it.
+    Outside,
     /// `strong0` and `strong1`, which gates and assignments have.
     Strong,
     /// `supply0` and `supply1`
     Supply,
+}
+
+impl Strength {
+    pub(crate) const ALL: [Self; 6] =
+        [Self::Open, Self::Weak, Self::Pull, Self::Outside, Self::Strong, Self::Supply];
 }
 
 impl Strengths {

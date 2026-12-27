@@ -31,6 +31,7 @@ use crate::tree::{Module, NetKind};
 use scope::Scope;
 
 pub(crate) use constant::Value;
+pub(crate) use module::declarations;
 
 /// Errors that are collected before the compiler gives up, and warnings that are kept.
 const MOST_PROBLEMS: usize = 20;
@@ -84,6 +85,8 @@ pub(crate) fn elaborate(
     if elaborator.problems.iter().any(is_error) {
         return Err(elaborator.problems);
     }
+    elaborator.design.bits = elaborator.bits;
+    elaborator.design.parts = elaborator.parts;
     Ok((elaborator.design, elaborator.problems))
 }
 

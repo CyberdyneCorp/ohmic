@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use ohmic_base::{SimError, SimResult, SimWarning};
-use ohmic_device::{Circuit, Remark, RemarkKind};
+use ohmic_device::{Circuit, EventSide, Remark, RemarkKind};
 use ohmic_results::{Observer, Progress};
 
 use crate::evaluate::{Conditions, Solution};
@@ -41,10 +41,12 @@ impl Listener {
         Self { is_deaf: true, ..Self::default() }
     }
 
-    /// Asks all devices at a solution. An error of a device ends the analysis.
+    /// Asks all devices and the digital part at a solution. An error of a device ends
+    /// the analysis.
     pub(crate) fn hear(
         &mut self,
         circuit: &Circuit,
+        events: Option<&mut Box<dyn EventSide>>,
         conditions: &Conditions,
         solution: &Solution,
         observer: &mut dyn Observer,
@@ -54,6 +56,7 @@ impl Listener {
             batch.remarks(&conditions.at(solution, false), !self.has_begun, &mut remarks);
         }
         self.has_begun = true;
+        remarks.extend(events.into_iter().flat_map(|events| events.take_remarks()));
         let mut wishes = Wishes { end: false, longest_step: f64::INFINITY };
         for Remark { instance, kind } in remarks {
             match kind {

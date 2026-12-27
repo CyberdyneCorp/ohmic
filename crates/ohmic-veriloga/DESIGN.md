@@ -12,7 +12,7 @@ is marked below.
 
 | Stage | Module | State |
 | --- | --- | --- |
-| Text to tokens; macros, includes, conditions | `lexer`, `preprocess`, `library` | done |
+| Text to tokens; macros, includes, conditions. `ohmic-verilog` shares these | `lexer`, `preprocess`, `library` | done |
 | Tokens to a syntax tree | `parse`, `tree` | done |
 | Names, types and rules; tree to form | `check` | done |
 | The form | `form` | done, meant to stay |

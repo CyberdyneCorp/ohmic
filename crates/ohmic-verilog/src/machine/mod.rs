@@ -36,8 +36,8 @@ const WORK_BETWEEN_LOOKS: u64 = 1 << 16;
 pub struct Input {
     /// The level. A node that nothing drives is [`Bit::Open`].
     pub bit: Bit,
-    /// Whether it comes only from a resistor, so that a strong driver inside wins. This matters for
-    /// an `inout` port.
+    /// Whether it comes only through a resistor or from an analog node, so that a strong driver
+    /// inside wins. This matters for an `inout` port.
     pub is_weak: bool,
 }
 

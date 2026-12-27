@@ -228,9 +228,14 @@ pub(crate) struct Newton {
 impl Newton {
     /// Prepares for this circuit and others that differ only in values.
     pub(crate) fn new(circuit: &Circuit) -> SimResult<Self> {
+        Self::stoppable(circuit, &CancelToken::default())
+    }
+
+    /// The same, where `cancel` also stops the digital part at any time from now on.
+    pub(crate) fn stoppable(circuit: &Circuit, cancel: &CancelToken) -> SimResult<Self> {
         let topology = &circuit.topology;
         let map = MatrixMap::new(topology);
-        let events = mixed::prepare(circuit)?;
+        let events = mixed::prepare(circuit, cancel)?;
         Ok(Self {
             linear: events.is_none() && circuit.batches.iter().all(|batch| batch.is_linear()),
             is_unlimited: circuit.batches.iter().any(|batch| batch.is_unlimited()),

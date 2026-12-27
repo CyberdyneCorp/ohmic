@@ -8,7 +8,7 @@ use crate::tree::{NetKind, Strength, Strengths};
 pub(crate) struct Joined {
     pub(crate) value: Limb,
     /// For each strength, the bits that somebody drives so strongly.
-    pub(crate) strengths: [u64; 5],
+    pub(crate) strengths: [u64; Strength::ALL.len()],
 }
 
 impl Joined {
@@ -17,9 +17,9 @@ impl Joined {
         let (level, strength) = match kind {
             Some(NetKind::Pulled(level)) => (level, Strength::Pull),
             Some(NetKind::Supply(level)) => (level, Strength::Supply),
-            _ => return Self { value: Limb::Z, strengths: [0; 5] },
+            _ => return Self { value: Limb::Z, strengths: [0; Strength::ALL.len()] },
         };
-        let mut strengths = [0; 5];
+        let mut strengths = [0; Strength::ALL.len()];
         strengths[strength as usize] = u64::MAX;
         let value = Limb { value: if level { u64::MAX } else { 0 }, unknown: 0 };
         Self { value, strengths }

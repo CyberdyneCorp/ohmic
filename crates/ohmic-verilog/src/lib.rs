@@ -18,17 +18,18 @@ mod tree;
 use std::sync::Arc;
 
 use ohmic_base::CancelToken;
-use ohmic_veriloga::{Failure, Options, Problem, SourceFiles, Sources, code, text};
+use ohmic_veriloga::{Failure, Problem, code, text};
 
 pub use bits::Bit;
 pub use design::{Design, Pin};
 pub use limits::Limits;
 pub use machine::{Input, Machine, Notice, Output};
+pub use ohmic_veriloga::{Options, SourceFiles, Sources};
 pub use tree::Strength;
 
 use bits::Bits;
 use elaborate::{Surroundings, Value, elaborate};
-use tree::Module;
+use tree::{Declaration, Module};
 
 /// The modules of a file.
 #[derive(Clone, Debug)]
@@ -75,6 +76,19 @@ impl Library {
     /// The names of the modules, in the order of the file.
     pub fn modules(&self) -> impl Iterator<Item = &str> {
         self.modules.iter().map(|module| &*module.name.text)
+    }
+
+    /// The parameters of a module that a netlist can set.
+    pub fn parameters(&self, module: &str) -> impl Iterator<Item = &str> {
+        let module = self.modules.iter().find(|known| *known.name.text == *module);
+        let items = module.map_or(&[][..], |module| &module.items);
+        elaborate::declarations(items)
+            .filter_map(|declaration| match declaration {
+                Declaration::Parameters { is_local: false, values, .. } => Some(values),
+                _ => None,
+            })
+            .flatten()
+            .map(|(word, _)| &*word.text)
     }
 
     /// Writes out a module with values for its parameters. A parameter is found whatever the case of
