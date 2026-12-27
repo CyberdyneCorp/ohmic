@@ -54,27 +54,14 @@ left, 767 Ω on the right. So the current is 0.400 V / (688 + 470 + 767) Ω = 20
 
 ## Numbers
 
-A letter right after a number scales it:
+A letter right after a number scales it. The most common ones are `k` for a thousand, `m` for a thousandth, `u` for a
+millionth, `n` for 10⁻⁹ and `p` for 10⁻¹². What follows is a unit for the reader, and SPICE ignores it: `3.3kOhm` is
+`3.3k`. No space may stand between the number and its letter.
 
-| Letter | Factor |
-| --- | --- |
-| `t` | 10¹² |
-| `g` | 10⁹ |
-| `meg` | 10⁶ |
-| `k` | 10³ |
-| `m` | 10⁻³ |
-| `u` | 10⁻⁶ |
-| `n` | 10⁻⁹ |
-| `p` | 10⁻¹² |
-| `f` | 10⁻¹⁵ |
-| `a` | 10⁻¹⁸ |
+One trap catches everybody: **`M` means milli, not mega**, because case does not matter. One megohm is `1meg`. The course on
+the SPICE language has the [whole list](spice-language/form.md#numbers), with three more traps.
 
-What follows is a unit for the reader, and SPICE ignores it: `3.3kOhm` is `3.3k`. `1e3` works as well. No space may
-stand between the number and its letter. Two traps follow from this:
-
-- **`M` means milli, not mega**, because case does not matter. One megohm is `1meg`.
-- **`1F` is not a farad, and `1A` is not an ampere**: the letters count as `f` and `a`, which makes a femtofarad and an
-  attoampere. Write `1`. Other units, such as `V`, `H` and `Hz`, are harmless.
+See what this one does:
 
 See what the first trap does:
 
@@ -111,3 +98,6 @@ What current flows if you write `R1 a b 1MEG` and `R2 b 0 1Mohm`?
 case. `1Mohm` is *milli*, since only the letters `meg` right after the number mean mega, and `ohm` is ignored.
 
 </details>
+
+The course on the SPICE language takes these rules further, from [the form of a netlist](spice-language/form.md) to a
+large one taken apart line by line.
