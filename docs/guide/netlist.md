@@ -52,7 +52,7 @@ needs neither when it has no spaces: `r=rs*(l+dl)/w`, `r=max(a,b)*2`.
 
 | Function | Value |
 | --- | --- |
-| `agauss(nominal, variation, sigma)` | Gaussian with a deviation of `variation/sigma` |
+| `agauss(nominal, variation, sigma)` | Gaussian with a deviation of `variation/sigma`. With a `sigma` of zero always the nominal value |
 | `gauss(nominal, variation, sigma)` | The same, with the variation relative to the nominal value |
 | `aunif(nominal, variation)` | Even between `nominal-variation` and `nominal+variation` |
 | `unif(nominal, variation)` | The same, with the variation relative to the nominal value |

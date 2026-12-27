@@ -37,7 +37,7 @@ These are errors that name the statement, unless noted.
 | BSIM4 option that the version does not have, such as `mobmod=4` in 4.7 | The default value, with a message | Error |
 | BSIM4 `nf` above 100000 | Accepted. With `sa` and `sb` the time grows with `nf` | Error |
 | `alter` of `l` or `w` of a transistor with a [binned model](netlist.md#models-in-bins) | Changes to another bin, or goes on without a fitting one | Error when the size leaves the bin |
-| `agauss` or `gauss` with a `sigma` of zero or less | The nominal value | Error |
+| `agauss` or `gauss` with a negative `sigma` | The nominal value | Error |
 | `.options seed=random` | A seed from the clock | Error |
 | Two definitions of a subcircuit or model with one name | Takes the first, for subcircuits with a warning | Error. The same place in a file read twice is fine |
 | `--param` or a sweep of a parameter that does not exist | | Error |

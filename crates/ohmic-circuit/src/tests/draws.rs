@@ -91,7 +91,7 @@ fn random_functions_need_no_braces_after_an_equals_sign() {
 #[test]
 fn random_mistakes_are_reported() {
     assert_eq!(problems(".options seed=random\nR1 a 0 1")[0].0, "E0605");
-    assert_eq!(problems("R1 a 0 {agauss(1, 1, 0)}")[0].0, "E0205");
+    assert_eq!(problems("R1 a 0 {agauss(1, 1, -1)}")[0].0, "E0205");
     // Every parameter uses the one before twice.
     let mut text = ".param p0=aunif(1,0.1)\n".to_owned();
     for at in 1..40 {

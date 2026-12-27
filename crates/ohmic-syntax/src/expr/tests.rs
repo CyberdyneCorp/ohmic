@@ -314,12 +314,20 @@ fn random_functions_have_their_mean_and_spread() {
 fn random_functions_check_their_arguments() {
     let mut lottery = Lottery(ohmic_base::Random::new(1));
     for (text, expected) in
-        [("agauss(1, 2)", "E0205"), ("agauss(1, 2, 0)", "E0205"), ("unif(1, 1/0)", "E0206")]
+        [("agauss(1, 2)", "E0205"), ("agauss(1, 2, -1)", "E0205"), ("unif(1, 1/0)", "E0206")]
     {
         let error = parse(text).unwrap().eval_in(&mut lottery).unwrap_err();
         assert_eq!(error.code, expected, "{text}");
     }
     assert_eq!(code("agauss(1, 2, 3)"), "E0209");
+}
+
+#[test]
+fn a_sigma_of_zero_means_no_spread() {
+    let mut lottery = Lottery(ohmic_base::Random::new(1));
+    for text in ["agauss(5, 3, 0)", "gauss(5, 3, 1 > 2 ? 1 : 0)"] {
+        assert_eq!(parse(text).unwrap().eval_in(&mut lottery).unwrap(), 5.0, "{text}");
+    }
 }
 
 #[test]
