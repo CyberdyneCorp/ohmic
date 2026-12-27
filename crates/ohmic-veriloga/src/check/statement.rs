@@ -3,7 +3,7 @@
 use super::builtin::{self, Builtin};
 use super::{Checker, Part};
 use crate::form::{Binary, Event, ExprId, ExprKind, Piece, PrintKind, Stmt, StmtKind, Type, Unary};
-use crate::problem::{Checked, Problem, code};
+use crate::problem::{Checked, Problem, code, warn};
 use crate::source::Place;
 use crate::tree::{self, Arm, NodeId, NodeKind, Statement, StatementKind, Word};
 
@@ -45,7 +45,9 @@ impl Checker<'_> {
             StatementKind::Assign(target, value) => {
                 let target = self.target(*target)?;
                 let value_type = self.module.variables[target.variable.index()].value_type;
-                StmtKind::Assign(target, self.expression_as(*value, value_type)?)
+                let value = self.expression_as(*value, value_type)?;
+                self.note_change(target.variable);
+                StmtKind::Assign(target, value)
             }
             StatementKind::Contribute(target, value) => {
                 self.contribution(*target, *value, place)?
@@ -221,6 +223,9 @@ impl Checker<'_> {
                     found.push(if text == "initial_step" {
                         Event::InitialStep(analyses)
                     } else {
+                        let message = "`final_step` never comes, so this has no effect";
+                        let problem = Problem::warning(code::NO_EFFECT, node.place, message);
+                        warn(self.problems, problem);
                         Event::FinalStep(analyses)
                     });
                 }

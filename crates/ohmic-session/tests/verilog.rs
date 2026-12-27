@@ -493,3 +493,31 @@ fn compiled_models_of_other_programs_are_refused_with_advice() {
         assert!(found.help.as_ref().unwrap().contains(".hdl"), "{found:?}");
     }
 }
+
+#[test]
+fn a_model_that_needs_a_memory_gets_a_warning() {
+    let own = "`include \"disciplines.vams\"
+module own(a);
+    inout a;
+    electrical a;
+    integer n, twice;
+    real scratch;
+    analog begin
+        @(initial_step) begin
+            n = 0;
+            scratch = 2;
+            twice = scratch;
+        end
+        n = n + 1;
+        scratch = twice * V(a);
+        @(final_step) $strobe(\"%g\", scratch);
+        I(a) <+ scratch * n;
+    end
+endmodule";
+    let found = problems(own, ".hdl own.va\n.model m own\nV1 a 0 1\nN1 a m\n.op");
+    let expected = [
+        "VA101 `n` does not keep its value from one evaluation to the next own.va:13:13",
+        "VA101 `final_step` never comes, so this has no effect own.va:15:11",
+    ];
+    assert_eq!(found, expected);
+}

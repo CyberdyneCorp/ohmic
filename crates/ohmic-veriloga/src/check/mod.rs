@@ -6,6 +6,7 @@ mod call;
 mod declaration;
 mod discipline;
 mod expression;
+mod memory;
 mod operator;
 mod print;
 mod statement;
@@ -112,6 +113,7 @@ struct Checker<'a> {
     part: Part,
     in_loop: bool,
     in_event: bool,
+    memory: memory::Memory,
 }
 
 impl<'a> Checker<'a> {
@@ -152,6 +154,7 @@ impl<'a> Checker<'a> {
             part: Part::Constant,
             in_loop: false,
             in_event: false,
+            memory: memory::Memory::default(),
         }
     }
 

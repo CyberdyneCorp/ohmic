@@ -128,6 +128,7 @@ impl Checker<'_> {
                     let message = "the value of a declaration cannot depend on a variable";
                     return Err(Problem::error(code::NOT_HERE, word.place, message).into());
                 }
+                self.note_read(variable, word.place);
                 let entry = &self.module.variables[variable.index()];
                 let kind = ExprKind::Variable(Target { variable, item });
                 (kind, entry.value_type, entry.elements.is_some())

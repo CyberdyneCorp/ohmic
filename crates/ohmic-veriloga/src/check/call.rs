@@ -109,6 +109,7 @@ impl Checker<'_> {
             let place = self.tree.node(id).place;
             return Err(Problem::error(code::WRONG_TYPE, place, message).into());
         }
+        self.note_change(target.variable);
         Ok(target)
     }
 
