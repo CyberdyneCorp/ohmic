@@ -609,6 +609,7 @@ fn what_would_not_run_at_every_point_is_refused() {
         ("V(b) <+ slew(V(a), -1);", "the first rate of `slew` must be above zero"),
         ("V(b) <+ slew(V(a), 1, 1);", "the second rate of `slew` must be below zero"),
         ("@(cross(V(a), 0, -1)) n = 1;", "a tolerance is negative"),
+        ("$discontinuity(-2);", "the degree of `$discontinuity` must be"),
     ];
     for (body, message) in cases {
         let found = problems(&module("integer n;", body));

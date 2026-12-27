@@ -61,6 +61,11 @@ impl Tracer<'_> {
             StmtKind::Discontinuity(order) => {
                 let order = self.whole_number(*order)?;
                 let last = self.graph().literal(-1.0);
+                let is_wrong = self.graph().binary(Operation::Less, order, last);
+                if self.graph().decide(is_wrong) == Some(true) {
+                    let message = "the degree of `$discontinuity` must be -1, 0 or above";
+                    return Err(Box::new(Problem::error(code::BAD_VALUE, place, message)));
+                }
                 let is_unsettled = self.graph().binary(Operation::Equal, order, last);
                 if is_unsettled != Id::ZERO {
                     self.outside_live_loops(place, "`$discontinuity(-1)`")?;
