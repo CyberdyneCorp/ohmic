@@ -158,17 +158,19 @@ Every point must see each of them, so a condition on the solution around them is
 | `accept` | when the step stands | runs the model again with the flags of the events set, stores the results |
 | `resume` | after another analysis has used the slots | restores them |
 
-Only `accept` changes what is remembered, so a rejected step or an iteration cannot leave a trace. Events that cause others are run at the same
-point, each once. `mixed::Events` in the engine joins all recalls with the digital part and takes the earliest corner of all.
+Only `accept` changes what is remembered, so a rejected step or an iteration cannot leave a trace. After the events of a point have replaced what
+is kept, it looks again, as the new values may cause others. Each happens once per point. `mixed::Events` in the engine joins all recalls with the digital part and takes the earliest corner of all.
 
 **Times.** A crossing is located by a parabola or a line through the last points, and the step ends a little after it. The default
 `time_tol` is 1e-6 of the longest step. Corners closer than 1e-10 of it are one. A timer counts its periods from its start, so many of
-them do not drift. A new value counts from the next point, one such distance later: a jump is a very steep line, not two values at one time.
+them do not drift. A new value counts from the next point: a jump is a steep line across the short step after a corner, not two values at one time.
+Both ends of it are corners. Without the second one, the trapezoidal rule would let the current of a capacitor there change its sign from step to step.
 
 **Small signals.** `transition` and `slew` have the gain 1, `absdelay` has `exp(-j w t)`, through `dispersion` as the transmission lines. Events do
 not happen, so kept values are constants. That is not true for `.sens` and the periodic analyses: these refuse.
 
-**Hostile models.** 100,000 events without time in between, 100,000 waiting edges in one `transition` and 4 million points in one `absdelay` end the analysis.
+**Hostile models.** 100,000 events with less than 1e-5 of the longest step between them, a million waiting edges and 4 million points of delays in
+the devices of a batch end the analysis. An event that causes itself through a node needs about 1.5e-6 of that step.
 
 **What step 3 needs from this step** (modules with analog and digital parts):
 

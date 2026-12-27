@@ -65,7 +65,13 @@ impl Watch {
         (time, spacing): (f64, f64),
     ) -> bool {
         match kind {
-            WatchKind::Timer => values[3] != 0.0 && (time - self.next).abs() <= spacing,
+            WatchKind::Timer => {
+                let [start, _, _, enable, _] = *values;
+                let is_near = |due: f64| (time - due).abs() <= spacing;
+                // An event at this point may have moved the start to this very time.
+                let starts_now = self.schedule[0] != start && is_near(start);
+                enable != 0.0 && (is_near(self.next) || starts_now)
+            }
             _ => passes(side, kind, values),
         }
     }

@@ -19,8 +19,13 @@ use crate::trace::{WATCHED, WatchKind};
 
 /// Events that may follow each other in no time. More are a mistake of the model.
 const MOST_IN_A_RUSH: u32 = 100_000;
-/// What counts as no time, in units of the time between corners that count as one.
-const RUSH: f64 = 1e4;
+/// What counts as no time, in units of the time between corners that count as one. An
+/// event that causes itself by way of the solution takes about 1.5e4 of them.
+const RUSH: f64 = 1e5;
+/// Most changes that may wait in the `transition` functions of all devices, and most
+/// points in their `absdelay` functions.
+const MOST_WAITING: usize = 1_000_000;
+const MOST_POINTS: usize = 4_000_000;
 
 /// See the [module](self).
 #[derive(Clone, Debug)]
@@ -29,6 +34,9 @@ pub(super) struct Recorder {
     devices: Vec<Device>,
     /// The last point.
     time: f64,
+    /// A value has jumped at the last point, which shows at the next one. The line between
+    /// them is so steep that it has a corner at both ends.
+    has_jumped: bool,
     remarks: Vec<Remark>,
 }
 
@@ -40,6 +48,8 @@ struct Device {
     first: usize,
     slots: Vec<f64>,
     watches: Vec<Watch>,
+    /// Which events have happened at the present point.
+    fired: Vec<bool>,
     edges: Vec<Edges>,
     pasts: Vec<Past>,
     /// The delay of each of these at the last point.
@@ -77,6 +87,7 @@ impl Recorder {
                 first: instance.memory,
                 slots,
                 watches: vec![Watch::default(); watches],
+                fired: vec![false; watches],
                 edges: Vec::new(),
                 pasts: Vec::new(),
                 delays: Vec::new(),
@@ -85,7 +96,8 @@ impl Recorder {
             })
         });
         let devices = devices.collect();
-        Some(Self { batch: batch.clone(), devices, time: 0.0, remarks: Vec::new() })
+        let batch = batch.clone();
+        Some(Self { batch, devices, time: 0.0, has_jumped: false, remarks: Vec::new() })
     }
 
     /// Everything that the simulator looks at, for these drives.
@@ -186,22 +198,69 @@ impl Recorder {
         self.remarks.push(Remark { instance, kind });
     }
 
-    /// Reports devices that never come to an end.
-    fn check_bounds(&mut self) {
-        for index in 0..self.devices.len() {
-            let device = &self.devices[index];
-            if device.rush > MOST_IN_A_RUSH {
-                self.complain(index, "its events follow each other without time in between");
-            } else if device.edges.iter().any(Edges::is_full) {
-                self.complain(
-                    index,
-                    "too many changes wait in a `transition`, which is for signals that change \
-                     in steps; `slew` and `absdelay` are for others",
-                );
-            } else if device.pasts.iter().any(Past::is_full) {
-                self.complain(index, "an `absdelay` has too many time steps to remember");
+    /// Does what happens at a point in time, and replaces what is kept. What an event sets
+    /// may cause others at the same point, but each happens once. Returns the results after
+    /// all that, whether there were events, and whether a number has jumped at one.
+    fn act(
+        &mut self,
+        cx: &EvalContext<'_>,
+        drives: &mut [f64],
+        mut results: Results,
+        spacing: f64,
+    ) -> (Results, bool, bool) {
+        let (mut happens, mut jumps) = (false, false);
+        loop {
+            let (found, more) = self.react(cx, drives, results, |device, plan, index, values| {
+                let planned = &plan.watches[index];
+                let side = device.slots[planned.slot + 1];
+                let at = (cx.time, spacing);
+                !device.fired[index] && device.watches[index].is_due(planned.kind, side, values, at)
+            });
+            if happens && !more {
+                break (found, happens, jumps);
+            }
+            if more {
+                self.speak(&EvalContext { drives, ..*cx });
+                self.devices.iter_mut().for_each(|device| device.note_fired(drives));
+            }
+            let has_changed = self.commit(&found, drives, cx.time);
+            self.write(cx.time, drives);
+            happens |= more;
+            jumps |= more && has_changed;
+            results =
+                if more || has_changed { self.look(&EvalContext { drives, ..*cx }) } else { found };
+            if !more {
+                break (results, happens, jumps);
             }
         }
+    }
+
+    /// Reports devices that never come to an end, or remember too much.
+    fn check_bounds(&mut self) {
+        let rushing = self.devices.iter().position(|device| device.rush > MOST_IN_A_RUSH);
+        if let Some(index) = rushing {
+            let message = "its events follow each other with almost no time in between; if that \
+                           is right, give `.tran` a shorter step";
+            self.complain(index, message);
+        }
+        let waiting = |device: &Device| device.edges.iter().map(Edges::waiting).sum();
+        if let Some(index) = self.fullest(waiting, MOST_WAITING) {
+            let message = "too many changes wait in a `transition`, which is for signals that \
+                           change in steps; `slew` and `absdelay` are for others";
+            self.complain(index, message);
+        }
+        let points = |device: &Device| device.pasts.iter().map(Past::points).sum();
+        if let Some(index) = self.fullest(points, MOST_POINTS) {
+            self.complain(index, "an `absdelay` has too many time steps to remember");
+        }
+    }
+
+    /// The device that holds most, if all devices together hold more than `limit`.
+    fn fullest(&self, count: impl Fn(&Device) -> usize, limit: usize) -> Option<usize> {
+        if self.devices.iter().map(&count).sum::<usize>() <= limit {
+            return None;
+        }
+        (0..self.devices.len()).max_by_key(|index| count(&self.devices[*index]))
     }
 }
 
@@ -259,16 +318,27 @@ impl Device {
         for (index, planned) in plan.pasts.iter().enumerate() {
             let held = self.slots[planned.slot + 3];
             let delay = if planned.is_held { held } else { later[planned.delay] };
-            let is_fixed = planned.is_held || planned.is_fixed;
-            let oldest = if is_fixed { time - delay } else { 0.0 };
+            let oldest = time - planned.reach(delay, later);
             self.pasts[index].accept(time, now[planned.input], turns, oldest);
             self.slots[planned.slot + 2] = now[planned.input];
             self.delays[index] = delay;
         }
     }
 
-    /// Counts events that follow each other in no time.
-    fn note_event(&mut self, time: f64, spacing: f64) {
+    /// Notes the events whose flags are set.
+    fn note_fired(&mut self, drives: &[f64]) {
+        let Some(plan) = self.variant.memory.as_deref() else { return };
+        for (fired, planned) in self.fired.iter_mut().zip(&plan.watches) {
+            *fired |= drives[self.first + planned.slot] != 0.0;
+        }
+    }
+
+    /// Counts events that follow each other in no time, and gets ready for the next ones.
+    fn end_events(&mut self, time: f64, spacing: f64) {
+        if !self.fired.contains(&true) {
+            return;
+        }
+        self.fired.fill(false);
         self.rush = if time - self.last_event <= RUSH * spacing { self.rush + 1 } else { 0 };
         self.last_event = time;
     }
@@ -418,44 +488,26 @@ impl Recall for Recorder {
     }
 
     fn accept(&mut self, cx: &EvalContext<'_>, corner: bool, spacing: f64) -> bool {
-        let at = (cx.time, spacing);
         let mut drives = cx.drives.to_vec();
         let solved = self.look(cx);
-        let copy = solved.clone();
-        let (results, happens) =
-            self.react(cx, &mut drives, copy, |device, plan, index, values| {
-                let planned = &plan.watches[index];
-                let side = device.slots[planned.slot + 1];
-                device.watches[index].is_due(planned.kind, side, values, at)
-            });
-        if happens {
-            self.speak(&EvalContext { drives: &drives, ..*cx });
-            for device in &mut self.devices {
-                let Some(plan) = device.variant.memory.as_deref() else { continue };
-                if plan.watches.iter().any(|watch| drives[device.first + watch.slot] != 0.0) {
-                    device.note_event(cx.time, spacing);
-                }
-            }
-        }
-        let has_changed = self.commit(&results, &mut drives, cx.time);
-        self.write(cx.time, &mut drives);
-        let later = if happens || has_changed {
-            self.look(&EvalContext { drives: &drives, ..*cx })
-        } else {
-            results
-        };
+        let (later, happens, mut jumps) = self.act(cx, &mut drives, solved.clone(), spacing);
         let mut turns = happens;
         for (device, results) in self.devices.iter_mut().zip(&later) {
+            device.end_events(cx.time, spacing);
             let Some(plan) = device.variant.memory.as_deref() else { continue };
             for (planned, edges) in plan.edges.iter().zip(&mut device.edges) {
                 let first = planned.values.start;
                 let input = std::array::from_fn(|at| results[first + at]);
-                turns |= edges.accept(cx.time, input);
+                if edges.accept(cx.time, input) {
+                    turns = true;
+                    jumps |= edges.is_jump(spacing);
+                }
             }
         }
+        turns |= std::mem::replace(&mut self.has_jumped, jumps);
         let is_corner = corner || turns;
         for ((device, solved), later) in self.devices.iter_mut().zip(&solved).zip(&later) {
-            device.note_sides(later, at, is_corner);
+            device.note_sides(later, (cx.time, spacing), is_corner);
             device.note_pasts([solved, later], cx.time, is_corner);
         }
         self.check_bounds();

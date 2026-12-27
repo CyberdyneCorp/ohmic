@@ -59,11 +59,24 @@ pub(super) struct PastPlan {
     pub(super) slot: usize,
     pub(super) input: usize,
     pub(super) delay: usize,
+    /// The most that the delay can become, if that is known.
+    pub(super) longest: Option<usize>,
     pub(super) is_held: bool,
     /// The delay is the same at every solution.
     pub(super) is_fixed: bool,
     /// The derivative of the output's equation by the input, in the pattern of the variant.
     pub(super) entry: usize,
+}
+
+impl PastPlan {
+    /// How far back a delay can still go, for its present value and these results.
+    pub(super) fn reach(&self, delay: f64, results: &[f64]) -> f64 {
+        match self.longest {
+            _ if self.is_held || self.is_fixed => delay,
+            Some(longest) => results[longest],
+            None => f64::INFINITY,
+        }
+    }
 }
 
 impl MemoryPlan {
@@ -107,6 +120,7 @@ impl MemoryPlan {
                 slot: past.slot as usize,
                 input: list(&[past.input]).start,
                 delay: list(&[past.delay]).start,
+                longest: past.longest.map(|longest| list(&[longest]).start),
                 is_held: past.is_held,
                 is_fixed: !trace.graph.is_live(past.delay),
                 entry: pattern.iter().position(|place| *place == wanted)?,
@@ -154,3 +168,26 @@ impl MemoryPlan {
 }
 
 const _: () = assert!(WATCHED == 5 && PAST == 4, "the simulator counts on these");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_delay_reaches_as_far_as_its_limit() {
+        let plan = |longest, is_held, is_fixed| PastPlan {
+            slot: 0,
+            input: 0,
+            delay: 1,
+            longest,
+            is_held,
+            is_fixed,
+            entry: 0,
+        };
+        let results = [0.0, 1.0, 5.0];
+        assert_eq!(plan(Some(2), false, false).reach(1.0, &results), 5.0);
+        assert_eq!(plan(None, false, false).reach(1.0, &results), f64::INFINITY);
+        assert_eq!(plan(None, true, false).reach(1.0, &results), 1.0);
+        assert_eq!(plan(Some(2), false, true).reach(1.0, &results), 1.0);
+    }
+}

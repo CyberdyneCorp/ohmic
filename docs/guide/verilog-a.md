@@ -135,12 +135,15 @@ V(out) <+ transition(up, 0, 10n);
   Without tolerances the time is right within a millionth of the longest time step. A looser `time_tol` saves steps.
 - **What is kept.** A variable that some event sets keeps its value from point to point. Only finished points change it: a time step
   that is taken back, or an iteration, leaves no trace. All other variables begin anew in each evaluation.
-- **When it shows.** The point of the event itself still has the values from before; the next one, a very short time later, has the new ones.
-  In an operating point the new values count at once. `$strobe` inside the event writes the new ones.
-- **`cross` at the start.** An `x` that begins at exactly zero has not crossed it. Reaching zero counts.
+- **When it shows.** The point of the event itself still has the values from before; the next one, at most a tenth of a usual time step later, has
+  the new ones. In an operating point the new values count at once. `$strobe` inside the event writes the new ones.
+- **Events that cause others.** If a variable jumps at an event and moves the `x` of another one past zero, that happens at the same time, wherever it
+  stands in the text. Each event happens once at one point.
+- **`cross` at exactly zero.** Reaching zero counts, leaving it does not, and an `x` that begins there has not crossed it. So `cross(V(clk), +1)` never
+  happens for pulses from 0 to 1 V: put the threshold between the levels.
 - **Two crossings within one time step** cancel and are not seen. Bound the step with `$bound_step` or `.tran` if `x` has short pulses.
 - **A `timer`** whose start has passed goes on at the next multiple of its period. Without a positive period it does not fire any more.
-  New values of its arguments count from the next point on.
+  An event may set the start to `$abstime`, and the timer fires at once. Other new values of its arguments count from the next point on.
 
 | Function | Gives |
 | --- | --- |
@@ -166,8 +169,9 @@ Without times, `transition` changes within the next, very short time step. An `x
 `transition`, `slew`, `absdelay`, `last_crossing` and events cannot stand behind a condition that depends on the solution, because they
 must see every point. Set a variable behind the condition and use it outside. Conditions on parameters are fine.
 
-A model that fires again and again without time in between stops the analysis with a message, and so do more than 100,000 edges that wait in one `transition` or
-4 million points inside one `absdelay`.
+A model that fires again and again without time in between stops the analysis with a message, and so do more than a million edges that wait in the
+`transition` functions of all devices of a `.model`, or 4 million points in their `absdelay` functions. A delay that changes remembers
+as much as its `maxdelay` allows.
 
 ## What to know
 

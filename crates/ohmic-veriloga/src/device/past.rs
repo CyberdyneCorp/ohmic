@@ -2,8 +2,6 @@
 
 use std::collections::VecDeque;
 
-/// Most points of one waveform.
-const MOST_POINTS: usize = 4_000_000;
 /// How far a step may bend away from a straight line, in units of the tolerance. The
 /// curve between the points is much closer to the waveform than such a line.
 const LARGEST_BEND: f64 = 10.0;
@@ -123,9 +121,9 @@ impl Past {
         (a - b).abs() > self.tolerance()
     }
 
-    /// Whether there are more points than can be remembered.
-    pub(super) fn is_full(&self) -> bool {
-        self.points.len() > MOST_POINTS
+    /// How many points it holds.
+    pub(super) fn points(&self) -> usize {
+        self.points.len()
     }
 }
 

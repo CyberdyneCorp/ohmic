@@ -2,9 +2,6 @@
 
 use std::collections::VecDeque;
 
-/// Most changes that may wait for their delay.
-const MOST_WAITING: usize = 100_000;
-
 /// A straight line from one level to another, which is flat before and after it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Edge {
@@ -123,9 +120,14 @@ impl Edges {
         begins
     }
 
-    /// Whether more changes wait than can be remembered.
-    pub(super) fn is_full(&self) -> bool {
-        self.waiting.len() > MOST_WAITING
+    /// Whether the present edge has corners, but both at one time.
+    pub(super) fn is_jump(&self, spacing: f64) -> bool {
+        self.edge.has_corners && self.edge.end - self.edge.begin <= spacing
+    }
+
+    /// How many changes wait for their delay.
+    pub(super) fn waiting(&self) -> usize {
+        self.waiting.len()
     }
 }
 

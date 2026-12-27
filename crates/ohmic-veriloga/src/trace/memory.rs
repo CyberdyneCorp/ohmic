@@ -72,6 +72,8 @@ pub(crate) struct Past {
     pub(crate) slot: u32,
     pub(crate) input: Id,
     pub(crate) delay: Id,
+    /// The most that the delay can become, if that is the same at every point.
+    pub(crate) longest: Option<Id>,
     /// The delay stays as it is at the first point.
     pub(crate) is_held: bool,
     /// The unknowns of input and output.
@@ -469,13 +471,14 @@ impl Tracer<'_> {
         let input = self.real_number(value)?;
         let mut delay = self.real_number(delay)?;
         self.require_not_negative(delay, place, "the delay of `absdelay` is negative")?;
+        let longest = longest.map(|longest| self.real_number(longest)).transpose()?;
         if let Some(longest) = longest {
-            let longest = self.real_number(longest)?;
             let message = "the longest delay of `absdelay` is negative";
             self.require_not_negative(longest, place, message)?;
             delay = self.graph().binary(Operation::Minimum, delay, longest);
         }
         let is_held = longest.is_none() && self.out.graph.is_live(delay);
+        let longest = longest.filter(|longest| !self.out.graph.is_live(*longest));
         let count = self.next_use(Extra::Delay(id, 0, 0));
         let extras = [
             self.extra(Extra::Delay(id, count, 0), place)?,
@@ -490,7 +493,7 @@ impl Tracer<'_> {
         let equation = self.graph().subtract(output, known);
         self.out.equations.push((extras[0], [own_equation, Id::ZERO]));
         self.out.equations.push((extras[1], [equation, Id::ZERO]));
-        self.out.memory.pasts.push(Past { slot, input, delay, is_held, extras });
+        self.out.memory.pasts.push(Past { slot, input, delay, longest, is_held, extras });
         Ok(output)
     }
 

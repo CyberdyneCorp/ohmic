@@ -474,10 +474,73 @@ fn a_model_that_fires_without_end_is_stopped() {
     // The event moves the value back below zero, by itself.
     let own = module("real x = 1;", "@(cross($abstime - x, +1)) x = $abstime + 1f;\nV(b) <+ x;");
     let found = failure(&own, "N1 0 b own\n.tran 1 10");
-    assert!(found.contains("n1") && found.contains("without time in between"), "{found}");
+    assert!(found.contains("n1") && found.contains("almost no time in between"), "{found}");
     let own = module("integer n;", "@(timer(0, 1f)) n = n + 1;\nV(b) <+ n;");
     let found = failure(&own, "N1 0 b own\n.tran 1 10");
-    assert!(found.contains("without time in between"), "{found}");
+    assert!(found.contains("almost no time in between"), "{found}");
+}
+
+/// Like a ring of one inverter: the event changes the voltage that it waits for. A point
+/// lies on each crossing and one after it, so the events are not quite at one time.
+#[test]
+fn a_model_that_fires_by_way_of_a_node_is_stopped() {
+    let own = module("integer n;", "@(timer(1u)) n = 1;\n@(cross(V(b) - 0.5)) n = !n;\nV(b) <+ n;");
+    let found = failure(&own, "N1 0 b own\nR1 b 0 1k\n.tran 0.1u 20u");
+    assert!(found.contains("n1") && found.contains("almost no time in between"), "{found}");
+}
+
+/// A jump past zero is a crossing, wherever the event that makes it stands in the text.
+#[test]
+fn an_event_can_cause_another_one_at_the_same_time() {
+    for event in ["cross(n - 2.5, +1)", "above(n - 2.5)", "cross(2.5 - n, -1)"] {
+        let count = "@(timer(1u, 1u)) n = n + 1;";
+        let react = format!("@({event}) begin hits = hits + 1; when = $abstime; end");
+        for body in [format!("{count}\n{react}"), format!("{react}\n{count}")] {
+            let body = format!("{body}\nV(b) <+ hits + when;");
+            let own = module("integer n, hits; real when;", &body);
+            let table = table(&own, "N1 0 b own\nR1 b 0 1k\n.tran 0.1u 5.5u");
+            assert_near(last(&table, "v(b)"), 1.0 + 3e-6, 1e-12);
+        }
+    }
+    // What an event has moved back past zero has not crossed it again.
+    let own = module("integer n;", "@(cross(V(a) - n - 0.5)) n = n + 1;\nV(b) <+ n;");
+    let table = table(&own, "V1 a 0 pwl(0 0 10u 5)\nN1 a b own\nR1 b 0 1k\n.tran 0.1u 10u");
+    assert_eq!(last(&table, "v(b)"), 5.0);
+}
+
+#[test]
+fn an_event_can_start_a_timer_at_once() {
+    let cause = "@(cross(V(a) - 0.5, +1)) start = $abstime;";
+    let timer = "@(timer(start)) n = n + 1;";
+    for body in [format!("{cause}\n{timer}"), format!("{timer}\n{cause}")] {
+        let own = module("integer n; real start = 1;", &format!("{body}\nV(b) <+ n;"));
+        let deck = "V1 a 0 sin(0 1 100k)\nN1 a b own\nR1 b 0 1k\n.tran 0.1u 26u";
+        assert_eq!(last(&table(&own, deck), "v(b)"), 3.0);
+    }
+}
+
+/// The current into a capacitor after a jump: its charge once, then nothing. Without a
+/// corner at the end of the jump it changes its sign from point to point for ever.
+#[test]
+fn a_jump_charges_a_capacitor_once() {
+    let bodies = [
+        ("V(b) <+ n;", 1e-6),
+        ("V(b) <+ transition(n);", 1e-6),
+        ("V(b) <+ transition(n, 0.5u);", 1.5e-6),
+        ("V(b) <+ absdelay(n, 0.5u);", 1.5e-6),
+    ];
+    for (body, time) in bodies {
+        let own = module("integer n;", &format!("@(timer(1u)) n = 1;\n{body}"));
+        let deck = "N1 0 b own\nVm b c 0\nC1 c 0 1n\n.tran 0.1u 3u\n.save v(b) i(vm)";
+        let table = table(&own, deck);
+        let (times, currents) = (column(&table, "time"), column(&table, "i(vm)"));
+        let points = times.windows(2).zip(currents.windows(2));
+        let charge: f64 = points.clone().map(|(t, i)| (t[1] - t[0]) * i[1]).sum();
+        assert_near(charge, 1e-9, 1e-15);
+        let after = times.iter().zip(currents).filter(|(t, _)| **t > time + 0.02e-6);
+        let largest = after.map(|(_, current)| current.abs()).fold(0.0, f64::max);
+        assert!(largest < 1e-9, "{body}: {largest}");
+    }
 }
 
 #[test]
@@ -715,10 +778,13 @@ fn a_run_leaves_nothing_behind() {
     assert_eq!(last(&first, "v(b)"), 4.0);
 }
 
+/// All functions of a circuit share the bound, so that many of them do not take many times
+/// the memory.
 #[test]
 fn too_much_that_waits_stops_the_analysis() {
-    let own = module("integer n;", "@(timer(0, 1n)) n = !n;\nV(b) <+ transition(n, 1, 0.1n);");
-    let found = failure(&own, "N1 0 b own\n.tran 1u 1m");
+    let edges = "V(b) <+ transition(n, 1, 0.1n);\n".repeat(100);
+    let own = module("integer n;", &format!("@(timer(0, 1n)) n = !n;\n{edges}"));
+    let found = failure(&own, "N1 0 b own\n.tran 1u 60u");
     assert!(found.contains("n1") && found.contains("transition"), "{found}");
 }
 
