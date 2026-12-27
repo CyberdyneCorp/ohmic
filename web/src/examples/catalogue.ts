@@ -84,6 +84,8 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["periodic/mixer.cir", "A diode mixes two tones down, with .hb."],
       ["periodic/tuned_oscillator.cir", "The frequency and swing of an LC oscillator, without its start."],
       ["periodic/sampled_noise.cir", "A switched capacitor folds the noise of its switch, by .pnoise."],
+      ["periodic/blocked_mixer.cir", "The noise figure of a mixer beside a strong signal, by .pnoise."],
+      ["periodic/load_pull.cir", "The best load of an amplifier for power and for efficiency, by .loadpull."],
       ["periodic/phase_noise.cir", "The phase noise and jitter of an LC oscillator, by .pnoise."],
     ],
   ],

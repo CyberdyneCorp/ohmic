@@ -149,6 +149,21 @@ impl Grid {
         grid
     }
 
+    /// The grid with the same times and the products of other `tones`, which have
+    /// the same frequencies.
+    pub(crate) fn with_products(&self, tones: &[Tone], order: u32) -> Self {
+        Self { products: self.list(tones, order), ..self.clone() }
+    }
+
+    /// Every product that the times can tell apart, of both signs.
+    pub(crate) fn all_products(&self) -> impl Iterator<Item = Product> {
+        let [first, second] = self.counts.map(|count| {
+            let below = ((count - 1) / 2) as i32;
+            -below..count as i32 - below
+        });
+        second.flat_map(move |b| first.clone().map(move |a| [a, b]))
+    }
+
     /// How many times there are.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -189,7 +204,7 @@ impl Grid {
     }
 
     /// `e^(-j 2 pi f t)` of a product at time `at` as counted from the start.
-    fn turn(&self, product: Product, at: usize) -> Complex64 {
+    pub(crate) fn turn(&self, product: Product, at: usize) -> Complex64 {
         let steps = [at % self.counts[0], at / self.counts[0]];
         let [first, second] = [0, 1].map(|tone| {
             let count = self.counts[tone] as i64;

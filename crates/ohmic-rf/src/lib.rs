@@ -12,6 +12,7 @@ pub mod shooting;
 mod sources;
 pub mod spectrum;
 mod tables;
+mod tuner;
 
 use ohmic_base::{SimError, SimResult};
 use ohmic_device::{AnalysisSpec, Circuit};
@@ -30,16 +31,19 @@ pub const fn handles(spec: &AnalysisSpec) -> bool {
         AnalysisSpec::PeriodicSteadyState(_)
             | AnalysisSpec::HarmonicBalance(_)
             | AnalysisSpec::PeriodicNoise(_)
+            | AnalysisSpec::ToneNoise(_)
+            | AnalysisSpec::LoadPull(_)
     )
 }
 
-/// Runs `.pss`, `.hb` or `.pnoise` and writes its tables to `run.sink`.
+/// Runs `.pss`, `.hb`, `.pnoise` or `.loadpull` and writes its tables to `run.sink`.
 ///
 /// `.pss` makes `pss`, the waveforms over one period, `pssfreq`, their
 /// harmonics, and `pssinfo`, their accuracy and stability. `.hb` makes `hb`, the
 /// harmonics or products, for one tone `hbtime`, the waveforms, and `hberror`,
 /// the estimated errors. `.pnoise` makes `pnoise`, the densities by frequency,
-/// and `pnoiseinfo`, single values. Nothing is written before the solution is known, so
+/// and `pnoiseinfo`, single values. `.loadpull` makes `loadpull`, the results by
+/// impedance, and `loadpullinfo`, the best of them. Nothing is written before the solution is known, so
 /// an analysis that fails leaves no table behind. The circuit is not changed.
 pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
     match spec {
@@ -69,6 +73,8 @@ pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResu
             tables::errors(circuit, frequency, accuracy.as_ref(), run)
         }
         AnalysisSpec::PeriodicNoise(request) => noise::run(circuit, request, run),
+        AnalysisSpec::ToneNoise(request) => balance::noise::run(circuit, request, run),
+        AnalysisSpec::LoadPull(request) => balance::pull::run(circuit, request, run),
         other => {
             Err(SimError::Request(format!("`.{}` is not an analysis of a period", other.name())))
         }

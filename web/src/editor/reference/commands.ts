@@ -85,9 +85,15 @@ const ANALYSES: Row[] = [
   ],
   [
     "pnoise",
-    ".pnoise v(out[,ref]) [V1] dec|oct|lin points start stop fund= [settle=] [points=] [iterations=] [tolerance=] [harmonic=] [input=] [osc=node] [uic]",
-    "Noise around a periodic steady state, folded from all harmonics, or the phase noise of an oscillator with osc.",
+    ".pnoise v(out[,ref]) [V1] dec|oct|lin points start stop fund= [settle=] [points=] [iterations=] [tolerance=] [harmonic=] [input=] [osc=node] [uic]  or, for two tones, fund= f2= harmonics= [harmonics2=] [order=] [points=] [iterations=] [harmonic=] [harmonic2=] [input=] [input2=]",
+    "Noise around a periodic steady state, folded from all harmonics or from the products of two tones, or the phase noise of an oscillator with osc.",
     ".pnoise v(${out}) dec ${10} ${1k} ${1meg} fund=${1meg}",
+  ],
+  [
+    "loadpull",
+    ".loadpull load [source] polar|rect points start stop points start stop fund= [pull=load|source] [harmonics=] [points=] [iterations=] [gamma2=(mag,deg)] [gammah=(mag,deg)] [other=(mag,deg)] [supply=(source,...)] [search=]",
+    "Output power, gain and efficiency by the reflection coefficient at a port with portnum, and the best impedances.",
+    ".loadpull ${V2} ${V1} polar 10 0 0.9 24 0 345 fund=${1g}",
   ],
   [
     "step",

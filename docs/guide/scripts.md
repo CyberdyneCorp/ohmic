@@ -49,7 +49,7 @@ When results go to standard output as data, the text of the script goes to stand
 
 | Subject | Commands |
 | --- | --- |
-| Analyses | `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens`, `pz`, `sp`, `disto`, `pss`, `hb`, `pnoise` with the arguments of the dot statement; `run` |
+| Analyses | `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens`, `pz`, `sp`, `disto`, `pss`, `hb`, `pnoise`, `loadpull` with the arguments of the dot statement; `run` |
 | Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter t1 z0 = 60`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `altermod r2 r = 2k` (the model of a device; the level and a parameter without effect on the model are errors), `alterparam x = 2` and `alterparam sub x = 2` for a parameter of a subcircuit (need `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing` |
 | Several circuits | `source file` and `circbyline line` add one, `setcirc` lists them and `setcirc 2` chooses one, `remcirc` removes the current one, `mc_source` builds it once more |
 | Blocks | `if` `else` `end`, `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue`, `label name`, `goto name` |
@@ -121,7 +121,7 @@ refer to the current plot, which is the newest one unless `setplot` chooses anot
 After `pss` and `hb`, which make several plots, the current one is that with the harmonics. For `pss`, the waveforms are in the
 plot before it and the [quality](analyses.md#shooting) in the one after it: `pss1`, `pss2` and `pss3`. For `hb`, the waveforms
 (only for one tone) and the errors follow. `pnoise` leaves the plot with the densities, and that with its
-[single values](analyses.md#noise-around-a-steady-state) follows.
+[single values](analyses.md#noise-around-a-steady-state) follows. `loadpull` leaves that with the points, and the best ones follow.
 `tran1.v(out)` names a vector in any plot. The plot `const` keeps values such as `pi` across analyses:
 `let const.best = 3`. `.csparam name = value` in the netlist puts a value there.
 

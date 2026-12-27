@@ -1,0 +1,29 @@
+Load-pull of a bipolar amplifier
+* A tuner at the output shows the transistor 121 impedances at 1 GHz. For each one
+* harmonic balance finds the output power, the gain, the efficiency and the
+* currents. All harmonics are shorted.
+*
+* Expected: 0.4 W with a load of 25 + j 4 ohms, but the best efficiency, 53 %, needs
+* 30 ohms. The table `loadpull` has one row for each load.
+*
+* Try: ohmic run examples/periodic/load_pull.cir
+*      ohmic run examples/periodic/load_pull.cir -o pull.csv
+* Lines of equal `pout` over `re` and `im` are the contours on the Smith chart.
+
+V1 in 0 portnum 1 z0 50 pwr 20m freq 1g
+Cin in x 100p
+Lb x bias 100n
+Vbb bias 0 0.78
+Rb x b 5
+Q1 c b 0 power
+.model power npn(is=5e-16 bf=120 vaf=60 rb=3 rc=1 re=0.3 cje=1.5p cjc=0.6p
++ tf=8p itf=0.3 xtf=2 ikf=0.3 tr=20p)
+Lc vcc c 100n
+Vcc vcc 0 5
+Cout c out 100p
+V2 out 0 portnum 2 z0 50
+
+.loadpull V2 V1 rect 11 -0.8 0.2 11 -0.5 0.5 fund=1g harmonics=28 gammah=(1,180)
+.meas loadpullinfo power find pout_max
+.meas loadpullinfo resistance find pout_r
+.end

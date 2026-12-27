@@ -3,6 +3,7 @@
 mod analysis;
 mod output;
 mod periodic;
+mod pull;
 mod settings;
 mod small_signal;
 mod step;
@@ -61,7 +62,7 @@ const LISTING: [&str; 4] = ["protect", "prot", "unprotect", "unprot"];
 /// The analyses that a `.meas` can name.
 const MEASURED: [&str; 9] = ["op", "dc", "ac", "tran", "noise", "tf", "sens", "pz", "sp"];
 /// Those with several tables, whose names begin alike, such as `pssinfo`.
-const MEASURED_TABLES: [&str; 4] = ["disto", "pss", "hb", "pnoise"];
+const MEASURED_TABLES: [&str; 5] = ["disto", "pss", "hb", "pnoise", "loadpull"];
 
 /// Whether a `.meas` can start with this word, and its name comes second.
 pub(crate) fn is_measured(word: &str) -> bool {
@@ -82,7 +83,7 @@ impl Elaborator {
             "options" | "option" | "opt" | "temp" | "global" if is_main => return,
             "op" | "dc" | "tran" | "ac" | "noise" | "meas" | "measure" | "save" | "print"
             | "plot" | "four" | "step" | "title" => {}
-            "tf" | "sens" | "pz" | "sp" | "disto" | "pss" | "hb" | "pnoise" => {}
+            "tf" | "sens" | "pz" | "sp" | "disto" | "pss" | "hb" | "pnoise" | "loadpull" => {}
             "options" | "option" | "opt" | "temp" | "global" => {}
             "data" if self.scopes.dialect == Dialect::Hspice => {}
             _ if UNSUPPORTED.contains(&name) => {
@@ -116,7 +117,7 @@ impl Elaborator {
                 "ic" | "nodeset" => self.initial_voltages(scope, &command),
                 "op" | "dc" | "tran" | "ac" | "noise" => self.analysis(scope, &command),
                 "tf" | "sens" | "pz" | "sp" | "disto" => self.small_signal(scope, &command),
-                "pss" | "hb" | "pnoise" => self.periodic(scope, &command),
+                "pss" | "hb" | "pnoise" | "loadpull" => self.periodic(scope, &command),
                 "step" => self.step(scope, &command),
                 "data" => Some(()),
                 "four" => self.fourier(scope, &command),

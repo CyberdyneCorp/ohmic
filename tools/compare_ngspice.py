@@ -236,6 +236,8 @@ def run_deck(source, ohmic, ngspice, folder):
         return source.name, *steady_error(source, settled, ohmic, ngspice, tempfile.mkdtemp(dir=folder))
     if any(line.lower().startswith(".pnoise") for line in lines):
         return source.name, None, "ngspice has no `.pnoise`"
+    if any(line.lower().startswith(".loadpull") for line in lines):
+        return source.name, None, "ngspice has no `.loadpull`"
     if any(line.lower().split()[:1] in (["pss"], ["hb"]) for line in lines):
         return source.name, None, "the script needs `pss`, which ngspice lacks"
     requests = (".op", ".dc", ".ac", ".tran", ".noise", ".tf", ".sens", ".pz", ".sp", ".disto")
