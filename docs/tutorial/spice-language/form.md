@@ -70,12 +70,12 @@ A number may have a fraction, an exponent, and a letter that scales it:
 
 | Letter | Factor | | Letter | Factor |
 | --- | --- | --- | --- | --- |
-| `t` | 10¹² | | `m` | 10⁻³ |
-| `g` | 10⁹ | | `u` | 10⁻⁶ |
-| `meg` | 10⁶ | | `n` | 10⁻⁹ |
-| `k` | 10³ | | `p` | 10⁻¹² |
-| `mil` | 25.4 · 10⁻⁶ | | `f` | 10⁻¹⁵ |
-| | | | `a` | 10⁻¹⁸ |
+| `t` | 10¹² | | `u` | 10⁻⁶ |
+| `g` | 10⁹ | | `n` | 10⁻⁹ |
+| `meg` | 10⁶ | | `p` | 10⁻¹² |
+| `k` | 10³ | | `f` | 10⁻¹⁵ |
+| `m` | 10⁻³ | | `a` | 10⁻¹⁸ |
+| `mil` | 25.4 · 10⁻⁶ | | | |
 
 `mil` is a thousandth of an inch, in metres. What stands behind the letter is a unit for the reader and is ignored:
 `10uF` is `10u`. This makes four traps:

@@ -31,7 +31,7 @@ corner, 17.3 kHz<!-- = octave -->.
 
 What you can calculate with:
 
-| | |
+| Kind | You can write |
 | --- | --- |
 | Operators | `+ - * /`, and `**` or `^` for a power |
 | Comparisons | `< <= > >= == !=`, `&&` for "and", `\|\|` for "or" |

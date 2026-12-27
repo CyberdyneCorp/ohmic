@@ -30,7 +30,7 @@ ohmic serve
 | Read | For |
 | --- | --- |
 | [Documentation as a web page](https://cyberdynecorp.github.io/ohmic/docs/) | Everything below, with circuits that run and a search |
-| [Tutorial](docs/tutorial/README.md) | Learning SPICE from the beginning |
+| [Tutorial](docs/tutorial/README.md) | Three courses: circuits with SPICE from the beginning, the SPICE language, and Verilog-A |
 | [Library](docs/library/README.md) | Simulating from your own program |
 | [Python](docs/library/python.md) | Netlists in, NumPy arrays out. The package is built from source |
 | [User guide](docs/guide/README.md) | Netlists, analyses, command line, terminal interface |

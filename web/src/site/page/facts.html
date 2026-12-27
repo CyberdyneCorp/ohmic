@@ -51,10 +51,10 @@
     <ol class="layers" reversed start="7">
       <li><b>Front ends</b><span><code>cli</code> <code>tui</code> <code>server</code> <code>wasm</code> <code>gpu</code></span></li>
       <li><b>Library</b><span><code>session</code> load, run, sweep, alter <code>control</code> scripts</span></li>
-      <li><b>Measurements</b><span><code>measure</code> .meas, Fourier, vector maths</span></li>
+      <li><b>Measurements</b><span><code>measure</code> .meas, Fourier, vector maths <code>rf</code> periodic steady states</span></li>
       <li><b>Engine</b><span><code>engine</code> Newton, integration, analyses</span></li>
-      <li><b>Circuit</b><span><code>circuit</code> parameters, subcircuits <code>veriloga</code> models in Verilog-A</span></li>
-      <li><b>Devices</b><span><code>models</code> built-in devices <code>event</code> digital parts</span></li>
+      <li><b>Circuit</b><span><code>circuit</code> parameters, subcircuits <code>veriloga</code> models in Verilog-A <code>verilog</code> digital modules</span></li>
+      <li><b>Devices</b><span><code>models</code> built-in devices <code>bsim</code> BSIM3 and BSIM4 <code>event</code> digital parts</span></li>
       <li><b>Tools</b><span><code>syntax</code> parser <code>linalg</code> sparse LU <code>results</code> tables, files <code>device</code> the device trait</span></li>
       <li><b>Base</b><span><code>base</code> identifiers, messages, numbers</span></li>
     </ol>
@@ -79,6 +79,7 @@
     <li data-state="part"><b>RF</b><span class="state">In part</span><p>S-parameters, Touchstone files, periodic steady state by shooting and harmonic balance, the noise around it, and load-pull. Oscillators with a second tone are missing.</p></li>
     <li data-state="part"><b>Scripts</b><span class="state">In part</span><p>The command language of ngspice with <code>.tf .sens .pz .disto</code>. Netlists of HSPICE, PSpice and LTspice load where Ohmic has what they ask for.</p></li>
     <li data-state="part"><b>Mixed signal</b><span class="state">In part</span><p>The event engine, bridges, common digital models, 79 of the 81 code models of XSPICE with its microstrip lines, the gates, flip-flops, memories, converters, stimuli and interfaces of PSpice, and digital modules in Verilog. The two code models that start other programs are left out.</p></li>
+    <li data-state="part"><b>Verilog-AMS</b><span class="state">In part</span><p>Digital modules in Verilog and analog modules in Verilog-A, with events and waveforms, run side by side in one netlist, also in this page. Signals go to value change dumps, and buses to the oscilloscope. Modules with both kinds of statements, connect modules and <code>wreal</code> are missing.</p></li>
     <li data-state="open"><b>The full list of ngspice</b><span class="state">Later</span><p>C interface, the remaining models.</p></li>
   </ol>
   <p><a href="docs/plan/">Plan and roadmap</a></p>
@@ -98,6 +99,8 @@ ohmic run examples/rc_step.cir
 ohmic tui</code></pre>
     <nav class="install-links" aria-label="Documentation">
       <a href="docs/tutorial/">Learn SPICE</a>
+      <a href="docs/tutorial/spice-language/form/">The SPICE language</a>
+      <a href="docs/tutorial/verilog-ams/first-module/">Learn Verilog-A</a>
       <a href="docs/guide/getting-started/">Getting started</a>
       <a href="docs/guide/">User guide</a>
       <a href="docs/reference/">Reference</a>

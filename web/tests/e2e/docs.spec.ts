@@ -88,7 +88,8 @@ test("a file beside a netlist can be changed, and goes along to the simulator", 
   await circuit(page).getByRole("link", { name: "Open in the simulator" }).click();
   await expect(status(page)).toHaveText("Finished");
   await show(page, "Netlist");
-  await expect(page.getByText("resistor.va").first()).toBeVisible();
+  await page.getByRole("tab", { name: "resistor.va" }).click();
+  expect(await netlist(page)).toContain("V(p, n) / (2 * r)");
   check();
 });
 
@@ -139,6 +140,7 @@ test("every circuit of the tutorial runs, and those made to fail say why", async
   const failed: string[] = [];
   for (const address of lessons) {
     await page.goto(address);
+    for (const answer of await page.locator("article details > summary").all()) await answer.click();
     for (const [index, figure] of (await page.locator("[data-circuit]").all()).entries()) {
       await button(page, "Run", index).click();
       await expect(button(page, "Run", index)).toBeVisible({ timeout: 30_000 });
