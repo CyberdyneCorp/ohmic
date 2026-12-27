@@ -132,6 +132,13 @@ ohmic run examples/sar_converter.cir -o sar.vcd --analog --bus both=above,sample
 A module can write its own file with [`$dumpvars`](verilog.md#files-with-the-signals-of-a-module), and a script with
 [`eprvcd`](scripts.md#commands). [`d_source`](mixed-signal.md#digital-models) plays such a file into another circuit.
 
+### Who may write files
+
+`-o` writes one file with the name that you give. A netlist can write others: a script with `write`, `wrdata`, `eprvcd`,
+`print > file` and the like, and a Verilog module with `$dumpfile`. They may name any path that you may write to, but never a file of the netlist.
+`ohmic run --no-script` allows neither, so that a netlist that you do not trust writes nothing. `ohmic sweep` runs no scripts, but the
+first point writes the files of its modules. Reading is not restricted: `.include`, `.lib` and `.hdl` find every file that you may read.
+
 ## Exit codes
 
 | Code | Meaning |

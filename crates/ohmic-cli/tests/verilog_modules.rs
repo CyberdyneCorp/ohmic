@@ -96,6 +96,28 @@ fn a_module_writes_a_value_change_dump() {
     assert_eq!(std::fs::read_to_string(written("verilog_dump", "counter.vcd")).unwrap(), text);
 }
 
+/// `--no-script` promises that a netlist writes nothing.
+#[test]
+fn without_scripts_a_netlist_writes_no_file() {
+    let [module, deck] = dumping("counter.vcd");
+    let script =
+        deck.replace(".end", ".control\nrun\nwrite all.raw\necho x > note.txt\n.endc\n.end");
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("verilog_no_files");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("counter.v"), &module).unwrap();
+    std::fs::write(folder.join("deck.cir"), script).unwrap();
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_ohmic"));
+    let output = command.current_dir(&folder).args(["run", "--no-script", "deck.cir"]).output();
+    let output = output.unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains("the file `counter.vcd` is not written: no files are"), "{stderr}");
+    let files = std::fs::read_dir(&folder).unwrap().map(|entry| entry.unwrap().file_name());
+    let mut files: Vec<_> = files.collect();
+    files.sort();
+    assert_eq!(files, ["counter.v", "deck.cir"]);
+}
+
 #[test]
 fn a_module_cannot_overwrite_the_netlist() {
     for (folder, file) in [("verilog_dump_deck", "deck.cir"), ("verilog_dump_own", "./counter.v")] {
