@@ -6,10 +6,10 @@ use std::fmt::Write as _;
 use std::io::Write;
 
 use ohmic_base::vcd::{self, Declaration, Kind, Tick};
-use ohmic_base::{SimError, SimResult};
+use ohmic_base::{BusSpec, SimError, SimResult};
 
 use crate::states::analog;
-use crate::{Bus, Quantity, States, Table, TableInfo};
+use crate::{Bus, Quantity, Signal, States, Table, TableInfo};
 
 /// The scope of signals that are in no subcircuit.
 const TOP: &str = "circuit";
@@ -30,6 +30,32 @@ pub struct VcdOptions {
     /// the finest that can count to the end, a femtosecond for up to 2.5 hours, and no change is
     /// lost: a second one of the same bit in one tick moves to the next.
     pub tick: Option<Tick>,
+}
+
+impl VcdOptions {
+    /// Shows the vectors of the circuit, the buses that a user writes as [`Bus::parse`] reads
+    /// them, and the named analog signals, all of them for the name `all`.
+    pub fn choose(
+        info: &TableInfo,
+        circuit: &[BusSpec],
+        buses: &[&str],
+        signals: &[String],
+    ) -> Result<Self, String> {
+        let mut chosen = Bus::known(circuit, info);
+        for text in buses {
+            chosen.push(Bus::parse(text, info)?);
+        }
+        let analog = if signals.iter().any(|name| name.eq_ignore_ascii_case("all")) {
+            analog_columns(info)
+        } else {
+            let column = |name: &String| {
+                let message = || format!("`{name}` is not one signal of a value change dump");
+                Signal::resolve(info, name)?.as_column().ok_or_else(message)
+            };
+            signals.iter().map(column).collect::<Result<_, _>>()?
+        };
+        Ok(Self { buses: chosen, analog, ..Self::default() })
+    }
 }
 
 /// The columns of a table that are neither digital nor the time.

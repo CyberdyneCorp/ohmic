@@ -1,13 +1,17 @@
 //! The class `Table`: signals of one analysis as arrays.
 
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::Write;
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use numpy::{Complex64, PyArray1, PyArrayMethods, PyReadonlyArray1};
-use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_base::{BusSpec, CancelToken, SimError, SimResult};
 use ohmic_device::{AnalysisSpec, DcSweep};
-use ohmic_results::{Part, Signal, TableInfo};
+use ohmic_results::{Bus, Openings, Part, Signal, TableInfo, VcdOptions, VcdWriter};
 use ohmic_session::{RowReader, Session, Variation};
-use pyo3::exceptions::PyKeyError;
+use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyIterator;
 
@@ -67,6 +71,9 @@ pub(crate) struct Table {
     complete: bool,
     origin: Option<Arc<Origin>>,
     sweeps: Vec<DcSweep>,
+    /// The vectors at the pins of Verilog modules.
+    vectors: Arc<[BusSpec]>,
+    openings: Openings,
 }
 
 #[pymethods]
@@ -96,6 +103,64 @@ impl Table {
             Err(_) if self.has_device_value(py, signal)? => Ok(""),
             Err(message) => Err(PyKeyError::new_err(message)),
         }
+    }
+
+    /// The vectors at the pins of Verilog modules, such as 'n1.q', each with the names of its bits.
+    /// The highest bit comes first.
+    #[getter]
+    fn buses(&self) -> BTreeMap<String, Vec<&str>> {
+        let name = |column: &usize| self.info.variables[*column].name.as_str();
+        let buses = Bus::known(&self.vectors, &self.info).into_iter();
+        buses.map(|bus| (bus.name, bus.columns.iter().map(name).collect())).collect()
+    }
+
+    /// Write the digital signals of a transient analysis to a value change dump (VCD), which programs
+    /// such as GTKWave show.
+    ///
+    /// Every change is at its own time, and the vectors of Verilog modules are vectors. signals names
+    /// analog ones to add, or 'all'. buses shows bits as one signal: 'd[7:0]', or 'sum=c,s1,s0' with
+    /// the highest bit first. Analog nodes count as 1 above the middle of their range, or above the
+    /// voltage after '@', as in 'd[7:0]@1.2'.
+    #[pyo3(signature = (path, *, signals = Vec::new(), buses = Vec::new()))]
+    fn write_vcd(
+        &self,
+        py: Python<'_>,
+        path: PathBuf,
+        signals: Vec<String>,
+        buses: Vec<String>,
+    ) -> PyResult<()> {
+        let buses: Vec<&str> = buses.iter().map(String::as_str).collect();
+        let options = VcdOptions::choose(&self.info, &self.vectors, &buses, &signals);
+        let options = options.map_err(PyValueError::new_err)?;
+        let columns = match &self.columns {
+            Columns::Real(columns) => {
+                let columns = readable(py, columns)?;
+                slices(&columns)?.into_iter().map(<[f64]>::to_vec).collect()
+            }
+            // The writer refuses these.
+            Columns::Complex(_) => Vec::new(),
+        };
+        let table = ohmic_results::Table {
+            info: self.info.clone(),
+            columns,
+            complete: self.complete,
+            openings: self.openings.clone(),
+        };
+        let cancel = CancelToken::default();
+        let write = || {
+            // Nothing is overwritten by a request that makes no sense.
+            let mut writer = VcdWriter::new(&table, &options)?;
+            let mut file = File::create(&path)?;
+            while let Some(piece) = writer.next_piece(&table) {
+                cancel.check()?;
+                file.write_all(piece.as_bytes())?;
+            }
+            Ok(())
+        };
+        task::run(py, &cancel, write)?.map_err(|error| match error {
+            SimError::Io(error) => error.into(),
+            other => refused(&other),
+        })
     }
 
     fn __getitem__(&self, py: Python<'_>, signal: &str) -> PyResult<Py<PyAny>> {
@@ -133,9 +198,10 @@ impl Table {
         table: ohmic_results::Table,
         spec: &AnalysisSpec,
         origin: Option<Arc<Origin>>,
+        vectors: Arc<[BusSpec]>,
     ) -> PyResult<Self> {
         let rows = table.rows();
-        let ohmic_results::Table { info, columns, complete } = table;
+        let ohmic_results::Table { info, columns, complete, openings } = table;
         let columns = if info.complex {
             let pairs = |column: Vec<f64>| {
                 column.as_chunks().0.iter().map(|&[re, im]| Complex64::new(re, im)).collect()
@@ -163,7 +229,7 @@ impl Table {
         };
         let has_devices = matches!(info.analysis, "op" | "dc" | "tran");
         let origin = origin.filter(|_| has_devices);
-        Ok(Self { info, columns, scale, rows, complete, origin, sweeps })
+        Ok(Self { info, columns, scale, rows, complete, origin, sweeps, vectors, openings })
     }
 
     /// Whether the results have a column or a combination of columns with this name.

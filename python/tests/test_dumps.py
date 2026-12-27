@@ -1,0 +1,55 @@
+"""Value change dumps."""
+
+from pathlib import Path
+
+import pytest
+
+import ohmic
+
+MODULE = """`timescale 1ns/1ps
+module count(input clk, output reg [1:0] q);
+  initial q = 0;
+  always @(posedge clk) q <= #1 q + 1;
+endmodule
+"""
+COUNTER = """A counter
+.hdl count.v
+Vc clk 0 pulse(0 5 5n 1p 1p 5n 10n)
+R1 q0 0 1k
+N1 clk [q1 q0] count
+"""
+
+
+@pytest.fixture
+def table(tmp_path: Path) -> ohmic.Table:
+    (tmp_path / "count.v").write_text(MODULE)
+    result = ohmic.Circuit(COUNTER, path=tmp_path / "count.cir").tran("1n", "40n")
+    return result.tables["tran"]
+
+
+def test_a_file_has_the_vectors_of_modules(table: ohmic.Table, tmp_path: Path) -> None:
+    assert table.buses == {"n1.q": ["v(q1)", "v(q0$dtoa)"]}
+    path = tmp_path / "count.vcd"
+    table.write_vcd(path)
+    lines = path.read_text().splitlines()
+    assert "$var wire 2 ! q [1:0] $end" in lines
+    values = [line[:-2] for line in lines if line.endswith(" !")]
+    assert values == ["b0", "b1", "b10", "b11", "b0"]
+    assert "$var real" not in path.read_text()
+
+    table.write_vcd(path, signals=["v(q0)"], buses=["both=clk,q1@2"])
+    text = path.read_text()
+    assert " q0 $end" in text
+    assert " both [1:0] $end" in text
+
+
+def test_mistakes_write_nothing(table: ohmic.Table, tmp_path: Path, rc: ohmic.Circuit) -> None:
+    path = tmp_path / "kept.vcd"
+    path.write_text("kept")
+    with pytest.raises(ValueError, match="no nodes `x1` to `x0`"):
+        table.write_vcd(path, buses=["x[1:0]"])
+    with pytest.raises(ValueError, match="waveforms over time"):
+        rc.ac("dec", 5, 1, 10).tables["ac"].write_vcd(path)
+    assert path.read_text() == "kept"
+    with pytest.raises(FileNotFoundError):
+        table.write_vcd(tmp_path / "nowhere" / "x.vcd")

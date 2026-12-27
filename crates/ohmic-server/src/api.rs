@@ -15,7 +15,7 @@ use axum::routing::{MethodRouter, get, post};
 use axum::{Json, Router, middleware};
 use futures_util::{Stream, stream};
 use ohmic_base::{BusSpec, CancelToken};
-use ohmic_results::{Bus, Signal, TableInfo, VcdOptions, analog_columns};
+use ohmic_results::{Bus, TableInfo, VcdOptions};
 use ohmic_session::{Fourier, FourierOutcome, Harmonic, Measurement};
 use serde::{Deserialize, Serialize};
 
@@ -363,28 +363,12 @@ impl TableQuery {
         if self.from.is_some() || self.to.is_some() || self.points.is_some() {
             return Err("`from`, `to` and `points` do not work with `format=vcd`".to_owned());
         }
-        let mut buses = Bus::known(known, info);
-        let asked: Vec<&str> = self.bus.iter().flat_map(|list| list.split(';')).collect();
-        if asked.len() > MOST_BUSES {
+        let buses: Vec<&str> = self.bus.iter().flat_map(|list| list.split(';')).collect();
+        if buses.len() > MOST_BUSES {
             return Err(format!("`bus` can have {MOST_BUSES} buses"));
         }
-        for text in asked {
-            buses.push(Bus::parse(text, info)?);
-        }
-        let names = self.signals.as_deref().map(split_names).unwrap_or_default();
-        let analog = if names.iter().any(|name| name.eq_ignore_ascii_case("all")) {
-            analog_columns(info)
-        } else {
-            let column = |signal: Signal| {
-                let name = &signal.variable.name;
-                signal.as_column().ok_or_else(|| {
-                    format!("`{name}` is not one signal, and `format=vcd` takes no others")
-                })
-            };
-            let signals = names.iter().map(|name| Signal::resolve(info, name).and_then(column));
-            signals.collect::<Result<_, _>>()?
-        };
-        Ok(VcdOptions { buses, analog, ..VcdOptions::default() })
+        let signals = self.signals.as_deref().map(split_names).unwrap_or_default();
+        VcdOptions::choose(info, known, &buses, &signals)
     }
 }
 
