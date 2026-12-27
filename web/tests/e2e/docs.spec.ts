@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { expectGoodPage, netlist, open, show, status } from "./helpers";
+import { expectGoodPage, netlist, open, run, show, status } from "./helpers";
 
 const circuit = (page: Page, index = 0) => page.locator("[data-circuit]").nth(index);
 const button = (page: Page, name: string, index = 0) => circuit(page, index).getByRole("button", { name });
@@ -69,6 +69,37 @@ test("a circuit opens in the simulator, as written and as changed", async ({ pag
   await expect(status(page)).toHaveText("Finished");
   await show(page, "Netlist");
   expect(await netlist(page)).toContain("R1 a 0 7k");
+});
+
+/** Digits that do not compress, so that no address can hold them. */
+const LONG = `Long\n${Array.from({ length: 1500 }, (_, i) => `* ${Math.sin(i)}`).join("\n")}\nV1 a 0 1\nR1 a 0 7k\n.op`;
+
+test("a circuit too long for an address opens too", async ({ page }) => {
+  const check = await open(page, "docs/");
+  await button(page, "Change").click();
+  await circuit(page).getByRole("textbox").fill(LONG);
+  await circuit(page).getByRole("link", { name: "Open in the simulator" }).click();
+  await expect(page.locator(".tools-notice")).toContainText("came from the documentation");
+  await show(page, "Netlist");
+  await expect(page.locator(".cm-line").first()).toHaveText("Long");
+  await run(page);
+  await expect(status(page)).toHaveText("Finished");
+  expect(await page.evaluate(() => localStorage.getItem("ohmic.handed-over"))).toBeNull();
+  check();
+});
+
+test("a circuit that cannot be opened says why", async ({ page }) => {
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error("full");
+    };
+  });
+  await open(page, "docs/");
+  await button(page, "Change").click();
+  await circuit(page).getByRole("textbox").fill(LONG);
+  await circuit(page).getByRole("link", { name: "Open in the simulator" }).click();
+  await expect(circuit(page).getByRole("status")).toContainText("too long for a link");
+  await expectGoodPage(page);
 });
 
 test("every circuit of the tutorial runs, and those made to fail say why", async ({ page, isMobile }) => {

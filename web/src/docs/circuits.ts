@@ -1,6 +1,8 @@
 /** Adds buttons to the netlists of a page. The simulator loads when one of them runs for the first time. */
 
+import type { Circuit as Content } from "../contracts";
 import { h } from "../dom";
+import { simulatorAddress } from "../site/router";
 import type { Bench } from "./bench";
 
 let loading: Promise<Bench> | null = null;
@@ -26,6 +28,7 @@ class Circuit {
   readonly #original: { text: string; address: string };
   readonly #run = h("button", { class: "button button-run", type: "button" }, "Run");
   readonly #edit = h("button", { class: "button", type: "button" }, "Change");
+  readonly #note = h("p", { class: "circuit-note", role: "status" });
   readonly #result = h("div", { class: "circuit-result", role: "group", "aria-label": "Result", hidden: true });
   #field: HTMLTextAreaElement | null = null;
   #isRunning = false;
@@ -36,6 +39,7 @@ class Circuit {
     this.#link = figure.querySelector("a") as HTMLAnchorElement;
     this.#original = { text: this.#deck.textContent ?? "", address: this.#link.href };
     this.#link.before(this.#run, this.#edit);
+    this.#link.after(this.#note);
     figure.append(this.#result);
     this.#run.addEventListener("click", () => void this.#runOrStop());
     this.#edit.addEventListener("click", () => this.#editOrRestore());
@@ -97,13 +101,27 @@ class Circuit {
 
   /** The address holds the netlist as written, so a changed one needs its own. */
   async #open(event: MouseEvent): Promise<void> {
+    this.#note.textContent = "";
     if (this.#text.trimEnd() === this.#original.text.trimEnd()) {
       this.#link.href = this.#original.address;
       return;
     }
     event.preventDefault();
-    const { packCircuit } = await import("../site/simulator/link");
-    const circuit = await packCircuit({ kind: "netlist", netlist: { text: `${this.#text}\n`, files: {} } });
-    if (circuit) location.href = `${import.meta.env.BASE_URL}#/simulator?circuit=${circuit}`;
+    const [{ HANDED_OVER, packCircuit }, { save }] = await Promise.all([
+      import("../site/simulator/link"),
+      import("../site/simulator/store"),
+    ]);
+    const circuit: Content = { kind: "netlist", netlist: { text: `${this.#text}\n`, files: {} } };
+    const packed = await packCircuit(circuit);
+    if (packed) return this.#follow({ circuit: packed });
+    // Too long for an address. The simulator is on the same server, so it sees what the browser keeps for this page.
+    if (save(HANDED_OVER, circuit)) return this.#follow({ [HANDED_OVER]: "" });
+    this.#note.textContent =
+      "This netlist is too long for a link, and the browser did not keep it for the simulator. " +
+      "Copy it into the netlist editor there.";
+  }
+
+  #follow(options: Record<string, string>): void {
+    location.href = import.meta.env.BASE_URL + simulatorAddress(options);
   }
 }

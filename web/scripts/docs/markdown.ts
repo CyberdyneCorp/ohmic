@@ -2,7 +2,7 @@
 
 import { Marked, type Token, type Tokens } from "marked";
 import { slugger } from "../../src/docs/slug.ts";
-import { encodeCircuit } from "../../src/site/simulator/link.ts";
+import { packCircuit } from "../../src/site/simulator/link.ts";
 import { escape } from "../html.ts";
 import { BASE } from "./address.ts";
 import { codeHtml, isShell, netlistHtml } from "./highlight.ts";
@@ -86,7 +86,8 @@ async function circuitHtml(text: string): Promise<string> {
   const title = escape(text.split("\n", 1)[0] ?? "");
   const netlist = `<pre class="deck" tabindex="0" aria-label="Netlist: ${title}"><code>${netlistHtml(text, true)}</code></pre>`;
   if (!runsHere(text)) return `<figure class="circuit">${netlist}<div class="circuit-bar">${NO_SCRIPTS}</div></figure>`;
-  const circuit = await encodeCircuit({ kind: "netlist", netlist: { text: `${text}\n`, files: {} } });
+  const circuit = await packCircuit({ kind: "netlist", netlist: { text: `${text}\n`, files: {} } });
+  if (circuit === null) throw new Error(`this netlist is too long for a link: ${title}`);
   const link = `<a class="button" href="${BASE}#/simulator?circuit=${circuit}">Open in the simulator</a>`;
   return `<figure class="circuit" data-circuit>${netlist}<div class="circuit-bar">${link}</div></figure>`;
 }

@@ -98,7 +98,8 @@ the last frequency, and the pointer names the frequency of the nearest point.
 ## Learning and looking up
 
 The [documentation](../index.md) is part of the page. Its netlists have a button **Run** that shows the result below them, and
-one that opens them here. In the netlist editor, **Read more** beside a word leads to its page.
+one that opens them here, also after you changed them. A changed netlist that is too long for an address goes through the storage of
+the browser instead; if that is full or forbidden, the page says so. In the netlist editor, **Read more** beside a word leads to its page.
 
 ## Links and storage
 
