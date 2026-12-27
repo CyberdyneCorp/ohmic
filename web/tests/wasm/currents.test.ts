@@ -152,6 +152,10 @@ test("every kind of part was measured", () => {
 /** Transmission lines and code models, whose currents the simulator does not tell. */
 const SILENT = /^[aoptuy]/i;
 
+/** Whether an element is a digital module in Verilog, with bridges like those of `A` and `U`. */
+const hasModule = (line: string, text: string): boolean =>
+  /^n/i.test(line) && /^\.hdl\s+"?[^\s"]+\.v"?\s*$/im.test(text);
+
 /** Whether an instance contains such a part, by the last word of its line. */
 function isSilentInside(instance: string, text: string): boolean {
   const lines = text.split("\n").map((line) => line.toLowerCase());
@@ -170,13 +174,17 @@ function isSilentInside(instance: string, text: string): boolean {
       0,
       body.findIndex((line) => line.startsWith(".ends")),
     )
-    .some((line) => SILENT.test(line));
+    .some((line) => SILENT.test(line) || hasModule(line, text));
 }
 
 /** What makes a `W` a line of HSPICE and not a switch. */
 const MATRICES = /\b(rlgcmodel|rlgcfile|umodel)\s*=/i;
-const isSilent = ({ name, values }: SchematicDocument["components"][number]) =>
+const isSilent = (
+  { name, values }: SchematicDocument["components"][number],
+  text: string,
+) =>
   SILENT.test(name) ||
+  hasModule(name, text) ||
   (/^w/i.test(name) && MATRICES.test(Object.values(values).join(" ")));
 const PAGE_DECKS = EXAMPLES.flatMap(([, entries]) =>
   entries.map(({ path, netlist }) => [path, netlist] as const),
@@ -202,7 +210,7 @@ test.each(PAGE_DECKS)(
       circuit.names.get(net) === "0" ||
       net.pins.some(
         ({ component }) =>
-          isSilent(component) || isSilentInside(component.name, text),
+          isSilent(component, text) || isSilentInside(component.name, text),
       );
     expect(
       open
