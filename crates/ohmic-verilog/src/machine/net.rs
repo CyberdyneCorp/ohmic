@@ -1,5 +1,7 @@
 //! Continuous assignments, nets with their drivers, and pins.
 
+use std::ops::Range;
+
 use super::{Event, Input, Output, State};
 use ohmic_veriloga::Place;
 
@@ -108,9 +110,13 @@ impl State {
         let net = design.signal(driver.net);
         if net.net == Some(NetKind::Real) {
             if !self.store.write(design.signal(own), 0, bits).is_empty() {
-                self.work += net.rivals.len() as u64;
-                let bits = self.taken_turns(design, driver.net).0;
-                self.write(design, driver.net, 0, &bits);
+                let numbers = driver.start..driver.start + driver.width;
+                self.work += net.rivals.len() as u64 * u64::from(driver.width / LIMB);
+                let (bits, second) = self.taken_turns(design, driver.net, numbers);
+                if second.is_some() {
+                    self.disputed.push(driver.net);
+                }
+                self.write(design, driver.net, driver.start, &bits);
             }
             return;
         }
@@ -123,13 +129,18 @@ impl State {
         }
     }
 
-    /// The numbers of a net whose drivers take turns, and the place of a driver that gives a
+    /// Some numbers of a net whose drivers take turns, and the place of a driver that gives a
     /// number while another one does. Without a number the net is open, and with two unknown.
-    fn taken_turns(&self, design: &Design, net: SignalId) -> (Bits, Option<Place>) {
+    fn taken_turns(
+        &self,
+        design: &Design,
+        net: SignalId,
+        range: Range<u32>,
+    ) -> (Bits, Option<Place>) {
         let signal = design.signal(net);
-        let mut bits = self.store.whole(signal);
+        let mut bits = self.store.read(signal, range.start, range.end - range.start);
         let mut second = None;
-        for start in (0..signal.width).step_by(LIMB as usize) {
+        for start in range.clone().step_by(LIMB as usize) {
             let mut found = None;
             for id in &signal.rivals {
                 let driver = &design.drivers[id.index()];
@@ -148,7 +159,7 @@ impl State {
                 }
             }
             if let Some(value) = found {
-                bits.insert(start, &Bits::real(value));
+                bits.insert(start - range.start, &Bits::real(value));
             }
         }
         (bits, second)
@@ -156,8 +167,12 @@ impl State {
 
     /// At the end of a point of time every net with a real number has one driver.
     pub(super) fn check_drivers(&mut self, design: &Design) {
-        for net in &design.contested {
-            if let (_, Some(place)) = self.taken_turns(design, *net) {
+        let mut disputed = std::mem::take(&mut self.disputed);
+        disputed.sort_unstable();
+        disputed.dedup();
+        for net in disputed {
+            let all = 0..design.signal(net).width;
+            if let (_, Some(place)) = self.taken_turns(design, net, all) {
                 let message =
                     "two drivers give a net with a real number its value at the same time";
                 self.fail(message, place);

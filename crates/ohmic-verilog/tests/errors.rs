@@ -414,3 +414,15 @@ fn nets_with_real_numbers_follow_the_manual() {
     found.sort_unstable();
     assert_eq!(found, expected);
 }
+
+#[test]
+fn many_drivers_that_take_turns_are_fast() {
+    // Each driver concerns one number of the array. Looking at all of them each time takes minutes.
+    let text = "wreal [0:399] all; reg c; genvar g; integer i;\n\
+        generate for (g = 0; g < 400; g = g + 1) begin\n\
+        assign all[g] = c ? g : `wrealZState; assign all[g] = `wrealZState; end endgenerate\n\
+        initial begin c = 0; for (i = 0; i < 21; i = i + 1) #1 c = ~c; #1 $display(\"%g\", all[7]); end";
+    let start = std::time::Instant::now();
+    assert_eq!(numbers(text), Ok("7;".into()));
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+}

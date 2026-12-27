@@ -485,8 +485,6 @@ pub struct Design {
     pub(crate) sites: Vec<Site>,
     pub(crate) assigns: Vec<Assign>,
     pub(crate) drivers: Vec<Driver>,
-    /// The nets with real numbers whose drivers take turns.
-    pub(crate) contested: Vec<SignalId>,
     pub(crate) functions: Vec<Function>,
     pub(crate) ports: Vec<Port>,
     pub(crate) heard: Vec<Heard>,

@@ -204,6 +204,8 @@ struct State {
     inactive: Vec<Event>,
     later: Vec<Write>,
     postponed: Vec<Arc<Message>>,
+    /// Nets with real numbers that had two drivers for a moment, see [`State::check_drivers`].
+    disputed: Vec<SignalId>,
     future: BTreeMap<u64, Vec<Event>>,
     /// The weight of all events in `future` and `later`.
     waiting: usize,
@@ -411,6 +413,7 @@ impl State {
             inactive: Vec::new(),
             later: Vec::new(),
             postponed: Vec::new(),
+            disputed: Vec::new(),
             future: BTreeMap::new(),
             waiting: 0,
             threads: Vec::new(),

@@ -218,9 +218,6 @@ impl Elaborator<'_> {
                 }
             }
             self.design.signals[net.index()].rivals = drivers;
-            if is_number {
-                self.design.contested.push(net);
-            }
         }
     }
 
