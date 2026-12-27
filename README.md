@@ -31,6 +31,7 @@ ohmic serve
 | [Documentation as a web page](https://cyberdynecorp.github.io/ohmic/docs/) | Everything below, with circuits that run and a search |
 | [Tutorial](docs/tutorial/README.md) | Learning SPICE from the beginning |
 | [Library](docs/library/README.md) | Simulating from your own program |
+| [Python](docs/library/python.md) | Netlists in, NumPy arrays out. The package is built from source |
 | [User guide](docs/guide/README.md) | Netlists, analyses, command line, terminal interface |
 | [Simulation server](docs/guide/server.md) | Running simulations from other programs |
 | [Differences from ngspice](docs/guide/differences-from-ngspice.md) | What to expect when moving a deck |
@@ -50,6 +51,8 @@ just web-build                           # makes web/dist
 just web-preview                         # serves it at http://localhost:4173/ohmic/
 just web-ci                              # all checks of the page
 ```
+
+The Python package has a workspace of its own in `python`. `just python-ci` builds and tests it, with Python 3.11 or later.
 
 Licensed under MIT or Apache-2.0, at your option. The crate `ohmic-bsim`, for the BSIM3 and BSIM4
 transistor models, also falls under the terms of the University of California, Berkeley, whose BSIM
