@@ -392,10 +392,11 @@ fn arrays_agree_with_gates() {
     }
     let table = run(&format!("{deck}.tran 100n {}n", 20 * rows.len()));
     for (array, gate) in pairs {
-        for index in 0..rows.len() {
+        for (index, row) in rows.iter().enumerate() {
             let time = 20.0 * index as f64 + 19.0;
-            let [array, gate] = [&array, &gate].map(|name| levels(&table, &[name.clone()], time));
-            assert_eq!(array, gate, "row {index}, {}", rows[index]);
+            let [array, gate] =
+                [&array, &gate].map(|name| levels(&table, std::slice::from_ref(name), time));
+            assert_eq!(array, gate, "row {index}, {row}");
         }
     }
 }

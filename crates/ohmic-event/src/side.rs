@@ -5,6 +5,7 @@ use ohmic_device::{EventSide, LevelChange, Restless};
 
 use crate::bridge::{Adc, Dac, Ramp};
 use crate::clock::Clock;
+use crate::converter::Converter;
 use crate::kernel::{Kernel, SIMULTANEOUS};
 use crate::model::{Post, When};
 use crate::reals::Reals;
@@ -25,12 +26,15 @@ pub(crate) struct Digital {
     pub(crate) adcs: Vec<Adc>,
     pub(crate) clocks: Vec<Clock>,
     pub(crate) dacs: Vec<Dac>,
+    pub(crate) converters: Vec<Converter>,
     /// The nodes with real numbers.
     pub(crate) reals: Reals,
     /// Values by drive slot.
     pub(crate) drives: Vec<f64>,
     /// The last accepted time.
     pub(crate) time: f64,
+    /// Times closer than this to the end of a step belong to it.
+    pub(crate) spacing: f64,
     /// Ramps as they were at that time, if they have changed since.
     pub(crate) undo: Vec<(usize, Ramp)>,
     /// Changes of level since that time.
@@ -59,7 +63,7 @@ impl Digital {
     }
 
     /// Follows the nodes that changed at `time`. Returns whether that disturbs
-    /// an analog output. `end` limits the time shown in results.
+    /// an analog output or begins a sample. `end` limits the time shown in results.
     fn follow(&mut self, time: f64, end: f64) -> bool {
         for &node in self.kernel.changed() {
             let level = self.kernel.state(node).level.value();
@@ -86,12 +90,24 @@ impl Digital {
                 disturbed = true;
             }
         }
+        let is_start = time <= self.time + self.spacing;
+        for converter in &mut self.converters {
+            if self.kernel.changed().contains(&converter.convert)
+                && converter.follow(time, &self.kernel, is_start)
+            {
+                disturbed = true;
+                if is_start {
+                    converter.finish(time, self.spacing, &mut self.kernel);
+                }
+            }
+        }
         disturbed
     }
 
-    /// The first end of a ramp after `time`.
+    /// The first end of a ramp or a sample after `time`.
     fn next_ramp_end(&self, time: f64) -> f64 {
-        let ends = self.dacs.iter().map(|dac| dac.ramp.end());
+        let samples = self.converters.iter().map(|converter| converter.next_end(time));
+        let ends = self.dacs.iter().map(|dac| dac.ramp.end()).chain(samples);
         ends.filter(|&end| end > time).fold(self.reals.next_ramp_end(time), f64::min)
     }
 
@@ -145,13 +161,19 @@ impl EventSide for Digital {
             clock.rest(x);
         }
         self.kernel.begin();
+        for converter in &mut self.converters {
+            converter.begin(x, &self.kernel);
+        }
         self.reals.begin(&self.kernel);
     }
 
     fn next_corner(&self, after: f64) -> f64 {
         let inputs = self.dacs.iter().flat_map(|dac| &dac.inputs);
         let changes = inputs.filter_map(|(node, _)| self.kernel.next_change(*node, after));
-        let own = changes.fold(self.next_ramp_end(after), f64::min);
+        let starts = self.converters.iter();
+        let starts =
+            starts.filter_map(|converter| self.kernel.next_change(converter.convert, after));
+        let own = changes.chain(starts).fold(self.next_ramp_end(after), f64::min);
         own.min(self.reals.next_corner(after))
     }
 
@@ -161,6 +183,8 @@ impl EventSide for Digital {
         for (index, ramp) in self.undo.drain(..).rev() {
             self.dacs[index].ramp = ramp;
         }
+        self.converters.iter_mut().for_each(Converter::rollback);
+        self.spacing = spacing;
         self.changes.clear();
         self.show_levels();
         let start = self.time + spacing;
@@ -234,8 +258,13 @@ impl EventSide for Digital {
                 self.kernel.post(clock.driver, time, &post);
             }
         }
+        let mut messages = Vec::new();
+        for converter in &mut self.converters {
+            messages.extend(converter.accept((time, self.spacing), x, &mut self.kernel));
+        }
         self.reals.commit();
         self.violations = self.kernel.commit();
+        self.violations.append(&mut messages);
         let room = MOST_VIOLATIONS - self.reported;
         if self.violations.len() >= room {
             self.violations.truncate(room);

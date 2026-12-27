@@ -10,6 +10,7 @@
 //! - `model` has the digital devices, `bridge` the way from and to the analog
 //!   part, `quantizer` a converter with several bits, and `clock` the digital
 //!   oscillators with an analog control.
+//! - `converter` samples voltages for the converters of `PSpice`.
 //! - `reals` has the nodes with real numbers instead of levels.
 //! - `primitive` has the digital devices `U` of `PSpice`, which use the same
 //!   kernel.
@@ -30,6 +31,7 @@ mod build;
 mod catalogue;
 mod cell;
 mod clock;
+mod converter;
 mod kernel;
 mod law;
 mod logic;

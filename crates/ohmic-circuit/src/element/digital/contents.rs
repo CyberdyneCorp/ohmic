@@ -110,9 +110,9 @@ impl Elaborator {
                     self.scopes.warn(code::INFORMATION_IGNORED, message, data.span);
                 }
                 let text = self.text_of_device(name, *span)?;
-                self.from_file(&text, (name, *span), program, timing)?
+                self.file_contents(&text, (name, *span), program, timing)?
             }
-            (None, Some(data)) => self.from_data(&data, program)?,
+            (None, Some(data)) => self.written_contents(&data, program)?,
             (None, None) => {
                 if let Some(message) = empty(shape) {
                     self.scopes.warn(code::INFORMATION_IGNORED, message, parts.span);
@@ -192,7 +192,7 @@ impl Elaborator {
         text.map_err(|message| self.scopes.error(code::UNREADABLE, message, span)).ok()
     }
 
-    fn from_file(
+    fn file_contents(
         &mut self,
         text: &str,
         (name, span): (&str, Span),
@@ -222,7 +222,7 @@ impl Elaborator {
         contents.map_err(report).ok()
     }
 
-    fn from_data(&mut self, data: &Data, program: Program) -> Option<Vec<Level>> {
+    fn written_contents(&mut self, data: &Data, program: Program) -> Option<Vec<Level>> {
         let most = program.bits();
         let mut bits = Vec::new();
         for piece in &data.pieces {

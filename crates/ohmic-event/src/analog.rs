@@ -17,6 +17,8 @@ pub(crate) enum Law {
     Limit { offset: f64, gain: f64, lower: f64, upper: f64, range: f64 },
     /// A value that the event side sets.
     Drive(DriveSlot),
+    /// The only input times such a value.
+    Share(DriveSlot),
 }
 
 impl Law {
@@ -46,6 +48,13 @@ impl Law {
                 limited
             }
             Self::Drive(slot) => drives[slot.index()],
+            Self::Share(slot) => {
+                let share = drives[slot.index()];
+                if let [slope] = slopes {
+                    *slope = share;
+                }
+                share * inputs.next().unwrap_or(0.0)
+            }
         }
     }
 }

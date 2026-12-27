@@ -40,7 +40,7 @@ pub(crate) use card::{
 };
 pub use check::{Check, CheckKind};
 pub(crate) use check::{Checks, Shown};
-pub(crate) use flop::{Data, Flop, FlopOutput, Trigger};
+pub(crate) use flop::{Data, Flop, FlopOutput, Trigger, rising_edge};
 pub(crate) use gate::{Logic, LogicOutput};
 pub use gate::{Step, Wire};
 pub(crate) use interface::Resistance;

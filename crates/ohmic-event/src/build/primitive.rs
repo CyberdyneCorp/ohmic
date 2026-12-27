@@ -31,7 +31,7 @@ pub(super) struct Common<'a> {
     /// Capacitance by digital node.
     loads: HashMap<usize, f64>,
     /// Nodes that take no output.
-    open: BTreeSet<usize>,
+    pub(super) open: BTreeSet<usize>,
     constants: BTreeSet<usize>,
 }
 
@@ -131,7 +131,11 @@ impl Builder<'_> {
                 self.memory(placed, common, (lines, is_writable, drive), (&mut reader, rules))
             }
             Part::Array(array) => self.array(placed, common, (array, drive), (&mut reader, rules)),
-            Part::ToDigital { .. } | Part::ToAnalog { .. } | Part::Transfer { .. } => {
+            Part::ToDigital { bits } => {
+                self.to_digital(placed, common, (bits, drive), (&mut reader, rules))
+            }
+            Part::ToAnalog { .. } => self.to_analog(placed, (&mut reader, rules)),
+            Part::Transfer { .. } => {
                 Err(device_error(&device.name, "this digital device is not supported"))
             }
             // These have no timing model.

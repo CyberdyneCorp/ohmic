@@ -27,6 +27,7 @@ use crate::transfer::Transfer;
 use crate::wave::Waves;
 
 mod analog;
+mod converter;
 mod digital;
 mod interface;
 mod memory;

@@ -107,7 +107,7 @@ fn split(level: Level, outcome: impl Fn(bool) -> Outcome) -> Outcome {
 
 /// Whether a clock that was `before` and is `now` has become one in between.
 /// `Rising` means that it does so at some time from now on.
-pub(super) fn rising_edge(before: Level, now: Level) -> Level {
+pub(crate) fn rising_edge(before: Level, now: Level) -> Level {
     use Level::{Falling, One, Rising, Unknown, Zero};
     match (before, now) {
         (Zero | Rising, One) => One,
