@@ -201,7 +201,8 @@ On a computer of your own, the [program](other-languages.md) is the better choic
 - **One thread.** The points of a sweep run one after the other.
 - **No stop button** inside the module. End the worker, as the page above does. What it computed until then has already arrived.
 - **No scripts.** `.control` is an error. Files for `.include`, `.lib` and `.hdl` are only those of the request.
-- **Models in Verilog-A** need at most 1,000,000 values, all kinds of devices together.
+- **Models in Verilog-A** need at most 1,000,000 values, all kinds of devices together. Digital modules in Verilog have
+  [bounds](../guide/verilog.md#bounds) for their size and for their work at one point of time.
 - **Memory.** The module has at most the 4 GB that WebAssembly can address, and a phone may give it less. So a request has limits, which `limits` can change:
 
 | Member of `limits` | Default | Counts |

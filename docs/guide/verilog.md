@@ -1,0 +1,184 @@
+# Digital modules in Verilog
+
+The digital part of a circuit can be written in Verilog, the language of IEEE 1364-2005. The netlist places a module
+between SPICE elements, and both run in one simulation. Ohmic reads the source text and needs no other program. This works
+on the command line, on the [server](server.md) and in the [browser](browser.md).
+
+Modules with analog equations are written in [Verilog-A](verilog-a.md), in files of their own. One module with both kinds of
+statements does not work yet.
+
+## Use
+
+`counter.v` has a counter:
+
+```verilog
+`timescale 1ns / 1ps
+
+module counter #(parameter width = 4) (
+    input clk, reset,
+    output reg [width-1:0] q
+);
+    always @(posedge clk or posedge reset)
+        if (reset)
+            q <= 0;
+        else
+            q <= #2 q + 1;
+
+    always @(q)
+        if (&q) $display("%0d ns: full", $time);
+endmodule
+```
+
+A netlist beside it uses the module:
+
+```spice
+A counter that drives resistors
+.hdl "counter.v"
+Vclk  clk   0 pulse(0 5 10n 1n 1n 9n 20n)
+Vrst  reset 0 pulse(5 0 5n 1n 1n 1)
+N1 clk reset [q1 q0] counter width=2
+R1 q1  sum 10k
+R0 q0  sum 20k
+R2 sum 0   20k
+.tran 1n 200n
+.meas tran two find v(sum) at=45n
+.save v(clk) v(q1) v(q0) v(sum)
+.end
+```
+
+`ohmic run` prints this:
+
+```text
+note: 53 ns: full
+note: 133 ns: full
+Transient: 518 points, time from 0 s to 200 ns
+  value      minimum    maximum       last
+  v(clk)         0 V        5 V        5 V
+  v(q1)   249.688 nV  4.99376 V  4.98754 V
+  v(q0)   249.844 nV  4.99687 V   6.223 mV
+  v(sum)  187.305 nV   3.7461 V  2.49533 V
+Measurements
+  two  2.49533
+```
+
+- `.hdl file` reads all modules of a file. The ending `.v` says that it is digital Verilog; every other file is read as
+  Verilog-A. Relative paths, `.if` and `define=` work as for [Verilog-A](verilog-a.md#files-and-macros).
+- `N1 nodes module [name=value ...]` places a module and sets its parameters. `.model name module name=value ...` gives a
+  set of parameters a name, which can then stand in place of the module.
+- There is one node for each bit, in the order of the ports. The highest bit of a vector comes first, as in Verilog.
+  Square brackets around the bits of a port are not needed, but if they are there, their number is checked.
+- Names of modules and parameters are not case-sensitive in the netlist. If two modules differ only in case, the
+  netlist can use neither of them.
+- A module sees the other modules of its file, and those that the file reads with `` `include ``. Other `.hdl` files are
+  not visible to it.
+
+`examples/sar_converter.cir` with `examples/sar_converter.v` is a complete example: an analog-to-digital converter whose
+logic is Verilog, with capacitors, switches and a comparator around it. In the
+[simulator](https://cyberdynecorp.github.io/ohmic/#/simulator), drop the `.v` file into the page, beside the netlist that
+names it.
+
+## Where digital meets analog
+
+A node with nothing but digital pins is digital. Its values are 0, 1 and 0.5 for `x` and `z`, and modules, the
+[code models](mixed-signal.md) and the [digital devices of PSpice](pspice-digital.md) can share it. If any other element
+is connected, the node is analog, and Ohmic puts a bridge between the pin and the node:
+
+| Pin | On an analog node |
+| --- | --- |
+| Input | 1 above and 0 below the middle between the two levels |
+| Output | The voltage of its level behind 50 Ω. `x` is the middle between the levels, `z` a leakage of 250 kΩ to each of them |
+| `inout` | Both. The module sees the voltage of the node, against which its own weak outputs lose |
+
+The levels are 0 V and 5 V. `vhigh=3.3` and `vlow=0` at the element or in `.model` change them for all pins of the module; the
+values must be numbers of volts. If a module has a parameter called `vhigh` or `vlow` itself, the netlist cannot set that. In a netlist for
+PSpice the levels are those of the nodes `$G_DPWR` and `$G_DGND`, as for `U` devices, unless `vhigh` or `vlow` is given.
+
+Bridges take the usual time of a PSpice interface to change, and a module sees an input at the tick of its precision that is under
+way. What it drives arrives 1 ps later. So the delays of the module itself should be larger than these if their order matters.
+
+A digital node that only inputs are connected to is `z`, and gives a warning.
+
+Digital strengths count between modules. Other digital devices know three of them: `strong` and `supply` are their strong one,
+`pull` is a little stronger than `weak`.
+
+## Time
+
+- Time starts at 0 in every `.tran`. An `.op`, and every point of a `.dc`, is time 0 of a new run: `initial` blocks run, and
+  what has no delay settles. `.ac` and `.noise` use the levels of that state.
+- At time 0 each input changes from `x` to its first value. A clock that is high from the start gives `posedge`, and one that
+  is low gives `negedge`. A reset that is active from the start therefore works.
+- Events within one time follow the regions of chapter 11 of the standard: active, `#0`, non-blocking, and then `$strobe`. Where the
+  standard leaves the order open, processes run in the order of the text.
+- Texts of `$display` belong to accepted time steps. A step that the analog part rejects is taken back in the module too.
+- `$finish` and `$stop` end the analysis, and results up to then are kept.
+
+## What works
+
+| Subject | Supported |
+| --- | --- |
+| Data | `wire`, `tri`, `tri0`, `tri1`, `wand`, `wor`, `triand`, `trior`, `supply0`, `supply1`, `reg`, `integer`, `time`, `event`; vectors, signed ones too; memories with several dimensions |
+| Constants | `parameter`, `localparam`, `` `define ``; overriding by name and by order |
+| Expressions | All operators of the standard, with its rules for widths and signs; bit and part selects, also `[a +: 4]`; concatenation, `$signed`, `$unsigned`, `$time`, `$stime`; `$clog2` of a constant |
+| Drivers | `assign` and gates with strengths and delays: `and` `nand` `or` `nor` `xor` `xnor` `buf` `not` `bufif0` `bufif1` `notif0` `notif1` `pullup` `pulldown` |
+| Processes | `initial`, `always`, `begin`, `if`, `case`, `casez`, `casex`, `for`, `while`, `repeat`, `forever`, `wait`, `->`, `disable` of an enclosing block or task |
+| Assignments | `=` and `<=`, with a delay before and after the sign |
+| Structure | Instances by name and by order, `generate` with `for`, `if` and `case`, functions and tasks, also `automatic` |
+| System tasks | `$display`, `$write`, `$strobe`, `$readmemh`, `$readmemb`, `$finish`, `$stop` |
+| Preprocessor | `` `timescale ``, `` `include ``, `` `define `` with arguments, `` `ifdef `` and its relatives, `` `default_nettype `` |
+
+A file for `$readmemh` is searched beside the Verilog file.
+
+## What does not
+
+These are errors that name the statement and its place:
+
+- `real` and `realtime`, `trireg`, `uwire`, `defparam`, `specify`, user-defined primitives, `config`, switches such as `nmos` and
+  `tran`, and names in another scope such as `top.part.q`.
+- `fork`, `force`, `release`, and `assign` and `deassign` inside a process.
+- `repeat` or an event between `<=` and its value. `= @(posedge clk) d` works.
+- Arrays of instances, and arrays, expressions or parts of a signal as a port.
+- `$monitor`, `$random`, files such as `$fopen`, and the formats `%u`, `%v` and `%z`. `$realtime` works only as an argument
+  of `$display`.
+- SystemVerilog, such as `logic` and `always_ff`.
+
+`$dumpfile` and `$dumpvars` have no effect and give a warning, as the simulator keeps the nodes. To see a signal inside a
+module, give it a port.
+
+## Bounds
+
+A module that never comes to rest at one time, such as `always` without a delay, ends the analysis with an error that names a
+statement in it. Sizes are bounded as well, for all modules of a netlist together:
+
+| Limit | On the command line | Server and browser |
+| --- | --- | --- |
+| Bits of signals and memories | 268 million | 67 million |
+| Statements, operators and instances, with everything written out | 4 million | 500,000 |
+| Calculations of a module at one time | 200 million | 20 million |
+
+A vector has at most 65,536 bits, and 4096 in a product or quotient. Functions can call themselves about 70 deep.
+
+## Checked against Icarus Verilog
+
+Icarus Verilog 12 served to compare, run as a program. `tools/compare_iverilog.py` writes random modules and compares what both print:
+
+| Comparison | Result |
+| --- | --- |
+| 28 modules kept with the tests: counters, shift registers, a UART, a small processor, memories, races, random ones | The same text |
+| 700 random modules with expressions of all operators, widths and signs, and small state machines | The same text for 697 |
+
+Two of the three others divide numbers of more than 64 bits, where Icarus Verilog gives wrong quotients: 400 such divisions agree
+with Python here. The third shifts a sum that Icarus Verilog keeps too narrow.
+
+Other differences, where Ohmic follows the standard: `repeat` with an unknown count does nothing, `c ? a : z` with an unknown `c`
+combines both values bit by bit, and `bufif1` with an unknown control gives `x`. Unknown digits in hexadecimal are
+`x` if the whole digit is unknown, else `X`.
+
+Interpreting costs time. Best of three runs without analog parts on one core of a shared desktop computer:
+
+| Module | Ohmic | Icarus Verilog 12 |
+| --- | --- | --- |
+| Counter, a million cycles | 0.44 s | 0.33 s |
+| Adders made of single gates | 0.90 s | 3.53 s |
+| Small processor | 0.25 s | 0.37 s |
+
+In a circuit, the analog side usually takes most of the time: each edge at a bridge needs its own time steps.

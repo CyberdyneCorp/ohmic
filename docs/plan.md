@@ -50,6 +50,7 @@ Dependencies point down only.
 | 6 | `ohmic-measure` | `.meas`, Fourier, vector maths |
 | 2 | `ohmic-event` | Digital parts and bridges |
 | 3 | `ohmic-veriloga` | Verilog-A models from source text, compiled to programs over batches of devices |
+| 3 | `ohmic-verilog` | Digital Verilog from source text, run by a machine that `ohmic-event` keeps in step |
 | 7 | `ohmic-session` | Load, run, sweep, alter: the public library API |
 | 7 | `ohmic-control` | `.control` scripts |
 | 8 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
@@ -141,12 +142,13 @@ Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Stat
 Parker and Skellern, the IGBT and the GaAs transistor of PSpice and the transmission lines `T`, `O`, `Y`, `P` and `U` are done; the other levels of `Z`
 are open. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
 
-**Verilog-AMS (M8, not started).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
+**Verilog-AMS (M8, step 1 done).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
 It builds on the Verilog-A compiler of M3, for the syntax and the analog blocks, and on `ohmic-event`, for the time queue and the
 meeting of events and time steps. The steps, each useful on its own:
 
 1. Digital Verilog: four-state values, vectors, `assign`, `always`, `initial`, delays, non-blocking assignments and hierarchy, as a
-   part of a SPICE netlist. Reference: the output of Icarus Verilog.
+   part of a SPICE netlist. Reference: the output of Icarus Verilog. Done: `.hdl "file.v"` and an `N` element, with functions, tasks,
+   generated parts and memories ([guide](guide/verilog.md), [design](../crates/ohmic-verilog/DESIGN.md)).
 2. Events and waveforms in analog blocks: `cross`, `above`, `timer`, `transition`, `slew` and `absdelay`.
 3. Modules with analog and digital parts, disciplines, and connect modules that are inserted where the two meet.
 4. Real numbers on nets: `wreal`, then the real nettypes of SystemVerilog.
