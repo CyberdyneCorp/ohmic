@@ -33,6 +33,8 @@ test("unfinished results keep the curves that are complete", async () => {
   const result = await loadFixture("step-sweep");
   const later = { ...result, status: "running" as const };
   expect(tablesOf(result)[0]!.curves[0]).toBe(tablesOf(later)[0]!.curves[0]);
+  // The curves of the other steps do not pile up on those of the first one.
+  expect(tablesOf(result)[0]!.curves).toHaveLength(3);
 });
 
 test("requested signals come first, else voltages that change", async () => {

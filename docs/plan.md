@@ -123,15 +123,30 @@ Rules for the GPU path:
 | **M5 Scripts** | `.control`, 79 core commands, vector functions, `.tf .sens .pz .disto`, PSpice and LTspice dialects | ngspice regression decks run |
 | **M6 Mixed-signal** | Event engine, digital and analog code models | XSPICE example decks match |
 | **M7 Full ngspice list** | C API, periodic noise and quasi-periodic RF, remaining models, CIDER | Parity table has no open row |
+| **M8 Verilog-AMS** | Digital Verilog, modules with analog and digital parts, connect modules, `wreal` | An 8-bit SAR converter of Verilog logic, a Verilog-A comparator and a SPICE capacitor array gives the right codes, also in the browser |
 
 M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2 and
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the OSDI host, BSIM3, BSIM4 and binning of M3,
-S-parameters, Touchstone files, PSS, HB and load-pull of M4 and the periodic noise of M7, also with two tones ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with
+S-parameters, Touchstone files, PSS, HB and load-pull of M4, with contours on a Smith chart in the browser, and the periodic noise of M7, also with two tones ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with
 71 of the 81 code models of M6. Open are `bidi_bridge`, the microstrip and coupled lines (`tline`, `cpline`, `mlin`, `cpmlin`,
 `msopen`), the models that run other programs (`d_process`, `d_cosim`), `seegen` and `spice2poly`.
 Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
 Parker and Skellern and the transmission lines `T`, `O`, `Y`, `P` and `U` are done; the other levels of `Z`
 are open. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
+
+**Verilog-AMS (M8, not started).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
+It builds on the Verilog-A compiler of M3, for the syntax and the analog blocks, and on `ohmic-event`, for the time queue and the
+meeting of events and time steps. The steps, each useful on its own:
+
+1. Digital Verilog: four-state values, vectors, `assign`, `always`, `initial`, delays, non-blocking assignments and hierarchy, as a
+   part of a SPICE netlist. Reference: the output of Icarus Verilog.
+2. Events and waveforms in analog blocks: `cross`, `above`, `timer`, `transition`, `slew` and `absdelay`.
+3. Modules with analog and digital parts, disciplines, and connect modules that are inserted where the two meet.
+4. Real numbers on nets: `wreal`, then the real nettypes of SystemVerilog.
+5. VCD files, and buses in the scope and the terminal interface.
+
+The source is the Verilog-AMS Language Reference Manual 2.4 of Accellera with the Verilog standard it extends. Other simulators
+serve for comparison only. The sources of RSpice, which has such a compiler, are not read or copied: its license reserves modified copies.
 
 **Transmission lines.** A line is two linear equations between its voltages and currents. At rest and for small signals their
 factors follow from the telegraph equations at one frequency, through `DeviceModel::dispersion`. In a transient,

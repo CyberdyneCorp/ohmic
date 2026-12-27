@@ -28,5 +28,12 @@ needs a name in `state.ts`, a function in `views/index.ts` and its controls in `
   rectangular for fewer than 16 of them, Blackman-Harris for more, and Hann where nothing repeats.
 - **THD** takes the chosen harmonics relative to the fundamental. THD+N and SINAD take everything but the
   fundamental and the mean; SNR leaves the harmonics out; SFDR compares with the highest other line.
+- **Contours.** `dsp/lattice.ts` finds the polar or rectangular grid behind the points of a load-pull, with its empty places.
+  `dsp/surface.ts` puts a cubic Hermite patch in every cell with four known corners, with slopes from the neighbours, or a parabola at the
+  ends and beside holes. `dsp/contours.ts` samples it eight times per step (less for large grids) and joins marching squares. On a polar
+  grid with steps of 0.1 and 15 degrees, circles of constant mismatch have centres and radii within 0.004, with 0.05
+  and 7.5 degrees within 0.0006, and on a rectangular one with 0.1 within 0.001. Lines on which no point was solved
+  show in the numbers of the points: neighbours that are not next to each other in the count have a hole between them. Lines missing
+  at the end of a grid only make it smaller.
 - **Margins** take the gain T of a loop whose closed gain has 1 + T below. Of several crossings, the one with
   the smallest margin counts.

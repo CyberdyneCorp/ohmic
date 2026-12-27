@@ -1,8 +1,10 @@
 /** What a view asks to be drawn. The painter and the exports know only this. */
 
 import type { Axis, Range } from "../model/axis";
+import type { Point } from "../dsp/smith";
 import type { Channel, Gain } from "../model/channels";
 import type { Curve } from "../model/curves";
+import type { Contour } from "../model/pull";
 import { nameOf, type Scene } from "../model/scene";
 import type { Box } from "../model/state";
 
@@ -107,7 +109,60 @@ export interface ImagePlot {
   legend: LegendEntry[];
 }
 
-export type Plot = LinesPlot | PlanePlot | ImagePlot;
+/** Lines of equal value of one quantity on a Smith chart. */
+export interface ContourSet {
+  channel: number;
+  dashed: boolean;
+  unit: string;
+  /** Between two levels. */
+  step: number;
+  /** From the highest level down. */
+  contours: Contour[];
+}
+
+/** A place with a name: where a quantity is best, or an end of a trace. */
+export interface Peak {
+  shape: "diamond" | "square" | "dot";
+  channel: number;
+  place: Point;
+  /** Its value, the step that it belongs to, or a frequency. */
+  text: string;
+  /** Whether it is that of the measured step. */
+  strong: boolean;
+}
+
+/** A Smith chart. Places on it are reflection coefficients. */
+export interface SmithPlot {
+  kind: "smith";
+  box: Box;
+  full: Box;
+  square: true;
+  /** The impedance in the middle, or `null` for labels in multiples of it. */
+  reference: number | null;
+  /** Reflections over frequency. */
+  traces: Trace[];
+  sets: ContourSet[];
+  /** Where the circuit was solved, and where that failed. */
+  points: Point[];
+  holes: Point[];
+  peaks: Peak[];
+  legend: LegendEntry[];
+  /** What a file of values holds. */
+  blocks(): Block[];
+}
+
+/** The part of a file that belongs to one step. */
+export interface Block {
+  step: string;
+  columns: { name: string; values: ArrayLike<number> }[];
+}
+
+export type Plot = LinesPlot | PlanePlot | ImagePlot | SmithPlot;
+
+/** Plots with two free axes. */
+export type FlatPlot = PlanePlot | SmithPlot;
+
+export const isFlat = (plot: Plot): plot is FlatPlot => plot.kind === "plane" || plot.kind === "smith";
 
 export interface Column {
   x: Float64Array;
