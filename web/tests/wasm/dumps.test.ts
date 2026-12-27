@@ -95,3 +95,10 @@ test("open nodes, unknown levels and numbers", () => {
   const changes = [...steps.values()].flat();
   expect(changes.filter((change) => change.startsWith("x1 n1 wire 2 q")).map((change) => change.split("= ")[1])).toEqual(["bx", "bz", "b10", "b11", "bz"]);
 });
+
+test("real numbers on nets", () => {
+  const { codes, steps } = compare(join(root, "examples/sigma_delta.cir"), ["sigma_delta.vams"]);
+  expect(codes).toContain("circuit real 64 stream");
+  const changes = [...steps.values()].flat().filter((change) => change.startsWith("circuit real 64 stream = "));
+  expect(new Set(changes.map((change) => Math.abs(Number(change.split("= ")[1]))))).toEqual(new Set([0, 1]));
+});

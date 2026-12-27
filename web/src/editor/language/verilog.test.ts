@@ -38,4 +38,8 @@ test("a file with both halves has the words and numbers of both", () => {
   expect(styles("mixed", "electrical always connectrules merged")).toEqual([
     ...["keyword:electrical", "keyword:always", "keyword:connectrules", "keyword:merged"],
   ]);
+  expect(styles("mixed", "nettype real volt")).toEqual(["keyword:nettype", "keyword:real", "name:volt"]);
+  for (const kind of ["digital", "mixed"] as const) {
+    expect(styles(kind, "wreal a = `wrealZState")).toEqual(["keyword:wreal", "name:a", "command:`wrealZState"]);
+  }
 });
