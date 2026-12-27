@@ -15,6 +15,7 @@ use ohmic_session::Session;
 struct Shown {
     out: String,
     errors: Vec<String>,
+    warnings: Vec<String>,
 }
 
 impl Console for Shown {
@@ -26,7 +27,9 @@ impl Console for Shown {
         self.errors.push(message.to_owned());
     }
 
-    fn warning(&mut self, _: &str) {}
+    fn warning(&mut self, message: &str) {
+        self.warnings.push(message.to_owned());
+    }
 }
 
 const DIODE: &str = "Script reference
@@ -70,6 +73,19 @@ fn compare(circuit: &str, script: &str, expected: &[(f64, f64)]) {
         let off = (value - reference).abs() / reference.abs();
         assert!(off <= *relative, "value {at}: {value}, ngspice {reference}, off by {off:.1e}");
     }
+}
+
+/// A netlist may ask for a transient analysis in its script only.
+#[test]
+fn what_the_analysis_of_a_script_leaves_out_is_reported_once() {
+    let circuit = "strip\nV1 a 0 dc 1 ac 1\nR1 b 0 50\n\
+                   A1 %hd(a 0) %hd(b 0) %vd(a 0) %vd(b 0) m\n.model m mlin(l=1m)\n";
+    let (_, shown) = run(circuit, "ac lin 1 1g 1g\nop");
+    assert_eq!(shown.warnings, [""; 0]);
+    let (report, shown) = run(circuit, "tran 1p 10p\nac lin 1 1g 1g\ntran 1p 20p");
+    assert_eq!(report.errors, 0);
+    assert_eq!(shown.warnings.len(), 1, "{:?}", shown.warnings);
+    assert!(shown.warnings[0].contains("over time the strip is a wire"), "{:?}", shown.warnings);
 }
 
 #[test]

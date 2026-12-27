@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use ohmic_base::{CancelToken, Severity};
+use ohmic_base::{CancelToken, Diagnostic, Severity};
 use ohmic_device::{AnalysisSpec, DcSweep};
 use ohmic_results::{MemorySink, Notes, Run, Table};
 use ohmic_session::{Changes, DeviceSetting, Dialect, LoadContext, Loaded, Session, device_name};
@@ -71,6 +71,10 @@ pub(crate) struct Circuit {
     last: Option<(Table, Vec<DcSweep>)>,
     /// What the analyses warned of and nobody has read yet.
     notes: Notes,
+    /// What has no effect in the netlist, as far as that was reported.
+    known: Vec<String>,
+    /// The same that came up with the statement of a script and nobody has read yet.
+    news: Vec<String>,
     cancel: CancelToken,
 }
 
@@ -118,6 +122,8 @@ impl Circuit {
             compiled: None,
             last: None,
             notes: Notes::default(),
+            known: left_out(loaded).collect(),
+            news: Vec::new(),
             cancel: cancel.clone(),
         }
     }
@@ -144,10 +150,24 @@ impl Circuit {
         let usable = self.compiled.take().filter(|(known, _)| known.as_deref() == statement);
         let session = match usable {
             Some((_, session)) => session,
-            None => self.build(statement)?,
+            None => {
+                let (session, loaded) = self.load(statement)?;
+                self.report(&loaded);
+                session
+            }
         };
         let known = statement.map(ToOwned::to_owned);
         Ok(&mut self.compiled.insert((known, session)).1)
+    }
+
+    /// Keeps what only the present statement leaves out of the netlist, once.
+    fn report(&mut self, loaded: &Loaded) {
+        for message in left_out(loaded) {
+            if !self.known.contains(&message) {
+                self.known.push(message.clone());
+                self.news.push(message);
+            }
+        }
     }
 
     fn build(&self, statement: Option<&str>) -> Result<Session, String> {
@@ -262,13 +282,16 @@ impl Circuit {
     }
 }
 
+/// The messages about parts of the netlist that have no effect.
+fn left_out(loaded: &Loaded) -> impl Iterator<Item = String> {
+    let is_ignored = |found: &&Diagnostic| found.code == ohmic_circuit::code::INFORMATION_IGNORED;
+    loaded.diagnostics.iter().filter(is_ignored).map(|found| found.message.clone())
+}
+
 /// Fails when a model of the netlist leaves this parameter out.
 fn has_effect(loaded: &Loaded, parameter: &str) -> Result<(), String> {
     let start = format!("`{parameter}` has no effect");
-    let ignored = loaded.diagnostics.iter().find(|found| {
-        found.code == ohmic_circuit::code::INFORMATION_IGNORED && found.message.starts_with(&start)
-    });
-    ignored.map_or(Ok(()), |found| Err(found.message.clone()))
+    left_out(loaded).find(|message| message.starts_with(&start)).map_or(Ok(()), Err)
 }
 
 /// The names that `.csparam name = value` defines.
@@ -516,6 +539,9 @@ impl Circuit {
     }
 
     pub(crate) fn take_warnings(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.notes.warnings).0.iter().map(ToString::to_string).collect()
+        let mut warnings = std::mem::take(&mut self.news);
+        let of_analyses = std::mem::take(&mut self.notes.warnings).0;
+        warnings.extend(of_analyses.iter().map(ToString::to_string));
+        warnings
     }
 }
