@@ -6,6 +6,7 @@ import type {
   GridPoint,
   SchematicComponent,
   SchematicDocument,
+  SchematicSlider,
   SchematicWire,
 } from "../../contracts";
 import { prefixOf } from "./block";
@@ -103,10 +104,13 @@ export function addWire(document: SchematicDocument, pieces: Piece[]): Schematic
 }
 
 export function remove(document: SchematicDocument, ids: Ids): SchematicDocument {
+  const { sliders } = document;
+  const isLeft = ({ component }: SchematicSlider) => component === null || !ids.has(component);
   return {
     ...document,
     components: document.components.filter(({ id }) => !ids.has(id)),
     wires: tidyWires(document.wires.filter(({ id }) => !ids.has(id))),
+    ...(sliders && { sliders: sliders.filter(isLeft) }),
   };
 }
 

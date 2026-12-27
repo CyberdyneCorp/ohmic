@@ -122,6 +122,7 @@ const NOTES = [
   "After a run, charges move along the wires in the direction of the current. Ten times the current looks 1.6 times as fast, so that small currents stay visible; True speeds are in proportion.",
   "Wires are grey at 0 V, orange above and blue below. The bar under the sheet leads through the time of a .tran.",
   "Numbers take the suffixes f p n u m k meg g t. In SPICE, M means milli and meg means mega.",
+  "The button with a knob beside a value gives it a slider at the bottom of the page. The circuit runs while you move it.",
   "The op-amp is a model with gain, bandwidth, slew rate and output limits. It has no supply pins, and only its output resistance limits its current.",
   '"Draw it" above an edited or opened netlist makes a drawing of it. Parts with the same name keep their places, and undo brings the old drawing back.',
   '"Other elements" in the bin has a box for whatever has no symbol: it takes any statement and names for its pins.',

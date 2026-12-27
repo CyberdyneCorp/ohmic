@@ -3,7 +3,7 @@
  * every command. It knows nothing about pointers, keys or the page.
  */
 
-import type { ComponentKind, GridPoint, SchematicComponent, SchematicDocument } from "../contracts";
+import type { ComponentKind, GridPoint, SchematicComponent, SchematicDocument, SchematicSlider } from "../contracts";
 import { Emitter } from "../emitter";
 import { definitionOf } from "./model/catalogue";
 import {
@@ -25,6 +25,7 @@ import { History } from "./model/history";
 import { isConnectable, pinToClamp, pointToTouch } from "./model/hit";
 import { moveItems } from "./model/move";
 import { probedSignals, readCircuit } from "./model/netlist";
+import { changeSlider, including, MOST_SLIDERS, setSlid, toggleSlider } from "./model/sliders";
 import { elbow, type Piece } from "./model/wires";
 
 export type Tool =
@@ -41,6 +42,7 @@ export interface SessionEvents {
   /** For somebody who cannot see the drawing. */
   announce: string;
   probe: string;
+  slid: undefined;
 }
 
 const NOTHING: Fragment = { components: [], wires: [] };
@@ -55,6 +57,7 @@ export class Session {
   #preview: SchematicDocument | null = null;
   /** Where the pointer or the keyboard is, on the grid. */
   #cursor: GridPoint = { x: 0, y: 0 };
+  #isSliding = false;
 
   constructor(document: SchematicDocument) {
     this.#history = new History(document);
@@ -347,6 +350,41 @@ export class Session {
 
   setValue(id: string, key: string, value: string): void {
     this.edit(update(this.document, id, { values: { [key]: value } }), `value ${id} ${key}`);
+  }
+
+  // Sliders
+
+  /** Whether the drawing changes because a slider is moving. */
+  get isSliding(): boolean {
+    return this.#isSliding;
+  }
+
+  /** Moves a value by its slider. All of one `gesture` is one step of undo. */
+  slide(slider: SchematicSlider, text: string, gesture: number): void {
+    this.#isSliding = true;
+    this.edit(setSlid(this.document, slider, text), `slide ${slider.component} ${slider.key} ${gesture}`);
+    this.#isSliding = false;
+  }
+
+  /** The slider was let go. */
+  letGo(): void {
+    this.events.emit("slid", undefined);
+  }
+
+  toggleSlider(component: string | null, key: string): void {
+    const document = toggleSlider(this.document, { component, key });
+    if (document === this.document) return this.events.emit("announce", `There is room for ${MOST_SLIDERS} sliders`);
+    this.edit(document);
+  }
+
+  changeSlider(slider: SchematicSlider): void {
+    this.edit(changeSlider(this.document, slider));
+  }
+
+  /** Writes an exact value, and makes the range larger if it lies outside. */
+  typeSlid(slider: SchematicSlider, text: string, value: number): void {
+    const changed = changeSlider(this.document, including(slider, value));
+    this.edit(setSlid(changed, slider, text));
   }
 
   setText(key: "title" | "directives", value: string): void {

@@ -23,6 +23,11 @@ export function boxAround(traces: readonly Trace[], points: [x: number, y: numbe
   };
 }
 
+export const heldBox = ({ hold, table, view }: Scene, { x, y }: Box): Box => ({
+  x: hold(`${table.key} ${view} x`, x),
+  y: hold(`${table.key} ${view} y`, y),
+});
+
 /** What the user chose, unless it lies beside everything. */
 export function planeBox({ state, view }: Scene, full: Box): Box {
   const box = state.boxes[view];
@@ -49,7 +54,7 @@ export function xyPlot(scene: Scene): PlanePlot | null {
     }));
     return { ...piece, unit: y.unit };
   });
-  const full = boxAround(traces);
+  const full = heldBox(scene, boxAround(traces));
   const units = new Set(traces.map(({ unit }) => unit));
   return {
     kind: "plane",

@@ -60,6 +60,23 @@ export interface SchematicWire {
   to: GridPoint;
 }
 
+/** A slider for a value of a component, or for a `.param` of the statements. */
+export interface SchematicSlider {
+  /** `SchematicComponent.id`, or `null` for a `.param`. */
+  component: string | null;
+  /** `ParameterDefinition.key`, or the name of the `.param` in lower case. */
+  key: string;
+  low: number;
+  high: number;
+  /** Whether equal ways multiply the value by equal factors. */
+  log: boolean;
+  /**
+   * From one position to the next. On a logarithmic scale it is how many preferred values
+   * a decade has, such as 24. 0 stands for as fine as three digits.
+   */
+  step: number;
+}
+
 /** What is saved and shared. It holds plain data only. */
 export interface SchematicDocument {
   version: typeof SCHEMATIC_VERSION;
@@ -68,6 +85,8 @@ export interface SchematicDocument {
   wires: SchematicWire[];
   /** Statements that follow the elements, such as `.tran 1u 1m`. */
   directives: string;
+  /** In the order in which they are shown. */
+  sliders?: SchematicSlider[];
 }
 
 export function emptySchematic(): SchematicDocument {

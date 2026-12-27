@@ -3,6 +3,7 @@
 import type { Waveform } from "../../contracts";
 import { sourceOf } from "./bus";
 import type { Curve, Source, Table } from "./curves";
+import { follow } from "./hold";
 import { extremesOf } from "../dsp/decimate";
 import type { Radix } from "../dsp/states";
 import { nextStep, roundUp } from "../dsp/ticks";
@@ -164,8 +165,14 @@ function laneFor(index: number, count: number, rows: number): Gain {
  * Digital signals would hide each other, so each has a lane of its own, in the
  * upper part where there are other signals, which then stay below the lanes.
  */
-export function withAutomaticGains(channels: Channel[], { signals, curves }: Table): Channel[] {
-  const ranges = new Map(channels.map(({ id, source }) => [id, rangeOf(source, curves)]));
+export function withAutomaticGains(channels: Channel[], { key, signals, curves }: Table, hold = follow): Channel[] {
+  const heldRange = (source: Source): Range | null => {
+    const [low, high] = rangeOf(source, curves) ?? [];
+    if (low === undefined || high === undefined) return null;
+    const held = hold(`${key} ${JSON.stringify(source)}`, [low, high]);
+    return [held[0], held[1]];
+  };
+  const ranges = new Map(channels.map(({ id, source }) => [id, heldRange(source)]));
   const unit = ({ source }: Channel) => curves[0]?.values(source)?.unit ?? "";
   const isLevel = ({ source }: Channel) =>
     source.kind === "bus" ||

@@ -2,7 +2,7 @@
 .panes {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   min-height: 0;
 }
 
@@ -137,7 +137,7 @@
 
 @media not (min-width: 56rem) {
   .panes {
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
   }
 
   .panes-tabs {
@@ -160,6 +160,12 @@
   .pane-tab[aria-selected="true"] {
     border-bottom-color: var(--accent);
     background: var(--panel-raised);
+  }
+
+  /* The tabs come first, the sliders last, and one pane between them. */
+  .panes-sliders {
+    grid-row: 3;
+    min-width: 0;
   }
 
   .panes-grid,

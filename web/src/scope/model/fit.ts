@@ -4,6 +4,7 @@ import { indexAt } from "../dsp/crossings";
 import { extremesOf } from "../dsp/decimate";
 import { linearTicks, logTicks, roundUp } from "../dsp/ticks";
 import type { Range } from "./axis";
+import type { Scene } from "./scene";
 
 interface Column {
   x: Float64Array;
@@ -22,6 +23,12 @@ export function spanOf(columns: readonly Column[], [from, to]: Range): Range | n
     high = Math.max(high, most);
   }
   return Number.isFinite(low) && Number.isFinite(high) ? [low, high] : null;
+}
+
+/** The same for a scale that may be held. */
+export function heldSpan({ hold, table, view }: Pick<Scene, "hold" | "table" | "view">, name: string, columns: readonly Column[], part: Range): Range | null {
+  const span = spanOf(columns, part);
+  return span && hold(`${table.key} ${view} ${name}`, span);
 }
 
 export interface Scale {

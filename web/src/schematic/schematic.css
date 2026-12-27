@@ -379,6 +379,46 @@
   box-shadow: inset 0 0 0 1px var(--error);
 }
 
+/* The button for a slider stands at the end of the field. */
+.sch-field.sliding {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.sch-field.sliding > :is(label, .sch-note) {
+  grid-column: 1 / -1;
+}
+
+.sch-field.sliding .field {
+  border-radius: var(--round-control) 0 0 var(--round-control);
+}
+
+.sch-slide {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-left: 0;
+  border-radius: 0 var(--round-control) var(--round-control) 0;
+  background: var(--control);
+  color: var(--control-ink);
+  cursor: pointer;
+}
+
+.sch-slide .sch-icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.sch-slide[aria-disabled="true"] .sch-icon {
+  opacity: 0.38;
+}
+
+:is(.sch-slide, .sch-chip)[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
 .sch-note {
   min-height: 1.3em;
   padding-top: 3px;
@@ -435,6 +475,18 @@
 
 .sch-chip::before {
   content: "+ ";
+}
+
+.sch-chips-title {
+  font-size: var(--text-small);
+}
+
+.sch-analysis[hidden] {
+  display: none;
+}
+
+.sch-chip-switch::before {
+  content: none;
 }
 
 .sch-chip[aria-disabled="true"] {

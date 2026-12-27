@@ -5,6 +5,7 @@ import type { Operand } from "../dsp/maths";
 import { type Axis, limited, type Range } from "./axis";
 import { type Channel, keptChannels, withAutomaticGains } from "./channels";
 import { type Curve, sourceName, type Table } from "./curves";
+import { follow, type Hold } from "./hold";
 import type { State, ViewName } from "./state";
 
 export interface Scene {
@@ -21,17 +22,19 @@ export interface Scene {
   curve: Curve;
   /** Whether more points will come, so that costly things can wait. */
   running: boolean;
+  /** What scales have to show. */
+  hold: Hold;
 }
 
-export function sceneOf(state: State, table: Table, view: ViewName, running: boolean): Scene | null {
+export function sceneOf(state: State, table: Table, view: ViewName, running: boolean, hold = follow): Scene | null {
   const visible = table.curves.filter(({ label }) => !state.hiddenCurves.has(label));
   const curves = visible.length > 0 ? visible : table.curves;
   const chosen = table.curves[state.curve];
   const curve = chosen && curves.includes(chosen) ? chosen : curves[0];
   if (!curve) return null;
-  const channels = withAutomaticGains(channelsOf(state, table), table);
+  const channels = withAutomaticGains(channelsOf(state, table), table, hold);
   const shown = channels.filter(({ on, source }) => on && (view === "time" || source.kind !== "bus"));
-  return { state, table, view, channels, shown, curves, curve, running };
+  return { state, table, view, channels, shown, curves, curve, running, hold };
 }
 
 /** Those that the user set up, or a good start. */

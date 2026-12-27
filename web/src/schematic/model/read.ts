@@ -5,11 +5,13 @@ import type {
   Rotation,
   SchematicComponent,
   SchematicDocument,
+  SchematicSlider,
   SchematicWire,
 } from "../../contracts";
 import { SCHEMATIC_VERSION } from "../../contracts";
 import { definitionOf, isKind } from "./catalogue";
 import type { Fragment } from "./edit";
+import { isSame, MOST_SLIDERS, mistakeInRange, ROWS, withSliders } from "./sliders";
 import { isExpression, parseNumber } from "./values";
 import { freshIds, tidyWires } from "./wires";
 
@@ -18,6 +20,7 @@ const READABLE: readonly unknown[] = [1, SCHEMATIC_VERSION];
 const LIMITS = {
   components: 20_000,
   wires: 40_000,
+  sliders: 1_000,
   /** Netlists have long waveforms, and models and subcircuits stand among the directives. */
   text: 1_000_000,
   name: 200,
@@ -27,16 +30,17 @@ const LIMITS = {
 export class ReadError extends Error {}
 
 export function readSchematic(data: unknown): SchematicDocument {
-  const { version, title, directives, ...rest } = record(data, "The file");
+  const { version, title, directives, sliders, ...rest } = record(data, "The file");
   if (!READABLE.includes(version)) {
     throw new ReadError(`This drawing has version ${String(version)}, which is not known here`);
   }
-  return {
+  const document: SchematicDocument = {
     version: SCHEMATIC_VERSION,
     title: text(title ?? "", "The title", LIMITS.text),
     ...readFragment(rest),
     directives: text(directives ?? "", "The analysis text", LIMITS.text),
   };
+  return sliders === undefined ? document : withSliders(document, readSliders(sliders, document));
 }
 
 export function parseSchematic(json: string): SchematicDocument {
@@ -59,6 +63,29 @@ export function readFragment(data: unknown): Fragment {
     components: withOwnIds(parts),
     wires: tidyWires(pieces.map((piece, index) => ({ ...piece, id: wireIds[index] ?? "" }))),
   };
+}
+
+/** One for a part that is not there, or a second one for the same value, does no harm and is left out. */
+function readSliders(data: unknown, { components }: Fragment): SchematicSlider[] {
+  const ids = new Set(components.map(({ id }) => id));
+  const sliders = list(data, "sliders", LIMITS.sliders).map(readSlider);
+  return sliders
+    .filter(({ component }) => component === null || ids.has(component))
+    .filter((slider, index, all) => all.findIndex((other) => isSame(slider, other)) === index)
+    .slice(0, MOST_SLIDERS);
+}
+
+function readSlider(data: unknown): SchematicSlider {
+  const { component, key, low, high, log, step } = record(data, "A slider");
+  const isNumbers = [low, high, step].every((value) => typeof value === "number");
+  const slider = {
+    component: component === null ? null : text(component, "The part of a slider", LIMITS.name),
+    key: text(key, "The value of a slider", LIMITS.name),
+    ...{ low: low as number, high: high as number, log: log === true, step: step as number },
+  };
+  if (!isNumbers || mistakeInRange(slider)) throw new ReadError("A slider has a range that makes no sense");
+  if (slider.log && ![0, ...ROWS].includes(slider.step)) throw new ReadError("A slider has unknown steps");
+  return slider;
 }
 
 function withOwnIds(components: SchematicComponent[]): SchematicComponent[] {

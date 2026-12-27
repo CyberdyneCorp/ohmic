@@ -12,9 +12,9 @@ import {
 import type { Range } from "../model/axis";
 import type { Channel } from "../model/channels";
 import type { Curve } from "../model/curves";
-import { linearScale, phaseScale, spanOf } from "../model/fit";
+import { heldSpan, linearScale, phaseScale } from "../model/fit";
 import { axisFor, extent, type Scene } from "../model/scene";
-import { boxAround, planeBox } from "./plane";
+import { boxAround, heldBox, planeBox } from "./plane";
 import type { Column, Level, LinesPlot, Mark, Pane, PlanePlot, Trace } from "./plot";
 import { legendOf, pane, tracesOf } from "./plot";
 
@@ -94,7 +94,7 @@ export function bodePlot(scene: Scene): LinesPlot {
   const loop = loopOf(scene);
   const gains = tracesOf(scene, magnitudeOf);
   const angles = tracesOf(scene, phaseOf);
-  const span = spanOf(gains, range);
+  const span = heldSpan(scene, "magnitude", gains, range);
   const panes: Pane[] = [
     pane("Magnitude", commonUnit(gains, "dB"), gains, {
       ...linearScale(span && [Math.max(span[0], span[1] - 300), span[1]]),
@@ -102,12 +102,12 @@ export function bodePlot(scene: Scene): LinesPlot {
       levels: loop ? [{ y: 0, text: "0 dB", channel: null }] : [],
     }),
     pane("Phase", "°", angles, {
-      ...phaseScale(spanOf(angles, range)),
+      ...phaseScale(heldSpan(scene, "phase", angles, range)),
       ...(loop ? phaseMarks(loop, scene) : {}),
     }),
   ];
   const linear = (title: string, unit: string, traces: Trace[]) =>
-    panes.push(pane(title, unit, traces, linearScale(spanOf(traces, range), undefined, 4)));
+    panes.push(pane(title, unit, traces, linearScale(heldSpan(scene, title, traces, range), undefined, 4)));
   if (scene.state.response.delay) linear("Group delay", "s", tracesOf(scene, delayOf));
   const parts = tracesOf(scene, partOf);
   linear("Value", commonUnit(parts, ""), parts);
@@ -164,7 +164,7 @@ export function nyquistPlot(scene: Scene): PlanePlot | null {
   const critical = loopOf(scene) !== null;
   const mirror = mirrored ? responses(-1).map((trace) => ({ ...trace, dashed: true })) : [];
   const all = [...mirror, ...traces];
-  const full = boxAround(all, critical ? [[-1.2, -0.5], [0.2, 0.5]] : []);
+  const full = heldBox(scene, boxAround(all, critical ? [[-1.2, -0.5], [0.2, 0.5]] : []));
   const unit = commonUnit(traces, "");
   return {
     kind: "plane",

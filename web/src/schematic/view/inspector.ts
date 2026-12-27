@@ -14,8 +14,11 @@ import {
   parseNumber,
   valueOf,
 } from "../model/values";
+import { paramsIn } from "../model/params";
+import { canSlide, isSame, targetOf } from "../model/sliders";
 import { engineering } from "../../units";
 import type { Session } from "../session";
+import { icon } from "./icons";
 
 /** Values that need room. */
 const WIDE: ReadonlySet<Rule> = new Set(["points", "waveform", "text", "pins"]);
@@ -82,7 +85,7 @@ export class Inspector {
       this.element.replaceChildren(h("p", {}, text), this.#messages);
       return;
     }
-    this.#fields = [this.#title(), this.#directives()];
+    this.#fields = [this.#title(), this.#directives(), this.#paramSliders()];
     this.element.replaceChildren(...this.#fields.map(({ element }) => element), this.#messages);
   }
 
@@ -126,7 +129,53 @@ export class Inspector {
     const title = parameter.unit ? `${parameter.label} (${parameter.unit})` : parameter.label;
     const wide = WIDE.has(parameter.rule);
     const note = (text: string) => readingOf(this.#current(id), parameter, text);
-    return textField(title, parameter.key, read, write, { isFirst, wide, note });
+    const field = textField(title, parameter.key, read, write, { isFirst, wide, note });
+    return canSlide(parameter) ? this.#withSlider(field, id, parameter) : field;
+  }
+
+  /** A button beside the field that gives its value a slider. */
+  #withSlider({ element, refresh }: Field, id: string, { key, label }: Parameter): Field {
+    const button = h("button", { class: "sch-slide", type: "button", "aria-label": `Slider for ${label}` }, icon("slider"));
+    button.addEventListener("click", () => this.#session.toggleSlider(id, key));
+    element.querySelector("input")?.after(button);
+    element.classList.add("sliding");
+    return {
+      element,
+      refresh: () => {
+        refresh();
+        const { document } = this.#session;
+        const isOn = document.sliders?.some((slider) => isSame(slider, { component: id, key })) ?? false;
+        const canMove = isOn || targetOf(document, { component: id, key })?.value != null;
+        button.setAttribute("aria-pressed", String(isOn));
+        button.setAttribute("aria-disabled", String(!canMove));
+        button.title = isOn ? "Remove the slider" : canMove ? "Add a slider for this value" : "A slider needs a number";
+      },
+    };
+  }
+
+  /** A button for each `.param` that has a number, which gives it a slider. */
+  #paramSliders(): Field {
+    const chips = h("div", { class: "sch-chips" });
+    const element = h("div", { class: "sch-analysis", role: "group", "aria-label": "Sliders for parameters" }, h("span", { class: "sch-chips-title" }, "Sliders for .param"), chips);
+    let shown = "";
+    const refresh = () => {
+      const { directives, sliders = [] } = this.#session.document;
+      const names = paramsIn(directives).filter(({ text }) => parseNumber(text) !== null).map(({ name }) => name);
+      element.hidden = names.length === 0;
+      if (names.join(" ") !== shown) {
+        shown = names.join(" ");
+        chips.replaceChildren(...names.map((name) => {
+          const button = h("button", { class: "sch-chip sch-chip-switch", type: "button" }, name);
+          button.addEventListener("click", () => this.#session.toggleSlider(null, name));
+          return button;
+        }));
+      }
+      names.forEach((key, index) => {
+        const isOn = sliders.some((slider) => isSame(slider, { component: null, key }));
+        chips.children[index]?.setAttribute("aria-pressed", String(isOn));
+      });
+    };
+    return { element, refresh };
   }
 
   #title(): Field {

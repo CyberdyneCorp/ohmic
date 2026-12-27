@@ -39,6 +39,10 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 - `origins` of a generated netlist names the component of every line. Messages use it to lead to the part.
 - `live.ts` decides whether a change simulates again: only after a first run, with the switch on, and if the last
   run took at most two seconds.
+- `slides.ts` decides when a circuit runs while a slider moves. One simulation runs at a time and is not stopped: ending the
+  worker costs more (about 65 ms to start it again) than most small circuits take. Values that come meanwhile replace each other. A
+  simulation of more than 300 ms waits until the slider is let go. Compiling a netlist takes 0.2 to 3 ms, so a new value is a new netlist.
+- While a slider moves, no partial result, no "Running" and no change of the lamp is shown, and `ScopeHandle.holdScales` keeps the scales.
 - Every run has a number, and the end of a run that a newer one replaced is ignored.
 - An empty sheet that the netlist follows is no mistake: the lamp says "Empty drawing". A circuit without an
   analysis says "No analysis yet".
@@ -69,6 +73,8 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 - The op-amp is the subcircuit in `model/models.ts`. It has gain, bandwidth, slew rate, output limits and output
   resistance; it has no offset, noise or supply current. Its inner capacitor grows with the ratio of gain to
   bandwidth, so that the resistor beside it stays far below the leakage `gmin` of the simulator.
+- `model/sliders.ts` has the sliders: `SchematicDocument.sliders` keeps the range alone, and the value stays in the part or in the
+  `.param`, so that the netlist always agrees. `view/sliders.ts` draws them into an element of the page, outside of the sheet.
 - `view/arrange.ts` finds a place for the words of each part and for the voltages, away from parts, wires and
   other words. A voltage without a free place is left out. Selecting a part does not move them.
 - `model/analyses.ts` writes the statements of the buttons for analyses, with nets and sources of the drawing,
@@ -137,6 +143,7 @@ circuit and the results.
 
 ## The oscilloscope
 
+- `model/hold.ts` keeps scales from shrinking while a slider moves. A view asks `scene.hold` before it chooses a scale.
 - `op` has no axis, so the scope leaves it to the results. Other tables without an axis are shown as numbers.
 - The controls of the trigger appear when it is on. At 1366 by 640 and above, all knobs of two channels are visible
   without scrolling: in a window lower than 800 pixels the results start folded (`site/simulator/layout.ts`),

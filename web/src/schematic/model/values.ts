@@ -36,6 +36,20 @@ export function parseNumber(text: string): number | null {
   return Number(digits) * (scale?.[1] ?? 1);
 }
 
+/** The suffixes in use for writing: `mil` and `a` are rare, and thousands of them have others. */
+const WRITTEN = SCALES.filter(([suffix]) => suffix !== "mil" && suffix !== "a").concat([["", 1]]);
+
+/** A number as people write it in netlists, such as `4.7k`, with up to six digits. */
+export function writeNumber(value: number): string {
+  const rounded = Number(value.toPrecision(6));
+  if (rounded === 0) return "0";
+  const factors = WRITTEN.toSorted(([, a], [, b]) => b - a);
+  const [suffix, factor] = factors.find(([, one]) => Math.abs(rounded) >= one * (1 - 1e-9)) ?? ["", 1];
+  const digits = Number((rounded / factor).toPrecision(6));
+  // Beyond the suffixes, an exponent is easier to read than many zeros.
+  return digits >= 1e4 || (suffix === "" && Math.abs(digits) < 1) ? String(rounded) : `${digits}${suffix}`;
+}
+
 /** Written out by the simulator, so nothing can be said about it here. */
 export const isExpression = (text: string): boolean => /^\{[^{}]+\}$/.test(cleaned(text));
 

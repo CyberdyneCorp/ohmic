@@ -114,6 +114,7 @@ beforeEach(async () => {
     panes: {
       ...{ schematic: pane("schematic"), netlist: pane("netlist"), scope: pane("scope-pane") },
       readings: pane("readings-pane"),
+      sliders: pane("sliders-pane"),
       show: (name) => shown.push(name),
     },
   });
@@ -467,4 +468,70 @@ test("the drawing no longer says that the netlist is another one when it is not"
   type(`${own}* mine`);
   press("Use the drawing");
   expect(part("sch-flow-bar").textContent).toContain("Run the circuit to see its currents.");
+});
+
+/** A slider for the only part, in the hand. */
+async function takeSlider(): Promise<(position: number) => void> {
+  bench.open({
+    kind: "schematic",
+    schematic: { ...drawing, sliders: [{ component: "a", key: "value", low: 100, high: 10e3, log: true, step: 0 }] },
+  });
+  bench.run();
+  await pause();
+  const range = part("sliders-pane").querySelector<HTMLInputElement>("input[type=range]")!;
+  return (position) => {
+    range.value = String(position);
+    range.dispatchEvent(new Event("input"));
+  };
+}
+const letGo = () => part("sliders-pane").querySelector("input[type=range]")?.dispatchEvent(new Event("change"));
+const lastText = () => simulator.run.mock.lastCall?.[0].netlist.text;
+
+test("the circuit runs while a slider moves, and the last value arrives", async () => {
+  const slide = await takeSlider();
+  vi.clearAllMocks();
+  const states: string[] = [];
+  bench.on("status", ({ state }) => states.push(state));
+  isSlow = true;
+  slide(150);
+  for (const position of [160, 170, 200]) slide(position);
+  expect(simulator.run).toHaveBeenCalledTimes(1);
+  finish();
+  expect(simulator.run).toHaveBeenCalledTimes(2);
+  expect(lastText()).toContain("10k");
+  expect(states).toEqual([]);
+  finish();
+  letGo();
+  // The answer of these tests is a failure.
+  expect(states).toEqual(["error"]);
+  await pause();
+  expect(simulator.run).toHaveBeenCalledTimes(2);
+  // Nothing was under way when another simulation began.
+  expect(text().value).toContain("10k");
+});
+
+test("a slider starts nothing while the circuit runs only by hand", async () => {
+  const slide = await takeSlider();
+  bench.setLive(false);
+  vi.clearAllMocks();
+  slide(0);
+  letGo();
+  await pause();
+  expect(simulator.run).not.toHaveBeenCalled();
+  expect(text().value).toContain("100");
+});
+
+test("a slow circuit waits until the slider is let go", async () => {
+  const slide = await takeSlider();
+  isSlow = true;
+  slide(10);
+  await vi.advanceTimersByTimeAsync(1000);
+  slide(20);
+  expect(part("sliders-pane").textContent).toContain("when you let the slider go");
+  finish();
+  vi.clearAllMocks();
+  slide(200);
+  expect(simulator.run).not.toHaveBeenCalled();
+  letGo();
+  expect(lastText()).toContain("10k");
 });

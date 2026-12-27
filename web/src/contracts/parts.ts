@@ -55,6 +55,8 @@ export interface EditorHandle extends PartHandle<EditorEvents> {
 
 export interface SchematicOptions {
   document: SchematicDocument;
+  /** A place for the sliders of the drawing, which stay visible while the drawing is not. */
+  sliders?: HTMLElement;
 }
 
 export interface SchematicEvents {
@@ -64,7 +66,11 @@ export interface SchematicEvents {
     netlist: GeneratedNetlist;
     /** Whether another drawing was opened, and not this one edited. */
     isOther: boolean;
+    /** Whether a slider is moving, and more changes will follow at once. */
+    isSliding: boolean;
   };
+  /** A slider was let go. The last change before it has the value. */
+  slid: undefined;
   /** The user pointed the probe at a node or a component: `v(n1)`, `i(v1)`. */
   probe: { signal: string };
   run: undefined;
@@ -96,6 +102,8 @@ export interface SchematicHandle extends PartHandle<SchematicEvents> {
   setProblems(problems: SchematicProblem[]): void;
   /** Selects and shows a component. */
   reveal(component: string): void;
+  /** Tells the user something about the sliders; an empty text ends that. */
+  noteSliders(text: string): void;
 }
 
 // The oscilloscope: src/scope
@@ -116,6 +124,11 @@ export interface ScopeHandle extends PartHandle<ScopeEvents> {
   setResult(result: SimulationResult | null): void;
   /** Adds a signal to the screen, if the result has it. */
   showSignal(name: string): void;
+  /**
+   * Whether scales that follow the signals stay as they are from now on, and only grow
+   * where a signal would leave the screen, so that results of a moving slider can be compared by eye.
+   */
+  holdScales(isHeld: boolean): void;
   /** Marks a time of the simulation where the axis shows time; `null` takes the mark away. */
   showTime(time: number | null): void;
 }
@@ -128,6 +141,8 @@ export interface WorkbenchPanes {
   netlist: HTMLElement;
   scope: HTMLElement;
   readings: HTMLElement;
+  /** Always visible, whatever else is. It is empty without sliders. */
+  sliders: HTMLElement;
   /** Brings a place into view, such as the netlist when a message points to it. */
   show(name: "schematic" | "netlist" | "scope" | "readings"): void;
 }

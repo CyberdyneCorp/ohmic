@@ -19,6 +19,24 @@ current. Netlists can use every part of the [netlist reference](netlist.md) and 
 After the first run, a changed value simulates again after a short pause, unless the last run took longer
 than two seconds. The switch **Run after changes** turns this off.
 
+## Sliders
+
+Select a part and press the slider button beside a value, such as a resistance, the voltage of a source or the position of a
+potentiometer. A `.param` with a plain number has a button below the statements. The slider appears at the bottom of the page, where it
+stays visible beside the waveforms, also on a phone.
+
+- While you move it, the circuit runs again and again, and the waveforms follow. Values that come too fast are left out; the last one
+  always arrives. If a simulation takes more than 0.3 seconds, the circuit runs when you let the slider go, and a line above the
+  sliders says so. With **Run after changes** off, a slider changes the value only.
+- Scales of the oscilloscope that follow the signals do not shrink meanwhile, so that you can see a signal become smaller. **Fit**, or another change of the circuit, lets them follow again.
+- The field beside the slider takes an exact value. If it lies outside of the range, the range grows.
+- The button behind it opens the range: its ends, a linear or logarithmic scale, and the steps. On a logarithmic scale these can be the
+  preferred values E6 to E96. Resistances, capacitances, inductances, times and frequencies start with a logarithmic range from a tenth to ten times the value.
+- One movement is one step of undo.
+
+A slider writes the value into the drawing, and with it into the netlist. Sliders are saved with the drawing and are part of a copied link. A netlist
+without a drawing has none, an expression such as `{2*r}` cannot have one, and a parameter that `.step` changes is left out. There is room for 20.
+
 ## Drawing and netlist
 
 The drawing writes the netlist, and a netlist can become a drawing. After you edit the text, open a file or choose a

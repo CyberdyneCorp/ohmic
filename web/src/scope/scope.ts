@@ -12,6 +12,7 @@ import { type Axis, limited, moved, shareAt, valueAtShare, zoomed } from "./mode
 import { added, type Channel } from "./model/channels";
 import { sourceName, type Table, tablesOf } from "./model/curves";
 import { chosenQuantities, optimumOf } from "./model/pull";
+import { follow, type Hold, holding } from "./model/hold";
 import { channelsOf, nameOf, type Scene, sceneOf } from "./model/scene";
 import { type Box, firstState, type State, VIEW_TITLES, type ViewName, VIEWS } from "./model/state";
 import { channelStrip, moreChannels } from "./ui/channels";
@@ -57,6 +58,8 @@ export class Scope implements ScopeHandle, Desk {
   #hover: Share | null = null;
   /** The time that the drawing of the circuit shows. */
   #time: number | null = null;
+  /** Whether scales keep still. */
+  #hold: Hold = follow;
   /** The controls on the page, and what they were made for. */
   #parts: Control[] = [];
   #shape = "";
@@ -104,7 +107,7 @@ export class Scope implements ScopeHandle, Desk {
     // Large results take a while to draw. The page stays quick when some are skipped;
     // the last one is no longer running, so it always arrives.
     if (same && result.status === "running" && performance.now() < this.#restUntil) return;
-    if (!result) this.#state = firstState();
+    if (!result) [this.#state, this.#hold] = [firstState(), follow];
     this.#result = result;
     this.#tables = result ? tablesOf(result).filter(isShown) : [];
     this.#show();
@@ -118,6 +121,14 @@ export class Scope implements ScopeHandle, Desk {
     const current = this.#scene?.table;
     const next = having.find(({ key }) => key === current?.key) ?? having[0];
     if (next) this.change({ channels, table: next.key });
+  }
+
+  holdScales(isHeld: boolean): void {
+    if (isHeld === (this.#hold !== follow)) return;
+    this.#hold = isHeld ? holding() : follow;
+    // Whatever is on the screen now is the start.
+    this.#show();
+    if (isHeld && this.#scene) plotOf(this.#scene);
   }
 
   showTime(time: number | null): void {
@@ -165,7 +176,7 @@ export class Scope implements ScopeHandle, Desk {
     if (!table) return null;
     const [first] = VIEWS[table.kind];
     const view = this.#state.views[table.kind] ?? first;
-    return sceneOf(this.#state, table, view, this.#result?.status === "running");
+    return sceneOf(this.#state, table, view, this.#result?.status === "running", this.#hold);
   }
 
   #show(): void {
@@ -433,6 +444,7 @@ export class Scope implements ScopeHandle, Desk {
   #fit(): void {
     const scene = this.#scene;
     if (!scene) return;
+    if (this.#hold !== follow) this.#hold = holding();
     const { table, view, channels } = scene;
     const following = channels.map((channel): Channel => {
       return { ...channel, gain: { ...channel.gain, automatic: true } };
