@@ -85,7 +85,8 @@ impl Equations {
         drop(first);
         let builder = |keeps_zeros| -> Checked<Builder<'_>> {
             let trace = Tracer::new(module, subject, Some(&structure), keeps_zeros).run()?;
-            Ok(Builder { module, structure: &structure, trace, sums: BTreeMap::new() })
+            let sums = BTreeMap::new();
+            Ok(Builder { module, structure: &structure, connected: subject.connected, trace, sums })
         };
         let (pattern, more) = builder(true)?.pattern();
         work += more;
@@ -98,6 +99,8 @@ impl Equations {
 struct Builder<'a> {
     module: &'a Module,
     structure: &'a Structure,
+    /// How many of the first nodes are connected terminals.
+    connected: usize,
     trace: Trace,
     /// The sum of the flows out of each node, and the other equations.
     sums: BTreeMap<Unknown, Number>,
@@ -165,7 +168,8 @@ impl Builder<'_> {
                 Row { unknown: *unknown, still, charge }
             })
             .collect();
-        let entries = self.derive(&mut rows, position, largest)?;
+        let mut entries = self.derive(&mut rows, position, largest)?;
+        self.hold_idle(&mut rows, &mut entries);
         let stored = self.stored(position);
         let is_rate = |row: &Row| self.is_rate(row);
         let rates = (0..rows.len()).filter(|index| is_rate(&rows[*index])).collect();
@@ -441,6 +445,22 @@ impl Builder<'_> {
         }
         entries.retain(|entry| entry.still != Id::ZERO || entry.charge != Id::ZERO);
         Ok(entries)
+    }
+
+    /// Holds nodes of the device at zero that no equation has, such as an open terminal
+    /// that an option leaves without use.
+    fn hold_idle(&mut self, rows: &mut [Row], entries: &mut Vec<Entry>) {
+        for (index, row) in rows.iter_mut().enumerate() {
+            let is_inside =
+                matches!(row.unknown, Unknown::Node(node) if node.index() >= self.connected);
+            let is_used = [row.still, row.charge] != [Id::ZERO; 2]
+                || entries.iter().any(|entry| entry.column == index);
+            if is_inside && !is_used {
+                row.still = self.difference([Some(row.unknown), None]);
+                let [still, charge] = [Id::ONE, Id::ZERO];
+                entries.push(Entry { row: index, column: index, still, charge });
+            }
+        }
     }
 
     /// Lists the charges of all branches between nodes.

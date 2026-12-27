@@ -556,6 +556,21 @@ fn terminals_may_be_left_open() {
     assert!(found[0].contains("3 terminals, but 4 nodes are given"), "{found:?}");
 }
 
+/// A sweep of the netlist and one of a script change parameters of models. Where nodes
+/// come and go, only the netlist can do that.
+/// BSIM-SOI has an option that makes another terminal the temperature.
+#[test]
+fn an_open_terminal_that_an_option_leaves_alone_stays_at_zero() {
+    let own = module(
+        "electrical t; parameter integer uses = 1;",
+        "if (uses) I(t) <+ V(t) - V(p, n) * V(p, n);",
+    );
+    for (uses, expected) in [(1, 4.0), (0, 0.0)] {
+        let deck = format!("{OWN}+ uses={uses}\nV1 a 0 2\n.tran 1n 5n");
+        assert_close(last(&run_one(&own, &deck), "v(n1#t)"), expected, 1e-9);
+    }
+}
+
 #[test]
 fn parameters_can_be_swept_and_altered() {
     let deck = ".hdl parts.va\n.param ohms=1\n.model dm va_diode rs={ohms}\nI1 0 a 10m\n\
