@@ -133,7 +133,7 @@ class Circuit:
 
         The arguments have the order of .tran. step is the interval of interest: the simulator chooses
         its own steps, at most max_step. With uic=True it starts from the given initial conditions
-        in place of the operating point.
+        in place of the operating point. The dialect of HSPICE has neither start nor max_step.
         """
     def noise(
         self,
@@ -165,6 +165,7 @@ class Result:
     def error(self) -> str | None:
         """Why there are no analyses, or None."""
     def __getitem__(self, key: str | int, /) -> Analysis: ...
+    def __contains__(self, key: object, /) -> bool: ...
     def __iter__(self) -> Iterator[Analysis]: ...
     def __len__(self) -> int: ...
 

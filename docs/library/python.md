@@ -53,7 +53,8 @@ interpreter lock ("free-threaded"). It is tested on Linux only.
 Both take `params`, which gives other values to `.param` statements, and `dialect`: `"ngspice"`, `"hspice"`, `"pspice"` or `"ltspice"`. See
 [dialects](../guide/dialects.md). `Circuit` also takes a `path`. Messages name it, and included files are looked for in its folder.
 
-A value is a number, or text with a SPICE suffix such as `"4.7k"`. The case of names does not matter, here and everywhere else.
+A value is a number, or text with a SPICE suffix such as `"4.7k"`. The suffixes are those of ngspice in every dialect, as on the command line: `"2x"` is 2,
+also for a netlist of HSPICE, and `"2meg"` is two million. The case of names does not matter, here and everywhere else.
 
 A netlist with mistakes gives a `NetlistError`. Its message has a line for each, and `diagnostics` has the parts of these messages:
 
@@ -90,6 +91,8 @@ A method for each common analysis returns its results. The arguments have the or
 | `circuit.ac("dec", 10, 1, "1meg")` | `.ac dec 10 1 1meg` |
 | `circuit.tran("1u", "1m")` | `.tran 1u 1m` |
 | `circuit.noise("v(out)", "v1", "dec", 10, 1, "1meg")` | `.noise v(out) v1 dec 10 1 1meg` |
+
+In the dialect of HSPICE, `tran` has neither a start nor a largest step.
 
 `circuit.run()` performs all analyses that the netlist asks for. `circuit.run("tran")` chooses the `.tran` of the netlist, and
 `circuit.run(".tran 1u 1m")` replaces the analyses of the netlist by this one. In this way every [analysis](../guide/analyses.md) works, such as `.pz`, `.disto`,
@@ -179,7 +182,7 @@ It prints:
 gain -6.14
 ```
 
-The guide lists the [values of each device](../guide/analyses.md). A device in a subcircuit has its path before its name, as in `@x1.m1[gm]`. After an `.ac` they
+These names are not in `keys()`, but `in` finds them, as in `"@m1[gm]" in op`. They have no `unit`. The guide lists the [values of each device](../guide/analyses.md). A device in a subcircuit has its path before its name, as in `@x1.m1[gm]`. After an `.ac` they
 exist only if the netlist names them in a `.save` statement.
 
 ## Change values
@@ -216,7 +219,31 @@ It prints:
 - `r2[r]` is a value of one device, which takes less time. The value of a source is `v1[dc]`, that of a capacitor `c1[c]`, that of an inductor
   `l1[l]`, and the width of a transistor in a subcircuit `x1.m1[w]`. Expressions do not follow it.
 
-`with_analyses(".tran 1u 1m")` gives a circuit with other analyses. Use it if you run the same ones for many values.
+`with_analyses(".tran 1u 1m")` gives a circuit with other analyses. Use it if you run the same ones for many values: `tran`, `dc`, `ac`, `noise` and
+`run` with a statement read the netlist and its libraries again in every call. With a large library of models, that takes much longer than
+a short simulation:
+
+```python
+import ohmic
+
+circuit = ohmic.Circuit("""A filter
+V1 in  0   pulse(0 1 0 1n 1n 1 2)
+R1 in  out 1k
+C1 out 0   1u
+""")
+
+charging = circuit.with_analyses(".tran 10u 1m")
+for r in ["1k", "2k"]:
+    tran = charging.with_values({"r1[r]": r}).run()["tran"]
+    print(f"{tran['v(out)'][-1]:.2f} V")
+```
+
+It prints:
+
+```text
+0.63 V
+0.39 V
+```
 
 ## Sweeps
 
@@ -259,8 +286,10 @@ It prints:
 - `result.values` says what differs from the circuit.
 - `.step` statements of the netlist multiply the points, except for a parameter that you give. `circuit.sweep()` runs the `.step` statements alone.
   A netlist with `.step` has no single result, so `run`, `op` and the like refuse it.
-- The second argument chooses the analyses as in `run`. `jobs=4` uses four threads. The results do not depend on their number.
-- All results stay in memory. For long waveforms, `signals=["v(out)"]` keeps only these and the scale. `run` takes it as well.
+- The second argument chooses the analyses as in `run`. `jobs=4` uses four threads, but never more
+  than there are points or cores. The results do not depend on their number.
+- All results stay in memory. For long waveforms, `signals=["v(out)"]` keeps only these and the scale. `run` takes it as well. While a point
+  is computed, it needs the memory for all signals.
 
 ## A plot
 

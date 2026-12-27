@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use ohmic_base::{CancelToken, SimResult};
 use ohmic_circuit::StepTarget;
-use ohmic_session::{BatchSettings, PointOutcome, Save, Session, Variation, product, select};
+use ohmic_session::{
+    BatchSettings, MAX_POINTS, PointOutcome, Save, Session, Variation, product, select,
+};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyMapping, PyString};
@@ -18,6 +20,10 @@ use crate::values::{Target, items, named, point};
 
 /// Analyses that use several threads even at a single point.
 const PARALLEL: [&str; 4] = ["pss", "hb", "pnoise", "loadpull"];
+
+/// How many values are read for a sweep: enough to see that there are too many, even if they never
+/// end.
+const MOST_READ: usize = MAX_POINTS + 1;
 
 /// How to run, apart from what.
 pub(crate) struct Options {
@@ -84,7 +90,7 @@ pub(crate) fn sweep_points(
             let points = values.try_iter().map_err(|_| {
                 PyTypeError::new_err("values is a mapping of names to values, or a list of them")
             })?;
-            points.map(|values| point(&values?)).collect::<PyResult<Vec<_>>>()?
+            points.take(MOST_READ).map(|values| point(&values?)).collect::<PyResult<Vec<_>>>()?
         }
     };
     let names = |name: &str| {
@@ -118,8 +124,7 @@ pub(crate) fn sweep_points(
 /// Every combination of the values of several names. The first varies fastest.
 fn combinations(values: &Bound<'_, PyAny>) -> PyResult<Vec<Variation>> {
     let mut points = vec![Variation::default()];
-    for (name, values) in items(values)? {
-        let target = Target::new(&name)?;
+    for (name, target, values) in items(values)? {
         if values.is_instance_of::<PyString>() {
             let message = format!("`{name}`: a sweep needs a list of values");
             return Err(PyTypeError::new_err(message));
@@ -127,7 +132,7 @@ fn combinations(values: &Bound<'_, PyAny>) -> PyResult<Vec<Variation>> {
         let values = values.try_iter().map_err(|_| {
             PyTypeError::new_err(format!("`{name}`: a sweep needs a list of values"))
         })?;
-        let column = values.map(|value| Ok(target.at(named(&name, &value?)?)));
+        let column = values.take(MOST_READ).map(|value| Ok(target.at(named(&name, &value?)?)));
         let column = column.collect::<PyResult<Vec<_>>>()?;
         if column.is_empty() {
             return Err(PyValueError::new_err(format!("`{name}` has no values")));
@@ -164,6 +169,8 @@ pub(crate) fn run_points(
     let work = || {
         let mut outcomes = Vec::new();
         session.run_points(&points, &settings, |mut outcome| {
+            // The rows of a stopped run are lost, so nobody should wait for their copies.
+            cancel.check()?;
             keep(&mut outcome, &options.signals, &mut lost)?;
             outcomes.push(outcome);
             Ok(())

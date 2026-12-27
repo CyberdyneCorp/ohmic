@@ -37,6 +37,7 @@ pub(crate) struct Text {
 }
 
 /// What a name such as `r`, `r2[r]` or `x1.m1[w]` stands for.
+#[derive(PartialEq, Eq)]
 pub(crate) enum Target {
     Parameter(String),
     Device { instance: String, parameter: String },
@@ -75,28 +76,35 @@ pub(crate) fn quantity(name: &str) -> Option<(String, String)> {
     Some((device_name(device.trim()).to_owned(), quantity.trim().to_owned()))
 }
 
-/// The items of a mapping with names as keys. No name may occur twice, whatever its case.
-pub(crate) fn items<'py>(values: &Bound<'py, PyAny>) -> PyResult<Vec<(String, Bound<'py, PyAny>)>> {
+/// A name as it was given, what it stands for, and what belongs to it.
+type Item<'py> = (String, Target, Bound<'py, PyAny>);
+
+/// The items of a mapping with names as keys. Nothing may be named twice, in whatever way.
+pub(crate) fn items<'py>(values: &Bound<'py, PyAny>) -> PyResult<Vec<Item<'py>>> {
     let mapping = values
         .cast::<PyMapping>()
         .map_err(|_| PyTypeError::new_err("expected a mapping of names to values"))?;
-    let mut found: Vec<(String, Bound<'py, PyAny>)> = Vec::new();
+    let mut found: Vec<Item<'py>> = Vec::new();
     for item in mapping.items()?.iter() {
         let (name, value) = item.extract::<(String, Bound<'py, PyAny>)>()?;
-        let is_same = |(known, _): &(String, _)| known.trim().eq_ignore_ascii_case(name.trim());
-        if found.iter().any(is_same) {
-            return Err(PyValueError::new_err(format!("`{name}` is given twice")));
+        let target = Target::new(&name)?;
+        if found.iter().any(|(_, known, _)| *known == target) {
+            return Err(given_twice(&name));
         }
-        found.push((name, value));
+        found.push((name, target, value));
     }
     Ok(found)
+}
+
+fn given_twice(name: &str) -> PyErr {
+    PyValueError::new_err(format!("`{name}` is given twice"))
 }
 
 /// The value that every name in a mapping gets.
 pub(crate) fn point(values: &Bound<'_, PyAny>) -> PyResult<Variation> {
     let mut point = Variation::default();
-    for (name, value) in items(values)? {
-        point = point.combined(&Target::new(&name)?.at(named(&name, &value)?));
+    for (name, target, value) in items(values)? {
+        point = point.combined(&target.at(named(&name, &value)?));
     }
     Ok(point)
 }
@@ -139,7 +147,14 @@ pub(crate) fn merged<'py>(
     let second = point(named.unwrap_or(&PyDict::new(py)).as_any())?;
     let is_double = |(name, _): &(String, f64)| first.parameters.iter().any(|(n, _)| n == name);
     if let Some((name, _)) = second.parameters.iter().find(|given| is_double(given)) {
-        return Err(PyValueError::new_err(format!("`{name}` is given twice")));
+        return Err(given_twice(name));
+    }
+    let is_double = |set: &&DeviceSetting| {
+        let mut others = first.devices.iter();
+        others.any(|other| (&other.instance, &other.parameter) == (&set.instance, &set.parameter))
+    };
+    if let Some(set) = second.devices.iter().find(is_double) {
+        return Err(given_twice(&format!("{}[{}]", set.instance, set.parameter)));
     }
     Ok(first.combined(&second))
 }

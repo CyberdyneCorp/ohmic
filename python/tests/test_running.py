@@ -40,6 +40,31 @@ def test_an_interrupt_stops_a_long_analysis(points: int) -> None:
     assert circuit.with_values({"r1[r]": 5}).op()["v(a)"] == pytest.approx(0)
 
 
+def test_stopping_does_not_take_longer_with_time() -> None:
+    circuit = ohmic.Circuit(ENDLESS + ".param unused=1\n")
+    pressed: list[float] = []
+
+    def press() -> None:
+        pressed.append(time.monotonic())
+        os.kill(os.getpid(), signal.SIGINT)
+
+    # Long enough for tables whose copies would take over a second.
+    timer = threading.Timer(1.5, press)
+    timer.start()
+    with pytest.raises(KeyboardInterrupt):
+        circuit.sweep({"unused": range(100)}, signals=["v(a)"])
+    waited = time.monotonic() - pressed[0]
+    timer.join()
+    assert waited < 1
+
+
+def test_many_threads_are_not_too_many() -> None:
+    circuit = ohmic.Circuit(FILTER)
+    started = time.monotonic()
+    assert len(circuit.sweep({"r": [1, 2]}, "op", jobs=100_000)) == 2
+    assert time.monotonic() - started < SOON
+
+
 def test_an_exception_of_the_callback_stops_it() -> None:
     class Enough(Exception):
         pass

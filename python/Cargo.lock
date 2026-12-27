@@ -204,7 +204,6 @@ dependencies = [
 name = "ohmic-python"
 version = "0.1.0"
 dependencies = [
- "num-complex",
  "numpy",
  "ohmic-base",
  "ohmic-circuit",

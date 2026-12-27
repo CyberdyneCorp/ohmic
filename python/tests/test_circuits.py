@@ -1,5 +1,6 @@
 """Loading netlists, changing values, and sweeps."""
 
+import itertools
 from collections.abc import Iterable
 from fractions import Fraction
 from pathlib import Path
@@ -92,6 +93,13 @@ def test_wrong_values(values: object, error: type[Exception], message: str) -> N
 
 
 def test_a_name_given_twice() -> None:
+    circuit = ohmic.Circuit(DIVIDER)
+    with pytest.raises(ValueError, match="`@R1.R.` is given twice"):
+        circuit.with_values({"r1[r]": 5, "@R1[R]": 7})
+    with pytest.raises(ValueError, match="`r1.r.` is given twice"):
+        circuit.with_values({"r1[r]": 5}, **{"@R1[r]": 7})
+    with pytest.raises(ValueError, match="`@R1.R.` is given twice"):
+        circuit.sweep({"r1[r]": [5], "@R1[R]": [7]})
     with pytest.raises(ValueError, match="`r` is given twice"):
         ohmic.Circuit(DIVIDER).with_values({"R": 1}, r=2)
 
@@ -181,11 +189,21 @@ def test_wrong_sweeps(values: object, error: type[Exception], message: str) -> N
         ohmic.Circuit(DIVIDER).sweep(values)  # type: ignore[arg-type]
 
 
+def test_values_that_never_end_are_refused() -> None:
+    circuit = ohmic.Circuit(DIVIDER)
+    with pytest.raises(ValueError, match="more than 1000000 points"):
+        circuit.sweep({"r": itertools.count(1)})
+    with pytest.raises(ValueError, match="more than 1000000 points"):
+        circuit.sweep({"r": value} for value in itertools.count(1))
+
+
 def test_analyses_by_name_and_as_text() -> None:
     circuit = ohmic.Circuit(FILTER + ".tran 10u 1m\n.tran 10u 2m\n.ac dec 1 1 10\n")
     result = circuit.run()
     assert [analysis.name for analysis in result] == ["tran", "tran", "ac"]
     assert len(result) == 3 and result[-1].name == "ac"
+    assert "AC" in result and "tran" in result and "dc" not in result and 5 not in result
+    assert result[0] in result and result[0] not in circuit.run()
     with pytest.raises(KeyError, match="several `tran` analyses; choose one by its number"):
         result["tran"]
     with pytest.raises(KeyError, match="no `dc` analysis; there are: tran, tran, ac"):

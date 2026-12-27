@@ -2,8 +2,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use num_complex::Complex64;
-use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1};
+use numpy::{Complex64, PyArray1, PyArrayMethods, PyReadonlyArray1};
 use ohmic_base::{CancelToken, SimError, SimResult};
 use ohmic_device::{AnalysisSpec, DcSweep};
 use ohmic_results::{Part, Signal, TableInfo};
@@ -91,23 +90,26 @@ impl Table {
     }
 
     /// Return the unit of a signal, such as 'V', or an empty text if it has none.
-    fn unit(&self, signal: &str) -> PyResult<&'static str> {
-        let found = self.resolve(signal);
-        found.map(|signal| signal.variable.quantity.unit()).map_err(PyKeyError::new_err)
+    fn unit(&self, py: Python<'_>, signal: &str) -> PyResult<&'static str> {
+        match self.resolve(signal) {
+            Ok(signal) => Ok(signal.variable.quantity.unit()),
+            Err(_) if self.has_device_value(py, signal)? => Ok(""),
+            Err(message) => Err(PyKeyError::new_err(message)),
+        }
     }
 
     fn __getitem__(&self, py: Python<'_>, signal: &str) -> PyResult<Py<PyAny>> {
         match self.resolve(signal) {
             Ok(signal) => self.values(py, &signal),
-            Err(message) => match self.device_values(py, signal)? {
+            Err(message) => match self.device_values(py, signal, self.rows)? {
                 Some(values) => self.shaped(py, frozen(py, values)?),
                 None => Err(PyKeyError::new_err(message)),
             },
         }
     }
 
-    fn __contains__(&self, signal: &str) -> bool {
-        self.has(signal)
+    pub(crate) fn __contains__(&self, py: Python<'_>, signal: &str) -> PyResult<bool> {
+        Ok(self.has(signal) || self.has_device_value(py, signal)?)
     }
 
     fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyIterator>> {
@@ -164,6 +166,7 @@ impl Table {
         Ok(Self { info, columns, scale, rows, complete, origin, sweeps })
     }
 
+    /// Whether the results have a column or a combination of columns with this name.
     pub(crate) fn has(&self, signal: &str) -> bool {
         Signal::resolve(&self.info, signal).is_ok()
     }
@@ -221,8 +224,14 @@ impl Table {
         array.call_method1(py, "reshape", (Vec::<usize>::new(),))
     }
 
-    /// The values of `@m1[gm]`, or nothing if `name` is no such text or there are none.
-    fn device_values(&self, py: Python<'_>, name: &str) -> PyResult<Option<Vec<f64>>> {
+    /// Whether [`device_values`](Self::device_values) finds something. One row tells.
+    fn has_device_value(&self, py: Python<'_>, name: &str) -> PyResult<bool> {
+        Ok(self.rows > 0 && self.device_values(py, name, 1)?.is_some())
+    }
+
+    /// The values of `@m1[gm]` in the first `rows`, or nothing if `name` is no such text or there
+    /// are none.
+    fn device_values(&self, py: Python<'_>, name: &str, rows: usize) -> PyResult<Option<Vec<f64>>> {
         let name = name.trim().to_lowercase();
         let (Some(origin), Some((device, quantity)), Columns::Real(columns)) = (
             &self.origin,
@@ -233,15 +242,15 @@ impl Table {
         };
         let columns: Vec<Vec<f64>> = {
             let columns = readable(py, columns)?;
-            slices(&columns)?.into_iter().map(<[f64]>::to_vec).collect()
+            slices(&columns)?.into_iter().map(|column| column[..rows].to_vec()).collect()
         };
         let cancel = CancelToken::default();
         let (points, unknowns) = columns.split_at(self.info.point_columns());
         let read = || {
             let session = origin.session()?;
             let mut reader = RowReader::new(&session, &self.sweeps);
-            let mut found = Vec::with_capacity(self.rows);
-            for row in 0..self.rows {
+            let mut found = Vec::with_capacity(rows);
+            for row in 0..rows {
                 cancel.check()?;
                 let point: Vec<f64> = points.iter().map(|column| column[row]).collect();
                 let unknowns = unknowns.iter().map(|column| column[row]);

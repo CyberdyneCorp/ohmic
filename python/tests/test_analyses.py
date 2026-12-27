@@ -42,6 +42,21 @@ def test_arguments_of_a_transient() -> None:
     assert late.scale[0] >= 0.5e-3 * (1 - 1e-9)
 
 
+def test_arguments_of_a_transient_in_every_dialect() -> None:
+    text = "Charge\nV1 a 0 pulse(0 1 0 1n 1n 1 2)\nR1 a b 1k\nC1 b 0 1u\n"
+    for dialect in ("ngspice", "pspice", "ltspice"):
+        tran = ohmic.Circuit(text, dialect=dialect).tran("10u", "1m", "0.5m", "5u")
+        assert tran.scale is not None
+        assert tran.scale[0] == pytest.approx(0.5e-3, rel=1e-2)
+    hspice = ohmic.Circuit(text, dialect="hspice")
+    assert hspice.tran("10u", "1m")["v(b)"][-1] == pytest.approx(1 - math.exp(-1), rel=1e-3)
+    # There, more numbers would be the step and stop of a second part.
+    with pytest.raises(ValueError, match="no start and no max_step in the dialect of HSPICE"):
+        hspice.tran("10u", "1m", "0.5m")
+    with pytest.raises(ValueError, match="no start and no max_step in the dialect of HSPICE"):
+        hspice.tran("10u", "1m", max_step="5u")
+
+
 def test_small_signals_are_complex(rc: ohmic.Circuit) -> None:
     ac = rc.ac("dec", 10, 1, "100k")
     frequency, output = ac.scale, ac["V(OUT)"]
@@ -152,6 +167,11 @@ def test_values_of_devices() -> None:
     dc = circuit.dc("V1", 0, 0.6, 0.1)
     assert dc["@d1[id]"].shape == (7,)
     assert dc["@d1[id]"][-1] == pytest.approx(current, rel=1e-3)
+    assert "@D1[id]" in op and "@d1[id]" in op.tables["op"] and "@d1[id]" in dc
+    assert op.unit("@d1[id]") == ""
+    assert "@d1[nothing]" not in op and "@d7[id]" not in op and "d1[id]" not in op
+    with pytest.raises(KeyError, match="there is no"):
+        op.unit("@d7[id]")
     with pytest.raises(KeyError, match="there is no"):
         op["@d1[nothing]"]
     with pytest.raises(KeyError, match="there is no"):
@@ -167,8 +187,8 @@ def test_values_of_devices_agree_with_those_that_a_netlist_saves() -> None:
         saved = {name: tran[name] for name in ("@d1[id]", "@r1[i]")}
         bare = ohmic.Circuit(text.replace(".save", "*"), params=result.values).run()["tran"]
         for name, values in saved.items():
-            assert name in tran
-            assert name not in bare
+            assert name in tran.keys()
+            assert name in bare and name not in bare.keys()
             np.testing.assert_array_equal(bare[name], values)
         # The same through a point of a sweep.
         [point] = ohmic.Circuit(text.replace(".save", "*")).sweep([result.values])

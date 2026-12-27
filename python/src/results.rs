@@ -71,6 +71,15 @@ impl Result {
         }
     }
 
+    /// Whether there is an analysis with this name, or this very analysis.
+    fn __contains__(&self, key: &Bound<'_, PyAny>) -> bool {
+        let name = key.extract::<String>().map(|name| name.to_lowercase());
+        self.analyses.iter().any(|analysis| match &name {
+            Ok(name) => analysis.get().name == name,
+            Err(_) => analysis.is(key),
+        })
+    }
+
     fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyIterator>> {
         PyTuple::new(py, &self.analyses)?.try_iter()
     }
@@ -207,8 +216,13 @@ impl Analysis {
         self.table_with(signal)?.bind(py).get_item(signal).map(Bound::unbind)
     }
 
-    fn __contains__(&self, signal: &str) -> bool {
-        self.tables.iter().any(|table| table.get().has(signal))
+    fn __contains__(&self, py: Python<'_>, signal: &str) -> PyResult<bool> {
+        for table in &self.tables {
+            if table.get().__contains__(py, signal)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyIterator>> {

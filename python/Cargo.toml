@@ -19,7 +19,6 @@ test = false
 doctest = false
 
 [dependencies]
-num-complex = "0.4"
 numpy = "0.30"
 ohmic-base = { path = "../crates/ohmic-base" }
 ohmic-circuit = { path = "../crates/ohmic-circuit" }

@@ -224,7 +224,7 @@ impl Circuit {
     ///
     /// The arguments have the order of .tran. step is the interval of interest: the simulator chooses
     /// its own steps, at most max_step. With uic=True it starts from the given initial conditions
-    /// in place of the operating point.
+    /// in place of the operating point. The dialect of HSPICE has neither start nor max_step.
     #[pyo3(signature = (step, stop, start=None, max_step=None, *, uic=false))]
     fn tran(
         &self,
@@ -237,6 +237,11 @@ impl Circuit {
     ) -> PyResult<Py<Analysis>> {
         let mut statement = Statement::new("tran").number(&step).number(&stop);
         if start.is_some() || max_step.is_some() {
+            if self.session.deck().dialect == Dialect::Hspice {
+                return Err(PyValueError::new_err(
+                    "`.tran` has no start and no max_step in the dialect of HSPICE",
+                ));
+            }
             statement = statement.number(&start.unwrap_or(Number(0.0)));
         }
         if let Some(max_step) = &max_step {
