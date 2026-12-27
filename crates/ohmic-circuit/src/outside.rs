@@ -116,6 +116,7 @@ impl OutsideModels {
             };
             let elements: Vec<ElementSpec> = outside.iter().filter(own).cloned().collect();
             batches.extend(library.build(&elements, options, layout)?);
+            warnings.extend(library.remarks(&elements));
         }
         Ok(batches)
     }

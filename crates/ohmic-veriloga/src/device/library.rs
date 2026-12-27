@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use ohmic_base::SimResult;
 use ohmic_device::outside::ModelLibrary;
-use ohmic_device::{DeviceBatch, ElementSpec, Layout, Options};
+use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, ModelCard, Options};
 use ohmic_models::kit::device_error;
 
 use super::{Model, ModelBatch};
@@ -58,5 +58,27 @@ impl ModelLibrary for Models {
             Some(spec) => Err(device_error(&spec.name, "this file has no such model")),
             None => Ok(batches),
         }
+    }
+
+    fn remarks(&self, elements: &[ElementSpec]) -> Vec<BuildWarning> {
+        let mut cards: Vec<&Arc<ModelCard>> = Vec::new();
+        let mut warnings = Vec::new();
+        for spec in elements {
+            let Some(card) = &spec.model else { continue };
+            let is_own = |model: &&Arc<Model>| model.module().name.to_lowercase() == card.kind;
+            let Some(model) = self.0.iter().find(is_own) else { continue };
+            let is_new = !cards.iter().any(|known| Arc::ptr_eq(known, card));
+            let of_card = if is_new { model.roundings(&card.params) } else { Vec::new() };
+            cards.extend(is_new.then_some(card));
+            let of_card = of_card.into_iter().map(|found| (Some(card.name.clone()), found));
+            let own = model.roundings(&spec.params).into_iter().map(|found| (None, found));
+            warnings.extend(of_card.chain(own).map(|(model, (parameter, message))| BuildWarning {
+                instance: spec.name.clone(),
+                model,
+                parameter,
+                message,
+            }));
+        }
+        warnings
     }
 }

@@ -402,6 +402,36 @@ fn noise_can_follow_a_table_and_be_correlated() {
     assert_close(found, 500.0 * (9e-18 + resistor).sqrt(), 1e-5);
 }
 
+/// PSP gives flicker noise a negative power when its channel is reversed.
+#[test]
+fn a_negative_power_of_noise_counts_as_positive() {
+    let density = |power: &str| {
+        let body = format!("I(p, n) <+ {power};");
+        let deck = format!("{OWN}V1 b 0 1\nR1 b a 1k\n.noise v(a) v1 lin 1 1 1");
+        last(&run_one(&module("", &body), &deck), "onoise_spectrum")
+    };
+    for (negative, positive) in [
+        ("white_noise(-1e-18)", "white_noise(1e-18)"),
+        ("flicker_noise(-1e-18, 1)", "flicker_noise(1e-18, 1)"),
+    ] {
+        assert_close(density(negative), density(positive), 1e-12);
+    }
+}
+
+/// The standard converts a value to the type that the model declares.
+#[test]
+fn a_fraction_for_a_whole_parameter_is_rounded_with_a_warning() {
+    let own = module("parameter integer count = 1;", "I(p, n) <+ count * V(p, n);");
+    let deck = |card: &str, element: &str| {
+        format!(".hdl own.va\n.model m own {card}\nN1 a 0 m {element}\nV1 a 0 1\n.op")
+    };
+    for (card, element) in [("count=2.6", ""), ("", "count=2.6")] {
+        assert_close(last(&run_one(&own, &deck(card, element)), "i(v1)"), -3.001, 1e-12);
+        let found = problems(&own, &deck(card, element));
+        assert!(found.len() == 1 && found[0].contains("2.6 is rounded to 3"), "{found:?}");
+    }
+}
+
 #[test]
 fn parameters_may_be_lists_and_texts_and_have_limits() {
     let own = module(
@@ -411,6 +441,7 @@ fn parameters_may_be_lists_and_texts_and_have_limits() {
     );
     // The name of the terminal is taken, so the parameter needs another one.
     let own = own.replace("integer n = 1", "integer count = 1");
+    let own = own.replace("parameter integer", "parameter size = 1;\nparameter integer");
     let current = |card: &str| {
         let deck = format!(".hdl own.va\n.model m own {card}\nN1 a 0 m\nV1 a 0 1\n.op");
         -last(&run_one(&own, &deck), "i(v1)")
@@ -423,8 +454,8 @@ fn parameters_may_be_lists_and_texts_and_have_limits() {
     };
     for (card, part) in [
         ("g=1", "`g` takes 2 values, not 1"),
-        ("count=1.5", "it must be a whole number"),
-        ("count=7", "`count` is out of its range (own.va:8:"),
+        ("size=1.5", "it must be a whole number"),
+        ("count=7", "`count` is out of its range (own.va:9:"),
         ("kind=\"last\"", "`kind` is out of its range"),
         ("kind=3", "needs a text in double quotes"),
         ("other=3", "`own` has no parameter `other`"),

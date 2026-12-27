@@ -149,9 +149,10 @@ impl ModelBatch {
                     let ends =
                         part.ends.map(|end| end.map_or(Place::GROUND, |end| instance.places[end]));
                     // Flicker noise turns with the current, whose direction is that of the
-                    // voltage in a channel or junction.
-                    let is_reversed =
-                        flicker != 0.0 && !part.is_extra && cx.across(ends[0], ends[1]) < 0.0;
+                    // voltage in a channel or junction. Some models, such as PSP, say so
+                    // by a negative power.
+                    let is_reversed = flicker < 0.0
+                        || (flicker > 0.0 && !part.is_extra && cx.across(ends[0], ends[1]) < 0.0);
                     let [from, to] = if is_reversed { [ends[1], ends[0]] } else { ends };
                     let label = source.name.as_ref().map_or_else(
                         || format!("noise{}", part.source.index() + 1),
@@ -161,8 +162,8 @@ impl ModelBatch {
                         name: format!("{}.{label}", instance.name),
                         from,
                         to,
-                        white: white * scale,
-                        flicker: flicker * scale,
+                        white: white.abs() * scale,
+                        flicker: flicker.abs() * scale,
                         exponent,
                         induced: None,
                     });

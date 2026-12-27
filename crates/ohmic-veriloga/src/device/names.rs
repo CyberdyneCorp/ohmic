@@ -4,7 +4,8 @@ use std::collections::HashMap;
 
 use ohmic_device::ParamValue;
 
-use crate::form::{Module, ParameterId, Type, VariableId};
+use crate::form::{Module, Parameter, ParameterId, Type, VariableId};
+use crate::numbers::round;
 use crate::settings::Given;
 
 /// What a name of a device stands for.
@@ -94,11 +95,31 @@ pub(super) fn assign(
         if !number.is_finite() {
             return Err(format!("`{name}` cannot be {number}"));
         }
-        let is_whole = number.fract() == 0.0 && number.abs() <= f64::from(i32::MAX);
-        if parameter.value_type == Type::Integer && !is_whole {
+        let is_large = number.abs() > f64::from(i32::MAX);
+        let is_refused = is_large || (number.fract() != 0.0 && !parameter.is_type_declared);
+        if parameter.value_type == Type::Integer && is_refused {
             return Err(format!("`{name}` is {number}, but it must be a whole number"));
         }
     }
-    given.set(module, id, numbers);
+    let kept = numbers.iter().map(|number| kept(parameter, *number));
+    given.set(module, id, &kept.collect::<Vec<_>>());
     Ok(())
+}
+
+/// The value that a parameter has when a netlist gives this one. The standard rounds
+/// for a parameter that is declared as `integer`.
+fn kept(parameter: &Parameter, number: f64) -> f64 {
+    if parameter.value_type == Type::Integer { f64::from(round(number)) } else { number }
+}
+
+/// Tells that a value is rounded, if it is.
+pub(super) fn rounding(parameter: &Parameter, name: &str, value: &ParamValue) -> Option<String> {
+    let numbers = match value {
+        ParamValue::Number(number) => std::slice::from_ref(number),
+        ParamValue::List(numbers) => numbers,
+        ParamValue::Text(_) => return None,
+    };
+    let number = numbers.iter().find(|number| kept(parameter, **number) != **number)?;
+    let kept = kept(parameter, *number);
+    Some(format!("`{name}` is a whole number in the model, so {number} is rounded to {kept}"))
 }

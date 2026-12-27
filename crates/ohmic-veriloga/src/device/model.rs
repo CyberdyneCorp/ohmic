@@ -2,11 +2,11 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ohmic_device::{ModelCard, Options, ParamValue};
+use ohmic_device::{ModelCard, Options, ParamSet, ParamValue};
 use ohmic_models::kit::CELSIUS;
 
 use super::Variant;
-use super::names::{Named, Names, assign};
+use super::names::{Named, Names, assign, rounding};
 use crate::environment::FIXED;
 use crate::form::{Library, Module, NodeId};
 use crate::problem::Problem;
@@ -78,6 +78,16 @@ impl Model {
             }
         }
         Ok(found)
+    }
+
+    /// Tells about values that are rounded.
+    pub(super) fn roundings(&self, params: &ParamSet) -> Vec<(String, String)> {
+        let rounded = |(name, value): (&str, &ParamValue)| {
+            let Ok(Some(Named::Parameter(id))) = self.names.find(name) else { return None };
+            let parameter = &self.module().parameters[id.index()];
+            Some((name.to_owned(), rounding(parameter, name, value)?))
+        };
+        params.iter().filter_map(rounded).collect()
     }
 
     /// The programs for a device, and its table of fixed numbers. New programs take the

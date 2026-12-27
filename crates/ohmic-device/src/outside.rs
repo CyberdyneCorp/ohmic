@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 
 use ohmic_base::SimResult;
 
-use crate::{DeviceBatch, ElementSpec, Layout, Options};
+use crate::{BuildWarning, DeviceBatch, ElementSpec, Layout, Options};
 
 /// The parameter under which an element inside subcircuits with `m` gets the
 /// number of copies that they stand for. A netlist cannot write this name, as
@@ -42,6 +42,11 @@ pub trait ModelLibrary: Send + Sync {
         options: &Options,
         layout: &mut dyn Layout,
     ) -> SimResult<Vec<Box<dyn DeviceBatch>>>;
+
+    /// What the user should know about the parameters of elements that could be built.
+    fn remarks(&self, _elements: &[ElementSpec]) -> Vec<BuildWarning> {
+        Vec::new()
+    }
 }
 
 /// One host for the whole process, since netlists are compiled again on many threads in

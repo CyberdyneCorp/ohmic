@@ -75,8 +75,11 @@ arrays with several dimensions or as arguments, random numbers, files, tables fr
 - `$vt` and `` `P_K / `P_Q `` differ in the sixth digit, depending on which measurement of the constants is taken. A device
   takes the constants of the other models of Ohmic for `$vt`, and a model gets those of the standard from its macros.
 - A branch whose flow is read, but that nothing drives, is a short circuit: the flow probe of 5.4.2.1.
-- The type of a parameter without one is that of its default value. The form marks it (`is_type_declared`), since a
-  fraction for `parameter x = 1` must become an error, not a rounded value.
+- A parameter declared as `integer` rounds a fraction, as 3.4.1 asks, and the netlist gets a warning. The cards of the
+  IHP kit have `level=103.6`. The type of a parameter without a declared one is that of its default value. There a
+  fraction for `parameter x = 1` is an error, since the standard would make the parameter real.
+- A negative power of noise counts as positive, and turns the source of flicker noise around. PSP has that when its drain
+  and source change places. The standard does not say; ngspice was measured to do the same.
 
 ## From the form to a device
 
