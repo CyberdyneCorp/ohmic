@@ -170,7 +170,7 @@ const FILES: Row[] = [
   [
     "hdl",
     ".hdl file [define=NAME=value ...]",
-    "Reads models in Verilog-A for N elements. In the simulator of the page the file must be one of the tabs.",
+    "Reads models in Verilog-A, or digital modules from a file that ends in .v, for N elements. In the simulator of the page the file must be one of the tabs.",
     ".hdl ${file}",
   ],
   ["endl", ".endl [section]", "Ends a library section.", ".endl"],

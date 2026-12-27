@@ -117,7 +117,7 @@ fn bits<'a>(values: impl IntoIterator<Item = &'a f64>) -> Vec<u64> {
 fn models_beside(path: &Path, text: &str) -> BTreeMap<String, String> {
     let beside = path.parent().unwrap().read_dir().unwrap().map(|entry| entry.unwrap().path());
     beside
-        .filter(|path| path.extension().is_some_and(|kind| kind == "va"))
+        .filter(|path| path.extension().is_some_and(|kind| kind == "va" || kind == "v"))
         .map(|path| (path.file_name().unwrap().to_str().unwrap().to_owned(), path))
         .filter(|(name, _)| text.contains(&format!("\"{name}\"")))
         .map(|(name, path)| (name, std::fs::read_to_string(path).unwrap()))
@@ -447,4 +447,22 @@ fn models_in_verilog_a_work_and_their_texts_belong_to_the_analysis() {
     });
     assert_eq!(texts, Some(vec!["1 V".to_owned()]));
     assert_eq!(tables(&events)[0].columns.len(), 1);
+}
+
+/// The page bounds the size of digital modules, and reads what they need from its files.
+#[test]
+fn digital_modules_are_bounded() {
+    let module = "module part #(parameter last = 1) (output [3:0] y);\nreg [7:0] store [0:last];\n\
+                  initial $readmemh(\"start.hex\", store);\nassign y = store[1];\nendmodule\n";
+    let run = |parameters: &str| {
+        let files = [("lib/part.v", module), ("lib/start.hex", "1 a")];
+        let files = files.map(|(name, text)| (name.to_owned(), text.to_owned())).into();
+        let netlist = format!("t\n.hdl lib/part.v\nN1 a b c d part {parameters}\n.op\n");
+        run_with(&Request { files, ..request(&netlist) }, 1.0)
+    };
+    let events = run("");
+    let levels = tables(&events)[0].columns.iter().map(|column| column.real[0]).collect::<Vec<_>>();
+    assert_eq!(levels, [1.0, 0.0, 1.0, 0.0]);
+    let events = format!("{:?}", run("last=10000000"));
+    assert!(events.contains("more than 67108864 bits"), "{events}");
 }

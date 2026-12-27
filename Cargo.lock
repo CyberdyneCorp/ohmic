@@ -1172,6 +1172,7 @@ dependencies = [
  "ohmic-event",
  "ohmic-models",
  "ohmic-syntax",
+ "ohmic-verilog",
  "ohmic-veriloga",
 ]
 
@@ -1232,6 +1233,8 @@ dependencies = [
  "num-complex",
  "ohmic-base",
  "ohmic-device",
+ "ohmic-verilog",
+ "ohmic-veriloga",
  "proptest",
 ]
 
@@ -1325,6 +1328,7 @@ dependencies = [
  "ohmic-measure",
  "ohmic-results",
  "ohmic-rf",
+ "proptest",
  "rayon",
 ]
 
@@ -1347,6 +1351,15 @@ dependencies = [
  "ohmic-results",
  "ohmic-session",
  "termite-tui",
+]
+
+[[package]]
+name = "ohmic-verilog"
+version = "0.1.0"
+dependencies = [
+ "ohmic-base",
+ "ohmic-veriloga",
+ "proptest",
 ]
 
 [[package]]

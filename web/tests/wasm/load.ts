@@ -56,7 +56,7 @@ export function decks(): Deck[] {
 }
 
 function filesBeside(path: string, text: string): Record<string, string> {
-  const names = readdirSync(dirname(path)).filter((name) => name.endsWith(".va") && text.includes(`"${name}"`));
+  const names = readdirSync(dirname(path)).filter((name) => /\.va?$/.test(name) && text.includes(`"${name}"`));
   return Object.fromEntries(names.map((name) => [name, readFileSync(join(dirname(path), name), "utf8")]));
 }
 

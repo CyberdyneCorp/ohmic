@@ -85,7 +85,7 @@ pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
 pub use derived::RowReader;
 pub use fourier::FourierOutcome;
 pub use ohmic_circuit::context::{
-    self, LoadContext, LoadLimits, ModelCache, ModelLimits, NetlistFiles,
+    self, LoadContext, LoadLimits, ModelCache, ModelLimits, ModuleLimits, NetlistFiles,
 };
 pub use ohmic_circuit::outline::{self, outline};
 pub use ohmic_circuit::{Changes, Loaded, Save, SourceFile, decode, device_name};

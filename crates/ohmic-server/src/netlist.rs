@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use ohmic_base::{CancelToken, Diagnostic, Dialect, Severity, parse_number};
 use ohmic_session::{
-    LoadContext, LoadLimits, Loaded, ModelCache, ModelLimits, Session, SourceFile,
+    LoadContext, LoadLimits, Loaded, ModelCache, ModelLimits, ModuleLimits, Session, SourceFile,
 };
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +17,9 @@ use crate::files::SentFiles;
 const NAME: &str = "netlist.cir";
 /// Values that a Verilog-A model may calculate. Real models take a fraction of this.
 const MODEL_VALUES: usize = 1_000_000;
+/// All modules of digital Verilog together, and their work at one point of time. A small
+/// processor with 64 KiB of memory needs a hundredth of the bits and a thousandth of the parts.
+const MODULES: ModuleLimits = ModuleLimits { bits: 1 << 26, parts: 500_000, work: 20_000_000 };
 /// Most messages in one answer.
 const MOST_MESSAGES: usize = 200;
 
@@ -87,6 +90,7 @@ impl Request {
             instances: limits.elements,
             step_values: limits.points.saturating_mul(4),
             models: ModelLimits { values: MODEL_VALUES, ..ModelLimits::default() },
+            modules: MODULES,
             repeated_bytes: 1 << 25,
         };
         let context = LoadContext {

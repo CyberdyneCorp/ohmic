@@ -15,7 +15,7 @@ use crate::scope::ScopeId;
 
 /// A piece of the text between the name and the model.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Token {
+pub(super) enum Token {
     Open,
     Close,
     Invert,
@@ -26,7 +26,7 @@ enum Token {
 
 /// Splits the words of the ports. Brackets inside a name, as in `bus[3]`,
 /// belong to it.
-fn tokens(word: &Word) -> Result<Vec<(Token, Span)>, Span> {
+pub(super) fn tokens(word: &Word) -> Result<Vec<(Token, Span)>, Span> {
     let (mut text, mut at) = (word.text.as_str(), word.span.start);
     let span =
         |start: u32, length: usize| Span::new(word.span.source, start, start + length as u32);

@@ -11,10 +11,24 @@ use crate::elaborate::Elaborator;
 use crate::link::Link;
 
 impl Elaborator {
+    /// `N` has three meanings: a digital module, a digital input of `PSpice`, or a device
+    /// with a model in Verilog-A.
+    pub(super) fn file_element(&mut self, parts: Parts<'_>) -> Option<()> {
+        if let Some(module) = self.digital_module(&parts) {
+            self.verilog(parts, module)
+        } else if self.is_digital_input(&parts) {
+            self.digital_input(parts)
+        } else {
+            self.outside(parts)
+        }
+    }
+
     /// `nname nodes model [name=value ...]`. The model decides how many nodes
     /// it takes and which parameters it has.
-    pub(super) fn outside(&mut self, mut parts: Parts<'_>) -> Option<()> {
-        let kinds = self.scopes.outside.kinds();
+    fn outside(&mut self, mut parts: Parts<'_>) -> Option<()> {
+        // An element with a module does not come here, but one that means to have one may.
+        let kinds: Vec<String> =
+            self.scopes.outside.kinds().into_iter().chain(self.scopes.modules.names()).collect();
         if kinds.is_empty() {
             let message = "an `N` element needs a model from a file, and `.hdl` names none";
             self.scopes.missing_model(message, parts.span);

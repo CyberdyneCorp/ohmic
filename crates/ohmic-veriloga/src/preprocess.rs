@@ -17,6 +17,22 @@ use crate::token::{Lexeme, Sign, Token};
 /// Macros that exist from the beginning. The first two are those of the standard.
 const PREDEFINED: [&str; 3] = ["__VAMS_ENABLE__", "__VAMS_COMPACT_MODELING__", "__OHMIC__"];
 
+/// What the text is written in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Language {
+    /// Compact models.
+    Analog,
+    /// Digital Verilog, where some directives matter to the compiler.
+    Digital,
+}
+
+impl Language {
+    /// See [`PREDEFINED`]. Digital Verilog has only our own one.
+    fn predefined(self) -> &'static [&'static str] {
+        if self == Self::Analog { &PREDEFINED } else { &PREDEFINED[2..] }
+    }
+}
+
 /// Names that belong to directives, so that no macro can have them.
 const DIRECTIVES: &[&str] = &[
     "begin_keywords",
@@ -77,6 +93,7 @@ pub(crate) struct Preprocessor<'a> {
     bytes: usize,
     tokens: usize,
     out: Vec<Lexeme>,
+    language: Language,
 }
 
 impl<'a> Preprocessor<'a> {
@@ -100,7 +117,13 @@ impl<'a> Preprocessor<'a> {
             bytes: 0,
             tokens: 0,
             out: Vec::new(),
+            language: Language::Analog,
         }
+    }
+
+    /// The same for another language than Verilog-A.
+    pub(crate) fn reading(self, language: Language) -> Self {
+        Self { language, ..self }
     }
 
     /// The tokens of the model in the file `name`, with [`Token::End`] at the end.
@@ -112,7 +135,7 @@ impl<'a> Preprocessor<'a> {
     ) -> Checked<Vec<Lexeme>> {
         // The file comes first, so that its number is 0.
         let tokens = self.load(name.to_owned(), text, None, Place::START)?;
-        for name in PREDEFINED {
+        for name in self.language.predefined() {
             let name = self.names.enter(name);
             self.macros.insert(name, Rc::new(Macro { formals: None, body: Vec::new() }));
         }
@@ -273,10 +296,20 @@ impl<'a> Preprocessor<'a> {
     fn directive(&mut self, name: Name, at: Lexeme, reader: &mut Reader<'_>) -> Checked<()> {
         let word = self.names.text(name).to_owned();
         match word.as_str() {
+            "timescale" | "default_nettype" | "resetall" | "unconnected_drive"
+                if self.language == Language::Digital =>
+            {
+                self.out.push(at);
+                while let Some(lexeme) = reader.next_on_line() {
+                    self.out.push(lexeme);
+                }
+                self.out.push(Lexeme { token: Token::LineEnd, ..at });
+                Ok(())
+            }
             "define" => self.define(at.place, reader),
             "undef" => {
                 let (name, place) = self.name_after(reader, at.place, &word)?;
-                if PREDEFINED.contains(&self.names.text(name)) {
+                if self.language.predefined().contains(&self.names.text(name)) {
                     let message = "a macro of the standard cannot be removed";
                     warn(self.warnings, Problem::warning(code::NO_EFFECT, place, message));
                 } else {
@@ -292,7 +325,10 @@ impl<'a> Preprocessor<'a> {
             | "end_keywords" => Ok(()),
             "timescale" | "default_nettype" | "default_transition" | "unconnected_drive"
             | "begin_keywords" | "line" | "pragma" => {
-                let message = format!("`{word} has no effect on analog models");
+                let message = match self.language {
+                    Language::Analog => format!("`{word} has no effect on analog models"),
+                    Language::Digital => format!("`{word} has no effect"),
+                };
                 warn(self.warnings, Problem::warning(code::NO_EFFECT, at.place, message));
                 while reader.next_on_line().is_some() {}
                 Ok(())
@@ -313,7 +349,7 @@ impl<'a> Preprocessor<'a> {
         }
         let (name, at) = self.name_after(reader, place, "define")?;
         let word = self.names.text(name);
-        if DIRECTIVES.contains(&word) || PREDEFINED.contains(&word) {
+        if DIRECTIVES.contains(&word) || self.language.predefined().contains(&word) {
             let message = format!("`{word}` is reserved and cannot be a macro");
             return Err(Problem::error(code::NAME_TAKEN, at, message).into());
         }

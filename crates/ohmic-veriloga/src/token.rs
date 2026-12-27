@@ -173,6 +173,8 @@ pub(crate) enum Token {
     Text(Name),
     Sign(Sign),
     Flawed(Flaw),
+    /// The end of a directive that is left to the compiler, only in digital Verilog.
+    LineEnd,
     /// Nothing more follows.
     End,
 }

@@ -190,6 +190,8 @@ The server treats every netlist as if a stranger wrote it.
 - **Scripts.** A netlist with `.control` is refused, because scripts can write files and start programs.
 - **Models in Verilog-A.** `.hdl` finds the same files. A device may need at most 1,000,000 values, and
   all devices with programs of their own together. That is enough for BSIM4 and PSP.
+- **Digital Verilog.** Files that end in `.v`, and those that they read with `$readmemh`, are found in the same way. Sizes, and the
+  work at one point of time, have [bounds](verilog.md#bounds).
 
 | Limit | Default | Option |
 | --- | --- | --- |

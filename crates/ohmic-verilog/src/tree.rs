@@ -1,0 +1,391 @@
+//! What the text says, before anything has a meaning.
+
+use std::sync::Arc;
+
+use ohmic_veriloga::Place;
+
+use crate::number::Literal;
+
+/// A name with its place.
+#[derive(Clone, Debug)]
+pub(crate) struct Word {
+    pub(crate) text: Arc<str>,
+    pub(crate) place: Place,
+}
+
+/// An expression.
+#[derive(Clone, Debug)]
+pub(crate) struct Expr {
+    pub(crate) kind: ExprKind,
+    pub(crate) place: Place,
+    /// The number of expressions inside each other.
+    pub(crate) height: u16,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum ExprKind {
+    Number(Literal),
+    Text(Arc<str>),
+    /// A name, with the elements and bits that are chosen.
+    Name(Word, Vec<Choice>),
+    Unary(Unary, Box<Expr>),
+    Binary(Binary, Box<[Expr; 2]>),
+    /// A condition and the two values.
+    Conditional(Box<[Expr; 3]>),
+    Concat(Vec<Expr>),
+    /// So many times the rest.
+    Repeat(Box<Expr>, Vec<Expr>),
+    Call(Word, Vec<Expr>),
+    /// `$name(...)`
+    System(Word, Vec<Expr>),
+}
+
+/// What stands in brackets after a name.
+#[derive(Clone, Debug)]
+pub(crate) enum Choice {
+    One(Expr),
+    /// `[a:b]`
+    Range(Expr, Expr),
+    /// `[a +: b]`
+    Up(Expr, Expr),
+    /// `[a -: b]`
+    Down(Expr, Expr),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unary {
+    Plus,
+    Minus,
+    /// `!`
+    Not,
+    /// `~`
+    Invert,
+    And,
+    Nand,
+    Or,
+    Nor,
+    Xor,
+    Xnor,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Binary {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Remainder,
+    Power,
+    And,
+    Or,
+    Xor,
+    Xnor,
+    AndAlso,
+    OrElse,
+    Equal,
+    NotEqual,
+    Same,
+    NotSame,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    ShiftLeft,
+    ShiftRight,
+    ShiftRightSigned,
+}
+
+/// What a procedural statement waits for.
+#[derive(Clone, Debug)]
+pub(crate) enum Timing {
+    Delay(Expr),
+    Events(Vec<EventTerm>),
+    /// `@*`
+    Reads,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Edge {
+    Any,
+    Rising,
+    Falling,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct EventTerm {
+    pub(crate) edge: Edge,
+    pub(crate) value: Expr,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CaseKind {
+    Exact,
+    /// `casez`
+    Open,
+    /// `casex`
+    Unknown,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Statement {
+    pub(crate) kind: StatementKind,
+    pub(crate) place: Place,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Assignment {
+    pub(crate) target: Expr,
+    pub(crate) value: Expr,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct CaseItem {
+    /// Nothing for `default`.
+    pub(crate) labels: Vec<Expr>,
+    pub(crate) body: Statement,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum StatementKind {
+    Empty,
+    Block(Option<Word>, Vec<Declaration>, Vec<Statement>),
+    /// `=` or `<=`, with the timing on its right side.
+    Assign {
+        assignment: Assignment,
+        waits: Option<Timing>,
+        is_blocking: bool,
+    },
+    If(Expr, Box<Statement>, Option<Box<Statement>>),
+    Case(CaseKind, Expr, Vec<CaseItem>),
+    For {
+        first: Assignment,
+        condition: Expr,
+        next: Assignment,
+        body: Box<Statement>,
+    },
+    While(Expr, Box<Statement>),
+    Repeat(Expr, Box<Statement>),
+    Forever(Box<Statement>),
+    Timed(Timing, Box<Statement>),
+    Wait(Expr, Box<Statement>),
+    Task(Word, Vec<Expr>),
+    /// `$name(...)`, where an argument can be empty.
+    System(Word, Vec<Option<Expr>>),
+    Disable(Word),
+    Trigger(Word),
+}
+
+/// The two ends in brackets.
+#[derive(Clone, Debug)]
+pub(crate) struct Range {
+    pub(crate) left: Expr,
+    pub(crate) right: Expr,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NetKind {
+    Wire,
+    And,
+    Or,
+    /// `tri0`, `tri1`
+    Pulled(bool),
+    /// `supply0`, `supply1`
+    Supply(bool),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Direction {
+    Input,
+    Output,
+    Inout,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Net(NetKind),
+    Reg,
+    /// `integer`
+    Integer,
+    /// `time`
+    Time,
+    Event,
+}
+
+/// The type in a declaration.
+#[derive(Clone, Debug)]
+pub(crate) struct Type {
+    /// Nothing if a port says only its direction.
+    pub(crate) kind: Option<Kind>,
+    pub(crate) signed: bool,
+    pub(crate) range: Option<Range>,
+}
+
+/// One declared name.
+#[derive(Clone, Debug)]
+pub(crate) struct Declared {
+    pub(crate) name: Word,
+    /// The ranges of an array.
+    pub(crate) array: Vec<Range>,
+    pub(crate) value: Option<Expr>,
+}
+
+/// The strength of a driver for 0 and for 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Strengths {
+    pub(crate) zero: Strength,
+    pub(crate) one: Strength,
+}
+
+/// How strongly something drives a net, from the weakest one up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Strength {
+    /// Not at all.
+    Open,
+    /// `weak0` and `weak1`
+    Weak,
+    /// `pull0` and `pull1`, as a resistor to a supply does.
+    Pull,
+    /// What reaches a pin from outside through a resistor or an analog node. It wins over
+    /// resistors inside, and an output of the module wins over it.
+    Outside,
+    /// `strong0` and `strong1`, which gates and assignments have.
+    Strong,
+    /// `supply0` and `supply1`
+    Supply,
+}
+
+impl Strength {
+    pub(crate) const ALL: [Self; 6] =
+        [Self::Open, Self::Weak, Self::Pull, Self::Outside, Self::Strong, Self::Supply];
+}
+
+impl Strengths {
+    pub(crate) const STRONG: Self = Self { zero: Strength::Strong, one: Strength::Strong };
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Declaration {
+    Signals {
+        direction: Option<Direction>,
+        kind: Type,
+        names: Vec<Declared>,
+        /// Of the assignments in a declaration of nets.
+        strengths: Strengths,
+        delays: Vec<Expr>,
+    },
+    Parameters {
+        is_local: bool,
+        kind: Type,
+        values: Vec<(Word, Expr)>,
+    },
+    Genvar(Vec<Word>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Gate {
+    /// A logic gate with one output, and whether that is inverted.
+    And(bool),
+    Or(bool),
+    Xor(bool),
+    /// `buf` and `not` with several outputs.
+    Buffer(bool),
+    /// `bufif0` and its relatives: the level that enables, and whether it inverts.
+    Switched {
+        active: bool,
+        inverts: bool,
+    },
+    /// `pullup` and `pulldown`
+    Pull(bool),
+}
+
+/// What an instance connects.
+#[derive(Clone, Debug)]
+pub(crate) enum Connections {
+    Ordered(Vec<Option<Expr>>),
+    Named(Vec<(Word, Option<Expr>)>),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Instance {
+    pub(crate) name: Word,
+    pub(crate) connections: Connections,
+}
+
+/// A part of a module.
+#[derive(Clone, Debug)]
+pub(crate) enum Item {
+    Declaration(Declaration),
+    Assign {
+        strengths: Strengths,
+        delays: Vec<Expr>,
+        assignments: Vec<Assignment>,
+    },
+    Always(Statement),
+    Initial(Statement),
+    Function(Arc<Routine>),
+    Task(Arc<Routine>),
+    Gates {
+        gate: Gate,
+        strengths: Strengths,
+        delays: Vec<Expr>,
+        instances: Vec<(Place, Vec<Expr>)>,
+    },
+    Instances {
+        module: Word,
+        parameters: Connections,
+        instances: Vec<Instance>,
+    },
+    /// `defparam` is known in order to refuse it.
+    For {
+        variable: Word,
+        first: Expr,
+        condition: Expr,
+        next: Assignment,
+        body: Block,
+    },
+    If {
+        condition: Expr,
+        yes: Block,
+        no: Block,
+    },
+    Case {
+        value: Expr,
+        items: Vec<(Vec<Expr>, Block)>,
+    },
+    Block(Block),
+}
+
+/// The items of a generate block, and its name.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Block {
+    pub(crate) name: Option<Word>,
+    pub(crate) items: Vec<Item>,
+}
+
+/// A function or task.
+#[derive(Clone, Debug)]
+pub(crate) struct Routine {
+    pub(crate) name: Word,
+    pub(crate) is_automatic: bool,
+    /// The type of the result; that of a task has no meaning.
+    pub(crate) kind: Type,
+    pub(crate) declarations: Vec<Declaration>,
+    pub(crate) body: Vec<Statement>,
+}
+
+/// Powers of ten of a second: the unit and the precision of delays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Timescale {
+    pub(crate) unit: i32,
+    pub(crate) precision: i32,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Module {
+    pub(crate) name: Word,
+    pub(crate) ports: Vec<Word>,
+    pub(crate) items: Vec<Item>,
+    pub(crate) timescale: Timescale,
+    /// Whether an unknown name in a connection becomes a wire.
+    pub(crate) has_implicit_nets: bool,
+}

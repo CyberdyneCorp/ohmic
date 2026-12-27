@@ -154,6 +154,7 @@ module part(p, n); inout p, n; electrical p, n; analog I(p, n) <+ V(p, n); endmo
 `;
 const FILES = {
   "part.va": PART,
+  "gate.v": "module gate(input a, output y); assign y = ~a; endmodule\n",
   ...{ "x.txt": "0 0s\n", "states.txt": "0 0s 0 -> 0\n 1 -> 0\n", "wave.txt": "0 0\n1 1\n", "response.txt": "1 1 0\n" },
   ...{ "rom.hex": ":0100000001FE\n:00000001FF\n", "grid.txt": "2 2 0 1 0 1 1 2 3 4", "cube.txt": "2 2 2 0 1 0 1 0 1 1 2 3 4 5 6 7 8" },
 };
@@ -229,7 +230,7 @@ const FORMS: Record<string, string[]> = {
     ...["U2 a b 0 x $\n.model x urc", "U2 a b 0 x l=1 $\n.model x urc", `${BUFFER} $`],
     ...["1) p g $D_HI $D_HI z", "8) p g $D_HI $D_HI z7 z6 z5 z4 z3 z2 z1 z0"].map((pins) => `${PINS}\nU2 ROM(1,${pins} o i $`),
   ],
-  "Verilog-A model": [".hdl part.va\nN2 a 0 x $\n.model x part"],
+  "Verilog-A model or Verilog module": [".hdl part.va\nN2 a 0 x $\n.model x part", ".hdl gate.v\nN2 a c gate $\nR4 c 0 1k"],
 };
 const ELEMENT_VALUES: Record<string, string> = {
   ...{ value: "{v(a)}", vol: "{v(a)}", cur: "{v(a)}", v: "{v(a)}", i: "{v(a)}", q: "{v(a)}", flux: "{i(L2)}" },

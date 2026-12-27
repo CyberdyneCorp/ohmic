@@ -1,0 +1,312 @@
+//! `N` with a module of digital Verilog: `nname nodes module [name=value ...]`.
+//!
+//! There is one node for each bit of each port, in the order of the ports and the highest bit
+//! first. Brackets around the bits of a vector are for the reader, and are checked.
+
+use std::sync::Arc;
+
+use ohmic_base::{Dialect, Span};
+use ohmic_device::{ModelCard, ParamSet, ParamValue};
+use ohmic_event::{VerilogInstance, VerilogPin};
+use ohmic_syntax::{Value, Word};
+use ohmic_verilog::Design;
+
+use super::Parts;
+use super::code_model::{Token, tokens};
+use super::digital::Supply;
+use crate::code;
+use crate::elaborate::{Elaborator, ElementInfo};
+use crate::model::is_built_in;
+use crate::modules::ModuleId;
+
+/// The voltages of a 1 and a 0 where a pin is on an analog node.
+const VOLTAGES: [(&str, f64); 2] = [("vhigh", 5.0), ("vlow", 0.0)];
+
+/// The nodes of a module.
+struct Nodes {
+    words: Vec<Word>,
+    /// Where each list in brackets begins and ends, and its place in the text.
+    lists: Vec<(usize, usize, Span)>,
+}
+
+impl Elaborator {
+    /// The digital module that an `N` names, directly or by a `.model`. The outer `None`
+    /// is an element of another kind.
+    pub(super) fn digital_module(&mut self, parts: &Parts<'_>) -> Option<Named> {
+        if self.scopes.modules.is_empty() {
+            return None;
+        }
+        let last = parts.args.positional.len().checked_sub(1)?;
+        let word = parts.args.positional.word(last)?;
+        let card = match self.scopes.model_scope(parts.scope, word) {
+            Some(scope) => Some(self.scopes.card(scope, word)?),
+            None => None,
+        };
+        let name = card.as_ref().map_or(word, |card| &card.kind).to_owned();
+        if card.is_some() && is_built_in(&name) {
+            return None;
+        }
+        let modules = self.scopes.modules.find(&name);
+        // Without any other models, a wrong name is that of a module.
+        let is_other = modules.is_empty()
+            && (card.is_some()
+                || !self.scopes.outside.kinds().is_empty()
+                || self.scopes.dialect == Dialect::Pspice);
+        (!is_other).then_some(Named { modules, name, card })
+    }
+
+    pub(super) fn verilog(&mut self, mut parts: Parts<'_>, named: Named) -> Option<()> {
+        let Some(Value::Word(word)) = parts.args.positional.pop_last() else {
+            self.too_short(&parts);
+            return None;
+        };
+        let module = self.only_module(&named, &word)?;
+        let mut params = named.card.map(|card| card.params.clone()).unwrap_or_default();
+        let own = std::mem::take(&mut parts.args.assigned);
+        for (key, values) in own {
+            if !key.arguments.is_empty() {
+                let message = format!("`{}(...)` is not a parameter", key.name.text);
+                self.scopes.error(code::UNKNOWN_PARAMETER, message, key.name.span);
+                return None;
+            }
+            self.known_parameter(&module, &key.name.text, key.name.span)?;
+            params.set(key.name.text.clone(), self.scopes.parameter_value(parts.scope, values)?);
+        }
+        let supply = self.voltages(&module, &mut params, parts.span)?;
+        let mut parameters = Vec::new();
+        for (name, value) in params.iter() {
+            self.known_parameter(&module, name, word.span)?;
+            let ParamValue::Number(value) = value else {
+                let message = format!("the parameter `{name}` of a module is one number");
+                self.scopes.error(code::BAD_VALUE, message, parts.span);
+                return None;
+            };
+            parameters.push((name.to_owned(), *value));
+        }
+        let design = self.design(&module, parameters, parts.span)?;
+        let nodes = self.module_nodes(&mut parts, &design)?;
+        self.place_module(parts, &module, (design, nodes), supply)
+    }
+
+    /// The module of this name, if there is just one.
+    fn only_module(&mut self, named: &Named, word: &Word) -> Option<ModuleId> {
+        let message = match &named.modules[..] {
+            [module] => return Some(module.clone()),
+            [] => {
+                let mut names: Vec<String> = self.scopes.modules.names().take(10).collect();
+                names.sort();
+                format!(
+                    "no file of `.hdl` has a module `{}`; there is `{}`",
+                    named.name,
+                    names.join("`, `")
+                )
+            }
+            [first, rest @ ..] if rest.iter().all(|other| other.name == first.name) => {
+                format!("several files of `.hdl` have a module `{}`", first.name)
+            }
+            _ => format!(
+                "the files of `.hdl` have several modules `{}`; netlists ignore upper case",
+                named.name
+            ),
+        };
+        self.scopes.error(code::UNKNOWN_MODEL, message, word.span);
+        None
+    }
+
+    fn known_parameter(&mut self, module: &ModuleId, name: &str, span: Span) -> Option<()> {
+        let is_voltage = VOLTAGES.iter().any(|(known, _)| *known == name);
+        let count = self.scopes.modules.count_parameters(module, name);
+        if is_voltage && count == 0 || !is_voltage && count == 1 {
+            return Some(());
+        }
+        let message = if count > 1 {
+            format!("the module has several parameters `{name}`; netlists ignore upper case")
+        } else if is_voltage {
+            format!(
+                "`{name}` is a voltage of the pins here, so the parameter `{name}` of the module \
+                 cannot be set"
+            )
+        } else {
+            let known = self.scopes.modules.parameters(module);
+            let known = if known.is_empty() {
+                "it has none".to_owned()
+            } else {
+                format!("it has `{}`", known.join("`, `"))
+            };
+            format!("the module has no parameter `{name}`; {known}")
+        };
+        self.scopes.error(code::UNKNOWN_PARAMETER, message, span);
+        None
+    }
+
+    /// Takes the voltages of the levels out of the parameters.
+    fn voltages(&mut self, module: &ModuleId, params: &mut ParamSet, span: Span) -> Option<Supply> {
+        let mut volts = VOLTAGES.map(|(_, usual)| usual);
+        let mut is_given = false;
+        for ((name, _), volts) in VOLTAGES.iter().zip(&mut volts) {
+            let Some(value) = params.get(name).cloned() else { continue };
+            self.known_parameter(module, name, span)?;
+            params.remove(name);
+            let ParamValue::Number(value) = value else {
+                let message = format!("`{name}` is a voltage");
+                self.scopes.error(code::BAD_VALUE, message, span);
+                return None;
+            };
+            (*volts, is_given) = (value, true);
+        }
+        let [high, low] = volts;
+        if high <= low || !(high - low).is_finite() {
+            let message = format!("`vhigh`, {high} V, must be above `vlow`, {low} V");
+            self.scopes.error(code::BAD_VALUE, message, span);
+            return None;
+        }
+        // The other digital parts of PSpice have these, too.
+        let is_shared = !is_given && self.scopes.dialect == Dialect::Pspice;
+        Some(if is_shared { Supply::Usual } else { Supply::Volts { high, low } })
+    }
+
+    fn design(
+        &mut self,
+        module: &ModuleId,
+        parameters: Vec<(String, f64)>,
+        span: Span,
+    ) -> Option<Arc<Design>> {
+        let context = self.scopes.context.clone();
+        match self.scopes.modules.design(module, parameters, &context) {
+            Ok((design, messages)) => {
+                messages.into_iter().for_each(|message| self.scopes.reports.push(message));
+                design
+            }
+            Err(message) => {
+                self.scopes.error(code::CIRCUIT_LIMIT, message, span);
+                self.aborted = true;
+                None
+            }
+        }
+    }
+
+    /// Reads the nodes, which must be as many as the module has pins.
+    fn module_nodes(&mut self, parts: &mut Parts<'_>, design: &Design) -> Option<Nodes> {
+        let nodes = self.listed_nodes(parts)?;
+        // The names, the first pins and the widths of the ports.
+        let mut ports: Vec<(&str, usize, usize)> = Vec::new();
+        for (index, pin) in design.pins().enumerate() {
+            match ports.last_mut() {
+                Some((name, _, width)) if *name == pin.port => *width += 1,
+                _ => ports.push((pin.port, index, 1)),
+            }
+        }
+        let count: usize = ports.iter().map(|(.., width)| width).sum();
+        let shown = |(name, _, width): &(&str, usize, usize)| match width {
+            1 => format!("`{name}`"),
+            _ => format!("`{name}` with {width} bits"),
+        };
+        let all = || ports.iter().map(shown).collect::<Vec<_>>().join(", ");
+        if count == 0 {
+            let message = format!("the module `{}` has no ports", design.name());
+            self.scopes.error(code::WRONG_PORTS, message, parts.span);
+            return None;
+        }
+        if nodes.words.len() != count {
+            let message = format!(
+                "the module `{}` needs {count} nodes, but there are {}. One for each bit, the \
+                 highest first: {}",
+                design.name(),
+                nodes.words.len(),
+                all()
+            );
+            self.scopes.error(code::WRONG_PORTS, message, parts.span);
+            return None;
+        }
+        for &(start, end, span) in &nodes.lists {
+            if !ports.iter().any(|(_, first, width)| (*first, first + width) == (start, end)) {
+                let message = format!(
+                    "this list of {} nodes is not one port of the module. It has {}",
+                    end - start,
+                    all()
+                );
+                self.scopes.error(code::WRONG_PORTS, message, span);
+                return None;
+            }
+        }
+        Some(nodes)
+    }
+
+    fn listed_nodes(&mut self, parts: &mut Parts<'_>) -> Option<Nodes> {
+        let mut nodes = Nodes { words: Vec::new(), lists: Vec::new() };
+        let mut open = None;
+        for value in parts.args.positional.by_ref() {
+            let found = match &value {
+                Value::Word(word) => tokens(word),
+                other => Err(other.span()),
+            };
+            for (token, span) in found.unwrap_or_else(|span| vec![(Token::Null, span)]) {
+                match (token, open) {
+                    (Token::Name(word), _) => nodes.words.push(word),
+                    (Token::Open, None) => open = Some((nodes.words.len(), span)),
+                    (Token::Close, Some((start, first))) => {
+                        nodes.lists.push((
+                            start,
+                            nodes.words.len(),
+                            Span::new(first.source, first.start, span.end),
+                        ));
+                        open = None;
+                    }
+                    _ => {
+                        let message = "expected a node, or `[` and `]` around the bits of a port";
+                        self.scopes.error(code::INCOMPLETE_ELEMENT, message, span);
+                        return None;
+                    }
+                }
+            }
+        }
+        if let Some((_, span)) = open {
+            self.scopes.error(code::INCOMPLETE_ELEMENT, "this list has no `]`", span);
+            return None;
+        }
+        Some(nodes)
+    }
+
+    fn place_module(
+        &mut self,
+        parts: Parts<'_>,
+        module: &ModuleId,
+        (design, nodes): (Arc<Design>, Nodes),
+        supply: Supply,
+    ) -> Option<()> {
+        let mut pins: Vec<VerilogPin> = Vec::with_capacity(nodes.words.len());
+        let mut port = None;
+        for (pin, word) in design.pins().zip(&nodes.words) {
+            if let Some(last) = port.replace(pin.port).filter(|last| *last != pin.port) {
+                self.name_ports(parts.scope, last);
+            }
+            self.note_node(parts.scope, word);
+            let node = Some(self.node(parts.scope, &word.text));
+            pins.push(VerilogPin {
+                reads: node.filter(|_| pin.is_input),
+                drives: node.filter(|_| pin.is_output),
+            });
+        }
+        if let Some(last) = port {
+            self.name_ports(parts.scope, last);
+        }
+        let info = ElementInfo {
+            span: parts.span,
+            letter: parts.letter,
+            branch: None,
+            inductance: None,
+            copies: self.scopes[parts.scope].multiplier,
+        };
+        let sources = self.scopes.modules.sources(module);
+        let instance = VerilogInstance { name: parts.name, design, sources, pins };
+        self.add_module(instance, info, parts.scope, supply)
+    }
+}
+
+/// What an `N` names.
+pub(super) struct Named {
+    modules: Vec<ModuleId>,
+    name: String,
+    /// The `.model` between the element and the module, if there is one.
+    card: Option<Arc<ModelCard>>,
+}

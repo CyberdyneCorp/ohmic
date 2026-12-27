@@ -98,6 +98,7 @@ test("examples have addresses, but scripts have none", () => {
   expect(findDeck("amplifiers/cascode")?.text).toContain("ascode");
   expect(findDeck("amplifiers/cascode")?.files).toEqual({});
   expect(findDeck("varistor")?.files["varistor.va"]).toContain("module varistor(p, n);");
+  expect(findDeck("sar_converter")?.files["sar_converter.v"]).toContain("module sar ");
   expect(findDeck("script_load_sweep")).toBeNull();
   expect(findDeck("../Cargo")).toBeNull();
   expect(SCHEMATIC_EXAMPLES.filter(({ id }) => findDeck(id) !== null)).toEqual([]);

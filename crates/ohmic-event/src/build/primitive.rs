@@ -6,14 +6,14 @@ use std::sync::Arc;
 use ohmic_base::SimResult;
 
 use super::Builder;
-use crate::kernel::Input;
+use crate::kernel::{Input, Pin};
 use crate::logic::State;
 use crate::model::Model;
 use crate::params::{Reader, device_error};
 use crate::primitive::{
     Behavior, Checks, Data, DigitalOptions, Drive, Flop, FlopOutput, Gates, IoModel, Load, Logic,
-    LogicOutput, Part, PathOutput, Paths, Primitive, Primitives, Rules, Step, Trigger, Wire,
-    flop_delays, gate_delays, line_delay,
+    LogicOutput, Part, PathOutput, Paths, Primitive, Primitives, Rules, Step, Trigger,
+    VerilogInstance, Wire, flop_delays, gate_delays, line_delay,
 };
 
 /// A device with its I/O model.
@@ -53,6 +53,9 @@ impl Builder<'_> {
         let inputs = primitives.inputs.iter().map(|input| &input.net);
         let outputs = primitives.outputs.iter().map(|output| &output.net);
         let constants = primitives.constants.iter().map(|(node, _)| node);
+        let pins = primitives.modules.iter().flat_map(|module| &module.pins);
+        let pins = pins.flat_map(|pin| [&pin.reads, &pin.drives]).flatten();
+        let nodes = nodes.chain(pins);
         for node in nodes.chain(inputs).chain(outputs).chain(constants).chain(&primitives.open) {
             self.digital_node(*node, State::FLOATING);
         }
@@ -93,8 +96,27 @@ impl Builder<'_> {
         }
         self.warn_storage(&placed, &common);
         self.warn_floating(&placed, &common);
+        for module in &primitives.modules {
+            self.module(module, &common);
+        }
         self.warn_undriven_inputs(primitives, &common.open);
         Ok(())
+    }
+
+    /// Adds a Verilog module.
+    fn module(&mut self, module: &VerilogInstance, common: &Common<'_>) {
+        let mut pins = Vec::with_capacity(module.pins.len());
+        for pin in &module.pins {
+            let reads = pin.reads.map(|node| self.nodes[&node]);
+            let drives = pin.drives.map(|node| self.nodes[&node]);
+            let drives = drives.filter(|node| !common.open.contains(node));
+            let hears_itself = pin.reads != pin.drives && pin.drives.is_some();
+            let kernel = &mut self.digital.kernel;
+            let driver = drives.map(|node| kernel.add_open_driver(node));
+            pins.push(Pin { reads, driver, hears_itself });
+        }
+        let (name, design) = (module.name.clone(), Arc::clone(&module.design));
+        self.digital.kernel.add_module(name, (design, Arc::clone(&module.sources)), pins);
     }
 
     fn primitive(&mut self, placed: &Placed<'_>, common: &Common<'_>) -> SimResult<()> {

@@ -1,0 +1,251 @@
+//! The grammar. The first mistake ends the parser, because what follows one is rarely understood.
+
+mod declaration;
+mod expression;
+mod module;
+mod statement;
+mod words;
+
+use ohmic_veriloga::text::{Kind, Token};
+use ohmic_veriloga::{Place, Problem, code};
+
+use crate::limits::NESTING;
+use crate::problem::Checked;
+use crate::tree::{Expr, Module, Timescale, Word};
+use words::{is_reserved, scale};
+
+/// What a file without `` `timescale `` counts in: 1 ns, with a precision of 1 ps. The standard leaves
+/// this open.
+const USUAL: Timescale = Timescale { unit: -9, precision: -12 };
+
+/// Reads all modules of a file. `tokens` ends with [`Kind::End`].
+pub(crate) fn parse(tokens: Vec<Token>) -> Checked<Vec<Module>> {
+    let (tokens, settings) = without_directives(tokens)?;
+    let mut parser = Parser { tokens, settings, at: 0, nesting: 0 };
+    let mut modules = Vec::new();
+    while *parser.kind() != Kind::End {
+        modules.push(parser.module()?);
+    }
+    Ok(modules)
+}
+
+/// What directives say about the modules that follow.
+#[derive(Clone, Copy, Debug)]
+struct Setting {
+    /// The first token that it counts for.
+    from: usize,
+    timescale: Timescale,
+    has_implicit_nets: bool,
+}
+
+const START: Setting = Setting { from: 0, timescale: USUAL, has_implicit_nets: true };
+
+struct Parser {
+    tokens: Vec<Token>,
+    /// By their first token.
+    settings: Vec<Setting>,
+    at: usize,
+    nesting: usize,
+}
+
+/// Takes the directives out of the text.
+fn without_directives(tokens: Vec<Token>) -> Checked<(Vec<Token>, Vec<Setting>)> {
+    let mut kept = Vec::with_capacity(tokens.len());
+    let mut settings = vec![START];
+    let mut tokens = tokens.into_iter();
+    while let Some(token) = tokens.next() {
+        let Kind::Directive(name) = &token.kind else {
+            kept.push(token);
+            continue;
+        };
+        let rest = tokens.by_ref().take_while(|token| token.kind != Kind::LineEnd);
+        let text: String = rest.map(|token| written(&token.kind)).collect();
+        let last = settings.last().copied().unwrap_or(START);
+        let wrong = |message: String| Problem::error(code::BAD_DIRECTIVE, token.place, message);
+        let next = match &**name {
+            "timescale" => {
+                let timescale = scale(&text).ok_or_else(|| {
+                    wrong(format!(
+                        "``timescale {text}` is not of the form `1ns/1ps`, where the precision is not \
+                         longer than the unit and both are 1, 10 or 100 of s, ms, us, ns, ps or fs"
+                    ))
+                })?;
+                Setting { timescale, ..last }
+            }
+            "default_nettype" if text == "none" => Setting { has_implicit_nets: false, ..last },
+            "default_nettype" if text == "wire" => Setting { has_implicit_nets: true, ..last },
+            "resetall" => START,
+            name => {
+                let message = format!("``{name} {text}`");
+                return Err(Problem::unsupported(token.place, message).into());
+            }
+        };
+        settings.push(Setting { from: kept.len(), ..next });
+    }
+    Ok((kept, settings))
+}
+
+/// A token as it is written.
+fn written(kind: &Kind) -> String {
+    match kind {
+        Kind::Word(text) | Kind::System(text) => text.to_string(),
+        Kind::Escaped(text) => format!("\\{text}"),
+        Kind::Directive(text) => format!("`{text}"),
+        Kind::Number(text) => text.clone(),
+        Kind::Text(text) => format!("\"{text}\""),
+        Kind::Sign(text) => (*text).to_owned(),
+        Kind::LineEnd | Kind::End => String::new(),
+    }
+}
+
+impl Parser {
+    fn kind(&self) -> &Kind {
+        self.ahead(0)
+    }
+
+    fn ahead(&self, count: usize) -> &Kind {
+        self.tokens.get(self.at + count).map_or(&Kind::End, |token| &token.kind)
+    }
+
+    fn place(&self) -> Place {
+        let token = self.tokens.get(self.at).or(self.tokens.last());
+        token.map_or(Place::START, |token| token.place)
+    }
+
+    /// The place of the token before the present one.
+    fn last_place(&self) -> Place {
+        let token = self.at.checked_sub(1).and_then(|at| self.tokens.get(at));
+        token.map_or(Place::START, |token| token.place)
+    }
+
+    fn is_sign(&self, sign: &str) -> bool {
+        matches!(self.kind(), Kind::Sign(found) if *found == sign)
+    }
+
+    fn is_sign_ahead(&self, count: usize, sign: &str) -> bool {
+        matches!(self.ahead(count), Kind::Sign(found) if *found == sign)
+    }
+
+    fn is_word(&self, word: &str) -> bool {
+        matches!(self.kind(), Kind::Word(found) if **found == *word)
+    }
+
+    /// Skips `sign` if it is there, and returns whether it was.
+    fn accept(&mut self, sign: &str) -> bool {
+        let found = self.is_sign(sign);
+        self.at += usize::from(found);
+        found
+    }
+
+    /// Skips the keyword if it is there, and returns whether it was.
+    fn accept_word(&mut self, word: &str) -> bool {
+        let found = self.is_word(word);
+        self.at += usize::from(found);
+        found
+    }
+
+    fn expect(&mut self, sign: &str) -> Checked<()> {
+        if self.accept(sign) { Ok(()) } else { Err(self.expected(&format!("`{sign}`"))) }
+    }
+
+    fn expect_word(&mut self, word: &str) -> Checked<()> {
+        if self.accept_word(word) { Ok(()) } else { Err(self.expected(&format!("`{word}`"))) }
+    }
+
+    /// An error at the present token.
+    fn expected(&self, what: &str) -> Box<Problem> {
+        let found = match self.kind() {
+            Kind::End => "the end of the file".to_owned(),
+            Kind::Text(_) => "a text".to_owned(),
+            other => format!("`{}`", written(other)),
+        };
+        let message = format!("expected {what}, found {found}");
+        Problem::error(code::SYNTAX, self.place(), message).into()
+    }
+
+    /// Refuses a part of the language by the present token.
+    fn unsupported<T>(&self) -> Checked<T> {
+        let what = format!("`{}`", written(self.kind()));
+        Err(Problem::unsupported(self.place(), what).into())
+    }
+
+    /// Reads a name that is not reserved.
+    fn name(&mut self) -> Checked<Word> {
+        let text = match self.kind() {
+            Kind::Escaped(text) => text.clone(),
+            Kind::Word(text) if !is_reserved(text) => text.clone(),
+            Kind::Word(text) => {
+                let message = format!("`{text}` is a reserved word");
+                return Err(Problem::error(code::SYNTAX, self.place(), message).into());
+            }
+            _ => return Err(self.expected("a name")),
+        };
+        let word = Word { text, place: self.place() };
+        self.at += 1;
+        if self.is_sign(".") && !matches!(self.ahead(1), Kind::Sign(_)) {
+            return Err(Problem::unsupported(word.place, "a name in another scope").into());
+        }
+        Ok(word)
+    }
+
+    /// Whether a name comes next.
+    fn is_name(&self) -> bool {
+        match self.kind() {
+            Kind::Escaped(_) => true,
+            Kind::Word(text) => !is_reserved(text),
+            _ => false,
+        }
+    }
+
+    /// Reads one or more items with commas in between.
+    fn list<T>(&mut self, mut item: impl FnMut(&mut Self) -> Checked<T>) -> Checked<Vec<T>> {
+        let mut list = vec![item(self)?];
+        while self.accept(",") {
+            list.push(item(self)?);
+        }
+        Ok(list)
+    }
+
+    /// Reads the labels of one item of a `case`, or none for its `default`, which stands there once.
+    fn labels(&mut self, has_default: &mut bool) -> Checked<Vec<Expr>> {
+        let place = self.place();
+        if !self.accept_word("default") {
+            let labels = self.list(Self::expression)?;
+            self.expect(":")?;
+            return Ok(labels);
+        }
+        self.accept(":");
+        if std::mem::replace(has_default, true) {
+            let message = "a `case` has one `default` at most";
+            return Err(Problem::error(code::SYNTAX, place, message).into());
+        }
+        Ok(Vec::new())
+    }
+
+    /// Runs `read` one level deeper, and fails if that is too deep.
+    fn nested<T>(&mut self, read: impl FnOnce(&mut Self) -> Checked<T>) -> Checked<T> {
+        if self.nesting >= NESTING {
+            let message = format!("this is nested more than {NESTING} deep");
+            return Err(Problem::error(code::TOO_LARGE, self.place(), message).into());
+        }
+        self.nesting += 1;
+        let result = read(self);
+        self.nesting -= 1;
+        result
+    }
+
+    /// Skips `(* name = value *)`, which has no effect.
+    fn attributes(&mut self) -> Checked<()> {
+        while self.is_sign("(*") {
+            let start = self.place();
+            while !self.accept("*)") {
+                if *self.kind() == Kind::End {
+                    let message = "this attribute has no `*)`";
+                    return Err(Problem::error(code::SYNTAX, start, message).into());
+                }
+                self.at += 1;
+            }
+        }
+        Ok(())
+    }
+}

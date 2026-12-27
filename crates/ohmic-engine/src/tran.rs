@@ -95,7 +95,7 @@ pub(crate) fn run_to_end(
     run: &mut Run<'_>,
 ) -> SimResult<Solution> {
     crate::toolkit::forbid_frequency(circuit, "an analysis in time")?;
-    let mut newton = Newton::new(circuit)?;
+    let mut newton = Newton::stoppable(circuit, run.cancel)?;
     let (solution, charge, currents) = if uic {
         let (solution, charge) = initial_state(circuit, &mut newton)?;
         // The time steps leave open what an operating point would.
@@ -256,7 +256,9 @@ impl March<'_> {
     fn hear(&mut self, run: &mut Run<'_>) -> SimResult<bool> {
         let time = self.stepper.time();
         let conditions = Conditions { time, ..Conditions::new(self.circuit, true) };
-        let wishes = self.listener.hear(self.circuit, &conditions, &self.solution, run.observer)?;
+        let events = self.newton.events.as_mut();
+        let point = &self.solution;
+        let wishes = self.listener.hear(self.circuit, events, &conditions, point, run.observer)?;
         self.stepper.limit(wishes.longest_step);
         Ok(wishes.end)
     }

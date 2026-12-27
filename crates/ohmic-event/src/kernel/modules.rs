@@ -1,0 +1,393 @@
+//! Modules of digital Verilog among the instances of the network.
+//!
+//! A module has a [`Machine`] with its own time in whole ticks and its own undo. The network tells
+//! it when an input changes, and wakes it when it has something to do itself. What comes out
+//! reaches the nodes a shortest delay later, like the output of every other device.
+
+use std::sync::Arc;
+
+use ohmic_base::CancelToken;
+use ohmic_device::{Remark, RemarkKind};
+use ohmic_verilog::{self as verilog, Bit, Design, Machine, Notice, Output, Sources};
+
+use super::{Actor, Entry, Kernel, State, later};
+use crate::logic::{Level, Strength};
+use crate::model::{Post, When};
+use crate::params::SHORTEST;
+
+/// An input this share of a tick before the next one belongs to that, as sums of delays are not
+/// exact.
+const ROUNDING: f64 = 1e-3;
+/// The strengths of `pull` and `weak` on the scale of `PSpice`. That of `pull` is the one of a
+/// resistor in XSPICE.
+const PULL: u8 = 21;
+const WEAK: u8 = 10;
+/// Drivers below this strength count as resistors.
+const FIRM: u8 = 32;
+
+/// A pin of a module.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Pin {
+    /// The node that it reads.
+    pub(crate) reads: Option<usize>,
+    pub(crate) driver: Option<usize>,
+    /// Whether the node shows a voltage that the pin itself may cause.
+    pub(crate) hears_itself: bool,
+}
+
+/// An instance of a Verilog module.
+#[derive(Clone, Debug)]
+pub(super) struct Module {
+    name: String,
+    /// For the places in messages.
+    sources: Arc<Sources>,
+    machine: Machine,
+    /// Seconds in a tick.
+    tick: f64,
+    pins: Vec<Pin>,
+    /// What the machine got last.
+    inputs: Vec<verilog::Input>,
+    /// When it has something to do on its own.
+    pub(super) wake: Option<f64>,
+    /// Whether it has started with `inputs` and not moved since.
+    is_at_rest: bool,
+    /// The inputs and the time to wake up at the last committed time.
+    saved: Option<(Vec<verilog::Input>, Option<f64>)>,
+}
+
+impl Module {
+    fn remember(&mut self) {
+        if self.saved.is_none() {
+            self.saved = Some((self.inputs.clone(), self.wake));
+        }
+    }
+
+    /// The tick at `time`, or the last one before.
+    fn tick_at(&self, time: f64) -> u64 {
+        let ticks = time / self.tick;
+        (ticks + ROUNDING + 8.0 * f64::EPSILON * ticks) as u64
+    }
+
+    fn next_time(&self) -> Option<f64> {
+        self.machine.next().map(|tick| tick as f64 * self.tick)
+    }
+
+    fn remark(&self, notice: Notice) -> Remark {
+        let kind = match notice {
+            Notice::Text(text) => RemarkKind::Text(text),
+            Notice::Finish => RemarkKind::Finish,
+            Notice::Fault(message, place) => {
+                RemarkKind::Error(format!("{}: {message}", self.sources.describe(place.span)))
+            }
+        };
+        Remark { instance: self.name.clone(), kind }
+    }
+}
+
+/// What a node means for a pin.
+fn input(state: State, is_weak: bool) -> verilog::Input {
+    let rank = state.strength.rank();
+    let bit = match state.level {
+        _ if rank == 0 => Bit::Open,
+        Level::Zero => Bit::Zero,
+        Level::One => Bit::One,
+        Level::Unknown | Level::Rising | Level::Falling => Bit::Unknown,
+    };
+    verilog::Input { bit, is_weak: is_weak || rank < FIRM }
+}
+
+/// What a pin gives to its node.
+fn state(output: Output) -> State {
+    let strength = match output.strength {
+        verilog::Strength::Open => return State::FLOATING,
+        verilog::Strength::Weak => Strength::Drive(WEAK),
+        verilog::Strength::Pull | verilog::Strength::Outside => Strength::Drive(PULL),
+        verilog::Strength::Strong | verilog::Strength::Supply => Strength::FORCING,
+    };
+    let level = match output.bit {
+        Bit::Zero => Level::Zero,
+        Bit::One => Level::One,
+        Bit::Unknown => Level::Unknown,
+        Bit::Open => return State::FLOATING,
+    };
+    State { level, strength }
+}
+
+impl Kernel {
+    /// Adds an instance of a module, with one of `pins` for each that the design has.
+    pub(crate) fn add_module(
+        &mut self,
+        name: String,
+        (design, sources): (Arc<Design>, Arc<Sources>),
+        pins: Vec<Pin>,
+    ) {
+        let index = self.modules.len();
+        for node in pins.iter().filter_map(|pin| pin.reads) {
+            let listeners = &mut self.nodes[node].listeners;
+            if listeners.last() != Some(&index) {
+                listeners.push(index);
+            }
+        }
+        self.modules.push(Module {
+            name,
+            sources,
+            tick: 10_f64.powi(design.precision()),
+            machine: Machine::new(design),
+            pins,
+            inputs: Vec::new(),
+            wake: None,
+            is_at_rest: false,
+            saved: None,
+        });
+    }
+
+    /// Lets `token` stop the modules.
+    pub(crate) fn heed(&mut self, token: &CancelToken) {
+        self.modules.iter_mut().for_each(|module| module.machine.heed(token));
+    }
+
+    /// What the modules have said since the last call. There must be nothing to take back.
+    pub(crate) fn take_remarks(&mut self) -> Vec<Remark> {
+        let mut remarks = Vec::new();
+        for module in &mut self.modules {
+            let notices = module.machine.take_notices();
+            remarks.extend(notices.into_iter().map(|notice| module.remark(notice)));
+        }
+        remarks
+    }
+
+    /// Whether a module ended the simulation in the last call of [`Kernel::step`].
+    pub(crate) const fn has_ended(&self) -> bool {
+        self.has_ended
+    }
+
+    fn module_inputs(&self, index: usize) -> Vec<verilog::Input> {
+        let nothing = verilog::Input { bit: Bit::Open, is_weak: false };
+        let read = |pin: &Pin| match (pin.reads, pin.driver) {
+            (None, _) => nothing,
+            (Some(node), Some(driver)) if !pin.hears_itself => {
+                input(self.without(node, driver), false)
+            }
+            (Some(node), _) => input(self.state(node), pin.hears_itself),
+        };
+        self.modules[index].pins.iter().map(read).collect()
+    }
+
+    /// The state of a node if `driver` were not there.
+    fn without(&self, node: usize, driver: usize) -> State {
+        let others = |id: &usize| *id != driver;
+        match self.nodes[node].group {
+            None => self.resolved_from(node, others),
+            Some((group, _)) => {
+                let states = self.resolved_group_from(group, others);
+                states.into_iter().find(|(id, _)| *id == node).map_or(State::FLOATING, |(_, s)| s)
+            }
+        }
+    }
+
+    fn module_outputs(&mut self, index: usize) -> Vec<(usize, State)> {
+        let module = &self.modules[index];
+        module.machine.outputs(&mut self.outputs);
+        let drivers = module.pins.iter().map(|pin| pin.driver);
+        drivers.zip(&self.outputs).filter_map(|(id, output)| Some((id?, state(*output)))).collect()
+    }
+
+    /// Brings a module to rest at time zero. Returns a node that changed.
+    pub(super) fn rest_module(&mut self, index: usize) -> Option<usize> {
+        let inputs = self.module_inputs(index);
+        let module = &mut self.modules[index];
+        if !module.is_at_rest || module.inputs != inputs {
+            module.machine.start(&inputs);
+            (module.inputs, module.is_at_rest, module.saved) = (inputs, true, None);
+        }
+        let mut changed = None;
+        for (driver, state) in self.module_outputs(index) {
+            changed = self.set_driver(driver, state).or(changed);
+        }
+        changed
+    }
+
+    /// Lets the modules follow time from zero.
+    pub(super) fn begin_modules(&mut self) {
+        for index in 0..self.modules.len() {
+            self.modules[index].is_at_rest = false;
+            self.wake_module(index);
+        }
+    }
+
+    fn wake_module(&mut self, index: usize) {
+        let module = &mut self.modules[index];
+        module.wake = module.next_time();
+        if let Some(time) = module.wake {
+            self.queue.push(Entry { time, actor: Actor::Module(index) });
+        }
+    }
+
+    /// Notes the time of a module, which is no longer waiting for it.
+    pub(super) fn rouse_module(&mut self, index: usize) {
+        self.modules[index].remember();
+        self.modules[index].wake = None;
+        self.tried.push(index);
+    }
+
+    /// Runs a module at `time` if something has changed for it.
+    pub(super) fn run_module(&mut self, index: usize, time: f64) {
+        let inputs = self.module_inputs(index);
+        let module = &mut self.modules[index];
+        let tick = module.tick_at(time);
+        if module.inputs == inputs && module.machine.next().is_none_or(|next| next > tick) {
+            if module.wake.is_none() {
+                self.wake_module(index);
+            }
+            return;
+        }
+        module.remember();
+        let was_over = module.machine.is_over();
+        module.machine.run(tick, &inputs);
+        module.inputs = inputs;
+        self.has_ended |= module.machine.is_over() && !was_over;
+        self.tried.push(index);
+        self.wake_module(index);
+        let when = When::At(later(time, SHORTEST));
+        for (driver, state) in self.module_outputs(index) {
+            self.post(driver, time, &Post { output: 0, state, when });
+        }
+    }
+
+    pub(super) fn commit_modules(&mut self) {
+        for index in self.tried.drain(..) {
+            let module = &mut self.modules[index];
+            module.machine.commit();
+            module.saved = None;
+        }
+    }
+
+    pub(super) fn rollback_modules(&mut self) {
+        for index in self.tried.drain(..) {
+            let module = &mut self.modules[index];
+            let Some((inputs, wake)) = module.saved.take() else { continue };
+            module.machine.rollback();
+            (module.inputs, module.wake) = (inputs, wake);
+            if let Some(time) = wake {
+                self.queue.push(Entry { time, actor: Actor::Module(index) });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ohmic_base::CancelToken;
+    use ohmic_verilog::{Library, Limits, Options};
+    use ohmic_veriloga::NoFiles;
+    use proptest::prelude::*;
+
+    use super::*;
+
+    const TEXT: &str = "`timescale 1ns/100ps
+module clock(output reg c); initial c = 0; always #5 c = ~c; endmodule
+module shifter(input c, output reg [3:0] q, inout line);
+    reg [3:0] memory [0:15]; reg [3:0] at;
+    assign #1 line = q[0] ? 1'b0 : 1'bz;
+    initial begin q = 1; at = 0; end
+    always @(posedge c) begin
+        q <= #2 {q[2:0], q[3] ^ q[2] ^ line};
+        memory[at] = memory[at - 3] ^ q;
+        at = at + 1;
+    end
+    always @(negedge c) $display(\"%0d %b %b\", $time, q, memory[at - 1]);
+endmodule
+module last(input c); initial #83 $finish; endmodule
+module reader(input line, input value); always @(line) $display(\"line %b\", line); endmodule
+";
+
+    /// A clock, two shifters that share a line with a pull-up, and an end.
+    fn network() -> (Kernel, Vec<usize>) {
+        let library = Library::parse("t.v", TEXT, &NoFiles, &Options::default()).unwrap();
+        let sources = Arc::new(library.sources.clone());
+        let mut kernel = Kernel::default();
+        let nodes: Vec<usize> = (0..10).map(|_| kernel.add_node(State::FLOATING)).collect();
+        let resistor = State { level: Level::One, strength: Strength::Drive(PULL) };
+        kernel.add_fresh_driver(nodes[9], resistor);
+        let places: [(&str, &[usize]); 5] = [
+            ("clock", &[0]),
+            ("shifter", &[0, 1, 2, 3, 4, 9]),
+            ("shifter", &[0, 5, 6, 7, 8, 9]),
+            ("last", &[0]),
+            ("reader", &[9, 1]),
+        ];
+        for (module, places) in places {
+            let cancel = CancelToken::default();
+            let limits = Limits::default();
+            let (design, _) = library.build(module, &[], &NoFiles, limits, &cancel).unwrap();
+            let pin = |(pin, place): (ohmic_verilog::Pin<'_>, &usize)| Pin {
+                reads: pin.is_input.then(|| nodes[*place]),
+                driver: pin.is_output.then(|| kernel.add_open_driver(nodes[*place])),
+                hears_itself: false,
+            };
+            let pins = design.pins().zip(places).map(pin).collect();
+            kernel.add_module(module.into(), (Arc::new(design), Arc::clone(&sources)), pins);
+        }
+        kernel.settle().unwrap();
+        kernel.begin();
+        (kernel, nodes)
+    }
+
+    /// Runs up to `end`. Returns the times with the states of all nodes.
+    fn run(kernel: &mut Kernel, nodes: &[usize], end: f64) -> Vec<String> {
+        let mut history = Vec::new();
+        while let Some(time) = kernel.step(end) {
+            let states: Vec<String> = nodes.iter().map(|n| kernel.state(*n).to_string()).collect();
+            history.push(format!("{:.0} {}", time * 1e12, states.join(" ")));
+        }
+        history
+    }
+
+    #[test]
+    fn modules_talk_over_shared_nodes() {
+        let (mut kernel, nodes) = network();
+        let history = run(&mut kernel, &nodes, 84e-9);
+        let texts: Vec<Remark> = kernel.take_remarks();
+        // The first bit pulls the line down 1 ns after the start, and 1 ps later all see that.
+        assert_eq!(history[0], "1000 0s 0s 0s 0s 1s 0s 0s 0s 1s Us");
+        assert_eq!(history[1], "1001 0s 0s 0s 0s 1s 0s 0s 0s 1s 0s");
+        let shown: Vec<&RemarkKind> =
+            texts.iter().filter(|t| t.instance == "reader").map(|t| &t.kind).collect();
+        assert_eq!(*shown[0], RemarkKind::Text("line 0".into()));
+        assert_eq!(*shown[1], RemarkKind::Text("line 1".into()));
+        assert!(texts.iter().any(|text| text.kind == RemarkKind::Finish));
+    }
+
+    proptest! {
+        /// Work on trial that is taken back leaves no trace, wherever it ends.
+        #[test]
+        fn rejected_steps_leave_no_trace(steps in prop::collection::vec((1..15_000_u32, 0..20_000_u32), 1..40)) {
+            let (mut kernel, nodes) = network();
+            let expected = run(&mut kernel, &nodes, 80e-9);
+            kernel.commit();
+            let texts = kernel.take_remarks();
+            let (mut kernel, _) = network();
+            let mut time = 0.0;
+            let (mut found, mut said) = (Vec::new(), Vec::new());
+            for (step, beyond) in steps.into_iter().chain([(80_000, 0)]) {
+                run(&mut kernel, &nodes, time + f64::from(step + beyond) * 1e-12);
+                kernel.rollback();
+                time = f64::min(time + f64::from(step) * 1e-12, 80e-9);
+                found.extend(run(&mut kernel, &nodes, time));
+                kernel.commit();
+                said.extend(kernel.take_remarks());
+            }
+            prop_assert_eq!(found, expected);
+            for name in ["shifter", "reader"] {
+                let of = |remarks: &[Remark]| {
+                    let own = remarks.iter().filter(|remark| remark.instance == name);
+                    own.map(|remark| format!("{:?}", remark.kind)).collect::<Vec<_>>()
+                };
+                let (mut said, mut texts) = (of(&said), of(&texts));
+                said.sort();
+                texts.sort();
+                prop_assert_eq!(said, texts);
+            }
+        }
+    }
+}

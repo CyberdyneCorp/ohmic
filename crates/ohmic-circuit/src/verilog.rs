@@ -1,10 +1,14 @@
-//! Reads Verilog-A files for `.hdl`.
+//! Reads the files of `.hdl`: Verilog-A, and digital Verilog if the name ends in `.v`.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ohmic_base::{Diagnostic, SourceId};
-use ohmic_veriloga::{IncludedFile, Models, Options, Problem, SourceFiles, Sources, compile};
+use ohmic_verilog::Library;
+use ohmic_veriloga::{
+    Failure, IncludedFile, Models, Options, Problem, SourceFiles, Sources, compile,
+};
 
 use crate::SourceFile;
 use crate::context::{LoadContext, NetlistFiles};
@@ -13,20 +17,50 @@ use crate::source::decode;
 /// How many compiled files a cache holds.
 const KEPT: usize = 64;
 
-/// Compiled Verilog-A files, so that circuits which are built again and again need not
-/// compile them each time. Clones share their contents. A file is compiled again when
-/// its text, that of a file it includes or a macro is different.
+/// Compiled files of Verilog-A and digital Verilog, so that circuits which are built again
+/// and again need not compile them each time. Clones share their contents. A file is
+/// compiled again when its text, that of a file it includes or a macro is different.
 #[derive(Clone, Debug, Default)]
-pub struct ModelCache(Arc<Mutex<Vec<Compiled>>>);
+pub struct ModelCache {
+    models: Kept<Models>,
+    modules: Kept<Library>,
+}
 
-/// The models of a file.
-#[derive(Clone, Debug)]
-pub(crate) struct Compiled {
+/// The files of one language.
+#[derive(Debug)]
+struct Kept<T>(Arc<Mutex<Vec<Compiled<T>>>>);
+
+impl<T> Clone for Kept<T> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<T> Default for Kept<T> {
+    fn default() -> Self {
+        Self(Arc::default())
+    }
+}
+
+/// What a file has.
+#[derive(Debug)]
+pub(crate) struct Compiled<T> {
     key: Key,
     /// The files that it asked for, and what it got.
     included: Vec<Found>,
-    pub(crate) models: Arc<Models>,
+    pub(crate) contents: Arc<T>,
     pub(crate) messages: Messages,
+}
+
+impl<T> Clone for Compiled<T> {
+    fn clone(&self) -> Self {
+        Self {
+            key: self.key.clone(),
+            included: self.included.clone(),
+            contents: Arc::clone(&self.contents),
+            messages: self.messages.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -53,29 +87,43 @@ impl Messages {
         if problems.is_empty() {
             return Self::default();
         }
-        let files = sources.files.iter().map(|file| SourceFile {
-            path: PathBuf::from(&file.name),
-            text: file.text.to_string(),
-        });
-        let diagnostics = problems.iter().map(|problem| {
-            let mut diagnostic = problem.diagnostic();
-            // How the text came there matters as much as the advice.
-            let steps = sources.trail(problem.place).into_iter();
-            let steps = steps.map(|step| format!("{}: {}", step.text, sources.describe(step.span)));
-            let lines: Vec<String> = steps.chain(diagnostic.help.take()).collect();
-            diagnostic.help = (!lines.is_empty()).then(|| lines.join("; "));
-            diagnostic
-        });
-        Self { diagnostics: diagnostics.collect(), files: Arc::new(files.collect()) }
+        Self { diagnostics: diagnostics(problems, sources), files: Arc::new(texts(sources)) }
     }
 
     /// The messages and texts for a list of sources that has `count` already.
     pub(crate) fn after(&self, count: usize) -> (Vec<Diagnostic>, &[SourceFile]) {
         let mut diagnostics = self.diagnostics.clone();
-        for diagnostic in &mut diagnostics {
-            diagnostic.span.source = SourceId(diagnostic.span.source.0 + count as u32);
-        }
+        move_after(&mut diagnostics, count);
         (diagnostics, &self.files)
+    }
+}
+
+/// The files of a compiler as those of a netlist.
+pub(crate) fn texts(sources: &Sources) -> Vec<SourceFile> {
+    let files = sources.files.iter();
+    files
+        .map(|file| SourceFile { path: PathBuf::from(&file.name), text: file.text.to_string() })
+        .collect()
+}
+
+/// The messages of a compiler, for the sources that it had.
+pub(crate) fn diagnostics(problems: &[Problem], sources: &Sources) -> Vec<Diagnostic> {
+    let shown = problems.iter().map(|problem| {
+        let mut diagnostic = problem.diagnostic();
+        // How the text came there matters as much as the advice.
+        let steps = sources.trail(problem.place).into_iter();
+        let steps = steps.map(|step| format!("{}: {}", step.text, sources.describe(step.span)));
+        let lines: Vec<String> = steps.chain(diagnostic.help.take()).collect();
+        diagnostic.help = (!lines.is_empty()).then(|| lines.join("; "));
+        diagnostic
+    });
+    shown.collect()
+}
+
+/// Lets messages point into a list where their sources come after `count` others.
+pub(crate) fn move_after(diagnostics: &mut [Diagnostic], count: usize) {
+    for diagnostic in diagnostics {
+        diagnostic.span.source = SourceId(diagnostic.span.source.0 + count as u32);
     }
 }
 
@@ -109,32 +157,86 @@ pub(crate) fn load(
     text: String,
     defines: Vec<(String, String)>,
     context: &LoadContext,
-) -> Result<Compiled, Messages> {
-    let files = &*context.files;
-    let limits = context.limits.models;
-    let key = Key { path: path.to_owned(), text, defines, limits };
-    let is_same = |(path, text): &Found| text_of(files, path).as_ref() == Ok(text);
-    let cache = || context.models.0.lock().unwrap_or_else(PoisonError::into_inner);
-    let known = cache().iter().find(|known| known.key == key).cloned();
-    if let Some(known) = known.filter(|known| known.included.iter().all(is_same)) {
-        return Ok(known);
+) -> Result<Compiled<Models>, Messages> {
+    let key = Key { path: path.to_owned(), text, defines, limits: context.limits.models };
+    context.models.models.load(key, context, |name, text, files, options| {
+        let library = compile(name, text, files, options)?;
+        let messages = Messages::new(&library.warnings, &library.sources);
+        Ok((Models::new(library, &options.limits), messages))
+    })
+}
+
+/// The same for a file with digital modules.
+pub(crate) fn load_modules(
+    path: &Path,
+    text: String,
+    defines: Vec<(String, String)>,
+    context: &LoadContext,
+) -> Result<Compiled<Library>, Messages> {
+    let key = Key { path: path.to_owned(), text, defines, limits: context.limits.models };
+    context.models.modules.load(key, context, |name, text, files, options| {
+        // The messages wait for the texts, which the netlist shows in any case.
+        Library::parse(name, text, files, options).map(|library| (library, Messages::default()))
+    })
+}
+
+impl<T> Kept<T> {
+    fn load(
+        &self,
+        key: Key,
+        context: &LoadContext,
+        compile: impl FnOnce(
+            &str,
+            &str,
+            &dyn SourceFiles,
+            &Options,
+        ) -> Result<(T, Messages), Box<Failure>>,
+    ) -> Result<Compiled<T>, Messages> {
+        let files = &*context.files;
+        let is_same = |(path, text): &Found| text_of(files, path).as_ref() == Ok(text);
+        let cache = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = cache().iter().find(|known| known.key == key).cloned();
+        if let Some(known) = known.filter(|known| known.included.iter().all(is_same)) {
+            return Ok(known);
+        }
+        let included = Included { files, given: Mutex::default() };
+        let options = Options { defines: key.defines.clone(), limits: key.limits };
+        let name = key.path.display().to_string();
+        let (contents, messages) = compile(&name, &key.text, &included, &options)
+            .map_err(|failure| Messages::new(&failure.problems, &failure.sources))?;
+        let included = included.given.into_inner().unwrap_or_else(PoisonError::into_inner);
+        let compiled = Compiled { key, included, contents: Arc::new(contents), messages };
+        let mut cache = cache();
+        cache.retain(|known| known.key != compiled.key);
+        if cache.len() >= KEPT {
+            cache.remove(0);
+        }
+        cache.push(compiled.clone());
+        Ok(compiled)
     }
-    let included = Included { files, given: Mutex::default() };
-    let options = Options { defines: key.defines.clone(), limits };
-    let name = path.display().to_string();
-    let library = match compile(&name, &key.text, &included, &options) {
-        Ok(library) => library,
-        Err(failure) => return Err(Messages::new(&failure.problems, &failure.sources)),
-    };
-    let messages = Messages::new(&library.warnings, &library.sources);
-    let models = Arc::new(Models::new(library, &limits));
-    let included = included.given.into_inner().unwrap_or_else(PoisonError::into_inner);
-    let compiled = Compiled { key, included, models, messages };
-    let mut cache = cache();
-    cache.retain(|known| known.key != compiled.key);
-    if cache.len() >= KEPT {
-        cache.remove(0);
+}
+
+/// The files that modules read with `$readmemh`, beside the file that names them.
+#[derive(Debug)]
+pub(crate) struct DataFiles<'a> {
+    files: &'a dyn NetlistFiles,
+    /// The bytes that may still be read.
+    rest: &'a Cell<usize>,
+}
+
+impl<'a> DataFiles<'a> {
+    pub(crate) fn new(files: &'a dyn NetlistFiles, rest: &'a Cell<usize>) -> Self {
+        Self { files, rest }
     }
-    cache.push(compiled.clone());
-    Ok(compiled)
+}
+
+impl SourceFiles for DataFiles<'_> {
+    fn read(&self, path: &str, from: &str) -> Result<Option<IncludedFile>, String> {
+        let folder = Path::new(from).parent().unwrap_or(Path::new(""));
+        let path = folder.join(path);
+        let Some(text) = text_of(self.files, &path)? else { return Ok(None) };
+        let rest = self.rest.get().checked_sub(text.len());
+        self.rest.set(rest.ok_or("the modules of the netlist read too much from files")?);
+        Ok(Some(IncludedFile { name: path.display().to_string(), text }))
+    }
 }

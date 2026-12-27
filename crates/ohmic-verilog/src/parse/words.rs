@@ -1,0 +1,104 @@
+//! Reserved words and what some of them mean.
+
+use crate::tree::{Gate, NetKind, Strength, Timescale};
+
+/// The reserved words of IEEE 1364-2005, annex B.
+const RESERVED: &str = "always and assign automatic begin buf bufif0 bufif1 case casex casez cell cmos \
+    config deassign default defparam design disable edge else end endcase endconfig endfunction \
+    endgenerate endmodule endprimitive endspecify endtable endtask event for force forever fork \
+    function generate genvar highz0 highz1 if ifnone incdir include initial inout input instance \
+    integer join large liblist library localparam macromodule medium module nand negedge nmos nor \
+    noshowcancelled not notif0 notif1 or output parameter pmos posedge primitive pull0 pull1 \
+    pulldown pullup pulsestyle_onevent pulsestyle_ondetect rcmos real realtime reg release repeat \
+    rnmos rpmos rtran rtranif0 rtranif1 scalared showcancelled signed small specify specparam \
+    strong0 strong1 supply0 supply1 table task time tran tranif0 tranif1 tri tri0 tri1 triand trior \
+    trireg unsigned use uwire vectored wait wand weak0 weak1 while wire wor xnor xor";
+
+pub(super) fn is_reserved(word: &str) -> bool {
+    RESERVED.split(' ').any(|reserved| reserved == word)
+}
+
+pub(super) fn net(word: &str) -> Option<NetKind> {
+    Some(match word {
+        "wire" | "tri" => NetKind::Wire,
+        "wand" | "triand" => NetKind::And,
+        "wor" | "trior" => NetKind::Or,
+        "tri0" => NetKind::Pulled(false),
+        "tri1" => NetKind::Pulled(true),
+        "supply0" => NetKind::Supply(false),
+        "supply1" => NetKind::Supply(true),
+        _ => return None,
+    })
+}
+
+pub(super) fn gate(word: &str) -> Option<Gate> {
+    Some(match word {
+        "and" => Gate::And(false),
+        "nand" => Gate::And(true),
+        "or" => Gate::Or(false),
+        "nor" => Gate::Or(true),
+        "xor" => Gate::Xor(false),
+        "xnor" => Gate::Xor(true),
+        "buf" => Gate::Buffer(false),
+        "not" => Gate::Buffer(true),
+        "bufif0" => Gate::Switched { active: false, inverts: false },
+        "bufif1" => Gate::Switched { active: true, inverts: false },
+        "notif0" => Gate::Switched { active: false, inverts: true },
+        "notif1" => Gate::Switched { active: true, inverts: true },
+        "pullup" => Gate::Pull(true),
+        "pulldown" => Gate::Pull(false),
+        _ => return None,
+    })
+}
+
+/// The strength that a word stands for, and the level it is for.
+pub(super) fn strength(word: &str) -> Option<(Strength, bool)> {
+    let strength = match word.get(..word.len().checked_sub(1)?)? {
+        "supply" => Strength::Supply,
+        "strong" => Strength::Strong,
+        "pull" => Strength::Pull,
+        "weak" => Strength::Weak,
+        "highz" => Strength::Open,
+        _ => return None,
+    };
+    match word.as_bytes().last() {
+        Some(b'0') => Some((strength, false)),
+        Some(b'1') => Some((strength, true)),
+        _ => None,
+    }
+}
+
+/// Reads `1ns/1ps`.
+pub(super) fn scale(text: &str) -> Option<Timescale> {
+    let (unit, precision) = text.split_once('/')?;
+    let (unit, precision) = (power(unit)?, power(precision)?);
+    (precision <= unit).then_some(Timescale { unit, precision })
+}
+
+/// The power of ten of a time such as `100ps`.
+fn power(text: &str) -> Option<i32> {
+    let digits = text.trim_end_matches(|letter: char| letter.is_ascii_alphabetic());
+    let count = match digits {
+        "1" => 0,
+        "10" => 1,
+        "100" => 2,
+        _ => return None,
+    };
+    let units = ["s", "ms", "us", "ns", "ps", "fs"];
+    let place = units.iter().position(|unit| *unit == &text[digits.len()..])?;
+    Some(count - 3 * place as i32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_timescale_is_two_powers_of_ten() {
+        assert_eq!(scale("10ns/100ps"), Some(Timescale { unit: -8, precision: -10 }));
+        assert_eq!(scale("1s/1fs"), Some(Timescale { unit: 0, precision: -15 }));
+        for wrong in ["1ps/1ns", "2ns/1ps", "1ns", "1n/1p", ""] {
+            assert_eq!(scale(wrong), None, "{wrong}");
+        }
+    }
+}

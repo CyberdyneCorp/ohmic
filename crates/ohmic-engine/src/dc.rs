@@ -218,7 +218,7 @@ pub(crate) fn run(
     };
     let total = axes.iter().map(|axis| axis.count as f64).product::<f64>();
 
-    let mut newton = Newton::new(&circuit)?;
+    let mut newton = Newton::stoppable(&circuit, run.cancel)?;
     let mut writer = RowWriter::of_unknowns(&circuit);
     let mut indices = vec![0; axes.len()];
     let mut near: Option<Solution> = None;
@@ -239,7 +239,8 @@ pub(crate) fn run(
         done += 1.0;
         writer.progress(run, done / total);
         let conditions = Conditions::new(&circuit, false);
-        if listener.hear(&circuit, &conditions, &solution, run.observer)?.end {
+        let events = newton.events.as_mut();
+        if listener.hear(&circuit, events, &conditions, &solution, run.observer)?.end {
             break;
         }
 

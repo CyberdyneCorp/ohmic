@@ -1,0 +1,15 @@
+before 01
+inactive 01
+strobe 10 0
+after 10
+p1 x
+last wins 3 4
+7 c 1
+8 d x
+10 d 0
+11 back
+5
+5 6
+7 8
+swap 2 1
+no swap 1 1
