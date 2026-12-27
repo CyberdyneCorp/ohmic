@@ -88,14 +88,15 @@ results of this version.
 3. [Sweeps](sweeps.md): many variants of a circuit, on several cores
 4. [Result files](files.md): CSV, raw files and Touchstone
 5. [Your own device model](devices.md): equations of a new part, written in Rust
-6. [Python and other languages](other-languages.md): the command line and the HTTP server
-7. [Your own web page](web-pages.md): the WebAssembly module
-8. [API](https://cyberdynecorp.github.io/ohmic/docs/library/api/): every public type and function of the crates
+6. [Python](python.md): a package with results as NumPy arrays
+7. [Other languages](other-languages.md): the command line and the HTTP server
+8. [Your own web page](web-pages.md): the WebAssembly module
+9. [API](https://cyberdynecorp.github.io/ohmic/docs/library/api/): every public type and function of the crates
 
 ## What is missing
 
-- There is no package for Python, and no interface for C or C++. [Other languages](other-languages.md) start the program or use the
-  server.
+- There is no interface for C or C++. [Other languages](other-languages.md) start the program or use the server. The [package for
+  Python](python.md) has to be built from source.
 - There is no builder for circuits. A program that makes circuits writes netlist text, as with `format!`.
 - One simulation in the time domain runs on one thread, except for parts of `.pss` and `.hb`. Several cores help with
   [sweeps](sweeps.md).

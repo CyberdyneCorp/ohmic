@@ -6,9 +6,9 @@ import { ExampleDialog } from "../../examples/dialog";
 import { simulatorAddress } from "../router";
 import { askToReplace } from "./ask";
 import { createKeys } from "./keys";
-import { checkCircuit, decodeCircuit, isSmall, LINK_TIME, packCircuit } from "./link";
+import { checkCircuit, decodeCircuit, HANDED_OVER, isSmall, LINK_TIME, packCircuit } from "./link";
 import { Panes } from "./panes";
-import { load, save } from "./store";
+import { load, save, take } from "./store";
 import "./simulator.css";
 
 /** Milliseconds after a change until the circuit is kept. */
@@ -78,6 +78,10 @@ export class SimulatorView {
       const circuit = await decodeCircuit(link);
       if (circuit) return this.#openLink(circuit);
       this.#say("The circuit in this link cannot be read. The link may be cut off.");
+    } else if (options.has(HANDED_OVER)) {
+      const circuit = checkCircuit(take(HANDED_OVER));
+      if (circuit) return this.#open(circuit, { notice: "This netlist came from the documentation. Press Run to simulate it." });
+      this.#say("The netlist from the documentation is no longer there. Open it there again.");
     } else if (name !== null) {
       const circuit = await findExample(name);
       if (circuit) return this.open(circuit);

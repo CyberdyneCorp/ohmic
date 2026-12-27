@@ -20,11 +20,16 @@ export const LINK_TIME = 10_000;
 
 export const isSmall = (circuit: Circuit): boolean => JSON.stringify(circuit).length <= SMALL;
 
+/** Where a circuit waits that is too large for an address: a page of the documentation leaves it for the simulator. */
+export const HANDED_OVER = "handed-over";
+
+const sizeOf = (circuit: Circuit): number => new TextEncoder().encode(JSON.stringify(circuit)).length;
+
 /** The circuit as a link carries it, or `null` if it is too large even without its drawing. */
 export async function packCircuit(circuit: Circuit): Promise<string | null> {
   const { isEdited: _own, ...whole } = { isEdited: false, ...circuit };
   const text = await encodeCircuit(whole);
-  if (text.length <= MOST_LINK) return text;
+  if (text.length <= MOST_LINK && sizeOf(whole) <= MOST_BYTES) return text;
   if (whole.kind === "schematic" || !whole.schematic) return null;
   return packCircuit({ kind: "netlist", netlist: whole.netlist });
 }

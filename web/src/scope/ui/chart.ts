@@ -1,6 +1,6 @@
 /** The tables and remarks below a Smith chart. */
 
-import { chosenQuantities, holesOf, optimumOf, referenceOf, summary } from "../model/pull";
+import { chosenQuantities, holesOf, optimumOf, referenceOf, summary, withoutContours } from "../model/pull";
 import { nameOf, type Scene } from "../model/scene";
 import type { SmithPlot } from "../views/plot";
 import { impedanceText, isPull, isReflection, markerOf, readChart, reflectionText, valueText } from "../views/smith";
@@ -43,9 +43,12 @@ function addPull(scene: Scene, tables: HTMLElement[], remarks: string[]): void {
       }),
     );
   }
+  const reason = withoutContours(curve);
   if (scene.table.curves.length > 1) {
-    remarks.push(`The contours are those of the step ${curve.label}. Small symbols are the best places of the others.`);
+    remarks.push(`${reason ? "Points" : "The contours"} are those of the step ${curve.label}. Small symbols are the best places of the others.`);
   }
+  // More points may still come.
+  if (reason && quantities.length > 0 && !scene.running) remarks.push(`There are no contours: ${reason}`);
   const failed = summary(curve, "failed");
   if (failed) {
     const crossed = holesOf(curve).length;
@@ -53,7 +56,7 @@ function addPull(scene: Scene, tables: HTMLElement[], remarks: string[]): void {
     const crosses = crossed === failed ? "A cross marks each one. " : some;
     remarks.push(
       `${failed} of ${summary(curve, "points")} points did not converge. ${crosses}` +
-        "The contours leave out the cells around them.",
+        (reason ? "" : "The contours leave out the cells around them."),
     );
   }
   const atEdge = found.filter(({ best, curve: own }) => own === curve && best?.isAtEdge);

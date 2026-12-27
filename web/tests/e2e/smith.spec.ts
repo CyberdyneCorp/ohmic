@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { expectGoodPage, open, openExample, run, scope as pane, setNetlist, show, status } from "./helpers";
 
@@ -131,15 +130,21 @@ test("a finger drags the marker down, and the page stays", async ({ page, isMobi
   expect(await page.evaluate(() => scrollY)).toBe(before);
 });
 
-test("steps and points without a solution", async ({ page }) => {
+test("steps and points without a solution", async ({ page, isMobile }) => {
   const scope = await simulate(page, STEPS);
   await expect(scope).toContainText("10 of 91 points did not converge. A cross marks each one.");
   await expect(row(scope, "Output power, vcc=7")).toContainText("25.49 dBm");
   await scope.getByRole("combobox", { name: "Measured step" }).selectOption("vcc=7");
   await expect(scope).toContainText("The contours are those of the step vcc=7");
-  // Only the scope: the long warnings of this netlist are a matter of the editor.
-  const { violations } = await new AxeBuilder({ page }).include('[data-pane="scope"]').analyze();
-  expect(violations.map(({ id }) => id)).toEqual([]);
+  await expectGoodPage(page);
+  if (!isMobile) {
+    // The long list of warnings scrolls by keys, though none of them has a button.
+    const messages = page.getByRole("list", { name: "Messages" });
+    await expect(messages.getByRole("button")).toHaveCount(0);
+    await messages.focus();
+    await page.keyboard.press("End");
+    await expect.poll(() => messages.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+  }
   // Next to the short circuit all points were solved; at the rim nothing gets into the load.
   await press(scope, "Marker");
   const magnitude = scope.getByRole("slider", { name: "Magnitude" });

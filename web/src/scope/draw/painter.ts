@@ -15,7 +15,18 @@ import {
   type Trace,
 } from "../views/plot";
 import { imageOf } from "./image";
-import { CHARACTER, FONT_SIZE, heightOf, label, type Layout, layoutOf, planeScale, type Rect } from "./layout";
+import {
+  CHARACTER,
+  fitted,
+  FONT_SIZE,
+  heightOf,
+  label,
+  type Layout,
+  layoutOf,
+  LEGEND_INDENT,
+  planeScale,
+  type Rect,
+} from "./layout";
 import { plate, within, write } from "./pen";
 import { type ChartOverlay, paintSmith } from "./smith";
 import { type Theme, traceColour } from "./theme";
@@ -67,12 +78,13 @@ export class Painter {
     return layout;
   }
 
-  #legend({ legend }: Plot, texts: string[], { legend: { places } }: Layout): void {
-    legend.forEach(({ channel }, index) => {
+  #legend({ legend }: Plot, texts: string[], { legend: { places, width } }: Layout): void {
+    legend.forEach(({ channel, name }, index) => {
       const { x, y } = places[index] ?? { x: 0, y: 0 };
       this.#context.fillStyle = this.#theme.channels[channel] ?? this.#theme.ink;
       this.#context.fillRect(12 + x, 12 + y, 10, 10);
-      this.#text(texts[index] ?? "", 28 + x, 17 + y);
+      const text = fitted(texts[index] ?? "", name, width - x - LEGEND_INDENT);
+      this.#text(text, 12 + LEGEND_INDENT + x, 17 + y);
     });
   }
 

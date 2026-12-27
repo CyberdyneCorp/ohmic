@@ -28,12 +28,13 @@
 //! | Run everything and keep the results | [`Session::run_all`] |
 //! | Get every row as soon as it is computed | [`Session::run`] |
 //! | Change a value | [`Session::at`], [`Session::alter`] |
+//! | Change values or analyses for good | [`Session::reload`] |
 //! | Run many variants on several cores | [`Session::run_points`] with [`grid`] or [`monte_carlo`] |
 //! | Keep only what `.save` and `.print` name | [`select`] |
 //! | Write a table to a file | [`replay`] with a writer of `ohmic_results` |
 //!
 //! Tables, signals and writers are in the crate `ohmic_results`; errors, messages
-//! and [`CancelToken`](ohmic_base::CancelToken) are in `ohmic_base`.
+//! and [`CancelToken`] are in `ohmic_base`.
 //!
 //! The [guide to the library](https://cyberdynecorp.github.io/ohmic/docs/library/) explains all this with
 //! complete programs, and shows how to write a device model.
@@ -65,14 +66,16 @@ mod select;
 mod variation;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use derived::{DerivedSink, SmallSignalSink};
 pub use ohmic_base::Dialect;
 pub use ohmic_base::Random;
-use ohmic_base::{Diagnostic, Severity, SimError, SimResult, SimWarning, SourceId, Span};
+use ohmic_base::{
+    CancelToken, Diagnostic, Severity, SimError, SimResult, SimWarning, SourceId, Span,
+};
 use ohmic_circuit::code::CIRCUIT_LIMIT;
-use ohmic_circuit::{Deck, StepTarget, TEMPERATURE};
+use ohmic_circuit::{Deck, Parsed, StepTarget, TEMPERATURE};
 use ohmic_device::{AnalysisSpec, DcSweep};
 use ohmic_results::{MemorySink, Notes, Observer, Progress, Run};
 
@@ -107,6 +110,9 @@ pub struct Session {
     deck: Deck,
     /// Path and text, kept because a parameter change compiles them again.
     source: Arc<(PathBuf, String)>,
+    /// What the text says, once it is compiled for the second time. Many
+    /// netlists are compiled only once, and it takes much memory.
+    parsed: Arc<OnceLock<Parsed>>,
     /// Parameters given when the netlist was loaded.
     overrides: Vec<(String, f64)>,
     /// Changes of a script, made again whenever the netlist is compiled.
@@ -236,23 +242,42 @@ impl Session {
         changes: Changes,
         context: LoadContext,
     ) -> (Option<Self>, Loaded) {
-        let (session, mut loaded) = Self::compile_version(source, overrides, changes, context);
+        let (session, mut loaded) =
+            Self::compile_version(source, overrides, changes, context, None);
         let session = session.and_then(|session| session.with_versions(&mut loaded));
         (session, loaded)
     }
 
-    /// Compiles the netlist after the blocks of `.alter` that `changes` count.
+    /// Compiles the netlist after the blocks of `.alter` that `changes` count. If there is a
+    /// place for what the text says, it is used and filled.
     fn compile_version(
         source: Arc<(PathBuf, String)>,
         overrides: Vec<(String, f64)>,
         changes: Changes,
         context: LoadContext,
+        parsed: Option<Arc<OnceLock<Parsed>>>,
     ) -> (Option<Self>, Loaded) {
-        let (path, text) = (source.0.clone(), source.1.clone());
-        let mut loaded = ohmic_circuit::load_in(path, text, &overrides, &changes, &context);
+        let (path, text) = &*source;
+        let load =
+            || ohmic_circuit::load_in(path.clone(), text.clone(), &overrides, &changes, &context);
+        let mut loaded = match &parsed {
+            None => load(),
+            Some(parsed) => {
+                if parsed.get().is_none() {
+                    let read = Parsed::read(path.clone(), text.clone(), &changes, &context);
+                    // Reading that was stopped is not complete. Another thread may have been first.
+                    if context.cancel.check().is_ok() {
+                        let _ = parsed.set(read);
+                    }
+                }
+                let again = parsed.get().map(|text| text.compile(&overrides, &changes, &context));
+                again.unwrap_or_else(load)
+            }
+        };
         let session = loaded.deck.take().map(|deck| Self {
             deck,
             source,
+            parsed: parsed.unwrap_or_default(),
             overrides,
             changes,
             context,
@@ -313,14 +338,70 @@ impl Session {
         is_complete.then_some(self)
     }
 
+    /// The session with other values of parameters, and with other analyses if
+    /// there are `statements` such as `.tran 1u 1m`. This one stays as it is.
+    ///
+    /// Unlike [`at`](Self::at), which gives one point of a sweep, this compiles the `.alter`
+    /// blocks again too, so that the new session can be swept in turn. With `statements` only the
+    /// netlist above the first block counts. They also take the place of those that a script added.
+    /// Altered devices stay altered.
+    ///
+    /// `cancel` stops the compiling, now and whenever a sweep of the new session compiles.
+    ///
+    /// ```
+    /// use ohmic_base::CancelToken;
+    /// use ohmic_session::Session;
+    ///
+    /// let netlist = "Load\n.param r=1k\nV1 a 0 5\nR1 a 0 {r}\n.op\n.end\n".to_owned();
+    /// let (session, _) = Session::parse("load.cir".into(), netlist, &[]);
+    /// let session = session.ok_or("the netlist has errors")?;
+    ///
+    /// let sweep = [".dc V1 0 5 1".to_owned()];
+    /// let values = [("r".to_owned(), 2e3)];
+    /// let (changed, _) = session.reload(&values, Some(&sweep), &CancelToken::default());
+    /// let changed = changed?;
+    /// assert_eq!(changed.analysis_names(), ["dc"]);
+    /// assert_eq!(changed.deck().parameters["r"], 2e3);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn reload(
+        &self,
+        parameters: &[(String, f64)],
+        statements: Option<&[String]>,
+        cancel: &CancelToken,
+    ) -> (SimResult<Self>, Loaded) {
+        let overrides = variation::merged(&self.overrides, parameters);
+        let mut changes = self.changes.clone();
+        if let Some(statements) = statements {
+            changes.replace_analyses = true;
+            changes.statements = statements.to_vec();
+        }
+        let context = LoadContext { cancel: cancel.clone(), ..self.context.clone() };
+        let parsed = statements.is_none().then(|| Arc::clone(&self.parsed));
+        let source = Arc::clone(&self.source);
+        let (session, mut loaded) =
+            Self::compile_version(source, overrides, changes, context, parsed);
+        let session = session.and_then(|session| session.with_versions(&mut loaded));
+        let session =
+            session.ok_or_else(|| SimError::Request("the changed netlist has errors".to_owned()));
+        let altered = session.and_then(|mut session| {
+            self.altered.iter().try_for_each(|setting| session.alter(setting))?;
+            Ok(session)
+        });
+        (altered, loaded)
+    }
+
     /// The netlist after so many `.alter` blocks, compiled with these overrides.
     fn version(&self, alteration: usize, overrides: Vec<(String, f64)>) -> (Option<Self>, Loaded) {
+        // Every block has other statements.
+        let is_same = alteration == self.changes.alteration;
         let changes = Changes { alteration, ..self.changes.clone() };
         let (session, loaded) = Self::compile_version(
             Arc::clone(&self.source),
             overrides,
             changes,
             self.context.clone(),
+            is_same.then(|| Arc::clone(&self.parsed)),
         );
         let versions = &self.versions;
         (session.map(|session| Self { versions: Arc::clone(versions), ..session }), loaded)
@@ -517,6 +598,7 @@ impl Session {
             let session = |deck: &Deck| Self {
                 deck: deck.clone(),
                 source: Arc::clone(&self.source),
+                parsed: Arc::default(),
                 overrides: self.overrides.clone(),
                 changes,
                 context: self.context.clone(),

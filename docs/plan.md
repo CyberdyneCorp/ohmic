@@ -55,7 +55,8 @@ Dependencies point down only.
 | 7 | `ohmic-control` | `.control` scripts |
 | 8 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
 | 8 | `ohmic-wasm` | The simulator as a WebAssembly library, for the page in `web` |
-| later | `ohmic-xspice`, `ohmic-capi`, `ohmic-py`, `ohmic-cider` | One milestone each |
+| 8 | `ohmic-python` | The Python package, in the folder `python` with a workspace of its own |
+| later | `ohmic-xspice`, `ohmic-capi`, `ohmic-cider` | One milestone each |
 
 **Device contract.** A device returns its static current `f`, its charge `q`, and their
 derivatives `G` and `C`. The engine alone integrates. One evaluation then serves operating point,
@@ -67,6 +68,11 @@ code from others. BSIM4, PSP103 with its variants, JUNCAP200, MOSVAR, R3, VBIC 1
 ngspice](guide/verilog-a.md#checked-models). For each set of parameters that decides the structure of a device, the compiler makes one program over
 batches of devices. It is plain data, so that machine code or a shader could be made of it later. The
 [design](../crates/ohmic-veriloga/DESIGN.md) describes all stages.
+
+**Python.** The [package](library/python.md) is a thin layer over `ohmic-session`, made with PyO3 and maturin. It has its own workspace and lock
+file, so that nothing else needs Python, and PyO3 and rust-numpy are its only direct dependencies from outside. Our code there has no
+`unsafe` either; the macros of PyO3 generate some. A calculation has a thread of its own, while the thread of the caller looks for Ctrl+C and
+reports progress. It is not on PyPI.
 
 **Warnings about results.** What the user should know about a result that is there, such as a part of the circuit
 without a path to ground or a junction after thermal runaway, is a `SimWarning`. An analysis gives it to `Observer::warning`, once however many points share
@@ -135,7 +141,7 @@ Rules for the GPU path:
 
 M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2 and
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the Verilog-A compiler, BSIM3, BSIM4 and binning of M3,
-S-parameters, Touchstone files, PSS, HB and load-pull of M4, with contours on a Smith chart in the browser, and the periodic noise of M7, also with two tones ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with
+S-parameters, Touchstone files, PSS, HB, load-pull and the Python package of M4, with contours on a Smith chart in the browser, and the periodic noise of M7, also with two tones ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with
 71 of the 81 code models of M6. Open are `bidi_bridge`, the microstrip and coupled lines (`tline`, `cpline`, `mlin`, `cpmlin`,
 `msopen`), the models that run other programs (`d_process`, `d_cosim`), `seegen` and `spice2poly`.
 Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of

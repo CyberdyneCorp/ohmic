@@ -1,7 +1,8 @@
-# Python and other languages
+# Other languages
 
-There is no Python package yet, and no interface for C or C++. Any language can still use Ohmic in two ways: start the program
-`ohmic` and read what it prints, or send netlists to its HTTP server. The examples here are in Python and need no packages.
+For Python there is a [package](python.md), which is faster and gives you NumPy arrays. There is no interface for C or C++. Any language can
+use Ohmic in two ways: start the program `ohmic` and read what it prints, or send netlists to its HTTP server. The examples here are in Python, as
+many people can read it, and need no packages.
 
 | | Start the program | HTTP server |
 | --- | --- | --- |
@@ -109,7 +110,7 @@ v(out) 0.158 V
 - The time steps are not even. Interpolate before you use a function that expects even steps, such as an FFT.
 - Results of `.ac` have two columns for each signal, `re(v(out))` and `im(v(out))`.
 - For long waveforms, let `--output result.raw` write a binary file in the format of ngspice. There are Python packages that read it; we have not
-  tested them.
+  tested them. The package [ohmic](python.md) needs no files.
 
 ## A sweep in one call
 

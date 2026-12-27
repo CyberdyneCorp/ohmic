@@ -79,7 +79,8 @@ Code in Rust stands in ` ```rust ` blocks, each a whole program with `main`. The
 `docs/library` to the module `documentation` in `crates/ohmic-session/src/lib.rs`. A test fails when one is missing.
 
 Programs in Python stand in ` ```python ` blocks, in `library/other-languages.md` and `guide/server.md`. A test of `ohmic-cli` runs them and compares
-what they print with the text behind the block: either `It prints:` and a ` ```text ` block, or `` It prints `...`. `` The web page and the
+what they print with the text behind the block: either `It prints:` and a ` ```text ` block, or `` It prints `...`. `` Those in `library/python.md` need the package, so
+`just python-test` runs them. The web page and the
 program for Node in `library/web-pages.md` have tests of their own, `library` in `web/tests`.
 
 Colours exist for `rust`, `sh`, `text`, `json`, `toml`, `python`, `js`, `ts`, `html` and `nginx`. Commands, and programs in any other place or language,

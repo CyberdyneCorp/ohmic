@@ -520,3 +520,26 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn a_module_takes_other_values_when_the_netlist_is_reloaded() {
+    let own = "module late(output reg q);\nparameter wait_for = 1;\n\
+               initial begin q = 0; #wait_for q = 1; end\nendmodule\n";
+    let netlist = ".hdl own.v\n.param n=20 top=3\nN1 out late wait_for={n} vhigh={top}\n\
+                   R1 out 0 1meg\n.tran 1n 100n\n.meas tran at when v(out)=1.5 rise=1\n\
+                   .meas tran last find v(out) at=90n";
+    let text = format!("`timescale 1ns/1ns\n{own}");
+    let (session, loaded) = load(&text, netlist);
+    let session = session.unwrap_or_else(|| panic!("{:?}", loaded.diagnostics));
+    let cancel = CancelToken::default();
+    for (n, top) in [(20.0, 3.0), (50.0, 5.0), (30.0, 2.0)] {
+        let given = [("n".to_owned(), n), ("top".to_owned(), top)];
+        let (reloaded, loaded) = session.reload(&given, None, &cancel);
+        let reloaded = reloaded.unwrap_or_else(|_| panic!("{:?}", loaded.diagnostics));
+        let outcomes = reloaded.run_all(&BatchSettings::new(&cancel)).unwrap();
+        let measured = &outcomes[0].analyses[0].measurements;
+        let value = |index: usize| measured[index].value.clone().unwrap();
+        assert!((value(0) / 1e-9 - n).abs() < 5.0, "{} for {n}", value(0));
+        assert!((value(1) - top).abs() < 0.05, "{} for {top}", value(1));
+    }
+}

@@ -167,6 +167,39 @@ test("a single load is a chart with one point", () => {
   expect(plotOf(sceneFrom(point))).toMatchObject({ kind: "smith", points: [{ re: 0.2, im: 0 }] });
 });
 
+test("a ring of four angles has no contours, and the reason is told", () => {
+  const ring = [45, 135, 225, 315].map((degrees) => (degrees * Math.PI) / 180);
+  const waves = [
+    plain("re", ring.map((angle) => 0.5 * Math.cos(angle))),
+    plain("im", ring.map((angle) => 0.5 * Math.sin(angle))),
+    plain("pout_dbm", [10, 14, 12, 11]),
+  ];
+  const scene = sceneFrom(resultOf("loadpull", plain("point", [1, 2, 3, 4]), waves));
+  const plot = plotOf(scene) as SmithPlot;
+  expect(plot.points).toHaveLength(4);
+  expect(plot.sets[0]!.contours).toEqual([]);
+  expect(plot.legend.map(({ text }) => text)).toEqual(["Output power"]);
+  expect(readChart(scene, plot, { re: 0, im: 0 }).values).toEqual(["–"]);
+  expect(readChart(scene, plot, plot.points[1]!).values).toEqual(["14.00 dBm"]);
+  expect(resultsOf(scene, plot).remarks.join()).toContain("There are no contours: the points are too few");
+  const whole = sceneFrom(matched());
+  expect(resultsOf(whole, plotOf(whole)).remarks).toEqual([]);
+});
+
+test("a grid whose cells all have a hole has no contours, and the reason is told", () => {
+  // Every second point of a grid of five by five was solved.
+  const numbers = Array.from({ length: 13 }, (_, i) => 2 * i);
+  const [re, im] = [numbers.map((n) => (Math.floor(n / 5) - 2) / 5), numbers.map((n) => ((n % 5) - 2) / 5)];
+  const waves = [plain("re", re), plain("im", im), plain("pout_dbm", numbers.map((n) => 10 + (n % 7)))];
+  const scene = sceneFrom(resultOf("loadpull", plain("point", numbers.map((n) => n + 1)), waves));
+  const plot = plotOf(scene) as SmithPlot;
+  expect(plot.holes).toHaveLength(12);
+  expect(plot.sets[0]!.contours.flatMap(({ lines }) => lines)).toEqual([]);
+  const remarks = resultsOf(scene, plot).remarks.join();
+  expect(remarks).toContain("There are no contours: every cell of the grid lacks a point at one of its corners.");
+  expect(remarks).not.toContain("are enough");
+});
+
 test("files have the points of every step on the screen", async () => {
   const scene = sceneFrom(await loadFixture("load-pull-steps"), { hiddenCurves: new Set(["vcc=6"]) });
   const lines = csvOf(plotOf(scene)!, scene.table).trimEnd().split("\n");

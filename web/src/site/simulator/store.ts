@@ -11,6 +11,17 @@ export function load(name: string): unknown {
   }
 }
 
+/** The same, and forgets it. */
+export function take(name: string): unknown {
+  const value = load(name);
+  try {
+    localStorage.removeItem(PREFIX + name);
+  } catch {
+    // Then there was nothing to forget either.
+  }
+  return value;
+}
+
 /** Whether it was kept. */
 export function save(name: string, value: unknown): boolean {
   try {
