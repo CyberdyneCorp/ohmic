@@ -199,7 +199,7 @@ The [bounds](verilog.md#bounds) of digital modules hold for both halves together
 
 ## What was checked
 
-- The converter gives all 256 codes, on the computer and in the browser, each from a voltage in the middle of its step. With an ideal comparator
+- The converter gives all 256 codes, each from a voltage in the middle of its step, in the program and in the WebAssembly module of the browser, which ran under Node.js. With an ideal comparator
   input the codes change within a hundredth of a step of the ideal edges. The 1 fF of the example takes one part in 2500 from the capacitors, a tenth of a step.
 - The digital half of a module gives the same text as Icarus Verilog 12, which got the voltages as a stimulus.
 - Bridges inside the hierarchy give the same numbers as the same circuit written as a netlist.
