@@ -20,7 +20,7 @@ use crate::primitive::Drive;
 use crate::switch::{Group, Switch};
 use crate::timing::{Switching, Timing};
 use modules::Module;
-pub(crate) use modules::Pin;
+pub(crate) use modules::{FIRM, Pin};
 
 /// Events closer than this share of the time are simultaneous: sums of the
 /// same delays in a different order differ by rounding.

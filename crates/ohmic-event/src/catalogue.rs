@@ -139,6 +139,16 @@ const fn conductance(name: &'static str) -> PortInfo {
     port(name, &[PortKind::ConductanceDifference])
 }
 
+/// Two nodes with a voltage that depends on their current.
+const fn resistance(name: &'static str) -> PortInfo {
+    port(name, &[PortKind::ResistanceDifference])
+}
+
+/// Two nodes whose voltage is read.
+const fn difference(name: &'static str) -> PortInfo {
+    port(name, &[PortKind::VoltageDifference])
+}
+
 /// Two nodes, or one and ground, with such a current.
 const fn either_conductance(name: &'static str) -> PortInfo {
     port(name, &[PortKind::ConductanceDifference, PortKind::Conductance])
@@ -171,6 +181,36 @@ const METER: &[PortInfo] =
     &[port("in", &[PortKind::Voltage, PortKind::VoltageDifference]), output("out")];
 const CAPACITOR: &[PortInfo] = &[port("cap", &[PortKind::ResistanceDifference])];
 const INDUCTOR: &[PortInfo] = &[conductance("ind")];
+/// What `seegen` can read.
+const CONTROL: [PortKind; 4] = [
+    PortKind::Voltage,
+    PortKind::VoltageDifference,
+    PortKind::Current,
+    PortKind::CurrentDifference,
+];
+/// Both ends of a line, each with a second port that measures its voltage.
+const LINE: &[PortInfo] =
+    &[resistance("in"), resistance("out"), difference("V1sens"), difference("V2sens")];
+/// The near and the far end of the first line, the far and the near end of the
+/// second one, and the ports that measure there.
+const PAIR: &[PortInfo] = &[
+    resistance("p1"),
+    resistance("p2"),
+    resistance("p3"),
+    resistance("p4"),
+    difference("p1s"),
+    difference("p2s"),
+    difference("p3s"),
+    difference("p4s"),
+];
+/// `spice2poly` has nodes in pairs, as the sources of SPICE2.
+const POLYNOMIAL: &[PortInfo] = &[
+    list(port(
+        "in",
+        &[PortKind::VoltageDifference, PortKind::CurrentDifference, PortKind::SourceCurrent],
+    )),
+    port("out", &[PortKind::VoltageDifference, PortKind::CurrentDifference]),
+];
 /// `multi_input_pwl` measures between two nodes only.
 const GATE_CURVE: &[PortInfo] = &[
     list(port("in", &[PortKind::VoltageDifference, PortKind::CurrentDifference])),
@@ -241,6 +281,7 @@ const MODELS: &[(&str, &[PortInfo])] = &[
     ("d_source", &[list(digital("out"))]),
     ("adc_bridge", &[list(input("in")), list(digital("out"))]),
     ("dac_bridge", &[list(digital("in")), list(output("out"))]),
+    ("bidi_bridge", &[list(supply("a")), list(digital("d")), optional(list(digital("dir")))]),
     ("d_to_real", &[digital("in"), optional(digital("enable")), real("out")]),
     ("real_delay", &[real("in"), digital("clk"), real("out")]),
     ("real_gain", &[real("in"), real("out")]),
@@ -249,6 +290,7 @@ const MODELS: &[(&str, &[PortInfo])] = &[
     ("d_pwm", CLOCK),
     ("gain", FUNCTION),
     ("summer", COMBINATION),
+    ("spice2poly", POLYNOMIAL),
     ("mult", COMBINATION),
     ("divide", &[input("num"), input("den"), output("out")]),
     ("limit", FUNCTION),
@@ -271,6 +313,14 @@ const MODELS: &[(&str, &[PortInfo])] = &[
     (
         "oneshot",
         &[input("clk"), optional(input("cntl_in")), optional(input("clear")), output("out")],
+    ),
+    (
+        "seegen",
+        &[
+            optional(port("ctrl", &CONTROL)),
+            optional(port("mon", &[PortKind::Voltage])),
+            list(port("out", &[PortKind::Current, PortKind::CurrentDifference])),
+        ],
     ),
     ("astate", FUNCTION),
     ("xfer", FUNCTION),
@@ -305,6 +355,11 @@ const MODELS: &[(&str, &[PortInfo])] = &[
     ("capacitor", CAPACITOR),
     ("inductoric", INDUCTOR),
     ("inductor", INDUCTOR),
+    ("tline", LINE),
+    ("cpline", PAIR),
+    ("mlin", LINE),
+    ("cpmlin", PAIR),
+    ("msopen", &[conductance("p1")]),
     ("cmeter", METER),
     ("lmeter", METER),
 ];

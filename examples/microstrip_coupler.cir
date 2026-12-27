@@ -1,0 +1,41 @@
+Branch-line coupler of microstrip on alumina
+* Four strips, each a quarter of a wave long at 5 GHz, form a ring. At that
+* frequency the power from port 1 comes out in equal parts at the ports 2 and 3,
+* a quarter of a period apart, and nothing reaches port 4.
+*
+*   port 1 ==== wide ==== port 2
+*      |                     |
+*    narrow               narrow
+*      |                     |
+*   port 4 ==== wide ==== port 3
+*
+* The wide strips have 35.4 ohms, the narrow ones 50 ohms. The impedance and the
+* speed of both depend on the frequency, as in the formulas of Kirschning and
+* Jansen, and the metal and the substrate take some power.
+*
+* Expected at 5 GHz: S21 and S31 are -3.07 dB, S11 and S41 below -45 dB.
+*
+* Try: ohmic run examples/microstrip_coupler.cir
+*      ohmic run examples/microstrip_coupler.cir -o coupler.s4p
+
+V1 p1 0 portnum 1 z0 50
+V2 p2 0 portnum 2 z0 50
+V3 p3 0 portnum 3 z0 50
+V4 p4 0 portnum 4 z0 50
+
+* First the ports that carry the current, then the same nodes once more, where
+* the model measures the voltage.
+A1 %hd(p1 0) %hd(p2 0) %vd(p1 0) %vd(p2 0) wide
+A2 %hd(p4 0) %hd(p3 0) %vd(p4 0) %vd(p3 0) wide
+A3 %hd(p1 0) %hd(p4 0) %vd(p1 0) %vd(p4 0) narrow
+A4 %hd(p2 0) %hd(p3 0) %vd(p2 0) %vd(p3 0) narrow
+
+.model wide   mlin(w=1.155m l=5.622m h=0.635m er=9.8 t=10u rho=0.022u tand=2e-4)
+.model narrow mlin(w=0.605m l=5.827m h=0.635m er=9.8 t=10u rho=0.022u tand=2e-4)
+
+.sp lin 201 3g 7g
+.meas sp through   find db(s_2_1) at=5g
+.meas sp coupled   find db(s_3_1) at=5g
+.meas sp isolation find db(s_4_1) at=5g
+.meas sp match     find db(s_1_1) at=5g
+.end

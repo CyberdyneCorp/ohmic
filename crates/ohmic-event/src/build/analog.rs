@@ -1,5 +1,6 @@
 //! From `A` elements to analog devices.
 
+use std::f64::consts::FRAC_PI_2;
 use std::sync::Arc;
 
 use ohmic_base::{DriveSlot, SimResult, Unknown};
@@ -16,6 +17,7 @@ use crate::law::dynamic::{
     DelayTime, Differentiator, Integrator, Oscillator, Shape, Store, Tap, Tuning, Winding,
 };
 use crate::law::memory::{Earlier, Hysteresis, Slew};
+use crate::law::polynomial::Polynomial;
 use crate::law::supply::{LimitedAmplifier, Transconductor};
 use crate::law::switch::Switch;
 use crate::law::variable::{Memristor, Potentiometer};
@@ -25,6 +27,7 @@ use crate::noise::Noise;
 use crate::params::{Reader, device_error};
 use crate::smooth::{Corners, Curve};
 use crate::timer::{Clock, Line, Margin, Phase, Pulse, PulseShape, Square, Steps, Timer};
+use crate::timer::{Schedule, Strike, Strikes};
 use crate::transfer::{self, Transfer};
 
 const NOWHERE: Sense = Sense { plus: Unknown::GROUND, minus: Unknown::GROUND };
@@ -49,6 +52,8 @@ impl Builder<'_> {
             "delay" => self.delay(instance, reader),
             "sine" | "triangle" | "square" => self.oscillator(instance, reader),
             "oneshot" => self.pulse(instance, reader),
+            "seegen" => self.strikes(instance, reader),
+            "msopen" => self.open_end(instance, reader),
             "cmeter" | "lmeter" => self.meter(instance, reader),
             "capacitoric" | "capacitor" => self.store(instance, reader, false),
             "inductoric" | "inductor" => self.store(instance, reader, true),
@@ -435,6 +440,41 @@ impl Builder<'_> {
         Ok(())
     }
 
+    /// `seegen`.
+    fn strikes(&mut self, instance: &CodeInstance, reader: &mut Reader<'_>) -> SimResult<()> {
+        let strike = strike(reader)?;
+        let outputs = instance.ports[2].len();
+        let (first, period, is_together) = starts(reader, &strike, outputs)?;
+        let mut control = self.input_at(instance, 0)?;
+        let threshold = reader.number("ctrlthres", 0.5)?;
+        if is_together && control.take().is_some() {
+            reader.warn("pulses with `scaling` and `scdelay` do not wait for the port `ctrl`");
+        }
+        let schedule =
+            Schedule { first, period, control: control.map(|control| (control, threshold)) };
+        let mut slots = Vec::with_capacity(outputs + 1);
+        for (index, output) in instance.ports[2].iter().enumerate() {
+            let name = format!("{}#{index}", instance.name);
+            slots.push(self.driven(name, output)?);
+        }
+        if let Some(monitor) = instance.ports[1].first() {
+            slots.push(self.driven(instance.name.clone(), monitor)?);
+        }
+        // Pulses at the same time cannot share the monitor, which shows the last.
+        let watched = if is_together { outputs - 1..outputs } else { 0..outputs };
+        self.timers.push(Timer::Strikes(Strikes::new(strike, schedule, slots, watched)));
+        Ok(())
+    }
+
+    /// An output called `name` whose value a timer sets, from zero on.
+    fn driven(&mut self, name: String, output: &Connection) -> SimResult<DriveSlot> {
+        let slot = self.drive(0.0);
+        let terminal = self.terminal(&name, output)?;
+        let law = analog::Law::Drive(slot);
+        self.blocks.push(Block::new(self.layout, name, law, Vec::new(), terminal));
+        Ok(slot)
+    }
+
     fn delay(&mut self, instance: &CodeInstance, reader: &mut Reader<'_>) -> SimResult<()> {
         let has_control = !instance.ports[2].is_empty();
         reader.ignore(&["buffer_size"]);
@@ -502,6 +542,64 @@ impl Builder<'_> {
     }
 }
 
+/// The charge in coulombs that a particle leaves on each metre of its way in silicon
+/// for each MeV cm² / mg: 1.035e-2 pC per micrometre.
+const CHARGE_BY_TRANSFER: f64 = 1.035e-8;
+/// Pulses in turn must be this many times their rise and fall time apart.
+const LEAST_PERIOD: f64 = 5.0;
+
+/// The pulses of `seegen`, by their current or by the particle that makes them.
+fn strike(reader: &mut Reader<'_>) -> SimResult<Strike> {
+    let (rise, fall) = (reader.positive("trise", 20e-12)?, reader.positive("tfall", 500e-12)?);
+    if rise == fall {
+        return reader.error("`trise` and `tfall` must differ");
+    }
+    let transfer = reader.number("let", 10.0)?;
+    let depth = reader.number("cdepth", 1.0)?;
+    let angle = reader.number("angle", 0.0)?;
+    if !(0.0..FRAC_PI_2).contains(&angle) {
+        return reader.error(format!(
+            "`angle` is {angle}, but it is in radians and at least 0 and less than 1.57"
+        ));
+    }
+    let charge = transfer * CHARGE_BY_TRANSFER * depth * 1e-6 / angle.cos();
+    let given = reader.number("inull", 0.0)?;
+    let current = if given == 0.0 { charge / (fall - rise) } else { given };
+    Ok(Strike { current, rise, fall })
+}
+
+/// The first pulse at each output of `seegen` with its share of the current, the
+/// period, and whether all outputs take part in one event.
+type Starts = (Vec<(f64, f64)>, Option<f64>, bool);
+
+fn starts(reader: &mut Reader<'_>, strike: &Strike, outputs: usize) -> SimResult<Starts> {
+    let delay = reader.number("tdelay", 0.0)?;
+    let period = reader.number("tperiod", 0.0)?;
+    let is_limited = reader.flag_or("perlim", true)?;
+    let has_both = reader.is_given("scaling") && reader.is_given("scdelay");
+    let shares = reader.each("scaling", outputs, 1.0)?;
+    let delays = reader.each("scdelay", outputs, 0.0)?;
+    if has_both {
+        let sum: f64 = shares.iter().sum();
+        if !shares.iter().all(|share| (0.0..=1.0).contains(share)) || sum == 0.0 {
+            return reader.error("the values of `scaling` lie between 0 and 1, and not all are 0");
+        }
+        let first = delays.iter().zip(shares).map(|(own, share)| (delay + own, share / sum));
+        return Ok((first.collect(), None, true));
+    }
+    if reader.is_given("scaling") || reader.is_given("scdelay") {
+        reader.warn("`scaling` and `scdelay` have an effect only together");
+    }
+    let least = LEAST_PERIOD * (strike.rise + strike.fall);
+    if period < least {
+        return reader.error(format!(
+            "`tperiod` is {period}, but it must be at least 5 times the sum of `trise` and `tfall`"
+        ));
+    }
+    let first = (0..outputs).map(|index| (delay + index as f64 * period, 1.0)).collect();
+    Ok((first, (!is_limited).then_some(outputs as f64 * period), false))
+}
+
 /// `out_low` and `out_high`.
 fn levels(reader: &mut Reader<'_>, usual_low: f64) -> SimResult<(f64, f64)> {
     let (low, high) = (reader.number("out_low", usual_low)?, reader.number("out_high", 1.0)?);
@@ -532,6 +630,7 @@ fn law(instance: &CodeInstance, reader: &mut Reader<'_>) -> SimResult<Arc<dyn La
         }
         "divide" => Arc::new(Quotient::read(reader)?),
         "climit" => Arc::new(Between::read(reader)?),
+        "spice2poly" => Arc::new(Polynomial::read(reader, instance.ports[0].len())?),
         "pwl" => Arc::new(Table::read(reader)?),
         "hyst" => Arc::new(Hysteresis::read(reader)?),
         "slew" => Arc::new(Slew::read(reader)?),

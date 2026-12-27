@@ -6,8 +6,9 @@ use ohmic_device::{EventSide, LevelChange, Remark, Restless};
 use crate::bridge::{Adc, Dac, Ramp};
 use crate::clock::Clock;
 use crate::converter::Converter;
-use crate::kernel::{Kernel, SIMULTANEOUS};
+use crate::kernel::{Kernel, SIMULTANEOUS, later};
 use crate::model::{Post, When};
+use crate::params::SHORTEST;
 use crate::reals::Reals;
 
 /// How a digital node shows in the analog equations.
@@ -86,12 +87,20 @@ impl Digital {
         }
         let mut disturbed = false;
         for (index, dac) in self.dacs.iter_mut().enumerate() {
-            let is_affected =
-                dac.inputs.iter().any(|(node, _)| self.kernel.changed().contains(node));
-            let old = dac.ramp;
-            if is_affected && dac.follow(time, |node| self.kernel.state(node)) {
+            // Drivers that change below its own one do not change the node.
+            let is_affected = dac.own.is_some()
+                || dac.inputs.iter().any(|(node, _)| self.kernel.changed().contains(node));
+            let (old, own) = (dac.ramp, dac.own);
+            if is_affected && dac.follow(time, |node| self.kernel.heard(node, own)) {
                 self.undo.push((index, old));
                 disturbed = true;
+            }
+        }
+        for adc in &self.adcs {
+            if adc.gate.is_some_and(|(node, _)| self.kernel.changed().contains(&node)) {
+                let state = adc.gated(adc.state(adc.held.level), &self.kernel);
+                let when = When::At(later(time, SHORTEST));
+                self.kernel.post(adc.driver, time, &Post { output: 0, state, when });
             }
         }
         let is_start = time <= self.time + self.spacing;
@@ -141,7 +150,8 @@ impl EventSide for Digital {
         for adc in &mut self.adcs {
             adc.value = adc.input.read(x);
             adc.held = adc.scale.classify(adc.value, adc.held);
-            self.kernel.force(adc.driver, adc.state(adc.held.level));
+            let state = adc.gated(adc.state(adc.held.level), &self.kernel);
+            self.kernel.force(adc.driver, state);
         }
         for clock in &mut self.clocks {
             self.kernel.force(clock.driver, clock.rest(x));
@@ -152,7 +162,8 @@ impl EventSide for Digital {
         self.show_levels();
         self.reals.write(0.0, &mut self.drives);
         for dac in &mut self.dacs {
-            dac.rest(|node| self.kernel.state(node));
+            let own = dac.own;
+            dac.rest(|node| self.kernel.heard(node, own));
             self.drives[dac.slot.index()] = dac.ramp.value(0.0);
         }
         self.undo.clear();
@@ -254,7 +265,8 @@ impl EventSide for Digital {
             for crossing in adc.crossings(self.time, time, value) {
                 // A step that could not be cut any shorter may end too late.
                 let at = (crossing.time + crossing.delay).max(time);
-                let post = Post { output: 0, state: crossing.state, when: When::At(at) };
+                let state = adc.gated(crossing.state, &self.kernel);
+                let post = Post { output: 0, state, when: When::At(at) };
                 self.kernel.post(adc.driver, time, &post);
             }
             adc.held = adc.scale.classify(value, adc.held);
@@ -312,9 +324,9 @@ impl EventSide for Digital {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bridge::{Curve, Scale, Sense, Slope, Thresholds};
+    use crate::bridge::{Curve, Force, Scale, Sense, Slope, Thresholds};
     use crate::kernel::Input;
-    use crate::logic::{Level, State};
+    use crate::logic::{Level, State, Strength};
     use crate::model::{Function, Gate, Model};
     use crate::ranges::Held;
     use crate::timing::Timing;
@@ -340,7 +352,8 @@ mod tests {
             driver,
             scale: Scale::Thresholds(Thresholds { low: 0.5, high: 0.5 }),
             timing: Timing::same(1.0, false),
-            drive: None,
+            force: Force::Even(Strength::Strong),
+            gate: None,
             value: 0.0,
             held: Held::at(Level::Zero),
         });
@@ -361,6 +374,7 @@ mod tests {
                 fall: 2.0,
             }),
             ramp: Ramp::constant(0.0),
+            own: None,
         });
         side
     }

@@ -8,7 +8,7 @@ use crate::smooth::Curve;
 
 /// The shortest delay between a cause and its effect, in seconds. With it the
 /// time of the cause is found closely enough.
-const SHORTEST: f64 = 1e-12;
+pub(super) const SHORTEST: f64 = 1e-12;
 /// Where a `clear` takes effect, as a share of the fall time.
 const CLEAR_SHARE: f64 = 1e-3;
 
@@ -52,7 +52,7 @@ pub(crate) struct Pulse {
 }
 
 /// When a line from `from` to `to` passes `threshold`, as a share of the way.
-fn crossing(from: f64, to: f64, threshold: f64, falling: bool) -> Option<f64> {
+pub(super) fn crossing(from: f64, to: f64, threshold: f64, falling: bool) -> Option<f64> {
     let is_past = |value: f64| if falling { value <= threshold } else { value >= threshold };
     (is_past(to) && !is_past(from)).then_some((threshold - from) / (to - from))
 }

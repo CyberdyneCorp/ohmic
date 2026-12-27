@@ -14,6 +14,7 @@
 //!   Where that is not exact, `scatter` tells how good it is, and `exact` has the
 //!   equations for small signals.
 //!   `lumps` has the shared losses that grow with the frequency.
+//! - `guide` has lines whose impedance and delay follow the frequency.
 //! - `wiring` connects all of this with the unknowns of the circuit, and `device`
 //!   puts the numbers into its equations.
 
@@ -22,6 +23,7 @@ mod cards;
 mod device;
 mod exact;
 mod growth;
+mod guide;
 mod inversion;
 mod kernel;
 mod law;
@@ -44,6 +46,7 @@ use ohmic_device::{Layout, ModelCard, Options};
 pub(crate) use device::Line;
 use device::Thread;
 use exact::Exact;
+pub(crate) use guide::{Guide, Mode, Wave, guided};
 use law::Telegraph;
 use lumps::{Kind, Link, Lumps};
 pub(crate) use memory::Memory;

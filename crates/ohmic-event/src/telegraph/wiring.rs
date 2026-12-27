@@ -4,6 +4,8 @@
 //! sections there are the voltages of the modes, and their currents to both
 //! sides.
 
+use std::f64::consts::FRAC_1_SQRT_2;
+
 use ohmic_base::{MatrixSlot, Unknown};
 use ohmic_device::Layout;
 
@@ -99,6 +101,42 @@ pub(super) fn single(
     });
     let [i1, i2] = rows.map(|branch| Probe(vec![(branch, 1.0)]));
     wiring.strands.push(Strand { rows, probes: [v1, v2, i1, i2], drops: [0; 2] });
+    wiring
+}
+
+/// Puts two equal conductors between four pairs of nodes: the first conductor at
+/// the near and the far end, then the second one at both. The first strand is the
+/// even mode, the second the odd one.
+pub(super) fn pair(layout: &mut dyn Layout, name: &str, nodes: [[Unknown; 2]; 4]) -> Wiring {
+    let mut wiring = Wiring::default();
+    // The code models count their ports around the line.
+    let ends = nodes.into_iter().zip(["i1", "i2", "i4", "i3"]).map(|(pair, label)| {
+        let branch = layout.branch(&format!("{name}#{label}"));
+        wiring.lead(layout, branch, pair, 1.0);
+        (pair, branch)
+    });
+    let ends: Vec<_> = ends.collect();
+    let [near, far, second_near, second_far] = [ends[0], ends[1], ends[2], ends[3]];
+    for sign in [1.0, -1.0] {
+        let share = FRAC_1_SQRT_2;
+        let voltage = |[a, b]: [[Unknown; 2]; 2]| {
+            let other = sign * share;
+            Probe(vec![(a[0], share), (a[1], -share), (b[0], other), (b[1], -other)])
+        };
+        let current = |[a, b]: [Unknown; 2]| Probe(vec![(a, share), (b, sign * share)]);
+        // Each mode has the equations of one conductor.
+        let rows = if sign > 0.0 { [near.1, far.1] } else { [second_near.1, second_far.1] };
+        wiring.strands.push(Strand {
+            rows,
+            probes: [
+                voltage([near.0, second_near.0]),
+                voltage([far.0, second_far.0]),
+                current([near.1, second_near.1]),
+                current([far.1, second_far.1]),
+            ],
+            drops: [0; 2],
+        });
+    }
     wiring
 }
 
