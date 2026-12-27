@@ -16,7 +16,7 @@ use crate::messages::Diagnostic;
 use crate::request::sweeps_of;
 use crate::results::{Origin, Result};
 use crate::task::{self, Meter};
-use crate::values::{Target, items, named, point};
+use crate::values::{items, named, point};
 
 /// Analyses that use several threads even at a single point.
 const PARALLEL: [&str; 4] = ["pss", "hb", "pnoise", "loadpull"];
