@@ -397,16 +397,36 @@ impl Parser {
 
     /// `connect a, b resolveto c;` after its first name.
     fn resolution(&mut self, first: Word) -> Checked<Resolve> {
+        let is_continuous = self.known_discipline(&first)?;
         let mut disciplines = vec![first.text];
         // The manual has the commas in its syntax, but not in its examples.
         while !self.accept_word("resolveto") {
             self.accept(",");
-            disciplines.push(self.name()?.text);
+            disciplines.push(self.discipline_like(is_continuous)?);
         }
         let is_excluded = self.accept_word("exclude");
-        let to = if is_excluded { None } else { Some(self.name()?.text) };
+        let to = if is_excluded { None } else { Some(self.discipline_like(is_continuous)?) };
         self.expect(";")?;
         Ok(Resolve { disciplines, to })
+    }
+
+    /// The name of a discipline of the same domain as the others in a rule.
+    fn discipline_like(&mut self, is_continuous: bool) -> Checked<Arc<str>> {
+        let name = self.name()?;
+        if self.known_discipline(&name)? != is_continuous {
+            let message = "`resolveto` takes disciplines that are all continuous or all discrete";
+            return Err(Problem::error(code::WRONG_TYPE, name.place, message).into());
+        }
+        Ok(name.text)
+    }
+
+    /// Whether the discipline with this name is continuous.
+    fn known_discipline(&self, name: &Word) -> Checked<bool> {
+        let known = self.known.as_ref().and_then(|known| known.disciplines.get(&name.text));
+        known.copied().ok_or_else(|| {
+            let message = format!("there is no discipline `{}`", name.text);
+            Problem::error(code::UNKNOWN_NAME, name.place, message).into()
+        })
     }
 
     /// `connect module merged #(.p(1)) input a, output b;` after the name of the module.

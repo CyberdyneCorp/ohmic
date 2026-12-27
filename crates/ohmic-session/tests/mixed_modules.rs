@@ -260,6 +260,26 @@ fn rules_that_do_not_fit() {
     assert_eq!(problems(&missing), ["there is no `connectmodule a3d` own.vams:22:13"]);
 }
 
+/// Rules are checked even if no place needs them.
+#[test]
+fn rules_that_are_wrong_and_not_in_use() {
+    let rules =
+        |line: &str| rules().replace("endconnectrules", &format!("{line}\nendconnectrules"));
+    let cases = [
+        ("connect a3d;", "there is no `connectmodule a3d`"),
+        ("connect electrical, foo resolveto electrical;", "there is no discipline `foo`"),
+        (
+            "connect electrical, logic resolveto electrical;",
+            "`resolveto` takes disciplines that are all continuous or all discrete",
+        ),
+    ];
+    for (line, expected) in cases {
+        let deck = "t\n.hdl own.vams\nN1 in o1 o0 k m\n.op\n.end\n";
+        let found = problems_of(&load(&rules(line), deck.to_owned()).1);
+        assert!(found.len() == 1 && found[0].starts_with(expected), "{line}: {found:?}");
+    }
+}
+
 /// A rule for ports in both directions, one with other disciplines than its module, and one that
 /// chooses the discipline of a net.
 #[test]
@@ -343,6 +363,14 @@ fn wrong_modules_have_messages_with_a_place() {
             "reg [3:0] c; analog I(a) <+ 2'b0x;",
             "bits that are `x` or `z` can only be compared with `===` or `!==` here own.vams:4:29",
         ),
+        (
+            "reg [3:0] c; analog I(a) <+ 1 + c === 3;",
+            "an operand of `===` or `!==` that is calculated needs parentheses here own.vams:4:33",
+        ),
+        (
+            "reg c; analog I(a) <+ !c === 1;",
+            "an operand of `===` or `!==` that is calculated needs parentheses here own.vams:4:24",
+        ),
         ("other o(a);", "there is no module `other` in this file own.vams:4:1"),
         (
             "electrical [1:0] v; analog I(v) <+ 1;",
@@ -379,6 +407,43 @@ fn unknown_bits_and_endless_changes_end_the_simulation() {
         assign d = ~(V(a) > 1.0); analog V(a) <+ d ? 2 : 0; endmodule";
     let found = failure(restless, ".hdl own.vams\nR1 a 0 1k\nN1 a d m\n.op");
     assert!(found.contains("no operating point was found"), "{found}");
+}
+
+/// Only the element that is read has to be known.
+#[test]
+fn elements_with_an_analog_index() {
+    let own = |index: u32| {
+        format!(
+            "module m(a, d); inout a; output d; electrical a; reg d; reg [7:0] list [0:3];\n\
+             integer k; initial begin d = 0; list[1] = 5; end\n\
+             analog begin k = {index}; V(a) <+ list[k]; end endmodule"
+        )
+    };
+    let deck = ".hdl own.vams\nRa a 0 1k\nN1 a d m\n.op";
+    assert_close(last(&run(&own(1), deck), "v(a)"), 5.0, 1e-9);
+    assert!(failure(&own(2), deck).contains("`list` has bits here that are `x` or `z`"));
+}
+
+#[test]
+fn a_name_with_signs_is_not_a_calculation() {
+    let own = "module m(a, b); inout a, b; electrical a, b; reg d, \\~d ;\n\
+        initial begin d = 0; \\~d = 0; end\n\
+        analog begin V(a) <+ ~d; V(b) <+ \\~d ; end endmodule";
+    let outcome = run(own, ".hdl own.vams\nRa a 0 1k\nRb b 0 1k\nN1 a b m\n.op");
+    assert_eq!(["v(a)", "v(b)"].map(|name| last(&outcome, name)), [1.0, 0.0]);
+}
+
+/// Ports of different disciplines on one digital net are two nodes, each with its own bridge.
+#[test]
+fn a_digital_net_drives_ports_of_two_disciplines() {
+    let own = "module e(p); input p; electrical p; analog I(p) <+ V(p) / 50; endmodule\n\
+        module h(p); input p; thermal p; analog Pwr(p) <+ Temp(p) / 150; endmodule\n\
+        module m(a, d); inout a; output d; electrical a; reg d; wire w; assign w = 1;\n\
+        initial d = 0; e e1(w); h h1(w); analog I(a) <+ V(a) / 1k; endmodule";
+    let outcome = run(own, ".hdl own.vams\nVa a 0 1\nN1 a d m\n.op");
+    // 5 V behind 50 ohms, loaded with 50 and with 150 ohms.
+    assert_close(last(&outcome, "v(n1#e1.p)"), 2.5, 1e-6);
+    assert_close(last(&outcome, "v(n1#h1.p)"), 3.75, 1e-6);
 }
 
 #[test]
@@ -429,9 +494,27 @@ fn small_signal_analyses_take_the_analog_half() {
     // At 1 mHz the capacitor does nothing. The curvature gives g v^2 / (2 * 5^0.5 mS).
     let distortion = run(".disto lin 1 1m 1m");
     assert_close(column(&distortion.tables[0], "v(a)")[0].abs(), small.powi(3) / 2.0, 1e-6);
+    // Behind 50 ohms: 50 ohms times the conductance are sqrt(1.2) - 1.
+    let port = ".hdl own.vams\nV1 a 0 1 portnum 1 z0 50\nN1 a d m\n.sp lin 1 1m 1m";
+    let reflected = self::run(own, port);
+    let root = 1.2_f64.sqrt();
+    assert_close(column(&reflected.tables[0], "s_1_1")[0], (2.0 - root) / root, 1e-6);
     let poles = run(".pz b 0 a 0 vol pol");
     let pole = column(&poles.tables[0], "pole(1)")[0];
     assert!((pole / -(5_f64.sqrt() * 1e6) - 1.0).abs() < 1e-6, "{pole}");
+}
+
+/// The noise of 1 kilohm from analog code behind another one: 4 k T times 500 ohms.
+#[test]
+fn noise_comes_from_the_analog_half() {
+    let own = "module m(a, d); inout a; output d; electrical a; reg d; initial d = V(a) > 0.2;\n\
+        analog if (d) I(a) <+ V(a) / 1k + white_noise(4 * 1.380649e-23 * $temperature / 1k);\n\
+        endmodule";
+    let deck = ".hdl own.vams\nVa b 0 1 ac 1\nR1 a b 1k\nN1 a d m\n.noise v(a) Va lin 1 1k 1k";
+    let outcome = run(own, deck);
+    let density = (4.0 * 1.380649e-23 * 300.15 * 500.0_f64).sqrt();
+    let found = column(&outcome.tables[0], "onoise_spectrum")[0];
+    assert!((found / density - 1.0).abs() < 1e-5, "{found:e} is not {density:e}");
 }
 
 #[test]

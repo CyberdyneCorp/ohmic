@@ -611,6 +611,11 @@ impl<'a> Elaborator<'a> {
             let what = "an operation on bits with values of both halves";
             return Err(Problem::unsupported(text.tokens[at].place, what).into());
         }
+        let before = at.checked_sub(1).and_then(|at| text.sign(at));
+        if is_compared && (before.is_some_and(binds) || text.sign(end).is_some_and(calculates)) {
+            let message = "an operand of `===` or `!==` that is calculated needs parentheses here";
+            return Err(Problem::error(code::SYNTAX, text.tokens[at].place, message).into());
+        }
         let flat = self.told(scope, tokens)?;
         out.push(Token { kind: Kind::Word(flat), place: text.tokens[at].place });
         Ok(Some(end))
@@ -762,6 +767,18 @@ fn with_value(tokens: &[Token], name: &Arc<str>, value: i64) -> Vec<Token> {
         }
     }
     out
+}
+
+/// Whether an operator comes before a comparison that follows it.
+fn calculates(sign: &str) -> bool {
+    let shifts = ["<<", ">>", "<<<", ">>>"];
+    matches!(sign, "+" | "-" | "*" | "/" | "%" | "**" | "<" | "<=" | ">" | ">=")
+        || shifts.contains(&sign)
+}
+
+/// Whether an operator takes the operand after it before a comparison does.
+fn binds(sign: &str) -> bool {
+    calculates(sign) || matches!(sign, "!" | "~" | "==" | "!=" | "===" | "!==")
 }
 
 fn ends_operand(kind: &Kind) -> bool {

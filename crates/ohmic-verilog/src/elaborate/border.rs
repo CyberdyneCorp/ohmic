@@ -22,7 +22,9 @@ fn text_of(tokens: &[Token]) -> String {
     let mut text = String::new();
     for token in tokens {
         match &token.kind {
-            Kind::Word(word) | Kind::Escaped(word) | Kind::System(word) => {
+            // `\~d ` is a name, and `~d` a calculation.
+            Kind::Escaped(word) => text.push_str(&format!("\\{word} ")),
+            Kind::Word(word) | Kind::System(word) => {
                 if text.ends_with(|last: char| last.is_alphanumeric() || last == '_') {
                     text.push(' ');
                 }

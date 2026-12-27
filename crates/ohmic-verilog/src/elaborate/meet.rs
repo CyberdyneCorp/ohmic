@@ -131,6 +131,11 @@ impl<'a> Elaborator<'a> {
 
     /// Joins the halves at all places where they meet.
     pub(super) fn join_halves(&mut self) {
+        // A rule that no place needs has to be right as well.
+        for rule in self.around.connects {
+            let result = self.shape_of(rule).map(drop);
+            self.check(result);
+        }
         let mut shared = Shared::new();
         let mut done = 0;
         // A connect module can have places of this kind inside.
@@ -144,11 +149,12 @@ impl<'a> Elaborator<'a> {
     }
 
     fn join(&mut self, meetings: Vec<Meeting>, shared: &mut Shared) -> Checked<()> {
-        let mut groups: BTreeMap<(SignalId, u32, u32), Vec<Meeting>> = BTreeMap::new();
+        let mut groups: BTreeMap<(SignalId, u32, u32, Arc<str>), Vec<Meeting>> = BTreeMap::new();
         let mut rest = Vec::new();
         for meeting in meetings {
             if meeting.is_analog_port {
-                let key = (meeting.view.signal, meeting.view.start, meeting.view.width());
+                let Meeting { view, discipline, .. } = &meeting;
+                let key = (view.signal, view.start, view.width(), discipline.clone());
                 groups.entry(key).or_default().push(meeting);
             } else {
                 rest.push(meeting);
@@ -167,7 +173,7 @@ impl<'a> Elaborator<'a> {
         Ok(())
     }
 
-    /// Analog ports on one digital net share a node, unless a rule splits them.
+    /// Analog ports of one discipline on one digital net share a node, unless a rule splits them.
     fn join_analog_ports(&mut self, group: Vec<Meeting>) -> Checked<()> {
         let is_driven = |this: &Self, view: &View| {
             view.role != Role::Net

@@ -138,7 +138,9 @@ impl Tracer<'_> {
     }
 
     fn variable(&mut self, target: Target, place: Place) -> Checked<Cell> {
-        self.check_known(target.variable, place);
+        if let Some(number) = self.outside_number(target, place)? {
+            return Ok(number);
+        }
         let (start, elements) = self.cells_of(target);
         let value_type = self.module.variables[target.variable.index()].value_type;
         let (Some(item), Some(elements)) = (target.item, elements) else {

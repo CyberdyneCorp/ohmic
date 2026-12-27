@@ -101,13 +101,18 @@ A variable that both halves assign is an error, which names it at both places. R
 | `$abstime`, `$temperature`, `$vt` | `$realtime` |
 
 Bits that are `x` or `z` have no analog value. An analog statement that reads one ends the analysis with an error. `d === 1'bx` and
-`d !== 1'b1` are always allowed, so a statement can ask first.
+`d !== 1'b1` are always allowed, so a statement can ask first. An operand of `===` that is calculated needs parentheses there: `(a + b) === 3`.
+
+The digital half works out `~b`, `|b` and `{a, b}` for analog code, with the width of the operands. So `~b` with four bits lies between 0
+and 15, also where digital code would widen `b` to an integer first.
 
 What analog code sets is 0 before the first operating point. `always @(x)` therefore runs at time 0 if `x` has another value there.
 
 ## Time
 
 - An `always @(cross(...))` runs at the time of the crossing, as exactly as [in Verilog-A](verilog-a.md#events-and-waveforms).
+- A probe without such an event has the value of the last point that was calculated. `assign d = V(a) > 1` and `wait (V(a) > 1)` therefore notice
+  a crossing at the next point after it, up to one time step late. Use `cross` or `above` where the time matters.
 - Digital changes reach the analog half at a corner of the solution. A jump takes the shortest time step; `transition` gives it a slope.
 - `$abstime` is the time of the point. Digital code runs in ticks of `` `timescale ``, so `$realtime` there is the last tick before it. A fine
   precision keeps the two close.
@@ -183,7 +188,7 @@ These are errors with the place, besides what [Verilog-A](verilog-a.md) and [dig
 - `paramset`, `aliasparam` and parameters that are strings, in files with digital parts.
 - Names inside other modules, such as `x1.gain`, and the flow through a port, `I(<p>)`, of an instance inside.
 - A digital function in analog code; write `analog function`. A digital array with several analog indices, and `&`, `|`, `^` and `~` that mix values of both halves.
-- `$port_connected`.
+- `$port_connected`, and the events `absdelta`, and `initial_step` and `final_step` in digital code.
 - Braces around analog and digital nets together at a port, and vectors as ports of a `connectmodule`.
 - A second `connectrules` in a file, and what looks at drivers, such as `driver_update` and `$driver_count`.
 
