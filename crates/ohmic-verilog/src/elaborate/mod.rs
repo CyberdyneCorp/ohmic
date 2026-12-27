@@ -5,11 +5,13 @@
 //! - `module` goes through the items of a module and places the modules inside it.
 //! - `drive` has what drives nets: assignments, gates and pins.
 //! - `expression`, `constant` and `location` turn expressions into nodes of the design.
-//! - `statement`, `routine` and `system` turn procedures into steps.
+//! - `statement`, `routine` and `system` turn procedures into steps, and `dump` finds the signals
+//!   of `$dumpvars`.
 
 mod constant;
 mod declare;
 mod drive;
+mod dump;
 mod expression;
 mod location;
 mod module;
@@ -78,12 +80,15 @@ pub(crate) fn elaborate(
         blocks: Vec::new(),
         routine: None,
         locals: Vec::new(),
+        dumps: Vec::new(),
     };
     elaborator.design.precision = elaborator.exponent;
     elaborator.top(module, parameters);
     let is_error = |problem: &Problem| problem.severity == Severity::Error;
     if !elaborator.problems.iter().any(is_error) {
         elaborator.finish_nets();
+        let result = elaborator.finish_dumps();
+        elaborator.check(result);
     }
     if elaborator.problems.iter().any(is_error) {
         return Err(elaborator.problems);
@@ -128,6 +133,8 @@ struct Elaborator<'a> {
     routine: Option<Routine>,
     /// The signals that the present function has declared.
     locals: Vec<SignalId>,
+    /// What the tasks `$dumpvars` ask for, by their numbers.
+    dumps: Vec<dump::DumpRequest>,
 }
 
 impl Elaborator<'_> {

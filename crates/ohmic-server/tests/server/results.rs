@@ -146,3 +146,52 @@ fn signals_windows_and_reduction() {
     let lines = String::from_utf8(csv).unwrap().lines().count();
     assert!((3..=6).contains(&lines), "{lines}");
 }
+
+#[test]
+fn a_value_change_dump_has_the_buses_of_modules() {
+    let server = Running::new();
+    let module = "`timescale 1ns/1ps\nmodule count(input clk, output reg [1:0] q);\n\
+                  initial begin $dumpvars; q = 0; end\nalways @(posedge clk) q <= #1 q + 1;\nendmodule";
+    let netlist = "Counter\n.hdl count.v\nVc clk 0 pulse(0 5 5n 1p 1p 5n 10n)\nR1 q0 0 1k\n\
+                   N1 clk [q1 q0] count\n.tran 1n 40n\n.op\n.end\n";
+    let job = server.done(&json!({ "netlist": netlist, "files": { "count.v": module } }));
+    let warnings = server.get(&job).json()["warnings"].to_string();
+    assert!(
+        warnings.contains("`dump.vcd` is not written: no files are written here"),
+        "{warnings}"
+    );
+    let list = server.get(&format!("{job}/tables")).json();
+    let index = usize::from(list["tables"][0]["analysis"] != "tran");
+    assert_eq!(
+        list["tables"][index]["buses"][0],
+        json!({
+            "name": "n1.q",
+            "bits": ["v(q1)", "v(q0$dtoa)"],
+        })
+    );
+    let get = |query: &str| {
+        let reply = server.get(&format!("{job}/tables/{index}?{query}"));
+        (reply.status, String::from_utf8(reply.body).unwrap())
+    };
+    let (status, text) = get("format=vcd&signals=v(clk)&bus=both=clk,q1;c=q1,q0");
+    assert_eq!(status, 200, "{text}");
+    for line in ["$var wire 2 ! q [1:0] $end", " both [1:0] $end", " c [1:0] $end", " clk $end"] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+    let counts: Vec<&str> = text.lines().filter_map(|line| line.strip_suffix(" !")).collect();
+    assert_eq!(counts, ["b0", "b1", "b10", "b11", "b0"]);
+    assert!(!text.contains("i(vc)"));
+    assert!(get("format=vcd&signals=all").1.contains("i(vc)"));
+    for (query, part) in [
+        ("format=vcd&from=0", "do not work"),
+        ("format=vcd&bus=x[1:0]", "no nodes `x1`"),
+        ("format=vcd&signals=v(clk,q1)", "not one signal"),
+        ("format=csv&bus=q1,q0", "only with `format=vcd`"),
+    ] {
+        let (status, text) = get(query);
+        assert_eq!(status, 400, "{text}");
+        assert!(text.contains(part), "{text}");
+    }
+    let other = server.get(&format!("{job}/tables/{}?format=vcd", 1 - index));
+    assert_eq!(other.status, 400);
+}

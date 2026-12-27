@@ -5,7 +5,7 @@ import { csvOf } from "./export";
 import { mountScope } from "./index";
 import { type State, type ViewName } from "./model/state";
 import { resultOf, sceneFrom, seconds, wave } from "./testing";
-import { parseNumber } from "./ui/fields";
+import { parseNumber } from "./model/number";
 import { reading } from "./ui/tables";
 import { plotOf } from "./views";
 

@@ -6,12 +6,13 @@
 
 #![allow(clippy::print_stdout, reason = "this is what the program is for")]
 
+use std::io::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use ohmic_base::CancelToken;
-use ohmic_verilog::{Library, Limits, Machine, Notice};
+use ohmic_verilog::{FileText, Library, Limits, Machine, Notice};
 use ohmic_veriloga::{IncludedFile, Options, SourceFiles};
 
 /// Files beside the one that asks for them.
@@ -47,6 +48,14 @@ fn run(path: &str, module: Option<&str>) -> Result<(), String> {
         for notice in machine.take_notices() {
             match notice {
                 Notice::Text(text) => println!("{text}"),
+                Notice::Warning(text) => eprintln!("{text}"),
+                Notice::File(FileText { name, is_first, text }) => {
+                    let mut options = std::fs::OpenOptions::new();
+                    options.create(true).write(true).truncate(is_first).append(!is_first);
+                    let file = options.open(&*name);
+                    let written = file.and_then(|mut file| file.write_all(text.as_bytes()));
+                    written.map_err(|error| format!("{name}: {error}\n"))?;
+                }
                 Notice::Finish => is_over = true,
                 Notice::Fault(message, _) => return Err(format!("{message}\n")),
             }

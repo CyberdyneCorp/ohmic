@@ -3,7 +3,7 @@ use std::io::Cursor;
 use proptest::prelude::*;
 
 use super::*;
-use crate::{ResultSink, Table, TableInfo, Variable};
+use crate::{Openings, ResultSink, Table, TableInfo, Variable};
 
 /// `ngspice -b` with `set filetype=ascii` for a 1 kohm, 100 nF low-pass:
 /// `ac dec 1 10 100`, `write`, then `op`, `set appendwrite`, `write`.
@@ -56,7 +56,7 @@ fn table(analysis: &'static str, complex: bool, kinds: &[Quantity], rows: usize)
         .map(|c| (0..rows * width).map(|r| (r as f64 + 0.1) / (c as f64 + 3.0)).collect())
         .collect();
     let info = TableInfo { analysis, title: "t: x".into(), complex, variables };
-    Table { info, columns, complete: true }
+    Table { info, columns, complete: true, openings: Openings::default() }
 }
 
 fn feed(sink: &mut dyn ResultSink, table: &Table) {

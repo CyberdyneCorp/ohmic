@@ -125,7 +125,7 @@ impl Areas {
         let placed = dataset.wave.cursors.iter().any(Option::is_some);
         if placed && !dataset.listed && self.main.height >= READOUT_HEIGHT {
             // One row for the positions, then one for each trace.
-            let traces: usize = dataset.wave.panes.iter().map(|pane| pane.traces.len()).sum();
+            let traces = super::readout::lines(dataset).len();
             let height = (traces + 1).min(usize::from(self.main.height / 3)) as u16;
             self.main.height -= height;
             self.readout = Rect::new(self.main.x, self.main.bottom(), self.main.width, height);

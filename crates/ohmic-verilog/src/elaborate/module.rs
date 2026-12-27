@@ -123,6 +123,7 @@ impl<'a> Elaborator<'a> {
             signal: view.signal,
             start: 0,
             width: view.width(),
+            range: view.vector.map(|vector| (vector.left, vector.right)),
             inputs,
             is_output: port.direction != Direction::Input,
         });

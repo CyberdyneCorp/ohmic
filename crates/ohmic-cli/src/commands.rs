@@ -149,17 +149,21 @@ fn simulate(
     session.check_request(&points, &analyses)?;
     session.retain_needed(&mut points, &analyses)?;
     let chosen = session.chosen(&analyses)?;
-    let runs = |point: &Variation| {
-        let here = chosen.get(point.alteration.unwrap_or(0)).into_iter().flatten();
-        here.filter(|(place, spec)| spec.name() == "sp" && point.runs(*place)).count()
+    let count = |name: &str| -> usize {
+        let runs = |point: &Variation| {
+            let here = chosen.get(point.alteration.unwrap_or(0)).into_iter().flatten();
+            here.filter(|(place, spec)| spec.name() == name && point.runs(*place)).count()
+        };
+        points.iter().map(runs).sum()
     };
-    let scattering = points.iter().map(runs).sum();
-    output::check_touchstone(common, scattering)?;
+    output::check_touchstone(common, count("sp"))?;
+    output::check_vcd(console, common, session, count("tran"))?;
     if common.device == Some(Device::Gpu) {
         session.check_solver(&analyses)?;
     }
     let solver = device::open(common.device)?;
-    let progress = console.progress();
+    let sources = netlist.sources.iter().map(|source| source.path.clone());
+    let progress = console.progress(sources.chain(common.output.clone()).collect());
     let settings = BatchSettings {
         jobs: common.jobs,
         analyses: &analyses,
@@ -173,7 +177,7 @@ fn simulate(
         console,
         &netlist.sources,
         netlist.diagnostics.clone(),
-        &session.deck().saves,
+        session,
         sweep,
     )?;
     let finished = session.run_points(&points, &settings, |outcome| {
@@ -182,6 +186,7 @@ fn simulate(
     });
     progress.clear();
     finished?;
+    progress.finish()?;
     let head = vec![
         ("deck".to_owned(), Json::optional(Some(common.deck.display()))),
         ("title".to_owned(), session.deck().circuit.title.as_str().into()),

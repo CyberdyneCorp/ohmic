@@ -1,5 +1,6 @@
 /** Files of what is on the screen. */
 
+import { writeStates } from "./dsp/states";
 import type { Table } from "./model/curves";
 import type { Block, Plot, Trace } from "./views/plot";
 
@@ -29,8 +30,20 @@ function blocksOf(plot: Plot, table: Table): Block[] {
   return plot.kind === "image" ? [imageBlock(plot)] : curveBlocks(plot, table);
 }
 
-const cell = (value: number | undefined) =>
-  value === undefined || !Number.isFinite(value) ? "" : String(value);
+const cell = (value: number | string | undefined) =>
+  value === undefined || (typeof value === "number" && !Number.isFinite(value)) ? "" : String(value);
+
+/** The values of a bus at every point, in its radix. Of points at one time the last one has the change. */
+function busCells({ x, digital }: Trace): string[] {
+  const { states, radix } = digital!;
+  let [index, text] = [-1, ""];
+  return Array.from(x, (time, row) => {
+    let next = states.at(time);
+    if (x[row + 1] === time && next > 0 && states.times[next] === time) next--;
+    if (next !== index) [index, text] = [next, writeStates(states.value(next), radix)];
+    return text;
+  });
+}
 
 /** Axes with equal steps are the same when their ends are. */
 const isSame = (a: Float64Array, b: Float64Array) =>
@@ -69,7 +82,7 @@ function curveBlocks(plot: Extract<Plot, { kind: "lines" | "plane" }>, table: Ta
         .filter(({ trace }) => isSame(trace.x, x))
         .map(({ trace, title }) => ({
           name: named(several && title ? `${trace.name} ${title.toLowerCase()}` : trace.name, trace.unit),
-          values: trace.y,
+          values: trace.y.length === 0 && trace.digital ? busCells(trace) : trace.y,
         })),
     ]);
     return [{ step, columns }];

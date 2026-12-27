@@ -832,11 +832,12 @@
        "enum": [
         "json",
         "csv",
-        "raw"
+        "raw",
+        "vcd"
        ],
        "default": "json"
       },
-      "description": "`raw` is the binary format of ngspice."
+      "description": "`raw` is the binary format of ngspice. `vcd` is a value change dump of a transient analysis for waveform viewers, with every digital signal over the whole time. Then `signals` names the analog ones to add, and `from`, `to` and `points` are not allowed."
      },
      {
       "name": "signals",
@@ -870,6 +871,14 @@
        "minimum": 4
       },
       "description": "Most rows to send. The smallest and largest values stay visible."
+     },
+     {
+      "name": "bus",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Only for `vcd`: bits to show as one signal, the highest first, such as `d[7:0]` or `sum=c,s1,s0`, with semicolons between several. The vectors of Verilog modules are there anyway."
      }
     ],
     "responses": {
@@ -884,6 +893,12 @@
        "text/csv": {
         "schema": {
          "type": "string"
+        }
+       },
+       "text/plain": {
+        "schema": {
+         "type": "string",
+         "description": "A value change dump."
         }
        },
        "application/octet-stream": {
@@ -1468,6 +1483,29 @@
       "items": {
        "$ref": "#/components/schemas/Column"
       }
+     },
+     "buses": {
+      "type": "array",
+      "description": "The vectors at the pins of Verilog modules.",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "bits": {
+         "type": "array",
+         "description": "Columns, the highest bit first.",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "name",
+        "bits"
+       ]
+      }
      }
     },
     "required": [
@@ -1480,7 +1518,8 @@
      "rows",
      "complete",
      "running",
-     "columns"
+     "columns",
+     "buses"
     ]
    },
    "Table": {

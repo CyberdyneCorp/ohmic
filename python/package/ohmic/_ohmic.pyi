@@ -1,6 +1,6 @@
 """The compiled part of the package `ohmic`."""
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from os import PathLike
 from typing import Any, Literal, SupportsFloat, SupportsIndex, TypeAlias, final
 
@@ -232,6 +232,22 @@ class Table:
         """Return the names of the signals. The scale comes first."""
     def unit(self, signal: str) -> str:
         """Return the unit of a signal, such as 'V', or an empty text if it has none."""
+    @property
+    def buses(self) -> dict[str, list[str]]:
+        """The vectors at the pins of Verilog modules, such as 'n1.q', each with the names of its bits.
+        The highest bit comes first.
+        """
+    def write_vcd(
+        self, path: _Path, *, signals: Sequence[str] = ..., buses: Sequence[str] = ...
+    ) -> None:
+        """Write the digital signals of a transient analysis to a value change dump (VCD), which programs
+        such as GTKWave show.
+
+        Every change is at its own time, and the vectors of Verilog modules are vectors. signals names
+        analog ones to add, or 'all'. buses shows bits as one signal: 'd[7:0]', or 'sum=c,s1,s0' with
+        the highest bit first. Analog nodes count as 1 above the middle of their common range, or above
+        the voltage after '@', as in 'd[7:0]@1.2'.
+        """
     # Real or complex numbers, as the analysis has them.
     def __getitem__(self, signal: str, /) -> NDArray[Any]: ...
     def __contains__(self, signal: str, /) -> bool: ...

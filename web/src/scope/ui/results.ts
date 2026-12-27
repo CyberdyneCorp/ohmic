@@ -6,8 +6,9 @@ import { cut, valueAt } from "../dsp/crossings";
 import { type Measures, measure } from "../dsp/measure";
 import { levelOf, scaleUnit } from "../model/analysis";
 import type { Range } from "../model/axis";
-import { nameOf, type Scene } from "../model/scene";
-import type { LinesPlot, Plot, Trace } from "../views/plot";
+import { numberOf, writeStates } from "../dsp/states";
+import { nameOf, type Scene, withValues } from "../model/scene";
+import type { Digital, LinesPlot, Plot, Trace } from "../views/plot";
 import { loopOf } from "../views/response";
 import { isPull } from "../views/smith";
 import { mainSpectrum } from "../views/spectrum";
@@ -31,7 +32,11 @@ export function resultsOf(scene: Scene, plot: Plot | null): Results {
   }
   switch (scene.view) {
     case "time":
-      if (plot?.kind === "lines") tables.push(measurementTable(scene, plot, cursors ?? null));
+      if (plot?.kind === "lines") {
+        const range = rangeOf(plot, cursors ?? null);
+        if (withValues(scene).shown.length > 0) tables.push(measurementTable(scene, range, Boolean(cursors)));
+        tables.push(...changeTables(plot, range, Boolean(cursors)));
+      }
       break;
     case "spectrum":
       addSpectrum(scene, tables, remarks);
@@ -73,10 +78,37 @@ const ROWS: [text: string, of: (measures: Measures, unit: string) => string][] =
 ];
 
 /** Between the cursors when there are some, else of all that the screen shows. */
-function measurementTable(scene: Scene, { axis }: LinesPlot, cursors: Range | null): HTMLElement {
-  const [low, high] = cursors
-    ? [Math.min(...cursors), Math.max(...cursors)]
-    : [axis.low, axis.high];
+const rangeOf = ({ axis }: LinesPlot, cursors: Range | null): Range =>
+  cursors ? [Math.min(...cursors), Math.max(...cursors)] : [axis.low, axis.high];
+
+/** Rows of a table of changes. More would hide what follows below. */
+const MOST_CHANGES = 12;
+
+/** For each bus the values that it takes, one after the other. */
+function changeTables({ axis, panes }: LinesPlot, [low, high]: Range, isBetween: boolean): HTMLElement[] {
+  const buses = panes.flatMap(({ traces }) =>
+    traces.filter(({ digital }) => digital && digital.states.width > 1),
+  );
+  return buses.map(({ name, channel, digital }) => {
+    const { states, radix } = digital!;
+    const first = Math.max(0, states.at(low));
+    const last = states.at(high);
+    const count = Math.max(0, last - first + 1);
+    const rows = Array.from({ length: Math.min(count, MOST_CHANGES) }, (_, row) => [
+      reading(states.times[first + row]! - axis.origin, axis.unit),
+      writeStates(states.value(first + row), radix),
+    ]);
+    if (count > MOST_CHANGES) rows.push([`${count - MOST_CHANGES} more`, ""]);
+    return dataTable({
+      title: `Values of ${name} ${isBetween ? "between the cursors" : "on the screen"}`,
+      head: [{ text: "From" }, { text: "Value", channel }],
+      rows,
+    });
+  });
+}
+
+function measurementTable(full: Scene, [low, high]: Range, isBetween: boolean): HTMLElement {
+  const scene = withValues(full);
   const found = scene.shown.map((channel) => {
     const values = scene.curve.values(channel.source);
     if (!values) return null;
@@ -86,7 +118,7 @@ function measurementTable(scene: Scene, { axis }: LinesPlot, cursors: Range | nu
     return measures && { measures, unit: values.unit };
   });
   return dataTable({
-    title: cursors ? "Measured between the cursors" : "Measured on the screen",
+    title: isBetween ? "Measured between the cursors" : "Measured on the screen",
     head: [{ text: "" }, ...channelsOf(scene)],
     rows: ROWS.map(([text, of]) => [
       text,
@@ -104,7 +136,24 @@ export function chosenTraces({ panes }: LinesPlot): { trace: Trace; title: strin
   );
 }
 
-export const traceValue = ({ x, y }: Trace, at: number): number => valueAt(x, y, at);
+const traceValue = ({ x, y }: Trace, at: number): number => valueAt(x, y, at);
+
+/** What a trace has at a place, as a text. */
+export function traceReading(trace: Trace, at: number): string {
+  const { digital, unit, x } = trace;
+  if (!digital) return reading(traceValue(trace, at), unit);
+  const { states, radix } = digital;
+  const index = at <= (x[x.length - 1] ?? NaN) ? states.at(at) : -1;
+  return index < 0 ? "–" : writeStates(states.value(index), radix);
+}
+
+/** B − A of a digital trace, if both are numbers. */
+function step({ states, radix }: Digital, a: number, b: number): string {
+  const [first, second] = [states.at(a), states.at(b)].map((index) =>
+    index < 0 ? null : numberOf(states.value(index), radix === "signed"),
+  );
+  return typeof first === "bigint" && typeof second === "bigint" ? String(second - first).replace("-", "−") : "–";
+}
 
 function cursorTable(plot: LinesPlot, [a, b]: Range): HTMLElement {
   const { axis } = plot;
@@ -114,12 +163,17 @@ function cursorTable(plot: LinesPlot, [a, b]: Range): HTMLElement {
   if (axis.unit === "s") rows.push(["1 / Δt", "", "", reading(a === b ? null : 1 / Math.abs(b - a), "Hz")]);
   if (axis.log && a > 0) rows.push(["Decades", "", "", String(Number(Math.log10(b / a).toFixed(3)))]);
   for (const { trace, title } of chosenTraces(plot)) {
+    const name = [trace.name, title].filter(Boolean).join(" ");
+    const { unit, digital } = trace;
+    if (digital) {
+      rows.push([name, traceReading(trace, a), traceReading(trace, b), step(digital, a, b)]);
+      continue;
+    }
     const [first, second] = [traceValue(trace, a), traceValue(trace, b)];
-    const { unit } = trace;
     // A difference of levels is a ratio, whatever they refer to.
     const difference = unit.startsWith("dB") ? "dB" : unit;
     rows.push([
-      [trace.name, title].filter(Boolean).join(" "),
+      name,
       reading(first, unit),
       reading(second, unit),
       reading(second - first, difference),

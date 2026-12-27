@@ -6,6 +6,7 @@ use ohmic_base::CancelToken;
 use ohmic_session::{Dialect, LoadContext, Loaded, Session, decode};
 
 use crate::lexer::Line;
+use crate::model_files::ModelFiles;
 use crate::session::{Circuit, Draw, errors, is_empty, script_lines};
 use crate::simulator::{Outcome, Simulator};
 
@@ -21,6 +22,9 @@ pub struct NetlistSimulator {
     draw: Draw,
     /// The dialect of the netlists that the script loads, if it is known.
     dialect: Option<Dialect>,
+    /// Where models write their files.
+    directory: PathBuf,
+    protected: Vec<PathBuf>,
     cancel: CancelToken,
 }
 
@@ -37,6 +41,8 @@ impl NetlistSimulator {
             circuits: if is_empty(loaded) { Vec::new() } else { vec![first] },
             draw: Draw::default(),
             dialect: Some(loaded.dialect).filter(|dialect| *dialect != Dialect::Ngspice),
+            directory: PathBuf::new(),
+            protected: Vec::new(),
             cancel: cancel.clone(),
         }
     }
@@ -52,6 +58,18 @@ impl NetlistSimulator {
     /// analyses of the netlist on it.
     pub fn session(&self) -> Result<Session, String> {
         self.circuit()?.session()
+    }
+
+    /// Runs analyses with the files that models may write.
+    fn simulate(&mut self, run: impl FnOnce(&mut Circuit, &mut ModelFiles) -> Outcome) -> Outcome {
+        let mut files = ModelFiles::new([self.files(), self.protected.clone()].concat());
+        files.move_to(&self.directory);
+        let mut outcome =
+            self.circuit_mut().map_or_else(Outcome::failed, |circuit| run(circuit, &mut files));
+        if let Err(error) = files.finish() {
+            outcome.error.get_or_insert(error);
+        }
+        outcome
     }
 
     fn circuit(&self) -> Result<&Circuit, String> {
@@ -128,11 +146,19 @@ impl Simulator for NetlistSimulator {
     }
 
     fn run_netlist(&mut self) -> Outcome {
-        self.circuit_mut().map_or_else(Outcome::failed, Circuit::run_netlist)
+        self.simulate(Circuit::run_netlist)
     }
 
     fn analyze(&mut self, statement: &str) -> Outcome {
-        self.circuit_mut().map_or_else(Outcome::failed, |circuit| circuit.analyze(statement))
+        self.simulate(|circuit, files| circuit.analyze(statement, files))
+    }
+
+    fn set_directory(&mut self, directory: &Path) {
+        directory.clone_into(&mut self.directory);
+    }
+
+    fn protect(&mut self, files: &[PathBuf]) {
+        self.protected.extend_from_slice(files);
     }
 
     fn alter(

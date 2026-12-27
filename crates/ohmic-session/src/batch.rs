@@ -10,7 +10,7 @@ use ohmic_circuit::SourceFile;
 use ohmic_device::AnalysisSpec;
 use ohmic_engine::DenseSolver;
 use ohmic_measure::Measurement;
-use ohmic_results::{Progress, Table};
+use ohmic_results::{FilePart, NO_FILES, Progress, Table};
 #[cfg(not(target_family = "wasm"))]
 use rayon::prelude::*;
 
@@ -20,6 +20,12 @@ use crate::{FourierOutcome, Variation};
 pub trait BatchObserver: Sync {
     /// An analysis of point `point` advanced.
     fn progress(&self, _point: usize, _analysis: &'static str, _progress: &Progress) {}
+
+    /// Takes the next part of a file that a model writes at point `point`, as
+    /// [`Observer::file`](ohmic_results::Observer::file) does.
+    fn file(&self, _point: usize, _part: &FilePart<'_>) -> Result<(), String> {
+        Err(NO_FILES.to_owned())
+    }
 
     /// `done` of `total` points have finished, in any order.
     fn finished(&self, _done: usize, _total: usize) {}

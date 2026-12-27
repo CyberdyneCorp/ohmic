@@ -147,6 +147,7 @@ results `vdb(out)`, `vm(out)` and `vp(out)` are decibels, magnitude and phase in
 | `measurements` | The results of `.meas` by name. One without a value is `nan`, and a warning says why |
 | `fourier` | The results of `.four`, each with `signal`, `frequency`, `dc`, `frequencies`, `magnitudes`, `phases` in degrees and `thd` in percent |
 | `tables` | The parts of an analysis that has several, by name. `.noise` has `noise` and `integrated noise`. A signal that is in more than one has to be taken from here, as in `pss.tables["pssfreq"]["v(out)"]` |
+| `tables[name].buses` | The vectors at the pins of [Verilog modules](../guide/verilog.md), such as `n1.q`, each with the names of its bits, the highest first |
 | `messages` | What models in Verilog-A and modules in Verilog write |
 
 - The time steps are not even: they are short where voltages change fast. `numpy.interp(even_times, tran.scale, tran["v(out)"])` reads
@@ -184,6 +185,38 @@ gain -6.14
 
 These names are not in `keys()`, but `in` finds them, as in `"@m1[gm]" in op`. They have no `unit`. The guide lists the [values of each device](../guide/analyses.md). A device in a subcircuit has its path before its name, as in `@x1.m1[gm]`. After an `.ac` they
 exist only if the netlist names them in a `.save` statement.
+
+### A file for waveform viewers
+
+`write_vcd` writes the digital signals of a transient analysis as a [value change dump](../guide/command-line.md#value-change-dumps), which
+programs such as GTKWave show:
+
+```python
+import ohmic
+
+circuit = ohmic.Circuit("""A clock and its half
+V1 a 0 pulse(0 5 5n 1n 1n 9n 20n)
+A1 [a] [clk] input
+A2 half_n clk null null half half_n half
+.model input adc_bridge(in_low=1 in_high=4)
+.model half d_dff(ic=0)
+""")
+
+table = circuit.tran("1n", "100n").tables["tran"]
+table.write_vcd("half.vcd", signals=["v(a)"], buses=["both=half,clk"])
+
+with open("half.vcd") as file:
+    print([line.strip() for line in file if line.startswith("$var")])
+```
+
+It prints:
+
+```text
+['$var wire 2 ! both [1:0] $end', '$var real 64 " a $end', '$var wire 1 # half_n $end']
+```
+
+`signals` names analog ones to add, or `"all"`. `buses` shows bits as one signal, as `--bus` does. The package never writes files that a module names with
+`$dumpfile`.
 
 ## Change values
 

@@ -5,7 +5,7 @@ use std::io::Write;
 
 use ohmic_base::{Diagnostic, SimError, SimResult, SimWarning};
 use ohmic_results::Table;
-use ohmic_session::{AnalysisOutcome, PointOutcome, Save, SourceFile, Variation, select};
+use ohmic_session::{AnalysisOutcome, PointOutcome, Save, Session, SourceFile, Variation, select};
 
 use crate::args::Common;
 use crate::console::Console;
@@ -50,15 +50,15 @@ impl<'a> Report<'a> {
         console: &'a mut Console,
         sources: &'a [SourceFile],
         shown: Vec<Diagnostic>,
-        saves: &'a [Save],
+        session: &'a Session,
         sweep: bool,
     ) -> Result<Self, Failure> {
         let format = output::format(common)?;
-        let data = DataWriter::create(common, format)?;
+        let data = DataWriter::create(common, format, session)?;
         let occupied = data.is_some() && common.output.is_none();
         if common.json && (occupied || (data.is_none() && common.output.is_some())) {
             let message =
-                "--json prints to standard output; name a .csv, .raw or .s2p file for data";
+                "--json prints to standard output; name a .csv, .raw, .vcd or .s2p file for data";
             return Err(Failure::usage(message));
         }
         let text: Option<Box<dyn Write + Send>> = if common.json || occupied {
@@ -71,7 +71,7 @@ impl<'a> Report<'a> {
         Ok(Self {
             console,
             sources,
-            saves,
+            saves: &session.deck().saves,
             data,
             text,
             json: common.json.then(Vec::new),

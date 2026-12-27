@@ -47,6 +47,8 @@ interface Column {
   real: GrowingColumn;
   /** Created with the first imaginary part. */
   imaginary: GrowingColumn | null;
+  /** Created when the node opens for the first time. */
+  openings: GrowingColumn | null;
 }
 
 class Table {
@@ -61,6 +63,7 @@ class Table {
       variable,
       real: new GrowingColumn(),
       imaginary: null,
+      openings: null,
     }));
   }
 
@@ -74,18 +77,27 @@ class Table {
     this.#length += count;
   }
 
+  open({ nodes }: Extract<SimulationEvent, { type: "openings" }>): void {
+    for (const { column: index, times } of nodes) {
+      const column = this.#columns[index];
+      if (column) (column.openings ??= new GrowingColumn()).append(Float64Array.from(times));
+    }
+  }
+
   end(complete: boolean): void {
     this.#complete = complete;
-    for (const { real, imaginary } of this.#columns) {
+    for (const { real, imaginary, openings } of this.#columns) {
       real.finish();
       imaginary?.finish();
+      openings?.finish();
     }
   }
 
   snapshot(): WaveformSet {
-    const { table: id, point, analysis, name, hasScale, outerSweeps } = this.#event;
-    const waves = this.#columns.map(({ variable, real, imaginary }): Waveform => {
-      return { ...variable, real: real.view(), imaginary: imaginary?.view() ?? null };
+    const { table: id, point, analysis, name, hasScale, outerSweeps, buses } = this.#event;
+    const waves = this.#columns.map(({ variable, real, imaginary, openings }): Waveform => {
+      const values = { real: real.view(), imaginary: imaginary?.view() ?? null };
+      return { ...variable, ...values, ...(openings && { openings: openings.view() }) };
     });
     const first = hasScale ? 1 : 0;
     return {
@@ -96,6 +108,7 @@ class Table {
       scale: hasScale ? (waves[0] ?? null) : null,
       outer: waves.slice(first, first + outerSweeps),
       waves: waves.slice(first + outerSweeps),
+      ...(buses.length > 0 && { buses }),
       length: this.#length,
       complete: this.#complete,
     };
@@ -150,6 +163,9 @@ export class ResultBuilder {
         break;
       case "rows":
         this.#tables[event.table]?.append(event);
+        break;
+      case "openings":
+        this.#tables[event.table]?.open(event);
         break;
       case "currents": {
         const { type: _type, ...currents } = event;

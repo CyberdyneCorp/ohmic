@@ -2,15 +2,18 @@
 
 use std::collections::HashSet;
 use std::io::{IsTerminal, Write};
-use std::sync::Mutex;
+use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use ohmic_base::{Diagnostic, Severity};
-use ohmic_results::Progress;
+use ohmic_control::ModelFiles;
+use ohmic_results::{FilePart, Progress};
 use ohmic_session::{BatchObserver, SourceFile};
 
 use crate::args::Messages;
 use crate::diagnostics;
+use crate::failure::{Failure, SIMULATION};
 
 /// Prints messages and counts them for the exit code.
 pub(crate) struct Console {
@@ -91,9 +94,11 @@ impl Console {
     }
 
     /// Progress is for people: only on a terminal, and not with `--quiet`.
-    pub(crate) fn progress(&self) -> ProgressLine {
+    /// Files that models write are those of the first point, and never one of `protected`.
+    pub(crate) fn progress(&self, protected: Vec<PathBuf>) -> ProgressLine {
         let enabled = !self.quiet && std::io::stderr().is_terminal();
-        ProgressLine { enabled, last: Mutex::new(None) }
+        let files = Mutex::new(ModelFiles::new(protected));
+        ProgressLine { enabled, last: Mutex::new(None), files }
     }
 }
 
@@ -110,6 +115,7 @@ pub(crate) struct ProgressLine {
     enabled: bool,
     /// When the line was last drawn, if it is on the screen.
     last: Mutex<Option<Instant>>,
+    files: Mutex<ModelFiles>,
 }
 
 impl ProgressLine {
@@ -121,6 +127,12 @@ impl ProgressLine {
         }
         *last = Some(Instant::now());
         write_stderr(&format!("\r\x1b[K{text}"));
+    }
+
+    /// Closes the files of models.
+    pub(crate) fn finish(&self) -> Result<(), Failure> {
+        let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        files.finish().map_err(|message| Failure { code: SIMULATION, message: Some(message) })
     }
 
     /// Removes the line, so that other output starts on an empty one.
@@ -145,6 +157,13 @@ impl BatchObserver for ProgressLine {
             }
             _ => {}
         }
+    }
+
+    fn file(&self, point: usize, part: &FilePart<'_>) -> Result<(), String> {
+        if point > 0 {
+            return Err("only the first point of a sweep writes files of models".to_owned());
+        }
+        self.files.lock().unwrap_or_else(PoisonError::into_inner).take(part)
     }
 
     fn finished(&self, done: usize, total: usize) {

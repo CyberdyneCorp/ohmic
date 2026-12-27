@@ -291,6 +291,18 @@ fn texts_are_said_once_and_finish_ends_the_analysis() {
 }
 
 #[test]
+fn files_of_modules_are_refused_with_a_reason() {
+    let module = "module m(input a, output b); assign b = ~a;\n\
+                  initial begin $dumpfile(\"/etc/passwd\"); $dumpvars; end endmodule";
+    let outcome =
+        run(module, ".hdl own.v\nV1 a 0 pulse(0 5 1n 1n 1n 5n 10n)\nN1 a b m\n.tran 1n 90n");
+    let warnings: Vec<String> = outcome.warnings.iter().map(ToString::to_string).collect();
+    let expected = "`n1`: the file `/etc/passwd` is not written: no files are written here that a \
+                    netlist names";
+    assert_eq!(warnings, [expected]);
+}
+
+#[test]
 fn every_point_of_a_sweep_has_its_own_modules() {
     let deck =
         "N1 c clock half={half}\nR1 a 0 1\n.param half=5\n.step param half list 2 5\n.tran 1n 21n";

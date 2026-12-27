@@ -19,10 +19,10 @@ import { controlsFor, cursorControls, stepControls } from "./ui/controls";
 import type { Desk } from "./ui/desk";
 import type { Control } from "./ui/fields";
 import { type Gestures, listen, type Point as Share } from "./ui/pointer";
-import { chosenTraces, resultsOf, traceValue, valueTables } from "./ui/results";
-import { reading } from "./ui/tables";
+import { chosenTraces, resultsOf, traceReading, valueTables } from "./ui/results";
 import { isFlat, type LinesPlot, type Plot, type SmithPlot } from "./views/plot";
 import { isPull, markerOf, readChart } from "./views/smith";
+import { contentOf, hasDigital, vcdOf } from "./vcd";
 import { plotOf } from "./views";
 
 /** Milliseconds without a change after which values are measured again. */
@@ -242,6 +242,7 @@ export class Scope implements ScopeHandle, Desk {
       button("Fit", null, () => this.#fit()),
       button("PNG", null, () => this.#savePicture()),
       button("CSV", null, () => this.#saveValues()),
+      ...(view === "time" && hasDigital(scene) ? [button("VCD", null, () => this.#saveChanges())] : []),
     ];
     return [
       ...(analyses.length > 1 ? [set("Analysis", analyses)] : []),
@@ -323,8 +324,8 @@ export class Scope implements ScopeHandle, Desk {
   #readings(plot: LinesPlot, at: number): string[] {
     const traces = chosenTraces(plot).map(({ trace }) => trace);
     return plot.legend.map(({ channel, name }) => {
-      const mine = traces.filter((trace) => trace.channel === channel);
-      return [name, ...mine.map((trace) => reading(traceValue(trace, at), trace.unit))].join("  ");
+      const mine = traces.filter((trace) => trace.channel === channel && trace.digital?.bit === undefined);
+      return [name, ...mine.map((trace) => traceReading(trace, at))].join("  ");
     });
   }
 
@@ -536,6 +537,13 @@ export class Scope implements ScopeHandle, Desk {
     const text = csvOf(this.#plot, this.#scene.table);
     save(this.#fileName("csv"), new Blob([text], { type: "text/csv" }));
   }
+
+  /** All digital signals of the measured step at their own times, with the analog channels that are on. */
+  #saveChanges(): void {
+    if (!this.#scene) return;
+    const pieces = vcdOf(this.#scene.curve, contentOf(this.#scene));
+    save(this.#fileName("vcd"), new Blob(pieces, { type: "text/plain" }));
+  }
 }
 
 /** An operating point has no axis, and the page shows its values beside the scope. */
@@ -556,7 +564,10 @@ function emptyText(result: SimulationResult | null, scene: Scene | null): string
     return "An operating point has no waveforms. Its values are under Results.";
   }
   if (!scene) return "This run gave no waveforms.";
-  if (scene.shown.length === 0) return "All channels are off.";
+  if (scene.shown.length === 0) {
+    const has = scene.channels.some(({ on }) => on);
+    return has ? "Buses show in the view Time. Here you need another channel." : "All channels are off.";
+  }
   return "There is nothing to draw in this view. It needs more points, or another channel.";
 }
 

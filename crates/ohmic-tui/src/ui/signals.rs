@@ -9,6 +9,7 @@ use super::{draw_scrollbar, truncate};
 use crate::app::dataset::Dataset;
 use crate::app::{App, Focus};
 use crate::theme::Theme;
+use crate::wave::data::Kind;
 
 /// One row of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,8 +20,9 @@ pub(crate) enum Row {
     Signal(usize),
 }
 
-/// The heading for signals of a quantity.
-pub(crate) const fn heading(quantity: Quantity) -> &'static str {
+/// The heading for signals of a kind.
+const fn heading(kind: Kind) -> &'static str {
+    let Kind::Of(quantity) = kind else { return "Buses" };
     match quantity {
         Quantity::Voltage => "Voltages",
         Quantity::Current => "Currents",
@@ -39,7 +41,7 @@ pub(crate) fn rows(dataset: &Dataset, filter: &str) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut last = None;
     for variable in dataset.matching(filter) {
-        let group = heading(dataset.data.quantity(variable));
+        let group = heading(dataset.data.kind(variable));
         if last != Some(group) {
             rows.push(Row::Heading(group));
             last = Some(group);

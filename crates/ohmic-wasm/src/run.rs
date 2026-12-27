@@ -147,10 +147,12 @@ impl Runner<'_> {
         let deck = session.deck();
         let (saves, keep) =
             (deck.saves.clone(), !deck.measures.is_empty() || !deck.fourier.is_empty());
+        let buses = deck.buses.clone();
         let detached = deck.circuit.detached.as_deref().filter(|_| point == 0);
         let currents = detached.map(|detached| CurrentLog::new(&detached.terminals));
         let place = (point, analysis);
-        let mut sink = PageSink::new(self.host, &mut self.ledger, &saves, place, keep, currents);
+        let shown = (&saves[..], &buses[..]);
+        let mut sink = PageSink::new(self.host, &mut self.ledger, shown, place, keep, currents);
         let mut watcher = Watcher {
             host: self.host,
             point,

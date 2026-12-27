@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use numpy::PyArray1;
+use ohmic_base::BusSpec;
 use ohmic_session::{
     AnalysisOutcome, FourierOutcome, Harmonic, Measurement, PointOutcome, Variation,
 };
@@ -99,11 +100,12 @@ impl Result {
         py: Python<'_>,
         outcome: PointOutcome,
         origin: Option<Arc<Origin>>,
+        vectors: &Arc<[BusSpec]>,
     ) -> PyResult<Self> {
         let error = reason(&outcome);
         let analyses = outcome.analyses.into_iter();
-        let analyses =
-            analyses.map(|analysis| Py::new(py, Analysis::new(py, analysis, origin.as_ref())?));
+        let analyses = analyses
+            .map(|analysis| Py::new(py, Analysis::new(py, analysis, origin.as_ref(), vectors)?));
         Ok(Self {
             values: values_of(&outcome.variation),
             name: outcome.variation.name,
@@ -244,9 +246,13 @@ impl Analysis {
         py: Python<'_>,
         outcome: AnalysisOutcome,
         origin: Option<&Arc<Origin>>,
+        vectors: &Arc<[BusSpec]>,
     ) -> PyResult<Self> {
         let AnalysisOutcome { spec, tables, measurements, fourier, texts, error, .. } = outcome;
-        let table = |table| Py::new(py, Table::new(py, table, &spec, origin.map(Arc::clone))?);
+        let table = |table| {
+            let (origin, vectors) = (origin.map(Arc::clone), Arc::clone(vectors));
+            Py::new(py, Table::new(py, table, &spec, origin, vectors)?)
+        };
         let fourier = fourier.into_iter().filter_map(|found| Fourier::new(py, found).transpose());
         Ok(Self {
             name: spec.name(),

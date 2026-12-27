@@ -114,6 +114,7 @@ impl App {
             Overlay::Help(top) => self.key_in_help(key, top),
             Overlay::Palette(query, selected) => self.key_in_palette(key, &query, selected),
             Overlay::SaveAs(name) => self.key_in_save_as(key, name),
+            Overlay::Group(text, _) => self.key_in_group(key, text),
             Overlay::Replace(request) => self.key_in_replace(key, request),
             Overlay::Leave => self.key_in_leave(key),
             Overlay::None if self.filtering => self.key_in_filter(key),
@@ -124,7 +125,9 @@ impl App {
     /// Text goes to whatever is being typed in, and is ignored elsewhere, so
     /// that a paste cannot trigger commands.
     fn type_character(&mut self, character: char) {
-        if self.filtering || matches!(self.overlay, Overlay::Palette(..) | Overlay::SaveAs(_)) {
+        let is_asked =
+            matches!(self.overlay, Overlay::Palette(..) | Overlay::SaveAs(_) | Overlay::Group(..));
+        if self.filtering || is_asked {
             self.key(&KeySymbol::Character(character), Modifiers::NONE);
         }
     }
@@ -165,6 +168,30 @@ impl App {
             }
             _ => return,
         };
+    }
+
+    /// A key while the bits of a bus are typed.
+    fn key_in_group(&mut self, key: &KeySymbol, mut text: String) {
+        match key {
+            KeySymbol::Escape => {
+                self.overlay = Overlay::None;
+                return;
+            }
+            KeySymbol::Enter => {
+                let result = self.dataset_mut().map_or(Ok(()), |dataset| dataset.group(&text));
+                self.overlay = match result {
+                    Ok(()) => Overlay::None,
+                    Err(mistake) => Overlay::Group(text, mistake),
+                };
+                return;
+            }
+            KeySymbol::Backspace => {
+                text.pop();
+            }
+            KeySymbol::Character(character) => text.push(*character),
+            _ => return,
+        }
+        self.overlay = Overlay::Group(text, String::new());
     }
 
     fn key_in_filter(&mut self, key: &KeySymbol) {
@@ -262,6 +289,7 @@ impl App {
         } else {
             let pane = dataset.wave.focus;
             match motion {
+                Motion::Rows(rows) if dataset.wave.scroll_lanes(&dataset.data, rows) => {}
                 Motion::Rows(rows) => {
                     let by = -0.1 * rows as f64;
                     dataset.wave.show_y(&dataset.data, pane, by, 1.0 + by);

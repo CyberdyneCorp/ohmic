@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use ohmic_base::{SimError, SimResult, SimWarning};
 use ohmic_device::{Circuit, Remark, RemarkKind};
-use ohmic_results::{Observer, Progress};
+use ohmic_results::{FilePart, Observer, Progress};
 
 use crate::evaluate::{Conditions, Solution};
 use crate::mixed::Events;
@@ -31,6 +31,10 @@ pub(crate) struct Wishes {
 pub(crate) struct Listener {
     /// Texts and wishes to end belong to a part of a larger analysis and are dropped.
     is_deaf: bool,
+    /// Whether time goes on, so that the files of models have something to say.
+    takes_files: bool,
+    /// The elements whose files nobody takes.
+    refused: HashSet<String>,
     has_begun: bool,
     texts: usize,
     warnings: usize,
@@ -44,6 +48,11 @@ impl Listener {
     /// For a transient analysis within another analysis, which repeats many points.
     pub(crate) fn deaf() -> Self {
         Self { is_deaf: true, ..Self::default() }
+    }
+
+    /// For a transient analysis, which also passes on the files of models.
+    pub(crate) fn with_files() -> Self {
+        Self { takes_files: true, ..Self::default() }
     }
 
     /// Asks all devices and the digital part at a solution. An error of a device ends
@@ -74,13 +83,11 @@ impl Listener {
                         self.say(&text, observer);
                     }
                 }
-                RemarkKind::Warning(message) => {
-                    if self.warnings < MOST_TEXTS {
-                        self.warnings += 1;
-                        let message = shortened(&message);
-                        observer.warning(&SimWarning::Model { instance, message });
-                    }
+                RemarkKind::File { name, is_first, text } => {
+                    let part = FilePart { instance: &instance, name: &name, is_first, text: &text };
+                    self.write(&part, observer);
                 }
+                RemarkKind::Warning(message) => self.warn(instance, &message, observer),
                 RemarkKind::Error(message) => return Err(SimError::Device { instance, message }),
                 RemarkKind::Finish if self.is_deaf => {}
                 RemarkKind::Finish => {
@@ -102,6 +109,25 @@ impl Listener {
             }
         }
         Ok(wishes)
+    }
+
+    /// Passes on a part of a file. If nobody takes it, the user learns why, but only once.
+    fn write(&mut self, part: &FilePart<'_>, observer: &mut dyn Observer) {
+        if !self.takes_files || self.refused.contains(part.instance) {
+            return;
+        }
+        if let Err(reason) = observer.file(part) {
+            self.refused.insert(part.instance.to_owned());
+            let message = format!("the file `{}` is not written: {reason}", part.name);
+            self.warn(part.instance.to_owned(), &message, observer);
+        }
+    }
+
+    fn warn(&mut self, instance: String, message: &str, observer: &mut dyn Observer) {
+        if self.warnings < MOST_TEXTS {
+            self.warnings += 1;
+            observer.warning(&SimWarning::Model { instance, message: shortened(message) });
+        }
     }
 
     fn say(&mut self, text: &str, observer: &mut dyn Observer) {

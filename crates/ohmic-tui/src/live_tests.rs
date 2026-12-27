@@ -18,7 +18,13 @@ struct Endless;
 impl Simulator for Endless {
     fn simulate(&self, reporter: &Reporter, cancel: &CancelToken) -> SimResult<()> {
         let (sources, diagnostics, saves) = (Vec::new(), Vec::new(), Vec::new());
-        reporter.send(Event::Loaded { sources, diagnostics, saves, ready: true })?;
+        reporter.send(Event::Loaded {
+            sources,
+            diagnostics,
+            saves,
+            buses: Vec::new(),
+            ready: true,
+        })?;
         let table = tran_table(100);
         let mut sink = BatchSink::new("tran".to_owned(), reporter, false);
         sink.begin(&table.info)?;

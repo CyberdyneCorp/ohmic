@@ -10,7 +10,7 @@ use crate::design::{FunctionId, SignalId};
 use crate::problem::Checked;
 use crate::tree::{Routine, Timescale, Word};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct ScopeId(pub(super) usize);
 
 /// The two ends of a vector or an array, as they are written.

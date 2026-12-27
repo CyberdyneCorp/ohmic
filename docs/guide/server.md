@@ -1,7 +1,7 @@
 # Simulation server
 
 `ohmic serve` lets other programs run simulations over HTTP. A program sends a netlist as JSON,
-follows the job while it runs, and fetches the results as JSON, CSV or a raw file.
+follows the job while it runs, and fetches the results as JSON, CSV, a raw file or a value change dump.
 
 ```sh
 ohmic serve
@@ -82,7 +82,7 @@ Tables that a failed or cancelled job finished stay available. The last one then
 
 | Option | Meaning |
 | --- | --- |
-| `format` | `json`, `csv` or `raw` |
+| `format` | `json`, `csv`, `raw` or `vcd` |
 | `signals` | Separated by commas: `v(out)`, `v(a,b)`, `i(v1)`, `vdb(out)`, `vp(out)`, or `all`. Without it you get what `.save` selects, as from `ohmic run` |
 | `from`, `to` | A part of the scale, in seconds or hertz. Suffixes are not understood here |
 | `points` | Most rows to send. The smallest and largest value of every stretch are kept, so narrow pulses stay visible |
@@ -90,6 +90,11 @@ Tables that a failed or cancelled job finished stay available. The last one then
 In JSON, `columns` has one entry for each signal. Complex signals also have `imaginary`. A number
 that JSON cannot express, such as infinity, becomes `null`. Rows are limited only for plots: leave out
 `points` for every number, exactly as simulated.
+
+`vcd` is a [value change dump](command-line.md#value-change-dumps) of a transient analysis, with every digital signal over the whole
+time. Then `signals` names the analog ones to add, `bus=d[7:0];sum=c,s1,s0` shows bits as one signal, and `from`, `to` and
+`points` are errors. The list of tables names the vectors of Verilog modules and their bits as `buses`.
+Files that a module names with `$dumpfile` are never written.
 
 ### Following a job
 

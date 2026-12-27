@@ -4,7 +4,8 @@ use termite::{Rect, text};
 
 use super::axis::{Axis, Ticks, ticks};
 use super::canvas::DOTS;
-use super::data::{Component, WaveData};
+use super::data::{Component, Kind, WaveData};
+use super::lanes::{Lane, lanes, placed};
 use super::state::WaveState;
 
 /// The fewest rows a pane gets, its header included, before panes are left out.
@@ -29,6 +30,10 @@ pub(crate) struct PaneScene {
     pub(crate) y: Axis,
     /// Marks on the y axis.
     pub(crate) ticks: Ticks,
+    /// The rows of a pane with buses.
+    pub(crate) lanes: Vec<Lane>,
+    /// How many more there are without room.
+    pub(crate) hidden: usize,
 }
 
 /// The layout of a waveform view for one frame.
@@ -68,12 +73,18 @@ impl Scene {
             let height = rows / shown as u16 + u16::from(place < usize::from(rows) % shown);
             let y = state.y_axis(data, pane, &x);
             let unit = data.unit(pane.traces.first().copied()?, pane.component);
+            let rows = usize::from(height - 1);
+            let is_bus = pane.kind == Kind::Bus;
+            let all = lanes(data, state, pane);
+            let hidden = all.len().saturating_sub(rows);
             panes.push(PaneScene {
                 index,
+                lanes: placed(all, pane.first, top + 1, rows),
+                hidden,
                 header: Rect::new(area.x, top, area.width, 1),
                 plot: Rect::new(area.x, top + 1, area.width, height - 1),
                 y,
-                ticks: ticks(&y, usize::from(height - 1) / 3, unit),
+                ticks: if is_bus { Ticks::default() } else { ticks(&y, rows / 3, unit) },
             });
             top += i32::from(height);
         }
@@ -100,6 +111,12 @@ impl Scene {
         let plot = self.plot();
         let dots = f64::from(plot.width) * DOTS.0 as f64 - 1.0;
         (f64::from(column - plot.x) * DOTS.0 as f64 + 0.5) / dots
+    }
+
+    /// The part of the x axis at the left end of a cell of the plot.
+    pub(crate) fn edge(&self, column: usize) -> f64 {
+        let dots = f64::from(self.plot().width) * DOTS.0 as f64 - 1.0;
+        (column as f64 * DOTS.0 as f64 - 0.5) / dots
     }
 
     /// The column of a value, unless it is out of view.
@@ -144,7 +161,9 @@ fn gutter(width_available: u16, panes: &[PaneScene]) -> u16 {
         return 0;
     }
     let labels = panes.iter().flat_map(|pane| {
-        pane.ticks.major.iter().map(|tick| width(&tick.label)).chain([width(&pane.ticks.unit)])
+        let lanes = pane.lanes.iter().map(|lane| width(&lane.label));
+        let ticks = pane.ticks.major.iter().map(|tick| width(&tick.label));
+        ticks.chain([width(&pane.ticks.unit)]).chain(lanes)
     });
     (labels.max().unwrap_or(0) + 2).clamp(GUTTER.0, GUTTER.1) as u16
 }

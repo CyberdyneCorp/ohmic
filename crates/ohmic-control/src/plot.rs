@@ -1,10 +1,11 @@
 //! Plots: the sets of vectors that analyses make.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use num_complex::Complex64;
 use ohmic_results::{
-    BALANCE, DISTORTION, LOAD_PULL, PERIODIC_NOISE, Quantity, SHOOTING, Table, TableInfo, Variable,
+    BALANCE, DISTORTION, LOAD_PULL, Openings, PERIODIC_NOISE, Quantity, SHOOTING, Table, TableInfo,
+    Variable,
 };
 
 use crate::date;
@@ -24,6 +25,8 @@ pub(crate) struct Plot {
     pub(crate) scale: Option<usize>,
     /// Whether an analysis made it; `print` then shows the scale too.
     pub(crate) simulated: bool,
+    /// When nothing drives digital nodes, by their names; see [`Openings`].
+    pub(crate) open: HashMap<String, Vec<f64>>,
 }
 
 /// Long names of plots, with the analysis in [`TableInfo`] and the short name.
@@ -70,16 +73,17 @@ impl Plot {
             vectors: Vec::new(),
             scale: None,
             simulated: false,
+            open: HashMap::new(),
         }
     }
 
     /// Takes over the results of an analysis.
     pub(crate) fn from_table(table: Table) -> Self {
-        let Table { info, columns, .. } = table;
+        let Table { info, columns, openings, .. } = table;
         let kind = KINDS.iter().find(|(_, analysis, _)| *analysis == info.analysis);
         let mut plot = Self::new(&info.title, kind.map_or(info.analysis, |kind| kind.0));
         let has_scale = info.has_scale();
-        for (variable, column) in info.variables.into_iter().zip(columns) {
+        for (index, (variable, column)) in info.variables.into_iter().zip(columns).enumerate() {
             let data = if info.complex {
                 let (pairs, _) = column.as_chunks::<2>();
                 Data::Complex(pairs.iter().map(|&[re, im]| Complex64::new(re, im)).collect())
@@ -87,6 +91,9 @@ impl Plot {
                 Data::Real(column)
             };
             let name = stored_name(&variable.name);
+            if !openings.times(index).is_empty() {
+                plot.open.insert(name.clone(), openings.times(index).to_vec());
+            }
             plot.vectors.push(Vector { quantity: variable.quantity, ..Vector::new(name, data) });
         }
         plot.scale = (!plot.vectors.is_empty()).then_some(0);
@@ -142,6 +149,7 @@ impl Plot {
             },
             columns: vectors.iter().map(column).collect(),
             complete: true,
+            openings: Openings::default(),
         }
     }
 }

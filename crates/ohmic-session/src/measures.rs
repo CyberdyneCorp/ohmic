@@ -7,7 +7,9 @@ use ohmic_circuit::Deck;
 use ohmic_device::AnalysisSpec;
 use ohmic_measure::Measurement;
 use ohmic_results::raw::INTEGRATED_NOISE;
-use ohmic_results::{BALANCE, DISTORTION, LOAD_PULL, PERIODIC_NOISE, SHOOTING, Table, TableInfo};
+use ohmic_results::{
+    BALANCE, DISTORTION, LOAD_PULL, Openings, PERIODIC_NOISE, SHOOTING, Table, TableInfo,
+};
 
 use crate::Session;
 
@@ -116,7 +118,8 @@ pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
                 || DISTORTION.contains(&analysis),
             variables: Vec::new(),
         };
-        let table = Table { info, columns: Vec::new(), complete: true };
+        let table =
+            Table { info, columns: Vec::new(), complete: true, openings: Openings::default() };
         let mut known = deck.parameters.clone();
         // A request without `.noise` has its own warning already.
         let has_totals = |spec: &AnalysisSpec| match spec {

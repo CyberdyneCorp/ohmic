@@ -1,9 +1,38 @@
 //! Synthetic tables for the tests.
 
-use ohmic_results::{Quantity, Table, TableInfo, Variable};
+use ohmic_results::{Openings, Quantity, Table, TableInfo, Variable};
 
 fn variable(name: &str, quantity: Quantity) -> Variable {
     Variable { name: name.to_owned(), quantity }
+}
+
+/// Two digital nodes that are unknown until 3 s, count to 1 and 2, and are open from 9 s to 12 s,
+/// with a voltage beside them.
+pub(crate) fn bus_table() -> Table {
+    let mut openings = Openings::default();
+    openings.set(2, 9.0, true);
+    openings.set(3, 9.0, true);
+    Table {
+        info: TableInfo {
+            analysis: "tran",
+            title: "Buses".to_owned(),
+            complex: false,
+            variables: vec![
+                variable("time", Quantity::Time),
+                variable("v(out)", Quantity::Voltage),
+                variable("v(q1)", Quantity::Logic),
+                variable("v(q0)", Quantity::Logic),
+            ],
+        },
+        columns: vec![
+            vec![0.0, 3.0, 6.0, 9.0, 12.0],
+            vec![0.0, 1.0, 2.0, 3.0, 4.0],
+            vec![0.5, 0.0, 1.0, 1.0, 1.0],
+            vec![0.5, 1.0, 0.0, 0.0, 0.0],
+        ],
+        complete: true,
+        openings,
+    }
 }
 
 /// A real table with one signal.
@@ -21,6 +50,7 @@ pub(crate) fn table(analysis: &'static str, name: &str, x: &[f64], y: &[f64]) ->
         },
         columns: vec![x.to_vec(), y.to_vec()],
         complete: true,
+        openings: Openings::default(),
     }
 }
 
@@ -45,6 +75,7 @@ pub(crate) fn tran_table(points: usize) -> Table {
         },
         columns: vec![time, step, out, current],
         complete: true,
+        openings: Openings::default(),
     }
 }
 
@@ -70,6 +101,7 @@ pub(crate) fn ac_table(points: usize) -> Table {
         },
         columns,
         complete: true,
+        openings: Openings::default(),
     }
 }
 
@@ -91,5 +123,6 @@ pub(crate) fn op_table() -> Table {
         },
         columns: values.iter().map(|(_, value)| vec![*value]).collect(),
         complete: true,
+        openings: Openings::default(),
     }
 }

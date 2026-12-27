@@ -40,7 +40,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Dialect, Severity, SimError, SourceId, Span};
+use ohmic_base::{BusSpec, Diagnostic, Dialect, Severity, SimError, SourceId, Span};
 use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
     EventSide, ModelCard,
@@ -118,6 +118,8 @@ pub struct Deck {
     /// The numbers of a function such as `pulse`, by the names of the source
     /// and the function.
     pub waveforms: HashMap<(String, String), Vec<f64>>,
+    /// The vectors at the pins of Verilog modules, each set of nodes once.
+    pub buses: Vec<BusSpec>,
 }
 
 impl Deck {
@@ -300,6 +302,7 @@ fn build(
             return None;
         }
     };
+    let vectors = elaborator.primitives.buses();
     let events = build_code_models(elaborator, sources, &specs, &mut layout, &mut batches)?;
     let requests = std::mem::take(&mut elaborator.requests);
     let topology = layout.finish();
@@ -316,6 +319,7 @@ fn build(
         context,
     };
     let detached = context.terminal_currents.then(|| detach::detach(&detached)).flatten();
+    let buses = vectors.into_iter().map(|vector| vector.named(&topology)).collect();
     let circuit = Circuit {
         title: requests.title.unwrap_or_else(|| sources.title.clone()),
         topology,
@@ -350,6 +354,7 @@ fn build(
         lines,
         cards,
         waveforms: std::mem::take(&mut elaborator.written),
+        buses,
     })
 }
 

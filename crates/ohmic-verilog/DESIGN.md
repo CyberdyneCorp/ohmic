@@ -90,6 +90,16 @@ Events that wait for a later time have a bound of their own.
 The bits and parts are counted over all modules of a netlist, since a file with one large memory
 could be placed many times. What `$readmemh` reads counts with the files that models read again.
 
+## Value change dumps
+
+`$dumpvars` of IEEE 1364-2005, clause 18. The names of its signals are looked up once the design is
+complete, since a module can name parts that come later in its text. While a file is on, the one
+place that writes signals keeps the value before the first assignment of a time, and the end of the
+time writes what is different. A glitch without duration is therefore not in the file, as in Icarus
+Verilog. The text leaves the machine as a notice, so a step that is taken back takes its part of
+the file back too. Who gets the notice decides whether there is a file: only the programs that
+also run scripts write one, because the netlist chooses the name.
+
 ## What is left out
 
 Everything that is missing is an error with its name. The guide has the list.

@@ -111,6 +111,7 @@ impl State {
                     self.write(design, contents.signal, *start, bits);
                 }
             }
+            Op::Dump(task) => self.dump.ask(task),
             Op::End => return Flow::End,
         }
         Flow::Next

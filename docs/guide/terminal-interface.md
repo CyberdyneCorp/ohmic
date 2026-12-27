@@ -80,7 +80,8 @@ These keys work while the results have the keyboard. Press `?` for the full list
 | `f`, `y`, `l` | Fit everything, fit the y axis, logarithmic x axis |
 | Tab | Switch between the signal list and the plot |
 | Space, `o`, `m` | Show or hide the signal, show only it, move it to another pane |
-| `d` | Switch a pane between magnitude, decibels and phase |
+| `d` | Switch a pane between magnitude, decibels and phase, or between the ways to write the numbers of buses |
+| `g`, `u` | Group signals to a bus, show or hide the bits of the bus |
 | `/` | Filter the signals |
 | `a`, `b`, `c` | Cursor A, cursor B, remove the cursors |
 | `<`, `>`, `z` | Previous sample, next sample, zoom to the cursors |
@@ -89,6 +90,23 @@ These keys work while the results have the keyboard. Press `?` for the full list
 | `e`, `h` | Edit the netlist, show or hide it beside the results |
 | `n`, `N`, `i` | Next and previous message about the netlist, next included file |
 | `t`, `:`, `q` | Dark or light theme, find a command, quit |
+
+### Buses
+
+A bus shows several bits as one number over time. The vectors at the pins of [Verilog modules](verilog.md) are in the list below
+**Buses**, and the first two come up by themselves. For others press `g` and write the bits, the highest first: `d[7:0]` for `d7` to
+`d0`, or `sum=c,s1,s0`. Voltages work too, as [on the command line](command-line.md#value-change-dumps). Your buses stay when you simulate again.
+
+```text
+  trial│═╳═ 80 ═╳═ c0 ═╳═ a0 ═╳═ 90 ═╳═ 88 ═
+    [7]│▁│▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+```
+
+- `╳` is a change, `▒` more than one within a character, `░` an unknown value and `─` one that nothing drives. A number
+  stands only where all of its digits fit; zoom in, or place a cursor to read it.
+- `d` goes through hexadecimal, unsigned, signed and binary, for all buses of the pane.
+- If a pane has more rows than it can show, its title counts them. Up and Down move through them while the plot has the keyboard.
+- With `v` the table has the numbers at every time.
 
 | Mouse | |
 | --- | --- |

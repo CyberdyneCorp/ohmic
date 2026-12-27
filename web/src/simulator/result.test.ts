@@ -40,6 +40,7 @@ const table: SimulationEvent = {
   complex: false,
   hasScale: true,
   outerSweeps: 1,
+  buses: [],
   variables: ["v-sweep", "sweep(v2)", "v(a)"].map(variable),
 };
 

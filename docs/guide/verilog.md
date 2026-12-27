@@ -142,8 +142,25 @@ These are errors that name the statement and its place:
   of `$display`.
 - SystemVerilog, such as `logic` and `always_ff`.
 
-`$dumpfile` and `$dumpvars` have no effect and give a warning, as the simulator keeps the nodes. To see a signal inside a
-module, give it a port.
+## Files with the signals of a module
+
+`$dumpfile("name.vcd")` and `$dumpvars` write a value change dump (VCD), which waveform viewers such as GTKWave show. It has
+all four states, vectors as vectors, instances and named blocks as scopes, and every change at its own time in the precision
+of `` `timescale``. `$dumpvars` alone takes everything. `$dumpvars(1, part, clk)` begins with the number of levels, or 0 for
+all, and goes on with instances, named blocks and signals of the module where it stands. `$dumpoff`, `$dumpon`, `$dumpall`,
+`$dumpflush` and `$dumplimit` work as well.
+
+- All `$dumpvars` have to come at one time, as the file begins with the names. A later one is a warning.
+- Memories, events, parameters, and the variables of functions and tasks are not in the file. Naming a memory or a part
+  of a signal is an error.
+- Only a transient analysis writes the file. Another run or analysis begins it anew.
+- `ohmic run`, and scripts in the terminal interface, write the file, relative to the present directory. A file of the netlist
+  is never overwritten, a second instance cannot take the file of the first, and only the first point of a sweep writes.
+- The server, the browser, the Python package and the results in the terminal interface write no files that a netlist names.
+  They say so in a warning.
+
+For the nodes of the circuit, the simulator itself writes such a file: `ohmic run circuit.cir -o waves.vcd`. See
+[the command line](command-line.md#value-change-dumps).
 
 ## Bounds
 

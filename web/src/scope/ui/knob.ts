@@ -24,6 +24,9 @@ const KEYS: Record<string, 1 | -1> = {
   ArrowDown: -1,
 };
 
+/** Without an exponent, which screen readers do not have to understand. */
+const plain = (value: number): string => (Math.abs(value) < 1e-6 ? value.toFixed(20) : String(value));
+
 /** Turns by keys, by dragging, by the wheel when it has the focus, or by clicks on its sides. */
 export function knob({ label, turn, value, text, enabled }: KnobOptions): Control {
   const cap = h("span", { class: "scope-knob-cap", "aria-hidden": "true" });
@@ -88,7 +91,7 @@ export function knob({ label, turn, value, text, enabled }: KnobOptions): Contro
     refresh() {
       const shown = text();
       if (reading.textContent !== shown) reading.textContent = shown;
-      dial.setAttribute("aria-valuenow", String(value()));
+      dial.setAttribute("aria-valuenow", plain(value()));
       dial.setAttribute("aria-valuetext", shown);
       dial.setAttribute("aria-disabled", String(!allowed()));
     },

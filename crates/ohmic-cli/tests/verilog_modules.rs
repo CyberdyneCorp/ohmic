@@ -55,3 +55,55 @@ fn a_module_without_an_end_ends_the_run() {
     assert_eq!(code, 1, "{stderr}");
     assert!(stderr.contains("n1: counter.v:14:17: the module does not come to rest"), "{stderr}");
 }
+
+/// The counter of the guide with the tasks that write its signals to a file.
+fn dumping(file: &str) -> [String; 2] {
+    let [module, deck, _] = guide();
+    let tasks = format!("initial begin $dumpfile(\"{file}\"); $dumpvars; end\nendmodule");
+    [module.replacen("endmodule", &tasks, 1), deck]
+}
+
+fn written(folder: &str, file: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(folder).join(file)
+}
+
+#[test]
+fn a_module_writes_a_value_change_dump() {
+    let [module, deck] = dumping("counter.vcd");
+    let (code, _, stderr) = ohmic("verilog_dump", &module, &deck);
+    assert_eq!(code, 0);
+    assert!(!stderr.contains("warning"), "{stderr}");
+    let text = std::fs::read_to_string(written("verilog_dump", "counter.vcd")).unwrap();
+    let mut reader = ohmic_base::vcd::Reader::new(&text).unwrap();
+    let q = reader.names().iter().find(|name| name.path == "counter.q").unwrap().clone();
+    assert_eq!(q.range, Some((1, 0)));
+    let is_count = |change: &ohmic_base::vcd::Change<'_>| change.signal == q.signal;
+    let values: Vec<String> = reader
+        .by_ref()
+        .map(Result::unwrap)
+        .filter(is_count)
+        .map(|change| change.value.padded(2).unwrap())
+        .collect();
+    // It is full twice in the time of the example.
+    let expected = ["00", "01", "10", "11", "00", "01", "10", "11"];
+    assert!(values.windows(8).any(|part| part == expected), "{values:?}");
+
+    // In a script the last analysis leaves its file, beside the place that `cd` chose.
+    let script = deck.replace(".end", ".control\nrun\n.endc\n.end");
+    std::fs::remove_file(written("verilog_dump", "counter.vcd")).unwrap();
+    let (code, _, stderr) = ohmic("verilog_dump", &module, &script);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(std::fs::read_to_string(written("verilog_dump", "counter.vcd")).unwrap(), text);
+}
+
+#[test]
+fn a_module_cannot_overwrite_the_netlist() {
+    for (folder, file) in [("verilog_dump_deck", "deck.cir"), ("verilog_dump_own", "./counter.v")] {
+        let [module, deck] = dumping(file);
+        let (code, _, stderr) = ohmic(folder, &module, &deck);
+        assert_eq!(code, 0, "{stderr}");
+        assert!(stderr.contains(&format!("the file `{file}` is not written: ")), "{stderr}");
+        assert_eq!(std::fs::read_to_string(written(folder, "deck.cir")).unwrap(), deck);
+        assert_eq!(std::fs::read_to_string(written(folder, "counter.v")).unwrap(), module);
+    }
+}
