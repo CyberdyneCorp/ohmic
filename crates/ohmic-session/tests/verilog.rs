@@ -520,6 +520,19 @@ fn a_derivative_keeps_joined_nodes_apart() {
     assert_close(last(&outcome, "i(v1)"), -(1e-3 + 1e-3 + 3e-3 - 40e-3 + 500e-3), 1e-9);
 }
 
+/// Nodes that nothing but a short between them holds are no unknowns, also if `ddx` names them.
+#[test]
+fn a_derivative_by_a_joined_pair_without_currents_needs_no_unknown() {
+    let own = module(
+        "electrical x, y; real i;",
+        "V(x, y) <+ 0;
+         i = 1m * V(p, n) + 2m * V(x, y);
+         I(p, n) <+ i + ddx(i, V(x));",
+    );
+    let outcome = run_one(&own, &format!("{OWN}V1 a 0 1\n.tran 1n 5n"));
+    assert_close(last(&outcome, "i(v1)"), -(1e-3 + 1e-3 + 2e-3), 1e-9);
+}
+
 /// A circuit without curves takes its steps with constant matrices.
 #[test]
 fn a_straight_model_with_a_constant_part_keeps_its_current_in_time() {

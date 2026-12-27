@@ -146,7 +146,8 @@ impl Builder<'_> {
         self.sum();
         let noise = self.collect_noise();
         let mut unknowns: Vec<Unknown> = self.sums.keys().copied().collect();
-        let ends = self.trace.axes.iter().flat_map(|axis| axis.ends).flatten();
+        let axes = self.trace.axes.iter().filter(|axis| !axis.is_short());
+        let ends = axes.flat_map(|axis| axis.ends).flatten();
         unknowns.extend(ends);
         unknowns.extend(pattern.iter().flat_map(|(row, column)| [*row, *column]));
         unknowns.sort_unstable();
