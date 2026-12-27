@@ -787,3 +787,21 @@ R2 b 0 1k
         }
     }
 }
+
+/// The values of ngspice 47.
+#[test]
+fn a_polynomial_takes_the_order_of_spice2() {
+    let circuit = "V1 1 0 2 ac 1\nR1 1 0 10\nV2 2 0 3 ac 0.5\nRo o 0 1k\n";
+    let first =
+        "A1 %vd[1 0 2 0] %vd(o 0) m\n.model m spice2poly(coef=[.1 .2 -.3 .4 .5 .6 .07 .08])";
+    let second = "A1 [%vnam(v1) %vd(2 0)] %id(o 0) m\n.model m spice2poly(coef=[0 1 2 3 4] m=2)";
+    for (model, rest, small) in [(first, 11.12, 7.41), (second, -7040.0, 1160.0)] {
+        let table = run(&format!("{circuit}{model}\n.op"));
+        assert_close(column(&table, "v(o)")[0], rest, 1e-6);
+        let table = run(&format!("{circuit}{model}\n.ac lin 1 1k 1k"));
+        assert_close(column(&table, "v(o)")[0], small, 1e-6);
+    }
+    let error =
+        load(&format!("{circuit}A1 %vd[1 0] %vd(o 0) m\n.model m spice2poly(coef=[1])\n.op"));
+    assert!(error.map(|_| ()).unwrap_err()[0].contains("at least two values"));
+}

@@ -57,6 +57,7 @@ mod wave;
 
 pub use build::{Built, CodeInstance, ReadFile, SizeOf, Surroundings, build};
 pub use catalogue::{Connection, PortInfo, PortKind, models, ports};
+pub use law::polynomial::next_product;
 pub use logic::{Level, State, Strength};
 pub use model::Function;
 pub use primitive::{Action, Command, Comparison, Fault, Rounds, Signal, Stimulus, Time};

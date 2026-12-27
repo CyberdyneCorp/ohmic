@@ -171,6 +171,14 @@ const METER: &[PortInfo] =
     &[port("in", &[PortKind::Voltage, PortKind::VoltageDifference]), output("out")];
 const CAPACITOR: &[PortInfo] = &[port("cap", &[PortKind::ResistanceDifference])];
 const INDUCTOR: &[PortInfo] = &[conductance("ind")];
+/// `spice2poly` has nodes in pairs, as the sources of SPICE2.
+const POLYNOMIAL: &[PortInfo] = &[
+    list(port(
+        "in",
+        &[PortKind::VoltageDifference, PortKind::CurrentDifference, PortKind::SourceCurrent],
+    )),
+    port("out", &[PortKind::VoltageDifference, PortKind::CurrentDifference]),
+];
 /// `multi_input_pwl` measures between two nodes only.
 const GATE_CURVE: &[PortInfo] = &[
     list(port("in", &[PortKind::VoltageDifference, PortKind::CurrentDifference])),
@@ -249,6 +257,7 @@ const MODELS: &[(&str, &[PortInfo])] = &[
     ("d_pwm", CLOCK),
     ("gain", FUNCTION),
     ("summer", COMBINATION),
+    ("spice2poly", POLYNOMIAL),
     ("mult", COMBINATION),
     ("divide", &[input("num"), input("den"), output("out")]),
     ("limit", FUNCTION),

@@ -16,6 +16,7 @@ use crate::law::dynamic::{
     DelayTime, Differentiator, Integrator, Oscillator, Shape, Store, Tap, Tuning, Winding,
 };
 use crate::law::memory::{Earlier, Hysteresis, Slew};
+use crate::law::polynomial::Polynomial;
 use crate::law::supply::{LimitedAmplifier, Transconductor};
 use crate::law::switch::Switch;
 use crate::law::variable::{Memristor, Potentiometer};
@@ -532,6 +533,7 @@ fn law(instance: &CodeInstance, reader: &mut Reader<'_>) -> SimResult<Arc<dyn La
         }
         "divide" => Arc::new(Quotient::read(reader)?),
         "climit" => Arc::new(Between::read(reader)?),
+        "spice2poly" => Arc::new(Polynomial::read(reader, instance.ports[0].len())?),
         "pwl" => Arc::new(Table::read(reader)?),
         "hyst" => Arc::new(Hysteresis::read(reader)?),
         "slew" => Arc::new(Slew::read(reader)?),

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use ohmic_base::{Dialect, Span, Unknown};
 use ohmic_device::{ElementKind, ParamSet};
+use ohmic_event::next_product;
 use ohmic_syntax::expr::Combine;
 use ohmic_syntax::{Expr, Value};
 
@@ -327,7 +328,7 @@ pub(super) fn sum_of_terms(controls: &[Expr], coefficients: &[f64], span: Span) 
     // The factors of the present term, as indices that never decrease.
     let mut factors: Vec<usize> = Vec::new();
     for &coefficient in &coefficients[1..] {
-        next_term(&mut factors, controls.len());
+        next_product(&mut factors, controls.len());
         if coefficient == 0.0 {
             continue;
         }
@@ -340,20 +341,6 @@ pub(super) fn sum_of_terms(controls: &[Expr], coefficients: &[f64], span: Span) 
     sum
 }
 
-/// Steps to the next combination of factors with repetition.
-fn next_term(factors: &mut Vec<usize>, count: usize) {
-    match factors.iter().rposition(|&factor| factor + 1 < count) {
-        Some(index) => {
-            let next = factors[index] + 1;
-            factors[index..].fill(next);
-        }
-        None => {
-            let degree = factors.len() + 1;
-            *factors = vec![0; degree];
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,7 +350,7 @@ mod tests {
         let mut factors = Vec::new();
         let mut terms = Vec::new();
         for _ in 0..19 {
-            next_term(&mut factors, 3);
+            next_product(&mut factors, 3);
             terms.push(factors.iter().map(|factor| (factor + 1).to_string()).collect::<String>());
         }
         assert_eq!(
