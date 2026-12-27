@@ -3,14 +3,17 @@
 //!
 //! - `cards` reads their models.
 //! - `law` has the equations of a line at rest and for small signals.
+//! - `growth` has the losses that grow with the frequency.
 //! - `kernel` has its responses to a pulse over time, and `bessel` the functions
-//!   that these need.
+//!   that these need. `inversion` finds the responses that no formula gives, and
+//!   `table` keeps them.
 //! - `track` remembers the waveforms at both ends, `tail` adds up what a lossy
 //!   line still sends of older ones, and `memory` makes the numbers for the
 //!   next step from both. It is one of the [timers](crate::timer).
 //! - `modes` takes several conductors apart into lines with one, on `matrix`.
 //!   Where that is not exact, `scatter` tells how good it is, and `exact` has the
 //!   equations for small signals.
+//!   `lumps` has the shared losses that grow with the frequency.
 //! - `wiring` connects all of this with the unknowns of the circuit, and `device`
 //!   puts the numbers into its equations.
 
@@ -18,12 +21,16 @@ mod bessel;
 mod cards;
 mod device;
 mod exact;
+mod growth;
+mod inversion;
 mod kernel;
 mod law;
+mod lumps;
 mod matrix;
 mod memory;
 mod modes;
 mod scatter;
+mod table;
 mod tail;
 mod track;
 mod tuning;
@@ -38,7 +45,9 @@ pub(crate) use device::Line;
 use device::Thread;
 use exact::Exact;
 use law::Telegraph;
+use lumps::{Kind, Link, Lumps};
 pub(crate) use memory::Memory;
+use memory::Waves;
 use modes::{Plan, Totals};
 use tuning::Tuning;
 use wiring::Strand;
@@ -206,10 +215,22 @@ fn several(
         threads.extend(of_mode);
         memories.extend(memory);
     }
+    let links: Vec<Link> = wiring
+        .channels
+        .iter()
+        .map(|channel| {
+            let slots = [(); 2].map(|()| drive(layout));
+            Link::new(layout, channel.clone(), slots)
+        })
+        .collect();
+    let lumps =
+        Kind::ALL.map(|kind| Lumps::new(kind, totals.cutoff, totals.duration(), links.iter()));
+    memories.extend(lumps.into_iter().filter(|lumps| !lumps.is_empty()).map(Memory::Lumps));
     let exact = plan.error.map(|_| totals.seen_by(&plan.modes));
     let exact = exact.map(|totals| Exact::new(layout, totals, &wiring));
     let tuning = Tuning::new(instance, None, length);
-    (Line::new((name, instance.copies), wiring, threads, exact, tuning), memories, notes)
+    let line = Line::new((name, instance.copies), wiring, threads, exact, tuning);
+    (line.with_links(links), memories, notes)
 }
 
 /// Makes threads that all follow `law`, and the memory that they share.
@@ -221,7 +242,7 @@ fn thread<'a>(
     strands: impl IntoIterator<Item = &'a Strand>,
     start: Option<[f64; 4]>,
 ) -> (Vec<Thread>, Option<Memory>) {
-    let mut memory = law.is_reactive().then(|| Memory::new(law, options));
+    let mut memory = law.is_reactive().then(|| Waves::new(law, options));
     let threads = strands.into_iter().map(|strand| {
         let slots = memory.as_mut().map(|memory| {
             let slots = [(); DRIVES].map(|()| drive(layout));
@@ -230,7 +251,7 @@ fn thread<'a>(
         });
         Thread::new(layout, law, strand, slots)
     });
-    (threads.collect(), memory)
+    (threads.collect(), memory.map(|waves| Memory::Waves(Box::new(waves))))
 }
 
 #[cfg(test)]

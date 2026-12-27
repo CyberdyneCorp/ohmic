@@ -107,9 +107,9 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `PULSE` and `SINE` with a number of cycles | – | – | Error |
 | `T` lines with `Z0` and `TD`, or `F` and `NL` | Yes | Yes | Yes |
 | `T` lines with a length | Yes: `L` multiplies `TD` | Yes: `LEN` with `R`, `L`, `G`, `C`, also from a `TRN` model | – |
-| `R` and `G` of `T` as functions of `s` | – | Error | – |
+| `R` and `G` of `T` as [functions of `s`](#transmission-lines) | – | `sqrt(s)` in `R` and `abs(s)` in `G`, with constants; others are errors | – |
 | [Coupled lines](#transmission-lines) | `W` and `U` | `K` between `T` lines, with `LM` and `CM` | – |
-| `W` with `RLGCMODEL`, `RLGCFILE`, or `UMODEL` with `ELEV=2` | Yes; error for `RS`, `GD` and `RSGND` that are not zero; `DELAYOPT` and others that steer the algorithm give a warning | – | – |
+| `W` with `RLGCMODEL`, `RLGCFILE`, or `UMODEL` with `ELEV=2` | Yes, also `RS`, `GD`, `RSGND`, `FGD` and `SCALE_RS`; error for `WP` with `GD`; `DELAYOPT`, `INCLUDERSIMAG=NO` and `INCLUDEGDIMAG=NO` give a warning | – | – |
 | `W` with `FSMODEL`, `TABLEMODEL`, `SMODEL` | Error | – | – |
 | `U` lines | With `ELEV=2` and `LLEV=0`; `LUMPS` gives a warning, geometry and measured data an error | – | – |
 | `O` and `U` lines with `ltra` and `urc` models | – | – | Yes |
@@ -146,8 +146,28 @@ K12 T1 T2 LM=.04u CM=6p
   `ROGND` and `LGND` of the return go into every cell. The file of `RLGCFILE` has the number of conductors and then `Lo`, `Co`, `Ro`,
   `Go`, `Rs` and `Gd` in this order, where the last ones may be missing.
 - **`U`.** The capacitances and conductances are those between two conductors (`C12`), or to the return (`CR1`), all positive. A `U` counts
-  the skin resistance `R1S` as a constant beside `R1C`, as the manual says, but in a `W` it would grow with the frequency and is an error.
-- **Losses that grow with the frequency** (`Rs`, `Gd`, or functions of `s`) are errors: without them the edges would be too sharp.
+  the skin resistance `R1S` as a constant beside `R1C`, as the manual says, but in a `W` it is `Rs`, which grows with the frequency.
+- **Losses that grow with the frequency** follow [one causal law](netlist.md#losses-that-grow-with-the-frequency) in all analyses.
+  - `Rs` of a `W` is the skin effect of the HSPICE manual, `Rs sqrt(f) (1 + j)`, which is `INCLUDERSIMAG=YES`, the default there.
+    `RSGND` goes into every cell of `Rs`.
+  - `Gd` gives the conductance `Gd f / sqrt(1 + (f / fgd)^2)` of the manual. The manual itself says that this law alone is not
+    causal. Here `Co` therefore falls slowly with the frequency, and the given value holds at 1 GHz. HSPICE keeps `Co`
+    constant, unless `INCLUDEGDIMAG=YES` lets it fit a causal law. That fit takes no `fgd`, but Ohmic takes it in both cases.
+  - `WP` makes `Gd` a single relaxation, in other units, and is an error.
+  - In PSpice, `R` can be `r0 + r1*sqrt(k*s)` and `G` can be `g0 + g1*abs(k*s)`. The guide of PSpice allows any function of `s`, but
+    Ohmic takes only these. In `abs(s)` it sees `2 pi f`, and adds the capacitance that belongs to it as for `Gd`; `C` holds at 1 GHz.
+
+```spice deck
+A trace of HSPICE with skin effect and losses of the board
+.options dialect=hspice
+V1 in 0 PWL(0 0 1n 0 1.05n 1)
+R1 in a 50
+W1 a 0 b 0 RLGCMODEL=trace N=1 L=0.3
+R2 b 0 50
+.MODEL trace W MODELTYPE=RLGC N=1 Lo=333n Co=133p Ro=5 Rs=1m Gd=16.7p
+.TRAN 10p 6n
+.END
+```
 
 ### Models
 

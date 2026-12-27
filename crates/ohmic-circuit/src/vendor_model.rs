@@ -1,11 +1,12 @@
 //! What `.model` statements of `PSpice`, `LTspice` and HSPICE say beyond those
 //! of ngspice: models derived from others, tolerances, temperatures and sizes.
 
+use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
 use ohmic_base::{Dialect, Span};
 use ohmic_device::{ModelCard, ParamSet, ParamValue};
-use ohmic_syntax::{Command, Value, Word};
+use ohmic_syntax::{Command, GrowingLoss, Value, Word};
 
 use crate::args::{Flat, Positional};
 use crate::code;
@@ -76,6 +77,10 @@ fn raise_breakdown(params: &mut ParamSet, share: f64) {
     params.set("tlev", ParamValue::Number(1.0));
 }
 
+/// What `r = r0 + k*sqrt(s)` of a line has as `rs`, and `g = g0 + k*abs(s)` as `gd`.
+pub(crate) const GROWING_RESISTANCE: &str = "r(s)";
+pub(crate) const GROWING_CONDUCTANCE: &str = "g(s)";
+
 impl Scopes {
     /// Sets the parameters of a model that a script changes, with their meaning
     /// in this dialect.
@@ -123,9 +128,7 @@ impl Scopes {
                 defaults.inductance = self.single_number(scope, name, values);
                 Some(defaults.inductance.is_some())
             }
-            (Dialect::Pspice, "trn", _) => {
-                self.refuses_function(scope, name, values).then_some(false)
-            }
+            (Dialect::Pspice, "trn", _) => self.set_growing_loss(scope, name, values, params),
             (Dialect::Pspice | Dialect::Ltspice, "d", "tbv1") => {
                 let share = self.single_number(scope, name, values);
                 raise_breakdown(params, share.unwrap_or(0.0));
@@ -146,28 +149,54 @@ impl Scopes {
         }
     }
 
-    /// Reports `r` and `g` of a line that are functions of the frequency, which
-    /// `PSpice` has for the skin effect and the losses of the dielectric.
-    pub(crate) fn refuses_function(
+    /// Reads `r` and `g` of a line that are functions of the frequency, which
+    /// `PSpice` has for the skin effect and the losses of the dielectric. The part
+    /// that grows goes to a parameter that no netlist can name. Returns `None` for
+    /// any other parameter, and whether the function is one of those here.
+    pub(crate) fn set_growing_loss(
         &mut self,
         scope: ScopeId,
         name: &Word,
         values: &[Value],
-    ) -> bool {
-        let is_function = |value: &Value| match value {
+        params: &mut ParamSet,
+    ) -> Option<bool> {
+        let growing = match name.text.as_str() {
+            "r" => GROWING_RESISTANCE,
+            "g" => GROWING_CONDUCTANCE,
+            _ => return None,
+        };
+        params.remove(growing);
+        let is_function = |value: &&Value| match value {
             Value::Expr(expr) => expr.mentions("s"),
             Value::Word(word) => word.text == "s",
             Value::Text(..) => false,
         };
-        let refuses = matches!(&*name.text, "r" | "g")
-            && !self.has_parameter(scope, "s")
-            && values.iter().any(is_function);
-        if refuses {
-            let message =
-                format!("`{}` as a function of the frequency `s` is not supported", name.text);
-            self.error(code::UNSUPPORTED, message, name.span);
+        if self.has_parameter(scope, "s") {
+            return None;
         }
-        refuses
+        let loss = match values.iter().find(is_function)? {
+            Value::Expr(expr) if values.len() == 1 => self.growing_loss(scope, expr),
+            _ => {
+                let message = format!("`{}` needs one number or a function of `s`", name.text);
+                self.error(code::BAD_VALUE, message, name.span);
+                None
+            }
+        };
+        let Some(GrowingLoss { constant, root, size }) = loss else { return Some(false) };
+        // Over the whole axis, `rs sqrt(s / pi)` and `gd |s| / (2 pi)`.
+        let (value, other, law) = if growing == GROWING_RESISTANCE {
+            (root * PI.sqrt(), size, "`sqrt(s)`, the skin effect")
+        } else {
+            (size * TAU, root, "`abs(s)`, the losses of a dielectric")
+        };
+        if other != 0.0 {
+            let message = format!("`{}` of a line can only grow with {law}", name.text);
+            self.error(code::UNSUPPORTED, message, name.span);
+            return Some(false);
+        }
+        params.set(name.text.as_str(), ParamValue::Number(constant));
+        params.set(growing, ParamValue::Number(value));
+        Some(true)
     }
 
     /// Reports the levels of transistors that are another model in this dialect

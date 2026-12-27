@@ -18,6 +18,7 @@
 
 use ohmic_base::{CancelToken, SimResult};
 
+use super::growth::Growth;
 use super::law::Telegraph;
 use super::matrix::Matrix;
 use super::scatter;
@@ -47,8 +48,14 @@ pub(super) struct Totals {
     pub(super) inductance: Matrix<f64>,
     /// Siemens.
     pub(super) conductance: Matrix<f64>,
-    /// Farads.
+    /// Farads. With losses of the dielectric, those at the highest frequencies.
     pub(super) capacitance: Matrix<f64>,
+    /// `Rs` in ohms per square root of a hertz. See [`Growth`].
+    pub(super) skin: Matrix<f64>,
+    /// `Gd` in siemens per hertz.
+    pub(super) leak: Matrix<f64>,
+    /// `fgd` in hertz.
+    pub(super) cutoff: f64,
 }
 
 impl Totals {
@@ -59,6 +66,9 @@ impl Totals {
             inductance: modes.voltages.around(&self.inductance),
             conductance: modes.currents.around(&self.conductance),
             capacitance: modes.currents.around(&self.capacitance),
+            skin: modes.voltages.around(&self.skin),
+            leak: modes.currents.around(&self.leak),
+            cutoff: self.cutoff,
         }
     }
 
@@ -68,10 +78,11 @@ impl Totals {
 
     /// The line at `factor` times its length.
     pub(super) fn scaled(&self, factor: f64) -> Self {
-        let Self { resistance, inductance, conductance, capacitance } = self;
-        let [resistance, inductance, conductance, capacitance] =
-            [resistance, inductance, conductance, capacitance].map(|part| part.scaled(factor));
-        Self { resistance, inductance, conductance, capacitance }
+        let Self { resistance, inductance, conductance, capacitance, skin, leak, cutoff } = self;
+        let [resistance, inductance, conductance, capacitance, skin, leak] =
+            [resistance, inductance, conductance, capacitance, skin, leak]
+                .map(|part| part.scaled(factor));
+        Self { resistance, inductance, conductance, capacitance, skin, leak, cutoff: *cutoff }
     }
 
     /// The longest delay or, without inductance, a time that diffusion takes.
@@ -107,6 +118,17 @@ pub(super) struct Modes {
     pub(super) series: Matrix<f64>,
     /// The conductances that modes share.
     pub(super) shunt: Matrix<f64>,
+    /// What modes share of `Rs` and `Gd`, with `fgd`.
+    pub(super) skin: Matrix<f64>,
+    pub(super) leak: Matrix<f64>,
+    pub(super) cutoff: f64,
+}
+
+impl Modes {
+    /// Whether no mode feels another one.
+    fn are_apart(&self) -> bool {
+        [&self.series, &self.shunt, &self.skin, &self.leak].iter().all(|shared| shared.is_zero())
+    }
 }
 
 /// The modes and the number of sections.
@@ -150,7 +172,7 @@ pub(super) fn plan(
             continue;
         }
         let modes = basis.modes(totals, &groups).map_err(refusal)?;
-        if best.is_none() && modes.series.is_zero() && modes.shunt.is_zero() {
+        if best.is_none() && modes.are_apart() {
             return Ok(Plan { modes, sections: 1, error: None });
         }
         let errors = scatter::errors(totals, &modes, MOST_DOUBLINGS, cancel)?;
@@ -213,7 +235,10 @@ impl Basis {
             currents: self.currents.clone(),
             laws: Vec::new(),
             series: nothing.clone(),
-            shunt: nothing,
+            shunt: nothing.clone(),
+            skin: nothing.clone(),
+            leak: nothing,
+            cutoff: totals.cutoff,
         };
         align(&mut modes, totals, &self.squares, groups);
         let seen = totals.seen_by(&modes);
@@ -233,14 +258,19 @@ impl Basis {
 /// Turns the modes of each group so that their losses are their own.
 fn align(modes: &mut Modes, totals: &Totals, squares: &[f64], groups: &[usize]) {
     let seen = totals.seen_by(modes);
+    // Those losses that grow with the frequency count at a typical one.
+    let typical = 1.0 / totals.duration();
+    let growing = [MIXTURE.powi(2) * typical.sqrt(), MIXTURE.powi(3) * typical];
     let mut first = 0;
     for size in groups {
         let end = first + size;
         let losses = Matrix::new(end - first, |i, j| {
             let (i, j) = (first + i, first + j);
             let leak = seen.conductance.at(i, j) / (squares[i] * squares[j]).sqrt();
+            let growing = growing[0] * seen.skin.at(i, j)
+                + growing[1] * seen.leak.at(i, j) / (squares[i] * squares[j]).sqrt();
             // Without inductance `R` is 1 for every mode already.
-            seen.resistance.at(i, j) + MIXTURE * leak
+            seen.resistance.at(i, j) + MIXTURE * leak + growing
         });
         let (_, turn) = losses.eigen();
         let whole = Matrix::new(squares.len(), |i, j| {
@@ -265,15 +295,18 @@ fn share_losses(modes: &mut Modes, seen: &Totals) -> Result<(), &'static str> {
         apart(&seen.resistance).ok_or("`r` must not have a negative eigenvalue")?;
     let (conductances, shunt) =
         apart(&seen.conductance).ok_or("`g` must not have a negative eigenvalue")?;
+    let (skins, skin) = apart(&seen.skin).ok_or("`rs` must not have a negative eigenvalue")?;
+    let (leaks, leak) = apart(&seen.leak).ok_or("`gd` must not have a negative eigenvalue")?;
     modes.laws = (0..resistances.len())
         .map(|k| Telegraph {
             resistance: resistances[k],
             inductance: seen.inductance.at(k, k),
             conductance: conductances[k],
             capacitance: seen.capacitance.at(k, k),
+            growth: Growth { skin: skins[k], leak: leaks[k], cutoff: seen.cutoff },
         })
         .collect();
-    (modes.series, modes.shunt) = (series, shunt);
+    (modes.series, modes.shunt, modes.skin, modes.leak) = (series, shunt, skin, leak);
     Ok(())
 }
 
@@ -329,6 +362,9 @@ mod tests {
                 .scaled(1e-4),
             capacitance: matrix([[110.0, -20.0, -3.0], [-20.0, 130.0, -25.0], [-3.0, -25.0, 95.0]])
                 .scaled(1e-12),
+            skin: matrix([[0.0; 3]; 3]),
+            leak: matrix([[0.0; 3]; 3]),
+            cutoff: 1e13,
         }
     }
 
@@ -366,6 +402,9 @@ mod tests {
             conductance: c.scaled(1e7),
             inductance: l,
             capacitance: c,
+            skin: one.scaled(1e-3),
+            leak: zero.clone(),
+            cutoff: 1e13,
         };
         let diffusive = Totals { inductance: zero.clone(), conductance: zero, ..uneven };
         for totals in [lossless, equal_wires, diffusive] {

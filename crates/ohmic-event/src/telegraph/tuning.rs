@@ -9,7 +9,7 @@ use ohmic_device::Tunable;
 use super::law::Telegraph;
 use super::{LineInstance, LineLaw};
 
-/// What a line is made of, per unit of its length.
+/// What a line is made of, per unit of its length. The capacitance is nominal.
 #[derive(Clone, Debug)]
 enum Unit {
     Lossless {
@@ -53,7 +53,8 @@ impl Tuning {
                 let prefix = if card.name == instance.name { "" } else { ":" };
                 let of_model = if card.kind == "ltra" { ":len" } else { ":length" };
                 let name = if instance.length.is_some() { of_element } else { of_model };
-                (Unit::Lossy(totals.shortened(length), prefix), Some(name))
+                let nominal = totals.with_nominal_capacitance();
+                (Unit::Lossy(nominal.shortened(length), prefix), Some(name))
             }
             _ => {
                 let name = if instance.length.is_some() { of_element } else { ":length" };
@@ -76,6 +77,8 @@ impl Tuning {
                     ("l", law.inductance, true),
                     ("g", law.conductance, false),
                     ("c", law.capacitance, true),
+                    ("rs", law.growth.skin, true),
+                    ("gd", law.growth.leak, true),
                 ];
                 let given = parts.into_iter().filter(|(_, value, _)| *value > 0.0);
                 let tunable = |(own, value, is_reactive)| {
@@ -113,6 +116,8 @@ impl Tuning {
                 "l" => &mut law.inductance,
                 "g" => &mut law.conductance,
                 "c" => &mut law.capacitance,
+                "rs" => &mut law.growth.skin,
+                "gd" => &mut law.growth.leak,
                 _ => return None,
             },
             _ => return None,
@@ -129,7 +134,7 @@ impl Tuning {
             Unit::Lossless { impedance, delay } => {
                 Some(Telegraph::lossless(*impedance, delay * self.length))
             }
-            Unit::Lossy(law, _) => Some(law.shortened(1.0 / self.length)),
+            Unit::Lossy(law, _) => Some(Telegraph::from_nominal(&law.shortened(1.0 / self.length))),
             Unit::Several => None,
         }
     }

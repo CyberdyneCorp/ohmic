@@ -1,9 +1,10 @@
 //! `U` and `W` of HSPICE: lines by their matrices per metre.
 //!
 //! The sources are the Star-Hspice Manual 1998.2, chapter 21, and the HSPICE
-//! Signal Integrity User Guide A-2007.12, chapter 3. What depends on the
-//! frequency there, the skin effect `rs` and the dielectric loss `gd`, is an
-//! error unless it is zero.
+//! Signal Integrity User Guide A-2007.12, chapter 3. The skin effect is
+//! `rs sqrt(f) (1 + j)` there. The dielectric loss `gd f` has no capacitance that
+//! belongs to it in this law, which the guide calls not causal; `ohmic-event` adds
+//! it.
 
 use std::sync::Arc;
 
@@ -35,19 +36,13 @@ pub(super) fn is_line(parts: &Parts<'_>) -> bool {
 impl Elaborator {
     /// `wname a1 a2 ... ra b1 b2 ... rb n=... l=... rlgcmodel=...`.
     pub(super) fn matrix_line(&mut self, mut parts: Parts<'_>) -> Option<()> {
-        // These steer the algorithm, or what depends on the frequency.
-        const STEERING: [&str; 5] =
-            ["delayopt", "fgd", "includersimag", "includegdimag", "scale_rs"];
-        const NAMES: Accepted = Accepted { numbers: &["n", "l"], ..NOTHING };
+        const NAMES: Accepted = Accepted { numbers: &["n", "l", "fgd", "scale_rs"], ..NOTHING };
         if let Some((key, _)) = self.take(&mut parts, &OTHER_SOURCES) {
             let message = format!("`{}` of a line is not supported", key.name.text);
             self.scopes.error(code::UNSUPPORTED, message, key.name.span);
             return None;
         }
-        while let Some((key, _)) = self.take(&mut parts, &STEERING) {
-            let message = format!("`{}` of a line has no effect", key.name.text);
-            self.scopes.warn(code::INFORMATION_IGNORED, message, key.name.span);
-        }
+        self.steering(&mut parts);
         let (key, values) = self.take(&mut parts, &SOURCES)?;
         let count = parts.args.positional.len();
         if count < 4 || count % 2 == 1 {
@@ -59,15 +54,17 @@ impl Elaborator {
         let size = nodes.len() / 2 - 1;
         self.check_size(params.number("n"), size, parts.span)?;
         let length = self.length(params.number("l"), parts.span)?;
-        let card = match (key.name.text.as_str(), values) {
-            ("rlgcfile", [Value::Text(name, span)]) => self.matrix_file(name, size, *span)?,
+        let (mut matrices, name) = match (key.name.text.as_str(), values) {
+            ("rlgcfile", [Value::Text(name, span)]) => {
+                (self.matrix_file(name, size, *span)?, name.clone())
+            }
             ("rlgcmodel", [Value::Word(word)]) => {
                 let card = self.scopes.model(parts.scope, word, &["w"])?;
-                self.matrix_model(&card, size, word)?
+                (self.matrix_model(&card, size, word)?, card.name.clone())
             }
             ("umodel", [Value::Word(word)]) => {
                 let card = self.scopes.model(parts.scope, word, &["u"])?;
-                self.branch_model(&card, size, word, false)?
+                (self.branch_model(&card, size, word, false)?, card.name.clone())
             }
             _ => {
                 let message = format!("`{}` needs one name", key.name.text);
@@ -75,7 +72,27 @@ impl Elaborator {
                 return None;
             }
         };
-        self.finish_coupled(parts, nodes, Arc::new(card), Some(length))
+        matrices.cutoff = params.number("fgd").unwrap_or(0.0);
+        matrices.skin.scale(params.number("scale_rs").unwrap_or(1.0));
+        self.finish_coupled(parts, nodes, Arc::new(matrices.card(&name)), Some(length))
+    }
+
+    /// Reads the parameters that steer the algorithm of HSPICE, or choose laws
+    /// that have no causal answer.
+    fn steering(&mut self, parts: &mut Parts<'_>) {
+        const NAMES: [&str; 3] = ["delayopt", "includersimag", "includegdimag"];
+        while let Some((key, values)) = self.take(parts, &NAMES) {
+            let is_yes = matches!(values, [Value::Word(word)] if word.text == "yes");
+            let reason = match key.name.text.as_str() {
+                "delayopt" => "",
+                // This is what `rs` and `gd` always do here.
+                _ if is_yes => continue,
+                "includersimag" => ": the skin effect always has its inductance",
+                _ => ": the losses of a dielectric always have their capacitance",
+            };
+            let message = format!("`{}` of a line has no effect{reason}", key.name.text);
+            self.scopes.warn(code::INFORMATION_IGNORED, message, key.name.span);
+        }
     }
 
     /// `uname a1 a2 ... ra b1 b2 ... rb model l=...`.
@@ -95,8 +112,8 @@ impl Elaborator {
             self.scopes.warn(code::INFORMATION_IGNORED, message, parts.span);
         }
         let length = self.length(params.number("l"), parts.span)?;
-        let card = self.branch_model(&card, nodes.len() / 2 - 1, &word, true)?;
-        self.finish_coupled(parts, nodes, Arc::new(card), Some(length))
+        let matrices = self.branch_model(&card, nodes.len() / 2 - 1, &word, true)?;
+        self.finish_coupled(parts, nodes, Arc::new(matrices.card(&card.name)), Some(length))
     }
 
     fn length(&mut self, length: Option<f64>, span: Span) -> Option<f64> {
@@ -127,7 +144,7 @@ impl Elaborator {
     }
 
     /// `.model name w modeltype=rlgc n=... lo=... co=...`.
-    fn matrix_model(&mut self, card: &ModelCard, size: usize, word: &Word) -> Option<ModelCard> {
+    fn matrix_model(&mut self, card: &ModelCard, size: usize, word: &Word) -> Option<Rlgc> {
         const NAMES: [&str; 12] =
             ["modeltype", "n", "lo", "co", "ro", "go", "rs", "gd", "wp", "rognd", "rsgnd", "lgnd"];
         let name = &word.text;
@@ -150,25 +167,26 @@ impl Elaborator {
         };
         let matrices = ["ro", "lo", "go", "co", "rs", "gd"].map(&mut matrix);
         let [
-            Some(resistance),
-            Some(inductance),
+            Some(mut resistance),
+            Some(mut inductance),
             Some(conductance),
             Some(capacitance),
-            Some(rs),
-            Some(gd),
+            Some(mut skin),
+            Some(leak),
         ] = matrices
         else {
             return None;
         };
         let common = |name| card.params.number(name).unwrap_or(0.0);
-        if common("rsgnd") != 0.0 {
-            return self.bad_model(varies("rsgnd"), word.span);
+        if common("wp") != 0.0 && !leak.is_zero() {
+            let message = "`wp`, which makes `gd` a single relaxation, is not supported; without \
+                           it `gd` grows with the frequency";
+            return self.bad_model(message, word.span);
         }
-        let mut matrices = Rlgc { resistance, inductance, conductance, capacitance };
-        matrices.resistance.add_everywhere(common("rognd"));
-        matrices.inductance.add_everywhere(common("lgnd"));
-        self.without_frequency(&[("rs", &rs), ("gd", &gd)], word.span)?;
-        Some(matrices.card(&card.name))
+        resistance.add_everywhere(common("rognd"));
+        inductance.add_everywhere(common("lgnd"));
+        skin.add_everywhere(common("rsgnd"));
+        Some(Rlgc { resistance, inductance, conductance, capacitance, skin, leak, cutoff: 0.0 })
     }
 
     fn lower(&mut self, name: &str, values: &[f64], size: usize, span: Span) -> Option<Symmetric> {
@@ -185,16 +203,9 @@ impl Elaborator {
         matrix
     }
 
-    fn without_frequency(&mut self, matrices: &[(&str, &Symmetric)], span: Span) -> Option<()> {
-        match matrices.iter().find(|(_, matrix)| !matrix.is_zero()) {
-            Some((name, _)) => self.bad_model(varies(name), span),
-            None => Some(()),
-        }
-    }
-
     /// Reads the number of conductors and then the matrices `lo`, `co`, `ro`,
     /// `go`, `rs` and `gd`, of which the last ones may be missing.
-    fn matrix_file(&mut self, name: &str, size: usize, span: Span) -> Option<ModelCard> {
+    fn matrix_file(&mut self, name: &str, size: usize, span: Span) -> Option<Rlgc> {
         let path = self.scopes.folder.join(name);
         let text = match self.scopes.context.read_text(&path) {
             Ok(text) => text,
@@ -230,27 +241,28 @@ impl Elaborator {
             let matrix = cells.and_then(|cells| Symmetric::from_lower(size, cells));
             matrix.unwrap_or_else(|| Symmetric::zero(size))
         };
-        self.without_frequency(&[("rs", &matrix(4)), ("gd", &matrix(5))], span)?;
-        let matrices = Rlgc {
+        Some(Rlgc {
             inductance: matrix(0),
             capacitance: matrix(1),
             resistance: matrix(2),
             conductance: matrix(3),
-        };
-        Some(matrices.card(name))
+            skin: matrix(4),
+            leak: matrix(5),
+            cutoff: 0.0,
+        })
     }
 
     /// `.model name u level=3 elev=2 l11=... cr1=... c12=...`: capacitances and
     /// conductances between two conductors, or to the return `r`. Of the
-    /// resistance, `c` is the core and `s` what the skin effect adds at one
-    /// frequency. A `U` takes this for all, but a `W` for a law.
+    /// resistance, `c` is the core and `s` belongs to the skin effect. A `U` takes
+    /// it as a constant that it adds, and a `W` as `rs`.
     fn branch_model(
         &mut self,
         card: &ModelCard,
         size: usize,
         word: &Word,
         has_constant_skin: bool,
-    ) -> Option<ModelCard> {
+    ) -> Option<Rlgc> {
         const WITHOUT_EFFECT: [&str; 6] = ["plev", "nlay", "dlev", "wlump", "maxl", "corkd"];
         let span = word.span;
         if size > MOST_OF_U {
@@ -277,10 +289,13 @@ impl Elaborator {
             let ParamValue::Number(value) = value else {
                 return self.bad_model(format!("`{name}` needs one number"), span);
             };
-            if name.starts_with('r') && name.ends_with('s') && !has_constant_skin && *value != 0.0 {
-                return self.bad_model(varies(name), span);
-            }
-            if !set_branch(&mut matrices, name, size, *value) {
+            let is_skin = name.starts_with('r') && name.ends_with('s') && !has_constant_skin;
+            let is_known = if is_skin {
+                set_resistance(&mut matrices.skin, name, *value)
+            } else {
+                set_branch(&mut matrices, name, *value)
+            };
+            if !is_known {
                 let message = format!(
                     "the model `{}` has a parameter `{name}`, which a line with {size} conductors and `elev=2` does not have here",
                     word.text
@@ -288,37 +303,48 @@ impl Elaborator {
                 return self.bad_model(message, span);
             }
         }
-        Some(matrices.card(&card.name))
+        Some(matrices)
     }
 }
 
-/// The message for a loss that depends on the frequency.
-fn varies(name: &str) -> String {
-    format!("`{name}`, a loss that depends on the frequency, is not supported; it must be zero")
+/// The conductor of a digit from 1 to `size`, counted from 0.
+fn conductor(sign: char, size: usize) -> Option<usize> {
+    let number = sign.to_digit(10)? as usize;
+    (1..=size).contains(&number).then(|| number - 1)
+}
+
+/// Adds the value of a name such as `r11`, `r1c` or `rrs` to a matrix of
+/// resistances. Returns whether there is such a name.
+fn set_resistance(matrix: &mut Symmetric, name: &str, value: f64) -> bool {
+    let signs: Vec<char> = name.chars().collect();
+    let ['r', first, second] = signs[..] else { return false };
+    if first == 'r' && matches!(second, 'r' | 'c' | 's') {
+        matrix.add_everywhere(value);
+        return true;
+    }
+    match conductor(first, matrix.size()) {
+        Some(i) if matches!(second, 'c' | 's') || conductor(second, matrix.size()) == Some(i) => {
+            matrix.add(i, i, value);
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Puts the value of a name such as `r11`, `cr1` or `c12` in its place.
 /// Returns whether there is such a name.
-fn set_branch(matrices: &mut Rlgc, name: &str, size: usize, value: f64) -> bool {
+fn set_branch(matrices: &mut Rlgc, name: &str, value: f64) -> bool {
+    let size = matrices.resistance.size();
     let signs: Vec<char> = name.chars().collect();
-    let conductor = |sign: char| {
-        let number = sign.to_digit(10)? as usize;
-        (1..=size).contains(&number).then(|| number - 1)
+    let ['l' | 'c' | 'g', first, second] = signs[..] else {
+        return set_resistance(&mut matrices.resistance, name, value);
     };
-    match signs[..] {
-        ['r', 'r', 'r' | 'c' | 's'] => matrices.resistance.add_everywhere(value),
-        [quantity, first, second] => match (quantity, conductor(first), conductor(second)) {
-            ('r', Some(i), Some(j)) if i == j => matrices.resistance.add(i, i, value),
-            ('r', Some(i), None) if matches!(second, 'c' | 's') => {
-                matrices.resistance.add(i, i, value);
-            }
-            ('l', Some(i), Some(j)) if i <= j => matrices.inductance.add(i, j, value),
-            ('c', Some(i), Some(j)) if i < j => matrices.capacitance.add_branch(i, j, value),
-            ('c', None, Some(i)) if first == 'r' => matrices.capacitance.add(i, i, value),
-            ('g', Some(i), Some(j)) if i < j => matrices.conductance.add_branch(i, j, value),
-            ('g', None, Some(i)) if first == 'r' => matrices.conductance.add(i, i, value),
-            _ => return false,
-        },
+    match (signs[0], conductor(first, size), conductor(second, size)) {
+        ('l', Some(i), Some(j)) if i <= j => matrices.inductance.add(i, j, value),
+        ('c', Some(i), Some(j)) if i < j => matrices.capacitance.add_branch(i, j, value),
+        ('c', None, Some(i)) if first == 'r' => matrices.capacitance.add(i, i, value),
+        ('g', Some(i), Some(j)) if i < j => matrices.conductance.add_branch(i, j, value),
+        ('g', None, Some(i)) if first == 'r' => matrices.conductance.add(i, i, value),
         _ => return false,
     }
     true

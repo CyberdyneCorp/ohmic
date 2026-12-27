@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 
+use super::kernel::Kernel;
 use super::tail::Signals;
 
 /// Share of the step that would just be accurate enough.
@@ -32,6 +33,26 @@ pub(super) struct Tap {
     pub(super) share: f64,
 }
 
+/// How far parabolas are above straight lines in the middle of a step.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Arch {
+    /// The factor on the signals at the end of the step.
+    pub(super) share: f64,
+    pub(super) known: Signals,
+}
+
+/// The arch of a step from `last` to `time`, which is flat after a corner.
+fn arch(before: &Point, last: &Point, time: f64) -> Arch {
+    if last.corner {
+        return Arch::default();
+    }
+    let (first, second) = (last.time - before.time, time - last.time);
+    let scale = -second * second / (4.0 * (first + second));
+    let slope = |k: usize| (last.signals[k] - before.signals[k]) / first;
+    let known = |k: usize| -scale * (last.signals[k] / second + slope(k));
+    Arch { share: scale / second, known: std::array::from_fn(known) }
+}
+
 /// Remembers the waveforms as deviations from the start.
 ///
 /// Between two points they are parabolas through the point before as well, or
@@ -45,6 +66,8 @@ pub(super) struct Track {
     delay: f64,
     /// What is left of the pulse.
     front: f64,
+    /// See [`Kernel::reach`].
+    reach: f64,
     reltol: f64,
     vntol: f64,
     points: VecDeque<Point>,
@@ -68,21 +91,30 @@ fn bends(a: &Point, b: &Point, c: &Point) -> Signals {
 }
 
 impl Track {
-    pub(super) fn new(delay: f64, front: f64, reltol: f64, vntol: f64) -> Self {
+    pub(super) fn new(kernel: &Kernel, reltol: f64, vntol: f64) -> Self {
+        Self::with([kernel.delay, kernel.front, kernel.reach], reltol, vntol)
+    }
+
+    fn with([delay, front, reach]: [f64; 3], reltol: f64, vntol: f64) -> Self {
         let start = Point { time: 0.0, signals: [0.0; 4], corner: true };
         let points = VecDeque::from([start]);
         let longest_step = f64::INFINITY;
-        Self { delay, front, reltol, vntol, points, peaks: [0.0; 4], longest_step }
+        Self { delay, front, reach, reltol, vntol, points, peaks: [0.0; 4], longest_step }
     }
 
     fn last(&self) -> &Point {
         &self.points[self.points.len() - 1]
     }
 
-    /// What arrives at `time`, which is after the last point.
+    /// The sharp pulses that arrive at `time`, which is after the last point.
     pub(super) fn tap(&self, time: f64) -> Tap {
+        self.arriving(time, self.front)
+    }
+
+    /// The waves of one delay ago, of which `left` is left.
+    fn arriving(&self, time: f64, left: f64) -> Tap {
         let wanted = time - self.delay;
-        if self.front == 0.0 || wanted <= 0.0 {
+        if left == 0.0 || wanted <= 0.0 {
             return Tap::default();
         }
         let next = self.points.partition_point(|point| point.time < wanted);
@@ -108,15 +140,15 @@ impl Track {
             let Some(point) = point else { continue };
             let [first, second] = sent(&point.signals);
             // Each end gets what the other one has sent.
-            known[0] += self.front * weight * second;
-            known[1] += self.front * weight * first;
+            known[0] += left * weight * second;
+            known[1] += left * weight * first;
         }
-        Tap { known, share: if b.is_none() { self.front * weights[2] } else { 0.0 } }
+        Tap { known, share: if b.is_none() { left * weights[2] } else { 0.0 } }
     }
 
     /// The first arrival of a corner after `time`.
     pub(super) fn next_corner(&self, time: f64) -> f64 {
-        if self.front == 0.0 {
+        if self.reach == 0.0 {
             return f64::INFINITY;
         }
         let corners = self.points.iter().filter(|point| point.corner);
@@ -162,7 +194,7 @@ impl Track {
     /// [`error`](Self::error) this knows about the time right after a corner.
     fn missed(&self, time: f64, signals: &Signals) -> f64 {
         let start = self.last().time;
-        let [from, to] = [self.tap(start), self.tap(time)];
+        let [from, to] = [start, time].map(|time| self.arriving(time, self.reach));
         if to.share != 0.0 {
             return 0.0;
         }
@@ -175,7 +207,7 @@ impl Track {
             let error = |end: usize| {
                 let line =
                     share.mul_add(to.known[1 - end] - from.known[1 - end], from.known[1 - end]);
-                (self.front * sent[end] - line).abs() / (limits[end] + limits[2 + end])
+                (self.reach * sent[end] - line).abs() / (limits[end] + limits[2 + end])
             };
             error(0).max(error(1))
         });
@@ -189,6 +221,24 @@ impl Track {
         let cut = (CAUTION / error.sqrt()).max(DEEPEST_CUT);
         let start = self.last().time;
         (error > 1.0).then_some(start + cut * (time - start))
+    }
+
+    /// How far the parabolas of the last step are above straight lines in its
+    /// middle.
+    pub(super) fn arches(&self) -> Signals {
+        let count = self.points.len();
+        let [before, last, new] = [3, 2, 1].map(|k| count.checked_sub(k).map(|k| &self.points[k]));
+        let (Some(before), Some(last), Some(new)) = (before, last, new) else {
+            return [0.0; 4];
+        };
+        let Arch { share, known } = arch(before, last, new.time);
+        std::array::from_fn(|k| share.mul_add(new.signals[k], known[k]))
+    }
+
+    /// The same for a step until `time`, which is after the last point.
+    pub(super) fn next_arch(&self, time: f64) -> Arch {
+        let before = self.points.len().checked_sub(2).map(|index| &self.points[index]);
+        before.map_or_else(Arch::default, |before| arch(before, self.last(), time))
     }
 
     /// A longer step would not pass [`inspect`](Self::inspect).
@@ -232,7 +282,7 @@ impl Track {
         let limits = self.tolerances(&new.signals);
         let change = sent(&bends(before, last, new));
         let is_seen =
-            |end: usize| change[end].abs() * longer * self.front > limits[end] + limits[2 + end];
+            |end: usize| change[end].abs() * longer * self.reach > limits[end] + limits[2 + end];
         is_seen(0) || is_seen(1)
     }
 }
@@ -242,7 +292,7 @@ mod tests {
     use super::*;
 
     fn track(delay: f64) -> Track {
-        Track::new(delay, 0.5, 1e-3, 1e-6)
+        Track::with([delay, 0.5, 0.5], 1e-3, 1e-6)
     }
 
     /// The voltages at both ends; no current flows.
@@ -253,7 +303,7 @@ mod tests {
     #[test]
     fn waves_arrive_at_the_other_end() {
         // So inaccurate that no point counts as a corner.
-        let mut track = Track::new(2.5, 0.5, 10.0, 1.0);
+        let mut track = Track::with([2.5, 0.5, 0.5], 10.0, 1.0);
         let wave = |t: f64| ends(t * t, 1.0 - t);
         for step in 1..=10 {
             let t = f64::from(step);
@@ -264,6 +314,12 @@ mod tests {
         assert_eq!(tap.share, 0.0);
         assert!((tap.known[1] - 8.5 * 8.5 / 2.0).abs() < 1e-12, "{tap:?}");
         assert!((tap.known[0] + 7.5 / 2.0).abs() < 1e-12, "{tap:?}");
+        // A parabola between 9 and 10 is lower than a line.
+        let [arch, ..] = track.arches();
+        assert!((arch + 0.25).abs() < 1e-12, "{arch}");
+        let Arch { share, known } = track.next_arch(12.0);
+        let [first, ..] = wave(12.0);
+        assert!((share * first + known[0] + 1.0).abs() < 1e-12, "{known:?}");
         assert!(track.points.len() <= 5, "{}", track.points.len());
         // The step is longer than the delay, so the new point counts.
         let tap = track.tap(14.0);
