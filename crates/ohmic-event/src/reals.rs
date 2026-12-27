@@ -297,3 +297,48 @@ impl Reals {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use ohmic_base::Unknown;
+
+    use super::*;
+
+    /// A gain of 2 that adds 1 to its own output and leaves 3 after a second. A
+    /// bridge shows it.
+    fn growing() -> Reals {
+        let end = End { node: 0, sign: 1.0 };
+        let rule =
+            Rule::Gain { input: end, in_offset: 0.0, gain: 2.0, out_offset: 1.0, initial: 3.0 };
+        Reals {
+            nodes: vec![Shown { unknown: Unknown(1), slot: DriveSlot(0) }],
+            devices: vec![Device { rule, output: end, delay: 1.0 }],
+            bridges: vec![Bridge { input: end, gain: 0.5, duration: 0.5, slot: DriveSlot(1) }],
+            ..Reals::default()
+        }
+    }
+
+    #[test]
+    fn a_rejected_step_is_forgotten() {
+        let kernel = Kernel::default();
+        let mut reals = growing();
+        reals.rest(&kernel);
+        assert_eq!(reals.value(0), 3.0);
+        reals.begin(&kernel);
+        assert_eq!(reals.next_time(), Some(1.0));
+        for _ in 0..2 {
+            assert!(reals.step(1.0, 1.0, &kernel));
+            assert_eq!((reals.value(0), reals.next_time()), (7.0, Some(2.0)));
+            let mut drives = [0.0; 2];
+            reals.write(1.25, &mut drives);
+            assert_eq!(drives[1], 2.5);
+            reals.rollback();
+            assert_eq!((reals.value(0), reals.next_time()), (3.0, Some(1.0)));
+        }
+        reals.step(1.0, 1.0, &kernel);
+        reals.commit();
+        reals.rollback();
+        assert_eq!(reals.value(0), 7.0);
+        assert_eq!([1.0, 1.5].map(|time| reals.next_corner(time)), [1.5, 2.0]);
+    }
+}
