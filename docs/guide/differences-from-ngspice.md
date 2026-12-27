@@ -7,9 +7,10 @@ Most netlists for the supported elements and analyses run unchanged. This page l
 These are errors that name the statement, unless noted.
 
 - In [scripts](scripts.md): drawing, text in backquotes, and less common commands.
-- These XSPICE code models: `bidi_bridge`; the lines `tline`, `cpline`, `mlin`, `cpmlin` and `msopen`; `d_process` and
-  `d_cosim`, which run other programs, though a [digital module in Verilog](verilog.md) needs neither; `seegen`; and `spice2poly`, for which there is `poly` of `E` and `G`.
-  `xfer` works in every analysis but `.tran` and periodic steady states. Ohmic has the [others](mixed-signal.md).
+- The XSPICE code models `d_process`, which starts another program, and `d_cosim`, which loads machine code. A
+  [digital module in Verilog](verilog.md) needs neither. Ohmic has the [others](mixed-signal.md), without
+  `model=1` of `mlin`, `model=2` and `3` of `cpmlin` and `msopen_model=2`, which have no published meaning there.
+  `xfer` works in every analysis but `.tran` and periodic steady states.
 - `.sens` by the matrices of a coupled line `P`, which gives a warning.
 - `.osdi` and `pre_osdi`, which load compiled models. `.hdl` reads [models in Verilog-A](verilog-a.md) from their source, for
   the same `N` elements.
@@ -162,6 +163,17 @@ These are errors that name the statement, unless noted.
 | `xfer` in `.tran` | Goes on with the gain of the operating point, with a message | Error |
 | `astate` in small-signal analyses | No output | The input |
 | `astate` with 2 or 3 steps | Is 0 in the first steps | Has the value of time zero |
+| Attenuation of `tline` and `cpline` | Half of the decibels given: 3 dB per metre take 1.5 dB | All of them |
+| `tline` and `cpline` in `.op`, `.dc` and `.tran` | Without losses. `cpline` also ignores `ere` and `ero`, so that both waves travel as in the vacuum | With the losses and the speeds that `.ac` has |
+| `cpmlin` in `.tran` with `tranmodel=1` | Both waves travel as in the vacuum | With their speeds at rest |
+| Impedance of `mlin`, `cpmlin` and `msopen` | Takes 120 pi ohms for the vacuum, 0.07 % too much | 376.73 ohms |
+| `mlin` with `disp=2` | Another factor in the formula of Yamashita: the effective permittivity is up to 3 % off | As published |
+| `mlin` with `model=1`, `cpmlin` with `model=2` or `3` | Computes nothing from the sizes: 50 ohms and the permittivity of the substrate for `mlin` | Error |
+| `cpmlin` with `model=0` | Impedances that do not fit the paper of Hammerstad and Jensen: for `w/h=1`, `s/h=0.3` and `er=9.8` 54.3 and 40.2 ohms, where its own `model=1` has 62.1 and 33.6. The permittivity of the odd wave is up to 4 % off for `s/h` above 0.5 | As published: 62.1 and 33.6 ohms. Both models agree within 0.4 % there |
+| `cpmlin` with `disp=0` | The even impedance grows up to three times as fast as published: by 33 % instead of 15 % up to 20 GHz for these sizes with `h` of 1 mm. The cause is not known | As published by Kirschning and Jansen |
+| Thickness `t` in the impedance of `cpmlin` | Left out with `model=0`, and counted in parts of the formula with `model=1`: 1 to 7 % too much | The wider strips of Jansen, throughout |
+| `bidi_bridge` with slow `t_rise` or `t_fall` | The current moves in a line and can overshoot: 8.2 V behind a bridge of 3.3 V with 20 ns, 10 kΩ and 1 pF. A released node falls at once | The current that the bridge can give moves in a line, so the node stays within the levels. A released node holds until that is less than its load. With the usual 1 ns both agree within 0.8 ns |
+| `bidi_bridge` at an unknown level, with `drive_high` above `drive_low` | Pulls up like a strong 1 | Pulls to the middle, as with equal currents |
 | `memristor` at `rmin` and `rmax` | Goes slightly beyond | Stops there |
 | `ota` with `rin` or `rout` of zero | No operating point | Error |
 | `d_dff` and `d_dlatch` when set or reset becomes unknown while the other is active | Repeats its output without `rise_delay`, which can bring a change forward | Nothing changes |

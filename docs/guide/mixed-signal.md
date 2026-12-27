@@ -46,10 +46,10 @@ voltages; where the tables name another type, that one is the default.
 
 A subcircuit with a multiplier, as in `X1 a cell m=2`, cannot contain a port of the types `%i`, `%id`, `%g`, `%gd`,
 `%h` or `%hd`. This is an error, since the current would have to be multiplied. It leaves out `aswitch`, `pswitch`,
-`ilimit`, `ota`, `zener`, `sidiode`, `potentiometer`, `memristor`, `lcouple`, `core`, `capacitoric` and `inductoric`,
-which always have such a port. Write several `X` elements instead.
+`ilimit`, `ota`, `zener`, `sidiode`, `potentiometer`, `memristor`, `lcouple`, `core`, `capacitoric`, `inductoric`, `bidi_bridge`,
+`seegen` and the [lines](#lines-and-microstrip), which always have such a port. Write several `X` elements instead.
 
-A node is digital or analog, never both. To connect the two sides use an `adc_bridge` or `dac_bridge`.
+A node is digital or analog, never both. To connect the two sides use an `adc_bridge`, a `dac_bridge` or a `bidi_bridge`.
 Expressions cannot read digital nodes.
 
 Files that a model names are searched beside the netlist, like included ones. Most models keep a copy of their own, so what
@@ -158,6 +158,7 @@ A4 clock  third  divider
 | --- | --- | --- |
 | `adc_bridge` | [in], [out] | `in_low` 0.1, `in_high` 0.9, `rise_delay`, `fall_delay` 1n |
 | `dac_bridge` | [in], [out] | `out_low` 0, `out_high` 1, `out_undef`, `t_rise`, `t_fall` 1n |
+| `bidi_bridge` | [a] `%g` or `%gd`, [d], [dir] | Those of the [bridge in both directions](#a-bridge-in-both-directions) |
 
 - An `adc_bridge` gives 0 at or below `in_low`, 1 at or above `in_high`, and unknown in between. With `in_low`
   above `in_high` it has hysteresis: 1 from `in_low` up, 0 from `in_high` down, and no change in between.
@@ -165,6 +166,24 @@ A4 clock  third  divider
   `in_high` into equal parts, and the first output counts most. A fast input passes through every number.
 - A `dac_bridge` moves in a straight line, at the slope that takes it from one end to the other within `t_rise` or
   `t_fall`. With several inputs and one output it converts a number whose first input counts most.
+
+### A bridge in both directions
+
+A `bidi_bridge` joins an analog and a digital node that both sides may drive, as a data line of a bus. It has as many
+channels as nodes in its lists.
+
+- Towards the digital side it is an `adc_bridge` with `in_low` 0.1, `in_high` 0.9, `rise_delay` and `fall_delay`. `strength` 0
+  drives strongly, 1 resistively, and 2 not at all.
+- Towards the analog side it pulls to `out_low` 0 or `out_high` 3.3 while *other* outputs drive the digital node. A strong
+  level pulls through `r_stl` or `r_sth`, 20 ohms, with at most `drive_low` or `drive_high`, 20 mA. A resistive one pulls through `r_low`
+  or `r_high`, 10 kΩ, and an unknown one to both sides at once. High impedance lets go. `t_rise` and `t_fall`, 1 ns, are
+  the times to turn these currents on and off.
+- `dir` takes a digital node for each channel: 0 leads to the analog side only, 1 to the digital side only, unknown to both. A
+  channel without such a node, or with `null`, works in both directions. `direction` 0 or 1 sets this for all channels and
+  `dir` has no effect then; 2 leaves it to `dir`.
+- `input_load` and `smooth` have no effect, with a warning.
+
+Two such bridges at one digital node hold each other: once a level has passed, each hears the other one.
 
 ### Real numbers
 
@@ -184,8 +203,8 @@ the commands `eprint`, `edisplay` and `eprvcd` of a [script](scripts.md) show it
 ## Analog models
 
 Inputs take `%v`, `%vd`, `%i`, `%id` or `%vnam`, and outputs `%v`, `%vd`, `%i` or `%id`, unless a type is named.
-All models work in every analysis, with two exceptions: `xfer` has no `.tran`, and [periodic steady
-states](analyses.md#periodic-steady-state) refuse those that remember the past. For small signals each has the slope that
+All models work in every analysis, with three exceptions: `xfer` has no `.tran`, [periodic steady
+states](analyses.md#periodic-steady-state) refuse those that remember the past, and [strips](#lines-and-microstrip) are simpler over time. For small signals each has the slope that
 it has at the operating point.
 
 ### Arithmetic
@@ -200,6 +219,7 @@ it has at the operating point.
 | `climit` | in, cntl_upper, cntl_lower, out | The same between `cntl_lower + lower_delta` and `cntl_upper - upper_delta` |
 | `pwl` | in, out | Straight lines through the points `x_array` and `y_array`, with corners rounded within `input_domain`. Beyond the ends the last line goes on, or stays level with `limit=true` |
 | `multi_input_pwl` | [in] `%vd`, out `%vd` | A table `x`, `y` for the smallest input with `model="and"`, or the largest with `"or"`. `"nand"` and `"nor"` read the values of `y` from the last to the first |
+| `spice2poly` | [in] `%vd`, `%id` or `%vnam`, out `%vd` or `%id` | `m` times a polynomial with the coefficients `coef`, in the order of `poly` in SPICE2: for two inputs 1, a, b, a², ab, b², a³ and so on. It needs at least two of them |
 | `table2d` | inx, iny, out `%i` | `gain` times a value from a [table](#tables-and-waveforms-in-files), plus `offset` |
 | `table3d` | inx, iny, inz, out `%i` | The same with three inputs |
 
@@ -286,6 +306,7 @@ the same file share it.
 | --- | --- | --- |
 | `sine`, `triangle`, `square` | cntl_in, out | A wave from `out_low` to `out_high` |
 | `oneshot` | clk, cntl_in, clear, out | A pulse from `out_low` to `out_high` after the clock passes `clk_trig` |
+| `seegen` | ctrl, mon `%v`, [out] `%i` or `%id` | The current that a particle leaves in a chip, for each output in turn |
 
 The frequency follows the input through a table, `cntl_array` and `freq_array`. `triangle` rises during `duty_cycle`
 of each period and then falls. `square` is low first and then high for that share, with `rise_time` and `fall_time`.
@@ -295,6 +316,17 @@ The width of the pulse follows `cntl_in` through `cntl_array` and `pw_array`. It
 to the start of `fall_delay`; `rise_delay`, `rise_time` and `fall_time` complete the shape. `pos_edge_trig=false`
 waits for a falling clock. With `retrig=true` a clock edge during the pulse starts the width again. A `clear` above
 `clk_trig` ends the pulse. `cntl_in`, which is 0 then, and `clear` can be `null`.
+
+The current of `seegen` is `I0 (exp(-t / tfall) - exp(-t / trise))`, from the node of an output through the device. `I0` is `inull` or, without it, follows
+from the energy that the particle loses, `let` in MeV cm²/mg, along the depth `cdepth` in micrometres and at the `angle` in
+radians: `let * cdepth * 1.035e-14 C / cos(angle) / (tfall - trise)`. The manual of ngspice does not have this model, so the description comes from measurements.
+
+- The first output has its pulse at `tdelay`, and each further one `tperiod` later. `perlim=false` starts again after the last
+  one. `tperiod` is needed, and at least five times `trise + tfall`.
+- With `ctrl` the sequence starts when this input rises past `ctrlthres`, and starts again at the next such edge.
+- `scaling=[...]` together with `scdelay=[...]` makes one event of all outputs: each has its share of the current
+  and its own delay after `tdelay`. `ctrl`, `tperiod` and `perlim` have no effect then.
+- `mon` shows the current of the pulse in volts, and for one event that of the last output. `ctrl` and `mon` can be `null`.
 
 ### Switches, supplies and magnetics
 
@@ -342,10 +374,63 @@ R2 out 0 100
 .end
 ```
 
+### Lines and microstrip
+
+| Model | Ports | Line |
+| --- | --- | --- |
+| `tline` | in, out, V1sens, V2sens | The impedance `z` 50 and the length `l` 1 in metres, with waves as fast as light and `a` dB per metre |
+| `cpline` | p1 to p4, p1s to p4s | Two coupled lines with `ze`, `zo` for the even and the odd wave, their permittivities `ere`, `ero` and their losses `ae`, `ao` in dB per metre |
+| `mlin` | in, out, V1sens, V2sens | A strip of the width `w` and the length `l` on a substrate of the height `h` above a ground plane |
+| `cpmlin` | p1 to p4, p1s to p4s | Two such strips with the gap `s` between them |
+| `msopen` | p1 `%gd` | The field at the open end of a strip, as a capacitance |
+
+The first half of the ports are of the type `%hd` and carry the current. The second half are of the type `%vd` and
+name the same nodes once more, in the same order. The first strip lies between p1 and p2 and the second one between p4 and p3, with p1 and p4 side by side.
+
+```spice deck
+A stub of microstrip that stops 5 GHz
+V1 p1 0 portnum 1 z0 50
+V2 p2 0 portnum 2 z0 50
+A1 %hd(p1 0) %hd(end 0) %vd(p1 0) %vd(end 0) stub
+A2 %gd(end 0) open
+R1 p1 p2 1m
+.model stub mlin(w=0.6m l=5.6m h=0.635m er=9.8 t=10u)
+.model open msopen(w=0.6m h=0.635m er=9.8 t=10u)
+.sp lin 201 3g 7g
+.meas sp notch min db(s_2_1)
+.end
+```
+
+All strips take `er`, `h` and the thickness `t` of the metal. Its resistivity `rho` with the roughness `d`, and the loss tangent `tand` of the
+substrate give the losses, by Hammerstad and Jensen; `t=0` means a metal without losses. Lengths are in metres. These numbers choose the formulas:
+
+| Value | `model` of `mlin` | `disp` of `mlin` |
+| --- | --- | --- |
+| 0 | Hammerstad and Jensen | Kirschning and Jansen |
+| 1 | Error | Kobayashi, for the speed only |
+| 2 | Wheeler | Yamashita, for the speed only |
+| 3 | Schneider | Hammerstad and Jensen |
+| 4 | | Getsinger |
+| 5 | | Schneider |
+| 6 | | Pramanick and Bhartia |
+
+`cpmlin` has `model` 0, Hammerstad and Jensen, and 1, Kirschning and Jansen, and `disp` 0, Kirschning and Jansen, and 4, Getsinger. Its other values
+of `disp` leave the waves the same at every frequency, with a warning. `msopen` has `msopen_model` 0, Kirschning, Jansen and Koster, and
+1, Hammerstad, beside `model` and `disp` of `mlin`.
+
+| Analysis | `tline`, `cpline` | `mlin`, `cpmlin` | `msopen` |
+| --- | --- | --- | --- |
+| `.op`, `.dc` | A wire, or the resistance of the losses | A wire | Open |
+| `.ac`, `.sp`, `.noise`, `.hb` | The line, with its thermal noise | The strip at each frequency, with the thermal noise of its losses | The capacitance |
+| `.tran` | The line with its losses | A wire. With `tranmodel=1` a line without losses, with the values at the lowest frequencies. A warning says so | Open, with a warning |
+| `.pss`, `.pnoise` | Error, as for every line | As in `.tran`; an error with `tranmodel=1` | Open, with a warning |
+| `.disto`, `.sens ... ac` | The line at each frequency | The strip at each frequency | The capacitance |
+| `.pz` | Error, as for every line | Error | Error |
+
 ## Timing
 
-Analog time steps end where the output of a `dac_bridge`, `real_to_v`, `pwlts`, `filesource`, `square`, `triangle` or
-`oneshot` has a corner, where one comes out of a `delay`, and where an `int` or a `memristor` reaches its limit. The time at which an input
+Analog time steps end where the output of a `dac_bridge`, `real_to_v`, `pwlts`, `filesource`, `square`, `triangle`,
+`oneshot` or `seegen` has a corner, where one comes out of a `delay`, and where an `int` or a `memristor` reaches its limit. The time at which an input
 passes a threshold is found inside the step, so it does not depend on the step size beyond the accuracy of the
 waveform itself. Digital events that reach no bridge cost no analog steps.
 

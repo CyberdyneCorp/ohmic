@@ -60,6 +60,15 @@ function numbered(count: number, text: string, first = 0): string {
     .join("\n");
 }
 
+const SUBSTRATE = `
+  w 1m Width in metres
+  h 1m Height of the substrate in metres
+  er 9.8 Permittivity of the substrate
+  t 35u Thickness of the metal in metres
+  rho 0.022u Resistivity of the metal in ohm metres
+  d 0.15u Roughness of the metal in metres
+  tand 0.2m Loss tangent of the substrate
+`.trim();
 const GATE_TIMES = `
   tplh Delay from low to high
   tphl Delay from high to low
@@ -1107,6 +1116,28 @@ export const CODE_MODELS: readonly ModelReference[] = [
     `),
   },
   {
+    types: ["bidi_bridge"],
+    title: "Between voltages and digital nodes in both directions",
+    parameters: read(`
+      direction 2 0 to the analog side, 1 to the digital side, 2 as the port dir says
+      in_low 0.1 Highest voltage that is 0
+      in_high 0.9 Lowest voltage that is 1
+      rise_delay 1n Delay to 1
+      fall_delay 1n Delay to 0
+      strength 0 Of the digital output: 0 strong, 1 resistive, 2 high impedance
+      out_low 0 Voltage for 0
+      out_high 3.3 Voltage for 1
+      drive_low 20m Largest current towards out_low in amperes
+      drive_high 20m Largest current towards out_high in amperes
+      r_stl 20 Resistance of a strong 0
+      r_sth 20 Resistance of a strong 1
+      r_low 10k Resistance of a resistive 0
+      r_high 10k Resistance of a resistive 1
+      t_rise 1n Time to turn the current for 1 on or off
+      t_fall 1n Time to turn the current for 0 on or off
+    `),
+  },
+  {
     types: ["d_to_real"],
     title: "From digital levels to real numbers",
     parameters: read(`
@@ -1253,6 +1284,14 @@ export const CODE_MODELS: readonly ModelReference[] = [
     `),
   },
   {
+    types: ["spice2poly"],
+    title: "Polynomial in several inputs",
+    parameters: read(`
+      coef - Coefficients in the order of poly, as a list with at least two
+      m 1 Factor of the output
+    `),
+  },
+  {
     types: ["multi_input_pwl"],
     title: "Table for the smallest or largest input",
     parameters: read(`
@@ -1364,6 +1403,82 @@ export const CODE_MODELS: readonly ModelReference[] = [
       rise_time 1n Time from low to high
       fall_delay 1n Delay to the fall
       fall_time 1n Time from high to low
+    `),
+  },
+  {
+    types: ["seegen"],
+    title: "Current pulses of particles that hit a chip",
+    parameters: read(`
+      tdelay 0 Start of the first pulse
+      tperiod - Time between two pulses; needed without scaling and scdelay
+      trise 20p Time constant of the rise
+      tfall 500p Time constant of the fall
+      inull 0 Current of the pulse; 0 computes it from let
+      let 10 Energy that the particle loses in MeV cm²/mg
+      cdepth 1 Depth that collects the charge in micrometres
+      angle 0 Angle of the particle in radians
+      ctrlthres 0.5 Level of the port ctrl that starts the pulses
+      perlim true Whether there is only one pulse for each output
+      scaling - Shares of the current for outputs that are hit together
+      scdelay - Delays of these outputs
+    `),
+  },
+  {
+    types: ["tline"],
+    title: "Transmission line by its impedance and length",
+    parameters: read(`
+      l 1 Length in metres
+      z 50 Impedance in ohms
+      a 0 Attenuation in decibels per metre
+    `),
+  },
+  {
+    types: ["cpline"],
+    title: "Two coupled lines by their even and odd wave",
+    parameters: read(`
+      l 1 Length in metres
+      ze 50 Impedance of the even wave in ohms
+      zo 50 Impedance of the odd wave in ohms
+      ae 0 Attenuation of the even wave in decibels per metre
+      ao 0 Attenuation of the odd wave in decibels per metre
+      ere 1 Effective permittivity of the even wave
+      ero 1 Effective permittivity of the odd wave
+    `),
+  },
+  {
+    types: ["mlin"],
+    title: "Microstrip line",
+    parameters: read(`
+      model 0 Formulas at rest: 0 Hammerstad, 2 Wheeler, 3 Schneider
+      disp 0 Formulas over frequency, from 0 Kirschning to 6 Pramanick
+      l 10m Length in metres
+      ${SUBSTRATE}
+      tranmodel 0 Over time: 0 a wire, 1 a line without losses
+    `),
+  },
+  {
+    types: ["cpmlin"],
+    title: "Two coupled microstrip lines",
+    parameters: read(`
+      model 0 Formulas at rest: 0 Hammerstad, 1 Kirschning
+      disp 0 Formulas over frequency: 0 Kirschning, 4 Getsinger
+      l 1 Length in metres
+      s 1m Gap between the strips in metres
+      ${SUBSTRATE}
+      tranmodel 0 Over time: 0 a wire, 1 a line without losses
+    `),
+  },
+  {
+    types: ["msopen"],
+    title: "Open end of a microstrip line",
+    parameters: read(`
+      msopen_model 0 Formulas of the end: 0 Kirschning, 1 Hammerstad
+      model 0 Formulas of the strip at rest: 0 Hammerstad, 2 Wheeler, 3 Schneider
+      disp 0 Formulas over frequency, from 0 Kirschning to 6 Pramanick
+      w 1m Width in metres
+      h 1m Height of the substrate in metres
+      er 9.8 Permittivity of the substrate
+      t 35u Thickness of the metal in metres
     `),
   },
   {
