@@ -68,7 +68,7 @@ Measurements
 - There is one node for each bit, in the order of the ports. The highest bit of a vector comes first, as in Verilog.
   Square brackets around the bits of a port are not needed, but if they are there, their number is checked.
 - Names of modules and parameters are not case-sensitive in the netlist. If two modules differ only in case, the
-  netlist can use neither of them.
+  netlist can use neither of them, and the same holds for parameters.
 - A module sees the other modules of its file, and those that the file reads with `` `include ``. Other `.hdl` files are
   not visible to it.
 
@@ -104,11 +104,12 @@ Digital strengths count between modules. Other digital devices know three of the
 ## Time
 
 - Time starts at 0 in every `.tran`. An `.op`, and every point of a `.dc`, is time 0 of a new run: `initial` blocks run, and
-  what has no delay settles. `.ac` and `.noise` use the levels of that state.
+  what has no delay settles. An output that waits for a delay is `x` there. `.ac` and `.noise` use the levels of that state.
 - At time 0 each input changes from `x` to its first value. A clock that is high from the start gives `posedge`, and one that
   is low gives `negedge`. A reset that is active from the start therefore works.
 - Events within one time follow the regions of chapter 11 of the standard: active, `#0`, non-blocking, and then `$strobe`. Where the
   standard leaves the order open, processes run in the order of the text.
+- Texts of `$write` appear once their line has ended.
 - Texts of `$display` belong to accepted time steps. A step that the analog part rejects is taken back in the module too.
 - `$finish` and `$stop` end the analysis, and results up to then are kept.
 
@@ -155,7 +156,10 @@ statement in it. Sizes are bounded as well, for all modules of a netlist togethe
 | Statements, operators and instances, with everything written out | 4 million | 500,000 |
 | Calculations of a module at one time | 200 million | 20 million |
 
-A vector has at most 65,536 bits, and 4096 in a product or quotient. Functions can call themselves about 70 deep.
+A vector has at most 65,536 bits, and 4096 in a product or quotient. Automatic functions can call themselves about 70 deep. A task that calls
+itself is an error, since every call is written out. Nested statements and expressions, together with those of the functions and tasks
+that they use, can have 700 levels. What waits for a later time in one module is bounded too: a million assignments, or fewer
+if they are wide.
 
 ## Checked against Icarus Verilog
 
@@ -163,15 +167,19 @@ Icarus Verilog 12 served to compare, run as a program. `tools/compare_iverilog.p
 
 | Comparison | Result |
 | --- | --- |
-| 28 modules kept with the tests: counters, shift registers, a UART, a small processor, memories, races, random ones | The same text |
-| 700 random modules with expressions of all operators, widths and signs, and small state machines | The same text for 697 |
+| 29 modules kept with the tests: counters, shift registers, a UART, a small processor, memories, races, random ones | The same text |
+| 2700 random modules with expressions of all operators, widths and signs, and small state machines | The same text for 2698 |
 
-Two of the three others divide numbers of more than 64 bits, where Icarus Verilog gives wrong quotients: 400 such divisions agree
-with Python here. The third shifts a sum that Icarus Verilog keeps too narrow.
+The two others shift: Icarus Verilog cuts an amount of more than 32 bits, and forgets an unknown bit above those that are shown.
+Quotients of numbers with more than 64 bits, which Icarus Verilog also gets wrong at times, were compared with Python: 400 of 400 agree.
 
 Other differences, where Ohmic follows the standard: `repeat` with an unknown count does nothing, `c ? a : z` with an unknown `c`
-combines both values bit by bit, and `bufif1` with an unknown control gives `x`. Unknown digits in hexadecimal are
-`x` if the whole digit is unknown, else `X`.
+combines both values bit by bit. Unknown digits in hexadecimal are `x` if the whole digit is unknown, else `X`.
+
+Two things are simpler here than in the standard. A driver of `x` with two different strengths, and a `bufif1` or its relatives with
+an unknown control, count as `x` with the greater strength; the standard has ranges of strength, by which a stronger driver may still
+win. An expression at an input port is calculated with at least the width of the port, so a carry that the expression alone would
+lose arrives.
 
 Interpreting costs time. Best of three runs without analog parts on one core of a shared desktop computer:
 
