@@ -173,8 +173,11 @@ impl Watch {
                 self.next = if values[2] == NO_TOLERANCE { time } else { time + values[2] };
             }
             self.is_enabled = values[4] != 0.0;
-            self.earlier = self.last;
-            self.last = Some([time, values[0]]);
+            // A curve that rests, or a point that is looked at twice, does not hide a turn.
+            if self.last.is_none_or(|last| last[1] != values[0]) {
+                self.earlier = self.last;
+                self.last = Some([time, values[0]]);
+            }
             return if happens { values[0] } else { side };
         }
         if kind == WatchKind::Timer {
@@ -283,6 +286,19 @@ mod tests {
         assert!(end(0.250_009, [1e-6, NO_TOLERANCE]).is_some());
         assert!(end(0.250_009, [1.0, 1e-6]).is_some());
         assert_eq!(end(0.2, usual), None);
+    }
+
+    #[test]
+    fn a_turn_counts_after_a_rest_and_a_second_look() {
+        let mut watch = Watch::default();
+        let mut side = 0.0;
+        let mut at = |time: f64, value: f64| {
+            let values = [value, 1.0, NO_TOLERANCE, 0.1, 1.0];
+            side = watch.accept(WatchKind::Moved, side, &values, (time, 1e-9), false);
+            side
+        };
+        let found = [(0.0, 0.0), (1.0, 0.8), (1.0, 0.8), (2.0, 0.8), (3.0, 0.7), (4.0, 0.6)];
+        assert_eq!(found.map(|(time, value)| at(time, value)), [0.0, 0.0, 0.0, 0.0, 0.7, 0.7]);
     }
 
     #[test]
