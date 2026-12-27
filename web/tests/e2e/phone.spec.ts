@@ -141,6 +141,12 @@ test("a slider works while the waveform is visible", async ({ page }) => {
   await page.touchscreen.tap(track.right - 12, track.y + track.height / 2);
   await expect(range).not.toHaveAttribute("aria-valuetext", "470 nF");
   await expect(scope(page)).toBeVisible();
+  // Also with the phone on its side.
+  await page.setViewportSize({ width: 750, height: 342 });
+  await expect
+    .poll(async () => (await boxOf(page.locator(".scope-screen"))).bottom - (await boxOf(range)).y)
+    .toBeLessThanOrEqual(0);
+  expect((await boxOf(page.locator(".scope-screen"))).height).toBeGreaterThan(130);
   check();
 });
 

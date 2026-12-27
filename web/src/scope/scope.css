@@ -575,6 +575,13 @@
   }
 }
 
+/* On its side, all of the waveform stays visible above a slider. Round charts and the two plots of a response need more. */
+@media (min-width: 40.01rem) and (max-width: 55.99rem) and (max-height: 30rem) {
+  .scope:not([data-view="smith"], [data-view="bode"]) .scope-screen {
+    height: clamp(8rem, 100cqh - 4rem, 36rem);
+  }
+}
+
 /* Room for fingers. */
 @media (pointer: coarse) {
   .scope-switch .button {
