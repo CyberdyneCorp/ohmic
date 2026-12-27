@@ -183,25 +183,54 @@ pub(super) fn fixed_numbers(options: &Options, kelvin: f64, multiplier: f64) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::program::Registers;
     use crate::{NoFiles, compile};
+
+    /// A module `m` with the integer parameter `k`.
+    fn model(declarations: &str, body: &str, largest: usize) -> Model {
+        let text = format!(
+            "`include \"disciplines.vams\"\nmodule m(p, n);\ninout p, n;\nelectrical p, n;\n\
+             parameter integer k = 1;\n{declarations}\nanalog begin\n{body}\nend\nendmodule\n"
+        );
+        let library = compile("m.va", &text, &NoFiles, &crate::Options::default()).unwrap();
+        Model::new(Arc::new(library), 0, largest)
+    }
+
+    fn variant(model: &Model, k: u32) -> (Arc<Variant>, Vec<f64>) {
+        let mut params = ParamSet::default();
+        params.set("k", ParamValue::Number(f64::from(k)));
+        let card = ModelCard { name: "c".into(), kind: "m".into(), params, bin: None };
+        let given = model.card(&card).unwrap().given;
+        let fixed = fixed_numbers(&Options::default(), 300.0, 1.0);
+        model.variant(&mut given.subject(fixed, 2, 1_000_000)).unwrap()
+    }
 
     /// What stays from devices with loops of 1 to `count` passes.
     fn kept(largest: usize, count: u32) -> (usize, usize) {
-        let text = "`include \"disciplines.vams\"\nmodule m(p, n);\ninout p, n;\nelectrical p, n;\n\
-                    parameter integer k = 1;\nreal x;\nanalog begin x = 0;\n\
-                    repeat (k) x = x + sin(V(p, n) + x);\nI(p, n) <+ x; end\nendmodule\n";
-        let library = compile("m.va", text, &NoFiles, &crate::Options::default()).unwrap();
-        let model = Model::new(Arc::new(library), 0, largest);
-        for passes in 1..=count {
-            let mut params = ParamSet::default();
-            params.set("k", ParamValue::Number(f64::from(passes)));
-            let card = ModelCard { name: "c".into(), kind: "m".into(), params, bin: None };
-            let given = model.card(&card).unwrap().given;
-            let fixed = fixed_numbers(&Options::default(), 300.0, 1.0);
-            model.variant(&mut given.subject(fixed, 2, 1_000_000)).unwrap();
-        }
+        let body = "x = 0; repeat (k) x = x + sin(V(p, n) + x); I(p, n) <+ x;";
+        let model = model("real x;", body, largest);
+        (1..=count).for_each(|passes| drop(variant(&model, passes)));
         let variants = model.variants.lock().unwrap();
         (variants.len(), variants.iter().map(|one| one.work).sum())
+    }
+
+    #[test]
+    fn the_work_of_a_loop_is_that_of_its_calculations() {
+        // With this many variables, 4000 passes of the loop are allowed for the first only.
+        for (count, is_allowed) in [(1, true), (2000, false)] {
+            let each = |write: &dyn Fn(usize) -> String| (0..count).map(write).collect::<String>();
+            let declarations = format!("real x{};", each(&|at| format!(", z{at}")));
+            let body = format!(
+                "x = 0; while (x < 4000 * V(p, n)) begin x = x + 1; {} end {}",
+                each(&|at| format!("z{at} = z{at} + V(p, n) * {at}.5; ")),
+                each(&|at| format!("I(p, n) <+ z{at}; ")),
+            );
+            let (variant, table) = variant(&model(&declarations, &body, usize::MAX), 1);
+            let fixed: Vec<[f64; 1]> = table.iter().map(|value| [*value]).collect();
+            let mut registers = Registers::<1>::default();
+            registers.inputs(&variant.main).fill([1.0]);
+            assert_eq!(variant.main.run(&mut registers, &fixed, true), is_allowed, "{count}");
+        }
     }
 
     #[test]
