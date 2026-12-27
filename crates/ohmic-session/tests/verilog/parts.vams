@@ -1,0 +1,105 @@
+// Mixed modules for the tests.
+`include "disciplines.vams"
+`timescale 1ns/1ps
+
+// Both directions, with events of each half in the other one.
+module sampler(in, clk, out, n);
+    input in, clk;
+    output out;
+    output [3:0] n;
+    electrical in, out;
+    wire clk;
+    reg [3:0] n;
+    parameter real gain = 2 from (0:10];
+    real held, seen;
+    integer count;
+    initial begin n = 0; seen = 0; end
+    always @(posedge clk) begin n <= n + 1; seen = V(in); end
+    always @(cross(V(in) - 0.5, 1)) $display("cross %.3f %.6f", $realtime, V(in));
+    always @(timer(12n, 40n)) $display("timer %g %g", $abstime * 1e9, $realtime);
+    analog begin
+        @(posedge clk) begin held = V(in); count = count + 1; end
+        V(out) <+ transition(gain * held + (n[0] === 1'b1 ? 0.1 : 0.0), 0, 1n, 1n);
+    end
+    initial #35 $display("held %.4f seen %.4f count %0d", held, seen, count);
+endmodule
+
+module inv(a, y);
+    input a;
+    output y;
+    wire a, y;
+    assign #2 y = ~a;
+endmodule
+
+module rc(p, n);
+    inout p, n;
+    electrical p, n;
+    parameter real r = 1k, c = 1p;
+    analog begin
+        I(p, n) <+ V(p, n) / r;
+        I(p, n) <+ ddt(c * V(p, n));
+    end
+endmodule
+
+module half(a, y);
+    input a;
+    output y;
+    electrical a, y;
+    analog V(y) <+ 0.5 * V(a);
+endmodule
+
+// Digital instances in an analog net and the reverse. `m` has no discipline.
+module chain(in, out, ain, k);
+    input in;
+    output out;
+    inout ain, k;
+    wire in, out, m;
+    electrical ain, k, g;
+    ground g;
+    inv i1(in, m);
+    half a1(m, ain);
+    rc r1(ain, g);
+    inv i2(in, k);
+    rc #(.r(10k)) r2(k, g);
+    inv i3(k, out);
+endmodule
+
+// Vectors, generated parts, loops over a genvar and blocks with their own names.
+module ladder(code, y, z);
+    parameter integer bits = 4;
+    input [bits-1:0] code;
+    inout y, z;
+    wire [bits-1:0] code;
+    electrical y, z;
+    electrical [0:bits-1] x;
+    genvar i;
+    integer k;
+    real sum, w[0:bits-1];
+    analog begin : sums
+        real sum;
+        sum = 0;
+        for (i = 0; i < bits; i = i + 1) sum = sum + V(x[i]);
+        V(y) <+ sum;
+    end
+    analog begin
+        sum = 0;
+        for (k = 0; k < bits; k = k + 1) begin
+            w[k] = code[k] * (k + 1);
+            sum = sum + w[k];
+        end
+        V(z) <+ sum;
+    end
+    generate
+        for (i = 0; i < bits; i = i + 1) begin : bit
+            source #(i + 1) s(x[i]);
+        end
+    endgenerate
+endmodule
+
+module source(p);
+    parameter integer size = 0;
+    parameter integer other = 0;
+    inout p;
+    electrical p;
+    analog V(p) <+ size * ($param_given(size) ? 1.0 : 0.0);
+endmodule

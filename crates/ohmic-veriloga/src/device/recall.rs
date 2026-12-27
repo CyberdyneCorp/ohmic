@@ -329,8 +329,9 @@ impl Device {
             let values = watched(plan, index, results);
             let side = &mut self.slots[planned.slot + 1];
             let has_happened = cx.drives[self.first + planned.slot] != 0.0;
+            watch.is_awaited = !has_happened;
             let is_next = !has_happened
-                && planned.kind == WatchKind::Above
+                && matches!(planned.kind, WatchKind::Above | WatchKind::Change)
                 && watch.is_due_at_rest(planned.kind, *side, &values, cx.transient);
             goes_on |= has_happened || is_next;
             // No timer is due at an operating point again.

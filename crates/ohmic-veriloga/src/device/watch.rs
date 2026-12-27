@@ -24,6 +24,8 @@ pub(super) struct Watch {
     /// When a timer is due, or infinity.
     next: f64,
     is_enabled: bool,
+    /// Whether the digital half came to rest with an event that did not happen here yet.
+    pub(super) is_awaited: bool,
 }
 
 /// Whether the value reaches or passes zero in the wanted direction, coming from this side.
@@ -47,7 +49,8 @@ impl Watch {
     ) -> bool {
         match kind {
             WatchKind::Cross => false,
-            WatchKind::Change => side != values[0],
+            // On the way to an operating point the digital half may see edges that are none.
+            WatchKind::Change => self.is_awaited && side != values[0],
             WatchKind::Above => side <= 0.0 && values[0] > 0.0 && values[4] != 0.0,
             WatchKind::Timer => {
                 let [start, period, _, enable, _] = *values;

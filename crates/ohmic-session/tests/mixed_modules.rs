@@ -1,0 +1,443 @@
+//! Modules with analog and digital parts in a netlist. The numbers follow by hand, from the
+//! same circuit without such modules, or from Icarus Verilog.
+
+#![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
+#![allow(clippy::float_cmp, reason = "events have exact times")]
+
+use std::collections::BTreeMap;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use ohmic_base::{CancelToken, Diagnostic};
+use ohmic_results::Table;
+use ohmic_session::{
+    AnalysisOutcome, BatchSettings, LoadContext, Loaded, NetlistFiles, PointOutcome, Session,
+};
+
+const PARTS: &str = include_str!("verilog/parts.vams");
+const CONVERTER: &str = include_str!("../../../examples/mixed_converter.vams");
+const CONVERTER_DECK: &str = include_str!("../../../examples/mixed_converter.cir");
+const HEAD: &str = "`include \"disciplines.vams\"\n`timescale 1ns/1ps\n";
+
+/// Files in memory.
+#[derive(Debug)]
+struct Memory(BTreeMap<PathBuf, String>);
+
+impl NetlistFiles for Memory {
+    fn locate(&self, path: &Path) -> io::Result<PathBuf> {
+        let is_known = self.0.contains_key(path);
+        is_known.then(|| path.to_owned()).ok_or_else(|| io::Error::from(ErrorKind::NotFound))
+    }
+
+    fn read(&self, identity: &Path) -> io::Result<Vec<u8>> {
+        Ok(self.0[identity].clone().into_bytes())
+    }
+}
+
+fn load(own: &str, text: String) -> (Option<Session>, Loaded) {
+    let inverter = "`timescale 1ns/1ps\nmodule inv(input a, output y); assign #2 y = ~a; endmodule";
+    let files = [
+        ("parts.vams", PARTS.to_owned()),
+        ("own.vams", format!("{HEAD}{own}")),
+        // The input of the comparator takes one part in 2500 from the capacitors.
+        ("mixed_converter.vams", CONVERTER.replace("c = 1f", "c = 0")),
+        ("inv.v", inverter.to_owned()),
+    ];
+    let files = files.map(|(name, text)| (PathBuf::from(name), text));
+    let context = LoadContext { files: Arc::new(Memory(files.into())), ..LoadContext::default() };
+    Session::parse_in("deck.cir".into(), text, &[], context)
+}
+
+/// The message and place of every diagnostic.
+fn problems_of(loaded: &Loaded) -> Vec<String> {
+    let show = |found: &Diagnostic| {
+        let source = &loaded.sources[found.span.source.0 as usize];
+        let (line, column) = found.span.line_column(&source.text);
+        format!("{} {}:{line}:{column}", found.message, source.path.display())
+    };
+    loaded.diagnostics.iter().map(show).collect()
+}
+
+/// What is wrong with a module `m` with the ports `a` and `d`.
+fn problems(own: &str) -> Vec<String> {
+    let deck = "test\n.hdl own.vams\nV1 a 0 1\nR1 d 0 1k\nN1 a d m\n.tran 1n 10n\n.end\n";
+    problems_of(&load(own, deck.to_owned()).1)
+}
+
+fn points(own: &str, netlist: &str) -> Vec<PointOutcome> {
+    let (session, loaded) = load(own, format!("test\n{netlist}\n.end\n"));
+    let session = session.unwrap_or_else(|| panic!("{netlist}\n{:?}", problems_of(&loaded)));
+    let cancel = CancelToken::default();
+    session.run_all(&BatchSettings::new(&cancel)).unwrap()
+}
+
+/// Runs the only analysis of a netlist with one point, which may fail.
+fn attempt(own: &str, netlist: &str) -> AnalysisOutcome {
+    let mut point = points(own, netlist).remove(0);
+    assert!(point.error.is_none(), "{:?}", point.error);
+    point.analyses.remove(0)
+}
+
+fn run(own: &str, netlist: &str) -> AnalysisOutcome {
+    let outcome = attempt(own, netlist);
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    outcome
+}
+
+/// The message of an analysis that fails.
+fn failure(own: &str, netlist: &str) -> String {
+    attempt(own, netlist).error.unwrap().to_string()
+}
+
+fn column<'a>(table: &'a Table, name: &str) -> &'a [f64] {
+    let names = || table.info.variables.iter().map(|variable| variable.name.as_str());
+    let at = names().position(|known| known == name);
+    let at = at.unwrap_or_else(|| panic!("no {name} in {:?}", names().collect::<Vec<_>>()));
+    &table.columns[at]
+}
+
+fn last(outcome: &AnalysisOutcome, name: &str) -> f64 {
+    *column(&outcome.tables[0], name).last().unwrap()
+}
+
+/// The value of a column at a time, on straight lines.
+fn at(outcome: &AnalysisOutcome, name: &str, time: f64) -> f64 {
+    let table = &outcome.tables[0];
+    let (times, values) = (&table.columns[0], column(table, name));
+    let after = times.partition_point(|known| *known < time).clamp(1, times.len() - 1);
+    let share = (time - times[after - 1]) / (times[after] - times[after - 1]);
+    values[after - 1] + (values[after] - values[after - 1]) * share
+}
+
+#[track_caller]
+fn assert_close(found: f64, expected: f64, tolerance: f64) {
+    let is_close = (found - expected).abs() <= tolerance;
+    assert!(is_close, "{found:e} is not {expected:e}");
+}
+
+const SAMPLER: &str = ".hdl parts.vams\nVin in 0 pwl(0 0 100n 1)\n\
+    Vclk clk 0 pulse(0 5 10n 1p 1p 5n 10n)\n\
+    N1 in clk out n3 n2 n1 n0 sampler gain=3\nR1 out 0 1k\n";
+
+#[test]
+fn each_half_reads_the_other_one_at_its_events() {
+    let outcome = run("", &format!("{SAMPLER}.tran 1n 100n"));
+    // At the edge at 10 n k the input is k / 10, and an odd count adds 0.1.
+    for (index, held) in [(1, 0.4), (2, 0.6), (3, 1.0), (9, 2.8)] {
+        let time = f64::from(index) * 10e-9 + 5e-9;
+        assert_close(at(&outcome, "v(out)", time), held, 1e-4);
+    }
+    let expected = [
+        "timer 12 12",
+        "held 0.3000 seen 0.3000 count 3",
+        "cross 50.000 0.500000",
+        "timer 52 52",
+        "timer 92 92",
+    ];
+    // The clock crosses its threshold half a picosecond after it begins to rise.
+    let seen: Vec<String> =
+        outcome.texts.iter().map(|text| text.replace("0.30001", "0.3000")).collect();
+    assert_eq!(seen, expected);
+}
+
+#[test]
+fn a_change_shows_as_a_corner_at_the_time_of_the_event() {
+    let own = "module m(a, d); inout a; output d; electrical a; reg d; initial d = 0;\n\
+        always @(cross(V(a) - 0.25, 1)) d = 1;\n\
+        electrical s; analog V(s) <+ d ? 1.0 : 0.0; endmodule";
+    let outcome = run(own, ".hdl own.vams\nVa a 0 pwl(0 0 1u 1)\nN1 a d m\n.tran 100n 1u");
+    let table = &outcome.tables[0];
+    let (times, values) = (&table.columns[0], column(table, "v(n1#s)"));
+    let first = values.iter().position(|value| *value > 0.5).unwrap();
+    // Rows for the change of the node `d`, a picosecond after the event, lie on a line between.
+    assert!(values[first - 1] < 1e-3 && values[first] == 1.0);
+    assert_close(times[first - 1], 250e-9, 2e-12);
+    assert_close(times[first], 252e-9, 1e-9);
+}
+
+#[test]
+fn steps_that_are_tried_again_leave_no_trace() {
+    // A hard diode circuit repeats many steps. Every period has two crossings and one tick.
+    let own = "module m(a, d); inout a; output d; electrical a; reg d; integer ups, ticks, both;\n\
+        initial begin d = 0; ups = 0; both = 0; end\n\
+        always @(cross(V(a), 1)) begin ups = ups + 1; d = ~d; end\n\
+        analog begin @(timer(0, 1u)) ticks = ticks + 1;\n\
+        @(posedge d or negedge d) both = both + 1; end\n\
+        initial #99999.5 $display(\"%0d %0d %0d\", ups, ticks, both); endmodule";
+    let own = own.replace("both = 0; ", "");
+    let deck = ".hdl own.vams\nVa a 0 sin(0 5 1meg 0 0 -90)\nRa a b 10\nD1 b c dx\nD2 c b dx\n\
+        L1 c 0 10u\nC1 c 0 1n\n.model dx d(is=1f cjo=10p tt=5n)\nN1 a d m\n.tran 0.1u 101u";
+    let outcome = run(&own, deck);
+    // The first edge of `d` leads from unknown to 0, at the operating point.
+    assert_eq!(outcome.texts, ["100 100 101"]);
+}
+
+#[test]
+fn hidden_pins_give_what_pins_of_a_netlist_give() {
+    let mixed = run(
+        "",
+        ".hdl parts.vams\nVin in 0 pulse(0 5 10n 1p 1p 20n 40n)\nN1 in out ain k chain\n\
+         Rl out 0 1meg\n.tran 1n 60n",
+    );
+    let plain = run(
+        "",
+        ".hdl inv.v\nVin in 0 pulse(0 5 10n 1p 1p 20n 40n)\nN1 in m inv\nN2 in k inv\nN3 k out inv\n\
+         E1 ain 0 m 0 0.5\nR1 ain 0 1k\nC1 ain 0 1p\nR2 k 0 10k\nC2 k 0 1p\nRl out 0 1meg\n\
+         .tran 1n 60n",
+    );
+    for time in [5e-9, 12.3e-9, 13e-9, 20e-9, 25e-9, 32.5e-9, 45e-9] {
+        for name in ["v(ain)", "v(k)", "v(out)"] {
+            assert_close(at(&mixed, name, time), at(&plain, name, time), 2e-3);
+        }
+    }
+    // 50 ohms drive 10 kilohms.
+    assert_close(at(&mixed, "v(k)", 5e-9), 5.0 * 10.0 / 10.05, 1e-3);
+}
+
+#[test]
+fn vectors_and_generated_parts() {
+    let outcome = run(
+        "",
+        ".hdl parts.vams\nV3 a3 0 5\nV2 a2 0 0\nV1 a1 0 5\nV0 a0 0 5\nN1 [a3 a2 a1 a0] y z ladder\n.op",
+    );
+    assert_close(last(&outcome, "v(y)"), 10.0, 1e-9);
+    // Bits 0, 1 and 3 count 1, 2 and 4.
+    assert_close(last(&outcome, "v(z)"), 7.0, 1e-9);
+}
+
+#[test]
+fn instances_do_not_share_the_branch_between_two_nodes() {
+    // The flow of the second instance is its own, and does not end the first one's potential.
+    let own = "module s(p); inout p; electrical p; analog V(p) <+ 3; endmodule\n\
+        module r(p); inout p; electrical p; analog I(p) <+ V(p) / 1k; endmodule\n\
+        module m(a, d); inout a; output d; electrical a; reg d; initial d = 0;\n\
+        s s1(a); r r1(a), r2(a); endmodule";
+    let outcome = run(own, ".hdl own.vams\nN1 a d m\nR1 a 0 1k\n.op");
+    assert_close(last(&outcome, "v(a)"), 3.0, 1e-9);
+    assert_close(last(&outcome, "i(n1#flow(a))"), -9e-3, 1e-9);
+}
+
+const RULES: &str = include_str!("verilog/rules.vams");
+
+/// The rules without the lines that `load` adds.
+fn rules() -> String {
+    RULES.replacen(HEAD, "", 1)
+}
+
+#[test]
+fn connect_modules_are_merged_or_split() {
+    let deck = ".hdl own.vams\nVin in 0 pulse(0 5 10n 1p 1p 20n 40n)\nN1 in o1 o0 k m\n\
+        Rl k 0 1meg\n.tran 1n 60n";
+    // The load of one receiver or of two, beside 1 megohm, behind 1 kilohm.
+    for (mode, count) in [("merged", 1.0), ("split", 2.0)] {
+        let outcome = run(&rules().replace("a2d merged", &format!("a2d {mode}")), deck);
+        let load = 1.0 / (count / 10e3 + 1e-6);
+        assert_close(at(&outcome, "v(k)", 9e-9), 1.2 * load / (1e3 + load), 1e-6);
+        assert_close(at(&outcome, "v(k)", 25e-9), 0.0, 1e-9);
+        for bit in ["v(o0)", "v(o1)"] {
+            assert_eq!((at(&outcome, bit, 9e-9), at(&outcome, bit, 25e-9)), (0.0, 1.0));
+        }
+    }
+}
+
+#[test]
+fn rules_that_do_not_fit() {
+    let rules = rules().replace("module m(in, out, k)", "module old(in, out, k)");
+    let own = |rest: &str| {
+        format!(
+            "{}\nmodule m(a, d); inout a; output d; electrical a;\n{rest}\nendmodule",
+            rules.trim_end()
+        )
+    };
+    let both = "module both(p); inout p; wire p; assign p = 1; endmodule";
+    let found = problems(&format!("{both}\n{}", own("reg d; initial d = 0; both b(a);")));
+    let message = "no `connect` in the `connectrules` joins `logic` and `electrical` at `b.p` in both \
+                   directions own.vams:3:13";
+    assert_eq!(found, [message]);
+    let missing = own("inv i(a, d);").replace("connect a2d", "connect a3d");
+    assert_eq!(problems(&missing), ["there is no `connectmodule a3d` own.vams:22:13"]);
+}
+
+#[test]
+fn a_variable_belongs_to_one_half() {
+    let own = "module m(a, d); inout a; output d; electrical a; reg d; real x;\n\
+        always @(posedge d) x = 1;\ninitial d = 0;\n\
+        analog begin x = V(a); I(a) <+ x; end\nendmodule";
+    let expected = [
+        "`x` is set here in the digital half and elsewhere in the analog one own.vams:4:21",
+        "`x` is set here in the analog half and elsewhere in the digital one own.vams:6:14",
+    ];
+    assert_eq!(problems(own), expected);
+}
+
+#[test]
+fn wrong_modules_have_messages_with_a_place() {
+    let head = "module m(a, d); inout a; output d; electrical a; reg d; initial d = 0;\n";
+    let cases = [
+        ("wreal w;", "`wreal`, a net with a real number, is not supported own.vams:4:1"),
+        (
+            "always #1 d = a;",
+            "`a` is not a digital signal; `V(...)` reads an analog net own.vams:4:15",
+        ),
+        ("analog I(a) <+ V(d);", "`d` is a variable, but this must be a node own.vams:4:18"),
+        (
+            "analog d = 1;",
+            "`d` belongs to the digital half, and analog code cannot set it own.vams:4:8",
+        ),
+        (
+            "reg q; analog q = 1;",
+            "analog code sets `q`, and only a `real` or an `integer` can be set there own.vams:4:5",
+        ),
+        (
+            "reg [3:0] c; analog I(a) <+ 2'b0x;",
+            "bits that are `x` or `z` can only be compared with `===` or `!==` here own.vams:4:29",
+        ),
+        ("other o(a);", "there is no module `other` in this file own.vams:4:1"),
+        (
+            "electrical [1:0] v; analog I(v) <+ 1;",
+            "`v` is a vector; analog code uses one element of it own.vams:4:30",
+        ),
+        (
+            "parameter real g = 3 from (0:2); analog I(a) <+ g;",
+            "N1: `g` is out of its range (own.vams:4:16) deck.cir:5:1",
+        ),
+    ];
+    for (body, expected) in cases {
+        let found = problems(&format!("{head}{body}\nendmodule"));
+        assert_eq!(found, [expected.replace("N1", "n1")], "{body}");
+    }
+}
+
+#[test]
+fn unknown_bits_and_endless_changes_end_the_simulation() {
+    let deck = ".hdl own.vams\nVa a 0 1\nN1 a d m\n.tran 1n 10n";
+    let head = "module m(a, d); inout a; output d; electrical a; reg d, q; integer n;\n";
+    let unknown = format!("{head}initial begin d = 0; end analog I(a) <+ q; endmodule");
+    assert!(
+        failure(&unknown, deck).contains("own.vams:4:41: `q` has bits here that are `x` or `z`")
+    );
+    let endless = format!(
+        "{head}initial begin d = 0; #1 d = ~d; end always @(n) d = ~d;\n\
+         analog @(posedge d or negedge d) n = n + 1; endmodule"
+    );
+    assert_eq!(
+        failure(&endless, deck),
+        "n1: the analog and the digital half of a module keep waking each other at one time"
+    );
+    let restless = "module m(a, d); inout a; output d; electrical a; wire d;\n\
+        assign d = ~(V(a) > 1.0); analog V(a) <+ d ? 2 : 0; endmodule";
+    let found = failure(restless, ".hdl own.vams\nR1 a 0 1k\nN1 a d m\n.op");
+    assert!(found.contains("no operating point was found"), "{found}");
+}
+
+#[test]
+fn both_halves_come_to_rest_at_an_operating_point() {
+    let own = "module m(a, d); inout a; output d; electrical a; wire d;\n\
+        assign d = V(a) < 2.5; analog I(a) <+ (V(a) - (d ? 2.0 : 0.0)) / 1k; endmodule";
+    let outcome = run(own, ".hdl own.vams\nR1 a 0 1k\nN1 a d m\n.op");
+    assert_close(last(&outcome, "v(a)"), 1.0, 1e-9);
+    // The digital half follows a sweep, and the small-signal analyses keep it as it is.
+    let own = &own.replace("< 2.5", "> 1.2");
+    let sweep = run(own, ".hdl own.vams\nVa b 0 0\nR1 a b 1k\nN1 a d m\n.dc Va 0 8 2");
+    let values = column(&sweep.tables[0], "v(a)");
+    assert_eq!(values.len(), 5);
+    for (value, expected) in values.iter().zip([0.0, 1.0, 3.0, 4.0, 5.0]) {
+        assert_close(*value, expected, 1e-9);
+    }
+    let ac = run(own, ".hdl own.vams\nVa b 0 0 ac 1\nR1 a b 1k\nN1 a d m\n.ac lin 1 1k 1k");
+    assert_close(column(&ac.tables[0], "v(a)")[0], 0.5, 1e-9);
+}
+
+#[test]
+fn analyses_that_cannot_take_events_say_so() {
+    let own = "module m(a, d); inout a; output d; electrical a; reg d; initial d = 0;\n\
+        real x; always @(V(a)) d = x > 1; analog begin x = V(a); I(a) <+ x / 1k; end endmodule";
+    for analysis in [".sens v(a)", ".pss 1meg 10u a 32 5", ".hb 1meg 5"] {
+        let netlist = format!(".hdl own.vams\nVa b 0 1\nR1 a b 1k\nN1 a d m\n{analysis}");
+        let found = failure(own, &netlist);
+        assert!(found.contains("`n1`"), "{analysis}: {found}");
+    }
+}
+
+/// Converts what `source` gives for some microseconds from `first`, and returns the codes.
+fn codes(source: &str, count: usize) -> Vec<u32> {
+    let deck = CONVERTER_DECK.replace("Vin  in  0 sin(2.5 2 20k)", source);
+    let deck = deck.replace(".tran 10n 50u", &format!(".tran 10n {count}u"));
+    let deck: String = deck
+        .lines()
+        .filter(|line| !line.starts_with(".meas"))
+        .fold(String::new(), |text, line| text + line + "\n");
+    let (session, loaded) = load("", deck);
+    let session = session.unwrap_or_else(|| panic!("{:?}", problems_of(&loaded)));
+    let cancel = CancelToken::default();
+    let point = session.run_all(&BatchSettings::new(&cancel)).unwrap().remove(0);
+    let outcome = &point.analyses[0];
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    outcome.texts.iter().map(|text| text.rsplit(' ').next().unwrap().parse().unwrap()).collect()
+}
+
+/// The converter gives every code in the middle of its step.
+fn convert_all(first: u32) {
+    let source = format!("Bin in 0 v=5*({first}+floor(time/1u)+0.5)/256");
+    assert_eq!(codes(&source, 32), (first..first + 32).collect::<Vec<u32>>());
+}
+
+macro_rules! ranges {
+    ($($name:ident $first:literal)*) => { $(#[test] fn $name() { convert_all($first); })* };
+}
+
+ranges! {
+    codes_from_0 0
+    codes_from_32 32
+    codes_from_64 64
+    codes_from_96 96
+    codes_from_128 128
+    codes_from_160 160
+    codes_from_192 192
+    codes_from_224 224
+}
+
+#[test]
+fn codes_change_where_they_should() {
+    // A hundredth of a step below and above some edges, and beyond both ends.
+    let edges = [1_u32, 2, 64, 127, 128, 129, 254, 255];
+    let mut source = String::from("Vin in 0 pwl(0 -1 0.999u -1 1u 6 1.999u 6");
+    let mut expected = vec![0, 255];
+    for edge in edges {
+        for (offset, code) in [(-0.01, edge - 1), (0.01, edge)] {
+            let start = expected.len() as f64;
+            let volts = 5.0 * (f64::from(edge) + offset) / 256.0;
+            source += &format!(" {start}u {volts} {}u {volts}", start + 0.999);
+            expected.push(code);
+        }
+    }
+    assert_eq!(codes(&(source + ")"), expected.len()), expected);
+}
+
+/// Runs the digital half of a module that Icarus Verilog has run with a stimulus, here with a
+/// node that has the same values.
+#[test]
+fn the_digital_half_does_what_icarus_verilog_says() {
+    let module = include_str!("../../ohmic-verilog/tests/modules/mixed_logic.v");
+    let expected = include_str!("../../ohmic-verilog/tests/modules/mixed_logic.out");
+    let (before, rest) = module.split_once("// STIMULUS").unwrap();
+    let after = rest.split_once("// END").unwrap().1;
+    let own = format!("{before}electrical in; analog V(in) <+ V(a);\n{after}")
+        .replace("output reg flag", "output reg flag, input a")
+        .replace("real level, ", "electrical a; real ")
+        .replace("logic_half", "m")
+        .replace("level", "V(in)");
+    let own = own.split("module top").next().unwrap();
+    let mut source = String::from("Va a 0 pwl(0 0");
+    let mut last = 0.0;
+    for step in 0..40 {
+        let time = f64::from(step + 1) * 2.5 + 0.3;
+        let value = f64::from(step * 7 % 11) * 0.25 - 1.0;
+        source += &format!(" {time}n {last} {}n {value}", time + 1e-3);
+        last = value;
+    }
+    let deck = format!(".hdl own.vams\n{source})\nN1 s7 s6 s5 s4 s3 s2 s1 s0 f a m\n.tran 1n 101n");
+    let outcome = run(own, &deck);
+    assert_eq!(outcome.texts, expected.lines().collect::<Vec<_>>());
+}
