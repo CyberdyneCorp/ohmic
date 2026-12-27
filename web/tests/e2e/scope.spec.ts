@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { expectGoodPage, open, run, scope as pane, setNetlist, show, status } from "./helpers";
+import { expectGoodPage, open, runWritten, scope as pane, setNetlist, show, status } from "./helpers";
 
 const CLIPPED = `Clipped sine
 V1 in 0 sin(0 5 1k)
@@ -28,7 +28,7 @@ C2 out 0 15.9p
 async function simulate(page: Page, text: string): Promise<Locator> {
   await open(page);
   await setNetlist(page, text);
-  await run(page);
+  await runWritten(page);
   await expect(status(page)).toHaveText("Finished");
   await show(page, "Oscilloscope");
   return pane(page);

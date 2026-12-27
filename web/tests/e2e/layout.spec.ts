@@ -1,7 +1,7 @@
 /** What is visible without scrolling, what covers what, and the way of the keyboard. */
 
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { lamp, open, run, setNetlist, show } from "./helpers";
+import { lamp, open, runWritten, setNetlist, show } from "./helpers";
 
 const sheet = (page: Page) => page.getByRole("application", { name: "Drawing" });
 const pane = (page: Page, name: string) => page.locator(`#pane-${name}`);
@@ -74,7 +74,7 @@ test("values without waveforms open the results where they were folded", async (
   if (!isMobile) await page.setViewportSize({ width: 1366, height: 640 });
   await open(page);
   await setNetlist(page, "Divider\nV1 a 0 5\nR1 a b 1k\nR2 b 0 1k\n.op\n");
-  await run(page);
+  await runWritten(page);
   await expect(pane(page, "readings").getByRole("region", { name: "Operating point" })).toBeVisible();
   await expect(pane(page, "scope").getByRole("table")).toHaveCount(0);
 });
