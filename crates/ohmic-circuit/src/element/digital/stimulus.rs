@@ -93,6 +93,7 @@ impl Elaborator {
             choice: DelayChoice::Typical,
             copies: self.scopes[scope].multiplier,
             stimulus: Some(Arc::new(program)),
+            behavior: None,
             leads: vec![None; width],
         };
         self.add_digital(device, Place { scope, span: element.span, supply, level })

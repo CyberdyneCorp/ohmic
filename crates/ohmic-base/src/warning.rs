@@ -50,6 +50,18 @@ pub enum SimWarning {
         /// The unknown that jumps.
         unknown: String,
     },
+    /// Points of a load-pull without a steady state.
+    LeftOut {
+        /// Their reflection coefficients, but no more than a message can hold.
+        points: Vec<String>,
+        /// How many there are besides.
+        others: usize,
+    },
+    /// The signals of a digital part do not keep one of its limits.
+    Violation {
+        /// The device, the time and the limit.
+        message: String,
+    },
     /// Harmonic balance is not exact enough.
     Balance {
         /// The unknown with the largest error.
@@ -131,6 +143,13 @@ impl SimWarning {
         Self::Floating { nodes, others }
     }
 
+    /// The warning about points of a load-pull that were not solved.
+    #[must_use]
+    pub fn left_out(points: Vec<String>) -> Self {
+        let (points, others) = shorten(points);
+        Self::LeftOut { points, others }
+    }
+
     /// The warning about thermal runaway, given the node of each junction.
     #[must_use]
     pub fn runaway(nodes: Vec<String>) -> Self {
@@ -158,6 +177,7 @@ impl fmt::Display for SimWarning {
                 "the source that acts on `{unknown}` changes again after the period analysed; the \
                  result holds until then"
             ),
+            Self::Violation { message } => f.write_str(message),
             Self::Balance { unknown, lack } => lack.describe(unknown, f),
             Self::Floating { nodes, others } => {
                 let advice = "add a large resistor to ground";
@@ -188,6 +208,14 @@ impl fmt::Display for SimWarning {
                     ": the heat grows faster with the temperature than the cooling carries it \
                      away; cool better, or reduce the power"
                 )
+            }
+            Self::LeftOut { points, others } => {
+                write!(f, "no steady state was found at the reflection coefficients ")?;
+                f.write_str(&quoted(points))?;
+                if *others > 0 {
+                    write!(f, " and {others} more")?;
+                }
+                write!(f, "; the results leave them out, and their numbers are missing in `point`")
             }
             Self::Jump { unknown } => write!(
                 f,
@@ -232,5 +260,8 @@ mod tests {
             hot.contains("runaway at `t0`, `t1`, `t2`, `t3`, `t4` and 1 more junctions"),
             "{hot}"
         );
+        let points = (0..7).map(|k| format!("0.9 at {k} deg")).collect();
+        let left_out = SimWarning::left_out(points).to_string();
+        assert!(left_out.contains("`0.9 at 4 deg` and 2 more; the results"), "{left_out}");
     }
 }

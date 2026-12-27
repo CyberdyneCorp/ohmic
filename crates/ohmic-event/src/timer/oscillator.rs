@@ -10,6 +10,9 @@ use super::{Move, Path, set};
 /// A corner this close, in periods, has been reached.
 const REACHED: f64 = 1e-6;
 
+/// More corners than the last period of a step can have.
+const MOST_CORNERS: usize = 4;
+
 /// Watches a phase that counts periods.
 #[derive(Clone, Debug)]
 pub(crate) struct Phase {
@@ -89,9 +92,9 @@ impl Square {
     pub(super) fn accept(&mut self, time: f64, x: &[f64]) {
         let now = x[self.phase.unknown.index()];
         // A step that could not be cut may contain whole periods. Only the last
-        // corner matters then.
+        // corner matters then. A phase beyond 2^53 would never pass its corners.
         let mut phase = self.phase.last.max(now - 1.0);
-        loop {
+        for _ in 0..MOST_CORNERS {
             let (corner, falls) = self.phase.next(phase);
             if corner > now + REACHED {
                 break;
@@ -142,5 +145,15 @@ mod tests {
         square.accept(1.0, &[0.0, 1.0]);
         assert!((value(&square, 1.05) - 2.0).abs() < 1e-12);
         assert_eq!(value(&square, 1.2), 1.0);
+    }
+
+    /// Adding a period to this phase changes nothing.
+    #[test]
+    fn a_step_over_too_many_periods_ends() {
+        let mut square =
+            Square::new(Phase::new(Unknown(1), 0.5), [0.0, 1.0], [0.1, 0.1], DriveSlot(0));
+        square.begin();
+        square.accept(1.0, &[0.0, 1e24]);
+        assert_eq!(square.phase.last, 1e24);
     }
 }

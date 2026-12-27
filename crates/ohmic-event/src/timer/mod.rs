@@ -258,6 +258,10 @@ impl EventSide for Timed {
         self.digital.as_ref().map_or(&[], Digital::changes)
     }
 
+    fn violations(&self) -> &[String] {
+        self.digital.as_ref().map_or(&[], Digital::violations)
+    }
+
     fn clone_box(&self) -> Box<dyn EventSide> {
         Box::new(self.clone())
     }

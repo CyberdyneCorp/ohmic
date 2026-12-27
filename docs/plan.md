@@ -126,7 +126,7 @@ Rules for the GPU path:
 
 M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2 and
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the OSDI host, BSIM3, BSIM4 and binning of M3,
-S-parameters, Touchstone files, PSS and HB of M4 and the periodic noise of M7 ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with
+S-parameters, Touchstone files, PSS, HB and load-pull of M4 and the periodic noise of M7, also with two tones ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with
 71 of the 81 code models of M6. Open are `bidi_bridge`, the microstrip and coupled lines (`tline`, `cpline`, `mlin`, `cpmlin`,
 `msopen`), the models that run other programs (`d_process`, `d_cosim`), `seegen` and `spice2poly`.
 Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
@@ -171,12 +171,15 @@ compiled Verilog-A and has not been tried.
 **Digital devices of PSpice.** The gates, flip-flops and latches `U` [run on the event engine](guide/pspice-digital.md) of the
 XSPICE models, with their own strengths, delays and rules for unknown levels. Where a pin is on an analog node, the
 subcircuit that the I/O model names goes in between, or a simple one of our own. A stimulus is a small program with its
-loops, not a table of edges. They were written from the manuals of 2000.
+loops, not a table of edges. The parts of digital libraries are [expressions, delays from pin to pin and
+limits](guide/pspice-digital.md#parts-of-a-library): each device is one model on the event engine, whose names are resolved when
+the netlist is read. Violated limits are warnings of the analysis; hazards are not followed to other parts. All of this
+was written from the manuals of 2000.
 The PSpice A/D Reference Guide of version 16.5 forbids the use of its contents for like products, so nothing comes from it.
 
 **Dialects.** Netlists for HSPICE, PSpice and LTspice are read as far as the devices exist. A
-[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gap is the digital
-primitives `LOGICEXP` and `PINDLY`, which most digital libraries of PSpice need.
+[parity table](guide/dialects.md) lists what works; every such row has a test. The largest gaps are the
+IGBT `Z` and the GaAs transistor `B` of PSpice, and losses of lines that grow with the frequency.
 Transfer functions become states with charges, scaled by the Newton polygon of the denominator, so that every
 analysis takes them as it takes a capacitor. A factor `exp(-s*T)` is a line without losses between two sources. Other
 functions of `s`, and tables over frequency in `.tran`, would need a convolution with a response that nothing makes causal, and
@@ -225,7 +228,7 @@ About 30 decks moved to the third row because the first message was about someth
 | Reason | Decks |
 | --- | --- |
 | The script simulates nothing. ngspice reports an error for 25 of them, too | 28 |
-| Commands that Ohmic lacks: `osdi_bind`, `pss` (since added), load-pull and others. `circbyline`, `label` and more exist since then | 27 |
+| Commands that Ohmic lacks: `osdi_bind`, `pss` and load-pull (both since added) and others. `circbyline`, `label` and more exist since then | 27 |
 | Digital libraries and nodes that are digital and analog. ngspice refuses 19 of them | 21 |
 | Models that are not defined under their own name, most of them binned BSIM models | 19 |
 | `shell`, which is off by default | 9 |

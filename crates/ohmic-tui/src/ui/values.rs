@@ -78,6 +78,7 @@ fn point_title(dataset: &Dataset) -> &'static str {
         "pssinfo" => "Accuracy and stability",
         "hberror" => "Frequency and estimated errors",
         "pnoiseinfo" => "Periodic noise, summary",
+        "loadpullinfo" => "Load-pull, best impedances",
         _ => "Values",
     }
 }

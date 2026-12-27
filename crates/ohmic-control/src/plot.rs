@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use num_complex::Complex64;
 use ohmic_results::{
-    BALANCE, DISTORTION, PERIODIC_NOISE, Quantity, SHOOTING, Table, TableInfo, Variable,
+    BALANCE, DISTORTION, LOAD_PULL, PERIODIC_NOISE, Quantity, SHOOTING, Table, TableInfo, Variable,
 };
 
 use crate::date;
@@ -27,7 +27,7 @@ pub(crate) struct Plot {
 }
 
 /// Long names of plots, with the analysis in [`TableInfo`] and the short name.
-const KINDS: [(&str, &str, &str); 25] = [
+const KINDS: [(&str, &str, &str); 27] = [
     ("Operating Point", "op", "op"),
     ("DC transfer characteristic", "dc", "dc"),
     ("Transient Analysis", "tran", "tran"),
@@ -51,6 +51,8 @@ const KINDS: [(&str, &str, &str); 25] = [
     ("Harmonic Balance Error Estimate", BALANCE[2], "hb"),
     ("Periodic Noise Spectral Density Curves", PERIODIC_NOISE[0], "pnoise"),
     ("Periodic Noise Summary", PERIODIC_NOISE[1], "pnoise"),
+    ("Load Pull", LOAD_PULL[0], "loadpull"),
+    ("Optimum of Load Pull", LOAD_PULL[1], "loadpull"),
     ("Fft Spectrum", "ac", "fft"),
     ("unknown", "unknown", "unknown"),
 ];

@@ -12,11 +12,12 @@ mod storage;
 use std::sync::Arc;
 
 use crate::logic::{Level, State, Strength};
-use crate::primitive::{Drive, Flop, Logic, Player, Stimulus};
+use crate::primitive::{Checks, Drive, Flop, Logic, Paths, Player, Record, Stimulus};
 use crate::timing::{Switching, Timing};
 
 pub(crate) use divider::Divider;
-pub(crate) use gate::{Function, Gate};
+pub use gate::Function;
+pub(crate) use gate::Gate;
 pub(crate) use lookup::Lookup;
 pub(crate) use machine::Machine;
 pub(crate) use output::OpenOutput;
@@ -54,6 +55,8 @@ pub(crate) struct Memory {
     pub(crate) cells: Option<Arc<Cells>>,
     /// Where a stimulus is in its program.
     pub(crate) player: Option<Arc<Player>>,
+    /// What a behavioral device knows about its inputs.
+    pub(crate) record: Option<Arc<Record>>,
     /// When to run again even if no input changes.
     pub(crate) wake: Option<f64>,
 }
@@ -69,6 +72,7 @@ impl Memory {
             packed: 0,
             cells: None,
             player: None,
+            record: None,
             wake: None,
         }
     }
@@ -129,11 +133,22 @@ pub(crate) enum Model {
     Flop(Arc<Flop>),
     /// A stimulus of `PSpice` and the strengths of its outputs.
     Stimulus(Arc<Stimulus>, Drive),
+    /// Buffers of `PSpice` with rules for their delays.
+    Paths(Arc<Paths>),
+    /// Limits of `PSpice`. It has no outputs.
+    Checks(Arc<Checks>),
 }
 
 impl Model {
-    /// Runs the device and appends what its outputs should do.
-    pub(crate) fn run(&self, context: &Context<'_>, memory: &mut Memory, posts: &mut Vec<Post>) {
+    /// Runs the device and appends what its outputs should do, and a message for
+    /// each limit that its inputs do not keep.
+    pub(crate) fn run(
+        &self,
+        context: &Context<'_>,
+        memory: &mut Memory,
+        posts: &mut Vec<Post>,
+        violations: &mut Vec<String>,
+    ) {
         match self {
             Self::Gate(gate) => posts.push(gate.run(context.inputs)),
             Self::Tristate(timing) => posts.push(tristate(*timing, context.inputs)),
@@ -149,6 +164,8 @@ impl Model {
             Self::Pattern(pattern) => pattern.run(context, memory, posts),
             Self::Logic(logic) => logic.run(context.inputs, posts),
             Self::Flop(flop) => flop.run(context, memory, posts),
+            Self::Paths(paths) => paths.run(context, memory, posts),
+            Self::Checks(checks) => checks.run(context, memory, violations),
             Self::Stimulus(stimulus, drive) => stimulus.run(*drive, context, memory, posts),
         }
         memory.see(context.inputs);

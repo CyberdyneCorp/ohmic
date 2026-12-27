@@ -8,6 +8,7 @@ use rayon::prelude::*;
 
 use crate::sources::{Change, Parts, Witness};
 use crate::spectrum::Instant;
+use crate::tuner::Tuner;
 
 /// Unknowns and matrix entries times points above which several threads help.
 const WORTH_SHARING: usize = 1 << 14;
@@ -73,6 +74,8 @@ pub struct PeriodicCircuit {
     start: f64,
     is_autonomous: bool,
     workers: Vec<Worker>,
+    /// Ports that reflect waves, for the equations by frequency.
+    tuners: Vec<Tuner>,
 }
 
 impl PeriodicCircuit {
@@ -101,7 +104,27 @@ impl PeriodicCircuit {
             start,
             near: near.x.clone(),
             circuit,
+            tuners: Vec::new(),
         })
+    }
+
+    /// The same circuit for another thread, with other reflections at its ports.
+    pub(crate) fn with_tuners(&self, tuners: Vec<Tuner>) -> Self {
+        let evaluator = Evaluator::new(&self.circuit.topology);
+        Self {
+            circuit: self.circuit.clone(),
+            matrix: Matrix::new(&self.circuit.topology),
+            near: self.near.clone(),
+            start: self.start,
+            is_autonomous: self.is_autonomous,
+            workers: vec![Worker { parts: self.workers[0].parts.clone(), evaluator }],
+            tuners,
+        }
+    }
+
+    /// The ports that reflect waves.
+    pub(crate) fn tuners(&self) -> &[Tuner] {
+        &self.tuners
     }
 
     /// The circuit.
@@ -116,10 +139,12 @@ impl PeriodicCircuit {
         &self.matrix
     }
 
-    /// What transmission lines add to the matrix at an angular frequency, by
-    /// entry of the pattern.
+    /// What transmission lines and tuners add to the matrix at an angular
+    /// frequency, by entry of the pattern.
     pub(crate) fn dispersion(&self, omega: f64) -> Vec<(usize, Complex64)> {
-        self.matrix.dispersion(&self.circuit, &self.near, omega)
+        let mut added = self.matrix.dispersion(&self.circuit, &self.near, omega);
+        self.tuners.iter().for_each(|tuner| added.extend(tuner.dispersion(omega)));
+        added
     }
 
     /// The time at which the period begins.
@@ -141,6 +166,11 @@ impl PeriodicCircuit {
         let row = self.workers[0].parts.later?.row;
         let unknown = self.circuit.topology.unknowns[row].name.clone();
         Some(SimWarning::SourceChanges { unknown })
+    }
+
+    /// The devices that do not depend on time.
+    pub(crate) fn steady(&self) -> &[Box<dyn DeviceBatch>] {
+        &self.workers[0].parts.steady
     }
 
     /// The sources that repeat with each period.
