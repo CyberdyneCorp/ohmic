@@ -4,6 +4,7 @@
 //! asks for it in compact models. [`compile`] turns the text of a file into the
 //! checked [`form`] of its modules. `DESIGN.md` in this crate describes the stages.
 
+mod border;
 mod check;
 #[cfg(test)]
 mod coverage;
@@ -37,6 +38,7 @@ use names::Names;
 use ohmic_base::Severity;
 use preprocess::Preprocessor;
 
+pub use border::{Border, CHANGE, UNKNOWN, compile_tokens};
 pub use device::Models;
 pub use form::{Library, Module};
 pub use limits::Limits;
@@ -88,7 +90,7 @@ pub fn compile(
         .run(name, text, &options.defines)
         .and_then(|tokens| parse::parse(&tokens, &names));
     let modules = match tree {
-        Ok(tree) => check::check(&tree, &names, &options.limits, &mut problems),
+        Ok(tree) => check::check(&tree, &names, &options.limits, &Border::default(), &mut problems),
         Err(problem) => {
             problems.push(*problem);
             Vec::new()

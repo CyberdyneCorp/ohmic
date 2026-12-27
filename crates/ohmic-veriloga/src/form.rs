@@ -98,6 +98,8 @@ pub struct Module {
     pub initial: Vec<Stmt>,
     /// What every evaluation does.
     pub analog: Vec<Stmt>,
+    /// The texts, if messages of a running device may name a place in them.
+    pub sources: Option<Arc<Sources>>,
 }
 
 /// A kind of node.
@@ -268,6 +270,8 @@ pub struct Variable {
     pub is_output: bool,
     /// An event reads it before the text sets it, and gets the value of the last point.
     pub is_recalled: bool,
+    /// What the digital half of the module does with it, if it does anything.
+    pub border: Option<Side>,
     /// What it means.
     pub description: String,
     /// Its unit.
@@ -276,6 +280,15 @@ pub struct Variable {
     pub multiplicity: Multiplicity,
     /// Where it is declared.
     pub place: Place,
+}
+
+/// What the digital half of a module does with a variable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// It sets the variable.
+    Outside,
+    /// It reads the variable, which keeps its value from point to point.
+    Shared,
 }
 
 /// How a value depends on the number of parallel devices.
@@ -853,6 +866,8 @@ pub enum Event {
         /// While this whole number is zero there is no event.
         enable: Option<ExprId>,
     },
+    /// The digital half of the module has changed this number.
+    Change(ExprId),
 }
 
 /// How exactly a crossing has to be found.
@@ -868,12 +883,16 @@ impl Event {
     /// Whether it has to be looked for while a circuit is simulated.
     #[must_use]
     pub const fn is_monitored(&self) -> bool {
-        matches!(self, Self::Cross { .. } | Self::Above { .. } | Self::Timer { .. })
+        matches!(
+            self,
+            Self::Cross { .. } | Self::Above { .. } | Self::Timer { .. } | Self::Change(_)
+        )
     }
 
     /// Calls `visit` for every argument.
     pub fn for_each_expr(&self, visit: &mut dyn FnMut(ExprId)) {
         let all = match self {
+            Self::Change(value) => return visit(*value),
             Self::InitialStep(_) | Self::FinalStep(_) => return,
             Self::Cross { value, direction, tolerances, enable } => {
                 [Some(*value), *direction, tolerances.time, tolerances.value, *enable]

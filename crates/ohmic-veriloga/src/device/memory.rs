@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use crate::equations::Equations;
+use crate::form::VariableId;
 use crate::graph::{Id, Source};
 use crate::program::{FixedTable, Program};
 use crate::trace::{PAST, Unknown, WATCHED, Watch, WatchKind};
@@ -14,6 +15,10 @@ use super::variant::{Occasion, event_results};
 #[derive(Debug)]
 pub(super) struct MemoryPlan {
     pub(super) slots: usize,
+    /// So many of the first ones belong to the digital half of the module.
+    pub(super) outside: usize,
+    /// The variables that both halves use, with the first slot of each.
+    pub(super) exchanged: Vec<(VariableId, usize)>,
     /// A slot that is 1 at the first point.
     pub(super) first: Option<usize>,
     /// A slot with the time of the last accepted point.
@@ -135,6 +140,8 @@ impl MemoryPlan {
         let (reactions, occasions) = event_results(&memory.reactions);
         Some(Self {
             slots: memory.slots as usize,
+            outside: memory.outside as usize,
+            exchanged: memory.exchanged.iter().map(|(id, slot)| (*id, *slot as usize)).collect(),
             first: memory.first.map(|slot| slot as usize),
             before: memory.before.map(|slot| slot as usize),
             kept,
@@ -159,6 +166,7 @@ impl MemoryPlan {
             plan.kept.iter().map(|one| one.slot).chain(edges).chain(pasts).collect()
         };
         self.slots == other.slots
+            && self.exchanged == other.exchanged
             && (self.first, self.before) == (other.first, other.before)
             && kinds(self) == kinds(other)
             && slots(self) == slots(other)

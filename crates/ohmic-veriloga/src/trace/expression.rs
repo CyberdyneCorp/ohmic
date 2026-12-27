@@ -21,7 +21,7 @@ impl Tracer<'_> {
             ExprKind::Integer(value) => Ok(Cell::Whole(self.graph().literal(f64::from(*value)))),
             ExprKind::Text(text) => Ok(Cell::Text(Arc::clone(text))),
             ExprKind::Parameter(parameter, item) => self.parameter(*parameter, *item),
-            ExprKind::Variable(target) => self.variable(*target),
+            ExprKind::Variable(target) => self.variable(*target, self.place(id)),
             ExprKind::ToReal(value) => Ok(Cell::real(self.whole_number(*value)?)),
             ExprKind::ToInteger(value) => {
                 let value = self.real_number(*value)?;
@@ -137,7 +137,8 @@ impl Tracer<'_> {
         (self.starts[index], self.module.variables[index].elements)
     }
 
-    fn variable(&mut self, target: Target) -> Checked<Cell> {
+    fn variable(&mut self, target: Target, place: Place) -> Checked<Cell> {
+        self.check_known(target.variable, place);
         let (start, elements) = self.cells_of(target);
         let value_type = self.module.variables[target.variable.index()].value_type;
         let (Some(item), Some(elements)) = (target.item, elements) else {

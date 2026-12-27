@@ -32,7 +32,7 @@ fn passes(side: f64, kind: WatchKind, values: &[f64; WATCHED]) -> bool {
     let rises = side < 0.0 && value >= 0.0 && direction >= 0.0;
     let falls = side > 0.0 && value <= 0.0 && direction <= 0.0;
     let is_allowed = [-1.0, 0.0, 1.0].contains(&direction) && enable != 0.0;
-    kind != WatchKind::Timer && is_allowed && (rises || falls)
+    !matches!(kind, WatchKind::Timer | WatchKind::Change) && is_allowed && (rises || falls)
 }
 
 impl Watch {
@@ -47,6 +47,7 @@ impl Watch {
     ) -> bool {
         match kind {
             WatchKind::Cross => false,
+            WatchKind::Change => side != values[0],
             WatchKind::Above => side <= 0.0 && values[0] > 0.0 && values[4] != 0.0,
             WatchKind::Timer => {
                 let [start, period, _, enable, _] = *values;
@@ -72,6 +73,7 @@ impl Watch {
                 let starts_now = self.schedule[0] != start && is_near(start);
                 enable != 0.0 && (is_near(self.next) || starts_now)
             }
+            WatchKind::Change => side != values[0],
             _ => passes(side, kind, values),
         }
     }
@@ -84,6 +86,9 @@ impl Watch {
         values: &[f64; WATCHED],
         (time, spacing): (f64, f64),
     ) -> Option<f64> {
+        if kind == WatchKind::Change {
+            return None;
+        }
         let last = self.last?;
         // An event itself may have moved the value to the other side.
         let was_moved = last[1] == 0.0 || (last[1] > 0.0) != (side > 0.0);
@@ -124,6 +129,9 @@ impl Watch {
         (time, spacing): (f64, f64),
         turns: bool,
     ) -> f64 {
+        if kind == WatchKind::Change {
+            return values[0];
+        }
         if kind == WatchKind::Timer {
             let schedule = [values[0], values[1]];
             if self.next <= time + spacing || self.schedule != schedule || self.last.is_none() {

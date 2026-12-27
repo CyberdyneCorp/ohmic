@@ -6,8 +6,8 @@ use super::discipline::taken;
 use super::{Checker, Entity, Part, Scope};
 use crate::form::{
     Allowed, AllowedSet, Argument, Bound, Branch, BranchId, DisciplineId, Elements, ExprId,
-    ExprKind, Function, FunctionId, Multiplicity, Node, NodeId, Parameter, ParameterId, Type, Uses,
-    Variable, VariableId,
+    ExprKind, Function, FunctionId, Multiplicity, Node, NodeId, Parameter, ParameterId, Side, Type,
+    Uses, Variable, VariableId,
 };
 use crate::limits::CALL_DEPTH;
 use crate::names::Name;
@@ -524,8 +524,10 @@ impl Checker<'_> {
         }
         let id = VariableId::new(self.module.variables.len());
         self.declare(variable.name, Entity::Variable(id))?;
+        let name = self.full_name(variable.name);
         self.module.variables.push(Variable {
-            name: self.full_name(variable.name),
+            border: self.side_of(&name),
+            name,
             function: match part {
                 Part::Function(function) => Some(function),
                 _ => None,
@@ -541,6 +543,14 @@ impl Checker<'_> {
             place: variable.name.place,
         });
         Ok(())
+    }
+
+    /// What the digital half has to do with a variable.
+    fn side_of(&self, name: &str) -> Option<Side> {
+        if self.border.outside.contains(name) {
+            return Some(Side::Outside);
+        }
+        self.border.shared.contains(name).then_some(Side::Shared)
     }
 
     /// Opens a scope for a block or function and declares what is in it.
