@@ -32,8 +32,10 @@ Some cases are left out, because ngspice contradicts itself or fails in them:
 - The capacitances of a reversed BSIM4 with `rgatemod=3` are not those that its currents
   have in `.tran`.
 - The noise of BSIM-BULK with `tnoimod=1` lacks the part that comes over the charge at the
-  gate. The drain has it if the device is reversed or has resistors at drain and gate. A model of ten lines whose noise follows by hand shows it too.
+  gate. The drain has it if the device is reversed or has resistors at drain and gate. A
+  model of ten lines whose noise follows by hand shows it too.
 - ngspice finds no operating point of BSIM-SOI 101 with a body contact and `bodymod`.
+  Results that Berkeley publishes with the model cover that.
 - ngspice ends with a segmentation fault in the ring of L-UTSOI with charges.
 """
 
