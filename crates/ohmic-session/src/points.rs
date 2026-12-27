@@ -10,14 +10,16 @@ impl Session {
     /// The points that the netlist asks for: a single nominal point when it
     /// has no sweep. A parameter fixed when loading is not stepped.
     pub fn step_points(&self) -> SimResult<Vec<Variation>> {
-        self.step_points_except(|name| self.overrides.iter().any(|(given, _)| given == name))
+        self.step_points_except(|_| false)
     }
 
     /// Like [`step_points`](Self::step_points), without the parameters that are
-    /// `fixed`. The first `.step` varies fastest. Analyses with a sweep of
+    /// `fixed`, now or when loading. The first `.step` varies fastest. Analyses with a sweep of
     /// their own come after the others, each at its points. The points of each
     /// `.alter` block follow those of the netlist above it.
     pub fn step_points_except(&self, fixed: impl Fn(&str) -> bool) -> SimResult<Vec<Variation>> {
+        let is_given = |name: &str| self.overrides.iter().any(|(given, _)| given == name);
+        let fixed = |name: &str| is_given(name) || fixed(name);
         if self.versions.altered.is_empty() {
             return points_of(&self.deck, &fixed);
         }

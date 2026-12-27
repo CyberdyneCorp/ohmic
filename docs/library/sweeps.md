@@ -59,6 +59,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 Names are in lower case. A device in a subcircuit has its path before its name, as in `x1.r2`. The value of a source is `dc`, that of a
 capacitor `c` and that of an inductor `l`.
 
+`at` is for a point of a sweep. `reload` gives a session with values that stay, also in every `.alter` block, and can replace the analyses
+of the netlist. Both compile the netlist again. Its text and files are read again only the first time, so that a netlist with
+large libraries needs less time after that.
+
 ## Many variants
 
 `run_points` takes a list of variants and a function that receives the results. `grid` makes every combination of some values:

@@ -138,8 +138,11 @@ fn a_reloaded_session_has_the_values_in_every_block() {
     let (wrong, loaded) = session.reload(&[("lod".to_owned(), 1.0)], None, &cancel);
     assert!(wrong.is_err() && loaded.diagnostics[0].message.contains("`lod`"));
     cancel.cancel();
+    let session = self::session(&format!("{DIVIDER}.alter\nV1 a 0 2\n"));
     assert!(session.reload(&given, None, &cancel).0.is_err());
-    close(ends(&session), &[1.0 / 3.0, 2.0 / 3.0]);
+    // What a stopped attempt has read is not taken for the netlist.
+    let heavier = session.reload(&given, None, &CancelToken::default()).0.unwrap();
+    close(ends(&heavier), &[6.0 / 7.0, 12.0 / 7.0]);
 }
 
 #[test]

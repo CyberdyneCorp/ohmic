@@ -66,7 +66,7 @@ mod select;
 mod variation;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use derived::{DerivedSink, SmallSignalSink};
 pub use ohmic_base::Dialect;
@@ -75,7 +75,7 @@ use ohmic_base::{
     CancelToken, Diagnostic, Severity, SimError, SimResult, SimWarning, SourceId, Span,
 };
 use ohmic_circuit::code::CIRCUIT_LIMIT;
-use ohmic_circuit::{Deck, StepTarget, TEMPERATURE};
+use ohmic_circuit::{Deck, Parsed, StepTarget, TEMPERATURE};
 use ohmic_device::{AnalysisSpec, DcSweep};
 use ohmic_results::{MemorySink, Notes, Observer, Progress, Run};
 
@@ -110,6 +110,9 @@ pub struct Session {
     deck: Deck,
     /// Path and text, kept because a parameter change compiles them again.
     source: Arc<(PathBuf, String)>,
+    /// What the text says, once it is compiled for the second time. Many
+    /// netlists are compiled only once, and it takes much memory.
+    parsed: Arc<OnceLock<Parsed>>,
     /// Parameters given when the netlist was loaded.
     overrides: Vec<(String, f64)>,
     /// Changes of a script, made again whenever the netlist is compiled.
@@ -239,23 +242,42 @@ impl Session {
         changes: Changes,
         context: LoadContext,
     ) -> (Option<Self>, Loaded) {
-        let (session, mut loaded) = Self::compile_version(source, overrides, changes, context);
+        let (session, mut loaded) =
+            Self::compile_version(source, overrides, changes, context, None);
         let session = session.and_then(|session| session.with_versions(&mut loaded));
         (session, loaded)
     }
 
-    /// Compiles the netlist after the blocks of `.alter` that `changes` count.
+    /// Compiles the netlist after the blocks of `.alter` that `changes` count. If there is a
+    /// place for what the text says, it is used and filled.
     fn compile_version(
         source: Arc<(PathBuf, String)>,
         overrides: Vec<(String, f64)>,
         changes: Changes,
         context: LoadContext,
+        parsed: Option<Arc<OnceLock<Parsed>>>,
     ) -> (Option<Self>, Loaded) {
-        let (path, text) = (source.0.clone(), source.1.clone());
-        let mut loaded = ohmic_circuit::load_in(path, text, &overrides, &changes, &context);
+        let (path, text) = &*source;
+        let load =
+            || ohmic_circuit::load_in(path.clone(), text.clone(), &overrides, &changes, &context);
+        let mut loaded = match &parsed {
+            None => load(),
+            Some(parsed) => {
+                if parsed.get().is_none() {
+                    let read = Parsed::read(path.clone(), text.clone(), &changes, &context);
+                    // Reading that was stopped is not complete. Another thread may have been first.
+                    if context.cancel.check().is_ok() {
+                        let _ = parsed.set(read);
+                    }
+                }
+                let again = parsed.get().map(|text| text.compile(&overrides, &changes, &context));
+                again.unwrap_or_else(load)
+            }
+        };
         let session = loaded.deck.take().map(|deck| Self {
             deck,
             source,
+            parsed: parsed.unwrap_or_default(),
             overrides,
             changes,
             context,
@@ -355,8 +377,11 @@ impl Session {
             changes.statements = statements.to_vec();
         }
         let context = LoadContext { cancel: cancel.clone(), ..self.context.clone() };
-        let (session, loaded) =
-            Self::compile(Arc::clone(&self.source), overrides, changes, context);
+        let parsed = statements.is_none().then(|| Arc::clone(&self.parsed));
+        let source = Arc::clone(&self.source);
+        let (session, mut loaded) =
+            Self::compile_version(source, overrides, changes, context, parsed);
+        let session = session.and_then(|session| session.with_versions(&mut loaded));
         let session =
             session.ok_or_else(|| SimError::Request("the changed netlist has errors".to_owned()));
         let altered = session.and_then(|mut session| {
@@ -368,12 +393,15 @@ impl Session {
 
     /// The netlist after so many `.alter` blocks, compiled with these overrides.
     fn version(&self, alteration: usize, overrides: Vec<(String, f64)>) -> (Option<Self>, Loaded) {
+        // Every block has other statements.
+        let is_same = alteration == self.changes.alteration;
         let changes = Changes { alteration, ..self.changes.clone() };
         let (session, loaded) = Self::compile_version(
             Arc::clone(&self.source),
             overrides,
             changes,
             self.context.clone(),
+            is_same.then(|| Arc::clone(&self.parsed)),
         );
         let versions = &self.versions;
         (session.map(|session| Self { versions: Arc::clone(versions), ..session }), loaded)
@@ -570,6 +598,7 @@ impl Session {
             let session = |deck: &Deck| Self {
                 deck: deck.clone(),
                 source: Arc::clone(&self.source),
+                parsed: Arc::default(),
                 overrides: self.overrides.clone(),
                 changes,
                 context: self.context.clone(),
