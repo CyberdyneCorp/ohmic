@@ -129,7 +129,9 @@ struct Checker<'a> {
     /// Entries of [`Module::disciplines`] by name.
     used: HashMap<Name, DisciplineId>,
     /// Unnamed branches by their nodes, in the order of their first use.
-    pairs: HashMap<(Option<NodeId>, Option<NodeId>), BranchId>,
+    pairs: HashMap<access::Pair, BranchId>,
+    /// The instance that the present statements belong to, in a module that was made of several.
+    owner: Option<Name>,
     part: Part,
     in_loop: bool,
     within: Within,
@@ -171,6 +173,7 @@ impl<'a> Checker<'a> {
             scopes: vec![Scope::default()],
             used: HashMap::new(),
             pairs: HashMap::new(),
+            owner: None,
             part: Part::Constant,
             in_loop: false,
             within: Within::Block,

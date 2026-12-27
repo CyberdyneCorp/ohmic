@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use ohmic_veriloga::text::{Kind, Token};
-use ohmic_veriloga::{CHANGE, Place, Problem, code};
+use ohmic_veriloga::{CHANGE, PART, Place, Problem, code};
 
 use super::module::for_each_item;
 use super::scope::{Extent, Role, ScopeId, Symbol};
@@ -30,6 +30,8 @@ pub(super) struct Half {
     /// Which half sets each variable that both use.
     pub(super) border: ohmic_veriloga::Border,
     /// What was made for a piece of text in a scope, so that the same text needs it only once.
+    /// The instance that the last code belongs to.
+    pub(super) owner: usize,
     pub(super) made: HashMap<(ScopeId, String), Arc<str>>,
     /// How many events and probes have a number between the halves.
     pub(super) numbers: usize,
@@ -272,7 +274,7 @@ impl<'a> Elaborator<'a> {
         match &analog.kind {
             AnalogKind::Block => {
                 self.rewrite(scope, &text, &mut Locals::default(), &mut out)?;
-                self.half.code.append(&mut out);
+                self.add_code(scope, out);
             }
             AnalogKind::Function(_) => {
                 let mut names = HashSet::new();
@@ -293,6 +295,31 @@ impl<'a> Elaborator<'a> {
             }
         }
         Ok(())
+    }
+
+    /// The scope of the instance around a generated block.
+    fn instance_of(&self, scope: ScopeId) -> ScopeId {
+        let mut scope = scope;
+        while let Some(outer) = self.scope(scope).parent {
+            scope = outer;
+        }
+        scope
+    }
+
+    /// Adds statements to the flat module. Those of each instance have their own unnamed branches.
+    pub(super) fn add_code(&mut self, scope: ScopeId, mut code: Vec<Token>) {
+        let owner = self.instance_of(scope);
+        if owner.0 != self.half.owner
+            && let Some(first) = code.first()
+        {
+            let place = first.place;
+            let name = format!("{} #{}", self.scope(owner).path, owner.0);
+            let word = |text: &str| Token { kind: Kind::Word(text.into()), place };
+            let end = Token { kind: Kind::Sign(";"), place };
+            self.half.code.extend([word(PART), word(&name), end]);
+            self.half.owner = owner.0;
+        }
+        self.half.code.append(&mut code);
     }
 
     /// Enters the names of branches and analog functions, which code may use before their text.
@@ -331,6 +358,14 @@ impl<'a> Elaborator<'a> {
             if text.is_sign(at, "@") {
                 at = self.event_control(scope, text, at, locals, out)?;
                 continue;
+            }
+            if text.is_sign(at, "<")
+                && at > 0
+                && text.is_sign(at - 1, "(")
+                && self.instance_of(scope) != ScopeId(0)
+            {
+                let what = "the flow through a port of an instance";
+                return Err(Problem::unsupported(token.place, what).into());
             }
             if let Some(end) = self.digital_operator(scope, text, at, locals, out)? {
                 at = end;

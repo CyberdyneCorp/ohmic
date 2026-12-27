@@ -119,6 +119,8 @@ pub(crate) enum Item {
     Function(Function),
     Analog(Statement),
     AnalogInitial(Statement),
+    /// The statements after this belong to an instance with this name.
+    Part(Name),
 }
 
 #[derive(Clone, Copy, Debug)]

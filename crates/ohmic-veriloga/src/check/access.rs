@@ -4,6 +4,7 @@ use super::{Checker, Entity};
 use crate::form::{
     Branch, BranchId, DisciplineId, ExprId, ExprKind, NodeId, Quantity, Type, Unary, Uses,
 };
+use crate::names::Name;
 use crate::problem::{Checked, Problem, code};
 use crate::source::Place;
 use crate::tree::{self, NodeKind, Word};
@@ -16,6 +17,9 @@ pub(super) struct Access {
     /// The branch is known with its nodes the other way around.
     pub(super) is_negative: bool,
 }
+
+/// An unnamed branch: the instance that uses it, and its nodes.
+pub(super) type Pair = (Option<Name>, Option<NodeId>, Option<NodeId>);
 
 /// The nodes of a branch, where nothing is ground, and its kind.
 type BranchEnds = (Option<NodeId>, Option<NodeId>, DisciplineId);
@@ -113,15 +117,15 @@ impl Checker<'_> {
         }
         let (high, low, discipline) = self.ends(words[0], words.get(1).copied())?;
         let is_potential = self.quantity(function, discipline)?;
-        let (branch, is_negative) = if let Some(branch) = self.pairs.get(&(high, low)) {
+        let (branch, is_negative) = if let Some(branch) = self.pairs.get(&(self.owner, high, low)) {
             (*branch, false)
-        } else if let Some(branch) = self.pairs.get(&(low, high)) {
+        } else if let Some(branch) = self.pairs.get(&(self.owner, low, high)) {
             (*branch, true)
         } else {
             let branch = BranchId::new(self.module.branches.len());
             let uses = Uses::default();
             self.module.branches.push(Branch { name: None, high, low, discipline, uses });
-            self.pairs.insert((high, low), branch);
+            self.pairs.insert((self.owner, high, low), branch);
             (branch, false)
         };
         Ok(Access { branch, is_potential, is_negative })

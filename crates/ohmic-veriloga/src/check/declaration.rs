@@ -79,6 +79,7 @@ impl Checker<'_> {
         self.note(result);
         for item in &module.items {
             match item {
+                Item::Part(name) => self.owner = Some(*name),
                 Item::AnalogInitial(body) => {
                     self.part = Part::Initial;
                     let mut out = std::mem::take(&mut self.module.initial);

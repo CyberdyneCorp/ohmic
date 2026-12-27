@@ -18,6 +18,10 @@ use crate::{Failure, Library, Limits, check, parse};
 /// parentheses. No text can have a name with a blank.
 pub const CHANGE: &str = "a change of";
 
+/// A module inside of the module begins: this, its name and a semicolon. Statements up to the
+/// next one of these have unnamed branches of their own.
+pub const PART: &str = "a part";
+
 /// The variables that both halves use.
 #[derive(Clone, Debug, Default)]
 pub struct Border {

@@ -264,7 +264,7 @@ impl Elaborator<'_> {
             code.append(&mut value);
         }
         code.push(sign(";", place));
-        self.half.code.append(&mut code);
+        self.add_code(scope, code);
         self.half.border.shared.insert(flat.to_string());
         let variable = flat.to_string();
         let heard =

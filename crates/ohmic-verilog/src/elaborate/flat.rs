@@ -65,6 +65,7 @@ impl Elaborator<'_> {
         };
         out.extend(head.into_iter().chain(code).map(rename));
         out.extend([word("endmodule"), token(Kind::End)]);
+        if std::env::var("AMS").is_ok() { for t in &out { eprint!("{:?} ", t.kind); } }
         out
     }
 }
