@@ -5,6 +5,8 @@ use ohmic_device::{Chart, PullRequest, PulledPort, Reflection, Spread};
 
 /// Points closer than this are the same.
 const SAME: f64 = 1e-9;
+/// The step around a single point, below every step of the search.
+const ALONE: f64 = 1e-7;
 
 /// The value of a reflection coefficient.
 pub(super) fn value(reflection: Reflection) -> Complex64 {
@@ -120,13 +122,14 @@ impl Region {
         span(self.second) + spacing(self.second) >= 360.0 - SAME
     }
 
-    /// About half the distance of neighbours in the grid at a point.
+    /// About half the distance of neighbours in the grid at a point. That of a
+    /// single point is only enough to tell that the grid ends there.
     pub(super) fn half_step(&self, point: Complex64) -> f64 {
         let across = match self.chart {
             Chart::Rectangular => spacing(self.second),
             Chart::Polar => spacing(self.second).to_radians() * point.norm(),
         };
-        0.5 * spacing(self.first).max(across)
+        (0.5 * spacing(self.first).max(across)).max(ALONE)
     }
 }
 

@@ -428,6 +428,31 @@ fn rounding_is_no_signal() {
     assert!(error.contains("the source port has no signal"), "{error}");
 }
 
+/// Without losses all power reaches the load. At total reflection there is none,
+/// and what rounding leaves on both sides has no gain.
+#[test]
+fn a_circuit_without_losses_has_no_gain() {
+    let deck = "a capacitor
+V1 in 0 portnum 1 z0 50 pwr 20m freq 1g
+C1 in out 1p
+Vl out 0 portnum 2 z0 75
+.loadpull Vl V1 polar 3 0 1 4 0 270 fund=1g harmonics=2 gammah=(1,180)";
+    let (found, _) = pull(deck).unwrap();
+    let gain = optimum(&found, Goal::PowerGain).reading.figures.value(Goal::PowerGain);
+    close(gain.unwrap(), 1.0, 1e-6);
+    for (_, reading) in found.points.iter().filter(|(_, r)| r.reflection.norm() > 0.99) {
+        assert_eq!((reading.figures.output, reading.figures.input), (0.0, Some(0.0)));
+    }
+}
+
+#[test]
+fn a_single_point_is_the_end_of_its_grid() {
+    let deck = format!("{LINEAR}.loadpull Vl V1 polar 1 0 0 1 0 0 fund=1g harmonics=2");
+    let (found, _) = pull(&deck).unwrap();
+    assert!(found.optima.iter().all(|best| best.is_at_edge));
+    assert_eq!(optimum(&found, Goal::Output).reading.reflection, Complex64::ZERO);
+}
+
 #[test]
 fn an_open_end_has_an_infinite_impedance() {
     let statement = ".loadpull Vl V1 polar 2 0 1 4 0 270 fund=1g harmonics=2";

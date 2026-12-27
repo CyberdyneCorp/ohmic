@@ -8,6 +8,9 @@ use ohmic_results::Run;
 use crate::balance::newton::State;
 use crate::circuit::{PeriodicCircuit, Sample};
 
+/// The smallest share of the power of the waves that is more than rounding.
+const LEAST_SHARE: f64 = 1e-12;
+
 /// The current of a voltage source and the voltage across it.
 #[derive(Clone, Debug)]
 pub(super) struct Branch {
@@ -61,12 +64,6 @@ impl Branch {
         let voltage = self.nodes.iter().map(|&(_, node, factor)| factor * value(node)).sum();
         [voltage, value(self.row)]
     }
-
-    /// The mean power that flows into the source at the fundamental.
-    fn power(&self, state: &State, size: usize) -> f64 {
-        let [voltage, current] = self.amplitudes(state, size, 1);
-        0.5 * (voltage * current.conj()).re
-    }
 }
 
 /// A port with its reference impedance.
@@ -74,6 +71,18 @@ impl Branch {
 pub(super) struct PortBranch {
     pub(super) branch: Branch,
     pub(super) impedance: f64,
+}
+
+impl PortBranch {
+    /// The mean power that flows into the port at the fundamental. What rounding
+    /// leaves of it at total reflection is zero, or else it would have a gain.
+    fn power(&self, state: &State, size: usize) -> f64 {
+        let [voltage, current] = self.branch.amplitudes(state, size, 1);
+        let power = 0.5 * (voltage * current.conj()).re;
+        let waves = voltage.norm() + self.impedance * current.norm();
+        let least = LEAST_SHARE * waves * waves / self.impedance;
+        if power.abs() > least { power } else { 0.0 }
+    }
 }
 
 /// Everything that is measured.
@@ -119,8 +128,8 @@ impl Meters {
         });
         let (currents, powers): (Vec<f64>, Vec<f64>) = supplied.unzip();
         Figures {
-            output: self.load.branch.power(state, size),
-            input: self.source.as_ref().map(|source| -source.branch.power(state, size)),
+            output: self.load.power(state, size),
+            input: self.source.as_ref().map(|source| -source.power(state, size)),
             supply: (!powers.is_empty()).then(|| powers.iter().sum()),
             currents,
         }
