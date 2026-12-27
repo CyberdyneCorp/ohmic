@@ -22,7 +22,7 @@ mod waveform;
 
 use std::sync::Arc;
 
-use ohmic_base::{Diagnostic, Dialect, Span, Unknown};
+use ohmic_base::{Dialect, Span, Unknown};
 use ohmic_device::{ElementKind, ElementSpec, Layout, ModelCard, ParamSet, ParamValue};
 use ohmic_syntax::{Element, Key, Value, Word};
 
@@ -72,11 +72,14 @@ impl Elaborator {
             'v' | 'i' => "two nodes, a DC value, `ac` values and a waveform",
             'e' | 'g' => "two nodes, two controlling nodes and a gain, or `value={expression}`",
             'f' | 'h' => "two nodes, a voltage source and a gain",
+            'b' if self.scopes.dialect == Dialect::Pspice => {
+                "a drain, a gate and a source node and a `gasfet` model"
+            }
             'b' => "two nodes and `v=expression` or `i=expression`",
             'd' => "two nodes and a model",
             'q' => "three to five nodes and a model",
             'j' => "three nodes and a model",
-            'z' if !self.has_other(letter) => "three nodes and a model",
+            'z' if self.scopes.dialect != Dialect::Hspice => "three nodes and a model",
             'm' => "four nodes and a model, or three nodes and a `vdmos` model",
             's' => "two nodes, two controlling nodes and a model",
             'w' => "two nodes, a voltage source and a model",
@@ -99,9 +102,10 @@ impl Elaborator {
             'u' if self.scopes.dialect == Dialect::Pspice => {
                 "a type, a power and a ground node, its nodes and its models"
             }
-            'u' if !self.has_other(letter) => "three nodes, a model and the length `l`",
+            'u' => "three nodes, a model and the length `l`",
             _ => {
-                self.unknown_element(element);
+                let message = format!("there is no element type `{letter}`");
+                self.scopes.error(code::UNKNOWN_ELEMENT, message, element.name.span);
                 return None;
             }
         };
@@ -125,6 +129,7 @@ impl Elaborator {
             'v' | 'i' => self.source(parts, element),
             'e' | 'g' => self.voltage_controlled(parts),
             'f' | 'h' => self.current_controlled(parts),
+            'b' if self.is_transistor(&parts) => self.semiconductor(parts),
             'b' => self.behavioral(parts),
             'w' if is_line(&parts) => self.matrix_line(parts),
             's' | 'w' => self.switch(parts),
@@ -142,25 +147,13 @@ impl Elaborator {
         }
     }
 
-    /// Whether `U` is something else than the RC line, or `Z` than the MESFET,
-    /// of ngspice and LTspice.
-    fn has_other(&self, letter: char) -> bool {
-        matches!(letter, 'u' | 'z')
-            && matches!(self.scopes.dialect, Dialect::Pspice | Dialect::Hspice)
-    }
-
-    fn unknown_element(&mut self, element: &Element) {
-        let what = match element.letter() {
-            'z' if self.scopes.dialect == Dialect::Pspice => "the IGBTs `Z` of PSpice",
-            letter => {
-                let message = format!("there is no element type `{letter}`");
-                let span = element.name.span;
-                return self.scopes.error(code::UNKNOWN_ELEMENT, message, span);
-            }
-        };
-        let message = format!("{what} are not supported");
-        let error = Diagnostic::error(code::UNKNOWN_ELEMENT, message, element.name.span);
-        self.scopes.reports.push(error);
+    /// Whether a `B` is the GaAs transistor of `PSpice`. One with `v=` or `i=`,
+    /// which `PSpice` does not have, is a source in this dialect, too: ngspice
+    /// reads it so among the statements of `PSpice`.
+    fn is_transistor(&self, parts: &Parts<'_>) -> bool {
+        let mut assigned = parts.args.assigned.iter();
+        self.scopes.dialect == Dialect::Pspice
+            && !assigned.any(|(key, _)| is_plain(key, &["v", "i"]))
     }
 
     /// The next `N` nodes.

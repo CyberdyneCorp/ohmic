@@ -518,6 +518,50 @@ fn forms_of_transfer_functions_do_not_change_others() {
     }
 }
 
+/// `Z` and `B` are other devices in `PSpice`, and `LTspice` has its IGBT, too.
+#[test]
+fn z_and_b_follow_the_dialect() {
+    let igbt = ".model m NIGBT(AREA=2E-5)";
+    let compiled = clean_as(Pspice, &format!("Z1 a b 0 m WB=91u KP=0.3\nR1 a b 1\n{igbt}"));
+    let spec = compiled.spec("z1");
+    assert!(matches!(spec.kind, ElementKind::Igbt) && spec.terminals.len() == 3);
+    assert_eq!(spec.params.number("wb"), Some(91e-6));
+    let compiled = clean_as(Ltspice, &format!("Z1 a b 0 m 1e-5 m=2 off\nR1 a b 1\n{igbt}"));
+    let spec = compiled.spec("z1");
+    assert!(matches!(spec.kind, ElementKind::Igbt));
+    assert_eq!(spec.params.number("area"), Some(1e-5));
+    let compiled = clean_as(Ltspice, "Z1 a b 0 m\nR1 a b 1\n.model m NMF(BETA=1m)");
+    assert!(matches!(compiled.spec("z1").kind, ElementKind::Mesfet));
+
+    let gasfet = "R1 a b 1\n.model m GASFET(VTO=-2)";
+    let compiled = clean_as(Pspice, &format!("B1 a b 0 m 1.5\nB2 a b 0 m AREA=2\n{gasfet}"));
+    for (name, area) in [("b1", 1.5), ("b2", 2.0)] {
+        let spec = compiled.spec(name);
+        assert!(matches!(spec.kind, ElementKind::Gasfet));
+        assert_eq!(spec.params.number("area"), Some(area));
+    }
+    // PSpice has no other `B`, but ngspice reads one in decks for PSpice.
+    let source = clean_as(Pspice, "B1 a 0 I={V(a)*2}\nR1 a 0 1");
+    assert!(!matches!(source.spec("b1").kind, ElementKind::Gasfet));
+}
+
+/// The model temperatures of `PSpice` work for these devices, too, and a
+/// subcircuit multiplies them.
+#[test]
+fn devices_of_pspice_in_subcircuits() {
+    let compiled = clean_as(
+        Pspice,
+        "X1 a b 0 sw PARAMS: SIZE=2 M=3\nR1 a b 1\n\
+         .subckt sw c g e PARAMS: SIZE=1\nZ1 c g e m AREA={SIZE*1E-5}\nB1 c g e n {SIZE}\n\
+         .model m NIGBT(T_MEASURED=25)\n.model n GASFET(T_ABS=50)\n.ends",
+    );
+    let igbt = compiled.spec("x1.z1");
+    assert_eq!((igbt.params.number("area"), igbt.params.number("m")), (Some(2e-5), Some(3.0)));
+    let gasfet = compiled.spec("x1.b1");
+    assert_eq!((gasfet.params.number("area"), gasfet.params.number("m")), (Some(2.0), Some(3.0)));
+    assert_eq!(gasfet.params.number("temp"), Some(50.0));
+}
+
 /// The rows of the guide that say "Error": the message or the marked text has
 /// the name of what is not supported.
 #[test]
@@ -532,7 +576,10 @@ fn what_is_not_supported_is_named() {
         (Pspice, ".alter", ".alter"),
         (Hspice, ".lib part.lib", ".lib"),
         (Pspice, "U1 RAM(2,4) p g a b c d e f", "ram"),
-        (Pspice, "Z1 a b 0 m", "IGBTs `Z` of PSpice"),
+        (Pspice, "Z1 a b 0 m\n.model m NMF", "nigbt"),
+        (Ltspice, "Z1 a b 0 m\n.model m PIGBT", "pigbt"),
+        (Ngspice, "Z1 a b 0 m\n.model m NIGBT", "nigbt"),
+        (Ltspice, "B1 a b 0 m\n.model m GASFET", "v=expression"),
         (Hspice, "Z1 a b 0 m", "element type `z`"),
         (Pspice, "G1 a 0 VALUE={SDT(V(a),V(a))}", "sdt"),
         (Pspice, "E1 b 0 CHEBYSHEV {V(a)} = LP (1 2) 1 50", "chebyshev"),

@@ -1,4 +1,4 @@
-//! `D`, `Q`, `J`, `Z`, `M`, `S` and `W`.
+//! `D`, `Q`, `J`, `Z`, `M`, `S` and `W`, and `B` of `PSpice`.
 
 use std::sync::Arc;
 
@@ -24,8 +24,8 @@ struct Shape {
     has_area: bool,
 }
 
-/// The letter is `d`, `q`, `j`, `z` or `m`.
-fn shape(letter: char) -> Shape {
+/// The letter is `b`, `d`, `q`, `j`, `z` or `m`.
+fn shape(letter: char, dialect: Dialect) -> Shape {
     match letter {
         'd' => Shape {
             kind: ElementKind::Diode,
@@ -60,6 +60,23 @@ fn shape(letter: char) -> Shape {
             },
             has_area: true,
         },
+        'b' => Shape {
+            kind: ElementKind::Gasfet,
+            nodes: (3, 3),
+            models: &["gasfet"],
+            accepted: Accepted { numbers: &["area", "m", "temp", "dtemp"], lists: &[], flags: &[] },
+            has_area: true,
+        },
+        'z' if dialect == Dialect::Pspice => Shape {
+            kind: ElementKind::Igbt,
+            nodes: (3, 3),
+            models: &["nigbt"],
+            accepted: IGBT,
+            has_area: false,
+        },
+        'z' if dialect == Dialect::Ltspice => {
+            Shape { models: &["nmf", "pmf", "nigbt"], ..shape('z', Dialect::Ngspice) }
+        }
         'z' => Shape {
             kind: ElementKind::Mesfet,
             nodes: (3, 3),
@@ -95,6 +112,13 @@ const POWER: Accepted = Accepted {
     flags: &["off", "thermal"],
 };
 
+/// What a `Z` element with an IGBT model accepts.
+const IGBT: Accepted = Accepted {
+    numbers: &["area", "wb", "agd", "kp", "tau", "m", "temp", "dtemp"],
+    lists: &[],
+    flags: &["off"],
+};
+
 /// Whether the model is a vertical power MOSFET.
 fn is_power(model: &ModelCard) -> bool {
     matches!(model.kind.as_str(), "vdmosn" | "vdmosp")
@@ -110,9 +134,10 @@ const SUBSTRATE: usize = 3;
 const SWITCH: Accepted = Accepted { numbers: &[], lists: &[], flags: &["on", "off"] };
 
 impl Elaborator {
-    /// `D`, `Q`, `J`, `Z` and `M`.
+    /// `D`, `Q`, `J`, `Z` and `M`, and `B` with a model.
     pub(super) fn semiconductor(&mut self, mut parts: Parts<'_>) -> Option<()> {
-        let Shape { kind, nodes, models, accepted, has_area } = shape(parts.letter);
+        let Shape { kind, nodes, models, accepted, has_area } =
+            shape(parts.letter, self.scopes.dialect);
         if parts.letter == 'q' && self.scopes.dialect == Dialect::Pspice {
             parts.args.positional.unbracket(SUBSTRATE);
         }
@@ -152,6 +177,7 @@ impl Elaborator {
                 Accepted { numbers: names.numbers, lists: names.lists, flags: names.flags }
             }
             None if is_power(&model) => POWER,
+            None if model.kind == "nigbt" => IGBT,
             None => accepted,
         };
         let mut params = self.params(&mut parts, &accepted)?;
@@ -169,6 +195,7 @@ impl Elaborator {
             params.set("area", ParamValue::Number(area));
         }
         self.multiply(&parts, &mut params)?;
+        let kind = if model.kind == "nigbt" { ElementKind::Igbt } else { kind };
         self.finish(parts, kind, &terminals, Some(model), params, Link::None)
     }
 
