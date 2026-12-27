@@ -55,6 +55,12 @@ compare-ngspice *args:
     cargo build --locked --release -p ohmic-cli
     python3 tools/compare_ngspice.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
+# Count which netlists of the ngspice distribution run: `just survey-ngspice ngspice-47 --ngspice ngspice`.
+[positional-arguments]
+survey-ngspice *args:
+    cargo build --release --locked -p ohmic-cli
+    python3 tools/survey_ngspice.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
+
 # Compare the BSIM models with ngspice, e.g. `just compare-bsim ngspice-47/tests/bsim4 --filter nmos`.
 [group('test')]
 compare-bsim *args:

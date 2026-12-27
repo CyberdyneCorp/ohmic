@@ -3,14 +3,18 @@
 Every netlist is plain SPICE that Ohmic, ngspice and RustSpice all read: MOS
 transistors of level 1 without gate oxide, so that all programs solve the same
 equations, and no `.save`, which RustSpice ignores.
+
+`MORE` has transistors of today and digital parts, which RustSpice does not read.
 """
 
 from collections import namedtuple
+from pathlib import Path
 
 # `probe` is the signal whose error is measured. `kind` says how: "wave" by the
 # waveform, "period" by the mean period of an oscillator, "values" by relative
-# error at each point.
-Circuit = namedtuple("Circuit", "name probe kind text")
+# error at each point. `model` is a file in Verilog-A without its ending: Ohmic reads
+# its source, and ngspice the compiled one.
+Circuit = namedtuple("Circuit", "name probe kind text model", defaults=[""])
 
 DIODE = ".model d d(is=1e-14 rs=5 n=1.05 cjo=0.5p vj=0.7 m=0.4 tt=1n)\n"
 BIPOLAR = (
@@ -246,4 +250,79 @@ CIRCUITS = [
     Circuit("rc_grid_ac_20", "v(a9_9)", "values", frequency_grid(20)),
     Circuit("bipolar_opamp_noise", "onoise_spectrum", "values",
             amplifier("0 ac 1", ".noise v(out) vin dec 500 10 1g")),
+]
+
+
+def bsim4_cards():
+    """The cards `nch` and `pch`, which stand in an example."""
+    text = (Path(__file__).parent.parent / "examples" / "bsim4_inverter.cir").read_text()
+    return text[text.index(".model nch") : text.index(".end")]
+
+
+def modern_chain(stages, supply, transistor, models):
+    """A chain of inverters. `transistor` makes a line from name, nodes and kind."""
+    body = "".join(
+        transistor(f"n{i}", f"n{i + 1} n{i} 0 0", "nch") + transistor(f"p{i}", f"n{i + 1} n{i} vdd vdd", "pch")
+        + f"c{i} n{i + 1} 0 1f\n"
+        for i in range(stages)
+    )
+    return (
+        f"Inverter chain\nvdd vdd 0 {supply}\nvin n0 0 pulse(0 {supply} 0.1n 20p 20p 0.6n 1.2n)\n"
+        f"{models}{body}.tran 5p 3n\n.end\n"
+    )
+
+
+def bsim4_chain(stages):
+    widths = {"nch": "0.5u", "pch": "1.25u"}
+    line = lambda name, nodes, kind: f"m{name} {nodes} {kind} w={widths[kind]} l=90n\n"
+    return modern_chain(stages, 1.2, line, bsim4_cards())
+
+
+def psp103_chain(stages):
+    models = (
+        ".model nch psp103va type=1 l=0.13u w=0.5u\n"
+        ".model pch psp103va type=-1 l=0.13u w=1u\n"
+    )
+    return modern_chain(stages, 1.2, lambda name, nodes, kind: f"n{name} {nodes} {kind}\n", models)
+
+
+LOGIC = (
+    ".model adc adc_bridge(in_low=1 in_high=2)\n"
+    ".model dac dac_bridge(out_low=0 out_high=3 t_rise=0.5n t_fall=0.5n)\n"
+    ".model ff d_dff(clk_delay=1n ic=0 rise_delay=1n fall_delay=1n)\n"
+)
+
+
+def counters(copies, bits):
+    """Ripple counters side by side. Nearly all of the work is events. Only the output is saved, as
+    ngspice leaves digital nodes out of raw files and Ohmic does not."""
+    body = "".join(
+        f"af{k}_{i} b{k}_{i} {f'b{k}_{i - 1}' if i else 'clk'} null null q{k}_{i} b{k}_{i} ff\n"
+        for k in range(copies) for i in range(bits)
+    )
+    return (
+        f"Ripple counters\nvc c 0 pulse(0 3 5n 0.5n 0.5n 4.5n 10n)\nain [c] [clk] adc\n{LOGIC}{body}"
+        f"aout [q0_{bits - 1}] [out] dac\nr1 out 0 1k\n.save v(out)\n.tran 1n 20u\n.end\n"
+    )
+
+
+def counter_with_ladder(bits):
+    """A counter drives a ladder of resistors, so that digital and analog parts take turns."""
+    flops = "".join(
+        f"af{i} b{i} {f'b{i - 1}' if i else 'clk'} null null q{i} b{i} ff\n"
+        f"ad{i} [q{i}] [d{i}] dac\nrd{i} d{i} s{i} 20k\n"
+        for i in range(bits)
+    )
+    ladder = "".join(f"rs{i} s{i} s{i + 1} 10k\n" for i in range(bits - 1))
+    return (
+        f"Counter with a ladder\nvc c 0 pulse(0 3 5n 0.5n 0.5n 4.5n 10n)\nain [c] [clk] adc\n{LOGIC}{flops}{ladder}"
+        f"r0 s0 0 20k\ncl s{bits - 1} 0 0.1p\n.tran 1n 10u\n.end\n"
+    )
+
+
+MORE = [
+    Circuit("bsim4_chain_40", "v(n20)", "wave", bsim4_chain(40)),
+    Circuit("psp103_chain_40", "v(n20)", "wave", psp103_chain(40), "psp103"),
+    Circuit("counters_50", "v(out)", "wave", counters(50, 8)),
+    Circuit("counter_ladder_8", "v(s7)", "wave", counter_with_ladder(8)),
 ]

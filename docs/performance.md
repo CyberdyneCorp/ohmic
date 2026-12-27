@@ -156,6 +156,34 @@ The shortest wall-clock time of 7 runs:
 ngspice evaluates BSIM transistors on several threads. Ohmic runs one circuit on one thread, so ngspice needs half of
 the time here. The medians are up to 20 % larger and show the same picture.
 
+## Not measured yet
+
+`tools/bench_circuits.py` has four more circuits, for transistors of today and for logic. They run in both programs, but nobody has timed them on a
+quiet machine:
+
+| Circuit | Contents |
+| --- | --- |
+| `bsim4_chain_40` | 40 inverters of BSIM4, with the cards of `examples/bsim4_inverter.cir` |
+| `psp103_chain_40` | The same with PSP103 in Verilog-A. ngspice needs it compiled by OpenVAF |
+| `counters_50` | 50 ripple counters of 8 bits: nearly all of the work is events |
+| `counter_ladder_8` | A counter that drives a ladder of resistors, so that digital and analog steps alternate |
+
+To measure them:
+
+1. Stop everything else, and check with `uptime` that the load average is below 0.5. Set the governor of the processor to `performance`.
+2. Take a release build of ngspice 47, and put `psp103.va` and `psp103.osdi` below one folder.
+3. Run the comparison, and keep the numbers with the name of the processor and the load that the first line prints:
+
+```sh
+cargo build --release --locked -p ohmic-cli
+python3 tools/bench_compare.py --more --models models --repeat 7 --limit 300 --json more.json
+```
+
+4. ngspice evaluates BSIM4 on several threads. Repeat it with `OMP_NUM_THREADS=1`, and compare `wall` as well as `cpu`.
+5. Look at the column `spread`. Above 10 % the machine was not quiet.
+
+RustSpice reads none of these circuits. Modules in Verilog are not among them, as ngspice needs those compiled by another program first.
+
 ## Meshes of inductors
 
 Every inductor adds its current as an unknown. At rest its own entry on the diagonal is zero, so it can not be the pivot that
