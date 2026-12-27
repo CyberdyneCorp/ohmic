@@ -3,7 +3,7 @@
 use num_complex::Complex64;
 use ohmic_base::{MatrixSlot, SimResult, StateSlot, Unknown};
 
-use crate::{ChargeSlot, Options};
+use crate::{ChargeSlot, Options, Remark};
 
 /// Everything a device may read during an evaluation.
 #[derive(Clone, Copy, Debug)]
@@ -489,6 +489,14 @@ pub trait DeviceBatch: Send + Sync {
     /// Every [`DeviceModel::junction`] of the batch.
     fn junctions(&self) -> Vec<(Unknown, f64)> {
         Vec::new()
+    }
+    /// What devices say at the finished point in `cx`, which `is_first` in its analysis
+    /// or not. Every point of an operating point analysis, a sweep or a transient
+    /// analysis is asked once, in order.
+    fn remarks(&self, _cx: &EvalContext<'_>, _is_first: bool, _out: &mut Vec<Remark>) {}
+    /// Whether [`remarks`](Self::remarks) can ever add anything.
+    fn has_remarks(&self) -> bool {
+        false
     }
     /// See [`DeviceModel::query`].
     fn query(&self, instance: &str, name: &str, cx: &EvalContext<'_>) -> Option<f64>;

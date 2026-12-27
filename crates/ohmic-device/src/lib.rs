@@ -28,6 +28,7 @@ pub mod layout;
 pub mod model;
 pub mod options;
 pub mod outside;
+pub mod remark;
 mod response;
 pub mod warning;
 
@@ -48,5 +49,6 @@ pub use model::{
     Stamps, Tunable, scatter,
 };
 pub use options::{GateChargeModel, Integration, Options};
+pub use remark::{Remark, RemarkKind};
 pub use response::{FrequencyTable, ResponseFormat};
 pub use warning::BuildWarning;
