@@ -141,7 +141,7 @@ These are errors that name the statement, unless noted.
 | `inductoric` in `.ac` | Passes every frequency | An inductor |
 | `capacitoric` in `.tran` | Can jump away from `ic` in the first step | Starts from `ic` |
 | `multi_input_pwl` in `.ac` | No output | The slope of the table |
-| `multi_input_pwl` with `"nand"` or `"nor"` | Steps from point to point | Straight lines, as for `"and"` and `"or"` |
+| `multi_input_pwl` with `"nand"` or `"nor"`, and `E` with `nand(n)` or `nor(n)` | Steps from point to point | Straight lines, as for `"and"` and `"or"` |
 | `delay` in `.ac` and `.noise` | No output | The input with its phase shifted |
 | `delay` shorter than the time step | Can stay at its starting value | Follows the input |
 | `d_dt` with `out_offset` at an operating point | 0 | `out_offset` |

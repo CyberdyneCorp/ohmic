@@ -181,6 +181,25 @@ fn behavioral_sources() {
 }
 
 #[test]
+fn gates_are_tables_of_the_smallest_or_largest_input() {
+    let form = |kind: &str| {
+        let text = format!(
+            "V1 a 0 1\nV2 b 0 1\nR1 c 0 1\nE1 c 0 {kind}(2) a 0 b 0 (0.5, 0) (1, 1) (1.5, 3)"
+        );
+        let deck = clean(&text);
+        [(0.75, 1.2), (0.0, 2.0)]
+            .map(|(a, b)| deck.evaluate("e1", &[(deck.node("a"), a), (deck.node("b"), b)]).0)
+    };
+    // Values of ngspice 47 for `and` and `or`. Its `nand` and `nor` have the same values at
+    // the points, but step from one to the next.
+    assert_eq!(form("and"), [0.5, 0.0]);
+    assert!((form("or")[0] - 1.8).abs() < 1e-12 && form("or")[1] == 3.0);
+    assert_eq!(form("nand"), [2.0, 3.0]);
+    assert!((form("nor")[0] - 0.6).abs() < 1e-12 && form("nor")[1] == 0.0);
+    assert_eq!(problems("R1 c 0 1\nE1 c 0 and(1) c 0 1 2")[0].0, "E0602");
+}
+
+#[test]
 fn polynomials_become_expressions() {
     let deck = clean(
         "V1 a 0 1\nV2 b 0 1\nR1 c 0 1\nE1 c 0 POLY(1) a 0 1 2 3\nE2 c 0 poly(1) a 0 4\n\

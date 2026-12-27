@@ -175,6 +175,7 @@ node, so a supply that delivers current shows a negative one.
 | `E1 + - laplace {expression} = {function}` | A [transfer function](#transfer-functions) times the expression |
 | `E1 + - freq {expression} = (f,dB,degrees) ...` | A [table over frequency](#sources-over-frequency) times the expression |
 | `E1 + - poly(n) a1 b1 ... p0 p1 p2 ...` | A polynomial of `n` voltages, each between two nodes |
+| `E1 + - and(n) a1 b1 ... (x1,y1) (x2,y2) ...` | A gate: a table of the smallest of `n` voltages, or with `or` of the largest. `nand` and `nor` read the `y` from the last to the first |
 
 `F` and `H` take `poly(n) V1 V2 ... p0 p1 ...` with currents of voltage sources. The coefficients of a polynomial of `x` and `y` belong to
 `1`, `x`, `y`, `x²`, `xy`, `y²`, `x³` and so on. A single coefficient of one voltage or current is the gain. The gain can also be written `gain=`.
