@@ -85,7 +85,8 @@ impl Equations {
         drop(first);
         let builder = |keeps_zeros| -> Checked<Builder<'_>> {
             let trace = Tracer::new(module, subject, Some(&structure), keeps_zeros).run()?;
-            Ok(Builder { module, structure: &structure, trace, sums: BTreeMap::new() })
+            let sums = BTreeMap::new();
+            Ok(Builder { module, structure: &structure, connected: subject.connected, trace, sums })
         };
         let (pattern, more) = builder(true)?.pattern();
         work += more;
@@ -98,6 +99,8 @@ impl Equations {
 struct Builder<'a> {
     module: &'a Module,
     structure: &'a Structure,
+    /// How many of the first nodes are connected terminals.
+    connected: usize,
     trace: Trace,
     /// The sum of the flows out of each node, and the other equations.
     sums: BTreeMap<Unknown, Number>,
@@ -126,6 +129,9 @@ impl Builder<'_> {
         for (row, sum) in &self.sums {
             for (index, axis) in self.trace.axes.iter().enumerate() {
                 let graph = &self.trace.graph;
+                if axis.is_short() {
+                    continue;
+                }
                 if [sum.still, sum.charge].iter().any(|part| graph.depends(*part, index as u32)) {
                     pattern.extend(axis.ends.iter().flatten().map(|column| (*row, *column)));
                 }
@@ -143,7 +149,8 @@ impl Builder<'_> {
         self.sum();
         let noise = self.collect_noise();
         let mut unknowns: Vec<Unknown> = self.sums.keys().copied().collect();
-        let ends = self.trace.axes.iter().flat_map(|axis| axis.ends).flatten();
+        let axes = self.trace.axes.iter().filter(|axis| !axis.is_short());
+        let ends = axes.flat_map(|axis| axis.ends).flatten();
         unknowns.extend(ends);
         unknowns.extend(pattern.iter().flat_map(|(row, column)| [*row, *column]));
         unknowns.sort_unstable();
@@ -161,7 +168,8 @@ impl Builder<'_> {
                 Row { unknown: *unknown, still, charge }
             })
             .collect();
-        let entries = self.derive(&mut rows, position, largest)?;
+        let mut entries = self.derive(&mut rows, position, largest)?;
+        self.hold_idle(&mut rows, &mut entries);
         let stored = self.stored(position);
         let is_rate = |row: &Row| self.is_rate(row);
         let rates = (0..rows.len()).filter(|index| is_rate(&rows[*index])).collect();
@@ -195,7 +203,7 @@ impl Builder<'_> {
             return self.graph().negate(value);
         }
         let axis = find(ends).unwrap_or_else(|| {
-            self.trace.axes.push(crate::trace::Axis { ends, limit: None });
+            self.trace.axes.push(crate::trace::Axis { ends, names: ends, limit: None });
             self.trace.axes.len() - 1
         });
         self.graph().live(Source::Axis(axis as u32))
@@ -397,6 +405,9 @@ impl Builder<'_> {
             let mut corrected = parts;
             for axis in 0..self.trace.axes.len() as u32 {
                 let found = self.trace.axes[axis as usize].clone();
+                if found.is_short() {
+                    continue;
+                }
                 let graph = &mut self.trace.graph;
                 let slopes = parts.map(|part| graph.derive(part, axis));
                 if graph.len() > largest {
@@ -436,6 +447,22 @@ impl Builder<'_> {
         Ok(entries)
     }
 
+    /// Holds nodes of the device at zero that no equation has, such as an open terminal
+    /// that an option leaves without use.
+    fn hold_idle(&mut self, rows: &mut [Row], entries: &mut Vec<Entry>) {
+        for (index, row) in rows.iter_mut().enumerate() {
+            let is_inside =
+                matches!(row.unknown, Unknown::Node(node) if node.index() >= self.connected);
+            let is_used = [row.still, row.charge] != [Id::ZERO; 2]
+                || entries.iter().any(|entry| entry.column == index);
+            if is_inside && !is_used {
+                row.still = self.difference([Some(row.unknown), None]);
+                let [still, charge] = [Id::ONE, Id::ZERO];
+                entries.push(Entry { row: index, column: index, still, charge });
+            }
+        }
+    }
+
     /// Lists the charges of all branches between nodes.
     fn stored(&mut self, position: impl Fn(Option<Unknown>) -> Option<usize>) -> Vec<Stored> {
         let mut stored: Vec<Stored> = Vec::new();
@@ -451,6 +478,9 @@ impl Builder<'_> {
             let mut corrected = charge;
             for axis in 0..self.trace.axes.len() as u32 {
                 let found = self.trace.axes[axis as usize].clone();
+                if found.is_short() {
+                    continue;
+                }
                 let graph = &mut self.trace.graph;
                 let slope = graph.derive(charge, axis);
                 if slope == Id::ZERO {
