@@ -286,8 +286,8 @@ It prints:
 - `result.values` says what differs from the circuit.
 - `.step` statements of the netlist multiply the points, except for a parameter that you give. `circuit.sweep()` runs the `.step` statements alone.
   A netlist with `.step` has no single result, so `run`, `op` and the like refuse it.
-- The second argument chooses the analyses as in `run`. `jobs=4` uses four threads, but never more
-  than there are points or cores. The results do not depend on their number.
+- The second argument chooses the analyses as in `run`. `jobs=4` uses four threads. A number that is
+  above both the points and the cores is reduced. The results do not depend on their number.
 - All results stay in memory. For long waveforms, `signals=["v(out)"]` keeps only these and the scale. `run` takes it as well. While a point
   is computed, it needs the memory for all signals.
 
