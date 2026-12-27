@@ -303,8 +303,8 @@ impl Elaborator {
             pins.push(node);
         }
         let pins = design.pins().zip(pins).map(|(pin, node)| VerilogPin {
-            reads: Some(node).filter(|_| pin.is_input),
-            drives: Some(node).filter(|_| pin.is_output),
+            reads: pin.is_input.then_some(node),
+            drives: pin.is_output.then_some(node),
         });
         let pins = pins.collect();
         let sources = self.scopes.modules.sources(module);

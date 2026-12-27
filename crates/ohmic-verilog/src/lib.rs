@@ -94,8 +94,7 @@ impl Library {
         });
         match file {
             Ok((file, disciplines)) => {
-                let (name, file, limits) =
-                    (name.to_owned(), Arc::new(file), options.limits.clone());
+                let (name, file, limits) = (name.to_owned(), Arc::new(file), options.limits);
                 Ok(Self { name, file, disciplines, is_mixed, limits, sources, warnings })
             }
             Err(problem) => {

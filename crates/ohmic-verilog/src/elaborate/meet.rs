@@ -346,11 +346,10 @@ impl<'a> Elaborator<'a> {
                 return Err(Problem::error(code::WRONG_TYPE, place, message).into());
             }
         };
-        if let Some(directions) = given.directions {
-            if directions[analog] != bridge.analog.1 || directions[1 - analog] != bridge.digital.1 {
-                let message = "the directions of this rule are not those of its `connectmodule`";
-                return Err(Problem::error(code::WRONG_KIND, place, message).into());
-            }
+        let own = [bridge.analog.1, bridge.digital.1];
+        if given.directions.is_some_and(|given| [given[analog], given[1 - analog]] != own) {
+            let message = "the directions of this rule are not those of its `connectmodule`";
+            return Err(Problem::error(code::WRONG_KIND, place, message).into());
         }
         bridge.analog.2 = given.disciplines[analog].clone();
         bridge.digital.2 = Some(given.disciplines[1 - analog].clone());

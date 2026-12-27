@@ -224,19 +224,19 @@ impl Elaborator<'_> {
 
     /// The signal with the value of a probe in digital code.
     pub(super) fn probe(&mut self, scope: ScopeId, tokens: &[Token]) -> Checked<ExprId> {
-        self.from_analog(scope, tokens, false)
+        self.ask_analog(scope, tokens, false)
     }
 
     /// The signal that counts an event which the analog half finds.
     pub(super) fn analog_event(&mut self, scope: ScopeId, tokens: &[Token]) -> Checked<SignalId> {
-        let id = self.from_analog(scope, tokens, true)?;
+        let id = self.ask_analog(scope, tokens, true)?;
         match self.design.expr(id).node {
             Node::Signal(signal) => Ok(signal),
             _ => Err(Problem::unsupported(Place::START, "this event").into()),
         }
     }
 
-    fn from_analog(&mut self, scope: ScopeId, tokens: &[Token], is_event: bool) -> Checked<ExprId> {
+    fn ask_analog(&mut self, scope: ScopeId, tokens: &[Token], is_event: bool) -> Checked<ExprId> {
         let place = tokens.first().map_or(Place::START, |token| token.place);
         let key = (scope, format!("{}{}", if is_event { "@" } else { "" }, text_of(tokens)));
         let known = self.half.made.get(&key).cloned();
