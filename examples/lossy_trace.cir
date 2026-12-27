@@ -1,0 +1,31 @@
+Bits on a long trace of a circuit board
+* Half a metre of 50 ohms between a driver and a receiver. The skin effect makes the
+* resistance grow like the square root of the frequency, and the board has a loss
+* tangent of 0.02, so its conductance grows with the frequency: gd = 0.02 * 2 pi * co.
+* A single bit of 0.1 ns arrives low and with a long tail, which disturbs the next
+* ones, while a long run of ones almost reaches 0.5 V.
+*
+* Theory at 5 GHz, for 0.5 m and small losses:
+* ro           ro / (2 * 50 ohm) * 0.5 m           = 0.025
+* skin effect  rs * sqrt(f) / (2 * 50 ohm) * 0.5 m = 0.354
+* dielectric   gd * f * 50 ohm / 2 * 0.5 m         = 1.045
+* together exp(-1.424) = 0.241 or -12.4 dB
+*
+* Try: ohmic tui examples/lossy_trace.cir
+
+.options dialect=hspice
+V1 in  0  ac 2 pwl(0 0 1n 0 1.02n 1 1.1n 1 1.12n 0 3n 0 3.02n 1)
+R1 in  a  50
+W1 a 0 b 0 rlgcmodel=trace n=1 l=0.5
+R2 b   0  50
+
+* Per metre. co is the capacitance at 1 GHz.
+.model trace w modeltype=rlgc n=1
++ lo=333n co=133p ro=5 rs=1m gd=16.72p
+
+.tran 5p 12n
+.ac dec 20 1meg 20g
+.meas tran one_bit  max v(b) from=1n to=6n
+.meas tran many     find v(b) at=11.9n
+.meas ac   loss_5g  find vdb(b) at=5g
+.end

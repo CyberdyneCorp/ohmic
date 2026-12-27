@@ -142,8 +142,14 @@ Coupled lines use the same parts, with one mode for each conductor. Where losses
 between them (Strang splitting), as many as a comparison with the exact scattering matrix asks for; all sections share the values
 of one kernel. Small signals use that exact matrix, which doubling a very short piece gives, and their noise follows from
 the theorem of Bosma. `.hb` takes the same terms at every product; `.pss` and `.pnoise` refuse lines, as the past of a line is no state
-of finite size. A changed parameter compiles the netlist again, since the memory depends on it. The lines of PSpice and HSPICE become these; the skin effect and the losses of the dielectric are
-missing, as they need a kernel of their own.
+of finite size. A changed parameter compiles the netlist again, since the memory depends on it. The lines of PSpice and HSPICE become these.
+
+The skin effect is `rs sqrt(s / pi)`. The losses of a dielectric are a sum of relaxations in closed form whose real part is the law
+of the HSPICE manual, so one causal law serves every analysis. Their responses have no closed form: a numerical inverse Laplace
+transform on a parabola through the saddle point (Weideman and Trefethen, Math. Comp. 76, 2007) fills a table of polynomials
+over the logarithm of time, and the recursive convolution stays as it was, so that a step costs the same at any time. What the modes share sits in the lumps
+between the sections, as relaxations with one state each. Single relaxations (`WP`), other functions of `s` in PSpice, and tables or
+S-parameters of a `W` are still errors.
 
 **Classic transistors.** The levels 1 to 3 and 6 differ in the equations of the channel alone, one module each, and share junctions, series
 resistances, gate charge and noise. They were written from the published descriptions and from measurements of the ngspice program. A
@@ -179,7 +185,7 @@ The PSpice A/D Reference Guide of version 16.5 forbids the use of its contents f
 
 **Dialects.** Netlists for HSPICE, PSpice and LTspice are read as far as the devices exist. A
 [parity table](guide/dialects.md) lists what works; every such row has a test. The largest gaps are the
-IGBT `Z` and the GaAs transistor `B` of PSpice, and losses of lines that grow with the frequency.
+IGBT `Z` and the GaAs transistor `B` of PSpice.
 Transfer functions become states with charges, scaled by the Newton polygon of the denominator, so that every
 analysis takes them as it takes a capacitor. A factor `exp(-s*T)` is a line without losses between two sources. Other
 functions of `s`, and tables over frequency in `.tran`, would need a convolution with a response that nothing makes causal, and

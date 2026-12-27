@@ -170,6 +170,7 @@ These are errors that name the statement, unless noted.
 | `P` in `.op` | ngspice 47 crashed on a simple deck | Works |
 | Noise of `Y` and `P` | None | The thermal noise of `r` and `g` |
 | Waveforms of `Y` and `P` | An approximation by a few exponentials; [off by up to 0.6 V in 1 V](accuracy.md#transmission-lines) with strong losses | The telegraph equations |
+| `rs`, `gd` and `fgd` of `txl` and `cpl` | Unknown | [Losses that grow with the frequency](netlist.md#losses-that-grow-with-the-frequency) |
 | Return nodes of `Y` and `P` | Ignored | Carry the current back, as in `T` and `O` |
 | `r`, `l` or `g` missing in `txl` and `cpl` | Error | Zero |
 | Currents of `Y` and `P` | `y1#branch1`, `i(p1)` | `i(y1#i1)`, `i(p1#i1_2)` |

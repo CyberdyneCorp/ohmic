@@ -101,6 +101,9 @@ fn examples_give_the_results_they_state() {
         ("line_reflections", "delay", 1e-9, 1e-5),
         ("crosstalk", "near_end", 25.126e-3, 1e-3),
         ("crosstalk", "far_end", -112.753e-3, 1e-3),
+        // -12.36 dB for small losses. The impedance is not quite 50 ohms.
+        ("lossy_trace", "loss_5g", -12.4498, 1e-3),
+        ("lossy_trace", "one_bit", 0.2417, 3e-3),
         // The first terms of the series for an open line, and 1 / cosh.
         ("rc_line", "t50", 378.748e-12, 5e-4),
         ("rc_line", "t90", 1.031_105e-9, 5e-4),
