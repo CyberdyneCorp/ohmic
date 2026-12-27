@@ -65,7 +65,7 @@ pub fn prepare(circuit: &Circuit) -> SimResult<Circuit> {
         } else {
             "`.pss`, `.pnoise` and `.hb` do not support digital parts, bridges and code models \
              that remember the past: `astate`, `delay`, `int` with limits, `memristor`, `oneshot`, \
-             `square` and `triangle`"
+             `seegen`, `square` and `triangle`"
         };
         return Err(SimError::Request(message.to_owned()));
     }

@@ -24,6 +24,8 @@ const UNKNOWN =
   /unknown parameter|no parameter|has no effect|not supported|there is no statement|no option|not a function|unknown function|no function|does not affect/;
 
 const BIAS = ["V1 a 0 1", "R1 a 0 1", ".op"];
+const LINE = "A1 %hd(a 0) %hd(o 0) %vd(a 0) %vd(o 0) x\nR9 o 0 1";
+const PAIR = "A1 %hd(a 0) %hd(o 0) %hd(p 0) %hd(q 0) %vd(a 0) %vd(o 0) %vd(p 0) %vd(q 0) x\nR7 o 0 1\nR8 p 0 1\nR9 q 0 1";
 /** An element for each type of model, or for one parameter of it, so that the simulator reads the card. */
 const USERS: Record<string, string> = {
   ...{ d: "D1 a 0 x", npn: "Q1 a a 0 x", pnp: "Q1 a a 0 x", njf: "J1 a 0 0 x", pjf: "J1 a 0 0 x" },
@@ -48,6 +50,8 @@ const USERS: Record<string, string> = {
   ...{ d_genlut: "A1 [i] [o] x", d_state: "A1 [i] c null [o] x", d_ram: "A1 [i] [o] [j] w [s] x" },
   ...{ d_osc: "A1 a o x", d_pwm: "A1 a o x", d_to_real: "A1 i null o x", real_delay: "A1 i c o x" },
   ...{ real_gain: "A1 i o x", real_to_v: "A1 i o x" },
+  ...{ spice2poly: "A1 [%vd a 0] %vd(o 0) x", bidi_bridge: "A1 [a] [i] null x", seegen: "A1 null null [a] x" },
+  ...{ tline: LINE, mlin: LINE, cpline: PAIR, cpmlin: PAIR, msopen: "A1 %gd(a 0) x" },
   ...{ astate: "A1 a o x", pwlts: "A1 o x", filesource: "A1 [o] x", xfer: "A1 a o x" },
   ...{ table2d: "A1 a a o x\nR9 o 0 1", table3d: "A1 a a a o x\nR9 o 0 1", ota: "A1 (a 0) a x" },
   ...{ potentiometer: "A1 a b 0 x\nR9 b 0 1", memristor: "A1 (a 0) x", sidiode: "A1 (a 0) x" },
@@ -92,6 +96,11 @@ const VALUES: Record<string, string> = {
   ...{ q: "2", agd: "1e-6", wb: "9e-5", nb: "1e14", mun: "1000", "urc k": "2", den_domain: "1e-12" },
   ...{ cntl_array: "[0 1]", freq_array: "[1 2]", dc_array: "[0.1 0.9]", pw_array: "[1u 2u]", x_array: "[0 1]", y_array: "[0 1]" },
 };
+Object.assign(VALUES, {
+  ...{ direction: "1", strength: "1", "spice2poly coef": "[0 1]", perlim: "false", scaling: "[1]", scdelay: "[1n]" },
+  ...{ "seegen trise": "1p", "seegen tfall": "1n", "seegen tperiod": "20n" },
+  ...{ "mlin model": "2", "cpmlin model": "1", "msopen model": "3", msopen_model: "1", disp: "4", tranmodel: "1", er: "4", ere: "2", ero: "2" },
+});
 for (const name of ["r", "l", "g", "c", "rs"]) VALUES[`cpl ${name}`] = "1 0 1";
 for (const name of ["atod", "dtoa"]) for (const at of [1, 2, 3, 4]) VALUES[`${name}${at}`] = "part";
 ["0", "1", "x", "r", "f", "z"].forEach((state, at) => (VALUES[`s${at}name`] = state));
@@ -111,6 +120,7 @@ const NEEDED: Record<string, string[]> = {
   s_xfer: ["num_coeff=[1]", "den_coeff=[1 1]"],
   d_source: ["input_file=x.txt"],
   ...{ d_lut: ['table_values="0111"'], d_genlut: ['table_values="01"'], d_state: ["state_file=states.txt"] },
+  ...{ spice2poly: ["coef=[0 1]"], seegen: ["tperiod=10n"] },
   ...{ pwlts: ["x_array=[0 1]", "y_array=[0 1]"], filesource: ["file=wave.txt"], xfer: ["table=[1 1 0]"] },
   ...{ table2d: ["file=grid.txt"], table3d: ["file=cube.txt"] },
   pwl: ["x_array=[0 1]", "y_array=[0 1]"],
@@ -144,6 +154,7 @@ const TOGETHER: Record<string, Together[]> = {
   ],
   core: [[["in_low", "in_high", "hyst", "out_lower_limit", "out_upper_limit"], ["mode=2"]]],
   xfer: [[["file"], []]],
+  seegen: [[["scaling", "scdelay"], ["scaling=[1]", "scdelay=[1n]"]]],
   ...{ int: LIMITS, d_dt: LIMITS, c: SIZE, cap: SIZE },
   delay: [[["delmin", "delmax"], ["has_delay_cnt=true"]]],
   ...{ vdmos: POWER_MOSFET, vdmosn: POWER_MOSFET, vdmosp: POWER_MOSFET },

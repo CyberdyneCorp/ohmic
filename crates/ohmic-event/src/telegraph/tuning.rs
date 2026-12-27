@@ -18,7 +18,7 @@ enum Unit {
     },
     /// With what stands before the names: a colon if they belong to a model.
     Lossy(Telegraph, &'static str),
-    /// Only the length of several conductors can change.
+    /// Only the length can change, if it has a name.
     Several,
 }
 
@@ -40,6 +40,11 @@ pub(super) enum Tuned {
 }
 
 impl Tuning {
+    /// No parameters at all.
+    pub(super) const fn none() -> Self {
+        Self { unit: Unit::Several, length: 1.0, length_name: None }
+    }
+
     /// The parameters of `instance`, whose `totals` belong to this `length`.
     pub(super) fn new(instance: &LineInstance, totals: Option<Telegraph>, length: f64) -> Self {
         let own_name = instance.name.rsplit('.').next().unwrap_or_default();

@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use ohmic_base::{SimResult, Unknown};
 
 use super::Builder;
-use crate::bridge::{Adc, Curve, Dac, Probe, Ramp, Scale, Sense, Supply, Table};
+use crate::bridge::{Adc, Curve, Dac, Force, Probe, Ramp, Scale, Sense, Supply, Table};
 use crate::logic::{Level, State};
 use crate::params::{Reader, SHORTEST, device_error};
 use crate::primitive::{
@@ -69,6 +69,7 @@ impl Builder<'_> {
                 slot,
                 curve: Curve::Table(table),
                 ramp: Ramp::constant(first),
+                own: None,
             });
             let name = format!("{}#{label}", input.name);
             self.resistances.push(Resistance::new(self.layout, name, [output, end], slot));
@@ -108,7 +109,8 @@ impl Builder<'_> {
             scale,
             held,
             timing: Timing::same(delay, false),
-            drive: Some(io.drive(options)),
+            force: Force::Ranked(io.drive(options)),
+            gate: None,
             value: 0.0,
         });
         Ok(())

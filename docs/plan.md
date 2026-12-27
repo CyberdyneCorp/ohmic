@@ -142,8 +142,8 @@ Rules for the GPU path:
 M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2 and
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the Verilog-A compiler, BSIM3, BSIM4 and binning of M3,
 S-parameters, Touchstone files, PSS, HB, load-pull and the Python package of M4, with contours on a Smith chart in the browser, and the periodic noise of M7, also with two tones ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with
-71 of the 81 code models of M6. Open are `bidi_bridge`, the microstrip and coupled lines (`tline`, `cpline`, `mlin`, `cpmlin`,
-`msopen`), the models that run other programs (`d_process`, `d_cosim`), `seegen` and `spice2poly`.
+79 of the 81 code models of M6. The other two, `d_process` and `d_cosim`, start other programs or load machine code; they stay
+errors that say so.
 Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
 Parker and Skellern, the IGBT and the GaAs transistor of PSpice and the transmission lines `T`, `O`, `Y`, `P` and `U` are done; the other levels of `Z`
 are open. BSIM-BULK, BSIM-CMG, BSIM-IMG, BSIM-SOI, PSP104, L-UTSOI, HICUM/L2, MEXTRAM, ASM-HEMT and MVSG-RF run from their
@@ -175,6 +175,15 @@ between them (Strang splitting), as many as a comparison with the exact scatteri
 of one kernel. Small signals use that exact matrix, which doubling a very short piece gives, and their noise follows from
 the theorem of Bosma. `.hb` takes the same terms at every product; `.pss` and `.pnoise` refuse lines, as the past of a line is no state
 of finite size. A changed parameter compiles the netlist again, since the memory depends on it. The lines of PSpice and HSPICE become these.
+
+**Microstrip.** The code models `mlin` and `cpmlin` give an impedance, a delay and a loss that depend on the frequency. At each
+frequency that is a line with `R/L = G/C`, so `R = aZ`, `L = ZT`, `G = a/Z` and `C = T/Z` lead to the same telegraph equations, stamps
+and noise as every other line. Two equal strips are an even and an odd wave. `msopen` is a capacitance that depends on the frequency.
+Over time the strips are lossless lines with the values at rest, or wires, as in ngspice: a causal response of the published
+formulas would need a fit. The formulas come from the papers of Hammerstad and Jensen, Wheeler, Schneider, Kirschning and Jansen,
+Kobayashi, Yamashita, Getsinger, and Pramanick and Bhartia, and are named where they stand in `ohmic-event/src/microstrip`. Where ngspice, measured as a
+program, gives other numbers than these papers, Ohmic follows the papers, and the
+[differences](guide/differences-from-ngspice.md#different-results) say by how much.
 
 The skin effect is `rs sqrt(s / pi)`. The losses of a dielectric are a sum of relaxations in closed form whose real part is the law
 of the HSPICE manual, so one causal law serves every analysis. Their responses have no closed form: a numerical inverse Laplace

@@ -450,6 +450,10 @@ fn known(
     (found, missing)
 }
 
+fn follows_time(analysis: &AnalysisSpec) -> bool {
+    matches!(analysis, AnalysisSpec::Tran { .. } | AnalysisSpec::PeriodicSteadyState(_))
+}
+
 /// Builds the `A` elements and the lines. The outer `None` means that an error was reported.
 #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
 fn build_code_models(
@@ -484,6 +488,7 @@ fn build_code_models(
         elements: specs,
         size_of: &size_of,
         stop_time: stop_time.reduce(f64::max),
+        has_time: analyses.iter().any(follows_time),
         always_at_rest: analyses.iter().all(is_at_rest),
         options: &options,
         read_file: &read,

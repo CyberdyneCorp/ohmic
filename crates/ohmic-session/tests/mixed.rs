@@ -344,3 +344,73 @@ fn a_transfer_function_answers_small_signals() {
         assert_close(out[2 * row + 1], -size * im, 1e-9);
     }
 }
+
+/// A `bidi_bridge` between the analog node `a` and the digital node `d`.
+const TWO_WAYS: &str = "\
+two ways
+Ab [a] [d] null br
+.model br bidi_bridge()
+";
+
+/// The values of ngspice 47.
+#[test]
+fn a_two_way_bridge_drives_what_the_digital_side_drives() {
+    let bus = "\
+Vd din 0 pulse(0 1 20n 0.1n 0.1n 1)
+Ve en 0 pwl(0 1 60n 1 60.1n 0)
+Aa [din en] [data enable] levels
+At data enable d gate
+.model levels adc_bridge(in_low=0.4 in_high=0.6)
+.model gate d_tristate(delay=1n)
+R1 a 0 10k
+C1 a 0 1p
+.tran 0.1n 200n
+.end
+";
+    let table = run(&format!("{TWO_WAYS}{bus}"));
+    assert_close(interpolate(&table.columns[0], column(&table, "v(a)"), 10e-9).unwrap(), 0.0, 1e-6);
+    let high = interpolate(&table.columns[0], column(&table, "v(a)"), 50e-9).unwrap();
+    assert_close(high, 3.2934, 1e-3);
+    // The bridge drives the digital node too, with the level of the analog node. Once
+    // the gate lets go, that keeps `d` up until the capacitor is empty.
+    let expected = [(22.07, 0.5), (23.63, 1.0), (76.2, 0.5), (98.16, 0.0)];
+    assert_changes(&table, "v(d)", &expected, 0.8);
+    let end = interpolate(&table.columns[0], column(&table, "v(a)"), 200e-9).unwrap();
+    assert!(end.abs() < 1e-3, "{end}");
+}
+
+/// The values of ngspice 47: a digital node that others only read does not pull the
+/// analog node, whatever level the bridge finds there.
+#[test]
+fn a_two_way_bridge_does_not_hear_itself() {
+    for (level, inverted) in [(0.0, 1.0), (0.5, 0.5), (3.3, 0.0)] {
+        let text = format!(
+            "{TWO_WAYS}V1 s 0 {level}\nR1 s a 100k\nAi d e inv\n.model inv d_inverter()\n\
+             .op\n.tran 1n 20n\n.end\n"
+        );
+        let table = run(&text);
+        assert_close(column(&table, "v(a)")[0], level, 1e-6);
+        assert_close(column(&table, "v(e)")[0], inverted, 1e-9);
+    }
+}
+
+/// Two bridges on one digital node carry a level from one analog side to the other
+/// and do not hold it by themselves at the operating point.
+#[test]
+fn two_way_bridges_in_a_row_pass_a_level() {
+    for (level, far) in [(0.0, 0.0), (3.3, 3.2353)] {
+        let text = format!(
+            "{TWO_WAYS}V1 s 0 {level}\nRs s a 100\nAc [c] [d] null br\nR2 c 0 1k\n.op\n.end\n"
+        );
+        let table = run(&text);
+        assert_close(column(&table, "v(a)")[0], level, 1e-6);
+        assert_close(column(&table, "v(c)")[0], far, 1e-3);
+    }
+}
+
+/// A resistive level goes through the resistance `r_high`, here half of 3.3 V.
+#[test]
+fn a_two_way_bridge_passes_a_weak_level_weakly() {
+    let table = run(&format!("{TWO_WAYS}Ap d up\n.model up d_pullup\nR1 a 0 10k\n.op\n.end\n"));
+    assert_close(column(&table, "v(a)")[0], 1.65, 1e-3);
+}

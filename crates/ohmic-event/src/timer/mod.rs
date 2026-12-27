@@ -1,5 +1,5 @@
 //! Analog models that need to know when something happens: oscillators with
-//! corners, `oneshot`, `delay`, `astate` and transmission lines.
+//! corners, `oneshot`, `seegen`, `delay`, `astate` and transmission lines.
 //!
 //! They are an [`EventSide`] like the digital part, because that lets them set
 //! values and end time steps where a corner is.
@@ -9,6 +9,7 @@ mod margin;
 mod oscillator;
 mod pulse;
 mod steps;
+mod strikes;
 
 use ohmic_base::{CancelToken, DriveSlot};
 use ohmic_device::{EventSide, LevelChange, Remark, Restless};
@@ -18,6 +19,7 @@ pub(crate) use margin::Margin;
 pub(crate) use oscillator::{Phase, Square};
 pub(crate) use pulse::{Clock, Pulse, PulseShape};
 pub(crate) use steps::Steps;
+pub(crate) use strikes::{Schedule, Strike, Strikes};
 
 use crate::bridge::Ramp;
 use crate::side::Digital;
@@ -91,6 +93,7 @@ pub(crate) enum Timer {
     Pulse(Pulse),
     Line(Line),
     Steps(Steps),
+    Strikes(Strikes),
     /// The past of a transmission line.
     Memory(Box<Memory>),
 }
@@ -105,6 +108,7 @@ impl Timer {
             Self::Pulse(pulse) => pulse.begin(x),
             Self::Line(line) => line.begin(x),
             Self::Steps(steps) => steps.begin(x),
+            Self::Strikes(strikes) => strikes.begin(x),
             Self::Memory(memory) => memory.begin(x, uic),
         }
     }
@@ -115,6 +119,7 @@ impl Timer {
             Self::Square(square) => square.next_corner(after),
             Self::Pulse(pulse) => pulse.next_corner(after),
             Self::Line(line) => line.next_corner(after),
+            Self::Strikes(strikes) => strikes.next_corner(after),
             Self::Memory(memory) => memory.next_corner(after),
         }
     }
@@ -126,6 +131,7 @@ impl Timer {
             Self::Pulse(pulse) => pulse.write(time, drives),
             Self::Line(line) => line.write(time, drives),
             Self::Steps(steps) => steps.write(drives),
+            Self::Strikes(strikes) => strikes.write(time, drives),
             Self::Memory(memory) => memory.write(time, drives),
         }
     }
@@ -139,6 +145,7 @@ impl Timer {
             Self::Square(square) => square.inspect(start, time, x),
             Self::Pulse(pulse) => pulse.inspect(start, time, x),
             Self::Line(_) | Self::Steps(_) => None,
+            Self::Strikes(strikes) => strikes.inspect(start, time, x),
             Self::Memory(memory) => memory.inspect(time, x),
         }
     }
@@ -152,6 +159,7 @@ impl Timer {
             Self::Pulse(pulse) => pulse.accept(start, time, x),
             Self::Line(line) => line.accept(time, x),
             Self::Steps(steps) => steps.accept(x),
+            Self::Strikes(strikes) => strikes.accept(start, time, x),
             Self::Memory(memory) => memory.accept(time, x, corner),
         }
         false

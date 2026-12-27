@@ -96,6 +96,8 @@ fn examples_give_the_results_they_state() {
         ("power_switch", "von", 0.287_587, 1e-4),
         ("power_switch", "fall", 32.32e-9, 5e-3),
         ("power_switch", "warm", 32.0119, 1e-3),
+        ("microstrip_coupler", "through", -3.0695, 1e-3),
+        ("microstrip_coupler", "coupled", -3.0672, 1e-3),
         ("line_reflections", "peak", 5.0 / 3.0, 1e-4),
         ("line_reflections", "dip", 5.0 / 9.0, 2e-4),
         ("line_reflections", "delay", 1e-9, 1e-5),

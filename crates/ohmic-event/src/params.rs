@@ -234,6 +234,32 @@ impl<'a> Reader<'a> {
         self.warnings.push(format!("in the model `{}`: {message}", self.card.name));
     }
 
+    /// A number that must not be below zero.
+    pub(crate) fn not_negative(&mut self, name: &'static str, default: f64) -> SimResult<f64> {
+        let value = self.number(name, default)?;
+        if value < 0.0 {
+            return self.error(format!("`{name}` is {value}, but it must not be negative"));
+        }
+        Ok(value)
+    }
+
+    /// One of several things that a netlist counts from zero, or why there is none.
+    pub(crate) fn choice<T: Copy, const N: usize>(
+        &mut self,
+        name: &'static str,
+        choices: [Result<T, &str>; N],
+    ) -> SimResult<T> {
+        let value = self.number(name, 0.0)?;
+        let index = choices.iter().enumerate().find(|(index, _)| *index as f64 == value);
+        match index {
+            Some((_, Ok(chosen))) => Ok(*chosen),
+            Some((_, Err(reason))) => self.error(format!("`{name}={value}`: {reason}")),
+            None => {
+                self.error(format!("`{name}` is a whole number from 0 to {}, not {value}", N - 1))
+            }
+        }
+    }
+
     /// Parameters that XSPICE accepts and that change no result, there or here.
     pub(crate) fn ignore(&mut self, names: &[&'static str]) {
         for name in names {
