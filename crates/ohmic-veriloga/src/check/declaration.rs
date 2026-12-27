@@ -94,6 +94,7 @@ impl Checker<'_> {
                 _ => {}
             }
         }
+        self.warn_of_lost_values();
     }
 
     /// Finds the terminals and nodes with their disciplines.
@@ -533,6 +534,7 @@ impl Checker<'_> {
             elements,
             initial,
             is_output: is_module && notes.is_described,
+            is_recalled: false,
             description: notes.description.clone(),
             units: notes.units.clone(),
             multiplicity: notes.multiplicity,

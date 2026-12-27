@@ -40,6 +40,7 @@ pub(crate) fn run(
     sweep: Option<&FrequencySweep>,
     run: &mut Run<'_>,
 ) -> SimResult<()> {
+    crate::mixed::forbid_kept_values(circuit, "`.sens`")?;
     let weights = weights(&circuit.topology, output)?;
     match sweep {
         None => at_operating_point(circuit, &weights, run),

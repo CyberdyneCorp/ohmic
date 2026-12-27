@@ -176,6 +176,8 @@ fn run(program: &Program, variant: &Variant, table: &[f64], point: &Point, x: &[
                     variant.axes[axis as usize].map(|end| end.map_or(0.0, |end| x[end]));
                 high - low
             }
+            // Nothing moves, and what is remembered has not changed from zero.
+            Source::Moving | Source::Memory(_) => 0.0,
             Source::Last(_) | Source::Limiting | Source::First | Source::Starting => 0.0,
             Source::Time => point.time,
             Source::Gmin => GMIN,

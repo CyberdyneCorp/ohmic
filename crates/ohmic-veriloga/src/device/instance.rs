@@ -47,6 +47,8 @@ pub(super) struct Instance {
     pub(super) slots: Vec<MatrixSlot>,
     pub(super) states: Vec<StateSlot>,
     pub(super) charges: Vec<ChargeSlot>,
+    /// The first drive of the device, if it remembers anything.
+    pub(super) memory: usize,
 }
 
 impl Instance {
@@ -72,6 +74,7 @@ impl Instance {
             slots: Vec::new(),
             states: Vec::new(),
             charges: Vec::new(),
+            memory: 0,
         };
         for (name, value) in spec.params.iter().filter(|(name, _)| *name != COPIES) {
             let is_known = instance.assign(model, name, value);
@@ -158,8 +161,8 @@ impl Instance {
         *left = subject.largest;
         if let Some(laid) = &self.laid {
             if !variant.fits(laid) {
-                let message = "this value changes the unknowns or charges of the device, which \
-                               only the netlist can do";
+                let message = "this value changes the unknowns, charges or memory of the device, \
+                               which only the netlist can do";
                 return Err(error(message.to_owned()));
             }
             // Another variant may need fewer entries.
@@ -208,6 +211,12 @@ impl Instance {
             let controls: Vec<[Place; 2]> = voltages.iter().map(|ends| ends.map(place)).collect();
             self.charges.push(layout.charge(&controls));
         }
+        // The slots of a device follow each other.
+        let slots = variant.memory.as_ref().map_or(0, |memory| memory.slots);
+        for slot in 0..slots {
+            let drive = layout.drive().index();
+            self.memory = drive - slot;
+        }
         variant.rates.iter().for_each(|row| layout.derivative(at(*row), true));
         self.laid = Some(Arc::clone(variant));
     }
@@ -236,6 +245,7 @@ impl Instance {
             Extra::Rate(..) => return layout.internal_node(&self.name, &format!("ddt{index}")),
             Extra::Integral(..) => return layout.internal_node(&self.name, &format!("idt{index}")),
             Extra::Noise(..) => return layout.internal_node(&self.name, &format!("noise{index}")),
+            Extra::Delay(..) => return layout.internal_node(&self.name, &format!("delay{index}")),
             Extra::State(..) => {
                 return layout.internal_node(&self.name, &format!("laplace{index}"));
             }

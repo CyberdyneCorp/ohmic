@@ -38,6 +38,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["power_switch.cir", "A power MOSFET switches a load and heats itself."],
       ["hot_bipolar.cir", "A bipolar transistor of the VBIC model, whose current grows as it heats itself."],
       ["varistor.cir", "A model in Verilog-A, in a file of its own: a varistor that stops a surge on the mains."],
+      ["pulse_modulator.cir", "A buck converter whose pulses come from a timer and a crossing in a Verilog-A model."],
       ["drain_lag.cir", "A MESFET whose drain acts back on the gate only after a while."],
       ["line_reflections.cir", "Echoes on a transmission line between a driver and an open end."],
       ["crosstalk.cir", "An edge on one trace of a circuit board, and what the quiet one beside it hears."],

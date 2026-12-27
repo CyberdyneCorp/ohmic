@@ -3,10 +3,11 @@
 use std::collections::{HashMap, HashSet};
 
 use ohmic_base::{SimError, SimResult, SimWarning};
-use ohmic_device::{Circuit, EventSide, Remark, RemarkKind};
+use ohmic_device::{Circuit, Remark, RemarkKind};
 use ohmic_results::{FilePart, Observer, Progress};
 
 use crate::evaluate::{Conditions, Solution};
+use crate::mixed::Events;
 
 /// Texts that one analysis passes on. Models may write one at every time step.
 const MOST_TEXTS: usize = 1000;
@@ -21,6 +22,8 @@ pub(crate) struct Wishes {
     pub(crate) end: bool,
     /// The longest next time step, in seconds.
     pub(crate) longest_step: f64,
+    /// A waveform has a corner at the point.
+    pub(crate) turns: bool,
 }
 
 /// Hears the devices at every point of one analysis.
@@ -37,6 +40,8 @@ pub(crate) struct Listener {
     warnings: usize,
     /// The last text of each device that writes one only when it changes.
     last: HashMap<(String, usize), String>,
+    /// Who has said at the last point that there is a corner.
+    corners: HashSet<(String, usize)>,
 }
 
 impl Listener {
@@ -55,7 +60,7 @@ impl Listener {
     pub(crate) fn hear(
         &mut self,
         circuit: &Circuit,
-        events: Option<&mut Box<dyn EventSide>>,
+        events: Option<&mut Events>,
         conditions: &Conditions,
         solution: &Solution,
         observer: &mut dyn Observer,
@@ -66,7 +71,8 @@ impl Listener {
         }
         self.has_begun = true;
         remarks.extend(events.into_iter().flat_map(|events| events.take_remarks()));
-        let mut wishes = Wishes { end: false, longest_step: f64::INFINITY };
+        let mut wishes = Wishes { end: false, longest_step: f64::INFINITY, turns: false };
+        let corners = std::mem::take(&mut self.corners);
         for Remark { instance, kind } in remarks {
             match kind {
                 RemarkKind::Text(text) => self.say(&text, observer),
@@ -87,6 +93,11 @@ impl Listener {
                 RemarkKind::Finish => {
                     self.say(&format!("{instance}: the model ends the analysis"), observer);
                     wishes.end = true;
+                }
+                RemarkKind::Turn(number) => {
+                    let own = (instance, number);
+                    wishes.turns |= !corners.contains(&own);
+                    self.corners.insert(own);
                 }
                 RemarkKind::LongestStep(step) if step > 0.0 => {
                     wishes.longest_step = wishes.longest_step.min(step);

@@ -1,7 +1,7 @@
 //! Tolerances and limits that both methods share.
 
 use ohmic_base::{SimError, SimResult};
-use ohmic_device::{Circuit, GateChargeModel, Options, UnknownKind};
+use ohmic_device::{Circuit, GateChargeModel, Options, Recall, UnknownKind};
 
 /// The tolerances inside a period as a share of those the user asks for.
 ///
@@ -59,6 +59,29 @@ impl Tolerances {
 /// return to its start after a period. The copy uses the charge that depends on
 /// the present voltages alone. Circuits with parts that have events are refused.
 pub fn prepare(circuit: &Circuit) -> SimResult<Circuit> {
+    if let Some(recall) = circuit.recalls().first() {
+        return Err(SimError::Request(refusal(recall.as_ref())));
+    }
+    prepare_equations(circuit)
+}
+
+/// Why a model that remembers is refused.
+fn refusal(recall: &dyn Recall) -> String {
+    let name = recall.name();
+    if recall.is_delay() {
+        return format!(
+            "`.pss` and `.pnoise` do not support `{name}`, whose model has an `absdelay`; `.hb` does"
+        );
+    }
+    format!(
+        "`.pss`, `.pnoise` and `.hb` do not support `{name}`, whose model remembers the past, \
+         with events such as `cross` and `timer`, variables that keep their values, \
+         `transition`, `slew`, `last_crossing` or an `absdelay` that changes; `.tran` does"
+    )
+}
+
+/// [`prepare`] for a circuit whose devices may remember.
+fn prepare_equations(circuit: &Circuit) -> SimResult<Circuit> {
     if let Some(events) = &circuit.events {
         let message = if events.is_linear() {
             "`.pss` and `.pnoise` do not support transmission lines; `.hb` does"
@@ -82,13 +105,17 @@ pub fn prepare(circuit: &Circuit) -> SimResult<Circuit> {
 }
 
 /// The same for harmonic balance, which has no use for the past of transmission
-/// lines: the frequency says all about them. Returns whether there are any.
+/// lines and of delays: the frequency says all about them. Returns whether there are any.
 pub fn prepare_balance(circuit: &Circuit) -> SimResult<(Circuit, bool)> {
+    let recalls = circuit.recalls();
+    if let Some(recall) = recalls.iter().find(|recall| !recall.is_delay()) {
+        return Err(SimError::Request(refusal(recall.as_ref())));
+    }
     let has_lines = circuit.events.as_ref().is_some_and(|events| events.is_linear());
     if !has_lines {
-        return Ok((prepare(circuit)?, false));
+        return Ok((prepare_equations(circuit)?, !recalls.is_empty()));
     }
-    Ok((prepare(&Circuit { events: None, ..circuit.clone() })?, true))
+    Ok((prepare_equations(&Circuit { events: None, ..circuit.clone() })?, true))
 }
 
 /// The same circuit with the tolerances for steps inside a period.

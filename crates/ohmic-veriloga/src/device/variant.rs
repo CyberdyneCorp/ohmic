@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::memory::MemoryPlan;
 use crate::equations::{Equations, NoiseFlow};
 use crate::form::{Module, NoiseId, ParameterId, PrintKind, VariableId};
 use crate::graph::{Id, Shape};
@@ -47,6 +48,7 @@ pub(super) enum Occasion {
     Print(PrintKind, Vec<Part<usize>>),
     Finish,
     BoundStep(usize),
+    Turn,
 }
 
 /// The programs of a device.
@@ -89,6 +91,10 @@ pub(crate) struct Variant {
     pub(super) events: Program,
     /// Each with the position of its condition among the results.
     pub(super) occasions: Vec<(usize, Occasion)>,
+    /// Nothing for a model that remembers nothing.
+    pub(super) memory: Option<Box<MemoryPlan>>,
+    /// Which of the outputs depend on what the device remembers.
+    pub(super) recalling: Vec<bool>,
 }
 
 impl Variant {
@@ -122,6 +128,10 @@ impl Variant {
             })
         };
         let entries = equations.entries.iter().map(|one| entry((one.row, one.column))).collect();
+        let memory = MemoryPlan::new(&equations, &pattern, &mut table).map(Box::new);
+        // The search takes long for large models, most of which remember nothing.
+        let recalls = |id| memory.is_some() && graph.recalls(id);
+        let recalling = trace.outputs.iter().map(|(_, id)| recalls(*id)).collect();
         let unsettled = trace.unsettled;
         let rows = equations.rows.iter().flat_map(|row| [row.still, row.charge]);
         let shape = if unsettled == Id::ZERO { graph.shape(rows) } else { Shape::Curved };
@@ -157,6 +167,8 @@ impl Variant {
             output_names: trace.outputs.iter().map(|(name, _)| *name).collect(),
             events,
             occasions,
+            memory,
+            recalling,
             setup: Setup::new(graph, &table, subject.settings.len()),
             structure: equations.structure.clone(),
             unknowns,
@@ -182,6 +194,11 @@ impl Variant {
             && self.structure.extras == other.structure.extras
             && self.limited.len() == other.limited.len()
             && self.stored == other.stored
+            && match (&self.memory, &other.memory) {
+                (None, None) => true,
+                (Some(own), Some(other)) => own.fits(other),
+                _ => false,
+            }
             && (self.pattern == other.pattern
                 || self.pattern.iter().all(|place| other.pattern.contains(place)))
     }
@@ -236,7 +253,7 @@ fn noise_results(flows: &[NoiseFlow]) -> (Vec<Id>, Vec<NoisePart>) {
     (roots, parts)
 }
 
-fn event_results(events: &[(Id, Event)]) -> (Vec<Id>, Vec<(usize, Occasion)>) {
+pub(super) fn event_results(events: &[(Id, Event)]) -> (Vec<Id>, Vec<(usize, Occasion)>) {
     let mut roots = Vec::new();
     let mut occasions = Vec::new();
     for (condition, event) in events {
@@ -258,6 +275,7 @@ fn event_results(events: &[(Id, Event)]) -> (Vec<Id>, Vec<(usize, Occasion)>) {
                 Occasion::Print(*kind, parts.collect())
             }
             Event::Finish => Occasion::Finish,
+            Event::Turn => Occasion::Turn,
             Event::BoundStep(id) => Occasion::BoundStep(place(*id)),
         };
         occasions.push((first, occasion));

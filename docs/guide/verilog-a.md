@@ -71,6 +71,8 @@ Operating point
   netlist.
 
 `examples/varistor.cir` with `examples/varistor.va` is a complete example: a varistor that stops a surge on the mains.
+`examples/pulse_modulator.cir` with `examples/pulse_modulator.va` shows events: a buck converter whose pulses a timer begins
+and a crossing ends.
 In the [simulator](https://cyberdynecorp.github.io/ohmic/#/simulator), drop the `.va` file into the page, beside the
 netlist that names it.
 
@@ -99,24 +101,88 @@ This is the part of the Verilog-AMS standard 2.4 for compact models:
 | Contributions | `<+` to flows and potentials, also by turns, and equations `V(a) : I(b) == 0` |
 | Nodes and branches | Named branches, internal nodes, `ground`, flows into terminals `I(<a>)`. `V(a, b) <+ 0` joins two nodes |
 | Over time | `ddt`, `idt` with a starting value, `laplace_nd` and its relatives |
+| Waveforms | `transition`, `slew`, `absdelay`, `last_crossing` |
+| Events | `cross`, `above`, `timer`, `initial_step`, joined by `or` or a comma |
 | Derivatives | `ddx`. All derivatives for Newton's method are exact |
 | Functions | All of the mathematical ones, functions of the model, `limexp` |
 | Limits | `$limit` with `pnjlim`, `fetlim` or a function of the model |
 | Noise | `white_noise`, `flicker_noise`, `noise_table` with its points in the text, correlated sources |
 | Surroundings | `$temperature`, `$vt`, `$abstime`, `$mfactor`, `$simparam`, `$param_given`, `$port_connected`, `analysis` |
 | Messages | `$strobe`, `$display`, `$write`, `$monitor`, `$debug`, `$info`, `$warning`, `$error`, `$fatal` |
-| Control | `$finish`, `$stop`, `$bound_step`, `$discontinuity`, `@(initial_step)` |
+| Control | `$finish`, `$stop`, `$bound_step`, `$discontinuity` |
 | Preprocessor | Macros with arguments, `` `ifdef ``, `` `include `` |
 
-Refused by name: `transition`, `slew`, `absdelay`, `last_crossing`, `ac_stim`, the `zi_` filters, the events `cross`,
-`above` and `timer`, modules inside modules, `genvar`, vectors of nodes, arrays with several dimensions, random numbers,
-files, and everything digital.
+Refused by name: `ac_stim`, the `zi_` filters, the event `absdelta`, modules inside modules, `genvar`, vectors of nodes,
+arrays with several dimensions, random numbers, files, and everything digital.
+
+## Events and waveforms
+
+A statement behind `@( )` runs only when its event happens. This comparator remembers its state, and its output has edges of 10 ns:
+
+```verilog
+@(above(V(in) - high))     up = 1;
+@(cross(V(in) - low, -1))  up = 0;
+V(out) <+ transition(up, 0, 10n);
+```
+
+| Event | Happens |
+| --- | --- |
+| `cross(x, direction, time_tol, expr_tol, enable)` | When `x` passes through zero: upwards with direction `+1`, downwards with `-1`, both ways with `0` or without one |
+| `above(x, time_tol, expr_tol, enable)` | When `x` rises to zero or above. Also in an operating point where `x` is positive, and in `.dc` at the first point where it becomes so |
+| `timer(start, period, time_tol, enable)` | At the time `start` and then after each `period`; without a period once |
+
+- **Accuracy.** A time step ends on the crossing or just after it, at most `time_tol` late and with `x` at most `expr_tol` from zero.
+  Without tolerances the time is right within a millionth of the longest time step. A looser `time_tol` saves steps.
+- **What is kept.** A variable that some event sets keeps its value from point to point, and so does one that an event reads before the text
+  sets it: the event then gets the value of the point before. Only finished points change it: a time step that is taken back, or an
+  iteration, leaves no trace. All other variables begin anew in each evaluation. Texts are not kept: an event cannot set them.
+- **When it shows.** The point of the event itself still has the values from before; the next one, at most a tenth of a usual time step later, has
+  the new ones. In an operating point the new values count at once. `$strobe` inside the event writes the new ones.
+- **Events that cause others.** If a variable jumps at an event and moves the `x` of another one past zero, that happens at the same time, wherever it
+  stands in the text. Each event happens once at one point.
+- **`cross` at exactly zero.** Reaching zero counts, leaving it does not, and an `x` that begins there has not crossed it. So `cross(V(clk), +1)` never
+  happens for pulses from 0 to 1 V: put the threshold between the levels.
+- **Two crossings within one time step** cancel and are not seen. Bound the step with `$bound_step` or `.tran` if `x` has short pulses.
+- **A `timer`** whose start has passed goes on at the next multiple of its period. Without a positive period it does not fire any more.
+  An event may set the start to `$abstime`, and the timer fires at once. Other new values of its arguments count from the next point on.
+
+| Function | Gives |
+| --- | --- |
+| `transition(x, delay, rise, fall, time_tol)` | Straight edges between the levels of `x`, which should jump. An edge that is interrupted goes on from where it is, as steep as the manual says. Time steps end at every corner |
+| `slew(x, up, down)` | `x`, but never faster than `up` and `down`, in units per second; `down` is negative. With one rate it holds for both directions, without any `slew` does nothing |
+| `absdelay(x, delay, maxdelay)` | `x` as it was `delay` earlier. A delay that changes needs `maxdelay`; without it the first value stays |
+| `last_crossing(x, direction)` | The time of the last crossing, interpolated, or a negative number before the first. It does not shorten time steps |
+
+Without times, `transition` changes within the next, very short time step. An `x` that changes from point to point is followed without corners.
+`$discontinuity(n)` with `n` from 0 on starts anew with short steps when the condition around it becomes true.
+
+**In the analyses:**
+
+| Analysis | Events and variables that are kept | `transition`, `slew` | `absdelay` |
+| --- | --- | --- | --- |
+| `.op`, `.dc` | `above` and `initial_step` act | give `x` | gives `x` |
+| `.tran` | all | all | all |
+| `.ac`, `.noise` | keep what the operating point gave | gain 1 | `exp(-jωT)` |
+| `.sens` | error if values are kept | as in `.op` or `.ac` | as in `.op` or `.ac` |
+| `.tf` | keep what the operating point gave | gain 1 | gain 1 |
+| `.disto`, `.sp` | keep what the operating point gave | gain 1 | `exp(-jωT)` |
+| `.pz` | keep what the operating point gave | gain 1 | error |
+| `.hb` | error | error | with a fixed delay |
+| `.pss`, `.pnoise` | error | error | error |
+
+`transition`, `slew`, `absdelay`, `last_crossing` and events cannot stand behind a condition that depends on the solution, because they
+must see every point. Set a variable behind the condition and use it outside. Conditions on parameters are fine.
+
+A model that fires again and again without time in between stops the analysis with a message, and so do more than a million edges that wait in the
+`transition` functions of all devices of one module, or 4 million points in their `absdelay` functions. A delay that changes remembers
+as much as its `maxdelay` allows.
 
 ## What to know
 
-- **No memory.** A variable does not keep its value from one evaluation to the next. A model that counts in a variable gets a
-  warning. A variable that is set on one side of an `if` only has its initial value on the other side, without a warning.
-  State belongs into `ddt` and `idt`.
+- **Memory only through events.** A variable that no [event](#events-and-waveforms) sets or needs does not keep its value from one
+  evaluation to the next. A model that counts in such a variable gets a warning. If it is set on one side of an `if` only, it has its initial value on
+  the other side, without a warning. Other state belongs into `ddt` and `idt`.
+- **Quantities such as `@n1[x]`** do not exist for variables that depend on kept values. Contribute them to a node to see them.
 - **The search begins at 0 V.** A model without a finite value there, such as `ln(V(a))`, ends the analysis, and `.nodeset`
   does not help. Keep the argument away from zero, as in `ln(max(V(a), 1u))`.
 - **Whole numbers.** A fraction for an integer parameter is rounded, with a warning, as the standard asks.

@@ -11,6 +11,7 @@ mod cell;
 mod expression;
 mod limit;
 mod live;
+mod memory;
 mod parameter;
 mod repeat;
 mod statement;
@@ -19,6 +20,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 pub(crate) use cell::{Cell, Number};
+pub(crate) use memory::{Memory, NO_TOLERANCE, PAST, WATCHED, Watch, WatchKind};
 pub(crate) use statement::write;
 
 use crate::form::{
@@ -128,6 +130,8 @@ pub(crate) enum Event {
     Finish,
     /// The next time step may not be longer than this.
     BoundStep(Id),
+    /// A waveform has a corner.
+    Turn,
 }
 
 /// A part of a text.
@@ -166,6 +170,9 @@ pub(crate) struct Trace {
     pub(crate) parameters: Vec<Vec<Id>>,
     /// Parameters with what is not zero if their value is allowed.
     pub(crate) checks: Vec<(ParameterId, Id)>,
+    pub(crate) memory: Memory,
+    /// More variables have to be kept than the tracer was told.
+    pub(crate) wants_memory: bool,
 }
 
 /// Follows a model.
@@ -191,6 +198,12 @@ pub(crate) struct Tracer<'a> {
     live_loops: usize,
     /// Within `@(initial_step)` or `analog initial`.
     is_setup: bool,
+    /// Within the body of an event that happens at some points only.
+    at_event: bool,
+    /// For each variable whether it keeps its value from point to point.
+    kept: Vec<bool>,
+    /// The cells of these variables.
+    kept_cells: Vec<usize>,
     parameters: Vec<Vec<Cell>>,
     /// Axes by their names.
     axes: HashMap<[Option<Unknown>; 2], u32>,
@@ -217,7 +230,7 @@ impl<'a> Tracer<'a> {
         module: &'a Module,
         subject: &'a Subject,
         structure: Option<&'a Structure>,
-        keeps_zeros: bool,
+        (kept, keeps_zeros): (&[bool], bool),
     ) -> Self {
         let mut graph = Graph::new(subject.settings.clone());
         graph.keeps_zeros = keeps_zeros;
@@ -240,6 +253,9 @@ impl<'a> Tracer<'a> {
             path: Id::ONE,
             live_loops: 0,
             is_setup: false,
+            at_event: false,
+            kept: kept.to_vec(),
+            kept_cells: Vec::new(),
             parameters: Vec::new(),
             axes: HashMap::new(),
             named: structure.map_or(Vec::new(), |structure| structure.named(module)),
@@ -262,18 +278,22 @@ impl<'a> Tracer<'a> {
                 outputs: Vec::new(),
                 parameters: Vec::new(),
                 checks: Vec::new(),
+                memory: Memory::default(),
+                wants_memory: false,
             },
         }
     }
 
-    /// Follows the whole model.
-    pub(crate) fn run(mut self) -> Checked<Trace> {
+    /// Follows the whole model. Also returns which variables have to be kept.
+    pub(crate) fn run(mut self) -> Checked<(Trace, Vec<bool>)> {
         self.set_parameters()?;
         self.set_variables()?;
         self.is_setup = true;
         self.statements(&self.module.initial)?;
         self.is_setup = false;
+        self.keep_variables()?;
         self.statements(&self.module.analog)?;
+        self.finish_kept()?;
         let module = self.module;
         for (index, variable) in module.variables.iter().enumerate() {
             if !variable.is_output || variable.elements.is_some() {
@@ -297,7 +317,7 @@ impl<'a> Tracer<'a> {
         }
         let real = |cells: &Vec<Cell>| cells.iter().filter_map(Cell::id).collect();
         self.out.parameters = self.parameters.iter().map(real).collect();
-        Ok(self.out)
+        Ok((self.out, self.kept))
     }
 
     fn set_variables(&mut self) -> Checked<()> {
@@ -424,7 +444,11 @@ impl<'a> Tracer<'a> {
         } else {
             self.path
         };
-        self.out.events.push((path, event));
+        if self.at_event {
+            self.out.memory.reactions.push((path, event));
+        } else {
+            self.out.events.push((path, event));
+        }
     }
 
     /// The number of an extra unknown.

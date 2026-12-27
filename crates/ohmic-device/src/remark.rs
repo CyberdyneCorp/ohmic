@@ -35,4 +35,7 @@ pub enum RemarkKind {
     Finish,
     /// The next time step may not be longer than this many seconds.
     LongestStep(f64),
+    /// A waveform has a corner here, if this number of the device did not say so at the
+    /// point before.
+    Turn(usize),
 }

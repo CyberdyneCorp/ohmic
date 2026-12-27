@@ -43,6 +43,7 @@ These are errors that name the statement, unless noted.
 | `.options seed=random` | A seed from the clock | Error |
 | Two definitions of a subcircuit or model with one name | Takes the first, for subcircuits with a warning | Error. The same place in a file read twice is fine |
 | `--param` or a sweep of a parameter that does not exist | | Error |
+| Events in Verilog-A | OpenVAF refuses `cross`, `above`, `timer`, `transition`, `slew` and `last_crossing`. It compiles `absdelay`, but ngspice then has no delay, in `.tran` and `.ac` | [All of them work](verilog-a.md#events-and-waveforms) |
 | Verilog logic | `d_cosim` with a library that Verilator or Icarus Verilog has compiled before | `.hdl "file.v"` and an `N` element read the [source](verilog.md); the page lists what of the language is missing |
 | Netlists for PSpice, LTspice and HSPICE | `set ngbehavior=...` rewrites their text, for one file with `ps`, for all with `psa` | One [dialect](dialects.md) for the netlist and all its files. `ngbehavior` in a script chooses that of netlists it loads |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |

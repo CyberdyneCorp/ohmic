@@ -4,7 +4,7 @@ use std::num::NonZeroU32;
 
 use ohmic_base::Unknown;
 
-use crate::{Detached, DeviceBatch, EventSide, Options, PullRequest, Topology};
+use crate::{Detached, DeviceBatch, EventSide, Options, PullRequest, Recall, Topology};
 
 /// A circuit the engine can solve.
 #[derive(Clone)]
@@ -26,6 +26,14 @@ pub struct Circuit {
     /// The same devices apart from each other, if somebody wants to know the
     /// current into every terminal. A change of a device belongs into both.
     pub detached: Option<Box<Detached>>,
+}
+
+impl Circuit {
+    /// What the devices remember by themselves, new for one analysis.
+    #[must_use]
+    pub fn recalls(&self) -> Vec<Box<dyn Recall>> {
+        self.batches.iter().filter_map(|batch| batch.recall()).collect()
+    }
 }
 
 /// How the points of a frequency sweep are spread.

@@ -113,7 +113,7 @@ impl<'a> Search<'a> {
         observer: &mut dyn Observer,
     ) -> SimResult<Solution> {
         let solution = self.solve_analog(newton, observer)?;
-        let solution = mixed::alternate(self, newton, observer, solution)?;
+        let solution = mixed::come_to_rest(self, newton, observer, solution)?;
         if let Some(warning) = floating::find(self.circuit, &self.conditions, &solution) {
             observer.warning(&warning);
         }

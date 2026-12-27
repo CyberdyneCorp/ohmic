@@ -266,6 +266,8 @@ pub struct Variable {
     pub initial: Vec<ExprId>,
     /// The user can read it: a variable of the module with a description or unit.
     pub is_output: bool,
+    /// An event reads it before the text sets it, and gets the value of the last point.
+    pub is_recalled: bool,
     /// What it means.
     pub description: String,
     /// Its unit.
@@ -423,6 +425,33 @@ pub enum ExprKind {
     TimeIntegral(Box<TimeIntegral>),
     /// A value filtered by a rational function of the frequency.
     Laplace(Box<Laplace>),
+    /// A value that changes in steps, with straight edges in their place.
+    Transition(Box<Transition>),
+    /// A value that follows another one with a limited rate of change.
+    Slew {
+        /// The other value.
+        value: ExprId,
+        /// The fastest rise, above zero. Without it, nothing is limited.
+        rise: Option<ExprId>,
+        /// The fastest fall, below zero. Without it, the negative of `rise`.
+        fall: Option<ExprId>,
+    },
+    /// A value as it was some time ago.
+    Delay {
+        /// The value.
+        value: ExprId,
+        /// How long ago, in seconds.
+        delay: ExprId,
+        /// The most that `delay` may become. Without it, `delay` stays as it is at first.
+        longest: Option<ExprId>,
+    },
+    /// When a value was zero last, or a negative time.
+    LastCrossing {
+        /// The value.
+        value: ExprId,
+        /// A whole number, see [`Event::Cross`].
+        direction: Option<ExprId>,
+    },
     /// The derivative of a value by a node potential or branch flow, while all other
     /// potentials and flows are constant.
     PartialDerivative {
@@ -491,6 +520,21 @@ pub struct TimeIntegral {
     /// The smallest value with a modulus, zero if it is missing.
     pub offset: Option<ExprId>,
     /// The smallest change that matters.
+    pub tolerance: Option<ExprId>,
+}
+
+/// The operands of [`ExprKind::Transition`]. All times are in seconds.
+#[derive(Clone, Copy, Debug)]
+pub struct Transition {
+    /// What changes in steps.
+    pub value: ExprId,
+    /// The time from a step to its edge, zero if it is missing.
+    pub delay: Option<ExprId>,
+    /// How long a full rise takes.
+    pub rise: Option<ExprId>,
+    /// How long a full fall takes, or as long as a rise.
+    pub fall: Option<ExprId>,
+    /// How exactly points in time have to lie on the corners.
     pub tolerance: Option<ExprId>,
 }
 
@@ -777,6 +821,72 @@ pub enum Event {
     InitialStep(Vec<Analysis>),
     /// The last point.
     FinalStep(Vec<Analysis>),
+    /// A value passes zero in a transient analysis.
+    Cross {
+        /// The value.
+        value: ExprId,
+        /// A whole number: 1 for rising values only, -1 for falling ones, 0 or nothing for
+        /// both. With any other number there is no event.
+        direction: Option<ExprId>,
+        /// How exactly it has to be found.
+        tolerances: Tolerances,
+        /// While this whole number is zero there is no event.
+        enable: Option<ExprId>,
+    },
+    /// A value becomes greater than zero, or is so at the first point.
+    Above {
+        /// The value.
+        value: ExprId,
+        /// How exactly it has to be found.
+        tolerances: Tolerances,
+        /// While this whole number is zero there is no event.
+        enable: Option<ExprId>,
+    },
+    /// Times that are known before.
+    Timer {
+        /// The first one, in seconds.
+        start: ExprId,
+        /// The time between two of them. Without it, or below zero, there is only one.
+        period: Option<ExprId>,
+        /// How far from the time the event may be.
+        tolerance: Option<ExprId>,
+        /// While this whole number is zero there is no event.
+        enable: Option<ExprId>,
+    },
+}
+
+/// How exactly a crossing has to be found.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tolerances {
+    /// The longest time after the crossing, in seconds.
+    pub time: Option<ExprId>,
+    /// The greatest distance of the value from zero.
+    pub value: Option<ExprId>,
+}
+
+impl Event {
+    /// Whether it has to be looked for while a circuit is simulated.
+    #[must_use]
+    pub const fn is_monitored(&self) -> bool {
+        matches!(self, Self::Cross { .. } | Self::Above { .. } | Self::Timer { .. })
+    }
+
+    /// Calls `visit` for every argument.
+    pub fn for_each_expr(&self, visit: &mut dyn FnMut(ExprId)) {
+        let all = match self {
+            Self::InitialStep(_) | Self::FinalStep(_) => return,
+            Self::Cross { value, direction, tolerances, enable } => {
+                [Some(*value), *direction, tolerances.time, tolerances.value, *enable]
+            }
+            Self::Above { value, tolerances, enable } => {
+                [Some(*value), tolerances.time, tolerances.value, *enable, None]
+            }
+            Self::Timer { start, period, tolerance, enable } => {
+                [Some(*start), *period, *tolerance, *enable, None]
+            }
+        };
+        all.into_iter().flatten().for_each(visit);
+    }
 }
 
 /// When and how [`StmtKind::Print`] writes.
@@ -875,6 +985,20 @@ impl ExprKind {
                 }
                 filter.tolerance.into_iter().for_each(visit);
             }
+            Self::Transition(transition) => {
+                let Transition { value, delay, rise, fall, tolerance } = **transition;
+                let all = [Some(value), delay, rise, fall, tolerance];
+                all.into_iter().flatten().for_each(visit);
+            }
+            Self::Slew { value, rise, fall } => {
+                [Some(*value), *rise, *fall].into_iter().flatten().for_each(visit);
+            }
+            Self::Delay { value, delay, longest } => {
+                [Some(*value), Some(*delay), *longest].into_iter().flatten().for_each(visit);
+            }
+            Self::LastCrossing { value, direction } => {
+                [Some(*value), *direction].into_iter().flatten().for_each(visit);
+            }
             Self::Limit { value, arguments, .. } => {
                 visit(*value);
                 arguments.iter().copied().for_each(visit);
@@ -918,7 +1042,9 @@ impl Stmt {
                 visit(*selector);
                 arms.iter().flat_map(|(labels, _)| labels).copied().for_each(visit);
             }
-            StmtKind::At(..) => {}
+            StmtKind::At(events, _) => {
+                events.iter().for_each(|event| event.for_each_expr(&mut *visit));
+            }
             StmtKind::Print(_, pieces) => {
                 for piece in pieces {
                     if let Piece::Value(value, _) = piece {

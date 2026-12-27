@@ -1,7 +1,7 @@
 //! Newton iteration on the residual of the circuit equations.
 
 use ohmic_base::{CancelToken, SimError, SimResult, Unknown};
-use ohmic_device::{Circuit, Detail, EvalContext, EventSide, Topology, UnknownKind};
+use ohmic_device::{Circuit, Detail, EvalContext, Topology, UnknownKind};
 use ohmic_linalg::{Extended, LinalgError, SparseLu};
 use ohmic_results::Work;
 
@@ -9,7 +9,7 @@ use crate::evaluate::{Conditions, Evaluation, Solution};
 use crate::exact::{Checks, Derivatives, Digits, ExactSolver, lacks_digits};
 use crate::linear::LinearParts;
 use crate::matrix::MatrixMap;
-use crate::mixed;
+use crate::mixed::{self, Events};
 use crate::solver;
 use crate::thermostat::Runaway;
 
@@ -194,8 +194,8 @@ pub(crate) struct Newton {
     pub(crate) evaluation: Evaluation,
     /// What has been done so far.
     pub(crate) work: Work,
-    /// The digital part of a mixed circuit, which sets some values.
-    pub(crate) events: Option<Box<dyn EventSide>>,
+    /// The digital part and what devices remember, which set some values.
+    pub(crate) events: Option<Events>,
     /// Junctions that ran away in the last search for an operating point.
     pub(crate) runaways: Vec<Runaway>,
     map: MatrixMap,

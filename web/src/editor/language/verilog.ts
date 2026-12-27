@@ -12,7 +12,7 @@ export const isDigital = (file: string | null): boolean => /\.v$/i.test(file ?? 
 const SHARED =
   "begin case default else end endcase endfunction endmodule for function if inout input integer localparam module " +
   "output parameter repeat while";
-const ANALOG = "aliasparam analog branch electrical exclude from ground inf real string";
+const ANALOG = "aliasparam analog branch electrical exclude from ground inf or real string";
 const DIGITAL =
   "always and assign automatic buf bufif0 bufif1 casex casez disable edge endgenerate endtask event forever generate " +
   "genvar highz0 highz1 initial nand negedge nor not notif0 notif1 or posedge pull0 pull1 pulldown pullup reg signed " +

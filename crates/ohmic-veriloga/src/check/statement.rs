@@ -1,9 +1,8 @@
 //! Statements.
 
-use super::builtin::{self, Builtin};
-use super::{Checker, Part};
+use super::{Checker, Part, Within};
 use crate::form::{Binary, Event, ExprId, ExprKind, Piece, PrintKind, Stmt, StmtKind, Type, Unary};
-use crate::problem::{Checked, Problem, code, warn};
+use crate::problem::{Checked, Problem, code};
 use crate::source::Place;
 use crate::tree::{self, Arm, NodeId, NodeKind, Statement, StatementKind, Word};
 
@@ -82,9 +81,10 @@ impl Checker<'_> {
             StatementKind::Event(events, body) => {
                 self.needs_every_time(place, "an event")?;
                 let events = self.events(events)?;
-                self.in_event = true;
+                let is_monitored = events.iter().any(Event::is_monitored);
+                self.within = if is_monitored { Within::Monitored } else { Within::Step };
                 let body = self.body(body);
-                self.in_event = false;
+                self.within = Within::Block;
                 StmtKind::At(events, body)
             }
             StatementKind::Task(task) => self.task(*task)?,
@@ -195,51 +195,6 @@ impl Checker<'_> {
         }
         let default = default.unwrap_or_default();
         Ok(StmtKind::Case { selector, arms: checked, default })
-    }
-
-    fn events(&mut self, events: &[NodeId]) -> Checked<Vec<Event>> {
-        let mut found = Vec::new();
-        for id in events {
-            let tree = self.tree;
-            let node = tree.node(*id);
-            let (name, arguments): (_, &[Option<NodeId>]) = match &node.kind {
-                NodeKind::Name(name) => (*name, &[]),
-                NodeKind::Call(word, arguments) => (word.name, arguments),
-                _ => {
-                    let message = "expected an event such as `initial_step`";
-                    return Err(Problem::error(code::SYNTAX, node.place, message).into());
-                }
-            };
-            let text = self.names.text(name);
-            let word = Word { name, place: node.place };
-            match text {
-                "initial_step" | "final_step" => {
-                    let names = self.arguments(word, arguments, 0, usize::MAX)?;
-                    let analyses = self.analyses(&names)?;
-                    if analyses.is_empty() && !names.is_empty() {
-                        // Only unknown analyses, about which there was a warning.
-                        continue;
-                    }
-                    found.push(if text == "initial_step" {
-                        Event::InitialStep(analyses)
-                    } else {
-                        let message = "`final_step` never comes, so this has no effect";
-                        let problem = Problem::warning(code::NO_EFFECT, node.place, message);
-                        warn(self.problems, problem);
-                        Event::FinalStep(analyses)
-                    });
-                }
-                _ if matches!(builtin::find(text), Some(Builtin::Event)) => {
-                    let what = format!("the event `{text}`");
-                    return Err(Problem::unsupported(node.place, what).into());
-                }
-                _ => {
-                    let message = format!("there is no event `{text}`");
-                    return Err(Problem::error(code::UNKNOWN_NAME, node.place, message).into());
-                }
-            }
-        }
-        Ok(found)
     }
 
     /// `$name(arguments);`
