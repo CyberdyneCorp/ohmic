@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use ohmic_base::CancelToken;
 use ohmic_device::{Remark, RemarkKind};
-use ohmic_verilog::{self as verilog, Bit, Design, Machine, Notice, Output, Sources};
+use ohmic_verilog::{self as verilog, Bit, Design, FileText, Machine, Notice, Output, Sources};
 
 use super::{Actor, Entry, Kernel, State, later};
 use crate::logic::{Level, Strength};
@@ -75,6 +75,10 @@ impl Module {
     fn remark(&self, notice: Notice) -> Remark {
         let kind = match notice {
             Notice::Text(text) => RemarkKind::Text(text),
+            Notice::File(file) => {
+                let FileText { name, is_first, text } = file;
+                RemarkKind::File { name, is_first, text }
+            }
             Notice::Finish => RemarkKind::Finish,
             Notice::Fault(message, place) => {
                 RemarkKind::Error(format!("{}: {message}", self.sources.describe(place.span)))

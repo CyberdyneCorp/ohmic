@@ -33,10 +33,7 @@ impl Elaborator<'_> {
             }
             "$readmemh" => Op::Load(Arc::new(self.contents(scope, word, 'h', arguments)?)),
             "$readmemb" => Op::Load(Arc::new(self.contents(scope, word, 'b', arguments)?)),
-            "$dumpfile" | "$dumpvars" | "$dumpon" | "$dumpoff" | "$dumpall" | "$dumpflush" => {
-                self.warn(place, format!("`{}` has no effect, as no file is written", word.text));
-                return Ok(());
-            }
+            name if name.starts_with("$dump") => Op::Dump(self.dump_task(scope, word, arguments)?),
             name => {
                 let Some((kind, base)) = display(name) else {
                     return Err(Problem::unsupported(word.place, format!("`{name}`")).into());

@@ -27,7 +27,7 @@ fn history(name: &str, text: &str) -> String {
         for notice in machine.take_notices() {
             match notice {
                 Notice::Text(line) => out.push_str(&(line + "\n")),
-                Notice::Finish => {}
+                Notice::File(_) | Notice::Finish => {}
                 Notice::Fault(message, _) => panic!("{name}: {message}"),
             }
         }

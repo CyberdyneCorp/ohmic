@@ -12,6 +12,7 @@ crate `ohmic-verilog`, which this script builds.
 
 import argparse
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 KEPT = ROOT / "crates/ohmic-verilog/tests/modules"
+DUMPS = ROOT / "crates/ohmic-verilog/tests/dumps"
 OWN = ROOT / "target/release/examples/vrun"
 
 JOINT = ["+", "-", "*", "&", "|", "^", "~^"]
@@ -201,6 +203,16 @@ def compare(path, folder):
     return None if len(ours) == len(theirs) else f"{len(ours)} lines instead of {len(theirs)}"
 
 
+def update_dumps(folder):
+    """Writes the value change dumps of Icarus Verilog, without the date."""
+    for path in sorted(DUMPS.glob("*.v")):
+        compiled = Path(folder) / "compiled.vvp"
+        subprocess.run(["iverilog", "-g2005", "-o", str(compiled), str(path)], check=True)
+        subprocess.run(["vvp", "-n", str(compiled)], check=True, cwd=folder, capture_output=True)
+        text = (Path(folder) / f"{path.stem}.vcd").read_text()
+        path.with_suffix(".vcd").write_text(re.sub(r"\$date.*?\$end\n", "", text, flags=re.S))
+
+
 def measure(folder):
     for path in sorted((KEPT.parent / "speed").glob("*.v")):
         compiled = Path(folder) / "compiled.vvp"
@@ -232,6 +244,8 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         if options.time:
             return measure(folder)
+        if options.update:
+            update_dumps(folder)
         paths = sorted(KEPT.glob("*.v"))
         if options.random:
             target = options.write or Path(folder)

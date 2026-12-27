@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use ohmic_base::vcd::Declaration;
 use ohmic_veriloga::Place;
 
 use crate::bits::{Bits, limbs};
@@ -166,6 +167,7 @@ pub(crate) enum Op {
     /// Ends the simulation.
     Finish,
     Load(Arc<Contents>),
+    Dump(DumpTask),
     /// The end of a function, or of a process that runs once.
     End,
 }
@@ -290,6 +292,37 @@ pub(crate) struct Contents {
     pub(crate) words: Vec<(u32, Bits)>,
 }
 
+/// A task about the file with the changes of signals.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum DumpTask {
+    /// Names the file.
+    File(Arc<str>),
+    /// Begins with the signals of [`Design::dumps`] under this number.
+    Variables(usize),
+    On,
+    Off,
+    All,
+    Flush,
+    /// The most bytes of the file.
+    Limit(u64),
+}
+
+/// The signals that one `$dumpvars` writes.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Dump {
+    pub(crate) names: Vec<Declaration>,
+    /// By the numbers in `names`.
+    pub(crate) signals: Vec<Dumped>,
+}
+
+/// A signal in a file, or a part of one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Dumped {
+    pub(crate) signal: SignalId,
+    pub(crate) start: u32,
+    pub(crate) width: u32,
+}
+
 /// What a display task writes.
 #[derive(Clone, Debug)]
 pub(crate) struct Message {
@@ -373,6 +406,7 @@ pub struct Design {
     pub(crate) drivers: Vec<Driver>,
     pub(crate) functions: Vec<Function>,
     pub(crate) ports: Vec<Port>,
+    pub(crate) dumps: Vec<Dump>,
     /// Calculations at one point of time.
     pub(crate) most_work: u64,
     pub(crate) bits: usize,
@@ -507,7 +541,7 @@ impl Op {
                 }
             }
             Self::Jump(_) | Self::Wait(_) | Self::Await(_) | Self::Trigger(_) => {}
-            Self::Finish | Self::Load(_) | Self::End => {}
+            Self::Finish | Self::Load(_) | Self::Dump(_) | Self::End => {}
         }
     }
 }

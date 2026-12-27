@@ -1,0 +1,229 @@
+$version
+	Icarus Verilog
+$end
+$timescale
+	100ps
+$end
+$scope module top $end
+$var wire 4 ! q [0:3] $end
+$var wire 4 " bus [3:0] $end
+$var reg 4 # a [3:0] $end
+$var reg 1 $ clk $end
+$var reg 1 % en $end
+$scope begin gen[0] $end
+$var wire 1 & w $end
+$var parameter 2 ' i $end
+$upscope $end
+$scope begin gen[1] $end
+$var wire 1 ( w $end
+$var parameter 2 ) i $end
+$upscope $end
+$scope module u1 $end
+$var wire 4 * a [3:0] $end
+$var wire 1 $ clk $end
+$var wire 8 + both [7:0] $end
+$var reg 4 , q [0:3] $end
+$var integer 32 - n [31:0] $end
+$upscope $end
+$scope begin inner $end
+$var reg 1 . z $end
+$upscope $end
+$upscope $end
+$enddefinitions $end
+$comment Show the parameter values. $end
+$dumpall
+b1 )
+b0 '
+$end
+#0
+$dumpvars
+x.
+b0 -
+b0 ,
+b1x00000 +
+b1x0 *
+x(
+x&
+0%
+0$
+b1x0 #
+bz "
+b0 !
+$end
+#3
+0&
+#17
+b1x001x0 +
+b1x0 !
+b1x0 ,
+b1 -
+1$
+#33
+b10101x0 +
+b101 #
+b101 *
+#34
+0$
+#36
+1&
+0(
+#51
+b11x0 !
+b11x0 ,
+b10 -
+1$
+0.
+b100011x0 +
+b1000 #
+b1000 *
+#54
+0&
+#63
+$dumpoff
+x.
+bx -
+bx ,
+bx +
+bx *
+x(
+x&
+x%
+x$
+bx #
+bx "
+bx !
+$end
+#163
+$dumpon
+0.
+b101 -
+b0x1 ,
+b111000x1 +
+b1110 *
+1(
+0&
+0%
+1$
+b1110 #
+bz "
+b0x1 !
+$end
+#170
+0$
+#187
+b111011x1 +
+b11x1 !
+b11x1 ,
+b110 -
+1$
+#203
+b1110 "
+1%
+#204
+b1 "
+0$
+1.
+b111x1 +
+b1 #
+b1 *
+#207
+1&
+0(
+#221
+b111x0 +
+b11x0 !
+b11x0 ,
+b111 -
+1$
+#238
+0$
+#240
+$dumpall
+1.
+b111 -
+b11x0 ,
+b111x0 +
+b1 *
+0(
+1&
+1%
+0$
+b1 #
+b1 "
+b11x0 !
+$end
+#255
+b10x0 !
+b10x0 ,
+b1000 -
+b100 "
+1$
+0.
+b10010x0 +
+b100 #
+b100 *
+#258
+0&
+#272
+0$
+#289
+b10011x0 +
+b11x0 !
+b11x0 ,
+b1001 -
+1$
+#306
+b111 "
+0$
+1.
+b11111x0 +
+b111 #
+b111 *
+#309
+1&
+1(
+#323
+b11110x1 +
+b10x1 !
+b10x1 ,
+b1010 -
+1$
+#340
+0$
+#357
+b0x1 !
+b0x1 ,
+b1011 -
+b1010 "
+1$
+0.
+b101000x1 +
+b1010 #
+b1010 *
+#360
+0&
+#374
+0$
+#391
+b101010x1 +
+b10x1 !
+b10x1 ,
+b1100 -
+1$
+#408
+b1101 "
+0$
+1.
+b110110x1 +
+b1101 #
+b1101 *
+#411
+1&
+0(
+#425
+b110101x0 +
+b1x0 !
+b1x0 ,
+b1101 -
+1$
+#440

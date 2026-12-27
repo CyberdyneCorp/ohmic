@@ -313,6 +313,29 @@ pub trait Observer: Send {
     ///
     /// There is no default, so that no observer loses warnings by accident.
     fn warning(&mut self, warning: &SimWarning);
+
+    /// Takes the next part of a file that a model writes, as with `$dumpvars` in Verilog. A
+    /// refusal is half a sentence that says why. The user gets it as a warning, and nothing more
+    /// of this file follows. Usually nothing is written, because a netlist names the file.
+    fn file(&mut self, _part: &FilePart<'_>) -> Result<(), String> {
+        Err(NO_FILES.to_owned())
+    }
+}
+
+/// Why files of models are not written unless a program takes them.
+pub const NO_FILES: &str = "no files are written here that a netlist names";
+
+/// A part of a file that a model writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FilePart<'a> {
+    /// The element with the model.
+    pub instance: &'a str,
+    /// The name that the model gives the file. Do not trust it.
+    pub name: &'a str,
+    /// Whether the file begins here.
+    pub is_first: bool,
+    /// What to add to the file.
+    pub text: &'a str,
 }
 
 /// An observer that ignores everything, warnings included.

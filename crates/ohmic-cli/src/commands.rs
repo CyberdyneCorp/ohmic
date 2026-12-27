@@ -159,7 +159,8 @@ fn simulate(
         session.check_solver(&analyses)?;
     }
     let solver = device::open(common.device)?;
-    let progress = console.progress();
+    let sources = netlist.sources.iter().map(|source| source.path.clone());
+    let progress = console.progress(sources.chain(common.output.clone()).collect());
     let settings = BatchSettings {
         jobs: common.jobs,
         analyses: &analyses,
@@ -182,6 +183,7 @@ fn simulate(
     });
     progress.clear();
     finished?;
+    progress.finish()?;
     let head = vec![
         ("deck".to_owned(), Json::optional(Some(common.deck.display()))),
         ("title".to_owned(), session.deck().circuit.title.as_str().into()),

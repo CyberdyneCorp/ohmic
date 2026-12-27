@@ -1,0 +1,144 @@
+$version
+	Icarus Verilog
+$end
+$timescale
+	1ns
+$end
+$scope module top $end
+$scope module m1 $end
+$var wire 4 ! a [3:0] $end
+$var wire 4 " y [3:0] $end
+$var wire 4 # own [3:0] $end
+$upscope $end
+$upscope $end
+$scope module top $end
+$scope module m2 $end
+$var wire 4 $ a [3:0] $end
+$var wire 4 % y [3:0] $end
+$var wire 4 & own [3:0] $end
+$scope module deep $end
+$var wire 4 ' a [3:0] $end
+$var wire 4 ( inner [3:0] $end
+$var wire 4 ) y [3:0] $end
+$upscope $end
+$upscope $end
+$upscope $end
+$scope module top $end
+$var reg 4 * a [3:0] $end
+$upscope $end
+$enddefinitions $end
+$comment Show the parameter values. $end
+$dumpall
+$end
+#0
+$dumpvars
+b0 *
+b1110 )
+b1110 (
+b1 '
+b1 &
+b1110 %
+b0 $
+b1 #
+b1110 "
+b0 !
+$end
+#2
+b1101 "
+b1101 %
+b1101 )
+b1101 (
+b10 #
+b10 &
+b10 '
+b1 !
+b1 $
+b1 *
+#4
+b1100 "
+b1100 %
+b1100 )
+b1100 (
+b11 #
+b11 &
+b11 '
+b10 !
+b10 $
+b10 *
+#6
+b1011 "
+b1011 %
+b1011 )
+b1011 (
+b100 #
+b100 &
+b100 '
+b11 !
+b11 $
+b11 *
+#8
+b1010 "
+b1010 %
+b1010 )
+b1010 (
+b101 #
+b101 &
+b101 '
+b100 !
+b100 $
+b100 *
+#10
+b1001 "
+b1001 %
+b1001 )
+b1001 (
+b110 #
+b110 &
+b110 '
+b101 !
+b101 $
+b101 *
+#12
+b1000 "
+b1000 %
+b1000 )
+b1000 (
+b111 #
+b111 &
+b111 '
+b110 !
+b110 $
+b110 *
+#14
+b111 "
+b111 %
+b111 )
+b111 (
+b1000 #
+b1000 &
+b1000 '
+b111 !
+b111 $
+b111 *
+#16
+b110 "
+b110 %
+b110 )
+b110 (
+b1001 #
+b1001 &
+b1001 '
+b1000 !
+b1000 $
+b1000 *
+#18
+b101 "
+b101 %
+b101 )
+b101 (
+b1010 #
+b1010 &
+b1010 '
+b1001 !
+b1001 $
+b1001 *

@@ -23,7 +23,7 @@ use ohmic_veriloga::{Failure, Problem, code, text};
 pub use bits::Bit;
 pub use design::{Design, Pin};
 pub use limits::Limits;
-pub use machine::{Input, Machine, Notice, Output};
+pub use machine::{FileText, Input, Machine, Notice, Output};
 pub use ohmic_veriloga::{Options, SourceFiles, Sources};
 pub use tree::Strength;
 

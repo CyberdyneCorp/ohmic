@@ -77,7 +77,7 @@ use ohmic_base::{
 use ohmic_circuit::code::CIRCUIT_LIMIT;
 use ohmic_circuit::{Deck, Parsed, StepTarget, TEMPERATURE};
 use ohmic_device::{AnalysisSpec, DcSweep};
-use ohmic_results::{MemorySink, Notes, Observer, Progress, Run};
+use ohmic_results::{FilePart, MemorySink, Notes, Observer, Progress, Run};
 
 use device::Solved;
 
@@ -856,6 +856,10 @@ impl Observer for PointObserver<'_> {
 
     fn warning(&mut self, warning: &SimWarning) {
         self.notes.warning(warning);
+    }
+
+    fn file(&mut self, part: &FilePart<'_>) -> Result<(), String> {
+        self.settings.observer.file(self.point, part)
     }
 }
 

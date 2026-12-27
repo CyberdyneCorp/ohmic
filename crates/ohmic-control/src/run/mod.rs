@@ -119,6 +119,7 @@ impl<'a> Interpreter<'a> {
         cancel: &'a CancelToken,
         permissions: Permissions,
     ) -> Self {
+        simulator.protect(&permissions.protected);
         let mut interpreter = Self {
             simulator,
             console,

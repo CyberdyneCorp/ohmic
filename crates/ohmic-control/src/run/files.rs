@@ -11,6 +11,7 @@ use ohmic_session::replay;
 
 use super::{Done, Flow, Interpreter, MAX_SOURCES};
 use crate::lexer::{Line, Place, unquoted};
+use crate::model_files::is_one_of;
 use crate::number::scientific;
 use crate::plot::{Plot, stored_name};
 use crate::tree::Script;
@@ -86,10 +87,9 @@ impl Interpreter<'_> {
     /// Opens a file for writing, unless it is one of the netlist.
     fn create(&self, name: &str, append: bool) -> Result<File, String> {
         let path = self.path(name);
-        let same = |other: &PathBuf| matches!((path.canonicalize(), other.canonicalize()), (Ok(a), Ok(b)) if a == b);
         let mut protected = self.simulator.files();
         protected.extend_from_slice(&self.permissions.protected);
-        if protected.iter().any(same) {
+        if is_one_of(&path, &protected) {
             return Err(format!("writing `{name}` would destroy the netlist"));
         }
         let mut options = OpenOptions::new();
@@ -210,6 +210,7 @@ impl Interpreter<'_> {
         if !path.is_dir() {
             return Err(format!("there is no directory `{}`", path.display()));
         }
+        self.simulator.set_directory(&path);
         self.directory = path;
         Ok(())
     }

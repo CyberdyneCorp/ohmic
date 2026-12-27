@@ -43,7 +43,7 @@ mod tran;
 
 use ohmic_base::{SimError, SimResult, SimWarning};
 use ohmic_device::{AnalysisSpec, Circuit, DcSweep, FrequencySweep};
-use ohmic_results::{Observer, Progress, Run};
+use ohmic_results::{FilePart, Observer, Progress, Run};
 
 pub use batch::{
     DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS, OperatingPoint, check_batch,
@@ -135,6 +135,10 @@ impl Observer for Once<'_> {
             self.seen.push(warning.clone());
             self.observer.warning(warning);
         }
+    }
+
+    fn file(&mut self, part: &FilePart<'_>) -> Result<(), String> {
+        self.observer.file(part)
     }
 }
 

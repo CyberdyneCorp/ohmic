@@ -83,7 +83,7 @@ pub(crate) fn run(
     uic: bool,
     run: &mut Run<'_>,
 ) -> SimResult<()> {
-    run_to_end(circuit, window, uic, Listener::default(), run).map(|_| ())
+    run_to_end(circuit, window, uic, Listener::with_files(), run).map(|_| ())
 }
 
 /// Runs `.tran` and returns the solution at the stop time, or where a device ended it.
