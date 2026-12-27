@@ -26,6 +26,8 @@ pub(crate) struct Kept {
     pub(crate) initial: Id,
     /// Its value after a point.
     pub(crate) next: Id,
+    /// It is a variable of the model, which changes by jumps.
+    pub(crate) is_variable: bool,
 }
 
 /// What an event waits for.
@@ -159,7 +161,7 @@ impl Tracer<'_> {
             };
             self.kept_cells.push(at);
             self.out.memory.keeps_variables = true;
-            self.out.memory.kept.push(Kept { slot, initial, next: value });
+            self.out.memory.kept.push(Kept { slot, initial, next: value, is_variable: true });
         }
         Ok(())
     }
@@ -446,7 +448,12 @@ impl Tracer<'_> {
             self.watch_end(distance);
         }
         let result = self.in_time(limited, value);
-        self.out.memory.kept.push(Kept { slot, initial: Id::ZERO, next: result });
+        self.out.memory.kept.push(Kept {
+            slot,
+            initial: Id::ZERO,
+            next: result,
+            is_variable: false,
+        });
         Ok(result)
     }
 
@@ -552,8 +559,13 @@ impl Tracer<'_> {
         let result = self.in_time(found, last);
         let never = self.graph().literal(-1.0);
         let memory = &mut self.out.memory;
-        memory.kept.push(Kept { slot: slots, initial: never, next: result });
-        memory.kept.push(Kept { slot: slots + 1, initial: Id::ZERO, next: value });
+        memory.kept.push(Kept { slot: slots, initial: never, next: result, is_variable: false });
+        memory.kept.push(Kept {
+            slot: slots + 1,
+            initial: Id::ZERO,
+            next: value,
+            is_variable: false,
+        });
         Ok(result)
     }
 }

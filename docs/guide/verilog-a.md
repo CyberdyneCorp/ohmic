@@ -170,7 +170,7 @@ Without times, `transition` changes within the next, very short time step. An `x
 must see every point. Set a variable behind the condition and use it outside. Conditions on parameters are fine.
 
 A model that fires again and again without time in between stops the analysis with a message, and so do more than a million edges that wait in the
-`transition` functions of all devices of a `.model`, or 4 million points in their `absdelay` functions. A delay that changes remembers
+`transition` functions of all devices of one module, or 4 million points in their `absdelay` functions. A delay that changes remembers
 as much as its `maxdelay` allows.
 
 ## What to know

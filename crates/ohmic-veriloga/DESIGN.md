@@ -164,7 +164,7 @@ is kept, it looks again, as the new values may cause others. Each happens once p
 **Times.** A crossing is located by a parabola or a line through the last points, and the step ends a little after it. The default
 `time_tol` is 1e-6 of the longest step. Corners closer than 1e-10 of it are one. A timer counts its periods from its start, so many of
 them do not drift. A new value counts from the next point: a jump is a steep line across the short step after a corner, not two values at one time.
-Both ends of it are corners. Without the second one, the trapezoidal rule would let the current of a capacitor there change its sign from step to step.
+Both ends of it are corners, unless a `transition` alone reads the variable. Without the second one, the trapezoidal rule would let the current of a capacitor there change its sign from step to step.
 
 **Small signals.** `transition` and `slew` have the gain 1, `absdelay` has `exp(-j w t)`, through `dispersion` as the transmission lines. Events do
 not happen, so kept values are constants. That is not true for `.sens` and the periodic analyses: these refuse.

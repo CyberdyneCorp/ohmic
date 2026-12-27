@@ -8,8 +8,8 @@ Buck converter with a pulse width modulator in Verilog-A
 * has 2 ohm:
 *   v(out) = control * 12 V * 2 / 2.01
 *
-* Expected: 3.2836 V on average for a control of 0.275, and 5.9701 V after it
-* has risen to 0.5. The current of the choke rises and falls by
+* Expected: 3.28 V on average for a control of 0.275, and 5.97 V after it has
+* risen to 0.5. The current of the choke rises and falls by
 * (12 V - v(out)) * 0.5 * 5 us / 22 uH = 0.68 A then.
 *
 * Try: ohmic run examples/pulse_modulator.cir

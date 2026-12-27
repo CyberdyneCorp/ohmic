@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use crate::equations::Equations;
-use crate::graph::Id;
+use crate::graph::{Id, Source};
 use crate::program::{FixedTable, Program};
 use crate::trace::{PAST, Unknown, WATCHED, Watch, WatchKind};
 
@@ -38,6 +38,8 @@ pub(super) struct Keep {
     /// Its place in the table of fixed numbers at the beginning.
     pub(super) initial: usize,
     pub(super) next: usize,
+    /// The equations jump when it changes. They do not if only a `transition` reads it.
+    pub(super) is_direct: bool,
 }
 
 /// An event. The slot after its own has the side of zero on which the value was last.
@@ -97,10 +99,14 @@ impl MemoryPlan {
             roots.extend(ids);
             first..roots.len()
         };
+        let rows = equations.rows.iter().flat_map(|row| [row.still, row.charge]);
+        let direct = trace.graph.sources(rows);
         let mut kept = Vec::new();
         for one in &memory.kept {
             let initial = table.place(one.initial) as usize;
-            kept.push(Keep { slot: one.slot as usize, initial, next: list(&[one.next]).start });
+            let is_direct = one.is_variable && direct.contains(&Source::Memory(one.slot));
+            let next = list(&[one.next]).start;
+            kept.push(Keep { slot: one.slot as usize, initial, next, is_direct });
         }
         let watch =
             |watch: &Watch, values| Watched { kind: watch.kind, slot: watch.slot as usize, values };

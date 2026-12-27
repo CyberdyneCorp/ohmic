@@ -202,13 +202,28 @@ impl Graph {
 
     /// Whether the value depends on anything that a device remembers.
     pub(crate) fn recalls(&self, id: Id) -> bool {
-        let (mut waiting, mut known) = (vec![id], HashSet::new());
+        let sources = self.sources([id]);
+        sources.iter().any(|source| matches!(source, Source::Memory(_) | Source::Moving))
+    }
+
+    /// Everything live that these values depend on in a transient analysis.
+    pub(crate) fn sources(&self, ids: impl IntoIterator<Item = Id>) -> HashSet<Source> {
+        let (mut waiting, mut known) = (Vec::from_iter(ids), HashSet::new());
+        let mut found = HashSet::new();
         while let Some(id) = waiting.pop() {
             if !self.is_live(id) || !known.insert(id) {
                 continue;
             }
             match self.node(id) {
-                Node::Live(Source::Memory(_) | Source::Moving) => return true,
+                Node::Live(source) => {
+                    found.insert(source);
+                }
+                // The other side counts at rest only.
+                Node::Apply(Operation::Select, [condition, moving, _])
+                    if self.node(condition) == Node::Live(Source::Moving) =>
+                {
+                    waiting.extend([condition, moving]);
+                }
                 Node::Apply(operation, operands) => {
                     waiting.extend(&operands[..operation.arity()]);
                 }
@@ -220,7 +235,7 @@ impl Graph {
                 _ => {}
             }
         }
-        false
+        found
     }
 
     /// Whether the value may change with an axis.

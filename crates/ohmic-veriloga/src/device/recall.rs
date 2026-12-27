@@ -168,14 +168,17 @@ impl Recorder {
         self.remarks = found;
     }
 
-    /// Replaces what is kept, and ends the events. Returns whether a number has changed.
-    fn commit(&mut self, results: &Results, drives: &mut [f64], time: f64) -> bool {
+    /// Replaces what is kept, and ends the events. Returns whether a number has changed,
+    /// and whether the equations jump with one.
+    fn commit(&mut self, results: &Results, drives: &mut [f64], time: f64) -> [bool; 2] {
         self.time = time;
-        let mut has_changed = false;
+        let [mut has_changed, mut jumps] = [false; 2];
         for (device, results) in self.devices.iter_mut().zip(results) {
             let Some(plan) = device.variant.memory.as_deref() else { continue };
             for kept in &plan.kept {
-                has_changed |= device.slots[kept.slot] != results[kept.next];
+                let is_new = device.slots[kept.slot] != results[kept.next];
+                has_changed |= is_new;
+                jumps |= is_new && kept.is_direct;
                 device.slots[kept.slot] = results[kept.next];
             }
             let flags = plan.watches.iter().map(|watch| watch.slot);
@@ -189,7 +192,7 @@ impl Recorder {
                 drives[device.first + slot] = *value;
             }
         }
-        has_changed
+        [has_changed, jumps]
     }
 
     fn complain(&mut self, index: usize, message: &str) {
@@ -200,7 +203,7 @@ impl Recorder {
 
     /// Does what happens at a point in time, and replaces what is kept. What an event sets
     /// may cause others at the same point, but each happens once. Returns the results after
-    /// all that, whether there were events, and whether a number has jumped at one.
+    /// all that, whether there were events, and whether the equations jump at one.
     fn act(
         &mut self,
         cx: &EvalContext<'_>,
@@ -223,10 +226,10 @@ impl Recorder {
                 self.speak(&EvalContext { drives, ..*cx });
                 self.devices.iter_mut().for_each(|device| device.note_fired(drives));
             }
-            let has_changed = self.commit(&found, drives, cx.time);
+            let [has_changed, has_jumped] = self.commit(&found, drives, cx.time);
             self.write(cx.time, drives);
             happens |= more;
-            jumps |= more && has_changed;
+            jumps |= more && has_jumped;
             results =
                 if more || has_changed { self.look(&EvalContext { drives, ..*cx }) } else { found };
             if !more {

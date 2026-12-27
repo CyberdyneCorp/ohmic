@@ -778,6 +778,21 @@ fn a_run_leaves_nothing_behind() {
     assert_eq!(last(&first, "v(b)"), 4.0);
 }
 
+/// Only a jump has a corner at its end. An event that just begins an edge costs no more
+/// points than the corner of a source.
+#[test]
+fn an_event_behind_a_transition_is_no_jump() {
+    let ratio = |body: &str| {
+        let own = module("integer n;", &format!("@(timer(1u)) n = 1;\nV(b) <+ {body};"));
+        let table = table(&own, "N1 0 b own\nR1 b 0 1k\n.tran 0.1u 3u");
+        let times = column(&table, "time");
+        let at = times.iter().position(|time| (time - 1e-6).abs() < 1e-15).unwrap();
+        (times[at + 2] - times[at + 1]) / (times[at + 1] - times[at])
+    };
+    assert!(ratio("transition(n, 0, 1u)") > 1.5);
+    assert!(ratio("transition(n)") < 1.1 && ratio("n") < 1.1);
+}
+
 /// All functions of a circuit share the bound, so that many of them do not take many times
 /// the memory.
 #[test]
