@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use super::derive::By;
 use super::{Axes, Graph, Id, Node, bit};
 
 /// A loop in [`Graph::loops`].
@@ -172,7 +173,7 @@ impl Graph {
             self.entries[id.index()].axes = self.carried_axes(which, index);
         }
         for ((index, axis), slope) in pairs.iter().zip(&carried[count..]) {
-            self.slopes.insert((carried[*index as usize], *axis), *slope);
+            self.slopes.insert((carried[*index as usize], By::Axis(*axis)), *slope);
         }
         let mut copies = HashMap::new();
         self.replace_carried(which, &carried, &mut copies);

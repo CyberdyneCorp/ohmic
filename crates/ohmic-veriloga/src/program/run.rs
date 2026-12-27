@@ -1,6 +1,8 @@
 //! Carries out a program.
 
-use super::{FIXED, Operand, Program, Repeat, Step};
+use super::instruction::Instruction;
+use super::{FIXED, Operand, Places, Program, Repeat, Step};
+use crate::graph::Run;
 
 /// The most steps of all loops of a run together. After them the results are not numbers.
 const WORK: usize = 5_000_000;
@@ -55,6 +57,40 @@ fn read<'a, const N: usize>(
     &values[(operand & !FIXED) as usize]
 }
 
+impl Instruction {
+    fn apply_to_all(self, run: &mut impl Run) {
+        match self {
+            Self::Plain(operation) => operation.apply_to_all(run),
+            Self::ProductPlus => run.each(|[a, b, c]| a * b + c),
+            Self::ProductMinus => run.each(|[a, b, c]| a * b - c),
+            Self::MinusProduct => run.each(|[a, b, c]| c - a * b),
+            Self::ProductsSum => run.each(|[a, b, c, d]| a * b + c * d),
+            Self::ProductsDifference => run.each(|[a, b, c, d]| a * b - c * d),
+            Self::ProductTimes => run.each(|[a, b, c]| a * b * c),
+            Self::MinusProductTimes => run.each(|[a, b, c, d]| (c - a * b) * d),
+        }
+    }
+}
+
+/// Equal calculations for `L` devices.
+struct Lanes<'a, const L: usize> {
+    registers: &'a mut [[f64; L]],
+    fixed: &'a [[f64; L]],
+    places: &'a [Places],
+}
+
+impl<const L: usize> Run for Lanes<'_, L> {
+    #[inline(always)]
+    fn each<const N: usize>(&mut self, function: impl Fn([f64; N]) -> f64) {
+        for Places { result, operands } in self.places {
+            let operands: [&[f64; L]; N] =
+                std::array::from_fn(|index| read(self.registers, self.fixed, operands[index]));
+            let found = std::array::from_fn(|lane| function(operands.map(|values| values[lane])));
+            self.registers[*result as usize] = found;
+        }
+    }
+}
+
 impl<const N: usize> Machine<'_, N> {
     fn read(&self, operand: Operand) -> &[f64; N] {
         read(self.registers, self.fixed, operand)
@@ -65,10 +101,11 @@ impl<const N: usize> Machine<'_, N> {
         let mut at = begin;
         while at < end {
             match &program.steps[at] {
-                Step::Compute { operation, result, operands } => {
-                    let values = operands.map(|operand| self.read(operand));
-                    let found = operation.apply_to_all(values);
-                    self.registers[*result as usize] = found;
+                Step::Compute { instruction, first, count } => {
+                    let places = *first as usize..(first + count) as usize;
+                    let places = &program.places[places];
+                    let (registers, fixed) = (&mut *self.registers, self.fixed);
+                    instruction.apply_to_all(&mut Lanes { registers, fixed, places });
                 }
                 Step::Skip { condition, expected, count } => {
                     let condition = self.read(*condition);

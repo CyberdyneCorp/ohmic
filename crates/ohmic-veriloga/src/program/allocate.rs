@@ -2,12 +2,14 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use super::instruction::{Folded, Instruction};
 use super::plan::Action;
-use super::{FIXED, FixedTable, Operand, Program, Repeat, Step, resolve};
+use super::{FIXED, FixedTable, Operand, Places, Program, Repeat, Step, resolve};
 use crate::graph::{Graph, Id, LoopId, Node, Source};
 
 pub(super) struct Allocator<'a> {
     graph: &'a Graph,
+    folded: &'a Folded,
     fixed: &'a mut FixedTable,
     /// What the circuit provides, in the order of use.
     inputs: Vec<Source>,
@@ -20,12 +22,15 @@ pub(super) struct Allocator<'a> {
     /// Values by the place after which they are not needed.
     ends: HashMap<usize, Vec<Id>>,
     program: Program,
+    /// Whether the last step can take one more of its operations.
+    may_join: bool,
 }
 
 impl<'a> Allocator<'a> {
-    pub(super) fn new(graph: &'a Graph, fixed: &'a mut FixedTable) -> Self {
+    pub(super) fn new(graph: &'a Graph, folded: &'a Folded, fixed: &'a mut FixedTable) -> Self {
         Self {
             graph,
+            folded,
             fixed,
             inputs: Vec::new(),
             lives: HashMap::new(),
@@ -34,6 +39,7 @@ impl<'a> Allocator<'a> {
             free: BTreeSet::new(),
             ends: HashMap::new(),
             program: Program::default(),
+            may_join: false,
         }
     }
 
@@ -129,7 +135,8 @@ impl<'a> Allocator<'a> {
 
     fn touch_operands(&mut self, id: Id) {
         if let Node::Apply(operation, operands) = self.graph.node(id) {
-            operands[..operation.arity()].iter().for_each(|id| self.touch(*id));
+            let (instruction, operands) = self.folded.instruction(self.graph, operation, operands);
+            operands[..instruction.arity()].iter().for_each(|id| self.touch(*id));
         }
     }
 
@@ -182,27 +189,42 @@ impl<'a> Allocator<'a> {
             match action {
                 Action::Value(id) => {
                     let Node::Apply(operation, operands) = self.graph.node(*id) else { continue };
-                    let first = self.operand(operands[0]);
-                    let mut found = [first; 3];
-                    for (found, id) in found.iter_mut().zip(&operands[..operation.arity()]) {
-                        *found = self.operand(*id);
-                    }
+                    let (instruction, operands) =
+                        self.folded.instruction(self.graph, operation, operands);
+                    let operands = operands.map(|id| self.operand(id));
                     // Operands are read before the result is written.
                     self.release();
                     let result = self.take(*id);
-                    self.program.steps.push(Step::Compute { operation, result, operands: found });
+                    self.compute(instruction, Places { result, operands });
                 }
                 Action::Block(condition, expected, inside) => {
                     let condition = self.operand(*condition);
                     let at = self.program.steps.len();
                     self.program.steps.push(Step::Repeat(0));
+                    self.may_join = false;
                     self.write(inside);
+                    self.may_join = false;
                     let count = (self.program.steps.len() - at - 1) as u32;
                     self.program.steps[at] = Step::Skip { condition, expected: *expected, count };
                 }
                 Action::Loop(which, used, parts) => self.write_loop(*which, used, parts),
             }
         }
+    }
+
+    /// Adds an operation, to the last step if that does the same.
+    fn compute(&mut self, instruction: Instruction, places: Places) {
+        let first = self.program.places.len() as u32;
+        self.program.places.push(places);
+        if let Some(Step::Compute { instruction: known, count, .. }) = self.program.steps.last_mut()
+            && self.may_join
+            && *known == instruction
+        {
+            *count += 1;
+            return;
+        }
+        self.program.steps.push(Step::Compute { instruction, first, count: 1 });
+        self.may_join = true;
     }
 
     fn write_loop(&mut self, which: LoopId, used: &[u32], [test, body]: &[Vec<Action>; 2]) {
@@ -213,10 +235,13 @@ impl<'a> Allocator<'a> {
         self.program.steps.push(Step::Repeat(index as u32));
         self.program.repeats.push(Repeat { carried: Vec::new(), condition: 0, test: 0, body: 0 });
         let begin = self.program.steps.len();
+        self.may_join = false;
         self.write(test);
+        self.may_join = false;
         let condition = self.operand(self.graph.find_loop(which).condition);
         let middle = self.program.steps.len();
         self.write(body);
+        self.may_join = false;
         self.step();
         let next = carried.iter().map(|(_, [_, id])| self.operand(*id));
         let next: Vec<Operand> = next.collect();

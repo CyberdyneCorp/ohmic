@@ -8,6 +8,12 @@ use crate::numbers;
 /// From here on `limexp` grows in a straight line.
 pub(crate) const LARGEST_EXPONENT: f64 = 80.0;
 
+/// Many calculations of the same kind.
+pub(crate) trait Run {
+    /// Does all of them with a function of `N` operands.
+    fn each<const N: usize>(&mut self, function: impl Fn([f64; N]) -> f64);
+}
+
 /// Defines the operations once, for single numbers and for one number per device.
 macro_rules! operations {
     ($($(#[$doc:meta])* $name:ident($($argument:ident),+) = $value:expr;)*) => {
@@ -35,18 +41,11 @@ macro_rules! operations {
                 }
             }
 
-            /// Its results for `N` devices.
-            pub(crate) fn apply_to_all<const N: usize>(
-                self,
-                values: [&[f64; N]; 3],
-            ) -> [f64; N] {
+            /// Lets a run of operations calculate its results for all devices.
+            pub(crate) fn apply_to_all(self, run: &mut impl Run) {
                 match self {
                     $(Self::$name => {
-                        let [$($argument,)+ ..] = values;
-                        std::array::from_fn(|lane| {
-                            $(let $argument = $argument[lane];)+
-                            $value
-                        })
+                        run.each(|[$($argument),+]| $value);
                     })*
                 }
             }
@@ -181,6 +180,21 @@ impl Operation {
         ) && !self.is_truth()
     }
 
+    /// Whether a slope can be infinite where the result is a number.
+    pub(crate) const fn is_steep(self) -> bool {
+        matches!(
+            self,
+            Self::SquareRoot
+                | Self::Power
+                | Self::Angle
+                | Self::Hypotenuse
+                | Self::ArcSine
+                | Self::ArcCosine
+                | Self::AreaSine
+                | Self::AreaCosine
+        )
+    }
+
     /// Whether the result is 0 or 1.
     pub(crate) const fn is_truth(self) -> bool {
         matches!(
@@ -248,15 +262,7 @@ mod tests {
     }
 
     #[test]
-    fn many_devices_get_the_results_of_one() {
-        let [a, b, c] = [[0.0, 2.0], [f64::INFINITY, 3.0], [1.0, 5.0]];
-        for operation in [Operation::Scale, Operation::Select] {
-            let all = operation.apply_to_all([&a, &b, &c]);
-            for lane in 0..2 {
-                let one = operation.apply([a[lane], b[lane], c[lane]]);
-                assert_eq!(one.to_bits(), all[lane].to_bits());
-            }
-        }
+    fn a_scaled_zero_is_zero() {
         assert_eq!(Operation::Scale.apply([0.0, f64::INFINITY, 0.0]), 0.0);
         assert_eq!((Operation::Select.arity(), Operation::Negate.arity()), (3, 1));
     }

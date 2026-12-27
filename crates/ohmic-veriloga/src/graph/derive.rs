@@ -7,49 +7,81 @@ use std::f64::consts::LN_10;
 
 use super::{Graph, Id, LARGEST_EXPONENT, Node, Operation, Source};
 
+/// What a derivative is taken by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum By {
+    Axis(u32),
+    /// A value through which all others that matter depend on the axes.
+    Origin(Id),
+}
+
 impl Graph {
     /// The derivative of a value by an axis, while all other axes stay as they are.
+    ///
+    /// Where a value depends on several axes only by way of another one, its origin, it is
+    /// derived by that once, and the result serves all axes.
     pub(crate) fn derive(&mut self, id: Id, axis: u32) -> Id {
-        let mut waiting = vec![id];
-        while let Some(&next) = waiting.last() {
-            if self.slope(next, axis).is_some() {
+        let by = By::Axis(axis);
+        let mut waiting = vec![(id, by)];
+        while let Some(&(next, by)) = waiting.last() {
+            if self.slope(next, by).is_some() {
                 waiting.pop();
                 continue;
             }
             let before = waiting.len();
-            if let Node::Apply(_, operands) = self.node(next) {
-                let missing = operands.into_iter().filter(|id| self.slope(*id, axis).is_none());
-                waiting.extend(missing);
-            }
+            let needs: Vec<(Id, By)> = match (self.origin(next, by), self.node(next)) {
+                (Some(origin), _) => vec![(next, By::Origin(origin)), (origin, by)],
+                (None, Node::Apply(_, operands)) => operands.map(|id| (id, by)).to_vec(),
+                _ => Vec::new(),
+            };
+            waiting.extend(needs.into_iter().filter(|(id, by)| self.slope(*id, *by).is_none()));
             if waiting.len() == before {
                 waiting.pop();
-                let slope = self.rule(next, axis);
-                self.slopes.insert((next, axis), slope);
+                let slope = self.rule(next, by);
+                self.slopes.insert((next, by), slope);
             }
         }
-        self.slope(id, axis).unwrap_or(Id::ZERO)
+        self.slope(id, by).unwrap_or(Id::ZERO)
     }
 
     /// The derivative if it is known already.
-    fn slope(&self, id: Id, axis: u32) -> Option<Id> {
-        if !self.depends(id, axis) {
-            return Some(Id::ZERO);
-        }
-        match self.node(id) {
-            Node::Live(Source::Axis(own)) | Node::Limited(own, _) => {
-                Some(if own == axis { Id::ONE } else { Id::ZERO })
+    fn slope(&self, id: Id, by: By) -> Option<Id> {
+        let entry = &self.entries[id.index()];
+        match by {
+            By::Axis(axis) => {
+                if !self.depends(id, axis) {
+                    return Some(Id::ZERO);
+                }
+                if let Node::Live(Source::Axis(own)) | Node::Limited(own, _) = entry.node {
+                    return Some(if own == axis { Id::ONE } else { Id::ZERO });
+                }
             }
-            _ => self.slopes.get(&(id, axis)).copied(),
+            By::Origin(origin) if id == origin => return Some(Id::ONE),
+            By::Origin(_) if entry.axes == 0 => return Some(Id::ZERO),
+            By::Origin(_) => {}
         }
+        self.slopes.get(&(id, by)).copied()
     }
 
-    fn rule(&mut self, id: Id, axis: u32) -> Id {
-        match self.node(id) {
-            Node::Apply(operation, operands) => {
-                let slopes = operands.map(|id| self.slope(id, axis).unwrap_or(Id::ZERO));
+    /// The origin of a value, if deriving by way of it saves work.
+    fn origin(&self, id: Id, by: By) -> Option<Id> {
+        let entry = &self.entries[id.index()];
+        let is_shared = entry.axes.count_ones() > 1 && entry.course.length > 1;
+        (is_shared && matches!(by, By::Axis(_))).then_some(entry.course.origin)
+    }
+
+    fn rule(&mut self, id: Id, by: By) -> Id {
+        if let Some(origin) = self.origin(id, by) {
+            let slopes = [(origin, by), (id, By::Origin(origin))];
+            let [outer, inner] = slopes.map(|(id, by)| self.slope(id, by).unwrap_or(Id::ZERO));
+            return self.multiply(outer, inner);
+        }
+        match (self.node(id), by) {
+            (Node::Apply(operation, operands), _) => {
+                let slopes = operands.map(|id| self.slope(id, by).unwrap_or(Id::ZERO));
                 self.derive_operation(operation, id, operands, slopes)
             }
-            Node::Final(which, index) => self.derive_loop(which, index, axis),
+            (Node::Final(which, index), By::Axis(axis)) => self.derive_loop(which, index, axis),
             _ => Id::ZERO,
         }
     }
@@ -73,7 +105,7 @@ impl Graph {
             Operation::Divide => {
                 let shift = self.multiply(y, db);
                 let change = self.subtract(da, shift);
-                self.divide(change, b)
+                self.over(change, b)
             }
             Operation::Remainder => {
                 let ratio = self.divide(a, b);
@@ -126,7 +158,7 @@ impl Graph {
                 let slope = self.select(is_exact, y, Id::ZERO);
                 self.multiply(dx, slope)
             }
-            Operation::Logarithm => self.divide(dx, x),
+            Operation::Logarithm => self.over(dx, x),
             Operation::Logarithm10 => {
                 let factor = self.literal(LN_10);
                 let scaled = self.multiply(x, factor);
@@ -197,6 +229,13 @@ impl Graph {
             // The others jump from step to step and depend on no axis.
             _ => Id::ZERO,
         }
+    }
+
+    /// A slope over a value. The slopes by all axes share one division, which takes several
+    /// times as long as a product. If the inverse is infinite, a slope of zero stays zero.
+    fn over(&mut self, slope: Id, below: Id) -> Id {
+        let inverse = self.divide(Id::ONE, below);
+        self.multiply(slope, inverse)
     }
 
     /// `1 + x x` or `1 - x x`.
@@ -319,5 +358,57 @@ mod tests {
         let slope = graph.derive(power, 0);
         assert_eq!(at(&graph, slope, &[0.0]), 0.0);
         assert!((at(&graph, slope, &[4.0]) - 3.0).abs() < 1e-14);
+    }
+
+    /// A graph with the sum and the product of two axes.
+    fn two_axes() -> (Graph, [Id; 2], [Id; 2]) {
+        let mut graph = Graph::new(Vec::new());
+        let axes = [0, 1].map(|axis| graph.live(Source::Axis(axis)));
+        let both = [graph.add(axes[0], axes[1]), graph.multiply(axes[0], axes[1])];
+        (graph, axes, both)
+    }
+
+    #[test]
+    fn a_slope_from_a_side_not_taken_stays_hidden() {
+        let (mut graph, [a, b], _) = two_axes();
+        let root = graph.unary(Operation::SquareRoot, a);
+        let invalid = graph.add(root, b);
+        let is_valid = graph.binary(Operation::Less, Id::ZERO, a);
+        let five = graph.literal(5.0);
+        let choice = graph.select(is_valid, invalid, Id::ZERO);
+        let least = graph.binary(Operation::Minimum, choice, five);
+        for y in [choice, least] {
+            let y = graph.unary(Operation::Exponential, y);
+            for axis in [0, 1] {
+                let slope = graph.derive(y, axis);
+                assert_eq!(at(&graph, slope, &[-1.0, 2.0]), 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_slope_of_zero_stays_zero_after_a_steep_function() {
+        let (mut graph, _, [_, product]) = two_axes();
+        let root = graph.unary(Operation::SquareRoot, product);
+        let y = graph.multiply(root, product);
+        for axis in [0, 1] {
+            let slope = graph.derive(y, axis);
+            assert_eq!(at(&graph, slope, &[0.0, 0.0]), 0.0);
+            assert_eq!(at(&graph, slope, &[1.0, 1.0]), 1.5);
+        }
+    }
+
+    #[test]
+    fn axes_share_the_slope_of_what_they_have_in_common() {
+        let (mut graph, _, [sum, _]) = two_axes();
+        let mut y = sum;
+        for _ in 0..10 {
+            y = graph.unary(Operation::HyperbolicTangent, y);
+        }
+        let first = graph.derive(y, 0);
+        let count = graph.len();
+        let second = graph.derive(y, 1);
+        assert!(graph.len() <= count + 1, "{} more values", graph.len() - count);
+        assert_eq!(at(&graph, first, &[0.2, 0.3]), at(&graph, second, &[0.2, 0.3]));
     }
 }

@@ -6,7 +6,8 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use super::resolve;
+use super::instruction::{Folded, Instruction};
+use super::{arrange, resolve};
 use crate::graph::{Graph, Id, LoopId, Node, Operation};
 
 /// Blocks with less work than this are not worth a branch. An addition counts 1.
@@ -24,22 +25,30 @@ pub(super) enum Action {
     Loop(LoopId, Vec<u32>, [Vec<Action>; 2]),
 }
 
-/// Plans the calculation of some values.
-pub(super) fn plan(graph: &Graph, roots: &[Id]) -> Vec<Action> {
-    let mut planner = Planner { graph, needed: HashSet::new(), loops: HashMap::new() };
+/// Plans the calculation of some values. Also tells which are part of others.
+pub(super) fn plan(graph: &Graph, roots: &[Id]) -> (Vec<Action>, Folded) {
+    let folded = Folded::default();
+    let mut planner = Planner { graph, folded, needed: HashSet::new(), loops: HashMap::new() };
+    let uses = planner.find_needed(roots);
+    planner.folded = Folded::new(graph, &uses);
+    // With these values gone, their users need other ones.
+    planner.needed.clear();
+    planner.loops.clear();
     planner.find_needed(roots);
-    planner.region(None, roots, None, &HashSet::new())
+    let actions = planner.region(None, roots, None, &HashSet::new());
+    (actions, planner.folded)
 }
 
 /// Something in one region: a value, or a whole loop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Item {
+pub(super) enum Item {
     Value(Id),
     Loop(LoopId),
 }
 
-struct Planner<'a> {
-    graph: &'a Graph,
+pub(super) struct Planner<'a> {
+    pub(super) graph: &'a Graph,
+    folded: Folded,
     /// Live values that the results depend on.
     needed: HashSet<Id>,
     /// For each loop in use, needed values that it uses from outside or has inside.
@@ -48,9 +57,13 @@ struct Planner<'a> {
 
 impl Planner<'_> {
     /// All live values that a value needs, those of the last pass of a loop included.
-    fn operands(&self, id: Id) -> Vec<Id> {
+    pub(super) fn operands(&self, id: Id) -> Vec<Id> {
         let operands = match self.graph.node(id) {
-            Node::Apply(operation, operands) => operands[..operation.arity()].to_vec(),
+            Node::Apply(operation, operands) => {
+                let (instruction, operands) =
+                    self.folded.instruction(self.graph, operation, operands);
+                operands[..instruction.arity()].to_vec()
+            }
             Node::Carried(which, index) => {
                 self.graph.find_loop(which).carried[index as usize].to_vec()
             }
@@ -68,19 +81,24 @@ impl Planner<'_> {
             .collect()
     }
 
-    fn find_needed(&mut self, roots: &[Id]) {
+    /// Finds what the results depend on, and how often each value is used.
+    fn find_needed(&mut self, roots: &[Id]) -> HashMap<Id, usize> {
+        let mut uses: HashMap<Id, usize> = HashMap::new();
         let mut waiting: Vec<Id> = roots
             .iter()
             .map(|id| resolve(self.graph, *id))
             .filter(|id| self.graph.is_live(*id))
             .collect();
+        waiting.iter().for_each(|id| *uses.entry(*id).or_default() += 1);
         while let Some(id) = waiting.pop() {
             if self.needed.insert(id) {
                 let operands = self.operands(id);
+                operands.iter().for_each(|id| *uses.entry(*id).or_default() += 1);
                 self.note_loops(id, &operands);
                 waiting.extend(operands);
             }
         }
+        uses
     }
 
     /// Remembers for every loop around a value what the value uses.
@@ -113,6 +131,7 @@ impl Planner<'_> {
         let mut out = Vec::new();
         let all: Vec<usize> = (0..writer.items.list.len()).collect();
         writer.write(&all, 0, Allowed::All(&all), &mut out);
+        let out = arrange::arrange(self, out);
         if let Some(test) = test {
             test.extend(writer.items.list.iter().copied());
         }
@@ -410,7 +429,45 @@ impl Writer<'_> {
     }
 }
 
+/// What the arrangement of actions needs to know.
 impl Planner<'_> {
+    /// What an action does, if it calculates a single value.
+    pub(super) fn instruction(&self, action: &Action) -> Option<Instruction> {
+        let Action::Value(id) = action else { return None };
+        let Node::Apply(operation, operands) = self.graph.node(*id) else { return None };
+        Some(self.folded.instruction(self.graph, operation, operands).0)
+    }
+
+    /// Names everything that an action makes for others.
+    pub(super) fn made(&self, action: &Action, take: &mut dyn FnMut(Item)) {
+        match action {
+            Action::Value(id) => take(Item::Value(*id)),
+            Action::Block(_, _, inside) => inside.iter().for_each(|one| self.made(one, take)),
+            Action::Loop(which, ..) => take(Item::Loop(*which)),
+        }
+    }
+
+    /// Names everything that an action uses, also what it makes itself.
+    pub(super) fn used(&self, action: &Action, take: &mut dyn FnMut(Item)) {
+        let mut name = |id: Id| {
+            let id = resolve(self.graph, id);
+            match self.graph.node(id) {
+                Node::Final(which, _) => take(Item::Loop(which)),
+                _ => take(Item::Value(id)),
+            }
+        };
+        match action {
+            Action::Value(id) => self.operands(*id).into_iter().for_each(name),
+            Action::Block(condition, _, inside) => {
+                name(*condition);
+                inside.iter().for_each(|one| self.used(one, take));
+            }
+            Action::Loop(which, ..) => {
+                self.loops.get(which).into_iter().flatten().for_each(|id| name(*id));
+            }
+        }
+    }
+
     /// Whether a variable of a loop has any use.
     fn carries(&self, which: LoopId, index: u32) -> bool {
         let nodes = [Node::Carried(which, index), Node::Final(which, index)];

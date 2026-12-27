@@ -109,6 +109,15 @@ impl Graph {
             Some(-1.0) => return Some(self.negate(a)),
             _ => {}
         }
+        // Signs move outwards, where a sum can take them.
+        if let Some(a) = self.negated(a) {
+            let quotient = self.divide(a, b);
+            return Some(self.negate(quotient));
+        }
+        if let Some(b) = self.negated(b) {
+            let quotient = self.divide(a, b);
+            return Some(self.negate(quotient));
+        }
         // A division takes several times as long as a product, so that of a live
         // value by a fixed one is done beforehand.
         if self.is_live(a) && !self.is_live(b) {
@@ -127,6 +136,11 @@ impl Graph {
         let is_live = [condition, yes, no].iter().any(|id| self.is_live(*id));
         if is_live && let Some(is_true) = self.decide(condition) {
             return Some(if is_true { yes } else { no });
+        }
+        let signs = [yes, no].map(|id| if id == Id::ZERO { Some(id) } else { self.negated(id) });
+        if let [Some(yes), Some(no)] = signs {
+            let choice = self.select(condition, yes, no);
+            return Some(self.negate(choice));
         }
         match self.node(condition) {
             Node::Apply(Operation::Not, [condition, ..]) => Some(self.select(condition, no, yes)),

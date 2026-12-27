@@ -21,9 +21,10 @@ mod simplify;
 
 use std::collections::{HashMap, HashSet};
 
+use derive::By;
 pub(crate) use linear::Shape;
 pub(crate) use loops::{Loop, LoopId};
-pub(crate) use operation::{LARGEST_EXPONENT, Operation};
+pub(crate) use operation::{LARGEST_EXPONENT, Operation, Run};
 
 /// A value in a [`Graph`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -116,6 +117,21 @@ struct Entry {
     axes: Axes,
     /// The innermost loop that it changes in.
     region: Option<LoopId>,
+    course: Course,
+}
+
+/// How a value depends on the axes: only by way of one value before it, the origin.
+///
+/// The slope of the origin is multiplied by that of the way from it, so the way must not
+/// hide a slope that is no number. It ends at a choice with a side that depends on nothing,
+/// since the other side may be invalid when it is not taken. And it ends at a function
+/// that may be infinitely steep, where a slope of zero before it stays zero after it.
+#[derive(Clone, Copy, Debug)]
+struct Course {
+    /// The value itself, if two or more ways lead to it.
+    origin: Id,
+    /// How many operations there are from the origin to it.
+    length: u32,
 }
 
 /// A graph under construction.
@@ -126,7 +142,7 @@ pub(crate) struct Graph {
     guards: Vec<Guard>,
     /// Values with a guard, and whether that is about the number itself.
     guarded: HashSet<(Id, bool)>,
-    slopes: HashMap<(Id, u32), Id>,
+    slopes: HashMap<(Id, By), Id>,
     loops: Vec<Loop>,
     /// One more than the last axis in use.
     axes: u32,
@@ -229,9 +245,37 @@ impl Graph {
         let next = Id(self.entries.len() as u32);
         let id = *self.known.entry(node).or_insert(next);
         if id == next {
-            self.entries.push(Entry { node, number, axes, region });
+            let course = self.course(next, node, axes, region);
+            self.entries.push(Entry { node, number, axes, region, course });
         }
         id
+    }
+
+    fn course(&self, id: Id, node: Node, axes: Axes, region: Option<LoopId>) -> Course {
+        let own = Course { origin: id, length: 0 };
+        let Node::Apply(operation, operands) = node else { return own };
+        // What a value in a loop depends on is known only at the end of the loop.
+        if region.is_some() || axes == 0 || operation.is_steep() {
+            return own;
+        }
+        let sides = &operands[usize::from(operation == Operation::Select)..operation.arity()];
+        let is_moving = |id: &&Id| self.entries[id.index()].axes != 0;
+        let hides =
+            matches!(operation, Operation::Select | Operation::Minimum | Operation::Maximum);
+        if hides && !sides.iter().all(|id| is_moving(&id)) {
+            return own;
+        }
+        let courses = sides.iter().filter(is_moving).map(|id| self.entries[id.index()].course);
+        let joined = courses.reduce(|a, b| Course {
+            origin: if a.origin == b.origin { a.origin } else { id },
+            length: a.length.max(b.length),
+        });
+        match joined {
+            Some(Course { origin, length }) if origin != id => {
+                Course { origin, length: length + 1 }
+            }
+            _ => own,
+        }
     }
 
     /// An operation, as simple as possible.
