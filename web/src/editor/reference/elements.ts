@@ -44,7 +44,7 @@ const ROWS: Row[] = [
     "C${1} ${a} ${b} ${1n}",
     2,
     "c",
-    "ic tc1 tc2 temp dtemp m l w scale",
+    "ic q tc1 tc2 temp dtemp m l w scale",
   ],
   [
     "l",
@@ -54,7 +54,7 @@ const ROWS: Row[] = [
     "L${1} ${a} ${b} ${1u}",
     2,
     "l",
-    "ic tc1 tc2 temp dtemp m scale",
+    "ic flux tc1 tc2 temp dtemp m scale",
   ],
   [
     "k",
@@ -94,7 +94,7 @@ const ROWS: Row[] = [
     "E${1} ${out} 0 ${in} 0 ${10}",
     4,
     "",
-    "value",
+    "value gain",
   ],
   [
     "g",
@@ -104,7 +104,7 @@ const ROWS: Row[] = [
     "G${1} ${from} ${to} ${in} 0 ${1m}",
     4,
     "",
-    "value m",
+    "value gain m",
   ],
   [
     "f",
@@ -114,7 +114,7 @@ const ROWS: Row[] = [
     "F${1} ${from} ${to} ${V1} ${10}",
     2,
     "",
-    "m",
+    "gain m",
   ],
   [
     "h",
@@ -124,7 +124,7 @@ const ROWS: Row[] = [
     "H${1} ${out} 0 ${V1} ${1k}",
     2,
     "",
-    "",
+    "gain",
   ],
   [
     "b",
@@ -134,7 +134,7 @@ const ROWS: Row[] = [
     "B${1} ${out} 0 v={${v(in)*2}}",
     2,
     "gasfet",
-    "v i tc1 tc2 temp dtemp",
+    "v i tc1 tc2 temp dtemp m area",
   ],
   [
     "s",
@@ -160,11 +160,11 @@ const ROWS: Row[] = [
     "d",
     "Diode",
     "D1 anode cathode model [area]",
-    "A junction diode.",
+    "A junction diode. w and l count with a model of level 3 only, where they give area and pj.",
     "D${1} ${anode} ${cathode} ${model}",
     2,
     "d",
-    "area pj m ic temp dtemp",
+    "area pj w l m ic temp dtemp",
   ],
   [
     "q",
@@ -194,17 +194,19 @@ const ROWS: Row[] = [
     "Z${1} ${d} ${g} ${s} ${model}",
     3,
     "nmf pmf nigbt",
-    "area m ic icvds icvgs",
+    "area m ic icvds icvgs wb agd kp tau temp dtemp",
   ],
   [
     "m",
     "MOSFET",
     "M1 d g s b model w= l= [ad= as= pd= ps= m=]",
-    "Of type nmos or pmos: levels 1 to 3, 6 and 9, or BSIM3 and BSIM4. A model of type vdmos has no node b.",
+    "Of type nmos or pmos: levels 1 to 3, 6 and 9, or BSIM3 and BSIM4. A model of type vdmos has no node b. The parameters from delvto on belong to BSIM3 and BSIM4, and nqsmod and geo to BSIM3 only.",
     "M${1} ${d} ${g} ${s} ${b} ${model} w=${10u} l=${1u}",
     4,
     "nmos pmos",
-    "w l ad as pd ps nrd nrs m ic temp dtemp",
+    "w l ad as pd ps nrd nrs m ic icvds icvgs icvbs temp dtemp delvto mulu0 acnqsmod nqsmod geo " +
+      "nf min sa sb sd sca scb scc sc rbdb rbsb rbpb rbps rbpd xgw ngcon trnqsmod rbodymod rgatemod geomod rgeomod " +
+      "delvt0 wnflag mult_i mult_q mult_fn",
   ],
   [
     "t",
@@ -224,7 +226,7 @@ const ROWS: Row[] = [
     "O${1} ${a} 0 ${b} 0 ${model}",
     4,
     "ltra doutput",
-    "ic",
+    "ic dgtlnet",
   ],
   [
     "y",
@@ -254,7 +256,7 @@ const ROWS: Row[] = [
     "N${1} ${node} 0 ${vdd} ${model} dgtlnet=${digital} ${io}",
     3,
     "dinput",
-    "",
+    "dgtlnet is",
   ],
   [
     "u",
@@ -264,7 +266,7 @@ const ROWS: Row[] = [
     "U${1} ${a} ${b} 0 ${model} l=${1m}",
     3,
     "urc ugate utgate ueff ugff udly urom uram urwm upld uadc udac ubtg uio",
-    "l n",
+    "l n mntymxdly io_level data file",
   ],
   [
     "x",

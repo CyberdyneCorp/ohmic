@@ -50,7 +50,8 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 
 - Highlighting, completion and hover help are functions of the text alone. What is an error is decided by
   the simulator. When a statement, parameter or function is added in Rust, add it to `editor/reference`: the reference pages of
-  the documentation are made from it too.
+  the documentation are made from it too. `npm run test:wasm` gives every parameter there to the simulator, which must take it without a
+  message, and tries all short texts of the Rust sources on every element to find parameters that the reference lacks.
 - The examples come from `examples/` of the repository. A new deck needs its sentence in
   `src/examples/catalogue.ts`; a test fails without it.
 - The last 12 netlists stay in the local storage of the browser, under `ohmic.drafts`.
@@ -156,7 +157,8 @@ circuit and the results.
 - `#/simulator` opens the simulator, which loads only then. `?example=amplifiers/cascode` opens a netlist of
   `examples`, and `?circuit=...` one that the link itself holds: JSON,
   deflated, in base64url, at most 8,000 letters and 1 MB unpacked. `link.ts` checks every field. A small circuit
-  runs by itself for at most 10 seconds, a large one waits for Run.
+  runs by itself for at most 10 seconds, a large one waits for Run. A page of the documentation leaves a longer one in the
+  local storage, under `ohmic.handed-over`, and opens `?handed-over=`.
 - Every live example shows a recorded result first and says so. Those of the browser are made by
   `npm run fixtures`, those of the command line by `npm run record`; `npm run test:wasm` compares both with the
   simulator, except the drawing of the terminal interface and the answers of the server.

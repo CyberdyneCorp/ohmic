@@ -170,6 +170,15 @@ export function stepsTo({ polar, u, v }: Lattice, place: Point): { i: number; j:
   return { i: (magnitude - u.first) / u.step, j: (angleFrom(v, degrees) - v.first) / v.step };
 }
 
+/** Whether any four neighbours of the grid all have a point. Lines need them around. */
+export function hasCell({ points, u, v, closed }: Lattice): boolean {
+  const has = (i: number, j: number) => i < u.count && (closed || j < v.count) && points[i * v.count + (j % v.count)]! >= 0;
+  return points.some((_, at) => {
+    const [i, j] = [Math.floor(at / v.count), at % v.count];
+    return has(i, j) && has(i, j + 1) && has(i + 1, j) && has(i + 1, j + 1);
+  });
+}
+
 /** Places on the chart where the grid has no point. */
 export function emptyPlaces(lattice: Lattice): Point[] {
   const { points, v } = lattice;

@@ -66,7 +66,8 @@ note says so.
 | Smith chart | [Contours of a load-pull](#contours-of-a-load-pull), and the reflections `s_1_1`, `s_2_2`, ... of `.sp` over frequency |
 | Curves | Swept values, and the columns of `.loadpull` by the number of the point |
 
-The values of `.op` are under **Results**. Pictures are saved as PNG and data as CSV.
+Digital signals stand below each other at the top of the time view. Voltages and currents on the same screen get the room below them,
+until you turn their knobs. The values of `.op` are under **Results**. Pictures are saved as PNG and data as CSV.
 
 ### Contours of a load-pull
 
@@ -81,10 +82,12 @@ The results of [`.loadpull`](analyses.md#load-pull) open as a Smith chart around
   drag it on the chart, or turn **Magnitude** and **Angle** with the arrow keys.
 - Between four neighbouring points of the grid the values follow a smooth surface through them, powers and gains in
   watts and not in decibels. It never goes beyond the highest and the lowest solved point, so at a sharp optimum between points it reads less than the table.
-- A point without a solution is a cross, and the cells around it stay empty. Whole lines without a solution at the end of the grid only
+- A point without a solution is a cross, and the cells around it stay empty. If no whole cell is left, there are no lines, and the text below says so. Whole lines without a solution at the end of the grid only
   make it smaller; the text below still counts their points.
 - Places between the grid and the rim stay empty too: a rectangular grid ends there in steps, a polar one up to magnitude 1 does not.
-  A grid with a single magnitude or angle has points but no lines.
+- There are no lines, and no values between the points, where all points lie on one circle or on two straight lines: a single ring, or
+  only four angles in steps of 90 degrees, also with a point in the middle. Surfaces of many shapes go through such points, and the text below
+  says so. Three values in each direction of a rectangle are enough, or five angles with two magnitudes, one of which can be 0.
 - With `.step`, the contours are those of the measured step. Small symbols show how the best places of the other steps move, and all
   steps have the same levels.
 - PNG saves the chart, and CSV the solved points of the steps on the screen.
@@ -95,7 +98,8 @@ the last frequency, and the pointer names the frequency of the nearest point.
 ## Learning and looking up
 
 The [documentation](../index.md) is part of the page. Its netlists have a button **Run** that shows the result below them, and
-one that opens them here. In the netlist editor, **Read more** beside a word leads to its page.
+one that opens them here, also after you changed them. A changed netlist that is too long for an address goes through the storage of
+the browser instead; if that is full or forbidden, the page says so. In the netlist editor, **Read more** beside a word leads to its page.
 
 ## Links and storage
 

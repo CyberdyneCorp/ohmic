@@ -20,8 +20,12 @@ const BETWEEN = 20;
 export interface Legend {
   /** One place for each entry. */
   places: { x: number; y: number }[];
+  width: number;
   height: number;
 }
+
+/** From the start of an entry to its text, with the coloured square between them. */
+export const LEGEND_INDENT = 16;
 
 /** Puts entries behind each other and starts a new line when one is full. */
 export function legendLayout(plot: Plot, width: number): Legend {
@@ -30,13 +34,24 @@ export function legendLayout(plot: Plot, width: number): Legend {
   const places = plot.legend.map(({ text, name }) => {
     // Room for values in place of the usual text, so that nothing moves then.
     const length = Math.max(text.length, name.length + values);
-    const size = (length + 1) * CHARACTER + 16;
+    const size = (length + 1) * CHARACTER + LEGEND_INDENT;
     if (x > 0 && x + size > width) [x, y] = [0, y + LINE];
     const place = { x, y };
     x += size;
     return place;
   });
-  return { places, height: places.length > 0 ? y + LINE : 0 };
+  return { places, width, height: places.length > 0 ? y + LINE : 0 };
+}
+
+/** Fits an entry that starts with its name into a width: the middle of the name goes first, not the values. */
+export function fitted(text: string, name: string, width: number): string {
+  const room = Math.floor(width / CHARACTER);
+  if (text.length <= room) return text;
+  const values = text.slice(name.length);
+  const kept = room - values.length - 1;
+  if (kept < 4) return `${text.slice(0, Math.max(0, room - 1))}…`;
+  const end = Math.floor(kept / 2);
+  return `${name.slice(0, kept - end)}…${name.slice(name.length - end)}${values}`;
 }
 
 export interface Layout {

@@ -87,36 +87,50 @@ function rangeOf(source: Source, curves: readonly Curve[]): Range | null {
   return Number.isFinite(low) && Number.isFinite(high) ? [low, high] : null;
 }
 
-/** A round scale that shows all of a range, with zero on a line if it fits. */
-export function gainFor([low, high]: Range): Gain {
+/**
+ * A round scale that shows all of a range, with zero on a line if it fits.
+ * `top` is where the room for it ends, in divisions above the middle.
+ */
+export function gainFor([low, high]: Range, top = ROWS / 2): Gain {
   const size = Math.max(Math.abs(low), Math.abs(high));
   const flat = high - low <= 1e-9 * size;
-  let perDivision = flat ? roundUp(size / 3 || 1) : roundUp((high - low) / (ROWS - 1));
+  // Beside other signals a constant needs its place between zero and itself.
+  if (flat && size > 0 && top < ROWS / 2) return gainFor([Math.min(low, 0), Math.max(high, 0)], top);
+  const [rows, center] = [top + ROWS / 2, (top - ROWS / 2) / 2];
+  let perDivision = flat ? roundUp(size / 3 || 1) : roundUp((high - low) / (rows - 1));
   for (;;) {
     const middle = (low + high) / 2 / perDivision;
     // Zero on a line when it is on the screen, else the middle in the middle.
-    const position = -Math.round(middle * 2) / 2 || 0;
-    const fits = (value: number) => Math.abs(value / perDivision + position) <= ROWS / 2 - 0.2;
+    const position = -Math.round((middle - center) * 2) / 2 || 0;
+    const fits = (value: number) => Math.abs(value / perDivision + position - center) <= rows / 2 - 0.2;
     if (flat || (fits(low) && fits(high))) {
-      const zero = flat && Math.abs(size / perDivision) <= 3 ? 0 : position;
+      const zero = flat && size > 0 && Math.abs(size / perDivision) <= 3 ? 0 : position;
       return { automatic: true, perDivision, position: zero };
     }
     perDivision = nextStep(perDivision, 1);
   }
 }
 
+/** From one lane to the next, in heights of a level. */
+const PITCH = 1.25;
+
+/** The scale of `count` digital signals in the upper `rows` divisions. */
+const laneScale = (count: number, rows: number): number =>
+  [0.5, 1].find((perDivision) => (count * PITCH) / perDivision <= rows) ?? 2;
+
 /** The scale of one of `count` digital signals, which lie below each other from the top. */
-export function laneFor(index: number, count: number): Gain {
-  const perDivision = count <= ROWS / 2.5 ? 0.5 : 1;
-  const pitch = Math.min(ROWS / count, 1.25 / perDivision);
+function laneFor(index: number, count: number, rows: number): Gain {
+  const perDivision = laneScale(count, rows);
   // Zero is at the bottom of the lane. A quarter of a division stays free at the top.
-  return { automatic: true, perDivision, position: ROWS / 2 - 0.2 - 1 / perDivision - index * pitch };
+  const position = ROWS / 2 - 0.2 - (1 + index * PITCH) / perDivision;
+  return { automatic: true, perDivision, position };
 }
 
 /**
  * Scales for the channels that follow their signals. Channels with the same
  * unit share one, so that they can be compared, unless one would become tiny.
- * Digital signals would hide each other, so each has a lane of its own.
+ * Digital signals would hide each other, so each has a lane of its own, in the
+ * upper half where there are other signals, which then stay below the lanes.
  */
 export function withAutomaticGains(channels: Channel[], { signals, curves }: Table): Channel[] {
   const ranges = new Map(channels.map(({ id, source }) => [id, rangeOf(source, curves)]));
@@ -124,16 +138,19 @@ export function withAutomaticGains(channels: Channel[], { signals, curves }: Tab
   const isLevel = ({ source }: Channel) =>
     source.kind === "signal" && signals.find(({ name }) => name === source.name)?.quantity === "logic";
   const lanes = channels.filter((channel) => channel.on && channel.gain.automatic && isLevel(channel));
+  const isAlone = channels.every((channel) => !channel.on || isLevel(channel));
+  const rows = isAlone ? ROWS : ROWS / 2;
+  const top = ROWS / 2 - (lanes.length * PITCH) / laneScale(lanes.length, rows);
   return channels.map((channel) => {
     const lane = lanes.indexOf(channel);
-    if (lane >= 0) return { ...channel, gain: laneFor(lane, lanes.length) };
+    if (lane >= 0) return { ...channel, gain: laneFor(lane, lanes.length, rows) };
     const own = ranges.get(channel.id);
     if (!channel.gain.automatic || !own) return channel;
     const shared = channels
       .filter((other) => other.on && other.gain.automatic && unit(other) === unit(channel))
       .flatMap((other) => ranges.get(other.id) ?? [])
       .concat(own);
-    const [single, common] = [gainFor(own), gainFor([Math.min(...shared), Math.max(...shared)])];
+    const [single, common] = [gainFor(own, top), gainFor([Math.min(...shared), Math.max(...shared)], top)];
     const tiny = common.perDivision > 8 * single.perDivision;
     return { ...channel, gain: tiny ? single : common };
   });
