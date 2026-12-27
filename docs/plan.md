@@ -159,7 +159,7 @@ meeting of events and time steps. The steps, each useful on its own:
    generated parts and memories ([guide](guide/verilog.md), [design](../crates/ohmic-verilog/DESIGN.md)).
 2. Events and waveforms in analog blocks: `cross`, `above`, `timer`, `transition`, `slew`, `absdelay` and `last_crossing`. Done
    ([guide](guide/verilog-a.md#events-and-waveforms), [design](../crates/ohmic-veriloga/DESIGN.md#memory-and-events)). Open:
-   `absdelta`, `ac_stim`, the `zi_` filters, and models that keep values in `.pss`, `.hb`, `.pnoise` and `.sens`.
+   `absdelta`, `final_step`, `ac_stim`, the `zi_` filters, and models that keep values in `.pss`, `.hb`, `.pnoise` and `.sens`.
 3. Modules with analog and digital parts, disciplines, and connect modules that are inserted where the two meet.
 4. Real numbers on nets: `wreal`, then the real nettypes of SystemVerilog.
 5. VCD files, and buses in the scope and the terminal interface.

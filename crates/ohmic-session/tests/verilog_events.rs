@@ -407,6 +407,26 @@ fn last_crossing_is_interpolated() {
     assert_near(last(&table, "v(b)"), 17e-3 / 12.0, 1e-8);
 }
 
+/// The example in section 4.5.10 of the manual. The event reads `latest` before the text
+/// sets it, and so gets the crossing before this one.
+#[test]
+fn an_event_reads_what_the_last_point_has_set() {
+    let deck = "V1 a 0 sin(0 1 1 0.25)\nN1 a b own\nR1 b 0 1k\n.tran 0.01 5";
+    let meter = "@(cross(V(a), +1)) previous = latest;\nlatest = last_crossing(V(a), +1);\n\
+                 V(b) <+ latest - previous;";
+    for first in ["", "@(initial_step) latest = 0;", "@(initial_step) previous = 0;"] {
+        let own = module("real latest, previous;", &format!("{first}\n{meter}"));
+        assert_eq!(problems(&own), [""; 0]);
+        assert_near(last(&table(&own, deck), "v(b)"), 1.0, 1e-9);
+    }
+    // Only an event that is there makes the model remember.
+    let own = module(
+        "parameter integer k = 0; real x, y;",
+        "if (k) @(cross(V(a))) y = x;\nx = V(a);\nV(b) <+ x;",
+    );
+    assert_eq!(last(&table(&own, "V1 a 0 1\nN1 a b own\n.sens v(b)"), "v1"), 1.0);
+}
+
 #[test]
 fn small_signals_pass_as_the_manual_says() {
     let own = module(
@@ -421,6 +441,19 @@ fn small_signals_pass_as_the_manual_says() {
         assert_near(value[0], 6.0 + angle.cos(), 1e-9);
         assert_near(value[1], angle.sin(), 1e-9);
     }
+}
+
+#[test]
+fn a_delay_has_a_gain_and_a_distortion_but_no_poles() {
+    let own = module("", "V(b) <+ absdelay(V(a) * V(a), 1u);");
+    let deck = |line: &str| format!("V1 a 0 dc 1 distof1 1\nN1 a b own\nR1 b 0 1k\n{line}");
+    let gain = table(&own, &deck(".tf v(b) v1"));
+    assert_near(last(&gain, "transfer_function"), 2.0, 1e-9);
+    // Half the square at twice 125 kHz, a quarter of a period late.
+    let second = table(&own, &deck(".disto lin 1 125k 125k"));
+    assert_all(column(&second, "v(b)"), &[0.0, -0.5], 1e-9);
+    let found = failure(&own, &deck(".pz a 0 b 0 vol pz"));
+    assert!(found.contains("n1") && found.contains("a delay"), "{found}");
 }
 
 #[test]

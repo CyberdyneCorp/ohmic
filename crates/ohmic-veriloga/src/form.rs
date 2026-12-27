@@ -266,6 +266,8 @@ pub struct Variable {
     pub initial: Vec<ExprId>,
     /// The user can read it: a variable of the module with a description or unit.
     pub is_output: bool,
+    /// An event reads it before the text sets it, and gets the value of the last point.
+    pub is_recalled: bool,
     /// What it means.
     pub description: String,
     /// Its unit.

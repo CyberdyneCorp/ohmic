@@ -124,7 +124,8 @@ a list of registers, which saves most of the time for choosing what to do. A pro
 part of that sum. There are separate programs for time steps, points at rest, noise, output variables and messages.
 All are plain data without pointers, so that machine code or a shader could be made of them.
 
-**No memory by default.** Variables that no event sets and that are read before they are set have their initial value in each evaluation.
+**No memory by default.** Variables that are read before they are set have their initial value in each evaluation, unless an event sets them or
+is what reads them. The manual needs the second case for its example of `last_crossing`.
 The checker warns if such a variable is set later in the text, and that `final_step` never comes. The body of an `initial_step` that
 follows from parameters belongs to the fixed values, but its messages come only at the first point. One that reads the solution or the time is
 an event like the others.

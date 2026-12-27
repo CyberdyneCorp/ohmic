@@ -133,8 +133,9 @@ V(out) <+ transition(up, 0, 10n);
 
 - **Accuracy.** A time step ends on the crossing or just after it, at most `time_tol` late and with `x` at most `expr_tol` from zero.
   Without tolerances the time is right within a millionth of the longest time step. A looser `time_tol` saves steps.
-- **What is kept.** A variable that some event sets keeps its value from point to point. Only finished points change it: a time step
-  that is taken back, or an iteration, leaves no trace. All other variables begin anew in each evaluation.
+- **What is kept.** A variable that some event sets keeps its value from point to point, and so does one that an event reads before the text
+  sets it: the event then gets the value of the point before. Only finished points change it: a time step that is taken back, or an
+  iteration, leaves no trace. All other variables begin anew in each evaluation. Texts are not kept: an event cannot set them.
 - **When it shows.** The point of the event itself still has the values from before; the next one, at most a tenth of a usual time step later, has
   the new ones. In an operating point the new values count at once. `$strobe` inside the event writes the new ones.
 - **Events that cause others.** If a variable jumps at an event and moves the `x` of another one past zero, that happens at the same time, wherever it
@@ -163,6 +164,9 @@ Without times, `transition` changes within the next, very short time step. An `x
 | `.tran` | all | all | all |
 | `.ac`, `.noise` | keep what the operating point gave | gain 1 | `exp(-jωT)` |
 | `.sens` | error if values are kept | as in `.op` or `.ac` | as in `.op` or `.ac` |
+| `.tf` | keep what the operating point gave | gain 1 | gain 1 |
+| `.disto`, `.sp` | keep what the operating point gave | gain 1 | `exp(-jωT)` |
+| `.pz` | keep what the operating point gave | gain 1 | error |
 | `.hb` | error | error | with a fixed delay |
 | `.pss`, `.pnoise` | error | error | error |
 
@@ -175,8 +179,8 @@ as much as its `maxdelay` allows.
 
 ## What to know
 
-- **Memory only through events.** A variable that no [event](#events-and-waveforms) sets does not keep its value from one evaluation
-  to the next. A model that counts in such a variable gets a warning. If it is set on one side of an `if` only, it has its initial value on
+- **Memory only through events.** A variable that no [event](#events-and-waveforms) sets or needs does not keep its value from one
+  evaluation to the next. A model that counts in such a variable gets a warning. If it is set on one side of an `if` only, it has its initial value on
   the other side, without a warning. Other state belongs into `ddt` and `idt`.
 - **Quantities such as `@n1[x]`** do not exist for variables that depend on kept values. Contribute them to a node to see them.
 - **The search begins at 0 V.** A model without a finite value there, such as `ln(V(a))`, ends the analysis, and `.nodeset`

@@ -209,6 +209,7 @@ impl Tracer<'_> {
             return self.set_up(begins, body, &changed, place);
         }
         self.keep(&changed);
+        self.keep(&self.recalled_variables());
         if begins != Id::ZERO {
             let first = self.first();
             let begins = self.graph().binary(Operation::And, first, begins);
@@ -257,6 +258,13 @@ impl Tracer<'_> {
                 self.out.wants_memory = true;
             }
         }
+    }
+
+    /// Those that an event reads before the text sets them.
+    fn recalled_variables(&self) -> BTreeSet<VariableId> {
+        let variables = self.module.variables.iter().enumerate();
+        let recalled = variables.filter(|(_, variable)| variable.is_recalled);
+        recalled.map(|(index, _)| VariableId::new(index)).collect()
     }
 
     pub(super) fn cells_of_variable(&self, variable: VariableId) -> std::ops::Range<usize> {
