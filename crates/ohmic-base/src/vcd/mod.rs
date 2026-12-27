@@ -77,8 +77,6 @@ pub enum Kind {
     Wire,
     /// Bits that procedures assign.
     Reg,
-    /// A whole number of 32 bits.
-    Integer,
     /// A real number.
     Real,
 }
@@ -88,7 +86,6 @@ impl Kind {
         match self {
             Self::Wire => "wire",
             Self::Reg => "reg",
-            Self::Integer => "integer",
             Self::Real => "real",
         }
     }
