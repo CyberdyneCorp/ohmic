@@ -75,6 +75,7 @@ impl Module {
     fn remark(&self, notice: Notice) -> Remark {
         let kind = match notice {
             Notice::Text(text) => RemarkKind::Text(text),
+            Notice::Warning(text) => RemarkKind::Warning(text),
             Notice::File(file) => {
                 let FileText { name, is_first, text } = file;
                 RemarkKind::File { name, is_first, text }

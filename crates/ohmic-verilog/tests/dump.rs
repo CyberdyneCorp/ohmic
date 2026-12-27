@@ -27,7 +27,7 @@ fn run(text: &str) -> (Vec<FileText>, String) {
     loop {
         for notice in machine.take_notices() {
             match notice {
-                Notice::Text(line) => out += &(line + "\n"),
+                Notice::Text(line) | Notice::Warning(line) => out += &(line + "\n"),
                 Notice::File(file) => files.push(file),
                 Notice::Finish => is_over = true,
                 Notice::Fault(message, _) => panic!("{message}"),
@@ -119,7 +119,7 @@ fn wrong_arguments_are_errors() {
         ("$dumpvars(0, nothing)", "nothing"),
         ("$dumpon(1)", "$dumpon"),
         ("$dumplimit", "$dumplimit"),
-        ("$dumpports(a)", "$dumpports"),
+        ("$dumpports(a)", "`$dumpports` is not supported"),
     ] {
         let text = format!("module top; reg a; initial {task}; endmodule");
         let library = Library::parse("top.v", &text, &NoFiles, &Options::default()).unwrap();

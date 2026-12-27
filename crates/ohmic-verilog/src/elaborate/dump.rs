@@ -56,7 +56,10 @@ impl Elaborator<'_> {
             ("$dumpall", []) => DumpTask::All,
             // Everything is passed on at the end of its time anyway.
             ("$dumpflush", []) => DumpTask::Flush,
-            _ => return wrong("has no arguments"),
+            ("$dumpon" | "$dumpoff" | "$dumpall" | "$dumpflush", _) => {
+                return wrong("has no arguments");
+            }
+            (name, _) => return Err(Problem::unsupported(word.place, format!("`{name}`")).into()),
         };
         Ok(task)
     }

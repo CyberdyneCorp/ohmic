@@ -111,6 +111,7 @@ fn a_second_analysis_begins_the_file_of_a_module_anew() {
     let module = "`timescale 1ns/1ps\nmodule count(input c, output reg [3:0] q);\n\
                   initial begin q = 0; $dumpfile(\"own.vcd\"); $dumpvars; end\n\
                   always @(posedge c) q <= q + 1;\nendmodule\n";
+    let late = module.replace("$dumpvars;", "$dumpvars; #30 $dumpvars;");
     let deck = "Twice\n.hdl own.v\nVc c 0 pulse(0 5 5n 1n 1n 9n 20n)\n\
                 N1 c [q3 q2 q1 q0] count\n.tran 1n 20u\n.tran 1n 200n\n.end\n";
     let (code, messages, _) = ohmic("vcd_twice", module, deck, &["-o", "x.csv"]);
@@ -120,6 +121,10 @@ fn a_second_analysis_begins_the_file_of_a_module_anew() {
     let found = values(&text, "count.q");
     assert_eq!(found.len(), 11, "{text}");
     assert!(found.last().unwrap().0 < 200e-9);
+    // The file already has its names. This is a warning, not a text of the module.
+    let (code, messages, _) = ohmic("vcd_late", &late, deck, &["-o", "x.csv", "--strict"]);
+    assert_ne!(code, 0, "{messages}");
+    assert!(messages.contains("warning: ") && messages.contains("at a later time"), "{messages}");
 }
 
 #[test]

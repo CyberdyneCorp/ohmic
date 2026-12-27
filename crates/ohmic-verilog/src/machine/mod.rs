@@ -58,6 +58,8 @@ pub struct Output {
 pub enum Notice {
     /// A line of `$display` and its relatives.
     Text(String),
+    /// A task that has no effect.
+    Warning(String),
     /// The next part of the file of `$dumpfile`.
     File(FileText),
     /// `$finish` or `$stop`

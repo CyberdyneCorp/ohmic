@@ -41,7 +41,7 @@ fn run_with(text: &str, limits: Limits, files: &dyn SourceFiles) -> Result<Strin
     for _ in 0..1000 {
         for notice in machine.take_notices() {
             match notice {
-                Notice::Text(text) => out.push_str(&(text + ";")),
+                Notice::Text(text) | Notice::Warning(text) => out.push_str(&(text + ";")),
                 Notice::File(file) => out.push_str(&file.text),
                 Notice::Finish => return Ok(out),
                 Notice::Fault(message, place) => {

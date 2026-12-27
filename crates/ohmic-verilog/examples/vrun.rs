@@ -48,6 +48,7 @@ fn run(path: &str, module: Option<&str>) -> Result<(), String> {
         for notice in machine.take_notices() {
             match notice {
                 Notice::Text(text) => println!("{text}"),
+                Notice::Warning(text) => eprintln!("{text}"),
                 Notice::File(FileText { name, is_first, text }) => {
                     let mut options = std::fs::OpenOptions::new();
                     options.create(true).write(true).truncate(is_first).append(!is_first);

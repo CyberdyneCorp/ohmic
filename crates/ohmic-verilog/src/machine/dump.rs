@@ -92,7 +92,7 @@ impl Dumper {
 
     /// Writes what has changed at a point of time that ends.
     pub(super) fn end_instant(&mut self, design: &Design, store: &Store, now: u64) -> Vec<Notice> {
-        let remarks = std::mem::take(&mut self.remarks).into_iter().map(Notice::Text);
+        let remarks = std::mem::take(&mut self.remarks).into_iter().map(Notice::Warning);
         let mut notices: Vec<Notice> = remarks.collect();
         if self.control.chosen.is_empty() {
             return notices;
