@@ -41,6 +41,7 @@ module top;
         $display("%.6f %.6f %.6f", $sqrt(2.0), $pow(2.0, 0.5), 2.0 ** 0.5);
         $display("%.6f %.6f %.6f", $ln(10), $exp(1), $atan2(1.0, -1.0));
         $display("%0d %5.2f|%-8.3e|%0t", 3.7, 3.14159, 12345.678, $realtime);
+        $display("%g %g %g", $itor(2.5), $itor(-1.25), $itor(b) / 2);
         repeat (3) begin #0.25 a = a + 0.5; list[r] = a; end
         r = 200; a = r; #1 s = 1e4; b = s * 1.5; $display("%g %g", a, b);
     end

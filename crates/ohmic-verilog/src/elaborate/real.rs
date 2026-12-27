@@ -265,6 +265,11 @@ impl Elaborator<'_> {
                 let ticks = 10_f64.powi(-self.exponent);
                 self.calculated(RealOp::Time(ticks), &[], place)
             }
+            // Its argument is an integer, and a real number is rounded to one.
+            ("$itor", [value]) if self.size(scope, value)?.is_real => {
+                let value = self.whole(scope, value, INTEGER, false)?;
+                self.calculated(RealOp::OfBits(true), &[value], place)
+            }
             ("$itor", [value]) => self.real(scope, value),
             ("$bitstoreal", [value]) => {
                 let id = self.alone(scope, value)?;
