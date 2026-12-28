@@ -501,6 +501,31 @@ impl Newton {
         Ok(Worst { ratio, ..worst })
     }
 
+    /// Whether what [`Self::residual_at`] has found is at most `share` of the tolerance in
+    /// every row, apart from rounding errors.
+    ///
+    /// Those of the largest current reach every node: an open wire beside others that
+    /// carry milliamperes has 1e-18 A, though nothing in its own equation is as large.
+    pub(crate) fn is_at_rest(&self, circuit: &Circuit, share: f64) -> bool {
+        let unknowns = &circuit.topology.unknowns;
+        let rows = || unknowns.iter().map(|info| info.kind).zip(&self.scale).zip(&self.residual);
+        let largest = |of: UnknownKind| {
+            rows()
+                .filter(|((kind, _), _)| *kind == of)
+                .fold(0.0, |most, ((_, scale), _)| scale.max(most))
+        };
+        let options = &circuit.options;
+        let limits = [
+            (UnknownKind::Voltage, options.abstol, largest(UnknownKind::Voltage)),
+            (UnknownKind::Current, options.vntol, largest(UnknownKind::Current)),
+        ];
+        rows().skip(1).all(|((kind, scale), residual)| {
+            limits.iter().filter(|(of, ..)| *of == kind).all(|(_, floor, largest)| {
+                residual.abs() <= share * (options.reltol * scale + floor) + ROUNDING * largest
+            })
+        })
+    }
+
     /// Evaluates the devices and builds the residual, its scale and the matrix.
     fn linearise(
         &mut self,
