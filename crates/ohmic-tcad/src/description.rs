@@ -265,6 +265,10 @@ fn read_effects(cards: &mut Sorted) -> Result<Effects, Problem> {
         }
         Ok(Vec::new())
     })?;
+    if effects.lifetime_by_doping && !effects.traps {
+        let message = "`conctau` has no effect without `srh`".to_owned();
+        cards.remarks.push(Problem { card: None, message });
+    }
     Ok(effects)
 }
 
@@ -388,5 +392,7 @@ mod tests {
         assert_eq!(remarks[0].card, Some(7));
         assert!(messages[1].contains("`statistics` of the card `output`"));
         assert_eq!(remarks[3].card, Some(6));
+        let (_, remarks) = with(&["models conctau auger"]).unwrap();
+        assert_eq!(remarks[0].message, "`conctau` has no effect without `srh`");
     }
 }

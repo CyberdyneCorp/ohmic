@@ -160,7 +160,7 @@ const ROWS: Row[] = [
     "d",
     "Diode",
     "D1 anode cathode model [area]",
-    "A junction diode. w and l count with a model of level 3 only, where they give area and pj.",
+    "A junction diode. w and l count with a model of level 3 only, where they give area and pj. With a model of type numd it is simulated from its doping, and takes area, m, temp and dtemp.",
     "D${1} ${anode} ${cathode} ${model}",
     2,
     "d",

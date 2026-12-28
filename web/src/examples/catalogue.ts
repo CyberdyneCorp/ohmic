@@ -28,6 +28,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
     "Devices",
     [
       ["common_emitter.cir", "Bias point and frequency response of a transistor stage."],
+      ["doped_diode.cir", "A diode from its doping alone, and the charge that leaves it when it turns off."],
       ["cmos_inverter.cir", "Transfer curve, switching point and delays of two MOSFETs."],
       ["level3_inverter.cir", "An inverter with transistors of level 3, as in most vendor libraries."],
       ["quasi_saturation.cir", "A bipolar transistor for high voltages, whose curves bend early."],

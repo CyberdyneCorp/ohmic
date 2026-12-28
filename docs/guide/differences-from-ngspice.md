@@ -21,6 +21,9 @@ These are errors that name the statement, unless noted.
   [IGBT](netlist.md#igbts) nor the [GaAs transistor `B`](netlist.md#gaas-transistors-of-pspice) of PSpice, which Ohmic has.
   Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
   be zero.
+- Device simulation of CIDER other than [diodes in one dimension](netlist.md#diodes-from-their-doping): `numd` of level 2, `nbjt` and
+  `numos`; and of the cards for `numd`, graded meshes (`ratio`, `h.start`, `h.end`, `h.max`), several materials, `erfc` and doping from files,
+  `concmodel=sg`, `initialize`, `tempmob`, and saved or loaded states (`ic.file`).
 - [Transfer functions](netlist.md#transfer-functions) other than ratios of polynomials with a delay.
 - Device quantities such as `@m1[gm]`, and expressions, in the results of `.tf`, `.sens`, `.pz`, `.sp`, `.pss`, `.hb`,
   `.pnoise` and `.loadpull`, and expressions of noise results, as in `onoise_spectrum*2`. These give a warning.
@@ -237,6 +240,20 @@ These are errors that name the statement, unless noted.
 
 Transient waveforms have points at slightly different times, so compare values by interpolation and
 not row by row.
+
+### Diodes from their doping
+
+ngspice has `numd` only in builds with `--enable-cider`. Its five examples in one dimension agree within 2e-3 and its static currents within
+3e-3 from -20 V to 1.5 V, with the same constants, mesh and equations. These differ:
+
+| Subject | ngspice | Ohmic |
+| --- | --- | --- |
+| `auger` or `conctau` without `srh` | No recombination at all | Auger recombination alone; `conctau` alone gives a warning |
+| Avalanche breakdown | No solution | The voltage stays at the breakdown voltage, with a resistor in series |
+| States in the bands of GaAs, `nc` and `nv` | Constant | Grow with the temperature to the power of 1.5 |
+| Mobility of `majority` holes and `minority` electrons | Not used in one dimension, silently | The same, with a warning if a card sets it |
+| Files of `output` | Written | Not written, with a warning. `save` of an element is an error |
+| `@d1[id]` during `.tran` | The present value | None, with a warning |
 
 ## Scripts
 

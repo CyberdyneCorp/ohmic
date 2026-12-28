@@ -102,12 +102,32 @@ those of any plane mesh, and the ordering of the sparse solver decides.
 ## Start and failure
 
 The device finds its equilibrium when its temperature is set: `psi` from
-charge neutrality, then Newton on Poisson alone. A static solution is tried
-from the present unknowns; if that fails, from equilibrium with voltage steps
-that shrink on failure and grow on success. If the steps become too small, the
-device evaluates at the last voltage it reached and says that it is limited, so
-that the engine tries its own continuation (gmin, sources, pseudo-transient)
-and in the end names the unknown.
+charge neutrality, then Newton on Poisson alone. At rest it then looks for a
+static solution, in this order:
+
+1. Newton from the present unknowns, at the present voltage.
+2. The same with the present *current* given and the voltage unknown. At an
+   avalanche breakdown one voltage has many currents, or none at all, and only
+   the circuit decides.
+3. From equilibrium, by steps of the voltage that shrink on failure and grow on
+   success. Each starts from the linear answer to the step, without which Newton
+   does not converge even for 0.1 V. Where no step of the voltage is short
+   enough, the steps go on in the current, by factors.
+
+A solution may have at most twice the current that the last one and its
+conductance predict. Otherwise the steps end before, the device says that it is
+limited, and the engine goes on from there. Without this rule a diode behind a
+resistor moves to and fro between far too much current and none. Three state
+values keep the voltage, the current and the conductance for it. The state of a
+device alone, for terminal currents, may start with other values; the engine
+repeats the evaluation until nothing is limited.
+
+During a time step the device is evaluated at the unknowns of the engine, with
+negative concentrations set to zero.
+
+Results contain no inner unknowns, so quantities such as `@d1[gd]` are found by
+solving again at the voltage of the row. That is right at rest only, and they
+have no value in `.tran`.
 
 ## Cards
 

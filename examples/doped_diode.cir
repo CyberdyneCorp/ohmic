@@ -7,8 +7,8 @@ A diode from its doping
 * holes that both contacts send into it. When the voltage reverses at 1 us, they have to
 * leave before the diode blocks: its current flows backwards for a while.
 *
-* Expected: 0.94 V at 97 mA, where the layer is full of carriers. After the reversal
-* 100 mA flow backwards for some 60 ns.
+* Expected: 1.00 V at 96 mA, where the layer is full of carriers. After the reversal
+* up to 114 mA flow backwards for 3 ns, and take 557 pC out of the diode.
 *
 * Try: ohmic run examples/doped_diode.cir
 

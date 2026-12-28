@@ -347,6 +347,7 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | Type | Model |
 | --- | --- |
 | `d` | Junction diode, level 1 or 3. Level 3 has no metal and polysilicon capacitances |
+| `numd` | [Diode from its doping](#diodes-from-their-doping), level 1 |
 | `npn`, `pnp` | Gummel-Poon, level 1, with [quasi-saturation](#quasi-saturation), and [VBIC](#vbic), level 4 or 9 |
 | `njf`, `pjf` | Shichman-Hodges, level 1, and [Parker-Skellern](#jfets-of-level-2), level 2 |
 | `nmf`, `pmf` | [MESFET](#mesfets) of Statz, level 1 |
@@ -370,6 +371,50 @@ The [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/models/) li
 Of the diode parameters, `ibvl` and `nbvl` (1) add a second exponential to the breakdown, `ibvl` at `bv`, by which the
 current rises early. `tikf` changes `ikf` with the temperature, and `tbv2` changes `bv` with its square. All follow the PSpice
 Reference Guide. `tbv1` is `tcv` of ngspice, unless the netlist is written for [PSpice or LTspice](dialects.md#models).
+
+### Diodes from their doping
+
+A model of the type `numd` describes a diode by its geometry and its doping instead of by fitted parameters, in the format of
+CIDER, which ngspice can contain. Poisson's equation and the drift and diffusion of electrons and holes are solved on a row of nodes
+together with the circuit, in every analysis. The example `examples/doped_diode.cir` shows how such a diode turns off.
+
+```spice
+D1 a k rectifier area=1000
+.model rectifier numd level=1
++ options defa=1p
++ x.mesh loc=0 n=1
++ x.mesh loc=2 n=101
++ domain num=1 material=1
++ material num=1 silicon
++ doping gauss p.type conc=1e19 x.l=0 x.h=0 char.l=0.2
++ doping unif n.type conc=1e16
++ models srh auger bgn concmob fieldmob
+```
+
+Each line after the first is a card with parameters of its own. A second `+` continues the card above. Names can be shortened as long
+as they stay clear, and `^` before a flag turns it off. Lengths are in micrometres, concentrations in 1/cm³, and other values in centimetres,
+volts and seconds. The first terminal is at the lowest `x`.
+
+| Card | Parameters |
+| --- | --- |
+| `options` | `defa`, the cross section in m² that `area` of the element multiplies; `tnom` |
+| `x.mesh` | A line of the mesh: `location` or `width`, and its `number`, or `node`, which means the same. The lines between two are evenly spaced. After a `width` the number counts the steps to there |
+| `domain`, `region` | `number`, `material`, `x.low`, `x.high`. One material for the whole device |
+| `material` | `number`, then `silicon`, `polysilicon` or `gaas`, and constants such as `eg`, `permittivity`, `tn`, `tp`, `nc`, `nv`, `cn`, `cp` |
+| `doping` | `uniform`, `linear`, `gaussian` or `exponential`; `n.type` or `p.type`; `concentration`; `x.low`, `x.high`, `char.length`. All that covers a place adds up |
+| `models` | `bgn` narrows the gap with the doping; `srh` recombines by traps, with `conctau` by doping; `auger`; `avalanche`; `concmob` and `fieldmob` lower the mobility with doping and field. Without this card none of them acts |
+| `mobility` | `material`; `concmodel`, `fieldmodel`, and constants such as `mumax`, `mumin`, `vsat` for `electron` or `hole` and `majority` or `minority` carriers |
+| `method` | `itlim`, the iterations within the device, at least 20 |
+
+Cards for two dimensions, `output` files and whatever else is missing are errors that name the card, or warnings if they cannot change the
+result. The element accepts `area`, `m`, `temp`, `dtemp` and `off`; the last has no effect and gives a warning.
+
+At rest `@d1[id]`, `@d1[gd]` and `@d1[cd]` are the current, the conductance and the capacitance, also as `g11` to `g22` and `c11` to `c22`.
+During `.tran` they have no value, since they depend on the past: use the current of a source in series. `.noise` leaves the diode out,
+with a warning.
+
+An avalanche breakdown needs a resistance in the circuit, as the real diode does: beyond a certain voltage no current belongs to it.
+A few hundred nodes are plenty: they cost as much time as three times as many nodes of a circuit.
 
 ### Quasi-saturation
 
