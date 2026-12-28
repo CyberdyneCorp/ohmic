@@ -19,6 +19,8 @@ use proptest::prelude::*;
 const PARTS: &str = include_str!("verilog/parts.v");
 const SAR: &str = include_str!("../../../examples/sar_converter.v");
 const SAR_DECK: &str = include_str!("../../../examples/sar_converter.cir");
+const LINK: &str = include_str!("../../../examples/bit_errors.v");
+const LINK_DECK: &str = include_str!("../../../examples/bit_errors.cir");
 
 /// Files in memory.
 #[derive(Debug)]
@@ -40,6 +42,7 @@ fn load_with(own: &str, text: String, limits: LoadLimits) -> (Option<Session>, L
         ("parts.v", PARTS),
         ("own.v", own),
         ("sar_converter.v", SAR),
+        ("bit_errors.v", LINK),
         ("data/words.hex", "5 a\n@3 f // the last one\n"),
         (
             "data/table.v",
@@ -580,4 +583,20 @@ fn a_start_with_given_voltages_knows_the_supply_of_other_parts() {
     assert_eq!(read.len(), 1);
     let levels = column(&outcome.tables[0], &read[0]);
     assert!(levels.iter().all(|level| *level == 0.0), "{levels:?}");
+}
+
+/// Integrating the cable alone, with the bits that `$random` gives in Icarus Verilog, has the same
+/// wrong bits.
+#[test]
+fn a_test_bench_counts_the_bits_that_a_cable_loses() {
+    let texts = |capacitance: &str| {
+        let deck = LINK_DECK.replace("c=20p\n.hdl", &format!("c={capacitance}\n.hdl"));
+        let (session, loaded) = load_with("", deck, LoadLimits::default());
+        let session = session.unwrap_or_else(|| panic!("{:?}", problems_of(&loaded)));
+        let cancel = CancelToken::default();
+        session.run_all(&BatchSettings::new(&cancel)).unwrap().remove(0).analyses.remove(0).texts
+    };
+    let end = "n1: the model ends the analysis";
+    assert_eq!(texts("20p"), ["first wrong bit at 49.0 ns", "100 bits, 24 wrong", end]);
+    assert_eq!(texts("10p"), ["100 bits, 0 wrong", end]);
 }
