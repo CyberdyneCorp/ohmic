@@ -210,6 +210,9 @@ def difference(ours, theirs, shift, limit):
     if size == 0.0 or not ours[1]:
         return max(map(abs, ours[1]), default=0.0), ours[0][0]
     found = [(x, error / size) for x, error in errors(ours, theirs, shift)]
+    if not found:
+        # The curves have no position in common.
+        return math.inf, ours[0][0]
     first = min((x for x, error in found if not error <= limit), default=None)
     return max(error for _, error in found), first
 

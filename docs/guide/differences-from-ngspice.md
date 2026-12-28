@@ -112,6 +112,7 @@ These are errors that name the statement, unless noted.
 | BSIM1 and BSIM2 in `.ac` | Capacitances that are not those of its own transient, wrong for a drain below the source and for a bulk in forward bias, and no negative conductances | The derivatives |
 | BSIM1 and BSIM2 in `.noise` | Takes an unrelated number for `gm` and for the current | The noise of the formula |
 | BSIM1 without a drain voltage | A current jumps at 0 V when the channel conducts well: 1 uA for a transistor of 20 um at 5 V. The transient of an inverter stopped there | Passes through zero. The current differs below about 0.1 V only |
+| `gmin` of BSIM1 and BSIM2 | Acts twice at each bulk junction: 4 pA instead of 2 pA for a transistor with 1 V across both | Once |
 | `xpart=0` on a card of BSIM1 | Any value, also 0, leaves the drain without a share of the channel charge | 0 gives it 40 %, like a card without `xpart` |
 | BSIMSOI and BSIM3SOI in `.ac` | Capacitances by body and substrate are partly missing or lumped, and are not those of its own transient: 4.05 fF in place of 5.20 fF at the gate of a floating transistor with `soimod=1` | The derivatives, as its transient has them |
 | A contact at the fifth node of level 57 | Has no effect: ngspice reads the nodes in the order drain, gate, source, substrate, body, temperature, contact | The contact, as in the manual and in the reference results of its own test suite |
@@ -138,7 +139,7 @@ These are errors that name the statement, unless noted.
 | Capacitances of MESFET levels 2 and 3 with an open channel | Run away to infinity | Stay finite |
 | Gate charge of MESFETs of levels 2 to 4 and of HFETs in a transient | Each step counts with the capacitance at its end, so that gate currents come half a step late: 2.5 % of their peak with steps of 0.5 ps on edges of 40 ps | With the charge that belongs to the whole step |
 | `gatemod=1` of an HFET | Leaves out `ggr`, and `a1` in reverse | Has both |
-| `lambdahf` of a MESFET | Adds twice the change of the output conductance | Adds it once |
+| `lambdahf` of a MESFET | Changes the output conductance twice as much, and the transconductance half as much, as the same `lambda` would | Like `lambda` |
 | `trnoise`, `trrandom` | Other values in every run | The same values every time `ohmic` runs, other ones in every analysis of a script. At all `.step` points they are the same |
 | `agauss()` and other random functions | Other values in every run, unless `.options seed` is given | The same values every time, from seed 1. The numbers differ from those of ngspice for the same seed |
 | `.func f(n) {v(n)}` called as `f(out)` | Reads the node `n` | Reads the node `out`. Reads `n` when the argument is a value, as in `f(3)`, and there is a node `n` |
