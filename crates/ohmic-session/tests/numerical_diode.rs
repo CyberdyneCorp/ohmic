@@ -158,8 +158,14 @@ fn the_multiplier_is_an_area() {
 #[test]
 fn results_say_what_they_lack() {
     let devices = "V1 a 0 0.6\nD1 a 0 step";
-    let (_, warnings) = run(&format!("{devices}\n.noise v(a) V1 dec 1 1 10"));
-    assert!(warnings.iter().any(|text| text.contains("`.noise` leaves out `d1`")), "{warnings:?}");
+    let port = devices.replace("0.6", "0.6 portnum 1 z0 50");
+    for (circuit, analysis) in
+        [(devices, ".noise v(a) V1 dec 1 1 10"), (&*port, ".sp dec 1 1meg 10meg 1")]
+    {
+        let (_, warnings) = run(&format!("{circuit}\n{analysis}"));
+        let is_said = |text: &String| text.contains("leaves out the noise of `d1`");
+        assert!(warnings.iter().any(is_said), "{analysis}: {warnings:?}");
+    }
     let (_, warnings) = run(&format!("{devices}\n.tran 1n 5n\n.save @d1[id] @d1[area]"));
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("`id` of `d1` is only known at rest"), "{warnings:?}");

@@ -1,5 +1,7 @@
 //! Devices that a `.model` describes physically, card by card.
 
+use std::collections::BTreeSet;
+
 use ohmic_base::{SimResult, Span};
 use ohmic_device::{
     AnalysisSpec, BuildWarning, DeviceBatch, ElementSpec, Layout, ModelCard, Options, ParamSet,
@@ -32,26 +34,39 @@ pub(crate) fn build(
 /// Quantities that do not depend on the unknowns within a device.
 const ALWAYS_KNOWN: [&str; 4] = ["area", "m", "temp", "vd"];
 
+/// Whether results of an analysis contain noise.
+fn has_noise(analysis: &AnalysisSpec) -> bool {
+    matches!(
+        analysis,
+        AnalysisSpec::Noise { .. }
+            | AnalysisSpec::Scattering { noise: true, .. }
+            | AnalysisSpec::PeriodicNoise(_)
+            | AnalysisSpec::ToneNoise(_)
+    )
+}
+
 /// Says what results lack of these elements: their noise, and their quantities during a
 /// transient analysis.
 pub(crate) fn warn_of_gaps(elaborator: &mut Elaborator, specs: &[ElementSpec]) {
-    let requests = &elaborator.requests;
-    let asks = |wanted: fn(&AnalysisSpec) -> bool| requests.analyses.iter().any(wanted);
-    let numerical = |name: &str| specs.iter().any(|spec| spec.name == name && is_numerical(spec));
-    if asks(|analysis| matches!(analysis, AnalysisSpec::Noise { .. })) {
-        for spec in specs.iter().filter(|spec| is_numerical(spec)) {
+    let analyses = &elaborator.requests.analyses;
+    let noisy: BTreeSet<&str> =
+        analyses.iter().filter(|analysis| has_noise(analysis)).map(AnalysisSpec::name).collect();
+    for spec in specs.iter().filter(|spec| is_numerical(spec)) {
+        for analysis in &noisy {
             let message = format!(
-                "`.noise` leaves out `{}`: devices with a numerical model have no noise here",
+                "`.{analysis}` leaves out the noise of `{}`: devices with a numerical model have \
+                 none here",
                 spec.name
             );
             let span = elaborator.elements[&spec.name].span;
             elaborator.scopes.warn(code::INFORMATION_IGNORED, message, span);
         }
     }
-    if !asks(|analysis| matches!(analysis, AnalysisSpec::Tran { .. })) {
+    if !analyses.iter().any(|analysis| matches!(analysis, AnalysisSpec::Tran { .. })) {
         return;
     }
-    for output in &requests.derived {
+    let numerical = |name: &str| specs.iter().any(|spec| spec.name == name && is_numerical(spec));
+    for output in &elaborator.requests.derived {
         for DeviceQuantity { device, quantity } in output.value.quantities() {
             if numerical(device) && !ALWAYS_KNOWN.contains(&quantity.as_str()) {
                 let message = format!(
