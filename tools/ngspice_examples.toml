@@ -30,7 +30,7 @@ text = "Three inductors whose couplings are not possible together gave no warnin
 
 [[repaired]]
 files = ["examples/TransmissionLines/ltra4_1_line.sp"]
-text = "After a diode had lost its charge, its current swung between two values from step to step: 27.6 mV for 5 ns, now three swings below 7.5 mV"
+text = "After a diode had lost its charge, its current swung between two values from step to step: 27.6 mV for 5 ns. Now it ends after two steps"
 
 [[repaired]]
 files = ["examples/TransmissionLines/cpl_ibm1.sp", "examples/TransmissionLines/cpl_ibm1a.sp"]
@@ -46,6 +46,26 @@ text = "A ring that rested at its unstable balance did so without a word. Now th
 verdict = "ngspice lacks"
 text = "A model from a compiled file that is not in the archive"
 files = ["examples/osdi/*"]
+
+[[cause]]
+verdict = "ohmic lacks"
+text = "The model BSIM-SOI, levels 10 and 55 to 57"
+files = ["examples/soi/*", "tests/bsim3soi*"]
+
+[[cause]]
+verdict = "ohmic lacks"
+text = "The HFET models"
+files = ["tests/hfet/*"]
+
+[[cause]]
+verdict = "ohmic lacks"
+text = "The MESFET of levels 2 and more, with `l` and `w`"
+files = ["tests/mesa/*"]
+
+[[cause]]
+verdict = "ohmic lacks"
+text = "An expression without braces: `R = (time<12ms ? ...)`. With braces the output voltages agree to four digits"
+files = ["examples/vdmos/dcdc.sp"]
 
 # --- Random numbers ---
 
@@ -142,7 +162,7 @@ files = ["*/txl2_3_line.*"]
 
 [[cause]]
 verdict = "ngspice"
-text = "The steps of its line are too long: edges up to 1 ns off against exact sections, Ohmic 63 ps. With `reltol=1e-4` 67 and 27 ps"
+text = "The steps of its line are too long: extra edges, and others up to 1 ns off against exact sections, Ohmic 0.14 ns. With `reltol=1e-4` 68 and 27 ps"
 files = ["*/txl3_1_line.*"]
 
 [[cause]]
@@ -172,7 +192,7 @@ files = ["*/ltra3_2_line.*"]
 
 [[cause]]
 verdict = "ngspice"
-text = "The steps of its line are too long: it misses edges, and others are 0.87 ns off. Ohmic is 0.19 ns off at the slowest, and 28 ps with `reltol=1e-4`"
+text = "The steps of its line are too long: it misses edges, and others are 0.87 ns off. Ohmic is 0.19 ns off at the slowest, and 27 ps with `reltol=1e-4`"
 files = ["*/ltra4_1_line.*"]
 
 [[cause]]
@@ -182,7 +202,7 @@ files = ["*/ltra5_1_line.*"]
 
 [[cause]]
 verdict = "ngspice"
-text = "One edge at `v(x3.3)` is missing, and others are up to 25 ps off. In Ohmic all are there, within 24 ps, where ladders of 16 and 48 sections differ by 32 ps"
+text = "Eight edges at `v(x3.3)` where exact sections have four, and others up to 25 ps off. In Ohmic none is wrong, and all are within 25 ps, where ladders of 16 and 48 sections differ by 32 ps"
 files = ["*/ltra6_2_line.*"]
 
 [[cause]]
@@ -207,7 +227,7 @@ files = ["*/cpl3_4_line.*"]
 
 [[cause]]
 verdict = "ngspice"
-text = "Extra edges, and others up to 0.19 ns off even with `reltol=1e-4`. Ohmic is within 7.5 ps of exact sections"
+text = "Extra edges, and others up to 0.19 ns off even with `reltol=1e-4`. Ohmic is within 8 ps of exact sections"
 files = ["*/cpl4_txl_2_line.*"]
 
 [[cause]]
@@ -438,6 +458,81 @@ files = ["examples/pss/vackar_osc_pss.cir"]
 verdict = "agree by hand"
 text = "The second line is part of the title and no comment, so both refuse it. With a `*` before it both agree within 0.2 %"
 files = ["examples/utf-8/*/utf-8-inv*.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "The `pnp` transistor with `td` is not the mirror image of the `npn` one: ten times too much current, and no end above 0.6 V. Without `td` both agree within 1e-4"
+files = ["tests/vbic/FG.cir"]
+
+[[cause]]
+verdict = "nothing"
+text = "Loads a circuit from a path on a drive `D:`"
+files = ["examples/Monte_Carlo/MC_2_control.sp"]
+
+[[cause]]
+verdict = "ohmic lacks"
+text = "`begin` without a condition in a script. The ring is that of `MC_ring.sp`"
+files = ["examples/Monte_Carlo/MC_ring_ts.sp"]
+
+[[cause]]
+verdict = "ohmic lacks"
+text = "`unlet` of the vector that is the scale of a plot. The ring is that of `MC_ring.sp`"
+files = ["examples/Monte_Carlo/mc_ring_lib_complete_actual.cir"]
+
+[[cause]]
+verdict = "both"
+text = "Time steps at steep edges: 1.4 % at `v(11)`. With `reltol=1e-5` both agree within 0.04 %"
+files = ["examples/digital/compare/adder_mos.cir", "examples/mos/adder_mos.cir"]
+
+[[cause]]
+verdict = "both"
+text = "The ring swings up from rounding errors at its balance, in Ohmic one and a half periods later. The periods are 505.09 ps in both"
+files = ["examples/mos/ro-meas.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "A bridge switches at the end of a time step: at 145.6 us, where the sine passes 0.71 V at 125.65 us, as in Ohmic"
+files = ["examples/numparam/vector_param.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "A bridge switches at the end of a time step: 50 ps after the threshold in steps of 100 ps. The logic is the same"
+files = ["examples/xspice/pll/test-f-p-det.cir"]
+
+[[cause]]
+verdict = "agree by hand"
+text = "Most of its measurements have mistakes on purpose, and Ohmic stops at them. The 18 correct ones agree within 4e-4, but for `avg`, which is wrong in ngspice"
+files = ["examples/measure/buggy-meas-tran.sp"]
+
+[[cause]]
+verdict = "nothing"
+text = "Script commands without an analysis"
+files = ["examples/plot/combplot.cir", "examples/p-to-n-examples/remcirc-test.cir"]
+
+[[cause]]
+verdict = "ngspice lacks"
+text = "Needs a state that another run saved, and a folder on a drive `D:`; Ohmic does not have `snload`"
+files = ["examples/snapshot/adder_snload.script"]
+
+[[cause]]
+verdict = "ngspice lacks"
+text = "A library that a Verilog compiler builds from a file, and that is not in the archive. Ohmic does not have `d_cosim`"
+files = ["examples/xspice/icarus_verilog/*"]
+
+[[cause]]
+verdict = "nothing"
+text = "A part of a netlist without its library"
+files = ["examples/xspice/verilator/*.shared"]
+
+[[cause]]
+verdict = "ngspice lacks"
+text = "Finds no end within 900 s; Ohmic does not have the MESFET of level 2 and its `l` and `w`"
+files = ["tests/mesa/mesa-12.cir", "tests/mesa/mesa12.cir"]
+
+[[cause]]
+verdict = "ohmic lacks"
+text = "The model BSIM-SOI. ngspice runs the sweep, and stops at the transient analysis"
+files = ["tests/bsim3soipd/ring51.cir"]
 
 [[reason]]
 ngspice = "unknown subckt"
