@@ -179,7 +179,6 @@ fn large_currents_push_the_base_into_the_collector() {
     assert!(less_gain < 0.7 * gain, "{less_gain} {gain}");
 }
 
-/// A pnp has the currents of an npn with the opposite signs, if the carriers are alike.
 /// The electrons that enter the base diffuse against the strong field of the emitter junction,
 /// so they gain no energy there. Only the collector junction makes pairs, from some volts on.
 #[test]
@@ -195,6 +194,7 @@ fn the_avalanche_is_in_the_collector_junction() {
     assert!(with < without * (1.0 - 1e-4), "{with:e} {without:e}");
 }
 
+/// A pnp has the currents of an npn with the opposite signs, if the carriers are alike.
 #[test]
 fn a_pnp_mirrors_an_npn() {
     let alike = ["mobility mat=1 elec major mumax=700", "mobility mat=1 hole minor mumax=700"];
