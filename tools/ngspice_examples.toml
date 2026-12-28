@@ -1,0 +1,1 @@
+pspice = ["examples/digital/digital_devices/*.cir"]

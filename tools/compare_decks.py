@@ -34,7 +34,8 @@ WRITE = ["set filetype=binary", "unset appendwrite", "foreach ohmicplot $plots",
 INCLUDE = re.compile(r"^\s*\.inc\w*\s+[\"']?([^\"'\s]+)", re.IGNORECASE | re.MULTILINE)
 SCRIPT = re.compile(r"^\s*\.control\b", re.IGNORECASE | re.MULTILINE)
 QUIT = re.compile(r"^\s*(quit|exit)\b", re.IGNORECASE)
-DIGITAL = re.compile(r"^ *(\S+) +: d +, +\d+ *$", re.MULTILINE)
+# In a command `$d_hi` would be a variable.
+DIGITAL = re.compile(r"^ *([^\s$]\S*) +: d +, +\d+ *$", re.MULTILINE)
 TIME_UNITS = {"s": 1.0, "ms": 1e-3, "us": 1e-6, "ns": 1e-9, "ps": 1e-12, "fs": 1e-15}
 LEVELS = {"0": 0.0, "1": 1.0, "z": -1.0}
 END = re.compile(r"^\s*\.end\s*$", re.IGNORECASE)
@@ -48,8 +49,10 @@ def has_script(path, depth=0):
     return bool(SCRIPT.search(text)) or any(has_script(path.parent / name, depth + 1) for name in INCLUDE.findall(text))
 
 
-def with_writes(path, folder, tolerances="", digital=()):
-    """The text of the netlist with commands that write all plots, and the levels of digital nodes, to `folder`."""
+def with_writes(path, folder, tolerances="", digital=(), runs=False):
+    """The text of the netlist with commands that write all plots, and the levels of digital nodes, to `folder`.
+
+    `runs` asks for its own analyses, too, when it has a script, which can leave them to the program."""
     extra = [f".options {tolerances}"] if tolerances else []
     write = [line.replace("TOP", str(folder)) for line in WRITE]
     # A file for few nodes each, as ngspice takes only some in one command.
@@ -58,15 +61,18 @@ def with_writes(path, folder, tolerances="", digital=()):
     for line in path.read_text(encoding="latin-1").splitlines():
         word = line.strip().lower()
         if word.startswith((".control", ".endc")):
+            if word.startswith(".endc") and not is_script:
+                continue
             is_script = word.startswith(".control")
         if is_script and QUIT.match(line):
             lines += write
         if END.match(line):
             break
-        # It would keep ngspice from saving the other digital nodes.
-        if not word.startswith("esave"):
+        # The first keeps ngspice from saving the other digital nodes, and a quantity that an
+        # analysis lacks keeps it from writing any.
+        if not word.startswith(("esave", ".save @")):
             lines.append(line)
-    run = [] if has_script(path) else ["run"]
+    run = ["run"] if runs or not has_script(path) else []
     closed = [] if not is_script else [".endc"]
     return "\n".join([*lines, *closed, *extra, ".control", *run, *write, ".endc", ".end"]) + "\n"
 
@@ -90,7 +96,7 @@ def read_levels(path):
     return {name: ([*times, now], [*levels, levels[-1]]) for name, (times, levels) in curves.items()}
 
 
-def plots_of(command, deck, options, home, digital=()):
+def plots_of(command, deck, options, home, digital=(), runs=False):
     """Run a changed copy of the netlist. Return its plots by name, its digital curves and what it printed, or None after the time limit."""
     source = options.top or deck.parent
     with tempfile.TemporaryDirectory(dir=home) as top:
@@ -98,7 +104,12 @@ def plots_of(command, deck, options, home, digital=()):
         shutil.copytree(source, folder, symlinks=True)
         copy, out = folder / deck.relative_to(source), Path(top) / "plots"
         out.mkdir()
-        copy.write_text(with_writes(deck, out, options.tolerances, digital), encoding="latin-1")
+        tolerances = options.tolerances
+        if options.pspice and command[0] == options.ngspice:
+            (copy.parent / ".spiceinit").write_text("set ngbehavior=psa\n")
+        elif options.pspice:
+            tolerances += " dialect=pspice"
+        copy.write_text(with_writes(deck, out, tolerances, digital, runs), encoding="latin-1")
         environment = {"HOME": home, "PATH": home}
         try:
             ran = subprocess.run([*command, copy.name], cwd=copy.parent, env=environment, timeout=options.seconds, stdin=subprocess.DEVNULL, capture_output=True, check=False)
@@ -219,11 +230,37 @@ def without_filling(ours, theirs, has_full_scale):
     return ours[:count], theirs[:count]
 
 
+def in_order(names, columns):
+    """Poles and zeros from the smallest to the largest. Each program numbers them in its own way."""
+    ordered = list(columns)
+    for kind in ("pole(", "zero("):
+        places = [index for index, name in enumerate(names) if kind in name]
+        # Rounding must not decide which one of a conjugate pair comes first.
+        found = sorted((columns[place] for place in places), key=lambda column: (float(f"{abs(column[0]):.6g}"), column[0].imag))
+        for place, column in zip(places, found):
+            ordered[place] = column
+    return ordered
+
+
+def by_names(ours, theirs):
+    """Name the plots of `.tf` in both programs by the source, as each program numbers them in its own order."""
+    def renamed(plots):
+        named = {}
+        for name, plot in plots.items():
+            source = [re.sub(r"^v\((.*)\)$", r"\1", canonical(one)) for one in plot[-1][1] if "#input_impedance" in one.lower()]
+            named[f"tf of {source[0].split('#')[0]}" if name.startswith("tf") and source else name] = plot
+        return named if len(named) == len(plots) else plots
+
+    return renamed(ours), renamed(theirs)
+
+
 def compare_plot(ours, theirs, shift, limit):
     """Yield (signal, error, where the curves part) for each signal of both."""
     (kind, our_names, our_columns), (_, their_names, their_columns) = ours, theirs
     if len(our_columns[0]) != len(their_columns[0]):
         their_columns = up_to_scale(their_columns)
+    if any("pole(" in name or "zero(" in name for name in our_names):
+        our_columns, their_columns = in_order(our_names, our_columns), in_order(their_names, their_columns)
     others = {canonical(name): column for name, column in zip(their_names, their_columns)}
     is_point = len(their_columns[0]) == 1
     positions = [[abs(x) if isinstance(x, complex) else x for x in columns[0]] for columns in (our_columns, their_columns)]
@@ -233,7 +270,8 @@ def compare_plot(ours, theirs, shift, limit):
         positions = [list(range(len(columns))) for columns in positions]
     width = shift if kind == "transient" and has_full_scale else 0.0
     for index, name in enumerate(our_names):
-        theirs = others.pop(canonical(name), None)
+        # ngspice calls results without a unit of their own voltages.
+        theirs = others.pop(canonical(name), None) or others.pop(f"v({canonical(name)})", None)
         if theirs is None or index == 0 and not is_point:
             continue
         ours = our_columns[index]
@@ -272,18 +310,26 @@ def compare_digital(ours, theirs, options):
         yield name, *difference(ours[name], theirs[name], min(options.shift, usual / 4), options.limit)
 
 
+def with_levels(command, deck, options, home):
+    """What `plots_of` returns, after a second run for the digital nodes that the first one has named."""
+    ran, runs = plots_of(command, deck, options, home), False
+    if ran and not ran[0] and has_script(deck):
+        ran, runs = plots_of(command, deck, options, home, runs=True), True
+    digital = DIGITAL.findall(ran[2]) if ran else []
+    return plots_of(command, deck, options, home, digital, runs) if digital else ran
+
+
 def compare(deck, options, home):
     """Return the lines to show for a netlist, and whether it agrees."""
-    ran = plots_of([options.ngspice, "-b"], deck, options, home)
-    if ran and (digital := DIGITAL.findall(ran[2])):
-        ran = plots_of([options.ngspice, "-b"], deck, options, home, digital)
+    ran = with_levels([options.ngspice, "-b"], deck, options, home)
     if not ran or not (ran[0] or ran[1]):
         return [f"skip  {deck}: ngspice {'wrote no plots' if ran else 'took too long'}"], None
     theirs, their_levels, _ = ran
-    ran = plots_of([options.ohmic, "run", "-q"], deck, options, home, list(their_levels))
+    ran = with_levels([options.ohmic, "run", "-q"], deck, options, home)
     if not ran or not (ran[0] or ran[1]):
         return [f"skip  {deck}: Ohmic {'wrote no plots' if ran else 'took too long'}"], None
     ours, our_levels, _ = ran
+    ours, theirs = by_names(ours, theirs)
     lines, is_good, count = [], True, 0
     pairs = [("digital", list(compare_digital(our_levels, their_levels, options)))]
     for name in sorted(set(ours) | set(theirs)):
@@ -310,6 +356,7 @@ def main():
     parser.add_argument("--limit", type=float, default=0.01, help="largest error, as a share of the range")
     parser.add_argument("--shift", type=float, default=0.002, help="largest shift of an edge, as a share of the time")
     parser.add_argument("--tolerances", default="", help="options for both programs, such as 'reltol=1e-6 abstol=1e-15', to see whether a difference shrinks")
+    parser.add_argument("--pspice", action="store_true", help="read the netlists as those of PSpice, in both programs")
     parser.add_argument("--seconds", type=float, default=60, help="time limit for one netlist and program")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--keep", type=Path, help="folder in which the plots of both programs stay as raw files")
