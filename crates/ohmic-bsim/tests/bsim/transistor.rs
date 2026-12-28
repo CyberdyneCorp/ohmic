@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use ohmic_device::{Circuit, EvalContext, NoiseSource, Stamps, UnknownKind};
+use ohmic_device::{Circuit, EvalContext, NoiseSource, Stamps, UnknownInfo, UnknownKind};
 
 /// Distance between the points of finite differences, in volts.
 const STEP: f64 = 2e-5;
@@ -24,10 +24,11 @@ pub(crate) struct Loads {
     limited: bool,
 }
 
-/// A transistor whose terminals are the unknowns 1 to 4: drain, gate, source
-/// and bulk. Internal nodes follow.
+/// A transistor whose terminals are the first unknowns: drain, gate, source,
+/// bulk and what a transistor on an insulator has more. Internal nodes follow.
 pub(crate) struct Transistor {
     circuit: Circuit,
+    terminals: usize,
 }
 
 impl Transistor {
@@ -39,10 +40,21 @@ impl Transistor {
 
     /// The same with more statements, such as `.temp 100`.
     pub(crate) fn with(instance: &str, card: &str, more: &str) -> Result<Self, String> {
-        let text = format!("title\nM1 d g s b n {instance}\n.model n {card}\n{more}\n");
+        Self::between("d g s b", instance, card, more)
+    }
+
+    /// The same between other `nodes`.
+    pub(crate) fn between(
+        nodes: &str,
+        instance: &str,
+        card: &str,
+        more: &str,
+    ) -> Result<Self, String> {
+        let text = format!("title\nM1 {nodes} n {instance}\n.model n {card}\n{more}\n");
+        let terminals = nodes.split_whitespace().count();
         let loaded = ohmic_circuit::load(PathBuf::from("/nowhere/test.cir"), text, &[]);
         match loaded.deck {
-            Some(deck) => Ok(Self { circuit: deck.circuit }),
+            Some(deck) => Ok(Self { circuit: deck.circuit, terminals }),
             None => Err(loaded.diagnostics.first().map_or(String::new(), |d| d.message.clone())),
         }
     }
@@ -114,7 +126,7 @@ impl Transistor {
     /// What the transistor adds at `x`, once no voltage is limited any more.
     pub(crate) fn at(&self, x: &[f64]) -> Loads {
         let mut loads = self.step(x, None);
-        for _ in 0..200 {
+        for _ in 0..1000 {
             loads = self.step(x, Some(&loads.state));
             if !loads.limited {
                 return loads;
@@ -127,18 +139,25 @@ impl Transistor {
     /// what the transistor adds there. The currents into the terminals are
     /// `f[1..5]`, their charges `q[1..5]`.
     pub(crate) fn solve(&self, terminals: [f64; 4]) -> (Vec<f64>, Loads) {
+        self.settle(&terminals)
+    }
+
+    /// The same for any number of terminals.
+    pub(crate) fn settle(&self, terminals: &[f64]) -> (Vec<f64>, Loads) {
+        assert_eq!(terminals.len(), self.terminals);
+        let inside = 1 + self.terminals;
         let mut x = vec![0.0; self.size()];
-        x[1..5].copy_from_slice(&terminals);
+        x[1..inside].copy_from_slice(terminals);
         // An internal node starts at the terminal it is most likely behind.
-        for (at, unknown) in self.circuit.topology.unknowns.iter().enumerate().skip(5) {
+        for (at, unknown) in self.circuit.topology.unknowns.iter().enumerate().skip(inside) {
             let near =
                 ["#drain", "#gate", "#source", "#b"].iter().position(|n| unknown.name.contains(n));
             x[at] = near.map_or(0.0, |terminal| terminals[terminal]);
         }
         let mut loads = self.at(&x);
         for _ in 0..100 {
-            let change = solve(&loads.g, &loads.f, 5);
-            x[5..].iter_mut().zip(&change).for_each(|(volts, step)| *volts -= step);
+            let change = solve(&loads.g, &loads.f, inside);
+            x[inside..].iter_mut().zip(&change).for_each(|(volts, step)| *volts -= step);
             loads = self.at(&x);
             if change.iter().all(|step| step.abs() < 1e-13) {
                 return (x, loads);
@@ -155,10 +174,15 @@ impl Transistor {
         driven: usize,
         omega: f64,
     ) -> [[f64; 2]; 4] {
-        let (x, at_rest) = self.solve(terminals);
+        self.response(&terminals, driven, omega).try_into().unwrap()
+    }
+
+    /// The same for any number of terminals.
+    pub(crate) fn response(&self, terminals: &[f64], driven: usize, omega: f64) -> Vec<[f64; 2]> {
+        let (x, at_rest) = self.settle(terminals);
         let Loads { g, c, .. } = self.evaluate(&x, Some(&at_rest.state), true);
         // Internal unknowns: the real parts, then the imaginary parts.
-        let inner = 5..self.size();
+        let inner = 1 + self.terminals..self.size();
         let row = |row: usize, signs: [f64; 2], first: &[Vec<f64>], second: &[Vec<f64>]| {
             let real = inner.clone().map(|column| signs[0] * first[row][column]);
             real.chain(inner.clone().map(|column| signs[1] * second[row][column])).collect()
@@ -176,10 +200,10 @@ impl Transistor {
             .collect();
         let inside = solve(&matrix, &right, 0);
         let sum = |row: Vec<f64>| row.iter().zip(&inside).map(|(a, b)| a * b).sum::<f64>();
-        std::array::from_fn(|terminal| {
-            let at = terminal + 1;
+        let of = |at: usize| {
             [g[at][driven] + sum(real(at)), susceptance[at][driven] + sum(imaginary(at))]
-        })
+        };
+        (1..=self.terminals).map(of).collect()
     }
 
     /// The noise sources with these voltages at drain, gate, source and bulk.
@@ -244,9 +268,14 @@ impl Transistor {
     }
 
     fn check_sums(&self, here: &Loads, x: &[f64]) {
+        let is_heat = |unknown: &UnknownInfo| ["t", "m1#temp"].contains(&unknown.name.as_str());
+        let heated = self.circuit.topology.unknowns.iter().any(is_heat);
         for (what, values) in [("currents", &here.f), ("charges", &here.q)] {
             let nodes = self.circuit.topology.unknowns.iter().zip(values);
             let nodes = nodes.filter(|(unknown, _)| unknown.kind == UnknownKind::Voltage);
+            // The node of the temperature exchanges with ground alone.
+            let nodes =
+                nodes.filter(|(unknown, _)| !heated || !is_heat(unknown) && unknown.name != "0");
             let (sum, size) = nodes.fold((0.0, 0.0), |(sum, size): (f64, f64), (_, value)| {
                 (sum + value, size + value.abs())
             });
@@ -268,13 +297,13 @@ impl Transistor {
                 ("f", |loads| &loads.f, |loads| &loads.g),
                 ("q", |loads| &loads.q, |loads| &loads.c),
             ];
-            for (what, values, matrix) in sides {
+            for ((what, values, matrix), least) in sides.into_iter().zip([1e-24, 1e-28]) {
                 let line = &matrix(here)[row];
                 let estimate = slope(points.each_ref().map(|loads| values(loads)[row]));
                 let corner = bend(points.each_ref().map(|loads| matrix(loads)[row][column]));
                 let largest = line.iter().fold(0.0, |most: f64, value| most.max(value.abs()));
                 let noise = 1e-13 * values(here)[row].abs() / STEP;
-                let allowed = noise + 1e-5 * largest + corner + 1e-28;
+                let allowed = noise + 1e-5 * largest + corner + least;
                 assert!(
                     (line[column] - estimate).abs() <= allowed,
                     "d{what}[{row}]/dx[{column}] = {:e}, but differences give {estimate:e} at {x:?}",

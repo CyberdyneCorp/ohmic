@@ -1,6 +1,6 @@
 # Origin and terms of the BSIM models
 
-The BSIM3 and BSIM4 models were developed by the **BSIM Research Group of the University of
+The BSIM3, BSIM4 and BSIMSOI models were developed by the **BSIM Research Group of the University of
 California, Berkeley**. This crate acknowledges that work, as its terms ask.
 
 The equations in this crate are derived from Berkeley's C code, in the copy that ngspice 47
@@ -16,6 +16,10 @@ is used.
 | BSIM4 4.5.0 | Copyright 2005 Regents of the University of California. All rights reserved. Weidong Liu, Xuemei Xi, Mohan Dunga, Ali Niknejad, Chenming Hu | [Terms of BSIM4 4.5](LICENSES/B4TERMS_OF_USE.4.5) |
 | BSIM3 3.3.0 | Copyright 2004 Regents of the University of California. All rights reserved. Min-Chie Jeng, Jianhui Huang, Mansun Chan, Gary W. Ng, Weidong Liu, Xuemei Xi | [Terms of BSIM3](LICENSES/B3TERMS_OF_USE) |
 | BSIM3 3.2.4 | Copyright 2001 Regents of the University of California. All rights reserved. The same authors | [Terms of BSIM3](LICENSES/B3TERMS_OF_USE) |
+| BSIMSOI 4.4 | Copyright 2010 Regents of the University of California. All rights reserved. Samuel Fung, Dennis Sinitsky, Stephen Tang, Pin Su, Hui Wan, Wei Jin, Xuemei Xi, Wenwei Yang, Chung-Hsun Lin, Ali Niknejad, Chenming Hu; released by Tanvir Morshed on 12/16/2010 | [Terms of BSIMSOI](LICENSES/BSIMSOI_TERMS_OF_USE) |
+
+The files of BSIMSOI 4.4 name Darsen Lu, Tanvir Morshed, Larry Wagner, Calvin Bittner and Geoffrey Coram as authors of
+later changes as well.
 
 Weidong Liu and Xuemei Xi also changed the files of others, and Chenming Hu directed the BSIM4 project. The
 copies of ngspice name Paolo Nenzi, Dietmar Warning and Holger Vogt as authors of later changes to some of them.

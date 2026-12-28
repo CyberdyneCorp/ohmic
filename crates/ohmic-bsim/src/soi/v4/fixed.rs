@@ -128,12 +128,8 @@ impl Fixed {
     pub(super) fn new(card: &Card, size: &Size, instance: &Instance, thermal: &Thermal) -> Self {
         let (p, c, d) = (&size.p, &card.plain, &size.d);
         let contacts = &instance.contacts;
-        let long = LongChannel::new(
-            card,
-            size,
-            thermal.potential.value,
-            instance.channel.threshold_shift,
-        );
+        let long =
+            LongChannel::new(card, size, thermal.potential.value, instance.channel.threshold_shift);
         let nominal = card.nominal.unwrap_or(instance.temperature.nominal);
         let litl = if card.laws.material {
             (super::thermal::scale(card) * p.xj * card.thickness).sqrt()
@@ -141,18 +137,24 @@ impl Fixed {
             (3.0 * 3.9 / card.permittivity * p.xj * c.tox).sqrt()
         };
         let thickness = if card.laws.material { c.etsi } else { c.tsi };
-        let ratio = |edge: f64| (c.toxref / (c.toxqm * edge)).powf(c.ntox) / (c.toxqm * edge).powi(2);
+        let ratio =
+            |edge: f64| (c.toxref / (c.toxqm * edge)).powf(c.ntox) / (c.toxqm * edge).powi(2);
         let carriers = if card.polarity > 0.0 { HOLES } else { ELECTRONS };
         let area = d.width / d.segments * d.length;
         let tunnel_area = contacts.tunnel_area.unwrap_or(contacts.gate_area) / d.fingers;
-        let charge_thickness =
-            if card.laws.material { eot::thickness(card, size, thermal, &long, nominal) } else { c.tox - c.dtoxcv };
+        let charge_thickness = if card.laws.material {
+            eot::thickness(card, size, thermal, &long, nominal)
+        } else {
+            c.tox - c.dtoxcv
+        };
         let resistance = if c.rbody == 0.0 {
             0.0
         } else {
             contacts.factor.unwrap_or(card.body_factor) * c.rbody * c.rhalo
                 / (2.0 * c.rbody + c.rhalo * d.length)
-                * d.width / d.segments / d.fingers
+                * d.width
+                / d.segments
+                / d.fingers
         };
         let heat_width = (d.width + c.wth0) / d.segments * d.fingers;
         let [resistive, capacitive] = instance.thermal(card.heat);
@@ -167,10 +169,7 @@ impl Fixed {
             end_flat_band: end_flat_band(card, size, thermal, nominal),
             eta0: p.eta0 + size.stress.shifts[2],
             pocket: p.dvtp2 / d.length.powf(p.dvtp3),
-            tunnel: [
-                carriers[0] * (area + tunnel_area) * ratio(1.0),
-                -carriers[1] * c.toxqm,
-            ],
+            tunnel: [carriers[0] * (area + tunnel_area) * ratio(1.0), -carriers[1] * c.toxqm],
             tunnel_ratio: ratio(1.0),
             tunnel_area,
             charge_thickness,
@@ -387,11 +386,8 @@ impl Back {
             -card.polarity * (voltage * (1e20 / doping).ln() + 0.3)
         };
         let bending = 2.0 * voltage * (doping / carriers).ln();
-        let root_charge = if card.laws.material {
-            (2.0e6 * CHARGE * card.film).sqrt()
-        } else {
-            ROOT_CHARGE
-        };
+        let root_charge =
+            if card.laws.material { (2.0e6 * CHARGE * card.film).sqrt() } else { ROOT_CHARGE };
         let gamma = root_charge * doping.sqrt() / (OXIDE / c.tbox);
         let falls = (p.nsub > 0.0) == (card.polarity > 0.0);
         let step = bending + gamma * bending.sqrt();

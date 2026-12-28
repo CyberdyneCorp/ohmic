@@ -5,7 +5,9 @@
 
 use ohmic_models::kit::Dual;
 
-use super::super::maths::{LARGEST_EXPONENT, effective_flat_band, exp_clamped, soft_step, stay_below};
+use super::super::maths::{
+    LARGEST_EXPONENT, effective_flat_band, exp_clamped, soft_step, stay_below,
+};
 use super::channel::Channel;
 use super::fixed::{Back, End};
 use super::leakage::J;
@@ -80,7 +82,8 @@ impl Setup<'_> {
         raw_gate: D,
         [same, opposite, below]: [f64; 3],
     ) -> Charges {
-        let mut sum = Charges { gate: NONE, drain: NONE, body: NONE, substrate: NONE, channel: NONE };
+        let mut sum =
+            Charges { gate: NONE, drain: NONE, body: NONE, substrate: NONE, channel: NONE };
         let Some(partition) = self.card.partition else { return sum };
         let (p, c, d) = (&self.size.p, &self.card.plain, &self.size.d);
         let width = d.charge_width / d.segments * d.fingers;
@@ -161,11 +164,7 @@ impl Setup<'_> {
         let charges = inversion(partition, layers.drive, bulk_charge, across);
         let farads = layers.by_channel * region.channel;
         let whole = charges.channel() * -1.0 * farads;
-        let bulk = if is_depleted {
-            NONE
-        } else {
-            charges.bulk * layers.by_channel * region.body
-        };
+        let bulk = if is_depleted { NONE } else { charges.bulk * layers.by_channel * region.body };
         let source = if partition == Partition::Even && self.card.laws.charge == 2 {
             (whole + bulk) * 0.5
         } else {
@@ -219,8 +218,7 @@ impl Setup<'_> {
         let k1 = self.fixed.long.k1_oxide;
         let voltage = heat(self.thermal.voltage);
         let root = self.fixed.ambient_root;
-        let (scale, offset) =
-            if k1 <= 0.0 { (0.25, 0.5 * root) } else { (k1 * k1, k1 * root) };
+        let (scale, offset) = if k1 <= 0.0 { (0.25, 0.5 * root) } else { (k1 * k1, k1 * root) };
         let rise = drive * (drive + 2.0 * offset) / (voltage * (p.moin * scale)) + 1.0;
         let rise = voltage * rise.ln();
         let threshold = channel.threshold.voltage + region.shift;
@@ -265,8 +263,8 @@ impl Setup<'_> {
         let largest = potential * 0.9;
         let within = if volts.value > largest.value { largest } else { volts };
         let steepness = (1.0 - within / potential).powf(-end.grading);
-        let mut charge = (1.0 - (1.0 - within / potential) * steepness) * potential
-            / (1.0 - end.grading);
+        let mut charge =
+            (1.0 - (1.0 - within / potential) * steepness) * potential / (1.0 - end.grading);
         if volts.value > largest.value {
             charge = charge + steepness * (volts - largest);
         }

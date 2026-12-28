@@ -104,9 +104,7 @@ impl Nodes {
         }
         let (contacted, body) = match extra {
             _ if shape.depleted => (Contact::None, Unknown::GROUND),
-            Extra { contact: None, .. } => {
-                (Contact::None, behind(inner_source, true, "body"))
-            }
+            Extra { contact: None, .. } => (Contact::None, behind(inner_source, true, "body")),
             Extra { body: Some(body), .. } => (Contact::Resistance, body),
             Extra { contact: Some(contact), .. } if shape.contact => {
                 (Contact::Resistance, behind(contact, true, "body"))
@@ -114,8 +112,7 @@ impl Nodes {
             Extra { contact: Some(contact), .. } => (Contact::Wire, contact),
         };
         let has_junctions = shape.body && !shape.depleted;
-        let junctions =
-            ["sbody", "dbody"].map(|suffix| behind(body, has_junctions, suffix));
+        let junctions = ["sbody", "dbody"].map(|suffix| behind(body, has_junctions, suffix));
         let temperature = match (shape.heated, extra.temperature) {
             (false, _) => Unknown::GROUND,
             (true, Some(node)) => node,

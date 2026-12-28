@@ -54,7 +54,7 @@ pub(super) struct Wiring {
     pub(super) back: [([Unknown; 2], Flow<1>); 2],
     pub(super) contact: Option<Conductance>,
     /// The current from the gate to the contact.
-    pub(super) into_contact: Option<([Unknown; 2], Flow<2>)>,
+    pub(super) through_contact: Option<([Unknown; 2], Flow<2>)>,
     /// From the body to the junctions of source and drain.
     pub(super) bodies: Option<[Conductance; 2]>,
     pub(super) heat: Option<Heat>,
@@ -151,7 +151,7 @@ impl Wiring {
             back: [source, drain].map(|end| storing(layout, [end, below])),
             contact: (nodes.contacted == Contact::Resistance)
                 .then(|| Conductance::new(layout, [nodes.contact, nodes.body])),
-            into_contact: has_contact.then(|| {
+            through_contact: has_contact.then(|| {
                 let pairs = [to_contact, [heat_node, GROUND]];
                 (to_contact, Flow::new(layout, to_contact, &pairs))
             }),

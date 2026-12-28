@@ -92,8 +92,7 @@ impl Setup<'_> {
         let by_ends = c.dvbd0 * decay(c.dvbd1 * length);
         if self.card.laws.front_coupling {
             let whole = film + oxide + c.cdsbs;
-            let reach =
-                (depleted * film + (seen.drain + c.vsce) * (by_ends * c.cdsbs)) / whole;
+            let reach = (depleted * film + (seen.drain + c.vsce) * (by_ends * c.cdsbs)) / whole;
             return [reach, reach + back * (oxide / whole)];
         }
         let barrier = heat(self.thermal.built_in) - heat(self.thermal.potential);

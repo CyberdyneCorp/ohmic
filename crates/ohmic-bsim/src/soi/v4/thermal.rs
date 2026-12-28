@@ -68,11 +68,8 @@ fn decay(by: f64, length: T) -> T {
 
 fn band_gap(card: &Card, kelvin: T) -> T {
     let c = &card.plain;
-    let [at_zero, slope, offset] = if card.laws.material {
-        [c.bg0sub, c.tbgasub, c.tbgbsub]
-    } else {
-        [1.16, 7.02e-4, 1108.0]
-    };
+    let [at_zero, slope, offset] =
+        if card.laws.material { [c.bg0sub, c.tbgasub, c.tbgbsub] } else { [1.16, 7.02e-4, 1108.0] };
     at_zero - kelvin.square() * slope / (kelvin + offset)
 }
 
@@ -126,11 +123,7 @@ impl Thermal {
             lowering: decay(p.dsub * size.d.length, length),
             output: decay(p.drout * size.d.length, length) * p.pdiblc1 + p.pdiblc2,
             mobility,
-            degradation: [
-                change * p.ua1 + p.ua,
-                change * p.ub1 + p.ub,
-                change * p.uc1 + p.uc,
-            ],
+            degradation: [change * p.ua1 + p.ua, change * p.ub1 + p.ub, change * p.uc1 + p.uc],
             velocity,
             inner: inner_resistance(size, change, is_heated),
             outer: outer_resistances(card, size, change, is_heated),

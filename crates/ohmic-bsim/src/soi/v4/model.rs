@@ -111,8 +111,7 @@ impl Law for Model {
             );
             notes.add("nch", message);
         }
-        let thermal =
-            Thermal::new(card, &size, Dual::constant(heating.actual), heating.nominal);
+        let thermal = Thermal::new(card, &size, Dual::constant(heating.actual), heating.nominal);
         for (what, value) in [
             ("mobility", thermal.mobility.value),
             ("saturation velocity", thermal.velocity.value),
@@ -232,10 +231,8 @@ impl Law for Model {
 
     fn overlap(&self, end: usize, volts: Dual<1>) -> Dual<1> {
         let [fixed, lightly_doped] = self.fixed.ends[end].overlap;
-        let layer = crate::common::LightlyDoped {
-            farads: lightly_doped,
-            scale: self.size.p.ckappa,
-        };
+        let layer =
+            crate::common::LightlyDoped { farads: lightly_doped, scale: self.size.p.ckappa };
         (volts * fixed + layer.smooth_charge(volts)) * self.size.d.fingers
     }
 
@@ -255,8 +252,7 @@ impl Law for Model {
         let heated;
         let thermal = match rise.filter(|_| self.is_heated) {
             Some(rise) => {
-                let kelvin =
-                    Dual { value: self.heating.actual + rise, slope: [card.polarity] };
+                let kelvin = Dual { value: self.heating.actual + rise, slope: [card.polarity] };
                 heated = Thermal::new(card, &self.size, kelvin, self.heating.nominal);
                 &heated
             }
@@ -289,7 +285,7 @@ impl Law for Model {
         (1.0 / ohms, self.body)
     }
 
-    fn into_contact(&self, card: &Card, volts: Dual<2>, rise: Option<f64>) -> Dual<2> {
+    fn through_contact(&self, card: &Card, volts: Dual<2>, rise: Option<f64>) -> Dual<2> {
         let area = self.areas[1];
         if area <= 0.0 || self.depletion == 2 || !card.laws.body_tunnel {
             return Dual::constant(0.0);
@@ -304,14 +300,20 @@ impl Law for Model {
             }
             None => &self.thermal,
         };
-        self.setup(card, thermal, Contact::Wire).into_contact(volts, area)
+        self.setup(card, thermal, Contact::Wire).through_contact(volts, area)
     }
 
     fn heat(&self) -> [f64; 2] {
         self.fixed.heat
     }
 
-    fn noise(&self, card: &Card, details: &Details, evaluation: &Evaluation, rise: f64) -> ChannelNoise {
+    fn noise(
+        &self,
+        card: &Card,
+        details: &Details,
+        evaluation: &Evaluation,
+        rise: f64,
+    ) -> ChannelNoise {
         let kelvin = self.heating.actual + rise;
         let heated = Thermal::new(card, &self.size, Dual::constant(kelvin), self.heating.nominal);
         let setup = self.setup(card, &heated, Contact::None);

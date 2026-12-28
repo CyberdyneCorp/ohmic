@@ -135,8 +135,7 @@ pub(super) trait Law: Clone + std::fmt::Debug + Send + Sync + 'static {
 
     /// Conductance in series with an end, by the voltages of gate and body above
     /// it and by the temperature.
-    fn series(&self, card: &Self::Card, end: usize, volts: [f64; 2], rise: Option<f64>)
-    -> Dual<3>;
+    fn series(&self, card: &Self::Card, end: usize, volts: [f64; 2], rise: Option<f64>) -> Dual<3>;
     /// Conductance of the gate, and that from the gate to the channel.
     fn gate(&self) -> f64;
     fn gate_channel(&self, details: &Self::Details) -> Dual<5>;
@@ -145,7 +144,7 @@ pub(super) trait Law: Clone + std::fmt::Debug + Send + Sync + 'static {
     fn body(&self) -> (f64, [f64; 2]);
     /// Current from the gate to the contact of the body, by the voltage between
     /// them and by the temperature.
-    fn into_contact(&self, card: &Self::Card, volts: Dual<2>, rise: Option<f64>) -> Dual<2>;
+    fn through_contact(&self, card: &Self::Card, volts: Dual<2>, rise: Option<f64>) -> Dual<2>;
     /// Thermal resistance in K/W and capacitance in J/K.
     fn heat(&self) -> [f64; 2];
 

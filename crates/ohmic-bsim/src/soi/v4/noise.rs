@@ -104,8 +104,7 @@ impl Setup<'_> {
         let outer = energy * current * current / (area * width) * shortening * at_drain
             / (drain + traps).powi(2);
         let strong = inner + outer;
-        let weak = c.noia * energy * current * current
-            / (width * d.length * 1e10 * traps * traps);
+        let weak = c.noia * energy * current * current / (width * d.length * 1e10 * traps * traps);
         if strong + weak > 0.0 { strong * weak / (strong + weak) } else { 0.0 }
     }
 }

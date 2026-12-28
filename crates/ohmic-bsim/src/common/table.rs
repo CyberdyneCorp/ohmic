@@ -34,6 +34,8 @@ macro_rules! parameter_table {
                 reader: &mut ohmic_models::kit::Reader<'_>
                 $(, $given: $type)*
             ) -> ohmic_base::SimResult<Self> {
+                // Not every table refers to all of them.
+                let _ = ($( &$given, )*);
                 $( let $plain = reader.or(&[stringify!($plain)], $plain_default)?; )*
                 Ok(Self { $( $plain, )* })
             }
@@ -46,7 +48,7 @@ macro_rules! parameter_table {
                 $(, $given: $type)*,
                 $table: &Plain,
             ) -> ohmic_base::SimResult<Self> {
-                let _ = $table;
+                let _ = ($table, $( &$given, )*);
                 $(
                     let $scaled = $crate::common::Scaled::read_like(
                         reader,

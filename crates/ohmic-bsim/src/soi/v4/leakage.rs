@@ -149,12 +149,10 @@ impl Setup<'_> {
             surface(&end.leakage, law, end.width, field, body)
         };
         let body = channel.seen.body;
-        let surface =
-            [at(0, gates[1], -drain, body), at(1, gates[0], drain, body - drain)];
+        let surface = [at(0, gates[1], -drain, body), at(1, gates[0], drain, body - drain)];
         let voltage = warm(self.thermal.voltage);
-        let exponentials = [0, 1].map(|index| {
-            exp_continued(acting.volts[index] / (voltage * acting.ends[index].ideal))
-        });
+        let exponentials = [0, 1]
+            .map(|index| exp_continued(acting.volts[index] / (voltage * acting.ends[index].ideal)));
         let mut junctions = [0, 1].map(|index| {
             let (end, factors) = (acting.ends[index], acting.factors[index]);
             junction(self, end, factors, acting.volts[index], exponentials[index])
@@ -238,11 +236,9 @@ impl Setup<'_> {
         if !is_off && drain != 0.0 {
             let early = (acting.volts[0] + acting.volts[1]) / fixed.early + 1.0;
             let charge = smooth_sum(early, injected[0] + injected[1]);
-            let factor =
-                if charge.value < 0.1 { Dual::constant(10.0) } else { charge.recip() };
+            let factor = if charge.value < 0.1 { Dual::constant(10.0) } else { charge.recip() };
             let current = warm(acting.factors[1].bipolar) * (area * fixed.current);
-            transport =
-                current * fixed.transport * (exponentials[0] - exponentials[1]) * factor;
+            transport = current * fixed.transport * (exponentials[0] - exponentials[1]) * factor;
         }
         Transport {
             emitters: emitted.map(|current| current * (fixed.current * (1.0 - fixed.transport))),

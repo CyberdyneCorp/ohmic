@@ -7,8 +7,7 @@ use ohmic_models::kit::Dual;
 
 use super::super::maths::{
     LARGEST_EXPONENT, SMALLEST, effective_flat_band, exp_clamped, exp_continued, soft_step,
-    soft_step_continued,
-    stay_below,
+    soft_step_continued, stay_below,
 };
 use super::channel::Channel;
 use super::fixed::{ELECTRONS, End, HOLES};
@@ -48,9 +47,7 @@ impl Setup<'_> {
     /// Flat band of the gate over the body.
     pub(super) fn tunnel_flat_band(&self) -> Dual<1> {
         let long = &self.fixed.long;
-        self.card.polarity * long.threshold
-            - self.thermal.potential
-            - self.thermal.root * long.k1
+        self.card.polarity * long.threshold - self.thermal.potential - self.thermal.root * long.k1
     }
 
     /// `gates` are the voltages from the gate to the acting source and drain.
@@ -72,15 +69,14 @@ impl Setup<'_> {
         let effective = effective_flat_band(flat_band, gate - body, 0.02, 4.0);
         let inverted = self.over_oxide(channel, flat_band, effective);
         if laws.channel_tunnel {
-            let shares = self.into_channel(channel, inverted);
-            result.ends = [0, 1].map(|index: usize| {
-                shares[index] + edge(self, ends[index], gates[index])
-            });
+            let shares = self.through_channel(channel, inverted);
+            result.ends =
+                [0, 1].map(|index: usize| shares[index] + edge(self, ends[index], gates[index]));
         }
         if to_body {
             let accumulated = flat_band - effective;
             let accumulated = if accumulated.value < 0.0 { none } else { accumulated };
-            result.body = self.into_body(channel, flat_band, [inverted, accumulated]);
+            result.body = self.through_body(channel, flat_band, [inverted, accumulated]);
         }
         result
     }
@@ -102,7 +98,7 @@ impl Setup<'_> {
     }
 
     /// Through the channel to both ends.
-    fn into_channel(&self, channel: &Channel, over_oxide: D) -> [D; 2] {
+    fn through_channel(&self, channel: &Channel, over_oxide: D) -> [D; 2] {
         let p = &self.size.p;
         let scale = heat(self.thermal.voltage) * p.nigc;
         let gate = channel.seen.gate;
@@ -127,7 +123,7 @@ impl Setup<'_> {
         ]
     }
 
-    fn into_body(&self, channel: &Channel, flat_band: D, [inverted, accumulated]: [D; 2]) -> D {
+    fn through_body(&self, channel: &Channel, flat_band: D, [inverted, accumulated]: [D; 2]) -> D {
         let (p, c, d) = (&self.size.p, &self.card.plain, &self.size.d);
         let volts = channel.seen.gate - channel.body.voltage;
         let is_forward = volts.value >= 0.0;
@@ -142,11 +138,8 @@ impl Setup<'_> {
         } else {
             soft_step_continued((flat_band - volts) / c.vecb) * c.vecb
         };
-        let rest = if breakdown == 0.0 {
-            Dual::constant(1.0)
-        } else {
-            1.0 - over_oxide / breakdown
-        };
+        let rest =
+            if breakdown == 0.0 { Dual::constant(1.0) } else { 1.0 - over_oxide / breakdown };
         let rest = if rest.value < 0.01 { Dual::constant(0.01) } else { rest };
         let growth = (shape[0] - over_oxide * shape[1]) * (slope * c.toxqm) / rest;
         let area = channel.width * (d.length / d.segments) + self.fixed.tunnel_area;
@@ -155,7 +148,7 @@ impl Setup<'_> {
 
     /// From the part of the gate with the other doping, of `area` in m², to the
     /// contact of the body.
-    pub(super) fn into_contact(&self, volts: Dual<2>, area: f64) -> Dual<2> {
+    pub(super) fn through_contact(&self, volts: Dual<2>, area: f64) -> Dual<2> {
         let (p, c) = (&self.size.p, &self.card.plain);
         let flat_band = self.tunnel_flat_band().lift::<2>([1]) + OPPOSITE;
         if !self.card.laws.body_tunnel || volts.value >= flat_band.value {

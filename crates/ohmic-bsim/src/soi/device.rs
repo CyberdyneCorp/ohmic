@@ -124,7 +124,8 @@ impl<L: Law> Transistor<L> {
         let polarity = L::polarity(&card);
         let pairs = core_pairs(&nodes);
         let ends = junction_pairs(&nodes);
-        let junctions = (law.shape().body).then(|| Controls::new(layout, [ends[0], ends[1]], polarity));
+        let junctions =
+            (law.shape().body).then(|| Controls::new(layout, [ends[0], ends[1]], polarity));
         Ok(Self {
             name: spec.name.clone(),
             controls: Controls::new(layout, pairs, polarity),
@@ -313,7 +314,13 @@ impl<L: Law> Transistor<L> {
     }
 
     /// Adds the resistances and what crosses them.
-    fn resistances(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>, at: &Where, details: &L::Details) {
+    fn resistances(
+        &self,
+        cx: &EvalContext<'_>,
+        out: &mut Stamps<'_>,
+        at: &Where,
+        details: &L::Details,
+    ) {
         let (polarity, m) = (self.controls.polarity, self.instance.channel.multiplier);
         let is_reversed = at.core.at[DRAIN] < 0.0;
         let rise = polarity * at.core.at[HEAT];
@@ -339,10 +346,14 @@ impl<L: Law> Transistor<L> {
         if let Some(conductance) = &self.wiring.contact {
             conductance.stamp(cx, out, contact * m);
         }
-        if let Some((ends, flow)) = &self.wiring.into_contact {
+        if let Some((ends, flow)) = &self.wiring.through_contact {
             let volts = [polarity * cx.across(ends[0], ends[1]), at.core.at[HEAT]];
             let [volts, _] = Dual::variables(volts);
-            flow.current(out, polarity, self.law.into_contact(&self.card, volts, Some(rise)) * m);
+            flow.current(
+                out,
+                polarity,
+                self.law.through_contact(&self.card, volts, Some(rise)) * m,
+            );
         }
         if let Some(ends) = &self.wiring.bodies {
             for (conductance, siemens) in ends.iter().zip(bodies) {
@@ -394,8 +405,7 @@ impl<L: Law> DeviceModel for Transistor<L> {
         for (end, mechanism) in [(1, "thermal_rd"), (0, "thermal_rs")] {
             let Some(lead) = &self.wiring.leads[end] else { continue };
             let controls = lead.controls(cx, polarity);
-            let siemens =
-                self.law.series(&self.card, end, controls, Some(point.rise)).value;
+            let siemens = self.law.series(&self.card, end, controls, Some(point.rise)).value;
             let is_source = (end == 0) != point.is_reversed;
             let by_source = if is_source { noise.by_source * siemens } else { 0.0 };
             list.white(mechanism, lead.ends, thermal * siemens * (1.0 + by_source));
@@ -467,9 +477,10 @@ impl<L: Law> DeviceModel for Transistor<L> {
             "vdsat" => return Some(self.law.query(&details, Query::Saturation)),
             _ => {}
         }
-        flows.of_channel(name).or_else(|| flows.of_ends(name, point.is_reversed)).map(|value| {
-            value * self.instance.channel.multiplier
-        })
+        flows
+            .of_channel(name)
+            .or_else(|| flows.of_ends(name, point.is_reversed))
+            .map(|value| value * self.instance.channel.multiplier)
     }
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "ohmic-bsim"
-description = "BSIM3 and BSIM4 MOS transistor models, derived from the code of UC Berkeley"
+description = "BSIM3, BSIM4 and BSIMSOI transistor models, derived from the code of UC Berkeley"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
