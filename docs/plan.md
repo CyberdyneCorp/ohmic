@@ -301,19 +301,19 @@ Ohmic at the first counts.
 
 | Outcome | First count | Second count | Third count | Fourth count | Now | ngspice |
 | --- | --- | --- | --- | --- | --- | --- |
-| Runs, of 602 | 109 | 119 | 235 | 284 | 305 | 356 |
-| Stopped after the time limit | 1 | 1 | 25 | 30 | 13 | 23 |
+| Runs, of 602 | 109 | 119 | 235 | 284 | 307 | 358 |
+| Stopped after the time limit | 1 | 1 | 25 | 30 | 11 | 22 |
 
-Both run 277 of the netlists, Ohmic alone 28, and ngspice alone 79. The machine was busy, so numbers near the time limit vary by about five.
+Both run 279 of the netlists, Ohmic alone 28, and ngspice alone 79. The machine was busy, so numbers near the time limit vary by about five.
 
 337 netlists give results that `tools/compare_decks.py` can compare, also some that end with an error message in one program.
-223 of them agree within 1 % of the range of each signal, and 114 differ. The causes of these, and of what cannot be compared:
+209 of them agree within 1 % of the range of each signal, and 128 differ. The causes of these, and of what cannot be compared:
 
 - Faults of Ohmic: 8, in 14 netlists. All are repaired; the page lists them.
-- ngspice, in 66 netlists: transmission lines, the time at which bridges and `d_osc` switch, delays of PSpice logic, totals of noise, `.sens` of bipolar transistors.
-- Both are right in 46: random numbers, the phase of oscillators, circuits with several operating points, and time steps, with
+- ngspice, in 75 netlists: transmission lines, the time at which bridges and `d_osc` switch, delays of PSpice logic, totals of noise, `.sens` of bipolar transistors.
+- Both are right in 48: random numbers, the phase of oscillators, circuits with several operating points, and time steps, with
   tighter tolerances as the proof.
-- Ohmic lacks something in 65, and says so.
+- Ohmic lacks something in 68, and says so. One of them, a transimpedance amplifier with `abstol=1e-11`, stops with "time step too small".
 
 `just ngspice-examples` repeats all of this with an unpacked source archive. It takes more than an hour, because ngspice needs up to 15 minutes for one of the
 large circuits, and copies the netlists to a temporary folder. `just survey-ngspice` only counts what runs, in about six minutes. A first survey, of

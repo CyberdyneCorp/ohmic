@@ -4,7 +4,7 @@
 
 All 602 files in the examples and tests of ngspice 47 that end in `.cir`, `.sp`, `.net` or `.spice` or hold a script, also those
 that are only parts of a netlist. "Runs" means that the program ends without an error message. Results agree when every signal that both
-programs give differs by at most 1 % of its range, with edges at most 0.2 % of the simulated time apart.
+programs give differs by at most 1 % of its range, with edges at most 0.2 % of the simulated time apart, and both go on to the same time.
 The first columns are for the netlist as it is. `examples/digital/digital_devices/*.cir`, `examples/probe/555-timer-2.cir`, `examples/soa/bjt-soa.cir`
 are compared in the PSpice dialect of both programs, for which they are written.
 What differs in general is in the [differences from ngspice](guide/differences-from-ngspice.md).
@@ -16,21 +16,21 @@ What differs in general is in the [differences from ngspice](guide/differences-f
 
 | Runs in | Netlists |
 | --- | --- |
-| both | 277 |
+| both | 279 |
 | Ohmic only | 28 |
 | ngspice only | 79 |
-| neither | 218 |
+| neither | 216 |
 
-Of those that do not run, 13 reach the time limit in Ohmic and 23 in ngspice.
+Of those that do not run, 11 reach the time limit in Ohmic and 22 in ngspice.
 
 | Results | Meaning | Netlists |
 | --- | --- | --- |
-| agree | The results agree within 1 % | 223 |
+| agree | The results agree within 1 % | 209 |
 | agree by hand | The results agree, compared in another way than by this tool | 11 |
-| ngspice | They differ, and those of ngspice are wrong or less exact | 66 |
-| both | They differ, and both are right: random numbers, oscillators, more than one solution | 46 |
+| ngspice | They differ, and those of ngspice are wrong or less exact | 75 |
+| both | They differ, and both are right: random numbers, oscillators, more than one solution | 48 |
 | ohmic | They differ, and those of Ohmic are wrong | 0 |
-| ohmic lacks | Ohmic does not have something and says so | 65 |
+| ohmic lacks | Ohmic does not have something, or finds no solution, and says so | 68 |
 | ngspice lacks | ngspice gives no results: a missing file or model, another program, or a time limit | 134 |
 | nothing | Neither has something to simulate: parts of netlists, and tests of messages | 57 |
 | open | The cause is not known | 0 |
@@ -48,7 +48,7 @@ All of these are repaired, and the tables below show the results after that.
 | `examples/xspice/pwm-osc/fmcw-dosc.cir`, `examples/xspice/d_lut/mult4bit.spi` | After `fft` and `linearize`, `eprvcd` knew no digital nodes, or showed levels of the evenly spaced times only |
 | `examples/noise/baker-252-gain.cir` | `set sqrnoise` had no effect: densities came per root hertz instead of per hertz |
 | `examples/inductive-systems/positive-definite-[124].cir` | Inductors whose couplings are not possible together gave no warning, also after `alter` in a script |
-| `examples/TransmissionLines/ltra4_1_line.sp` | After a diode had lost its charge, its current swung between two values from step to step: 27.6 mV for 5 ns. Now it ends after two steps |
+| `examples/TransmissionLines/ltra4_1_line.sp` | After a diode had lost its charge, its current swung between two values from step to step: 27.6 mV for 5 ns. Now it ends after three steps |
 | `examples/TransmissionLines/cpl_ibm1.sp`, `examples/TransmissionLines/cpl_ibm1a.sp` | An open wire of a coupled line beside transistors was refused with "no unique solution" |
 | `examples/xspice/table/table-model-mos-?d-[35].sp` | A ring that rested at its unstable balance did so without a word. Now there is a warning |
 
@@ -65,13 +65,13 @@ All of these are repaired, and the tables below show the results after that.
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
 | `MC_2_circ.sp` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
-| `MC_2_control.sp` | no | too slow | nothing | Loads a circuit from a path on a drive `D:` |
-| `MC_ring.sp` | too slow | too slow | both | Random transistors. 31 rings swing at 447 MHz on average in Ohmic and 444 MHz in ngspice, with a deviation of 16 and 15 MHz; the error of such a mean is 3 MHz |
+| `MC_2_control.sp` | no | yes | nothing | Loads a circuit from a path on a drive `D:` |
+| `MC_ring.sp` | yes | too slow | both | Random transistors. 31 rings swing at 447 MHz on average in Ohmic and 444 MHz in ngspice, with a deviation of 16 and 15 MHz; the error of such a mean is 3 MHz |
 | `MC_ring_ts.sp` | no | too slow | ohmic lacks | `begin` without a condition in a script. The ring is that of `MC_ring.sp` |
 | `MonteCarlo.sp` | yes | yes | both | Random numbers. The distributions of `sunif`, `sgauss`, `agauss`, `gauss`, `aunif`, `unif`, `limit` and `trrandom` agree within the error of 800 to 4000 samples |
 | `OpWien.sp` | yes | yes | both | Random numbers. The distributions of `sunif`, `sgauss`, `agauss`, `gauss`, `aunif`, `unif`, `limit` and `trrandom` agree within the error of 800 to 4000 samples |
 | `mc_ring_circ.net` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
-| `mc_ring_lib_complete_actual.cir` | no | too slow | ohmic lacks | `unlet` of the vector that is the scale of a plot. The ring is that of `MC_ring.sp` |
+| `mc_ring_lib_complete_actual.cir` | no | no | ohmic lacks | `unlet` of the vector that is the scale of a plot. The ring is that of `MC_ring.sp` |
 | `rand_numb_test.cir` | yes | yes | both | Random numbers. The distributions of `sunif`, `sgauss`, `agauss`, `gauss`, `aunif`, `unif`, `limit` and `trrandom` agree within the error of 800 to 4000 samples |
 
 ## examples/SkywaterOpenSourcePDK
@@ -85,7 +85,7 @@ All of these are repaired, and the tables below show the results after that.
 
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
-| `output.net` | no | yes | agree |  |
+| `output.net` | no | yes | ohmic lacks | Ohmic stops after 1 ps with "time step too small". With `abstol=1e-9` in place of 1e-11 it runs, and with `reltol=1e-6` `vout2` then agrees |
 
 ## examples/TransmissionLines
 
@@ -201,9 +201,9 @@ All of these are repaired, and the tables below show the results after that.
 | --- | --- | --- | --- | --- |
 | `adder_common.inc` | no | no | nothing | A part of a netlist without its library |
 | `auto_bridge/adder_auto.cir` | yes | yes | agree |  |
-| `auto_bridge/adder_bidi.cir` | yes | yes | agree |  |
-| `auto_bridge/adder_bidi2.cir` | yes | yes | agree |  |
-| `auto_bridge/adder_bidi3.cir` | yes | yes | agree |  |
+| `auto_bridge/adder_bidi.cir` | yes | yes | ngspice | All outputs jump from 0 to 3 V at the start, though no input changes, and come back after 6.3 to 6.5 ns. After that both agree |
+| `auto_bridge/adder_bidi2.cir` | yes | yes | ngspice | All outputs jump from 0 to 3 V at the start, though no input changes, and come back after 6.3 to 6.5 ns. After that both agree |
+| `auto_bridge/adder_bidi3.cir` | yes | yes | ngspice | All outputs jump from 0 to 3 V at the start, though no input changes, and come back after 6.3 to 6.5 ns. After that both agree |
 | `auto_bridge/adder_family.cir` | yes | yes | ohmic lacks | `pre_set auto_bridge`, with a warning. With the bridges written as elements both agree within 2e-16 |
 | `auto_bridge/shared_line.cir` | yes | yes | agree |  |
 | `auto_bridge/vcc.cir` | yes | yes | ngspice | A bridge switches at the end of a time step instead of at the threshold |
@@ -215,8 +215,8 @@ All of these are repaired, and the tables below show the results after that.
 | `digital_devices/7490a.cir` | no | yes | ngspice | One delay for all rules of a `PINDLY`, and the maximum where the typical one is missing. The logic is the same. Flip-flops start at 0 instead of unknown |
 | `digital_devices/74f524.cir` | no | yes | ngspice | One delay for all rules of a `PINDLY`, and the maximum where the typical one is missing. The logic is the same. Flip-flops start at 0 instead of unknown |
 | `digital_devices/behav-283-1.cir` | no | yes | agree |  |
-| `digital_devices/behav-283.cir` | no | yes | agree |  |
-| `digital_devices/behav-568.cir` | no | yes | agree |  |
+| `digital_devices/behav-283.cir` | no | yes | ngspice | Pulses of 1 to 3 ps inside a `LOGICEXP`, of which ngspice makes gates with delays of 1 ps. Other levels agree |
+| `digital_devices/behav-568.cir` | no | yes | ngspice | Pulses of 1 to 3 ps inside a `LOGICEXP`, of which ngspice makes gates with delays of 1 ps. Other levels agree |
 | `digital_devices/behav-tristate-pulse.cir` | no | yes | ngspice | One delay for all rules of a `PINDLY`, and the maximum where the typical one is missing. The logic is the same. Flip-flops start at 0 instead of unknown |
 | `digital_devices/behav-tristate.cir` | yes | yes | ngspice | One delay for all rules of a `PINDLY`, and the maximum where the typical one is missing. The logic is the same. Flip-flops start at 0 instead of unknown |
 | `digital_devices/counter.cir` | no | yes | both | Both count the same. Flip-flops without a reset are unknown at the start in Ohmic, as in PSpice, and 0 in ngspice |
@@ -256,23 +256,23 @@ All of these are repaired, and the tables below show the results after that.
 | --- | --- | --- | --- | --- |
 | `Circuits/85/c1355/c1355.net` | yes | yes | agree |  |
 | `Circuits/85/c1355/c1355_ann.net` | yes | too slow | agree |  |
-| `Circuits/85/c1908/c1908.net` | too slow | too slow | agree |  |
+| `Circuits/85/c1908/c1908.net` | yes | too slow | agree |  |
 | `Circuits/85/c1908/c1908_ann.net` | too slow | too slow | agree |  |
-| `Circuits/85/c2670/c2670.net` | too slow | too slow | agree |  |
+| `Circuits/85/c2670/c2670.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.8 % |
 | `Circuits/85/c2670/c2670_ann.net` | too slow | too slow | agree |  |
 | `Circuits/85/c3540/c3540.net` | too slow | too slow | agree |  |
 | `Circuits/85/c3540/c3540_ann.net` | too slow | too slow | agree |  |
 | `Circuits/85/c432/c432.net` | yes | yes | agree |  |
 | `Circuits/85/c432/c432_ann.net` | yes | yes | agree |  |
 | `Circuits/85/c499/c499.net` | yes | yes | agree |  |
-| `Circuits/85/c499/c499_ann.net` | yes | too slow | agree |  |
+| `Circuits/85/c499/c499_ann.net` | yes | yes | agree |  |
 | `Circuits/85/c5315/c5315.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.8 % |
 | `Circuits/85/c5315/c5315_ann.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.8 % |
 | `Circuits/85/c6288/c6288.net` | too slow | too slow | agree |  |
 | `Circuits/85/c6288/c6288_ann.net` | too slow | too slow | agree |  |
 | `Circuits/85/c7552/c7552.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.8 % |
 | `Circuits/85/c880/c880.net` | yes | yes | agree |  |
-| `Circuits/85/c880/c880_ann.net` | yes | too slow | agree |  |
+| `Circuits/85/c880/c880_ann.net` | yes | yes | agree |  |
 
 ## examples/loops
 
@@ -294,7 +294,7 @@ All of these are repaired, and the tables below show the results after that.
 | --- | --- | --- | --- | --- |
 | `buggy-meas-tran.sp` | no | no | agree by hand | Most of its measurements have mistakes on purpose, and Ohmic stops at them. The 18 correct ones agree within 4e-4, but for `avg`, which is wrong in ngspice |
 | `func_cap.sp` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
-| `inv-meas-tran-auto.sp` | yes | no | agree |  |
+| `inv-meas-tran-auto.sp` | yes | no | ohmic lacks | `autostop`, with a warning, so that Ohmic goes on to 4 ns and ngspice to 2.13 ns. Up to there both agree |
 | `inv-meas-tran-control.sp` | yes | yes | agree |  |
 | `inv-meas-tran.sp` | yes | no | agree |  |
 | `meas_expression.cir` | yes | yes | agree |  |
@@ -447,7 +447,7 @@ All of these are repaired, and the tables below show the results after that.
 | `compl_cross_quad_osc_pss.cir` | no | no | ngspice lacks | `.pss` is not compiled into this ngspice, and Ohmic wants the name of a node in it, not `1`. With `.tran` the periods agree within 5e-4 for `reltol=1e-5` |
 | `compl_cross_quad_osc_pss_ctrl.cir` | no | yes | agree |  |
 | `hartley_osc_pss.cir` | yes | no | ngspice lacks | `.pss` is not compiled into this ngspice. With `.tran` the periods agree within 1e-4, and with that of `.pss` in Ohmic |
-| `hartley_osc_pss_ctrl.cir` | no | no | agree |  |
+| `hartley_osc_pss_ctrl.cir` | no | no | ohmic lacks | `linearize` with a word that is no vector, `np=65536`, is an error. The transient analysis agrees |
 | `ring_osc_pss.cir` | no | no | ngspice lacks | `.pss` is not compiled into this ngspice, and Ohmic wants the name of a node in it, not `1`. With `.tran` the periods agree within 5e-4 for `reltol=1e-5` |
 | `ring_osc_pss_ctrl.cir` | yes | yes | agree |  |
 | `vackar_osc_pss.cir` | no | no | ngspice lacks | `.pss` is not compiled into this ngspice. There is no steady state to find: in `.tran` of both the swing falls from 10.0 to 9.2 V in 0.4 ms |
@@ -569,7 +569,7 @@ All of these are repaired, and the tables below show the results after that.
 | `bjt_ac_par.sp` | yes | yes | agree |  |
 | `bjtnoise.cir` | yes | yes | ngspice | `inoise_total` is not the integral of its own spectrum; see the differences. The spectra agree |
 | `compose-examples.cir` | no | no | nothing | A test of the message for a wrong `compose`, which both give |
-| `cutout1.cir` | yes | yes | agree |  |
+| `cutout1.cir` | yes | yes | ngspice | `cutout` up to a time after the end leaves out the last point, at 10 ms. The others agree |
 | `dc_loop.sp` | yes | yes | agree |  |
 | `diode_ac_par.sp` | yes | yes | agree |  |
 | `gain_stage.cir` | yes | yes | agree |  |
@@ -597,7 +597,7 @@ All of these are repaired, and the tables below show the results after that.
 | `npn_out_qs.sp` | yes | yes | agree |  |
 | `self-heat.sp` | yes | yes | agree |  |
 | `vbic99_dc.sp` | yes | yes | agree |  |
-| `vbic99_tran.sp` | yes | yes | agree |  |
+| `vbic99_tran.sp` | yes | yes | both | Time steps at the short pulses of the substrate current. With `reltol=1e-5` both agree within 0.8 % |
 | `vbic_ac_par.sp` | yes | yes | ngspice | The conductance `gm` of the model is off, against slopes of its own direct currents; those of Ohmic agree within 0.2 % |
 
 ## examples/vdmos
@@ -665,9 +665,9 @@ All of these are repaired, and the tables below show the results after that.
 | `pll/f-p-det-d-sub.cir` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
 | `pll/loop-filter-2.cir` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
 | `pll/loop-filter.cir` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
-| `pll/pll-digital-iplot.cir` | yes | no | agree |  |
-| `pll/pll-xspice-fstep.cir` | no | yes | ohmic lacks | `stop` and `resume`, with an error message. The run goes on without the changes that they make room for |
-| `pll/pll-xspice.cir` | yes | no | agree |  |
+| `pll/pll-digital-iplot.cir` | yes | too slow | ngspice | Stops after 23.7 us of the transient analysis: "timestep too small". Up to there both agree within 1 % |
+| `pll/pll-xspice-fstep.cir` | no | too slow | ohmic lacks | `stop` and `resume`, with an error message. The run goes on without the changes that they make room for |
+| `pll/pll-xspice.cir` | yes | too slow | ngspice | Stops after 23.7 us of the transient analysis: "timestep too small". Up to there both agree within 1 % |
 | `pll/shared-pll-xspice.cir` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
 | `pll/test-f-p-det.cir` | yes | yes | ngspice | A bridge switches at the end of a time step: 50 ps after the threshold in steps of 100 ps. The logic is the same |
 | `pll/test_vco.cir` | no | yes | agree |  |
@@ -712,7 +712,7 @@ All of these are repaired, and the tables below show the results after that.
 | `transmission_lines/mlin_tran.cir` | yes | yes | both | Edges of 10 ps with steps of 10 ps. With steps of 1 ps the levels between the edges agree within 0.02 %, and the edges within 1 ps |
 | `various/analog_models1_transient.sp` | yes | yes | agree |  |
 | `various/astate.cir` | yes | yes | agree |  |
-| `various/astate_pulse.cir` | yes | yes | agree |  |
+| `various/astate_pulse.cir` | yes | yes | ngspice | Its `astate` gives 0 V at 1 and 2 ns, though the input has had the same value since the start. All later values agree |
 | `various/filesource-test.sp` | yes | yes | agree |  |
 | `various/pwlts1.cir` | yes | yes | agree |  |
 | `various/ro_nand_digi.cir` | yes | yes | ngspice | A bridge switches at the end of a time step instead of at the threshold |

@@ -366,6 +366,31 @@ files = ["*/diffpair.cir"]
 
 [[cause]]
 verdict = "ngspice"
+text = "Pulses of 1 to 3 ps inside a `LOGICEXP`, of which ngspice makes gates with delays of 1 ps. Other levels agree"
+files = ["examples/digital/digital_devices/behav-283.cir", "examples/digital/digital_devices/behav-568.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "All outputs jump from 0 to 3 V at the start, though no input changes, and come back after 6.3 to 6.5 ns. After that both agree"
+files = ["examples/digital/auto_bridge/adder_bidi.cir", "examples/digital/auto_bridge/adder_bidi[23].cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "`cutout` up to a time after the end leaves out the last point, at 10 ms. The others agree"
+files = ["examples/various/cutout1.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Its `astate` gives 0 V at 1 and 2 ns, though the input has had the same value since the start. All later values agree"
+files = ["examples/xspice/various/astate_pulse.cir"]
+
+[[cause]]
+verdict = "both"
+text = "Time steps at the short pulses of the substrate current. With `reltol=1e-5` both agree within 0.8 %"
+files = ["examples/vbic/vbic99_tran.sp"]
+
+[[cause]]
+verdict = "ngspice"
 text = "Stops after 23.7 us of the transient analysis: \"timestep too small\". Up to there both agree within 1 %"
 files = ["examples/xspice/pll/pll-xspice.cir", "examples/xspice/pll/pll-digital-iplot.cir"]
 
