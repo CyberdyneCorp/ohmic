@@ -144,6 +144,9 @@ export class SimulatorView {
     addEventListener("pagehide", this.#keepNow);
     bench.on("status", (status) => this.#showStatus(status));
     bench.on("run", () => this.#awaitResult());
+    // Whoever goes on with something else does not want to be led away from it.
+    const stay = () => (this.#bringsResult = false);
+    for (const type of ["pointerdown", "keydown"]) this.#panes.element.addEventListener(type, stay, { capture: true });
     bench.on("result", (result) => {
       // Without waveforms, or with messages only, the numbers are the result.
       const hasWaves = result.sets.some(({ scale, length }) => scale !== null && length > 1);

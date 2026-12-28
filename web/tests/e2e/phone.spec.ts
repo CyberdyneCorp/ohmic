@@ -1,7 +1,7 @@
 /** The simulator on a phone: the waveform and the drawing have most of the screen. */
 
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { expectGoodPage, lamp, netlist, open, scope, show } from "./helpers";
+import { expectGoodPage, lamp, netlist, open, runWritten, scope, show, write } from "./helpers";
 
 test.skip(({ isMobile }) => !isMobile, "about phones");
 
@@ -163,4 +163,24 @@ test("text of twice the size keeps everything in reach", async ({ page }) => {
   const menu = await boxOf(page.locator(".tools-menu"));
   expect(menu.x).toBeGreaterThanOrEqual(0);
   expect(menu.right).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+test("a result that comes late does not lead away from what somebody does", async ({ page }) => {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\.wasm$/, async (route) => {
+    await released;
+    await route.continue();
+  });
+  // Numbers only, for which the page would turn to the results.
+  const text = "Divider\nV1 in 0 10\nR1 in out 1k\nR2 out 0 1k\n.op\n.end\n";
+  await page.goto("./#/simulator");
+  await page.getByRole("tab", { name: "Netlist", exact: true }).click();
+  await write(page, text);
+  await runWritten(page);
+  await page.getByRole("tab", { name: "Netlist", exact: true }).click();
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  release();
+  await expect(lamp(page)).toHaveText(/^Finished in/);
+  await expect(page.getByRole("menuitem", { name: /^Save/ }).first()).toBeVisible();
 });

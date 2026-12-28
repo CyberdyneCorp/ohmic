@@ -79,12 +79,9 @@ test("a file beside a netlist can be changed, and goes along to the simulator", 
   await expectGoodPage(page);
   await circuit(page).getByRole("link", { name: "Open in the simulator" }).click();
   await expect(status(page)).toHaveText("Finished");
-  // A narrow page turns to the results once, which may be after the first click.
-  await expect(async () => {
-    await show(page, "Netlist");
-    await page.getByRole("tab", { name: "resistor.va" }).click({ timeout: 1000 });
-    expect(await netlist(page)).toContain("V(p, n) / (2 * r)");
-  }).toPass();
+  await show(page, "Netlist");
+  await page.getByRole("tab", { name: "resistor.va" }).click();
+  expect(await netlist(page)).toContain("V(p, n) / (2 * r)");
   check();
 });
 
