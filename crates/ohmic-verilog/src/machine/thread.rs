@@ -48,7 +48,7 @@ impl State {
         if self.threads[index as usize].turn == turn {
             if !self.reports.is_empty() {
                 // It looks at its conditions again.
-                self.reports.retain(|(process, _)| *process != index);
+                self.forget_reports(index);
             }
             self.run_process(design, index);
         }

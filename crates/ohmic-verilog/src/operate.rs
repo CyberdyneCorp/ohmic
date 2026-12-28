@@ -23,6 +23,17 @@ pub(crate) fn unary(operator: Unary, value: Bits) -> Bits {
     }
 }
 
+/// The comparisons where some bits fit everything. They are rare, and stay out of the way of the
+/// others.
+#[inline(never)]
+fn compare_with_holes(operator: Binary, a: &Bits, b: &Bits) -> Bits {
+    match operator {
+        Binary::Fits => Bits::truth(a.fits(b)),
+        Binary::FitsNot => Bits::truth(a.fits(b).map(|fits| !fits)),
+        _ => Bits::flag(a.matches(b, operator == Binary::Unknown)),
+    }
+}
+
 /// Joins two values. `signed` is about both, except for shifts and powers, where it is about the
 /// first one, and `counts_down` about the exponent.
 pub(crate) fn binary(operator: Binary, a: Bits, b: &Bits, signed: bool, counts_down: bool) -> Bits {
@@ -47,10 +58,9 @@ pub(crate) fn binary(operator: Binary, a: Bits, b: &Bits, signed: bool, counts_d
         Binary::NotEqual => Bits::truth(a.equals(b).map(|same| !same)),
         Binary::Same => Bits::flag(a == *b),
         Binary::NotSame => Bits::flag(a != *b),
-        Binary::Fits => Bits::truth(a.fits(b)),
-        Binary::FitsNot => Bits::truth(a.fits(b).map(|fits| !fits)),
-        Binary::Open => Bits::flag(a.matches(b, false)),
-        Binary::Unknown => Bits::flag(a.matches(b, true)),
+        Binary::Fits | Binary::FitsNot | Binary::Open | Binary::Unknown => {
+            compare_with_holes(operator, &a, b)
+        }
         Binary::Less => ordered(&a, b, signed, Ordering::is_lt),
         Binary::LessEqual => ordered(&a, b, signed, Ordering::is_le),
         Binary::Greater => ordered(&a, b, signed, Ordering::is_gt),

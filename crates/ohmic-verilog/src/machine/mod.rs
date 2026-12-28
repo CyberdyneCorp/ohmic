@@ -611,9 +611,8 @@ impl State {
         for message in std::mem::take(&mut self.postponed) {
             self.display(design, &message);
         }
-        for (_, text) in std::mem::take(&mut self.reports) {
-            let seconds = self.now as f64 * 10_f64.powi(design.precision);
-            self.notices.push(Notice::Warning(format!("{text} at {seconds:e} s")));
+        if !self.reports.is_empty() {
+            self.show_reports(design);
         }
         self.check_drivers(design);
         let texts = self.dump.end_instant(design, &self.store, self.now);
@@ -639,7 +638,26 @@ impl State {
         self.start_work();
     }
 
+    #[cold]
+    fn note_report(&mut self, process: Option<u32>, text: &Arc<str>) {
+        self.reports.push((process.unwrap_or(u32::MAX), text.clone()));
+    }
+
+    #[cold]
+    fn forget_reports(&mut self, index: u32) {
+        self.reports.retain(|(process, _)| *process != index);
+    }
+
+    #[cold]
+    fn show_reports(&mut self, design: &Design) {
+        let seconds = self.now as f64 * 10_f64.powi(design.precision);
+        for (_, text) in std::mem::take(&mut self.reports) {
+            self.notices.push(Notice::Warning(format!("{text} at {seconds:e} s")));
+        }
+    }
+
     /// Runs the code of `final`.
+    #[cold]
     fn last_words(&mut self, design: &Design) {
         if std::mem::replace(&mut self.has_ended, true) || self.fault.is_some() {
             return;
