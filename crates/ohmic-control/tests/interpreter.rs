@@ -92,9 +92,9 @@ impl Simulator for Notes {
         Ok(())
     }
 
-    fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), String> {
+    fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<Option<String>, String> {
         self.asked.push(format!("option {name} {value:?}"));
-        Ok(())
+        Ok((name == "noinit").then(|| "it has no effect".to_owned()))
     }
 
     fn reset(&mut self) -> Result<(), String> {
@@ -425,6 +425,16 @@ fn vectors_of_two_plots_are_written_apart() {
 }
 
 #[test]
+fn the_scale_comes_first_also_beside_shorter_vectors() {
+    let raw = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("short.raw").display().to_string();
+    let shown = output(&format!(
+        "tran 1 3\nlet a = 7\nwrite {raw} v(out) a\nload {raw}\nprint line time[2] v(out)[2] a[2]"
+    ));
+    assert!(shown.contains("time[2] = 2.0"), "{shown}");
+    assert!(shown.contains("a[2] = 7.0"), "{shown}");
+}
+
+#[test]
 fn an_endless_loop_can_be_interrupted() {
     let (mut notes, mut shown) = (Notes::default(), Shown::default());
     let cancel = CancelToken::default();
@@ -449,6 +459,9 @@ fn compose_spaces_values_like_ngspice() {
     for (command, expected) in [
         ("start=-3 stop=4 lin=3", "-3 0.5 4\n"),
         ("start = -3 stop = 4 lin = 3 step = 1", "-3 0.5 4\n"),
+        ("start=1 step=2 lin=4", "1 3 5 7\n"),
+        ("stop=7 step=2 lin=4", "1 3 5 7\n"),
+        ("step=2 lin=3", "0 2 4\n"),
         ("start=0 stop=1 step=0.25", "0 0.25 0.5 0.75 1\n"),
         ("dec=1 start=0.1 stop=100", "0.1 1 10 100\n"),
         ("oct=1 start=1 stop=8", "1 2 4 8\n"),
@@ -530,4 +543,67 @@ fn scripts_can_ask_whether_an_analysis_failed() {
 fn only_sensible_seeds_are_taken() {
     let (_, shown) = run("setseed -1\nsetseed 1.5\nsetseed 0");
     assert_eq!(shown.errors.len(), 2, "{:?}", shown.errors);
+}
+
+#[test]
+fn an_option_without_effect_does_not_stop_a_script() {
+    let (_, shown) = run("option noinit\necho on");
+    assert_eq!(shown.out, "on\n");
+    assert!(shown.errors.is_empty(), "{:?}", shown.errors);
+    assert_eq!(shown.warnings, ["it has no effect"]);
+}
+
+#[test]
+fn a_node_with_any_name_can_get_a_vector() {
+    assert!(output("tran 1 3\nlet v(/22) = 7\nprint v(/22)").contains("v(/22) = 7.0"));
+    let (_, shown) = run("tran 1 3\nlet a/b = 7");
+    assert_eq!(shown.errors.len(), 1);
+}
+
+#[test]
+fn a_measurement_takes_expressions_of_the_script() {
+    let shown = output("tran 1 3\nmeas tran a find v(out) when v(out)=0.5*v(out)+1\nprint a");
+    assert!(shown.contains("a = 2.0"), "{shown}");
+    let shown = output("tran 1 3\nmeas tran a find v(out) at=vecmax(time)/2");
+    assert!(shown.contains("a "), "{shown}");
+}
+
+/// `let` changes a vector of the constants if there is one with the name, as in ngspice, and
+/// measurements find it there.
+#[test]
+fn a_measurement_finds_vectors_beside_the_constants() {
+    let shown = output(
+        "let level = 2\ntran 1 3\nlet c = 2*v(out)\nmeas tran top max c\nlet half = vecmax(c)/2\n\
+         meas tran same max v(out)\necho $&top $&same $&half\nmeas tran at when v(out)=level",
+    );
+    let line = shown.lines().find(|line| line.split(' ').count() == 3).unwrap();
+    let values: Vec<f64> = line.split(' ').map(|value| value.parse().unwrap()).collect();
+    assert!(values[0] == 2.0 * values[1] && values[1] == values[2], "{shown}");
+    assert!(shown.contains("at "), "{shown}");
+}
+
+#[test]
+fn a_window_beyond_the_results_is_a_warning() {
+    let (_, shown) = run("tran 1 3\nmeas tran a max v(out) from=0 to=100");
+    assert!(shown.errors.is_empty() && shown.out.contains('='), "{:?}", shown.errors);
+    assert!(shown.warnings[0].contains("the window is cut"), "{:?}", shown.warnings);
+}
+
+#[test]
+fn spectra_are_named_as_in_ngspice() {
+    let shown = output(
+        "tran 1 3\nset specwindow=none\nfft v(out)\necho $curplot $curplotname\nsetplot tran1\n\
+         psd 1 v(out)\necho $curplot $curplotname\nremzerovec\nprint length(frequency)",
+    );
+    assert!(shown.contains("sp1 Spectrum\n") && shown.contains("sp2 PSD\n"), "{shown}");
+    let (_, shown) = run("tran 1 3\npsd v(out)");
+    assert!(shown.errors[0].contains("psd width vector"), "{:?}", shown.errors);
+}
+
+#[test]
+fn a_moving_mean_has_a_window() {
+    let shown =
+        output("tran 1 3\nset mtimeavgwindow=100\nlet a = mtimeavg(v(out))\nprint a[0] mean(a)");
+    let values: Vec<&str> = shown.lines().filter_map(|line| line.split(" = ").nth(1)).collect();
+    assert_eq!(values[0], values[1], "{shown}");
 }

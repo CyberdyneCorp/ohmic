@@ -25,6 +25,9 @@ use crate::scope::ScopeId;
 /// The voltages of a 1 and a 0 where a pin is on an analog node.
 const VOLTAGES: [(&str, f64); 2] = [("vhigh", 5.0), ("vlow", 0.0)];
 
+/// By how many volts an analog node has to move before a pin with a real number hears of it.
+const DELTA: (&str, f64) = ("vdelta", 1e-3);
+
 /// The nodes of a module.
 struct Nodes {
     words: Vec<Word>,
@@ -46,10 +49,11 @@ impl Elaborator {
             None => None,
         };
         let name = card.as_ref().map_or(word, |card| &card.kind).to_owned();
-        if card.is_some() && is_built_in(&name) {
+        let modules = self.scopes.modules.find(&name);
+        // `N` has no built-in types, so a module with the name of one is meant.
+        if card.is_some() && is_built_in(&name) && modules.is_empty() {
             return None;
         }
-        let modules = self.scopes.modules.find(&name);
         // Without any other models, a wrong name is that of a module.
         let is_other = modules.is_empty()
             && (card.is_some()
@@ -76,6 +80,7 @@ impl Elaborator {
             params.set(key.name.text.clone(), self.scopes.parameter_value(parts.scope, values)?);
         }
         let supply = self.voltages(&module, &mut params, parts.span)?;
+        let delta = self.delta(&module, &mut params, parts.span)?;
         let mut parameters = Vec::new();
         for (name, value) in params.iter() {
             self.known_parameter(&module, name, word.span)?;
@@ -87,8 +92,17 @@ impl Elaborator {
             parameters.push((name.to_owned(), *value));
         }
         let design = self.design(&module, parameters, parts.span)?;
+        if delta.is_some() && !design.pins().any(|pin| pin.is_real && pin.is_input) {
+            let message = format!(
+                "`{}` is for inputs with real numbers (`wreal`), and this module has none",
+                DELTA.0
+            );
+            self.scopes.error(code::UNKNOWN_PARAMETER, message, parts.span);
+            return None;
+        }
         let nodes = self.module_nodes(&mut parts, &design)?;
-        self.place_module(parts, &module, (design, nodes), supply)
+        let behind = (supply, delta.unwrap_or(DELTA.1));
+        self.place_module(parts, &module, (design, nodes), behind)
     }
 
     /// The module of this name, if there is just one.
@@ -119,6 +133,9 @@ impl Elaborator {
     fn known_parameter(&mut self, module: &ModuleId, name: &str, span: Span) -> Option<()> {
         let is_voltage = VOLTAGES.iter().any(|(known, _)| *known == name);
         let count = self.scopes.modules.count_parameters(module, name);
+        if name == DELTA.0 && count == 0 {
+            return Some(());
+        }
         if is_voltage && count == 0 || !is_voltage && count == 1 {
             return Some(());
         }
@@ -166,6 +183,30 @@ impl Elaborator {
         // The other digital parts of PSpice have these, too.
         let is_shared = !is_given && self.scopes.dialect == Dialect::Pspice;
         Some(if is_shared { Supply::Usual } else { Supply::Volts { high, low } })
+    }
+
+    /// Takes `vdelta` out of the parameters, unless the module has one with this name.
+    #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
+    fn delta(
+        &mut self,
+        module: &ModuleId,
+        params: &mut ParamSet,
+        span: Span,
+    ) -> Option<Option<f64>> {
+        let (name, _) = DELTA;
+        let Some(value) = params.get(name).cloned() else { return Some(None) };
+        if self.scopes.modules.count_parameters(module, name) > 0 {
+            return Some(None);
+        }
+        params.remove(name);
+        match value {
+            ParamValue::Number(volts) if volts >= 0.0 && volts.is_finite() => Some(Some(volts)),
+            _ => {
+                let message = format!("`{name}` is a voltage from 0");
+                self.scopes.error(code::BAD_VALUE, message, span);
+                None
+            }
+        }
     }
 
     fn design(
@@ -275,7 +316,7 @@ impl Elaborator {
         parts: Parts<'_>,
         module: &ModuleId,
         (design, nodes): (Arc<Design>, Nodes),
-        supply: Supply,
+        behind: (Supply, f64),
     ) -> Option<()> {
         let mut pins: Vec<Unknown> = Vec::with_capacity(nodes.words.len());
         let mut terminals: Vec<Option<Unknown>> = vec![None; design.terminals()];
@@ -305,6 +346,8 @@ impl Elaborator {
         let pins = design.pins().zip(pins).map(|(pin, node)| VerilogPin {
             reads: pin.is_input.then_some(node),
             drives: pin.is_output.then_some(node),
+            is_real: pin.is_real,
+            probe: None,
         });
         let pins = pins.collect();
         let sources = self.scopes.modules.sources(module);
@@ -317,7 +360,7 @@ impl Elaborator {
         } else {
             self.register(self.module_info(&parts), &parts.name)?;
         }
-        self.add_module(instance, span, scope, supply);
+        self.add_module(instance, span, scope, behind);
         Some(())
     }
 

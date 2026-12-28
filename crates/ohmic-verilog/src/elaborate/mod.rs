@@ -6,6 +6,7 @@
 //! - `drive` has what drives nets: assignments, gates and pins.
 //! - `expression`, `constant` and `location` turn expressions into nodes of the design.
 //! - `analog`, `border`, `nets`, `meet` and `flat` have the analog half of a mixed module.
+//! - `wreal` joins ports and nets with real numbers.
 //! - `statement`, `routine` and `system` turn procedures into steps, and `dump` finds the signals
 //!   of `$dumpvars`.
 
@@ -26,6 +27,7 @@ mod routine;
 mod scope;
 mod statement;
 mod system;
+mod wreal;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -109,6 +111,9 @@ pub(crate) fn elaborate(
         meetings: Vec::new(),
         disciplines: HashMap::new(),
         digital_disciplines: HashMap::new(),
+        has_numbers: wreal::has_numbers(around.modules),
+        numbers: HashMap::new(),
+        has_open_numbers: false,
         dumps: Vec::new(),
     };
     elaborator.design.precision = elaborator.exponent;
@@ -189,6 +194,12 @@ struct Elaborator<'a> {
     disciplines: HashMap<(usize, Arc<str>), Option<Arc<str>>>,
     /// The discipline of digital nets that name one.
     digital_disciplines: HashMap<SignalId, Arc<str>>,
+    /// Whether the file has nets or ports with real numbers.
+    has_numbers: bool,
+    /// Whether a net in a module has a real number.
+    numbers: HashMap<(usize, Arc<str>), bool>,
+    /// Whether the module uses `` `wrealZState ``, so that drivers can take turns.
+    has_open_numbers: bool,
     /// What the tasks `$dumpvars` ask for, by their numbers.
     dumps: Vec<dump::DumpRequest>,
 }

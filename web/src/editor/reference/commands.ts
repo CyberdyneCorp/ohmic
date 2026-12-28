@@ -184,7 +184,7 @@ const SETTINGS: Row[] = [
     "Tolerances, iteration limits, integration method and temperatures.",
     ".options ${reltol}=${1e-4}",
   ],
-  ["temp", ".temp celsius", "The circuit temperature in degrees Celsius. It is 27 without this.", ".temp ${27}"],
+  ["temp", ".temp celsius", "The circuit temperature in degrees Celsius. It is 27 without this. A list has no effect in ngspice.", ".temp ${27}"],
   ["ic", ".ic v(a)=1 ...", "Voltages held while a transient finds its starting point.", ".ic v(${a})=${0}"],
   ["nodeset", ".nodeset v(a)=1 ...", "First guesses for the operating point.", ".nodeset v(${a})=${0}"],
   ["global", ".global node ...", "Nodes that are the same inside every subcircuit.", ".global ${vdd}"],

@@ -31,8 +31,8 @@ use ohmic_device::{
     ElementKind, ElementSpec, Layout as _, ModelCard, ParamSet, ParamValue, SourceSpec,
 };
 use ohmic_event::{
-    DelayChoice, DigitalInput, DigitalOptions, DigitalOutput, Level, Primitive, Primitives, Shape,
-    VerilogInstance,
+    DelayChoice, DigitalInput, DigitalOptions, DigitalOutput, Level, NumberOutput, Primitive,
+    Primitives, Shape, VerilogInstance,
 };
 use ohmic_syntax::{Arg, Element, Group, Value, Word};
 
@@ -65,14 +65,19 @@ pub(crate) struct Digital {
     /// The Verilog modules.
     modules: Vec<VerilogInstance>,
     module_places: Vec<ModulePlace>,
-    inputs: Vec<DigitalInput>,
-    outputs: Vec<DigitalOutput>,
+    /// The voltages that follow real numbers of modules.
+    numbers: Vec<NumberOutput>,
+    pub(in crate::element) inputs: Vec<DigitalInput>,
+    pub(in crate::element) outputs: Vec<DigitalOutput>,
     options: Options,
     constants: Vec<(Unknown, Level)>,
     /// How many digital nodes got their names from the same analog one.
     interfaces: HashMap<String, usize>,
     open: Vec<Unknown>,
     supplies: contents::Supplies,
+    /// What the netlist lacks and a warning told of: models of the library of `PSpice`, and the
+    /// voltage of automatic bridges.
+    pub(in crate::element) assumed: HashSet<String>,
 }
 
 /// What a device needs where one of its pins is on an analog node.
@@ -108,12 +113,27 @@ impl Digital {
         Primitives {
             devices: std::mem::take(&mut self.devices),
             modules: std::mem::take(&mut self.modules),
+            numbers: std::mem::take(&mut self.numbers),
             inputs: std::mem::take(&mut self.inputs),
             outputs: std::mem::take(&mut self.outputs),
             constants: std::mem::take(&mut self.constants),
             open: std::mem::take(&mut self.open),
             options: self.options.shared,
         }
+    }
+}
+
+/// What a model that comes with `PSpice` is without its definition: `None` for a name that is
+/// not one of them. Parts of its library use these, but do not contain them.
+fn library_model(name: &str, kind: &str) -> Option<&'static str> {
+    match kind {
+        "uio" if name.starts_with("io_") => {
+            Some("its loads and resistances are those of an empty `.model` of type `uio`")
+        }
+        "ugate" | "utgate" | "ueff" | "ugff" | "udly" if name.starts_with("d0_") => {
+            Some("it has no delays there and here")
+        }
+        _ => None,
     }
 }
 
@@ -321,6 +341,18 @@ impl Elaborator {
     /// The model of the next argument.
     fn digital_model(&mut self, parts: &mut Parts<'_>, kind: &str) -> Option<Arc<ModelCard>> {
         let word = self.next_word(parts)?;
+        if self.scopes.model_scope(parts.scope, &word.text).is_none()
+            && let Some(what) = library_model(&word.text, kind)
+        {
+            let message =
+                format!("the model `{}` of the PSpice library is not defined; {what}", word.text);
+            if self.primitives.assumed.insert(word.text.clone()) {
+                self.scopes.warn(code::OTHER_DEFAULT, message, word.span);
+            }
+            let (name, kind) = (word.text, kind.to_owned());
+            let params = ParamSet::default();
+            return Some(Arc::new(ModelCard { name, kind, params, bin: None }));
+        }
         self.scopes.model(parts.scope, &word, &[kind])
     }
 
@@ -413,10 +445,18 @@ impl Elaborator {
                 || CONSTANTS.iter().any(|(constant, _)| *constant == name))
     }
 
+    /// Whether a node is a level such as `$D_HI`, or `$D_NC`. A device that takes
+    /// the level itself leaves the node without connections.
+    pub(crate) fn is_fixed_level(&self, node: Unknown) -> bool {
+        self.primitives.open.contains(&node)
+            || self.primitives.constants.iter().any(|(constant, _)| *constant == node)
+    }
+
     /// Completes the network once all statements are read. The supplies of
     /// digital parts get their usual voltages if nothing else drives them.
     pub(crate) fn finish_digital(&mut self) {
         self.named.clear();
+        self.add_automatic_bridges();
         self.connect_controls();
         self.warn_of_weak_supply();
         self.add_module_interfaces();

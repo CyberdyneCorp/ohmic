@@ -2,7 +2,7 @@
 
 use super::Checker;
 use super::builtin::{self, Builtin};
-use crate::border::CHANGE;
+use crate::border::{CHANGE, MOVED};
 use crate::form::{Event, ExprId, Tolerances, Type};
 use crate::problem::{Checked, Problem, code, warn};
 use crate::source::Place;
@@ -60,6 +60,15 @@ impl Checker<'_> {
                     start: self.given(start, word)?,
                     period: self.optional(period.as_ref())?,
                     tolerance: self.optional(time.as_ref())?,
+                    enable: self.enable(enable)?,
+                }
+            }
+            MOVED => {
+                let [value, delta, time, distance, enable] = self.with_gaps(word, arguments, 2)?;
+                Event::Moved {
+                    value: self.given(value, word)?,
+                    delta: self.given(delta, word)?,
+                    tolerances: self.tolerances(time, distance)?,
                     enable: self.enable(enable)?,
                 }
             }

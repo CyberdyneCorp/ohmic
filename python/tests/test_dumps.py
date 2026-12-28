@@ -1,5 +1,6 @@
 """Value change dumps."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -53,3 +54,27 @@ def test_mistakes_write_nothing(table: ohmic.Table, tmp_path: Path, rc: ohmic.Ci
     assert path.read_text() == "kept"
     with pytest.raises(FileNotFoundError):
         table.write_vcd(tmp_path / "nowhere" / "x.vcd")
+
+
+NUMBERS = """`timescale 1ns/1ps
+module steps(input wreal a, output wreal y);
+  real s;
+  assign y = s;
+  initial begin s = 0.25; #10 s = 1.75; #10 s = a; end
+endmodule
+"""
+
+
+def test_real_numbers_on_nets_are_columns_and_real_variables(tmp_path: Path) -> None:
+    (tmp_path / "steps.v").write_text(NUMBERS)
+    text = "Numbers\n.hdl steps.v\nVa a 0 -0.5\nN1 a y steps\n"
+    result = ohmic.Circuit(text, path=tmp_path / "steps.cir").tran("1n", "30n")
+    table = result.tables["tran"]
+    values = [float(value) for value in table["v(y)"]]
+    assert [value for value, last in zip(values, [None, *values]) if value != last] == [0.25, 1.75, -0.5]
+    path = tmp_path / "steps.vcd"
+    table.write_vcd(path)
+    lines = path.read_text().splitlines()
+    [code] = [line.split()[3] for line in lines if re.match(r"\$var real 64 \S+ y \$end", line)]
+    values_of_y = [line.split()[0] for line in lines if re.fullmatch(rf"r\S+ {re.escape(code)}", line)]
+    assert values_of_y == ["r0.25", "r1.75", "r-0.5"]

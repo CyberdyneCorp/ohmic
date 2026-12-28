@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Dialect, Unknown};
+use ohmic_base::{Dialect, Span, Unknown};
 use ohmic_device::{ElementKind, ModelCard, ParamSet, ParamValue};
 use ohmic_syntax::{Value, Word};
 
@@ -11,6 +11,9 @@ use crate::code;
 use crate::elaborate::Elaborator;
 use crate::link::Link;
 use crate::scale::to_metres;
+
+/// A higher coefficient is a mistake, not a rounding of measured values.
+const HIGHEST_COUPLING: f64 = 1.1;
 
 const RESISTOR: Accepted = Accepted {
     numbers: &[
@@ -202,22 +205,40 @@ impl Elaborator {
         values.iter().map(|value| self.scopes.number(parts.scope, value)).collect()
     }
 
+    /// Beyond 1 the coils give more energy than they take. ngspice only notes that, and
+    /// models made from measurements can be a little above.
+    fn check_coefficient(&mut self, coefficient: f64, span: Span) -> Option<()> {
+        let size = coefficient.abs();
+        if size <= 1.0 {
+            return Some(());
+        }
+        if self.scopes.dialect == Dialect::Ngspice && size <= HIGHEST_COUPLING {
+            let message = format!(
+                "the coupling coefficient is {coefficient}, beyond 1: the inductors give energy, \
+                 and the results of a transient analysis can grow without limit"
+            );
+            self.scopes.warn(code::GIVES_ENERGY, message, span);
+            return Some(());
+        }
+        let message = format!("the coupling coefficient is {coefficient}, beyond 1");
+        self.scopes.error(code::BAD_VALUE, message, span);
+        None
+    }
+
     /// `kname l1 l2 ... coefficient`. More than two inductors are coupled in
     /// pairs, all with the same coefficient.
     pub(super) fn coupling(&mut self, mut parts: Parts<'_>) -> Option<()> {
         let last = parts.args.positional.pop_last();
-        let coefficient = match last {
-            Some(value) => self.scopes.number(parts.scope, &value)?,
-            None => {
-                self.too_short(&parts);
-                return None;
-            }
-        };
-        if coefficient.abs() > 1.0 {
-            let message = format!("the coupling coefficient is {coefficient}, beyond 1");
-            self.scopes.error(code::BAD_VALUE, message, parts.span);
+        let Some(last) = last else {
+            self.too_short(&parts);
             return None;
+        };
+        let mut coefficient = self.scopes.number(parts.scope, &last)?;
+        let of_this = |change: &mut (String, f64)| change.0 == parts.name;
+        for (_, changed) in self.scopes.changes.couplings.extract_if(.., of_this) {
+            coefficient = changed;
         }
+        self.check_coefficient(coefficient, parts.span)?;
         let mut inductors = Vec::new();
         while parts.args.positional.len() > 0 {
             inductors.push(self.next_word(&mut parts)?);

@@ -195,3 +195,29 @@ fn a_value_change_dump_has_the_buses_of_modules() {
     let other = server.get(&format!("{job}/tables/{}?format=vcd", 1 - index));
     assert_eq!(other.status, 400);
 }
+
+#[test]
+fn real_numbers_on_nets_reach_every_format() {
+    let server = Running::new();
+    let module = "`timescale 1ns/1ps\nmodule steps(output wreal y);\nreal s;\nassign y = s;\n\
+                  initial begin s = 0.25; #10 s = 1.75; $display(\"%g\", y); #10 s = -0.5; end\nendmodule";
+    let netlist =
+        "Numbers\n.hdl steps.v\nN1 y steps\n.tran 1n 30n\n.meas tran most max v(y)\n.end\n";
+    let job = server.done(&json!({ "netlist": netlist, "files": { "steps.v": module } }));
+    let status = server.get(&job).json();
+    assert_eq!(status["texts"], json!(["0.25"]), "{status}");
+    let path = format!("{job}/tables/0");
+    let table = server.get(&path).json();
+    let columns = table["columns"].as_array().unwrap();
+    let column = columns.iter().find(|column| column["name"] == "v(y)").unwrap();
+    let mut values = numbers(&column["values"]);
+    values.dedup();
+    assert_eq!(values, [0.25, 1.75, -0.5]);
+    let raw = read_raw(Cursor::new(server.get(&format!("{path}?format=raw")).body)).unwrap();
+    assert!(raw[0].table.columns.iter().any(|column| column.contains(&1.75)));
+    let text = String::from_utf8(server.get(&format!("{path}?format=vcd")).body).unwrap();
+    assert!(text.contains("$var real 64 ") && text.contains(" y $end"), "{text}");
+    let sent: Vec<&str> =
+        text.lines().filter_map(|line| line.strip_prefix('r')?.split(' ').next()).collect();
+    assert_eq!(sent, ["0.25", "1.75", "-0.5"]);
+}

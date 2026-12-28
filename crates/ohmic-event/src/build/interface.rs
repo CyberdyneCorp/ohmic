@@ -129,7 +129,18 @@ impl Builder<'_> {
         }
         let mut known = BTreeSet::new();
         for module in &primitives.modules {
-            for node in module.pins.iter().filter_map(|pin| pin.reads) {
+            for (node, is_real) in
+                module.pins.iter().filter_map(|pin| Some((pin.reads?, pin.is_real)))
+            {
+                if is_real {
+                    let is_driven = self.digital.reals.is_driven(self.real_nodes[&node]);
+                    if !is_driven && known.insert(node) {
+                        let name = self.layout.name(node);
+                        let message = format!("nothing drives the node `{name}`, so it stays 0");
+                        self.warnings.push((module.name.clone(), message));
+                    }
+                    continue;
+                }
                 let index = self.nodes[&node];
                 if !self.digital.kernel.is_driven(index)
                     && !open.contains(&index)

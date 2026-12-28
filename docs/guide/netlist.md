@@ -41,6 +41,11 @@ Suffixes scale a number: `t` 1e12, `g` 1e9, `meg` 1e6, `k` 1e3, `m` 1e-3, `mil` 
 `p` 1e-12, `f` 1e-15, `a` 1e-18. **`m` and `M` are milli; mega is `meg`.** Letters after the suffix are units and
 have no effect: `10uF`, `5V`. A digit after the suffix, as in `4k7`, is an error.
 
+In the dialect of ngspice a parameter can also be text for a code model: `.param and="0001"`. Then
+`table_values=and` or `table_values={and}` has that text, a subcircuit can have it as a parameter
+(`X1 a b o gate table=and`), `both=and{or}` joins the texts of two parameters, and `delays="[1n 2n]"` stands
+for a list of numbers. Where a number is needed, `size="2k"` counts as that number.
+
 An expression stands in braces or single quotes and works wherever a number does: `{2*r}`, `'2*r'`. After an `=` it
 needs neither when it has no spaces: `r=rs*(l+dl)/w`, `r=max(a,b)*2`.
 
@@ -78,7 +83,7 @@ They work in every expression: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
 | `.param r=1k c={2*r}` | Parameters, in any order |
 | `.csparam x={r*2}` | A parameter that [scripts](scripts.md) see as the vector `x` |
 | `.func f(x)={x*x}` | A function. An argument can also name a node or element, as in `.func gain(a,b)={v(b)/v(a)}` |
-| `.model name type (p=v ...)` | A device model |
+| `.model name type (p=v ...)` | A device model. Of two with one name the first counts, with a warning. The card of a MOSFET can also give `l`, `w`, `ad`, `as`, `pd`, `nrd` and `nrs` for the transistors that do not |
 | `.subckt name ports [p=default]` ... `.ends` | A subcircuit, used as `X1 nodes name p=value`. The word `params:` may stand before the values. `m=3` on the element puts three in parallel |
 | `.if (cond)` ... `.elseif (cond)` ... `.else` ... `.endif` | Conditional lines. A branch not taken has no effect at all. In a condition `=` means `==` |
 | `.include file` | Inserts a file. Relative paths start at the file that contains the line |
@@ -113,7 +118,7 @@ lists the parameters of each.
 | Resistor | `R1 a b value [tc1= tc2= temp= m=]`. The value may be an expression of voltages, currents and `time`; then the resistor has no noise |
 | Capacitor | `C1 a b value [ic=]`. The value may be an expression of voltages, currents and `time`; then the current is that value times the slope of the voltage. `C1 a b q={expression}` gives the charge instead |
 | Inductor | `L1 a b value [ic=]`. The value may be an expression, too; then the voltage is that value times the slope of the current. `L1 a b flux={expression}` gives the flux instead. With `m=`, `i(L1)` in the expression of `L1` is the current of one of the copies. An inductor with an expression cannot be coupled |
-| Coupling | `K1 L1 L2 k`, with `k` from -1 to 1 |
+| Coupling | `K1 L1 L2 k`, with `k` from -1 to 1. Up to 1.1 there is only a warning, for measured values |
 | Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms] [pwr watts] [freq hertz]]`. With `portnum` it is a [port](analyses.md#s-parameters). `distof1` and `distof2`, each with a magnitude and a phase, are the tones of [`.disto`](analyses.md#distortion) |
 | Current source | `I1 from to ...`, with the current flowing through the source from the first node to the second |
 | Voltage-controlled voltage, current | `E1 + - c+ c- gain`, `G1 from to c+ c- gain` |
@@ -170,6 +175,7 @@ node, so a supply that delivers current shows a negative one.
 | `E1 + - laplace {expression} = {function}` | A [transfer function](#transfer-functions) times the expression |
 | `E1 + - freq {expression} = (f,dB,degrees) ...` | A [table over frequency](#sources-over-frequency) times the expression |
 | `E1 + - poly(n) a1 b1 ... p0 p1 p2 ...` | A polynomial of `n` voltages, each between two nodes |
+| `E1 + - and(n) a1 b1 ... (x1,y1) (x2,y2) ...` | A gate: a table of the smallest of `n` voltages, or with `or` of the largest. `nand` and `nor` read the `y` from the last to the first |
 
 `F` and `H` take `poly(n) V1 V2 ... p0 p1 ...` with currents of voltage sources. The coefficients of a polynomial of `x` and `y` belong to
 `1`, `x`, `y`, `x²`, `xy`, `y²`, `x³` and so on. A single coefficient of one voltage or current is the gain. The gain can also be written `gain=`.
@@ -330,7 +336,7 @@ response in time that begins after its cause. Use `laplace` with a function of `
 
 | Waveform | Arguments |
 | --- | --- |
-| `pulse(v1 v2 td tr tf pw per)` | Pulses |
+| `pulse(v1 v2 td tr tf pw per np)` | Pulses. After `np` periods the source stays at `v1`; without `np`, or with 0, they never end |
 | `sin(vo va freq td theta phase)` | Damped sine; phase in degrees |
 | `exp(v1 v2 td1 tau1 td2 tau2)` | Exponential edges |
 | `pwl(t1 v1 t2 v2 ...) [r=] [td=]` | Straight lines between points |
@@ -872,6 +878,6 @@ No bin for the size is an error. [Foundry models](pdk.md) shows how to use the l
 | --- | --- |
 | `.options name=value ...` | See [accuracy](accuracy.md) and the [list](https://cyberdynecorp.github.io/ohmic/docs/reference/options/) |
 | `.options scale=1u` | Factor on `l w pd ps sa sb sd sc` and, squared, `ad as` of MOSFETs, and on `l w` of resistors, capacitors and diodes. The last one in the netlist holds for all of it. Model cards, default sizes and `area` stay as they are; `alter` scales like the netlist |
-| `.temp 85` | Circuit temperature in degrees Celsius |
+| `.temp 85` | Circuit temperature in degrees Celsius. In the dialect of ngspice a list of several has no effect, with a warning |
 | `.nodeset v(a)=1` | First guess for the operating point |
 | `.ic v(a)=1` | Voltage held while a transient finds its starting point, or with `uic` the voltage at time zero |

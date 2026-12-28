@@ -20,7 +20,7 @@ use crate::primitive::Drive;
 use crate::switch::{Group, Switch};
 use crate::timing::{Switching, Timing};
 use modules::Module;
-pub(crate) use modules::{Border, FIRM, Pin};
+pub(crate) use modules::{Border, FIRM, Pin, Probe};
 
 /// Events closer than this share of the time are simultaneous: sums of the
 /// same delays in a different order differ by rounding.
@@ -145,6 +145,12 @@ pub(crate) struct Kernel {
     tried: Vec<usize>,
     /// Numbers for an analog half, kept to save memory.
     numbers: Vec<f64>,
+    /// The numbers of the nodes in [`Reals`](crate::reals::Reals) that modules read, and those
+    /// modules.
+    heard: Vec<f64>,
+    real_listeners: Vec<Vec<usize>>,
+    /// See [`Kernel::take_given`].
+    given: Vec<(usize, f64)>,
     /// See [`Kernel::has_to_stop`].
     has_to_stop: bool,
     groups: Vec<Group>,
@@ -170,6 +176,9 @@ impl Default for Kernel {
             modules: Vec::new(),
             tried: Vec::new(),
             numbers: Vec::new(),
+            heard: Vec::new(),
+            real_listeners: Vec::new(),
+            given: Vec::new(),
             has_to_stop: false,
             groups: Vec::new(),
             queue: BinaryHeap::new(),
@@ -597,7 +606,7 @@ impl Kernel {
         roused.sort_unstable();
         roused.dedup();
         for index in roused {
-            if self.modules[index].is_mixed() {
+            if self.modules[index].needs_points() {
                 self.wait_for_point(index);
                 continue;
             }

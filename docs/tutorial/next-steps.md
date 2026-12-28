@@ -6,8 +6,8 @@ search for it, and how to become better at simulating.
 ## Models of your own
 
 If no model fits your part, write one. **Verilog-A** is the language for it, and a resistor in it has eight lines. The
-course [Verilog-A and Verilog-AMS](verilog-ams/first-module.md) begins there. It ends with a pulse width modulator and
-with models that others have published.
+course [Verilog-A and Verilog-AMS](verilog-ams/first-module.md) begins there. Its first half ends with models that others
+have published, its second half with a converter that is analog and digital.
 
 Before that, look at what a `B` source can do. One line with an expression is often enough, as in the lessons about
 [op-amps](opamps.md) and [steady states](steady-states.md).

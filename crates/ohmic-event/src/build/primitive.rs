@@ -3,18 +3,21 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use ohmic_base::{DriveSlot, SimResult};
+use ohmic_base::{DriveSlot, SimResult, Unknown};
 
 use super::Builder;
-use crate::kernel::{Border, Input, Pin};
+use crate::analog::{Block, Law, Terminal};
+use crate::bridge::Sense;
+use crate::kernel::{Border, Input, Pin, Probe};
 use crate::logic::State;
 use crate::model::Model;
 use crate::params::{Reader, device_error};
 use crate::primitive::{
     Behavior, Checks, Data, DigitalOptions, Drive, Flop, FlopOutput, Gates, IoModel, Load, Logic,
-    LogicOutput, Part, PathOutput, Paths, Primitive, Primitives, Rules, Step, Trigger,
-    VerilogInstance, Wire, flop_delays, gate_delays, line_delay,
+    LogicOutput, NumberOutput, Part, PathOutput, Paths, Primitive, Primitives, Rules, SWITCHING,
+    Step, Trigger, VerilogInstance, VerilogPin, Wire, flop_delays, gate_delays, line_delay,
 };
+use crate::reals::{Bridge, End};
 
 /// A device with its I/O model.
 pub(super) struct Placed<'a> {
@@ -53,7 +56,12 @@ impl Builder<'_> {
         let inputs = primitives.inputs.iter().map(|input| &input.net);
         let outputs = primitives.outputs.iter().map(|output| &output.net);
         let constants = primitives.constants.iter().map(|(node, _)| node);
-        let pins = primitives.modules.iter().flat_map(|module| &module.pins);
+        let (numbers, pins): (Vec<&VerilogPin>, Vec<&VerilogPin>) =
+            primitives.modules.iter().flat_map(|module| &module.pins).partition(|pin| pin.is_real);
+        for node in numbers.iter().flat_map(|pin| [pin.reads, pin.drives]).flatten() {
+            self.real_node(node);
+        }
+        let pins = pins.into_iter();
         let pins = pins.flat_map(|pin| [&pin.reads, &pin.drives]).flatten();
         let nodes = nodes.chain(pins);
         for node in nodes.chain(inputs).chain(outputs).chain(constants).chain(&primitives.open) {
@@ -99,6 +107,9 @@ impl Builder<'_> {
         for module in &primitives.modules {
             self.module(module, &common)?;
         }
+        for output in &primitives.numbers {
+            self.number_output(output);
+        }
         self.warn_undriven_inputs(primitives, &common.open);
         Ok(())
     }
@@ -106,14 +117,19 @@ impl Builder<'_> {
     /// Adds a Verilog module.
     fn module(&mut self, module: &VerilogInstance, common: &Common<'_>) -> SimResult<()> {
         let mut pins = Vec::with_capacity(module.pins.len());
+        let mut probes = Vec::new();
         for pin in &module.pins {
+            if pin.is_real {
+                pins.push(self.number_pin(&module.name, pin, &mut probes)?);
+                continue;
+            }
             let reads = pin.reads.map(|node| self.nodes[&node]);
             let drives = pin.drives.map(|node| self.nodes[&node]);
             let drives = drives.filter(|node| !common.open.contains(node));
             let hears_itself = pin.reads != pin.drives && pin.drives.is_some();
             let kernel = &mut self.digital.kernel;
             let driver = drives.map(|node| kernel.add_open_driver(node));
-            pins.push(Pin { reads, driver, hears_itself });
+            pins.push(Pin { reads, driver, hears_itself, is_real: false });
         }
         let (name, design) = (module.name.clone(), Arc::clone(&module.design));
         let heard = design.heard().iter().map(|number| (&number.variable, number.element));
@@ -123,8 +139,52 @@ impl Builder<'_> {
             told: told.map(|number| self.number(&name, number)).collect::<SimResult<_>>()?,
         };
         let source = (design, Arc::clone(&module.sources));
-        self.digital.kernel.add_module(name, source, pins, border);
+        self.digital.kernel.add_module(name, source, pins, (border, probes));
         Ok(())
+    }
+
+    /// A pin with a real number.
+    fn number_pin(
+        &mut self,
+        module: &str,
+        pin: &VerilogPin,
+        probes: &mut Vec<Probe>,
+    ) -> SimResult<Pin> {
+        let reads = pin.reads.map(|node| self.real_nodes[&node]);
+        if let (Some(node), Some((analog, delta))) = (reads, pin.probe) {
+            let giver = self.digital.reals.add_giver(node);
+            let input = Sense { plus: analog, minus: Unknown::GROUND };
+            probes.push(Probe::new(input, (node, giver), delta));
+        }
+        let mut driver = None;
+        if let Some(net) = pin.drives {
+            let (node, name) = (self.real_nodes[&net], self.layout.name(net).to_owned());
+            if self.digital.reals.is_driven(node) {
+                let message = format!(
+                    "a node with a real number has one driver, and `{name}` has another one"
+                );
+                return Err(device_error(module, message));
+            }
+            self.digital.labels.insert(node, (module.to_owned(), name));
+            driver = Some(self.digital.reals.add_giver(node));
+        }
+        Ok(Pin { reads, driver, hears_itself: false, is_real: true })
+    }
+
+    /// A voltage that follows the number of a module.
+    fn number_output(&mut self, output: &NumberOutput) {
+        let slot = self.drive(0.0);
+        let branch = Some(self.layout.branch(&output.name));
+        let terminal = Terminal { ends: [output.node, Unknown::GROUND], branch };
+        let (name, law) = (output.name.clone(), Law::Drive(slot));
+        self.blocks.push(Block::new(self.layout, name, law, Vec::new(), terminal));
+        let input = End { node: self.real_nodes[&output.net], sign: 1.0 };
+        // Users know only the analog node.
+        if let Some((_, name)) = self.digital.labels.get_mut(&input.node) {
+            self.layout.name(output.node).clone_into(name);
+        }
+        let duration = SWITCHING;
+        self.digital.reals.bridges.push(Bridge { input, gain: 1.0, duration, slot });
     }
 
     /// The drive with a variable of the analog half of a module.

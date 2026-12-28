@@ -337,3 +337,29 @@ fn a_mixed_module_without_an_end_or_of_any_size_does_not_hold_the_server() {
         assert!(start.elapsed() < Duration::from_secs(60), "{body}: {:?}", start.elapsed());
     }
 }
+
+#[test]
+fn nets_with_real_numbers_do_not_hold_the_server() {
+    let server = Running::limited(|limits| limits.run_time = Duration::from_secs(5));
+    let run = |ports: &str, body: &str, element: &str| {
+        let module = format!("`timescale 1ns/1ps\nmodule own({ports});\n{body}\nendmodule\n");
+        let netlist =
+            format!("t\n.hdl m.v\nV1 a 0 5\nN1 {element} own\nR1 y 0 1k\n.tran 1n 10n\n.end\n");
+        server.finish(&server.submit(&json!({ "netlist": netlist, "files": { "m.v": module } })))
+    };
+    let both = "input wreal a, output wreal y";
+    for (ports, body, element, state) in [
+        (both, "assign y = a / 2;", "a y", "done"),
+        (both, "wreal b; assign y = b + a; assign b = y + 1;", "a y", "failed"),
+        (both, "assign y = a; wreal n [0:100000000];", "a y", "invalid"),
+        (both, "assign y = a; wreal [100000000:0] n;", "a y", "invalid"),
+        ("input wreal [100000000:0] a, output wreal y", "assign y = 1;", "a y", "invalid"),
+        // The number and the voltage drive each other up without an end.
+        (both, "assign y = 2 * a + 1;", "y y", "failed"),
+    ] {
+        let start = Instant::now();
+        let status = run(ports, body, element);
+        assert_eq!(status["state"], state, "{body}: {status}");
+        assert!(start.elapsed() < Duration::from_secs(60), "{body}: {:?}", start.elapsed());
+    }
+}

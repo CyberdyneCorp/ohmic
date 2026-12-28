@@ -183,6 +183,9 @@ fn examples_of_transistor_models_give_the_results_they_state() {
         ("pulse_modulator", "high", 5.970_149, 1e-4),
         // The code of 2.5 V + 2 V sin(2 pi 20 kHz 12.0505 us) is 230, and 5 V * 230 / 256.
         ("mixed_converter", "sampled", 4.492_187_5, 1e-6),
+        // The mean of 64 values that are 1 or -1, for an input with a mean of 0.499 V.
+        ("sigma_delta", "numbers", 0.5, 1e-9),
+        ("sigma_delta", "circuit", 0.468_75, 1e-3),
         // 0.5^1.2, and ngspice: 609.731 ps and 620.338 ps.
         ("power_law_inverter", "share", 0.435_275, 1e-5),
         ("power_law_inverter", "tphl", 609.731e-12, 1e-4),
@@ -1035,6 +1038,24 @@ fn the_dialect_is_an_option_of_every_command() {
     let wrong = with_deck(&["check", "-", "-d", "spice3"], deck);
     assert_eq!(wrong.code, 2);
     assert!(wrong.stderr.contains("hspice, pspice or ltspice"), "{}", wrong.stderr);
+}
+
+#[test]
+fn the_start_file_of_ngspice_chooses_the_dialect() {
+    let folder = scratch("startup");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(format!("{folder}/.spiceinit"), "* mine\nset ngbehavior=ltpsa\n").unwrap();
+    let last = |text: &str, options: &[&str]| {
+        let deck = format!("{folder}/power.cir");
+        std::fs::write(&deck, text).unwrap();
+        let ran = with_deck(&[&["run", &deck, "-f", "csv"], options].concat(), "");
+        assert_eq!(ran.code, 0, "{}", ran.stderr);
+        (ran.stdout.lines().last().unwrap().parse(), ran.stderr.contains("`.spiceinit`"))
+    };
+    assert_eq!(last(POWER, &[]), (Ok(4.0), true));
+    // The command line and the netlist win.
+    assert_eq!(last(POWER, &["-d", "ngspice"]), (Ok(-4.0), false));
+    assert_eq!(last(&format!("{POWER}.options dialect=ngspice\n"), &[]).0, Ok(-4.0));
 }
 
 #[test]

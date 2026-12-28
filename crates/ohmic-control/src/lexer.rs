@@ -86,7 +86,7 @@ pub(crate) fn clean(lines: &[Line]) -> Vec<Line> {
     cleaned
 }
 
-/// Cuts a comment that starts with `;`, `//` or a `$` on its own.
+/// Cuts a comment that starts with `;`, `//`, or a `$` before a space or on its own.
 fn strip_comment(line: &str) -> &str {
     let bytes = line.as_bytes();
     // `//` occurs in web addresses and paths, so there it needs a space.
@@ -99,9 +99,11 @@ fn strip_comment(line: &str) -> &str {
             (None, b'"') => quote = Some(byte),
             (None, b';') => return &line[..at],
             (None, b'/') if spaced(at) && bytes.get(at + 1) == Some(&b'/') => return &line[..at],
-            (None, b'$') if spaced(at) && bytes.get(at + 1).is_none_or(u8::is_ascii_whitespace) => {
-                return &line[..at];
-            }
+            (None, b'$') => match bytes.get(at + 1) {
+                Some(b' ') => return &line[..at],
+                None | Some(b'\t') if spaced(at) => return &line[..at],
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -216,7 +218,8 @@ mod tests {
     #[test]
     fn comments_go_and_case_is_kept_where_it_matters() {
         let text = "ECHO One ; two\nLet A = V(Out) $ x\n* no\n  # no\necho $Foo http://x\n\
-                    print a\n+ B // c\necho \"x ; y\"\nWrite Out.raw V(A)";
+                    print a\n+ B // c\necho \"x ; y\"\nWrite Out.raw V(A)\n\
+                    let b = unitvec(3)$ three ones\necho \"c$ d\" e$";
         assert_eq!(
             cleaned(text),
             [
@@ -225,7 +228,9 @@ mod tests {
                 "echo $Foo http://x",
                 "print a b",
                 "echo \"x ; y\"",
-                "write Out.raw V(A)"
+                "write Out.raw V(A)",
+                "let b = unitvec(3)",
+                "echo \"c$ d\" e$"
             ]
         );
     }

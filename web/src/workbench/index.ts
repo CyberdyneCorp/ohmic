@@ -101,6 +101,8 @@ class Workbench implements WorkbenchHandle {
   /** Whether the drawing was told that the netlist is another one. */
   #isApart = false;
   #result: SimulationResult | null = null;
+  /** What the last check said, and about which version. */
+  #checked: { version: number; report: CheckReport } | null = null;
   /** How the last simulation ended. */
   #last: BenchStatus | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
@@ -162,6 +164,7 @@ class Workbench implements WorkbenchHandle {
   }
 
   run({ atMost }: RunOptions = {}): void {
+    this.#events.emit("run", null);
     this.#start(false);
     if (atMost === undefined) return;
     this.#limit = setTimeout(() => {
@@ -407,6 +410,7 @@ class Workbench implements WorkbenchHandle {
     if (!checked || version !== this.#version) return;
     const report = this.#isBlank ? { ...checked, diagnostics: [] } : checked;
     this.#editor.setReport(report);
+    this.#checked = { version, report };
     // A result that belongs to this text says more.
     if (version === this.#ran) return;
     this.#showProblems(report.diagnostics);
@@ -478,9 +482,17 @@ class Workbench implements WorkbenchHandle {
     this.#showCurrents(isClose);
     this.#last = statusOf(result, time);
     // Said once at the end, and not for every value on the way.
-    if (!this.#slides.isHeld) this.#say(isCurrent ? this.#last : { state: "changed", text: "Changed. Press Run." });
+    if (!this.#slides.isHeld) this.#sayEnded(isCurrent, this.#last);
     this.#slides.ended(performance.now());
     this.#events.emit("result", result);
+  }
+
+  /** A result of an older circuit must not hide what is wrong with the present one. */
+  #sayEnded(isCurrent: boolean, ended: BenchStatus): void {
+    if (isCurrent) return this.#say(ended);
+    if (this.#checked?.version !== this.#version) return this.#say({ state: "changed", text: "Changed. Press Run." });
+    this.#readings.showMessages(this.#checked.report.diagnostics);
+    this.#sayChanged(this.#checked.report);
   }
 
   /** Moves charges in the drawing, while the last result is one of it. */

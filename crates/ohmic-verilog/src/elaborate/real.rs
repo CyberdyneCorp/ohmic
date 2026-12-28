@@ -5,11 +5,17 @@ use ohmic_veriloga::{Place, Problem, code};
 use super::Elaborator;
 use super::expression::Size;
 use super::scope::{ScopeId, Symbol, View};
+use super::wreal::BITS;
 use crate::bits::Bits;
 use crate::design::{ExprId, Node, RealOp, SignalId, Target};
 use crate::number::{INTEGER, Literal};
+use crate::open;
 use crate::problem::Checked;
 use crate::tree::{Binary, Expr, ExprKind, Unary, Word};
+
+/// What the preprocessor makes of `` `wrealZState `` and `` `wrealXState ``.
+pub(super) const OPEN_NUMBER: &str = "$wrealZState";
+pub(super) const UNKNOWN_NUMBER: &str = "$wrealXState";
 
 /// What a value is made for.
 #[derive(Clone, Copy, Debug)]
@@ -57,8 +63,10 @@ fn math(name: &str) -> Option<Math> {
 /// What compares two real numbers.
 fn test(operator: Binary) -> Option<fn(f64, f64) -> bool> {
     Some(match operator {
-        Binary::Equal | Binary::Same => |a, b| a == b,
-        Binary::NotEqual | Binary::NotSame => |a, b| a != b,
+        Binary::Equal => |a, b| a == b,
+        Binary::NotEqual => |a, b| a != b,
+        Binary::Same => open::is_same,
+        Binary::NotSame => |a, b| !open::is_same(a, b),
         Binary::Less => |a, b| a < b,
         Binary::LessEqual => |a, b| a <= b,
         Binary::Greater => |a, b| a > b,
@@ -79,7 +87,8 @@ impl Elaborator<'_> {
     /// What a target takes. A real variable is one alone.
     pub(super) fn goal_of(&self, target: &Target, place: Place) -> Checked<Goal> {
         let is_real = target.parts.iter().any(|part| self.is_real(part.signal));
-        if is_real && target.parts.len() > 1 {
+        let single = target.parts.iter().all(|part| part.width == BITS.count() as u32);
+        if is_real && (target.parts.len() > 1 || !single) {
             return Err(Self::no_vector(place));
         }
         Ok(Goal { width: target.width, is_real })
@@ -257,6 +266,11 @@ impl Elaborator<'_> {
     fn real_system(&mut self, scope: ScopeId, word: &Word, arguments: &[Expr]) -> Checked<ExprId> {
         let place = word.place;
         match (&*word.text, arguments) {
+            (OPEN_NUMBER, _) => {
+                self.has_open_numbers = true;
+                self.real_literal(open::OPEN, place)
+            }
+            (UNKNOWN_NUMBER, _) => self.real_literal(open::UNKNOWN, place),
             ("$realtime", _) => {
                 let unit = self.unit(scope);
                 self.calculated(RealOp::Time(unit as f64), &[], place)
@@ -289,7 +303,7 @@ impl Elaborator<'_> {
     pub(super) fn real_truth(&mut self, scope: ScopeId, expr: &Expr) -> Checked<ExprId> {
         let value = self.real(scope, expr)?;
         let zero = self.real_literal(0.0, expr.place)?;
-        self.truth(RealOp::Test(|a, b| a != b), &[value, zero], expr.place)
+        self.truth(RealOp::Test(open::differs), &[value, zero], expr.place)
     }
 
     pub(super) fn real_comparison(
@@ -300,6 +314,16 @@ impl Elaborator<'_> {
         place: Place,
     ) -> Checked<ExprId> {
         let Some(test) = test(operator) else { return Err(Self::not_for_reals(place)) };
+        let is_state = |expr: &Expr| {
+            matches!(&expr.kind, ExprKind::System(word, _)
+                if matches!(&*word.text, OPEN_NUMBER | UNKNOWN_NUMBER))
+        };
+        if operands.iter().any(is_state) && !matches!(operator, Binary::Same | Binary::NotSame) {
+            let message = "nothing is equal to `` `wrealZState `` or `` `wrealXState ``";
+            return Err(Problem::error(code::WRONG_TYPE, place, message)
+                .with_help("compare with `===` or `!==`")
+                .into());
+        }
         let a = self.real(scope, &operands[0])?;
         let b = self.real(scope, &operands[1])?;
         self.truth(RealOp::Test(test), &[a, b], place)

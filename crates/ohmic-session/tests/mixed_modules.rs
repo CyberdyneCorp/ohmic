@@ -345,7 +345,10 @@ fn a_variable_belongs_to_one_half() {
 fn wrong_modules_have_messages_with_a_place() {
     let head = "module m(a, d); inout a; output d; electrical a; reg d; initial d = 0;\n";
     let cases = [
-        ("wreal w;", "`wreal`, a net with a real number, is not supported own.vams:4:1"),
+        (
+            "wreal w; analog w = 1;",
+            "analog code sets `w`, and only a `real` or an `integer` can be set there own.vams:4:7",
+        ),
         (
             "always #1 d = a;",
             "`a` is not a digital signal; `V(...)` reads an analog net own.vams:4:15",
@@ -462,6 +465,35 @@ fn both_halves_come_to_rest_at_an_operating_point() {
     }
     let ac = run(own, ".hdl own.vams\nVa b 0 0 ac 1\nR1 a b 1k\nN1 a d m\n.ac lin 1 1k 1k");
     assert_close(column(&ac.tables[0], "v(a)")[0], 0.5, 1e-9);
+}
+
+/// Analog code that reads a digital port makes a module mixed, even if it has no digital code.
+#[test]
+fn analog_code_alone_can_read_digital_ports() {
+    let own = "module m(a, d); inout a; input d; electrical a; DECLARED\n\
+        real seen; analog begin CODE V(a) <+ seen; end endmodule";
+    let deck =
+        ".hdl own.vams\nVd d 0 pulse(0 5 10n 1p 1p 20n 40n)\nRa a 0 1k\nN1 a d m\n.tran 1n 20n";
+    let edge = own.replace("DECLARED", "").replace("CODE", "@(posedge d) seen = seen + 3;");
+    let level = own.replace("DECLARED", "logic d;").replace("CODE", "seen = d ? 3 : 0;");
+    let named = level.replace("logic d", "ddiscrete d");
+    let new = level.replace("logic d", "logic18 d");
+    let new = format!("discipline logic18 domain discrete; enddiscipline {new}");
+    for own in [edge, level, named, new] {
+        let outcome = run(&own, deck);
+        assert_close(at(&outcome, "v(a)", 5e-9), 0.0, 1e-9);
+        assert_close(at(&outcome, "v(a)", 15e-9), 3.0, 1e-9);
+    }
+}
+
+/// `logic` is no reserved word, so a variable of this name leaves a file to Verilog-A.
+#[test]
+fn a_variable_named_like_a_discipline_does_not_make_a_module_mixed() {
+    let own = "module m(a); inout a; electrical a; parameter string kind = \"x\";\n\
+        real logic, ddiscrete[0:1]; analog begin logic = 2; ddiscrete[0] = 1;\n\
+        V(a) <+ logic + ddiscrete[0]; end endmodule";
+    let deck = ".hdl own.vams\nRa a 0 1k\nN1 a mine\n.model mine m\n.tran 1n 20n";
+    assert_close(at(&run(own, deck), "v(a)", 5e-9), 3.0, 1e-9);
 }
 
 /// The other half sees a change from zero to the operating point, and none if it is zero.

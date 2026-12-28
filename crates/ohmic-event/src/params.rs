@@ -103,6 +103,27 @@ impl<'a> Reader<'a> {
         self.error(format!("`{name}` has {} values for {count} inputs", values.len()))
     }
 
+    /// The same, where the default takes the place of missing values.
+    pub(crate) fn each_or(
+        &mut self,
+        name: &'static str,
+        count: usize,
+        default: f64,
+    ) -> SimResult<Vec<f64>> {
+        let mut values = self.list(name)?;
+        if !values.is_empty() && values.len() < count {
+            self.warn(&format!(
+                "`{name}` has {} values for {count} outputs; the others have {default}",
+                values.len()
+            ));
+        }
+        if values.len() <= count {
+            values.resize(count, default);
+            return Ok(values);
+        }
+        self.error(format!("`{name}` has {} values for {count} outputs", values.len()))
+    }
+
     /// A number that must be above zero.
     pub(crate) fn positive(&mut self, name: &'static str, default: f64) -> SimResult<f64> {
         let value = self.number(name, default)?;

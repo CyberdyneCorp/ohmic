@@ -15,6 +15,7 @@ mod report;
 mod script;
 #[cfg(feature = "server")]
 mod serve;
+mod startup;
 mod summary;
 mod text;
 

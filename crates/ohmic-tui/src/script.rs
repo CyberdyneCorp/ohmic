@@ -164,7 +164,7 @@ impl Simulator for Shown<'_> {
         self.netlist.alter_subcircuit(name, parameter, value)
     }
 
-    fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), String> {
+    fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<Option<String>, String> {
         self.netlist.set_option(name, value)
     }
 

@@ -93,6 +93,9 @@ fn files_hold_the_same_changes_as_those_of_icarus_verilog() {
     let lists = same_as_icarus(include_str!("dumps/lists.v"), include_str!("dumps/lists.vcd"));
     assert!(lists > 50, "{lists}");
     let reals = same_as_icarus(include_str!("dumps/reals.v"), include_str!("dumps/reals.vcd"));
+    let nets =
+        same_as_icarus(include_str!("dumps/real_nets.v"), include_str!("dumps/real_nets.vcd"));
+    assert_eq!(nets, 20);
     assert_eq!(reals, 14);
 }
 

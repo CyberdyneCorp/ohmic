@@ -45,6 +45,17 @@ fn coupled_inductors() {
     assert!((mutual - 1e-3).abs() < 1e-18);
     assert!((coupling("k2#l1#l3").1 + 6e-3).abs() < 1e-17);
     assert!((coupling("k2#l2#l3").1 + 3e-3).abs() < 1e-17);
+    // As ngspice takes them, with a message.
+    for (values, mutual) in [("1m 1m 1.005", 1.005e-3), ("1m -4m 0.5", 1e-3)] {
+        let [a, b, k] = [0, 1, 2].map(|index| values.split(' ').nth(index).unwrap());
+        let text = format!("L1 a 0 {a}\nL2 b 0 {b}\nK1 L1 L2 {k}\nR1 a b 1");
+        let deck = compile(&text);
+        assert_eq!(deck.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), ["W0606"]);
+        let kind = &deck.spec("k1").kind;
+        assert!(
+            matches!(kind, ElementKind::Coupling { mutual: m, .. } if (m - mutual).abs() < 1e-15)
+        );
+    }
 }
 
 fn source(text: &str) -> SourceSpec {
@@ -85,7 +96,9 @@ fn waveform_defaults_are_those_of_ngspice() {
     // The step is 1 ns and the stop time 2 us.
     let (step, stop) = (1e-9, 2e-6);
     let sin = |freq, phase| Waveform::Sin { vo: 0.0, va: 1.0, freq, td: 0.0, theta: 0.0, phase };
-    let pulse = |tr, tf, pw, per| Waveform::Pulse { v1: 0.0, v2: 5.0, td: 1e-6, tr, tf, pw, per };
+    let pulses =
+        |tr, tf, pw, per, np| Waveform::Pulse { v1: 0.0, v2: 5.0, td: 1e-6, tr, tf, pw, per, np };
+    let pulse = |tr, tf, pw, per| pulses(tr, tf, pw, per, f64::INFINITY);
     for (text, expected) in [
         ("sin(0 1)", sin(1.0 / stop, 0.0)),
         ("sin(0 1 0)", sin(1.0 / stop, 0.0)),
@@ -94,6 +107,8 @@ fn waveform_defaults_are_those_of_ngspice() {
         ("pulse (0, 5, 1u, 0, 0, 0, 0)", pulse(step, step, 0.0, stop)),
         ("PULSE 0 5 1u 2n 3n", pulse(2e-9, 3e-9, 0.0, stop)),
         ("pulse(0 5 1u 2n 3n 4n 5n 0)", pulse(2e-9, 3e-9, 4e-9, 5e-9)),
+        ("pulse(0 5 1u 2n 3n 4n 5n -1)", pulse(2e-9, 3e-9, 4e-9, 5e-9)),
+        ("pulse(0 5 1u 2n 3n 4n 5n 2.5)", pulses(2e-9, 3e-9, 4e-9, 5e-9, 2.5)),
         ("exp(0 1)", exp(step, step, 2.0 * step, step)),
         ("exp(0 1 1u 2u 3u 4u)", exp(1e-6, 2e-6, 3e-6, 4e-6)),
         ("sffm(0 1 1meg 2 10k)", sffm(1e6, 2.0, 1e4)),
@@ -163,6 +178,25 @@ fn behavioral_sources() {
     assert_eq!(deck.evaluate("b3", &[(deck.branch("b1"), 7.0)]).0, 7.0);
     assert_eq!(deck.evaluate("e1", &[(a, 7.0)]).0, 14.0);
     assert!(matches!(deck.spec("g1").kind, ElementKind::BehavioralCurrent(_)));
+}
+
+#[test]
+fn gates_are_tables_of_the_smallest_or_largest_input() {
+    let form = |kind: &str| {
+        let text = format!(
+            "V1 a 0 1\nV2 b 0 1\nR1 c 0 1\nE1 c 0 {kind}(2) a 0 b 0 (0.5, 0) (1, 1) (1.5, 3)"
+        );
+        let deck = clean(&text);
+        [(0.75, 1.2), (0.0, 2.0)]
+            .map(|(a, b)| deck.evaluate("e1", &[(deck.node("a"), a), (deck.node("b"), b)]).0)
+    };
+    // Values of ngspice 47 for `and` and `or`. Its `nand` and `nor` have the same values at
+    // the points, but step from one to the next.
+    assert_eq!(form("and"), [0.5, 0.0]);
+    assert!((form("or")[0] - 1.8).abs() < 1e-12 && form("or")[1] == 3.0);
+    assert_eq!(form("nand"), [2.0, 3.0]);
+    assert!((form("nor")[0] - 0.6).abs() < 1e-12 && form("nor")[1] == 0.0);
+    assert_eq!(problems("R1 c 0 1\nE1 c 0 and(1) c 0 1 2")[0].0, "E0602");
 }
 
 #[test]

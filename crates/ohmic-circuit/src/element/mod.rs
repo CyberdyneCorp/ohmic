@@ -1,5 +1,6 @@
 //! One function for each type of element.
 
+mod auto_bridge;
 mod code_model;
 mod controlled;
 mod digital;

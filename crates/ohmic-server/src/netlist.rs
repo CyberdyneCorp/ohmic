@@ -101,6 +101,7 @@ impl Request {
             limits: sizes,
             cancel: cancel.clone(),
             dialect: self.dialect,
+            usual_dialect: Dialect::default(),
             terminal_currents: false,
             models: ModelCache::default(),
         };

@@ -36,6 +36,9 @@ function messages(result: SimulationResult): string[] {
   return [...told, ...points.filter((error) => error !== null)];
 }
 
+/** Joins the help that the program prints below a message to it. */
+const withHints = (output: string[]) => output.join("\n").replace(/\n *= help: /g, "; ").split("\n");
+
 const withoutPrefix = (line: string) => line.replace(/^(error|warning)(\[\w+\])?: (point \d+ \(.*?\): )?([a-z]+: )?/, "");
 
 function check({ line, written, value, tolerance, query, netlist }: Claim, result: SimulationResult): void {
@@ -47,7 +50,7 @@ function check({ line, written, value, tolerance, query, netlist }: Claim, resul
 describe("netlists that the page can run", () => {
   test.each(decks.filter(({ netlist, files }) => runsHere(netlist, files)))("$file, line $line", ({ netlist, files, output, claims }) => {
     const result = simulate(netlist, { files });
-    const shown = output.filter((line) => /^(error|warning)/.test(line));
+    const shown = withHints(output).filter((line) => /^(error|warning)/.test(line));
     expect(messages(result).sort()).toEqual(shown.map(withoutPrefix).sort());
     if (!shown.some((line) => line.startsWith("error"))) expect(result.status).toBe("done");
     const changed = new Map([[netlist, result]]);

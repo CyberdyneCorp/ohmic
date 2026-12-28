@@ -64,20 +64,8 @@ impl<'a> Elaborator<'a> {
         if !is_wire || known.used.contains(name) {
             return Ok(None);
         }
-        let mut ports = Vec::new();
-        for_each_item(&known.items, &mut |item| {
-            let Item::Instances { module, instances, .. } = item else { return };
-            let inner = around.modules.iter().position(|other| other.name.text == module.text);
-            let Some(inner) = inner else { return };
-            for instance in instances {
-                let Ok(ends) = connected(&around.modules[inner], instance) else { continue };
-                let ends = around.modules[inner].ports.iter().zip(ends);
-                let ours = ends.filter(|(_, expr)| expr.is_some_and(|expr| mentions(expr, name)));
-                ports.extend(ours.map(|(port, _)| (inner, port.text.clone())));
-            }
-        });
         let mut found = BTreeSet::new();
-        for (inner, port) in ports {
+        for (inner, port) in self.ports_at(module, name) {
             found.extend(self.discipline_of(inner, &port, place)?);
         }
         let found: Vec<Arc<str>> = found.into_iter().collect();
@@ -86,6 +74,25 @@ impl<'a> Elaborator<'a> {
             [one] => Ok(Some(one.clone())),
             _ => self.resolved(&found, name, place).map(Some),
         }
+    }
+
+    /// The ports of instances in a module that a net is connected to, with the numbers of their
+    /// modules.
+    pub(super) fn ports_at(&self, module: usize, name: &Arc<str>) -> Vec<(usize, Arc<str>)> {
+        let modules = self.around.modules;
+        let mut ports = Vec::new();
+        for_each_item(&modules[module].items, &mut |item| {
+            let Item::Instances { module, instances, .. } = item else { return };
+            let inner = modules.iter().position(|other| other.name.text == module.text);
+            let Some(inner) = inner else { return };
+            for instance in instances {
+                let Ok(ends) = connected(&modules[inner], instance) else { continue };
+                let ends = modules[inner].ports.iter().zip(ends);
+                let ours = ends.filter(|(_, expr)| expr.is_some_and(|expr| mentions(expr, name)));
+                ports.extend(ours.map(|(port, _)| (inner, port.text.clone())));
+            }
+        });
+        ports
     }
 
     /// The discipline for a net where several meet, from `connect a, b resolveto c;`.
@@ -255,7 +262,8 @@ impl<'a> Elaborator<'a> {
             Some(expr) => self.nodes_of(outer, expr)?,
             None => None,
         };
-        let width = port.vector.unwrap_or(Extent::BIT).count();
+        let extent = if port.has_number() { port.elements } else { port.vector };
+        let width = extent.unwrap_or(Extent::BIT).count();
         if let Some((nodes, expr)) = nodes.as_ref().zip(expr)
             && nodes.len() as u64 != width
         {

@@ -87,7 +87,7 @@ impl Elaborator {
             Link::Nodes(nodes) => {
                 for (node, word) in nodes {
                     if self.digital.contains_key(&node) {
-                        let error = digital_voltage(self.scopes.dialect, word.span);
+                        let error = self.no_voltage(node, word.span);
                         self.scopes.reports.push(error);
                     } else if !node.is_ground() && !self.connected.contains(&node) {
                         let message = format!("no element connects to the node `{}`", word.text);
@@ -105,14 +105,14 @@ impl Elaborator {
                     return None;
                 }
                 if a * b < 0.0 {
-                    let message = "inductors with opposite signs cannot be coupled";
-                    self.scopes.error(code::BAD_VALUE, message, names[1].span);
-                    return None;
+                    let message = "inductors with opposite signs are coupled: they give energy, \
+                                   and the results of a transient analysis can grow without limit";
+                    self.scopes.warn(code::GIVES_ENERGY, message, names[1].span);
                 }
                 self.coupled.extend([Some(first), Some(second)]);
                 draft.spec.kind = ElementKind::Coupling {
                     branches: [first, second],
-                    mutual: coefficient * (a * b).sqrt(),
+                    mutual: coefficient * (a * b).abs().sqrt(),
                 };
             }
             Link::Expression { scope, expr, gives, filter } => {
@@ -214,14 +214,18 @@ impl Elaborator {
             self.scopes.reports.push(diagnostic);
         }
     }
-}
 
-/// The error for the use of a digital node as a voltage.
-pub(crate) fn digital_voltage(dialect: Dialect, span: Span) -> Diagnostic {
-    let help = if dialect == Dialect::Pspice {
-        "it gets one when an analog element is connected to it, such as `R1 node 0 1G`"
-    } else {
-        "get one with a `dac_bridge`"
-    };
-    Diagnostic::error(code::WRONG_PORTS, "a digital node has no voltage", span).with_help(help)
+    /// The error for the use of a digital node as a voltage.
+    pub(crate) fn no_voltage(&self, node: Unknown, span: Span) -> Diagnostic {
+        let (what, help) = if self.numbers.contains(&node) {
+            ("a node with a real number", "get one with a `real_to_v`")
+        } else if self.scopes.dialect == Dialect::Pspice {
+            let help =
+                "it gets one when an analog element is connected to it, such as `R1 node 0 1G`";
+            ("a digital node", help)
+        } else {
+            ("a digital node", "get one with a `dac_bridge`")
+        };
+        Diagnostic::error(code::WRONG_PORTS, format!("{what} has no voltage"), span).with_help(help)
+    }
 }

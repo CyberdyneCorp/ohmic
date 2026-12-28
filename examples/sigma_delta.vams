@@ -1,0 +1,44 @@
+// A sigma-delta modulator of first order as numbers, and the parts for one with real circuits
+// around them. A net that is declared `wreal` carries a real number in place of a level.
+
+`timescale 1ns/1ps
+
+module clock(output reg clk);
+    initial clk = 0;
+    always #500 clk = ~clk;
+endmodule
+
+// The whole modulator. `s` is what the integrator has, and `y` is 1 or -1.
+module modulator(input clk, input wreal x, output wreal level, output wreal y);
+    parameter real gain = 0.5;
+    real s;
+    initial s = 0;
+    assign level = s;
+    assign y = s > 0 ? 1.0 : -1.0;
+    always @(posedge clk) s = s + gain * (x - y);
+endmodule
+
+// The digital part of the modulator in circuits: the comparator with its flip-flop.
+module latch(input clk, input d, output reg q);
+    initial q = 0;
+    always @(posedge clk) q <= d;
+endmodule
+
+// The mean of every `count` values, times `gain`.
+module average(input clk, input wreal x, output wreal y);
+    parameter integer count = 64;
+    parameter real gain = 1;
+    real sum, mean;
+    integer n;
+    initial begin sum = 0; mean = 0; n = 0; end
+    assign y = gain * mean;
+    always @(negedge clk) begin
+        sum = sum + x;
+        n = n + 1;
+        if (n == count) begin
+            mean = sum / count;
+            sum = 0;
+            n = 0;
+        end
+    end
+endmodule

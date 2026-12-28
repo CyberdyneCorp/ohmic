@@ -135,6 +135,10 @@ fn reference(text: &str, lookup: &mut dyn Lookup) -> (usize, Result<String, Stri
 /// Elements of a list: `2`, `2-3`, `2-` or `-3`, counted from 1.
 fn pick(words: &[String], range: &str, lookup: &mut dyn Lookup) -> Option<String> {
     let (range, _) = substitute(range, lookup);
+    if range.trim() == "0" {
+        // The first one, too, as in ngspice.
+        return words.first().cloned();
+    }
     let place = |text: &str, default: usize| {
         if text.trim().is_empty() { Some(default) } else { text.trim().parse().ok() }
     };
@@ -219,7 +223,7 @@ mod tests {
     fn names_are_replaced() {
         assert_eq!(replaced("a $x {$x}um $x,$x ($x)"), "a 5 5um 5,5 (5)");
         assert_eq!(replaced("$file.raw $n.m $x-$x"), "out.raw dotted 5-5");
-        assert_eq!(replaced("$list $list[2] $list[2-3] $list[$?x]"), "a b c b b c a");
+        assert_eq!(replaced("$list $list[2] $list[2-3] $list[$?x] $list[0]"), "a b c b b c a a");
         assert_eq!(replaced("$#list $?x $?y"), "3 1 0");
         assert_eq!(replaced("cost $ 5 $"), "cost $ 5 $");
     }

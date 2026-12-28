@@ -17,26 +17,36 @@ use crate::scope::{ScopeId, Scopes};
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct CardDefaults {
     temperature: Option<ModelTemperature>,
-    /// Length and width of a transistor.
-    sizes: [Option<f64>; 2],
+    /// The sizes of a transistor, in the order of [`SIZES`].
+    sizes: [Option<f64>; SIZES.len()],
     /// What `PSpice` multiplies the value of an inductor by.
     inductance: Option<f64>,
 }
 
+/// What a card can say of the transistors that use it. All dialects have the first two,
+/// and ngspice has the others. It also reads `ps`, but at level 6 that is a parameter of
+/// the model.
+const SIZES: [&str; 7] = ["l", "w", "ad", "as", "pd", "nrd", "nrs"];
+
 impl CardDefaults {
     /// Sets the parameters that an element with a card of `kind` does not give.
     pub(crate) fn apply(&self, kind: &str, params: &mut ParamSet) {
-        for (name, size) in ["l", "w"].into_iter().zip(self.sizes) {
-            if let Some(size) = size.filter(|_| params.get(name).is_none()) {
-                params.set(name, ParamValue::Number(size));
-            }
-        }
+        self.apply_sizes(params);
         if let Some(factor) = self.inductance {
             let own = params.number("scale").unwrap_or(1.0);
             params.set("scale", ParamValue::Number(own * factor));
         }
         if let Some(temperature) = self.temperature {
             temperature.apply(kind, params);
+        }
+    }
+
+    /// Sets the sizes that a transistor does not give.
+    pub(crate) fn apply_sizes(&self, params: &mut ParamSet) {
+        for (name, size) in SIZES.into_iter().zip(self.sizes) {
+            if let Some(size) = size.filter(|_| params.get(name).is_none()) {
+                params.set(name, ParamValue::Number(size));
+            }
         }
     }
 }
@@ -134,17 +144,16 @@ impl Scopes {
                 raise_breakdown(params, share.unwrap_or(0.0));
                 Some(share.is_some())
             }
+            (Dialect::Ngspice, "nmos" | "pmos", _) if SIZES.contains(&text) => {
+                self.set_size(scope, name, values, defaults)
+            }
             (Dialect::Ngspice, ..) => None,
             (_, "nmos" | "pmos", "level") => self.check_level(scope, kind, name, values),
             (Dialect::Pspice, "npn" | "pnp", "level")
             | (Dialect::Hspice, "njf" | "pjf", "level") => {
                 self.check_level(scope, kind, name, values)
             }
-            (_, "nmos" | "pmos", "l" | "w") => {
-                let size = self.single_number(scope, name, values);
-                defaults.sizes[usize::from(text == "w")] = size;
-                Some(size.is_some())
-            }
+            (_, "nmos" | "pmos", "l" | "w") => self.set_size(scope, name, values, defaults),
             _ => None,
         }
     }
@@ -373,6 +382,19 @@ impl Scopes {
                            used";
             self.warn(code::INFORMATION_IGNORED, message, span);
         }
+    }
+
+    /// Reads one of [`SIZES`].
+    fn set_size(
+        &mut self,
+        scope: ScopeId,
+        name: &Word,
+        values: &[Value],
+        defaults: &mut CardDefaults,
+    ) -> Option<bool> {
+        let index = SIZES.iter().position(|size| *size == name.text)?;
+        defaults.sizes[index] = self.single_number(scope, name, values);
+        Some(defaults.sizes[index].is_some())
     }
 
     /// The one number that `name` must have.

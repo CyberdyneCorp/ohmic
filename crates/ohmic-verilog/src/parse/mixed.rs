@@ -18,7 +18,7 @@ use crate::tree::{
 /// decide how a text is read.
 const RESERVED: &str = "aliasparam analog branch connect connectmodule connectrules discipline \
     endconnectrules enddiscipline endnature endparamset exclude from ground inf merged nature \
-    paramset resolveto split string wreal";
+    paramset resolveto split string";
 
 /// Events that the analog half finds.
 const ANALOG_EVENTS: [&str; 4] = ["cross", "above", "timer", "absdelta"];
@@ -47,24 +47,62 @@ pub(super) fn is_reserved(word: &str) -> bool {
     RESERVED.split(' ').any(|reserved| reserved == word)
 }
 
-/// Whether a file has more than the compiler for Verilog-A takes: digital code, or modules inside
-/// others.
-pub(crate) fn is_mixed(tokens: &[Token]) -> bool {
-    let word = |at: usize| match tokens.get(at).map(|token| &token.kind) {
-        Some(Kind::Word(word) | Kind::Escaped(word)) => Some(&**word),
+fn word_at(tokens: &[Token], at: usize) -> Option<&str> {
+    match &tokens.get(at)?.kind {
+        Kind::Word(word) | Kind::Escaped(word) => Some(&**word),
         _ => None,
-    };
+    }
+}
+
+fn is_sign(tokens: &[Token], at: usize, sign: &str) -> bool {
+    matches!(tokens.get(at).map(|token| &token.kind), Some(Kind::Sign(found)) if *found == sign)
+}
+
+/// The names of the disciplines for digital signals.
+fn discrete_disciplines(tokens: &[Token]) -> HashSet<&str> {
+    let word = |at: usize| word_at(tokens, at);
+    let mut names = HashSet::new();
+    let mut name = None;
+    for at in 1..tokens.len() {
+        match word(at - 1) {
+            Some("discipline") => name = word(at),
+            Some("domain") if word(at) == Some("discrete") => names.extend(name),
+            _ => {}
+        }
+    }
+    names
+}
+
+/// Whether a name stands behind this word, or behind the range there: `logic d` and `logic [1:0] d`
+/// declare a net, and `logic = 1` sets a variable that is called so.
+fn declares(tokens: &[Token], at: usize) -> bool {
+    let mut next = at + 1;
+    if is_sign(tokens, next, "[") {
+        next = (next..tokens.len()).find(|end| is_sign(tokens, *end, "]")).unwrap_or(next) + 1;
+    }
+    word_at(tokens, next).is_some()
+}
+
+/// Whether a file has more than the compiler for Verilog-A takes: digital code, digital nets, or
+/// modules inside others.
+pub(crate) fn is_mixed(tokens: &[Token]) -> bool {
+    let word = |at: usize| word_at(tokens, at);
     let is_module =
         |at: usize| matches!(word(at), Some("module" | "macromodule" | "connectmodule"));
     let modules: HashSet<&str> =
         (1..tokens.len()).filter(|at| is_module(at - 1)).filter_map(word).collect();
+    let discrete = discrete_disciplines(tokens);
     (0..tokens.len()).any(|at| match word(at) {
         Some("initial") => at == 0 || word(at - 1) != Some("analog"),
-        Some("always" | "assign" | "reg" | "connectmodule" | "connectrules" | "wreal") => true,
+        Some("always" | "assign" | "reg" | "connectmodule" | "connectrules") => true,
+        // Analog code that waits for a digital signal.
+        Some("posedge" | "negedge") => true,
         Some(name) if super::words::net(name).is_some() => true,
+        Some(name) if discrete.contains(name) => {
+            (at == 0 || word(at - 1) != Some("discipline")) && declares(tokens, at)
+        }
         Some(name) if modules.contains(name) && (at == 0 || !is_module(at - 1)) => {
-            word(at + 1).is_some()
-                || matches!(tokens.get(at + 1).map(|token| &token.kind), Some(Kind::Sign("#")))
+            word(at + 1).is_some() || is_sign(tokens, at + 1, "#")
         }
         _ => false,
     })
@@ -82,6 +120,7 @@ impl Parser {
                 }
                 Kind::Word(word) if &*word == "connectrules" => self.connect_rules(&mut file)?,
                 Kind::Word(word) if &*word == "paramset" => return self.unsupported(),
+                _ if self.net_type()? => {}
                 _ => file.modules.push(self.module()?),
             }
         }
@@ -144,7 +183,6 @@ impl Parser {
         }
         let Kind::Word(word) = self.kind().clone() else { return Ok(false) };
         let start = self.at;
-        let place = self.place();
         let kind = match &*word {
             "analog" => {
                 self.at += 1;
@@ -162,11 +200,6 @@ impl Parser {
                 self.list(Self::name)?;
                 self.expect(";")?;
                 AnalogKind::Ground
-            }
-            "wreal" => {
-                return Err(Problem::unsupported(place, "`wreal`, a net with a real number,")
-                    .with_help("a `real` variable can be read in both halves of a module")
-                    .into());
             }
             "aliasparam" | "string" => return self.unsupported(),
             _ => return Ok(false),

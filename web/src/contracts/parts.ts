@@ -188,6 +188,8 @@ export interface RunOptions {
 export interface WorkbenchEvents {
   /** The circuit changed, for links and storage. */
   change: Circuit;
+  /** Somebody asked for a run, with a button or a key. */
+  run: null;
   /** The final result of a simulation. */
   result: SimulationResult;
   status: BenchStatus;

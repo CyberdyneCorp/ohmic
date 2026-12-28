@@ -188,6 +188,9 @@ impl Splitter {
         if self.script.is_some() {
             if word.eq_ignore_ascii_case(".endc") {
                 self.script = None;
+            } else if word.eq_ignore_ascii_case(".end") {
+                self.script_without_end();
+                self.end = self.end.or(Some(self.out.cards.len()));
             } else {
                 let span = self.span(offset + indent, body.len());
                 self.out.script.push((body.to_owned(), span));
@@ -223,6 +226,10 @@ impl Splitter {
             self.script = Some(span);
             let message = "only `ohmic run` runs this `.control` script; it has no effect here";
             self.out.diagnostics.push(Diagnostic::warning(code::SCRIPT_SKIPPED, message, span));
+        } else if word.eq_ignore_ascii_case(".endc") {
+            let message = "no `.control` block is open here, so this `.endc` has no effect";
+            let span = self.span(start, word.len());
+            self.out.diagnostics.push(Diagnostic::warning(code::STRAY_SCRIPT_END, message, span));
         } else if let Some(rest) = content.strip_prefix('+') {
             self.continuation(rest, start + 1);
         } else if continues {
@@ -256,10 +263,7 @@ impl Splitter {
     }
 
     fn finish(mut self) -> Cards {
-        if let Some(span) = self.script {
-            let message = "this `.control` block has no `.endc`";
-            self.out.diagnostics.push(Diagnostic::error(code::UNCLOSED_SCRIPT, message, span));
-        }
+        self.script_without_end();
         if let Some(open) = self.table.take() {
             self.unclosed_table(open);
         }
@@ -272,6 +276,14 @@ impl Splitter {
             self.out.cards.truncate(end);
         }
         self.out
+    }
+
+    /// A script that goes to the end of the netlist is clear enough, and ngspice runs it.
+    fn script_without_end(&mut self) {
+        if let Some(span) = self.script.take() {
+            let message = "this `.control` block has no `.endc`; it goes to the end of the netlist";
+            self.out.diagnostics.push(Diagnostic::warning(code::UNCLOSED_SCRIPT, message, span));
+        }
     }
 
     fn unclosed_table(&mut self, span: Span) {
@@ -430,7 +442,11 @@ mod tests {
         assert_eq!(codes(&cards), ["W0101"]);
         let lines: Vec<&str> = cards.script.iter().map(|(line, _)| line.as_str()).collect();
         assert_eq!(lines, ["run", "plot v(a)"]);
-        assert_eq!(codes(&split("t\n.control\nrun\n")), ["W0101", "E0102"]);
+        assert_eq!(codes(&split("t\n.control\nrun\n")), ["W0101", "W0106"]);
+        let cards = split("t\n.control\nrun\n.end\nR1 a 0 1\n");
+        assert_eq!(codes(&cards), ["W0101", "W0106", "W0102"]);
+        assert_eq!((cards.cards.len(), cards.script.len()), (0, 1));
+        assert_eq!(codes(&split("t\n.control\n.endc\n.endc\nR1 a 0 1\n")), ["W0101", "W0107"]);
     }
 
     #[test]

@@ -128,17 +128,6 @@ fn is_power(model: &ModelCard) -> bool {
     matches!(model.kind.as_str(), "vdmosn" | "vdmosp")
 }
 
-/// What an element with this model accepts, if not what is `usual` for its letter.
-fn accepted_by(model: &ModelCard, usual: Accepted) -> Accepted {
-    match ohmic_bsim::instance_names(model) {
-        Some(names) => Accepted { numbers: names.numbers, lists: names.lists, flags: names.flags },
-        None if is_power(model) => POWER,
-        None if model.kind == "nigbt" => IGBT,
-        None if model.kind == "numd" => NUMERICAL,
-        None => usual,
-    }
-}
-
 /// The levels of a bipolar transistor that are VBIC, the only ones whose
 /// temperature can be a node.
 const WITH_TEMPERATURE: [f64; 2] = [4.0, 9.0];
@@ -147,6 +136,18 @@ const WITH_TEMPERATURE: [f64; 2] = [4.0, 9.0];
 const SUBSTRATE: usize = 3;
 
 const SWITCH: Accepted = Accepted { numbers: &[], lists: &[], flags: &["on", "off"] };
+
+/// The parameters that an element takes with its model, where `usual` are
+/// those of its letter.
+fn accepted_with(model: &ModelCard, usual: Accepted) -> Accepted {
+    match ohmic_bsim::instance_names(model) {
+        Some(names) => Accepted { numbers: names.numbers, lists: names.lists, flags: names.flags },
+        None if is_power(model) => POWER,
+        None if model.kind == "nigbt" => IGBT,
+        None if model.kind == "numd" => NUMERICAL,
+        None => usual,
+    }
+}
 
 impl Elaborator {
     /// `D`, `Q`, `J`, `Z` and `M`, and `B` with a model.
@@ -187,8 +188,14 @@ impl Elaborator {
         } else if parts.letter == 'q' && terminals.len() == 5 {
             self.check_temperature_node(&parts, &model)?;
         }
-        let accepted = accepted_by(&model, accepted);
+        let accepted = accepted_with(&model, accepted);
         let mut params = self.params(&mut parts, &accepted)?;
+        if self.scopes.dialect == Dialect::Ngspice
+            && let Some(defaults) = self.scopes.card_defaults.get(&model.name)
+        {
+            // There `.option scale` counts for the sizes on the card, too.
+            defaults.apply_sizes(&mut params);
+        }
         to_metres(parts.letter, &mut params, self.scale);
         if parts.letter == 'm' && !is_power(&model) && ohmic_bsim::instance_names(&model).is_none()
         {

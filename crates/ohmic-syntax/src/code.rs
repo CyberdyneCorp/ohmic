@@ -5,8 +5,6 @@
 
 /// A line starts with `+` but there is no statement to continue.
 pub const STRAY_CONTINUATION: &str = "E0101";
-/// A `.control` block has no `.endc`.
-pub const UNCLOSED_SCRIPT: &str = "E0102";
 /// A quote or brace is not closed.
 pub const UNCLOSED_QUOTE: &str = "E0103";
 /// Parentheses do not match.
@@ -29,6 +27,10 @@ pub const TITLE_IS_STATEMENT: &str = "W0103";
 pub const LOOSE_PARENTHESIS: &str = "W0104";
 /// `/OP` of `PSpice` asks for a listing that is not made.
 pub const DETAILS_IGNORED: &str = "W0105";
+/// A `.control` block has no `.endc`.
+pub const UNCLOSED_SCRIPT: &str = "W0106";
+/// An `.endc` closes no block.
+pub const STRAY_SCRIPT_END: &str = "W0107";
 
 /// An expression has a syntax error.
 pub const EXPRESSION_SYNTAX: &str = "E0201";

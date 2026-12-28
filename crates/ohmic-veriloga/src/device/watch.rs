@@ -10,6 +10,9 @@ const NEXT_TRY: [f64; 2] = [0.05, 0.95];
 /// Halvings that find the zero of a parabola.
 const HALVINGS: usize = 40;
 
+/// Values at rest that differ by less, of themselves or a thousandth, are the same.
+const NEAR: f64 = 1e-9;
+
 /// A point of a curve: time and value.
 type Point = [f64; 2];
 
@@ -34,7 +37,9 @@ fn passes(side: f64, kind: WatchKind, values: &[f64; WATCHED]) -> bool {
     let rises = side < 0.0 && value >= 0.0 && direction >= 0.0;
     let falls = side > 0.0 && value <= 0.0 && direction <= 0.0;
     let is_allowed = [-1.0, 0.0, 1.0].contains(&direction) && enable != 0.0;
-    !matches!(kind, WatchKind::Timer | WatchKind::Change) && is_allowed && (rises || falls)
+    !matches!(kind, WatchKind::Timer | WatchKind::Change | WatchKind::Moved)
+        && is_allowed
+        && (rises || falls)
 }
 
 impl Watch {
@@ -51,6 +56,10 @@ impl Watch {
             WatchKind::Cross => false,
             // On the way to an operating point the digital half may see edges that are none.
             WatchKind::Change => self.is_awaited && side != values[0],
+            WatchKind::Moved => {
+                let is_near = (values[0] - side).abs() <= NEAR * side.abs().max(1e-3);
+                values[4] != 0.0 && (self.last.is_none() || !is_near)
+            }
             WatchKind::Above => side <= 0.0 && values[0] > 0.0 && values[4] != 0.0,
             WatchKind::Timer => {
                 let [start, period, _, enable, _] = *values;
@@ -77,8 +86,31 @@ impl Watch {
                 enable != 0.0 && (is_near(self.next) || starts_now)
             }
             WatchKind::Change => side != values[0],
+            WatchKind::Moved => self.has_moved(side, values, time),
             _ => passes(side, kind, values),
         }
+    }
+
+    /// Whether `absdelta` happens: the value is far from that at the last event, has turned, or is
+    /// looked at again. `next` is the time from which on that counts.
+    fn has_moved(&self, side: f64, values: &[f64; WATCHED], time: f64) -> bool {
+        let [value, delta, _, tolerance, enable] = *values;
+        if enable == 0.0 {
+            return false;
+        }
+        if !self.is_enabled {
+            return true;
+        }
+        let distance = (value - side).abs();
+        if delta == 0.0 {
+            return distance > 0.0;
+        }
+        let has_turned = match (self.earlier, self.last) {
+            (Some(earlier), Some(last)) => (last[1] - earlier[1]) * (value - last[1]) < 0.0,
+            _ => false,
+        };
+        let is_turn = has_turned && tolerance != NO_TOLERANCE && distance > tolerance;
+        time >= self.next && (distance > delta || is_turn)
     }
 
     /// An earlier end for a step that ends too long after a crossing.
@@ -89,7 +121,7 @@ impl Watch {
         values: &[f64; WATCHED],
         (time, spacing): (f64, f64),
     ) -> Option<f64> {
-        if kind == WatchKind::Change {
+        if matches!(kind, WatchKind::Change | WatchKind::Moved) {
             return None;
         }
         let last = self.last?;
@@ -134,6 +166,19 @@ impl Watch {
     ) -> f64 {
         if kind == WatchKind::Change {
             return values[0];
+        }
+        if kind == WatchKind::Moved {
+            let happens = time == 0.0 || self.has_moved(side, values, time);
+            if happens {
+                self.next = if values[2] == NO_TOLERANCE { time } else { time + values[2] };
+            }
+            self.is_enabled = values[4] != 0.0;
+            // A curve that rests, or a point that is looked at twice, does not hide a turn.
+            if self.last.is_none_or(|last| last[1] != values[0]) {
+                self.earlier = self.last;
+                self.last = Some([time, values[0]]);
+            }
+            return if happens { values[0] } else { side };
         }
         if kind == WatchKind::Timer {
             let schedule = [values[0], values[1]];
@@ -241,6 +286,19 @@ mod tests {
         assert!(end(0.250_009, [1e-6, NO_TOLERANCE]).is_some());
         assert!(end(0.250_009, [1.0, 1e-6]).is_some());
         assert_eq!(end(0.2, usual), None);
+    }
+
+    #[test]
+    fn a_turn_counts_after_a_rest_and_a_second_look() {
+        let mut watch = Watch::default();
+        let mut side = 0.0;
+        let mut at = |time: f64, value: f64| {
+            let values = [value, 1.0, NO_TOLERANCE, 0.1, 1.0];
+            side = watch.accept(WatchKind::Moved, side, &values, (time, 1e-9), false);
+            side
+        };
+        let found = [(0.0, 0.0), (1.0, 0.8), (1.0, 0.8), (2.0, 0.8), (3.0, 0.7), (4.0, 0.6)];
+        assert_eq!(found.map(|(time, value)| at(time, value)), [0.0, 0.0, 0.0, 0.0, 0.7, 0.7]);
     }
 
     #[test]

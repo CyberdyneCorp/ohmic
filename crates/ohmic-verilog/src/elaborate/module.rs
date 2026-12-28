@@ -64,6 +64,7 @@ impl<'a> Elaborator<'a> {
             timescale: module.timescale,
             has_implicit_nets: module.has_implicit_nets,
             ports: HashSet::new(),
+            connected: HashSet::new(),
             generated: 0,
             module: 0,
             given: HashSet::new(),
@@ -88,6 +89,7 @@ impl<'a> Elaborator<'a> {
         for word in &module.ports {
             let Some(port) = ports.get(&word.text) else { continue };
             self.scopes[scope.0].ports.insert(word.text.clone());
+            self.scopes[scope.0].connected.insert(word.text.clone());
             let result = self.outer_port(scope, word, port);
             self.check(result);
         }
@@ -115,17 +117,27 @@ impl<'a> Elaborator<'a> {
         if drivers > 0 && view.role != Role::Net {
             return Err(Self::wrong_kind(word.place, &word.text, "a net, as an input must be"));
         }
+        if port.has_number() && port.direction == Direction::Inout {
+            let what = "an `inout` port with a real number in a netlist";
+            return Err(Problem::unsupported(word.place, what)
+                .with_help("a net with a real number has one driver: use `input` or `output`")
+                .into());
+        }
         let weak = crate::tree::Strength::Outside;
         let strengths = [Strengths::STRONG, Strengths { zero: weak, one: weak }];
         let inputs = strengths[..drivers]
             .iter()
-            .map(|strengths| self.driver(view.signal, 0, view.width(), *strengths, true))
+            .map(|strengths| {
+                let part = (view.signal, 0, view.all_bits());
+                self.driver(part, *strengths, word.place, true)
+            })
             .collect();
         self.design.ports.push(Port {
             name: word.text.to_string(),
             signal: view.signal,
             start: 0,
-            width: view.width(),
+            width: view.all_bits(),
+            is_real: port.has_number(),
             range: view.vector.map(|vector| (vector.left, vector.right)),
             inputs,
             is_output: port.direction != Direction::Input,
@@ -139,13 +151,11 @@ impl<'a> Elaborator<'a> {
         word: &Word,
         port: &PortType,
     ) -> Checked<View> {
-        if port.kind == Kind::Real {
-            return Err(Problem::unsupported(word.place, "a real number as a port")
-                .with_help("send its bits with `$realtobits`, or its value over an analog net")
-                .into());
+        if port.kind == Kind::Real && port.direction == Direction::Inout {
+            return Err(Self::wrong_kind(word.place, &word.text, "a net, as an `inout` must be"));
         }
-        let shape =
-            Shape { kind: port.kind, signed: port.signed, vector: port.vector, arrays: Vec::new() };
+        let arrays = port.elements.into_iter().collect();
+        let shape = Shape { kind: port.kind, signed: port.signed, vector: port.vector, arrays };
         let view = self.shaped(&shape, word.place)?;
         self.note_discipline(&view, port.discipline.as_ref());
         self.enter(scope, word, Symbol::Signal(view.clone()))?;
@@ -164,8 +174,12 @@ impl<'a> Elaborator<'a> {
             let message = format!("the module `{}` has no parameter `{name}`", module.name.text);
             self.report(Problem::error(code::UNKNOWN_NAME, place, message));
         }
-        let ports = self.port_types(scope, declarations(&module.items));
+        let mut ports = self.port_types(scope, declarations(&module.items));
         for word in &module.ports {
+            if let Some(port) = ports.get_mut(&word.text) {
+                let result = self.number_port(scope, word, port);
+                self.check(result);
+            }
             if !ports.contains_key(&word.text) {
                 let message = format!("the port `{}` has no direction", word.text);
                 self.report(Problem::error(code::SYNTAX, word.place, message));
@@ -347,8 +361,16 @@ impl<'a> Elaborator<'a> {
                     let net = self.new_net(scope, word, None, discipline)?;
                     return self.enter(scope, word, Symbol::Node(net));
                 }
-                let kind = Kind::Net(NetKind::Wire);
-                let shape = Shape { kind, signed: false, vector: None, arrays: Vec::new() };
+                let wire = Type {
+                    kind: Some(Kind::Net(NetKind::Wire)),
+                    signed: false,
+                    range: None,
+                    discipline: None,
+                };
+                let wire = self.net_type(scope, &wire, word)?;
+                let (signed, vector) = self.vector_of(scope, &wire)?;
+                let kind = wire.kind.unwrap_or(Kind::Net(NetKind::Wire));
+                let shape = Shape { kind, signed, vector, arrays: Vec::new() };
                 let view = self.shaped(&shape, word.place)?;
                 self.enter(scope, word, Symbol::Signal(view))
             }
@@ -463,6 +485,9 @@ impl<'a> Elaborator<'a> {
         let ports = self.header(scope, module, &mut given);
         let connected = connected(module, instance)?;
         for (word, expr) in module.ports.iter().zip(connected) {
+            if expr.is_some() {
+                self.scopes[scope.0].connected.insert(word.text.clone());
+            }
             let Some(port) = ports.get(&word.text) else { continue };
             self.scopes[scope.0].ports.insert(word.text.clone());
             let result = self.connect(outer, scope, word, port, expr);
@@ -486,6 +511,11 @@ impl<'a> Elaborator<'a> {
             return Ok(());
         }
         let Some(expr) = expr else { return self.own_port(inner, word, port).map(drop) };
+        let port = &*self.port_at(outer, port, expr);
+        if port.has_number() {
+            return self.connect_number((outer, inner), word, port, expr);
+        }
+        self.no_level(outer, word, expr)?;
         if let Some(view) = self.shared(outer, port, expr)? {
             return self.enter(inner, word, Symbol::Signal(view));
         }
