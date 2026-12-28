@@ -23,6 +23,9 @@ const FIRST_BIAS: f64 = 0.1;
 const SMALLEST_BIAS: f64 = 1e-3;
 /// How close to a state with too much current the steps end, in volts.
 const CLOSE_BIAS: f64 = 5e-3;
+/// The greatest base voltage that is applied before the others, in volts. A greater one drives
+/// currents that no circuit allows on the way to its solution.
+const MOST_FILLING: f64 = 1.5;
 /// The growth that finds the largest voltage closely enough, before that falls again.
 const GROWTH_AT_PEAK: f64 = 1.1;
 /// Factors on the current, where it takes the place of the voltage.
@@ -254,11 +257,12 @@ impl Structure {
     /// more current than `limits` allow, the last state before.
     pub(crate) fn bias(&self, equilibrium: &[Point], volts: Contacts, limits: Limits) -> Bias {
         let start = Bias { points: equilibrium.to_vec(), volts: [0.0; 3] };
-        // A base that the other contacts have emptied may stay empty. So it comes first.
+        // A base that the other contacts have emptied may stay empty. So it is filled first.
         let mut first = [0.0; 3];
         first[BASE] = volts[BASE];
         let free = Limits { currents: [f64::INFINITY; 3], ..limits };
-        if volts[BASE] != 0.0
+        if self.fills_base(volts[BASE])
+            && volts[BASE].abs() <= MOST_FILLING
             && let Ok(state) = self.approach(start.clone(), first, free)
             && let Ok(reached) = self.approach(state, volts, free)
             && self.is_within(&reached, limits)
@@ -416,11 +420,25 @@ impl Structure {
         None
     }
 
+    /// The currents into the contacts at a state, without their signs.
+    fn magnitudes(&self, state: &Bias, edge: usize) -> Contacts {
+        let flow = self.flow(state, edge);
+        into_contacts(flow.total.current, flow.supply.current).map(f64::abs)
+    }
+
     /// Whether no contact has more current at a state than `limits` allow.
     pub(crate) fn is_within(&self, state: &Bias, limits: Limits) -> bool {
-        let flow = self.flow(state, limits.edge);
-        let currents = into_contacts(flow.total.current, flow.supply.current);
-        currents.iter().zip(limits.currents).all(|(current, most)| current.abs() <= most)
+        let currents = self.magnitudes(state, limits.edge);
+        currents.iter().zip(limits.currents).all(|(current, most)| *current <= most)
+    }
+
+    /// `limits` that allow at least the currents at a state.
+    pub(crate) fn at_least(&self, state: &Bias, limits: Limits) -> Limits {
+        let mut currents = self.magnitudes(state, limits.edge);
+        for (current, most) in currents.iter_mut().zip(limits.currents) {
+            *current = current.max(most);
+        }
+        Limits { currents, ..limits }
     }
 
     /// The currents at a state.

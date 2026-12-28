@@ -325,6 +325,12 @@ impl Structure {
         }
     }
 
+    /// Whether a base voltage brings majority carriers into the base.
+    pub(crate) fn fills_base(&self, voltage: f64) -> bool {
+        let attracted = if voltage > 0.0 { HOLES } else { ELECTRONS };
+        voltage != 0.0 && self.base.as_ref().is_some_and(|base| base.carrier == attracted)
+    }
+
     /// The currents through an edge.
     fn currents(&self, at: usize, points: &[Point]) -> Currents {
         let edge = &self.edges[at];

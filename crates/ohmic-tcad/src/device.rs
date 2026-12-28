@@ -135,6 +135,8 @@ pub(crate) struct Device {
     /// The electrons and holes that came since equilibrium.
     stored: [ChargeSlot; 2],
     memory: [StateSlot; MEMORY],
+    /// The inner nodes of that solution, from the reference.
+    last: Vec<[StateSlot; 3]>,
 }
 
 /// Where the equations are evaluated.
@@ -257,6 +259,7 @@ impl Device {
             initial,
             state: Arc::new(state),
             contacts,
+            last: inner.iter().map(|_| std::array::from_fn(|_| layout.state())).collect(),
             inner,
             slots,
             probe,
@@ -361,7 +364,7 @@ impl Device {
             }
         }
         let mut bias = self
-            .resume(cx, present, limits)
+            .resume(cx, relative, limits)
             .unwrap_or_else(|| structure.bias(equilibrium, relative, limits));
         let is_limited = bias.volts != relative;
         let common = present.volts[self.shape.reference()];
@@ -370,31 +373,26 @@ impl Device {
         (bias, is_limited)
     }
 
-    /// Goes from the last static state towards the present voltages, as far as `limits` allow.
-    /// Both count from the reference.
-    fn resume(&self, cx: &EvalContext<'_>, present: &Bias, limits: Limits) -> Option<Bias> {
-        let structure = &self.state.structure;
-        let lacks = |(at, point): (usize, &Point)| structure.lacks_carriers(at, point);
-        if cx.first_iteration || present.points.iter().enumerate().any(lacks) {
+    /// Goes from the last static state towards voltages from the reference, as far as `limits`
+    /// allow. On the way there may be as much current as there was.
+    fn resume(&self, cx: &EvalContext<'_>, wanted: Contacts, limits: Limits) -> Option<Bias> {
+        if cx.first_iteration {
             return None;
         }
-        let mut volts = [0.0; 3];
+        let State { structure, equilibrium } = &*self.state;
+        let mut start = Bias { points: equilibrium.clone(), volts: [0.0; 3] };
         for (contact, known) in self.shape.free().iter().zip(self.remembered(cx).volts) {
-            volts[*contact] = known;
+            start.volts[*contact] = known;
         }
-        let mut points = present.points.clone();
-        let common = present.volts[self.shape.reference()];
-        points.iter_mut().for_each(|point| point[POTENTIAL] -= common);
-        let last = points.len() - 1;
+        let last = equilibrium.len() - 1;
         for (contact, at) in [(FIRST, 0), (LAST, last)] {
-            points[at][POTENTIAL] = self.state.equilibrium[at][POTENTIAL] + volts[contact];
+            start.points[at][POTENTIAL] += start.volts[contact];
         }
-        let mut start = Bias { points, volts };
-        if !structure.settle(&mut start, limits.iterations) || !structure.is_within(&start, limits)
-        {
-            return None;
+        for (point, slots) in start.points[1..].iter_mut().zip(&self.last) {
+            *point = slots.map(|slot| cx.state[slot.index()]);
         }
-        structure.approach(start, self.relative(present.volts), limits).ok()
+        let limits = structure.at_least(&start, limits);
+        structure.approach(start, wanted, limits).ok()
     }
 
     /// Keeps what [`at_rest`](Self::at_rest) needs next time.
@@ -415,6 +413,11 @@ impl Device {
         };
         for (slot, value) in self.memory.into_iter().zip(memory.to_array()) {
             out.save(slot, value);
+        }
+        let common = bias.volts[self.shape.reference()];
+        for (slots, point) in self.last.iter().zip(&bias.points[1..]) {
+            let values = [point[POTENTIAL] - common, point[ELECTRONS], point[HOLES]];
+            slots.iter().zip(values).for_each(|(slot, value)| out.save(*slot, value));
         }
     }
 
