@@ -22,7 +22,7 @@ fn chosen(netlist: &str) -> String {
 
 #[test]
 fn the_size_chooses_the_bin() {
-    for level in [8, 49, 14, 54] {
+    for level in [8, 49, 14, 54, 68] {
         for (size, expected) in [
             ("w=5u l=1.5u", "n.1"),
             ("w=5u l=1u", "n.1"),

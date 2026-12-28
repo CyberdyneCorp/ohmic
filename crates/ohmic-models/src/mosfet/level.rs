@@ -16,15 +16,15 @@ use crate::params::Reader;
 use crate::physics::{CHARGE, VACUUM_PERMITTIVITY, band_gap, thermal_voltage};
 
 /// The levels whose models are in another crate, for messages.
-const OTHER_LEVELS: &str = "4 for BSIM1, 5 for BSIM2, 8 or 49 for BSIM3, 14 or 54 for BSIM4, or \
-    10, 55, 56, 57 or 58 for BSIMSOI";
+const OTHER_LEVELS: &str = "4 for BSIM1, 5 for BSIM2, 8 or 49 for BSIM3, 14 or 54 for BSIM4, 10, \
+    55, 56, 57 or 58 for BSIMSOI, or 68 for HiSIM2";
 
 /// Models that ngspice has at a level and this program does not.
 fn left_out(level: f64) -> Option<&'static str> {
     if level == 60.0 {
         Some("this is SOI3 of the University of Southampton, which is left out for its licence")
-    } else if level == 61.0 || level == 68.0 {
-        Some("this is HiSIM2, which is not done yet")
+    } else if level == 61.0 {
+        Some("HiSIM2 has level 68 here, as in ngspice")
     } else if level == 62.0 || level == 73.0 {
         Some("this is HiSIM_HV, which is not done yet")
     } else {

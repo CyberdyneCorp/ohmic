@@ -18,7 +18,14 @@ pub(crate) enum Version {
 #[must_use]
 pub fn is_hisim(card: &ModelCard) -> bool {
     let is_mos = matches!(card.kind.as_str(), "nmos" | "pmos");
-    is_mos && card.params.number("level") == Some(HISIM2)
+    is_mos && card.params.number("level").is_some_and(is_binned_level)
+}
+
+/// Whether `level` is one of this crate, whose cards may be divided into bins by
+/// size.
+#[must_use]
+pub fn is_binned_level(level: f64) -> bool {
+    level == HISIM2
 }
 
 impl Version {

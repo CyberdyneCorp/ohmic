@@ -23,7 +23,7 @@ use ohmic_base::SimResult;
 use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, ModelCard, Options};
 use ohmic_models::kit::required_card;
 
-pub use version::is_hisim;
+pub use version::{is_binned_level, is_hisim};
 
 use version::Version;
 
